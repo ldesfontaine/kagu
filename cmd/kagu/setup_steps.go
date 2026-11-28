@@ -38,7 +38,12 @@ import (
 // Une coche dit un état vérifié, jamais une commande lancée (R-B1-2).
 
 // Les systèmes que setup connaît, tels que hostinfo.OSName les nomme.
+// install.sh porte la même liste, avant d'écrire quoi que ce soit.
 var supportedSystems = []string{"Debian GNU/Linux 12", "Debian GNU/Linux 13", "Ubuntu 22.04", "Ubuntu 24.04"}
+
+// systemdRunDir existe quand systemd mène la machine ; install.sh le regarde
+// aussi.
+const systemdRunDir = "/run/systemd/system"
 
 const (
 	// La place qu'il faut sous /var/lib : la base, les versions importées.
@@ -708,7 +713,7 @@ func (hostSetupSystem) Account(name string) (fsx.Owner, bool, error) {
 }
 
 func (hostSetupSystem) Systemd() bool {
-	info, err := os.Stat("/run/systemd/system")
+	info, err := os.Stat(systemdRunDir)
 	return err == nil && info.IsDir()
 }
 

@@ -7,11 +7,13 @@
 #     sudo sh -s -- join --server https://… --server-key SHA256:… --rights <jeu>
 # ajoute une machine et lance join (R-B1-12) : la ligne vient de l'écran,
 # le script toujours de l'adresse des versions, jamais de serve.
-# Télécharge la version, vérifie la signature globale de minisign (celle qui
-# couvre le commentaire de confiance, où est écrite la version) avec les clés
-# écrites ci-dessous, refuse une version plus ancienne que MIN_VERSION, vérifie
-# les sommes, puis installe le binaire et lance setup ou join. Rien ne s'écrit
-# hors d'un dossier temporaire avant que tout soit vérifié.
+# Reconnaît le système, prend le verrou de setup, télécharge la version,
+# vérifie la signature globale de minisign (celle qui couvre le commentaire de
+# confiance, où est écrite la version) avec les clés écrites ci-dessous,
+# refuse une version plus ancienne que MIN_VERSION, vérifie les sommes, puis
+# installe le binaire et lance setup ou join. Rien ne s'écrit avant que le
+# système soit reconnu, puis rien hors du verrou et d'un dossier temporaire
+# avant que tout soit vérifié.
 # Seul le commentaire de confiance est signé : la version ne se lit jamais
 # dans une adresse ni dans un nom de fichier.
 # join prend la version à la bibliothèque de serve quand l'adresse des
@@ -39,6 +41,17 @@ SUMS_FILE="SHA256SUMS"
 SIGNATURE_FILE="SHA256SUMS.minisig"
 INSTALLED_BINARY="/usr/local/bin/kagu"
 KEPT_DIR="/var/lib/kagu-setup/release"
+# Le verrou de setup et de join : un second install.sh s'arrête dessus, avant
+# d'écrire, comme un second setup (E04-12).
+LOCK_FILE="/run/kagu-setup.lock"
+INSTALL_DOC="https://github.com/ldesfontaine/kagu/blob/dev/docs/installation.md"
+
+# Les systèmes que setup et join reconnaissent (supportedSystems, comparés
+# par TestInstallScriptKnowsTheSystemsOfSetup), séparés par « | » ; et ce qui
+# dit que systemd mène la machine (hostSetupSystem.Systemd).
+SUPPORTED_SYSTEMS="Debian GNU/Linux 12|Debian GNU/Linux 13|Ubuntu 22.04|Ubuntu 24.04"
+OS_RELEASE="/etc/os-release"
+SYSTEMD_DIR="/run/systemd/system"
 
 fail() {
 	printf 'install.sh : %s\n' "$*" >&2
@@ -56,6 +69,60 @@ machine_arch() {
 	aarch64) echo arm64 ;;
 	*) fail "architecture non prise en charge : $(uname -m)" ;;
 	esac
+}
+
+# os_release_value rend la valeur de name dans os-release, guillemets ôtés,
+# comme hostinfo.readOSRelease.
+os_release_value() {
+	sed -n "s/^$1=//p" "$OS_RELEASE" | sed -n '$p' | sed 's/^"//; s/"$//'
+}
+
+# os_name compose « Debian GNU/Linux 12 » depuis NAME et VERSION_ID, comme
+# hostinfo.OSName ; vide sans os-release.
+os_name() {
+	[ -r "$OS_RELEASE" ] || return 0
+	name=$(os_release_value NAME)
+	version_id=$(os_release_value VERSION_ID)
+	if [ -n "$name" ] && [ -n "$version_id" ]; then
+		echo "$name $version_id"
+	else
+		echo "$name"
+	fi
+}
+
+# check_system refuse, avant toute écriture, un système que setup refuserait
+# à « Système reconnu » : inconnu, ou sans systemd (E04-16).
+check_system() {
+	system=$(os_name)
+	saved_ifs=$IFS
+	IFS='|'
+	known=no
+	for supported in $SUPPORTED_SYSTEMS; do
+		[ "$system" = "$supported" ] && known=yes
+	done
+	IFS=$saved_ifs
+	[ "$known" = yes ] ||
+		fail "système non pris en charge : ${system:-sans $OS_RELEASE} (pris en charge : $(echo "$SUPPORTED_SYSTEMS" | sed 's/|/, /g')). Installez à la main : $INSTALL_DOC"
+	[ -d "$SYSTEMD_DIR" ] ||
+		fail "système non pris en charge : systemd ne mène pas cette machine. Installez à la main : $INSTALL_DOC"
+}
+
+# take_lock prend le verrou de setup sans attendre, sur le descripteur 9 ; il
+# tombe avec le processus. Le fichier est celui de holdLock, à root seul.
+take_lock() {
+	command -v flock >/dev/null 2>&1 || fail "flock manque (paquet util-linux)"
+	saved_umask=$(umask)
+	umask 077
+	exec 9>>"$LOCK_FILE" || fail "verrou impossible à ouvrir : $LOCK_FILE"
+	umask "$saved_umask"
+	flock -n 9 ||
+		fail "une autre installation (install.sh, setup ou join) tourne déjà sur cette machine (verrou $LOCK_FILE) : attendez qu'elle finisse"
+}
+
+# release_lock rend le verrou juste avant de lancer setup ou join, qui le
+# reprennent aussitôt.
+release_lock() {
+	exec 9>&-
 }
 
 download() {
@@ -184,6 +251,15 @@ version_at_least() {
 	[ "$3" -ge "$6" ]
 }
 
+# check_sum compare la somme de file à celle des sommes signées. Sans
+# « sha256sum -c » : ses options changent d'un sha256sum à l'autre, et une
+# option inconnue ne doit pas se lire comme une somme fausse (E04-16).
+check_sum() {
+	expected=$(sed -n "s/^\([0-9a-f]\{64\}\)  $1\$/\1/p" "$work/$SUMS_FILE")
+	actual=$(sha256sum <"$work/$1") || fail "sha256sum a échoué sur $1"
+	[ "${actual%% *}" = "$expected" ] || fail "somme fausse : binaire changé ($1)"
+}
+
 # check_sums_names : chaque ligne des sommes signées nomme un binaire de
 # version, et celui de cette machine y est.
 check_sums_names() {
@@ -202,6 +278,8 @@ fi
 [ "$(id -u)" -eq 0 ] || fail "à lancer en root (sudo sh install.sh)"
 is_version "$MIN_VERSION" || fail "ce script n'est pas celui d'une version publiée (MIN_VERSION vide)"
 arch=$(machine_arch)
+check_system
+take_lock
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -241,9 +319,8 @@ else
 fi
 for binary in $binaries; do
 	download "$binary"
-	grep -Ex "[0-9a-f]{64}  $binary" "$work/$SUMS_FILE" >>"$work/checked.sums"
+	check_sum "$binary"
 done
-(cd "$work" && sha256sum --strict --quiet -c checked.sums) || fail "somme fausse : binaire changé"
 printf 'Version %s vérifiée : signature globale et sommes.\n' "$version"
 
 # Tout est vérifié : pour setup, les fichiers de la version restent pour
@@ -266,6 +343,7 @@ if [ "$mode" = join ]; then
 else
 	set -- setup --releases-url "$KAGU_RELEASES" "$@"
 fi
+release_lock
 if (: </dev/tty) 2>/dev/null; then
 	exec "$INSTALLED_BINARY" "$@" </dev/tty
 fi

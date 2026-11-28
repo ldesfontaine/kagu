@@ -12,7 +12,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
 
-const osReleasePath = "/etc/os-release"
+// OSReleasePath est le fichier qui nomme le système ; install.sh le lit aussi.
+const OSReleasePath = "/etc/os-release"
 
 // L'identifiant de machine de systemd, puis celui de dbus sur un système
 // sans systemd.
@@ -42,7 +43,7 @@ func Collect() Info {
 	hostname, _ := os.Hostname()
 	return Info{
 		Hostname: hostname,
-		OS:       readOSName(osReleasePath),
+		OS:       readOSName(OSReleasePath),
 		Arch:     runtime.GOARCH,
 		Address:  primaryAddress(),
 
@@ -87,7 +88,7 @@ func readFirstIdentifier(paths []string) string {
 // maintenant : une montée de version le change, et l'agent le redit à
 // chaque connexion.
 func OSName() string {
-	return readOSName(osReleasePath)
+	return readOSName(OSReleasePath)
 }
 
 // Release est ce qu'os-release dit du système pour choisir un dépôt de
@@ -100,7 +101,7 @@ type Release struct {
 
 // OSRelease rend le système de cette machine ; vide sans os-release.
 func OSRelease() Release {
-	values := readOSRelease(osReleasePath)
+	values := readOSRelease(OSReleasePath)
 	return Release{ID: values["ID"], VersionID: values["VERSION_ID"], Codename: values["VERSION_CODENAME"]}
 }
 
