@@ -95,7 +95,7 @@ func declaredServiceDeletionPlan(ctx context.Context, db planQuerier, id string)
 			{deletion.KindSilences, `SELECT COUNT(*) FROM mutes WHERE service_id = ?`},
 		},
 		[]planQuery{
-			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM project_services WHERE service_id = ?`},
+			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM declared_services WHERE id = ? AND environment_id IS NOT NULL`},
 			{deletion.KindContainers, `SELECT COUNT(*) FROM containers
 				WHERE unit_id IN (SELECT id FROM service_units WHERE service_id = ?)`},
 			{deletion.KindAlerts, `SELECT COUNT(*) FROM alerts WHERE service_id = ?`},
@@ -104,8 +104,8 @@ func declaredServiceDeletionPlan(ctx context.Context, db planQuerier, id string)
 }
 
 // ProjectDeletionPlan : un projet ne retient rien. Il emporte sa page
-// publique, ses composants et leurs membres ; ses services restent, seuls les
-// liens partent.
+// publique, ses composants et leurs membres ; ses services restent, sans
+// environnement.
 func (db *DB) ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan, error) {
 	return readPlan(ctx, db.sql, id, nil,
 		[]planQuery{
@@ -115,7 +115,8 @@ func (db *DB) ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan
 				WHERE component_id IN (SELECT id FROM status_components WHERE project_id = ?)`},
 		},
 		[]planQuery{
-			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM project_services WHERE project_id = ?`},
+			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM declared_services
+				WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?)`},
 		})
 }
 

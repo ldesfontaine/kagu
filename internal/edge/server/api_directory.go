@@ -31,9 +31,12 @@ type declaredServiceJSON struct {
 	DeclaredBy      string     `json:"declared_by"`
 	Provides        []string   `json:"provides"`
 	Units           []unitJSON `json:"units"`
-	ProjectIDs      []string   `json:"project_ids"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	// environment_id vide : le service n'est rangé nulle part ; project_id
+	// est le projet de son environnement.
+	EnvironmentID string    `json:"environment_id"`
+	ProjectID     string    `json:"project_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type unitJSON struct {
@@ -75,15 +78,24 @@ type linkedObjectJSON struct {
 }
 
 // Un projet ; publication nul : il n'a pas de page publique. Le titre de la
-// page est le sien.
+// page est le sien. service_ids : ceux de tous ses environnements, le
+// principal (toujours le premier) d'abord.
 type projectJSON struct {
-	ID          string           `json:"id"`
-	Name        string           `json:"name"`
-	Title       string           `json:"title"`
-	ServiceIDs  []string         `json:"service_ids"`
-	Publication *publicationJSON `json:"publication"`
-	CreatedAt   time.Time        `json:"created_at"`
-	UpdatedAt   time.Time        `json:"updated_at"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Title        string            `json:"title"`
+	ServiceIDs   []string          `json:"service_ids"`
+	Environments []environmentJSON `json:"environments"`
+	Publication  *publicationJSON  `json:"publication"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
+}
+
+type environmentJSON struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Main       bool     `json:"main"`
+	ServiceIDs []string `json:"service_ids"`
 }
 
 // La page publique d'un projet, à /statut/<slug>. La langue est résolue :
@@ -119,7 +131,8 @@ type declaredServiceRequest struct {
 	PublicURL      string        `json:"public_url"`
 	Provides       []string      `json:"provides"`
 	Units          []unitRequest `json:"units"`
-	ProjectIDs     []string      `json:"project_ids"`
+	// Vide : rangé nulle part.
+	EnvironmentID string `json:"environment_id"`
 }
 
 type unitRequest struct {
@@ -141,10 +154,12 @@ type unitPolicyRequest struct {
 	Policy string `json:"policy"`
 }
 
-// publication nul : le projet n'est pas publié.
+// publication nul : le projet n'est pas publié. environment : le nom de
+// l'environnement principal, lu à la création seulement ; vide, « production ».
 type projectRequest struct {
 	Name        string              `json:"name"`
 	Title       string              `json:"title"`
+	Environment string              `json:"environment"`
 	Publication *publicationRequest `json:"publication"`
 }
 
@@ -172,7 +187,8 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 		DeclaredBy:      string(found.DeclaredBy),
 		Provides:        provides,
 		Units:           units,
-		ProjectIDs:      orEmpty(found.ProjectIDs),
+		EnvironmentID:   found.EnvironmentID,
+		ProjectID:       found.ProjectID,
 		CreatedAt:       found.CreatedAt.UTC(),
 		UpdatedAt:       found.UpdatedAt.UTC(),
 	}
@@ -227,9 +243,14 @@ func (s *Server) projectToJSON(r *http.Request, interfaceLanguage lang.Code, fou
 		ID:         found.ID,
 		Name:       found.Name,
 		Title:      found.Title,
-		ServiceIDs: orEmpty(found.ServiceIDs),
-		CreatedAt:  found.CreatedAt.UTC(),
-		UpdatedAt:  found.UpdatedAt.UTC(),
+		ServiceIDs: found.ServiceIDs(),
+		Environments: httpx.ConvertAll(found.Environments, func(environment directory.Environment) environmentJSON {
+			return environmentJSON{
+				ID: environment.ID, Name: environment.Name, Main: environment.Main, ServiceIDs: orEmpty(environment.ServiceIDs),
+			}
+		}),
+		CreatedAt: found.CreatedAt.UTC(),
+		UpdatedAt: found.UpdatedAt.UTC(),
 	}
 	publication := found.Publication
 	if !publication.IsPublished() {
@@ -260,7 +281,7 @@ func (s *Server) projectsToJSON(r *http.Request, found []directory.Project) ([]p
 }
 
 func projectDefinitionOf(request projectRequest) directory.ProjectDefinition {
-	definition := directory.ProjectDefinition{Name: request.Name, Title: request.Title}
+	definition := directory.ProjectDefinition{Name: request.Name, Title: request.Title, Environment: request.Environment}
 	if request.Publication != nil {
 		definition.Publication = directory.PublicationDefinition{
 			Slug: request.Publication.Slug, Announcement: request.Publication.Announcement,
@@ -298,7 +319,7 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 		PublicURL:      request.PublicURL,
 		Provides:       provides,
 		Units:          units,
-		ProjectIDs:     request.ProjectIDs,
+		EnvironmentID:  request.EnvironmentID,
 	}
 }
 

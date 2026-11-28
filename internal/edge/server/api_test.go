@@ -244,10 +244,10 @@ var (
 	probeKey = regexp.MustCompile(`"[0-9a-f]{16}":\[`)
 	// Les identifiants de l'annuaire et des agents sont tirés à chaque
 	// création, préfixe en tête.
-	directoryID = regexp.MustCompile(`"(svc|unit|prj|agt|lnk)_[0-9a-f]{16}"`)
+	directoryID = regexp.MustCompile(`"(svc|unit|prj|env|agt|lnk)_[0-9a-f]{16}"`)
 	// Un fichier rendu dans une chaîne JSON (le compose d'un plan de
 	// déploiement) : ses identifiants y sont dans le texte, pas entre guillemets.
-	yamlInJSONDirectoryID = regexp.MustCompile(`\b(svc|prj)_[0-9a-f]{16}\b`)
+	yamlInJSONDirectoryID = regexp.MustCompile(`\b(svc|prj|env)_[0-9a-f]{16}\b`)
 	// La clé d'un agent est tirée à son enrôlement : son empreinte aussi.
 	agentKeyFingerprint = regexp.MustCompile(`"key_fingerprint":"SHA256:[A-Za-z0-9+/]{43}"`)
 )

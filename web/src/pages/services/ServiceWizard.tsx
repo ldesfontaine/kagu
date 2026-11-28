@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type Origin, type ProposalSource } from "../../api/directory";
+import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type Origin, type Project, type ProposalSource } from "../../api/directory";
 import { useMachines, type Machine } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
@@ -31,6 +31,7 @@ import {
   type UnitFormValues,
 } from "../../lib/directory";
 import { isFormModified } from "../../lib/modal";
+import { mainEnvironmentOf } from "../../lib/projects";
 import { editBeforeAcceptPath, proposalsOf } from "../../lib/gaps";
 import { ContainerChoice } from "./ContainerChoice";
 import { NewProject } from "./NewProject";
@@ -164,7 +165,7 @@ function heading(t: Translate, isEditing: boolean, accepting: boolean, fromUnit:
 
 type ServiceForm = ReturnType<typeof useForm<ServiceFormValues, ServiceFormValues>>;
 
-function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" | "name" | "kind">[], projects: { id: string; name: string }[]): WizardStep[] {
+function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" | "name" | "kind">[], projects: Pick<Project, "id" | "name" | "environments">[]): WizardStep[] {
   const { values, change } = form;
 
   const changeUnit = <Key extends keyof UnitFormValues>(index: number, key: Key, value: UnitFormValues[Key]) => {
@@ -190,7 +191,7 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
                 value={values.name}
                 onChange={(event) => change("name", event.target.value)}
                 placeholder={t("directory.name_placeholder")}
-                maxLength={63}
+                maxLength={21}
                 autoComplete="off"
                 autoFocus
                 required
@@ -311,24 +312,25 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
           {projects.length === 0 ? (
             <p className="secondary">{t("directory.projects_none_here")}</p>
           ) : (
-            <Checks>
-              {projects.map((project) => (
-                <Checkbox
-                  key={project.id}
-                  label={project.name}
-                  checked={values.projectIDs.includes(project.id)}
-                  onChange={() => change("projectIDs", toggled(values.projectIDs, project.id))}
-                />
-              ))}
-            </Checks>
+            <Field label={t("directory.projects_label")} htmlFor="service-project">
+              <Select
+                id="service-project"
+                value={values.environmentID}
+                options={[
+                  { value: "", label: t("directory.projects_none_choice") },
+                  ...projects.map((project) => ({ value: mainEnvironmentOf(project)?.id ?? "", label: project.name })),
+                ]}
+                onChange={(environmentID) => change("environmentID", environmentID)}
+              />
+            </Field>
           )}
-          <NewProject onCreated={(projectID) => change("projectIDs", [...values.projectIDs, projectID])} />
+          <NewProject onCreated={(project) => change("environmentID", mainEnvironmentOf(project)?.id ?? "")} />
         </>
       ),
       summary: () => [
         {
           label: t("directory.projects_label"),
-          value: values.projectIDs.length === 0 ? "—" : projects.filter((project) => values.projectIDs.includes(project.id)).map((project) => project.name).join(", "),
+          value: projects.find((project) => project.environments.some((environment) => environment.id === values.environmentID))?.name ?? "—",
         },
       ],
     },

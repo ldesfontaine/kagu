@@ -93,9 +93,11 @@ func serviceKeys(machineID string, definition directory.ServiceDefinition) []str
 }
 
 // wantedService traduit l'entrée du fichier en définition du domaine, avec des
-// identifiants réels ou en attente. ok est faux quand une référence n'existe
-// pas : le refus est noté, et l'entrée n'est pas jugée plus loin.
-func (b *builder) wantedService(entry Service) (definition directory.ServiceDefinition, projects []string, ok bool) {
+// identifiants réels ou en attente : le projet cité donne son environnement
+// principal. ok est faux quand une référence n'existe pas, ou qu'il y a plus
+// d'un projet (R-OBJ-2) : le refus est noté, et l'entrée n'est pas jugée plus
+// loin.
+func (b *builder) wantedService(entry Service) (definition directory.ServiceDefinition, ok bool) {
 	ok = true
 	path := serviceRef(entry.Machine, entry.Name)
 	machineID := ""
@@ -105,15 +107,18 @@ func (b *builder) wantedService(entry Service) (definition directory.ServiceDefi
 			ok = false
 		}
 	}
-	projectIDs := make([]string, 0, len(entry.Projects))
-	for _, name := range entry.Projects {
-		id, known := b.projectTargets[strings.TrimSpace(name)]
-		if !known {
+	environmentID := ""
+	if len(entry.Projects) > 1 {
+		b.refuse(KeyServiceProjectsMany, entry.Line, path, strings.Join(entry.Projects, ", "))
+		ok = false
+	}
+	if len(entry.Projects) == 1 {
+		name := strings.TrimSpace(entry.Projects[0])
+		var known bool
+		if environmentID, known = b.environmentTargets[name]; !known {
 			b.refuse(KeyProjectUnknown, entry.Line, path, name)
 			ok = false
-			continue
 		}
-		projectIDs = append(projectIDs, id)
 	}
 	units := make([]directory.UnitDefinition, 0, len(entry.Units))
 	for _, unit := range entry.Units {
@@ -126,30 +131,35 @@ func (b *builder) wantedService(entry Service) (definition directory.ServiceDefi
 	definition = directory.ServiceDefinition{
 		MachineID: machineID, Name: entry.Name, Title: entry.Title, Nature: entry.Nature, Category: entry.Category, Origin: entry.Origin,
 		ComposeProject: entry.ComposeProject, PublicURL: entry.PublicURL,
-		Provides: slices.Clone(entry.Provides), Units: units, ProjectIDs: projectIDs,
+		Provides: slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
 	}
-	return definition.Complete(), slices.Clone(entry.Projects), ok
+	return definition.Complete(), ok
 }
 
 func (b *builder) planService(entry Service, found int, holders keyHolders) {
 	path := serviceRef(entry.Machine, entry.Name)
-	wanted, projects, resolved := b.wantedService(entry)
+	wanted, resolved := b.wantedService(entry)
 	if !resolved {
 		return
 	}
 	if found == createEntry {
-		b.createService(entry, wanted, projects, holders)
+		b.createService(entry, wanted, holders)
 		return
 	}
 	existing := b.current.Services[found]
 	before := existing.Definition().Complete()
+	// Le fichier nomme un projet : un service déjà dans l'un de ses
+	// environnements y reste.
+	if before.EnvironmentID != "" && b.names.environment(before.EnvironmentID) == b.names.environment(wanted.EnvironmentID) {
+		wanted.EnvironmentID = before.EnvironmentID
+	}
 	diff := diffService(before, wanted, b.names)
 	holders.claimAll(serviceKeys(wanted.MachineID, wanted), keyHolder{label: path, line: entry.Line, fromFile: true})
 	if len(diff.Fields) == 0 {
 		b.unchanged++
 		return
 	}
-	if err := wanted.Validate(); err != nil {
+	if err := checkedService(wanted, before.Name); err != nil {
 		b.refuseError(err, entry.Line, path)
 		return
 	}
@@ -160,17 +170,26 @@ func (b *builder) planService(entry Service, found int, holders keyHolders) {
 	b.serviceUpdates = append(b.serviceUpdates, keyedStep{
 		step: step{
 			change:  change,
-			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Projects: projects, Before: before},
+			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Before: before},
 		},
 		label: path, line: entry.Line,
 		holds: serviceKeys(existing.MachineID, before), wants: serviceKeys(wanted.MachineID, wanted),
 	})
 }
 
-func (b *builder) createService(entry Service, wanted directory.ServiceDefinition, projects []string, holders keyHolders) {
+// checkedService juge la définition comme l'annuaire la jugera : le nom saisi
+// d'abord (R-C1-13), seulement s'il change.
+func checkedService(wanted directory.ServiceDefinition, beforeName string) error {
+	if err := directory.CheckServiceName(wanted.Name, beforeName); err != nil {
+		return err
+	}
+	return wanted.Validate()
+}
+
+func (b *builder) createService(entry Service, wanted directory.ServiceDefinition, holders keyHolders) {
 	path := serviceRef(entry.Machine, entry.Name)
 	holders.claimAll(serviceKeys(wanted.MachineID, wanted), keyHolder{label: path, line: entry.Line, fromFile: true})
-	if err := wanted.Validate(); err != nil {
+	if err := checkedService(wanted, ""); err != nil {
 		b.refuseError(err, entry.Line, path)
 		return
 	}
@@ -179,10 +198,18 @@ func (b *builder) createService(entry Service, wanted directory.ServiceDefinitio
 	b.serviceCreates = append(b.serviceCreates, keyedStep{
 		step: step{
 			change:  change,
-			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Projects: projects},
+			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted},
 		},
 		label: path, line: entry.Line, wants: serviceKeys(wanted.MachineID, wanted),
 	})
+}
+
+// projectLinksOf : un service rangé a un lien de projet, un non rangé aucun.
+func projectLinksOf(service directory.Service) int {
+	if service.EnvironmentID == "" {
+		return 0
+	}
+	return 1
 }
 
 // uniqueNotes ne dit chaque note qu'une fois : trois unités ajoutées ne font
@@ -217,7 +244,7 @@ func (b *builder) keepOrPruneServices(matched matching, holders keyHolders) {
 			Action: ActionDelete, Kind: KindService, ID: service.ID, Name: ref,
 			Carries: countedCarries(
 				Carry{What: CarryUnits, Count: len(service.Units)},
-				Carry{What: CarryProjectLinks, Count: len(service.ProjectIDs)}),
+				Carry{What: CarryProjectLinks, Count: projectLinksOf(service)}),
 		}
 		b.serviceDeletes = append(b.serviceDeletes, step{change: change, service: serviceStep{Before: service.Definition().Complete()}})
 	}

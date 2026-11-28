@@ -138,12 +138,13 @@ type Plan struct {
 	// celui que l'opérateur a confirmé.
 	Hash string
 
-	// Ce que l'application exécute ; jamais publié. projects et services
-	// disent l'identifiant de chaque projet et service de l'état visé, par
-	// nom : réel, ou en attente tant que le plan ne l'a pas créé.
-	steps    []step
-	projects map[string]string
-	services map[string]string
+	// Ce que l'application exécute ; jamais publié. environments et services
+	// disent l'identifiant de l'environnement principal de chaque projet et
+	// de chaque service de l'état visé, par nom : réel, ou en attente tant
+	// que le plan ne l'a pas créé.
+	steps        []step
+	environments map[string]string
+	services     map[string]string
 }
 
 // Applicable dit que le plan n'a aucun refus : un seul suffit à tout

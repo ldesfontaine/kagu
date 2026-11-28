@@ -122,7 +122,7 @@ func TestAPI_ProjectDeletePlan_DetachesItsServices(t *testing.T) {
 	var project projectJSON
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "docs"}), &project)
 	request := nextcloudRequest(remoteID)
-	request.ProjectIDs = []string{project.ID}
+	request.EnvironmentID = project.Environments[0].ID
 	var created declaredServiceJSON
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", request), &created)
 

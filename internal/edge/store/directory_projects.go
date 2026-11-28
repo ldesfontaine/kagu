@@ -13,6 +13,8 @@ import (
 
 const projectColumns = `id, name, title, slug, announcement, language, published_at, created_at, updated_at`
 
+// InsertProject écrit le projet et ses environnements, son principal
+// compris, dans la même transaction (R-C1-1).
 func (db *DB) InsertProject(ctx context.Context, project directory.Project) error {
 	return db.inTx(ctx, "insert project", func(tx *sql.Tx) error {
 		if err := checkProjectKeysFree(ctx, tx, project); err != nil {
@@ -26,12 +28,24 @@ func (db *DB) InsertProject(ctx context.Context, project directory.Project) erro
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
 		}
+		// Un environnement né avec son projet n'est la copie d'aucun autre :
+		// copied_from est celle de C2.
+		for _, environment := range project.Environments {
+			_, err := tx.ExecContext(ctx, `
+				INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+				environment.ID, project.ID, environment.Name, environment.Main,
+				environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
+			if err != nil {
+				return fmt.Errorf("insert environment: %w", err)
+			}
+		}
 		return nil
 	})
 }
 
-// UpdateProject réécrit le nom, le titre et la publication ; les liens de
-// services ne se règlent que depuis le service.
+// UpdateProject réécrit le nom, le titre et la publication ; ses
+// environnements ne changent pas, et un service ne se range que depuis le
+// service.
 func (db *DB) UpdateProject(ctx context.Context, project directory.Project) error {
 	return db.inTx(ctx, "update project", func(tx *sql.Tx) error {
 		var found int
@@ -108,7 +122,7 @@ func (db *DB) GetProject(ctx context.Context, id string) (directory.Project, err
 		return directory.Project{}, err
 	}
 	projects := []directory.Project{project}
-	if err := db.attachProjectServices(ctx, projects, id); err != nil {
+	if err := db.attachEnvironments(ctx, projects, id); err != nil {
 		return directory.Project{}, err
 	}
 	return projects[0], nil
@@ -123,7 +137,7 @@ func (db *DB) ListProjects(ctx context.Context) ([]directory.Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.attachProjectServices(ctx, projects, ""); err != nil {
+	if err := db.attachEnvironments(ctx, projects, ""); err != nil {
 		return nil, err
 	}
 	return projects, nil
@@ -144,43 +158,143 @@ func scanProject(row scanner) (directory.Project, error) {
 	if publishedAt.Valid {
 		project.Publication.PublishedAt = time.Unix(publishedAt.Int64, 0)
 	}
-	project.ServiceIDs = []string{}
+	project.Environments = []directory.Environment{}
 	project.CreatedAt = time.Unix(createdAt, 0)
 	project.UpdatedAt = time.Unix(updatedAt, 0)
 	return project, nil
 }
 
-// attachProjectServices remplit les services de chaque projet lu, par nom
-// de service ; projectID vide les lit pour tous.
-func (db *DB) attachProjectServices(ctx context.Context, projects []directory.Project, projectID string) error {
-	query := `SELECT ps.project_id, ps.service_id FROM project_services ps JOIN declared_services s ON s.id = ps.service_id`
+// attachEnvironments remplit les environnements de chaque projet lu, le
+// principal d'abord, et les services de chacun par nom de service, de
+// machine, puis identifiant ; projectID vide les lit pour tous.
+func (db *DB) attachEnvironments(ctx context.Context, projects []directory.Project, projectID string) error {
+	query := `SELECT id, project_id, name, main, created_at, updated_at FROM environments`
 	var args []any
 	if projectID != "" {
-		query += ` WHERE ps.project_id = ?`
+		query += ` WHERE project_id = ?`
 		args = append(args, projectID)
 	}
-	links, err := db.listServiceLinks(ctx, query+` ORDER BY ps.project_id, s.name, s.machine_id, s.id`, args...)
+	rows, err := db.sql.QueryContext(ctx, query+` ORDER BY project_id, main DESC, name, id`, args...)
 	if err != nil {
+		return fmt.Errorf("list environments: %w", err)
+	}
+	environments, err := collect(rows, scanEnvironment)
+	if err != nil {
+		return err
+	}
+	if err := db.attachEnvironmentServices(ctx, environments, projectID); err != nil {
 		return err
 	}
 	position := make(map[string]int, len(projects))
 	for index, project := range projects {
 		position[project.ID] = index
 	}
-	for _, link := range links {
-		if index, ok := position[link.owner]; ok {
-			projects[index].ServiceIDs = append(projects[index].ServiceIDs, link.member)
+	for _, environment := range environments {
+		if index, ok := position[environment.ProjectID]; ok {
+			projects[index].Environments = append(projects[index].Environments, environment)
 		}
 	}
 	return nil
 }
 
-// DeleteProject défait le groupe : ses liens, sa page publique et ses
-// composants partent, ses services restent.
-func (db *DB) DeleteProject(ctx context.Context, id string) error {
-	result, err := db.sql.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id)
+func scanEnvironment(row scanner) (directory.Environment, error) {
+	var environment directory.Environment
+	var createdAt, updatedAt int64
+	err := row.Scan(&environment.ID, &environment.ProjectID, &environment.Name, &environment.Main, &createdAt, &updatedAt)
 	if err != nil {
-		return fmt.Errorf("delete project: %w", err)
+		return directory.Environment{}, err
 	}
-	return notFoundIfNoRow(result, directory.ErrProjectNotFound)
+	environment.ServiceIDs = []string{}
+	environment.CreatedAt = time.Unix(createdAt, 0)
+	environment.UpdatedAt = time.Unix(updatedAt, 0)
+	return environment, nil
+}
+
+func (db *DB) attachEnvironmentServices(ctx context.Context, environments []directory.Environment, projectID string) error {
+	query := `SELECT s.environment_id, s.id FROM declared_services s JOIN environments e ON e.id = s.environment_id`
+	var args []any
+	if projectID != "" {
+		query += ` WHERE e.project_id = ?`
+		args = append(args, projectID)
+	}
+	links, err := db.listServiceLinks(ctx, query+` ORDER BY s.environment_id, s.name, s.machine_id, s.id`, args...)
+	if err != nil {
+		return err
+	}
+	position := make(map[string]int, len(environments))
+	for index, environment := range environments {
+		position[environment.ID] = index
+	}
+	for _, link := range links {
+		if index, ok := position[link.owner]; ok {
+			environments[index].ServiceIDs = append(environments[index].ServiceIDs, link.member)
+		}
+	}
+	return nil
+}
+
+// DeleteProject défait le groupe : sa page publique et ses composants
+// partent, ses environnements aussi ; ses services restent, sans
+// environnement. Un service déployé retient le projet (R-C1-2), comme un
+// service qui heurterait alors le nom d'un autre de sa machine (R-C1-3) :
+// rien n'est écrit.
+func (db *DB) DeleteProject(ctx context.Context, id string) error {
+	return db.inTx(ctx, "delete project", func(tx *sql.Tx) error {
+		var found int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, id).Scan(&found); err != nil {
+			return fmt.Errorf("find project: %w", err)
+		}
+		if found == 0 {
+			return directory.ErrProjectNotFound
+		}
+		if err := checkNoDeployedService(ctx, tx, id); err != nil {
+			return err
+		}
+		var clashes int
+		err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM declared_services s JOIN declared_services other
+			ON other.machine_id = s.machine_id AND other.name = s.name AND other.id != s.id
+			WHERE s.environment_id IN (SELECT id FROM environments WHERE project_id = ?)`, id).Scan(&clashes)
+		if err != nil {
+			return fmt.Errorf("check unplaced names: %w", err)
+		}
+		if clashes > 0 {
+			return directory.ErrNameTaken
+		}
+		for _, statement := range []string{
+			`UPDATE declared_services SET environment_id = NULL WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?)`,
+			`DELETE FROM environments WHERE project_id = ?`,
+			`DELETE FROM projects WHERE id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement, id); err != nil {
+				return fmt.Errorf("delete project: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// checkNoDeployedService refuse de laisser non rangé un service déployé du
+// projet (isDeployedService, QA-24).
+func checkNoDeployedService(ctx context.Context, tx *sql.Tx, projectID string) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM declared_services
+		WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?) ORDER BY id`, projectID)
+	if err != nil {
+		return fmt.Errorf("list project services: %w", err)
+	}
+	ids, err := collect(rows, scanString)
+	if err != nil {
+		return err
+	}
+	for _, serviceID := range ids {
+		deployed, err := isDeployedService(ctx, tx, serviceID)
+		if err != nil {
+			return err
+		}
+		if deployed {
+			return directory.ErrProjectHasManaged
+		}
+	}
+	return nil
 }

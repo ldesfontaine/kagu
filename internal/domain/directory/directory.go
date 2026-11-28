@@ -72,9 +72,17 @@ func Provenances() []DeclaredBy {
 }
 
 const (
-	ServicePrefix = "svc_"
-	UnitPrefix    = "unit_"
-	ProjectPrefix = "prj_"
+	ServicePrefix     = "svc_"
+	UnitPrefix        = "unit_"
+	ProjectPrefix     = "prj_"
+	EnvironmentPrefix = "env_"
+
+	// MainEnvironmentName : le nom du principal quand personne n'en a tapé
+	// d'autre (R-C1-1).
+	MainEnvironmentName = "production"
+	// BaseProjectName : le projet de ce qui tient la porte, le proxy et le
+	// SSO (R-C1-6). Un projet ordinaire, sans drapeau.
+	BaseProjectName = "socle"
 
 	MaxTitleLength     = 80
 	MaxPublicURLLength = 2048
@@ -86,7 +94,7 @@ const (
 var (
 	ErrNotFound = errors.New("declared service not found")
 
-	ErrNameInvalid           = refusal.Invalid("directory.name_invalid", "declared service name must be a lowercase label: letters, digits, dashes, underscores")
+	ErrNameInvalid           = refusal.Invalid("directory.name_invalid", "declared service name must be a short name: lowercase letters, digits and dashes, starting and ending with a letter or a digit, 21 characters at most")
 	ErrTitleInvalid          = refusal.Invalid("directory.title_invalid", "declared service title must be at most 80 characters")
 	ErrNatureInvalid         = refusal.Invalid("directory.nature_invalid", "declared service nature must be application or infra")
 	ErrCategoryInvalid       = refusal.Invalid("directory.category_invalid", "declared service category must be web, sso, database, security, monitoring or application, or empty")
@@ -107,15 +115,20 @@ var (
 	ErrUnitKeyDuplicate      = refusal.Invalid("directory.unit_key_duplicate", "two units of the service declare the same container name or systemd unit")
 	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port, with an optional /tcp or /udp")
 	ErrDataPathInvalid       = refusal.Invalid("directory.data_path_invalid", "unit data path must be a clean absolute path inside the container, never /, and only for a container")
-	ErrNameTaken             = refusal.Conflict("directory.name_taken", "declared service name already used on this machine")
-	ErrComposeServiceTaken   = refusal.Conflict("directory.compose_service_taken", "compose service already declared on this machine")
-	ErrMatchKeyTaken         = refusal.Conflict("directory.match_key_taken", "container name or systemd unit already declared on this machine")
-	ErrUnitInvalid           = refusal.Invalid("directory.unit_invalid", "unit does not belong to this service")
-	ErrProjectInvalid        = refusal.Invalid("directory.project_invalid", "project must exist")
-	ErrProjectNotFound       = errors.New("project not found")
-	ErrProjectNameInvalid    = refusal.Invalid("project.name_invalid", "project name must be a lowercase label: letters, digits, dashes, underscores")
-	ErrProjectTitleInvalid   = refusal.Invalid("project.title_invalid", "project title must be at most 80 characters")
-	ErrProjectNameTaken      = refusal.Invalid("project.name_taken", "project name already used")
+	// R-C1-2 : jusqu'au mode de D1, « déployé » tient lieu de « géré »
+	// (QA-24) ; un service déployé ne redevient pas non rangé.
+	ErrManagedUnplaced        = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
+	ErrProjectHasManaged      = refusal.Conflict("project.has_managed_services", "project has a deployed service: move it before removing the project")
+	ErrNameTaken              = refusal.Conflict("directory.name_taken", "declared service name already used in this environment on this machine, or by a service without environment on this machine")
+	ErrComposeServiceTaken    = refusal.Conflict("directory.compose_service_taken", "compose service already declared on this machine")
+	ErrMatchKeyTaken          = refusal.Conflict("directory.match_key_taken", "container name or systemd unit already declared on this machine")
+	ErrUnitInvalid            = refusal.Invalid("directory.unit_invalid", "unit does not belong to this service")
+	ErrEnvironmentInvalid     = refusal.Invalid("directory.environment_invalid", "environment must exist")
+	ErrProjectNotFound        = errors.New("project not found")
+	ErrProjectNameInvalid     = refusal.Invalid("project.name_invalid", "project name must be a short name: lowercase letters, digits and dashes, starting and ending with a letter or a digit, 24 characters at most")
+	ErrEnvironmentNameInvalid = refusal.Invalid("project.environment_name_invalid", "environment name must be lowercase letters and digits, 16 at most, without dash")
+	ErrProjectTitleInvalid    = refusal.Invalid("project.title_invalid", "project title must be at most 80 characters")
+	ErrProjectNameTaken       = refusal.Invalid("project.name_taken", "project name already used")
 
 	ErrIgnoreInvalid     = refusal.Invalid("directory.ignore_invalid", "ignored key needs an existing machine, a known kind and a value that fits it")
 	ErrIgnoredNotFound   = errors.New("ignored key not found")
@@ -157,9 +170,12 @@ type Service struct {
 	DeclaredBy     DeclaredBy
 	Provides       []Capability
 	Units          []Unit
-	ProjectIDs     []string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// EnvironmentID : vide, le service n'est rangé nulle part (R-OBJ-3).
+	// ProjectID se lit de l'environnement, il ne s'écrit pas.
+	EnvironmentID string
+	ProjectID     string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Unit est une pièce du service : un conteneur ou un binaire. Pour un
@@ -183,17 +199,50 @@ type Unit struct {
 	UpdatePolicy container.UpdatePolicy
 }
 
-// Project regroupe des services. Le lien est le seul que le projet porte :
-// ni l'un ni l'autre ne disparaît avec l'autre. Sa publication, si elle
-// existe, est sa page publique.
+// Project regroupe des services par ses environnements ; il naît avec son
+// principal (R-C1-1). Sa publication, si elle existe, est sa page publique.
 type Project struct {
-	ID          string
-	Name        string
-	Title       string
-	ServiceIDs  []string
-	Publication Publication
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID    string
+	Name  string
+	Title string
+	// Environments : le principal d'abord, puis les autres par nom.
+	Environments []Environment
+	Publication  Publication
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// Environment est un état d'un projet (la production, la préproduction) ; un
+// service y est rangé, sur sa machine (R-OBJ-2).
+type Environment struct {
+	ID        string
+	ProjectID string
+	Name      string
+	Main      bool
+	// ServiceIDs : par nom de service, de machine, puis identifiant.
+	ServiceIDs []string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// Main rend l'environnement principal du projet ; faux s'il n'est pas lu.
+func (p Project) Main() (Environment, bool) {
+	for _, environment := range p.Environments {
+		if environment.Main {
+			return environment, true
+		}
+	}
+	return Environment{}, false
+}
+
+// ServiceIDs rend les services de tous ses environnements, le principal
+// d'abord.
+func (p Project) ServiceIDs() []string {
+	ids := []string{}
+	for _, environment := range p.Environments {
+		ids = append(ids, environment.ServiceIDs...)
+	}
+	return ids
 }
 
 // ServiceDefinition est ce que l'opérateur donne pour déclarer un service,
@@ -209,7 +258,8 @@ type ServiceDefinition struct {
 	PublicURL      string
 	Provides       []Capability
 	Units          []UnitDefinition
-	ProjectIDs     []string
+	// EnvironmentID : vide, le service n'est rangé nulle part.
+	EnvironmentID string
 }
 
 // UnitDefinition décrit une unité. Un ID vide est une unité nouvelle ; à
@@ -234,10 +284,12 @@ type UnitDefinition struct {
 
 // ProjectDefinition est ce que l'opérateur règle d'un projet, sa publication
 // comprise. Le fichier de l'annuaire ne la porte pas : il reprend celle que
-// le projet a déjà.
+// le projet a déjà. Environment est le nom du principal, lu à la création
+// seulement : vide, « production ».
 type ProjectDefinition struct {
 	Name        string
 	Title       string
+	Environment string
 	Publication PublicationDefinition
 }
 

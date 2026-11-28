@@ -71,8 +71,8 @@ func TestExport_IsDeterministicAndSorted(t *testing.T) {
 		}
 	}
 	proxy := file.Services[1]
-	if len(proxy.Provides) != 2 || proxy.Provides[0] != "proxy" || proxy.Provides[1] != "tls" || strings.Join(proxy.Projects, ",") != "docs,infra" {
-		t.Errorf("provides and projects must be in a fixed order: %+v", proxy)
+	if len(proxy.Provides) != 2 || proxy.Provides[0] != "proxy" || proxy.Provides[1] != "tls" || strings.Join(proxy.Projects, ",") != "infra" {
+		t.Errorf("provides must be in a fixed order, and the project is the one of its environment: %+v", proxy)
 	}
 }
 

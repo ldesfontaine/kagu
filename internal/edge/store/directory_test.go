@@ -118,8 +118,8 @@ func TestUpdateDeclaredService_RefusesAnUnitIDItDoesNotOwn(t *testing.T) {
 	}
 }
 
-// Filtrer la liste ne lit les unités, fournitures et projets que des
-// services gardés, et rend tous les projets d'un service gardé.
+// Filtrer la liste par projet ne lit les unités et fournitures que des
+// services gardés, et rend l'environnement et le projet du service gardé.
 func TestListDeclaredServices_FilterKeepsAllLinksOfKeptServices(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
@@ -129,16 +129,20 @@ func TestListDeclaredServices_FilterKeepsAllLinksOfKeptServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"prj_aaaaaaaaaaaaaaaa", "prj_bbbbbbbbbbbbbbbb"} {
-		if err := db.InsertProject(ctx, directory.Project{ID: id, Name: id[4:6], CreatedAt: now, UpdatedAt: now}); err != nil {
+	for _, id := range []string{"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"} {
+		project := directory.Project{
+			ID: "prj_" + id, Name: id[:2], CreatedAt: now, UpdatedAt: now,
+			Environments: []directory.Environment{{ID: "env_" + id, Name: "production", Main: true, CreatedAt: now, UpdatedAt: now}},
+		}
+		if err := db.InsertProject(ctx, project); err != nil {
 			t.Fatal(err)
 		}
 	}
-	declare := func(serviceID, name string, projects ...string) {
+	declare := func(serviceID, name, environmentID string) {
 		service := directory.Service{
 			ID: serviceID, MachineID: enrolled.ID, Name: name, Nature: directory.NatureInfra,
 			Origin: directory.OriginContainer, DeclaredBy: directory.ByOperator, CreatedAt: now, UpdatedAt: now,
-			Provides: []directory.Capability{directory.CapabilityProxy}, ProjectIDs: projects,
+			Provides: []directory.Capability{directory.CapabilityProxy}, EnvironmentID: environmentID,
 			Units: []directory.Unit{{
 				ID: "unit_" + serviceID[4:], ServiceID: serviceID, Name: name, Kind: directory.UnitContainer,
 				Image: "x", ContainerName: name,
@@ -148,15 +152,16 @@ func TestListDeclaredServices_FilterKeepsAllLinksOfKeptServices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	declare("svc_1111111111111111", "inside", "prj_aaaaaaaaaaaaaaaa", "prj_bbbbbbbbbbbbbbbb")
-	declare("svc_2222222222222222", "outside", "prj_bbbbbbbbbbbbbbbb")
+	declare("svc_1111111111111111", "inside", "env_aaaaaaaaaaaaaaaa")
+	declare("svc_2222222222222222", "outside", "env_bbbbbbbbbbbbbbbb")
 
 	listed, err := db.ListDeclaredServices(ctx, directory.Filter{ProjectID: "prj_aaaaaaaaaaaaaaaa"})
 	if err != nil || len(listed) != 1 {
 		t.Fatalf("%+v, %v", listed, err)
 	}
 	got := listed[0]
-	if got.Name != "inside" || len(got.Units) != 1 || len(got.Provides) != 1 || len(got.ProjectIDs) != 2 {
+	if got.Name != "inside" || len(got.Units) != 1 || len(got.Provides) != 1 ||
+		got.EnvironmentID != "env_aaaaaaaaaaaaaaaa" || got.ProjectID != "prj_aaaaaaaaaaaaaaaa" {
 		t.Fatalf("service filtré incomplet: %+v", got)
 	}
 }

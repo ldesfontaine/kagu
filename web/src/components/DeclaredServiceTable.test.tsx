@@ -13,7 +13,7 @@ vi.mock("../i18n/context", () => ({
 }));
 
 const service = (id: string, name: string, extra: Record<string, unknown> = {}) =>
-  ({ id, name, title: "", machine_id: "m1", machine_name: "vps", nature: "application", category: "", category_deduced: "application", origin: "compose", compose_project: "", units: [{ image: name }], project_ids: [], ...extra }) as unknown as DeclaredService;
+  ({ id, name, title: "", machine_id: "m1", machine_name: "vps", nature: "application", category: "", category_deduced: "application", origin: "compose", compose_project: "", units: [{ image: name }], environment_id: "", project_id: "", ...extra }) as unknown as DeclaredService;
 const container = (state: string, exit_code: number) => ({ id: `c-${state}`, state, exit_code, health: "", observed: true, declared_service_id: "svc_a" }) as unknown as Container;
 
 function render(containers: Map<string, Container[]>, services = [service("svc_a", "nextcloud"), service("svc_b", "caddy")]) {

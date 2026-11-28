@@ -95,8 +95,10 @@ func (b *bench) seed(t *testing.T, reversed bool) {
 		}
 	}
 	projects := []directory.Project{
-		{ID: "prj_00000000000000a1", Name: "docs", Title: "Documentation", CreatedAt: testNow, UpdatedAt: testNow},
-		{ID: "prj_00000000000000a2", Name: "infra", CreatedAt: testNow, UpdatedAt: testNow},
+		{ID: "prj_00000000000000a1", Name: "docs", Title: "Documentation", CreatedAt: testNow, UpdatedAt: testNow,
+			Environments: []directory.Environment{{ID: "env_00000000000000a1", Name: "production", Main: true, CreatedAt: testNow, UpdatedAt: testNow}}},
+		{ID: "prj_00000000000000a2", Name: "infra", CreatedAt: testNow, UpdatedAt: testNow,
+			Environments: []directory.Environment{{ID: "env_00000000000000a2", Name: "production", Main: true, CreatedAt: testNow, UpdatedAt: testNow}}},
 	}
 	for _, item := range inOrder(projects, reversed) {
 		check(b.db.InsertProject(ctx, item))
@@ -121,15 +123,15 @@ func (b *bench) seed(t *testing.T, reversed bool) {
 			Origin: directory.OriginCompose, ComposeProject: "wiki", PublicURL: "https://wiki.example.org",
 			DeclaredBy: directory.ByOperator, CreatedAt: testNow, UpdatedAt: testNow,
 			// Pas dans l'ordre alphabétique : l'ordre des unités se garde.
-			Units:      []directory.Unit{wikiDB, wikiApp},
-			ProjectIDs: inOrder([]string{"prj_00000000000000a1"}, reversed),
+			Units:         []directory.Unit{wikiDB, wikiApp},
+			EnvironmentID: "env_00000000000000a1",
 		},
 		{
 			ID: "svc_00000000000000b2", MachineID: remoteID, Name: "proxy", Nature: directory.NatureInfra,
 			Origin: directory.OriginContainer, DeclaredBy: directory.ByOperator, CreatedAt: testNow, UpdatedAt: testNow,
-			Units:      []directory.Unit{proxyUnit},
-			Provides:   inOrder([]directory.Capability{directory.CapabilityProxy, directory.CapabilityTLS}, reversed),
-			ProjectIDs: inOrder([]string{"prj_00000000000000a1", "prj_00000000000000a2"}, reversed),
+			Units:         []directory.Unit{proxyUnit},
+			Provides:      inOrder([]directory.Capability{directory.CapabilityProxy, directory.CapabilityTLS}, reversed),
+			EnvironmentID: "env_00000000000000a2",
 		},
 		{
 			ID: "svc_00000000000000b3", MachineID: remoteID, Name: "backup", Nature: directory.NatureInfra,

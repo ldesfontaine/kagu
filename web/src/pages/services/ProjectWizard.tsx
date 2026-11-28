@@ -16,8 +16,8 @@ const projectsPath = "/services/projets";
 
 // « Nouveau projet » : la fenêtre de la liste des projets, à l'adresse
 // /services/projets/nouveau, ou « Modifier le projet », à
-// /services/projets/:id. Un seul écran : le projet (un nom, un titre) et sa
-// page publique, facultative : un projet publié a sa page à /statut/<adresse>,
+// /services/projets/:id. Un seul écran : le projet (un nom, un titre, et à la
+// création le nom de son environnement principal, R-C1-1) et sa page publique, facultative : un projet publié a sa page à /statut/<adresse>,
 // qui montre un composant par service du projet et porte son titre. Dépublier
 // retire la page, pas le projet. En édition, il remplace le projet entier ; le
 // serveur valide et répond par la clé du refus.
@@ -45,7 +45,7 @@ export function ProjectWizard() {
       {existing.error && <Failure error={existing.error} />}
       {form.isFilled && (
         <Wizard
-          steps={stepsOf(t, form, members.data?.services ?? [])}
+          steps={stepsOf(t, form, isEditing, members.data?.services ?? [])}
           mode={isEditing ? "edit" : "create"}
           onSubmit={save}
           submitLabel={isEditing ? t("project.save") : t("project.create")}
@@ -60,7 +60,7 @@ export function ProjectWizard() {
 
 type ProjectForm = ReturnType<typeof useForm<ProjectFormValues, Parameters<typeof projectFormOf>[0]>>;
 
-function stepsOf(t: Translate, form: ProjectForm, services: { id: string; name: string; machine_name: string }[]): WizardStep[] {
+function stepsOf(t: Translate, form: ProjectForm, isEditing: boolean, services: { id: string; name: string; machine_name: string }[]): WizardStep[] {
   const { values, change } = form;
   return [
     {
@@ -77,12 +77,26 @@ function stepsOf(t: Translate, form: ProjectForm, services: { id: string; name: 
               value={values.name}
               onChange={(event) => change("name", event.target.value)}
               placeholder={t("project.name_placeholder")}
-              maxLength={63}
+              maxLength={24}
               autoComplete="off"
               autoFocus
               required
             />
           </Field>
+          {!isEditing && (
+            <Field label={t("project.environment_label")} htmlFor="project-environment" help={t("project.environment_help")}>
+              <Input
+                id="project-environment"
+                mono
+                type="text"
+                value={values.environment}
+                onChange={(event) => change("environment", event.target.value)}
+                maxLength={16}
+                autoComplete="off"
+                required
+              />
+            </Field>
+          )}
           <Field label={t("project.title_label")} htmlFor="project-title" help={t("project.title_help")}>
             <Input id="project-title" type="text" value={values.title} onChange={(event) => change("title", event.target.value)} maxLength={80} autoComplete="off" />
           </Field>

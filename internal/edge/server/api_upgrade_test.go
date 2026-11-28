@@ -179,6 +179,12 @@ func TestUpgrade_RefusesWhatTheStateForbidsAndWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := found.Definition()
+	// Un service déployé ne s'édite que rangé (R-C1-2) : il entre dans un projet.
+	project, err := server.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "cloud"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned.EnvironmentID = project.Environments[0].ID
 	pinned.Units[1].Digest = "sha256:" + strings.Repeat("a", 64)
 	if _, err := server.directory.UpdateService(context.Background(), serviceID, pinned); err != nil {
 		t.Fatal(err)

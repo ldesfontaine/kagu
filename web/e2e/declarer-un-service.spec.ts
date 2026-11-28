@@ -102,7 +102,7 @@ test("accepter une proposition déclare ce seul service Compose, à côté de se
   expect(findings.unknown()).toEqual([]);
 });
 
-test("saisir à la main : l'étape Projets crée un projet sans quitter l'assistant", async ({ page, findings }) => {
+test("saisir à la main : l'étape Projet crée un projet sans quitter l'assistant", async ({ page, findings }) => {
   await page.goto("/services/annuaire/nouveau");
   const dialog = page.locator("dialog[open]");
   await dialog.getByRole("button", { name: label("directory.pick_manual"), exact: true }).click();
@@ -118,7 +118,8 @@ test("saisir à la main : l'étape Projets crée un projet sans quitter l'assist
 
   await dialog.locator("#service-new-project").fill("e2e-projet");
   await dialog.getByRole("button", { name: label("directory.projects_new_create"), exact: true }).click();
-  await expect(dialog.getByRole("checkbox", { name: "e2e-projet" })).toBeChecked();
+  // Le projet créé est choisi, dans son environnement principal.
+  await expect(dialog.locator("#service-project")).toContainText("e2e-projet");
   await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
   await expect(dialog.locator(".wizard-summary")).toContainText("e2e-projet");
   await expect(dialog.locator(".wizard-summary")).toContainText(label("directory.category_monitoring"));

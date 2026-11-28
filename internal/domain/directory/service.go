@@ -18,7 +18,7 @@ import (
 type Store interface {
 	InsertDeclaredService(ctx context.Context, service Service) error
 	// UpdateDeclaredService réécrit la définition entière : unités,
-	// fournitures et projets. Une unité qui garde son identifiant reste la
+	// fournitures et environnement. Une unité qui garde son identifiant reste la
 	// même ; celles qui manquent sont supprimées.
 	UpdateDeclaredService(ctx context.Context, service Service) error
 	GetDeclaredService(ctx context.Context, id string) (Service, error)
@@ -136,6 +136,9 @@ func (d *Directory) changed() {
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
 	definition = definition.Complete()
+	if err := CheckServiceName(definition.Name, ""); err != nil {
+		return Service{}, err
+	}
 	if err := definition.Validate(); err != nil {
 		return Service{}, err
 	}
@@ -171,6 +174,9 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 		return Service{}, err
 	}
 	definition = definition.Complete()
+	if err := CheckServiceName(definition.Name, before.Name); err != nil {
+		return Service{}, err
+	}
 	if err := definition.Validate(); err != nil {
 		return Service{}, err
 	}
@@ -248,7 +254,7 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 		PublicURL:      definition.PublicURL,
 		Provides:       definition.Provides,
 		Units:          units,
-		ProjectIDs:     definition.ProjectIDs,
+		EnvironmentID:  definition.EnvironmentID,
 	}
 }
 
@@ -312,8 +318,8 @@ func unitOf(id, serviceID string, definition UnitDefinition) Unit {
 }
 
 // DeleteServicePlan dit ce que DeleteService ferait : les sondes et les
-// composants qui le retiennent, les unités qui partent, les liens de projet
-// et les conteneurs qui se détachent. Rien n'est écrit.
+// composants qui le retiennent, les unités qui partent, son rangement et les
+// conteneurs qui se détachent. Rien n'est écrit.
 func (d *Directory) DeleteServicePlan(ctx context.Context, id string) (deletion.Plan, error) {
 	if _, err := d.store.GetDeclaredService(ctx, id); err != nil {
 		return deletion.Plan{}, err

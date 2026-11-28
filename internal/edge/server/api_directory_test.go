@@ -35,7 +35,7 @@ func (ts *testServer) seedDirectory(t *testing.T) (serviceID string) {
 		t.Fatal(err)
 	}
 	cloud := declaredServiceDefinition(nextcloudRequest(remoteID))
-	cloud.ProjectIDs = []string{project.ID}
+	cloud.EnvironmentID = project.Environments[0].ID
 	created, err := ts.directory.CreateService(ctx, cloud)
 	if err != nil {
 		t.Fatal(err)
@@ -123,12 +123,21 @@ func TestAPI_CreateDeclaredService_RefusesWithTheKey(t *testing.T) {
 			r.MachineID = "inconnue"
 			return r
 		}, "machine.unknown"},
-		{"projet inconnu", func(r declaredServiceRequest) declaredServiceRequest {
+		{"environnement inconnu", func(r declaredServiceRequest) declaredServiceRequest {
 			r.Name, r.ComposeProject = "autre", "autre"
-			r.ProjectIDs = []string{"prj_inconnu"}
+			r.EnvironmentID = "env_inconnu"
 			return r
-		}, "directory.project_invalid"},
+		}, "directory.environment_invalid"},
 		{"nom illisible", func(r declaredServiceRequest) declaredServiceRequest { r.Name = "Nextcloud"; return r }, "directory.name_invalid"},
+		// R-C1-13 : 22 caractères, ou un « _ ».
+		{"nom de 22", func(r declaredServiceRequest) declaredServiceRequest {
+			r.Name, r.ComposeProject = "nextcloud-de-lucas-123", "autre"
+			return r
+		}, "directory.name_invalid"},
+		{"nom avec _", func(r declaredServiceRequest) declaredServiceRequest {
+			r.Name, r.ComposeProject = "next_cloud", "autre"
+			return r
+		}, "directory.name_invalid"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -196,6 +205,15 @@ func TestAPI_Projects_CreateRefuseAndDeleteKeepsServices(t *testing.T) {
 		t.Fatalf("création: %d %s", got.Code, got.Body.String())
 	}
 	decodeAPI(t, got, &project)
+	// R-C1-1 : le projet naît avec son principal, « production » par défaut.
+	if len(project.Environments) != 1 || project.Environments[0].Name != "production" || !project.Environments[0].Main {
+		t.Fatalf("environnements : %+v", project.Environments)
+	}
+	var prod projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "blog", Environment: "prod"}), &prod)
+	if len(prod.Environments) != 1 || prod.Environments[0].Name != "prod" || !prod.Environments[0].Main {
+		t.Fatalf("environnement tapé : %+v", prod.Environments)
+	}
 
 	refusals := []struct {
 		name    string
@@ -205,6 +223,10 @@ func TestAPI_Projects_CreateRefuseAndDeleteKeepsServices(t *testing.T) {
 		{"nom pris", projectRequest{Name: "client-a"}, "project.name_taken"},
 		{"nom illisible", projectRequest{Name: "Client A"}, "project.name_invalid"},
 		{"titre trop long", projectRequest{Name: "client-b", Title: strings.Repeat("a", 81)}, "project.title_invalid"},
+		// R-C1-13 : par l'API comme à la saisie.
+		{"nom avec _", projectRequest{Name: "client_a"}, "project.name_invalid"},
+		{"nom de 25", projectRequest{Name: strings.Repeat("c", 25)}, "project.name_invalid"},
+		{"environnement pre-prod", projectRequest{Name: "client-b", Environment: "pre-prod"}, "project.environment_name_invalid"},
 	}
 	for _, refusal := range refusals {
 		got := callAPI(server.Server, http.MethodPost, "/api/directory/projects", refusal.request)
@@ -214,7 +236,7 @@ func TestAPI_Projects_CreateRefuseAndDeleteKeepsServices(t *testing.T) {
 	}
 
 	request := nextcloudRequest(remoteID)
-	request.ProjectIDs = []string{project.ID}
+	request.EnvironmentID = project.Environments[0].ID
 	var service declaredServiceJSON
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", request), &service)
 
@@ -266,7 +288,7 @@ func TestAPI_UpdateProject_RenamesKeepsServicesAndRefuses(t *testing.T) {
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "client-a", Title: "Client A"}), &project)
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "client-b"}), &other)
 	request := nextcloudRequest(remoteID)
-	request.ProjectIDs = []string{project.ID}
+	request.EnvironmentID = project.Environments[0].ID
 	var service declaredServiceJSON
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", request), &service)
 

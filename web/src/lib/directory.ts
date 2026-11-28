@@ -40,7 +40,8 @@ export interface ServiceFormValues {
   publicURL: string;
   provides: Capability[];
   units: UnitFormValues[];
-  projectIDs: string[];
+  // Vide : rangé nulle part.
+  environmentID: string;
 }
 
 export function emptyUnitForm(): UnitFormValues {
@@ -62,7 +63,7 @@ export function emptyServiceForm(): ServiceFormValues {
     publicURL: "",
     provides: [],
     units: [emptyUnitForm()],
-    projectIDs: [],
+    environmentID: "",
   };
 }
 
@@ -94,7 +95,7 @@ export function serviceFormOf(service: DeclaredService): ServiceFormValues {
     publicURL: service.public_url,
     provides: [...service.provides],
     units: service.units.map(unitFormOf),
-    projectIDs: [...service.project_ids],
+    environmentID: service.environment_id,
   };
 }
 
@@ -125,7 +126,7 @@ export function serviceFormOfDefinition(definition: ProposalResponse["definition
       // Une unité proposée n'en porte pas : elle se suit.
       updatePolicy: unit.update_policy ?? "watch",
     })),
-    projectIDs: [...definition.project_ids],
+    environmentID: definition.environment_id,
   };
 }
 
@@ -153,7 +154,7 @@ export function formatUnitPorts(ports: readonly string[]): string {
   return ports.join(", ");
 }
 
-// Un nom de projet par identifiant, pour dire à quels projets appartient
+// Un nom de projet par identifiant, pour dire à quel projet appartient
 // chaque service sans relire la liste ligne par ligne.
 export function projectNames(projects: Project[]): Map<string, string> {
   return new Map(projects.map((project) => [project.id, project.name]));
@@ -191,7 +192,7 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
       // La politique ne vaut que pour un conteneur : un binaire se suit.
       update_policy: isBinary ? "watch" : unit.updatePolicy,
     })),
-    project_ids: values.projectIDs,
+    environment_id: values.environmentID,
   };
 }
 

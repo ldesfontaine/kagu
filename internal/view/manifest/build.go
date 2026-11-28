@@ -47,11 +47,10 @@ type projectStep struct {
 
 type serviceStep struct {
 	MachineID string
-	// Wanted a pour ProjectIDs des identifiants réels ou en attente
-	// (pendingPrefix) ; Projects en garde les noms, que l'application résout
-	// sur sa table au moment d'écrire.
-	Wanted   directory.ServiceDefinition
-	Projects []string
+	// Wanted a pour EnvironmentID un identifiant réel, ou en attente
+	// (pendingPrefix suivi du nom du projet) que l'application résout sur sa
+	// table au moment d'écrire.
+	Wanted directory.ServiceDefinition
 	// Before est la définition que le plan a vue, pour une modification ou
 	// une suppression.
 	Before directory.ServiceDefinition
@@ -92,9 +91,10 @@ type builder struct {
 	machineIDs map[string]string
 	names      labels
 	// Les tables de l'état visé : le nom que le fichier peut citer, et
-	// l'identifiant de l'objet, réel ou en attente.
-	projectTargets map[string]string
-	serviceTargets map[string]string
+	// l'identifiant de l'objet, réel ou en attente. Un projet se cite pour
+	// son environnement principal.
+	environmentTargets map[string]string
+	serviceTargets     map[string]string
 
 	// Les changements de chaque genre. Projets et services tiennent des clés
 	// d'unicité : leur ordre d'écriture se règle à part, voir orderKeyed.
@@ -134,13 +134,13 @@ func BuildPlan(file File, parsed []Problem, current Current, prune bool) Plan {
 func newBuilder(file File, current Current, prune bool) *builder {
 	b := &builder{
 		file: file, current: current, prune: prune,
-		machineIDs:     make(map[string]string, len(current.Machines)),
-		projectTargets: map[string]string{},
-		serviceTargets: map[string]string{},
+		machineIDs:         make(map[string]string, len(current.Machines)),
+		environmentTargets: map[string]string{},
+		serviceTargets:     map[string]string{},
 		names: labels{
-			machines: current.Machines,
-			projects: map[string]string{},
-			services: map[string]string{},
+			machines:     current.Machines,
+			environments: map[string]string{},
+			services:     map[string]string{},
 		},
 		prunedProjectKeys: map[string]bool{},
 		prunedServiceKeys: map[string]bool{},
@@ -251,7 +251,7 @@ func (b *builder) finish() Plan {
 	if plan.Unmanaged == nil {
 		plan.Unmanaged = []Ref{}
 	}
-	plan.projects, plan.services = b.projectTargets, b.serviceTargets
+	plan.environments, plan.services = b.environmentTargets, b.serviceTargets
 	plan.Hash = hashChanges(plan.Prune, plan.Changes)
 	return plan
 }

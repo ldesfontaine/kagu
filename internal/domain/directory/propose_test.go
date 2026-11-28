@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Un service Compose est un service : le projet « blog » donne une
@@ -126,7 +127,7 @@ func TestPropose_AloneContainerDeclaresItByName(t *testing.T) {
 	}
 
 	definition := proposal.Definition
-	if definition.Origin != OriginContainer || definition.Name != "my_front-1" || definition.ComposeProject != "" || len(definition.Units) != 1 {
+	if definition.Origin != OriginContainer || definition.Name != "my-front-1" || definition.ComposeProject != "" || len(definition.Units) != 1 {
 		t.Fatalf("definition = %+v", definition)
 	}
 	if unit := definition.Units[0]; unit.Name != "My_Front.1" || unit.ContainerName != "My_Front.1" {
@@ -151,28 +152,29 @@ func TestPropose_FreeNameAvoidsTaken(t *testing.T) {
 	}
 
 	long := aloneContainer("m1", strings.Repeat("b", 63))
-	declared = []Service{{ID: "svc_1", MachineID: "m1", Name: long.Name}}
+	declared = []Service{{ID: "svc_1", MachineID: "m1", Name: strings.Repeat("b", shape.MaxServiceName)}}
 	proposal, err = Propose(long, declared)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(proposal.Definition.Name) > 63 || proposal.Definition.Name == long.Name {
-		t.Fatalf("un nom de 63 caractères pris reste un nom valable: %q", proposal.Definition.Name)
+	if shape.ServiceName(proposal.Definition.Name) != nil || proposal.Definition.Name != strings.Repeat("b", 19)+"-2" {
+		t.Fatalf("un nom proposé reste un nom court (R-C1-13): %q", proposal.Definition.Name)
 	}
 }
 
 func TestSlug_ProducesAValidNameFromAnything(t *testing.T) {
 	cases := map[string]string{
-		"Blog":        "blog",
-		"my app.v2":   "my-app-v2",
-		"--front":     "front",
-		"_front":      "front",
-		"éàç":         "service",
-		"":            "service",
-		"NEXTCLOUD_1": "nextcloud_1",
+		"Blog":                       "blog",
+		"my app.v2":                  "my-app-v2",
+		"--front":                    "front",
+		"_front":                     "front",
+		"éàç":                        "service",
+		"":                           "service",
+		"NEXTCLOUD_1":                "nextcloud-1",
+		"a-very-long-container-name": "a-very-long-container",
 	}
 	for text, want := range cases {
-		if got := slug(text); got != want || !namePattern.MatchString(got) {
+		if got := slug(text); got != want || shape.ServiceName(got) != nil {
 			t.Errorf("slug(%q) = %q, want %q", text, got, want)
 		}
 	}

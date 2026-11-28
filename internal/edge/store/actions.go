@@ -309,7 +309,7 @@ const runColumns = `id, action, params, COALESCE(machine_id, ''), machine_name, 
 // LastServiceRun rend le dernier ordre d'un de ces genres qui vise ce
 // service, quel que soit son état ; faux s'il n'y en a aucun.
 func (db *DB) LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
-	return db.lastServiceRun(ctx, serviceID, kinds, "")
+	return lastServiceRun(ctx, db.sql, serviceID, kinds, "")
 }
 
 // LastFolderRun rend le dernier ordre de ces genres qui a dit quelque chose
@@ -317,12 +317,17 @@ func (db *DB) LastServiceRun(ctx context.Context, serviceID string, kinds []agen
 // (timeout), ou refusé faute de dossier. « deploy » juge ce qu'il dit. Faux
 // s'il n'y en a aucun.
 func (db *DB) LastFolderRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
-	return db.lastServiceRun(ctx, serviceID, kinds, ` AND (state = 'succeeded' OR (state = 'failed' AND refusal_reason IN ('compose_failed', 'timeout')) OR (state = 'refused' AND refusal_reason = 'service_dir_missing'))`)
+	return lastFolderRun(ctx, db.sql, serviceID, kinds)
+}
+
+func lastFolderRun(ctx context.Context, q planQuerier, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
+	return lastServiceRun(ctx, q, serviceID, kinds, ` AND (state = 'succeeded' OR (state = 'failed' AND refusal_reason IN ('compose_failed', 'timeout')) OR (state = 'refused' AND refusal_reason = 'service_dir_missing'))`)
 }
 
 // lastServiceRun : narrowing est une condition fixe du code (jamais une valeur
-// reçue), les valeurs sont liées.
-func (db *DB) lastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind, narrowing string) (action.Run, bool, error) {
+// reçue), les valeurs sont liées. q est la base, ou la transaction d'une
+// migration.
+func lastServiceRun(ctx context.Context, q planQuerier, serviceID string, kinds []agentwire.Kind, narrowing string) (action.Run, bool, error) {
 	if len(kinds) == 0 {
 		return action.Run{}, false, nil
 	}
@@ -333,7 +338,7 @@ func (db *DB) lastServiceRun(ctx context.Context, serviceID string, kinds []agen
 	query := `SELECT ` + runColumns + ` FROM action_runs
 		WHERE service_id = ? AND action IN (` + strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",") + `)` + narrowing + `
 		ORDER BY requested_at DESC, rowid DESC LIMIT 1` // #nosec G202 -- des conditions fixes, les valeurs sont liées.
-	run, err := scanActionRun(db.sql.QueryRowContext(ctx, query, args...))
+	run, err := scanActionRun(q.QueryRowContext(ctx, query, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return action.Run{}, false, nil
 	}
@@ -341,7 +346,7 @@ func (db *DB) lastServiceRun(ctx context.Context, serviceID string, kinds []agen
 		return action.Run{}, false, fmt.Errorf("last service run: %w", err)
 	}
 	runs := []action.Run{run}
-	if err := attachRunLogs(ctx, db.sql, runs); err != nil {
+	if err := attachRunLogs(ctx, q, runs); err != nil {
 		return action.Run{}, false, err
 	}
 	return runs[0], true, nil
