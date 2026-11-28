@@ -27,6 +27,13 @@ func (s *Server) serveReleaseFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Une version que la note des clés retirées refuse n'est plus servie :
+	// c'est un refus attendu (R-B2-10), pas une panne.
+	if errors.Is(err, release.ErrWrongKey) {
+		s.logger.Warn("release not served: signed by a key no longer trusted", "path", r.URL.Path, "error", err)
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		s.logger.Error("serve release file", "path", r.URL.Path, "error", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
