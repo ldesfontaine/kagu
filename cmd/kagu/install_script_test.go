@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
 )
@@ -26,7 +27,7 @@ const installScriptPath = "../../install.sh"
 // installScriptTools sont les commandes qu'install.sh appelle ; le banc ne
 // lui en donne pas d'autre, et choisit ainsi minisign ou openssl.
 var installScriptTools = []string{
-	"base64", "cat", "curl", "grep", "install", "mktemp", "od", "rm", "sed", "sha256sum", "tail", "tr", "uname", "wc",
+	"base64", "cat", "curl", "flock", "grep", "install", "mktemp", "od", "rm", "sed", "sha256sum", "tail", "tr", "uname", "wc",
 }
 
 // installVerifiers : les deux chemins de la vérification de la signature.
@@ -87,6 +88,8 @@ func TestInstallScriptNamesAreTheBrands(t *testing.T) {
 		"SIGNATURE_FILE":   brand.ReleaseSignatureFile,
 		"INSTALLED_BINARY": brand.InstalledBinary,
 		"KEPT_DIR":         brand.SetupReleaseDir,
+		"LOCK_FILE":        brand.SetupLockPath,
+		"INSTALL_DOC":      brand.InstallDocURL,
 	} {
 		if got := scriptValue(t, script, name); got != want {
 			t.Errorf("%s = %q, brand has %q", name, got, want)
@@ -98,9 +101,32 @@ func TestInstallScriptNamesAreTheBrands(t *testing.T) {
 	}
 }
 
+// Le script reconnaît le système comme setup et join à « Système reconnu » :
+// la même liste, le même os-release, le même signe de systemd.
+func TestInstallScriptKnowsTheSystemsOfSetup(t *testing.T) {
+	script := readInstallScript(t)
+	for name, want := range map[string]string{
+		"SUPPORTED_SYSTEMS": strings.Join(supportedSystems, "|"),
+		"OS_RELEASE":        hostinfo.OSReleasePath,
+		"SYSTEMD_DIR":       systemdRunDir,
+	} {
+		if got := scriptValue(t, script, name); got != want {
+			t.Errorf("%s = %q, setup has %q", name, got, want)
+		}
+	}
+}
+
+// debianOSRelease est l'os-release d'une Debian 12, que setup reconnaît.
+const debianOSRelease = `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+ID=debian
+`
+
 // installBench est une machine où install.sh tourne : ses outils seuls dans
-// le PATH, un faux id qui dit root, le binaire et le dossier gardé sous un
-// dossier de test, et les versions servies par file://.
+// le PATH, un faux id qui dit root, une Debian 12 menée par systemd, le
+// binaire, le dossier gardé et le verrou sous un dossier de test, et les
+// versions servies par file://.
 type installBench struct {
 	t          *testing.T
 	shell      string
@@ -112,6 +138,10 @@ type installBench struct {
 	binary     string
 	kept       string
 	marker     string
+	lock       string
+	lockSeen   string
+	osRelease  string
+	systemdDir string
 }
 
 func newInstallBench(t *testing.T, verifier string, keys release.Keys, minVersion string) *installBench {
@@ -125,9 +155,11 @@ func newInstallBench(t *testing.T, verifier string, keys release.Keys, minVersio
 		t: t, shell: shell, tools: filepath.Join(dir, "tools"), work: filepath.Join(dir, "tmp"),
 		releases: filepath.Join(dir, "releases"), minVersion: minVersion,
 		binary: filepath.Join(dir, "usr", "bin", brand.Command), kept: filepath.Join(dir, "var", "setup", "release"),
-		marker: filepath.Join(dir, "setup-args"),
+		marker: filepath.Join(dir, "setup-args"), lock: filepath.Join(dir, "run", "setup.lock"),
+		lockSeen: filepath.Join(dir, "lock-seen"), osRelease: filepath.Join(dir, "etc", "os-release"),
+		systemdDir: filepath.Join(dir, "run", "systemd", "system"),
 	}
-	for _, folder := range []string{b.tools, b.work, b.releases, filepath.Dir(b.binary)} {
+	for _, folder := range []string{b.tools, b.work, b.releases, filepath.Dir(b.binary), filepath.Dir(b.osRelease), b.systemdDir} {
 		if err := os.MkdirAll(folder, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -144,6 +176,9 @@ func newInstallBench(t *testing.T, verifier string, keys release.Keys, minVersio
 	if err := os.WriteFile(filepath.Join(b.tools, "id"), []byte("#!/bin/sh\necho 0\n"), 0o755); err != nil { // #nosec G306 -- un faux id de banc.
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(b.osRelease, []byte(debianOSRelease), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	script := readInstallScript(t)
 	backup := ""
 	if keys.HasBackup() {
@@ -151,7 +186,8 @@ func newInstallBench(t *testing.T, verifier string, keys release.Keys, minVersio
 	}
 	for name, value := range map[string]string{
 		"MIN_VERSION": minVersion, "CURRENT_KEY": keys.Current.String(), "BACKUP_KEY": backup,
-		"INSTALLED_BINARY": b.binary, "KEPT_DIR": b.kept,
+		"INSTALLED_BINARY": b.binary, "KEPT_DIR": b.kept, "LOCK_FILE": b.lock,
+		"OS_RELEASE": b.osRelease, "SYSTEMD_DIR": b.systemdDir,
 	} {
 		script = withScriptValue(t, script, name, value)
 	}
@@ -162,12 +198,14 @@ func newInstallBench(t *testing.T, verifier string, keys release.Keys, minVersio
 	return b
 }
 
-// binaries rend des binaires de version qui, lancés, notent leurs arguments :
-// ce que setup recevrait.
+// binaries rend des binaires de version qui, lancés, notent leurs arguments
+// (ce que setup recevrait) et si le verrou de setup est libre pour eux.
 func (b *installBench) binaries(version string) map[string][]byte {
 	binaries := make(map[string][]byte)
 	for _, arch := range []string{"amd64", "arm64"} {
-		binaries[release.BinaryName(arch)] = []byte("#!/bin/sh\n# " + arch + " " + version + "\nprintf '%s\\n' \"$@\" > " + b.marker + "\n")
+		binaries[release.BinaryName(arch)] = []byte("#!/bin/sh\n# " + arch + " " + version + "\n" +
+			"exec 8>>" + b.lock + "\nif flock -n 8; then echo free; else echo held; fi > " + b.lockSeen + "\n" +
+			"printf '%s\\n' \"$@\" > " + b.marker + "\n")
 	}
 	return binaries
 }
@@ -251,6 +289,16 @@ func (b *installBench) installed(stderr string, ok bool, served string) {
 	wantArgs := "setup\n--releases-url\nfile://" + b.releases + "\n--rights\nobserve\n"
 	if string(args) != wantArgs {
 		b.t.Fatalf("setup received %q, want %q", args, wantArgs)
+	}
+	b.lockFreeForTheCommand()
+}
+
+// lockFreeForTheCommand : setup ou join, lancés par le script, trouvent le
+// verrou libre et le prennent.
+func (b *installBench) lockFreeForTheCommand() {
+	b.t.Helper()
+	if seen, err := os.ReadFile(b.lockSeen); err != nil || string(seen) != "free\n" {
+		b.t.Fatalf("the command launched by install.sh saw the lock %q %v", seen, err)
 	}
 }
 
@@ -479,6 +527,7 @@ func (b *installBench) joined(stderr string, ok bool, served string, args ...str
 	if wantArgs := strings.Join(args, "\n") + "\n"; string(received) != wantArgs {
 		b.t.Fatalf("join received %q, want %q", received, wantArgs)
 	}
+	b.lockFreeForTheCommand()
 }
 
 // joinLine rend les arguments de la ligne d'ajout, join en tête.
@@ -591,4 +640,108 @@ func TestInstallScript_SetupHasNoLibraryFallback(t *testing.T) {
 	served := releasetest.Write(t, private, "v1.0.0", b.binaries("v1.0.0"))
 	stderr, ok := b.runWith("--server", b.serveLibrary(served), "--rights", "observe")
 	b.refused(stderr, ok, "téléchargement impossible")
+}
+
+// E04-16, R-B1-2 : un système que setup ne reconnaît pas, ou que systemd ne
+// mène pas, est refusé avant toute écriture, verrou compris, pour setup
+// comme pour join, avec le lien de l'installation à la main.
+func TestInstallScript_RefusesAnUnsupportedSystemBeforeWriting(t *testing.T) {
+	keys, private := testReleaseKeys(t)
+	systems := []struct {
+		name   string
+		change func(b *installBench)
+		reason string
+	}{
+		{name: "alpine", reason: "système non pris en charge : Alpine Linux 3.20.3", change: func(b *installBench) {
+			if err := os.WriteFile(b.osRelease, []byte("NAME=\"Alpine Linux\"\nID=alpine\nVERSION_ID=3.20.3\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "no os-release", reason: "système non pris en charge : sans /", change: func(b *installBench) {
+			if err := os.Remove(b.osRelease); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "debian 12 without systemd", reason: "systemd ne mène pas cette machine", change: func(b *installBench) {
+			if err := os.Remove(b.systemdDir); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, system := range systems {
+		for _, line := range [][]string{{"--rights", "observe"}, joinLine("https://kagu.example.org")} {
+			t.Run(system.name+"/"+line[0], func(t *testing.T) {
+				b := newInstallBench(t, "openssl", keys, "1.0.0")
+				b.serve(releasetest.Write(t, private, "v1.0.0", b.binaries("v1.0.0")))
+				system.change(b)
+				stderr, ok := b.runWith(line...)
+				b.refused(stderr, ok, system.reason)
+				if !strings.Contains(stderr, brand.InstallDocURL) {
+					t.Errorf("the refusal does not link the manual installation:\n%s", stderr)
+				}
+				if _, err := os.Lstat(b.lock); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the lock was written for an unsupported system: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// E04-12, R-B1-3 : pendant qu'un setup, un join ou un autre install.sh tient
+// le verrou de setup, install.sh s'arrête en le disant, avant toute écriture.
+func TestInstallScript_StopsOnTheLockOfSetup(t *testing.T) {
+	keys, private := testReleaseKeys(t)
+	for _, line := range [][]string{{"--rights", "observe"}, joinLine("https://kagu.example.org")} {
+		t.Run(line[0], func(t *testing.T) {
+			b := newInstallBench(t, "openssl", keys, "1.0.0")
+			served := releasetest.Write(t, private, "v1.0.0", b.binaries("v1.0.0"))
+			b.serve(served)
+			if err := os.MkdirAll(filepath.Dir(b.lock), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			release, held, err := holdLock(b.lock)
+			if err != nil || !held {
+				t.Fatalf("take the lock: held=%v %v", held, err)
+			}
+			stderr, ok := b.runWith(line...)
+			b.refused(stderr, ok, "une autre installation (install.sh, setup ou join) tourne déjà sur cette machine (verrou "+b.lock+")")
+
+			release()
+			stderr, ok = b.run()
+			b.installed(stderr, ok, served)
+		})
+	}
+}
+
+// E04-16 : le sha256sum de BusyBox n'a pas --strict. Le script ne passe
+// aucune option à sha256sum : un sha256sum qui les refuse toutes laisse
+// poser la bonne version, et refuse toujours un binaire changé.
+func TestInstallScript_ChecksSumsWithoutSha256sumOptions(t *testing.T) {
+	keys, private := testReleaseKeys(t)
+	for _, changed := range []bool{false, true} {
+		b := newInstallBench(t, "openssl", keys, "1.0.0")
+		real, err := exec.LookPath("sha256sum")
+		if err != nil {
+			t.Skip("no sha256sum")
+		}
+		strict := filepath.Join(b.tools, "sha256sum")
+		if err := os.Remove(strict); err != nil {
+			t.Fatal(err)
+		}
+		wrapper := "#!/bin/sh\n[ $# -eq 0 ] || { echo \"sha256sum: unrecognized option: $1\" >&2; exit 1; }\nexec " + real + "\n"
+		if err := os.WriteFile(strict, []byte(wrapper), 0o755); err != nil { // #nosec G306 -- un faux outil de banc.
+			t.Fatal(err)
+		}
+		served := releasetest.Write(t, private, "v1.0.0", b.binaries("v1.0.0"))
+		if changed {
+			rewriteFile(t, filepath.Join(served, release.BinaryName(runtime.GOARCH)), "printf", "echo pwned;printf")
+		}
+		b.serve(served)
+		stderr, ok := b.run()
+		if changed {
+			b.refused(stderr, ok, "somme fausse : binaire changé")
+		} else {
+			b.installed(stderr, ok, served)
+		}
+	}
 }

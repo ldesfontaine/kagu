@@ -1152,14 +1152,17 @@ ne sert plus qu'à une installation faite à la main.
 R-B1-14, T04-10) amène la version jusqu'à setup. Il porte `MIN_VERSION`
 (écrite à la publication ; vide, le script refuse) et les deux clés de
 `key.go`, la courante et la secours (un test les compare). Rien ne s'écrit
-hors d'un dossier temporaire avant la fin des vérifications.
+avant que le système soit reconnu, puis rien hors du verrou et d'un dossier
+temporaire avant la fin des vérifications.
 
 | Pas | Ce que fait le script |
 | --- | --- |
+| Système | `NAME` et `VERSION_ID` de `/etc/os-release` (comme `hostinfo.OSName`) dans `SUPPORTED_SYSTEMS`, et `/run/systemd/system` présent : le jugement de « Système reconnu » de setup et join (`supportedSystems`, `systemdRunDir`, un test compare). Sinon « système non pris en charge » et `brand.InstallDocURL`, sans rien écrire (E04-16). La place libre reste à setup |
+| Verrou | `flock -n` sur `brand.SetupLockPath`, celui de `holdLock` (setup, join) : un second `install.sh`, ou un setup en cours, l'arrête avant toute écriture (E04-12). Rendu juste avant `exec` ; setup ou join le reprennent aussitôt |
 | Télécharger | `SHA256SUMS` et `SHA256SUMS.minisig` depuis `$KAGU_RELEASES/v<MIN_VERSION>` (`KAGU_RELEASES` : défaut `brand.ReleaseBaseURL`) |
 | Signature globale | La forme du `.minisig` (quatre lignes, préfixes, algorithme `ED`), la clé choisie par l'identifiant de la signature ; puis `minisign -V -Q` s'il est là, sinon `openssl` : Ed25519 sur le BLAKE2b-512 des sommes, puis Ed25519 sur la signature suivie du commentaire de confiance. Le même jugement que `release.VerifySums` (le test le compare) |
 | Version | `file:SHA256SUMS` et `version:vX.Y.Z` lus dans le commentaire de confiance, le seul texte signé ; plus ancienne que `MIN_VERSION`, refus. Un `floor:vX.Y.Z` (facultatif, R-B2-11) mal écrit ou au-dessus de la version : refus, comme `release.VerifySums` |
-| Binaires | Chaque nom de `SHA256SUMS` (`kagu-linux-<arch>` seulement) téléchargé, `sha256sum --strict -c` |
+| Binaires | Chaque nom de `SHA256SUMS` (`kagu-linux-<arch>` seulement) téléchargé, sa somme (`sha256sum` sans option : celui de BusyBox n'a pas `--strict`) comparée à la ligne signée |
 | Poser | `/var/lib/kagu-setup/release/` (`0755`, fichiers `0644` : `serve` les lit sous son compte) reçoit sommes, signature et binaires ; `/usr/local/bin/kagu` le binaire de `uname -m` ; puis `exec kagu setup --releases-url "$KAGU_RELEASES" "$@"`, sur `/dev/tty` (sous `curl \| sh`, l'entrée est le script), sur `/dev/null` sans terminal |
 
 Tous les binaires sont téléchargés, pas seulement celui de la machine :

@@ -190,7 +190,8 @@ const OrderSignatureDomain = ID + "-order/v2\x00"
 // lus et retombent aux niveaux Compose et nom.
 const LabelPrefix = ID + "."
 
-// InstallDocURL est la page d'installation, que l'unité de l'agent cite.
+// InstallDocURL est la page d'installation, que l'unité de l'agent et
+// install.sh citent.
 const InstallDocURL = repositoryURL + "/blob/dev/docs/installation.md"
 
 // AgentUnit est l'unité de l'agent : la page d'un droit qui écrit hors de

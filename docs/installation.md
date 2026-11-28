@@ -178,14 +178,17 @@ curl -fsSLO https://github.com/ldesfontaine/kagu/releases/download/vX.Y.Z/instal
 sudo sh install.sh          # options de setup à la suite : --rights observe…
 ```
 
-Dans l'ordre, avant d'écrire quoi que ce soit hors d'un dossier temporaire :
+Dans l'ordre, avant d'écrire quoi que ce soit hors du verrou et d'un dossier
+temporaire :
 
 | Étape | Ce qui refuse |
 | --- | --- |
+| Reconnaît le système, avant toute écriture : `/etc/os-release` (Debian 12 ou 13, Ubuntu 22.04 ou 24.04, la liste de `setup`) et systemd (`/run/systemd/system`) | « système non pris en charge », avec le lien de cette page : installez à la main |
+| Prend le verrou de `setup` et `join` (`/run/kagu-setup.lock`), sans attendre ; le rend juste avant de lancer `setup` | Un autre `install.sh`, `setup` ou `join` en cours : « une autre installation … tourne déjà » |
 | Télécharge `SHA256SUMS` et `SHA256SUMS.minisig` depuis `KAGU_RELEASES/vX.Y.Z` | Le réseau, un 404 |
 | Vérifie la signature **globale** : les sommes **et** le commentaire de confiance, qui porte la version. Par `minisign -V` s'il est installé, sinon par `openssl` (BLAKE2b-512 puis Ed25519) | Une signature d'une autre clé, l'ancien algorithme `Ed`, des sommes ou un commentaire changés |
 | Compare la version du commentaire à `MIN_VERSION` | Une version signée plus ancienne servie à la place (« version plus ancienne que celle attendue ») |
-| Télécharge chaque binaire listé, `sha256sum -c` | Un binaire changé |
+| Télécharge chaque binaire listé, compare sa somme (`sha256sum` sans option) | Un binaire changé |
 | Pose `/usr/local/bin/kagu`, garde les fichiers de la version dans `/var/lib/kagu-setup/release/`, lance `kagu setup --releases-url "$KAGU_RELEASES"` | — |
 
 `KAGU_RELEASES` (défaut : les versions publiées sur GitHub,
