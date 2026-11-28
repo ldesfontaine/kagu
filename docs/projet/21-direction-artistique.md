@@ -103,8 +103,8 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
 | Grille d'espacement | voir « Jetons » |
 | Marge de page | 28 px haut et bas, 32 px côtés |
 | Carte | rayon 14, trait 1 px, padding 20 |
-| Contrôle (bouton, champ, sélecteur) | hauteur 36, rayon 8 ; petit : 30, rayon 7 |
-| Pastille d'état | hauteur 24, rayon 999, point 6 px ; petite (`small`) : 17, texte 11 px, point 5 px, pour un pied de tuile ou le titre d'une ligne de liste, sans les faire grandir |
+| Contrôle (bouton, champ, sélecteur) | hauteur 36, rayon 8 ; petit : 30, rayon 6 |
+| Pastille d'état | hauteur 24, rayon 999, point 6 px ; petite (`small`) : 18, texte 11 px, point 5 px, pour un pied de tuile ou le titre d'une ligne de liste, sans les faire grandir |
 | Barre latérale | 232 px, item 34 px de haut, rayon 8 |
 | Sous 860 px | barre latérale en tiroir (280 px au plus, derrière un voile `--scrim`), en-tête de 56 px ; contrôle 44, petit 40 ; marge de page 20 / 16 |
 | Icônes | trait 1,6 ; 16 px en ligne, 18 px dans le graphe |

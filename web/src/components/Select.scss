@@ -5,14 +5,14 @@
   height: 36px;
   min-width: 0;
   max-width: 100%;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-control);
   background: var(--surface);
   color: var(--ink);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-weight: 500;
   text-align: left;
   box-shadow: var(--shadow-1);
@@ -72,11 +72,11 @@
 // La liste ouverte vit dans <body> ; sa place est écrite par le composant.
 .select-menu {
   position: fixed;
-  z-index: 40;
+  z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
-  padding: 4px;
-  border-radius: 10px;
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -88,10 +88,10 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   height: 32px;
-  margin-bottom: 4px;
-  padding: 0 8px;
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-2);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
 
@@ -133,10 +133,10 @@
 .select-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 32px;
-  padding: 0 8px;
-  border-radius: 6px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
   cursor: pointer;
 
   &.active {
@@ -177,9 +177,9 @@
 
 .select-option-reason {
   display: block;
-  padding: 0 8px 6px;
+  padding: 0 var(--space-2);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 
   a {
     color: var(--accent);
@@ -189,11 +189,11 @@
 
 .select-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 .select-empty {
-  padding: 8px;
+  padding: var(--space-2);
   color: var(--muted);
 }
 

@@ -6,7 +6,7 @@
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-2);
@@ -31,22 +31,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 16px 16px 0 20px;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) 0 var(--space-5);
 }
 
 .modal-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-dialog-title);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .modal-body {
-  padding: 16px 20px 20px;
+  padding: var(--space-4) var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   overflow-y: auto;
 }
 
@@ -54,8 +54,8 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  padding: 12px 20px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);
 }
 
@@ -71,7 +71,7 @@
 .modal-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 // La question d'abandon prend tout le pied : la phrase à gauche, les boutons à droite.

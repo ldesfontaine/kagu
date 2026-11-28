@@ -813,7 +813,6 @@ title = "Boutons"
 primary = "Principal"
 secondary = "Secondaire"
 ghost = "Discret"
-accent = "Accent, rare"
 small = "Petit"
 disabled = "Désactivé"
 

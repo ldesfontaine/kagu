@@ -3,13 +3,13 @@
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .entity-card {
   position: relative;
-  padding: 16px;
-  gap: 14px;
+  padding: var(--space-4);
+  gap: var(--space-4);
 
   // Pas d'ombre (DA) : le survol appuie le trait.
   &:hover {
@@ -26,8 +26,8 @@
     "icon name menu"
     "icon sub sub";
   align-items: center;
-  column-gap: 10px;
-  row-gap: 2px;
+  column-gap: var(--space-3);
+  row-gap: var(--space-0-5);
   min-width: 0;
 
   .more-menu {
@@ -40,7 +40,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 
   .pill {
@@ -52,7 +52,7 @@
   grid-area: icon;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   color: var(--ink-2);
   display: grid;
@@ -64,7 +64,7 @@
 .entity-link {
   grid-area: name;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--fs-card-title);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -74,7 +74,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: 13px;
+    border-radius: var(--radius-xl);
   }
 
   &:hover {
@@ -96,7 +96,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   color: var(--muted);
 }
 
@@ -105,12 +105,12 @@
   margin: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
+  gap: var(--space-3) var(--space-4);
 
   div {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-0-5);
     min-width: 0;
   }
 
@@ -126,13 +126,13 @@
   }
 
   dt {
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     color: var(--muted);
   }
 
   dd {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     color: var(--ink-2);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -143,20 +143,20 @@
 .entity-meters {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .entity-meter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .entity-meter-label {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-2);
+  font-size: var(--fs-secondary);
   color: var(--muted);
 
   .mono {

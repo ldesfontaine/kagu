@@ -2,12 +2,12 @@
 // lignes suivantes aussi.
 .more-menu {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   display: inline-flex;
   flex: none;
 
   &.open {
-    z-index: 30;
+    z-index: var(--z-drawer);
   }
 
   > .btn {
@@ -27,9 +27,9 @@
   left: 0;
   min-width: 180px;
   max-width: calc(100vw - 16px);
-  padding: 4px;
+  padding: var(--space-1);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-2);
   display: flex;
@@ -38,9 +38,9 @@
 
 .more-item {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-3);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
   display: flex;
@@ -71,16 +71,16 @@
   height: auto;
   min-height: 32px;
   max-width: 320px;
-  padding: 6px 10px;
+  padding: var(--space-2) var(--space-3);
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--space-0-5);
   white-space: normal;
 }
 
 .more-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 // Grisé, jamais caché : le choix se lit, il ne se prend pas.

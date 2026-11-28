@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Icon, type IconName } from "./Icon";
 import "./Button.scss";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "accent";
+type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
