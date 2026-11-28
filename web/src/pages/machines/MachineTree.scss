@@ -18,12 +18,12 @@
 .tree-agent {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .tree-agent-missing {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 // Un invité que nul agent ne suit se lit moins fort qu'une machine suivie.
