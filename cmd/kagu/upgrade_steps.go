@@ -46,8 +46,8 @@ var finishSteps = []upgradeStep{
 // findVersion trouve la version visée et la vérifie avec les clés de ce
 // binaire, celui en place, jamais celles du binaire qui arrive (R-B2-1), moins
 // celles que state_dir note retirées (R-B2-10) : --from, sinon la plus haute de la bibliothèque au-dessus de celle en place,
-// sinon le téléchargement. La version vérifiée est posée à côté de l'état,
-// puis importée par serve quand elle ne vient pas de sa bibliothèque.
+// sinon le téléchargement. Elle reste en mémoire : rien n'est posé avant
+// « Place libre ».
 func (r *upgradeRun) findVersion(ctx context.Context) (step.State, string, error) {
 	running, err := release.ParseVersion(r.running)
 	if err != nil {
@@ -82,21 +82,6 @@ func (r *upgradeRun) findVersion(ctx context.Context) (step.State, string, error
 	r.verified = verified
 	r.state.Target = verified.Version.String()
 	r.state.Previous = r.paths.previous
-	if err := r.stage(); err != nil {
-		return "", "", err
-	}
-	// Importée par serve, la version est celle qu'il tend ensuite aux agents
-	// (R-B2-6).
-	if !r.fromLibrary {
-		_, err := importReleaseByServe(ctx, r.control, r.text, r.state.Staged)
-		var refused *refusal
-		if errors.As(err, &refused) {
-			return "", "", &stepFailure{reason: refused.Error(), todo: r.text.Get("upgrade.verify_todo")}
-		}
-		if err != nil {
-			return "", "", err
-		}
-	}
 	return step.StateDone, r.text.Format("upgrade.found_detail", r.state.Target, r.running), nil
 }
 
@@ -360,11 +345,7 @@ func (r *upgradeRun) stage() error {
 	if err := stagingDir.MkdirAll(folder, stagedDirMode); err != nil {
 		return err
 	}
-	files := map[string][]byte{brand.ReleaseSumsFile: r.verified.SumsFile, brand.ReleaseSignatureFile: r.verified.Signature}
-	for _, name := range r.verified.BinaryNames() {
-		files[name] = r.verified.Binaries[name]
-	}
-	for name, content := range files {
+	for name, content := range r.stagedFiles() {
 		if err := fsx.WriteAtomic(stagingDir, filepath.Join(folder, name), content, stagedFileMode); err != nil {
 			return err
 		}
@@ -373,16 +354,38 @@ func (r *upgradeRun) stage() error {
 	return nil
 }
 
+// stagedFiles sont les fichiers de la version vérifiée que stage pose.
+func (r *upgradeRun) stagedFiles() map[string][]byte {
+	files := map[string][]byte{brand.ReleaseSumsFile: r.verified.SumsFile, brand.ReleaseSignatureFile: r.verified.Signature}
+	for _, name := range r.verified.BinaryNames() {
+		files[name] = r.verified.Binaries[name]
+	}
+	return files
+}
+
+// stagedSize est la place que prend la version posée.
+func (r *upgradeRun) stagedSize() uint64 {
+	var size uint64
+	for _, content := range r.stagedFiles() {
+		size += uint64(len(content)) // #nosec G115 -- une longueur, positive.
+	}
+	return size
+}
+
 // checkSpace : deux fois la base (la copie, et ce que les migrations
-// écrivent), plus le binaire, sous state_dir comme sous le binaire.
-func (r *upgradeRun) checkSpace(context.Context) (step.State, string, error) {
+// écrivent), plus la version (posée, importée, puis son binaire), sous
+// state_dir, à côté de l'état et sous le binaire. La place comptée est celle
+// d'un compte qui n'est pas root : serve écrit sous le sien. Elle vue, la
+// version est posée et importée (placeVersion) : c'est la première écriture
+// de la montée.
+func (r *upgradeRun) checkSpace(ctx context.Context) (step.State, string, error) {
 	database, err := os.Lstat(filepath.Join(r.state.StateDir, brand.DatabaseFile))
 	if err != nil {
 		return "", "", err
 	}
-	needed := 2*uint64(database.Size()) + uint64(len(r.newBinary)) // #nosec G115 -- une taille de fichier, positive.
+	needed := 2*uint64(database.Size()) + r.stagedSize() // #nosec G115 -- une taille de fichier, positive.
 	free := uint64(0)
-	for index, under := range []string{r.state.StateDir, filepath.Dir(r.state.Binary)} {
+	for index, under := range []string{r.state.StateDir, r.paths.stagingDir, filepath.Dir(r.state.Binary)} {
 		available, err := r.system.FreeBytes(under)
 		if err != nil {
 			return "", "", err
@@ -397,7 +400,33 @@ func (r *upgradeRun) checkSpace(context.Context) (step.State, string, error) {
 			free = available
 		}
 	}
+	if err := r.placeVersion(ctx); err != nil {
+		return "", "", err
+	}
 	return step.StateDone, r.text.Format("upgrade.space_detail", mebibytes(free), mebibytes(needed)), nil
+}
+
+// placeVersion pose la version vérifiée à côté de l'état, puis la fait
+// importer par serve quand elle ne vient pas de sa bibliothèque : importée,
+// elle est celle qu'il tend ensuite aux agents (R-B2-6). Une pose ou un
+// import raté ne laisse rien de posé.
+func (r *upgradeRun) placeVersion(ctx context.Context) error {
+	err := r.stage()
+	if err == nil && !r.fromLibrary {
+		_, err = importReleaseByServe(ctx, r.control, r.text, r.state.Staged)
+	}
+	if err == nil {
+		return nil
+	}
+	if removeErr := os.RemoveAll(filepath.Join(r.paths.stagingDir, r.state.Target)); removeErr != nil {
+		return errors.Join(err, removeErr)
+	}
+	r.state.Staged = ""
+	var refused *refusal
+	if errors.As(err, &refused) {
+		return &stepFailure{reason: refused.Error(), todo: r.text.Get("upgrade.verify_todo")}
+	}
+	return err
 }
 
 func mebibytes(size uint64) uint64 {

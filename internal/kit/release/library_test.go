@@ -249,8 +249,8 @@ func sumsLine(name string) string {
 }
 
 // Un chemin relatif se lirait depuis le dossier courant de serve ; un dossier
-// que le compte qui importe ne voit pas, ou un binaire qui y manque, se dit
-// comme tel, avec sa clé.
+// que le compte qui importe ne voit pas, un binaire ou une signature qui y
+// manque, se dit comme tel, avec sa clé.
 func TestImport_RefusesAFolderItCannotRead(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
@@ -265,6 +265,12 @@ func TestImport_RefusesAFolderItCannotRead(t *testing.T) {
 	}
 	if _, err := library.Import(fixture.dir); !errors.Is(err, ErrFolderUnreadable) {
 		t.Fatalf("a listed binary missing: %v", err)
+	}
+	if err := os.Remove(filepath.Join(fixture.dir, brand.ReleaseSignatureFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := library.Import(fixture.dir); !errors.Is(err, ErrSignatureMissing) || errors.Is(err, ErrFolderUnreadable) {
+		t.Fatalf("a missing signature: %v", err)
 	}
 	if _, err := library.root.Stat("releases"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("something was left in the state (%v)", err)

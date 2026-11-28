@@ -1789,7 +1789,11 @@ sudo kagu upgrade --resume         # finit ou revient, après une coupure
   importées, sinon de l'adresse des versions (GitHub). Elle est vérifiée
   **avec la clé du binaire en place**, jamais celle du binaire qui arrive :
   une signature fausse, une autre clé ou un binaire qui n'a pas sa somme
-  arrêtent tout à « Version trouvée », avant la moindre copie.
+  arrêtent tout à « Version trouvée », avant la moindre copie ; une version
+  sans `SHA256SUMS.minisig` est dite « Signature absente ».
+- **La place** se vérifie avant de rien poser : sans elle, tout s'arrête à
+  « Place libre ». Une seconde `kagu upgrade` s'arrête sur le verrou de la
+  première.
 - **La base** est copiée par `serve` lui-même, sous son compte
   (`state_dir/upgrade/avant-<version>.db`, les trois dernières gardées) :
   root ne lit ni n'écrit la base.
