@@ -16,6 +16,25 @@ détail au clic ou en info-bulle.
 | openship | La coquille : barre latérale sobre, cartes blanches bordées, bouton principal noir, étiquettes de section en capitales |
 | Railway | Le graphe : services en nœuds reliés, groupes en pointillé, inspecteur latéral |
 
+## Jetons
+
+Une valeur de style ne s'écrit que dans `web/src/styles/_tokens.scss`.
+`web/src/styles/tokens.test.ts` compte les valeurs en dur de chaque feuille et
+refuse qu'il y en ait plus qu'au plafond de `tokens-baseline.json` ; le plafond
+ne peut que baisser. Le même test compte les sélecteurs de balise nue des
+feuilles de pages (`h3 {`, `.a li {`) contre `bare-tags-baseline.json` : une
+page compose des composants, elle ne restyle pas une balise.
+
+| Famille | Jetons | Règle |
+| --- | --- | --- |
+| Texte | `--fs-label` 11 · `--fs-secondary` 12 · `--fs-body` 13 · `--fs-card-title` 14 · `--fs-dialog-title` 16 · `--fs-stat-compact` 20 · `--fs-page-title` 22 · `--fs-stat` 26 | Huit tailles. Rien sous 12 px hors étiquette en capitales. |
+| Espace | `--space-0-5` 2 · `-1` 4 · `-2` 8 · `-3` 12 · `-4` 16 · `-5` 20 · `-6` 24 · `-8` 32 · `-12` 48 | Grille de 4. Pas de 6, 10, 14. |
+| Rayon | `--radius-xs` 4 · `-sm` 6 · `-md` 8 · `-lg` 10 · `-xl` 14 · `-full` | Carte et fenêtre : `xl`. Contrôle : `md`. |
+| Taille | `--control-h` 36 · `-sm` 30 · `-touch` 44 · `--row-h` 44 · `--row-h-rich` 56 · `--nav-item-h` 34 · `--pill-h` 24 · `-sm` 18 | |
+| Empilement | `--z-raised` · `--z-sticky` · `--z-menu` · `--z-drawer` · `--z-modal` | Aucun `z-index` en nombre. |
+| Mouvement | `--dur-fast` 120 ms · `--dur-slow` 200 ms | Survol et bascule ; entrée et sortie. |
+| Seuils | `$phone` 520 · `$tablet` 860 · `$laptop` 1100 · `$desktop` 1280 | En Sass (`_breakpoints.scss`), en `max-width`. |
+
 ## Couleurs
 
 Une seule couleur d'accent. Le noir (ou le blanc en sombre) porte l'action
@@ -28,14 +47,17 @@ principale. Les cartes se distinguent par un trait, jamais par une ombre.
 | Surface 2 (fonds discrets) | `--surface-2` | `#f1f2f5` | `#1c1f26` |
 | Trait | `--line` | `#e5e7ec` | `#262a33` |
 | Trait appuyé | `--line-strong` | `#d3d6de` | `#353a47` |
+| Bord d'un contrôle de saisie | `--line-control` | `#8a90a0` | `#5f6678` |
 | Encre | `--ink` | `#101216` | `#eef0f4` |
 | Encre 2 (texte secondaire) | `--ink-2` | `#4b5160` | `#b3b8c4` |
-| Discret (métadonnées) | `--muted` | `#7a8194` | `#7d8494` |
+| Discret (métadonnées) | `--muted` | `#626a7c` | `#8b92a3` |
 | Accent | `--accent` | `#5b5be6` | `#7c7cf0` |
+| Texte sur l'accent | `--accent-ink` | `#ffffff` | `#101216` |
+| Accent, texte sur lavis | `--accent-strong` | `#4545c9` | `#a5a5f7` |
 | Accent, lavis | `--accent-wash` | `#eeeefc` | `#1f2040` |
-| OK | `--ok` / `--ok-wash` | `#1f9d57` / `#e4f6ec` | `#3ac776` / `#12301f` |
-| Attention | `--warn` / `--warn-wash` | `#d78d0c` / `#fdf2dc` | `#f0a92a` / `#33260d` |
-| Danger | `--danger` / `--danger-wash` | `#de4350` / `#fde9eb` | `#f06470` / `#3a1a1e` |
+| OK | `--ok` / `--ok-ink` / `--ok-wash` | `#1f9d57` / `#157a42` / `#e4f6ec` | `#3ac776` / `#3ac776` / `#12301f` |
+| Attention | `--warn` / `--warn-ink` / `--warn-wash` | `#c98200` / `#8f5b00` / `#fdf2dc` | `#f0a92a` / `#f0a92a` / `#33260d` |
+| Danger | `--danger` / `--danger-ink` / `--danger-wash` | `#de4350` / `#c02a38` / `#fde9eb` | `#f06470` / `#f06470` / `#3a1a1e` |
 | Action principale | `--primary` / `--primary-ink` | `#101216` / `#ffffff` | `#eef0f4` / `#101216` |
 
 Règles :
@@ -51,6 +73,13 @@ Règles :
   vert ni en rouge.
 - Le sombre reprend les mêmes rôles avec des valeurs propres ; on ne dérive pas
   le sombre du clair par inversion.
+- Le texte d'un état prend `--ok-ink`, `--warn-ink`, `--danger-ink`. `--ok`,
+  `--warn`, `--danger` sont des couleurs de forme : point, jauge, segment.
+- Le bord d'un contrôle de saisie est `--line-control`. `--line` reste
+  décoratif.
+- Sur `--accent-wash`, le texte est `--accent-strong`.
+- Un lavis ne couvre un bloc entier que dans un bandeau. Jamais une carte,
+  jamais un bord gauche coloré.
 
 ## Typographie
 
@@ -71,7 +100,7 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
 
 | Élément | Valeur |
 | --- | --- |
-| Grille d'espacement | 4 · 8 · 12 · 16 · 20 · 24 · 32 |
+| Grille d'espacement | voir « Jetons » |
 | Marge de page | 28 px haut et bas, 32 px côtés |
 | Carte | rayon 14, trait 1 px, padding 20 |
 | Contrôle (bouton, champ, sélecteur) | hauteur 36, rayon 8 ; petit : 30, rayon 7 |
@@ -80,6 +109,15 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
 | Sous 860 px | barre latérale en tiroir (280 px au plus, derrière un voile `--scrim`), en-tête de 56 px ; contrôle 44, petit 40 ; marge de page 20 / 16 |
 | Icônes | trait 1,6 ; 16 px en ligne, 18 px dans le graphe |
 | Ombres | aucune sur les cartes ; `0 1px 2px` sur boutons secondaires et items actifs ; portée sur menus et info-bulles |
+
+## Gabarits d'écran
+
+| Gabarit | Pour | Structure |
+| --- | --- | --- |
+| Liste | Machines, Services, Disponibilité, Tâches, Alertes, Journal | En-tête (titre, état en une phrase, une action principale) · onglets · filtres · une carte de lignes |
+| Fiche | Une machine, un service, une sonde, une tâche | En-tête · verdict · bande de chiffres sur une rangée · onglets · cartes |
+| Réglages | Paramètres, Sauvegardes | Colonne de 880 · une section = une étiquette, une phrase, une carte |
+| Création | Tout ajout | Fenêtre à son adresse · essentiels visibles, le reste sous « Réglages » |
 
 ## Composants
 
@@ -336,3 +374,15 @@ changent pas : ils sont portés tels quels.
 3. Nom affiché : « openCloud » ; **remplacé le 12 novembre par Kagu** (voir « Marque »).
 4. Signe de la marque : piste A, le nuage ouvert ; **remplacé le 12 novembre
    par le K huppé** (voir « Marque »).
+
+## Tranché le 11 novembre 2026
+
+1. Les jetons couvrent l'espace, le rayon, la taille de texte, les hauteurs,
+   l'empilement et le mouvement, plus seulement la couleur.
+2. `--muted` passe à `#626a7c` (clair) et `#8b92a3` (sombre) : l'ancienne
+   valeur faisait 3,5 à 3,9:1 en clair sur du texte de 11-12 px.
+3. `--warn` passe à `#c98200` en clair (jauge à 3:1 sur une carte).
+4. `--accent-ink` passe à `#101216` en sombre (le blanc faisait 3,5:1 sur
+   l'accent sombre).
+5. Cinq couleurs ajoutées : `--line-control`, `--accent-strong`, `--ok-ink`,
+   `--warn-ink`, `--danger-ink`.

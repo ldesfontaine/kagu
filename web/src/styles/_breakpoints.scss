@@ -1,0 +1,7 @@
+// Les seuils, en max-width. Une requête @media ne lit pas une variable CSS :
+// ils vivent donc en Sass. `@use "../styles/breakpoints" as bp;` puis
+// `@media (max-width: bp.$tablet)`.
+$phone: 520px;
+$tablet: 860px;
+$laptop: 1100px;
+$desktop: 1280px;

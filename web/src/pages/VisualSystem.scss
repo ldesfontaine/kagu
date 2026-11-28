@@ -17,7 +17,7 @@
   border: 1px solid var(--line);
 }
 
-@each $name in bg, surface, surface-2, line, ink, ink-2, muted, accent, ok, warn, danger, primary {
+@each $name in bg, surface, surface-2, line, line-control, ink, ink-2, muted, accent, accent-strong, ok, ok-ink, warn, warn-ink, danger, danger-ink, primary {
   .sw-#{$name} {
     background: var(--#{$name});
   }

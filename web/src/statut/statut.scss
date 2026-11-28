@@ -23,7 +23,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-4);
 
   // Le mot-symbole de branding/LISEZ-MOI.md, comme dans l'administration.
   .brand {

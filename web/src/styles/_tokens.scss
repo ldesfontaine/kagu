@@ -1,24 +1,36 @@
-// Les jetons de la direction artistique du 12 septembre 2026. Les couleurs
-// ne s'écrivent qu'ici ; le sombre a ses valeurs propres, jamais dérivées.
+// Les jetons de la direction artistique. Une valeur ne s'écrit qu'ici :
+// couleur, espace, rayon, taille de texte, hauteur, empilement. Le sombre a
+// ses couleurs propres, jamais dérivées. Le test tokens.test.ts refuse toute
+// valeur en dur ailleurs (docs/projet/21-direction-artistique.md, « Jetons »).
 :root {
   color-scheme: light;
+
+  // Couleur
   --bg: #f6f6f8;
   --surface: #ffffff;
   --surface-2: #f1f2f5;
   --line: #e5e7ec;
   --line-strong: #d3d6de;
+  // Bord d'un contrôle de saisie : 3:1 sur surface, pour qu'un champ vide se voie.
+  --line-control: #8a90a0;
   --ink: #101216;
   --ink-2: #4b5160;
-  --muted: #7a8194;
+  --muted: #626a7c;
   --accent: #5b5be6;
   --accent-ink: #ffffff;
+  // Texte accent posé sur --accent-wash.
+  --accent-strong: #4545c9;
   --accent-wash: #eeeefc;
   --accent-line: #c9c9f7;
+  // --ok, --warn, --danger : des formes (point, jauge). Le texte prend *-ink.
   --ok: #1f9d57;
+  --ok-ink: #157a42;
   --ok-wash: #e4f6ec;
-  --warn: #d78d0c;
+  --warn: #c98200;
+  --warn-ink: #8f5b00;
   --warn-wash: #fdf2dc;
   --danger: #de4350;
+  --danger-ink: #c02a38;
   --danger-wash: #fde9eb;
   --primary: #101216;
   --primary-ink: #ffffff;
@@ -28,9 +40,62 @@
   --scrim: rgba(16, 18, 22, 0.4);
   // Le flou léger de la vue sous une fenêtre modale : même valeur dans les deux thèmes.
   --scrim-blur: 4px;
+
+  // Typographie
   --sans: "Geist", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --fs-label: 11px;
+  --fs-secondary: 12px;
+  --fs-body: 13px;
+  --fs-card-title: 14px;
+  --fs-dialog-title: 16px;
+  --fs-stat-compact: 20px;
+  --fs-page-title: 22px;
+  --fs-stat: 26px;
+
+  // Espace : une grille de 4.
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  // Rayons
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-full: 999px;
+
+  // Tailles
+  --control-h: 36px;
+  --control-h-sm: 30px;
+  --control-h-touch: 44px;
+  --row-h: 44px;
+  --row-h-rich: 56px;
+  --nav-item-h: 34px;
+  --pill-h: 24px;
+  --pill-h-sm: 18px;
+  --icon: 16px;
+  --icon-lg: 18px;
   --side-width: 232px;
+  --settings-width: 880px;
+
+  // Empilement
+  --z-raised: 1;
+  --z-sticky: 10;
+  --z-menu: 20;
+  --z-drawer: 30;
+  --z-modal: 40;
+
+  // Mouvement
+  --dur-fast: 120ms;
+  --dur-slow: 200ms;
 }
 
 :root[data-theme="dark"] {
@@ -40,18 +105,23 @@
   --surface-2: #1c1f26;
   --line: #262a33;
   --line-strong: #353a47;
+  --line-control: #5f6678;
   --ink: #eef0f4;
   --ink-2: #b3b8c4;
-  --muted: #7d8494;
+  --muted: #8b92a3;
   --accent: #7c7cf0;
-  --accent-ink: #ffffff;
+  --accent-ink: #101216;
+  --accent-strong: #a5a5f7;
   --accent-wash: #1f2040;
   --accent-line: #3a3a7a;
   --ok: #3ac776;
+  --ok-ink: #3ac776;
   --ok-wash: #12301f;
   --warn: #f0a92a;
+  --warn-ink: #f0a92a;
   --warn-wash: #33260d;
   --danger: #f06470;
+  --danger-ink: #f06470;
   --danger-wash: #3a1a1e;
   --primary: #eef0f4;
   --primary-ink: #101216;
