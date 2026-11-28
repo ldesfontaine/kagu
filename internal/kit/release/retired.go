@@ -35,26 +35,39 @@ func (keys Keys) WithoutRetired(stateDir *os.Root) (Keys, error) {
 // NoteRetirement : une version signée par la clé de secours retire la
 // courante (R-B2-10). keys sont celles qui ont vérifié signed ; la courante
 // est ajoutée à la note de stateDir, à jamais. Une version signée par la
-// courante ne note rien.
-func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) error {
+// courante ne note rien. Elle rend vrai si elle vient de retirer la
+// courante : une clé déjà notée ne compte pas (FloorOnceInstalled).
+func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) (bool, error) {
 	if !signed.ByBackup {
-		return nil
+		return false, nil
 	}
 	retired, err := readRetiredKeys(stateDir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if slices.ContainsFunc(retired, keys.Current.Equal) {
-		return nil
+		return false, nil
 	}
 	var text strings.Builder
 	for _, kept := range append(retired, keys.Current) {
 		text.WriteString(kept.String() + "\n")
 	}
 	if err := fsx.WriteAtomic(stateDir, brand.RetiredKeysFile, []byte(text.String()), retiredKeysMode); err != nil {
-		return fmt.Errorf("retire release key: %w", err)
+		return false, fmt.Errorf("retire release key: %w", err)
 	}
-	return nil
+	return true, nil
+}
+
+// FloorOnceInstalled est le plancher que laisse l'installation de installed
+// (R-B2-11) : son plancher signé, ou sa propre version quand l'installation
+// vient de retirer une clé (retiredKey, rendu par NoteRetirement) : on ne
+// revient pas sous la remède, qu'elle porte « floor » ou non. Il se déduit du
+// fait signé, jamais de l'ordre.
+func (installed Release) FloorOnceInstalled(retiredKey bool) Version {
+	if retiredKey {
+		return installed.Version
+	}
+	return installed.Floor
 }
 
 func readRetiredKeys(stateDir *os.Root) ([]PublicKey, error) {

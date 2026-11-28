@@ -9,20 +9,21 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 )
 
-// Seule une version de secours note la courante ; la noter deux fois ne
-// l'écrit qu'une ; la note est au compte qui la tient (0600).
+// Seule une version de secours note la courante, et le dit ; la noter deux
+// fois ne l'écrit qu'une, et la seconde ne dit rien ; la note est au compte
+// qui la tient (0600).
 func TestNoteRetirement_OnlyABackupReleaseRetiresTheCurrentKey(t *testing.T) {
 	keys, _, _ := testKeys(t)
 	state := testkit.EmptyRoot(t)
-	if err := NoteRetirement(state, Release{}, keys); err != nil {
-		t.Fatal(err)
+	if retiredKey, err := NoteRetirement(state, Release{}, keys); err != nil || retiredKey {
+		t.Fatalf("retired %v, %v", retiredKey, err)
 	}
 	if trusted, err := keys.WithoutRetired(state); err != nil || !trusted.Current.Equal(keys.Current) {
 		t.Fatalf("a release of the current key retired it: %v", err)
 	}
-	for range 2 {
-		if err := NoteRetirement(state, Release{ByBackup: true}, keys); err != nil {
-			t.Fatal(err)
+	for _, want := range []bool{true, false} {
+		if retiredKey, err := NoteRetirement(state, Release{ByBackup: true}, keys); err != nil || retiredKey != want {
+			t.Fatalf("retired %v, want %v: %v", retiredKey, want, err)
 		}
 	}
 	note, err := state.ReadFile(brand.RetiredKeysFile)
@@ -60,8 +61,8 @@ func TestWithoutRetired_AnUnreadableNoteTrustsNothing(t *testing.T) {
 			if _, err := keys.WithoutRetired(state); !errors.Is(err, ErrRetiredKeysUnreadable) {
 				t.Fatalf("trusted: %v", err)
 			}
-			if err := NoteRetirement(state, Release{ByBackup: true}, keys); !errors.Is(err, ErrRetiredKeysUnreadable) {
-				t.Fatalf("noted: %v", err)
+			if retiredKey, err := NoteRetirement(state, Release{ByBackup: true}, keys); retiredKey || !errors.Is(err, ErrRetiredKeysUnreadable) {
+				t.Fatalf("noted %v: %v", retiredKey, err)
 			}
 		})
 	}

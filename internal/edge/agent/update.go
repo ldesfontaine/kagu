@@ -220,11 +220,12 @@ func (u *selfUpdater) update(ctx context.Context, source parcelSource, params ag
 	if err := u.install(ctx, bin, incomingName, target, params); err != nil {
 		return err
 	}
-	if err := release.NoteRetirement(u.stateDir, signed, keys); err != nil {
+	retiredKey, err := release.NoteRetirement(u.stateDir, signed, keys)
+	if err != nil {
 		_ = bin.Remove(target)
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
-	if err := raiseReleaseFloor(u.stateDir, signed.Floor); err != nil {
+	if err := raiseReleaseFloor(u.stateDir, signed.FloorOnceInstalled(retiredKey)); err != nil {
 		_ = bin.Remove(target)
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
@@ -254,10 +255,10 @@ func readReleaseFloor(stateDir *os.Root) (release.Version, error) {
 	return floor, nil
 }
 
-// raiseReleaseFloor note floor, le plancher signé d'une version installée,
-// s'il dépasse celui déjà noté : le plancher ne descend jamais. Il se note dès
-// l'installation ; la version d'avant reste un retour possible pour le
-// lanceur jusqu'à la confirmation (eraseBelowFloor).
+// raiseReleaseFloor note floor, le plancher d'une version installée
+// (Release.FloorOnceInstalled), s'il dépasse celui déjà noté : le plancher ne
+// descend jamais. Il se note dès l'installation ; la version d'avant reste un
+// retour possible pour le lanceur jusqu'à la confirmation (eraseBelowFloor).
 func raiseReleaseFloor(stateDir *os.Root, floor release.Version) error {
 	noted, err := readReleaseFloor(stateDir)
 	if err != nil {

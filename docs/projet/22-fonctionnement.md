@@ -7804,6 +7804,18 @@ sous lui (`below_floor`), et efface le binaire `previous` sous lui une fois la
 nouvelle version confirmée. Le plancher ne vient que de la version signée,
 jamais de l'ordre : le serveur, peut-être pris, ne le règle pas.
 
+**Une remède vaut plancher** (R-B2-10, R-B2-11, ARB-9). La version dont
+l'installation retire une clé note sa propre version comme plancher, qu'elle
+porte `floor:` ou non : `agent.rollback` vers la version d'avant, signée par la
+clé retirée, est refusé `below_floor`, et son binaire est effacé à la
+confirmation. Le retour automatique d'une montée non confirmée reste permis.
+Une seconde version de secours, la courante déjà notée, ne retire rien et ne
+relève pas le plancher. Une seule définition : `release.NoteRetirement` dit
+s'il vient de retirer une clé, `release.Release.FloorOnceInstalled` en tire le
+plancher. Coût : si la note du plancher échoue juste après celle de la clé,
+l'installation est refusée (`path_unwritable`), mais la clé reste retirée ; la
+remède rejouée ne relève plus le plancher.
+
 **Jamais de mise à jour sans retour arrière automatique** (décision 21,
 `23-direction.md`). Après la bascule, l'agent a trois minutes pour rejoindre le
 serveur et être acquitté ; sinon la machine revient **seule** à la version

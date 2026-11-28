@@ -1082,7 +1082,7 @@ func (b *upgradeBench) withBackupKey() release.PrivateKey {
 // une version de secours.
 func retireCurrentKey(t *testing.T, b *upgradeBench, state *os.Root) {
 	t.Helper()
-	if err := release.NoteRetirement(state, release.Release{ByBackup: true}, b.keys); err != nil {
+	if _, err := release.NoteRetirement(state, release.Release{ByBackup: true}, b.keys); err != nil {
 		t.Fatal(err)
 	}
 }

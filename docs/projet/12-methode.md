@@ -119,7 +119,10 @@ depuis la version précédente.
 que GitHub (environnement, secret, workflow) est peut-être pris. Une version
 signée par la clé de secours retire la courante : chaque agent qui l'installe
 note l'ancienne courante comme retirée et refuse ensuite ce qu'elle signe
-(`signature_invalid`), même après un retour arrière.
+(`signature_invalid`), même après un retour arrière ; et il ne revient pas
+sous la remède (`agent.rollback` refusé `below_floor`, binaire d'avant effacé
+à la confirmation). La machine Kagu fait de même pour `upgrade`, l'import et la
+bibliothèque (R-B2-10).
 
 | Étape | Geste |
 | --- | --- |
@@ -127,7 +130,7 @@ note l'ancienne courante comme retirée et refuse ensuite ce qu'elle signe
 | Tirer deux paires neuves | hors ligne : `kagu release keygen -o release-2.key` (la future courante) et `minisign -G -p kagu-secours-2.pub -s kagu-secours-2.key` (la future secours, au coffre) |
 | Les embarquer | pull request : `CurrentPublicKey` = clé publique de `release-2.key`, `BackupPublicKey` = seconde ligne de `kagu-secours-2.pub`, et les mêmes dans `install.sh` ; jusqu'à `main` |
 | Construire sur son poste | `git checkout vX.Y.Z` (tag poussé ; dans GitHub, `sign` attend : *Reject*), puis `make release VERSION=vX.Y.Z` |
-| Signer hors ligne | `minisign -S -s kagu-secours.key -m dist-release/SHA256SUMS -x dist-release/SHA256SUMS.minisig -t "$(printf 'timestamp:%s\tfile:SHA256SUMS\tversion:vX.Y.Z' "$(date +%s)")"` ; avec un plancher, ajouter `\tfloor:vX.Y.Z` à la fin du texte de `-t` |
+| Signer hors ligne | `minisign -S -s kagu-secours.key -m dist-release/SHA256SUMS -x dist-release/SHA256SUMS.minisig -t "$(printf 'timestamp:%s\tfile:SHA256SUMS\tversion:vX.Y.Z' "$(date +%s)")"` ; ajouter **toujours** `\tfloor:vX.Y.Z` (la version de la remède) à la fin du texte de `-t` : une remède est un plancher, et le code le déduit de toute façon (R-B2-10) |
 | Vérifier | avec un binaire **déjà installé** (il embarque l'ancienne secours) : `kagu release verify dist-release/kagu-linux-amd64`, idem `arm64` |
 | Distribuer | `release import dist-release` sur la machine Kagu, puis mettre à jour les agents ; publier les quatre fichiers sur la page de la version à la main, avec `install.sh` où `MIN_VERSION` vaut `X.Y.Z` (et la clé de secours du script est celle qui a signé, la courante celle de `release-2.key`, comme le binaire) |
 | Reprendre | `RELEASE_SIGNING_KEY` = contenu de `release-2.key` dans l'environnement `release`. La secours qui a servi est usée : les versions suivantes ne l'embarquent plus |

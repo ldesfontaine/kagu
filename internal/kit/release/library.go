@@ -101,7 +101,7 @@ func (library *Library) Import(dir string) (Release, error) {
 	if err := library.refuseOtherSums(verified.Version, verified.SumsFile); err != nil {
 		return Release{}, err
 	}
-	if err := NoteRetirement(library.root, verified.Release, keys); err != nil {
+	if _, err := NoteRetirement(library.root, verified.Release, keys); err != nil {
 		return Release{}, err
 	}
 	if err := library.store(verified); err != nil {
