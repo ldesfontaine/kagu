@@ -102,6 +102,7 @@ func (r *upgradeRun) findInstallation() error {
 		return err
 	}
 	r.state.Binary, r.state.StateDir = binary, cfg.StateDir
+	r.releaseBase = strings.TrimRight(cfg.ReleasesURL, "/")
 	r.control = newControlClient(cfg.StateDir)
 	return nil
 }
@@ -257,14 +258,20 @@ func (r *upgradeRun) readLibrary(keys release.Keys, running, wanted release.Vers
 }
 
 // latestVersion lit le numéro de la dernière version publiée : la page
-// « latest » renvoie vers celle de son tag, qui n'est pas suivie.
+// « latest », dérivée de l'adresse des versions, renvoie vers celle de son
+// tag, qui n'est pas suivie. Une page sans redirection, un 404 ou une
+// redirection qui ne nomme pas de version : rien n'est publié.
 func (r *upgradeRun) latestVersion(ctx context.Context) (release.Version, error) {
+	latestURL, err := release.LatestURL(r.releaseBase)
+	if err != nil {
+		return release.Version{}, err
+	}
 	client := &http.Client{
 		Timeout:       upgradeDownloadTimeout,
 		Transport:     r.transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.latestURL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, latestURL, nil)
 	if err != nil {
 		return release.Version{}, err
 	}
@@ -274,11 +281,22 @@ func (r *upgradeRun) latestVersion(ctx context.Context) (release.Version, error)
 		return release.Version{}, r.downloadFailure(err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode >= http.StatusBadRequest && response.StatusCode != http.StatusNotFound {
+		return release.Version{}, r.downloadFailure(fmt.Errorf("%s: %s", latestURL, response.Status))
+	}
 	location, err := response.Location()
 	if err != nil {
-		return release.Version{}, r.downloadFailure(fmt.Errorf("%s: %s", r.latestURL, response.Status))
+		return release.Version{}, r.noReleasePublished()
 	}
-	return release.ParseVersion(filepath.Base(location.Path))
+	latest, err := release.ParseVersion(filepath.Base(location.Path))
+	if err != nil {
+		return release.Version{}, r.noReleasePublished()
+	}
+	return latest, nil
+}
+
+func (r *upgradeRun) noReleasePublished() error {
+	return &stepFailure{reason: r.text.Format("upgrade.no_release", r.releaseBase), todo: r.text.Get("upgrade.download_todo")}
 }
 
 // download lit la version à l'adresse des versions, et la vérifie avant d'en

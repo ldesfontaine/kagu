@@ -132,8 +132,8 @@ type upgradeRun struct {
 	keys         func() (release.Keys, error)
 	// La version de ce binaire.
 	running string
-	// L'adresse des versions et la page de la dernière.
-	releaseBase, latestURL string
+	// L'adresse des versions, releases_url de config.toml.
+	releaseBase string
 	// Le transport des téléchargements ; nil, celui par défaut.
 	transport  http.RoundTripper
 	place      policyPlacer
@@ -157,7 +157,6 @@ func runUpgrade(args []string) error {
 	run := upgradeRun{
 		out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), system: hostUpgradeSystem{}, paths: systemUpgradePaths(),
 		keys: release.TrustedPublicKeys, running: version.Number(),
-		releaseBase: brand.ReleaseBaseURL, latestURL: brand.ReleaseLatestURL,
 		place: agent.SystemPolicyPlace, audit: auditToSystemJournal, wait: upgradeWait, poll: setupPoll,
 	}
 	return run.command(context.Background(), args)

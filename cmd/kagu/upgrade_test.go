@@ -55,7 +55,12 @@ type upgradeBench struct {
 	// redirection hors d'elle si non vide.
 	published  string
 	redirectTo string
-	terminal   *cutTerminal
+	// Le chemin de l'adresse des versions sur ce serveur, et sa page
+	// « latest », comme GitHub par défaut ; answerLatest remplace la réponse
+	// de cette page.
+	releasesPath, latestPath string
+	answerLatest             http.HandlerFunc
+	terminal                 *cutTerminal
 	// Le binaire que l'unité du serveur lance.
 	installed string
 	afterStep func(step.Key) error
@@ -78,6 +83,7 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 	b := &upgradeBench{
 		t: t, dir: dir, stateDir: filepath.Join(dir, "state"), keys: release.Keys{Current: public}, private: private,
 		binaries: releasetest.Binaries(upgradeTarget, runtime.GOARCH, "riscv64"), terminal: &cutTerminal{},
+		releasesPath: "/releases/download", latestPath: "/releases/latest",
 	}
 	b.paths = upgradePaths{
 		stateFile: filepath.Join(dir, "upgrade", "state.json"), lockFile: filepath.Join(dir, "upgrade.lock"),
@@ -92,7 +98,6 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 	b.installed = b.paths.binary
 	b.place = agent.PolicyPlace{Dir: filepath.Join(dir, "policy"), Owner: fsx.Owner{UID: os.Getuid(), GID: os.Getgid()}}
 	mkdir(t, b.stateDir, 0o700)
-	writeBenchFile(t, b.paths.configFile, "listen = \"127.0.0.1:18081\"\nstate_dir = \""+b.stateDir+"\"\n")
 	writeBenchFile(t, b.paths.setupStateFile, "{\"rights\":\"manage\",\"steps\":[]}\n")
 	writeBenchFile(t, b.paths.binary, "the binary in place")
 	writeBenchFile(t, b.paths.guardPath, "the binary in place")
@@ -103,8 +108,9 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 	b.serve = &fakeUpgradeServe{version: version.Number(), stateDir: b.stateDir}
 	serveOnControlSocket(t, b.stateDir, b.serve.handler())
 	b.system = &upgradeSystemFake{bench: b, free: 8 << 30}
-	b.releases = httptest.NewServer(http.HandlerFunc(b.serveReleases))
+	b.releases = httptest.NewTLSServer(http.HandlerFunc(b.serveReleases))
 	t.Cleanup(b.releases.Close)
+	b.writeConfig()
 	b.mirror = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(b.published, filepath.Base(r.URL.Path)))
 	}))
@@ -134,14 +140,25 @@ func (b *upgradeBench) publish(private release.PrivateKey) string {
 	return b.published
 }
 
+// writeConfig écrit config.toml : releases_url est l'adresse des versions du
+// banc.
+func (b *upgradeBench) writeConfig() {
+	writeBenchFile(b.t, b.paths.configFile, "listen = \"127.0.0.1:18081\"\nstate_dir = \""+b.stateDir+"\"\n"+
+		"releases_url = \""+b.releases.URL+b.releasesPath+"\"\n")
+}
+
 // serveReleases est l'adresse des versions : « latest » renvoie vers le tag,
-// les fichiers se lisent sous download/<version>/.
+// les fichiers se lisent sous <releasesPath>/<version>/.
 func (b *upgradeBench) serveReleases(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/releases/latest" {
+	if r.URL.Path == b.latestPath {
+		if b.answerLatest != nil {
+			b.answerLatest(w, r)
+			return
+		}
 		http.Redirect(w, r, "/releases/tag/"+upgradeTarget, http.StatusFound)
 		return
 	}
-	name, found := strings.CutPrefix(r.URL.Path, "/releases/download/"+upgradeTarget+"/")
+	name, found := strings.CutPrefix(r.URL.Path, b.releasesPath+"/"+upgradeTarget+"/")
 	if !found || b.published == "" {
 		http.NotFound(w, r)
 		return
@@ -163,7 +180,6 @@ func (b *upgradeBench) newRun(running string) *upgradeRun {
 	place := b.place
 	return &upgradeRun{
 		out: b.terminal, openTerminal: b.openTerminal, transport: b.mirror.Client().Transport, euid: 0, system: b.system, paths: b.paths, keys: keys, running: running,
-		releaseBase: b.releases.URL + "/releases/download", latestURL: b.releases.URL + "/releases/latest",
 		place: func(*os.Root) (agent.PolicyPlace, error) { return place, nil }, audit: func(string) error { return nil },
 		wait: 2 * time.Second, poll: 10 * time.Millisecond, afterStep: b.afterStep,
 	}
@@ -489,7 +505,7 @@ func TestR_B2_1_UpgradeRefusesAnUnsignedBinaryBeforeAnyCopy(t *testing.T) {
 		}, "aucune des clés de version"},
 		{"download redirected to an address that is not https", func(b *upgradeBench) []string {
 			b.publish(b.private)
-			b.redirectTo = b.releases.URL + "/elsewhere"
+			b.redirectTo = "http://" + b.releases.Listener.Addr().String() + "/elsewhere"
 			return nil
 		}, errRedirectNotHTTPS.Error()},
 		{"download redirected over https, signed by another key", func(b *upgradeBench) []string {
@@ -696,6 +712,65 @@ func TestUpgrade_SaysWhenNothingIsNewer(t *testing.T) {
 		t.Fatalf("state written: %v", err)
 	}
 	b.nothingMoved()
+}
+
+// R-B2-1 : sans --from ni bibliothèque, upgrade télécharge à releases_url de
+// config.toml, ici un serveur de versions qui n'est pas GitHub ; sa page
+// « latest » est le voisin de l'adresse, et la signature reste le juge.
+func TestR_B2_1_UpgradeDownloadsFromTheReleasesURLOfTheConfiguration(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.releasesPath, b.latestPath = "/mirror/files", "/mirror/latest"
+	b.writeConfig()
+	b.answerLatest = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/mirror/files/"+upgradeTarget+"/", http.StatusFound)
+	}
+	b.publish(b.private)
+	if err := b.upgrade("--" + inUnitFlag); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+	}
+	if !strings.Contains(b.terminal.String(), "✓ Version trouvée") || !strings.Contains(b.terminal.String(), upgradeTarget+", signée") {
+		t.Fatalf("printed %q", b.terminal)
+	}
+	if got := b.read(b.paths.binary); got != string(b.binaries[release.BinaryName(runtime.GOARCH)]) {
+		t.Fatalf("binary %q", got)
+	}
+}
+
+// R-B2-1 : une adresse des versions où rien n'est publié (GitHub renvoie
+// alors vers la liste des versions, sans numéro ; un miroir répond 404 ou
+// une page) : « aucune version publiée », jamais une forme ou une signature
+// accusée à tort ; rien ne bouge.
+func TestR_B2_1_UpgradeSaysNoVersionIsPublished(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		answer http.HandlerFunc
+	}{
+		{"redirect that names no version", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/releases", http.StatusFound)
+		}},
+		{"not found", http.NotFound},
+		{"page without a redirect", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("<html>no release yet</html>"))
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b := newUpgradeBench(t)
+			b.answerLatest = test.answer
+			var refused *refusal
+			if err := b.upgrade("--" + inUnitFlag); !errors.As(err, &refused) || !strings.Contains(refused.message, "relancez avec --from") {
+				t.Fatalf("upgrade: %v", err)
+			}
+			printed := b.terminal.String()
+			want := "aucune version publiée à " + b.releases.URL + b.releasesPath
+			if !strings.Contains(printed, "✗ Version trouvée") || !strings.Contains(printed, want) {
+				t.Fatalf("printed %q, want %q", printed, want)
+			}
+			if strings.Contains(printed, "forme attendue") || strings.Contains(printed, "signature") {
+				t.Fatalf("printed %q", printed)
+			}
+			b.nothingMoved()
+		})
+	}
 }
 
 // Refus : un autre compte que root, une montée qui tient le verrou, une

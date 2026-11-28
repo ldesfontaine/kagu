@@ -390,7 +390,7 @@ commenté : [`installation/config.toml`](installation/config.toml).
 | `forward_secret_file` | vide | Mode `forward` : le fichier d'une ligne qui porte le secret partagé avec le mandataire (32 caractères au moins, illisible pour les autres comptes). Illisible, trop court ou trop ouvert, il arrête le démarrage. Voir [Derrière un SSO qui authentifie](#derrière-un-sso-qui-authentifie) |
 | `forward_users` | vide | Mode `forward` : les identités admises, par exemple `["lucas"]` ; toute autre répond `403`. Vide : toute identité que le SSO transmet. Voir [Qui peut entrer](#qui-peut-entrer) |
 | `log_level` | `info` | `debug`, `info`, `warn` ou `error`. En `debug`, une ligne par requête HTTP |
-| `releases_url` | `https://github.com/ldesfontaine/kagu/releases/download` | L'adresse des versions, `https://` seulement : les lignes d'installation et de migration d'un agent y téléchargent son binaire (elles vérifient la somme, pas la signature). `setup` l'écrit avec celle d'`install.sh` |
+| `releases_url` | `https://github.com/ldesfontaine/kagu/releases/download` | L'adresse des versions, `https://` seulement : les lignes d'installation et de migration d'un agent y téléchargent son binaire (elles vérifient la somme, pas la signature) ; `kagu upgrade` y cherche la dernière version, voir [Le serveur : kagu upgrade](#le-serveur--kagu-upgrade). `setup` l'écrit avec celle d'`install.sh` |
 
 Une clé inconnue est signalée au démarrage (`unknown key ["…"] ignored`)
 puis ignorée ; une valeur invalide arrête le démarrage avec le nom du champ.
@@ -1125,7 +1125,10 @@ sur la machine Kagu.
 
 Sans terminal (cloud-init) : le jeton dans un fichier, `--token-file
 <chemin>` (à root, `0600`), effacé dès qu'il est lu, et `--yes` à la place de
-la question. Avec un terminal, `--yes` est ignoré.
+la question. Avec un terminal, `--yes` est ignoré. Dans un script,
+téléchargez `install.sh` puis lancez-le (`curl -fsSLo install.sh … && sudo sh
+install.sh …`) : avec `curl … | sh`, un échec de `curl` laisse un code de
+sortie 0.
 
 `join` relancé reprend : une étape faite se coche « déjà fait », le jeton n'est
 plus envoyé. Une machine dont l'agent est enrôlé ailleurs est refusée : arrêtez
@@ -1786,11 +1789,18 @@ sudo kagu upgrade --resume         # finit ou revient, après une coupure
 ```
 
 - **La version** vient de `--from`, sinon de la bibliothèque des versions
-  importées, sinon de l'adresse des versions (GitHub). Elle est vérifiée
+  importées, sinon de l'adresse des versions (`releases_url` de
+  `config.toml`, GitHub par défaut). Elle est vérifiée
   **avec la clé du binaire en place**, jamais celle du binaire qui arrive :
   une signature fausse, une autre clé ou un binaire qui n'a pas sa somme
   arrêtent tout à « Version trouvée », avant la moindre copie ; une version
   sans `SHA256SUMS.minisig` est dite « Signature absente ».
+- **La dernière version** se lit à la page voisine de l'adresse des versions,
+  `latest` (`…/releases/download` → `…/releases/latest`) : elle renvoie vers
+  une adresse dont le dernier segment est le numéro (`…/v0.6.0`). Un miroir
+  répond de même. Sans redirection, un `404` ou une redirection sans numéro :
+  « ✗ Version trouvée aucune version publiée à <adresse> ». L'adresse ne
+  décide que d'où vient la version, la signature reste le seul juge.
 - **La place** se vérifie avant de rien poser : sans elle, tout s'arrête à
   « Place libre ». Une seconde `kagu upgrade` s'arrête sur le verrou de la
   première.
@@ -2956,6 +2966,7 @@ Les messages sont ceux que le binaire écrit, tels quels.
 | Agent : « Kagu ne reconnaît plus cette machine : elle a été retirée ou ré-enrôlée ailleurs. » | Machine retirée, ou restauration d'une base plus ancienne | Ré-enrôler |
 | Agent : « Certificat refusé : ce n'est pas celui dont l'empreinte a été épinglée… » | Le certificat de Kagu a changé, ou quelqu'un s'interpose | Vérifier l'empreinte, puis ré-enrôler avec la nouvelle |
 | Agent : « Kagu ne parle pas la version du protocole de cet agent… » ; la machine reste hors ligne | Agent et serveur de deux protocoles différents (un seul des deux mis à jour) | Installer sur la machine le même binaire que sur la machine Kagu, puis `systemctl restart kagu-agent` |
+| `curl: (60) SSL certificate problem: certificate is not yet valid` (ou `certificate has expired`) sur la ligne d'installation, rien n'est posé | L'horloge de la machine est fausse : TLS refuse le certificat avant que Kagu soit téléchargé | `timedatectl status`, puis `sudo timedatectl set-ntp true` (ou régler la date) et relancer la ligne |
 | `secrets rotate` : « un serveur tourne sur ce state_dir » | La rotation de `secret.key` demande le serveur arrêté | `systemctl stop kagu`, relancer la commande, redémarrer |
 | `secrets rotate-server-key` : « rotation refusée : ces machines ont un agent plus ancien que ce serveur » | Un agent est à un protocole plus ancien, ou ne s'est pas reconnecté depuis la mise à jour du serveur (protocole inconnu) | Mettre à jour l'agent de chaque machine nommée, attendre sa reconnexion, relancer ; aucune option ne passe outre |
 | `secrets finish-server-key` : « ces machines ont encore la clé précédente » | Root n'y a pas collé la ligne `trust set server-key` depuis la rotation | Coller sur chaque machine la ligne que le refus donne, ou `-force` puis la coller |

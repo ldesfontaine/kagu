@@ -154,12 +154,10 @@ const repositoryURL = "https://github.com/ldesfontaine/" + ID
 
 // Les fichiers d'une version publiée, et le commentaire de sa signature.
 // ReleaseBaseURL est l'adresse des versions par défaut : releases_url de la
-// configuration la remplace, install.sh la lit dans KAGU_RELEASES.
+// configuration la remplace, install.sh la lit dans KAGU_RELEASES. La page de
+// la dernière version s'en dérive (release.LatestURL).
 const (
-	ReleaseBaseURL = repositoryURL + "/releases/download"
-	// La page de la dernière version : elle renvoie vers celle de son tag,
-	// d'où upgrade lit le numéro.
-	ReleaseLatestURL        = repositoryURL + "/releases/latest"
+	ReleaseBaseURL          = repositoryURL + "/releases/download"
 	ReleaseBinaryPrefix     = ID + "-linux-"
 	ReleaseSumsFile         = "SHA256SUMS"
 	ReleaseSignatureFile    = ReleaseSumsFile + ".minisig"
