@@ -52,7 +52,7 @@ func replaceFirst(t *testing.T, text, old, replacement string) string {
 func editedFile(t *testing.T, exported string) string {
 	t.Helper()
 	text := replaceFirst(t, exported, "    target: 127.0.0.1:5432\n    interval: 1m\n", "    target: 127.0.0.1:5432\n    interval: 30s\n")
-	text = replaceFirst(t, text, "    title: Client A\nservices:\n", "    title: Client A\n  - name: ops\nservices:\n")
+	text = replaceFirst(t, text, "\nservices:\n", "\n  - name: ops\nservices:\n")
 	text = replaceFirst(t, text, "ignored:\n", "  - name: nightly\n    every: 24h\n    grace: 1h\nignored:\n")
 	index := strings.Index(text, "    name: whoami\n")
 	start, end := strings.LastIndex(text[:index], "  - id:"), strings.Index(text, "probes:\n")

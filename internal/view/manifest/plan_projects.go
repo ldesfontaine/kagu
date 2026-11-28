@@ -24,15 +24,13 @@ func (b *builder) planProjects() {
 		}
 		wanted := directory.ProjectDefinition{Name: entry.Name, Title: entry.Title}.Complete()
 		if found == createEntry {
-			pending := pendingPrefix + wanted.Name
-			b.environmentTargets[wanted.Name] = pending
-			b.names.environments[pending] = wanted.Name
-			b.createProject(entry, wanted, holders)
+			b.planNewProject(entry, wanted, holders)
 			continue
 		}
 		existing := b.current.Projects[found]
-		b.targetMainEnvironment(existing, wanted.Name)
 		b.nameEnvironments(existing, wanted.Name)
+		b.targetEnvironments(existing, wanted.Name)
+		b.checkEnvironments(entry, existing)
 		b.updateProject(entry, existing, wanted, holders)
 	}
 	b.keepOrPruneProjects(matched, holders)
@@ -40,24 +38,83 @@ func (b *builder) planProjects() {
 	b.projectSteps = b.orderKeyed(b.projectUpdates, b.projectCreates, b.prunedProjectKeys)
 }
 
-// targetMainEnvironment : un service qui cite ce projet entre dans son
-// principal.
-func (b *builder) targetMainEnvironment(project directory.Project, name string) {
-	if main, found := project.Main(); found {
-		b.environmentTargets[name] = main.ID
+// nameEnvironments nomme chaque environnement du projet par sa place, sous
+// le nom du projet que le fichier lui donne quand il le renomme.
+func (b *builder) nameEnvironments(project directory.Project, name string) {
+	for _, environment := range project.Environments {
+		b.names.environments[environment.ID] = place{project: name, environment: environment.Name}
 	}
 }
 
-// nameEnvironments nomme chaque environnement du projet par le nom du projet,
-// celui du fichier quand il le renomme.
-func (b *builder) nameEnvironments(project directory.Project, name string) {
+// targetEnvironments met les environnements du projet dans l'état visé : un
+// service y entre par sa place, ou, en version 1, par le nom du projet pour
+// le principal.
+func (b *builder) targetEnvironments(project directory.Project, name string) {
 	for _, environment := range project.Environments {
-		b.names.environments[environment.ID] = name
+		b.environmentTargets[place{project: name, environment: environment.Name}.String()] = environment.ID
+		if environment.Main {
+			b.mainTargets[name] = environment.ID
+		}
 	}
+}
+
+// checkEnvironments refuse un environnement que le fichier ajouterait ou
+// renommerait : aucun geste ne le fait encore. Ceux qu'il ne cite pas
+// restent, comme leurs services.
+func (b *builder) checkEnvironments(entry Project, existing directory.Project) {
+	entries := make([]entryRef, 0, len(entry.Environments))
+	for _, environment := range entry.Environments {
+		entries = append(entries, entryRef{id: environment.ID, name: environment.Name, line: environment.Line})
+	}
+	objects := make([]objectRef, 0, len(existing.Environments))
+	for _, environment := range existing.Environments {
+		objects = append(objects, objectRef{id: environment.ID, name: environment.Name})
+	}
+	matched := b.match(entries, objects, true)
+	for index, environment := range entry.Environments {
+		found := matched.existing[index]
+		if found == refusedEntry {
+			continue
+		}
+		if found == createEntry || existing.Environments[found].Name != environment.Name {
+			b.refuseEnvironment(entry, environment)
+		}
+	}
+}
+
+func (b *builder) refuseEnvironment(project Project, environment Environment) {
+	path := place{project: project.Name, environment: environment.Name}.String()
+	b.refuse(KeyEnvironmentFixed, environment.Line, path, environment.Name)
+}
+
+// planNewProject crée le projet avec son principal, le premier environnement
+// du fichier (R-C1-1) ; un projet neuf n'en a pas d'autre. Un service qui y
+// entre le cite par un identifiant en attente, le nom du projet.
+func (b *builder) planNewProject(entry Project, wanted directory.ProjectDefinition, holders keyHolders) {
+	entries := make([]entryRef, 0, len(entry.Environments))
+	for _, environment := range entry.Environments {
+		entries = append(entries, entryRef{id: environment.ID, name: environment.Name, line: environment.Line})
+	}
+	matched := b.match(entries, nil, true)
+	if len(entry.Environments) > 0 {
+		wanted.Environment = entry.Environments[0].Name
+	}
+	wanted = wanted.Complete()
+	for index, environment := range entry.Environments {
+		if index > 0 && matched.existing[index] == createEntry {
+			b.refuseEnvironment(entry, environment)
+		}
+	}
+	pending := pendingPrefix + wanted.Name
+	main := place{project: wanted.Name, environment: wanted.Environment}
+	b.environmentTargets[main.String()] = pending
+	b.mainTargets[wanted.Name] = pending
+	b.names.environments[pending] = main
+	b.createProject(entry, wanted, holders)
 }
 
 func (b *builder) createProject(entry Project, wanted directory.ProjectDefinition, holders keyHolders) {
-	if err := checkedProject(wanted, ""); err != nil {
+	if err := checkedNewProject(wanted); err != nil {
 		b.refuseError(err, entry.Line, entry.Name)
 		return
 	}
@@ -101,6 +158,14 @@ func checkedProject(wanted directory.ProjectDefinition, beforeName string) error
 	return wanted.Validate()
 }
 
+// checkedNewProject juge aussi le nom du principal, comme CreateProject.
+func checkedNewProject(wanted directory.ProjectDefinition) error {
+	if err := checkedProject(wanted, ""); err != nil {
+		return err
+	}
+	return directory.CheckEnvironmentName(wanted.Environment)
+}
+
 // keepOrPruneProjects traite les projets que le fichier ne nomme pas : gardés
 // (et leur nom reste pris), ou supprimés avec --prune.
 func (b *builder) keepOrPruneProjects(matched matching, holders keyHolders) {
@@ -111,7 +176,7 @@ func (b *builder) keepOrPruneProjects(matched matching, holders keyHolders) {
 		key := "project:" + project.Name
 		if !b.prune {
 			b.unmanaged = append(b.unmanaged, Ref{Kind: KindProject, ID: project.ID, Name: project.Name})
-			b.targetMainEnvironment(project, project.Name)
+			b.targetEnvironments(project, project.Name)
 			holders.claim(key, keyHolder{label: project.Name})
 			continue
 		}

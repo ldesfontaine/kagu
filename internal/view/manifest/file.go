@@ -9,9 +9,12 @@ import (
 )
 
 const (
-	// Version du format, première ligne du fichier. Un format qui change
+	// Version du format, celle que l'export écrit. Un format qui change
 	// d'une façon incompatible prend le numéro suivant.
-	Version = 1
+	Version = 2
+	// VersionOne reste lue (R-C1-9) : projets et services à plat, le service
+	// nomme ses projets.
+	VersionOne = 1
 	// MaxFileBytes borne ce qu'on lit : un annuaire de quelques centaines de
 	// services tient dans une fraction de cela. Le corps JSON d'une requête
 	// reste sous 1 Mio, échappement compris.
@@ -23,12 +26,16 @@ const (
 )
 
 // File est le contenu d'un fichier, dans le vocabulaire du fichier : des
-// noms et des références « machine/nom », jamais les identifiants internes
+// noms et des références de service, jamais les identifiants internes
 // d'une machine. Line vaut 0 pour ce que l'export construit ; la lecture y
 // met la ligne de l'entrée, pour que les erreurs la citent.
 type File struct {
-	Machines   []Machine
-	Projects   []Project
+	// Version est celle que la lecture a trouvée ; l'écriture écrit toujours
+	// Version.
+	Version  int
+	Machines []Machine
+	Projects []Project
+	// Services : les non rangés en version 2 ; tous en version 1.
 	Services   []Service
 	Probes     []Probe
 	Heartbeats []Heartbeat
@@ -42,11 +49,22 @@ type Machine struct {
 	Line int
 }
 
+// Project porte ses environnements, le principal en premier : le fichier
+// les cite, il ne les crée pas, sauf le principal d'un projet neuf.
 type Project struct {
-	ID    string
-	Name  string
-	Title string
-	Line  int
+	ID           string
+	Name         string
+	Title        string
+	Environments []Environment
+	Line         int
+}
+
+// Environment porte les services qui y sont rangés.
+type Environment struct {
+	ID       string
+	Name     string
+	Services []Service
+	Line     int
 }
 
 // Service est le service déclaré. Proposed ne vient que de l'export, qui en
@@ -64,7 +82,8 @@ type Service struct {
 	ComposeProject string
 	PublicURL      string
 	Provides       []directory.Capability
-	// Les noms des projets du service.
+	// Projects : les noms des projets du service, en version 1 seulement ;
+	// en version 2, l'environnement qui porte le service le range.
 	Projects []string
 	Units    []Unit
 	// Proposé par l'export depuis des conteneurs non déclarés, pas encore
@@ -88,8 +107,8 @@ type Unit struct {
 	Line    int
 }
 
-// Probe : Runner vide veut dire la machine Kagu. Service s'écrit
-// « machine/nom », vide quand la sonde ne vise aucun service.
+// Probe : Runner vide veut dire la machine Kagu. Service est une référence
+// (voir referenceTexts), vide quand la sonde ne vise aucun service.
 type Probe struct {
 	ID                string
 	Name              string

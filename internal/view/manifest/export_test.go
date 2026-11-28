@@ -27,6 +27,18 @@ func (b *bench) export(t *testing.T) []byte {
 	return data
 }
 
+// allServices met à plat les services du fichier : ceux des environnements,
+// puis les non rangés.
+func allServices(file manifest.File) []manifest.Service {
+	var services []manifest.Service
+	for _, project := range file.Projects {
+		for _, environment := range project.Environments {
+			services = append(services, environment.Services...)
+		}
+	}
+	return append(services, file.Services...)
+}
+
 func TestExport_IsDeterministicAndSorted(t *testing.T) {
 	first, second := newBench(t), newBench(t)
 	first.seed(t, false)
@@ -49,7 +61,7 @@ func TestExport_IsDeterministicAndSorted(t *testing.T) {
 	for _, item := range file.Machines {
 		machines = append(machines, item.Name)
 	}
-	for _, item := range file.Services {
+	for _, item := range allServices(file) {
 		services = append(services, item.Machine+"/"+item.Name)
 	}
 	for _, item := range file.Probes {
@@ -60,7 +72,7 @@ func TestExport_IsDeterministicAndSorted(t *testing.T) {
 	}
 	want := map[string][]string{
 		"machines":   {"app-1", "kagu"},
-		"services":   {"app-1/backup", "app-1/proxy", "app-1/wiki", "kagu/legacy"},
+		"services":   {"app-1/wiki", "app-1/proxy", "app-1/backup", "kagu/legacy"},
 		"probes":     {"api-post 00000000000000c5", "mail-imaps 00000000000000c2", "twin 00000000000000c3", "twin 00000000000000c4", "wiki-http 00000000000000c1"},
 		"heartbeats": {"certbot", "wiki-dump"},
 	}
@@ -70,9 +82,10 @@ func TestExport_IsDeterministicAndSorted(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got[name], expected)
 		}
 	}
-	proxy := file.Services[1]
-	if len(proxy.Provides) != 2 || proxy.Provides[0] != "proxy" || proxy.Provides[1] != "tls" || strings.Join(proxy.Projects, ",") != "infra" {
-		t.Errorf("provides must be in a fixed order, and the project is the one of its environment: %+v", proxy)
+	infra := file.Projects[1].Environments[0]
+	proxy := infra.Services[0]
+	if len(proxy.Provides) != 2 || proxy.Provides[0] != "proxy" || proxy.Provides[1] != "tls" || infra.Name != "production" || len(proxy.Projects) != 0 {
+		t.Errorf("provides must be in a fixed order, and the service is under its environment: %+v", proxy)
 	}
 }
 
@@ -94,7 +107,7 @@ func TestExport_QuotesWhatWouldNotStayAString(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	if wiki := file.Services[2]; wiki.Name != "wiki" || wiki.Units[0].Version != "16.4" || wiki.Units[1].Ports[1] != "80" {
+	if wiki := allServices(file)[0]; wiki.Name != "wiki" || wiki.Units[0].Version != "16.4" || wiki.Units[1].Ports[1] != "80" {
 		t.Fatalf("services: %+v", file.Services)
 	}
 }
@@ -160,7 +173,8 @@ func TestExport_BinaryUnitsHaveNoPolicyAndContainersAlwaysDo(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	for _, service := range file.Services {
+	services := allServices(file)
+	for _, service := range services {
 		for _, unit := range service.Units {
 			hasPolicy := unit.Updates != ""
 			if (service.Origin == "binary") == hasPolicy {
@@ -168,8 +182,8 @@ func TestExport_BinaryUnitsHaveNoPolicyAndContainersAlwaysDo(t *testing.T) {
 			}
 		}
 	}
-	if file.Services[2].Units[0].Updates != "hold" || file.Services[1].Units[0].Updates != "ignore" {
-		t.Errorf("policies lost: %+v", file.Services)
+	if services[0].Units[0].Updates != "hold" || services[1].Units[0].Updates != "ignore" {
+		t.Errorf("policies lost: %+v", services)
 	}
 }
 
@@ -246,7 +260,7 @@ func TestExport_StartsWithItsHeader(t *testing.T) {
 func TestExport_AnEmptyDirectoryWritesEverySection(t *testing.T) {
 	b := newBench(t)
 	text := string(b.export(t))
-	for _, want := range []string{"version: 1\n", "projects: []\n", "services: []\n", "probes: []\n", "heartbeats: []\n", "ignored: []\n", "  - name: app-1\n", "  - name: kagu\n"} {
+	for _, want := range []string{"version: 2\n", "projects: []\n", "services: []\n", "probes: []\n", "heartbeats: []\n", "ignored: []\n", "  - name: app-1\n", "  - name: kagu\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("lacks %q:\n%s", want, text)
 		}

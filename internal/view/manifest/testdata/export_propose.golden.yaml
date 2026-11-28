@@ -1,6 +1,6 @@
 # Annuaire exporté.
 # Les identifiants rattachent chaque entrée à son objet : gardez-les.
-version: 1
+version: 2
 machines:
   - name: app-1
   - name: kagu
@@ -8,8 +8,47 @@ projects:
   - id: prj_00000000000000a1
     name: docs
     title: Documentation
+    environments:
+      - id: env_00000000000000a1
+        name: production
+        services:
+          - id: svc_00000000000000b1
+            machine: app-1
+            name: wiki
+            title: Wiki
+            nature: application
+            origin: compose
+            compose_project: wiki
+            public_url: https://wiki.example.org
+            units:
+              - name: db
+                image: docker.io/library/postgres
+                version: "16.4"
+                digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+                updates: hold
+              - name: app
+                image: ghcr.io/example/wiki
+                version: "2.4.1"
+                ports: ["8080:3000/tcp", "80"]
+                updates: watch
   - id: prj_00000000000000a2
     name: infra
+    environments:
+      - id: env_00000000000000a2
+        name: production
+        services:
+          - id: svc_00000000000000b2
+            machine: app-1
+            name: proxy
+            nature: infra
+            origin: container
+            provides: [proxy, tls]
+            units:
+              - name: proxy
+                image: docker.io/library/traefik
+                version: "3.1.2"
+                container_name: traefik
+                updates: ignore
 services:
   - id: svc_00000000000000b3
     machine: app-1
@@ -21,39 +60,6 @@ services:
       - name: restic
         version: "0.17.1"
         systemd_unit: restic.service
-  - id: svc_00000000000000b2
-    machine: app-1
-    name: proxy
-    nature: infra
-    origin: container
-    provides: [proxy, tls]
-    projects: [infra]
-    units:
-      - name: proxy
-        image: docker.io/library/traefik
-        version: "3.1.2"
-        container_name: traefik
-        updates: ignore
-  - id: svc_00000000000000b1
-    machine: app-1
-    name: wiki
-    title: Wiki
-    nature: application
-    origin: compose
-    compose_project: wiki
-    public_url: https://wiki.example.org
-    projects: [docs]
-    units:
-      - name: db
-        image: docker.io/library/postgres
-        version: "16.4"
-        digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-        updates: hold
-      - name: app
-        image: ghcr.io/example/wiki
-        version: "2.4.1"
-        ports: ["8080:3000/tcp", "80"]
-        updates: watch
   - id: svc_00000000000000b4
     machine: kagu
     name: legacy
@@ -163,7 +169,7 @@ probes:
   - id: 00000000000000c1
     name: wiki-http
     runner: kagu
-    service: app-1/wiki
+    service: docs/production/wiki
     kind: http
     target: https://wiki.example.org/healthz
     interval: 1m

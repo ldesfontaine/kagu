@@ -59,7 +59,7 @@ func (b *builder) checkProbeCeiling(perMachine, lastLine map[string]int) {
 // planProbe juge une entrée de sonde ; elle rend la machine qui sonde, pour le
 // plafond, et faux quand l'entrée est refusée.
 func (b *builder) planProbe(entry Probe, found int) (runnerID string, ok bool) {
-	wanted, serviceRef, ok := b.wantedProbe(entry)
+	wanted, ok := b.wantedProbe(entry)
 	if !ok {
 		return "", false
 	}
@@ -71,7 +71,7 @@ func (b *builder) planProbe(entry Probe, found int) (runnerID string, ok bool) {
 		}
 		fields := afterOnly(diffProbe(probe.Definition{}, wanted, b.names))
 		change := Change{Action: ActionCreate, Kind: KindProbe, Name: wanted.Name, Fields: fields}
-		b.probeCreates = append(b.probeCreates, step{change: change, probe: probeStep{Wanted: wanted, ServiceRef: serviceRef}})
+		b.probeCreates = append(b.probeCreates, step{change: change, probe: probeStep{Wanted: wanted}})
 		return runnerID, true
 	}
 	existing := b.current.Probes[found]
@@ -92,15 +92,15 @@ func (b *builder) planProbe(entry Probe, found int) (runnerID string, ok bool) {
 		change.Notes = append(change.Notes, NotePasswordChanged)
 	}
 	b.probeUpdates = append(b.probeUpdates, step{change: change, probe: probeStep{
-		Wanted: wanted, ServiceRef: serviceRef, Before: existing.Definition().Complete(),
+		Wanted: wanted, Before: existing.Definition().Complete(),
 	}})
 	return runnerID, true
 }
 
 // wantedProbe traduit l'entrée en définition du domaine : la machine qui
 // sonde par son identifiant, le service par celui de l'état visé, réel ou
-// en attente.
-func (b *builder) wantedProbe(entry Probe) (definition probe.Definition, ref string, ok bool) {
+// en attente, que le juge des références (resolveReference) désigne.
+func (b *builder) wantedProbe(entry Probe) (definition probe.Definition, ok bool) {
 	ok = true
 	runner := entry.Runner
 	if runner == "" {
@@ -112,14 +112,9 @@ func (b *builder) wantedProbe(entry Probe) (definition probe.Definition, ref str
 	}
 	serviceID := ""
 	if entry.Service != "" {
-		machine, name, found := strings.Cut(entry.Service, "/")
-		if !found || machine == "" || name == "" || strings.Contains(name, "/") {
-			b.refuse(KeyReferenceBroken, entry.Line, entry.Name, entry.Service)
-			ok = false
-		} else if id, exists := b.serviceTargets[entry.Service]; exists {
-			serviceID, ref = id, entry.Service
+		if key, found := b.resolveReference(entry.Service, entry.Line, entry.Name); found {
+			serviceID = b.serviceTargets[key]
 		} else {
-			b.refuse(KeyServiceUnknown, entry.Line, entry.Name, entry.Service)
 			ok = false
 		}
 	}
@@ -130,5 +125,5 @@ func (b *builder) wantedProbe(entry Probe) (definition probe.Definition, ref str
 		Method: entry.Method, ExpectedStatus: entry.ExpectedStatus, ExpectedBody: entry.ExpectedBody,
 		FollowRedirects: entry.FollowRedirects, TLS: entry.TLS,
 	}
-	return definition.Complete(), ref, ok
+	return definition.Complete(), ok
 }

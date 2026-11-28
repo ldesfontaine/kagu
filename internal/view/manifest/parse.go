@@ -286,7 +286,7 @@ func parseDuration(text string, grain time.Duration) (time.Duration, bool) {
 // --- Le fichier ---
 
 func (r *fileReader) readRoot(root *yaml.Node) File {
-	var file File
+	file := File{Version: versionOf(root)}
 	hasVersion := false
 	known := []string{"version", "machines", "projects", "services", "probes", "heartbeats", "ignored"}
 	r.fields(root, "", known, unsupportedRoot, func(key string, value *yaml.Node) {
@@ -297,9 +297,9 @@ func (r *fileReader) readRoot(root *yaml.Node) File {
 		case "machines":
 			file.Machines = r.readMachines(value)
 		case "projects":
-			file.Projects = r.readProjects(value)
+			file.Projects = r.readProjects(value, file.Version)
 		case "services":
-			file.Services = r.readServices(value)
+			file.Services = r.readServices(value, file.Version)
 		case "probes":
 			file.Probes = r.readProbes(value)
 		case "heartbeats":
@@ -314,12 +314,27 @@ func (r *fileReader) readRoot(root *yaml.Node) File {
 	return file
 }
 
+// versionOf lit la version avant le reste, qui se lit selon elle. Absente ou
+// refusée (readVersion le dit), le fichier se lit comme le format courant.
+func versionOf(root *yaml.Node) int {
+	if root.Kind != yaml.MappingNode {
+		return Version
+	}
+	for index := 0; index+1 < len(root.Content); index += 2 {
+		key, value := root.Content[index], root.Content[index+1]
+		if key.Value == "version" && value.Kind == yaml.ScalarNode && value.ShortTag() == "!!int" && value.Value == strconv.Itoa(VersionOne) {
+			return VersionOne
+		}
+	}
+	return Version
+}
+
 func (r *fileReader) readVersion(node *yaml.Node) {
 	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!int" {
 		r.add(KeyTypeInvalid, node, "version")
 		return
 	}
-	if node.Value != strconv.Itoa(Version) {
+	if node.Value != strconv.Itoa(Version) && node.Value != strconv.Itoa(VersionOne) {
 		r.add(KeyVersionUnsupported, node, node.Value)
 	}
 }
@@ -336,11 +351,17 @@ func (r *fileReader) readMachines(node *yaml.Node) []Machine {
 	return machines
 }
 
-func (r *fileReader) readProjects(node *yaml.Node) []Project {
+// readProjects lit les projets ; en version 2, chacun porte ses
+// environnements.
+func (r *fileReader) readProjects(node *yaml.Node, version int) []Project {
+	known := []string{"id", "name", "title", "environments"}
+	if version == VersionOne {
+		known = []string{"id", "name", "title"}
+	}
 	var projects []Project
 	for _, entry := range r.entries(node, "projects") {
 		project := Project{Line: entry.Line}
-		r.fields(entry, "projects", []string{"id", "name", "title"}, nil, func(key string, value *yaml.Node) {
+		r.fields(entry, "projects", known, nil, func(key string, value *yaml.Node) {
 			switch key {
 			case "id":
 				project.ID = r.text(value, key)
@@ -348,6 +369,8 @@ func (r *fileReader) readProjects(node *yaml.Node) []Project {
 				project.Name = r.text(value, key)
 			case "title":
 				project.Title = r.text(value, key)
+			case "environments":
+				project.Environments = r.readEnvironments(value)
 			}
 		})
 		projects = append(projects, project)
@@ -355,9 +378,33 @@ func (r *fileReader) readProjects(node *yaml.Node) []Project {
 	return projects
 }
 
-func (r *fileReader) readServices(node *yaml.Node) []Service {
+func (r *fileReader) readEnvironments(node *yaml.Node) []Environment {
+	var environments []Environment
+	for _, entry := range r.entries(node, "environments") {
+		environment := Environment{Line: entry.Line}
+		r.fields(entry, "environments", []string{"id", "name", "services"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "id":
+				environment.ID = r.text(value, key)
+			case "name":
+				environment.Name = r.text(value, key)
+			case "services":
+				environment.Services = r.readServices(value, Version)
+			}
+		})
+		environments = append(environments, environment)
+	}
+	return environments
+}
+
+// readServices lit des services ; seule la version 1 leur fait nommer leurs
+// projets.
+func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 	var services []Service
-	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "provides", "projects", "units"}
+	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "provides", "units"}
+	if version == VersionOne {
+		known = append(known, "projects")
+	}
 	for _, entry := range r.entries(node, "services") {
 		service := Service{Line: entry.Line}
 		r.fields(entry, "services", known, unsupportedService, func(key string, value *yaml.Node) {

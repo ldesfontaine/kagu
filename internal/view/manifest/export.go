@@ -139,11 +139,13 @@ func (m *Manifest) Read(ctx context.Context) (File, error) {
 	if err != nil {
 		return File{}, fmt.Errorf("read ignored keys: %w", err)
 	}
+	placed, unplaced := projectsOf(projects, services)
 	return File{
+		Version:    Version,
 		Machines:   machinesOf(names),
-		Projects:   projectsOf(projects),
-		Services:   servicesOf(services, projects),
-		Probes:     probesOf(probes),
+		Projects:   placed,
+		Services:   unplaced,
+		Probes:     probesOf(probes, serviceReferences(services, projects)),
 		Heartbeats: heartbeatsOf(heartbeats),
 		Ignored:    ignoredOf(ignored, names),
 	}, nil
@@ -158,33 +160,68 @@ func machinesOf(names map[string]string) []Machine {
 	return machines
 }
 
-func projectsOf(projects []directory.Project) []Project {
+// projectsOf range chaque service sous son environnement, les
+// environnements de chaque projet dans l'ordre de l'annuaire (le principal
+// d'abord) ; il rend aussi les non rangés. Un service dont l'environnement a
+// disparu entre les deux lectures est écrit non rangé.
+func projectsOf(projects []directory.Project, services []directory.Service) ([]Project, []Service) {
+	byEnvironment := map[string][]Service{}
+	known := map[string]bool{}
+	for _, project := range projects {
+		for _, environment := range project.Environments {
+			known[environment.ID] = true
+		}
+	}
+	unplaced := []Service{}
+	for _, item := range services {
+		if known[item.EnvironmentID] {
+			byEnvironment[item.EnvironmentID] = append(byEnvironment[item.EnvironmentID], serviceOf(item))
+			continue
+		}
+		unplaced = append(unplaced, serviceOf(item))
+	}
 	listed := make([]Project, 0, len(projects))
 	for _, item := range projects {
-		listed = append(listed, Project{ID: item.ID, Name: item.Name, Title: item.Title})
+		project := Project{ID: item.ID, Name: item.Name, Title: item.Title, Environments: []Environment{}}
+		for _, environment := range item.Environments {
+			placed := byEnvironment[environment.ID]
+			slices.SortFunc(placed, func(a, b Service) int {
+				return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Machine, b.Machine), cmp.Compare(a.ID, b.ID))
+			})
+			project.Environments = append(project.Environments, Environment{ID: environment.ID, Name: environment.Name, Services: placed})
+		}
+		listed = append(listed, project)
 	}
 	slices.SortFunc(listed, func(a, b Project) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
-	return listed
-}
-
-func servicesOf(services []directory.Service, projects []directory.Project) []Service {
-	projectNames := make(map[string]string, len(projects))
-	for _, item := range projects {
-		projectNames[item.ID] = item.Name
-	}
-	listed := make([]Service, 0, len(services))
-	for _, item := range services {
-		listed = append(listed, serviceOf(item, projectNames))
-	}
-	slices.SortFunc(listed, func(a, b Service) int {
+	slices.SortFunc(unplaced, func(a, b Service) int {
 		return cmp.Or(cmp.Compare(a.Machine, b.Machine), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
-	return listed
+	return listed, unplaced
 }
 
-func serviceOf(item directory.Service, projectNames map[string]string) Service {
+// serviceReferences donne la référence de chaque service, par identifiant :
+// celle qu'une sonde écrit (referenceTexts).
+func serviceReferences(services []directory.Service, projects []directory.Project) map[string]string {
+	places := map[string]place{}
+	for _, project := range projects {
+		for _, environment := range project.Environments {
+			places[environment.ID] = place{project: project.Name, environment: environment.Name}
+		}
+	}
+	names := make([]serviceName, 0, len(services))
+	for _, item := range services {
+		names = append(names, serviceName{place: places[item.EnvironmentID], machine: item.MachineName, name: item.Name})
+	}
+	references := make(map[string]string, len(services))
+	for index, text := range referenceTexts(names) {
+		references[services[index].ID] = text
+	}
+	return references
+}
+
+func serviceOf(item directory.Service) Service {
 	service := Service{
 		ID:             item.ID,
 		Machine:        item.MachineName,
@@ -201,11 +238,6 @@ func serviceOf(item directory.Service, projectNames map[string]string) Service {
 		if slices.Contains(item.Provides, capability) {
 			service.Provides = append(service.Provides, capability)
 		}
-	}
-	// Un seul projet, celui de l'environnement ; un projet supprimé entre les
-	// deux lectures n'a plus de nom à écrire.
-	if name, found := projectNames[item.ProjectID]; found {
-		service.Projects = []string{name}
 	}
 	// Dans l'ordre de position : celui de l'annuaire.
 	for _, unit := range item.Units {
@@ -232,10 +264,10 @@ func unitOf(item directory.Unit) Unit {
 	return unit
 }
 
-func probesOf(probes []probe.Probe) []Probe {
+func probesOf(probes []probe.Probe, references map[string]string) []Probe {
 	listed := make([]Probe, 0, len(probes))
 	for _, item := range probes {
-		listed = append(listed, probeOf(item))
+		listed = append(listed, probeOf(item, references))
 	}
 	slices.SortFunc(listed, func(a, b Probe) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
@@ -249,7 +281,10 @@ func redactProbeTargets(probes []Probe) {
 	}
 }
 
-func probeOf(item probe.Probe) Probe {
+// probeOf écrit le service visé par sa référence. Un service déclaré entre
+// les deux lectures n'en a pas encore : « machine/nom », que la relecture
+// refusera s'il ne désigne rien, plutôt que de perdre le lien sans bruit.
+func probeOf(item probe.Probe, references map[string]string) Probe {
 	listed := Probe{
 		ID:                item.ID,
 		Name:              item.Name,
@@ -267,7 +302,10 @@ func probeOf(item probe.Probe) Probe {
 		TLS:               item.TLS,
 	}
 	if item.ServiceID != "" {
-		listed.Service = item.ServiceMachineName + "/" + item.ServiceName
+		listed.Service = references[item.ServiceID]
+	}
+	if item.ServiceID != "" && listed.Service == "" {
+		listed.Service = serviceRef(item.ServiceMachineName, item.ServiceName)
 	}
 	return listed
 }

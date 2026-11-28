@@ -23,14 +23,15 @@ type Annotations struct {
 	Proposed string
 }
 
-// Encode écrit le fichier, dans l'ordre des listes de file. Les mêmes
-// entrées donnent les mêmes octets : ni date, ni ordre de table.
+// Encode écrit le fichier en version 2, dans l'ordre des listes de file :
+// les services rangés sous leur environnement, les non rangés à la racine.
+// Les mêmes entrées donnent les mêmes octets : ni date, ni ordre de table.
 func Encode(file File, annotations Annotations) ([]byte, error) {
 	root := block()
 	root.HeadComment = annotations.Header
 	root.add("version", number(Version))
 	root.add("machines", sequence(machineNodes(file.Machines)))
-	root.add("projects", sequence(projectNodes(file.Projects)))
+	root.add("projects", sequence(projectNodes(file.Projects, annotations)))
 	root.add("services", sequence(serviceNodes(file.Services, annotations)))
 	root.add("probes", sequence(probeNodes(file.Probes)))
 	root.add("heartbeats", sequence(heartbeatNodes(file.Heartbeats)))
@@ -168,18 +169,33 @@ func machineNodes(machines []Machine) []*yaml.Node {
 	return nodes
 }
 
-func projectNodes(projects []Project) []*yaml.Node {
+func projectNodes(projects []Project, annotations Annotations) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(projects))
 	for _, item := range projects {
 		entry := block()
 		entry.addText("id", item.ID)
 		entry.add("name", text(item.Name))
 		entry.addText("title", item.Title)
+		entry.add("environments", sequence(environmentNodes(item.Environments, annotations)))
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes
 }
 
+func environmentNodes(environments []Environment, annotations Annotations) []*yaml.Node {
+	nodes := make([]*yaml.Node, 0, len(environments))
+	for _, item := range environments {
+		entry := block()
+		entry.addText("id", item.ID)
+		entry.add("name", text(item.Name))
+		entry.add("services", sequence(serviceNodes(item.Services, annotations)))
+		nodes = append(nodes, entry.Node)
+	}
+	return nodes
+}
+
+// serviceNodes n'écrit jamais Projects : la version 2 range un service par
+// l'environnement qui le porte.
 func serviceNodes(services []Service, annotations Annotations) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(services))
 	for _, item := range services {
@@ -202,9 +218,6 @@ func serviceNodes(services []Service, annotations Annotations) []*yaml.Node {
 				provides = append(provides, string(capability))
 			}
 			entry.add("provides", shortList(provides, text))
-		}
-		if len(item.Projects) > 0 {
-			entry.add("projects", shortList(item.Projects, text))
 		}
 		if len(item.Units) > 0 {
 			entry.add("units", sequence(unitNodes(item.Units, annotations)))

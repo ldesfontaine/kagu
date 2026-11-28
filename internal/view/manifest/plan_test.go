@@ -116,15 +116,15 @@ func TestPlan_UnknownIDIsRefused(t *testing.T) {
 func TestPlan_RenameByIDKeepsTheObjectAndItsLinks(t *testing.T) {
 	b, data := seeded(t)
 	b.addProbeResult(t, "00000000000000c1")
-	data = replaceOnce(t, data, "    name: wiki\n", "    name: wiki-docs\n")
-	data = replaceOnce(t, data, "service: app-1/wiki\n", "service: app-1/wiki-docs\n")
+	data = replaceOnce(t, data, "            name: wiki\n", "            name: wiki-docs\n")
+	data = replaceOnce(t, data, "service: docs/production/wiki\n", "service: docs/production/wiki-docs\n")
 	data = replaceOnce(t, data, "    name: wiki-http\n", "    name: wiki-health\n")
 
 	plan := b.plan(t, data, false)
 	if len(plan.Problems) > 0 {
 		t.Fatalf("problems: %+v", plan.Problems)
 	}
-	if got := changeLabels(plan); !slices.Equal(got, []string{"update service/app-1/wiki-docs", "update probe/wiki-health"}) {
+	if got := changeLabels(plan); !slices.Equal(got, []string{"update service/docs/production/wiki-docs", "update probe/wiki-health"}) {
 		t.Fatalf("changes: %v", got)
 	}
 	if plan.Unchanged != 14 || len(plan.Unmanaged) > 0 {
@@ -160,7 +160,8 @@ func TestPlan_NameWithoutIDMatchesExisting(t *testing.T) {
 	b, data := seeded(t)
 	for _, id := range []string{
 		"  - id: prj_00000000000000a1\n    name: docs",
-		"  - id: svc_00000000000000b1\n    machine: app-1\n    name: wiki",
+		"          - id: svc_00000000000000b1\n            machine: app-1\n            name: wiki",
+		"      - id: env_00000000000000a1\n        name: production",
 		"  - id: 00000000000000c2\n    name: mail-imaps",
 		"  - id: 00000000000000d1\n    name: wiki-dump",
 	} {
@@ -172,12 +173,13 @@ func TestPlan_NameWithoutIDMatchesExisting(t *testing.T) {
 	}
 }
 
-// dropIDLine retire la ligne « - id: … » d'une entrée en gardant le tiret sur
-// la ligne suivante.
+// dropIDLine retire la ligne « - id: … » d'une entrée en gardant le tiret,
+// à sa place, sur la ligne suivante.
 func dropIDLine(entry string) string {
 	lines := strings.Split(entry, "\n")
+	dash := strings.Index(lines[0], "- ")
 	lines = lines[1:]
-	lines[0] = "  - " + strings.TrimLeft(lines[0], " ")
+	lines[0] = lines[0][:dash] + "- " + strings.TrimLeft(lines[0], " ")
 	return strings.Join(lines, "\n")
 }
 
@@ -202,22 +204,25 @@ func TestPlan_ReferencesResolveAgainstTheTargetState(t *testing.T) {
 	b, data := seeded(t)
 	// Un projet, un service qui y entre et une sonde qui vise ce service :
 	// rien n'existe encore, tout se désigne par son nom.
-	data = replaceOnce(t, data, "services:\n", "  - name: ops\nservices:\n")
-	data = replaceOnce(t, data, "probes:\n", `  - machine: app-1
-    name: ops-tool
-    nature: application
-    origin: container
-    projects: [ops]
-    units:
-      - name: ops-tool
-        image: example/ops
-        version: "1.0"
-        container_name: ops-tool
-probes:
+	data = replaceOnce(t, data, "\nservices:\n", `
+  - name: ops
+    environments:
+      - name: production
+        services:
+          - machine: app-1
+            name: ops-tool
+            nature: application
+            origin: container
+            units:
+              - name: ops-tool
+                image: example/ops
+                version: "1.0"
+                container_name: ops-tool
+services:
 `)
 	data = replaceOnce(t, data, "heartbeats:\n", `  - name: ops-ping
     runner: app-1
-    service: app-1/ops-tool
+    service: ops/production/ops-tool
     kind: tcp
     target: ops:80
 heartbeats:
@@ -226,7 +231,7 @@ heartbeats:
 	if len(plan.Problems) > 0 {
 		t.Fatalf("problems: %+v", plan.Problems)
 	}
-	if got := changeLabels(plan); !slices.Equal(got, []string{"create project/ops", "create service/app-1/ops-tool", "create probe/ops-ping"}) {
+	if got := changeLabels(plan); !slices.Equal(got, []string{"create project/ops", "create service/ops/production/ops-tool", "create probe/ops-ping"}) {
 		t.Fatalf("the order must put what is referenced first: %v", got)
 	}
 	b.apply(t, data, false)
@@ -266,25 +271,19 @@ func TestPlan_UnknownReferencesAreRefused(t *testing.T) {
 			return replaceOnce(t, s, "    name: mail-imaps\n    runner: app-1", "    name: mail-imaps\n    runner: ghost")
 		}, manifest.KeyMachineUnknown},
 		"service of a probe": {func(s string) string {
-			return replaceOnce(t, s, "service: app-1/wiki\n", "service: app-1/ghost\n")
+			return replaceOnce(t, s, "service: docs/production/wiki\n", "service: docs/production/ghost\n")
 		}, manifest.KeyServiceUnknown},
-		"project of a service": {func(s string) string {
-			return replaceOnce(t, s, "    projects: [docs]\n", "    projects: [nowhere]\n")
-		}, manifest.KeyProjectUnknown},
-		"two projects for a service": {func(s string) string {
-			return replaceOnce(t, s, "    projects: [docs]\n", "    projects: [docs, infra]\n")
-		}, manifest.KeyServiceProjectsMany},
 		"a service renamed to a name that is not short": {func(s string) string {
-			return replaceOnce(t, s, "    name: wiki\n    title: Wiki\n", "    name: my_wiki\n    title: Wiki\n")
+			return replaceOnce(t, s, "            name: wiki\n            title: Wiki\n", "            name: my_wiki\n            title: Wiki\n")
 		}, "directory.name_invalid"},
 		"machine of an ignored key": {func(s string) string {
 			return replaceOnce(t, s, "  - machine: kagu\n    container_name: portainer", "  - machine: ghost\n    container_name: portainer")
 		}, manifest.KeyMachineUnknown},
 		"provides on an application": {func(s string) string {
-			return replaceOnce(t, s, "    nature: application\n    origin: compose", "    nature: application\n    provides: [proxy]\n    origin: compose")
+			return replaceOnce(t, s, "            nature: application\n            origin: compose", "            nature: application\n            provides: [proxy]\n            origin: compose")
 		}, "directory.provides_need_infra"},
 		"negative threshold": {func(s string) string {
-			return replaceOnce(t, s, "    name: wiki-http\n    runner: kagu\n    service: app-1/wiki\n    kind: http\n    target: https://wiki.example.org/healthz\n    interval: 1m\n    timeout: 10s\n    failure_threshold: 3", "    name: wiki-http\n    runner: kagu\n    service: app-1/wiki\n    kind: http\n    target: https://wiki.example.org/healthz\n    interval: 1m\n    timeout: 10s\n    failure_threshold: -1")
+			return replaceOnce(t, s, "    name: wiki-http\n    runner: kagu\n    service: docs/production/wiki\n    kind: http\n    target: https://wiki.example.org/healthz\n    interval: 1m\n    timeout: 10s\n    failure_threshold: 3", "    name: wiki-http\n    runner: kagu\n    service: docs/production/wiki\n    kind: http\n    target: https://wiki.example.org/healthz\n    interval: 1m\n    timeout: 10s\n    failure_threshold: -1")
 		}, "probe.threshold_invalid"},
 		"zero interval": {func(s string) string {
 			return replaceOnce(t, s, "    name: mail-imaps\n    runner: app-1\n    kind: tcp\n    target: mail.example.org:993\n    interval: 90s", "    name: mail-imaps\n    runner: app-1\n    kind: tcp\n    target: mail.example.org:993\n    interval: 0s")

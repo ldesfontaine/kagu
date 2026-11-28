@@ -41,7 +41,7 @@ func TestApply_UIEditDuringApplyStopsInsteadOfOverwriting(t *testing.T) {
 		}
 	}
 	applied, _ := b.apply(t, data, false)
-	if applied.State != manifest.ApplyFailed || applied.Error != manifest.KeyPlanChanged || applied.Done != 1 || applied.ErrorObject != "service/app-1/wiki" {
+	if applied.State != manifest.ApplyFailed || applied.Error != manifest.KeyPlanChanged || applied.Done != 1 || applied.ErrorObject != "service/docs/production/wiki" {
 		t.Fatalf("the apply must stop at the service: %+v", applied)
 	}
 	service := b.serviceByID(t, "svc_00000000000000b1")
@@ -152,7 +152,8 @@ func TestApply_DeleteOfAnObjectEditedMeanwhileStops(t *testing.T) {
 func TestApply_CreatedNameTakenMeanwhileIsAStalePlan(t *testing.T) {
 	b, data := seeded(t)
 	ctx := context.Background()
-	data = replaceOnce(t, data, "services:\n", `services:
+	data = replaceOnce(t, data, "\nservices:\n", `
+services:
   - machine: app-1
     name: fresh
     nature: application
@@ -325,7 +326,7 @@ func TestApply_SetsInAnotherOrderAreNotAnEdit(t *testing.T) {
 	b, data := seeded(t)
 	ctx := context.Background()
 	data = replaceOnce(t, data, "    name: docs\n    title: Documentation\n", "    name: docs\n    title: Docs\n")
-	data = replaceOnce(t, data, "    name: proxy\n", "    name: proxy\n    title: Proxy\n")
+	data = replaceOnce(t, data, "            name: proxy\n", "            name: proxy\n            title: Proxy\n")
 	b.writes.hook = func(call int) {
 		if call != 1 {
 			return

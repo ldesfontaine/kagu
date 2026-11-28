@@ -215,7 +215,7 @@ func TestParse_RefusesAnotherVersionAndAliases(t *testing.T) {
 		"sans version":     {"machines: []\n", KeyVersionMissing, 1},
 		"fichier vide":     {"", KeyVersionMissing, 1},
 		"commentaire seul": {"# rien\n", KeyVersionMissing, 1},
-		"version 2":        {"version: 2\n", KeyVersionUnsupported, 1},
+		"version 3":        {"version: 3\n", KeyVersionUnsupported, 1},
 		"version texte":    {"version: \"1\"\n", KeyTypeInvalid, 1},
 		"ancre":            {"version: 1\nmachines:\n  - &m\n    name: a\n", KeyAliasNotAllowed, 3},
 		"alias":            {"version: 1\nx: &a [1]\n", KeyAliasNotAllowed, 2},

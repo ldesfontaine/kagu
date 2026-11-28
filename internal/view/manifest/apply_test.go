@@ -247,7 +247,7 @@ func TestApply_UnitsMatchedByNameKeepIDsPolicyAndContainers(t *testing.T) {
 // l'export l'écrit donc, et un apply le change comme tout autre champ.
 func TestApply_KeepsAndChangesDataPath(t *testing.T) {
 	b, data := seeded(t)
-	data = replaceOnce(t, data, `version: "2.4.1"`, "version: \"2.4.1\"\n        data_path: /var/www/html")
+	data = replaceOnce(t, data, `version: "2.4.1"`, "version: \"2.4.1\"\n                data_path: /var/www/html")
 	applied, _ := b.apply(t, data, false)
 	if applied.State != manifest.ApplyApplied {
 		t.Fatalf("apply: %+v", applied)
@@ -275,7 +275,7 @@ func TestApply_KeepsAndChangesDataPath(t *testing.T) {
 	if plan := b.plan(t, changed, false); len(plan.Changes) != 1 {
 		t.Fatalf("a changed data_path is one change: %v", changeLabels(plan))
 	}
-	removed := replaceOnce(t, exported, "        data_path: /var/www/html\n", "")
+	removed := replaceOnce(t, exported, "                data_path: /var/www/html\n", "")
 	b.apply(t, removed, false)
 	if got := unitPath("app"); got != "" {
 		t.Fatalf("a file without data_path clears it, got %q", got)
@@ -426,7 +426,7 @@ func TestPlan_PruneOfAComponentMemberIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = cut(t, data, "  - id: svc_00000000000000b1\n", "  - id: svc_00000000000000b4\n")
+	data = cut(t, data, "          - id: svc_00000000000000b1\n", "  - id: prj_00000000000000a2\n")
 	data = cut(t, data, "  - id: 00000000000000c1\n", "heartbeats:\n")
 	// Sans --prune, le service reste et rien ne bloque.
 	if plan := b.plan(t, data, false); !plan.Applicable() {
@@ -774,12 +774,12 @@ func TestOrder_FreesANameBeforeTakingIt(t *testing.T) {
 	// « backup » passe à « proxy » que « proxy » quitte : dans le fichier,
 	// celui qui prend vient avant celui qui libère.
 	data = replaceOnce(t, data, "    machine: app-1\n    name: backup\n", "    machine: app-1\n    name: proxy\n")
-	data = replaceOnce(t, data, "    machine: app-1\n    name: proxy\n    nature: infra\n    origin: container\n", "    machine: app-1\n    name: zeta\n    nature: infra\n    origin: container\n")
+	data = replaceOnce(t, data, "            machine: app-1\n            name: proxy\n", "            machine: app-1\n            name: zeta\n")
 	plan := b.plan(t, data, false)
 	if len(plan.Problems) > 0 {
 		t.Fatalf("problems: %+v", plan.Problems)
 	}
-	if got := changeLabels(plan); !slices.Equal(got, []string{"update service/app-1/zeta", "update service/app-1/proxy"}) {
+	if got := changeLabels(plan); !slices.Equal(got, []string{"update service/infra/production/zeta", "update service/app-1/proxy"}) {
 		t.Fatalf("the name must be freed first: %v", got)
 	}
 	applied, _ := b.apply(t, data, false)
@@ -794,7 +794,7 @@ func TestOrder_FreesANameBeforeTakingIt(t *testing.T) {
 func TestOrder_SwapIsRefused(t *testing.T) {
 	b, data := seeded(t)
 	data = replaceOnce(t, data, "    machine: app-1\n    name: backup\n", "    machine: app-1\n    name: swapped\n")
-	data = replaceOnce(t, data, "    machine: app-1\n    name: proxy\n", "    machine: app-1\n    name: backup\n")
+	data = replaceOnce(t, data, "            machine: app-1\n            name: proxy\n", "            machine: app-1\n            name: backup\n")
 	data = replaceOnce(t, data, "    machine: app-1\n    name: swapped\n", "    machine: app-1\n    name: proxy\n")
 	plan := b.requireRefused(t, data, false, manifest.KeySwapRefused)
 	for _, problem := range plan.Problems {
@@ -808,7 +808,7 @@ func TestOrder_AKeyHeldByAPrunedObjectCannotBeTakenInTheSamePass(t *testing.T) {
 	b, data := seeded(t)
 	// « wiki » sort du fichier (donc de l'annuaire avec --prune) et un autre
 	// service reprend son projet Compose.
-	data = cut(t, data, "  - id: svc_00000000000000b1\n", "  - id: svc_00000000000000b4\n")
+	data = cut(t, data, "          - id: svc_00000000000000b1\n", "  - id: prj_00000000000000a2\n")
 	data = cut(t, data, "  - id: 00000000000000c1\n", "heartbeats:\n")
 	data = replaceOnce(t, data, "probes:\n", `  - machine: app-1
     name: wiki2

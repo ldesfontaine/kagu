@@ -24,6 +24,9 @@ type Current struct {
 	Probes         []probe.Probe
 	Heartbeats     []heartbeat.Heartbeat
 	Ignored        []directory.IgnoredKey
+	// Deployed dit les services déployés, par identifiant : aucun ne se
+	// laisse sans environnement (R-C1-2).
+	Deployed map[string]bool
 }
 
 // step est un changement prêt à s'écrire : ce qu'on en affiche, et de quoi
@@ -51,15 +54,18 @@ type serviceStep struct {
 	// (pendingPrefix suivi du nom du projet) que l'application résout sur sa
 	// table au moment d'écrire.
 	Wanted directory.ServiceDefinition
+	// Pending est l'identifiant en attente d'un service créé : les sondes qui
+	// le visent le citent ainsi.
+	Pending string
 	// Before est la définition que le plan a vue, pour une modification ou
 	// une suppression.
 	Before directory.ServiceDefinition
 }
 
 type probeStep struct {
+	// Wanted a pour ServiceID un identifiant réel, ou en attente : celui
+	// d'un service que le plan crée.
 	Wanted probe.Definition
-	// ServiceRef est « machine/nom » ; vide, aucun service.
-	ServiceRef string
 	// Before est la définition que le plan a vue, pour une modification ou
 	// une suppression.
 	Before probe.Definition
@@ -90,11 +96,18 @@ type builder struct {
 	// machineIDs donne l'identifiant d'une machine par son nom.
 	machineIDs map[string]string
 	names      labels
-	// Les tables de l'état visé : le nom que le fichier peut citer, et
-	// l'identifiant de l'objet, réel ou en attente. Un projet se cite pour
-	// son environnement principal.
+	// Les tables de l'état visé, de ce que le fichier peut citer à
+	// l'identifiant de l'objet, réel ou en attente : l'environnement par sa
+	// place, le principal de chaque projet par le nom du projet (version 1),
+	// le service par sa clé (serviceName.key).
 	environmentTargets map[string]string
+	mainTargets        map[string]string
 	serviceTargets     map[string]string
+	// targetServices : les services de l'état visé, que les références
+	// désignent.
+	targetServices []serviceName
+	// machineNames range les services de l'état visé par machine et nom.
+	machineNames map[string][]sameMachineName
 
 	// Les changements de chaque genre. Projets et services tiennent des clés
 	// d'unicité : leur ordre d'écriture se règle à part, voir orderKeyed.
@@ -136,10 +149,11 @@ func newBuilder(file File, current Current, prune bool) *builder {
 		file: file, current: current, prune: prune,
 		machineIDs:         make(map[string]string, len(current.Machines)),
 		environmentTargets: map[string]string{},
+		mainTargets:        map[string]string{},
 		serviceTargets:     map[string]string{},
 		names: labels{
 			machines:     current.Machines,
-			environments: map[string]string{},
+			environments: map[string]place{},
 			services:     map[string]string{},
 		},
 		prunedProjectKeys: map[string]bool{},
@@ -251,7 +265,6 @@ func (b *builder) finish() Plan {
 	if plan.Unmanaged == nil {
 		plan.Unmanaged = []Ref{}
 	}
-	plan.environments, plan.services = b.environmentTargets, b.serviceTargets
 	plan.Hash = hashChanges(plan.Prune, plan.Changes)
 	return plan
 }
