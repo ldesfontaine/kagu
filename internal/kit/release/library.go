@@ -32,6 +32,9 @@ var (
 	// ErrFolderUnreadable : le dossier, ou l'un de ses fichiers, manque ou
 	// n'est pas lisible du compte qui importe (serve n'a pas le /tmp de root).
 	ErrFolderUnreadable = refusal.Invalid("release.folder_unreadable", "release: the folder or one of its files cannot be read")
+	// ErrSignatureMissing : la version n'a pas de signature à côté de ses
+	// sommes ; rien ne dit qui l'a faite.
+	ErrSignatureMissing = refusal.Invalid("release.signature_missing", "release: the version has no signature")
 )
 
 const (
@@ -137,6 +140,9 @@ func ReadVerified(open Opener, keys Keys) (Verified, error) {
 		return Verified{}, err
 	}
 	signature, err := readSmallFrom(open, brand.ReleaseSignatureFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Verified{}, fmt.Errorf("%w: %s", ErrSignatureMissing, brand.ReleaseSignatureFile)
+	}
 	if err != nil {
 		return Verified{}, err
 	}

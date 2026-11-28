@@ -260,6 +260,8 @@ type fakeUpgradeServe struct {
 	imports    []string
 	silent     bool
 	writesCopy bool
+	// L'import est refusé, comme par un serve sans place.
+	refusesImport bool
 }
 
 func (s *fakeUpgradeServe) runs(version string) {
@@ -304,6 +306,11 @@ func (s *fakeUpgradeServe) handler() http.Handler {
 		s.lock.Lock()
 		defer s.lock.Unlock()
 		s.imports = append(s.imports, request.Folder)
+		if s.refusesImport {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "internal"})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"version": upgradeTarget})
 	})
 	return mux
@@ -469,6 +476,13 @@ func TestR_B2_1_UpgradeRefusesAnUnsignedBinaryBeforeAnyCopy(t *testing.T) {
 			writeBenchFile(t, filepath.Join(folder, release.BinaryName(runtime.GOARCH)), "a binary changed after signing")
 			return []string{"--from", folder}
 		}, "n'a pas la somme"},
+		{"folder without a signature", func(b *upgradeBench) []string {
+			folder := releasetest.Write(t, b.private, upgradeTarget, b.binaries)
+			if err := os.Remove(filepath.Join(folder, brand.ReleaseSignatureFile)); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"--from", folder}
+		}, "Signature absente"},
 		{"download signed by another key", func(b *upgradeBench) []string {
 			b.publish(foreign)
 			return nil
@@ -699,13 +713,17 @@ func TestUpgrade_RefusesAndTouchesNothing(t *testing.T) {
 			return run
 		}, nil},
 		{"locked", func(b *upgradeBench) *upgradeRun {
-			unlock, held, err := holdLock(b.paths.lockFile)
-			if err != nil || !held {
-				t.Fatal(err)
-			}
-			t.Cleanup(unlock)
+			b.holdUpgradeLock()
 			return b.newRun(version.Number())
 		}, []string{"--" + inUnitFlag}},
+		{"locked, before systemd-run", func(b *upgradeBench) *upgradeRun {
+			b.holdUpgradeLock()
+			return b.newRun(version.Number())
+		}, nil},
+		{"locked, before systemd-run of --resume", func(b *upgradeBench) *upgradeRun {
+			b.holdUpgradeLock()
+			return b.newRun(version.Number())
+		}, []string{"--" + resumeFlag}},
 		{"older target", func(b *upgradeBench) *upgradeRun { return b.newRun(version.Number()) }, []string{"--" + inUnitFlag, "--to", "v0.0.1"}},
 		{"interrupted", func(b *upgradeBench) *upgradeRun {
 			mkdir(t, b.paths.stagingDir, 0o755)
@@ -727,10 +745,57 @@ func TestUpgrade_RefusesAndTouchesNothing(t *testing.T) {
 			if err := run.command(context.Background(), test.args); !errors.As(err, &refused) {
 				t.Fatalf("upgrade: %v", err)
 			}
-			if b.serve.copies != 0 || len(b.system.calls) != 0 || b.read(b.paths.binary) != "the binary in place" {
-				t.Fatalf("something moved: %d copies, %v", b.serve.copies, b.system.calls)
+			b.nothingMoved()
+			if b.system.unitArgs != nil {
+				t.Fatalf("relaunched in its unit: %v", b.system.unitArgs)
 			}
 		})
+	}
+}
+
+// holdUpgradeLock tient le verrou des montées, comme une autre montée qui
+// tourne.
+func (b *upgradeBench) holdUpgradeLock() {
+	unlock, held, err := holdLock(b.paths.lockFile)
+	if err != nil || !held {
+		b.t.Fatal(err)
+	}
+	b.t.Cleanup(unlock)
+}
+
+// La place manque au compte du service : la montée s'arrête à « Place
+// libre », la version ni posée ni importée (E04-40).
+func TestUpgrade_StopsAtFreeSpaceBeforePlacingTheVersion(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.system.free = 10
+	var refused *refusal
+	if err := b.upgrade("--"+inUnitFlag, "--from", b.publish(b.private)); !errors.As(err, &refused) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	printed := b.terminal.String()
+	if !strings.Contains(printed, "✓ Version trouvée") || !strings.Contains(printed, "✗ Place libre") {
+		t.Fatalf("printed %q", printed)
+	}
+	b.nothingMoved()
+}
+
+// serve refuse l'import : rien n'est laissé à côté de l'état.
+func TestUpgrade_ARefusedImportLeavesNothingStaged(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.serve.refusesImport = true
+	var refused *refusal
+	if err := b.upgrade("--"+inUnitFlag, "--from", b.publish(b.private)); !errors.As(err, &refused) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(b.paths.stagingDir, upgradeTarget)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("version left staged: %v", err)
+	}
+	state, err := readUpgradeState(b.paths.stateFile)
+	if err != nil || state.Staged != "" {
+		t.Fatalf("state %+v, %v", state, err)
+	}
+	if b.serve.copies != 0 || len(b.system.calls) != 0 {
+		t.Fatalf("went on: %d copies, %v", b.serve.copies, b.system.calls)
 	}
 }
 

@@ -104,7 +104,8 @@ type upgradeState struct {
 type upgradeSystem interface {
 	// Run lance une commande du système (systemctl) et attend sa fin.
 	Run(name string, args ...string) error
-	// FreeBytes : la place libre sous path, pour root.
+	// FreeBytes : la place libre sous path pour un compte qui n'est pas
+	// root (sans les blocs réservés à root).
 	FreeBytes(path string) (uint64, error)
 	// RunInUnit relance upgrade avec ces options dans son unité
 	// transitoire, la sortie sur ce terminal, et attend sa fin.
@@ -194,6 +195,13 @@ func (r *upgradeRun) command(ctx context.Context, args []string) error {
 	if *status {
 		return r.printStatus()
 	}
+	// Une montée qui tourne se dit par son verrou, avant que systemd ne
+	// refuse une seconde unité du même nom.
+	if !*inUnit {
+		if err := r.refuseWhenLocked(); err != nil {
+			return err
+		}
+	}
 	if !*inUnit && *resume {
 		return r.relaunchInUnit([]string{"--" + resumeFlag})
 	}
@@ -210,12 +218,9 @@ func (r *upgradeRun) command(ctx context.Context, args []string) error {
 	// Dans l'unité, la sortie est le terminal de systemd-run : la session
 	// coupée, l'écrire échoue, et la montée continue (R-B2-5).
 	signal.Ignore(syscall.SIGPIPE, syscall.SIGHUP)
-	unlock, held, err := holdLock(r.paths.lockFile)
+	unlock, err := r.takeUpgradeLock()
 	if err != nil {
 		return err
-	}
-	if !held {
-		return &refusal{message: r.text.Format("upgrade.locked", r.paths.lockFile)}
 	}
 	if r.state, err = readUpgradeState(r.paths.stateFile); err != nil {
 		unlock()
@@ -307,12 +312,9 @@ func (r *upgradeRun) takePolicyConsent() (bool, error) {
 // recordPolicyConsent écrit le oui de root dans state.json, sous le verrou,
 // juste avant la relance : c'est le seul chemin qui le pose.
 func (r *upgradeRun) recordPolicyConsent() error {
-	unlock, held, err := holdLock(r.paths.lockFile)
+	unlock, err := r.takeUpgradeLock()
 	if err != nil {
 		return err
-	}
-	if !held {
-		return &refusal{message: r.text.Format("upgrade.locked", r.paths.lockFile)}
 	}
 	defer unlock()
 	if r.state, err = readUpgradeState(r.paths.stateFile); err != nil {
@@ -479,6 +481,30 @@ func (r *upgradeRun) printSteps() {
 	for _, checked := range r.state.Steps {
 		step.Print(r.out, r.text, checked)
 	}
+}
+
+// takeUpgradeLock prend le verrou des montées, ou refuse quand une autre le
+// tient.
+func (r *upgradeRun) takeUpgradeLock() (unlock func(), err error) {
+	unlock, held, err := holdLock(r.paths.lockFile)
+	if err != nil {
+		return nil, err
+	}
+	if !held {
+		return nil, &refusal{message: r.text.Format("upgrade.locked", r.paths.lockFile)}
+	}
+	return unlock, nil
+}
+
+// refuseWhenLocked refuse quand une montée tient le verrou ; libre, il le
+// relâche aussitôt : l'unité le reprend.
+func (r *upgradeRun) refuseWhenLocked() error {
+	unlock, err := r.takeUpgradeLock()
+	if err != nil {
+		return err
+	}
+	unlock()
+	return nil
 }
 
 // lockHeld : une montée tient le verrou.
