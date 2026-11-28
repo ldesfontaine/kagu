@@ -6084,8 +6084,8 @@ d'audit (`Audit`) et s'il est ouvert aux jetons (`Token`).
 
 | Niveau | Ce qu'en fait un jeton | Ce que `verb.Register` exige |
 | --- | --- | --- |
-| 1 | Il agit, s'il porte le verbe et si la cible est dans sa portée | Un inverse (`ErrNoReverse`) ; `Check` vérifie qu'il existe, il peut être de niveau 2 (R-A4-4) ; une route `POST` |
-| 2 | Il dépose une demande (« Les verbes à confirmation ») | Aucun inverse (`ErrConfirmReverse`) ; `POST`, `PUT` ou `DELETE` ; une machine pour cible |
+| 1 | Il agit, s'il porte le verbe et si la cible est dans sa portée | Un inverse (`ErrNoReverse`) ; `Check` vérifie qu'il existe, il peut être de niveau 2 (R-A4-4) ; `POST`, `PUT` ou `DELETE` |
+| 2 | Il dépose une demande (« Les verbes à confirmation ») | Aucun inverse (`ErrConfirmReverse`) ; `POST`, `PUT` ou `DELETE` ; une machine ou un service pour cible, nommé par `{id}` |
 | 3, 4 | `403 api_token.route_forbidden`, sans exception (R-A4-2) | `Token` faux (`ErrTokenLevel`), une raison, clé de catalogue (`Reason`, `ErrReasonMissing`), aucun inverse. Aucun geste n'y est encore inscrit : la redemande (T02-09) lira le niveau d'une route par `ByRoute` |
 
 Un niveau 0, absent ou hors de 1 à 4 est refusé (`ErrLevelInvalid`) : une
@@ -6271,10 +6271,23 @@ création et modifiables ensuite :
 | `proxmox.vm.*` | L'hôte du chemin (`{id}`) jugé par la liste des **machines**, **et** l'invité (`{vmid}`) jugé par la liste des **invités**. Les deux doivent passer |
 | `restic.backup.verify`, `restic.backup.browse` | La **source** du chemin (`{id}`) **et** la **cible** du dépôt (`TargetMachineID` de la sauvegarde) : l'ordre part à la cible, les deux doivent passer. Une sauvegarde inconnue, ou d'une autre source, ne désigne aucune cible : la source seule est jugée et la route répond `404`, rien ne part |
 | `restic.backup.run`, `restic.backup.restore` | La machine du chemin (`{id}`), la source : l'ordre lui est destiné |
+| Un verbe qui vise un **service** | La machine **du service** (`services.machine_id`), jusqu'à la portée par environnement (T11-03). Un service inconnu n'est dans aucune liste : un jeton limité est refusé |
+| Un verbe qui vise un **environnement**, un **projet** ou une **suite** | Aucune machine ne le porte : **refusé à tout jeton limité**, même aux seuls invités (QA-26) ; un jeton sans limite passe |
+| Un verbe qui vise un **plan** | Un plan a une machine source ; aucun verbe ne le vise encore : refusé à tout jeton limité jusqu'à `backup.plan.run` (#926) |
+| Un verbe **sans objet** (`none`, la création d'un projet) | Refusé à tout jeton limité : l'objet n'existe pas encore, aucune portée limitée ne le contient ; un jeton sans limite passe |
 
-Le registre porte cette règle : chaque verbe déclare ce que son `{id}`
-désigne (`verb.Target` : `machine`, `probe`, `job` ou `restic_link`) et l'enregistrement
-refuse un verbe qui ne le dit pas. Le contrôle est **côté serveur**, dans
+Le registre porte cette règle : chaque verbe déclare ce qu'il vise
+(`verb.Target`, les dix cibles d'A4 §5 : `machine`, `probe`, `job`,
+`restic_link`, `service`, `environment`, `project`, `suite`, `plan`, `none`)
+et où il trouve l'objet : le segment `{id}`, ou, pour une route sans `{id}`,
+un champ déclaré du corps (`Verb.TargetField`) ; `none` ne nomme rien.
+L'enregistrement refuse un verbe qui ne le dit pas, ou qui le dit des deux
+façons. Un objet lu dans le corps l'est comme le handler le lira (la dernière
+valeur d'une clé répétée, comme `encoding/json` la lit), puis le corps lui est rendu octet pour octet ; une clé qui ne
+diffère du champ que par la casse (le décodeur du handler la prendrait aussi)
+rend l'objet inconnu, donc refusé à un jeton limité. Aucun verbe du registre
+ne vise encore un service ni ne lit son objet dans le corps : `link.declare`
+et `link.remove` viennent avec T05-17 (QA-31). Le contrôle est **côté serveur**, dans
 l'admission des jetons (`admitReach`, `internal/edge/server/api_tokens.go`), juste
 après le contrôle du verbe et avant le débit : un refus ne consomme rien. Une
 route d'action ajoutée plus tard est jugée sans autre code, ou n'est pas
@@ -6283,8 +6296,8 @@ enregistrable.
 **Le refus.** `403 api_token.out_of_scope`. L'événement `api_token.deny` est
 écrit, avec l'acteur `api:<id>`, `on_behalf_of`, et `details` : `verb`,
 `reason` = `out_of_scope`, `machine` (l'identifiant refusé : celui du chemin, la cible d'un dépôt restic, ou
-la machine que la base donne à la sonde ou à la tâche, bornés à 64
-caractères) et `guest` (le numéro, pour un geste Proxmox). La trace a la même
+la machine que la base donne à la sonde, à la tâche ou au service, bornés à 64
+caractères ; vide pour un objet inconnu, sans machine jugée ou sans objet) et `guest` (le numéro, pour un geste Proxmox). La trace a la même
 limite par jeton que les refus de verbe (5 puis une par minute) ; le refus
 lui-même n'est jamais limité. Le contrôle passe **avant** que le serveur
 cherche l'objet visé pour le verbe : une sonde ou une tâche inconnue d'un jeton
@@ -6340,11 +6353,11 @@ l'inverse comme garde-fou.
 
 | Règle | Comment |
 | --- | --- |
-| Le registre | `verb.Verb.Level` 2 (`AsksConfirmation`) : pas d'inverse (`ErrConfirmReverse` sinon), une route `POST`, `PUT` ou `DELETE` sous `/api/`, et une machine pour cible (`ErrConfirmTarget` : le serveur ne sait nommer que la machine dans la demande) |
+| Le registre | `verb.Verb.Level` 2 (`AsksConfirmation`) : pas d'inverse (`ErrConfirmReverse` sinon), une route `POST`, `PUT` ou `DELETE` sous `/api/`, et une machine ou un service pour cible, nommé par `{id}` (`ErrConfirmTarget` : le serveur ne sait nommer que ces deux objets dans la demande) |
 | Le premier verbe | `machine.delete`, `DELETE /api/machines/{id}`, corps `{keep_history}` (« Supprimer une machine ») : sans, la machine et son historique partent ; avec, elle est archivée |
 | La demande | Un jeton qui porte le verbe, admis comme pour tout verbe (portée, débit), ne fait rien : `internal/edge/server/api_verb_requests.go` (`askConfirmation`) écrit une ligne `verb_requests` et répond `202 {verb, request_id, state: "awaiting_confirmation", expires_at}`. L'opérateur qui appelle la même route par son bouton passe, lui, par le handler tel quel |
 | Le corps | Vide, ou un objet JSON dont les champs sont ceux que le verbe déclare ; sinon `400 bad_json`. Gardé tel quel, clés triées |
-| Une machine inconnue | `404`, aucune demande |
+| Un objet inconnu | Machine ou service : `404`, aucune demande. Le nom gardé est celui de la machine ou du service (`services.name`) |
 | La même demande deux fois | Le même jeton qui redemande la même chose pendant qu'elle attend retrouve la même demande : pas de doublon, pas de second événement d'audit |
 | Le plafond | 10 demandes en attente par jeton (`409 verb_request.too_many`) : un agent qui boucle ne noie pas l'écran |
 | L'échéance | 15 minutes (`verbrequest.TTL`). Le passage de fond (`Watch`, toutes les minutes) échoit les demandes ; toute lecture ou décision échoit d'abord celles dont le délai est passé, la boucle n'est pas la seule garde. Une demande échue ne se confirme plus (`409 verb_request.expired`) ; terminée, la ligne est purgée après 30 jours |

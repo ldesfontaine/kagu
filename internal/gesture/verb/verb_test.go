@@ -64,12 +64,93 @@ func TestRegister_RefusesMalformedVerbsToConfirm(t *testing.T) {
 	}
 }
 
-// Un DELETE ne passe pas au niveau 1 : seul un niveau plus haut l'ouvre.
-func TestRegister_RefusesADeleteWithoutConfirmation(t *testing.T) {
-	v := valid()
-	v.Route = "DELETE /api/things/{id}"
-	if err := (&Registry{}).Register(v); !errors.Is(err, ErrRouteInvalid) {
-		t.Fatalf("got %v, want ErrRouteInvalid", err)
+// Une écriture de niveau 1 peut être un PUT ou un DELETE : link.remove,
+// inverse de link.declare, est un DELETE.
+func TestRegister_AcceptsAPutOrADeleteAtLevelOne(t *testing.T) {
+	for _, route := range []string{"PUT /api/things/{id}", "DELETE /api/things/{id}"} {
+		v := valid()
+		v.Route = route
+		if err := (&Registry{}).Register(v); err != nil {
+			t.Errorf("%s: %v", route, err)
+		}
+	}
+}
+
+// A4 §5 : dix cibles. Chacune trouve son objet par le segment {id}, ou par un
+// champ du corps pour une route sans {id} ; « aucune » ne nomme rien.
+func TestRegister_AcceptsTheTenTargets(t *testing.T) {
+	targets := []Target{
+		TargetMachine, TargetProbe, TargetJob, TargetResticLink, TargetService,
+		TargetEnvironment, TargetProject, TargetSuite, TargetPlan,
+	}
+	for _, target := range targets {
+		byPath := valid()
+		byPath.Target = target
+		if err := (&Registry{}).Register(byPath); err != nil {
+			t.Errorf("%s by {id}: %v", target, err)
+		}
+		byBody := valid()
+		byBody.Route, byBody.Params, byBody.Body = "POST /api/things", []string{}, []string{"thing_id", "port"}
+		byBody.Target, byBody.TargetField = target, "thing_id"
+		if err := (&Registry{}).Register(byBody); err != nil {
+			t.Errorf("%s by a body field: %v", target, err)
+		}
+	}
+	none := valid()
+	none.Route, none.Params, none.Body, none.Target = "POST /api/things", []string{}, []string{"name"}, TargetNone
+	if err := (&Registry{}).Register(none); err != nil {
+		t.Errorf("none: %v", err)
+	}
+	if got := len(targets) + 1; got != 10 {
+		t.Errorf("%d targets, A4 §5 says ten", got)
+	}
+}
+
+// Un objet se nomme d'une seule façon : {id} ou un champ déclaré du corps,
+// jamais les deux, jamais aucun ; « aucune » ne nomme rien.
+func TestRegister_RefusesATargetWithoutItsObject(t *testing.T) {
+	cases := map[string]func(*Verb){
+		"service without {id} nor field": func(v *Verb) { v.Route, v.Params, v.Target = "POST /api/things", []string{}, TargetService },
+		"field not in the body": func(v *Verb) {
+			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"port"}, TargetService, "thing_id"
+		},
+		"both {id} and a field": func(v *Verb) { v.Body, v.Target, v.TargetField = []string{"thing_id"}, TargetService, "thing_id" },
+		"none with {id}":        func(v *Verb) { v.Target = TargetNone },
+		"none with a field": func(v *Verb) {
+			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"thing_id"}, TargetNone, "thing_id"
+		},
+	}
+	for name, mutate := range cases {
+		v := valid()
+		mutate(&v)
+		if err := (&Registry{}).Register(v); !errors.Is(err, ErrTargetInvalid) {
+			t.Errorf("%s: got %v, want ErrTargetInvalid", name, err)
+		}
+	}
+}
+
+// Une demande nomme l'objet visé : une machine ou, depuis T05-11, un service,
+// toujours par {id}. Un autre objet attend le premier verbe à confirmer qui
+// le vise.
+func TestRegister_AVerbToConfirmTargetsAMachineOrAService(t *testing.T) {
+	service := confirmable()
+	service.Target = TargetService
+	if err := (&Registry{}).Register(service); err != nil {
+		t.Fatalf("service: %v", err)
+	}
+	cases := map[string]func(*Verb){
+		"an environment": func(v *Verb) { v.Target = TargetEnvironment },
+		"a project":      func(v *Verb) { v.Target = TargetProject },
+		"a service named by the body": func(v *Verb) {
+			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"service_id"}, TargetService, "service_id"
+		},
+	}
+	for name, mutate := range cases {
+		v := confirmable()
+		mutate(&v)
+		if err := (&Registry{}).Register(v); !errors.Is(err, ErrConfirmTarget) {
+			t.Errorf("%s: got %v, want ErrConfirmTarget", name, err)
+		}
 	}
 }
 

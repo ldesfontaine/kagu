@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
@@ -173,14 +175,21 @@ func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token a
 // admitReach juge chaque machine qui recevra un ordre, et l'invité que le
 // verbe vise, contre la portée du jeton : 403 out_of_scope, journalisé comme
 // un refus de verbe (même limite de trace). Un jeton sans limite ne coûte
-// aucune lecture. Ce qu'on ne sait pas rattacher à une machine (sonde ou
-// tâche inconnue, tâche sans machine) est hors portée : le doute ferme, et un
-// 404 ne dirait pas à un jeton limité que l'objet existe ailleurs.
+// aucune lecture. Ce qu'on ne sait pas rattacher à une machine (sonde, tâche
+// ou service inconnu, tâche sans machine) est hors portée : le doute ferme, et
+// un 404 ne dirait pas à un jeton limité que l'objet existe ailleurs. Une
+// portée faite de machines et d'invités ne sait pas juger un environnement,
+// un projet ou une suite : refusés à tout jeton limité jusqu'à la portée par
+// environnement (QA-26, T11-03).
 func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID string) bool {
 	if !token.Reach.IsLimited() {
 		return true
 	}
 	offered, _ := verb.Default.Lookup(verbID)
+	if slices.Contains(targetsBeyondMachineReach, offered.Target) {
+		s.refuseOutOfScope(w, r, token, verbID, "", 0)
+		return false
+	}
 	machineIDs, err := s.machinesTargeted(r, offered)
 	if err != nil {
 		s.apiInternalError(w, r, err)
@@ -196,22 +205,35 @@ func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitok
 		return true
 	}
 	// Seul l'invité est refusé : la machine nommée à l'audit est la première.
-	refused := machineIDs[max(refusedIndex, 0)]
-	if s.verbDenyLimit.Allow(token.ID) {
-		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
-		s.apiTokens.RecordOutOfScope(ctx, token, verbID, printable(refused, maxAuditedMachineRunes), vmid)
-	}
-	s.apiRefuse(w, http.StatusForbidden, codeAPITokenOutOfScope)
+	s.refuseOutOfScope(w, r, token, verbID, machineIDs[max(refusedIndex, 0)], vmid)
 	return false
 }
 
+// targetsBeyondMachineReach sont les cibles qu'une portée faite de machines
+// et d'invités ne sait pas dire qu'elle couvre. Un environnement, un projet,
+// une suite ne sont portés par aucune machine. Un verbe sans objet (none) ne
+// vise rien qu'une portée limitée puisse contenir : refusé à tout jeton
+// limité ; un plan a une machine source (machine.LocalID pour la base) mais
+// aucun verbe ne le vise encore : refusé jusqu'au verbe qui le juge (#926).
+var targetsBeyondMachineReach = []verb.Target{verb.TargetEnvironment, verb.TargetProject, verb.TargetSuite, verb.TargetPlan, verb.TargetNone}
+
+// refuseOutOfScope répond 403 out_of_scope et le journalise, sous la limite
+// de trace des refus de verbe.
+func (s *Server) refuseOutOfScope(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID, machineID string, vmid int) {
+	if s.verbDenyLimit.Allow(token.ID) {
+		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		s.apiTokens.RecordOutOfScope(ctx, token, verbID, printable(machineID, maxAuditedMachineRunes), vmid)
+	}
+	s.apiRefuse(w, http.StatusForbidden, codeAPITokenOutOfScope)
+}
+
 // machinesTargeted rend les machines qui recevront un ordre du verbe : celle
-// du chemin, celle d'une sonde ou d'une tâche, ou, pour un dépôt restic, la
-// source puis la cible. Une machine vide veut dire sonde ou tâche inconnue, ou
-// tâche sans machine. Une sauvegarde inconnue ou d'une autre source ne
+// du chemin, celle d'une sonde, d'une tâche ou d'un service, ou, pour un dépôt
+// restic, la source puis la cible. Une machine vide veut dire objet inconnu,
+// ou tâche sans machine. Une sauvegarde inconnue ou d'une autre source ne
 // désigne aucune cible : la route répondra 404, rien ne part.
 func (s *Server) machinesTargeted(r *http.Request, offered verb.Verb) ([]string, error) {
-	id := r.PathValue("id")
+	id := objectOf(r, offered)
 	switch offered.Target {
 	case verb.TargetProbe:
 		found, err := s.reader.GetProbe(r.Context(), id)
@@ -225,6 +247,12 @@ func (s *Server) machinesTargeted(r *http.Request, offered verb.Verb) ([]string,
 			return []string{""}, nil
 		}
 		return []string{found.MachineID}, err
+	case verb.TargetService:
+		found, err := s.reader.GetDeclaredService(r.Context(), id)
+		if errors.Is(err, directory.ErrNotFound) {
+			return []string{""}, nil
+		}
+		return []string{found.MachineID}, err
 	case verb.TargetResticLink:
 		found, err := s.restic.OwnedBackup(r.Context(), id, r.PathValue("backup"))
 		if errors.Is(err, restic.ErrBackupNotFound) {
@@ -234,6 +262,39 @@ func (s *Server) machinesTargeted(r *http.Request, offered verb.Verb) ([]string,
 	default:
 		return []string{id}, nil
 	}
+}
+
+// objectOf rend l'identifiant de l'objet que le verbe vise : le segment {id},
+// ou le champ TargetField du corps. Le corps est lu comme le handler le lira
+// (la dernière valeur d'une clé répétée, comme encoding/json la lit, un nom
+// de champ sans égard à la casse), puis remis en place pour lui. Un champ que le handler pourrait lire autrement (absent,
+// pas une chaîne, une autre casse, deux clés qui ne diffèrent que par la
+// casse) rend "" : le doute ferme.
+func objectOf(r *http.Request, offered verb.Verb) string {
+	if offered.TargetField == "" {
+		return r.PathValue("id")
+	}
+	// Au plus la borne d'un corps d'API, rendus devant le reste du flux : le
+	// handler lit exactement ce que le client a envoyé.
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAPIBody))
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+	if err != nil {
+		return ""
+	}
+	var fields map[string]json.RawMessage
+	if json.NewDecoder(bytes.NewReader(raw)).Decode(&fields) != nil {
+		return ""
+	}
+	for name := range fields {
+		if name != offered.TargetField && strings.EqualFold(name, offered.TargetField) {
+			return ""
+		}
+	}
+	var id string
+	if json.Unmarshal(fields[offered.TargetField], &id) != nil {
+		return ""
+	}
+	return id
 }
 
 // onBehalfOf est la valeur de X-MCP-Maison-User : exactement une, sans
