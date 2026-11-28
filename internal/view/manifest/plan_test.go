@@ -241,12 +241,15 @@ heartbeats:
 		}
 	}
 	service := b.serviceByID(t, created.ServiceID)
-	if service.Name != "ops-tool" || len(service.ProjectIDs) != 1 {
+	if service.Name != "ops-tool" || service.EnvironmentID == "" {
 		t.Fatalf("the probe must point at the created service: %+v", service)
 	}
 	projects, _ := b.db.ListProjects(context.Background())
-	if !slices.ContainsFunc(projects, func(p directory.Project) bool { return p.ID == service.ProjectIDs[0] && p.Name == "ops" }) {
-		t.Fatalf("the service must be in the created project: %+v %+v", service.ProjectIDs, projects)
+	if !slices.ContainsFunc(projects, func(p directory.Project) bool {
+		main, _ := p.Main()
+		return p.ID == service.ProjectID && p.Name == "ops" && main.ID == service.EnvironmentID
+	}) {
+		t.Fatalf("the service must be in the main environment of the created project: %+v %+v", service, projects)
 	}
 }
 
@@ -268,6 +271,12 @@ func TestPlan_UnknownReferencesAreRefused(t *testing.T) {
 		"project of a service": {func(s string) string {
 			return replaceOnce(t, s, "    projects: [docs]\n", "    projects: [nowhere]\n")
 		}, manifest.KeyProjectUnknown},
+		"two projects for a service": {func(s string) string {
+			return replaceOnce(t, s, "    projects: [docs]\n", "    projects: [docs, infra]\n")
+		}, manifest.KeyServiceProjectsMany},
+		"a service renamed to a name that is not short": {func(s string) string {
+			return replaceOnce(t, s, "    name: wiki\n    title: Wiki\n", "    name: my_wiki\n    title: Wiki\n")
+		}, "directory.name_invalid"},
 		"machine of an ignored key": {func(s string) string {
 			return replaceOnce(t, s, "  - machine: kagu\n    container_name: portainer", "  - machine: ghost\n    container_name: portainer")
 		}, manifest.KeyMachineUnknown},

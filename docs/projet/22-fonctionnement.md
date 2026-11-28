@@ -132,7 +132,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les tâches surveillées et leur jeton de ping, **chiffré** (AES-256-GCM, clé du serveur, lié à sa ligne) : la page doit le réafficher. Pour le retrouver à chaque ping, la colonne `token_lookup` garde son SHA-256 ; le chiffré est dans `token_sealed` | Une copie de la base seule ne livre pas les URL de ping ; elle donne l'empreinte, qui ne remonte pas au jeton (128 bits tirés au hasard). Qui a la base **et** `secret.key` les lit. Le jeton se régénère depuis la page de la tâche : l'ancienne URL cesse aussitôt de répondre, sans recréer la tâche. La machine d'une tâche, facultative, est en `restrict` : une machine à laquelle une tâche est rattachée ne se retire pas (409 `machine.has_heartbeats`), on détache la tâche d'abord |
 | Machine Kagu, `state_dir` | `kagu.db` | Les pings bruts (forme, source, méthode, corps tronqué à 10 Kio, **en clair**) et les exécutions (début, fin, durée, code, issue dont « manquée » : un retard sans exécution) | Purgés : pings après 7 jours, exécutions après 90 jours |
 | Machine Kagu, `state_dir` | `kagu.db` | Les ressources mesurées par machine : le brut toutes les 10 s dans `machine_samples` (dont la taille de l'ARC ZFS, `zfs_cache`, vide sans ZFS), ses volumes dans `machine_disks`, les moyennes par heure et par jour dans `machine_rollups` (une ligne par machine, granularité `hour` ou `day` et seau) | Purgés : brut et volumes après 48 h, horaire après 90 jours, journalier après un an. La machine retirée emporte tout |
-| Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `declared_services`, `service_units`, `service_provides`, `project_services`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`). Aucun secret, aucune donnée lue sur une machine | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités et ses fournitures, supprimer un projet ne retire que les liens ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
+| Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `environments` (le principal de chaque projet, `main = 1`), `declared_services` (son environnement dans `environment_id`, nul : non rangé), `service_units`, `service_provides`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`) ; `placement_choices`, ce que la migration `061` a rangé ou laisse à choisir. Aucun secret, aucune donnée lue sur une machine | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités et ses fournitures, supprimer un projet emporte ses environnements et laisse ses services observés non rangés ; refusé s'il a un service déployé (`project.has_managed_services`, 409) (`projects` → `environments` → `declared_services` en `restrict`, dans l'ordre du code) ; `placement_choices` vit une version ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal des fichiers appliqués : la table `applies` (`id` en `apl_` et seize hexadécimaux, `at`, `finished_at`, `actor_kind` `cli` ou `operator`, `actor_name`, `file_hash`, `file_name`, `prune`, `plan_hash`, `state` `confirmed`, `applied` ou `failed`, les quatre compteurs, `done`, `error` et `error_object`, et `plan`, le JSON des changements dans l'ordre d'écriture). **Ni le fichier ni aucun secret** : le plan ne porte que des valeurs de l'annuaire, la cible d'une sonde y est masquée (`user:…@hôte`) et un jeton n'y est jamais ; une tâche créée y est notée `token_generated` sans le jeton. Pas de clé étrangère vers les objets touchés : le journal leur survit | Pas de purge : le journal est petit (une ligne par fichier appliqué) et c'est lui qui répond à « qui a changé ça ». Une ligne restée `confirmed` au démarrage est celle d'un arrêt brutal : `serve` la passe en `failed` (`manifest.interrupted`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit. **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour |
 | Machine Kagu, `state_dir` | `kagu.db` | L'envoi du journal : la table `audit_deliveries`, une ligne par (événement, canal qui reçoit le journal) : `status` (`pending`, `delivered`, `failed`), `attempts`, `reason` et `code` du dernier essai, `next_attempt_at`. Réservée dans la transaction de l'événement. **Aucun contenu** : le message se refait de l'événement, relu à l'envoi (« Le journal d'audit › Envoi aux canaux ») | Part avec son événement (la purge à un an) et avec son canal (`ON DELETE CASCADE`) |
@@ -3651,7 +3651,13 @@ le rapprochement des deux est dit dans la section suivante.
   (`application` ou `infra`), une origine (`compose`, `container` ou `binary`),
   une adresse publique facultative et `declared_by` (`operator`, seule valeur :
   la découverte automatique en ajoutera une).
-- **Le nom est unique par machine**, de même que le service Compose (projet +
+- **Le nom est unique dans son environnement, par machine** (R-C1-3) : index
+  `declared_services_placed` (environnement, nom, machine) pour un service
+  rangé, `declared_services_unplaced` (machine, nom) pour un non rangé ; qu'un
+  non rangé ne porte pas le nom d'un rangé de sa machine, seul le code le voit
+  (`isServiceNameTaken`). Trois `wordpress` sur vps-1 dans trois environnements
+  entrent ; un quatrième dans l'un d'eux est refusé (`directory.name_taken`,
+  409). Sont uniques par machine, eux, le service Compose (projet +
   nom de l'unité), le nom d'un conteneur et celui d'une unité systemd. Un
   projet Compose, lui, se partage : `edge` porte `traefik`, `authelia` et
   `crowdsec`, trois services (migration `028`). Un même nom peut vivre sur deux
@@ -3683,9 +3689,29 @@ le rapprochement des deux est dit dans la section suivante.
   qu'à une image, pas à un binaire.
 - **Ce qu'il fournit** (`sso`, `proxy`, `tls`, `backup-target`) n'est admis que
   pour un outil d'infra ; une application n'en déclare aucun.
-- **Un projet** (`prj_` + 16 caractères) regroupe des services ; un service peut
-  être dans plusieurs projets, ou dans aucun. Supprimer un projet ne retire que
-  les liens : les services restent.
+- **Un projet** (`prj_` + 16 caractères) naît avec son **environnement
+  principal** (`env_` + 16 caractères), dans la même transaction : `production`,
+  ou le nom tapé dans « Environnement » (R-C1-1). Un service est rangé dans **un
+  seul** environnement (R-OBJ-2), sur sa machine, ou nulle part. L'écran et
+  l'API rangent un service dans le principal du projet choisi ; l'API rend
+  `environment_id` et `project_id` sur le service, `environments` (le
+  principal d'abord) et `service_ids` sur le projet. Un service déployé
+  (`isDeployedService` : `deploy.Deployed` ou le label, QA-24) ne se range
+  nulle part (R-C1-2) : `directory.managed_unplaced`, 409. Supprimer un projet
+  retire ses environnements et laisse ses services observés non rangés ;
+  refusé s'il a un service déployé (`project.has_managed_services`, 409), ou
+  si l'un heurterait le nom d'un autre de sa machine (`directory.name_taken`). Les composants implicites d'une page publiée sont
+  les services du principal.
+- **Les noms courts** (R-C1-13, `internal/kit/shape/name.go`) : un projet
+  `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, 24 caractères au plus ; un service, la
+  même forme, 21 ; un environnement `^[a-z0-9]{1,16}$`, sans tiret. Ils ne
+  jugent que le nom saisi, à la création ou au renommage
+  (`directory.CheckServiceName`, `CheckProjectName`, `CheckEnvironmentName`) :
+  un nom d'avant (« _ », 63 caractères) reste tel quel tant qu'on ne le change
+  pas (QA-25). Refus `directory.name_invalid`, `project.name_invalid`,
+  `project.environment_name_invalid` (422), à l'API, au plan d'`apply` et sous
+  le champ. Un nom proposé (accepter un conteneur) est raccourci
+  (`shape.Shorten`) et suffixé dans la longueur (`shape.Suffixed`).
 - **La politique de mise à jour est sur l'unité** (`watch`, `hold`, `ignore` ;
   par défaut `watch`). `PUT /api/directory/units/{id}/update-policy` la règle ;
   un binaire n'a pas d'image à interroger et n'admet que `watch`
@@ -3760,6 +3786,32 @@ Docker, même service) :
 
 Chaque écriture de l'annuaire demande ensuite à la machine concernée de
 rapprocher ses conteneurs (section suivante).
+
+## Comment la migration 061 range les services
+
+Avant `061`, un service était dans 0 à N projets (`project_services`). La
+migration (`migrations/061_environments.sql`, puis l'étape Go
+`placeFormerMemberships` de `internal/edge/store/migration_environments.go`,
+dans la même transaction) range chacun, sans rien demander pendant la mise à
+jour. « Déployé » se lit comme le déploiement le lit (`deploy.Deployed` sur
+`LastFolderRun`), ou par le label `containers.label_service` : les runs sont
+purgés à 90 jours (QA-24, jusqu'au mode de D1).
+
+| Pas | Cas | Ce qui se passe |
+| --- | --- | --- |
+| 1 | Chaque projet | Un principal `production` |
+| 2 | Un service d'un projet | Rangé dans son principal |
+| 3 | Aucun projet, déployé | Un projet à son nom, en forme courte (« _ » → « - », 24 caractères) ; nom pris : `-<machine>`, puis `-<8 car. de l'id>`, puis un numéro. Un projet qui ne s'appelle pas comme le service est écrit dans `placement_choices` (QA-25) |
+| 4 | Aucun projet, jamais déployé | Non rangé, rien à choisir |
+| 5 | Plusieurs projets | Une ligne `placement_choices` : « socle » pour l'infrastructure (nature `infra` ou une fourniture), sinon le plus petit projet, puis le premier par nom. Déployé : appliqué (`applied = 1`, « socle » créé au besoin) ; sinon non rangé jusqu'au choix. Nom pris sur la machine : `<nom>-2`, et `former_name` le dit |
+| 6 | Page publiée sans composant saisi, qui perd un service au pas 5 | Ses composants implicites deviennent des composants saisis : mêmes noms, même ordre, nouveaux identifiants |
+| 7 | `project_services` | Copiée dans une table temporaire pour l'étape Go, puis retirée |
+
+Avant de valider, l'étape vérifie que chaque ancienne appartenance est un
+rangement ou un choix (R-C1-8) : sinon la migration échoue, rien n'est écrit,
+et le retour arrière d'`upgrade` remet la base d'avant. La migration n'échoue
+jamais pour un nom. Les noms existants ne changent pas, sauf le `-2`. La liste
+des choix n'a pas encore d'écran (T05-13).
 
 ## Comment un conteneur se rattache à l'annuaire
 
@@ -4034,7 +4086,7 @@ propositions) sont régénérés, la lecture ne les lit pas.
 | --- | --- | --- |
 | `machines` | Le nom des machines que le fichier cite ; elles se lisent, jamais ne se créent | Le nom |
 | `projects` | `id`, `name`, `title` | `id`, sinon `name` |
-| `services` | `id`, `machine`, `name`, `title`, `nature`, `category` (vide : déduit), `origin`, `compose_project`, `public_url`, `provides`, `projects` (les **noms** des projets du service), `units` (`name`, `image`, `version`, `digest`, `container_name`, `systemd_unit`, `ports`, `updates`) | `id`, sinon machine + nom |
+| `services` | `id`, `machine`, `name`, `title`, `nature`, `category` (vide : déduit), `origin`, `compose_project`, `public_url`, `provides`, `projects` (le **nom** du projet du service, un au plus : le fichier reste en `version: 1` ; le service entre dans son principal, ou reste dans l'environnement du projet où il est déjà ; deux noms sont refusés, `manifest.service_projects_many`), `units` (`name`, `image`, `version`, `digest`, `container_name`, `systemd_unit`, `ports`, `updates`) | `id`, sinon machine + nom |
 | `probes` | `id`, `name`, `runner` (la machine qui sonde, toujours écrite), `service` (`machine/nom`), `kind`, `target`, `interval`, `timeout`, les seuils, les attentes HTTP, `tls` | `id`, sinon `name` |
 | `heartbeats` | `id`, `name`, `machine`, `every`, `grace` (toujours écrit, `0s` par défaut), `token: {secret: kept}` | `id`, sinon `name` |
 | `ignored` | `machine`, et `compose_service` (`projet/service`), `compose_project` ou `container_name` avec sa valeur | La paire |

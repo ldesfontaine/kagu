@@ -333,7 +333,6 @@ func TestApply_SetsInAnotherOrderAreNotAnEdit(t *testing.T) {
 		service := b.serviceByID(t, "svc_00000000000000b2")
 		definition := service.Definition()
 		slices.Reverse(definition.Provides)
-		slices.Reverse(definition.ProjectIDs)
 		if _, err := b.directory.UpdateService(ctx, service.ID, definition); err != nil {
 			t.Error(err)
 		}

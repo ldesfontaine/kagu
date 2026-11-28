@@ -232,7 +232,7 @@ func (s *Service) facts(ctx context.Context) (facts, error) {
 
 // componentsOf rend les composants de tous les projets : ceux que l'opérateur
 // a saisis, et, pour un projet publié qui n'en a aucun, un composant par
-// service, nommé comme le service. Rien de cela n'est écrit : ajouter un
+// service de son environnement principal, nommé comme le service. Rien de cela n'est écrit : ajouter un
 // service au projet ajoute son composant, saisir un premier composant les
 // remplace tous.
 func (s *Service) componentsOf(ctx context.Context, known facts) ([]Component, error) {
@@ -257,12 +257,14 @@ func (s *Service) componentsOf(ctx context.Context, known facts) ([]Component, e
 	return components, nil
 }
 
-// implicitComponents : un composant par service du projet, dans l'ordre où
-// l'annuaire les range. Son identifiant se dérive du projet et du service sans
-// les nommer : il sort en public avec l'instantané.
+// implicitComponents : un composant par service de l'environnement principal
+// du projet, dans l'ordre où l'annuaire les range. Son identifiant se dérive
+// du projet et du service sans les nommer : il sort en public avec
+// l'instantané.
 func implicitComponents(project directory.Project, known facts) []Component {
 	components := []Component{}
-	for position, serviceID := range project.ServiceIDs {
+	main, _ := project.Main()
+	for position, serviceID := range main.ServiceIDs {
 		service, ok := known.declared[serviceID]
 		if !ok {
 			continue

@@ -173,7 +173,11 @@ func TestLabels_NeverWriteTheDirectory(t *testing.T) {
 func TestMatchUnits_LabelOfAMovedServiceBecomesOrphan(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
-	created := mustCreate(t, b, containerDefinition(remoteID, "whoami", "whoami"))
+	// Rangé : un service que son label dit déployé ne se désrange pas (R-C1-2).
+	project := mustCreateProject(t, b, "client-a")
+	placed := containerDefinition(remoteID, "whoami", "whoami")
+	placed.EnvironmentID = mainOf(t, project)
+	created := mustCreate(t, b, placed)
 	if err := b.containers.Record(ctx, remoteID, inventoryOf(withLabels(composeContainerOf(containerID1, "whoami-1", "", "", "traefik/whoami"), created.ID, "whoami"))); err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +188,7 @@ func TestMatchUnits_LabelOfAMovedServiceBecomesOrphan(t *testing.T) {
 
 	definition := containerDefinition(machine.LocalID, "whoami", "whoami")
 	definition.Units[0].ID = created.Units[0].ID
+	definition.EnvironmentID = placed.EnvironmentID
 	if _, err := b.directory.UpdateService(ctx, created.ID, definition); err != nil {
 		t.Fatal(err)
 	}

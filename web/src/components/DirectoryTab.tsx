@@ -38,7 +38,7 @@ export function DirectoryTab() {
   const containers = useContainers();
   const all = services.data?.services ?? [];
   const shown = all.filter(
-    (service) => (machineID === "" || service.machine_id === machineID) && (projectID === "" || service.project_ids.includes(projectID)),
+    (service) => (machineID === "" || service.machine_id === machineID) && (projectID === "" || service.project_id === projectID),
   );
   return (
     <>

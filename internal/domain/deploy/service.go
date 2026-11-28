@@ -78,7 +78,8 @@ func New(services Services, units Units, machines Machines, runs Runs, updates U
 	return &Service{services: services, units: units, machines: machines, runs: runs, updates: updates, sender: sender, logger: logger, now: time.Now}
 }
 
-func deploymentKinds() []agentwire.Kind {
+// DeploymentKinds : les ordres qui écrivent le dossier d'un service.
+func DeploymentKinds() []agentwire.Kind {
 	return []agentwire.Kind{agentwire.KindDockerDeploy, agentwire.KindDockerUpdate}
 }
 
@@ -106,12 +107,12 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if !target.Agent.IsActive() {
 		return Plan{}, machine.ErrNoAgent
 	}
-	folder, found, err := s.runs.LastFolderRun(ctx, serviceID, deploymentKinds())
+	folder, found, err := s.runs.LastFolderRun(ctx, serviceID, DeploymentKinds())
 	if err != nil {
 		return Plan{}, fmt.Errorf("read deployments: %w", err)
 	}
-	deployed := found && folderExists(folder)
-	last, hasLast, err := s.runs.LastServiceRun(ctx, serviceID, deploymentKinds())
+	deployed := Deployed(folder, found)
+	last, hasLast, err := s.runs.LastServiceRun(ctx, serviceID, DeploymentKinds())
 	if err != nil {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
 	}
@@ -333,11 +334,13 @@ func secretOf(env *string) (json.RawMessage, error) {
 	return secret, nil
 }
 
-// folderExists dit ce que le dernier constat de l'agent dit du dossier : seul
-// un refus faute de dossier dit qu'il n'existe pas. Un coupé (timeout) a pu
-// l'écrire, et l'agent ne retire pas un dossier qu'il n'a pas fini.
-func folderExists(run action.Run) bool {
-	return !(run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing)
+// Deployed dit si le service est déployé, d'après le dernier ordre qui a dit
+// quelque chose de son dossier (LastFolderRun) : seul un refus faute de
+// dossier dit qu'il n'existe pas. Un coupé (timeout) a pu l'écrire, et
+// l'agent ne retire pas un dossier qu'il n'a pas fini. Aucun ordre : jamais
+// déployé.
+func Deployed(lastFolderRun action.Run, found bool) bool {
+	return found && !(lastFolderRun.State == action.StateRefused && lastFolderRun.Reason == agentwire.ReasonServiceDirMissing)
 }
 
 func jsonOf(value any) (json.RawMessage, error) {

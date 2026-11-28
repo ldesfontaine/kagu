@@ -225,6 +225,7 @@ func (db *DB) applyContent(ctx context.Context, name string, version int, conten
 // transaction. Une règle qui vit dans un composant ne se recopie pas en SQL.
 var migrationSteps = map[int]func(ctx context.Context, tx *sql.Tx) error{
 	50: rejudgeReportedFields,
+	61: placeFormerMemberships,
 }
 
 // checkForeignKeys refuse une base où une clé étrangère pend : la première

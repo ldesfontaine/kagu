@@ -12,7 +12,7 @@ func (b *builder) planProjects() {
 	objects := make([]objectRef, 0, len(b.current.Projects))
 	for _, project := range b.current.Projects {
 		objects = append(objects, objectRef{id: project.ID, name: project.Name})
-		b.names.projects[project.ID] = project.Name
+		b.nameEnvironments(project, project.Name)
 	}
 	matched := b.match(entries, objects, true)
 
@@ -25,14 +25,14 @@ func (b *builder) planProjects() {
 		wanted := directory.ProjectDefinition{Name: entry.Name, Title: entry.Title}.Complete()
 		if found == createEntry {
 			pending := pendingPrefix + wanted.Name
-			b.projectTargets[wanted.Name] = pending
-			b.names.projects[pending] = wanted.Name
+			b.environmentTargets[wanted.Name] = pending
+			b.names.environments[pending] = wanted.Name
 			b.createProject(entry, wanted, holders)
 			continue
 		}
 		existing := b.current.Projects[found]
-		b.projectTargets[wanted.Name] = existing.ID
-		b.names.projects[existing.ID] = wanted.Name
+		b.targetMainEnvironment(existing, wanted.Name)
+		b.nameEnvironments(existing, wanted.Name)
 		b.updateProject(entry, existing, wanted, holders)
 	}
 	b.keepOrPruneProjects(matched, holders)
@@ -40,8 +40,24 @@ func (b *builder) planProjects() {
 	b.projectSteps = b.orderKeyed(b.projectUpdates, b.projectCreates, b.prunedProjectKeys)
 }
 
+// targetMainEnvironment : un service qui cite ce projet entre dans son
+// principal.
+func (b *builder) targetMainEnvironment(project directory.Project, name string) {
+	if main, found := project.Main(); found {
+		b.environmentTargets[name] = main.ID
+	}
+}
+
+// nameEnvironments nomme chaque environnement du projet par le nom du projet,
+// celui du fichier quand il le renomme.
+func (b *builder) nameEnvironments(project directory.Project, name string) {
+	for _, environment := range project.Environments {
+		b.names.environments[environment.ID] = name
+	}
+}
+
 func (b *builder) createProject(entry Project, wanted directory.ProjectDefinition, holders keyHolders) {
-	if err := wanted.Validate(); err != nil {
+	if err := checkedProject(wanted, ""); err != nil {
 		b.refuseError(err, entry.Line, entry.Name)
 		return
 	}
@@ -64,7 +80,7 @@ func (b *builder) updateProject(entry Project, existing directory.Project, wante
 		b.unchanged++
 		return
 	}
-	if err := wanted.Validate(); err != nil {
+	if err := checkedProject(wanted, existing.Name); err != nil {
 		b.refuseError(err, entry.Line, entry.Name)
 		return
 	}
@@ -74,6 +90,15 @@ func (b *builder) updateProject(entry Project, existing directory.Project, wante
 		label: wanted.Name, line: entry.Line,
 		holds: []string{"project:" + existing.Name}, wants: []string{key},
 	})
+}
+
+// checkedProject juge la définition comme l'annuaire la jugera : le nom saisi
+// d'abord (R-C1-13), seulement s'il change.
+func checkedProject(wanted directory.ProjectDefinition, beforeName string) error {
+	if err := directory.CheckProjectName(wanted.Name, beforeName); err != nil {
+		return err
+	}
+	return wanted.Validate()
 }
 
 // keepOrPruneProjects traite les projets que le fichier ne nomme pas : gardés
@@ -86,14 +111,14 @@ func (b *builder) keepOrPruneProjects(matched matching, holders keyHolders) {
 		key := "project:" + project.Name
 		if !b.prune {
 			b.unmanaged = append(b.unmanaged, Ref{Kind: KindProject, ID: project.ID, Name: project.Name})
-			b.projectTargets[project.Name] = project.ID
+			b.targetMainEnvironment(project, project.Name)
 			holders.claim(key, keyHolder{label: project.Name})
 			continue
 		}
 		b.prunedProjectKeys[key] = true
 		change := Change{
 			Action: ActionDelete, Kind: KindProject, ID: project.ID, Name: project.Name,
-			Carries: countedCarries(Carry{What: CarryProjectLinks, Count: len(project.ServiceIDs)}),
+			Carries: countedCarries(Carry{What: CarryProjectLinks, Count: len(project.ServiceIDs())}),
 		}
 		before := directory.ProjectDefinition{Name: project.Name, Title: project.Title}.Complete()
 		b.projectDeletes = append(b.projectDeletes, step{change: change, project: projectStep{Before: before}})

@@ -267,13 +267,19 @@ func TestComponents_AnUnpublishedProjectHasNoImplicitComponent(t *testing.T) {
 	}
 }
 
-// declareIn déclare le service d'un conteneur, rangé dans le projet.
+// declareIn déclare le service d'un conteneur, rangé dans le principal du
+// projet.
 func (f *fixture) declareIn(t *testing.T, name, projectID string) string {
 	t.Helper()
+	project, err := f.db.GetProject(context.Background(), projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, _ := project.Main()
 	created, err := f.directory.CreateService(context.Background(), directory.ServiceDefinition{
 		MachineID: machine.LocalID, Name: strings.ToLower(name), Title: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer,
-		Units:      []directory.UnitDefinition{{Name: strings.ToLower(name), Image: strings.ToLower(name), Version: "1", ContainerName: name}},
-		ProjectIDs: []string{projectID},
+		Units:         []directory.UnitDefinition{{Name: strings.ToLower(name), Image: strings.ToLower(name), Version: "1", ContainerName: name}},
+		EnvironmentID: main.ID,
 	})
 	if err != nil {
 		t.Fatal(err)

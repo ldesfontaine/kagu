@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { Project } from "../api/directory";
-import { emptyProjectForm, projectFormOf, projectLabel, projectRequestOf, projectsSubtitle, publicAddressOf, slugSuggestionOf } from "./projects";
+import { emptyProjectForm, mainEnvironmentOf, projectFormOf, projectLabel, projectRequestOf, projectsSubtitle, publicAddressOf, slugSuggestionOf } from "./projects";
 
 const published: Project = {
   id: "prj_1",
   name: "client-a",
   title: "Client A",
   service_ids: ["svc_1"],
+  environments: [
+    { id: "env_1", name: "prod", main: true, service_ids: ["svc_1"] },
+    { id: "env_2", name: "preprod", main: false, service_ids: [] },
+  ],
   publication: { slug: "client-a", announcement: "Travaux jeudi", language: "en", public_url: "https://exemple.fr/statut/client-a", published_at: "2026-10-18T09:00:00Z" },
   created_at: "2026-10-18T09:00:00Z",
   updated_at: "2026-10-18T09:00:00Z",
@@ -19,13 +23,14 @@ describe("projectFormOf et projectRequestOf", () => {
     expect(projectRequestOf(projectFormOf(published))).toEqual({
       name: "client-a",
       title: "Client A",
+      environment: "prod",
       publication: { slug: "client-a", announcement: "Travaux jeudi", language: "en" },
     });
   });
 
   it("n'envoient pas de page pour un projet non publié", () => {
     expect(projectFormOf(draft).published).toBe(false);
-    expect(projectRequestOf(projectFormOf(draft))).toEqual({ name: "brouillon", title: "", publication: null });
+    expect(projectRequestOf(projectFormOf(draft))).toEqual({ name: "brouillon", title: "", environment: "prod", publication: null });
   });
 
   it("retirent la page d'un projet dépublié, même si l'adresse reste dans le formulaire", () => {
@@ -34,7 +39,15 @@ describe("projectFormOf et projectRequestOf", () => {
   });
 
   it("partent d'un projet non publié, dans la langue de l'interface", () => {
-    expect(emptyProjectForm("fr")).toEqual({ name: "", title: "", published: false, slug: "", announcement: "", language: "fr" });
+    expect(emptyProjectForm("fr")).toEqual({ name: "", title: "", environment: "production", published: false, slug: "", announcement: "", language: "fr" });
+  });
+});
+
+describe("mainEnvironmentOf", () => {
+  it("rend l'environnement que le serveur dit principal, où qu'il soit dans la liste", () => {
+    expect(mainEnvironmentOf(published)?.id).toBe("env_1");
+    expect(mainEnvironmentOf({ environments: [...published.environments].reverse() })?.id).toBe("env_1");
+    expect(mainEnvironmentOf({ environments: [] })).toBeUndefined();
   });
 });
 

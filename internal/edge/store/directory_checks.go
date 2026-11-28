@@ -11,8 +11,8 @@ import (
 )
 
 // checkServiceWrite lit tout ce qui peut refuser l'écriture, du plus
-// général au plus précis : la machine, le nom, les clés
-// par lesquelles le service sera retrouvé, les projets.
+// général au plus précis : la machine, l'environnement, le nom, les clés par
+// lesquelles le service sera retrouvé.
 func checkServiceWrite(ctx context.Context, tx *sql.Tx, service directory.Service) error {
 	var machines int
 	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM machines WHERE id = ?`, service.MachineID).Scan(&machines)
@@ -22,6 +22,12 @@ func checkServiceWrite(ctx context.Context, tx *sql.Tx, service directory.Servic
 	if machines == 0 {
 		return machine.ErrUnknown
 	}
+	if err := checkEnvironmentExists(ctx, tx, service); err != nil {
+		return err
+	}
+	if err := checkDeployedStaysPlaced(ctx, tx, service); err != nil {
+		return err
+	}
 	taken, err := isServiceNameTaken(ctx, tx, service)
 	if err != nil {
 		return err
@@ -29,17 +35,20 @@ func checkServiceWrite(ctx context.Context, tx *sql.Tx, service directory.Servic
 	if taken {
 		return directory.ErrNameTaken
 	}
-	if err := checkMatchKeys(ctx, tx, service); err != nil {
-		return err
-	}
-	return checkProjectsExist(ctx, tx, service)
+	return checkMatchKeys(ctx, tx, service)
 }
 
+// isServiceNameTaken tient R-C1-3 : un nom par environnement et par machine
+// pour un service rangé, par machine pour un non rangé, et un non rangé ne
+// porte pas le nom d'un rangé de sa machine. Les deux premiers ont leur index
+// unique ; le troisième, seul le code le voit.
 func isServiceNameTaken(ctx context.Context, tx *sql.Tx, service directory.Service) (bool, error) {
 	var others int
-	err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM declared_services WHERE machine_id = ? AND name = ? AND id != ?`,
-		service.MachineID, service.Name, service.ID).Scan(&others)
+	err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM declared_services WHERE machine_id = ? AND name = ? AND id != ?
+		AND (environment_id IS NULL OR ? IS NULL OR environment_id = ?)`,
+		service.MachineID, service.Name, service.ID,
+		nullableString(service.EnvironmentID), nullableString(service.EnvironmentID)).Scan(&others)
 	if err != nil {
 		return false, fmt.Errorf("check declared service name: %w", err)
 	}
@@ -160,16 +169,33 @@ func checkUnitsBelong(ctx context.Context, tx *sql.Tx, service directory.Service
 	return nil
 }
 
-func checkProjectsExist(ctx context.Context, tx *sql.Tx, service directory.Service) error {
-	for _, projectID := range service.ProjectIDs {
-		var found int
-		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, projectID).Scan(&found)
-		if err != nil {
-			return fmt.Errorf("find project: %w", err)
-		}
-		if found == 0 {
-			return directory.ErrProjectInvalid
-		}
+// checkDeployedStaysPlaced tient R-C1-2 à l'écriture : un service déployé
+// (isDeployedService, QA-24) ne se range nulle part.
+func checkDeployedStaysPlaced(ctx context.Context, tx *sql.Tx, service directory.Service) error {
+	if service.EnvironmentID != "" {
+		return nil
+	}
+	deployed, err := isDeployedService(ctx, tx, service.ID)
+	if err != nil {
+		return err
+	}
+	if deployed {
+		return directory.ErrManagedUnplaced
+	}
+	return nil
+}
+
+func checkEnvironmentExists(ctx context.Context, tx *sql.Tx, service directory.Service) error {
+	if service.EnvironmentID == "" {
+		return nil
+	}
+	var found int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM environments WHERE id = ?`, service.EnvironmentID).Scan(&found)
+	if err != nil {
+		return fmt.Errorf("find environment: %w", err)
+	}
+	if found == 0 {
+		return directory.ErrEnvironmentInvalid
 	}
 	return nil
 }

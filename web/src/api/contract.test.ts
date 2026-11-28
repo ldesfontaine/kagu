@@ -728,7 +728,8 @@ const declaredServiceFields = {
   declared_by: value,
   provides: value,
   units: serviceUnit,
-  project_ids: value,
+  environment_id: value,
+  project_id: value,
   created_at: value,
   updated_at: value,
 } as const;
@@ -750,6 +751,7 @@ const projects = shape<ProjectsResponse>("ProjectsResponse", {
     name: value,
     title: value,
     service_ids: value,
+    environments: shape("Environment", { id: value, name: value, main: value, service_ids: value }),
     // Nul pour un projet non publié : le contrat garde la forme de la page.
     publication: shape<NonNullable<ProjectsResponse["projects"][number]["publication"]>>("ProjectPublication", {
       slug: value,
@@ -823,7 +825,7 @@ const proposal = shape<ProposalResponse>("ProposalResponse", {
     compose_project: value,
     public_url: value,
     provides: value,
-    project_ids: value,
+    environment_id: value,
     units: shape("ProposedUnit", {
       id: value,
       name: value,

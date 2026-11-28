@@ -84,7 +84,10 @@ export interface DeclaredService {
   declared_by: DeclaredBy;
   provides: Capability[];
   units: ServiceUnit[];
-  project_ids: string[];
+  // environment_id vide : le service n'est rangé nulle part ; project_id est
+  // le projet de son environnement.
+  environment_id: string;
+  project_id: string;
   created_at: string;
   updated_at: string;
 }
@@ -99,13 +102,24 @@ interface ProjectPublication {
   published_at: string;
 }
 
-// Un projet regroupe des services ; publication nul : il n'a pas de page
-// publique. Le titre de la page est le sien.
+// Un état du projet ; le principal est le premier, et le seul d'un projet
+// neuf.
+export interface Environment {
+  id: string;
+  name: string;
+  main: boolean;
+  service_ids: string[];
+}
+
+// Un projet regroupe des services par ses environnements ; service_ids les
+// réunit. publication nul : il n'a pas de page publique. Le titre de la page
+// est le sien.
 export interface Project {
   id: string;
   name: string;
   title: string;
   service_ids: string[];
+  environments: Environment[];
   publication: ProjectPublication | null;
   created_at: string;
   updated_at: string;
@@ -234,7 +248,8 @@ export interface ServiceRequest {
   public_url: string;
   provides: Capability[];
   units: ServiceUnitRequest[];
-  project_ids: string[];
+  // Vide : rangé nulle part.
+  environment_id: string;
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
@@ -246,10 +261,12 @@ export interface ProposalResponse {
   definition: Omit<ServiceRequest, "units"> & { units: ProposedUnit[] };
 }
 
-// publication nul : le projet n'est pas publié.
+// publication nul : le projet n'est pas publié. environment : le nom du
+// principal, lu à la création seulement.
 export interface ProjectRequest {
   name: string;
   title: string;
+  environment: string;
   publication: { slug: string; announcement: string; language: string } | null;
 }
 

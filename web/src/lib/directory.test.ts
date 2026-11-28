@@ -38,7 +38,8 @@ function nextcloud(): DeclaredService {
       { id: "unit_1", name: "app", kind: "container", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_path: "/var/www/html", ports: ["8080:80", "443/tcp"], update_policy: "hold", observed: null },
       { id: "unit_2", name: "db", kind: "container", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [], update_policy: "watch", observed: null },
     ],
-    project_ids: ["prj_1"],
+    environment_id: "env_1",
+    project_id: "prj_1",
     created_at: "2026-10-18T09:00:00Z",
     updated_at: "2026-10-18T09:00:00Z",
   };
@@ -65,8 +66,8 @@ describe("formatUnitPorts", () => {
 describe("projectNames", () => {
   it("donne le nom de chaque projet par son identifiant", () => {
     const projects = [
-      { id: "prj_1", name: "cloud", title: "Cloud", service_ids: [], publication: null, created_at: "", updated_at: "" },
-      { id: "prj_2", name: "mail", title: "Courrier", service_ids: [], publication: null, created_at: "", updated_at: "" },
+      { id: "prj_1", name: "cloud", title: "Cloud", service_ids: [], environments: [], publication: null, created_at: "", updated_at: "" },
+      { id: "prj_2", name: "mail", title: "Courrier", service_ids: [], environments: [], publication: null, created_at: "", updated_at: "" },
     ] satisfies Project[];
     const names = projectNames(projects);
     expect(names.get("prj_1")).toBe("cloud");
@@ -97,7 +98,7 @@ describe("serviceRequestOf", () => {
         { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_path: "/var/www/html", ports: ["8080:80", "443/tcp"], update_policy: "hold" },
         { id: "unit_2", name: "db", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [], update_policy: "watch" },
       ],
-      project_ids: ["prj_1"],
+      environment_id: "env_1",
     });
   });
 
@@ -164,7 +165,7 @@ describe("serviceFormOfDefinition", () => {
       // Une unité ajoutée par la proposition arrive sans identifiant.
       { id: "", name: "redis", image: "redis", version: "", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [] },
     ],
-    project_ids: ["prj_1"],
+    environment_id: "env_1",
   };
 
   it("reprend la proposition du serveur, ids d'unités compris", () => {
@@ -173,7 +174,7 @@ describe("serviceFormOfDefinition", () => {
     expect(form.composeProject).toBe("nextcloud");
     expect(form.units.map((unit) => unit.id)).toEqual(["unit_1", ""]);
     expect(form.units[0]?.ports).toBe("8080:80");
-    expect(form.projectIDs).toEqual(["prj_1"]);
+    expect(form.environmentID).toBe("env_1");
   });
 
   it("renvoie au serveur la même définition que celle reçue", () => {
@@ -188,8 +189,8 @@ describe("serviceFormOfDefinition", () => {
 
   it("ne partage pas ses listes avec la proposition", () => {
     const form = serviceFormOfDefinition(definition);
-    form.projectIDs.push("prj_2");
-    expect(definition.project_ids).toEqual(["prj_1"]);
+    form.provides.push("proxy");
+    expect(definition.provides).toEqual([]);
   });
 });
 
@@ -208,7 +209,7 @@ function proposal(): ProposalResponse {
       public_url: "",
       provides: [],
       units: [{ id: "", name: "redis", image: "redis", version: "", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [] }],
-      project_ids: [],
+      environment_id: "",
     },
   };
 }

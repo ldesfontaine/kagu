@@ -227,16 +227,10 @@ function ServiceRows({
         <td className="wide-only">{t(`directory.origin_${service.origin}`)}</td>
         <td className="num td-num wide-only">{service.units.length}</td>
         <td className="td-end wide-only">
-          {service.project_ids.length === 0 ? (
+          {service.project_id === "" ? (
             <span className="muted">—</span>
           ) : (
-            <span className="cluster">
-              {service.project_ids.map((projectID) => (
-                <Link key={projectID} to={`/services/projets/${projectID}`}>
-                  {names.get(projectID) ?? projectID}
-                </Link>
-              ))}
-            </span>
+            <Link to={`/services/projets/${service.project_id}`}>{names.get(service.project_id) ?? service.project_id}</Link>
           )}
         </td>
       </tr>

@@ -221,7 +221,7 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 	return declaredServiceRequest{
 		MachineID: definition.MachineID, Name: definition.Name, Title: definition.Title, Nature: string(definition.Nature), Category: string(definition.Category),
 		Origin: string(definition.Origin), ComposeProject: definition.ComposeProject, PublicURL: definition.PublicURL,
-		Provides: provides, Units: units, ProjectIDs: orEmpty(definition.ProjectIDs),
+		Provides: provides, Units: units, EnvironmentID: definition.EnvironmentID,
 	}
 }
 

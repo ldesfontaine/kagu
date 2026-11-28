@@ -319,9 +319,9 @@ func (m *Manifest) finish(ctx context.Context, record *Apply, end ApplyEnd) {
 // execute écrit les changements dans l'ordre du plan et s'arrête au premier
 // refus. Ce qu'il rend ferme la ligne du journal.
 func (m *Manifest) execute(ctx context.Context, applyID string, plan Plan) ApplyEnd {
-	run := &execution{manifest: m, projects: maps.Clone(plan.projects), services: maps.Clone(plan.services)}
-	if run.projects == nil {
-		run.projects = map[string]string{}
+	run := &execution{manifest: m, environments: maps.Clone(plan.environments), services: maps.Clone(plan.services)}
+	if run.environments == nil {
+		run.environments = map[string]string{}
 	}
 	if run.services == nil {
 		run.services = map[string]string{}
@@ -399,11 +399,12 @@ func (m *Manifest) GetApply(ctx context.Context, id string) (Apply, error) {
 }
 
 // execution porte les tables que l'écriture met à jour au fil des créations :
-// les identifiants réels des projets et des services par leur nom.
+// les identifiants réels de l'environnement principal de chaque projet et
+// des services, par leur nom.
 type execution struct {
-	manifest *Manifest
-	projects map[string]string
-	services map[string]string
+	manifest     *Manifest
+	environments map[string]string
+	services     map[string]string
 }
 
 // write applique un changement par le geste de son domaine.
@@ -428,10 +429,13 @@ func (e *execution) writeProject(ctx context.Context, next step) error {
 	switch next.change.Action {
 	case ActionCreate:
 		created, err := directoryService.CreateProject(ctx, next.project.Definition)
-		if err == nil {
-			e.projects[created.Name] = created.ID
+		if err != nil {
+			return err
 		}
-		return err
+		if main, found := created.Main(); found {
+			e.environments[created.Name] = main.ID
+		}
+		return nil
 	case ActionUpdate:
 		current, err := e.guardProject(ctx, next)
 		if err != nil {
@@ -484,11 +488,11 @@ func (e *execution) writeService(ctx context.Context, next step) error {
 		return directoryService.DeleteService(ctx, next.change.ID)
 	}
 	definition := next.service.Wanted
-	projectIDs, err := e.projectIDs(next.service.Projects)
+	environmentID, err := e.environmentID(definition.EnvironmentID)
 	if err != nil {
 		return err
 	}
-	definition.ProjectIDs = projectIDs
+	definition.EnvironmentID = environmentID
 	if next.change.Action == ActionCreate {
 		created, err := directoryService.CreateService(ctx, definition)
 		if err == nil {
@@ -558,16 +562,17 @@ func withKnownUnitIDs(wanted []directory.UnitDefinition, existing []directory.Un
 
 // projectIDs résout les noms de projet sur la table tenue à jour au fil des
 // créations. Un nom qui manque est un plan périmé : le projet devait exister.
-func (e *execution) projectIDs(names []string) ([]string, error) {
-	ids := make([]string, 0, len(names))
-	for _, name := range names {
-		id, found := e.projects[strings.TrimSpace(name)]
-		if !found || strings.HasPrefix(id, pendingPrefix) {
-			return nil, directory.ErrProjectNotFound
-		}
-		ids = append(ids, id)
+// environmentID résout un environnement en attente : le principal du projet
+// que l'application vient de créer.
+func (e *execution) environmentID(id string) (string, error) {
+	if !strings.HasPrefix(id, pendingPrefix) {
+		return id, nil
 	}
-	return ids, nil
+	resolved, found := e.environments[strings.TrimPrefix(id, pendingPrefix)]
+	if !found || strings.HasPrefix(resolved, pendingPrefix) {
+		return "", directory.ErrProjectNotFound
+	}
+	return resolved, nil
 }
 
 func (e *execution) writeProbe(ctx context.Context, next step) error {

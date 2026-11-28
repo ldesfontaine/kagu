@@ -202,13 +202,11 @@ func serviceOf(item directory.Service, projectNames map[string]string) Service {
 			service.Provides = append(service.Provides, capability)
 		}
 	}
-	for _, id := range item.ProjectIDs {
-		// Un projet supprimé entre les deux lectures n'a plus de nom à écrire.
-		if name, found := projectNames[id]; found {
-			service.Projects = append(service.Projects, name)
-		}
+	// Un seul projet, celui de l'environnement ; un projet supprimé entre les
+	// deux lectures n'a plus de nom à écrire.
+	if name, found := projectNames[item.ProjectID]; found {
+		service.Projects = []string{name}
 	}
-	slices.Sort(service.Projects)
 	// Dans l'ordre de position : celui de l'annuaire.
 	for _, unit := range item.Units {
 		service.Units = append(service.Units, unitOf(unit))

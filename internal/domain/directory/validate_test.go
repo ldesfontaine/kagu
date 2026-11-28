@@ -191,9 +191,9 @@ func TestComplete_DerivesUnitKindFromOrigin(t *testing.T) {
 func TestComplete_TrimsAndDropsDuplicates(t *testing.T) {
 	completed := ServiceDefinition{
 		MachineID: " m ", Name: " nextcloud ", Title: " Mon cloud ", ComposeProject: " p ", PublicURL: " https://a.fr ",
-		Provides:   []Capability{CapabilityProxy, CapabilityProxy, " tls "},
-		ProjectIDs: []string{"prj_1", " prj_1", "prj_2"},
-		Units:      []UnitDefinition{{Name: " app ", Image: " nextcloud ", Version: " 29 ", Ports: []string{" 80 "}}},
+		Provides:      []Capability{CapabilityProxy, CapabilityProxy, " tls "},
+		EnvironmentID: " env_1 ",
+		Units:         []UnitDefinition{{Name: " app ", Image: " nextcloud ", Version: " 29 ", Ports: []string{" 80 "}}},
 	}.Complete()
 	if completed.MachineID != "m" || completed.Name != "nextcloud" || completed.Title != "Mon cloud" ||
 		completed.ComposeProject != "p" || completed.PublicURL != "https://a.fr" {
@@ -202,8 +202,8 @@ func TestComplete_TrimsAndDropsDuplicates(t *testing.T) {
 	if !slices.Equal(completed.Provides, []Capability{CapabilityProxy, CapabilityTLS}) {
 		t.Fatalf("fournitures: %v", completed.Provides)
 	}
-	if !slices.Equal(completed.ProjectIDs, []string{"prj_1", "prj_2"}) {
-		t.Fatalf("projets: %v", completed.ProjectIDs)
+	if completed.EnvironmentID != "env_1" {
+		t.Fatalf("environnement: %q", completed.EnvironmentID)
 	}
 	unit := completed.Units[0]
 	if unit.Name != "app" || unit.Image != "nextcloud" || unit.Version != "29" || unit.Ports[0] != "80" {

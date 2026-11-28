@@ -138,6 +138,16 @@ func mustCreateProject(t *testing.T, b *bench, name string) directory.Project {
 	return created
 }
 
+// mainOf rend l'identifiant de l'environnement principal du projet.
+func mainOf(t *testing.T, project directory.Project) string {
+	t.Helper()
+	main, found := project.Main()
+	if !found {
+		t.Fatalf("projet %s sans principal", project.Name)
+	}
+	return main.ID
+}
+
 func unitNames(units []directory.Unit) []string {
 	names := make([]string, 0, len(units))
 	for _, unit := range units {
@@ -146,14 +156,14 @@ func unitNames(units []directory.Unit) []string {
 	return names
 }
 
-func TestCreateService_WritesUnitsProvidesAndProjects(t *testing.T) {
+func TestCreateService_WritesUnitsProvidesAndEnvironment(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
 	project := mustCreateProject(t, b, "client-a")
 	definition := composeDefinition(remoteID)
 	definition.Nature = directory.NatureInfra
 	definition.Provides = []directory.Capability{directory.CapabilityTLS, directory.CapabilityProxy}
-	definition.ProjectIDs = []string{project.ID}
+	definition.EnvironmentID = mainOf(t, project)
 
 	created := mustCreate(t, b, definition)
 
@@ -177,11 +187,11 @@ func TestCreateService_WritesUnitsProvidesAndProjects(t *testing.T) {
 	if !slices.Equal(read.Provides, []directory.Capability{directory.CapabilityProxy, directory.CapabilityTLS}) {
 		t.Fatalf("fournitures %v", read.Provides)
 	}
-	if !slices.Equal(read.ProjectIDs, []string{project.ID}) {
-		t.Fatalf("projets %v", read.ProjectIDs)
+	if read.EnvironmentID != mainOf(t, project) || read.ProjectID != project.ID {
+		t.Fatalf("environnement %q, projet %q", read.EnvironmentID, read.ProjectID)
 	}
 	linked, err := b.db.GetProject(ctx, project.ID)
-	if err != nil || !slices.Equal(linked.ServiceIDs, []string{created.ID}) {
+	if err != nil || !slices.Equal(linked.ServiceIDs(), []string{created.ID}) {
 		t.Fatalf("services du projet %+v, %v", linked, err)
 	}
 }
@@ -485,15 +495,15 @@ func TestUpdateService_KeepingItsOwnNameAndKeys_IsAccepted(t *testing.T) {
 	}
 }
 
-func TestCreateService_UnknownMachineOrProject_Refused(t *testing.T) {
+func TestCreateService_UnknownMachineOrEnvironment_Refused(t *testing.T) {
 	b := newBench(t)
 	if _, err := b.directory.CreateService(context.Background(), composeDefinition("machine-inconnue")); !errors.Is(err, machine.ErrUnknown) {
 		t.Fatalf("machine inconnue: %v", err)
 	}
 	definition := composeDefinition(remoteID)
-	definition.ProjectIDs = []string{"prj_inconnu"}
-	if _, err := b.directory.CreateService(context.Background(), definition); !errors.Is(err, directory.ErrProjectInvalid) {
-		t.Fatalf("projet inconnu: %v", err)
+	definition.EnvironmentID = "env_inconnu"
+	if _, err := b.directory.CreateService(context.Background(), definition); !errors.Is(err, directory.ErrEnvironmentInvalid) {
+		t.Fatalf("environnement inconnu: %v", err)
 	}
 	listed, err := b.db.ListDeclaredServices(context.Background(), directory.Filter{})
 	if err != nil || len(listed) != 0 {
@@ -506,7 +516,7 @@ func TestListServices_FiltersByMachineAndProject(t *testing.T) {
 	ctx := context.Background()
 	project := mustCreateProject(t, b, "client-a")
 	inProject := composeDefinition(remoteID)
-	inProject.ProjectIDs = []string{project.ID}
+	inProject.EnvironmentID = mainOf(t, project)
 	mustCreate(t, b, inProject)
 	mustCreate(t, b, containerDefinition(machine.LocalID, "whoami", "whoami"))
 
@@ -542,7 +552,7 @@ func TestDeleteProject_KeepsItsServices(t *testing.T) {
 	ctx := context.Background()
 	project := mustCreateProject(t, b, "client-a")
 	definition := composeDefinition(remoteID)
-	definition.ProjectIDs = []string{project.ID}
+	definition.EnvironmentID = mainOf(t, project)
 	created := mustCreate(t, b, definition)
 
 	if err := b.directory.DeleteProject(ctx, project.ID); err != nil {
@@ -552,7 +562,7 @@ func TestDeleteProject_KeepsItsServices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("le service a suivi son projet: %v", err)
 	}
-	if len(kept.ProjectIDs) != 0 || len(kept.Units) != 2 {
+	if kept.EnvironmentID != "" || kept.ProjectID != "" || len(kept.Units) != 2 {
 		t.Fatalf("service %+v", kept)
 	}
 	if _, err := b.db.GetProject(ctx, project.ID); !errors.Is(err, directory.ErrProjectNotFound) {
@@ -565,14 +575,14 @@ func TestDeleteService_TakesItsPartsAndKeepsTheProject(t *testing.T) {
 	ctx := context.Background()
 	project := mustCreateProject(t, b, "client-a")
 	definition := composeDefinition(remoteID)
-	definition.ProjectIDs = []string{project.ID}
+	definition.EnvironmentID = mainOf(t, project)
 	created := mustCreate(t, b, definition)
 
 	if err := b.directory.DeleteService(ctx, created.ID); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := b.db.GetProject(ctx, project.ID)
-	if err != nil || len(kept.ServiceIDs) != 0 {
+	if err != nil || len(kept.ServiceIDs()) != 0 || len(kept.Environments) != 1 {
 		t.Fatalf("projet %+v, %v", kept, err)
 	}
 	// Le nom, le projet Compose et les clés d'observation sont libres.
@@ -786,7 +796,7 @@ func TestGaps_ProjectFilterHidesUndeclared(t *testing.T) {
 	ctx := context.Background()
 	project := mustCreateProject(t, b, "client-a")
 	definition := composeDefinition(remoteID)
-	definition.ProjectIDs = []string{project.ID}
+	definition.EnvironmentID = mainOf(t, project)
 	created := mustCreate(t, b, definition)
 	report := inventoryOf(
 		composeContainerOf(containerID1, "nextcloud-app-1", "nextcloud", "app", "nextcloud:29.0.4"),

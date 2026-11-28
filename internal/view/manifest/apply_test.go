@@ -620,7 +620,7 @@ func TestApply_StalePlanIsRefused(t *testing.T) {
 	service := b.serviceByID(t, "svc_00000000000000b1")
 	definition := directory.ServiceDefinition{
 		MachineID: service.MachineID, Name: service.Name, Title: "Autre titre", Nature: service.Nature, Origin: service.Origin,
-		ComposeProject: service.ComposeProject, PublicURL: service.PublicURL, ProjectIDs: service.ProjectIDs,
+		ComposeProject: service.ComposeProject, PublicURL: service.PublicURL, EnvironmentID: service.EnvironmentID,
 	}
 	for _, unit := range service.Units {
 		definition.Units = append(definition.Units, directory.UnitDefinition{

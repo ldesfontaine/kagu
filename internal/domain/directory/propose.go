@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Proposal est ce que « Accepter » écrit, et que « Modifier avant d'accepter »
@@ -102,7 +104,7 @@ func (service Service) Definition() ServiceDefinition {
 		PublicURL:      service.PublicURL,
 		Provides:       slices.Clone(service.Provides),
 		Units:          units,
-		ProjectIDs:     slices.Clone(service.ProjectIDs),
+		EnvironmentID:  service.EnvironmentID,
 	}
 }
 
@@ -190,19 +192,12 @@ func portsOf(published []container.Port) []string {
 	return ports
 }
 
-var (
-	outsideServiceName = regexp.MustCompile(`[^a-z0-9_-]`)
-	outsideUnitName    = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
-)
+var outsideUnitName = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
 
-// slug passe en minuscules, remplace ce qu'un nom de service refuse et coupe
-// à 63 caractères ; le vide ou ce qui ne laisse rien devient « service ».
+// slug rend la forme courte d'un nom de service proposé (R-C1-13) ; ce qui
+// ne laisse rien devient « service ».
 func slug(text string) string {
-	name := outsideServiceName.ReplaceAllString(strings.ToLower(text), "-")
-	name = strings.TrimLeft(name, "-_")
-	if len(name) > 63 {
-		name = name[:63]
-	}
+	name := shape.Shorten(text, shape.MaxServiceName)
 	if name == "" {
 		return "service"
 	}
@@ -225,8 +220,9 @@ func unitNameOf(containerName string) string {
 
 // freeName cherche un nom que les services déclarés de la machine
 // n'utilisent pas encore, pour que la proposition ne soit pas refusée à
-// l'enregistrement (nom unique par machine) ; le suffixe reste dans les 63
-// caractères.
+// l'enregistrement : un service proposé n'est rangé nulle part, son nom ne
+// heurte aucun service de sa machine (R-C1-3). Le suffixe reste dans la
+// longueur d'un nom court.
 func freeName(base, machineID string, declared []Service) string {
 	taken := map[string]bool{}
 	for _, existing := range declared {
@@ -236,8 +232,7 @@ func freeName(base, machineID string, declared []Service) string {
 	}
 	name := base
 	for suffix := 2; taken[name]; suffix++ {
-		tail := fmt.Sprintf("-%d", suffix)
-		name = base[:min(len(base), 63-len(tail))] + tail
+		name = shape.Suffixed(base, strconv.Itoa(suffix), shape.MaxServiceName)
 	}
 	return name
 }

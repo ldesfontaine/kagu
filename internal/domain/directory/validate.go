@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 var (
@@ -26,7 +27,7 @@ var (
 )
 
 // Complete pose ce que l'opérateur n'a pas à dire : les espaces en trop
-// sont retirés, les doublons de fournitures et de projets aussi, et le
+// sont retirés, les doublons de fournitures aussi, et le
 // genre de chaque unité se déduit de l'origine du service.
 func (d ServiceDefinition) Complete() ServiceDefinition {
 	d.MachineID = strings.TrimSpace(d.MachineID)
@@ -36,7 +37,7 @@ func (d ServiceDefinition) Complete() ServiceDefinition {
 	d.ComposeProject = strings.TrimSpace(d.ComposeProject)
 	d.PublicURL = strings.TrimSpace(d.PublicURL)
 	d.Provides = withoutDuplicates(d.Provides)
-	d.ProjectIDs = withoutDuplicates(d.ProjectIDs)
+	d.EnvironmentID = strings.TrimSpace(d.EnvironmentID)
 	units := make([]UnitDefinition, 0, len(d.Units))
 	for _, unit := range d.Units {
 		units = append(units, unit.complete(unitKindOf(d.Origin)))
@@ -328,6 +329,10 @@ func isPortNumber(text string) bool {
 func (d ProjectDefinition) Complete() ProjectDefinition {
 	d.Name = strings.TrimSpace(d.Name)
 	d.Title = strings.TrimSpace(d.Title)
+	d.Environment = strings.TrimSpace(d.Environment)
+	if d.Environment == "" {
+		d.Environment = MainEnvironmentName
+	}
 	d.Publication = d.Publication.Complete()
 	return d
 }
@@ -340,4 +345,31 @@ func (d ProjectDefinition) Validate() error {
 		return ErrProjectTitleInvalid
 	}
 	return d.Publication.Validate()
+}
+
+// CheckServiceName juge le nom d'un service saisi, à la création ou au
+// renommage : un nom court (R-C1-13). Un nom gardé n'est pas rejugé (QA-25) :
+// before est le nom d'avant, vide à la création.
+func CheckServiceName(name, before string) error {
+	if name != before && shape.ServiceName(name) != nil {
+		return ErrNameInvalid
+	}
+	return nil
+}
+
+// CheckProjectName juge le nom d'un projet saisi, comme CheckServiceName.
+func CheckProjectName(name, before string) error {
+	if name != before && shape.ProjectName(name) != nil {
+		return ErrProjectNameInvalid
+	}
+	return nil
+}
+
+// CheckEnvironmentName juge le nom d'un environnement saisi : minuscules et
+// chiffres, sans tiret (R-C1-13).
+func CheckEnvironmentName(name string) error {
+	if shape.EnvironmentName(name) != nil {
+		return ErrEnvironmentNameInvalid
+	}
+	return nil
 }

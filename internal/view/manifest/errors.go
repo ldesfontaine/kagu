@@ -31,19 +31,22 @@ const (
 // fournitures sans infrastructure…) garde, lui, la clé de son domaine :
 // directory.*, project.*, probe.*, job.*.
 const (
-	KeyIDDuplicate     = "manifest.id_duplicate"
-	KeyIDUnknown       = "manifest.id_unknown"
-	KeyNameAmbiguous   = "manifest.name_ambiguous"
-	KeyNameDuplicate   = "manifest.name_duplicate"
-	KeyMachineUnknown  = "manifest.machine_unknown"
-	KeyServiceUnknown  = "manifest.service_unknown"
-	KeyProjectUnknown  = "manifest.project_unknown"
-	KeyReferenceBroken = "manifest.reference_invalid"
-	KeyPruneBlocked    = "manifest.prune_blocked"
-	KeyPrunePublished  = "manifest.prune_published"
-	KeySwapRefused     = "manifest.swap_refused"
-	KeyKeyFromPruned   = "manifest.key_from_pruned"
-	KeyEntryInvalid    = "manifest.entry_invalid"
+	KeyIDDuplicate    = "manifest.id_duplicate"
+	KeyIDUnknown      = "manifest.id_unknown"
+	KeyNameAmbiguous  = "manifest.name_ambiguous"
+	KeyNameDuplicate  = "manifest.name_duplicate"
+	KeyMachineUnknown = "manifest.machine_unknown"
+	KeyServiceUnknown = "manifest.service_unknown"
+	KeyProjectUnknown = "manifest.project_unknown"
+	// Un service n'a qu'un projet (R-OBJ-2) : le fichier en version 1 en cite
+	// un au plus.
+	KeyServiceProjectsMany = "manifest.service_projects_many"
+	KeyReferenceBroken     = "manifest.reference_invalid"
+	KeyPruneBlocked        = "manifest.prune_blocked"
+	KeyPrunePublished      = "manifest.prune_published"
+	KeySwapRefused         = "manifest.swap_refused"
+	KeyKeyFromPruned       = "manifest.key_from_pruned"
+	KeyEntryInvalid        = "manifest.entry_invalid"
 )
 
 // Les clés du catalogue que le journal et les réponses de refus portent :
@@ -99,34 +102,35 @@ const (
 )
 
 var problemArguments = map[string]arguments{
-	KeyYAMLInvalid:        lineAndValue,
-	KeyDocumentMultiple:   lineOnly,
-	KeyFileTooLarge:       valueOnly,
-	KeyAliasNotAllowed:    lineOnly,
-	KeyVersionMissing:     lineOnly,
-	KeyVersionUnsupported: lineAndValue,
-	KeyUnknownKey:         lineAndValue,
-	KeyDuplicateKey:       lineAndValue,
-	KeySectionUnsupported: lineAndValue,
-	KeyTypeInvalid:        lineAndValue,
-	KeyDurationInvalid:    lineAndValue,
-	KeySecretInFile:       lineOnly,
-	KeySecretInvalid:      lineOnly,
-	KeyIgnoredInvalid:     lineOnly,
-	KeyZeroValue:          lineAndValue,
-	KeyIDDuplicate:        lineAndValue,
-	KeyIDUnknown:          lineOnly,
-	KeyNameAmbiguous:      lineOnly,
-	KeyNameDuplicate:      lineAndValue,
-	KeyMachineUnknown:     lineAndValue,
-	KeyServiceUnknown:     lineAndValue,
-	KeyProjectUnknown:     lineAndValue,
-	KeyReferenceBroken:    lineAndValue,
-	KeyPruneBlocked:       pathAndValue,
-	KeyPrunePublished:     pathAndValue,
-	KeySwapRefused:        valueOnly,
-	KeyKeyFromPruned:      pathAndValue,
-	KeyEntryInvalid:       lineAndValue,
+	KeyYAMLInvalid:         lineAndValue,
+	KeyDocumentMultiple:    lineOnly,
+	KeyFileTooLarge:        valueOnly,
+	KeyAliasNotAllowed:     lineOnly,
+	KeyVersionMissing:      lineOnly,
+	KeyVersionUnsupported:  lineAndValue,
+	KeyUnknownKey:          lineAndValue,
+	KeyDuplicateKey:        lineAndValue,
+	KeySectionUnsupported:  lineAndValue,
+	KeyTypeInvalid:         lineAndValue,
+	KeyDurationInvalid:     lineAndValue,
+	KeySecretInFile:        lineOnly,
+	KeySecretInvalid:       lineOnly,
+	KeyIgnoredInvalid:      lineOnly,
+	KeyZeroValue:           lineAndValue,
+	KeyIDDuplicate:         lineAndValue,
+	KeyIDUnknown:           lineOnly,
+	KeyNameAmbiguous:       lineOnly,
+	KeyNameDuplicate:       lineAndValue,
+	KeyMachineUnknown:      lineAndValue,
+	KeyServiceUnknown:      lineAndValue,
+	KeyProjectUnknown:      lineAndValue,
+	KeyServiceProjectsMany: lineAndValue,
+	KeyReferenceBroken:     lineAndValue,
+	KeyPruneBlocked:        pathAndValue,
+	KeyPrunePublished:      pathAndValue,
+	KeySwapRefused:         valueOnly,
+	KeyKeyFromPruned:       pathAndValue,
+	KeyEntryInvalid:        lineAndValue,
 }
 
 // ProblemKeys liste les clés propres au fichier qu'une lecture ou un plan

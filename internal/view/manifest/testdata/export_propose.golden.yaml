@@ -27,7 +27,7 @@ services:
     nature: infra
     origin: container
     provides: [proxy, tls]
-    projects: [docs, infra]
+    projects: [infra]
     units:
       - name: proxy
         image: docker.io/library/traefik
