@@ -45,7 +45,8 @@ const (
 // Library est l'ensemble des versions importées, sous <état>/releases/<version>/ :
 // SHA256SUMS, sa signature et les binaires. Le serveur n'y télécharge rien ;
 // c'est l'opérateur qui y dépose, par Import. Les clés de confiance sont celles
-// du binaire (TrustedPublicKeys) : les tests en injectent.
+// du binaire (TrustedPublicKeys, les tests en injectent), moins celles que la
+// note de l'état retire, relue à chaque vérification (WithoutRetired).
 type Library struct {
 	root *os.Root
 	keys Keys
@@ -74,7 +75,8 @@ func versionDir(version Version) string {
 // Import copie sous l'état la version que contient dir, un chemin absolu
 // (SHA256SUMS, sa signature et chaque binaire listé), après avoir tout
 // vérifié (ReadVerified). Rien n'est écrit d'une version qui ne passe pas.
-// Importer deux fois la même version ne change rien ; la même version avec
+// Signée par la clé de secours, elle retire la courante avant d'être rangée :
+// sans la note, rien n'est rangé (R-B2-10). Importer deux fois la même version ne change rien ; la même version avec
 // d'autres sommes est refusée.
 func (library *Library) Import(dir string) (Release, error) {
 	if !filepath.IsAbs(dir) {
@@ -85,11 +87,18 @@ func (library *Library) Import(dir string) (Release, error) {
 		return Release{}, unreadable(fmt.Errorf("open release folder: %w", err))
 	}
 	defer source.Close()
-	verified, err := ReadVerified(RootOpener(source), library.keys)
+	keys, err := library.trustedKeys()
+	if err != nil {
+		return Release{}, err
+	}
+	verified, err := ReadVerified(RootOpener(source), keys)
 	if err != nil {
 		return Release{}, unreadable(err)
 	}
 	if err := library.refuseOtherSums(verified.Version, verified.SumsFile); err != nil {
+		return Release{}, err
+	}
+	if err := NoteRetirement(library.root, verified.Release, keys); err != nil {
 		return Release{}, err
 	}
 	if err := library.store(verified); err != nil {
@@ -318,7 +327,11 @@ func (library *Library) verifiedSums(version Version) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
-	signed, err := VerifySums(sums, signature, library.keys)
+	keys, err := library.trustedKeys()
+	if err != nil {
+		return Release{}, err
+	}
+	signed, err := VerifySums(sums, signature, keys)
 	if err != nil {
 		return Release{}, err
 	}
@@ -370,7 +383,11 @@ func (library *Library) Read(version Version) (Verified, error) {
 		return Verified{}, fmt.Errorf("open %s: %w", versionDir(version), err)
 	}
 	defer folder.Close()
-	verified, err := ReadVerified(RootOpener(folder), library.keys)
+	keys, err := library.trustedKeys()
+	if err != nil {
+		return Verified{}, err
+	}
+	verified, err := ReadVerified(RootOpener(folder), keys)
 	if err != nil {
 		return Verified{}, err
 	}
@@ -378,6 +395,12 @@ func (library *Library) Read(version Version) (Verified, error) {
 		return Verified{}, fmt.Errorf("%w: folder %s holds %s", ErrMalformed, version, verified.Version)
 	}
 	return verified, nil
+}
+
+// trustedKeys rend les clés que la bibliothèque croit à cet instant : une clé
+// retirée l'est sans redémarrer serve.
+func (library *Library) trustedKeys() (Keys, error) {
+	return library.keys.WithoutRetired(library.root)
 }
 
 func (library *Library) checkBinary(signed Release, name, binaryPath string) (int64, error) {

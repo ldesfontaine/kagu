@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -39,7 +38,6 @@ const (
 	maxUpdateBinaryBytes = 256 << 20
 	incomingPrefix       = ".incoming-"
 	binaryMode           = 0o755
-	retiredKeysMode      = 0o600
 	releaseFloorMode     = 0o600
 	incomingDirMode      = 0o700
 	binDirMode           = 0o755
@@ -175,7 +173,7 @@ func (u *selfUpdater) update(ctx context.Context, source parcelSource, params ag
 	if !u.hasKey {
 		return failWith(agentwire.ReasonReleaseKeyMissing, errors.New("no release key embedded"))
 	}
-	keys, err := u.trustedKeys()
+	keys, err := u.keys.WithoutRetired(u.stateDir)
 	if err != nil {
 		return failWith(agentwire.ReasonReleaseKeyMissing, err)
 	}
@@ -222,11 +220,9 @@ func (u *selfUpdater) update(ctx context.Context, source parcelSource, params ag
 	if err := u.install(ctx, bin, incomingName, target, params); err != nil {
 		return err
 	}
-	if signed.ByBackup {
-		if err := u.retireKey(keys.Current); err != nil {
-			_ = bin.Remove(target)
-			return failWith(agentwire.ReasonPathUnwritable, err)
-		}
+	if err := release.NoteRetirement(u.stateDir, signed, keys); err != nil {
+		_ = bin.Remove(target)
+		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	if err := raiseReleaseFloor(u.stateDir, signed.Floor); err != nil {
 		_ = bin.Remove(target)
@@ -237,56 +233,6 @@ func (u *selfUpdater) update(ctx context.Context, source parcelSource, params ag
 		return err
 	}
 	u.prune(bin, target, previous)
-	return nil
-}
-
-// trustedKeys rend les clés que l'agent croit : celles de ce binaire, moins
-// celles qu'il a retirées (release-keys-retired, dans son état). La note
-// survit au retour arrière : un binaire d'avant ne recroit pas une clé
-// retirée. Illisible, rien n'est cru.
-func (u *selfUpdater) trustedKeys() (release.Keys, error) {
-	retired, err := u.retiredKeys()
-	if err != nil {
-		return release.Keys{}, err
-	}
-	return u.keys.Without(retired)
-}
-
-func (u *selfUpdater) retiredKeys() ([]release.PublicKey, error) {
-	text, err := u.stateDir.ReadFile(brand.AgentRetiredKeysFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read retired release keys: %w", err)
-	}
-	var retired []release.PublicKey
-	for _, line := range strings.Fields(string(text)) {
-		key, err := release.ParsePublicKey(line)
-		if err != nil {
-			return nil, fmt.Errorf("retired release key: %w", err)
-		}
-		retired = append(retired, key)
-	}
-	return retired, nil
-}
-
-// retireKey ajoute key aux clés que l'agent ne croit plus.
-func (u *selfUpdater) retireKey(key release.PublicKey) error {
-	retired, err := u.retiredKeys()
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(retired, key.Equal) {
-		return nil
-	}
-	var text strings.Builder
-	for _, kept := range append(retired, key) {
-		text.WriteString(kept.String() + "\n")
-	}
-	if err := fsx.WriteAtomic(u.stateDir, brand.AgentRetiredKeysFile, []byte(text.String()), retiredKeysMode); err != nil {
-		return fmt.Errorf("retire release key: %w", err)
-	}
 	return nil
 }
 
