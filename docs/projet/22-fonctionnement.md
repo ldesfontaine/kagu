@@ -6542,7 +6542,7 @@ mêmes corps, mêmes refus.
 
 | Adresse | Fond | Fenêtre |
 | --- | --- | --- |
-| `/pare-feu/nouveau` | la liste des pare-feu | Déclarer un pare-feu : quatre étapes (l'identité et l'adresse, avec « Tester l'accès » ; les gestes à faire dans OPNsense, à cocher, avec leurs liens ; la clé et le secret ; le certificat : empreinte relevée à confirmer) puis le récapitulatif, où la clé n'est jamais en entier |
+| `/pare-feu/nouveau` | la liste des pare-feu | Déclarer un pare-feu : quatre étapes (l'identité et l'adresse, avec « Tester l'accès » ; les gestes à faire dans OPNsense, à cocher, avec leurs liens ; la clé et le secret ; le certificat : empreinte relevée à confirmer) puis le récapitulatif, où la clé n'est jamais en entier. La forme de la clé et du secret n'est jugée que par le serveur (`firewall.Definition.Normalize`) : son refus (`firewall.key_invalid`, `firewall.secret_invalid`) ramène à l'étape de la clé |
 | `/pare-feu/{id}/modifier` | la fiche du pare-feu (onglet Résumé) | Le même assistant, ouvert sur le récapitulatif ; le secret se ressaisit |
 | `/sauvegardes/cle` | la page Sauvegardes | Créer ou remplacer la clé : la phrase de passe, deux fois ; remplacer demande confirmation |
 | `/sauvegardes/destinations/nouvelle` | la page Sauvegardes | Ajouter une destination : nom, machine, dossier |
