@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
@@ -65,11 +67,10 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 			}
 			params[name] = value
 		}
-		names, err := s.reader.MachineNames(r.Context())
+		name, found, err := s.objectName(r.Context(), offered.Target, params["id"])
 		if s.failed(w, r, err, nil) {
 			return
 		}
-		name, found := names[params["id"]]
 		if !found {
 			s.apiNotFound(w)
 			return
@@ -85,6 +86,22 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 			Verb: request.Verb, RequestID: request.ID, State: string(request.State), ExpiresAt: request.ExpiresAt.UTC(),
 		})
 	}
+}
+
+// objectName rend le nom de l'objet qu'une demande vise, selon sa cible :
+// une machine ou un service, les deux que le registre permet à un verbe à
+// confirmer (verb.ErrConfirmTarget). found est faux pour un objet inconnu.
+func (s *Server) objectName(ctx context.Context, target verb.Target, id string) (name string, found bool, err error) {
+	if target == verb.TargetService {
+		service, err := s.reader.GetDeclaredService(ctx, id)
+		if errors.Is(err, directory.ErrNotFound) {
+			return "", false, nil
+		}
+		return service.Name, err == nil, err
+	}
+	names, err := s.reader.MachineNames(ctx)
+	name, found = names[id]
+	return name, found, err
 }
 
 // readVerbBody lit le corps que le jeton envoie : vide, ou un objet JSON dont

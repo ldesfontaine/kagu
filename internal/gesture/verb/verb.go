@@ -14,10 +14,11 @@ import (
 // Verb est un geste inscrit au registre, avec son niveau (A4). Route est le
 // motif enregistré de la route d'opérateur qu'il ouvre, « POST /api/... » ;
 // Label et Summary sont des clés de catalogue (fr et en). Params sont les
-// segments {…} du chemin, dans l'ordre ; Target dit ce que le segment {id}
-// désigne, pour juger la portée d'un jeton ; Body les champs JSON que la route
-// attend. Ils sont déclarés et non déduits : le client d'un jeton les lit tels
-// quels, sans parser de texte.
+// segments {…} du chemin, dans l'ordre ; Target dit ce que le verbe vise,
+// pour juger la portée d'un jeton : l'objet que nomme le segment {id}, ou,
+// pour une route sans {id}, le champ du corps TargetField ; Body les champs
+// JSON que la route attend. Ils sont déclarés et non déduits : le client d'un
+// jeton les lit tels quels, sans parser de texte.
 //
 // Level dit ce qu'un jeton en fait (R-A4-2) : au niveau 1 il agit, et Reverse
 // nomme le verbe qui le défait ; au niveau 2 il dépose une demande que
@@ -29,20 +30,23 @@ import (
 // le geste s'écrit. Ces trois-là se croisent avec agentwire et audit dans
 // TestRegistry_ThreeListsAgree (internal/edge/server).
 type Verb struct {
-	ID      string
-	Route   string
-	Params  []string
-	Target  Target
-	Body    []string
-	Label   string
-	Summary string
-	Reverse string
-	Level   int
-	Token   bool
-	Reason  string
-	Order   agentwire.Kind
-	Right   string
-	Audit   audit.Action
+	ID     string
+	Route  string
+	Params []string
+	Target Target
+	// TargetField : le champ de Body qui nomme l'objet visé, pour une route
+	// sans {id} ; vide sinon.
+	TargetField string
+	Body        []string
+	Label       string
+	Summary     string
+	Reverse     string
+	Level       int
+	Token       bool
+	Reason      string
+	Order       agentwire.Kind
+	Right       string
+	Audit       audit.Action
 }
 
 // AsksConfirmation dit si un jeton qui appelle le geste dépose une demande
@@ -57,12 +61,15 @@ func (v Verb) AsksReauth() bool {
 	return v.Level == 4
 }
 
-// Target dit ce que le segment {id} d'un verbe désigne : la machine dont
-// l'agent reçoit l'ordre, ou une sonde ou une tâche, qu'on rattache à sa
-// machine, ou un dépôt restic : {id} est la source et l'ordre part aussi à la
-// cible du dépôt, jugée comme la source. Un verbe de Proxmox vise en plus
-// l'invité du segment {vmid}. Target ne sert qu'à juger la portée d'un jeton :
-// un geste des niveaux 3 et 4, qu'aucun jeton ne porte, peut ne pas en avoir.
+// Target dit ce que le verbe vise (A4 §5) : la machine dont l'agent reçoit
+// l'ordre, ou une sonde ou une tâche, qu'on rattache à sa machine, ou un dépôt
+// restic : {id} est la source et l'ordre part aussi à la cible du dépôt, jugée
+// comme la source. Un verbe de Proxmox vise en plus l'invité du segment
+// {vmid}. Un service, un environnement, un projet, une suite ou un plan de
+// sauvegarde sont des objets de l'annuaire et des sauvegardes. TargetNone dit
+// qu'il n'y a pas d'objet : le geste en crée un ; aucune portée limitée ne le
+// contient, un jeton limité est refusé. Target ne sert qu'à juger la portée d'un jeton : un geste des
+// niveaux 3 et 4, qu'aucun jeton ne porte, peut ne pas en avoir.
 type Target string
 
 const (
@@ -71,8 +78,26 @@ const (
 	TargetJob     Target = "job"
 	// TargetResticLink : la machine du chemin est la source du dépôt ; sa
 	// cible reçoit aussi un ordre.
-	TargetResticLink Target = "restic_link"
+	TargetResticLink  Target = "restic_link"
+	TargetService     Target = "service"
+	TargetEnvironment Target = "environment"
+	TargetProject     Target = "project"
+	TargetSuite       Target = "suite"
+	TargetPlan        Target = "plan"
+	TargetNone        Target = "none"
 )
+
+// targetsWithAnObject sont les cibles qui nomment un objet, par {id} ou par
+// TargetField.
+var targetsWithAnObject = []Target{
+	TargetMachine, TargetProbe, TargetJob, TargetResticLink,
+	TargetService, TargetEnvironment, TargetProject, TargetSuite, TargetPlan,
+}
+
+// targetsToConfirm sont les cibles dont le serveur sait nommer l'objet dans
+// une demande ; une autre s'ajoute avec le premier verbe à confirmer qui la
+// vise.
+var targetsToConfirm = []Target{TargetMachine, TargetService}
 
 // TargetsGuest dit si le verbe vise un invité Proxmox, en plus de sa machine.
 func (v Verb) TargetsGuest() bool {
@@ -94,7 +119,7 @@ func PathParams(route string) []string {
 
 var (
 	ErrIDInvalid      = errors.New("verb: id invalid")
-	ErrRouteInvalid   = errors.New("verb: route must be a POST on /api/, or a POST, PUT or DELETE above level 1")
+	ErrRouteInvalid   = errors.New("verb: route must be a POST, PUT or DELETE on /api/")
 	ErrCatalogMissing = errors.New("verb: label and summary keys are required")
 	ErrLevelInvalid   = errors.New("verb: level must be 1, 2, 3 or 4")
 	ErrTokenLevel     = errors.New("verb: a gesture of level 3 or 4 is never open to a token")
@@ -102,9 +127,9 @@ var (
 	ErrNoReverse      = errors.New("verb: a verb of level 1 names its reverse")
 	ErrConfirmReverse = errors.New("verb: a gesture above level 1 has no reverse")
 	ErrParamsMismatch = errors.New("verb: params do not match the route path")
-	ErrTargetInvalid  = errors.New("verb: target must be machine, probe, job or restic_link, and the route must carry {id}; only a gesture closed to tokens may have none")
+	ErrTargetInvalid  = errors.New("verb: target must be one of the ten of A4, its object named by {id} or by a body field, and none names no object; only a gesture closed to tokens may lack one")
 	ErrDuplicate      = errors.New("verb: already registered")
-	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine")
+	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine or a service named by {id}")
 	ErrUnknownReverse = errors.New("verb: reverse is not registered")
 )
 
@@ -130,9 +155,7 @@ func (r *Registry) Register(v Verb) error {
 	if v.Label == "" || v.Summary == "" {
 		return fmt.Errorf("%w: %s", ErrCatalogMissing, v.ID)
 	}
-	// Le serveur ne sait nommer, dans la demande, que la machine visée ; un
-	// autre objet s'ajoute avec le premier verbe qui le vise.
-	if v.AsksConfirmation() && v.Target != TargetMachine {
+	if v.AsksConfirmation() && (!slices.Contains(targetsToConfirm, v.Target) || v.TargetField != "") {
 		return fmt.Errorf("%w: %s", ErrConfirmTarget, v.ID)
 	}
 	if !slices.Equal(v.Params, PathParams(v.Route)) {
@@ -171,13 +194,24 @@ func checkLevel(v Verb) error {
 	return nil
 }
 
-// targetAllowed : un geste ouvert aux jetons vise un objet connu, nommé par le
-// segment {id} ; un geste des niveaux 3 et 4 peut ne viser rien.
+// targetAllowed : un geste ouvert aux jetons vise une cible connue. Son objet
+// est nommé soit par le segment {id}, soit, pour une route sans {id}, par un
+// champ déclaré de son corps ; TargetNone ne nomme rien. Un geste des niveaux
+// 3 et 4 peut ne viser rien.
 func targetAllowed(v Verb) bool {
-	if v.Target == "" && v.Level >= 3 {
-		return true
+	byPath := slices.Contains(v.Params, "id")
+	switch {
+	case v.Target == "":
+		return v.Level >= 3 && v.TargetField == ""
+	case v.Target == TargetNone:
+		return !byPath && v.TargetField == ""
+	case !slices.Contains(targetsWithAnObject, v.Target):
+		return false
+	case byPath:
+		return v.TargetField == ""
+	default:
+		return v.TargetField != "" && slices.Contains(v.Body, v.TargetField)
 	}
-	return slices.Contains([]Target{TargetMachine, TargetProbe, TargetJob, TargetResticLink}, v.Target) && slices.Contains(v.Params, "id")
 }
 
 // MustRegister est Register pour le câblage au démarrage : une erreur est
@@ -188,14 +222,10 @@ func (r *Registry) MustRegister(v Verb) {
 	}
 }
 
-// routeAllowed dit si la route est de la forme que le geste permet : un POST
-// sur /api/, ou, au-dessus du niveau 1, aussi un PUT ou un DELETE.
+// routeAllowed dit si la route est un POST, un PUT ou un DELETE sur /api/ :
+// une écriture, à tout niveau (link.remove, de niveau 1, est un DELETE).
 func routeAllowed(v Verb) bool {
-	methods := []string{"POST"}
-	if v.Level > 1 {
-		methods = append(methods, "PUT", "DELETE")
-	}
-	return slices.ContainsFunc(methods, func(method string) bool {
+	return slices.ContainsFunc([]string{"POST", "PUT", "DELETE"}, func(method string) bool {
 		return strings.HasPrefix(v.Route, method+" /api/")
 	})
 }
