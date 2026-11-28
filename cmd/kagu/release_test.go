@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
 )
@@ -372,7 +374,7 @@ func TestReleaseImport_RefusesWhatItCannotVerify(t *testing.T) {
 	mustRefuse(t, run(t.TempDir()), "introuvable")
 
 	other, _, _ := importFixture(t, "v0.0.2")
-	mustRefuse(t, run(other), "aucune des clés de version de ce binaire")
+	mustRefuse(t, run(other), "aucune des clés de version que ce binaire croit encore")
 
 	// Un binaire modifié après la signature.
 	if err := os.WriteFile(filepath.Join(dir, "kagu-linux-amd64"), []byte("changed"), 0o600); err != nil {
@@ -390,4 +392,35 @@ func TestReleaseImport_RefusesWhatItCannotVerify(t *testing.T) {
 
 	noKey := func() (release.Keys, error) { return release.Keys{}, release.ErrNoTrustedKey }
 	mustRefuse(t, releaseCommand([]string{"import", "-config", configPath, dir}, &bytes.Buffer{}, nil, noKey), "n'embarque pas de clé de version")
+}
+
+// R-B2-10 : release import passe par la bibliothèque de serve. Une version de
+// secours importée note la courante dans state_dir ; une version de
+// l'ancienne courante est ensuite refusée. Une note illisible : rien n'est
+// importé.
+func TestR_B2_10_ReleaseImportRefusesAReleaseOfARetiredKey(t *testing.T) {
+	_, current, currentPrivate := importFixture(t, "v0.0.1")
+	remedy, backup, _ := importFixture(t, "v0.0.2")
+	configPath, stateDir := writeConfig(t)
+	trusted := func() (release.Keys, error) { return release.Keys{Current: current, Backup: backup}, nil }
+	run := func(dir string) error {
+		return releaseCommand([]string{"import", "-config", configPath, dir}, &bytes.Buffer{}, nil, trusted)
+	}
+	if err := run(remedy); err != nil {
+		t.Fatalf("signed by the backup key: %v", err)
+	}
+	note, err := os.ReadFile(filepath.Join(stateDir, brand.RetiredKeysFile))
+	if err != nil || string(note) != current.String()+"\n" {
+		t.Fatalf("note %q %v", note, err)
+	}
+	former := releasetest.Write(t, currentPrivate, "v0.0.3", releasetest.Binaries("v0.0.3", "amd64"))
+	mustRefuse(t, run(former), "que ce binaire croit encore")
+
+	if err := os.WriteFile(filepath.Join(stateDir, brand.RetiredKeysFile), []byte("not a key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustRefuse(t, run(remedy), "ne se lit pas")
+	if _, err := os.Stat(filepath.Join(stateDir, brand.ReleasesDir, "v0.0.3")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the release of the retired key was stored: %v", err)
+	}
 }

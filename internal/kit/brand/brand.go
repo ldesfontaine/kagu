@@ -94,10 +94,6 @@ const (
 	// confirmation (dans l'état de l'agent, à lui, 0600).
 	AgentPreviousLink = "previous"
 	AgentUpdateMarker = "update.json"
-	// Les clés de version que l'agent ne croit plus, une par ligne (dans son
-	// état, 0600) : la courante, retirée quand il installe une version signée
-	// par la clé de secours. Elle le reste, même après un retour arrière.
-	AgentRetiredKeysFile = "release-keys-retired"
 	// Le plancher de sécurité des versions que l'agent a installées (R-B2-11),
 	// vX.Y.Z (dans son état, 0600) : il ne fait que monter, et tient après un
 	// retour arrière. Il ne vient que d'une version signée, jamais d'un ordre.
@@ -171,6 +167,11 @@ const (
 	// Le script publié avec chaque version, que les lignes d'installation et
 	// d'ajout lancent.
 	ReleaseInstallScript = "install.sh"
+	// Les clés de version qui ne sont plus crues, une par ligne, dans l'état
+	// de l'agent comme dans celui du serveur (0600) : la courante, retirée par
+	// une version signée par la clé de secours (R-B2-10). Elle le reste, même
+	// après un retour arrière.
+	RetiredKeysFile = "release-keys-retired"
 )
 
 // SecretKeyIDDomain sépare l'identifiant d'une clé de toute autre empreinte

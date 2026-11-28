@@ -165,7 +165,9 @@ func refuseImport(err error, dir string) error {
 		return &refusal{message: fmt.Sprintf("fichier introuvable (%v) : %s doit contenir %s, %s et chaque binaire que les sommes listent",
 			err, dir, brand.ReleaseSumsFile, brand.ReleaseSignatureFile)}
 	case errors.Is(err, release.ErrWrongKey):
-		return &refusal{message: "la signature n'a été faite par aucune des clés de version de ce binaire : n'importez pas cette version"}
+		return &refusal{message: "la signature n'a été faite par aucune des clés de version que ce binaire croit encore (une clé retirée n'en est plus une) : n'importez pas cette version"}
+	case errors.Is(err, release.ErrRetiredKeysUnreadable):
+		return &refusal{message: fmt.Sprintf("la note des clés de version retirées ne se lit pas (%v) : aucune version n'est crue tant qu'elle n'est pas réparée", err)}
 	case errors.Is(err, release.ErrBadSignature):
 		return &refusal{message: fmt.Sprintf("la signature de %s est fausse : le fichier a été modifié ou ne vient pas du projet, n'importez pas cette version", brand.ReleaseSumsFile)}
 	case errors.Is(err, release.ErrDigestMismatch):

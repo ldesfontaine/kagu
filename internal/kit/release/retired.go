@@ -1,0 +1,77 @@
+package release
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+)
+
+// ErrRetiredKeysUnreadable : la note des clés retirées existe mais ne se lit
+// pas. Rien n'est cru : une clé retirée ne doit jamais revenir par un fichier
+// abîmé.
+var ErrRetiredKeysUnreadable = refusal.Conflict("release.retired_keys_unreadable", "release: the retired release keys cannot be read")
+
+// La note ne porte que des clés publiques ; elle est au compte qui la tient.
+const retiredKeysMode = 0o600
+
+// WithoutRetired rend les clés moins celles que la note de stateDir retire
+// (brand.RetiredKeysFile) : ce que l'agent, la bibliothèque du serveur et
+// upgrade croient (R-B2-10). Sans note, rien n'est retiré.
+func (keys Keys) WithoutRetired(stateDir *os.Root) (Keys, error) {
+	retired, err := readRetiredKeys(stateDir)
+	if err != nil {
+		return Keys{}, err
+	}
+	return keys.Without(retired)
+}
+
+// NoteRetirement : une version signée par la clé de secours retire la
+// courante (R-B2-10). keys sont celles qui ont vérifié signed ; la courante
+// est ajoutée à la note de stateDir, à jamais. Une version signée par la
+// courante ne note rien.
+func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) error {
+	if !signed.ByBackup {
+		return nil
+	}
+	retired, err := readRetiredKeys(stateDir)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(retired, keys.Current.Equal) {
+		return nil
+	}
+	var text strings.Builder
+	for _, kept := range append(retired, keys.Current) {
+		text.WriteString(kept.String() + "\n")
+	}
+	if err := fsx.WriteAtomic(stateDir, brand.RetiredKeysFile, []byte(text.String()), retiredKeysMode); err != nil {
+		return fmt.Errorf("retire release key: %w", err)
+	}
+	return nil
+}
+
+func readRetiredKeys(stateDir *os.Root) ([]PublicKey, error) {
+	text, err := stateDir.ReadFile(brand.RetiredKeysFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrRetiredKeysUnreadable, err)
+	}
+	var retired []PublicKey
+	for _, line := range strings.Fields(string(text)) {
+		key, err := ParsePublicKey(line)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrRetiredKeysUnreadable, err)
+		}
+		retired = append(retired, key)
+	}
+	return retired, nil
+}

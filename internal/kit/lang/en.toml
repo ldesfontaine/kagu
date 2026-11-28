@@ -4210,10 +4210,11 @@ worth_root_why = "The agent is in the docker group: if it were taken, it would b
 [release]
 malformed = "A key, a signature, a sums file or a version number does not have the expected form."
 legacy_algorithm = "The signature uses minisign's legacy algorithm, without prehashing: it is refused."
-wrong_key = "The signature was made by none of this binary's release keys: do not import this release."
+wrong_key = "The signature was made by none of the release keys this binary still trusts (a retired key is no longer one): do not import this release."
 bad_signature = "The signature of the sums is wrong: the file was modified or does not come from the project."
 digest_mismatch = "A binary does not match the sum of the signed release: it is damaged or modified."
 no_trusted_key = "This binary embeds no release key: it cannot verify anything."
+retired_keys_unreadable = "The note of retired release keys, in state_dir, cannot be read: no release is trusted until it is repaired."
 version_conflict = "This release is already imported with other files: a release is never rewritten."
 nothing_to_import = "The sums file lists no binary of the release."
 folder_not_absolute = "Name the release folder by an absolute path."

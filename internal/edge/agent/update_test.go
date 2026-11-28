@@ -305,7 +305,7 @@ func (b *updateBench) withBackupKey(t *testing.T) release.PrivateKey {
 
 func (b *updateBench) retiredKeys(t *testing.T) string {
 	t.Helper()
-	text, err := b.stateDir.ReadFile(brand.AgentRetiredKeysFile)
+	text, err := b.stateDir.ReadFile(brand.RetiredKeysFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return ""
 	}
@@ -365,7 +365,7 @@ func TestAgentUpdate_RefusesWhenEveryKeyIsRetired(t *testing.T) {
 	b := newUpdateBench(t, "v0.0.1")
 	backupPrivate := b.withBackupKey(t)
 	retired := b.public.String() + "\n" + b.updater.keys.Backup.String() + "\n"
-	if err := b.stateDir.WriteFile(brand.AgentRetiredKeysFile, []byte(retired), 0o600); err != nil {
+	if err := b.stateDir.WriteFile(brand.RetiredKeysFile, []byte(retired), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	published := b.publish(t, "v0.0.2", "v0.0.2", backupPrivate)

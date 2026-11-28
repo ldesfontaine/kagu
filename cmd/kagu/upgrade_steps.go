@@ -44,24 +44,24 @@ var finishSteps = []upgradeStep{
 }
 
 // findVersion trouve la version visée et la vérifie avec les clés de ce
-// binaire, celui en place, jamais celles du binaire qui arrive (R-B2-1) :
-// --from, sinon la plus haute de la bibliothèque au-dessus de celle en place,
+// binaire, celui en place, jamais celles du binaire qui arrive (R-B2-1), moins
+// celles que state_dir note retirées (R-B2-10) : --from, sinon la plus haute de la bibliothèque au-dessus de celle en place,
 // sinon le téléchargement. La version vérifiée est posée à côté de l'état,
 // puis importée par serve quand elle ne vient pas de sa bibliothèque.
 func (r *upgradeRun) findVersion(ctx context.Context) (step.State, string, error) {
-	keys, err := r.keys()
-	if errors.Is(err, release.ErrNoTrustedKey) {
-		return "", "", &stepFailure{reason: r.text.Get("upgrade.no_key"), todo: r.text.Format("upgrade.no_key_todo", brand.InstallDocURL)}
-	}
-	if err != nil {
-		return "", "", err
-	}
 	running, err := release.ParseVersion(r.running)
 	if err != nil {
 		return "", "", err
 	}
 	if err := r.findInstallation(); err != nil {
 		return "", "", err
+	}
+	keys, err := r.trustedKeys()
+	if errors.Is(err, release.ErrNoTrustedKey) {
+		return "", "", &stepFailure{reason: r.text.Get("upgrade.no_key"), todo: r.text.Format("upgrade.no_key_todo", brand.InstallDocURL)}
+	}
+	if err != nil {
+		return "", "", r.explainVerification(err)
 	}
 	wanted, err := r.wantedVersion(keys, running)
 	if err != nil {
@@ -119,6 +119,23 @@ func (r *upgradeRun) findInstallation() error {
 	r.state.Binary, r.state.StateDir = binary, cfg.StateDir
 	r.control = newControlClient(cfg.StateDir)
 	return nil
+}
+
+// trustedKeys rend les clés que upgrade croit : celles de ce binaire, moins
+// celles que la note de state_dir retire, comme serve et l'agent. La note
+// est écrite par serve quand il importe une version de secours, jamais par
+// root (R-B2-2).
+func (r *upgradeRun) trustedKeys() (release.Keys, error) {
+	keys, err := r.keys()
+	if err != nil {
+		return release.Keys{}, err
+	}
+	stateDir, err := os.OpenRoot(r.state.StateDir)
+	if err != nil {
+		return release.Keys{}, err
+	}
+	defer stateDir.Close()
+	return keys.WithoutRetired(stateDir)
 }
 
 // readServerExecStart lit dans l'unité du serveur le binaire lancé et son
@@ -642,9 +659,9 @@ func (r *upgradeRun) refreshGuard() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	keys, err := r.keys()
+	keys, err := r.trustedKeys()
 	if err != nil {
-		return false, err
+		return false, r.explainVerification(err)
 	}
 	staged, err := os.OpenRoot(r.state.Staged)
 	if err != nil {

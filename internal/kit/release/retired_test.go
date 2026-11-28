@@ -1,0 +1,68 @@
+package release
+
+import (
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
+)
+
+// Seule une version de secours note la courante ; la noter deux fois ne
+// l'écrit qu'une ; la note est au compte qui la tient (0600).
+func TestNoteRetirement_OnlyABackupReleaseRetiresTheCurrentKey(t *testing.T) {
+	keys, _, _ := testKeys(t)
+	state := testkit.EmptyRoot(t)
+	if err := NoteRetirement(state, Release{}, keys); err != nil {
+		t.Fatal(err)
+	}
+	if trusted, err := keys.WithoutRetired(state); err != nil || !trusted.Current.Equal(keys.Current) {
+		t.Fatalf("a release of the current key retired it: %v", err)
+	}
+	for range 2 {
+		if err := NoteRetirement(state, Release{ByBackup: true}, keys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note, err := state.ReadFile(brand.RetiredKeysFile)
+	if err != nil || string(note) != keys.Current.String()+"\n" {
+		t.Fatalf("note %q %v", note, err)
+	}
+	if info, err := state.Stat(brand.RetiredKeysFile); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v %v", info, err)
+	}
+	trusted, err := keys.WithoutRetired(state)
+	if err != nil || !trusted.Current.Equal(keys.Backup) || trusted.HasBackup() {
+		t.Fatalf("trusted %+v %v", trusted, err)
+	}
+}
+
+// Une note abîmée, ou qui n'est pas un fichier : rien n'est cru, et rien ne
+// s'y ajoute.
+func TestWithoutRetired_AnUnreadableNoteTrustsNothing(t *testing.T) {
+	keys, _, _ := testKeys(t)
+	for name, spoil := range map[string]func(t *testing.T, state *os.Root){
+		"malformed line": func(t *testing.T, state *os.Root) {
+			if err := state.WriteFile(brand.RetiredKeysFile, []byte("not a key\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a folder": func(t *testing.T, state *os.Root) {
+			if err := state.Mkdir(brand.RetiredKeysFile, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := testkit.EmptyRoot(t)
+			spoil(t, state)
+			if _, err := keys.WithoutRetired(state); !errors.Is(err, ErrRetiredKeysUnreadable) {
+				t.Fatalf("trusted: %v", err)
+			}
+			if err := NoteRetirement(state, Release{ByBackup: true}, keys); !errors.Is(err, ErrRetiredKeysUnreadable) {
+				t.Fatalf("noted: %v", err)
+			}
+		})
+	}
+}

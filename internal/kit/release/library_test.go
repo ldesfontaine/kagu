@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
@@ -371,5 +372,112 @@ func TestOpenServed_OnlyTheVerifiedFilesOfAVersion(t *testing.T) {
 	}
 	if _, err := library.OpenServed(Version{0, 0, 2}, BinaryName("amd64")); !errors.Is(err, ErrDigestMismatch) {
 		t.Fatalf("a changed binary: %v", err)
+	}
+}
+
+// R-B2-10 : une version signée par la clé de secours, importée, retire la
+// courante pour la bibliothèque, sans redémarrer serve. Une version déjà
+// importée de l'ancienne courante cesse d'être signée (la fiche ne la
+// propose plus) ; une nouvelle n'est plus importée.
+func TestR_B2_10_TheServerRefusesAReleaseOfARetiredKey(t *testing.T) {
+	former := newImportFixture(t, Version{0, 0, 2})
+	remedy := newImportFixture(t, Version{0, 0, 3})
+	keys := Keys{Current: former.publicKey, Backup: remedy.publicKey}
+	state := testkit.EmptyRoot(t)
+	library := NewLibrary(state, keys)
+	if _, err := library.Import(former.dir); err != nil {
+		t.Fatalf("signed by the current key: %v", err)
+	}
+	if _, err := state.Stat(brand.RetiredKeysFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a release of the current key retired something: %v", err)
+	}
+	if _, err := library.Import(remedy.dir); err != nil {
+		t.Fatalf("signed by the backup key: %v", err)
+	}
+	note, err := state.ReadFile(brand.RetiredKeysFile)
+	if err != nil || string(note) != former.publicKey.String()+"\n" {
+		t.Fatalf("note %q %v", note, err)
+	}
+
+	if versions, err := library.Versions(); err != nil || !slices.Equal(versions, []Version{{0, 0, 3}}) {
+		t.Fatalf("versions %v %v", versions, err)
+	}
+	if _, err := library.Signed(Version{0, 0, 2}); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("signed: %v", err)
+	}
+	if _, err := library.Read(Version{0, 0, 2}); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("read: %v", err)
+	}
+	if _, err := library.Artifact(Version{0, 0, 2}, "amd64"); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("artifact: %v", err)
+	}
+	next := newImportFixture(t, Version{0, 0, 4})
+	next.publicKey, next.privateKey = former.publicKey, former.privateKey
+	next.writeSigned(t)
+	if _, err := library.Import(next.dir); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("import of the retired key: %v", err)
+	}
+	// Un serve qui démarre ensuite, avec les mêmes clés embarquées, ne la
+	// croit pas davantage.
+	if _, err := NewLibrary(state, keys).Signed(Version{0, 0, 2}); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("after a restart: %v", err)
+	}
+}
+
+// Une note illisible : rien n'est cru, rien n'est importé.
+func TestLibrary_AnUnreadableNoteTrustsNothing(t *testing.T) {
+	fixture := newImportFixture(t, Version{0, 0, 2})
+	state := testkit.EmptyRoot(t)
+	library := NewLibrary(state, Keys{Current: fixture.publicKey})
+	if _, err := library.Import(fixture.dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteFile(brand.RetiredKeysFile, []byte("not a key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if versions, err := library.Versions(); err != nil || len(versions) != 0 {
+		t.Fatalf("versions %v %v", versions, err)
+	}
+	if _, err := library.Read(Version{0, 0, 2}); !errors.Is(err, ErrRetiredKeysUnreadable) {
+		t.Fatalf("read: %v", err)
+	}
+	other := newImportFixture(t, Version{0, 0, 3})
+	other.publicKey, other.privateKey = fixture.publicKey, fixture.privateKey
+	other.writeSigned(t)
+	if _, err := library.Import(other.dir); !errors.Is(err, ErrRetiredKeysUnreadable) {
+		t.Fatalf("import: %v", err)
+	}
+	if _, err := state.Stat("releases/v0.0.3"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stored with an unreadable note: %v", err)
+	}
+}
+
+// Une version de secours dont la note ne s'écrit pas n'est pas rangée : la
+// bibliothèque la tendrait sans avoir retiré la courante.
+func TestImport_RefusesABackupReleaseWhoseNoteCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through the mode")
+	}
+	current, _, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	remedy := newImportFixture(t, Version{0, 0, 3})
+	stateDir := t.TempDir()
+	state, err := os.OpenRoot(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = state.Close() })
+	if err := os.Chmod(stateDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
+	library := NewLibrary(state, Keys{Current: current, Backup: remedy.publicKey})
+	if _, err := library.Import(remedy.dir); err == nil || !strings.Contains(err.Error(), "retire release key") {
+		t.Fatalf("import: %v", err)
+	}
+	if _, err := state.Stat(brand.ReleasesDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stored without the note: %v", err)
 	}
 }

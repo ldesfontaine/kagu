@@ -17,7 +17,8 @@ import (
 //
 // BackupPublicKey est la clé de secours : sa clé privée est dans le coffre de
 // Lucas, jamais dans GitHub. Une version signée par elle retire la courante :
-// l'agent qui l'installe ne croit plus jamais l'ancienne. Tirée hors ligne
+// l'agent qui l'installe et le serveur qui l'importe ne croient plus jamais
+// l'ancienne (NoteRetirement). Tirée hors ligne
 // par Lucas (minisign -G) le 20/11/2026. Vide, une version
 // (`go build -tags release`) ne se construit pas (key_release.go).
 const (

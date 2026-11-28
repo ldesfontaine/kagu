@@ -856,3 +856,93 @@ func TestR_B2_11_UpgradeToBelowTheFloorIsRefused(t *testing.T) {
 	}
 	b.nothingMoved()
 }
+
+// R-B2-10 : la note de state_dir retire la courante (serve l'a écrite en
+// important une version de secours). upgrade ne croit plus l'ancienne
+// courante, par --from, par la bibliothèque ou par le téléchargement : ✗
+// Version trouvée, avant toute copie. La secours, devenue la courante, passe.
+func TestR_B2_10_UpgradeRefusesAReleaseOfARetiredKey(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		prepare func(b *upgradeBench, state *os.Root) []string
+		want    string
+	}{
+		{"--from", func(b *upgradeBench, _ *os.Root) []string {
+			return []string{"--from", releasetest.Write(t, b.private, upgradeTarget, b.binaries)}
+		}, "que ce binaire croit encore"},
+		{"download", func(b *upgradeBench, _ *os.Root) []string {
+			b.publish(b.private)
+			return nil
+		}, "que ce binaire croit encore"},
+		{"library, imported before the retirement", func(b *upgradeBench, state *os.Root) []string {
+			// Rangée avant la note : la bibliothèque ne la rend plus, et le
+			// téléchargement de la même version est refusé.
+			if err := os.Remove(filepath.Join(b.stateDir, brand.RetiredKeysFile)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := release.NewLibrary(state, b.keys).Import(b.publish(b.private)); err != nil {
+				t.Fatal(err)
+			}
+			retireCurrentKey(t, b, state)
+			return nil
+		}, "que ce binaire croit encore"},
+		{"unreadable note", func(b *upgradeBench, _ *os.Root) []string {
+			writeBenchFile(t, filepath.Join(b.stateDir, brand.RetiredKeysFile), "not a key\n")
+			b.publish(b.private)
+			return nil
+		}, "ne se lit pas"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b := newUpgradeBench(t)
+			b.withBackupKey()
+			state, err := os.OpenRoot(b.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer state.Close()
+			retireCurrentKey(t, b, state)
+			args := append([]string{"--" + inUnitFlag}, test.prepare(b, state)...)
+			var refused *refusal
+			if err := b.upgrade(args...); !errors.As(err, &refused) {
+				t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+			}
+			if printed := b.terminal.String(); !strings.Contains(printed, "✗ Version trouvée") || !strings.Contains(printed, test.want) {
+				t.Fatalf("printed %q, want %q", printed, test.want)
+			}
+			b.nothingMoved()
+		})
+	}
+
+	b := newUpgradeBench(t)
+	backupPrivate := b.withBackupKey()
+	state, err := os.OpenRoot(b.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	retireCurrentKey(t, b, state)
+	if err := b.upgrade("--"+inUnitFlag, "--from", releasetest.Write(t, backupPrivate, upgradeTarget, b.binaries)); err != nil {
+		t.Fatalf("signed by the former backup: %v\n%s", err, b.terminal)
+	}
+}
+
+// withBackupKey donne au binaire en place une clé de secours tirée ici, et
+// rend sa clé privée.
+func (b *upgradeBench) withBackupKey() release.PrivateKey {
+	b.t.Helper()
+	backup, backupPrivate, err := release.GenerateKey()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.keys.Backup = backup
+	return backupPrivate
+}
+
+// retireCurrentKey note la courante du banc comme serve le fait en important
+// une version de secours.
+func retireCurrentKey(t *testing.T, b *upgradeBench, state *os.Root) {
+	t.Helper()
+	if err := release.NoteRetirement(state, release.Release{ByBackup: true}, b.keys); err != nil {
+		t.Fatal(err)
+	}
+}
