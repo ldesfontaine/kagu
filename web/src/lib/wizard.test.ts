@@ -8,6 +8,7 @@ import {
   isSummary,
   moveTo,
   previousPosition,
+  refusedStep,
   startPosition,
   stepMark,
   summaryPosition,
@@ -86,4 +87,11 @@ test("une étape est faite avant la plus avancée atteinte, courante, ou à veni
 test("la position la plus avancée ne recule pas sur un Précédent", () => {
   expect(furthestReached(3, 1)).toBe(3);
   expect(furthestReached(1, 2)).toBe(2);
+});
+
+test("un refus du serveur ramène à l'étape qui déclare sa clé, sinon il reste au récapitulatif", () => {
+  const refusals = [["firewall.url_invalid"], [], ["firewall.key_invalid", "firewall.secret_invalid"]];
+  expect(refusedStep(refusals, "firewall.secret_invalid")).toBe(2);
+  expect(refusedStep(refusals, "firewall.url_invalid")).toBe(0);
+  expect(refusedStep(refusals, "firewall.unreachable")).toBeNull();
 });

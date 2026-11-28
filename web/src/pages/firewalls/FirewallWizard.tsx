@@ -18,7 +18,7 @@ import { useForm } from "../../hooks/useForm";
 import { useT, type Translate } from "../../i18n/context";
 import { credentialText, hintText } from "../../lib/credential";
 import { displayPin } from "../../lib/fingerprint";
-import { isCredential, isHTTPSAddress } from "../../lib/firewallForm";
+import { isHTTPSAddress } from "../../lib/firewallForm";
 import { isFormModified } from "../../lib/modal";
 import { opnsenseDhcpPrivileges, opnsenseLink, opnsenseReadPrivileges, opnsenseUsersPath } from "../../lib/opnsense";
 
@@ -44,7 +44,8 @@ function formOf(firewall: FirewallDetail): FirewallFormValues {
 // préparation d'OPNsense, clé et secret, certificat) et le récapitulatif. Le
 // serveur relève lui-même le certificat de l'adresse (« Tester l'accès », puis
 // l'empreinte à confirmer) et interroge l'API avec la paire de clés avant de
-// rien garder ; un refus se dit sur le récapitulatif.
+// rien garder ; un refus se dit sur le récapitulatif, sauf celui de la clé ou
+// du secret, qui ramène à leur étape.
 export function FirewallWizard() {
   const t = useT();
   const navigate = useNavigate();
@@ -216,12 +217,9 @@ function stepsOf(
           </Field>
         </>
       ),
-      validate: () => {
-        if (!isCredential(values.apiKey.trim())) {
-          return "firewall.key_invalid";
-        }
-        return isCredential(values.apiSecret) ? null : "firewall.secret_invalid";
-      },
+      // Le serveur seul juge la forme de la clé et du secret : son refus
+      // ramène ici.
+      refusals: ["firewall.key_invalid", "firewall.secret_invalid"],
       summary: () => [
         { label: t("firewall.key_label"), value: credentialText(t, values.apiKey), mono: true },
         { label: t("firewall.secret_label"), value: t("firewall.secret_hidden") },

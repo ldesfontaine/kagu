@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 
-import type { ApiError } from "../api/client";
+import { ApiError, errorKey } from "../api/client";
 import { useT } from "../i18n/context";
 import {
   canJumpFromBar,
@@ -10,6 +10,7 @@ import {
   isSummary,
   moveTo,
   previousPosition,
+  refusedStep,
   startPosition,
   stepMark,
   summaryPosition,
@@ -42,6 +43,9 @@ export interface WizardStep {
   blocked?: () => boolean;
   // Sans objet pour un assistant d'un seul écran : il n'a pas de récapitulatif.
   summary?: () => SummaryLine[];
+  // Les clés des refus du serveur qui portent sur les champs de l'étape :
+  // l'écriture finale refusée pour l'une d'elles ramène ici.
+  refusals?: readonly string[];
 }
 
 interface WizardProps {
@@ -115,7 +119,8 @@ function OneScreen({ steps, onSubmit, submitLabel, submitIcon, busy, error, erro
 // L'assistant pas à pas : une étape à l'écran, Précédent et Suivant, puis le
 // récapitulatif et l'action finale. Entrée dans un champ vaut Suivant ;
 // seule l'action du récapitulatif écrit. L'erreur du serveur (error) se dit
-// sur le récapitulatif.
+// sur le récapitulatif, sauf celle qu'une étape déclare (refusals) : elle
+// ramène à cette étape et s'y dit, sous ses champs.
 // L'assistant est le contenu d'une fenêtre (Modal), qui fait le cadre :
 // « Annuler » est celui de la fenêtre, qui demande avant d'abandonner une
 // saisie.
@@ -124,7 +129,8 @@ function SteppedWizard({ steps, mode, onSubmit, submitLabel, submitIcon, busy, e
   const stepCount = steps.length;
   const [position, setPosition] = useState(() => startPosition(mode, steps.map((step) => step.id), startAt));
   const [reached, setReached] = useState(() => (mode === "edit" ? summaryPosition(stepCount) : position));
-  const [stepError, setStepError] = useState<string | null>(null);
+  const [stepError, setStepError] = useState<ApiError | string | null>(null);
+  const [seenError, setSeenError] = useState<ApiError | string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const focusedPosition = useRef(position);
 
@@ -137,6 +143,17 @@ function SteppedWizard({ steps, mode, onSubmit, submitLabel, submitIcon, busy, e
     focusedPosition.current = position;
     title.current?.focus();
   }, [position]);
+
+  // Un refus neuf du serveur, déclaré par une étape, y ramène : ajusté pendant
+  // le rendu, sans passer par le récapitulatif.
+  const refusedAt = error instanceof ApiError ? refusedStep(steps.map((step) => step.refusals ?? []), errorKey(error)) : null;
+  if (error !== seenError) {
+    setSeenError(error);
+    if (refusedAt !== null) {
+      setPosition(refusedAt);
+      setStepError(error);
+    }
+  }
 
   const validate = (index: number) => steps[index]?.validate?.() ?? null;
 
@@ -157,7 +174,7 @@ function SteppedWizard({ steps, mode, onSubmit, submitLabel, submitIcon, busy, e
   };
 
   const onSummary = isSummary(position, stepCount);
-  const shownError = onSummary ? error : stepError;
+  const shownError = onSummary ? (refusedAt === null ? error : null) : stepError;
   const titles = [...steps.map((step) => step.title), t("wizard.summary")];
   const forwardLabel = reached >= summaryPosition(stepCount) ? t("wizard.back_to_summary") : t("wizard.next");
 

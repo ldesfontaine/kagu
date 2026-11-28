@@ -307,7 +307,9 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
     à l'autre.
   - **Récapitulatif** en dernière étape : ce qui a été saisi, étape par
     étape, chacune avec « Modifier » ; puis l'action finale (« Déclarer »,
-    « Créer »), la seule qui écrit. L'erreur du serveur s'y dit. Revenu d'un
+    « Créer »), la seule qui écrit. L'erreur du serveur s'y dit, sauf le
+    refus d'un champ qu'une étape déclare (`refusals`) : il ramène à cette
+    étape et s'y dit sous les champs. Revenu d'un
     « Modifier », Suivant devient « Revenir au récapitulatif ».
   - **En modification**, l'assistant s'ouvre sur le récapitulatif et chaque
     étape de la barre y mène ; un saut en avant valide les étapes franchies.

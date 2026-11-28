@@ -92,3 +92,11 @@ export function stepMark(index: number, position: number, reached: number): Step
 export function furthestReached(reached: number, position: number): number {
   return Math.max(reached, position);
 }
+
+// L'étape où ramène un refus de l'écriture finale : celle qui déclare sa clé
+// (le serveur juge le champ, l'étape le montre). null : le refus reste sur le
+// récapitulatif.
+export function refusedStep(refusalsByStep: readonly (readonly string[])[], key: string): number | null {
+  const index = refusalsByStep.findIndex((refusals) => refusals.includes(key));
+  return index >= 0 ? index : null;
+}
