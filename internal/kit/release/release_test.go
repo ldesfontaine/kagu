@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
 
 func TestVerifySums_ReadsTheVersionFromTheTrustedComment(t *testing.T) {
@@ -160,6 +162,21 @@ func TestParseVersion_AndCompare(t *testing.T) {
 	}
 	if (Version{1, 0, 0}).Compare(Version{0, 99, 99}) != 1 || (Version{0, 2, 0}).Compare(Version{0, 1, 9}) != 1 {
 		t.Fatal("major and minor weigh more than patch")
+	}
+}
+
+// La page de la dernière version se dérive de l'adresse des versions : pour
+// celle par défaut, c'est la page « latest » de GitHub.
+func TestLatestURL_IsTheLatestNeighbourOfTheReleasesURL(t *testing.T) {
+	for releasesURL, want := range map[string]string{
+		brand.ReleaseBaseURL:                    "https://github.com/ldesfontaine/" + brand.ID + "/releases/latest",
+		"https://versions.example.org/files/":   "https://versions.example.org/latest",
+		"https://versions.example.org:8443/dl/": "https://versions.example.org:8443/latest",
+	} {
+		got, err := LatestURL(releasesURL)
+		if err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", releasesURL, got, err, want)
+		}
 	}
 }
 
