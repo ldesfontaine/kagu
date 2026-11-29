@@ -6159,6 +6159,8 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `job.resume` | `POST /api/jobs/{id}/actions/resume` | 1 | `job.pause` | — | `heartbeat.resume` |
 | `agent.update` | `POST /api/machines/{id}/actions/update-agent` | 1 | `agent.rollback` | `agent.update` | `action.order` |
 | `agent.rollback` | `POST /api/machines/{id}/actions/rollback-agent` | 1 | `agent.update` | `agent.rollback` | `action.order` |
+| `link.declare` | `POST /api/directory/links` (corps `from_service_id`, `from_unit_id`, `to_service_id`, `to_unit_id`, `port`) | 1 | `link.remove` (avec `object_id`) | — | `link.create` |
+| `link.remove` | `DELETE /api/directory/links/{id}` (`{id}` : le lien) | 1 | `link.declare` | — | `link.delete` |
 | `right.request` | `POST /api/machines/{id}/actions/request-right` | 3 (raison `api_token.verb_right_request_reason`) | — | `right.request` (droit calculé, pas de `Right`) | `action.order` |
 | `proxmox.vm.start` | `POST /api/machines/{id}/proxmox/guests/{vmid}/actions/start` | 1 | `proxmox.vm.shutdown` | `proxmox.vm.start` | `machine.proxmox_guest` |
 | `proxmox.vm.shutdown` | `POST /api/machines/{id}/proxmox/guests/{vmid}/actions/shutdown` | 1 | `proxmox.vm.start` | `proxmox.vm.shutdown` | `machine.proxmox_guest` |
@@ -6240,7 +6242,7 @@ application/json`, corps vide compris (`requireSameOrigin`).
 **Le contrat de la réponse** (`200`, JSON ; mcp-maison s'en sert) :
 
 ```json
-{"verb": "probe.pause", "run_id": null, "state": "done", "reverse_with": "probe.resume"}
+{"verb": "probe.pause", "run_id": null, "state": "done", "object_id": null, "reverse_with": "probe.resume"}
 ```
 
 | Champ | Sens |
@@ -6248,6 +6250,7 @@ application/json`, corps vide compris (`requireSameOrigin`).
 | `verb` | Le verbe exécuté |
 | `run_id` | L'identifiant de l'ordre écrit (`action_runs`) quand le verbe en envoie un à un agent (`agent.ping`) ; `null` quand le geste se fait sur place (pause, reprise) : aucune exécution à suivre |
 | `state` | L'état du run (`agent.ping` : `sent`, puis l'agent le fait avancer, à relire par `GET /api/actions`) ; `done` quand il n'y a pas de run |
+| `object_id` | L'identifiant de l'objet que le geste a créé sur place, celui que son inverse vise (`link.declare` : le lien, à passer à `link.remove`) ; `null` sinon. Un geste qui envoie un ordre (`verb.Order`) rend un `run_id`, jamais un `object_id` |
 | `reverse_with` | L'identifiant du verbe qui défait celui-ci |
 
 Rien d'autre : ni les paramètres ni la sortie du run, qui se lisent par
@@ -6326,6 +6329,7 @@ création et modifiables ensuite :
 | `restic.backup.verify`, `restic.backup.browse` | La **source** du chemin (`{id}`) **et** la **cible** du dépôt (`TargetMachineID` de la sauvegarde) : l'ordre part à la cible, les deux doivent passer. Une sauvegarde inconnue, ou d'une autre source, ne désigne aucune cible : la source seule est jugée et la route répond `404`, rien ne part |
 | `restic.backup.run`, `restic.backup.restore` | La machine du chemin (`{id}`), la source : l'ordre lui est destiné |
 | Un verbe qui vise un **service** | La machine **du service** (`services.machine_id`), jusqu'à la portée par environnement (T11-03). Un service inconnu n'est dans aucune liste : un jeton limité est refusé |
+| `link.declare`, `link.remove` | Le service **qui dépend** : `from_service_id` du corps pour la déclaration ; pour le retrait, le service déclaré qui porte l'extrémité `from` du lien (`directory.DependentOf`), jamais l'identifiant du lien lu comme une machine. L'autre bout n'est pas jugé : un jeton déclare un lien **vers** un service hors de sa portée (le proxy du socle), jamais **depuis** lui. Un lien inconnu, ou dont aucun service déclaré ne porte la source, est refusé à un jeton limité |
 | Un verbe qui vise un **environnement**, un **projet** ou une **suite** | Aucune machine ne le porte : **refusé à tout jeton limité**, même aux seuls invités (QA-26) ; un jeton sans limite passe |
 | Un verbe qui vise un **plan** | Un plan a une machine source ; aucun verbe ne le vise encore : refusé à tout jeton limité jusqu'à `backup.plan.run` (#926) |
 | Un verbe **sans objet** (`none`, la création d'un projet) | Refusé à tout jeton limité : l'objet n'existe pas encore, aucune portée limitée ne le contient ; un jeton sans limite passe |
@@ -6339,9 +6343,10 @@ L'enregistrement refuse un verbe qui ne le dit pas, ou qui le dit des deux
 façons. Un objet lu dans le corps l'est comme le handler le lira (la dernière
 valeur d'une clé répétée, comme `encoding/json` la lit), puis le corps lui est rendu octet pour octet ; une clé qui ne
 diffère du champ que par la casse (le décodeur du handler la prendrait aussi)
-rend l'objet inconnu, donc refusé à un jeton limité. Aucun verbe du registre
-ne vise encore un service ni ne lit son objet dans le corps : `link.declare`
-et `link.remove` viennent avec T05-17 (QA-31). Le contrôle est **côté serveur**, dans
+rend l'objet inconnu, donc refusé à un jeton limité. `link.declare` lit son
+service dans le corps (`from_service_id`) ; `link.remove` le retrouve par le
+lien de son chemin (`Verb.ThroughLink`, seule la cible `service` le porte, et
+jamais un verbe à confirmer). Le contrôle est **côté serveur**, dans
 l'admission des jetons (`admitReach`, `internal/edge/server/api_tokens.go`), juste
 après le contrôle du verbe et avant le débit : un refus ne consomme rien. Une
 route d'action ajoutée plus tard est jugée sans autre code, ou n'est pas
@@ -7036,14 +7041,17 @@ stockage : plus aucun écran ne recalcule les dépendances de son côté.
 | --- | --- | --- |
 | Le suivi des conteneurs | À chaque rapport d'inventaire, les liens d'ordre des conteneurs vivants de la machine : une dépendance Compose se résout dans le même projet, un `--link` par le nom du conteneur ; ce qui ne se résout pas ne donne pas de lien. Au démarrage du serveur, de même, pour les conteneurs déjà connus | `container.OrderLinks` puis `link.Service.RecordSeen` |
 | Le suivi des conteneurs, avec `observe.env` | À chaque inventaire **complet**, les liens que l'environnement des conteneurs désigne (nature `config`, preuve `deduced`, signal `environment`) | `container.EnvironmentLinks` puis `link.Service.RecordSeen` |
-| L'opérateur | Un lien entre deux services, depuis la fiche de l'un (`POST /api/directory/links`) | `directory.DeclareLink` : il traduit l'unité en clé, le composant `link` valide et écrit |
+| L'opérateur | Un lien entre deux services, depuis la fiche de l'un (`POST /api/directory/links`, `201` et `{"id": …}`, l'identifiant du lien) | `directory.DeclareLink` : il traduit l'unité en clé, le composant `link` valide et écrit |
+| Un jeton, par `link.declare` / `link.remove` (niveau 1) | Le même geste sur la même route (« La portée d'un jeton ») | Les mêmes composants : le jeton ne change que l'auteur de l'audit |
 
 Un lien connu voit sa dernière vue avancer ; un lien qu'un rapport ne cite plus
 **reste** et vieillit : un instantané manque les liens rares. Rien n'est
 effacé tout seul. L'opérateur ne retire que ce qu'il a écrit : retirer un lien
 tiré de Compose n'aurait aucun sens, il reviendrait au rapport suivant (la
 route répond 409, `link.not_removable`, et l'écran dit de le retirer du fichier
-Compose). Les refus : doublon, lien vers soi-même, port hors de 1 à 65535,
+Compose). Un lien ne range rien : aucun des deux services ne change
+d'environnement (R-OBJ-8, R-C1-6 ; un service partagé vit dans son projet, les
+autres le montrent par le lien). Les refus : doublon, lien vers soi-même, port hors de 1 à 65535,
 service ou machine disparus, service à plusieurs unités sans l'unité nommée.
 
 **Ce que l'agent envoie : rien de plus.** `depends_on` et `--link` remontent
@@ -7056,7 +7064,7 @@ d'environnement (L5, droit `observe.env`), ni label Traefik (L7), ni connexion (
 
 | Écran | Ce qu'il lit |
 | --- | --- |
-| Fiche d'un service, carte **Liens** | `GET /api/directory/services/{id}/links` : les liens des instances du service, sortants et entrants, chacun avec le service déclaré en face (ou « Non déclaré »), sa preuve, son signal, sa fraîcheur ; puis les routes **déduites** (Confirmer, Écarter) et, sous le pli « Écartés », celles qu'on a écartées (Rétablir). « Ajouter un lien » ouvre une fenêtre à `/services/annuaire/{id}/liens/nouveau` |
+| Fiche d'un service, carte **Liens** | `GET /api/directory/services/{id}/links` : les liens des instances du service, sortants et entrants, chacun avec le service déclaré en face (ou « Non déclaré »), sa preuve, son signal, sa fraîcheur ; puis les routes **déduites** (Confirmer, Écarter) et, sous le pli « Écartés », celles qu'on a écartées (Rétablir). « Dépend de… » ouvre une fenêtre à `/services/annuaire/{id}/liens/nouveau`, qui garde les deux sens (« utilise », « est utilisé par », QA-31) |
 | Onglet Réseau d'une machine | Les arêtes de dépendance (`edges`) sont les liens stockés entre conteneurs de la machine ; l'inspecteur dit la preuve et « Ancien » |
 | Carte Réseau de la vue d'ensemble | Les liens entre **puces** (`links` de `GET /api/network`), en courbes entre les services, preuve au survol (« La carte Réseau de la vue d'ensemble ») |
 
@@ -7077,7 +7085,7 @@ formes de l'API, rien n'a été relu côté mcp-maison).
 | `edges[]` d'une dépendance gagne `link_id`, `nature`, `proof`, `stale` | idem | Afficher la preuve et « ancien » ; champs absents d'une arête publique |
 | `GET /api/network` gagne `links[]` | route d'opérateur seul | *Remplacé par R1 : voir « La carte Réseau de la vue d'ensemble »* |
 | `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut une entrée dans `apiTokenRoutes` |
-| `POST /api/directory/links`, `DELETE /api/directory/links/{id}` | opérateur seul, **aucun verbe** | Aucun geste MCP aujourd'hui ; en faire des verbes (`link.create`, `link.delete`) est une décision, le registre des verbes ne change pas |
+| `POST /api/directory/links`, `DELETE /api/directory/links/{id}` | verbes `link.declare`, `link.remove` (niveau 1, l'un inverse de l'autre, T05-17) | La réponse du verbe porte `object_id`, l'identifiant du lien, à passer au retrait ; la route de l'opérateur répond `201` `{"id": …}` au lieu de `204` |
 | `links` du détail d'un service (sondes, composants de statut) | inchangé | Rien : même nom, autre sens que la carte Liens ; l'écran l'appelle « Ce qui le lie » |
 | Audit : objet `link`, actions `link.create`, `link.delete` | `GET /api/audit` | Les connaître dans les filtres et les libellés |
 
@@ -7095,7 +7103,7 @@ chaque lecture, **jamais écrite**. C'est un repli faible (décision 4 de
 | Règle | Détail |
 | --- | --- |
 | Source | Le service qui fournit `proxy` (n'importe quelle machine). La clé est celle de **sa première unité** qui en a une |
-| Cible | Le service qui a une `public_url`, par **sa première unité**. Un service à plusieurs unités est donc visé par la première : l'opérateur qui veut une autre unité écrit le lien lui-même (`Ajouter un lien`) |
+| Cible | Le service qui a une `public_url`, par **sa première unité**. Un service à plusieurs unités est donc visé par la première : l'opérateur qui veut une autre unité écrit le lien lui-même (« Dépend de… ») |
 | Nature, preuve, signal | `route`, `deduced`, `public_url` |
 | Jamais vers soi | Un proxy qui a lui-même une adresse publique n'est pas joint par lui-même |
 | Plusieurs proxys | Une route par proxy : Kagu ne sait pas lequel route quoi, l'opérateur écarte les autres |

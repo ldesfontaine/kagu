@@ -24,36 +24,57 @@ const (
 	reachB = dockerVMID
 )
 
-// reachBench ajoute à l'hôte Proxmox une sonde, une tâche et un service par
-// machine : un verbe de sonde, de tâche ou de service se juge sur la machine
-// de l'objet, pas sur un segment du chemin.
+// reachBench ajoute à l'hôte Proxmox une sonde, une tâche, deux services et
+// un lien écrit par machine : un verbe de sonde, de tâche ou de lien se juge
+// sur la machine de l'objet, pas sur un segment du chemin.
 type reachBench struct {
 	*testServer
 	probes   map[string]string
 	jobs     map[string]string
-	services map[string]string
+	services map[string]reachServices
+}
+
+// reachServices : app dépend de db par le lien écrit ; link.declare écrit
+// l'autre sens, de db vers app.
+type reachServices struct {
+	app, db, link string
 }
 
 func newReachBench(t *testing.T) reachBench {
 	t.Helper()
-	bench := reachBench{testServer: proxmoxTokenBench(t), probes: map[string]string{}, jobs: map[string]string{}, services: map[string]string{}}
+	bench := reachBench{testServer: proxmoxTokenBench(t), probes: map[string]string{}, jobs: map[string]string{}, services: map[string]reachServices{}}
 	for _, machineID := range []string{reachA, reachB} {
+		bench.services[machineID] = bench.seedReachServices(t, machineID)
 		bench.probes[machineID] = bench.createProbeVia(t, probeRequest{Name: "sonde " + machineID, Kind: "http", Target: "https://a.fr/", MachineID: machineID}).ID
 		job, err := bench.heartbeats.Create(context.Background(), heartbeat.Definition{Name: "tâche " + machineID, MachineID: machineID, Interval: 5 * time.Minute, Grace: time.Minute})
 		if err != nil {
 			t.Fatal(err)
 		}
 		bench.jobs[machineID] = job.ID
-		service, err := bench.directory.CreateService(context.Background(), directory.ServiceDefinition{
-			MachineID: machineID, Name: "svc-" + machineID[:4], Nature: directory.NatureApplication, Origin: directory.OriginContainer,
-			Units: []directory.UnitDefinition{{Name: "app", Image: "ghost", ContainerName: "ghost-" + machineID[:4]}},
+	}
+	return bench
+}
+
+func (b reachBench) seedReachServices(t *testing.T, machineID string) reachServices {
+	t.Helper()
+	ctx := context.Background()
+	declare := func(name string) string {
+		created, err := b.directory.CreateService(ctx, directory.ServiceDefinition{
+			MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: "banc",
+			Units: []directory.UnitDefinition{{Name: name, Image: name}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		bench.services[machineID] = service.ID
+		return created.ID
 	}
-	return bench
+	services := reachServices{app: declare("app"), db: declare("db")}
+	written, err := b.directory.DeclareLink(ctx, directory.LinkDefinition{FromServiceID: services.app, ToServiceID: services.db, Port: 5432})
+	if err != nil {
+		t.Fatal(err)
+	}
+	services.link = written.ID
+	return services
 }
 
 // issueReachToken tire un jeton en écriture avec ces verbes et cette portée.
@@ -94,7 +115,11 @@ func (b reachBench) request(t *testing.T, verbID, machineID string) (method, pat
 	case verb.TargetJob:
 		id = b.jobs[machineID]
 	case verb.TargetService:
-		id = b.services[machineID]
+		if found.ThroughLink {
+			id = b.services[machineID].link
+		} else {
+			id = b.services[machineID].app
+		}
 	}
 	path = strings.ReplaceAll(pattern, "{id}", id)
 	if found.TargetsGuest() {
@@ -107,6 +132,9 @@ func (b reachBench) request(t *testing.T, verbID, machineID string) (method, pat
 	switch verbID {
 	case "proxmox.vm.snapshot_delete":
 		body = `{"snapshot":"kg-20261021-120000"}`
+	case "link.declare":
+		services := b.services[machineID]
+		body = `{"from_service_id":"` + services.db + `","to_service_id":"` + services.app + `","port":80}`
 	}
 	return method, path, body
 }
@@ -149,6 +177,7 @@ func requireInScope(t *testing.T, label string, got *httptest.ResponseRecorder) 
 var reachVerbsThatSucceed = map[string]bool{
 	"agent.ping": true, "probe.pause": true, "probe.resume": true, "job.pause": true, "job.resume": true,
 	"proxmox.vm.start": true, "proxmox.vm.shutdown": true, "proxmox.vm.snapshot": true,
+	"link.declare": true, "link.remove": true,
 }
 
 // Le verbe de niveau 2 passe sur un 202 : la demande est déposée, rien n'est
@@ -227,6 +256,10 @@ func TestReach_EveryActionRouteIsJudgedOnItsMachine(t *testing.T) {
 	}
 	if runs, err := bench.db.ListActionRuns(context.Background(), action.Query{MachineID: reachB, Limit: 10}); err != nil || len(runs) != 0 {
 		t.Errorf("runs on machine B: %v %v", runs, err)
+	}
+	// Ni lien de B écrit, ni lien de B retiré.
+	if links := serviceLinksOf(t, bench.testServer, bench.services[reachB].app).Links; len(links) != 1 || links[0].ID != bench.services[reachB].link {
+		t.Errorf("the links of machine B changed: %+v", links)
 	}
 }
 

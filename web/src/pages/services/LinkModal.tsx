@@ -10,7 +10,7 @@ import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
 import { emptyLinkForm, isLinkComplete, linkRequestOf, peerOptions, unitOptions, type LinkDirection, type LinkFormValues } from "../../lib/links";
 
-// « Ajouter un lien » : la fenêtre de la fiche d'un service, à l'adresse
+// « Dépend de… » : la fenêtre de la fiche d'un service, à l'adresse
 // /services/annuaire/:id/liens/nouveau. Une seule étape : le sens, le
 // service en face, et les unités et le port seulement quand ils servent.
 export function LinkModal() {

@@ -85,7 +85,7 @@ func TestAPI_ServiceLinks_TheOperatorAddsAndRemovesHisOwnAndNeverAToolOne(t *tes
 
 	// Le proxy (sur la machine Kagu) utilise l'application (sur l'autre) : un lien entre machines.
 	created := callAPI(server.Server, http.MethodPost, "/api/directory/links", linkRequest{FromServiceID: proxy, ToServiceID: app, Port: 8080})
-	if created.Code != http.StatusNoContent {
+	if created.Code != http.StatusCreated {
 		t.Fatalf("création : %d %s", created.Code, created.Body.String())
 	}
 	proxyLinks := serviceLinksOf(t, server, proxy)
@@ -156,7 +156,7 @@ func TestAPI_ServiceLinks_AServiceWithSeveralUnitsNeedsTheUnit(t *testing.T) {
 		t.Fatalf("sans unité : %d %s", got.Code, got.Body.String())
 	}
 	got = callAPI(server.Server, http.MethodPost, "/api/directory/links", linkRequest{FromServiceID: proxy, ToServiceID: cloud.ID, ToUnitID: cloud.Units[0].ID})
-	if got.Code != http.StatusNoContent {
+	if got.Code != http.StatusCreated {
 		t.Fatalf("avec l'unité : %d %s", got.Code, got.Body.String())
 	}
 	got = callAPI(server.Server, http.MethodPost, "/api/directory/links", linkRequest{FromServiceID: proxy, ToServiceID: cloud.ID, ToUnitID: "unit_0000000000000000"})

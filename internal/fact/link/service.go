@@ -140,6 +140,11 @@ func (s *Service) Restore(ctx context.Context, id string) error {
 	return nil
 }
 
+// Get rend un lien écrit en base ; ErrNotFound s'il n'existe pas.
+func (s *Service) Get(ctx context.Context, id string) (Link, error) {
+	return s.store.GetLink(ctx, id)
+}
+
 // Remove retire un lien que l'opérateur a écrit. Un lien tiré d'une
 // configuration d'outil se refuse : il reviendrait au rapport suivant.
 func (s *Service) Remove(ctx context.Context, id string) error {

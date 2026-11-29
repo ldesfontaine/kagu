@@ -136,14 +136,20 @@ func (s *Server) createLink(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	_, err := s.directory.DeclareLink(r.Context(), directory.LinkDefinition{
+	created, err := s.directory.DeclareLink(r.Context(), directory.LinkDefinition{
 		FromServiceID: request.FromServiceID, FromUnitID: request.FromUnitID,
 		ToServiceID: request.ToServiceID, ToUnitID: request.ToUnitID, Port: request.Port,
 	})
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	s.writeAPI(w, http.StatusCreated, linkCreatedJSON{ID: created.ID})
+}
+
+// linkCreatedJSON : l'identifiant du lien écrit, celui que son retrait vise
+// (DELETE /api/directory/links/{id}, link.remove).
+type linkCreatedJSON struct {
+	ID string `json:"id"`
 }
 
 // Les trois gestes sur un lien déduit. Chacun répond 204 ; un lien qui n'est

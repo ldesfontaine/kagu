@@ -340,9 +340,8 @@ func TestR_A4_14_NoTokenVerbReachesAServiceOfSocleOrThatProvidesProxyOrSSO(t *te
 // R-GESTE-6 : le socle se juge sur le service visé, à chaque requête, et pour
 // tout verbe de service. Une demande déposée sur un service ordinaire, que
 // l'opérateur range ensuite dans le socle, devient caduque à la confirmation ;
-// un autre verbe de service (link.declare, de T05-17) est refusé aussi.
+// un autre verbe de service (link.declare) est refusé aussi.
 func TestR_GESTE_6_SocleIsOutOfEveryToken(t *testing.T) {
-	useRegistry(t, registryWith(t, verb.Default, linkDeclare))
 	b := newDeclareBench(t)
 	reply := requireRequest(t, "image", b.update(b.bearer, b.blog, bodyOf(t, b.redefinitions()["another repository"])))
 
@@ -358,7 +357,7 @@ func TestR_GESTE_6_SocleIsOutOfEveryToken(t *testing.T) {
 		t.Fatalf("a lapsed request replayed: %+v", now.Units[0])
 	}
 
-	linker, _ := b.issueWriteToken(t, "liens", linkDeclare.ID)
+	linker, _ := b.issueWriteToken(t, "liens", "link.declare")
 	body := `{"from_service_id":"` + b.proxy + `","to_service_id":"` + b.sso + `","port":443}`
 	requireProtected(t, "link from the proxy", callBearerBody(b.Server, http.MethodPost, "/api/directory/links", linker, body))
 }

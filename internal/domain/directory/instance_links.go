@@ -22,6 +22,7 @@ var (
 type Linker interface {
 	Declare(ctx context.Context, definition link.Definition) (link.Link, error)
 	Remove(ctx context.Context, id string) error
+	Get(ctx context.Context, id string) (link.Link, error)
 	List(ctx context.Context, machineID string) ([]link.Link, error)
 	ConfirmRoute(ctx context.Context, definition link.Definition) (link.Link, error)
 	DismissRoute(ctx context.Context, definition link.Definition) (link.Link, error)
@@ -142,6 +143,32 @@ func (d *Directory) RemoveLink(ctx context.Context, id string) error {
 		return errNoLinker
 	}
 	return d.linker.Remove(ctx, id)
+}
+
+// DependentOf rend le service qui dépend dans un lien écrit : celui qui porte
+// son extrémité from. Un lien relie des instances, pas des services : le
+// service se retrouve par la machine et la clé de l'instance. ErrNotFound
+// pour un lien inconnu, ou dont aucun service déclaré ne porte la source.
+func (d *Directory) DependentOf(ctx context.Context, linkID string) (Service, error) {
+	if d.linker == nil {
+		return Service{}, errNoLinker
+	}
+	found, err := d.linker.Get(ctx, linkID)
+	if errors.Is(err, link.ErrNotFound) {
+		return Service{}, ErrNotFound
+	}
+	if err != nil {
+		return Service{}, err
+	}
+	declared, err := d.store.ListDeclaredServices(ctx, Filter{})
+	if err != nil {
+		return Service{}, err
+	}
+	end := indexLinkEnds(declared).of(found.From)
+	if end.ServiceID == "" {
+		return Service{}, ErrNotFound
+	}
+	return d.store.GetDeclaredService(ctx, end.ServiceID)
 }
 
 // RunsInContainers rend la machine du service et dit s'il tourne dans des

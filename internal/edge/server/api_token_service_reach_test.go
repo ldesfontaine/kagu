@@ -12,30 +12,18 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 )
 
-// linkDeclare est link.declare tel que T05-17 l'inscrira (QA-31) : le service
-// qui dépend, nommé par le champ from_service_id du corps. T05-11 ne pose que
-// la cible ; le verbe n'existe ici que le temps du test.
-var linkDeclare = verb.Verb{
-	ID: "link.declare", Route: "POST /api/directory/links", Params: []string{},
-	Body:   []string{"from_service_id", "from_unit_id", "to_service_id", "to_unit_id", "port"},
-	Target: verb.TargetService, TargetField: "from_service_id",
-	Label: "api_token.verb_agent_ping", Summary: "api_token.verb_agent_ping_text", Reverse: "link.remove",
-	Level: 1, Token: true, Audit: audit.LinkCreate,
-}
-
 // R-A4-5 : un verbe qui vise un service se juge sur ce service, ici par sa
 // machine (QA-26, jusqu'à la portée par environnement de T11-03). Le service
 // est lu dans le corps, puis le corps est rendu tel quel au handler : ce qui
 // est jugé est ce qui est fait. L'autre bout du lien, sur une machine hors de
 // la portée, n'entre pas dans le jugement.
 func TestR_A4_5_AVerbOnAServiceIsJudgedOnTheServiceNotOnAMachineInTheBody(t *testing.T) {
-	useRegistry(t, registryWith(t, verb.Default, linkDeclare))
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	server.seedContainers(t)
 	app, _, proxy := server.seedLinkedServices(t)
 	bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{linkDeclare.ID},
+		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"link.declare"},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {

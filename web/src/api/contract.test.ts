@@ -17,7 +17,7 @@ import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability,
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
 import type { AppliesResponse, Apply } from "./manifest";
 import type { MCPCheck } from "./mcpCheck";
-import type { LinkEnd, ServiceLinksResponse } from "./links";
+import type { LinkCreated, LinkEnd, ServiceLinksResponse } from "./links";
 import type { MapBox, MapEntry, MapFirewall, MapLane, MapLink, MapService, MapTunnel, MapZone, NetworkMap, NetworkResponse } from "./network";
 import type { ProbeResponse, ProbesResponse } from "./probes";
 import type { BackupGrant, ProxmoxCluster, ProxmoxHost, ProxmoxMember, ProxmoxSummary } from "./proxmox";
@@ -1386,6 +1386,7 @@ const contract: Record<string, Shape<unknown>> = {
   "ssh_keys.golden.json": shape<SSHMatrixResponse>("SSHMatrixResponse", { machines: sshReport }),
   "ssh_keys_machine.golden.json": sshReport,
   "service_links.golden.json": serviceLinks,
+  "link_created.golden.json": shape<LinkCreated>("LinkCreated", { id: value }),
   "systemd_units_machine.golden.json": systemdReport,
   "proposal_systemd_unit.golden.json": proposal,
   "settings_ai_agent.golden.json": mcpCheck,

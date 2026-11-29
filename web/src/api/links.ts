@@ -85,7 +85,12 @@ export function useServiceLinks(serviceID: string): Resource<ServiceLinksRespons
   return useResource<ServiceLinksResponse>(() => `/api/directory/services/${segment(serviceID)}/links`);
 }
 
-export async function createLink(body: LinkRequest): Promise<void> {
+// L'identifiant du lien écrit : celui que son retrait vise.
+export interface LinkCreated {
+  id: string;
+}
+
+export async function createLink(body: LinkRequest): Promise<LinkCreated> {
   return api.send(route("POST /api/directory/links"), body);
 }
 

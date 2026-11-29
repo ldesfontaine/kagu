@@ -31,7 +31,7 @@ export function ServiceLinks({ serviceID }: { serviceID: string }) {
   const links = useServiceLinks(serviceID);
   const add = (
     <Button small variant="ghost" icon="plus" to={`/services/annuaire/${serviceID}/liens/nouveau`}>
-      {t("link.add")}
+      {t("link.depends_on")}
     </Button>
   );
   return (

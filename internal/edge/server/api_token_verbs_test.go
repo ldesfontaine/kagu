@@ -267,10 +267,18 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 	}
 }
 
-// Seuls les POST d'action sont des verbes que le jeton exécute. Une
-// suppression n'est un verbe qu'au-dessus du niveau 1 : le jeton ne la fait
-// jamais. Un verbe borné (service.declare) écrit une déclaration par POST et
-// PUT : ce qui ne se défait pas y passe en demande, requête par requête.
+// levelOneWrites sont les verbes de niveau 1 qui écrivent un objet au lieu
+// d'agir sur lui, chacun avec sa raison.
+var levelOneWrites = map[string]string{
+	"link.declare": "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
+	"link.remove":  "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
+}
+
+// Seuls les POST d'action sont des verbes que le jeton exécute, hors les
+// écritures déclarées de levelOneWrites. Une autre suppression n'est un verbe
+// qu'au-dessus du niveau 1 : le jeton ne la fait jamais. Un verbe borné
+// (service.declare) écrit une déclaration par POST et PUT : ce qui ne se
+// défait pas y passe en demande, requête par requête.
 func TestVerbs_RegistryHoldsOnlyActionPostsOrVerbsToConfirm(t *testing.T) {
 	for _, v := range verb.Default.All() {
 		method, pattern, _ := strings.Cut(v.Route, " ")
@@ -281,6 +289,9 @@ func TestVerbs_RegistryHoldsOnlyActionPostsOrVerbsToConfirm(t *testing.T) {
 			if method == http.MethodGet {
 				t.Errorf("%s: a read cannot ask for a confirmation", v.ID)
 			}
+			continue
+		}
+		if _, declared := levelOneWrites[v.ID]; declared {
 			continue
 		}
 		if method != http.MethodPost || !strings.Contains(pattern, "/actions/") {

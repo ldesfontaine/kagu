@@ -230,7 +230,8 @@ func (s *Server) refuseOutOfScope(w http.ResponseWriter, r *http.Request, token 
 }
 
 // machinesTargeted rend les machines qui recevront un ordre du verbe : celle
-// du chemin, celle d'une sonde, d'une tâche ou d'un service, ou, pour un dépôt
+// du chemin, celle d'une sonde, d'une tâche ou d'un service (pour un lien, le
+// service qui dépend), ou, pour un dépôt
 // restic, la source puis la cible. Une machine vide veut dire objet inconnu,
 // ou tâche sans machine. Une sauvegarde inconnue ou d'une autre source ne
 // désigne aucune cible : la route répondra 404, rien ne part.
@@ -250,7 +251,7 @@ func (s *Server) machinesTargeted(r *http.Request, offered verb.Verb) ([]string,
 		}
 		return []string{found.MachineID}, err
 	case verb.TargetService:
-		found, err := s.reader.GetDeclaredService(r.Context(), id)
+		found, err := s.serviceTargeted(r.Context(), offered, id)
 		if errors.Is(err, directory.ErrNotFound) {
 			return []string{""}, nil
 		}
@@ -264,6 +265,17 @@ func (s *Server) machinesTargeted(r *http.Request, offered verb.Verb) ([]string,
 	default:
 		return []string{id}, nil
 	}
+}
+
+// serviceTargeted rend le service que le verbe vise : celui de l'identifiant,
+// ou, quand l'identifiant nomme un lien (link.remove), le service qui en
+// dépend, celui de son extrémité from. Jamais l'autre bout : un jeton défait
+// le lien d'un service de sa portée vers un service partagé hors d'elle.
+func (s *Server) serviceTargeted(ctx context.Context, offered verb.Verb, id string) (directory.Service, error) {
+	if offered.ThroughLink {
+		return s.directory.DependentOf(ctx, id)
+	}
+	return s.reader.GetDeclaredService(ctx, id)
 }
 
 // objectOf rend l'identifiant de l'objet que le verbe vise : le segment {id},
@@ -321,12 +333,14 @@ func onBehalfOf(r *http.Request) string {
 // verbReplyJSON est ce que mcp-maison lit après une action : le contrat est
 // dans 22-fonctionnement.md. RunID est l'ordre envoyé à un agent quand le
 // verbe en écrit un (agent.ping), nul quand le geste est fait sur place
-// (pause, reprise) ; State « done » dans ce cas. ReverseWith est le verbe
-// qui défait celui-ci.
+// (pause, reprise) ; State « done » dans ce cas. ObjectID est l'objet que le
+// geste a créé sur place (link.declare : le lien), celui que son inverse
+// vise ; nul sinon. ReverseWith est le verbe qui défait celui-ci.
 type verbReplyJSON struct {
 	Verb        string  `json:"verb"`
 	RunID       *string `json:"run_id"`
 	State       string  `json:"state"`
+	ObjectID    *string `json:"object_id"`
 	ReverseWith string  `json:"reverse_with"`
 }
 
@@ -346,17 +360,20 @@ func (s *Server) shapeVerbReply(verbID string, next http.HandlerFunc) http.Handl
 			captured.replayTo(w)
 			return
 		}
-		reply := verbReplyJSON{Verb: verbID, State: "done"}
-		found, _ := verb.Default.Lookup(verbID)
-		reply.ReverseWith = found.Reverse
-		// Seul un verbe qui envoie un ordre répond un run : la réponse d'une
-		// déclaration porte aussi un id, celui du service.
-		var run struct {
+		offered, _ := verb.Default.Lookup(verbID)
+		reply := verbReplyJSON{Verb: verbID, State: "done", ReverseWith: offered.Reverse}
+		// L'identifiant rendu par la route est un run quand le geste envoie un
+		// ordre, l'objet créé sinon.
+		var written struct {
 			ID    string `json:"id"`
 			State string `json:"state"`
 		}
-		if found.Order != "" && json.Unmarshal(captured.body.Bytes(), &run) == nil && run.ID != "" {
-			reply.RunID, reply.State = &run.ID, run.State
+		if json.Unmarshal(captured.body.Bytes(), &written) == nil && written.ID != "" {
+			if offered.Order != "" {
+				reply.RunID, reply.State = &written.ID, written.State
+			} else {
+				reply.ObjectID = &written.ID
+			}
 		}
 		s.writeAPI(w, http.StatusOK, reply)
 	}
