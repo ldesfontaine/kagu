@@ -1,8 +1,6 @@
 package directory
 
 import (
-	"strings"
-
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
@@ -35,7 +33,7 @@ func CategoryOfImage(image string) (Category, bool) {
 	if err != nil {
 		return "", false
 	}
-	facts, known := shape.FactsOfImage(strings.TrimPrefix(reference.Repository, "library/"))
+	facts, known := shape.FactsOfImage(reference)
 	return Category(facts.Category), known
 }
 

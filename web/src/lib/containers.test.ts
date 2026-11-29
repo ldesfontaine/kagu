@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Container, Transition } from "../api/containers";
 import type { Translate } from "../i18n/context";
-import { containerNeedsAttention, displayedState, filterContainers, lastStateText, findingText, formatBinding, formatBindings, formatPublishedPorts, imageBase, matchesFilter, nodeSubtitle, nodeTone, containerIcon, containerPill, containersByService, transitionPassage } from "./containers";
+import { containerNeedsAttention, displayedState, filterContainers, lastStateText, findingText, formatBinding, formatBindings, formatPublishedPorts, matchesFilter, nodeSubtitle, nodeTone, containerIcon, containerPill, containersByService, transitionPassage } from "./containers";
 
 const t: Translate = (key, ...args) => [key, ...args].join(":");
 
@@ -113,11 +113,10 @@ test("containersByService groupe les conteneurs sous leur service déclaré, dan
   expect(grouped.get("svc_b")?.map((candidate) => candidate.id)).toEqual(["c3"]);
 });
 
-test("imageBase lit le nom de l'image, containerIcon le champ rendu", () => {
-  expect(imageBase("nextcloud:29.0.4")).toBe("nextcloud");
-  expect(imageBase("ghcr.io/lib/postgres:16.4")).toBe("postgres");
-  expect(imageBase("redis@sha256:abc")).toBe("redis");
-  expect(imageBase("localhost:5000/app")).toBe("app");
+test("nodeSubtitle et containerIcon lisent les champs rendus par le serveur", () => {
+  expect(nodeSubtitle({ image: "ghcr.io/lib/postgres:16.4", image_short_name: "postgres", ports: [] })).toBe("postgres");
+  // Une image que le serveur ne sait pas lire se montre telle quelle.
+  expect(nodeSubtitle({ image: "Postgres:16", image_short_name: "", ports: [] })).toBe("Postgres:16");
   expect(containerIcon({ image_is_database: true })).toBe("database");
   expect(containerIcon({ image_is_database: false })).toBe("box");
 });
@@ -128,7 +127,7 @@ test("nodeSubtitle et formatBinding écrivent les ports avec leur interface", ()
     { ip: "::", host_port: 18081, container_port: 80, protocol: "tcp" },
     { ip: "127.0.0.1", host_port: 15432, container_port: 5432, protocol: "tcp" },
   ];
-  expect(nodeSubtitle({ image: "alpine:3.20", ports })).toBe("alpine · :18081 · 127.0.0.1:15432");
+  expect(nodeSubtitle({ image: "alpine:3.20", image_short_name: "alpine", ports })).toBe("alpine · :18081 · 127.0.0.1:15432");
   expect(formatBinding(ports[0]!)).toBe("0.0.0.0:18081 → 80/tcp");
   expect(formatBinding(ports[2]!)).toBe("127.0.0.1:15432 → 5432/tcp");
   expect(formatBindings(ports)).toEqual(["0.0.0.0:18081 → 80/tcp", "127.0.0.1:15432 → 5432/tcp"]);

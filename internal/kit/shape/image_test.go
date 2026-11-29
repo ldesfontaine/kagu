@@ -3,7 +3,18 @@ package shape
 import (
 	"slices"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/kit/registry"
 )
+
+func mustParse(t *testing.T, image string) registry.Reference {
+	t.Helper()
+	reference, err := registry.Parse(image)
+	if err != nil {
+		t.Fatalf("Parse(%q) : %v", image, err)
+	}
+	return reference
+}
 
 // R-SAUV-6 : l'export des bases que la sauvegarde prend vient de la table
 // unique ; redis est une base sans rien à exporter, voulu.
@@ -29,7 +40,7 @@ func TestR_SAUV_6_TheExportedEngineComesFromTheOneImageTable(t *testing.T) {
 		{"traefik", CategoryWeb, ""},
 	}
 	for _, c := range cases {
-		facts, known := FactsOfImage(c.repository)
+		facts, known := FactsOfImage(mustParse(t, c.repository))
 		if !known || facts.Category != c.category || facts.Engine != c.engine {
 			t.Errorf("FactsOfImage(%q) = %+v, %v ; attendu {%s %s}, vrai", c.repository, facts, known, c.category, c.engine)
 		}
@@ -37,8 +48,8 @@ func TestR_SAUV_6_TheExportedEngineComesFromTheOneImageTable(t *testing.T) {
 }
 
 func TestFactsOfImage_RefusesAnUnknownOrLookalikeName(t *testing.T) {
-	for _, repository := range []string{"my-postgres-ui", "postgres-exporter", "server", "", "Postgres"} {
-		if facts, known := FactsOfImage(repository); known {
+	for _, repository := range []string{"my-postgres-ui", "postgres-exporter", "server", "ghcr.io/acme/server"} {
+		if facts, known := FactsOfImage(mustParse(t, repository)); known {
 			t.Errorf("FactsOfImage(%q) = %+v ; attendu inconnu", repository, facts)
 		}
 	}

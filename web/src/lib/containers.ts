@@ -130,13 +130,6 @@ export function isPublicIP(ip: string): boolean {
   return ip === "" || ip === "0.0.0.0" || ip === "::";
 }
 
-// Le nom de l'image sans registre ni étiquette : « postgres » pour
-// « ghcr.io/lib/postgres:16.4 ».
-export function imageBase(image: string): string {
-  const withoutTag = image.split("@")[0]!.replace(/:[^/]*$/, "");
-  return withoutTag.split("/").pop() ?? withoutTag;
-}
-
 // L'icône d'un nœud : une base quand le serveur dit que l'image en est une,
 // le carton pour le reste. Le proxy attend sa fonctionnalité.
 export function containerIcon(container: Pick<Container, "image_is_database">): "box" | "database" {
@@ -171,9 +164,10 @@ export function nodeTone(container: PillFacts & Pick<Container, "exposure">): To
   return needsCaution(container) ? "warn" : tone;
 }
 
-// Le sous-titre d'un nœud, en mono : l'image, puis ses ports publiés.
-export function nodeSubtitle(container: Pick<Container, "image" | "ports">): string {
-  const parts = [imageBase(container.image)];
+// Le sous-titre d'un nœud, en mono : le nom court de l'image rendu par le
+// serveur (l'image telle quelle s'il n'en a pas), puis ses ports publiés.
+export function nodeSubtitle(container: Pick<Container, "image" | "image_short_name" | "ports">): string {
+  const parts = [container.image_short_name || container.image];
   const seen = new Set<string>();
   for (const port of container.ports) {
     const label = isPublicIP(port.ip) ? `:${port.host_port}` : `${port.ip}:${port.host_port}`;

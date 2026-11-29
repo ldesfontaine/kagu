@@ -2,11 +2,10 @@ package agentwire
 
 import (
 	"errors"
-	"path"
 	"regexp"
 	"slices"
-	"strings"
 
+	imageref "github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
@@ -49,21 +48,16 @@ func IsDockerName(name string) bool {
 }
 
 // DatabaseEngine rend le moteur que l'image d'un conteneur désigne, lu dans
-// la table des images (shape), vide si rien n'est à exporter (redis est une
-// base, sans dump). Seul le nom de l'image compte (le
-// dépôt et l'étiquette de version n'y changent rien) : « docker.io/library/
-// postgres:16 » et « postgres » sont le même moteur. Une image dont le nom
-// ne finit pas par un moteur (« my-postgres-ui ») n'en est pas un.
+// la table des images (shape) par son nom court, vide si rien n'est à
+// exporter (redis est une base, sans dump). « docker.io/library/postgres:16 »
+// et « postgres » sont le même moteur ; « my-postgres-ui » n'en est pas un.
+// Une image que registry.Parse refuse (des majuscules) n'a pas de moteur.
 func DatabaseEngine(image string) string {
-	name := strings.ToLower(image)
-	if at := strings.Index(name, "@"); at >= 0 {
-		name = name[:at]
+	reference, err := imageref.Parse(image)
+	if err != nil {
+		return ""
 	}
-	name = path.Base(name)
-	if colon := strings.Index(name, ":"); colon >= 0 {
-		name = name[:colon]
-	}
-	facts, _ := shape.FactsOfImage(name)
+	facts, _ := shape.FactsOfImage(reference)
 	return facts.Engine
 }
 

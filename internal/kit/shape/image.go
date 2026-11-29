@@ -1,6 +1,6 @@
 package shape
 
-import "path"
+import "github.com/ldesfontaine/kagu/internal/kit/registry"
 
 // Les catégories qu'une image connue donne à son service ; directory.Category
 // les reprend.
@@ -30,8 +30,8 @@ type ImageFacts struct {
 }
 
 // knownImages est la seule réponse à « cette image est-elle une base, et
-// qu'en exporte-t-on ? ». Une clé est le dernier segment du dépôt
-// (« authelia/authelia » est « authelia ») ; une clé à deux segments vise un
+// qu'en exporte-t-on ? ». Une clé est le nom court de l'image
+// (registry.Reference.ShortName : « authelia/authelia » est « authelia ») ; une clé à deux segments vise un
 // dépôt dont le nom court ne dirait rien (« goauthentik/server »).
 var knownImages = map[string]ImageFacts{
 	"traefik": {Category: CategoryWeb}, "nginx": {Category: CategoryWeb}, "caddy": {Category: CategoryWeb},
@@ -62,13 +62,13 @@ var knownImages = map[string]ImageFacts{
 	"uptime-kuma": {Category: CategoryMonitoring}, "netdata": {Category: CategoryMonitoring},
 }
 
-// FactsOfImage rend ce que la table dit d'un dépôt, sans registre ni
-// étiquette (« postgres », « goauthentik/server ») : le dépôt entier d'abord,
-// puis son dernier segment ; faux si l'image est inconnue.
-func FactsOfImage(repository string) (ImageFacts, bool) {
-	if facts, known := knownImages[repository]; known {
+// FactsOfImage rend ce que la table dit d'une image lue par registry.Parse :
+// le dépôt entier d'abord (« goauthentik/server »), puis son nom court ;
+// faux si l'image est inconnue.
+func FactsOfImage(reference registry.Reference) (ImageFacts, bool) {
+	if facts, known := knownImages[reference.Repository]; known {
 		return facts, true
 	}
-	facts, known := knownImages[path.Base(repository)]
+	facts, known := knownImages[reference.ShortName()]
 	return facts, known
 }

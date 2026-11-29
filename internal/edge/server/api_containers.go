@@ -15,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/registry"
 )
 
 const (
@@ -44,6 +45,9 @@ type containerJSON struct {
 	ContainerID string `json:"container_id"`
 	Image       string `json:"image"`
 	ImageID     string `json:"image_id"`
+	// Le nom court de l'image (registry.Reference.ShortName) ; vide quand
+	// registry.Parse la refuse : l'écran montre alors l'image telle quelle.
+	ImageShortName string `json:"image_short_name"`
 	// L'image est celle d'une base de données (directory.ImageIsDatabase) :
 	// l'icône du conteneur le lit.
 	ImageIsDatabase bool `json:"image_is_database"`
@@ -487,12 +491,22 @@ func tailOf(r *http.Request) int {
 	return tail
 }
 
+// imageShortName rend le nom court de l'image, vide si registry.Parse la
+// refuse.
+func imageShortName(image string) string {
+	reference, err := registry.Parse(image)
+	if err != nil {
+		return ""
+	}
+	return reference.ShortName()
+}
+
 func containerToJSON(item container.Container, host machineView, current container.Current, checks map[string]update.Check) containerJSON {
 	converted := containerJSON{
 		ID: item.ID, MachineID: item.MachineID, MachineName: host.name, Kind: string(item.Kind),
 		Name: item.Name, Group: item.Group, ContainerID: item.ContainerID, Image: item.Image, ImageID: item.ImageID,
-		ImageIsDatabase: directory.ImageIsDatabase(item.Image),
-		ComposeService:  item.ComposeService, ComposeDir: item.ComposeDir, ComposeFile: item.ComposeFile,
+		ImageShortName: imageShortName(item.Image), ImageIsDatabase: directory.ImageIsDatabase(item.Image),
+		ComposeService: item.ComposeService, ComposeDir: item.ComposeDir, ComposeFile: item.ComposeFile,
 		UpdatePolicy: string(item.UpdatePolicy), DeclaredServiceID: item.DeclaredServiceID, ImageCheck: imageCheckToJSON(item, checks),
 		State: string(item.State), Observed: host.observed, MachineLastSeenAt: httpx.TimeOrNil(host.lastSeenAt),
 		ExitCode: item.ExitCode, OOMKilled: item.OOMKilled, Killed: item.Killed, StopRequested: item.StopRequested, Health: string(item.Health), RestartCount: item.RestartCount,

@@ -63,6 +63,9 @@ export interface Container {
   container_id: string;
   image: string;
   image_id: string;
+  // Le nom court de l'image (« postgres ») ; vide quand le serveur ne sait
+  // pas la lire : l'écran montre alors l'image telle quelle.
+  image_short_name: string;
   // L'image est celle d'une base de données : l'icône du conteneur le lit.
   image_is_database: boolean;
   // Ce que Compose dit du conteneur : de quoi lire la commande fabriquée.

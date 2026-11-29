@@ -156,6 +156,13 @@ func (r Reference) Familiar() string {
 	return strings.TrimPrefix(r.Repository, dockerLibrary)
 }
 
+// ShortName rend le nom court de l'image : le dernier segment du dépôt,
+// sans registre, « library/ » ni étiquette (« postgres » pour
+// « ghcr.io/lib/postgres:16.4 »). La table des images et l'écran le lisent.
+func (r Reference) ShortName() string {
+	return r.Repository[strings.LastIndex(r.Repository, "/")+1:]
+}
+
 // String rend l'image avec son tag, comme on la tire.
 func (r Reference) String() string {
 	if r.Tag == "" {
