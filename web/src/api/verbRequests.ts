@@ -18,8 +18,27 @@ export interface VerbRequest {
   // Les champs que le jeton a envoyés, tels que la confirmation les rejouera
   // (machine.delete : keep_history).
   body: Record<string, unknown>;
+  // Pour service.declare, ce que la confirmation changerait, classé par le
+  // serveur ; null pour un autre verbe, ou un corps qui ne se lit pas.
+  declaration: Declaration | null;
   created_at: string;
   expires_at: string;
+}
+
+// Ce qu'une déclaration demandée change, contre celle en base : redefines
+// change ce que le service exécute (l'écran le montre en tête, en rouge),
+// safe est le reste.
+export interface Declaration {
+  redefines: DeclarationField[];
+  safe: DeclarationField[];
+}
+
+// Un champ, nommé comme dans le corps (« units[web].image »), et ses deux
+// valeurs, vides quand il n'existe que d'un côté.
+export interface DeclarationField {
+  field: string;
+  before: string;
+  after: string;
 }
 
 export interface VerbRequestsResponse {

@@ -1,0 +1,151 @@
+package directory
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/registry"
+)
+
+// Field est une différence entre deux déclarations d'un service : le champ,
+// nommé comme dans le corps de l'API (« units[web].image »), et ses deux
+// valeurs, vides quand le champ n'existe que d'un côté.
+type Field struct {
+	Name   string
+	Before string
+	After  string
+}
+
+// Classify range chaque différence entre deux déclarations d'un service
+// (R-A4-13). La liste est blanche : seules sont sûres la version et
+// l'empreinte d'une image dont le dépôt ne change pas, et l'écriture d'une
+// image qui nomme le même dépôt (« nginx », « docker.io/library/nginx ») ;
+// tout le reste change ce que le service exécute, une unité ajoutée, retirée
+// ou déplacée comprise. Les noms de variables et les liens, sûrs eux aussi,
+// n'ont pas encore de champ dans la déclaration. Une création se classe
+// contre une déclaration vide : tout y est de la seconde sorte. Chaque champ
+// de ServiceDefinition et d'UnitDefinition est comparé ici ; un champ
+// ajouté sans l'être fait rougir TestClassify_EveryFieldIsJudged.
+func Classify(before, after ServiceDefinition) (safe, redefines []Field) {
+	before, after = before.Complete(), after.Complete()
+	var sorted classification
+	sorted.redefine("machine_id", before.MachineID, after.MachineID)
+	sorted.redefine("name", before.Name, after.Name)
+	sorted.redefine("title", before.Title, after.Title)
+	sorted.redefine("nature", string(before.Nature), string(after.Nature))
+	sorted.redefine("category", string(before.Category), string(after.Category))
+	sorted.redefine("origin", string(before.Origin), string(after.Origin))
+	sorted.redefine("compose_project", before.ComposeProject, after.ComposeProject)
+	sorted.redefine("public_url", before.PublicURL, after.PublicURL)
+	sorted.redefine("provides", providedNames(before.Provides), providedNames(after.Provides))
+	sorted.redefine("environment_id", before.EnvironmentID, after.EnvironmentID)
+	sorted.units(before.Units, after.Units)
+	return sorted.safe, sorted.redefines
+}
+
+// classification accumule les différences, dans l'ordre du corps de l'API.
+type classification struct {
+	safe      []Field
+	redefines []Field
+}
+
+func (c *classification) redefine(name, before, after string) {
+	if before != after {
+		c.redefines = append(c.redefines, Field{Name: name, Before: before, After: after})
+	}
+}
+
+func (c *classification) keep(name, before, after string) {
+	if before != after {
+		c.safe = append(c.safe, Field{Name: name, Before: before, After: after})
+	}
+}
+
+// units apparie les unités par identifiant : c'est ce que l'édition garde
+// (keptUnits). Une unité sans identifiant, ou d'un identifiant inconnu, est
+// ajoutée.
+func (c *classification) units(before, after []UnitDefinition) {
+	beforeByID := make(map[string]UnitDefinition, len(before))
+	for _, unit := range before {
+		beforeByID[unit.ID] = unit
+	}
+	var keptBefore, keptAfter []string
+	for _, unit := range after {
+		previous, kept := beforeByID[unit.ID]
+		if unit.ID == "" || !kept {
+			c.redefine("units["+unit.Name+"]", "", unitSummary(unit))
+			continue
+		}
+		keptAfter = append(keptAfter, unit.ID)
+		c.unit(previous, unit)
+	}
+	for _, unit := range before {
+		if !slices.ContainsFunc(after, func(candidate UnitDefinition) bool { return candidate.ID == unit.ID }) {
+			c.redefine("units["+unit.Name+"]", unitSummary(unit), "")
+			continue
+		}
+		keptBefore = append(keptBefore, unit.ID)
+	}
+	// La position d'une unité est stockée : l'ordre compte.
+	if !slices.Equal(keptBefore, keptAfter) {
+		c.redefine("units", unitNames(keptBefore, before), unitNames(keptAfter, after))
+	}
+}
+
+// unit classe une unité gardée. La version et l'empreinte ne sont sûres que
+// pour une image dont le registre et le dépôt restent, jugés par
+// registry.Parse : une unité binaire n'a pas d'image, une autre version de
+// son binaire change ce qui s'exécute.
+func (c *classification) unit(before, after UnitDefinition) {
+	prefix := "units[" + after.Name + "]."
+	c.redefine(prefix+"name", before.Name, after.Name)
+	c.redefine(prefix+"kind", string(before.Kind), string(after.Kind))
+	declared, err := registry.Parse(before.Image)
+	sameImage := err == nil && before.Kind == UnitContainer && after.Kind == UnitContainer && sameRepository(after.Image, declared)
+	if sameImage {
+		c.keep(prefix+"image", before.Image, after.Image)
+		c.keep(prefix+"version", before.Version, after.Version)
+		c.keep(prefix+"digest", before.Digest, after.Digest)
+	} else {
+		c.redefine(prefix+"image", before.Image, after.Image)
+		c.redefine(prefix+"version", before.Version, after.Version)
+		c.redefine(prefix+"digest", before.Digest, after.Digest)
+	}
+	c.redefine(prefix+"container_name", before.ContainerName, after.ContainerName)
+	c.redefine(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
+	c.redefine(prefix+"ports", strings.Join(before.Ports, ", "), strings.Join(after.Ports, ", "))
+	c.redefine(prefix+"data_path", before.DataPath, after.DataPath)
+	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
+}
+
+// unitSummary dit une unité ajoutée ou retirée en une valeur : son image et
+// sa version, ou son unité systemd.
+func unitSummary(unit UnitDefinition) string {
+	if unit.Kind == UnitBinary {
+		return unit.SystemdUnit
+	}
+	if unit.Version == "" {
+		return unit.Image
+	}
+	return unit.Image + ":" + unit.Version
+}
+
+func unitNames(ids []string, units []UnitDefinition) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		index := slices.IndexFunc(units, func(unit UnitDefinition) bool { return unit.ID == id })
+		names = append(names, units[index].Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// providedNames dit les fournitures triées : seul l'ensemble compte, et une
+// valeur inconnue s'y voit aussi.
+func providedNames(provided []Capability) string {
+	names := make([]string, 0, len(provided))
+	for _, capability := range provided {
+		names = append(names, string(capability))
+	}
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), ", ")
+}

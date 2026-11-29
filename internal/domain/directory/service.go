@@ -136,10 +136,7 @@ func (d *Directory) changed() {
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
 	definition = definition.Complete()
-	if err := CheckServiceName(definition.Name, ""); err != nil {
-		return Service{}, err
-	}
-	if err := definition.Validate(); err != nil {
+	if err := CheckDeclaration(definition, ""); err != nil {
 		return Service{}, err
 	}
 	id, err := NewID(ServicePrefix)
@@ -159,7 +156,7 @@ func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinit
 		return Service{}, err
 	}
 	d.logger.Info("declared service created", "service_id", id, "name", created.Name, "machine_id", created.MachineID)
-	d.auditor.Record(ctx, serviceEvent(audit.ServiceCreate, created))
+	d.auditor.Record(ctx, declarationEvent(audit.ServiceCreate, created, ServiceDefinition{}))
 	d.settle(ctx, created.MachineID)
 	d.changed()
 	return d.store.GetDeclaredService(ctx, id)
@@ -174,10 +171,7 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 		return Service{}, err
 	}
 	definition = definition.Complete()
-	if err := CheckServiceName(definition.Name, before.Name); err != nil {
-		return Service{}, err
-	}
-	if err := definition.Validate(); err != nil {
+	if err := CheckDeclaration(definition, before.Name); err != nil {
 		return Service{}, err
 	}
 	units, err := keptUnits(id, definition, before.Units)
@@ -192,10 +186,21 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 		return Service{}, err
 	}
 	d.logger.Info("declared service updated", "service_id", id, "name", updated.Name, "machine_id", updated.MachineID)
-	d.auditor.Record(ctx, serviceEvent(audit.ServiceUpdate, updated))
+	d.auditor.Record(ctx, declarationEvent(audit.ServiceUpdate, updated, before.Definition()))
 	d.settle(ctx, before.MachineID, updated.MachineID)
 	d.changed()
 	return d.store.GetDeclaredService(ctx, id)
+}
+
+// CheckDeclaration juge une déclaration complétée comme la création et
+// l'édition la jugent : le nom saisi (before est celui d'avant, vide à la
+// création), puis la définition. Rien n'est lu en base : l'environnement et
+// les noms pris se jugent à l'écriture.
+func CheckDeclaration(definition ServiceDefinition, before string) error {
+	if err := CheckServiceName(definition.Name, before); err != nil {
+		return err
+	}
+	return definition.Validate()
 }
 
 // settle rattache de nouveau les conteneurs des machines dites, une fois

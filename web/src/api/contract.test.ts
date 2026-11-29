@@ -25,7 +25,7 @@ import type { SSHMatrixResponse, SSHReport } from "./sshkeys";
 import type { SystemdReport } from "./systemd";
 import type { Current, HistoryResponse, ResourcesResponse } from "./resources";
 import type { Session } from "./session";
-import type { VerbRequest, VerbRequestsResponse } from "./verbRequests";
+import type { Declaration, DeclarationField, VerbRequest, VerbRequestsResponse } from "./verbRequests";
 import type { Incident, IncidentsResponse, PublicStatus, StatusComponent, StatusComponentsResponse } from "./status";
 import type { Step } from "../lib/steps";
 
@@ -107,6 +107,7 @@ const lifecycle = shape<NonNullable<Machine["lifecycle"]>>("Lifecycle", {
 });
 
 const capability = shape<Capability>("Capability", { name: value, paths: value });
+const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value });
 const reportedCapability = shape<ReportedCapability>("ReportedCapability", { name: value, paths: value, unavailable: value, until: value });
 const refusalFix = shape<RefusalFix>("RefusalFix", { right: optional(value), machine: optional(value), command: optional(value), exact: optional(value) });
 
@@ -1396,6 +1397,10 @@ const contract: Record<string, Shape<unknown>> = {
       token_name: value,
       on_behalf_of: value,
       body: dictionaryOf(value),
+      declaration: shape<Declaration>("Declaration", {
+        redefines: declarationField,
+        safe: declarationField,
+      }),
       created_at: value,
       expires_at: value,
     }),

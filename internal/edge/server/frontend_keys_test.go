@@ -39,6 +39,7 @@ var literalsNotKeys = map[string]string{
 	"backup.recipient": "un type d'ancre de confiance (anchor.BackupRecipient), que le front lit dans la fiche d'une machine",
 	"backup.guest":     "un type d'ancre de confiance (anchor.BackupGuest), que le front lit dans la fiche d'une machine",
 	"machine.delete":   "un verbe du registre (internal/gesture/verb), que le front reconnaît dans une demande à confirmer",
+	"service.declare":  "un verbe du registre (verb.DeclareService), que le front reconnaît dans une demande à confirmer",
 }
 
 // frontKeys rend les clés que le texte d'un fichier du front demande en

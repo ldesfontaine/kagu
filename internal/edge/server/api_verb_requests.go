@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -54,18 +55,9 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 			next(w, r)
 			return
 		}
-		body, ok := s.readVerbBody(w, r, offered)
+		body, params, ok := s.requestParts(w, r, offered)
 		if !ok {
 			return
-		}
-		params := map[string]string{}
-		for _, name := range offered.Params {
-			value := r.PathValue(name)
-			if printable(value, maxVerbParamRunes) != value {
-				s.apiNotFound(w)
-				return
-			}
-			params[name] = value
 		}
 		name, found, err := s.objectName(r.Context(), offered.Target, params["id"])
 		if s.failed(w, r, err, nil) {
@@ -75,17 +67,41 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 			s.apiNotFound(w)
 			return
 		}
-		request, err := s.verbRequests.Submit(r.Context(), verbrequest.Submission{
-			Verb: offered.ID, ObjectName: name, Params: params, Body: body,
-			TokenID: token.ID, TokenName: token.Name, OnBehalfOf: onBehalfOf(r),
-		})
-		if s.failed(w, r, err, nil) {
-			return
-		}
-		s.writeAPI(w, http.StatusAccepted, verbRequestReplyJSON{
-			Verb: request.Verb, RequestID: request.ID, State: string(request.State), ExpiresAt: request.ExpiresAt.UTC(),
-		})
+		s.submitRequest(w, r, offered, token, verbrequest.Submission{ObjectName: name, Params: params, Body: body})
 	}
+}
+
+// requestParts lit ce qu'une demande garde : le corps (readVerbBody) et les
+// segments du chemin. Un segment illisible est un objet inconnu, 404.
+func (s *Server) requestParts(w http.ResponseWriter, r *http.Request, offered verb.Verb) (body string, params map[string]string, ok bool) {
+	body, ok = s.readVerbBody(w, r, offered)
+	if !ok {
+		return "", nil, false
+	}
+	params = map[string]string{}
+	for _, name := range offered.Params {
+		value := r.PathValue(name)
+		if printable(value, maxVerbParamRunes) != value {
+			s.apiNotFound(w)
+			return "", nil, false
+		}
+		params[name] = value
+	}
+	return body, params, true
+}
+
+// submitRequest dépose la demande du jeton et lui répond 202 : rien n'est
+// exécuté. submission porte l'objet, les segments et le corps ; le verbe et
+// le jeton sont posés ici.
+func (s *Server) submitRequest(w http.ResponseWriter, r *http.Request, offered verb.Verb, token apitoken.Token, submission verbrequest.Submission) {
+	submission.Verb, submission.TokenID, submission.TokenName, submission.OnBehalfOf = offered.ID, token.ID, token.Name, onBehalfOf(r)
+	request, err := s.verbRequests.Submit(r.Context(), submission)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusAccepted, verbRequestReplyJSON{
+		Verb: request.Verb, RequestID: request.ID, State: string(request.State), ExpiresAt: request.ExpiresAt.UTC(),
+	})
 }
 
 // objectName rend le nom de l'objet qu'une demande vise, selon sa cible :
@@ -150,9 +166,12 @@ type verbRequestJSON struct {
 	OnBehalfOf string                `json:"on_behalf_of"`
 	// Les champs que le jeton a envoyés, tels que la confirmation les
 	// rejouera : l'opérateur voit ce qu'il confirme (keep_history).
-	Body      json.RawMessage `json:"body"`
-	CreatedAt time.Time       `json:"created_at"`
-	ExpiresAt time.Time       `json:"expires_at"`
+	Body json.RawMessage `json:"body"`
+	// Declaration : pour service.declare, ce que la confirmation changerait
+	// (declarationChanges) ; null sinon.
+	Declaration *declarationJSON `json:"declaration"`
+	CreatedAt   time.Time        `json:"created_at"`
+	ExpiresAt   time.Time        `json:"expires_at"`
 }
 
 type verbRequestsResponse struct {
@@ -178,7 +197,14 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, verbRequestsResponse{Requests: httpx.ConvertAll(pending, verbRequestToJSON)})
+	requests := httpx.ConvertAll(pending, verbRequestToJSON)
+	for index, request := range pending {
+		requests[index].Declaration, err = s.declarationChanges(r.Context(), request)
+		if s.failed(w, r, err, nil) {
+			return
+		}
+	}
+	s.writeAPI(w, http.StatusOK, verbRequestsResponse{Requests: requests})
 }
 
 // rejectVerbRequest refuse la demande : rien n'est exécuté.
@@ -219,7 +245,10 @@ func (s *Server) confirmVerbRequest(w http.ResponseWriter, r *http.Request) {
 // tient encore : vivant, et la garde de l'aller (portée, verbe, objet) le
 // laisse passer. Le débit n'est pas rejugé : c'est la personne qui confirme.
 func (s *Server) prepareReplay(r *http.Request, request verbrequest.Request) (replay *http.Request, handler http.HandlerFunc, holding bool, err error) {
-	offered, _ := verb.Default.Lookup(request.Verb)
+	offered, found := verb.Default.ByParams(request.Verb, slices.Collect(maps.Keys(request.Params)))
+	if !found {
+		return nil, nil, false, fmt.Errorf("verb request %s: verb %q has no route with these params", request.ID, request.Verb)
+	}
 	method, pattern, _ := strings.Cut(offered.Route, " ")
 	handler, routed := s.handlerOf(method, pattern)
 	if !routed {
@@ -233,7 +262,7 @@ func (s *Server) prepareReplay(r *http.Request, request verbrequest.Request) (re
 	if err != nil {
 		return nil, nil, false, err
 	}
-	return replay, handler, s.admitVerbRights(&capturedReply{header: http.Header{}}, replay, token, request.Verb), nil
+	return replay, handler, s.admitVerbRights(&capturedReply{header: http.Header{}}, replay, token, offered), nil
 }
 
 // tokenOf relit un jeton vivant par son identifiant ; found faux s'il est

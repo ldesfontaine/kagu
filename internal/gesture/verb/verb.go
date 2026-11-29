@@ -29,6 +29,11 @@ import (
 // genre), vides si le geste n'envoie rien. Audit est l'action sous laquelle
 // le geste s'écrit. Ces trois-là se croisent avec agentwire et audit dans
 // TestRegistry_ThreeListsAgree (internal/edge/server).
+//
+// Also porte les autres routes du même geste (service.declare crée par un
+// POST et modifie par un PUT) ; Bounded dit que le niveau 1 ne vaut que pour
+// ce qui se défait : le serveur juge chaque requête d'un jeton, et fait du
+// reste une demande, comme au niveau 2 (R-A4-13).
 type Verb struct {
 	ID     string
 	Route  string
@@ -47,6 +52,39 @@ type Verb struct {
 	Order       agentwire.Kind
 	Right       string
 	Audit       audit.Action
+	Also        []Form
+	Bounded     bool
+}
+
+// Form est une autre route d'un geste : son chemin, ses segments, ce qu'elle
+// vise et l'action d'audit qu'elle écrit. Niveau, corps et inverse sont ceux
+// du verbe ; deux
+// routes d'un verbe n'ont pas les mêmes segments, c'est par eux qu'une
+// demande retrouve la sienne (ByParams).
+type Form struct {
+	Route       string
+	Params      []string
+	Target      Target
+	TargetField string
+	Audit       audit.Action
+}
+
+// DeclareService crée et modifie la déclaration d'un service, sans la
+// déployer : le seul verbe borné, que le serveur juge par la déclaration
+// (internal/domain/directory, Classify).
+const DeclareService = "service.declare"
+
+// Routes rend le verbe tel que chacune de ses routes le voit : la première,
+// puis celles de Also, chacune avec ses segments et sa cible.
+func (v Verb) Routes() []Verb {
+	routes := []Verb{v}
+	for _, form := range v.Also {
+		through := v
+		through.Route, through.Params, through.Target, through.TargetField = form.Route, form.Params, form.Target, form.TargetField
+		through.Audit = form.Audit
+		routes = append(routes, through)
+	}
+	return routes
 }
 
 // AsksConfirmation dit si un jeton qui appelle le geste dépose une demande
@@ -133,6 +171,12 @@ var (
 	ErrUnknownReverse = errors.New("verb: reverse is not registered")
 )
 
+// Les refus d'un verbe à plusieurs routes, ou borné.
+var (
+	ErrFormsAmbiguous = errors.New("verb: two routes of a verb have the same params")
+	ErrBoundedLevel   = errors.New("verb: only a verb of level 1 open to tokens is bounded")
+)
+
 // Registry est la liste des verbes. L'ordre d'enregistrement est celui de
 // l'interface.
 type Registry struct {
@@ -141,7 +185,8 @@ type Registry struct {
 
 // Register ajoute un geste. Il ne vérifie pas que l'inverse existe déjà :
 // deux verbes se répondent, l'un des deux vient forcément en premier. C'est
-// Check qui le tranche, une fois tout enregistré.
+// Check qui le tranche, une fois tout enregistré. Chaque route du geste est
+// jugée comme la première.
 func (r *Registry) Register(v Verb) error {
 	if !idPattern.MatchString(v.ID) {
 		return fmt.Errorf("%w: %q", ErrIDInvalid, v.ID)
@@ -149,11 +194,33 @@ func (r *Registry) Register(v Verb) error {
 	if err := checkLevel(v); err != nil {
 		return fmt.Errorf("%w: %s", err, v.ID)
 	}
-	if !routeAllowed(v) {
-		return fmt.Errorf("%w: %q", ErrRouteInvalid, v.Route)
+	if v.Bounded && (v.Level != 1 || !v.Token) {
+		return fmt.Errorf("%w: %s", ErrBoundedLevel, v.ID)
 	}
 	if v.Label == "" || v.Summary == "" {
 		return fmt.Errorf("%w: %s", ErrCatalogMissing, v.ID)
+	}
+	if _, found := r.Lookup(v.ID); found {
+		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
+	}
+	routes := v.Routes()
+	for index, route := range routes {
+		if err := r.checkRoute(route); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(routes[:index], func(other Verb) bool { return sameParams(other.Params, route.Params) }) {
+			return fmt.Errorf("%w: %s", ErrFormsAmbiguous, v.ID)
+		}
+	}
+	r.verbs = append(r.verbs, v)
+	return nil
+}
+
+// checkRoute juge une route d'un geste : sa méthode, ses segments, sa cible,
+// et qu'aucun autre geste ne l'ouvre déjà.
+func (r *Registry) checkRoute(v Verb) error {
+	if !routeAllowed(v) {
+		return fmt.Errorf("%w: %q", ErrRouteInvalid, v.Route)
 	}
 	if v.AsksConfirmation() && (!slices.Contains(targetsToConfirm, v.Target) || v.TargetField != "") {
 		return fmt.Errorf("%w: %s", ErrConfirmTarget, v.ID)
@@ -164,14 +231,15 @@ func (r *Registry) Register(v Verb) error {
 	if !targetAllowed(v) {
 		return fmt.Errorf("%w: %s", ErrTargetInvalid, v.ID)
 	}
-	if _, found := r.Lookup(v.ID); found {
-		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
-	}
 	if _, found := r.ByRoute(v.Route); found {
 		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
 	}
-	r.verbs = append(r.verbs, v)
 	return nil
+}
+
+// sameParams compare deux listes de segments comme des ensembles.
+func sameParams(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 // checkLevel juge le niveau et ce qu'il exige (R-A4-2, R-A4-4) : le niveau 1
@@ -252,13 +320,32 @@ func (r *Registry) Lookup(id string) (Verb, bool) {
 	return r.verbs[index], true
 }
 
-// ByRoute rend le verbe qui ouvre cette route d'opérateur.
+// ByRoute rend le verbe qui ouvre cette route d'opérateur, tel que cette
+// route le voit (Routes).
 func (r *Registry) ByRoute(route string) (Verb, bool) {
-	index := slices.IndexFunc(r.verbs, func(v Verb) bool { return v.Route == route })
-	if index < 0 {
+	for _, v := range r.verbs {
+		for _, through := range v.Routes() {
+			if through.Route == route {
+				return through, true
+			}
+		}
+	}
+	return Verb{}, false
+}
+
+// ByParams rend le verbe tel que le voit celle de ses routes qui a ces
+// segments : une demande garde ses segments, pas sa route.
+func (r *Registry) ByParams(id string, params []string) (Verb, bool) {
+	v, found := r.Lookup(id)
+	if !found {
 		return Verb{}, false
 	}
-	return r.verbs[index], true
+	for _, through := range v.Routes() {
+		if sameParams(through.Params, params) {
+			return through, true
+		}
+	}
+	return Verb{}, false
 }
 
 // OpenToTokens rend les verbes qu'un jeton peut porter, dans l'ordre

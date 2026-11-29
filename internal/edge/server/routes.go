@@ -316,29 +316,38 @@ func isAPITokenRoute(method, pattern string) bool {
 
 // tokenAccess dit ce qu'un jeton d'API peut faire d'une route : la lire
 // (liste fermée apiTokenRoutes), ou la déclencher par un verbe du registre
-// ouvert aux jetons. Une route qui n'est ni l'un ni l'autre lui est fermée,
-// quelle que soit sa portée : c'est la liste blanche, une route ajoutée plus
-// tard l'est par défaut, et un geste de niveau 3 ou 4 l'est toujours (R-A4-2).
+// ouvert aux jetons, tel que cette route le voit. Une route qui n'est ni l'un
+// ni l'autre lui est fermée, quelle que soit sa portée : c'est la liste
+// blanche, une route ajoutée plus tard l'est par défaut, et un geste de
+// niveau 3 ou 4 l'est toujours (R-A4-2).
 type tokenAccess struct {
 	read bool
-	verb string
+	verb verb.Verb
+}
+
+func (access tokenAccess) isVerb() bool {
+	return access.verb.ID != ""
 }
 
 func tokenAccessOf(method, pattern string) tokenAccess {
 	access := tokenAccess{read: isAPITokenRoute(method, pattern)}
 	if found, ok := verb.Default.ByRoute(method + " " + pattern); ok && found.Token {
-		access.verb = found.ID
+		access.verb = found
 	}
 	return access
 }
 
 // verbHandler fait répondre un verbe à un jeton : au niveau 1, l'exécution et
-// sa réponse reformulée ; au niveau 2, la demande déposée.
-func (s *Server) verbHandler(verbID string, next http.HandlerFunc) http.HandlerFunc {
-	if offered, _ := verb.Default.Lookup(verbID); offered.AsksConfirmation() {
+// sa réponse reformulée ; au niveau 2, la demande déposée ; borné, l'un ou
+// l'autre selon la requête.
+func (s *Server) verbHandler(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
+	switch {
+	case offered.AsksConfirmation():
 		return s.askConfirmation(offered, next)
+	case offered.Bounded:
+		return s.boundedVerb(offered, next)
 	}
-	return s.shapeVerbReply(verbID, next)
+	return s.shapeVerbReply(offered.ID, next)
 }
 
 // Un geste de niveau 4 lit son niveau au registre (verb.Default) et passe par
@@ -356,7 +365,7 @@ func (s *Server) mux() *http.ServeMux {
 		handler := route.handler
 		isAPI := strings.HasPrefix(route.pattern, "/api/")
 		access := tokenAccessOf(route.method, route.pattern)
-		if access.verb != "" {
+		if access.isVerb() {
 			handler = s.verbHandler(access.verb, handler)
 		}
 		if gesture, found := verb.Default.ByRoute(route.method + " " + route.pattern); found && gesture.AsksReauth() {
