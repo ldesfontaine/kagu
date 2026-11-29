@@ -3,6 +3,7 @@ package ident
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"strings"
@@ -46,6 +47,17 @@ func NewSecret() (string, error) {
 func HashToken(cleartext string) string {
 	sum := sha256.Sum256([]byte(cleartext))
 	return hex.EncodeToString(sum[:])
+}
+
+// ConstantTimeEqual dit si deux textes sont égaux sans que la durée de la
+// comparaison dise où ils diffèrent ni quelle longueur a le texte attendu :
+// les deux passent par leur empreinte SHA-256, de même longueur quoi qu'on ait
+// saisi. Toute comparaison d'un secret ou d'un nom de connexion passe par
+// elle.
+func ConstantTimeEqual(given, expected string) bool {
+	givenSum := sha256.Sum256([]byte(given))
+	expectedSum := sha256.Sum256([]byte(expected))
+	return subtle.ConstantTimeCompare(givenSum[:], expectedSum[:]) == 1
 }
 
 // keyFingerprintPrefix ouvre l'empreinte d'une clé, comme chez OpenSSH.

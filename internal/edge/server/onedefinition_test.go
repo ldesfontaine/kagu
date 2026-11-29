@@ -544,6 +544,62 @@ func TestOneDefinition_TokenHash(t *testing.T) {
 	}
 }
 
+// constantTimeCompareExceptions : les fonctions qui appellent encore
+// subtle.ConstantTimeCompare hors de internal/kit, avec la raison. Clé :
+// « fichier fonction », fichier relatif au module.
+var constantTimeCompareExceptions = map[string]string{
+	"internal/domain/restic/proxy.go stripToken": "compare le début d'un chemin au jeton, sans empreinte : la longueur du préfixe est celle du jeton, connue d'avance ; une autre question que l'égalité de deux textes (ARB-19)",
+}
+
+// constantTimeCompares relève les fonctions qui appellent
+// subtle.ConstantTimeCompare : « position: fonction ».
+func constantTimeCompares(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	for _, declaration := range file.Decls {
+		name := "(niveau du paquet)"
+		if function, ok := declaration.(*ast.FuncDecl); ok {
+			name = function.Name.Name
+		}
+		ast.Inspect(declaration, func(node ast.Node) bool {
+			if call, ok := isSelectorCall(node, "subtle", "ConstantTimeCompare"); ok {
+				found = append(found, fileSet.Position(call.Pos()).String()+": "+name)
+			}
+			return true
+		})
+	}
+	return found
+}
+
+// Deux textes se comparent en temps constant par ident.ConstantTimeEqual :
+// subtle.ConstantTimeCompare ne s'appelle que dans internal/kit (ARB-19, N-4).
+func TestOneDefinition_ConstantTimeCompare(t *testing.T) {
+	checked := 0
+	seenExceptions := map[string]bool{}
+	forEachGoFile(t, moduleRoot(), true, func(path string, fileSet *token.FileSet, file *ast.File) {
+		if isUnder(path, "internal/kit/") {
+			return
+		}
+		checked++
+		relative := relativeToModule(path)
+		for _, at := range constantTimeCompares(fileSet, file) {
+			key := relative + " " + at[strings.LastIndex(at, ": ")+2:]
+			if _, excepted := constantTimeCompareExceptions[key]; excepted {
+				seenExceptions[key] = true
+				continue
+			}
+			t.Errorf("%s : deux textes se comparent par ident.ConstantTimeEqual ; une autre comparaison se déclare dans constantTimeCompareExceptions", at)
+		}
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	for key := range constantTimeCompareExceptions {
+		if !seenExceptions[key] {
+			t.Errorf("exception %q : plus aucune comparaison à la main, la retirer", key)
+		}
+	}
+}
+
 // Les gardes ne valent que si elles échouent sur la faute : on leur donne
 // un source fautif.
 func TestOneDefinition_GuardsCatchTheirFault(t *testing.T) {
@@ -589,6 +645,10 @@ func hashToken(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+func sameSecret(given, expected []byte) bool {
+	return subtle.ConstantTimeCompare(given, expected) == 1
+}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "faulty_test.go", faulty, parser.SkipObjectResolution)
@@ -615,6 +675,9 @@ func hashToken(s string) string {
 	}
 	if got := controlChecks(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-written control check not caught: %v", got)
+	}
+	if got := constantTimeCompares(fileSet, file); len(got) != 1 {
+		t.Errorf("hand-written constant-time compare not caught: %v", got)
 	}
 	if got := tokenHashHandWritten(fileSet, file); len(got) != 1 {
 		t.Errorf("copied token hash not caught: %v", got)
