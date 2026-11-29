@@ -7982,7 +7982,8 @@ refuse. `upgrade` lit la même note dans le `state_dir` de l'installation avant
 `--from`, la bibliothèque ou le téléchargement : « ✗ Version trouvée », la
 signature n'est faite par aucune clé que ce binaire croit encore. `release
 verify` lit aussi la note, dans le `state_dir` de son `-config` (ARB-13) ;
-sans `config.toml`, un poste sans serveur, il croit les clés du binaire ; une
+sans `config.toml` au chemin par défaut, un poste sans serveur, il croit les
+clés du binaire ; un `-config` nommé qui n'existe pas est refusé ; une
 configuration ou un `state_dir` qui ne se lit pas (hors root) : refus, rien
 n'est cru. Root n'écrit jamais la note (R-B2-2) : c'est `serve` qui la pose
 en important. Une seule définition pour l'agent, `serve`, `upgrade` et `release verify` :

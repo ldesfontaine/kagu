@@ -103,6 +103,10 @@ chmod +x kagu-linux-amd64
 mv kagu-linux-amd64 kagu
 ```
 
+Sur une machine Kagu déjà installée, vérifiez avec le `kagu` en place (voir
+« Mettre à jour à la main ») : lui seul connaît les clés que la machine a
+retirées.
+
 `release verify` cherche `SHA256SUMS` et `SHA256SUMS.minisig` à côté du
 fichier (options `-sums` et `-sig` pour d'autres chemins), vérifie la
 signature avec la clé de version que le binaire embarque, puis la somme du
@@ -1875,7 +1879,9 @@ n'a pas d'unité `kagu.service`, ou un retour en arrière vers une version que
 la machine croit encore.
 
 Il n'y a ni paquet ni dépôt : on remplace le binaire, après l'avoir vérifié
-en root (`kagu release verify`, voir « Télécharger »). Sur une machine Kagu,
+en root avec le `kagu` installé : `kagu release verify
+/chemin/kagu-linux-amd64`. Jamais le binaire téléchargé sur lui-même : une
+version d'avant la note ne la lit pas et se dirait bonne. Sur une machine Kagu,
 `verify` lit la note des clés retirées de `state_dir` et refuse une version
 signée par une clé que la machine a retirée (une remède, R-B2-10) ; sans
 root, il refuse aussi, faute de pouvoir lire la note. Sous une remède, il n'y

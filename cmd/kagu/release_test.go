@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/edge/config"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
@@ -94,12 +95,16 @@ func mustRefuse(t *testing.T, err error, want string) {
 	}
 }
 
-// verifyArgs rend les arguments de `release verify` avec un -config absent,
-// sous t.TempDir() : un test ne lit jamais la configuration de la machine
-// où il tourne.
+// verifyArgs rend les arguments de `release verify` avec une configuration
+// et un state_dir sous t.TempDir() : un test ne lit jamais la configuration
+// de la machine où il tourne.
 func verifyArgs(t *testing.T, args ...string) []string {
 	t.Helper()
-	return append([]string{"verify", "-config", filepath.Join(t.TempDir(), "config.toml")}, args...)
+	configPath, stateDir := writeConfig(t)
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return append([]string{"verify", "-config", configPath}, args...)
 }
 
 func TestReleaseSign_WritesAMinisigThatVerifyAccepts(t *testing.T) {
@@ -457,10 +462,17 @@ func TestR_B2_10_ReleaseVerifyRefusesAReleaseOfARetiredKey(t *testing.T) {
 		return releaseCommand([]string{"verify", "-config", configPath, file}, &bytes.Buffer{}, nil, trusted)
 	}
 
-	noConfig := filepath.Join(t.TempDir(), "config.toml")
-	if err := verify(noConfig, byCurrent); err != nil {
-		t.Fatalf("without config.toml, the embedded keys: %v", err)
-	}
+	// Un -config nommé qui n'existe pas n'est pas un poste sans serveur.
+	absent := filepath.Join(t.TempDir(), "absent.toml")
+	mustRefuse(t, verify(absent, byCurrent), absent+" n'existe pas")
+	t.Run("default path absent", func(t *testing.T) {
+		if _, err := os.Stat(config.DefaultPath); !errors.Is(err, fs.ErrNotExist) {
+			t.Skipf("%s is on this machine (%v): a station without a server cannot be played here", config.DefaultPath, err)
+		}
+		if err := verify(config.DefaultPath, byCurrent); err != nil {
+			t.Fatalf("without config.toml at the default path, the embedded keys: %v", err)
+		}
+	})
 
 	if err := os.Mkdir(stateDir, 0o700); err != nil {
 		t.Fatal(err)
