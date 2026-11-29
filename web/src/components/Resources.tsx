@@ -7,19 +7,21 @@ import { useI18n, useThresholds } from "../i18n/context";
 import { fullestFirst } from "../lib/disks";
 import { ago } from "../lib/time";
 import type { StateTone } from "../lib/tone";
-import { bytesIn, bytesQuantity, formatBytes, formatDecimal, formatRate, meterTone, percentOf, rateQuantity } from "../lib/units";
+import { bytesIn, bytesQuantity, formatBytes, formatDecimal, formatRate, meterTone, percentOf } from "../lib/units";
 import { Button } from "./Button";
-import { Card, CardBody, CardHeader, Meter, Stat } from "./Card";
+import { Card, CardBody, CardHeader, Meter, type StatFact } from "./Card";
 import { Chart, type ChartSeries } from "./Chart";
+import type { StripLine } from "./FactStrip";
 import { Dot } from "./Pill";
 import "./Resources.scss";
 
-// Les quatre chiffres clés d'une machine : processeur, mémoire, disque,
-// réseau, en tuiles compactes (#141). Sans mesure fraîche, un tiret et la
+// Les chiffres clés d'une machine pour sa bande de faits (FactStrip) :
+// processeur, mémoire, disque (#141). Sans mesure fraîche, un tiret et la
 // raison, jamais un zéro. Les pourcentages sont dans les pieds, dans la
 // couleur qu'avait la jauge (un disque presque plein se voit encore) ; les
-// jauges par volume sont dans la carte Stockage (MachineStorage).
-export function ResourceStats({ current, failed = false }: { current: Current | null; failed?: boolean }) {
+// jauges par volume sont dans la carte Stockage (MachineStorage). Le débit du
+// réseau, reçu et émis, est la ligne sous la bande.
+export function useResourceFacts(current: Current | null, failed: boolean): { facts: [StatFact, StatFact, StatFact]; network: StripLine } {
   const { t, language } = useI18n();
   const thresholds = useThresholds();
   const now = useNow();
@@ -27,53 +29,42 @@ export function ResourceStats({ current, failed = false }: { current: Current | 
   const foot = failed ? t("resource.read_failed") : unavailableFoot(t, now, current);
   const memory = sample ? bytesQuantity(t, language, sample.mem_total) : null;
   const disk = sample ? bytesQuantity(t, language, sample.disk_total) : null;
-  const rate = sample ? rateQuantity(t, language, sample.net_rx_per_second + sample.net_tx_per_second) : null;
   const memPercent = sample ? percentOf(sample.mem_used, sample.mem_total) : 0;
   const diskPercent = sample ? percentOf(sample.disk_used, sample.disk_total) : 0;
   const volumes = sample?.disks ?? [];
   // Plusieurs volumes : la couleur du plus plein, comme sa jauge en tête de
   // la carte Stockage.
   const diskTonePercent = volumes.length > 1 ? Math.max(...volumes.map((volume) => percentOf(volume.used, volume.total))) : diskPercent;
-  return (
-    <div className="grid-4 resource-stats">
-      <Stat
-        compact
-        wideFoot
-        icon="cpu"
-        label={t("resource.cpu")}
-        value={sample ? Math.round(sample.cpu_percent) : "–"}
-        unit="%"
-        foot={sample ? toned(t("resource.cpu_foot", sample.cpu_cores, formatDecimal(language, sample.load_1)), meterTone(sample.cpu_percent, thresholds.cpu)) : foot}
-      />
-      <Stat
-        compact
-        wideFoot
-        icon="memory"
-        label={t("resource.memory")}
-        value={sample && memory ? bytesIn(language, sample.mem_used, sample.mem_total) : "–"}
-        unit={memory ? `${memory.unit} / ${memory.value}` : undefined}
-        foot={sample ? toned(memoryFoot(t, language, sample, memPercent), meterTone(memPercent, thresholds.memory)) : foot}
-      />
-      <Stat
-        compact
-        wideFoot
-        icon="disk"
-        label={t("resource.disk")}
-        value={sample && disk ? bytesIn(language, sample.disk_used, sample.disk_total) : "–"}
-        unit={disk ? `${disk.unit} / ${disk.value}` : undefined}
-        foot={sample ? toned(diskFoot(t, sample, volumes.length, diskPercent, foot), meterTone(diskTonePercent, thresholds.disk)) : foot}
-      />
-      <Stat
-        compact
-        wideFoot
-        icon="network"
-        label={t("resource.network")}
-        value={rate ? rate.value : "–"}
-        unit={rate?.unit}
-        foot={sample ? t("resource.net_foot", formatRate(t, language, sample.net_rx_per_second), formatRate(t, language, sample.net_tx_per_second)) : foot}
-      />
-    </div>
-  );
+  const facts: [StatFact, StatFact, StatFact] = [
+    {
+      icon: "cpu",
+      label: t("resource.cpu"),
+      value: sample ? Math.round(sample.cpu_percent) : "–",
+      unit: "%",
+      foot: sample ? toned(t("resource.cpu_foot", sample.cpu_cores, formatDecimal(language, sample.load_1)), meterTone(sample.cpu_percent, thresholds.cpu)) : foot,
+    },
+    {
+      icon: "memory",
+      label: t("resource.memory"),
+      value: sample && memory ? bytesIn(language, sample.mem_used, sample.mem_total) : "–",
+      unit: memory ? `${memory.unit} / ${memory.value}` : undefined,
+      foot: sample ? toned(memoryFoot(t, language, sample, memPercent), meterTone(memPercent, thresholds.memory)) : foot,
+    },
+    {
+      icon: "disk",
+      label: t("resource.disk"),
+      value: sample && disk ? bytesIn(language, sample.disk_used, sample.disk_total) : "–",
+      unit: disk ? `${disk.unit} / ${disk.value}` : undefined,
+      foot: sample ? toned(diskFoot(t, sample, volumes.length, diskPercent, foot), meterTone(diskTonePercent, thresholds.disk)) : foot,
+    },
+  ];
+  const network: StripLine = {
+    icon: "network",
+    label: t("resource.network"),
+    value: sample ? formatRate(t, language, sample.net_rx_per_second + sample.net_tx_per_second) : "–",
+    foot: sample ? t("resource.net_foot", formatRate(t, language, sample.net_rx_per_second), formatRate(t, language, sample.net_tx_per_second)) : foot,
+  };
+  return { facts, network };
 }
 
 // Le pied d'une tuile dans le ton de la jauge qu'elle remplace : rien de

@@ -94,6 +94,9 @@ export function machineSeen(t: Translate, machine: Pick<Machine, "online" | "las
   return seenAgo(t, machine.last_seen_at, now);
 }
 
+// L'identifiant de la machine Kagu elle-même (machine.LocalID côté Go).
+export const kaguMachineID = "local";
+
 // Une machine archivée : son agent est révoqué (supprimée en gardant
 // l'historique), tout le reste demeure. Ré-enrôler la remet en service.
 export function isArchived(machine: Pick<Machine, "agent">): boolean {

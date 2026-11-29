@@ -46,14 +46,9 @@ export function formatBytes(t: Translate, locale: string, bytes: number): string
 }
 
 // Un débit : « 1,2 Mo/s ».
-export function rateQuantity(t: Translate, locale: string, bytesPerSecond: number): Quantity {
-  const quantity = bytesQuantity(t, locale, bytesPerSecond);
-  return { value: quantity.value, unit: t("unit.per_second", quantity.unit) };
-}
-
 export function formatRate(t: Translate, locale: string, bytesPerSecond: number): string {
-  const quantity = rateQuantity(t, locale, bytesPerSecond);
-  return `${quantity.value} ${quantity.unit}`;
+  const quantity = bytesQuantity(t, locale, bytesPerSecond);
+  return `${quantity.value} ${t("unit.per_second", quantity.unit)}`;
 }
 
 // La part d'un tout, en entier ; un tout nul ne donne rien plutôt que

@@ -15,7 +15,7 @@ async function open(page: Page): Promise<void> {
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.addInitScript(() => localStorage.setItem("theme", "light"));
   await page.goto(`/machines/${zfsMachine}`);
-  await expect(page.locator(".resource-stats")).toContainText(/ZFS/);
+  await expect(page.locator(".fact-strip")).toContainText(/ZFS/);
 }
 
 async function shoot(page: Page, name: string): Promise<void> {

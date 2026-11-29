@@ -481,6 +481,11 @@ et les groupes, jamais une liste à plat de noms. Le serveur rend le bloc
 | `groups[].host_terminal` | Entrer, quand `terminal.host` est posé | `rights.host_terminal_risk` sous le groupe (R-A3-12, N-M6) |
 | `groups[].rights[]` | Le verdict de chaque droit (`Fit`), sa valeur et son échéance rapportées | Repliés sous « Voir le détail » |
 
+La case **Droits** de la bande de faits, en tête de la fiche (T05-18), lit le
+même bloc : le nom du jeu et « 3 sur 5 groupes permis », le compte des
+`groups[]` à `ok` ; un tiret et « Pas encore rapportés » quand le bloc est
+null, « Sans agent actif » sans agent ou révoqué. Elle mène à l'onglet.
+
 Aucune ligne ne porte une valeur rapportée par l'agent : seulement des noms de
 la table. Au-dessus des groupes, l'onglet dit d'où l'agent tient ses droits
 (politique et son empreinte ; `rights.unprotected` et la ligne

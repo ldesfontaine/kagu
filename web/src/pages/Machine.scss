@@ -1,8 +1,8 @@
 @use "../styles/breakpoints" as bp;
 
 // La fiche d'une machine : 16 px entre ses blocs, pour cette page seulement
-// (.content, global, garde ses 24 px). En-tête, tuiles et historique doivent
-// tenir sur un écran de portable (#141).
+// (.content, global, garde ses 24 px). Le fil, l'en-tête, la bande de faits
+// et l'historique doivent tenir sur un écran de portable (#141).
 .machine-page {
   display: flex;
   flex-direction: column;
@@ -36,27 +36,17 @@
   min-width: 0;
 }
 
-// Les quatre tuiles se lisent sur la largeur de leur colonne, pas sur celle de
-// la fenêtre : avec l'identité à côté, quatre tuiles par ligne tronquent leurs
-// libellés tant que la colonne est étroite.
+// L'historique se lit sur la largeur de sa colonne, pas sur celle de la
+// fenêtre : avec l'identité à côté, quatre courbes par ligne s'écrasent tant
+// que la colonne est étroite.
 .machine-main {
   container-type: inline-size;
 }
 
 @media (min-width: bp.$laptop + 1) {
-  .machine-main .resource-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .machine-main .resource-charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-4) var(--space-6);
-  }
-}
-
-@container (min-width: 900px) {
-  .resource-stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

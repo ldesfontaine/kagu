@@ -10,7 +10,7 @@ const zfsMachine = "aaaaaaaa-1111-4222-8333-444444444444";
 const emptyMachine = "bbbbbbbb-1111-4222-8333-555555555555";
 
 function memoryTile(page: import("@playwright/test").Page) {
-  return page.locator(".resource-stats .stat").filter({ hasText: label("resource.memory") });
+  return page.locator(".fact-strip .stat").filter({ hasText: label("resource.memory") });
 }
 
 test("la tuile mémoire montre le cache ZFS à part, la valeur utilisée est la corrigée", async ({ page, findings }) => {

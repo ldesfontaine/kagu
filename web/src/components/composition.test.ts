@@ -177,7 +177,6 @@ const absentFromShowcase: string[] = [
   "components/Resources.tsx : DiskVolumes",
   "components/Resources.tsx : MachineMeters",
   "components/Resources.tsx : ResourceHistory",
-  "components/Resources.tsx : ResourceStats",
   "components/Rich.tsx : Rich",
   "components/RightsSetChoice.tsx : RightsSetChoice",
   "components/RoleCard.tsx : RoleCard",
