@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,10 +50,15 @@ func schemaOf(t *testing.T, dir string) []string {
 // même que celle que toutes les migrations viennent de jouer.
 func TestR_FLAKY_SERVER_DELAI_ACopiedBaseIsTheFreshlyMigratedOne(t *testing.T) {
 	copied := t.TempDir()
-	if err := copyMigratedState(copied); err != nil {
+	copiedRoot, err := os.OpenRoot(copied)
+	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := os.ReadDir(copied)
+	defer copiedRoot.Close()
+	if err := copyMigratedState(copiedRoot); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := fs.ReadDir(copiedRoot.FS(), ".")
 	if err != nil {
 		t.Fatal(err)
 	}

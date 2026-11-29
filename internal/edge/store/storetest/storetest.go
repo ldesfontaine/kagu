@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -32,15 +32,14 @@ func Open(t testing.TB) *store.DB {
 // les tests qui y lisent ou y écrivent des fichiers à côté de la base.
 func OpenWithStateDir(t testing.TB) (*os.Root, *store.DB) {
 	t.Helper()
-	dir := t.TempDir()
-	if err := copyMigratedState(dir); err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.OpenRoot(dir)
+	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = root.Close() })
+	if err := copyMigratedState(root); err != nil {
+		t.Fatal(err)
+	}
 	db, err := store.Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -60,13 +59,13 @@ var (
 	templateErr   error
 )
 
-func copyMigratedState(destination string) error {
+func copyMigratedState(destination *os.Root) error {
 	templateOnce.Do(func() { templateFiles, templateErr = migrateTemplate() })
 	if templateErr != nil {
 		return templateErr
 	}
 	for name, content := range templateFiles {
-		if err := os.WriteFile(filepath.Join(destination, name), content, 0o600); err != nil {
+		if err := destination.WriteFile(name, content, 0o600); err != nil {
 			return err
 		}
 	}
@@ -93,13 +92,13 @@ func migrateTemplate() (map[string][]byte, error) {
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
 	files := map[string][]byte{}
 	for _, entry := range entries {
-		content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		content, err := root.ReadFile(entry.Name())
 		if err != nil {
 			return nil, err
 		}
