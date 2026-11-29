@@ -459,7 +459,13 @@ export function VisualSystem() {
                   title="vps-paris-1"
                   state={<StatusPill word={t("state.online")} tone="ok" />}
                   line={`${t("machine.kind_vm")} · Debian 12 · ${t("machine.carries_server")}`}
-                  actions={<Button icon="refresh">{t("machine.reenroll")}</Button>}
+                  actions={
+                    <>
+                      <Select icon="server" aria-label={t("machine.select")} value={machine} options={machineOptions(demoMachines.slice(0, 2))} onChange={setMachine} />
+                      <Button icon="refresh">{t("machine.reenroll")}</Button>
+                    </>
+                  }
+                  documentTitle={false}
                 />
                 <FactStrip
                   facts={[
@@ -468,6 +474,7 @@ export function VisualSystem() {
                     { icon: "disk", label: t("resource.disk"), value: "69", unit: t("visual.stats.disk_unit"), foot: <b className="warn">{t("visual.stats.disk_strip_foot")}</b> },
                     { icon: "lock", label: t("tab.rights"), value: t("rights.manage"), foot: t("rights.fact_groups", 3, 5), to: samplePath },
                   ]}
+                  line={{ icon: "network", label: t("resource.network"), value: "1,4 Mo/s", foot: t("resource.net_foot", "1,1 Mo/s", "0,3 Mo/s") }}
                 />
                 <nav className="tabs">
                   <span className="tab active">{t("tab.summary")}</span>

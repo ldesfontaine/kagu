@@ -11,6 +11,7 @@ import { bytesIn, bytesQuantity, formatBytes, formatDecimal, formatRate, meterTo
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, Meter, type StatFact } from "./Card";
 import { Chart, type ChartSeries } from "./Chart";
+import type { StripLine } from "./FactStrip";
 import { Dot } from "./Pill";
 import "./Resources.scss";
 
@@ -18,9 +19,9 @@ import "./Resources.scss";
 // processeur, mémoire, disque (#141). Sans mesure fraîche, un tiret et la
 // raison, jamais un zéro. Les pourcentages sont dans les pieds, dans la
 // couleur qu'avait la jauge (un disque presque plein se voit encore) ; les
-// jauges par volume sont dans la carte Stockage (MachineStorage), le débit
-// du réseau dans l'historique.
-export function useResourceFacts(current: Current | null, failed: boolean): [StatFact, StatFact, StatFact] {
+// jauges par volume sont dans la carte Stockage (MachineStorage). Le débit du
+// réseau, reçu et émis, est la ligne sous la bande.
+export function useResourceFacts(current: Current | null, failed: boolean): { facts: [StatFact, StatFact, StatFact]; network: StripLine } {
   const { t, language } = useI18n();
   const thresholds = useThresholds();
   const now = useNow();
@@ -34,7 +35,7 @@ export function useResourceFacts(current: Current | null, failed: boolean): [Sta
   // Plusieurs volumes : la couleur du plus plein, comme sa jauge en tête de
   // la carte Stockage.
   const diskTonePercent = volumes.length > 1 ? Math.max(...volumes.map((volume) => percentOf(volume.used, volume.total))) : diskPercent;
-  return [
+  const facts: [StatFact, StatFact, StatFact] = [
     {
       icon: "cpu",
       label: t("resource.cpu"),
@@ -57,6 +58,13 @@ export function useResourceFacts(current: Current | null, failed: boolean): [Sta
       foot: sample ? toned(diskFoot(t, sample, volumes.length, diskPercent, foot), meterTone(diskTonePercent, thresholds.disk)) : foot,
     },
   ];
+  const network: StripLine = {
+    icon: "network",
+    label: t("resource.network"),
+    value: sample ? formatRate(t, language, sample.net_rx_per_second + sample.net_tx_per_second) : "–",
+    foot: sample ? t("resource.net_foot", formatRate(t, language, sample.net_rx_per_second), formatRate(t, language, sample.net_tx_per_second)) : foot,
+  };
+  return { facts, network };
 }
 
 // Le pied d'une tuile dans le ton de la jauge qu'elle remplace : rien de

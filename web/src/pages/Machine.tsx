@@ -95,8 +95,8 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
   return (
     <div className="machine-page">
       <Breadcrumb crumbs={machineTrail(t, current)} />
-      <MachineHead machine={current} actions={<Actions machine={current} />} />
-      <FactStrip facts={[...resourceFacts, rightsFact(t, current)]} />
+      <MachineHead machine={current} all={all} actions={<Actions machine={current} />} />
+      <FactStrip facts={[...resourceFacts.facts, rightsFact(t, current)]} line={resourceFacts.network} />
       <Tabs machineID={current.id} modules={current.modules} />
       <div className="machine-columns">
         <div className="machine-main">

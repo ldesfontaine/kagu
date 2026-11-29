@@ -216,7 +216,8 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
   pastille d'état, dessous une ligne de faits (« VPS · Debian 12 · porte
   Kagu »), les actions à droite. Sans dessin ni pastille, c'est l'en-tête de
   page (`PageHead`, titre et sous-titre). La fiche d'une machine le pose par
-  `MachineHead`.
+  `MachineHead`, le sélecteur de machine en tête des actions : changer de
+  machine garde l'onglet.
 - **Fil** (`Breadcrumb`) : au-dessus de l'en-tête, en petit, des segments
   séparés d'un chevron ; un lien par niveau qui a une page, du texte sinon, le
   dernier est la page courante. Un niveau qui n'a qu'un élément n'y est pas
@@ -225,7 +226,8 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
 - **Bande de faits** (`FactStrip`) : quatre chiffres clés compacts sur une
   rangée, deux par ligne sous 1100 px, un sur un téléphone. Sur la fiche
   d'une machine : Processeur, Mémoire, Disque, Droits ; la case Droits mène à
-  son onglet.
+  son onglet. Une ligne dessous (`line`) porte un cinquième fait : le débit
+  du réseau, reçu et émis.
 - **Liste d'événements** : point d'état, fait en gras léger, contexte en
   dessous, moment à droite.
 - **Verdict** : en tête de la page d'un objet, la pastille d'état et le fait

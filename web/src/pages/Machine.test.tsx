@@ -76,7 +76,7 @@ function tabsOf(markup: string): string[] {
 
 // La bande de faits : ce qui va de son début aux onglets.
 function factStripOf(markup: string): string {
-  return /<div class="grid-4 fact-strip">[\s\S]*?(?=<nav class="tabs)/.exec(markup)?.[0] ?? "";
+  return /<div class="fact-strip">[\s\S]*?(?=<nav class="tabs)/.exec(markup)?.[0] ?? "";
 }
 
 const rights: AgentRights = {
@@ -110,6 +110,18 @@ describe("Machine", () => {
     expect(markup).toContain('class="glyph machine"');
     expect(markup).toMatch(/<h1>vps-1<\/h1><span class="machine-state">/);
     expect(markup).toContain('<p class="sub">machine.kind_vps · Debian 12</p>');
+  });
+
+  it("le sélecteur de machine ouvre les actions de l'en-tête", () => {
+    machines = [machine("vps-1"), machine("vps-2")];
+    const actions = /<div class="actions">[\s\S]*?<\/header>/.exec(render("/machines/vps-1/droits"))?.[0] ?? "";
+    expect(actions).toMatch(/^<div class="actions"><button[^>]*class="select"[^>]*role="combobox"[^>]*aria-label="machine.select"/);
+    expect(actions).toContain("machine.reenroll");
+  });
+
+  it("la bande garde le débit du réseau, reçu et émis, en ligne sous ses cases", () => {
+    const strip = factStripOf(render("/machines/vps-1/droits"));
+    expect(strip).toMatch(/<p class="fact-strip-line">[\s\S]*resource\.network[\s\S]*<b>–<\/b><span>resource\.unavailable_text<\/span><\/p>/);
   });
 
   it("le fil d'un invité passe par son hôte : « Machines › pve › dns »", () => {

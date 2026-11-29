@@ -1,0 +1,27 @@
+.fact-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+// La ligne sous les cases : discrète, l'étiquette comme celle d'une case,
+// la valeur à l'encre, le reste en secondaire.
+.fact-strip-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+
+  .label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  b {
+    color: var(--ink);
+    font-family: var(--mono);
+  }
+}
