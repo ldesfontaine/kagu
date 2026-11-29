@@ -106,10 +106,18 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	if err != nil {
 		return Current{}, fmt.Errorf("read deployed services: %w", err)
 	}
+	choices, err := m.deps.Reader.ListPlacementChoices(ctx)
+	if err != nil {
+		return Current{}, fmt.Errorf("read placement choices: %w", err)
+	}
+	choiceOf := make(map[string]directory.PlacementChoice, len(choices))
+	for _, choice := range choices {
+		choiceOf[choice.ServiceID] = choice
+	}
 	return Current{
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
-		Deployed: deployed, InterfaceURL: m.interfaceURL,
+		Deployed: deployed, Choices: choiceOf, InterfaceURL: m.interfaceURL,
 	}, nil
 }
 

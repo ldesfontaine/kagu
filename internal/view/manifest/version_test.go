@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
@@ -92,6 +94,99 @@ func TestR_C1_9_AVersionOneFileIsStillReadAndExportWritesTwo(t *testing.T) {
 	// La page publiée garde ses noms de composants.
 	if after := componentNames(); !slices.Equal(after, before) {
 		t.Fatalf("components %v, want %v", after, before)
+	}
+}
+
+// beforeEnvironments est une base de v1.0.0 (avant la 061) montée jusqu'au
+// schéma du jour : testdata/before_environments.sql, sur les deux machines
+// du banc.
+func beforeEnvironments(t *testing.T) *bench {
+	t.Helper()
+	seed, err := os.ReadFile(filepath.Join("testdata", "before_environments.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	machines := "INSERT INTO machines (id, name, created_at) VALUES ('" + machine.LocalID + "', 'kagu', 1), ('" + remoteID + "', 'app-1', 1);\n"
+	return newBenchOn(storetest.OpenBefore(t, 61, machines+string(seed)))
+}
+
+// E05-02 : le fichier exporté par v1.0.0, relu après la migration, ne bouge
+// rien de ce qu'elle a tranché ; proxy (pas 5, « socle »), cron (pas 5, à
+// choisir) et solo (pas 3, son projet) sont dits déjà tranchés. E05-03 :
+// sans cette trace, plusieurs projets restent refusés.
+func TestR_C1_9_AFileFromBeforeTheMigrationKeepsWhatItSettled(t *testing.T) {
+	b := beforeEnvironments(t)
+	statuses := status.New(b.db, b.db, b.machines, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	componentNames := func() []string {
+		t.Helper()
+		components, err := statuses.Components(context.Background(), "prj_00000000000000a1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := []string{}
+		for _, component := range components {
+			names = append(names, component.Name)
+		}
+		return names
+	}
+	// Les composants que v1.0.0 montrait pour blog, figés par la migration.
+	if names := componentNames(); !slices.Equal(names, []string{"Le blog", "proxy"}) {
+		t.Fatalf("setup: components %v", names)
+	}
+	placed := map[string]string{}
+	for _, id := range []string{"svc_00000000000000b3", "svc_00000000000000b4", "svc_00000000000000b5"} {
+		placed[id] = b.serviceByID(t, id).EnvironmentID
+	}
+
+	data, err := os.ReadFile(filepath.Join("testdata", "export_v1_migration.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := string(data)
+	plan := b.plan(t, old, false)
+	if len(plan.Problems) > 0 || len(plan.Changes) > 0 {
+		t.Fatalf("the file from before must apply without a change: problems %+v changes %v", plan.Problems, changeLabels(plan))
+	}
+	settled := []string{}
+	for _, ref := range plan.Settled {
+		settled = append(settled, ref.Name)
+	}
+	if !slices.Equal(settled, []string{"app-1/cron", "socle/production/proxy", "solo/production/solo"}) {
+		t.Fatalf("settled %v", settled)
+	}
+	if _, _, err := b.tryApply(old, false); !errors.Is(err, manifest.ErrNothingToApply) {
+		t.Fatalf("apply of the file from before: %v", err)
+	}
+	for id, environmentID := range placed {
+		if got := b.serviceByID(t, id).EnvironmentID; got != environmentID {
+			t.Errorf("%s moved from %q to %q", id, environmentID, got)
+		}
+	}
+	if environmentID := placed["svc_00000000000000b5"]; environmentID == "" || placed["svc_00000000000000b3"] == "" || placed["svc_00000000000000b4"] != "" {
+		t.Fatalf("setup: the migration placed %v", placed)
+	}
+
+	exported := string(b.export(t))
+	if _, _, err := b.tryApply(exported, false); !errors.Is(err, manifest.ErrNothingToApply) {
+		t.Fatalf("apply of the export: %v", err)
+	}
+	if names := componentNames(); !slices.Equal(names, []string{"Le blog", "proxy"}) {
+		t.Fatalf("components %v", names)
+	}
+
+	// Sans trace de la migration, ou avec d'autres projets qu'elle a notés.
+	refused := map[string]string{
+		"solo, deployed, in two projects": "    name: solo\n    nature: application\n    origin: container\n",
+		"proxy, other former projects":    "    projects: [blog, docs, outils]\n",
+	}
+	for name, line := range refused {
+		t.Run(name, func(t *testing.T) {
+			replacement := "    projects: [blog, docs]\n"
+			if strings.Contains(line, "solo") {
+				replacement = line + "    projects: [blog, outils]\n"
+			}
+			b.requireRefused(t, replaceOnce(t, old, line, replacement), false, manifest.KeyServiceProjectsMany)
+		})
 	}
 }
 

@@ -202,6 +202,18 @@ func TestApplyCommand_NothingToChangeCallsNoApply(t *testing.T) {
 	}
 }
 
+// Un fichier d'avant la mise à jour : ce qu'elle a tranché se dit, rien ne
+// s'écrit (E05-02).
+func TestApplyCommand_SaysWhatTheUpgradeSettled(t *testing.T) {
+	settled := strings.Replace(emptyPlan, `"unmanaged": 0}`, `"unmanaged": 0, "settled": 3}`, 1)
+	fake := &fakeServer{plans: []string{settled}, applies: []fakeAnswer{{http.StatusCreated, appliedAnswer}}}
+	out, err := runApplyCommand(t, fake, "", false)
+	want := "  = 14 inchangés · 3 services déjà tranchés par la mise à jour, gardés à leur place\nRien à changer.\n"
+	if err != nil || fake.applyCalls() != 0 || !strings.Contains(out, want) {
+		t.Fatalf("%v, calls %d\n%s", err, fake.applyCalls(), out)
+	}
+}
+
 func TestApplyCommand_ReasksOnceWhenThePlanChanged(t *testing.T) {
 	changed := strings.Replace(planWithChanges, "sha256:plan1", "sha256:plan2", 1)
 	stale := `{"error": "manifest.plan_changed", "plan": ` + changed + `}`

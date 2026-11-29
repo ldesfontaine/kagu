@@ -79,6 +79,7 @@ type planSummaryJSON struct {
 	Delete    int `json:"delete"`
 	Unchanged int `json:"unchanged"`
 	Unmanaged int `json:"unmanaged"`
+	Settled   int `json:"settled"`
 }
 
 type fieldChangeJSON struct {
@@ -135,6 +136,7 @@ type planJSON struct {
 	Warnings   []warningJSON   `json:"warnings"`
 	Changes    []changeJSON    `json:"changes"`
 	Unmanaged  []refJSON       `json:"unmanaged"`
+	Settled    []refJSON       `json:"settled"`
 	Problems   []problemJSON   `json:"problems"`
 }
 
@@ -197,6 +199,10 @@ func changesToJSON(changes []manifest.Change) []changeJSON {
 	return found
 }
 
+func refToJSON(ref manifest.Ref) refJSON {
+	return refJSON{Kind: string(ref.Kind), ID: ref.ID, Name: ref.Name}
+}
+
 func warningsToJSON(warnings []manifest.Warning) []warningJSON {
 	return httpx.ConvertAll(warnings, func(warning manifest.Warning) warningJSON {
 		return warningJSON{Key: warning.Key, Kind: string(warning.Kind), Name: warning.Name, Value: warning.Value}
@@ -214,10 +220,12 @@ func (s *Server) planToJSON(ctx context.Context, plan manifest.Plan) (planJSON, 
 		Applicable: plan.Applicable(),
 		Summary: planSummaryJSON{
 			Create: created, Update: updated, Delete: deleted, Unchanged: plan.Unchanged, Unmanaged: len(plan.Unmanaged),
+			Settled: len(plan.Settled),
 		},
 		Warnings:  warningsToJSON(plan.Warnings),
 		Changes:   changesToJSON(plan.Changes),
-		Unmanaged: httpx.ConvertAll(plan.Unmanaged, func(ref manifest.Ref) refJSON { return refJSON{Kind: string(ref.Kind), ID: ref.ID, Name: ref.Name} }),
+		Unmanaged: httpx.ConvertAll(plan.Unmanaged, refToJSON),
+		Settled:   httpx.ConvertAll(plan.Settled, refToJSON),
 		Problems:  make([]problemJSON, 0, len(plan.Problems)),
 	}
 	for _, problem := range plan.Problems {

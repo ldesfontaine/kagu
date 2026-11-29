@@ -46,12 +46,17 @@ type bench struct {
 
 func newBench(t *testing.T) *bench {
 	t.Helper()
-	db := storetest.Open(t)
+	b := newBenchOn(storetest.Open(t))
+	storetest.EnsureLocalMachine(t, b.machines)
+	storetest.EnrollMachine(t, b.machines, remoteID, "app-1")
+	return b
+}
+
+// newBenchOn pose le banc sur une base qui a déjà ses machines.
+func newBenchOn(db *store.DB) *bench {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	machines := machine.New(db, machine.NewSessions(), logger)
 	machines.SetClock(func() time.Time { return testNow })
-	storetest.EnsureLocalMachine(t, machines)
-	storetest.EnrollMachine(t, machines, remoteID, "app-1")
 	declared := directory.New(db, logger)
 	containers := container.New(db, logger)
 	containers.SetClock(func() time.Time { return testNow })

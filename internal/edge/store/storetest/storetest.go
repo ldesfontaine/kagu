@@ -4,8 +4,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
+	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +23,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/seal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+	"github.com/ldesfontaine/kagu/migrations"
 )
 
 // Open rend une base neuve dans un répertoire temporaire, avec une clé de
@@ -48,6 +54,70 @@ func OpenWithStateDir(t testing.TB) (*os.Root, *store.DB) {
 	// Enregistrée après celle du répertoire : la base se ferme la première.
 	t.Cleanup(func() { _ = db.Close() })
 	return root, db
+}
+
+// OpenBefore rend la base d'une version d'avant, montée comme sur une
+// installation : les migrations dont le numéro précède first sont jouées
+// seules, seed écrit son annuaire dans ce schéma, puis store.Open joue le
+// reste, étapes Go comprises. Les étapes Go d'avant first ne sont pas jouées :
+// elles ne trouveraient rien dans une base vide.
+func OpenBefore(t testing.TB, first int, seed string) *store.DB {
+	t.Helper()
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	raw, err := sql.Open("sqlite", filepath.Join(root.Name(), brand.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := playMigrationsBefore(raw, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(seed); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetSealer(seal.Generate())
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// playMigrationsBefore joue les fichiers NNN_sujet.sql de numéro inférieur à
+// first, et les note comme store.Open le ferait.
+func playMigrationsBefore(raw *sql.DB, first int) error {
+	if _, err := raw.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(migrations.Files, ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		number, _, _ := strings.Cut(entry.Name(), "_")
+		version, err := strconv.Atoi(number)
+		if err != nil || version >= first {
+			continue
+		}
+		content, err := migrations.Files.ReadFile(entry.Name())
+		if err != nil {
+			return err
+		}
+		if _, err := raw.Exec(string(content)); err != nil {
+			return fmt.Errorf("%s: %w", entry.Name(), err)
+		}
+		if _, err := raw.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, 0)`, version); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Rejouer toutes les migrations coûte un quart de seconde, à chaque test :

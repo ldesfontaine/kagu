@@ -172,9 +172,9 @@ func (b *builder) environmentOf(entry fileService, found int) (string, bool) {
 }
 
 // environmentFromProjects lit les projets d'un service en version 1 (C1
-// §5) : aucun, le service n'est pas rangé ; s'il est déjà dans un
-// environnement de l'un d'eux, il y reste ; sinon un seul nom le range dans
-// le principal de ce projet, et plusieurs sont refusés.
+// §5) : s'il est déjà dans un environnement de l'un d'eux, il y reste, comme
+// là où la migration l'a laissé ; sinon aucun nom ne le range, un seul le
+// range dans le principal de ce projet, et plusieurs sont refusés.
 func (b *builder) environmentFromProjects(entry fileService, found int) (string, bool) {
 	path := serviceRef(entry.Machine, entry.Name)
 	projects := make([]string, 0, len(entry.Projects))
@@ -186,20 +186,49 @@ func (b *builder) environmentFromProjects(entry fileService, found int) (string,
 		}
 		projects = append(projects, name)
 	}
-	if len(projects) == 0 {
-		return "", true
-	}
 	if found != createEntry {
-		current := b.current.Services[found].EnvironmentID
+		service := b.current.Services[found]
+		current := service.EnvironmentID
 		if current != "" && slices.Contains(projects, b.names.place(current).project) {
 			return current, true
 		}
+		if b.leftByMigration(service, projects) {
+			b.settled = append(b.settled, Ref{Kind: KindService, ID: service.ID, Name: b.names.service(service.ID)})
+			return current, true
+		}
+	}
+	if len(projects) == 0 {
+		return "", true
 	}
 	if len(projects) == 1 {
 		return b.mainTargets[projects[0]], true
 	}
 	b.refuse(KeyServiceProjectsMany, entry.Line, path, strings.Join(projects, ", "))
 	return "", false
+}
+
+// leftByMigration dit qu'un fichier de version 1 décrit le service comme la
+// migration des environnements l'a trouvé : ses projets sont ceux qu'elle a
+// notés au choix (pas 5) ; ou, déployé et d'aucun projet, il est dans un
+// projet que le fichier ne nomme pas, celui qu'elle lui a donné (pas 3). Le
+// fichier, d'avant, ne contredit pas ce qu'elle a tranché. La migration note
+// les anciens projets rangés par nom.
+func (b *builder) leftByMigration(service directory.Service, projects []string) bool {
+	choice, noted := b.current.Choices[service.ID]
+	if noted && slices.Equal(choice.FormerProjects, slices.Sorted(slices.Values(projects))) {
+		return true
+	}
+	return len(projects) == 0 && b.current.Deployed[service.ID] && service.EnvironmentID != "" &&
+		b.keptOutsideFile(service.EnvironmentID)
+}
+
+// keptOutsideFile dit que le projet de l'environnement est gardé sans que le
+// fichier le nomme.
+func (b *builder) keptOutsideFile(environmentID string) bool {
+	project := b.names.place(environmentID).project
+	return slices.ContainsFunc(b.unmanaged, func(ref Ref) bool {
+		return ref.Kind == KindProject && ref.Name == project
+	})
 }
 
 // serviceKeyError dit quelle règle d'unicité la clé enfreint.
