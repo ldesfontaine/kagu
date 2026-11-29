@@ -3,6 +3,7 @@ package shape
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -88,4 +89,70 @@ func Suffixed(name, suffix string, maxLength int) string {
 		name = strings.TrimRight(name[:room], "-")
 	}
 	return name + tail
+}
+
+// Les formes que l'annuaire, l'agent et les faits se partagent. Chacune
+// rend un booléen : l'appelant refuse avec sa propre clé.
+var (
+	unitName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
+	folderName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	slugName     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	tagName      = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	digestText   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	hex64Text    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	dataPathText = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,254}$`)
+	serviceUnit  = regexp.MustCompile(`^[A-Za-z0-9:_.@-]{1,250}\.service$`)
+	printable    = regexp.MustCompile(`^[\x21-\x7e]+$`)
+	portText     = regexp.MustCompile(`^(?:([0-9]{1,5}):)?([0-9]{1,5})(?:/(?:tcp|udp))?$`)
+)
+
+// UnitName : le nom d'une unité, qui sert aussi de dossier sous data/. Le
+// point reste admis : un service en place garde son ./data/<unité> (R-VIE-7).
+func UnitName(name string) bool { return unitName.MatchString(name) }
+
+// FolderName : un nom qui sert de dossier (projet Compose, service), sans
+// point ni majuscule. Ce n'est pas la forme d'un nom d'unité.
+func FolderName(name string) bool { return folderName.MatchString(name) }
+
+// Slug : un nom en minuscules, chiffres et tirets (destination, compte du
+// dépôt).
+func Slug(name string) bool { return slugName.MatchString(name) }
+
+// Tag : le tag d'une image, ou la version d'une unité.
+func Tag(text string) bool { return tagName.MatchString(text) }
+
+// Digest : une empreinte d'image, « sha256: » puis 64 hexadécimaux.
+func Digest(text string) bool { return digestText.MatchString(text) }
+
+// Hex64 : 64 hexadécimaux en minuscules (empreinte, identifiant complet).
+func Hex64(text string) bool { return hex64Text.MatchString(text) }
+
+// DataPath : un chemin absolu fait de lettres, chiffres et « ._/- ». Il
+// n'est pas forcément propre : l'appelant ajoute path.Clean s'il l'exige.
+func DataPath(text string) bool { return dataPathText.MatchString(text) }
+
+// SystemdUnit : le nom d'une unité de service systemd, sans échappement.
+func SystemdUnit(name string) bool { return serviceUnit.MatchString(name) }
+
+// PrintableASCII : au moins un caractère, tous visibles (ni espace ni
+// contrôle) ; la forme d'un secret ou d'un identifiant d'accès.
+func PrintableASCII(text string) bool { return printable.MatchString(text) }
+
+// Port : la forme courte d'un port Compose, « [hôte:]conteneur[/tcp|udp] »,
+// chaque nombre entre 1 et 65535.
+func Port(text string) bool {
+	match := portText.FindStringSubmatch(text)
+	if match == nil {
+		return false
+	}
+	for _, digits := range match[1:] {
+		if digits == "" {
+			continue
+		}
+		number, err := strconv.Atoi(digits)
+		if err != nil || number < 1 || number > 65535 {
+			return false
+		}
+	}
+	return true
 }

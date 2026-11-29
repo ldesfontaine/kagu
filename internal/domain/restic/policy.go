@@ -2,9 +2,10 @@ package restic
 
 import (
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Refusal est le code fermé d'une requête REST refusée ; il part tel quel à
@@ -29,8 +30,7 @@ const createQuery = "create=true"
 // Les types de fichiers d'un dépôt (« REST Backend », restic 0.19.1) et la
 // forme d'un nom : 64 hexadécimaux minuscules, à plat (pas de data/xx/).
 var (
-	fileTypes   = []string{"data", "keys", "locks", "snapshots", "index"}
-	fileNameHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	fileTypes = []string{"data", "keys", "locks", "snapshots", "index"}
 )
 
 // La forme d'un chemin, une fois reconnu.
@@ -85,7 +85,7 @@ func matchRoute(escapedPath string) (route, string, bool) {
 	if name == "" {
 		return routeList, fileType, true
 	}
-	if !fileNameHex.MatchString(name) {
+	if !shape.Hex64(name) {
 		return 0, "", false
 	}
 	return routeFile, fileType, true

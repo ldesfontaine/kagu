@@ -1,6 +1,6 @@
 package agentwire
 
-import "regexp"
+import "github.com/ldesfontaine/kagu/internal/kit/shape"
 
 // DockerParams sont les paramètres de docker.deploy et de docker.update.
 // L'ordre ne porte que le nom du projet : l'agent calcule lui-même le dossier
@@ -79,21 +79,12 @@ const (
 	MaxDataDirs     = 32
 )
 
-// Les noms que l'agent rejuge avant d'écrire : ce sont les règles de
-// l'annuaire (le projet Compose et le nom d'une unité), recopiées ici parce
-// que l'agent ne se fie pas à ce que l'ordre dit. Un test du composant deploy
-// vérifie qu'elles s'accordent.
-var (
-	composeProjectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	dataDirNamePattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
-)
-
 // IsComposeProject : un nom de projet qui sert de nom de dossier.
 func IsComposeProject(name string) bool {
-	return composeProjectPattern.MatchString(name)
+	return shape.FolderName(name)
 }
 
 // IsDataDirName : un nom d'unité, qui sert de nom de dossier sous data/.
 func IsDataDirName(name string) bool {
-	return dataDirNamePattern.MatchString(name)
+	return shape.UnitName(name)
 }

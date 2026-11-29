@@ -7,13 +7,13 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Le compose.yml d'un déploiement s'écrit ici, des deux côtés : le serveur le
@@ -54,8 +54,6 @@ var (
 	// l'empreinte s'il y en a une. Ni espace, ni « $ » (Compose interpolerait
 	// l'.env dans le nom de l'image), ni « { », « # », guillemet ou retour.
 	composeImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]{0,511}:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?$`)
-	composePortPattern  = regexp.MustCompile(`^(?:([0-9]{1,5}):)?([0-9]{1,5})(?:/(?:tcp|udp))?$`)
-	composeDataPattern  = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,254}$`)
 )
 
 const (
@@ -72,26 +70,13 @@ func IsComposeImage(reference string) bool {
 
 // IsComposePort : la forme courte d'un port, nombres entre 1 et 65535.
 func IsComposePort(port string) bool {
-	match := composePortPattern.FindStringSubmatch(port)
-	if match == nil {
-		return false
-	}
-	for _, number := range match[1:] {
-		if number == "" {
-			continue
-		}
-		value, err := strconv.Atoi(number)
-		if err != nil || value < 1 || value > 65535 {
-			return false
-		}
-	}
-	return true
+	return shape.Port(port)
 }
 
 // IsComposeDataPath : un chemin absolu dans le conteneur, déjà propre, jamais
 // « / » ; sans « : », il ne peut pas ajouter d'option au montage.
 func IsComposeDataPath(target string) bool {
-	return composeDataPattern.MatchString(target) && path.Clean(target) == target
+	return shape.DataPath(target) && path.Clean(target) == target
 }
 
 // La forme du fichier. Rien d'autre ne s'y écrit.

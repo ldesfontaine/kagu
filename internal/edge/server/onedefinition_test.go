@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -550,9 +551,13 @@ func TestOneDefinition_GuardsCatchTheirFault(t *testing.T) {
 
 import (
 	"flag"
+	"regexp"
 	"time"
 	"unicode"
 )
+
+var first = regexp.MustCompile("^[0-9a-f]{64}$")
+var second = regexp.MustCompile("^[0-9a-f]{64}\x24")
 
 var update = flag.Bool("update", false, "")
 
@@ -614,6 +619,10 @@ func hashToken(s string) string {
 	if got := tokenHashHandWritten(fileSet, file); len(got) != 1 {
 		t.Errorf("copied token hash not caught: %v", got)
 	}
+	// Le même motif écrit autrement (« \x24 » pour « $ ») : une seule valeur.
+	if got := regexpLiterals(fileSet, file); len(got["^[0-9a-f]{64}$"]) != 2 {
+		t.Errorf("repeated regexp literal not caught: %v", got)
+	}
 }
 
 var orderCount = regexp.MustCompile(`(?i)\b(un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|\d+) ordres existent\b`)
@@ -633,25 +642,13 @@ func TestOneDefinition_DocDoesNotCountTheOrders(t *testing.T) {
 	}
 }
 
-// Les gardes de copies (T00-04) : quatre gestes qui ont chacun une maison,
+// Les gardes de copies (T00-04) : trois gestes qui ont chacun une maison,
 // et que le code d'aujourd'hui écrit encore plusieurs fois. Chaque inventaire
-// dit, par fichier (par littéral pour les regexp), combien d'écritures
+// dit, par fichier, combien d'écritures
 // restent : il ne fait que descendre. Un fichier qui monte ou qui apparaît est
 // refusé ; un fichier qui baisse oblige à baisser son entrée, jusqu'à la
 // retirer. Un échange (une faute ajoutée, une autre retirée ailleurs) ne passe pas.
 var (
-	repeatedRegexpInventory = map[string]int{
-		"`^(?:([0-9]{1,5}):)?([0-9]{1,5})(?:/(?:tcp|udp))?$`": 1,
-		"`^/[A-Za-z0-9._/-]{1,254}$`":                         2,
-		"`^[0-9a-f]{64}$`":                                    4,
-		"`^[A-Za-z0-9:_.@-]{1,250}\\.service$`":               1,
-		"`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`":                 2,
-		"`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`":               1,
-		"`^[\\x21-\\x7e]+$`":                                  1,
-		"`^[a-z0-9][a-z0-9-]{0,62}$`":                         1,
-		"`^[a-z0-9][a-z0-9_-]{0,62}$`":                        1,
-		"`^sha256:[0-9a-f]{64}$`":                             2,
-	}
 	handBuiltTransportInventory = map[string]int{
 		"internal/domain/alert/notifier.go":         1,
 		"internal/domain/proxmox/client.go":         1,
@@ -702,7 +699,8 @@ func isSelectorCall(node ast.Node, pkg, name string) (*ast.CallExpr, bool) {
 	return call, isIdent(selector.X, pkg)
 }
 
-// regexpLiterals relève chaque `regexp.MustCompile("…")` : le littéral et sa place.
+// regexpLiterals relève chaque `regexp.MustCompile("…")` : la valeur du
+// littéral (guillemets ou accents graves, c'est la même) et sa place.
 func regexpLiterals(fileSet *token.FileSet, file *ast.File) map[string][]string {
 	found := map[string][]string{}
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -711,9 +709,14 @@ func regexpLiterals(fileSet *token.FileSet, file *ast.File) map[string][]string 
 			return true
 		}
 		literal, ok := call.Args[0].(*ast.BasicLit)
-		if ok && literal.Kind == token.STRING {
-			found[literal.Value] = append(found[literal.Value], fileSet.Position(literal.Pos()).String())
+		if !ok || literal.Kind != token.STRING {
+			return true
 		}
+		pattern, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			pattern = literal.Value
+		}
+		found[pattern] = append(found[pattern], fileSet.Position(literal.Pos()).String())
 		return true
 	})
 	return found
@@ -824,14 +827,10 @@ func checkInventory(t *testing.T, gesture, home string, counts, inventory map[st
 }
 
 func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
-	literals := map[string][]string{}
 	var transports, reads, identifiers []string
 	checked := 0
 	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
 		checked++
-		for literal, places := range regexpLiterals(fileSet, file) {
-			literals[literal] = append(literals[literal], places...)
-		}
 		if !isUnder(path, transportHomes...) {
 			transports = append(transports, handBuiltTransports(fileSet, file)...)
 		}
@@ -845,16 +844,45 @@ func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no source file seen: the guard no longer sees the code")
 	}
-	repeated := map[string]int{}
-	for literal, places := range literals {
-		if len(places) > 1 {
-			repeated[literal] = len(places) - 1
-		}
-	}
-	checkInventory(t, "un même littéral de regexp.MustCompile", "une définition partagée", repeated, repeatedRegexpInventory)
 	checkInventory(t, "&http.Transport{", "egress", perFile(transports), handBuiltTransportInventory)
 	checkInventory(t, "io.LimitReader(…+1)", "fsx", perFile(reads), handBoundedReadInventory)
 	checkInventory(t, "rand.Read puis hex", "ident", perFile(identifiers), handDrawnIdentifierInventory)
+}
+
+// repeatedRegexpExceptions : les motifs qui s'écrivent encore plusieurs fois,
+// avec la raison. Un motif qui sert à deux endroits vit dans `shape` (ou dans
+// la maison de son domaine) et s'appelle.
+var repeatedRegexpExceptions = map[string]string{}
+
+// Un même littéral de regexp.MustCompile n'apparaît qu'une fois hors tests :
+// la deuxième écriture d'une forme est une deuxième définition.
+func TestOneDefinition_RegexpLiteralOnce(t *testing.T) {
+	places := map[string][]string{}
+	checked := 0
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		checked++
+		for pattern, found := range regexpLiterals(fileSet, file) {
+			places[pattern] = append(places[pattern], found...)
+		}
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	for pattern, found := range places {
+		_, excepted := repeatedRegexpExceptions[pattern]
+		switch {
+		case len(found) > 1 && !excepted:
+			sort.Strings(found)
+			t.Errorf("le motif %s s'écrit %d fois (%s) : un seul littéral, dans internal/kit/shape ou chez son domaine ; sinon une exception dans repeatedRegexpExceptions, avec sa raison", pattern, len(found), strings.Join(found, ", "))
+		case len(found) == 1 && excepted:
+			t.Errorf("exception %s : le motif n'est plus répété, la retirer", pattern)
+		}
+	}
+	for pattern := range repeatedRegexpExceptions {
+		if _, seen := places[pattern]; !seen {
+			t.Errorf("exception %s : le motif a disparu, la retirer", pattern)
+		}
+	}
 }
 
 func TestOneDefinition_CopyGuardsCatchTheirFault(t *testing.T) {
@@ -865,13 +893,9 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 )
-
-var first = regexp.MustCompile("^a$")
-var second = regexp.MustCompile("^a$")
 
 var transport = &http.Transport{}
 
@@ -887,9 +911,6 @@ func draw() string {
 	file, err := parser.ParseFile(fileSet, "faulty.go", faulty, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if got := regexpLiterals(fileSet, file); len(got[`"^a$"`]) != 2 {
-		t.Errorf("repeated regexp literal not caught: %v", got)
 	}
 	if got := handBuiltTransports(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-built transport not caught: %v", got)

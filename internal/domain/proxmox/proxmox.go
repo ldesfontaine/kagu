@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 const (
@@ -213,8 +214,6 @@ type HostedGuest struct {
 var (
 	tokenIDPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9._-]{1,64}![A-Za-z0-9._-]{1,64}$`)
 	// De l'ASCII imprimable sans espace : le secret entre dans un en-tête.
-	secretPattern = regexp.MustCompile(`^[\x21-\x7e]+$`)
-	pinPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Normalize met la saisie en forme canonique : une adresse sans barre finale,
@@ -229,7 +228,7 @@ func (d Definition) Normalize() (Definition, error) {
 	if len(d.TokenID) > maxTokenIDLen || !tokenIDPattern.MatchString(d.TokenID) {
 		return Definition{}, ErrTokenIDInvalid
 	}
-	if len(d.TokenSecret) < minSecretLength || len(d.TokenSecret) > maxSecretLength || !secretPattern.MatchString(d.TokenSecret) {
+	if len(d.TokenSecret) < minSecretLength || len(d.TokenSecret) > maxSecretLength || !shape.PrintableASCII(d.TokenSecret) {
 		return Definition{}, ErrSecretInvalid
 	}
 	d.Pin, err = normalizePin(d.Pin)
@@ -269,7 +268,7 @@ func normalizePin(raw string) (string, error) {
 	if pin == "" {
 		return "", nil
 	}
-	if len(pin) != pinHexLength || !pinPattern.MatchString(pin) {
+	if len(pin) != pinHexLength || !shape.Hex64(pin) {
 		return "", ErrPinInvalid
 	}
 	return pin, nil

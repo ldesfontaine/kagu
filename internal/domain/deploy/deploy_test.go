@@ -551,29 +551,8 @@ func TestDeploy_PassesTheSenderRefusalsOn(t *testing.T) {
 	}
 }
 
-// L'agent rejuge les noms avec des motifs recopiés d'agentwire : ils doivent
-// dire comme l'annuaire.
-func TestAgentRules_AgreeWithTheDirectory(t *testing.T) {
-	samples := []string{
-		"nextcloud", "a", "0abc", "app_1", "my-app", "Upper", "app.one", "-lead", "_lead", ".dot", "a b", "a/b", "..",
-		"é", "", strings.Repeat("a", 63), strings.Repeat("a", 64),
-	}
-	for _, sample := range samples {
-		valid := func(project, unit string) bool {
-			definition := directory.ServiceDefinition{
-				MachineID: "m1", Name: "svc", Nature: directory.NatureApplication, Origin: directory.OriginCompose,
-				ComposeProject: project,
-				Units:          []directory.UnitDefinition{{Name: unit, Image: "nginx", Version: "1.27.0"}},
-			}
-			return definition.Complete().Validate() == nil
-		}
-		if got, want := agentwire.IsComposeProject(sample), valid(sample, "app"); got != want {
-			t.Errorf("project %q: agent %v, directory %v", sample, got, want)
-		}
-		if got, want := agentwire.IsDataDirName(sample), valid("proj", sample); got != want {
-			t.Errorf("unit %q: agent %v, directory %v", sample, got, want)
-		}
-	}
+// Les noms viennent de shape des deux côtés ; reste la borne, écrite des deux.
+func TestAgentLimits_AgreeWithTheDirectory(t *testing.T) {
 	if agentwire.MaxDataDirs != directory.MaxUnits {
 		t.Errorf("MaxDataDirs %d, MaxUnits %d", agentwire.MaxDataDirs, directory.MaxUnits)
 	}
