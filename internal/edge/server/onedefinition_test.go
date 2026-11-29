@@ -544,16 +544,17 @@ func TestOneDefinition_TokenHash(t *testing.T) {
 	}
 }
 
-// constantTimeCompareExceptions : les fonctions qui appellent encore
-// subtle.ConstantTimeCompare hors de internal/kit, avec la raison. Clé :
-// « fichier fonction », fichier relatif au module.
-var constantTimeCompareExceptions = map[string]string{
+// secretCompareExceptions : les fonctions qui appellent encore
+// subtle.ConstantTimeCompare ou hmac.Equal hors de internal/kit, avec la
+// raison. Clé : « fichier fonction », fichier relatif au module.
+var secretCompareExceptions = map[string]string{
 	"internal/domain/restic/proxy.go stripToken": "compare le début d'un chemin au jeton, sans empreinte : la longueur du préfixe est celle du jeton, connue d'avance ; une autre question que l'égalité de deux textes (ARB-19)",
+	"internal/domain/alert/notifier.go Verify":   "vérifie la signature HMAC d'un corps, dont la forme est publique (« sha256= » et 64 hexadécimaux) : hmac.Equal est la comparaison que crypto/hmac prévoit pour une signature, pas l'égalité de deux secrets saisis (FIX-REVUE-HMAC)",
 }
 
-// constantTimeCompares relève les fonctions qui appellent
-// subtle.ConstantTimeCompare : « position: fonction ».
-func constantTimeCompares(fileSet *token.FileSet, file *ast.File) []string {
+// secretCompares relève les fonctions qui appellent
+// subtle.ConstantTimeCompare ou hmac.Equal : « position: fonction ».
+func secretCompares(fileSet *token.FileSet, file *ast.File) []string {
 	var found []string
 	for _, declaration := range file.Decls {
 		name := "(niveau du paquet)"
@@ -564,6 +565,9 @@ func constantTimeCompares(fileSet *token.FileSet, file *ast.File) []string {
 			if call, ok := isSelectorCall(node, "subtle", "ConstantTimeCompare"); ok {
 				found = append(found, fileSet.Position(call.Pos()).String()+": "+name)
 			}
+			if call, ok := isSelectorCall(node, "hmac", "Equal"); ok {
+				found = append(found, fileSet.Position(call.Pos()).String()+": "+name)
+			}
 			return true
 		})
 	}
@@ -571,8 +575,9 @@ func constantTimeCompares(fileSet *token.FileSet, file *ast.File) []string {
 }
 
 // Deux textes se comparent en temps constant par ident.ConstantTimeEqual :
-// subtle.ConstantTimeCompare ne s'appelle que dans internal/kit (ARB-19, N-4).
-func TestOneDefinition_ConstantTimeCompare(t *testing.T) {
+// subtle.ConstantTimeCompare et hmac.Equal ne s'appellent que dans
+// internal/kit (ARB-19, N-4 ; FIX-REVUE-HMAC).
+func TestOneDefinition_SecretCompare(t *testing.T) {
 	checked := 0
 	seenExceptions := map[string]bool{}
 	forEachGoFile(t, moduleRoot(), true, func(path string, fileSet *token.FileSet, file *ast.File) {
@@ -581,19 +586,19 @@ func TestOneDefinition_ConstantTimeCompare(t *testing.T) {
 		}
 		checked++
 		relative := relativeToModule(path)
-		for _, at := range constantTimeCompares(fileSet, file) {
+		for _, at := range secretCompares(fileSet, file) {
 			key := relative + " " + at[strings.LastIndex(at, ": ")+2:]
-			if _, excepted := constantTimeCompareExceptions[key]; excepted {
+			if _, excepted := secretCompareExceptions[key]; excepted {
 				seenExceptions[key] = true
 				continue
 			}
-			t.Errorf("%s : deux textes se comparent par ident.ConstantTimeEqual ; une autre comparaison se déclare dans constantTimeCompareExceptions", at)
+			t.Errorf("%s : deux textes se comparent par ident.ConstantTimeEqual ; une autre comparaison se déclare dans secretCompareExceptions", at)
 		}
 	})
 	if checked == 0 {
 		t.Fatal("no source file seen: the guard no longer sees the code")
 	}
-	for key := range constantTimeCompareExceptions {
+	for key := range secretCompareExceptions {
 		if !seenExceptions[key] {
 			t.Errorf("exception %q : plus aucune comparaison à la main, la retirer", key)
 		}
@@ -649,6 +654,10 @@ func hashToken(s string) string {
 func sameSecret(given, expected []byte) bool {
 	return subtle.ConstantTimeCompare(given, expected) == 1
 }
+
+func sameCode(given, stored string) bool {
+	return hmac.Equal([]byte(hashToken(given)), []byte(stored))
+}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "faulty_test.go", faulty, parser.SkipObjectResolution)
@@ -676,8 +685,8 @@ func sameSecret(given, expected []byte) bool {
 	if got := controlChecks(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-written control check not caught: %v", got)
 	}
-	if got := constantTimeCompares(fileSet, file); len(got) != 1 {
-		t.Errorf("hand-written constant-time compare not caught: %v", got)
+	if got := secretCompares(fileSet, file); len(got) != 2 {
+		t.Errorf("hand-written secret compare (subtle, hmac) not caught: %v", got)
 	}
 	if got := tokenHashHandWritten(fileSet, file); len(got) != 1 {
 		t.Errorf("copied token hash not caught: %v", got)

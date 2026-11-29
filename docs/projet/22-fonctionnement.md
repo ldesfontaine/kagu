@@ -5672,7 +5672,8 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   8 chiffres, 30 minutes, un seul usage, 5 essais faux au total puis il est
   brûlé (le bon compris). `sudo kagu admin setup-code` le tire, par le
   canal local de root (`POST /control/admin/setup-code`, « Le canal local de
-  root ») ; refusé une fois le compte créé ; la base ne garde que son empreinte SHA-256
+  root ») ; refusé une fois le compte créé ; la base ne garde que son empreinte SHA-256,
+  à laquelle l'empreinte du code saisi se compare par `ident.ConstantTimeEqual`
   (`setup_code_hash`, `setup_code_expires`, `setup_code_failures` dans
   `auth_settings`, migration `042`) et tout changement d'état de l'accès
   l'efface. Le champ `setup_code` de `POST /api/auth/setup` le porte,
@@ -5919,8 +5920,9 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   client). `checkForward` et `trustedIdentity` exigent **exactement une
   valeur** égale au secret, comparée par `ident.ConstantTimeEqual` (temps
   constant sur des empreintes SHA-256, pour ne rien dire de sa longueur ;
-  seule comparaison de ce genre hors du préfixe du mandataire restic, gardée
-  par `TestOneDefinition_ConstantTimeCompare`, ARB-19), **en plus** du pair
+  seule comparaison de ce genre hors du préfixe du mandataire restic et de
+  la signature d'une alerte, gardée par `TestOneDefinition_SecretCompare`,
+  ARB-19), **en plus** du pair
   de confiance ;
   sinon `401`, et un `WARN` qui ne cite pas la valeur reçue. L'en-tête est
   retiré de la requête avant les gestionnaires. Sans secret configuré :
