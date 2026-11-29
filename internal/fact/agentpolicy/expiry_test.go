@@ -179,19 +179,6 @@ func TestDecode_RefusesAHalfExpiry(t *testing.T) {
 	}
 }
 
-// Le pré-jugement du serveur : un droit qui échoit avant la fin de l'ordre
-// ne suffit pas.
-func TestHeldThrough_ARightThatLapsesBeforeTheOrderIsNotHeld(t *testing.T) {
-	rights := []Capability{{Name: CapabilityObserve}, {Name: CapabilityDockerDeploy}}
-	until := map[string]time.Time{CapabilityDockerDeploy: grantedAt}
-	if !HeldThrough(rights, until, CapabilityDockerDeploy, grantedAt) || !HeldThrough(rights, nil, CapabilityDockerDeploy, grantedAt.Add(time.Hour)) {
-		t.Fatal("a right held through the order was refused")
-	}
-	if HeldThrough(rights, until, CapabilityDockerDeploy, grantedAt.Add(time.Second)) || HeldThrough(rights, until, CapabilityFilesWrite, grantedAt) {
-		t.Fatal("a right lapsing before not_after, or absent, was held")
-	}
-}
-
 // Les échéances rapportées par l'agent : un nom connu, une fois, une heure.
 func TestRightsUntil_RoundTripAndRefusals(t *testing.T) {
 	until := map[string]time.Time{CapabilityTerminalHost: grantedAt, CapabilityObserveEnv: grantedAt.Add(time.Hour)}

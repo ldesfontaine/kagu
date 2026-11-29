@@ -215,7 +215,7 @@ func (s *Service) prepareDelivery(ctx context.Context, plan Plan) (Keyring, Dest
 	if err != nil {
 		return Keyring{}, Destination{}, machine.Status{}, fmt.Errorf("get machine: %w", err)
 	}
-	if receiveFit(target, destination.Path).State == agentpolicy.FitMissing {
+	if s.receiveFit(target, destination.Path).State == agentpolicy.FitMissing {
 		return Keyring{}, Destination{}, machine.Status{}, refusal.Missing(ErrRightMissing, agentpolicy.CapabilityBackupReceive, destination.MachineID)
 	}
 	if !target.Online {

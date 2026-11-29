@@ -345,7 +345,7 @@ function GestureProgress({ label, run, onDismiss }: { label: string; run: Action
           </Button>
         )}
       </div>
-      {step === "failed" && run.reason !== "" && <p className="secondary">{reasonText(t, run.reason)}</p>}
+      {step === "failed" && run.reason !== "" && <p className="secondary">{reasonText(t, run.reason, run.fix)}</p>}
       {step === "failed" && output !== "" && <pre className="secondary mono gesture-output">{output}</pre>}
     </div>
   );

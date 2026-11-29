@@ -1,6 +1,9 @@
 package agentpolicy
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // reported est un agent actif qui a rapporté ces droits.
 func reported(t *testing.T, text string) AgentStatus {
@@ -17,7 +20,7 @@ func TestFit_ARevokedAgentLacksEveryRight(t *testing.T) {
 	status := reported(t, "docker.deploy,backup.receive=/srv/backups")
 	status.Active = false
 	for _, right := range []string{CapabilityObserve, CapabilityDockerDeploy, CapabilityBackupReceive} {
-		if fit := Fit(status, right, ""); fit.State != FitMissing {
+		if fit := Fit(status, right, "", grantedAt); fit.State != FitMissing {
 			t.Errorf("%s: %+v, want missing", right, fit)
 		}
 	}
@@ -27,7 +30,7 @@ func TestFit_ARevokedAgentLacksEveryRight(t *testing.T) {
 // demandait n'y change rien.
 func TestFit_AnAgentThatHasNotSpokenIsUnknown(t *testing.T) {
 	status := AgentStatus{Active: true}
-	if fit := Fit(status, CapabilityDockerDeploy, ""); fit.State != FitUnknown {
+	if fit := Fit(status, CapabilityDockerDeploy, "", grantedAt); fit.State != FitUnknown {
 		t.Fatalf("%+v, want unknown", fit)
 	}
 }
@@ -37,10 +40,10 @@ func TestFit_AnAgentThatHasNotSpokenIsUnknown(t *testing.T) {
 func TestFit_ARightHeldButNotExercisableIsUnavailable(t *testing.T) {
 	status := reported(t, "docker.deploy,agent.update")
 	status.Unavailable = map[string]string{CapabilityDockerDeploy: "docker_denied"}
-	if fit := Fit(status, CapabilityDockerDeploy, ""); fit.State != FitUnavailable || fit.Reason != "docker_denied" {
+	if fit := Fit(status, CapabilityDockerDeploy, "", grantedAt); fit.State != FitUnavailable || fit.Reason != "docker_denied" {
 		t.Fatalf("%+v, want unavailable docker_denied", fit)
 	}
-	if fit := Fit(status, CapabilityAgentUpdate, ""); fit.State != FitOK || fit.Reason != "" {
+	if fit := Fit(status, CapabilityAgentUpdate, "", grantedAt); fit.State != FitOK || fit.Reason != "" {
 		t.Fatalf("%+v, want ok", fit)
 	}
 }
@@ -61,8 +64,27 @@ func TestFit_TheValueMustBeCoveredByTheRight(t *testing.T) {
 		{CapabilityFilesWrite, "/srv/backups", FitMissing},
 	}
 	for _, c := range cases {
-		if fit := Fit(status, c.right, c.value); fit.State != c.want {
+		if fit := Fit(status, c.right, c.value, grantedAt); fit.State != c.want {
 			t.Errorf("%s=%s: %+v, want %s", c.right, c.value, fit, c.want)
 		}
+	}
+}
+
+// Le seul juge du droit lit son échéance : un droit qui tombe avant at
+// manque, à l'écran comme à l'envoi (R-A3-5, ARB-19 N-1).
+func TestFit_ARightThatLapsesBeforeAtIsMissing(t *testing.T) {
+	status := AgentStatus{
+		Active: true, Reported: true,
+		Rights: []Capability{{Name: CapabilityObserve}, {Name: CapabilityDockerDeploy}},
+		Until:  map[string]time.Time{CapabilityDockerDeploy: grantedAt},
+	}
+	if fit := Fit(status, CapabilityDockerDeploy, "", grantedAt); fit.State != FitOK {
+		t.Fatalf("held until at: %+v", fit)
+	}
+	if fit := Fit(status, CapabilityDockerDeploy, "", grantedAt.Add(time.Second)); fit.State != FitMissing {
+		t.Fatalf("lapsed before at: %+v", fit)
+	}
+	if fit := Fit(status, CapabilityObserve, "", grantedAt.Add(time.Hour)); fit.State != FitOK {
+		t.Fatalf("a right without expiry lapsed: %+v", fit)
 	}
 }

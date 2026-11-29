@@ -30,7 +30,7 @@ func groupNamed(t *testing.T, fits []GroupFit, group Group) GroupFit {
 // Un groupe est permis dès qu'un de ses droits s'exerce, pas permis quand il
 // n'en porte aucun ; chaque groupe nomme le droit que sa ligne grant pose.
 func TestGroupFits_AGroupIsAllowedWhenOneOfItsRightsIs(t *testing.T) {
-	fits := GroupFits(inPolicy(t, "observe,probe.lan,terminal.host=root"), nil)
+	fits := GroupFits(inPolicy(t, "observe,probe.lan,terminal.host=root"), grantedAt)
 	if got := len(fits); got != 5 {
 		t.Fatalf("%d groups, want 5", got)
 	}
@@ -59,11 +59,11 @@ func TestGroupFits_AGroupIsAllowedWhenOneOfItsRightsIs(t *testing.T) {
 func TestGroupFits_UnavailableAndUnknown(t *testing.T) {
 	status := inPolicy(t, "observe,docker.deploy")
 	status.Unavailable = map[string]string{CapabilityDockerDeploy: "docker_missing"}
-	if deploy := groupNamed(t, GroupFits(status, nil), GroupDeploy); deploy.State != FitUnavailable || !deploy.WorthRoot {
+	if deploy := groupNamed(t, GroupFits(status, grantedAt), GroupDeploy); deploy.State != FitUnavailable || !deploy.WorthRoot {
 		t.Errorf("deploy %+v", deploy)
 	}
 	status.Reported = false
-	for _, fit := range GroupFits(status, nil) {
+	for _, fit := range GroupFits(status, grantedAt) {
 		if fit.State != FitUnknown {
 			t.Errorf("%s: %s, want unknown", fit.Group, fit.State)
 		}
@@ -75,12 +75,15 @@ func TestGroupFits_UnavailableAndUnknown(t *testing.T) {
 func TestGroupFits_UntilIsTheLastExpiryOfTheGroup(t *testing.T) {
 	early, late := time.Date(2026, 11, 25, 16, 42, 0, 0, time.UTC), time.Date(2026, 11, 25, 18, 0, 0, 0, time.UTC)
 	status := inPolicy(t, "observe,terminal.container,terminal.host=root")
-	until := map[string]time.Time{CapabilityTerminalHost: early, CapabilityTerminalContainer: late}
-	if enter := groupNamed(t, GroupFits(status, until), GroupEnter); !enter.Until.Equal(late) {
+	status.Until = map[string]time.Time{CapabilityTerminalHost: early, CapabilityTerminalContainer: late}
+	if enter := groupNamed(t, GroupFits(status, early), GroupEnter); !enter.Until.Equal(late) {
 		t.Errorf("enter until %v, want %v", enter.Until, late)
 	}
-	delete(until, CapabilityTerminalContainer)
-	if enter := groupNamed(t, GroupFits(status, until), GroupEnter); !enter.Until.IsZero() {
+	if enter := groupNamed(t, GroupFits(status, late), GroupEnter); !slices.Contains(enter.Rights, RightFit{Right: CapabilityTerminalHost, State: FitMissing}) {
+		t.Errorf("terminal.host lapsed at %v, still %+v", early, enter.Rights)
+	}
+	delete(status.Until, CapabilityTerminalContainer)
+	if enter := groupNamed(t, GroupFits(status, early), GroupEnter); !enter.Until.IsZero() {
 		t.Errorf("enter until %v, want none", enter.Until)
 	}
 }

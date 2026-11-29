@@ -6,6 +6,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -150,9 +151,10 @@ type PlanDefinition struct {
 // receiveFit dit si l'agent de la machine peut écrire dans ce dossier
 // (backup.receive). « unavailable » : il a le droit, mais son compte ne peut
 // pas l'exercer ; le serveur l'affiche sans refuser l'envoi, l'agent refuse
-// au moment de l'ordre, avec la raison.
-func receiveFit(target machine.Status, path string) agentpolicy.RightFit {
-	return target.Agent.Fit(agentpolicy.CapabilityBackupReceive, path)
+// au moment de l'ordre, avec la raison. Jugé jusqu'à la fin d'un ordre
+// envoyé maintenant, comme l'envoi le juge.
+func (s *Service) receiveFit(target machine.Status, path string) agentpolicy.RightFit {
+	return target.Agent.Fit(agentpolicy.CapabilityBackupReceive, path, action.OrderEnd(s.now()))
 }
 
 type DestinationView struct {

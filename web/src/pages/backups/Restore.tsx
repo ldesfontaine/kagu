@@ -75,7 +75,7 @@ function RestoreResults({ machineID, started }: { machineID: string; started: { 
               {t(`action.state_${state}`)}
             </Pill>
             <span className="mono">{item.destination}</span>
-            {run !== undefined && run.reason !== "" && <span className="secondary">{reasonText(t, run.reason)}</span>}
+            {run !== undefined && run.reason !== "" && <span className="secondary">{reasonText(t, run.reason, run.fix)}</span>}
           </li>
         );
       })}

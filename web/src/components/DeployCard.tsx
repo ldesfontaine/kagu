@@ -103,7 +103,7 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
                   {orderKindLabel(t, run.kind)} · {formatWhen(run.requested_at, now)}
                 </span>
               </span>
-              {run.reason !== "" && <span className="secondary">{reasonText(t, run.reason)}</span>}
+              {run.reason !== "" && <span className="secondary">{reasonText(t, run.reason, run.fix)}</span>}
               {run.output.length > 0 && <pre className="deploy-output secondary">{run.output.map((line) => line.line).join("\n")}</pre>}
             </span>
           )

@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +11,8 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // reportingAgent est l'agent actif d'une machine qui a rapporté ces droits
@@ -37,7 +42,7 @@ func rightsGroup(t *testing.T, rights *rightsJSON, name agentpolicy.Group) right
 // chaque droit qu'agentpolicy connaît sort dans un, et un seul, groupe du
 // JSON ; le bloc ne porte aucune autre liste de droits.
 func TestR_A3_13_RightsAreGroupedNeverFlat(t *testing.T) {
-	rights := agentToJSON(reportingAgent(t, "web-1", "observe,probe.lan,docker.deploy")).Rights
+	rights := agentToJSON(reportingAgent(t, "web-1", "observe,probe.lan,docker.deploy"), testNow).Rights
 	if rights == nil {
 		t.Fatal("no rights block for an agent that reported its rights")
 	}
@@ -73,7 +78,7 @@ func TestRightsBlock_AbsentUntilTheAgentReports(t *testing.T) {
 	revoked := reportingAgent(t, "web-1", "observe")
 	revoked.RevokedAt = time.Unix(3, 0)
 	for _, agent := range []machine.Agent{unreported, revoked} {
-		if rights := agentToJSON(agent).Rights; rights != nil {
+		if rights := agentToJSON(agent, testNow).Rights; rights != nil {
 			t.Errorf("rights %+v, want none", rights)
 		}
 	}
@@ -84,7 +89,7 @@ func TestRightsBlock_AbsentUntilTheAgentReports(t *testing.T) {
 // autres jeux, RevokeLine pour retirer), jamais par l'écran.
 func TestR_DROIT_3_TheRightsTabGivesTheLineToPaste(t *testing.T) {
 	manage := "observe,probe.lan,agent.update,docker.deploy,docker.update,restic.produce,restic.docker,restic.restore,files.write=/srv,terminal.container"
-	rights := agentToJSON(reportingAgent(t, "web-1", manage)).Rights
+	rights := agentToJSON(reportingAgent(t, "web-1", manage), testNow).Rights
 	if rights.Set != string(agentpolicy.SetManage) {
 		t.Fatalf("set %q, want manage", rights.Set)
 	}
@@ -115,11 +120,11 @@ func TestRightsBlock_HostTerminalAndUntil(t *testing.T) {
 	agent := reportingAgent(t, "web-1", "observe,probe.lan,terminal.host=root")
 	until := time.Date(2026, 11, 25, 16, 42, 0, 0, time.UTC)
 	agent.RightsUntil = map[string]time.Time{agentpolicy.CapabilityTerminalHost: until}
-	enter := rightsGroup(t, agentToJSON(agent).Rights, agentpolicy.GroupEnter)
+	enter := rightsGroup(t, agentToJSON(agent, testNow).Rights, agentpolicy.GroupEnter)
 	if !enter.HostTerminal || enter.State != "ok" || enter.Until == nil || !enter.Until.Equal(until) {
 		t.Errorf("enter %+v, want allowed until %v with the host terminal risk", enter, until)
 	}
-	if deploy := rightsGroup(t, agentToJSON(agent).Rights, agentpolicy.GroupDeploy); deploy.WorthRoot {
+	if deploy := rightsGroup(t, agentToJSON(agent, testNow).Rights, agentpolicy.GroupDeploy); deploy.WorthRoot {
 		t.Errorf("deploy worth root without the docker group")
 	}
 }
@@ -128,10 +133,10 @@ func TestRightsBlock_HostTerminalAndUntil(t *testing.T) {
 // machine au même jeu non.
 func TestR_DROIT_5_RootOnTheServerMachineIsSaid(t *testing.T) {
 	root := "observe,probe.lan,agent.update,docker.deploy,docker.update,restic.produce,restic.docker,restic.restore,files.write=/srv,terminal.container,terminal.host=root,service.free,network.private=1"
-	if rights := agentToJSON(reportingAgent(t, machine.LocalID, root)).Rights; !rights.RootHere || rights.Set != "root" {
+	if rights := agentToJSON(reportingAgent(t, machine.LocalID, root), testNow).Rights; !rights.RootHere || rights.Set != "root" {
 		t.Errorf("server machine in root: %+v", rights)
 	}
-	if rights := agentToJSON(reportingAgent(t, "web-1", root)).Rights; rights.RootHere {
+	if rights := agentToJSON(reportingAgent(t, "web-1", root), testNow).Rights; rights.RootHere {
 		t.Errorf("another machine in root says root here")
 	}
 }
@@ -140,7 +145,7 @@ func TestR_DROIT_5_RootOnTheServerMachineIsSaid(t *testing.T) {
 // coller : les lignes ne portent que des noms de la table d'agentpolicy.
 func TestRightsBlock_ReportedValuesNeverEnterALine(t *testing.T) {
 	agent := reportingAgent(t, "web-1", "observe,files.write=/srv/evil-path,backup.receive=/srv/other-evil")
-	rights := agentToJSON(agent).Rights
+	rights := agentToJSON(agent, testNow).Rights
 	lines := []string{}
 	for _, set := range rights.SetLines {
 		lines = append(lines, set.Line)
@@ -162,7 +167,7 @@ func TestE03_10_DockerDeniedGivesTheLineOfTheSet(t *testing.T) {
 	const manage = "observe,probe.lan,agent.update,docker.deploy,docker.update,files.write=/srv/workspace,restic.produce,restic.docker,restic.restore,terminal.container"
 	denied := reportingAgent(t, "web-1", manage)
 	denied.Unavailable = map[string]string{agentpolicy.CapabilityDockerDeploy: "docker_denied"}
-	if got := agentToJSON(denied).Rights.PrepareLine; got != agentpolicy.GrantSetLine(agentpolicy.SetManage) {
+	if got := agentToJSON(denied, testNow).Rights.PrepareLine; got != agentpolicy.GrantSetLine(agentpolicy.SetManage) {
 		t.Fatalf("prepare line %q, want the manage line", got)
 	}
 	pathDenied := reportingAgent(t, "web-1", manage)
@@ -170,7 +175,7 @@ func TestE03_10_DockerDeniedGivesTheLineOfTheSet(t *testing.T) {
 	custom := reportingAgent(t, "web-1", "observe,docker.deploy")
 	custom.Unavailable = denied.Unavailable
 	for name, agent := range map[string]machine.Agent{"all exercised": reportingAgent(t, "web-1", manage), "path denied": pathDenied, "custom": custom} {
-		if got := agentToJSON(agent).Rights.PrepareLine; got != "" {
+		if got := agentToJSON(agent, testNow).Rights.PrepareLine; got != "" {
 			t.Errorf("%s: prepare line %q, want none", name, got)
 		}
 	}
@@ -183,7 +188,7 @@ func TestE03_08_TheRightsTabSaysWhyThePolicyIsRefused(t *testing.T) {
 	refusedWith := func(refused agentpolicy.Refusal) *agentJSON {
 		agent := reportingAgent(t, "web-1", "observe")
 		agent.PolicySource, agent.PolicyRefusal = agentpolicy.SourceRefused, refused
-		return agentToJSON(agent)
+		return agentToJSON(agent, testNow)
 	}
 	owner := refusedWith(agentpolicy.Refusal{Reason: agentpolicy.RefusedOwner, Detail: agentpolicy.FilePath()})
 	wantOwner := policyRefusalJSON{Reason: "owner", Detail: agentpolicy.FilePath(), FixLine: "sudo chown root " + agentpolicy.FilePath()}
@@ -212,7 +217,52 @@ func TestE03_08_TheRightsTabSaysWhyThePolicyIsRefused(t *testing.T) {
 	}
 	held := reportingAgent(t, "web-1", "observe")
 	held.PolicySource, held.PolicyRefusal = agentpolicy.SourcePolicy, agentpolicy.Refusal{Reason: agentpolicy.RefusedOwner}
-	if got := agentToJSON(held).PolicyRefusal; got != nil {
+	if got := agentToJSON(held, testNow).PolicyRefusal; got != nil {
 		t.Errorf("a held policy says a refusal: %+v", got)
+	}
+}
+
+// R-A3-5, ARB-19 N-1 : un seul juge du droit, l'échéance comprise. Au même
+// instant, un droit échu manque sur la fiche et dans le plan, et l'envoi le
+// refuse ; tenu jusqu'à la fin de l'ordre, il est permis sur la fiche et part.
+func TestR_A3_5_ALapsedRightIsMissingOnScreenAndAtSending(t *testing.T) {
+	server := newTestServer(t)
+	serviceID, session := deploySetupSession(t, server, "observe,docker.deploy")
+	ctx := context.Background()
+	noteUntil := func(until time.Time) {
+		t.Helper()
+		text := agentpolicy.FormatRightsUntil(map[string]time.Time{agentpolicy.CapabilityDockerDeploy: until})
+		if err := server.machines.NoteRightsUntil(ctx, session.AgentID, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shownFit := func() string {
+		t.Helper()
+		var shown machineJSON
+		decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/machines/"+remoteID, nil), &shown)
+		return shown.Agent.Fit[agentpolicy.CapabilityDockerDeploy].State
+	}
+
+	noteUntil(testNow.Add(-time.Minute))
+	if fit := shownFit(); fit != string(agentpolicy.FitMissing) {
+		t.Fatalf("a lapsed right on the machine: %q, want missing", fit)
+	}
+	var plan struct {
+		Right string `json:"right"`
+	}
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/services/"+serviceID+"/deploy-plan", nil), &plan)
+	if plan.Right != string(agentpolicy.FitMissing) {
+		t.Fatalf("a lapsed right in the deploy plan: %q, want missing", plan.Right)
+	}
+	if _, err := server.actions.Send(ctx, remoteID, agentwire.KindDockerDeploy, nil); !errors.Is(err, action.ErrRightMissing) {
+		t.Fatalf("a lapsed right at sending: %v", err)
+	}
+
+	noteUntil(action.OrderEnd(testNow))
+	if fit := shownFit(); fit != string(agentpolicy.FitOK) {
+		t.Fatalf("a right held through the order on the machine: %q, want ok", fit)
+	}
+	if _, err := server.actions.Send(ctx, remoteID, agentwire.KindDockerDeploy, nil); errors.Is(err, action.ErrRightMissing) {
+		t.Fatalf("a right held through the order refused at sending: %v", err)
 	}
 }

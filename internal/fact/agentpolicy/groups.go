@@ -32,9 +32,9 @@ type GroupFit struct {
 	HostTerminal bool
 }
 
-// GroupFits rend le verdict des cinq groupes : celui de chacun de leurs
-// droits (Fit), et until, l'échéance de chaque droit qui en a une.
-func GroupFits(status AgentStatus, until map[string]time.Time) []GroupFit {
+// GroupFits rend le verdict des cinq groupes à l'heure at : celui de chacun
+// de leurs droits (Fit), avec l'échéance de ceux qui en ont une.
+func GroupFits(status AgentStatus, at time.Time) []GroupFit {
 	fits := make([]GroupFit, 0, len(groups))
 	for _, group := range groups {
 		fit := GroupFit{Group: group}
@@ -42,14 +42,14 @@ func GroupFits(status AgentStatus, until map[string]time.Time) []GroupFit {
 			if known.group != group {
 				continue
 			}
-			fit.Rights = append(fit.Rights, Fit(status, known.name, ""))
+			fit.Rights = append(fit.Rights, Fit(status, known.name, "", at))
 			if known.opens {
 				fit.Opener = known.name
 			}
 		}
 		fit.State = groupState(fit.Rights)
 		if fit.State == FitOK {
-			fit.Until = groupUntil(fit.Rights, until)
+			fit.Until = groupUntil(fit.Rights, status.Until)
 		}
 		fit.WorthRoot = group == GroupDeploy && NeedsDockerGroup(status.Rights)
 		fit.HostTerminal = group == GroupEnter && HasCapability(status.Rights, CapabilityTerminalHost)

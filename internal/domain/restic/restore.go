@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -53,7 +54,7 @@ func (s *Service) Restore(ctx context.Context, sourceID, id string, request Rest
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)
 	}
 	destination := agentwire.RestoreDestination(request.Path, request.Stamp)
-	if err := judgeRestore(source, destination); err != nil {
+	if err := judgeRestore(source, destination, action.OrderEnd(s.now())); err != nil {
 		return action.Run{}, err
 	}
 	encoded, err := json.Marshal(params)
@@ -75,10 +76,10 @@ func (s *Service) Restore(ctx context.Context, sourceID, id string, request Rest
 	return run, nil
 }
 
-// judgeRestore : la source tient restic.restore et sait l'exercer, et
-// files.write couvre la destination.
-func judgeRestore(source machine.Status, destination string) error {
-	switch source.Agent.Fit(agentpolicy.CapabilityResticRestore, "").State {
+// judgeRestore : la source tient restic.restore jusqu'à at et sait
+// l'exercer, et files.write couvre la destination.
+func judgeRestore(source machine.Status, destination string, at time.Time) error {
+	switch source.Agent.Fit(agentpolicy.CapabilityResticRestore, "", at).State {
 	case agentpolicy.FitOK:
 	case agentpolicy.FitUnknown:
 		return nil

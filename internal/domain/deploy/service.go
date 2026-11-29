@@ -125,7 +125,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if deployed {
 		needed = agentpolicy.CapabilityDockerUpdate
 	}
-	right := target.Agent.Fit(needed, "")
+	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
 		Service: service, MachineName: target.Name, RootDir: root, Path: path.Join(root, service.ComposeProject),
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,

@@ -271,9 +271,10 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	// ne suffit pas (R-A3-5). Le producteur de backup.produce n'est pas jugé
 	// ici : backup le juge avant d'envoyer (judgeSource), l'agent à la
 	// réception. Le seul genre que le registre exempte (right.request, ARB-1)
-	// part sans ce jugement : l'agent le refuse et le note.
-	reported := target.Agent
-	if !spec.AgentJudgesAlone && !reported.ReportedAt.IsZero() && !agentpolicy.HeldThrough(reported.Capabilities, reported.RightsUntil, spec.Right, s.now().Add(OrderLifetime)) {
+	// part sans ce jugement : l'agent le refuse et le note. Le même juge que
+	// l'écran (agentpolicy.Fit) : un agent qui n'a pas encore rapporté ses
+	// droits est inconnu, il juge seul.
+	if !spec.AgentJudgesAlone && target.Agent.Fit(spec.Right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
 		return Run{}, refusal.Missing(ErrRightMissing, spec.Right, machineID)
 	}
 	// Une ancre que l'agent a dit tenir et que l'ordre ne satisfait pas : il le
@@ -315,7 +316,7 @@ func (s *Service) newRun(ctx context.Context, target machine.Status, kind agentw
 	return Run{
 		ID: id, Kind: kind, Params: params,
 		MachineID: target.ID, MachineName: target.Name, AgentID: target.Agent.ID,
-		State: StateQueued, NotAfter: now.Add(OrderLifetime),
+		State: StateQueued, NotAfter: OrderEnd(now),
 		RequestedBy: requesterOf(requester), RequestedByLabel: requester.WrittenLabel(), RequestedAt: now,
 	}, nil
 }
