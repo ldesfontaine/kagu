@@ -8,8 +8,8 @@ test.skip(process.env.E2E_CAPTURES !== "1", "captures demandées par E2E_CAPTURE
 
 const shots = [
   { name: "vue-ensemble", url: "/", ready: ".machine-card .machine-kind" },
-  { name: "machines", url: "/machines", ready: "table .machine-kind" },
-  { name: "fiche-machine", url: "/machines", ready: "table .machine-kind", open: "table a.svc" },
+  { name: "machines", url: "/machines", ready: ".tile .machine-kind" },
+  { name: "fiche-machine", url: "/machines", ready: ".tile .machine-kind", open: "a.tile-name" },
   { name: "menu-machine", url: "/disponibilite/nouvelle", ready: "dialog[open]", trigger: "#probe-machine" },
 ];
 

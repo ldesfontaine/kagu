@@ -38,10 +38,10 @@ import { ConfirmInline } from "./ConfirmInline";
 import { ConfirmModal } from "./ConfirmModal";
 import { TokenBox } from "./Copy";
 import { Fold } from "./Disclosure";
-import { CardGrid, EntityCard } from "./EntityCard";
 import { Failure } from "./Failure";
 import type { MenuAction } from "./MoreMenu";
 import { Pill } from "./Pill";
+import { Tile, TileGrid } from "./Tile";
 import "./MachineHypervisor.scss";
 
 // L'onglet « Hyperviseur » d'une machine : l'hôte Proxmox qu'elle porte, ses VM
@@ -204,10 +204,10 @@ function GuestsCard({ machine, host }: { machine: Machine; host: ProxmoxHost }) 
       ) : (
         <CardBody gap={16}>
           {count > 0 && <p className="secondary">{t("machine.proxmox_allocated_note")}</p>}
-          {groups.live.length > 0 && <CardGrid>{groups.live.map(card)}</CardGrid>}
+          {groups.live.length > 0 && <TileGrid>{groups.live.map(card)}</TileGrid>}
           {groups.stopped.length > 0 && (
             <Fold label={t("machine.proxmox_stopped")} hint={String(groups.stopped.length)} initiallyOpen={groups.live.length === 0}>
-              <CardGrid>{groups.stopped.map(card)}</CardGrid>
+              <TileGrid>{groups.stopped.map(card)}</TileGrid>
             </Fold>
           )}
           {groups.templates.length > 0 && (
@@ -276,11 +276,11 @@ function GuestCard({ machine, guest, among, runs }: { machine: Machine; guest: P
   const backup = { at: guest.last_backup_at, bytes: guest.last_backup_bytes, unknown: guest.backup_unknown };
 
   return (
-    <EntityCard
+    <Tile
       {...(guest.linked_machine_id !== null && { to: `/machines/${guest.linked_machine_id}` })}
       icon={guest.kind === "lxc" ? "box" : "server"}
       name={name}
-      kind={`${kindLabel(t, guest.kind)} · ${guest.vmid}`}
+      line={`${kindLabel(t, guest.kind)} · ${guest.vmid}`}
       state={<Pill tone={guestTone(guest.status)} small>{guestStatusLabel(t, guest.status)}</Pill>}
       facts={[
         {
@@ -323,7 +323,7 @@ function GuestCard({ machine, guest, among, runs }: { machine: Machine; guest: P
           {sent !== null && <GestureProgress label={gestureLabel(t, sent.gesture)} run={runs.find((run) => run.id === sent.run.id) ?? sent.run} onDismiss={() => setSent(null)} />}
         </div>
       )}
-    </EntityCard>
+    </Tile>
   );
 }
 
@@ -364,11 +364,11 @@ function StoragesCard({ host }: { host: ProxmoxHost }) {
         <Empty text={t("machine.proxmox_storages_empty")} />
       ) : (
         <CardBody>
-          <CardGrid>
+          <TileGrid>
             {sorted.map((storage) => (
               <StorageCard key={`${storage.node}/${storage.name}`} storage={storage} blind={host.backup_blind_storages} />
             ))}
-          </CardGrid>
+          </TileGrid>
         </CardBody>
       )}
     </Card>
@@ -381,10 +381,10 @@ function StorageCard({ storage, blind }: { storage: ProxmoxStorage; blind: strin
   const percent = storagePercent(storage);
   const backups = storageBackupState(storage, blind);
   return (
-    <EntityCard
+    <Tile
       icon="database"
       name={storage.name}
-      kind={`${storage.type} · ${storage.node}`}
+      line={`${storage.type} · ${storage.node}`}
       state={
         !storage.active ? (
           <Pill tone="neutral" small>

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Machine } from "../api/machines";
 import type { Translate } from "../i18n/context";
-import { canConfirmDeletion, isArchived, liveMachines, capabilityLabelKey, describeAccount, describeCapability, describeUnavailable, emptyMachineForm, isMachineFormModified, joinPasteText, kindsByID, machineOption, machineSeen, machinesSubtitle, unavailableRights } from "./machines";
+import { canConfirmDeletion, isArchived, liveMachines, capabilityLabelKey, describeAccount, describeCapability, describeUnavailable, emptyMachineForm, isMachineFormModified, joinPasteText, kindsByID, machineOption, machineSeen, machinesSubtitle, machineTone, servicesPerMachine, unavailableRights } from "./machines";
 
 const t: Translate = (key, ...args) => [key, ...args].join(":");
 
@@ -99,4 +99,17 @@ test("l'option d'une machine porte son type en discret, rien sans type", () => {
 
 test("le type de chaque machine se retrouve par identifiant", () => {
   expect(kindsByID([{ id: "a", kind: "vm" }]).get("a")).toBe("vm");
+});
+
+test("le ton d'une machine : vert en ligne, rouge hors ligne, gris archivée", () => {
+  expect(machineTone({ online: true, ...activeAgent })).toBe("ok");
+  expect(machineTone({ online: false, ...activeAgent })).toBe("danger");
+  expect(machineTone({ online: false, ...archivedAgent })).toBe("neutral");
+});
+
+test("les services se comptent par machine ; une machine sans service n'a pas d'entrée", () => {
+  const counts = servicesPerMachine([{ machine_id: "a" }, { machine_id: "b" }, { machine_id: "a" }]);
+  expect(counts.get("a")).toBe(2);
+  expect(counts.get("b")).toBe(1);
+  expect(counts.has("c")).toBe(false);
 });

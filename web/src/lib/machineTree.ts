@@ -168,6 +168,52 @@ class TreeBuilder {
   }
 }
 
+// Les tuiles des machines (G-12) : celles du premier niveau ensemble, puis,
+// sous le nom de chaque hôte ou grappe, les machines qu'il porte. Les invités
+// sans agent et les nœuds n'ont pas de tuile : le tableau les garde, le
+// verdict les compte.
+export interface HostedTiles {
+  key: string;
+  host: string;
+  machines: Machine[];
+}
+
+export function tileGroups(rows: TreeRow[]): { top: Machine[]; hosted: HostedTiles[] } {
+  const top: Machine[] = [];
+  const hosted: HostedTiles[] = [];
+  let carrier: HostedTiles = { key: "", host: "", machines: [] };
+  for (const row of rows) {
+    if (row.depth === 0) {
+      carrier = { key: row.key, host: topName(row), machines: [] };
+    }
+    if (row.type !== "machine") {
+      continue;
+    }
+    if (row.depth === 0) {
+      top.push(row.machine);
+      continue;
+    }
+    if (carrier.machines.length === 0) {
+      hosted.push(carrier);
+    }
+    carrier.machines.push(row.machine);
+  }
+  return { top, hosted };
+}
+
+function topName(row: TreeRow): string {
+  switch (row.type) {
+    case "machine":
+      return row.machine.name;
+    case "cluster":
+      return row.cluster.name;
+    case "guest":
+      return row.guest.name;
+    case "node":
+      return row.name;
+  }
+}
+
 // Ce qu'une branche d'hôte reprend quand elle n'est qu'un nœud de la grappe :
 // seulement les invités de ce nœud et les machines qui y sont posées.
 interface Scope {

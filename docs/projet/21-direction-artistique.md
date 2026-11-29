@@ -189,19 +189,29 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
   ne s'étale plus entre les colonnes. Avec `top`, les cellules se calent en
   haut (une cellule porte une liste). Une ligne `row-section` coiffe un groupe
   (une grappe, une machine) sur fond `--surface-2`.
-- **Carte d'objet** (`EntityCard` dans une `CardGrid`) : pour ce qui est peu
+- **Tuile d'objet** (`Tile` dans une `TileGrid`) : pour ce qui est peu
   nombreux et riche en état (machines, services déclarés, pages de statut).
-  Icône, nom (14 px / 600), menu « … » à droite ; dessous le type et la
-  pastille d'état ; puis deux à quatre faits (étiquette discrète, valeur en
-  mono) et, au besoin, des mini-jauges. Toute la carte mène à la fiche (le
-  lien du nom s'étire sur elle) ; survol par le trait appuyé, jamais
-  d'ombre ; padding 16. La grille met autant de cartes de 260 px au moins
-  que la largeur en tient, sans étirer deux cartes sur tout l'écran ; une
-  seule colonne sur un téléphone. Là où cartes et tableau ont tous deux du
-  sens, une bascule (`ViewToggle`, icônes grille et liste) les échange ; le
-  choix est mémorisé par le navigateur, liste par liste. Une liste vide dit
-  une phrase et son action principale sur une ligne (`EmptyLine`), pas une
-  grande carte presque vide.
+  Une tête facultative (`head`) : fond pointillé, le dessin de l'objet
+  (`Glyph`) au centre, le type en haut à gauche, l'état en haut à droite.
+  Sans tête : icône, nom (14 px / 600), menu « … » à droite, dessous la ligne
+  et la pastille d'état. Puis deux à quatre faits (étiquette discrète, valeur
+  en mono), deux jauges au plus, un pied d'une ligne (`foot`). Toute la tuile
+  mène à la fiche (le lien du nom s'étire sur elle) ; survol par le trait
+  appuyé, jamais d'ombre ; padding 16. Un objet qui demande l'opérateur
+  (`attention`) prend deux colonnes, une sur un téléphone. La grille met
+  autant de tuiles de 250 px au moins que la largeur en tient, sans étirer
+  deux tuiles sur tout l'écran ; une seule colonne sur un téléphone. Elle se
+  termine au besoin par la tuile « Ajouter » (`add`) : bord pointillé, le
+  geste, une phrase. Là où tuiles et tableau ont tous deux du sens, une
+  bascule (`ViewToggle`, icônes grille et liste) les échange ; Machines y
+  ajoute la carte du réseau (`offered`). Le choix est mémorisé par le
+  navigateur, liste par liste ; une vue que la liste n'offre pas retombe sur
+  son défaut. Une liste vide dit une phrase et son action principale sur une
+  ligne (`EmptyLine`), pas une grande carte presque vide.
+- **Dessin d'un objet** (`Glyph`) : un écran à trois lignes ; une VM en trait
+  pointillé, un hôte doublé ; un point vert, orange, rouge ou gris. Le mot de
+  l'état est sur la pastille voisine, jamais la couleur seule : le dessin se
+  tait pour le lecteur d'écran.
 - **Liste d'événements** : point d'état, fait en gras léger, contexte en
   dessous, moment à droite.
 - **Verdict** : en tête de la page d'un objet, la pastille d'état et le fait

@@ -1,0 +1,56 @@
+// Des formes simples, propres au produit : un écran à trois lignes, le point
+// d'état en haut à droite.
+.glyph {
+  position: relative;
+  width: 72px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid var(--ink-2);
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 26px;
+    top: 12px;
+    height: 2px;
+    background: var(--ink-2);
+    box-shadow:
+      0 8px 0 var(--ink-2),
+      0 16px 0 var(--line-strong);
+  }
+
+  &.vm {
+    border-style: dashed;
+  }
+
+  // Le cadre doublé : un second écran derrière le premier.
+  &.host {
+    box-shadow:
+      6px 6px 0 -1.5px var(--surface),
+      6px 6px 0 0 var(--ink-2);
+  }
+}
+
+.glyph-dot {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+
+  &.ok {
+    background: var(--ok);
+  }
+
+  &.warn {
+    background: var(--warn);
+  }
+
+  &.danger {
+    background: var(--danger);
+  }
+}

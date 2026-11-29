@@ -1,3 +1,4 @@
+import type { DeclaredService } from "../api/directory";
 import type { Account, Agent, Capability, Machine, ReportedCapability, RightsSet, RoleID, TokenResponse } from "../api/machines";
 import type { Translate } from "../i18n/context";
 import type { SelectOption } from "./select";
@@ -97,6 +98,23 @@ export function machineSeen(t: Translate, machine: Pick<Machine, "online" | "las
 // l'historique), tout le reste demeure. Ré-enrôler la remet en service.
 export function isArchived(machine: Pick<Machine, "agent">): boolean {
   return machine.agent !== null && machine.agent.revoked_at !== null;
+}
+
+// Le ton de l'état d'une machine : la puce et le point de son dessin.
+export function machineTone(machine: Pick<Machine, "online" | "agent">): "ok" | "danger" | "neutral" {
+  if (isArchived(machine)) {
+    return "neutral";
+  }
+  return machine.online ? "ok" : "danger";
+}
+
+// Le nombre de services de chaque machine, pour le pied de sa tuile.
+export function servicesPerMachine(services: readonly Pick<DeclaredService, "machine_id">[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const service of services) {
+    counts.set(service.machine_id, (counts.get(service.machine_id) ?? 0) + 1);
+  }
+  return counts;
 }
 
 // Les machines que l'on attend : les archivées restent dans la liste, mais ne

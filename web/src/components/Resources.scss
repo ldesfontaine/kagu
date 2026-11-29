@@ -1,12 +1,13 @@
 @use "../styles/breakpoints" as bp;
 
-// Les jauges d'une carte de machine : trois colonnes. Dans une carte étroite
+// Les jauges d'une carte de machine : une colonne par jauge, trois ou deux. Dans une carte étroite
 // l'étiquette et le chiffre s'empilent au-dessus de la barre ; dès que la
 // carte est assez large pour les deux sur une ligne, ils s'y mettent. Une
 // mesure indisponible garde la forme empilée : « Indisponible » est long.
 .meters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-items: end;
 }

@@ -47,7 +47,7 @@ for (const theme of ["light", "dark"] as const) {
         route.fulfill({ json: { current: "v0.0.1", target: "v0.0.2", arch: "amd64", available: false, reason: "right_missing" } }),
       );
       await page.goto("/machines");
-      await page.locator("table a.svc").first().click();
+      await page.locator("a.tile-name").first().click();
       await page.goto(`${new URL(page.url()).pathname.replace(/\/$/, "")}/agent`);
       await expect(page.locator(".token-box", { hasText: "agent grant --pending" })).toBeVisible();
       await shoot(page, "agent-droit-manquant", theme);

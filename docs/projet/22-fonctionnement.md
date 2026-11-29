@@ -1330,7 +1330,14 @@ module a une entrée de menu, un onglet ou un premier geste) :
   son module : un lien gardé ne tombe pas sur une page introuvable.
 - **Les onglets de Machines** : la liste, puis la vue globale de chaque module que
   l'une des machines porte (aujourd'hui « Accès SSH », `/machines/acces-ssh`).
-  `/cles-ssh` y mène.
+  `/cles-ssh` y mène. La liste a trois vues (`ViewToggle`, `machineViews`) :
+  **Tuiles** par défaut (dessin, type, état, nom, système, mémoire et disque,
+  pied « n services » compté sur `GET /api/directory/services` ; une machine
+  qui ne répond pas prend deux colonnes ; les machines d'un hôte sous son nom),
+  **Tableau** (l'arbre des hôtes et des invités sans agent) et **Carte** (la
+  carte du réseau, `GET /api/network`). La carte n'est plus sur l'accueil. La
+  liste se montre même pour une seule machine : c'est par elle qu'on ajoute
+  (R-OBJ-10).
 - **Paramètres › Modules** (`/parametres#modules`) : les modules de
   l'installation, configuré ou « à configurer », avec un bouton vers leur page
   ou vers leur premier geste. Même rôle que le point du menu, avec la phrase
@@ -1423,7 +1430,7 @@ côté navigateur avec cela (`web/src/lib/machineTree.ts`), sans route de plus.
 | Fiche, carte Stockage | Les volumes montés, les **disques physiques** (nom, modèle, nature, taille, amovible), les **pools** (genre, niveau, état, disques, taille ; « — » quand le noyau ne la dit pas), et, pour un hôte, le disque que chaque invité se fait allouer. **Aucun relevé SMART** | `components/MachineStorage.tsx`, `GET /api/machines/{id}/storage` |
 | Fiche, onglet Agent | La carte de l'agent et ses ordres, qui étaient dans le résumé | `pages/Machine.tsx` |
 | Fiche, onglet Droits (T03-08) | D'où l'agent tient ses droits, puis le jeu et les cinq groupes avec leurs lignes à coller (« Les droits d'un agent ») | `components/RightsList.tsx`, `pages/Machine.tsx` |
-| Fiche, onglet Hyperviseur (v0.5.2 P1, #459) | L'hôte en bande de faits ; si le jeton ne lit pas les archives, la carte « Les sauvegardes ne sont pas lisibles avec ce jeton » (deux commandes `pveum`, « Relire maintenant ») ; les **stockages** en cartes à jauge ; les **VM et conteneurs** en cartes (état, type, ressources allouées en jauges relatives à la plus grosse VM, machine liée, dernière sauvegarde en pastille : récente / ancienne / perdue de vue au-delà de 48 h et 7 j, « Aucune », « Inconnue »), les arrêtées repliées, les modèles à part ; les gestes au menu « … » de chaque carte. Le bloc « À faire » de la machine ajoute « jeton qui ne lit pas les sauvegardes » | `components/MachineHypervisor.tsx`, `EntityCard` (`to` facultatif, `children`, fait `wide`), `lib/proxmox.ts` (`groupGuests`, `allocationShares`, `backupTone`) ; maquette `docs/projet/maquettes/hyperviseur.html` |
+| Fiche, onglet Hyperviseur (v0.5.2 P1, #459) | L'hôte en bande de faits ; si le jeton ne lit pas les archives, la carte « Les sauvegardes ne sont pas lisibles avec ce jeton » (deux commandes `pveum`, « Relire maintenant ») ; les **stockages** en cartes à jauge ; les **VM et conteneurs** en cartes (état, type, ressources allouées en jauges relatives à la plus grosse VM, machine liée, dernière sauvegarde en pastille : récente / ancienne / perdue de vue au-delà de 48 h et 7 j, « Aucune », « Inconnue »), les arrêtées repliées, les modèles à part ; les gestes au menu « … » de chaque carte. Le bloc « À faire » de la machine ajoute « jeton qui ne lit pas les sauvegardes » | `components/MachineHypervisor.tsx`, `Tile` (`to` facultatif, `children`, fait `wide`), `lib/proxmox.ts` (`groupGuests`, `allocationShares`, `backupTone`) ; maquette `docs/projet/maquettes/hyperviseur.html` |
 
 **Migration `026`** (`machine_placement`) : les colonnes `kind`, `kind_override`,
 `host_override`, les tables `machine_interfaces`, `machine_block_devices`,
@@ -7603,9 +7610,9 @@ a sa carte, jamais « dans » son hôte).
 
 | Machine | Place |
 | --- | --- |
-| Sans hôte connu, de type `vps` **ou à adresse publique** (`machine.IsPublicAddress`), quel que soit le type que l'agent a détecté | **Ailleurs**, sans zone |
-| Un invité d'une machine « ailleurs » | **Ailleurs** : un invité suit son hôte |
-| Sans hôte connu, à adresse privée, sans adresse ou nommée plutôt qu'adressée, de type inconnu ou non | **Chez vous**, dans le couloir de sa zone |
+| Sans hôte connu, de type `vps` **ou à adresse publique** (`machine.IsPublicAddress`), quel que soit le type que l'agent a détecté | **Adresse publique**, sans zone |
+| Un invité d'une machine à adresse publique | **Adresse publique** : un invité suit son hôte |
+| Sans hôte connu, à adresse privée, sans adresse ou nommée plutôt qu'adressée, de type inconnu ou non | **Réseaux privés**, dans le couloir de sa zone |
 | Hôte d'invités (Proxmox ou « hôte » posé à la main) | Une carte dans le couloir de **sa** zone, qui dit « héberge N machines » |
 | Invité rapproché d'une machine enrôlée | Une carte dans le couloir de **sa** zone, avec son numéro (`VM 310`) et « VM sur pve » ; jamais dans l'hôte |
 | Invité que seul l'hôte connaît (sans agent) | Idem, sans service, son état tel que l'hôte le dit |
@@ -7647,13 +7654,13 @@ la mise en page ci-dessous : régions, couloirs, cartes).
 
 | Élément | Rendu |
 | --- | --- |
-| Trois régions, de gauche à droite | **Internet** (une carte par entrée publique : service, machine, ports, « vue d'Internet »), **Ailleurs** (les machines hors de la maison, en cartes ; sans machine dehors, la région disparaît), **Chez vous** ; sous 860 px elles s'empilent dans le même ordre |
-| Pare-feu | Un **bandeau** en tête de « Chez vous » : tunnels, nom (lien vers sa fiche), WAN, nombre de zones. Plus de colonne d'interfaces |
+| Trois régions, de gauche à droite | **Internet** (une carte par entrée publique : service, machine, ports, « vue d'Internet »), **Adresse publique** (`network.map_public`, les machines joignables d'Internet, en cartes ; sans elles, la région disparaît), **Réseaux privés** (`network.map_private`, un couloir par réseau) ; chacune dit son indice dessous. Le réseau est celui de la machine, pas celui de la personne. Sous 860 px elles s'empilent dans le même ordre |
+| Pare-feu | Un **bandeau** en tête de « Réseaux privés » : tunnels, nom (lien vers sa fiche), WAN, nombre de zones. Plus de colonne d'interfaces |
 | Couloirs | Un couloir par zone qui contient une machine (nom, VLAN, sous-réseau, teinte) ; en colonnes de 300 px au moins, à la ligne sur un écran étroit. Les zones sans machine : une puce « N zones sans machine » qui se déplie au clic |
 | Machine | Une **carte** : état, nom (lien vers la fiche), type (`VM 310`), adresse, « VM sur pve » (bouton), ses services en **puces** (état en mot si ce n'est pas « en marche ») ; sans service : « Aucun service » |
 | Hôte | Une carte comme les autres, avec « héberge N machines » : le survol ou ce bouton met l'hôte et ses invités en évidence (les autres s'effacent) ; « VM sur pve » amène à l'hôte et fige la mise en évidence |
 | Repli | À 40 machines : un hôte replié cache les cartes de ses invités et dit ses services, son pire état et leurs zones ; un bouton le déplie, « Tout replier / Tout déplier » en tête |
-| Traits | Entrées d'Internet (de la carte de l'entrée à la puce du service ; un clic sur la carte met la puce en évidence), liens (plein : déclaré, pointillé court : déduit, pointillé long : observé ; « ? » : à confirmer ; pâle : ancien), **un trait de tunnel** nommé (« WireGuard · chiffré », épais, cadenas) de la carte de la machine « ailleurs » à l'interface du tunnel du bandeau. **Aucun trait d'interface vers une machine** : la zone se lit au couloir |
+| Traits | Entrées d'Internet (de la carte de l'entrée à la puce du service ; un clic sur la carte met la puce en évidence), liens (plein : déclaré, pointillé court : déduit, pointillé long : observé ; « ? » : à confirmer ; pâle : ancien), **un trait de tunnel** nommé (« WireGuard · chiffré », épais, cadenas) de la carte de la machine à adresse publique à l'interface du tunnel du bandeau. **Aucun trait d'interface vers une machine** : la zone se lit au couloir |
 | Preuve | Au **clavier** (focus du trait) pour une entrée ou un lien, au survol **et** au clavier pour le tunnel : la zone de survol d'un autre trait volerait le clic des cartes qu'il traverse. La même chose dans la liste « Liens (n) » sous la carte, ouverte d'office sous 860 px où les traits sont cachés |
 | Teinte de zone | `oklch(from var(--accent) l c calc(h + n × 45))` : aucun jeton ajouté |
 

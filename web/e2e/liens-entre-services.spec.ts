@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { label } from "./support/catalog";
 import { expect, test } from "./support/findings";
+import { openMachines } from "./support/machines";
 
 // Les liens stockés (chantier L3). Les données fictives portent, sur la machine
 // distante, l'application « nextcloud » (deux unités) et sa base « cloud-db »
@@ -154,8 +155,8 @@ test("annuler ferme la fenêtre sans rien écrire ; le même lien deux fois est 
   expect(findings.unknown()).toEqual([]);
 });
 
-test("le réseau de la vue d'ensemble dit combien de liens il trace, et l'onglet Réseau leur preuve", async ({ page, findings }) => {
-  await page.goto("/");
+test("la carte du réseau dit combien de liens elle trace, et l'onglet Réseau leur preuve", async ({ page, findings }) => {
+  await openMachines(page, "map");
   await expect(page.getByText(/lien.* entre vos services/)).toBeVisible();
   await page.goto("/machines");
   await page.getByRole("link", { name: "vps-paris-1", exact: true }).first().click();
@@ -202,8 +203,8 @@ test("confirmer une route déduite la rend déclarée, et elle se retire alors c
   await expect(row.getByRole("button", { name: label("link.confirm"), exact: true })).toHaveCount(0);
   await expect(row.getByRole("button", { name: label("link.remove"), exact: true })).toBeVisible();
 
-  // La carte Réseau de la vue d'ensemble trace maintenant la route confirmée.
-  await page.goto("/");
+  // La carte du réseau, sous Machines, trace maintenant la route confirmée.
+  await openMachines(page, "map");
   await expect(page.getByText(/lien.* entre vos services/)).toBeVisible();
 
   // La retirer la rend à la déduction : on la retire pour la défaire, pas pour la refuser.

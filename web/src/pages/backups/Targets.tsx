@@ -3,13 +3,13 @@ import { useState } from "react";
 import { removeResticTarget, type BackupMachine, type BackupOverview, type BackupSource, type DestinationTarget, type ResticTarget, type StorageTarget } from "../../api/backups";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmModal";
-import { CardGrid, EntityCard } from "../../components/EntityCard";
 import { Failure } from "../../components/Failure";
 import { Icon } from "../../components/Icon";
 import { MoreMenu } from "../../components/MoreMenu";
 import { Pill } from "../../components/Pill";
 import { RightPill } from "../../components/RightPill";
 import { SectionHead } from "../../components/SectionHead";
+import { Tile, TileGrid } from "../../components/Tile";
 import { useAction } from "../../hooks/useAction";
 import { useNow } from "../../hooks/useNow";
 import { useI18n, useT, type Translate } from "../../i18n/context";
@@ -40,11 +40,11 @@ export function TargetsSection({ overview }: { overview: BackupOverview }) {
         <AddTargetCard first={restic.length === 0} />
       </div>
       {others.length > 0 && (
-        <CardGrid>
+        <TileGrid>
           {others.map((target) => (
             <OtherTargetCard key={target.key} target={target} />
           ))}
-        </CardGrid>
+        </TileGrid>
       )}
     </section>
   );
@@ -261,10 +261,10 @@ function OtherTargetCard({ target }: { target: StorageTarget | DestinationTarget
         ]
       : [];
   return (
-    <EntityCard
+    <Tile
       icon={isStorage ? "disk" : "archive"}
       name={target.name}
-      kind={t(`backup.target_kind_${target.kind}`, target.machine_name)}
+      line={t(`backup.target_kind_${target.kind}`, target.machine_name)}
       state={<OtherTargetState t={t} target={target} />}
       facts={[
         { label: t("backup.target_place"), value: isStorage ? `${target.node} · ${target.type}` : target.dir },

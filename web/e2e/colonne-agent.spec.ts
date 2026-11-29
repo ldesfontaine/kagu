@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { label } from "./support/catalog";
 import { expect, test } from "./support/findings";
+import { openMachines } from "./support/machines";
 
 // La colonne « Agent » de Machines, l'en-tête des agents en retard (R-B2-13)
 // et le bandeau de version importée (T04-17), sur les données fictives. Le
@@ -64,7 +65,7 @@ test("la colonne Agent, l'en-tête des agents en retard et le bandeau de version
   // À jour : la version seule, sans pastille ni ligne ; ni en-tête ni bandeau
   // (la seule version importée est celle qui tourne).
   await playScene(page, "current");
-  await page.goto("/machines");
+  await openMachines(page, "table");
   const remote = row(page, "vps-paris-1");
   await expect(remote.locator(".tree-agent .num")).toHaveText("v0.0.1");
   await expect(remote.getByText(label("machines.agent_behind"), { exact: true })).toHaveCount(0);
@@ -120,7 +121,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1500, height: 1000 });
     await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
     await playScene(page, "behind");
-    await page.goto("/machines");
+    await openMachines(page, "table");
     await expect(page.getByText(behindHeader)).toBeVisible();
     await expect(page.getByText(importedBanner)).toBeVisible();
     mkdirSync(captureFolder, { recursive: true });

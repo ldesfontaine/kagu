@@ -33,9 +33,9 @@ for (const theme of ["light", "dark"] as const) {
     expect([local?.kind, kinds["vps-paris-1"]]).toEqual(["vm", "vps"]);
 
     await page.goto("/machines");
-    await expect(page.locator("table .machine-kind").first()).toBeVisible();
-    await expect(page.locator("table").getByText(label("machine.kind_vm"), { exact: true }).first()).toBeVisible();
-    await expect(page.locator("table").getByText(label("machine.kind_vps"), { exact: true }).first()).toBeVisible();
+    await expect(page.locator(".tile-head .machine-kind").first()).toBeVisible();
+    await expect(page.locator(".tile-grid").getByText(label("machine.kind_vm"), { exact: true }).first()).toBeVisible();
+    await expect(page.locator(".tile-grid").getByText(label("machine.kind_vps"), { exact: true }).first()).toBeVisible();
     await shoot("machines-types");
 
     // La fiche de la machine distante : le bouton Supprimer sans puce, avec son infobulle.

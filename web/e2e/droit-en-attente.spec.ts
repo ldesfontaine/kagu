@@ -35,7 +35,7 @@ for (const theme of ["light", "dark"] as const) {
     // L'onglet Droits : le groupe pas permis porte la même ligne et la même
     // phrase.
     await page.goto("/machines");
-    await page.locator("table a.svc", { hasText: "vps-droits" }).first().click();
+    await page.locator("a.tile-name", { hasText: "vps-droits" }).first().click();
     await page.locator("nav.tabs").getByRole("link", { name: label("tab.rights"), exact: true }).click();
     const network = page.locator(".machine-main section.card", { has: page.locator(".card-t").getByText(label("rights.group_network"), { exact: true }) });
     await expect(network.locator(".token-box code")).toHaveText(/^sudo \S+ agent grant --pending$/);

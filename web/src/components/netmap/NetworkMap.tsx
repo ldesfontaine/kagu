@@ -16,9 +16,10 @@ import { type BoxContext, MachineBox } from "./MachineBox";
 import { ZoneLane } from "./ZoneLane";
 import "./NetworkMap.scss";
 
-// La carte du réseau de la vue d'ensemble, en trois régions de gauche à droite :
-// Internet (les entrées publiques), Ailleurs (les machines hors de la maison),
-// Chez vous (le pare-feu en bandeau, puis un couloir par zone). Le serveur
+// La carte du réseau, vue « Carte » de la liste Machines, en trois régions de
+// gauche à droite : Internet (les entrées publiques), Adresse publique (les
+// machines joignables d'Internet), Réseaux privés (le pare-feu en bandeau, puis
+// un couloir par zone). Le réseau est celui de la machine, pas celui de la personne. Le serveur
 // décide où va chaque chose ; ici on dessine. Les cartes sont des boîtes HTML
 // qui se placent seules ; un calque SVG trace par-dessus ce que les données
 // relient (entrées, liens, tunnels).
@@ -87,12 +88,12 @@ function Board({ map }: { map: MapData }) {
       <div className={`netmap${map.outside.length === 0 ? " no-outside" : ""}`} ref={setRoot} role="group" aria-label={t("network.map_label")}>
         <InternetRegion map={map} pointed={pointed} onPoint={pointService} />
         {map.outside.length > 0 && (
-          <section className="netmap-region netmap-outside" aria-label={t("network.map_outside")}>
+          <section className="netmap-region netmap-outside" aria-label={t("network.map_public")}>
             <h3 className="netmap-region-title">
               <Icon name="server" />
-              {t("network.map_outside")}
+              {t("network.map_public")}
             </h3>
-            <p className="netmap-region-hint secondary">{t("network.map_outside_hint")}</p>
+            <p className="netmap-region-hint secondary">{t("network.map_public_hint")}</p>
             {map.outside
               .filter((box) => !isHidden(box, folded))
               .map((box) => (
@@ -100,11 +101,12 @@ function Board({ map }: { map: MapData }) {
               ))}
           </section>
         )}
-        <section className="netmap-region netmap-home" data-anchor={homeAnchorID} aria-label={t("network.map_home")}>
+        <section className="netmap-region netmap-home" data-anchor={homeAnchorID} aria-label={t("network.map_private")}>
           <h3 className="netmap-region-title">
             <Icon name="network" />
-            {t("network.map_home")}
+            {t("network.map_private")}
           </h3>
+          <p className="netmap-region-hint secondary">{t("network.map_private_hint")}</p>
           {map.firewalls.map((firewall) => (
             <FirewallBox key={firewall.id} firewall={firewall} />
           ))}

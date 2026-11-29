@@ -102,3 +102,9 @@ test("le nom d'un objet s'affiche en texte brut", () => {
   expect(markup).not.toContain("<img src=x>");
   expect(markup).toContain("&lt;img src=x&gt;");
 });
+
+// La carte du réseau est la vue « Carte » de Machines : l'accueil ne la garde pas.
+test("l'accueil ne dessine plus la carte du réseau", () => {
+  groups = [];
+  expect(render()).not.toContain("netmap");
+});
