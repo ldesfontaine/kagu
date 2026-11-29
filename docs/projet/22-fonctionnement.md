@@ -7910,10 +7910,15 @@ redémarrage : une version de l'ancienne courante déjà importée cesse d'être
 signée, la fiche et le bandeau ne la proposent plus, `release import` la
 refuse. `upgrade` lit la même note dans le `state_dir` de l'installation avant
 `--from`, la bibliothèque ou le téléchargement : « ✗ Version trouvée », la
-signature n'est faite par aucune clé que ce binaire croit encore. Root n'écrit
-jamais la note (R-B2-2) : c'est `serve` qui la pose en important. Une seule
-définition pour l'agent, `serve` et `upgrade` : `release.Keys.WithoutRetired`
-et `release.NoteRetirement`. Note illisible : aucune version n'est crue
+signature n'est faite par aucune clé que ce binaire croit encore. `release
+verify` lit aussi la note, dans le `state_dir` de son `-config` (ARB-13) ;
+sans `config.toml`, un poste sans serveur, il croit les clés du binaire ; une
+configuration ou un `state_dir` qui ne se lit pas (hors root) : refus, rien
+n'est cru. Root n'écrit jamais la note (R-B2-2) : c'est `serve` qui la pose
+en important. Une seule définition pour l'agent, `serve`, `upgrade` et `release verify` :
+`release.Keys.WithoutRetired` et `release.NoteRetirement` ; la garde
+`TestOneDefinition_ReleaseKeysAreOnlyTrustedThroughWithoutRetired` refuse une
+vérification avec les clés embarquées sans elle. Note illisible : aucune version n'est crue
 (`release.retired_keys_unreadable`). Coût : une note perdue ou effacée à la
 main fait recroire l'ancienne courante au serveur, jusqu'au prochain import de
 la version de secours ; l'agent garde la sienne.
