@@ -3,7 +3,6 @@ package firewall
 import (
 	"errors"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -168,12 +167,6 @@ type Summary struct {
 	Gateways   int
 }
 
-var (
-	// De l'ASCII imprimable sans espace : la paire entre dans un en-tête.
-	credentialPattern = regexp.MustCompile(`^[\x21-\x7e]+$`)
-	pinPattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
-)
-
 // Normalize met la saisie en forme canonique et rend le premier refus. Le
 // secret se ressaisit à chaque déclaration : il n'est jamais relu pour
 // l'afficher.
@@ -208,8 +201,10 @@ func isValidName(name string) bool {
 	return shape.Label(name, maxNameRunes) == nil
 }
 
+// isValidCredential : de l'ASCII imprimable sans espace, la paire entre dans
+// un en-tête.
 func isValidCredential(value string) bool {
-	return len(value) >= minCredentialLen && len(value) <= maxCredentialLen && credentialPattern.MatchString(value)
+	return len(value) >= minCredentialLen && len(value) <= maxCredentialLen && shape.PrintableASCII(value)
 }
 
 // normalizeURL garde le schéma, l'hôte et le port : l'API se joint en https,
@@ -242,7 +237,7 @@ func normalizePin(raw string) (string, error) {
 	if pin == "" {
 		return "", nil
 	}
-	if len(pin) != pinHexLength || !pinPattern.MatchString(pin) {
+	if len(pin) != pinHexLength || !shape.Hex64(pin) {
 		return "", ErrPinInvalid
 	}
 	return pin, nil

@@ -21,6 +21,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les types d'ancre, par leur nom. Le nom est aussi celui que l'opérateur
@@ -50,8 +51,7 @@ type Kind struct {
 }
 
 var (
-	guestPattern       = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
-	fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	guestPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 )
 
 // kinds est le registre. Ajouter un type d'ancre, c'est ajouter une entrée
@@ -77,7 +77,7 @@ var kinds = []Kind{
 			"the guests this machine trusts cannot be read"),
 	},
 	{
-		Name: ResticTargetCert, Right: agentpolicy.CapabilityResticProduce, Flag: "restic-target-cert", Max: 4, Valid: fingerprintPattern.MatchString,
+		Name: ResticTargetCert, Right: agentpolicy.CapabilityResticProduce, Flag: "restic-target-cert", Max: 4, Valid: shape.Hex64,
 		Missing: refusal.Conflict("anchor.restic_target_cert_missing",
 			"no restic target certificate is trusted on this machine: restic.provision would refuse every order"),
 		Outside: refusal.Conflict("anchor.restic_target_cert_outside",

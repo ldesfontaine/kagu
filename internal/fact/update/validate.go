@@ -1,13 +1,12 @@
 package update
 
 import (
-	"regexp"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 const maxFutureSkew = 5 * time.Minute
-
-var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // validate refuse en bloc un rapport hors de ce qu'un agent peut avoir
 // constaté : trop de résultats, une image sans nom, une empreinte qui
@@ -34,5 +33,5 @@ func validate(report Report, now time.Time) error {
 }
 
 func isDigest(digest string) bool {
-	return digest == "" || digestPattern.MatchString(digest)
+	return digest == "" || shape.Digest(digest)
 }

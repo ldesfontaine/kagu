@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // IgnoreKind dit ce que la clé ignorée désigne parmi ce que la machine
@@ -62,10 +64,10 @@ func (k IgnoredKey) Validate() error {
 func (k IgnoredKey) hasValidValue() bool {
 	switch k.Kind {
 	case IgnoreComposeProject:
-		return namePattern.MatchString(k.Value)
+		return shape.FolderName(k.Value)
 	case IgnoreComposeService:
 		project, composeService, found := strings.Cut(k.Value, "/")
-		return found && namePattern.MatchString(project) && unitNamePattern.MatchString(composeService)
+		return found && shape.FolderName(project) && shape.UnitName(composeService)
 	}
 	return containerNamePattern.MatchString(k.Value)
 }

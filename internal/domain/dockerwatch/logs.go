@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les codes que l'agent rend quand il ne peut pas servir un journal ; le
@@ -28,11 +28,6 @@ const (
 	MaxAgentFollows   = 4
 	MaxFollowDuration = 15 * time.Minute
 )
-
-// containerIDPattern est un identifiant Docker complet : 64 hexadécimaux
-// minuscules. Rien d'autre ne part vers l'API (un chemin, un nom, un
-// identifiant tronqué ne passent pas).
-var containerIDPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 // inventoryWait est combien une demande de journal attend le premier
 // inventaire, juste après le démarrage de l'agent. Variable pour les tests.
@@ -56,7 +51,7 @@ func (w *Watcher) OpenLogs(ctx context.Context, request container.LogRequest) (<
 		close(batches)
 		return batches, nil
 	}
-	if !containerIDPattern.MatchString(request.ContainerID) {
+	if !shape.Hex64(request.ContainerID) {
 		return refuse(LogsNotFound, "not_a_docker_id")
 	}
 	if !w.awaitInventory(ctx) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Capability est un droit et, pour un droit borné, les chemins qu'il couvre.
@@ -29,8 +30,6 @@ const (
 	maxCapabilityPaths = 8
 	maxCapabilityText  = 2048
 )
-
-var capabilityPathPattern = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,254}$`)
 
 var (
 	ErrCapabilityUnknown = refusal.Invalid("machine.capability_unknown", "unknown agent capability")
@@ -152,7 +151,7 @@ func normalizePeers(given []string) ([]string, error) {
 // ValidCapabilityPath : un chemin absolu, déjà propre, jamais la racine :
 // « / » voudrait dire toute la machine.
 func ValidCapabilityPath(candidate string) bool {
-	return capabilityPathPattern.MatchString(candidate) && path.Clean(candidate) == candidate
+	return shape.DataPath(candidate) && path.Clean(candidate) == candidate
 }
 
 // CoversPath dit si un droit borné couvre ce chemin : le chemin du droit, ou

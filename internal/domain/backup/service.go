@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"regexp"
 	"sync"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -104,8 +104,6 @@ type Guests interface {
 type Watcher interface {
 	BackupsChanged()
 }
-
-var destinationNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 type Service struct {
 	store     Store
@@ -208,7 +206,7 @@ func (s *Service) CreateKeyring(ctx context.Context, passphrase string, replace 
 // de son agent se juge ici s'il l'a rapporté ; sinon c'est lui qui refusera
 // l'ordre.
 func (s *Service) CreateDestination(ctx context.Context, definition DestinationDefinition) (Destination, error) {
-	if !destinationNamePattern.MatchString(definition.Name) {
+	if !shape.Slug(definition.Name) {
 		return Destination{}, ErrNameInvalid
 	}
 	target, err := s.machines.Get(ctx, definition.MachineID)

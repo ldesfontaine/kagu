@@ -16,6 +16,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les ordres de restic. La cible lance rest-server en écriture seule, tient
@@ -125,14 +126,11 @@ var (
 	errResticRelay       = errors.New("restic: relay request invalid")
 )
 
-// Un nom d'utilisateur de dépôt est aussi le premier segment de l'URL
-// (--private-repos) et un nom de dossier sur la cible : minuscules, chiffres
-// et tirets, ni point ni barre. Un identifiant de machine (UUID) y tient.
-var repoUserPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-
-// IsResticUser dit si un nom peut servir d'utilisateur et de dépôt.
+// IsResticUser dit si un nom peut servir d'utilisateur et de dépôt : il est aussi
+// le premier segment de l'URL (--private-repos) et un nom de dossier sur la
+// cible : minuscules, chiffres et tirets, ni point ni barre. Un identifiant de machine (UUID) y tient.
 func IsResticUser(name string) bool {
-	return repoUserPattern.MatchString(name)
+	return shape.Slug(name)
 }
 
 // ResticUserFor rend l'utilisateur, donc le dépôt, d'une machine source : son
@@ -642,8 +640,6 @@ type ResticRunReport struct {
 	Parts []ResticPartReport `json:"parts,omitempty"`
 }
 
-var snapshotIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 func (r ResticRunReport) Validate() error {
 	if !isPathReason(r.Path, r.Reason) {
 		return errResticPath
@@ -654,7 +650,7 @@ func (r ResticRunReport) Validate() error {
 	if r.TargetPort != 0 && !isPort(r.TargetPort) {
 		return errResticPort
 	}
-	if r.SnapshotID != "" && !snapshotIDPattern.MatchString(r.SnapshotID) {
+	if r.SnapshotID != "" && !shape.Hex64(r.SnapshotID) {
 		return errResticSnapshot
 	}
 	if r.BytesAdded < 0 || r.DurationSeconds < 0 {

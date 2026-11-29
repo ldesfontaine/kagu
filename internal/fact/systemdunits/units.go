@@ -2,8 +2,9 @@ package systemdunits
 
 import (
 	"errors"
-	"regexp"
 	"slices"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les bornes d'un rapport : l'agent les applique en lisant, le serveur les
@@ -17,15 +18,11 @@ const (
 // est refusé en entier.
 var ErrReportInvalid = errors.New("systemd units report out of range")
 
-// namePattern est celui des unités que l'annuaire accepte de déclarer
-// (directory.systemdUnitPattern) : une unité de service, sans caractère
-// d'échappement. Une unité dont le nom en porte un (instance d'un chemin) ne
-// peut pas être déclarée, elle n'est donc pas relevée.
-var namePattern = regexp.MustCompile(`^[A-Za-z0-9:_.@-]{1,250}\.service$`)
-
-// IsUnitName dit si un nom est celui d'une unité de service relevable.
+// IsUnitName dit si un nom est celui d'une unité de service relevable : celle
+// que l'annuaire accepte de déclarer, sans caractère d'échappement. Une unité
+// dont le nom en porte un (instance d'un chemin) n'est pas relevée.
 func IsUnitName(name string) bool {
-	return len(name) <= MaxNameSize && namePattern.MatchString(name)
+	return len(name) <= MaxNameSize && shape.SystemdUnit(name)
 }
 
 // Other : une valeur que la liste fermée ne connaît pas. Ce que systemd

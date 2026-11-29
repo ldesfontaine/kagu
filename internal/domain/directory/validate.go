@@ -5,7 +5,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -15,16 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
-var (
-	namePattern          = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	unitNamePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
-	versionPattern       = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
-	digestPattern        = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	containerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
-	systemdUnitPattern   = regexp.MustCompile(`^[A-Za-z0-9:_.@-]{1,250}\.service$`)
-	portPattern          = regexp.MustCompile(`^(?:([0-9]{1,5}):)?([0-9]{1,5})(?:/(?:tcp|udp))?$`)
-	dataPathPattern      = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,254}$`)
-)
+var containerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 
 // Complete pose ce que l'opérateur n'a pas à dire : les espaces en trop
 // sont retirés, les doublons de fournitures aussi, et le
@@ -87,7 +77,7 @@ func (d ServiceDefinition) Validate() error {
 	if d.MachineID == "" {
 		return machine.ErrUnknown
 	}
-	if !namePattern.MatchString(d.Name) {
+	if !shape.FolderName(d.Name) {
 		return ErrNameInvalid
 	}
 	if utf8.RuneCountInString(d.Title) > MaxTitleLength {
@@ -123,7 +113,7 @@ func (d ServiceDefinition) validateComposeProject() error {
 		}
 		return nil
 	}
-	if !namePattern.MatchString(d.ComposeProject) {
+	if !shape.FolderName(d.ComposeProject) {
 		return ErrComposeProjectInvalid
 	}
 	return nil
@@ -162,7 +152,7 @@ func (d ServiceDefinition) validateUnits() error {
 	seen := make(map[string]bool, len(d.Units))
 	keys := make(map[string]bool, len(d.Units))
 	for _, unit := range d.Units {
-		if !unitNamePattern.MatchString(unit.Name) {
+		if !shape.UnitName(unit.Name) {
 			return ErrUnitNameInvalid
 		}
 		if seen[unit.Name] {
@@ -192,7 +182,7 @@ func (u UnitDefinition) validate(origin Origin) error {
 	if err := validateVersion(u.Version); err != nil {
 		return err
 	}
-	if u.Digest != "" && (unitKindOf(origin) == UnitBinary || !digestPattern.MatchString(u.Digest)) {
+	if u.Digest != "" && (unitKindOf(origin) == UnitBinary || !shape.Digest(u.Digest)) {
 		return ErrDigestInvalid
 	}
 	if err := u.validateMatchKeys(origin); err != nil {
@@ -259,7 +249,7 @@ func validateVersion(version string) error {
 	if version == "" {
 		return nil
 	}
-	if !versionPattern.MatchString(version) {
+	if !shape.Tag(version) {
 		return ErrVersionInvalid
 	}
 	if strings.EqualFold(version, "latest") {
@@ -280,7 +270,7 @@ func (u UnitDefinition) validateMatchKeys(origin Origin) error {
 		return ErrContainerNameInvalid
 	}
 	if origin == OriginBinary {
-		if !systemdUnitPattern.MatchString(u.SystemdUnit) {
+		if !shape.SystemdUnit(u.SystemdUnit) {
 			return ErrSystemdUnitInvalid
 		}
 	} else if u.SystemdUnit != "" {
@@ -296,7 +286,7 @@ func (u UnitDefinition) validateDataPath(origin Origin) error {
 	if u.DataPath == "" {
 		return nil
 	}
-	isClean := dataPathPattern.MatchString(u.DataPath) && path.Clean(u.DataPath) == u.DataPath
+	isClean := shape.DataPath(u.DataPath) && path.Clean(u.DataPath) == u.DataPath
 	if unitKindOf(origin) == UnitBinary || !isClean {
 		return ErrDataPathInvalid
 	}
@@ -308,22 +298,11 @@ func validatePorts(ports []string) error {
 		return ErrPortsInvalid
 	}
 	for _, port := range ports {
-		match := portPattern.FindStringSubmatch(port)
-		if match == nil {
+		if !shape.Port(port) {
 			return ErrPortsInvalid
-		}
-		for _, number := range match[1:] {
-			if number != "" && !isPortNumber(number) {
-				return ErrPortsInvalid
-			}
 		}
 	}
 	return nil
-}
-
-func isPortNumber(text string) bool {
-	number, err := strconv.Atoi(text)
-	return err == nil && number >= 1 && number <= 65535
 }
 
 func (d ProjectDefinition) Complete() ProjectDefinition {
@@ -338,7 +317,7 @@ func (d ProjectDefinition) Complete() ProjectDefinition {
 }
 
 func (d ProjectDefinition) Validate() error {
-	if !namePattern.MatchString(d.Name) {
+	if !shape.FolderName(d.Name) {
 		return ErrProjectNameInvalid
 	}
 	if utf8.RuneCountInString(d.Title) > MaxTitleLength {

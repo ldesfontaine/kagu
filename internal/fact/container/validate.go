@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
@@ -210,7 +211,6 @@ var (
 	// Une valeur d'une autre forme ne désigne rien : elle rend le conteneur
 	// étiqueté mais orphelin, jamais rattaché par défaut.
 	labelServiceValue = regexp.MustCompile(`^svc_[0-9a-f]{16}$`)
-	labelUnitValue    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 )
 
 // keepLabels écarte les labels d'un conteneur dont la carte sort des bornes,
@@ -238,7 +238,7 @@ func keepLabels(container Observed) (map[string]string, []discard) {
 	if value, found := container.Labels[LabelService]; found && !labelServiceValue.MatchString(value) {
 		return refuse("identifiant de service illisible")
 	}
-	if value, found := container.Labels[LabelUnit]; found && !labelUnitValue.MatchString(value) {
+	if value, found := container.Labels[LabelUnit]; found && !shape.UnitName(value) {
 		return refuse("nom d'unité illisible")
 	}
 	return container.Labels, nil

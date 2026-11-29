@@ -3751,6 +3751,13 @@ le rapprochement des deux est dit dans la section suivante.
   `project.environment_name_invalid` (422), à l'API, au plan d'`apply` et sous
   le champ. Un nom proposé (accepter un conteneur) est raccourci
   (`shape.Shorten`) et suffixé dans la longueur (`shape.Suffixed`).
+- **Les formes de noms et d'empreintes ont une seule définition**
+  (`internal/kit/shape/name.go`) : `UnitName` (le point reste admis, R-VIE-7),
+  `FolderName` (sans point), `Slug`, `Tag`, `Digest`, `Hex64`, `DataPath`,
+  `SystemdUnit`, `Port`, `PrintableASCII`. L'annuaire, l'agent et les faits les
+  appellent ; chacun refuse avec sa clé. La garde
+  `TestOneDefinition_RegexpLiteralOnce` refuse un même littéral de
+  `regexp.MustCompile` écrit deux fois hors tests.
 - **La politique de mise à jour est sur l'unité** (`watch`, `hold`, `ignore` ;
   par défaut `watch`). `PUT /api/directory/units/{id}/update-policy` la règle ;
   un binaire n'a pas d'image à interroger et n'admet que `watch`

@@ -63,3 +63,75 @@ func TestSuffixed_CutsTheNameNeverTheSuffix(t *testing.T) {
 		t.Errorf("long : %q", got)
 	}
 }
+
+// R-VIE-7 : un nom d'unité existant avec un point reste admis, et son
+// ./data/<unité> ne change pas.
+func TestR_VIE_7_AUnitNameWithADotStillNamesItsDataFolder(t *testing.T) {
+	for _, name := range []string{"app.v2", "a.b.c", "db-1.old", "A"} {
+		if !UnitName(name) {
+			t.Errorf("%q devrait rester un nom d'unité", name)
+		}
+	}
+	// Le nom de dossier est une autre forme : ni point, ni majuscule.
+	for _, name := range []string{"app.v2", "App"} {
+		if FolderName(name) {
+			t.Errorf("%q n'est pas un nom de dossier", name)
+		}
+	}
+}
+
+func TestNameForms_RefuseWhatTheyDoNotName(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("a", n) }
+	hex := strings.Repeat("0f", 32)
+	cases := []struct {
+		name  string
+		check func(string) bool
+		text  string
+		ok    bool
+	}{
+		{"unité de 63", UnitName, long(63), true},
+		{"unité de 64", UnitName, long(64), false},
+		{"unité qui commence par .", UnitName, ".a", false},
+		{"unité avec espace", UnitName, "a b", false},
+		{"unité avec /", UnitName, "a/../b", false},
+		{"dossier", FolderName, "wiki_1-a", true},
+		{"dossier de 64", FolderName, long(64), false},
+		{"dossier vide", FolderName, "", false},
+		{"slug avec _", Slug, "a_b", false},
+		{"slug", Slug, "dest-1", true},
+		{"tag de 128", Tag, long(128), true},
+		{"tag de 129", Tag, long(129), false},
+		{"tag qui commence par -", Tag, "-a", false},
+		{"empreinte", Digest, "sha256:" + hex, true},
+		{"empreinte sans préfixe", Digest, hex, false},
+		{"empreinte en majuscules", Digest, "sha256:" + strings.ToUpper(hex), false},
+		{"empreinte avec fin de ligne", Digest, "sha256:" + hex + "\n", false},
+		{"hex64", Hex64, hex, true},
+		{"hex63", Hex64, hex[1:], false},
+		{"hex64 avec fin de ligne", Hex64, hex + "\n", false},
+		{"chemin", DataPath, "/var/lib/app", true},
+		{"chemin relatif", DataPath, "var/lib", false},
+		{"chemin avec :", DataPath, "/data:ro", false},
+		{"chemin avec espace", DataPath, "/a b", false},
+		{"chemin de « / »", DataPath, "/", false},
+		{"unité systemd", SystemdUnit, "nginx.service", true},
+		{"unité systemd sans suffixe", SystemdUnit, "nginx", false},
+		{"unité systemd avec /", SystemdUnit, "a/b.service", false},
+		{"secret", PrintableASCII, "abc-123~", true},
+		{"secret avec espace", PrintableASCII, "a b", false},
+		{"secret vide", PrintableASCII, "", false},
+		{"secret accentué", PrintableASCII, "é", false},
+		{"port", Port, "8080:80/tcp", true},
+		{"port seul", Port, "80", true},
+		{"port 0", Port, "0", false},
+		{"port 65536", Port, "65536", false},
+		{"port hôte 70000", Port, "70000:80", false},
+		{"port udp", Port, "53/udp", true},
+		{"port sctp", Port, "53/sctp", false},
+	}
+	for _, c := range cases {
+		if got := c.check(c.text); got != c.ok {
+			t.Errorf("%s (%q) : %v", c.name, c.text, got)
+		}
+	}
+}

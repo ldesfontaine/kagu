@@ -5,6 +5,8 @@ import (
 	"net"
 	"regexp"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // ErrBadReference : une image que Docker lui-même ne saurait pas nommer.
@@ -22,8 +24,6 @@ const (
 
 var (
 	repositoryPattern = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
-	tagPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
-	digestPattern     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	// Un nom DNS : des étiquettes de 63 caractères au plus, sans tiret à
 	// chaque bout. Une IPv4 y passe (que des chiffres et des points).
 	registryNamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
@@ -46,7 +46,7 @@ type Reference struct {
 // « ghcr.io/org/app:v1 », « localhost:5000/app », « nginx@sha256:… ».
 func Parse(image string) (Reference, error) {
 	name, digest, hasDigest := strings.Cut(image, "@")
-	if hasDigest && !digestPattern.MatchString(digest) {
+	if hasDigest && !shape.Digest(digest) {
 		return Reference{}, ErrBadReference
 	}
 	name, tag, hasTag := splitTag(name)
@@ -63,7 +63,7 @@ func Parse(image string) (Reference, error) {
 	if tag == "" && !hasDigest {
 		tag = DefaultTag
 	}
-	if tag != "" && !tagPattern.MatchString(tag) {
+	if tag != "" && !shape.Tag(tag) {
 		return Reference{}, ErrBadReference
 	}
 	return Reference{Registry: registry, Repository: repository, Tag: tag, Digest: digest}, nil
