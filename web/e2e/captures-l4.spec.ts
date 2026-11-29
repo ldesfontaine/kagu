@@ -75,7 +75,7 @@ for (const theme of ["light", "dark"] as const) {
 
     test(`fenêtre Ajouter un lien depuis le proxy, menu ouvert ${theme}`, async ({ page }) => {
       await openService(page, "caddy");
-      await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+      await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
       const dialog = page.locator("dialog[open]");
       await dialog.locator("#link-peer").click();
       await expect(page.locator("[role=listbox] [role=option]").filter({ hasText: "blog" })).toBeVisible();

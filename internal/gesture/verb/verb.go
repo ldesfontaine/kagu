@@ -42,6 +42,10 @@ type Verb struct {
 	// TargetField : le champ de Body qui nomme l'objet visé, pour une route
 	// sans {id} ; vide sinon.
 	TargetField string
+	// ThroughLink : le segment {id} nomme un lien, et l'objet visé, un
+	// service, est celui de son extrémité from (link.remove). Seule la cible
+	// service le porte.
+	ThroughLink bool
 	Body        []string
 	Label       string
 	Summary     string
@@ -167,7 +171,7 @@ var (
 	ErrParamsMismatch = errors.New("verb: params do not match the route path")
 	ErrTargetInvalid  = errors.New("verb: target must be one of the ten of A4, its object named by {id} or by a body field, and none names no object; only a gesture closed to tokens may lack one")
 	ErrDuplicate      = errors.New("verb: already registered")
-	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine or a service named by {id}")
+	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine or a service named by its own {id}")
 	ErrUnknownReverse = errors.New("verb: reverse is not registered")
 )
 
@@ -222,7 +226,7 @@ func (r *Registry) checkRoute(v Verb) error {
 	if !routeAllowed(v) {
 		return fmt.Errorf("%w: %q", ErrRouteInvalid, v.Route)
 	}
-	if v.AsksConfirmation() && (!slices.Contains(targetsToConfirm, v.Target) || v.TargetField != "") {
+	if v.AsksConfirmation() && (!slices.Contains(targetsToConfirm, v.Target) || v.TargetField != "" || v.ThroughLink) {
 		return fmt.Errorf("%w: %s", ErrConfirmTarget, v.ID)
 	}
 	if !slices.Equal(v.Params, PathParams(v.Route)) {
@@ -264,11 +268,14 @@ func checkLevel(v Verb) error {
 
 // targetAllowed : un geste ouvert aux jetons vise une cible connue. Son objet
 // est nommé soit par le segment {id}, soit, pour une route sans {id}, par un
-// champ déclaré de son corps ; TargetNone ne nomme rien. Un geste des niveaux
-// 3 et 4 peut ne viser rien.
+// champ déclaré de son corps ; TargetNone ne nomme rien. Un {id} qui nomme un
+// lien (ThroughLink) vise le service qui en dépend. Un geste des niveaux 3 et
+// 4 peut ne viser rien.
 func targetAllowed(v Verb) bool {
 	byPath := slices.Contains(v.Params, "id")
 	switch {
+	case v.ThroughLink:
+		return v.Target == TargetService && byPath && v.TargetField == ""
 	case v.Target == "":
 		return v.Level >= 3 && v.TargetField == ""
 	case v.Target == TargetNone:

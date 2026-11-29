@@ -59,10 +59,10 @@ test("Le port que personne ne publie ne donne pas de lien, et un service sans po
   expect(findings.unknown()).toEqual([]);
 });
 
-test("Fiche d'un service : « Ajouter un lien » reste joignable à côté des connexions vues", async ({ page, findings }) => {
+test("Fiche d'un service : « Dépend de… » reste joignable à côté des connexions vues", async ({ page, findings }) => {
   findings.where = "/services/annuaire/dashboard (ajouter un lien)";
   await openService(page, "dashboard");
-  await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+  await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
   const dialog = page.locator("dialog[open]");
   await dialog.locator("#link-peer").click();
   // Le menu propose des services, jamais une source observée.

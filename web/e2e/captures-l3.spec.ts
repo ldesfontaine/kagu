@@ -42,7 +42,7 @@ for (const theme of ["light", "dark"] as const) {
 
     test(`fenêtre Ajouter un lien, menu ouvert ${theme}`, async ({ page }) => {
       await openNextcloud(page);
-      await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+      await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
       const dialog = page.locator("dialog[open]");
       await dialog.locator("#link-peer").click();
       await expect(page.locator("[role=listbox] [role=option]").filter({ hasText: "caddy" })).toBeVisible();
@@ -51,7 +51,7 @@ for (const theme of ["light", "dark"] as const) {
 
     test(`fenêtre Ajouter un lien, remplie ${theme}`, async ({ page }) => {
       await openNextcloud(page);
-      await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+      await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
       const dialog = page.locator("dialog[open]");
       await dialog.locator("#link-peer").click();
       await page.locator("[role=listbox] [role=option]").filter({ hasText: "cloud-db" }).click();

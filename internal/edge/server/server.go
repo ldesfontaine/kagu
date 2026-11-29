@@ -194,6 +194,9 @@ type DirectoryService interface {
 	RunsInContainers(ctx context.Context, serviceID string) (machineID string, runs bool, err error)
 	DeclareLink(ctx context.Context, definition directory.LinkDefinition) (link.Link, error)
 	RemoveLink(ctx context.Context, id string) error
+	// DependentOf rend le service qui dépend dans un lien : celui de son
+	// extrémité from ; directory.ErrNotFound si aucun.
+	DependentOf(ctx context.Context, linkID string) (directory.Service, error)
 	ConfirmLink(ctx context.Context, id string) error
 	DismissLink(ctx context.Context, id string) error
 	RestoreLink(ctx context.Context, id string) error

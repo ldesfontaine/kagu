@@ -116,6 +116,10 @@ func TestRegister_RefusesATargetWithoutItsObject(t *testing.T) {
 		},
 		"both {id} and a field": func(v *Verb) { v.Body, v.Target, v.TargetField = []string{"thing_id"}, TargetService, "thing_id" },
 		"none with {id}":        func(v *Verb) { v.Target = TargetNone },
+		"a link on a machine":   func(v *Verb) { v.ThroughLink = true },
+		"a link without {id}": func(v *Verb) {
+			v.Route, v.Params, v.Body, v.Target, v.ThroughLink = "POST /api/things", []string{}, []string{"thing_id"}, TargetService, true
+		},
 		"none with a field": func(v *Verb) {
 			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"thing_id"}, TargetNone, "thing_id"
 		},
@@ -144,6 +148,7 @@ func TestRegister_AVerbToConfirmTargetsAMachineOrAService(t *testing.T) {
 		"a service named by the body": func(v *Verb) {
 			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"service_id"}, TargetService, "service_id"
 		},
+		"a service named by a link": func(v *Verb) { v.Target, v.ThroughLink = TargetService, true },
 	}
 	for name, mutate := range cases {
 		v := confirmable()
@@ -452,5 +457,39 @@ func TestRegister_RefusesMalformedRoutesAndBounds(t *testing.T) {
 	taken.Also = []Form{{Route: valid().Route, Params: []string{"id"}, Target: TargetMachine}}
 	if err := registry.Register(taken); !errors.Is(err, ErrDuplicate) {
 		t.Errorf("a second route already opened: got %v, want ErrDuplicate", err)
+	}
+}
+
+// R-OBJ-8 : un service partagé se montre par un lien « dépend de ». Le lien
+// se déclare et se retire par verbe, au niveau 1, l'un défaisant l'autre ; les
+// deux visent le service qui dépend, le second par l'extrémité from du lien.
+func TestR_OBJ_8_LinkVerbsAreLevelOneAndReverseEachOther(t *testing.T) {
+	declare, declared := Default.Lookup("link.declare")
+	remove, removed := Default.Lookup("link.remove")
+	if !declared || !removed {
+		t.Fatalf("link.declare %v, link.remove %v: both are registered", declared, removed)
+	}
+	if declare.Route != "POST /api/directory/links" || remove.Route != "DELETE /api/directory/links/{id}" {
+		t.Errorf("routes: %q, %q", declare.Route, remove.Route)
+	}
+	for _, v := range []Verb{declare, remove} {
+		if v.Level != 1 || !v.Token || v.AsksConfirmation() {
+			t.Errorf("%s: level %d, token %v, want level 1 open to tokens", v.ID, v.Level, v.Token)
+		}
+		if v.Target != TargetService {
+			t.Errorf("%s: target %q, want the service that depends", v.ID, v.Target)
+		}
+	}
+	if declare.Reverse != remove.ID || remove.Reverse != declare.ID {
+		t.Errorf("reverses: %s -> %s, %s -> %s", declare.ID, declare.Reverse, remove.ID, remove.Reverse)
+	}
+	if declare.TargetField != "from_service_id" || declare.ThroughLink {
+		t.Errorf("link.declare judges %q (through a link: %v), want from_service_id", declare.TargetField, declare.ThroughLink)
+	}
+	if !remove.ThroughLink || remove.TargetField != "" {
+		t.Errorf("link.remove: through a link %v, field %q, want the from end of the link", remove.ThroughLink, remove.TargetField)
+	}
+	if err := Default.Check(); err != nil {
+		t.Errorf("check: %v", err)
 	}
 }

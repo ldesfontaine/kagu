@@ -87,7 +87,7 @@ test("retirer un lien écrit à la main : la question, annuler, puis confirmer",
 
 test("ajouter un lien de bout en bout : le sens et l'unité se choisissent dans les menus, le port se contrôle", async ({ page, findings }) => {
   await openService(page, "nextcloud");
-  await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+  await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
   const dialog = page.locator("dialog[open]");
   await expect(dialog.getByRole("heading", { name: label("link.dialog_title") })).toBeVisible();
   const submit = dialog.getByRole("button", { name: label("link.dialog_save"), exact: true });
@@ -127,7 +127,7 @@ test("annuler ferme la fenêtre sans rien écrire ; le même lien deux fois est 
   // Les lignes arrivent après la page : on les attend avant de les compter.
   await expect(linkRows(page)).not.toHaveCount(0);
   const before = await linkRows(page).count();
-  await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+  await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
   let dialog = page.locator("dialog[open]");
   await dialog.locator("#link-peer").click();
   await options(page).filter({ hasText: "cloud-db" }).click();
@@ -140,7 +140,7 @@ test("annuler ferme la fenêtre sans rien écrire ; le même lien deux fois est 
   await expect(linkRows(page)).toHaveCount(before);
 
   // caddy utilise déjà l'unité redis de nextcloud (lien posé au test d'avant) : l'écrire encore est refusé.
-  await page.getByRole("link", { name: label("link.add"), exact: true }).click();
+  await page.getByRole("link", { name: label("link.depends_on"), exact: true }).click();
   dialog = page.locator("dialog[open]");
   await dialog.locator("#link-peer").click();
   await options(page).filter({ hasText: "nextcloud" }).first().click();
