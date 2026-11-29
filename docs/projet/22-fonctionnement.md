@@ -7458,9 +7458,9 @@ est refaite avec `environment` en plus, lignes recopiées telles quelles, index
 remis (test sur base existante : `TestMigration031_…`).
 
 **Ce que l'écran en fait.** Carte **Liens** de la fiche d'un service (preuve
-« Déduit », signal « Environnement du conteneur », « Vu il y a… », port). Si le
+« Déduit », signal « Variables du conteneur », « Vu il y a… », port). Si le
 service tourne dans des conteneurs et que l'agent de sa machine n'a pas le droit,
-une note le dit (« Les liens de l'environnement des conteneurs ne sont pas lus… »)
+une note le dit (« Les variables des conteneurs ne sont pas lues, donc aucun lien n'en est tiré… »)
 avec la ligne `grant` du droit à lancer en root sur la machine (`GET …/links` rend
 `environment: {machine_id, right}` : `granted`, `missing` ou `unknown` tant que
 l'agent n'a rien rapporté de ses droits ; `null` pour un service sur binaire).
@@ -7481,7 +7481,7 @@ mesure) ; le droit se lit dans les droits de l'agent, qui sont déjà montrés.
 **Ce que L5 ne fait pas.** Pas de valeur lue ailleurs que dans la mémoire de
 l'agent (ni fichier de configuration, ni `Cmd`), pas de lien entre deux machines
 (un hôte distant n'est pas dans l'inventaire), pas de « confirmer / écarter » pour
-ces liens (un lien faux se corrige dans l'environnement du conteneur ; il vieillit alors), pas de label Traefik (L7).
+ces liens (un lien faux se corrige dans les variables du conteneur ; il vieillit alors), pas de label Traefik (L7).
 
 **Impact mcp-maison** (source absente de cet espace de travail : déduit des
 formes de l'API).
