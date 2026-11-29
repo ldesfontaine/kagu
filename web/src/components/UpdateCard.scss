@@ -1,37 +1,37 @@
 .update-state {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
 .update-digests {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--space-2);
+  font-size: var(--fs-secondary);
 }
 
 .update-command {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .update-upgrade {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 // La confirmation vit dans la carte : un cadre, pas une boîte modale.
 .update-confirm {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
 
   p {
@@ -43,13 +43,13 @@
 .update-confirm-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .update-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
@@ -58,19 +58,19 @@
 .update-diff {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-3);
 
   .snippet {
     flex: 1;
     min-width: 0;
-    padding: 6px;
+    padding: var(--space-2);
   }
 }
 
 .diff-line {
   display: block;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
 }
 
 .diff-removed {
@@ -85,6 +85,6 @@
 .update-policy {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }

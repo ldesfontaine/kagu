@@ -1,10 +1,12 @@
+@use "../../styles/breakpoints" as bp;
+
 // La page Alertes : chaque ligne dit le fait, la cause, puis le geste ; à
 // droite, la machine, l'état, le moment et les actions.
 .alert-row {
   align-items: flex-start;
 
   .dot {
-    margin-top: 6px;
+    margin-top: var(--space-2);
   }
 
   .txt {
@@ -23,12 +25,12 @@
   // Le journal d'une montée revenue en arrière : vingt lignes au plus, qui
   // défilent dans leur bloc plutôt que d'allonger la ligne.
   .alert-log {
-    margin-top: 6px;
+    margin-top: var(--space-2);
 
     .snippet {
       max-height: 240px;
       overflow: auto;
-      font-size: 12px;
+      font-size: var(--fs-secondary);
     }
   }
 
@@ -36,7 +38,7 @@
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 6px;
+    gap: var(--space-2);
     margin-left: auto;
     white-space: nowrap;
 
@@ -50,7 +52,7 @@
 
   .actions {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
   }
 }
 
@@ -61,27 +63,27 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
 }
 
 .alert-bulk-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   margin-left: auto;
 }
 
 .alert-bulk-result {
-  padding: 10px 20px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
 }
 
 .alert-check {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   min-height: 32px;
   cursor: pointer;
   font-weight: 500;
@@ -98,15 +100,15 @@
 
 .alert-row-check {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
 }
 
 .alert-group-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 20px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5);
   background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }
@@ -120,30 +122,30 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 // Une section de la boîte : son titre et la pastille de son compteur.
 .inbox-section {
-  margin-bottom: 20px;
+  margin-bottom: var(--space-5);
 }
 
 .inbox-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .alert-row {
     flex-wrap: wrap;
 
     .aside {
       width: 100%;
       align-items: flex-start;
-      margin-left: 28px;
+      margin-left: calc(var(--space-6) + var(--space-1));
     }
   }
 

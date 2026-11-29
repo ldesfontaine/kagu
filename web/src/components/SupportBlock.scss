@@ -3,13 +3,13 @@
 .support {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
   border-top: 1px solid var(--line);
 }
 
 .support-title {
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   font-weight: 500;
   color: var(--ink-2);
 }
@@ -17,7 +17,7 @@
 .support-state {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
@@ -25,7 +25,7 @@
 .support-newer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 // La ligne du support dans l'en-tête d'une machine : l'état et sa phrase. Sur
@@ -36,9 +36,9 @@
 .support-line {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   color: var(--muted);
 
   > span:last-child {
@@ -51,5 +51,5 @@
 .support-details {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }

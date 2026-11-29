@@ -3,21 +3,21 @@
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 .deploy-compose {
   max-height: 320px;
   overflow: auto;
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
 
 .deploy-dialog-path {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-body);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }

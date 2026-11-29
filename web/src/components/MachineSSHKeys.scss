@@ -3,12 +3,12 @@
 .ssh-keys {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 // L'uid et la pastille d'état, à droite de l'en-tête d'un compte.
 .ssh-state {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
 }

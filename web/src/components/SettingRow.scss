@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 // Une carte de réglages empile ses lignes, ses blocs et ses formulaires ;
 // un trait sépare chaque enfant du précédent, la carte ne fait que porter
 // la classe. Les formulaires la prennent aussi : leurs lignes s'empilent de
@@ -139,7 +141,7 @@
 
 // Sous 860 px : le contrôle passe sous le texte, à 44 px (règle des champs
 // et des boutons) ; une petite valeur garde son petit champ.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .setting-row {
     grid-template-columns: minmax(0, 1fr);
     padding: var(--space-4);

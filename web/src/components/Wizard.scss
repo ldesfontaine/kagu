@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .wizard {
   display: flex;
   flex-direction: column;
@@ -150,7 +152,7 @@ button.wizard-jump {
   gap: var(--space-3);
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .wizard-steps {
     display: none;
   }

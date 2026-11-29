@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 // Au-dessus du lien étiré d'une carte ou d'une ligne ; ouvert, au-dessus des
 // lignes suivantes aussi.
 .more-menu {
@@ -90,7 +92,7 @@
   cursor: default;
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .more-item {
     height: 44px;
   }

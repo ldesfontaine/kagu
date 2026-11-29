@@ -3,16 +3,16 @@
 .audit-filter {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
   color: var(--ink-2);
 }
 
 .audit-pages {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 // Un objet se suit d'un clic : il a l'air d'un lien, sans quitter la page.
@@ -34,8 +34,8 @@
 .audit-actor-filter {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
 
   > input {
     flex: 1 1 220px;
@@ -48,7 +48,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
 }
 
 .audit-for-whom {
@@ -63,14 +63,14 @@
   }
 
   dl {
-    margin: 6px 0 0;
+    margin: var(--space-2) 0 0;
     display: grid;
-    gap: 2px;
+    gap: var(--space-0-5);
   }
 
   dl > div {
     display: flex;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   dt {

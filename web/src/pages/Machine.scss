@@ -1,10 +1,12 @@
+@use "../styles/breakpoints" as bp;
+
 // La fiche d'une machine : 16 px entre ses blocs, pour cette page seulement
 // (.content, global, garde ses 24 px). En-tête, tuiles et historique doivent
 // tenir sur un écran de portable (#141).
 .machine-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -14,7 +16,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 // Deux colonnes : les onglets à gauche, l'identité fixe à droite. Sous 1100 px
@@ -22,7 +24,7 @@
 .machine-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: start;
 }
 
@@ -30,7 +32,7 @@
 .machine-aside {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -41,14 +43,14 @@
   container-type: inline-size;
 }
 
-@media (min-width: 1100px) {
+@media (min-width: bp.$laptop + 1) {
   .machine-main .resource-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .machine-main .resource-charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px 24px;
+    gap: var(--space-4) var(--space-6);
   }
 }
 
@@ -61,11 +63,11 @@
 @container (min-width: 1000px) {
   .resource-charts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
+    gap: var(--space-4);
   }
 }
 
-@media (max-width: 1099px) {
+@media (max-width: bp.$laptop) {
   .machine-columns {
     grid-template-columns: minmax(0, 1fr);
   }

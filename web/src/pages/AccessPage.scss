@@ -1,9 +1,11 @@
+@use "../styles/breakpoints" as bp;
+
 // Les écrans d'accès (première configuration, connexion) : pas de barre
 // latérale, la marque puis une seule carte, à la largeur d'un formulaire.
 // La connexion, plus courte, tient dans une colonne plus étroite.
 .access-page {
   min-height: 100vh;
-  padding: 28px 32px;
+  padding: calc(var(--space-6) + var(--space-1)) var(--space-8);
 }
 
 .access-column {
@@ -12,7 +14,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--space-6);
 
   > .brand {
     padding: 0;
@@ -23,8 +25,8 @@
   max-width: 400px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .access-page {
-    padding: 20px 16px;
+    padding: var(--space-5) var(--space-4);
   }
 }

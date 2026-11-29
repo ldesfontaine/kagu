@@ -2,14 +2,14 @@
 .timeline {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-left: 14px;
+  gap: var(--space-3);
+  padding-left: var(--space-4);
   border-left: 2px solid var(--line);
 
   .entry {
     display: grid;
     grid-template-columns: 1fr auto;
-    gap: 2px 12px;
+    gap: var(--space-0-5) var(--space-3);
   }
 
   .entry-message {

@@ -2,6 +2,7 @@
 // composants ont chacun leur fichier à côté d'eux.
 @use "tokens";
 @use "fonts";
+@use "breakpoints" as bp;
 
 *,
 *::before,
@@ -51,7 +52,7 @@ p {
 
 .mono {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 // Geist Mono fond « -- » et « -m 10 --retry » en ligatures contextuelles :
@@ -70,7 +71,7 @@ code {
 }
 
 .secondary {
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   color: var(--muted);
 }
 
@@ -86,31 +87,31 @@ code {
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .grid-4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .cluster {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-3);
   align-items: center;
 }
 
@@ -120,14 +121,14 @@ code {
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: bp.$laptop) {
   .grid-3,
   .grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .grid-2,
   .grid-3 {
     grid-template-columns: minmax(0, 1fr);
@@ -136,7 +137,7 @@ code {
 
 // Un téléphone : les tuiles par quatre passent sur une colonne, sans quoi
 // une jauge et ses volumes se lisent lettre par lettre.
-@media (max-width: 520px) {
+@media (max-width: bp.$phone) {
   .grid-4 {
     grid-template-columns: minmax(0, 1fr);
   }

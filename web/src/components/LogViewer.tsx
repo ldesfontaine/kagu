@@ -127,7 +127,7 @@ export function LogViewer({ containerID }: { containerID: string }) {
 
   return (
     <div className="logs">
-      <div className="logs-bar">
+      <div className="table-bar">
         <LogStatus status={status} />
         {following ? (
           <Button small icon="pause" onClick={() => setFollowing(false)}>

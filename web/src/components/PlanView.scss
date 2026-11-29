@@ -1,5 +1,5 @@
 .plan-change {
-  padding: 10px 16px;
+  padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--line);
 
   &:first-child {
@@ -11,21 +11,21 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .plan-fields {
-  margin: 6px 0 0;
-  padding: 0 0 0 4px;
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 var(--space-1);
   list-style: none;
-  font-size: 12.5px;
+  font-size: var(--fs-secondary);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 
 .plan-note {
-  margin: 4px 0 0;
-  font-size: 12.5px;
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-secondary);
   color: var(--ink-2);
 }
 

@@ -41,7 +41,7 @@ export function FirewallRules({
     <div id="regles">
       <Card>
         <CardHeader title={t("firewall.rules_title")} aside={isFiltering ? t("firewall.rules_shown", shown.length, rules.length) : rules.length} />
-        <div className="firewall-tools">
+        <div className="table-bar firewall-tools">
           <span className="firewall-search">
             <Icon name="search" />
             <Input

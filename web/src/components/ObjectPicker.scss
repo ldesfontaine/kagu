@@ -1,24 +1,26 @@
+@use "../styles/breakpoints" as bp;
+
 // Le choix d'objets de l'annuaire : la liste de ceux qui sont choisis, une
 // ligne par objet (genre, nom, ce qu'il apporte, le bouton pour le retirer),
 // puis le genre, l'objet et le bouton pour en ajouter.
 .members {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .member {
   display: grid;
   grid-template-columns: auto 1fr auto auto;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
 
   .kind {
-    font-size: 11px;
+    font-size: var(--fs-label);
     font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -29,11 +31,11 @@
 .member-pick {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .member,
   .member-pick {
     grid-template-columns: 1fr;

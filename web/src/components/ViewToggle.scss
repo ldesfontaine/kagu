@@ -1,10 +1,12 @@
+@use "../styles/breakpoints" as bp;
+
 // Le segment en icônes seules : carré, sans le blanc d'un libellé.
 .view-toggle span {
-  padding: 0 7px;
+  padding: 0 var(--space-2);
 }
 
 // Au pouce : un carré de la hauteur du segment (36 px, 42 avec son cadre).
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .view-toggle span {
     width: 36px;
     justify-content: center;

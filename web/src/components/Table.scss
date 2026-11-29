@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -99,7 +101,7 @@
   display: none;
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .table .wide-only {
     display: none;
   }
