@@ -5,6 +5,9 @@
 .alert-row {
   min-height: var(--row-h-rich);
   padding-block: var(--space-2);
+  // Ce que la fiche déplie (alert-detail) passe sous la ligne au lieu
+  // d'écraser le fait.
+  flex-wrap: wrap;
 
   .txt {
     flex: 1;
@@ -139,10 +142,6 @@
 }
 
 @media (max-width: bp.$tablet) {
-  .alert-row {
-    flex-wrap: wrap;
-  }
-
   .alert-bulk-actions {
     width: 100%;
     margin-left: 0;
