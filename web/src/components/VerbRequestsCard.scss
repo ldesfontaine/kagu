@@ -30,3 +30,9 @@
   display: flex;
   gap: 8px;
 }
+
+.verb-request-diff {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}

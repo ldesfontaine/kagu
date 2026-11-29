@@ -74,6 +74,17 @@ test("en SSO, rien n'est redemandé : le geste part seul", async () => {
   expect(perform).toHaveBeenCalledOnce();
 });
 
+test("une demande de jeton montre ce qu'elle ferait, sans rien redemander", () => {
+  const markup = renderToStaticMarkup(
+    <ConfirmGesture confirm={{ mode: "request" }} title="titre" question="question" confirmLabel="Confirmer" perform={() => Promise.resolve()} onDone={() => undefined} onClose={() => undefined}>
+      <p>le diff</p>
+    </ConfirmGesture>,
+  );
+  expect(markup).toContain("le diff");
+  expect(markup).not.toContain('id="reauth-password"');
+  expect(markup).not.toContain("auth.reauth_sso");
+});
+
 test("un mode qui n'est pas encore branché ne s'affiche pas en silence", () => {
   expect(() => render({ mode: "click" })).toThrow(/not wired/);
 });

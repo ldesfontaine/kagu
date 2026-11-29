@@ -387,3 +387,70 @@ func TestR_A4_4_ALevelOneVerbNamesARegisteredReverse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// declaring est un geste à deux routes : créer sans {id}, modifier sur {id}.
+func declaring() Verb {
+	return Verb{
+		ID: "thing.declare", Route: "POST /api/things", Params: []string{}, Body: []string{"name"}, Target: TargetNone,
+		Label: "l", Summary: "s", Reverse: "thing.declare", Level: 1, Token: true, Bounded: true,
+		Also: []Form{{Route: "PUT /api/things/{id}", Params: []string{"id"}, Target: TargetService}},
+	}
+}
+
+// Chaque route d'un geste se lit par ByRoute, avec ses segments et sa
+// cible ; ByParams retrouve celle d'une demande par ses segments.
+func TestRegister_AVerbHasEachOfItsRoutes(t *testing.T) {
+	registry := &Registry{}
+	registry.MustRegister(declaring())
+	create, found := registry.ByRoute("POST /api/things")
+	if !found || create.ID != "thing.declare" || create.Target != TargetNone || len(create.Params) != 0 {
+		t.Fatalf("create %+v %v", create, found)
+	}
+	update, found := registry.ByRoute("PUT /api/things/{id}")
+	if !found || update.ID != "thing.declare" || update.Target != TargetService || !slices.Equal(update.Params, []string{"id"}) {
+		t.Fatalf("update %+v %v", update, found)
+	}
+	if byParams, found := registry.ByParams("thing.declare", []string{"id"}); !found || byParams.Route != update.Route {
+		t.Fatalf("by params {id}: %+v %v", byParams, found)
+	}
+	if byParams, found := registry.ByParams("thing.declare", nil); !found || byParams.Route != create.Route {
+		t.Fatalf("by no params: %+v %v", byParams, found)
+	}
+	if _, found := registry.ByParams("thing.declare", []string{"vmid"}); found {
+		t.Fatal("params of no route found a route")
+	}
+}
+
+// Une autre route se juge comme la première ; deux routes aux mêmes
+// segments ne se distingueraient pas à la confirmation ; seul un verbe de
+// niveau 1 ouvert aux jetons est borné.
+func TestRegister_RefusesMalformedRoutesAndBounds(t *testing.T) {
+	cases := map[string]struct {
+		mutate func(*Verb)
+		want   error
+	}{
+		"also a read":       {func(v *Verb) { v.Also[0].Route = "GET /api/things/{id}" }, ErrRouteInvalid},
+		"also wrong params": {func(v *Verb) { v.Also[0].Params = []string{} }, ErrParamsMismatch},
+		"also no target":    {func(v *Verb) { v.Also[0].Target = "" }, ErrTargetInvalid},
+		"same params": {func(v *Verb) {
+			v.Also[0].Route, v.Also[0].Params, v.Also[0].Target = "PUT /api/things", []string{}, TargetNone
+		}, ErrFormsAmbiguous},
+		"bounded level 2": {func(v *Verb) { v.Level, v.Reverse, v.Target = 2, "", TargetMachine }, ErrBoundedLevel},
+		"bounded closed":  {func(v *Verb) { v.Token = false }, ErrBoundedLevel},
+	}
+	for label, c := range cases {
+		v := declaring()
+		v.Also = slices.Clone(v.Also)
+		c.mutate(&v)
+		if err := (&Registry{}).Register(v); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", label, err, c.want)
+		}
+	}
+	registry := &Registry{}
+	registry.MustRegister(valid())
+	taken := declaring()
+	taken.Also = []Form{{Route: valid().Route, Params: []string{"id"}, Target: TargetMachine}}
+	if err := registry.Register(taken); !errors.Is(err, ErrDuplicate) {
+		t.Errorf("a second route already opened: got %v, want ErrDuplicate", err)
+	}
+}

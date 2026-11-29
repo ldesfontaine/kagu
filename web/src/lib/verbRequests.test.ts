@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
 import type { Translate } from "../i18n/context";
-import { requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "./verbRequests";
+import { declarationLine, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "./verbRequests";
 
 // Un faux catalogue : la clé et ses arguments, pour lire ce qui est demandé.
 const t: Translate = (key, ...args) => [key, ...args].join(":");
@@ -14,6 +14,7 @@ const request: VerbRequest = {
   token_name: "agent",
   on_behalf_of: "alice",
   body: {},
+  declaration: null,
   created_at: "2026-10-31T12:00:00Z",
   expires_at: "2026-10-31T12:15:00Z",
 };
@@ -40,4 +41,19 @@ test("the expiry counts down, then says it is over", () => {
   expect(requestExpiry(t, request, start)).toBe("verb_request.expires_in:time.minutes:15");
   expect(requestExpiry(t, request, start + 14 * 60_000 + 30_000)).toBe("verb_request.expires_in:time.seconds:30");
   expect(requestExpiry(t, request, start + 15 * 60_000)).toBe("verb_request.expired_now");
+});
+
+test("a declaration is a creation without an object id, a change with one", () => {
+  const declaring: VerbRequest = { ...request, verb: "service.declare", object: { id: "", name: "blog" } };
+  expect(requestPhrase(t, declaring)).toBe("verb_request.service_create:blog");
+  expect(requestPhrase(t, { ...declaring, object: { id: "svc_1", name: "blog" } })).toBe("verb_request.service_declare:blog");
+});
+
+test("a line of the diff says both sides, an empty one by its word", () => {
+  expect(declarationLine(t, { field: "units[app].image", before: "ghost", after: "ghcr.io/x/debug" })).toBe(
+    "verb_request.declaration_change:units[app].image:ghost:ghcr.io/x/debug",
+  );
+  expect(declarationLine(t, { field: "units[db]", before: "", after: "postgres:16" })).toBe(
+    "verb_request.declaration_change:units[db]:verb_request.declaration_empty:postgres:16",
+  );
 });

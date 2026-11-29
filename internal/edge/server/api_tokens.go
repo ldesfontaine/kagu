@@ -39,14 +39,16 @@ type APITokenService interface {
 	SetReach(ctx context.Context, id string, reach apitoken.Reach) (apitoken.Token, error)
 	RecordDenied(ctx context.Context, token apitoken.Token, verbID string)
 	RecordOutOfScope(ctx context.Context, token apitoken.Token, verbID, machineID string, vmid int)
+	RecordProtected(ctx context.Context, token apitoken.Token, verbID, serviceID string)
 }
 
 const (
-	codeAPITokenInvalid        = "api_token.invalid"         // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenRouteForbidden = "api_token.route_forbidden" // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenVerbForbidden  = "api_token.verb_forbidden"  // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenOutOfScope     = "api_token.out_of_scope"    // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenOnly           = "api_token.token_only"      // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenInvalid        = "api_token.invalid"           // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenRouteForbidden = "api_token.route_forbidden"   // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenVerbForbidden  = "api_token.verb_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenOutOfScope     = "api_token.out_of_scope"      // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenProtected      = "api_token.protected_service" // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenOnly           = "api_token.token_only"        // #nosec G101 -- une clé de catalogue, pas un secret.
 	// L'en-tête où mcp-maison dit pour qui il appelle (le sub OIDC). Posé
 	// par lui, indicatif : il n'ouvre aucun droit.
 	onBehalfOfHeader = "X-MCP-Maison-User"
@@ -105,7 +107,7 @@ func apiTokenFrom(ctx context.Context) (apitoken.Token, bool) {
 // admise n'accorde d'autorité ni ne tient un flux, d'où pas d'état
 // d'authentification dans le contexte.
 func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer string, access tokenAccess, next http.HandlerFunc) {
-	if !access.read && access.verb == "" {
+	if !access.read && !access.isVerb() {
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenRouteForbidden)
 		return
 	}
@@ -127,7 +129,7 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 		s.apiInternalError(w, r, err)
 		return
 	}
-	if access.verb != "" && !s.admitVerb(w, r, token, access.verb) {
+	if access.isVerb() && !s.admitVerb(w, r, token, access.verb) {
 		return
 	}
 	ctx := context.WithValue(r.Context(), apiTokenKey{}, token)
@@ -139,12 +141,12 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 // admitVerbRights tient, puis le débit (429 pour un jeton qui va trop vite).
 // Le débit se compte après le droit : un refus ne coûte rien à l'agent, il se
 // voit à l'audit.
-func (s *Server) admitVerb(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID string) bool {
-	if !s.admitVerbRights(w, r, token, verbID) {
+func (s *Server) admitVerb(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
+	if !s.admitVerbRights(w, r, token, offered) {
 		return false
 	}
 	if !s.verbLimit.Allow(token.ID) {
-		s.logger.Warn("api token rate limited", "token_id", token.ID, "verb", verbID)
+		s.logger.Warn("api token rate limited", "token_id", token.ID, "verb", offered.ID)
 		httpx.WriteTooMany(w)
 		return false
 	}
@@ -153,23 +155,24 @@ func (s *Server) admitVerb(w http.ResponseWriter, r *http.Request, token apitoke
 
 // admitVerbRights juge le droit d'un jeton à un verbe, sans débit : une portée
 // read n'écrit jamais (route_forbidden) ; un verbe que le jeton ne porte pas
-// est refusé et journalisé (verb_forbidden) ; la machine visée tient dans sa
-// portée (admitReach). Confirmer une demande le rejoue tel quel.
-func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID string) bool {
+// est refusé et journalisé (verb_forbidden) ; un service qui tient la porte
+// est hors de tout jeton (protected_service, admitDoor) ; la machine visée
+// tient dans sa portée (admitReach). Confirmer une demande le rejoue tel quel.
+func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
 	if token.Scope != apitoken.ScopeWrite {
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenRouteForbidden)
 		return false
 	}
-	if !token.CanDo(verbID) {
+	if !token.CanDo(offered.ID) {
 		// Le contexte de l'audit n'a pas encore son acteur : on le pose ici.
 		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
 		if s.verbDenyLimit.Allow(token.ID) {
-			s.apiTokens.RecordDenied(ctx, token, verbID)
+			s.apiTokens.RecordDenied(ctx, token, offered.ID)
 		}
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenVerbForbidden)
 		return false
 	}
-	return s.admitReach(w, r, token, verbID)
+	return s.admitDoor(w, r, token, offered) && s.admitReach(w, r, token, offered)
 }
 
 // admitReach juge chaque machine qui recevra un ordre, et l'invité que le
@@ -181,13 +184,12 @@ func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token a
 // portée faite de machines et d'invités ne sait pas juger un environnement,
 // un projet ou une suite : refusés à tout jeton limité jusqu'à la portée par
 // environnement (QA-26, T11-03).
-func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID string) bool {
+func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
 	if !token.Reach.IsLimited() {
 		return true
 	}
-	offered, _ := verb.Default.Lookup(verbID)
 	if slices.Contains(targetsBeyondMachineReach, offered.Target) {
-		s.refuseOutOfScope(w, r, token, verbID, "", 0)
+		s.refuseOutOfScope(w, r, token, offered.ID, "", 0)
 		return false
 	}
 	machineIDs, err := s.machinesTargeted(r, offered)
@@ -205,7 +207,7 @@ func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitok
 		return true
 	}
 	// Seul l'invité est refusé : la machine nommée à l'audit est la première.
-	s.refuseOutOfScope(w, r, token, verbID, machineIDs[max(refusedIndex, 0)], vmid)
+	s.refuseOutOfScope(w, r, token, offered.ID, machineIDs[max(refusedIndex, 0)], vmid)
 	return false
 }
 
@@ -274,10 +276,7 @@ func objectOf(r *http.Request, offered verb.Verb) string {
 	if offered.TargetField == "" {
 		return r.PathValue("id")
 	}
-	// Au plus la borne d'un corps d'API, rendus devant le reste du flux : le
-	// handler lit exactement ce que le client a envoyé.
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAPIBody))
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+	raw, err := peekBody(r)
 	if err != nil {
 		return ""
 	}
@@ -295,6 +294,15 @@ func objectOf(r *http.Request, offered verb.Verb) string {
 		return ""
 	}
 	return id
+}
+
+// peekBody lit le corps d'une requête, au plus la borne d'un corps d'API, et
+// le rend devant le reste du flux : le handler lit exactement ce que le
+// client a envoyé.
+func peekBody(r *http.Request) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAPIBody))
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+	return raw, err
 }
 
 // onBehalfOf est la valeur de X-MCP-Maison-User : exactement une, sans
@@ -339,14 +347,15 @@ func (s *Server) shapeVerbReply(verbID string, next http.HandlerFunc) http.Handl
 			return
 		}
 		reply := verbReplyJSON{Verb: verbID, State: "done"}
-		if found, ok := verb.Default.Lookup(verbID); ok {
-			reply.ReverseWith = found.Reverse
-		}
+		found, _ := verb.Default.Lookup(verbID)
+		reply.ReverseWith = found.Reverse
+		// Seul un verbe qui envoie un ordre répond un run : la réponse d'une
+		// déclaration porte aussi un id, celui du service.
 		var run struct {
 			ID    string `json:"id"`
 			State string `json:"state"`
 		}
-		if json.Unmarshal(captured.body.Bytes(), &run) == nil && run.ID != "" {
+		if found.Order != "" && json.Unmarshal(captured.body.Bytes(), &run) == nil && run.ID != "" {
 			reply.RunID, reply.State = &run.ID, run.State
 		}
 		s.writeAPI(w, http.StatusOK, reply)
@@ -395,10 +404,24 @@ type tokenVerbJSON struct {
 	// Level : 1, le verbe s'exécute ; 2, il dépose une demande que
 	// l'opérateur confirme dans l'interface (réponse 202). Confirm le redit,
 	// déduit du niveau.
-	Level   int    `json:"level"`
-	Confirm bool   `json:"confirm"`
+	Level   int  `json:"level"`
+	Confirm bool `json:"confirm"`
+	// Bounded : le niveau 1 ne vaut que pour ce qui se défait ; le reste
+	// dépose une demande (202), selon la requête (service.declare, R-A4-13).
+	Bounded bool   `json:"bounded"`
 	Label   string `json:"label"`
 	Summary string `json:"summary"`
+	// Also : les autres routes du même verbe (service.declare modifie par
+	// PUT sur {id}) ; [] sinon.
+	Also []tokenRouteJSON `json:"also"`
+}
+
+// tokenRouteJSON est une autre route d'un verbe : sa méthode, son chemin et
+// ses segments.
+type tokenRouteJSON struct {
+	Method string   `json:"method"`
+	Path   string   `json:"path"`
+	Params []string `json:"params"`
 }
 
 type tokenVerbsResponse struct {
@@ -468,9 +491,15 @@ func (s *Server) listTokenVerbs(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		method, path, _ := strings.Cut(offered.Route, " ")
+		also := []tokenRouteJSON{}
+		for _, form := range offered.Also {
+			formMethod, formPath, _ := strings.Cut(form.Route, " ")
+			also = append(also, tokenRouteJSON{Method: formMethod, Path: formPath, Params: orEmpty(form.Params)})
+		}
 		verbs = append(verbs, tokenVerbJSON{
 			ID: offered.ID, Method: method, Path: path, Params: orEmpty(offered.Params), Body: orEmpty(offered.Body),
-			Reverse: offered.Reverse, Level: offered.Level, Confirm: offered.AsksConfirmation(), Label: catalog.Get(offered.Label), Summary: catalog.Get(offered.Summary),
+			Reverse: offered.Reverse, Level: offered.Level, Confirm: offered.AsksConfirmation(), Bounded: offered.Bounded,
+			Label: catalog.Get(offered.Label), Summary: catalog.Get(offered.Summary), Also: also,
 		})
 	}
 	s.writeAPI(w, http.StatusOK, tokenVerbsResponse{Scope: string(token.Scope), Verbs: verbs, Reach: tokenReachToJSON(token.Reach)})

@@ -269,10 +269,14 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 
 // Seuls les POST d'action sont des verbes que le jeton exécute. Une
 // suppression n'est un verbe qu'au-dessus du niveau 1 : le jeton ne la fait
-// jamais.
+// jamais. Un verbe borné (service.declare) écrit une déclaration par POST et
+// PUT : ce qui ne se défait pas y passe en demande, requête par requête.
 func TestVerbs_RegistryHoldsOnlyActionPostsOrVerbsToConfirm(t *testing.T) {
 	for _, v := range verb.Default.All() {
 		method, pattern, _ := strings.Cut(v.Route, " ")
+		if v.Bounded {
+			continue
+		}
 		if v.Level > 1 {
 			if method == http.MethodGet {
 				t.Errorf("%s: a read cannot ask for a confirmation", v.ID)

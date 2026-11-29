@@ -100,7 +100,8 @@ func TestAdmitReach_ATargetThatNoMachineCarriesIsRefusedToALimitedToken(t *testi
 		request.SetPathValue("id", "x")
 		recorder := httptest.NewRecorder()
 		token := apitoken.Token{ID: "jeton", Name: "jeton", Scope: apitoken.ScopeWrite, Reach: reach}
-		return server.admitReach(recorder, request, token, "thing."+string(target)), recorder
+		offered, _ := verb.Default.Lookup("thing." + string(target))
+		return server.admitReach(recorder, request, token, offered), recorder
 	}
 	limited := map[string]apitoken.Reach{
 		"machines": {OnlyMachines: true, Machines: []string{remoteID}},

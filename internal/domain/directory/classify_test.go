@@ -1,0 +1,238 @@
+package directory_test
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+)
+
+// declared est un service tel qu'en base : une unité gardée, d'une image du
+// Hub, et un service rangé.
+func declared() directory.ServiceDefinition {
+	return directory.ServiceDefinition{
+		MachineID: remoteID, Name: "blog", Title: "Blog", Nature: directory.NatureApplication,
+		Origin: directory.OriginCompose, ComposeProject: "blog", EnvironmentID: "env_1",
+		Units: []directory.UnitDefinition{{
+			ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataPath: "/var/lib/ghost",
+		}},
+	}
+}
+
+func fieldNames(fields []directory.Field) []string {
+	names := []string{}
+	for _, field := range fields {
+		names = append(names, field.Name)
+	}
+	return names
+}
+
+// La version et l'empreinte d'une image du même dépôt sont sûres, comme une
+// autre écriture du même dépôt : rien d'autre ne change.
+func TestClassify_AVersionOfTheSameRepositoryIsSafe(t *testing.T) {
+	after := declared()
+	after.Units[0].Image = "docker.io/library/ghost"
+	after.Units[0].Version = "5.81"
+	after.Units[0].Digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	safe, redefines := directory.Classify(declared(), after)
+	if len(redefines) != 0 {
+		t.Fatalf("redefines %+v, want none", redefines)
+	}
+	want := []string{"units[app].image", "units[app].version", "units[app].digest"}
+	if !slices.Equal(fieldNames(safe), want) {
+		t.Fatalf("safe %v, want %v", fieldNames(safe), want)
+	}
+	if safe[1].Before != "5.80" || safe[1].After != "5.81" {
+		t.Errorf("version change %+v", safe[1])
+	}
+}
+
+// Un autre dépôt change ce qui s'exécute : l'image, et la version qui va
+// avec, sortent en redefines. Le dépôt se juge par registry.Parse : un même
+// nom sur un autre registre est un autre dépôt.
+func TestClassify_AnotherRepositoryRedefines(t *testing.T) {
+	for label, image := range map[string]string{
+		"another repository": "ghcr.io/x/debug",
+		"another registry":   "ghcr.io/library/ghost",
+		"unreadable":         "Ghost!",
+	} {
+		after := declared()
+		after.Units[0].Image = image
+		after.Units[0].Version = "1"
+		safe, redefines := directory.Classify(declared(), after)
+		if len(safe) != 0 {
+			t.Errorf("%s: safe %+v, want none", label, safe)
+		}
+		if !slices.Equal(fieldNames(redefines), []string{"units[app].image", "units[app].version"}) {
+			t.Errorf("%s: redefines %v", label, fieldNames(redefines))
+		}
+	}
+}
+
+// Une unité binaire n'a pas d'image : une autre version de son binaire
+// change ce qui s'exécute.
+func TestClassify_ABinaryVersionRedefines(t *testing.T) {
+	before := directory.ServiceDefinition{
+		MachineID: remoteID, Name: "relay", Nature: directory.NatureApplication, Origin: directory.OriginBinary,
+		Units: []directory.UnitDefinition{{ID: "unit_1", Name: "relay", SystemdUnit: "relay.service", Version: "1.0"}},
+	}
+	after := before
+	after.Units = []directory.UnitDefinition{before.Units[0]}
+	after.Units[0].Version = "1.1"
+	safe, redefines := directory.Classify(before, after)
+	if len(safe) != 0 || !slices.Equal(fieldNames(redefines), []string{"units[relay].version"}) {
+		t.Fatalf("safe %v, redefines %v", fieldNames(safe), fieldNames(redefines))
+	}
+}
+
+// Une unité ajoutée, retirée ou déplacée change ce que le service exécute.
+// L'unité s'apparie par son identifiant, pas par son nom.
+func TestClassify_UnitsAddedRemovedOrMovedRedefine(t *testing.T) {
+	second := directory.UnitDefinition{ID: "unit_2", Name: "db", Image: "postgres", Version: "16"}
+	twoUnits := declared()
+	twoUnits.Units = append(twoUnits.Units, second)
+
+	added := declared()
+	added.Units = append(added.Units, directory.UnitDefinition{Name: "db", Image: "postgres", Version: "16"})
+	reordered := declared()
+	reordered.Units = []directory.UnitDefinition{second, declared().Units[0]}
+	replaced := declared()
+	replaced.Units[0].ID = ""
+
+	cases := map[string]struct {
+		before, after directory.ServiceDefinition
+		want          []string
+	}{
+		"added":           {declared(), added, []string{"units[db]"}},
+		"removed":         {twoUnits, declared(), []string{"units[db]"}},
+		"moved":           {twoUnits, reordered, []string{"units"}},
+		"same name, new":  {declared(), replaced, []string{"units[app]", "units[app]"}},
+		"unknown id kept": {declared(), withUnitID(declared(), "unit_9"), []string{"units[app]", "units[app]"}},
+	}
+	for label, c := range cases {
+		safe, redefines := directory.Classify(c.before, c.after)
+		if len(safe) != 0 || !slices.Equal(fieldNames(redefines), c.want) {
+			t.Errorf("%s: safe %v, redefines %v, want %v", label, fieldNames(safe), fieldNames(redefines), c.want)
+		}
+	}
+}
+
+func withUnitID(definition directory.ServiceDefinition, id string) directory.ServiceDefinition {
+	definition.Units[0].ID = id
+	return definition
+}
+
+// Une création se classe contre une déclaration vide : rien n'y est sûr.
+func TestClassify_ACreationIsAllRedefines(t *testing.T) {
+	safe, redefines := directory.Classify(directory.ServiceDefinition{}, declared())
+	if len(safe) != 0 {
+		t.Fatalf("safe %+v, want none", safe)
+	}
+	if !slices.Contains(fieldNames(redefines), "units[app]") || !slices.Contains(fieldNames(redefines), "name") {
+		t.Fatalf("redefines %v", fieldNames(redefines))
+	}
+}
+
+// Les fournitures se comparent comme un ensemble : seul l'ordre ne compte
+// pas, une valeur inconnue se voit.
+func TestClassify_ProvidesAreASet(t *testing.T) {
+	before := declared()
+	before.Nature, before.Provides = directory.NatureInfra, []directory.Capability{directory.CapabilityTLS, directory.CapabilityBackupTarget}
+	after := before
+	after.Provides = []directory.Capability{directory.CapabilityBackupTarget, directory.CapabilityTLS}
+	if safe, redefines := directory.Classify(before, after); len(safe)+len(redefines) != 0 {
+		t.Fatalf("same set: safe %v, redefines %v", safe, redefines)
+	}
+	after.Provides = append(after.Provides, "inconnue")
+	if _, redefines := directory.Classify(before, after); !slices.Equal(fieldNames(redefines), []string{"provides"}) {
+		t.Fatalf("unknown capability: %v", fieldNames(redefines))
+	}
+}
+
+// La liste est blanche : chaque champ de ServiceDefinition et
+// d'UnitDefinition, changé seul, sort en redefines, sauf la version et
+// l'empreinte. Un champ ajouté à l'une des deux sans être lu par Classify
+// fait rougir ce test ; Kind se déduit de l'origine (Complete), il bouge avec
+// elle.
+func TestClassify_EveryFieldIsJudged(t *testing.T) {
+	safeUnitFields := []string{"Version", "Digest"}
+	derivedUnitFields := []string{"Kind"}
+	serviceType := reflect.TypeFor[directory.ServiceDefinition]()
+	for index := range serviceType.NumField() {
+		field := serviceType.Field(index)
+		if field.Name == "Units" {
+			continue
+		}
+		after := declared()
+		changeField(t, reflect.ValueOf(&after).Elem().Field(index), field.Name)
+		safe, redefines := directory.Classify(declared(), after)
+		if len(safe) != 0 || len(redefines) == 0 {
+			t.Errorf("ServiceDefinition.%s: safe %v, redefines %v, want redefines only", field.Name, fieldNames(safe), fieldNames(redefines))
+		}
+	}
+	unitType := reflect.TypeFor[directory.UnitDefinition]()
+	for index := range unitType.NumField() {
+		field := unitType.Field(index)
+		if slices.Contains(derivedUnitFields, field.Name) {
+			continue
+		}
+		after := declared()
+		changeField(t, reflect.ValueOf(&after.Units[0]).Elem().Field(index), field.Name)
+		safe, redefines := directory.Classify(declared(), after)
+		if slices.Contains(safeUnitFields, field.Name) {
+			if len(safe) != 1 || len(redefines) != 0 {
+				t.Errorf("UnitDefinition.%s: safe %v, redefines %v, want safe only", field.Name, fieldNames(safe), fieldNames(redefines))
+			}
+			continue
+		}
+		if len(safe) != 0 || len(redefines) == 0 {
+			t.Errorf("UnitDefinition.%s: safe %v, redefines %v, want redefines only", field.Name, fieldNames(safe), fieldNames(redefines))
+		}
+	}
+}
+
+// changeField donne au champ une autre valeur, de sa sorte : une chaîne
+// rallongée, une liste qui gagne un élément. Une autre sorte arrête le test,
+// qui doit apprendre à la changer.
+func changeField(t *testing.T, value reflect.Value, name string) {
+	t.Helper()
+	switch {
+	case value.Kind() == reflect.String:
+		value.SetString(value.String() + "x")
+	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.String:
+		value.Set(reflect.Append(value, reflect.ValueOf("x").Convert(value.Type().Elem())))
+	default:
+		t.Fatalf("%s: no way to change a %s", name, value.Type())
+	}
+}
+
+// R-A4-14 : un service tient la porte s'il est rangé dans « socle », ou s'il
+// fournit le proxy ou le SSO, où qu'il soit rangé. Un environnement d'un
+// autre projet, ou aucun, ne la tient pas.
+func TestHoldsTheDoor_SocleOrProxyOrSSO(t *testing.T) {
+	projects := []directory.Project{
+		{Name: "blog", Environments: []directory.Environment{{ID: "env_blog"}}},
+		{Name: directory.BaseProjectName, Environments: []directory.Environment{{ID: "env_socle"}, {ID: "env_socle_test"}}},
+	}
+	cases := map[string]struct {
+		environment string
+		provides    []directory.Capability
+		holds       bool
+	}{
+		"in socle":              {"env_socle", nil, true},
+		"in another socle env":  {"env_socle_test", nil, true},
+		"proxy, elsewhere":      {"env_blog", []directory.Capability{directory.CapabilityProxy}, true},
+		"sso, unplaced":         {"", []directory.Capability{" sso "}, true},
+		"tls only":              {"env_blog", []directory.Capability{directory.CapabilityTLS}, false},
+		"application elsewhere": {"env_blog", nil, false},
+		"unplaced":              {"", nil, false},
+	}
+	for label, c := range cases {
+		definition := declared()
+		definition.EnvironmentID, definition.Provides = c.environment, c.provides
+		if got := definition.HoldsTheDoor(projects); got != c.holds {
+			t.Errorf("%s: holds the door %v, want %v", label, got, c.holds)
+		}
+	}
+}

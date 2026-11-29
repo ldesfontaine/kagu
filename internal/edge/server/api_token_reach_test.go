@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
@@ -23,18 +24,19 @@ const (
 	reachB = dockerVMID
 )
 
-// reachBench ajoute à l'hôte Proxmox une sonde et une tâche par machine : un
-// verbe de sonde ou de tâche se juge sur la machine de l'objet, pas sur un
-// segment du chemin.
+// reachBench ajoute à l'hôte Proxmox une sonde, une tâche et un service par
+// machine : un verbe de sonde, de tâche ou de service se juge sur la machine
+// de l'objet, pas sur un segment du chemin.
 type reachBench struct {
 	*testServer
-	probes map[string]string
-	jobs   map[string]string
+	probes   map[string]string
+	jobs     map[string]string
+	services map[string]string
 }
 
 func newReachBench(t *testing.T) reachBench {
 	t.Helper()
-	bench := reachBench{testServer: proxmoxTokenBench(t), probes: map[string]string{}, jobs: map[string]string{}}
+	bench := reachBench{testServer: proxmoxTokenBench(t), probes: map[string]string{}, jobs: map[string]string{}, services: map[string]string{}}
 	for _, machineID := range []string{reachA, reachB} {
 		bench.probes[machineID] = bench.createProbeVia(t, probeRequest{Name: "sonde " + machineID, Kind: "http", Target: "https://a.fr/", MachineID: machineID}).ID
 		job, err := bench.heartbeats.Create(context.Background(), heartbeat.Definition{Name: "tâche " + machineID, MachineID: machineID, Interval: 5 * time.Minute, Grace: time.Minute})
@@ -42,6 +44,14 @@ func newReachBench(t *testing.T) reachBench {
 			t.Fatal(err)
 		}
 		bench.jobs[machineID] = job.ID
+		service, err := bench.directory.CreateService(context.Background(), directory.ServiceDefinition{
+			MachineID: machineID, Name: "svc-" + machineID[:4], Nature: directory.NatureApplication, Origin: directory.OriginContainer,
+			Units: []directory.UnitDefinition{{Name: "app", Image: "ghost", ContainerName: "ghost-" + machineID[:4]}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bench.services[machineID] = service.ID
 	}
 	return bench
 }
@@ -64,9 +74,15 @@ var reachGuests = map[string]int{
 
 // request compose la requête d'un verbe contre une machine, et le corps que
 // la route attend. Un verbe absent d'ici fait échouer le test de couverture.
+// Un verbe à plusieurs routes se juge ici par celle qui vise {id} : une
+// création sans objet (service.declare en POST) est refusée à tout jeton
+// limité (TestAdmitReach_ATargetThatNoMachineCarriesIsRefusedToALimitedToken).
 func (b reachBench) request(t *testing.T, verbID, machineID string) (method, path, body string) {
 	t.Helper()
-	found, ok := verb.Default.Lookup(verbID)
+	found, ok := verb.Default.ByParams(verbID, []string{"id"})
+	if !ok {
+		found, ok = verb.Default.Lookup(verbID)
+	}
 	if !ok {
 		t.Fatalf("verb %s is not registered", verbID)
 	}
@@ -77,6 +93,8 @@ func (b reachBench) request(t *testing.T, verbID, machineID string) (method, pat
 		id = b.probes[machineID]
 	case verb.TargetJob:
 		id = b.jobs[machineID]
+	case verb.TargetService:
+		id = b.services[machineID]
 	}
 	path = strings.ReplaceAll(pattern, "{id}", id)
 	if found.TargetsGuest() {

@@ -6165,6 +6165,7 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `proxmox.vm.snapshot` | `POST /api/machines/{id}/proxmox/guests/{vmid}/actions/snapshot` | 1 | `proxmox.vm.snapshot_delete` | `proxmox.vm.snapshot` | `machine.proxmox_guest` |
 | `proxmox.vm.snapshot_delete` | `POST /api/machines/{id}/proxmox/guests/{vmid}/actions/snapshot-delete` (corps `{"snapshot":"kg-…"}`) | 2 | aucun : **à confirmation** | `proxmox.vm.snapshot_delete` | `machine.proxmox_guest` |
 | `machine.delete` | `DELETE /api/machines/{id}` | 2 | aucun : **à confirmation** | — | `machine.delete` |
+| `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
 | `restic.backup.run` | `POST /api/machines/{id}/restic-backups/{backup}/actions/run` | 1 | lui-même (sans purge) | `restic.backup` | `restic_backup.run` |
 | `restic.backup.verify` | `POST /api/machines/{id}/restic-backups/{backup}/actions/verify` | 1 | lui-même | `restic.verify` | `restic_backup.verify` |
 | `restic.backup.browse` | `POST /api/machines/{id}/restic-backups/{backup}/actions/browse` | 1 | lui-même | `restic.browse` | `restic_backup.browse` |
@@ -6277,6 +6278,8 @@ de verbes écrite en dur :
 | `body` | Les champs JSON attendus (`["snapshot"]` pour `proxmox.vm.snapshot_delete`, `[]` sinon) |
 | `reverse` | Le verbe qui défait celui-ci ; vide pour un verbe à confirmation |
 | `confirm` | `true` : le verbe ne s'exécute pas, il dépose une demande (`202`) que l'opérateur confirme |
+| `bounded` | `true` : le niveau 1 ne vaut que pour ce qui se défait, le reste dépose une demande (`202`) selon la requête (« Une déclaration par jeton ») |
+| `also` | Les autres routes du verbe, `[{method, path, params}]` (`service.declare` modifie par `PUT` sur `{id}`) ; `[]` sinon |
 | `label`, `summary` | Les textes du catalogue ; la phrase dit ce que le verbe fait et ce qu'il ne fait jamais |
 
 `params` et `body` sont des champs du verbe dans le registre, pas du texte
@@ -6394,6 +6397,75 @@ vide comprise : celles-là).
   rien ; mais « Toutes les machines » reste le choix par défaut, par
   compatibilité avec les jetons d'avant.
 
+### Une déclaration par jeton
+
+`service.declare` est le premier verbe **borné** (`Verb.Bounded`, R-A4-13,
+R-C1-12, R-GESTE-5) et le premier à deux routes (`Verb.Also` : une `Form`
+par route de plus, avec ses segments, sa cible et son action d'audit ;
+`ByRoute` rend le verbe vu par sa route, `ByParams` retrouve celle d'une
+demande par ses segments, deux routes d'un verbe n'ont jamais les mêmes,
+`ErrFormsAmbiguous`). Le registre l'inscrit au niveau 1 ; le serveur
+(`boundedVerb`, `internal/edge/server/api_token_declare.go`) juge chaque
+requête d'un jeton :
+
+| Requête du jeton | Réponse | L'annuaire |
+| --- | --- | --- |
+| Une création (`POST`) | `202` et une demande | Inchangé |
+| Une modification dont une différence au moins change ce que le service exécute | `202` et une demande | Inchangé |
+| Une modification qui ne change que la version ou l'empreinte d'une image du même dépôt (ou l'écriture du même dépôt, `nginx` / `docker.io/library/nginx`) | `200`, réponse d'un verbe, `reverse_with: service.declare` | Écrit |
+| Un corps illisible (champ inconnu, pas du JSON) | `400 bad_json` | Inchangé |
+| Un service inconnu | `404` | Inchangé |
+| Une déclaration que l'écriture refuserait (`directory.CheckDeclaration`) | Le refus de l'annuaire (`422 directory.*`), aucune demande | Inchangé |
+
+**Le classement** est `directory.Classify(before, after)`
+(`internal/domain/directory/classify.go`), en **liste blanche** : `safe` =
+version, empreinte et écriture d'une image dont le registre et le dépôt ne
+changent pas, jugés par `registry.Parse` ; `redefines` = tout le reste
+(dépôt, unité ajoutée, retirée ou déplacée, ports, dossier de données,
+conteneur, unité systemd, politique de mise à jour, origine, projet Compose,
+nature, catégorie, titre, adresse publique, fournitures, machine,
+environnement). Une unité binaire n'a pas d'image : sa version est de la
+seconde sorte. Les unités s'apparient par identifiant. Les noms de
+variables et les liens, sûrs eux aussi, n'ont pas encore de champ dans la
+déclaration (D1, T05-17). `TestClassify_EveryFieldIsJudged` change un à un
+chaque champ de `ServiceDefinition` et d'`UnitDefinition` : un champ ajouté
+sans être classé le fait rougir. **Aucun réglage de jeton ne lève la borne** :
+le jeton n'a aucun champ qui la touche.
+
+**Le socle hors de portée** (R-A4-14, R-GESTE-6). Avant le niveau, après la
+portée, `admitDoor` refuse `403 api_token.protected_service` tout verbe de
+jeton qui touche un service qui **tient la porte**
+(`ServiceDefinition.HoldsTheDoor` : rangé dans un environnement du projet
+« socle », ou qui fournit `proxy` ou `sso`, où qu'il soit rangé) : le service
+visé par la cible `service`, tel qu'il est en base, et, pour
+`service.declare`, le service tel que le corps le déclarerait (création dans
+le socle, déplacement vers lui, fourniture ajoutée). Jugé à chaque requête et
+au rejeu d'une confirmation (une demande sur un service rangé depuis dans le
+socle devient caduque), quelle que soit la portée en base. Audit
+`api_token.deny`, `reason: protected_service`, `service`. Le refus d'un
+environnement de socle **à la création d'un jeton**
+(`api_token.socle_out_of_reach`) attend la portée par environnement
+(T11-03, QA-26).
+
+**La demande** garde le corps tel que le jeton l'a envoyé, et son objet :
+le service (modification) ou le nom déclaré, sans identifiant (création).
+`GET /api/verb-requests` porte pour elle `declaration: {redefines, safe}`,
+chaque champ `{field, before, after}` (valeurs nettoyées par
+`untrusted.Strip` et bornées à 2 048 octets) : le classement est refait à la
+lecture contre la déclaration en base, c'est-à-dire contre ce que la
+confirmation remplacera ; `null` pour un autre verbe. La carte ouvre
+`ConfirmGesture` en mode `request` : en tête et en rouge, ce qui change ce
+que le service exécute ; puis le reste. À la confirmation, rejouée sous le
+jeton, l'audit `service.update` (ou `service.create`) porte `fields`, la
+liste des champs changés, ceux de la seconde sorte d'abord ; l'opérateur qui
+déclare lui-même a la même ligne.
+
+**Coût** : le titre, la catégorie ou l'adresse publique passent eux aussi
+par une demande, parce que la liste est blanche ; un agent IA qui ne fait
+que retoucher un titre attend l'opérateur. Le classement relu à la lecture
+peut différer de celui de l'aller si la déclaration a bougé entre-temps :
+c'est le diff de ce qui sera fait qui est montré.
+
 ### Les verbes à confirmation
 
 Un geste qui ne se défait pas (supprimer une machine, un instantané) est
@@ -6412,12 +6484,12 @@ l'inverse comme garde-fou.
 | La même demande deux fois | Le même jeton qui redemande la même chose pendant qu'elle attend retrouve la même demande : pas de doublon, pas de second événement d'audit |
 | Le plafond | 10 demandes en attente par jeton (`409 verb_request.too_many`) : un agent qui boucle ne noie pas l'écran |
 | L'échéance | 15 minutes (`verbrequest.TTL`). Le passage de fond (`Watch`, toutes les minutes) échoit les demandes ; toute lecture ou décision échoit d'abord celles dont le délai est passé, la boucle n'est pas la seule garde. Une demande échue ne se confirme plus (`409 verb_request.expired`) ; terminée, la ligne est purgée après 30 jours |
-| La lecture | `GET /api/verb-requests` rend les demandes en attente, les plus anciennes d'abord : `{id, verb, object: {id, name}, token_name, on_behalf_of, body, created_at, expires_at}`. Le nom de l'objet est celui de l'instant de la demande ; `body` est le corps gardé, tel que la confirmation le rejouera (`{}` s'il est vide), pour que l'opérateur voie ce qu'il confirme |
+| La lecture | `GET /api/verb-requests` rend les demandes en attente, les plus anciennes d'abord : `{id, verb, object: {id, name}, token_name, on_behalf_of, body, declaration, created_at, expires_at}` (`declaration` : le diff d'un `service.declare`, `null` sinon). Le nom de l'objet est celui de l'instant de la demande ; `body` est le corps gardé, tel que la confirmation le rejouera (`{}` s'il est vide), pour que l'opérateur voie ce qu'il confirme |
 | La confirmation | `POST /api/verb-requests/{id}/actions/confirm`, **par l'opérateur seulement** : un jeton, même celui qui a déposé la demande, reçoit `403 api_token.route_forbidden`, comme pour la lecture et le refus. La demande passe à `confirmed` d'un seul geste (deux confirmations simultanées : une gagne, l'autre reçoit `409 verb_request.already_decided`), puis la route d'opérateur du verbe est **rejouée sous le jeton qui a déposé la demande** (voir « Un jeton qui ne tient plus ») avec les paramètres et le corps gardés : même handler, même code, même réponse que le bouton. Si le geste échoue (409 avec son plan, 404), l'opérateur reçoit cet échec ; la demande reste `confirmed` et ne se rejoue pas, un nouvel appel du jeton en dépose une neuve |
 | Un jeton qui ne tient plus | Avant de confirmer, le jeton est relu par `verb_requests.token_id` et la garde de l'aller est repassée (`admitVerbRights` : portée d'écriture, verbe porté, portée machine et invité par `admitReach` ; le débit n'est pas rejugé, c'est la personne qui confirme). Jeton échu, portée rétrécie ou verbe retiré du jeton : la demande est close `lapsed` (« caduque »), `409 verb_request.lapsed`, audit `verb.lapse` (acteur de l'opérateur), rien n'est rejoué. Un jeton révoqué emporte sa demande (cascade) : `404`. Le rejeu porte le jeton dans son contexte, l'acteur reste l'opérateur : les champs que seule la personne peut envoyer se jugent dans les handlers par `apiTokenFrom`. **Coût** : un refus de portée au rejeu s'écrit aussi comme un refus de verbe (`api_token.deny`) et compte dans la limite de trace du jeton |
 | Un verbe retiré depuis le dépôt | Le verbe n'est plus au registre (par exemple `restic.backup.create`, retiré par le ticket #374) : la confirmation **refuse** la demande (`409 verb_request.verb_removed`, « Ce geste n'existe plus »), la rejette (audit `verb.reject`) et ne rejoue rien. La demande n'attend pas l'échéance |
 | Le refus | `POST /api/verb-requests/{id}/actions/reject` : rien n'est exécuté, la demande passe à `rejected` |
-| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre la même fenêtre que le geste d'écran (`DeleteMachineDialog`), avec le choix de l'historique **fixé** par le corps de la demande : l'opérateur le lit, ne le change pas, et sans historique tape le nom de la machine, « Refuser » écrit le refus |
+| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre, pour une suppression de machine, la même fenêtre que le geste d'écran (`DeleteMachineDialog`), avec le choix de l'historique **fixé** par le corps de la demande : l'opérateur le lit, ne le change pas, et sans historique tape le nom de la machine ; pour un `service.declare`, `ConfirmGesture` en mode `request`, avec le diff (« Une déclaration par jeton »). « Refuser » écrit le refus |
 | Les états | `awaiting_confirmation`, `confirmed`, `rejected`, `expired` (`verbrequest.States()`, contrainte `CHECK` de la migration) |
 | Révoquer le jeton | Emporte ses demandes (`ON DELETE CASCADE`) : un jeton volé puis révoqué ne laisse rien à confirmer |
 
@@ -7647,7 +7719,7 @@ l'acteur de l'apply et avec son `apply_id`.
 | Retirer une machine (sans historique) | `machine.delete` | La machine | `hostname`, `address` |
 | Déclarer, retirer l'hôte Proxmox d'une machine | `machine.proxmox_set`, `machine.proxmox_unset` | La machine qui porte l'hôte | `token_id` (ses quatre premiers caractères), `host` (l'hôte et le port, sans le schéma ni le chemin), `pinned` (`yes` ou `no`) ; au retrait, rien. **Ni l'adresse complète ni le secret** |
 | Projet | `project.create`, `.update`, `.delete` | Le projet | `title` |
-| Service déclaré | `service.create`, `.update`, `.delete`, `.review` | Le service | `machine_id`, `nature`, `origin`, `units` |
+| Service déclaré | `service.create`, `.update`, `.delete`, `.review` | Le service | `machine_id`, `nature`, `origin`, `units` ; pour `.create` et `.update` d'une déclaration, `fields` (les champs changés, `directory.Classify`) |
 | Politique d'une unité | `unit.update_policy` | L'unité, nommée `service/unité` | `service_id`, `policy` |
 | Clé ignorée, puis plus | `ignored_key.create`, `.delete` | `machine/sorte/valeur` | `machine_id`, `kind` |
 | Sonde | `probe.create`, `.update`, `.delete`, `.pause`, `.resume` | La sonde | `kind`, `target` **masquée**, `machine_id`, `service_id` |

@@ -280,3 +280,14 @@ func (s *Service) RecordOutOfScope(ctx context.Context, token Token, verbID, mac
 		Action: audit.APITokenDeny, ObjectID: token.ID, ObjectName: token.Name, Details: details,
 	})
 }
+
+// RecordProtected journalise un jeton qui a visé un service tenant la porte
+// (R-A4-14) : du projet « socle », ou qui fournit le proxy ou le SSO.
+// serviceID est vide pour une déclaration qui le deviendrait.
+func (s *Service) RecordProtected(ctx context.Context, token Token, verbID, serviceID string) {
+	s.logger.Warn("api token on a protected service", "token_id", token.ID, "verb", verbID, "service_id", serviceID)
+	s.auditor.Record(ctx, audit.Event{
+		Action: audit.APITokenDeny, ObjectID: token.ID, ObjectName: token.Name,
+		Details: audit.Details{"verb": verbID, "reason": "protected_service", "service": serviceID},
+	})
+}

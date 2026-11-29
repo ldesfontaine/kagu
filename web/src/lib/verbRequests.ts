@@ -1,6 +1,10 @@
-import type { VerbRequest } from "../api/verbRequests";
+import type { DeclarationField, VerbRequest } from "../api/verbRequests";
 import type { Translate } from "../i18n/context";
 import { formatRemaining } from "./time";
+
+// Le verbe qui déclare un service : sa demande ouvre la confirmation avec le
+// diff, pas celle d'une machine.
+export const declareService = "service.declare";
 
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît
@@ -9,6 +13,9 @@ import { formatRemaining } from "./time";
 export function requestPhrase(t: Translate, request: VerbRequest): string {
   if (request.verb === "machine.delete") {
     return t(requestKeepsHistory(request) ? "verb_request.machine_archive" : "verb_request.machine_delete", request.object.name);
+  }
+  if (request.verb === declareService) {
+    return t(request.object.id === "" ? "verb_request.service_create" : "verb_request.service_declare", request.object.name);
   }
   return `${request.verb} : ${request.object.name}`;
 }
@@ -35,4 +42,11 @@ export function requestExpiry(t: Translate, request: VerbRequest, now: number): 
     return t("verb_request.expired_now");
   }
   return t("verb_request.expires_in", formatRemaining(t, remaining));
+}
+
+// Une ligne du diff d'une déclaration : le champ, sa valeur d'avant et celle
+// d'après ; un côté vide se dit.
+export function declarationLine(t: Translate, change: DeclarationField): string {
+  const shown = (value: string) => (value === "" ? t("verb_request.declaration_empty") : value);
+  return t("verb_request.declaration_change", change.field, shown(change.before), shown(change.after));
 }

@@ -1,12 +1,13 @@
 import { useState } from "react";
 
-import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type VerbRequest } from "../api/verbRequests";
+import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type Declaration, type DeclarationField, type VerbRequest } from "../api/verbRequests";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
-import { requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "../lib/verbRequests";
+import { declarationLine, declareService, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "../lib/verbRequests";
 import { Button } from "./Button";
-import { Card, CardBody, CardHeader } from "./Card";
+import { Card, CardBody, CardHeader, Note } from "./Card";
+import { ConfirmGesture } from "./ConfirmGesture";
 import { DeleteMachineDialog } from "./DeleteMachineDialog";
 import { Failure } from "./Failure";
 import "./VerbRequestsCard.scss";
@@ -59,15 +60,75 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
           {t("verb_request.reject")}
         </Button>
       </span>
-      {confirming && (
-        <DeleteMachineDialog
-          machine={request.object}
-          fixedKeepHistory={requestKeepsHistory(request)}
-          perform={() => confirmVerbRequest(request.id)}
-          onDone={() => setConfirming(false)}
-          onClose={() => setConfirming(false)}
-        />
-      )}
+      {confirming && <ConfirmRequest request={request} onClose={() => setConfirming(false)} />}
     </li>
+  );
+}
+
+// La confirmation d'une demande : une déclaration montre son diff dans la
+// fenêtre commune (mode « request ») ; une suppression de machine garde la
+// sienne, qui dit ce qui part.
+function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
+  const t = useT();
+  if (request.verb === declareService) {
+    return (
+      <ConfirmGesture
+        confirm={{ mode: "request" }}
+        title={t("verb_request.declaration_title")}
+        question={`${requestPhrase(t, request)}. ${t("verb_request.declaration_question")}`}
+        confirmLabel={t("verb_request.declaration_confirm")}
+        perform={() => confirmVerbRequest(request.id)}
+        onDone={onClose}
+        onClose={onClose}
+      >
+        <DeclarationDiff declaration={request.declaration} />
+      </ConfirmGesture>
+    );
+  }
+  return (
+    <DeleteMachineDialog
+      machine={request.object}
+      fixedKeepHistory={requestKeepsHistory(request)}
+      perform={() => confirmVerbRequest(request.id)}
+      onDone={onClose}
+      onClose={onClose}
+    />
+  );
+}
+
+// Le diff d'une déclaration, tel que le serveur l'a classé : en tête et en
+// rouge, ce qui change ce que le service exécute ; puis le reste. Les valeurs
+// viennent du jeton : elles s'affichent en texte brut.
+function DeclarationDiff({ declaration }: { declaration: Declaration | null }) {
+  const t = useT();
+  if (declaration === null) {
+    return <Note tone="danger">{t("verb_request.declaration_unread")}</Note>;
+  }
+  return (
+    <>
+      {declaration.redefines.length > 0 && (
+        <Note tone="danger">
+          <b>{t("verb_request.declaration_redefines")}</b>
+          <DeclarationLines fields={declaration.redefines} />
+        </Note>
+      )}
+      {declaration.safe.length > 0 && (
+        <Note tone="neutral">
+          <b>{t("verb_request.declaration_safe")}</b>
+          <DeclarationLines fields={declaration.safe} />
+        </Note>
+      )}
+    </>
+  );
+}
+
+function DeclarationLines({ fields }: { fields: DeclarationField[] }) {
+  const t = useT();
+  return (
+    <ul className="verb-request-diff">
+      {fields.map((field, index) => (
+        <li key={`${field.field}-${index}`}>{declarationLine(t, field)}</li>
+      ))}
+    </ul>
   );
 }

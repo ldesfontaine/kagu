@@ -1,7 +1,9 @@
 package directory
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -22,6 +24,20 @@ func serviceEvent(action audit.Action, written Service) audit.Event {
 			"units":      strconv.Itoa(len(written.Units)),
 		},
 	}
+}
+
+// declarationEvent est serviceEvent d'une déclaration écrite, avec les champs
+// qu'elle change (R-A4-13) : ce qui change ce que le service exécute d'abord,
+// puis le reste. Une création les a tous.
+func declarationEvent(action audit.Action, written Service, before ServiceDefinition) audit.Event {
+	event := serviceEvent(action, written)
+	safe, redefines := Classify(before, written.Definition())
+	names := make([]string, 0, len(safe)+len(redefines))
+	for _, field := range slices.Concat(redefines, safe) {
+		names = append(names, field.Name)
+	}
+	event.Details["fields"] = strings.Join(names, ",")
+	return event
 }
 
 func projectEvent(action audit.Action, written Project) audit.Event {
