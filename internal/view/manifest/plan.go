@@ -136,7 +136,11 @@ type Plan struct {
 	// Unmanaged liste ce que la base garde sans que le fichier le nomme, quand
 	// --prune n'est pas demandé.
 	Unmanaged []Ref
-	Problems  []Problem
+	// Settled liste les services qu'un fichier de version 1 laisse où la
+	// migration des environnements les a mis : déjà tranchés, ils ne
+	// bougent pas.
+	Settled  []Ref
+	Problems []Problem
 	// Hash identifie ce que l'écriture ferait : l'application le compare à
 	// celui que l'opérateur a confirmé.
 	Hash string

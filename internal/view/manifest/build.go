@@ -27,6 +27,10 @@ type Current struct {
 	// Deployed dit les services déployés, par identifiant : aucun ne se
 	// laisse sans environnement (R-C1-2).
 	Deployed map[string]bool
+	// Choices sont les choix laissés par la migration des environnements,
+	// par identifiant de service : un fichier de version 1 cite ses anciens
+	// projets.
+	Choices map[string]directory.PlacementChoice
 	// InterfaceURL est l'adresse de l'interface (public_url) : aucun service
 	// n'en prend le nom (R-ADR-8). Vide quand elle n'est pas réglée.
 	InterfaceURL string
@@ -95,6 +99,7 @@ type builder struct {
 	problems  []Problem
 	unchanged int
 	unmanaged []Ref
+	settled   []Ref
 
 	// machineIDs donne l'identifiant d'une machine par son nom.
 	machineIDs map[string]string
@@ -261,16 +266,23 @@ func (b *builder) finish() Plan {
 	for _, step := range plan.steps {
 		plan.Changes = append(plan.Changes, step.change)
 	}
-	slices.SortFunc(b.unmanaged, func(a, c Ref) int {
-		return cmp.Or(cmp.Compare(kindRank(a.Kind), kindRank(c.Kind)), cmp.Compare(a.Name, c.Name), cmp.Compare(a.ID, c.ID))
-	})
-	plan.Unmanaged = b.unmanaged
-	if plan.Unmanaged == nil {
-		plan.Unmanaged = []Ref{}
-	}
+	plan.Unmanaged = sortedRefs(b.unmanaged)
+	plan.Settled = sortedRefs(b.settled)
 	plan.Warnings = b.warnings(plan.steps)
 	plan.Hash = hashChanges(plan.Prune, plan.Changes, plan.Warnings)
 	return plan
+}
+
+// sortedRefs range des objets par genre, nom puis identifiant ; jamais nul.
+func sortedRefs(refs []Ref) []Ref {
+	sorted := slices.Clone(refs)
+	slices.SortFunc(sorted, func(a, c Ref) int {
+		return cmp.Or(cmp.Compare(kindRank(a.Kind), kindRank(c.Kind)), cmp.Compare(a.Name, c.Name), cmp.Compare(a.ID, c.ID))
+	})
+	if sorted == nil {
+		sorted = []Ref{}
+	}
+	return sorted
 }
 
 func boolRank(value bool) int {

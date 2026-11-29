@@ -61,6 +61,7 @@ type planView struct {
 		Delete    int `json:"delete"`
 		Unchanged int `json:"unchanged"`
 		Unmanaged int `json:"unmanaged"`
+		Settled   int `json:"settled"`
 	} `json:"summary"`
 	Warnings []warningView `json:"warnings"`
 	Changes  []changeView  `json:"changes"`
@@ -448,6 +449,9 @@ func (r *applyRun) show(plan planView) {
 	footer := "  = " + countedWord(code, plan.Summary.Unchanged, "inchangé", "inchangés")
 	if plan.Summary.Unmanaged > 0 {
 		footer += " · " + countedWord(code, plan.Summary.Unmanaged, "hors fichier, gardé", "hors fichier, gardés") + " (-prune pour les supprimer)"
+	}
+	if plan.Summary.Settled > 0 {
+		footer += " · " + catalog.Counted("manifest.settled", plan.Summary.Settled)
 	}
 	fmt.Fprintln(r.out, footer)
 }

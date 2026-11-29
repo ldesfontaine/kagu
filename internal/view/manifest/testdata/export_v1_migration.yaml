@@ -1,0 +1,79 @@
+# Annuaire exporté.
+# Les identifiants rattachent chaque entrée à son objet : gardez-les.
+version: 1
+machines:
+  - name: app-1
+  - name: kagu
+projects:
+  - id: prj_00000000000000a1
+    name: blog
+    title: Blog
+  - id: prj_00000000000000a2
+    name: docs
+  - id: prj_00000000000000a3
+    name: outils
+services:
+  - id: svc_00000000000000b4
+    machine: app-1
+    name: cron
+    nature: application
+    origin: container
+    projects: [docs, outils]
+    units:
+      - name: cron
+        image: docker.io/library/busybox
+        version: "1.37"
+        container_name: cron
+        updates: watch
+  - id: svc_00000000000000b1
+    machine: app-1
+    name: ghost
+    title: Le blog
+    nature: application
+    origin: container
+    projects: [blog]
+    units:
+      - name: ghost
+        image: docker.io/library/ghost
+        version: "5.96"
+        container_name: ghost
+        updates: watch
+  - id: svc_00000000000000b3
+    machine: app-1
+    name: proxy
+    nature: infra
+    origin: container
+    provides: [proxy]
+    projects: [blog, docs, outils]
+    units:
+      - name: proxy
+        image: docker.io/library/traefik
+        version: "3.1.2"
+        container_name: traefik
+        updates: ignore
+  - id: svc_00000000000000b5
+    machine: app-1
+    name: solo
+    nature: application
+    origin: container
+    units:
+      - name: solo
+        image: docker.io/library/nginx
+        version: "1.27"
+        container_name: solo
+        updates: watch
+  - id: svc_00000000000000b2
+    machine: app-1
+    name: wiki
+    nature: application
+    origin: container
+    projects: [docs]
+    units:
+      - name: wiki
+        image: docker.io/library/nginx
+        version: "1.27"
+        container_name: wiki
+        updates: watch
+probes: []
+heartbeats: []
+ignored: []

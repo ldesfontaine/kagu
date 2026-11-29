@@ -4228,6 +4228,21 @@ Le plan refuse `manifest.managed_unplaced`, avant toute écriture, un fichier
 ARB-10 ; « déployé » est `isDeployedService` du store, QA-24, lu par
 `DeployedServiceIDs`) ; la base le refuse aussi à l'écriture
 (`directory.managed_unplaced`). Un service jamais déployé sort de son projet.
+
+Un fichier `version: 1` relu après la migration des environnements (061) ne
+défait pas ce qu'elle a tranché (E05-02) : le service garde sa place, et le
+plan le compte « déjà tranché » (`Plan.Settled`, `settled` de
+`/api/manifest/plan`, une ligne au pied du plan de `kagu apply`), quand :
+
+| Le fichier dit | La base montre |
+| --- | --- |
+| Les projets que la migration a notés pour lui | Un choix d'après la migration (`placement_choices`), appliqué (« socle », le plus petit) ou en attente |
+| Aucun projet, pour un service déployé | Un projet que le fichier ne nomme pas : celui que la migration lui a donné |
+
+Sans cette trace, la table ci-dessus vaut : plusieurs projets sont refusés
+(`manifest.service_projects_many`, E05-03), et aucun projet pour un service
+déployé d'un projet que le fichier nomme est refusé
+(`manifest.managed_unplaced`). Un choix fait depuis efface la trace.
 | `heartbeats` | `id`, `name`, `machine`, `every`, `grace` (toujours écrit, `0s` par défaut), `token: {secret: kept}` | `id`, sinon `name` |
 | `ignored` | `machine`, et `compose_service` (`projet/service`), `compose_project` ou `container_name` avec sa valeur | La paire |
 
