@@ -96,10 +96,11 @@ type testServer struct {
 // compte natif, dont une session est posée sur toute requête de l'opérateur
 // qui n'en porte pas, pour que les tests qui ne parlent pas de l'accès
 // n'aient pas à se connecter. Ceux qui en parlent partent de
-// newFirstSetupServer.
-func newTestServer(t *testing.T) *testServer {
+// newFirstSetupServer. tune règle les Options avant New, pour un test qui
+// lit ce que New en fait.
+func newTestServer(t *testing.T, tune ...func(*Options)) *testServer {
 	t.Helper()
-	server := newFirstSetupServer(t)
+	server := newFirstSetupServer(t, tune...)
 	server.enableNative(t)
 	server.handler = server.asOperator(server.handler)
 	return server
@@ -182,7 +183,7 @@ func (ts *testServer) operatorToken(cookie auth.CookieKind) string {
 
 // newFirstSetupServer est une installation neuve : mode none, aucun compte,
 // rien de posé sur les requêtes.
-func newFirstSetupServer(t *testing.T) *testServer {
+func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	t.Helper()
 	root, db := storetest.OpenWithStateDir(t)
 	logs := &logBuffer{}
@@ -346,7 +347,7 @@ func newFirstSetupServer(t *testing.T) *testServer {
 	firewalls.SetConnector(firewall.KindOPNsense, opnsense.New)
 	firewalls.SetTranslator(firewall.KindOPNsense, opnsense.Policy)
 	backups.SetFirewalls(firewalls)
-	server, err := New(Options{
+	opts := Options{
 		Logger:          logger,
 		Version:         "v0.0.1",
 		Reader:          db,
@@ -387,7 +388,11 @@ func newFirstSetupServer(t *testing.T) *testServer {
 		// d'écoute de ce serveur, donc un Host reconnu.
 		Listen: "example.com:80",
 		Clock:  func() time.Time { return testNow },
-	})
+	}
+	for _, adjust := range tune {
+		adjust(&opts)
+	}
+	server, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
