@@ -4,7 +4,7 @@
   "pages/Backups.scss": 38,
   "pages/backups/GuestSelector.scss": 1,
   "pages/Container.scss": 1,
-  "pages/Firewall.scss": 10,
+  "pages/Firewall.scss": 8,
   "pages/machines/MachineTree.scss": 1,
   "pages/machines/SSHAccess.scss": 4,
   "pages/Overview.scss": 4,

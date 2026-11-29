@@ -822,6 +822,7 @@ disabled = "Disabled"
 [visual.states]
 title = "States"
 open_count = "2 open"
+unknown_tone = "Unknown tone, neutral"
 
 [visual.wizard]
 title = "Wizard"
@@ -848,6 +849,13 @@ open = "Open the wizard"
 [visual.locked]
 title = "Locked action"
 text = "What the server attaches to the refusal: for a right, the line that grants it as root on the machine that must hold it; for an anchor, the command to run as root."
+
+[visual.command]
+title = "Command to copy"
+text = "One line and its button; or two, copied by the same button: the command, then the token, which is not shown in the block."
+upgrade = "sudo {command} upgrade"
+join = "curl -fsSL https://versions.example.org/install.sh | sudo sh -s -- join --server https://cloud.example.org --rights observe"
+token = "sample-token"
 
 [visual.modal]
 title = "Modal window"
@@ -877,6 +885,7 @@ stopped = "Stopped"
 auto_renew = "Automatic renewal"
 enabled = "Enabled"
 disabled = "Disabled"
+locked = "Greyed out"
 tooltip = "Tooltip"
 tooltip_text = "Seen 12 s ago, probed every 5 min"
 many_machines = "Machine, among more than 8"

@@ -1,4 +1,5 @@
 import type { VerbOffer } from "../../api/apiTokens";
+import { Checkbox } from "../../components/Field";
 import { useT } from "../../i18n/context";
 import "./VerbChoices.scss";
 
@@ -15,20 +16,25 @@ export function VerbChoices({ offers, chosen, onToggle }: { offers: VerbOffer[];
     <fieldset className="verb-choices">
       <legend className="field-label">{t("api_token.verbs_label")}</legend>
       {offers.map((offer) => (
-        <label key={offer.id} className="verb-choice">
-          <input type="checkbox" checked={chosen.includes(offer.id)} onChange={() => onToggle(offer.id)} />
-          <span className="verb-choice-text">
-            <span className="verb-choice-label">{t(offer.label)}</span>
-            <span className="secondary">{t(offer.summary)}</span>
-            {offer.confirm ? (
-              <span className="secondary">{t("api_token.verb_confirm")}</span>
-            ) : (
-              <span className="secondary">
-                {t("api_token.verb_reverse", labelOf(offer.reverse))} <span className="mono">{offer.reverse}</span>
-              </span>
-            )}
-          </span>
-        </label>
+        <Checkbox
+          key={offer.id}
+          className="verb-choice"
+          checked={chosen.includes(offer.id)}
+          onChange={() => onToggle(offer.id)}
+          label={
+            <span className="verb-choice-text">
+              <span className="verb-choice-label">{t(offer.label)}</span>
+              <span className="secondary">{t(offer.summary)}</span>
+              {offer.confirm ? (
+                <span className="secondary">{t("api_token.verb_confirm")}</span>
+              ) : (
+                <span className="secondary">
+                  {t("api_token.verb_reverse", labelOf(offer.reverse))} <span className="mono">{offer.reverse}</span>
+                </span>
+              )}
+            </span>
+          }
+        />
       ))}
       {chosen.length === 0 && <span className="secondary">{t("api_token.verbs_none")}</span>}
     </fieldset>

@@ -332,6 +332,16 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
   de portable (#141) ; l'agent et les ordres suivent dessous.
 - **Info-bulle** : fond encre, texte 12 px, pour le détail qu'on ne veut pas à
   l'écran.
+- **Puce d'état** (`StatusPill`) : le mot de l'état et son ton, reçus tels
+  quels ; un ton inconnu reste neutre, jamais vert. Le mot seul, ni machine ni
+  environnement à côté (R-OBJ-10).
+- **Commande à copier** (`CommandLine`) : une ligne et son bouton ; ou la
+  commande seule à l'écran et, d'un même « Copier », la commande puis le jeton
+  (Ajouter une machine).
+- **Choix et réglages** : le segment (`Choice`) pour un choix parmi quelques-uns ;
+  l'interrupteur (`Toggle`, `role="switch"`) pour un réglage qui vaut dès qu'on
+  le bascule, nommé par sa ligne ; la case (`Checkbox`), qui peut couvrir un
+  ensemble (état indéterminé) ou n'avoir qu'un nom lu, seule sur sa ligne.
 
 ## Marque
 

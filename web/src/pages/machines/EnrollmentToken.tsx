@@ -1,8 +1,7 @@
 import type { TokenResponse } from "../../api/machines";
 import { KeyValue, Note } from "../../components/Card";
-import { TokenBox } from "../../components/Copy";
+import { CommandLine, TokenBox } from "../../components/Copy";
 import { useT } from "../../i18n/context";
-import { joinPasteText } from "../../lib/machines";
 import { formatRemaining } from "../../lib/time";
 
 // Les deux lignes à coller sur la machine (B1 §3) : la commande join, écrite
@@ -26,7 +25,7 @@ export function EnrollmentToken({ token }: { token: TokenResponse }) {
         </>
       )}
       <p>{t("machine.join_paste")}</p>
-      <TokenBox value={token.command} copy={joinPasteText(token)} />
+      <CommandLine command={token.command} token={token.token} />
       <p className="secondary">{t("machine.join_line_check")}</p>
       <KeyValue label={t("machine.join_token")} value={token.token} mono />
       <p className="secondary">{t("machine.join_confirm")}</p>

@@ -89,8 +89,7 @@
   font-weight: 500;
 }
 
-.alert-check input,
-.alert-row-check {
+.alert-check input {
   width: 20px;
   height: 20px;
   margin: 0;
@@ -98,8 +97,11 @@
   cursor: pointer;
 }
 
+// La case d'une ligne, seule : elle prend la hauteur de la case, pas celle
+// de la tête de groupe.
 .alert-row-check {
   flex: none;
+  min-height: 0;
   margin-top: var(--space-0-5);
 }
 

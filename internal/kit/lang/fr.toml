@@ -822,6 +822,7 @@ disabled = "Désactivé"
 [visual.states]
 title = "États"
 open_count = "2 ouvertes"
+unknown_tone = "Ton inconnu, neutre"
 
 [visual.wizard]
 title = "Assistant"
@@ -848,6 +849,13 @@ open = "Ouvrir l'assistant"
 [visual.locked]
 title = "Geste fermé"
 text = "Ce que le serveur joint au refus : pour un droit, la ligne qui le pose en root sur la machine qui doit le tenir ; pour une ancre, la commande à lancer en root."
+
+[visual.command]
+title = "Commande à copier"
+text = "Une ligne et son bouton ; ou deux, que le même bouton copie : la commande, puis le jeton, qui ne se montre pas dans le bloc."
+upgrade = "sudo {command} upgrade"
+join = "curl -fsSL https://versions.exemple.fr/install.sh | sudo sh -s -- join --server https://cloud.exemple.fr --rights observe"
+token = "jeton-d-exemple"
 
 [visual.modal]
 title = "Fenêtre modale"
@@ -877,6 +885,7 @@ stopped = "Arrêtés"
 auto_renew = "Renouvellement automatique"
 enabled = "Activé"
 disabled = "Désactivé"
+locked = "Grisé"
 tooltip = "Info-bulle"
 tooltip_text = "Vu il y a 12 s, sondé toutes les 5 min"
 many_machines = "Machine, parmi plus de 8"

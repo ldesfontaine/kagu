@@ -1,6 +1,7 @@
 import type { FirewallFlowsResponse, FlowCell, FlowRule, FlowZone } from "../../api/firewalls";
 import { Card, CardHeader, EmptyCard } from "../../components/Card";
 import { Fold } from "../../components/Disclosure";
+import { Table } from "../../components/Table";
 import { useT } from "../../i18n/context";
 import { counted } from "../../lib/counted";
 import { cellOf, cellSummary, flowLine, zoneName, zoneOf } from "../../lib/flows";
@@ -28,8 +29,8 @@ export function FirewallFlows({ flows }: { flows: FirewallFlowsResponse }) {
         <li>{t("firewall.flow_empty_cell")}</li>
         <li>{t("firewall.flow_same_zone")}</li>
       </ul>
-      <div className="scroll-x firewall-grid-scroll">
-        <table className="firewall-grid">
+      <div className="firewall-grid-scroll">
+        <Table grid>
           <thead>
             <tr>
               <th scope="col" className="firewall-grid-corner">
@@ -50,7 +51,7 @@ export function FirewallFlows({ flows }: { flows: FirewallFlowsResponse }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
       <FlowNotes flows={flows} />
     </Card>

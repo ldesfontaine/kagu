@@ -6,13 +6,18 @@ import { EnrollmentToken } from "./EnrollmentToken";
 
 vi.mock("../../i18n/context", () => ({ useT: () => (key: string) => key }));
 
-// Chaque bloc copiable rendu : ce qu'il montre et ce que son bouton copie.
-const boxes: { value: string; copy: string }[] = [];
+// Chaque bloc copiable rendu : ce qu'il montre et la seconde ligne que son
+// bouton copie après lui (CommandLine).
+const boxes: { value: string; token?: string }[] = [];
 
 vi.mock("../../components/Copy", () => ({
-  TokenBox: ({ value, copy }: { value: string; copy?: string }) => {
-    boxes.push({ value, copy: copy ?? value });
+  TokenBox: ({ value }: { value: string }) => {
+    boxes.push({ value });
     return <code>{value}</code>;
+  },
+  CommandLine: ({ command, token }: { command: string; token?: string }) => {
+    boxes.push({ value: command, ...(token === undefined ? {} : { token }) });
+    return <code>{command}</code>;
   },
 }));
 
@@ -35,7 +40,7 @@ const token: TokenResponse = {
 // B1 §3 : un seul « Copier », qui prend deux lignes, la commande puis le jeton.
 test("un seul bouton Copier, qui copie la commande puis le jeton", () => {
   renderToStaticMarkup(<EnrollmentToken token={token} />);
-  expect(boxes).toEqual([{ value: command, copy: `${command}\nkg_secret\n` }]);
+  expect(boxes).toEqual([{ value: command, token: "kg_secret" }]);
 });
 
 test("la commande ne porte pas le jeton ; il se montre à part, avec sa durée et la phrase du collage", () => {
@@ -54,7 +59,7 @@ test("un ré-enrôlement montre d'abord les deux commandes qui retirent l'agent 
   expect(markup).toContain("machine.join_reenroll_first");
   expect(boxes.map((box) => box.value)).toEqual([reenrollLines.join("\n"), command]);
   expect(boxes[0]?.value).not.toContain("&&");
-  expect(boxes[1]?.copy).toBe(`${command}\nkg_secret\n`);
+  expect(boxes[1]?.token).toBe("kg_secret");
 });
 
 // ARB-4 : la ligne d'ajout porte sa note (l'adresse des versions, à comparer

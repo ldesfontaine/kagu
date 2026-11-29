@@ -160,14 +160,9 @@ function AuditRow({ event, onFollow }: { event: AuditEvent; onFollow: (object: A
           <>
             <span className="muted">{kind}</span>{" "}
             {event.object_id !== "" ? (
-              <button
-                type="button"
-                className="audit-object"
-                title={t("audit.follow")}
-                onClick={() => onFollow({ kind: event.object_kind, id: event.object_id, name: name })}
-              >
+              <Button variant="link" title={t("audit.follow")} onClick={() => onFollow({ kind: event.object_kind, id: event.object_id, name: name })}>
                 {name}
-              </button>
+              </Button>
             ) : (
               <span>{name}</span>
             )}

@@ -131,7 +131,7 @@ for (const theme of ["light", "dark"] as const) {
     // La grille « qui parle à qui ».
     await page.getByRole("link", { name: label("firewall.tab_flows"), exact: true }).click();
     await expect(page).toHaveURL(/\/flux$/);
-    const grid = page.locator("table.firewall-grid");
+    const grid = page.locator(".firewall-grid-scroll table.table-grid");
     await expect(grid).toBeVisible();
     // LAN → pare-feu : DNS passe ; DMZ → LAN : refus en toutes lettres.
     const lanToSelf = grid.locator("td", { has: page.getByText("DNS") }).first();

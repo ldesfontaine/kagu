@@ -1,4 +1,5 @@
 import type { FirewallInterface, FirewallRule } from "../../api/firewalls";
+import { Button } from "../../components/Button";
 import { Card, CardHeader } from "../../components/Card";
 import { Pill } from "../../components/Pill";
 import { useT } from "../../i18n/context";
@@ -26,9 +27,9 @@ export function FirewallInterfaces({
           const totals = ruleTotals(groups.find((group) => group.name === item.name)?.rules ?? []);
           const label = item.role === "" ? item.name : item.role;
           return (
-            <button
+            <Button
               key={item.name}
-              type="button"
+              variant="tile"
               className={`firewall-zone firewall-zone-${interfaceCardTone(item.status)}`}
               onClick={() => onOpen(item.name)}
               aria-label={t("firewall.interface_open", label)}
@@ -59,7 +60,7 @@ export function FirewallInterfaces({
                   </>
                 )}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
