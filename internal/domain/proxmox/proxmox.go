@@ -211,10 +211,7 @@ type HostedGuest struct {
 	Guest
 }
 
-var (
-	tokenIDPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9._-]{1,64}![A-Za-z0-9._-]{1,64}$`)
-	// De l'ASCII imprimable sans espace : le secret entre dans un en-tête.
-)
+var tokenIDPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9._-]{1,64}![A-Za-z0-9._-]{1,64}$`)
 
 // Normalize met la saisie en forme canonique : une adresse sans barre finale,
 // une empreinte en minuscules sans deux-points, et rend le premier refus.
@@ -228,6 +225,7 @@ func (d Definition) Normalize() (Definition, error) {
 	if len(d.TokenID) > maxTokenIDLen || !tokenIDPattern.MatchString(d.TokenID) {
 		return Definition{}, ErrTokenIDInvalid
 	}
+	// De l'ASCII imprimable sans espace : le secret entre dans un en-tête.
 	if len(d.TokenSecret) < minSecretLength || len(d.TokenSecret) > maxSecretLength || !shape.PrintableASCII(d.TokenSecret) {
 		return Definition{}, ErrSecretInvalid
 	}

@@ -167,10 +167,6 @@ type Summary struct {
 	Gateways   int
 }
 
-var (
-// De l'ASCII imprimable sans espace : la paire entre dans un en-tête.
-)
-
 // Normalize met la saisie en forme canonique et rend le premier refus. Le
 // secret se ressaisit à chaque déclaration : il n'est jamais relu pour
 // l'afficher.
@@ -205,6 +201,8 @@ func isValidName(name string) bool {
 	return shape.Label(name, maxNameRunes) == nil
 }
 
+// isValidCredential : de l'ASCII imprimable sans espace, la paire entre dans
+// un en-tête.
 func isValidCredential(value string) bool {
 	return len(value) >= minCredentialLen && len(value) <= maxCredentialLen && shape.PrintableASCII(value)
 }
