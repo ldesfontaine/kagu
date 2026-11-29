@@ -1,40 +1,49 @@
-import { useNavigate, useParams } from "react-router";
+import type { ReactNode } from "react";
 
 import type { Machine } from "../api/machines";
 import { useNow } from "../hooks/useNow";
-import { useI18n } from "../i18n/context";
+import { useT } from "../i18n/context";
 import { showsInMachineHead } from "../lib/lifecycle";
-import { machineSeen } from "../lib/machines";
+import { glyphShape } from "../lib/machineKind";
+import { kaguMachineID, machineSeen, machineTone } from "../lib/machines";
 import { machineTabsOf, type ModuleID } from "../lib/modules";
-import { MachineSelect } from "./MachineSelect";
+import { Glyph } from "./Glyph";
+import { ObjectHead } from "./ObjectHead";
 import { MachineStatePill } from "./Pill";
 import { SupportLine } from "./SupportBlock";
 import { TabNav } from "./TabNav";
 import "./MachineHead.scss";
 
-// En-tête de machine : sélecteur, pastille d'état, « vu il y a » qui avance tout
-// seul. Dessous, sur une ligne, la fin de support du système quand elle est
-// activée (le détail est sous l'historique). L'adresse, le système et l'agent
-// sont dans l'identité, à droite : un fait vit à un seul endroit.
-export function MachineHead({ current, all }: { current: Machine; all: Machine[] }) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const { tab = "" } = useParams();
+// L'en-tête d'une machine, l'en-tête d'objet : son dessin, son nom, sa puce et
+// « vu il y a » qui avance tout seul ; dessous, « VPS · Debian 12 · porte
+// Kagu ». Puis, sur une ligne, la fin de support du système quand elle est
+// activée (le détail est sous l'historique). L'adresse, l'architecture et
+// l'agent sont dans l'identité, à droite.
+export function MachineHead({ machine, actions }: { machine: Machine; actions?: ReactNode }) {
+  const t = useT();
   const now = useNow();
-  // Changer de machine garde l'onglet : on compare deux machines sur la
-  // même vue.
-  const pathOf = (id: string) => (tab === "" ? `/machines/${id}` : `/machines/${id}/${tab}`);
+  const facts = [t(`machine.kind_${machine.kind}`), machine.os];
+  if (machine.id === kaguMachineID) {
+    facts.push(t("machine.carries_server"));
+  }
   return (
-    <div className="machine-head">
-      <MachineSelect icon="server" aria-label={t("machine.select")} machines={all} value={current.id} onChange={(id) => void navigate(pathOf(id))} />
-      <span className="machine-state">
-        <MachineStatePill machine={current} />
-        <span className="meta">
-          <span>{machineSeen(t, current, now)}</span>
-        </span>
-      </span>
-      {current.lifecycle !== undefined && showsInMachineHead(current.lifecycle) && <SupportLine lifecycle={current.lifecycle} subject="system" />}
-    </div>
+    <>
+      <ObjectHead
+        drawing={<Glyph shape={glyphShape(machine)} tone={machineTone(machine)} />}
+        title={machine.name}
+        state={
+          <span className="machine-state">
+            <MachineStatePill machine={machine} />
+            <span className="meta">
+              <span>{machineSeen(t, machine, now)}</span>
+            </span>
+          </span>
+        }
+        line={facts.filter((fact) => fact !== "").join(" · ")}
+        actions={actions}
+      />
+      {machine.lifecycle !== undefined && showsInMachineHead(machine.lifecycle) && <SupportLine lifecycle={machine.lifecycle} subject="system" />}
+    </>
   );
 }
 

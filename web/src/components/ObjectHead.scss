@@ -1,0 +1,19 @@
+// L'en-tête d'un objet : le dessin à gauche du nom, la puce à côté du nom.
+.object-head-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.object-head-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.object-head-drawing {
+  flex: none;
+}

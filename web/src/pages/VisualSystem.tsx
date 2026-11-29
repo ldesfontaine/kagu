@@ -5,6 +5,7 @@
 import { useState } from "react";
 
 import { ActionButton } from "../components/ActionButton";
+import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
 import { Card, CardBody, CardHeader, Empty, EmptyLine, KeyValue, Meter, Stat } from "../components/Card";
 import { ConfirmInline } from "../components/ConfirmInline";
@@ -14,12 +15,14 @@ import { Choice } from "../components/Choice";
 import { CommandLine } from "../components/Copy";
 import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { Glyph } from "../components/Glyph";
+import { FactStrip } from "../components/FactStrip";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
 import type { MenuAction } from "../components/MoreMenu";
+import { ObjectHead } from "../components/ObjectHead";
 import { PageHead } from "../components/PageHead";
 import { Dot, Pill } from "../components/Pill";
 import { RightPill } from "../components/RightPill";
@@ -450,21 +453,22 @@ export function VisualSystem() {
             <h2 className="side-label section-label">{t("visual.machine.title")}</h2>
             <Card>
               <CardBody gap={16}>
-                <div className="machine-head">
-                  <Select icon="server" aria-label={t("machine.select")} value={machine} options={machineOptions(demoMachines.slice(0, 2))} onChange={setMachine} />
-                  <Pill tone="ok">{t("state.online")}</Pill>
-                  <div className="meta">
-                    <span className="mono">203.0.113.114</span>
-                    <span className="sep" />
-                    <span>Debian 12</span>
-                    <span className="sep" />
-                    <span>
-                      {t("machine.agent")} <span className="mono">0.0.1</span>
-                    </span>
-                    <span className="sep" />
-                    <span>{t("machine.seen_ago", "12 s")}</span>
-                  </div>
-                </div>
+                <Breadcrumb crumbs={[{ label: t("nav.machines"), to: samplePath }, { label: "pve", to: samplePath }, { label: "vps-paris-1" }]} />
+                <ObjectHead
+                  drawing={<Glyph shape="vm" tone="ok" />}
+                  title="vps-paris-1"
+                  state={<StatusPill word={t("state.online")} tone="ok" />}
+                  line={`${t("machine.kind_vm")} · Debian 12 · ${t("machine.carries_server")}`}
+                  actions={<Button icon="refresh">{t("machine.reenroll")}</Button>}
+                />
+                <FactStrip
+                  facts={[
+                    { icon: "cpu", label: t("resource.cpu"), value: "23", unit: "%", foot: t("visual.stats.cpu_foot") },
+                    { icon: "memory", label: t("resource.memory"), value: "3,1", unit: t("visual.stats.memory_unit"), foot: t("visual.stats.memory_foot") },
+                    { icon: "disk", label: t("resource.disk"), value: "69", unit: t("visual.stats.disk_unit"), foot: <b className="warn">{t("visual.stats.disk_strip_foot")}</b> },
+                    { icon: "lock", label: t("tab.rights"), value: t("rights.manage"), foot: t("rights.fact_groups", 3, 5), to: samplePath },
+                  ]}
+                />
                 <nav className="tabs">
                   <span className="tab active">{t("tab.summary")}</span>
                   <span className="tab">

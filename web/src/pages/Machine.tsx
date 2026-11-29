@@ -11,10 +11,12 @@ import { AgentAnchors } from "../components/AgentAnchors";
 import { AgentUpdate } from "../components/AgentUpdate";
 import { AgentGate } from "../components/AgentGate";
 import { Button } from "../components/Button";
-import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note } from "../components/Card";
+import { Breadcrumb, type Crumb } from "../components/Breadcrumb";
+import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note, type StatFact } from "../components/Card";
 import { CertificateList } from "../components/Certificate";
 import { TokenBox } from "../components/Copy";
 import { DeleteMachineDialog } from "../components/DeleteMachineDialog";
+import { FactStrip } from "../components/FactStrip";
 import { Failure } from "../components/Failure";
 import { MachineHead, Tabs } from "../components/MachineHead";
 import { MachineHypervisor } from "../components/MachineHypervisor";
@@ -26,13 +28,12 @@ import { MachineSSHKeys } from "../components/MachineSSHKeys";
 import { MachineThresholds } from "../components/MachineThresholds";
 import { MachineSystemdUnits } from "../components/MachineSystemdUnits";
 import { NetworkView } from "../components/NetworkView";
-import { PageHead } from "../components/PageHead";
 import { RightsList } from "../components/RightsList";
 import { RootCommand } from "../components/RootCommand";
 import { RoleCard } from "../components/RoleCard";
 import { StepTrail } from "../components/StepTrail";
 import { ProbeTable } from "../components/ProbeTable";
-import { ResourceHistory, ResourceStats } from "../components/Resources";
+import { ResourceHistory, useResourceFacts } from "../components/Resources";
 import { ContainerFilter, ContainerTable } from "../components/ContainerTable";
 import { SupportDetails } from "../components/SupportBlock";
 import { ContainerPill } from "../components/Pill";
@@ -40,20 +41,20 @@ import { Subject, Table } from "../components/Table";
 import { useAgentHint } from "../hooks/useAgentHint";
 import { useNow } from "../hooks/useNow";
 import { useScrollToHash } from "../hooks/useScrollToHash";
-import { useRightNames, useT } from "../i18n/context";
+import { useRightNames, useT, type Translate } from "../i18n/context";
 import { renamedMachineTabs, resolveMachineTab } from "../lib/machineTabs";
 import { engineNote, filterContainers, type Filter } from "../lib/containers";
 import { lifecycleHasDetails } from "../lib/lifecycle";
-import { lacksSudo, wantedRightOf } from "../lib/rights";
+import { lacksSudo, rightsSetLabels, wantedRightOf } from "../lib/rights";
 import { alwaysGranted, capabilityLabelKey, describeAccount, isArchived, unavailableRights } from "../lib/machines";
 import { formatWhen } from "../lib/time";
 import { NotFound } from "./NotFound";
 import "./Machine.scss";
 
-// La page d'une machine : l'en-tête de la direction artistique, les
-// onglets, le résumé avec ses quatre chiffres clés et l'historique, les
-// services, la disponibilité, le réseau, le raccourci des journaux. Un onglet pas encore livré renvoie au
-// résumé.
+// La page d'une machine : le fil, l'en-tête d'objet, la bande de faits, les
+// onglets ; le résumé avec l'historique, les services, la disponibilité, le
+// réseau, le raccourci des journaux, les droits. Un onglet pas encore livré
+// renvoie au résumé.
 export function MachinePage() {
   const { id = "", tab = "" } = useParams();
   const location = useLocation();
@@ -79,30 +80,29 @@ function KnownMachinePage({ id, tab, known }: { id: string; tab: string; known: 
   return <MachineView current={current} all={machines.data.machines} tab={tab} />;
 }
 
-// 16 px entre les blocs de la page (.content, global, garde ses 24 px) : en
-// tête, tuiles et historique tiennent sur un écran de portable (#141). Deux
-// colonnes : l'identité fixe à droite (où tourne la machine), les onglets à
-// gauche ; sous 1100 px l'identité passe devant.
+// 16 px entre les blocs de la page (.content, global, garde ses 24 px) : le
+// fil, l'en-tête, la bande de faits et l'historique tiennent sur un écran de
+// portable (#141). Deux colonnes sous les onglets : l'identité fixe à droite
+// (où tourne la machine), l'onglet à gauche ; sous 1100 px l'identité passe
+// devant.
 function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; tab: string }) {
+  const t = useT();
   const now = useNow();
-  const resources = useMachineResources(tab === "" ? current.id : null);
+  const resources = useMachineResources(current.id);
+  const resourceFacts = useResourceFacts(resources.data, resources.error !== null);
   // Un lien « détail du support » mène à son ancre sur la page même.
   useScrollToHash();
   return (
     <div className="machine-page">
-      <PageHead title={current.name} actions={<Actions machine={current} />} />
-      <Card>
-        <CardBody gap={12}>
-          <MachineHead current={current} all={all} />
-          <Tabs machineID={current.id} modules={current.modules} />
-        </CardBody>
-      </Card>
+      <Breadcrumb crumbs={machineTrail(t, current)} />
+      <MachineHead machine={current} actions={<Actions machine={current} />} />
+      <FactStrip facts={[...resourceFacts, rightsFact(t, current)]} />
+      <Tabs machineID={current.id} modules={current.modules} />
       <div className="machine-columns">
         <div className="machine-main">
           {tab === "" ? (
             <>
               <MachineTodoCard machine={current} all={all} />
-              <ResourceStats current={resources.data} failed={resources.error !== null} />
               <ResourceHistory machineID={current.id} />
               <MachineStorage machine={current} current={resources.data} />
               <MachineThresholds machineID={current.id} current={resources.data} />
@@ -141,6 +141,33 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
       <Outlet />
     </div>
   );
+}
+
+// Le fil d'une machine (06 §1.2) : « Machines › nom », et son hôte entre les
+// deux pour un invité. Ni projet ni environnement : une machine n'en a pas
+// (R-OBJ-10).
+function machineTrail(t: Translate, machine: Machine): Crumb[] {
+  const crumbs: Crumb[] = [{ label: t("nav.machines"), to: "/machines" }];
+  if (machine.host !== null) {
+    crumbs.push({ label: machine.host.machine_name === "" ? machine.host.machine_id : machine.host.machine_name, to: `/machines/${machine.host.machine_id}` });
+  }
+  crumbs.push({ label: machine.name });
+  return crumbs;
+}
+
+// La case Droits de la bande : le jeu posé et combien de ses cinq groupes il
+// permet, tels que le serveur les a jugés ; elle mène à l'onglet Droits.
+function rightsFact(t: Translate, machine: Machine): StatFact {
+  const fact = { icon: "lock", label: t("tab.rights"), to: `/machines/${machine.id}/droits` } as const;
+  const agent = machine.agent;
+  if (agent === null || agent.revoked_at !== null) {
+    return { ...fact, value: "–", foot: t("rights.fact_no_agent") };
+  }
+  if (agent.rights === null) {
+    return { ...fact, value: "–", foot: t("rights.fact_unreported") };
+  }
+  const allowed = agent.rights.groups.filter((group) => group.state === "ok").length;
+  return { ...fact, value: t(rightsSetLabels[agent.rights.set]), foot: t("rights.fact_groups", allowed, agent.rights.groups.length) };
 }
 
 // Le détail du support du système : l'état et sa phrase sont dans l'en-tête,

@@ -1,0 +1,37 @@
+// Le fil, au-dessus de l'en-tête : en petit, discret, chaque segment séparé
+// d'un chevron ; le segment courant à l'encre.
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+.breadcrumb li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+
+  & + li::before {
+    content: "›";
+    color: var(--line-strong);
+  }
+
+  a {
+    color: var(--ink-2);
+
+    &:hover {
+      color: var(--ink);
+    }
+  }
+
+  [aria-current="page"] {
+    color: var(--ink);
+  }
+}

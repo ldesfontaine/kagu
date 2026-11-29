@@ -212,6 +212,20 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
   pointillé, un hôte doublé ; un point vert, orange, rouge ou gris. Le mot de
   l'état est sur la pastille voisine, jamais la couleur seule : le dessin se
   tait pour le lecteur d'écran.
+- **En-tête d'objet** (`ObjectHead`) : le dessin, le nom (titre de page), la
+  pastille d'état, dessous une ligne de faits (« VPS · Debian 12 · porte
+  Kagu »), les actions à droite. Sans dessin ni pastille, c'est l'en-tête de
+  page (`PageHead`, titre et sous-titre). La fiche d'une machine le pose par
+  `MachineHead`.
+- **Fil** (`Breadcrumb`) : au-dessus de l'en-tête, en petit, des segments
+  séparés d'un chevron ; un lien par niveau qui a une page, du texte sinon, le
+  dernier est la page courante. Un niveau qui n'a qu'un élément n'y est pas
+  (R-OBJ-10) : une machine dit « Machines › vps-1 », un invité « Machines ›
+  pve › dns ».
+- **Bande de faits** (`FactStrip`) : quatre chiffres clés compacts sur une
+  rangée, deux par ligne sous 1100 px, un sur un téléphone. Sur la fiche
+  d'une machine : Processeur, Mémoire, Disque, Droits ; la case Droits mène à
+  son onglet.
 - **Liste d'événements** : point d'état, fait en gras léger, contexte en
   dessous, moment à droite.
 - **Verdict** : en tête de la page d'un objet, la pastille d'état et le fait
