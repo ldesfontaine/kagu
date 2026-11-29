@@ -5,6 +5,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +32,11 @@ func Open(t testing.TB) *store.DB {
 // les tests qui y lisent ou y écrivent des fichiers à côté de la base.
 func OpenWithStateDir(t testing.TB) (*os.Root, *store.DB) {
 	t.Helper()
-	root, err := os.OpenRoot(t.TempDir())
+	dir := t.TempDir()
+	if err := copyMigratedState(dir); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +49,63 @@ func OpenWithStateDir(t testing.TB) (*os.Root, *store.DB) {
 	// Enregistrée après celle du répertoire : la base se ferme la première.
 	t.Cleanup(func() { _ = db.Close() })
 	return root, db
+}
+
+// Rejouer toutes les migrations coûte un quart de seconde, à chaque test :
+// elles sont jouées une fois par processus, et chaque test part d'une copie.
+// store.Open rejoue ce qui manque, donc une migration nouvelle reste couverte.
+var (
+	templateOnce  sync.Once
+	templateFiles map[string][]byte
+	templateErr   error
+)
+
+func copyMigratedState(destination string) error {
+	templateOnce.Do(func() { templateFiles, templateErr = migrateTemplate() })
+	if templateErr != nil {
+		return templateErr
+	}
+	for name, content := range templateFiles {
+		if err := os.WriteFile(filepath.Join(destination, name), content, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateTemplate rend les fichiers d'une base migrée. La fermer vide son
+// journal -wal dans le fichier de la base.
+func migrateTemplate() (map[string][]byte, error) {
+	dir, err := os.MkdirTemp("", "storetest-template-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	db, err := store.Open(context.Background(), root)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, entry := range entries {
+		content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		files[entry.Name()] = content
+	}
+	return files, nil
 }
 
 // SaveLocalMachine inscrit la machine Kagu et son agent par la base
