@@ -539,6 +539,22 @@ func useRegistry(t *testing.T, registry *verb.Registry) {
 	t.Cleanup(func() { verb.Default = previous })
 }
 
+// raisedWitness rend le geste témoin « mettre à jour en dernier » et deux
+// registres : l'un où il est ouvert aux jetons au niveau 2, l'autre où il est
+// relevé au niveau donné, fermé aux jetons. Les deux partent de base.
+func raisedWitness(t *testing.T, base *verb.Registry, level int) (gesture verb.Verb, lowered, raised *verb.Registry) {
+	t.Helper()
+	gesture = verb.Verb{
+		ID: "machine.update_last", Route: "PUT /api/machines/{id}/update-last", Params: []string{"id"}, Body: []string{"update_last"},
+		Target: verb.TargetMachine, Label: "api_token.verb_machine_delete", Summary: "api_token.verb_machine_delete_text",
+		Level: 2, Token: true, Audit: audit.MachineUpdateLast,
+	}
+	lowered = registryWith(t, base, gesture)
+	gesture.Level, gesture.Token, gesture.Reason = level, false, "api_token.verb_machine_delete_text"
+	raised = registryWith(t, base, gesture)
+	return gesture, lowered, raised
+}
+
 // R-A4-2 : un geste de niveau 3 ou 4 est refusé à tout jeton, sans exception.
 // Le geste ici est relevé au niveau 3 après l'émission d'un jeton qui le
 // portait encore au niveau 2 : le jeton reçoit 403, la route ne s'exécute pas,
@@ -546,14 +562,7 @@ func useRegistry(t *testing.T, registry *verb.Registry) {
 func TestR_A4_2_ATokenGetsForbiddenOnALevelThreeOrFour(t *testing.T) {
 	base := verb.Default
 	for _, level := range []int{3, 4} {
-		gesture := verb.Verb{
-			ID: "machine.update_last", Route: "PUT /api/machines/{id}/update-last", Params: []string{"id"}, Body: []string{"update_last"},
-			Target: verb.TargetMachine, Label: "api_token.verb_machine_delete", Summary: "api_token.verb_machine_delete_text",
-			Level: 2, Token: true, Audit: audit.MachineUpdateLast,
-		}
-		lowered := registryWith(t, base, gesture)
-		gesture.Level, gesture.Token, gesture.Reason = level, false, "api_token.verb_machine_delete_text"
-		raised := registryWith(t, base, gesture)
+		gesture, lowered, raised := raisedWitness(t, base, level)
 
 		useRegistry(t, raised)
 		server := newTestServer(t)
