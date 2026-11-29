@@ -71,6 +71,15 @@
   }
 }
 
+// Après .table, dont elle change l'alignement : même spécificité, l'ordre décide.
+.table-top td {
+  vertical-align: top;
+}
+
+.table .row-section td {
+  background: var(--surface-2);
+}
+
 // Une ligne cliquable (elle porte un RowLink) : le survol la dit entière.
 .table tr:has(.row-link) {
   cursor: pointer;

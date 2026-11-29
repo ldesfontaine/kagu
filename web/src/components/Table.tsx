@@ -14,21 +14,32 @@ import "./Table.scss";
 // nom) prend le reste ; le vide ne s'étale plus entre les colonnes.
 // `grid` : une grille à double entrée (qui parle à qui), des cases séparées
 // que la page dessine, sans les lignes de 44 px ni leurs en-têtes.
-export function Table({ fit = false, grid = false, children }: { fit?: boolean; grid?: boolean; children: ReactNode }) {
+// `top` : les cellules se calent en haut, pour des lignes dont une cellule
+// porte une liste.
+// Une ligne de classe `row-section` coiffe un groupe de lignes (une grappe,
+// une machine) : elle se lit sur fond gris.
+export function Table({ fit = false, grid = false, top = false, children }: { fit?: boolean; grid?: boolean; top?: boolean; children: ReactNode }) {
   return (
     <div className="table-scroll">
-      <table className={tableClass(fit, grid)} onClick={followRowLink} onAuxClick={followRowLink}>
+      <table className={tableClass(fit, grid, top)} onClick={followRowLink} onAuxClick={followRowLink}>
         {children}
       </table>
     </div>
   );
 }
 
-function tableClass(fit: boolean, grid: boolean): string {
+function tableClass(fit: boolean, grid: boolean, top: boolean): string {
   if (grid) {
     return "table-grid";
   }
-  return fit ? "table table-fit" : "table";
+  const classes = ["table"];
+  if (fit) {
+    classes.push("table-fit");
+  }
+  if (top) {
+    classes.push("table-top");
+  }
+  return classes.join(" ");
 }
 
 // Ce qui répond seul à un clic dans une ligne cliquable.

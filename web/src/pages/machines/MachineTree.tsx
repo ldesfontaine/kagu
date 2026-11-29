@@ -140,7 +140,7 @@ function GuestRow({ row, canJoin }: { row: Extract<TreeRow, { type: "guest" }>; 
 function GroupRow({ depth, icon, label, countKey, count, text }: { depth: number; icon: "network" | "server"; label: string; countKey?: string; count?: number; text?: string }) {
   const { t } = useI18n();
   return (
-    <tr className="tree-group">
+    <tr className="row-section tree-group">
       <td colSpan={columns}>
         <span className="tree-name" style={indent(depth)}>
           <Icon name={icon} />

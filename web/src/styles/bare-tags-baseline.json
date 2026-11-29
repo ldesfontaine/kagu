@@ -1,13 +1,3 @@
 {
-  "pages/alerts/Alerts.scss": 2,
-  "pages/Audit.scss": 6,
-  "pages/Backups.scss": 38,
-  "pages/backups/GuestSelector.scss": 1,
-  "pages/Container.scss": 1,
-  "pages/Firewall.scss": 8,
-  "pages/machines/MachineTree.scss": 1,
-  "pages/machines/SSHAccess.scss": 4,
-  "pages/Overview.scss": 4,
-  "pages/settings/VerbChoices.scss": 1,
-  "pages/VisualSystem.scss": 4
+  "pages/Backups.scss": 38
 }

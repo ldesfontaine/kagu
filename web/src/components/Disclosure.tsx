@@ -66,7 +66,7 @@ export function Fold({ label, hint, initiallyOpen, children }: { label: string; 
   }, []);
   return (
     <details ref={details} className="fold" open={fold.isOpen} onToggle={(event) => fold.follow(event.currentTarget)}>
-      <summary>
+      <summary className="fold-head">
         <span className="fold-chevron">
           <Icon name="chevron-down" />
         </span>

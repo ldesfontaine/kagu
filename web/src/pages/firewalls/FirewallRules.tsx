@@ -85,7 +85,7 @@ function RuleGroupView({ group, isOpen, onToggle }: { group: RuleGroup; isOpen: 
   const label = group.name === "" ? t("firewall.rules_floating") : group.label;
   return (
     <details id={`regles-${group.name}`} className="firewall-group" open={isOpen} onToggle={(event) => onToggle(event.currentTarget.open)}>
-      <summary>
+      <summary className="firewall-group-head">
         <span className="fold-chevron">
           <Icon name="chevron-down" />
         </span>

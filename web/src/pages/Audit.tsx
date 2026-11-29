@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { filterableActorKinds, useAudit, useAuditForwarding, type AuditActorKind, type AuditEvent, type AuditObject } from "../api/audit";
 import { Button } from "../components/Button";
-import { Card, EmptyCard, Note } from "../components/Card";
+import { Card, EmptyCard, KeyValue, Note } from "../components/Card";
 import { Failure } from "../components/Failure";
 import { Input } from "../components/Field";
 import { PageHead } from "../components/PageHead";
@@ -172,15 +172,12 @@ function AuditRow({ event, onFollow }: { event: AuditEvent; onFollow: (object: A
       <td className="wide-only">
         {(details.length > 0 || event.apply_id !== null) && (
           <details className="audit-details">
-            <summary>{t("audit.show_details")}</summary>
-            <dl>
+            <summary className="audit-details-toggle">{t("audit.show_details")}</summary>
+            <div className="audit-details-list mono">
               {details.map(([key, value]) => (
-                <div key={key}>
-                  <dt className="mono">{key}</dt>
-                  <dd className="mono">{value}</dd>
-                </div>
+                <KeyValue key={key} packed label={key} value={value} />
               ))}
-            </dl>
+            </div>
             {event.apply_id !== null && <Link to={`/services/annuaire/journal/${event.apply_id}`}>{t("audit.apply")}</Link>}
           </details>
         )}

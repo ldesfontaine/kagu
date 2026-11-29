@@ -35,7 +35,7 @@ export function FirewallInterfaces({
               aria-label={t("firewall.interface_open", label)}
             >
               <span className="firewall-zone-top">
-                <b>{label}</b>
+                <b className="firewall-zone-name">{label}</b>
                 <Pill tone={interfaceTone(item.status)} small>
                   {interfaceStatusLabel(t, item.status)}
                 </Pill>

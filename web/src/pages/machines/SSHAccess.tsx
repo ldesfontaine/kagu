@@ -94,18 +94,18 @@ function KeyTable({ rows }: { rows: KeyAccess[] }) {
     return <EmptyCard icon="shield" text={t("ssh.filter_empty")} />;
   }
   return (
-    <Card className="scroll-x ssh-access">
-      <Table>
+    <Card className="scroll-x">
+      <Table top>
         <thead>
           <tr>
-            <th>{t("ssh.col_fingerprint")}</th>
+            <th className="ssh-access-lead">{t("ssh.col_fingerprint")}</th>
             <th>{t("ssh.col_grants")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.fingerprint}>
-              <td>
+              <td className="ssh-access-lead">
                 <div className="ssh-access-key">
                   <b title={row.fingerprint}>{row.comment === "" ? t("ssh.no_comment") : row.comment}</b>
                   <span className="secondary mono">
@@ -148,18 +148,18 @@ function MachineTable({ machines }: { machines: MachineAccess[] }) {
   const t = useT();
   const now = useNow();
   return (
-    <Card className="scroll-x ssh-access">
-      <Table>
+    <Card className="scroll-x">
+      <Table top>
         <thead>
           <tr>
-            <th>{t("ssh.col_account")}</th>
+            <th className="ssh-access-lead">{t("ssh.col_account")}</th>
             <th>{t("ssh.col_keys")}</th>
             <th>{t("ssh.col_read")}</th>
           </tr>
         </thead>
         <tbody>
           {machines.flatMap((machine) => [
-            <tr className="ssh-access-machine" key={machine.machineID}>
+            <tr className="row-section ssh-access-machine" key={machine.machineID}>
               <td colSpan={3}>
                 <Link to={`/machines/${machine.machineID}/ssh`}>{machine.machineName}</Link>{" "}
                 <span className="secondary">{machineReading(t, machine, now)}</span>
@@ -167,7 +167,7 @@ function MachineTable({ machines }: { machines: MachineAccess[] }) {
             </tr>,
             ...machine.accounts.map((account) => (
               <tr key={`${machine.machineID}/${account.name}`}>
-                <td>
+                <td className="ssh-access-lead">
                   <Account name={account.name} privileged={account.privileged} />
                 </td>
                 <td>

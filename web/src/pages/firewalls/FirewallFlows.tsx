@@ -18,16 +18,16 @@ export function FirewallFlows({ flows }: { flows: FirewallFlowsResponse }) {
     <Card>
       <CardHeader title={t("firewall.flow_title")} aside={t("firewall.flow_hint")} />
       <ul className="firewall-legend">
-        <li>
-          <i className="firewall-legend-allow" />
+        <li className="firewall-legend-item">
+          <i className="firewall-legend-mark firewall-legend-allow" />
           {t("firewall.flow_allow")}
         </li>
-        <li>
-          <i className="firewall-legend-deny" />
+        <li className="firewall-legend-item">
+          <i className="firewall-legend-mark firewall-legend-deny" />
           {t("firewall.flow_deny")}
         </li>
-        <li>{t("firewall.flow_empty_cell")}</li>
-        <li>{t("firewall.flow_same_zone")}</li>
+        <li className="firewall-legend-item">{t("firewall.flow_empty_cell")}</li>
+        <li className="firewall-legend-item">{t("firewall.flow_same_zone")}</li>
       </ul>
       <div className="firewall-grid-scroll">
         <Table grid>
@@ -111,7 +111,7 @@ function FlowLineItem({ rule, flows }: { rule: FlowRule; flows: FirewallFlowsRes
         {line.from} → {line.to} : <b>{line.what}</b>
       </span>
       {(line.why !== "" || rule.effect === "deny") && (
-        <small>{rule.effect === "deny" ? (line.why === "" ? t("firewall.flow_denied") : `${t("firewall.flow_denied")} · ${line.why}`) : line.why}</small>
+        <small className="firewall-line-why">{rule.effect === "deny" ? (line.why === "" ? t("firewall.flow_denied") : `${t("firewall.flow_denied")} · ${line.why}`) : line.why}</small>
       )}
     </li>
   );
@@ -121,12 +121,12 @@ function FlowNotes({ flows }: { flows: FirewallFlowsResponse }) {
   const t = useT();
   return (
     <div className="firewall-notes">
-      <p className="secondary">
+      <p className="secondary firewall-note">
         {t("firewall.flow_note")} {flows.disabled > 0 && counted(t, "firewall.flow_disabled", flows.disabled)}
       </p>
       {flows.unplaced.length > 0 && (
         <Fold label={t("firewall.flow_unplaced", flows.unplaced.length)} initiallyOpen={false}>
-          <p className="secondary">{t("firewall.flow_unplaced_text")}</p>
+          <p className="secondary firewall-note">{t("firewall.flow_unplaced_text")}</p>
           <ul className="firewall-lines">
             {flows.unplaced.map((rule, index) => (
               <FlowLineItem key={index} rule={rule} flows={flows} />

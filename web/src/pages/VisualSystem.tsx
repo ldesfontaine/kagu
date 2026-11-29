@@ -112,7 +112,7 @@ export function VisualSystem() {
               {swatches.map(([name, values]) => (
                 <div className="swatch-item" key={name}>
                   <div className={`swatch sw-${name}`} />
-                  <b>{t(`visual.colors.${name.replace("-", "_")}`)}</b>
+                  <b className="swatch-name">{t(`visual.colors.${name.replace("-", "_")}`)}</b>
                   <span className="mono muted">--{name}</span>
                   <span className="mono muted">{values}</span>
                 </div>
@@ -417,8 +417,8 @@ export function VisualSystem() {
                     <Icon name="box" />
                   </span>
                   <span className="t">
-                    <b>nextcloud</b>
-                    <span>cloud.exemple.fr</span>
+                    <b className="node-name">nextcloud</b>
+                    <span className="node-sub">cloud.exemple.fr</span>
                   </span>
                   <Dot tone="ok" />
                 </div>
@@ -427,8 +427,8 @@ export function VisualSystem() {
                     <Icon name="box" />
                   </span>
                   <span className="t">
-                    <b>nextcloud</b>
-                    <span>{t("visual.nav.selected")}</span>
+                    <b className="node-name">nextcloud</b>
+                    <span className="node-sub">{t("visual.nav.selected")}</span>
                   </span>
                   <Dot tone="ok" />
                 </div>
@@ -437,8 +437,8 @@ export function VisualSystem() {
                     <Icon name="globe" />
                   </span>
                   <span className="t">
-                    <b>{t("visual.nav.internet")}</b>
-                    <span>{t("visual.nav.proxy_entry")}</span>
+                    <b className="node-name">{t("visual.nav.internet")}</b>
+                    <span className="node-sub">{t("visual.nav.proxy_entry")}</span>
                   </span>
                 </div>
               </div>

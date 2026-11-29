@@ -88,14 +88,6 @@
   flex: 1 1 auto;
   min-width: 0;
 
-  > span,
-  > a {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .card-t {
     flex: 0 1 auto;
   }
@@ -111,17 +103,18 @@
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
+}
 
-  > span {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+// Ce qui se tronque plutôt que de casser la ligne, dans le titre et le pied.
+.machine-card-clip {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-  > span:last-child {
-    flex: none;
-  }
+.machine-card-foot .machine-card-seen {
+  flex: none;
 }
 
 @media (max-width: bp.$desktop) {

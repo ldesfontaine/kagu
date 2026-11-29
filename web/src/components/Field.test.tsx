@@ -8,12 +8,12 @@ const ignore = () => undefined;
 describe("Checkbox", () => {
   it("montre son libellé à côté de la case", () => {
     const markup = renderToStaticMarkup(<Checkbox label="Prévenir" checked onChange={ignore} />);
-    expect(markup).toBe('<label><input type="checkbox" checked=""/>Prévenir</label>');
+    expect(markup).toBe('<label><input type="checkbox" class="checkbox" checked=""/>Prévenir</label>');
   });
 
   it("seule sur sa ligne, son nom est lu sans se montrer", () => {
     const markup = renderToStaticMarkup(<Checkbox readLabel="Choisir l'alerte" checked={false} onChange={ignore} className="row-check" />);
-    expect(markup).toBe('<label class="row-check"><input type="checkbox" aria-label="Choisir l&#x27;alerte"/></label>');
+    expect(markup).toBe('<label class="row-check"><input type="checkbox" class="checkbox" aria-label="Choisir l&#x27;alerte"/></label>');
   });
 
   it("refuse au typage une case sans nom", () => {

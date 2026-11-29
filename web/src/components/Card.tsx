@@ -24,9 +24,11 @@ export function CardBody({ gap, children }: { gap?: 8 | 10 | 12 | 16 | 24; child
   return <div className={gap ? `card-b gap-${gap}` : "card-b"}>{children}</div>;
 }
 
-export function KeyValue({ label, value, mono = false }: { label: string; value: ReactNode; mono?: boolean }) {
+// packed : la valeur suit l'étiquette au lieu d'aller au bord, pour une liste
+// de détails dans une cellule étroite.
+export function KeyValue({ label, value, mono = false, packed = false }: { label: string; value: ReactNode; mono?: boolean; packed?: boolean }) {
   return (
-    <div className="kv">
+    <div className={packed ? "kv kv-packed" : "kv"}>
       <span className="k">{label}</span>
       <span className={mono ? "mono" : undefined}>{value}</span>
     </div>

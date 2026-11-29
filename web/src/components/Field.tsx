@@ -66,7 +66,8 @@ type CheckboxName = { label: ReactNode; readLabel?: string } | { label?: undefin
 // disabled : une case montrée pour ce qu'elle dit, qu'on ne change pas.
 // indeterminate : une case qui couvre un ensemble dont une partie seulement
 // est cochée ; cet état ne se pose que par le DOM. className : la mise en
-// ligne de la case et de son libellé, propre à la page.
+// ligne de la case et de son libellé, propre à la page ; la case elle-même
+// porte la classe `checkbox`, que la page règle sous sa className.
 export function Checkbox({
   label,
   readLabel,
@@ -84,7 +85,7 @@ export function Checkbox({
   }, [indeterminate]);
   return (
     <label className={className}>
-      <input ref={box} type="checkbox" checked={checked} disabled={disabled} aria-label={readLabel} onChange={(event) => onChange(event.target.checked)} />
+      <input ref={box} type="checkbox" className="checkbox" checked={checked} disabled={disabled} aria-label={readLabel} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
   );
