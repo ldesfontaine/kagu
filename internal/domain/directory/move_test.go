@@ -13,7 +13,7 @@ import (
 // « déployé » (R-C1-2).
 func deployedOn(t *testing.T, b *bench, service directory.Service) {
 	t.Helper()
-	if _, err := b.directory.ManageService(context.Background(), service.ID); err != nil {
+	if _, err := b.directory.ManageService(context.Background(), service.ID, directory.ManagedByDeploy); err != nil {
 		t.Fatal(err)
 	}
 }

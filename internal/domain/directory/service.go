@@ -26,6 +26,9 @@ type Store interface {
 	// rangé et le passe en « managed » ; ErrManagedUnplaced s'il n'est pas
 	// rangé, ErrFolderTaken si le dossier est pris sur sa machine.
 	ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error
+	// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux
+	// pour un service observé ou absent, ou déjà dans cette vie.
+	SetDeclaredServiceLife(ctx context.Context, id string, life Life) (bool, error)
 	ListDeclaredServices(ctx context.Context, filter Filter) ([]Service, error)
 	// DeleteDeclaredService relit le plan du service et le supprime dans la
 	// même transaction : si des sondes ou des composants le visent encore,

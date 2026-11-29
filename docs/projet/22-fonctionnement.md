@@ -3040,9 +3040,12 @@ L'état du service se lit comme avant, par le rapport des conteneurs
 service neuf a le dossier `<projet>/<service>-<environnement>`
 (`acme/wordpress-production`) et le projet Compose qui s'en déduit, la barre
 remplacée par « _ » (`acme_wordpress-production`) : `agentwire.ServiceFolder`
-et `ComposeProjectOf`, une seule définition. Le dossier se fige au premier
-« Déployer » (`Directory.ManageService`) : le service passe alors en `mode =
-managed`, `life = declared`, et son projet Compose devient celui du dossier.
+et `ComposeProjectOf`, une seule définition. Le dossier se fige à la
+prise en main (`Directory.ManageService`, une seule définition), déclenchée
+par le premier « Déployer » d'un service Compose jamais déployé (R-D1-1,
+ARB-18) : le service passe alors en `mode = managed`, `life = declared`, son
+projet Compose devient celui du dossier, et l'audit écrit `service.manage`
+(dossier, projet Compose, déclencheur `deploy`) avant que l'ordre parte.
 Il ne change plus ensuite, ni par un renommage ni par un déplacement
 (R-OBJ-7). Un service déployé avant la `062` garde son dossier à un étage,
 son ancien projet Compose.
@@ -3051,14 +3054,14 @@ son ancien projet Compose.
 | --- | --- |
 | Mode et vie | `declared_services.mode` (`observed`, `managed`, `free` ; R-D1-1) et `life` (`declared`, `running`, `rolled_back`, `failed`, `awaiting_decision`, `stopped`, `removed`). Un service naît `observed`. Seul un service `managed` ou `free` a un dossier à lui (`folder`) ; l'index `declared_services_folder` tient (machine, dossier) unique parmi eux. Aucun écran n'affiche ces mots (R-MODE-7) |
 | La migration `062` | Passe en `managed`, `running`, dossier = projet Compose, un service Compose déployé : par ses runs (`deploy.Deployed` sur le dernier ordre qui a parlé du dossier), ou par un conteneur à son label lancé de `<racine de l'agent>/<projet>`. Deux services qui tomberaient dans le même dossier d'une machine restent `observed`. Un service passé en `managed` sans environnement est rangé dans la même transaction, comme au pas 3 de la `061` ; un choix qui l'attendait est appliqué. Elle échoue si un `managed` reste non rangé (R-D1-9) |
-| « Déployé » | Se lit dans le mode et la vie : `managed` ou `free`, et `life` autre que `declared` ; pour un service pris en main dont aucun rapport n'a encore posé la vie, le dernier ordre qui a parlé du dossier (ci-dessous). Les runs partent à 90 jours : un service migré qui a tourné il y a 100 jours reste déployé. Un service `observed` ne l'est jamais. R-C1-2 (un service déployé reste rangé) se lit aussi dans le mode |
+| « Déployé » | Se lit dans le mode et la vie : `managed` ou `free`, et `life` autre que `declared`. `life` est posé par le résultat de chaque `docker.deploy` et `docker.update` (`deploy.LifeAfter`, appelé par `action.Record` et par la boucle qui coupe les ordres) : `running` au succès, `failed` sur `compose_failed` ou `timeout`, `declared` sur `service_dir_missing`, inchangé sinon ; jamais relu dans les runs (R-D1-1, ARB-18). Les runs partent à 90 jours : un service migré qui a tourné il y a 100 jours reste déployé. Un service `observed` ne l'est jamais. R-C1-2 (un service déployé reste rangé) se lit aussi dans le mode |
 | Le projet Compose | Un projet Compose d'un service `managed` ou `free` n'est qu'à lui sur sa machine : une déclaration qui le reprend est refusée (`directory.compose_project_taken`, 409) ; un dossier déjà pris à la prise en main, `directory.folder_taken` (409) |
 | L'agent | Annonce `docker.deploy@2` (QA-33) : l'ordre porte `folder` à côté de `project`. Le serveur n'envoie aucun déploiement à un agent qui ne l'annonce pas (`deploy.agent_too_old`, 409, avant l'envoi et avant que le dossier se fige) |
 
 | | |
 | --- | --- |
 | Deux ordres | `docker.deploy` (le dossier du service ne doit **pas** exister : `service_dir_exists`) et `docker.update` (il doit exister : `service_dir_missing`), avec le droit homonyme. Ordres longs : acceptés tout de suite, exécutés par le worker, une heure au plus. Un dossier que Kagu ne sait pas avoir écrit se retire à la main |
-| Qui décide « Déployer » ou « Redéployer » | **Le dernier constat de l'agent sur le dossier** (`action_runs.service_id`) : parmi les ordres de ce service, le plus récent qui dit quelque chose du dossier. Réussi, `compose_failed` (Compose a échoué après l'écriture) et `timeout` (accepté puis plus de nouvelles : le dossier a pu être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini) disent « déployé » ; `service_dir_missing` (l'agent a regardé) dit « pas déployé ». Le reste ne compte pas : un refus d'avant l'écriture, un ordre expiré, et `service_dir_exists`, pour ne jamais proposer « Redéployer » par-dessus un dossier que Kagu ne sait pas avoir écrit. Un déploiement coupé se reprend donc en un geste au plus : « Redéployer », et si le dossier n'existait pas, l'agent répond `service_dir_missing` et « Déployer » revient |
+| Qui décide « Déployer » ou « Redéployer » | **La vie du service** (`declared_services.life`), posée par **le dernier constat de l'agent sur le dossier** : le résultat de chaque ordre de ce service qui dit quelque chose du dossier. La migration `062` a lu une fois ce constat dans les runs (`action_runs.service_id`, le plus récent) pour les services d'avant. Réussi, `compose_failed` (Compose a échoué après l'écriture) et `timeout` (accepté puis plus de nouvelles : le dossier a pu être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini) disent « déployé » ; `service_dir_missing` (l'agent a regardé) dit « pas déployé ». Le reste ne compte pas : un refus d'avant l'écriture, un ordre expiré, et `service_dir_exists`, pour ne jamais proposer « Redéployer » par-dessus un dossier que Kagu ne sait pas avoir écrit. Un déploiement coupé se reprend donc en un geste au plus : « Redéployer », et si le dossier n'existait pas, l'agent répond `service_dir_missing` et « Déployer » revient |
 | Le `compose.yml` | **Généré**, jamais saisi, déterministe : le même annuaire donne le même texte. Il est **réécrit à chaque** (re)déploiement : une retouche faite à la main sur la machine est perdue |
 | Le dossier de données | Un champ de l'unité, `data_path` (chemin absolu **dans le conteneur**, facultatif, un par unité) : `./data/<unité>:<data_path>`. Jamais de volume nommé. L'agent crée `data/<unité>` en `0755`, au compte de l'agent ; l'UID du conteneur reste à régler à la main. `data_path` s'exporte et s'applique (`data_path:` sous l'unité) |
 | Le `.env` | **Write-only** : facultatif, 64 Kio au plus, UTF-8 sans octet nul, saisi dans la boîte de confirmation, signé dans `OrderBody.Secret` (`{"env": "…"}`), écrit par l'agent en `0600`. Jamais stocké, jamais journalisé : l'audit dit `env: sent`, `action_runs.params` dit `"env_sent": true`. Absent au déploiement : aucun `.env`. Vide au redéploiement : celui de la machine reste. Pas de relecture dans cette version |
@@ -8162,6 +8165,7 @@ l'acteur de l'apply et avec son `apply_id`.
 | Déclarer, retirer l'hôte Proxmox d'une machine | `machine.proxmox_set`, `machine.proxmox_unset` | La machine qui porte l'hôte | `token_id` (ses quatre premiers caractères), `host` (l'hôte et le port, sans le schéma ni le chemin), `pinned` (`yes` ou `no`) ; au retrait, rien. **Ni l'adresse complète ni le secret** |
 | Projet | `project.create`, `.update`, `.delete` | Le projet | `title` |
 | Service déclaré | `service.create`, `.update`, `.delete`, `.review` | Le service | `machine_id`, `nature`, `origin`, `units` ; pour `.create` et `.update` d'une déclaration, `fields` (les champs changés, `directory.Classify`) |
+| Prise en main | `service.manage` | Le service | `machine_id`, `folder`, `compose_project`, `trigger` (`deploy` ; « Confirmer » de T06-14 à venir) |
 | Politique d'une unité | `unit.update_policy` | L'unité, nommée `service/unité` | `service_id`, `policy` |
 | Clé ignorée, puis plus | `ignored_key.create`, `.delete` | `machine/sorte/valeur` | `machine_id`, `kind` |
 | Sonde | `probe.create`, `.update`, `.delete`, `.pause`, `.resume` | La sonde | `kind`, `target` **masquée**, `machine_id`, `service_id` |

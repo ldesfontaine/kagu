@@ -233,7 +233,9 @@ type fakeMachines struct{ status machine.Status }
 
 func (f fakeMachines) Get(context.Context, string) (machine.Status, error) { return f.status, nil }
 
-// fakeRuns tient les ordres déjà envoyés pour le service.
+// fakeRuns tient les ordres déjà envoyés pour le service. folder est le
+// dernier qui a dit quelque chose du dossier : le banc en pose la vie du
+// service, comme son résultat l'a posée (deploy.LifeAfter).
 type fakeRuns struct{ folder, last *action.Run }
 
 func (f fakeRuns) LastServiceRun(context.Context, string, []agentwire.Kind) (action.Run, bool, error) {
@@ -241,13 +243,6 @@ func (f fakeRuns) LastServiceRun(context.Context, string, []agentwire.Kind) (act
 		return action.Run{}, false, nil
 	}
 	return *f.last, true, nil
-}
-
-func (f fakeRuns) LastFolderRun(context.Context, string, []agentwire.Kind) (action.Run, bool, error) {
-	if f.folder == nil {
-		return action.Run{}, false, nil
-	}
-	return *f.folder, true, nil
 }
 
 type fakeSender struct {
@@ -286,7 +281,13 @@ type bench struct {
 
 func newBench(rights string, runs fakeRuns) *bench {
 	b := &bench{sender: &fakeSender{}, machines: &fakeMachines{status: activeMachine(rights)}, runs: &runs}
-	b.service = deploy.New(fakeServices{service: nextcloud()}, nil, b.machines, b.runs, nil, b.sender, slog.New(slog.DiscardHandler))
+	service := nextcloud()
+	if runs.folder != nil {
+		if life, settles := deploy.LifeAfter(*runs.folder); settles {
+			service.Life = life
+		}
+	}
+	b.service = deploy.New(fakeServices{service: service}, nil, b.machines, b.runs, nil, b.sender, slog.New(slog.DiscardHandler))
 	return b
 }
 

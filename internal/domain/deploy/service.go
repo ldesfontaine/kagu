@@ -38,7 +38,9 @@ type Services interface {
 type Declarations interface {
 	OfferedVersion(ctx context.Context, unitID string) (string, bool, error)
 	SetUnitVersion(ctx context.Context, unitID, version string) error
-	ManageService(ctx context.Context, serviceID string) (directory.Service, error)
+	ManageService(ctx context.Context, serviceID string, trigger directory.ManageTrigger) (directory.Service, error)
+	// SetServiceLife pose la vie d'un service géré ou libre (R-D1-1).
+	SetServiceLife(ctx context.Context, serviceID string, life directory.Life) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -52,10 +54,6 @@ type Runs interface {
 	// LastServiceRun rend le dernier ordre de ces genres, quel que soit son
 	// état.
 	LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
-	// LastFolderRun rend le dernier qui a dit quelque chose du dossier du
-	// service sur la machine (le réussi, le Compose en échec, le coupé, le
-	// refusé faute de dossier).
-	LastFolderRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
 }
 
 // Sender envoie un ordre signé à l'agent d'une machine : le composant action.
@@ -116,14 +114,10 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if !target.Agent.IsActive() {
 		return Plan{}, machine.ErrNoAgent
 	}
-	folderRun, found, err := s.runs.LastFolderRun(ctx, serviceID, DeploymentKinds())
-	if err != nil {
-		return Plan{}, fmt.Errorf("read deployments: %w", err)
-	}
-	// Seul un service géré ou libre a un dossier sur la machine. Sa vie dit
-	// s'il a tourné ; les runs ne le disent encore que pour un service pris
-	// en main dont aucun rapport n'a encore posé sa vie.
-	deployed := service.HasFolder() && (service.Life != directory.LifeDeclared || Deployed(folderRun, found))
+	// Seul un service géré ou libre a un dossier sur la machine ; sa vie,
+	// posée par le résultat de chaque ordre qui l'écrit (SettleServiceLife),
+	// dit s'il y est. Jamais les runs, purgés à 90 jours (R-D1-1).
+	deployed := service.HasFolder() && service.Life != directory.LifeDeclared
 	last, hasLast, err := s.runs.LastServiceRun(ctx, serviceID, DeploymentKinds())
 	if err != nil {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
@@ -321,7 +315,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 		if !plan.MachineOnline {
 			return action.Run{}, action.ErrMachineOffline
 		}
-		if _, err := s.declarations.ManageService(ctx, serviceID); err != nil {
+		if _, err := s.declarations.ManageService(ctx, serviceID, directory.ManagedByDeploy); err != nil {
 			return action.Run{}, err
 		}
 	}
@@ -369,13 +363,43 @@ func secretOf(env *string) (json.RawMessage, error) {
 	return secret, nil
 }
 
-// Deployed dit si le service est déployé, d'après le dernier ordre qui a dit
-// quelque chose de son dossier (LastFolderRun) : seul un refus faute de
-// dossier dit qu'il n'existe pas. Un coupé (timeout) a pu l'écrire, et
-// l'agent ne retire pas un dossier qu'il n'a pas fini. Aucun ordre : jamais
-// déployé.
+// LifeAfter rend la vie que le résultat d'un ordre qui écrit le dossier
+// (DeploymentKinds) donne au service (R-D1-1, ARB-18) : le dossier écrit et
+// Compose lancé, running ; Compose en échec ou l'ordre coupé (le dossier a pu
+// être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini), failed ;
+// l'agent a regardé et le dossier manque, declared. Faux : le résultat ne dit
+// rien du dossier, la vie ne change pas.
+func LifeAfter(run action.Run) (directory.Life, bool) {
+	switch {
+	case !slices.Contains(DeploymentKinds(), run.Kind):
+		return "", false
+	case run.State == action.StateSucceeded:
+		return directory.LifeRunning, true
+	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout):
+		return directory.LifeFailed, true
+	case run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing:
+		return directory.LifeDeclared, true
+	}
+	return "", false
+}
+
+// SettleServiceLife pose la vie du service que vise un ordre fini qui écrit
+// son dossier (LifeAfter) ; l'annuaire ne touche qu'un service géré ou libre.
+func (s *Service) SettleServiceLife(ctx context.Context, run action.Run) error {
+	life, settles := LifeAfter(run)
+	if !settles || run.ServiceID == "" {
+		return nil
+	}
+	return s.declarations.SetServiceLife(ctx, run.ServiceID, life)
+}
+
+// Deployed est le prédicat des migrations 061 (QA-24) et 062, lu une fois
+// dans les runs : le dernier ordre qui a dit quelque chose du dossier laisse
+// le service ailleurs que « declared » (LifeAfter). Aucun ordre : jamais
+// déployé. En marche, c'est la vie du service qui le dit.
 func Deployed(lastFolderRun action.Run, found bool) bool {
-	return found && !(lastFolderRun.State == action.StateRefused && lastFolderRun.Reason == agentwire.ReasonServiceDirMissing)
+	life, settles := LifeAfter(lastFolderRun)
+	return found && settles && life != directory.LifeDeclared
 }
 
 func jsonOf(value any) (json.RawMessage, error) {

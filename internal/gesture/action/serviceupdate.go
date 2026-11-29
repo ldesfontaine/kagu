@@ -36,6 +36,26 @@ type ServiceUpdates interface {
 	SettleLateUpdate(ctx context.Context, runID, reason string) (UpdateEnd, bool, error)
 }
 
+// ServiceLives est ce que le composant attend de celui qui tient la vie d'un
+// service (R-D1-1, ARB-18) : la poser depuis le résultat d'un ordre fini qui
+// écrit son dossier. Le composant juge ce que le résultat dit.
+type ServiceLives interface {
+	SettleServiceLife(ctx context.Context, run Run) error
+}
+
+// settleServiceLife passe un déploiement fini (docker.deploy, docker.update)
+// à celui qui tient la vie du service : jamais lue ensuite dans les runs,
+// purgés à 90 jours. Une erreur se dit au journal : le run est déjà fermé.
+func (s *Service) settleServiceLife(ctx context.Context, run Run) {
+	if s.lives == nil || run.ServiceID == "" || !run.State.IsFinished() ||
+		(run.Kind != agentwire.KindDockerDeploy && run.Kind != agentwire.KindDockerUpdate) {
+		return
+	}
+	if err := s.lives.SettleServiceLife(ctx, run); err != nil {
+		s.logger.Warn("settle service life", "run_id", run.ID, "service_id", run.ServiceID, "error", err)
+	}
+}
+
 // settleServiceUpdate écrit ce qu'une montée de version devient : l'audit et
 // l'alerte d'un retour arrière, la fermeture de l'alerte quand la montée tient.
 // Une erreur se dit au journal : le run est déjà fermé.

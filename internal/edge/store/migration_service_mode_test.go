@@ -238,3 +238,22 @@ func TestDeclaration_RefusesTheComposeProjectOfAManagedService(t *testing.T) {
 		t.Fatalf("compose project of another machine: %v", err)
 	}
 }
+
+// La vie ne se pose que sur un service géré ou libre : un service observé
+// tire son état de ses conteneurs (R-D1-1).
+func TestSetDeclaredServiceLife_TouchesOnlyAServiceWithItsFolder(t *testing.T) {
+	db := migrateBeforeServiceMode(t, time.Now())
+	ctx := context.Background()
+	for service, want := range map[string]bool{"svc_blog": true, "svc_side": false, "svc_absent": false} {
+		changed, err := db.SetDeclaredServiceLife(ctx, service, directory.LifeFailed)
+		if err != nil || changed != want {
+			t.Errorf("%s: changed %v %v, want %v", service, changed, err, want)
+		}
+	}
+	if got := modeOf(t, db, "svc_side"); got != "observed/declared/" {
+		t.Fatalf("an observed service got a life: %q", got)
+	}
+	if changed, err := db.SetDeclaredServiceLife(ctx, "svc_blog", directory.LifeFailed); err != nil || changed {
+		t.Fatalf("the same life twice: %v %v", changed, err)
+	}
+}

@@ -98,7 +98,9 @@ func (w *world) SetUnitVersion(_ context.Context, unitID, version string) error 
 	return nil
 }
 
-func (w *world) ManageService(context.Context, string) (directory.Service, error) {
+func (w *world) SetServiceLife(context.Context, string, directory.Life) error { return nil }
+
+func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil
 }
@@ -120,9 +122,10 @@ func (w *world) SendForService(_ context.Context, order action.ServiceOrder) (ac
 func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (*deploy.Service, *world) {
 	t.Helper()
 	w := &world{service: nextcloud(), offered: "16.5"}
+	w.service.Life = directory.LifeRunning
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	machines.status.Agent.ServiceRollbackVersion = 1
-	runs := &fakeRuns{folder: succeededRun()}
+	runs := &fakeRuns{last: succeededRun()}
 	if change != nil {
 		change(w, machines, runs)
 	}
@@ -281,7 +284,7 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 		},
 		{
 			name: "never deployed", unit: dbUnitID, version: "16.5", want: deploy.ErrNotDeployed,
-			change: func(_ *world, _ *fakeMachines, runs *fakeRuns) { runs.folder = nil },
+			change: func(w *world, _ *fakeMachines, _ *fakeRuns) { w.service.Life = directory.LifeDeclared },
 		},
 		{
 			name: "right missing", unit: dbUnitID, version: "16.5", want: deploy.ErrRightMissing,

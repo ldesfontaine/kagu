@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 )
 
 // R-C1-2 à l'écriture (ARB-10) : un service déployé — géré, depuis la 062
@@ -63,7 +65,7 @@ func TestR_C1_2_ADeployedServiceIsNotUnplacedByAWrite(t *testing.T) {
 // c'est son mode qui dit « déployé » (R-C1-2).
 func (ts *testServer) succeededDeploy(t *testing.T, serviceID string) {
 	t.Helper()
-	if _, err := ts.directory.ManageService(context.Background(), serviceID); err != nil {
+	if _, err := ts.directory.ManageService(context.Background(), serviceID, directory.ManagedByDeploy); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -10,12 +10,14 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // fakeDeclarations prend en main comme l'annuaire : le dossier se fige.
 type fakeDeclarations struct {
 	managed []string
+	lives   []string
 	err     error
 }
 
@@ -25,7 +27,12 @@ func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, bool
 
 func (f *fakeDeclarations) SetUnitVersion(context.Context, string, string) error { return nil }
 
-func (f *fakeDeclarations) ManageService(_ context.Context, serviceID string) (directory.Service, error) {
+func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, life directory.Life) error {
+	f.lives = append(f.lives, serviceID+" "+string(life))
+	return nil
+}
+
+func (f *fakeDeclarations) ManageService(_ context.Context, serviceID string, _ directory.ManageTrigger) (directory.Service, error) {
 	if f.err != nil {
 		return directory.Service{}, f.err
 	}
@@ -118,8 +125,8 @@ func TestDeploy_AnAgentWithoutDockerDeploy2IsTooOld(t *testing.T) {
 	}
 }
 
-// Les runs partent à 90 jours : un service géré qui a tourné reste déployé
-// sans eux ; un service observé ne l'est jamais, même avec un run réussi.
+// Un service géré qui a tourné est déployé, sans run ; un service observé ne
+// l'est jamais, quelle que soit sa vie.
 func TestPlan_DeployedIsReadInTheModeAndTheLife(t *testing.T) {
 	ctx := context.Background()
 	running := nextcloud()
@@ -128,8 +135,10 @@ func TestPlan_DeployedIsReadInTheModeAndTheLife(t *testing.T) {
 	if plan, err := service.Plan(ctx, serviceID); err != nil || !plan.Deployed {
 		t.Fatalf("a running managed service without runs: %+v %v", plan.Deployed, err)
 	}
-	observed := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")},
-		fakeRuns{folder: succeededRun()}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+	stray := wordpress()
+	stray.Life = directory.LifeRunning
+	observed := deploy.New(fakeServices{service: stray}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")},
+		fakeRuns{last: succeededRun()}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 	if plan, err := observed.Plan(ctx, serviceID); err != nil || plan.Deployed {
 		t.Fatalf("an observed service with a run: %+v %v", plan.Deployed, err)
 	}
@@ -145,5 +154,45 @@ func TestUpgrade_AnAgentWithoutDockerDeploy2WritesNothing(t *testing.T) {
 	}
 	if len(w.calls) != 0 {
 		t.Fatalf("calls %v", w.calls)
+	}
+}
+
+// R-D1-1, ARB-18 : ce que le résultat d'un ordre qui écrit le dossier fait de
+// la vie du service ; le reste ne la touche pas.
+func TestLifeAfter_ReadsWhatTheRunSaidOfTheFolder(t *testing.T) {
+	cases := []struct {
+		kind   agentwire.Kind
+		state  action.State
+		reason string
+		life   directory.Life
+		ok     bool
+	}{
+		{agentwire.KindDockerDeploy, action.StateSucceeded, "", directory.LifeRunning, true},
+		{agentwire.KindDockerUpdate, action.StateSucceeded, "", directory.LifeRunning, true},
+		{agentwire.KindDockerDeploy, action.StateFailed, agentwire.ReasonComposeFailed, directory.LifeFailed, true},
+		{agentwire.KindDockerUpdate, action.StateFailed, action.ReasonTimeout, directory.LifeFailed, true},
+		{agentwire.KindDockerUpdate, action.StateRefused, agentwire.ReasonServiceDirMissing, directory.LifeDeclared, true},
+		// Ni un refus d'avant l'écriture, ni un dossier que Kagu ne sait pas
+		// avoir écrit, ni un échec tôt, ni un autre genre.
+		{agentwire.KindDockerDeploy, action.StateRefused, agentwire.ReasonServiceDirExists, "", false},
+		{agentwire.KindDockerDeploy, action.StateRefused, agentwire.ReasonDockerMissing, "", false},
+		{agentwire.KindDockerDeploy, action.StateFailed, agentwire.ReasonDiskFull, "", false},
+		{agentwire.KindDockerDeploy, action.StateExpired, "", "", false},
+		{agentwire.KindDockerRollback, action.StateSucceeded, "", "", false},
+	}
+	for _, c := range cases {
+		run := action.Run{ID: "run", Kind: c.kind, ServiceID: serviceID, State: c.state, Reason: c.reason}
+		life, ok := deploy.LifeAfter(run)
+		if life != c.life || ok != c.ok {
+			t.Errorf("%s %s %s: %q %v, want %q %v", c.kind, c.state, c.reason, life, ok, c.life, c.ok)
+		}
+		declarations := &fakeDeclarations{}
+		service := deploy.New(fakeServices{service: nextcloud()}, declarations, fakeMachines{}, fakeRuns{}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+		if err := service.SettleServiceLife(context.Background(), run); err != nil {
+			t.Fatal(err)
+		}
+		if settled := len(declarations.lives) == 1; settled != c.ok || (c.ok && declarations.lives[0] != serviceID+" "+string(c.life)) {
+			t.Errorf("%s %s %s: lives %v", c.kind, c.state, c.reason, declarations.lives)
+		}
 	}
 }

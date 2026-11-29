@@ -73,8 +73,8 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 	err := db.inTx(ctx, "apply run result", func(tx *sql.Tx) error {
 		var current, kind, agentID string
 		err := tx.QueryRowContext(ctx, `
-			SELECT state, action, machine_name, COALESCE(agent_id, '') FROM action_runs WHERE id = ? AND machine_id = ?`,
-			result.RunID, machineID).Scan(&current, &kind, &run.MachineName, &agentID)
+			SELECT state, action, machine_name, COALESCE(agent_id, ''), COALESCE(service_id, '') FROM action_runs WHERE id = ? AND machine_id = ?`,
+			result.RunID, machineID).Scan(&current, &kind, &run.MachineName, &agentID, &run.ServiceID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -164,17 +164,23 @@ func (db *DB) ExpireRuns(ctx context.Context, now time.Time) ([]string, error) {
 }
 
 // TimeoutRuns pose failed, timeout sur ce que l'agent a accepté avant
-// acceptedBefore sans le finir, et rend les machines touchées.
-func (db *DB) TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([]string, error) {
-	var machines []string
+// acceptedBefore sans le finir, et rend ces runs, fermés.
+func (db *DB) TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([]action.Run, error) {
+	var runs []action.Run
 	err := db.inTx(ctx, "time out runs", func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT DISTINCT COALESCE(machine_id, '') FROM action_runs
-			WHERE state = 'accepted' AND requested_at < ?`, acceptedBefore.Unix())
+			SELECT id, action, COALESCE(machine_id, ''), COALESCE(service_id, '') FROM action_runs
+			WHERE state = 'accepted' AND requested_at < ? ORDER BY requested_at, rowid`, acceptedBefore.Unix())
 		if err != nil {
 			return fmt.Errorf("list timing out runs: %w", err)
 		}
-		machines, err = collect(rows, scanString)
+		runs, err = collect(rows, func(row scanner) (action.Run, error) {
+			run := action.Run{State: action.StateFailed, Reason: action.ReasonTimeout, FinishedAt: now}
+			var kind string
+			err := row.Scan(&run.ID, &kind, &run.MachineID, &run.ServiceID)
+			run.Kind = agentwire.Kind(kind)
+			return run, err
+		})
 		if err != nil {
 			return err
 		}
@@ -186,7 +192,7 @@ func (db *DB) TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([
 		}
 		return nil
 	})
-	return machines, err
+	return runs, err
 }
 
 // CompleteAgentUpdates pose succeeded sur les mises à jour de cet agent qui
@@ -312,14 +318,11 @@ func (db *DB) LastServiceRun(ctx context.Context, serviceID string, kinds []agen
 	return lastServiceRun(ctx, db.sql, serviceID, kinds, "")
 }
 
-// LastFolderRun rend le dernier ordre de ces genres qui a dit quelque chose
+// lastFolderRun rend le dernier ordre de ces genres qui a dit quelque chose
 // du dossier du service sur la machine : réussi, Compose en échec, coupé
-// (timeout), ou refusé faute de dossier. « deploy » juge ce qu'il dit. Faux
-// s'il n'y en a aucun.
-func (db *DB) LastFolderRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
-	return lastFolderRun(ctx, db.sql, serviceID, kinds)
-}
-
+// (timeout), ou refusé faute de dossier ; deploy.Deployed juge ce qu'il dit.
+// Seules les migrations 061 et 062 le lisent : en marche, c'est la vie du
+// service qui le dit (R-D1-1). q est la transaction de la migration.
 func lastFolderRun(ctx context.Context, q planQuerier, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
 	return lastServiceRun(ctx, q, serviceID, kinds, ` AND (state = 'succeeded' OR (state = 'failed' AND refusal_reason IN ('compose_failed', 'timeout')) OR (state = 'refused' AND refusal_reason = 'service_dir_missing'))`)
 }

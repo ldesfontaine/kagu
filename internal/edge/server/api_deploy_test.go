@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -172,5 +174,68 @@ func TestDeploy_AnAgentWithoutDockerDeploy2IsRefusedBeforeSending(t *testing.T) 
 	}
 	for _, key := range []string{"deploy.agent_too_old", "deploy.unplaced", "directory.compose_project_taken", "directory.folder_taken"} {
 		requireKeyInEveryCatalog(t, server, key)
+	}
+}
+
+// R-D1-1, ARB-18 : la vie d'un service pris en main après la 062 est posée
+// par le résultat de son run, jamais relue dans les runs. Runs purgés à
+// 90 jours, « Redéployer » reste proposé ; un refus faute de dossier remet
+// « Déployer ». La prise en main a sa ligne d'audit.
+func TestR_D1_1_TheLifeSetByTheRunOutlivesThePurge(t *testing.T) {
+	server := newTestServer(t)
+	ctx := context.Background()
+	id, session := deploySetupSession(t, server, "observe,docker.deploy,docker.update")
+	base := "/api/directory/services/" + id
+	answer := func(path string, state agentwire.ActionState, reason string) {
+		t.Helper()
+		sent := callAPI(server.Server, http.MethodPost, base+path, map[string]any{})
+		if sent.Code != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, sent.Code, sent.Body.String())
+		}
+		var run actionRunJSON
+		decodeAPI(t, sent, &run)
+		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: state, Reason: reason}}}
+		if got := server.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
+			t.Fatalf("report: %d %s", got.Code, got.Body.String())
+		}
+	}
+	deployed := func() bool {
+		t.Helper()
+		var plan struct {
+			Deployed bool `json:"deployed"`
+		}
+		decodeAPI(t, callAPI(server.Server, http.MethodGet, base+"/deploy-plan", nil), &plan)
+		return plan.Deployed
+	}
+
+	answer("/actions/deploy", agentwire.ActionSucceeded, "")
+	if err := server.db.PurgeRuns(ctx, testNow.Add(action.Retention+24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.deploy") {
+		t.Fatalf("the runs were not purged: %s", runs.Body.String())
+	}
+	if !deployed() {
+		t.Fatal("runs purged: « Redéployer » is no longer offered")
+	}
+
+	answer("/actions/redeploy", agentwire.ActionRefused, agentwire.ReasonServiceDirMissing)
+	if deployed() {
+		t.Fatal("service_dir_missing: « Déployer » is not offered again")
+	}
+
+	events, err := server.db.ListAuditEvents(ctx, audit.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manages []audit.Event
+	for _, event := range events {
+		if event.Action == audit.ServiceManage {
+			manages = append(manages, event)
+		}
+	}
+	if len(manages) != 1 || manages[0].ObjectID != id || manages[0].Details["folder"] != "cloud/nextcloud-production" ||
+		manages[0].Details["compose_project"] != "cloud_nextcloud-production" || manages[0].Details["trigger"] != "deploy" {
+		t.Fatalf("the taking in hand is not audited once: %+v", manages)
 	}
 }

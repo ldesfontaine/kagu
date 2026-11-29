@@ -305,3 +305,18 @@ func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProj
 		return nil
 	})
 }
+
+// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux pour
+// un service observé ou absent, ou déjà dans cette vie.
+func (db *DB) SetDeclaredServiceLife(ctx context.Context, id string, life directory.Life) (bool, error) {
+	result, err := db.sql.ExecContext(ctx, `
+		UPDATE declared_services SET life = ? WHERE id = ? AND life != ? AND `+managedCondition, string(life), id, string(life))
+	if err != nil {
+		return false, fmt.Errorf("set declared service life: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("set declared service life: %w", err)
+	}
+	return changed > 0, nil
+}
