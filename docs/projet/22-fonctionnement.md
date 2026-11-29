@@ -5489,7 +5489,9 @@ recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
-  `machines`, `alerts`.
+  `machines`, `alerts` ; une machine dont le flux se ferme publie `machines`
+  (`machine.Service.Disconnect`), la ligne paraît sans recharger la page
+  (`web/e2e/accueil-a-traiter.spec.ts`).
 - **L'accueil** : la carte « À traiter » rend les lignes reçues telles quelles,
   sans tri, filtre ni ajout ; vide : « Rien ne t'attend. ». Elle remplace la
   carte « À configurer ». La tuile Alertes garde sa « plus urgente » jusqu'à

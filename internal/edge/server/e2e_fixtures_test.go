@@ -55,12 +55,13 @@ func TestE2EFixtureServer(t *testing.T) {
 	servertest.RequireFront(t)
 	server := newTestServer(t)
 	seedE2E(t, server)
+	attention := seedE2EAttention(t, server)
 
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpServer := &http.Server{Handler: e2eWithAgentScene(t, server, server.handler)}
+	httpServer := &http.Server{Handler: e2eWithAgentScene(t, server, e2eWithAttentionScene(attention, server.handler))}
 	go func() {
 		if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			t.Error(err)
