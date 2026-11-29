@@ -43,6 +43,8 @@ func (ts *testServer) seedAttention(t *testing.T) {
 	ts.alerts.ProbeCredentialsRemoved(ctx, paused)
 }
 
+// attentionLines rend les lignes de tous les groupes, dans leur ordre ;
+// chaque ligne doit être sous le groupe de son genre, et aucun groupe vide.
 func (ts *testServer) attentionLines(t *testing.T) []attentionLineJSON {
 	t.Helper()
 	got := callAPI(ts.Server, http.MethodGet, "/api/attention", nil)
@@ -51,11 +53,24 @@ func (ts *testServer) attentionLines(t *testing.T) []attentionLineJSON {
 	}
 	var response attentionResponse
 	decodeAPI(t, got, &response)
-	return response.Lines
+	var lines []attentionLineJSON
+	for _, group := range response.Groups {
+		if len(group.Lines) == 0 {
+			t.Fatalf("empty group %s", group.Kind)
+		}
+		for _, line := range group.Lines {
+			if line.Kind != group.Kind {
+				t.Fatalf("line %+v under the group %s", line, group.Kind)
+			}
+		}
+		lines = append(lines, group.Lines...)
+	}
+	return lines
 }
 
-// R-G1-11 : une session lit la liste « à traiter » entière, une ligne par
-// sujet, chacune avec son genre, son objet, depuis quand et son écran ;
+// R-G1-11 : une session lit la liste « à traiter » entière, groupée par genre,
+// une ligne par sujet, chacune avec son genre, son objet, depuis quand et son
+// écran, et le genre de l'alerte pour une alerte ouverte ;
 // l'accueil la lit telle quelle (Overview.test.tsx). Un jeton la reçoit en
 // 403 jusqu'à l'étape 11.
 func TestR_G1_11_TheHomeAndASessionReadOneList(t *testing.T) {
@@ -72,7 +87,7 @@ func TestR_G1_11_TheHomeAndASessionReadOneList(t *testing.T) {
 			t.Errorf("line %d: %+v", index, line)
 		}
 	}
-	if lines[1].Object.ID != remoteID || lines[2].Object.Type != "probe" {
+	if lines[1].Object.ID != remoteID || lines[2].Object.Type != "probe" || lines[2].AlertKind != "probe_password_removed" || lines[0].AlertKind != "" {
 		t.Fatalf("lines %+v", lines)
 	}
 	got := callAPI(server.Server, http.MethodGet, "/api/attention", nil)

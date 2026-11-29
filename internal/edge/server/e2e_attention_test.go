@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -85,24 +84,7 @@ func seedE2EAttention(t *testing.T, ts *testServer) *e2eAttentionScene {
 // tête : « disconnect » ferme le flux de relais-sud (le composant publie
 // « machines »), « reconnect » le rouvre.
 func e2eWithAttentionScene(scene *e2eAttentionScene, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != e2eAttentionScenePath || r.Method != http.MethodPost {
-			next.ServeHTTP(w, r)
-			return
-		}
-		var body struct {
-			Scene string `json:"scene"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if err := scene.play(r.Context(), body.Scene); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
+	return e2eSceneRoute(e2eAttentionScenePath, scene.play, next)
 }
 
 func (scene *e2eAttentionScene) play(ctx context.Context, name string) error {

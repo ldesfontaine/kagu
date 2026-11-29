@@ -4,7 +4,7 @@ import type { ActionsResponse, ActionRun, AgentMigration, AgentUpdateOffer, Agen
 import type { APITokensState } from "./apiTokens";
 import type { AlertResponse, AlertsResponse, ChannelsResponse, MutesResponse } from "./alerts";
 import type { AuditForwarding, AuditResponse } from "./audit";
-import type { AttentionLine, AttentionResponse } from "./attention";
+import type { AttentionGroup, AttentionLine, AttentionResponse } from "./attention";
 import type { BackupDestination, BackupForget, BackupKeyring, BackupMachine, BackupMachineRight, BackupOverview, BackupPath, BackupPlan, BackupPartResult, BackupProtection, BackupRetention, BackupSource, BackupSourcePart, BackupTarget, BackupVerify, Backups, ResticRun, RetentionFloor } from "./backups";
 import type { AuthState } from "./auth";
 import type { RefusalFix } from "./client";
@@ -1328,11 +1328,15 @@ const contract: Record<string, Shape<unknown>> = {
   "alerts.golden.json": alerts,
   "api_tokens.golden.json": apiTokens,
   "attention.golden.json": shape<AttentionResponse>("AttentionResponse", {
-    lines: shape<AttentionLine>("AttentionLine", {
+    groups: shape<AttentionGroup>("AttentionGroup", {
       kind: value,
-      object: shape("AttentionObject", { type: value, id: value, name: value }),
-      since: value,
-      screen: value,
+      lines: shape<AttentionLine>("AttentionLine", {
+        kind: value,
+        object: shape("AttentionObject", { type: value, id: value, name: value }),
+        since: value,
+        screen: value,
+        alert_kind: optional(value),
+      }),
     }),
   }),
   "audit.golden.json": audit,

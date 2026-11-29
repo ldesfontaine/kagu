@@ -2,6 +2,7 @@ package attention
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -81,11 +82,27 @@ func (f fakeAlerts) List(_ context.Context, status alert.Status) ([]alert.Alert,
 	return f, nil
 }
 
-func listOf(t *testing.T, sources fakeSources) []Line {
+func groupsOf(t *testing.T, sources fakeSources) []Group {
 	t.Helper()
-	lines, err := List(context.Background(), Sources{Requests: sources, Machines: sources, Alerts: fakeAlerts(sources.alerts)})
+	groups, err := List(context.Background(), Sources{Requests: sources, Machines: sources, Alerts: fakeAlerts(sources.alerts)})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return groups
+}
+
+// listOf rend les lignes de tous les groupes, dans leur ordre ; chaque ligne
+// est sous le groupe de son genre.
+func listOf(t *testing.T, sources fakeSources) []Line {
+	t.Helper()
+	var lines []Line
+	for _, group := range groupsOf(t, sources) {
+		for _, line := range group.Lines {
+			if line.Kind != group.Kind {
+				t.Fatalf("line %+v under the group %s", line, group.Kind)
+			}
+		}
+		lines = append(lines, group.Lines...)
 	}
 	return lines
 }
@@ -153,5 +170,30 @@ func TestList_KeepsTheKindOrderAndEachSourceOrder(t *testing.T) {
 	}
 	if lines[0].Object.Type != ObjectVerbRequest || lines[0].Screen != "/" || lines[3].Object.Type != string(alert.ObjectProbe) {
 		t.Fatalf("lines %+v", lines)
+	}
+	if lines[3].AlertKind != alert.KindProbePasswordRemoved || lines[2].AlertKind != "" {
+		t.Fatalf("alert kinds %+v", lines)
+	}
+}
+
+// Un groupe par genre qui a des lignes, dans l'ordre de Kinds : un genre sans
+// ligne n'a pas de groupe vide.
+func TestList_GroupsTheLinesByKindWithoutEmptyGroups(t *testing.T) {
+	groups := groupsOf(t, fakeSources{
+		requests: []verbrequest.Request{{ID: "vrq_1", ObjectName: "vps-paris-1", CreatedAt: testNow}},
+		alerts: []alert.Alert{
+			{ID: 3, Kind: alert.KindProbePasswordRemoved, Object: alert.Object{Kind: alert.ObjectProbe, ID: "p1", Name: "base"}, OpenedAt: testNow},
+			{ID: 4, Kind: alert.KindDiskFull, Object: alert.Object{Kind: alert.ObjectVolume, ID: "m1:/", Name: "/"}, OpenedAt: testNow},
+		},
+	})
+	var got []string
+	for _, group := range groups {
+		got = append(got, fmt.Sprintf("%s:%d", group.Kind, len(group.Lines)))
+	}
+	if want := []string{"request_pending:1", "alert_open:2"}; !slices.Equal(got, want) {
+		t.Fatalf("groups %v, want %v", got, want)
+	}
+	if empty := groupsOf(t, fakeSources{}); len(empty) != 0 {
+		t.Fatalf("groups %+v, want none", empty)
 	}
 }

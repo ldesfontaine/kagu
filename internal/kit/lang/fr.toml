@@ -63,9 +63,9 @@ no_result = "Aucun résultat"
 [attention]
 title = "À traiter"
 empty = "Rien ne t'attend."
-kind_request_pending = "Demande d'un agent IA à confirmer"
-kind_machine_offline = "Machine qui ne répond pas"
-kind_alert_open = "Alerte ouverte"
+kind_request_pending = "Demandes d'agent IA à confirmer"
+kind_machine_offline = "Machines qui ne répondent pas"
+kind_alert_open = "Alertes ouvertes"
 
 [overview]
 agent_rolled_back = "Agent revenu en arrière"

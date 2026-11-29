@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useAlerts, type AlertsResponse } from "../api/alerts";
-import { useAttention } from "../api/attention";
+import { useAttention, type AttentionLine } from "../api/attention";
 import { useBackupOverview } from "../api/backups";
 import { useCounts, type Counts } from "../api/counts";
 import { useMachines } from "../api/machines";
 import { useCurrentResources } from "../api/resources";
 import { ActionButton } from "../components/ActionButton";
 import { Card, CardBody, CardHeader, EmptyCard, EmptyLine, Stat } from "../components/Card";
+import { Fold } from "../components/Disclosure";
 import { Failure } from "../components/Failure";
 import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
 import { NetworkMap } from "../components/netmap/NetworkMap";
@@ -62,34 +63,48 @@ function BackupsTile() {
   );
 }
 
-// La carte « À traiter » : la liste du serveur, telle quelle (R-G1-11). Elle
-// n'en trie, n'en filtre ni n'en complète aucune ligne : c'est la même qu'un
-// agent IA lit. Chaque ligne mène à l'écran du geste ; vide, elle le dit.
+// La carte « À traiter » : la liste du serveur, telle quelle (R-G1-11). Un
+// pli par genre, son titre et son compte ; un clic le déplie sur ses lignes
+// (décision de Lucas, 29/11/2026). Elle n'en trie, n'en regroupe, n'en filtre
+// ni n'en complète aucune : c'est la même qu'un agent IA lit. Chaque ligne
+// mène à l'écran du geste ; vide, la carte le dit.
 function AttentionCard() {
   const t = useT();
-  const now = useNow();
   const attention = useAttention();
-  const lines = attention.data?.lines;
+  const groups = attention.data?.groups;
   return (
     <Card>
       <CardHeader title={t("attention.title")} />
       <Failure error={attention.error} />
-      {lines !== undefined && lines.length === 0 && (
+      {groups !== undefined && (
         <CardBody>
-          <EmptyLine text={t("attention.empty")} />
+          {groups.length === 0 && <EmptyLine text={t("attention.empty")} />}
+          {groups.map((group) => (
+            <Fold key={group.kind} label={t(`attention.kind_${group.kind}`)} hint={String(group.lines.length)} initiallyOpen={false}>
+              <List>
+                {group.lines.map((line) => (
+                  <AttentionRow key={`${line.object.type}:${line.object.id}:${line.screen}`} line={line} />
+                ))}
+              </List>
+            </Fold>
+          ))}
         </CardBody>
       )}
-      {lines !== undefined && lines.length > 0 && (
-        <List>
-          {lines.map((line) => (
-            <div className="row" key={`${line.kind}:${line.object.type}:${line.object.id}:${line.screen}`}>
-              <RowText title={<Link to={line.screen}>{t(`attention.kind_${line.kind}`)}</Link>}>{line.object.name}</RowText>
-              <RowWhen>{ago(t, line.since, now)}</RowWhen>
-            </div>
-          ))}
-        </List>
-      )}
     </Card>
+  );
+}
+
+// Une ligne : une alerte se lit par son titre puis son objet ; une demande ou
+// une machine, par son nom.
+function AttentionRow({ line }: { line: AttentionLine }) {
+  const t = useT();
+  const now = useNow();
+  const alertTitle = line.alert_kind === undefined ? null : t(`alert.kind_${line.alert_kind}`);
+  return (
+    <div className="row">
+      <RowText title={<Link to={line.screen}>{alertTitle ?? line.object.name}</Link>}>{alertTitle === null ? undefined : line.object.name}</RowText>
+      <RowWhen>{ago(t, line.since, now)}</RowWhen>
+    </div>
   );
 }
 

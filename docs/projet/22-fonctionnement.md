@@ -5478,22 +5478,30 @@ recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
   (`alertsWithTheirOwnLine`) : `machine_lost`, que `machine_offline` dit déjà.
   Chaque genre ajouté la complète.
 - **Les genres** se déclarent une fois par `attention.Define`, sur le patron de
-  `step.Define` ; libellé `attention.kind_<genre>` dans `fr.toml` et `en.toml`.
+  `step.Define` ; libellé `attention.kind_<genre>` dans `fr.toml` et `en.toml`,
+  le titre de son groupe (« Alertes ouvertes »).
   `TestR_G1_11_AKindWithoutLabelIsRefused` refuse un genre sans libellé. Les
   étapes 6, 7 et 9 ajoutent les leurs (T06-05 et suivants).
-- **L'ordre** : les genres dans l'ordre de leur déclaration ; dans un genre,
-  celui du composant (demandes les plus anciennes, machines par nom, alertes
+- **Les groupes** (décision de Lucas, 29/11/2026) : `List` rend un groupe par
+  genre qui a des lignes, jamais un groupe vide ; le serveur regroupe, l'écran
+  ne recalcule rien.
+- **L'ordre** : les groupes dans l'ordre de déclaration des genres ; dans un
+  groupe, celui du composant (demandes les plus anciennes, machines par nom, alertes
   les plus graves puis les plus récentes).
-- **Route** : `GET /api/attention` → `{"lines": [{kind, object: {type, id,
-  name}, since, screen}]}`. Session seulement : hors de `apiTokenRoutes`, un
+- **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
+  object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
+  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors de `apiTokenRoutes`, un
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
   `machines`, `alerts` ; une machine dont le flux se ferme publie `machines`
   (`machine.Service.Disconnect`), la ligne paraît sans recharger la page
   (`web/e2e/accueil-a-traiter.spec.ts`).
-- **L'accueil** : la carte « À traiter » rend les lignes reçues telles quelles,
-  sans tri, filtre ni ajout ; vide : « Rien ne t'attend. ». Elle remplace la
+- **L'accueil**, seul écran qui la lit : la carte « À traiter » rend les
+  groupes reçus tels quels, sans tri, regroupement, filtre ni ajout. Un pli
+  fermé par groupe, son titre et son compte ; un clic le déplie sur ses
+  lignes. Une alerte se lit par son titre (`alert.kind_<alert_kind>`) puis son
+  objet ; une demande ou une machine, par son nom. Vide : « Rien ne t'attend. ». Elle remplace la
   carte « À configurer ». La tuile Alertes garde sa « plus urgente » jusqu'à
   T05-20.
 

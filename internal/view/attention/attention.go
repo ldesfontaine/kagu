@@ -76,11 +76,21 @@ type Object struct {
 }
 
 // Line : le genre, l'objet, depuis quand, et l'écran où se fait le geste.
+// AlertKind est le genre de l'alerte d'une ligne alert_open, dont l'écran
+// tire le titre ; vide pour les autres genres.
 type Line struct {
-	Kind   Kind
-	Object Object
-	Since  time.Time
-	Screen string
+	Kind      Kind
+	Object    Object
+	Since     time.Time
+	Screen    string
+	AlertKind alert.Kind
+}
+
+// Group : les lignes d'un genre (décision de Lucas, 29/11/2026 : l'accueil
+// les montre regroupées, avec leur compte, et déplie un genre d'un clic).
+type Group struct {
+	Kind  Kind
+	Lines []Line
 }
 
 // Les écrans des lignes. Les demandes se confirment sur l'accueil, dans leur
@@ -109,10 +119,11 @@ type Sources struct {
 	Alerts   Alerts
 }
 
-// List rend ce qui attend, genre par genre dans l'ordre de Kinds ; dans un
-// genre, l'ordre de son composant (les demandes les plus anciennes, les
-// machines par nom, les alertes les plus graves). L'écran l'affiche tel quel.
-func List(ctx context.Context, sources Sources) ([]Line, error) {
+// List rend ce qui attend, un groupe par genre qui a des lignes, dans
+// l'ordre de Kinds ; dans un groupe, l'ordre de son composant (les demandes
+// les plus anciennes, les machines par nom, les alertes les plus graves).
+// L'écran l'affiche tel quel.
+func List(ctx context.Context, sources Sources) ([]Group, error) {
 	requests, err := pendingRequests(ctx, sources.Requests)
 	if err != nil {
 		return nil, err
@@ -125,7 +136,13 @@ func List(ctx context.Context, sources Sources) ([]Line, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(requests, machines, alerts), nil
+	var groups []Group
+	for _, lines := range [][]Line{requests, machines, alerts} {
+		if len(lines) > 0 {
+			groups = append(groups, Group{Kind: lines[0].Kind, Lines: lines})
+		}
+	}
+	return groups, nil
 }
 
 func pendingRequests(ctx context.Context, source Requests) ([]Line, error) {
@@ -185,10 +202,11 @@ func openAlerts(ctx context.Context, source Alerts) ([]Line, error) {
 			continue
 		}
 		lines = append(lines, Line{
-			Kind:   KindAlertOpen,
-			Object: Object{Type: string(found.Object.Kind), ID: found.Object.ID, Name: found.Object.Name},
-			Since:  found.OpenedAt,
-			Screen: alert.ScreenPath(found.ID),
+			Kind:      KindAlertOpen,
+			Object:    Object{Type: string(found.Object.Kind), ID: found.Object.ID, Name: found.Object.Name},
+			Since:     found.OpenedAt,
+			Screen:    alert.ScreenPath(found.ID),
+			AlertKind: found.Kind,
 		})
 	}
 	return lines, nil
