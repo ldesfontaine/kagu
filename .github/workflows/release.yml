@@ -172,7 +172,7 @@ jobs:
       - name: les binaires sont ceux de build, octet par octet
         id: compare
         run: |
-          for fichier in opencloud-linux-amd64 opencloud-linux-arm64 SHA256SUMS; do
+          for fichier in kagu-linux-amd64 kagu-linux-arm64 SHA256SUMS; do
             cmp "$RUNNER_TEMP/dist-build/$fichier" "$RUNNER_TEMP/dist-rebuild/$fichier"
           done
           sommes=$(sha256sum "$RUNNER_TEMP/dist-rebuild/SHA256SUMS" | cut -d' ' -f1)
@@ -205,13 +205,13 @@ jobs:
           sha256sum --strict -c SHA256SUMS
           # LC_ALL=C : l'ordre du tri ne dépend pas de la langue du runner
           liste=$(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')
-          if [ "$liste" != "SHA256SUMS opencloud-linux-amd64 opencloud-linux-arm64 " ]; then
+          if [ "$liste" != "SHA256SUMS kagu-linux-amd64 kagu-linux-arm64 " ]; then
             echo "le dossier reçu ne contient pas exactement les fichiers du build : $liste"
             exit 1
           fi
           # SHA256SUMS est ce qui est signé : il ne liste que les deux binaires
           noms=$(sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS | LC_ALL=C sort | tr '\n' ' ')
-          if [ "$noms" != "opencloud-linux-amd64 opencloud-linux-arm64 " ]; then
+          if [ "$noms" != "kagu-linux-amd64 kagu-linux-arm64 " ]; then
             echo "SHA256SUMS ne liste pas exactement les deux binaires : $noms"
             exit 1
           fi
@@ -220,12 +220,25 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          # Le plancher de sécurité (R-B2-11), variable de l'environnement
+          # release posée par Lucas ; vide, la version n'en porte pas.
+          RELEASE_FLOOR: ${{ vars.RELEASE_FLOOR }}
         run: |
+          # la forme se refuse ici ; un plancher au-dessus de la version,
+          # release sign le refuse lui-même
+          plancher=()
+          if [ -n "$RELEASE_FLOOR" ]; then
+            if ! [[ "$RELEASE_FLOOR" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::RELEASE_FLOOR doit être vide ou de la forme vX.Y.Z (reçu : $RELEASE_FLOOR)"
+              exit 1
+            fi
+            plancher=(-floor "$RELEASE_FLOOR")
+          fi
           # l'artefact perd le bit d'exécution
           signataire="$RUNNER_TEMP/signer"
-          cp dist-release/opencloud-linux-amd64 "$signataire"
+          cp dist-release/kagu-linux-amd64 "$signataire"
           chmod 0755 "$signataire"
-          "$signataire" release sign -key-env RELEASE_SIGNING_KEY -version "$TAG" dist-release/SHA256SUMS
+          "$signataire" release sign -key-env RELEASE_SIGNING_KEY -version "$TAG" "${plancher[@]}" dist-release/SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -264,10 +277,10 @@ jobs:
       - name: vérifier avec les clés embarquées
         run: |
           verificateur="$RUNNER_TEMP/verifier"
-          cp dist-release/opencloud-linux-amd64 "$verificateur"
+          cp dist-release/kagu-linux-amd64 "$verificateur"
           chmod 0755 "$verificateur"
-          "$verificateur" release verify dist-release/opencloud-linux-amd64
-          "$verificateur" release verify dist-release/opencloud-linux-arm64
+          "$verificateur" release verify dist-release/kagu-linux-amd64
+          "$verificateur" release verify dist-release/kagu-linux-arm64
 
       - name: la version n'existe toujours pas
         env:
@@ -290,9 +303,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          notes="Binaires statiques Linux, signés. Vérifier : opencloud release verify <binaire>, ou minisign -Vm SHA256SUMS -P <clé de docs/installation.md>, puis sha256sum -c --ignore-missing SHA256SUMS. Installation : docs/installation.md."
+          notes="Binaires statiques Linux, signés. Vérifier : kagu release verify <binaire>, ou minisign -Vm SHA256SUMS -P <clé de docs/installation.md>, puis sha256sum -c --ignore-missing SHA256SUMS. Installation : docs/installation.md."
           # La liste exacte, pas dist-release/* : rien d'autre ne se publie.
-          fichiers=(dist-release/SHA256SUMS dist-release/SHA256SUMS.minisig dist-release/opencloud-linux-amd64 dist-release/opencloud-linux-arm64)
+          fichiers=(dist-release/SHA256SUMS dist-release/SHA256SUMS.minisig dist-release/kagu-linux-amd64 dist-release/kagu-linux-arm64)
           if [ "${TAG#v0.}" != "$TAG" ]; then
             gh release create "$TAG" "${fichiers[@]}" --verify-tag --title "$TAG" --prerelease --notes "$notes"
           else
