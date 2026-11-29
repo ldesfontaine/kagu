@@ -12,7 +12,7 @@ import { actorText, failedObjectText, stateTone, summaryText, totalChanges, writ
 import { formatClock } from "../lib/time";
 
 // Un passage du journal : en tête, les signaux du plan que l'opérateur avait
-// confirmé (QA-28) ; ses faits, pourquoi il s'est arrêté s'il l'a été, et ce
+// confirmé (R-C1-11) ; ses faits, pourquoi il s'est arrêté s'il l'a été, et ce
 // plan, dans l'ordre d'écriture.
 export function ApplyDetail() {
   const { id = "" } = useParams();

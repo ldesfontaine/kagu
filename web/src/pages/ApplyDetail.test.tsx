@@ -19,7 +19,7 @@ vi.mock("../api/manifest", async (importOriginal) => ({
 }));
 
 // Le passage de W-M8 : les signaux dont le champ existe à l'étape 5 (QA-27),
-// gardés avec son plan (QA-28).
+// gardés avec son plan (R-C1-11).
 const signals: NonNullable<Apply["warnings"]> = [
   { key: "manifest.warn_new_registry", kind: "service", name: "app-1/shop", value: "registry.example.net/shop/app" },
   { key: "manifest.warn_address", kind: "service", name: "app-1/shop", value: "kagu.exemple.fr" },

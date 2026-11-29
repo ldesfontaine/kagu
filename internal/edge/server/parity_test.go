@@ -75,19 +75,21 @@ func TestRoutes_EveryWriteHasAScreenCallerOrAReason(t *testing.T) {
 }
 
 // Le registre des verbes est figé dans testdata/verbs.golden.json, avec le
-// niveau de chacun, une ligne par route : le front y lit les verbes (dans
-// l'ordre du registre) pour prouver que chacun a son geste d'écran.
+// niveau de chacun et s'il est ouvert aux jetons, une ligne par route : le
+// front y lit les verbes (dans l'ordre du registre) pour prouver que chaque
+// verbe ouvert aux jetons a son geste d'écran.
 func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 	type entry struct {
 		ID      string `json:"id"`
 		Route   string `json:"route"`
 		Reverse string `json:"reverse"`
 		Level   int    `json:"level"`
+		Token   bool   `json:"token"`
 	}
 	entries := []entry{}
 	for _, offered := range verb.Default.All() {
 		for _, route := range offered.Routes() {
-			entries = append(entries, entry{route.ID, route.Route, route.Reverse, route.Level})
+			entries = append(entries, entry{route.ID, route.Route, route.Reverse, route.Level, route.Token})
 		}
 	}
 	body, err := json.Marshal(map[string][]entry{"verbs": entries})

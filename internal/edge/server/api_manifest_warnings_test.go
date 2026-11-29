@@ -19,7 +19,7 @@ func TestManifest_WarningKeysExistInEveryCatalog(t *testing.T) {
 }
 
 // Le plan rend ses signaux avant ses changements, et le passage les garde
-// (QA-28) : le détail du journal les montre en tête.
+// (R-C1-11) : le détail du journal les montre en tête.
 func TestR_C1_11_PlanAnswersItsSignalsAndTheApplyKeepsThem(t *testing.T) {
 	server := newTestServer(t)
 	server.seedManifest(t)

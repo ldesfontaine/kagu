@@ -584,8 +584,8 @@ dans les clés de catalogue (`alerts.tab_*` retirées).
 | Pièce | Rôle |
 | --- | --- |
 | `web/src/api/routes.ts` | Chaque écriture du front déclare son motif, tel que dans `routes.txt` : `"POST /api/probes/{id}/actions/pause"` ; `api/*.ts` appellent par motif + paramètres (`segment()` garde ses contrôles) |
-| `verbs.golden.json` | Le registre (`id`, `route`, `reverse`) écrit par le banc Go existant (`compareGolden`, `internal/edge/server/api_test.go:252`) |
-| Test front | Chaque motif déclaré existe dans `internal/edge/server/testdata/routes.txt` ; **chaque verbe** du golden a un geste d'écran (son motif est déclaré) |
+| `verbs.golden.json` | Le registre (`id`, `route`, `reverse`, `level`, `token`) écrit par le banc Go existant (`compareGolden`, `internal/edge/server/api_test.go:252`) |
+| Test front | Chaque motif déclaré existe dans `internal/edge/server/testdata/routes.txt` ; **chaque verbe du golden ouvert aux jetons** (`token: true`) a un geste d'écran (son motif est déclaré) ; un geste de niveau 3 ou 4 sans écran a sa raison dans `writesWithoutScreen` |
 | Test Go | Chaque route d'écriture de `routes.txt` est appelée par le front **ou** listée « sans écran » avec sa raison (agent, ping, statut public) : une route sans appelant est du code mort |
 | Puce `MCP` | `ActionButton` / `MoreMenu` reçoivent le motif ; puce si le motif est la route d'un verbe. Le registre arrive par `GET /api/session` (`verbs: [{id, route}]`), lu au chargement |
 

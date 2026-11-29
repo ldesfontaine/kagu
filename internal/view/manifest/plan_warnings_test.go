@@ -235,7 +235,7 @@ func TestR_C1_11_SignalsAreInThePlanHash(t *testing.T) {
 	}
 }
 
-// QA-28 : les signaux se gardent avec le plan du passage, que le détail
+// R-C1-11 : les signaux se gardent avec le plan du passage, que le détail
 // montre en tête.
 func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 	b, exported := seeded(t)

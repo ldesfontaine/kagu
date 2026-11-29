@@ -77,7 +77,7 @@ type Apply struct {
 	Error       string
 	ErrorObject string
 	// Changes est le plan confirmé, dans l'ordre d'écriture, et Warnings ses
-	// signaux, gardés avec lui (QA-28). Les listes du journal ne les portent
+	// signaux, gardés avec lui (R-C1-11). Les listes du journal ne les portent
 	// pas.
 	Changes  []Change
 	Warnings []Warning

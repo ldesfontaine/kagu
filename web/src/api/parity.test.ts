@@ -3,8 +3,9 @@ import { expect, test } from "vitest";
 import { writes } from "./routes";
 
 // La parité UI / MCP (doc refonte-ux, §3.7) : toute écriture d'écran est une
-// route de l'API, tout verbe du registre a son geste d'écran. Le versant Go
-// (une route d'écriture sans appelant) est internal/edge/server/parity_test.go.
+// route de l'API ; tout verbe ouvert aux jetons a son geste d'écran ; un geste
+// fermé aux jetons sans écran dit sa raison côté Go (writesWithoutScreen,
+// internal/edge/server/parity_test.go), une seule fois.
 
 const routesFile = import.meta.glob<string>("../../../internal/edge/server/testdata/routes.txt", { eager: true, import: "default", query: "?raw" });
 const verbsFile = import.meta.glob<string>("../../../internal/edge/server/testdata/verbs.golden.json", { eager: true, import: "default", query: "?raw" });
@@ -24,6 +25,7 @@ interface Verb {
   id: string;
   route: string;
   reverse: string;
+  token: boolean;
 }
 
 const verbs = (JSON.parse(onlyContent(verbsFile)) as { verbs: Verb[] }).verbs;
@@ -39,8 +41,9 @@ test("chaque écriture déclarée a un appelant dans api/", () => {
   expect(unused).toEqual([]);
 });
 
-test("chaque verbe du registre a son geste d'écran", () => {
-  expect(verbs.length).toBeGreaterThan(0);
-  const withoutGesture = verbs.filter((verb) => !(writes as readonly string[]).includes(verb.route)).map((verb) => verb.id);
+test("chaque verbe ouvert aux jetons a son geste d'écran", () => {
+  const open = verbs.filter((verb) => verb.token);
+  expect(open.length).toBeGreaterThan(0);
+  const withoutGesture = open.filter((verb) => !(writes as readonly string[]).includes(verb.route)).map((verb) => verb.id);
   expect(withoutGesture).toEqual([]);
 });

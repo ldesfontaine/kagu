@@ -4365,7 +4365,7 @@ servies sur la socket, et chacune avec sa méthode.
 Dans l'interface, le lien « Journal des fichiers » de l'onglet Annuaire mène à
 `/services/annuaire/journal` (date, acteur, fichier et empreinte courte, état,
 `+1 ~2 −0`) et chaque ligne au détail d'un passage (`…/journal/:id`) : en tête,
-en rouge, les signaux du plan confirmé (QA-28), puis ses faits, pourquoi il
+en rouge, les signaux du plan confirmé (R-C1-11), puis ses faits, pourquoi il
 s'est arrêté, et son plan, avec ce qui est écrit. **L'interface n'applique pas
 de fichier** : le chemin est Git puis la commande, qui est la lecture avant
 confirmation.
@@ -6654,7 +6654,7 @@ jetons a son geste d'écran. Trois pièces le tiennent :
 | --- | --- |
 | `web/src/api/routes.ts` | La liste des écritures du front, chacune écrite comme dans `testdata/routes.txt` (`"POST /api/probes/{id}/actions/pause"`). `route(motif, paramètres)` rend le verbe HTTP et le chemin ; `api.send` n'accepte que cela. Aucune écriture ne part d'un chemin écrit à la main. Les lectures gardent leur chemin |
 | `internal/edge/server/testdata/verbs.golden.json` | Le registre `internal/gesture/verb` (`id`, `route`, `reverse`), écrit par `TestVerbs_RegistryMatchesGoldenFile` |
-| Les tests | Front (`api/parity.test.ts`) : chaque écriture déclarée est une route du serveur et a un appelant dans `api/`, chaque verbe du golden est une écriture déclarée. Go (`internal/edge/server/parity_test.go`) : chaque route d'écriture est déclarée par `routes.ts` ou listée « sans écran » avec sa raison (`apply` par la socket, agent, pings) |
+| Les tests | Front (`api/parity.test.ts`) : chaque écriture déclarée est une route du serveur et a un appelant dans `api/`, chaque verbe du golden ouvert aux jetons (`token: true`) est une écriture déclarée ; un geste de niveau 3 ou 4 sans écran a sa raison dans `writesWithoutScreen`. Go (`internal/edge/server/parity_test.go`) : chaque route d'écriture est déclarée par `routes.ts` ou listée « sans écran » avec sa raison (`apply` par la socket, agent, pings) |
 
 Coût : une écriture neuve se déclare à un endroit de plus (`routes.ts`) ; en
 échange, une route sans appelant, un geste vers une route disparue ou un verbe
