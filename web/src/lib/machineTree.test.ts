@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Machine, MachineHost } from "../api/machines";
 import type { ProxmoxCluster, ProxmoxMember } from "../api/proxmox";
-import { buildMachineTree, summarizeMachines, type TreeRow } from "./machineTree";
+import { buildMachineTree, summarizeMachines, tileGroups, type TreeRow } from "./machineTree";
 
 function machine(id: string, over: Partial<Machine> = {}): Machine {
   return {
@@ -112,4 +112,19 @@ test("summarizeMachines compte les machines attendues, celles qui manquent, les 
   const summary = summarizeMachines(machines, buildMachineTree(machines));
   expect(summary).toMatchObject({ total: 3, online: 2, guestsWithoutAgent: 1, unknownKinds: 2 });
   expect(summary.missing.map((missing) => missing.name)).toEqual(["b"]);
+});
+
+test("en tuiles, le premier niveau ensemble, puis les machines de chaque hôte sous son nom ; les invités sans agent n'ont pas de tuile", () => {
+  const pve = hypervisor("pve", "pve", [guest(100, "pve")]);
+  const web = machine("web", { host: hostOf("pve") });
+  const groups = tileGroups(buildMachineTree([machine("alone"), pve, web]));
+  expect(groups.top.map((top) => top.name)).toEqual(["alone", "pve"]);
+  expect(groups.hosted.map((group) => `${group.host} : ${group.machines.map((hosted) => hosted.name).join(", ")}`)).toEqual(["pve : web"]);
+});
+
+test("en tuiles, les hôtes d'une grappe se groupent sous son nom", () => {
+  const shared = [guest(100, "pve1"), guest(200, "pve2")];
+  const groups = tileGroups(buildMachineTree([hypervisor("pve1", "pve1", shared, homelab), hypervisor("pve2", "pve2", shared, homelab)]));
+  expect(groups.top).toEqual([]);
+  expect(groups.hosted.map((group) => `${group.host} : ${group.machines.map((hosted) => hosted.name).join(", ")}`)).toEqual(["homelab : pve1, pve2"]);
 });

@@ -88,9 +88,9 @@ const shots: Shot[] = [
   {
     name: "conteneurs-machine",
     url: "/machines",
-    ready: "table a.svc",
+    ready: "a.tile-name",
     open: async (page) => {
-      await page.locator("table a.svc", { hasText: "vps-paris-1" }).first().click();
+      await page.locator("a.tile-name", { hasText: "vps-paris-1" }).first().click();
       await page.getByRole("link", { name: "Conteneurs" }).first().click();
       await expect(page.locator(".image-name").first()).toBeVisible();
     },

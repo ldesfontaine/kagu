@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Agent, Machine } from "../api/machines";
-import { kindFix } from "./machineKind";
+import { glyphShape, kindFix } from "./machineKind";
 
 const noProxmox: Machine["proxmox"] = { declared: false, guests: 0, last_error: "", backup_blind: false, node: "", cluster: null, guest_list: [], hosted: null };
 
@@ -38,4 +38,12 @@ test("un hôte Proxmox reconnu mais non déclaré, sur une autre machine, se dé
 
 test("sinon, on corrige à la main", () => {
   expect(kindFix(machine(), [machine()])).toEqual({ action: "correct", to: "/machines/m/emplacement" });
+});
+
+test("le dessin : un hôte déclaré est doublé, une VM ou un LXC en pointillé, le reste une machine", () => {
+  expect(glyphShape(machine({ kind: "physical", proxmox: { ...noProxmox, declared: true } }))).toBe("host");
+  expect(glyphShape(machine({ kind: "vm" }))).toBe("vm");
+  expect(glyphShape(machine({ kind: "lxc" }))).toBe("vm");
+  expect(glyphShape(machine({ kind: "vps" }))).toBe("machine");
+  expect(glyphShape(machine({ kind: "unknown" }))).toBe("machine");
 });

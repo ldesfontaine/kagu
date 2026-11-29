@@ -12,7 +12,6 @@ import { Card, CardBody, CardHeader, EmptyCard, EmptyLine, Stat } from "../compo
 import { Fold } from "../components/Disclosure";
 import { Failure } from "../components/Failure";
 import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
-import { NetworkMap } from "../components/netmap/NetworkMap";
 import { PageHead } from "../components/PageHead";
 import { VerbRequestsCard } from "../components/VerbRequestsCard";
 import { MachineKind } from "../components/MachineKind";
@@ -274,13 +273,6 @@ export function Overview() {
             />
             <BackupsTile />
             <AlertsTile alerts={alerts.data} />
-          </div>
-          <div className="overview-block">
-            <div className="overview-head">
-              <span className="card-t">{t("tab.network")}</span>
-              {list.length === 1 && list[0] !== undefined && <Link to={`/machines/${list[0].id}/reseau`}>{t("network.overview_detail")}</Link>}
-            </div>
-            <NetworkMap />
           </div>
           <div className="overview-block">
             <div className="overview-head">

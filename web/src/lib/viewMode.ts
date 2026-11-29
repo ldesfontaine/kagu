@@ -1,10 +1,12 @@
-// La bascule cartes / tableau d'une liste, mémorisée par le navigateur. Le
+// La bascule tuiles / tableau d'une liste, mémorisée par le navigateur. Le
 // stockage peut manquer (navigation privée, données bloquées) ou lever une
 // exception rien qu'en y touchant : on retombe alors sur le défaut, sans
 // jamais casser la page.
-export type ViewMode = "cards" | "table";
+export type ViewMode = "cards" | "table" | "map";
 
-const viewModes: readonly ViewMode[] = ["cards", "table"];
+// Les vues d'une liste ; Machines seule a la carte du réseau (06 G-12).
+export const listViews: readonly ViewMode[] = ["cards", "table"];
+export const machineViews: readonly ViewMode[] = ["cards", "table", "map"];
 
 // Le stockage se passe en fonction : `window.localStorage` lui-même peut lever.
 type StorageGetter = () => Pick<Storage, "getItem" | "setItem">;
@@ -13,14 +15,16 @@ export function viewModeKey(list: string): string {
   return `view-mode:${list}`;
 }
 
-export function readViewMode(storage: StorageGetter, list: string, fallback: ViewMode): ViewMode {
+// Une valeur gardée que la liste n'offre pas (« map » relu par une autre
+// liste, un nom d'une version future) rend le défaut.
+export function readViewMode(storage: StorageGetter, list: string, fallback: ViewMode, offered: readonly ViewMode[] = listViews): ViewMode {
   let stored: string | null;
   try {
     stored = storage().getItem(viewModeKey(list));
   } catch {
     return fallback;
   }
-  const known = viewModes.find((mode) => mode === stored);
+  const known = offered.find((mode) => mode === stored);
   return known ?? fallback;
 }
 

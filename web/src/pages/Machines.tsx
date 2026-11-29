@@ -3,6 +3,7 @@ import { Outlet } from "react-router";
 
 import { useAgentUpdatePlan } from "../api/actions";
 import { deleteMachineToken, useMachines, type PendingToken } from "../api/machines";
+import { useDeclaredServices } from "../api/directory";
 import { useCurrentResources } from "../api/resources";
 import { ActionButton } from "../components/ActionButton";
 import { Button } from "../components/Button";
@@ -10,45 +11,58 @@ import { Card, CardBody, CardHeader, Note } from "../components/Card";
 import { TokenBox } from "../components/Copy";
 import { Failure } from "../components/Failure";
 import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
+import { NetworkMap } from "../components/netmap/NetworkMap";
 import { PageHead } from "../components/PageHead";
 import { TabNav } from "../components/TabNav";
 import { Dot, Pill } from "../components/Pill";
 import { List, RowText, Table } from "../components/Table";
 import { Verdict } from "../components/Verdict";
+import { ViewToggle } from "../components/ViewToggle";
 import { useNow } from "../hooks/useNow";
 import { useAction } from "../hooks/useAction";
+import { useViewMode } from "../hooks/useViewMode";
 import { useT, type Translate } from "../i18n/context";
 import { behindAgents } from "../lib/agentUpdate";
 import { buildMachineTree, summarizeMachines, type TreeSummary } from "../lib/machineTree";
-import { liveMachines, machinesSubtitle } from "../lib/machines";
+import { liveMachines, machinesSubtitle, servicesPerMachine } from "../lib/machines";
 import { machinesListTabs } from "../lib/modules";
 import { formatRemaining } from "../lib/time";
+import { machineViews } from "../lib/viewMode";
+import { MachineTiles } from "./machines/MachineTiles";
 import { MachineTreeRows } from "./machines/MachineTree";
 import { SSHAccess } from "./machines/SSHAccess";
 
 export type MachinesTab = "list" | "ssh";
 
-// La page Machines : la liste, et la vue globale des modules que les machines
-// portent (l'accès SSH), en onglets.
+// La page Machines : la liste, en tuiles, en tableau ou en carte du réseau
+// (G-12), et la vue globale des modules que les machines portent (l'accès
+// SSH), en onglets. La liste se montre même pour une seule machine : c'est
+// par elle qu'on en ajoute (R-OBJ-10).
 export function Machines({ tab }: { tab: MachinesTab }) {
   const t = useT();
   const now = useNow();
   const machines = useMachines();
   const resources = useCurrentResources();
+  const declared = useDeclaredServices(tab === "list");
+  const [mode, setMode] = useViewMode("machines", "cards", machineViews);
   const list = machines.data?.machines ?? [];
   const live = liveMachines(list);
   const online = live.filter((machine) => machine.online).length;
   const rows = useMemo(() => buildMachineTree(list), [list]);
   const currents = useMemo(() => new Map((resources.data?.machines ?? []).map((current) => [current.machine_id, current])), [resources.data]);
+  const services = useMemo(() => servicesPerMachine(declared.data?.services ?? []), [declared.data]);
   return (
     <>
       <PageHead
         title={t("nav.machines")}
         subtitle={machines.data ? machinesSubtitle(t, live.length, online) : ""}
         actions={
-          <ActionButton route="POST /api/machines/tokens" icon="plus" to="/machines/nouvelle" disabled={machines.data?.join.ready !== true}>
-            {t("machine.add")}
-          </ActionButton>
+          <>
+            {tab === "list" && <ViewToggle mode={mode} onChange={setMode} offered={machineViews} />}
+            <ActionButton route="POST /api/machines/tokens" icon="plus" to="/machines/nouvelle" disabled={machines.data?.join.ready !== true}>
+              {t("machine.add")}
+            </ActionButton>
+          </>
         }
       />
       <JoinNeedsDomain join={machines.data?.join} />
@@ -60,24 +74,28 @@ export function Machines({ tab }: { tab: MachinesTab }) {
           {list.length > 0 && <MachinesVerdict summary={summarizeMachines(list, rows)} />}
           <AgentsBehind count={behindAgents(list)} />
           <ImportedAhead />
-          <Card>
-            <Table>
-              <thead>
-                <tr>
-                  <th>{t("machines.col_machine")}</th>
-                  <th className="wide-only">{t("machines.col_address")}</th>
-                  <th className="wide-only">{t("machines.col_resources")}</th>
-                  <th>{t("machines.col_state")}</th>
-                  <th>{t("machines.col_seen")}</th>
-                  <th className="wide-only">{t("machines.col_agent")}</th>
-                  <th className="th-end wide-only" />
-                </tr>
-              </thead>
-              <tbody>
-                <MachineTreeRows rows={rows} resources={currents} now={now} canJoin={machines.data.join.ready} />
-              </tbody>
-            </Table>
-          </Card>
+          {mode === "cards" && <MachineTiles rows={rows} resources={currents} services={services} now={now} canJoin={machines.data.join.ready} />}
+          {mode === "table" && (
+            <Card>
+              <Table>
+                <thead>
+                  <tr>
+                    <th>{t("machines.col_machine")}</th>
+                    <th className="wide-only">{t("machines.col_address")}</th>
+                    <th className="wide-only">{t("machines.col_resources")}</th>
+                    <th>{t("machines.col_state")}</th>
+                    <th>{t("machines.col_seen")}</th>
+                    <th className="wide-only">{t("machines.col_agent")}</th>
+                    <th className="th-end wide-only" />
+                  </tr>
+                </thead>
+                <tbody>
+                  <MachineTreeRows rows={rows} resources={currents} now={now} canJoin={machines.data.join.ready} />
+                </tbody>
+              </Table>
+            </Card>
+          )}
+          {mode === "map" && <NetworkMap />}
           {machines.data.pending.length > 0 && <Pending tokens={machines.data.pending} now={now} onChange={machines.reload} />}
         </>
       )}

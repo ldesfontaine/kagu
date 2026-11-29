@@ -119,3 +119,9 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
+
+.vs-glyphs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}

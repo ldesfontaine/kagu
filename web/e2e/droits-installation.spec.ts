@@ -82,7 +82,12 @@ test("Sans domaine en https, « Ajouter une machine » est grisé et la commande
   findings.where = "/machines (sans domaine)";
   await withJoin(page, false);
   await page.goto("/machines");
-  await expect(page.getByRole("button", { name: label("machine.add") })).toBeDisabled();
+  // L'en-tête et la tuile « Ajouter » de la grille : grisés tous les deux.
+  const adds = page.getByRole("button", { name: label("machine.add") });
+  await expect(adds).toHaveCount(2);
+  for (const add of await adds.all()) {
+    await expect(add).toBeDisabled();
+  }
   await expect(page.locator("main")).toContainText(label("machine.join_needs_domain_note").replaceAll("{product}", "Kagu"));
   await expect(page.locator(".token-box", { hasText: "sudo kagu setup --domain" })).toBeVisible();
   expect(findings.unknown()).toEqual([]);
@@ -103,7 +108,7 @@ test("Hôte Proxmox sans sudo : la migration de l'agent se colle en root, binair
     await route.fulfill({ response, json: body });
   });
   await page.goto("/machines");
-  await page.locator("table a.svc").first().click();
+  await page.locator("a.tile-name").first().click();
   await page.goto(`${new URL(page.url()).pathname.replace(/\/$/, "")}/agent`);
   const migration = page.locator(".note", { hasText: label("machine.agent_migration_title") });
   await expect(migration.getByRole("button", { name: label("machine.agent_migration_root") })).toHaveAttribute("aria-pressed", "true");

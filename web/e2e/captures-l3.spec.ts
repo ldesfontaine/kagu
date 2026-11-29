@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { label } from "./support/catalog";
 import { expect, test } from "@playwright/test";
+import { openMachines } from "./support/machines";
 
 // Les captures de L3 (docs/projet/refonte-ux/captures/L3-*.png) : la fiche d'un
 // service avec sa carte Liens (preuve, fraîcheur, lien ancien), la fenêtre
@@ -69,8 +70,8 @@ for (const theme of ["light", "dark"] as const) {
       await shoot(page, "retirer-question", theme);
     });
 
-    test(`réseau de la vue d'ensemble ${theme}`, async ({ page }) => {
-      await page.goto("/");
+    test(`carte du réseau ${theme}`, async ({ page }) => {
+      await openMachines(page, "map");
       await expect(page.getByText(/lien.* entre vos services/)).toBeVisible();
       await page.getByText(/lien.* entre vos services/).scrollIntoViewIfNeeded();
       await shoot(page, "reseau-vue-ensemble", theme);

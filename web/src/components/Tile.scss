@@ -1,0 +1,252 @@
+@use "../styles/breakpoints" as bp;
+
+// auto-fill garde la place des colonnes vides : deux tuiles ne s'étirent pas
+// sur tout l'écran. min() laisse une tuile tenir sous 250 px de large.
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.tile {
+  position: relative;
+
+  // Pas d'ombre (DA) : le survol appuie le trait.
+  &:hover {
+    border-color: var(--line-strong);
+  }
+
+  // Ce qui demande l'opérateur prend deux colonnes (G-2), une sur un téléphone.
+  &.is-attention {
+    grid-column: span 2;
+
+    @media (max-width: bp.$phone) {
+      grid-column: auto;
+    }
+  }
+}
+
+// La tête : un fond pointillé, le dessin au centre, le type et l'état dans
+// les coins du haut.
+.tile-head {
+  position: relative;
+  height: 104px;
+  display: grid;
+  place-items: center;
+  border-bottom: 1px solid var(--line);
+  background-color: var(--surface-2);
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+  background-size: 12px 12px;
+  // Le rayon de la tuile : pas de overflow sur elle, le menu « … » en déborde.
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.tile-corner {
+  position: absolute;
+  top: var(--space-3);
+
+  &.start {
+    left: var(--space-3);
+  }
+
+  &.end {
+    right: var(--space-3);
+  }
+}
+
+.tile-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+// Le nom a toute la largeur jusqu'au menu ; dessous, la ligne et l'état,
+// l'état au bord droit.
+.tile-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name menu"
+    "sub sub";
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-0-5);
+  min-width: 0;
+
+  &.with-icon {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "icon name menu"
+      "icon sub sub";
+  }
+
+  .more-menu {
+    grid-area: menu;
+  }
+}
+
+.tile-sub {
+  grid-area: sub;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+
+  .pill {
+    flex: none;
+  }
+}
+
+.tile-icon {
+  grid-area: icon;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+}
+
+// Le lien du nom couvre toute la tuile ; le focus se dessine sur la tuile.
+.tile-name {
+  grid-area: name;
+  color: var(--ink);
+  font-size: var(--fs-card-title);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.linked::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-xl);
+  }
+
+  &:hover {
+    color: var(--ink);
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &.linked:focus-visible::after {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.tile-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+// Les faits par deux : l'étiquette discrète au-dessus, la valeur en mono.
+.tile-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0-5);
+    min-width: 0;
+  }
+
+  .wide {
+    grid-column: 1 / -1;
+  }
+
+  // Un lien ou une pastille dans un fait reste cliquable au-dessus du lien
+  // qui couvre la tuile.
+  dd a,
+  dd .pill {
+    position: relative;
+  }
+
+  dt {
+    font-size: var(--fs-secondary);
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 0;
+    font-size: var(--fs-secondary);
+    color: var(--ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.tile-meters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tile-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tile-meter-label {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+
+  .mono {
+    color: var(--ink-2);
+  }
+}
+
+// Sous les jauges : au-dessus du lien qui couvre la tuile, pour que les
+// boutons d'une confirmation restent cliquables.
+.tile-extra {
+  position: relative;
+}
+
+// Le pied d'une ligne : ce que l'objet porte, à gauche et à droite.
+.tile-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+// « Ajouter » : bord pointillé, sans fond ; le geste au-dessus de sa phrase.
+.tile-add {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+
+.tile-add-text {
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}

@@ -136,23 +136,19 @@ function unavailableFoot(t: ReturnType<typeof useI18n>["t"], now: number, curren
   return t("resource.unavailable_text");
 }
 
-// Les trois jauges d'une carte de machine, sur la vue d'ensemble : côte à
-// côte, chacune son étiquette et son chiffre au-dessus de sa barre.
-export function MachineMeters({ current }: { current: Current | undefined }) {
+// Les jauges d'une machine : côte à côte, chacune son étiquette et son chiffre
+// au-dessus de sa barre. Les trois sur la vue d'ensemble et le tableau ;
+// `only` en garde deux sur une tuile (G-3 : deux mesures au plus).
+export function MachineMeters({ current, only }: { current: Current | undefined; only?: readonly ResourceName[] }) {
   const { t } = useI18n();
   const thresholds = useThresholds();
   const sample = current?.available ? current.sample : null;
-  const rows: { key: string; resource: ResourceName; percent: number }[] = sample
-    ? [
-        { key: "resource.cpu", resource: "cpu", percent: Math.round(sample.cpu_percent) },
-        { key: "resource.memory", resource: "memory", percent: percentOf(sample.mem_used, sample.mem_total) },
-        { key: "resource.disk", resource: "disk", percent: percentOf(sample.disk_used, sample.disk_total) },
-      ]
-    : [
-        { key: "resource.cpu", resource: "cpu", percent: 0 },
-        { key: "resource.memory", resource: "memory", percent: 0 },
-        { key: "resource.disk", resource: "disk", percent: 0 },
-      ];
+  const all: { key: string; resource: ResourceName; percent: number }[] = [
+    { key: "resource.cpu", resource: "cpu", percent: sample ? Math.round(sample.cpu_percent) : 0 },
+    { key: "resource.memory", resource: "memory", percent: sample ? percentOf(sample.mem_used, sample.mem_total) : 0 },
+    { key: "resource.disk", resource: "disk", percent: sample ? percentOf(sample.disk_used, sample.disk_total) : 0 },
+  ];
+  const rows = only === undefined ? all : all.filter((row) => only.includes(row.resource));
   return (
     <div className={sample ? "meters" : "meters meters-unavailable"}>
       {rows.map((row) => (

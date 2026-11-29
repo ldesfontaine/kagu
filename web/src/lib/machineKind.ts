@@ -34,3 +34,15 @@ export function kindFix(machine: Machine, all: readonly Machine[]): KindFix | nu
   }
   return { action: "correct", to: `${base}/emplacement` };
 }
+
+// Le dessin d'une machine (Glyph) : un hôte qui porte des invités, une VM ou un
+// conteneur système, sinon une machine. Un VPS est dessiné en machine : on ne
+// voit pas son hôte.
+export type GlyphShape = "machine" | "vm" | "host";
+
+export function glyphShape(machine: Pick<Machine, "kind" | "proxmox">): GlyphShape {
+  if (machine.proxmox.declared) {
+    return "host";
+  }
+  return machine.kind === "vm" || machine.kind === "lxc" ? "vm" : "machine";
+}

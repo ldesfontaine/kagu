@@ -10,10 +10,10 @@ import { Card, CardBody, CardHeader, Empty, EmptyLine, KeyValue, Meter, Stat } f
 import { ConfirmInline } from "../components/ConfirmInline";
 import { ConfirmGesture } from "../components/ConfirmGesture";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { CardGrid, EntityCard } from "../components/EntityCard";
 import { Choice } from "../components/Choice";
 import { CommandLine } from "../components/Copy";
 import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
+import { Glyph } from "../components/Glyph";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { RequestRight } from "../components/RequestRight";
@@ -30,6 +30,7 @@ import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
 import { StatusPill } from "../components/StatusPill";
 import { StepTrail } from "../components/StepTrail";
 import { List, RowLink, RowText, RowWhen, Table } from "../components/Table";
+import { Tile, TileGrid } from "../components/Tile";
 import { Wizard, type WizardStep } from "../components/Wizard";
 import { useForm } from "../hooks/useForm";
 import { useViewMode } from "../hooks/useViewMode";
@@ -775,7 +776,8 @@ function SampleRow({ name, image, tone, state }: { name: string; image: string; 
   );
 }
 
-// Les cartes d'objet, leur bascule vers le tableau, et l'état vide compact.
+// Les tuiles d'objet (avec ou sans tête, en attention, la tuile « Ajouter »),
+// les dessins et leurs quatre points, la bascule vers le tableau, et l'état vide compact.
 function CardsSample() {
   const { t } = useI18n();
   const [mode, setMode] = useViewMode("visual", "cards");
@@ -788,12 +790,12 @@ function CardsSample() {
       </div>
       <div className="stack gap-16">
         {mode === "cards" ? (
-          <CardGrid>
-            <EntityCard
+          <TileGrid add={{ action: <Button icon="plus">{t("visual.cards.empty_action")}</Button>, text: t("visual.cards.add_text") }}>
+            <Tile
               to={samplePath}
               icon="server"
               name="vps-paris-1"
-              kind={t("visual.cards.kind_machine")}
+              line={t("visual.cards.kind_machine")}
               state={<Pill tone="ok">{t("state.online")}</Pill>}
               facts={[
                 { label: t("visual.cards.address"), value: "203.0.113.4" },
@@ -807,12 +809,19 @@ function CardsSample() {
               ]}
               actions={actions}
             />
-            <EntityCard
+            <Tile
               to={samplePath}
-              icon="server"
+              head={{ drawing: <Glyph shape="vm" tone="danger" />, type: <Pill tone="neutral" dot={false} small>{t("machine.kind_vm")}</Pill> }}
               name="vps-lyon-2"
-              kind={t("visual.cards.kind_machine")}
-              state={<Pill tone="danger">{t("state.offline")}</Pill>}
+              line="Ubuntu 24.04"
+              state={<Pill tone="danger" small>{t("state.offline")}</Pill>}
+              attention
+              foot={
+                <>
+                  <span>{t("machines.tile_services", 3)}</span>
+                  <span>{t("visual.cards.seen_old")}</span>
+                </>
+              }
               facts={[
                 { label: t("visual.cards.address"), value: "203.0.113.17" },
                 { label: t("visual.cards.os"), value: "Ubuntu 24.04" },
@@ -821,18 +830,18 @@ function CardsSample() {
               ]}
               actions={actions}
             />
-            <EntityCard
+            <Tile
               to={samplePath}
               icon="globe"
               name="statut.exemple.fr"
-              kind={t("visual.cards.kind_page")}
+              line={t("visual.cards.kind_page")}
               state={<Pill tone="ok">{t("state.online")}</Pill>}
               facts={[
                 { label: t("visual.cards.probes"), value: "4" },
                 { label: t("visual.cards.uptime"), value: "99,98 %" },
               ]}
             />
-          </CardGrid>
+          </TileGrid>
         ) : (
           <Card>
             <Table fit>
@@ -870,6 +879,12 @@ function CardsSample() {
             </Table>
           </Card>
         )}
+        <div className="vs-glyphs">
+          <Glyph shape="machine" tone="ok" />
+          <Glyph shape="vm" tone="warn" />
+          <Glyph shape="host" tone="danger" />
+          <Glyph shape="machine" tone="neutral" />
+        </div>
         <Card>
           <EmptyLine
             text={t("visual.cards.empty")}

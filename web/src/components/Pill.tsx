@@ -6,7 +6,7 @@ import type { ProbeStatus } from "../api/probes";
 import { useT } from "../i18n/context";
 import { displayedState, type PillFacts } from "../lib/containers";
 import { jobTones } from "../lib/jobs";
-import { isArchived } from "../lib/machines";
+import { machineTone } from "../lib/machines";
 import { probeTones } from "../lib/probes";
 import type { Tone } from "../lib/tone";
 import "./Pill.scss";
@@ -29,14 +29,18 @@ export function Dot({ tone }: { tone: Tone }) {
   return <span className={`dot ${tone}`} />;
 }
 
+const machineStateWords = { ok: "state.online", danger: "state.offline", neutral: "state.archived" } as const;
+
 // L'état d'une machine : en ligne, hors ligne, ou archivée (agent révoqué,
 // historique gardé) : ni attendue ni en défaut, donc neutre.
-export function MachineStatePill({ machine }: { machine: Pick<Machine, "online" | "agent"> }) {
+export function MachineStatePill({ machine, small = false }: { machine: Pick<Machine, "online" | "agent">; small?: boolean }) {
   const t = useT();
-  if (isArchived(machine)) {
-    return <Pill tone="neutral">{t("state.archived")}</Pill>;
-  }
-  return <Pill tone={machine.online ? "ok" : "danger"}>{t(machine.online ? "state.online" : "state.offline")}</Pill>;
+  const tone = machineTone(machine);
+  return (
+    <Pill tone={tone} small={small}>
+      {t(machineStateWords[tone])}
+    </Pill>
+  );
 }
 
 export function JobPill({ status }: { status: JobStatus }) {

@@ -4,11 +4,11 @@ import { useFirewalls, type Firewall } from "../api/firewalls";
 import { ActionButton } from "../components/ActionButton";
 import { Button } from "../components/Button";
 import { Card, EmptyCard } from "../components/Card";
-import { CardGrid, EntityCard } from "../components/EntityCard";
 import { Failure } from "../components/Failure";
 import { PageHead } from "../components/PageHead";
 import { Pill } from "../components/Pill";
 import { RowLink, Table } from "../components/Table";
+import { Tile, TileGrid } from "../components/Tile";
 import { ViewToggle } from "../components/ViewToggle";
 import { useNow } from "../hooks/useNow";
 import { useViewMode } from "../hooks/useViewMode";
@@ -72,14 +72,14 @@ function FirewallCards({ list }: { list: Firewall[] }) {
   const t = useT();
   const now = useNow();
   return (
-    <CardGrid>
+    <TileGrid>
       {list.map((firewall) => (
-        <EntityCard
+        <Tile
           key={firewall.id}
           to={`/pare-feu/${firewall.id}`}
           icon="firewall"
           name={firewall.name}
-          kind={t(`firewall.kind_${firewall.kind}`)}
+          line={t(`firewall.kind_${firewall.kind}`)}
           state={
             <Pill tone={firewallTone(firewall)} small>
               {firewallStateLabel(t, firewall)}
@@ -95,7 +95,7 @@ function FirewallCards({ list }: { list: Firewall[] }) {
           actions={[{ label: t("firewall.edit"), to: `/pare-feu/${firewall.id}/modifier` }]}
         />
       ))}
-    </CardGrid>
+    </TileGrid>
   );
 }
 

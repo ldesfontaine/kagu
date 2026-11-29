@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { label } from "./support/catalog";
+import { openMachines } from "./support/machines";
 import { bigMap, demoMap, flatMap } from "./support/netmap";
 import type { NetworkMap } from "../src/api/network";
 
 // Les captures de R1 (docs/projet/refonte-ux/captures/R1-*.png) : la carte
-// Réseau de la vue d'ensemble. La carte réelle vient du serveur de données
+// du réseau, vue « Carte » de Machines. La carte réelle vient du serveur de données
 // fictives ; les autres (la forme d'un vrai réseau, tout à plat, quarante
 // machines) sont les réponses figées par le serveur (internal/edge/server/testdata),
 // servies par le parcours. Hors `make ci` : `E2E_CAPTURES=1 npm run e2e`.
@@ -22,7 +23,7 @@ async function serve(page: Page, map: NetworkMap): Promise<void> {
 }
 
 async function openOverview(page: Page): Promise<void> {
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap")).toBeVisible();
   // Les traits se posent après la mesure des cartes.
   await expect(page.locator(".netmap-links .netmap-edge")).not.toHaveCount(0);
@@ -38,7 +39,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     test(`carte réelle du serveur ${theme}`, async ({ page }) => {
-      await page.goto("/");
+      await openMachines(page, "map");
       await expect(page.locator(".netmap")).toBeVisible();
       await page.waitForTimeout(400);
       await shoot(page, "carte-reelle", theme);
@@ -90,7 +91,7 @@ for (const theme of ["light", "dark"] as const) {
 
     test(`carte de quarante machines, repliée par hôte ${theme}`, async ({ page }) => {
       await serve(page, bigMap());
-      await page.goto("/");
+      await openMachines(page, "map");
       await expect(page.locator(".netmap")).toBeVisible();
       await page.waitForTimeout(300);
       await shoot(page, "carte-quarante-repliee", theme);
@@ -105,7 +106,7 @@ test("carte complète à 400 px de large", async ({ page }) => {
   await serve(page, demoMap());
   await page.addInitScript(() => localStorage.setItem("theme", "light"));
   await page.setViewportSize({ width: 400, height: 900 });
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap")).toBeVisible();
   await page.waitForTimeout(300);
   await page.screenshot({ path: new URL("R1-carte-mobile-clair.png", folder).pathname, fullPage: true });

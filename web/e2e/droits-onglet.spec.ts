@@ -73,7 +73,7 @@ test("onglet Droits : le jeu, cinq groupes, les noms repliés, les lignes du ser
 
   // La fiche, puis l'onglet par sa barre.
   await page.goto("/machines");
-  await page.locator("table a.svc", { hasText: machineName }).first().click();
+  await page.locator("a.tile-name", { hasText: machineName }).first().click();
   await page.locator("nav.tabs").getByRole("link", { name: label("tab.rights"), exact: true }).click();
   await expect(page).toHaveURL(/\/machines\/[^/]+\/droits$/);
   findings.screens.push("droits");

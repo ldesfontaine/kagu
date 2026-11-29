@@ -24,7 +24,7 @@ test("onglet Droits : une politique refusée dit pourquoi et comment corriger", 
   expect(served.fix_line).toBe(`sudo chown root ${served.detail}`);
 
   await page.goto("/machines");
-  await page.locator("table a.svc", { hasText: machineName }).first().click();
+  await page.locator("a.tile-name", { hasText: machineName }).first().click();
   await page.locator("nav.tabs").getByRole("link", { name: label("tab.rights"), exact: true }).click();
   await expect(page).toHaveURL(/\/machines\/[^/]+\/droits$/);
   findings.screens.push("droits-refusee");

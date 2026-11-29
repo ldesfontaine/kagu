@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { readViewMode, viewModeKey, writeViewMode } from "./viewMode";
+import { listViews, machineViews, readViewMode, viewModeKey, writeViewMode } from "./viewMode";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -43,4 +43,11 @@ test("un stockage qui lève rend le défaut à la lecture et ne casse rien à l'
   };
   expect(readViewMode(() => failing, "machines", "cards")).toBe("cards");
   expect(() => writeViewMode(() => failing, "machines", "table")).not.toThrow();
+});
+
+test("une vue que la liste n'offre pas rend le défaut : la carte ne vaut que pour Machines", () => {
+  const storage = memoryStorage({ [viewModeKey("machines")]: "map", [viewModeKey("firewalls")]: "map" });
+  expect(readViewMode(() => storage, "machines", "cards", machineViews)).toBe("map");
+  expect(readViewMode(() => storage, "firewalls", "cards")).toBe("cards");
+  expect(readViewMode(() => storage, "firewalls", "cards", listViews)).toBe("cards");
 });

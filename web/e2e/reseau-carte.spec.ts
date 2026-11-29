@@ -2,11 +2,12 @@ import type { Page } from "@playwright/test";
 
 import { label } from "./support/catalog";
 import { expect, test } from "./support/findings";
+import { openMachines } from "./support/machines";
 import { bigMap, demoMap, flatMap } from "./support/netmap";
 import type { NetworkMap } from "../src/api/network";
 
-// La carte Réseau de la vue d'ensemble : trois régions (Internet, Ailleurs,
-// Chez vous), un couloir par zone, des cartes de machine avec leurs services.
+// La carte du réseau, vue « Carte » de la liste Machines : trois régions
+// (Internet, Adresse publique, Réseaux privés), un couloir par zone, des cartes de machine avec leurs services.
 // Les données fictives du serveur donnent la carte réelle ; les cas qu'elles ne
 // montrent pas (la forme d'un vrai réseau, tout à plat, quarante machines) sont
 // servis dans la forme exacte de GET /api/network, figée par le serveur
@@ -23,7 +24,7 @@ function card(page: Page, name: string) {
 
 test("la carte réelle : Internet, ailleurs, chez vous, chaque machine en carte dans sa zone", async ({ page, findings }) => {
   findings.where = "/ (carte Réseau)";
-  await page.goto("/");
+  await openMachines(page, "map");
   const map = page.locator(".netmap");
   await expect(map).toBeVisible();
   await expect(map.locator(".netmap-internet")).toContainText(label("network.internet"));
@@ -36,7 +37,7 @@ test("la carte réelle : Internet, ailleurs, chez vous, chaque machine en carte 
 test("la forme d'un vrai réseau : le VPS de type inconnu est ailleurs, le pare-feu est un bandeau, les services sont dans les cartes", async ({ page, findings }) => {
   findings.where = "/ (carte, forme réelle)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   const outside = page.locator(".netmap-outside");
   const home = page.locator(".netmap-home");
   await expect(outside.locator(".netmap-box")).toHaveCount(1);
@@ -63,7 +64,7 @@ test("la forme d'un vrai réseau : le VPS de type inconnu est ailleurs, le pare-
 test("les traits : un tunnel nommé du VPS au bandeau, les entrées d'Internet, rien de l'interface vers l'hôte", async ({ page, findings }) => {
   findings.where = "/ (traits de la carte)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap-edge.tunnel")).toHaveCount(1);
   await expect(page.locator(".netmap-edge.entry")).toHaveCount(2);
   await expect(page.locator(".netmap-edge.zone")).toHaveCount(0);
@@ -76,7 +77,7 @@ test("les traits : un tunnel nommé du VPS au bandeau, les entrées d'Internet, 
 test("le survol d'un hôte met ses invités en évidence", async ({ page, findings }) => {
   findings.where = "/ (survol d'un hôte)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap-box.is-lit")).toHaveCount(0);
   await card(page, "pve").hover();
   await expect(page.locator(".netmap-box.is-lit")).toHaveCount(11);
@@ -99,7 +100,7 @@ test("le survol d'un hôte met ses invités en évidence", async ({ page, findin
 test("« VM sur pve » mène à l'hôte et met ses invités en évidence", async ({ page, findings }) => {
   findings.where = "/ (VM sur son hôte)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   const onHost = card(page, "vault").locator(".netmap-host-link");
   await expect(onHost).toHaveText(label("network.map_on_host").replace("%s", label("machine.kind_vm")).replace("%s", "pve"));
   await onHost.click();
@@ -112,7 +113,7 @@ test("« VM sur pve » mène à l'hôte et met ses invités en évidence", async
 test("les zones sans machine se replient en une puce qui se déplie au clic", async ({ page, findings }) => {
   findings.where = "/ (zones sans machine)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   const toggle = page.getByRole("button", { name: label("network.map_empty_zones").replace("%s", "4") });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator(".netmap-empty-zone")).toHaveCount(0);
@@ -129,7 +130,7 @@ test("les zones sans machine se replient en une puce qui se déplie au clic", as
 test("une entrée d'Internet nomme son service ; un clic le met en évidence dans la carte de sa machine", async ({ page, findings }) => {
   findings.where = "/ (entrée d'Internet)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   const entries = page.locator(".netmap-internet .netmap-entry");
   await expect(entries).toHaveCount(2);
   const traefik = entries.filter({ hasText: "traefik" });
@@ -149,7 +150,7 @@ test("une entrée d'Internet nomme son service ; un clic le met en évidence dan
 test("un lien dit sa preuve au clavier, et la liste des liens la redit", async ({ page, findings }) => {
   findings.where = "/ (liens de la carte)";
   await serve(page, demoMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap-edge.link")).toHaveCount(4);
   await page.locator(".netmap-edge.link.proof-declared").first().focus();
   await expect(page.locator(".netmap-tip")).toContainText(label("link.proof_declared"));
@@ -163,7 +164,7 @@ test("un lien dit sa preuve au clavier, et la liste des liens la redit", async (
 test("sans Proxmox, sans pare-feu, sans VPS : des machines à plat, des couloirs de sous-réseau", async ({ page, findings }) => {
   findings.where = "/ (carte à plat)";
   await serve(page, flatMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap-outside")).toHaveCount(0);
   await expect(page.locator(".netmap-firewall")).toHaveCount(0);
   await expect(page.locator(".netmap-hosting")).toHaveCount(0);
@@ -175,7 +176,7 @@ test("sans Proxmox, sans pare-feu, sans VPS : des machines à plat, des couloirs
 test("à quarante machines, les hôtes sans défaut s'ouvrent repliés, celui qui a un défaut reste ouvert", async ({ page, findings }) => {
   findings.where = "/ (quarante machines)";
   await serve(page, bigMap());
-  await page.goto("/");
+  await openMachines(page, "map");
   await expect(page.locator(".netmap-box.is-host.is-folded")).toHaveCount(2);
   await expect(page.locator(".netmap-box.is-host:not(.is-folded)")).toHaveCount(1);
   await expect(page.locator(".netmap-box", { hasText: "calme-1-vm1" })).toHaveCount(0);

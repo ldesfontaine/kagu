@@ -1,29 +1,30 @@
 import { useId } from "react";
 
 import { useT } from "../i18n/context";
-import type { ViewMode } from "../lib/viewMode";
+import { listViews, type ViewMode } from "../lib/viewMode";
 import { Icon, type IconName } from "./Icon";
 import "./Field.scss";
 import "./ViewToggle.scss";
 
-const modes: { mode: ViewMode; icon: IconName; label: string }[] = [
-  { mode: "cards", icon: "grid", label: "entity.view_cards" },
-  { mode: "table", icon: "list", label: "entity.view_table" },
-];
+const modes: Record<ViewMode, { icon: IconName; label: string }> = {
+  cards: { icon: "grid", label: "entity.view_cards" },
+  table: { icon: "list", label: "entity.view_table" },
+  map: { icon: "network", label: "entity.view_map" },
+};
 
-// La bascule cartes / tableau d'une liste : le segment des filtres, en
-// icônes ; le nom de chaque vue en info-bulle et pour le lecteur d'écran.
-// Le choix se garde par useViewMode.
-export function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
+// La bascule tuiles / tableau d'une liste, et la carte pour Machines : le
+// segment des filtres, en icônes ; le nom de chaque vue en info-bulle et pour
+// le lecteur d'écran. Le choix se garde par useViewMode, avec les mêmes `offered`.
+export function ViewToggle({ mode, onChange, offered = listViews }: { mode: ViewMode; onChange: (mode: ViewMode) => void; offered?: readonly ViewMode[] }) {
   const t = useT();
   const group = useId();
   return (
     <span className="seg view-toggle" role="radiogroup" aria-label={t("entity.view")}>
-      {modes.map((choice) => (
-        <label key={choice.mode} data-tip={t(choice.label)}>
-          <input type="radio" name={group} checked={mode === choice.mode} aria-label={t(choice.label)} onChange={() => onChange(choice.mode)} />
+      {offered.map((choice) => (
+        <label key={choice} data-tip={t(modes[choice].label)}>
+          <input type="radio" name={group} checked={mode === choice} aria-label={t(modes[choice].label)} onChange={() => onChange(choice)} />
           <span>
-            <Icon name={choice.icon} />
+            <Icon name={modes[choice].icon} />
           </span>
         </label>
       ))}
