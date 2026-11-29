@@ -21,10 +21,12 @@ import (
 // #nosec G101 -- le texte d'aide de la commande, pas un secret.
 const releaseUsage = `Usage : {command} release <sous-commande>
 
-  verify [-sums F] [-sig F] <fichier>
+  verify [-config F] [-sums F] [-sig F] <fichier>
                       vérifie qu'un fichier appartient à une version signée :
                       la signature de SHA256SUMS (cherché à côté du fichier,
                       avec SHA256SUMS.minisig), puis la somme du fichier.
+                      Sur une machine où -config existe, les clés retirées
+                      de state_dir ne sont plus crues : lancez-le en root.
                       Affiche « ok <version> <nom> sha256:<somme> »
   import [-config F] <dossier>
                       pour mettre à jour les agents : vérifie une version
@@ -71,13 +73,13 @@ func releaseCommand(args []string, out io.Writer, getenv func(string) string, tr
 	version := flags.String("version", "", "sign : la version, vX.Y.Z")
 	floor := flags.String("floor", "", "sign : le plancher de sécurité, vX.Y.Z, pas au-dessus de la version")
 	keyFile := flags.String("o", "", "keygen : le fichier où écrire la clé privée")
-	configPath := flags.String("config", config.DefaultPath, "import : le fichier de configuration, qui dit où est state_dir")
+	configPath := flags.String("config", config.DefaultPath, "import, verify : le fichier de configuration, qui dit où est state_dir")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	switch command {
 	case "verify":
-		return verifyRelease(flags.Args(), *sumsPath, *signaturePath, out, trusted)
+		return verifyRelease(flags.Args(), *configPath, *sumsPath, *signaturePath, out, trusted)
 	case "import":
 		return importRelease(flags.Args(), *configPath, out, trusted)
 	case "sign":
@@ -86,15 +88,15 @@ func releaseCommand(args []string, out io.Writer, getenv func(string) string, tr
 	return generateReleaseKey(flags.Args(), *keyFile, out)
 }
 
-func verifyRelease(args []string, sumsPath, signaturePath string, out io.Writer, trusted func() (release.Keys, error)) error {
+func verifyRelease(args []string, configPath, sumsPath, signaturePath string, out io.Writer, trusted func() (release.Keys, error)) error {
 	if len(args) != 1 {
 		return &refusal{message: "verify attend un fichier"}
 	}
-	keys, err := embeddedKeys(trusted)
-	if err != nil {
-		return err
-	}
 	file := args[0]
+	keys, err := verifyingKeys(configPath, trusted)
+	if err != nil {
+		return refuseVerification(err, file)
+	}
 	if sumsPath == "" {
 		sumsPath = filepath.Join(filepath.Dir(file), brand.ReleaseSumsFile)
 	}
@@ -121,6 +123,39 @@ func embeddedKeys(trusted func() (release.Keys, error)) (release.Keys, error) {
 		return release.Keys{}, fmt.Errorf("embedded release keys: %w", err)
 	}
 	return keys, nil
+}
+
+// verifyingKeys rend les clés que verify croit. Sur une machine Kagu, ce
+// sont celles d'import et d'upgrade : celles du binaire moins celles que la
+// note de state_dir retire (R-B2-10). Sans config.toml, un poste sans
+// serveur, il n'y a pas de note : celles du binaire. Une configuration ou un
+// state_dir qui ne se lit pas : rien n'est cru.
+func verifyingKeys(configPath string, trusted func() (release.Keys, error)) (release.Keys, error) {
+	keys, err := embeddedKeys(trusted)
+	if err != nil {
+		return release.Keys{}, err
+	}
+	cfg, _, err := config.Load(configPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return keys, nil
+	}
+	if err != nil {
+		return release.Keys{}, unreadableMachineState(err)
+	}
+	// Pas openStateDir : verify n'a pas à créer l'état d'un serveur.
+	stateDir, err := os.OpenRoot(cfg.StateDir)
+	if err != nil {
+		return release.Keys{}, unreadableMachineState(err)
+	}
+	defer stateDir.Close()
+	return keys.WithoutRetired(stateDir)
+}
+
+// unreadableMachineState : sans la configuration ou state_dir, verify ne sait
+// pas quelles clés la machine a retirées ; il refuse plutôt que de les croire.
+func unreadableMachineState(err error) error {
+	return &refusal{message: fmt.Sprintf("la configuration ou state_dir ne se lit pas (%v) : sur une machine %s, lancez verify en root, il y lit les clés de version retirées",
+		err, brand.ProductName)}
 }
 
 // importRelease copie une version vérifiée dans la bibliothèque du serveur :
@@ -165,9 +200,9 @@ func refuseImport(err error, dir string) error {
 		return &refusal{message: fmt.Sprintf("fichier introuvable (%v) : %s doit contenir %s, %s et chaque binaire que les sommes listent",
 			err, dir, brand.ReleaseSumsFile, brand.ReleaseSignatureFile)}
 	case errors.Is(err, release.ErrWrongKey):
-		return &refusal{message: "la signature n'a été faite par aucune des clés de version que ce binaire croit encore (une clé retirée n'en est plus une) : n'importez pas cette version"}
+		return &refusal{message: untrustedKeyMessage + " : n'importez pas cette version"}
 	case errors.Is(err, release.ErrRetiredKeysUnreadable):
-		return &refusal{message: fmt.Sprintf("la note des clés de version retirées ne se lit pas (%v) : aucune version n'est crue tant qu'elle n'est pas réparée", err)}
+		return retiredKeysUnreadable(err)
 	case errors.Is(err, release.ErrBadSignature):
 		return &refusal{message: fmt.Sprintf("la signature de %s est fausse : le fichier a été modifié ou ne vient pas du projet, n'importez pas cette version", brand.ReleaseSumsFile)}
 	case errors.Is(err, release.ErrDigestMismatch):
@@ -182,15 +217,25 @@ func refuseImport(err error, dir string) error {
 	return err
 }
 
+// untrustedKeyMessage : import et verify croient les mêmes clés (R-B2-10),
+// ils disent le même refus.
+const untrustedKeyMessage = "la signature n'a été faite par aucune des clés de version que ce binaire croit encore (une clé retirée n'en est plus une)"
+
+func retiredKeysUnreadable(err error) error {
+	return &refusal{message: fmt.Sprintf("la note des clés de version retirées ne se lit pas (%v) : aucune version n'est crue tant qu'elle n'est pas réparée", err)}
+}
+
 // refuseVerification dit à l'opérateur ce qui ne va pas ; une erreur qui n'est
 // pas une vérification manquée (disque, droits) reste une erreur.
 func refuseVerification(err error, file string) error {
 	switch {
+	case errors.Is(err, release.ErrRetiredKeysUnreadable):
+		return retiredKeysUnreadable(err)
 	case errors.Is(err, fs.ErrNotExist):
 		return &refusal{message: fmt.Sprintf("fichier introuvable (%v) : %s, %s et %s doivent être côte à côte, ou donnez -sums et -sig",
 			err, filepath.Base(file), brand.ReleaseSumsFile, brand.ReleaseSignatureFile)}
 	case errors.Is(err, release.ErrWrongKey):
-		return &refusal{message: "la signature n'a été faite par aucune des clés de version de ce binaire : n'utilisez pas ce fichier"}
+		return &refusal{message: untrustedKeyMessage + " : n'utilisez pas ce fichier"}
 	case errors.Is(err, release.ErrBadSignature):
 		return &refusal{message: fmt.Sprintf("la signature de %s est fausse : %s a été modifié ou ne vient pas du projet, n'utilisez pas ce fichier",
 			brand.ReleaseSumsFile, brand.ReleaseSumsFile)}

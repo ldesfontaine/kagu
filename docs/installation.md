@@ -1871,10 +1871,15 @@ jour les agents depuis Kagu »).
 ### Mettre à jour à la main
 
 Le secours, quand `upgrade` ne peut pas : la `v0.0.1`, une installation qui
-n'a pas d'unité `kagu.service`, ou un retour en arrière.
+n'a pas d'unité `kagu.service`, ou un retour en arrière vers une version que
+la machine croit encore.
 
 Il n'y a ni paquet ni dépôt : on remplace le binaire, après l'avoir vérifié
-(`kagu release verify`, voir « Télécharger »). Les migrations de la
+en root (`kagu release verify`, voir « Télécharger »). Sur une machine Kagu,
+`verify` lit la note des clés retirées de `state_dir` et refuse une version
+signée par une clé que la machine a retirée (une remède, R-B2-10) ; sans
+root, il refuse aussi, faute de pouvoir lire la note. Sous une remède, il n'y
+a pas de retour. Les migrations de la
 base s'appliquent **seules au démarrage**, dans l'ordre, chacune dans sa
 transaction, notées dans `schema_migrations`. Pas de commande à lancer, pas
 de retour arrière : **sauvegardez avant**. Un binaire qui trouve une

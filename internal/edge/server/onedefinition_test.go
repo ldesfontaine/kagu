@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -865,6 +866,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 )
 
@@ -907,5 +909,95 @@ func draw() string {
 	}
 	if got := inventoryProblems(map[string]int{"a.go": 1}, map[string]int{"a.go": 2}); len(got) != 1 {
 		t.Errorf("lowered count not caught: %v", got)
+	}
+}
+
+// Les clés de version embarquées, avant que la note de state_dir en retire
+// une : TrustedPublicKeys, et embeddedKeys qui l'appelle dans cmd/kagu.
+var embeddedReleaseKeySources = []string{"TrustedPublicKeys", "embeddedKeys"}
+
+// Ce qui croit une signature de version avec les clés qu'on lui donne.
+var releaseSignatureVerifiers = []string{"VerifySums", "VerifyFile", "ReadVerified"}
+
+// calledName rend le nom de la fonction appelée, paquet ou receveur ôté.
+func calledName(call *ast.CallExpr) string {
+	switch callee := call.Fun.(type) {
+	case *ast.Ident:
+		return callee.Name
+	case *ast.SelectorExpr:
+		return callee.Sel.Name
+	}
+	return ""
+}
+
+// unfilteredReleaseKeys relève les fonctions qui prennent les clés embarquées
+// et vérifient une signature sans passer par WithoutRetired (R-B2-10, ARB-13).
+// sign et keygen n'y tombent pas : ils signent ou tirent une paire, sans
+// tenir de clé de confiance.
+func unfilteredReleaseKeys(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Body == nil {
+			continue
+		}
+		var embedded, verifies, filtered bool
+		ast.Inspect(function.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			name := calledName(call)
+			embedded = embedded || slices.Contains(embeddedReleaseKeySources, name)
+			verifies = verifies || slices.Contains(releaseSignatureVerifiers, name)
+			filtered = filtered || name == "WithoutRetired"
+			return true
+		})
+		if embedded && verifies && !filtered {
+			found = append(found, fmt.Sprintf("%s (%s)", fileSet.Position(function.Pos()), function.Name.Name))
+		}
+	}
+	return found
+}
+
+func TestOneDefinition_ReleaseKeysAreOnlyTrustedThroughWithoutRetired(t *testing.T) {
+	var found []string
+	checked := 0
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		checked++
+		found = append(found, unfilteredReleaseKeys(fileSet, file)...)
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	if len(found) > 0 {
+		t.Errorf("clés de version crues sans release.Keys.WithoutRetired (R-B2-10) :\n%s", strings.Join(found, "\n"))
+	}
+
+	const faulty = `package faulty
+
+func verify(file string) error {
+	keys, err := embeddedKeys(trusted)
+	if err != nil {
+		return err
+	}
+	_, err = release.VerifyFile(file, "SHA256SUMS", "SHA256SUMS.minisig", keys)
+	return err
+}
+
+func verifyFiltered(file string, stateDir *os.Root) error {
+	keys, _ := release.TrustedPublicKeys()
+	keys, _ = keys.WithoutRetired(stateDir)
+	_, err := release.VerifyFile(file, "SHA256SUMS", "SHA256SUMS.minisig", keys)
+	return err
+}
+`
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "faulty.go", faulty, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unfilteredReleaseKeys(fileSet, file); len(got) != 1 || !strings.Contains(got[0], "(verify)") {
+		t.Errorf("unfiltered release keys not caught, or filtered ones caught: %v", got)
 	}
 }

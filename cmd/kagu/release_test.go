@@ -94,6 +94,14 @@ func mustRefuse(t *testing.T, err error, want string) {
 	}
 }
 
+// verifyArgs rend les arguments de `release verify` avec un -config absent,
+// sous t.TempDir() : un test ne lit jamais la configuration de la machine
+// où il tourne.
+func verifyArgs(t *testing.T, args ...string) []string {
+	t.Helper()
+	return append([]string{"verify", "-config", filepath.Join(t.TempDir(), "config.toml")}, args...)
+}
+
 func TestReleaseSign_WritesAMinisigThatVerifyAccepts(t *testing.T) {
 	fixture := newReleaseFixture(t)
 	fixture.sign(t)
@@ -103,7 +111,7 @@ func TestReleaseSign_WritesAMinisigThatVerifyAccepts(t *testing.T) {
 		t.Fatalf("signature file: %v %v", info, err)
 	}
 	var out bytes.Buffer
-	if err := releaseCommand([]string{"verify", fixture.binary}, &out, nil, fixture.trusted); err != nil {
+	if err := releaseCommand(verifyArgs(t, fixture.binary), &out, nil, fixture.trusted); err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("a few bytes"))
@@ -124,7 +132,7 @@ func TestReleaseSign_WritesAMinisigThatVerifyAccepts(t *testing.T) {
 		}
 	}
 	out.Reset()
-	args := []string{"verify", "-sums", filepath.Join(moved, "sums"), "-sig", filepath.Join(moved, "sig"), fixture.binary}
+	args := verifyArgs(t, "-sums", filepath.Join(moved, "sums"), "-sig", filepath.Join(moved, "sig"), fixture.binary)
 	if err := releaseCommand(args, &out, nil, fixture.trusted); err != nil || out.String() != want {
 		t.Fatalf("explicit paths: %q %v", out.String(), err)
 	}
@@ -137,7 +145,7 @@ func TestReleaseVerify_RefusesATamperedBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err := releaseCommand([]string{"verify", fixture.binary}, &out, nil, fixture.trusted)
+	err := releaseCommand(verifyArgs(t, fixture.binary), &out, nil, fixture.trusted)
 	mustRefuse(t, err, "n'est pas celle de la version signée")
 	if out.Len() != 0 {
 		t.Fatalf("nothing must be printed on a refusal: %q", out.String())
@@ -152,8 +160,8 @@ func TestReleaseVerify_RefusesChangedSumsAndAnotherKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = releaseCommand([]string{"verify", fixture.binary}, &bytes.Buffer{}, nil, func() (release.Keys, error) { return release.Keys{Current: other}, nil })
-	mustRefuse(t, err, "aucune des clés de version de ce binaire")
+	err = releaseCommand(verifyArgs(t, fixture.binary), &bytes.Buffer{}, nil, func() (release.Keys, error) { return release.Keys{Current: other}, nil })
+	mustRefuse(t, err, "aucune des clés de version que ce binaire croit encore")
 
 	sums, err := os.ReadFile(fixture.sums)
 	if err != nil {
@@ -167,7 +175,7 @@ func TestReleaseVerify_RefusesChangedSumsAndAnotherKey(t *testing.T) {
 	if err := os.WriteFile(fixture.sums, forged, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err = releaseCommand([]string{"verify", fixture.binary}, &bytes.Buffer{}, nil, fixture.trusted)
+	err = releaseCommand(verifyArgs(t, fixture.binary), &bytes.Buffer{}, nil, fixture.trusted)
 	mustRefuse(t, err, "signature de SHA256SUMS est fausse")
 }
 
@@ -178,20 +186,20 @@ func TestReleaseVerify_RefusesAFileNotInTheVersionAndMissingSums(t *testing.T) {
 	if err := os.Rename(fixture.binary, renamed); err != nil {
 		t.Fatal(err)
 	}
-	mustRefuse(t, releaseCommand([]string{"verify", renamed}, &bytes.Buffer{}, nil, fixture.trusted), "n'est pas dans SHA256SUMS")
+	mustRefuse(t, releaseCommand(verifyArgs(t, renamed), &bytes.Buffer{}, nil, fixture.trusted), "n'est pas dans SHA256SUMS")
 
 	alone := filepath.Join(t.TempDir(), "tool-linux-amd64")
 	if err := os.WriteFile(alone, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mustRefuse(t, releaseCommand([]string{"verify", alone}, &bytes.Buffer{}, nil, fixture.trusted), "côte à côte")
+	mustRefuse(t, releaseCommand(verifyArgs(t, alone), &bytes.Buffer{}, nil, fixture.trusted), "côte à côte")
 }
 
 func TestReleaseVerify_WithoutEmbeddedKey_Refuses(t *testing.T) {
 	fixture := newReleaseFixture(t)
 	fixture.sign(t)
 	noKey := func() (release.Keys, error) { return release.Keys{}, release.ErrNoTrustedKey }
-	err := releaseCommand([]string{"verify", fixture.binary}, &bytes.Buffer{}, nil, noKey)
+	err := releaseCommand(verifyArgs(t, fixture.binary), &bytes.Buffer{}, nil, noKey)
 	mustRefuse(t, err, "n'embarque pas de clé de version")
 }
 
@@ -201,7 +209,7 @@ func TestRunRelease_EmbeddedKeyIsEmptyInThisBuild(t *testing.T) {
 	}
 	fixture := newReleaseFixture(t)
 	fixture.sign(t)
-	mustRefuse(t, runRelease([]string{"verify", fixture.binary}), "n'embarque pas de clé de version")
+	mustRefuse(t, runRelease(verifyArgs(t, fixture.binary)), "n'embarque pas de clé de version")
 }
 
 func TestReleaseSign_RefusesAnEmptyKeyVariable(t *testing.T) {
@@ -306,7 +314,7 @@ func TestReleaseKeygen_RefusesAnExistingFileAndWrites0600(t *testing.T) {
 func TestReleaseCommand_RefusesAMissingOrUnknownSubcommand(t *testing.T) {
 	mustRefuse(t, releaseCommand(nil, &bytes.Buffer{}, nil, nil), "sous-commande manquante")
 	mustRefuse(t, releaseCommand([]string{"publish"}, &bytes.Buffer{}, nil, nil), "sous-commande inconnue")
-	mustRefuse(t, releaseCommand([]string{"verify"}, &bytes.Buffer{}, nil, func() (release.Keys, error) { return release.Keys{}, nil }), "verify attend un fichier")
+	mustRefuse(t, releaseCommand(verifyArgs(t), &bytes.Buffer{}, nil, func() (release.Keys, error) { return release.Keys{}, nil }), "verify attend un fichier")
 }
 
 // importFixture signe une version avec une clé de test et rend le dossier que
@@ -422,5 +430,75 @@ func TestR_B2_10_ReleaseImportRefusesAReleaseOfARetiredKey(t *testing.T) {
 	mustRefuse(t, run(remedy), "ne se lit pas")
 	if _, err := os.Stat(filepath.Join(stateDir, brand.ReleasesDir, "v0.0.3")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the release of the retired key was stored: %v", err)
+	}
+}
+
+// R-B2-10 (ARB-13) : verify croit les clés d'import et d'upgrade. Sur une
+// machine Kagu dont state_dir retire la courante, une version qu'elle signe
+// est refusée, la même signée par la secours passe. Sans config.toml (un
+// poste sans serveur), les clés du binaire. Une note ou une configuration
+// présente mais illisible : rien n'est cru.
+func TestR_B2_10_ReleaseVerifyRefusesAReleaseOfARetiredKey(t *testing.T) {
+	current, currentPrivate, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, backupPrivate, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := release.Keys{Current: current, Backup: backup}
+	trusted := func() (release.Keys, error) { return keys, nil }
+	binaries := releasetest.Binaries("v1.0.0", "amd64")
+	byCurrent := filepath.Join(releasetest.Write(t, currentPrivate, "v1.0.0", binaries), "kagu-linux-amd64")
+	byBackup := filepath.Join(releasetest.Write(t, backupPrivate, "v1.0.0", binaries), "kagu-linux-amd64")
+	configPath, stateDir := writeConfig(t)
+	verify := func(configPath, file string) error {
+		return releaseCommand([]string{"verify", "-config", configPath, file}, &bytes.Buffer{}, nil, trusted)
+	}
+
+	noConfig := filepath.Join(t.TempDir(), "config.toml")
+	if err := verify(noConfig, byCurrent); err != nil {
+		t.Fatalf("without config.toml, the embedded keys: %v", err)
+	}
+
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := release.NoteRetirement(root, release.Release{ByBackup: true}, keys); err != nil {
+		t.Fatal(err)
+	}
+	mustRefuse(t, verify(configPath, byCurrent), "une clé retirée n'en est plus une")
+	if err := verify(configPath, byBackup); err != nil {
+		t.Fatalf("signed by the backup key: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(stateDir, brand.RetiredKeysFile), []byte("not a key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = verify(configPath, byBackup)
+	mustRefuse(t, err, "la note des clés de version retirées ne se lit pas")
+	if !strings.Contains(err.Error(), release.ErrRetiredKeysUnreadable.Error()) {
+		t.Fatalf("refusal does not say release.retired_keys_unreadable: %v", err)
+	}
+
+	unreadable := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(unreadable, []byte("state_dir = [[[\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustRefuse(t, verify(unreadable, byBackup), "lancez verify en root")
+	missingState, _ := writeConfig(t)
+	mustRefuse(t, verify(missingState, byBackup), "lancez verify en root")
+	// Le cas d'un opérateur qui n'est pas root : config.toml ne s'ouvre pas.
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(configPath, 0); err != nil {
+			t.Fatal(err)
+		}
+		mustRefuse(t, verify(configPath, byBackup), "lancez verify en root")
 	}
 }
