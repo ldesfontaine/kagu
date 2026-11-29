@@ -16,7 +16,7 @@
   },
   {
     "id": "projects",
-    "path": "/services/projets",
-    "label": "Services → Projets"
+    "path": "/projets",
+    "label": "Projets"
   }
 ]

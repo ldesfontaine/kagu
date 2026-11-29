@@ -10,7 +10,7 @@ import "slices"
 // projets, avec leurs environnements.
 func (d ServiceDefinition) HoldsTheDoor(projects []Project) bool {
 	d = d.Complete()
-	if slices.Contains(d.Provides, CapabilityProxy) || slices.Contains(d.Provides, CapabilitySSO) {
+	if d.ProvidesTheProxy() || slices.Contains(d.Provides, CapabilitySSO) {
 		return true
 	}
 	if d.EnvironmentID == "" {
@@ -21,4 +21,11 @@ func (d ServiceDefinition) HoldsTheDoor(projects []Project) bool {
 			return environment.ID == d.EnvironmentID
 		})
 	})
+}
+
+// ProvidesTheProxy dit si le service est un proxy : la garde des jetons et
+// la liste des projets (« socle » qui ne contient que le proxy) le jugent
+// par cette seule définition.
+func (d ServiceDefinition) ProvidesTheProxy() bool {
+	return slices.Contains(d.Provides, CapabilityProxy)
 }

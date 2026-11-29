@@ -127,15 +127,15 @@ test("un silence : l'objet et la durée en un écran, le type et le début sous 
 });
 
 test("un projet : le nom et la page publique en un écran", async ({ page, findings }) => {
-  findings.where = "/services/projets/nouveau";
-  await page.goto("/services/projets/nouveau");
+  findings.where = "/projets/nouveau";
+  await page.goto("/projets/nouveau");
   const dialog = page.locator("dialog[open]");
   await expectOneScreen(dialog, label("project.create"));
   await dialog.locator("#project-name").fill("projet-essai-u3");
   await dialog.getByLabel(label("project.publish_check")).check();
   await expect(dialog.locator("#project-slug")).toBeVisible();
   await dialog.getByRole("button", { name: label("project.create"), exact: true }).click();
-  await expect(page).toHaveURL(/\/services\/projets$/);
+  await expect(page).toHaveURL(/\/projets$/);
   await expect(page.getByText("projet-essai-u3").first()).toBeVisible();
   expect(findings.unknown()).toEqual([]);
 });
@@ -261,14 +261,15 @@ test("un silence : type choisi dans un menu et motif sous Réglages, relus dans 
 });
 
 test("modifier un projet : titre changé, relu après enregistrement, page publique gardée", async ({ page, findings }) => {
-  const path = await hrefOfLink(page, "/services/projets", "projet-essai-u3");
+  // Un projet vide a sa page ; sa fenêtre de modification est à côté.
+  const path = `${await hrefOfLink(page, "/projets", "projet-essai-u3")}/modifier`;
   findings.where = path;
   await page.goto(path);
   const dialog = page.locator("dialog[open]");
   await expectOneScreen(dialog, label("project.save"));
   await dialog.locator("#project-title").fill("Titre relu u3");
   await dialog.getByRole("button", { name: label("project.save"), exact: true }).click();
-  await expect(page).toHaveURL(/\/services\/projets$/);
+  await expect(page).toHaveURL(/\/projets$/);
 
   await page.goto(path);
   const again = page.locator("dialog[open]");

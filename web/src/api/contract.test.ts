@@ -690,6 +690,7 @@ const mutes = shape<MutesResponse>("MutesResponse", {
 
 const counts = shape<Counts>("Counts", {
   machines: shape("Counts.machines", { total: value, online: value }),
+  projects: value,
   jobs: shape("Counts.jobs", { total: value, attention: value }),
   containers: shape("Counts.containers", { total: value, attention: value, unknown: value, updates: value }),
   probes: shape("Counts.probes", { total: value, attention: value }),

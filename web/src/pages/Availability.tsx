@@ -4,6 +4,7 @@ import { ActionButton } from "../components/ActionButton";
 import { PageHead } from "../components/PageHead";
 import { TabNav } from "../components/TabNav";
 import { useT } from "../i18n/context";
+import { projectsPath } from "../lib/hierarchy";
 import { newProbePath } from "../lib/probes";
 import { availabilityPath, incidentsPath, newIncidentPath, publicPagesPath } from "../lib/status";
 import { IncidentsTab } from "./availability/IncidentsTab";
@@ -47,9 +48,9 @@ function TabAction({ tab }: { tab: AvailabilityTab }) {
         </ActionButton>
       );
     case "pages":
-      // Un projet se publie depuis son assistant, dans Services.
+      // Un projet se publie depuis son assistant, sous Projets.
       return (
-        <ActionButton route="PUT /api/directory/projects/{id}" icon="eye" to="/services/projets">
+        <ActionButton route="PUT /api/directory/projects/{id}" icon="eye" to={projectsPath}>
           {t("availability.publish_project")}
         </ActionButton>
       );

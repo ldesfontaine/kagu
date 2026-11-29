@@ -111,8 +111,8 @@ func (db *DB) GetDeclaredService(ctx context.Context, id string) (directory.Serv
 	return services[0], nil
 }
 
-// ListDeclaredServices rend les services par nom, ceux d'une machine ou
-// d'un projet si le filtre le dit.
+// ListDeclaredServices rend les services par nom, ceux d'une machine, d'un
+// projet, d'un environnement ou les non rangés si le filtre le dit.
 func (db *DB) ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error) {
 	query := `SELECT ` + declaredServiceColumns + declaredServiceFrom + ` WHERE 1 = 1`
 	var args []any
@@ -123,6 +123,13 @@ func (db *DB) ListDeclaredServices(ctx context.Context, filter directory.Filter)
 	if filter.ProjectID != "" {
 		query += ` AND e.project_id = ?`
 		args = append(args, filter.ProjectID)
+	}
+	if filter.EnvironmentID != "" {
+		query += ` AND s.environment_id = ?`
+		args = append(args, filter.EnvironmentID)
+	}
+	if filter.Unplaced {
+		query += ` AND s.environment_id IS NULL`
 	}
 	rows, err := db.sql.QueryContext(ctx, query+` ORDER BY s.name, m.name, s.id`, args...)
 	if err != nil {
@@ -183,6 +190,13 @@ func (scope partsScope) where(column string) (string, []any) {
 		conditions = append(conditions, column+` IN (SELECT s.id FROM declared_services s
 			JOIN environments e ON e.id = s.environment_id WHERE e.project_id = ?)`)
 		args = append(args, scope.filter.ProjectID)
+	}
+	if scope.filter.EnvironmentID != "" {
+		conditions = append(conditions, column+` IN (SELECT id FROM declared_services WHERE environment_id = ?)`)
+		args = append(args, scope.filter.EnvironmentID)
+	}
+	if scope.filter.Unplaced {
+		conditions = append(conditions, column+` IN (SELECT id FROM declared_services WHERE environment_id IS NULL)`)
 	}
 	if len(conditions) == 0 {
 		return "", nil

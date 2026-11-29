@@ -1,17 +1,12 @@
 import { Link } from "react-router";
 
 import { useT } from "../i18n/context";
+import type { Crumb } from "../lib/hierarchy";
 import "./Breadcrumb.scss";
 
-// Un segment du fil : un lien vers la page d'un niveau, ou du texte quand ce
-// niveau n'a pas de page à ouvrir. Le dernier est la page où l'on est.
-export interface Crumb {
-  label: string;
-  to?: string;
-}
-
 // Le fil d'une fiche (06 §1.2) : l'appelant ne donne que les niveaux qui ont
-// plus d'un élément (R-OBJ-10) ; le fil ne replie rien lui-même.
+// plus d'un élément (R-OBJ-10, lib/hierarchy) ; le fil ne replie rien
+// lui-même.
 export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
   const t = useT();
   return (

@@ -6,6 +6,7 @@ import type { DeclaredService, ServiceGap, Project } from "../api/directory";
 import { useT } from "../i18n/context";
 import { containerNeedsAttention } from "../lib/containers";
 import { projectNames, toggled } from "../lib/directory";
+import { projectPagePath } from "../lib/hierarchy";
 import { groupServices, worstGap, type InstanceGroup } from "../lib/serviceGroups";
 import { CategoryPill } from "./CategoryPill";
 import { ContainerTable } from "./ContainerTable";
@@ -230,7 +231,7 @@ function ServiceRows({
           {service.project_id === "" ? (
             <span className="muted">—</span>
           ) : (
-            <Link to={`/services/projets/${service.project_id}`}>{names.get(service.project_id) ?? service.project_id}</Link>
+            <Link to={projectPagePath(service.project_id)}>{names.get(service.project_id) ?? service.project_id}</Link>
           )}
         </td>
       </tr>

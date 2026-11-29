@@ -10,13 +10,12 @@ import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
 import { useI18n, useT, type Translate } from "../../i18n/context";
 import { isFormModified } from "../../lib/modal";
+import { projectsPath } from "../../lib/hierarchy";
 import { emptyProjectForm, projectFormOf, projectRequestOf, slugSuggestionOf, type ProjectFormValues } from "../../lib/projects";
 
-const projectsPath = "/services/projets";
-
 // « Nouveau projet » : la fenêtre de la liste des projets, à l'adresse
-// /services/projets/nouveau, ou « Modifier le projet », à
-// /services/projets/:id. Un seul écran : le projet (un nom, un titre, et à la
+// /projets/nouveau, ou « Modifier le projet », à /projets/:id/modifier,
+// ouvert aussi du menu d'un projet ou de la fiche de son seul service. Un seul écran : le projet (un nom, un titre, et à la
 // création le nom de son environnement principal, R-C1-1) et sa page publique, facultative : un projet publié a sa page à /statut/<adresse>,
 // qui montre un composant par service du projet et porte son titre. Dépublier
 // retire la page, pas le projet. En édition, il remplace le projet entier ; le

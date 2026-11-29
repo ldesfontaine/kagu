@@ -31,6 +31,7 @@ import {
   type UnitFormValues,
 } from "../../lib/directory";
 import { isFormModified } from "../../lib/modal";
+import { showsMachine } from "../../lib/hierarchy";
 import { mainEnvironmentOf } from "../../lib/projects";
 import { editBeforeAcceptPath, proposalsOf } from "../../lib/gaps";
 import { ContainerChoice } from "./ContainerChoice";
@@ -201,9 +202,12 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
               <Input id="service-title" type="text" value={values.title} onChange={(event) => change("title", event.target.value)} maxLength={80} autoComplete="off" />
             </Field>
           </div>
-          <Field label={t("directory.machine_label")} htmlFor="service-machine" tip={t("directory.machine_tip")}>
-            <MachineSelect id="service-machine" icon="server" machines={machines} value={values.machineID} onChange={(machineID) => change("machineID", machineID)} />
-          </Field>
+          {/* Une seule machine : elle est prise d'office, la question ne se pose pas (R-OBJ-10). */}
+          {showsMachine(machines.length) && (
+            <Field label={t("directory.machine_label")} htmlFor="service-machine" tip={t("directory.machine_tip")}>
+              <MachineSelect id="service-machine" icon="server" machines={machines} value={values.machineID} onChange={(machineID) => change("machineID", machineID)} />
+            </Field>
+          )}
           <Field label={t("directory.category_label")} htmlFor="service-category" tip={t("directory.category_tip")}>
             <Select
               id="service-category"
@@ -266,7 +270,7 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
       summary: () => [
         { label: t("directory.name_label"), value: values.name, mono: true },
         { label: t("directory.title_label"), value: values.title === "" ? "—" : values.title },
-        { label: t("directory.machine_label"), value: machines.find((machine) => machine.id === values.machineID)?.name ?? "—" },
+        ...(showsMachine(machines.length) ? [{ label: t("directory.machine_label"), value: machines.find((machine) => machine.id === values.machineID)?.name ?? "—" }] : []),
         { label: t("directory.category_label"), value: values.category === "" ? t("directory.category_auto") : t(`directory.category_${values.category}`) },
         { label: t("directory.nature_label"), value: t(`directory.nature_${values.nature}`) },
         { label: t("directory.origin_label"), value: values.origin === "compose" ? `${t("directory.origin_compose")} · ${values.composeProject}` : t(`directory.origin_${values.origin}`) },

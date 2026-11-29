@@ -44,6 +44,8 @@ import { Machines } from "./pages/Machines";
 import { NotFound } from "./pages/NotFound";
 import { ProbePage } from "./pages/Probe";
 import { Overview } from "./pages/Overview";
+import { ProjectPage } from "./pages/Project";
+import { Projects } from "./pages/Projects";
 import { Services } from "./pages/Services";
 import { Settings } from "./pages/Settings";
 import { ChannelWizard } from "./pages/settings/ChannelWizard";
@@ -57,6 +59,12 @@ function ContainerRedirect() {
   const { id = "" } = useParams();
   const location = useLocation();
   return <Navigate replace to={{ pathname: `/services/conteneurs/${encodeURIComponent(id)}`, search: location.search, hash: location.hash }} />;
+}
+
+// « Modifier le projet » s'ouvrait sur /services/projets/:id.
+function ProjectEditRedirect() {
+  const { id = "" } = useParams();
+  return <Navigate replace to={`/projets/${encodeURIComponent(id)}/modifier`} />;
 }
 
 // La page des sondes s'appelait « Domaines » (/domaines) avant « Disponibilité » :
@@ -100,7 +108,14 @@ export function App() {
           <Route path="emplacement" element={<PlacementMachine />} />
         </Route>
         <Route path="machines/:id/:tab" element={<MachinePage />} />
-        <Route path="services" element={<Services tab="annuaire" />}>
+        {/* Projets, la première porte ; un projet n'a sa page que s'il a plusieurs services ou environnements. */}
+        <Route path="projets" element={<Projects />}>
+          <Route path="nouveau" element={<ProjectWizard />} />
+          <Route path=":id/modifier" element={<ProjectWizard />} />
+        </Route>
+        <Route path="projets/:id" element={<ProjectPage />} />
+        {/* La recherche à plat : « Services » n'est plus une entrée de la barre. */}
+        <Route path="services" element={<Services />}>
           <Route path="annuaire/nouveau" element={<ServiceWizard />} />
         </Route>
         {/* Les anciennes adresses des onglets Conteneurs et Annuaire : les liens enregistrés suivent. */}
@@ -113,10 +128,10 @@ export function App() {
           <Route path="modifier" element={<ServiceWizard />} />
           <Route path="liens/nouveau" element={<LinkModal />} />
         </Route>
-        <Route path="services/projets" element={<Services tab="projets" />}>
-          <Route path="nouveau" element={<ProjectWizard />} />
-          <Route path=":id" element={<ProjectWizard />} />
-        </Route>
+        {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
+        <Route path="services/projets" element={<Navigate to="/projets" replace />} />
+        <Route path="services/projets/nouveau" element={<Navigate to="/projets/nouveau" replace />} />
+        <Route path="services/projets/:id" element={<ProjectEditRedirect />} />
         <Route path="services/conteneurs/:id" element={<ContainerPage />} />
         {/* L'ancienne adresse d'une fiche de conteneur, gardée pour les liens déjà partagés. */}
         <Route path="services/:id" element={<ContainerRedirect />} />

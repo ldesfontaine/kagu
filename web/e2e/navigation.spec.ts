@@ -1,8 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// U2 : la navigation. Chaque tuile de la vue d'ensemble mène à sa liste, le
-// menu montre tous les modules dès le premier lancement (un point signale
-// ceux qui n'ont aucun objet), un renvoi de menu d'un texte est un lien qui
+import { label } from "./support/catalog";
+
+// U2 : la navigation. Chaque tuile de la vue d'ensemble mène à sa liste ; la
+// barre porte l'accueil, les deux portes et les outils dont l'écran existe
+// (06 §1.1), et un module non réglé n'y réclame rien (01 §11) : il s'ouvre
+// sous Paramètres › Modules. Un renvoi de menu d'un texte est un lien qui
 // arrive au bon endroit. Le serveur fictif est entièrement configuré : le
 // premier lancement est celui de /api/counts réécrit en route.
 
@@ -36,19 +39,33 @@ async function firstLaunch(page: Page): Promise<void> {
   });
 }
 
-test("au premier lancement, le menu montre les quatre modules, chacun avec son point « À configurer »", async ({ page }) => {
+test("au premier lancement, la barre ne réclame aucun module ; Paramètres › Modules les ouvre", async ({ page }) => {
   await firstLaunch(page);
   await page.goto("/");
   const side = page.locator("#side");
-  for (const label of ["Pare-feu", "Sauvegardes", "Disponibilité", "Tâches planifiées"]) {
-    const entry = side.locator("a.nav-item", { hasText: label });
-    await expect(entry).toBeVisible();
-    await expect(entry.getByRole("img", { name: "À configurer" })).toBeVisible();
+  await expect(side.locator("a.nav-item span:first-of-type")).toHaveText([label("nav.home"), label("nav.projects"), label("nav.machines"), label("module.backups"), label("nav.settings")]);
+  for (const name of ["Pare-feu", "Disponibilité", "Tâches planifiées", "Services"]) {
+    await expect(side.locator("a.nav-item", { hasText: name })).toHaveCount(0);
   }
-  // Un module du menu s'ouvre sur sa page, qui propose de le configurer.
-  await side.locator("a.nav-item", { hasText: "Disponibilité" }).click();
-  await expect(page).toHaveURL(/\/disponibilite$/);
-  await expect(page.getByRole("link", { name: "Surveiller une cible" })).toBeVisible();
+  // Un module non réglé s'ouvre sur son premier geste, depuis Paramètres.
+  await page.goto("/parametres#modules");
+  await page.locator(".setting-row", { hasText: label("module.probes") }).getByRole("link", { name: label("settings.modules_configure") }).click();
+  await expect(page).toHaveURL(/\/disponibilite\/nouvelle$/);
+});
+
+// La recherche de la barre : Ctrl K y mène, un nom tapé trouve le service et
+// dit où il est ; Entrée ouvre la recherche à plat, filtrée par ce nom.
+test("Ctrl K ouvre la recherche ; Entrée mène à la recherche à plat", async ({ page }) => {
+  await page.goto("/");
+  const search = page.locator("#side .search-box input");
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  await search.fill("nextcloud");
+  await expect(page.locator("#side .search-hit", { hasText: "nextcloud" }).first()).toBeVisible();
+  await search.press("Enter");
+  await expect(page).toHaveURL(/\/services\?q=nextcloud$/);
+  await expect(page.locator("main table")).toContainText("nextcloud");
 });
 
 test("un renvoi de menu est un lien : le canal e-mail mène à Paramètres → E-mails", async ({ page }) => {

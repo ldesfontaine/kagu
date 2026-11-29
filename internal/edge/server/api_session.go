@@ -82,7 +82,10 @@ type languageRequest struct {
 
 // Les compteurs de la barre latérale et de la vue d'ensemble.
 type countsResponse struct {
-	Machines   machineCounts   `json:"machines"`
+	Machines machineCounts `json:"machines"`
+	// Les projets de la liste Projets (directory.ListShown) : le chiffre
+	// de l'entrée Projets.
+	Projects   int             `json:"projects"`
 	Jobs       jobCounts       `json:"jobs"`
 	Containers containerCounts `json:"containers"`
 	Probes     jobCounts       `json:"probes"`
@@ -252,8 +255,13 @@ func (s *Server) countsOf(ctx context.Context) (countsResponse, error) {
 	if err != nil {
 		return countsResponse{}, err
 	}
+	projects, err := s.shownProjects(ctx)
+	if err != nil {
+		return countsResponse{}, err
+	}
 	return countsResponse{
 		Machines:     machineCounts{Total: total, Online: online},
+		Projects:     len(projects.Projects),
 		Jobs:         jobCounts{Total: jobs, Attention: attention},
 		Containers:   containerCounts{Total: containers, Attention: failing, Unknown: unknown, Updates: updates},
 		Probes:       jobCounts{Total: probes, Attention: down},

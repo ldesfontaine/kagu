@@ -72,8 +72,9 @@ export function topicsOf(path: string): readonly Topic[] {
     return ["directory", "actions", "machines"];
   }
   // L'annuaire a son propre sujet, distinct de celui des conteneurs ; le
-  // journal des fichiers appliqués le suit : un passage le touche.
-  if (path.startsWith("/api/directory") || path.startsWith("/api/manifest")) {
+  // journal des fichiers appliqués le suit : un passage le touche, comme la
+  // liste Projets et un environnement lu seul.
+  if (["/api/directory", "/api/manifest", "/api/projects", "/api/environments"].some((prefix) => path.startsWith(prefix))) {
     return ["directory"];
   }
   // La fiche d'un conteneur dit aussi de quelle unité elle relève : elle suit

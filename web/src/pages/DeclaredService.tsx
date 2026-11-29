@@ -16,6 +16,7 @@ import {
   type ServiceGap,
   type ServiceBindings,
 } from "../api/directory";
+import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
 import { Field, Input } from "../components/Field";
 import { ModalForm } from "../components/ModalForm";
@@ -26,13 +27,16 @@ import { ImageName } from "../components/ImageName";
 import { CategoryPill } from "../components/CategoryPill";
 import { DeletePlanDialog } from "../components/DeletePlanDialog";
 import { Loaded } from "../components/Loaded";
+import { MoreMenu } from "../components/MoreMenu";
 import { GapPill } from "../components/GapPill";
 import { PageHead } from "../components/PageHead";
 import { ServiceLinks } from "../components/ServiceLinks";
 import { Pill } from "../components/Pill";
 import { List, Table } from "../components/Table";
 import { useAction } from "../hooks/useAction";
+import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useT } from "../i18n/context";
+import { projectHasPage, projectPagePath, serviceCrumbs } from "../lib/hierarchy";
 import { mainEnvironmentOf } from "../lib/projects";
 import { formatUnitPorts, hasBindings, projectNames, unitKeyOf } from "../lib/directory";
 import { needsPort, observedPill } from "../lib/systemd";
@@ -41,6 +45,7 @@ import { componentLookupPath } from "../lib/status";
 import { probePath } from "../lib/probes";
 import { formatClock } from "../lib/time";
 import { AlertRow } from "./alerts/AlertRow";
+import { useProjectGestures } from "./projects/projectGestures";
 
 // La fiche d'un service déclaré : ses faits, ses unités, ce qu'il fournit,
 // ses projets, ce qui le lie (sondes et composants de statut), ses alertes
@@ -62,20 +67,39 @@ export function DeclaredServicePage() {
   );
 }
 
+// Le fil est celui du projet, le même d'où qu'on vienne (06 §1.2) ; la
+// machine n'en est pas un segment, et ne se nomme qu'à partir de la
+// deuxième (R-OBJ-10).
 function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServiceDetail; projects: Project[]; gap: ServiceGap | undefined }) {
   const t = useT();
+  const showMachine = useShowsMachine();
   const names = projectNames(projects);
+  const project = projects.find((candidate) => candidate.id === service.project_id);
   return (
     <>
-      <PageHead title={service.name} subtitle={service.title} actions={<Actions service={service} projects={projects} />} />
+      <Breadcrumb crumbs={serviceCrumbs(t, service, project)} />
+      <PageHead
+        title={service.name}
+        subtitle={service.title}
+        actions={
+          <>
+            <Actions service={service} projects={projects} />
+            {project !== undefined && !projectHasPage(project) && <ProjectMenu project={project} />}
+          </>
+        }
+      />
       <Card>
         <CardBody gap={16}>
           <span className="machine-state">
             <CategoryPill service={service} />
             {gap && <GapPill state={gap.state} weak={gap.weak} observed={gap.observed} />}
             <span className="meta">
-              <Link to={`/machines/${service.machine_id}`}>{service.machine_name}</Link>
-              <span className="sep" />
+              {showMachine && (
+                <>
+                  <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link>
+                  <span className="sep" />
+                </>
+              )}
               <span>{t(`directory.origin_${service.origin}`)}</span>
             </span>
           </span>
@@ -85,7 +109,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
         <Card>
           <CardHeader title={t("tab.summary")} />
           <CardBody gap={10}>
-            <KeyValue label={t("directory.field_machine")} value={<Link to={`/machines/${service.machine_id}`}>{service.machine_name}</Link>} />
+            {showMachine && <KeyValue label={t("directory.field_machine")} value={<Link to={`/machines/${service.machine_id}`}>{service.machine_name}</Link>} />}
             <KeyValue
               label={t("directory.field_category")}
               value={
@@ -139,7 +163,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
                 service.project_id === "" ? (
                   <span className="muted">—</span>
                 ) : (
-                  <Link to={`/services/projets/${service.project_id}`}>{names.get(service.project_id) ?? service.project_id}</Link>
+                  <Link to={projectPagePath(service.project_id)}>{names.get(service.project_id) ?? service.project_id}</Link>
                 )
               }
             />
@@ -341,6 +365,19 @@ function BindingList({ label, objects, to }: { label: string; objects: BoundObje
         </span>
       }
     />
+  );
+}
+
+// Les gestes du projet quand sa page n'existe pas (un seul service, un seul
+// environnement) : ils passent au menu de son service, sous son nom.
+function ProjectMenu({ project }: { project: Project }) {
+  const t = useT();
+  const gestures = useProjectGestures(project);
+  return (
+    <>
+      <MoreMenu actions={gestures.actions} label={t("project.menu", project.name)} />
+      {gestures.dialog}
+    </>
   );
 }
 

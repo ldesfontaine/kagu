@@ -12,6 +12,7 @@ import { PageHead } from "../../components/PageHead";
 import { Pill } from "../../components/Pill";
 import { Subject, Table } from "../../components/Table";
 import { useT } from "../../i18n/context";
+import { projectsPath } from "../../lib/hierarchy";
 import { projectLabel, publicAddressOf } from "../../lib/projects";
 import { componentPath, newComponentPath, publicPagesPath } from "../../lib/status";
 import { NotFound } from "../NotFound";
@@ -45,7 +46,7 @@ export function PublicPage() {
                     {t("availability.open_public")}
                   </a>
                 )}
-                <Button to={`/services/projets/${encodeURIComponent(found.id)}`}>
+                <Button to={`${projectsPath}/${encodeURIComponent(found.id)}/modifier`}>
                   {t("availability.edit_publication")}
                 </Button>
                 {found.publication !== null && (

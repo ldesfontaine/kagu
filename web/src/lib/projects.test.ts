@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Project } from "../api/directory";
-import { emptyProjectForm, mainEnvironmentOf, projectFormOf, projectLabel, projectRequestOf, projectsSubtitle, publicAddressOf, slugSuggestionOf } from "./projects";
+import { emptyProjectForm, mainEnvironmentOf, projectFormOf, projectLabel, projectRequestOf, publicAddressOf, slugSuggestionOf } from "./projects";
 
 const published: Project = {
   id: "prj_1",
@@ -63,14 +63,5 @@ describe("projectLabel et publicAddressOf", () => {
     expect(projectLabel(published)).toBe("Client A");
     expect(projectLabel(draft)).toBe("brouillon");
     expect(publicAddressOf("client-a")).toBe("/statut/client-a");
-  });
-});
-
-describe("projectsSubtitle", () => {
-  const t = (key: string, ...args: (string | number)[]) => [key, ...args].join(" ");
-  it("dit aucun, un, ou le compte", () => {
-    expect(projectsSubtitle(t, 0)).toBe("project.subtitle_none");
-    expect(projectsSubtitle(t, 1)).toBe("project.subtitle_one");
-    expect(projectsSubtitle(t, 4)).toBe("project.subtitle 4");
   });
 });

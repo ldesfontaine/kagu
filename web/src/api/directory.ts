@@ -140,6 +140,28 @@ export interface ProjectsResponse {
   projects: Project[];
 }
 
+// Un projet de la liste Projets ; base : il se range en dernier, sous
+// « Socle ». Le serveur juge ce qui s'y montre (« socle » qui ne contient
+// que le proxy n'y est pas) : l'écran ne le déduit pas.
+export interface ShownProject extends Project {
+  base: boolean;
+}
+
+// La liste Projets, dans l'ordre où elle se montre ; unfiled : les services
+// non rangés, réunis dans une tuile en tête (R-OBJ-3).
+export interface ShownProjectsResponse {
+  projects: ShownProject[];
+  unfiled: number;
+}
+
+// Les filtres de la recherche à plat ; un champ vide ne restreint pas.
+export interface ServicesFilter {
+  machineID: string;
+  projectID: string;
+  environmentID: string;
+  unplaced: boolean;
+}
+
 // L'écart entre l'annuaire et ce que les machines montrent. Les états sont
 // des faits : le front en fait une pastille et un libellé.
 export type GapState = "conform" | "absent" | "diverged" | "unverifiable" | "unobserved";
@@ -316,6 +338,26 @@ export function useDeclaredServices(wanted = true): Resource<DeclaredServicesRes
   return useResource<DeclaredServicesResponse>(wanted ? servicesPath : null);
 }
 
+// Les services que la recherche garde : le serveur filtre par machine,
+// projet, environnement, et sur les non rangés.
+export function useFilteredServices(filter: ServicesFilter): Resource<DeclaredServicesResponse> {
+  const query = new URLSearchParams();
+  if (filter.machineID !== "") {
+    query.set("machine", filter.machineID);
+  }
+  if (filter.projectID !== "") {
+    query.set("project", filter.projectID);
+  }
+  if (filter.environmentID !== "") {
+    query.set("environment", filter.environmentID);
+  }
+  if (filter.unplaced) {
+    query.set("unplaced", "1");
+  }
+  const search = query.toString();
+  return useResource<DeclaredServicesResponse>(search === "" ? servicesPath : `${servicesPath}?${search}`);
+}
+
 // Les services qu'un projet regroupe ; projectID nul : rien à lire.
 export function useProjectServices(projectID: string | null): Resource<DeclaredServicesResponse> {
   return useResource<DeclaredServicesResponse>(projectID === null ? null : () => `${servicesPath}?project=${segment(projectID)}`);
@@ -326,8 +368,14 @@ export function useDeclaredService(id: string | null): Resource<DeclaredServiceD
   return useResource<DeclaredServiceDetail>(id === null ? null : () => servicePath(id));
 }
 
-export function useProjects(): Resource<ProjectsResponse> {
-  return useResource<ProjectsResponse>(projectsPath);
+// wanted faux : rien à lire (la recherche vide).
+export function useProjects(wanted = true): Resource<ProjectsResponse> {
+  return useResource<ProjectsResponse>(wanted ? projectsPath : null);
+}
+
+// La liste Projets ; wanted faux : rien à lire (la recherche vide).
+export function useShownProjects(wanted = true): Resource<ShownProjectsResponse> {
+  return useResource<ShownProjectsResponse>(wanted ? "/api/projects" : null);
 }
 
 // id nul : rien à lire (un formulaire de création).

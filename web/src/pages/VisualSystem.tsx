@@ -27,6 +27,7 @@ import { PageHead } from "../components/PageHead";
 import { Dot, Pill } from "../components/Pill";
 import { RightPill } from "../components/RightPill";
 import { RightsList } from "../components/RightsList";
+import { SearchBox } from "../components/SearchBox";
 import { SectionHead } from "../components/SectionHead";
 import { Select } from "../components/Select";
 import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
@@ -38,6 +39,8 @@ import { Wizard, type WizardStep } from "../components/Wizard";
 import { useForm } from "../hooks/useForm";
 import { useViewMode } from "../hooks/useViewMode";
 import { useI18n, usePendingLine, type Translate } from "../i18n/context";
+import type { DeclaredService, Project } from "../api/directory";
+import { searchGroups, type SearchSources } from "../lib/search";
 import type { Step } from "../lib/steps";
 import type { WizardMode } from "../lib/wizard";
 import { ViewToggle } from "../components/ViewToggle";
@@ -90,6 +93,22 @@ function machineOptions(names: readonly string[]) {
 
 // La vitrine de la direction artistique : chaque composant, une fois, pour
 // vérifier le clair, le sombre et les deux langues d'un coup d'œil.
+// Ce que la recherche de la vitrine trouve : deux services, un projet, deux
+// machines, pour montrer les groupes et où est chaque résultat.
+const demoSearch: SearchSources = {
+  services: [
+    { id: "svc_ghost", name: "ghost", project_id: "prj_blog", machine_name: "vps-paris-1" },
+    { id: "svc_ghost_pp", name: "ghost-pp", project_id: "", machine_name: "vps-lyon-2" },
+  ] as DeclaredService[],
+  projects: [{ id: "prj_blog", name: "blog" }] as Project[],
+  shownProjects: [{ id: "prj_ghost", name: "ghostwriter", service_ids: ["svc_a", "svc_b"], environments: [] }] as unknown as Project[],
+  machines: [
+    { id: "m1", name: "vps-paris-1" },
+    { id: "m2", name: "vps-lyon-2" },
+  ],
+  showMachine: true,
+};
+
 export function VisualSystem() {
   const { t, version } = useI18n();
   const [machine, setMachine] = useState("vps-paris-1");
@@ -97,6 +116,7 @@ export function VisualSystem() {
   const [filter, setFilter] = useState<SampleFilter>("all");
   const [renewOn, setRenewOn] = useState(true);
   const [renewOff, setRenewOff] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("gh");
   return (
     <>
       <PageHead
@@ -491,6 +511,15 @@ export function VisualSystem() {
                   <span className="tab">{t("tab.logs")}</span>
                   <span className="tab">{t("tab.settings")}</span>
                 </nav>
+              </CardBody>
+            </Card>
+          </section>
+
+          <section>
+            <h2 className="side-label section-label">{t("visual.search.title")}</h2>
+            <Card>
+              <CardBody gap={16}>
+                <SearchBox query={searchQuery} onQuery={setSearchQuery} groups={searchGroups(searchQuery, demoSearch, t("project.unfiled_word"))} onSubmit={() => setSearchQuery("")} />
               </CardBody>
             </Card>
           </section>
