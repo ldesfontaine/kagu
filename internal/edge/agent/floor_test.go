@@ -156,6 +156,51 @@ func TestAgentUpdate_APreviousAtOrAboveTheFloorIsKept(t *testing.T) {
 	}
 }
 
+// R-B2-10, R-B2-11, ARB-9 : la remède signée par la secours, sans « floor »,
+// vaut plancher à sa propre version : le retour vers la version d'avant,
+// signée par la clé qu'elle retire, est refusé below_floor, et son binaire
+// part à la confirmation. Une seconde version de secours, la courante déjà
+// notée, ne retire rien et ne relève pas le plancher.
+func TestR_B2_10_ARetiringReleaseIsAFloor(t *testing.T) {
+	b := newUpdateBench(t, "v1.0.0")
+	b.runs(t, "v1.0.0")
+	backupPrivate := b.withBackupKey(t)
+	if err := b.update(t, b.publish(t, "v1.0.1", "v1.0.1", backupPrivate)); err != nil {
+		t.Fatal(err)
+	}
+	b.updater.version = "v1.0.1"
+	if noted := b.noted(t); noted != "v1.0.1\n" {
+		t.Fatalf("floor noted %q", noted)
+	}
+	err := b.updater.rollback(context.Background(), "run2")
+	if reason := reasonOf(t, err); reason != agentwire.ReasonBelowFloor {
+		t.Fatalf("rollback: reason %s", reason)
+	}
+	var refused *orderError
+	if !errors.As(err, &refused) || !refused.untouched {
+		t.Fatal("refused after a write")
+	}
+
+	b.confirm(t)
+	if _, err := b.stateDir.Lstat("bin/kagu-v1.0.0"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the binary signed by the retired key is still there: %v", err)
+	}
+	if reason := reasonOf(t, b.updater.rollback(context.Background(), "run3")); reason != agentwire.ReasonBelowFloor {
+		t.Fatalf("rollback after confirmation: reason %s", reason)
+	}
+
+	if err := b.update(t, b.publish(t, "v1.0.2", "v1.0.2", backupPrivate)); err != nil {
+		t.Fatal(err)
+	}
+	b.updater.version = "v1.0.2"
+	if noted := b.noted(t); noted != "v1.0.1\n" {
+		t.Fatalf("a second backup release raised the floor to %q", noted)
+	}
+	if err := b.updater.rollback(context.Background(), "run4"); err != nil {
+		t.Fatalf("rollback to the remedy: %v", err)
+	}
+}
+
 // Le plancher ne fait que monter : une version suivante au plancher plus bas,
 // ou sans plancher, ne l'abaisse pas, et il tient pour le binaire d'avant.
 func TestAgentUpdate_TheFloorNeverGoesDown(t *testing.T) {
