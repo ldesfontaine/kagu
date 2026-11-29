@@ -4023,7 +4023,11 @@ avant la migration `028` ignore toujours tout son projet ; c'est elle que
   masquée quand un projet est choisi : un projet ne regroupe que du déclaré),
   l'écart par unité et les conteneurs rattachés sur la fiche
   d'un service déclaré, la carte « Annuaire » sur la fiche d'un conteneur
-  (mêmes gestes : Accepter, Modifier avant d'accepter, Ignorer).
+  (mêmes gestes). Sur la liste, une ligne montre « Accepter » ; « Modifier avant
+  d'accepter » et « Ignorer » sont au menu « … ». « Tout accepter » (en-tête de
+  la carte, dès deux propositions acceptables) n'a pas de route groupée : il
+  accepte une à une, chacune relit sa proposition et peut être refusée seule ;
+  l'écran dit combien sont passées et lesquelles ont été refusées.
 
 **Une proposition ne revient ni ne disparaît par surprise.** Elle se calcule à
 chaque lecture depuis les conteneurs observés ; aucune table ne la garde, et
@@ -5199,14 +5203,18 @@ liste vit dans `internal/domain/alert`.
    un titre sans la case, ou la case sans titre, est refusé
    (`silence.announce_invalid`). Un silence ne se modifie pas : on le
    supprime et on le recrée.
-5. **Marquer comme lue** (l'acquittement de l'API : le verbe et l'identifiant
+5. Une alerte tient sur une ligne de 56 px : point de gravité, fait (en gras
+   tant qu'elle est non lue, sans pastille d'état), cause sur une ligne, moment,
+   menu « … » (« Marquer comme lue », « Faire taire »). L'objet, l'état, le geste
+   et le journal sont sur la fiche. **Marquer comme lue** (l'acquittement de l'API : le verbe et l'identifiant
    `alert.acknowledge` gardent leur nom, seul le mot que voit l'opérateur
    change) ne ferme rien : l'alerte sort du compteur rouge (« 3 non lues ») et
    reste ouverte jusqu'à sa reprise. Une aggravation la ré-arme, elle redevient
    non lue. La boîte de réception (`/alertes`) liste les **non lues** en tête,
    groupées par machine (en-tête avec leur nombre), avec une case par alerte,
-   une par machine et « Tout sélectionner » ; « Marquer la sélection comme lue »
-   ou « Marquer tout ce qui est affiché comme lu » partent en une requête,
+   une par machine et « Tout sélectionner » ; « Tout marquer comme lu » (toujours
+   là) ou « Marquer la sélection comme lue » (seulement quand une case est
+   cochée) partent en une requête,
    `POST /api/alerts/actions/acknowledge` avec `{"ids":[…]}` : 200
    identifiants au plus, une seule instruction SQL donc une transaction, refus
    `alert.selection_empty` ou `alert.selection_too_large`. Une alerte déjà

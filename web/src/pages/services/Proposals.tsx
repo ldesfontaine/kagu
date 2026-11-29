@@ -7,10 +7,11 @@ import { Button } from "../../components/Button";
 import { Card, CardHeader } from "../../components/Card";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
+import { MoreMenu, type MenuAction } from "../../components/MoreMenu";
 import { Pill } from "../../components/Pill";
 import { Subject, Table } from "../../components/Table";
-import { useProposalActions } from "../../hooks/useProposalActions";
-import { useT } from "../../i18n/context";
+import { useProposalActions, type AcceptAllResult } from "../../hooks/useProposalActions";
+import { useT, type Translate } from "../../i18n/context";
 import { acceptanceTarget, containerCount, editBeforeAcceptPath, hasProposals, ignoredOf, ignoreKeyOf, orphanKey, proposalsOf } from "../../lib/gaps";
 import "../../components/ServiceTable.scss";
 
@@ -28,6 +29,7 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
   const actions = useProposalActions();
   const proposals = proposalsOf(groups);
   const ignored = ignoredOf(groups);
+  const adoptable = proposals.filter((group) => group.adoptable);
   if (proposals.length === 0 && ignored.length === 0) {
     return null;
   }
@@ -42,11 +44,17 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
                 {t("manifest.export_propose")}
               </Button>
             )}
+            {adoptable.length > 1 && (
+              <Button small icon="check" disabled={actions.busy} onClick={() => actions.acceptAll(adoptable.map((group) => ({ containerID: acceptanceTarget(group), name: nameOf(group) })))}>
+                {t("gap.accept_all")}
+              </Button>
+            )}
             <span className="num">{containerCount(proposals)}</span>
           </span>
         }
       />
       <Failure error={actions.error} />
+      {actions.all !== null && <AcceptAllNote result={actions.all} />}
       {proposals.length > 0 && (
         <>
           <p className="secondary card-b">{t("gap.proposals_text")}</p>
@@ -55,18 +63,11 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
               {proposals.map((group) => (
                 <GroupRow key={groupKey(group)} group={group}>
                   {group.adoptable && (
-                    <>
-                      <Button small variant="primary" disabled={actions.busy} onClick={() => actions.accept(acceptanceTarget(group))}>
-                        {t("gap.accept")}
-                      </Button>
-                      <Button small variant="ghost" to={editBeforeAcceptPath(acceptanceTarget(group))}>
-                        {t("gap.edit_before_accept")}
-                      </Button>
-                    </>
+                    <Button small disabled={actions.busy} onClick={() => actions.accept(acceptanceTarget(group))}>
+                      {t("gap.accept")}
+                    </Button>
                   )}
-                  <Button small variant="ghost" disabled={actions.busy} onClick={() => actions.ignore(ignoreKeyOf(group))}>
-                    {t("gap.ignore")}
-                  </Button>
+                  <MoreMenu actions={proposalMenu(t, actions, group)} label={t("entity.more", nameOf(group))} />
                 </GroupRow>
               ))}
             </tbody>
@@ -95,6 +96,38 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
   );
 }
 
+// Les gestes qui ne sont pas « Accepter » : un groupe d'orphelins ne s'accepte
+// pas, il ne reste que l'ignorer.
+function proposalMenu(t: Translate, actions: ReturnType<typeof useProposalActions>, group: UndeclaredGroup): MenuAction[] {
+  const ignore: MenuAction = { label: t("gap.ignore"), disabled: actions.busy, onSelect: () => actions.ignore(ignoreKeyOf(group)) };
+  if (!group.adoptable) {
+    return [ignore];
+  }
+  return [{ label: t("gap.edit_before_accept"), to: editBeforeAcceptPath(acceptanceTarget(group)) }, ignore];
+}
+
+// Ce que « Tout accepter » a fait : combien sont passées, et lesquelles ont
+// été refusées, avec le premier refus.
+function AcceptAllNote({ result }: { result: AcceptAllResult }) {
+  const t = useT();
+  const first = result.refused[0];
+  return (
+    <div className="card-b" role="status">
+      <Pill tone={first === undefined ? "ok" : "warn"}>{t("gap.accept_all_done", result.total - result.refused.length, result.total)}</Pill>
+      {first !== undefined && (
+        <>
+          <p className="secondary">{t("gap.accept_all_refused", result.refused.map((refusal) => refusal.name).join(", "))}</p>
+          <Failure error={first.error} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function nameOf(group: UndeclaredGroup): string {
+  return group.compose_service === "" ? group.key_value : group.compose_service;
+}
+
 function groupKey(group: UndeclaredGroup): string {
   return `${group.machine_id} ${group.key_kind} ${group.key_value}`;
 }
@@ -108,8 +141,8 @@ function GroupRow({ group, children }: { group: UndeclaredGroup; children: React
       <td>
         <Subject icon="box">
           <span className="svc-name">
-            <span className="mono">{group.compose_service === "" ? group.key_value : group.compose_service}</span>
-            <span className="mono muted">{group.project === "" ? t(`gap.key_${group.key_kind}`) : t("services.group_project", group.project)}</span>
+            <span>{nameOf(group)}</span>
+            <span className="muted">{group.project === "" ? t(`gap.key_${group.key_kind}`) : t("services.group_project", group.project)}</span>
           </span>
         </Subject>
       </td>

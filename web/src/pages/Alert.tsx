@@ -34,7 +34,7 @@ function AlertView({ detail, channels }: { detail: AlertResponse; channels: Chan
       <PageHead title={text.fact} subtitle={text.cause} />
       <Card>
         <List>
-          <AlertRow alert={alert} />
+          <AlertRow alert={alert} detailed />
         </List>
       </Card>
       <div className="grid-2">

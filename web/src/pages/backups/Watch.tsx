@@ -32,7 +32,7 @@ export function WatchSection() {
         <List>
           {/* Les sources sans plan se disent toutes pareil : une ligne courte chacune, le geste est le même (créer une sauvegarde). */}
           {[...mine].sort((a, b) => Number(a.kind === "source_unprotected") - Number(b.kind === "source_unprotected")).map((alert) => (
-            <AlertRow key={alert.id} alert={alert} compact={alert.kind === "source_unprotected"} />
+            <AlertRow key={alert.id} alert={alert} compact={alert.kind === "source_unprotected"} detailed={alert.kind !== "source_unprotected"} />
           ))}
         </List>
       )}

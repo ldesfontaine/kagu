@@ -48,8 +48,10 @@ test("la surveillance : chaque alerte de sauvegarde se lit sur la page, avec son
   const stale = row(lead("alert.fact_backup_stale"));
   await expect(stale).toHaveCount(1);
   await expect(stale).toContainText("agenda");
-  await expect(stale).toContainText(lead("alert.action_backup_stale").slice(0, 30));
-  await expect(stale.getByRole("button", { name: label("alert.acknowledge") })).toBeVisible();
+  // Les gestes sont au menu « … » de la ligne.
+  await stale.getByRole("button", { name: label("action.more") }).click();
+  await expect(page.getByRole("menuitem", { name: label("alert.acknowledge") })).toBeVisible();
+  await page.keyboard.press("Escape");
   // Test de restauration périmé : le dépôt de pve-nord (jamais testé) et celui de
   // stockage (la cible ne peut pas), un par dépôt.
   const restore = row(lead("alert.fact_restore_test_stale"));
@@ -71,7 +73,8 @@ test("une alerte de sauvegarde s'ouvre en fiche, et son objet mène à la page S
   await stale.getByRole("link", { name: new RegExp(`^${lead("alert.fact_backup_stale")}`) }).click();
   await expect(page).toHaveURL(/\/alertes\/alerte\/\d+/);
   await expect(page.locator(".alert-row")).toContainText("agenda");
-  await page.locator(".alert-row .aside").getByRole("link", { name: "agenda" }).click();
+  await expect(page.locator(".alert-row")).toContainText(lead("alert.action_backup_stale").slice(0, 30));
+  await page.locator(".alert-row .alert-detail").getByRole("link", { name: "agenda" }).click();
   await expect(page).toHaveURL(/\/sauvegardes$/);
   await expect(page.locator(".backup-verdict")).toBeVisible();
   expect(findings.unknown()).toEqual([]);

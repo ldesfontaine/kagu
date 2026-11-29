@@ -108,7 +108,10 @@ async function findButton(page: Page, action: Action): Promise<Locator | null> {
   return index < 0 ? null : buttons.nth(index);
 }
 
-async function perform(page: Page, action: Action): Promise<void> {
+// vanished : un geste d'avant a écrit côté serveur, il a pu consommer la ligne
+// ou l'alerte de ce menu (une proposition acceptée n'a plus de « … »), comme
+// il consomme le bouton d'un geste simple : le choix absent est alors passé.
+async function perform(page: Page, action: Action, vanished: boolean): Promise<void> {
   if (action.menu === null) {
     const target = await findButton(page, action);
     if (target === null) {
@@ -117,10 +120,30 @@ async function perform(page: Page, action: Action): Promise<void> {
     await target.click();
     return;
   }
-  const opener = await waitForControl(menuOpeners(page), action.menu.opener, action.menu.openerRank);
+  const openers = menuOpeners(page);
+  if (vanished && (await indexOfControl(openers, action.menu.opener, action.menu.openerRank)) < 0) {
+    return;
+  }
+  const opener = await waitForControl(openers, action.menu.opener, action.menu.openerRank);
   await opener.click();
-  const item = await waitForControl(menuItems(page), action.menu.item, action.menu.itemRank);
+  const items = menuItems(page);
+  if (vanished && (await indexOfControl(items, action.menu.item, action.menu.itemRank)) < 0) {
+    await page.keyboard.press("Escape");
+    return;
+  }
+  const item = await waitForControl(items, action.menu.item, action.menu.itemRank);
   await item.click();
+}
+
+// Vrai dès qu'une écriture (une requête de l'API autre qu'une lecture) est partie.
+function watchWrites(page: Page): () => boolean {
+  let wrote = false;
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/api/")) {
+      wrote = true;
+    }
+  });
+  return () => wrote;
 }
 
 // Les lectures de l'API d'une page : celles en vol, et combien ont démarré.
@@ -228,11 +251,12 @@ export async function exerciseScreen(page: Page, path: string, findings: Finding
   await exerciseTips(page.locator("main"), findings);
   await openPage(page, path);
   const actions = await discoverActions(page);
+  const wrote = watchWrites(page);
   for (const action of actions) {
     findings.where = `${path} › ${action.name}`;
     await openPage(page, path);
     try {
-      await perform(page, action);
+      await perform(page, action, wrote());
     } catch (error) {
       findings.add(`le bouton ne se clique pas : ${error instanceof Error ? error.message : String(error)}`);
       continue;

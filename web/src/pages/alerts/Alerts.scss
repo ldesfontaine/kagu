@@ -1,58 +1,55 @@
 @use "../../styles/breakpoints" as bp;
 
-// La page Alertes : chaque ligne dit le fait, la cause, puis le geste ; à
-// droite, la machine, l'état, le moment et les actions.
+// La page Alertes : une alerte tient sur une ligne de la hauteur d'une ligne
+// riche : le point, le fait et sa cause, le moment, le menu « … ».
 .alert-row {
-  align-items: flex-start;
-
-  .dot {
-    margin-top: var(--space-2);
-  }
+  min-height: var(--row-h-rich);
+  padding-block: var(--space-2);
+  // Ce que la fiche déplie (alert-detail) passe sous la ligne au lieu
+  // d'écraser le fait.
+  flex-wrap: wrap;
 
   .txt {
     flex: 1;
 
     // Le fait se lit en encre, comme sur le canevas ; c'est un lien quand même.
+    // Gras tant que l'alerte n'est pas lue.
     .alert-fact {
       color: inherit;
+      font-weight: 400;
+
+      &.unread {
+        font-weight: 600;
+      }
     }
 
-    .action {
-      color: var(--ink-2);
+    // La cause tient sur une ligne ; le texte entier est en infobulle et sur la fiche.
+    .cause {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 
-  // Le journal d'une montée revenue en arrière : vingt lignes au plus, qui
+  .when {
+    flex: none;
+  }
+
+  // Ce que la fiche ajoute sous la ligne : l'objet, l'état, le geste, et le
+  // journal d'une montée revenue en arrière, vingt lignes au plus, qui
   // défilent dans leur bloc plutôt que d'allonger la ligne.
-  .alert-log {
-    margin-top: var(--space-2);
+  .alert-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex-basis: 100%;
+    padding-bottom: var(--space-2);
 
     .snippet {
       max-height: 240px;
       overflow: auto;
       font-size: var(--fs-secondary);
     }
-  }
-
-  .aside {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--space-2);
-    margin-left: auto;
-    white-space: nowrap;
-
-    // L'erreur de marquage passe à la ligne : sur téléphone, elle
-    // déborderait l'écran.
-    .note {
-      white-space: normal;
-      max-width: 360px;
-    }
-  }
-
-  .actions {
-    display: flex;
-    gap: var(--space-2);
   }
 }
 
@@ -106,6 +103,10 @@
 }
 
 .alert-group-head {
+  .alert-check {
+    font-weight: 600;
+  }
+
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -141,16 +142,6 @@
 }
 
 @media (max-width: bp.$tablet) {
-  .alert-row {
-    flex-wrap: wrap;
-
-    .aside {
-      width: 100%;
-      align-items: flex-start;
-      margin-left: calc(var(--space-6) + var(--space-1));
-    }
-  }
-
   .alert-bulk-actions {
     width: 100%;
     margin-left: 0;

@@ -37,6 +37,15 @@ test("les propositions sont des services Compose, rangés sous leur projet", asy
   await expect(proposals.getByText("authelia", { exact: true })).toBeVisible();
   await expect(proposals.getByText("crowdsec", { exact: true })).toBeVisible();
   await expect(proposals.getByText("Projet Compose edge").first()).toBeVisible();
+  // Un geste visible par ligne ; les autres sont au menu « … » ; « Tout accepter » est en tête de la carte.
+  const crowdsec = proposals.locator("tr", { hasText: "crowdsec" });
+  await expect(crowdsec.getByRole("button", { name: label("gap.accept"), exact: true })).toBeVisible();
+  await expect(crowdsec.getByRole("button", { name: label("gap.ignore"), exact: true })).toHaveCount(0);
+  await crowdsec.getByRole("button", { name: label("action.more") }).click();
+  await expect(page.getByRole("menuitem", { name: label("gap.edit_before_accept") })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: label("gap.ignore") })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: label("gap.accept_all"), exact: true })).toBeVisible();
   expect(findings.unknown()).toEqual([]);
 });
 
