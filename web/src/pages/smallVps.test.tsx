@@ -47,6 +47,7 @@ const ghost: DeclaredServiceDetail = {
   nature: "application",
   category: "",
   category_deduced: "web",
+  category_shown: "web",
   origin: "container",
   compose_project: "",
   public_url: "",
