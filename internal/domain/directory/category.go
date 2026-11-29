@@ -1,50 +1,31 @@
 package directory
 
 import (
-	"path"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Category dit ce qu'est un service : un serveur web, un SSO, une base de
-// données… Elle se déduit de l'image par un petit catalogue ; l'opérateur la
+// données… Elle se déduit de l'image par la table de shape ; l'opérateur la
 // corrige en la posant. Application ne vient qu'à défaut : l'image est
 // inconnue.
 type Category string
 
+// Les catégories d'une image viennent de la table unique (shape) ;
+// Application seule est propre à l'annuaire.
 const (
 	CategoryApplication Category = "application"
-	CategoryWeb         Category = "web"
-	CategorySSO         Category = "sso"
-	CategoryDatabase    Category = "database"
-	CategorySecurity    Category = "security"
-	CategoryMonitoring  Category = "monitoring"
+	CategoryWeb         Category = shape.CategoryWeb
+	CategorySSO         Category = shape.CategorySSO
+	CategoryDatabase    Category = shape.CategoryDatabase
+	CategorySecurity    Category = shape.CategorySecurity
+	CategoryMonitoring  Category = shape.CategoryMonitoring
 )
 
 func Categories() []Category {
 	return []Category{CategoryWeb, CategorySSO, CategoryDatabase, CategorySecurity, CategoryMonitoring, CategoryApplication}
-}
-
-// knownImages range les images connues par le dernier segment de leur dépôt
-// (« authelia/authelia » est « authelia ») ; une entrée à deux segments
-// vise un dépôt dont le nom court ne dirait rien (« goauthentik/server »).
-var knownImages = map[string]Category{
-	"traefik": CategoryWeb, "nginx": CategoryWeb, "caddy": CategoryWeb, "haproxy": CategoryWeb,
-	"httpd": CategoryWeb, "nginx-proxy-manager": CategoryWeb, "envoy": CategoryWeb,
-
-	"authelia": CategorySSO, "authentik": CategorySSO, "keycloak": CategorySSO, "zitadel": CategorySSO,
-	"goauthentik/server": CategorySSO,
-
-	"postgres": CategoryDatabase, "mysql": CategoryDatabase, "mariadb": CategoryDatabase, "mongo": CategoryDatabase,
-	"redis": CategoryDatabase, "valkey": CategoryDatabase, "memcached": CategoryDatabase, "influxdb": CategoryDatabase,
-	"clickhouse-server": CategoryDatabase,
-
-	"crowdsec": CategorySecurity, "fail2ban": CategorySecurity, "wazuh": CategorySecurity,
-	"crowdsec-firewall-bouncer": CategorySecurity,
-
-	"prometheus": CategoryMonitoring, "grafana": CategoryMonitoring, "loki": CategoryMonitoring,
-	"uptime-kuma": CategoryMonitoring, "netdata": CategoryMonitoring,
 }
 
 // CategoryOfImage rend la catégorie d'une image connue ; faux si elle ne
@@ -54,12 +35,15 @@ func CategoryOfImage(image string) (Category, bool) {
 	if err != nil {
 		return "", false
 	}
-	repository := strings.TrimPrefix(reference.Repository, "library/")
-	if category, known := knownImages[repository]; known {
-		return category, true
-	}
-	category, known := knownImages[path.Base(repository)]
-	return category, known
+	facts, known := shape.FactsOfImage(strings.TrimPrefix(reference.Repository, "library/"))
+	return Category(facts.Category), known
+}
+
+// ImageIsDatabase dit si l'image est celle d'une base de données, qu'elle ait
+// ou non un moteur à exporter : l'icône d'un conteneur le lit.
+func ImageIsDatabase(image string) bool {
+	category, known := CategoryOfImage(image)
+	return known && category == CategoryDatabase
 }
 
 // DeducedCategory est ce que l'image de l'unité principale (la première) dit

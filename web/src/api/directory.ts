@@ -75,9 +75,11 @@ export interface DeclaredService {
   title: string;
   nature: Nature;
   // La correction de l'opérateur, vide si le type se déduit ; category_deduced
-  // est ce que l'image en dit, toujours posée.
+  // est ce que l'image en dit, toujours posée ; category_shown, celle que
+  // l'écran affiche.
   category: Category | "";
   category_deduced: Category;
+  category_shown: Category;
   origin: Origin;
   compose_project: string;
   public_url: string;

@@ -63,6 +63,8 @@ export interface Container {
   container_id: string;
   image: string;
   image_id: string;
+  // L'image est celle d'une base de données : l'icône du conteneur le lit.
+  image_is_database: boolean;
   // Ce que Compose dit du conteneur : de quoi lire la commande fabriquée.
   compose_service: string;
   compose_dir: string;

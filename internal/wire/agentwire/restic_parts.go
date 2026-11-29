@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les parties d'une sauvegarde de service : son dossier Compose, un volume
@@ -25,12 +27,13 @@ const (
 	ResticPartSkipped = "skipped"
 )
 
-// Les moteurs de base dont l'agent sait lancer le dump dans le conteneur.
+// Les moteurs de base dont l'agent sait lancer le dump dans le conteneur ;
+// la table des images (shape) les définit.
 const (
-	EnginePostgres = "postgres"
-	EngineMariaDB  = "mariadb"
-	EngineMySQL    = "mysql"
-	EngineMongo    = "mongo"
+	EnginePostgres = shape.EnginePostgres
+	EngineMariaDB  = shape.EngineMariaDB
+	EngineMySQL    = shape.EngineMySQL
+	EngineMongo    = shape.EngineMongo
 )
 
 var (
@@ -45,8 +48,9 @@ func IsDockerName(name string) bool {
 	return dockerNameRegex.MatchString(name)
 }
 
-// DatabaseEngine rend le moteur que l'image d'un conteneur désigne, vide si
-// ce n'est pas une base prise en charge. Seul le nom de l'image compte (le
+// DatabaseEngine rend le moteur que l'image d'un conteneur désigne, lu dans
+// la table des images (shape), vide si rien n'est à exporter (redis est une
+// base, sans dump). Seul le nom de l'image compte (le
 // dépôt et l'étiquette de version n'y changent rien) : « docker.io/library/
 // postgres:16 » et « postgres » sont le même moteur. Une image dont le nom
 // ne finit pas par un moteur (« my-postgres-ui ») n'en est pas un.
@@ -59,17 +63,8 @@ func DatabaseEngine(image string) string {
 	if colon := strings.Index(name, ":"); colon >= 0 {
 		name = name[:colon]
 	}
-	switch name {
-	case "postgres", "postgresql", "postgis", "timescaledb", "pgvector":
-		return EnginePostgres
-	case "mariadb":
-		return EngineMariaDB
-	case "mysql":
-		return EngineMySQL
-	case "mongo", "mongodb":
-		return EngineMongo
-	}
-	return ""
+	facts, _ := shape.FactsOfImage(name)
+	return facts.Engine
 }
 
 // ResticPartReport est ce qu'une partie d'un service a donné. Name est le nom

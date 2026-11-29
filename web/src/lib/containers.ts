@@ -137,12 +137,10 @@ export function imageBase(image: string): string {
   return withoutTag.split("/").pop() ?? withoutTag;
 }
 
-const databaseImages = /^(postgres|postgresql|mysql|mariadb|redis|valkey|mongo|mongodb|memcached|elasticsearch|opensearch)$/;
-
-// L'icône d'un nœud : une base pour les images de bases de données, le
-// carton pour le reste. Le proxy attend sa fonctionnalité.
-export function containerIcon(container: Pick<Container, "image">): "box" | "database" {
-  return databaseImages.test(imageBase(container.image)) ? "database" : "box";
+// L'icône d'un nœud : une base quand le serveur dit que l'image en est une,
+// le carton pour le reste. Le proxy attend sa fonctionnalité.
+export function containerIcon(container: Pick<Container, "image_is_database">): "box" | "database" {
+  return container.image_is_database ? "database" : "box";
 }
 
 // La clé du catalogue d'un constat, et ce qu'il y a à y insérer.

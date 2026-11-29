@@ -13,6 +13,8 @@ func TestCategoryOfImage_ReadsTheRepositoryNotTheTagOrTheRegistry(t *testing.T) 
 		"postgres@" + digestA:            CategoryDatabase,
 		"library/redis":                  CategoryDatabase,
 		"grafana/grafana:11.2.0":         CategoryMonitoring,
+		"postgis/postgis:16-3.4":         CategoryDatabase,
+		"bitnami/postgresql:16":          CategoryDatabase,
 	}
 	for image, want := range cases {
 		if got, known := CategoryOfImage(image); !known || got != want {
@@ -22,6 +24,18 @@ func TestCategoryOfImage_ReadsTheRepositoryNotTheTagOrTheRegistry(t *testing.T) 
 	for _, image := range []string{"nextcloud:29", "ghcr.io/org/blog:2.1", "", "pas une image!"} {
 		if got, known := CategoryOfImage(image); known {
 			t.Errorf("%q ne figure pas au catalogue : %q", image, got)
+		}
+	}
+}
+
+// L'icône d'un conteneur : redis est une base, même sans rien à exporter.
+func TestImageIsDatabase_ReadsTheOneImageTable(t *testing.T) {
+	for image, want := range map[string]bool{
+		"postgis/postgis:16": true, "redis:7": true, "mongodb:7": true,
+		"nginx:alpine": false, "nextcloud:29": false, "my-postgres-ui": false, "": false,
+	} {
+		if got := ImageIsDatabase(image); got != want {
+			t.Errorf("ImageIsDatabase(%q) = %v, attendu %v", image, got, want)
 		}
 	}
 }

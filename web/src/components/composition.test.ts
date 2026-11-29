@@ -228,7 +228,6 @@ const serverRules = /_right_missing|refusalRights|\(\s*postgres\w*\|[^)]*\)|\[\s
 const serverRuleCeilings: Record<string, number> = {
   "lib/alerts.ts": 1,
   "lib/backupOverview.ts": 4,
-  "lib/containers.ts": 1,
   // machine.fit_right_missing : une clé du catalogue, pas un refus.
   "lib/rights.ts": 1,
 };
