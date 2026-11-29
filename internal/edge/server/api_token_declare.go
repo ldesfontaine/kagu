@@ -152,7 +152,8 @@ func (s *Server) admitDoor(w http.ResponseWriter, r *http.Request, token apitoke
 }
 
 // touchesTheDoor dit si le verbe touche un service qui tient la porte : le
-// service visé, tel qu'il est en base, et, pour une déclaration, le service
+// service visé, tel qu'il est en base, le même que la portée juge
+// (serviceTargeted : pour un lien, celui qui en dépend), et, pour une déclaration, le service
 // tel que le corps le déclare (rangé dans « socle », ou qui fournirait le
 // proxy ou le SSO). Un service inconnu ne la tient pas : la route répondra
 // 404. Un corps illisible non plus : le handler le refuse, rien ne s'écrit.
@@ -166,12 +167,12 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (serviceID s
 	}
 	if offered.Target == verb.TargetService {
 		serviceID = objectOf(r, offered)
-		found, err := s.reader.GetDeclaredService(r.Context(), serviceID)
+		found, err := s.serviceTargeted(r.Context(), offered, serviceID)
 		if err != nil && !errors.Is(err, directory.ErrNotFound) {
 			return "", false, err
 		}
 		if err == nil && found.Definition().HoldsTheDoor(projects) {
-			return serviceID, true, nil
+			return found.ID, true, nil
 		}
 	}
 	if offered.ID == verb.DeclareService {

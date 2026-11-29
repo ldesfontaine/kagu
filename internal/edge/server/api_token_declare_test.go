@@ -399,3 +399,44 @@ func TestDeclare_TheTokenReadsBothRoutesAndTheBound(t *testing.T) {
 		t.Fatalf("also %+v", declared.Also)
 	}
 }
+
+// R-A4-14, R-GESTE-6 : un lien se juge à la porte sur le service qui dépend,
+// le même que la portée : celui de from_service_id pour la déclaration, celui
+// de l'extrémité from du lien pour le retrait, jamais l'identifiant du lien.
+// Un jeton ne retire ni ne déclare un lien depuis le proxy du socle ou un
+// service qui fournit le SSO ; il déclare un lien vers eux.
+func TestR_A4_14_ALinkIsJudgedAtTheDoorOnTheServiceThatDepends(t *testing.T) {
+	b := newDeclareBench(t)
+	ctx := context.Background()
+	written := map[string]string{}
+	for label, from := range map[string]string{"the proxy of socle": b.proxy, "a service that provides sso": b.sso} {
+		created, err := b.directory.DeclareLink(ctx, directory.LinkDefinition{FromServiceID: from, ToServiceID: b.blog, Port: 2368})
+		if err != nil {
+			t.Fatal(err)
+		}
+		written[label] = created.ID
+	}
+	linker, _ := b.issueWriteToken(t, "liens", "link.declare", "link.remove")
+	declare := func(from, to string) *httptest.ResponseRecorder {
+		body := `{"from_service_id":"` + from + `","to_service_id":"` + to + `","port":443}`
+		return callBearerBody(b.Server, http.MethodPost, "/api/directory/links", linker, body)
+	}
+
+	before := b.latestAuditID(t)
+	for label, linkID := range written {
+		requireProtected(t, "remove a link from "+label, callBearerBody(b.Server, http.MethodDelete, "/api/directory/links/"+linkID, linker, ""))
+	}
+	requireProtected(t, "declare a link from the sso", declare(b.sso, b.blog))
+	if links := serviceLinksOf(t, b.testServer, b.blog).Links; len(links) != len(written) {
+		t.Fatalf("a refused verb changed the links: %+v", links)
+	}
+	for _, event := range b.auditSince(t, before) {
+		if event.Action == audit.LinkDelete || event.Action == audit.LinkCreate {
+			t.Errorf("a refused verb was written: %+v", event)
+		}
+	}
+
+	if got := declare(b.blog, b.proxy); got.Code != http.StatusOK {
+		t.Errorf("a link to the proxy: %d %s, want 200", got.Code, got.Body.String())
+	}
+}
