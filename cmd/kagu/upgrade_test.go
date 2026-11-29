@@ -759,13 +759,16 @@ func TestR_B2_1_UpgradeSaysNoVersionIsPublished(t *testing.T) {
 			b := newUpgradeBench(t)
 			b.answerLatest = test.answer
 			var refused *refusal
-			if err := b.upgrade("--" + inUnitFlag); !errors.As(err, &refused) || !strings.Contains(refused.message, "relancez avec --from") {
+			if err := b.upgrade("--" + inUnitFlag); !errors.As(err, &refused) || !strings.Contains(refused.message, noReleaseTodo) {
 				t.Fatalf("upgrade: %v", err)
 			}
 			printed := b.terminal.String()
 			want := "aucune version publiée à " + b.releases.URL + b.releasesPath
 			if !strings.Contains(printed, "✗ Version trouvée") || !strings.Contains(printed, want) {
 				t.Fatalf("printed %q, want %q", printed, want)
+			}
+			if strings.Contains(printed, downloadTodo) {
+				t.Fatalf("printed %q", printed)
 			}
 			if strings.Contains(printed, "forme attendue") || strings.Contains(printed, "signature") {
 				t.Fatalf("printed %q", printed)
@@ -774,6 +777,28 @@ func TestR_B2_1_UpgradeSaysNoVersionIsPublished(t *testing.T) {
 		})
 	}
 }
+
+// R-B2-1 : une vraie panne d'accès à l'adresse des versions (5xx) garde la
+// ligne à faire commune : télécharger ailleurs, puis --from.
+func TestR_B2_1_UpgradeKeepsTheDownloadTodoWhenTheAddressFails(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.answerLatest = func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}
+	var refused *refusal
+	if err := b.upgrade("--" + inUnitFlag); !errors.As(err, &refused) || !strings.Contains(refused.message, downloadTodo) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if strings.Contains(b.terminal.String(), noReleaseTodo) {
+		t.Fatalf("printed %q", b.terminal)
+	}
+	b.nothingMoved()
+}
+
+const (
+	noReleaseTodo = "rien à faire, ou vérifiez releases_url dans config.toml"
+	downloadTodo  = "relancez avec --from"
+)
 
 // Refus : un autre compte que root, une montée qui tient le verrou, une
 // version visée plus ancienne, une montée arrêtée après le binaire, la place

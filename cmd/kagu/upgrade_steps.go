@@ -296,7 +296,7 @@ func (r *upgradeRun) latestVersion(ctx context.Context) (release.Version, error)
 }
 
 func (r *upgradeRun) noReleasePublished() error {
-	return &stepFailure{reason: r.text.Format("upgrade.no_release", r.releaseBase), todo: r.text.Get("upgrade.download_todo")}
+	return &stepFailure{reason: r.text.Format("upgrade.no_release", r.releaseBase), todo: r.text.Get("upgrade.no_release_todo")}
 }
 
 // download lit la version à l'adresse des versions, et la vérifie avant d'en
