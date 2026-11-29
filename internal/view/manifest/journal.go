@@ -76,9 +76,11 @@ type Apply struct {
 	// qui l'a subi, « genre/nom ».
 	Error       string
 	ErrorObject string
-	// Changes est le plan confirmé, dans l'ordre d'écriture. Les listes du
-	// journal ne le portent pas.
-	Changes []Change
+	// Changes est le plan confirmé, dans l'ordre d'écriture, et Warnings ses
+	// signaux, gardés avec lui (R-C1-11). Les listes du journal ne les portent
+	// pas.
+	Changes  []Change
+	Warnings []Warning
 }
 
 // ApplyEnd est ce qui ferme une ligne.

@@ -94,15 +94,22 @@ func writeManifestFile(t *testing.T, content string) string {
 	return path
 }
 
-// runApplyCommand lance la commande contre un faux serveur sur la socket.
+// runApplyCommand lance la commande contre un faux serveur sur la socket,
+// sortie hors d'un terminal.
 func runApplyCommand(t *testing.T, fake *fakeServer, input string, interactive bool, flags ...string) (string, error) {
+	t.Helper()
+	return runApplyCommandColored(t, fake, input, interactive, false, flags...)
+}
+
+// runApplyCommandColored dit en plus si la sortie est un terminal.
+func runApplyCommandColored(t *testing.T, fake *fakeServer, input string, interactive, colored bool, flags ...string) (string, error) {
 	t.Helper()
 	configPath, stateDir := writeShortConfig(t)
 	serveOnControlSocket(t, stateDir, fake.handler())
 	file := writeManifestFile(t, "version: 1\nmachines:\n  - name: kagu\n")
 	var out bytes.Buffer
 	args := append([]string{"-config", configPath}, flags...)
-	err := applyCommand(append(args, file), strings.NewReader(input), &out, interactive)
+	err := applyCommand(append(args, file), strings.NewReader(input), &out, interactive, colored)
 	return out.String(), err
 }
 
@@ -292,7 +299,7 @@ func TestApplyCommand_ServerRefusalsAreSaidInTheInterfaceLanguage(t *testing.T) 
 func TestApplyCommand_NotRunningServerSaysSo(t *testing.T) {
 	configPath, _ := writeShortConfig(t)
 	file := writeManifestFile(t, "version: 1\n")
-	err := applyCommand([]string{"-config", configPath, file}, strings.NewReader(""), io.Discard, true)
+	err := applyCommand([]string{"-config", configPath, file}, strings.NewReader(""), io.Discard, true, false)
 	if exitCode(err) != 1 || !strings.Contains(err.Error(), "le serveur ne tourne pas") {
 		t.Fatalf("exit %d: %v", exitCode(err), err)
 	}
@@ -301,11 +308,11 @@ func TestApplyCommand_NotRunningServerSaysSo(t *testing.T) {
 func TestApplyCommand_NeedsExactlyOneFile(t *testing.T) {
 	configPath, _ := writeShortConfig(t)
 	for _, args := range [][]string{{"-config", configPath}, {"-config", configPath, "a.yaml", "b.yaml"}} {
-		if err := applyCommand(args, strings.NewReader(""), io.Discard, true); exitCode(err) != 2 {
+		if err := applyCommand(args, strings.NewReader(""), io.Discard, true, false); exitCode(err) != 2 {
 			t.Errorf("%v: exit %d, %v", args, exitCode(err), err)
 		}
 	}
-	if err := applyCommand([]string{"-config", configPath, filepath.Join(shortDir(t), "absent.yaml")}, strings.NewReader(""), io.Discard, true); exitCode(err) != 1 {
+	if err := applyCommand([]string{"-config", configPath, filepath.Join(shortDir(t), "absent.yaml")}, strings.NewReader(""), io.Discard, true, false); exitCode(err) != 1 {
 		t.Errorf("a file that does not exist is an error: %v", err)
 	}
 }
@@ -338,7 +345,7 @@ func TestApplyCommand_YesNeverAppliesAChangedPlan(t *testing.T) {
 
 func TestApplyCommand_AFlagMistakeExits2(t *testing.T) {
 	configPath, _ := writeShortConfig(t)
-	err := applyCommand([]string{"-config", configPath, "-nope", "a.yaml"}, strings.NewReader(""), io.Discard, true)
+	err := applyCommand([]string{"-config", configPath, "-nope", "a.yaml"}, strings.NewReader(""), io.Discard, true, false)
 	if exitCode(err) != 2 {
 		t.Fatalf("exit %d: %v", exitCode(err), err)
 	}

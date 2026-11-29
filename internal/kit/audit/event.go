@@ -63,6 +63,9 @@ const (
 	ObjectResticBackup ObjectKind = "restic_backup"
 	// La demande qu'un jeton dépose pour un verbe à confirmation.
 	ObjectVerb ObjectKind = "verb"
+	// Un passage d'apply : le fichier de l'annuaire confirmé, nommé par son
+	// nom de fichier.
+	ObjectManifest ObjectKind = "manifest"
 )
 
 func ObjectKinds() []ObjectKind {
@@ -72,7 +75,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectChannel, ObjectMute, ObjectAlert, ObjectSettings, ObjectAuth,
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
-		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup,
+		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectManifest,
 	}
 }
 
@@ -261,6 +264,12 @@ const (
 	VerbReject  Action = "verb.reject"
 	VerbExpire  Action = "verb.expire"
 	VerbLapse   Action = "verb.lapse"
+
+	// Un passage d'apply confirmé, écrit avant ses objets, qui le citent par
+	// apply_id : les empreintes du fichier et du plan, les comptes et le
+	// nombre de signaux. Jamais le fichier ni le plan, qui peuvent porter un
+	// secret.
+	ManifestApply Action = "manifest.apply"
 )
 
 func Actions() []Action {
@@ -291,6 +300,7 @@ func Actions() []Action {
 		FirewallCreate, FirewallUpdate, FirewallDelete,
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
+		ManifestApply,
 	}
 }
 

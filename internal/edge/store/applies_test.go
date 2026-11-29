@@ -25,6 +25,29 @@ func sampleApply(id string, at time.Time) manifest.Apply {
 				Carries: []manifest.Carry{{What: manifest.CarryHeartbeatPings, Count: 12}}},
 			{Action: manifest.ActionCreate, Kind: manifest.KindProject, Name: "ops"},
 		},
+		Warnings: []manifest.Warning{{Key: manifest.KeyWarnProbePrivate, Kind: manifest.KindProbe, Name: "site", Value: "10.0.0.5:22"}},
+	}
+}
+
+// Une ligne écrite avant les signaux garde la liste seule des changements :
+// elle se relit, sans signal.
+func TestApplies_APlanWrittenBeforeTheSignalsStillReads(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	stored := sampleApply("apl_0000000000000001", appliesNow)
+	if err := db.InsertApply(ctx, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.sql.ExecContext(ctx, `UPDATE applies SET plan = ? WHERE id = ?`,
+		`[{"action":"create","kind":"project","name":"ops"}]`, stored.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetApply(ctx, stored.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Changes) != 1 || got.Changes[0].Label() != "project/ops" || len(got.Warnings) != 0 {
+		t.Fatalf("old plan: %+v / %+v", got.Changes, got.Warnings)
 	}
 }
 

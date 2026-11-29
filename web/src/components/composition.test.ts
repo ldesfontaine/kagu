@@ -180,6 +180,7 @@ const absentFromShowcase: string[] = [
   "components/Pill.tsx : MachineStatePill",
   "components/Pill.tsx : ProbePill",
   "components/PlanView.tsx : PlanView",
+  "components/PlanView.tsx : PlanWarnings",
   "components/ProbeTable.tsx : ProbeTable",
   "components/ProjectsTab.tsx : ProjectsTab",
   "components/PublicUrlNote.tsx : PublicUrlNote",

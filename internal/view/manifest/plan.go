@@ -127,6 +127,9 @@ type Ref struct {
 type Plan struct {
 	FileHash string
 	Prune    bool
+	// Warnings sont les signaux qui passent avant les changements
+	// (R-C1-11) ; l'empreinte les porte.
+	Warnings []Warning
 	Changes  []Change
 	// Unchanged compte les entrées déjà conformes ; elles ne s'écrivent pas.
 	Unchanged int
@@ -198,13 +201,17 @@ func structuralCarries(carries []Carry) []Carry {
 type hashedPlan struct {
 	Prune   bool           `json:"prune"`
 	Changes []hashedChange `json:"changes"`
+	// Absents quand il n'y en a pas : l'empreinte d'un plan sans signal
+	// reste celle d'avant les signaux.
+	Warnings []Warning `json:"warnings,omitempty"`
 }
 
 // hashChanges est l'empreinte du plan : sha256 du JSON de (prune, changements
-// avec leurs valeurs d'avant). Une édition faite dans l'interface entre le
-// plan et l'application change donc l'empreinte.
-func hashChanges(prune bool, changes []Change) string {
-	hashed := hashedPlan{Prune: prune, Changes: make([]hashedChange, 0, len(changes))}
+// avec leurs valeurs d'avant, signaux). Une édition faite dans l'interface
+// entre le plan et l'application change donc l'empreinte ; un signal qui
+// change aussi : l'opérateur n'a pas confirmé ce qu'il n'a pas lu.
+func hashChanges(prune bool, changes []Change, warnings []Warning) string {
+	hashed := hashedPlan{Prune: prune, Changes: make([]hashedChange, 0, len(changes)), Warnings: warnings}
 	for _, change := range changes {
 		hashed.Changes = append(hashed.Changes, hashedChange{
 			Action: change.Action, Kind: change.Kind, ID: change.ID, Name: change.Name,

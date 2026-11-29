@@ -233,6 +233,8 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	manifests := manifest.New(manifest.Dependencies{
 		Directory: declared, Probes: probes, Heartbeats: heartbeats, Reader: db, Journal: db,
 	}, logger)
+	manifests.SetInterfaceURL(cfg.PublicURL)
+	manifests.SetAuditor(journal)
 	return &components{
 		db: db, logger: logger, preferences: preferences,
 		machines: machines, heartbeats: heartbeats, resources: resources, containers: containers,

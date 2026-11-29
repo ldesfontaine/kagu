@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,7 +109,7 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	return Current{
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
-		Deployed: deployed,
+		Deployed: deployed, InterfaceURL: m.interfaceURL,
 	}, nil
 }
 
@@ -273,12 +274,28 @@ func (m *Manifest) confirm(ctx context.Context, request Request, plan Plan, acto
 		FileHash: plan.FileHash, FileName: request.FileName, Prune: plan.Prune, PlanHash: plan.Hash,
 		State:   ApplyConfirmed,
 		Created: created, Updated: updated, Deleted: deleted, Unchanged: plan.Unchanged,
-		Changes: plan.Changes,
+		Changes: plan.Changes, Warnings: plan.Warnings,
 	}
 	if err := m.deps.Journal.InsertApply(ctx, record); err != nil {
 		return Apply{}, fmt.Errorf("record apply: %w", err)
 	}
+	// Après la ligne du passage, que la ligne d'audit cite par apply_id.
+	m.auditor.Record(audit.WithApply(audit.WithActor(ctx, actor.auditActor()), record.ID), applyEvent(record, len(plan.Warnings)))
 	return record, nil
+}
+
+// applyEvent est la ligne d'audit d'un passage confirmé : ses empreintes, ses
+// comptes et le nombre de ses signaux. Jamais le fichier ni le plan, qui
+// peuvent porter un secret.
+func applyEvent(record Apply, warnings int) audit.Event {
+	return audit.Event{
+		Action: audit.ManifestApply, ObjectID: record.ID, ObjectName: record.FileName,
+		Details: audit.Details{
+			"file_hash": record.FileHash, "plan_hash": record.PlanHash, "prune": strconv.FormatBool(record.Prune),
+			"created": strconv.Itoa(record.Created), "updated": strconv.Itoa(record.Updated), "deleted": strconv.Itoa(record.Deleted),
+			"warnings": strconv.Itoa(warnings),
+		},
+	}
 }
 
 // run écrit les changements un à un et ferme la ligne du journal, quoi qu'il
