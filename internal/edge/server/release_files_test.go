@@ -26,7 +26,7 @@ func TestReleaseFiles_ServeTheVerifiedFilesWithoutASession(t *testing.T) {
 	}
 	server.releases = release.NewLibrary(server.state, release.Keys{Current: public})
 	dir := releasetest.Write(t, private, "v1.0.0", releasetest.Binaries("v1.0.0", "amd64"))
-	if _, err := server.releases.Import(dir); err != nil {
+	if _, _, err := server.releases.Import(dir); err != nil {
 		t.Fatal(err)
 	}
 	get := func(path string) *httptest.ResponseRecorder {
@@ -74,7 +74,7 @@ func TestR_B2_10_ARetiredReleaseIsNotServedAndAnUnreadableFileIsAnError(t *testi
 		private release.PrivateKey
 	}{{"v1.0.2", formerPrivate}, {"v1.0.3", backupPrivate}} {
 		dir := releasetest.Write(t, imported.private, imported.version, releasetest.Binaries(imported.version, "amd64"))
-		if _, err := server.releases.Import(dir); err != nil {
+		if _, _, err := server.releases.Import(dir); err != nil {
 			t.Fatal(err)
 		}
 	}

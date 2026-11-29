@@ -278,6 +278,8 @@ type fakeUpgradeServe struct {
 	writesCopy bool
 	// L'import est refusé, comme par un serve sans place.
 	refusesImport bool
+	// L'import retire la clé courante, comme celui d'une remède.
+	retiresKey bool
 }
 
 func (s *fakeUpgradeServe) runs(version string) {
@@ -327,7 +329,7 @@ func (s *fakeUpgradeServe) handler() http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "internal"})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"version": upgradeTarget})
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": upgradeTarget, "retired_key": s.retiresKey})
 	})
 	return mux
 }
@@ -681,7 +683,7 @@ func TestUpgrade_TakesTheLibraryVersionAndRewritesChangedUnits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stateDir.Close()
-	if _, err := release.NewLibrary(stateDir, b.keys).Import(releasetest.Write(t, b.private, upgradeTarget, b.binaries)); err != nil {
+	if _, _, err := release.NewLibrary(stateDir, b.keys).Import(releasetest.Write(t, b.private, upgradeTarget, b.binaries)); err != nil {
 		t.Fatal(err)
 	}
 	writeBenchFile(t, filepath.Join(b.paths.unitDir, brand.ServerUnit), "[Service]\nExecStart=an older unit\n")
@@ -984,7 +986,7 @@ func TestR_B2_11_UpgradeToBelowTheFloorIsRefused(t *testing.T) {
 	}
 	defer stateDir.Close()
 	inPlace := releasetest.WriteWithFloor(t, b.private, "v1.0.1", "v1.0.1", releasetest.Binaries("v1.0.1", runtime.GOARCH))
-	if _, err := release.NewLibrary(stateDir, b.keys).Import(inPlace); err != nil {
+	if _, _, err := release.NewLibrary(stateDir, b.keys).Import(inPlace); err != nil {
 		t.Fatal(err)
 	}
 	var refused *refusal
@@ -1020,7 +1022,7 @@ func TestR_B2_10_UpgradeRefusesAReleaseOfARetiredKey(t *testing.T) {
 			if err := os.Remove(filepath.Join(b.stateDir, brand.RetiredKeysFile)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := release.NewLibrary(state, b.keys).Import(b.publish(b.private)); err != nil {
+			if _, _, err := release.NewLibrary(state, b.keys).Import(b.publish(b.private)); err != nil {
 				t.Fatal(err)
 			}
 			retireCurrentKey(t, b, state)
@@ -1063,6 +1065,66 @@ func TestR_B2_10_UpgradeRefusesAReleaseOfARetiredKey(t *testing.T) {
 	retireCurrentKey(t, b, state)
 	if err := b.upgrade("--"+inUnitFlag, "--from", releasetest.Write(t, backupPrivate, upgradeTarget, b.binaries)); err != nil {
 		t.Fatalf("signed by the former backup: %v\n%s", err, b.terminal)
+	}
+}
+
+// R-B2-10, R-B2-11 : une montée confirmée efface kagu.previous quand la
+// version d'où elle part est sous le plancher de celle installée : une
+// remède (l'import par serve a retiré la clé courante), ou un « floor: »
+// égal à sa version. Signée par la courante sans plancher, l'ancien binaire
+// reste. Une remède muette revient seule par kagu.previous : rien n'est
+// effacé avant « Serveur répond ». --resume, ensuite, n'a rien à reprendre.
+func TestR_B2_10_UpgradeErasesThePreviousBinaryOfARetiredKey(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		publish func(b *upgradeBench)
+		erased  bool
+	}{
+		{"remedy signed by the backup key", func(b *upgradeBench) {
+			b.publish(b.withBackupKey())
+			b.serve.retiresKey = true
+		}, true},
+		{"signed by the current key, no floor", func(b *upgradeBench) {
+			b.publish(b.private)
+		}, false},
+		{"floor at its own version", func(b *upgradeBench) {
+			b.published = releasetest.WriteWithFloor(t, b.private, upgradeTarget, upgradeTarget, b.binaries)
+		}, true},
+		{"floor below the version it leaves", func(b *upgradeBench) {
+			b.published = releasetest.WriteWithFloor(t, b.private, upgradeTarget, version.Number(), b.binaries)
+		}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b := newUpgradeBench(t)
+			test.publish(b)
+			if err := b.upgrade("--" + inUnitFlag); err != nil {
+				t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+			}
+			_, err := os.Lstat(b.paths.previous)
+			if erased := errors.Is(err, fs.ErrNotExist); erased != test.erased {
+				t.Fatalf("%s erased %v (%v), want %v\n%s", b.paths.previous, erased, err, test.erased, b.terminal)
+			}
+			if printed := b.terminal.String(); strings.Contains(printed, "Ancien binaire effacé") != test.erased {
+				t.Fatalf("printed %q", printed)
+			}
+			if err := b.upgrade("--" + resumeFlag); err != nil {
+				t.Fatalf("resume: %v\n%s", err, b.terminal)
+			}
+			if printed := b.terminal.String(); !strings.Contains(printed, "Rien à reprendre") {
+				t.Fatalf("resume printed %q", printed)
+			}
+		})
+	}
+
+	b := failingUpgradeBench(t)
+	b.publish(b.withBackupKey())
+	b.serve.retiresKey = true
+	b.wantRolledBack(b.upgrade("--" + inUnitFlag))
+	if got := b.read(b.paths.binary); got != "the binary in place" {
+		t.Fatalf("binary %q", got)
+	}
+	if got := b.read(b.paths.previous); got != "the binary in place" {
+		t.Fatalf("%s %q after a silent remedy", b.paths.previous, got)
 	}
 }
 

@@ -97,6 +97,9 @@ type upgradeState struct {
 	PolicyConsent bool `json:"policy_consent,omitempty"`
 	// Le retour arrière a commencé : il ne se rejoue jamais (R-B2-3).
 	RollbackStarted bool `json:"rollback_started,omitempty"`
+	// L'import de la version visée par serve a retiré la clé courante
+	// (R-B2-10) : la fin de la montée en tire le plancher (R-B2-11).
+	RetiredKey bool `json:"retired_key,omitempty"`
 }
 
 // upgradeSystem est ce que upgrade demande à la machine ; un test en
@@ -345,13 +348,17 @@ func (r *upgradeRun) doneStep(key step.Key) (step.Step, bool) {
 }
 
 // finish est la suite jouée par le nouveau binaire : il relit l'état, pose
-// ses unités et son lanceur stable, puis note la montée finie.
+// ses unités et son lanceur stable, efface l'ancien binaire s'il est sous le
+// plancher, puis note la montée finie.
 func (r *upgradeRun) finish(ctx context.Context) error {
 	if r.state.Target != r.running || r.state.Finished {
 		return &refusal{message: r.text.Format("upgrade.finish_mismatch", r.state.Target, r.running)}
 	}
 	done, err := r.runSteps(ctx, finishSteps)
 	if err != nil || !done {
+		return err
+	}
+	if err := r.erasePreviousBelowFloor(); err != nil {
 		return err
 	}
 	r.state.Finished = true
@@ -363,6 +370,40 @@ func (r *upgradeRun) finish(ctx context.Context) error {
 	}
 	fmt.Fprintln(r.out)
 	fmt.Fprintln(r.out, r.text.Format("upgrade.done", r.state.Target))
+	return nil
+}
+
+// erasePreviousBelowFloor efface l'ancien binaire quand la version d'où la
+// montée est partie est sous le plancher de celle installée : son plancher
+// signé, ou sa propre version si son import a retiré une clé
+// (Release.FloorOnceInstalled, R-B2-10, R-B2-11). Jamais avant « Serveur
+// répond » : le retour arrière automatique le relit. Déjà effacé, rien
+// n'est à refaire.
+func (r *upgradeRun) erasePreviousBelowFloor() error {
+	running, err := release.ParseVersion(r.state.Running)
+	if err != nil {
+		return err
+	}
+	installed, err := r.readStaged()
+	if err != nil {
+		return err
+	}
+	floor := installed.FloorOnceInstalled(r.state.RetiredKey)
+	if !release.IsBelowFloor(running, floor) {
+		return nil
+	}
+	dir, err := os.OpenRoot(filepath.Dir(r.state.Previous))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := dir.Remove(filepath.Base(r.state.Previous)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := fsx.SyncDir(dir, "."); err != nil {
+		return err
+	}
+	fmt.Fprintf(r.out, "    %s\n", r.text.Format("upgrade.previous_erased", r.state.Previous, r.state.Running, floor))
 	return nil
 }
 

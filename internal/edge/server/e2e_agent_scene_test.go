@@ -106,7 +106,7 @@ func (scene *e2eAgentScene) play(ctx context.Context, name string) error {
 }
 
 func (scene *e2eAgentScene) importVersion(version string) error {
-	_, err := scene.library.Import(scene.versions[version])
+	_, _, err := scene.library.Import(scene.versions[version])
 	return err
 }
 

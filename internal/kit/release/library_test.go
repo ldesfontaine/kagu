@@ -71,7 +71,7 @@ func TestImport_CopiesAVerifiedRelease(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	state := testkit.EmptyRoot(t)
 	library := NewLibrary(state, Keys{Current: fixture.publicKey})
-	signed, err := library.Import(fixture.dir)
+	signed, _, err := library.Import(fixture.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestImport_RefusesABadSignatureAndLeavesNothing(t *testing.T) {
 	}
 	for name, build := range cases {
 		library := build(t)
-		if _, err := library.Import(fixture.dir); err == nil {
+		if _, _, err := library.Import(fixture.dir); err == nil {
 			t.Errorf("%s: imported", name)
 		}
 		if _, err := library.root.Stat("releases"); !errors.Is(err, os.ErrNotExist) {
@@ -129,14 +129,14 @@ func TestImport_RefusesABadSignatureAndLeavesNothing(t *testing.T) {
 func TestImport_TwiceIsHarmless_ButADifferentFileIsRefused(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	before, err := library.root.Stat("releases/v0.0.2/kagu-linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatalf("second import: %v", err)
 	}
 	after, err := library.root.Stat("releases/v0.0.2/kagu-linux-amd64")
@@ -152,7 +152,7 @@ func TestImport_TwiceIsHarmless_ButADifferentFileIsRefused(t *testing.T) {
 	other.dir = t.TempDir()
 	other.binaries = map[string][]byte{BinaryName("amd64"): []byte("another amd64"), BinaryName("arm64"): []byte("another arm64")}
 	other.writeSigned(t)
-	if _, err := library.Import(other.dir); !errors.Is(err, ErrVersionConflict) {
+	if _, _, err := library.Import(other.dir); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("other sums under the same version: %v", err)
 	}
 	if _, err := library.Artifact(Version{0, 0, 2}, "amd64"); err != nil {
@@ -163,7 +163,7 @@ func TestImport_TwiceIsHarmless_ButADifferentFileIsRefused(t *testing.T) {
 func TestImport_ACutImportIsCompletedByTheNext(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	// Une coupure avant les sommes : un binaire manque, SHA256SUMS aussi.
@@ -175,7 +175,7 @@ func TestImport_ACutImportIsCompletedByTheNext(t *testing.T) {
 	if _, err := library.Artifact(Version{0, 0, 2}, "amd64"); !errors.Is(err, ErrNoRelease) {
 		t.Fatalf("a cut import is not a version: %v", err)
 	}
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := library.Artifact(Version{0, 0, 2}, "arm64"); err != nil {
@@ -186,7 +186,7 @@ func TestImport_ACutImportIsCompletedByTheNext(t *testing.T) {
 func TestArtifact_ReverifiesAfterImport(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := library.root.WriteFile("releases/v0.0.2/kagu-linux-amd64", []byte("an amd64 binarY"), 0o640); err != nil {
@@ -214,7 +214,7 @@ func TestArtifact_NotImportedOrNotPublishedForThisArch(t *testing.T) {
 	if _, err := library.Artifact(Version{0, 0, 2}, "amd64"); !errors.Is(err, ErrNoRelease) {
 		t.Fatalf("nothing imported: %v", err)
 	}
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, arch := range []string{"riscv64", "", "../amd64"} {
@@ -230,7 +230,7 @@ func TestArtifact_NotImportedOrNotPublishedForThisArch(t *testing.T) {
 func TestArtifact_RefusesAFolderThatHoldsAnotherVersion(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 3})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	// Le dossier v0.0.2 reçoit les fichiers signés de v0.0.3 : le dossier
@@ -254,22 +254,22 @@ func sumsLine(name string) string {
 func TestImport_RefusesAFolderItCannotRead(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(filepath.Base(fixture.dir)); !errors.Is(err, ErrFolderNotAbsolute) {
+	if _, _, err := library.Import(filepath.Base(fixture.dir)); !errors.Is(err, ErrFolderNotAbsolute) {
 		t.Fatalf("a relative folder: %v", err)
 	}
-	if _, err := library.Import(filepath.Join(fixture.dir, "absent")); !errors.Is(err, ErrFolderUnreadable) || !errors.Is(err, os.ErrNotExist) {
+	if _, _, err := library.Import(filepath.Join(fixture.dir, "absent")); !errors.Is(err, ErrFolderUnreadable) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a missing folder: %v", err)
 	}
 	if err := os.Remove(filepath.Join(fixture.dir, BinaryName("arm64"))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := library.Import(fixture.dir); !errors.Is(err, ErrFolderUnreadable) {
+	if _, _, err := library.Import(fixture.dir); !errors.Is(err, ErrFolderUnreadable) {
 		t.Fatalf("a listed binary missing: %v", err)
 	}
 	if err := os.Remove(filepath.Join(fixture.dir, brand.ReleaseSignatureFile)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := library.Import(fixture.dir); !errors.Is(err, ErrSignatureMissing) || errors.Is(err, ErrFolderUnreadable) {
+	if _, _, err := library.Import(fixture.dir); !errors.Is(err, ErrSignatureMissing) || errors.Is(err, ErrFolderUnreadable) {
 		t.Fatalf("a missing signature: %v", err)
 	}
 	if _, err := library.root.Stat("releases"); !errors.Is(err, os.ErrNotExist) {
@@ -288,7 +288,7 @@ func TestVersions_ListsTheImportedVersionsOldestFirst(t *testing.T) {
 		t.Fatalf("nothing imported: %v %v", versions, err)
 	}
 	for _, dir := range []string{newer.dir, older.dir} {
-		if _, err := library.Import(dir); err != nil {
+		if _, _, err := library.Import(dir); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -311,7 +311,7 @@ func TestVersions_ListsTheImportedVersionsOldestFirst(t *testing.T) {
 func TestVersions_LeavesOutAVersionWhoseSumsNoLongerVerify(t *testing.T) {
 	fixture := newImportFixture(t, Version{1, 1, 0})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := library.root.WriteFile("releases/v1.1.0/SHA256SUMS", []byte(sumsLine("x")), 0o640); err != nil {
@@ -328,7 +328,7 @@ func TestRead_ReturnsTheVerifiedBytesOfAnImportedRelease(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	state := testkit.EmptyRoot(t)
 	library := NewLibrary(state, Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	verified, err := library.Read(Version{0, 0, 2})
@@ -355,7 +355,7 @@ func TestRead_ReturnsTheVerifiedBytesOfAnImportedRelease(t *testing.T) {
 func TestOpenServed_OnlyTheVerifiedFilesOfAVersion(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{brand.ReleaseSumsFile, brand.ReleaseSignatureFile, BinaryName("arm64")} {
@@ -391,14 +391,14 @@ func TestR_B2_10_TheServerRefusesAReleaseOfARetiredKey(t *testing.T) {
 	keys := Keys{Current: former.publicKey, Backup: remedy.publicKey}
 	state := testkit.EmptyRoot(t)
 	library := NewLibrary(state, keys)
-	if _, err := library.Import(former.dir); err != nil {
-		t.Fatalf("signed by the current key: %v", err)
+	if _, retiredKey, err := library.Import(former.dir); err != nil || retiredKey {
+		t.Fatalf("signed by the current key: retired %v, %v", retiredKey, err)
 	}
 	if _, err := state.Stat(brand.RetiredKeysFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a release of the current key retired something: %v", err)
 	}
-	if _, err := library.Import(remedy.dir); err != nil {
-		t.Fatalf("signed by the backup key: %v", err)
+	if _, retiredKey, err := library.Import(remedy.dir); err != nil || !retiredKey {
+		t.Fatalf("signed by the backup key: retired %v, %v", retiredKey, err)
 	}
 	note, err := state.ReadFile(brand.RetiredKeysFile)
 	if err != nil || string(note) != former.publicKey.String()+"\n" {
@@ -420,7 +420,7 @@ func TestR_B2_10_TheServerRefusesAReleaseOfARetiredKey(t *testing.T) {
 	next := newImportFixture(t, Version{0, 0, 4})
 	next.publicKey, next.privateKey = former.publicKey, former.privateKey
 	next.writeSigned(t)
-	if _, err := library.Import(next.dir); !errors.Is(err, ErrWrongKey) {
+	if _, _, err := library.Import(next.dir); !errors.Is(err, ErrWrongKey) {
 		t.Fatalf("import of the retired key: %v", err)
 	}
 	// Un serve qui démarre ensuite, avec les mêmes clés embarquées, ne la
@@ -435,7 +435,7 @@ func TestLibrary_AnUnreadableNoteTrustsNothing(t *testing.T) {
 	fixture := newImportFixture(t, Version{0, 0, 2})
 	state := testkit.EmptyRoot(t)
 	library := NewLibrary(state, Keys{Current: fixture.publicKey})
-	if _, err := library.Import(fixture.dir); err != nil {
+	if _, _, err := library.Import(fixture.dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := state.WriteFile(brand.RetiredKeysFile, []byte("not a key\n"), 0o600); err != nil {
@@ -450,7 +450,7 @@ func TestLibrary_AnUnreadableNoteTrustsNothing(t *testing.T) {
 	other := newImportFixture(t, Version{0, 0, 3})
 	other.publicKey, other.privateKey = fixture.publicKey, fixture.privateKey
 	other.writeSigned(t)
-	if _, err := library.Import(other.dir); !errors.Is(err, ErrRetiredKeysUnreadable) {
+	if _, _, err := library.Import(other.dir); !errors.Is(err, ErrRetiredKeysUnreadable) {
 		t.Fatalf("import: %v", err)
 	}
 	if _, err := state.Stat("releases/v0.0.3"); !errors.Is(err, os.ErrNotExist) {
@@ -480,7 +480,7 @@ func TestImport_RefusesABackupReleaseWhoseNoteCannotBeWritten(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
 	library := NewLibrary(state, Keys{Current: current, Backup: remedy.publicKey})
-	if _, err := library.Import(remedy.dir); err == nil || !strings.Contains(err.Error(), "retire release key") {
+	if _, _, err := library.Import(remedy.dir); err == nil || !strings.Contains(err.Error(), "retire release key") {
 		t.Fatalf("import: %v", err)
 	}
 	if _, err := state.Stat(brand.ReleasesDir); !errors.Is(err, os.ErrNotExist) {

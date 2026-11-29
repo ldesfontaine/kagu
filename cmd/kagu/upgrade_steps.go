@@ -426,12 +426,15 @@ func (r *upgradeRun) checkSpace(ctx context.Context) (step.State, string, error)
 
 // placeVersion pose la version vérifiée à côté de l'état, puis la fait
 // importer par serve quand elle ne vient pas de sa bibliothèque : importée,
-// elle est celle qu'il tend ensuite aux agents (R-B2-6). Une pose ou un
-// import raté ne laisse rien de posé.
+// elle est celle qu'il tend ensuite aux agents (R-B2-6), et l'état note si
+// l'import a retiré une clé (R-B2-10). Une pose ou un import raté ne laisse
+// rien de posé.
 func (r *upgradeRun) placeVersion(ctx context.Context) error {
 	err := r.stage()
 	if err == nil && !r.fromLibrary {
-		_, err = importReleaseByServe(ctx, r.control, r.text, r.state.Staged)
+		var imported importedRelease
+		imported, err = importReleaseByServe(ctx, r.control, r.text, r.state.Staged)
+		r.state.RetiredKey = imported.RetiredKey
 	}
 	if err == nil {
 		return nil
@@ -706,25 +709,36 @@ func (r *upgradeRun) refreshGuard() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	keys, err := r.trustedKeys()
-	if err != nil {
-		return false, r.explainVerification(err)
-	}
-	staged, err := os.OpenRoot(r.state.Staged)
+	verified, err := r.readStaged()
 	if err != nil {
 		return false, err
-	}
-	defer staged.Close()
-	verified, err := release.ReadVerified(release.RootOpener(staged), keys)
-	if err != nil {
-		return false, r.explainVerification(err)
-	}
-	if verified.Version.String() != r.state.Target {
-		return false, &stepFailure{reason: r.text.Format("upgrade.other_version", r.state.Staged, verified.Version, r.state.Target), todo: r.text.Get("upgrade.verify_todo")}
 	}
 	binary := verified.Binaries[release.BinaryName(runtime.GOARCH)]
 	if bytes.Equal(installed, binary) {
 		return false, nil
 	}
 	return true, writeExecutable(r.paths.guardPath, binary)
+}
+
+// readStaged relit la version posée par upgrade et la revérifie, au moment
+// de la lire, avec les clés de ce binaire : ce qu'en tire la fin de la
+// montée (le lanceur stable, le plancher) ne vient que de la version signée.
+func (r *upgradeRun) readStaged() (release.Verified, error) {
+	keys, err := r.trustedKeys()
+	if err != nil {
+		return release.Verified{}, r.explainVerification(err)
+	}
+	staged, err := os.OpenRoot(r.state.Staged)
+	if err != nil {
+		return release.Verified{}, err
+	}
+	defer staged.Close()
+	verified, err := release.ReadVerified(release.RootOpener(staged), keys)
+	if err != nil {
+		return release.Verified{}, r.explainVerification(err)
+	}
+	if verified.Version.String() != r.state.Target {
+		return release.Verified{}, &stepFailure{reason: r.text.Format("upgrade.other_version", r.state.Staged, verified.Version, r.state.Target), todo: r.text.Get("upgrade.verify_todo")}
+	}
+	return verified, nil
 }

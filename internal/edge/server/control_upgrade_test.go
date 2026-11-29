@@ -75,11 +75,38 @@ func TestR_B2_1_ImportRefusesAReleaseNotSignedByTheEmbeddedKeys(t *testing.T) {
 	}
 	var imported releaseImportResponse
 	decodeAPI(t, got, &imported)
-	if imported.Version != "v0.0.2" || len(imported.Binaries) != 2 {
+	if imported.Version != "v0.0.2" || len(imported.Binaries) != 2 || imported.RetiredKey {
 		t.Fatalf("imported %+v", imported)
 	}
 	if _, err := ts.state.Stat(path.Join(brand.ReleasesDir, "v0.0.2", brand.ReleaseSumsFile)); err != nil {
 		t.Fatalf("the release is not in the library: %v", err)
+	}
+}
+
+// R-B2-10, R-B2-11 : la réponse dit que l'import vient de retirer la clé
+// courante, et elle seule : la même remède importée de nouveau ne retire rien.
+func TestR_B2_10_ImportSaysItRetiredTheCurrentKey(t *testing.T) {
+	ts := newTestServer(t)
+	current, _, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, backupPrivate, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.releases = release.NewLibrary(ts.state, release.Keys{Current: current, Backup: backup})
+	remedy := releasetest.Write(t, backupPrivate, "v0.0.2", releasetest.Binaries("v0.0.2", "amd64"))
+	for _, want := range []bool{true, false} {
+		got := callControl(ts, http.MethodPost, "/control/admin/releases/import", importBody(t, remedy), rootUID)
+		if got.Code != http.StatusOK {
+			t.Fatalf("import: %d %s", got.Code, got.Body.String())
+		}
+		var imported releaseImportResponse
+		decodeAPI(t, got, &imported)
+		if imported.RetiredKey != want {
+			t.Fatalf("retired_key %v, want %v", imported.RetiredKey, want)
+		}
 	}
 }
 

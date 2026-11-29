@@ -329,7 +329,7 @@ func (r *setupRun) importDownloadedRelease(ctx context.Context) (string, error) 
 			todo:   r.text.Get("setup.release_refused_todo"),
 		}
 	}
-	return imported, err
+	return imported.Version, err
 }
 
 func (r *setupRun) serverAnswers(ctx context.Context) bool {
