@@ -128,3 +128,46 @@ test("saisir à la main : l'étape Projet crée un projet sans quitter l'assista
   await expect(dialog).toHaveCount(0);
   expect(findings.unknown()).toEqual([]);
 });
+
+// L'assistant tient à 900 px de haut (la fenêtre du parcours) : à chaque
+// étape d'une saisie à la main, le bouton qui passe à la suite se voit sans
+// défiler. Une aide de trop sous un champ le repousse sous le pli.
+test("à 900 px de haut, chaque étape de l'assistant tient sans défiler", async ({ page, findings }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/services/annuaire/nouveau");
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByRole("button", { name: label("directory.pick_manual"), exact: true }).click();
+  const body = dialog.locator(".modal-body");
+  const next = dialog.getByRole("button", { name: label("wizard.next"), exact: true });
+  const stepFits = async () => {
+    await expect(next).toBeInViewport({ ratio: 1 });
+    const overflow = await body.evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(overflow).toBeLessThanOrEqual(0);
+  };
+
+  // Identité, dans sa forme la plus haute : un outil d'infra (ses capacités) d'un projet Compose.
+  await dialog.locator("#service-nature").click();
+  await page.locator("[role=listbox] [role=option]", { hasText: label("directory.nature_infra") }).click();
+  await expect(dialog.locator("#service-compose")).toBeVisible();
+  await stepFits();
+  await dialog.locator("#service-name").fill("hauteur");
+  await dialog.locator("#service-compose").fill("e2e");
+  await next.click();
+
+  await expect(dialog.locator("#unit-0-image")).toBeVisible();
+  await stepFits();
+  await dialog.locator("#unit-0-name").fill("web");
+  await dialog.locator("#unit-0-image").fill("nginx");
+  await next.click();
+
+  await expect(dialog.getByText(label("directory.projects_optional"))).toBeVisible();
+  await stepFits();
+  await next.click();
+  await expect(dialog.locator(".wizard-summary")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: label("directory.create"), exact: true })).toBeInViewport({ ratio: 1 });
+
+  await dialog.getByRole("button", { name: label("modal.cancel"), exact: true }).first().click();
+  await dialog.locator(".modal-foot button").first().click();
+  await expect(dialog).toHaveCount(0);
+  expect(findings.unknown()).toEqual([]);
+});

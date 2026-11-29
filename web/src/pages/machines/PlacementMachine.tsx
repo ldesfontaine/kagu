@@ -48,10 +48,10 @@ function PlacementDialog({ machine, all }: { machine: Machine; all: Machine[] })
       error={action.error}
     >
       <p className="secondary">{t("machine.placement_text")}</p>
-      <Field label={t("machine.placement_kind")} htmlFor="placement-kind" help={t("machine.placement_kind_help")}>
+      <Field label={t("machine.placement_kind")} htmlFor="placement-kind" tip={t("machine.placement_kind_tip")}>
         <Select id="placement-kind" value={values.kindOverride} options={kindOptions} onChange={(kind) => setValues({ ...values, kindOverride: kind as KindID | "" })} />
       </Field>
-      <Field label={t("machine.placement_host")} htmlFor="placement-host" help={t("machine.placement_host_help")}>
+      <Field label={t("machine.placement_host")} htmlFor="placement-host" tip={t("machine.placement_host_tip")}>
         <Select
           id="placement-host"
           value={values.hostOverride}

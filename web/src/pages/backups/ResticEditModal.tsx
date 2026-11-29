@@ -69,7 +69,7 @@ function ResticEditDialog({ source, protection, target }: { source: BackupSource
       canSubmit={canSaveRetention(lowered, protection.name, typedName)}
       error={action.error}
     >
-      <Field label={t("backup.restic_name")} htmlFor="restic-name" help={t("backup.restic_name_help")}>
+      <Field label={t("backup.restic_name")} htmlFor="restic-name" tip={t("backup.restic_name_tip")}>
         <Input id="restic-name" type="text" autoComplete="off" maxLength={80} value={values.name} onChange={(event) => change("name", event.target.value)} required />
       </Field>
       <RetentionFields values={values} onChange={change} target={target ?? { name: protection.target_machine_name, retention_floor: null }} />

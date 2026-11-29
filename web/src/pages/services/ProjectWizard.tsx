@@ -97,7 +97,7 @@ function stepsOf(t: Translate, form: ProjectForm, isEditing: boolean, services: 
               />
             </Field>
           )}
-          <Field label={t("project.title_label")} htmlFor="project-title" help={t("project.title_help")}>
+          <Field label={t("project.title_label")} htmlFor="project-title" tip={t("project.title_tip")}>
             <Input id="project-title" type="text" value={values.title} onChange={(event) => change("title", event.target.value)} maxLength={80} autoComplete="off" />
           </Field>
           {services.length > 0 && (
@@ -154,7 +154,7 @@ function PublicationLanguage({ form }: { form: ProjectForm }) {
   const t = useT();
   const { languages } = useI18n();
   return (
-    <Field label={t("project.language_label")} htmlFor="project-language" help={t("project.language_help")}>
+    <Field label={t("project.language_label")} htmlFor="project-language" tip={t("project.language_tip")}>
       <EnumSelect id="project-language" value={form.values.language} values={languages} labelKey="language." onChange={(chosen) => form.change("language", chosen)} />
     </Field>
   );

@@ -158,10 +158,10 @@ function stepsOf(
       title: t("firewall.step_identity"),
       render: () => (
         <>
-          <Field label={t("firewall.name_label")} htmlFor="firewall-name" help={t("firewall.name_help")}>
+          <Field label={t("firewall.name_label")} htmlFor="firewall-name" tip={t("firewall.name_tip")}>
             <Input id="firewall-name" value={values.name} maxLength={80} onChange={(event) => form.change("name", event.target.value)} autoComplete="off" />
           </Field>
-          <Field label={t("firewall.connector_label")} htmlFor="firewall-kind" help={t("firewall.connector_help")}>
+          <Field label={t("firewall.connector_label")} htmlFor="firewall-kind" tip={t("firewall.connector_tip")}>
             <Select
               id="firewall-kind"
               value={values.kind}

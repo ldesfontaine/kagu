@@ -57,7 +57,7 @@ function LinkDialog({ self, services }: { self: DeclaredServiceDetail; services:
       <Field label={t("link.field_direction")} htmlFor="link-direction">
         <Select id="link-direction" value={values.direction} options={directionOptions} onChange={(direction) => setValues({ ...values, direction: direction as LinkDirection })} />
       </Field>
-      <Field label={t("link.field_peer")} htmlFor="link-peer" help={t("link.field_peer_help")}>
+      <Field label={t("link.field_peer")} htmlFor="link-peer" tip={t("link.field_peer_tip")}>
         <Select
           id="link-peer"
           value={values.peerServiceID}
@@ -67,16 +67,16 @@ function LinkDialog({ self, services }: { self: DeclaredServiceDetail; services:
         />
       </Field>
       {peerUnits.length > 0 && (
-        <Field label={t("link.field_peer_unit")} htmlFor="link-peer-unit" help={t("link.field_unit_help")}>
+        <Field label={t("link.field_peer_unit")} htmlFor="link-peer-unit" tip={t("link.field_unit_tip")}>
           <Select id="link-peer-unit" value={values.peerUnitID} options={peerUnits} placeholder={t("link.peer_none")} onChange={(peerUnitID) => setValues({ ...values, peerUnitID })} />
         </Field>
       )}
       {selfUnits.length > 0 && (
-        <Field label={t("link.field_self_unit")} htmlFor="link-self-unit" help={t("link.field_unit_help")}>
+        <Field label={t("link.field_self_unit")} htmlFor="link-self-unit" tip={t("link.field_unit_tip")}>
           <Select id="link-self-unit" value={values.selfUnitID} options={selfUnits} placeholder={t("link.peer_none")} onChange={(selfUnitID) => setValues({ ...values, selfUnitID })} />
         </Field>
       )}
-      <Field label={t("link.field_port")} htmlFor="link-port" help={t("link.field_port_help")}>
+      <Field label={t("link.field_port")} htmlFor="link-port" tip={t("link.field_port_tip")}>
         <Input id="link-port" inputMode="numeric" value={values.port} onChange={(event) => setValues({ ...values, port: event.target.value })} />
       </Field>
     </ModalForm>

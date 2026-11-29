@@ -136,7 +136,7 @@ function stepsOf(t: Translate, form: PlanForm, overview: Backups, isEditing: boo
             />
           </Field>
           <SettingsFold hint={t("backup.plan_settings_hint", values.keep)}>
-            <Field label={t("backup.plan_name")} htmlFor="backup-plan-name" help={t("backup.plan_name_help")}>
+            <Field label={t("backup.plan_name")} htmlFor="backup-plan-name" tip={t("backup.plan_name_tip")}>
               <Input id="backup-plan-name" type="text" autoComplete="off" maxLength={80} value={values.name} onChange={(event) => change("name", event.target.value)} />
             </Field>
             <Field label={t("backup.plan_keep_label")} htmlFor="backup-plan-keep" help={t("backup.plan_keep_help")}>
@@ -164,14 +164,14 @@ function AgentSource({ form }: { form: PlanForm }) {
   return (
     <>
       <Failure error={machines.error} />
-      <Field label={t("backup.plan_machine")} htmlFor="backup-plan-machine" help={t("backup.plan_machine_help")}>
+      <Field label={t("backup.plan_machine")} htmlFor="backup-plan-machine" tip={t("backup.plan_machine_tip")}>
         <MachineSelect id="backup-plan-machine" machines={machines.data?.machines ?? []} fit={(machine) => unfitFor(t, machine, "backup.produce")} value={values.machine} onChange={(id) => change("machine", id)} noneLabel={t("backup.destination_machine_choose")} />
       </Field>
       <Field label={t("backup.plan_producer")} htmlFor="backup-plan-producer">
         <EnumSelect id="backup-plan-producer" value={values.producer} values={producers} labelKey="backup.producer_" onChange={(producer) => change("producer", producer)} />
       </Field>
       {hasGuests ? (
-        <Field label={t("backup.plan_selector")} htmlFor="backup-plan-selector" help={t("backup.plan_selector_guests_help")}>
+        <Field label={t("backup.plan_selector")} htmlFor="backup-plan-selector" tip={t("backup.plan_selector_guests_tip")}>
           <GuestSelector id="backup-plan-selector" guests={guests} selector={values.selector} onChange={(selector) => change("selector", selector)} />
         </Field>
       ) : (
@@ -200,7 +200,7 @@ function FirewallSource({ form }: { form: PlanForm }) {
           <Link to="/pare-feu/nouveau">{t("backup.plan_firewall_declare")}</Link>
         </Note>
       ) : (
-        <Field label={t("backup.plan_firewall")} htmlFor="backup-plan-firewall" help={t("backup.plan_firewall_help")}>
+        <Field label={t("backup.plan_firewall")} htmlFor="backup-plan-firewall" tip={t("backup.plan_firewall_tip")}>
           <Select
             id="backup-plan-firewall"
             value={values.selector}

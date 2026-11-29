@@ -183,7 +183,7 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
       render: () => (
         <>
           <div className="grid-2">
-            <Field label={t("directory.name_label")} htmlFor="service-name" help={t("directory.name_help")}>
+            <Field label={t("directory.name_label")} htmlFor="service-name" help={t("directory.name_help")} tip={t("directory.name_tip")}>
               <Input
                 id="service-name"
                 mono
@@ -197,14 +197,14 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
                 required
               />
             </Field>
-            <Field label={t("directory.title_label")} htmlFor="service-title" help={t("directory.title_help")}>
+            <Field label={t("directory.title_label")} htmlFor="service-title" tip={t("directory.title_tip")}>
               <Input id="service-title" type="text" value={values.title} onChange={(event) => change("title", event.target.value)} maxLength={80} autoComplete="off" />
             </Field>
           </div>
-          <Field label={t("directory.machine_label")} htmlFor="service-machine" help={t("directory.machine_help")}>
+          <Field label={t("directory.machine_label")} htmlFor="service-machine" tip={t("directory.machine_tip")}>
             <MachineSelect id="service-machine" icon="server" machines={machines} value={values.machineID} onChange={(machineID) => change("machineID", machineID)} />
           </Field>
-          <Field label={t("directory.category_label")} htmlFor="service-category" help={t("directory.category_help")}>
+          <Field label={t("directory.category_label")} htmlFor="service-category" tip={t("directory.category_tip")}>
             <Select
               id="service-category"
               value={values.category}
@@ -213,15 +213,15 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
             />
           </Field>
           <div className="grid-2">
-            <Field label={t("directory.nature_label")} htmlFor="service-nature" help={t("directory.nature_help")}>
+            <Field label={t("directory.nature_label")} htmlFor="service-nature" tip={t("directory.nature_tip")}>
               <EnumSelect id="service-nature" value={values.nature} values={natures} labelKey="directory.nature_" onChange={(nature) => change("nature", nature)} />
             </Field>
-            <Field label={t("directory.origin_label")} htmlFor="service-origin" help={t("directory.origin_help")}>
+            <Field label={t("directory.origin_label")} htmlFor="service-origin" tip={t("directory.origin_tip")}>
               <EnumSelect id="service-origin" value={values.origin} values={origins} labelKey="directory.origin_" onChange={(origin) => change("origin", origin)} />
             </Field>
           </div>
           {values.origin === "compose" && (
-            <Field label={t("directory.compose_project_label")} htmlFor="service-compose" help={t("directory.compose_project_help")}>
+            <Field label={t("directory.compose_project_label")} htmlFor="service-compose" tip={t("directory.compose_project_tip")}>
               <Input
                 id="service-compose"
                 mono
@@ -235,7 +235,7 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
               />
             </Field>
           )}
-          <Field label={t("directory.public_url_label")} htmlFor="service-url" help={t("directory.public_url_help")}>
+          <Field label={t("directory.public_url_label")} htmlFor="service-url" tip={t("directory.public_url_tip")}>
             <Input
               id="service-url"
               mono
@@ -248,7 +248,7 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
             />
           </Field>
           {values.nature === "infra" && (
-            <Field label={t("directory.provides_label")} help={t("directory.provides_help")}>
+            <Field label={t("directory.provides_label")} tip={t("directory.provides_tip")}>
               <Checks>
                 {capabilities.map((capability) => (
                   <Checkbox
@@ -434,7 +434,7 @@ function UnitEditor({
         </div>
         {origin !== "binary" && (
           <>
-            <Field label={t("directory.data_path_label")} htmlFor={`${prefix}-data`} help={t("directory.data_path_help")}>
+            <Field label={t("directory.data_path_label")} htmlFor={`${prefix}-data`} tip={t("directory.data_path_tip")}>
               <Input
                 id={`${prefix}-data`}
                 mono

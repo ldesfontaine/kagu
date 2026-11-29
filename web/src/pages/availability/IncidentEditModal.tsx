@@ -63,7 +63,7 @@ function EditDialog({ incident }: { incident: Incident }) {
           </Field>
         </div>
       )}
-      <Field label={t("incident.targets_label")} help={t("incident.targets_help")}>
+      <Field label={t("incident.targets_label")} tip={t("incident.targets_tip")}>
         <ObjectPicker
           value={values.targets}
           onChange={(targets) => change("targets", targets)}

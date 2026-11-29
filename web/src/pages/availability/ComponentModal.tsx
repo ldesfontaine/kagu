@@ -69,10 +69,10 @@ export function ComponentModal() {
             required
           />
         </Field>
-        <Field label={t("component.position_label")} htmlFor="component-position" help={t("component.position_help")}>
+        <Field label={t("component.position_label")} htmlFor="component-position" tip={t("component.position_tip")}>
           <Input id="component-position" mono type="number" value={values.position} onChange={(event) => change("position", event.target.value)} min={0} max={1000} />
         </Field>
-        <Field label={t("component.objects_label")} help={t("component.objects_help")}>
+        <Field label={t("component.objects_label")} tip={t("component.objects_tip")}>
           <ObjectPicker
             value={values.members}
             onChange={(members) => change("members", members)}

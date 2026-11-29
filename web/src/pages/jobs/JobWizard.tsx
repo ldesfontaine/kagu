@@ -71,7 +71,7 @@ function stepsOf(t: Translate, form: ReturnType<typeof useForm<JobFormValues, Jo
       title: t("job.step_job"),
       render: () => (
         <>
-          <Field label={t("job.name_label")} htmlFor="job-name" help={t("job.name_help")}>
+          <Field label={t("job.name_label")} htmlFor="job-name" tip={t("job.name_tip")}>
             <Input
               id="job-name"
               type="text"
@@ -88,7 +88,7 @@ function stepsOf(t: Translate, form: ReturnType<typeof useForm<JobFormValues, Jo
             <Input id="job-interval" mono type="number" value={values.interval} onChange={(event) => change("interval", event.target.value)} min={1} max={10080} required />
           </Field>
           <SettingsFold hint={jobSettingsHint(t, values, machineName)}>
-            <Field label={t("job.machine_label")} htmlFor="job-machine" help={t("job.machine_help")}>
+            <Field label={t("job.machine_label")} htmlFor="job-machine" tip={t("job.machine_tip")}>
               <MachineSelect id="job-machine" machines={machines} value={values.machineID} onChange={(machineID) => change("machineID", machineID)} noneLabel={t("job.machine_none")} />
             </Field>
             <Field label={t("job.grace_label")} htmlFor="job-grace" help={t("job.grace_help")}>

@@ -49,12 +49,12 @@ export function IncidentModal() {
       <Field label={t("incident.kind_label")} htmlFor="incident-kind">
         <EnumSelect id="incident-kind" value={values.kind} values={incidentKinds} labelKey="incident.kind_" onChange={(kind) => change("kind", kind)} />
       </Field>
-      <Field label={t("incident.title_label")} htmlFor="incident-title" help={t("incident.title_help")}>
+      <Field label={t("incident.title_label")} htmlFor="incident-title" tip={t("incident.title_tip")}>
         <Input id="incident-title" type="text" value={values.title} onChange={(event) => change("title", event.target.value)} maxLength={120} autoComplete="off" autoFocus required />
       </Field>
       {values.kind === "incident" && (
         <div className="grid-2">
-          <Field label={t("incident.impact_label")} htmlFor="incident-impact" help={t("incident.impact_help")}>
+          <Field label={t("incident.impact_label")} htmlFor="incident-impact" tip={t("incident.impact_tip")}>
             <EnumSelect id="incident-impact" value={values.impact} values={incidentImpacts} labelKey="incident.impact_" onChange={(impact) => change("impact", impact)} />
           </Field>
           <Field label={t("incident.status_label")} htmlFor="incident-status">
@@ -75,7 +75,7 @@ export function IncidentModal() {
       <Field label={t("incident.message_label")} htmlFor="incident-message" help={t("incident.message_help")}>
         <Textarea id="incident-message" value={values.message} onChange={(event) => change("message", event.target.value)} maxLength={2000} rows={3} />
       </Field>
-      <Field label={t("incident.targets_label")} help={t("incident.targets_help")}>
+      <Field label={t("incident.targets_label")} tip={t("incident.targets_tip")}>
         <ObjectPicker
           value={values.targets}
           onChange={(targets) => change("targets", targets)}
