@@ -322,6 +322,17 @@ func RefuseServiceDeletion(plan deletion.Plan) error {
 	})
 }
 
+// RefuseProjectDeletion rend le refus de retirer un projet que le plan
+// retient, nil sinon : un service déployé le retient (R-C1-7, R-OBJ-11), un
+// service qui, non rangé, porterait le nom d'un autre de sa machine aussi
+// (R-C1-3). Le refus porte le plan, avec la liste.
+func RefuseProjectDeletion(plan deletion.Plan) error {
+	return deletion.Refuse(plan, map[deletion.Kind]error{
+		deletion.KindDeployedServices: ErrProjectHasManaged,
+		deletion.KindNameClashes:      ErrNameTaken,
+	})
+}
+
 // NewID tire un identifiant du serveur : le préfixe de l'objet, puis
 // 16 hexadécimaux. Jamais un identifiant Docker.
 func NewID(prefix string) (string, error) {

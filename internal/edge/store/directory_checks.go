@@ -22,6 +22,16 @@ func checkServiceWrite(ctx context.Context, tx *sql.Tx, service directory.Servic
 	if machines == 0 {
 		return machine.ErrUnknown
 	}
+	if err := checkPlacement(ctx, tx, service); err != nil {
+		return err
+	}
+	return checkMatchKeys(ctx, tx, service)
+}
+
+// checkPlacement juge où le service est rangé : l'environnement existe, un
+// service déployé n'est pas laissé nulle part (R-C1-2), son nom est libre là
+// où il entre (R-C1-3). Une déclaration et un déplacement le lisent.
+func checkPlacement(ctx context.Context, tx *sql.Tx, service directory.Service) error {
 	if err := checkEnvironmentExists(ctx, tx, service); err != nil {
 		return err
 	}
@@ -35,7 +45,7 @@ func checkServiceWrite(ctx context.Context, tx *sql.Tx, service directory.Servic
 	if taken {
 		return directory.ErrNameTaken
 	}
-	return checkMatchKeys(ctx, tx, service)
+	return nil
 }
 
 // isServiceNameTaken tient R-C1-3 : un nom par environnement et par machine

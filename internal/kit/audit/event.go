@@ -121,6 +121,8 @@ const (
 	ServiceCreate Action = "service.create"
 	ServiceUpdate Action = "service.update"
 	ServiceDelete Action = "service.delete"
+	// Le service rangé ailleurs, ou nulle part : rien ne bouge sur sa machine.
+	ServiceMove Action = "service.move"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -267,7 +269,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

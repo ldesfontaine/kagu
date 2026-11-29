@@ -40,6 +40,17 @@ func declarationEvent(action audit.Action, written Service, before ServiceDefini
 	return event
 }
 
+// moveEvent : le service, l'environnement qu'il quitte et celui où il entre,
+// vides pour « nulle part ».
+func moveEvent(before Service, environmentID string) audit.Event {
+	return audit.Event{
+		Action: audit.ServiceMove, ObjectID: before.ID, ObjectName: before.Name,
+		Details: audit.Details{
+			"machine_id": before.MachineID, "from_environment_id": before.EnvironmentID, "to_environment_id": environmentID,
+		},
+	}
+}
+
 func projectEvent(action audit.Action, written Project) audit.Event {
 	return audit.Event{
 		Action: action, ObjectID: written.ID, ObjectName: written.Name,

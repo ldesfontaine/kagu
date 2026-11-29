@@ -134,17 +134,19 @@ func TestRegister_RefusesATargetWithoutItsObject(t *testing.T) {
 }
 
 // Une demande nomme l'objet visé : une machine ou, depuis T05-11, un service,
-// toujours par {id}. Un autre objet attend le premier verbe à confirmer qui
-// le vise.
-func TestRegister_AVerbToConfirmTargetsAMachineOrAService(t *testing.T) {
-	service := confirmable()
-	service.Target = TargetService
-	if err := (&Registry{}).Register(service); err != nil {
-		t.Fatalf("service: %v", err)
+// et depuis T05-13 un projet (project.delete), toujours par {id}. Un autre
+// objet attend le premier verbe à confirmer qui le vise.
+func TestRegister_AVerbToConfirmTargetsAMachineAServiceOrAProject(t *testing.T) {
+	for _, target := range []Target{TargetService, TargetProject} {
+		named := confirmable()
+		named.Target = target
+		if err := (&Registry{}).Register(named); err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
 	}
 	cases := map[string]func(*Verb){
 		"an environment": func(v *Verb) { v.Target = TargetEnvironment },
-		"a project":      func(v *Verb) { v.Target = TargetProject },
+		"a suite":        func(v *Verb) { v.Target = TargetSuite },
 		"a service named by the body": func(v *Verb) {
 			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"service_id"}, TargetService, "service_id"
 		},
@@ -156,6 +158,40 @@ func TestRegister_AVerbToConfirmTargetsAMachineOrAService(t *testing.T) {
 		if err := (&Registry{}).Register(v); !errors.Is(err, ErrConfirmTarget) {
 			t.Errorf("%s: got %v, want ErrConfirmTarget", name, err)
 		}
+	}
+}
+
+// Into nomme une cible connue, qui a un objet : « none » n'est pas une
+// arrivée.
+func TestRegister_IntoIsATargetWithAnObject(t *testing.T) {
+	for _, into := range []Target{"galaxy", TargetNone} {
+		v := confirmable()
+		v.Target, v.Into = TargetService, into
+		if err := (&Registry{}).Register(v); !errors.Is(err, ErrTargetInvalid) {
+			t.Errorf("into %q: got %v, want ErrTargetInvalid", into, err)
+		}
+	}
+}
+
+// Le rangement de C1 : service.move et project.update s'inversent eux-mêmes,
+// project.create par project.delete, qui se confirme ; service.move range dans
+// un environnement, que la portée juge aussi.
+func TestDefault_TheDirectoryVerbsOfC1(t *testing.T) {
+	move, _ := Default.Lookup(MoveService)
+	if move.Level != 1 || move.Reverse != MoveService || move.Target != TargetService || move.Into != TargetEnvironment {
+		t.Errorf("service.move : %+v", move)
+	}
+	create, _ := Default.Lookup(CreateProject)
+	if create.Level != 1 || create.Reverse != DeleteProject || create.Target != TargetNone {
+		t.Errorf("project.create : %+v", create)
+	}
+	update, _ := Default.Lookup(UpdateProject)
+	if update.Level != 1 || update.Reverse != UpdateProject || update.Target != TargetProject {
+		t.Errorf("project.update : %+v", update)
+	}
+	remove, _ := Default.Lookup(DeleteProject)
+	if !remove.AsksConfirmation() || remove.Reverse != "" || remove.Target != TargetProject {
+		t.Errorf("project.delete : %+v", remove)
 	}
 }
 

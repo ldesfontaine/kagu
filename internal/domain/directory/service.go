@@ -39,8 +39,13 @@ type Store interface {
 	InsertProject(ctx context.Context, project Project) error
 	UpdateProject(ctx context.Context, project Project) error
 	GetProject(ctx context.Context, id string) (Project, error)
+	// DeleteProject relit le plan du projet et le retire dans la même
+	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error
 	ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
+	// MoveDeclaredService écrit le déplacement : refus lus avant d'écrire,
+	// comme pour une déclaration (environnement, R-C1-2, R-C1-3).
+	MoveDeclaredService(ctx context.Context, move Move) error
 	// ListIgnoredKeys rend les clés ignorées d'une machine, de toutes si
 	// machineID est vide, par machine, genre et valeur.
 	ListIgnoredKeys(ctx context.Context, machineID string) ([]IgnoredKey, error)

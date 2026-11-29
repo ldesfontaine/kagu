@@ -110,22 +110,14 @@ func TestAdmitReach_ATargetThatNoMachineCarriesIsRefusedToALimitedToken(t *testi
 	}
 }
 
-// projectCreate est project.create tel que son ticket l'inscrira : la cible
-// none, rien à nommer. Le verbe n'existe ici que le temps du test.
-var projectCreate = verb.Verb{
-	ID: "project.create", Route: "POST /api/directory/projects", Params: []string{}, Body: []string{"name", "title", "environment"},
-	Target: verb.TargetNone, Label: "l", Summary: "s", Reverse: "project.delete", Level: 1, Token: true, Audit: audit.ProjectCreate,
-}
-
 // R-A4-2 (ARB-12) : un verbe sans objet ne vise rien qu'une portée limitée
 // puisse contenir. Un jeton limité, aux machines comme aux seuls invités, est
 // refusé et rien n'est écrit ; un jeton sans limite agit.
 func TestR_A4_2_AVerbWithoutAnObjectIsRefusedToALimitedToken(t *testing.T) {
-	useRegistry(t, registryWith(t, verb.Default, projectCreate))
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	issue := func(name string, reach apitoken.Reach) string {
-		bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: []string{projectCreate.ID}, Reach: reach})
+		bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: []string{verb.CreateProject}, Reach: reach})
 		if err != nil {
 			t.Fatal(err)
 		}

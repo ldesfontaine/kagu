@@ -204,10 +204,15 @@ func TestReach_EveryRegisteredVerbHasACase(t *testing.T) {
 
 // Critère : pour chaque route d'action, un jeton limité à A agit sur A, est
 // refusé sur B en 403 out_of_scope, journalisé avec son acteur, la machine
-// visée et l'invité, et rien n'a été fait.
+// visée et l'invité, et rien n'a été fait. Un verbe qui vise ou range dans ce
+// qu'aucune machine ne porte est refusé à tout jeton limité
+// (TestAdmitReach_ATargetThatNoMachineCarriesIsRefusedToALimitedToken).
 func TestReach_EveryActionRouteIsJudgedOnItsMachine(t *testing.T) {
 	bench := newReachBench(t)
 	for _, offered := range verb.Default.OpenToTokens() {
+		if beyondMachineReach(offered) {
+			continue
+		}
 		t.Run(offered.ID, func(t *testing.T) {
 			bearer, token := bench.issueReachToken(t, "limité-"+offered.ID, []string{offered.ID}, apitoken.Reach{OnlyMachines: true, Machines: []string{reachA}})
 			// Un jeton par verbe : le plafond des jetons tiendrait moins de verbes.

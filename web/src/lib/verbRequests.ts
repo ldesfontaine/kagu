@@ -6,6 +6,10 @@ import { formatRemaining } from "./time";
 // diff, pas celle d'une machine.
 export const declareService = "service.declare";
 
+// Le verbe qui retire un projet : sa demande ouvre la confirmation avec le
+// plan du retrait.
+export const deleteProject = "project.delete";
+
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît
 // pas encore se montre par son identifiant : la demande reste lisible et
@@ -13,6 +17,9 @@ export const declareService = "service.declare";
 export function requestPhrase(t: Translate, request: VerbRequest): string {
   if (request.verb === "machine.delete") {
     return t(requestKeepsHistory(request) ? "verb_request.machine_archive" : "verb_request.machine_delete", request.object.name);
+  }
+  if (request.verb === deleteProject) {
+    return t("verb_request.project_delete", request.object.name);
   }
   if (request.verb === declareService) {
     return t(request.object.id === "" ? "verb_request.service_create" : "verb_request.service_declare", request.object.name);

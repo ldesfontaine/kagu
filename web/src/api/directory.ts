@@ -403,6 +403,45 @@ export async function fetchProjectDeletePlan(id: string): Promise<DeletionPlan> 
   return api.get<DeletionPlan>(`${projectPath(id)}/delete-plan`);
 }
 
+// Où ranger un service : un environnement qui existe (vide : nulle part), ou
+// un projet à créer avec son principal.
+export type MoveDestination = { environment_id: string } | { project_name: string };
+
+// Rien ne bouge sur la machine : seul le rangement change. Son choix d'après
+// la migration, s'il en avait un, est fait.
+export async function moveService(id: string, to: MoveDestination): Promise<DeclaredService> {
+  return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/move", { id }), to);
+}
+
+// Un projet où ranger un service qui en avait plusieurs, et son principal ;
+// environment_id vide : le projet n'existe pas, le choisir le crée.
+export interface PlacementOption {
+  project_name: string;
+  environment_id: string;
+}
+
+// Un service qui était dans plusieurs projets avant les environnements : ses
+// anciens projets, le projet proposé (le premier des options), s'il y est déjà
+// rangé (applied), et son nom d'avant s'il est entré sous « <nom>-2 ».
+export interface PlacementChoice {
+  service_id: string;
+  service_name: string;
+  machine_name: string;
+  former_name: string;
+  former_projects: string[];
+  proposed_project: string;
+  applied: boolean;
+  options: PlacementOption[];
+}
+
+export interface PlacementChoicesResponse {
+  choices: PlacementChoice[];
+}
+
+export function usePlacementChoices(): Resource<PlacementChoicesResponse> {
+  return useResource<PlacementChoicesResponse>(`${directoryPath}/placement-choices`);
+}
+
 // Ce que l'opérateur lit avant de déployer : où le service ira, ce qu'il y
 // aura, et où il en est.
 export interface DeployPlan {

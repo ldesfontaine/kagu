@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Link, Outlet } from "react-router";
 
-import { deleteProject, fetchProjectDeletePlan, useProjects, type Project } from "../api/directory";
+import { deleteProject, fetchProjectDeletePlan, moveService, usePlacementChoices, useProjects, type PlacementChoice, type Project } from "../api/directory";
+import { useAction } from "../hooks/useAction";
 import { useT, type Translate } from "../i18n/context";
-import { projectsSubtitle, publicAddressOf } from "../lib/projects";
+import { placementDestination, projectsSubtitle, publicAddressOf, validatePlacements } from "../lib/projects";
 import { publicPagePath } from "../lib/status";
 import { ActionButton } from "./ActionButton";
-import { Card, EmptyCard } from "./Card";
+import { Button } from "./Button";
+import { Card, CardBody, CardHeader, EmptyCard } from "./Card";
+import { Choice } from "./Choice";
 import { DeletePlanDialog } from "./DeletePlanDialog";
 import { Failure } from "./Failure";
 import { PageHead } from "./PageHead";
@@ -35,6 +38,7 @@ export function ProjectsTab() {
         }
       />
       <ServicesTabs />
+      <PlacementChoices />
       {projects.error && <Failure error={projects.error} />}
       {projects.data && all.length === 0 && <EmptyCard icon="archive" title={t("project.empty_title")} text={t("project.empty_text")} />}
       {projects.data && all.length > 0 && (
@@ -81,6 +85,75 @@ export function ProjectsTab() {
       {/* Les fenêtres de l'adresse : créer ou modifier un projet. */}
       <Outlet />
     </>
+  );
+}
+
+// Le bandeau d'après la mise à jour : les services qui étaient dans plusieurs
+// projets, chacun avec ses anciens projets et le proposé coché. « Valider »
+// range un service dans le projet coché, « Tout valider » les range tous ; le
+// bandeau part avec le dernier choix fait.
+function PlacementChoices() {
+  const t = useT();
+  const choices = usePlacementChoices();
+  const action = useAction();
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const all = choices.data?.choices ?? [];
+  if (all.length === 0) {
+    return null;
+  }
+  const validateAll = (
+    <Button small variant="primary" icon="check" disabled={action.busy} onClick={() => action.run(() => validatePlacements(all, picked, moveService), { topic: "directory" })}>
+      {t("placement.validate_all")}
+    </Button>
+  );
+  return (
+    <Card>
+      <CardHeader title={all.length === 1 ? t("placement.title_one") : t("placement.title", all.length)} aside={validateAll} />
+      <CardBody gap={8}>
+        <Failure error={action.error} />
+        {all.map((choice) => (
+          <PlacementRow
+            key={choice.service_id}
+            choice={choice}
+            picked={picked[choice.service_id] ?? choice.proposed_project}
+            onPick={(name) => setPicked({ ...picked, [choice.service_id]: name })}
+          />
+        ))}
+      </CardBody>
+    </Card>
+  );
+}
+
+function PlacementRow({ choice, picked, onPick }: { choice: PlacementChoice; picked: string; onPick: (name: string) => void }) {
+  const t = useT();
+  const action = useAction();
+  const option = choice.options.find((candidate) => candidate.project_name === picked) ?? choice.options[0];
+  return (
+    <div className="cluster">
+      <span className="stack gap-8">
+        <b>
+          {choice.service_name} <span className="secondary">· {choice.machine_name}</span>
+        </b>
+        <span className="secondary">{t("placement.former_projects", choice.former_projects.join(", "))}</span>
+        {choice.former_name !== "" && <span className="secondary">{t("placement.renamed", choice.service_name, choice.former_name)}</span>}
+        <Failure error={action.error} />
+      </span>
+      <Choice
+        label={t("placement.choose", choice.service_name)}
+        name={`placement-${choice.service_id}`}
+        choices={choice.options.map((candidate) => candidate.project_name)}
+        value={picked}
+        text={(name) => name}
+        onChange={onPick}
+      />
+      <Button
+        small
+        disabled={action.busy || option === undefined}
+        onClick={() => option !== undefined && action.run(() => moveService(choice.service_id, placementDestination(option)), { topic: "directory" })}
+      >
+        {t("placement.validate")}
+      </Button>
+    </div>
   );
 }
 

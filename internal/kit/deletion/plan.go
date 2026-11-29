@@ -18,6 +18,12 @@ const (
 	// La machine qui produit la sauvegarde d'un plan : retirée, le plan
 	// n'aurait plus de source.
 	KindBackupPlans Kind = "backup_plans"
+	// Les services déployés d'un projet : non rangés, ils perdraient leur
+	// chez-lui (R-C1-2).
+	KindDeployedServices Kind = "deployed_services"
+	// Les services d'un projet qui, non rangés, porteraient le nom d'un autre
+	// service de leur machine (R-C1-3).
+	KindNameClashes Kind = "name_clashes"
 
 	// Ce qui part avec l'objet, ou s'en détache : des lignes comptées.
 	KindAgents           Kind = "agents"
@@ -53,6 +59,7 @@ const (
 func Kinds() []Kind {
 	return []Kind{
 		KindDeclaredServices, KindProbes, KindHeartbeats, KindComponents, KindBackupDestinations, KindBackupPlans,
+		KindDeployedServices, KindNameClashes,
 		KindAgents, KindEnrollmentTokens, KindMachineSamples, KindMachineNetworks, KindMachineVolumes, KindContainers,
 		KindContainerEvents, KindImageChecks, KindSSHKeys, KindSystemdUnits, KindProxmoxHosts, KindProxmoxLinks, KindIgnoredKeys, KindSilences,
 		KindProbeResults, KindProbeDays, KindHeartbeatPings, KindHeartbeatRuns,

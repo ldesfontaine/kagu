@@ -60,6 +60,7 @@ export const writes = [
   "POST /api/directory/links/{id}/actions/restore",
   "POST /api/directory/services/{id}/actions/deploy",
   "POST /api/directory/services/{id}/actions/redeploy",
+  "POST /api/directory/services/{id}/actions/move",
   "PUT /api/directory/units/{id}/update-policy",
   "POST /api/directory/units/{id}/actions/upgrade",
   "POST /api/directory/projects",

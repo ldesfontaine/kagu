@@ -136,3 +136,22 @@ func durationPointer(millis sql.NullInt64) *time.Duration {
 	d := time.Duration(millis.Int64) * time.Millisecond
 	return &d
 }
+
+// pairs lit une requête de deux colonnes de texte en table : la première est
+// la clé, la seconde sa valeur.
+func (db *DB) pairs(ctx context.Context, what, query string) (map[string]string, error) {
+	rows, err := db.sql.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	defer rows.Close()
+	values := map[string]string{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, err
+		}
+		values[key] = value
+	}
+	return values, rows.Err()
+}

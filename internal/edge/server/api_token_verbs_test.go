@@ -267,11 +267,14 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 	}
 }
 
-// levelOneWrites sont les verbes de niveau 1 qui écrivent un objet au lieu
-// d'agir sur lui, chacun avec sa raison.
+// levelOneWrites sont les écritures de niveau 1 qui ne sont pas des POST
+// d'action, chacune avec sa raison : elles écrivent un objet au lieu d'agir
+// sur lui, n'écrivent que dans la base et se défont par un verbe.
 var levelOneWrites = map[string]string{
-	"link.declare": "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
-	"link.remove":  "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
+	"link.declare":   "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
+	"link.remove":    "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
+	"project.create": "un projet se crée comme un objet ; project.delete le retire",
+	"project.update": "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
 }
 
 // Seuls les POST d'action sont des verbes que le jeton exécute, hors les
@@ -282,7 +285,7 @@ var levelOneWrites = map[string]string{
 func TestVerbs_RegistryHoldsOnlyActionPostsOrVerbsToConfirm(t *testing.T) {
 	for _, v := range verb.Default.All() {
 		method, pattern, _ := strings.Cut(v.Route, " ")
-		if v.Bounded {
+		if v.Bounded || levelOneWrites[v.ID] != "" {
 			continue
 		}
 		if v.Level > 1 {

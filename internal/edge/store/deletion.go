@@ -103,11 +103,24 @@ func declaredServiceDeletionPlan(ctx context.Context, db planQuerier, id string)
 		})
 }
 
-// ProjectDeletionPlan : un projet ne retient rien. Il emporte sa page
-// publique, ses composants et leurs membres ; ses services restent, sans
-// environnement.
+// ProjectDeletionPlan : un projet est retenu par ses services déployés
+// (R-C1-7) et par ceux qui, non rangés, porteraient le nom d'un autre service
+// de leur machine (R-C1-3). Il emporte sa page publique, ses composants et
+// leurs membres ; ses services observés restent, non rangés.
 func (db *DB) ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan, error) {
-	return readPlan(ctx, db.sql, id, nil,
+	return projectDeletionPlan(ctx, db.sql, id)
+}
+
+func projectDeletionPlan(ctx context.Context, db planQuerier, id string) (deletion.Plan, error) {
+	plan, err := readPlan(ctx, db, id,
+		[]planQuery{
+			// Non rangé, un service ne porte le nom d'aucun autre de sa
+			// machine, rangé ou non.
+			{deletion.KindNameClashes, `SELECT DISTINCT s.id, s.name FROM declared_services s JOIN declared_services other
+				ON other.machine_id = s.machine_id AND other.name = s.name AND other.id != s.id
+				WHERE s.environment_id IN (SELECT id FROM environments WHERE project_id = ?)
+				ORDER BY s.name, s.id`},
+		},
 		[]planQuery{
 			{deletion.KindPublications, `SELECT COUNT(*) FROM projects WHERE id = ? AND slug IS NOT NULL`},
 			{deletion.KindComponents, `SELECT COUNT(*) FROM status_components WHERE project_id = ?`},
@@ -118,6 +131,19 @@ func (db *DB) ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan
 			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM declared_services
 				WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?)`},
 		})
+	if err != nil {
+		return deletion.Plan{}, err
+	}
+	// Le prédicat « déployé » est du code, pas une requête : il passe en tête,
+	// c'est le refus que l'opérateur lit d'abord.
+	deployed, err := deployedServicesOf(ctx, db, id)
+	if err != nil {
+		return deletion.Plan{}, err
+	}
+	var retained deletion.Plan
+	retained.Block(deletion.KindDeployedServices, deployed)
+	plan.Blockers = append(retained.Blockers, plan.Blockers...)
+	return plan, nil
 }
 
 // ProbeDeletionPlan : la sonde est retenue par une page publique qui
