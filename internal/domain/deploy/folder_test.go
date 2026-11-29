@@ -178,7 +178,10 @@ func TestLifeAfter_ReadsWhatTheRunSaidOfTheFolder(t *testing.T) {
 		{agentwire.KindDockerDeploy, action.StateRefused, agentwire.ReasonDockerMissing, "", false},
 		{agentwire.KindDockerDeploy, action.StateFailed, agentwire.ReasonDiskFull, "", false},
 		{agentwire.KindDockerDeploy, action.StateExpired, "", "", false},
+		// Un run fini d'un autre genre qui vise le service : action les passe
+		// tous (settleServiceLife), la vie ne bouge pas.
 		{agentwire.KindDockerRollback, action.StateSucceeded, "", "", false},
+		{agentwire.KindDockerRollback, action.StateRefused, agentwire.ReasonServiceDirMissing, "", false},
 	}
 	for _, c := range cases {
 		run := action.Run{ID: "run", Kind: c.kind, ServiceID: serviceID, State: c.state, Reason: c.reason}

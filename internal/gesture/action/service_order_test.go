@@ -84,11 +84,11 @@ func (l *lifeSpy) SettleServiceLife(_ context.Context, run action.Run) error {
 	return nil
 }
 
-// R-D1-1, ARB-18 : chaque déploiement fini de ce service, rapporté par
-// l'agent ou coupé par la boucle de fond, passe à celui qui tient sa vie ; un
-// ordre encore accepté, ou d'un autre genre, non. Ce qu'il en fait se juge
-// dans deploy (LifeAfter).
-func TestSettleServiceLife_HandsEveryFinishedDeploymentOver(t *testing.T) {
+// R-D1-1, ARB-18 : chaque run fini qui vise ce service, rapporté par l'agent
+// ou coupé par la boucle de fond, passe à celui qui tient sa vie, quel que
+// soit son genre ; un ordre encore accepté, ou qui ne vise aucun service,
+// non. Le genre et le résultat se jugent dans deploy (LifeAfter), seul.
+func TestSettleServiceLife_HandsEveryFinishedServiceRunOver(t *testing.T) {
 	b := newBenchReporting(t, "docker.deploy,docker.update")
 	lives := &lifeSpy{}
 	b.service.SetServiceLives(lives)
@@ -117,6 +117,8 @@ func TestSettleServiceLife_HandsEveryFinishedDeploymentOver(t *testing.T) {
 	answer(missing, agentwire.ActionRefused, agentwire.ReasonServiceDirMissing)
 	cut := send(agentwire.KindDockerUpdate)
 	answer(cut, agentwire.ActionAccepted, "")
+	rollback := send(agentwire.KindDockerRollback)
+	answer(rollback, agentwire.ActionSucceeded, "")
 	ping, err := b.service.Ping(ctx, machineID)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +131,7 @@ func TestSettleServiceLife_HandsEveryFinishedDeploymentOver(t *testing.T) {
 	want := []string{
 		succeeded.ID + " " + service.ID + " succeeded ",
 		missing.ID + " " + service.ID + " refused " + agentwire.ReasonServiceDirMissing,
+		rollback.ID + " " + service.ID + " succeeded ",
 		cut.ID + " " + service.ID + " failed " + action.ReasonTimeout,
 	}
 	if !slices.Equal(lives.settled, want) {
