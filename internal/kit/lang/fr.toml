@@ -4344,6 +4344,7 @@ nothing_to_import = "Le fichier de sommes ne liste aucun binaire de la version."
 folder_not_absolute = "Le dossier de la version se nomme par un chemin absolu."
 folder_unreadable = "Le dossier de la version, ou l'un de ses fichiers, manque ou n'est pas lisible du compte du service. Il doit être hors de /tmp : le service a son propre /tmp."
 signature_missing = "Signature absente : la version n'a pas de SHA256SUMS.minisig à côté de ses sommes. Une version que rien ne signe ne s'installe pas."
+no_space = "Le disque de l'état s'est rempli pendant l'import de la version : libérez de la place sous state_dir, puis importez-la de nouveau. Rien n'a été rangé."
 
 [step.enroll]
 system = "Système reconnu"

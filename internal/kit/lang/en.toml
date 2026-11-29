@@ -4344,6 +4344,7 @@ nothing_to_import = "The sums file lists no binary of the release."
 folder_not_absolute = "Name the release folder by an absolute path."
 folder_unreadable = "The release folder, or one of its files, is missing or not readable by the service account. It must be outside /tmp: the service has its own /tmp."
 signature_missing = "Signature missing: the release has no SHA256SUMS.minisig next to its sums. A release that nothing signs is not installed."
+no_space = "The state disk filled up while the release was imported: free some space under state_dir, then import it again. Nothing was stored."
 
 [step.enroll]
 system = "System recognised"

@@ -26,6 +26,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	refusals "github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
@@ -276,8 +278,10 @@ type fakeUpgradeServe struct {
 	imports    []string
 	silent     bool
 	writesCopy bool
-	// L'import est refusé, comme par un serve sans place.
+	// L'import est refusé, comme par un serve en panne.
 	refusesImport bool
+	// Le disque de l'état se remplit pendant l'import.
+	diskFullOnImport bool
 	// L'import retire la clé courante, comme celui d'une remède.
 	retiresKey bool
 }
@@ -324,6 +328,12 @@ func (s *fakeUpgradeServe) handler() http.Handler {
 		s.lock.Lock()
 		defer s.lock.Unlock()
 		s.imports = append(s.imports, request.Folder)
+		if s.diskFullOnImport {
+			key, _ := refusals.KeyOf(release.ErrNoSpace)
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": key})
+			return
+		}
 		if s.refusesImport {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "internal"})
@@ -879,6 +889,94 @@ func TestUpgrade_StopsAtFreeSpaceBeforePlacingTheVersion(t *testing.T) {
 		t.Fatalf("printed %q", printed)
 	}
 	b.nothingMoved()
+}
+
+// La place se compte avec le journal de la base et la version deux fois :
+// posée par root, importée par serve (E05-09).
+func TestUpgrade_NeededSpaceCountsTheJournalAndTheVersionTwice(t *testing.T) {
+	b := newUpgradeBench(t)
+	writeBenchFile(t, filepath.Join(b.stateDir, brand.DatabaseFile), strings.Repeat("d", 100))
+	writeBenchFile(t, filepath.Join(b.stateDir, brand.DatabaseFile+"-wal"), strings.Repeat("w", 30))
+	run := b.newRun(version.Number())
+	run.state.StateDir = b.stateDir
+	run.verified = b.readVerified(b.publish(b.private))
+	needed, err := run.neededSpace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 2*uint64(130) + 2*run.stagedSize(); needed != want {
+		t.Fatalf("needed %d, want %d", needed, want)
+	}
+}
+
+// Assez pour une version, pas pour deux : la montée s'arrête à « Place
+// libre », comme au disque presque plein d'E05-09.
+func TestUpgrade_StopsWhenThereIsRoomForTheVersionOnlyOnce(t *testing.T) {
+	b := newUpgradeBench(t)
+	folder := b.publish(b.private)
+	once := b.newRun(version.Number())
+	once.verified = b.readVerified(folder)
+	b.system.free = 2*uint64(len("the database")) + once.stagedSize()
+	var refused *refusal
+	if err := b.upgrade("--"+inUnitFlag, "--from", folder); !errors.As(err, &refused) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if printed := b.terminal.String(); !strings.Contains(printed, "✗ Place libre") {
+		t.Fatalf("printed %q", printed)
+	}
+	b.nothingMoved()
+}
+
+// Le disque de l'état se remplit pendant l'import : la montée le dit par la
+// place sous state_dir, jamais par la version, et rien n'a bougé (E05-09).
+func TestUpgrade_ADiskFullImportSaysSpaceNotVersion(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.serve.diskFullOnImport = true
+	var refused *refusal
+	if err := b.upgrade("--"+inUnitFlag, "--from", b.publish(b.private)); !errors.As(err, &refused) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	printed := b.terminal.String()
+	if !strings.Contains(printed, "✗ Place libre") || !strings.Contains(printed, "Mio libres sous "+b.stateDir) {
+		t.Fatalf("printed %q", printed)
+	}
+	catalogs, err := lang.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := catalogs.For(lang.Default)
+	for _, wrong := range []string{"[internal]", text.Get("upgrade.verify_todo")} {
+		if strings.Contains(printed+refused.Error(), wrong) {
+			t.Fatalf("says %q: %q / %q", wrong, printed, refused.Error())
+		}
+	}
+	if refused.Error() != text.Format("upgrade.space_todo", b.stateDir) {
+		t.Fatalf("todo %q", refused.Error())
+	}
+	if _, err := os.Stat(filepath.Join(b.paths.stagingDir, upgradeTarget)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("version left staged: %v", err)
+	}
+	if got := b.read(filepath.Join(b.stateDir, brand.DatabaseFile)); got != "the database" {
+		t.Fatalf("database %q", got)
+	}
+	if b.serve.copies != 0 || len(b.system.calls) != 0 {
+		t.Fatalf("went on: %d copies, %v", b.serve.copies, b.system.calls)
+	}
+}
+
+// readVerified lit la version de folder comme upgrade la lit.
+func (b *upgradeBench) readVerified(folder string) release.Verified {
+	b.t.Helper()
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer root.Close()
+	verified, err := release.ReadVerified(release.RootOpener(root), b.keys)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return verified
 }
 
 // serve refuse l'import : rien n'est laissé à côté de l'état.

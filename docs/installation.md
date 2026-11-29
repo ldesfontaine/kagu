@@ -1806,8 +1806,9 @@ sudo kagu upgrade --resume         # finit ou revient, après une coupure
   répond de même. Sans redirection, un `404` ou une redirection sans numéro :
   « ✗ Version trouvée aucune version publiée à <adresse> ». L'adresse ne
   décide que d'où vient la version, la signature reste le seul juge.
-- **La place** se vérifie avant de rien poser : sans elle, tout s'arrête à
-  « Place libre ». Une seconde `kagu upgrade` s'arrête sur le verrou de la
+- **La place** se vérifie avant de rien poser : deux fois la base (avec son
+  journal `-wal`) et deux fois la version. Sans elle, tout s'arrête à « Place
+  libre », qui dit aussi un disque rempli pendant l'import. Une seconde `kagu upgrade` s'arrête sur le verrou de la
   première.
 - **La base** est copiée par `serve` lui-même, sous son compte
   (`state_dir/upgrade/avant-<version>.db`, les trois dernières gardées) :
