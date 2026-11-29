@@ -6,13 +6,14 @@ import { Card, CardBody, CardHeader, Empty, KeyValue, Note } from "../components
 import { Loaded } from "../components/Loaded";
 import { PageHead } from "../components/PageHead";
 import { Pill } from "../components/Pill";
-import { PlanView } from "../components/PlanView";
+import { PlanView, PlanWarnings } from "../components/PlanView";
 import { useI18n } from "../i18n/context";
 import { actorText, failedObjectText, stateTone, summaryText, totalChanges, writtenText } from "../lib/manifest";
 import { formatClock } from "../lib/time";
 
-// Un passage du journal : ses faits, pourquoi il s'est arrêté s'il l'a été, et
-// le plan que l'opérateur avait confirmé, dans l'ordre d'écriture.
+// Un passage du journal : en tête, les signaux du plan que l'opérateur avait
+// confirmé (QA-28) ; ses faits, pourquoi il s'est arrêté s'il l'a été, et ce
+// plan, dans l'ordre d'écriture.
 export function ApplyDetail() {
   const { id = "" } = useParams();
   const apply = useApply(id);
@@ -34,6 +35,7 @@ function ApplyView({ apply }: { apply: Apply }) {
           </Button>
         }
       />
+      <PlanWarnings warnings={apply.warnings ?? []} />
       {apply.state === "failed" && (
         <Note tone="danger">
           {t("manifest.failed_at", apply.done + 1, total, failedObjectText(t, apply.error_object))} {t(apply.error)}

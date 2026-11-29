@@ -1,7 +1,8 @@
-import type { ManifestChange } from "../api/manifest";
+import type { ManifestChange, ManifestWarning } from "../api/manifest";
 import { useI18n } from "../i18n/context";
 import { carriesText, changeLabel, fieldText } from "../lib/manifest";
 import type { Tone } from "../lib/tone";
+import { Note } from "./Card";
 import { Pill } from "./Pill";
 import { List } from "./Table";
 import "./PlanView.scss";
@@ -49,5 +50,22 @@ export function PlanView({ changes, done }: { changes: ManifestChange[]; done?: 
         </div>
       ))}
     </List>
+  );
+}
+
+// Les signaux d'un plan (R-C1-11), en rouge, à lire avant ses changements :
+// une ligne par signal, l'objet puis la valeur, en texte brut.
+export function PlanWarnings({ warnings }: { warnings: ManifestWarning[] }) {
+  const { t } = useI18n();
+  if (warnings.length === 0) return null;
+  return (
+    <Note tone="danger">
+      <b>{t("manifest.warnings_title")}</b>
+      <ul className="plan-warnings">
+        {warnings.map((warning, index) => (
+          <li key={`${warning.key}-${warning.kind}-${warning.name}-${index}`}>{t(warning.key, changeLabel(t, warning), warning.value)}</li>
+        ))}
+      </ul>
+    </Note>
   );
 }

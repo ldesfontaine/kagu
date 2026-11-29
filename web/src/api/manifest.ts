@@ -34,7 +34,18 @@ export interface ManifestChange {
   carries: ManifestCarry[];
 }
 
-// Un passage du journal. Les changements ne sont que dans le détail.
+// Un signal du plan (R-C1-11) : sa clé (manifest.warn_*, texte à deux
+// arguments : l'objet, la valeur), l'objet qu'il touche, la valeur qui le
+// déclenche.
+export interface ManifestWarning {
+  key: string;
+  kind: ManifestKind;
+  name: string;
+  value: string;
+}
+
+// Un passage du journal. Les changements et leurs signaux ne sont que dans le
+// détail.
 export interface Apply {
   id: string;
   at: string;
@@ -50,6 +61,7 @@ export interface Apply {
   done: number;
   error: string;
   error_object: string;
+  warnings?: ManifestWarning[];
   changes?: ManifestChange[];
 }
 

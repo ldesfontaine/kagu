@@ -133,7 +133,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les pings bruts (forme, source, méthode, corps tronqué à 10 Kio, **en clair**) et les exécutions (début, fin, durée, code, issue dont « manquée » : un retard sans exécution) | Purgés : pings après 7 jours, exécutions après 90 jours |
 | Machine Kagu, `state_dir` | `kagu.db` | Les ressources mesurées par machine : le brut toutes les 10 s dans `machine_samples` (dont la taille de l'ARC ZFS, `zfs_cache`, vide sans ZFS), ses volumes dans `machine_disks`, les moyennes par heure et par jour dans `machine_rollups` (une ligne par machine, granularité `hour` ou `day` et seau) | Purgés : brut et volumes après 48 h, horaire après 90 jours, journalier après un an. La machine retirée emporte tout |
 | Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `environments` (le principal de chaque projet, `main = 1`), `declared_services` (son environnement dans `environment_id`, nul : non rangé), `service_units`, `service_provides`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`) ; `placement_choices`, ce que la migration `061` a rangé ou laisse à choisir. Aucun secret, aucune donnée lue sur une machine | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités et ses fournitures, supprimer un projet emporte ses environnements et laisse ses services observés non rangés ; refusé s'il a un service déployé (`project.has_managed_services`, 409) (`projects` → `environments` → `declared_services` en `restrict`, dans l'ordre du code) ; `placement_choices` vit une version ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
-| Machine Kagu, `state_dir` | `kagu.db` | Le journal des fichiers appliqués : la table `applies` (`id` en `apl_` et seize hexadécimaux, `at`, `finished_at`, `actor_kind` `cli` ou `operator`, `actor_name`, `file_hash`, `file_name`, `prune`, `plan_hash`, `state` `confirmed`, `applied` ou `failed`, les quatre compteurs, `done`, `error` et `error_object`, et `plan`, le JSON des changements dans l'ordre d'écriture). **Ni le fichier ni aucun secret** : le plan ne porte que des valeurs de l'annuaire, la cible d'une sonde y est masquée (`user:…@hôte`) et un jeton n'y est jamais ; une tâche créée y est notée `token_generated` sans le jeton. Pas de clé étrangère vers les objets touchés : le journal leur survit | Pas de purge : le journal est petit (une ligne par fichier appliqué) et c'est lui qui répond à « qui a changé ça ». Une ligne restée `confirmed` au démarrage est celle d'un arrêt brutal : `serve` la passe en `failed` (`manifest.interrupted`) |
+| Machine Kagu, `state_dir` | `kagu.db` | Le journal des fichiers appliqués : la table `applies` (`id` en `apl_` et seize hexadécimaux, `at`, `finished_at`, `actor_kind` `cli` ou `operator`, `actor_name`, `file_hash`, `file_name`, `prune`, `plan_hash`, `state` `confirmed`, `applied` ou `failed`, les quatre compteurs, `done`, `error` et `error_object`, et `plan`, le JSON `{"changes": […], "warnings": […]}` : les changements dans l'ordre d'écriture et les signaux du plan confirmé ; une ligne d'avant les signaux garde la liste seule des changements, toujours lue). **Ni le fichier ni aucun secret** : le plan ne porte que des valeurs de l'annuaire, la cible d'une sonde y est masquée (`user:…@hôte`) et un jeton n'y est jamais ; une tâche créée y est notée `token_generated` sans le jeton. Pas de clé étrangère vers les objets touchés : le journal leur survit | Pas de purge : le journal est petit (une ligne par fichier appliqué) et c'est lui qui répond à « qui a changé ça ». Une ligne restée `confirmed` au démarrage est celle d'un arrêt brutal : `serve` la passe en `failed` (`manifest.interrupted`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit. **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour |
 | Machine Kagu, `state_dir` | `kagu.db` | L'envoi du journal : la table `audit_deliveries`, une ligne par (événement, canal qui reçoit le journal) : `status` (`pending`, `delivered`, `failed`), `attempts`, `reason` et `code` du dernier essai, `next_attempt_at`. Réservée dans la transaction de l'événement. **Aucun contenu** : le message se refait de l'événement, relu à l'envoi (« Le journal d'audit › Envoi aux canaux ») | Part avec son événement (la purge à un an) et avec son canal (`ON DELETE CASCADE`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Les ordres envoyés aux agents : `action_runs` (identifiant, genre `action`, paramètres sans secret `params`, machine et agent en `set null` avec `machine_name` recopié, état, `refusal_reason`, `not_after`, rang `seq` unique par agent, `requested_by` recopié de l'acteur, `requested_by_label` son nom lisible (migration `049`), `requested_at`, `finished_at`) et leur sortie, `run_logs` (rang, instant, flux, ligne ; 64 lignes au plus par run), partie avec son run (`cascade`). Écrit **avant** que l'ordre ne parte (« Comment un ordre part et revient ») | Un run survit à sa machine et à son agent : c'est une trace. Purgé à 90 jours (`action.Retention`) avec sa sortie, par la boucle des ordres. La sortie est ce que l'agent a écrit : rien n'y est masqué |
@@ -4243,10 +4243,34 @@ que la base garde sans que le fichier le nomme.
   serveur tire, et le plan le dit sans le montrer. La cible d'une sonde est
   montrée sans son mot de passe.
 
-L'**empreinte du plan** (`plan_hash`) est le sha256 du JSON de `--prune` et des
+**Les signaux** (R-C1-11, W-M8). Avant le diff, le plan liste `warnings` :
+ce qu'un fichier venu d'un tiers change à ce que les machines exécutent ou
+exposent. Une ligne par signal, avec l'objet (genre et nom) et la valeur qui
+le déclenche, calculée par `BuildPlan` sur l'état qu'il a lu
+(`internal/view/manifest/plan_warnings.go`). Seul ce que l'application
+écrirait se signale :
+
+| Signal | Quand | Valeur |
+| --- | --- | --- |
+| `manifest.warn_new_registry` | Une unité créée ou modifiée tire d'un dépôt qu'aucun service de la base n'utilise, registre compris (`registry.Parse`, nom de `Familiar`) : jugé contre l'annuaire, jamais contre le fichier | Le dépôt |
+| `manifest.warn_address` | Une adresse posée ou changée sur le nom de l'interface (`public_url` de la configuration) ou sur le nom d'un autre service de l'état visé, quel que soit le chemin (R-ADR-8) | Le nom |
+| `manifest.warn_probe_private` | Une sonde créée, ou dont la cible change, vers le réseau local ou la boucle locale : `egress.Private` sur une adresse littérale, et `localhost` ; un autre nom n'est pas résolu au plan | `hôte:port`, jamais d'identifiant |
+| `manifest.warn_socle` | Un service du projet « socle » créé, modifié, supprimé, ou qui y entre ou en sort ; le socle se lit au nom du projet en base et à la place que le fichier donne | `socle` |
+
+Les signaux des commandes (`command`, `entrypoint`, `pre_deploy`,
+`first_start`, `health.test` : D1, D2), des fichiers qui citent un secret
+(`{{kagu:…}}` : D4) et de l'adresse hors du domaine de base (D5) naissent
+avec leurs champs (QA-27). D'ici là, le fichier refuse ces clés
+(`manifest.unknown_key`) : rien ne passe sans signal, et un test croise les
+champs que la lecture connaît avec les signaux nés.
+
+L'**empreinte du plan** (`plan_hash`) est le sha256 du JSON de `--prune`, des
 changements avec leurs valeurs d'avant, leurs conséquences et ce qu'une
-suppression emporte **de structure** (unités, liens de projet) ; l'historique
-(essais, jours, pings, exécutions) n'y est pas, il grossit pendant qu'on lit.
+suppression emporte **de structure** (unités, liens de projet), et des
+signaux : un plan dont les signaux ont changé (l'adresse de l'interface, un
+dépôt qui vient d'entrer dans l'annuaire) n'est pas celui que l'opérateur a
+confirmé. L'historique (essais, jours, pings, exécutions) n'y est pas, il
+grossit pendant qu'on lit.
 Toute modification faite dans l'interface entre le plan et l'application la
 change. Un fichier qui met des identifiants dans une cible est refusé
 (`probe.target_credentials`), comme dans l'interface. L'export masque toujours le mot de
@@ -4299,7 +4323,7 @@ aucune ligne (`422 manifest.nothing_to_apply`).
 
 | Route | Ce qu'elle fait |
 | --- | --- |
-| `POST /api/manifest/plan` | Juge le fichier (`file`, `file_name`, `prune`), rend le plan. Un fichier refusé reste un `200` avec `applicable: false` et ses `problems` ; un corps illisible est un `422 manifest.request_invalid` |
+| `POST /api/manifest/plan` | Juge le fichier (`file`, `file_name`, `prune`), rend le plan, ses `warnings` avant ses `changes`. Un fichier refusé reste un `200` avec `applicable: false` et ses `problems` ; un corps illisible est un `422 manifest.request_invalid` |
 | `POST /api/manifest/apply` | Écrit le fichier si `plan_hash` est celui d'aujourd'hui : `201` avec le passage et ses changements (`state` `applied` ou `failed`) ; `409 manifest.plan_changed` ou `manifest.busy` ; `422 manifest.not_applicable` (avec le plan) ou `manifest.nothing_to_apply` |
 | `GET /api/manifest/applies?limit=` | Le journal, du plus récent au plus ancien, sans les plans (40 par défaut, 200 au plus) |
 | `GET /api/manifest/applies/{id}` | Un passage avec son plan ; `404` sinon |
@@ -4316,7 +4340,10 @@ servies sur la socket, et chacune avec sa méthode.
 `kagu apply [-config] [-prune] [-yes] [-dry-run] <fichier>` :
 
 - montre le plan dans la langue de l'interface (genres, conséquences et refus
-  viennent des catalogues), puis demande `Appliquer ces changements ? [o/N]` ;
+  viennent des catalogues) : **les signaux d'abord**, sous « À lire avant les
+  changements », en rouge seulement si la sortie est un terminal (jamais de
+  séquence de couleur dans un tube ou un journal, sous `-yes`), puis le diff,
+  puis `Appliquer ces changements ? [o/N]` ;
 - **sans terminal et sans `-yes`, elle refuse** : rien ne s'applique jamais sans
   confirmation ; `-dry-run` montre le plan et s'arrête ;
 - si l'empreinte a changé entre la question et l'écriture (`409`), elle montre
@@ -4333,9 +4360,11 @@ servies sur la socket, et chacune avec sa méthode.
 
 Dans l'interface, le lien « Journal des fichiers » de l'onglet Annuaire mène à
 `/services/annuaire/journal` (date, acteur, fichier et empreinte courte, état,
-`+1 ~2 −0`) et chaque ligne au détail d'un passage (`…/journal/:id`) : ses faits,
-pourquoi il s'est arrêté, et son plan, avec ce qui est écrit. **L'interface
-n'applique pas de fichier** : le chemin est Git puis la commande.
+`+1 ~2 −0`) et chaque ligne au détail d'un passage (`…/journal/:id`) : en tête,
+en rouge, les signaux du plan confirmé (QA-28), puis ses faits, pourquoi il
+s'est arrêté, et son plan, avec ce qui est écrit. **L'interface n'applique pas
+de fichier** : le chemin est Git puis la commande, qui est la lecture avant
+confirmation.
 
 
 ## Comment le réseau des services se lit

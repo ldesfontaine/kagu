@@ -108,7 +108,7 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	return Current{
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
-		Deployed: deployed,
+		Deployed: deployed, InterfaceURL: m.interfaceURL,
 	}, nil
 }
 
@@ -273,7 +273,7 @@ func (m *Manifest) confirm(ctx context.Context, request Request, plan Plan, acto
 		FileHash: plan.FileHash, FileName: request.FileName, Prune: plan.Prune, PlanHash: plan.Hash,
 		State:   ApplyConfirmed,
 		Created: created, Updated: updated, Deleted: deleted, Unchanged: plan.Unchanged,
-		Changes: plan.Changes,
+		Changes: plan.Changes, Warnings: plan.Warnings,
 	}
 	if err := m.deps.Journal.InsertApply(ctx, record); err != nil {
 		return Apply{}, fmt.Errorf("record apply: %w", err)

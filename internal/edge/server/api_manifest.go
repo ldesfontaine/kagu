@@ -116,6 +116,15 @@ type problemJSON struct {
 	Value  string `json:"value"`
 }
 
+// warningJSON est un signal du plan (R-C1-11) : sa clé, l'objet qu'il
+// touche, la valeur qui le déclenche.
+type warningJSON struct {
+	Key   string `json:"key"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type planJSON struct {
 	Language   string          `json:"language"`
 	FileHash   string          `json:"file_hash"`
@@ -123,6 +132,7 @@ type planJSON struct {
 	PlanHash   string          `json:"plan_hash"`
 	Applicable bool            `json:"applicable"`
 	Summary    planSummaryJSON `json:"summary"`
+	Warnings   []warningJSON   `json:"warnings"`
 	Changes    []changeJSON    `json:"changes"`
 	Unmanaged  []refJSON       `json:"unmanaged"`
 	Problems   []problemJSON   `json:"problems"`
@@ -150,6 +160,7 @@ type applyJSON struct {
 	Done        int              `json:"done"`
 	Error       string           `json:"error"`
 	ErrorObject string           `json:"error_object"`
+	Warnings    []warningJSON    `json:"warnings,omitempty"`
 	Changes     []changeJSON     `json:"changes,omitempty"`
 }
 
@@ -186,6 +197,12 @@ func changesToJSON(changes []manifest.Change) []changeJSON {
 	return found
 }
 
+func warningsToJSON(warnings []manifest.Warning) []warningJSON {
+	return httpx.ConvertAll(warnings, func(warning manifest.Warning) warningJSON {
+		return warningJSON{Key: warning.Key, Kind: string(warning.Kind), Name: warning.Name, Value: warning.Value}
+	})
+}
+
 func (s *Server) planToJSON(ctx context.Context, plan manifest.Plan) (planJSON, error) {
 	code, err := s.language(ctx)
 	if err != nil {
@@ -198,6 +215,7 @@ func (s *Server) planToJSON(ctx context.Context, plan manifest.Plan) (planJSON, 
 		Summary: planSummaryJSON{
 			Create: created, Update: updated, Delete: deleted, Unchanged: plan.Unchanged, Unmanaged: len(plan.Unmanaged),
 		},
+		Warnings:  warningsToJSON(plan.Warnings),
 		Changes:   changesToJSON(plan.Changes),
 		Unmanaged: httpx.ConvertAll(plan.Unmanaged, func(ref manifest.Ref) refJSON { return refJSON{Kind: string(ref.Kind), ID: ref.ID, Name: ref.Name} }),
 		Problems:  make([]problemJSON, 0, len(plan.Problems)),
@@ -220,6 +238,7 @@ func applyToJSON(found manifest.Apply, withChanges bool) applyJSON {
 		FinishedAt: httpx.TimeOrNil(found.FinishedAt),
 	}
 	if withChanges {
+		response.Warnings = warningsToJSON(found.Warnings)
 		response.Changes = changesToJSON(found.Changes)
 	}
 	return response

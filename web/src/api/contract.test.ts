@@ -869,6 +869,7 @@ const apply = shape<Apply>("Apply", {
   done: value,
   error: value,
   error_object: value,
+  warnings: optional(shape("ManifestWarning", { key: value, kind: value, name: value, value: value })),
   changes: optional(manifestChange),
 });
 

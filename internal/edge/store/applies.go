@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
@@ -35,8 +36,23 @@ type storedCarry struct {
 	Count int    `json:"count"`
 }
 
-func encodeChanges(changes []manifest.Change) (string, error) {
-	stored := make([]storedChange, 0, len(changes))
+type storedWarning struct {
+	Key   string `json:"key"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// storedPlan est la colonne plan : les changements et leurs signaux. Une
+// ligne écrite avant les signaux garde la liste seule des changements, que
+// la lecture accepte toujours.
+type storedPlan struct {
+	Changes  []storedChange  `json:"changes"`
+	Warnings []storedWarning `json:"warnings"`
+}
+
+func encodePlan(changes []manifest.Change, warnings []manifest.Warning) (string, error) {
+	stored := storedPlan{Changes: make([]storedChange, 0, len(changes)), Warnings: make([]storedWarning, 0, len(warnings))}
 	for _, change := range changes {
 		item := storedChange{Action: string(change.Action), Kind: string(change.Kind), ID: change.ID, Name: change.Name}
 		for _, field := range change.Fields {
@@ -48,7 +64,10 @@ func encodeChanges(changes []manifest.Change) (string, error) {
 		for _, carry := range change.Carries {
 			item.Carries = append(item.Carries, storedCarry{What: carry.What, Count: carry.Count})
 		}
-		stored = append(stored, item)
+		stored.Changes = append(stored.Changes, item)
+	}
+	for _, warning := range warnings {
+		stored.Warnings = append(stored.Warnings, storedWarning{Key: warning.Key, Kind: string(warning.Kind), Name: warning.Name, Value: warning.Value})
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -57,13 +76,19 @@ func encodeChanges(changes []manifest.Change) (string, error) {
 	return string(encoded), nil
 }
 
-func decodeChanges(text string) ([]manifest.Change, error) {
-	var stored []storedChange
-	if err := json.Unmarshal([]byte(text), &stored); err != nil {
-		return nil, fmt.Errorf("decode apply plan: %w", err)
+func decodePlan(text string) ([]manifest.Change, []manifest.Warning, error) {
+	var stored storedPlan
+	var err error
+	if strings.HasPrefix(strings.TrimSpace(text), "[") {
+		err = json.Unmarshal([]byte(text), &stored.Changes)
+	} else {
+		err = json.Unmarshal([]byte(text), &stored)
 	}
-	changes := make([]manifest.Change, 0, len(stored))
-	for _, item := range stored {
+	if err != nil {
+		return nil, nil, fmt.Errorf("decode apply plan: %w", err)
+	}
+	changes := make([]manifest.Change, 0, len(stored.Changes))
+	for _, item := range stored.Changes {
 		change := manifest.Change{Action: manifest.Action(item.Action), Kind: manifest.Kind(item.Kind), ID: item.ID, Name: item.Name}
 		for _, field := range item.Fields {
 			change.Fields = append(change.Fields, manifest.FieldChange{Field: field.Field, Before: field.Before, After: field.After})
@@ -76,12 +101,16 @@ func decodeChanges(text string) ([]manifest.Change, error) {
 		}
 		changes = append(changes, change)
 	}
-	return changes, nil
+	warnings := make([]manifest.Warning, 0, len(stored.Warnings))
+	for _, item := range stored.Warnings {
+		warnings = append(warnings, manifest.Warning{Key: item.Key, Kind: manifest.Kind(item.Kind), Name: item.Name, Value: item.Value})
+	}
+	return changes, warnings, nil
 }
 
 // InsertApply ouvre la ligne d'un passage confirmé, avec son plan.
 func (db *DB) InsertApply(ctx context.Context, apply manifest.Apply) error {
-	plan, err := encodeChanges(apply.Changes)
+	plan, err := encodePlan(apply.Changes, apply.Warnings)
 	if err != nil {
 		return err
 	}
@@ -142,7 +171,7 @@ func (db *DB) GetApply(ctx context.Context, id string) (manifest.Apply, error) {
 	if err != nil {
 		return manifest.Apply{}, err
 	}
-	if apply.Changes, err = decodeChanges(plan); err != nil {
+	if apply.Changes, apply.Warnings, err = decodePlan(plan); err != nil {
 		return manifest.Apply{}, err
 	}
 	return apply, nil

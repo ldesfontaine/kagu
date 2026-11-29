@@ -62,7 +62,8 @@ type planView struct {
 		Unchanged int `json:"unchanged"`
 		Unmanaged int `json:"unmanaged"`
 	} `json:"summary"`
-	Changes  []changeView `json:"changes"`
+	Warnings []warningView `json:"warnings"`
+	Changes  []changeView  `json:"changes"`
 	Problems []struct {
 		Key    string `json:"key"`
 		Line   int    `json:"line"`
@@ -70,6 +71,14 @@ type planView struct {
 		Path   string `json:"path"`
 		Value  string `json:"value"`
 	} `json:"problems"`
+}
+
+// warningView est un signal du plan (R-C1-11), montré avant les changements.
+type warningView struct {
+	Key   string `json:"key"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type changeView struct {
@@ -110,7 +119,14 @@ type refusalView struct {
 }
 
 func runApply(args []string) error {
-	return applyCommand(args, os.Stdin, os.Stdout, stdinIsTerminal())
+	return applyCommand(args, os.Stdin, os.Stdout, stdinIsTerminal(), stdoutIsTerminal())
+}
+
+// stdoutIsTerminal dit si la sortie s'affiche : le rouge ne s'écrit que là,
+// jamais dans un tube ni dans un journal.
+func stdoutIsTerminal() bool {
+	info, err := os.Stdout.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // stdinIsTerminal dit si quelqu'un peut répondre à la question : un tube, un
@@ -126,8 +142,8 @@ func stdinIsTerminal() bool {
 
 // applyCommand juge un fichier, le montre, et l'applique si on le confirme.
 // Elle n'ouvre pas la base : tout passe par le serveur, qui écrit par les
-// gestes de l'interface.
-func applyCommand(args []string, in io.Reader, out io.Writer, interactive bool) error {
+// gestes de l'interface. colored dit que la sortie est un terminal.
+func applyCommand(args []string, in io.Reader, out io.Writer, interactive, colored bool) error {
 	flags := flag.NewFlagSet("apply", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, strings.ReplaceAll(applyUsage, "{command}", brand.Command)) }
@@ -160,7 +176,7 @@ func applyCommand(args []string, in io.Reader, out io.Writer, interactive bool) 
 	run := &applyRun{
 		client: newControlClient(cfg.StateDir), catalogs: catalogs, out: out, in: bufio.NewReader(in),
 		file: file, name: filepath.Base(flags.Arg(0)), prune: *prune, yes: *yes, dryRun: *dryRun, interactive: interactive,
-		actor: currentAccount(),
+		colored: colored, actor: currentAccount(),
 	}
 	return run.execute(context.Background())
 }
@@ -200,6 +216,7 @@ type applyRun struct {
 	yes         bool
 	dryRun      bool
 	interactive bool
+	colored     bool
 	actor       string
 }
 
@@ -415,9 +432,11 @@ func (r *applyRun) kindText(code, kind string) string {
 	return string(runes)
 }
 
-// show écrit le plan : chaque changement dans l'ordre où il s'écrira, puis le
-// compte de ce qui reste.
+// show écrit le plan : les signaux d'abord, puis chaque changement dans
+// l'ordre où il s'écrira, puis le compte de ce qui reste. La question vient
+// après.
 func (r *applyRun) show(plan planView) {
+	r.showWarnings(plan)
 	if len(plan.Changes) > 0 {
 		fmt.Fprintf(r.out, "Plan pour %s (%s)\n", r.name, printable(shortHash(plan.FileHash)))
 	}
@@ -431,6 +450,34 @@ func (r *applyRun) show(plan planView) {
 		footer += " · " + countedWord(code, plan.Summary.Unmanaged, "hors fichier, gardé", "hors fichier, gardés") + " (-prune pour les supprimer)"
 	}
 	fmt.Fprintln(r.out, footer)
+}
+
+// Le rouge d'un terminal, et son retour au texte ordinaire.
+const (
+	redOn  = "\x1b[31m"
+	redOff = "\x1b[0m"
+)
+
+// showWarnings écrit les signaux du plan (R-C1-11), en rouge dans un
+// terminal ; ailleurs, le « ! » de tête les marque seul.
+func (r *applyRun) showWarnings(plan planView) {
+	if len(plan.Warnings) == 0 {
+		return
+	}
+	catalog := r.catalogs.For(planLanguage(plan.Language))
+	r.writeWarning(catalog.Get("manifest.warnings_title"))
+	for _, warning := range plan.Warnings {
+		object := r.kindText(plan.Language, warning.Kind) + " " + printable(warning.Name)
+		r.writeWarning("  ! " + catalog.Format(catalogKey(warning.Key), object, printable(warning.Value)))
+	}
+	fmt.Fprintln(r.out)
+}
+
+func (r *applyRun) writeWarning(line string) {
+	if r.colored {
+		line = redOn + line + redOff
+	}
+	fmt.Fprintln(r.out, line)
 }
 
 func (r *applyRun) showChange(catalog lang.Catalog, code string, change changeView) {
