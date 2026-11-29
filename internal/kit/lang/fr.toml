@@ -60,11 +60,14 @@ choose = "Choisir…"
 search = "Rechercher"
 no_result = "Aucun résultat"
 
+[attention]
+title = "À traiter"
+empty = "Rien ne t'attend."
+kind_request_pending = "Demande d'un agent IA à confirmer"
+kind_machine_offline = "Machine qui ne répond pas"
+kind_alert_open = "Alerte ouverte"
+
 [overview]
-todo_title = "À configurer"
-todo_text = "Ces modules attendent un premier réglage."
-todo_hypervisor = "%s porte le rôle Proxmox : déclarez son hôte."
-todo_configure = "Configurer"
 agent_rolled_back = "Agent revenu en arrière"
 online = "%d en ligne"
 see_all = "Tout voir"

@@ -1,0 +1,157 @@
+package attention
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ldesfontaine/kagu/internal/domain/alert"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
+)
+
+// missingLabels rend les genres que le catalogue ne connaît pas.
+func missingLabels(catalog lang.Catalog, kinds []Kind) []Kind {
+	known := catalog.Keys()
+	var missing []Kind
+	for _, kind := range kinds {
+		if !slices.Contains(known, labelPrefix+string(kind)) {
+			missing = append(missing, kind)
+		}
+	}
+	return missing
+}
+
+// R-G1-11 : chaque genre déclaré a son libellé dans chaque langue, et un genre
+// sans libellé est refusé.
+func TestR_G1_11_AKindWithoutLabelIsRefused(t *testing.T) {
+	catalogs, err := lang.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(Kinds()) == 0 {
+		t.Fatal("no attention kind defined: the guard sees nothing")
+	}
+	for code, catalog := range catalogs {
+		if missing := missingLabels(catalog, Kinds()); len(missing) > 0 {
+			t.Errorf("%s.toml has no label for %v", code, missing)
+		}
+	}
+	missing := missingLabels(catalogs.For(lang.French), []Kind{KindAlertOpen, "nowhere"})
+	if !slices.Equal(missing, []Kind{"nowhere"}) {
+		t.Fatalf("missing %v, want the kind without a label", missing)
+	}
+}
+
+func TestDefine_RefusesAMalformedOrRepeatedKind(t *testing.T) {
+	for _, name := range []string{"", "Alert", "alert-open", "alert.open", string(KindAlertOpen)} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Define(%q) did not panic", name)
+				}
+			}()
+			Define(name)
+		}()
+	}
+}
+
+type fakeSources struct {
+	requests []verbrequest.Request
+	machines []machine.Status
+	alerts   []alert.Alert
+}
+
+func (f fakeSources) ListPending(context.Context) ([]verbrequest.Request, error) {
+	return f.requests, nil
+}
+
+func (f fakeSources) List(context.Context) ([]machine.Status, error) {
+	return f.machines, nil
+}
+
+type fakeAlerts []alert.Alert
+
+func (f fakeAlerts) List(_ context.Context, status alert.Status) ([]alert.Alert, error) {
+	if status != alert.StatusOpen {
+		return nil, nil
+	}
+	return f, nil
+}
+
+func listOf(t *testing.T, sources fakeSources) []Line {
+	t.Helper()
+	lines, err := List(context.Background(), Sources{Requests: sources, Machines: sources, Alerts: fakeAlerts(sources.alerts)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
+
+var testNow = time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+
+func activeAgent() machine.Agent {
+	return machine.Agent{ID: "agt_1", EnrolledAt: testNow.Add(-time.Hour)}
+}
+
+// QA-32 : une ligne par sujet. La machine hors ligne dont machine_lost est
+// ouverte n'a que sa ligne machine_offline ; les autres alertes restent.
+func TestList_AnOfflineMachineWithItsLostAlertIsOneLine(t *testing.T) {
+	offline := machine.Status{Machine: machine.Machine{ID: "m1", Name: "vps-paris-1", LastSeenAt: testNow.Add(-6 * time.Minute), Agent: activeAgent()}}
+	lines := listOf(t, fakeSources{
+		machines: []machine.Status{offline},
+		alerts: []alert.Alert{
+			{ID: 7, Kind: alert.KindMachineLost, Object: alert.Object{Kind: alert.ObjectMachine, ID: "m1", Name: "vps-paris-1"}, OpenedAt: testNow},
+			{ID: 8, Kind: alert.KindDiskFull, Object: alert.Object{Kind: alert.ObjectVolume, ID: "m1:/", Name: "/"}, OpenedAt: testNow},
+		},
+	})
+	if len(lines) != 2 || lines[0].Kind != KindMachineOffline || lines[1].Kind != KindAlertOpen || lines[1].Screen != "/alertes/alerte/8" {
+		t.Fatalf("lines %+v", lines)
+	}
+	if lines[0].Since != offline.LastSeenAt || lines[0].Screen != "/machines/m1" {
+		t.Fatalf("machine line %+v", lines[0])
+	}
+}
+
+// Ni une machine en ligne, ni une sans agent, ni une à l'agent révoqué : seule
+// une machine attendue ne répond pas.
+func TestList_OnlyAnAwaitedMachineIsOffline(t *testing.T) {
+	revoked := activeAgent()
+	revoked.RevokedAt = testNow
+	never := machine.Status{Machine: machine.Machine{ID: "m4", Name: "neuve", Agent: activeAgent()}}
+	lines := listOf(t, fakeSources{machines: []machine.Status{
+		{Machine: machine.Machine{ID: "m1", Name: "en-ligne", Agent: activeAgent()}, Online: true},
+		{Machine: machine.Machine{ID: "m2", Name: "sans-agent"}},
+		{Machine: machine.Machine{ID: "m3", Name: "archivee", Agent: revoked}},
+		never,
+	}})
+	if len(lines) != 1 || lines[0].Object.ID != "m4" || lines[0].Since != never.Agent.EnrolledAt {
+		t.Fatalf("lines %+v", lines)
+	}
+}
+
+// Les genres viennent dans l'ordre de Kinds, chacun dans l'ordre de son
+// composant.
+func TestList_KeepsTheKindOrderAndEachSourceOrder(t *testing.T) {
+	lines := listOf(t, fakeSources{
+		requests: []verbrequest.Request{
+			{ID: "vrq_1", ObjectName: "vps-paris-1", CreatedAt: testNow.Add(-2 * time.Minute)},
+			{ID: "vrq_2", ObjectName: "vps-lyon-2", CreatedAt: testNow.Add(-time.Minute)},
+		},
+		machines: []machine.Status{{Machine: machine.Machine{ID: "m1", Name: "vps-paris-1", LastSeenAt: testNow, Agent: activeAgent()}}},
+		alerts:   []alert.Alert{{ID: 3, Kind: alert.KindProbePasswordRemoved, Object: alert.Object{Kind: alert.ObjectProbe, ID: "p1", Name: "base"}, OpenedAt: testNow}},
+	})
+	var got []string
+	for _, line := range lines {
+		got = append(got, string(line.Kind)+":"+line.Object.ID)
+	}
+	want := []string{"request_pending:vrq_1", "request_pending:vrq_2", "machine_offline:m1", "alert_open:p1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if lines[0].Object.Type != ObjectVerbRequest || lines[0].Screen != "/" || lines[3].Object.Type != string(alert.ObjectProbe) {
+		t.Fatalf("lines %+v", lines)
+	}
+}

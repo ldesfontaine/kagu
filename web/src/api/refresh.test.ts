@@ -15,6 +15,10 @@ describe("topicsOf", () => {
     expect(topicsOf("/api/firewalls/fw1/flows")).toEqual(["firewalls"]);
   });
 
+  it("relit la liste « à traiter » quand une demande, une machine ou une alerte change", () => {
+    expect(topicsOf("/api/attention")).toEqual(["verb_requests", "machines", "alerts"]);
+  });
+
   it("sends the declared directory to its own topic, though its path says services", () => {
     expect(topicsOf("/api/directory/services")).toEqual(["directory"]);
     expect(topicsOf("/api/directory/services/svc_1")).toEqual(["directory"]);

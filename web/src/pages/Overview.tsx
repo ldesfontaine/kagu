@@ -2,21 +2,22 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useAlerts, type AlertsResponse } from "../api/alerts";
+import { useAttention } from "../api/attention";
 import { useBackupOverview } from "../api/backups";
 import { useCounts, type Counts } from "../api/counts";
 import { useMachines } from "../api/machines";
 import { useCurrentResources } from "../api/resources";
 import { ActionButton } from "../components/ActionButton";
-import { EmptyCard, Stat } from "../components/Card";
+import { Card, CardBody, CardHeader, EmptyCard, EmptyLine, Stat } from "../components/Card";
 import { Failure } from "../components/Failure";
 import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
 import { NetworkMap } from "../components/netmap/NetworkMap";
 import { PageHead } from "../components/PageHead";
-import { TodoCard } from "../components/TodoCard";
 import { VerbRequestsCard } from "../components/VerbRequestsCard";
 import { MachineKind } from "../components/MachineKind";
 import { MachineStatePill, Pill } from "../components/Pill";
 import { MachineMeters } from "../components/Resources";
+import { List, RowText, RowWhen } from "../components/Table";
 import { useNow } from "../hooks/useNow";
 import { useCertificateThresholds, useT, useThresholds } from "../i18n/context";
 import { describeAlert, mostUrgentAlert } from "../lib/alerts";
@@ -24,12 +25,11 @@ import { certificateTone, daysUntil } from "../lib/certificates";
 import { liveMachines, machineSeen, machinesSubtitle } from "../lib/machines";
 import { verdictOf } from "../lib/backupOverview";
 import { counted } from "../lib/counted";
-import { modulesToConfigure } from "../lib/modules";
+import { ago } from "../lib/time";
 import "./Overview.scss";
 
 // La tuile des sauvegardes : combien de sources ont une copie à jour, et ce qui
-// demande un geste. Elle mène à la page ; sans source, elle n'est pas là (la
-// carte « À configurer » invite à commencer).
+// demande un geste. Elle mène à la page ; sans source, elle n'est pas là.
 function BackupsTile() {
   const t = useT();
   const overview = useBackupOverview();
@@ -59,6 +59,37 @@ function BackupsTile() {
         )
       }
     />
+  );
+}
+
+// La carte « À traiter » : la liste du serveur, telle quelle (R-G1-11). Elle
+// n'en trie, n'en filtre ni n'en complète aucune ligne : c'est la même qu'un
+// agent IA lit. Chaque ligne mène à l'écran du geste ; vide, elle le dit.
+function AttentionCard() {
+  const t = useT();
+  const now = useNow();
+  const attention = useAttention();
+  const lines = attention.data?.lines;
+  return (
+    <Card>
+      <CardHeader title={t("attention.title")} />
+      <Failure error={attention.error} />
+      {lines !== undefined && lines.length === 0 && (
+        <CardBody>
+          <EmptyLine text={t("attention.empty")} />
+        </CardBody>
+      )}
+      {lines !== undefined && lines.length > 0 && (
+        <List>
+          {lines.map((line) => (
+            <div className="row" key={`${line.kind}:${line.object.type}:${line.object.id}:${line.screen}`}>
+              <RowText title={<Link to={line.screen}>{t(`attention.kind_${line.kind}`)}</Link>}>{line.object.name}</RowText>
+              <RowWhen>{ago(t, line.since, now)}</RowWhen>
+            </div>
+          ))}
+        </List>
+      )}
+    </Card>
   );
 }
 
@@ -170,7 +201,7 @@ export function Overview() {
       {machines.error && <Failure error={machines.error} />}
       <JoinNeedsDomain join={machines.data?.join} />
       <VerbRequestsCard />
-      <TodoCard todos={modulesToConfigure(counts.data, list)} />
+      <AttentionCard />
       {machines.data && list.length === 0 && (
         <EmptyCard icon="server" title={t("overview.empty_title")} text={t("overview.empty_text")} />
       )}

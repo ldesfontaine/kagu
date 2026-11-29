@@ -203,7 +203,6 @@ const absentFromShowcase: string[] = [
   "components/TabNav.tsx : TabNav",
   "components/Table.tsx : Subject",
   "components/ThresholdForm.tsx : ThresholdForm",
-  "components/TodoCard.tsx : TodoCard",
   "components/UpdateCard.tsx : UpdateCard",
   "components/UptimeBar.tsx : UptimeBar",
   "components/VerbRequestsCard.tsx : VerbRequestsCard",
