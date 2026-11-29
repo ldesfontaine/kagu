@@ -10,7 +10,7 @@
 }
 
 .boot-error {
-  padding: 28px 32px;
+  padding: calc(var(--space-6) + var(--space-1)) var(--space-8);
   color: var(--danger);
 }
 
@@ -28,7 +28,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 16px 12px;
+  padding: var(--space-4) var(--space-3);
   border-right: 1px solid var(--line);
   background: var(--bg);
 }
@@ -38,10 +38,10 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 0.22em;
+  gap: var(--space-1);
   height: 36px;
   padding: 0 var(--space-2);
-  font-size: 15px;
+  font-size: var(--fs-dialog-title);
   color: var(--ink);
 
   .mark {
@@ -56,12 +56,12 @@
 
 // La marque se détache du menu : 24 px, un cran de la grille d'espacement.
 .side > .brand {
-  margin-bottom: 24px;
+  margin-bottom: var(--space-6);
 }
 
 // Le mot-symbole s'écrit tout en minuscules, d'un seul poids.
 .wordmark {
-  font-size: 15px;
+  font-size: var(--fs-dialog-title);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -70,16 +70,16 @@
 }
 
 .side-label {
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
-  padding: 18px 10px 6px;
+  padding: var(--space-5) var(--space-3) var(--space-2);
 }
 
 .section-label {
-  padding: 0 0 12px;
+  padding: 0 0 var(--space-3);
 }
 
 .inline-label {
@@ -89,16 +89,16 @@
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   height: 34px;
-  padding: 0 10px;
-  border-radius: 8px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
   color: var(--ink-2);
   font-weight: 500;
   border: 1px solid transparent;
@@ -128,7 +128,7 @@
   .count {
     margin-left: auto;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
 
     &.hot {
@@ -140,23 +140,23 @@
 
 .side-foot {
   margin-top: auto;
-  padding-top: 16px;
+  padding-top: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .switches {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .theme {
   flex: 1;
   display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 8px;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   margin: 0;
 
@@ -164,7 +164,7 @@
     flex: 1;
     height: 26px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--muted);
     display: grid;
@@ -186,7 +186,7 @@
 }
 
 .lang button {
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -195,9 +195,9 @@
 .account {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--line);
   background: var(--surface);
   color: inherit;
@@ -211,11 +211,11 @@
 
     b {
       font-weight: 600;
-      font-size: 13px;
+      font-size: var(--fs-body);
     }
 
     span {
-      font-size: 11px;
+      font-size: var(--fs-label);
       color: var(--muted);
     }
   }
@@ -229,14 +229,14 @@
 .avatar {
   width: 28px;
   height: 28px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   flex: none;
   background: var(--accent-wash);
   color: var(--accent);
   display: grid;
   place-items: center;
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 .main {
@@ -247,40 +247,40 @@
 }
 
 .content {
-  padding: 28px 32px;
+  padding: calc(var(--space-6) + var(--space-1)) var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--space-6);
 }
 
 .page-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 h1 {
-  font-size: 22px;
+  font-size: var(--fs-page-title);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
 .type-h1 {
-  font-size: 22px;
+  font-size: var(--fs-page-title);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
 .sub {
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
 }
 
@@ -292,9 +292,9 @@ h1 {
 .menu-button {
   width: 44px;
   height: 44px;
-  margin-right: -6px;
+  margin-right: calc(-1 * var(--space-2));
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink);
   display: grid;
@@ -314,7 +314,7 @@ h1 {
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: var(--z-menu);
   background: var(--scrim);
 }
 
@@ -328,12 +328,12 @@ h1 {
   .topbar {
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: var(--z-sticky);
     display: flex;
     align-items: center;
     justify-content: space-between;
     height: 56px;
-    padding: 0 16px 0 8px;
+    padding: 0 var(--space-4) 0 var(--space-2);
     border-bottom: 1px solid var(--line);
     background: var(--bg);
   }
@@ -343,7 +343,7 @@ h1 {
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 30;
+    z-index: var(--z-drawer);
     width: min(280px, 85vw);
     height: auto;
     border-right: 1px solid var(--line);
@@ -373,7 +373,7 @@ h1 {
   }
 
   .content {
-    padding: 20px 16px;
+    padding: var(--space-5) var(--space-4);
   }
 
   .page-head {

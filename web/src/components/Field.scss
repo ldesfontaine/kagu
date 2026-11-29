@@ -1,28 +1,28 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
 
   label,
   .field-label {
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     font-weight: 500;
     color: var(--ink-2);
   }
 }
 
 .field-help {
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   color: var(--muted);
 }
 
 .input {
   height: 36px;
-  padding: 0 12px;
-  border-radius: 8px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
   width: 100%;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-control);
   background: var(--surface);
   color: var(--ink);
 
@@ -38,14 +38,14 @@
 
   &.mono {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--fs-secondary);
   }
 }
 
 // Après .input, qu'elle prolonge : même spécificité, l'ordre décide.
 .textarea {
   height: auto;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   resize: vertical;
   line-height: 1.45;
   font-family: inherit;
@@ -53,10 +53,10 @@
 
 .seg {
   display: inline-flex;
-  padding: 3px;
-  border-radius: 8px;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
   background: var(--surface-2);
-  gap: 2px;
+  gap: var(--space-0-5);
 
   label {
     position: relative;
@@ -84,14 +84,14 @@
 
   span {
     height: 28px;
-    padding: 0 12px;
-    border-radius: 6px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     font-weight: 500;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-secondary);
   }
 }
 
@@ -100,7 +100,7 @@
   height: auto;
   padding: 0;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-label);
   font-weight: 500;
   color: var(--muted);
 }
@@ -111,7 +111,7 @@
   height: 20px;
   margin: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--line-strong);
   position: relative;
   cursor: pointer;
@@ -124,7 +124,7 @@
     left: 2px;
     width: 16px;
     height: 16px;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--surface);
     box-shadow: var(--shadow-1);
     transition: left 0.15s ease;
@@ -143,16 +143,16 @@
 .checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 
   label {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     height: 30px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--line-control);
+    border-radius: var(--radius-sm);
     background: var(--surface);
     cursor: pointer;
     font-weight: 500;
@@ -177,13 +177,13 @@
     position: absolute;
     left: 0;
     bottom: calc(100% + 8px);
-    z-index: 10;
+    z-index: var(--z-sticky);
     background: var(--ink);
     color: var(--bg);
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     font-weight: 400;
-    padding: 6px 9px;
-    border-radius: 7px;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
     box-shadow: var(--shadow-2);
     white-space: nowrap;
   }
@@ -194,7 +194,7 @@
     position: absolute;
     left: 14px;
     bottom: calc(100% + 4px);
-    z-index: 11;
+    z-index: calc(var(--z-sticky) + 1);
     width: 8px;
     height: 8px;
     background: var(--ink);
@@ -206,9 +206,9 @@
 .token-box {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--line);
   background: var(--surface-2);
 
@@ -241,7 +241,7 @@
   display: inline-flex;
   max-width: 100%;
   gap: var(--space-2);
-  padding: 4px 6px 4px 10px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   vertical-align: middle;
 
   code {
@@ -256,7 +256,7 @@
 .copy-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -268,8 +268,8 @@
 
 .snippet {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--ink);

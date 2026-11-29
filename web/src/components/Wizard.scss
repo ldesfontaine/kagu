@@ -1,7 +1,7 @@
 .wizard {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 // La barre d'étapes : une pastille numérotée et le nom, reliées par un
@@ -13,13 +13,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .wizard-step {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 
   & + &::before {
@@ -34,12 +34,12 @@
 .wizard-jump {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   height: 30px;
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -64,12 +64,12 @@ button.wizard-jump {
   flex: none;
   width: 22px;
   height: 22px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--line-strong);
   display: grid;
   place-items: center;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-label);
 
   .icon {
     width: 12px;
@@ -134,8 +134,8 @@ button.wizard-jump {
 .wizard-summary-step {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px 0;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
   border-bottom: 1px solid var(--line);
 
   &:first-child {
@@ -147,7 +147,7 @@ button.wizard-jump {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 @media (max-width: 860px) {
@@ -164,5 +164,5 @@ button.wizard-jump {
 .wizard-modal {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }

@@ -813,7 +813,6 @@ title = "Buttons"
 primary = "Primary"
 secondary = "Secondary"
 ghost = "Ghost"
-accent = "Accent, rare"
 small = "Small"
 disabled = "Disabled"
 

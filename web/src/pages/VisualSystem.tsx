@@ -245,7 +245,6 @@ export function VisualSystem() {
               <Button variant="danger" icon="x">
                 {t("action.delete")}
               </Button>
-              <Button variant="accent">{t("visual.buttons.accent")}</Button>
               <Button small>{t("visual.buttons.small")}</Button>
               <Button icon="more" aria-label={t("action.more")} />
               <Button variant="primary" disabled>

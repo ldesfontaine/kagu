@@ -1,13 +1,13 @@
 .btn {
   height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -62,21 +62,11 @@
   }
 }
 
-.btn-accent {
-  background: var(--accent);
-  color: var(--accent-ink);
-
-  &:hover:not(:disabled) {
-    color: var(--accent-ink);
-    opacity: 0.92;
-  }
-}
-
 .btn-sm {
   height: 30px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-radius: 7px;
+  padding: 0 var(--space-3);
+  font-size: var(--fs-secondary);
+  border-radius: var(--radius-sm);
 }
 
 .btn-icon {
@@ -98,7 +88,7 @@
 
   .btn-sm {
     height: 40px;
-    padding: 0 12px;
+    padding: 0 var(--space-3);
   }
 
   .btn-icon {

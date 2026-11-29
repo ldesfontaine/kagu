@@ -1,19 +1,19 @@
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
 .card-h {
-  padding: 14px 20px;
+  padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 
   a.card-s {
     color: var(--accent);
@@ -21,22 +21,22 @@
 }
 
 .card-t {
-  font-size: 14px;
+  font-size: var(--fs-card-title);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .card-s {
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   color: var(--muted);
   font-weight: 400;
 }
 
 .card-b {
-  padding: 20px;
+  padding: var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .form-card {
@@ -47,7 +47,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 
   .k {
     color: var(--muted);
@@ -64,18 +64,18 @@
 }
 
 .stat {
-  gap: 10px;
+  gap: var(--space-3);
 
   .label {
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     color: var(--muted);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .foot {
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     color: var(--muted);
 
     b {
@@ -110,13 +110,13 @@
     "value label"
     "value foot";
   align-items: center;
-  column-gap: 12px;
+  column-gap: var(--space-3);
   row-gap: 0;
-  padding: 12px 16px;
+  padding: var(--space-3) var(--space-4);
 
   .stat-value {
     grid-area: value;
-    font-size: 20px;
+    font-size: var(--fs-stat-compact);
   }
 
   .label {
@@ -143,21 +143,21 @@
   grid-template-areas:
     "value label"
     "foot foot";
-  row-gap: 2px;
+  row-gap: var(--space-0-5);
 }
 
 .stat-value {
-  font-size: 26px;
+  font-size: var(--fs-stat);
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.1;
 
   small {
-    font-size: 14px;
+    font-size: var(--fs-card-title);
     font-weight: 500;
     color: var(--muted);
     letter-spacing: 0;
-    margin-left: 4px;
+    margin-left: var(--space-1);
   }
 }
 
@@ -192,12 +192,12 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 8px;
-  padding: 48px 24px;
+  gap: var(--space-2);
+  padding: var(--space-12) var(--space-6);
 
   h2,
   h3 {
-    font-size: 14px;
+    font-size: var(--fs-card-title);
     font-weight: 600;
   }
 
@@ -207,7 +207,7 @@
   }
 
   .btn {
-    margin-top: 8px;
+    margin-top: var(--space-2);
   }
 }
 
@@ -218,8 +218,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  padding: 14px 20px;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4) var(--space-5);
 
   p {
     color: var(--muted);
@@ -229,8 +229,8 @@
 .empty-icon {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
-  margin-bottom: 4px;
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-1);
   background: var(--surface-2);
   color: var(--ink-2);
   display: grid;
@@ -243,14 +243,14 @@
 }
 
 .note {
-  padding: 12px 14px;
-  border-radius: 10px;
-  font-size: 13px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: var(--fs-body);
 }
 
 // Le geste d'une note (« Ré-enrôler avec ce droit ») se pose sous son texte.
 .note > p + .btn {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .note-neutral {
@@ -277,7 +277,7 @@
 .card-foot {
   display: flex;
   justify-content: center;
-  padding: 8px 20px;
+  padding: var(--space-2) var(--space-5);
   border-top: 1px solid var(--line);
 }
 
@@ -287,7 +287,7 @@ a.stat-link {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
 
   &,
   &:hover {
@@ -306,8 +306,8 @@ a.stat-link {
 // Un exemple qui ne se copie pas : la même boîte qu'une ligne à copier, sans bouton.
 .public-url-example {
   display: block;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
   border: 1px dashed var(--line-strong);
   background: var(--surface-2);
   color: var(--ink);
