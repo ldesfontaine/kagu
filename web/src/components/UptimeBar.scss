@@ -1,7 +1,9 @@
+@use "../styles/breakpoints" as bp;
+
 // Un segment par jour, serrés ; la barre se rétrécit avec sa colonne.
 .ubar {
   display: flex;
-  gap: 2px;
+  gap: var(--space-0-5);
   align-items: stretch;
   min-width: 120px;
   height: 22px;
@@ -10,7 +12,7 @@
 .ubar-seg {
   flex: 1 1 0;
   min-width: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   background: var(--line);
 }
 
@@ -32,13 +34,13 @@
 
 // Sur téléphone, quatre-vingt-dix jours tiennent dans la carte : les
 // segments se serrent plutôt que de pousser aujourd'hui hors cadre.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .ubar:not(.ubar-runs) {
-    gap: 1px;
+    gap: var(--space-0-5);
 
     .ubar-seg {
       min-width: 1px;
-      border-radius: 1px;
+      border-radius: var(--radius-xs);
     }
   }
 }
@@ -46,7 +48,7 @@
 // La barre et son pourcentage, sur une ligne, dans une cellule de tableau.
 .ubar-cell {
   display: flex;
-  gap: 10px;
+  gap: var(--space-3);
   align-items: center;
   min-width: 200px;
 }

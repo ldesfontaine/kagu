@@ -1,10 +1,12 @@
+@use "../styles/breakpoints" as bp;
+
 // La fiche d'un conteneur : détails et historique côte à côte, chacun à sa
 // hauteur. Seule couleur : les traits, en --line, défini dans les deux
 // thèmes.
 .container-facts {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 16px;
+  gap: var(--space-4);
   // Sans cela, la carte courte s'étire à la hauteur de la longue.
   align-items: start;
 }
@@ -12,12 +14,12 @@
 .container-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 24px;
+  gap: var(--space-3) var(--space-6);
 }
 
 .container-history-text {
   margin: 0;
-  padding: 12px 20px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
 }
 
@@ -25,7 +27,7 @@
 // reprennent la marge des autres (le corps du pli la rend par une marge
 // négative), sous un trait comme toute ligne de liste.
 .container-history-more {
-  padding: 12px 20px;
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);
 
   // En bloc, le libellé n'hérite pas de l'interligne du texte autour : le
@@ -36,14 +38,14 @@
   }
 
   .fold-body {
-    margin: 12px -20px -12px;
+    margin: var(--space-3) calc(-1 * var(--space-5)) calc(-1 * var(--space-3));
     padding-top: 0;
     border-top: 1px solid var(--line);
     gap: 0;
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .container-facts,
   .container-details {
     grid-template-columns: minmax(0, 1fr);

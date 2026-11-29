@@ -4,7 +4,7 @@
 .hypervisor {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 // Les faits de l'hôte côte à côte : autant par ligne que la largeur en tient.
@@ -12,17 +12,17 @@
   margin: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
-  gap: 12px 24px;
+  gap: var(--space-3) var(--space-6);
 
   div {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-0-5);
     min-width: 0;
   }
 
   dt {
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     color: var(--muted);
   }
 
@@ -40,7 +40,7 @@
 .backup-step {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 // La pastille de sauvegarde et, à côté, ce qu'elle pèse et où elle est.
@@ -48,7 +48,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
 }
 
 // Les modèles : une pastille chacun, sans geste possible dessus.
@@ -58,15 +58,15 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 // La confirmation d'un geste, puis son avancement, sous les jauges de la carte.
 .guest-gesture {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
   border-top: 1px solid var(--line);
 }
 
@@ -79,14 +79,14 @@
 .gesture-progress {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .gesture-progress-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 // La sortie d'un geste échoué : elle passe à la ligne plutôt que d'élargir la carte.

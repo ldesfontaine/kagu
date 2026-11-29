@@ -3,7 +3,7 @@
 .systemd-units {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 // Le filtre par nom et le choix de la vue, côte à côte, l'un sous l'autre sur
@@ -11,5 +11,5 @@
 .systemd-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  gap: var(--space-3);
 }

@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .disclosure summary,
 .fold summary {
   cursor: pointer;
@@ -15,25 +17,25 @@
   }
 
   summary {
-    border-radius: 14px;
+    border-radius: var(--radius-xl);
   }
 
   details[open] > summary {
-    border-radius: 14px 14px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
 }
 
 .fold-end {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .fold-chevron {
   display: inline-flex;
   color: var(--muted);
-  transition: transform 0.15s ease;
+  transition: transform var(--dur-fast) ease;
 }
 
 details[open] > summary .fold-chevron {
@@ -44,10 +46,10 @@ details[open] > summary .fold-chevron {
   summary {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
+    gap: var(--space-2);
+    font-size: var(--fs-secondary);
     color: var(--ink-2);
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
   }
 }
 
@@ -56,28 +58,28 @@ details[open] > summary .fold-chevron {
 
   &::before {
     content: "·";
-    margin-right: 6px;
+    margin-right: var(--space-2);
   }
 }
 
 .fold-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
 }
 
 .fold-section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .fold-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
@@ -88,7 +90,7 @@ details[open] > summary .fold-chevron {
 }
 
 // Un téléphone : la phrase de l'en-tête replié prendrait trois lignes.
-@media (max-width: 520px) {
+@media (max-width: bp.$phone) {
   .disclosure summary .card-s {
     display: none;
   }

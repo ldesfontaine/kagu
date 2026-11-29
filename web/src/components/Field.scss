@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .field {
   display: flex;
   flex-direction: column;
@@ -127,7 +129,7 @@
     border-radius: var(--radius-full);
     background: var(--surface);
     box-shadow: var(--shadow-1);
-    transition: left 0.15s ease;
+    transition: left var(--dur-fast) ease;
   }
 
   &:checked {
@@ -278,7 +280,7 @@
 }
 
 // Sur téléphone, un champ a la hauteur d'un bouton : 44 px sous le doigt.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .input:not(.textarea),
   .control-row {
     height: 44px;
@@ -291,7 +293,7 @@
 
 // Sur téléphone, une commande garde ses lignes : elle défile dans son bloc
 // plutôt que de se couper au milieu d'un argument.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .snippet {
     white-space: pre;
     overflow-wrap: normal;

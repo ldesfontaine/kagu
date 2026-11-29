@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 // Le menu déroulant : le déclencheur a la forme d'un contrôle (36 px,
 // rayon 8), la liste ouverte celle d'un menu (surface, trait, ombre portée).
 
@@ -198,7 +200,7 @@
 }
 
 // Sur téléphone, un contrôle a 44 px sous le doigt ; les options aussi.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .select {
     height: 44px;
   }

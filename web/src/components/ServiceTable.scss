@@ -4,7 +4,7 @@
   line-height: 1.25;
 
   .mono {
-    font-size: 11px;
+    font-size: var(--fs-label);
   }
 }
 
@@ -14,7 +14,7 @@
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
 }
 
 .table .th-num,
@@ -27,8 +27,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 20px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -38,10 +38,10 @@
 .svc-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 6px 2px 2px;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2) var(--space-0-5) var(--space-0-5);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--ink-2);
   font: inherit;
@@ -55,7 +55,7 @@
   svg {
     width: 14px;
     height: 14px;
-    transition: transform 0.12s;
+    transition: transform var(--dur-fast);
   }
 
   &.unfolded svg {
@@ -66,7 +66,7 @@
 // Les conteneurs d'un service déplié : une liste en retrait sous sa ligne,
 // sur le fond des cartes imbriquées.
 .table .svc-containers > td {
-  padding: 0 0 0 28px;
+  padding: 0 0 0 calc(var(--space-6) + var(--space-1));
   background: var(--surface-2);
 }
 
@@ -81,10 +81,10 @@
 // L'en-tête d'un projet Compose dans la liste des services : le groupe
 // d'exécution sous lequel les services sont rangés.
 .table tr.svc-project > th {
-  padding: 8px 20px;
+  padding: var(--space-2) var(--space-5);
   background: var(--surface-2);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   font-weight: 600;
   text-align: left;
 
@@ -97,5 +97,5 @@
 // Une instance d'un service présent sur plusieurs machines : en retrait sous
 // la ligne du service.
 .table tr.svc-instance > td:first-child {
-  padding-left: 40px;
+  padding-left: calc(var(--space-8) + var(--space-2));
 }

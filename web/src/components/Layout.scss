@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .icon {
   width: 16px;
   height: 16px;
@@ -320,7 +322,7 @@ h1 {
 
 // Sous 860 px, la barre latérale devient un tiroir posé par-dessus la
 // page, derrière un voile : la page garde toute la largeur.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .app {
     flex-direction: column;
   }
@@ -353,8 +355,8 @@ h1 {
     // Fermé, il ne disparaît qu'une fois sorti de l'écran ; ouvert, il est
     // visible tout de suite, sans quoi il ne recevrait pas le focus.
     transition:
-      transform 0.2s ease,
-      visibility 0s linear 0.2s;
+      transform var(--dur-slow) ease,
+      visibility 0s linear var(--dur-slow);
 
     // La marque est déjà dans l'en-tête.
     > .brand {
@@ -369,7 +371,7 @@ h1 {
   .drawer-open .side {
     transform: none;
     visibility: visible;
-    transition: transform 0.2s ease;
+    transition: transform var(--dur-slow) ease;
   }
 
   .content {

@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .step-trail {
   display: flex;
   flex-direction: column;
@@ -52,7 +54,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 520px) {
+@media (max-width: bp.$phone) {
   .step-trail-at {
     display: none;
   }

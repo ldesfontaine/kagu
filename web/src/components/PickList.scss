@@ -1,7 +1,9 @@
+@use "../styles/breakpoints" as bp;
+
 .pick-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 // Une ligne : le bouton radio, la pastille d'icône, le nom et sa ligne, puis
@@ -11,16 +13,16 @@
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 
   // Au-dessus du libellé étiré : le bouton radio reçoit son propre clic.
   input {
     position: relative;
-    z-index: 1;
+    z-index: var(--z-raised);
     margin: 0;
     width: 16px;
     height: 16px;
@@ -53,7 +55,7 @@
 .pick-badge {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   color: var(--ink-2);
   display: grid;
@@ -67,7 +69,7 @@
 .pick-who {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
   cursor: pointer;
 
@@ -77,7 +79,7 @@
   }
 
   span {
-    font-size: 12px;
+    font-size: var(--fs-secondary);
     color: var(--muted);
   }
 
@@ -96,10 +98,10 @@
 // Le geste d'une ligne grisée passe au-dessus du libellé étiré.
 .pick-end {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -113,12 +115,12 @@
 }
 
 .pick-empty {
-  padding: 12px;
+  padding: var(--space-3);
   border: 1px dashed var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .pick-row {
     grid-template-columns: auto auto minmax(0, 1fr);
   }

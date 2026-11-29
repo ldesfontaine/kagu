@@ -3,13 +3,13 @@
 .guest-selector {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 
   .checks label {
     max-width: 100%;
     height: auto;
     min-height: 30px;
-    padding-block: 4px;
+    padding-block: var(--space-1);
     overflow-wrap: anywhere;
   }
 }

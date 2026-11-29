@@ -1,22 +1,24 @@
+@use "../styles/breakpoints" as bp;
+
 // La fiche d'un pare-feu : ses blocs s'empilent, l'état en tête.
 .firewall {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 // Quatre tuiles : version, relevé, passerelles, règles.
 .firewall-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 // La version est un texte, pas un chiffre : plus petite, elle tient en entier.
 .firewall-version,
 .firewall-read {
   display: block;
-  font-size: 16px;
+  font-size: var(--fs-dialog-title);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -24,15 +26,15 @@
 
 .firewall-version {
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: var(--fs-card-title);
 }
 
 .firewall-gateways {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
-  padding: 14px 20px;
+  padding: var(--space-4) var(--space-5);
   list-style: none;
 }
 
@@ -40,11 +42,11 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 34px;
-  padding: 4px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
 }
 
@@ -52,19 +54,19 @@
 .firewall-zones {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 12px;
-  padding: 16px 20px;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
 }
 
 .firewall-zone {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  padding: 14px 16px;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4);
   border: 1px solid var(--line);
   border-left: 3px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: inherit;
   font: inherit;
@@ -94,10 +96,10 @@
   align-items: center;
   align-self: stretch;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 
   b {
-    font-size: 14px;
+    font-size: var(--fs-card-title);
     font-weight: 600;
   }
 }
@@ -105,18 +107,14 @@
 .firewall-zone-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  gap: var(--space-2);
+  margin-top: var(--space-0-5);
 }
 
 // La recherche et les filtres, au-dessus des groupes de règles.
-.firewall-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
+// Le filtre ne se pousse pas au bord : la recherche garde sa largeur.
+.table-bar.firewall-tools {
+  justify-content: flex-start;
 }
 
 .firewall-search {
@@ -135,7 +133,7 @@
   }
 
   input {
-    padding-left: 36px;
+    padding-left: calc(var(--space-8) + var(--space-1));
   }
 }
 
@@ -143,8 +141,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
 }
 
 .firewall-group {
@@ -157,8 +155,8 @@
   > summary {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 12px 20px;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-5);
     list-style: none;
     cursor: pointer;
 
@@ -170,7 +168,7 @@
 
 .firewall-group-counts {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   margin-left: auto;
 }
 
@@ -180,17 +178,17 @@
 }
 
 .firewall-disabled {
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }
 
 // Un bail rattaché à une machine de Kagu : un lien vers sa fiche.
 .firewall-machine {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   height: 24px;
-  padding: 0 9px;
-  border-radius: 7px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
   background: var(--accent-wash);
   color: var(--accent);
   font-weight: 500;
@@ -205,9 +203,9 @@
 .firewall-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: var(--space-2) var(--space-5);
   margin: 0;
-  padding: 14px 20px;
+  padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--line);
   list-style: none;
   color: var(--ink-2);
@@ -215,7 +213,7 @@
   li {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
   }
 
   i {
@@ -234,7 +232,7 @@
 }
 
 .firewall-grid-scroll {
-  padding: 0 12px;
+  padding: 0 var(--space-3);
 }
 
 .firewall-grid {
@@ -244,7 +242,7 @@
   border-spacing: 8px;
 
   th {
-    padding: 10px;
+    padding: var(--space-3);
     text-align: left;
     vertical-align: bottom;
     font-weight: 600;
@@ -252,7 +250,7 @@
     small {
       display: block;
       color: var(--muted);
-      font-size: 11px;
+      font-size: var(--fs-label);
       font-weight: 400;
     }
   }
@@ -260,23 +258,23 @@
 
 .firewall-grid-corner {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   font-weight: 500;
 }
 
 .firewall-grid .firewall-grid-row {
   min-width: 120px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   vertical-align: top;
 }
 
 .firewall-cell {
   min-width: 150px;
-  padding: 6px;
+  padding: var(--space-2);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   vertical-align: top;
 
@@ -297,7 +295,7 @@
 .firewall-lines {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -306,16 +304,16 @@
 .firewall-line {
   display: flex;
   flex-direction: column;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border-left: 3px solid var(--ok);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--ok-wash);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   overflow-wrap: anywhere;
 
   small {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--fs-label);
   }
 
   &-deny {
@@ -325,21 +323,21 @@
 }
 
 .firewall-notes {
-  padding: 12px 20px;
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);
 
   p {
-    margin: 0 0 8px;
+    margin: 0 0 var(--space-2);
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: bp.$laptop) {
   .firewall-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: bp.$phone) {
   .firewall-stats {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -7,13 +7,13 @@
 
 .delete-plan-line {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-body);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 
 .delete-plan-list {
-  margin: 6px 0 0;
-  padding-left: 18px;
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
   overflow-wrap: anywhere;
 }

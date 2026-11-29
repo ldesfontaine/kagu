@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .btn {
   height: 36px;
   padding: 0 var(--space-4);
@@ -81,7 +83,7 @@
 
 // Au pouce : sous 860 px, un bouton fait 44 px de haut, la cible tactile
 // courante ; les petits boutons des lignes, 40 px.
-@media (max-width: 860px) {
+@media (max-width: bp.$tablet) {
   .btn {
     height: 44px;
   }

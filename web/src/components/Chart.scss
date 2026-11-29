@@ -16,12 +16,12 @@
 .chart-axis {
   fill: var(--muted);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-label);
 }
 
 .chart-empty {
   fill: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-secondary);
 }
 
 .chart-series {
@@ -65,17 +65,17 @@
   text {
     fill: var(--ink);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
   }
 }
 
 .chart-legend {
   display: flex;
-  gap: 14px;
-  font-size: 12px;
+  gap: var(--space-4);
+  font-size: var(--fs-secondary);
   color: var(--muted);
 
   .dot {
-    margin-right: 6px;
+    margin-right: var(--space-2);
   }
 }
