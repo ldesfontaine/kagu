@@ -1936,12 +1936,12 @@ vous lui donniez le droit : fiche › **Ré-enrôler**, cochez
 « Sonder le réseau local », rejouez la ligne sur la machine (la machine et son
 historique restent). Rien n'est coché à votre place.
 
-**Lire l'environnement des conteneurs (`observe.env`) est refusé par défaut.**
+**Lire les variables des conteneurs (`observe.env`) est refusé par défaut.**
 Pour que la carte **Liens** d'un service montre les liens qu'une image annonce
 dans son environnement (`DB_HOST=db`), cochez sous « Avancé : droits de
-l'agent » **« Lire l'environnement des conteneurs »**, machine par machine. Sur
+l'agent » **« Lire les variables des conteneurs »**, machine par machine. Sur
 une machine déjà enrôlée : fiche d'un service › carte **Liens** › **Ré-enrôler
-avec « Lire l'environnement… »** (ou fiche › **Ré-enrôler**), puis rejouez la
+avec « Lire les variables… »** (ou fiche › **Ré-enrôler**), puis rejouez la
 ligne sur la machine. L'agent ne garde que les noms des autres conteneurs de la
 machine : ni variable ni valeur ne quitte la machine ni n'est stockée. Les
 valeurs passent par sa mémoire, comme la socket Docker qu'il a déjà. Le détail

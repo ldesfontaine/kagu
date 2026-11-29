@@ -126,3 +126,36 @@ func TestR_DROIT_8_DocsCarryThePasteWarning(t *testing.T) {
 		t.Errorf("docs/projet/22-fonctionnement.md lacks the warning %q", warning)
 	}
 }
+
+// R-OBJ-10 (05-vocabulaire.md) : « environnement » n'a qu'un sens, la
+// hiérarchie projet/environnement. Les variables d'un conteneur ne
+// s'appellent jamais ainsi à l'écran.
+func TestR_OBJ_10_EnvironmentNeverNamesContainerVariables(t *testing.T) {
+	catalogs, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"capability_observe_env", "signal_environment", "from_environment_help", "environment_off", "not_removable"}
+	phrases := []string{
+		"environnement du conteneur", "environnement des conteneurs",
+		"container environment", "environment of containers", "environment of the container",
+	}
+	for _, code := range Codes() {
+		catalog := catalogs[code]
+		for _, key := range catalog.Keys() {
+			text := strings.ToLower(catalog.Get(key))
+			for _, phrase := range phrases {
+				if strings.Contains(text, phrase) {
+					t.Errorf("%s: %s calls container variables %q", code, key, phrase)
+				}
+			}
+			for _, short := range keys {
+				if strings.HasSuffix(key, "."+short) || key == short {
+					if strings.Contains(text, "environnement") || strings.Contains(text, "environment") {
+						t.Errorf("%s: %s uses the word environment for variables", code, key)
+					}
+				}
+			}
+		}
+	}
+}
