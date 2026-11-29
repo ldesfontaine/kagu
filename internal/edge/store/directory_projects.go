@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 )
 
@@ -17,30 +18,36 @@ const projectColumns = `id, name, title, slug, announcement, language, published
 // compris, dans la même transaction (R-C1-1).
 func (db *DB) InsertProject(ctx context.Context, project directory.Project) error {
 	return db.inTx(ctx, "insert project", func(tx *sql.Tx) error {
-		if err := checkProjectKeysFree(ctx, tx, project); err != nil {
-			return err
-		}
-		publication := project.Publication
-		_, err := tx.ExecContext(ctx,
-			`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			project.ID, project.Name, project.Title, nullableString(publication.Slug), publication.Announcement,
-			string(publication.Language), nullableTime(publication.PublishedAt), project.CreatedAt.Unix(), project.UpdatedAt.Unix())
-		if err != nil {
-			return fmt.Errorf("insert project: %w", err)
-		}
-		// Un environnement né avec son projet n'est la copie d'aucun autre :
-		// copied_from est celle de C2.
-		for _, environment := range project.Environments {
-			_, err := tx.ExecContext(ctx, `
-				INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
-				environment.ID, project.ID, environment.Name, environment.Main,
-				environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
-			if err != nil {
-				return fmt.Errorf("insert environment: %w", err)
-			}
-		}
-		return nil
+		return insertProject(ctx, tx, project)
 	})
+}
+
+// insertProject écrit le projet dans la transaction d'un geste : la sienne,
+// ou celle d'un déplacement qui le crée.
+func insertProject(ctx context.Context, tx *sql.Tx, project directory.Project) error {
+	if err := checkProjectKeysFree(ctx, tx, project); err != nil {
+		return err
+	}
+	publication := project.Publication
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		project.ID, project.Name, project.Title, nullableString(publication.Slug), publication.Announcement,
+		string(publication.Language), nullableTime(publication.PublishedAt), project.CreatedAt.Unix(), project.UpdatedAt.Unix())
+	if err != nil {
+		return fmt.Errorf("insert project: %w", err)
+	}
+	// Un environnement né avec son projet n'est la copie d'aucun autre :
+	// copied_from est celle de C2.
+	for _, environment := range project.Environments {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+			environment.ID, project.ID, environment.Name, environment.Main,
+			environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
+		if err != nil {
+			return fmt.Errorf("insert environment: %w", err)
+		}
+	}
+	return nil
 }
 
 // UpdateProject réécrit le nom, le titre et la publication ; ses
@@ -234,10 +241,10 @@ func (db *DB) attachEnvironmentServices(ctx context.Context, environments []dire
 }
 
 // DeleteProject défait le groupe : sa page publique et ses composants
-// partent, ses environnements aussi ; ses services restent, sans
-// environnement. Un service déployé retient le projet (R-C1-2), comme un
-// service qui heurterait alors le nom d'un autre de sa machine (R-C1-3) :
-// rien n'est écrit.
+// partent, ses environnements aussi ; ses services restent, non rangés. Le
+// plan relu dans la transaction le retient (RefuseProjectDeletion) : rien
+// n'est écrit. Les services sortent de leurs environnements avant eux, que la
+// clé étrangère garde (RESTRICT).
 func (db *DB) DeleteProject(ctx context.Context, id string) error {
 	return db.inTx(ctx, "delete project", func(tx *sql.Tx) error {
 		var found int
@@ -247,19 +254,12 @@ func (db *DB) DeleteProject(ctx context.Context, id string) error {
 		if found == 0 {
 			return directory.ErrProjectNotFound
 		}
-		if err := checkNoDeployedService(ctx, tx, id); err != nil {
+		plan, err := projectDeletionPlan(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		var clashes int
-		err := tx.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM declared_services s JOIN declared_services other
-			ON other.machine_id = s.machine_id AND other.name = s.name AND other.id != s.id
-			WHERE s.environment_id IN (SELECT id FROM environments WHERE project_id = ?)`, id).Scan(&clashes)
-		if err != nil {
-			return fmt.Errorf("check unplaced names: %w", err)
-		}
-		if clashes > 0 {
-			return directory.ErrNameTaken
+		if err := directory.RefuseProjectDeletion(plan); err != nil {
+			return err
 		}
 		for _, statement := range []string{
 			`UPDATE declared_services SET environment_id = NULL WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?)`,
@@ -274,27 +274,28 @@ func (db *DB) DeleteProject(ctx context.Context, id string) error {
 	})
 }
 
-// checkNoDeployedService refuse de laisser non rangé un service déployé du
-// projet (isDeployedService, QA-24).
-func checkNoDeployedService(ctx context.Context, tx *sql.Tx, projectID string) error {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id FROM declared_services
-		WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?) ORDER BY id`, projectID)
+// deployedServicesOf nomme les services déployés du projet
+// (isDeployedService, QA-24) : non rangés, ils perdraient leur chez-lui.
+func deployedServicesOf(ctx context.Context, q planQuerier, projectID string) ([]deletion.Object, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT id, name FROM declared_services
+		WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?) ORDER BY name, id`, projectID)
 	if err != nil {
-		return fmt.Errorf("list project services: %w", err)
+		return nil, fmt.Errorf("list project services: %w", err)
 	}
-	ids, err := collect(rows, scanString)
+	services, err := collect(rows, scanDeletionObject)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, serviceID := range ids {
-		deployed, err := isDeployedService(ctx, tx, serviceID)
+	deployed := []deletion.Object{}
+	for _, service := range services {
+		found, err := isDeployedService(ctx, q, service.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if deployed {
-			return directory.ErrProjectHasManaged
+		if found {
+			deployed = append(deployed, service)
 		}
 	}
-	return nil
+	return deployed, nil
 }

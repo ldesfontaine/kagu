@@ -72,6 +72,9 @@ type Reader interface {
 	ListServiceLinks(ctx context.Context, serviceID string) (directory.Links, error)
 	ListProjects(ctx context.Context) ([]directory.Project, error)
 	GetProject(ctx context.Context, id string) (directory.Project, error)
+	// ListPlacementChoices rend les choix d'après la migration qui restent à
+	// faire (R-C1-8), par nom de service.
+	ListPlacementChoices(ctx context.Context) ([]directory.PlacementChoice, error)
 	// ListIgnoredKeys rend les clés ignorées d'une machine, de toutes si
 	// machineID est vide.
 	ListIgnoredKeys(ctx context.Context, machineID string) ([]directory.IgnoredKey, error)

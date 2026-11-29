@@ -24,3 +24,39 @@ func init() {
 		}},
 	})
 }
+
+// Le rangement (C1). service.move range un service ailleurs : un
+// environnement qui existe (environment_id), le principal d'un projet créé du
+// même geste (project_name), ou nulle part ; il n'écrit que dans la base
+// (R-C1-4) et se défait par lui-même. Il se juge au départ et à l'arrivée
+// (Into) : jusqu'à la portée par environnement, tout jeton limité est refusé
+// (QA-26). Un projet neuf n'est dans aucune portée : project.create est
+// refusé à tout jeton limité, et son inverse est project.delete, à
+// confirmer : ses services observés deviennent non rangés, ce qu'aucun geste
+// ne rend à l'identique.
+func init() {
+	Default.MustRegister(Verb{
+		ID: MoveService, Route: "POST /api/directory/services/{id}/actions/move", Params: []string{"id"},
+		Body: []string{"environment_id", "project_name"}, Target: TargetService, Into: TargetEnvironment,
+		Label: "api_token.verb_service_move", Summary: "api_token.verb_service_move_text", Reverse: MoveService,
+		Level: 1, Token: true, Audit: audit.ServiceMove,
+	})
+	Default.MustRegister(Verb{
+		ID: CreateProject, Route: "POST /api/directory/projects", Params: []string{},
+		Body: []string{"name", "title", "environment", "publication"}, Target: TargetNone,
+		Label: "api_token.verb_project_create", Summary: "api_token.verb_project_create_text", Reverse: DeleteProject,
+		Level: 1, Token: true, Audit: audit.ProjectCreate,
+	})
+	Default.MustRegister(Verb{
+		ID: UpdateProject, Route: "PUT /api/directory/projects/{id}", Params: []string{"id"},
+		Body: []string{"name", "title", "environment", "publication"}, Target: TargetProject,
+		Label: "api_token.verb_project_update", Summary: "api_token.verb_project_update_text", Reverse: UpdateProject,
+		Level: 1, Token: true, Audit: audit.ProjectUpdate,
+	})
+	Default.MustRegister(Verb{
+		ID: DeleteProject, Route: "DELETE /api/directory/projects/{id}", Params: []string{"id"},
+		Body: []string{}, Target: TargetProject,
+		Label: "api_token.verb_project_delete", Summary: "api_token.verb_project_delete_text",
+		Level: 2, Token: true, Audit: audit.ProjectDelete,
+	})
+}

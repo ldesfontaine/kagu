@@ -105,15 +105,23 @@ func (s *Server) submitRequest(w http.ResponseWriter, r *http.Request, offered v
 }
 
 // objectName rend le nom de l'objet qu'une demande vise, selon sa cible :
-// une machine ou un service, les deux que le registre permet à un verbe à
-// confirmer (verb.ErrConfirmTarget). found est faux pour un objet inconnu.
+// une machine, un service ou un projet, ceux que le registre permet à un
+// verbe à confirmer (verb.ErrConfirmTarget). found est faux pour un objet
+// inconnu.
 func (s *Server) objectName(ctx context.Context, target verb.Target, id string) (name string, found bool, err error) {
-	if target == verb.TargetService {
+	switch target {
+	case verb.TargetService:
 		service, err := s.reader.GetDeclaredService(ctx, id)
 		if errors.Is(err, directory.ErrNotFound) {
 			return "", false, nil
 		}
 		return service.Name, err == nil, err
+	case verb.TargetProject:
+		project, err := s.reader.GetProject(ctx, id)
+		if errors.Is(err, directory.ErrProjectNotFound) {
+			return "", false, nil
+		}
+		return project.Name, err == nil, err
 	}
 	names, err := s.reader.MachineNames(ctx)
 	name, found = names[id]

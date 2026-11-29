@@ -189,3 +189,70 @@ func TestDeleteProject_UnplacesItsServicesUnlessANameClashes(t *testing.T) {
 		t.Fatal("les environnements partent avec le projet")
 	}
 }
+
+// Un choix d'après la migration se lit avec ses projets proposables, le
+// proposé d'abord, chacun avec son principal (vide : à créer) ; ranger le
+// service le retire, dans la même transaction, même vers là où il est déjà.
+func TestPlacementChoices_AreListedAndClearedByAMove(t *testing.T) {
+	ctx := context.Background()
+	db := environmentsBench(t)
+	if err := db.InsertDeclaredService(ctx, wordpressOn("svc_wp", "m1", "")); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, `INSERT INTO placement_choices (service_id, former_projects, proposed_project, applied, former_name, created_at)
+		VALUES ('svc_wp', '["jiffy","acme"]', 'socle', 0, '', 1)`)
+	choices, err := db.ListPlacementChoices(ctx)
+	if err != nil || len(choices) != 1 {
+		t.Fatalf("choix : %+v, %v", choices, err)
+	}
+	want := []directory.PlacementOption{{ProjectName: "socle"}, {ProjectName: "acme", EnvironmentID: "env_acme"}, {ProjectName: "jiffy", EnvironmentID: "env_jiffy"}}
+	if got := choices[0].Options; len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("options : %+v", got)
+	}
+	if choices[0].ServiceName != "wordpress" || choices[0].MachineName != "vps-1" || choices[0].Applied {
+		t.Fatalf("choix : %+v", choices[0])
+	}
+	if err := db.MoveDeclaredService(ctx, directory.Move{ServiceID: "svc_wp", EnvironmentID: "env_acme", UpdatedAt: time.Unix(2, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM placement_choices`); got != 0 {
+		t.Fatal("ranger le service n'a pas fait son choix")
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM declared_services WHERE id = 'svc_wp' AND environment_id = 'env_acme'`); got != 1 {
+		t.Fatal("le service n'est pas dans acme")
+	}
+}
+
+// Un déplacement refusé n'écrit rien : ni le projet neuf, ni le service, ni
+// le choix retiré.
+func TestMoveDeclaredService_ARefusalWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	db := environmentsBench(t)
+	for _, service := range []directory.Service{wordpressOn("svc_a", "m1", "env_acme"), wordpressOn("svc_b", "m1", "")} {
+		service.Name += strings.TrimPrefix(service.ID, "svc_")
+		if err := db.InsertDeclaredService(ctx, service); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(t, db, `UPDATE declared_services SET name = 'wordpress'`)
+	exec(t, db, `INSERT INTO placement_choices (service_id, former_projects, proposed_project, created_at) VALUES ('svc_b', '[]', 'acme', 1)`)
+	project := directory.Project{
+		ID: "prj_new", Name: "nouveau", CreatedAt: time.Unix(2, 0), UpdatedAt: time.Unix(2, 0),
+		Environments: []directory.Environment{{ID: "env_new", ProjectID: "prj_new", Name: "production", Main: true}},
+	}
+	err := db.MoveDeclaredService(ctx, directory.Move{ServiceID: "svc_b", EnvironmentID: "env_acme", UpdatedAt: time.Unix(2, 0)})
+	if !errors.Is(err, directory.ErrNameTaken) {
+		t.Fatalf("nom pris dans acme : %v", err)
+	}
+	// Le projet neuf s'écrit avant les refus du rangement : un refus le défait.
+	err = db.MoveDeclaredService(ctx, directory.Move{ServiceID: "svc_b", EnvironmentID: "env_acme", NewProject: &project, UpdatedAt: time.Unix(2, 0)})
+	if !errors.Is(err, directory.ErrNameTaken) {
+		t.Fatalf("nom pris, avec un projet neuf : %v", err)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM projects WHERE id = 'prj_new'`); got != 0 {
+		t.Fatal("un refus a créé le projet")
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM placement_choices`); got != 1 {
+		t.Fatal("un refus a retiré le choix")
+	}
+}

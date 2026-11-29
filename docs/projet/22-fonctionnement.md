@@ -3700,8 +3700,22 @@ le rapprochement des deux est dit dans la section suivante.
   nulle part (R-C1-2) : `directory.managed_unplaced`, 409. Supprimer un projet
   retire ses environnements et laisse ses services observés non rangés ;
   refusé s'il a un service déployé (`project.has_managed_services`, 409), ou
-  si l'un heurterait le nom d'un autre de sa machine (`directory.name_taken`). Les composants implicites d'une page publiée sont
-  les services du principal.
+  si l'un heurterait le nom d'un autre de sa machine (`directory.name_taken`).
+  Le plan du retrait (`GET /api/directory/projects/{id}/delete-plan`,
+  `projectDeletionPlan`) nomme les deux, `deployed_services` puis
+  `name_clashes`, avant qu'on confirme ; le retrait relit ce plan dans sa
+  transaction (`directory.RefuseProjectDeletion`) et le refus le porte. Les
+  composants implicites d'une page publiée sont les services du principal.
+- **Ranger** (« Ranger » sur la fiche d'un service, ou `service.move`) :
+  `POST /api/directory/services/{id}/actions/move` avec `{"environment_id"}`
+  (vide : nulle part) ou `{"project_name"}`, un projet créé avec son principal
+  dans la même transaction (`MoveDeclaredService`). Les refus sont ceux d'une
+  déclaration (`checkPlacement` : environnement, R-C1-2, R-C1-3), plus
+  `directory.move_invalid` (422) pour un corps qui ne nomme rien ou nomme les
+  deux. Rien ne part vers la machine (R-C1-4) ; le choix d'après la migration
+  du service, s'il en a un, est retiré dans la même transaction. Audit
+  `service.move` (environnement de départ et d'arrivée) quand l'environnement
+  change.
 - **Les noms courts** (R-C1-13, `internal/kit/shape/name.go`) : un projet
   `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, 24 caractères au plus ; un service, la
   même forme, 21 ; un environnement `^[a-z0-9]{1,16}$`, sans tiret. Ils ne
@@ -3810,8 +3824,18 @@ purgés à 90 jours (QA-24, jusqu'au mode de D1).
 Avant de valider, l'étape vérifie que chaque ancienne appartenance est un
 rangement ou un choix (R-C1-8) : sinon la migration échoue, rien n'est écrit,
 et le retour arrière d'`upgrade` remet la base d'avant. La migration n'échoue
-jamais pour un nom. Les noms existants ne changent pas, sauf le `-2`. La liste
-des choix n'a pas encore d'écran (T05-13).
+jamais pour un nom. Les noms existants ne changent pas, sauf le `-2`.
+
+**La liste des choix** : `GET /api/directory/placement-choices` rend chaque
+ligne de `placement_choices`, avec ses anciens projets, le projet proposé,
+`applied`, `former_name` et `options` (le proposé d'abord, puis les anciens,
+chacun avec son principal ; vide : le projet n'existe pas). Le bandeau de
+Projets (« N services étaient dans plusieurs projets ») coche le proposé ;
+« Valider » appelle `move` vers le projet coché (son principal, ou
+`project_name` pour le créer), sans effet sur un service qui y est déjà, et la
+ligne part ; « Tout valider » le fait pour chacun ; le bandeau disparaît avec
+la liste vide. Un `PUT` de la déclaration ne retire pas la ligne : seul
+`move` fait le choix.
 
 ## Comment un conteneur se rattache à l'annuaire
 
@@ -6136,7 +6160,7 @@ d'audit (`Audit`) et s'il est ouvert aux jetons (`Token`).
 | Niveau | Ce qu'en fait un jeton | Ce que `verb.Register` exige |
 | --- | --- | --- |
 | 1 | Il agit, s'il porte le verbe et si la cible est dans sa portée | Un inverse (`ErrNoReverse`) ; `Check` vérifie qu'il existe, il peut être de niveau 2 (R-A4-4) ; `POST`, `PUT` ou `DELETE` |
-| 2 | Il dépose une demande (« Les verbes à confirmation ») | Aucun inverse (`ErrConfirmReverse`) ; `POST`, `PUT` ou `DELETE` ; une machine ou un service pour cible, nommé par `{id}` |
+| 2 | Il dépose une demande (« Les verbes à confirmation ») | Aucun inverse (`ErrConfirmReverse`) ; `POST`, `PUT` ou `DELETE` ; une machine, un service ou un projet pour cible, nommé par `{id}` |
 | 3, 4 | `403 api_token.route_forbidden`, sans exception (R-A4-2) | `Token` faux (`ErrTokenLevel`), une raison, clé de catalogue (`Reason`, `ErrReasonMissing`), aucun inverse. Aucun geste n'y est encore inscrit : la redemande (T02-09) lira le niveau d'une route par `ByRoute` |
 
 Un niveau 0, absent ou hors de 1 à 4 est refusé (`ErrLevelInvalid`) : une
@@ -6168,6 +6192,10 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `proxmox.vm.snapshot_delete` | `POST /api/machines/{id}/proxmox/guests/{vmid}/actions/snapshot-delete` (corps `{"snapshot":"kg-…"}`) | 2 | aucun : **à confirmation** | `proxmox.vm.snapshot_delete` | `machine.proxmox_guest` |
 | `machine.delete` | `DELETE /api/machines/{id}` | 2 | aucun : **à confirmation** | — | `machine.delete` |
 | `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
+| `service.move` | `POST /api/directory/services/{id}/actions/move` (corps `{"environment_id"}`, vide : nulle part, ou `{"project_name"}` : un projet créé avec son principal) | 1 ; cible le service, range dans un environnement (`Verb.Into`) : refusé à tout jeton limité (QA-26) | lui-même | — | `service.move` (et `project.create` pour un projet créé) |
+| `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
+| `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
+| `project.delete` | `DELETE /api/directory/projects/{id}` | 2 | aucun : **à confirmation** (ses services observés deviennent non rangés) | — | `project.delete` |
 | `restic.backup.run` | `POST /api/machines/{id}/restic-backups/{backup}/actions/run` | 1 | lui-même (sans purge) | `restic.backup` | `restic_backup.run` |
 | `restic.backup.verify` | `POST /api/machines/{id}/restic-backups/{backup}/actions/verify` | 1 | lui-même | `restic.verify` | `restic_backup.verify` |
 | `restic.backup.browse` | `POST /api/machines/{id}/restic-backups/{backup}/actions/browse` | 1 | lui-même | `restic.browse` | `restic_backup.browse` |
@@ -6331,6 +6359,7 @@ création et modifiables ensuite :
 | Un verbe qui vise un **service** | La machine **du service** (`services.machine_id`), jusqu'à la portée par environnement (T11-03). Un service inconnu n'est dans aucune liste : un jeton limité est refusé |
 | `link.declare`, `link.remove` | Le service **qui dépend** : `from_service_id` du corps pour la déclaration ; pour le retrait, le service déclaré qui porte l'extrémité `from` du lien (`directory.DependentOf`), jamais l'identifiant du lien lu comme une machine. L'autre bout n'est pas jugé : un jeton déclare un lien **vers** un service hors de sa portée (le proxy du socle), jamais **depuis** lui. Un lien inconnu, ou dont aucun service déclaré ne porte la source, est refusé à un jeton limité |
 | Un verbe qui vise un **environnement**, un **projet** ou une **suite** | Aucune machine ne le porte : **refusé à tout jeton limité**, même aux seuls invités (QA-26) ; un jeton sans limite passe |
+| Un verbe qui **range** son objet dans un environnement (`Verb.Into`, `service.move`) | Le départ et l'arrivée se jugent tous deux ; l'arrivée n'est portée par aucune machine : **refusé à tout jeton limité** (QA-26, `beyondMachineReach`). Un service non rangé n'est dans aucune portée : un jeton ne l'attire pas dans la sienne |
 | Un verbe qui vise un **plan** | Un plan a une machine source ; aucun verbe ne le vise encore : refusé à tout jeton limité jusqu'à `backup.plan.run` (#926) |
 | Un verbe **sans objet** (`none`, la création d'un projet) | Refusé à tout jeton limité : l'objet n'existe pas encore, aucune portée limitée ne le contient ; un jeton sans limite passe |
 

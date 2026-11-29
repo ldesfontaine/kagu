@@ -174,6 +174,9 @@ type DirectoryService interface {
 	UpdateProject(ctx context.Context, id string, definition directory.ProjectDefinition) (directory.Project, error)
 	DeleteProject(ctx context.Context, id string) error
 	DeleteProjectPlan(ctx context.Context, id string) (deletion.Plan, error)
+	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
+	// sur sa machine (R-C1-4).
+	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et
 	// ce qui en découle : accepter une proposition, ignorer une clé, dire à quoi
 	// se rattache une fiche.

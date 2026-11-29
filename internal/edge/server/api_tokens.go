@@ -183,12 +183,13 @@ func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token a
 // un 404 ne dirait pas à un jeton limité que l'objet existe ailleurs. Une
 // portée faite de machines et d'invités ne sait pas juger un environnement,
 // un projet ou une suite : refusés à tout jeton limité jusqu'à la portée par
-// environnement (QA-26, T11-03).
+// environnement (QA-26, T11-03), comme un verbe qui range son objet dans un
+// environnement (Into) : le départ et l'arrivée se jugent tous deux.
 func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
 	if !token.Reach.IsLimited() {
 		return true
 	}
-	if slices.Contains(targetsBeyondMachineReach, offered.Target) {
+	if beyondMachineReach(offered) {
 		s.refuseOutOfScope(w, r, token, offered.ID, "", 0)
 		return false
 	}
@@ -218,6 +219,12 @@ func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitok
 // limité ; un plan a une machine source (machine.LocalID pour la base) mais
 // aucun verbe ne le vise encore : refusé jusqu'au verbe qui le juge (#926).
 var targetsBeyondMachineReach = []verb.Target{verb.TargetEnvironment, verb.TargetProject, verb.TargetSuite, verb.TargetPlan, verb.TargetNone}
+
+// beyondMachineReach dit si le verbe vise, ou range son objet dans, ce
+// qu'une portée faite de machines ne sait pas juger.
+func beyondMachineReach(offered verb.Verb) bool {
+	return slices.Contains(targetsBeyondMachineReach, offered.Target) || slices.Contains(targetsBeyondMachineReach, offered.Into)
+}
 
 // refuseOutOfScope répond 403 out_of_scope et le journalise, sous la limite
 // de trace des refus de verbe.

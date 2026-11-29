@@ -58,6 +58,10 @@ type Verb struct {
 	Audit       audit.Action
 	Also        []Form
 	Bounded     bool
+	// Into : là où le verbe range son objet, nommé par le corps (service.move
+	// range un service dans un environnement) ; vide sinon. Une portée juge
+	// le départ, Target, et l'arrivée.
+	Into Target
 }
 
 // Form est une autre route d'un geste : son chemin, ses segments, ce qu'elle
@@ -72,6 +76,14 @@ type Form struct {
 	TargetField string
 	Audit       audit.Action
 }
+
+// Les verbes du rangement (C1) : leurs identifiants servent aussi d'inverse.
+const (
+	MoveService   = "service.move"
+	CreateProject = "project.create"
+	UpdateProject = "project.update"
+	DeleteProject = "project.delete"
+)
 
 // DeclareService crée et modifie la déclaration d'un service, sans la
 // déployer : le seul verbe borné, que le serveur juge par la déclaration
@@ -139,7 +151,7 @@ var targetsWithAnObject = []Target{
 // targetsToConfirm sont les cibles dont le serveur sait nommer l'objet dans
 // une demande ; une autre s'ajoute avec le premier verbe à confirmer qui la
 // vise.
-var targetsToConfirm = []Target{TargetMachine, TargetService}
+var targetsToConfirm = []Target{TargetMachine, TargetService, TargetProject}
 
 // TargetsGuest dit si le verbe vise un invité Proxmox, en plus de sa machine.
 func (v Verb) TargetsGuest() bool {
@@ -171,7 +183,7 @@ var (
 	ErrParamsMismatch = errors.New("verb: params do not match the route path")
 	ErrTargetInvalid  = errors.New("verb: target must be one of the ten of A4, its object named by {id} or by a body field, and none names no object; only a gesture closed to tokens may lack one")
 	ErrDuplicate      = errors.New("verb: already registered")
-	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine or a service named by its own {id}")
+	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine, a service or a project named by its own {id}")
 	ErrUnknownReverse = errors.New("verb: reverse is not registered")
 )
 
@@ -200,6 +212,9 @@ func (r *Registry) Register(v Verb) error {
 	}
 	if v.Bounded && (v.Level != 1 || !v.Token) {
 		return fmt.Errorf("%w: %s", ErrBoundedLevel, v.ID)
+	}
+	if v.Into != "" && !slices.Contains(targetsWithAnObject, v.Into) {
+		return fmt.Errorf("%w: %s", ErrTargetInvalid, v.ID)
 	}
 	if v.Label == "" || v.Summary == "" {
 		return fmt.Errorf("%w: %s", ErrCatalogMissing, v.ID)

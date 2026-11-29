@@ -5,6 +5,7 @@ import { useAlerts } from "../api/alerts";
 import {
   deleteDeclaredService,
   fetchDeclaredServiceDeletePlan,
+  moveService,
   useDeclaredService,
   useGaps,
   useProjects,
@@ -16,6 +17,9 @@ import {
   type ServiceBindings,
 } from "../api/directory";
 import { Button } from "../components/Button";
+import { Field, Input } from "../components/Field";
+import { ModalForm } from "../components/ModalForm";
+import { Select } from "../components/Select";
 import { Card, CardBody, CardHeader, Empty, KeyValue } from "../components/Card";
 import { DeployCard } from "../components/DeployCard";
 import { ImageName } from "../components/ImageName";
@@ -27,7 +31,9 @@ import { PageHead } from "../components/PageHead";
 import { ServiceLinks } from "../components/ServiceLinks";
 import { Pill } from "../components/Pill";
 import { List, Table } from "../components/Table";
+import { useAction } from "../hooks/useAction";
 import { useT } from "../i18n/context";
+import { mainEnvironmentOf } from "../lib/projects";
 import { formatUnitPorts, hasBindings, projectNames, unitKeyOf } from "../lib/directory";
 import { needsPort, observedPill } from "../lib/systemd";
 import { newMutePath } from "../lib/alerts";
@@ -61,7 +67,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
   const names = projectNames(projects);
   return (
     <>
-      <PageHead title={service.name} subtitle={service.title} actions={<Actions service={service} />} />
+      <PageHead title={service.name} subtitle={service.title} actions={<Actions service={service} projects={projects} />} />
       <Card>
         <CardBody gap={16}>
           <span className="machine-state">
@@ -345,13 +351,18 @@ function BindingList({ label, objects, to }: { label: string; objects: BoundObje
 // Ses conteneurs qui tournent reviennent en proposition ; « Supprimer et
 // ignorer » les dit voulus du même geste (pas pour un binaire, qui n'a pas de
 // conteneur).
-function Actions({ service }: { service: DeclaredServiceDetail }) {
+function Actions({ service, projects }: { service: DeclaredServiceDetail; projects: Project[] }) {
   const t = useT();
   const navigate = useNavigate();
   const [removing, setRemoving] = useState<"delete" | "ignore" | null>(null);
+  const [moving, setMoving] = useState(false);
   const ignoring = removing === "ignore";
   return (
     <>
+      <Button icon="archive" onClick={() => setMoving(true)}>
+        {t("directory.move")}
+      </Button>
+      {moving && <MoveDialog service={service} projects={projects} onClose={() => setMoving(false)} />}
       <Button icon="settings" to={`/services/annuaire/${service.id}/modifier`}>
         {t("directory.edit")}
       </Button>
@@ -375,5 +386,63 @@ function Actions({ service }: { service: DeclaredServiceDetail }) {
         />
       )}
     </>
+  );
+}
+
+// La valeur du choix « un projet nouveau », qu'aucun identifiant de projet ne
+// porte.
+const newProjectChoice = "";
+
+// « Ranger » : choisir le projet, ou en taper un nouveau ; l'environnement
+// n'est demandé que si le projet en a plusieurs. Rien ne bouge sur la
+// machine : seul le rangement change (R-C1-4).
+function MoveDialog({ service, projects, onClose }: { service: DeclaredServiceDetail; projects: Project[]; onClose: () => void }) {
+  const t = useT();
+  const action = useAction();
+  const [projectID, setProjectID] = useState(service.project_id !== "" ? service.project_id : (projects[0]?.id ?? newProjectChoice));
+  const [projectName, setProjectName] = useState("");
+  const project = projects.find((candidate) => candidate.id === projectID);
+  const [environmentID, setEnvironmentID] = useState(service.environment_id);
+  const chosenEnvironment = project?.environments.find((environment) => environment.id === environmentID) ?? (project && mainEnvironmentOf(project));
+  const submit = () => {
+    const to = project === undefined ? { project_name: projectName.trim() } : { environment_id: chosenEnvironment?.id ?? "" };
+    action.run(() => moveService(service.id, to), { topic: "directory", onDone: onClose });
+  };
+  const projectOptions = [
+    ...projects.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+    { value: newProjectChoice, label: t("directory.move_new_project") },
+  ];
+  return (
+    <ModalForm
+      title={t("directory.move_title", service.name)}
+      onClose={onClose}
+      dirty={projectID !== service.project_id || projectName !== ""}
+      onSubmit={submit}
+      submitLabel={t("directory.move")}
+      submitIcon="archive"
+      busy={action.busy}
+      canSubmit={project !== undefined ? chosenEnvironment !== undefined : projectName.trim() !== ""}
+      error={action.error}
+    >
+      <p className="secondary">{t("directory.move_text")}</p>
+      <Field label={t("project.col_project")} htmlFor="move-project">
+        <Select id="move-project" value={projectID} options={projectOptions} onChange={setProjectID} />
+      </Field>
+      {project === undefined && (
+        <Field label={t("project.name_label")} htmlFor="move-project-name" help={t("project.name_help")}>
+          <Input id="move-project-name" mono type="text" value={projectName} onChange={(event) => setProjectName(event.target.value)} placeholder={t("project.name_placeholder")} />
+        </Field>
+      )}
+      {project !== undefined && project.environments.length > 1 && (
+        <Field label={t("project.environment_label")} htmlFor="move-environment">
+          <Select
+            id="move-environment"
+            value={chosenEnvironment?.id ?? ""}
+            options={project.environments.map((environment) => ({ value: environment.id, label: environment.name }))}
+            onChange={setEnvironmentID}
+          />
+        </Field>
+      )}
+    </ModalForm>
   );
 }

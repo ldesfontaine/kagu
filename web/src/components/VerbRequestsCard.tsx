@@ -1,14 +1,16 @@
 import { useState } from "react";
 
+import { fetchProjectDeletePlan } from "../api/directory";
 import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type Declaration, type DeclarationField, type VerbRequest } from "../api/verbRequests";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
-import { declarationLine, declareService, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "../lib/verbRequests";
+import { declarationLine, declareService, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "../lib/verbRequests";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
 import { DeleteMachineDialog } from "./DeleteMachineDialog";
+import { DeletePlanDialog } from "./DeletePlanDialog";
 import { Failure } from "./Failure";
 import "./VerbRequestsCard.scss";
 
@@ -66,8 +68,9 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
 }
 
 // La confirmation d'une demande : une déclaration montre son diff dans la
-// fenêtre commune (mode « request ») ; une suppression de machine garde la
-// sienne, qui dit ce qui part.
+// fenêtre commune (mode « request ») ; un retrait de projet montre son plan
+// (ce qui le retient, les services qui deviennent non rangés) ; une
+// suppression de machine garde la sienne, qui dit ce qui part.
 function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
   const t = useT();
   if (request.verb === declareService) {
@@ -83,6 +86,19 @@ function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: (
       >
         <DeclarationDiff declaration={request.declaration} />
       </ConfirmGesture>
+    );
+  }
+  if (request.verb === deleteProject) {
+    return (
+      <DeletePlanDialog
+        question={`${requestPhrase(t, request)} ?`}
+        confirmLabel={t("project.delete")}
+        loadPlan={() => fetchProjectDeletePlan(request.object.id)}
+        perform={() => confirmVerbRequest(request.id)}
+        topic="all"
+        onDone={onClose}
+        onClose={onClose}
+      />
     );
   }
   return (

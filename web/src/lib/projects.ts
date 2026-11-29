@@ -1,4 +1,4 @@
-import type { Environment, Project, ProjectRequest } from "../api/directory";
+import type { Environment, MoveDestination, PlacementOption, Project, ProjectRequest } from "../api/directory";
 import type { Translate } from "../i18n/context";
 
 // Un projet et sa page publique, côté formulaire. Le formulaire est aussi le
@@ -74,4 +74,25 @@ export function projectsSubtitle(t: Translate, count: number): string {
     return t("project.subtitle_none");
   }
   return count === 1 ? t("project.subtitle_one") : t("project.subtitle", count);
+}
+
+// Ranger dans un projet proposé : son principal s'il existe, sinon le projet
+// se crée du même geste.
+export function placementDestination(option: PlacementOption): MoveDestination {
+  return option.environment_id !== "" ? { environment_id: option.environment_id } : { project_name: option.project_name };
+}
+
+// « Tout valider » : chaque service va dans le projet coché, l'un après
+// l'autre ; picked dit le projet coché d'un service, le proposé sinon.
+export async function validatePlacements(
+  choices: { service_id: string; options: PlacementOption[] }[],
+  picked: Record<string, string>,
+  move: (serviceID: string, to: MoveDestination) => Promise<unknown>,
+): Promise<void> {
+  for (const choice of choices) {
+    const option = choice.options.find((candidate) => candidate.project_name === picked[choice.service_id]) ?? choice.options[0];
+    if (option !== undefined) {
+      await move(choice.service_id, placementDestination(option));
+    }
+  }
 }
