@@ -7,7 +7,7 @@ import { Rich } from "./Rich";
 import "./Card.scss";
 
 // Les cartes se distinguent par un trait, jamais par une ombre.
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
+export function Card({ className, children }: { className?: string | undefined; children: ReactNode }) {
   return <section className={className ? `card ${className}` : "card"}>{children}</section>;
 }
 
@@ -59,6 +59,7 @@ export function Stat({
   foot,
   compact = false,
   wideFoot = false,
+  wrap = false,
   to,
 }: StatFact & {
   meter?: ReactNode;
@@ -66,10 +67,24 @@ export function Stat({
   // Compacte, avec le pied sur toute la largeur de la tuile, sous le chiffre :
   // pour un pied long (« 39 % utilisée, swap 0 o / 2 Go »).
   wideFoot?: boolean;
+  // Compacte, l'étiquette et le pied passent à la ligne au lieu d'être
+  // tronqués, et le chiffre monte au-dessus quand la tuile est étroite : une
+  // bande où aucun libellé n'est coupé (DS 03b).
+  wrap?: boolean;
 }) {
+  const classes = ["card-b", "stat"];
+  if (compact) {
+    classes.push("stat-compact");
+  }
+  if (compact && wideFoot) {
+    classes.push("stat-wide-foot");
+  }
+  if (compact && wrap) {
+    classes.push("stat-wrap");
+  }
   const tile = (
-    <Card>
-      <div className={compact ? (wideFoot ? "card-b stat stat-compact stat-wide-foot" : "card-b stat stat-compact") : "card-b stat"}>
+    <Card className={compact && wrap ? "stat-wrap-box" : undefined}>
+      <div className={classes.join(" ")}>
         <span className="label">
           <Icon name={icon} />
           <span>{label}</span>

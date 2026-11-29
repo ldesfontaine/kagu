@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Outlet } from "react-router";
 
-import { moveService, useDeclaredServices, usePlacementChoices, useShownProjects, type DeclaredService, type PlacementChoice, type ShownProject } from "../api/directory";
+import { moveService, useDeclaredServices, usePlacementChoices, useShownProjects, type PlacementChoice } from "../api/directory";
 import { ActionButton } from "../components/ActionButton";
 import { Button } from "../components/Button";
 import { Card, CardBody, CardHeader } from "../components/Card";
@@ -14,9 +14,9 @@ import { useAction } from "../hooks/useAction";
 import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useT } from "../i18n/context";
 import { counted } from "../lib/counted";
-import { projectTarget, projectsPath, showsEnvironments, unfiledPath } from "../lib/hierarchy";
+import { projectsPath, unfiledPath } from "../lib/hierarchy";
 import { placementDestination, validatePlacements } from "../lib/projects";
-import { useProjectGestures } from "./projects/projectGestures";
+import { ProjectTile } from "./projects/ProjectTile";
 
 // Projets, la première des deux portes (06 §4.4) : une tuile par projet,
 // la tuile des non rangés en tête (R-OBJ-3), ceux du socle en dernier. Le
@@ -73,33 +73,6 @@ export function Projects() {
       )}
       {/* Les fenêtres de l'adresse : créer ou modifier un projet. */}
       <Outlet />
-    </>
-  );
-}
-
-// Une tuile de projet : ses services en une ligne, le nombre de services et,
-// s'il en a plusieurs, d'environnements. Elle ouvre sa page, ou son seul
-// service.
-function ProjectTile({ project, services }: { project: ShownProject; services: ReadonlyMap<string, DeclaredService> }) {
-  const t = useT();
-  const gestures = useProjectGestures(project);
-  const names = [...new Set(project.service_ids.flatMap((id) => services.get(id)?.name ?? []))];
-  return (
-    <>
-      <Tile
-        to={projectTarget(project)}
-        icon="box"
-        name={project.name}
-        line={names.length > 0 ? names.join(", ") : project.title}
-        actions={gestures.actions}
-        foot={
-          <>
-            <span>{project.service_ids.length === 0 ? t("machines.tile_no_service") : counted(t, "machines.tile_services", project.service_ids.length)}</span>
-            {showsEnvironments(project) && <span>{counted(t, "project.tile_environments", project.environments.length)}</span>}
-          </>
-        }
-      />
-      {gestures.dialog}
     </>
   );
 }

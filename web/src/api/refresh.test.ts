@@ -19,6 +19,10 @@ describe("topicsOf", () => {
     expect(topicsOf("/api/attention")).toEqual(["verb_requests", "machines", "alerts"]);
   });
 
+  it("relit « Premiers pas » quand l'agent, une cible, un ordre ou l'annuaire change", () => {
+    expect(topicsOf("/api/first-steps")).toEqual(["machines", "backups", "actions", "directory"]);
+  });
+
   it("sends the declared directory to its own topic, though its path says services", () => {
     expect(topicsOf("/api/directory/services")).toEqual(["directory"]);
     expect(topicsOf("/api/directory/services/svc_1")).toEqual(["directory"]);

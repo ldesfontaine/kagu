@@ -148,6 +148,40 @@
   }
 }
 
+// La tuile compacte qui ne coupe rien : l'étiquette et le pied passent à la
+// ligne, une pastille aussi. Étroite, le chiffre monte au-dessus de
+// l'étiquette, pour lui laisser toute la largeur.
+.stat-wrap-box {
+  container-type: inline-size;
+}
+
+.stat-compact.stat-wrap {
+  .label span,
+  .foot,
+  .foot .pill,
+  .foot .pill-label {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .foot .pill {
+    height: auto;
+    min-height: var(--pill-h-sm);
+  }
+}
+
+@container (max-width: 180px) {
+  .stat-compact.stat-wrap {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "label"
+      "value"
+      "foot";
+    row-gap: var(--space-1);
+  }
+}
+
 // Le pied sur toute la largeur, sous le chiffre et l'étiquette : la fiche d'une
 // machine, dont les pieds sont longs. La tuile reste sur deux lignes.
 .stat-compact.stat-wide-foot {

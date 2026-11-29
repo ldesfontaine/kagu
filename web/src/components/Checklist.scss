@@ -24,6 +24,12 @@
   }
 }
 
+// Une ligne faite que l'on ne coche pas soi-même : elle passe au second plan.
+.checklist-item.done > label {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 // Le détail se range sous le texte de la case, pas sous la case.
 .checklist-body {
   display: flex;
@@ -31,4 +37,9 @@
   gap: var(--space-2);
   padding-left: var(--space-6);
   color: var(--ink-2);
+}
+
+// Un bouton dans le détail garde sa largeur.
+.checklist-body > .btn {
+  align-self: flex-start;
 }

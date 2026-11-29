@@ -1,21 +1,16 @@
-@use "../styles/breakpoints" as bp;
-
-// La vue d'ensemble tient sur un écran de portable (#141) : 12 px entre ses
-// blocs et pas de sous-titre (la tuile Machines dit déjà le compte), pour
-// cette page seulement (.content, global, garde ses 24 px).
-// Sous 860 px le flux reste naturel : tout passe en colonnes plus étroites.
-//
-// Les coupures sont à 1280 px et non à 1100 : la barre latérale prend 232 px,
-// une tuile ou une carte de machine serait trop étroite entre les deux.
+// L'accueil : 12 px entre ses blocs, pour cette page seulement (.content,
+// global, garde ses 24 px). La page est le conteneur de la bande de chiffres :
+// ses colonnes suivent la largeur du contenu, barre latérale ôtée.
 // (« overview » seul est déjà la classe du schéma, NetworkOverview.scss.)
 .overview-page {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  container-type: inline-size;
 }
 
-// Un bloc de la page : son titre sur la même ligne que son lien, puis le
+// Un bloc de la page : son titre sur la même ligne que ses liens, puis le
 // contenu à 8 px.
 .overview-block {
   display: flex;
@@ -27,127 +22,32 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-3);
 }
 
-// La bande de cinq tuiles compactes. La tuile Alertes, la dernière, est la
-// plus large : son pied porte la plus urgente, un texte long ; les trois
-// autres, dont le pied est court, cèdent chacune un peu de place.
+.overview-see-all {
+  display: inline-flex;
+  gap: var(--space-3);
+}
+
+// La bande de chiffres (DS 03b), jamais coupée : six sur une rangée à partir de
+// 1260 px de contenu, sinon deux rangées de trois ; sur un téléphone, où trois
+// colonnes couperaient « Disponibilité », trois rangées de deux.
 .overview-stats {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.05fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.55fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-4);
 }
 
-// Une rangée de cartes de machine, quatre de front.
-.overview-machines-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-// Une carte qui est un lien : même dessin, le trait s'appuie au survol. Trois
-// lignes serrées ; sa largeur est le conteneur des jauges (Resources.scss).
-// La carte entière ouvre la fiche : le lien du nom s'étend sur elle. Le geste
-// du type inconnu est un second lien, posé au-dessus (MachineKind).
-.machine-card {
-  position: relative;
-  color: inherit;
-  padding: var(--space-4);
-  gap: var(--space-2);
-  container-type: inline-size;
-
-  &:hover {
-    border-color: var(--line-strong);
-  }
-
-  .machine-card-link {
-    color: inherit;
-
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-    }
-  }
-}
-
-.machine-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-// Le nom puis l'adresse, sur une ligne ; l'adresse cède la place la première.
-.machine-card-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  flex: 1 1 auto;
-  min-width: 0;
-
-  .card-t {
-    flex: 0 1 auto;
-  }
-
-  .mono {
-    flex: 1 1 0;
-  }
-}
-
-// Le système puis le dernier signal : une ligne, tronquée plutôt que cassée.
-.machine-card-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-// Ce qui se tronque plutôt que de casser la ligne, dans le titre et le pied.
-.machine-card-clip {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.machine-card-foot .machine-card-seen {
-  flex: none;
-}
-
-@media (max-width: bp.$desktop) {
+@container (min-width: 1260px) {
   .overview-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .overview-machines-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
-@media (max-width: bp.$tablet) {
+@container (max-width: 560px) {
   .overview-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
   }
-
-  .overview-machines-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: bp.$phone) {
-  .overview-stats {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-// Les pastilles de l'en-tête d'une carte machine : l'agent revenu en arrière
-// à côté de l'état en ligne.
-.machine-card-pills {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  justify-content: flex-end;
 }
