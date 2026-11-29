@@ -1,5 +1,6 @@
 import { type CopyState, useCopy } from "../hooks/useCopy";
 import { useT } from "../i18n/context";
+import { joinPasteText } from "../lib/machines";
 import { Button } from "./Button";
 
 const labels: Record<CopyState, string> = {
@@ -22,7 +23,7 @@ export function CopyButton({ text, ghost = false }: { text: string; ghost?: bool
 // commandes, une par ligne, que le bloc fait défiler plutôt que de les couper.
 // `short` : dans une carte étroite, le texte tient sur une ligne, tronqué ;
 // `title` le donne entier à l'infobulle. `copy` : ce que le bouton copie,
-// quand c'est plus que le texte montré (la ligne join et son jeton).
+// quand c'est plus que le texte montré (CommandLine et son jeton).
 export function TokenBox({ value, lines = false, short = false, title, copy = value }: { value: string; lines?: boolean; short?: boolean; title?: string; copy?: string }) {
   return (
     <div className={short ? "token-box token-box-short" : "token-box"} title={title}>
@@ -30,6 +31,14 @@ export function TokenBox({ value, lines = false, short = false, title, copy = va
       <CopyButton text={copy} />
     </div>
   );
+}
+
+// Une commande à copier (G-16). `token` : la seconde ligne du collage,
+// qu'un seul bouton copie après la commande sans qu'elle se montre dans le
+// bloc (Ajouter une machine, R-B1-10) : join la lit sur le terminal, jamais
+// dans la commande ; l'écran montre le jeton à part.
+export function CommandLine({ command, token }: { command: string; token?: string }) {
+  return <TokenBox value={command} copy={token === undefined ? command : joinPasteText({ command, token })} />;
 }
 
 // Une liste de valeurs, chacune avec son bouton : on les colle une à une dans

@@ -40,6 +40,28 @@
   }
 }
 
+// Une grille à double entrée : des cases séparées, que la page dessine ; les
+// en-têtes au texte, sans étiquette de section.
+.table-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: var(--space-2);
+
+  th {
+    padding: var(--space-3);
+    text-align: left;
+    vertical-align: bottom;
+    font-weight: 600;
+
+    small {
+      display: block;
+      color: var(--muted);
+      font-size: var(--fs-label);
+      font-weight: 400;
+    }
+  }
+}
+
 // Colonnes au contenu : la première, le nom, prend le reste de la largeur.
 .table-fit {
   th:not(:first-child),

@@ -71,16 +71,7 @@ const pageSources = sources.filter((file) => file.path.startsWith("pages/") || f
 // Les balises de base d'une page : un composant les porte, la page ne les écrit pas.
 const bareTags = /<(button|table|input|select|textarea)\b|role="dialog"/g;
 
-const bareTagCeilings: Record<string, number> = {
-  "pages/Audit.tsx": 1,
-  "pages/VisualSystem.tsx": 7,
-  "pages/alerts/AlertRow.tsx": 1,
-  "pages/alerts/SelectableAlerts.tsx": 1,
-  "pages/firewalls/FirewallFlows.tsx": 1,
-  "pages/firewalls/FirewallInterfaces.tsx": 1,
-  "pages/settings/ReachChoices.tsx": 1,
-  "pages/settings/VerbChoices.tsx": 1,
-};
+const bareTagCeilings: Record<string, number> = {};
 
 // Le seul style en ligne : la position d'une infobulle, qui vient de la souris.
 const inlineStyleHomes = ["components/netmap/LinkLayer.tsx"];
@@ -122,7 +113,6 @@ const absentFromShowcase: string[] = [
   "components/CertificateCheck.tsx : CertificateFingerprint",
   "components/Chart.tsx : Chart",
   "components/Checklist.tsx : Checklist",
-  "components/Choice.tsx : Choice",
   "components/ConfirmModal.tsx : ConfirmDialog",
   "components/ContainerTable.tsx : ContainerFilter",
   "components/ContainerTable.tsx : ContainerTable",

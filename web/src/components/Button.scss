@@ -101,3 +101,41 @@
     }
   }
 }
+
+// Le lien et la carte suivent la règle des 860 px, qui fait grandir un
+// bouton : ils gardent leur hauteur propre.
+
+// Il a l'air d'un lien.
+.btn-link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  color: var(--accent);
+  white-space: normal;
+  text-align: left;
+
+  &:hover:not(:disabled) {
+    color: var(--ink);
+  }
+}
+
+// Une carte qui s'ouvre : ce qu'elle dit se lit en colonne, de haut en bas.
+.btn-tile {
+  height: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  font: inherit;
+  white-space: normal;
+  text-align: left;
+
+  &:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+}

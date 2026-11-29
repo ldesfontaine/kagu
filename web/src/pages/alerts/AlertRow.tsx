@@ -5,6 +5,7 @@ import { useRefresh } from "../../api/refresh";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
+import { Checkbox } from "../../components/Field";
 import { Dot, Pill } from "../../components/Pill";
 import { useAction } from "../../hooks/useAction";
 import { useNow } from "../../hooks/useNow";
@@ -44,7 +45,7 @@ export function AlertRow({
   return (
     <div className="row alert-row">
       {onSelect !== undefined && (
-        <input className="alert-row-check" type="checkbox" checked={selected === true} onChange={onSelect} aria-label={t("alerts.select_alert", `${text.fact} · ${alert.object.name}`)} />
+        <Checkbox className="alert-check alert-row-check" readLabel={t("alerts.select_alert", `${text.fact} · ${alert.object.name}`)} checked={selected === true} onChange={onSelect} />
       )}
       <Dot tone={severityTones[alert.severity]} />
       <span className="txt">

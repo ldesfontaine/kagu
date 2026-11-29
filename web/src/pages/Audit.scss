@@ -15,21 +15,6 @@
   margin-top: var(--space-3);
 }
 
-// Un objet se suit d'un clic : il a l'air d'un lien, sans quitter la page.
-.audit-object {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  color: var(--accent);
-  cursor: pointer;
-  text-align: left;
-
-  &:hover {
-    color: var(--ink);
-  }
-}
-
 // Le filtre sur l'acteur : un genre, un texte, sur une ligne compacte.
 .audit-actor-filter {
   display: flex;

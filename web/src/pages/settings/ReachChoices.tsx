@@ -2,7 +2,7 @@ import type { ReachMachine } from "../../api/apiTokens";
 import { useMachines } from "../../api/machines";
 import { Select } from "../../components/Select";
 import { Note } from "../../components/Card";
-import { Input } from "../../components/Field";
+import { Checkbox, Input } from "../../components/Field";
 import { useT } from "../../i18n/context";
 import { kindsByID } from "../../lib/machines";
 import { parseGuestNumbers, type ReachFormValues, type ReachMode } from "../../lib/apiTokens";
@@ -48,13 +48,18 @@ export function ReachChoices({
         <fieldset className="verb-choices">
           {machines.length === 0 && <span className="secondary">{t("api_token.reach_machines_empty")}</span>}
           {machines.map((machine) => (
-            <label key={machine.id} className="verb-choice">
-              <input type="checkbox" checked={values.machines.includes(machine.id)} onChange={() => toggleMachine(machine.id)} />
-              <span className="verb-choice-label">
-                {machine.name}
-                {kinds.has(machine.id) && <span className="secondary"> {t(`machine.kind_${kinds.get(machine.id) ?? "unknown"}`)}</span>}
-              </span>
-            </label>
+            <Checkbox
+              key={machine.id}
+              className="verb-choice"
+              checked={values.machines.includes(machine.id)}
+              onChange={() => toggleMachine(machine.id)}
+              label={
+                <span className="verb-choice-label">
+                  {machine.name}
+                  {kinds.has(machine.id) && <span className="secondary"> {t(`machine.kind_${kinds.get(machine.id) ?? "unknown"}`)}</span>}
+                </span>
+              }
+            />
           ))}
           {values.machines.length === 0 && <Note tone="warn">{t("api_token.reach_machines_none")}</Note>}
         </fieldset>

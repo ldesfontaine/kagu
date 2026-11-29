@@ -139,6 +139,12 @@
       left: 16px;
     }
   }
+
+  // Grisé : il dit le réglage, on ne le change pas.
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 }
 
 // Des cases à cocher côte à côte : composants touchés, capacités, projets.

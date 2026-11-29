@@ -11,7 +11,9 @@ import { ConfirmInline } from "../components/ConfirmInline";
 import { ConfirmGesture } from "../components/ConfirmGesture";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { CardGrid, EntityCard } from "../components/EntityCard";
-import { Checkbox, Checks, Field, Input } from "../components/Field";
+import { Choice } from "../components/Choice";
+import { CommandLine } from "../components/Copy";
+import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { RequestRight } from "../components/RequestRight";
@@ -25,6 +27,7 @@ import { RightsList } from "../components/RightsList";
 import { SectionHead } from "../components/SectionHead";
 import { Select } from "../components/Select";
 import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
+import { StatusPill } from "../components/StatusPill";
 import { StepTrail } from "../components/StepTrail";
 import { List, RowLink, RowText, RowWhen, Table } from "../components/Table";
 import { Wizard, type WizardStep } from "../components/Wizard";
@@ -72,6 +75,11 @@ const demoMachines = [
   "lab-test",
 ];
 
+const sampleFilters = ["all", "active", "stopped"] as const;
+type SampleFilter = (typeof sampleFilters)[number];
+
+const wizardModes: readonly WizardMode[] = ["create", "edit"];
+
 function machineOptions(names: readonly string[]) {
   return names.map((name) => ({ value: name, label: name }));
 }
@@ -82,6 +90,9 @@ export function VisualSystem() {
   const { t, version } = useI18n();
   const [machine, setMachine] = useState("vps-paris-1");
   const [manyMachine, setManyMachine] = useState("vps-lyon-2");
+  const [filter, setFilter] = useState<SampleFilter>("all");
+  const [renewOn, setRenewOn] = useState(true);
+  const [renewOff, setRenewOff] = useState(false);
   return (
     <>
       <PageHead
@@ -266,6 +277,8 @@ export function VisualSystem() {
               <RightPill state="missing" />
               <RightPill state="unavailable" />
               <RightPill state="unknown" />
+              <StatusPill word={t("state.online")} tone="ok" />
+              <StatusPill word={t("visual.states.unknown_tone")} tone="degraded" />
               <Pill tone="neutral" dot={false}>
                 {version}
               </Pill>
@@ -291,25 +304,13 @@ export function VisualSystem() {
                 <Select id="vs-many-machines" icon="server" value={manyMachine} options={machineOptions(demoMachines)} onChange={setManyMachine} />
               </Field>
               <Field label={t("visual.fields.filter")}>
-                <span className="seg" role="radiogroup" aria-label={t("visual.fields.filter")}>
-                  <label>
-                    <input type="radio" name="vs-filter" defaultChecked />
-                    <span>{t("visual.fields.all")}</span>
-                  </label>
-                  <label>
-                    <input type="radio" name="vs-filter" />
-                    <span>{t("visual.fields.active")}</span>
-                  </label>
-                  <label>
-                    <input type="radio" name="vs-filter" />
-                    <span>{t("visual.fields.stopped")}</span>
-                  </label>
-                </span>
+                <Choice label={t("visual.fields.filter")} name="vs-filter" choices={sampleFilters} value={filter} text={(choice) => t(`visual.fields.${choice}`)} onChange={setFilter} />
               </Field>
               <Field label={t("visual.fields.auto_renew")}>
                 <div className="cluster control-row">
-                  <input type="checkbox" className="toggle" role="switch" defaultChecked aria-label={t("visual.fields.enabled")} />
-                  <input type="checkbox" className="toggle" role="switch" aria-label={t("visual.fields.disabled")} />
+                  <Toggle label={t("visual.fields.enabled")} checked={renewOn} onChange={setRenewOn} />
+                  <Toggle label={t("visual.fields.disabled")} checked={renewOff} onChange={setRenewOff} />
+                  <Toggle label={t("visual.fields.locked")} checked onChange={() => undefined} disabled />
                 </div>
               </Field>
               <Field label={t("visual.fields.tooltip")}>
@@ -368,6 +369,19 @@ export function VisualSystem() {
                   <LockedAction fix={{ command: t("anchor.cmd_list"), machine: "demo" }} />
                   <RootCommand command={t("anchor.cmd_list")} short />
                   <RequestRight machineID="demo" right="probe.lan" />
+                </div>
+              </CardBody>
+            </Card>
+          </section>
+
+          <section>
+            <h2 className="side-label section-label">{t("visual.command.title")}</h2>
+            <Card>
+              <CardBody>
+                <p className="secondary">{t("visual.command.text")}</p>
+                <div className="stack gap-10">
+                  <CommandLine command={t("visual.command.upgrade")} />
+                  <CommandLine command={t("visual.command.join")} token={t("visual.command.token")} />
                 </div>
               </CardBody>
             </Card>
@@ -661,16 +675,7 @@ function WizardSample() {
   return (
     <div className="stack gap-14">
       <div>
-        <span className="seg" role="radiogroup" aria-label={t("visual.wizard.mode_label")}>
-          <label>
-            <input type="radio" name="vs-wizard-mode" checked={mode === "create"} onChange={() => setMode("create")} />
-            <span>{t("visual.wizard.mode_create")}</span>
-          </label>
-          <label>
-            <input type="radio" name="vs-wizard-mode" checked={mode === "edit"} onChange={() => setMode("edit")} />
-            <span>{t("visual.wizard.mode_edit")}</span>
-          </label>
-        </span>
+        <Choice label={t("visual.wizard.mode_label")} name="vs-wizard-mode" choices={wizardModes} value={mode} text={(choice) => t(`visual.wizard.mode_${choice}`)} onChange={setMode} />
       </div>
       <div>
         <Button onClick={() => setOpen(true)}>{t("visual.wizard.open")}</Button>

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { acknowledgeAlerts, type Alert } from "../../api/alerts";
 import { useRefresh } from "../../api/refresh";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
+import { Checkbox } from "../../components/Field";
 import { Failure } from "../../components/Failure";
 import { Pill } from "../../components/Pill";
 import { List } from "../../components/Table";
@@ -43,13 +44,17 @@ export function SelectableAlerts({ alerts, notice: message, setNotice: setMessag
     });
   };
   const groups = groupByMachine(alerts);
+  const allCovered = coverage(selected, all);
   return (
     <Card>
       <div className="alert-bulk">
-        <label className="alert-check">
-          <SelectBox state={coverage(selected, all)} onChange={() => toggle(all)} />
-          <span>{t("alerts.select_all")}</span>
-        </label>
+        <Checkbox
+          className="alert-check"
+          label={<span>{t("alerts.select_all")}</span>}
+          checked={allCovered === "all"}
+          indeterminate={allCovered === "some"}
+          onChange={() => toggle(all)}
+        />
         <span className="secondary" aria-live="polite">
           {selected.size > 0 && selectedLabel(t, selected.size)}
         </span>
@@ -71,13 +76,18 @@ export function SelectableAlerts({ alerts, notice: message, setNotice: setMessag
       {groups.map((group) => {
         const ids = selectableIDs(group.alerts);
         const name = group.machineName === "" ? t("alert.no_machine") : group.machineName;
+        const covered = coverage(selected, ids);
         return (
           <section className="alert-group" key={group.machineID || "none"}>
             <div className="alert-group-head">
-              <label className="alert-check">
-                <SelectBox state={coverage(selected, ids)} onChange={() => toggle(ids)} label={t("alerts.select_machine", name)} />
-                <b>{name}</b>
-              </label>
+              <Checkbox
+                className="alert-check"
+                label={<b>{name}</b>}
+                readLabel={t("alerts.select_machine", name)}
+                checked={covered === "all"}
+                indeterminate={covered === "some"}
+                onChange={() => toggle(ids)}
+              />
               <span className="secondary">{groupCountLabel(t, group.alerts.length)}</span>
             </div>
             <List>
@@ -90,16 +100,4 @@ export function SelectableAlerts({ alerts, notice: message, setNotice: setMessag
       })}
     </Card>
   );
-}
-
-// Une case qui couvre un ensemble : cochée, vide, ou indéterminée quand une
-// partie seulement l'est ; l'état indéterminé ne se pose que par le DOM.
-function SelectBox({ state, onChange, label }: { state: "all" | "some" | "none"; onChange: () => void; label?: string }) {
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (box.current) {
-      box.current.indeterminate = state === "some";
-    }
-  }, [state]);
-  return <input ref={box} type="checkbox" checked={state === "all"} onChange={onChange} aria-label={label} />;
 }
