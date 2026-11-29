@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, failureOf } from "../api/client";
 import { containerLogStreamPath, fetchContainerLogs, type LogLine } from "../api/containers";
 import { useT } from "../i18n/context";
+import { openLogStream } from "../lib/logStream";
 import { formatClock } from "../lib/time";
 import { Button } from "./Button";
 import { Failure } from "./Failure";
@@ -78,37 +79,34 @@ export function LogViewer({ containerID }: { containerID: string }) {
       setStatus("error");
       return;
     }
-    const source = new EventSource(path);
-    source.addEventListener("line", (event: MessageEvent<string>) => {
-      received = true;
-      setStatus("live");
-      append([JSON.parse(event.data) as LogLine]);
+    return openLogStream(() => new EventSource(path), window, {
+      line: (line) => {
+        received = true;
+        setStatus("live");
+        append([line]);
+      },
+      end: (payload) => {
+        if (!payload.error && Date.now() - openedAt >= followLimitMs) {
+          setReopened((count) => count + 1);
+          return;
+        }
+        setFollowing(false);
+        if (payload.error) {
+          setError(new ApiError(502, payload.error));
+          setStatus("error");
+        } else {
+          setStatus("ended");
+        }
+      },
+      broken: () => {
+        setFollowing(false);
+        if (!received) {
+          fetchOnce();
+        } else {
+          setStatus("ended");
+        }
+      },
     });
-    source.addEventListener("end", (event: MessageEvent<string>) => {
-      source.close();
-      const payload = JSON.parse(event.data) as { error?: string };
-      if (!payload.error && Date.now() - openedAt >= followLimitMs) {
-        setReopened((count) => count + 1);
-        return;
-      }
-      setFollowing(false);
-      if (payload.error) {
-        setError(new ApiError(502, payload.error));
-        setStatus("error");
-      } else {
-        setStatus("ended");
-      }
-    });
-    source.onerror = () => {
-      source.close();
-      setFollowing(false);
-      if (!received) {
-        fetchOnce();
-      } else {
-        setStatus("ended");
-      }
-    };
-    return () => source.close();
   }, [containerID, following, reopened, append, fetchOnce]);
 
   useEffect(() => {
