@@ -294,9 +294,12 @@ type ProjectDefinition struct {
 }
 
 // Filter restreint la liste des services ; un champ vide ne restreint pas.
+// Unplaced ne garde que les services rangés nulle part.
 type Filter struct {
-	MachineID string
-	ProjectID string
+	MachineID     string
+	ProjectID     string
+	EnvironmentID string
+	Unplaced      bool
 }
 
 // LinkedObject est un objet qui vise un service déclaré : une sonde ou un

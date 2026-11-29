@@ -72,7 +72,7 @@ const shots: Shot[] = [
   { name: "silence", url: "/parametres/silences/nouveau", ready: "dialog[open] #silence-target-kind" },
   {
     name: "projet",
-    url: "/services/projets/nouveau",
+    url: "/projets/nouveau",
     ready: "dialog[open] #project-name",
     open: async (page) => {
       await page.locator("#project-name").fill("client-a");

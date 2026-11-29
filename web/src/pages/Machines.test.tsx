@@ -23,6 +23,7 @@ vi.mock("../api/machines", () => ({
   useMachines: () => loaded({ machines, pending: [], join: { ready: true } }),
   deleteMachineToken: () => Promise.resolve(),
 }));
+vi.mock("../api/counts", () => ({ useCounts: () => loaded({ modules: [] }) }));
 vi.mock("../api/resources", () => ({ useCurrentResources: () => loaded({ machines: [] }) }));
 vi.mock("../api/actions", () => ({ useAgentUpdatePlan: () => loaded(null) }));
 vi.mock("../api/directory", () => ({ useDeclaredServices: () => loaded({ services: [{ machine_id: "m1" }, { machine_id: "m1" }] }) }));
@@ -73,7 +74,7 @@ beforeEach(() => {
 });
 
 describe("Machines", () => {
-  it("R-OBJ-10 : avec une seule machine, la liste Machines se montre et ses tuiles ne disent ni projet ni environnement", () => {
+  it("TestR_OBJ_10_ProjectsAndMachinesStayWithOneItem : avec une seule machine, la liste Machines se montre, avec « Ajouter », et ses tuiles ne disent ni projet ni environnement", () => {
     const markup = render();
     expect(markup).toContain('class="tile-grid"');
     expect(markup).toMatch(/<a class="tile-name linked" href="\/machines\/m1"[^>]*>m1<\/a>/);

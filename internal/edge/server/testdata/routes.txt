@@ -72,6 +72,8 @@ POST /api/directory/services/{id}/actions/redeploy
 POST /api/directory/services/{id}/actions/move
 PUT /api/directory/units/{id}/update-policy
 POST /api/directory/units/{id}/actions/upgrade
+GET /api/projects
+GET /api/environments/{id}
 GET /api/directory/projects
 POST /api/directory/projects
 GET /api/directory/projects/{id}

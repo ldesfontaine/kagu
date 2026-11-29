@@ -24,7 +24,7 @@ var links = []Link{
 	{"channels", "/parametres#canaux", []string{"nav.settings", "settings.section_notifications", "channel.title"}},
 	{"api_tokens", "/parametres#jetons-api", []string{"nav.settings", "settings.section_ai", "api_token.title"}},
 	{"mail", "/parametres#e-mails", []string{"nav.settings", "settings.section_mail"}},
-	{"projects", "/services/projets", []string{"nav.services", "services.tab_projects"}},
+	{"projects", "/projets", []string{"nav.projects"}},
 }
 
 const linkOpen = "{link:"

@@ -117,16 +117,6 @@
     box-shadow: var(--shadow-1);
   }
 
-  // Le point d'un module sans objet : à configurer. Même trait que le
-  // compteur, sans chiffre.
-  .to-configure {
-    margin-left: auto;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-
   .count {
     margin-left: auto;
     font-family: var(--mono);
@@ -286,7 +276,8 @@ h1 {
   align-items: center;
 }
 
-// L'en-tête du téléphone n'existe qu'en dessous de 860 px.
+// L'en-tête du téléphone n'existe qu'en dessous de 860 px. « Chercher »
+// pousse le bouton du menu à droite.
 .topbar {
   display: none;
 }
@@ -311,6 +302,10 @@ h1 {
     width: 20px;
     height: 20px;
   }
+}
+
+.search-button {
+  margin-left: auto;
 }
 
 .scrim {

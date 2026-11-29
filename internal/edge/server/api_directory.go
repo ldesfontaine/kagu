@@ -118,6 +118,26 @@ type projectsResponse struct {
 	Projects []projectJSON `json:"projects"`
 }
 
+// La liste Projets (R-C1-10) : base range le projet en dernier, sous
+// « Socle » ; unfiled compte les services non rangés (R-OBJ-3). Le serveur
+// juge ce qui se montre, l'écran ne le déduit pas.
+type shownProjectJSON struct {
+	projectJSON
+	Base bool `json:"base"`
+}
+
+type shownProjectsResponse struct {
+	Projects []shownProjectJSON `json:"projects"`
+	Unfiled  int                `json:"unfiled"`
+}
+
+// Un environnement lu seul, avec le projet qui le porte.
+type environmentDetailJSON struct {
+	environmentJSON
+	ProjectID   string `json:"project_id"`
+	ProjectName string `json:"project_name"`
+}
+
 // Le corps d'une création ou d'une édition : ce que l'opérateur dit, sans
 // ce que le serveur pose (identifiant, provenance, dates). Une unité qui
 // garde son identifiant reste la même.
@@ -243,17 +263,13 @@ func linkedObjectsToJSON(objects []directory.LinkedObject) []linkedObjectJSON {
 
 func (s *Server) projectToJSON(r *http.Request, interfaceLanguage lang.Code, found directory.Project) projectJSON {
 	response := projectJSON{
-		ID:         found.ID,
-		Name:       found.Name,
-		Title:      found.Title,
-		ServiceIDs: found.ServiceIDs(),
-		Environments: httpx.ConvertAll(found.Environments, func(environment directory.Environment) environmentJSON {
-			return environmentJSON{
-				ID: environment.ID, Name: environment.Name, Main: environment.Main, ServiceIDs: orEmpty(environment.ServiceIDs),
-			}
-		}),
-		CreatedAt: found.CreatedAt.UTC(),
-		UpdatedAt: found.UpdatedAt.UTC(),
+		ID:           found.ID,
+		Name:         found.Name,
+		Title:        found.Title,
+		ServiceIDs:   found.ServiceIDs(),
+		Environments: httpx.ConvertAll(found.Environments, environmentToJSON),
+		CreatedAt:    found.CreatedAt.UTC(),
+		UpdatedAt:    found.UpdatedAt.UTC(),
 	}
 	publication := found.Publication
 	if !publication.IsPublished() {
@@ -268,6 +284,10 @@ func (s *Server) projectToJSON(r *http.Request, interfaceLanguage lang.Code, fou
 		PublicURL: s.statusPublicURL(r, publication.Slug), PublishedAt: publication.PublishedAt.UTC(),
 	}
 	return response
+}
+
+func environmentToJSON(environment directory.Environment) environmentJSON {
+	return environmentJSON{ID: environment.ID, Name: environment.Name, Main: environment.Main, ServiceIDs: orEmpty(environment.ServiceIDs)}
 }
 
 // projectsToJSON résout la langue de l'interface une fois pour la liste.
@@ -327,7 +347,11 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 }
 
 func (s *Server) listDeclaredServices(w http.ResponseWriter, r *http.Request) {
-	filter := directory.Filter{MachineID: r.URL.Query().Get("machine"), ProjectID: r.URL.Query().Get("project")}
+	query := r.URL.Query()
+	filter := directory.Filter{
+		MachineID: query.Get("machine"), ProjectID: query.Get("project"),
+		EnvironmentID: query.Get("environment"), Unplaced: query.Get("unplaced") == "1",
+	}
 	found, err := s.reader.ListDeclaredServices(r.Context(), filter)
 	if s.failed(w, r, err, nil) {
 		return
@@ -432,6 +456,41 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, projectsResponse{Projects: projects})
+}
+
+// listShownProjects rend la liste Projets : ce que l'écran montre, dans
+// l'ordre où il le montre.
+func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
+	projects, err := s.reader.ListProjects(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	services, err := s.reader.ListDeclaredServices(r.Context(), directory.Filter{})
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	shown := directory.ListShown(projects, services)
+	converted, err := s.projectsToJSON(r, httpx.ConvertAll(shown.Projects, func(project directory.ShownProject) directory.Project { return project.Project }))
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	response := shownProjectsResponse{Projects: make([]shownProjectJSON, 0, len(converted)), Unfiled: shown.Unfiled}
+	for index, project := range converted {
+		response.Projects = append(response.Projects, shownProjectJSON{projectJSON: project, Base: shown.Projects[index].Base})
+	}
+	s.writeAPI(w, http.StatusOK, response)
+}
+
+func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {
+	projects, err := s.reader.ListProjects(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	project, environment, err := directory.EnvironmentOf(projects, r.PathValue("id"))
+	if s.failed(w, r, err, directory.ErrEnvironmentNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, environmentDetailJSON{environmentJSON: environmentToJSON(environment), ProjectID: project.ID, ProjectName: project.Name})
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {

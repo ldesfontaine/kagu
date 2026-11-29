@@ -23,6 +23,7 @@ describe("topicsOf", () => {
     expect(topicsOf("/api/directory/services")).toEqual(["directory"]);
     expect(topicsOf("/api/directory/services/svc_1")).toEqual(["directory"]);
     expect(topicsOf("/api/directory/projects")).toEqual(["directory"]);
+    expect(topicsOf("/api/projects")).toEqual(["directory"]);
   });
 
   it("rereads the file journal when the directory changes", () => {

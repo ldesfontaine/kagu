@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Outlet } from "react-router";
 
 import { useAgentUpdatePlan } from "../api/actions";
+import { useCounts } from "../api/counts";
 import { deleteMachineToken, useMachines, type PendingToken } from "../api/machines";
 import { useDeclaredServices } from "../api/directory";
 import { useCurrentResources } from "../api/resources";
@@ -14,6 +15,7 @@ import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
 import { NetworkMap } from "../components/netmap/NetworkMap";
 import { PageHead } from "../components/PageHead";
 import { TabNav } from "../components/TabNav";
+import { Tile, TileGrid } from "../components/Tile";
 import { Dot, Pill } from "../components/Pill";
 import { List, RowText, Table } from "../components/Table";
 import { Verdict } from "../components/Verdict";
@@ -25,7 +27,7 @@ import { useT, type Translate } from "../i18n/context";
 import { behindAgents } from "../lib/agentUpdate";
 import { buildMachineTree, summarizeMachines, type TreeSummary } from "../lib/machineTree";
 import { liveMachines, machinesSubtitle, servicesPerMachine } from "../lib/machines";
-import { machinesListTabs } from "../lib/modules";
+import { machinesListTabs, moduleHref } from "../lib/modules";
 import { formatRemaining } from "../lib/time";
 import { machineViews } from "../lib/viewMode";
 import { MachineTiles } from "./machines/MachineTiles";
@@ -75,6 +77,7 @@ export function Machines({ tab }: { tab: MachinesTab }) {
           <AgentsBehind count={behindAgents(list)} />
           <ImportedAhead />
           {mode === "cards" && <MachineTiles rows={rows} resources={currents} services={services} now={now} canJoin={machines.data.join.ready} />}
+          {mode === "cards" && <FirewallTile />}
           {mode === "table" && (
             <Card>
               <Table>
@@ -102,6 +105,22 @@ export function Machines({ tab }: { tab: MachinesTab }) {
       {/* La fenêtre de l'adresse : « Ajouter une machine », ou le jeton d'un ré-enrôlement. */}
       <Outlet />
     </>
+  );
+}
+
+// Un pare-feu OPNsense n'a pas d'agent ni de machine : réglé, il a sa tuile
+// ici, qui ouvre sa page ; sans pare-feu, rien n'en parle (06 §1.1).
+function FirewallTile() {
+  const t = useT();
+  const counts = useCounts();
+  const configured = (counts.data?.modules ?? []).some((state) => state.id === "firewall" && state.configured);
+  if (!configured) {
+    return null;
+  }
+  return (
+    <TileGrid>
+      <Tile to={moduleHref("firewall") ?? "/pare-feu"} icon="firewall" name={t("module.firewall")} line={t("module.firewall_text")} />
+    </TileGrid>
   );
 }
 

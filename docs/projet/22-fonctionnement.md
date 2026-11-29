@@ -1320,15 +1320,14 @@ chacun leur condition : ils lisent un registre de modules.
 Ce que l'écran en fait (`web/src/lib/modules.ts`, le seul lieu qui sait qu'un
 module a une entrée de menu, un onglet ou un premier geste) :
 
-- **Le menu** : Vue d'ensemble, Machines, Pare-feu, Sauvegardes, Services,
-  Disponibilité (sondes, pages publiques et incidents, sous un seul onglet de
-  trois), Tâches planifiées, Alertes, Journal ; en bas,
-  Paramètres, la langue et le thème. **Les quatre modules de l'installation
-  (Pare-feu, Sauvegardes, Disponibilité, Tâches planifiées) sont au menu dès le
-  premier lancement** (décision de Lucas, 01/11/2026) ; un **point** signale
-  celui qui n'a encore aucun objet (`MenuEntry.toConfigure`), il s'efface au
-  premier objet. Plus de section « Administration ». Avant la première lecture
-  des compteurs, ni point ni chiffre ne sont inventés.
+- **La barre** (06 §1.1, T05-16) : la recherche en tête, puis Accueil, les
+  deux portes **Projets** et **Machines**, Sauvegardes ; en bas, Paramètres,
+  la langue et le thème. Catalogue et Agents IA y entreront avec leur écran
+  (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
+  Disponibilité, Pare-feu, Tâches planifiées, Alertes et Journal gardent leur
+  adresse et s'ouvrent sous Paramètres › Modules ; un pare-feu réglé a aussi
+  sa tuile dans Machines. Un module qu'on n'utilise pas ne réclame rien : plus
+  de point « à configurer » (01 §11 ; remplace la décision du 01/11/2026).
 - **Les onglets d'une fiche** : Résumé, Réseau, Journaux, Agent (la carte de
   l'agent et ses ordres), et ceux des modules que la machine porte (Conteneurs,
   Disponibilité, Accès SSH, Hyperviseur). L'adresse d'un onglet reste servie sans
@@ -1345,14 +1344,14 @@ module a une entrée de menu, un onglet ou un premier geste) :
   (R-OBJ-10).
 - **Paramètres › Modules** (`/parametres#modules`) : les modules de
   l'installation, configuré ou « à configurer », avec un bouton vers leur page
-  ou vers leur premier geste. Même rôle que le point du menu, avec la phrase
-  du module.
+  ou vers leur premier geste ; puis les pages sans entrée de barre : Alertes,
+  Journal, et l'annuaire en YAML (exporter, journal des fichiers appliqués).
 - **Les tuiles de la vue d'ensemble** (Machines, Conteneurs, Disponibilité,
   Tâches planifiées, Alertes) sont toutes des liens vers leur liste
   (`Stat`, propriété `to`) : `/machines`, `/services`, `/disponibilite`,
   `/taches`, `/alertes`.
 - **Aucune carte « à configurer »** sur la vue d'ensemble (06 §4.3) : un
-  module sans objet se voit au point du menu et dans Paramètres › Modules ;
+  module sans objet se voit dans Paramètres › Modules ;
   l'hôte Proxmox non déclaré, sur la fiche de sa machine (bloc « À faire »,
   `web/src/lib/machineTodo.ts`). La carte « À traiter » ne liste que ce qui a
   cassé ou attend une personne (« Comment la liste « à traiter » se lit »).
@@ -3789,8 +3788,8 @@ le rapprochement des deux est dit dans la section suivante.
   **409** : c'est un état, la même demande passerait ailleurs. `DELETE
   /api/directory/services/{id}?ignore=true` supprime le service puis ignore ce
   que ses conteneurs laissent (voir « Les propositions »).
-- **L'interface** : l'onglet Annuaire et l'onglet Projets de la page Services,
-  la fiche d'un service et l'assistant (déclaration et édition, « Les fenêtres
+- **L'interface** : la recherche à plat (`/services`) et la liste Projets
+  (« Comment on se repère »), la fiche d'un service et l'assistant (déclaration et édition, « Les fenêtres
   d'une saisie »). **Il n'y a plus d'onglet Conteneurs** : la liste des
   services montre, par service, le nombre de ses conteneurs
   (`declared_service_id` de `GET /api/containers`, groupés par
@@ -3868,6 +3867,27 @@ Projets (« N services étaient dans plusieurs projets ») coche le proposé ;
 ligne part ; « Tout valider » le fait pour chacun ; le bandeau disparaît avec
 la liste vide. Un `PUT` de la déclaration ne retire pas la ligne : seul
 `move` fait le choix.
+
+## Comment on se repère : deux portes et R-OBJ-10
+
+Un service se trouve par sa porte, **Projets** (le quoi) ou **Machines** (le
+où), ou par la recherche (T05-16).
+
+| Pièce | Ce qu'elle fait | Où |
+| --- | --- | --- |
+| Liste Projets | `GET /api/projects` : les projets dans l'ordre de l'écran, `base` pour ceux qui se rangent en dernier sous « Socle » (« socle » lui-même, ou un projet dont chaque service a la nature `infra`), et `unfiled`, le nombre de services non rangés. **« socle » n'y est pas tant qu'il ne contient que le proxy** (chaque service fournit `proxy`, par `ServiceDefinition.ProvidesTheProxy`, la définition de la garde des jetons) : le proxy se voit sur la fiche de la machine. Le serveur juge, l'écran ne déduit rien de `provides`. `GET /api/directory/projects` garde tous les projets, pour les formulaires | `directory.ListShown`, `api_directory.go` |
+| Un environnement | `GET /api/environments/{id}` : l'environnement et son projet ; 404 s'il n'existe pas | `directory.EnvironmentOf` |
+| Recherche à plat | `GET /api/directory/services` filtre par `machine`, `project`, `environment` et `unplaced=1` (les non rangés). L'écran `/services` garde ces filtres dans l'adresse (`q`, `projet`, `environnement`, `machine`, `non-range`) et filtre le nom. Le filtre « non géré » attend le mode de D1 (T06-04) | `store.ListDeclaredServices`, `pages/Services.tsx` |
+| Recherche de la barre | `Ctrl K`, ou « Chercher » dans la barre du haut d'un téléphone. Un nom tapé trouve services, projets, machines (cinq par sorte) ; chaque service dit où il est (`ghost — blog`, la machine en plus à partir de la deuxième). Entrée ouvre la recherche à plat. Rien ne se lit tant que rien n'est tapé | `lib/search.ts`, `SearchBox` |
+| Les replis (R-OBJ-10, R-C1-10) | Un seul environnement : ni sélecteur, ni mot « production ». Une seule machine (compte de `GET /api/counts`) : ni puce « sur vps-1 », ni question de machine, ni pied de tuile. Un projet d'un seul service et d'un seul environnement n'a pas de page : sa tuile ouvre le service, ses gestes (modifier, page de statut, retirer) passent au menu de la fiche, sous « Projet <nom> ». Un projet vide garde sa page. Les listes Projets et Machines restent toujours, avec « Ajouter ». Exception : les formulaires de création gardent « Projet » et « Environnement », préremplis | `web/src/lib/hierarchy.ts`, seul lieu |
+| Le fil d'un service | `Projets › <projet> › <environnement> › <service>`, le même d'où qu'on vienne ; la machine n'en est jamais un segment. Le projet se tait s'il n'a que ce service et en porte le nom, et n'est un lien que s'il a sa page ; l'environnement ne paraît qu'avec un second ; un non rangé passe par « Non rangés » | `serviceCrumbs`, `Breadcrumb` |
+
+Adresses : `/projets` (la liste ; « Nouveau projet » à `/projets/nouveau`,
+« Modifier le projet » à `/projets/{id}/modifier`), `/projets/{id}` (la page,
+ou le service seul ; `?environnement=` choisit l'environnement). Les
+anciennes adresses `/services/projets…` y mènent. La tuile « N services non
+rangés » ouvre `/services?non-range=1`. Rien de neuf n'est stocké : ce sont
+des lectures.
 
 ## Comment un conteneur se rattache à l'annuaire
 

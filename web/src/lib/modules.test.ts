@@ -24,57 +24,27 @@ function machineWith(name: string, modules: ModuleID[], declared = false): Machi
 
 const labels = (entries: ReturnType<typeof menuEntries>) => entries.map((entry) => entry.key);
 
-const allKeys = ["overview", "machines", "firewall", "backups", "services", "probes", "jobs", "alerts", "audit"];
+const barKeys = ["home", "projects", "machines", "backups"];
 
-test("sans compteurs lus, le menu montre tous les modules, sans chiffre ni point inventés", () => {
-  const entries = menuEntries(null);
-  expect(labels(entries)).toEqual(allKeys);
-  expect(entries.every((entry) => entry.counter === null && !entry.toConfigure)).toBe(true);
+// 06 §1.1 : l'accueil, les deux portes, puis les outils dont l'écran existe
+// (QA-30). Disponibilité, Pare-feu, Tâches, Alertes et Journal vivent à leur
+// place v2 et sous Paramètres ; « Services » n'est plus une entrée.
+test("la barre : l'accueil, Projets et Machines en tête, puis Sauvegardes", () => {
+  expect(labels(menuEntries(null))).toEqual(barKeys);
+  expect(menuEntries(null).every((entry) => entry.counter === null)).toBe(true);
 });
 
-// Audit G3 : « Disponibilité » se trouve là où on la cherche, dès le premier
-// lancement. Un point dit qu'elle n'a encore aucun objet.
-test("tous les modules sont au menu, configurés ou non ; un point signale ceux qui n'ont aucun objet", () => {
-  expect(labels(menuEntries(countsWith([])))).toEqual(allKeys);
-  const flagged = (configured: ModuleID[]) =>
-    menuEntries(countsWith(configured))
-      .filter((entry) => entry.toConfigure)
-      .map((entry) => entry.key);
-  expect(flagged([])).toEqual(["firewall", "backups", "probes", "jobs"]);
-  expect(flagged(["jobs", "firewall", "probes"])).toEqual(["backups"]);
-  expect(flagged(["jobs", "firewall", "probes", "backups"])).toEqual([]);
+// 01 §11 : un module qu'on n'utilise pas ne réclame rien, configuré ou non.
+test("un module, configuré ou non, ne change pas la barre", () => {
+  expect(labels(menuEntries(countsWith([])))).toEqual(barKeys);
+  expect(labels(menuEntries(countsWith(["backups", "firewall", "probes", "jobs"])))).toEqual(barKeys);
 });
 
-test("le pare-feu et les sauvegardes sont au niveau de Machines, avant Services", () => {
-  const keys = labels(menuEntries(countsWith(["backups", "firewall", "probes", "jobs"])));
-  expect(keys.indexOf("machines")).toBeLessThan(keys.indexOf("firewall"));
-  expect(keys.indexOf("firewall")).toBeLessThan(keys.indexOf("backups"));
-  expect(keys.indexOf("backups")).toBeLessThan(keys.indexOf("services"));
-  expect(keys.indexOf("services")).toBeLessThan(keys.indexOf("probes"));
-  expect(keys.indexOf("probes")).toBeLessThan(keys.indexOf("jobs"));
-  expect(keys.indexOf("jobs")).toBeLessThan(keys.indexOf("alerts"));
-});
-
-test("les compteurs : machines en rouge dès qu'une est hors ligne, tâches à traiter, alertes non acquittées", () => {
+test("le compteur des machines : rouge dès qu'une est hors ligne", () => {
   const byKey = new Map(menuEntries(countsWith(["jobs", "probes"])).map((entry) => [entry.key, entry.counter]));
   expect(byKey.get("machines")).toEqual({ value: 3, hot: true });
-  expect(byKey.get("jobs")).toEqual({ value: 1, hot: true });
-  expect(byKey.get("probes")).toEqual({ value: 5, hot: true });
-  expect(byKey.get("services")).toEqual({ value: 4, hot: false });
-  expect(byKey.get("alerts")).toEqual({ value: 3, hot: true });
-  expect(byKey.get("overview")).toBeNull();
-});
-
-// Disponibilité réunit les sondes et les pages publiques sous une seule entrée :
-// le chiffre est celui des sondes, rouge pour une sonde hors ligne ou un
-// incident ouvert ; sans sonde, les incidents ouverts parlent seuls.
-test("Disponibilité : un seul chiffre pour les sondes et les incidents", () => {
-  const hot = (counts: Counts) => new Map(menuEntries(counts).map((entry) => [entry.key, entry.counter])).get("probes");
-  const base = countsWith(["probes"]);
-  expect(hot({ ...base, probes: { total: 5, attention: 0 }, status: { open_incidents: 0 } })).toEqual({ value: 5, hot: false });
-  expect(hot({ ...base, probes: { total: 5, attention: 0 }, status: { open_incidents: 2 } })).toEqual({ value: 5, hot: true });
-  expect(hot({ ...base, probes: { total: 0, attention: 0 }, status: { open_incidents: 2 } })).toEqual({ value: 2, hot: true });
-  expect(hot({ ...base, probes: { total: 0, attention: 0 }, status: { open_incidents: 0 } })).toBeNull();
+  expect(byKey.get("home")).toBeNull();
+  expect(byKey.get("projects")).toBeNull();
 });
 
 test("les onglets d'une machine : les fixes, puis ceux des modules qu'elle porte, dans l'ordre", () => {

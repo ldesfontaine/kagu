@@ -1,5 +1,4 @@
 import type { Environment, MoveDestination, PlacementOption, Project, ProjectRequest } from "../api/directory";
-import type { Translate } from "../i18n/context";
 
 // Un projet et sa page publique, côté formulaire. Le formulaire est aussi le
 // corps de l'enregistrement : le serveur remplace le projet entier, sa
@@ -67,13 +66,6 @@ export function projectLabel(project: Pick<Project, "name" | "title">): string {
 // L'adresse publique, sans l'hôte : c'est le chemin qui distingue les pages.
 export function publicAddressOf(slug: string): string {
   return `/statut/${slug}`;
-}
-
-export function projectsSubtitle(t: Translate, count: number): string {
-  if (count === 0) {
-    return t("project.subtitle_none");
-  }
-  return count === 1 ? t("project.subtitle_one") : t("project.subtitle", count);
 }
 
 // Ranger dans un projet proposé : son principal s'il existe, sinon le projet
