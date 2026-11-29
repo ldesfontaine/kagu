@@ -620,9 +620,10 @@ func (r *setupRun) layPolicy(stateRoot *os.Root, identity agent.Identity, extra 
 
 // announceRoot est l'accord des gestes de la politique : la réponse à la
 // question de setup le donne. « Gérer en root » sur la machine Kagu se dit
-// avant d'être posé (R-B1-6, R-DROIT-5).
+// avant d'être posé, ici quand la question ne l'a pas dit (--rights root,
+// reprise par setup.json) (R-B1-6, R-DROIT-5).
 func (r *setupRun) announceRoot(change agent.PolicyChange) error {
-	if change.RootOnServer {
+	if change.RootOnServer && !r.rootAnnounced {
 		fmt.Fprintln(r.out, r.text.Get("agent.policy_root_on_server"))
 	}
 	return nil

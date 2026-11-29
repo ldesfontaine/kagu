@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ldesfontaine/kagu/internal/edge/agent"
 	"github.com/ldesfontaine/kagu/internal/edge/config"
@@ -612,6 +613,43 @@ func TestR_B1_6_SetupWritesTheRightsSetInThePolicy(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("asked", func(t *testing.T) {
+		b := newSetupBench(t)
+		out, err := b.run(fakeTerminal("3\n"), "")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		announce := b.text(t).Get("agent.policy_root_on_server")
+		if got := strings.Count(out, announce); got != 1 {
+			t.Fatalf("announced %d times, want once:\n%s", got, out)
+		}
+		option := lineOf(t, out, "3  Gérer en root")
+		under := lineOf(t, out, announce)
+		indent := utf8.RuneCountInString(option) - utf8.RuneCountInString(b.text(t).Get("rights.root_risk"))
+		if under != strings.Repeat(" ", indent)+announce || !strings.Contains(out, option+"\n"+under+"\n") {
+			t.Fatalf("not under the option:\n%s", out)
+		}
+		if strings.Index(out, announce) > strings.Index(out, "Votre choix") {
+			t.Fatalf("root announced after the choice:\n%s", out)
+		}
+	})
+
+	t.Run("resumed", func(t *testing.T) {
+		b := newSetupBench(t)
+		first, err := b.run(fakeTerminal("3\n"), step.SetupServer)
+		if !errors.Is(err, errSetupCut) {
+			t.Fatalf("cut: %v\n%s", err, first)
+		}
+		second, err := b.run(noTerminal, "")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, second)
+		}
+		announce := b.text(t).Get("agent.policy_root_on_server")
+		if got := strings.Count(second, announce); got != 1 || strings.Index(second, announce) > strings.Index(second, "Agent de cette machine") {
+			t.Fatalf("resumed from setup.json, announced %d times, want once before the agent:\n%s", got, second)
+		}
+	})
 }
 
 // R-B1-8 : sans domaine, listen vaut la boucle locale et la fin donne le

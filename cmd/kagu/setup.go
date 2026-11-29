@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ldesfontaine/kagu/internal/edge/agent"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -112,6 +113,9 @@ type setupRun struct {
 	report func(ctx context.Context, steps []step.Step)
 
 	rights agentpolicy.Set
+	// rootAnnounced : la question a dit ce que vaut « Gérer en root » ; la
+	// pose ne le redit pas.
+	rootAnnounced bool
 	// requested : le jeu demandé quand Docker refusé l'a ramené à Observer ;
 	// vide sinon.
 	requested agentpolicy.Set
@@ -283,7 +287,14 @@ func (r *setupRun) askRights(terminal io.Reader) (agentpolicy.Set, error) {
 		if set == defaultSetupRights {
 			mark, defaultChoice = "› ", index+1
 		}
-		fmt.Fprintf(r.out, "  %s%d  %-15s %s\n", mark, index+1, r.text.Get("rights."+string(set)), r.text.Get(setHints[set]))
+		option := fmt.Sprintf("  %s%d  %-15s ", mark, index+1, r.text.Get("rights."+string(set)))
+		fmt.Fprintln(r.out, option+r.text.Get(setHints[set]))
+		// « Gérer en root » se dit sous l'option, avant qu'on choisisse : le
+		// choix vaut accord (R-DROIT-5).
+		if set == agentpolicy.SetRoot {
+			fmt.Fprintln(r.out, strings.Repeat(" ", utf8.RuneCountInString(option))+r.text.Get("agent.policy_root_on_server"))
+			r.rootAnnounced = true
+		}
 	}
 	fmt.Fprint(r.out, r.text.Format("setup.rights_choice", defaultChoice))
 	answer, _ := bufio.NewReader(terminal).ReadString('\n')
