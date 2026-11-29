@@ -7,18 +7,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/domain/restic/restictest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -27,142 +26,6 @@ import (
 // derrière un serveur HTTP de test (les routes que agentapi montera), des
 // agents de cible qui servent leurs événements avec l'exécuteur, et des
 // sources avec leur mandataire. Tout passe par la boucle locale.
-
-// fakeRestServer applique ce que rest-server --tls --append-only
-// --private-repos --htpasswd-file applique : un utilisateur et son mot de
-// passe par requête, un dossier par dépôt ouvert à son seul utilisateur,
-// rien ne s'écrase, rien ne s'efface hors des verrous. Il note chaque
-// requête reçue.
-type fakeRestServer struct {
-	mu    sync.Mutex
-	users map[string]string
-	repos map[string]bool
-	files map[string][]byte
-	seen  []string
-}
-
-// newFakeRestServer rend le faux, son adresse TLS et un client qui
-// n'épingle que son certificat, comme l'exécuteur de la cible.
-func newFakeRestServer(t *testing.T) (*fakeRestServer, *url.URL, *http.Client) {
-	t.Helper()
-	fake := &fakeRestServer{users: map[string]string{}, repos: map[string]bool{}, files: map[string][]byte{}}
-	server := httptest.NewTLSServer(fake)
-	t.Cleanup(server.Close)
-	location, _ := url.Parse(server.URL)
-	return fake, location, server.Client()
-}
-
-// addUser pose la ligne htpasswd d'un utilisateur.
-func (f *fakeRestServer) addUser(user, password string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.users[user] = password
-}
-
-func (f *fakeRestServer) requests() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.seen...)
-}
-
-func (f *fakeRestServer) fileCount(repo string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	count := 0
-	for name := range f.files {
-		if strings.HasPrefix(name, "/"+repo+"/") {
-			count++
-		}
-	}
-	return count
-}
-
-func (f *fakeRestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.seen = append(f.seen, r.Method+" "+r.URL.RequestURI())
-	repo, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	// htpasswd, puis --private-repos : l'utilisateur n'ouvre que son dépôt.
-	user, password, hasAuth := r.BasicAuth()
-	known, isUser := f.users[user]
-	if !hasAuth || !isUser || known != password || user != repo {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	if rest == "" && r.Method == http.MethodPost && r.URL.RawQuery == "create=true" {
-		f.repos[repo] = true
-		return
-	}
-	if !f.repos[repo] {
-		http.NotFound(w, r)
-		return
-	}
-	switch {
-	case rest == "":
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	case strings.HasSuffix(rest, "/"):
-		f.list(w, r)
-	default:
-		f.file(w, r, rest)
-	}
-}
-
-func (f *fakeRestServer) list(w http.ResponseWriter, r *http.Request) {
-	type entry struct {
-		Name string `json:"name"`
-		Size int    `json:"size"`
-	}
-	entries := []entry{}
-	for name, content := range f.files {
-		if base, ok := strings.CutPrefix(name, r.URL.Path); ok {
-			entries = append(entries, entry{Name: base, Size: len(content)})
-		}
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
-	w.Header().Set("Content-Type", "application/vnd.x.restic.rest.v2")
-	_ = json.NewEncoder(w).Encode(entries)
-}
-
-func (f *fakeRestServer) file(w http.ResponseWriter, r *http.Request, rest string) {
-	content, exists := f.files[r.URL.Path]
-	switch r.Method {
-	case http.MethodPost:
-		if exists {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		f.files[r.URL.Path] = body
-	case http.MethodDelete:
-		if !strings.HasPrefix(rest, "locks/") {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		delete(f.files, r.URL.Path)
-	case http.MethodGet, http.MethodHead:
-		if !exists {
-			http.NotFound(w, r)
-			return
-		}
-		serveRange(w, r, content)
-	}
-}
-
-// serveRange ne connaît que « bytes=a-b », ce que restic demande.
-func serveRange(w http.ResponseWriter, r *http.Request, content []byte) {
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Accept-Ranges", "bytes")
-	var first, last int
-	if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &first, &last); err == nil && last < len(content) {
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", first, last, len(content)))
-		w.Header().Set("Content-Length", strconv.Itoa(last-first+1))
-		w.WriteHeader(http.StatusPartialContent)
-		_, _ = w.Write(content[first : last+1])
-		return
-	}
-	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
-	_, _ = w.Write(content)
-}
 
 // keyStore : la seule lecture dont machine.Service a besoin pour
 // Authenticate. Le reste de l'interface n'est jamais appelé.
@@ -198,7 +61,7 @@ type harness struct {
 	server     *httptest.Server
 	keys       keyStore
 	links      linkTable
-	rest       *fakeRestServer
+	rest       *restictest.Server
 	restURL    *url.URL
 	restClient *http.Client
 
@@ -218,7 +81,8 @@ func newHarness(t *testing.T) *harness {
 		targets:   map[string]chan agentwire.ResticRelayRequest{},
 		passwords: map[string]string{},
 	}
-	h.rest, h.restURL, h.restClient = newFakeRestServer(t)
+	h.rest = restictest.NewPrivate(t)
+	h.restURL, h.restClient = h.rest.URL, h.rest.Client
 	machines := machine.New(h.keys, machine.NewSessions(), logger)
 	h.broker = NewBroker(machines, h.links, h, logger)
 	h.server = httptest.NewServer(http.HandlerFunc(h.route))
@@ -306,7 +170,7 @@ func (h *harness) link(sourceID, targetID string) string {
 	}
 	h.links[[2]string{sourceID, targetID}] = repo
 	password := "rest-password-of-" + repo
-	h.rest.addUser(repo, password)
+	h.rest.AddUser(repo, password)
 	h.mu.Lock()
 	h.passwords[repo] = password
 	h.mu.Unlock()

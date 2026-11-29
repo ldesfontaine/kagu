@@ -12,72 +12,14 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
+	"github.com/ldesfontaine/kagu/internal/domain/restic/restictest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
-
-// fakeRestServer joue rest-server --append-only --private-repos sur la boucle
-// locale : un dossier par dépôt, rien ne s'écrase, rien ne s'efface hors des
-// verrous. Aucun vrai rest-server ne tourne dans les tests.
-type fakeRestServer struct {
-	mu    sync.Mutex
-	files map[string][]byte
-	seen  []string
-}
-
-func newFakeRestServer(t *testing.T) (*fakeRestServer, *url.URL) {
-	t.Helper()
-	fake := &fakeRestServer{files: map[string][]byte{}}
-	server := httptest.NewServer(fake)
-	t.Cleanup(server.Close)
-	location, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fake, location
-}
-
-func (f *fakeRestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.seen = append(f.seen, r.Method+" "+r.URL.RequestURI())
-	_, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	switch {
-	case r.Method == http.MethodPost && rest == "" && r.URL.RawQuery == "create=true":
-		return
-	case r.Method == http.MethodPost:
-		if _, exists := f.files[r.URL.Path]; exists {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		f.files[r.URL.Path] = body
-	case r.Method == http.MethodGet:
-		content, exists := f.files[r.URL.Path]
-		if !exists {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
-		_, _ = w.Write(content)
-	case r.Method == http.MethodDelete && strings.HasPrefix(rest, "locks/"):
-		delete(f.files, r.URL.Path)
-	default:
-		w.WriteHeader(http.StatusForbidden)
-	}
-}
-
-func (f *fakeRestServer) requests() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.seen...)
-}
 
 // targetAgentLink est le côté serveur vu de l'agent de la cible : tirer le
 // corps, pousser la réponse, sous le jeton de session de son flux.
@@ -201,8 +143,8 @@ func TestRestic_ARelayedSourceReachesItsRepositoryAndCannotDelete(t *testing.T) 
 	bench.createServiceBackup(t)
 	live := httptest.NewServer(bench.Server)
 	t.Cleanup(live.Close)
-	rest, restURL := newFakeRestServer(t)
-	serveTargetRelays(t, bench.target, targetAgentLink{base: live.URL, session: bench.target.Token, client: live.Client()}, restURL)
+	rest := restictest.New(t)
+	serveTargetRelays(t, bench.target, targetAgentLink{base: live.URL, session: bench.target.Token, client: live.Client()}, rest.URL)
 
 	endpoint, err := url.Parse(live.URL + agentwire.ResticRelayPath(resticTargetID))
 	if err != nil {
@@ -256,7 +198,7 @@ func TestRestic_ARelayedSourceReachesItsRepositoryAndCannotDelete(t *testing.T) 
 		t.Fatalf("a source without a link: %d %s", status, body)
 	}
 
-	seen := rest.requests()
+	seen := rest.Requests()
 	for _, line := range seen {
 		if strings.HasPrefix(line, http.MethodDelete) {
 			t.Errorf("a deletion reached rest-server: %v", seen)

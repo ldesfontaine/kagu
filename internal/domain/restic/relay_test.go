@@ -68,10 +68,10 @@ func TestRelay_RoundTripFromSourceThroughProxyBrokerAndExecutor(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, sampleName) || header.Get("Content-Type") != restV2 {
 		t.Fatalf("list %d %q %v", status, body, header)
 	}
-	if h.rest.fileCount(repo) != 2 {
-		t.Errorf("repo holds %d files, want config and the pack", h.rest.fileCount(repo))
+	if h.rest.FileCount(repo) != 2 {
+		t.Errorf("repo holds %d files, want config and the pack", h.rest.FileCount(repo))
 	}
-	for _, seen := range h.rest.requests() {
+	for _, seen := range h.rest.Requests() {
 		if !strings.HasPrefix(strings.SplitN(seen, " ", 2)[1], "/"+repo+"/") {
 			t.Errorf("rest-server saw %q outside the source repo", seen)
 		}
@@ -116,7 +116,7 @@ func TestRelay_DeleteDataIsRefusedAtEveryStage(t *testing.T) {
 		t.Errorf("executor: %+v %q fetched=%v", replies.head, replies.body, replies.fetched)
 	}
 
-	for _, seen := range h.rest.requests() {
+	for _, seen := range h.rest.Requests() {
 		if strings.HasPrefix(seen, "DELETE") {
 			t.Errorf("rest-server saw %q", seen)
 		}
@@ -127,8 +127,8 @@ func TestRelay_DeleteDataIsRefusedAtEveryStage(t *testing.T) {
 			t.Errorf("rest-server append-only, DELETE %s: %d", path, status)
 		}
 	}
-	if h.rest.fileCount(repo) != 1 {
-		t.Errorf("rest-server kept %d files", h.rest.fileCount(repo))
+	if h.rest.FileCount(repo) != 1 {
+		t.Errorf("rest-server kept %d files", h.rest.FileCount(repo))
 	}
 }
 
@@ -168,16 +168,16 @@ func TestRelay_RestServerRefusesWritesWithoutOrWithAnotherProducersCredentials(t
 	if wrong.head.Status != http.StatusUnauthorized {
 		t.Errorf("another producer's password through the executor: %+v", wrong.head)
 	}
-	before := len(h.rest.requests())
+	before := len(h.rest.Requests())
 	unknown := &recordingRelayServer{}
 	if err := h.executor(func(string) (string, bool) { return "", false }).Handle(context.Background(), unknown, request); err != nil {
 		t.Fatal(err)
 	}
-	if unknown.head.Status != http.StatusForbidden || unknown.body != `{"error":"user_unknown"}` || len(h.rest.requests()) != before {
+	if unknown.head.Status != http.StatusForbidden || unknown.body != `{"error":"user_unknown"}` || len(h.rest.Requests()) != before {
 		t.Errorf("unknown user: %+v %q", unknown.head, unknown.body)
 	}
-	if h.rest.fileCount(repoA) != 0 {
-		t.Errorf("rest-server wrote %d files", h.rest.fileCount(repoA))
+	if h.rest.FileCount(repoA) != 0 {
+		t.Errorf("rest-server wrote %d files", h.rest.FileCount(repoA))
 	}
 }
 
@@ -215,8 +215,8 @@ func TestRelay_TwoSourcesAreIsolated(t *testing.T) {
 	if status != http.StatusForbidden || body != `{"error":"link_refused"}` {
 		t.Errorf("unlinked target: %d %s", status, body)
 	}
-	if h.rest.fileCount(repoA) != 1 || h.rest.fileCount(repoB) != 1 {
-		t.Errorf("files A=%d B=%d", h.rest.fileCount(repoA), h.rest.fileCount(repoB))
+	if h.rest.FileCount(repoA) != 1 || h.rest.FileCount(repoB) != 1 {
+		t.Errorf("files A=%d B=%d", h.rest.FileCount(repoA), h.rest.FileCount(repoB))
 	}
 }
 

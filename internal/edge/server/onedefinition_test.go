@@ -196,6 +196,7 @@ var copiedTestHelpers = map[string]string{
 	"emptyStateDir":      "testkit.EmptyRoot",
 	"listenLoopback":     "testkit.AcceptingLoopback",
 	"listenOnLoopback":   "testkit.AcceptingLoopback",
+	"newFakeRestServer":  "restictest.New ou restictest.NewPrivate",
 }
 
 // copiedHelpers relève les fonctions libres (sans receveur) qui recopient
