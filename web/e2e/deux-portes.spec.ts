@@ -165,6 +165,27 @@ test.describe("captures 390", () => {
   });
 });
 
+// E05-05 : après les captures, qu'il changerait. Un projet vide d'un seul
+// environnement dit « projet », jamais « environnement » ; « blog », à deux
+// environnements, les nomme.
+test("un projet vide d'un seul environnement : « Aucun service dans ce projet », sans « environnement »", async ({ page, findings }) => {
+  findings.where = "/projets › docs";
+  await page.goto("/projets/nouveau");
+  const dialog = page.locator("dialog[open]");
+  await dialog.locator("#project-name").fill("docs");
+  await dialog.getByRole("button", { name: label("project.create"), exact: true }).click();
+  await expect(page).toHaveURL(/\/projets$/);
+  await tileLink(page, "docs").click();
+  await expect(page).toHaveURL(/\/projets\/prj_[0-9a-f]+$/);
+  await expect(page.locator("main")).toContainText(label("project.services_empty"));
+  await expect(page.locator("main")).not.toContainText(/environnement|production/i);
+
+  await page.goto("/projets");
+  await tileLink(page, "blog").click();
+  await expect(page.getByRole("radio", { name: "production" })).toBeVisible();
+  expect(findings.unknown()).toEqual([]);
+});
+
 // En dernier : il change le titre de « blog », que les captures ne doivent pas montrer.
 test("le « ··· » d'une tuile projet s'ouvre, et « Modifier le projet » va jusqu'à l'enregistrement", async ({ page, findings }) => {
   findings.where = "/projets › ··· blog";

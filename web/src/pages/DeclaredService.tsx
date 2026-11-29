@@ -36,7 +36,7 @@ import { List, Table } from "../components/Table";
 import { useAction } from "../hooks/useAction";
 import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useT } from "../i18n/context";
-import { projectHasPage, projectPagePath, serviceCrumbs } from "../lib/hierarchy";
+import { projectHasPage, projectPagePath, serviceCrumbs, showsEnvironments } from "../lib/hierarchy";
 import { mainEnvironmentOf } from "../lib/projects";
 import { formatUnitPorts, hasBindings, projectNames, unitKeyOf } from "../lib/directory";
 import { needsPort, observedPill } from "../lib/systemd";
@@ -470,7 +470,7 @@ function MoveDialog({ service, projects, onClose }: { service: DeclaredServiceDe
           <Input id="move-project-name" mono type="text" value={projectName} onChange={(event) => setProjectName(event.target.value)} placeholder={t("project.name_placeholder")} />
         </Field>
       )}
-      {project !== undefined && project.environments.length > 1 && (
+      {project !== undefined && showsEnvironments(project) && (
         <Field label={t("project.environment_label")} htmlFor="move-environment">
           <Select
             id="move-environment"
