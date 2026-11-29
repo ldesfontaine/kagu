@@ -59,9 +59,11 @@ export function SelectableAlerts({ alerts, notice: message, setNotice: setMessag
           {selected.size > 0 && selectedLabel(t, selected.size)}
         </span>
         <span className="alert-bulk-actions">
-          <Button small variant="primary" icon="check" onClick={() => acknowledge([...selected])} disabled={action.busy || selected.size === 0}>
-            {t("alerts.acknowledge_selection")}
-          </Button>
+          {selected.size > 0 && (
+            <Button small variant="primary" icon="check" onClick={() => acknowledge([...selected])} disabled={action.busy}>
+              {t("alerts.acknowledge_selection")}
+            </Button>
+          )}
           <Button small icon="check" onClick={() => acknowledge(all)} disabled={action.busy || all.length === 0}>
             {t("alerts.acknowledge_all")}
           </Button>

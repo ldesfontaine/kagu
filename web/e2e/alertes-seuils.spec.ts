@@ -58,7 +58,8 @@ test("la boîte d'alertes dit « Lue » et « Non lue », jamais « acquittée �
 
   // « Faire taire » ouvre la fenêtre, avec le type de l'alerte pré-rempli ;
   // un silence qui la couvre empêche son rappel.
-  await row.getByRole("link", { name: label("alerts.silence") }).click();
+  await row.getByRole("button", { name: label("action.more") }).click();
+  await page.getByRole("menuitem", { name: label("alerts.silence") }).click();
   const dialog = page.locator("dialog[open]");
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(label("alert.kind_cpu_high"));
@@ -70,9 +71,48 @@ test("la boîte d'alertes dit « Lue » et « Non lue », jamais « acquittée �
   // La fenêtre ayant mené à Paramètres, on revient à la boîte.
   await page.goto("/alertes");
   const unread = main.locator(".alert-row, li, article").filter({ hasText: /Processeur à \d+ % en moyenne/ }).first();
-  await unread.getByRole("button", { name: label("alert.acknowledge") }).click();
-  await expect(unread.getByRole("button", { name: label("alert.acknowledge") })).toHaveCount(0);
+  await unread.getByRole("button", { name: label("action.more") }).click();
+  await page.getByRole("menuitem", { name: label("alert.acknowledge") }).click();
+  // Lue, elle ne propose plus de se marquer lue : son menu ne garde que « Faire taire ».
+  const read = main.locator(".alert-row").filter({ hasText: /Processeur à \d+ % en moyenne/ }).first();
+  await read.getByRole("button", { name: label("action.more") }).click();
+  await expect(page.getByRole("menuitem", { name: label("alert.acknowledge") })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: label("alerts.silence") })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(main.getByText(label("alerts.section_seen"), { exact: false }).first()).toBeVisible();
+  expect(findings.unknown()).toEqual([]);
+});
+
+test("neuf alertes non lues tiennent sur un écran de 900 px, une ligne de 56 px chacune, sans bouton grisé", async ({ page, findings }) => {
+  findings.where = "/alertes";
+  await page.setViewportSize({ width: 1500, height: 900 });
+  // Les données fictives n'en ont que quelques-unes : on en sert neuf, copies de la première non lue.
+  await page.route("**/api/alerts", async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    const unread = body.alerts.find((alert: { acknowledged_at: string | null; status: string }) => alert.acknowledged_at === null && alert.status === "open");
+    const copies = Array.from({ length: 9 }, (_, index) => ({ ...unread, id: 9000 + index }));
+    await route.fulfill({ response: answer, json: { ...body, alerts: copies } });
+  });
+  await page.goto("/alertes");
+  const rows = page.locator("main .alert-row");
+  await expect(rows).toHaveCount(9);
+  for (let index = 0; index < 9; index++) {
+    const box = await rows.nth(index).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeLessThanOrEqual(57);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(900);
+  }
+  // Rien n'est coché : pas d'action de sélection, aucun bouton grisé dans la barre.
+  const bar = page.locator(".alert-bulk");
+  await expect(bar.getByRole("button", { name: label("alerts.acknowledge_all") })).toBeEnabled();
+  await expect(bar.getByRole("button", { name: label("alerts.acknowledge_selection") })).toHaveCount(0);
+  await expect(bar.locator("button:disabled")).toHaveCount(0);
+
+  // Au clavier : cocher une ligne fait naître l'action de sélection, seule action principale.
+  await rows.first().getByRole("checkbox").check();
+  await expect(bar.getByRole("button", { name: label("alerts.acknowledge_selection") })).toBeVisible();
+  await expect(page.locator("main .btn-primary")).toHaveCount(1);
   expect(findings.unknown()).toEqual([]);
 });
 

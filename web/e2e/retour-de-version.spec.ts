@@ -136,17 +136,21 @@ test("la boîte d'alertes : la montée revenue en arrière, son journal replié 
   const row = page.locator("main .alert-row").filter({ hasText: label("alert.fact_service_rolled_back") }).first();
   await expect(row).toBeVisible();
   await expect(row).toContainText(filled("alert.cause_service_rolled_back", "agora", "web-1", "1.5", "1.4"));
-  // L'objet mène à la fiche du service ; le silence vise le service.
-  await expect(row.getByRole("link", { name: "agora", exact: true })).toHaveAttribute("href", /^\/services\/annuaire\/svc_/);
-  await expect(row.getByRole("link", { name: label("alerts.silence") })).toHaveAttribute("href", /target_kind=service/);
+  // Le silence vise le service ; il est au menu de la ligne.
+  await row.getByRole("button", { name: label("action.more") }).click();
+  await expect(page.getByRole("menuitem", { name: label("alerts.silence") })).toHaveAttribute("href", /target_kind=service/);
+  await page.keyboard.press("Escape");
 
-  const log = row.locator("details.fold").filter({ hasText: label("alert.logs_label") });
+  // La fiche : l'objet mène à la fiche du service ; le journal est replié.
+  await row.getByRole("link", { name: label("alert.fact_service_rolled_back") }).click();
+  const detail = page.locator("main .alert-row");
+  await expect(detail.getByRole("link", { name: "agora", exact: true })).toHaveAttribute("href", /^\/services\/annuaire\/svc_/);
+  const log = detail.locator("details.fold").filter({ hasText: label("alert.logs_label") });
   await expect(log).not.toHaveAttribute("open");
   await expect(log.locator("pre")).toBeHidden();
   await log.locator("summary").click();
   await expect(log.locator("pre")).toBeVisible();
   await expect(log.locator("pre")).toContainText('column "slug" already exists');
-  await row.scrollIntoViewIfNeeded();
   await shoot(page, "alerte");
   expect(findings.unknown()).toEqual([]);
 });

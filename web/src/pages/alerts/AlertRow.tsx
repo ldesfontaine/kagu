@@ -2,10 +2,10 @@ import { Link } from "react-router";
 
 import { acknowledgeAlert, type Alert } from "../../api/alerts";
 import { useRefresh } from "../../api/refresh";
-import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
 import { Checkbox } from "../../components/Field";
+import { MoreMenu, type MenuAction } from "../../components/MoreMenu";
 import { Dot, Pill } from "../../components/Pill";
 import { useAction } from "../../hooks/useAction";
 import { useNow } from "../../hooks/useNow";
@@ -14,17 +14,21 @@ import { alertStateTones, describeAlert, mutePathOf, objectPath, severityTones, 
 import { ago } from "../../lib/time";
 import "./Alerts.scss";
 
-// Une alerte : le point de sa gravité, le fait, la cause, le geste ; à
-// droite sa machine, son état, son moment, et ce qu'on peut en faire. Le
-// journal joint (une montée revenue en arrière) reste replié sous le geste.
+// Une alerte tient sur une ligne : le point de sa gravité, le fait (en gras
+// tant qu'elle n'est pas lue), la cause, le moment, et le menu « … » de ce
+// qu'on peut en faire. Le reste (la machine, l'objet, le geste, le journal
+// d'une montée revenue en arrière) est sur la fiche : detailed le déplie sous
+// la ligne. compact : la ligne seule, sans case ni menu.
 export function AlertRow({
   alert,
   compact = false,
+  detailed = false,
   selected,
   onSelect,
 }: {
   alert: Alert;
   compact?: boolean;
+  detailed?: boolean;
   selected?: boolean;
   onSelect?: () => void;
 }) {
@@ -42,6 +46,18 @@ export function AlertRow({
   const acknowledge = () => {
     action.run(() => acknowledgeAlert(alert.id), { onSettled: () => refresh("alerts") });
   };
+  const actions: MenuAction[] = [];
+  if (state === "unseen") {
+    actions.push({ label: t("alert.acknowledge"), onSelect: acknowledge, disabled: action.busy });
+  }
+  if (state !== "resolved") {
+    actions.push({ label: t("alerts.silence"), to: mutePathOf(alert) });
+  }
+  const fact = (
+    <Link className={state === "unseen" ? "alert-fact unread" : "alert-fact"} to={`/alertes/alerte/${alert.id}`}>
+      {text.fact}
+    </Link>
+  );
   return (
     <div className="row alert-row">
       {onSelect !== undefined && (
@@ -49,52 +65,41 @@ export function AlertRow({
       )}
       <Dot tone={severityTones[alert.severity]} />
       <span className="txt">
-        <Link className="alert-fact" to={`/alertes/alerte/${alert.id}`}>
-          <b>{text.fact}</b>
-        </Link>
-        <span>{text.cause}</span>
-        {!compact && <span className="action">{text.action}</span>}
-        {!compact && log.length > 0 && (
-          <div className="alert-log">
+        {fact}
+        <span className="cause" title={text.cause}>
+          {text.cause}
+        </span>
+      </span>
+      <span className="when">{when(t, alert, now)}</span>
+      {!compact && actions.length > 0 && <MoreMenu actions={actions} />}
+      <Failure error={action.error} />
+      {detailed && (
+        <div className="alert-detail">
+          <span className="secondary">
+            {path !== null ? <Link to={path}>{alert.object.name}</Link> : alert.object.name}
+            {alert.machine_name !== "" && alert.object.kind !== "machine" && (
+              <>
+                {" · "}
+                <Link to={`/machines/${alert.machine_id}`}>{alert.machine_name}</Link>
+              </>
+            )}
+          </span>
+          <span className="cluster">
+            {alert.muted && (
+              <Pill tone="neutral" dot={false}>
+                {t("alert.muted")}
+              </Pill>
+            )}
+            <Pill tone={alertStateTones[state]}>{t(`alert.state_${state}`)}</Pill>
+          </span>
+          <span>{text.action}</span>
+          {log.length > 0 && (
             <Fold label={t("alert.logs_label")} initiallyOpen={false}>
               <pre className="snippet mono">{log.join("\n")}</pre>
             </Fold>
-          </div>
-        )}
-      </span>
-      <span className="aside">
-        <span className="secondary">
-          {path !== null ? <Link to={path}>{alert.object.name}</Link> : alert.object.name}
-          {alert.machine_name !== "" && alert.object.kind !== "machine" && (
-            <>
-              {" · "}
-              <Link to={`/machines/${alert.machine_id}`}>{alert.machine_name}</Link>
-            </>
           )}
-        </span>
-        <span className="cluster">
-          {alert.muted && (
-            <Pill tone="neutral" dot={false}>
-              {t("alert.muted")}
-            </Pill>
-          )}
-          <Pill tone={alertStateTones[state]}>{t(`alert.state_${state}`)}</Pill>
-          <span className="secondary nowrap">{when(t, alert, now)}</span>
-        </span>
-        <Failure error={action.error} />
-        {!compact && state !== "resolved" && (
-          <span className="actions">
-            {state === "unseen" && (
-              <Button small icon="check" onClick={acknowledge} disabled={action.busy}>
-                {t("alert.acknowledge")}
-              </Button>
-            )}
-            <Button small variant="ghost" to={mutePathOf(alert)}>
-              {t("alerts.silence")}
-            </Button>
-          </span>
-        )}
-      </span>
+        </div>
+      )}
     </div>
   );
 }
