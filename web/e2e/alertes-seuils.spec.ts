@@ -74,7 +74,12 @@ test("la boîte d'alertes dit « Lue » et « Non lue », jamais « acquittée �
   await unread.getByRole("button", { name: label("action.more") }).click();
   await page.getByRole("menuitem", { name: label("alert.acknowledge") }).click();
   // Lue, elle ne propose plus de se marquer lue : son menu ne garde que « Faire taire ».
-  const read = main.locator(".alert-row").filter({ hasText: /Processeur à \d+ % en moyenne/ }).first();
+  // La liste se relit après le marquage : tant que la ligne n'est pas sous « Lues »,
+  // la première ligne qui correspond est encore l'ancienne, et son menu s'ouvrirait
+  // sur une ligne que le rechargement remplace.
+  const seen = page.locator("section.inbox-section").filter({ has: page.getByRole("heading", { name: new RegExp(`^${label("alerts.section_seen")}`) }) });
+  const read = seen.locator(".alert-row").filter({ hasText: /Processeur à \d+ % en moyenne/ }).first();
+  await expect(read).toBeVisible();
   await read.getByRole("button", { name: label("action.more") }).click();
   await expect(page.getByRole("menuitem", { name: label("alert.acknowledge") })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: label("alerts.silence") })).toBeVisible();
