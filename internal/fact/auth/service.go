@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
 )
 
 // Coût bcrypt : environ 100 ms par vérification sur une machine modeste. Il
@@ -349,7 +348,7 @@ func (s *Service) Verify(ctx context.Context, state State, username, password st
 		return false, err
 	}
 	defer func() { <-s.verifying }()
-	usernameMatches := sameText(username, state.Username)
+	usernameMatches := ident.ConstantTimeEqual(username, state.Username)
 	passwordMatches := bcrypt.CompareHashAndPassword([]byte(state.PasswordHash), []byte(password)) == nil
 	return usernameMatches && passwordMatches, nil
 }
@@ -365,14 +364,6 @@ func (s *Service) requirePassword(ctx context.Context, state State, password str
 		return ErrCurrentPasswordWrong
 	}
 	return nil
-}
-
-// sameText compare deux textes en temps constant : les empreintes ont la même
-// longueur quoi qu'on ait saisi.
-func sameText(given, expected string) bool {
-	givenSum := sha256.Sum256([]byte(given))
-	expectedSum := sha256.Sum256([]byte(expected))
-	return subtle.ConstantTimeCompare(givenSum[:], expectedSum[:]) == 1
 }
 
 // acquireVerification prend la place de la vérification lente. Si elle est

@@ -3,8 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"io"
 	"net/http"
@@ -16,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/auth"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 )
@@ -592,9 +591,7 @@ func (s *Server) forwardSecretRequired() bool {
 }
 
 // hasProxySecret dit si la requête porte exactement une fois le secret du
-// mandataire. Sans secret configuré, il n'y a rien à prouver. Les valeurs
-// passent par une empreinte pour que la comparaison, à temps constant, ne
-// dise rien de la longueur du secret.
+// mandataire. Sans secret configuré, il n'y a rien à prouver.
 func (s *Server) hasProxySecret(r *http.Request) bool {
 	if s.forwardSecret == "" {
 		return true
@@ -603,9 +600,7 @@ func (s *Server) hasProxySecret(r *http.Request) bool {
 	if len(values) != 1 {
 		return false
 	}
-	received := sha256.Sum256([]byte(values[0]))
-	expected := sha256.Sum256([]byte(s.forwardSecret))
-	return subtle.ConstantTimeCompare(received[:], expected[:]) == 1
+	return ident.ConstantTimeEqual(values[0], s.forwardSecret)
 }
 
 // Le refus du mode forward : c'est le SSO en amont qui authentifie.

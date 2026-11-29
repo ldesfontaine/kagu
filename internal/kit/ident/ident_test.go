@@ -116,3 +116,27 @@ func TestKeyFingerprint_HasTheOpenSSHForm(t *testing.T) {
 		}
 	}
 }
+
+// Seul le même texte passe : une différence d'un octet, un préfixe, un texte
+// plus long, la casse ou le vide sont refusés.
+func TestConstantTimeEqual_AcceptsOnlyTheSameText(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	if !ConstantTimeEqual(secret, secret) {
+		t.Fatal("the same text is refused")
+	}
+	refused := map[string]string{
+		"one byte off": "0123456789abcdef0123456789abcdee",
+		"prefix":       secret[:16],
+		"longer":       secret + "0",
+		"other case":   "0123456789ABCDEF0123456789ABCDEF",
+		"empty":        "",
+	}
+	for name, given := range refused {
+		if ConstantTimeEqual(given, secret) {
+			t.Errorf("%s: %q accepted for the secret", name, given)
+		}
+	}
+	if ConstantTimeEqual(secret, "") {
+		t.Error("a text accepted when nothing is expected")
+	}
+}

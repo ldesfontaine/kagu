@@ -5755,7 +5755,8 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   connexion ne demande que le mot de passe. L'algorithme est écrit dans le
   dépôt sur `crypto/hmac` et SHA-1 (décision QA-09), tenu par les vecteurs
   des RFC 4226 et 6238 : pas de 30 s, un pas de marge de part et d'autre,
-  comparaison en temps constant des trois codes valables. Un code ne sert
+  comparaison en temps constant des trois codes valables
+  (`ident.ConstantTimeEqual`). Un code ne sert
   qu'une fois : `totp_last_step` garde le dernier pas servi, et la base ne
   l'avance que s'il vient après (`ConsumeTOTPStep`, une seule requête) ; le
   même code rejoué dans sa fenêtre, ou le code du pas d'avant, est refusé.
@@ -5916,8 +5917,11 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   dans l'en-tête `X-Kagu-Proxy-Secret` (`brand.ProxySecretHeader` ;
   Traefik : `headers.customRequestHeaders`, qui remplace la valeur du
   client). `checkForward` et `trustedIdentity` exigent **exactement une
-  valeur** égale au secret, comparée en temps constant sur des empreintes
-  SHA-256 pour ne rien dire de sa longueur, **en plus** du pair de confiance ;
+  valeur** égale au secret, comparée par `ident.ConstantTimeEqual` (temps
+  constant sur des empreintes SHA-256, pour ne rien dire de sa longueur ;
+  seule comparaison de ce genre hors du préfixe du mandataire restic, gardée
+  par `TestOneDefinition_ConstantTimeCompare`, ARB-19), **en plus** du pair
+  de confiance ;
   sinon `401`, et un `WARN` qui ne cite pas la valeur reçue. L'en-tête est
   retiré de la requête avant les gestionnaires. Sans secret configuré :
   - si un préfixe de `trusted_proxies` couvre la boucle locale (`127.0.0.0/8`

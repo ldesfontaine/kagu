@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1" // #nosec G505 -- RFC 6238 : SHA-1 est l'algorithme des applications d'authentification ; HMAC-SHA-1 reste sûr.
-	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 )
 
@@ -125,7 +125,7 @@ func matchTOTPStep(secret []byte, given string, now time.Time, lastStep int64) (
 	matched, found := int64(0), false
 	for step := current - totpSkewSteps; step <= current+totpSkewSteps; step++ {
 		expected := TOTPCode(secret, step)
-		equal := subtle.ConstantTimeCompare([]byte(expected), []byte(given)) == 1
+		equal := ident.ConstantTimeEqual(given, expected)
 		if equal && step > lastStep && !found {
 			matched, found = step, true
 		}
