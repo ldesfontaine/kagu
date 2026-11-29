@@ -3689,8 +3689,8 @@ le rapprochement des deux est dit dans la section suivante.
   l'écran affiche. Il est distinct de la nature (`application` ou `infra`),
   qui seule autorise à fournir `sso`, `proxy`…
   Coût : deux mots proches ; la nature décide d'un droit, le type d'un libellé.
-- **La table des images** (`internal/kit/shape/image.go`, le dernier segment
-  du dépôt : `traefik`, `authelia`, `postgres`, `crowdsec`…) est la seule
+- **La table des images** (`internal/kit/shape/image.go`, lue par le nom
+  court : `traefik`, `authelia`, `postgres`, `crowdsec`…) est la seule
   réponse à « cette image est-elle une base ? ». Chaque image connue y porte
   sa catégorie et le moteur que la sauvegarde exporte (`DatabaseEngine`) :
   `postgres`, `postgresql`, `postgis`, `timescaledb`, `pgvector` → `postgres` ;
@@ -3699,6 +3699,15 @@ le rapprochement des deux est dit dans la section suivante.
   sont des bases sans export : leurs données partent avec les volumes. Un
   conteneur rend `image_is_database`, que son icône lit. Coût : une image
   absente de la table n'est ni catégorisée ni exportée.
+- **Le nom court d'une image** se lit par `registry.Parse` seul
+  (`Reference.ShortName`) : le dernier segment du dépôt, sans registre,
+  `library/`, étiquette ni empreinte (`ghcr.io/lib/postgres:16.4` →
+  `postgres`). La table des images, `DatabaseEngine` et l'API
+  (`image_short_name` de chaque conteneur, que le sous-titre d'un nœud du
+  réseau affiche) le lisent. Une image que `Parse` refuse (en majuscules,
+  comme Docker) n'a ni nom court, ni catégorie, ni moteur : l'écran la
+  montre telle quelle. Coût : une telle image n'a plus d'export de base ;
+  Docker refuse déjà un tel nom de dépôt.
 - **Ses unités** (une à 32) sont ce qui tourne : un service Compose, un
   conteneur ou un binaire. Le genre de l'unité se déduit de l'origine du
   service (`container` pour Compose comme pour un conteneur seul, `binary`

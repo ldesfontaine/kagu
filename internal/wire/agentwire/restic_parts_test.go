@@ -1,13 +1,16 @@
 package agentwire
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDatabaseEngine_ReadsTheImageNameOnly(t *testing.T) {
 	cases := map[string]string{
-		"postgres":                         EnginePostgres,
-		"postgres:16-alpine":               EnginePostgres,
-		"docker.io/library/postgres:16":    EnginePostgres,
-		"ghcr.io/x/postgis@sha256:abc":     EnginePostgres,
+		"postgres":                      EnginePostgres,
+		"postgres:16-alpine":            EnginePostgres,
+		"docker.io/library/postgres:16": EnginePostgres,
+		"ghcr.io/x/postgis@sha256:" + strings.Repeat("0", 64): EnginePostgres,
 		"mariadb:11":                       EngineMariaDB,
 		"mysql:8.4":                        EngineMySQL,
 		"registry.example:5000/mongo:7":    EngineMongo,
@@ -16,6 +19,9 @@ func TestDatabaseEngine_ReadsTheImageNameOnly(t *testing.T) {
 		"nginx":                            "",
 		"":                                 "",
 		"registry.example:5000/app/pg:1.2": "",
+		// Docker refuse un dépôt en majuscules, Parse aussi : pas de moteur.
+		"Postgres:16":               "",
+		"docker.io/library/MARIADB": "",
 	}
 	for image, want := range cases {
 		if got := DatabaseEngine(image); got != want {

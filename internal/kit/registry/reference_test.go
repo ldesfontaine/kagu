@@ -133,3 +133,34 @@ func TestParse_TheFirstSegmentIsAHostOnlyWhenDockerSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// Le nom court se lit par Parse seul : dernier segment du dépôt, sans
+// registre, « library/ », étiquette ni empreinte.
+func TestReference_ShortName(t *testing.T) {
+	cases := map[string]string{
+		"ghcr.io/lib/postgres:16.4":               "postgres",
+		"docker.io/library/nginx":                 "nginx",
+		"nginx@sha256:" + strings.Repeat("a", 64): "nginx",
+		"nextcloud:29.0.4":                        "nextcloud",
+		"localhost:5000/app":                      "app",
+		"goauthentik/server:2024.8":               "server",
+	}
+	for image, want := range cases {
+		reference, err := Parse(image)
+		if err != nil {
+			t.Fatalf("Parse(%q) : %v", image, err)
+		}
+		if got := reference.ShortName(); got != want {
+			t.Errorf("Parse(%q).ShortName() = %q, attendu %q", image, got, want)
+		}
+	}
+}
+
+// Une image en majuscules n'a pas de nom court : Parse la refuse, comme Docker.
+func TestReference_ShortNameRefusesUppercase(t *testing.T) {
+	for _, image := range []string{"Postgres:16", "ghcr.io/Lib/postgres", "docker.io/library/NGINX"} {
+		if _, err := Parse(image); !errors.Is(err, ErrBadReference) {
+			t.Errorf("Parse(%q) accepté ; attendu ErrBadReference", image)
+		}
+	}
+}

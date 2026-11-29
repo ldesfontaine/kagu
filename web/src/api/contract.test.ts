@@ -255,6 +255,7 @@ const container = shape<ContainerJSON>("Container", {
   container_id: value,
   image: value,
   image_id: value,
+  image_short_name: value,
   image_is_database: value,
   compose_service: value,
   compose_dir: value,
