@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
@@ -77,30 +76,33 @@ func readResticBackup(order judgedOrder, capabilities []agentpolicy.Capability, 
 	return job, nil
 }
 
-// serviceDirectory rend le dossier du service s'il existe et reste sous la
-// racine, liens résolus : un lien vers /etc ne fait pas sauvegarder /etc.
-// Les volumes nommés de Docker n'y sont pas : ce sont des parties à part.
-func serviceDirectory(root, service string) (string, string) {
+// serviceDirectory rend le chemin du dossier du service s'il existe, jugé
+// étage par étage par serviceDir : un lien vers /etc ne fait pas sauvegarder
+// /etc. La racine seule peut être un lien, posé par l'administrateur : elle
+// est résolue d'abord. Les volumes nommés de Docker n'y sont pas : ce sont
+// des parties à part.
+func serviceDirectory(root, folder string) (string, string) {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return "", agentwire.ReasonServiceDirMissing
 	}
-	candidate := filepath.Join(root, service)
-	info, err := os.Lstat(candidate)
-	if errors.Is(err, fs.ErrNotExist) {
+	base, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
 		return "", agentwire.ReasonServiceDirMissing
 	}
-	if err != nil {
+	defer base.Close()
+	dir, err := serviceDir(base, folder, openStages)
+	var failed *orderError
+	switch {
+	case errors.As(err, &failed):
+		return "", failed.reason
+	case err != nil:
 		return "", agentwire.ReasonPathUnwritable
+	case dir == nil:
+		return "", agentwire.ReasonServiceDirMissing
 	}
-	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return "", agentwire.ReasonPathOutsideRight
-	}
-	resolved, err := filepath.EvalSymlinks(candidate)
-	if err != nil || !strings.HasPrefix(resolved, resolvedRoot+string(filepath.Separator)) {
-		return "", agentwire.ReasonPathOutsideRight
-	}
-	return resolved, ""
+	_ = dir.Close()
+	return filepath.Join(resolvedRoot, filepath.FromSlash(folder)), ""
 }
 
 // linkFiles sont les chemins absolus d'un lien que restic lit lui-même.

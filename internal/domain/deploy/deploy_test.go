@@ -29,6 +29,9 @@ func nextcloud() directory.Service {
 	return directory.Service{
 		ID: serviceID, MachineID: "m1", Name: "nextcloud", Nature: directory.NatureApplication,
 		Origin: directory.OriginCompose, ComposeProject: "nextcloud",
+		// Pris en main avant R-D1-7 : son dossier à un étage est son projet.
+		Mode: directory.ModeManaged, Life: directory.LifeDeclared, Folder: "nextcloud",
+		EnvironmentID: "env_cloud", ProjectName: "cloud", EnvironmentName: "production",
 		Units: []directory.Unit{
 			{
 				ID: appUnitID, ServiceID: serviceID, Name: "app", Kind: directory.UnitContainer, Image: "ghcr.io/example/nextcloud", Version: "29.0.4",
@@ -269,7 +272,7 @@ func activeMachine(rights string) machine.Status {
 	status.ID, status.Name = "m1", "vps-paris-1"
 	status.Agent = machine.Agent{
 		ID: "agt_1", RootDir: "/srv/apps", EnrolledAt: time.Unix(1, 0),
-		Capabilities: capabilities, ReportedAt: time.Unix(2, 0),
+		Capabilities: capabilities, ReportedAt: time.Unix(2, 0), OrderKinds: agentwire.AnnouncedKinds(),
 	}
 	return status
 }
@@ -364,8 +367,10 @@ func TestPlan_RefusesWhatCannotBeDeployed(t *testing.T) {
 		t.Fatalf("unknown service: %v", err)
 	}
 	for name, change := range map[string]func(*directory.Service){
-		"container":    func(s *directory.Service) { s.Origin = directory.OriginContainer },
-		"sans projet":  func(s *directory.Service) { s.ComposeProject = "" },
+		"container": func(s *directory.Service) { s.Origin = directory.OriginContainer },
+		"sans projet": func(s *directory.Service) {
+			s.ComposeProject, s.Mode, s.Folder, s.EnvironmentID = "", directory.ModeObserved, "", ""
+		},
 		"binaire":      func(s *directory.Service) { s.Units[0].Kind = directory.UnitBinary },
 		"sans version": func(s *directory.Service) { s.Units[0].Version = "" },
 	} {

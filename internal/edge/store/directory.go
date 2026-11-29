@@ -13,10 +13,10 @@ import (
 
 const declaredServiceColumns = `s.id, s.machine_id, m.name, s.name, s.title, s.nature, s.category, s.origin,
 	s.compose_project, s.public_url, s.declared_by, COALESCE(s.environment_id, ''), COALESCE(e.project_id, ''),
-	s.created_at, s.updated_at`
+	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder, s.created_at, s.updated_at`
 
 const declaredServiceFrom = ` FROM declared_services s JOIN machines m ON m.id = s.machine_id
-	LEFT JOIN environments e ON e.id = s.environment_id`
+	LEFT JOIN environments e ON e.id = s.environment_id LEFT JOIN projects p ON p.id = e.project_id`
 
 // InsertDeclaredService écrit le service, ses unités et ses fournitures d'un
 // coup. Les refus se lisent avant d'écrire : un index
@@ -147,11 +147,12 @@ func (db *DB) ListDeclaredServices(ctx context.Context, filter directory.Filter)
 
 func scanDeclaredService(row scanner) (directory.Service, error) {
 	var service directory.Service
-	var nature, category, origin, declaredBy string
+	var nature, category, origin, declaredBy, mode, life string
 	var createdAt, updatedAt int64
 	err := row.Scan(&service.ID, &service.MachineID, &service.MachineName, &service.Name, &service.Title,
 		&nature, &category, &origin, &service.ComposeProject, &service.PublicURL, &declaredBy,
-		&service.EnvironmentID, &service.ProjectID, &createdAt, &updatedAt)
+		&service.EnvironmentID, &service.ProjectID, &service.ProjectName, &service.EnvironmentName,
+		&mode, &life, &service.Folder, &createdAt, &updatedAt)
 	if err != nil {
 		return directory.Service{}, err
 	}
@@ -159,6 +160,8 @@ func scanDeclaredService(row scanner) (directory.Service, error) {
 	service.Category = directory.Category(category)
 	service.Origin = directory.Origin(origin)
 	service.DeclaredBy = directory.DeclaredBy(declaredBy)
+	service.Mode = directory.Mode(mode)
+	service.Life = directory.Life(life)
 	service.CreatedAt = time.Unix(createdAt, 0)
 	service.UpdatedAt = time.Unix(updatedAt, 0)
 	service.Provides = []directory.Capability{}

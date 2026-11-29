@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -39,8 +40,14 @@ func deploySetupSession(t *testing.T, server *testServer, rights string) (servic
 	if err := server.machines.NoteRootDir(context.Background(), session.AgentID, "/srv/workspace"); err != nil {
 		t.Fatal(err)
 	}
+	// Rangé : son dossier sera cloud/nextcloud-production (R-D1-7).
+	project, err := server.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "cloud"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := nextcloudRequest(remoteID)
 	request.Units[0].DataPath = "/var/www/html"
+	request.EnvironmentID = project.Environments[0].ID
 	created := callAPI(server.Server, http.MethodPost, "/api/directory/services", request)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("service: %d %s", created.Code, created.Body.String())
@@ -140,5 +147,30 @@ func TestDeploy_RefusesWhatTheStateForbids(t *testing.T) {
 	// Rien n'est parti pour ces refus.
 	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.") {
 		t.Fatalf("an order left: %s", runs.Body.String())
+	}
+}
+
+// QA-33 : un agent qui n'annonce pas docker.deploy@2 reçoit
+// deploy.agent_too_old avant l'envoi : aucun run, et le dossier ne se fige
+// pas.
+func TestDeploy_AnAgentWithoutDockerDeploy2IsRefusedBeforeSending(t *testing.T) {
+	server := newTestServer(t)
+	id, session := deploySetupSession(t, server, "observe,docker.deploy,docker.update")
+	if err := server.machines.NoteOrderKinds(context.Background(), session.AgentID, "agent.ping@1,docker.deploy@1,docker.update@1"); err != nil {
+		t.Fatal(err)
+	}
+	got := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+id+"/actions/deploy", map[string]any{})
+	if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.agent_too_old" {
+		t.Fatalf("deploy: %d %s", got.Code, got.Body.String())
+	}
+	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.deploy") {
+		t.Fatalf("a run was written: %s", runs.Body.String())
+	}
+	service, err := server.db.GetDeclaredService(context.Background(), id)
+	if err != nil || service.HasFolder() || service.Folder != "" {
+		t.Fatalf("the folder was fixed: %+v %v", service, err)
+	}
+	for _, key := range []string{"deploy.agent_too_old", "deploy.unplaced", "directory.compose_project_taken", "directory.folder_taken"} {
+		requireKeyInEveryCatalog(t, server, key)
 	}
 }

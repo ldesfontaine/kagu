@@ -91,8 +91,11 @@ const (
 // updateMarker est écrit dans l'état de l'agent AVANT la première écriture du
 // dossier du service.
 type updateMarker struct {
-	RunID    string                    `json:"run_id"`
-	Project  string                    `json:"project"`
+	RunID   string `json:"run_id"`
+	Project string `json:"project"`
+	// Folder : le dossier du service sous la racine ; le projet Compose reste
+	// Project (le nom du marqueur, la fenêtre, les conteneurs).
+	Folder   string                    `json:"folder"`
 	Phase    updatePhase               `json:"phase"`
 	Deadline time.Time                 `json:"deadline"`
 	Safety   agentwire.ServiceRollback `json:"safety"`
@@ -114,6 +117,8 @@ func (m updateMarker) validate() error {
 		return errors.New("run id")
 	case !agentwire.IsComposeProject(m.Project):
 		return errors.New("project")
+	case !agentwire.IsServiceFolder(m.Folder):
+		return errors.New("folder")
 	case m.Phase != phaseWatching && m.Phase != phaseRestoring:
 		return fmt.Errorf("phase %q", m.Phase)
 	case !m.Safety.IsValid():
@@ -136,6 +141,10 @@ func (t dockerTools) loadMarker(project string) (marker updateMarker, found bool
 	}
 	if err := json.Unmarshal(content, &marker); err != nil {
 		return updateMarker{}, false, fmt.Errorf("%w: %w", errMarkerCorrupt, err)
+	}
+	// Un agent d'avant R-D1-7 n'écrivait pas le dossier : c'était le projet.
+	if marker.Folder == "" {
+		marker.Folder = marker.Project
 	}
 	if err := marker.validate(); err != nil {
 		return updateMarker{}, false, fmt.Errorf("%w: %w", errMarkerCorrupt, err)
@@ -214,7 +223,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 		return updateMarker{}, refuseWith(agentwire.ReasonNoPrevious, err)
 	}
 	marker := updateMarker{
-		RunID: job.runID, Project: project, Phase: phaseWatching, Safety: *job.params.Rollback,
+		RunID: job.runID, Project: project, Folder: job.params.Folder, Phase: phaseWatching, Safety: *job.params.Rollback,
 		Deadline: t.now().Add(time.Duration(job.params.Rollback.HealthWindowSeconds) * time.Second),
 		Restarts: t.restartCounts(context.Background(), project),
 	}
@@ -465,7 +474,7 @@ func (t dockerTools) restoreAndUp(ctx context.Context, dir *os.Root, root string
 		return nil, err
 	}
 	secrets := envSecrets(envOf(dir, dockerJob{}), t.logger)
-	lines, err := t.compose.Up(ctx, path.Join(root, marker.Project), marker.Project)
+	lines, err := t.compose.Up(ctx, path.Join(root, marker.Folder), marker.Project)
 	tail := redactLines(lines[max(len(lines)-agentSummaryLines*2, 0):], secrets, redactedText)
 	if err != nil {
 		return tail, err
@@ -550,12 +559,7 @@ func fitJournal(lines []string) []string {
 
 // safeUpdate est une montée de version avec filet : garder la version
 // d'avant, écrire, lancer Compose, juger.
-func (t dockerTools) safeUpdate(ctx context.Context, base *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
-	dir, err := base.OpenRoot(job.params.Project)
-	if err != nil {
-		return summary, failWith(agentwire.ReasonPathUnwritable, err)
-	}
-	defer dir.Close()
+func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	marker, err := t.armRollback(dir, job)
 	if err != nil {
 		return summary, err
@@ -569,7 +573,7 @@ func (t dockerTools) safeUpdate(ctx context.Context, base *os.Root, job dockerJo
 		}
 		return summary, errors.Join(err, t.removeMarker(marker.Project))
 	}
-	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Project), job.params.Project)
+	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
 	lines = redactLines(lines, envSecrets(envOf(dir, job), t.logger), redactedText)
 	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
 	return t.settleUpdate(ctx, dir, job.root, marker, upErr != nil, output)
@@ -623,14 +627,17 @@ func (r *orderRunner) resumeUpdate(project string) {
 	}
 }
 
-// resumeSettle rouvre le dossier du projet et finit de juger la montée.
+// resumeSettle rouvre le dossier du service et finit de juger la montée.
 func (t dockerTools) resumeSettle(ctx context.Context, root string, marker updateMarker) ([]agentwire.OutputLine, error) {
 	base, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, t.rollbackFailed(marker.Project, nil, err)
 	}
 	defer base.Close()
-	dir, err := base.OpenRoot(marker.Project)
+	dir, err := serviceDir(base, marker.Folder, openStages)
+	if dir == nil && err == nil {
+		err = fmt.Errorf("%s does not exist", marker.Folder)
+	}
 	if err != nil {
 		return nil, t.rollbackFailed(marker.Project, nil, err)
 	}

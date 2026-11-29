@@ -39,6 +39,31 @@ func Origins() []Origin {
 	return []Origin{OriginCompose, OriginContainer, OriginBinary}
 }
 
+// Mode dit qui écrit le Compose d'un service (R-D1-1) : personne
+// (observed, on le regarde), le serveur (managed), l'opérateur (free). Seuls
+// managed et free ont un dossier à eux sur la machine.
+type Mode string
+
+const (
+	ModeObserved Mode = "observed"
+	ModeManaged  Mode = "managed"
+	ModeFree     Mode = "free"
+)
+
+// Life est où en est un service géré ou libre (D1 §5) ; un service observé
+// reste declared, son état se lit dans ses conteneurs.
+type Life string
+
+const (
+	LifeDeclared         Life = "declared"
+	LifeRunning          Life = "running"
+	LifeRolledBack       Life = "rolled_back"
+	LifeFailed           Life = "failed"
+	LifeAwaitingDecision Life = "awaiting_decision"
+	LifeStopped          Life = "stopped"
+	LifeRemoved          Life = "removed"
+)
+
 // UnitKind est le genre d'une unité ; il se déduit de l'origine du service.
 type UnitKind string
 
@@ -115,12 +140,18 @@ var (
 	ErrUnitKeyDuplicate      = refusal.Invalid("directory.unit_key_duplicate", "two units of the service declare the same container name or systemd unit")
 	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port, with an optional /tcp or /udp")
 	ErrDataPathInvalid       = refusal.Invalid("directory.data_path_invalid", "unit data path must be a clean absolute path inside the container, never /, and only for a container")
-	// R-C1-2 : jusqu'au mode de D1, « déployé » tient lieu de « géré »
-	// (QA-24) ; un service déployé ne redevient pas non rangé.
-	ErrManagedUnplaced        = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
-	ErrProjectHasManaged      = refusal.Conflict("project.has_managed_services", "project has a deployed service: move it before removing the project")
-	ErrNameTaken              = refusal.Conflict("directory.name_taken", "declared service name already used in this environment on this machine, or by a service without environment on this machine")
-	ErrComposeServiceTaken    = refusal.Conflict("directory.compose_service_taken", "compose service already declared on this machine")
+	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
+	// et ne le devient qu'une fois rangé.
+	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
+	ErrProjectHasManaged   = refusal.Conflict("project.has_managed_services", "project has a deployed service: move it before removing the project")
+	ErrNameTaken           = refusal.Conflict("directory.name_taken", "declared service name already used in this environment on this machine, or by a service without environment on this machine")
+	ErrComposeServiceTaken = refusal.Conflict("directory.compose_service_taken", "compose service already declared on this machine")
+	// Le projet Compose d'un service géré ou libre est à lui seul sur sa
+	// machine : un autre qui le déclarerait se rattacherait à ses conteneurs.
+	ErrComposeProjectTaken = refusal.Conflict("directory.compose_project_taken", "compose project already used by a service whose folder is on this machine")
+	// R-OBJ-7 : deux services gérés ou libres n'ont pas le même dossier sur
+	// une machine ; l'index declared_services_folder le tient.
+	ErrFolderTaken            = refusal.Conflict("directory.folder_taken", "another service already has this folder on this machine")
 	ErrMatchKeyTaken          = refusal.Conflict("directory.match_key_taken", "container name or systemd unit already declared on this machine")
 	ErrUnitInvalid            = refusal.Invalid("directory.unit_invalid", "unit does not belong to this service")
 	ErrEnvironmentInvalid     = refusal.Invalid("directory.environment_invalid", "environment must exist")
@@ -171,11 +202,27 @@ type Service struct {
 	Provides       []Capability
 	Units          []Unit
 	// EnvironmentID : vide, le service n'est rangé nulle part (R-OBJ-3).
-	// ProjectID se lit de l'environnement, il ne s'écrit pas.
-	EnvironmentID string
-	ProjectID     string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// ProjectID et les deux noms se lisent de l'environnement, ils ne
+	// s'écrivent pas.
+	EnvironmentID   string
+	ProjectID       string
+	ProjectName     string
+	EnvironmentName string
+	// Mode, Life et Folder ne s'écrivent que par la prise en main
+	// (Directory.ManageService) et la migration : pas par une déclaration.
+	Mode Mode
+	Life Life
+	// Folder : le dossier relatif à la racine de l'agent, figé à la prise en
+	// main (R-OBJ-7) ; vide pour un service observé.
+	Folder    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// HasFolder : un service géré ou libre a son dossier sur la machine, et
+// l'index declared_services_folder le tient unique (R-OBJ-7).
+func (s Service) HasFolder() bool {
+	return s.Mode == ModeManaged || s.Mode == ModeFree
 }
 
 // Unit est une pièce du service : un conteneur ou un binaire. Pour un

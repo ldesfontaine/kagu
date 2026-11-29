@@ -1,0 +1,149 @@
+package deploy_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
+
+// fakeDeclarations prend en main comme l'annuaire : le dossier se fige.
+type fakeDeclarations struct {
+	managed []string
+	err     error
+}
+
+func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (f *fakeDeclarations) SetUnitVersion(context.Context, string, string) error { return nil }
+
+func (f *fakeDeclarations) ManageService(_ context.Context, serviceID string) (directory.Service, error) {
+	if f.err != nil {
+		return directory.Service{}, f.err
+	}
+	f.managed = append(f.managed, serviceID)
+	return directory.Service{}, nil
+}
+
+// wordpress : un service observé, rangé dans acme/production, jamais déployé.
+func wordpress() directory.Service {
+	service := nextcloud()
+	service.Name, service.ComposeProject = "wordpress", "wordpress"
+	service.Mode, service.Life, service.Folder = directory.ModeObserved, directory.LifeDeclared, ""
+	service.EnvironmentID, service.ProjectName, service.EnvironmentName = "env_acme", "acme", "production"
+	return service
+}
+
+func folderBench(service directory.Service, kinds machine.OrderKinds) (*deploy.Service, *fakeDeclarations, *fakeSender) {
+	status := activeMachine("observe,docker.deploy,docker.update")
+	status.Agent.OrderKinds = kinds
+	declarations, sender := &fakeDeclarations{}, &fakeSender{}
+	return deploy.New(fakeServices{service: service}, declarations, fakeMachines{status: status}, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler)), declarations, sender
+}
+
+// Un service neuf : son dossier est <projet>/<service>-<environnement>, son
+// projet Compose s'en déduit, et le dossier se fige avant que l'ordre parte.
+func TestDeploy_ANewServiceTakesItsFolderFromItsProject(t *testing.T) {
+	ctx := context.Background()
+	service, declarations, sender := folderBench(wordpress(), agentwire.AnnouncedKinds())
+	plan, err := service.Plan(ctx, serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Folder != "acme/wordpress-production" || plan.Path != "/srv/apps/acme/wordpress-production" ||
+		plan.Service.ComposeProject != "acme_wordpress-production" || plan.Deployed {
+		t.Fatalf("plan folder %q, path %q, compose project %q, deployed %v", plan.Folder, plan.Path, plan.Service.ComposeProject, plan.Deployed)
+	}
+	if _, err := service.Deploy(ctx, serviceID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(declarations.managed) != 1 || len(sender.sent) != 1 {
+		t.Fatalf("managed %v, sent %d", declarations.managed, len(sender.sent))
+	}
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(sender.sent[0].Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if params.Folder != "acme/wordpress-production" || params.Project != "acme_wordpress-production" {
+		t.Fatalf("params folder %q, project %q", params.Folder, params.Project)
+	}
+}
+
+// R-D1-9 : sans projet, pas de dossier ; rien ne se fige, rien ne part.
+func TestDeploy_RefusesAnUnplacedService(t *testing.T) {
+	unplaced := wordpress()
+	unplaced.EnvironmentID, unplaced.ProjectName, unplaced.EnvironmentName = "", "", ""
+	service, declarations, sender := folderBench(unplaced, agentwire.AnnouncedKinds())
+	if _, err := service.Deploy(context.Background(), serviceID, nil); !errors.Is(err, deploy.ErrUnplaced) {
+		t.Fatalf("deploy an unplaced service: %v", err)
+	}
+	if len(declarations.managed)+len(sender.sent) != 0 {
+		t.Fatal("an unplaced service was managed or deployed")
+	}
+}
+
+// QA-33 : un agent qui n'annonce pas docker.deploy@2 ne reçoit aucun
+// déploiement, refusé avant l'envoi et avant que le dossier se fige.
+func TestDeploy_AnAgentWithoutDockerDeploy2IsTooOld(t *testing.T) {
+	ctx := context.Background()
+	for name, kinds := range map[string]machine.OrderKinds{
+		"docker.deploy@1": {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
+		"nothing":         nil,
+	} {
+		service, declarations, sender := folderBench(wordpress(), kinds)
+		if _, err := service.Deploy(ctx, serviceID, nil); !errors.Is(err, deploy.ErrAgentTooOld) {
+			t.Errorf("%s: deploy %v", name, err)
+		}
+		deployed, _, _ := folderBench(nextcloud(), kinds)
+		if _, err := deployed.Redeploy(ctx, serviceID, nil); err == nil {
+			t.Errorf("%s: redeploy went", name)
+		}
+		if len(declarations.managed)+len(sender.sent) != 0 {
+			t.Errorf("%s: managed %v, sent %d", name, declarations.managed, len(sender.sent))
+		}
+	}
+	running := nextcloud()
+	running.Life = directory.LifeRunning
+	old, _, sender := folderBench(running, machine.OrderKinds{string(agentwire.KindDockerDeploy): 1})
+	if _, err := old.Redeploy(ctx, serviceID, nil); !errors.Is(err, deploy.ErrAgentTooOld) || len(sender.sent) != 0 {
+		t.Fatalf("redeploy to an old agent: %v, sent %d", err, len(sender.sent))
+	}
+}
+
+// Les runs partent à 90 jours : un service géré qui a tourné reste déployé
+// sans eux ; un service observé ne l'est jamais, même avec un run réussi.
+func TestPlan_DeployedIsReadInTheModeAndTheLife(t *testing.T) {
+	ctx := context.Background()
+	running := nextcloud()
+	running.Life = directory.LifeRunning
+	service, _, _ := folderBench(running, agentwire.AnnouncedKinds())
+	if plan, err := service.Plan(ctx, serviceID); err != nil || !plan.Deployed {
+		t.Fatalf("a running managed service without runs: %+v %v", plan.Deployed, err)
+	}
+	observed := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")},
+		fakeRuns{folder: succeededRun()}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+	if plan, err := observed.Plan(ctx, serviceID); err != nil || plan.Deployed {
+		t.Fatalf("an observed service with a run: %+v %v", plan.Deployed, err)
+	}
+}
+
+// Une montée de version vers un agent trop ancien n'écrit pas la version.
+func TestUpgrade_AnAgentWithoutDockerDeploy2WritesNothing(t *testing.T) {
+	service, w := upgradeBench(t, func(_ *world, machines *fakeMachines, _ *fakeRuns) {
+		machines.status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 1}
+	})
+	if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); !errors.Is(err, deploy.ErrAgentTooOld) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if len(w.calls) != 0 {
+		t.Fatalf("calls %v", w.calls)
+	}
+}

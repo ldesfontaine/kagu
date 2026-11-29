@@ -14,12 +14,18 @@ var (
 	ErrProjectMissing   = refusal.Invalid("deploy.project_missing", "the service has no compose project: it names its folder")
 	ErrNoUnits          = refusal.Invalid("deploy.no_units", "the service has no unit to deploy")
 	ErrUnitNotContainer = refusal.Invalid("deploy.unit_not_container", "a binary unit is not deployed through Docker")
-	ErrProjectShared    = refusal.Invalid("deploy.project_shared", "another declared service uses this compose project: its folder cannot be written for this service alone")
-	ErrVersionUnpinned  = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
-	ErrComposeTooLarge  = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
-	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
-	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
+	// Le dossier d'un service neuf est <projet>/<service>-<environnement>
+	// (R-D1-7) : sans projet, il n'en a pas.
+	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
+	ErrProjectShared   = refusal.Invalid("deploy.project_shared", "another declared service uses this compose project: its folder cannot be written for this service alone")
+	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
+	ErrComposeTooLarge = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
+	ErrEnvTooLarge     = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
+	ErrEnvInvalid      = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
+	// L'agent n'annonce pas docker.deploy@2 (QA-33, R-D1-5) : il écrirait le
+	// dossier à l'ancienne place. Rien n'est envoyé.
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@2: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	ErrNotDeployed     = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
@@ -35,11 +41,14 @@ var (
 type Plan struct {
 	Service     directory.Service
 	MachineName string
-	// La racine que l'agent a dite, et le dossier du service dessous.
+	// La racine que l'agent a dite, le dossier du service relatif à elle
+	// (directory.Service.PlannedFolder) et son chemin ; ces deux-là sont vides
+	// pour un service non rangé : sans projet, pas de dossier.
 	RootDir string
+	Folder  string
 	Path    string
 	// Vrai quand un déploiement a écrit le dossier sur la machine : le geste
-	// est alors « redéployer ».
+	// est alors « redéployer ». Il se lit dans le mode et la vie du service.
 	Deployed bool
 	// Vrai quand la machine est en ligne : un ordre ne part que par son flux.
 	MachineOnline bool
@@ -61,6 +70,9 @@ type Plan struct {
 	// Le dernier ordre de déploiement du service, quel que soit son état ;
 	// nil s'il n'y en a jamais eu (ou plus : la purge des runs l'a emporté).
 	LastRun *action.Run
+	// Vrai quand l'agent annonce docker.deploy@2 : l'ordre porte le dossier
+	// (QA-33). Sans cela, aucun déploiement ne part (ErrAgentTooOld).
+	KnowsFolder bool
 	// Vrai quand l'agent sait revenir seul à la version d'avant d'un service :
 	// sans cela, la montée de version est refusée.
 	CanRollBack bool

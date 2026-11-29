@@ -4,13 +4,10 @@ import (
 	"context"
 	"net/http"
 	"testing"
-
-	"github.com/ldesfontaine/kagu/internal/gesture/action"
-	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// R-C1-2 à l'écriture (ARB-10) : un service déployé — un docker.deploy réussi
-// (isDeployedService, QA-24) — ne se range nulle part, ni par un PUT sans
+// R-C1-2 à l'écriture (ARB-10) : un service déployé — géré, depuis la 062
+// (isManagedService) — ne se range nulle part, ni par un PUT sans
 // environnement (directory.managed_unplaced), ni par la suppression de son
 // projet (project.has_managed_services) : 409 chacun, environnement
 // inchangé. Le même service jamais déployé se désrange.
@@ -62,24 +59,11 @@ func TestR_C1_2_ADeployedServiceIsNotUnplacedByAWrite(t *testing.T) {
 	}
 }
 
-// succeededDeploy écrit un docker.deploy réussi pour le service, comme
-// l'agent l'aurait rapporté.
+// succeededDeploy prend le service en main comme son premier déploiement :
+// c'est son mode qui dit « déployé » (R-C1-2).
 func (ts *testServer) succeededDeploy(t *testing.T, serviceID string) {
 	t.Helper()
-	ctx := context.Background()
-	status, err := ts.machines.Get(ctx, remoteID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run := action.Run{
-		ID: "a0a0a0a0a0a0d001", Kind: agentwire.KindDockerDeploy, MachineID: remoteID, MachineName: status.Name, AgentID: status.Agent.ID,
-		ServiceID: serviceID, State: action.StateSent, NotAfter: testNow.Add(action.OrderLifetime), RequestedAt: testNow,
-		RequestedBy: "operator:" + testSessionID, RequestedByLabel: testUsername,
-	}
-	if _, err := ts.db.InsertRun(ctx, run); err != nil {
-		t.Fatal(err)
-	}
-	if err := ts.db.SetRunState(ctx, run.ID, action.StateSucceeded, "", testNow); err != nil {
+	if _, err := ts.directory.ManageService(context.Background(), serviceID); err != nil {
 		t.Fatal(err)
 	}
 }

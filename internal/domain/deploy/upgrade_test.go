@@ -98,6 +98,11 @@ func (w *world) SetUnitVersion(_ context.Context, unitID, version string) error 
 	return nil
 }
 
+func (w *world) ManageService(context.Context, string) (directory.Service, error) {
+	w.calls = append(w.calls, "manage")
+	return w.service, nil
+}
+
 func (w *world) SendForService(_ context.Context, order action.ServiceOrder) (action.Run, error) {
 	if w.sendErr != nil {
 		return action.Run{}, w.sendErr

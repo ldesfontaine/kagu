@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -114,6 +115,9 @@ func checkComposeServices(ctx context.Context, tx *sql.Tx, service directory.Ser
 	if service.Origin != directory.OriginCompose {
 		return nil
 	}
+	if err := checkComposeProjectFree(ctx, tx, service.ID, service.MachineID, service.ComposeProject); err != nil {
+		return err
+	}
 	for _, unit := range service.Units {
 		var others int
 		err := tx.QueryRowContext(ctx, `
@@ -126,6 +130,24 @@ func checkComposeServices(ctx context.Context, tx *sql.Tx, service directory.Ser
 		if others > 0 {
 			return directory.ErrComposeServiceTaken
 		}
+	}
+	return nil
+}
+
+// checkComposeProjectFree : le projet Compose d'un service géré ou libre
+// n'est qu'à lui sur sa machine (D1 §5) ; un autre service qui le
+// déclarerait se rattacherait à ses conteneurs.
+func checkComposeProjectFree(ctx context.Context, tx *sql.Tx, serviceID, machineID, composeProject string) error {
+	var others int
+	err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM declared_services
+		WHERE machine_id = ? AND compose_project = ? AND id != ? AND `+managedCondition,
+		machineID, composeProject, serviceID).Scan(&others)
+	if err != nil {
+		return fmt.Errorf("check compose project: %w", err)
+	}
+	if others > 0 {
+		return directory.ErrComposeProjectTaken
 	}
 	return nil
 }
@@ -179,29 +201,44 @@ func checkUnitsBelong(ctx context.Context, tx *sql.Tx, service directory.Service
 	return nil
 }
 
-// checkDeployedStaysPlaced tient R-C1-2 à l'écriture : un service déployé
-// (isDeployedService, QA-24) ne se range nulle part.
+// managedCondition : un service géré ou libre, dont le dossier est à lui
+// (R-D1-1). Une condition fixe du code, jamais une valeur reçue.
+const managedCondition = `mode IN ('managed', 'free')`
+
+// isManagedService : le service est géré ou libre. Depuis la 062, c'est le
+// mode qui dit « déployé », plus les runs purgés à 90 jours.
+func isManagedService(ctx context.Context, q planQuerier, serviceID string) (bool, error) {
+	var managed int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM declared_services WHERE id = ? AND `+managedCondition, serviceID).Scan(&managed)
+	if err != nil {
+		return false, fmt.Errorf("read service mode: %w", err)
+	}
+	return managed > 0, nil
+}
+
+// checkDeployedStaysPlaced tient R-C1-2 à l'écriture : un service géré ou
+// libre (isManagedService) ne se range nulle part.
 func checkDeployedStaysPlaced(ctx context.Context, tx *sql.Tx, service directory.Service) error {
 	if service.EnvironmentID != "" {
 		return nil
 	}
-	deployed, err := isDeployedService(ctx, tx, service.ID)
+	managed, err := isManagedService(ctx, tx, service.ID)
 	if err != nil {
 		return err
 	}
-	if deployed {
+	if managed {
 		return directory.ErrManagedUnplaced
 	}
 	return nil
 }
 
-// DeployedServiceIDs rend les services déclarés qui sont déployés
-// (isDeployedService, QA-24) : le plan d'apply refuse d'en laisser un sans
-// environnement (R-C1-2) avant d'écrire quoi que ce soit.
+// DeployedServiceIDs rend les services gérés ou libres (isManagedService) :
+// le plan d'apply refuse d'en laisser un sans environnement (R-C1-2) avant
+// d'écrire quoi que ce soit.
 func (db *DB) DeployedServiceIDs(ctx context.Context) (map[string]bool, error) {
-	rows, err := db.sql.QueryContext(ctx, `SELECT id FROM declared_services ORDER BY id`)
+	rows, err := db.sql.QueryContext(ctx, `SELECT id FROM declared_services WHERE `+managedCondition+` ORDER BY id`)
 	if err != nil {
-		return nil, fmt.Errorf("list declared services: %w", err)
+		return nil, fmt.Errorf("list managed services: %w", err)
 	}
 	ids, err := collect(rows, scanString)
 	if err != nil {
@@ -209,13 +246,7 @@ func (db *DB) DeployedServiceIDs(ctx context.Context) (map[string]bool, error) {
 	}
 	deployed := map[string]bool{}
 	for _, id := range ids {
-		found, err := isDeployedService(ctx, db.sql, id)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			deployed[id] = true
-		}
+		deployed[id] = true
 	}
 	return deployed, nil
 }
@@ -233,4 +264,44 @@ func checkEnvironmentExists(ctx context.Context, tx *sql.Tx, service directory.S
 		return directory.ErrEnvironmentInvalid
 	}
 	return nil
+}
+
+// ManageDeclaredService fige le dossier d'un service et le passe en
+// « managed », « declared » (R-D1-1, R-OBJ-7) : son projet Compose devient
+// celui qui se déduit du dossier. Le service est déjà rangé (R-D1-9) : un
+// service non rangé est refusé ; un service déjà géré ou libre garde son
+// dossier, rien n'est écrit. L'index declared_services_folder refuse un dossier déjà pris.
+func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error {
+	return db.inTx(ctx, "manage declared service", func(tx *sql.Tx) error {
+		var machineID string
+		var placed, managed bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT machine_id, environment_id IS NOT NULL, `+managedCondition+` FROM declared_services WHERE id = ?`, id).
+			Scan(&machineID, &placed, &managed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return directory.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read declared service: %w", err)
+		}
+		if managed {
+			return nil
+		}
+		if !placed {
+			return directory.ErrManagedUnplaced
+		}
+		if err := checkComposeProjectFree(ctx, tx, id, machineID, composeProject); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE declared_services SET mode = ?, life = ?, folder = ?, compose_project = ?, updated_at = ? WHERE id = ?`,
+			string(directory.ModeManaged), string(directory.LifeDeclared), folder, composeProject, at.Unix(), id)
+		if isUniqueViolation(err) {
+			return directory.ErrFolderTaken
+		}
+		if err != nil {
+			return fmt.Errorf("manage declared service: %w", err)
+		}
+		return nil
+	})
 }
