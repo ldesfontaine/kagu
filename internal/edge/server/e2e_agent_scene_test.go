@@ -47,8 +47,14 @@ func e2eWithAgentScene(t *testing.T, ts *testServer, next http.Handler) http.Han
 	for _, version := range []string{"v0.0.1", "v0.0.2", "v0.0.3"} {
 		scene.versions[version] = releasetest.Write(t, private, version, releasetest.Binaries(version, "amd64", "arm64"))
 	}
+	return e2eSceneRoute(e2eAgentScenePath, scene.play, next)
+}
+
+// e2eSceneRoute rend next, une route en tête : un POST {"scene": nom} sur path
+// joue la scène, 204 si elle est jouée. Une route de parcours seulement.
+func e2eSceneRoute(path string, play func(ctx context.Context, name string) error, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != e2eAgentScenePath || r.Method != http.MethodPost {
+		if r.URL.Path != path || r.Method != http.MethodPost {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -59,7 +65,7 @@ func e2eWithAgentScene(t *testing.T, ts *testServer, next http.Handler) http.Han
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := scene.play(r.Context(), body.Scene); err != nil {
+		if err := play(r.Context(), body.Scene); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

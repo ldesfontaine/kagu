@@ -28,6 +28,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/mail"
 	"github.com/ldesfontaine/kagu/internal/kit/mcpcheck"
 	"github.com/ldesfontaine/kagu/internal/kit/module"
+	"github.com/ldesfontaine/kagu/internal/view/attention"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 	"github.com/ldesfontaine/kagu/internal/view/status"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -89,6 +90,8 @@ func closedKeyLists() []composedKeys {
 		{prefix: "lifecycle.status_", values: names(lifecycle.Statuses())},
 		{prefix: "resource.window_", values: resourceWindowNames()},
 		// Le libellé d'un type, sans chiffre : liste des silences, sélecteur.
+		// Le libellé d'un genre de la liste « à traiter ».
+		{prefix: "attention.kind_", values: names(attention.Kinds())},
 		{prefix: "alert.kind_", values: names(alert.Kinds())},
 		{prefix: "alert.fact_", values: names(alert.Kinds())},
 		{prefix: "alert.cause_", values: names(alert.Kinds())},

@@ -216,30 +216,6 @@ export function machineTabsOf(carried: readonly ModuleID[]): MachineTab[] {
   return knownMachineTabs.filter((tab) => tab.module === undefined || carried.includes(tab.module));
 }
 
-// Une chose à configurer : un module de l'installation sans objet, ou le
-// module d'une machine dont le rôle l'annonce sans que rien soit déclaré.
-export type Todo =
-  | { kind: "installation"; module: ModuleID; href: string }
-  | { kind: "hypervisor"; module: "hypervisor"; machineName: string; href: string };
-
-// Ce que la vue d'ensemble signale. L'hôte Proxmox d'une machine au rôle
-// Proxmox se déclare dans son module : tant qu'il ne l'est pas, c'est à faire.
-export function modulesToConfigure(counts: Counts | null, machines: readonly Machine[]): Todo[] {
-  const todos: Todo[] = [];
-  for (const state of counts?.modules ?? []) {
-    const menu = modules.find((module) => module.id === state.id)?.menu;
-    if (!state.configured && menu !== undefined) {
-      todos.push({ kind: "installation", module: state.id, href: menu.setup });
-    }
-  }
-  for (const machine of machines) {
-    if (machine.modules.includes("hypervisor") && !machine.proxmox.declared) {
-      todos.push({ kind: "hypervisor", module: "hypervisor", machineName: machine.name, href: `/machines/${machine.id}/hyperviseur` });
-    }
-  }
-  return todos;
-}
-
 // Où ouvrir un module de l'installation configuré (Paramètres › Modules).
 export function moduleHref(id: ModuleID): string | null {
   return modules.find((module) => module.id === id)?.menu?.href ?? null;

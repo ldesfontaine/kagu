@@ -60,11 +60,14 @@ choose = "Choose…"
 search = "Search"
 no_result = "No result"
 
+[attention]
+title = "To handle"
+empty = "Nothing is waiting for you."
+kind_request_pending = "AI agent requests to confirm"
+kind_machine_offline = "Machines not responding"
+kind_alert_open = "Open alerts"
+
 [overview]
-todo_title = "To configure"
-todo_text = "These modules are waiting for a first setup."
-todo_hypervisor = "%s has the Proxmox role: declare its host."
-todo_configure = "Configure"
 agent_rolled_back = "Agent rolled back"
 online = "%d online"
 see_all = "See all"

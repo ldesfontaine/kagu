@@ -2,21 +2,23 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useAlerts, type AlertsResponse } from "../api/alerts";
+import { useAttention, type AttentionLine } from "../api/attention";
 import { useBackupOverview } from "../api/backups";
 import { useCounts, type Counts } from "../api/counts";
 import { useMachines } from "../api/machines";
 import { useCurrentResources } from "../api/resources";
 import { ActionButton } from "../components/ActionButton";
-import { EmptyCard, Stat } from "../components/Card";
+import { Card, CardBody, CardHeader, EmptyCard, EmptyLine, Stat } from "../components/Card";
+import { Fold } from "../components/Disclosure";
 import { Failure } from "../components/Failure";
 import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
 import { NetworkMap } from "../components/netmap/NetworkMap";
 import { PageHead } from "../components/PageHead";
-import { TodoCard } from "../components/TodoCard";
 import { VerbRequestsCard } from "../components/VerbRequestsCard";
 import { MachineKind } from "../components/MachineKind";
 import { MachineStatePill, Pill } from "../components/Pill";
 import { MachineMeters } from "../components/Resources";
+import { List, RowText, RowWhen } from "../components/Table";
 import { useNow } from "../hooks/useNow";
 import { useCertificateThresholds, useT, useThresholds } from "../i18n/context";
 import { describeAlert, mostUrgentAlert } from "../lib/alerts";
@@ -24,12 +26,11 @@ import { certificateTone, daysUntil } from "../lib/certificates";
 import { liveMachines, machineSeen, machinesSubtitle } from "../lib/machines";
 import { verdictOf } from "../lib/backupOverview";
 import { counted } from "../lib/counted";
-import { modulesToConfigure } from "../lib/modules";
+import { ago } from "../lib/time";
 import "./Overview.scss";
 
 // La tuile des sauvegardes : combien de sources ont une copie à jour, et ce qui
-// demande un geste. Elle mène à la page ; sans source, elle n'est pas là (la
-// carte « À configurer » invite à commencer).
+// demande un geste. Elle mène à la page ; sans source, elle n'est pas là.
 function BackupsTile() {
   const t = useT();
   const overview = useBackupOverview();
@@ -59,6 +60,51 @@ function BackupsTile() {
         )
       }
     />
+  );
+}
+
+// La carte « À traiter » : la liste du serveur, telle quelle (R-G1-11). Un
+// pli par genre, son titre et son compte ; un clic le déplie sur ses lignes
+// (décision de Lucas, 29/11/2026). Elle n'en trie, n'en regroupe, n'en filtre
+// ni n'en complète aucune : c'est la même qu'un agent IA lit. Chaque ligne
+// mène à l'écran du geste ; vide, la carte le dit.
+function AttentionCard() {
+  const t = useT();
+  const attention = useAttention();
+  const groups = attention.data?.groups;
+  return (
+    <Card>
+      <CardHeader title={t("attention.title")} />
+      <Failure error={attention.error} />
+      {groups !== undefined && (
+        <CardBody>
+          {groups.length === 0 && <EmptyLine text={t("attention.empty")} />}
+          {groups.map((group) => (
+            <Fold key={group.kind} label={t(`attention.kind_${group.kind}`)} hint={String(group.lines.length)} initiallyOpen={false}>
+              <List>
+                {group.lines.map((line) => (
+                  <AttentionRow key={`${line.object.type}:${line.object.id}:${line.screen}`} line={line} />
+                ))}
+              </List>
+            </Fold>
+          ))}
+        </CardBody>
+      )}
+    </Card>
+  );
+}
+
+// Une ligne : une alerte se lit par son titre puis son objet ; une demande ou
+// une machine, par son nom.
+function AttentionRow({ line }: { line: AttentionLine }) {
+  const t = useT();
+  const now = useNow();
+  const alertTitle = line.alert_kind === undefined ? null : t(`alert.kind_${line.alert_kind}`);
+  return (
+    <div className="row">
+      <RowText title={<Link to={line.screen}>{alertTitle ?? line.object.name}</Link>}>{alertTitle === null ? undefined : line.object.name}</RowText>
+      <RowWhen>{ago(t, line.since, now)}</RowWhen>
+    </div>
   );
 }
 
@@ -170,7 +216,7 @@ export function Overview() {
       {machines.error && <Failure error={machines.error} />}
       <JoinNeedsDomain join={machines.data?.join} />
       <VerbRequestsCard />
-      <TodoCard todos={modulesToConfigure(counts.data, list)} />
+      <AttentionCard />
       {machines.data && list.length === 0 && (
         <EmptyCard icon="server" title={t("overview.empty_title")} text={t("overview.empty_text")} />
       )}

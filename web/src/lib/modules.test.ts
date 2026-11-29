@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Counts } from "../api/counts";
 import type { Machine } from "../api/machines";
-import { knownMachineTabs, machineTabsOf, machinesListTabs, menuEntries, moduleHref, modulesToConfigure, moduleSetupHref, type ModuleID } from "./modules";
+import { knownMachineTabs, machineTabsOf, machinesListTabs, menuEntries, moduleHref, moduleSetupHref, type ModuleID } from "./modules";
 
 function countsWith(configured: ModuleID[]): Counts {
   const all: ModuleID[] = ["probes", "firewall", "backups", "jobs"];
@@ -89,15 +89,6 @@ test("chaque onglet connu a son libellé : fixe, ou celui de son module", () => 
   for (const tab of knownMachineTabs) {
     expect(tab.label.startsWith(tab.module === undefined ? "tab." : "module.")).toBe(true);
   }
-});
-
-test("la vue d'ensemble signale les modules sans objet, et l'hôte Proxmox d'une machine au rôle Proxmox", () => {
-  const todos = modulesToConfigure(countsWith(["jobs"]), [machineWith("pve", ["hypervisor"]), machineWith("declared", ["hypervisor"], true), machineWith("dock", ["containers"])]);
-  expect(todos.map((todo) => todo.module)).toEqual(["probes", "firewall", "backups", "hypervisor"]);
-  const hypervisor = todos.at(-1);
-  expect(hypervisor).toMatchObject({ kind: "hypervisor", machineName: "pve", href: "/machines/id-pve/hyperviseur" });
-  expect(modulesToConfigure(countsWith(["probes", "firewall", "backups", "jobs"]), [])).toEqual([]);
-  expect(modulesToConfigure(null, [])).toEqual([]);
 });
 
 test("Paramètres › Modules sait où ouvrir et où configurer un module de l'installation, et rien pour un module de machine", () => {

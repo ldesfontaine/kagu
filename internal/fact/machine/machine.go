@@ -57,6 +57,13 @@ type Status struct {
 	Online bool
 }
 
+// IsOffline : une machine attendue (son agent est actif) dont le flux n'est
+// pas ouvert. Une machine sans agent, ou à l'agent révoqué, n'est attendue de
+// personne.
+func (s Status) IsOffline() bool {
+	return s.Agent.IsActive() && !s.Online
+}
+
 // Token est un jeton d'enrôlement tel que la base le connaît : sans son clair.
 type Token struct {
 	ID        string

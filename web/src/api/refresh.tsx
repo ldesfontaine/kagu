@@ -104,6 +104,10 @@ export function topicsOf(path: string): readonly Topic[] {
   if (path.startsWith("/api/backups")) {
     return ["backups", "actions"];
   }
+  // La liste « à traiter » lit les demandes, les machines et les alertes.
+  if (path.startsWith("/api/attention")) {
+    return ["verb_requests", "machines", "alerts"];
+  }
   // Les demandes de verbe à confirmation ont leur sujet.
   if (path.startsWith("/api/verb-requests")) {
     return ["verb_requests"];

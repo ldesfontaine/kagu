@@ -1300,9 +1300,8 @@ pas, et `--in-unit` lancé à la main ne migre rien sans ce oui.
 
 ## Comment les modules et le rôle d'une machine décident de l'écran
 
-Le menu, les onglets d'une fiche, Paramètres › Modules et la carte « à
-configurer » de la vue d'ensemble ne devinent plus chacun leur condition : ils
-lisent un registre de modules.
+Le menu, les onglets d'une fiche et Paramètres › Modules ne devinent plus
+chacun leur condition : ils lisent un registre de modules.
 
 | Pièce | Rôle | Où |
 | --- | --- | --- |
@@ -1339,9 +1338,11 @@ module a une entrée de menu, un onglet ou un premier geste) :
   Tâches planifiées, Alertes) sont toutes des liens vers leur liste
   (`Stat`, propriété `to`) : `/machines`, `/services`, `/disponibilite`,
   `/taches`, `/alertes`.
-- **La carte « À configurer »** de la vue d'ensemble : les modules de
-  l'installation sans objet, et l'hôte Proxmox d'une machine au rôle Proxmox
-  tant qu'il n'est pas déclaré. Sans rien à faire, elle n'est pas là.
+- **Aucune carte « à configurer »** sur la vue d'ensemble (06 §4.3) : un
+  module sans objet se voit au point du menu et dans Paramètres › Modules ;
+  l'hôte Proxmox non déclaré, sur la fiche de sa machine (bloc « À faire »,
+  `web/src/lib/machineTodo.ts`). La carte « À traiter » ne liste que ce qui a
+  cassé ou attend une personne (« Comment la liste « à traiter » se lit »).
 
 Un rôle ne donne aucun droit et ne déclare rien : il décide de ce que l'écran
 montre. À ne pas confondre avec les `roles` d'une machine (`proxmox_ve`), que
@@ -5459,6 +5460,51 @@ sur une ligne, ce qui reste à lire et la plus urgente (non lue d'abord, puis la
 plus grave, puis la plus récente). Le sujet `alerts` du direct relit tout.
 200 alertes par liste, 32 canaux au plus.
 
+## Comment la liste « à traiter » se lit
+
+Ce qui a cassé ou attend une personne, en une liste (G1 R-G1-11). **Aucune
+table** : `attention.List` (`internal/view/attention`) lit, à chaque appel, les
+demandes, les machines et les alertes, chacune chez son composant. Rien n'est
+recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
+
+| Genre (`kind`) | Lu dans | Objet (`type`) | Depuis (`since`) | Écran (`screen`) |
+| --- | --- | --- | --- | --- |
+| `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
+| `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
+| `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
+
+- **Une ligne par sujet** (QA-32) : `alert_open` exclut les alertes dont le
+  sujet a déjà sa ligne sous un autre genre, liste tenue dans `attention`
+  (`alertsWithTheirOwnLine`) : `machine_lost`, que `machine_offline` dit déjà.
+  Chaque genre ajouté la complète.
+- **Les genres** se déclarent une fois par `attention.Define`, sur le patron de
+  `step.Define` ; libellé `attention.kind_<genre>` dans `fr.toml` et `en.toml`,
+  le titre de son groupe (« Alertes ouvertes »).
+  `TestR_G1_11_AKindWithoutLabelIsRefused` refuse un genre sans libellé. Les
+  étapes 6, 7 et 9 ajoutent les leurs (T06-05 et suivants).
+- **Les groupes** (décision de Lucas, 29/11/2026) : `List` rend un groupe par
+  genre qui a des lignes, jamais un groupe vide ; le serveur regroupe, l'écran
+  ne recalcule rien.
+- **L'ordre** : les groupes dans l'ordre de déclaration des genres ; dans un
+  groupe, celui du composant (demandes les plus anciennes, machines par nom, alertes
+  les plus graves puis les plus récentes).
+- **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
+  object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
+  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors de `apiTokenRoutes`, un
+  jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
+  l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
+  `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
+  `machines`, `alerts` ; une machine dont le flux se ferme publie `machines`
+  (`machine.Service.Disconnect`), la ligne paraît sans recharger la page
+  (`web/e2e/accueil-a-traiter.spec.ts`).
+- **L'accueil**, seul écran qui la lit : la carte « À traiter » rend les
+  groupes reçus tels quels, sans tri, regroupement, filtre ni ajout. Un pli
+  fermé par groupe, son titre et son compte ; un clic le déplie sur ses
+  lignes. Une alerte se lit par son titre (`alert.kind_<alert_kind>`) puis son
+  objet ; une demande ou une machine, par son nom. Vide : « Rien ne t'attend. ». Elle remplace la
+  carte « À configurer ». La tuile Alertes garde sa « plus urgente » jusqu'à
+  T05-20.
+
 ## Comment l'opérateur entre dans l'interface
 
 L'accès est un **mode**, stocké dans `auth_settings` et relu à chaque
@@ -8409,7 +8455,7 @@ d'équivalence (`internal/edge/store/testdata/legacy_migrations/`).
 | Retour arrière des mises à jour d'agent | La migration `018_agent_rollback.sql` (`agents.rollback_version`, `machines.update_last`), le paquet `internal/kit/rollback` (le marqueur `update.json`, `Arm`, `SwitchLink`, `Guard` et son lanceur de processus), la sous-commande `kagu guard`, l'ordre `agent.rollback` (`agentwire.KindAgentRollback`, droit `agent.update`), l'en-tête `Kagu-Agent-Rollback`, `internal/edge/agent/outcome.go` (confirmer, rapporter), `action.RollbackAgent`/`UpdatePlan`/`refuseWhileUpdating`, les refus `action.rollback_unavailable` et `action.update_in_progress`, l'audit `action.rolled_back` et `machine.update_last`, l'alerte `agent_rolled_back`, les verbes `agent.update` et `agent.rollback`, `GET /api/agent-updates`, `GET /api/agent-migration`, `PUT /api/machines/{id}/update-last`, la fiche (état de la mise à jour, retour arrière, drapeau, migration) et la pastille de la vue d'ensemble, `docs/installation/kagu-agent.service` (lanceur), « Migrer l'agent vers le retour arrière automatique » |
 | Gestes sur Proxmox (#266) | Les droits `proxmox.power` et `proxmox.snapshot`, quatre ordres `proxmox.vm.*`, le jeton local de l'agent, la route `POST …/proxmox/guests/{vmid}/actions/{geste}`, l'événement d'audit `machine.proxmox_guest` (« Comment un hôte Proxmox agit ») |
 | Inventaire et historique des sauvegardes (#368) | Les migrations `019_backup_runs.sql` (`backup_runs`), `020_proxmox_backup_observed.sql` (archives vues par invité) et `021_machine_volumes.sql` (`machine_volumes`), `internal/domain/backup/history.go` et `inventory.go` (`Inventory`, `Runs`, les clés de source), `store/backup_runs.go` et `backup_inventory.go`, la purge à 400 lignes par plan, `dockerapi.ListVolumes` et `Mounts`, `container.VolumeReport` (`volumes_complete`, `volumes`), `deletion.KindMachineVolumes`, `GET /api/backups/inventory` et `/runs` (ouvertes aux jetons en lecture), les goldens `backups_inventory` et `backups_runs`, la section Inventaire de la page Sauvegardes. `last_targets_ok` et `last_targets_failed` ne sont plus en mémoire |
-| Registre de modules et rôle de machine (#407) | Le paquet `internal/kit/module`, `machine.Roles()` et `RolePreset`, la migration `024_machine_role.sql`, `store/modules.go`, `PUT /api/machines/{id}/role`, `role` et `modules` dans les machines, `modules` dans les compteurs, `roles` dans la session, `web/src/lib/modules.ts` (menu, onglets, carte « à configurer »), Paramètres › Modules, la carte « Rôle de la machine » (« Comment les modules et le rôle d'une machine décident de l'écran ») |
+| Registre de modules et rôle de machine (#407) | Le paquet `internal/kit/module`, `machine.Roles()` et `RolePreset`, la migration `024_machine_role.sql`, `store/modules.go`, `PUT /api/machines/{id}/role`, `role` et `modules` dans les machines, `modules` dans les compteurs, `roles` dans la session, `web/src/lib/modules.ts` (menu, onglets ; la carte « à configurer » est retirée par T05-19), Paramètres › Modules, la carte « Rôle de la machine » (« Comment les modules et le rôle d'une machine décident de l'écran ») |
 | Type de machine, puce MCP, assistant OPNsense (v0.5.2 U4, #456) | `machine.IsPublicAddress` et `Placement.Address` (une VM sans hôte n'est un VPS que sur une adresse publique), la puce MCP retirée (`useAgentHint` : une infobulle, `action.agent_hint`), `internal/kit/tlsinspect` et `POST /api/certificate/inspect`, `credential.Mask` (`api_key_hint`, `token_id_hint`), les libellés OPNsense dans les catalogues (`firewall.menu_*`, `firewall.label_*`), les privilèges DHCP réduits à Dnsmasq ou Kea. Aucune migration |
 | Fiche pare-feu visuelle (v0.5.2 U5, #458) | `internal/fact/policy` (zones, objets, règles « de → vers : quoi, pourquoi », `Model.Grid`), `opnsense.Policy`, `firewall.Translator` et `Service.Policy`, `firewall.MatchMachine`, `GET /api/firewalls/{id}/flows` (ouverte aux jetons en lecture), `machine` dans chaque bail, `source_not` et `destination_not` lus par le connecteur (marque `!` dans `Rule.Source` et `Destination`, sans colonne de plus), l'onglet « Qui parle à qui », la maquette `docs/projet/maquettes/pare-feu-fiche.html`, les composants `Choice` (segment partagé) et `useScrollToHash`. Aucune migration, aucune dépendance, aucun champ d'agent |
 | Instances systemd (v0.5.2 L2, #451) | Le paquet `internal/fact/systemdunits` (relevé par liste blanche, `Exec` à environnement vide, bornes), la section `systemd_units` du signal, la migration `029_systemd_units.sql` (`systemd_reports`, `systemd_units`), `directory.ObserveUnits` / `ApplyUnitObservations` / `ProposeUnit`, la route `GET /api/machines/{id}/systemd-units`, `?machine=&unit=` sur la proposition, le module `systemd_units` (onglet de la machine), la colonne « État de l'unité » et « Port à déclarer » de la fiche du service, le port d'un binaire hors du pli « Avancé » |

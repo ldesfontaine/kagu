@@ -44,7 +44,12 @@ func AlertLink(publicURL string, event Event, alert Alert) string {
 	if publicURL == "" || event == EventTest || alert.ID == 0 {
 		return ""
 	}
-	return strings.TrimRight(publicURL, "/") + alertPath + strconv.FormatInt(alert.ID, 10)
+	return strings.TrimRight(publicURL, "/") + ScreenPath(alert.ID)
+}
+
+// ScreenPath est le chemin de la fiche d'une alerte dans l'interface.
+func ScreenPath(id int64) string {
+	return alertPath + strconv.FormatInt(id, 10)
 }
 
 // AlertsLink est l'adresse de la page des alertes, ou rien sans public_url.
