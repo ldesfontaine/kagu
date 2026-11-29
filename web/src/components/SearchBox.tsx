@@ -42,7 +42,8 @@ export function SearchBox({
           ref={inputRef}
           type="search"
           value={query}
-          placeholder={t("search.placeholder")}
+          placeholder={t("nav.search")}
+          title={t("search.placeholder")}
           aria-label={t("nav.search")}
           aria-keyshortcuts="Control+K"
           autoComplete="off"

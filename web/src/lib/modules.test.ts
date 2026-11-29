@@ -8,6 +8,7 @@ function countsWith(configured: ModuleID[]): Counts {
   const all: ModuleID[] = ["probes", "firewall", "backups", "jobs"];
   return {
     machines: { total: 3, online: 2 },
+    projects: 4,
     jobs: { total: 2, attention: 1 },
     containers: { total: 4, attention: 0, unknown: 0, updates: 0 },
     probes: { total: 5, attention: 2 },
@@ -40,11 +41,13 @@ test("un module, configuré ou non, ne change pas la barre", () => {
   expect(labels(menuEntries(countsWith(["backups", "firewall", "probes", "jobs"])))).toEqual(barKeys);
 });
 
-test("le compteur des machines : rouge dès qu'une est hors ligne", () => {
+test("les compteurs : machines en rouge dès qu'une est hors ligne, projets jamais en rouge", () => {
   const byKey = new Map(menuEntries(countsWith(["jobs", "probes"])).map((entry) => [entry.key, entry.counter]));
   expect(byKey.get("machines")).toEqual({ value: 3, hot: true });
+  expect(byKey.get("projects")).toEqual({ value: 4, hot: false });
   expect(byKey.get("home")).toBeNull();
-  expect(byKey.get("projects")).toBeNull();
+  const none = new Map(menuEntries({ ...countsWith([]), projects: 0 }).map((entry) => [entry.key, entry.counter]));
+  expect(none.get("projects")).toBeNull();
 });
 
 test("les onglets d'une machine : les fixes, puis ceux des modules qu'elle porte, dans l'ordre", () => {

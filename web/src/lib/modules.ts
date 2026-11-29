@@ -83,7 +83,14 @@ export interface MenuEntry {
 // Projets et Machines, qui restent même avec un seul élément (R-OBJ-10).
 const fixedEntries: { key: string; label: string; href: string; icon: IconName; rank: number; counter?: (counts: Counts) => Counter | null }[] = [
   { key: "home", label: "nav.home", href: "/", icon: "grid", rank: 10 },
-  { key: "projects", label: "nav.projects", href: projectsPath, icon: "box", rank: 20 },
+  {
+    key: "projects",
+    label: "nav.projects",
+    href: projectsPath,
+    icon: "box",
+    rank: 20,
+    counter: (counts) => (counts.projects > 0 ? { value: counts.projects, hot: false } : null),
+  },
   {
     key: "machines",
     label: "nav.machines",

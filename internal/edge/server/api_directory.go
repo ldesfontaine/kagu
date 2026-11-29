@@ -461,15 +461,10 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 // listShownProjects rend la liste Projets : ce que l'écran montre, dans
 // l'ordre où il le montre.
 func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := s.reader.ListProjects(r.Context())
+	shown, err := s.shownProjects(r.Context())
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	services, err := s.reader.ListDeclaredServices(r.Context(), directory.Filter{})
-	if s.failed(w, r, err, nil) {
-		return
-	}
-	shown := directory.ListShown(projects, services)
 	converted, err := s.projectsToJSON(r, httpx.ConvertAll(shown.Projects, func(project directory.ShownProject) directory.Project { return project.Project }))
 	if s.failed(w, r, err, nil) {
 		return
@@ -479,6 +474,20 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 		response.Projects = append(response.Projects, shownProjectJSON{projectJSON: project, Base: shown.Projects[index].Base})
 	}
 	s.writeAPI(w, http.StatusOK, response)
+}
+
+// shownProjects lit tous les projets et tous les services, et rend ce que
+// la liste Projets montre : la même lecture pour la liste et son compteur.
+func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, error) {
+	projects, err := s.reader.ListProjects(ctx)
+	if err != nil {
+		return directory.ProjectList{}, err
+	}
+	services, err := s.reader.ListDeclaredServices(ctx, directory.Filter{})
+	if err != nil {
+		return directory.ProjectList{}, err
+	}
+	return directory.ListShown(projects, services), nil
 }
 
 func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {

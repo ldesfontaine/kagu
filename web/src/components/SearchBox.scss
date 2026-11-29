@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 // La recherche de la barre latérale : le champ, puis ses résultats sous lui,
 // dans le flux de la barre (le tiroir sur téléphone les montre de même).
 .search-box {
@@ -37,6 +39,11 @@
   font-family: var(--mono);
   font-size: var(--fs-label);
   color: var(--muted);
+
+  // Pas de clavier sur un téléphone : le raccourci ne s'y affiche pas.
+  @media (max-width: bp.$tablet) {
+    display: none;
+  }
 }
 
 .search-results {

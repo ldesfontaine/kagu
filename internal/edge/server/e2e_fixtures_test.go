@@ -92,6 +92,7 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2EApply(t, ts)
 	seedE2EVirtualized(t, ts)
 	seedE2EEdge(t, ts)
+	seedE2EProjects(t, ts)
 	seedE2ESystemd(t, ts)
 	seedE2EProxmox(t, ts)
 	seedE2ELinks(t, ts)
@@ -270,6 +271,77 @@ func seedE2EEdge(t *testing.T, ts *testServer) {
 		edge("7", "authelia", "authelia/authelia:4.38"),
 		edge("8", "crowdsec", "crowdsecurity/crowdsec:v1.6"),
 	)
+}
+
+// seedE2EProjects montre les deux portes (T05-16) : « blog », un projet à
+// deux environnements (production : ghost et ghost-db ; staging : ghost), et
+// « socle », qui porte le SSO, donc se montre, en dernier ; « photos », un
+// projet d'un seul service (immich) qui ne porte pas son nom. Les services
+// lancés à la main restent non rangés. Données d'exemple seulement.
+func seedE2EProjects(t *testing.T, ts *testServer) {
+	t.Helper()
+	ctx := context.Background()
+	production := e2eEnvironmentID(t)
+	staging := e2eEnvironmentID(t)
+	projectID, err := directory.NewID(directory.ProjectPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blog := directory.Project{
+		ID: projectID, Name: "blog", Title: "Blog",
+		Environments: []directory.Environment{
+			{ID: production, ProjectID: projectID, Name: directory.MainEnvironmentName, Main: true, CreatedAt: testNow, UpdatedAt: testNow},
+			{ID: staging, ProjectID: projectID, Name: "staging", CreatedAt: testNow, UpdatedAt: testNow},
+		},
+		CreatedAt: testNow, UpdatedAt: testNow,
+	}
+	if err := ts.db.InsertProject(ctx, blog); err != nil {
+		t.Fatal(err)
+	}
+	e2eContainerService(t, ts, remoteID, "ghost", "ghost", "https://blog.example.org", production)
+	e2eContainerService(t, ts, remoteID, "ghost-db", "mysql", "", production)
+	e2eContainerService(t, ts, remoteID, "ghost", "ghost", "https://blog-staging.example.org", staging)
+
+	photos, err := ts.directory.CreateProject(ctx, directory.ProjectDefinition{Name: "photos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2eContainerService(t, ts, remoteID, "immich", "ghcr.io/immich-app/immich-server", "https://photos.example.org", photos.Environments[0].ID)
+
+	socle, err := ts.directory.CreateProject(ctx, directory.ProjectDefinition{Name: directory.BaseProjectName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
+		MachineID: machine.LocalID, Name: "sso", Nature: directory.NatureInfra, Origin: directory.OriginContainer,
+		Provides:      []directory.Capability{directory.CapabilitySSO},
+		Units:         []directory.UnitDefinition{{Name: "sso", Image: "authelia/authelia", Version: "4.38", ContainerName: "sso"}},
+		EnvironmentID: socle.Environments[0].ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func e2eEnvironmentID(t *testing.T) string {
+	t.Helper()
+	id, err := directory.NewID(directory.EnvironmentPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// e2eContainerService déclare un conteneur seul, rangé dans l'environnement.
+func e2eContainerService(t *testing.T, ts *testServer, machineID, name, image, publicURL, environmentID string) {
+	t.Helper()
+	_, err := ts.directory.CreateService(context.Background(), directory.ServiceDefinition{
+		MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer, PublicURL: publicURL,
+		Units:         []directory.UnitDefinition{{Name: name, Image: image, Version: "5.96", ContainerName: name + "-" + environmentID[len(environmentID)-4:]}},
+		EnvironmentID: environmentID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // seedE2ESystemd montre les unités systemd : la machine distante porte Forgejo

@@ -24,6 +24,9 @@ export interface ModuleState {
 
 export interface Counts {
   machines: { total: number; online: number };
+  // Les projets que la liste Projets montre (« socle » qui ne porte que le
+  // proxy n'y est pas) : le serveur les compte.
+  projects: number;
   jobs: { total: number; attention: number };
   // Les conteneurs qui vont mal, et ceux qui ont une image plus récente.
   // unknown : ceux dont la machine ne signale plus, ni actifs ni à traiter.

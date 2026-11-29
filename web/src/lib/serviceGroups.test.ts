@@ -35,6 +35,12 @@ describe("groupServices", () => {
     expect(sections[0]?.groups).toHaveLength(2);
   });
 
+  it("sépare le même nom dans deux environnements : ce sont deux services (R-C1-3)", () => {
+    const production = { ...service("1", "ghost", "vps-1", ""), environment_id: "env_prod" } as DeclaredService;
+    const staging = { ...service("2", "ghost", "vps-1", ""), environment_id: "env_staging" } as DeclaredService;
+    expect(groupServices([production, staging])[0]?.groups).toHaveLength(2);
+  });
+
   it("range les services sans projet Compose en dernier", () => {
     const sections = groupServices([service("1", "whoami", "vm-a", ""), service("2", "traefik", "vm-a", "edge"), service("3", "app", "vm-a", "blog")]);
     expect(sections.map((section) => section.project)).toEqual(["blog", "edge", ""]);

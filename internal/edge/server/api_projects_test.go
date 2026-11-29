@@ -78,6 +78,12 @@ func TestR_C1_10_TheSocleWithOnlyTheProxyIsNotListed(t *testing.T) {
 	if !slices.Equal(names, []string{"blog", "nextcloud"}) || len(base) != 0 {
 		t.Fatalf("listed %v, base %v: want blog, nextcloud, no socle", names, base)
 	}
+	// Le chiffre de l'entrée Projets compte la même liste.
+	var counts countsResponse
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/counts", nil), &counts)
+	if counts.Projects != 2 {
+		t.Fatalf("counts.projects %d, want 2", counts.Projects)
+	}
 	if unfiled != 1 {
 		t.Fatalf("unfiled %d, want 1 (whoami)", unfiled)
 	}

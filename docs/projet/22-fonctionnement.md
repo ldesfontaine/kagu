@@ -1322,7 +1322,9 @@ module a une entrée de menu, un onglet ou un premier geste) :
 
 - **La barre** (06 §1.1, T05-16) : la recherche en tête, puis Accueil, les
   deux portes **Projets** et **Machines**, Sauvegardes ; en bas, Paramètres,
-  la langue et le thème. Catalogue et Agents IA y entreront avec leur écran
+  la langue et le thème. Le chiffre de Projets est `projects` de `GET
+  /api/counts`, compté sur la même lecture que la liste Projets, jamais en
+  rouge ; celui de Machines rougit dès qu'une ne répond pas. Catalogue et Agents IA y entreront avec leur écran
   (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
   Disponibilité, Pare-feu, Tâches planifiées, Alertes et Journal gardent leur
   adresse et s'ouvrent sous Paramètres › Modules ; un pare-feu réglé a aussi
@@ -3878,7 +3880,7 @@ où), ou par la recherche (T05-16).
 | Liste Projets | `GET /api/projects` : les projets dans l'ordre de l'écran, `base` pour ceux qui se rangent en dernier sous « Socle » (« socle » lui-même, ou un projet dont chaque service a la nature `infra`), et `unfiled`, le nombre de services non rangés. **« socle » n'y est pas tant qu'il ne contient que le proxy** (chaque service fournit `proxy`, par `ServiceDefinition.ProvidesTheProxy`, la définition de la garde des jetons) : le proxy se voit sur la fiche de la machine. Le serveur juge, l'écran ne déduit rien de `provides`. `GET /api/directory/projects` garde tous les projets, pour les formulaires | `directory.ListShown`, `api_directory.go` |
 | Un environnement | `GET /api/environments/{id}` : l'environnement et son projet ; 404 s'il n'existe pas | `directory.EnvironmentOf` |
 | Recherche à plat | `GET /api/directory/services` filtre par `machine`, `project`, `environment` et `unplaced=1` (les non rangés). L'écran `/services` garde ces filtres dans l'adresse (`q`, `projet`, `environnement`, `machine`, `non-range`) et filtre le nom. Le filtre « non géré » attend le mode de D1 (T06-04) | `store.ListDeclaredServices`, `pages/Services.tsx` |
-| Recherche de la barre | `Ctrl K`, ou « Chercher » dans la barre du haut d'un téléphone. Un nom tapé trouve services, projets, machines (cinq par sorte) ; chaque service dit où il est (`ghost — blog`, la machine en plus à partir de la deuxième). Entrée ouvre la recherche à plat. Rien ne se lit tant que rien n'est tapé | `lib/search.ts`, `SearchBox` |
+| Recherche de la barre | `Ctrl K`, ou « Chercher » dans la barre du haut d'un téléphone. Un nom tapé trouve services, projets, machines (cinq par sorte) ; chaque service dit où il est (`ghost — blog`, l'environnement en plus quand le projet en a plusieurs, la machine à partir de la deuxième). Entrée ouvre la recherche à plat. Rien ne se lit tant que rien n'est tapé | `lib/search.ts`, `SearchBox` |
 | Les replis (R-OBJ-10, R-C1-10) | Un seul environnement : ni sélecteur, ni mot « production ». Une seule machine (compte de `GET /api/counts`) : ni puce « sur vps-1 », ni question de machine, ni pied de tuile. Un projet d'un seul service et d'un seul environnement n'a pas de page : sa tuile ouvre le service, ses gestes (modifier, page de statut, retirer) passent au menu de la fiche, sous « Projet <nom> ». Un projet vide garde sa page. Les listes Projets et Machines restent toujours, avec « Ajouter ». Exception : les formulaires de création gardent « Projet » et « Environnement », préremplis | `web/src/lib/hierarchy.ts`, seul lieu |
 | Le fil d'un service | `Projets › <projet> › <environnement> › <service>`, le même d'où qu'on vienne ; la machine n'en est jamais un segment. Le projet se tait s'il n'a que ce service et en porte le nom, et n'est un lien que s'il a sa page ; l'environnement ne paraît qu'avec un second ; un non rangé passe par « Non rangés » | `serviceCrumbs`, `Breadcrumb` |
 

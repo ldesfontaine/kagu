@@ -1,8 +1,9 @@
 import type { DeclaredService, GapState, ServiceGap } from "../api/directory";
 
-// Un même service sur plusieurs machines : mêmes nom et mêmes images. Il se
-// dérive, il ne s'écrit pas : renommer un service, ou changer son image sur
-// une machine, le sort du groupe.
+// Un même service sur plusieurs machines : mêmes nom, environnement et
+// images. Il se dérive, il ne s'écrit pas : renommer un service, le ranger
+// ailleurs ou changer son image sur une machine, le sort du groupe. Le même
+// nom dans deux environnements fait deux services (R-C1-3).
 export interface InstanceGroup {
   key: string;
   name: string;
@@ -18,7 +19,7 @@ interface ProjectSection {
 
 function instanceKey(service: DeclaredService): string {
   const images = service.units.map((unit) => unit.image).join(",");
-  return `${service.name}\n${images}`;
+  return `${service.name}\n${service.environment_id}\n${images}`;
 }
 
 // Les services regroupés par instance, puis par projet Compose (celui de la
