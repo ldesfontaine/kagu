@@ -9,6 +9,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/view/reader"
 )
@@ -73,6 +74,8 @@ type Manifest struct {
 	now    func() time.Time
 
 	watcher Watcher
+	// auditor écrit la ligne de chaque passage confirmé ; nil est toléré.
+	auditor *audit.Recorder
 	// interfaceURL est l'adresse de l'interface, que le plan garde au nom
 	// réservé (R-ADR-8).
 	interfaceURL string
@@ -97,6 +100,11 @@ func (m *Manifest) SetClock(now func() time.Time) {
 
 func (m *Manifest) SetWatcher(watcher Watcher) {
 	m.watcher = watcher
+}
+
+// SetAuditor branche le journal d'audit ; nil est toléré.
+func (m *Manifest) SetAuditor(auditor *audit.Recorder) {
+	m.auditor = auditor
 }
 
 // SetInterfaceURL donne l'adresse de l'interface (public_url de la

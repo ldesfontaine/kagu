@@ -27,7 +27,9 @@ import (
 // faux, et Reason dit pourquoi (une clé de catalogue). Order est le genre
 // d'ordre que le geste envoie, Right le droit d'agent qu'il exige (celui du
 // genre), vides si le geste n'envoie rien. Audit est l'action sous laquelle
-// le geste s'écrit. Ces trois-là se croisent avec agentwire et audit dans
+// le geste, mené à son terme, s'écrit ; une route qui ne fait que le préparer
+// (une demande de niveau 2, le plan d'apply) nomme la même action. Ces
+// trois-là se croisent avec agentwire et audit dans
 // TestRegistry_ThreeListsAgree (internal/edge/server).
 //
 // Also porte les autres routes du même geste (service.declare crée par un

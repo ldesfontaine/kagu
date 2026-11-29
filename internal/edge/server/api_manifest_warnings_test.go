@@ -3,8 +3,11 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
@@ -41,10 +44,20 @@ func TestR_C1_11_PlanAnswersItsSignalsAndTheApplyKeepsThem(t *testing.T) {
 	}
 }
 
-// W-M8 : aucun jeton n'applique un fichier, ni n'en demande le plan, même un
-// jeton en écriture qui porte tous les verbes qu'un jeton peut porter. Rien
-// ne s'écrit.
+// W-M8 : plan et apply sont au registre au niveau 3, fermés aux jetons, sous
+// l'action manifest.apply (ARB-14). Aucun jeton n'applique un fichier, ni
+// n'en demande le plan, même un jeton en écriture qui porte tous les verbes
+// qu'un jeton peut porter. Rien ne s'écrit.
 func TestR_A4_21_ApplyAndPlanAreLevelThreeForEveryToken(t *testing.T) {
+	for _, route := range []string{"POST /api/manifest/plan", "POST /api/manifest/apply"} {
+		found, registered := verb.Default.ByRoute(route)
+		if !registered || found.Level != 3 || found.Token || found.Reason != "gesture.reason_apply" || found.Audit != audit.ManifestApply {
+			t.Fatalf("%s in the registry: %+v (registered %v)", route, found, registered)
+		}
+		if slices.Contains(allVerbIDs(), found.ID) {
+			t.Fatalf("%s is open to tokens", found.ID)
+		}
+	}
 	server := newTestServer(t)
 	server.seedManifest(t)
 	file := editedFile(t, server.exportedFile(t))
