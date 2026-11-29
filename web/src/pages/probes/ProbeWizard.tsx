@@ -128,7 +128,7 @@ function stepsOf(
       title: t("probe.step_probe"),
       render: () => (
         <>
-          <Field label={t("probe.name_label")} htmlFor="probe-name" help={t("probe.name_help")}>
+          <Field label={t("probe.name_label")} htmlFor="probe-name" tip={t("probe.name_tip")}>
             <Input
               id="probe-name"
               type="text"
@@ -160,11 +160,11 @@ function stepsOf(
               <Field label={t("probe.kind_label")} htmlFor="probe-kind">
                 <EnumSelect id="probe-kind" value={values.kind} values={probeKinds} labelKey="probe.kind_" onChange={(kind) => change("kind", kind)} />
               </Field>
-              <Field label={t("probe.machine_label")} htmlFor="probe-machine" help={t("probe.machine_help")}>
+              <Field label={t("probe.machine_label")} htmlFor="probe-machine" tip={t("probe.machine_tip")}>
                 <MachineSelect id="probe-machine" icon="server" machines={machines} fit={(machine) => unfitFor(t, machine, null)} value={values.machineID} onChange={(machineID) => change("machineID", machineID)} />
               </Field>
             </div>
-            <Field label={t("probe.service_label")} htmlFor="probe-service" help={t("probe.service_help")}>
+            <Field label={t("probe.service_label")} htmlFor="probe-service" tip={t("probe.service_tip")}>
               <Select
                 id="probe-service"
                 value={values.serviceID}
@@ -187,10 +187,10 @@ function stepsOf(
               </Field>
             </div>
             <div className="grid-2">
-              <Field label={t("probe.failure_label")} htmlFor="probe-failure" help={t("probe.failure_help")}>
+              <Field label={t("probe.failure_label")} htmlFor="probe-failure" tip={t("probe.failure_tip")}>
                 <Input id="probe-failure" mono type="number" value={values.failure} onChange={(event) => change("failure", event.target.value)} min={1} max={10} />
               </Field>
-              <Field label={t("probe.recovery_label")} htmlFor="probe-recovery" help={t("probe.recovery_help")}>
+              <Field label={t("probe.recovery_label")} htmlFor="probe-recovery" tip={t("probe.recovery_tip")}>
                 <Input id="probe-recovery" mono type="number" value={values.recovery} onChange={(event) => change("recovery", event.target.value)} min={1} max={10} />
               </Field>
             </div>
@@ -228,7 +228,7 @@ function HTTPFields({ form }: { form: ProbeForm }) {
         </Field>
       </div>
       <div className="grid-2">
-        <Field label={t("probe.expected_body_label")} htmlFor="probe-body" help={t("probe.expected_body_help")}>
+        <Field label={t("probe.expected_body_label")} htmlFor="probe-body" tip={t("probe.expected_body_tip")}>
           <Input id="probe-body" type="text" value={values.expectedBody} onChange={(event) => change("expectedBody", event.target.value)} maxLength={200} autoComplete="off" />
         </Field>
         <Field label={t("probe.follow_redirects_label")} htmlFor="probe-redirects">
@@ -252,7 +252,7 @@ function TCPFields({ form }: { form: ProbeForm }) {
   const t = useT();
   const { values, change } = form;
   return (
-    <Field label={t("probe.tls_label")} htmlFor="probe-tls" help={t("probe.tls_help")}>
+    <Field label={t("probe.tls_label")} htmlFor="probe-tls" tip={t("probe.tls_tip")}>
       <Select
         id="probe-tls"
         value={values.useTLS}

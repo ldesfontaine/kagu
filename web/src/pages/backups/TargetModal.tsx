@@ -78,11 +78,11 @@ function TargetDialog({ overview, machines }: { overview: BackupOverview; machin
       error={action.error}
       errorGesture={values.machine === "" ? undefined : { machineID: values.machine, path: values.dir }}
     >
-      <Field label={t("backup.target_setup_machine")} htmlFor="restic-target-machine" help={t("backup.target_setup_machine_help")}>
+      <Field label={t("backup.target_setup_machine")} htmlFor="restic-target-machine" tip={t("backup.target_setup_machine_tip")}>
         <MachineSelect id="restic-target-machine" machines={machines} fit={fitOf} value={values.machine} onChange={choose} noneLabel={t("backup.destination_machine_choose")} />
       </Field>
       <div className="backup-row2">
-        <Field label={t("backup.target_setup_host")} htmlFor="restic-target-host" help={t("backup.target_setup_host_help")}>
+        <Field label={t("backup.target_setup_host")} htmlFor="restic-target-host" tip={t("backup.target_setup_host_tip")}>
           <Input id="restic-target-host" mono type="text" autoComplete="off" value={values.host} onChange={(event) => change("host", event.target.value)} required />
         </Field>
         <Field label={t("backup.target_setup_port")} htmlFor="restic-target-port">

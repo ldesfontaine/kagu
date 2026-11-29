@@ -268,6 +268,9 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
     plus. Le détail, s'il sert vraiment, va dans le « ? » à côté de
     l'étiquette (`tip` de `Field`) : une info-bulle qui passe à la ligne, au
     clavier comme à la souris ; Échap la referme.
+    L'aide reste sous le champ si elle évite une erreur de saisie (forme,
+    borne, secret jamais réaffiché, effet qui efface) ; une explication
+    (« facultatif », un exemple, ce que fait le choix) va dans le « ? ».
     Une clé `…_help` du catalogue ne dépasse pas 160 caractères (un test le
     tient) ; le reste va dans la clé `…_tip`.
   - **Gestes à faire ailleurs** (`Checklist`) : un texte d'aide qui énumère des

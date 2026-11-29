@@ -88,7 +88,7 @@ export function AddMachine() {
             required
           />
         </Field>
-        <Field label={t("machine.role_label")} htmlFor="machine-role" help={t("machine.role_help")}>
+        <Field label={t("machine.role_label")} htmlFor="machine-role" tip={t("machine.role_tip")}>
           <Select
             id="machine-role"
             value={values.role}
