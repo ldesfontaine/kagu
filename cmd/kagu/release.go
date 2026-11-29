@@ -25,8 +25,10 @@ const releaseUsage = `Usage : {command} release <sous-commande>
                       vérifie qu'un fichier appartient à une version signée :
                       la signature de SHA256SUMS (cherché à côté du fichier,
                       avec SHA256SUMS.minisig), puis la somme du fichier.
-                      Sur une machine où -config existe, les clés retirées
-                      de state_dir ne sont plus crues : lancez-le en root.
+                      Sur une machine {product}, les clés retirées de
+                      state_dir (-config) ne sont plus crues : lancez-le en
+                      root, avec le {command} installé. Un -config nommé
+                      doit exister.
                       Affiche « ok <version> <nom> sha256:<somme> »
   import [-config F] <dossier>
                       pour mettre à jour les agents : vérifie une version
@@ -55,14 +57,19 @@ func runRelease(args []string) error {
 	return releaseCommand(args, os.Stdout, os.Getenv, release.TrustedPublicKeys)
 }
 
+// releaseHelp rend l'aide de release, nom de la commande et du produit posés.
+func releaseHelp() string {
+	return strings.NewReplacer("{command}", brand.Command, "{product}", brand.ProductName).Replace(releaseUsage)
+}
+
 func releaseCommand(args []string, out io.Writer, getenv func(string) string, trusted func() (release.Keys, error)) error {
 	if len(args) < 1 {
-		fmt.Fprint(os.Stderr, strings.ReplaceAll(releaseUsage, "{command}", brand.Command))
+		fmt.Fprint(os.Stderr, releaseHelp())
 		return &refusal{message: "sous-commande manquante"}
 	}
 	command := args[0]
 	if !slices.Contains([]string{"verify", "import", "sign", "keygen"}, command) {
-		fmt.Fprint(os.Stderr, strings.ReplaceAll(releaseUsage, "{command}", brand.Command))
+		fmt.Fprint(os.Stderr, releaseHelp())
 		return &refusal{message: "sous-commande inconnue : " + command}
 	}
 	flags := flag.NewFlagSet("release "+command, flag.ContinueOnError)
@@ -127,17 +134,21 @@ func embeddedKeys(trusted func() (release.Keys, error)) (release.Keys, error) {
 
 // verifyingKeys rend les clés que verify croit. Sur une machine Kagu, ce
 // sont celles d'import et d'upgrade : celles du binaire moins celles que la
-// note de state_dir retire (R-B2-10). Sans config.toml, un poste sans
-// serveur, il n'y a pas de note : celles du binaire. Une configuration ou un
-// state_dir qui ne se lit pas : rien n'est cru.
+// note de state_dir retire (R-B2-10). Sans config.toml au chemin par défaut,
+// un poste sans serveur, il n'y a pas de note : celles du binaire. Un -config
+// nommé qui n'existe pas, une configuration ou un state_dir qui ne se lit
+// pas : rien n'est cru.
 func verifyingKeys(configPath string, trusted func() (release.Keys, error)) (release.Keys, error) {
 	keys, err := embeddedKeys(trusted)
 	if err != nil {
 		return release.Keys{}, err
 	}
 	cfg, _, err := config.Load(configPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) && configPath == config.DefaultPath {
 		return keys, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return release.Keys{}, &refusal{message: configPath + " n'existe pas : sans configuration, lancez verify sans -config"}
 	}
 	if err != nil {
 		return release.Keys{}, unreadableMachineState(err)
