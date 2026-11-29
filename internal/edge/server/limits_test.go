@@ -19,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/kit/ratelimit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // listenLimitedForTest sert un http.Server sur une vraie boucle locale, via
@@ -276,6 +277,81 @@ func TestR_A2_18_StreamRoutesLiftTheDeadlineOthersKeepIt(t *testing.T) {
 		if left := time.Until(recorded.readDeadline); !recorded.readSet || left < 25*time.Second || left > 30*time.Second {
 			t.Errorf("GET %s: read deadline in %v, want about 30s", path, left)
 		}
+	}
+}
+
+// Les bornes sont celles que New pose, pas une chaîne refaite par le test :
+// sans elles, les tests du dessus resteraient verts (FIX-REVUE-BORNES).
+// Deux durées distinctes : une lecture prise pour l'écriture se voit.
+func TestR_A2_18_NewWiresTheBounds(t *testing.T) {
+	const writeBound, readBound = 20 * time.Second, 40 * time.Second
+	bench := newTestServer(t, func(opts *Options) {
+		opts.ResponseWriteTimeout = writeBound
+		opts.RequestReadTimeout = readBound
+		opts.ConnectionsPerSource = 2
+		opts.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	deadlineOf := func(handler http.Handler, method, path string) *deadlineRecorder {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // un flux rend la main tout de suite
+		request := httptest.NewRequestWithContext(ctx, method, path, nil)
+		recorder := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	about := func(deadline time.Time, bound time.Duration) bool {
+		left := time.Until(deadline)
+		return left > bound-5*time.Second && left <= bound
+	}
+
+	for name, handler := range map[string]http.Handler{"port": bench, "agent socket": bench.AgentSocketHandler()} {
+		ordinary, stream := "/api/session", "/api/events"
+		if name == "agent socket" {
+			ordinary, stream = agentwire.ServerKeyRoute, "/agent/stream"
+		}
+		recorded := deadlineOf(handler, http.MethodGet, ordinary)
+		if !recorded.set || !about(recorded.deadline, writeBound) {
+			t.Errorf("%s, GET %s: write deadline in %v, want about %v", name, ordinary, time.Until(recorded.deadline), writeBound)
+		}
+		if !recorded.readSet || !about(recorded.readDeadline, readBound) {
+			t.Errorf("%s, GET %s: read deadline in %v, want about %v", name, ordinary, time.Until(recorded.readDeadline), readBound)
+		}
+		recorded = deadlineOf(handler, http.MethodGet, stream)
+		if !recorded.set || !recorded.deadline.IsZero() || !recorded.readSet || !recorded.readDeadline.IsZero() {
+			t.Errorf("%s, GET %s: deadlines %v and %v, want none", name, stream, recorded.deadline, recorded.readDeadline)
+		}
+	}
+
+	if bench.clientSlots == nil {
+		t.Fatal("New set no bound per client behind the proxy")
+	}
+	serve := func(peer, forwardedFor string) int {
+		request := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+		request.RemoteAddr = peer + ":4000"
+		request.Header.Set("X-Forwarded-For", forwardedFor)
+		recorder := httptest.NewRecorder()
+		bench.ServeHTTP(recorder, request)
+		return recorder.Code
+	}
+	// Les deux places du client sont prises, comme par deux requêtes en cours.
+	for range 2 {
+		if !bench.clientSlots.Take("203.0.113.9") {
+			t.Fatal("the bound per client is below 2")
+		}
+	}
+	if got := serve("127.0.0.1", "203.0.113.9"); got != http.StatusTooManyRequests {
+		t.Fatalf("third request of one client behind the proxy: %d, want 429", got)
+	}
+	if got := serve("127.0.0.1", "203.0.113.10"); got == http.StatusTooManyRequests {
+		t.Fatal("another client behind the proxy was refused")
+	}
+	// Un pair qui n'est pas un mandataire n'est pas compté sur X-Forwarded-For.
+	if got := serve("192.0.2.50", "203.0.113.9"); got == http.StatusTooManyRequests {
+		t.Fatal("a peer outside trusted_proxies was counted as the forwarded client")
+	}
+	bench.clientSlots.Release("203.0.113.9")
+	if got := serve("127.0.0.1", "203.0.113.9"); got == http.StatusTooManyRequests {
+		t.Fatal("a place given back was not taken again")
 	}
 }
 
