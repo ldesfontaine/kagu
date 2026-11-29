@@ -65,7 +65,26 @@ test("Ctrl K ouvre la recherche ; Entrée mène à la recherche à plat", async 
   await expect(page.locator("#side .search-hit", { hasText: "nextcloud" }).first()).toBeVisible();
   await search.press("Enter");
   await expect(page).toHaveURL(/\/services\?q=nextcloud$/);
-  await expect(page.locator("main table")).toContainText("nextcloud");
+  await expect(flatSearchTable(page)).toContainText("nextcloud");
+});
+
+// La page porte deux tableaux : les propositions (gaps, qui ne dépendent pas du
+// nom cherché) et les services. Selon qui arrive le premier, « main table » en
+// désigne un ou deux : on vise le tableau des services, par ses lignes de projet.
+function flatSearchTable(page: Page) {
+  return page.locator("main table:has(tr.svc-project)");
+}
+
+// Les services arrivent après les propositions : les deux tableaux sont là, et
+// l'attente vise encore la ligne « nextcloud » du tableau des services.
+test("la recherche à plat vise le tableau des services, même quand les propositions arrivent avant", async ({ page }) => {
+  await page.route("**/api/directory/services*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await page.goto("/services?q=nextcloud");
+  await expect(page.locator("main table")).toHaveCount(2);
+  await expect(flatSearchTable(page)).toContainText("nextcloud");
 });
 
 test("un renvoi de menu est un lien : le canal e-mail mène à Paramètres → E-mails", async ({ page }) => {
