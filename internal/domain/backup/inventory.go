@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 )
 
 // Les genres de source de l'inventaire.
@@ -217,7 +218,7 @@ func (s *Service) Inventory(ctx context.Context) (Inventory, error) {
 	sources = append(sources, firewallSources...)
 	for index := range sources {
 		source := &sources[index]
-		source.CoveredBy = coverageOf(*source, plans, destinationsByID, now)
+		source.CoveredBy = coverageOf(*source, plans, destinationsByID, s.night, now)
 		if run, found := latest.Last[source.Key]; found {
 			source.LastRun = &run
 		}
@@ -303,7 +304,7 @@ func volumeSource(volume ObservedVolume) Source {
 // plan de la base pour la base, un plan machine pour les invités de l'hôte
 // qu'il nomme, tous pour « all », ceux de la liste sinon. Aucun producteur ne
 // sauvegarde encore un volume Docker.
-func coverageOf(source Source, plans []Plan, destinations map[string]Destination, now time.Time) []Coverage {
+func coverageOf(source Source, plans []Plan, destinations map[string]Destination, night schedule.Daily, now time.Time) []Coverage {
 	var covering []Coverage
 	for _, plan := range plans {
 		if !planCovers(plan, source) {
@@ -313,7 +314,7 @@ func coverageOf(source Source, plans []Plan, destinations map[string]Destination
 		covering = append(covering, Coverage{
 			Subject: plan.Subject, PlanName: plan.Name, DestinationID: plan.DestinationID,
 			DestinationName: destination.Name, DestinationMachineID: destination.MachineID,
-			DestinationMachineName: destination.MachineName, Keep: plan.Keep, NextAt: nextAttempt(now, plan),
+			DestinationMachineName: destination.MachineName, Keep: plan.Keep, NextAt: night.Next(now, plan.LastAttemptAt),
 		})
 	}
 	return covering

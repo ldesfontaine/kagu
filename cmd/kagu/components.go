@@ -209,6 +209,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// avec la clé qu'il garde ; rien n'en part vers un agent.
 	backups.SetFirewalls(firewalls)
 	backups.SetAuditor(journal)
+	backups.SetNight(cfg.Night())
 	// Les sauvegardes restic : des ordres aux agents des sources et des
 	// cibles, l'aperçu de la page Sauvegardes, qui lit aussi ce que backup
 	// sait. Le relais vérifie la preuve de la source par machines et lit le
@@ -218,6 +219,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	resticBackups.SetInventory(backups)
 	resticBackups.SetAuditor(journal)
 	resticBackups.SetAlerter(alerts)
+	resticBackups.SetNight(cfg.Night())
 	relay := restic.NewBroker(machines, db, nil, logger)
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
 	deployer := deploy.New(db, declared, machines, db, db, actions, logger)

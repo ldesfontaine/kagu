@@ -16,6 +16,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -117,6 +118,7 @@ type Service struct {
 	auditor   *audit.Recorder
 	logger    *slog.Logger
 	now       func() time.Time
+	night     schedule.Daily
 	// Le coût de scrypt d'une création de clé ; zéro prend celui d'age. Les
 	// tests le baissent, une création coûte sinon un quart de gigaoctet.
 	workFactor int
@@ -136,7 +138,7 @@ type Service struct {
 }
 
 func New(store Store, machines Machines, stateDir *os.Root, logger *slog.Logger) *Service {
-	return &Service{store: store, machines: machines, stateDir: stateDir, logger: logger, now: time.Now, lifetime: context.Background()}
+	return &Service{store: store, machines: machines, stateDir: stateDir, logger: logger, now: time.Now, night: schedule.DefaultNight, lifetime: context.Background()}
 }
 
 func (s *Service) SetSender(sender Sender)            { s.sender = sender }
@@ -145,6 +147,9 @@ func (s *Service) SetGuests(guests Guests)            { s.guests = guests }
 func (s *Service) SetWatcher(watcher Watcher)         { s.watcher = watcher }
 func (s *Service) SetAuditor(auditor *audit.Recorder) { s.auditor = auditor }
 func (s *Service) SetClock(now func() time.Time)      { s.now = now }
+
+// SetNight donne l'heure de la nuit, lue dans le fichier de configuration.
+func (s *Service) SetNight(night schedule.Daily) { s.night = night }
 
 // SetLifetime donne la vie du serveur : quand elle finit, les passages menés
 // en arrière-plan s'arrêtent.
@@ -379,7 +384,7 @@ func (s *Service) DeletePlan(ctx context.Context, subject string) error {
 // Overview rend ce que la page montre : la clé, les destinations avec l'état
 // du droit de leur agent, les plans.
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
-	var overview Overview
+	overview := Overview{Night: s.night}
 	keyring, err := s.store.GetBackupKeyring(ctx)
 	switch {
 	case err == nil:

@@ -68,6 +68,7 @@ export interface Backups {
   keyring: BackupKeyring | null;
   destinations: BackupDestination[];
   plans: BackupPlan[];
+  night_hour: number;
 }
 
 interface DestinationRequest {

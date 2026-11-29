@@ -1093,6 +1093,7 @@ const backups = shape<Backups>("Backups", {
     last_targets_ok: value,
     last_targets_failed: value,
   }),
+  night_hour: value,
 });
 
 const backupProtection = shape<BackupProtection>("BackupProtection", {

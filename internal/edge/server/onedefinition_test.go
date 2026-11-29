@@ -766,6 +766,50 @@ func TestOneDefinition_TheDoorIsJudgedOnce(t *testing.T) {
 	}
 }
 
+// scheduleDir : la seule maison de l'heure d'une tâche qui revient chaque jour.
+const scheduleDir = "internal/kit/schedule/"
+
+// hourOfDayDates relève les `time.Date(…, heure, …)` dont l'heure n'est pas
+// un littéral : un réglage comme dailyAtHour posé sur le jour. Minuit écrit
+// en clair (le début d'un jour) n'est pas une nuit réglée.
+func hourOfDayDates(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := isSelectorCall(node, "time", "Date")
+		if !ok || len(call.Args) < 4 {
+			return true
+		}
+		if _, literal := call.Args[3].(*ast.BasicLit); !literal {
+			found = append(found, fileSet.Position(call.Pos()).String())
+		}
+		return true
+	})
+	return found
+}
+
+// L'heure de la nuit se pose sur le jour par schedule.Daily, nulle part
+// ailleurs : la base et restic avaient chacune sa copie de la règle, à deux
+// heures différentes (X-25). Les tests en sont libres : ils écrivent leurs
+// instants.
+func TestOneDefinition_DailyHourLivesInSchedule(t *testing.T) {
+	checked := 0
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		if isUnder(path, scheduleDir) {
+			return
+		}
+		checked++
+		if isException(path) {
+			return
+		}
+		for _, at := range hourOfDayDates(fileSet, file) {
+			t.Errorf("%s : une heure du jour réglée passe par schedule.Daily ; une autre forme se déclare dans oneDefinitionExceptions", at)
+		}
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+}
+
 // Les gardes ne valent que si elles échouent sur la faute : on leur donne
 // un source fautif.
 func TestOneDefinition_GuardsCatchTheirFault(t *testing.T) {
@@ -867,6 +911,12 @@ func isTheBase(name string) bool {
 	}
 	return name != "" && (BaseProjectName == name || strings.EqualFold(name, directory.BaseProjectName))
 }
+
+func lastThreshold(now time.Time) time.Time {
+	midnight := time.Date(2026, 10, 21, 0, 0, 0, 0, now.Location())
+	_ = midnight
+	return time.Date(now.Year(), now.Month(), now.Day(), dailyAtHour, 0, 0, 0, now.Location())
+}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "faulty_test.go", faulty, parser.SkipObjectResolution)
@@ -901,6 +951,9 @@ func isTheBase(name string) bool {
 	// dernières fonctions ne sont pas des empreintes de jeton.
 	if got := tokenHashHandWritten(fileSet, file); len(got) != 6 {
 		t.Errorf("copied token hash (hex, %%x, %%X, base64, New+Write, two params) not caught: %v", got)
+	}
+	if got := hourOfDayDates(fileSet, file); len(got) != 1 {
+		t.Errorf("hand-written daily hour not caught: %v", got)
 	}
 	if got := baseProjectNameCompares(fileSet, file); len(got) != 3 {
 		t.Errorf("comparison to BaseProjectName (case, ==, EqualFold) not caught: %v", got)

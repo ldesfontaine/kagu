@@ -2394,7 +2394,7 @@ transporter (« Une source produite par un agent », plus bas). Le
 | Pas de copie locale | L'instantané en clair n'existe que le temps de l'emballer, dans `outgoing/<colis>/`, et il est effacé **avant** l'envoi. L'archive chiffrée y reste jusqu'au téléchargement par l'agent, le temps que son ordre peut vivre au plus (un peu plus d'une heure), puis part ; `serve` vide `outgoing/` au démarrage |
 | Où | Une **destination** : une machine dont l'agent a le droit `backup.receive`, et un dossier, celui du droit ou un sous-dossier. Jugé à la création si l'agent a rapporté ses droits (`409 backup.right_missing`), et toujours par l'agent à l'exécution (`path_outside_right`, puis `path_denied` ou `path_unwritable` si son compte ne peut pas écrire le dossier, avant d'accepter l'ordre ; la vue dit alors `unavailable`). Huit destinations au plus. Une machine qui en porte une ne se supprime pas (`restrict`, `machine.has_backup_destinations`) |
 | Les plans | Un **plan** (`backup_plans`) se nomme par son **sujet**, un mot de `a-z`, `0-9` et `-` (40 caractères au plus, pas de `-` en tête), unique : c'est son identité dans l'API et dans le journal. `database` est le plan de la base (source `database`, sans machine ni producteur ni sélection) ; il n'y en a qu'un. Tous les autres ont une source `agent` et un sujet autre que `database` et `kagu` (le préfixe des fichiers de la base : un plan machine ne peut pas venir marcher dessus), et qui ne finit pas par `-vm-<chiffres>` (le suffixe des archives par machine virtuelle : `x-vm-100` se confondrait avec la VM 100 du plan `x`). Un libellé facultatif (80 caractères au plus) est affiché à la place du sujet. Le nombre de plans n'est pas borné par le code |
-| Quand | Chaque plan : la boucle de 15 minutes lance la sauvegarde de **chacun** à son premier tour après 3 h (heure du serveur) si aucune tentative n'a eu lieu depuis ce 3 h-là. Un plan refusé n'arrête pas les autres. « Sauvegarder maintenant » lance un plan tout de suite. Une tentative qui échoue avant l'ordre (machine hors ligne, pas de clé, droit absent, archive non préparée, machine source hors ligne ou sans le droit de produire, agent de destination trop ancien) s'écrit dans `last_error`, une clé de refus ; elle n'est pas rejouée avant la nuit suivante ou le bouton |
+| Quand | Chaque plan : la boucle de 15 minutes lance la sauvegarde de **chacun** à son premier tour après **l'heure de la nuit** si aucune tentative n'a eu lieu depuis cette heure-là ; un serveur éteint à cette heure rattrape à son retour. L'heure : `night_hour` de `config.toml` (0 à 23, **3 h** par défaut, heure du serveur), lue une fois au démarrage, la même pour restic ; une heure de l'horloge, pas une durée depuis minuit (le jour d'un changement d'heure, la nuit suivante vient 23 ou 25 heures après). Une seule règle, `schedule.Daily` (`internal/kit/schedule`), dit si la nuit est due et quand vient la prochaine tentative montrée. Un plan refusé n'arrête pas les autres. « Sauvegarder maintenant » lance un plan tout de suite. Une tentative qui échoue avant l'ordre (machine hors ligne, pas de clé, droit absent, archive non préparée, machine source hors ligne ou sans le droit de produire, agent de destination trop ancien) s'écrit dans `last_error`, une clé de refus ; elle n'est pas rejouée avant la nuit suivante ou le bouton |
 | Combien | `keep` (14 par défaut, 1 à 365) : `backup.prune`, envoyé juste après `backup.receive`, garde les plus récentes **du préfixe du plan** ; pour un plan machine, du préfixe de **chaque machine virtuelle** |
 | Une copie de plus | Deux plans de même source (même type, même machine, même producteur, même sélection) **et** de même destination sont refusés (`409 backup.plan_exists`) : le second referait le travail du premier, sous un autre nom. Le même contenu vers une autre destination est permis, c'est une seconde copie |
 
@@ -2583,7 +2583,7 @@ leur agent), puis la liste des plans, chacun avec son état, « Sauvegarder
 maintenant », « Modifier » et « Supprimer le plan ». La clé, une destination
 et un plan s'ajoutent ou se modifient dans une fenêtre (« Les fenêtres d'une
 saisie »), le plan par le bouton principal de l'en-tête ; le sujet et le type
-de source ne changent plus une fois le plan créé. Routes : `GET /api/backups` (`plans: []`), `POST
+de source ne changent plus une fois le plan créé. Routes : `GET /api/backups` (`plans: []`, et `night_hour`, l'heure de la nuit que la fenêtre d'un plan affiche), `POST
 /api/backups/keyring`, `POST`/`DELETE /api/backups/destinations[/{id}]`,
 `PUT`/`DELETE /api/backups/plans/{subject}`, `POST
 /api/backups/plans/{subject}/actions/run`. Sujet du direct : `backups` (et
@@ -2737,6 +2737,18 @@ Un autre chemin que les archives `age` : la source garde ses sauvegardes
 | La source | Son agent lance `restic backup` (un service : son dossier sous la racine de l'agent ; une VM : `vzdump` en flux, par la porte vzdump). Il reçoit du serveur les deux mots de passe du lien (`restic.provision`) et les garde en `0600` | `restic.produce` (+ `backup.produce` pour une VM) |
 | La cible | Son agent lance et surveille **une seule instance** `rest-server --append-only --private-repos --tls` (certificat auto-signé, un an, épinglé par la source, refait si ses noms changent). Il reçoit le mot de passe REST (`restic.user.add`) et en calcule l'empreinte bcrypt ; il applique la rétention chez lui (`restic.retain`), jamais sous son plancher, et vérifie les dépôts (`restic.verify`) | `restic.target` (+ `restic.verify` pour vérifier) |
 | Le serveur | Tire, scelle et distribue les mots de passe de chaque lien ; garde les sauvegardes déclarées, leur historique, ce que les agents rapportent ; envoie `restic.target.setup`, `restic.provision`, `restic.user.add`, `restic.user.remove`, `restic.backup`, `restic.retain`, `restic.verify` ; juge la supervision et ouvre les alertes ; porte le relais | — |
+
+### La nuit
+
+La boucle de 15 minutes lance chaque sauvegarde restic qui n'a eu aucune
+tentative depuis **l'heure de la nuit**, la même que celle des plans par
+archives (`night_hour`, 3 h par défaut : « Quand » du tableau des plans). Une
+file par source, les sauvegardes d'une source l'une après l'autre, puis la
+rétention de chaque dépôt sauvegardé.
+
+| Ce que ça rapporte | Ce que ça coûte |
+| --- | --- |
+| Une seule heure à régler ; la base partira par restic (T09-09) à l'heure qu'elle a aujourd'hui | Restic partait à 2 h, **avant** les plans par archives et les tâches vzdump usuelles de 3 h. Depuis T09-02 il part à 3 h **avec** eux : la base, les vzdump de Proxmox et restic se partagent le disque et le réseau à la même heure. Une tâche vzdump de 3 h se déplace dans Proxmox si la charge gêne |
 
 ### Un service entier
 

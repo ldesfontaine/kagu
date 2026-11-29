@@ -102,6 +102,11 @@ trusted_proxies = ["127.0.0.1/32", "::1/128"]
 # auth_global_per_minute = 120
 # ping_global_per_minute = 6000
 
+# L'heure du serveur (0 à 23) après laquelle la nuit lance les plans de
+# sauvegarde par archives et les sauvegardes restic, une tentative par nuit.
+# Un serveur éteint à cette heure rattrape à son retour. Par défaut :
+# night_hour = 3
+
 # Niveau du journal (JSON sur stderr) : debug, info, warn, error.
 # Vide (défaut) : info. En debug, chaque requête HTTP fait une ligne.
 log_level = "info"

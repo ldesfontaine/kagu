@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -262,6 +263,8 @@ type overviewInputs struct {
 	// La fin d'un ordre envoyé maintenant : l'heure où la vue juge les droits,
 	// celle de l'envoi (action.OrderEnd).
 	orderEnd time.Time
+	// L'heure de la nuit : d'elle vient la prochaine tentative montrée.
+	night schedule.Daily
 }
 
 // Overview rend l'aperçu de la page Sauvegardes. Rien n'est demandé aux
@@ -278,7 +281,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 }
 
 func (s *Service) readOverviewInputs(ctx context.Context) (overviewInputs, error) {
-	var inputs overviewInputs
+	inputs := overviewInputs{night: s.night}
 	var err error
 	if s.inventory != nil {
 		if inputs.inventory, err = s.inventory.Inventory(ctx); err != nil {
@@ -507,7 +510,7 @@ func resticProtections(inputs overviewInputs, now time.Time, used map[string]boo
 		}
 		used[candidate.ID] = true
 		link, hasLink := inputs.links[candidate.repo()]
-		protection := resticProtection(candidate, inputs.runs[candidate.ID], now)
+		protection := resticProtection(candidate, inputs.runs[candidate.ID], inputs.night, now)
 		protection.Fix = refusedRightFix(protection.Reason, candidate, inputs)
 		if hasLink && link.Retain.State != "" {
 			forget := link.Retain
@@ -571,13 +574,13 @@ func overviewContent(serviceID string, inputs overviewInputs) ServiceContent {
 	return ServiceContent{}
 }
 
-func resticProtection(current Backup, runs []RunRecord, now time.Time) Protection {
+func resticProtection(current Backup, runs []RunRecord, night schedule.Daily, now time.Time) Protection {
 	retention := current.Retention
 	protection := Protection{
 		Origin: OriginRestic, ID: current.ID, Name: current.Name, Scope: current.Scope,
 		TargetMachineID: current.TargetMachineID, TargetMachineName: current.TargetMachineName,
 		State: resticState(current, now), Reason: current.Last.Reason, LastAt: current.Last.FinishedAt,
-		LastSuccessAt: current.LastSuccessAt, NextAt: nextRun(now, current.LastAttemptAt), Schedule: current.Schedule,
+		LastSuccessAt: current.LastSuccessAt, NextAt: night.Next(now, current.LastAttemptAt), Schedule: current.Schedule,
 		CreatedAt: current.CreatedAt,
 		Runs:      orEmpty(runs), Parts: PartResults(current.Last.Report.Parts),
 		Retention: RetentionView{

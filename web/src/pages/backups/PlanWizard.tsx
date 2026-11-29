@@ -142,7 +142,7 @@ function stepsOf(t: Translate, form: PlanForm, overview: Backups, isEditing: boo
             <Field label={t("backup.plan_keep_label")} htmlFor="backup-plan-keep" help={t("backup.plan_keep_help")}>
               <Input id="backup-plan-keep" type="number" inputMode="numeric" min={1} max={365} value={values.keep} onChange={(event) => change("keep", event.target.value)} required />
             </Field>
-            <p className="secondary">{t("backup.schedule_daily")}</p>
+            <p className="secondary">{t("backup.schedule_daily", overview.night_hour)}</p>
           </SettingsFold>
         </>
       ),

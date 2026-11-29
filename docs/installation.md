@@ -2357,7 +2357,8 @@ mêmes `chown -h`, à `root:root`, puis `userdel kagu-agent`.
 ## Sauvegarder et restaurer
 
 **La sauvegarde intégrée.** **Sauvegardes** envoie chaque
-nuit (après 3 h, heure du serveur) un instantané chiffré de la base, avec
+nuit (après 3 h, heure du serveur ; `night_hour` de `config.toml` la change)
+un instantané chiffré de la base, avec
 `secret.key` et `server.key`, à l'agent d'une **autre machine**. Kagu n'en
 garde aucune copie. Trois gestes, dans l'ordre :
 
@@ -2871,8 +2872,8 @@ jour](#mettre-à-jour)).
 
 Deux plans de même source et de même destination sont refusés
 (`backup.plan_exists`) ; le même contenu vers une autre destination est
-permis, c'est une seconde copie. Le plan part chaque nuit après 3 h (heure du
-serveur), à la suite des autres.
+permis, c'est une seconde copie. Le plan part chaque nuit après l'heure de la nuit (`night_hour`, 3 h par
+défaut, heure du serveur), à la suite des autres.
 
 ### 4. Lancer, et lire le résultat
 
