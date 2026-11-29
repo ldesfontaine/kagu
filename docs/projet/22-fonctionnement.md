@@ -1348,10 +1348,11 @@ module a une entrée de menu, un onglet ou un premier geste) :
   l'installation, configuré ou « à configurer », avec un bouton vers leur page
   ou vers leur premier geste ; puis les pages sans entrée de barre : Alertes,
   Journal, et l'annuaire en YAML (exporter, journal des fichiers appliqués).
-- **Les tuiles de la vue d'ensemble** (Machines, Conteneurs, Disponibilité,
-  Tâches planifiées, Alertes) sont toutes des liens vers leur liste
-  (`Stat`, propriété `to`) : `/machines`, `/services`, `/disponibilite`,
-  `/taches`, `/alertes`.
+- **La bande de chiffres de l'accueil** (Machines, Conteneurs, Disponibilité,
+  Tâches planifiées, Sauvegardes quand une source existe, Alertes) : des liens
+  vers leur liste (`Stat`, propriété `to`) : `/machines`, `/services`,
+  `/disponibilite`, `/taches`, `/sauvegardes`, `/alertes`. Voir « Comment
+  l'accueil se lit ».
 - **Aucune carte « à configurer »** sur la vue d'ensemble (06 §4.3) : un
   module sans objet se voit dans Paramètres › Modules ;
   l'hôte Proxmox non déclaré, sur la fiche de sa machine (bloc « À faire »,
@@ -5561,8 +5562,62 @@ recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
   fermé par groupe, son titre et son compte ; un clic le déplie sur ses
   lignes. Une alerte se lit par son titre (`alert.kind_<alert_kind>`) puis son
   objet ; une demande ou une machine, par son nom. Vide : « Rien ne t'attend. ». Elle remplace la
-  carte « À configurer ». La tuile Alertes garde sa « plus urgente » jusqu'à
-  T05-20.
+  carte « À configurer ». La tuile Alertes ne choisit plus de « plus
+  urgente » (T05-20) : elle compte.
+
+## Comment l'accueil se lit
+
+De haut en bas (06 §4.3, DS 03b, T05-20). Rien n'y est calculé dans le
+navigateur : chaque bloc rend une lecture du serveur.
+
+| Bloc | Lu dans | Quand il paraît |
+| --- | --- | --- |
+| Bande de chiffres | `GET /api/counts` (machines, conteneurs, sondes et certificats, tâches, alertes) ; `GET /api/backups/overview` pour Sauvegardes | Dès qu'une machine existe |
+| Premiers pas | `GET /api/first-steps` | Tant qu'une ligne n'est pas faite |
+| À traiter | `GET /api/attention` (« Comment la liste « à traiter » se lit ») | Toujours ; vide : « Rien ne t'attend. » |
+| Gestes à confirmer | `GET /api/verb-requests` | Tant qu'une demande attend ; seul lieu de la confirmation jusqu'à T11-17 |
+| Ce qui tourne | `GET /api/machines`, `GET /api/projects`, `GET /api/directory/services`, ressources | Dès qu'une machine existe |
+
+- **La bande** n'est jamais coupée : une tuile compacte `wrap` passe le texte
+  à la ligne au lieu de le tronquer, et monte le chiffre au-dessus quand elle
+  est étroite. Six tuiles sur une rangée à partir de 1260 px de contenu
+  (barre latérale ôtée), sinon trois ; deux sous 560 px, où trois coupaient
+  « Disponibilité » (`web/e2e/accueil.spec.ts` mesure 390, 1440 et 1920 px).
+- **Ce qui tourne** : les tuiles des machines (`MachineTile`, celle de la liste
+  Machines), puis celles des projets (`ProjectTile`, celle de la liste
+  Projets), six de chaque au plus ; « Tout voir » mène à la liste entière.
+  Sans projet, la grille finit par « Nouveau service » : une seule machine
+  montre alors sa tuile et ce geste, sans projet ni environnement (R-OBJ-10).
+  Les cartes de machine à trois jauges de l'ancienne vue d'ensemble n'y sont
+  plus ; « Agent revenu en arrière » se lit dans « À traiter » (son alerte).
+
+### Premiers pas
+
+Les premiers gestes d'une installation, et s'ils sont faits. **Aucune table** :
+`firststeps.List` (`internal/view/firststeps`) lit, à chaque appel, ce que
+chaque composant sait déjà. C'est le seul lieu qui en juge ; l'écran
+(`FirstSteps`, sur `Checklist` en lecture seule) affiche les lignes telles
+quelles, la faite cochée et grisée, les autres avec un lien vers leur geste.
+
+| Ligne (`step`) | Faite quand | Lu dans | Écran (`screen`) |
+| --- | --- | --- | --- |
+| `followed` « Cette machine est suivie » | La machine Kagu (`machine.LocalID`) a un agent actif (pas révoqué) | `machine.Service.Get` | `/machines` |
+| `backup` « Envoyer les sauvegardes ailleurs » | Une cible restic ou une destination de Kagu existe ; un stockage Proxmox, sur l'hôte même, ne compte pas | `restic.Service.Overview` (ses `Targets`) | `/sauvegardes/destinations/nouvelle` |
+| `deploy` « Déployer un premier service » | Un service déclaré est déployé | `reader.DeployedServiceIDs` (QA-24 : un ordre `docker.deploy` ou `docker.update` a écrit son dossier, ou un conteneur porte son label) | `/services/annuaire/nouveau` |
+| `totp` « Protéger le compte par un code » | Le code à six chiffres est actif ; **absente en SSO** (`forward`) | `auth.Service.TOTPActive` | `/parametres#acces` |
+
+- **Route** : `GET /api/first-steps` → `{"steps": [{step, done, screen}]}`,
+  dans l'ordre de `firststeps.Steps`. **Vide quand tout est fait** : la carte
+  disparaît. Session seulement : hors de `apiTokenRoutes`, un jeton reçoit 403.
+  Sujets du direct : `machines`, `backups`, `actions`, `directory` ; le code
+  n'a pas de sujet, la page le relit à son ouverture.
+- **« Donner un domaine de base »** n'existe pas encore : le domaine de base
+  naît avec D5 (étape 10), qui ajoute sa ligne (écart N-10,
+  `docs/projet/v2/ecarts-dossier.md`). Aucune ligne pour la passkey (A6).
+- **Coût** : un déploiement se lit dans les ordres, purgés après 90 jours
+  (`action.Retention`), ou dans les conteneurs qui portent le label du service.
+  Le seul service déployé, retiré de sa machine depuis plus de 90 jours, fait revenir la
+  ligne ; la même lecture juge « redéployer » (QA-24), jusqu'au mode de D1.
 
 ## Comment l'opérateur entre dans l'interface
 

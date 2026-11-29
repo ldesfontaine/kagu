@@ -83,8 +83,18 @@ kind_request_pending = "AI agent requests to confirm"
 kind_machine_offline = "Machines not responding"
 kind_alert_open = "Open alerts"
 
+[home]
+first_steps = "First steps"
+first_steps_hint = "This list goes away once everything is checked."
+step_followed = "This machine is monitored"
+step_backup = "Send backups elsewhere"
+step_deploy = "Deploy a first service"
+step_totp = "Protect the account with a code"
+step_open = "Go"
+running = "What runs"
+running_add_text = "A first service: it will show here with its project."
+
 [overview]
-agent_rolled_back = "Agent rolled back"
 online = "%d online"
 see_all = "See all"
 jobs_attention = "%d need attention"
@@ -103,7 +113,6 @@ certificates_expired = "%d certificates expired"
 subtitle = "No machine yet."
 empty_title = "No machine"
 empty_text = "Add a first machine to see its state, its containers and its alerts here."
-alerts_top = "%s · %s"
 alerts_unacknowledged = "%d unread"
 alerts_acknowledged = "All read"
 

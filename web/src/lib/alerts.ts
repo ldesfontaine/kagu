@@ -189,27 +189,6 @@ function lines(t: Translate, kind: AlertKind, factArgs: (string | number)[], cau
   };
 }
 
-// La plus urgente des alertes ouvertes : une que personne n'a lue avant
-// une lue, puis la plus grave, puis la plus récente. null : aucune
-// ouverte. C'est ce que la tuile Alertes de la vue d'ensemble montre.
-export function mostUrgentAlert(alerts: Alert[]): Alert | null {
-  let best: Alert | null = null;
-  for (const alert of alerts) {
-    if (alert.status !== "open") {
-      continue;
-    }
-    if (best === null || urgencyOf(alert) > urgencyOf(best) || (urgencyOf(alert) === urgencyOf(best) && Date.parse(alert.opened_at) > Date.parse(best.opened_at))) {
-      best = alert;
-    }
-  }
-  return best;
-}
-
-// Non lue : 2, grave : 1 ; la gravité ne vient qu'après la lecture.
-function urgencyOf(alert: Alert): number {
-  return (alert.acknowledged_at === null ? 2 : 0) + (alert.severity === "danger" ? 1 : 0);
-}
-
 // L'état d'une alerte tel que la pastille le dit. « Lue » est l'acquittement
 // de l'API : l'opérateur l'a lue, une aggravation la rend non lue.
 type AlertState = "unseen" | "seen" | "resolved";

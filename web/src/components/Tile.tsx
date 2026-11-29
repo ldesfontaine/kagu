@@ -41,7 +41,7 @@ interface TileAdd {
 // La grille des tuiles : des colonnes de 250 px au moins, autant que la
 // largeur en tient, une seule sur un téléphone (G-2). `add` la termine ; une
 // grille vide n'a qu'elle.
-export function TileGrid({ children, add }: { children?: ReactNode; add?: TileAdd }) {
+export function TileGrid({ children, add }: { children?: ReactNode; add?: TileAdd | undefined }) {
   return (
     <div className="tile-grid">
       {children}

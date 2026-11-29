@@ -109,6 +109,11 @@ export function topicsOf(path: string): readonly Topic[] {
   if (path.startsWith("/api/attention")) {
     return ["verb_requests", "machines", "alerts"];
   }
+  // « Premiers pas » lit l'agent de la machine Kagu, les cibles des
+  // sauvegardes et les services déployés.
+  if (path.startsWith("/api/first-steps")) {
+    return ["machines", "backups", "actions", "directory"];
+  }
   // Les demandes de verbe à confirmation ont leur sujet.
   if (path.startsWith("/api/verb-requests")) {
     return ["verb_requests"];

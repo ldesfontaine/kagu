@@ -170,6 +170,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/status/incidents/{id}", s.deleteIncident},
 		{"POST", "/api/status/incidents/{id}/updates", s.addIncidentUpdate},
 		{"GET", "/api/attention", s.listAttention},
+		{"GET", "/api/first-steps", s.listFirstSteps},
 		{"GET", "/api/alerts", s.listAlerts},
 		{"GET", "/api/alerts/channels", s.listChannels},
 		{"POST", "/api/alerts/channels", s.createChannel},

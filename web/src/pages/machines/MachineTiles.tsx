@@ -62,7 +62,7 @@ export function MachineTiles({
 // Une machine : son dessin, son type et son état en tête ; son nom et son
 // système ; la mémoire et le disque ; ses services et quand elle a parlé.
 // Celle qui ne répond pas demande l'opérateur : sa tuile prend deux colonnes.
-function MachineTile({ machine, current, services, now }: { machine: Machine; current: Current | undefined; services: number; now: number }) {
+export function MachineTile({ machine, current, services, now }: { machine: Machine; current: Current | undefined; services: number; now: number }) {
   const t = useT();
   const tone = machineTone(machine);
   return (

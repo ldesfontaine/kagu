@@ -14,6 +14,7 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { Choice } from "../components/Choice";
 import { CommandLine } from "../components/Copy";
 import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
+import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { Icon } from "../components/Icon";
@@ -40,6 +41,7 @@ import { useForm } from "../hooks/useForm";
 import { useViewMode } from "../hooks/useViewMode";
 import { useI18n, usePendingLine, type Translate } from "../i18n/context";
 import type { DeclaredService, Project } from "../api/directory";
+import type { FirstStepLine } from "../api/firstSteps";
 import { searchGroups, type SearchSources } from "../lib/search";
 import type { Step } from "../lib/steps";
 import type { WizardMode } from "../lib/wizard";
@@ -242,6 +244,10 @@ export function VisualSystem() {
                   </>
                 }
               />
+            </div>
+            <div className="grid-2 gap-16">
+              <Stat compact wrap icon="globe" label={t("module.probes")} value="12" foot={<Pill tone="warn" small>{t("overview.certificates_expiring", 2, 9)}</Pill>} />
+              <FirstSteps lines={sampleFirstSteps} />
             </div>
           </section>
 
@@ -815,6 +821,14 @@ function SampleRow({ name, image, tone, state }: { name: string; image: string; 
     </tr>
   );
 }
+
+// « Premiers pas » d'exemple : une ligne faite, trois à faire.
+const sampleFirstSteps: FirstStepLine[] = [
+  { step: "followed", done: true, screen: samplePath },
+  { step: "backup", done: false, screen: samplePath },
+  { step: "deploy", done: false, screen: samplePath },
+  { step: "totp", done: false, screen: samplePath },
+];
 
 // Les tuiles d'objet (avec ou sans tête, en attention, la tuile « Ajouter »),
 // les dessins et leurs quatre points, la bascule vers le tableau, et l'état vide compact.

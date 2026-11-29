@@ -5,6 +5,7 @@ import type { APITokensState } from "./apiTokens";
 import type { AlertResponse, AlertsResponse, ChannelsResponse, MutesResponse } from "./alerts";
 import type { AuditForwarding, AuditResponse } from "./audit";
 import type { AttentionGroup, AttentionLine, AttentionResponse } from "./attention";
+import type { FirstStepLine, FirstStepsResponse } from "./firstSteps";
 import type { BackupDestination, BackupForget, BackupKeyring, BackupMachine, BackupMachineRight, BackupOverview, BackupPath, BackupPlan, BackupPartResult, BackupProtection, BackupRetention, BackupSource, BackupSourcePart, BackupTarget, BackupVerify, Backups, ResticRun, RetentionFloor } from "./backups";
 import type { AuthState } from "./auth";
 import type { RefusalFix } from "./client";
@@ -1368,6 +1369,9 @@ const contract: Record<string, Shape<unknown>> = {
   "firewall_rules.golden.json": firewallRules,
   "firewalls.golden.json": firewalls,
   "firewalls_empty.golden.json": firewalls,
+  "first_steps.golden.json": shape<FirstStepsResponse>("FirstStepsResponse", {
+    steps: shape<FirstStepLine>("FirstStepLine", { step: value, done: value, screen: value }),
+  }),
   "history.golden.json": history,
   "history_hourly.golden.json": history,
   "job.golden.json": jobResponse,

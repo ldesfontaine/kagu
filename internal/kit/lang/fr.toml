@@ -83,8 +83,18 @@ kind_request_pending = "Demandes d'agent IA à confirmer"
 kind_machine_offline = "Machines qui ne répondent pas"
 kind_alert_open = "Alertes ouvertes"
 
+[home]
+first_steps = "Premiers pas"
+first_steps_hint = "Cette liste disparaît quand tout est coché."
+step_followed = "Cette machine est suivie"
+step_backup = "Envoyer les sauvegardes ailleurs"
+step_deploy = "Déployer un premier service"
+step_totp = "Protéger le compte par un code"
+step_open = "Y aller"
+running = "Ce qui tourne"
+running_add_text = "Un premier service : il paraîtra ici avec son projet."
+
 [overview]
-agent_rolled_back = "Agent revenu en arrière"
 online = "%d en ligne"
 see_all = "Tout voir"
 jobs_attention = "%d à traiter"
@@ -103,7 +113,6 @@ certificates_expired = "%d certificats expirés"
 subtitle = "Aucune machine pour l'instant."
 empty_title = "Aucune machine"
 empty_text = "Ajoutez une première machine pour voir ici son état, ses conteneurs et ses alertes."
-alerts_top = "%s · %s"
 alerts_unacknowledged = "%d non lues"
 alerts_acknowledged = "Toutes lues"
 

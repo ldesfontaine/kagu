@@ -125,6 +125,7 @@ PUT /api/status/incidents/{id}
 DELETE /api/status/incidents/{id}
 POST /api/status/incidents/{id}/updates
 GET /api/attention
+GET /api/first-steps
 GET /api/alerts
 GET /api/alerts/channels
 POST /api/alerts/channels
