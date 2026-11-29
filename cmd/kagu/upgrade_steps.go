@@ -17,6 +17,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/edge/agent"
 	"github.com/ldesfontaine/kagu/internal/edge/config"
+	"github.com/ldesfontaine/kagu/internal/edge/store"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
@@ -390,18 +391,17 @@ func (r *upgradeRun) stagedSize() uint64 {
 	return size
 }
 
-// checkSpace : deux fois la base (la copie, et ce que les migrations
-// écrivent), plus la version (posée, importée, puis son binaire), sous
+// checkSpace : deux fois la base avec son journal (la copie, et ce que les
+// migrations écrivent), plus deux fois la version (posée, puis importée), sous
 // state_dir, à côté de l'état et sous le binaire. La place comptée est celle
 // d'un compte qui n'est pas root : serve écrit sous le sien. Elle vue, la
 // version est posée et importée (placeVersion) : c'est la première écriture
 // de la montée.
 func (r *upgradeRun) checkSpace(ctx context.Context) (step.State, string, error) {
-	database, err := os.Lstat(filepath.Join(r.state.StateDir, brand.DatabaseFile))
+	needed, err := r.neededSpace()
 	if err != nil {
 		return "", "", err
 	}
-	needed := 2*uint64(database.Size()) + r.stagedSize() // #nosec G115 -- une taille de fichier, positive.
 	free := uint64(0)
 	for index, under := range []string{r.state.StateDir, r.paths.stagingDir, filepath.Dir(r.state.Binary)} {
 		available, err := r.system.FreeBytes(under)
@@ -409,27 +409,49 @@ func (r *upgradeRun) checkSpace(ctx context.Context) (step.State, string, error)
 			return "", "", err
 		}
 		if available < needed {
-			return "", "", &stepFailure{
-				reason: r.text.Format("upgrade.space_short", mebibytes(available), under, mebibytes(needed)),
-				todo:   r.text.Format("upgrade.space_todo", under),
-			}
+			return "", "", r.spaceShort(available, under, needed)
 		}
 		if index == 0 || available < free {
 			free = available
 		}
 	}
-	if err := r.placeVersion(ctx); err != nil {
+	if err := r.placeVersion(ctx, needed); err != nil {
 		return "", "", err
 	}
 	return step.StateDone, r.text.Format("upgrade.space_detail", mebibytes(free), mebibytes(needed)), nil
+}
+
+// neededSpace est la place que la montée demande : la base et ses -wal, -shm
+// deux fois, la version deux fois. root lit leur taille, jamais la base.
+func (r *upgradeRun) neededSpace() (uint64, error) {
+	var database uint64
+	for _, suffix := range append([]string{""}, store.DatabaseJournalSuffixes...) {
+		info, err := os.Lstat(filepath.Join(r.state.StateDir, brand.DatabaseFile+suffix))
+		if suffix != "" && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		database += uint64(info.Size()) // #nosec G115 -- une taille de fichier, positive.
+	}
+	return 2*database + 2*r.stagedSize(), nil
+}
+
+func (r *upgradeRun) spaceShort(available uint64, under string, needed uint64) error {
+	return &stepFailure{
+		reason: r.text.Format("upgrade.space_short", mebibytes(available), under, mebibytes(needed)),
+		todo:   r.text.Format("upgrade.space_todo", under),
+	}
 }
 
 // placeVersion pose la version vérifiée à côté de l'état, puis la fait
 // importer par serve quand elle ne vient pas de sa bibliothèque : importée,
 // elle est celle qu'il tend ensuite aux agents (R-B2-6), et l'état note si
 // l'import a retiré une clé (R-B2-10). Une pose ou un import raté ne laisse
-// rien de posé.
-func (r *upgradeRun) placeVersion(ctx context.Context) error {
+// rien de posé ; un import sans place se dit par la place qui reste sous
+// state_dir, pas par la version.
+func (r *upgradeRun) placeVersion(ctx context.Context, needed uint64) error {
 	err := r.stage()
 	if err == nil && !r.fromLibrary {
 		var imported importedRelease
@@ -443,6 +465,13 @@ func (r *upgradeRun) placeVersion(ctx context.Context) error {
 		return errors.Join(err, removeErr)
 	}
 	r.state.Staged = ""
+	if errors.Is(err, release.ErrNoSpace) {
+		available, freeErr := r.system.FreeBytes(r.state.StateDir)
+		if freeErr != nil {
+			return errors.Join(err, freeErr)
+		}
+		return r.spaceShort(available, r.state.StateDir, needed)
+	}
 	var refused *refusal
 	if errors.As(err, &refused) {
 		return &stepFailure{reason: refused.Error(), todo: r.text.Get("upgrade.verify_todo")}

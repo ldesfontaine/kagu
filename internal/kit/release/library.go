@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
@@ -35,6 +36,9 @@ var (
 	// ErrSignatureMissing : la version n'a pas de signature à côté de ses
 	// sommes ; rien ne dit qui l'a faite.
 	ErrSignatureMissing = refusal.Invalid("release.signature_missing", "release: the version has no signature")
+	// ErrNoSpace : le disque de l'état s'est rempli pendant l'import ; la même
+	// version passe une fois la place libérée.
+	ErrNoSpace = refusal.Conflict("release.no_space", "release: no space left to import the version")
 )
 
 const (
@@ -53,11 +57,13 @@ const (
 type Library struct {
 	root *os.Root
 	keys Keys
+	// writeFile est fsx.WriteAtomic ; les tests y simulent un disque plein.
+	writeFile func(root *os.Root, name string, data []byte, perm os.FileMode) error
 }
 
 // NewLibrary lit et écrit sous stateDir, la racine de l'état du serveur.
 func NewLibrary(stateDir *os.Root, keys Keys) *Library {
-	return &Library{root: stateDir, keys: keys}
+	return &Library{root: stateDir, keys: keys, writeFile: fsx.WriteAtomic}
 }
 
 // UpgradeLine est la ligne que root lance sur la machine du serveur pour
@@ -224,11 +230,29 @@ func (library *Library) refuseOtherSums(version Version, sums []byte) error {
 	return nil
 }
 
-// store écrit chaque fichier qui diffère de celui déjà là. Les sommes viennent
-// en dernier : une coupure laisse une version sans SHA256SUMS, que la
-// bibliothèque dit non importée, et que la reprise de l'import complète.
+// store range la version sous l'état. Un échec n'y laisse pas de dossier
+// qu'il a créé ; un disque plein se dit ErrNoSpace.
 func (library *Library) store(verified Verified) error {
 	dir := versionDir(verified.Version)
+	_, err := library.root.Lstat(dir)
+	created := errors.Is(err, fs.ErrNotExist)
+	err = library.writeVersion(dir, verified)
+	if err == nil {
+		return nil
+	}
+	if created {
+		err = errors.Join(err, library.root.RemoveAll(dir))
+	}
+	if errors.Is(err, syscall.ENOSPC) {
+		return fmt.Errorf("%w: %w", ErrNoSpace, err)
+	}
+	return err
+}
+
+// writeVersion écrit chaque fichier qui diffère de celui déjà là. Les sommes
+// viennent en dernier : une coupure laisse une version sans SHA256SUMS, que
+// la bibliothèque dit non importée, et que la reprise de l'import complète.
+func (library *Library) writeVersion(dir string, verified Verified) error {
 	if err := library.root.MkdirAll(dir, libraryDirMode); err != nil {
 		return fmt.Errorf("create release folder: %w", err)
 	}
@@ -248,7 +272,7 @@ func (library *Library) write(name string, content []byte) error {
 	if err == nil && bytes.Equal(existing, content) {
 		return nil
 	}
-	if err := fsx.WriteAtomic(library.root, name, content, libraryFileMode); err != nil {
+	if err := library.writeFile(library.root, name, content, libraryFileMode); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil

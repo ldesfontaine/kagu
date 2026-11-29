@@ -16,6 +16,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/kit/release"
 )
 
 const (
@@ -142,6 +143,9 @@ func importReleaseByServe(ctx context.Context, client *controlClient, text lang.
 	status, body, err := client.post(ctx, controlReleaseImportPath, request, controlTimeout)
 	if err != nil {
 		return importedRelease{}, err
+	}
+	if status != http.StatusOK && isRefusal(body, release.ErrNoSpace) {
+		return importedRelease{}, release.ErrNoSpace
 	}
 	if status != http.StatusOK {
 		return importedRelease{}, adminRun{client: client, text: text}.refusalOf(status, body)

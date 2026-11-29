@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 )
 
@@ -180,6 +182,47 @@ func TestImport_ACutImportIsCompletedByTheNext(t *testing.T) {
 	}
 	if _, err := library.Artifact(Version{0, 0, 2}, "arm64"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Le disque se remplit au second binaire : l'import se dit ErrNoSpace et ne
+// laisse pas le dossier de la version qu'il a créé (E05-09).
+func TestImport_ADiskFullImportSaysSoAndLeavesNoFolder(t *testing.T) {
+	fixture := newImportFixture(t, Version{0, 0, 2})
+	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
+	written := 0
+	library.writeFile = func(root *os.Root, name string, data []byte, perm os.FileMode) error {
+		if written == 1 {
+			return &os.PathError{Op: "write", Path: name, Err: syscall.ENOSPC}
+		}
+		written++
+		return fsx.WriteAtomic(root, name, data, perm)
+	}
+	_, _, err := library.Import(fixture.dir)
+	if !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("import on a full disk: %v", err)
+	}
+	if _, err := library.root.Lstat("releases/v0.0.2"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("version folder left: %v", err)
+	}
+}
+
+// Un import coupé d'avant reste à compléter : l'échec suivant ne l'efface
+// pas, ce n'est pas lui qui l'a créé.
+func TestImport_AFailedImportKeepsAFolderItDidNotCreate(t *testing.T) {
+	fixture := newImportFixture(t, Version{0, 0, 2})
+	library := NewLibrary(testkit.EmptyRoot(t), Keys{Current: fixture.publicKey})
+	if err := library.root.MkdirAll("releases/v0.0.2", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	library.writeFile = func(_ *os.Root, name string, _ []byte, _ os.FileMode) error {
+		return &os.PathError{Op: "write", Path: name, Err: syscall.ENOSPC}
+	}
+	if _, _, err := library.Import(fixture.dir); !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("import on a full disk: %v", err)
+	}
+	if _, err := library.root.Lstat("releases/v0.0.2"); err != nil {
+		t.Fatalf("folder of an earlier import removed: %v", err)
 	}
 }
 
