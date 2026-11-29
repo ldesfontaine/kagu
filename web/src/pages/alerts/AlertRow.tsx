@@ -49,7 +49,7 @@ export function AlertRow({
       )}
       <Dot tone={severityTones[alert.severity]} />
       <span className="txt">
-        <Link to={`/alertes/alerte/${alert.id}`}>
+        <Link className="alert-fact" to={`/alertes/alerte/${alert.id}`}>
           <b>{text.fact}</b>
         </Link>
         <span>{text.cause}</span>

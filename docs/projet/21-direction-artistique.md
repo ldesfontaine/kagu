@@ -23,7 +23,9 @@ Une valeur de style ne s'écrit que dans `web/src/styles/_tokens.scss`.
 refuse qu'il y en ait plus qu'au plafond de `tokens-baseline.json` ; le plafond
 ne peut que baisser. Le même test compte les sélecteurs de balise nue des
 feuilles de pages (`h3 {`, `.a li {`) contre `bare-tags-baseline.json` : une
-page compose des composants, elle ne restyle pas une balise.
+page compose des composants, elle ne restyle pas une balise. Elle règle ce
+qu'elle rend par une classe qu'elle pose, et un composant par la classe qu'il
+porte (`.input`, `.checkbox`, `.fold-head`, `.kv`) ou par une propriété.
 
 | Famille | Jetons | Règle |
 | --- | --- | --- |
@@ -184,7 +186,9 @@ binaire, comme aujourd'hui. Rien ne se charge depuis Internet.
   « Ouvrir » en fin de ligne. Les actions secondaires vont dans un menu
   « … » juste après le nom, toujours visible, discret. Avec `fit`, chaque
   colonne prend la largeur de son contenu et le nom prend le reste : le vide
-  ne s'étale plus entre les colonnes.
+  ne s'étale plus entre les colonnes. Avec `top`, les cellules se calent en
+  haut (une cellule porte une liste). Une ligne `row-section` coiffe un groupe
+  (une grappe, une machine) sur fond `--surface-2`.
 - **Carte d'objet** (`EntityCard` dans une `CardGrid`) : pour ce qui est peu
   nombreux et riche en état (machines, services déclarés, pages de statut).
   Icône, nom (14 px / 600), menu « … » à droite ; dessous le type et la

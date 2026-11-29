@@ -78,11 +78,11 @@
   align-self: stretch;
   justify-content: space-between;
   gap: var(--space-2);
+}
 
-  b {
-    font-size: var(--fs-card-title);
-    font-weight: 600;
-  }
+.firewall-zone-name {
+  font-size: var(--fs-card-title);
+  font-weight: 600;
 }
 
 .firewall-zone-counts {
@@ -113,7 +113,7 @@
     pointer-events: none;
   }
 
-  input {
+  .input {
     padding-left: calc(var(--space-8) + var(--space-1));
   }
 }
@@ -132,18 +132,18 @@
   &:last-child {
     border-bottom: 0;
   }
+}
 
-  > summary {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-5);
-    list-style: none;
-    cursor: pointer;
+.firewall-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  list-style: none;
+  cursor: pointer;
 
-    &::-webkit-details-marker {
-      display: none;
-    }
+  &::-webkit-details-marker {
+    display: none;
   }
 }
 
@@ -154,7 +154,7 @@
 }
 
 // Une règle désactivée reste lisible mais s'efface.
-.firewall-off td {
+.firewall-off {
   opacity: 0.6;
 }
 
@@ -190,18 +190,18 @@
   border-bottom: 1px solid var(--line);
   list-style: none;
   color: var(--ink-2);
+}
 
-  li {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
+.firewall-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 
-  i {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
+.firewall-legend-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 
 .firewall-legend-allow {
@@ -271,24 +271,24 @@
   font-size: var(--fs-secondary);
   overflow-wrap: anywhere;
 
-  small {
-    color: var(--muted);
-    font-size: var(--fs-label);
-  }
-
   &-deny {
     border-left-color: var(--danger);
     background: var(--danger-wash);
   }
 }
 
+.firewall-line-why {
+  color: var(--muted);
+  font-size: var(--fs-label);
+}
+
 .firewall-notes {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--line);
+}
 
-  p {
-    margin: 0 0 var(--space-2);
-  }
+.firewall-note {
+  margin: 0 0 var(--space-2);
 }
 
 @media (max-width: bp.$laptop) {

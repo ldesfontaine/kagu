@@ -63,6 +63,17 @@
   }
 }
 
+.kv-packed {
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: var(--space-2);
+
+  > :last-child {
+    text-align: left;
+    word-break: break-all;
+  }
+}
+
 .stat {
   gap: var(--space-3);
 

@@ -33,13 +33,14 @@ export function GuestSelector({ id, guests, selector, onChange }: { id: string; 
             {listed.map((guest) => (
               <Checkbox
                 key={guest.vmid}
+                className="guest-check"
                 label={t("backup.plan_selector_guest", `${guest.vmid} ${guest.name}`, kindLabel(t, guest.kind))}
                 checked={selectorIds(selector).includes(guest.vmid)}
                 onChange={(checked) => onChange(toggleSelectorId(selector, guest.vmid, checked))}
               />
             ))}
             {unknown.map((vmid) => (
-              <Checkbox key={vmid} label={String(vmid)} checked onChange={(checked) => onChange(toggleSelectorId(selector, vmid, checked))} />
+              <Checkbox key={vmid} className="guest-check" label={String(vmid)} checked onChange={(checked) => onChange(toggleSelectorId(selector, vmid, checked))} />
             ))}
           </Checks>
           {selector === "" && <p className="secondary">{t("backup.plan_selector_none_checked")}</p>}

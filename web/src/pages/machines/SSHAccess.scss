@@ -1,15 +1,8 @@
 // L'accès SSH : la colonne des clés reste lisible, les machines et leurs
 // comptes passent à la ligne.
 
-.ssh-access {
-  .table td {
-    vertical-align: top;
-  }
-
-  .table th:first-child,
-  .table td:first-child {
-    min-width: 220px;
-  }
+.ssh-access-lead {
+  min-width: 220px;
 }
 
 .ssh-access-key {
@@ -31,8 +24,7 @@
   gap: var(--space-2);
 }
 
-.ssh-access-machine td {
-  background: var(--surface-2);
+.ssh-access-machine {
   font-weight: 500;
 }
 

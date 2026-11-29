@@ -292,10 +292,10 @@ export function Overview() {
                 <div className="card machine-card" key={machine.id}>
                   <div className="machine-card-head">
                     <span className="machine-card-title">
-                      <Link className="card-t machine-card-link" to={`/machines/${machine.id}`}>
+                      <Link className="card-t machine-card-link machine-card-clip" to={`/machines/${machine.id}`}>
                         {machine.name}
                       </Link>
-                      <span className="mono muted" title={machine.address !== "" ? machine.address : machine.os}>
+                      <span className="mono muted machine-card-clip" title={machine.address !== "" ? machine.address : machine.os}>
                         {machine.address !== "" ? machine.address : machine.os}
                       </span>
                     </span>
@@ -311,8 +311,8 @@ export function Overview() {
                   <MachineKind machine={machine} />
                   <MachineMeters current={currentOf(machine.id)} />
                   <div className="machine-card-foot secondary">
-                    <span>{machine.os}</span>
-                    <span>{machineSeen(t, machine, now)}</span>
+                    <span className="machine-card-clip">{machine.os}</span>
+                    <span className="machine-card-clip machine-card-seen">{machineSeen(t, machine, now)}</span>
                   </div>
                 </div>
               ))}

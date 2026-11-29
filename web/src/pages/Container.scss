@@ -32,7 +32,7 @@
 
   // En bloc, le libellé n'hérite pas de l'interligne du texte autour : le
   // pli fermé garde la même marge en haut et en bas.
-  .fold > summary {
+  .fold-head {
     display: flex;
     width: fit-content;
   }
