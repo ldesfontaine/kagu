@@ -6126,7 +6126,8 @@ compte en place, l'activation exige ce compte et répond `409
 auth.already_enabled`. **Garde-fou
 du mode `forward`** : l'activation est refusée (`422
 auth.forward_header_missing`) si la requête qui active ne porte pas déjà
-l'en-tête, non vide, depuis un pair de confiance, et le secret s'il est
+l'en-tête, non vide et présent une seule fois (la même lecture que
+chaque requête, R-A2-17), depuis un pair de confiance, et le secret s'il est
 configuré ; on ne peut donc pas s'enfermer dehors depuis l'interface. Elle
 l'est aussi (`422 auth.forward_secret_required`) tant que le secret manque
 et que la boucle locale est de confiance, et (`422
