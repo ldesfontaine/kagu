@@ -47,9 +47,12 @@ type releaseImportRequest struct {
 	Folder string `json:"folder"`
 }
 
+// RetiredKey : l'import vient de retirer la clé courante (NoteRetirement) ;
+// upgrade en tire le plancher de la version qu'il installe (R-B2-11).
 type releaseImportResponse struct {
-	Version  string   `json:"version"`
-	Binaries []string `json:"binaries"`
+	Version    string   `json:"version"`
+	Binaries   []string `json:"binaries"`
+	RetiredKey bool     `json:"retired_key"`
 }
 
 // importRelease vérifie la version avec les clés de ce binaire, jamais sur
@@ -63,9 +66,9 @@ func (s *Server) importRelease(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, r, release.ErrNoTrustedKey, nil)
 		return
 	}
-	signed, err := s.releases.Import(request.Folder)
+	signed, retiredKey, err := s.releases.Import(request.Folder)
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseImportResponse{Version: signed.Version.String(), Binaries: signed.BinaryNames()})
+	s.writeAPI(w, http.StatusOK, releaseImportResponse{Version: signed.Version.String(), Binaries: signed.BinaryNames(), RetiredKey: retiredKey})
 }

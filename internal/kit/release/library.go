@@ -79,35 +79,37 @@ func versionDir(version Version) string {
 // (SHA256SUMS, sa signature et chaque binaire listé), après avoir tout
 // vérifié (ReadVerified). Rien n'est écrit d'une version qui ne passe pas.
 // Signée par la clé de secours, elle retire la courante avant d'être rangée :
-// sans la note, rien n'est rangé (R-B2-10). Importer deux fois la même version ne change rien ; la même version avec
-// d'autres sommes est refusée.
-func (library *Library) Import(dir string) (Release, error) {
+// sans la note, rien n'est rangé (R-B2-10) ; retiredKey est ce que rend
+// NoteRetirement. Importer deux fois la même version ne change rien ; la même
+// version avec d'autres sommes est refusée.
+func (library *Library) Import(dir string) (signed Release, retiredKey bool, err error) {
 	if !filepath.IsAbs(dir) {
-		return Release{}, ErrFolderNotAbsolute
+		return Release{}, false, ErrFolderNotAbsolute
 	}
 	source, err := os.OpenRoot(dir)
 	if err != nil {
-		return Release{}, unreadable(fmt.Errorf("open release folder: %w", err))
+		return Release{}, false, unreadable(fmt.Errorf("open release folder: %w", err))
 	}
 	defer source.Close()
 	keys, err := library.trustedKeys()
 	if err != nil {
-		return Release{}, err
+		return Release{}, false, err
 	}
 	verified, err := ReadVerified(RootOpener(source), keys)
 	if err != nil {
-		return Release{}, unreadable(err)
+		return Release{}, false, unreadable(err)
 	}
 	if err := library.refuseOtherSums(verified.Version, verified.SumsFile); err != nil {
-		return Release{}, err
+		return Release{}, false, err
 	}
-	if _, err := NoteRetirement(library.root, verified.Release, keys); err != nil {
-		return Release{}, err
+	retiredKey, err = NoteRetirement(library.root, verified.Release, keys)
+	if err != nil {
+		return Release{}, false, err
 	}
 	if err := library.store(verified); err != nil {
-		return Release{}, err
+		return Release{}, false, err
 	}
-	return verified.Release, nil
+	return verified.Release, retiredKey, nil
 }
 
 // Opener ouvre un fichier d'une version par son nom : dans un dossier, ou à

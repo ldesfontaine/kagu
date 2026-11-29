@@ -124,28 +124,33 @@ func (c *controlClient) explainDial(err error) error {
 	return fmt.Errorf("talk to the server through %s: %w", c.socket, err)
 }
 
+// importedRelease est ce que serve rend d'un import : la version, et si
+// l'import vient de retirer la clé courante (R-B2-10).
+type importedRelease struct {
+	Version    string `json:"version"`
+	RetiredKey bool   `json:"retired_key"`
+}
+
 // importReleaseByServe fait importer par serve, sous son compte et avec les
-// clés de son binaire, la version du dossier folder, un chemin absolu ; rend
-// la version importée. setup et upgrade l'appellent ; un refus de serve se
-// dit dans la langue de la commande (adminRun.refusalOf), en *refusal.
-func importReleaseByServe(ctx context.Context, client *controlClient, text lang.Catalog, folder string) (string, error) {
+// clés de son binaire, la version du dossier folder, un chemin absolu.
+// setup et upgrade l'appellent ; un refus de serve se dit dans la langue de
+// la commande (adminRun.refusalOf), en *refusal.
+func importReleaseByServe(ctx context.Context, client *controlClient, text lang.Catalog, folder string) (importedRelease, error) {
 	request := struct {
 		Folder string `json:"folder"`
 	}{Folder: folder}
 	status, body, err := client.post(ctx, controlReleaseImportPath, request, controlTimeout)
 	if err != nil {
-		return "", err
+		return importedRelease{}, err
 	}
 	if status != http.StatusOK {
-		return "", adminRun{client: client, text: text}.refusalOf(status, body)
+		return importedRelease{}, adminRun{client: client, text: text}.refusalOf(status, body)
 	}
-	var imported struct {
-		Version string `json:"version"`
-	}
+	var imported importedRelease
 	if err := json.Unmarshal(body, &imported); err != nil || imported.Version == "" {
-		return "", fmt.Errorf("read the imported release: %w", err)
+		return importedRelease{}, fmt.Errorf("read the imported release: %w", err)
 	}
-	return imported.Version, nil
+	return imported, nil
 }
 
 // serverRefusal traduit un refus du serveur en une phrase. Le corps d'une

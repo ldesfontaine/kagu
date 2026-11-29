@@ -182,7 +182,7 @@ func importRelease(args []string, configPath string, out io.Writer, trusted func
 	if err != nil {
 		return err
 	}
-	signed, err := release.NewLibrary(stateDir, keys).Import(folder)
+	signed, _, err := release.NewLibrary(stateDir, keys).Import(folder)
 	if err != nil {
 		return refuseImport(err, args[0])
 	}

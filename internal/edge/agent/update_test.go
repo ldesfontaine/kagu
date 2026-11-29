@@ -630,7 +630,7 @@ func TestRun_UpdatesItselfAndTheServerSeesItComeBack(t *testing.T) {
 	library := release.NewLibrary(serverState, release.Keys{Current: public})
 	b.actions.SetReleases(library, "v0.0.2")
 	script := "#!/bin/sh\necho 'kagu v0.0.2 (test)'\n"
-	if _, err := library.Import(releasetest.Write(t, private, "v0.0.2", map[string][]byte{release.BinaryName(runtime.GOARCH): []byte(script)})); err != nil {
+	if _, _, err := library.Import(releasetest.Write(t, private, "v0.0.2", map[string][]byte{release.BinaryName(runtime.GOARCH): []byte(script)})); err != nil {
 		t.Fatal(err)
 	}
 

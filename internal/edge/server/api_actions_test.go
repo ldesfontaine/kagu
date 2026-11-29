@@ -243,7 +243,7 @@ func (ts *testServer) publishRelease(t *testing.T, serverVersion string) func(ve
 	return func(version string) {
 		t.Helper()
 		dir := releasetest.Write(t, private, version, releasetest.Binaries(version, "amd64", "arm64"))
-		if _, err := library.Import(dir); err != nil {
+		if _, _, err := library.Import(dir); err != nil {
 			t.Fatal(err)
 		}
 	}

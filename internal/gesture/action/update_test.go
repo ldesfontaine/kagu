@@ -115,7 +115,7 @@ func enrollWithArch(t *testing.T, machines *machine.Service, arch string) machin
 // l'opérateur fait avec `release import`.
 func (b *updateBench) publish(t *testing.T, version string, binaries map[string][]byte) {
 	t.Helper()
-	if _, err := b.library.Import(releasetest.Write(t, b.private, version, binaries)); err != nil {
+	if _, _, err := b.library.Import(releasetest.Write(t, b.private, version, binaries)); err != nil {
 		t.Fatal(err)
 	}
 }
