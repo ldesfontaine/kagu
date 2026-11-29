@@ -1,7 +1,5 @@
 package shape
 
-import "github.com/ldesfontaine/kagu/internal/kit/registry"
-
 // Les catégories qu'une image connue donne à son service ; directory.Category
 // les reprend.
 const (
@@ -62,13 +60,14 @@ var knownImages = map[string]ImageFacts{
 	"uptime-kuma": {Category: CategoryMonitoring}, "netdata": {Category: CategoryMonitoring},
 }
 
-// FactsOfImage rend ce que la table dit d'une image lue par registry.Parse :
-// le dépôt entier d'abord (« goauthentik/server »), puis son nom court ;
-// faux si l'image est inconnue.
-func FactsOfImage(reference registry.Reference) (ImageFacts, bool) {
-	if facts, known := knownImages[reference.Repository]; known {
+// FactsOfImage rend ce que la table dit d'une image lue par registry.Parse,
+// dont l'appelant passe le dépôt et le nom court (Reference.ShortName) : le
+// dépôt entier d'abord (« goauthentik/server »), puis le nom court ; faux si
+// l'image est inconnue.
+func FactsOfImage(repository, shortName string) (ImageFacts, bool) {
+	if facts, known := knownImages[repository]; known {
 		return facts, true
 	}
-	facts, known := knownImages[reference.ShortName()]
+	facts, known := knownImages[shortName]
 	return facts, known
 }

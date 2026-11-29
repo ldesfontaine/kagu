@@ -33,7 +33,7 @@ func CategoryOfImage(image string) (Category, bool) {
 	if err != nil {
 		return "", false
 	}
-	facts, known := shape.FactsOfImage(reference)
+	facts, known := shape.FactsOfImage(reference.Repository, reference.ShortName())
 	return Category(facts.Category), known
 }
 

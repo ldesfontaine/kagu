@@ -3,44 +3,35 @@ package shape
 import (
 	"slices"
 	"testing"
-
-	"github.com/ldesfontaine/kagu/internal/kit/registry"
 )
 
-func mustParse(t *testing.T, image string) registry.Reference {
-	t.Helper()
-	reference, err := registry.Parse(image)
-	if err != nil {
-		t.Fatalf("Parse(%q) : %v", image, err)
-	}
-	return reference
-}
-
 // R-SAUV-6 : l'export des bases que la sauvegarde prend vient de la table
-// unique ; redis est une base sans rien à exporter, voulu.
+// unique ; redis est une base sans rien à exporter, voulu. Dépôt et nom
+// court tels que registry.Parse les rend.
 func TestR_SAUV_6_TheExportedEngineComesFromTheOneImageTable(t *testing.T) {
 	cases := []struct {
 		repository string
+		shortName  string
 		category   string
 		engine     string
 	}{
-		{"postgres", CategoryDatabase, EnginePostgres},
-		{"postgresql", CategoryDatabase, EnginePostgres},
-		{"postgis/postgis", CategoryDatabase, EnginePostgres},
-		{"timescale/timescaledb", CategoryDatabase, EnginePostgres},
-		{"pgvector/pgvector", CategoryDatabase, EnginePostgres},
-		{"mariadb", CategoryDatabase, EngineMariaDB},
-		{"mysql", CategoryDatabase, EngineMySQL},
-		{"mongo", CategoryDatabase, EngineMongo},
-		{"mongodb", CategoryDatabase, EngineMongo},
-		{"redis", CategoryDatabase, ""},
-		{"valkey/valkey", CategoryDatabase, ""},
-		{"elasticsearch", CategoryDatabase, ""},
-		{"goauthentik/server", CategorySSO, ""},
-		{"traefik", CategoryWeb, ""},
+		{"library/postgres", "postgres", CategoryDatabase, EnginePostgres},
+		{"library/postgresql", "postgresql", CategoryDatabase, EnginePostgres},
+		{"postgis/postgis", "postgis", CategoryDatabase, EnginePostgres},
+		{"timescale/timescaledb", "timescaledb", CategoryDatabase, EnginePostgres},
+		{"pgvector/pgvector", "pgvector", CategoryDatabase, EnginePostgres},
+		{"library/mariadb", "mariadb", CategoryDatabase, EngineMariaDB},
+		{"library/mysql", "mysql", CategoryDatabase, EngineMySQL},
+		{"library/mongo", "mongo", CategoryDatabase, EngineMongo},
+		{"library/mongodb", "mongodb", CategoryDatabase, EngineMongo},
+		{"library/redis", "redis", CategoryDatabase, ""},
+		{"valkey/valkey", "valkey", CategoryDatabase, ""},
+		{"library/elasticsearch", "elasticsearch", CategoryDatabase, ""},
+		{"goauthentik/server", "server", CategorySSO, ""},
+		{"library/traefik", "traefik", CategoryWeb, ""},
 	}
 	for _, c := range cases {
-		facts, known := FactsOfImage(mustParse(t, c.repository))
+		facts, known := FactsOfImage(c.repository, c.shortName)
 		if !known || facts.Category != c.category || facts.Engine != c.engine {
 			t.Errorf("FactsOfImage(%q) = %+v, %v ; attendu {%s %s}, vrai", c.repository, facts, known, c.category, c.engine)
 		}
@@ -48,9 +39,13 @@ func TestR_SAUV_6_TheExportedEngineComesFromTheOneImageTable(t *testing.T) {
 }
 
 func TestFactsOfImage_RefusesAnUnknownOrLookalikeName(t *testing.T) {
-	for _, repository := range []string{"my-postgres-ui", "postgres-exporter", "server", "ghcr.io/acme/server"} {
-		if facts, known := FactsOfImage(mustParse(t, repository)); known {
-			t.Errorf("FactsOfImage(%q) = %+v ; attendu inconnu", repository, facts)
+	// Dépôt et nom court tels que registry.Parse les rend.
+	for repository, shortName := range map[string]string{
+		"library/my-postgres-ui": "my-postgres-ui", "prometheuscommunity/postgres-exporter": "postgres-exporter",
+		"library/server": "server", "acme/server": "server",
+	} {
+		if facts, known := FactsOfImage(repository, shortName); known {
+			t.Errorf("FactsOfImage(%q, %q) = %+v ; attendu inconnu", repository, shortName, facts)
 		}
 	}
 }

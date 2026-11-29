@@ -57,7 +57,7 @@ func DatabaseEngine(image string) string {
 	if err != nil {
 		return ""
 	}
-	facts, _ := shape.FactsOfImage(reference)
+	facts, _ := shape.FactsOfImage(reference.Repository, reference.ShortName())
 	return facts.Engine
 }
 
