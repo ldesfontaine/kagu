@@ -58,7 +58,7 @@ function ProjectView({ project }: { project: Project }) {
           onChange={(name) => setParams({ environnement: name }, { replace: true })}
         />
       )}
-      {environment !== undefined && <EnvironmentServices environment={environment} />}
+      {environment !== undefined && <EnvironmentServices environment={environment} named={showsEnvironments(project)} />}
       {gestures.dialog}
     </>
   );
@@ -70,8 +70,9 @@ function chosenEnvironment(project: Project, name: string): Environment | undefi
 }
 
 // Une tuile par service : sa machine dans le pied à partir de la deuxième
-// machine (R-OBJ-10), jamais une tuile groupée (R-C1-5).
-function EnvironmentServices({ environment }: { environment: Environment }) {
+// machine (R-OBJ-10), jamais une tuile groupée (R-C1-5). Vide, il ne dit
+// « environnement » que si le projet en nomme plusieurs.
+function EnvironmentServices({ environment, named }: { environment: Environment; named: boolean }) {
   const t = useT();
   const showMachine = useShowsMachine();
   const services = useFilteredServices({ machineID: "", projectID: "", environmentID: environment.id, unplaced: false });
@@ -80,7 +81,7 @@ function EnvironmentServices({ environment }: { environment: Environment }) {
   }
   const list = services.data?.services ?? [];
   if (services.data !== null && list.length === 0) {
-    return <Empty icon="box" text={t("project.environment_empty")} />;
+    return <Empty icon="box" text={t(named ? "project.environment_empty" : "project.services_empty")} />;
   }
   return (
     <TileGrid>
