@@ -29,6 +29,7 @@ function nextcloud(): DeclaredService {
     nature: "application",
     category: "",
     category_deduced: "application",
+    category_shown: "application",
     origin: "compose",
     compose_project: "nextcloud",
     public_url: "https://cloud.exemple.fr",

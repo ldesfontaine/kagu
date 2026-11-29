@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/edge/server/sse"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -43,6 +44,9 @@ type containerJSON struct {
 	ContainerID string `json:"container_id"`
 	Image       string `json:"image"`
 	ImageID     string `json:"image_id"`
+	// L'image est celle d'une base de données (directory.ImageIsDatabase) :
+	// l'icône du conteneur le lit.
+	ImageIsDatabase bool `json:"image_is_database"`
 	// Ce que Compose dit du service, de quoi lire la commande fabriquée.
 	ComposeService string `json:"compose_service"`
 	ComposeDir     string `json:"compose_dir"`
@@ -487,7 +491,8 @@ func containerToJSON(item container.Container, host machineView, current contain
 	converted := containerJSON{
 		ID: item.ID, MachineID: item.MachineID, MachineName: host.name, Kind: string(item.Kind),
 		Name: item.Name, Group: item.Group, ContainerID: item.ContainerID, Image: item.Image, ImageID: item.ImageID,
-		ComposeService: item.ComposeService, ComposeDir: item.ComposeDir, ComposeFile: item.ComposeFile,
+		ImageIsDatabase: directory.ImageIsDatabase(item.Image),
+		ComposeService:  item.ComposeService, ComposeDir: item.ComposeDir, ComposeFile: item.ComposeFile,
 		UpdatePolicy: string(item.UpdatePolicy), DeclaredServiceID: item.DeclaredServiceID, ImageCheck: imageCheckToJSON(item, checks),
 		State: string(item.State), Observed: host.observed, MachineLastSeenAt: httpx.TimeOrNil(host.lastSeenAt),
 		ExitCode: item.ExitCode, OOMKilled: item.OOMKilled, Killed: item.Killed, StopRequested: item.StopRequested, Health: string(item.Health), RestartCount: item.RestartCount,

@@ -23,7 +23,7 @@ import { Select } from "../components/Select";
 import { Card, CardBody, CardHeader, Empty, KeyValue } from "../components/Card";
 import { DeployCard } from "../components/DeployCard";
 import { ImageName } from "../components/ImageName";
-import { CategoryPill, shownCategory } from "../components/CategoryPill";
+import { CategoryPill } from "../components/CategoryPill";
 import { DeletePlanDialog } from "../components/DeletePlanDialog";
 import { Loaded } from "../components/Loaded";
 import { GapPill } from "../components/GapPill";
@@ -90,7 +90,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
               label={t("directory.field_category")}
               value={
                 <>
-                  {t(`directory.category_${shownCategory(service)}`)}
+                  {t(`directory.category_${service.category_shown}`)}
                   {service.category === "" && <span className="muted"> · {t("directory.category_deduced_note")}</span>}
                 </>
               }

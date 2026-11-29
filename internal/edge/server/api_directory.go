@@ -22,9 +22,11 @@ type declaredServiceJSON struct {
 	Title       string `json:"title"`
 	Nature      string `json:"nature"`
 	// category : la correction de l'opérateur, vide si elle se déduit ;
-	// category_deduced : ce que l'image en dit, toujours posée.
+	// category_deduced : ce que l'image en dit, toujours posée ;
+	// category_shown : celle que l'écran affiche (ShownCategory).
 	Category        string     `json:"category"`
 	CategoryDeduced string     `json:"category_deduced"`
+	CategoryShown   string     `json:"category_shown"`
 	Origin          string     `json:"origin"`
 	ComposeProject  string     `json:"compose_project"`
 	PublicURL       string     `json:"public_url"`
@@ -181,6 +183,7 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 		Nature:          string(found.Nature),
 		Category:        string(found.Category),
 		CategoryDeduced: string(found.DeducedCategory()),
+		CategoryShown:   string(found.ShownCategory()),
 		Origin:          string(found.Origin),
 		ComposeProject:  found.ComposeProject,
 		PublicURL:       found.PublicURL,

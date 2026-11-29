@@ -3680,14 +3680,23 @@ le rapprochement des deux est dit dans la section suivante.
   machines : la liste les regroupe (« Un service par service Compose »).
 - **Son type** (`category` : `web`, `sso`, `database`, `security`,
   `monitoring`, `application`) dit ce que le service est. Vide en base, il se
-  déduit de l'image de la première unité par un petit catalogue
-  (`directory/category.go`, le dernier segment du dépôt : `traefik`, `nginx`,
-  `authelia`, `postgres`, `crowdsec`…) ; l'opérateur le corrige en le posant.
-  `application` ne vient que si l'image est inconnue. L'API rend `category` (la
-  correction, vide si elle se déduit) et `category_deduced` ; `ShownCategory`
-  est la valeur que l'écran affiche. Il est distinct de la nature
-  (`application` ou `infra`), qui seule autorise à fournir `sso`, `proxy`…
+  déduit de l'image de la première unité par la table des images (plus bas) ;
+  l'opérateur le corrige en le posant. `application` ne vient que si l'image
+  est inconnue. L'API rend `category` (la correction, vide si elle se déduit),
+  `category_deduced` et `category_shown` (`ShownCategory`), la seule que
+  l'écran affiche. Il est distinct de la nature (`application` ou `infra`),
+  qui seule autorise à fournir `sso`, `proxy`…
   Coût : deux mots proches ; la nature décide d'un droit, le type d'un libellé.
+- **La table des images** (`internal/kit/shape/image.go`, le dernier segment
+  du dépôt : `traefik`, `authelia`, `postgres`, `crowdsec`…) est la seule
+  réponse à « cette image est-elle une base ? ». Chaque image connue y porte
+  sa catégorie et le moteur que la sauvegarde exporte (`DatabaseEngine`) :
+  `postgres`, `postgresql`, `postgis`, `timescaledb`, `pgvector` → `postgres` ;
+  `mariadb` ; `mysql` ; `mongo`, `mongodb` → `mongo`. `redis`, `valkey`,
+  `memcached`, `influxdb`, `clickhouse-server`, `elasticsearch`, `opensearch`
+  sont des bases sans export : leurs données partent avec les volumes. Un
+  conteneur rend `image_is_database`, que son icône lit. Coût : une image
+  absente de la table n'est ni catégorisée ni exportée.
 - **Ses unités** (une à 32) sont ce qui tourne : un service Compose, un
   conteneur ou un binaire. Le genre de l'unité se déduit de l'origine du
   service (`container` pour Compose comme pour un conteneur seul, `binary`

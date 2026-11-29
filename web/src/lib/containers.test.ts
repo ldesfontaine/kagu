@@ -113,13 +113,13 @@ test("containersByService groupe les conteneurs sous leur service déclaré, dan
   expect(grouped.get("svc_b")?.map((candidate) => candidate.id)).toEqual(["c3"]);
 });
 
-test("imageBase et containerIcon lisent le nom de l'image", () => {
+test("imageBase lit le nom de l'image, containerIcon le champ rendu", () => {
   expect(imageBase("nextcloud:29.0.4")).toBe("nextcloud");
   expect(imageBase("ghcr.io/lib/postgres:16.4")).toBe("postgres");
   expect(imageBase("redis@sha256:abc")).toBe("redis");
   expect(imageBase("localhost:5000/app")).toBe("app");
-  expect(containerIcon({ image: "postgres:16" })).toBe("database");
-  expect(containerIcon({ image: "nginx:alpine" })).toBe("box");
+  expect(containerIcon({ image_is_database: true })).toBe("database");
+  expect(containerIcon({ image_is_database: false })).toBe("box");
 });
 
 test("nodeSubtitle et formatBinding écrivent les ports avec leur interface", () => {

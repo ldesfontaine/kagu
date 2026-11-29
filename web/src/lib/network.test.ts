@@ -17,6 +17,7 @@ function container(id: string, name: string, extra: Partial<Container> = {}): Co
     container_id: id,
     image: "alpine:3.20",
     image_id: "",
+    image_is_database: false,
     compose_service: "",
     compose_dir: "",
     compose_file: "",
