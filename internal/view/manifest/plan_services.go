@@ -7,60 +7,199 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 )
 
+// serviceRef écrit « machine/nom » : la référence d'un non rangé, et le nom
+// par lequel une entrée de version 1 retrouve son service.
 func serviceRef(machine, name string) string {
-	return machine + "/" + name
+	return serviceName{machine: machine, name: name}.key()
+}
+
+// fileService est une entrée de service et la place où le fichier la range :
+// celle de son environnement en version 2 ; vide à la racine, où le service
+// est non rangé, ou rangé par ses projets en version 1.
+type fileService struct {
+	Service
+	place place
+}
+
+// fileServices met à plat les services du fichier, dans l'ordre où il les
+// écrit : ceux des environnements, puis ceux de la racine.
+func fileServices(file File) []fileService {
+	var services []fileService
+	for _, project := range file.Projects {
+		for _, environment := range project.Environments {
+			for _, service := range environment.Services {
+				services = append(services, fileService{Service: service, place: place{project: project.Name, environment: environment.Name}})
+			}
+		}
+	}
+	for _, service := range file.Services {
+		services = append(services, fileService{Service: service})
+	}
+	return services
+}
+
+// sameMachineName est un porteur du nom d'un service sur sa machine : rangé
+// ou non, et s'il s'écrit.
+type sameMachineName struct {
+	holder keyHolder
+	placed bool
+	writes bool
 }
 
 func (b *builder) planServices() {
-	entries := make([]entryRef, 0, len(b.file.Services))
-	for _, entry := range b.file.Services {
-		entries = append(entries, entryRef{id: entry.ID, name: serviceRef(entry.Machine, entry.Name), line: entry.Line})
+	entries := fileServices(b.file)
+	refs := make([]entryRef, 0, len(entries))
+	for _, entry := range entries {
+		refs = append(refs, entryRef{id: entry.ID, name: b.entryName(entry), line: entry.Line})
 	}
 	objects := make([]objectRef, 0, len(b.current.Services))
 	for _, service := range b.current.Services {
-		ref := serviceRef(service.MachineName, service.Name)
-		objects = append(objects, objectRef{id: service.ID, name: ref})
-		b.names.services[service.ID] = ref
+		objects = append(objects, objectRef{id: service.ID, name: b.objectName(service)})
 	}
-	matched := b.match(entries, objects, true)
-
-	// L'état visé d'abord : les sondes citent les services par leur nom d'après.
-	for index, entry := range b.file.Services {
-		found := matched.existing[index]
-		if found == refusedEntry {
-			continue
-		}
-		ref := serviceRef(entry.Machine, entry.Name)
-		id := pendingPrefix + ref
-		if found != createEntry {
-			id = b.current.Services[found].ID
-		}
-		if _, taken := b.serviceTargets[ref]; !taken {
-			b.serviceTargets[ref] = id
-		}
-		b.names.services[id] = ref
-	}
-	for index, service := range b.current.Services {
-		if matched.claimed[index] || b.prune {
-			continue
-		}
-		ref := serviceRef(service.MachineName, service.Name)
-		if _, taken := b.serviceTargets[ref]; !taken {
-			b.serviceTargets[ref] = service.ID
-		}
-	}
+	b.nameServices(b.current.Services)
+	matched := b.match(refs, objects, true)
+	environments := b.targetServicesOf(entries, matched)
 
 	holders := keyHolders{}
-	for index, entry := range b.file.Services {
+	b.machineNames = map[string][]sameMachineName{}
+	for index, entry := range entries {
 		found := matched.existing[index]
 		if found == refusedEntry {
 			continue
 		}
-		b.planService(entry, found, holders)
+		b.planService(entry, found, environments[index], holders)
 	}
 	b.keepOrPruneServices(matched, holders)
 	holders.report(b, serviceKeyError)
+	b.refuseUnplacedBesidePlaced()
 	b.serviceSteps = b.orderKeyed(b.serviceUpdates, b.serviceCreates, b.prunedServiceKeys)
+}
+
+// targetServicesOf pose l'état visé avant de juger les entrées : les sondes
+// citent les services par leur place d'après. Il rend l'environnement de
+// chaque entrée, et marque refusée celle qui n'en a pas.
+func (b *builder) targetServicesOf(entries []fileService, matched matching) []string {
+	environments := make([]string, len(entries))
+	for index, entry := range entries {
+		found := matched.existing[index]
+		if found == refusedEntry {
+			continue
+		}
+		environmentID, placed := b.environmentOf(entry, found)
+		if !placed {
+			matched.existing[index] = refusedEntry
+			continue
+		}
+		environments[index] = environmentID
+		name := b.targetName(entry, environmentID)
+		id := pendingPrefix + name.key()
+		if found != createEntry {
+			id = b.current.Services[found].ID
+		}
+		b.addTarget(name, id)
+	}
+	for index, service := range b.current.Services {
+		if !matched.claimed[index] && !b.prune {
+			b.addTarget(b.currentName(service), service.ID)
+		}
+	}
+	for index, text := range referenceTexts(b.targetServices) {
+		b.names.services[b.serviceTargets[b.targetServices[index].key()]] = text
+	}
+	return environments
+}
+
+// entryName est le nom par lequel une entrée sans id retrouve son service :
+// sa clé en version 2, « machine/nom » en version 1, qui ne range pas par
+// la place. objectName le donne au service de la base.
+func (b *builder) entryName(entry fileService) string {
+	if b.file.Version == VersionOne {
+		return serviceRef(entry.Machine, entry.Name)
+	}
+	return serviceName{place: entry.place, machine: entry.Machine, name: entry.Name}.key()
+}
+
+func (b *builder) objectName(service directory.Service) string {
+	if b.file.Version == VersionOne {
+		return serviceRef(service.MachineName, service.Name)
+	}
+	return b.currentName(service).key()
+}
+
+// currentName nomme un service de la base à sa place, sous le nom que le
+// fichier donne à son projet.
+func (b *builder) currentName(service directory.Service) serviceName {
+	return serviceName{place: b.names.place(service.EnvironmentID), machine: service.MachineName, name: service.Name}
+}
+
+// targetName nomme l'entrée à la place qu'elle aura.
+func (b *builder) targetName(entry fileService, environmentID string) serviceName {
+	return serviceName{place: b.names.place(environmentID), machine: entry.Machine, name: entry.Name}
+}
+
+// nameServices donne à chaque service de la base sa référence : celle que
+// montre une suppression. L'état visé la remplace pour ce qui reste.
+func (b *builder) nameServices(services []directory.Service) {
+	names := make([]serviceName, 0, len(services))
+	for _, service := range services {
+		names = append(names, b.currentName(service))
+	}
+	for index, text := range referenceTexts(names) {
+		b.names.services[services[index].ID] = text
+	}
+}
+
+// addTarget met un service dans l'état visé. Deux services de même clé, c'est
+// un nom pris deux fois, que le plan refuse par ailleurs : le premier reste.
+func (b *builder) addTarget(name serviceName, id string) {
+	if _, taken := b.serviceTargets[name.key()]; taken {
+		return
+	}
+	b.serviceTargets[name.key()] = id
+	b.targetServices = append(b.targetServices, name)
+}
+
+// environmentOf dit où l'entrée range son service : l'environnement qui la
+// porte en version 2, que la lecture des projets a mis dans l'état visé.
+// Faux quand il n'y est pas : son projet ou lui est refusé, ce qui est déjà
+// dit.
+func (b *builder) environmentOf(entry fileService, found int) (string, bool) {
+	if !entry.place.unplaced() {
+		id, known := b.environmentTargets[entry.place.String()]
+		return id, known
+	}
+	return b.environmentFromProjects(entry, found)
+}
+
+// environmentFromProjects lit les projets d'un service en version 1 (C1
+// §5) : aucun, le service n'est pas rangé ; s'il est déjà dans un
+// environnement de l'un d'eux, il y reste ; sinon un seul nom le range dans
+// le principal de ce projet, et plusieurs sont refusés.
+func (b *builder) environmentFromProjects(entry fileService, found int) (string, bool) {
+	path := serviceRef(entry.Machine, entry.Name)
+	projects := make([]string, 0, len(entry.Projects))
+	for _, name := range entry.Projects {
+		name = strings.TrimSpace(name)
+		if _, known := b.mainTargets[name]; !known {
+			b.refuse(KeyProjectUnknown, entry.Line, path, name)
+			return "", false
+		}
+		projects = append(projects, name)
+	}
+	if len(projects) == 0 {
+		return "", true
+	}
+	if found != createEntry {
+		current := b.current.Services[found].EnvironmentID
+		if current != "" && slices.Contains(projects, b.names.place(current).project) {
+			return current, true
+		}
+	}
+	if len(projects) == 1 {
+		return b.mainTargets[projects[0]], true
+	}
+	b.refuse(KeyServiceProjectsMany, entry.Line, path, strings.Join(projects, ", "))
+	return "", false
 }
 
 // serviceKeyError dit quelle règle d'unicité la clé enfreint.
@@ -74,10 +213,16 @@ func serviceKeyError(key string) error {
 	return directory.ErrNameTaken
 }
 
-// serviceKeys dit les clés d'unicité d'un service : son nom, son service
-// Compose et les clés d'observation de ses unités, chacune par machine.
+// serviceKeys dit les clés d'unicité d'un service : son nom, par
+// environnement et par machine pour un rangé, par machine pour un non rangé
+// (R-C1-3) ; son service Compose et les clés d'observation de ses unités,
+// chacune par machine.
 func serviceKeys(machineID string, definition directory.ServiceDefinition) []string {
-	keys := []string{"name:" + machineID + "/" + definition.Name}
+	name := "name:" + machineID + "/" + definition.Name
+	if definition.EnvironmentID != "" {
+		name = "name:" + definition.EnvironmentID + "|" + machineID + "/" + definition.Name
+	}
+	keys := []string{name}
 	for _, unit := range definition.Units {
 		if definition.Origin == directory.OriginCompose && definition.ComposeProject != "" {
 			keys = append(keys, "compose:"+machineID+"/"+definition.ComposeProject+"/"+unit.Name)
@@ -92,33 +237,34 @@ func serviceKeys(machineID string, definition directory.ServiceDefinition) []str
 	return keys
 }
 
-// wantedService traduit l'entrée du fichier en définition du domaine, avec des
-// identifiants réels ou en attente : le projet cité donne son environnement
-// principal. ok est faux quand une référence n'existe pas, ou qu'il y a plus
-// d'un projet (R-OBJ-2) : le refus est noté, et l'entrée n'est pas jugée plus
-// loin.
-func (b *builder) wantedService(entry Service) (definition directory.ServiceDefinition, ok bool) {
+// heldKeys et wantedKeys disent, pour l'ordre d'écriture, ce qu'un service
+// tient et ce qu'il veut libre : ses clés d'unicité, et la règle de R-C1-3
+// qu'aucun index ne tient. Un rangé tient son nom sur sa machine contre les
+// non rangés et veut libre celui d'un non rangé ; un non rangé, l'inverse.
+func heldKeys(machineID string, definition directory.ServiceDefinition) []string {
+	keys := serviceKeys(machineID, definition)
+	if definition.EnvironmentID == "" {
+		return keys
+	}
+	return append(keys, "placed:"+machineID+"/"+definition.Name)
+}
+
+func wantedKeys(machineID string, definition directory.ServiceDefinition) []string {
+	keys := serviceKeys(machineID, definition)
+	if definition.EnvironmentID == "" {
+		return append(keys, "placed:"+machineID+"/"+definition.Name)
+	}
+	return append(keys, "name:"+machineID+"/"+definition.Name)
+}
+
+// wantedService traduit l'entrée du fichier en définition du domaine, rangée
+// dans environmentID, réel ou en attente. ok est faux quand la machine
+// n'existe pas : le refus est noté, et l'entrée n'est pas jugée plus loin.
+func (b *builder) wantedService(entry fileService, environmentID, label string) (definition directory.ServiceDefinition, ok bool) {
 	ok = true
-	path := serviceRef(entry.Machine, entry.Name)
 	machineID := ""
 	if entry.Machine != "" {
-		var known bool
-		if machineID, known = b.machineID(entry.Machine, entry.Line, path); !known {
-			ok = false
-		}
-	}
-	environmentID := ""
-	if len(entry.Projects) > 1 {
-		b.refuse(KeyServiceProjectsMany, entry.Line, path, strings.Join(entry.Projects, ", "))
-		ok = false
-	}
-	if len(entry.Projects) == 1 {
-		name := strings.TrimSpace(entry.Projects[0])
-		var known bool
-		if environmentID, known = b.environmentTargets[name]; !known {
-			b.refuse(KeyProjectUnknown, entry.Line, path, name)
-			ok = false
-		}
+		machineID, ok = b.machineID(entry.Machine, entry.Line, label)
 	}
 	units := make([]directory.UnitDefinition, 0, len(entry.Units))
 	for _, unit := range entry.Units {
@@ -136,35 +282,41 @@ func (b *builder) wantedService(entry Service) (definition directory.ServiceDefi
 	return definition.Complete(), ok
 }
 
-func (b *builder) planService(entry Service, found int, holders keyHolders) {
-	path := serviceRef(entry.Machine, entry.Name)
-	wanted, resolved := b.wantedService(entry)
-	if !resolved {
-		return
-	}
+func (b *builder) planService(entry fileService, found int, environmentID string, holders keyHolders) {
 	if found == createEntry {
-		b.createService(entry, wanted, holders)
+		pending := pendingPrefix + b.targetName(entry, environmentID).key()
+		label := b.names.service(pending)
+		if wanted, resolved := b.wantedService(entry, environmentID, label); resolved {
+			b.createService(entry, wanted, label, pending, holders)
+		}
 		return
 	}
 	existing := b.current.Services[found]
-	before := existing.Definition().Complete()
-	// Le fichier nomme un projet : un service déjà dans l'un de ses
-	// environnements y reste.
-	if before.EnvironmentID != "" && b.names.environment(before.EnvironmentID) == b.names.environment(wanted.EnvironmentID) {
-		wanted.EnvironmentID = before.EnvironmentID
+	label := b.names.service(existing.ID)
+	wanted, resolved := b.wantedService(entry, environmentID, label)
+	if !resolved {
+		return
 	}
+	before := existing.Definition().Complete()
 	diff := diffService(before, wanted, b.names)
-	holders.claimAll(serviceKeys(wanted.MachineID, wanted), keyHolder{label: path, line: entry.Line, fromFile: true})
+	holder := keyHolder{label: label, line: entry.Line, fromFile: true}
 	if len(diff.Fields) == 0 {
+		b.claimService(holders, wanted, holder, false)
 		b.unchanged++
 		return
 	}
+	b.claimService(holders, wanted, holder, true)
+	// R-C1-2 : la base le refuserait à l'écriture ; le plan le dit avant.
+	if wanted.EnvironmentID == "" && b.current.Deployed[existing.ID] {
+		b.refuse(KeyManagedUnplaced, entry.Line, label, label)
+		return
+	}
 	if err := checkedService(wanted, before.Name); err != nil {
-		b.refuseError(err, entry.Line, path)
+		b.refuseError(err, entry.Line, label)
 		return
 	}
 	change := Change{
-		Action: ActionUpdate, Kind: KindService, ID: existing.ID, Name: path,
+		Action: ActionUpdate, Kind: KindService, ID: existing.ID, Name: label,
 		Fields: diff.Fields, Notes: uniqueNotes(diff.Notes),
 	}
 	b.serviceUpdates = append(b.serviceUpdates, keyedStep{
@@ -172,9 +324,45 @@ func (b *builder) planService(entry Service, found int, holders keyHolders) {
 			change:  change,
 			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Before: before},
 		},
-		label: path, line: entry.Line,
-		holds: serviceKeys(existing.MachineID, before), wants: serviceKeys(wanted.MachineID, wanted),
+		label: label, line: entry.Line,
+		holds: heldKeys(existing.MachineID, before), wants: wantedKeys(wanted.MachineID, wanted),
 	})
+}
+
+// claimService prend les clés d'unicité du service dans l'état visé, et note
+// son nom sur sa machine pour refuseUnplacedBesidePlaced. writes dit que le
+// plan l'écrit : seul ce qui s'écrit est jugé, comme dans la base.
+func (b *builder) claimService(holders keyHolders, definition directory.ServiceDefinition, holder keyHolder, writes bool) {
+	holders.claimAll(serviceKeys(definition.MachineID, definition), holder)
+	name := definition.MachineID + "/" + definition.Name
+	b.machineNames[name] = append(b.machineNames[name], sameMachineName{
+		holder: holder, placed: definition.EnvironmentID != "", writes: writes,
+	})
+}
+
+// refuseUnplacedBesidePlaced tient la règle de R-C1-3 qu'aucun index ne
+// tient : un non rangé ne porte pas le nom d'un service rangé de sa machine.
+// Le refus va à l'entrée qui s'écrirait à côté d'un service de l'autre sorte.
+func (b *builder) refuseUnplacedBesidePlaced() {
+	names := make([]string, 0, len(b.machineNames))
+	for name := range b.machineNames {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		holders := b.machineNames[name]
+		for _, written := range holders {
+			if !written.writes {
+				continue
+			}
+			for _, other := range holders {
+				if other.placed != written.placed {
+					b.refuseError(directory.ErrNameTaken, written.holder.line, written.holder.label)
+					break
+				}
+			}
+		}
+	}
 }
 
 // checkedService juge la définition comme l'annuaire la jugera : le nom saisi
@@ -186,21 +374,20 @@ func checkedService(wanted directory.ServiceDefinition, beforeName string) error
 	return wanted.Validate()
 }
 
-func (b *builder) createService(entry Service, wanted directory.ServiceDefinition, holders keyHolders) {
-	path := serviceRef(entry.Machine, entry.Name)
-	holders.claimAll(serviceKeys(wanted.MachineID, wanted), keyHolder{label: path, line: entry.Line, fromFile: true})
+func (b *builder) createService(entry fileService, wanted directory.ServiceDefinition, label, pending string, holders keyHolders) {
+	b.claimService(holders, wanted, keyHolder{label: label, line: entry.Line, fromFile: true}, true)
 	if err := checkedService(wanted, ""); err != nil {
-		b.refuseError(err, entry.Line, path)
+		b.refuseError(err, entry.Line, label)
 		return
 	}
 	fields := afterOnly(diffService(directory.ServiceDefinition{}, wanted, b.names).Fields)
-	change := Change{Action: ActionCreate, Kind: KindService, Name: path, Fields: fields}
+	change := Change{Action: ActionCreate, Kind: KindService, Name: label, Fields: fields}
 	b.serviceCreates = append(b.serviceCreates, keyedStep{
 		step: step{
 			change:  change,
-			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted},
+			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Pending: pending},
 		},
-		label: path, line: entry.Line, wants: serviceKeys(wanted.MachineID, wanted),
+		label: label, line: entry.Line, wants: wantedKeys(wanted.MachineID, wanted),
 	})
 }
 
@@ -230,14 +417,13 @@ func (b *builder) keepOrPruneServices(matched matching, holders keyHolders) {
 		if matched.claimed[index] {
 			continue
 		}
-		ref := serviceRef(service.MachineName, service.Name)
-		keys := serviceKeys(service.MachineID, service.Definition())
+		ref := b.names.service(service.ID)
 		if !b.prune {
 			b.unmanaged = append(b.unmanaged, Ref{Kind: KindService, ID: service.ID, Name: ref})
-			holders.claimAll(keys, keyHolder{label: ref})
+			b.claimService(holders, service.Definition(), keyHolder{label: ref}, false)
 			continue
 		}
-		for _, key := range keys {
+		for _, key := range heldKeys(service.MachineID, service.Definition()) {
 			b.prunedServiceKeys[key] = true
 		}
 		change := Change{

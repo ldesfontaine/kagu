@@ -38,8 +38,8 @@ const (
 	KeyMachineUnknown = "manifest.machine_unknown"
 	KeyServiceUnknown = "manifest.service_unknown"
 	KeyProjectUnknown = "manifest.project_unknown"
-	// Un service n'a qu'un projet (R-OBJ-2) : le fichier en version 1 en cite
-	// un au plus.
+	// Un service n'a qu'un projet (R-OBJ-2) : en version 1, plusieurs noms ne
+	// se lisent que s'il est déjà dans l'un d'eux (C1 §5).
 	KeyServiceProjectsMany = "manifest.service_projects_many"
 	KeyReferenceBroken     = "manifest.reference_invalid"
 	KeyPruneBlocked        = "manifest.prune_blocked"
@@ -47,6 +47,15 @@ const (
 	KeySwapRefused         = "manifest.swap_refused"
 	KeyKeyFromPruned       = "manifest.key_from_pruned"
 	KeyEntryInvalid        = "manifest.entry_invalid"
+	// KeyReferenceAmbiguous : une référence bien écrite vise plusieurs
+	// services ; « @machine » ou la place du service la départage.
+	KeyReferenceAmbiguous = "manifest.reference_ambiguous"
+	// KeyEnvironmentFixed : le fichier cite les environnements d'un projet, il
+	// n'en crée ni n'en renomme aucun, hors le principal d'un projet neuf.
+	KeyEnvironmentFixed = "manifest.environment_fixed"
+	// KeyManagedUnplaced : un service déployé ne se laisse pas sans
+	// environnement (R-C1-2, QA-24 jusqu'au mode de D1).
+	KeyManagedUnplaced = "manifest.managed_unplaced"
 )
 
 // Les clés du catalogue que le journal et les réponses de refus portent :
@@ -126,6 +135,9 @@ var problemArguments = map[string]arguments{
 	KeyProjectUnknown:      lineAndValue,
 	KeyServiceProjectsMany: lineAndValue,
 	KeyReferenceBroken:     lineAndValue,
+	KeyReferenceAmbiguous:  lineAndValue,
+	KeyEnvironmentFixed:    lineAndValue,
+	KeyManagedUnplaced:     lineAndValue,
 	KeyPruneBlocked:        pathAndValue,
 	KeyPrunePublished:      pathAndValue,
 	KeySwapRefused:         valueOnly,

@@ -152,8 +152,8 @@ func proposedProject(projects []formerProject, infra bool) string {
 // isDeployedService lit « déployé » comme le déploiement le lit (QA-24,
 // jusqu'au mode de D1), ou par le label que le déploiement pose sur ses
 // conteneurs : les runs sont purgés à 90 jours, le label reste.
-func isDeployedService(ctx context.Context, tx *sql.Tx, serviceID string) (bool, error) {
-	run, found, err := lastFolderRun(ctx, tx, serviceID, deploy.DeploymentKinds())
+func isDeployedService(ctx context.Context, q planQuerier, serviceID string) (bool, error) {
+	run, found, err := lastFolderRun(ctx, q, serviceID, deploy.DeploymentKinds())
 	if err != nil {
 		return false, err
 	}
@@ -161,7 +161,7 @@ func isDeployedService(ctx context.Context, tx *sql.Tx, serviceID string) (bool,
 		return true, nil
 	}
 	var labelled int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM containers WHERE label_service = ?`, serviceID).Scan(&labelled)
+	err = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM containers WHERE label_service = ?`, serviceID).Scan(&labelled)
 	if err != nil {
 		return false, fmt.Errorf("read service label: %w", err)
 	}

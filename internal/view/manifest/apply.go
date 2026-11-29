@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
@@ -102,9 +101,14 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	if err != nil {
 		return Current{}, fmt.Errorf("read ignored keys: %w", err)
 	}
+	deployed, err := m.deps.Reader.DeployedServiceIDs(ctx)
+	if err != nil {
+		return Current{}, fmt.Errorf("read deployed services: %w", err)
+	}
 	return Current{
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
+		Deployed: deployed,
 	}, nil
 }
 
@@ -319,13 +323,7 @@ func (m *Manifest) finish(ctx context.Context, record *Apply, end ApplyEnd) {
 // execute écrit les changements dans l'ordre du plan et s'arrête au premier
 // refus. Ce qu'il rend ferme la ligne du journal.
 func (m *Manifest) execute(ctx context.Context, applyID string, plan Plan) ApplyEnd {
-	run := &execution{manifest: m, environments: maps.Clone(plan.environments), services: maps.Clone(plan.services)}
-	if run.environments == nil {
-		run.environments = map[string]string{}
-	}
-	if run.services == nil {
-		run.services = map[string]string{}
-	}
+	run := &execution{manifest: m, environments: map[string]string{}, services: map[string]string{}}
 	done := 0
 	for _, next := range plan.steps {
 		label := next.change.Label()
@@ -398,9 +396,10 @@ func (m *Manifest) GetApply(ctx context.Context, id string) (Apply, error) {
 	return m.deps.Journal.GetApply(ctx, id)
 }
 
-// execution porte les tables que l'écriture met à jour au fil des créations :
-// les identifiants réels de l'environnement principal de chaque projet et
-// des services, par leur nom.
+// execution porte les tables que l'écriture remplit au fil des créations :
+// l'identifiant réel de l'environnement principal de chaque projet créé, par
+// le nom du projet, et celui de chaque service créé, par son identifiant en
+// attente.
 type execution struct {
 	manifest     *Manifest
 	environments map[string]string
@@ -496,7 +495,7 @@ func (e *execution) writeService(ctx context.Context, next step) error {
 	if next.change.Action == ActionCreate {
 		created, err := directoryService.CreateService(ctx, definition)
 		if err == nil {
-			e.services[next.change.Name] = created.ID
+			e.services[next.service.Pending] = created.ID
 		}
 		return err
 	}
@@ -560,8 +559,6 @@ func withKnownUnitIDs(wanted []directory.UnitDefinition, existing []directory.Un
 	return kept
 }
 
-// projectIDs résout les noms de projet sur la table tenue à jour au fil des
-// créations. Un nom qui manque est un plan périmé : le projet devait exister.
 // environmentID résout un environnement en attente : le principal du projet
 // que l'application vient de créer.
 func (e *execution) environmentID(id string) (string, error) {
@@ -571,6 +568,19 @@ func (e *execution) environmentID(id string) (string, error) {
 	resolved, found := e.environments[strings.TrimPrefix(id, pendingPrefix)]
 	if !found || strings.HasPrefix(resolved, pendingPrefix) {
 		return "", directory.ErrProjectNotFound
+	}
+	return resolved, nil
+}
+
+// serviceID résout un service en attente : celui que l'application vient de
+// créer. Un service qui manque est un plan périmé.
+func (e *execution) serviceID(id string) (string, error) {
+	if !strings.HasPrefix(id, pendingPrefix) {
+		return id, nil
+	}
+	resolved, found := e.services[id]
+	if !found {
+		return "", directory.ErrNotFound
 	}
 	return resolved, nil
 }
@@ -590,19 +600,16 @@ func (e *execution) writeProbe(ctx context.Context, next step) error {
 		return probes.Delete(ctx, next.change.ID)
 	}
 	definition := next.probe.Wanted
-	definition.ServiceID = ""
-	if next.probe.ServiceRef != "" {
-		id, found := e.services[next.probe.ServiceRef]
-		if !found || strings.HasPrefix(id, pendingPrefix) {
-			return directory.ErrNotFound
-		}
-		definition.ServiceID = id
+	serviceID, err := e.serviceID(definition.ServiceID)
+	if err != nil {
+		return err
 	}
+	definition.ServiceID = serviceID
 	if next.change.Action == ActionCreate {
 		_, err := probes.Create(ctx, definition)
 		return err
 	}
-	_, err := probes.Update(ctx, next.change.ID, definition)
+	_, err = probes.Update(ctx, next.change.ID, definition)
 	return err
 }
 

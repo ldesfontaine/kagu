@@ -4053,7 +4053,9 @@ propositions) sont régénérés, la lecture ne les lit pas.
   les tests créent leur dossier sous `/tmp`.
 - **Écriture déterministe.** Deux exports d'un annuaire inchangé donnent les
   mêmes octets : pas d'horodatage, des sections dans un ordre fixe, des
-  éléments triés (machines et projets par nom, services par machine puis nom,
+  éléments triés (machines et projets par nom, environnements le principal
+  d'abord puis par nom, services d'un environnement par nom puis machine, non
+  rangés par machine puis nom,
   sondes et tâches par nom, clés ignorées par machine, genre, valeur ; les
   unités gardent l'ordre saisi). Les versions (`"1.27"`) et les ports sont
   toujours entre guillemets, les autres textes seulement quand YAML les
@@ -4085,9 +4087,55 @@ propositions) sont régénérés, la lecture ne les lit pas.
 | Section | Ce qu'elle écrit | Identité |
 | --- | --- | --- |
 | `machines` | Le nom des machines que le fichier cite ; elles se lisent, jamais ne se créent | Le nom |
-| `projects` | `id`, `name`, `title` | `id`, sinon `name` |
-| `services` | `id`, `machine`, `name`, `title`, `nature`, `category` (vide : déduit), `origin`, `compose_project`, `public_url`, `provides`, `projects` (le **nom** du projet du service, un au plus : le fichier reste en `version: 1` ; le service entre dans son principal, ou reste dans l'environnement du projet où il est déjà ; deux noms sont refusés, `manifest.service_projects_many`), `units` (`name`, `image`, `version`, `digest`, `container_name`, `systemd_unit`, `ports`, `updates`) | `id`, sinon machine + nom |
-| `probes` | `id`, `name`, `runner` (la machine qui sonde, toujours écrite), `service` (`machine/nom`), `kind`, `target`, `interval`, `timeout`, les seuils, les attentes HTTP, `tls` | `id`, sinon `name` |
+| `projects` | `id`, `name`, `title`, `environments` : `id`, `name` et les `services` qui y sont rangés, le principal en premier | `id`, sinon `name` ; un environnement, `id` sinon `name` dans son projet |
+| `services` (sous un environnement, ou à la racine pour un non rangé) | `id`, `machine`, `name`, `title`, `nature`, `category` (vide : déduit), `origin`, `compose_project`, `public_url`, `provides`, `units` (`name`, `image`, `version`, `digest`, `container_name`, `systemd_unit`, `ports`, `updates`) | `id`, sinon sa place, son nom et sa machine |
+| `probes` | `id`, `name`, `runner` (la machine qui sonde, toujours écrite), `service` (une référence, voir plus bas), `kind`, `target`, `interval`, `timeout`, les seuils, les attentes HTTP, `tls` | `id`, sinon `name` |
+
+**Le format, `version: 2`** (T05-14, C1 §5). L'export n'écrit que la
+version 2 ; `apply` lit aussi la version 1 (R-C1-9).
+
+- **La hiérarchie.** `projects` › `environments` › `services` › `units`. Un
+  service se range par l'environnement qui le porte ; la racine `services:`
+  porte les non rangés. Déplacer un bloc de service **avec son `id`** le range
+  ailleurs : le plan montre `environment : avant → après`, le service n'est pas
+  recréé.
+- **Les environnements se citent, ils ne se créent pas.** Aucun geste ne crée,
+  ne renomme ni ne retire un environnement (T12-06) : un environnement que le
+  projet n'a pas, ou un `id` d'environnement sous un autre nom, est refusé
+  `manifest.environment_fixed`. Seule exception : le premier environnement d'un
+  projet neuf est son principal (R-C1-1), créé avec lui. Un environnement que
+  le fichier ne cite pas reste, avec ses services.
+- **Une référence** (la sonde vers son service) s'écrit
+  `projet/environnement/nom`, plus `@machine` quand plusieurs services de
+  l'environnement portent ce nom ; un non rangé s'écrit `machine/nom`. Un seul
+  juge la lit (`resolveReference`, `internal/view/manifest/references.go`),
+  sur l'état visé : mal écrite, `manifest.reference_invalid` ; elle ne vise
+  rien, `manifest.service_unknown` ; plusieurs services,
+  `manifest.reference_ambiguous`. L'export l'écrit par la même table
+  (`referenceTexts`).
+- **R-C1-3 dans le plan.** Le nom d'un service est unique par environnement et
+  par machine pour un rangé, par machine pour un non rangé, et un non rangé ne
+  porte pas le nom d'un rangé de sa machine : le plan refuse
+  `directory.name_taken` à l'entrée qui s'écrirait, et l'ordre d'écriture
+  libère le nom avant de le reprendre.
+- **Pas de version de déploiement dans le fichier** (D2) : `apply` déclare, il
+  ne déploie pas.
+
+Un fichier `version: 1` se lit selon la table de C1 §5 :
+
+| Ce qu'il dit | Ce qu'`apply` en fait |
+| --- | --- |
+| `projects: [a]` | L'environnement principal de `a` (un service déjà dans un environnement de `a` y reste) |
+| `projects: []` ou absent | Non rangé |
+| `projects: [a, b]` | Garde l'environnement actuel s'il est dans l'un d'eux ; sinon `manifest.service_projects_many` à la ligne |
+| `service: machine/nom` | Le service de ce nom sur cette machine, rangé ou non, s'il est seul ; sinon `manifest.reference_ambiguous` |
+
+Une entrée de version 1 sans `id` retrouve son service par `machine/nom`.
+Le plan refuse `manifest.managed_unplaced`, avant toute écriture, un fichier
+(version 1 ou 2) qui laisse sans environnement un service déployé (R-C1-2,
+ARB-10 ; « déployé » est `isDeployedService` du store, QA-24, lu par
+`DeployedServiceIDs`) ; la base le refuse aussi à l'écriture
+(`directory.managed_unplaced`). Un service jamais déployé sort de son projet.
 | `heartbeats` | `id`, `name`, `machine`, `every`, `grace` (toujours écrit, `0s` par défaut), `token: {secret: kept}` | `id`, sinon `name` |
 | `ignored` | `machine`, et `compose_service` (`projet/service`), `compose_project` ou `container_name` avec sa valeur | La paire |
 
@@ -4097,7 +4145,9 @@ refusés, avec leur ligne et une clé du catalogue `manifest.*` : une clé
 inconnue ou répétée (le décodage de nœuds ne voit pas les doublons : le
 paquet les compte), une section que ce format ne porte pas encore (canaux,
 pages, réglages, sauvegardes), une ancre ou un alias YAML (`&nom`, `*nom`), plusieurs
-documents, une version absente ou autre que `1`, un type qui n'est pas celui
+documents, une version absente ou autre que `1` et `2`, une clé qui n'est pas
+de sa version (`projects` sur un service en version 2, `environments` en
+version 1), un type qui n'est pas celui
 attendu (une chaîne n'est jamais lue comme un nombre ou un booléen, un booléen s'écrit exactement `true` ou `false`, une étiquette personnalisée `!nom` est refusée sur un bloc, une liste ou une valeur), une clé ignorée sans machine, une
 durée sans unité ou qui n'est pas ronde (une sonde en secondes entières, une
 tâche en minutes entières), un secret qui n'est pas exactement
@@ -4119,7 +4169,8 @@ que la base garde sans que le fichier le nomme.
 - **Reconnaître un objet.** Une entrée qui donne un `id` vise cet objet, et un
   `id` inconnu est refusé (`id_unknown`) : c'est ainsi qu'un renommage garde
   l'objet, son historique et ses liens. Sans `id`, l'entrée se reconnaît à son
-  nom (machine et nom pour un service) **parmi les objets que aucune autre
+  nom (pour un service, sa place, son nom et sa machine ; `machine/nom` en
+  version 1) **parmi les objets que aucune autre
   entrée ne réclame** : deux sondes de même nom, dont l'une est réclamée par son
   `id`, ne sont pas ambiguës ; deux entrées sans `id` pour deux objets du même
   nom le sont (`name_ambiguous`). Un `id` donné deux fois est refusé

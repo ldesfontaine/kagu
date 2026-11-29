@@ -858,7 +858,11 @@ fixé ») n'en portent que `machines`, `projects`, `services`,
 fonctionnalités qui les créent, et la lecture les refuse d'ici là. Deux écarts
 à la table des règles ci-dessous, tranchés par la 4b : l'application **n'est pas
 une transaction unique** (voir la section 9) ; chaque objet écrit va au
-journal d'audit par le geste de son domaine (section 12).
+journal d'audit par le geste de son domaine (section 12). Depuis T05-14,
+l'export écrit la `version: 2` (projets › environnements › services, références
+`projet/environnement/nom`) ; l'exemple ci-dessous est la forme version 1, que
+`apply` lit encore. Le format en vigueur est décrit dans
+`22-fonctionnement.md`, « Comment l'annuaire s'exporte et s'applique ».
 
 ```yaml
 version: 1

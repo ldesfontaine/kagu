@@ -185,6 +185,31 @@ func checkDeployedStaysPlaced(ctx context.Context, tx *sql.Tx, service directory
 	return nil
 }
 
+// DeployedServiceIDs rend les services déclarés qui sont déployés
+// (isDeployedService, QA-24) : le plan d'apply refuse d'en laisser un sans
+// environnement (R-C1-2) avant d'écrire quoi que ce soit.
+func (db *DB) DeployedServiceIDs(ctx context.Context) (map[string]bool, error) {
+	rows, err := db.sql.QueryContext(ctx, `SELECT id FROM declared_services ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list declared services: %w", err)
+	}
+	ids, err := collect(rows, scanString)
+	if err != nil {
+		return nil, err
+	}
+	deployed := map[string]bool{}
+	for _, id := range ids {
+		found, err := isDeployedService(ctx, db.sql, id)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			deployed[id] = true
+		}
+	}
+	return deployed, nil
+}
+
 func checkEnvironmentExists(ctx context.Context, tx *sql.Tx, service directory.Service) error {
 	if service.EnvironmentID == "" {
 		return nil

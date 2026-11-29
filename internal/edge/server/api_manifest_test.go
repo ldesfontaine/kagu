@@ -25,7 +25,7 @@ import (
 var (
 	// Les identifiants tirés à chaque création : l'annuaire préfixe les siens,
 	// les sondes et les tâches écrivent seize hexadécimaux.
-	yamlDirectoryID = regexp.MustCompile(`\b(svc|prj)_[0-9a-f]{16}\b`)
+	yamlDirectoryID = regexp.MustCompile(`\b(svc|prj|env)_[0-9a-f]{16}\b`)
 	yamlShortID     = regexp.MustCompile(`(?m)^(\s+- id|\s+id): [0-9a-f]{16}$`)
 )
 
@@ -79,7 +79,7 @@ func TestManifestAPI_ExportMatchesGolden(t *testing.T) {
 	if strings.Contains(body, jobToken) || strings.Contains(body, "hb_") {
 		t.Fatal("the export must never carry a job token")
 	}
-	if file, problems := manifest.Parse(recorder.Body.Bytes()); len(problems) > 0 || len(file.Services) != 3 || len(file.Probes) != 2 || len(file.Heartbeats) != 2 {
+	if file, problems := manifest.Parse(recorder.Body.Bytes()); len(problems) > 0 || len(file.Services) != 2 || len(file.Projects[0].Environments[0].Services) != 1 || len(file.Probes) != 2 || len(file.Heartbeats) != 2 {
 		t.Fatalf("the export does not read back: %+v %+v", file, problems)
 	}
 	goldentest.Compare(t, filepath.Join("testdata", "manifest_export.golden.yaml"), normalizeYAML(body))
@@ -99,7 +99,7 @@ func TestManifestAPI_ExportCommentsFollowTheInterfaceLanguage(t *testing.T) {
 	if !strings.Contains(english, "# The ids tie each entry to its object") || strings.Contains(english, "rattachent") {
 		t.Fatalf("english header:\n%s", english)
 	}
-	if normalizeYAML(french[strings.Index(french, "version: 1"):]) != normalizeYAML(english[strings.Index(english, "version: 1"):]) {
+	if normalizeYAML(french[strings.Index(french, "version: 2"):]) != normalizeYAML(english[strings.Index(english, "version: 2"):]) {
 		t.Fatal("the language changes the comments only, never the data")
 	}
 }

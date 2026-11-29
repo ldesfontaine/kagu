@@ -151,7 +151,7 @@ func TestExport_ProposeLeavesTheDeclaredEntryAlone(t *testing.T) {
 	}
 	var wiki manifest.Service
 	var cache manifest.Service
-	for _, item := range file.Services {
+	for _, item := range allServices(file) {
 		if item.ID == "svc_00000000000000b1" {
 			wiki = item
 		}

@@ -16,11 +16,11 @@ import (
 const pendingPrefix = "new:"
 
 // labels redonne un nom, dans le vocabulaire du fichier, aux identifiants des
-// définitions comparées : la machine par son nom, l'environnement par le nom
-// de son projet, le service par « machine/nom ».
+// définitions comparées : la machine par son nom, l'environnement par sa
+// place, le service par sa référence.
 type labels struct {
 	machines     map[string]string
-	environments map[string]string
+	environments map[string]place
 	services     map[string]string
 }
 
@@ -28,8 +28,21 @@ func (l labels) machine(id string) string {
 	return lookupLabel(l.machines, id)
 }
 
+// place rend la place d'un environnement ; un identifiant inconnu n'en a
+// pas.
+func (l labels) place(id string) place {
+	return l.environments[id]
+}
+
+// environment écrit « projet/environnement » ; vide, aucun.
 func (l labels) environment(id string) string {
-	return lookupLabel(l.environments, id)
+	if id == "" {
+		return ""
+	}
+	if found, known := l.environments[id]; known {
+		return found.String()
+	}
+	return strings.TrimPrefix(id, pendingPrefix)
 }
 
 func (l labels) service(id string) string {
@@ -105,8 +118,8 @@ type serviceDiff struct {
 }
 
 // diffService compare deux définitions complétées. Les fournitures se
-// comparent comme un ensemble ; le projet est celui de l'environnement ; les unités s'apparient par
-// nom, et leur ordre compte : il est stocké.
+// comparent comme un ensemble ; l'environnement par sa place ; les unités
+// s'apparient par nom, et leur ordre compte : il est stocké.
 func diffService(before, after directory.ServiceDefinition, names labels) serviceDiff {
 	var diff fieldDiff
 	var notes []Note
@@ -122,7 +135,7 @@ func diffService(before, after directory.ServiceDefinition, names labels) servic
 	diff.text("compose_project", before.ComposeProject, after.ComposeProject)
 	diff.text("public_url", before.PublicURL, after.PublicURL)
 	diff.list("provides", capabilityNames(before.Provides), capabilityNames(after.Provides))
-	diff.list("projects", projectLabels(before.EnvironmentID, names), projectLabels(after.EnvironmentID, names))
+	diff.text("environment", names.environment(before.EnvironmentID), names.environment(after.EnvironmentID))
 	notes = append(notes, diffUnits(&diff, before.Units, after.Units)...)
 	return serviceDiff{Fields: diff.fields, Notes: notes}
 }
@@ -137,15 +150,6 @@ func capabilityNames(provided []directory.Capability) []string {
 		}
 	}
 	return names
-}
-
-// projectLabels nomme le projet d'un service par son environnement, dans la
-// liste du fichier en version 1 : vide, le service n'est rangé nulle part.
-func projectLabels(environmentID string, names labels) []string {
-	if environmentID == "" {
-		return []string{}
-	}
-	return []string{names.environment(environmentID)}
 }
 
 func diffUnits(diff *fieldDiff, before, after []directory.UnitDefinition) []Note {
