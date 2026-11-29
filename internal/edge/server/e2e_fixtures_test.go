@@ -36,6 +36,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/sampler"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
+	"github.com/ldesfontaine/kagu/internal/view/status"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -104,6 +105,30 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2ERights(t, ts)
 	seedE2ERefusedPolicy(t, ts)
 	seedE2ESuspendedProbe(t, ts)
+	seedE2EFrozenPage(t, ts)
+}
+
+// seedE2EFrozenPage pose la page « docs » telle que la migration des
+// environnements la laisse quand elle perd un service (R-C1-14) : deux
+// composants gardés, marqués figés ; le projet n'a plus que bookstack.
+func seedE2EFrozenPage(t *testing.T, ts *testServer) {
+	t.Helper()
+	ctx := context.Background()
+	docs, err := ts.directory.CreateProject(ctx, directory.ProjectDefinition{
+		Name: "docs", Title: "Documentation", Publication: directory.PublicationDefinition{Slug: "docs"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2eContainerService(t, ts, remoteID, "bookstack", "lscr.io/linuxserver/bookstack", "", docs.Environments[0].ID)
+	for position, name := range []string{"Wiki", "Recherche"} {
+		if _, err := ts.status.CreateComponent(ctx, status.ComponentDefinition{
+			ProjectID: docs.ID, Name: name, Position: position, Members: []status.MemberRef{{Kind: status.KindMachine, ID: remoteID}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts.freezeComponents(t, docs.ID)
 }
 
 // seedE2EVirtualized fait rapporter « machine virtuelle » aux deux machines,

@@ -108,6 +108,52 @@ func (s *Service) DeleteComponent(ctx context.Context, id string) error {
 	return nil
 }
 
+// ReturnToAutomatic rend à la page d'un projet ses composants automatiques
+// (R-C1-14) : offert seulement quand tous ses composants ont été figés par la
+// migration, il les retire ensemble. Une ligne de journal par composant
+// retiré, qui dit d'où il venait.
+func (s *Service) ReturnToAutomatic(ctx context.Context, projectID string) error {
+	if projectID == "" {
+		return ErrProjectInvalid
+	}
+	written, err := s.store.ListComponents(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if !allFrozen(written) {
+		return ErrNotFrozen
+	}
+	ids := make([]string, 0, len(written))
+	for _, component := range written {
+		ids = append(ids, component.ID)
+	}
+	if err := s.store.DeleteFrozenComponents(ctx, ids); err != nil {
+		return err
+	}
+	s.logger.Info("status components back to automatic", "project_id", projectID, "removed", len(ids))
+	for _, component := range written {
+		event := componentEvent(audit.StatusComponentDelete, component)
+		event.Details["origin"] = "frozen"
+		s.auditor.Record(ctx, event)
+	}
+	s.Refresh(ctx)
+	return nil
+}
+
+// allFrozen : une page sans composant écrit est déjà automatique ; un seul
+// composant saisi, et c'est l'opérateur qui la compose.
+func allFrozen(components []Component) bool {
+	if len(components) == 0 {
+		return false
+	}
+	for _, component := range components {
+		if !component.Frozen {
+			return false
+		}
+	}
+	return true
+}
+
 // Components rend les composants d'un projet tels que l'opérateur les voit :
 // chaque objet nommé avec ce qu'il apporte, l'état dérivé et l'état
 // effectif. Un projet publié sans composant saisi en montre un par service,

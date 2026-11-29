@@ -938,6 +938,7 @@ const statusComponent = shape<StatusComponent>("StatusComponent", {
   name: value,
   position: value,
   implicit: value,
+  frozen: value,
   members: shape("StatusMember", { kind: value, id: value, name: value, state: value, counts: value, present: value }),
   derived: value,
   effective: value,

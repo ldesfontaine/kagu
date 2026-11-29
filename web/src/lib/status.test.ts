@@ -191,6 +191,7 @@ describe("componentFormOf et componentRequestOf", () => {
     name: "Cloud",
     position: 2,
     implicit: false,
+    frozen: false,
     members: [
       { kind: "probe", id: "prb_1", name: "site", state: "operational", counts: true, present: true },
       { kind: "service", id: "svc_1", name: "nextcloud", state: "", counts: false, present: false },

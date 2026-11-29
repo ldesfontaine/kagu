@@ -64,3 +64,7 @@ CREATE INDEX declared_services_environment ON declared_services (environment_id)
 -- dans cette copie, propre à la connexion de la migration, et l'efface.
 CREATE TEMP TABLE former_memberships AS SELECT project_id, service_id FROM project_services;
 DROP TABLE project_services;
+
+-- Pas 6 : un composant que l'étape Go écrit pour une page qui perd un service
+-- porte l'instant de la migration ; NULL : saisi par une personne (ARB-20).
+ALTER TABLE status_components ADD COLUMN frozen_at INTEGER;

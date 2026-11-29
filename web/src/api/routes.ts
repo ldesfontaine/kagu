@@ -82,6 +82,7 @@ export const writes = [
   "POST /api/status/components",
   "PUT /api/status/components/{id}",
   "DELETE /api/status/components/{id}",
+  "POST /api/status/components/reset",
   "POST /api/status/incidents",
   "PUT /api/status/incidents/{id}",
   "DELETE /api/status/incidents/{id}",

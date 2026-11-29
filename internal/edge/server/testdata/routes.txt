@@ -118,6 +118,7 @@ GET /api/status/components/{id}
 PUT /api/status/components/{id}
 DELETE /api/status/components/{id}
 GET /api/status/components/{id}/delete-plan
+POST /api/status/components/reset
 GET /api/status/incidents
 POST /api/status/incidents
 GET /api/status/incidents/{id}

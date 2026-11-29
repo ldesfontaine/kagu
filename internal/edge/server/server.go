@@ -276,6 +276,7 @@ type StatusService interface {
 	CreateComponent(ctx context.Context, definition status.ComponentDefinition) (status.Component, error)
 	UpdateComponent(ctx context.Context, id string, definition status.ComponentDefinition) (status.Component, error)
 	DeleteComponent(ctx context.Context, id string) error
+	ReturnToAutomatic(ctx context.Context, projectID string) error
 	DeleteComponentPlan(ctx context.Context, id string) (deletion.Plan, error)
 	Incidents(ctx context.Context, projectID string) ([]status.Incident, error)
 	GetIncident(ctx context.Context, id string) (status.Incident, error)
