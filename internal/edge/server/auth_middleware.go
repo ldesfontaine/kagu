@@ -525,14 +525,9 @@ func (s *Server) checkForward(w http.ResponseWriter, r *http.Request, state auth
 		s.writeForwardUnauthorized(w, r)
 		return "", false
 	}
-	if len(r.Header.Values(state.Header)) > 1 {
-		s.logger.Warn("interface authentication refused: identity header sent more than once, the proxy must overwrite it", "header", state.Header, "source", s.clientAddress(r), "path", r.URL.Path)
-		s.writeForwardUnauthorized(w, r)
-		return "", false
-	}
 	identity := s.trustedIdentity(r, state.Header)
 	if identity == "" {
-		s.logger.Warn("interface authentication refused: identity header missing", "header", state.Header, "source", s.clientAddress(r), "path", r.URL.Path)
+		s.logger.Warn("interface authentication refused: identity header missing or sent more than once, the proxy must overwrite it", "header", state.Header, "source", s.clientAddress(r), "path", r.URL.Path)
 		s.writeForwardUnauthorized(w, r)
 		return "", false
 	}
@@ -565,8 +560,9 @@ func (s *Server) admitsForwardUser(identity string) bool {
 }
 
 // trustedIdentity rend l'identité posée par un mandataire de confiance, ou
-// rien si la requête ne vient pas de l'un d'eux, n'en prouve pas le passage
-// ou ne la porte pas. Le secret a fini de servir : il est ôté de la requête
+// rien si la requête ne vient pas de l'un d'eux, n'en prouve pas le passage,
+// ne la porte pas ou la porte plus d'une fois (R-A2-17). Seule lecture de
+// l'en-tête : la garde des requêtes et l'activation du mode passent par elle. Le secret a fini de servir : il est ôté de la requête
 // pour qu'aucun gestionnaire ne le voie.
 func (s *Server) trustedIdentity(r *http.Request, header string) string {
 	if !s.trustsPeer(r) || !s.hasProxySecret(r) {

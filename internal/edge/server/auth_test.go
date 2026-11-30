@@ -722,6 +722,38 @@ func TestAuthAPI_EnableForwardRequiresTheIdentityFromATrustedProxy(t *testing.T)
 	}
 }
 
+// R-A2-17 : l'activation lit l'en-tête comme la garde des requêtes. Deux
+// valeurs, dont une du client, ne prouvent aucune identité : refus, et le
+// mode comme le code d'installation restent intacts.
+func TestR_A2_17_EnableForward_IdentityHeaderSentTwiceIsRefused(t *testing.T) {
+	server := newFirstSetupServer(t)
+	server.trustedProxies = parsePrefixes(t, "192.0.2.0/24")
+	forwardWithCode := `{"mode":"forward","setup_code":"` + authtest.SetupCode(t, server.operator) + `"}`
+	for _, values := range [][]string{{"admin", testUsername}, {testUsername, "admin"}} {
+		request := httptest.NewRequest(http.MethodPost, "/api/auth/setup", strings.NewReader(forwardWithCode))
+		request.RemoteAddr = trustedPeer + ":4000"
+		request.Header.Set("Sec-Fetch-Site", "same-origin")
+		request.Header.Set("Content-Type", "application/json")
+		for _, value := range values {
+			request.Header.Add(auth.DefaultForwardHeader, value)
+		}
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusUnprocessableEntity || errorCode(t, recorder) != "auth.forward_header_missing" {
+			t.Fatalf("identity %v: status %d %s", values, recorder.Code, recorder.Body.String())
+		}
+	}
+	var state authResponse
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/auth", nil), &state)
+	if state.Mode != "none" {
+		t.Fatalf("a refused activation changed the mode: %+v", state)
+	}
+	enabled := callForwardedJSON(server.Server, http.MethodPost, "/api/auth/setup", forwardWithCode, trustedPeer, auth.DefaultForwardHeader, testUsername)
+	if enabled.Code != http.StatusOK {
+		t.Fatalf("the setup code was spent by a refused activation: %d %s", enabled.Code, enabled.Body.String())
+	}
+}
+
 // Un en-tête choisi remplace Remote-User, et l'activation révoque les
 // jetons d'API comme en native : tirés sous le compte, laissés par une base
 // revenue à none.
