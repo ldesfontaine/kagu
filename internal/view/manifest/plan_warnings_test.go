@@ -209,6 +209,37 @@ func TestR_C1_11_LeavingOrLosingTheSocleIsSignalled(t *testing.T) {
 	if len(got) != 1 || !strings.HasPrefix(got[0], "manifest.warn_socle service/socle/production/sso") {
 		t.Fatalf("prune of the socle: %v", got)
 	}
+
+	// FIX-ARB29-SOCLE : la base le tient dans « socle », le fichier le range
+	// dans un autre projet (même identifiant, autre nom) ; seul le juge de la
+	// base (directory.EnvironmentOfTheBase) le reconnaît encore.
+	elsewhere := replaceOnce(t, moved, "    name: socle\n", "    name: partage\n")
+	got = warningLines(b.plan(t, elsewhere, false))
+	if len(got) != 1 || !strings.HasPrefix(got[0], "manifest.warn_socle service/partage/production/sso") {
+		t.Fatalf("edit of a service the file moved out of the socle: %v", got)
+	}
+}
+
+// Le garde-fou du cas ci-dessus : renommer seul le projet, sans toucher à ses
+// services, ne dit rien du socle ; et un service d'un autre projet ne s'y
+// confond pas (R-C1-11 : « tout service du projet socle », pas tout projet
+// renommé).
+func TestR_C1_11_RenamedSocleWithoutServiceChangeRaisesNoSocleSignal(t *testing.T) {
+	b, exported := seeded(t)
+	b.apply(t, withSignals(t, exported), false)
+	current := string(b.export(t))
+	renamed := replaceOnce(t, current, "    name: socle\n", "    name: partage\n")
+	for _, line := range warningLines(b.plan(t, renamed, false)) {
+		if strings.HasPrefix(line, "manifest.warn_socle") {
+			t.Fatalf("a project rename alone signalled the socle: %s", line)
+		}
+	}
+	other := replaceOnce(t, current, "            name: wiki\n", "            name: wiki\n            title: Autre\n")
+	for _, line := range warningLines(b.plan(t, other, false)) {
+		if strings.HasPrefix(line, "manifest.warn_socle") {
+			t.Fatalf("an edit outside the socle signalled it: %s", line)
+		}
+	}
 }
 
 // Le second piège : les signaux sont dans l'empreinte. La même liste de
