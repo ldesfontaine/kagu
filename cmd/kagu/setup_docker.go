@@ -82,9 +82,28 @@ func (r *setupRun) chooseTools(noDocker bool) error {
 	}
 	if r.state.Tools == dockerAnswerNo && dockerMissing {
 		r.requested, r.rights = r.rights, agentpolicy.SetObserve
-		r.state.Rights = r.rights
+		r.state.Rights, r.state.Requested = r.rights, r.requested
 	}
 	return nil
+}
+
+// reopenDockerQuestion : un setup d'avant a ramené le jeu à Observer faute de
+// Docker ; Docker manque encore, le jeu demandé revient et, sauf --no-docker,
+// le non d'hier s'oublie : la question se repose (décision de Lucas, E04-17).
+// Un --rights explicite vaut choix : le jeu demandé s'oublie.
+func (r *setupRun) reopenDockerQuestion(rightsFlag string, noDocker bool) {
+	requested := r.state.Requested
+	r.state.Requested = ""
+	if requested == "" || rightsFlag != "" {
+		return
+	}
+	if dockerMissing, _ := r.toolsMissing(); !dockerMissing {
+		return
+	}
+	r.state.Rights = requested
+	if !noDocker {
+		r.state.Tools = ""
+	}
 }
 
 // askTools demande sur le terminal ; Entrée vaut oui, comme l'absence de
@@ -215,9 +234,10 @@ func daemonLogLimitLine() string {
 // comparée à l'empreinte de brand, puis la source APT qui la nomme.
 func (r *setupRun) addDockerRepository() error {
 	release := r.system.Release()
-	key, err := r.system.Download(brand.DockerRepositoryURL+"/"+release.ID+"/gpg", maxKeyBytes)
+	keyURL := brand.DockerRepositoryURL + "/" + release.ID + "/gpg"
+	key, err := r.system.Download(keyURL, maxKeyBytes)
 	if err != nil {
-		return &stepFailure{reason: r.text.Format("setup.download_failed", err.Error()), todo: r.text.Get("setup.failed_todo")}
+		return &stepFailure{reason: r.text.Format("setup.docker_unreachable", keyURL), todo: r.text.Get("setup.docker_unreachable_todo")}
 	}
 	fingerprints, err := pgpkey.PrimaryFingerprints(key)
 	if err != nil || !slices.Equal(fingerprints, []string{brand.DockerKeyFingerprint}) {

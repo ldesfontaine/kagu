@@ -1217,7 +1217,12 @@ pas installé. L'installer ? [O/n] » (« Docker et restic ne sont pas
 installés. Les installer ? » si les deux manquent, la question de restic s'il
 manque seul). Un oui vaut pour les deux ; Entrée et l'absence de terminal
 valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
-`setup.json` (`tools`). Docker refusé alors qu'il manque, sous « Gérer » ou
+`setup.json` (`tools`), avec le jeu demandé (`requested`) quand un non l'a
+ramené à « Observer » : relancé sans `--no-docker` ni `--rights`, Docker
+toujours absent, `setup` oublie le non, rend le jeu demandé et repose la
+question (E04-17). `grant --set manage` ne pose pas Docker : il renvoie vers
+`setup`. Le téléchargement de la clé de Docker en échec dit l'adresse injoignable
+et « relancez quand elle répond, ou `--no-docker` ». Docker refusé alors qu'il manque, sous « Gérer » ou
 « Gérer en root » : le jeu posé est « Observer », et la ligne de l'agent le dit
 (ci-dessous). `--domain` et `--proxy` sont
 refusés tant que le proxy géré n'existe pas : l'interface n'écoute que la
