@@ -26,6 +26,13 @@ const (
 	MaxRunDuration = time.Hour
 )
 
+// OrderEnd rend la fin d'un ordre signé à now, son not_after : l'heure
+// jusqu'où un droit doit tenir pour le porter (R-A3-5). L'écran et l'envoi
+// la passent tous deux à Fit : un geste permis à l'écran part.
+func OrderEnd(now time.Time) time.Time {
+	return now.Add(OrderLifetime)
+}
+
 // State est l'état d'un run. Le serveur pose queued, sent et expired ;
 // l'agent rapporte les autres.
 type State string

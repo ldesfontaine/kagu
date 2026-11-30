@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -267,7 +268,7 @@ func (s *Service) resolveSource(ctx context.Context, definition Definition) (Bac
 	if err != nil {
 		return Backup{}, fmt.Errorf("get source machine: %w", err)
 	}
-	if err := judgeSourceRights(source, definition.Scope); err != nil {
+	if err := judgeSourceRights(source, definition.Scope, action.OrderEnd(s.now())); err != nil {
 		return Backup{}, err
 	}
 	user, err := agentwire.ResticUserFor(source.ID)
@@ -313,7 +314,7 @@ func (s *Service) judgedContent(ctx context.Context, service ServiceRef, source 
 	if content.IsEmpty() {
 		return ServiceContent{}, ErrServiceNothingToSave
 	}
-	if err := judgeDockerRight(source, content); err != nil {
+	if err := judgeDockerRight(source, content, action.OrderEnd(s.now())); err != nil {
 		return ServiceContent{}, err
 	}
 	return content, nil
@@ -329,9 +330,10 @@ func isServiceFolder(project string) bool {
 }
 
 // judgeSourceRights : restic.produce, et pour un invité backup.produce qui
-// couvre vzdump. Tant que l'agent n'a rien rapporté, il jugera lui-même.
-func judgeSourceRights(source machine.Status, scope string) error {
-	produce := source.Agent.Fit(agentpolicy.CapabilityResticProduce, "")
+// couvre vzdump, tenus jusqu'à at. Tant que l'agent n'a rien rapporté, il
+// jugera lui-même.
+func judgeSourceRights(source machine.Status, scope string, at time.Time) error {
+	produce := source.Agent.Fit(agentpolicy.CapabilityResticProduce, "", at)
 	switch {
 	case produce.State == agentpolicy.FitMissing:
 		return refusal.Missing(ErrSourceRightMissing, agentpolicy.CapabilityResticProduce, source.ID)
@@ -340,19 +342,19 @@ func judgeSourceRights(source machine.Status, scope string) error {
 	case produce.State == agentpolicy.FitUnavailable:
 		return ErrSourceRightUnavailable
 	}
-	if scope == agentwire.ResticScopeVM && source.Agent.Fit(agentpolicy.CapabilityBackupProduce, agentpolicy.ProducerProxmoxVzdump).State == agentpolicy.FitMissing {
+	if scope == agentwire.ResticScopeVM && source.Agent.Fit(agentpolicy.CapabilityBackupProduce, agentpolicy.ProducerProxmoxVzdump, at).State == agentpolicy.FitMissing {
 		return refusal.Missing(ErrSourceVMRightMissing, agentpolicy.CapabilityBackupProduce, source.ID)
 	}
 	return nil
 }
 
 // judgeDockerRight : un volume ou une base demande restic.docker. Tant que
-// l'agent n'a rien rapporté, il jugera lui-même.
-func judgeDockerRight(source machine.Status, content ServiceContent) error {
+// l'agent n'a rien rapporté, il jugera lui-même. Le droit tient jusqu'à at.
+func judgeDockerRight(source machine.Status, content ServiceContent, at time.Time) error {
 	if !content.NeedsDocker() {
 		return nil
 	}
-	switch source.Agent.Fit(agentpolicy.CapabilityResticDocker, "").State {
+	switch source.Agent.Fit(agentpolicy.CapabilityResticDocker, "", at).State {
 	case agentpolicy.FitMissing:
 		return refusal.Missing(ErrSourceDockerRightMissing, agentpolicy.CapabilityResticDocker, source.ID)
 	case agentpolicy.FitUnavailable:

@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -258,6 +259,9 @@ type overviewInputs struct {
 	oldest     map[repoKey]time.Time
 	machines   []machine.Status
 	machineMap map[string]machine.Status
+	// La fin d'un ordre envoyé maintenant : l'heure où la vue juge les droits,
+	// celle de l'envoi (action.OrderEnd).
+	orderEnd time.Time
 }
 
 // Overview rend l'aperçu de la page Sauvegardes. Rien n'est demandé aux
@@ -268,6 +272,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		return Overview{}, err
 	}
 	now := s.now()
+	inputs.orderEnd = action.OrderEnd(now)
 	sources := sourcesOf(inputs, now)
 	return Overview{Sources: sources, Targets: targetsOf(inputs, sources), Machines: fitsOf(inputs)}, nil
 }
@@ -528,7 +533,7 @@ func verifyViewOf(link Link, target machine.Status, linkSince, now time.Time) *V
 	return &VerifyView{
 		State: verify.State, Reason: verify.Reason, At: verify.At, SuccessAt: verify.SuccessAt,
 		Snapshots: verify.Snapshots, Files: verify.Files, Bytes: verify.Bytes,
-		Right:   target.Agent.Fit(agentpolicy.CapabilityResticVerify, ""),
+		Right:   target.Agent.Fit(agentpolicy.CapabilityResticVerify, "", action.OrderEnd(now)),
 		Since:   linkSince,
 		IsStale: now.Sub(baseline) > VerifyStaleAfter,
 	}
@@ -540,9 +545,9 @@ func verifyViewOf(link Link, target machine.Status, linkSince, now time.Time) *V
 // un de ces refus, ou que le droit est revenu depuis.
 func refusedRightFix(reason string, current Backup, inputs overviewInputs) *refusal.Fix {
 	source := inputs.machineMap[current.SourceMachineID]
-	judged := judgeSourceRights(source, current.Scope)
+	judged := judgeSourceRights(source, current.Scope, inputs.orderEnd)
 	if judged == nil && current.Scope == agentwire.ResticScopeService {
-		judged = judgeDockerRight(source, overviewContent(current.ServiceID, inputs))
+		judged = judgeDockerRight(source, overviewContent(current.ServiceID, inputs), inputs.orderEnd)
 	}
 	if key, _ := refusal.KeyOf(judged); key != reason {
 		return nil
@@ -638,7 +643,7 @@ func targetsOf(inputs overviewInputs, sources []Source) []TargetView {
 			}),
 		}
 		if view.State == "" {
-			view.State, view.Reason = pendingState(inputs.machineMap[record.MachineID])
+			view.State, view.Reason = pendingState(inputs.machineMap[record.MachineID], inputs.orderEnd)
 		}
 		// Ce que rest-server annonce prime sur la demande, une fois rapporté.
 		if record.Reported.Host != "" {
@@ -687,8 +692,8 @@ func holdsOf(sources []Source, match func(Protection) bool) []string {
 
 // pendingState : rien de rapporté par rest-server, mais l'agent dit déjà
 // qu'il ne le trouve pas : l'écran dit quoi installer.
-func pendingState(target machine.Status) (string, string) {
-	right := target.Agent.Fit(agentpolicy.CapabilityResticTarget, "")
+func pendingState(target machine.Status, at time.Time) (string, string) {
+	right := target.Agent.Fit(agentpolicy.CapabilityResticTarget, "", at)
 	if right.State == agentpolicy.FitUnavailable && right.Reason == agentwire.ReasonRestServerMissing {
 		return agentwire.ResticTargetError, agentwire.ResticErrorBinaryMissing
 	}
@@ -706,19 +711,19 @@ func fitsOf(inputs overviewInputs) []MachineFit {
 	fits := []MachineFit{}
 	for _, status := range inputs.machines {
 		jobsBlind, isProxmoxHost := inputs.jobsBlind[status.ID]
-		produce := status.Agent.Fit(agentpolicy.CapabilityResticProduce, "")
+		produce := status.Agent.Fit(agentpolicy.CapabilityResticProduce, "", inputs.orderEnd)
 		fits = append(fits, MachineFit{
 			MachineID: status.ID, MachineName: status.Name, OS: status.OS, Arch: status.Arch, Online: status.Online,
 			ResticAvailable: produce.State == agentpolicy.FitOK, IsTarget: isTarget[status.ID],
 			ProxmoxHost: isProxmoxHost, ProxmoxJobsUnknown: jobsBlind,
 			Rights: []RightView{
-				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticTarget, ""), Path: targetDirOf(status.Agent)},
+				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticTarget, "", inputs.orderEnd), Path: targetDirOf(status.Agent)},
 				{RightFit: produce},
-				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticDocker, "")},
-				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticVerify, "")},
-				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticBrowse, "")},
-				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticRestore, "")},
-				{RightFit: status.Agent.Fit(agentpolicy.CapabilityBackupProduce, agentpolicy.ProducerProxmoxVzdump)},
+				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticDocker, "", inputs.orderEnd)},
+				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticVerify, "", inputs.orderEnd)},
+				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticBrowse, "", inputs.orderEnd)},
+				{RightFit: status.Agent.Fit(agentpolicy.CapabilityResticRestore, "", inputs.orderEnd)},
+				{RightFit: status.Agent.Fit(agentpolicy.CapabilityBackupProduce, agentpolicy.ProducerProxmoxVzdump, inputs.orderEnd)},
 			},
 		})
 	}

@@ -1,6 +1,9 @@
 package agentpolicy
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // FitState dit où en est un droit sur l'agent d'une machine : le seul type
 // d'état de cette question, que l'API rend et que l'écran affiche sans le
@@ -25,6 +28,8 @@ type AgentStatus struct {
 	// Faux tant que l'agent n'a pas rapporté ses droits.
 	Reported bool
 	Rights   []Capability
+	// L'échéance de chacun des droits rapportés qui en a une (R-A3-5).
+	Until map[string]time.Time
 	// Par nom de droit, pourquoi un droit porté ne peut pas s'exercer.
 	Unavailable map[string]string
 }
@@ -37,11 +42,13 @@ type RightFit struct {
 	Reason string
 }
 
-// Fit dit si l'agent peut exercer ce droit, avec cette valeur : un chemin
-// pour un droit borné, un producteur pour backup.produce, rien pour les
-// autres. Un agent révoqué ou absent n'a aucun droit ; un agent qui n'a pas
-// encore parlé est inconnu, quoi que son jeton ait demandé.
-func Fit(status AgentStatus, right, value string) RightFit {
+// Fit dit si l'agent peut exercer ce droit, avec cette valeur, jusqu'à at :
+// un chemin pour un droit borné, un producteur pour backup.produce, rien
+// pour les autres. Un droit dont l'échéance tombe avant at manque (R-A3-5) :
+// l'écran et l'envoi passent la même heure, la fin de l'ordre qu'il
+// permettrait. Un agent révoqué ou absent n'a aucun droit ; un agent qui n'a
+// pas encore parlé est inconnu, quoi que son jeton ait demandé.
+func Fit(status AgentStatus, right, value string, at time.Time) RightFit {
 	fit := RightFit{Right: right, State: FitMissing}
 	switch {
 	case !status.Active:
@@ -49,7 +56,7 @@ func Fit(status AgentStatus, right, value string) RightFit {
 	case !status.Reported:
 		fit.State = FitUnknown
 		return fit
-	case !Covers(status.Rights, right, value):
+	case !Covers(status.Rights, right, value), lapsesBefore(status.Until, right, at):
 		return fit
 	}
 	fit.State = FitOK
@@ -57,6 +64,13 @@ func Fit(status AgentStatus, right, value string) RightFit {
 		fit.State, fit.Reason = FitUnavailable, reason
 	}
 	return fit
+}
+
+// lapsesBefore dit si l'échéance du droit tombe avant at ; un droit sans
+// échéance ne tombe jamais.
+func lapsesBefore(until map[string]time.Time, right string, at time.Time) bool {
+	expiry, bounded := until[right]
+	return bounded && expiry.Before(at)
 }
 
 // Covers dit si les droits portent celui-ci et, quand une valeur est dite,

@@ -122,7 +122,7 @@ func (s *Service) Browse(ctx context.Context, sourceID, id string, request Brows
 	if err != nil {
 		return agentwire.ResticBrowseReport{}, fmt.Errorf("get target machine: %w", err)
 	}
-	if err := judgeBrowseRight(target); err != nil {
+	if err := judgeBrowseRight(target, action.OrderEnd(s.now())); err != nil {
 		return agentwire.ResticBrowseReport{}, err
 	}
 	encoded, err := json.Marshal(params)
@@ -220,9 +220,10 @@ func browseRefusal(reason, machineID string) error {
 	return ErrBrowseFailed
 }
 
-// judgeBrowseRight : la cible tient restic.browse et sait l'exercer.
-func judgeBrowseRight(target machine.Status) error {
-	switch target.Agent.Fit(agentpolicy.CapabilityResticBrowse, "").State {
+// judgeBrowseRight : la cible tient restic.browse jusqu'à at et sait
+// l'exercer.
+func judgeBrowseRight(target machine.Status, at time.Time) error {
+	switch target.Agent.Fit(agentpolicy.CapabilityResticBrowse, "", at).State {
 	case agentpolicy.FitOK, agentpolicy.FitUnknown:
 		return nil
 	case agentpolicy.FitUnavailable:

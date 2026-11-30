@@ -512,6 +512,7 @@ reason_wrong_agent = "The order was for another agent of this machine (before a 
 reason_expired = "The order arrived after its deadline."
 reason_replayed = "Rank already seen: the agent took the order for a replay."
 reason_right_missing = "The agent lacks the « %s » right."
+reason_right_missing_unnamed = "The agent lacks a right this order needs."
 reason_anchor_missing = "Order refused: no “%s” anchor is set on the machine (the agent refuses it, or {product}, which knows, does not send it)."
 reason_anchor_unreadable = "Order refused: the machine’s “%s” anchors cannot be read (the agent refuses it, or {product}, which knows, does not send it)."
 reason_anchor_outside = "Order refused: its value is not among the machine’s “%s” anchors (the agent refuses it, or {product}, which knows, does not send it)."

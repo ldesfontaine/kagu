@@ -344,7 +344,7 @@ func (s *Service) targets(ctx context.Context, destinations []Destination, stora
 			MachineID: destination.MachineID, MachineName: destination.MachineName, Path: destination.Path, Right: agentpolicy.FitUnknown,
 		}
 		if machineStatus, err := s.machines.Get(ctx, destination.MachineID); err == nil {
-			right := receiveFit(machineStatus, destination.Path)
+			right := s.receiveFit(machineStatus, destination.Path)
 			target.Right, target.RightReason = right.State, right.Reason
 		}
 		for _, plan := range plans {

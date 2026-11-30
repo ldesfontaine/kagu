@@ -152,7 +152,7 @@ func (s *Service) prepareAgentPass(ctx context.Context, plan Plan, at time.Time)
 	if err != nil {
 		return nil, fmt.Errorf("get source machine: %w", err)
 	}
-	if err := judgeSource(source, plan.Producer); err != nil {
+	if err := s.judgeSource(source, plan.Producer); err != nil {
 		return nil, err
 	}
 	targets, err := s.resolveTargets(ctx, plan)
@@ -164,8 +164,8 @@ func (s *Service) prepareAgentPass(ctx context.Context, plan Plan, at time.Time)
 
 // judgeSource : la machine source a un agent dont le droit couvre le
 // producteur, puis en ligne. Tant que l'agent n'a rien rapporté, c'est lui qui jugera.
-func judgeSource(source machine.Status, producer string) error {
-	if source.Agent.Fit(agentpolicy.CapabilityBackupProduce, producer).State == agentpolicy.FitMissing {
+func (s *Service) judgeSource(source machine.Status, producer string) error {
+	if source.Agent.Fit(agentpolicy.CapabilityBackupProduce, producer, action.OrderEnd(s.now())).State == agentpolicy.FitMissing {
 		return refusal.Missing(ErrSourceRightMissing, agentpolicy.CapabilityBackupProduce, source.ID)
 	}
 	if !source.Online {

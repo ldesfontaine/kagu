@@ -109,22 +109,22 @@ func (a Agent) UnavailableReason(capability string) string {
 	return a.Unavailable[capability]
 }
 
-// Fit dit si l'agent peut exercer ce droit, avec cette valeur
+// Fit dit si l'agent peut exercer ce droit, avec cette valeur, jusqu'à at
 // (agentpolicy.Fit).
-func (a Agent) Fit(right, value string) agentpolicy.RightFit {
-	return agentpolicy.Fit(a.status(), right, value)
+func (a Agent) Fit(right, value string, at time.Time) agentpolicy.RightFit {
+	return agentpolicy.Fit(a.status(), right, value, at)
 }
 
-// GroupFits rend le verdict des cinq groupes de l'onglet Droits
-// (agentpolicy.GroupFits), avec l'échéance des droits rapportés.
-func (a Agent) GroupFits() []agentpolicy.GroupFit {
-	return agentpolicy.GroupFits(a.status(), a.RightsUntil)
+// GroupFits rend le verdict des cinq groupes de l'onglet Droits à l'heure at
+// (agentpolicy.GroupFits).
+func (a Agent) GroupFits(at time.Time) []agentpolicy.GroupFit {
+	return agentpolicy.GroupFits(a.status(), at)
 }
 
 // status est ce que les verdicts d'agentpolicy lisent de l'agent.
 func (a Agent) status() agentpolicy.AgentStatus {
 	return agentpolicy.AgentStatus{
-		Active: a.IsActive(), Reported: !a.ReportedAt.IsZero(), Rights: a.Capabilities, Unavailable: a.Unavailable,
+		Active: a.IsActive(), Reported: !a.ReportedAt.IsZero(), Rights: a.Capabilities, Until: a.RightsUntil, Unavailable: a.Unavailable,
 	}
 }
 

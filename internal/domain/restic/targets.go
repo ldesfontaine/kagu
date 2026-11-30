@@ -80,7 +80,7 @@ func (s *Service) SetupTarget(ctx context.Context, machineID string, setup Targe
 	if err != nil {
 		return TargetRecord{}, fmt.Errorf("get target machine: %w", err)
 	}
-	setup, err = judgeTargetSetup(target, setup)
+	setup, err = judgeTargetSetup(target, setup, action.OrderEnd(s.now()))
 	if err != nil {
 		return TargetRecord{}, err
 	}
@@ -112,8 +112,8 @@ func (s *Service) SetupTarget(ctx context.Context, machineID string, setup Targe
 }
 
 // judgeTargetSetup : l'adresse, le port, puis le droit et son dossier. Un
-// dossier vide prend celui du droit.
-func judgeTargetSetup(target machine.Status, setup TargetSetup) (TargetSetup, error) {
+// dossier vide prend celui du droit. Le droit tient jusqu'à at.
+func judgeTargetSetup(target machine.Status, setup TargetSetup, at time.Time) (TargetSetup, error) {
 	probe := agentwire.ResticTargetSetupParams{Listen: listenFor(setup.Host), Port: 1, Hosts: []string{setup.Host}}
 	if probe.Validate() != nil {
 		return TargetSetup{}, ErrHostInvalid
@@ -121,7 +121,7 @@ func judgeTargetSetup(target machine.Status, setup TargetSetup) (TargetSetup, er
 	if setup.Port < 1 || setup.Port > 65535 {
 		return TargetSetup{}, ErrPortInvalid
 	}
-	right := target.Agent.Fit(agentpolicy.CapabilityResticTarget, "")
+	right := target.Agent.Fit(agentpolicy.CapabilityResticTarget, "", at)
 	if err := judgeTargetRight(right, target.ID); err != nil {
 		return TargetSetup{}, err
 	}

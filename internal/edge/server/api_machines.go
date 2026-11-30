@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/module"
@@ -194,7 +195,7 @@ type groupRightJSON struct {
 	Until *time.Time `json:"until"`
 }
 
-func rightsToJSON(agent machine.Agent) *rightsJSON {
+func rightsToJSON(agent machine.Agent, orderEnd time.Time) *rightsJSON {
 	if !agent.IsActive() || agent.ReportedAt.IsZero() {
 		return nil
 	}
@@ -213,7 +214,7 @@ func rightsToJSON(agent machine.Agent) *rightsJSON {
 			rights.SetLines = append(rights.SetLines, setLineJSON{Set: string(other), Line: agentpolicy.GrantSetLine(other)})
 		}
 	}
-	for _, group := range agent.GroupFits() {
+	for _, group := range agent.GroupFits(orderEnd) {
 		rights.Groups = append(rights.Groups, groupToJSON(agent, group))
 	}
 	if ok && dockerDenied(agent) {
@@ -258,10 +259,10 @@ type fitJSON struct {
 	Reason string `json:"reason"`
 }
 
-func fitsToJSON(agent machine.Agent) map[string]fitJSON {
+func fitsToJSON(agent machine.Agent, orderEnd time.Time) map[string]fitJSON {
 	fits := make(map[string]fitJSON, len(agentpolicy.Names()))
 	for _, right := range agentpolicy.Names() {
-		fit := agent.Fit(right, "")
+		fit := agent.Fit(right, "", orderEnd)
 		fits[right] = fitJSON{State: string(fit.State), Reason: fit.Reason}
 	}
 	return fits
@@ -391,7 +392,9 @@ type tokenResponse struct {
 	ExpiresAt     time.Time `json:"expires_at"`
 }
 
-func machineToJSON(machineStatus machine.Status) machineJSON {
+// machineToJSON juge les droits de l'agent à orderEnd, la fin d'un ordre
+// envoyé maintenant (action.OrderEnd) : l'heure de l'envoi.
+func machineToJSON(machineStatus machine.Status, orderEnd time.Time) machineJSON {
 	return machineJSON{
 		ID:             machineStatus.ID,
 		Name:           machineStatus.Name,
@@ -404,11 +407,11 @@ func machineToJSON(machineStatus machine.Status) machineJSON {
 		UpdateLast:     machineStatus.UpdateLast,
 		Role:           string(machineStatus.Role),
 		LastSeenAt:     httpx.TimeOrNil(machineStatus.LastSeenAt),
-		Agent:          agentToJSON(machineStatus.Agent),
+		Agent:          agentToJSON(machineStatus.Agent, orderEnd),
 	}
 }
 
-func agentToJSON(agent machine.Agent) *agentJSON {
+func agentToJSON(agent machine.Agent, orderEnd time.Time) *agentJSON {
 	if !agent.Exists() {
 		return nil
 	}
@@ -431,8 +434,8 @@ func agentToJSON(agent machine.Agent) *agentJSON {
 		PolicyDigest:         agent.PolicyDigest,
 		PolicyRefusal:        policyRefusalToJSON(agent),
 		MigrateLine:          migrateLineFor(agent.PolicySource),
-		Fit:                  fitsToJSON(agent),
-		Rights:               rightsToJSON(agent),
+		Fit:                  fitsToJSON(agent, orderEnd),
+		Rights:               rightsToJSON(agent, orderEnd),
 	}
 }
 
@@ -507,7 +510,7 @@ func (s *Server) readMachineFacts(ctx context.Context) (machineFacts, error) {
 // rôles reconnus, ses modules et le support de son système, quand la fin de
 // support est activée.
 func (s *Server) machineJSONOf(machineStatus machine.Status, facts machineFacts) machineJSON {
-	converted := machineToJSON(machineStatus)
+	converted := machineToJSON(machineStatus, action.OrderEnd(s.now()))
 	if converted.Agent != nil {
 		standing := s.actions.StandingOf(machineStatus.Agent)
 		converted.Agent.Behind, converted.Agent.MissingKinds = standing.Behind, orEmpty(standing.Missing)

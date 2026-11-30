@@ -219,7 +219,7 @@ func (s *Service) CreateDestination(ctx context.Context, definition DestinationD
 	if !agentpolicy.ValidCapabilityPath(definition.Path) {
 		return Destination{}, ErrPathInvalid
 	}
-	if receiveFit(target, definition.Path).State == agentpolicy.FitMissing {
+	if s.receiveFit(target, definition.Path).State == agentpolicy.FitMissing {
 		return Destination{}, refusal.Missing(ErrRightMissing, agentpolicy.CapabilityBackupReceive, definition.MachineID)
 	}
 	id, err := ident.New()
@@ -395,7 +395,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	for _, destination := range destinations {
 		view := DestinationView{Destination: destination, Right: agentpolicy.FitUnknown}
 		if target, err := s.machines.Get(ctx, destination.MachineID); err == nil {
-			right := receiveFit(target, destination.Path)
+			right := s.receiveFit(target, destination.Path)
 			view.Right, view.RightReason = right.State, right.Reason
 		}
 		overview.Destinations = append(overview.Destinations, view)

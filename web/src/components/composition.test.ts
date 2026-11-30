@@ -229,6 +229,11 @@ const serverRuleCeilings: Record<string, number> = {
   "lib/rights.ts": 1,
 };
 
+// ARB-19 N-3 : une raison venue de l'agent ne se découpe pas à l'écran. Le
+// droit qui manque arrive par fix.right, que le serveur a reconnu
+// (agentwire.RightOfReason) ; le reste se traduit tel quel.
+const reasonDecoding = /\b\w*[rR]eason\??\.(?:split|slice|substring|substr)\(/g;
+
 // ARB-4 : RootCommand porte l'avertissement des lignes de droits ; il ne
 // reçoit que des commandes de l'agent, une seule « sudo kagu agent … » sans
 // « ; », « | », « && », « $( » ni « --yes ». Le serveur les écrit toutes par
@@ -298,6 +303,10 @@ describe("composition", () => {
     expect(ceilingProblems(countsPerFile(library, serverRules), serverRuleCeilings)).toEqual([]);
   });
 
+  it("leaves the agent's reasons undecoded", () => {
+    expect(countsPerFile(sources, reasonDecoding)).toEqual({});
+  });
+
   it("gives RootCommand agent commands only", () => {
     expect(listProblems(rootCommandLines(sources), agentCommandSources)).toEqual([]);
   });
@@ -312,6 +321,8 @@ describe("composition", () => {
     expect(countsPerFile(faulty("lib/x.ts", '"backup.source_right_missing"'), serverRules)).toEqual({ "lib/x.ts": 1 });
     expect(countsPerFile(faulty("lib/x.ts", "const refusalRights = {}"), serverRules)).toEqual({ "lib/x.ts": 1 });
     expect(countsPerFile(faulty("lib/x.ts", "/^(postgres|mariadb)$/"), serverRules)).toEqual({ "lib/x.ts": 1 });
+    expect(countsPerFile(faulty("components/X.tsx", 'const [code, right] = reason.split(":");'), reasonDecoding)).toEqual({ "components/X.tsx": 1 });
+    expect(countsPerFile(faulty("lib/x.ts", "run.reason?.slice(14)"), reasonDecoding)).toEqual({ "lib/x.ts": 1 });
     expect(componentsAbsentFromShowcase(faulty("components/Y.tsx", "export function Y() {}"), "<Z />")).toEqual(["components/Y.tsx : Y"]);
     expect(ceilingProblems({ "a.tsx": 2 }, { "a.tsx": 1 })).toHaveLength(1);
     expect(ceilingProblems({ "a.tsx": 1 }, { "a.tsx": 2 })).toHaveLength(1);

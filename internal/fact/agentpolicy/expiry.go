@@ -138,16 +138,6 @@ func (d Document) LiveRights(now Clock) ([]Capability, map[string]time.Time) {
 	return rights, until
 }
 
-// HeldThrough dit si des droits rapportés portent name jusqu'à at : un droit
-// dont l'échéance tombe avant at ne suffit pas à un ordre valable jusque-là.
-func HeldThrough(rights []Capability, until map[string]time.Time, name string, at time.Time) bool {
-	if !HasCapability(rights, name) {
-		return false
-	}
-	expiry, bounded := until[name]
-	return !bounded || !expiry.Before(at)
-}
-
 // La forme texte des échéances, telle que l'agent les rapporte :
 // « terminal.host=1764003720,observe.env=1764001200 », l'heure en secondes
 // Unix, les droits dans l'ordre où ils s'affichent.

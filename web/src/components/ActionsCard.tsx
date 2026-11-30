@@ -1,4 +1,5 @@
 import { pingAgent, pinnedKeyState, useMachineActions, useServerKey, type ActionRun } from "../api/actions";
+import type { RefusalFix } from "../api/client";
 import type { Agent } from "../api/machines";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
@@ -138,7 +139,7 @@ function RunRow({ run, now }: { run: ActionRun; now: number }) {
       <td>{orderKindLabel(t, run.kind)}</td>
       <td>
         <Pill tone={stateTones[run.state]}>{t(`action.state_${run.state}`)}</Pill>
-        {run.reason !== "" && <div className="secondary">{reasonText(t, run.reason)}</div>}
+        {run.reason !== "" && <div className="secondary">{reasonText(t, run.reason, run.fix)}</div>}
         {run.fix !== undefined && <LockedAction fix={run.fix} />}
         {run.reason === "server_key_missing" && run.machine_id !== null && <ReenrollButton machineID={run.machine_id} />}
         {output !== "" && <pre className="secondary">{output}</pre>}
@@ -148,16 +149,23 @@ function RunRow({ run, now }: { run: ActionRun; now: number }) {
   );
 }
 
-// La raison d'un refus ; right_missing porte après « : » le droit qui manque.
-export function reasonText(t: Translate, reason: string): string {
+// Le préfixe des raisons d'un droit manquant, telles que l'agent les écrit.
+const rightMissingReason = "right_missing";
+
+// La raison d'un refus. Le droit qui manque se nomme par fix.right, que le
+// serveur a lu et reconnu (agentwire.RightOfReason) : la raison vient de
+// l'agent, l'écran ne la découpe pas. Sans fix, le texte ne nomme aucun droit.
+export function reasonText(t: Translate, reason: string, fix?: RefusalFix): string {
   // Une ancre de confiance locale a fait refuser l'ordre : la phrase nomme le type.
   const anchored = anchorOfReason(reason);
   if (anchored !== null) {
     return t(`action.reason_anchor_${anchored.why}`, t(anchorLabelKey(anchored.name)));
   }
-  const [code, right] = reason.split(":");
-  if (right !== undefined) {
-    return t(`action.reason_${code}`, t(capabilityLabelKey(right)));
+  if (fix?.right !== undefined) {
+    return t("action.reason_right_missing", t(capabilityLabelKey(fix.right)));
   }
-  return t(`action.reason_${code}`);
+  if (reason.startsWith(rightMissingReason)) {
+    return t("action.reason_right_missing_unnamed");
+  }
+  return t(`action.reason_${reason}`);
 }

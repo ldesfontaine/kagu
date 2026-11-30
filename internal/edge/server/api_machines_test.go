@@ -202,7 +202,7 @@ func TestAgentJSON_RendersTheFitOfEachRight(t *testing.T) {
 		{"revoked", revoked, fitJSON{State: "missing"}},
 	}
 	for _, c := range cases {
-		fits := agentToJSON(c.agent).Fit
+		fits := agentToJSON(c.agent, testNow).Fit
 		if got := fits[agentpolicy.CapabilityDockerDeploy]; got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}

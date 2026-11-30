@@ -371,7 +371,7 @@ function ProtectionState({ source, protection, machines }: { source: BackupSourc
           <Pill small tone="danger">
             {t(`backup.status_protection_${protection.state}`)}
           </Pill>
-          <span>{protectionReasonText(t, protection.reason, (reason) => reasonText(t, reason)) || t("backup.reason_unreported")}</span>
+          <span>{protectionReasonText(t, protection.reason, (reason) => reasonText(t, reason, protection.fix)) || t("backup.reason_unreported")}</span>
         </div>
         {protection.fix !== undefined && <LockedAction fix={protection.fix} short />}
         {missing !== null && holder !== undefined && <InstallBlock software={missing} machine={holder} />}

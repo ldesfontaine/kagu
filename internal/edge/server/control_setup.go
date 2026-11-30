@@ -7,6 +7,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -55,7 +56,7 @@ func (s *Server) readLocalAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agent := local.Agent
-	deploy := agent.Fit(agentpolicy.CapabilityDockerDeploy, "")
+	deploy := agent.Fit(agentpolicy.CapabilityDockerDeploy, "", action.OrderEnd(s.now()))
 	s.writeAPI(w, http.StatusOK, localAgentResponse{
 		Enrolled: agent.IsActive(), Online: local.Online, Reported: !agent.ReportedAt.IsZero(),
 		Deploy: fitJSON{State: string(deploy.State), Reason: deploy.Reason},

@@ -454,14 +454,18 @@ et les cinq groupes de l'onglet Droits (Voir, Déployer, Sauvegarder, Entrer,
 Réseau ; chaque droit en a un, `TestGroups_EveryRightHasExactlyOneGroup`).
 
 **« L'agent peut-il ce droit ? »** se tranche une fois, par
-`agentpolicy.Fit(statut, droit, valeur)` (appelé par `machine.Agent.Fit`) :
-`missing` pour un agent révoqué ou absent, `unknown` tant que l'agent n'a pas
-rapporté ses droits (ce que son jeton demandait n'y change rien), `missing`
-si le droit manque ou ne couvre pas la valeur (un chemin pour un droit borné,
-un producteur pour `backup.produce`), `unavailable` et sa raison quand son
-compte ne peut pas l'exercer, sinon `ok`. Déployer, recevoir une sauvegarde,
-restic et la fiche d'une machine (`agent.fit`, un verdict par droit connu) le
-lisent ; l'écran l'affiche sans le recalculer.
+`agentpolicy.Fit(statut, droit, valeur, heure)` (appelé par
+`machine.Agent.Fit`) : `missing` pour un agent révoqué ou absent, `unknown`
+tant que l'agent n'a pas rapporté ses droits (ce que son jeton demandait n'y
+change rien), `missing` si le droit manque, ne couvre pas la valeur (un chemin
+pour un droit borné, un producteur pour `backup.produce`) ou échoit avant
+l'heure (R-A3-5), `unavailable` et sa raison quand son compte ne peut pas
+l'exercer, sinon `ok`. L'heure est la fin d'un ordre envoyé maintenant
+(`action.OrderEnd`, 2 min) : l'envoi, déployer, recevoir une sauvegarde,
+restic, la fiche d'une machine (`agent.fit`, un verdict par droit connu) et
+l'onglet Droits jugent au même instant ; un geste permis à l'écran n'est pas
+refusé à l'envoi pour son échéance (ARB-19). L'écran l'affiche sans le
+recalculer.
 
 **L'onglet Droits** de la fiche d'une machine (T03-08, R-A3-13) montre le jeu
 et les groupes, jamais une liste à plat de noms. Le serveur rend le bloc
@@ -715,7 +719,11 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
   l'écran). Un ordre refusé
   `right_missing:<droit>` porte le même `fix` (sa machine), et la protection
   restic refusée faute d'un droit aussi : la vue rejuge la source avec les juges
-  de l'envoi, rien si le droit est revenu. Le front ne tient aucune table de
+  de l'envoi, rien si le droit est revenu. L'écran nomme le droit d'un ordre
+  refusé par `fix.right`, que le serveur a reconnu (`agentwire.RightOfReason`),
+  jamais en découpant la raison venue de l'agent (garde de
+  `composition.test.ts`) ; sans `fix`, le texte ne nomme aucun droit
+  (`action.reason_right_missing_unnamed`, ARB-19). Le front ne tient aucune table de
   clés : `LockedAction` lit `fix` et montre la ligne à copier
   (`RootCommand`, le même rendu que la ligne `trust` d'une ancre ; en carte
   étroite, une ligne tronquée, entière dans l'infobulle) : celle du refus,
@@ -769,7 +777,7 @@ ne sert plus qu'à changer la clé de l'agent.
 | Politique refusée | Illisible, pas à root, inscriptible par le groupe ou les autres, un lien, ou un dossier au-dessus mal gardé (`checkChain`, comme l'état de l'agent) : **`observe` seul** (source `refused`), ni les droits d'avant ni ceux d'`identity.json` (R-A3-6). Un état d'agent mal gardé laisse aussi `observe` seul, quelle que soit la source |
 | Raison du refus | L'agent la range dans un ensemble fermé (`agentpolicy.RefusedReasons`) : `owner` (le fichier ou un dossier du chemin n'est pas à root), `mode` (il s'écrit par un autre compte), `unknown_key` (une clé que l'agent ne lit pas), `missing` (dossier sans fichier), `unreadable` (le reste). Le détail nomme le chemin ou la clé, borné à 128 octets et nettoyé (`untrusted`) par l'agent puis par le serveur ; affiché en texte brut. Commande de correction (`Refusal.FixLine`) pour `owner` et `mode` sur le fichier ou le dossier de la politique seulement (`sudo chown root …`, `sudo chmod 640 …` / `755`) ; jamais pour un autre chemin, qui viendrait de la machine |
 | Le rapport | En-têtes `Kagu-Agent-Policy-Source` (`policy`, `identity`, `refused`) et `Kagu-Agent-Policy-Digest` (SHA-256 du fichier en hexadécimal, ce que `sha256sum` affiche) à chaque ouverture du flux, et `Kagu-Agent-Policy-Refusal` (`raison` ou `raison:détail`) sous la source `refused` ; colonnes `agents.policy_source`, `agents.policy_digest` (migration `051`), `agents.policy_refusal`, `agents.policy_refusal_detail` (migration `059`) ; `policy_source`, `policy_digest` et `policy_refusal` (`reason`, `detail`, `fix_line` ; null hors refus et chez un agent d'avant) dans l'agent de `GET /api/machines…`. Fiche, onglet Droits (T03-08) : « Politique » et son empreinte entière (à comparer à `agent rights`) ; une politique refusée lit « Refusée » dans le jeu posé (`rights.set` = `refused`), avec la raison (`rights.refusal_*`) et la commande quand elle existe (E03-08), la note rouge générale pour un agent qui ne dit pas la raison ; `agent rights` dit la même raison, par les mêmes clés ; en source `identity`, la note « Droits non protégés » (`rights.unprotected`) et la ligne `sudo kagu agent policy migrate` à copier (`migrate_line`, rendue par le serveur, vide hors source `identity`). Les échéances : en-tête `Kagu-Agent-Rights-Until` (`terminal.host=1764003720,…`, secondes Unix, `agentpolicy.FormatRightsUntil`), colonne `agents.rights_until` (migration `053`, JSON nom → heure, NULL sans échéance), `until` sur chaque droit rapporté de `GET /api/machines…` (null sans échéance) |
-| Le pré-jugement | Le serveur n'envoie pas un ordre dont le droit échoit avant sa fin (`not_after`, 2 min) : `agentpolicy.HeldThrough` sur l'échéance rapportée, refus `right_missing` avec sa ligne. L'agent juge de nouveau à la réception |
+| Le pré-jugement | Le serveur n'envoie pas un ordre dont le droit échoit avant sa fin (`not_after`, 2 min) : `agentpolicy.Fit` à `action.OrderEnd`, sur l'échéance rapportée, le même juge que l'écran ; refus `right_missing` avec sa ligne. L'agent juge de nouveau à la réception |
 
 **Les commandes**, toutes en root (`RequireTrustRoot`, comme `agent trust`) :
 

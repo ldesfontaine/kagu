@@ -129,7 +129,7 @@ func (s *Service) startVerify(ctx context.Context, key repoKey) (Link, action.Ru
 	if err != nil {
 		return link, action.Run{}, fmt.Errorf("get target machine: %w", err)
 	}
-	if err := judgeVerifyRight(target); err != nil {
+	if err := judgeVerifyRight(target, action.OrderEnd(s.now())); err != nil {
 		return link, action.Run{}, err
 	}
 	user, err := agentwire.ResticUserFor(link.SourceMachineID)
@@ -154,9 +154,10 @@ func (s *Service) startVerify(ctx context.Context, key repoKey) (Link, action.Ru
 	return link, run, nil
 }
 
-// judgeVerifyRight : la cible tient restic.verify et sait l'exercer.
-func judgeVerifyRight(target machine.Status) error {
-	switch target.Agent.Fit(agentpolicy.CapabilityResticVerify, "").State {
+// judgeVerifyRight : la cible tient restic.verify jusqu'à at et sait
+// l'exercer.
+func judgeVerifyRight(target machine.Status, at time.Time) error {
+	switch target.Agent.Fit(agentpolicy.CapabilityResticVerify, "", at).State {
 	case agentpolicy.FitOK, agentpolicy.FitUnknown:
 		return nil
 	case agentpolicy.FitUnavailable:
