@@ -508,20 +508,35 @@ func qrCodeDataURI(text string) (string, error) {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()), nil
 }
 
-// Le secret proposé et un premier code de l'application.
+// Le mot de passe en vigueur, le secret proposé et un premier code de
+// l'application.
 type totpEnableRequest struct {
-	Secret string `json:"secret"`
-	Code   string `json:"code"`
+	Password string `json:"password"`
+	Secret   string `json:"secret"`
+	Code     string `json:"code"`
 }
 
+// enableTOTP pose le code, sur le mot de passe ; un mot de passe faux compte
+// comme un échec de connexion. Un premier code faux garde son 422 : il dit
+// une saisie à refaire, pas un accès refusé.
 func (s *Server) enableTOTP(w http.ResponseWriter, r *http.Request) {
 	var request totpEnableRequest
 	if !s.readAPI(w, r, &request) {
 		return
 	}
+	if !s.allowPasswordAttempt(w, r, "interface code enabling rate limited") {
+		return
+	}
 	authorizing, _ := authorizingStateFrom(r.Context())
-	err := s.auth.EnableTOTP(r.Context(), authorizing, request.Secret, request.Code)
-	s.finishAPIAction(w, r, err, nil)
+	err := s.auth.EnableTOTP(r.Context(), authorizing, request.Password, request.Secret, request.Code)
+	if errors.Is(err, auth.ErrTOTPWrong) {
+		s.failed(w, r, err, nil)
+		return
+	}
+	if !s.passwordAccepted(w, r, err) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type totpDisableRequest struct {

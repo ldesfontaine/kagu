@@ -181,6 +181,72 @@ func (ts *testServer) totpActive(t *testing.T, cookie *http.Cookie) bool {
 	return state.TOTP
 }
 
+// enableBody est le corps de la pose du code : mot de passe, secret, code.
+func enableBody(password, secret, code string) string {
+	body, _ := json.Marshal(totpEnableRequest{Password: password, Secret: secret, Code: code})
+	return string(body)
+}
+
+// R-A2-6 : poser le code demande le mot de passe, jugé avant le code. Une
+// session seule (cookie volé, onglet ouvert) ne pose pas un code dont elle
+// seule aurait le secret. Faux, absent ou vide : 403, rien n'est gardé, et
+// l'essai compte pour le compte (R-A2-16) et pour la source.
+func TestR_A2_6_EnablingTheCodeNeedsThePassword(t *testing.T) {
+	server := newTestServer(t)
+	now := testNow
+	server.operator.SetClock(func() time.Time { return now })
+	session := signedInCookie(t, server.Server)
+	var proposal totpProposal
+	decodeAPI(t, readWith(server.Server, "/api/auth/totp/proposal", session, "192.0.2.1:1234"), &proposal)
+	code := authtest.TOTPCode(t, proposal.Secret, now)
+	before := server.latestAuditID(t)
+
+	for name, body := range map[string]string{
+		"absent": `{"secret":"` + proposal.Secret + `","code":"` + code + `"}`,
+		"empty":  enableBody("", proposal.Secret, code),
+		"wrong":  enableBody("a wrong passphrase", proposal.Secret, code),
+	} {
+		got := writeWith(server.Server, http.MethodPost, "/api/auth/totp", body, session)
+		if got.Code != http.StatusForbidden || errorCode(t, got) != "auth.current_password_wrong" {
+			t.Fatalf("%s password: %d %s, want 403 auth.current_password_wrong", name, got.Code, got.Body.String())
+		}
+		if strings.Contains(got.Body.String(), proposal.Secret) {
+			t.Fatalf("%s password: the refusal carries the secret", name)
+		}
+	}
+	if server.totpActive(t, session) {
+		t.Fatal("a refused enabling stored the code")
+	}
+	if events := server.auditSince(t, before); len(events) != 0 {
+		t.Fatalf("a refused enabling left %+v", events)
+	}
+	failures, err := server.db.GetAccountFailures(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count := failures.Password.CountAt(now); count != 3 {
+		t.Fatalf("account password failures %d, want the 3 refusals counted", count)
+	}
+
+	limited := false
+	for range authAttemptBurst + 1 {
+		got := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody("guess", proposal.Secret, code), session)
+		if got.Code == http.StatusTooManyRequests {
+			limited = true
+			break
+		}
+		if got.Code != http.StatusForbidden {
+			t.Fatalf("wrong password: %d %s, want 403", got.Code, got.Body.String())
+		}
+	}
+	if !limited {
+		t.Fatal("the guesses were never limited at the source")
+	}
+	if got := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, proposal.Secret, code), session); got.Code != http.StatusTooManyRequests || server.totpActive(t, session) {
+		t.Fatalf("right password after the burst: %d %s, want 429", got.Code, got.Body.String())
+	}
+}
+
 // R-CNX-2 : en native, le code est proposé, jamais imposé. Sans lui, la
 // connexion ne demande que le mot de passe ; posé (sur un premier code
 // juste), elle le demande en second écran ; retiré (sur le mot de passe), elle
@@ -207,7 +273,7 @@ func TestR_CNX_2_TOTPIsOfferedNeverRequired(t *testing.T) {
 		t.Fatal("a proposal enabled the code")
 	}
 	enrolment := authtest.TOTPCode(t, proposal.Secret, now)
-	enable := writeWith(server.Server, http.MethodPost, "/api/auth/totp", `{"secret":"`+proposal.Secret+`","code":"`+enrolment+`"}`, session)
+	enable := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, proposal.Secret, enrolment), session)
 	if enable.Code != http.StatusNoContent || !server.totpActive(t, session) {
 		t.Fatalf("enable: %d %s", enable.Code, enable.Body.String())
 	}
@@ -246,7 +312,7 @@ func TestReauth_AsksTheCodeAndTheSecretNeverLeaks(t *testing.T) {
 	var proposal totpProposal
 	decodeAPI(t, readWith(server.Server, "/api/auth/totp/proposal", session, "192.0.2.1:1234"), &proposal)
 	before := server.latestAuditID(t)
-	enable := writeWith(server.Server, http.MethodPost, "/api/auth/totp", `{"secret":"`+proposal.Secret+`","code":"`+authtest.TOTPCode(t, proposal.Secret, now)+`"}`, session)
+	enable := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, proposal.Secret, authtest.TOTPCode(t, proposal.Secret, now)), session)
 	if enable.Code != http.StatusNoContent {
 		t.Fatalf("enable: %d %s", enable.Code, enable.Body.String())
 	}
@@ -271,7 +337,7 @@ func TestReauth_AsksTheCodeAndTheSecretNeverLeaks(t *testing.T) {
 
 // Négatifs : la proposition et les gestes du code sont fermés aux jetons
 // d'API ; un code déjà actif ne se propose ni ne se pose deux fois ; un secret
-// trop court est refusé.
+// trop court est refusé ; un premier code faux garde son 422.
 func TestTOTPRoutes_Refusals(t *testing.T) {
 	server := newTestServer(t)
 	bearer := server.issueAPIToken(t, "lecteur")
@@ -287,14 +353,17 @@ func TestTOTPRoutes_Refusals(t *testing.T) {
 	}
 
 	session := signedInCookie(t, server.Server)
-	weak := writeWith(server.Server, http.MethodPost, "/api/auth/totp", `{"secret":"MFRGGZDF","code":"123456"}`, session)
+	weak := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, "MFRGGZDF", "123456"), session)
 	if weak.Code != http.StatusUnprocessableEntity || errorCode(t, weak) != "auth.totp_secret_invalid" {
 		t.Fatalf("weak secret: %d %s", weak.Code, weak.Body.String())
 	}
 	var proposal totpProposal
 	decodeAPI(t, readWith(server.Server, "/api/auth/totp/proposal", session, "192.0.2.1:1234"), &proposal)
+	if got := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, proposal.Secret, aWrongCode(t, proposal.Secret, testNow)), session); got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "auth.totp_wrong" {
+		t.Fatalf("wrong first code: %d %s, want 422 auth.totp_wrong", got.Code, got.Body.String())
+	}
 	code := authtest.TOTPCode(t, proposal.Secret, testNow)
-	if got := writeWith(server.Server, http.MethodPost, "/api/auth/totp", `{"secret":"`+proposal.Secret+`","code":"`+code+`"}`, session); got.Code != http.StatusNoContent {
+	if got := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, proposal.Secret, code), session); got.Code != http.StatusNoContent {
 		t.Fatalf("enable: %d %s", got.Code, got.Body.String())
 	}
 	if got := readWith(server.Server, "/api/auth/totp/proposal", session, "192.0.2.1:1234"); got.Code != http.StatusConflict {

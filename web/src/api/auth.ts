@@ -94,8 +94,9 @@ export async function proposeTOTP(): Promise<TOTPProposal> {
   return api.get<TOTPProposal>("/api/auth/totp/proposal");
 }
 
-export async function enableTOTP(secret: string, code: string): Promise<void> {
-  return api.send(route("POST /api/auth/totp"), { secret, code });
+// Le serveur refuse (403) sans le mot de passe juste, comme au retrait.
+export async function enableTOTP(password: string, secret: string, code: string): Promise<void> {
+  return api.send(route("POST /api/auth/totp"), { password, secret, code });
 }
 
 // Le serveur refuse (403) sans le mot de passe juste.

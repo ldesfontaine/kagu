@@ -187,10 +187,12 @@ func totpURI(secret, username string) string {
 	return "otpauth://totp/" + label + "?" + query.Encode()
 }
 
-// EnableTOTP enregistre le secret proposé si code en est un code juste, sous
-// l'état qui a admis la requête. Le pas de ce premier code est servi : il ne
-// rouvre pas la connexion qui suit.
-func (s *Service) EnableTOTP(ctx context.Context, expected State, secret, code string) error {
+// EnableTOTP enregistre le secret proposé si password est le mot de passe en
+// vigueur et code un code juste du secret, sous l'état qui a admis la
+// requête. Le mot de passe se juge avant le code : une session seule ne pose
+// pas un code dont elle seule aurait le secret (R-A2-6). Le pas de ce premier
+// code est servi : il ne rouvre pas la connexion qui suit.
+func (s *Service) EnableTOTP(ctx context.Context, expected State, password, secret, code string) error {
 	current, err := s.store.GetAuthState(ctx)
 	if err != nil {
 		return err
@@ -203,6 +205,9 @@ func (s *Service) EnableTOTP(ctx context.Context, expected State, secret, code s
 	}
 	raw, err := DecodeTOTPSecret(secret)
 	if err != nil {
+		return err
+	}
+	if err := s.requirePassword(ctx, current, password); err != nil {
 		return err
 	}
 	step, matches := matchTOTPStep(raw, code, s.now(), 0)

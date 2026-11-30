@@ -62,7 +62,7 @@ func TestReauth_Refusals(t *testing.T) {
 		t.Fatalf("wrong password: got %v", err)
 	}
 	proposal, _ := service.ProposeTOTP(context.Background(), state)
-	if err := service.EnableTOTP(context.Background(), state, proposal.Secret, codeAt(t, proposal.Secret, *now)); err != nil {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, proposal.Secret, codeAt(t, proposal.Secret, *now)); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(TOTPPeriod)
