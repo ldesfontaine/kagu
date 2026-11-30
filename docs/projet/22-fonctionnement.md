@@ -2459,8 +2459,10 @@ emporter).
 **La restauration** se fait hors ligne, `serve` arrêté :
 `kagu backup restore -key <clé.age> -state <dossier> <sauvegarde.tar.age>`.
 La phrase se lit sur l'entrée standard (une ligne, jamais en argument) ; le
-dossier doit être vide ou absent (créé `0700`) ; seules les trois entrées
-connues sont extraites, chacune bornée (base 64 Gio, clés 64 Kio), en `0600`,
+dossier doit être vide ou absent (créé `0700`) ; seules `kagu.db` et
+`secret.key` sont écrites, chacune bornée (base 64 Gio, clé 64 Kio), en `0600`
+(le `server.key` d'une archive ancienne est lu sous sa borne et jeté, R-SAUV-3 :
+`serve` tire une clé neuve, à accepter par `agent trust set server-key`),
 et rien n'apparaît sous son nom définitif tant que l'archive n'est pas lue
 jusqu'au bout. La commande imprime la suite (`chown`, démarrer `serve`).
 

@@ -19,7 +19,7 @@ func openServerKey(stateDir *os.Root, logger *slog.Logger) (*action.Key, error) 
 	keyPath := filepath.Join(stateDir.Name(), brand.ServerKeyFile)
 	switch {
 	case errors.Is(err, action.ErrKeyFileMode):
-		return nil, &refusal{message: fmt.Sprintf("%s est lisible par d'autres comptes : réservez-le à son propriétaire (chmod 600 %s)", brand.ServerKeyFile, keyPath)}
+		return nil, modeServerKeyRefusal(keyPath)
 	case errors.Is(err, action.ErrKeyFileInvalid):
 		return nil, damagedServerKeyRefusal(err)
 	case err != nil:
@@ -29,6 +29,12 @@ func openServerKey(stateDir *os.Root, logger *slog.Logger) (*action.Key, error) 
 		logger.Info("server key created", "file", brand.ServerKeyFile, "fingerprint", key.Fingerprint())
 	}
 	return key, nil
+}
+
+// modeServerKeyRefusal refuse une clé intacte mais lisible par d'autres
+// comptes : on ferme les droits, on ne la remplace pas.
+func modeServerKeyRefusal(keyPath string) *refusal {
+	return &refusal{message: fmt.Sprintf("%s est lisible par d'autres comptes : réservez-le à son propriétaire (chmod 600 %s)", brand.ServerKeyFile, keyPath)}
 }
 
 // damagedServerKeyRefusal dit quoi faire d'une server.key abîmée : l'archive
