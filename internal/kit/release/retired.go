@@ -25,7 +25,7 @@ const retiredKeysMode = 0o600
 // (brand.RetiredKeysFile) : ce que l'agent, la bibliothèque du serveur et
 // upgrade croient (R-B2-10). Sans note, rien n'est retiré.
 func (keys Keys) WithoutRetired(stateDir *os.Root) (Keys, error) {
-	retired, err := readRetiredKeys(stateDir)
+	retired, err := RetiredKeys(stateDir)
 	if err != nil {
 		return Keys{}, err
 	}
@@ -41,7 +41,7 @@ func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) (bool, error) 
 	if !signed.ByBackup {
 		return false, nil
 	}
-	retired, err := readRetiredKeys(stateDir)
+	retired, err := RetiredKeys(stateDir)
 	if err != nil {
 		return false, err
 	}
@@ -70,7 +70,9 @@ func (installed Release) FloorOnceInstalled(retiredKey bool) Version {
 	return installed.Floor
 }
 
-func readRetiredKeys(stateDir *os.Root) ([]PublicKey, error) {
+// RetiredKeys lit la note de stateDir : les clés que des versions de secours
+// ont retirées, dans l'ordre de leur retrait. Sans note, aucune.
+func RetiredKeys(stateDir *os.Root) ([]PublicKey, error) {
 	text, err := stateDir.ReadFile(brand.RetiredKeysFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

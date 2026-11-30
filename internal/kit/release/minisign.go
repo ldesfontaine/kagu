@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -100,6 +101,16 @@ func (key PublicKey) String() string {
 	raw := append([]byte(publicAlgorithm), key.id[:]...)
 	raw = append(raw, key.key...)
 	return base64.StdEncoding.EncodeToString(raw)
+}
+
+// ID est l'identifiant court de la clé, tel que minisign l'affiche (seize
+// chiffres hexadécimaux) : de quoi la reconnaître dans le coffre de Lucas.
+func (key PublicKey) ID() string {
+	var shown [keyIDSize]byte
+	for i, b := range key.id {
+		shown[keyIDSize-1-i] = b
+	}
+	return strings.ToUpper(hex.EncodeToString(shown[:]))
 }
 
 // Equal : même identifiant, mêmes octets.

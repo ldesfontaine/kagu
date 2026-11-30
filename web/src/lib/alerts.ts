@@ -21,7 +21,7 @@ import { daysUntil } from "./certificates";
 import { backupsPath } from "./backups";
 import { probePath } from "./probes";
 import { fromLocalInput } from "./status";
-import { formatClock, formatDuration, formatWhen, since } from "./time";
+import { formatClock, formatDay, formatDuration, formatWhen, since } from "./time";
 
 // Ce qu'une alerte dit : le fait, la cause, puis ce qu'on peut faire. Les
 // mêmes clés que le canal, remplies ici avec les faits de l'API.
@@ -124,6 +124,8 @@ export function describeAlert(t: Translate, alert: Alert, now: number, threshold
       return lines(t, alert.kind, [], [object, Math.floor((details.bytes ?? 0) / 2 ** 20), details.count ?? 0]);
     case "clock_unsynced":
       return lines(t, alert.kind, [], [formatDuration(t, details.since ? since(details.since, now) : 0)]);
+    case "release_key_retired":
+      return lines(t, alert.kind, [], [details.target ?? "", formatDay(alert.opened_at)]);
     case "totp_locked":
       return lines(t, alert.kind, [], [details.until ? formatWhen(details.until, now) : "", details.target ?? ""]);
     case "target_unreachable":

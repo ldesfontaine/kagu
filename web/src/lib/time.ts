@@ -134,3 +134,10 @@ export function formatWhen(at: string, now: number): string {
   }
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`;
 }
+
+// Un jour qu'on lit dans une phrase : AAAA-MM-JJ, en heure locale.
+export function formatDay(at: string): string {
+  const date = new Date(at);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

@@ -62,25 +62,26 @@ type components struct {
 	relay     *restic.Broker
 	deployer  *deploy.Service
 	// releases est la bibliothèque des versions ; nil sans clé de version.
-	releases     *release.Library
-	logger       *slog.Logger
-	preferences  *settings.Service
-	machines     *machine.Service
-	heartbeats   *heartbeat.Service
-	resources    *resource.Service
-	containers   *container.Tracker
-	probes       *probe.Service
-	declared     *directory.Directory
-	updates      *update.Service
-	statusPage   *status.Service
-	alerts       *alert.Engine
-	clockWatch   *alert.ClockWatch
-	notifier     *alert.Notifier
-	apiTokens    *apitoken.Service
-	verbRequests *verbrequest.Service
-	operator     *auth.Service
-	support      *lifecycle.Service
-	manifests    *manifest.Manifest
+	releases        *release.Library
+	logger          *slog.Logger
+	preferences     *settings.Service
+	machines        *machine.Service
+	heartbeats      *heartbeat.Service
+	resources       *resource.Service
+	containers      *container.Tracker
+	probes          *probe.Service
+	declared        *directory.Directory
+	updates         *update.Service
+	statusPage      *status.Service
+	alerts          *alert.Engine
+	clockWatch      *alert.ClockWatch
+	releaseKeyWatch *alert.ReleaseKeyWatch
+	notifier        *alert.Notifier
+	apiTokens       *apitoken.Service
+	verbRequests    *verbrequest.Service
+	operator        *auth.Service
+	support         *lifecycle.Service
+	manifests       *manifest.Manifest
 }
 
 // buildComponents construit les composants sur la base ouverte. Rien n'y
@@ -125,6 +126,8 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	alerts.SetReminderDelay(preferences.CurrentDangerReminder)
 	// L'horloge de la machine : non synchronisée trop longtemps, elle alerte.
 	clockWatch := alert.NewClockWatch(alerts, clocksync.Synced)
+	// La note des clés de version retirées : une version de secours alerte.
+	releaseKeyWatch := alert.NewReleaseKeyWatch(alerts, func() ([]release.PublicKey, error) { return release.RetiredKeys(stateDir) })
 	notifier := alert.NewNotifier(db, catalogs, preferences.CurrentLanguage, logger)
 	notifier.SetPublicURL(cfg.PublicURL)
 	notifier.SetMail(preferences.CurrentMailRelay, mail.NewSender(alert.MailTimeout))
@@ -239,7 +242,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		db: db, logger: logger, preferences: preferences,
 		machines: machines, heartbeats: heartbeats, resources: resources, containers: containers,
 		probes: probes, declared: declared, updates: updates, statusPage: statusPage,
-		alerts: alerts, clockWatch: clockWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
+		alerts: alerts, clockWatch: clockWatch, releaseKeyWatch: releaseKeyWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
 		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
 		releases: releases,
 	}, nil
