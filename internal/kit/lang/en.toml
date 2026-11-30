@@ -38,7 +38,7 @@ firewall_text = "An OPNsense firewall read through its API: interfaces, rules, l
 backups = "Backups"
 backups_text = "Backup plans, with their sources and their destinations."
 jobs = "Scheduled jobs"
-jobs_text = "Jobs that tell {product} when they run: a nightly backup, a cron."
+jobs_text = "Cron jobs that tell {product} when they have run: a nightly cleanup, for example."
 
 [role]
 generic = "Generic machine"
@@ -1215,13 +1215,18 @@ subtitle_one_attention = "1 job monitored, needs attention."
 subtitle_ok = "%d jobs monitored, all on time."
 subtitle_attention = "%d jobs monitored, %d need attention."
 empty_title = "No job"
-empty_text = "Create a job, then add a ping at the end of your cron, backup or script."
+empty_text = "Create a job, then add a ping at the end of your cron or script."
 col_job = "Job"
 col_machine = "Machine"
 col_interval = "Interval"
 col_state = "State"
 col_last_ping = "Last ping"
 col_result = "Result"
+
+[cron]
+intro = "Watch your cron jobs: each one calls an address when it finishes, and {product} warns you if the call does not come."
+example = "Example: a cleanup every night at 4 am, which calls the address at the end."
+example_line = "0 4 * * * /usr/local/bin/cleanup.sh && curl -fsS -m 10 --retry 3 -o /dev/null <ping address>"
 
 [job]
 name_placeholder = "nextcloud backup"
