@@ -691,7 +691,6 @@ const doorJudge = "internal/domain/directory/door.go"
 var baseProjectNameExceptions = map[string]string{
 	"internal/domain/directory/shown.go ListShown":                  "affichage : range le socle en dernier sur l'écran Projets, aucune garde n'y lit (ARB-23)",
 	"internal/edge/store/migration_environments.go freeProjectName": "proposition de rangement de la migration : ne propose pas « socle » à un service ordinaire, avant tout jeton (ARB-23)",
-	"internal/view/manifest/plan_warnings.go socleWarnings":         "le signal du plan refait encore la table du socle, jusqu'à REFAC-PORTE-PLAN (ARB-23)",
 }
 
 // baseProjectNameCompares relève les comparaisons à BaseProjectName (==, !=,
