@@ -127,6 +127,8 @@ export function App() {
         <Route path="services/annuaire/:id" element={<DeclaredServicePage />}>
           <Route path="modifier" element={<ServiceWizard />} />
           <Route path="liens/nouveau" element={<LinkModal />} />
+          {/* L'onglet Journaux : la fiche reste la même, l'onglet se lit dans l'adresse. */}
+          <Route path="journaux" element={null} />
         </Route>
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />

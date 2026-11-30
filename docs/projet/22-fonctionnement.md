@@ -3961,6 +3961,30 @@ anciennes adresses `/services/projets…` y mènent. La tuile « N services non
 rangés » ouvre `/services?non-range=1`. Rien de neuf n'est stocké : ce sont
 des lectures.
 
+## Comment la fiche d'un service se lit
+
+La fiche d'un service (`/services/annuaire/{id}`, maquette 06 §4.6, FIX-E0511)
+est une lecture : rien de neuf n'est stocké, rien ne s'écrit en l'ouvrant.
+Sous l'en-tête, une **bande de faits** de quatre cases, puis des **onglets**.
+
+| Pièce | D'où elle vient | Où |
+| --- | --- | --- |
+| Adresse | `public_url` du service, réduite à son hôte ; « – » sans adresse publique | `addressHost` |
+| Version | Les versions non vides des conteneurs déclarés, sans doublon : une seule se lit, plusieurs se comptent (« 2 versions ») | `distinctVersions` |
+| Mémoire | La somme de `current.mem_used` des conteneurs du service que le serveur dit mesurés ; « – » quand aucun ne l'est | `memoryOf`, `GET /api/containers` |
+| Sauvegarde | La source `service` de l'aperçu `GET /api/backups/overview` portant cet identifiant, et son état tel que le serveur le juge (`sourceStatus`) ; sans source : « Pas sauvegardé » | `backupSourceOf`, `backupWord` |
+| Onglet Vue | Les tuiles à gauche (alertes, conteneurs déclarés, écart, liens, déploiement), les faits du service à droite (280 px) ; sur un téléphone, les faits passent après | `ServiceOverview` |
+| Onglet Journaux | Il ne se montre que si le service a un conteneur (G-19). Un choix de conteneur quand il y en a plusieurs, puis le même flux que la fiche du conteneur (`/api/containers/{id}/logs/stream`, quatre suivis au plus par agent, quinze minutes chacun) ; machine hors ligne, la carte le dit au lieu d'ouvrir un flux. Il a son adresse, `/services/annuaire/{id}/journaux` | `serviceTabsOf`, `LogsCard` |
+
+Les onglets de la maquette qui attendent leur étape (Versions, Adresses,
+Sauvegarde, Variables, Fichiers, Terminal) ne se montrent pas : un onglet sans
+contenu n'existe pas (G-19).
+
+**Coût.** La fiche lit la liste de **tous** les conteneurs et l'aperçu des
+sauvegardes, puis filtre dans le navigateur : deux lectures de plus par
+ouverture, pour ne pas ajouter de route. Avec beaucoup de conteneurs, une
+lecture par service serait plus légère ; ce serait une route de plus à tenir.
+
 ## Comment un conteneur se rattache à l'annuaire
 
 Le serveur rapproche ce que l'opérateur a déclaré de ce que l'agent voit. Le
