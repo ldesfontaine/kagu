@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -410,6 +411,27 @@ func TestR_E3_3(t *testing.T) {
 	identity, err := backup.OpenIdentity(sealed, testPassphrase)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Ce que la nuit a emballé, lu avant toute extraction (qui jetterait
+	// server.key) : exactement la base et secret.key.
+	plain, err := age.Decrypt(bytes.NewReader(archive), identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var packed []string
+	unpacker := tar.NewReader(plain)
+	for {
+		header, err := unpacker.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed = append(packed, header.Name)
+	}
+	if strings.Join(packed, ",") != brand.DatabaseFile+","+brand.SecretKeyFile {
+		t.Fatalf("the night packed %v", packed)
 	}
 	target := testkit.EmptyRoot(t)
 	if err := backup.ExtractArchive(bytes.NewReader(archive), identity, target); err != nil {

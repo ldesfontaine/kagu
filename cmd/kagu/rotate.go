@@ -178,7 +178,7 @@ func loadServerKey(stateDir *os.Root) (*action.Key, error) {
 	case errors.Is(err, action.ErrNoKey):
 		return nil, &refusal{message: fmt.Sprintf("%s absent : démarrez serve une fois, il la crée", brand.ServerKeyFile)}
 	case errors.Is(err, action.ErrKeyFileMode), errors.Is(err, action.ErrKeyFileInvalid):
-		return nil, &refusal{message: fmt.Sprintf("%s illisible (%v) : restaurez la clé sauvegardée avec la base", brand.ServerKeyFile, err)}
+		return nil, &refusal{message: fmt.Sprintf("%s illisible (%v) : supprimez-la, serve en tire une neuve au démarrage, puis posez-la sur chaque machine (agent trust set server-key)", brand.ServerKeyFile, err)}
 	}
 	return key, err
 }

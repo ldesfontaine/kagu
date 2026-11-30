@@ -2660,8 +2660,9 @@ systemctl start kagu
 Une archive faite avant ce changement porte encore `server.key` : la commande la
 lit sans l'écrire, elle est peut-être volée. Au démarrage, `serve` tire une clé
 neuve ; chaque agent refuse les ordres (`bad_signature`) jusqu'à ce que root y
-colle `kagu agent trust set server-key <clé>` (la clé s'imprime par
-`kagu secrets server-key`), sans ré-enrôler.
+colle `kagu agent trust set server-key <clé>`, sans ré-enrôler. La ligne à
+copier se lit sur la fiche de la machine, carte « Ordres » ; `kagu secrets
+server-key`, sur la machine Kagu, imprime l'empreinte à comparer.
 
 **Sans Kagu**, avec l'outil [`age`](https://age-encryption.org) seul :
 
