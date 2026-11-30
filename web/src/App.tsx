@@ -128,6 +128,7 @@ export function App() {
           <Route path="modifier" element={<ServiceWizard />} />
           <Route path="liens/nouveau" element={<LinkModal />} />
         </Route>
+        <Route path="services/annuaire/:id/:tab" element={<DeclaredServicePage />} />
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />
         <Route path="services/projets/nouveau" element={<Navigate to="/projets/nouveau" replace />} />

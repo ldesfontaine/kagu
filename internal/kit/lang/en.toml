@@ -436,6 +436,7 @@ backup_blind_cost = "What this opens: Datastore.Allocate also allows deleting ar
 backup_blind_refresh = "Read again now"
 
 [tab]
+view = "Overview"
 agent = "Agent"
 summary = "Summary"
 network = "Network"
@@ -1429,6 +1430,17 @@ logs_failed = "The logs of this container cannot be read right now."
 logs_not_found = "The container no longer exists on the machine."
 
 [directory]
+fact_address = "Address"
+fact_address_foot = "opens alongside"
+fact_address_none = "no public address"
+fact_version = "Version"
+fact_version_foot_more = "%s, +%d"
+fact_memory = "Memory"
+fact_memory_foot = "%d containers measured"
+fact_memory_foot_one = "%d container measured"
+fact_memory_none = "no fresh measurement"
+fact_backup = "Backup"
+logs_container = "Container shown"
 move = "Move"
 move_title = "Move %s"
 move_text = "Only where it is filed changes: no folder and no container moves on the machine. A service already deployed keeps its folder."

@@ -23,6 +23,7 @@ import {
   repositoryUser,
   restoreVMID,
   retentionView,
+  serviceSource,
   sortSources,
   sourceStatus,
   sourceUnfit,
@@ -386,5 +387,14 @@ describe("verifyView", () => {
     expect(verifyBlockedBy(verify({ right: "unavailable" }))).toBe("unavailable");
     expect(verifyBlockedBy(verify({ right: "unknown" }))).toBeNull();
     expect(verifyBlockedBy(verify())).toBeNull();
+  });
+});
+
+describe("serviceSource", () => {
+  it("trouve la source d'un service par son identifiant, jamais un volume ni un autre service", () => {
+    const mine = source({ key: "service:svc_1", kind: "service", service_id: "svc_1" });
+    const sources = [source({ key: "volume:svc_1", kind: "docker_volume", service_id: "svc_1" }), source({ key: "service:svc_2", kind: "service", service_id: "svc_2" }), mine];
+    expect(serviceSource(sources, "svc_1")).toBe(mine);
+    expect(serviceSource(sources, "svc_3")).toBeUndefined();
   });
 });

@@ -1,7 +1,6 @@
 import { Link, useParams } from "react-router";
 
 import { useContainer, type Container, type ContainerResponse, type Transition } from "../api/containers";
-import { useOfflineMachines } from "../components/AgentGate";
 import { Button } from "../components/Button";
 import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note } from "../components/Card";
 import { DirectoryCard } from "../components/DirectoryCard";
@@ -207,20 +206,12 @@ function ContainerHistory({ transitions, now }: { transitions: Transition[]; now
 // la carte à l'écran dès que la fiche est affichée.
 function LogsCard({ containerID, machineID }: { containerID: string; machineID: string }) {
   const { t } = useI18n();
-  const offline = useOfflineMachines([machineID]);
   useScrollToHash();
   return (
     <div id="journaux">
       <Card>
         <CardHeader title={t("container.logs_title")} />
-        {offline !== null && offline.length > 0 && (
-          <CardBody>
-            <p className="secondary" role="note">
-              {t("agent.offline_reason")}
-            </p>
-          </CardBody>
-        )}
-        {offline !== null && offline.length === 0 && <LogViewer containerID={containerID} />}
+        <LogViewer containerID={containerID} machineID={machineID} />
       </Card>
     </div>
   );

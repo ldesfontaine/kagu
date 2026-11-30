@@ -1,0 +1,32 @@
+@use "../styles/breakpoints" as bp;
+
+// La fiche d'un service : 16 px entre les blocs, comme la fiche d'une
+// machine ; sous les onglets, la colonne principale et, à droite, les faits
+// sur 280 px (06 §4.6). Sur un écran étroit, les faits passent après.
+.service-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.service-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.service-main,
+.service-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (max-width: bp.$laptop) {
+  .service-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

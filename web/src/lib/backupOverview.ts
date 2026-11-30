@@ -517,3 +517,9 @@ export function sourceSubtitle(t: Translate, source: Pick<BackupSource, "kind" |
   }
   return t(`backup.source_sub_${source.kind}`, source.machine_name);
 }
+
+// La source d'un service déclaré dans l'aperçu ; undefined tant que rien ne
+// le présente comme source (aucune donnée à sauvegarder relevée).
+export function serviceSource(sources: readonly BackupSource[], serviceID: string): BackupSource | undefined {
+  return sources.find((source) => source.kind === "service" && source.service_id === serviceID);
+}

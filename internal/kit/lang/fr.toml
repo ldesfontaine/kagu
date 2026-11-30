@@ -436,6 +436,7 @@ backup_blind_cost = "Ce que ça ouvre : Datastore.Allocate permet aussi de suppr
 backup_blind_refresh = "Relire maintenant"
 
 [tab]
+view = "Vue"
 agent = "Agent"
 summary = "Résumé"
 network = "Réseau"
@@ -1429,6 +1430,17 @@ logs_failed = "Les journaux de ce conteneur ne se lisent pas pour l'instant."
 logs_not_found = "Le conteneur n'existe plus sur la machine."
 
 [directory]
+fact_address = "Adresse"
+fact_address_foot = "s'ouvre à côté"
+fact_address_none = "aucune adresse publique"
+fact_version = "Version"
+fact_version_foot_more = "%s, +%d"
+fact_memory = "Mémoire"
+fact_memory_foot = "%d conteneurs mesurés"
+fact_memory_foot_one = "%d conteneur mesuré"
+fact_memory_none = "aucune mesure fraîche"
+fact_backup = "Sauvegarde"
+logs_container = "Conteneur du journal"
 move = "Ranger"
 move_title = "Ranger %s"
 move_text = "Seul le rangement change : ni dossier, ni conteneur ne bouge sur la machine. Un service déjà déployé garde son dossier."

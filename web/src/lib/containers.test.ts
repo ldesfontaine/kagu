@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Container, Transition } from "../api/containers";
 import type { Translate } from "../i18n/context";
-import { containerNeedsAttention, displayedState, filterContainers, lastStateText, findingText, formatBinding, formatBindings, formatPublishedPorts, matchesFilter, nodeSubtitle, nodeTone, containerIcon, containerPill, containersByService, transitionPassage } from "./containers";
+import { containerNeedsAttention, displayedState, filterContainers, lastStateText, findingText, formatBinding, formatBindings, formatPublishedPorts, matchesFilter, nodeSubtitle, nodeTone, containerIcon, containerPill, containersByService, memoryInUse, transitionPassage } from "./containers";
 
 const t: Translate = (key, ...args) => [key, ...args].join(":");
 
@@ -187,4 +187,11 @@ test("transitionPassage garde le titre seul sans état d'avant", () => {
 test("transitionPassage garde le titre d'une destruction", () => {
   const destroyed = { ...transition, action: "destroy", previous_state: "exited", new_state: "" } as const;
   expect(transitionPassage(t, destroyed)).toBe("container.transition_destroyed");
+});
+
+test("memoryInUse additionne les mesures fraîches, et ne dit rien sans aucune", () => {
+  const sample = (used: number) => ({ sampled_at: "2026-09-12T12:00:00Z", cpu_percent: 1, mem_used: used, mem_limit: 8 << 30 });
+  expect(memoryInUse([{ current: sample(100) }, { current: null }, { current: sample(50) }])).toBe(150);
+  expect(memoryInUse([{ current: null }])).toBeNull();
+  expect(memoryInUse([])).toBeNull();
 });

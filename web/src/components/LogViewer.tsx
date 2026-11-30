@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, failureOf } from "../api/client";
 import { containerLogStreamPath, fetchContainerLogs, type LogLine } from "../api/containers";
 import { useT } from "../i18n/context";
+import { useOfflineMachines } from "./AgentGate";
 import { formatClock } from "../lib/time";
 import { Button } from "./Button";
 import { Failure } from "./Failure";
@@ -24,11 +25,29 @@ interface Shown extends LogLine {
   key: number;
 }
 
+// Les journaux d'un conteneur arrivent par l'agent de sa machine : tant
+// qu'il ne répond pas, la raison se dit à la place de la visionneuse.
+export function LogViewer({ containerID, machineID }: { containerID: string; machineID: string }) {
+  const t = useT();
+  const offline = useOfflineMachines([machineID]);
+  if (offline === null) {
+    return null;
+  }
+  if (offline.length > 0) {
+    return (
+      <p className="secondary logs-offline" role="note">
+        {t("agent.offline_reason")}
+      </p>
+    );
+  }
+  return <LiveLogs containerID={containerID} />;
+}
+
 // La visionneuse : le direct par SSE, le repli sur le tirage unique si le
 // direct échoue avant la première ligne, l'autodéfilement tant que
 // l'opérateur reste en bas. Un flux qui se ferme ou échoue ne se suit
 // plus : le bouton repropose « Suivre », qui retente.
-export function LogViewer({ containerID }: { containerID: string }) {
+function LiveLogs({ containerID }: { containerID: string }) {
   const t = useT();
   const [lines, setLines] = useState<Shown[]>([]);
   const [status, setStatus] = useState<Status>("connecting");

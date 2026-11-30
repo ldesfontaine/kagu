@@ -1,6 +1,15 @@
+@use "../styles/breakpoints" as bp;
+
 .logs {
   display: flex;
   flex-direction: column;
+}
+
+// L'agent ne répond pas : la phrase prend la place du journal, avec la marge
+// d'un corps de carte.
+.logs-offline {
+  margin: 0;
+  padding: var(--space-5);
 }
 
 // Le journal : fond discret, encre, 12 px, 24 lignes visibles ; les deux
@@ -34,4 +43,21 @@
 .log-at {
   color: var(--muted);
   flex: none;
+}
+
+// Sur un téléphone, l'heure passe au-dessus de sa ligne : le texte garde
+// toute la largeur au lieu d'une colonne de quelques mots (390 px, E05-11).
+@media (max-width: bp.$phone) {
+  .logs-pane {
+    padding: var(--space-3);
+  }
+
+  .log-line {
+    flex-direction: column;
+    gap: 0;
+
+    & + & {
+      margin-top: var(--space-2);
+    }
+  }
 }

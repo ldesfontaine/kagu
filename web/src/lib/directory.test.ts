@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DeclaredService, Project, ProposalResponse } from "../api/directory";
 import {
+  addressHost,
   acceptanceOf,
   emptyServiceForm,
   emptyUnitForm,
@@ -292,5 +293,13 @@ describe("acceptanceOf", () => {
   it("envoie ce que l'assistant enverrait sans y toucher", () => {
     const proposed = proposal();
     expect(acceptanceOf(proposed)).toEqual(serviceRequestOf(serviceFormOfDefinition(proposed.definition)));
+  });
+});
+
+describe("addressHost", () => {
+  it("garde l'hôte d'une adresse, et une adresse illisible telle quelle", () => {
+    expect(addressHost("https://blog.example.org/ghost/")).toBe("blog.example.org");
+    expect(addressHost("http://192.0.2.7:8081")).toBe("192.0.2.7:8081");
+    expect(addressHost("pas une adresse")).toBe("pas une adresse");
   });
 });

@@ -266,3 +266,10 @@ export function transitionPassage(t: Translate, transition: Transition): string 
   }
   return `${before} → ${after}`;
 }
+
+// La mémoire qu'occupent les conteneurs d'un service, d'après leurs mesures
+// fraîches ; null quand aucun n'en a une (arrêtés, ou machine muette).
+export function memoryInUse(containers: readonly Pick<Container, "current">[]): number | null {
+  const measured = containers.flatMap((container) => (container.current === null ? [] : [container.current.mem_used]));
+  return measured.length === 0 ? null : measured.reduce((total, used) => total + used, 0);
+}
