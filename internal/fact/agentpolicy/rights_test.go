@@ -237,3 +237,39 @@ func TestR_A3_8_WhatEachRightAsksOfTheSystem(t *testing.T) {
 		}
 	}
 }
+
+// R-A3-7 : observe est toujours là ; Revoke le refuse, seul ou parmi d'autres
+// droits, et ne le retire jamais en retirant autre chose.
+func TestR_A3_7_ObserveCannotBeRevoked(t *testing.T) {
+	rights, err := ParsePolicyRights("observe,probe.lan,docker.deploy,terminal.host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := Document{MachineID: "m", Rights: rights}
+	before := FormatCapabilities(document.Rights)
+
+	for _, names := range [][]string{
+		{CapabilityObserve},
+		{CapabilityDockerDeploy, CapabilityObserve},
+	} {
+		if _, err := document.Revoke(names); !errors.Is(err, ErrRevokeObserve) {
+			t.Errorf("Revoke(%v): %v, want ErrRevokeObserve", names, err)
+		}
+		if got := FormatCapabilities(document.Rights); got != before {
+			t.Errorf("Revoke(%v) changed the document: %s, want %s", names, got, before)
+		}
+	}
+
+	for _, name := range []string{CapabilityDockerDeploy, CapabilityTerminalHost, CapabilityProbeLAN} {
+		revoked, err := document.Revoke([]string{name})
+		if err != nil {
+			t.Fatalf("Revoke(%s): %v", name, err)
+		}
+		if !HasCapability(revoked.Rights, CapabilityObserve) {
+			t.Errorf("Revoke(%s) removed observe: %s", name, FormatCapabilities(revoked.Rights))
+		}
+		if HasCapability(revoked.Rights, name) {
+			t.Errorf("Revoke(%s) kept %s", name, name)
+		}
+	}
+}
