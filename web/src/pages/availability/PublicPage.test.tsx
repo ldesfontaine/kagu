@@ -18,7 +18,7 @@ const project: Project = {
   title: "",
   service_ids: [],
   environments: [],
-  publication: { slug: "blog", announcement: "", language: "", public_url: "https://exemple.fr/statut/blog", published_at: "2026-11-01T10:00:00Z" },
+  publication: { slug: "blog", announcement: "", language: "", public_url: "https://example.org/statut/blog", published_at: "2026-11-01T10:00:00Z" },
   created_at: "2026-11-01T10:00:00Z",
   updated_at: "2026-11-01T10:00:00Z",
 };
