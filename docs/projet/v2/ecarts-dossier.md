@@ -140,8 +140,8 @@ Lignes sur `3e79bb1`. Tests lus, pas lancés.
 | C-3 | Partiellement fermé par TU-06 (PR #540) | `internal/registry/client.go:113-135`, `:258`, `:262` ; reste le `realm` `https` vers tout hôte (N-6) et #533 (C-5) | `internal/registry/client_test.go` `TestR_D1_10` |
 | C-4 | Ouvert | Longueur seule : `internal/probe/probe.go:451`, `internal/heartbeat/heartbeat.go:162` ; aucun filtre dans `cmd/opencloud/apply.go:439` | — |
 | C-5 | Fermé par TU-07 (PR #542) et TU-07b (PR #559) | `internal/agent/docker.go:583-604` ; appels `:466`, `internal/agent/service_update.go:470`, `:518`, `:576` | `internal/agent/docker_test.go` `TestR_D3_9`, `TestR_SEC_6`, `TestEnvSecrets_ReadsLikeCompose` |
-| C-6 | Ouvert | `internal/egress/dial.go:43-55` : `64:ff9b::/96`, `2002::/16` | — |
-| C-7 | Ouvert | `internal/egress/dial.go:28-38` : AWS et Alibaba seules | — |
+| C-6 | Fermé par T07-02 | `internal/kit/egress/dial.go` (`embeddedIPv4`, rappelée par `Forbidden` et `Private`) | `internal/kit/egress` `TestR_D5_11_EmbeddedIPv4IsJudgedAsIPv4` |
+| C-7 | Fermé par T07-02 | `internal/kit/egress/dial.go` (`googleMetadataIPv6`, confirmée par la documentation Google Cloud « About VM metadata ») | `internal/kit/egress` `TestR_D5_11_EmbeddedIPv4IsJudgedAsIPv4` |
 
 ### §2 bis : ce qui vise le code du jour
 

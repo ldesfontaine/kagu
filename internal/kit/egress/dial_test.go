@@ -326,3 +326,54 @@ func TestDialWith_ResolvesOnceAndDialsWhatItJudged(t *testing.T) {
 		}
 	}
 }
+
+// R-D5-11 : une IPv4 cachée dans une forme NAT64 ou 6to4 est jugée comme
+// cette IPv4, par les mêmes fonctions ; la métadonnée IPv6 de Google est
+// nommée comme celles d'AWS et d'Alibaba.
+func TestR_D5_11_EmbeddedIPv4IsJudgedAsIPv4(t *testing.T) {
+	forbidden := []struct{ form, raw string }{
+		{"IPv4", "169.254.169.254"},
+		{"NAT64 64:ff9b::/96", "64:ff9b::a9fe:a9fe"},
+		{"NAT64 64:ff9b:1::/48", "64:ff9b:1:a9fe:0:a9:fe00::"},
+		{"6to4", "2002:a9fe:a9fe::1"},
+		{"NAT64 vers Alibaba", "64:ff9b::6464:64c8"},
+		{"Google Cloud IPv6", "fd20:ce::254"},
+	}
+	for _, c := range forbidden {
+		if !Forbidden(net.ParseIP(c.raw)) {
+			t.Errorf("%s: %s should be forbidden", c.form, c.raw)
+		}
+		for _, allowPrivate := range []bool{false, true} {
+			_, err := DialWith(context.Background(), "tcp", net.JoinHostPort(c.raw, "80"), time.Second, allowPrivate)
+			if !errors.Is(err, ErrForbiddenAddress) {
+				t.Errorf("%s (allowPrivate=%v): err %v", c.raw, allowPrivate, err)
+			}
+		}
+	}
+	private := []struct{ form, raw string }{
+		{"NAT64 64:ff9b::/96", "64:ff9b::a00:1"},
+		{"NAT64 64:ff9b:1::/48", "64:ff9b:1:a00:0:0:100::"},
+		{"6to4", "2002:a00:1::1"},
+		{"NAT64 vers la boucle locale", "64:ff9b::7f00:1"},
+	}
+	for _, c := range private {
+		ip := net.ParseIP(c.raw)
+		if Forbidden(ip) || !Private(ip) {
+			t.Errorf("%s: %s should be private and not forbidden", c.form, c.raw)
+		}
+		_, err := DialWith(context.Background(), "tcp", net.JoinHostPort(c.raw, "80"), time.Second, false)
+		if !errors.Is(err, ErrPrivateAddress) {
+			t.Errorf("%s: err %v", c.raw, err)
+		}
+	}
+	open := []string{"2606:4700::1111", "64:ff9b::808:808", "64:ff9b:1:808:0:8:800::", "2002:808:808::1"}
+	if Forbidden(net.ParseIP("fd20:ce::253")) {
+		t.Error("fd20:ce::253 is not the metadata address")
+	}
+	for _, raw := range open {
+		ip := net.ParseIP(raw)
+		if Forbidden(ip) || Private(ip) {
+			t.Errorf("%s should stay open", raw)
+		}
+	}
+}

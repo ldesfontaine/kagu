@@ -4810,15 +4810,18 @@ propose la première machine de la liste.
    goroutine et son horloge quand le jeu est repoussé.
 4. La sonde résout le nom elle-même, écarte les adresses de **lien-local**
    (dont `169.254.169.254`, celle des métadonnées d'hébergeur, qui livre
-   les identifiants de l'instance) et les deux adresses de métadonnées qui
-   n'en sont pas, `fd00:ec2::254` (AWS en IPv6) et `100.100.100.200`
-   (Alibaba Cloud), **toujours**, puis compose vers l'adresse retenue :
+   les identifiants de l'instance) et les trois adresses de métadonnées qui
+   n'en sont pas, `fd00:ec2::254` (AWS en IPv6), `fd20:ce::254` (Google Cloud,
+   VM IPv6 seules) et `100.100.100.200` (Alibaba Cloud), **toujours**, puis compose vers l'adresse retenue :
    ce que le nom répondrait au deuxième appel ne change pas la
    destination. **Le réseau local dépend du droit `probe.lan`** de l'agent
    (`egress.DialWith`) : boucle locale, adresses privées (RFC 1918 et
    `fc00::/7`), `fec0::/10`, partagée `100.64.0.0/10` (Tailscale), adresse non
    spécifiée (`0.0.0.0`, `::`, que Linux compose vers la boucle) et leurs
-   formes IPv4 écrites en IPv6 (`::ffff:10.0.0.1`). Le droit est demandé à la
+   formes IPv4 écrites en IPv6 (`::ffff:10.0.0.1`). Une IPv4 cachée dans
+   `64:ff9b::/96`, `64:ff9b:1::/48` (NAT64) ou `2002::/16` (6to4) est extraite
+   et jugée comme elle : lien-local ou métadonnées, toujours refusée ; privée,
+   soumise au droit. Le droit est demandé à la
    politique une fois par sonde (« La politique de l'agent »), et le vérificateur l'applique
    à **toute** composition : la requête, chaque redirection suivie, le TCP et
    la poignée de main TLS (y compris la poignée de main nue d'une chaîne
