@@ -1226,7 +1226,6 @@ col_result = "Résultat"
 [cron]
 intro = "Surveillez vos tâches cron : chacune appelle une adresse quand elle finit, et {product} vous prévient si l'appel ne vient pas."
 example = "Exemple : un nettoyage chaque nuit à 4 h, qui appelle l'adresse à la fin."
-example_line = "0 4 * * * /usr/local/bin/nettoyage.sh && curl -fsS -m 10 --retry 3 -o /dev/null <adresse de ping>"
 
 [job]
 name_placeholder = "sauvegarde nextcloud"

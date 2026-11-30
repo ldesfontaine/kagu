@@ -33,7 +33,6 @@ describe("Jobs", () => {
     expect(markup).toContain("cron.intro");
     expect(markup).toContain("jobs.empty_text");
     expect(markup).toContain("cron.example");
-    expect(markup).toContain("cron.example_line");
   });
 
   it("avec des tâches, l'exemple n'est plus montré", () => {

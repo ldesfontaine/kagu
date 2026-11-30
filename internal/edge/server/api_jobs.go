@@ -208,15 +208,18 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, response)
 }
 
+// La tâche d'exemple des extraits : le nettoyage de nuit de cron.example.
+const exampleTask = "/usr/local/bin/nettoyage.sh"
+
 // Les extraits à coller ; l'URL n'est construite qu'ici, par le serveur.
 func snippets(pingURL string) []snippetJSON {
 	curl := "curl -fsS -m 10 --retry 3 -o /dev/null "
 	return []snippetJSON{
 		{Key: "curl", Code: curl + pingURL},
-		{Key: "cron", Code: "0 2 * * * /usr/local/bin/sauvegarde.sh && " + curl + pingURL},
+		{Key: "cron", Code: "0 4 * * * " + exampleTask + " && " + curl + pingURL},
 		{Key: "script", Code: "#!/bin/bash\n" +
 			curl + pingURL + "/start\n" +
-			"/usr/local/bin/sauvegarde.sh\n" +
+			exampleTask + "\n" +
 			"code=$?\n" +
 			curl + pingURL + "/\"$code\"\n" +
 			"exit \"$code\""},

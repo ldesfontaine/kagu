@@ -1226,7 +1226,6 @@ col_result = "Result"
 [cron]
 intro = "Watch your cron jobs: each one calls an address when it finishes, and {product} warns you if the call does not come."
 example = "Example: a cleanup every night at 4 am, which calls the address at the end."
-example_line = "0 4 * * * /usr/local/bin/cleanup.sh && curl -fsS -m 10 --retry 3 -o /dev/null <ping address>"
 
 [job]
 name_placeholder = "nextcloud backup"

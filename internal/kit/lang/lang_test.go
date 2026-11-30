@@ -242,7 +242,7 @@ func TestR_G1_11_JobsHelpNeverPresentsABackupAsAJob(t *testing.T) {
 	}
 	for _, code := range Codes() {
 		catalog := catalogs[code]
-		for _, key := range []string{"module.jobs_text", "jobs.empty_text", "cron.intro", "cron.example", "cron.example_line"} {
+		for _, key := range []string{"module.jobs_text", "jobs.empty_text", "cron.intro", "cron.example"} {
 			text := strings.ToLower(catalog.Get(key))
 			if text == "" || strings.Contains(text, "missing") {
 				t.Errorf("%s: %s is missing", code, key)
