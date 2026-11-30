@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
@@ -192,5 +194,32 @@ func TestR_OBJ_3_TheUnfiledTileCountsSeenStacksToo(t *testing.T) {
 	after := read()
 	if after.UnfiledSeen >= before.UnfiledSeen || after.Unfiled != before.Unfiled-(before.UnfiledSeen-after.UnfiledSeen) {
 		t.Fatalf("ignored stack still counted: before %+v after %+v", before, after)
+	}
+}
+
+type unreadableContainers struct{ directory.Containers }
+
+func (unreadableContainers) List(context.Context, string) ([]container.Container, error) {
+	return nil, errors.New("containers unreadable")
+}
+
+// FIX-E0506 : les compteurs du menu ne lisent pas les conteneurs ; leur panne
+// ne les fait pas tomber, la liste Projets (qui compte les propositions) si.
+func TestAPI_CountsSurviveUnreadableContainers(t *testing.T) {
+	server := newTestServer(t)
+	server.seedSmallVPS(t)
+	server.directory.SetObserved(unreadableContainers{}, nil)
+
+	var counts countsResponse
+	response := callAPI(server.Server, http.MethodGet, "/api/counts", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("counts: %d %s", response.Code, response.Body.String())
+	}
+	decodeAPI(t, response, &counts)
+	if counts.Projects != 2 {
+		t.Fatalf("counts.projects %d, want 2", counts.Projects)
+	}
+	if got := callAPI(server.Server, http.MethodGet, "/api/projects", nil); got.Code == http.StatusOK {
+		t.Fatal("the Projects list must fail when the containers cannot be read")
 	}
 }

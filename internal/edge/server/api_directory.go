@@ -473,6 +473,13 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	// Les propositions ne se lisent qu'ici : les compteurs du menu n'ont pas
+	// besoin des conteneurs et ne doivent pas tomber avec eux.
+	proposals, err := s.directory.Proposals(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	shown.Seen = len(proposals)
 	converted, err := s.projectsToJSON(r, httpx.ConvertAll(shown.Projects, func(project directory.ShownProject) directory.Project { return project.Project }))
 	if s.failed(w, r, err, nil) {
 		return
@@ -485,7 +492,8 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 // shownProjects lit tous les projets et tous les services, et rend ce que
-// la liste Projets montre : la même lecture pour la liste et son compteur.
+// la liste Projets montre : la même lecture pour la liste et son compteur, sans les propositions
+// (Seen), que seule la liste lit.
 func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, error) {
 	projects, err := s.reader.ListProjects(ctx)
 	if err != nil {
@@ -495,13 +503,7 @@ func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, erro
 	if err != nil {
 		return directory.ProjectList{}, err
 	}
-	proposals, err := s.directory.Proposals(ctx)
-	if err != nil {
-		return directory.ProjectList{}, err
-	}
-	list := directory.ListShown(projects, services)
-	list.Seen = len(proposals)
-	return list, nil
+	return directory.ListShown(projects, services), nil
 }
 
 func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {
