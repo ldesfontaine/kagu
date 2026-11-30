@@ -240,7 +240,7 @@ export function hasBindings(links: ServiceBindings): boolean {
 }
 
 // Ce que la bande de faits montre d'une adresse publique : son hôte
-// (« blog.exemple.fr »), ou l'adresse telle quelle si elle ne se lit pas.
+// (« blog.example.org »), ou l'adresse telle quelle si elle ne se lit pas.
 export function addressHost(publicURL: string): string {
   try {
     return new URL(publicURL).host;

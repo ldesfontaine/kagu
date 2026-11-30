@@ -15,7 +15,7 @@ const stage = "apres";
 
 const sampleLines = [
   { at: "2026-09-12T11:58:01Z", stream: "stdout", text: "Configuring Redis as session handler" },
-  { at: "2026-09-12T11:58:02Z", stream: "stdout", text: "AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 172.18.0.3. Set the 'ServerName' directive globally to suppress this message" },
+  { at: "2026-09-12T11:58:02Z", stream: "stdout", text: "AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 192.0.2.3. Set the 'ServerName' directive globally to suppress this message" },
   { at: "2026-09-12T11:58:02Z", stream: "stderr", text: "[core:notice] [pid 1] AH00094: Command line: 'apache2 -D FOREGROUND'" },
   { at: "2026-09-12T11:59:40Z", stream: "stdout", text: '192.0.2.10 - - [12/Sep/2026:11:59:40 +0000] "PROPFIND /remote.php/dav/files/admin/ HTTP/1.1" 207 1342 "-" "Mozilla/5.0 (Linux) mirall/3.13.2"' },
   { at: "2026-09-12T12:00:00Z", stream: "stdout", text: "Running cron job OCA\\Files\\BackgroundJob\\ScanFiles" },
