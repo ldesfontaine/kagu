@@ -211,20 +211,12 @@ func privateHost(host string) bool {
 
 // socleWarnings signale tout service du projet « socle » que le plan crée,
 // modifie ou supprime, ou qu'il y fait entrer ou en fait sortir. Le socle se
-// lit par le nom du projet dans la base, et par la place que le fichier
-// donne : un projet renommé ne le cache pas.
+// lit dans la base, et par la place que le fichier donne : un projet renommé
+// ne le cache pas. Le juge est celui de la porte (directory.door).
 func (b *builder) socleWarnings(steps []step) []Warning {
-	socle := map[string]bool{}
-	for _, project := range b.current.Projects {
-		if project.Name != directory.BaseProjectName {
-			continue
-		}
-		for _, environment := range project.Environments {
-			socle[environment.ID] = true
-		}
-	}
 	inSocle := func(environmentID string) bool {
-		return environmentID != "" && (socle[environmentID] || b.names.place(environmentID).project == directory.BaseProjectName)
+		return directory.EnvironmentOfTheBase(b.current.Projects, environmentID) ||
+			(environmentID != "" && directory.NamesTheBase(b.names.place(environmentID).project))
 	}
 	var found []Warning
 	for _, next := range steps {
