@@ -411,13 +411,15 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name       string
-		signer     release.PrivateKey
-		version    string
-		floor      string
-		minVersion string
-		change     func(t *testing.T, served string)
-		reason     string
+		name          string
+		signer        release.PrivateKey
+		version       string
+		floor         string
+		minVersion    string
+		change        func(t *testing.T, served string)
+		reason        string
+		extraSumsName string // nom d'une ligne ajoutée aux sommes, signées de nouveau
+		scriptOnly    bool   // le binaire Go ne juge pas ce cas : préfixe des noms, somme d'un binaire
 	}{
 		{name: "newer version", signer: private, version: "v1.0.1", minVersion: "1.0.0"},
 		{name: "remedy signed by the backup key", signer: backupPrivate, version: "v1.0.0", minVersion: "1.0.0"},
@@ -430,7 +432,7 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, brand.ReleaseSumsFile), "  ", "  ./")
 			}},
-		{name: "changed binary", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "somme fausse",
+		{name: "changed binary", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "somme fausse", scriptOnly: true,
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, release.BinaryName(runtime.GOARCH)), "printf", "echo pwned;printf")
 			}},
@@ -442,6 +444,12 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, brand.ReleaseSignatureFile), "file:SHA256SUMS", "file:other")
 			}},
+		// Des sommes signées dont un nom sortirait de $work ou de $KEPT_DIR (R-B1-14).
+		{name: "sums naming a parent folder", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "SHA256SUMS mal formé",
+			extraSumsName: "../pwned"},
+		{name: "sums naming a file without the binary prefix", signer: private, version: "v1.0.0", minVersion: "1.0.0",
+			reason: "SHA256SUMS mal formé", scriptOnly: true,
+			extraSumsName: "pwned"},
 	}
 	for _, verifier := range installVerifiers {
 		for _, c := range cases {
@@ -450,6 +458,9 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 				served := releasetest.WriteWithFloor(t, c.signer, c.version, c.floor, b.binaries(c.version))
 				if c.change != nil {
 					c.change(t, served)
+				}
+				if c.extraSumsName != "" {
+					signWithExtraSumsLine(t, served, private, c.version, c.floor, c.extraSumsName)
 				}
 				if c.minVersion == "" {
 					b.minVersion = "0.0.0"
@@ -461,12 +472,25 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 				} else {
 					b.refused(stderr, ok, c.reason)
 				}
-				if c.minVersion != "" && c.name != "changed binary" {
+				if c.minVersion != "" && !c.scriptOnly {
 					sameVerdictAsGo(t, served, keys, c.minVersion, ok)
 				}
 			})
 		}
 	}
+}
+
+// signWithExtraSumsLine ajoute aux sommes de la version servie une ligne qui
+// nomme name, et les signe de nouveau : la signature est valable, seul le nom
+// est hors forme.
+func signWithExtraSumsLine(t *testing.T, served string, private release.PrivateKey, version, floor, name string) {
+	t.Helper()
+	sums, err := os.ReadFile(filepath.Join(served, brand.ReleaseSumsFile)) // #nosec G304 -- un fichier du test.
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums = append(sums, strings.Repeat("0", 64)+"  "+name+"\n"...)
+	releasetest.Resign(t, served, private, version, floor, sums)
 }
 
 // legacySignature donne à la signature l'algorithme « Ed », non pré-haché.
