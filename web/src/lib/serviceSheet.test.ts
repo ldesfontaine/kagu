@@ -20,7 +20,7 @@ describe("serviceTabsOf", () => {
 
 describe("addressHost", () => {
   it("garde l'hôte, sans schéma ni chemin", () => {
-    expect(addressHost("https://wiki.exemple.fr/accueil")).toBe("wiki.exemple.fr");
+    expect(addressHost("https://wiki.example.org/accueil")).toBe("wiki.example.org");
   });
 
   it("rend telle quelle une adresse qui n'en est pas une", () => {
