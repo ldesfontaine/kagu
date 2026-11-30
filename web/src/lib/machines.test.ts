@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, test } from "vitest";
 
 import type { Machine } from "../api/machines";
@@ -71,17 +74,18 @@ test("joinPasteText : la commande, puis le jeton, chacun sur sa ligne", () => {
   expect(joinPasteText({ command: "curl … | sudo sh -s -- join --rights manage", token: "kg_secret" })).toBe("curl … | sudo sh -s -- join --rights manage\nkg_secret\n");
 });
 
-const archivedAgent = { agent: { revoked_at: "2026-10-31T10:00:00Z" } } as Pick<Machine, "agent">;
-const activeAgent = { agent: { revoked_at: null } } as Pick<Machine, "agent">;
+const archived = { presence: "archived" } as const;
+const online = { presence: "online" } as const;
+const unexpected = { presence: "unexpected" } as const;
 
-test("une machine est archivée quand son agent est révoqué, pas avant", () => {
-  expect(isArchived(archivedAgent)).toBe(true);
-  expect(isArchived(activeAgent)).toBe(false);
-  expect(isArchived({ agent: null })).toBe(false);
+test("une machine est archivée quand le serveur le dit, pas avant", () => {
+  expect(isArchived(archived)).toBe(true);
+  expect(isArchived(online)).toBe(false);
+  expect(isArchived(unexpected)).toBe(false);
 });
 
 test("les machines attendues sont les non archivées : l'archive reste dans la liste mais ne compte pas", () => {
-  expect(liveMachines([archivedAgent, activeAgent, { agent: null }])).toEqual([activeAgent, { agent: null }]);
+  expect(liveMachines([archived, online, unexpected])).toEqual([online, unexpected]);
 });
 
 test("garder l'historique part tout de suite ; effacer attend le nom tapé tel quel", () => {
@@ -101,10 +105,12 @@ test("le type de chaque machine se retrouve par identifiant", () => {
   expect(kindsByID([{ id: "a", kind: "vm" }]).get("a")).toBe("vm");
 });
 
-test("le ton d'une machine : vert en ligne, rouge hors ligne, gris archivée", () => {
-  expect(machineTone({ online: true, ...activeAgent })).toBe("ok");
-  expect(machineTone({ online: false, ...activeAgent })).toBe("danger");
-  expect(machineTone({ online: false, ...archivedAgent })).toBe("neutral");
+// La table de parité de la présence, jouée aussi côté Go
+// (TestR_ARB19_N8_PresenceParity) : l'écran lit l'état que le serveur juge.
+const presenceCases = JSON.parse(readFileSync(join(import.meta.dirname, "../../../internal/fact/machine/testdata/presence_parity.json"), "utf8")) as { case: string; presence: Machine["presence"]; tone: string }[];
+
+test.each(presenceCases)("R-ARB19-N8 : $case, ton $tone", (found) => {
+  expect(machineTone({ presence: found.presence })).toBe(found.tone);
 });
 
 test("les services se comptent par machine ; une machine sans service n'a pas d'entrée", () => {

@@ -12,6 +12,8 @@ import type { Step } from "../lib/steps";
 // machine porte (sondes, conteneurs, mesures, réseau) se lit par le module
 // de cette ressource.
 
+export type MachinePresence = "online" | "offline" | "unexpected" | "archived";
+
 export interface Machine {
   id: string;
   name: string;
@@ -19,7 +21,11 @@ export interface Machine {
   address: string;
   os: string;
   arch: string;
+  // Le flux de son agent est ouvert.
   online: boolean;
+  // L'état que le serveur juge (machine.PresenceState) : l'écran le lit, il ne
+  // le recalcule pas.
+  presence: MachinePresence;
   // Ce que l'agent a dit à l'ouverture du flux et que le serveur a refusé
   // (system, version) ; la valeur affichée est celle d'avant.
   report_rejected: string[];

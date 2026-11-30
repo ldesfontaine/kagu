@@ -2,6 +2,7 @@ import { Link } from "react-router";
 
 import type { MapBox, MapEntry, MapZone, NetworkMap } from "../../api/network";
 import { useT } from "../../i18n/context";
+import { machineTone } from "../../lib/machines";
 import { badgeText, boxTarget, guestZones, isHost, isLit, serviceCount, shownServices, stateTone, worstState } from "../../lib/netmap";
 import { Icon } from "../Icon";
 import { Pill } from "../Pill";
@@ -38,7 +39,7 @@ export function MachineBox({ box, context }: { box: MapBox; context: BoxContext 
   const lit = isLit(box, context.lit);
   return (
     <article
-      className={`netmap-box kind-${box.kind}${host ? " is-host" : ""}${box.managed ? "" : " is-unmanaged"}${isFolded ? " is-folded" : ""}${box.online || !box.managed ? "" : " is-offline"}${lit ? " is-lit" : ""}${context.lit !== null && !lit ? " is-dim" : ""}`}
+      className={`netmap-box kind-${box.kind}${host ? " is-host" : ""}${box.managed ? "" : " is-unmanaged"}${isFolded ? " is-folded" : ""}${box.presence === "offline" ? " is-offline" : ""}${lit ? " is-lit" : ""}${context.lit !== null && !lit ? " is-dim" : ""}`}
       data-anchor={box.id}
       onPointerEnter={host ? () => context.hover(box.id) : undefined}
       onPointerLeave={host ? () => context.hover(null) : undefined}
@@ -63,10 +64,10 @@ export function MachineBox({ box, context }: { box: MapBox; context: BoxContext 
 }
 
 function dotOf(box: MapBox): string {
-  if (!box.managed) {
+  if (box.presence === "") {
     return box.guest_status === "running" ? "ok" : "neutral";
   }
-  return box.online ? "ok" : "danger";
+  return machineTone({ presence: box.presence });
 }
 
 // « VM sur pve » : un clic amène à l'hôte et met ses invités en évidence.

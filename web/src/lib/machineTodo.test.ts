@@ -27,7 +27,7 @@ function agent(over: Partial<Agent> = {}): Agent {
 const unrelatedProxmox: Machine["proxmox"] = { declared: false, guests: 0, last_error: "", backup_blind: false, node: "", cluster: null, guest_list: [], hosted: null };
 
 function machine(over: Partial<Machine> = {}): Machine {
-  return { id: "m", name: "m", agent: agent(), kind: "vm", kind_override: "", role: "generic", roles: [], proxmox: unrelatedProxmox, ...over } as Machine;
+  return { id: "m", name: "m", presence: "online", agent: agent(), kind: "vm", kind_override: "", role: "generic", roles: [], proxmox: unrelatedProxmox, ...over } as Machine;
 }
 
 test("une machine qui va n'a rien à faire", () => {
@@ -35,11 +35,11 @@ test("une machine qui va n'a rien à faire", () => {
 });
 
 test("sans agent, c'est la seule chose à dire", () => {
-  expect(machineTodos(machine({ agent: null, kind: "unknown" }), [], "v0.4.2")).toEqual([{ kind: "agent_missing" }]);
+  expect(machineTodos(machine({ agent: null, presence: "unexpected", kind: "unknown" }), [], "v0.4.2")).toEqual([{ kind: "agent_missing" }]);
 });
 
 test("une machine archivée n'a rien à faire : son agent est coupé exprès", () => {
-  expect(machineTodos(machine({ agent: agent({ revoked_at: "2026-02-01T00:00:00Z" }), kind: "unknown" }), [], "v0.5.0")).toEqual([]);
+  expect(machineTodos(machine({ agent: agent({ revoked_at: "2026-02-01T00:00:00Z" }), presence: "archived", kind: "unknown" }), [], "v0.5.0")).toEqual([]);
 });
 
 test("un agent que le serveur dit en retard propose la mise à jour, et lui seul", () => {

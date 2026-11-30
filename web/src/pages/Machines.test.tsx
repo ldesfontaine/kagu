@@ -39,6 +39,7 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
     os: "Debian 12",
     arch: "amd64",
     online: true,
+    presence: "online",
     report_rejected: [],
     update_last: false,
     last_seen_at: null,
@@ -96,7 +97,7 @@ describe("Machines", () => {
   });
 
   it("une machine qui ne répond pas prend deux colonnes, son point est rouge", () => {
-    machines = [machine("m1", { online: false })];
+    machines = [machine("m1", { online: false, presence: "offline" })];
     const markup = render();
     expect(markup).toContain('class="card tile is-attention"');
     expect(markup).toContain('<span class="glyph-dot danger"></span>');

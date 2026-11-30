@@ -29,16 +29,16 @@ export function Dot({ tone }: { tone: Tone }) {
   return <span className={`dot ${tone}`} />;
 }
 
-const machineStateWords = { ok: "state.online", danger: "state.offline", neutral: "state.archived" } as const;
+const machineStateWords = { online: "state.online", offline: "state.offline", unexpected: "state.unexpected", archived: "state.archived" } as const;
 
-// L'état d'une machine : en ligne, hors ligne, ou archivée (agent révoqué,
-// historique gardé) : ni attendue ni en défaut, donc neutre.
-export function MachineStatePill({ machine, small = false }: { machine: Pick<Machine, "online" | "agent">; small?: boolean }) {
+// L'état d'une machine : en ligne, hors ligne, sans agent, ou archivée (agent
+// révoqué, historique gardé) : seule une machine attendue qui manque est en
+// défaut.
+export function MachineStatePill({ machine, small = false }: { machine: Pick<Machine, "presence">; small?: boolean }) {
   const t = useT();
-  const tone = machineTone(machine);
   return (
-    <Pill tone={tone} small={small}>
-      {t(machineStateWords[tone])}
+    <Pill tone={machineTone(machine)} small={small}>
+      {t(machineStateWords[machine.presence])}
     </Pill>
   );
 }

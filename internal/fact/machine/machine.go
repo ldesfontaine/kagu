@@ -57,11 +57,36 @@ type Status struct {
 	Online bool
 }
 
-// IsOffline : une machine attendue (son agent est actif) dont le flux n'est
-// pas ouvert. Une machine sans agent, ou à l'agent révoqué, n'est attendue de
-// personne.
-func (s Status) IsOffline() bool {
-	return s.Agent.IsActive() && !s.Online
+// PresenceState est l'état d'une machine tel que l'opérateur le lit : une seule
+// définition, calculée ici, que l'API rend et que l'écran affiche sans la
+// recalculer.
+type PresenceState string
+
+const (
+	// L'agent est actif et son flux est ouvert.
+	PresenceOnline PresenceState = "online"
+	// L'agent est actif et son flux n'est pas ouvert : la machine est attendue
+	// et elle manque.
+	PresenceOffline PresenceState = "offline"
+	// Aucun agent ne s'est enrôlé : personne n'attend cette machine.
+	PresenceUnexpected PresenceState = "unexpected"
+	// L'agent est révoqué : la machine garde son historique, elle n'est ni
+	// attendue ni en défaut.
+	PresenceArchived PresenceState = "archived"
+)
+
+// PresenceState juge la machine : l'agent d'abord, puis le flux.
+func (s Status) PresenceState() PresenceState {
+	switch {
+	case !s.Agent.Exists():
+		return PresenceUnexpected
+	case s.Agent.IsRevoked():
+		return PresenceArchived
+	case s.Online:
+		return PresenceOnline
+	default:
+		return PresenceOffline
+	}
 }
 
 // Token est un jeton d'enrôlement tel que la base le connaît : sans son clair.

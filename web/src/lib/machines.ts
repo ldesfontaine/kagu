@@ -98,17 +98,18 @@ export function machineSeen(t: Translate, machine: Pick<Machine, "online" | "las
 export const kaguMachineID = "local";
 
 // Une machine archivée : son agent est révoqué (supprimée en gardant
-// l'historique), tout le reste demeure. Ré-enrôler la remet en service.
-export function isArchived(machine: Pick<Machine, "agent">): boolean {
-  return machine.agent !== null && machine.agent.revoked_at !== null;
+// l'historique), tout le reste demeure. Ré-enrôler la remet en service. Le
+// serveur en juge (presence), l'écran le lit.
+export function isArchived(machine: Pick<Machine, "presence">): boolean {
+  return machine.presence === "archived";
 }
 
+// Le ton de chaque état : seule une machine attendue qui manque est en défaut.
+const presenceTones = { online: "ok", offline: "danger", unexpected: "neutral", archived: "neutral" } as const;
+
 // Le ton de l'état d'une machine : la puce et le point de son dessin.
-export function machineTone(machine: Pick<Machine, "online" | "agent">): "ok" | "danger" | "neutral" {
-  if (isArchived(machine)) {
-    return "neutral";
-  }
-  return machine.online ? "ok" : "danger";
+export function machineTone(machine: Pick<Machine, "presence">): "ok" | "danger" | "neutral" {
+  return presenceTones[machine.presence];
 }
 
 // Le nombre de services de chaque machine, pour le pied de sa tuile.
@@ -122,7 +123,7 @@ export function servicesPerMachine(services: readonly Pick<DeclaredService, "mac
 
 // Les machines que l'on attend : les archivées restent dans la liste, mais ne
 // comptent ni parmi les machines en ligne ni parmi celles en défaut.
-export function liveMachines<M extends Pick<Machine, "agent">>(machines: M[]): M[] {
+export function liveMachines<M extends Pick<Machine, "presence">>(machines: M[]): M[] {
   return machines.filter((machine) => !isArchived(machine));
 }
 

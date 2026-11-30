@@ -49,7 +49,7 @@ export function Machines({ tab }: { tab: MachinesTab }) {
   const [mode, setMode] = useViewMode("machines", "cards", machineViews);
   const list = machines.data?.machines ?? [];
   const live = liveMachines(list);
-  const online = live.filter((machine) => machine.online).length;
+  const online = live.filter((machine) => machine.presence === "online").length;
   const rows = useMemo(() => buildMachineTree(list), [list]);
   const currents = useMemo(() => new Map((resources.data?.machines ?? []).map((current) => [current.machine_id, current])), [resources.data]);
   const services = useMemo(() => servicesPerMachine(declared.data?.services ?? []), [declared.data]);

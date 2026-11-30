@@ -72,7 +72,7 @@ func (b *builder) placeMachines() {
 		found := b.machines[id]
 		b.addBox(&Box{
 			ID: machineBoxID(id), MachineID: id, Name: found.Name, Kind: found.Kind, VMID: vmids[id],
-			Managed: true, Online: found.Online, Address: hostOf(found.Address),
+			Managed: true, Online: found.Online, Presence: found.Presence, Address: hostOf(found.Address),
 		})
 		b.subjects[machineBoxID(id)] = subject{address: addressOf(found.Address), vlan: b.vlanOfMachine(id)}
 	}

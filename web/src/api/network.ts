@@ -1,6 +1,7 @@
 import { useResource, type Resource } from "../hooks/useResource";
 import { segment } from "./client";
 import type { Container, Engine } from "./containers";
+import type { MachinePresence } from "./machines";
 import type { LinkNature, LinkProof, LinkSignal } from "./links";
 
 // La topologie des conteneurs : réseaux, ports publiés, dépendances. Sujet
@@ -86,6 +87,9 @@ export interface MapBox {
   node: string;
   managed: boolean;
   online: boolean;
+  // L'état de présence d'une machine enrôlée, vide pour un invité que seul son
+  // hôte connaît.
+  presence: MachinePresence | "";
   guest_status: string;
   address: string;
   zone_id: string;
