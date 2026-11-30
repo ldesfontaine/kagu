@@ -476,10 +476,12 @@ func TestOneDefinition_UntrustedText(t *testing.T) {
 	}
 }
 
-// tokenHashHandWritten relève les fonctions d'un seul paramètre chaîne qui
-// rendent hex.EncodeToString(sha256.Sum256([]byte(paramètre))[:]) : une
-// deuxième empreinte de jeton. Un site qui hache autre chose qu'un jeton
-// (contenu, clé, plan) a plus d'un paramètre ou n'est pas cette forme.
+// tokenHashHandWritten relève les fonctions qui rendent, tel quel en texte
+// (hex, base64 ou %x), le SHA-256 d'un de leurs paramètres chaîne : une
+// deuxième empreinte de jeton, quel que soit le nombre de paramètres et la
+// façon de hacher (Sum256, ou New puis Write). Un site qui hache autre chose
+// qu'un jeton (contenu, clé, plan) ne convertit pas un paramètre chaîne, ou
+// rend l'empreinte coupée ou suivie d'un autre texte.
 func tokenHashHandWritten(fileSet *token.FileSet, file *ast.File) []string {
 	var found []string
 	for _, declaration := range file.Decls {
@@ -487,8 +489,8 @@ func tokenHashHandWritten(fileSet *token.FileSet, file *ast.File) []string {
 		if !ok || function.Body == nil {
 			continue
 		}
-		param, ok := singleStringParam(function)
-		if !ok || !hashesParamAsHex(function, param) {
+		params := stringParams(function)
+		if len(params) == 0 || !hashesParamAsText(function, params) {
 			continue
 		}
 		found = append(found, fileSet.Position(function.Pos()).String()+": "+function.Name.Name)
@@ -496,32 +498,102 @@ func tokenHashHandWritten(fileSet *token.FileSet, file *ast.File) []string {
 	return found
 }
 
-// singleStringParam rend le nom du seul paramètre, s'il est de type string.
-func singleStringParam(function *ast.FuncDecl) (string, bool) {
-	params := function.Type.Params.List
-	if len(params) != 1 || len(params[0].Names) != 1 || !isIdent(params[0].Type, "string") {
-		return "", false
+// stringParams rend les noms des paramètres de type string.
+func stringParams(function *ast.FuncDecl) []string {
+	var names []string
+	for _, field := range function.Type.Params.List {
+		if !isIdent(field.Type, "string") {
+			continue
+		}
+		for _, name := range field.Names {
+			names = append(names, name.Name)
+		}
 	}
-	return params[0].Names[0].Name, true
+	return names
 }
 
-// hashesParamAsHex dit si le corps appelle sha256.Sum256([]byte(param)) et
-// rend tel quel hex.EncodeToString du résultat : une empreinte coupée ou
-// suivie d'un autre texte n'est pas celle d'un jeton.
-func hashesParamAsHex(function *ast.FuncDecl, param string) bool {
-	hashes, returnsHex := false, false
+// hashesParamAsText dit si le corps hache un paramètre par SHA-256 (Sum256 sur
+// []byte(paramètre), ou New puis Write) et rend tel quel l'encodage texte du
+// résultat.
+func hashesParamAsText(function *ast.FuncDecl, params []string) bool {
+	usesNew := false
+	ast.Inspect(function.Body, func(node ast.Node) bool {
+		_, isNew := isSelectorCall(node, "sha256", "New")
+		usesNew = usesNew || isNew
+		return true
+	})
+	hashes, returnsText := false, false
 	ast.Inspect(function.Body, func(node ast.Node) bool {
 		if returned, ok := node.(*ast.ReturnStmt); ok && len(returned.Results) == 1 {
-			_, isHex := isSelectorCall(returned.Results[0], "hex", "EncodeToString")
-			returnsHex = returnsHex || isHex
+			returnsText = returnsText || isTextEncoding(returned.Results[0])
 		}
-		if call, ok := isSelectorCall(node, "sha256", "Sum256"); ok && len(call.Args) == 1 {
-			convert, ok := call.Args[0].(*ast.CallExpr)
-			hashes = hashes || (ok && len(convert.Args) == 1 && isIdent(convert.Args[0], param))
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		_, isSum := isSelectorCall(call, "sha256", "Sum256")
+		selector, isMethod := call.Fun.(*ast.SelectorExpr)
+		isWrite := usesNew && isMethod && selector.Sel.Name == "Write"
+		if isSum || isWrite {
+			hashes = hashes || convertsParamToBytes(call.Args, params)
 		}
 		return true
 	})
-	return hashes && returnsHex
+	return hashes && returnsText
+}
+
+// convertsParamToBytes dit si un des arguments contient []byte(…) d'une
+// expression qui nomme un des paramètres.
+func convertsParamToBytes(args []ast.Expr, params []string) bool {
+	found := false
+	for _, arg := range args {
+		ast.Inspect(arg, func(node ast.Node) bool {
+			convert, ok := node.(*ast.CallExpr)
+			if !ok || len(convert.Args) != 1 {
+				return true
+			}
+			if array, ok := convert.Fun.(*ast.ArrayType); ok && isIdent(array.Elt, "byte") {
+				found = found || namesAny(convert.Args[0], params)
+			}
+			return true
+		})
+	}
+	return found
+}
+
+// namesAny dit si l'expression nomme un des identifiants.
+func namesAny(expr ast.Expr, names []string) bool {
+	found := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if ident, ok := node.(*ast.Ident); ok && slices.Contains(names, ident.Name) {
+			found = true
+		}
+		return true
+	})
+	return found
+}
+
+// isTextEncoding dit si l'expression rend des octets en texte :
+// hex.EncodeToString, base64.<codage>.EncodeToString ou fmt.Sprintf("%x", …).
+func isTextEncoding(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if _, isHex := isSelectorCall(call, "hex", "EncodeToString"); isHex {
+		return true
+	}
+	if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "EncodeToString" {
+		if encoding, ok := selector.X.(*ast.SelectorExpr); ok && isIdent(encoding.X, "base64") {
+			return true
+		}
+	}
+	if _, isSprintf := isSelectorCall(call, "fmt", "Sprintf"); isSprintf && len(call.Args) > 0 {
+		if format, ok := call.Args[0].(*ast.BasicLit); ok {
+			return format.Value == `"%x"` || format.Value == `"%X"`
+		}
+	}
+	return false
 }
 
 // Une empreinte de jeton s'écrit par ident.HashToken, nulle part ailleurs :
@@ -653,6 +725,46 @@ func hashToken(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func hashTokenPercent(s string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s)))
+}
+
+func hashTokenUpper(s string) string {
+	return fmt.Sprintf("%X", sha256.Sum256([]byte(s)))
+}
+
+func hashTokenBase64(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func hashTokenStream(s string) string {
+	hasher := sha256.New()
+	hasher.Write([]byte(s))
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func hashTokenSalted(token, salt string) string {
+	sum := sha256.Sum256([]byte(salt + token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Pas une faute : un contenu, une empreinte coupée, un texte suivi d'un préfixe.
+func hashContent(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+func hashShort(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:8]
+}
+
+func hashPrefixed(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return "auto_" + hex.EncodeToString(sum[:8])
+}
+
 func sameSecret(given, expected []byte) bool {
 	return subtle.ConstantTimeCompare(given, expected) == 1
 }
@@ -690,8 +802,10 @@ func sameCode(given, stored string) bool {
 	if got := secretCompares(fileSet, file); len(got) != 2 {
 		t.Errorf("hand-written secret compare (subtle, hmac) not caught: %v", got)
 	}
-	if got := tokenHashHandWritten(fileSet, file); len(got) != 1 {
-		t.Errorf("copied token hash not caught: %v", got)
+	// hashToken, puis %x, %X, base64, New + Write, deux paramètres ; les trois
+	// dernières fonctions ne sont pas des empreintes de jeton.
+	if got := tokenHashHandWritten(fileSet, file); len(got) != 6 {
+		t.Errorf("copied token hash (hex, %%x, %%X, base64, New+Write, two params) not caught: %v", got)
 	}
 	// Le même motif écrit autrement (« \x24 » pour « $ ») : une seule valeur.
 	if got := regexpLiterals(fileSet, file); len(got["^[0-9a-f]{64}$"]) != 2 {
