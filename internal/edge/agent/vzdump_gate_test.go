@@ -6,12 +6,16 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
 	"os/user"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -283,4 +287,82 @@ func currentGroup(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return group.Name
+}
+
+// gateOverRealSocket joue la porte sur une vraie socket Unix : le pair est
+// ce processus, l'uid vient du noyau (peercred.Peer). Rend ce qui a été lancé
+// et l'en-tête reçu.
+func gateOverRealSocket(t *testing.T, lookup accountLookup) (launched [][]string, header string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	listener, err := net.Listen("unix", filepath.Join(dir, "gate.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	launch := func(_ context.Context, args []string, _, _ io.Writer) (int, error) {
+		launched = append(launched, args)
+		return 0, nil
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		server, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer server.Close()
+		_ = serveVzdumpGateFor(context.Background(), server, lookup, launch)
+	}()
+	client, err := net.Dial("unix", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := client.Write([]byte("105 zstd\n")); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(client)
+	for {
+		kind, payload, err := readGateFrame(reader)
+		if err != nil {
+			break
+		}
+		if kind == gateFrameHeader {
+			header = string(payload)
+		}
+	}
+	<-done
+	return launched, header
+}
+
+// Décision du 26/11/2026 : la porte sert root ou le compte de l'agent, nul
+// autre. Le pair de ce test (ni root, ni l'agent) est refusé sur une vraie
+// socket, et un compte introuvable vaut refus.
+func TestT0409_VzdumpGate_ARealPeerThatIsNeitherRootNorTheAgentIsRefused(t *testing.T) {
+	self := strconv.Itoa(os.Getuid())
+	if os.Getuid() == 0 {
+		t.Skip("root is the one peer the gate admits")
+	}
+	elsewhere := func(string) (*user.User, error) { return &user.User{Uid: self + "1"}, nil }
+	missing := func(string) (*user.User, error) { return nil, user.UnknownUserError(brand.AgentAccount) }
+	for name, lookup := range map[string]accountLookup{
+		"another account is the agent": elsewhere,
+		"the account lookup fails":     missing,
+	} {
+		launched, header := gateOverRealSocket(t, lookup)
+		if len(launched) != 0 || header != gateRefused {
+			t.Errorf("%s: launched %q, header %q", name, launched, header)
+		}
+	}
+	// Témoin : le même pair, reconnu comme le compte de l'agent, passe.
+	agent := func(string) (*user.User, error) { return &user.User{Uid: self}, nil }
+	launched, header := gateOverRealSocket(t, agent)
+	if len(launched) != 1 || header != gateAccepted {
+		t.Errorf("the agent account: launched %q, header %q", launched, header)
+	}
 }
