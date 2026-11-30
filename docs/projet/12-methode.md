@@ -186,6 +186,10 @@ du front avec une faille haute ou critique arrête la CI (il faut le réseau).
 `make e2e` suit : il compile le serveur de données fictives, télécharge
 Chromium si besoin (`playwright install chromium`, réseau) et joue le parcours
 navigateur de `web/e2e`.
+En local, `make ci` joue ces cibles sur deux files, sans jamais deux étapes
+lourdes en mémoire à la fois : le `Makefile` dit lesquelles et leurs pics.
+`E2E_LOCK=<fichier>` fait attendre le parcours derrière ce verrou (machine
+partagée).
 Dans `go.mod`, `go 1.26` dit ce qu'il faut pour lire le module ; la ligne
 `toolchain go1.26.11` fixe le correctif que la CI et les builds utilisent.
 

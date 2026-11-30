@@ -16,7 +16,7 @@ FRONT_DIR   := web
 
 export CGO_ENABLED = 0
 
-.PHONY: build release release-binaries run test ci fmt vet staticcheck vulncheck gosec dupl scripts-test front front-check e2e clean
+.PHONY: build release release-binaries run test ci light heavy fmt vet staticcheck vulncheck gosec dupl scripts-test front front-check e2e e2e-fixture clean
 
 # Le front compilé est embarqué par go:embed : il précède tout build ou test Go.
 build: front
@@ -56,10 +56,14 @@ front-check: $(FRONT_DIR)/node_modules/.stamp
 # Le parcours navigateur : Chromium sans tête contre le vrai serveur sur des
 # données fictives (le test Go TestE2EFixtureServer, compilé à part pour que
 # Playwright l'arrête proprement). `playwright install` ne télécharge que si
-# le navigateur manque.
-e2e: front $(FRONT_DIR)/node_modules/.stamp
+# le navigateur manque. E2E_LOCK=<fichier> : Playwright attend ce verrou
+# (flock) ; sur une machine partagée, deux parcours à la fois se font tomber (#859).
+E2E_LOCK ?=
+e2e: e2e-fixture $(FRONT_DIR)/node_modules/.stamp
+	cd $(FRONT_DIR) && npx playwright install chromium && $(if $(E2E_LOCK),flock $(E2E_LOCK)) npm run e2e
+
+e2e-fixture: front
 	go test -c -o $(FRONT_DIR)/e2e/.fixture.test ./internal/edge/server
-	cd $(FRONT_DIR) && npx playwright install chromium && npm run e2e
 
 # dev/ est ton /etc et ton /var/lib locaux : créé une fois, jamais effacé.
 # serve crée dev/state lui-même, en 0700 : ouvert, il refuse de démarrer.
@@ -71,7 +75,18 @@ run: build
 test: front
 	go test ./...
 
-ci: fmt vet staticcheck front-check e2e test vulncheck gosec dupl scripts-test build
+# make ci : deux files, jamais deux étapes lourdes en mémoire à la fois (un
+# processus de 2 Go tué par le noyau a fait tomber la VM de 8 Go, 30/11/2026).
+# Pics mesurés seuls (somme des processus) : Playwright 1,9 Go ; à côté, les
+# légères, 0,8 Go au plus. vet et vulncheck (1,7-1,8 Go) passent avec les
+# lourdes, une par une, le parcours fini. -O garde la sortie d'un seul tenant.
+ifeq ($(MAKECMDGOALS),ci)
+MAKEFLAGS += -j2 --output-sync=target
+endif
+ci: e2e-fixture .WAIT e2e light .WAIT heavy
+.NOTPARALLEL: light heavy
+light: fmt front-check dupl scripts-test build
+heavy: vet vulncheck staticcheck gosec test
 
 fmt:
 	@unformatted="$$(gofmt -l . ; go run $(GOIMPORTS) -l .)"; \
