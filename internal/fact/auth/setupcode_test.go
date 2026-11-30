@@ -99,6 +99,31 @@ func TestEnable_AnExpiredCodeIsRefusedFromItsExpiryInstant(t *testing.T) {
 	}
 }
 
+// Le code saisi se compare à l'empreinte gardée par ident.ConstantTimeEqual :
+// ni l'empreinte elle-même, ni le code allongé ou tronqué, ni un autre code
+// de même longueur ne passent pour le bon. Quatre essais : le cinquième
+// brûlerait le code.
+func TestR_A2_5_OnlyTheIssuedCodeMatchesItsStoredHash(t *testing.T) {
+	service, store := newTestService(t)
+	issued := issueCodeIssued(t, service)
+	for name, given := range map[string]string{
+		"the stored hash":    store.code.Hash,
+		"one digit more":     issued.Code + "0",
+		"one digit less":     issued.Code[:len(issued.Code)-1],
+		"a wrong same-sized": wrongCode(issued.Code),
+	} {
+		if _, err := service.EnableNative(context.Background(), none, given, "lucas", "correct horse battery"); !errors.Is(err, ErrSetupCodeWrong) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if store.state.Mode == ModeNative {
+		t.Fatal("an account was created with a wrong code")
+	}
+	if _, err := service.EnableNative(context.Background(), none, issued.Code, "lucas", "correct horse battery"); err != nil {
+		t.Fatalf("the issued code: %v", err)
+	}
+}
+
 func issueCodeIssued(t *testing.T, service *Service) IssuedSetupCode {
 	t.Helper()
 	issued, err := service.IssueSetupCode(context.Background())

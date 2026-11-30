@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"fmt"
 	"math/big"
@@ -91,7 +90,7 @@ func (s *Service) requireSetupCode(ctx context.Context, given string) error {
 	if stored.Hash == "" || !s.now().Before(stored.Expires) || stored.Failures >= MaxSetupCodeFailures {
 		return ErrSetupCodeUnusable
 	}
-	if !hmac.Equal([]byte(ident.HashToken(given)), []byte(stored.Hash)) {
+	if !ident.ConstantTimeEqual(ident.HashToken(given), stored.Hash) {
 		if err := s.store.RecordSetupCodeFailure(ctx); err != nil {
 			return err
 		}
