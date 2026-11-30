@@ -121,9 +121,6 @@ func playMigrationsBefore(raw *sql.DB, first int) error {
 	return nil
 }
 
-// Rejouer toutes les migrations coûte un quart de seconde, à chaque test :
-// elles sont jouées une fois par processus, et chaque test part d'une copie.
-// store.Open rejoue ce qui manque, donc une migration nouvelle reste couverte.
 // SealKey est la paire X25519 de tous les agents que les bancs enrôlent : le
 // serveur y scelle le champ secret des ordres (R-D3-10), le test l'ouvre avec.
 var SealKey = func() *ecdh.PrivateKey {
@@ -145,6 +142,9 @@ func OpenedOrder(body agentwire.OrderBody) (agentwire.OrderBody, error) {
 	return body, err
 }
 
+// Rejouer toutes les migrations coûte un quart de seconde, à chaque test :
+// elles sont jouées une fois par processus, et chaque test part d'une copie.
+// store.Open rejoue ce qui manque, donc une migration nouvelle reste couverte.
 var (
 	templateOnce  sync.Once
 	templateFiles map[string][]byte

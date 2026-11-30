@@ -122,11 +122,11 @@ func TestR_D3_10_AChangedFieldWithoutResigningIsRefusedBadSignature(t *testing.T
 // Un agent ré-enrôlé tire une autre paire : un champ scellé pour l'ancienne
 // ne s'ouvre plus chez lui (R-B1-18).
 func TestR_D3_10_AReenrolledAgentCannotOpenAnOlderField(t *testing.T) {
-	first, err := NewIdentity("https://kagu.example", "fr", nil)
+	first, err := NewIdentity("https://kagu.example.org", "fr", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := NewIdentity("https://kagu.example", "fr", nil)
+	second, err := NewIdentity("https://kagu.example.org", "fr", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
