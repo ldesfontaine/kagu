@@ -146,10 +146,12 @@ type Service struct {
 	background sync.WaitGroup
 }
 
-// repoKey nomme un dépôt : la source et sa cible.
+// repoKey nomme un dépôt : la source et sa cible, ou sa destination externe
+// (un dépôt externe a sa propre clé de verrou).
 type repoKey struct {
-	source string
-	target string
+	source      string
+	target      string
+	destination string
 }
 
 func New(store Store, machines Machines, logger *slog.Logger) *Service {

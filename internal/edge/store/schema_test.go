@@ -110,11 +110,11 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 			t.Errorf("001_schema.sql seulement : %s", line)
 		}
 	}
-	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 84 {
-		t.Errorf("%d tables, 84 attendues (83 et schema_migrations)", tables)
+	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 85 {
+		t.Errorf("%d tables, 85 attendues (84 et schema_migrations)", tables)
 	}
 	versions, err := fresh.AppliedVersions(context.Background())
-	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63}) {
+	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64}) {
 		t.Fatalf("versions notées : %v %v", versions, err)
 	}
 }
@@ -165,6 +165,14 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 	}
 }
 
+// waitingTables sont des tables créées avant leur code, avec la raison : la
+// clé étrangère de restic_backups.destination_id doit viser une table dès la
+// première reconstruction (SQLite n'en ajoute pas après coup). Une ligne
+// sort d'ici avec le ticket qui écrit la table.
+var waitingTables = map[string]string{
+	"external_destinations": "T09-06 écrit les destinations ; la 064 la crée pour la clé étrangère de restic_backups",
+}
+
 // Le garde-fou contre le schéma mort : chaque table est lue et écrite par le
 // store, et chaque colonne y est nommée, dans un fichier qui nomme sa table.
 // Une table ou une colonne que plus rien ne touche se retire, ou ce test le
@@ -176,7 +184,7 @@ func TestSchema_EveryTableAndColumnIsUsedByTheStore(t *testing.T) {
 	// DELETE FROM efface, il ne lit pas.
 	readable := regexp.MustCompile(`(?i)DELETE\s+FROM`).ReplaceAllString(all, "DELETE")
 	for _, table := range schemaTables(t, db) {
-		if table == "schema_migrations" {
+		if table == "schema_migrations" || waitingTables[table] != "" {
 			continue
 		}
 		reads := regexp.MustCompile(`(?i)\b(FROM|JOIN)\s+"?` + table + `\b`)
