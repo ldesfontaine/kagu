@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 )
@@ -636,4 +638,49 @@ func TestR_GESTE_8(t *testing.T) {
 			t.Fatal("the other machine was deleted")
 		}
 	})
+	// R-A4-2 : un verbe passé au niveau 3 ou 4 entre le dépôt et la
+	// confirmation est fermé aux jetons ; sa demande est refusée, rien n'est
+	// rejoué.
+	for _, level := range []int{3, 4} {
+		t.Run(fmt.Sprintf("a verb raised to level %d is refused at confirmation", level), func(t *testing.T) {
+			gesture, lowered, raised := raisedWitness(t, verb.Default, level)
+
+			useRegistry(t, lowered)
+			server := newTestServer(t)
+			server.enroll(t, "vps-paris-1", remoteID)
+			bearer, _ := server.issueWriteToken(t, "agent", gesture.ID)
+			asked := callBearerBody(server.Server, http.MethodPut, witnessPath, bearer, witnessBody, onBehalfOfHeader, "alice-sub")
+			if asked.Code != http.StatusAccepted {
+				t.Fatalf("ask: %d %s", asked.Code, asked.Body.String())
+			}
+			var reply verbRequestReplyJSON
+			decodeAPI(t, asked, &reply)
+			useRegistry(t, raised)
+			before := server.latestAuditID(t)
+
+			got := server.confirmRequest(reply.RequestID)
+
+			if got.Code != http.StatusConflict || errorCode(t, got) != "verb_request.verb_removed" {
+				t.Fatalf("confirm: %d %s", got.Code, got.Body.String())
+			}
+			rejected := 0
+			for _, event := range server.auditSince(t, before) {
+				switch event.Action {
+				case audit.VerbReject:
+					rejected++
+					if event.ObjectID != reply.RequestID {
+						t.Fatalf("event %+v", event)
+					}
+				case audit.MachineUpdateLast:
+					t.Fatalf("a closed verb was replayed: %+v", event)
+				}
+			}
+			if rejected != 1 {
+				t.Fatalf("%d verb.reject events, want 1", rejected)
+			}
+			if len(server.pendingRequests(t)) != 0 {
+				t.Fatal("the refused request still waits")
+			}
+		})
+	}
 }
