@@ -5267,8 +5267,8 @@ composants automatiques ». Confirmé d'un clic (`ConfirmGesture`, mode
 composants dans une transaction (`ReturnToAutomatic`, puis
 `DeleteFrozenComponents` : un seul qui n'est plus figé annule tout,
 `component.not_frozen`, 409) ; une ligne d'audit `status_component.delete` par
-composant, `origin = frozen`. Geste de personne seule : aucun verbe, 403 aux
-jetons. Modifier un composant figé efface sa marque : il devient saisi.
+composant, `origin = frozen`. Geste de niveau 3 au registre (`status.components.reset`) : fermé aux
+jetons, 403. Modifier un composant figé efface sa marque : il devient saisi.
 L'API : `GET /api/status/components?project=<id>` (sans le paramètre : tous),
 `GET /api/status/incidents?project=<id>` (ceux qui touchent un composant du
 projet), `POST`/`PUT`/`DELETE /api/status/components…` et

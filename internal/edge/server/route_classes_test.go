@@ -36,8 +36,7 @@ var notAGesture = routeClass{
 // Les listes d'attente : une dette de R-A4-1 que la garde met au jour, pas une
 // exception. Le plafond est figé ; le ticket T11-01 les vide.
 const (
-	// +1 : POST /api/status/components/reset (T05-10, #634), retour au calcul automatique ; à porter au registre avec les autres écritures de composants
-	writesNotYetRegisteredCeiling = 70
+	writesNotYetRegisteredCeiling = 69
 	readsClosedToTokensCeiling    = 46
 )
 
@@ -108,7 +107,6 @@ var writesNotYetRegistered = routeClass{
 		"PUT /api/machines/{id}/restic-backups/{backup}",
 		"DELETE /api/machines/{id}/restic-backups/{backup}",
 		"POST /api/status/components",
-		"POST /api/status/components/reset",
 		"PUT /api/status/components/{id}",
 		"DELETE /api/status/components/{id}",
 		"POST /api/status/incidents",
