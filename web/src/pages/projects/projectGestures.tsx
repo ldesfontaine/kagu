@@ -33,8 +33,8 @@ export function useProjectGestures(project: Project): { actions: MenuAction[]; d
   return { actions, dialog };
 }
 
-// Ce que la suppression coûte, dit avant de la faire : les services quittent
-// le projet, ils restent dans l'annuaire ; sa page publique part avec lui.
+// Ce que le retrait coûte, dit avant de le faire : les services quittent le
+// projet et redeviennent non rangés ; sa page publique part avec lui.
 function deleteConfirm(t: Translate, project: Project): string {
   if (project.publication !== null) {
     return t("project.delete_confirm_published", project.name, publicAddressOf(project.publication.slug));
