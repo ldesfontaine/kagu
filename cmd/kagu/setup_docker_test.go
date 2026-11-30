@@ -394,3 +394,49 @@ func TestR_B1_2_ADockerDownloadFailureNamesTheAddress(t *testing.T) {
 		t.Fatalf("the todo: %q", refused.message)
 	}
 }
+
+// R-B1-4, E04-17 : un --rights qui demande Gérer est une demande de
+// maintenant : le non d'hier (--no-docker) et le premier setup en Observer
+// n'empêchent pas la question, et un oui pose Docker et le jeu.
+func TestR_B1_4_RightsManageAsksTheDockerQuestionAfterNoDockerOrObserve(t *testing.T) {
+	for name, first := range map[string][]string{
+		"after --no-docker": {"--rights", "manage", "--no-docker"},
+		"after observe":     {"--rights", "observe"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := freshMachine(t)
+			if out, err := b.run(noTerminal, "", first...); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			out, err := b.run(fakeTerminal("o\n"), step.SetupAgent, "--rights", "manage")
+			if !errors.Is(err, errSetupCut) {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(out, "? Docker") || len(b.system.installs()) == 0 {
+				t.Fatalf("the question was not asked or Docker not installed:\n%s", out)
+			}
+			if policy := storedPolicy(t, b.place); !agentpolicy.CoversSet(policy.Rights, agentpolicy.SetManage) {
+				t.Fatalf("manage not laid: %v", policy.Rights)
+			}
+		})
+	}
+}
+
+// R-B1-2, E04-17 : apt-get échoue ; la ligne dit ce qui a échoué en clair, le
+// refus dit quoi faire, et l'erreur brute n'est pas montrée.
+func TestR_B1_2_AnAptFailureSaysWhatFailedAndWhatToDo(t *testing.T) {
+	b := freshMachine(t)
+	b.system.installError = errors.New("apt-get update: exit status 100: Temporary failure resolving")
+	out, err := b.run(noTerminal, "", "--rights", "manage")
+	var refused *refusal
+	if !errors.As(err, &refused) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	line := lineOf(t, out, "Docker installé")
+	if !strings.HasPrefix(line, "  ✗") || !strings.Contains(line, "apt-get n'a pas posé Docker") || !strings.Contains(line, brand.DockerRepositoryURL) || strings.Contains(line, "Temporary failure") {
+		t.Fatalf("the failed line: %q", line)
+	}
+	if !strings.Contains(refused.message, "--no-docker") {
+		t.Fatalf("the todo: %q", refused.message)
+	}
+}

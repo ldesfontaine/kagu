@@ -654,7 +654,7 @@ func (r *upgradeRun) migrateAgentPolicy() (migrated, pending bool, err error) {
 			return nil
 		}
 		announce := func(change agent.PolicyChange) error {
-			printPolicyChange(r.out, r.text, change)
+			printPolicyChange(r.out, r.text, change, laidBySetup(r.paths.setupStateFile))
 			return nil
 		}
 		if _, err := agent.MigratePolicy(opts, announce); err != nil {
@@ -673,7 +673,7 @@ func (r *upgradeRun) migrateAgentPolicy() (migrated, pending bool, err error) {
 // le oui est écrit dans state.json, d'où l'unité le prend.
 func (r *upgradeRun) askPolicyMigration() error {
 	_, err := r.withPendingMigration(func(opts agent.PolicyOptions) error {
-		confirm := confirmChange(r.out, r.openTerminal, false, r.text)
+		confirm := confirmChange(r.out, r.openTerminal, false, r.text, laidBySetup(r.paths.setupStateFile))
 		ask := func(change agent.PolicyChange) error {
 			if err := confirm(change); err != nil {
 				return policyByHandRefusal(r.text)

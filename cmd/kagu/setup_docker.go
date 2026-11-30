@@ -87,17 +87,25 @@ func (r *setupRun) chooseTools(noDocker bool) error {
 	return nil
 }
 
-// reopenDockerQuestion : un setup d'avant a ramené le jeu à Observer faute de
-// Docker ; Docker manque encore, le jeu demandé revient et, sauf --no-docker,
-// le non d'hier s'oublie : la question se repose (décision de Lucas, E04-17).
-// Un --rights explicite vaut choix : le jeu demandé s'oublie.
+// reopenDockerQuestion : Docker manque et un setup d'avant en a gardé le non
+// (setup.json) ou a ramené le jeu à Observer. Un --rights qui demande plus
+// qu'Observer est une demande de maintenant : le non d'hier s'oublie et la
+// question se repose. Sans --rights, le jeu demandé revient et, sauf
+// --no-docker, le non s'oublie aussi (décision de Lucas, E04-17). Un
+// --rights observe ne demande rien : le jeu demandé s'oublie.
 func (r *setupRun) reopenDockerQuestion(rightsFlag string, noDocker bool) {
 	requested := r.state.Requested
 	r.state.Requested = ""
-	if requested == "" || rightsFlag != "" {
+	if dockerMissing, _ := r.toolsMissing(); !dockerMissing {
 		return
 	}
-	if dockerMissing, _ := r.toolsMissing(); !dockerMissing {
+	if rightsFlag != "" {
+		if set, err := agentpolicy.ParseSet(rightsFlag); err == nil && set != agentpolicy.SetObserve && !noDocker {
+			r.state.Tools = ""
+		}
+		return
+	}
+	if requested == "" {
 		return
 	}
 	r.state.Rights = requested
@@ -160,7 +168,7 @@ func (r *setupRun) installDocker(context.Context) (step.State, string, error) {
 		return "", "", err
 	}
 	if err := r.system.InstallPackages(dockerPackages(r.system.Release())); err != nil {
-		return "", "", &stepFailure{reason: r.text.Format("setup.docker_failed", err.Error()), todo: r.text.Get("setup.failed_todo")}
+		return "", "", &stepFailure{reason: r.text.Format("setup.docker_install_failed", brand.DockerRepositoryURL), todo: r.text.Get("setup.docker_unreachable_todo")}
 	}
 	if !r.system.Exists(machine.DockerBinary) {
 		return "", "", &stepFailure{reason: r.text.Format("setup.docker_failed", machine.DockerBinary), todo: r.text.Get("setup.failed_todo")}

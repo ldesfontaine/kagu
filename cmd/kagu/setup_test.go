@@ -254,6 +254,8 @@ type setupSystemFake struct {
 	// que chaque adresse sert.
 	files     map[string]bool
 	downloads map[string][]byte
+	// installError : apt-get échoue avec cette erreur.
+	installError error
 }
 
 func (s *setupSystemFake) Exists(path string) bool { return s.files[path] }
@@ -282,6 +284,9 @@ func (s *setupSystemFake) InstallPackages(packages []string) error {
 		s.calls = append(s.calls, "daemon.json before apt-get")
 	}
 	s.calls = append(s.calls, "apt-get install "+strings.Join(packages, " "))
+	if s.installError != nil {
+		return s.installError
+	}
 	s.files[machine.DockerBinary] = true
 	s.noDocker = false
 	return nil

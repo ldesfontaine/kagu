@@ -1218,11 +1218,18 @@ installés. Les installer ? » si les deux manquent, la question de restic s'il
 manque seul). Un oui vaut pour les deux ; Entrée et l'absence de terminal
 valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
 `setup.json` (`tools`), avec le jeu demandé (`requested`) quand un non l'a
-ramené à « Observer » : relancé sans `--no-docker` ni `--rights`, Docker
-toujours absent, `setup` oublie le non, rend le jeu demandé et repose la
-question (E04-17). `grant --set manage` ne pose pas Docker : il renvoie vers
-`setup`. Le téléchargement de la clé de Docker en échec dit l'adresse injoignable
-et « relancez quand elle répond, ou `--no-docker` ». Docker refusé alors qu'il manque, sous « Gérer » ou
+ramené à « Observer » : Docker toujours absent, `setup` repose la
+question (E04-17) : relancé sans `--rights` ni `--no-docker`, il rend le jeu
+demandé et oublie le non ; relancé avec `--rights manage` ou `root`, il oublie
+le non d'hier (le `--rights` est une demande de maintenant), même après un
+premier setup en « Observer » ; `--no-docker` garde le non, `--rights observe`
+ne demande rien. `grant --set manage` ne pose pas Docker et le redit : sur une
+machine posée par `setup` (`setup.json` présent), il nomme `setup --rights
+manage` ; sur une machine arrivée par `join`, qui ne pose pas Docker, il dit
+d'installer Docker puis de relancer la même commande. La clé de Docker non
+téléchargée, ou `apt-get` en échec, disent ce qui a échoué en clair (adresse
+injoignable) et « relancez setup quand elle répond, ou avec `--no-docker` »,
+sans l'erreur brute. Docker refusé alors qu'il manque, sous « Gérer » ou
 « Gérer en root » : le jeu posé est « Observer », et la ligne de l'agent le dit
 (ci-dessous). `--domain` et `--proxy` sont
 refusés tant que le proxy géré n'existe pas : l'interface n'écoute que la

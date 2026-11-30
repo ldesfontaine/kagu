@@ -76,11 +76,11 @@ func runAgentTrust(args []string, command policyCommand) error {
 		printTrustList(command.out, text, report.Applied)
 		return nil
 	}
-	change, err := agent.Trust(opts, request, confirmChange(command.out, command.openTerminal, *yes, text))
+	change, err := agent.Trust(opts, request, confirmChange(command.out, command.openTerminal, *yes, text, laidBySetup(command.setupStateFile)))
 	if err != nil {
 		return explainTrustError(err, request, text)
 	}
-	printPolicyDone(command.out, text, change)
+	printPolicyDone(command, text, change)
 	return nil
 }
 

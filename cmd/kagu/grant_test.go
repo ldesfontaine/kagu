@@ -529,3 +529,38 @@ func TestR_A3_16_GrantRefusesAnIdentityRootAndSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// E04-17 : Docker absent, grant --set manage ne pose rien de Docker et dit quoi
+// faire selon qui a posé la machine : setup (setup.json présent) nomme
+// « setup --rights manage », qui repose la question ; join, qui ne pose pas
+// Docker, ne renvoie pas vers setup.
+func TestE04_17_GrantWithoutDockerSaysWhatToDoByHowTheMachineWasLaid(t *testing.T) {
+	for name, c := range map[string]struct {
+		bySetup bool
+		want    string
+		notWant string
+	}{
+		"laid by setup": {true, "setup --rights manage", "relancez la même commande"},
+		"laid by join":  {false, "installez Docker, puis relancez la même commande", "setup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stateDir, place := policyState(t)
+			setupFile := filepath.Join(t.TempDir(), "setup.json")
+			if c.bySetup {
+				if err := os.WriteFile(setupFile, []byte("{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			placer := func(*os.Root) (agent.PolicyPlace, error) { return place, nil }
+			command := policyCommand{out: &out, openTerminal: noTerminal, euid: 0, place: placer, system: &quietSystem{noDocker: true}, setupStateFile: setupFile}
+			if err := runAgentPolicy(policyGrant, []string{"-state", stateDir, "-yes", "--set", "manage"}, command); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			line := lineOf(t, out.String(), "pas de groupe docker")
+			if !strings.Contains(line, c.want) || strings.Contains(line, c.notWant) {
+				t.Fatalf("the line: %q", line)
+			}
+		})
+	}
+}
