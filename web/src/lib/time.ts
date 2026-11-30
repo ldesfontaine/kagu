@@ -115,10 +115,7 @@ export function deadlineIn(t: Translate, at: string | null, now: number): string
 export function formatClock(at: string): string {
   const date = new Date(at);
   const pad = (value: number) => String(value).padStart(2, "0");
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-  );
+  return `${formatDay(at)} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 // Un instant qu'on lit dans une phrase : l'heure seule le jour même, la
@@ -132,5 +129,12 @@ export function formatWhen(at: string, now: number): string {
   if (isSameDay) {
     return clock;
   }
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`;
+  return `${formatDay(at)} ${clock}`;
+}
+
+// Un jour qu'on lit dans une phrase : AAAA-MM-JJ, en heure locale.
+export function formatDay(at: string): string {
+  const date = new Date(at);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }

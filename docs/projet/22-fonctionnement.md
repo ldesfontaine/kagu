@@ -5483,7 +5483,7 @@ liste vit dans `internal/domain/alert`.
    | `jobs` | `job_late`, `job_failed` |
    | `probes` | `probe_down`, `probe_password_removed`, `cert_expiring`, `cert_expired`, `cert_untrusted` |
    | `backups` | `backup_stale`, `restore_test_stale`, `source_unprotected`, `target_full`, `target_unreachable` |
-   | `updates` | `agent_rolled_back` |
+   | `updates` | `agent_rolled_back`, `service_rolled_back`, `release_key_retired` |
    | `access` | `totp_locked` |
 
 | Alerte | Source | S'ouvre quand | Se résout quand | Gravité |
@@ -5502,6 +5502,7 @@ liste vit dans `internal/domain/alert`.
 | Disque presque plein | `resource`, par volume, à chaque lecture | **85 %** par défaut ; aggravée à **95 %**. Réglable, globalement et par machine | sous le seuil d'attention **moins 5 points** (80 % par défaut), ou volume disparu | attention → danger |
 | Processeur très chargé | `resource`, à chaque lecture | la **moyenne** des lectures de la fenêtre (**15 min** par défaut) atteint **95 %** ; aggravée à **99 %**. Réglable, globalement et par machine | la moyenne repasse sous le seuil d'attention **moins 5 points** (90 %) | attention → danger |
 | Horloge du serveur non synchronisée | `serve` (`alert.ClockWatch`), au démarrage puis chaque minute | l'horloge de la machine Kagu n'est pas synchronisée depuis **15 min** (`ClockUnsyncedDelay`) ; objet « serveur » (`server`), sans machine ni lien ; l'alerte dit depuis quand et quoi faire (`timedatectl status`, `timedatectl set-ntp true`, ou chrony) | une lecture synchronisée | attention |
+| Clé de signature des versions retirée | `serve` (`alert.ReleaseKeyWatch`), au démarrage puis chaque minute | la note `release-keys-retired` de `state_dir` porte une clé de plus (une version de secours l'a retirée, R-B2-10) ; une alerte **par clé**, objet « serveur » (`server`) nommé par l'identifiant court de la clé (16 chiffres hexadécimaux, comme `minisign` l'affiche) ; la cause dit la clé et le jour de l'ouverture | **jamais** : la note ne se vide pas ; la lire (acquittement) la sort du compteur rouge, elle reste ouverte et dans « À traiter » (décision de Lucas, 30/11/2026) | attention |
 | Code à six chiffres suspendu | `auth`, au code faux qui atteint le seuil (5 d'affilée par défaut) | la suspension commence ; un nouvel échec pendant elle ne rouvre rien ; l'alerte nomme la source du dernier code faux et l'heure de la fin | `admin unlock`, un code juste ou le retrait du code (pas l'échéance seule) | danger |
 | Mémoire presque pleine | `resource`, à chaque lecture | la moyenne de la fenêtre (**15 min**) atteint **90 %** ; aggravée à **95 %**. Réglable, globalement et par machine | idem, sous 85 % par défaut | attention → danger |
 | Agent revenu à la version précédente | `action`, au rapport de l'agent | la mise à jour n'a pas été confirmée à temps (`timeout`) ou a planté (`crash`) : l'agent est revenu seul à la précédente ; la remise en état qui échoue à son tour (`failed`) | une mise à jour ou un retour arrière confirmé sur cette machine | attention, danger si la remise en état a échoué |
@@ -8283,6 +8284,17 @@ binaire. Une version signée par la clé de secours, une fois installée, lui fa
 retirer la courante (`<état>/release-keys-retired`, `0600`) : ce qu'elle signe
 ensuite est refusé `signature_invalid`, même par un binaire d'avant revenu par
 retour arrière.
+
+**L'alerte de la clé retirée** (HC-945, ARB-13 Q5). `serve` relit la note
+`release-keys-retired` au démarrage puis chaque minute (`alert.ReleaseKeyWatch`,
+`release.RetiredKeys`) : une clé de plus ouvre l'alerte `release_key_retired`,
+quel que soit le chemin de l'import (`serve`, ou `kagu release import` à la
+main, que le serveur ne voit pas passer). Elle se lit dans « À traiter » de
+l'accueil et dans Paramètres › À propos (`AlertRow`, aucun écran de plus), avec
+la clé et le jour. **Ce que ça coûte** : la note ne dit pas quand la clé a été
+retirée, le jour affiché est celui où `serve` l'a vue (la minute qui suit
+l'import, ou le démarrage de `serve` si la note existait avant lui) ; une note
+effacée à la main n'efface pas l'alerte déjà ouverte.
 
 **Le serveur aussi** (R-B2-10, ARB-8). `serve` qui importe une version de
 secours (`release import`, `releases/import`, ou `upgrade` qui la lui fait

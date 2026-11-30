@@ -67,3 +67,12 @@ func TestWithoutRetired_AnUnreadableNoteTrustsNothing(t *testing.T) {
 		})
 	}
 }
+
+// ID s'écrit comme minisign l'écrit : seize chiffres hexadécimaux en capitales,
+// les octets de l'identifiant à l'envers.
+func TestPublicKeyID_IsShownAsMinisignShowsIt(t *testing.T) {
+	key := PublicKey{id: [keyIDSize]byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0xab}}
+	if got := key.ID(); got != "AB07060504030201" {
+		t.Fatalf("id %q", got)
+	}
+}

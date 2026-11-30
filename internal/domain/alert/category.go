@@ -53,6 +53,7 @@ var categoryOfKind = map[Kind]Category{
 	KindServiceRolledBack:    CategoryUpdates,
 	KindTOTPLocked:           CategoryAccess,
 	KindClockUnsynced:        CategoryMachines,
+	KindReleaseKeyRetired:    CategoryUpdates,
 }
 
 // CategoryOf rend la catégorie d'un type d'alerte ; un type inconnu n'en a
