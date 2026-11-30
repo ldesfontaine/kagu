@@ -307,3 +307,65 @@ func TestR_B1_4_AnUnpinnedKeyOrArchiveInstallsNothing(t *testing.T) {
 		t.Fatal("an archive without the pinned sum was laid")
 	}
 }
+
+// R-B1-1 : un non d'un setup d'avant ne vaut pas ; relancé sans --no-docker,
+// setup repose la question tant que Docker manque, et un oui pose Docker et
+// le jeu demandé d'abord (Lucas, E04-17).
+func TestR_B1_1_ANoFromAnEarlierSetupIsAskedAgain(t *testing.T) {
+	for name, first := range map[string][]string{
+		"answered no": {"--rights", "manage"},
+		"--no-docker": {"--rights", "manage", "--no-docker"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := freshMachine(t)
+			if out, err := b.run(fakeTerminal("n\n"), "", first...); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			out, err := b.run(fakeTerminal("\n"), "")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(out, "? Docker et restic ne sont pas installés") {
+				t.Fatalf("the question is not asked again:\n%s", out)
+			}
+			if line := lineOf(t, out, "Docker installé"); !strings.HasPrefix(line, "  ✓") {
+				t.Fatalf("the Docker line: %q", line)
+			}
+			if line := lineOf(t, out, "Agent de cette machine"); !strings.HasPrefix(line, "  ✓") || strings.Contains(line, "Observer") {
+				t.Fatalf("the agent line: %q", line)
+			}
+			if policy := storedPolicy(t, b.place); !agentpolicy.CoversSet(policy.Rights, agentpolicy.SetManage) {
+				t.Fatalf("manage not laid once Docker is there: %v", policy.Rights)
+			}
+		})
+	}
+}
+
+// R-B1-2 : le dépôt de Docker injoignable, la ligne en échec nomme
+// l'adresse et dit de relancer quand elle répond, ou avec --no-docker ;
+// l'erreur de Go n'est pas montrée, et rien n'est posé.
+func TestR_B1_2_AnUnreachableDockerRepositoryNamesTheAddress(t *testing.T) {
+	b := freshMachine(t)
+	delete(b.system.downloads, dockerKeyURL)
+	out, err := b.run(noTerminal, "", "--rights", "manage")
+	var refused *refusal
+	if !errors.As(err, &refused) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	line := lineOf(t, out, "Docker installé")
+	if !strings.HasPrefix(line, "  ✗") || !strings.Contains(line, "dépôt de Docker injoignable : "+dockerKeyURL) {
+		t.Fatalf("the line: %q", line)
+	}
+	if !strings.Contains(refused.message, "quand cette adresse répond") || !strings.Contains(refused.message, "--no-docker") {
+		t.Fatalf("what to do: %q", refused.message)
+	}
+	if strings.Contains(out+refused.message, "404 Not Found") {
+		t.Fatalf("the Go error is shown:\n%s\n%s", out, refused.message)
+	}
+	if slices.ContainsFunc(b.system.calls, func(call string) bool { return strings.HasPrefix(call, "apt-get") }) {
+		t.Fatal("apt-get ran without the key")
+	}
+	if _, err := os.Stat(b.paths.dockerSource); err == nil {
+		t.Fatal("the source was laid without the key")
+	}
+}
