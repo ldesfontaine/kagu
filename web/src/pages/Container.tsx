@@ -1,19 +1,17 @@
 import { Link, useParams } from "react-router";
 
 import { useContainer, type Container, type ContainerResponse, type Transition } from "../api/containers";
-import { useOfflineMachines } from "../components/AgentGate";
 import { Button } from "../components/Button";
 import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note } from "../components/Card";
 import { DirectoryCard } from "../components/DirectoryCard";
 import { Fold } from "../components/Disclosure";
 import { Loaded } from "../components/Loaded";
-import { LogViewer } from "../components/LogViewer";
+import { LogsCard } from "./containers/LogsCard";
 import { PageHead } from "../components/PageHead";
 import { Dot, ContainerPill } from "../components/Pill";
 import { List, RowText, RowWhen } from "../components/Table";
 import { UpdateCard } from "../components/UpdateCard";
 import { useNow } from "../hooks/useNow";
-import { useScrollToHash } from "../hooks/useScrollToHash";
 import { useI18n } from "../i18n/context";
 import { findingText, formatBindings, containerPill, isCleanExit, lastStateText, transitionPassage } from "../lib/containers";
 import { modeText } from "../lib/network";
@@ -200,29 +198,6 @@ function ContainerHistory({ transitions, now }: { transitions: Transition[]; now
         </>
       )}
     </Card>
-  );
-}
-
-// La carte des journaux, ancre `#journaux` : un lien qui l'annonce amène
-// la carte à l'écran dès que la fiche est affichée.
-function LogsCard({ containerID, machineID }: { containerID: string; machineID: string }) {
-  const { t } = useI18n();
-  const offline = useOfflineMachines([machineID]);
-  useScrollToHash();
-  return (
-    <div id="journaux">
-      <Card>
-        <CardHeader title={t("container.logs_title")} />
-        {offline !== null && offline.length > 0 && (
-          <CardBody>
-            <p className="secondary" role="note">
-              {t("agent.offline_reason")}
-            </p>
-          </CardBody>
-        )}
-        {offline !== null && offline.length === 0 && <LogViewer containerID={containerID} />}
-      </Card>
-    </div>
   );
 }
 

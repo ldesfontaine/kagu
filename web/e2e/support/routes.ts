@@ -56,6 +56,7 @@ export function routeOfPath(patterns: string[], path: string): string | undefine
 // de plus ici est une route qu'aucun test ne voit, ni le parcours ni les
 // captures.
 export const unreachedRoutes: Record<string, string> = {
+  "/services/annuaire/:id/journaux": "le parcours ne prend que la première fiche de chaque forme, un service sans conteneur, donc sans onglet Journaux (G-19) ; fiche-service.spec.ts ouvre l'onglet sur un service qui en a",
   "/machines/:id/proxmox": "l'onglet Hyperviseur n'existe que pour une machine dont l'agent annonce le module ; aucune ne l'annonce dans les données fictives",
 };
 

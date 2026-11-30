@@ -1,0 +1,68 @@
+import type { Container } from "../api/containers";
+import type { BackupSource } from "../api/backups";
+import type { ServiceUnit } from "../api/directory";
+import type { Translate } from "../i18n/context";
+import { sourceStatus } from "./backupOverview";
+import { servicePath } from "./hierarchy";
+
+// La fiche d'un service (06 §4.6) : ses onglets et les quatre faits de sa
+// bande. Un onglet sans contenu ne se montre pas (G-19) : aujourd'hui Vue, et
+// Journaux dès qu'un conteneur existe.
+
+export const logsSlug = "journaux";
+
+interface ServiceTab {
+  to: string;
+  // La clé du catalogue de l'intitulé.
+  key: string;
+}
+
+export function serviceTabsOf(serviceID: string, containerCount: number): ServiceTab[] {
+  const tabs = [{ to: servicePath(serviceID), key: "directory.tab_view" }];
+  if (containerCount > 0) {
+    tabs.push({ to: `${servicePath(serviceID)}/${logsSlug}`, key: "tab.logs" });
+  }
+  return tabs;
+}
+
+// L'hôte d'une adresse publique, sans schéma ; l'adresse telle quelle quand
+// elle n'en est pas une.
+export function addressHost(publicURL: string): string {
+  try {
+    return new URL(publicURL).host;
+  } catch {
+    return publicURL;
+  }
+}
+
+// Les versions distinctes que portent les conteneurs du service, dans l'ordre
+// où elles sont déclarées.
+export function distinctVersions(units: readonly Pick<ServiceUnit, "version">[]): string[] {
+  const versions = units.map((unit) => unit.version.trim()).filter((version) => version !== "");
+  return [...new Set(versions)];
+}
+
+// La mémoire que les conteneurs du service tiennent, et combien ont une
+// mesure fraîche ; `measured` à zéro : rien à additionner.
+export function memoryOf(containers: readonly Pick<Container, "current">[]): { used: number; measured: number } {
+  let used = 0;
+  let measured = 0;
+  for (const container of containers) {
+    if (container.current !== null) {
+      used += container.current.mem_used;
+      measured += 1;
+    }
+  }
+  return { used, measured };
+}
+
+// La source de sauvegarde du service, ou rien : le serveur juge l'état,
+// l'écran ne le recalcule pas.
+export function backupSourceOf(sources: readonly BackupSource[], serviceID: string): BackupSource | undefined {
+  return sources.find((source) => source.kind === "service" && source.service_id === serviceID);
+}
+
+// Le libellé de la case Sauvegarde : « À jour », « Pas sauvegardé »…
+export function backupWord(t: Translate, source: BackupSource | undefined): string {
+  return t(`backup.status_${sourceStatus(source ?? { protections: [], observed_unknown: false })}`);
+}

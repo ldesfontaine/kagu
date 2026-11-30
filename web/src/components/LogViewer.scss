@@ -1,3 +1,5 @@
+@use "../styles/breakpoints" as bp;
+
 .logs {
   display: flex;
   flex-direction: column;
@@ -34,4 +36,24 @@
 .log-at {
   color: var(--muted);
   flex: none;
+}
+
+// Sur téléphone, l'heure passe au-dessus de sa ligne : le texte garde toute
+// la largeur au lieu d'être écrasé à côté d'elle, et le journal tient dans
+// l'écran.
+@media (max-width: bp.$phone) {
+  .logs-pane {
+    height: min(432px, 60vh);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .log-line {
+    flex-direction: column;
+    gap: 0;
+    padding-block: var(--space-1);
+  }
+
+  .log-text {
+    min-width: 0;
+  }
 }
