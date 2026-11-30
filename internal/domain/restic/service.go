@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -127,6 +128,7 @@ type Service struct {
 	auditor   *audit.Recorder
 	logger    *slog.Logger
 	now       func() time.Time
+	night     schedule.Daily
 
 	// busy tient les dépôts qui reçoivent une sauvegarde ou une rétention :
 	// jamais deux à la fois sur le même dépôt (une source vers une cible).
@@ -152,7 +154,7 @@ type repoKey struct {
 
 func New(store Store, machines Machines, logger *slog.Logger) *Service {
 	return &Service{
-		store: store, machines: machines, logger: logger, now: time.Now,
+		store: store, machines: machines, logger: logger, now: time.Now, night: schedule.DefaultNight,
 		busy: map[repoKey]bool{}, lifetime: context.Background(),
 	}
 }
@@ -164,6 +166,10 @@ func (s *Service) SetAlerter(alerter Alerter)           { s.alerter = alerter }
 func (s *Service) SetAuditor(auditor *audit.Recorder)   { s.auditor = auditor }
 func (s *Service) SetClock(now func() time.Time)        { s.now = now }
 func (s *Service) SetLifetime(lifetime context.Context) { s.lifetime = lifetime }
+
+// SetNight donne l'heure de la nuit, lue dans le fichier de configuration :
+// la même que celle des plans par archives.
+func (s *Service) SetNight(night schedule.Daily) { s.night = night }
 
 // WaitBackground attend les suivis de sauvegardes lancées à la main.
 func (s *Service) WaitBackground() {

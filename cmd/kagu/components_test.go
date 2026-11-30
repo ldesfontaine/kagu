@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/kit/live"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 )
 
 // Le câblage commun suffit à construire un serveur, une fois le direct
@@ -24,6 +26,21 @@ func TestBuildComponents_ServerStarts(t *testing.T) {
 	options.PublicLive = live.New()
 	if _, err := server.New(options); err != nil {
 		t.Fatalf("server.New: %v", err)
+	}
+}
+
+// L'heure de la nuit se lit dans la configuration et arrive aux plans.
+func TestBuildComponents_GivesTheNightHour(t *testing.T) {
+	root, db := storetest.OpenWithStateDir(t)
+	cfg := config.Default()
+	cfg.NightHour = 5
+	parts, err := buildComponents(cfg, root, db, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview, err := parts.backups.Overview(context.Background())
+	if err != nil || overview.Night != schedule.Daily(5) {
+		t.Fatalf("night of the plans: %d %v", overview.Night, err)
 	}
 }
 

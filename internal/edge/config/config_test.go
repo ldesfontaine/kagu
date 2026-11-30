@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/ping"
 	"github.com/ldesfontaine/kagu/internal/fact/auth"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 )
 
 func TestParse_EmptyFile_UsesDefaults(t *testing.T) {
@@ -350,6 +351,29 @@ func TestParse_GlobalLimits_DefaultCustomAndBad(t *testing.T) {
 	for _, line := range []string{
 		"auth_global_per_minute = 0", "ping_global_per_minute = 0", "auth_global_per_minute = 1000001",
 	} {
+		if _, _, err := Parse([]byte(line + "\n")); err == nil {
+			t.Errorf("%q was accepted", line)
+		}
+	}
+}
+
+// Une seule heure de nuit, 3 h sans réglage, de 0 à 23 : minuit se règle, une
+// heure hors du jour est refusée.
+func TestParse_NightHour_DefaultCustomAndBad(t *testing.T) {
+	cfg, _, err := Parse(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Night() != schedule.DefaultNight || cfg.NightHour != 3 {
+		t.Fatalf("default night: %d", cfg.NightHour)
+	}
+	for _, hour := range []int{0, 23} {
+		cfg, _, err := Parse(fmt.Appendf(nil, "night_hour = %d\n", hour))
+		if err != nil || cfg.Night() != schedule.Daily(hour) {
+			t.Errorf("night_hour = %d: %d, %v", hour, cfg.NightHour, err)
+		}
+	}
+	for _, line := range []string{"night_hour = -1", "night_hour = 24", `night_hour = "3"`} {
 		if _, _, err := Parse([]byte(line + "\n")); err == nil {
 			t.Errorf("%q was accepted", line)
 		}

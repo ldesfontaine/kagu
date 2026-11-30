@@ -9,15 +9,10 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 )
 
-const (
-	watchPeriod = 15 * time.Minute
-	// La nuit de restic commence à 2 h (heure du serveur) : avant celle des
-	// plans par archives (3 h) et des tâches vzdump usuelles.
-	dailyAtHour = 2
-)
+const watchPeriod = 15 * time.Minute
 
 // Watch est la boucle de fond : toutes les quinze minutes, une sauvegarde
-// est-elle due ? Un serveur arrêté à 2 h rattrape à son retour.
+// est-elle due ? Un serveur arrêté à l'heure de la nuit rattrape à son retour.
 func (s *Service) Watch(ctx context.Context) {
 	defer s.WaitBackground()
 	ticker := time.NewTicker(watchPeriod)
@@ -52,7 +47,7 @@ func (s *Service) RunIfDue(ctx context.Context) {
 	bySource := map[string][]Backup{}
 	var sources []string
 	for _, candidate := range backups {
-		if !isDue(now, candidate.LastAttemptAt) {
+		if !s.night.Due(now, candidate.LastAttemptAt) {
 			continue
 		}
 		if _, seen := bySource[candidate.SourceMachineID]; !seen {
@@ -128,28 +123,4 @@ func (s *Service) noteRefusal(ctx context.Context, current Backup, cause error) 
 		s.logger.Error("record restic refusal", "backup_id", current.ID, "error", err)
 	}
 	s.changed()
-}
-
-// isDue : une tentative par nuit, la première à partir de 2 h. Aucune
-// tentative depuis le dernier 2 h passé (celui d'hier avant 2 h) : due.
-func isDue(now, lastAttempt time.Time) bool {
-	return lastAttempt.Before(lastThreshold(now))
-}
-
-func lastThreshold(now time.Time) time.Time {
-	year, month, day := now.Date()
-	threshold := time.Date(year, month, day, dailyAtHour, 0, 0, 0, now.Location())
-	if now.Before(threshold) {
-		threshold = time.Date(year, month, day-1, dailyAtHour, 0, 0, 0, now.Location())
-	}
-	return threshold
-}
-
-// nextRun rend la prochaine tentative : maintenant si elle est due (le
-// prochain passage la prendra), sinon le prochain 2 h.
-func nextRun(now, lastAttempt time.Time) time.Time {
-	if isDue(now, lastAttempt) {
-		return now
-	}
-	return lastThreshold(now).AddDate(0, 0, 1)
 }

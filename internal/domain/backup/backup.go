@@ -8,6 +8,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -28,10 +29,6 @@ const (
 	MaxSubject  = 40
 	MaxName     = 80
 	MaxSelector = 255
-	// dailyAtHour : l'heure du serveur après laquelle la nuit lance sa
-	// sauvegarde. Une heure de l'horloge, pas une durée depuis minuit : le
-	// jour d'un changement d'heure en compte une de plus ou de moins.
-	dailyAtHour = 3
 
 	MinPassphrase   = 16
 	MaxPassphrase   = 1024
@@ -169,6 +166,8 @@ type Overview struct {
 	Keyring      *Keyring
 	Destinations []DestinationView
 	Plans        []Plan
+	// L'heure de la nuit des plans, que le formulaire d'un plan dit.
+	Night schedule.Daily
 }
 
 var (

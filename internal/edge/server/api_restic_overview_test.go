@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -132,6 +133,25 @@ func TestRestic_TheNightRunsEachRepositoryOnce(t *testing.T) {
 	case event := <-bench.source.Events():
 		t.Fatalf("the night ran twice: %s", event.Name)
 	default:
+	}
+}
+
+// L'heure de la nuit est un seul réglage, donné aux deux services : la
+// prochaine sauvegarde restic montrée et le formulaire d'un plan la suivent.
+func TestBackups_TheNightHourIsOneSettingForBoth(t *testing.T) {
+	bench := readyResticBench(t)
+	bench.runNow(t, bench.createServiceBackup(t))
+	bench.backups.SetNight(22)
+	bench.restic.SetNight(22)
+
+	next := bench.resticProtection(t, bench.overview(t)).NextAt
+	if want := time.Date(testNow.Year(), testNow.Month(), testNow.Day(), 22, 0, 0, 0, testNow.Location()); next == nil || !next.Equal(want) {
+		t.Fatalf("next restic attempt %v, want %s", next, want)
+	}
+	got := callAPI(bench.Server, http.MethodGet, "/api/backups", nil)
+	var plans backupsJSON
+	if err := json.Unmarshal(got.Body.Bytes(), &plans); err != nil || plans.NightHour != 22 {
+		t.Fatalf("night hour of the plans: %d %v %s", plans.NightHour, err, got.Body.String())
 	}
 }
 

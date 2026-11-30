@@ -20,6 +20,7 @@ type backupsJSON struct {
 	Keyring      *backupKeyringJSON      `json:"keyring"`
 	Destinations []backupDestinationJSON `json:"destinations"`
 	Plans        []backupPlanJSON        `json:"plans"`
+	NightHour    int                     `json:"night_hour"`
 }
 
 type backupKeyringJSON struct {
@@ -141,7 +142,7 @@ func (s *Server) getBackups(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	response := backupsJSON{Destinations: orEmpty(httpx.ConvertAll(overview.Destinations, backupDestinationToJSON))}
+	response := backupsJSON{Destinations: orEmpty(httpx.ConvertAll(overview.Destinations, backupDestinationToJSON)), NightHour: int(overview.Night)}
 	if overview.Keyring != nil {
 		keyring := backupKeyringToJSON(*overview.Keyring)
 		response.Keyring = &keyring

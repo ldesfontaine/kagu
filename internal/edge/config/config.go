@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 
 	"github.com/go-playground/validator/v10"
@@ -89,6 +90,9 @@ type Config struct {
 	// de connexion et pings par minute, toutes adresses ensemble.
 	AuthGlobalPerMinute int `toml:"auth_global_per_minute" validate:"min=1,max=1000000"`
 	PingGlobalPerMinute int `toml:"ping_global_per_minute" validate:"min=1,max=1000000"`
+	// L'heure du serveur (0 à 23) après laquelle la nuit lance les plans par
+	// archives et les sauvegardes restic : une seule, pour les deux.
+	NightHour int `toml:"night_hour" validate:"min=0,max=23"`
 }
 
 func Default() Config {
@@ -105,6 +109,7 @@ func Default() Config {
 		PasswordPaceSeconds:     int(auth.DefaultPasswordPace / time.Second),
 		AuthGlobalPerMinute:     server.DefaultAuthGlobalPerMinute,
 		PingGlobalPerMinute:     ping.DefaultGlobalPerMinute,
+		NightHour:               int(schedule.DefaultNight),
 	}
 }
 
@@ -137,6 +142,11 @@ func (c Config) AccountLimits() auth.AccountLimits {
 		PasswordFailuresPerHour: c.PasswordFailuresPerHour,
 		PasswordPace:            time.Duration(c.PasswordPaceSeconds) * time.Second,
 	}
+}
+
+// Night rend l'heure de la nuit, que la validation a bornée.
+func (c Config) Night() schedule.Daily {
+	return schedule.Daily(c.NightHour)
 }
 
 // TrustedPrefixes rend les mandataires sous forme utilisable ; la validation
