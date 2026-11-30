@@ -110,9 +110,11 @@ gosec:
 dupl:
 	go run $(DUPL) -t 80 -plumbing internal cmd | scripts/dupl-releve.sh
 
-# Les tests des scripts du dépôt (lancement du serveur de démo des captures).
+# Les tests des scripts du dépôt (lancement du serveur de démo des captures)
+# et de l'ordre de make ci (jamais deux étapes lourdes ensemble).
 scripts-test:
 	scripts/captures-serveur-test.sh
+	scripts/ci-lourdes-test.sh
 
 clean:
 	rm -rf bin/kagu dist dist-release

@@ -187,7 +187,9 @@ du front avec une faille haute ou critique arrête la CI (il faut le réseau).
 Chromium si besoin (`playwright install chromium`, réseau) et joue le parcours
 navigateur de `web/e2e`.
 En local, `make ci` joue ces cibles sur deux files, sans jamais deux étapes
-lourdes en mémoire à la fois : le `Makefile` dit lesquelles et leurs pics.
+lourdes en mémoire à la fois : le `Makefile` dit lesquelles et leurs pics ;
+`scripts/ci-lourdes-test.sh` (dans `make scripts-test`) rougit si deux se
+chevauchent. Mesures et pistes : `etudes/duree-make-ci.md`.
 `E2E_LOCK=<fichier>` fait attendre le parcours derrière ce verrou (machine
 partagée).
 Dans `go.mod`, `go 1.26` dit ce qu'il faut pour lire le module ; la ligne

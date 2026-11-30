@@ -1,0 +1,439 @@
+Listing tests:
+  a2-connexion.spec.ts:16:1 › connexion : refus sans dire lequel, trop d'essais, puis la bonne ouvre l'interface
+  a2-connexion.spec.ts:71:1 › une session perdue en cours d'usage ramène à la connexion
+  a2-connexion.spec.ts:107:1 › Réglages › Accès : fermer une session, fermer les autres, se déconnecter
+  a2-connexion.spec.ts:153:1 › Réglages › Accès : une liste illisible montre l'erreur, pas une liste vide
+  a2-connexion.spec.ts:169:1 › première configuration native : le compte créé, l'interface s'ouvre sans repasser par la connexion
+  accueil-a-traiter.spec.ts:92:1 › « À traiter » : les groupes du serveur, leur compte et leurs lignes, dans son ordre
+  accueil-a-traiter.spec.ts:128:1 › « À traiter » : un clic déplie un genre, chaque lien mène à l'écran du geste
+  accueil-a-traiter.spec.ts:167:1 › « À traiter » vide : « Rien ne t'attend. »
+  accueil-a-traiter.spec.ts:178:1 › « À traiter » en échec : l'erreur, jamais « Rien ne t'attend. »
+  accueil-a-traiter.spec.ts:187:1 › « À traiter » se relit en direct quand une machine cesse de répondre
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, ordinateur, light
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, ordinateur, light, alertes dépliées
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, telephone, light
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, telephone, light, alertes dépliées
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, ordinateur, dark
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, ordinateur, dark, alertes dépliées
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, telephone, dark
+  accueil-a-traiter.spec.ts:222:7 › capture de l'accueil, telephone, dark, alertes dépliées
+  accueil.spec.ts:47:3 › accueil à 390 px : la bande en tête, rien de coupé, 2 par rangée
+  accueil.spec.ts:47:3 › accueil à 1440 px : la bande en tête, rien de coupé, 3 par rangée
+  accueil.spec.ts:47:3 › accueil à 1920 px : la bande en tête, rien de coupé, 6 par rangée
+  accueil.spec.ts:61:1 › « Premiers pas » rend GET /api/first-steps, puis « À traiter » et « Ce qui tourne »
+  accueil.spec.ts:85:5 › capture de l'accueil, 390 px, light
+  accueil.spec.ts:85:5 › capture de l'accueil, 1440 px, light
+  accueil.spec.ts:85:5 › capture de l'accueil, 1920 px, light
+  accueil.spec.ts:85:5 › capture de l'accueil, 390 px, dark
+  accueil.spec.ts:85:5 › capture de l'accueil, 1440 px, dark
+  accueil.spec.ts:85:5 › capture de l'accueil, 1920 px, dark
+  alertes-seuils.spec.ts:46:1 › la boîte d'alertes dit « Lue » et « Non lue », jamais « acquittée », et l'alerte de processeur se lit
+  alertes-seuils.spec.ts:91:1 › neuf alertes non lues tiennent sur un écran de 900 px, une ligne de 56 px chacune, sans bouton grisé
+  alertes-seuils.spec.ts:124:1 › Paramètres › Notifications : un formulaire par ressource, la fenêtre du disque absente, un refus lisible, le rappel
+  alertes-seuils.spec.ts:175:1 › fiche d'une machine : la règle en vigueur et d'où elle vient, une surcharge posée puis retirée
+  alertes-seuils.spec.ts:215:1 › fiche d'une machine : l'état vide (rien de propre), puis l'erreur de lecture
+  ancres-locales.spec.ts:18:1 › la fiche dit les deux états : aucune ancre posée, ancres illisibles, et la commande à coller
+  ancres-locales.spec.ts:50:1 › un ordre que les ancres feraient refuser n'est pas envoyé : le refus donne la commande exacte
+  ancres-locales.spec.ts:67:1 › page Sauvegardes : la dernière passe d'un plan refusée par une ancre dit pourquoi et donne la commande
+  b1-sauvegardes.spec.ts:37:1 › la page : verdict, cartes, chemin du relais à copier, cible et filtres
+  b1-sauvegardes.spec.ts:93:1 › binaire manquant : la cible et la source nommées, les commandes à copier
+  b1-sauvegardes.spec.ts:126:1 › un droit manquant se dit en geste : sa ligne grant
+  b1-sauvegardes.spec.ts:135:1 › menu d'une sauvegarde restic : la lancer maintenant, puis modifier sa rétention, refusée sous le plancher
+  b1-sauvegardes.spec.ts:169:1 › une hausse ne demande pas le nom ; la baisse faite ici est au journal
+  b1-sauvegardes.spec.ts:197:1 › assistant : sauvegarder un service, de bout en bout
+  b1-sauvegardes.spec.ts:248:1 › assistant : sauvegarder une VM entière, de bout en bout, puis y accéder
+  b1-sauvegardes.spec.ts:280:1 › faire d'une machine une cible : le menu grise ce qui ne convient pas, nas le devient
+  b1-sauvegardes.spec.ts:302:1 › supprimer une sauvegarde restic : la confirmation, puis la source redevient à protéger
+  b1-sauvegardes.spec.ts:315:1 › la clé des archives : après la création, la fenêtre rappelle de noter la phrase (F-6)
+  b2-sauvegardes.spec.ts:31:1 › un service entier (recettes) : son dossier, son volume, sa base ; la partie en échec et la dernière réussite se lisent
+  b2-sauvegardes.spec.ts:59:1 › la tâche Proxmox nuit-pi est observée, à remplacer : le bouton ouvre l'assistant sur la VM
+  b2-sauvegardes.spec.ts:75:1 › un service avec une base sur une machine sans restic.docker : le droit se dit en geste, sa ligne grant
+  b2-sauvegardes.spec.ts:85:1 › assistant : sauvegarder un service entier avec son volume, de bout en bout
+  b2-sauvegardes.spec.ts:102:1 › accéder : la base et le volume d'un service entier se restaurent, commandes à copier
+  b3-sauvegardes.spec.ts:25:1 › un pare-feu déclaré est une source : sa carte dit ce qu'il manque et mène à l'assistant, déjà sur lui
+  b3-sauvegardes.spec.ts:42:1 › sans le privilège d'export, l'assistant refuse et dit le libellé exact
+  b3-sauvegardes.spec.ts:63:1 › l'assistant mené au bout : Bordure part chiffrée chaque nuit, la carte le montre et le plan se lance
+  b4-verifications.spec.ts:40:1 › la surveillance : chaque alerte de sauvegarde se lit sur la page, avec son geste
+  b4-verifications.spec.ts:69:1 › une alerte de sauvegarde s'ouvre en fiche, et son objet mène à la page Sauvegardes
+  b4-verifications.spec.ts:83:1 › le test de restauration se lit sur la carte : réussi, jamais testé, périmé
+  b4-verifications.spec.ts:103:1 › le menu d'une carte offre « Vérifier maintenant » : le test part, la carte dit qu'il court
+  b4-verifications.spec.ts:117:1 › la cible sans restic.verify : la carte le dit, le geste ré-enrôle avec ce droit, le menu refuse avec le même geste
+  b4-verifications.spec.ts:131:1 › les alertes de sauvegarde ouvertes se filtrent par type dans la boîte des alertes
+  b5-sauvegardes.spec.ts:39:1 › la matrice : une ligne par source, une colonne par endroit, la légende, « Nulle part »
+  b5-sauvegardes.spec.ts:59:1 › l'inspecteur : une case l'ouvre, ses gestes, un menu choisi, il se ferme
+  b5-sauvegardes.spec.ts:94:1 › l'explorateur : les instantanés, un dossier ouvert, une sélection, le clavier, Échap
+  b5-sauvegardes.spec.ts:160:1 › l'explorateur sur une cible sans restic.browse : le refus porte son geste, le menu de la carte y mène
+  b5-sauvegardes.spec.ts:172:1 › restaurer sans le droit : le refus nomme le droit et porte sa ligne grant
+  b5-sauvegardes.spec.ts:192:1 › la base de Kagu est une ligne de plus : sa clé et ses destinations sont sur sa carte
+  b5-sauvegardes.spec.ts:207:1 › la vue d'ensemble : la tuile Sauvegardes mène à la page
+  canaux-categories.spec.ts:31:1 › un canal sans catégorie reçoit tout ; cocher des familles le restreint, la liste et la fenêtre le disent
+  canaux-categories.spec.ts:75:1 › erreur de lecture : le canal qui ne se lit pas le dit, sans cases trompeuses
+  captures-a2.spec.ts:41:5 › light › connexion light
+  captures-a2.spec.ts:52:5 › light › sessions light
+  captures-a2.spec.ts:41:5 › dark › connexion dark
+  captures-a2.spec.ts:52:5 › dark › sessions dark
+  captures-ancres.spec.ts:25:1 › la fiche : aucune ancre posée, la commande à coller
+  captures-ancres.spec.ts:33:1 › la page Sauvegardes : la passe refusée par une ancre, la commande à coller
+  captures-b1.spec.ts:37:3 › page Sauvegardes light
+  captures-b1.spec.ts:42:3 › page Sauvegardes sur téléphone light
+  captures-b1.spec.ts:48:3 › menu d'une carte restic light
+  captures-b1.spec.ts:57:3 › accéder, menu ouvert light
+  captures-b1.spec.ts:66:3 › assistant, les trois étapes light
+  captures-b1.spec.ts:77:3 › binaire manquant light
+  captures-b1.spec.ts:87:3 › assistant, la rétention et le plancher light
+  captures-b1.spec.ts:96:3 › faire d'une machine une cible, menu ouvert light
+  captures-b1.spec.ts:106:3 › modifier une sauvegarde light
+  captures-b1.spec.ts:116:3 › la phrase de passe à noter light
+  captures-b1.spec.ts:37:3 › page Sauvegardes dark
+  captures-b1.spec.ts:42:3 › page Sauvegardes sur téléphone dark
+  captures-b1.spec.ts:48:3 › menu d'une carte restic dark
+  captures-b1.spec.ts:57:3 › accéder, menu ouvert dark
+  captures-b1.spec.ts:66:3 › assistant, les trois étapes dark
+  captures-b1.spec.ts:77:3 › binaire manquant dark
+  captures-b1.spec.ts:87:3 › assistant, la rétention et le plancher dark
+  captures-b1.spec.ts:96:3 › faire d'une machine une cible, menu ouvert dark
+  captures-b1.spec.ts:106:3 › modifier une sauvegarde dark
+  captures-b1.spec.ts:116:3 › la phrase de passe à noter dark
+  captures-b2.spec.ts:30:3 › page Sauvegardes light
+  captures-b2.spec.ts:36:3 › service entier et menu de sa carte light
+  captures-b2.spec.ts:45:3 › nuit-pi à remplacer light
+  captures-b2.spec.ts:52:3 › assistant d'un service entier light
+  captures-b2.spec.ts:63:3 › accéder à une base et un volume light
+  captures-b2.spec.ts:30:3 › page Sauvegardes dark
+  captures-b2.spec.ts:36:3 › service entier et menu de sa carte dark
+  captures-b2.spec.ts:45:3 › nuit-pi à remplacer dark
+  captures-b2.spec.ts:52:3 › assistant d'un service entier dark
+  captures-b2.spec.ts:63:3 › accéder à une base et un volume dark
+  captures-b3.spec.ts:30:3 › carte du pare-feu à sauvegarder light
+  captures-b3.spec.ts:38:3 › assistant sur le pare-feu light
+  captures-b3.spec.ts:45:3 › menu des pare-feu ouvert light
+  captures-b3.spec.ts:53:3 › refus sans le privilège light
+  captures-b3.spec.ts:30:3 › carte du pare-feu à sauvegarder dark
+  captures-b3.spec.ts:38:3 › assistant sur le pare-feu dark
+  captures-b3.spec.ts:45:3 › menu des pare-feu ouvert dark
+  captures-b3.spec.ts:53:3 › refus sans le privilège dark
+  captures-b4.spec.ts:31:3 › page Sauvegardes, surveillance en tête light
+  captures-b4.spec.ts:38:3 › test de restauration d'une carte et son menu light
+  captures-b4.spec.ts:47:3 › cible sans le droit de tester light
+  captures-b4.spec.ts:58:3 › fiche d'une alerte de sauvegarde light
+  captures-b4.spec.ts:65:3 › boîte des alertes filtrée sur les sources sans plan light
+  captures-b4.spec.ts:31:3 › page Sauvegardes, surveillance en tête dark
+  captures-b4.spec.ts:38:3 › test de restauration d'une carte et son menu dark
+  captures-b4.spec.ts:47:3 › cible sans le droit de tester dark
+  captures-b4.spec.ts:58:3 › fiche d'une alerte de sauvegarde dark
+  captures-b4.spec.ts:65:3 › boîte des alertes filtrée sur les sources sans plan dark
+  captures-b5.spec.ts:37:3 › page Sauvegardes, la base en ligne de plus light
+  captures-b5.spec.ts:43:3 › matrice et inspecteur light
+  captures-b5.spec.ts:53:3 › menu d'une carte avec « Parcourir » light
+  captures-b5.spec.ts:62:3 › explorateur ouvert sur un instantané light
+  captures-b5.spec.ts:83:3 › explorateur sur une cible sans le droit light
+  captures-b5.spec.ts:92:3 › tuile de la vue d'ensemble light
+  captures-b5.spec.ts:98:3 › restaurer sans le droit light
+  captures-b5.spec.ts:37:3 › page Sauvegardes, la base en ligne de plus dark
+  captures-b5.spec.ts:43:3 › matrice et inspecteur dark
+  captures-b5.spec.ts:53:3 › menu d'une carte avec « Parcourir » dark
+  captures-b5.spec.ts:62:3 › explorateur ouvert sur un instantané dark
+  captures-b5.spec.ts:83:3 › explorateur sur une cible sans le droit dark
+  captures-b5.spec.ts:92:3 › tuile de la vue d'ensemble dark
+  captures-b5.spec.ts:98:3 › restaurer sans le droit dark
+  captures-b6.spec.ts:36:3 › baisser une rétention, le nom exigé light
+  captures-b6.spec.ts:46:3 › le menu de la carte, la fenêtre de baisse ouverte ensuite light
+  captures-b6.spec.ts:55:3 › la baisse au journal light
+  captures-b6.spec.ts:36:3 › baisser une rétention, le nom exigé dark
+  captures-b6.spec.ts:46:3 › le menu de la carte, la fenêtre de baisse ouverte ensuite dark
+  captures-b6.spec.ts:55:3 › la baisse au journal dark
+  captures-f3.spec.ts:18:5 › vue-ensemble light
+  captures-f3.spec.ts:18:5 › machines light
+  captures-f3.spec.ts:18:5 › fiche-machine light
+  captures-f3.spec.ts:18:5 › menu-machine light
+  captures-f3.spec.ts:18:5 › vue-ensemble dark
+  captures-f3.spec.ts:18:5 › machines dark
+  captures-f3.spec.ts:18:5 › fiche-machine dark
+  captures-f3.spec.ts:18:5 › menu-machine dark
+  captures-l1.spec.ts:27:5 › light › liste des services light
+  captures-l1.spec.ts:36:5 › light › choisir un conteneur light
+  captures-l1.spec.ts:44:5 › light › assistant rempli light
+  captures-l1.spec.ts:55:5 › light › etape projets light
+  captures-l1.spec.ts:69:5 › light › fiche d'un service light
+  captures-l1.spec.ts:27:5 › dark › liste des services dark
+  captures-l1.spec.ts:36:5 › dark › choisir un conteneur dark
+  captures-l1.spec.ts:44:5 › dark › assistant rempli dark
+  captures-l1.spec.ts:55:5 › dark › etape projets dark
+  captures-l1.spec.ts:69:5 › dark › fiche d'un service dark
+  captures-l2.spec.ts:35:5 › light › unités de la machine light
+  captures-l2.spec.ts:40:5 › light › menu de vue ouvert light
+  captures-l2.spec.ts:47:5 › light › assistant sur une unité relevée light
+  captures-l2.spec.ts:58:5 › light › fiche d'un binaire sans port light
+  captures-l2.spec.ts:65:5 › light › fiche d'un binaire absent light
+  captures-l2.spec.ts:72:5 › light › choix de la déclaration light
+  captures-l2.spec.ts:35:5 › dark › unités de la machine dark
+  captures-l2.spec.ts:40:5 › dark › menu de vue ouvert dark
+  captures-l2.spec.ts:47:5 › dark › assistant sur une unité relevée dark
+  captures-l2.spec.ts:58:5 › dark › fiche d'un binaire sans port dark
+  captures-l2.spec.ts:65:5 › dark › fiche d'un binaire absent dark
+  captures-l2.spec.ts:72:5 › dark › choix de la déclaration dark
+  captures-l3.spec.ts:38:5 › light › fiche d'un service, carte Liens light
+  captures-l3.spec.ts:44:5 › light › fenêtre Ajouter un lien, menu ouvert light
+  captures-l3.spec.ts:53:5 › light › fenêtre Ajouter un lien, remplie light
+  captures-l3.spec.ts:65:5 › light › question avant de retirer un lien light
+  captures-l3.spec.ts:73:5 › light › carte du réseau light
+  captures-l3.spec.ts:80:5 › light › onglet Réseau d'une machine light
+  captures-l3.spec.ts:38:5 › dark › fiche d'un service, carte Liens dark
+  captures-l3.spec.ts:44:5 › dark › fenêtre Ajouter un lien, menu ouvert dark
+  captures-l3.spec.ts:53:5 › dark › fenêtre Ajouter un lien, remplie dark
+  captures-l3.spec.ts:65:5 › dark › question avant de retirer un lien dark
+  captures-l3.spec.ts:73:5 › dark › carte du réseau dark
+  captures-l3.spec.ts:80:5 › dark › onglet Réseau d'une machine dark
+  captures-l4.spec.ts:39:5 › light › route déduite à confirmer ou écarter light
+  captures-l4.spec.ts:45:5 › light › fiche du proxy, deux routes déduites light
+  captures-l4.spec.ts:51:5 › light › route confirmée light
+  captures-l4.spec.ts:63:5 › light › route écartée, pli ouvert light
+  captures-l4.spec.ts:76:5 › light › fenêtre Ajouter un lien depuis le proxy, menu ouvert light
+  captures-l4.spec.ts:39:5 › dark › route déduite à confirmer ou écarter dark
+  captures-l4.spec.ts:45:5 › dark › fiche du proxy, deux routes déduites dark
+  captures-l4.spec.ts:51:5 › dark › route confirmée dark
+  captures-l4.spec.ts:63:5 › dark › route écartée, pli ouvert dark
+  captures-l4.spec.ts:76:5 › dark › fenêtre Ajouter un lien depuis le proxy, menu ouvert dark
+  captures-l5.spec.ts:36:5 › light › Ajouter une machine, menu du rôle ouvert light
+  captures-l5.spec.ts:45:5 › light › fiche d'un service, lien lu et droit manquant light
+  captures-l5.spec.ts:36:5 › dark › Ajouter une machine, menu du rôle ouvert dark
+  captures-l5.spec.ts:45:5 › dark › fiche d'un service, lien lu et droit manquant dark
+  captures-l6.spec.ts:33:5 › light › fiche d'un service, connexions vues light
+  captures-l6.spec.ts:40:5 › light › fenêtre Ajouter un lien depuis le service, menu ouvert light
+  captures-l6.spec.ts:33:5 › dark › fiche d'un service, connexions vues dark
+  captures-l6.spec.ts:40:5 › dark › fenêtre Ajouter un lien depuis le service, menu ouvert dark
+  captures-r1.spec.ts:41:5 › light › carte réelle du serveur light
+  captures-r1.spec.ts:48:5 › light › forme d'un vrai réseau, 1900 px light
+  captures-r1.spec.ts:57:5 › light › forme d'un vrai réseau, 1280 px light
+  captures-r1.spec.ts:64:5 › light › hôte choisi (invités en évidence), zones sans machine dépliées light
+  captures-r1.spec.ts:75:5 › light › survol du tunnel et liste des liens light
+  captures-r1.spec.ts:86:5 › light › carte à plat, sans Proxmox ni pare-feu light
+  captures-r1.spec.ts:92:5 › light › carte de quarante machines, repliée par hôte light
+  captures-r1.spec.ts:41:5 › dark › carte réelle du serveur dark
+  captures-r1.spec.ts:48:5 › dark › forme d'un vrai réseau, 1900 px dark
+  captures-r1.spec.ts:57:5 › dark › forme d'un vrai réseau, 1280 px dark
+  captures-r1.spec.ts:64:5 › dark › hôte choisi (invités en évidence), zones sans machine dépliées dark
+  captures-r1.spec.ts:75:5 › dark › survol du tunnel et liste des liens dark
+  captures-r1.spec.ts:86:5 › dark › carte à plat, sans Proxmox ni pare-feu dark
+  captures-r1.spec.ts:92:5 › dark › carte de quarante machines, repliée par hôte dark
+  captures-r1.spec.ts:105:1 › carte complète à 400 px de large
+  captures-toutes.spec.ts:127:1 › prendre les captures de toutes les routes
+  captures-toutes.spec.ts:174:1 › R-CAPTURES-1 : chaque route du routeur a une capture par format, ou son écart
+  captures-u1.spec.ts:25:5 › light › ligne grant d'un droit light
+  captures-u1.spec.ts:35:5 › light › plan de sauvegarde light
+  captures-u1.spec.ts:45:5 › light › agent sans le droit light
+  captures-u1.spec.ts:25:5 › dark › ligne grant d'un droit dark
+  captures-u1.spec.ts:35:5 › dark › plan de sauvegarde dark
+  captures-u1.spec.ts:45:5 › dark › agent sans le droit dark
+  captures-u2.spec.ts:102:5 › vue-ensemble light
+  captures-u2.spec.ts:102:5 › menu-premier-lancement light
+  captures-u2.spec.ts:102:5 › disponibilite-vide light
+  captures-u2.spec.ts:102:5 › canal-renvoi light
+  captures-u2.spec.ts:102:5 › liste-defilante light
+  captures-u2.spec.ts:102:5 › acces-ssh light
+  captures-u2.spec.ts:102:5 › journal light
+  captures-u2.spec.ts:102:5 › conteneurs-machine light
+  captures-u2.spec.ts:102:5 › vue-ensemble dark
+  captures-u2.spec.ts:102:5 › menu-premier-lancement dark
+  captures-u2.spec.ts:102:5 › disponibilite-vide dark
+  captures-u2.spec.ts:102:5 › canal-renvoi dark
+  captures-u2.spec.ts:102:5 › liste-defilante dark
+  captures-u2.spec.ts:102:5 › acces-ssh dark
+  captures-u2.spec.ts:102:5 › journal dark
+  captures-u2.spec.ts:102:5 › conteneurs-machine dark
+  captures-u3.spec.ts:108:5 › sonde light
+  captures-u3.spec.ts:108:5 › sonde-reglages light
+  captures-u3.spec.ts:108:5 › sonde-menu light
+  captures-u3.spec.ts:108:5 › tache light
+  captures-u3.spec.ts:108:5 › canal light
+  captures-u3.spec.ts:108:5 › canal-reglages light
+  captures-u3.spec.ts:108:5 › silence light
+  captures-u3.spec.ts:108:5 › projet light
+  captures-u3.spec.ts:108:5 › plan light
+  captures-u3.spec.ts:108:5 › note-locale light
+  captures-u3.spec.ts:108:5 › note-rouge light
+  captures-u3.spec.ts:108:5 › sonde dark
+  captures-u3.spec.ts:108:5 › sonde-reglages dark
+  captures-u3.spec.ts:108:5 › sonde-menu dark
+  captures-u3.spec.ts:108:5 › tache dark
+  captures-u3.spec.ts:108:5 › canal dark
+  captures-u3.spec.ts:108:5 › canal-reglages dark
+  captures-u3.spec.ts:108:5 › silence dark
+  captures-u3.spec.ts:108:5 › projet dark
+  captures-u3.spec.ts:108:5 › plan dark
+  captures-u3.spec.ts:108:5 › note-locale dark
+  captures-u3.spec.ts:108:5 › note-rouge dark
+  captures-zfs.spec.ts:26:1 › la fiche : mémoire corrigée et cache ZFS à part
+  captures-zfs.spec.ts:31:1 › la fiche avec la fenêtre Ré-enrôler ouverte
+  captures.spec.ts:16:5 › sonde-type light
+  captures.spec.ts:16:5 › plan-source light
+  captures.spec.ts:16:5 › canal-format light
+  captures.spec.ts:16:5 › sonde-type dark
+  captures.spec.ts:16:5 › plan-source dark
+  captures.spec.ts:16:5 › canal-format dark
+  colonne-agent.spec.ts:58:1 › la colonne Agent, l'en-tête des agents en retard et le bandeau de version importée
+  colonne-agent.spec.ts:119:3 › captures de la colonne Agent et du bandeau, light
+  colonne-agent.spec.ts:119:3 › captures de la colonne Agent et du bandeau, dark
+  connexions-hote.spec.ts:20:1 › Fiche d'un service : les connexions vues sur son port ont une source, jamais un service
+  connexions-hote.spec.ts:54:1 › Le port que personne ne publie ne donne pas de lien, et un service sans port déclaré n'en invente pas
+  connexions-hote.spec.ts:62:1 › Fiche d'un service : « Dépend de… » reste joignable à côté des connexions vues
+  declarer-un-service.spec.ts:13:1 › la liste range chaque service sous son projet Compose, et plie le même service de deux machines
+  declarer-un-service.spec.ts:34:1 › les propositions sont des services Compose, rangés sous leur projet
+  declarer-un-service.spec.ts:52:1 › déclarer un service : un choix dans la liste des conteneurs détectés remplit tout le reste
+  declarer-un-service.spec.ts:83:1 › le type se corrige à la main, sans plus suivre l'image
+  declarer-un-service.spec.ts:100:1 › accepter une proposition déclare ce seul service Compose, à côté de ses voisins du projet
+  declarer-un-service.spec.ts:114:1 › saisir à la main : l'étape Projet crée un projet sans quitter l'assistant
+  declarer-un-service.spec.ts:144:1 › à 900 px de haut, chaque étape de l'assistant tient sans défiler
+  declarer-une-unite-systemd.spec.ts:23:1 › l'onglet des unités : l'état de chacune, le service déclaré, filtre et vue
+  declarer-une-unite-systemd.spec.ts:63:1 › systemd illisible : la page dit pourquoi, sans tableau
+  declarer-une-unite-systemd.spec.ts:75:1 › déclarer une unité relevée : l'assistant part du nom et de l'unité, le port se demande sans chercher
+  declarer-une-unite-systemd.spec.ts:99:1 › un binaire sans port : la fiche le dit et mène à l'étape qui le demande
+  declarer-une-unite-systemd.spec.ts:118:1 › une unité déclarée que la machine ne connaît pas se dit absente, avec quoi vérifier
+  declarer-une-unite-systemd.spec.ts:126:1 › « Déclarer un service » mène aux unités d'une machine pour un binaire
+  deux-portes.spec.ts:20:1 › Projets dans la barre ; la tuile d'un projet d'un seul service ouvre ce service, son fil sans environnement
+  deux-portes.spec.ts:32:1 › la tuile des non rangés mène à la recherche à plat, filtrée
+  deux-portes.spec.ts:46:1 › un projet à deux environnements : sa page, le sélecteur, et le fil d'un service qui y ramène
+  deux-portes.spec.ts:67:1 › sur téléphone, « Chercher » ouvre le tiroir, le champ prêt à taper
+  deux-portes.spec.ts:108:5 › captures clair › la liste Projets et le « ··· » d'une tuile ouvert (clair)
+  deux-portes.spec.ts:118:5 › captures clair › la page d'un projet à deux environnements, puis la fiche d'un service (clair)
+  deux-portes.spec.ts:129:5 › captures clair › la recherche de la barre, résultats ouverts (clair)
+  deux-portes.spec.ts:137:5 › captures clair › la recherche à plat et ses filtres, un menu ouvert (clair)
+  deux-portes.spec.ts:108:5 › captures sombre › la liste Projets et le « ··· » d'une tuile ouvert (sombre)
+  deux-portes.spec.ts:118:5 › captures sombre › la page d'un projet à deux environnements, puis la fiche d'un service (sombre)
+  deux-portes.spec.ts:129:5 › captures sombre › la recherche de la barre, résultats ouverts (sombre)
+  deux-portes.spec.ts:137:5 › captures sombre › la recherche à plat et ses filtres, un menu ouvert (sombre)
+  deux-portes.spec.ts:154:3 › captures 390 › téléphone : « Chercher » ouvre le tiroir sur la recherche
+  deux-portes.spec.ts:171:1 › un projet vide d'un seul environnement : « Aucun service dans ce projet », sans « environnement »
+  deux-portes.spec.ts:190:1 › le « ··· » d'une tuile projet s'ouvre, et « Modifier le projet » va jusqu'à l'enregistrement
+  droit-en-attente.spec.ts:14:3 › geste fermé, light : la ligne constante et l'avertissement
+  droit-en-attente.spec.ts:14:3 › geste fermé, dark : la ligne constante et l'avertissement
+  droits-installation.spec.ts:46:1 › Ajouter une machine : trois jeux, aucun nom de droit replié, deux lignes et un seul Copier
+  droits-installation.spec.ts:81:1 › Sans domaine en https, « Ajouter une machine » est grisé et la commande setup --domain est donnée
+  droits-installation.spec.ts:98:1 › Hôte Proxmox sans sudo : la migration de l'agent se colle en root, binaire téléchargé et vérifié
+  droits-installation.spec.ts:126:1 › Destination de sauvegarde : les machines sans le droit sont grisées, avec la raison et le lien
+  droits-installation.spec.ts:149:1 › Sonde : une machine sans agent est grisée dans le sélecteur
+  droits-onglet.spec.ts:68:1 › onglet Droits : le jeu, cinq groupes, les noms repliés, les lignes du serveur
+  droits-refusee.spec.ts:17:1 › onglet Droits : une politique refusée dit pourquoi et comment corriger
+  fiche-machine.spec.ts:27:1 › le sélecteur de l'en-tête change de machine et garde l'onglet
+  fiche-machine.spec.ts:61:3 › capture de la fiche machine, clair
+  fiche-machine.spec.ts:61:3 › capture de la fiche machine, sombre
+  fiche-machine.spec.ts:61:3 › capture de la fiche machine, 1100
+  fiche-machine.spec.ts:61:3 › capture de la fiche machine, 390
+  fiche-machine.spec.ts:68:1 › capture de la fiche machine, sélecteur ouvert
+  fiche-service-vocabulaire.spec.ts:10:3 › fiche d'un service à 1280 px : « Conteneurs », jamais « Unité »
+  fiche-service-vocabulaire.spec.ts:10:3 › fiche d'un service à 390 px : « Conteneurs », jamais « Unité »
+  hors-ligne.spec.ts:30:1 › fiche machine : ping et mise à jour de l'agent
+  hors-ligne.spec.ts:39:1 › onglet Journaux : « Voir les journaux » est grisé, sans lien
+  hors-ligne.spec.ts:49:1 › fiche conteneur : journaux et vérification disent la raison
+  hors-ligne.spec.ts:60:1 › sauvegardes : « lancer maintenant » est grisé quand la destination est hors ligne
+  hors-ligne.spec.ts:70:1 › service déclaré : déployer est grisé
+  lecture-environnement.spec.ts:21:1 › Fiche d'un service : le lien lu dans l'environnement se lit avec sa source, son port et sa fraîcheur
+  lecture-environnement.spec.ts:47:1 › Droit manquant : la carte Liens le dit et porte la ligne grant du serveur
+  lecture-environnement.spec.ts:57:1 › Un service sur binaire n'a pas la note : l'environnement d'une unité systemd ne se lit pas
+  liens-entre-services.spec.ts:35:1 › la fiche d'un service liste ses liens, chacun avec sa preuve et sa fraîcheur
+  liens-entre-services.spec.ts:64:1 › la base voit le même lien du côté qui l'utilise, et le conteneur non déclaré mène à sa fiche
+  liens-entre-services.spec.ts:74:1 › retirer un lien écrit à la main : la question, annuler, puis confirmer
+  liens-entre-services.spec.ts:89:1 › ajouter un lien de bout en bout : le sens et l'unité se choisissent dans les menus, le port se contrôle
+  liens-entre-services.spec.ts:126:1 › annuler ferme la fenêtre sans rien écrire ; le même lien deux fois est refusé avec sa phrase
+  liens-entre-services.spec.ts:158:1 › la carte du réseau dit combien de liens elle trace, et l'onglet Réseau leur preuve
+  liens-entre-services.spec.ts:175:1 › une route déduite dit d'où elle vient et se propose : Confirmer, Écarter, jamais Retirer
+  liens-entre-services.spec.ts:197:1 › confirmer une route déduite la rend déclarée, et elle se retire alors comme un lien écrit à la main
+  liens-entre-services.spec.ts:218:1 › écarter une route : elle quitte la liste, reste notée dans « Écartés », ne revient pas, et se rétablit
+  machine-type.spec.ts:17:3 › machines : VM sur adresse privée, VPS sur adresse publique, plus de puce MCP, light
+  machine-type.spec.ts:17:3 › machines : VM sur adresse privée, VPS sur adresse publique, plus de puce MCP, dark
+  navigation.spec.ts:21:3 › la tuile « Machines » mène à sa liste
+  navigation.spec.ts:21:3 › la tuile « Conteneurs » mène à sa liste
+  navigation.spec.ts:21:3 › la tuile « Disponibilité » mène à sa liste
+  navigation.spec.ts:21:3 › la tuile « Tâches planifiées » mène à sa liste
+  navigation.spec.ts:21:3 › la tuile « Alertes » mène à sa liste
+  navigation.spec.ts:42:1 › au premier lancement, la barre ne réclame aucun module ; Paramètres › Modules les ouvre
+  navigation.spec.ts:58:1 › Ctrl K ouvre la recherche ; Entrée mène à la recherche à plat
+  navigation.spec.ts:80:1 › la recherche à plat vise le tableau des services, même quand les propositions arrivent avant
+  navigation.spec.ts:90:1 › un renvoi de menu est un lien : le canal e-mail mène à Paramètres → E-mails
+  navigation.spec.ts:107:1 › le journal s'affiche sans « interface interface »
+  ordres-demandeur.spec.ts:11:1 › « Demandé par » nomme le compte, jamais la session
+  p1-hyperviseur.spec.ts:23:3 › hyperviseur : jeton PVEAuditor, droit manquant dit en clair, light
+  p1-hyperviseur.spec.ts:89:3 › hyperviseur : jeton qui lit les archives, dernière sauvegarde de chaque VM, light
+  p1-hyperviseur.spec.ts:23:3 › hyperviseur : jeton PVEAuditor, droit manquant dit en clair, dark
+  p1-hyperviseur.spec.ts:89:3 › hyperviseur : jeton qui lit les archives, dernière sauvegarde de chaque VM, dark
+  parcours.spec.ts:27:3 › écran /
+  parcours.spec.ts:27:3 › écran /machines
+  parcours.spec.ts:27:3 › écran /machines/nouvelle
+  parcours.spec.ts:27:3 › écran /machines/acces-ssh
+  parcours.spec.ts:27:3 › écran /projets
+  parcours.spec.ts:27:3 › écran /projets/nouveau
+  parcours.spec.ts:27:3 › écran /services
+  parcours.spec.ts:27:3 › écran /services/annuaire/nouveau
+  parcours.spec.ts:27:3 › écran /services/annuaire/journal
+  parcours.spec.ts:27:3 › écran /disponibilite
+  parcours.spec.ts:27:3 › écran /disponibilite/nouvelle
+  parcours.spec.ts:27:3 › écran /disponibilite/pages
+  parcours.spec.ts:27:3 › écran /disponibilite/incidents
+  parcours.spec.ts:27:3 › écran /disponibilite/incidents/nouveau
+  parcours.spec.ts:27:3 › écran /sauvegardes
+  parcours.spec.ts:27:3 › écran /sauvegardes/nouvelle
+  parcours.spec.ts:27:3 › écran /sauvegardes/cibles/nouvelle
+  parcours.spec.ts:27:3 › écran /sauvegardes/cle
+  parcours.spec.ts:27:3 › écran /sauvegardes/destinations/nouvelle
+  parcours.spec.ts:27:3 › écran /sauvegardes/plans/nouveau
+  parcours.spec.ts:27:3 › écran /pare-feu
+  parcours.spec.ts:27:3 › écran /pare-feu/nouveau
+  parcours.spec.ts:27:3 › écran /taches
+  parcours.spec.ts:27:3 › écran /taches/nouvelle
+  parcours.spec.ts:27:3 › écran /alertes
+  parcours.spec.ts:27:3 › écran /parametres
+  parcours.spec.ts:27:3 › écran /parametres/canaux/nouveau
+  parcours.spec.ts:27:3 › écran /parametres/silences/nouveau
+  parcours.spec.ts:27:3 › écran /journal
+  parcours.spec.ts:43:1 › chaque route du routeur a été visitée
+  pare-feu-certificat.spec.ts:45:3 › pare-feu : tester l'accès, confirmer l'empreinte, clé masquée, light
+  pare-feu-certificat.spec.ts:116:3 › pare-feu : modifier redemande la clé, light
+  pare-feu-certificat.spec.ts:132:3 › proxmox : tester l'accès, confirmer l'empreinte, identifiant du jeton masqué, light
+  pare-feu-certificat.spec.ts:45:3 › pare-feu : tester l'accès, confirmer l'empreinte, clé masquée, dark
+  pare-feu-certificat.spec.ts:116:3 › pare-feu : modifier redemande la clé, dark
+  pare-feu-certificat.spec.ts:132:3 › proxmox : tester l'accès, confirmer l'empreinte, identifiant du jeton masqué, dark
+  pare-feu-fiche.spec.ts:48:3 › pare-feu : la fiche visuelle, light
+  pare-feu-fiche.spec.ts:48:3 › pare-feu : la fiche visuelle, dark
+  pare-feu-guide.spec.ts:15:3 › pare-feu : les gestes OPNsense, light
+  pare-feu-guide.spec.ts:15:3 › pare-feu : les gestes OPNsense, dark
+  pare-feu-guide.spec.ts:96:3 › phrase de passe : l'info-bulle du premier champ n'est pas coupée, light
+  pare-feu-guide.spec.ts:96:3 › phrase de passe : l'info-bulle du premier champ n'est pas coupée, dark
+  reseau-carte.spec.ts:25:1 › la carte réelle : Internet, ailleurs, chez vous, chaque machine en carte dans sa zone
+  reseau-carte.spec.ts:37:1 › la forme d'un vrai réseau : le VPS de type inconnu est ailleurs, le pare-feu est un bandeau, les services sont dans les cartes
+  reseau-carte.spec.ts:64:1 › les traits : un tunnel nommé du VPS au bandeau, les entrées d'Internet, rien de l'interface vers l'hôte
+  reseau-carte.spec.ts:77:1 › le survol d'un hôte met ses invités en évidence
+  reseau-carte.spec.ts:100:1 › « VM sur pve » mène à l'hôte et met ses invités en évidence
+  reseau-carte.spec.ts:113:1 › les zones sans machine se replient en une puce qui se déplie au clic
+  reseau-carte.spec.ts:130:1 › une entrée d'Internet nomme son service ; un clic le met en évidence dans la carte de sa machine
+  reseau-carte.spec.ts:150:1 › un lien dit sa preuve au clavier, et la liste des liens la redit
+  reseau-carte.spec.ts:164:1 › sans Proxmox, sans pare-feu, sans VPS : des machines à plat, des couloirs de sous-réseau
+  reseau-carte.spec.ts:176:1 › à quarante machines, les hôtes sans défaut s'ouvrent repliés, celui qui a un défaut reste ouvert
+  retirer-un-projet.spec.ts:7:1 › retirer un projet : le menu, la question et le bouton disent Retirer
+  retour-de-version.spec.ts:77:1 › agora : la montée revenue en arrière se dit, et « Passer à 1.5 » ouvre sa confirmation avec le filet
+  retour-de-version.spec.ts:108:1 › gazette : un agent sans filet garde « Passer à » visible, grisé, avec sa raison
+  retour-de-version.spec.ts:116:1 › lexique : l'état vide (aucune montée), puis l'erreur de lecture du plan
+  retour-de-version.spec.ts:133:1 › la boîte d'alertes : la montée revenue en arrière, son journal replié puis ouvert
+  retour-de-version.spec.ts:158:1 › l'assistant de canal : « Joindre les journaux » cochée par défaut, dite dans le résumé
+  select-in-dialog.spec.ts:14:3 › dans l'assistant de sonde (Type), les menus déroulants s'ouvrent et se choisissent
+  select-in-dialog.spec.ts:14:3 › dans Ajouter un plan (Source), les menus déroulants s'ouvrent et se choisissent
+  select-in-dialog.spec.ts:14:3 › dans le canal de notification (Format), les menus déroulants s'ouvrent et se choisissent
+  sonde-suspendue.spec.ts:13:3 › sonde suspendue, light : la pastille, le droit et la ligne constante
+  sonde-suspendue.spec.ts:13:3 › sonde suspendue, dark : la pastille, le droit et la ligne constante
+  u3-assistants-courts.spec.ts:21:1 › une sonde : un nom, une adresse, Créer ; les réglages repliés disent leurs valeurs
+  u3-assistants-courts.spec.ts:68:1 › une tâche : un nom, un intervalle, Créer ; la note de l'adresse locale est neutre et porte la ligne à poser
+  u3-assistants-courts.spec.ts:91:1 › un canal : où partent les alertes en un écran, lesquelles sous Réglages
+  u3-assistants-courts.spec.ts:110:1 › un silence : l'objet et la durée en un écran, le type et le début sous Réglages
+  u3-assistants-courts.spec.ts:129:1 › un projet : le nom et la page publique en un écran
+  u3-assistants-courts.spec.ts:143:1 › un plan de sauvegarde : la source et la destination en un écran, le nombre gardé sous Réglages
+  u3-assistants-courts.spec.ts:187:1 › modifier une sonde : service choisi dans un menu, seuil changé, relus après enregistrement
+  u3-assistants-courts.spec.ts:207:1 › modifier une tâche : machine choisie dans un menu, grâce changée, relues après enregistrement
+  u3-assistants-courts.spec.ts:227:1 › modifier un canal : gravité choisie dans un menu, nom changé, relus après enregistrement
+  u3-assistants-courts.spec.ts:247:1 › un silence : type choisi dans un menu et motif sous Réglages, relus dans la liste
+  u3-assistants-courts.spec.ts:263:1 › modifier un projet : titre changé, relu après enregistrement, page publique gardée
+  u3-assistants-courts.spec.ts:281:1 › modifier un plan : destination choisie dans un menu, nombre gardé changé, relus après enregistrement
+  zfs-arc.spec.ts:16:1 › la tuile mémoire montre le cache ZFS à part, la valeur utilisée est la corrigée
+  zfs-arc.spec.ts:28:1 › une machine sans ZFS ne montre aucune ligne de cache
+  zfs-arc.spec.ts:37:1 › sans mesure : le vide dit « aucune mesure », pas une erreur de lecture
+  zfs-arc.spec.ts:46:1 › lecture en erreur : la tuile le dit, autrement que le vide
+  zfs-arc.spec.ts:58:1 › la fenêtre Ré-enrôler s'ouvre par-dessus la fiche, la tuile mémoire reste lisible
+Total: 437 tests in 62 files
