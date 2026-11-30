@@ -797,8 +797,7 @@ var (
 	ageHome  = "internal/domain/backup/"
 	// Chemin du fichier → raison.
 	ageExceptions = map[string]string{
-		"internal/fact/anchor/anchor.go": "juge la forme d'un destinataire de sauvegarde posé par l'administrateur (age.ParseX25519Recipient) : il n'écrit aucune boîte",
-		"internal/edge/agent/produce.go": "l'agent chiffre l'archive d'un invité pour le destinataire de la sauvegarde : le geste d'age, pas un scellement d'ordre",
+		"internal/fact/anchor/anchor.go": "juge la forme d'un destinataire de sauvegarde posé par l'administrateur (age.ParseX25519Recipient) : il n'écrit aucune boîte ; fact n'importe pas domain/backup (familles), ARB-31",
 	}
 )
 
