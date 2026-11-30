@@ -5732,8 +5732,10 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   échéance. Le tirage est au journal d'audit (`auth.setup_code_issue`, acteur `cli`, échéance, jamais la valeur). `serve` écrit en `WARN` « première configuration en attente »
   au démarrage en `none`. La contrepartie : il faut root sur la machine Kagu
   pour créer le compte, et cinq essais faux de n'importe qui brûlent le code
-  (il se remplace). L'empreinte d'un code de huit chiffres se retrouve par
-  force brute pour qui lit la base, qui peut de toute façon y écrire. Rien ne
+  (il se remplace). `setup` passe par le limiteur par adresse de la connexion
+  (`allowPasswordAttempt`, `429` au-delà de la rafale) ; il ne protège pas le
+  code : qui atteint le port le brûle en cinq requêtes d'une seule source.
+  L'empreinte d'un code de huit chiffres se retrouve par force brute pour qui lit la base, qui peut de toute façon y écrire. Rien ne
   se fait sans compte, pas même lire.
 - **`native`** : un compte, créé à la première configuration : identifiant
   (64 caractères, sans `:`), mot de passe de 12 caractères au moins et 72
