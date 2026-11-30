@@ -68,21 +68,7 @@ type Notifier struct {
 }
 
 func NewNotifier(store DeliveryStore, catalogs lang.Catalogs, language func() lang.Code, logger *slog.Logger) *Notifier {
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return egress.Dial(ctx, network, address, RequestTimeout)
-		},
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
-		ResponseHeaderTimeout: RequestTimeout,
-		DisableKeepAlives:     true,
-	}
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   RequestTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	client := egress.Client(RequestTimeout, egress.Options{AllowPrivate: true})
 	return &Notifier{
 		store: store, catalogs: catalogs, language: language, client: client, logger: logger,
 		now: time.Now, backoffs: Backoffs, jobs: make(chan Job, queueSize),

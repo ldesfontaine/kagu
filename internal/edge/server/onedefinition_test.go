@@ -65,7 +65,17 @@ const (
 
 // oneDefinitionExceptions : les endroits où le geste s'écrit encore à la
 // main, avec la raison. Chemin du fichier (relatif au module) → raison.
-var oneDefinitionExceptions = map[string]string{}
+//
+// Les `&http.Transport{` : un client gardé s'écrit egress.Client ; ces
+// quatre-là n'ont pas de racines à donner mais une empreinte à épingler.
+// Une entrée dispense le fichier de toutes les gardes TestOneDefinition_*,
+// pas de la seule garde des transports.
+var oneDefinitionExceptions = map[string]string{
+	"internal/fact/firewall/opnsense/client.go": "TLS épinglé par empreinte, pas par racines (egress.Client ne le sait pas) ; jusqu'à T18-01",
+	"internal/domain/proxmox/client.go":         "TLS épinglé par empreinte, pas par racines (egress.Client ne le sait pas) ; jusqu'à T18-01",
+	"internal/edge/agent/proxmox_api.go":        "TLS épinglé par proxmox.PinnedTLSConfig, vers l'API locale de la machine : pas de garde d'adresse à poser",
+	"internal/edge/agent/restic_target.go":      "TLS 1.3 épinglé sur un certificat, vers le relais local de l'agent : pas de garde d'adresse à poser",
+}
 
 func isException(path string) bool {
 	relative := filepath.ToSlash(strings.TrimPrefix(path, moduleRoot()+string(filepath.Separator)))
@@ -875,6 +885,10 @@ func hashTokenStream(s string) string {
 	return hex.EncodeToString(hasher.Sum(nil))
 }
 
+func guardedByHand() *http.Client {
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+}
+
 func hashTokenSalted(token, salt string) string {
 	sum := sha256.Sum256([]byte(salt + token))
 	return hex.EncodeToString(sum[:])
@@ -955,6 +969,9 @@ func lastThreshold(now time.Time) time.Time {
 	if got := hourOfDayDates(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-written daily hour not caught: %v", got)
 	}
+	if got := handBuiltTransports(fileSet, file); len(got) != 1 {
+		t.Errorf("hand-built transport not caught: %v", got)
+	}
 	if got := baseProjectNameCompares(fileSet, file); len(got) != 3 {
 		t.Errorf("comparison to BaseProjectName (case, ==, EqualFold) not caught: %v", got)
 	}
@@ -981,24 +998,13 @@ func TestOneDefinition_DocDoesNotCountTheOrders(t *testing.T) {
 	}
 }
 
-// Les gardes de copies (T00-04) : trois gestes qui ont chacun une maison,
+// Les gardes de copies (T00-04) : deux gestes qui ont chacun une maison,
 // et que le code d'aujourd'hui écrit encore plusieurs fois. Chaque inventaire
 // dit, par fichier, combien d'écritures
 // restent : il ne fait que descendre. Un fichier qui monte ou qui apparaît est
 // refusé ; un fichier qui baisse oblige à baisser son entrée, jusqu'à la
 // retirer. Un échange (une faute ajoutée, une autre retirée ailleurs) ne passe pas.
 var (
-	handBuiltTransportInventory = map[string]int{
-		"internal/domain/alert/notifier.go":         1,
-		"internal/domain/proxmox/client.go":         1,
-		"internal/edge/agent/proxmox_api.go":        1,
-		"internal/edge/agent/restic_target.go":      1,
-		"internal/fact/firewall/opnsense/client.go": 1,
-		"internal/fact/lifecycle/source.go":         1,
-		"internal/fact/probe/check.go":              1,
-		"internal/kit/mcpcheck/mcpcheck.go":         1,
-		"internal/kit/registry/client.go":           1,
-	}
 	handBoundedReadInventory = map[string]int{}
 )
 
@@ -1145,13 +1151,10 @@ func secretDrawInventory() map[string]int {
 }
 
 func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
-	var transports, reads, identifiers []string
+	var reads, identifiers []string
 	checked := 0
 	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
 		checked++
-		if !isUnder(path, transportHomes...) {
-			transports = append(transports, handBuiltTransports(fileSet, file)...)
-		}
 		if !isUnder(path, boundedReadHome) {
 			reads = append(reads, handBoundedReads(fileSet, file)...)
 		}
@@ -1162,7 +1165,6 @@ func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no source file seen: the guard no longer sees the code")
 	}
-	checkInventory(t, "&http.Transport{", "egress", perFile(transports), handBuiltTransportInventory)
 	checkInventory(t, "io.LimitReader(…+1)", "fsx", perFile(reads), handBoundedReadInventory)
 	checkInventory(t, "rand.Read puis hex", "ident", perFile(identifiers), secretDrawInventory())
 }
@@ -1353,12 +1355,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"io"
-	"net/http"
 	"slices"
 	"sort"
 )
-
-var transport = &http.Transport{}
 
 func read(r io.Reader, limit int64) { io.ReadAll(io.LimitReader(r, limit+1)) }
 
@@ -1372,9 +1371,6 @@ func draw() string {
 	file, err := parser.ParseFile(fileSet, "faulty.go", faulty, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if got := handBuiltTransports(fileSet, file); len(got) != 1 {
-		t.Errorf("hand-built transport not caught: %v", got)
 	}
 	if got := handBoundedReads(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-bounded read not caught: %v", got)

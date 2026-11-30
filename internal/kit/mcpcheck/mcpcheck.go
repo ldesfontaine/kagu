@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -57,21 +56,9 @@ type Checker struct {
 // New prépare la vérification de l'adresse de mcp-maison ; url vide : Check
 // rend not_configured sans toucher au réseau.
 func New(url string, now func() time.Time) *Checker {
-	transport := &http.Transport{
-		// La boucle locale et le réseau privé sont l'usage voulu ; le
-		// lien-local reste fermé.
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return egress.Dial(ctx, network, address, requestTimeout)
-		},
-		ResponseHeaderTimeout: requestTimeout,
-		DisableKeepAlives:     true,
-	}
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   requestTimeout,
-		// Une redirection n'est pas un /health : c'est une réponse inattendue.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	// La boucle locale et le réseau privé sont l'usage voulu ; le
+	// lien-local reste fermé. Une redirection n'est pas un /health.
+	client := egress.Client(requestTimeout, egress.Options{AllowPrivate: true})
 	return &Checker{url: strings.TrimRight(url, "/"), client: client, now: now}
 }
 

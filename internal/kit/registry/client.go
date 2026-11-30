@@ -63,20 +63,7 @@ type bearerToken struct {
 // New fait un client qui sort par la garde egress et ne suit aucune
 // redirection : un registre v2 répond en direct ou pas du tout.
 func New(keychain Keychain) *Client {
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return egress.Dial(ctx, network, address, RequestTimeout)
-		},
-		TLSHandshakeTimeout:   RequestTimeout,
-		ResponseHeaderTimeout: RequestTimeout,
-	}
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   RequestTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	client := egress.Client(RequestTimeout, egress.Options{AllowPrivate: true})
 	if keychain == nil {
 		keychain = Static{}
 	}
