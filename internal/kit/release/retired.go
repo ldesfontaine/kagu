@@ -60,9 +60,10 @@ func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) (bool, error) 
 
 // FloorOnceInstalled est le plancher que laisse l'installation de installed
 // (R-B2-11) : son plancher signé, ou sa propre version quand l'installation
-// vient de retirer une clé (retiredKey, rendu par NoteRetirement) : on ne
-// revient pas sous la remède, qu'elle porte « floor » ou non. Il se déduit du
-// fait signé, jamais de l'ordre.
+// vient de retirer une clé (retiredKey) : on ne revient pas sous la remède,
+// qu'elle porte « floor » ou non. Deux faits alimentent retiredKey :
+// NoteRetirement (l'agent) et currentKeyRetired (kagu upgrade, quand la note
+// retire déjà la clé courante). Il se déduit du fait signé, jamais de l'ordre.
 func (installed Release) FloorOnceInstalled(retiredKey bool) Version {
 	if retiredKey {
 		return installed.Version
