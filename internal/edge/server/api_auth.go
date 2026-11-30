@@ -184,6 +184,12 @@ func (s *Server) setupAuth(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
+	// Le code de première configuration est un secret jugé par une route
+	// anonyme : même frein par source que la connexion. Il ne protège pas le
+	// code, brûlé au cinquième essai faux de n'importe quelle source.
+	if !s.allowPasswordAttempt(w, r, "interface first setup rate limited") {
+		return
+	}
 	// Le changement d'état et la révocation forment un seul pas pour les
 	// écritures qui accordent une autorité : voir grantsAuthority.
 	s.authTransition.Lock()

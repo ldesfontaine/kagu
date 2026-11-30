@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -364,5 +365,34 @@ func TestR_A2_5_OnlyOneActivationWins(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// R-A2-5 : la première configuration passe par le limiteur de la connexion.
+// Chaque essai compte, même refusé avant le code ; au-delà de la rafale, la
+// source reçoit 429, même avec le bon code, qui n'est pas usé : une autre
+// source s'en sert encore.
+func TestR_A2_5_SetupIsRateLimitedBySource(t *testing.T) {
+	ts := newFirstSetupServer(t)
+	issued := issueOnSocket(t, ts)
+	setupFrom := func(peer, code string) *httptest.ResponseRecorder {
+		request := newAPIRequest(http.MethodPost, enablePath, authSetupRequest{SetupCode: code, Username: testUsername, Password: testPassword})
+		request.RemoteAddr = peer
+		request.TLS = &tls.ConnectionState{}
+		recorder := httptest.NewRecorder()
+		ts.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	for try := 1; try <= authAttemptBurst; try++ {
+		requireRefusal(t, setupFrom("203.0.113.9:4000", ""), http.StatusUnprocessableEntity, "auth.setup_code_required")
+	}
+	if got := setupFrom("203.0.113.9:4000", issued.Code); got.Code != http.StatusTooManyRequests {
+		t.Fatalf("after the burst: %d %s, want 429", got.Code, got.Body.String())
+	}
+	requireStillAwaitingSetup(t, ts)
+
+	if got := setupFrom("198.51.100.7:4000", issued.Code); got.Code != http.StatusOK {
+		t.Fatalf("another source with the right code: %d %s", got.Code, got.Body.String())
 	}
 }
