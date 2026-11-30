@@ -202,13 +202,15 @@ var registry = []Spec{
 }
 
 // AnnouncedKinds rend ce que cet agent annonce à l'ouverture de son flux :
-// chaque genre du registre, à son numéro. Ce qu'il sait lire de l'enveloppe
-// s'y ajoutera (le plancher, la co-signature) quand il le saura.
+// chaque genre du registre, à son numéro, et ce qu'il sait lire de l'enveloppe
+// (le champ secret scellé ; le plancher et la co-signature s'y ajouteront
+// quand il les saura).
 func AnnouncedKinds() machine.OrderKinds {
-	kinds := make(machine.OrderKinds, len(registry))
+	kinds := make(machine.OrderKinds, len(registry)+1)
 	for _, spec := range registry {
 		kinds[string(spec.Kind)] = spec.Revision
 	}
+	kinds[SealedSecretKind] = SealedSecretRevision
 	return kinds
 }
 
@@ -292,6 +294,13 @@ func DecodeSecret(kind Kind, secret json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("%s secret: %w", kind, err)
 	}
 	return decoded, nil
+}
+
+// CarriesSecret dit si les ordres du genre portent un champ secret : il part
+// scellé pour l'agent (R-D3-10), et seul un agent qui annonce sealed_secret@1
+// en reçoit.
+func (s Spec) CarriesSecret() bool {
+	return s.decodeSecret != nil
 }
 
 // RightIsComputed dit si le droit du genre se calcule sur ses paramètres :

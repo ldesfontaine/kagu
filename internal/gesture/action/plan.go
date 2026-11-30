@@ -108,7 +108,7 @@ func missingKinds(agent machine.Agent) []string {
 	var missing []string
 	for _, kind := range agentwire.OrderKinds() {
 		spec, _ := agentwire.SpecOf(kind)
-		if _, err := envelopeFor(agent.Protocol, agent.OrderKinds, spec); err != nil {
+		if _, err := envelopeFor(agent.Protocol, agent.OrderKinds, agent.SealPublicKey, spec); err != nil {
 			missing = append(missing, string(kind))
 		}
 	}

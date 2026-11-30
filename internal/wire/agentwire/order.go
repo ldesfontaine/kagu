@@ -33,8 +33,10 @@ type OrderBody struct {
 	AgentID   string          `json:"agent_id"`
 	Kind      Kind            `json:"kind"`
 	Params    json.RawMessage `json:"params,omitempty"`
-	// Signé avec l'ordre ; jamais écrit dans un run, un journal ou l'audit :
-	// il ne vit que le temps de l'exécution (le .env d'un déploiement).
+	// Une chaîne JSON : la boîte scellée pour l'agent (SealSecret), que la clé
+	// du serveur signe avec l'ordre. Jamais écrit dans un run, un journal ou
+	// l'audit : en clair, il ne vit que le temps de l'exécution (le .env d'un
+	// déploiement), chez l'agent qui l'ouvre.
 	Secret json.RawMessage `json:"secret,omitempty"` // #nosec G117 -- le champ existe pour porter un secret, le temps d'un ordre.
 	// Secondes Unix : au-delà, l'agent refuse l'ordre.
 	NotAfter int64 `json:"not_after"`

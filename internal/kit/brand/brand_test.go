@@ -55,6 +55,7 @@ func TestValues_AreFrozen(t *testing.T) {
 		"WebhookSignatureHeader":     {WebhookSignatureHeader, "Kagu-Signature"},
 		"ProxySecretHeader":          {ProxySecretHeader, "X-Kagu-Proxy-Secret"},
 		"OrderSignatureDomain":       {OrderSignatureDomain, "kagu-order/v2\x00"},
+		"SealedSecretInfo":           {SealedSecretInfo, "kagu-sealed-secret/v1"},
 		"LegacyOrderSignatureDomain": {LegacyOrderSignatureDomain, "kagu-order/v1\x00"},
 		"AgentProofDomain":           {AgentProofDomain, "kagu-agent-proof/v2\x00"},
 		"TokenPrefix":                {TokenPrefix, "kg"},

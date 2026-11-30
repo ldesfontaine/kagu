@@ -77,7 +77,7 @@ func (b *updateBench) addMachine(t *testing.T, id, name, version string, migrate
 		t.Fatal(err)
 	}
 	enrolled, err := b.machines.Enroll(ctx, machine.Enrollment{
-		MachineID: id, PublicKey: public, Token: cleartext, Hostname: name, Address: "192.0.2.50", OS: "Debian 12", Arch: "amd64", AgentVersion: version,
+		MachineID: id, PublicKey: public, SealPublicKey: storetest.SealKey.PublicKey().Bytes(), Token: cleartext, Hostname: name, Address: "192.0.2.50", OS: "Debian 12", Arch: "amd64", AgentVersion: version,
 	})
 	if err != nil {
 		t.Fatal(err)

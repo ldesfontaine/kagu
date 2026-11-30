@@ -114,7 +114,8 @@ type Order struct {
 	AgentID   string
 	Kind      agentwire.Kind
 	Params    json.RawMessage
-	// Signé avec l'ordre, jamais gardé : il n'est pas dans le Run.
+	// En clair ici, scellé pour l'agent avant la signature (deliver), jamais
+	// gardé : il n'est pas dans le Run.
 	Secret   json.RawMessage
 	NotAfter time.Time
 	Seq      int64
@@ -157,8 +158,9 @@ func (o Order) encode() ([]byte, error) {
 // lit que la v1 et ne reçoit qu'agent.update, pour se mettre à jour ;
 // l'exception disparaît à la version suivante. Un autre ne reçoit que les
 // genres qu'il a annoncés, à leur numéro : seul ce qu'il annonce compte,
-// jamais sa version.
-func envelopeFor(protocol string, announced machine.OrderKinds, spec agentwire.Spec) (int, error) {
+// jamais sa version. Un genre qui porte un secret exige de plus la lecture du
+// champ scellé (sealed_secret@1) et la clé publique qui le scelle (R-D3-10).
+func envelopeFor(protocol string, announced machine.OrderKinds, sealKey []byte, spec agentwire.Spec) (int, error) {
 	if protocol == agentwire.LegacyProtocolVersion {
 		if spec.Kind != agentwire.KindAgentUpdate {
 			return 0, ErrAgentOutdated
@@ -166,6 +168,9 @@ func envelopeFor(protocol string, announced machine.OrderKinds, spec agentwire.S
 		return agentwire.LegacyOrderVersion, nil
 	}
 	if !announced.Announces(string(spec.Kind), spec.Revision) {
+		return 0, ErrAgentOutdated
+	}
+	if spec.CarriesSecret() && (len(sealKey) == 0 || !announced.Announces(agentwire.SealedSecretKind, agentwire.SealedSecretRevision)) {
 		return 0, ErrAgentOutdated
 	}
 	return agentwire.OrderVersion, nil

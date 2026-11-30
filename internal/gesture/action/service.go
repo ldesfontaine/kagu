@@ -287,7 +287,7 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	}
 	// Lu au moment de signer : un ordre signé v2 pour un agent revenu entre-temps
 	// en protocole 2 est refusé par lui, et c'est voulu.
-	version, err := envelopeFor(s.machines.AgentProtocol(machineID), target.Agent.OrderKinds, spec)
+	version, err := envelopeFor(s.machines.AgentProtocol(machineID), target.Agent.OrderKinds, target.Agent.SealPublicKey, spec)
 	if err != nil {
 		return Run{}, err
 	}
@@ -301,7 +301,7 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 		return Run{}, fmt.Errorf("insert run: %w", err)
 	}
 	s.auditor.Record(ctx, orderEvent(run, order.SecretLabel, order.AuditDetails))
-	run, err = s.deliver(ctx, run, target.Agent.ServerKeyFingerprint, version, secret)
+	run, err = s.deliver(ctx, run, target.Agent, version, secret)
 	s.changed(machineID)
 	return run, err
 }
@@ -321,14 +321,22 @@ func (s *Service) newRun(ctx context.Context, target machine.Status, kind agentw
 	}, nil
 }
 
-// deliver signe le run écrit avec la clé que l'agent a épinglée, dans
-// l'enveloppe qu'il lit, le marque envoyé, puis le pousse. Marqué avant de
-// partir : la réponse de l'agent trouve toujours un run envoyé.
-func (s *Service) deliver(ctx context.Context, run Run, pinned string, version int, secret json.RawMessage) (Run, error) {
+// deliver scelle le secret pour l'agent, puis signe le run écrit avec la clé
+// que l'agent a épinglée, dans l'enveloppe qu'il lit, le marque envoyé, puis
+// le pousse. On scelle avant de signer : la signature couvre les octets qui
+// voyagent, champ scellé compris (R-D3-10). Marqué avant de partir : la
+// réponse de l'agent trouve toujours un run envoyé.
+func (s *Service) deliver(ctx context.Context, run Run, agent machine.Agent, version int, secret json.RawMessage) (Run, error) {
 	order := run.order()
-	order.Secret = secret
 	order.Version = version
-	signed, err := s.key.Sign(order, pinned)
+	if len(secret) != 0 {
+		sealed, err := agentwire.SealSecret(agent.SealPublicKey, secret)
+		if err != nil {
+			return s.failUndelivered(ctx, run, err)
+		}
+		order.Secret = sealed
+	}
+	signed, err := s.key.Sign(order, agent.ServerKeyFingerprint)
 	if err != nil {
 		return s.failUndelivered(ctx, run, err)
 	}

@@ -873,7 +873,7 @@ func e2eConnectAs(t *testing.T, ts *testServer, name, id, system, arch, rights, 
 		t.Fatal(err)
 	}
 	enrolled, err := ts.machines.Enroll(ctx, machine.Enrollment{
-		MachineID: id, PublicKey: public, Token: token, Hostname: name, Address: "10.0.2.31", OS: system, Arch: arch, AgentVersion: "v0.0.1",
+		MachineID: id, PublicKey: public, SealPublicKey: storetest.SealKey.PublicKey().Bytes(), Token: token, Hostname: name, Address: "10.0.2.31", OS: system, Arch: arch, AgentVersion: "v0.0.1",
 	})
 	if err != nil {
 		t.Fatal(err)
