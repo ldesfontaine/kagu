@@ -66,9 +66,11 @@ func (r *setupRun) toolsMissing() (docker, restic bool) {
 
 // chooseTools pose la question Docker (R-B1-1), seulement si Docker ou
 // restic manque et que le jeu n'est pas Observer. Un oui vaut pour les deux ;
-// --no-docker vaut non ; sans terminal, la réponse par défaut, oui. Une
-// réponse d'un setup d'avant vaut. Docker refusé, un jeu qui le demande
-// devient Observer : la ligne de l'agent le dira (lowered).
+// --no-docker vaut non ; sans terminal, la réponse par défaut, oui. Le oui
+// d'un setup d'avant vaut ; son non, non : relancé sans --no-docker, setup
+// repose la question (Lucas, E04-17). Docker refusé, un jeu qui le demande
+// devient Observer : la ligne de l'agent le dira (lowered). setup.json garde
+// le jeu demandé, pour que la question revienne au setup suivant.
 func (r *setupRun) chooseTools(noDocker bool) error {
 	dockerMissing, resticMissing := r.toolsMissing()
 	if r.rights == agentpolicy.SetObserve || (!dockerMissing && !resticMissing) {
@@ -77,12 +79,11 @@ func (r *setupRun) chooseTools(noDocker bool) error {
 	switch {
 	case noDocker:
 		r.state.Tools = dockerAnswerNo
-	case r.state.Tools == "":
+	case r.state.Tools != dockerAnswerYes:
 		r.state.Tools = r.askTools(dockerMissing, resticMissing)
 	}
 	if r.state.Tools == dockerAnswerNo && dockerMissing {
 		r.requested, r.rights = r.rights, agentpolicy.SetObserve
-		r.state.Rights = r.rights
 	}
 	return nil
 }
@@ -215,9 +216,11 @@ func daemonLogLimitLine() string {
 // comparée à l'empreinte de brand, puis la source APT qui la nomme.
 func (r *setupRun) addDockerRepository() error {
 	release := r.system.Release()
-	key, err := r.system.Download(brand.DockerRepositoryURL+"/"+release.ID+"/gpg", maxKeyBytes)
+	keyURL := brand.DockerRepositoryURL + "/" + release.ID + "/gpg"
+	key, err := r.system.Download(keyURL, maxKeyBytes)
 	if err != nil {
-		return &stepFailure{reason: r.text.Format("setup.download_failed", err.Error()), todo: r.text.Get("setup.failed_todo")}
+		// L'adresse et le remède, pas l'erreur de Go (Lucas, E04-17).
+		return &stepFailure{reason: r.text.Format("setup.docker_unreachable", keyURL), todo: r.text.Get("setup.docker_unreachable_todo")}
 	}
 	fingerprints, err := pgpkey.PrimaryFingerprints(key)
 	if err != nil || !slices.Equal(fingerprints, []string{brand.DockerKeyFingerprint}) {
