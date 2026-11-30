@@ -28,10 +28,13 @@ func (m *memoryStore) ClearTOTP(context.Context) (bool, error) {
 	return was, nil
 }
 
+// ConsumeTOTPStep sert tout pas, même déjà servi : le rejeu se refuse dans
+// le service (matchTOTPStep), et TestR_A2_6_ACodeServesOnce ne doit tenir que
+// lui. La barrière SQL a son test dans le store (TestConsumeTOTPStep_OnlyForward).
 func (m *memoryStore) ConsumeTOTPStep(_ context.Context, step int64, at time.Time) (bool, error) {
 	m.failuresMu.Lock()
 	defer m.failuresMu.Unlock()
-	if !m.totp.Active() || step <= m.totp.LastStep || m.failures.TOTP.Locked(at) {
+	if !m.totp.Active() || m.failures.TOTP.Locked(at) {
 		return false, nil
 	}
 	m.totp.LastStep = step
