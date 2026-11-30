@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,7 +321,7 @@ func TestDue_FollowsTheWallClockAcrossADaylightChange(t *testing.T) {
 	}
 }
 
-// Une archive qui porte un fichier hors des trois, un chemin qui remonte ou
+// Une archive qui porte un fichier hors des connus, un chemin qui remonte ou
 // un doublon est refusée, et rien n'est écrit sous son nom définitif.
 func TestExtractArchive_RefusesAnUnknownEntry(t *testing.T) {
 	identity, err := age.GenerateX25519Identity()
@@ -329,7 +330,7 @@ func TestExtractArchive_RefusesAnUnknownEntry(t *testing.T) {
 	}
 	for _, evil := range []string{"../x", "/etc/passwd", "sous/dossier", "autre.txt", brand.DatabaseFile + ".part"} {
 		archive := fabricate(t, identity.Recipient(), []entry{
-			{brand.DatabaseFile, "base"}, {evil, "intrus"}, {brand.SecretKeyFile, "a"}, {brand.ServerKeyFile, "b"},
+			{brand.DatabaseFile, "base"}, {evil, "intrus"}, {brand.SecretKeyFile, "a"},
 		})
 		target := testkit.EmptyRoot(t)
 		err := backup.ExtractArchive(bytes.NewReader(archive), identity, target)
@@ -339,7 +340,7 @@ func TestExtractArchive_RefusesAnUnknownEntry(t *testing.T) {
 		assertEmpty(t, target)
 	}
 	twice := fabricate(t, identity.Recipient(), []entry{
-		{brand.DatabaseFile, "base"}, {brand.DatabaseFile, "encore"}, {brand.SecretKeyFile, "a"}, {brand.ServerKeyFile, "b"},
+		{brand.DatabaseFile, "base"}, {brand.DatabaseFile, "encore"}, {brand.SecretKeyFile, "a"},
 	})
 	target := testkit.EmptyRoot(t)
 	if err := backup.ExtractArchive(bytes.NewReader(twice), identity, target); !errors.Is(err, backup.ErrUnexpectedEntry) {
@@ -347,14 +348,14 @@ func TestExtractArchive_RefusesAnUnknownEntry(t *testing.T) {
 	}
 	assertEmpty(t, target)
 
-	incomplete := fabricate(t, identity.Recipient(), []entry{{brand.DatabaseFile, "base"}, {brand.SecretKeyFile, "a"}})
+	incomplete := fabricate(t, identity.Recipient(), []entry{{brand.DatabaseFile, "base"}, {brand.ServerKeyFile, "b"}})
 	if err := backup.ExtractArchive(bytes.NewReader(incomplete), identity, target); !errors.Is(err, backup.ErrArchiveIncomplete) {
 		t.Errorf("incomplete: %v", err)
 	}
 	assertEmpty(t, target)
 
 	// Un flux age tronqué ne s'authentifie pas : rien n'apparaît.
-	whole := fabricate(t, identity.Recipient(), []entry{{brand.DatabaseFile, "base"}, {brand.SecretKeyFile, "a"}, {brand.ServerKeyFile, "b"}})
+	whole := fabricate(t, identity.Recipient(), []entry{{brand.DatabaseFile, "base"}, {brand.SecretKeyFile, "a"}})
 	if err := backup.ExtractArchive(bytes.NewReader(whole[:len(whole)-20]), identity, target); err == nil {
 		t.Error("a truncated archive was accepted")
 	}
@@ -392,8 +393,9 @@ func TestExtractArchive_RefusesAnUnknownEntry(t *testing.T) {
 	}
 }
 
-// La restauration rend les trois fichiers, en 0600, ce que la sauvegarde a pris.
-func TestExtractArchive_RoundTrip(t *testing.T) {
+// La restauration rend les deux fichiers, en 0600, ce que la sauvegarde a pris.
+// R-E3-3, R-SAUV-3 : la nuit n'emballe pas `server.key`.
+func TestR_E3_3(t *testing.T) {
 	b := newBench(t, rights)
 	keyring, _ := b.ready()
 	if _, err := b.backups.RunNow(operator(), backup.SubjectDatabase); err != nil {
@@ -414,19 +416,64 @@ func TestExtractArchive_RoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		brand.SecretKeyFile: "clé de chiffrement de test", brand.ServerKeyFile: "ed25519-v1:clé de test",
+		brand.SecretKeyFile: "clé de chiffrement de test",
 	} {
 		got, err := target.ReadFile(name)
 		if err != nil || string(got) != want {
 			t.Errorf("%s: %q %v", name, got, err)
 		}
 	}
-	for _, name := range []string{brand.DatabaseFile, brand.SecretKeyFile, brand.ServerKeyFile} {
+	for _, name := range []string{brand.DatabaseFile, brand.SecretKeyFile} {
 		info, err := target.Stat(name)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v %v", name, info, err)
 		}
 	}
+	if _, err := target.Stat(brand.ServerKeyFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the restored directory holds %s: %v", brand.ServerKeyFile, err)
+	}
+}
+
+// R-SAUV-3 : une archive d'avant porte encore `server.key` ; elle se restaure,
+// et la clé n'est jamais écrite (elle est peut-être volée). Une entrée connue
+// trop grande, ou en double, reste refusée, rien n'est gardé.
+func TestR_SAUV_3(t *testing.T) {
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fabricate(t, identity.Recipient(), []entry{
+		{brand.DatabaseFile, "base"}, {brand.SecretKeyFile, "a"}, {brand.ServerKeyFile, "ed25519-v1:volée"},
+	})
+	target := testkit.EmptyRoot(t)
+	if err := backup.ExtractArchive(bytes.NewReader(old), identity, target); err != nil {
+		t.Fatalf("an archive from before was refused: %v", err)
+	}
+	if got, err := target.ReadFile(brand.DatabaseFile); err != nil || string(got) != "base" {
+		t.Errorf("database: %q %v", got, err)
+	}
+	for _, name := range []string{brand.ServerKeyFile, brand.ServerKeyFile + ".part"} {
+		if _, err := target.Stat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was written: %v", name, err)
+		}
+	}
+
+	twice := fabricate(t, identity.Recipient(), []entry{
+		{brand.DatabaseFile, "base"}, {brand.SecretKeyFile, "a"}, {brand.ServerKeyFile, "b"}, {brand.ServerKeyFile, "c"},
+	})
+	refused := testkit.EmptyRoot(t)
+	if err := backup.ExtractArchive(bytes.NewReader(twice), identity, refused); !errors.Is(err, backup.ErrUnexpectedEntry) {
+		t.Errorf("a duplicated %s: %v", brand.ServerKeyFile, err)
+	}
+	assertEmpty(t, refused)
+
+	large := fabricate(t, identity.Recipient(), []entry{
+		{brand.DatabaseFile, "base"}, {brand.SecretKeyFile, "a"}, {brand.ServerKeyFile, strings.Repeat("x", 64<<10+1)},
+	})
+	if err := backup.ExtractArchive(bytes.NewReader(large), identity, refused); !errors.Is(err, backup.ErrEntryTooLarge) {
+		t.Errorf("an oversized %s: %v", brand.ServerKeyFile, err)
+	}
+	assertEmpty(t, refused)
 }
 
 type entry struct{ name, content string }
