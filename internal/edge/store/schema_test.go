@@ -165,12 +165,38 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 	}
 }
 
-// waitingTables sont des tables créées avant leur code, avec la raison : la
-// clé étrangère de restic_backups.destination_id doit viser une table dès la
-// première reconstruction (SQLite n'en ajoute pas après coup). Une ligne
-// sort d'ici avec le ticket qui écrit la table.
+// waitingTables sont des tables créées avant leur code. Une entrée porte la
+// décision validée qui la fonde, datée ; elle sort d'ici avec le ticket qui
+// écrit la table (TestSchema_WaitingTablesAreStillUntouched le dit).
 var waitingTables = map[string]string{
-	"external_destinations": "T09-06 écrit les destinations ; la 064 la crée pour la clé étrangère de restic_backups",
+	// Q-T09-04-1, tranchée dans le dossier (12-tickets, T09-04), 30/11/2026 :
+	// la table naît vide et sans route pour la clé étrangère de
+	// restic_backups ; elle sort d'ici avec T09-06.
+	"external_destinations": "Q-T09-04-1, 30/11/2026",
+}
+
+// storeTouches dit si le Go du store lit la table et s'il l'écrit : la
+// lecture que fait la garde du schéma mort, et son verdict inverse pour
+// waitingTables.
+func storeTouches(sources []string, table string) (read, written bool) {
+	all := strings.Join(sources, "\n")
+	// DELETE FROM efface, il ne lit pas.
+	readable := regexp.MustCompile(`(?i)DELETE\s+FROM`).ReplaceAllString(all, "DELETE")
+	reads := regexp.MustCompile(`(?i)\b(FROM|JOIN)\s+"?` + table + `\b`)
+	writes := regexp.MustCompile(`(?i)\b(INTO|UPDATE)\s+"?` + table + `\b`)
+	return reads.MatchString(readable), writes.MatchString(all)
+}
+
+// Une exception qui devient fausse doit partir : dès que le store lit ou
+// écrit une table de waitingTables, la garde la couvre et l'entrée est de trop.
+func TestSchema_WaitingTablesAreStillUntouched(t *testing.T) {
+	sources := storeSources(t)
+	for table := range waitingTables {
+		read, written := storeTouches(sources, table)
+		if read || written {
+			t.Errorf("table %s : le store la touche (lecture %t, écriture %t), son entrée de waitingTables doit partir", table, read, written)
+		}
+	}
 }
 
 // Le garde-fou contre le schéma mort : chaque table est lue et écrite par le
@@ -180,19 +206,15 @@ var waitingTables = map[string]string{
 func TestSchema_EveryTableAndColumnIsUsedByTheStore(t *testing.T) {
 	db := openTestDB(t)
 	sources := storeSources(t)
-	all := strings.Join(sources, "\n")
-	// DELETE FROM efface, il ne lit pas.
-	readable := regexp.MustCompile(`(?i)DELETE\s+FROM`).ReplaceAllString(all, "DELETE")
 	for _, table := range schemaTables(t, db) {
 		if table == "schema_migrations" || waitingTables[table] != "" {
 			continue
 		}
-		reads := regexp.MustCompile(`(?i)\b(FROM|JOIN)\s+"?` + table + `\b`)
-		writes := regexp.MustCompile(`(?i)\b(INTO|UPDATE)\s+"?` + table + `\b`)
-		if !reads.MatchString(readable) {
+		read, written := storeTouches(sources, table)
+		if !read {
 			t.Errorf("table %s : aucune lecture dans le store", table)
 		}
-		if !writes.MatchString(all) {
+		if !written {
 			t.Errorf("table %s : aucune écriture dans le store", table)
 		}
 		var naming []string
