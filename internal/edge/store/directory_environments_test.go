@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/directory/directorytest"
+	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 )
 
 // environmentsBench : vps-1 et vps-2, jiffy (production, preprod) et acme
@@ -254,5 +257,58 @@ func TestMoveDeclaredService_ARefusalWritesNothing(t *testing.T) {
 	}
 	if got := count(t, db, `SELECT COUNT(*) FROM placement_choices`); got != 1 {
 		t.Fatal("un refus a retiré le choix")
+	}
+}
+
+// R-C1-3 : la table de cas est jouée contre l'insertion (isServiceNameTaken)
+// et contre le plan de retrait d'un projet (name_clashes).
+func TestR_C1_3_TheNameTableHoldsAtInsertionAndAtProjectRemoval(t *testing.T) {
+	ctx := context.Background()
+	environments := map[string]string{directorytest.Unplaced: "", directorytest.EnvA: "env_acme", directorytest.EnvB: "env_jiffy"}
+	for _, c := range directorytest.NameCases {
+		t.Run("insertion/"+c.Name, func(t *testing.T) {
+			db := environmentsBench(t)
+			if err := db.InsertDeclaredService(ctx, wordpressOn("svc_existing", "m1", environments[c.Existing])); err != nil {
+				t.Fatal(err)
+			}
+			machineID := "m1"
+			if !c.SameMachine {
+				machineID = "m2"
+			}
+			err := db.InsertDeclaredService(ctx, wordpressOn("svc_wanted", machineID, environments[c.Wanted]))
+			if clashed := errors.Is(err, directory.ErrNameTaken); clashed != c.Clash || (err != nil && !clashed) {
+				t.Fatalf("clash = %v (want %v), err %v", clashed, c.Clash, err)
+			}
+		})
+		// Retirer le projet laisse ses services non rangés : le plan juge
+		// ce que serait leur place, à côté de ce qui reste. Un rangé ne
+		// partage pas sa machine avec un non rangé du même nom : seul un
+		// rangé ailleurs reste à côté de lui.
+		if c.Wanted != directorytest.Unplaced || c.Existing != directorytest.EnvA {
+			continue
+		}
+		t.Run("removal/"+c.Name, func(t *testing.T) {
+			db := environmentsBench(t)
+			if err := db.InsertDeclaredService(ctx, wordpressOn("svc_existing", "m1", environments[c.Existing])); err != nil {
+				t.Fatal(err)
+			}
+			machineID := "m1"
+			if !c.SameMachine {
+				machineID = "m2"
+			}
+			if err := db.InsertDeclaredService(ctx, wordpressOn("svc_leaving", machineID, "env_jiffy")); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := db.ProjectDeletionPlan(ctx, "prj_jiffy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			clashed := slices.ContainsFunc(plan.Blockers, func(blocker deletion.Blocker) bool {
+				return blocker.Kind == deletion.KindNameClashes
+			})
+			if clashed != c.Clash {
+				t.Fatalf("name_clashes = %v (want %v) : %+v", clashed, c.Clash, plan.Blockers)
+			}
+		})
 	}
 }
