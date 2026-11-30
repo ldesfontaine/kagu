@@ -14,10 +14,19 @@ type ShownProject struct {
 
 // ProjectList est la liste Projets (R-C1-10) : les projets montrés, ceux du
 // socle en dernier, et le nombre de services non rangés, réunis dans une
-// tuile en tête (R-OBJ-3).
+// tuile en tête (R-OBJ-3). Seen : les piles que les machines font tourner
+// sans que rien ne les déclare (les propositions) ; la tuile les compte avec
+// les services déclarés non rangés, pour que ranger tienne en deux gestes.
 type ProjectList struct {
 	Projects []ShownProject
 	Unfiled  int
+	Seen     int
+}
+
+// UnfiledTotal est le chiffre de la tuile des non rangés : les déclarés et
+// les seulement vus.
+func (list ProjectList) UnfiledTotal() int {
+	return list.Unfiled + list.Seen
 }
 
 // ListShown compose la liste Projets à partir de tous les projets et de tous

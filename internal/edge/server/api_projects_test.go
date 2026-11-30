@@ -157,3 +157,40 @@ func TestAPI_DeclaredServices_FilterByEnvironmentAndUnplaced(t *testing.T) {
 		t.Fatalf("unplaced: %+v", unplaced.Services)
 	}
 }
+
+// R-OBJ-3 (FIX-E0506) : la tuile des non rangés compte aussi les piles vues
+// sur les machines et pas déclarées (les propositions), pour que ranger tienne
+// en deux gestes ; une pile ignorée n'y est pas.
+func TestR_OBJ_3_TheUnfiledTileCountsSeenStacksToo(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	server.seedContainers(t)
+	server.seedGaps(t)
+	proposals, err := server.directory.Proposals(context.Background())
+	if err != nil || len(proposals) == 0 {
+		t.Fatalf("proposals %v, err %v: the fixture must offer at least one", proposals, err)
+	}
+	seen := len(proposals)
+
+	read := func() shownProjectsResponse {
+		var listed shownProjectsResponse
+		decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/projects", nil), &listed)
+		return listed
+	}
+	before := read()
+	if before.UnfiledSeen != seen {
+		t.Fatalf("unfiled_seen %d, want %d (the proposals)", before.UnfiledSeen, seen)
+	}
+	if before.Unfiled < before.UnfiledSeen {
+		t.Fatalf("unfiled %d must include the %d seen", before.Unfiled, before.UnfiledSeen)
+	}
+
+	body := ignoredRequest{MachineID: remoteID, Kind: "compose_project", Value: "nextcloud"}
+	if got := callAPI(server.Server, http.MethodPost, "/api/directory/ignored", body); got.Code != http.StatusNoContent {
+		t.Fatalf("ignore: %d %s", got.Code, got.Body.String())
+	}
+	after := read()
+	if after.UnfiledSeen >= before.UnfiledSeen || after.Unfiled != before.Unfiled-(before.UnfiledSeen-after.UnfiledSeen) {
+		t.Fatalf("ignored stack still counted: before %+v after %+v", before, after)
+	}
+}

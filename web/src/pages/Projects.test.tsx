@@ -21,7 +21,7 @@ vi.mock("../api/counts", () => ({ useCounts: () => ({ data: { machines: { total:
 
 // La liste du serveur : « Tout valider » la vide en rangeant chaque service.
 let choices: PlacementChoice[] = [];
-let shown: { projects: ShownProject[]; unfiled: number } = { projects: [], unfiled: 0 };
+let shown: { projects: ShownProject[]; unfiled: number; unfiled_seen: number } = { projects: [], unfiled: 0, unfiled_seen: 0 };
 
 vi.mock("../api/directory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/directory")>()),
@@ -108,14 +108,14 @@ test("TestR_OBJ_10_ProjectsAndMachinesStayWithOneItem : Projets et Machines rest
   const keys = menuEntries(counts).map((entry) => entry.key);
   expect(keys.slice(0, 3)).toEqual(["home", "projects", "machines"]);
 
-  shown = { projects: [shownProject("prj_blog", "blog", ["svc_ghost"])], unfiled: 0 };
+  shown = { projects: [shownProject("prj_blog", "blog", ["svc_ghost"])], unfiled: 0, unfiled_seen: 0 };
   const markup = render();
   expect(markup).toContain('class="tile tile-add"');
   expect(markup).toContain("project.add_tile_text");
   // Un projet d'un seul service : la tuile ouvre le service.
   expect(markup).toMatch(/<a class="tile-name linked" href="\/services\/annuaire\/svc_ghost"[^>]*>blog<\/a>/);
 
-  shown = { projects: [], unfiled: 0 };
+  shown = { projects: [], unfiled: 0, unfiled_seen: 0 };
   const empty = render();
   expect(empty).toContain('class="tile tile-add"');
   expect(empty).toContain("project.empty");
@@ -125,7 +125,7 @@ test("TestR_OBJ_10_ProjectsAndMachinesStayWithOneItem : Projets et Machines rest
 // sous son titre, dans l'ordre que le serveur rend.
 test("la tuile des non rangés est en tête, le socle en dernier", () => {
   choices = [];
-  shown = { projects: [shownProject("prj_blog", "blog", ["svc_ghost"]), shownProject("prj_socle", "socle", ["svc_a", "svc_b"], true)], unfiled: 4 };
+  shown = { projects: [shownProject("prj_blog", "blog", ["svc_ghost"]), shownProject("prj_socle", "socle", ["svc_a", "svc_b"], true)], unfiled: 4, unfiled_seen: 0 };
   const markup = render();
   const unfiled = markup.indexOf("project.unfiled(4)");
   expect(unfiled).toBeGreaterThan(-1);
@@ -134,4 +134,15 @@ test("la tuile des non rangés est en tête, le socle en dernier", () => {
   expect(markup.indexOf(">blog<")).toBeLessThan(markup.indexOf("project.base_title"));
   expect(markup.indexOf("project.base_title")).toBeLessThan(markup.indexOf(">socle<"));
   expect(markup).toMatch(/href="\/projets\/prj_socle"[^>]*>socle</);
+});
+
+// FIX-E0506 : la tuile dit qu'elle mêle déclarés et seulement vus.
+test("la tuile des non rangés dit combien sont seulement vus", () => {
+  choices = [];
+  shown = { projects: [], unfiled: 3, unfiled_seen: 2 };
+  expect(render()).toContain("project.unfiled_line_seen(2)");
+  shown = { projects: [], unfiled: 3, unfiled_seen: 0 };
+  const plain = render();
+  expect(plain).toContain("project.unfiled_line");
+  expect(plain).not.toContain("project.unfiled_line_seen");
 });

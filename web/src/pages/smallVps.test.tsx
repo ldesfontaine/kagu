@@ -67,7 +67,7 @@ vi.mock("../components/ServiceLinks", () => ({ ServiceLinks: () => null }));
 vi.mock("../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
 vi.mock("../api/directory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/directory")>()),
-  useShownProjects: () => loaded({ projects: [blog, nextcloud], unfiled: 0 }),
+  useShownProjects: () => loaded({ projects: [blog, nextcloud], unfiled: 0, unfiled_seen: 0 }),
   useProjects: () => loaded({ projects: [blog, nextcloud] as Project[] }),
   useDeclaredServices: () => loaded({ services: [ghost, { ...ghost, id: "svc_nc", name: "nextcloud", project_id: "prj_nc", environment_id: "env_prj_nc" }] }),
   usePlacementChoices: () => loaded({ choices: [] }),

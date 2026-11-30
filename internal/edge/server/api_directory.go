@@ -123,7 +123,8 @@ type projectsResponse struct {
 }
 
 // La liste Projets (R-C1-10) : base range le projet en dernier, sous
-// « Socle » ; unfiled compte les services non rangés (R-OBJ-3). Le serveur
+// « Socle » ; unfiled compte les services non rangés (R-OBJ-3), déclarés ou
+// seulement vus (propositions), unfiled_seen la part des seulement vus. Le serveur
 // juge ce qui se montre, l'écran ne le déduit pas.
 type shownProjectJSON struct {
 	projectJSON
@@ -133,6 +134,9 @@ type shownProjectJSON struct {
 type shownProjectsResponse struct {
 	Projects []shownProjectJSON `json:"projects"`
 	Unfiled  int                `json:"unfiled"`
+	// UnfiledSeen : dans Unfiled, ceux que les machines montrent sans qu'on
+	// les ait déclarés.
+	UnfiledSeen int `json:"unfiled_seen"`
 }
 
 // Un environnement lu seul, avec le projet qui le porte.
@@ -473,7 +477,7 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	response := shownProjectsResponse{Projects: make([]shownProjectJSON, 0, len(converted)), Unfiled: shown.Unfiled}
+	response := shownProjectsResponse{Projects: make([]shownProjectJSON, 0, len(converted)), Unfiled: shown.UnfiledTotal(), UnfiledSeen: shown.Seen}
 	for index, project := range converted {
 		response.Projects = append(response.Projects, shownProjectJSON{projectJSON: project, Base: shown.Projects[index].Base})
 	}
@@ -491,7 +495,13 @@ func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, erro
 	if err != nil {
 		return directory.ProjectList{}, err
 	}
-	return directory.ListShown(projects, services), nil
+	proposals, err := s.directory.Proposals(ctx)
+	if err != nil {
+		return directory.ProjectList{}, err
+	}
+	list := directory.ListShown(projects, services)
+	list.Seen = len(proposals)
+	return list, nil
 }
 
 func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {

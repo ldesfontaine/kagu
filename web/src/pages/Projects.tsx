@@ -55,7 +55,7 @@ export function Projects() {
             text: all.length === 0 ? t("project.empty") : t("project.add_tile_text"),
           }}
         >
-          {shown.data.unfiled > 0 && <Tile to={unfiledPath} icon="archive" name={counted(t, "project.unfiled", shown.data.unfiled)} line={t("project.unfiled_line")} attention />}
+          {shown.data.unfiled > 0 && <Tile to={unfiledPath} icon="archive" name={counted(t, "project.unfiled", shown.data.unfiled)} line={shown.data.unfiled_seen > 0 ? t("project.unfiled_line_seen", shown.data.unfiled_seen) : t("project.unfiled_line")} attention />}
           {ordinary.map((project) => (
             <ProjectTile key={project.id} project={project} services={byID} />
           ))}

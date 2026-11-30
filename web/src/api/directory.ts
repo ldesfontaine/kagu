@@ -150,10 +150,13 @@ export interface ShownProject extends Project {
 }
 
 // La liste Projets, dans l'ordre où elle se montre ; unfiled : les services
-// non rangés, réunis dans une tuile en tête (R-OBJ-3).
+// non rangés, réunis dans une tuile en tête (R-OBJ-3), déclarés ou seulement
+// vus ; unfiled_seen : la part de ceux que les machines montrent sans qu'on les
+// ait déclarés.
 export interface ShownProjectsResponse {
   projects: ShownProject[];
   unfiled: number;
+  unfiled_seen: number;
 }
 
 // Les filtres de la recherche à plat ; un champ vide ne restreint pas.

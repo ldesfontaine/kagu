@@ -34,7 +34,7 @@ vi.mock("../api/backups", () => ({ useBackupOverview: () => loaded({ sources: []
 vi.mock("../api/resources", () => ({ useCurrentResources: () => loaded({ machines: [] }) }));
 vi.mock("../api/directory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/directory")>()),
-  useShownProjects: () => loaded({ projects, unfiled: 0 }),
+  useShownProjects: () => loaded({ projects, unfiled: 0, unfiled_seen: 0 }),
   useDeclaredServices: () => loaded({ services: [] }),
 }));
 vi.mock("../api/verbRequests", async (importOriginal) => ({
