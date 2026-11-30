@@ -196,3 +196,46 @@ func TestR_B1_18_JoinSendsThePublicHalfOfAnX25519Pair(t *testing.T) {
 		t.Fatalf("identity mode %v %v", info.Mode(), err)
 	}
 }
+
+// R-DROIT-9 : une clé du serveur qui n'a pas 32 octets n'est pas une clé,
+// même en base64 valide. Sur /agent/server-key, le jeton ne part pas ; dans
+// la réponse d'enrôlement (sans empreinte, par la boucle), rien n'est écrit.
+func TestR_DROIT_9_AServerKeyOfTheWrongLengthIsMissing(t *testing.T) {
+	cases := []struct {
+		name        string
+		length      int
+		inServerKey bool
+	}{
+		{name: "31 bytes on server-key", length: ed25519.PublicKeySize - 1, inServerKey: true},
+		{name: "33 bytes on server-key", length: ed25519.PublicKeySize + 1, inServerKey: true},
+		{name: "31 bytes in the enrollment answer", length: ed25519.PublicKeySize - 1},
+		{name: "33 bytes in the enrollment answer", length: ed25519.PublicKeySize + 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			proxy := &keyRewriter{next: b.handler, forged: make([]byte, c.length), inServerKey: c.inServerKey, inEnroll: !c.inServerKey}
+			relay := httptest.NewServer(proxy)
+			defer relay.Close()
+			token, _, err := b.machines.CreateToken(context.Background(), "web-1", machine.RoleGeneric, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := b.options(token)
+			options.Server, options.EnrollOnly = relay.URL, true
+			if c.inServerKey {
+				options.ServerKey = b.serverKey.Fingerprint()
+			}
+
+			if err := runBounded(options); !errors.Is(err, ErrServerKeyMissing) {
+				t.Fatalf("got %v, want ErrServerKeyMissing", err)
+			}
+			if c.inServerKey && proxy.enrollments.Load() != 0 {
+				t.Fatal("the token left before the key was checked")
+			}
+			if identity, err := LoadIdentity(b.stateDir); !errors.Is(err, ErrNotEnrolled) {
+				t.Fatalf("identity written with a key of %d bytes: %+v %v", c.length, identity, err)
+			}
+		})
+	}
+}
