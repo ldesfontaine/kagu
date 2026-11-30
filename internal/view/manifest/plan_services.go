@@ -38,12 +38,12 @@ func fileServices(file File) []fileService {
 	return services
 }
 
-// sameMachineName est un porteur du nom d'un service sur sa machine : rangé
-// ou non, et s'il s'écrit.
+// sameMachineName est un porteur du nom d'un service sur sa machine : son
+// environnement (vide : non rangé), et s'il s'écrit.
 type sameMachineName struct {
-	holder keyHolder
-	placed bool
-	writes bool
+	holder        keyHolder
+	environmentID string
+	writes        bool
 }
 
 func (b *builder) planServices() {
@@ -365,7 +365,7 @@ func (b *builder) claimService(holders keyHolders, definition directory.ServiceD
 	holders.claimAll(serviceKeys(definition.MachineID, definition), holder)
 	name := definition.MachineID + "/" + definition.Name
 	b.machineNames[name] = append(b.machineNames[name], sameMachineName{
-		holder: holder, placed: definition.EnvironmentID != "", writes: writes,
+		holder: holder, environmentID: definition.EnvironmentID, writes: writes,
 	})
 }
 
@@ -385,7 +385,7 @@ func (b *builder) refuseUnplacedBesidePlaced() {
 				continue
 			}
 			for _, other := range holders {
-				if other.placed != written.placed {
+				if directory.UnplacedBesidePlaced(written.environmentID, other.environmentID) {
 					b.refuseError(directory.ErrNameTaken, written.holder.line, written.holder.label)
 					break
 				}
