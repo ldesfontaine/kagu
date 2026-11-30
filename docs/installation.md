@@ -2613,7 +2613,9 @@ install -m 0600 -o kagu -g kagu secret.key /var/lib/kagu/secret.key
 
 La clé doit être celle de la base restaurée. Une sauvegarde à froid (`tar`)
 rend les deux ensemble. Posez `server.key` de même : avec la clé d'avant, les
-agents reprennent les ordres sans rien faire ; sans elle, ré-enrôlez-les.
+agents reprennent les ordres sans rien faire ; sans elle, `serve` en tire une
+neuve que chaque machine accepte par `kagu agent trust set server-key`, sans
+ré-enrôler (voir [Restaurer une sauvegarde chiffrée](#restaurer-une-sauvegarde-chiffrée)).
 
 ```sh
 install -m 0600 -o kagu -g kagu server.key /var/lib/kagu/server.key

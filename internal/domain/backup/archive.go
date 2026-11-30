@@ -122,7 +122,7 @@ func addToArchive(packer *tar.Writer, file archiveFile) error {
 	return nil
 }
 
-// ExtractArchive déchiffre une sauvegarde et en écrit les trois fichiers
+// ExtractArchive déchiffre une sauvegarde et en écrit les fichiers de archiveNames
 // sous target, en 0600. Rien n'apparaît sous son nom définitif tant que
 // l'archive n'a pas été lue jusqu'au bout et authentifiée : une archive
 // refusée au milieu ne laisse que des .part, effacés.
