@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
+	"github.com/ldesfontaine/kagu/internal/kit/wait"
 )
 
 // Ce que l'annuaire attend de la base ; le paquet store le fournit. Chaque
@@ -53,6 +54,14 @@ type Store interface {
 	// inconnue est refusée par machine.ErrUnknown.
 	InsertIgnoredKey(ctx context.Context, key IgnoredKey) error
 	DeleteIgnoredKey(ctx context.Context, key IgnoredKey) error
+	// ListAddresses rend les adresses d'un service, de tous si serviceID est
+	// vide, chacune avec son dernier relevé.
+	ListAddresses(ctx context.Context, serviceID string) ([]Address, error)
+	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
+	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
+	// MachineAddress rend l'adresse par laquelle la machine se présente à
+	// serve ; vide tant qu'elle n'en a pas donné.
+	MachineAddress(ctx context.Context, machineID string) (string, error)
 }
 
 // Containers est ce que l'annuaire lit des conteneurs observés : les
@@ -97,13 +106,18 @@ type Directory struct {
 	assigner   Assigner
 	linker     Linker
 	observer   Observer
-	auditor    *audit.Recorder
-	logger     *slog.Logger
-	now        func() time.Time
+	judge      AddressJudge
+	// spawn lance le verdict d'après un déploiement à part ; pause attend
+	// entre deux tours de WatchAddresses. Les tests posent les leurs.
+	spawn   func(work func())
+	pause   func(ctx context.Context, delay time.Duration) bool
+	auditor *audit.Recorder
+	logger  *slog.Logger
+	now     func() time.Time
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
-	return &Directory{store: store, logger: logger, now: time.Now}
+	return &Directory{store: store, logger: logger, now: time.Now, spawn: func(work func()) { go work() }, pause: wait.For}
 }
 
 func (d *Directory) SetClock(now func() time.Time) {
@@ -184,6 +198,8 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 		return Service{}, err
 	}
 	updated := serviceOf(id, definition, units)
+	// L'adresse publique n'est plus écrite : la valeur d'avant la 065 reste.
+	updated.PublicURL = before.PublicURL
 	updated.DeclaredBy = before.DeclaredBy
 	updated.CreatedAt = before.CreatedAt
 	updated.UpdatedAt = d.now()
@@ -261,7 +277,6 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 		Category:       definition.Category,
 		Origin:         definition.Origin,
 		ComposeProject: definition.ComposeProject,
-		PublicURL:      definition.PublicURL,
 		Provides:       definition.Provides,
 		Units:          units,
 		EnvironmentID:  definition.EnvironmentID,

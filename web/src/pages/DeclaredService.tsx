@@ -46,6 +46,7 @@ import { probePath } from "../lib/probes";
 import { formatClock } from "../lib/time";
 import { AlertRow } from "./alerts/AlertRow";
 import { useProjectGestures } from "./projects/projectGestures";
+import { AddressesTab } from "./services/AddressesTab";
 
 // La fiche d'un service déclaré : ses faits, ses unités, ce qu'il fournit,
 // ses projets, ce qui le lie (sondes et composants de statut), ses alertes
@@ -170,6 +171,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
           </CardBody>
         </Card>
       </div>
+      <AddressesTab serviceID={service.id} addresses={service.addresses} />
       <ServiceLinks serviceID={service.id} />
       <BindingsCard links={service.links} />
       <AlertsCard serviceID={service.id} />

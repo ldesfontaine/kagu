@@ -87,7 +87,7 @@ func TestPlan_DuplicatedIDIsRefusedAndNothingWritten(t *testing.T) {
 	// Le service « proxy » prend l'identifiant du service « wiki » ; l'autre
 	// modification du fichier ne doit pas s'écrire non plus.
 	data = replaceOnce(t, data, "id: svc_00000000000000b2", "id: svc_00000000000000b1")
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org", "public_url: https://wiki.example.net")
+	data = replaceOnce(t, data, "version: \"16.4\"", "version: \"16.5\"")
 	plan := b.requireRefused(t, data, false, manifest.KeyIDDuplicate)
 	for _, problem := range plan.Problems {
 		if problem.Key == manifest.KeyIDDuplicate && problem.Line == 0 {

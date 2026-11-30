@@ -99,6 +99,7 @@ type Service struct {
 	auditor   *audit.Recorder
 	alerter   Alerter
 	updates   ServiceUpdates
+	deployed  Deployed
 	logger    *slog.Logger
 	now       func() time.Time
 
@@ -124,6 +125,18 @@ func New(store Store, machines Machines, logger *slog.Logger) *Service {
 // alertes.
 func (s *Service) SetServiceUpdates(updates ServiceUpdates) {
 	s.updates = updates
+}
+
+// Deployed est ce que le composant dit à celui qui doit relire un service
+// après son déploiement : ses adresses se vérifient alors (D5 §5).
+type Deployed interface {
+	ServiceDeployed(ctx context.Context, serviceID string)
+}
+
+// SetDeployed branche la suite d'un déploiement réussi ; sans lui, rien ne
+// suit.
+func (s *Service) SetDeployed(deployed Deployed) {
+	s.deployed = deployed
 }
 
 // SetKey branche la clé qui signe les ordres ; sans elle, rien ne part.

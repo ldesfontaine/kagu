@@ -127,9 +127,51 @@ export interface Project {
   updated_at: string;
 }
 
-// La fiche d'un service déclaré dit en plus ce qui le lie.
+// Ce qu'il reste à faire pour une ligne du verdict : la clé du catalogue et
+// ses arguments, que le serveur rend ; l'écran écrit la phrase.
+export interface AddressTodo {
+  key: string;
+  args: Record<string, string>;
+}
+
+// Une ligne du verdict d'une adresse : un ton (idle : pas essayée), une raison
+// d'une liste fermée, et la phrase quand la ligne n'est pas bonne.
+export interface AddressLine {
+  tone: "ok" | "warn" | "danger" | "idle";
+  reason: string;
+  todo: AddressTodo | null;
+}
+
+// Le dernier relevé d'une adresse, en trois lignes : le nom, le certificat, la
+// réponse. received : ce que le service a présenté, un texte de tiers.
+export interface AddressVerdict {
+  checked_at: string;
+  name: AddressLine;
+  certificate: AddressLine & { not_after: string | null };
+  answer: AddressLine & { code: number | null; received: string };
+}
+
+// Une adresse d'un service ; verdict nul : pas encore vérifiée. routed : Kagu
+// écrit la route ; checked : il la vérifie seulement.
+export interface Address {
+  id: string;
+  host: string;
+  path: string;
+  kind: "routed" | "checked";
+  // L'état de l'adresse, rendu par le serveur : celui de sa pire ligne ; idle
+  // tant qu'elle n'a pas été vérifiée.
+  tone: AddressLine["tone"];
+  verdict: AddressVerdict | null;
+}
+
+export interface AddressesResponse {
+  addresses: Address[];
+}
+
+// La fiche d'un service déclaré dit en plus ce qui le lie et ses adresses.
 export interface DeclaredServiceDetail extends DeclaredService {
   links: ServiceBindings;
+  addresses: Address[];
 }
 
 export interface DeclaredServicesResponse {
@@ -271,6 +313,7 @@ export interface ServiceRequest {
   category: Category | "";
   origin: Origin;
   compose_project: string;
+  // Ignoré à l'écriture : l'adresse d'un service est une Adresse (service_addresses).
   public_url: string;
   provides: Capability[];
   units: ServiceUnitRequest[];
@@ -463,6 +506,12 @@ export type MoveDestination = { environment_id: string } | { project_name: strin
 // la migration, s'il en avait un, est fait.
 export async function moveService(id: string, to: MoveDestination): Promise<DeclaredService> {
   return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/move", { id }), to);
+}
+
+// « Vérifier » : le serveur refait le verdict de chaque adresse du service et le
+// rend. Une lecture : rien n'est écrit sur une machine.
+export async function checkAddresses(id: string): Promise<AddressesResponse> {
+  return api.send<AddressesResponse>(route("POST /api/directory/services/{id}/addresses/actions/check", { id }));
 }
 
 // Un projet où ranger un service qui en avait plusieurs, et son principal ;

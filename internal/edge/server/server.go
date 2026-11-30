@@ -177,6 +177,9 @@ type DirectoryService interface {
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
+	// CheckAddresses refait et garde le verdict des adresses du service, et
+	// les rend ; directory.ErrNotFound si le service n'existe pas.
+	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et
 	// ce qui en découle : accepter une proposition, ignorer une clé, dire à quoi
 	// se rattache une fiche.

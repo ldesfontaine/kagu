@@ -330,3 +330,36 @@ func EnrollMachineWithKey(t testing.TB, machines *machine.Service, id, name stri
 	}
 	return enrolled, private
 }
+
+// InsertAddress écrit une adresse checked directement en base, sans verbe ni
+// règle de composant ; rend son identifiant. Le chemin vaut « / ».
+func InsertAddress(t testing.TB, db *store.DB, serviceID, host string) string {
+	t.Helper()
+	suffix, err := ident.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := directory.Address{
+		ID: directory.AddressPrefix + suffix, ServiceID: serviceID, Host: host,
+		Path: directory.DefaultAddressPath, Kind: directory.AddressChecked, CreatedAt: time.Unix(1, 0),
+	}
+	if err := db.InsertAddress(context.Background(), address); err != nil {
+		t.Fatal(err)
+	}
+	return address.ID
+}
+
+// SetLegacyPublicURL écrit la public_url d'un service par une seconde
+// connexion à la base du répertoire d'état : celle qu'une base d'avant la 065
+// garde encore, que plus aucune écriture du composant ne pose.
+func SetLegacyPublicURL(t testing.TB, state *os.Root, serviceID, publicURL string) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", filepath.Join(state.Name(), brand.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`UPDATE declared_services SET public_url = ? WHERE id = ?`, publicURL, serviceID); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -64,9 +64,13 @@ type unitJSON struct {
 
 // La fiche d'un service déclaré dit en plus ce qui le lie : tant que des
 // sondes ou des composants de statut le visent, il ne se supprime pas.
+//
+// Les adresses et leur verdict sont ici et nulle part ailleurs : la liste,
+// ouverte aux jetons, ne les porte pas (ARB-28).
 type declaredServiceDetailJSON struct {
 	declaredServiceJSON
-	Links linksJSON `json:"links"`
+	Links     linksJSON     `json:"links"`
+	Addresses []addressJSON `json:"addresses"`
 }
 
 type linksJSON struct {
@@ -376,11 +380,17 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	addresses, err := s.reader.ListAddresses(r.Context(), found.ID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	observed, err := s.observedServices(r.Context(), []directory.Service{found})
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{declaredServiceJSON: observed[0], Links: linksToJSON(links)})
+	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
+		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
+	})
 }
 
 // L'opérateur déclare le service, ses unités et ce qu'il fournit ; le

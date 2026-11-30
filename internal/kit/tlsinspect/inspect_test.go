@@ -20,7 +20,7 @@ func TestInspect_ASelfSignedCertificateIsUntrustedAndGivesItsFingerprint(t *test
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
 
-	report, err := Inspect(context.Background(), server.URL)
+	report, err := Inspect(context.Background(), server.URL, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestInspect_ACertificateTheSystemKnowsIsTrusted(t *testing.T) {
 	trustedRoots.AddCert(server.Certificate())
 	defer func() { trustedRoots = nil }()
 
-	report, err := Inspect(context.Background(), server.URL)
+	report, err := Inspect(context.Background(), server.URL, true)
 	if err != nil || report.Outcome != Trusted || report.Fingerprint == "" {
 		t.Fatalf("got %+v, %v", report, err)
 	}
@@ -54,7 +54,7 @@ func TestInspect_NothingListeningIsRefused(t *testing.T) {
 	address := listener.Addr().String()
 	listener.Close()
 
-	report, err := Inspect(context.Background(), "https://"+address)
+	report, err := Inspect(context.Background(), "https://"+address, true)
 	if err != nil || report.Outcome != Unreachable || report.Cause != CauseRefused {
 		t.Fatalf("got %+v, %v", report, err)
 	}
@@ -67,7 +67,7 @@ func TestInspect_APlainHTTPPortIsNotTLS(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
 
-	report, err := Inspect(context.Background(), "https://"+strings.TrimPrefix(server.URL, "http://"))
+	report, err := Inspect(context.Background(), "https://"+strings.TrimPrefix(server.URL, "http://"), true)
 	if err != nil || report.Outcome != Unreachable || report.Cause != CauseNotTLS {
 		t.Fatalf("got %+v, %v", report, err)
 	}
@@ -90,14 +90,14 @@ func TestInspect_ASilentPortIsATimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 
-	report, err := Inspect(ctx, "https://"+listener.Addr().String())
+	report, err := Inspect(ctx, "https://"+listener.Addr().String(), true)
 	if err != nil || report.Outcome != Unreachable || report.Cause != CauseTimeout {
 		t.Fatalf("got %+v, %v", report, err)
 	}
 }
 
 func TestInspect_ALinkLocalAddressIsForbidden(t *testing.T) {
-	report, err := Inspect(context.Background(), "https://169.254.169.254")
+	report, err := Inspect(context.Background(), "https://169.254.169.254", true)
 	if err != nil || report.Outcome != Unreachable || report.Cause != CauseForbidden {
 		t.Fatalf("got %+v, %v", report, err)
 	}
@@ -105,7 +105,7 @@ func TestInspect_ALinkLocalAddressIsForbidden(t *testing.T) {
 
 func TestInspect_RefusesWhatIsNotAnHTTPSHostAddress(t *testing.T) {
 	for _, raw := range []string{"", "192.0.2.1", "http://192.0.2.1", "https://", "https://user@192.0.2.1", "https://192.0.2.1/ui", "https://192.0.2.1?x=1"} {
-		_, err := Inspect(context.Background(), raw)
+		_, err := Inspect(context.Background(), raw, true)
 		if !errors.Is(err, ErrURLInvalid) {
 			t.Errorf("%q : %v", raw, err)
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 )
@@ -48,10 +49,15 @@ func Kinds() []Kind {
 }
 
 // Les genres de l'étape 5. Les étapes 6, 7 et 9 ajoutent les leurs ici.
+// address_bad : une adresse dont le verdict a une ligne rouge (objet : l'adresse).
+// address_unmigrated : un service dont la public_url n'a pas pris d'adresse
+// (objet : le service, qui reçoit une autre adresse ou en perd la public_url).
 var (
-	KindRequestPending = Define("request_pending")
-	KindMachineOffline = Define("machine_offline")
-	KindAlertOpen      = Define("alert_open")
+	KindRequestPending    = Define("request_pending")
+	KindMachineOffline    = Define("machine_offline")
+	KindAlertOpen         = Define("alert_open")
+	KindAddressBad        = Define("address_bad")
+	KindAddressUnmigrated = Define("address_unmigrated")
 )
 
 // Une ligne par sujet (QA-32) : alert_open laisse les alertes dont le sujet
@@ -66,6 +72,8 @@ var alertsWithTheirOwnLine = []alert.Kind{
 const (
 	ObjectVerbRequest = "verb_request"
 	ObjectMachine     = "machine"
+	ObjectAddress     = "address"
+	ObjectService     = "service"
 )
 
 // Object est ce que la ligne désigne.
@@ -98,6 +106,9 @@ type Group struct {
 const (
 	requestsScreen = "/"
 	machineScreen  = "/machines/"
+	// La fiche d'un service, à son onglet « Adresses ».
+	serviceScreen        = "/services/annuaire/"
+	serviceAddressesPart = "#adresses"
 )
 
 // Ce que List lit, chacun chez son composant.
@@ -111,12 +122,18 @@ type (
 	Alerts interface {
 		List(ctx context.Context, status alert.Status) ([]alert.Alert, error)
 	}
+	Addresses interface {
+		ListAddressFaults(ctx context.Context) ([]directory.AddressFault, error)
+		ListUnmigratedAddresses(ctx context.Context) ([]directory.UnmigratedAddress, error)
+	}
 )
 
 type Sources struct {
 	Requests Requests
 	Machines Machines
 	Alerts   Alerts
+	// Addresses : le store, qui garde les relevés d'adresses ; nil, aucune.
+	Addresses Addresses
 }
 
 // List rend ce qui attend, un groupe par genre qui a des lignes, dans
@@ -136,8 +153,12 @@ func List(ctx context.Context, sources Sources) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
+	faults, unmigrated, err := addressLines(ctx, sources.Addresses)
+	if err != nil {
+		return nil, err
+	}
 	var groups []Group
-	for _, lines := range [][]Line{requests, machines, alerts} {
+	for _, lines := range [][]Line{requests, machines, alerts, faults, unmigrated} {
 		if len(lines) > 0 {
 			groups = append(groups, Group{Kind: lines[0].Kind, Lines: lines})
 		}
@@ -210,4 +231,37 @@ func openAlerts(ctx context.Context, source Alerts) ([]Line, error) {
 		})
 	}
 	return lines, nil
+}
+
+// addressLines : une ligne par adresse au verdict rouge, une par service dont la
+// public_url n'a pas d'adresse. Sans source, aucune.
+func addressLines(ctx context.Context, source Addresses) (faults, unmigrated []Line, err error) {
+	if source == nil {
+		return nil, nil, nil
+	}
+	found, err := source.ListAddressFaults(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, fault := range found {
+		faults = append(faults, Line{
+			Kind:   KindAddressBad,
+			Object: Object{Type: ObjectAddress, ID: fault.AddressID, Name: fault.Host + fault.Path},
+			Since:  fault.CheckedAt,
+			Screen: serviceScreen + fault.ServiceID + serviceAddressesPart,
+		})
+	}
+	services, err := source.ListUnmigratedAddresses(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, service := range services {
+		unmigrated = append(unmigrated, Line{
+			Kind:   KindAddressUnmigrated,
+			Object: Object{Type: ObjectService, ID: service.ServiceID, Name: service.ServiceName},
+			Since:  service.Since,
+			Screen: serviceScreen + service.ServiceID + serviceAddressesPart,
+		})
+	}
+	return faults, unmigrated, nil
 }

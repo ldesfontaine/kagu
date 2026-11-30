@@ -698,7 +698,7 @@ func (HostSystem) Proxmox() bool {
 // ProxmoxCertificate relève l'empreinte comme l'écran de déclaration d'un
 // Proxmox (tlsinspect) : root, sur la boucle locale de l'hôte.
 func (HostSystem) ProxmoxCertificate() (string, error) {
-	report, err := tlsinspect.Inspect(context.Background(), machine.ProxmoxLocalAPI)
+	report, err := tlsinspect.Inspect(context.Background(), machine.ProxmoxLocalAPI, true)
 	if err != nil {
 		return "", err
 	}

@@ -255,9 +255,11 @@ type ServiceDefinition struct {
 	Category       Category
 	Origin         Origin
 	ComposeProject string
-	PublicURL      string
-	Provides       []Capability
-	Units          []UnitDefinition
+	// PublicURL : ignorée à l'écriture, l'adresse d'un service est une Adresse
+	// (service_addresses) ; la valeur d'avant la 065 reste lue.
+	PublicURL string
+	Provides  []Capability
+	Units     []UnitDefinition
 	// EnvironmentID : vide, le service n'est rangé nulle part.
 	EnvironmentID string
 }

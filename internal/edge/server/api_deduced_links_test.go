@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
+
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
@@ -35,6 +37,8 @@ func (ts *testServer) seedPublicServices(t *testing.T) (proxy, blog, internal st
 		Units:    []directory.UnitDefinition{{Name: "caddy", SystemdUnit: "caddy.service", Ports: []string{"443"}}},
 	})
 	blog = declare(app("blog", "https://blog.example.test"))
+	// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
+	storetest.SetLegacyPublicURL(t, ts.state, blog, "https://blog.example.test")
 	internal = declare(app("wiki", ""))
 	return proxy, blog, internal
 }
@@ -219,6 +223,8 @@ func TestAPI_DeducedLinks_SeededSecretInThePublicURL_NeverInAnyOutput(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
+	storetest.SetLegacyPublicURL(t, server.state, blog.ID, "https://admin:"+secret+"@blog.example.test/?token="+secret)
 
 	read := func() []string {
 		var outputs []string

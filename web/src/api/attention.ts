@@ -6,13 +6,15 @@ import { useResource, type Resource } from "../hooks/useResource";
 // qu'un agent IA lira par son jeton. Elle se relit sur les demandes, les
 // machines et les alertes (topicsOf).
 
-// Les genres de l'étape 5 ; les étapes suivantes en ajoutent.
-export type AttentionKind = "request_pending" | "machine_offline" | "alert_open";
+// Les genres de l'étape 5 ; les étapes suivantes en ajoutent. address_bad : une
+// adresse au verdict rouge ; address_unmigrated : un service dont la public_url
+// n'a pas d'adresse.
+export type AttentionKind = "request_pending" | "machine_offline" | "alert_open" | "address_bad" | "address_unmigrated";
 
 export interface AttentionLine {
   kind: AttentionKind;
-  // Ce que la ligne désigne : « verb_request », « machine », ou le type de
-  // l'objet d'une alerte (« probe »…).
+  // Ce que la ligne désigne : « verb_request », « machine », « address »,
+  // « service », ou le type de l'objet d'une alerte (« probe »…).
   object: { type: string; id: string; name: string };
   since: string;
   // L'écran où se fait le geste.

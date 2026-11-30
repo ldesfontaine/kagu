@@ -76,6 +76,10 @@ func closedKeyLists() []composedKeys {
 		{prefix: "probe.outcome_", values: names(probe.Outcomes())},
 		{prefix: "probe.reason_", values: names(probe.Reasons())},
 		{prefix: "probe.window_", values: probeWindowNames()},
+		// Les phrases « ce qu'il reste à faire » du verdict d'une adresse : une
+		// par raison de la ligne Certificat, une par raison de la ligne Réponse.
+		{prefix: "address.todo_cert_", values: directory.CertificateReasons()},
+		{prefix: "address.todo_answer_", values: names(probe.Reasons())},
 		{prefix: "cert.ocsp_", values: names(probe.OCSPStatuses())},
 		{prefix: "job.status_", values: names(heartbeat.Statuses())},
 		{prefix: "job.kind_", values: names(heartbeat.Kinds())},

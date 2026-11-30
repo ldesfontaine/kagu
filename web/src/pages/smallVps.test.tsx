@@ -59,6 +59,7 @@ const ghost: DeclaredServiceDetail = {
   created_at: "2026-11-01T00:00:00Z",
   updated_at: "2026-11-01T00:00:00Z",
   links: { probes: [], components: [] },
+  addresses: [],
 };
 
 vi.mock("../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [] }) }));

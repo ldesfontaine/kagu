@@ -132,7 +132,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les tâches surveillées et leur jeton de ping, **chiffré** (AES-256-GCM, clé du serveur, lié à sa ligne) : la page doit le réafficher. Pour le retrouver à chaque ping, la colonne `token_lookup` garde son SHA-256 ; le chiffré est dans `token_sealed` | Une copie de la base seule ne livre pas les URL de ping ; elle donne l'empreinte, qui ne remonte pas au jeton (128 bits tirés au hasard). Qui a la base **et** `secret.key` les lit. Le jeton se régénère depuis la page de la tâche : l'ancienne URL cesse aussitôt de répondre, sans recréer la tâche. La machine d'une tâche, facultative, est en `restrict` : une machine à laquelle une tâche est rattachée ne se retire pas (409 `machine.has_heartbeats`), on détache la tâche d'abord |
 | Machine Kagu, `state_dir` | `kagu.db` | Les pings bruts (forme, source, méthode, corps tronqué à 10 Kio, **en clair**) et les exécutions (début, fin, durée, code, issue dont « manquée » : un retard sans exécution) | Purgés : pings après 7 jours, exécutions après 90 jours |
 | Machine Kagu, `state_dir` | `kagu.db` | Les ressources mesurées par machine : le brut toutes les 10 s dans `machine_samples` (dont la taille de l'ARC ZFS, `zfs_cache`, vide sans ZFS), ses volumes dans `machine_disks`, les moyennes par heure et par jour dans `machine_rollups` (une ligne par machine, granularité `hour` ou `day` et seau) | Purgés : brut et volumes après 48 h, horaire après 90 jours, journalier après un an. La machine retirée emporte tout |
-| Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `environments` (le principal de chaque projet, `main = 1`), `declared_services` (son environnement dans `environment_id`, nul : non rangé), `service_units`, `service_provides`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`) ; `placement_choices`, ce que la migration `061` a rangé ou laisse à choisir. Aucun secret, aucune donnée lue sur une machine | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités et ses fournitures, retirer un projet emporte ses environnements et laisse ses services observés non rangés ; refusé s'il a un service déployé (`project.has_managed_services`, 409) (`projects` → `environments` → `declared_services` en `restrict`, dans l'ordre du code) ; `placement_choices` vit une version ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
+| Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `environments` (le principal de chaque projet, `main = 1`), `declared_services` (son environnement dans `environment_id`, nul : non rangé), `service_units`, `service_provides`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`) ; `placement_choices`, ce que la migration `061` a rangé ou laisse à choisir ; `service_addresses` (hôte, chemin, unité et port internes, `kind` `routed` ou `checked`) et `address_verdicts` (le dernier relevé de chaque adresse, trois lignes), migration `065`. Aucun secret, aucune donnée lue sur une machine | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités et ses fournitures, retirer un projet emporte ses environnements et laisse ses services observés non rangés ; refusé s'il a un service déployé (`project.has_managed_services`, 409) (`projects` → `environments` → `declared_services` en `restrict`, dans l'ordre du code) ; `placement_choices` vit une version ; `service_addresses` s'en va avec son service (`cascade`), son relevé avec elle ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal des fichiers appliqués : la table `applies` (`id` en `apl_` et seize hexadécimaux, `at`, `finished_at`, `actor_kind` `cli` ou `operator`, `actor_name`, `file_hash`, `file_name`, `prune`, `plan_hash`, `state` `confirmed`, `applied` ou `failed`, les quatre compteurs, `done`, `error` et `error_object`, et `plan`, le JSON `{"changes": […], "warnings": […]}` : les changements dans l'ordre d'écriture et les signaux du plan confirmé ; une ligne d'avant les signaux garde la liste seule des changements, toujours lue). **Ni le fichier ni aucun secret** : le plan ne porte que des valeurs de l'annuaire, la cible d'une sonde y est masquée (`user:…@hôte`) et un jeton n'y est jamais ; une tâche créée y est notée `token_generated` sans le jeton. Pas de clé étrangère vers les objets touchés : le journal leur survit | Pas de purge : le journal est petit (une ligne par fichier appliqué) et c'est lui qui répond à « qui a changé ça ». Une ligne restée `confirmed` au démarrage est celle d'un arrêt brutal : `serve` la passe en `failed` (`manifest.interrupted`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit, et une ligne `manifest.apply` par passage d'`apply` confirmé, qui porte son propre `apply_id` (empreintes du fichier et du plan, comptes, nombre de signaux ; jamais le fichier ni le plan). **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour |
 | Machine Kagu, `state_dir` | `kagu.db` | L'envoi du journal : la table `audit_deliveries`, une ligne par (événement, canal qui reçoit le journal) : `status` (`pending`, `delivered`, `failed`), `attempts`, `reason` et `code` du dernier essai, `next_attempt_at`. Réservée dans la transaction de l'événement. **Aucun contenu** : le message se refait de l'événement, relu à l'envoi (« Le journal d'audit › Envoi aux canaux ») | Part avec son événement (la purge à un an) et avec son canal (`ON DELETE CASCADE`) |
@@ -5076,6 +5076,73 @@ refusée **parce que** le certificat est expiré ne se compte pas deux fois :
 Une sonde en pause ou suspendue ne compte pas : elle ne regarde plus, ou
 n'en a plus le droit, et ce qu'elle a vu ne dit plus rien de la cible.
 
+## Comment l'adresse d'un service se vérifie
+
+Une adresse est un **hôte et un chemin**, uniques sur toute l'installation
+(R-D5-2 : `UNIQUE(host, path)` en base en est le seul juge). À l'écran l'objet
+s'appelle **Adresse** (R-D5-10), onglet « Adresses » de la fiche du service.
+`kind` : `routed` (Kagu écrit la route, T07-05 et suivants) ou `checked` (la
+route est tenue ailleurs, Kagu la vérifie seulement). **Rien n'est écrit sur
+une machine** : le verdict est une lecture.
+
+**La migration `065`** donne une adresse `checked` à chaque `public_url` non vide
+(hôte en minuscules sans son port, chemin repris, `/` s'il manque). Un hôte et un
+chemin n'ont qu'un service : la plus ancienne déclaration prend l'adresse,
+l'autre garde sa `public_url` et paraît « à traiter » (`address_unmigrated`).
+**`public_url` n'est plus écrite** : à la création, le champ reçu est ignoré
+(le service naît sans) ; à l'édition, la valeur d'avant la 065 reste, quoi que dise
+le corps. Ignoré plutôt que refusé : le formulaire d'avant, un fichier d'export
+qui la porte encore et une proposition restent acceptés, sans casser un aller-retour
+export → application. Une valeur mal formée est encore refusée
+(`directory.public_url_invalid`). Elle reste **lue** (fiche, export,
+`validatePublicURL`, `AddressOfURL`). Un manifeste qui la change : le plan
+l'annonce, l'application ne l'écrit pas.
+
+**Le verdict**, trois lignes (R-ADR-4), chacune avec son ton (`ok`, `warn`,
+`danger`, `idle` : pas essayée) et, quand elle n'est pas bonne, la phrase de ce
+qu'il reste à faire (une clé de catalogue et ses arguments : le serveur dit, le
+front écrit) :
+
+| Ligne | Qui la juge | Bon | Pas bon |
+| --- | --- | --- | --- |
+| Nom | `directory.AddressChecker` (le DNS de la machine Kagu) | résout vers une adresse **publique** de la machine (`machines.address`, filtrée par `machine.IsPublicAddress`) | ne résout pas : `danger`, phrase de l'enregistrement A, **aucune connexion** ; résout ailleurs, ou machine sans adresse publique connue : `warn`, jamais rouge ; résout vers `egress.Forbidden` ou `egress.Private` (boucle locale, pont Docker, réseau local, lien-local) : `danger`, aucune connexion |
+| Certificat | `tlsinspect.Inspect`, **sans** le droit au réseau privé | reconnu, à plus de 30 j (`probe.CertificateWarning`) | à moins de 30 j : `warn` ; expiré, non reconnu, injoignable (cause de `tlsinspect`) : `danger` |
+| Réponse | `probe.Checker.Check`, GET, redirections suivies, sans le droit `probe.lan` | `2xx` | une raison fermée de `probe` : `danger` ; une chaîne refusée alors que l'hôte répond : `warn` |
+
+- **La garde de sortie** (R-D5-11, seconde moitié) : le verdict ne joint jamais
+  la boucle locale ni un pont Docker, quoi que la machine porte. La vraie garde
+  est `egress.DialWith(…, false)`, appliquée par chacun des deux moteurs ; la
+  ligne Nom la dit avant, pour que la raison soit lisible. Le nom est résolu trois
+  fois (Nom, Certificat, Réponse) : un nom à TTL court peut répondre « publique »
+  à la première et « boucle locale » à la suivante, la ligne Nom dit alors « bon »
+  pendant que le certificat dit « interdit », sans que rien soit joint.
+- **Le serveur sonde depuis sa machine** : une adresse joignable seulement du
+  réseau de la machine du service est « injoignable » vue de `serve`.
+- **Le texte d'un tiers** : un seul champ du verdict (`answer.received`, le
+  sujet du certificat présenté) porte du texte reçu ; il passe par
+  `untrusted.Strip` puis `Bound`, jamais dans une raison ni une phrase. Il
+  sort par la fiche et par « Vérifier », deux routes fermées aux jetons ; la
+  forme marquée `{"untrusted": true, "source": "probe_response", …}` naît avec
+  T11-02 (ARB-28).
+- **Quand** : après chaque déploiement ou montée réussis (`action.Record` dit
+  `ServiceDeployed` à l'annuaire, qui juge en arrière-plan), toutes les 30 minutes
+  (`directory.WatchAddresses`, au démarrage aussi), et sur « Vérifier ». Le
+  dernier relevé écrase le précédent (`address_verdicts`, une ligne par adresse).
+- **Lecture** : `GET /api/directory/services/{id}` porte `addresses[]` (`id`,
+  `host`, `path`, `kind`, `verdict`, nul tant que rien n'est relevé) ; la liste
+  des services, que les jetons lisent, ne les porte pas.
+  `POST /api/directory/services/{id}/addresses/actions/check` refait le verdict et
+  le rend. **Session seule**, hors du registre des verbes : une lecture par POST
+  (`service.address.check`), fermée aux jetons dans `readsClosedToTokens` (47
+  lectures, ARB-28) jusqu'à T11-01, qui l'inscrit au niveau 0.
+- **L'état d'une adresse** a une seule définition : `Verdict.Tone`, le ton de sa
+  pire ligne (`idle` si rien n'a été essayé) ; `Verdict.IsBad` (rouge) en tire
+  « en défaut ». L'API rend `tone` sur chaque adresse, la liste « à traiter »
+  (`address_bad`, voir « Comment la liste « à traiter » se lit ») filtre par
+  `IsBad`, l'écran affiche sans recalculer. Une ligne « pas essayée » (`idle`)
+  n'arrive que sous un nom rouge : ne résout pas, ou résout vers une adresse que
+  {product} ne joint jamais.
+
 ## Comment une page de statut est publiée
 
 Un visiteur ne connaît pas Kagu. **La page est la publication d'un
@@ -5609,13 +5676,15 @@ plus grave, puis la plus récente). Le sujet `alerts` du direct relit tout.
 
 Ce qui a cassé ou attend une personne, en une liste (G1 R-G1-11). **Aucune
 table** : `attention.List` (`internal/view/attention`) lit, à chaque appel, les
-demandes, les machines et les alertes, chacune chez son composant. Rien n'est
+demandes, les machines, les alertes et les adresses, chacune chez son composant. Rien n'est
 recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
 
 | Genre (`kind`) | Lu dans | Objet (`type`) | Depuis (`since`) | Écran (`screen`) |
 | --- | --- | --- | --- | --- |
 | `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
 | `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
+| `address_bad` | `store.ListAddressFaults` : une adresse dont le dernier relevé a une ligne rouge (une ligne orange ou pas essayée n'en est pas une) | `address`, `hôte` + `chemin` | le relevé | `/services/annuaire/{service}#adresses` |
+| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses (la migration `065` a donné l'hôte à la plus ancienne déclaration). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}#adresses` |
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
 
 - **Une ligne par sujet** (QA-32) : `alert_open` exclut les alertes dont le

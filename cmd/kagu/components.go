@@ -224,6 +224,10 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
 	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
 	actions.SetServiceUpdates(deployer)
+	// Après un déploiement réussi, l'annuaire refait le verdict des adresses
+	// du service ; le moteur est celui de production (R-ADR-4).
+	declared.SetAddressJudge(directory.NewAddressChecker())
+	actions.SetDeployed(declared)
 	// La fin de support : activée tant que l'opérateur ne la coupe pas sous
 	// Paramètres. La machine Kagu lit endoflife.date une fois par jour,
 	// deux au plus, pour les produits des images présentes et les systèmes

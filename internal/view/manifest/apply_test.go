@@ -558,7 +558,7 @@ func TestApply_PruneNeverTouchesMachines(t *testing.T) {
 func fiveChanges(t *testing.T, data string) string {
 	t.Helper()
 	data = replaceOnce(t, data, "    name: docs\n    title: Documentation\n", "    name: docs\n    title: Docs\n")
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	data = replaceOnce(t, data, "    every: 90m\n", "    every: 2h\n")
 	data = replaceOnce(t, data, "    interval: 90s\n", "    interval: 2m\n")
 	return replaceOnce(t, data, "    name: infra\n", "    name: infra\n    title: Infra\n")
@@ -614,7 +614,7 @@ func TestApply_FailureInTheMiddleStopsRecordsAndRerunConverges(t *testing.T) {
 func TestApply_StalePlanIsRefused(t *testing.T) {
 	b, data := seeded(t)
 	ctx := context.Background()
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	plan := b.plan(t, data, false)
 	// Pendant que l'opérateur lit le plan, quelqu'un édite le même service.
 	service := b.serviceByID(t, "svc_00000000000000b1")

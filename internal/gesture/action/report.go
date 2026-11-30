@@ -46,6 +46,12 @@ func (s *Service) Record(ctx context.Context, machineID string, report agentwire
 		if run.Kind == agentwire.KindDockerUpdate {
 			s.settleServiceUpdate(ctx, run, result)
 		}
+		// Un déploiement ou une montée réussis : le service peut avoir changé
+		// de réponse, ses adresses se vérifient.
+		if run.State == StateSucceeded && run.ServiceID != "" && s.deployed != nil &&
+			(run.Kind == agentwire.KindDockerDeploy || run.Kind == agentwire.KindDockerUpdate) {
+			s.deployed.ServiceDeployed(ctx, run.ServiceID)
+		}
 		// Un retour arrière manuel confirmé referme l'alerte de la machine.
 		if run.Kind == agentwire.KindAgentRollback && run.State == StateSucceeded && s.alerter != nil {
 			s.alerter.AgentUpdated(ctx, machineID)

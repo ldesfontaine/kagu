@@ -73,8 +73,8 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 	err := db.inTx(ctx, "apply run result", func(tx *sql.Tx) error {
 		var current, kind, agentID string
 		err := tx.QueryRowContext(ctx, `
-			SELECT state, action, machine_name, COALESCE(agent_id, '') FROM action_runs WHERE id = ? AND machine_id = ?`,
-			result.RunID, machineID).Scan(&current, &kind, &run.MachineName, &agentID)
+			SELECT state, action, machine_name, COALESCE(agent_id, ''), COALESCE(service_id, '') FROM action_runs WHERE id = ? AND machine_id = ?`,
+			result.RunID, machineID).Scan(&current, &kind, &run.MachineName, &agentID, &run.ServiceID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
