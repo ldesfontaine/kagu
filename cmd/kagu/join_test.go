@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -442,3 +444,29 @@ func joinSteps(t *testing.T) []setupStep {
 	var run joinRun
 	return run.steps()
 }
+
+// Le jeton de --token-file est au compte de l'appelant : son groupe ne compte
+// pas (docs/installation.md, « à root, 0600 »).
+func TestJoin_TokenFileOfAnotherGroupIsAccepted(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("token\n"), tokenFileMode); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := *info.Sys().(*syscall.Stat_t)
+	stat.Gid++
+	if !ownedByCaller(otherGroup{info, &stat}) {
+		t.Fatal("a token file of the caller's account, in another group, is refused")
+	}
+}
+
+// otherGroup rend le fichier tel quel, avec les attributs qu'on lui donne.
+type otherGroup struct {
+	fs.FileInfo
+	stat *syscall.Stat_t
+}
+
+func (o otherGroup) Sys() any { return o.stat }

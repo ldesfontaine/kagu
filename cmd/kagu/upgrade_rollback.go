@@ -129,7 +129,7 @@ func (r *upgradeRun) restorePrevious(ctx context.Context) (faulty string, lost t
 	if err != nil {
 		return "", 0, err
 	}
-	if err := writeExecutable(r.state.Binary, previous); err != nil {
+	if err := writeSystemFile(r.state.Binary, previous, binaryMode); err != nil {
 		return "", 0, err
 	}
 	if faulty, err = r.swapDatabaseAsService(); err != nil {

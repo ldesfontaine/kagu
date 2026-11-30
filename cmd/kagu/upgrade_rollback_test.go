@@ -106,7 +106,7 @@ func TestR_B2_3_ASilentServerBringsBackTheOldBinaryAndTheCopy(t *testing.T) {
 	if b.system.handOver != nil {
 		t.Fatalf("handed over to %v", b.system.handOver)
 	}
-	state, err := readUpgradeState(b.paths.stateFile)
+	state, err := readStateFile[upgradeState](b.paths.stateFile)
 	if err != nil || !state.RollbackStarted || state.Finished {
 		t.Fatalf("state %+v %v", state, err)
 	}
@@ -224,7 +224,7 @@ func TestUpgrade_ResumeFinishesOrRollsBackFromTheWrittenStep(t *testing.T) {
 			if !slices.Equal(b.system.calls, []string{"systemctl restart " + brand.ServerUnit}) || b.system.handOver == nil {
 				t.Fatalf("calls %v, hand over %v", b.system.calls, b.system.handOver)
 			}
-			if state, _ := readUpgradeState(b.paths.stateFile); !state.Finished {
+			if state, _ := readStateFile[upgradeState](b.paths.stateFile); !state.Finished {
 				t.Fatalf("not finished: %+v", state)
 			}
 		}},
@@ -248,7 +248,7 @@ func TestUpgrade_ResumeFinishesOrRollsBackFromTheWrittenStep(t *testing.T) {
 			}
 		}},
 		{"rollback done by hand", step.UpgradeRestarted, func(b *upgradeBench) {
-			state, _ := readUpgradeState(b.paths.stateFile)
+			state, _ := readStateFile[upgradeState](b.paths.stateFile)
 			state.RollbackStarted = true
 			content, _ := json.Marshal(state)
 			writeBenchFile(t, b.paths.stateFile, string(content))

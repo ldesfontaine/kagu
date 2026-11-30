@@ -198,8 +198,7 @@ func (r *joinRun) readTokenFile() (string, error) {
 // ownedByCaller dit si le fichier est au compte qui lance join : root, qui
 // seul a pu l'écrire là.
 func ownedByCaller(info fs.FileInfo) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(stat.Uid) == os.Geteuid()
+	return ownedByUID(info, os.Geteuid())
 }
 
 // describeChange dit ce que join va changer, avant la question : le compte,

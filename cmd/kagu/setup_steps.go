@@ -218,7 +218,14 @@ func (r *setupRun) ensureFolder(path string, mode fs.FileMode, owner fsx.Owner) 
 
 func ownedBy(info fs.FileInfo, owner fsx.Owner) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(stat.Uid) == owner.UID && int(stat.Gid) == owner.GID
+	return ok && ownedByUID(info, owner.UID) && int(stat.Gid) == owner.GID
+}
+
+// ownedByUID ne regarde que le compte : le groupe ne compte pas pour un
+// fichier que seul root a pu écrire (--token-file de join).
+func ownedByUID(info fs.FileInfo, uid int) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == uid
 }
 
 // writeServerConfig écrit config.toml s'il manque : listen, state_dir, et
@@ -510,12 +517,7 @@ func (r *setupRun) installGuard(root fsx.Owner) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	dir, err := os.OpenRoot(guardDir)
-	if err != nil {
-		return false, err
-	}
-	defer dir.Close()
-	return true, fsx.WriteAtomic(dir, filepath.Base(r.paths.guardPath), content, binaryMode)
+	return true, writeSystemFile(r.paths.guardPath, content, binaryMode)
 }
 
 // enrollLocalAgent demande le jeton de la machine Kagu par la socket de
