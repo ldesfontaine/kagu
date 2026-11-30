@@ -387,6 +387,9 @@ type upgradeSystemFake struct {
 	// Les comptes demandés et les enfants lancés sous un autre compte.
 	accounts []string
 	children []childRun
+	// Ce que l'enfant du retour arrière dit à root, à la place de sa vraie
+	// sortie ; nil laisse la vraie.
+	childSays *string
 	// state_dir à chaque systemctl.
 	treeAtCall []string
 	// Le oui de root lu dans state.json au moment de la relance.
@@ -464,6 +467,9 @@ func (s *upgradeSystemFake) RunAsAccount(account fsx.Owner, args []string) (stri
 	run.out, run.euid = &out, account.UID
 	err := run.command(context.Background(), args[2:])
 	s.children[len(s.children)-1].after = treeOf(s.bench.t, s.bench.stateDir)
+	if s.childSays != nil {
+		return *s.childSays, err
+	}
 	return out.String(), err
 }
 

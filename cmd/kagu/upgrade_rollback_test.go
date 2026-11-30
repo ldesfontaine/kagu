@@ -177,6 +177,44 @@ func TestUpgrade_AFailedRollbackStopsAndGivesTheCommands(t *testing.T) {
 	}
 }
 
+// R-B2-2 (ARB-5) : root ne croit pas l'enfant sous le compte du service. Un
+// nom de base fautive hors de upgrade/echec-<version visée>, avec « .. » ou
+// un caractère de contrôle, ou une sortie vide, fait échouer le retour :
+// la coche est ✗, le nom n'est pas rendu comme base gardée, root donne les
+// commandes à la main.
+func TestR_B2_2_RootRefusesAFaultyNameOfTheWrongShape(t *testing.T) {
+	for _, says := range []string{
+		"../../etc/kagu",
+		brand.UpgradeDir + "/" + brand.UpgradeFailedPrefix + upgradeTarget + "\x1b[2J",
+		brand.UpgradeDir + "/" + brand.UpgradeFailedPrefix + upgradeTarget + "/../../../etc/kagu",
+		"",
+	} {
+		t.Run(strings.NewReplacer("/", "_", "\x1b", "ESC", "\n", "").Replace(says), func(t *testing.T) {
+			b := failingUpgradeBench(t)
+			b.system.childSays = &says
+			var refused *refusal
+			err := b.upgrade("--" + inUnitFlag)
+			if !errors.As(err, &refused) || !strings.Contains(refused.message, "install -m 0755") {
+				t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+			}
+			printed := b.terminal.String()
+			for _, want := range []string{"✗ Retour arrière", "unexpected faulty database name"} {
+				if !strings.Contains(printed, want) {
+					t.Errorf("printed lacks %q:\n%s", want, printed)
+				}
+			}
+			for _, unwanted := range []string{"✓ Retour arrière", "Base fautive gardée"} {
+				if strings.Contains(printed, unwanted) {
+					t.Errorf("printed has %q:\n%s", unwanted, printed)
+				}
+			}
+			if strings.Contains(printed, "\x1b") {
+				t.Errorf("a control character reached the terminal: %q", printed)
+			}
+		})
+	}
+}
+
 // interruptedAt écrit l'état d'une montée coupée (machine redémarrée) après
 // last : le nouveau binaire posé, l'ancien gardé, la copie faite.
 func (b *upgradeBench) interruptedAt(last step.Key) {
