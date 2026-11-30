@@ -2,6 +2,7 @@ package agentwire
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -64,6 +65,10 @@ type OrderBodyV1 struct {
 // MaxSecretBytes borne le champ secret d'un ordre : l'enveloppe entière doit
 // tenir dans un événement (MaxEventBytes).
 const MaxSecretBytes = 64 << 10
+
+// ErrSecretTooLarge : le secret d'un ordre dépasse MaxSecretBytes ; refusé
+// avant d'être scellé.
+var ErrSecretTooLarge = errors.New("order secret larger than an agent reads")
 
 // SignedOrder est l'enveloppe qui voyage : le corps tel qu'il a été signé,
 // octet pour octet, sa signature Ed25519 et l'empreinte de la clé qui l'a

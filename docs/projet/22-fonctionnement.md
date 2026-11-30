@@ -2061,13 +2061,24 @@ fermée et vit dans le protocole (`agentwire.Kind`) : jamais une chaîne shell.
    termine TLS entre l'agent et `serve` (proxy de la machine Kagu, CDN,
    inspection d'entreprise) n'y lit ni `.env` ni mot de passe (R-D3-10). Le
    scellement vient **avant** la signature : elle couvre les octets qui
-   voyagent, champ scellé compris. Un agent qui n'annonce pas `sealed_secret@1`,
-   ou dont le serveur n'a pas la clé de scellement, ne reçoit aucun ordre à
-   secret : `409 action.agent_outdated`, avant que rien ne soit écrit. Coût :
+   voyagent, champ scellé compris. Deux faits, deux refus `409`, avant que rien
+   ne soit écrit, dans cet ordre : l'agent n'annonce pas `sealed_secret@1`
+   → `action.agent_outdated` (« Mettre à jour l'agent ») ; il l'annonce mais
+   le serveur n'a pas sa clé de scellement (`agents.seal_public_key` nulle :
+   enrôlé avant R-B1-18) → `action.agent_unsealed` (« Ré-enrôler la machine »).
+   Les deux portes sont uniques : `agentwire.SealSecret` et `OpenSecret` sont
+   les seules à importer `crypto/hpke` (un vecteur fixe tient la forme de la
+   boîte ; `TestOneDefinition_SealingLibrariesHaveOneHome` tient l'import).
+   Coût :
    l'ordre grossit d'un tiers environ (base64) plus 48 octets ; le secret reste
    borné à 64 Kio en clair (`agentwire.MaxSecretBytes`). La moitié privée vit
    dans `identity.json` de l'agent (`seal_private_key`, `0600`) ; un agent
    ré-enrôlé tire une autre paire : un ancien champ ne s'ouvre plus chez lui.
+   **Risque restant** (ARB-24 §5) : un binaire d'agent d'avant T04-11 posé à la
+   main relit `identity.json` sans connaître `seal_private_key` et l'efface à
+   sa première réécriture ; remis à jour, il annonce `sealed_secret@1` sans
+   clé, et chaque ordre à secret finit `bad_order` jusqu'au ré-enrôlement.
+   Échec fermé, remède connu, rare.
    **Il signe** le corps `{v, run_id, machine_id, agent_id, kind, params,
    secret, not_after, seq, actor, level}` (enveloppe v2, `v` vaut 2) avec
    `server.key`, précédé de l'étiquette `<brand.ID>-order/v2`

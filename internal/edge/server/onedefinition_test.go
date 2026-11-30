@@ -775,6 +775,64 @@ func TestOneDefinition_TheDoorIsJudgedOnce(t *testing.T) {
 	}
 }
 
+// importsOf rend les imports du fichier qui sont ce paquet ou l'un de ses
+// sous-paquets.
+func importsOf(file *ast.File, pkg string) []string {
+	var found []string
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err == nil && (path == pkg || strings.HasPrefix(path, pkg+"/")) {
+			found = append(found, path)
+		}
+	}
+	return found
+}
+
+// Les maisons des bibliothèques de chiffrement (17-conventions-code.md, ARB-24) :
+// crypto/hpke n'a qu'une porte, agentwire.SealSecret/OpenSecret ; filippo.io/age
+// a la sienne, internal/domain/backup. Les autres usages d'age se déclarent ici,
+// avec leur raison ; une exception dont le fichier n'importe plus age se retire.
+var (
+	hpkeHome = "internal/wire/agentwire/seal.go"
+	ageHome  = "internal/domain/backup/"
+	// Chemin du fichier → raison.
+	ageExceptions = map[string]string{
+		"internal/fact/anchor/anchor.go": "juge la forme d'un destinataire de sauvegarde posé par l'administrateur (age.ParseX25519Recipient) : il n'écrit aucune boîte",
+		"internal/edge/agent/produce.go": "l'agent chiffre l'archive d'un invité pour le destinataire de la sauvegarde : le geste d'age, pas un scellement d'ordre",
+	}
+)
+
+// Hors tests, crypto/hpke n'a qu'un importateur et filippo.io/age une maison
+// (ARB-24, T09-05) : deux primitives de boîte scellée côte à côte se
+// dériveraient.
+func TestOneDefinition_SealingLibrariesHaveOneHome(t *testing.T) {
+	seen := map[string]bool{}
+	checked := 0
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		checked++
+		relative := relativeToModule(path)
+		if len(importsOf(file, "crypto/hpke")) > 0 && relative != hpkeHome {
+			t.Errorf("%s : crypto/hpke ne s'importe que dans %s (SealSecret, OpenSecret)", relative, hpkeHome)
+		}
+		if len(importsOf(file, "filippo.io/age")) == 0 || strings.HasPrefix(relative, ageHome) {
+			return
+		}
+		if _, excepted := ageExceptions[relative]; excepted {
+			seen[relative] = true
+			return
+		}
+		t.Errorf("%s : filippo.io/age ne s'importe que dans %s ; une autre maison se déclare dans ageExceptions", relative, ageHome)
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	for path := range ageExceptions {
+		if !seen[path] {
+			t.Errorf("exception %q : le fichier n'importe plus age, la retirer", path)
+		}
+	}
+}
+
 // scheduleDir : la seule maison de l'heure d'une tâche qui revient chaque jour.
 const scheduleDir = "internal/kit/schedule/"
 
@@ -825,6 +883,8 @@ func TestOneDefinition_GuardsCatchTheirFault(t *testing.T) {
 	const faulty = `package faulty
 
 import (
+	"crypto/hpke"
+	"filippo.io/age"
 	"flag"
 	"regexp"
 	"time"
@@ -959,6 +1019,9 @@ func lastThreshold(now time.Time) time.Time {
 	}
 	if got := secretCompares(fileSet, file); len(got) != 2 {
 		t.Errorf("hand-written secret compare (subtle, hmac) not caught: %v", got)
+	}
+	if len(importsOf(file, "crypto/hpke")) != 1 || len(importsOf(file, "filippo.io/age")) != 1 {
+		t.Error("import of a sealing library not caught")
 	}
 	// hashToken, puis %x, %X, base64, New + Write, deux paramètres ; les trois
 	// dernières fonctions ne sont pas des empreintes de jeton.

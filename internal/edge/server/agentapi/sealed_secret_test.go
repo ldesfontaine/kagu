@@ -23,6 +23,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 	"github.com/ldesfontaine/kagu/internal/wire/judge"
 )
@@ -227,7 +228,10 @@ func TestR_D3_10_AnAgentWithoutASealKeyGetsNoSecretOrder(t *testing.T) {
 	_, err = b.actions.SendForService(ctx, action.ServiceOrder{
 		MachineID: enrolled.ID, Kind: agentwire.KindResticVerify, Params: params, Secret: secret, SecretLabel: "repo_password",
 	})
-	if !errors.Is(err, action.ErrAgentOutdated) {
-		t.Fatalf("an agent without a seal key received a secret order: %v", err)
+	if key, _ := refusal.KeyOf(err); !errors.Is(err, action.ErrAgentUnsealed) || key != "action.agent_unsealed" {
+		t.Fatalf("an agent without a seal key: %v (key %q), want action.agent_unsealed", err, key)
+	}
+	if runs, err := b.db.ListActionRuns(ctx, action.Query{MachineID: enrolled.ID, Limit: 10}); err != nil || len(runs) != 0 {
+		t.Fatalf("a refused order was written: %v %v", runs, err)
 	}
 }

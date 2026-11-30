@@ -34,6 +34,9 @@ func sealing() (hpke.KDF, hpke.AEAD) {
 // Le résultat est une chaîne JSON (base64) : c'est lui que la clé du serveur
 // signe, puis qui voyage.
 func SealSecret(recipient []byte, secret json.RawMessage) (json.RawMessage, error) {
+	if len(secret) > MaxSecretBytes {
+		return nil, ErrSecretTooLarge
+	}
 	public, err := ecdh.X25519().NewPublicKey(recipient)
 	if err != nil {
 		return nil, fmt.Errorf("agent seal key: %w", err)
