@@ -44,10 +44,15 @@ func (w *ReleaseKeyWatch) Check(ctx context.Context) {
 		w.alerts.Open(ctx, Fact{
 			Kind:     KindReleaseKeyRetired,
 			Severity: SeverityAttention,
-			Object:   Object{Kind: ObjectServer, ID: "release-key:" + key.ID(), Name: key.ID()},
+			Object:   ReleaseKeyObject(key),
 			Details:  Details{Target: key.ID()},
 		})
 	}
+}
+
+// ReleaseKeyObject est l'objet de l'alerte d'une clé retirée.
+func ReleaseKeyObject(key release.PublicKey) Object {
+	return Object{Kind: ObjectServer, ID: "release-key:" + key.ID(), Name: key.ID()}
 }
 
 // Watch lit la note au départ, puis chaque minute.

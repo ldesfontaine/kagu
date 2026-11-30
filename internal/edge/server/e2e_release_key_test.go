@@ -80,7 +80,7 @@ func (scene *e2eReleaseKeyScene) play(ctx context.Context, name string) error {
 		if err := scene.state.Remove(brand.RetiredKeysFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		scene.ts.alerts.Resolve(ctx, alert.KindReleaseKeyRetired, alert.Object{Kind: alert.ObjectServer, ID: "release-key:" + scene.retired.ID()})
+		scene.ts.alerts.Resolve(ctx, alert.KindReleaseKeyRetired, alert.ReleaseKeyObject(scene.retired))
 	default:
 		return fmt.Errorf("unknown scene %q", name)
 	}
