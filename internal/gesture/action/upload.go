@@ -13,6 +13,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -79,7 +80,7 @@ func (u *Upload) Files() []agentwire.ParcelFile {
 // que la productrice téléverse : la clé scellée qui voyage avec la sauvegarde.
 // Le fichier part avec les autres dans l'ordre receive.
 func (u *Upload) Stage(name string, content []byte) error {
-	if !parcelNamePattern.MatchString(name) {
+	if !shape.PlainName(name) {
 		return fmt.Errorf("%q: %w", name, ErrParcelName)
 	}
 	filePath := path.Join(u.dir, name)
@@ -164,7 +165,7 @@ func (o *Outbox) claimUpload(uploaderID, parcelID, name string, size int64) (*pa
 	if !found || sealed.uploader == "" || sealed.uploader != uploaderID || !o.now().Before(sealed.expiresAt) {
 		return nil, ErrParcelNotFound
 	}
-	if !agentwire.IsBackupFile(name) || !parcelNamePattern.MatchString(name+uploadPartSuffix) {
+	if !agentwire.IsBackupFile(name) || !shape.PlainName(name+uploadPartSuffix) {
 		return nil, ErrUploadName
 	}
 	if size < 0 || size > MaxUploadBytes {

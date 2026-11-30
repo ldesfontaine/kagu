@@ -108,17 +108,6 @@ func (t Term) DurationOf(name string) time.Duration {
 	return known.term
 }
 
-// FormatTerm écrit une durée comme --for la lit : « 2h », « 5m ».
-func FormatTerm(duration time.Duration) string {
-	switch {
-	case duration%time.Hour == 0:
-		return strconv.FormatInt(int64(duration/time.Hour), 10) + "h"
-	case duration%time.Minute == 0:
-		return strconv.FormatInt(int64(duration/time.Minute), 10) + "m"
-	}
-	return duration.String()
-}
-
 // LiveRights rend les droits que la politique donne à l'heure now, et
 // l'échéance de ceux qui en ont une : un droit échu n'y est plus (Lapsed,
 // R-A3-5). La seule lecture des droits à durée, pour l'agent comme pour root.

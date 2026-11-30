@@ -9,6 +9,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // pendingPrefix marque, dans une définition du plan, l'identifiant d'un objet
@@ -242,8 +243,8 @@ func diffProbe(before, after probe.Definition, names labels) []FieldChange {
 			diff.text("target", shownBefore, shownAfter)
 		}
 	}
-	diff.text("interval", formatDuration(before.Interval), formatDuration(after.Interval))
-	diff.text("timeout", formatDuration(before.Timeout), formatDuration(after.Timeout))
+	diff.text("interval", shape.FormatDuration(before.Interval), shape.FormatDuration(after.Interval))
+	diff.text("timeout", shape.FormatDuration(before.Timeout), shape.FormatDuration(after.Timeout))
 	diff.number("failure_threshold", before.FailureThreshold, after.FailureThreshold)
 	diff.number("recovery_threshold", before.RecoveryThreshold, after.RecoveryThreshold)
 	diff.text("method", before.Method, after.Method)
@@ -265,8 +266,8 @@ func diffHeartbeat(before, after heartbeat.Definition, names labels) []FieldChan
 	var diff fieldDiff
 	diff.text("name", before.Name, after.Name)
 	diff.text("machine", machineLabel(before.MachineID, names), machineLabel(after.MachineID, names))
-	diff.text("every", formatDuration(before.Interval), formatDuration(after.Interval))
-	diff.text("grace", formatDuration(before.Grace), formatDuration(after.Grace))
+	diff.text("every", shape.FormatDuration(before.Interval), shape.FormatDuration(after.Interval))
+	diff.text("grace", shape.FormatDuration(before.Grace), shape.FormatDuration(after.Grace))
 	return diff.fields
 }
 

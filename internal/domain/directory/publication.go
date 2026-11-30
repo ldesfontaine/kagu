@@ -8,6 +8,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Publication est la page publique d'un projet, à /statut/<slug>. Un projet
@@ -34,7 +35,6 @@ type PublicationDefinition struct {
 }
 
 const (
-	MaxSlugLength         = 63
 	MaxAnnouncementLength = 500
 	// Les pages se créent à la main ; chacune se relit à chaque changement.
 	MaxPublications = 64
@@ -79,20 +79,10 @@ func (d PublicationDefinition) Validate() error {
 	return nil
 }
 
-// validSlug : minuscules, chiffres et tirets, commençant par une lettre ou
-// un chiffre ; un seul segment d'URL, rien à échapper.
+// validSlug : la forme d'un slug (shape.Slug), un seul segment d'URL, rien
+// à échapper ; ni un mot réservé.
 func validSlug(slug string) bool {
-	if slug == "" || len(slug) > MaxSlugLength || slices.Contains(reservedSlugs, slug) {
-		return false
-	}
-	for index, char := range slug {
-		isLower := char >= 'a' && char <= 'z'
-		isDigit := char >= '0' && char <= '9'
-		if !isLower && !isDigit && (char != '-' || index == 0) {
-			return false
-		}
-	}
-	return true
+	return shape.Slug(slug) && !slices.Contains(reservedSlugs, slug)
 }
 
 // publicationOf rend la publication qui suit la définition : l'instant de la

@@ -138,6 +138,8 @@ export interface DeclaredServicesResponse {
 
 export interface ProjectsResponse {
   projects: Project[];
+  // Le nom du principal d'un projet neuf quand rien n'est tapé (R-C1-1).
+  main_environment_name: string;
 }
 
 // Un projet de la liste Projets ; base : il se range en dernier, sous

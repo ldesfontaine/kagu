@@ -3734,8 +3734,11 @@ le rapprochement des deux est dit dans la section suivante.
 - **Ce qu'il fournit** (`sso`, `proxy`, `tls`, `backup-target`) n'est admis que
   pour un outil d'infra ; une application n'en déclare aucun.
 - **Un projet** (`prj_` + 16 caractères) naît avec son **environnement
-  principal** (`env_` + 16 caractères), dans la même transaction : `production`,
-  ou le nom tapé dans « Environnement » (R-C1-1). Un service est rangé dans **un
+  principal** (`env_` + 16 caractères), dans la même transaction : `production`
+  (`directory.MainEnvironmentName`), ou le nom tapé dans « Environnement »
+  (R-C1-1). `GET /api/directory/projects` rend ce nom
+  (`main_environment_name`) : les formulaires de création le préremplissent
+  sans l'écrire eux-mêmes. Un service est rangé dans **un
   seul** environnement (R-OBJ-2), sur sa machine, ou nulle part. L'écran et
   l'API rangent un service dans le principal du projet choisi ; l'API rend
   `environment_id` et `project_id` sur le service, `environments` (le
@@ -3769,14 +3772,30 @@ le rapprochement des deux est dit dans la section suivante.
   pas (QA-25). Refus `directory.name_invalid`, `project.name_invalid`,
   `project.environment_name_invalid` (422), à l'API, au plan d'`apply` et sous
   le champ. Un nom proposé (accepter un conteneur) est raccourci
-  (`shape.Shorten`) et suffixé dans la longueur (`shape.Suffixed`).
+  (`shape.Shorten` : accents retirés, minuscules, chaque suite de signes
+  devient un seul tiret, « Été » → `ete`) et suffixé dans la longueur
+  (`shape.Suffixed`). L'écran propose la même forme (`shortenName`,
+  `web/src/lib/names.ts`, le sujet d'un pare-feu) ; une seule table de cas,
+  `internal/kit/shape/testdata/shorten.json`, tient les deux
+  (`TestR_C1_13_ShortenProposesTheSameNameAsTheScreen`, `names.test.ts`).
+  Un nom de machine est la même forme, 63 caractères (`shape.MachineName`).
 - **Les formes de noms et d'empreintes ont une seule définition**
   (`internal/kit/shape/name.go`) : `UnitName` (le point reste admis, R-VIE-7),
-  `FolderName` (sans point), `Slug`, `Tag`, `Digest`, `Hex64`, `DataPath`,
-  `SystemdUnit`, `Port`, `PrintableASCII`. L'annuaire, l'agent et les faits les
-  appellent ; chacun refuse avec sa clé. La garde
-  `TestOneDefinition_RegexpLiteralOnce` refuse un même littéral de
-  `regexp.MustCompile` écrit deux fois hors tests.
+  `FolderName` (sans point), `Slug` (l'adresse d'une page publique aussi,
+  `api` réservé en plus), `PlainName` (conteneur ou volume Docker, colis d'un
+  ordre), `Tag`, `Digest`, `Hex64`, `DataPath`, `SystemdUnit`, `Port`,
+  `PrintableASCII`. L'annuaire, l'agent et les faits les appellent ; chacun
+  refuse avec sa clé. La garde `TestOneDefinition_RegexpLiteralOnce` refuse un
+  même littéral de `regexp.MustCompile` écrit deux fois hors tests, deux
+  littéraux qui reconnaissent le même langage sur sa table de cas (toutes les
+  chaînes de un à trois signes, puis des suites jusqu'à 300 : deux bornes
+  différentes restent deux formes), et une boucle qui refait `[a-z0-9-]` à
+  la main.
+- **Une durée s'écrit d'une seule façon** (`shape.FormatDuration`) : une
+  unité, la plus grande qui tombe juste (`2h`, `5m`, `90s`), zéro en `0s` ;
+  `time.ParseDuration` la relit. Le manifeste (`interval`, `timeout`,
+  `every`, `grace`) et `kagu agent grant` (le terme d'un droit déjà posé)
+  l'écrivent ainsi.
 - **La politique de mise à jour est sur l'unité** (`watch`, `hold`, `ignore` ;
   par défaut `watch`). `PUT /api/directory/units/{id}/update-policy` la règle ;
   un binaire n'a pas d'image à interroger et n'admet que `watch`

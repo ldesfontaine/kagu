@@ -4,10 +4,6 @@ import type { Environment, MoveDestination, PlacementOption, Project, ProjectReq
 // corps de l'enregistrement : le serveur remplace le projet entier, sa
 // publication comprise, et un projet non publié n'envoie pas de page.
 
-// Le nom du principal qu'on propose ; le serveur prend le même quand rien
-// n'est tapé.
-export const mainEnvironmentName = "production";
-
 export interface ProjectFormValues {
   name: string;
   title: string;
@@ -19,8 +15,10 @@ export interface ProjectFormValues {
   language: string;
 }
 
-// La langue d'une page neuve est celle de l'interface.
-export function emptyProjectForm(language: string): ProjectFormValues {
+// La langue d'une page neuve est celle de l'interface ; le principal porte
+// le nom que le serveur rend (main_environment_name), celui qu'il prend quand
+// rien n'est tapé.
+export function emptyProjectForm(language: string, mainEnvironmentName: string): ProjectFormValues {
   return { name: "", title: "", environment: mainEnvironmentName, published: false, slug: "", announcement: "", language };
 }
 

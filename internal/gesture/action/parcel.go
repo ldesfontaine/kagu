@@ -11,13 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -71,8 +71,6 @@ var (
 	// annoncées.
 	ErrUploadDigest = errors.New("uploaded file does not match its size or sum")
 )
-
-var parcelNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // Outbox tient les colis que les agents téléchargent : un ordre signé ne
 // porte que leur identifiant, leurs tailles et leurs sommes. Un événement du
@@ -222,7 +220,7 @@ func (w *ParcelWriter) Path(name string) string {
 
 // Create ouvre un fichier neuf du colis, en 0600.
 func (w *ParcelWriter) Create(name string) (io.WriteCloser, error) {
-	if !parcelNamePattern.MatchString(name) {
+	if !shape.PlainName(name) {
 		return nil, fmt.Errorf("%q: %w", name, ErrParcelName)
 	}
 	filePath := path.Join(w.dir, name)
@@ -236,7 +234,7 @@ func (w *ParcelWriter) Create(name string) (io.WriteCloser, error) {
 // Open relit un fichier déjà écrit du colis (l'instantané de la base, avant
 // qu'il ne soit emballé).
 func (w *ParcelWriter) Open(name string) (*os.File, int64, error) {
-	if !parcelNamePattern.MatchString(name) {
+	if !shape.PlainName(name) {
 		return nil, 0, fmt.Errorf("%q: %w", name, ErrParcelName)
 	}
 	file, err := w.outbox.root.Open(path.Join(w.dir, name))
@@ -255,7 +253,7 @@ func (w *ParcelWriter) Open(name string) (*os.File, int64, error) {
 // relatif à lui) : sa somme est calculée tout de suite, il n'est jamais copié
 // ni effacé par la boîte.
 func (w *ParcelWriter) Borrow(name, statePath string) error {
-	if !parcelNamePattern.MatchString(name) {
+	if !shape.PlainName(name) {
 		return fmt.Errorf("%q: %w", name, ErrParcelName)
 	}
 	file, err := w.outbox.root.Open(statePath)
@@ -275,7 +273,7 @@ func (w *ParcelWriter) Borrow(name, statePath string) error {
 // Remove efface un fichier du colis (l'instantané en clair, une fois
 // emballé) et l'oublie.
 func (w *ParcelWriter) Remove(name string) error {
-	if !parcelNamePattern.MatchString(name) {
+	if !shape.PlainName(name) {
 		return fmt.Errorf("%q: %w", name, ErrParcelName)
 	}
 	staged, found := w.files[name]

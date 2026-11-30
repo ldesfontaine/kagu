@@ -1,6 +1,7 @@
 import type { BackupDestination, BackupPlan, BackupSourceKind, PlanRequest } from "../api/backups";
 import type { ProxmoxGuest } from "../api/proxmox";
 import type { Translate } from "../i18n/context";
+import { shortenName } from "./names";
 import { machineAgentPath, type Unfit } from "./rights";
 
 // Les adresses de la page et de ses fenêtres.
@@ -191,17 +192,10 @@ export function emptyPlanForm(hasDatabasePlan: boolean, firewall?: { id: string;
   };
 }
 
-// Le sujet que l'assistant propose pour un pare-feu : son nom en minuscules,
-// chiffres et tirets (le plan se nomme comme lui par défaut).
+// Le sujet que l'assistant propose pour un pare-feu : son nom en forme
+// courte (le plan se nomme comme lui par défaut).
 function subjectOfName(name: string): string {
-  const slug = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
+  const slug = shortenName(name, 40);
   return slug === "" || slug === databaseSubject ? "pare-feu" : slug;
 }
 

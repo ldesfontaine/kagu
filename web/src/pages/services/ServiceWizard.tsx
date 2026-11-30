@@ -136,7 +136,7 @@ export function ServiceWizard() {
       )}
       {ready && (
         <Wizard
-          steps={stepsOf(t, form, machines.data?.machines ?? [], projects.data?.projects ?? [])}
+          steps={stepsOf(t, form, machines.data?.machines ?? [], projects.data?.projects ?? [], projects.data?.main_environment_name ?? "")}
           mode={isEditing ? "edit" : "create"}
           startAt={startAt}
           onSubmit={save}
@@ -166,7 +166,13 @@ function heading(t: Translate, isEditing: boolean, accepting: boolean, fromUnit:
 
 type ServiceForm = ReturnType<typeof useForm<ServiceFormValues, ServiceFormValues>>;
 
-function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" | "name" | "kind">[], projects: Pick<Project, "id" | "name" | "environments">[]): WizardStep[] {
+function stepsOf(
+  t: Translate,
+  form: ServiceForm,
+  machines: Pick<Machine, "id" | "name" | "kind">[],
+  projects: Pick<Project, "id" | "name" | "environments">[],
+  mainEnvironmentName: string,
+): WizardStep[] {
   const { values, change } = form;
 
   const changeUnit = <Key extends keyof UnitFormValues>(index: number, key: Key, value: UnitFormValues[Key]) => {
@@ -328,7 +334,7 @@ function stepsOf(t: Translate, form: ServiceForm, machines: Pick<Machine, "id" |
               />
             </Field>
           )}
-          <NewProject onCreated={(project) => change("environmentID", mainEnvironmentOf(project)?.id ?? "")} />
+          <NewProject mainEnvironmentName={mainEnvironmentName} onCreated={(project) => change("environmentID", mainEnvironmentOf(project)?.id ?? "")} />
         </>
       ),
       summary: () => [

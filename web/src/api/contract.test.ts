@@ -770,6 +770,7 @@ const projects = shape<ProjectsResponse>("ProjectsResponse", {
     created_at: value,
     updated_at: value,
   }),
+  main_environment_name: value,
 });
 
 type ServiceGapJSON = GapsResponse["services"][number];

@@ -6,11 +6,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Annotations sont les commentaires de l'export, dans la langue de
@@ -143,22 +143,6 @@ func shortList(values []string, scalar func(string) *yaml.Node) *yaml.Node {
 	return node
 }
 
-// formatDuration écrit une seule unité, la plus grande qui tombe juste :
-// 1m, 24h, 90s.
-func formatDuration(value time.Duration) string {
-	switch {
-	case value == 0:
-		return "0s"
-	case value%time.Hour == 0:
-		return strconv.FormatInt(int64(value/time.Hour), 10) + "h"
-	case value%time.Minute == 0:
-		return strconv.FormatInt(int64(value/time.Minute), 10) + "m"
-	case value%time.Second == 0:
-		return strconv.FormatInt(int64(value/time.Second), 10) + "s"
-	}
-	return value.String()
-}
-
 func machineNodes(machines []Machine) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(machines))
 	for _, item := range machines {
@@ -262,8 +246,8 @@ func probeNodes(probes []Probe) []*yaml.Node {
 		entry.addText("service", item.Service)
 		entry.add("kind", text(string(item.Kind)))
 		entry.add("target", text(item.Target))
-		entry.add("interval", text(formatDuration(item.Interval)))
-		entry.add("timeout", text(formatDuration(item.Timeout)))
+		entry.add("interval", text(shape.FormatDuration(item.Interval)))
+		entry.add("timeout", text(shape.FormatDuration(item.Timeout)))
 		entry.add("failure_threshold", number(item.FailureThreshold))
 		entry.add("recovery_threshold", number(item.RecoveryThreshold))
 		if item.Kind == probe.KindHTTP {
@@ -290,8 +274,8 @@ func heartbeatNodes(heartbeats []Heartbeat) []*yaml.Node {
 		entry.addText("id", item.ID)
 		entry.add("name", text(item.Name))
 		entry.addText("machine", item.Machine)
-		entry.add("every", text(formatDuration(item.Every)))
-		entry.add("grace", text(formatDuration(item.Grace)))
+		entry.add("every", text(shape.FormatDuration(item.Every)))
+		entry.add("grace", text(shape.FormatDuration(item.Grace)))
 		secret := block()
 		secret.Style = yaml.FlowStyle
 		secret.add("secret", text(SecretKept))
