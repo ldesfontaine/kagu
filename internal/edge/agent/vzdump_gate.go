@@ -91,19 +91,28 @@ type vzdumpLaunch func(ctx context.Context, args []string, stdout, stderr io.Wri
 // le pair doit être root ou le compte de l'agent (la socket est aussi ouverte
 // au groupe, dont le serveur est membre sur la machine Kagu).
 func ServeVzdumpGate(ctx context.Context, conn net.Conn) error {
+	return serveVzdumpGateFor(ctx, conn, user.Lookup, runVzdumpAt(machine.VzdumpBinary))
+}
+
+// serveVzdumpGateFor juge le pair réel de la connexion ; un test donne son
+// lancement et sa recherche de compte.
+func serveVzdumpGateFor(ctx context.Context, conn net.Conn, lookup accountLookup, launch vzdumpLaunch) error {
 	uid, err := peercred.Peer(conn)
 	if err != nil {
 		return err
 	}
-	return serveVzdumpGate(ctx, conn, isGatePeer(uid), runVzdumpAt(machine.VzdumpBinary))
+	return serveVzdumpGate(ctx, conn, isGatePeer(uid, lookup), launch)
 }
 
-// isGatePeer : root, ou le compte de l'agent.
-func isGatePeer(uid uint32) bool {
+// accountLookup cherche un compte par son nom (user.Lookup).
+type accountLookup func(name string) (*user.User, error)
+
+// isGatePeer : root, ou le compte de l'agent ; un compte introuvable refuse.
+func isGatePeer(uid uint32, lookup accountLookup) bool {
 	if uid == 0 {
 		return true
 	}
-	account, err := user.Lookup(brand.AgentAccount)
+	account, err := lookup(brand.AgentAccount)
 	return err == nil && account.Uid == strconv.FormatUint(uint64(uid), 10)
 }
 
