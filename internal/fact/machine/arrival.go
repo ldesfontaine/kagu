@@ -18,6 +18,11 @@ import (
 // les lignes de setup ; au-delà, ce n'est pas l'un d'eux.
 const MaxArrivalSteps = 16
 
+// ArrivalProgressWindow : la durée de vie d'un jeton. Passé ce délai depuis
+// son enrôlement, un jeton servi n'accepte plus d'avancement ; join a fini
+// ses étapes bien avant.
+const ArrivalProgressWindow = TokenLifetime
+
 // Les codes d'un enrôlement refusé : rendus à l'agent, et écrits en détail de
 // l'étape « Agent enrôlé » sur le jeton.
 const (
@@ -45,8 +50,9 @@ type Arrival struct {
 // précédent, sous le jeton dont il a le clair : comparé par empreinte, jamais
 // consommé. Un jeton en attente prend tout parcours ; un jeton servi, celui
 // seulement qui dit « Agent enrôlé » fait, pour que la même ligne recollée
-// sur une autre machine n'écrase pas la frise de celle qui est arrivée ; un
-// jeton expiré, aucun.
+// sur une autre machine n'écrase pas la frise de celle qui est arrivée, et
+// seulement dans ArrivalProgressWindow ; un jeton expiré, aucun. Ensuite la
+// fiche est la seule source (R-B1-11).
 func (s *Service) RecordJoinProgress(ctx context.Context, cleartext string, reported []step.Step) error {
 	steps, ok := step.CleanAll(reported, MaxArrivalSteps)
 	if !ok || len(steps) == 0 {
@@ -58,7 +64,7 @@ func (s *Service) RecordJoinProgress(ctx context.Context, cleartext string, repo
 	}
 	switch {
 	case !token.ConsumedAt.IsZero():
-		if !saysEnrolled(steps) {
+		if !s.now().Before(token.ConsumedAt.Add(ArrivalProgressWindow)) || !saysEnrolled(steps) {
 			return ErrTokenConsumed
 		}
 	case token.isExpired(s.now()):

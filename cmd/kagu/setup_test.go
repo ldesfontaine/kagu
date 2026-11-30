@@ -75,6 +75,9 @@ type setupBench struct {
 	releaseKeys *release.Keys
 	// Les sommes des archives de restic ; nil : celles de brand.
 	resticSums map[string]string
+	// agentStarted : ce que fait le démarrage de l'agent quand serve est
+	// ailleurs (join) ; nil : rien.
+	agentStarted func()
 }
 
 func newSetupBench(t *testing.T) *setupBench {
@@ -147,6 +150,8 @@ func (b *setupBench) started(unit string) {
 		// Sur une machine ajoutée par join, serve est ailleurs.
 		if b.parts != nil {
 			b.reportAgent()
+		} else if b.agentStarted != nil {
+			b.agentStarted()
 		}
 	}
 }
