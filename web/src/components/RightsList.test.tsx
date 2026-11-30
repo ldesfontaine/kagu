@@ -21,6 +21,7 @@ const rights: AgentRights = {
     { set: "root", line: "sudo kagu agent grant --set root" },
   ],
   root_here: false,
+  root_equivalent: false,
   prepare_line: "",
   groups: [
     group({ name: "see", rights: [{ name: "observe", paths: [], state: "ok", until: null }], revoke_line: "" }),
@@ -121,6 +122,13 @@ test("TestE03_08_TheRefusalIsShown : la raison, le détail, la commande", () => 
   expect(unknown).not.toContain("<img");
   expect(unknown).not.toMatch(/sudo ch(own|mod)/);
   expect(renderRefused(null)).not.toContain("rights.refusal_");
+});
+
+// R-A3-12 (ARB-19 N-2, décision de Lucas) : quand l'agent mesure que son
+// compte vaut root sur sa machine, la ligne le dit en tête ; sinon rien.
+test("TestR_A3_12_AgentAccountWorthRootIsShown", () => {
+  expect(render({ ...rights, root_equivalent: true })).toContain("rights.root_account(vps-1)");
+  expect(render(rights)).not.toContain("rights.root_account");
 });
 
 // ARB-1 : à côté de la ligne constante d'un groupe pas permis, le geste

@@ -141,6 +141,19 @@ func TestR_DROIT_5_RootOnTheServerMachineIsSaid(t *testing.T) {
 	}
 }
 
+// R-A3-12 (ARB-19 N-2, décision de Lucas) : quand l'agent mesure que son
+// compte vaut root sur sa machine, l'onglet Droits le dit ; sinon il se tait.
+func TestR_A3_12_AgentAccountWorthRootIsShown(t *testing.T) {
+	agent := reportingAgent(t, "web-1", "observe,docker.deploy")
+	if agentToJSON(agent, testNow).Rights.RootEquivalent {
+		t.Errorf("root equivalent shown while the agent does not say so")
+	}
+	agent.RootEquivalent = true
+	if !agentToJSON(agent, testNow).Rights.RootEquivalent {
+		t.Errorf("root equivalent measured by the agent, not shown")
+	}
+}
+
 // Ce que l'agent rapporte (ses valeurs) n'entre jamais dans une ligne à
 // coller : les lignes ne portent que des noms de la table d'agentpolicy.
 func TestRightsBlock_ReportedValuesNeverEnterALine(t *testing.T) {

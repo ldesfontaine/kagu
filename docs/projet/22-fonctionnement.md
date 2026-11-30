@@ -476,6 +476,7 @@ et les groupes, jamais une liste à plat de noms. Le serveur rend le bloc
 | `set` | `agentpolicy.SetOf` : les droits de jeu rapportés sont ceux d'un jeu (partout ou sur un hôte Proxmox), valeurs, droits hors jeu et droits à échéance ignorés (un jeu se pose sans échéance) ; vide sinon | Le nom du jeu (ou « Personnalisé ») et sa phrase : `rights.observe_hint`, `rights.manage_risk`, `rights.root_risk`, `rights.custom_hint` |
 | `set_lines` | `agentpolicy.GrantSetLine` des deux autres jeux (des trois en personnalisé) | Chaque ligne à coller, avec `rights.paste_shows_change` |
 | `root_here` | La machine Kagu (`machine.LocalID`) couvre « Gérer en root » (`CoversSet`) | `rights.root_here` en tête (R-DROIT-5) |
+| `root_equivalent` | Ce que l'agent mesure de son compte (`machine.Agent.RootEquivalent`, ci-dessous) : euid 0, groupe `docker` ou `terminal.host` posé | `rights.root_account` en tête : « Le compte de l'agent vaut root sur vps-1. » (R-A3-12, décision de Lucas sur ARB-19 N-2) |
 | `prepare_line` | Un droit rapporté `docker_denied` et des droits qui forment un jeu : `GrantSetLine` de ce jeu (E03-10 : `grant` refait le plan, le groupe `docker` compris) ; vide sinon, et en personnalisé (les `set_lines` des trois jeux sont là) | Sous les droits indisponibles, avec `rights.paste_shows_change` ; `machine.capability_unavailable_docker_denied` y renvoie |
 | `groups[]` | `agentpolicy.GroupFits` : un groupe est `ok` dès qu'un de ses droits s'exerce, `unavailable` s'il en porte sans pouvoir, `unknown` avant le rapport, `missing` sinon ; `until`, l'échéance de son dernier droit exercé (aucune si l'un est sans échéance) | La coche : permis, permis jusqu'à une heure, pas permis |
 | `groups[].grant_line` | Groupe `missing` : la ligne constante `agentpolicy.PendingLine` (`sudo kagu agent grant --pending`, R-DROIT-8) ; vide sinon | La ligne, avec `rights.paste_only_pending` et `rights.paste_shows_change` |
@@ -955,7 +956,7 @@ R-DROIT-5). L'agent rapporte s'il vaut root (euid 0, groupe `docker` dans ses
 groupes, ou `terminal.host` posé ; la porte s'y ajoutera) : en-tête
 `Kagu-Agent-Root-Equivalent` (`true`/`false`), colonne
 `agents.root_equivalent` (migration `054`, `0` pour un agent d'avant),
-`machine.Agent.RootEquivalent` ; l'onglet Droits (T03-08) le montrera.
+`machine.Agent.RootEquivalent` ; l'onglet Droits le montre (`root_equivalent`).
 
 Ce que ça coûte : une machine d'avant la politique demande un geste de root
 (`policy migrate`) avant tout `grant` ou `trust` ; l'enrôlement écrit encore

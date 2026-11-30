@@ -603,7 +603,8 @@ func seedE2EAnchors(t *testing.T, ts *testServer) {
 
 // vps-droits, l'onglet Droits (T03-08) : un agent en « Gérer » qui tient ses
 // droits de sa politique, avec en plus terminal.host pour deux heures ; le
-// groupe Réseau n'est pas permis.
+// groupe Réseau n'est pas permis. Dans le groupe docker, son compte vaut
+// root, et il le dit (R-A3-12).
 const e2eRightsID = "cccccccc-1111-4222-8333-666666666666"
 
 func seedE2ERights(t *testing.T, ts *testServer) {
@@ -620,6 +621,9 @@ func seedE2ERights(t *testing.T, ts *testServer) {
 	}
 	until := map[string]time.Time{agentpolicy.CapabilityTerminalHost: testNow.Add(2 * time.Hour)}
 	if err := ts.machines.NoteRightsUntil(ctx, agentID, agentpolicy.FormatRightsUntil(until)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.machines.NoteRootEquivalent(ctx, agentID, "true"); err != nil {
 		t.Fatal(err)
 	}
 	go e2eIgnoreOrders(session)

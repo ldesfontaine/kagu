@@ -4331,6 +4331,7 @@ refused_hint = "Aucun jeu ne tient tant que la politique est refusée : rien ne 
 revoke_line = "Pour le retirer :"
 root = "Gérer en root"
 root_here = "Qui entre dans l'interface devient root sur %s."
+root_account = "Le compte de l'agent vaut root sur %s."
 root_risk = "{product} est root sur cette machine."
 see_detail = "Voir le détail"
 set_title = "Le jeu posé sur %s"

@@ -84,6 +84,8 @@ test("onglet Droits : le jeu, cinq groupes, les noms repliés, les lignes du ser
   const setCard = main.locator("section.card", { hasText: label("rights.set_title").replace("%s", machineName) });
   await expect(setCard.locator(".card-h")).toContainText(label("rights.manage"));
   await expect(setCard).toContainText(label("rights.manage_risk").split("{product}")[1]!.trim());
+  // R-A3-12 : l'agent mesure que son compte vaut root, l'en-tête le dit.
+  await expect(setCard).toContainText(label("rights.root_account").replace("%s", machineName));
 
   // Cinq groupes, chacun sa phrase ; tous les plis fermés, aucun nom de droit
   // lisible hors des lignes à coller.

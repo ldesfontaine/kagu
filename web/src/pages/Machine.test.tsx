@@ -84,6 +84,7 @@ const rights: AgentRights = {
   set: "manage",
   set_lines: [],
   root_here: false,
+  root_equivalent: false,
   groups: (["see", "deploy", "backup", "enter", "network"] as const).map((name, index) => ({
     name,
     state: index < 3 ? "ok" : "missing",
