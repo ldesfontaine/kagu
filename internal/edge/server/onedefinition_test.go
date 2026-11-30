@@ -353,20 +353,12 @@ func handWrittenIdentifierDraws(fileSet *token.FileSet, file *ast.File) []string
 		}
 		draws, encodes := false, false
 		ast.Inspect(function.Body, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
+			if _, ok := isSelectorCall(node, "rand", "Read"); ok {
+				draws = true
 			}
-			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
+			if _, ok := isSelectorCall(node, "hex", "EncodeToString"); ok {
+				encodes = true
 			}
-			receiver, ok := selector.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			draws = draws || (receiver.Name == "rand" && selector.Sel.Name == "Read")
-			encodes = encodes || (receiver.Name == "hex" && selector.Sel.Name == "EncodeToString")
 			return true
 		})
 		if draws && encodes {
@@ -733,17 +725,13 @@ var (
 		"internal/kit/mcpcheck/mcpcheck.go":         1,
 		"internal/kit/registry/client.go":           1,
 	}
-	handBoundedReadInventory     = map[string]int{}
-	handDrawnIdentifierInventory = map[string]int{
-		"internal/domain/restic/proxy.go": 1,
-	}
+	handBoundedReadInventory = map[string]int{}
 )
 
 // Les maisons des gestes : seuls ces chemins (relatifs au module) les écrivent.
 var (
 	transportHomes  = []string{"internal/kit/egress/", "internal/kit/dockerapi/", "cmd/kagu/control.go"}
 	boundedReadHome = "internal/kit/fsx/"
-	identifierHome  = "internal/kit/ident/"
 )
 
 func relativeToModule(path string) string {
@@ -834,33 +822,6 @@ func handBoundedReads(fileSet *token.FileSet, file *ast.File) []string {
 	return found
 }
 
-// handDrawnIdentifiers relève les fonctions qui tirent des octets au sort
-// (`rand.Read`) puis les écrivent en hexadécimal : un identifiant se tire
-// par ident.
-func handDrawnIdentifiers(fileSet *token.FileSet, file *ast.File) []string {
-	var found []string
-	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Body == nil {
-			continue
-		}
-		draws, encodes := false, false
-		ast.Inspect(function.Body, func(node ast.Node) bool {
-			if _, ok := isSelectorCall(node, "rand", "Read"); ok {
-				draws = true
-			}
-			if _, ok := isSelectorCall(node, "hex", "EncodeToString"); ok {
-				encodes = true
-			}
-			return true
-		})
-		if draws && encodes {
-			found = append(found, fileSet.Position(function.Pos()).String()+": "+function.Name.Name)
-		}
-	}
-	return found
-}
-
 // perFile compte les relevés par fichier (chemin relatif au module) : un
 // relevé commence par sa position, « chemin:ligne:colonne ».
 func perFile(found []string) map[string]int {
@@ -899,6 +860,16 @@ func checkInventory(t *testing.T, gesture, home string, counts, inventory map[st
 	}
 }
 
+// secretDrawInventory compte, par fichier, les tirages de secretDrawExceptions :
+// le geste « rand.Read puis hex » n'a pas d'autre inventaire.
+func secretDrawInventory() map[string]int {
+	inventory := map[string]int{}
+	for key := range secretDrawExceptions {
+		inventory[strings.SplitN(key, " ", 2)[0]]++
+	}
+	return inventory
+}
+
 func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
 	var transports, reads, identifiers []string
 	checked := 0
@@ -910,8 +881,8 @@ func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
 		if !isUnder(path, boundedReadHome) {
 			reads = append(reads, handBoundedReads(fileSet, file)...)
 		}
-		if !isUnder(path, identifierHome) {
-			identifiers = append(identifiers, handDrawnIdentifiers(fileSet, file)...)
+		if !isUnder(path, identDir) {
+			identifiers = append(identifiers, handWrittenIdentifierDraws(fileSet, file)...)
 		}
 	})
 	if checked == 0 {
@@ -919,7 +890,7 @@ func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
 	}
 	checkInventory(t, "&http.Transport{", "egress", perFile(transports), handBuiltTransportInventory)
 	checkInventory(t, "io.LimitReader(…+1)", "fsx", perFile(reads), handBoundedReadInventory)
-	checkInventory(t, "rand.Read puis hex", "ident", perFile(identifiers), handDrawnIdentifierInventory)
+	checkInventory(t, "rand.Read puis hex", "ident", perFile(identifiers), secretDrawInventory())
 }
 
 // repeatedRegexpExceptions : les motifs qui s'écrivent encore plusieurs fois,
@@ -991,7 +962,7 @@ func draw() string {
 	if got := handBoundedReads(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-bounded read not caught: %v", got)
 	}
-	if got := handDrawnIdentifiers(fileSet, file); len(got) != 1 {
+	if got := handWrittenIdentifierDraws(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-drawn identifier not caught: %v", got)
 	}
 	// Un échange (une faute ailleurs, une autre retirée) n'est pas un total constant.
