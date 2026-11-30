@@ -191,7 +191,8 @@ lourdes en mémoire à la fois : le `Makefile` dit lesquelles et leurs pics ;
 `scripts/ci-lourdes-test.sh` (dans `make scripts-test`) rougit si deux se
 chevauchent. Mesures et pistes : `etudes/duree-make-ci.md`.
 `E2E_LOCK=<fichier>` fait attendre le parcours derrière ce verrou (machine
-partagée).
+partagée). `make ci` exige **GNU make 4.4 ou plus** (`.WAIT`, `.NOTPARALLEL`
+à prérequis) ; un make plus ancien refuse la cible `.WAIT`.
 Dans `go.mod`, `go 1.26` dit ce qu'il faut pour lire le module ; la ligne
 `toolchain go1.26.11` fixe le correctif que la CI et les builds utilisent.
 

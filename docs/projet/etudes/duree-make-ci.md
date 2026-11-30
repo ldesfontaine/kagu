@@ -1,18 +1,24 @@
 # Durée de `make ci` (HC-CI, #1028)
 
+Ce ticket se ferme sur l'étude et le Makefile ; le but sous 10 minutes attend
+la décision de Lucas (pistes A ou B).
+
 Rapport du 30/11/2026, VM de développement (8 Go, 8 cœurs, partagée avec
 d'autres chantiers). Objectif du ticket : `make ci` sous 10 minutes, sans
 retirer de test.
 
-**Règle proposée, à décider par Lucas** : jamais deux étapes lourdes en
+**Règle conservée par prudence mémoire** : jamais deux étapes lourdes en
 mémoire à la fois (e2e, vet, vulncheck, staticcheck, gosec, go test), pic
-cumulé des cibles simultanées sous 3 Go. Ce qui la motive : le 30/11 à
+cumulé des cibles simultanées sous 3 Go. Elle n'est pas nouvelle : l'avant
+jouait déjà toutes les cibles en série. Le Makefile garde ce comportement
+pour les lourdes et ne met en parallèle que les légères ;
+`scripts/ci-lourdes-test.sh` le tient. Ce qui la justifie : le 30/11 à
 16 h 19, le noyau a tué un processus deadcode de 2 Go (OOM, VM de 8 Go) et
 tous les agents de la VM sont tombés avec lui. Ce qu'elle coûte : le but des
-10 minutes (plancher d'environ 650 s, voir la conclusion), et l'après n'est
-pas plus rapide que l'avant (852 s contre 804 s en moyenne, dans le bruit de
-la VM). Ce rapport et le Makefile de la branche l'appliquent ; sans elle, la
-piste B (« Ce que Lucas décide ») devient possible.
+10 minutes (plancher d'environ 650 s, voir la conclusion) ; l'après n'est pas
+plus rapide que l'avant (852 s contre 804 s en moyenne, dans le bruit de la
+VM). La piste B (« Ce que Lucas décide ») demanderait de la lever, garde
+comprise : c'est la décision de Lucas.
 
 Outil de la VM : `/home/orca/ci-complet.sh` lit `make -pn ci` et ignore
 `.WAIT` depuis le 30/11 (correctif de Raph, côté VM).
@@ -242,11 +248,19 @@ sans `.NOTPARALLEL` ; sans la garde, la même mutation laisse
 
 ## Listes de tests, avant et après
 
-Une liste par famille dans `duree-make-ci/` : `go-tests.txt`
-(`go test -list '.*' ./...`, paquet et nom, 3 454 tests) et `e2e-tests.txt`
-(`npx playwright test --config e2e/playwright.config.ts --list`, 437 tests
-dans 62 fichiers). Les listes avant viennent d'un worktree au commit de base
-`9971ceba`, les listes après de la branche :
+Les listes ne sont pas commitées (elles périment au prochain test). Avant :
+worktree jetable au commit de base `9971ceba` ; après : la branche. Mêmes
+commandes des deux côtés, `web/dist` construit :
+
+```
+$ go test -list '.*' ./... | awk '/^ok|^\?/{for(i in a) print $2, a[i]; delete a; n=0; next} /^(Test|Example|Fuzz|Benchmark)/{a[n++]=$1}' | sort > go-<côté>.txt
+$ cd web && npx playwright test --config e2e/playwright.config.ts --list > e2e-<côté>.txt
+```
+
+| Famille | Avant | Après |
+|---|---|---|
+| Go | 3 454 tests | 3 454 tests |
+| e2e | 437 tests dans 62 fichiers | 437 tests dans 62 fichiers |
 
 ```
 $ diff go-avant.txt go-apres.txt; echo "code=$?"
@@ -255,6 +269,5 @@ $ diff e2e-avant.txt e2e-apres.txt; echo "code=$?"
 code=0
 ```
 
-Sortie vide : identiques. Même résultat face aux listes de la relecture
-(`/home/orca/tmp-kagu-hcci/listes/`). vitest (front-check), 6 séries :
-137 fichiers, 1 096 tests à chaque fois.
+Sortie vide : identiques. vitest (front-check), 6 séries : 137 fichiers,
+1 096 tests à chaque fois.
