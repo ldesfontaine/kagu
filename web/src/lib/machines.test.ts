@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 
 import type { Machine } from "../api/machines";
 import type { Translate } from "../i18n/context";
-import { canConfirmDeletion, isArchived, liveMachines, capabilityLabelKey, describeAccount, describeCapability, describeUnavailable, emptyMachineForm, isMachineFormModified, joinPasteText, kindsByID, machineOption, machineSeen, machinesSubtitle, machineTone, servicesPerMachine, unavailableRights } from "./machines";
+import { canConfirmDeletion, isArchived, liveMachines, capabilityLabelKey, describeAccount, describeCapability, describeUnavailable, emptyMachineForm, hasActiveAgent, isMachineFormModified, joinPasteText, kindsByID, machineOption, machineSeen, machinesSubtitle, machineTone, servicesPerMachine, unavailableRights } from "./machines";
 
 const t: Translate = (key, ...args) => [key, ...args].join(":");
 
@@ -107,10 +107,11 @@ test("le type de chaque machine se retrouve par identifiant", () => {
 
 // La table de parité de la présence, jouée aussi côté Go
 // (TestR_ARB19_N8_PresenceParity) : l'écran lit l'état que le serveur juge.
-const presenceCases = JSON.parse(readFileSync(join(import.meta.dirname, "../../../internal/fact/machine/testdata/presence_parity.json"), "utf8")) as { case: string; presence: Machine["presence"]; tone: string }[];
+const presenceCases = JSON.parse(readFileSync(join(import.meta.dirname, "../../../internal/fact/machine/testdata/presence_parity.json"), "utf8")) as { case: string; agent: string; presence: Machine["presence"]; tone: string }[];
 
 test.each(presenceCases)("R-ARB19-N8 : $case, ton $tone", (found) => {
   expect(machineTone({ presence: found.presence })).toBe(found.tone);
+  expect(hasActiveAgent({ presence: found.presence })).toBe(found.agent === "active");
 });
 
 test("les services se comptent par machine ; une machine sans service n'a pas d'entrée", () => {

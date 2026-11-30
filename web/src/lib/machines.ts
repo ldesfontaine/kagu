@@ -104,6 +104,12 @@ export function isArchived(machine: Pick<Machine, "presence">): boolean {
   return machine.presence === "archived";
 }
 
+// Une machine dont l'agent est actif : attendue, en ligne ou non. Le serveur en
+// juge (presence), l'écran le lit.
+export function hasActiveAgent(machine: Pick<Machine, "presence">): boolean {
+  return machine.presence === "online" || machine.presence === "offline";
+}
+
 // Le ton de chaque état : seule une machine attendue qui manque est en défaut.
 const presenceTones = { online: "ok", offline: "danger", unexpected: "neutral", archived: "neutral" } as const;
 

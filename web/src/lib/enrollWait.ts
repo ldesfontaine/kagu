@@ -1,4 +1,5 @@
 import type { Arrival, Machine } from "../api/machines";
+import { hasActiveAgent } from "./machines";
 import type { Step } from "./steps";
 
 // Ce que l'assistant attend de l'agent : une machine neuve qui apparaît sous
@@ -15,10 +16,6 @@ export type EnrollProgress =
   | { state: "waiting"; steps: Step[] }
   | { state: "expired"; steps: Step[] }
   | { state: "connected"; machine: Machine; steps: Step[] };
-
-function hasActiveAgent(machine: Machine): boolean {
-  return machine.agent !== null && machine.agent.revoked_at === null;
-}
 
 function hasArrived(target: EnrollTarget, machine: Machine): boolean {
   if (!hasActiveAgent(machine)) {

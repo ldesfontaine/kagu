@@ -68,21 +68,21 @@ test("heldRights : ce que l'agent a rapporté, sinon ce que son jeton demandait"
 test("unfitFor : une machine convient, ou dit pourquoi pas et où aller, selon le verdict du serveur", () => {
   const ok: RightFit = { state: "ok", reason: "" };
   const missing: RightFit = { state: "missing", reason: "" };
-  const fit = { id: "m1", agent: agentWith([], [{ name: "observe" }, { name: "backup.receive" }], { "backup.receive": ok, "docker.deploy": missing }) };
+  const fit = { id: "m1", presence: "online" as const, agent: agentWith([], [{ name: "observe" }, { name: "backup.receive" }], { "backup.receive": ok, "docker.deploy": missing }) };
   expect(unfitFor(t, fit, "backup.receive")).toBeNull();
 
   const noRight = unfitFor(t, fit, "docker.deploy");
   expect(noRight?.reason).toBe("machine.fit_right_missing|machine.capability_docker_deploy");
   expect(noRight?.link).toEqual({ to: "/machines/m1/agent?droit=docker.deploy", label: "machine.grant_right" });
 
-  const noAgent = unfitFor(t, { id: "m2", agent: null }, "backup.receive");
+  const noAgent = unfitFor(t, { id: "m2", presence: "unexpected", agent: null }, "backup.receive");
   expect(noAgent?.reason).toBe("machine.fit_no_agent");
   expect(noAgent?.link.to).toBe("/machines/m2/reenroller");
 
-  const revoked = unfitFor(t, { id: "m3", agent: { ...agentWith([], [{ name: "backup.receive" }], { "backup.receive": missing }), revoked_at: "2026-11-01T10:00:00Z" } }, "backup.receive");
+  const revoked = unfitFor(t, { id: "m3", presence: "archived", agent: { ...agentWith([], [{ name: "backup.receive" }], { "backup.receive": missing }), revoked_at: "2026-11-01T10:00:00Z" } }, "backup.receive");
   expect(revoked?.reason).toBe("machine.fit_no_agent");
 
-  const unavailable = unfitFor(t, { id: "m4", agent: agentWith([], [{ name: "docker.deploy" }], { "docker.deploy": { state: "unavailable", reason: "docker_denied" } }) }, "docker.deploy");
+  const unavailable = unfitFor(t, { id: "m4", presence: "online", agent: agentWith([], [{ name: "docker.deploy" }], { "docker.deploy": { state: "unavailable", reason: "docker_denied" } }) }, "docker.deploy");
   expect(unavailable?.reason).toBe("machine.capability_unavailable_docker_denied");
   expect(unavailable?.link.to).toBe("/machines/m4");
 });
@@ -90,11 +90,11 @@ test("unfitFor : une machine convient, ou dit pourquoi pas et où aller, selon l
 test("unfitFor ne prend pas les droits demandés pour acquis (X-24) : seul le verdict du serveur compte", () => {
   // Un agent muet dont le jeton demandait le droit : le serveur dit « inconnu »,
   // l'écran le dit aussi, pas « permis ».
-  const silent = unfitFor(t, { id: "m5", agent: agentWith(["docker.deploy"], null, { "docker.deploy": { state: "unknown", reason: "" } }) }, "docker.deploy");
+  const silent = unfitFor(t, { id: "m5", presence: "online", agent: agentWith(["docker.deploy"], null, { "docker.deploy": { state: "unknown", reason: "" } }) }, "docker.deploy");
   expect(silent?.reason).toBe("machine.fit_right_unknown");
   expect(silent?.link.to).toBe("/machines/m5");
   // Un droit demandé, mais que le serveur dit manquant : il manque.
-  const requestedOnly = { id: "m6", agent: agentWith(["docker.deploy"], [{ name: "observe" }], { "docker.deploy": { state: "missing", reason: "" } }) };
+  const requestedOnly = { id: "m6", presence: "online" as const, agent: agentWith(["docker.deploy"], [{ name: "observe" }], { "docker.deploy": { state: "missing", reason: "" } }) };
   expect(unfitFor(t, requestedOnly, "docker.deploy")?.reason).toBe("machine.fit_right_missing|machine.capability_docker_deploy");
 });
 

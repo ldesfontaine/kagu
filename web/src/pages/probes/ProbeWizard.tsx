@@ -115,7 +115,7 @@ type ProbeForm = ReturnType<typeof useForm<ProbeFormValues, ProbeResponse>>;
 function stepsOf(
   t: Translate,
   form: ProbeForm,
-  machines: Pick<Machine, "id" | "name" | "kind" | "agent">[],
+  machines: Pick<Machine, "id" | "name" | "kind" | "agent" | "presence">[],
   services: { id: string; name: string; title: string; machine_name: string }[],
 ): WizardStep[] {
   const { values, change } = form;

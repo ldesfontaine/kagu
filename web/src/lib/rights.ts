@@ -3,7 +3,7 @@ import type { AgentRights, Capability, Machine, RightState } from "../api/machin
 import type { Translate } from "../i18n/context";
 import { detectedProxmox } from "./proxmox";
 import type { Tone } from "./tone";
-import { alwaysGranted, capabilityLabelKey, describeUnavailable } from "./machines";
+import { alwaysGranted, capabilityLabelKey, describeUnavailable, hasActiveAgent } from "./machines";
 
 // Les droits d'un agent manquent ici ou là ; ce fichier dit comment un écran
 // le sait, et où il mène l'opérateur : la ligne grant à lancer en root sur la
@@ -85,9 +85,10 @@ export interface Unfit {
 // exercer ne convient pas non plus : la raison est celle que la fiche donne.
 // Un agent qui n'a pas encore rapporté ses droits ne convient pas tant que le
 // serveur ne sait pas : ce que son jeton demandait n'y change rien.
-export function unfitFor(t: Translate, machine: Pick<Machine, "id" | "agent">, right: string | null): Unfit | null {
+export function unfitFor(t: Translate, machine: Pick<Machine, "id" | "agent" | "presence">, right: string | null): Unfit | null {
   const agent = machine.agent;
-  if (agent === null || agent.revoked_at !== null) {
+  // `agent === null` ne sert qu'à typer : le serveur juge de l'agent actif.
+  if (!hasActiveAgent(machine) || agent === null) {
     return { reason: t("machine.fit_no_agent"), link: { to: reenrollPath(machine.id), label: t("machine.fit_enroll") } };
   }
   if (right === null) {
