@@ -113,11 +113,14 @@ func TestCheck_RefusesAFileNotListedOrDifferent(t *testing.T) {
 	}
 }
 
+// S-8 : un nom hors de la forme des binaires de version est refusé, comme
+// install.sh le refuse.
 func TestParseSums_RefusesAPathABadDigestOrADuplicate(t *testing.T) {
 	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-	good := digest + "  a\n" + digest + " *b\n"
+	amd64, arm64 := BinaryName("amd64"), BinaryName("arm64")
+	good := digest + "  " + amd64 + "\n" + digest + " *" + arm64 + "\n"
 	sums, err := ParseSums([]byte(good))
-	if err != nil || len(sums) != 2 || sums["a"] != digest || sums["b"] != digest {
+	if err != nil || len(sums) != 2 || sums[amd64] != digest || sums[arm64] != digest {
 		t.Fatalf("good sums: %v %v", sums, err)
 	}
 	if _, err := ParseSums([]byte(strings.TrimSuffix(good, "\n"))); err != nil {
@@ -125,16 +128,20 @@ func TestParseSums_RefusesAPathABadDigestOrADuplicate(t *testing.T) {
 	}
 	bad := map[string]string{
 		"empty":             "",
-		"path":              digest + "  dir/a\n",
-		"parent":            digest + "  ../a\n",
-		"backslash":         digest + "  dir\\a\n",
+		"path":              digest + "  dir/" + amd64 + "\n",
+		"parent":            digest + "  ../" + amd64 + "\n",
+		"backslash":         digest + "  dir\\" + amd64 + "\n",
+		"no binary prefix":  digest + "  a\n",
+		"empty arch":        digest + "  " + BinaryName("") + "\n",
+		"upper case arch":   digest + "  " + BinaryName("AMD64") + "\n",
+		"suffix after arch": digest + "  " + amd64 + ".sig\n",
 		"empty name":        digest + "  \n",
-		"upper case digest": strings.ToUpper(digest) + "  a\n",
-		"short digest":      digest[:63] + "  a\n",
-		"one space":         digest + " a\n",
-		"duplicate":         digest + "  a\n" + digest + "  a\n",
-		"blank line":        digest + "  a\n\n" + digest + "  b\n",
-		"final blank lines": digest + "  a\n\n",
+		"upper case digest": strings.ToUpper(digest) + "  " + amd64 + "\n",
+		"short digest":      digest[:63] + "  " + amd64 + "\n",
+		"one space":         digest + " " + amd64 + "\n",
+		"duplicate":         digest + "  " + amd64 + "\n" + digest + "  " + amd64 + "\n",
+		"blank line":        digest + "  " + amd64 + "\n\n" + digest + "  " + arm64 + "\n",
+		"final blank lines": digest + "  " + amd64 + "\n\n",
 	}
 	for name, content := range bad {
 		if _, err := ParseSums([]byte(content)); !errors.Is(err, ErrMalformed) {
@@ -186,11 +193,11 @@ func TestVerifyFile_FindsTheFileUnderItsBaseName(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	binary := filepath.Join(dir, "tool-linux-amd64")
+	binary := filepath.Join(dir, BinaryName("amd64"))
 	if err := os.WriteFile(binary, []byte("abc"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sums := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  tool-linux-amd64\n"
+	sums := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  " + BinaryName("amd64") + "\n"
 	signature, err := Sign([]byte(sums), privateKey, "timestamp:1\tfile:SHA256SUMS\tversion:v0.0.7")
 	if err != nil {
 		t.Fatal(err)

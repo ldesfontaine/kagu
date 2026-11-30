@@ -3,14 +3,23 @@ package release
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
 
 const sha256HexSize = 64
 
+// sumsFileName est la seule forme d'un nom dans SHA256SUMS : un binaire de
+// version, celle que install.sh relit (check_sums_names). Une liste fermée
+// plutôt qu'un filtre sur « / » et « .. ».
+var sumsFileName = regexp.MustCompile(`^` + regexp.QuoteMeta(brand.ReleaseBinaryPrefix) + `[a-z0-9]+$`)
+
 // ParseSums lit un fichier SHA256SUMS : une ligne par fichier, « somme en
 // 64 hexadécimaux minuscules, deux espaces (ou un espace et une étoile), nom ».
-// Le nom est un nom de fichier seul, une fois. Rend somme par nom ; tout autre
+// Le nom est celui d'un binaire de version (préfixe de la marque, puis
+// l'architecture), une fois. Rend somme par nom ; tout autre
 // écart est refusé, y compris un fichier vide.
 func ParseSums(content []byte) (map[string]string, error) {
 	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
@@ -43,8 +52,8 @@ func parseSumsLine(line string) (digest, name string, err error) {
 		return "", "", errors.New("digest and name not separated by two spaces")
 	}
 	name = line[sha256HexSize+2:]
-	if strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") {
-		return "", "", errors.New("name is not a plain file name")
+	if !sumsFileName.MatchString(name) {
+		return "", "", errors.New("name is not a release binary name")
 	}
 	return digest, name, nil
 }

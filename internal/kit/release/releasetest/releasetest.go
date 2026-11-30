@@ -65,6 +65,18 @@ func Resign(t testing.TB, dir string, private release.PrivateKey, version, floor
 	write(t, filepath.Join(dir, brand.ReleaseSignatureFile), signature)
 }
 
+// SignSums remplace les sommes d'un dossier écrit par Write et les signe de
+// nouveau : pour les tests dont les sommes elles-mêmes sont à refuser.
+func SignSums(t testing.TB, private release.PrivateKey, version, dir, sums string) {
+	t.Helper()
+	write(t, filepath.Join(dir, brand.ReleaseSumsFile), []byte(sums))
+	signature, err := release.Sign([]byte(sums), private, trustedComment(t, version, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, brand.ReleaseSignatureFile), signature)
+}
+
 // trustedComment écrit le commentaire de confiance ; une version qui ne se
 // lit pas y est écrite telle quelle, pour les tests qui la veulent refusée.
 func trustedComment(t testing.TB, version, floor string) string {
