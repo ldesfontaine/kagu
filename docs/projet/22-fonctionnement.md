@@ -5809,10 +5809,14 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   - **Poser** : `GET /api/auth/totp/proposal` tire un secret de 160 bits
     (base 32) et rend l'URI `otpauth://` et son QR code (image PNG en data
     URI, `rsc.io/qr`, la seule dépendance ajoutée) ; rien n'est gardé.
-    `POST /api/auth/totp` `{secret, code}` garde le secret, scellé, si le
-    code en est un juste ; son pas est servi : il n'ouvre pas la connexion
-    qui suit. Refus `422 auth.totp_secret_invalid` (pas 160 bits),
-    `422 auth.totp_wrong`, `409 auth.totp_active`. La première configuration
+    `POST /api/auth/totp` `{password, secret, code}` garde le secret,
+    scellé, si le mot de passe est juste puis le code juste ; son pas est
+    servi : il n'ouvre pas la connexion qui suit. Le mot de passe se juge
+    avant le code, par `Verify`, le limiteur de la connexion et les échecs du
+    compte (R-A2-16) : une session volée ne pose pas un code dont elle seule
+    aurait le secret (FIX-REVUE-TOTP). Coût : une question de plus à la pose.
+    Refus `403 auth.current_password_wrong`, `422 auth.totp_secret_invalid`
+    (pas 160 bits), `422 auth.totp_wrong`, `409 auth.totp_active`. La première configuration
     le propose en marche 3 (« Activer », « Plus tard »), Réglages › Accès
     aussi.
   - **Retirer** : `DELETE /api/auth/totp` `{password}`, jugé par `Verify`

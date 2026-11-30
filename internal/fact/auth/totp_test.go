@@ -130,7 +130,7 @@ func withTOTP(t *testing.T) (*Service, *memoryStore, State, string, *time.Time) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.EnableTOTP(context.Background(), state, proposal.Secret, codeAt(t, proposal.Secret, now)); err != nil {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, proposal.Secret, codeAt(t, proposal.Secret, now)); err != nil {
 		t.Fatal(err)
 	}
 	// Le pas suivant : le code de l'activation est servi.
@@ -174,7 +174,7 @@ func TestEnableTOTP_TheFirstCodeIsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := codeAt(t, proposal.Secret, totpNow)
-	if err := service.EnableTOTP(context.Background(), state, proposal.Secret, code); err != nil {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, proposal.Secret, code); err != nil {
 		t.Fatal(err)
 	}
 	if store.totp.Secret != proposal.Secret || store.totp.LastStep != TOTPStep(totpNow) {
@@ -260,26 +260,29 @@ func TestProposeTOTP_DrawsA160BitSecretAndItsURI(t *testing.T) {
 }
 
 // Négatifs de l'activation : un secret qui n'est pas de 160 bits, un code
-// faux, un code déjà actif, le mode SSO.
+// faux, un mot de passe faux, un code déjà actif, le mode SSO.
 func TestEnableTOTP_Refusals(t *testing.T) {
 	service, store := newTestService(t)
 	service.SetClock(func() time.Time { return totpNow })
 	state := newNativeState(t, service)
 	proposal, _ := service.ProposeTOTP(context.Background(), state)
 	weak := totpEncoding.EncodeToString([]byte("short"))
-	if err := service.EnableTOTP(context.Background(), state, weak, "123456"); !errors.Is(err, ErrTOTPSecretInvalid) {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, weak, "123456"); !errors.Is(err, ErrTOTPSecretInvalid) {
 		t.Errorf("weak secret: got %v", err)
 	}
-	if err := service.EnableTOTP(context.Background(), state, "not base 32!", "123456"); !errors.Is(err, ErrTOTPSecretInvalid) {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, "not base 32!", "123456"); !errors.Is(err, ErrTOTPSecretInvalid) {
 		t.Errorf("garbage secret: got %v", err)
 	}
-	if err := service.EnableTOTP(context.Background(), state, proposal.Secret, wrongCodeAt(t, proposal.Secret, totpNow)); !errors.Is(err, ErrTOTPWrong) {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, proposal.Secret, wrongCodeAt(t, proposal.Secret, totpNow)); !errors.Is(err, ErrTOTPWrong) {
 		t.Errorf("wrong code: got %v", err)
+	}
+	if err := service.EnableTOTP(context.Background(), state, "a wrong passphrase", proposal.Secret, codeAt(t, proposal.Secret, totpNow)); !errors.Is(err, ErrCurrentPasswordWrong) {
+		t.Errorf("wrong password, right code: got %v", err)
 	}
 	if store.totp.Active() {
 		t.Fatal("a refused activation stored a secret")
 	}
-	if err := service.EnableTOTP(context.Background(), state, proposal.Secret, codeAt(t, proposal.Secret, totpNow)); err != nil {
+	if err := service.EnableTOTP(context.Background(), state, testPassword, proposal.Secret, codeAt(t, proposal.Secret, totpNow)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ProposeTOTP(context.Background(), state); !errors.Is(err, ErrTOTPActive) {

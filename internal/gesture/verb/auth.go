@@ -13,7 +13,7 @@ func init() {
 		Level: 3, Reason: reason, Audit: audit.AuthChangePassword,
 	})
 	Default.MustRegister(Verb{
-		ID: "auth.totp.enable", Route: "POST /api/auth/totp", Params: []string{}, Body: []string{"secret", "code"},
+		ID: "auth.totp.enable", Route: "POST /api/auth/totp", Params: []string{}, Body: []string{"password", "secret", "code"},
 		Label: "api_token.verb_auth_totp_enable", Summary: "api_token.verb_auth_totp_enable_text",
 		Level: 3, Reason: reason, Audit: audit.AuthTOTPEnable,
 	})

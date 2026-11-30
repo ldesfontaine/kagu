@@ -75,7 +75,7 @@ type AuthService interface {
 	Now() time.Time
 	TOTPActive(ctx context.Context) (bool, error)
 	ProposeTOTP(ctx context.Context, state auth.State) (auth.TOTPProposal, error)
-	EnableTOTP(ctx context.Context, expected auth.State, secret, code string) error
+	EnableTOTP(ctx context.Context, expected auth.State, password, secret, code string) error
 	DisableTOTP(ctx context.Context, expected auth.State, password string) error
 	ResetTOTP(ctx context.Context) error
 	Unlock(ctx context.Context) error

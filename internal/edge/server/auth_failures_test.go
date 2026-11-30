@@ -46,7 +46,7 @@ func withTOTPServer(t *testing.T) (*testServer, *http.Cookie, string, *time.Time
 	session := signedInCookie(t, server.Server)
 	var proposal totpProposal
 	decodeAPI(t, readWith(server.Server, "/api/auth/totp/proposal", session, "192.0.2.1:1234"), &proposal)
-	enable := writeWith(server.Server, http.MethodPost, "/api/auth/totp", `{"secret":"`+proposal.Secret+`","code":"`+authtest.TOTPCode(t, proposal.Secret, now)+`"}`, session)
+	enable := writeWith(server.Server, http.MethodPost, "/api/auth/totp", enableBody(testPassword, proposal.Secret, authtest.TOTPCode(t, proposal.Secret, now)), session)
 	if enable.Code != http.StatusNoContent {
 		t.Fatalf("enable: %d %s", enable.Code, enable.Body.String())
 	}

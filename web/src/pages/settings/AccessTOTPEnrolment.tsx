@@ -11,15 +11,17 @@ import { useServerTime } from "../../hooks/useServerTime";
 import { useT } from "../../i18n/context";
 
 // Poser le code à six chiffres : le carré à scanner et sa clé copiable, puis
-// un premier code de l'application, que le serveur juge avant de garder le
-// secret. Le secret est tiré une fois, à l'ouverture : une relecture en
-// tirerait un autre, et le carré déjà scanné ne vaudrait plus. Sert à la
-// première configuration (marche 3, avec « Plus tard ») et aux réglages.
+// le mot de passe et un premier code de l'application, que le serveur juge
+// avant de garder le secret. Le secret est tiré une fois, à l'ouverture : une
+// relecture en tirerait un autre, et le carré déjà scanné ne vaudrait plus.
+// Sert à la première configuration (marche 3, avec « Plus tard ») et aux
+// réglages.
 export function AccessTOTPEnrolment({ onEnabled, onLater }: { onEnabled: () => void; onLater?: () => void }) {
   const t = useT();
   const action = useAction();
   const [proposal, setProposal] = useState<TOTPProposal | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
+  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const serverTime = useServerTime();
 
@@ -29,7 +31,7 @@ export function AccessTOTPEnrolment({ onEnabled, onLater }: { onEnabled: () => v
 
   const enable = () => {
     if (proposal !== null) {
-      action.run(() => enableTOTP(proposal.secret, code), { onDone: onEnabled });
+      action.run(() => enableTOTP(password, proposal.secret, code), { onDone: onEnabled });
     }
   };
 
@@ -51,6 +53,9 @@ export function AccessTOTPEnrolment({ onEnabled, onLater }: { onEnabled: () => v
           </Field>
         </>
       )}
+      <Field label={t("auth.password_label")} htmlFor="totp-password">
+        <Input id="totp-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
+      </Field>
       <Field label={t("auth.totp_code_label")} htmlFor="totp-code" help={serverTime}>
         <Input id="totp-code" type="text" mono value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" maxLength={6} autoComplete="one-time-code" required />
       </Field>
