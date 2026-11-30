@@ -75,12 +75,12 @@ func TestAddressVerdict_IsRedoneAfterEachDeploy(t *testing.T) {
 	other := mustCreate(t, b, containerDefinition(remoteID, "whoami", "whoami"))
 	storetest.InsertAddress(t, b.db, other.ID, "who.example.org")
 
-	b.directory.ServiceDeployed(context.Background(), service.ID)
+	b.directory.ServiceDeployed(service.ID)
 
 	if judge.count() != 1 || judge.hosts[0] != "cloud.example.org" {
 		t.Errorf("adresses jugées %v, seule celle du service déployé attendue", judge.hosts)
 	}
-	b.directory.ServiceDeployed(context.Background(), "svc_inconnu")
+	b.directory.ServiceDeployed("svc_inconnu")
 	if judge.count() != 1 {
 		t.Errorf("un service inconnu a été jugé : %v", judge.hosts)
 	}
@@ -133,5 +133,36 @@ func TestCheckAddresses_GivesTheJudgeTheAddressOfTheMachine(t *testing.T) {
 
 	if len(judge.machines) != 1 || len(judge.machines[0]) != 1 || judge.machines[0][0] != machineAddress {
 		t.Errorf("adresses de la machine %v", judge.machines)
+	}
+}
+
+// Le verdict d'après un déploiement porte le contexte de serve : à l'arrêt, un
+// contexte annulé n'écrit aucun verdict (échec fermé).
+func TestAddressVerdict_AfterADeployStopsWhenServeStops(t *testing.T) {
+	b, judge, service, _ := benchWithAddress(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.directory.RunBackgroundWith(ctx)
+
+	b.directory.ServiceDeployed(service.ID)
+
+	if judge.count() != 0 {
+		t.Errorf("%d verdict(s) écrit(s) après l'arrêt de serve", judge.count())
+	}
+	read, err := b.db.ListAddresses(context.Background(), service.ID)
+	if err != nil || len(read) != 1 || read[0].Verdict != nil {
+		t.Errorf("relevé gardé après l'arrêt : %+v %v", read, err)
+	}
+}
+
+// Sans lanceur (un binaire qui ne fait pas tourner les boucles), un déploiement
+// réussi ne juge rien.
+func TestAddressVerdict_WithoutASpawnerNothingFollowsADeploy(t *testing.T) {
+	b, judge, service, _ := benchWithAddress(t)
+
+	b.directory.ServiceDeployed(service.ID)
+
+	if judge.count() != 0 {
+		t.Errorf("%d verdict(s) sans lanceur", judge.count())
 	}
 }

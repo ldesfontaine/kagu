@@ -305,8 +305,8 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 	}
 	definition = directory.ServiceDefinition{
 		MachineID: machineID, Name: entry.Name, Title: entry.Title, Nature: entry.Nature, Category: entry.Category, Origin: entry.Origin,
-		ComposeProject: entry.ComposeProject, PublicURL: entry.PublicURL,
-		Provides: slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
+		ComposeProject: entry.ComposeProject,
+		Provides:       slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
 	}
 	return definition.Complete(), ok
 }

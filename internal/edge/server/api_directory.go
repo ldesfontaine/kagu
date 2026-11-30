@@ -347,7 +347,6 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 		Category:       directory.Category(request.Category),
 		Origin:         directory.Origin(request.Origin),
 		ComposeProject: request.ComposeProject,
-		PublicURL:      request.PublicURL,
 		Provides:       provides,
 		Units:          units,
 		EnvironmentID:  request.EnvironmentID,

@@ -243,7 +243,7 @@ func TestRecord_ALateReportOfAnotherKindOrReasonOpensNothing(t *testing.T) {
 
 type fakeDeployed struct{ services []string }
 
-func (f *fakeDeployed) ServiceDeployed(_ context.Context, serviceID string) {
+func (f *fakeDeployed) ServiceDeployed(serviceID string) {
 	f.services = append(f.services, serviceID)
 }
 

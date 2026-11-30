@@ -40,13 +40,13 @@ type Address struct {
 // AddressOfURL lit l'hôte et le chemin d'une public_url : l'hôte en minuscules
 // sans son port (le port d'une URL n'est pas le port interne du service), le
 // chemin tel quel, « / » s'il manque ; ni requête ni fragment. ok est faux
-// pour ce que validatePublicURL refuse.
+// pour une adresse qui n'est pas http ou https, sans hôte, ou trop longue.
 func AddressOfURL(publicURL string) (host, path string, ok bool) {
-	if validatePublicURL(publicURL) != nil || publicURL == "" {
+	if publicURL == "" || len(publicURL) > MaxPublicURLLength {
 		return "", "", false
 	}
 	parsed, err := url.Parse(publicURL)
-	if err != nil {
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return "", "", false
 	}
 	path = parsed.EscapedPath()

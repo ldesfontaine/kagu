@@ -50,7 +50,7 @@ func (s *Service) Record(ctx context.Context, machineID string, report agentwire
 		// de réponse, ses adresses se vérifient.
 		if run.State == StateSucceeded && run.ServiceID != "" && s.deployed != nil &&
 			(run.Kind == agentwire.KindDockerDeploy || run.Kind == agentwire.KindDockerUpdate) {
-			s.deployed.ServiceDeployed(ctx, run.ServiceID)
+			s.deployed.ServiceDeployed(run.ServiceID)
 		}
 		// Un retour arrière manuel confirmé referme l'alerte de la machine.
 		if run.Kind == agentwire.KindAgentRollback && run.State == StateSucceeded && s.alerter != nil {

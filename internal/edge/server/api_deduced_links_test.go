@@ -25,9 +25,9 @@ func (ts *testServer) seedPublicServices(t *testing.T) (proxy, blog, internal st
 		}
 		return created.ID
 	}
-	app := func(name, publicURL string) directory.ServiceDefinition {
+	app := func(name string) directory.ServiceDefinition {
 		return directory.ServiceDefinition{
-			MachineID: remoteID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer, PublicURL: publicURL,
+			MachineID: remoteID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer,
 			Units: []directory.UnitDefinition{{Name: name, ContainerName: name, Image: "ghost"}},
 		}
 	}
@@ -36,10 +36,10 @@ func (ts *testServer) seedPublicServices(t *testing.T) (proxy, blog, internal st
 		Provides: []directory.Capability{directory.CapabilityProxy},
 		Units:    []directory.UnitDefinition{{Name: "caddy", SystemdUnit: "caddy.service", Ports: []string{"443"}}},
 	})
-	blog = declare(app("blog", "https://blog.example.test"))
+	blog = declare(app("blog"))
 	// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
 	storetest.SetLegacyPublicURL(t, ts.state, blog, "https://blog.example.test")
-	internal = declare(app("wiki", ""))
+	internal = declare(app("wiki"))
 	return proxy, blog, internal
 }
 
@@ -151,7 +151,7 @@ func TestAPI_DeducedLinks_ADismissedRouteNeverComesBackBySurprise(t *testing.T) 
 	// L'adresse change, le service est modifié : la paire est la même, le refus tient.
 	ctx := context.Background()
 	if _, err := server.directory.UpdateService(ctx, blog, directory.ServiceDefinition{
-		MachineID: remoteID, Name: "blog", Nature: directory.NatureApplication, Origin: directory.OriginContainer, PublicURL: "https://blog.autre.example.test",
+		MachineID: remoteID, Name: "blog", Nature: directory.NatureApplication, Origin: directory.OriginContainer,
 		Units: []directory.UnitDefinition{{Name: "blog", ContainerName: "blog", Image: "ghost"}},
 	}); err != nil {
 		t.Fatal(err)
@@ -217,8 +217,7 @@ func TestAPI_DeducedLinks_SeededSecretInThePublicURL_NeverInAnyOutput(t *testing
 	}
 	blog, err := server.directory.CreateService(ctx, directory.ServiceDefinition{
 		MachineID: remoteID, Name: "blog", Nature: directory.NatureApplication, Origin: directory.OriginContainer,
-		PublicURL: "https://admin:" + secret + "@blog.example.test/?token=" + secret,
-		Units:     []directory.UnitDefinition{{Name: "blog", ContainerName: "blog", Image: "ghost"}},
+		Units: []directory.UnitDefinition{{Name: "blog", ContainerName: "blog", Image: "ghost"}},
 	})
 	if err != nil {
 		t.Fatal(err)

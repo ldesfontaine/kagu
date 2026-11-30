@@ -67,15 +67,29 @@ func (d *Directory) machineAddresses(ctx context.Context, machineID string) ([]s
 	return []string{address}, nil
 }
 
+// SetSpawner donne à l'annuaire qui lance le verdict d'après un déploiement :
+// serve le fait tourner comme une de ses boucles, avec son contexte, qu'il
+// attend avant de fermer la base. Sans lui, un déploiement réussi ne relance
+// rien.
+func (d *Directory) SetSpawner(spawn func(work func(ctx context.Context))) {
+	d.spawn = spawn
+}
+
 // ServiceDeployed refait le verdict des adresses d'un service dont le
 // déploiement vient de réussir, sans retenir l'appelant : le rapport de
-// l'agent n'attend pas le réseau.
-func (d *Directory) ServiceDeployed(ctx context.Context, serviceID string) {
-	detached := context.WithoutCancel(ctx)
-	d.spawn(func() {
-		detached, cancel := context.WithTimeout(detached, addressCheckTimeout)
+// l'agent n'attend pas le réseau. Le travail porte le contexte de serve : à
+// l'arrêt il s'interrompt et n'écrit rien.
+func (d *Directory) ServiceDeployed(serviceID string) {
+	if d.spawn == nil {
+		return
+	}
+	d.spawn(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, addressCheckTimeout)
 		defer cancel()
-		if _, err := d.CheckAddresses(detached, serviceID); err != nil && !errors.Is(err, ErrNotFound) {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := d.CheckAddresses(ctx, serviceID); err != nil && !errors.Is(err, ErrNotFound) {
 			d.logger.Warn("check addresses after deploy", "service_id", serviceID, "error", err)
 		}
 	})

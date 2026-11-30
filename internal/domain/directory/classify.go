@@ -36,7 +36,6 @@ func Classify(before, after ServiceDefinition) (safe, redefines []Field) {
 	sorted.redefine("category", string(before.Category), string(after.Category))
 	sorted.redefine("origin", string(before.Origin), string(after.Origin))
 	sorted.redefine("compose_project", before.ComposeProject, after.ComposeProject)
-	sorted.redefine("public_url", before.PublicURL, after.PublicURL)
 	sorted.redefine("provides", providedNames(before.Provides), providedNames(after.Provides))
 	sorted.redefine("environment_id", before.EnvironmentID, after.EnvironmentID)
 	sorted.units(before.Units, after.Units)

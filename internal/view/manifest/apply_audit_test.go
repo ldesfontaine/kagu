@@ -49,7 +49,7 @@ func TestR_A4_21_AConfirmedApplyWritesOneManifestApplyLine(t *testing.T) {
 	}
 	want := audit.Details{
 		"file_hash": plan.FileHash, "plan_hash": plan.Hash, "prune": "false",
-		"created": "4", "updated": "0", "deleted": "0", "warnings": "4",
+		"created": "4", "updated": "0", "deleted": "0", "warnings": "3",
 	}
 	if !reflect.DeepEqual(event.Details, want) {
 		t.Fatalf("details %v, want %v", event.Details, want)

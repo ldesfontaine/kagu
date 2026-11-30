@@ -3,7 +3,6 @@ package manifest
 import (
 	"cmp"
 	"net"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -23,9 +22,6 @@ const (
 	// KeyWarnNewRegistry : un dépôt d'image qu'aucun service de l'annuaire
 	// n'utilise aujourd'hui.
 	KeyWarnNewRegistry = "manifest.warn_new_registry"
-	// KeyWarnAddress : une adresse sur le nom de l'interface, ou sur le nom
-	// d'un autre service (R-ADR-8).
-	KeyWarnAddress = "manifest.warn_address"
 	// KeyWarnProbePrivate : une sonde vers le réseau local ou la boucle
 	// locale.
 	KeyWarnProbePrivate = "manifest.warn_probe_private"
@@ -35,7 +31,7 @@ const (
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnAddress, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnProbePrivate, KeyWarnSocle}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -53,7 +49,6 @@ type Warning struct {
 func (b *builder) warnings(steps []step) []Warning {
 	found := []Warning{}
 	found = append(found, b.newRegistryWarnings(steps)...)
-	found = append(found, b.addressWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
 	slices.SortStableFunc(found, func(a, c Warning) int {
@@ -109,73 +104,6 @@ func (b *builder) newRegistryWarnings(steps []step) []Warning {
 		}
 	}
 	return found
-}
-
-// addressHost rend le nom d'une adresse, en minuscules ; vide si elle n'en a pas.
-func addressHost(address string) string {
-	parsed, err := url.Parse(address)
-	if err != nil {
-		return ""
-	}
-	return strings.ToLower(parsed.Hostname())
-}
-
-// addressWarnings signale une adresse posée ou changée sur le nom de
-// l'interface, ou sur le nom d'un autre service de l'état visé : tout un nom
-// appartient à un seul service, quel que soit le chemin (R-ADR-8).
-func (b *builder) addressWarnings(steps []step) []Warning {
-	holders := b.addressHolders(steps)
-	interfaceHost := addressHost(b.current.InterfaceURL)
-	var found []Warning
-	for _, next := range writtenServices(steps) {
-		host := addressHost(next.service.Wanted.PublicURL)
-		if host == "" || host == addressHost(next.service.Before.PublicURL) {
-			continue
-		}
-		id := serviceIDOf(next)
-		taken := slices.ContainsFunc(holders[host], func(other string) bool { return other != id })
-		if host == interfaceHost || taken {
-			found = append(found, warningOn(next.change, KeyWarnAddress, host))
-		}
-	}
-	return found
-}
-
-// addressHolders rend, par nom, les services de l'état visé qui y posent
-// une adresse : ceux de la base, que le plan remplace pour ce qu'il écrit et
-// retire pour ce qu'il supprime, et ceux qu'il crée.
-func (b *builder) addressHolders(steps []step) map[string][]string {
-	wanted := map[string]string{}
-	for _, next := range steps {
-		if next.change.Kind == KindService {
-			wanted[serviceIDOf(next)] = next.service.Wanted.PublicURL
-		}
-	}
-	holders := map[string][]string{}
-	for _, service := range b.current.Services {
-		address, written := wanted[service.ID]
-		if !written {
-			address = service.PublicURL
-		}
-		host := addressHost(address)
-		holders[host] = append(holders[host], service.ID)
-	}
-	for _, next := range writtenServices(steps) {
-		if next.change.Action == ActionCreate {
-			host := addressHost(next.service.Wanted.PublicURL)
-			holders[host] = append(holders[host], next.service.Pending)
-		}
-	}
-	return holders
-}
-
-// serviceIDOf est l'identifiant d'un service du plan : réel, ou en attente
-// pour une création.
-func serviceIDOf(next step) string {
-	if next.change.Action == ActionCreate {
-		return next.service.Pending
-	}
-	return next.change.ID
 }
 
 // probePrivateWarnings signale une sonde créée, ou dont la cible change, vers

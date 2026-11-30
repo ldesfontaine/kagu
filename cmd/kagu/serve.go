@@ -169,14 +169,16 @@ func runServe(args []string) error {
 
 	logInterfaceAccess(ctx, logger, parts.operator, cfg.Listen)
 	warnIfForwardUnproven(ctx, logger, parts.operator, cfg.TrustedPrefixes(), forwardSecret != "")
-	// Dix-neuf boucles de fond : les échéances, le rollup et la purge des
+	// Vingt travaux de fond : les échéances, le rollup et la purge des
 	// mesures, la purge des conteneurs, le rollup et la purge des sondes, la
 	// purge des constats d'images, la page de statut, les machines perdues,
 	// le moteur des alertes, l'horloge de la machine, le notifieur, la purge des jetons d'API, l'échéance des demandes de verbe, la fin
 	// de support, l'expiration et la purge des ordres, la sauvegarde de la
-	// base, la nuit de restic, le relevé des hôtes Proxmox, le relevé des pare-feu, le verdict des adresses. Elles finissent avant
-	// que la base ne se ferme.
+	// base, la nuit de restic, le relevé des hôtes Proxmox, le relevé des pare-feu, le verdict des adresses, et le verdict d'après un
+	// déploiement, lancé par chaque rapport réussi. Ils finissent avant que la base
+	// ne se ferme.
 	var loops sync.WaitGroup
+	parts.declared.SetSpawner(func(work func(ctx context.Context)) { runLoop(&loops, func() { work(ctx) }) })
 	runLoop(&loops, func() { parts.heartbeats.Watch(ctx) })
 	runLoop(&loops, func() { parts.resources.Watch(ctx) })
 	runLoop(&loops, func() { parts.containers.Watch(ctx) })

@@ -76,7 +76,6 @@ func composeDefinition(machineID string) directory.ServiceDefinition {
 		Nature:         directory.NatureApplication,
 		Origin:         directory.OriginCompose,
 		ComposeProject: "nextcloud",
-		PublicURL:      "https://cloud.exemple.fr",
 		Units: []directory.UnitDefinition{
 			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80"}},
 			{Name: "db", Image: "postgres", Version: "16.4"},

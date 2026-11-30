@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
@@ -79,7 +80,6 @@ func TestR_C1_11_SixSignalsComeFirstBeforeTheDiff(t *testing.T) {
 	}
 	want := []string{
 		"manifest.warn_new_registry service/app-1/shop registry.example.net/shop/app",
-		"manifest.warn_address service/app-1/shop kagu.exemple.fr",
 		"manifest.warn_probe_private probe/docker-api 127.0.0.1:2375",
 		"manifest.warn_socle service/socle/production/sso socle",
 	}
@@ -149,19 +149,6 @@ func TestR_C1_11_NewRegistryIsJudgedAgainstTheDirectoryNotTheFile(t *testing.T) 
 	}
 }
 
-// Une adresse posée sur le nom d'un autre service se signale ; le service
-// qui change le chemin de la sienne, non.
-func TestR_C1_11_AddressOnAnotherServiceNameIsSignalled(t *testing.T) {
-	b, exported := seeded(t)
-	text := replaceOnce(t, exported, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.org/v2\n")
-	text = replaceOnce(t, text, "    name: legacy\n", "    name: legacy\n    public_url: https://WIKI.example.org/legacy\n")
-	plan := b.plan(t, text, false)
-	want := []string{"manifest.warn_address service/kagu/legacy wiki.example.org"}
-	if got := warningLines(plan); !reflect.DeepEqual(got, want) {
-		t.Fatalf("warnings: %v, want %v", got, want)
-	}
-}
-
 // Le réseau local se juge par egress.Private, comme à la composition ; une
 // cible publique ne crie pas, ni une sonde dont la cible ne change pas.
 func TestR_C1_11_ProbeToALocalAddressIsSignalled(t *testing.T) {
@@ -218,10 +205,18 @@ func TestR_C1_11_SignalsAreInThePlanHash(t *testing.T) {
 	b, exported := seeded(t)
 	text := withSignals(t, exported)
 	before := b.plan(t, text, false)
-	b.manifest.SetInterfaceURL(interfaceURL)
+	// Un service de l'annuaire que le fichier ne cite pas prend le dépôt de « shop » :
+	// il n'est plus nouveau, son signal tombe, la liste des changements ne bouge pas.
+	known := directory.ServiceDefinition{
+		MachineID: remoteID, Name: "known", Nature: directory.NatureApplication, Origin: directory.OriginContainer,
+		Units: []directory.UnitDefinition{{Name: "known", ContainerName: "known", Image: "registry.example.net/shop/app", Version: "1.0"}},
+	}
+	if _, err := b.directory.CreateService(context.Background(), known); err != nil {
+		t.Fatal(err)
+	}
 	after := b.plan(t, text, false)
-	if !reflect.DeepEqual(before.Changes, after.Changes) || len(after.Warnings) != len(before.Warnings)+1 {
-		t.Fatalf("the interface URL must add one signal and no change: %v → %v", warningLines(before), warningLines(after))
+	if !reflect.DeepEqual(before.Changes, after.Changes) || len(after.Warnings) != len(before.Warnings)-1 {
+		t.Fatalf("a known registry must drop one signal and no change: %v → %v", warningLines(before), warningLines(after))
 	}
 	if before.Hash == after.Hash {
 		t.Fatal("a new signal kept the plan hash")
@@ -245,7 +240,7 @@ func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(found.Warnings, plan.Warnings) || len(found.Warnings) != 4 {
+	if !reflect.DeepEqual(found.Warnings, plan.Warnings) || len(found.Warnings) != 3 {
 		t.Fatalf("kept warnings %+v, want %+v", found.Warnings, plan.Warnings)
 	}
 }
@@ -256,7 +251,6 @@ func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 	born := map[string][]string{
 		manifest.KeyWarnNewRegistry:  {"unit.image"},
-		manifest.KeyWarnAddress:      {"service.public_url"},
 		manifest.KeyWarnProbePrivate: {"probe.target"},
 		manifest.KeyWarnSocle:        {"project.name"},
 	}
@@ -265,6 +259,9 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		"manifest.warn_command": {"unit.command", "unit.entrypoint", "unit.pre_deploy", "unit.first_start", "unit.health"},
 		// D4.
 		"manifest.warn_file_secret": {"unit.files"},
+		// D5 : l'adresse que le fichier portera (ARB-33) ; une public_url y est lue,
+		// jamais appliquée, et ne se signale pas.
+		"manifest.warn_address": {"service.addresses"},
 	}
 	keys := make([]string, 0, len(born))
 	for key := range born {

@@ -130,7 +130,7 @@ func (s *Service) SetServiceUpdates(updates ServiceUpdates) {
 // Deployed est ce que le composant dit à celui qui doit relire un service
 // après son déploiement : ses adresses se vérifient alors (D5 §5).
 type Deployed interface {
-	ServiceDeployed(ctx context.Context, serviceID string)
+	ServiceDeployed(serviceID string)
 }
 
 // SetDeployed branche la suite d'un déploiement réussi ; sans lui, rien ne

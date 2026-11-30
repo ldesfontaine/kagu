@@ -43,7 +43,7 @@ func (ts *testServer) seedDirectory(t *testing.T) (serviceID string) {
 		t.Fatal(err)
 	}
 	// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
-	storetest.SetLegacyPublicURL(t, ts.state, created.ID, cloud.PublicURL)
+	storetest.SetLegacyPublicURL(t, ts.state, created.ID, "https://cloud.exemple.fr")
 	proxy := directory.ServiceDefinition{
 		MachineID: machine.LocalID, Name: "caddy", Nature: directory.NatureInfra, Origin: directory.OriginBinary,
 		Provides: []directory.Capability{directory.CapabilityTLS, directory.CapabilityProxy},

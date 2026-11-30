@@ -18,7 +18,6 @@ func composeDefinition() ServiceDefinition {
 		Nature:         NatureApplication,
 		Origin:         OriginCompose,
 		ComposeProject: "nextcloud",
-		PublicURL:      "https://cloud.exemple.fr/",
 		Units: []UnitDefinition{
 			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80/tcp"}},
 			{Name: "db", Image: "ghcr.io/exemple/postgres", Version: "16.4"},
@@ -77,13 +76,6 @@ func TestValidate_RefusesEachRuleWithItsError(t *testing.T) {
 		{"Compose sans projet", func(d ServiceDefinition) ServiceDefinition { d.ComposeProject = ""; return d }, composeDefinition, ErrComposeProjectInvalid},
 		{"projet Compose illisible", func(d ServiceDefinition) ServiceDefinition { d.ComposeProject = "Mon Projet"; return d }, composeDefinition, ErrComposeProjectInvalid},
 		{"projet Compose sur un conteneur", func(d ServiceDefinition) ServiceDefinition { d.ComposeProject = "x"; return d }, containerDefinition, ErrComposeProjectInvalid},
-		{"adresse sans protocole", func(d ServiceDefinition) ServiceDefinition { d.PublicURL = "cloud.exemple.fr"; return d }, composeDefinition, ErrPublicURLInvalid},
-		{"adresse ftp", func(d ServiceDefinition) ServiceDefinition { d.PublicURL = "ftp://cloud.exemple.fr"; return d }, composeDefinition, ErrPublicURLInvalid},
-		{"adresse sans hôte", func(d ServiceDefinition) ServiceDefinition { d.PublicURL = "https://"; return d }, composeDefinition, ErrPublicURLInvalid},
-		{"adresse trop longue", func(d ServiceDefinition) ServiceDefinition {
-			d.PublicURL = "https://exemple.fr/" + strings.Repeat("a", 2048)
-			return d
-		}, composeDefinition, ErrPublicURLInvalid},
 		{"fourniture inconnue", func(d ServiceDefinition) ServiceDefinition { d.Provides = []Capability{"dns"}; return d }, binaryDefinition, ErrProvidesInvalid},
 		{"fourniture sur une application", func(d ServiceDefinition) ServiceDefinition { d.Provides = []Capability{CapabilitySSO}; return d }, composeDefinition, ErrProvidesNeedInfra},
 		{"sans unité", func(d ServiceDefinition) ServiceDefinition { d.Units = nil; return d }, composeDefinition, ErrUnitsInvalid},
@@ -190,13 +182,13 @@ func TestComplete_DerivesUnitKindFromOrigin(t *testing.T) {
 
 func TestComplete_TrimsAndDropsDuplicates(t *testing.T) {
 	completed := ServiceDefinition{
-		MachineID: " m ", Name: " nextcloud ", Title: " Mon cloud ", ComposeProject: " p ", PublicURL: " https://a.fr ",
+		MachineID: " m ", Name: " nextcloud ", Title: " Mon cloud ", ComposeProject: " p ",
 		Provides:      []Capability{CapabilityProxy, CapabilityProxy, " tls "},
 		EnvironmentID: " env_1 ",
 		Units:         []UnitDefinition{{Name: " app ", Image: " nextcloud ", Version: " 29 ", Ports: []string{" 80 "}}},
 	}.Complete()
 	if completed.MachineID != "m" || completed.Name != "nextcloud" || completed.Title != "Mon cloud" ||
-		completed.ComposeProject != "p" || completed.PublicURL != "https://a.fr" {
+		completed.ComposeProject != "p" {
 		t.Fatalf("espaces non retirés: %+v", completed)
 	}
 	if !slices.Equal(completed.Provides, []Capability{CapabilityProxy, CapabilityTLS}) {

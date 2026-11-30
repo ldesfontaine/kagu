@@ -4394,7 +4394,7 @@ le déclenche, calculée par `BuildPlan` sur l'état qu'il a lu
 | Signal | Quand | Valeur |
 | --- | --- | --- |
 | `manifest.warn_new_registry` | Une unité créée ou modifiée tire d'un dépôt qu'aucun service de la base n'utilise, registre compris (`registry.Parse`, nom de `Familiar`) : jugé contre l'annuaire, jamais contre le fichier | Le dépôt |
-| `manifest.warn_address` | Une adresse posée ou changée sur le nom de l'interface (`public_url` de la configuration) ou sur le nom d'un autre service de l'état visé, quel que soit le chemin (R-ADR-8) | Le nom |
+| `manifest.warn_address` | **À venir**, avec le champ `addresses` du fichier (ARB-33) : une adresse sur le nom de l'interface ou d'un autre service (R-ADR-8). Une `public_url` dans un fichier est lue et n'est pas appliquée (D5) : le plan ne la montre pas et ne la signale pas | Le nom |
 | `manifest.warn_probe_private` | Une sonde créée, ou dont la cible change, vers le réseau local ou la boucle locale : `egress.Private` sur une adresse littérale, et `localhost` ; un autre nom n'est pas résolu au plan | `hôte:port`, jamais d'identifiant |
 | `manifest.warn_socle` | Un service du projet « socle » créé, modifié, supprimé, ou qui y entre ou en sort ; le socle se lit au nom du projet en base et à la place que le fichier donne | `socle` |
 
@@ -5089,14 +5089,14 @@ une machine** : le verdict est une lecture.
 (hôte en minuscules sans son port, chemin repris, `/` s'il manque). Un hôte et un
 chemin n'ont qu'un service : la plus ancienne déclaration prend l'adresse,
 l'autre garde sa `public_url` et paraît « à traiter » (`address_unmigrated`).
-**`public_url` n'est plus écrite** : à la création, le champ reçu est ignoré
-(le service naît sans) ; à l'édition, la valeur d'avant la 065 reste, quoi que dise
-le corps. Ignoré plutôt que refusé : le formulaire d'avant, un fichier d'export
-qui la porte encore et une proposition restent acceptés, sans casser un aller-retour
-export → application. Une valeur mal formée est encore refusée
-(`directory.public_url_invalid`). Elle reste **lue** (fiche, export,
-`validatePublicURL`, `AddressOfURL`). Un manifeste qui la change : le plan
-l'annonce, l'application ne l'écrit pas.
+**`public_url` n'est plus écrite** : elle n'est plus un champ de la définition d'un
+service (`ServiceDefinition`), donc ni le plan du manifeste, ni son diff, ni ses
+signaux ne la portent. À la création le service naît sans ; à l'édition, la valeur
+d'avant la 065 reste. Elle reste **lue** : fiche, export (qui l'écrit encore),
+déduction des routes, genre `address_unmigrated`. Un fichier ou une requête qui en
+porte une est lu et ne l'applique pas : le fichier converge (« inchangé » à la
+relance) ; l'API garde le champ dans son corps et l'ignore. Refuser ou signaler
+cette valeur reçue est une décision à part (Lucas, ticket « `public_url` reçue »).
 
 **Le verdict**, trois lignes (R-ADR-4), chacune avec son ton (`ok`, `warn`,
 `danger`, `idle` : pas essayée) et, quand elle n'est pas bonne, la phrase de ce
@@ -5125,7 +5125,9 @@ front écrit) :
   forme marquée `{"untrusted": true, "source": "probe_response", …}` naît avec
   T11-02 (ARB-28).
 - **Quand** : après chaque déploiement ou montée réussis (`action.Record` dit
-  `ServiceDeployed` à l'annuaire, qui juge en arrière-plan), toutes les 30 minutes
+  `ServiceDeployed` à l'annuaire, qui juge comme un travail de `serve` : il porte
+  son contexte, `serve` l'attend avant de fermer la base, et un arrêt n'écrit
+  aucun verdict), toutes les 30 minutes
   (`directory.WatchAddresses`, au démarrage aussi), et sur « Vérifier ». Le
   dernier relevé écrase le précédent (`address_verdicts`, une ligne par adresse).
 - **Lecture** : `GET /api/directory/services/{id}` porte `addresses[]` (`id`,

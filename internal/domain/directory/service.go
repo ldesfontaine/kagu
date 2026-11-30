@@ -107,9 +107,9 @@ type Directory struct {
 	linker     Linker
 	observer   Observer
 	judge      AddressJudge
-	// spawn lance le verdict d'après un déploiement à part ; pause attend
+	// spawn lance le verdict d'après un déploiement (SetSpawner) ; pause attend
 	// entre deux tours de WatchAddresses. Les tests posent les leurs.
-	spawn   func(work func())
+	spawn   func(work func(ctx context.Context))
 	pause   func(ctx context.Context, delay time.Duration) bool
 	auditor *audit.Recorder
 	logger  *slog.Logger
@@ -117,7 +117,7 @@ type Directory struct {
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
-	return &Directory{store: store, logger: logger, now: time.Now, spawn: func(work func()) { go work() }, pause: wait.For}
+	return &Directory{store: store, logger: logger, now: time.Now, pause: wait.For}
 }
 
 func (d *Directory) SetClock(now func() time.Time) {
