@@ -182,6 +182,7 @@ type DirectoryService interface {
 	// se rattache une fiche.
 	Gaps(ctx context.Context, filter directory.Filter) (directory.GapReport, error)
 	Propose(ctx context.Context, containerID string) (directory.Proposal, error)
+	Proposals(ctx context.Context) ([]directory.Proposal, error)
 	Ignore(ctx context.Context, key directory.IgnoredKey) error
 	Unignore(ctx context.Context, key directory.IgnoredKey) error
 	ContainerLink(ctx context.Context, item container.Container) (directory.ContainerLink, error)

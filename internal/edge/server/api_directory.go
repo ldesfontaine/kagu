@@ -123,8 +123,8 @@ type projectsResponse struct {
 }
 
 // La liste Projets (R-C1-10) : base range le projet en dernier, sous
-// « Socle » ; unfiled compte les services non rangés (R-OBJ-3). Le serveur
-// juge ce qui se montre, l'écran ne le déduit pas.
+// « Socle » ; unfiled compte les services non rangés et les propositions
+// (R-OBJ-3). Le serveur juge ce qui se montre, l'écran ne le déduit pas.
 type shownProjectJSON struct {
 	projectJSON
 	Base bool `json:"base"`
@@ -480,8 +480,9 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, response)
 }
 
-// shownProjects lit tous les projets et tous les services, et rend ce que
-// la liste Projets montre : la même lecture pour la liste et son compteur.
+// shownProjects lit tous les projets, tous les services et les propositions,
+// et rend ce que la liste Projets montre : la même lecture pour la liste et
+// son compteur.
 func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, error) {
 	projects, err := s.reader.ListProjects(ctx)
 	if err != nil {
@@ -491,7 +492,11 @@ func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, erro
 	if err != nil {
 		return directory.ProjectList{}, err
 	}
-	return directory.ListShown(projects, services), nil
+	proposals, err := s.directory.Proposals(ctx)
+	if err != nil {
+		return directory.ProjectList{}, err
+	}
+	return directory.ListShown(projects, services, proposals), nil
 }
 
 func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {

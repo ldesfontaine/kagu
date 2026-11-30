@@ -14,7 +14,9 @@ type ShownProject struct {
 
 // ProjectList est la liste Projets (R-C1-10) : les projets montrés, ceux du
 // socle en dernier, et le nombre de services non rangés, réunis dans une
-// tuile en tête (R-OBJ-3).
+// tuile en tête (R-OBJ-3). Ce nombre mêle les services déclarés sans
+// environnement et les propositions : une pile vue et non déclarée se range
+// depuis la même tuile (décision de Lucas, E05-06).
 type ProjectList struct {
 	Projects []ShownProject
 	Unfiled  int
@@ -25,12 +27,17 @@ type ProjectList struct {
 // le proxy se voit sur la fiche de la machine (R-OBJ-10). Se range en
 // dernier « socle » lui-même et tout projet dont chaque service a la nature
 // infra (C1 §5).
-func ListShown(projects []Project, services []Service) ProjectList {
+func ListShown(projects []Project, services []Service, proposals []Proposal) ProjectList {
 	byID := make(map[string]Service, len(services))
 	list := ProjectList{Projects: []ShownProject{}}
 	for _, service := range services {
 		byID[service.ID] = service
 		if service.EnvironmentID == "" {
+			list.Unfiled++
+		}
+	}
+	for _, proposal := range proposals {
+		if proposal.Definition.EnvironmentID == "" {
 			list.Unfiled++
 		}
 	}

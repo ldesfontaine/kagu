@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -155,5 +156,32 @@ func TestAPI_DeclaredServices_FilterByEnvironmentAndUnplaced(t *testing.T) {
 	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/services?unplaced=1", nil), &unplaced)
 	if len(unplaced.Services) != 1 || unplaced.Services[0].Name != "whoami" || len(unplaced.Services[0].Units) != 1 {
 		t.Fatalf("unplaced: %+v", unplaced.Services)
+	}
+}
+
+// R-OBJ-3 : la tuile des non rangés compte aussi les propositions, pour que
+// le chemin 3 tienne en deux gestes (décision de Lucas, E05-06). Un groupe
+// ignoré ou dont chaque conteneur porte des labels n'est pas une proposition.
+func TestR_OBJ_3_TheUnfiledTileCountsProposals(t *testing.T) {
+	server := newTestServer(t)
+	server.seedSmallVPS(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	web := labelledObserved(strings.Repeat("6", 64), "site-statique-web-1", nil)
+	web.Group, web.ComposeService = "site-statique", "web"
+	server.recordOnRemote(t,
+		web,
+		labelledObserved(strings.Repeat("7", 64), "typo", map[string]string{"service": "svc_0000000000000000", "unit": "typo"}),
+	)
+
+	if _, _, unfiled := shownNames(t, server); unfiled != 2 {
+		t.Fatalf("unfiled %d, want 2 (whoami declared, web seen)", unfiled)
+	}
+
+	key := directory.IgnoredKey{MachineID: remoteID, Kind: directory.IgnoreComposeService, Value: directory.ComposeServiceValue("site-statique", "web")}
+	if err := server.directory.Ignore(context.Background(), key); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, unfiled := shownNames(t, server); unfiled != 1 {
+		t.Fatalf("unfiled %d, want 1: an ignored stack is not proposed", unfiled)
 	}
 }
