@@ -220,3 +220,61 @@ func TestHostSystem_TheDefaultGuardIsRootOnly(t *testing.T) {
 	}
 	absent(t, filepath.Join(base, "x"))
 }
+
+// uidOf rend le propriétaire d'un dossier, par ownerOf.
+func uidOf(t *testing.T, path string) uint32 {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, err := ownerOf(info, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uid
+}
+
+// R-A3-8, FIX-REVUE-RACINE : un dossier qui existe déjà à un autre
+// propriétaire que le compte à qui le donner est refusé, mode et propriétaire
+// inchangés ; celui qui est déjà au compte se reprend et prend son mode.
+func TestR_A3_8_MakeFolderRefusesAnExistingFolderOfAnotherOwner(t *testing.T) {
+	b := newFolderBench(t)
+	existing := b.target(t)
+	other := fsx.Owner{UID: b.owner.UID + 1, GID: b.owner.GID}
+	err := b.system.MakeFolder(existing, 0o755, other)
+	if !errors.Is(err, ErrFolderOwnedByOther) || !strings.Contains(err.Error(), existing) {
+		t.Fatalf("a folder of another owner: %v", err)
+	}
+	untouched(t, existing)
+	if uid := uidOf(t, existing); uid != uint32(b.owner.UID) { // #nosec G115 -- un uid.
+		t.Fatalf("given to uid %d", uid)
+	}
+	if err := b.system.MakeFolder(existing, 0o755, b.owner); err != nil {
+		t.Fatalf("a folder already of the account: %v", err)
+	}
+	if info, _ := os.Lstat(existing); info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode %s", info.Mode())
+	}
+}
+
+// R-A3-8, FIX-REVUE-RACINE : /etc, à root, n'est jamais donné au compte de
+// l'agent, même sous un parent jugé sûr.
+func TestR_A3_8_MakeFolderNeverGivesAwayARootFolder(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("the test account is root: a regression would give /etc away")
+	}
+	b := newFolderBench(t)
+	before, err := os.Lstat("/etc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = b.system.MakeFolder("/etc", 0o755, b.owner)
+	if !errors.Is(err, ErrFolderOwnedByOther) {
+		t.Fatalf("/etc: %v", err)
+	}
+	after, err := os.Lstat("/etc")
+	if err != nil || after.Mode() != before.Mode() || uidOf(t, "/etc") != 0 {
+		t.Fatalf("/etc changed: %s %v", after.Mode(), err)
+	}
+}

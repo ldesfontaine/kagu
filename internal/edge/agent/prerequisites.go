@@ -90,9 +90,10 @@ type Prerequisite struct {
 }
 
 // System est ce que la pose demande à la machine ; un test en enregistre les
-// gestes sans rien lancer. Rien n'y vient du serveur : les noms sont des
-// constantes, le compte vient du propriétaire de l'état, les chemins des
-// droits normalisés (agentpolicy.ValidCapabilityPath).
+// gestes sans rien lancer. Rien n'y vient du serveur ni d'identity.json, que
+// le compte de l'agent écrit : les noms sont des constantes, le compte vient
+// du propriétaire de l'état, les chemins des droits et la racine des
+// services de la politique à root, normalisés (agentpolicy.ValidCapabilityPath).
 type System interface {
 	// GroupExists dit si le groupe existe sur la machine.
 	GroupExists(group string) (bool, error)
@@ -104,9 +105,10 @@ type System interface {
 	// Output fait comme Run et rend la sortie standard, qui n'entre jamais
 	// dans l'erreur : celle de « pveum user token add » porte un secret.
 	Output(name string, args ...string) ([]byte, error)
-	// MakeFolder crée un dossier à root, ou reprend celui qui existe, et le
-	// donne à owner avec ce mode ; il refuse un lien, et un dossier sous un
-	// parent qui n'est pas à root.
+	// MakeFolder crée un dossier à root, ou reprend celui qui est déjà à
+	// owner, et le donne à owner avec ce mode ; il refuse un lien, un dossier
+	// sous un parent qui n'est pas à root, et un dossier qui existe à un
+	// autre propriétaire (ErrFolderOwnedByOther), laissé tel quel.
 	MakeFolder(path string, mode fs.FileMode, owner fsx.Owner) error
 	// DropIns rend les noms des fichiers du dossier des drop-ins de l'unité.
 	DropIns() ([]string, error)
@@ -184,7 +186,7 @@ func planPrerequisites(system System, account hostAccount, state agentState, bef
 }
 
 // agentState est l'état de l'agent que le plan touche : ouvert, son chemin
-// à dire, et la racine des services de l'identité.
+// à dire, et la racine des services de la politique.
 type agentState struct {
 	dir          *os.Root
 	path         string
@@ -532,9 +534,16 @@ func (HostSystem) Output(name string, args ...string) ([]byte, error) {
 	return output, nil
 }
 
+// ErrFolderOwnedByOther : le dossier d'un droit existe déjà à un autre
+// propriétaire que le compte de l'agent (/etc, un dossier de root ou d'un
+// autre compte) ; root ne le donne pas, il le change lui-même s'il le veut.
+var ErrFolderOwnedByOther = errors.New("the folder already exists and belongs to another account")
+
 // MakeFolder : les parents s'ouvrent depuis « / », un par un, jugés
 // (openTrustedDir) ; le dossier se crée sous le dernier, s'ouvre sans suivre
-// de lien, puis se donne par son descripteur.
+// de lien, puis se donne par son descripteur. Un dossier qu'il n'a pas créé
+// ne se donne que s'il est déjà à owner : la propriété se lit sur le
+// descripteur, jamais dans une liste de chemins.
 func (h HostSystem) MakeFolder(path string, mode fs.FileMode, owner fsx.Owner) error {
 	parent, err := openTrustedDir(filepath.Dir(path), h.judge())
 	if err != nil {
@@ -542,18 +551,38 @@ func (h HostSystem) MakeFolder(path string, mode fs.FileMode, owner fsx.Owner) e
 	}
 	defer syscall.Close(parent)
 	name := filepath.Base(path)
-	if err := syscall.Mkdirat(parent, name, uint32(mode.Perm())); err != nil && !errors.Is(err, syscall.EEXIST) {
+	err = syscall.Mkdirat(parent, name, uint32(mode.Perm()))
+	if err != nil && !errors.Is(err, syscall.EEXIST) {
 		return fmt.Errorf("create %s: %w", path, err)
 	}
+	created := err == nil
 	descriptor, err := syscall.Openat(parent, name, trustedDirFlags, 0)
 	if err != nil {
 		return fmt.Errorf("open %s without following a link: %w", path, err)
 	}
 	defer syscall.Close(descriptor)
+	if !created {
+		if err := requireOwnedFolder(descriptor, path, owner); err != nil {
+			return err
+		}
+	}
 	if err := syscall.Fchown(descriptor, owner.UID, owner.GID); err != nil {
 		return err
 	}
 	return syscall.Fchmod(descriptor, uint32(mode.Perm()))
+}
+
+// requireOwnedFolder refuse un dossier ouvert qui n'est pas à owner, root
+// compris quand owner est le compte de l'agent.
+func requireOwnedFolder(descriptor int, path string, owner fsx.Owner) error {
+	var stat syscall.Stat_t
+	if err := syscall.Fstat(descriptor, &stat); err != nil {
+		return err
+	}
+	if stat.Uid != uint32(owner.UID) { // #nosec G115 -- un uid.
+		return fmt.Errorf("%s: %w (uid %d)", path, ErrFolderOwnedByOther, stat.Uid)
+	}
+	return nil
 }
 
 // trustedDirFlags : un dossier, jamais un lien, à chaque niveau.

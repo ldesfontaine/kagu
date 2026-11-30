@@ -494,3 +494,38 @@ func TestE03_10_GrantSetLaysTheDockerGroupWhenOnlyThePrerequisitesDiffer(t *test
 		t.Fatalf("laid %q", system.laid)
 	}
 }
+
+// R-A3-16 (FIX-REVUE-RACINE) : « policy migrate » dit la racine des services
+// qu'il recopie ; identity.json réécrit avec "root_dir": "/etc", grant
+// docker.deploy et grant --set manage sont refusés avec la phrase qui nomme
+// les deux racines, sans rien poser ni écrire.
+func TestR_A3_16_GrantRefusesAnIdentityRootAndSaysWhy(t *testing.T) {
+	stateDir, place := legacyState(t)
+	out, err := runMigrate(t, place, noTerminal, "migrate", "-state", stateDir, "-yes")
+	if err != nil || !strings.Contains(out, "Racine des services : /srv/workspace") {
+		t.Fatalf("migrate does not tell the root: %v\n%s", err, out)
+	}
+	root, err := os.OpenRoot(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := agent.UpdateIdentity(root, nil, func(identity *agent.Identity) error {
+		identity.RootDir = "/etc"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := policyContent(t, place)
+	for _, args := range [][]string{{"docker.deploy"}, {"--set", "manage"}} {
+		system := &quietSystem{}
+		out, err := runPolicyOn(t, place, system, noTerminal, policyGrant, append([]string{"-state", stateDir, "-yes"}, args...)...)
+		var refused *refusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "identity.json /etc, policy /srv/workspace") {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if len(system.laid) != 0 || policyContent(t, place) != before || strings.Contains(out, "/etc") {
+			t.Fatalf("%v: laid %q, said:\n%s", args, system.laid, out)
+		}
+	}
+}

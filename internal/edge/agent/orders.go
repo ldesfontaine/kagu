@@ -252,6 +252,12 @@ func (r *orderRunner) rights() []agentpolicy.Capability {
 	return r.applied.Load().Rights
 }
 
+// servicesRoot rend la racine des services de la dernière lecture de la
+// politique ; sûr hors du verrou.
+func (r *orderRunner) servicesRoot() string {
+	return r.applied.Load().ServicesRoot
+}
+
 // allows rend la question « la politique porte-t-elle ce droit ? », posée à
 // chaque usage : probe.lan et observe.env suivent la politique sans
 // redémarrage (R-A3-4).
@@ -436,7 +442,7 @@ func (r *orderRunner) acceptDockerUpdate(order judgedOrder) (agentwire.ActionRes
 }
 
 func (r *orderRunner) acceptDocker(order judgedOrder, update bool) (agentwire.ActionResult, func(ctx context.Context)) {
-	job, refused := readDockerOrder(order, r.identity.Root(), update)
+	job, refused := readDockerOrder(order, r.servicesRoot(), update)
 	if refused != nil {
 		r.journal.notAccepted(order, refused.Reason)
 		return *refused, nil

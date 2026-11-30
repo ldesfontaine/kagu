@@ -26,7 +26,7 @@ var (
 // Encode écrit la politique sous sa forme de fichier, les droits dans l'ordre
 // où ils s'affichent : deux politiques égales s'écrivent pareil.
 func Encode(document Document) ([]byte, error) {
-	file := policyFile{Version: FormatVersion, MachineID: document.MachineID, Anchors: document.Anchors}
+	file := policyFile{Version: FormatVersion, MachineID: document.MachineID, ServicesRoot: document.ServicesRoot, Anchors: document.Anchors}
 	for _, key := range document.ServerKeys {
 		file.ServerKeys = append(file.ServerKeys, fileServerKey{Key: base64.StdEncoding.EncodeToString(key.Key), fileExpiry: fileExpiryOf(key.Expiry)})
 	}
@@ -143,7 +143,7 @@ func (d Document) LiveServerKeys(now Clock) [][]byte {
 // Same dit si deux politiques portent la même chose : une politique
 // inchangée ne se réécrit pas.
 func (d Document) Same(other Document) bool {
-	return d.MachineID == other.MachineID &&
+	return d.MachineID == other.MachineID && d.ServicesRoot == other.ServicesRoot &&
 		FormatCapabilities(d.Rights) == FormatCapabilities(other.Rights) && sameExpiries(d.Expiries, other.Expiries) &&
 		maps.EqualFunc(d.Anchors, other.Anchors, slices.Equal) &&
 		slices.EqualFunc(d.ServerKeys, other.ServerKeys, func(first, second ServerKey) bool {

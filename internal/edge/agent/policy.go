@@ -23,9 +23,9 @@ import (
 // « agent revoke », « agent trust » et « agent policy migrate », en root,
 // l'écrivent (grant.go, trust.go, migrate.go). L'agent la relit avant chaque
 // ordre, toutes les 15 s et à SIGHUP (R-A3-4). Sur une machine installée avant
-// elle, reconnue à l'absence de son dossier, il lit encore droits, ancres et
-// clé du serveur dans identity.json (source identity) ; jamais ailleurs
-// (R-A3-16).
+// elle, reconnue à l'absence de son dossier, il lit encore droits, ancres,
+// clé du serveur et racine des services dans identity.json (source
+// identity) ; jamais ailleurs (R-A3-16).
 
 const (
 	policyFile     = brand.AgentPolicyFile
@@ -83,6 +83,10 @@ type AppliedPolicy struct {
 	// une clé gardée échue n'y est plus.
 	ServerKeys [][]byte
 	Anchors    map[string][]string
+	// ServicesRoot : la racine des services où l'agent déploie, celle de la
+	// politique ; d'identity.json sur une machine d'avant elle seulement ; la
+	// racine par défaut sous une politique refusée (R-A3-16).
+	ServicesRoot string
 	// Source : agentpolicy.SourcePolicy, SourceIdentity ou SourceRefused.
 	Source string
 	// Digest : l'empreinte du fichier lu (source policy seulement).
@@ -92,12 +96,12 @@ type AppliedPolicy struct {
 }
 
 // report est ce qu'une lecture change pour le serveur : la source,
-// l'empreinte, les droits appliqués et leurs échéances, les ancres et les
-// clés acceptées. Un droit ou une clé gardée qui échoit le change : le flux
-// se rouvre et ne les redit plus (R-A3-5).
+// l'empreinte, les droits appliqués et leurs échéances, les ancres, les
+// clés acceptées et la racine des services. Un droit ou une clé gardée qui
+// échoit le change : le flux se rouvre et ne les redit plus (R-A3-5).
 func (p AppliedPolicy) report() string {
 	return p.Source + " " + p.Digest + " " + p.Refusal.Format() + " " + agentpolicy.FormatCapabilities(p.Rights) + " " + agentpolicy.FormatRightsUntil(p.Until) + " " +
-		anchor.FromFile(p.Anchors).Format() + " " + p.serverKeyFingerprints()
+		anchor.FromFile(p.Anchors).Format() + " " + p.serverKeyFingerprints() + " " + p.ServicesRoot
 }
 
 func (p AppliedPolicy) serverKeyFingerprints() string {
@@ -119,7 +123,7 @@ func (p AppliedPolicy) AcceptedServerKey() []byte {
 
 // readPolicy rend ce que l'agent applique à l'heure now : un droit ou une
 // clé gardée échus n'y sont plus, serveur joint ou non. Sans dossier, ce
-// qu'identity.json porte (source identity). Un dossier sans fichier (R-A3-16),
+// qu'identity.json porte, sa racine des services comprise (source identity). Un dossier sans fichier (R-A3-16),
 // une politique qui ne se lit pas, n'appartient pas à root ou s'écrit par un
 // autre compte : observe seul, ni clé ni ancre (source refused), et l'erreur
 // dit pourquoi (R-A3-6). Rien ne s'élargit sur une erreur : ni les droits
@@ -131,14 +135,16 @@ func readPolicy(place PolicyPlace, identity Identity, now agentpolicy.Clock) (Ap
 	switch {
 	case errors.Is(err, errNoPolicy):
 		legacy := agentpolicy.Migrate(identity.legacy())
-		return AppliedPolicy{Rights: legacy.Rights, ServerKeys: legacy.LiveServerKeys(now), Anchors: legacy.Anchors, Source: agentpolicy.SourceIdentity}, nil
+		return AppliedPolicy{
+			Rights: legacy.Rights, ServerKeys: legacy.LiveServerKeys(now), Anchors: legacy.Anchors, ServicesRoot: legacy.Root(), Source: agentpolicy.SourceIdentity,
+		}, nil
 	case err != nil:
-		applied = AppliedPolicy{Rights: observeOnly(), Source: agentpolicy.SourceRefused, Refusal: refusalOf(err, place)}
+		applied = AppliedPolicy{Rights: observeOnly(), ServicesRoot: brand.WorkspaceRoot, Source: agentpolicy.SourceRefused, Refusal: refusalOf(err, place)}
 	default:
 		rights, until := document.LiveRights(now)
 		applied = AppliedPolicy{
 			MachineID: document.MachineID, Rights: rights, Until: until, ServerKeys: document.LiveServerKeys(now), Anchors: document.Anchors,
-			Source: agentpolicy.SourcePolicy, Digest: digest,
+			ServicesRoot: document.Root(), Source: agentpolicy.SourcePolicy, Digest: digest,
 		}
 	}
 	if identity.narrowed {

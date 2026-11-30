@@ -311,7 +311,7 @@ func hasWitness(base *os.Root) bool {
 // createRoot crée la racine, en 0755 : les dossiers dessous sont lisibles de
 // tous, c'est l'.env qui est privé.
 func createRoot(root string) (*os.Root, error) {
-	if err := os.MkdirAll(root, openDirMode); err != nil { // #nosec G301 G304 G703 -- la racine est celle du fichier de l'agent (-root-dir, jugée par ValidCapabilityPath), jamais celle d'un ordre ; 0755 voulu : les dossiers des services sont lisibles.
+	if err := os.MkdirAll(root, openDirMode); err != nil { // #nosec G301 G304 G703 -- la racine est celle de la politique (d'identity.json sur une machine d'avant elle), jugée par ValidCapabilityPath, jamais celle d'un ordre ; 0755 voulu : les dossiers des services sont lisibles.
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	base, err := os.OpenRoot(root)

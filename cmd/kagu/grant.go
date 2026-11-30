@@ -236,9 +236,10 @@ func changeRights(verb string, opts agent.PolicyOptions, names []string, setName
 	return agent.GrantRights(opts, granted, term, confirm)
 }
 
-// printPolicyChange dit, avant la question, chaque droit, chaque ancre et
-// chaque clé du serveur posés et retirés, puis ce que la commande fait aussi
-// sur le système (R-A3-15, R-A3-8).
+// printPolicyChange dit, avant la question, la racine des services d'une
+// première politique, chaque droit, chaque ancre et chaque clé du serveur
+// posés et retirés, puis ce que la commande fait aussi sur le système
+// (R-A3-15, R-A3-8).
 func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChange) {
 	if change.First {
 		fmt.Fprintln(out, text.Get("agent.policy_first"))
@@ -247,6 +248,9 @@ func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChan
 		fmt.Fprintln(out, text.Get("agent.policy_same"))
 	} else {
 		fmt.Fprintln(out, text.Get("agent.policy_change"))
+	}
+	if change.First || change.Before.ServicesRoot != change.After.ServicesRoot {
+		fmt.Fprintln(out, text.Format("agent.policy_services_root", change.After.Root()))
 	}
 	for _, right := range change.Added {
 		fmt.Fprintf(out, "  + %s\n", right)
@@ -476,6 +480,8 @@ func explainPolicyError(err error, text lang.Catalog) error {
 		return &refusal{message: text.Format("agent.policy_not_migrated", agentpolicy.MigrateLine())}
 	case errors.Is(err, agent.ErrNotEnrolled):
 		return &refusal{message: text.Get("agent.not_enrolled")}
+	case errors.Is(err, agent.ErrPolicyRootUntrusted):
+		return &refusal{message: text.Format("agent.policy_root_untrusted", err.Error())}
 	case errors.Is(err, agentpolicy.ErrRevokeObserve):
 		return &refusal{message: text.Get("agent.policy_revoke_observe")}
 	case errors.As(err, &unsafe):

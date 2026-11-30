@@ -609,7 +609,7 @@ func (r *orderRunner) resumeUpdate(project string) {
 		}
 		return
 	}
-	root := r.identity.Root()
+	root := r.servicesRoot()
 	r.logger.Warn("resuming an interrupted service update", "project", project, "run_id", marker.RunID, "phase", string(marker.Phase))
 	submitted := r.worker.submit(func(workCtx context.Context) {
 		output, err := r.docker.resumeSettle(workCtx, root, marker)

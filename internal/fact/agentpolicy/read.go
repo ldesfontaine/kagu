@@ -24,11 +24,12 @@ var ErrServerKeyInvalid = errors.New("not an Ed25519 public key in base64")
 
 // policyFile est la forme TOML du fichier. Une clé de plus le rend illisible.
 type policyFile struct {
-	Version    int                 `toml:"version"`
-	MachineID  string              `toml:"machine_id"`
-	ServerKeys []fileServerKey     `toml:"server_key,omitempty"`
-	Rights     []fileRight         `toml:"right"`
-	Anchors    map[string][]string `toml:"anchors,omitempty"`
+	Version      int                 `toml:"version"`
+	MachineID    string              `toml:"machine_id"`
+	ServicesRoot string              `toml:"services_root,omitempty"`
+	ServerKeys   []fileServerKey     `toml:"server_key,omitempty"`
+	Rights       []fileRight         `toml:"right"`
+	Anchors      map[string][]string `toml:"anchors,omitempty"`
 }
 
 // fileServerKey est un bloc [[server_key]] : la clé en base64 et, sur la
@@ -49,8 +50,9 @@ type fileRight struct {
 }
 
 // Decode lit le fichier de la politique, strictement : une clé inconnue, une
-// autre version, une machine absente, un droit inconnu, mal borné ou écrit
-// deux fois le rendent illisible. observe est toujours dans les droits rendus.
+// autre version, une machine absente, une racine des services qui n'est pas
+// un chemin de droit, un droit inconnu, mal borné ou écrit deux fois le
+// rendent illisible. observe est toujours dans les droits rendus.
 func Decode(content []byte) (Document, error) {
 	var file policyFile
 	decoder := toml.NewDecoder(bytes.NewReader(content)).DisallowUnknownFields()
@@ -66,6 +68,9 @@ func Decode(content []byte) (Document, error) {
 	if file.MachineID == "" {
 		return Document{}, fmt.Errorf("%w: no machine_id", ErrUnreadable)
 	}
+	if file.ServicesRoot != "" && !ValidCapabilityPath(file.ServicesRoot) {
+		return Document{}, fmt.Errorf("%w: services_root %q is not an absolute clean path", ErrUnreadable, file.ServicesRoot)
+	}
 	rights, expiries, err := rightsOf(file.Rights)
 	if err != nil {
 		return Document{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
@@ -74,7 +79,7 @@ func Decode(content []byte) (Document, error) {
 	if err != nil {
 		return Document{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
-	return Document{MachineID: file.MachineID, ServerKeys: keys, Rights: rights, Expiries: expiries, Anchors: file.Anchors}, nil
+	return Document{MachineID: file.MachineID, ServicesRoot: file.ServicesRoot, ServerKeys: keys, Rights: rights, Expiries: expiries, Anchors: file.Anchors}, nil
 }
 
 // rightsOf lit les blocs [[right]] : chaque droit une fois, dans la

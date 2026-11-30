@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 )
 
 // « agent grant », « agent revoke » et « agent trust » : la seule voie qui
@@ -28,6 +30,10 @@ var (
 	// ErrNotMigrated : la machine est d'avant la politique ; « agent policy
 	// migrate » y recopie d'abord ce qu'identity.json porte.
 	ErrNotMigrated = errors.New("no policy directory yet: run agent policy migrate first")
+	// ErrPolicyRootUntrusted : identity.json, que le compte de l'agent écrit,
+	// dit une autre racine des services que la politique ; grant et revoke ne
+	// posent rien sur un état que ce compte a peut-être changé (R-A3-16).
+	ErrPolicyRootUntrusted = refusal.Conflict("agent.policy_root_untrusted", "identity.json names another services root than the policy")
 )
 
 // PolicyOptions est ce que les commandes de la politique touchent : l'état de
@@ -105,15 +111,11 @@ func GrantRights(opts PolicyOptions, granted []agentpolicy.Capability, term agen
 }
 
 // GrantSet remplace les droits des jeux par ceux de set (R-A3-7), sans
-// échéance, pour la racine des services de l'agent et selon que la machine
-// est un hôte Proxmox.
+// échéance, pour la racine des services de la politique et selon que la
+// machine est un hôte Proxmox.
 func GrantSet(opts PolicyOptions, set agentpolicy.Set, confirm func(PolicyChange) error) (PolicyChange, error) {
 	return changePolicy(opts, "grant", planSystem, func(document agentpolicy.Document) (agentpolicy.Document, error) {
-		identity, err := loadIdentityAsRoot(opts.StateDir, opts.StatePath)
-		if err != nil {
-			return agentpolicy.Document{}, err
-		}
-		return document.GrantSet(set, agentpolicy.SetHost{ServicesRoot: identity.Root(), Proxmox: opts.system().Proxmox()})
+		return document.GrantSet(set, agentpolicy.SetHost{ServicesRoot: document.Root(), Proxmox: opts.system().Proxmox()})
 	}, confirm)
 }
 
@@ -176,20 +178,36 @@ func changePolicy(opts PolicyOptions, verb string, plan systemPlan, change func(
 
 // planChange lit ce que les droits d'après demandent au système, qu'ils
 // changent ou non, et si la machine du serveur passe en « Gérer en root »
-// (R-DROIT-5).
+// (R-DROIT-5). Les dossiers se font sous la racine de la politique ; une
+// autre racine dans identity.json est refusée avant tout plan.
 func planChange(opts PolicyOptions, identity Identity, change *PolicyChange) error {
+	if err := checkServicesRoot(identity, change.After); err != nil {
+		return err
+	}
 	account, err := agentAccountOf(opts.StateDir)
 	if err != nil {
 		return err
 	}
 	system := opts.system()
-	state := agentState{dir: opts.StateDir, path: opts.StatePath, servicesRoot: identity.Root()}
+	state := agentState{dir: opts.StateDir, path: opts.StatePath, servicesRoot: change.After.Root()}
 	change.Prerequisites, err = planPrerequisites(system, account, state, change.Before.Rights, change.After.Rights)
 	if err != nil {
 		return fmt.Errorf("read what the rights ask of the system: %w", err)
 	}
 	becomesRoot := agentpolicy.CoversSet(change.After.Rights, agentpolicy.SetRoot) && !agentpolicy.CoversSet(change.Before.Rights, agentpolicy.SetRoot)
 	change.RootOnServer = becomesRoot && system.ServerMachine()
+	return nil
+}
+
+// checkServicesRoot refuse une identité dont la racine des services n'est pas
+// celle de la politique : identity.json s'écrit sous le compte de l'agent, et
+// root lirait sinon un plan qu'il n'a jamais choisi (R-A3-16). La racine
+// d'identity.json n'entre jamais dans ce que root écrit ou pose ; elle n'est
+// que comparée.
+func checkServicesRoot(identity Identity, document agentpolicy.Document) error {
+	if identity.Root() != document.Root() {
+		return fmt.Errorf("%w: identity.json %s, policy %s", ErrPolicyRootUntrusted, identity.Root(), document.Root())
+	}
 	return nil
 }
 
@@ -283,12 +301,13 @@ func openPolicyDir(place PolicyPlace) (*os.Root, error) {
 }
 
 // currentDocument rend la politique d'avant le geste. Sans fichier, dans un
-// dossier qui existe : la machine d'identity.json et observe, rien de ce
-// qu'identity.json porte d'autre (R-A3-16), et first le dit.
+// dossier qui existe : la machine d'identity.json, la racine des services de
+// setup et de join, et observe, rien de ce qu'identity.json porte d'autre
+// (R-A3-16), et first le dit.
 func currentDocument(dir *os.Root, place PolicyPlace, identity Identity) (document agentpolicy.Document, first bool, err error) {
 	content, err := readPolicyFile(dir, place)
 	if errors.Is(err, errPolicyMissing) {
-		return agentpolicy.Document{MachineID: identity.MachineID, Rights: observeOnly()}, true, nil
+		return agentpolicy.Document{MachineID: identity.MachineID, ServicesRoot: brand.WorkspaceRoot, Rights: observeOnly()}, true, nil
 	}
 	if err != nil {
 		return document, false, err

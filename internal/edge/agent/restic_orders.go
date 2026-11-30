@@ -121,7 +121,7 @@ func (r *orderRunner) finishRestic(order judgedOrder, output []agentwire.OutputL
 // vérifications sont lus ici, sous le verrou.
 func (r *orderRunner) acceptResticBackup(order judgedOrder) (agentwire.ActionResult, func(ctx context.Context)) {
 	checks := r.checks
-	job, refused := readResticBackup(order, r.rights(), r.identity.Root(), checks)
+	job, refused := readResticBackup(order, r.rights(), r.servicesRoot(), checks)
 	if refused == nil && !r.restic.source.isProvisioned(job.params.Target) {
 		refused = &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: agentwire.ReasonResticNotProvisioned}
 	}
