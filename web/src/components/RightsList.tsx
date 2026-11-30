@@ -17,7 +17,8 @@ import { RootCommand } from "./RootCommand";
 // techniques : les noms et leurs échéances restent repliés sous « Voir le
 // détail ». Tout vient du serveur : les verdicts (agentpolicy) comme les
 // lignes à coller ; rien n'est jugé ni écrit ici. refusal : pourquoi l'agent
-// refuse sa politique, quand il le dit (essai E03-08).
+// refuse sa politique, quand il le dit (essai E03-08). Le compte de l'agent
+// qui vaut root se dit tel que l'agent le mesure (R-A3-12).
 export function RightsList({ rights, refusal = null, machineID, machineName, now }: { rights: AgentRights; refusal?: PolicyRefusal | null; machineID: string; machineName: string; now: number }) {
   const t = useT();
   return (
@@ -26,6 +27,7 @@ export function RightsList({ rights, refusal = null, machineID, machineName, now
         <CardHeader title={t("rights.set_title", machineName)} aside={<Pill tone={rights.set === "refused" ? "danger" : "accent"}>{t(rightsSetLabels[rights.set])}</Pill>} />
         <CardBody gap={10}>
           {rights.root_here && <Note tone="danger">{t("rights.root_here", machineName)}</Note>}
+          {rights.root_equivalent && <Note tone="warn">{t("rights.root_account", machineName)}</Note>}
           {refusal !== null && <RefusalNote refusal={refusal} />}
           <p>{t(rightsSetPhrases[rights.set])}</p>
           <p className="secondary">{t("rights.how", machineName)}</p>

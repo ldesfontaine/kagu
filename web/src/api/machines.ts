@@ -164,13 +164,15 @@ export type RightsSet = "observe" | "manage" | "root";
 
 // Les droits d'un agent pour l'onglet Droits (R-A3-13) : le jeu (vide :
 // personnalisé ; refused : la politique est refusée, aucun jeu ne tient), les lignes --set des autres jeux, la machine du serveur en
-// « Gérer en root » (R-DROIT-5), cinq groupes, et la ligne du jeu qui refait
+// « Gérer en root » (R-DROIT-5), si le compte de l'agent vaut root sur sa
+// machine tel que l'agent le mesure (R-A3-12), cinq groupes, et la ligne du jeu qui refait
 // les prérequis quand Docker refuse le compte de l'agent (vide sinon).
 // Toutes les lignes sont écrites par le serveur.
 export interface AgentRights {
   set: RightsSet | "" | "refused";
   set_lines: SetLine[];
   root_here: boolean;
+  root_equivalent: boolean;
   groups: RightsGroup[];
   prepare_line: string;
 }

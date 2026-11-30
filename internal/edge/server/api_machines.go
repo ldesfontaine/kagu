@@ -141,8 +141,12 @@ type rightsJSON struct {
 	SetLines []setLineJSON `json:"set_lines"`
 	// La machine du serveur en « Gérer en root » : qui entre dans
 	// l'interface est root sur elle (R-DROIT-5).
-	RootHere bool              `json:"root_here"`
-	Groups   []rightsGroupJSON `json:"groups"`
+	RootHere bool `json:"root_here"`
+	// Le compte de l'agent vaut root sur sa machine, tel que l'agent le
+	// mesure (machine.Agent.RootEquivalent) : euid 0, groupe docker ou
+	// terminal.host posé (R-A3-12, décision de Lucas sur ARB-19 N-2).
+	RootEquivalent bool              `json:"root_equivalent"`
+	Groups         []rightsGroupJSON `json:"groups"`
 	// La ligne qui refait les prérequis du système quand un droit posé ne
 	// s'exerce pas faute du groupe docker (E03-10) : celle du jeu que les
 	// droits posent, grant refaisant le plan même sans changement ; vide
@@ -209,9 +213,10 @@ func rightsToJSON(agent machine.Agent, orderEnd time.Time) *rightsJSON {
 		setName, ok = agentpolicy.SourceRefused, false
 	}
 	rights := &rightsJSON{
-		Set:      setName,
-		SetLines: []setLineJSON{},
-		RootHere: agent.MachineID == machine.LocalID && agentpolicy.CoversSet(agent.Capabilities, agentpolicy.SetRoot),
+		Set:            setName,
+		SetLines:       []setLineJSON{},
+		RootHere:       agent.MachineID == machine.LocalID && agentpolicy.CoversSet(agent.Capabilities, agentpolicy.SetRoot),
+		RootEquivalent: agent.RootEquivalent,
 	}
 	for _, other := range agentpolicy.Sets() {
 		if !ok || other != set {

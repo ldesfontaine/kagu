@@ -152,6 +152,7 @@ const machineFields: FieldsOf<Machine> = {
       set: value,
       set_lines: shape<SetLine>("SetLine", { set: value, line: value }),
       root_here: value,
+      root_equivalent: value,
       groups: shape<RightsGroup>("RightsGroup", {
         name: value,
         state: value,

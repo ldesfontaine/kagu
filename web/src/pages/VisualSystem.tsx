@@ -626,6 +626,7 @@ function RightsSample() {
         set: "manage",
         set_lines: [],
         root_here: false,
+        root_equivalent: true,
         prepare_line: "",
         groups: [
           { ...group, name: "see", state: "ok", rights: [right("observe", "ok"), right("probe.lan", "ok")] },
