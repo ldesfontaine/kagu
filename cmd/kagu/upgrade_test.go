@@ -1230,6 +1230,17 @@ func TestR_B2_10_UpgradeErasesThePreviousBinaryOfARetiredKey(t *testing.T) {
 				t.Fatalf("import: retired %v, %v", retired, err)
 			}
 		}, true, true},
+		{"remedy signed by the backup key, current key already noted", func(b *upgradeBench) {
+			// la note retire déjà la courante : serve ne la dit plus
+			// retirée à l'import, seul l'état de state_dir le sait.
+			b.publish(b.withBackupKey())
+			state, err := os.OpenRoot(b.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer state.Close()
+			retireCurrentKey(t, b, state)
+		}, true, false},
 		{"signed by the current key, no floor", func(b *upgradeBench) {
 			b.publish(b.private)
 		}, false, false},
