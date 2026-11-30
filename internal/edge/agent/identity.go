@@ -65,7 +65,9 @@ type Identity struct {
 	LastOrderSeq int64 `json:"last_order_seq,omitempty"`
 	// La racine des services déployés, choisie au premier lancement
 	// (-root-dir). Vide chez un agent d'avant le déploiement : la racine par
-	// défaut. Redite au serveur à chaque ouverture du flux.
+	// défaut. Ne vaut que sur une machine d'avant la politique : ailleurs,
+	// celle de la politique fait foi, et grant refuse une racine qui en
+	// diffère (R-A3-16).
 	RootDir string `json:"root_dir,omitempty"`
 	// Les ancres de confiance locales (internal/fact/anchor) : par type, les
 	// valeurs que l'administrateur de la machine a posées au premier
@@ -124,10 +126,10 @@ func (id Identity) Capabilities() []agentpolicy.Capability {
 }
 
 // legacy rend ce que l'identité porte de la politique d'une machine
-// installée avant elle : la machine, les droits, les ancres et la clé du
-// serveur.
+// installée avant elle : la machine, la racine des services, les droits, les
+// ancres et la clé du serveur.
 func (id Identity) legacy() agentpolicy.Legacy {
-	return agentpolicy.Legacy{MachineID: id.MachineID, Rights: id.Capabilities(), Anchors: id.Anchors, ServerKey: id.ServerKey}
+	return agentpolicy.Legacy{MachineID: id.MachineID, ServicesRoot: id.Root(), Rights: id.Capabilities(), Anchors: id.Anchors, ServerKey: id.ServerKey}
 }
 
 // observeOnly est ce qui reste quand rien d'autre ne se lit sûrement.

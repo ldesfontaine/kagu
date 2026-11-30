@@ -105,7 +105,8 @@ type Options struct {
 	// seul « agent trust » les change.
 	Anchors map[string][]string
 	// RootDir est la racine des services déployés (-root-dir), pour le premier
-	// lancement ; l'identité la garde ensuite. Vide : brand.WorkspaceRoot.
+	// lancement ; l'identité la garde ensuite. Vide : brand.WorkspaceRoot. Sur
+	// une machine à politique, celle de la politique vaut (R-A3-16).
 	RootDir string
 	// Version est celle du binaire ; le serveur l'affiche.
 	Version        string
@@ -162,7 +163,6 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	client.SetRoot(identity.Root())
 	client.SetRollbackVersion(opts.GuardVersion)
 	// Le compte est dit à chaque ouverture du flux, et une fois au journal :
 	// c'est lui qui décide de ce que la machine laisse faire.
@@ -505,9 +505,10 @@ func connectOnce(ctx context.Context, client *Client, identity Identity, pending
 	client.SetRightsUntil(applied.Until)
 	client.SetPolicy(applied.Source, applied.Digest, applied.Refusal)
 	client.SetAnchors(anchor.FromFile(applied.Anchors))
+	client.SetRoot(applied.ServicesRoot)
 	// Le compte et la machine ont pu changer depuis la dernière ouverture : un
 	// dossier rendu, un groupe docker ajouté. Les droits se jugent à neuf.
-	pending.judgeRights(streamCtx, client, applied.Rights, identity.Root(), opts.Logger)
+	pending.judgeRights(streamCtx, client, applied.Rights, applied.ServicesRoot, opts.Logger)
 	stream, err := client.OpenStream(streamCtx, identity)
 	if err != nil {
 		return err

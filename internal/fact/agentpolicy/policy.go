@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 )
 
@@ -45,10 +46,13 @@ func Sources() []string {
 }
 
 // Document est la politique telle que son fichier la porte (fiche A3, §5) :
-// la machine, les clés du serveur, les droits normalisés avec leurs
-// échéances, et les ancres.
+// la machine, la racine des services, les clés du serveur, les droits
+// normalisés avec leurs échéances, et les ancres.
 type Document struct {
 	MachineID string
+	// La racine des services déployés, que root pose (R-A3-16) ; vide dans
+	// une politique écrite avant elle. Root() la lit.
+	ServicesRoot string
 	// La première est la clé acceptée ; la seconde, gardée par --keep-old,
 	// porte son échéance (R-A3-14).
 	ServerKeys []ServerKey
@@ -57,6 +61,18 @@ type Document struct {
 	// qui n'y est pas n'en a pas. LiveRights les applique.
 	Expiries map[string]Expiry
 	Anchors  map[string][]string
+}
+
+// Root rend la racine des services : grant y fait le dossier de
+// docker.deploy et la valeur de files.write, l'agent y déploie. Jamais lue
+// dans identity.json, que le compte de l'agent écrit (R-A3-16) ; une
+// politique écrite avant la clé a la racine par défaut, celle de setup et
+// de join.
+func (d Document) Root() string {
+	if d.ServicesRoot == "" {
+		return brand.WorkspaceRoot
+	}
+	return d.ServicesRoot
 }
 
 // ServerKey est une clé publique Ed25519 du serveur que la politique accepte.

@@ -202,9 +202,10 @@ func (r *setupRun) doneDetail(changed bool, detail string) string {
 	return r.text.Get("setup.already_done")
 }
 
-// ensureFolder crée le dossier, ou remet celui qui existe à ce compte et à ce
-// mode (agent.System.MakeFolder : jamais à travers un lien). Rend vrai s'il a
-// fallu y toucher.
+// ensureFolder crée le dossier, ou remet à ce mode celui qui est déjà à ce
+// compte (agent.System.MakeFolder : jamais à travers un lien ; un dossier
+// d'un autre propriétaire est refusé, agent.ErrFolderOwnedByOther). Rend
+// vrai s'il a fallu y toucher.
 func (r *setupRun) ensureFolder(path string, mode fs.FileMode, owner fsx.Owner) (bool, error) {
 	info, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
