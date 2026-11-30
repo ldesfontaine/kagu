@@ -232,3 +232,24 @@ func TestExpand_RejectsUnknownPlaceholder(t *testing.T) {
 		t.Errorf("expand label prefix = %q, %v", got, err)
 	}
 }
+
+// Tâches planifiées surveille les tâches cron de la personne ; les sauvegardes
+// de la plateforme se surveillent seules et ne s'y donnent pas en exemple (06 §4.15).
+func TestR_G1_11_JobsHelpNeverPresentsABackupAsAJob(t *testing.T) {
+	catalogs, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range Codes() {
+		catalog := catalogs[code]
+		for _, key := range []string{"module.jobs_text", "jobs.empty_text", "cron.intro", "cron.example"} {
+			text := strings.ToLower(catalog.Get(key))
+			if text == "" || strings.Contains(text, "missing") {
+				t.Errorf("%s: %s is missing", code, key)
+			}
+			if strings.Contains(text, "sauvegarde") || strings.Contains(text, "backup") {
+				t.Errorf("%s: %s presents a backup: %q", code, key, text)
+			}
+		}
+	}
+}

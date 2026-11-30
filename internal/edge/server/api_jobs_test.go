@@ -186,3 +186,14 @@ func TestAPI_RegenerateToken_ChangesThePingURL(t *testing.T) {
 		t.Fatalf("unknown job: %d", got.Code)
 	}
 }
+
+// L'exemple de tâche des extraits est le nettoyage de nuit de cron.example,
+// jamais une sauvegarde : celles de la plateforme se surveillent seules.
+func TestR_G1_11_JobSnippetsNeverPresentABackup(t *testing.T) {
+	for _, snippet := range snippets("https://example.com/ping/hb_TOKEN") {
+		text := strings.ToLower(snippet.Code)
+		if strings.Contains(text, "sauvegarde") || strings.Contains(text, "backup") {
+			t.Errorf("snippet %s presents a backup: %q", snippet.Key, snippet.Code)
+		}
+	}
+}

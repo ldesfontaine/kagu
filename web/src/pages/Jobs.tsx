@@ -2,7 +2,7 @@ import { Link, Outlet } from "react-router";
 
 import { useJobs } from "../api/jobs";
 import { ActionButton } from "../components/ActionButton";
-import { Card, EmptyCard } from "../components/Card";
+import { Card, EmptyCard, Note } from "../components/Card";
 import { Failure } from "../components/Failure";
 import { PageHead } from "../components/PageHead";
 import { JobPill, Pill } from "../components/Pill";
@@ -29,9 +29,12 @@ export function Jobs() {
           </ActionButton>
         }
       />
+      <Note tone="neutral">{t("cron.intro")}</Note>
       {jobs.error && <Failure error={jobs.error} />}
       {jobs.data && list.length === 0 && (
-        <EmptyCard icon="clock" title={t("jobs.empty_title")} text={t("jobs.empty_text")} />
+        <EmptyCard icon="clock" title={t("jobs.empty_title")} text={t("jobs.empty_text")}>
+          <p className="secondary">{t("cron.example")}</p>
+        </EmptyCard>
       )}
       {jobs.data && list.length > 0 && (
         <Card className="scroll-x">

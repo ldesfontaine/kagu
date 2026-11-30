@@ -38,7 +38,7 @@ firewall_text = "Un pare-feu OPNsense lu par son API : interfaces, règles, baux
 backups = "Sauvegardes"
 backups_text = "Des plans de sauvegarde, avec leurs sources et leurs destinations."
 jobs = "Tâches planifiées"
-jobs_text = "Des tâches qui préviennent {product} quand elles tournent : une sauvegarde de nuit, un cron."
+jobs_text = "Des tâches cron qui préviennent {product} quand elles ont tourné : un nettoyage de nuit, par exemple."
 
 [role]
 generic = "Machine générique"
@@ -1215,13 +1215,17 @@ subtitle_one_attention = "1 tâche surveillée, à traiter."
 subtitle_ok = "%d tâches surveillées, toutes à l'heure."
 subtitle_attention = "%d tâches surveillées, %d à traiter."
 empty_title = "Aucune tâche"
-empty_text = "Créez une tâche, puis ajoutez un ping à la fin de votre cron, de votre sauvegarde ou de votre script."
+empty_text = "Créez une tâche, puis ajoutez un ping à la fin de votre cron ou de votre script."
 col_job = "Tâche"
 col_machine = "Machine"
 col_interval = "Intervalle"
 col_state = "État"
 col_last_ping = "Dernier ping"
 col_result = "Résultat"
+
+[cron]
+intro = "Surveillez vos tâches cron : chacune appelle une adresse quand elle finit, et {product} vous prévient si l'appel ne vient pas."
+example = "Exemple : un nettoyage chaque nuit à 4 h, qui appelle l'adresse à la fin."
 
 [job]
 name_placeholder = "sauvegarde nextcloud"

@@ -10,7 +10,7 @@ function unit(name: string, active: SystemdUnit["active"], declared = false): Sy
 describe("isShown", () => {
   const forgejo = unit("forgejo.service", "active", true);
   const backup = unit("nightly.service", "failed");
-  const cron = unit("cron.service", "inactive");
+  const cron = unit("logrotate.service", "inactive");
 
   test("le texte cherche dans le nom, sans casse ni espaces autour", () => {
     expect(isShown(forgejo, "all", " FORGE ")).toBe(true);
