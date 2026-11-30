@@ -1,6 +1,7 @@
 package agentpolicy
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -86,5 +87,63 @@ func TestFit_ARightThatLapsesBeforeAtIsMissing(t *testing.T) {
 	}
 	if fit := Fit(status, CapabilityObserve, "", grantedAt.Add(time.Hour)); fit.State != FitOK {
 		t.Fatalf("a right without expiry lapsed: %+v", fit)
+	}
+}
+
+// La valeur suit la grammaire du droit (fiche A3 §5) : un compte s'égale, un
+// nombre de pairs se plafonne, un droit sans valeur refuse toute valeur.
+func TestFit_TheValueFollowsTheGrammarOfTheRight(t *testing.T) {
+	status := AgentStatus{
+		Active: true, Reported: true,
+		Rights: []Capability{
+			{Name: CapabilityObserve},
+			{Name: CapabilityDockerDeploy},
+			{Name: CapabilityTerminalHost, Paths: []string{"root"}},
+			{Name: CapabilityNetworkPrivate, Paths: []string{"4"}},
+			{Name: CapabilityBackupReceive, Paths: []string{"/srv/backups"}},
+			{Name: CapabilityBackupProduce, Paths: []string{ProducerProxmoxVzdump}},
+		},
+	}
+	cases := []struct {
+		right, value string
+		want         FitState
+	}{
+		{CapabilityTerminalHost, "root", FitOK},
+		{CapabilityTerminalHost, "alice", FitMissing},
+		{CapabilityNetworkPrivate, "1", FitOK},
+		{CapabilityNetworkPrivate, "4", FitOK},
+		{CapabilityNetworkPrivate, "2", FitOK},
+		{CapabilityNetworkPrivate, "3", FitOK},
+		{CapabilityNetworkPrivate, "5", FitMissing},
+		{CapabilityNetworkPrivate, "04", FitMissing},
+		{CapabilityNetworkPrivate, "0", FitMissing},
+		{CapabilityNetworkPrivate, "-1", FitMissing},
+		{CapabilityNetworkPrivate, "many", FitMissing},
+		{CapabilityDockerDeploy, "", FitOK},
+		{CapabilityDockerDeploy, "/srv", FitMissing},
+		{CapabilityBackupReceive, "/srv/backups/nuit", FitOK},
+		{CapabilityBackupReceive, "/srv/backups2", FitMissing},
+		{CapabilityBackupProduce, ProducerProxmoxVzdump, FitOK},
+		{CapabilityBackupProduce, "pg-dump", FitMissing},
+		{"no.such.right", "x", FitMissing},
+	}
+	for _, c := range cases {
+		if fit := Fit(status, c.right, c.value, grantedAt); fit.State != c.want {
+			t.Errorf("%s=%s: %+v, want %s", c.right, c.value, fit, c.want)
+		}
+	}
+}
+
+// La borne de normalizePeers vaut aussi pour la valeur demandée : un droit
+// tenu au-delà (écrit à la main) ne couvre pas un nombre qu'aucun droit
+// valide ne porterait.
+func TestFit_PeersBeyondTheBoundAreNotCovered(t *testing.T) {
+	status := AgentStatus{
+		Active: true, Reported: true,
+		Rights: []Capability{{Name: CapabilityNetworkPrivate, Paths: []string{"1000"}}},
+	}
+	beyond := strconv.Itoa(maxPrivatePeers + 1)
+	if fit := Fit(status, CapabilityNetworkPrivate, beyond, grantedAt); fit.State != FitMissing {
+		t.Fatalf("%s peers covered: %+v", beyond, fit)
 	}
 }
