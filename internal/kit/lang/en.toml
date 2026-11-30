@@ -589,7 +589,7 @@ reason_path_not_in_snapshot = "This path is not in the chosen snapshot."
 reason_timeout = "The agent accepted the order but did not answer within the hour."
 server_key = "Accepted {product} key"
 server_key_none = "None: the agent cannot check any order. Paste this line as root on the machine, or re-enroll it."
-server_key_differs = "The agent accepts another key than the {product} one: it will refuse every order. Paste this line as root on the machine, or restore server.key. It prints the key fingerprint: compare it with the one “{command} secrets server-key” gives on the {product} machine, not with this screen."
+server_key_differs = "The agent accepts another key than the {product} one: it will refuse every order. Paste this line as root on the machine (agent trust set server-key). It prints the key fingerprint: compare it with the one “{command} secrets server-key” gives on the {product} machine, not with this screen."
 server_key_previous = "The agent still accepts the previous {product} key: paste this line as root on the machine. It prints the fingerprint of the new key: compare it with the one “{command} secrets server-key” gives on the {product} machine, not with this screen."
 
 [deletion]

@@ -24,22 +24,28 @@ const (
 )
 
 var (
-	// ErrUnexpectedEntry : l'archive porte un fichier hors des trois connus,
+	// ErrUnexpectedEntry : l'archive porte un fichier hors des connus,
 	// un doublon, ou autre chose qu'un fichier ordinaire.
 	ErrUnexpectedEntry = errors.New("backup archive holds an entry it should not")
 	// ErrEntryTooLarge : un fichier de l'archive dépasse sa borne.
 	ErrEntryTooLarge = errors.New("backup archive entry larger than allowed")
-	// ErrArchiveIncomplete : un des trois fichiers manque.
+	// ErrArchiveIncomplete : un des fichiers obligatoires manque.
 	ErrArchiveIncomplete = errors.New("backup archive misses a file")
 )
 
-// archiveNames sont les trois fichiers d'une sauvegarde de la base, dans
+// archiveNames sont les fichiers d'une sauvegarde de la base, dans
 // l'ordre où ils s'écrivent, avec la borne de chacun. La liste est fermée :
 // c'est elle qui règle, à l'extraction, la traversée de chemin (un nom hors
 // d'elle est refusé avant d'être lu comme chemin).
 var archiveNames = []archiveName{
 	{brand.DatabaseFile, maxDatabaseBytes},
 	{brand.SecretKeyFile, maxKeyBytes},
+}
+
+// retiredArchiveNames sont les fichiers que les anciennes archives portaient
+// encore : lus sous leur borne, jamais écrits (R-SAUV-3). La clé du serveur
+// d'une sauvegarde est peut-être volée ; `serve` en tire une neuve.
+var retiredArchiveNames = []archiveName{
 	{brand.ServerKeyFile, maxKeyBytes},
 }
 
@@ -116,7 +122,7 @@ func addToArchive(packer *tar.Writer, file archiveFile) error {
 	return nil
 }
 
-// ExtractArchive déchiffre une sauvegarde et en écrit les trois fichiers
+// ExtractArchive déchiffre une sauvegarde et en écrit les fichiers de archiveNames
 // sous target, en 0600. Rien n'apparaît sous son nom définitif tant que
 // l'archive n'a pas été lue jusqu'au bout et authentifiée : une archive
 // refusée au milieu ne laisse que des .part, effacés.
@@ -162,12 +168,19 @@ func ExtractArchive(source io.Reader, identity age.Identity, target *os.Root) er
 }
 
 func extractEntry(unpacker *tar.Reader, header *tar.Header, target *os.Root, written map[string]bool) error {
-	limit, known := limitOf(header.Name)
+	limit, known, retired := limitOf(header.Name)
 	if !known || written[header.Name] || header.Typeflag != tar.TypeReg {
 		return fmt.Errorf("%q: %w", header.Name, ErrUnexpectedEntry)
 	}
 	if header.Size < 0 || header.Size > limit {
 		return fmt.Errorf("%s: %w", header.Name, ErrEntryTooLarge)
+	}
+	if retired {
+		if _, err := io.CopyN(io.Discard, unpacker, header.Size); err != nil {
+			return fmt.Errorf("read %s: %w", header.Name, err)
+		}
+		written[header.Name] = true
+		return nil
 	}
 	file, err := target.OpenFile(header.Name+partSuffix, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, archiveFileMode)
 	if err != nil {
@@ -192,16 +205,22 @@ func extractEntry(unpacker *tar.Reader, header *tar.Header, target *os.Root, wri
 	return nil
 }
 
-func limitOf(name string) (int64, bool) {
+// limitOf donne la borne d'un nom connu, et dit s'il est retiré (lu, jeté).
+func limitOf(name string) (limit int64, known, retired bool) {
 	for _, entry := range archiveNames {
 		if entry.name == name {
-			return entry.limit, true
+			return entry.limit, true, false
 		}
 	}
-	return 0, false
+	for _, entry := range retiredArchiveNames {
+		if entry.name == name {
+			return entry.limit, true, true
+		}
+	}
+	return 0, false, false
 }
 
-// publishExtracted donne leur nom définitif aux trois fichiers.
+// publishExtracted donne leur nom définitif aux fichiers écrits.
 func publishExtracted(target *os.Root) error {
 	for _, entry := range archiveNames {
 		if err := target.Rename(entry.name+partSuffix, entry.name); err != nil {
