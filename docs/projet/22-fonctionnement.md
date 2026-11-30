@@ -5398,8 +5398,8 @@ liste vit dans `internal/domain/alert`.
    priorité normale. Le corps JSON porte `severity`, `machines` et
    `other_machines`. La limite vit en mémoire : un redémarrage de Kagu
    la remet à zéro et perd un résumé en attente.
-7. **La sortie passe par la garde `internal/kit/egress`**, la même que les
-   sondes : le nom est résolu par Kagu, le lien-local écarté, la
+7. **La sortie passe par `egress.Client`**, le seul client HTTP gardé (alertes,
+   registres, cycle de vie, sondes) ; la même garde que les sondes : le nom est résolu par Kagu, le lien-local écarté, la
    connexion faite sur l'adresse retenue, à chaque saut. Une redirection
    n'est **jamais suivie** : un 3xx est un échec. La boucle locale et les
    adresses privées restent ouvertes, un ntfy sur le LAN est l'usage voulu ;
@@ -6920,7 +6920,7 @@ carte et au bouton « Vérifier », jamais en fond, sans alerte.
 | `unreachable` | Rien en 3 secondes, ou connexion refusée |
 | `invalid_answer` | Un statut autre que 200, une page qui n'est pas du JSON, `status` autre que `ok`, une redirection (non suivie) |
 
-La requête passe par `egress.Dial` (la boucle locale et le réseau privé sont
+La requête passe par `egress.Client` (la boucle locale et le réseau privé sont
 l'usage voulu, le lien-local reste fermé), borne la réponse à 64 Kio, et
 n'écrit rien.
 

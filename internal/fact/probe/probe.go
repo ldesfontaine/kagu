@@ -172,8 +172,6 @@ const (
 	MaxResultsPerReport = 512
 	// Ce que la sonde lit du corps pour y chercher le texte attendu.
 	MaxReadBytes = 64 << 10
-	// Les redirections suivies quand la sonde les suit.
-	MaxRedirects = 5
 	// Une durée d'essai au-delà est absurde : l'agent a une horloge folle.
 	maxDurationMs = 10 * 60 * 1000
 	// Un essai daté d'après cette avance est refusé : horloge fausse.

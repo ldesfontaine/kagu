@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -69,22 +68,8 @@ type HTTPSource struct {
 // de Kagu : l'adresse de métadonnées d'un hébergeur reste hors
 // d'atteinte, redirection comprise.
 func NewHTTPSource() *HTTPSource {
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return egress.Dial(ctx, network, address, requestTimeout)
-		},
-		TLSHandshakeTimeout:   requestTimeout,
-		ResponseHeaderTimeout: requestTimeout,
-	}
-	// Une API JSON ne redirige pas ; une redirection vers une adresse privée
-	// ne doit pas être composée, comme pour le registre et les canaux.
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   requestTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	// Une API JSON ne redirige pas ; une redirection n'est pas suivie.
+	client := egress.Client(requestTimeout, egress.Options{AllowPrivate: true})
 	return NewHTTPSourceAt(DefaultBaseURL, client)
 }
 

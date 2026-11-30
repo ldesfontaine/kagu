@@ -23,9 +23,6 @@ import (
 // Ce que la cible lit de nous dans ses journaux.
 const userAgent = brand.UserAgent
 
-// errTooManyRedirects : la cible renvoie plus loin que ce qu'on suit.
-var errTooManyRedirects = errors.New("too many redirects")
-
 // Checker exécute les sondes d'une machine. Il porte les autorités
 // racines de cette machine-là : celles du système, plus celle que
 // l'opérateur y a ajoutée. C'est la machine qui sonde qui juge une
@@ -202,27 +199,7 @@ func (c Checker) degradedOrDown(ctx context.Context, result Result, address Addr
 // sans cela une redirection vers une page d'erreur passerait pour un
 // succès.
 func (c Checker) newClient(task Task, timeout time.Duration) *http.Client {
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return egress.DialWith(ctx, network, address, timeout, c.lanOpen)
-		},
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots},
-		ResponseHeaderTimeout: timeout,
-		DisableKeepAlives:     true,
-	}
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if !task.FollowRedirects {
-				return http.ErrUseLastResponse
-			}
-			if len(via) >= MaxRedirects {
-				return errTooManyRedirects
-			}
-			return nil
-		},
-	}
+	return egress.Client(timeout, egress.Options{AllowPrivate: c.lanOpen, Roots: c.roots, FollowRedirects: task.FollowRedirects})
 }
 
 // reasonFor traduit une erreur réseau en un mot du catalogue : le front ne
@@ -234,7 +211,7 @@ func reasonFor(err error) Reason {
 	if errors.Is(err, egress.ErrPrivateAddress) {
 		return ReasonLAN
 	}
-	if errors.Is(err, errTooManyRedirects) {
+	if errors.Is(err, egress.ErrTooManyRedirects) {
 		return ReasonRedirect
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
