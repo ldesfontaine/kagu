@@ -2,8 +2,20 @@
 
 Rapport du 30/11/2026, VM de développement (8 Go, 8 cœurs, partagée avec
 d'autres chantiers). Objectif du ticket : `make ci` sous 10 minutes, sans
-retirer de test. Contrainte ajoutée le 30/11 : jamais deux étapes lourdes en
-mémoire à la fois, pic cumulé des cibles simultanées sous 3 Go.
+retirer de test.
+
+**Règle proposée, à décider par Lucas** : jamais deux étapes lourdes en
+mémoire à la fois (e2e, vet, vulncheck, staticcheck, gosec, go test), pic
+cumulé des cibles simultanées sous 3 Go. Ce qui la motive : le 30/11 à
+16 h 19, le noyau a tué un processus deadcode de 2 Go (OOM, VM de 8 Go) et
+tous les agents de la VM sont tombés avec lui. Ce qu'elle coûte : le but des
+10 minutes (plancher d'environ 650 s, voir la conclusion), et l'après n'est
+pas plus rapide que l'avant (852 s contre 804 s en moyenne, dans le bruit de
+la VM). Ce rapport et le Makefile de la branche l'appliquent ; sans elle, la
+piste B (« Ce que Lucas décide ») devient possible.
+
+Outil de la VM : `/home/orca/ci-complet.sh` lit `make -pn ci` et ignore
+`.WAIT` depuis le 30/11 (correctif de Raph, côté VM).
 
 ## Conclusion
 
@@ -52,33 +64,46 @@ alternent avant/après, une seule à la fois sur la VM.
 - Les séries rouges des essais précédents ne comptent pas. Ce n'étaient pas
   des tests instables : une série tuée (`Terminated`), une coupée après dupl,
   sans ligne d'échec.
-- **Cas instable relevé** (essai « avant chaud » précédent, pas reproduit en
-  6 séries) : `parcours.spec.ts:27 › écran /`, `Error: page.goto: Page
-  crashed` après 8,0 min. `parcours.spec.ts:43 › chaque route du routeur a
-  été visitée` tombe ensuite par voie de conséquence. Chromium mort, cause non
-  établie (mémoire disponible de la VM non relevée à ce moment).
+- **Cas instable relevé** (essai « avant chaud » de 14 h 13, pas reproduit
+  dans les 6 séries) : `parcours.spec.ts:27 › écran /`, `Page crashed`.
+  Ticket à ouvrir : bloc 1 de « Tickets à ouvrir ».
 - « 233 skipped » est normal : les captures sont ignorées hors
   `scripts/captures.sh`, dans les 6 séries vertes comme ailleurs.
 
-## Pics de mémoire, cible seule
+## Durée et mémoire par cible, cache froid puis chaud
 
-| Cible | Durée (s) | Pic cumulé (Mo) | maxrss, = `time -v` (Mo) | File |
-|---|---|---|---|---|
-| front | 3 | 586 | 521 | d'abord |
-| e2e-fixture (`go test -c`) | 18 | 709 | 666 | d'abord |
-| Playwright | 620 | 1 895 | 497 | e2e |
-| fmt | 7 | 230 | 121 | légère |
-| front-check | 18 | 771 | 388 | légère |
-| dupl | 4 | 696 | 652 | légère |
-| scripts-test | 2 | 2 | 11 | légère |
-| build | 22 | 815 | 771 | légère |
-| vet | 23 | 1 680 | 708 | lourde |
-| vulncheck | 7 | 1 774 | 1 818 | lourde |
-| staticcheck | 15 | 1 180 | 676 | lourde |
-| gosec | 41 | 1 923 | 1 513 | lourde |
-| go test ./... | 139 à 252 | 1 738 | 346 | lourde |
+Chaque cible seule, l'une après l'autre. Froid : `GOCACHE` et
+`XDG_CACHE_HOME` (caches de staticcheck et des outils) pointés sur des
+dossiers vides propres à la mesure, TMPDIR neuf ; `web/node_modules`, les
+modules Go téléchargés et Chromium restent en place. Chaud : la même cible
+relancée aussitôt sur ces dossiers. `GOFLAGS=-count=1` dans les deux cas (pas
+de cache de résultats de tests). Playwright passe sous `flock
+/home/orca/e2e.lock`, attente non comptée. Toutes vertes (code 0).
 
-Le pire moment à deux : Playwright + build, environ 2,7 Go.
+| Cible | Froid (s) | Chaud (s) | Pic cumulé froid (Mo) | Pic cumulé chaud (Mo) | maxrss froid, = `time -v` (Mo) | maxrss chaud (Mo) | Cache Go rempli (Mo) | File |
+|---|---|---|---|---|---|---|---|---|
+| front | 3 | 3 | 404 | 434 | 330 | 361 | 1 | d'abord |
+| e2e-fixture (`go test -c`) | 50 | 0 | 916 | 45 | 797 | 47 | 264 | d'abord |
+| Playwright | 689 | 718 | 1 640 | 1 612 | 486 | 489 | — | e2e |
+| fmt | 16 | 7 | 493 | 79 | 287 | 47 | 86 | légère |
+| front-check | 19 | 16 | 918 | 736 | 385 | 405 | 1 | légère |
+| dupl | 18 | 16 | 690 | 713 | 645 | 666 | 50 | légère |
+| scripts-test | 2 | 2 | 12 | 12 | 11 | 11 | 1 | légère |
+| build | 51 | 0 | 836 | 47 | 791 | 45 | 250 | légère |
+| vet | 62 | 1 | 1 592 | 58 | 723 | 56 | 509 | lourde |
+| vulncheck | 21 | 13 | 1 619 | 1 441 | 1 592 | 1 397 | 157 | lourde |
+| staticcheck | 84 | 1 | 1 470 | 129 | 1 278 | 67 | 809 | lourde |
+| gosec | 178 | 12 | 2 199 | 552 | 1 469 | 297 | 841 | lourde |
+| go test ./... | 223 | 148 | 1 674 | 1 644 | 725 | 332 | 667 | lourde |
+| **somme, en série** | **1 416** | **937** | | | | | | |
+
+- Pic cumulé : somme des RSS de l'arbre de processus, relevée toutes les
+  0,2 s ; maxrss : le plus gros processus seul.
+- À chaud, le temps de `make ci` est presque tout entier Playwright
+  (718 s) et go test (148 s). Playwright ne dépend pas du cache Go : l'écart
+  froid/chaud (689/718 s) est le bruit de la VM.
+- Le pire moment à deux, à froid : Playwright (1,64 à 1,9 Go) + front-check
+  (0,92 Go), environ 2,8 Go. gosec à froid (2,2 Go) passe seul.
 
 ## Les 10 paquets Go les plus lents
 
@@ -129,10 +154,46 @@ plus rien et durent 40 ms. Le parcours est séquentiel par construction.
 |---|---|---|---|
 | `go test -p` | `-p 8` (défaut) 139 s / 1,73 Go ; `-p 4` 167 s / 1,04 Go ; `-p 2` 231 s / 0,59 Go | aucun seul (plus lent) ; seulement utile avec la piste C | aucun sur les tests ; temps perdu |
 | `t.Parallel()` dans store, server, cmd/kagu | 0 usage ; 1 085 tests ; 616 s de tests pour 8 cœurs = plancher de 77 s | go test 139 s → 80 s environ (≤ 60 s), estimé, non mesuré | relire 1 085 tests : `t.Setenv`, registres remplacés en test, `os.Chdir`, ports fixes ; pic mémoire inconnu (plus de bases ouvertes à la fois) |
-| Workers Playwright = 2, tel quel | **913 s, rouge** : `b1-sauvegardes.spec.ts:197` (la fenêtre ne se ferme pas, `toHaveCount(0)`, 5 s), 4 tests non joués ; `parcours.spec.ts` 783 s ; pic 1,97 Go | **négatif** (+250 s) | un seul serveur, un seul état : les specs se gênent ; rejeté |
+| Workers Playwright = 2, tel quel | **913 s, rouge** : `b1-sauvegardes.spec.ts:197` (la fenêtre ne se ferme pas, `toHaveCount(0)`, 5 s), 4 tests non joués ; `parcours.spec.ts` 783 s ; pic 1,97 Go | **négatif** (+250 s) | un seul serveur, un seul état : les specs se gênent ; rejeté ; bloc 2 de « Tickets à ouvrir » |
 | Caches (résultats de tests, staticcheck, gosec) | file lourde : 189 s sans cache de tests, 167 s au 1er passage, **11 s** sans changement | déjà actif dans le vrai `make ci` (mes séries le coupent pour comparer) ; jusqu'à 178 s quand rien n'a changé | un test qui lit un état hors du module (heure, réseau, fichier extérieur) peut rester vert en cache ; rien à changer |
 | Front construit une fois | 3 s par construction ; `make ci` le construit déjà une fois | 0 s en local ; environ 12 s dans `ci.yml` (vet, staticcheck, test, build le refont) | une cible fichier avec dépendances incomplètes servirait un `dist/` périmé ; `.github/` hors périmètre ici |
 | `playwright install` | 1 s si Chromium est là | 0 | — |
+
+## Tickets à ouvrir
+
+Raph les ouvre et cite leurs numéros ici.
+
+**1. e2e : `parcours.spec.ts › écran /` meurt sur « Page crashed »**
+- Constat : le 30/11 à 14 h 13, `parcours.spec.ts:27 › écran /` échoue
+  après 8,0 min : `Error: page.goto: Page crashed`, en ouvrant
+  `/machines/local/agent` (`web/e2e/support/actions.ts:207`).
+  `parcours.spec.ts:43 › chaque route du routeur a été visitée` tombe
+  ensuite par voie de conséquence. 1 fois sur 11 parcours complets relevés
+  ce jour-là, sur une VM chargée (autres e2e, charge 7 à 16) ; la mémoire
+  disponible à cet instant n'a pas été relevée. Journal :
+  `/home/orca/tmp-kagu-hcci/avant-chaud/e2e.log`.
+- Reproduire : `make e2e-fixture && cd web && flock /home/orca/e2e.lock npx
+  playwright test --config e2e/playwright.config.ts parcours.spec.ts`,
+  à répéter (cas rare).
+- Critère qui ferme : la cause est nommée (mémoire de Chromium, page
+  `/machines/local/agent` ou autre), et 10 parcours complets de suite sont
+  verts sur la VM chargée ; ou le parcours rapporte la cause du crash
+  (mémoire disponible, page) au lieu de la seule erreur.
+
+**2. e2e : `b1-sauvegardes.spec.ts:197` rouge à deux workers**
+- Constat : `npx playwright test --config e2e/playwright.config.ts
+  --workers=2` (après `make e2e-fixture`, sous `flock
+  /home/orca/e2e.lock`) : `b1-sauvegardes.spec.ts:197 › assistant :
+  sauvegarder un service, de bout en bout` échoue ligne 243,
+  `expect(dialog).toHaveCount(0)`, délai de 5 000 ms ; 4 tests non joués ;
+  913 s au lieu de 486 à 672 s. Vert à un worker (6 séries sur 6). Les specs
+  partagent un serveur et son état (`playwright.config.ts` : « Un seul
+  serveur, un seul état ») : un autre fichier change l'état pendant
+  l'assistant.
+- Reproduire : la commande ci-dessus, une fois (rouge au seul essai fait).
+- Critère qui ferme : `--workers=2` vert 5 fois de suite (état séparé par
+  worker), ou décision de Lucas de garder `workers: 1` (piste A abandonnée),
+  écrite dans le ticket.
 
 ## Ce que Lucas décide
 
@@ -181,13 +242,19 @@ sans `.NOTPARALLEL` ; sans la garde, la même mutation laisse
 
 ## Listes de tests, avant et après
 
-Dans `duree-make-ci/` : `go-avant.txt`, `go-apres.txt` (`go test -list`,
-paquet et nom, 3 454 tests), `e2e-avant.txt`, `e2e-apres.txt`
-(`playwright test --list`, 437 tests dans 62 fichiers).
+Une liste par famille dans `duree-make-ci/` : `go-tests.txt`
+(`go test -list '.*' ./...`, paquet et nom, 3 454 tests) et `e2e-tests.txt`
+(`npx playwright test --config e2e/playwright.config.ts --list`, 437 tests
+dans 62 fichiers). Les listes avant viennent d'un worktree au commit de base
+`9971ceba`, les listes après de la branche :
 
-| Comparaison | `diff` |
-|---|---|
-| `go-avant.txt` / `go-apres.txt` | code 0, identiques |
-| `e2e-avant.txt` / `e2e-apres.txt` | code 0, identiques |
-| listes de la relecture (`/home/orca/tmp-kagu-hcci/listes/`) / listes après | code 0 et code 0 |
-| vitest (front-check), 6 séries | 137 fichiers, 1 096 tests à chaque fois |
+```
+$ diff go-avant.txt go-apres.txt; echo "code=$?"
+code=0
+$ diff e2e-avant.txt e2e-apres.txt; echo "code=$?"
+code=0
+```
+
+Sortie vide : identiques. Même résultat face aux listes de la relecture
+(`/home/orca/tmp-kagu-hcci/listes/`). vitest (front-check), 6 séries :
+137 fichiers, 1 096 tests à chaque fois.

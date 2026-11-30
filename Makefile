@@ -78,7 +78,7 @@ test: front
 # make ci : deux files, jamais deux étapes lourdes en mémoire à la fois (un
 # processus de 2 Go tué par le noyau a fait tomber la VM de 8 Go, 30/11/2026).
 # Pics mesurés seuls (somme des processus) : Playwright 1,9 Go ; à côté, les
-# légères, 0,8 Go au plus. vet et vulncheck (1,7-1,8 Go) passent avec les
+# légères, 0,9 Go au plus. vet et vulncheck (1,6-1,8 Go) passent avec les
 # lourdes, une par une, le parcours fini. -O garde la sortie d'un seul tenant.
 ifeq ($(MAKECMDGOALS),ci)
 MAKEFLAGS += -j2 --output-sync=target
