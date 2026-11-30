@@ -1193,35 +1193,55 @@ func TestR_B2_10_UpgradeRefusesAReleaseOfARetiredKey(t *testing.T) {
 
 // R-B2-10, R-B2-11 : une montée confirmée efface kagu.previous quand la
 // version d'où elle part est sous le plancher de celle installée : une
-// remède (l'import par serve a retiré la clé courante), ou un « floor: »
-// égal à sa version. Signée par la courante sans plancher, l'ancien binaire
-// reste. Une remède muette revient seule par kagu.previous : rien n'est
-// effacé avant « Serveur répond ». --resume, ensuite, n'a rien à reprendre.
+// remède (importée par serve pendant la montée, ou avant et prise à sa
+// bibliothèque), ou un « floor: » égal à sa version. Signée par la courante
+// sans plancher, l'ancien binaire reste. Une remède muette revient seule par
+// kagu.previous : rien n'est effacé avant « Serveur répond ». --resume,
+// ensuite, n'a rien à reprendre.
 func TestR_B2_10_UpgradeErasesThePreviousBinaryOfARetiredKey(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		publish func(b *upgradeBench)
 		erased  bool
+		// fromLibrary : la version est prise à la bibliothèque, serve
+		// n'importe rien.
+		fromLibrary bool
 	}{
 		{"remedy signed by the backup key", func(b *upgradeBench) {
 			b.publish(b.withBackupKey())
 			b.serve.retiresKey = true
-		}, true},
+		}, true, false},
+		{"remedy without floor, imported before, taken from the library", func(b *upgradeBench) {
+			// release import l'a rangée et a noté la clé retirée : serve
+			// ne la réimporte pas, et ne dirait plus la clé retirée.
+			remedy := b.publish(b.withBackupKey())
+			state, err := os.OpenRoot(b.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer state.Close()
+			if _, retired, err := release.NewLibrary(state, b.keys).Import(remedy); err != nil || !retired {
+				t.Fatalf("import: retired %v, %v", retired, err)
+			}
+		}, true, true},
 		{"signed by the current key, no floor", func(b *upgradeBench) {
 			b.publish(b.private)
-		}, false},
+		}, false, false},
 		{"floor at its own version", func(b *upgradeBench) {
 			b.published = releasetest.WriteWithFloor(t, b.private, upgradeTarget, upgradeTarget, b.binaries)
-		}, true},
+		}, true, false},
 		{"floor below the version it leaves", func(b *upgradeBench) {
 			b.published = releasetest.WriteWithFloor(t, b.private, upgradeTarget, version.Number(), b.binaries)
-		}, false},
+		}, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			b := newUpgradeBench(t)
 			test.publish(b)
 			if err := b.upgrade("--" + inUnitFlag); err != nil {
 				t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+			}
+			if imported := len(b.serve.imports) != 0; imported == test.fromLibrary {
+				t.Fatalf("serve imported %v", b.serve.imports)
 			}
 			_, err := os.Lstat(b.paths.previous)
 			if erased := errors.Is(err, fs.ErrNotExist); erased != test.erased {
