@@ -39,7 +39,7 @@ describe("projectFormOf et projectRequestOf", () => {
   });
 
   it("partent d'un projet non publié, dans la langue de l'interface", () => {
-    expect(emptyProjectForm("fr")).toEqual({ name: "", title: "", environment: "production", published: false, slug: "", announcement: "", language: "fr" });
+    expect(emptyProjectForm("fr", "prod")).toEqual({ name: "", title: "", environment: "prod", published: false, slug: "", announcement: "", language: "fr" });
   });
 });
 
@@ -63,5 +63,17 @@ describe("projectLabel et publicAddressOf", () => {
     expect(projectLabel(published)).toBe("Client A");
     expect(projectLabel(draft)).toBe("brouillon");
     expect(publicAddressOf("client-a")).toBe("/statut/client-a");
+  });
+});
+
+// R-C1-1 : le nom du principal par défaut vient du serveur
+// (main_environment_name) ; lib/ ne l'écrit pas une deuxième fois.
+const libSources = import.meta.glob<string>(["./*.ts", "!./*.test.ts"], { eager: true, import: "default", query: "?raw" });
+
+describe("R-C1-1 : le nom du principal", () => {
+  it("n'est écrit nulle part dans lib/", () => {
+    expect(Object.keys(libSources).length).toBeGreaterThan(0);
+    const writing = Object.entries(libSources).filter(([, source]) => /["'`]production["'`]/.test(source));
+    expect(writing.map(([file]) => file)).toEqual([]);
   });
 });

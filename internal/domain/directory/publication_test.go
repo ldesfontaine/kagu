@@ -73,7 +73,7 @@ func TestProjects_PublicationRefusesWhatMakesNoSense(t *testing.T) {
 		{"slug qui commence par un tiret", directory.PublicationDefinition{Slug: "-a"}, directory.ErrSlugInvalid},
 		{"slug avec une barre", directory.PublicationDefinition{Slug: "a/b"}, directory.ErrSlugInvalid},
 		{"slug réservé", directory.PublicationDefinition{Slug: "api"}, directory.ErrSlugInvalid},
-		{"slug trop long", directory.PublicationDefinition{Slug: strings.Repeat("a", directory.MaxSlugLength+1)}, directory.ErrSlugInvalid},
+		{"slug de 64", directory.PublicationDefinition{Slug: strings.Repeat("a", 64)}, directory.ErrSlugInvalid},
 		{"slug pris par un autre projet", directory.PublicationDefinition{Slug: "statut"}, directory.ErrSlugTaken},
 		{"langue inconnue", directory.PublicationDefinition{Slug: "b", Language: "de"}, directory.ErrLanguageInvalid},
 		{"annonce trop longue", directory.PublicationDefinition{Slug: "b", Announcement: strings.Repeat("a", directory.MaxAnnouncementLength+1)}, directory.ErrAnnouncementInvalid},

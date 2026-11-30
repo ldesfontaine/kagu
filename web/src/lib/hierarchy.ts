@@ -30,7 +30,7 @@ export function projectPagePath(projectID: string, environmentName = ""): string
 }
 
 // Un environnement se nomme (sélecteur, fil, filtre) seulement quand le
-// projet en a plusieurs : avec un seul, ni sélecteur ni « production ».
+// projet en a plusieurs : avec un seul, ni sélecteur ni nom de principal.
 export function showsEnvironments(project: Pick<Project, "environments">): boolean {
   return project.environments.length > 1;
 }

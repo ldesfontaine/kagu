@@ -114,8 +114,12 @@ type declaredServicesResponse struct {
 	Services []declaredServiceJSON `json:"services"`
 }
 
+// projectsResponse : main_environment_name est le nom que prend le
+// principal d'un projet neuf quand rien n'est tapé (R-C1-1) ; le formulaire
+// le propose sans l'écrire lui-même.
 type projectsResponse struct {
-	Projects []projectJSON `json:"projects"`
+	Projects            []projectJSON `json:"projects"`
+	MainEnvironmentName string        `json:"main_environment_name"`
 }
 
 // La liste Projets (R-C1-10) : base range le projet en dernier, sous
@@ -455,7 +459,7 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, projectsResponse{Projects: projects})
+	s.writeAPI(w, http.StatusOK, projectsResponse{Projects: projects, MainEnvironmentName: directory.MainEnvironmentName})
 }
 
 // listShownProjects rend la liste Projets : ce que l'écran montre, dans

@@ -17,6 +17,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	kitrefusal "github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // kagu agent rights | grant <droit>[=valeur]… [--for <durée>|permanent]
@@ -349,7 +350,7 @@ func printRightNotices(out io.Writer, text lang.Catalog, change agent.PolicyChan
 		if notice.OtherAccount {
 			term := agentpolicy.TermPermanent
 			if expiry := change.After.Expiries[right.Name]; !expiry.Until.IsZero() {
-				term = agentpolicy.FormatTerm(expiry.Until.Sub(expiry.Granted.Now))
+				term = shape.FormatDuration(expiry.Until.Sub(expiry.Granted.Now))
 			}
 			fmt.Fprintln(out, text.Format("agent.policy_other_account", brand.Command, right.Name, term))
 		}

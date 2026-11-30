@@ -2,12 +2,12 @@ package machine
 
 import (
 	"errors"
-	"regexp"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // L'identifiant stable de la machine Kagu : la ligne qu'elle a toujours
@@ -184,10 +184,8 @@ func RefuseDeletion(plan deletion.Plan) error {
 
 // Un nom de machine se lit comme une étiquette DNS : il servira dans des
 // noms d'hôte (whoami.vps-paris-1…).
-var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-
 func ValidateName(name string) error {
-	if !namePattern.MatchString(name) {
+	if shape.MachineName(name) != nil {
 		return ErrNameInvalid
 	}
 	return nil

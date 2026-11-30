@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -928,15 +929,19 @@ func TestOneDefinition_NoGestureWrittenAgain(t *testing.T) {
 var repeatedRegexpExceptions = map[string]string{}
 
 // Un même littéral de regexp.MustCompile n'apparaît qu'une fois hors tests :
-// la deuxième écriture d'une forme est une deuxième définition.
+// la deuxième écriture d'une forme est une deuxième définition. Deux
+// littéraux différents qui reconnaissent le même langage sur regexpCases en
+// sont une aussi, comme une boucle qui refait [a-z0-9-] à la main.
 func TestOneDefinition_RegexpLiteralOnce(t *testing.T) {
 	places := map[string][]string{}
+	var loops []string
 	checked := 0
 	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
 		checked++
 		for pattern, found := range regexpLiterals(fileSet, file) {
 			places[pattern] = append(places[pattern], found...)
 		}
+		loops = append(loops, handWrittenShortNameLoops(fileSet, file)...)
 	})
 	if checked == 0 {
 		t.Fatal("no source file seen: the guard no longer sees the code")
@@ -955,6 +960,145 @@ func TestOneDefinition_RegexpLiteralOnce(t *testing.T) {
 		if _, seen := places[pattern]; !seen {
 			t.Errorf("exception %s : le motif a disparu, la retirer", pattern)
 		}
+	}
+	for _, group := range equivalentRegexps(slices.Collect(maps.Keys(places))) {
+		var where []string
+		for _, pattern := range group {
+			where = append(where, pattern+" ("+strings.Join(places[pattern], ", ")+")")
+		}
+		t.Errorf("ces motifs reconnaissent le même langage : %s ; un seul littéral, dans internal/kit/shape ou chez son domaine", strings.Join(where, " ; "))
+	}
+	for _, place := range loops {
+		t.Errorf("%s : une boucle refait [a-z0-9-] à la main ; appeler la forme de internal/kit/shape (Slug, ProjectName…)", place)
+	}
+}
+
+// regexpCases : les chaînes sur lesquelles deux motifs se comparent : toutes
+// celles de un à trois signes sur un alphabet qui sépare les formes de noms,
+// puis des suites de 4 à 300 signes, pour que deux bornes différentes
+// donnent deux langages différents.
+func regexpCases() []string {
+	alphabet := []string{"a", "f", "z", "A", "Z", "0", "9", "-", "_", ".", ",", ":", "/", "@", "+", "$", " ", "é"}
+	cases := []string{""}
+	previous := []string{""}
+	for range 3 {
+		var longer []string
+		for _, prefix := range previous {
+			for _, sign := range alphabet {
+				longer = append(longer, prefix+sign)
+			}
+		}
+		cases = append(cases, longer...)
+		previous = longer
+	}
+	for length := 4; length <= 300; length++ {
+		for _, sign := range []string{"a", "A", "0", "-", "_"} {
+			cases = append(cases, strings.Repeat(sign, length), "a"+strings.Repeat(sign, length-2)+"a")
+		}
+	}
+	return cases
+}
+
+// equivalentRegexps rend les groupes de motifs distincts qui acceptent et
+// refusent les mêmes regexpCases. Un motif qui les refuse toutes (une
+// empreinte, un chemin) ou les accepte toutes ne se compare pas : la table
+// ne dit rien de lui.
+func equivalentRegexps(patterns []string) [][]string {
+	cases := regexpCases()
+	bySignature := map[string][]string{}
+	for _, pattern := range patterns {
+		compiled := regexp.MustCompile(pattern)
+		signature := make([]byte, len(cases))
+		matched := 0
+		for index, text := range cases {
+			signature[index] = '0'
+			if compiled.MatchString(text) {
+				signature[index] = '1'
+				matched++
+			}
+		}
+		if matched == 0 || matched == len(cases) {
+			continue
+		}
+		bySignature[string(signature)] = append(bySignature[string(signature)], pattern)
+	}
+	var groups [][]string
+	for _, group := range bySignature {
+		if len(group) > 1 {
+			sort.Strings(group)
+			groups = append(groups, group)
+		}
+	}
+	return groups
+}
+
+// handWrittenShortNameLoops relève les boucles `for … range` qui comparent
+// leurs signes à 'a'–'z', '0'–'9' et '-' sans les majuscules : [a-z0-9-]
+// réécrit à la main.
+func handWrittenShortNameLoops(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		loop, ok := node.(*ast.RangeStmt)
+		if !ok {
+			return true
+		}
+		signs := map[string]bool{}
+		ast.Inspect(loop.Body, func(inner ast.Node) bool {
+			if literal, ok := inner.(*ast.BasicLit); ok && literal.Kind == token.CHAR {
+				signs[literal.Value] = true
+			}
+			return true
+		})
+		shortName := signs["'a'"] && signs["'z'"] && signs["'0'"] && signs["'9'"] && signs["'-'"]
+		if shortName && !signs["'A'"] {
+			found = append(found, fileSet.Position(loop.Pos()).String())
+		}
+		return true
+	})
+	return found
+}
+
+// La garde des formes voit ses deux fautes (N-5, N-9 d'ARB-19) : un motif
+// réécrit autrement, une boucle [a-z0-9-] ; une borne différente n'est pas
+// la même forme.
+func TestOneDefinition_ShapeGuardsCatchTheirFault(t *testing.T) {
+	groups := equivalentRegexps([]string{
+		`^[a-z0-9][a-z0-9-]{0,62}$`,
+		`^[a-z\d][a-z\d-]{0,62}$`,
+		`^[a-z0-9][a-z0-9-]{0,39}$`,
+	})
+	if len(groups) != 1 || len(groups[0]) != 2 || slices.Contains(groups[0], `^[a-z0-9][a-z0-9-]{0,39}$`) {
+		t.Errorf("rewritten pattern not caught, or bound mistaken for the same form: %v", groups)
+	}
+	const faulty = `package faulty
+
+func validSlug(slug string) bool {
+	for index, char := range slug {
+		isLower := char >= 'a' && char <= 'z'
+		isDigit := char >= '0' && char <= '9'
+		if !isLower && !isDigit && (char != '-' || index == 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func header(name string) bool {
+	for _, char := range name {
+		if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '-') {
+			return false
+		}
+	}
+	return true
+}
+`
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "faulty.go", faulty, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := handWrittenShortNameLoops(fileSet, file); len(got) != 1 || !strings.HasPrefix(got[0], "faulty.go:4:") {
+		t.Errorf("hand-written [a-z0-9-] loop not caught alone: %v", got)
 	}
 }
 

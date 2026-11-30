@@ -1,0 +1,19 @@
+[
+  { "text": "Été", "max_length": 24, "want": "ete" },
+  { "text": "éàç", "max_length": 24, "want": "eac" },
+  { "text": "Crème brûlée", "max_length": 24, "want": "creme-brulee" },
+  { "text": "Ça va ?", "max_length": 24, "want": "ca-va" },
+  { "text": "İstanbul", "max_length": 24, "want": "istanbul" },
+  { "text": "Œuvre", "max_length": 24, "want": "uvre" },
+  { "text": "a^b", "max_length": 24, "want": "ab" },
+  { "text": "Blog", "max_length": 24, "want": "blog" },
+  { "text": "_front_", "max_length": 24, "want": "front" },
+  { "text": "a--b", "max_length": 24, "want": "a-b" },
+  { "text": "a_________________________b", "max_length": 24, "want": "a-b" },
+  { "text": "Pare-feu  principal !!", "max_length": 40, "want": "pare-feu-principal" },
+  { "text": "Serveur 01 (Paris)", "max_length": 21, "want": "serveur-01-paris" },
+  { "text": "my_very_long_service_name_x", "max_length": 24, "want": "my-very-long-service-nam" },
+  { "text": "abc-def", "max_length": 4, "want": "abc" },
+  { "text": "!!!", "max_length": 24, "want": "" },
+  { "text": "", "max_length": 24, "want": "" }
+]

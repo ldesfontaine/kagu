@@ -2,7 +2,6 @@ package agentwire
 
 import (
 	"errors"
-	"regexp"
 	"slices"
 
 	imageref "github.com/ldesfontaine/kagu/internal/kit/registry"
@@ -35,16 +34,13 @@ const (
 	EngineMongo    = shape.EngineMongo
 )
 
-var (
-	errResticPart   = errors.New("restic: backup part invalid")
-	dockerNameRegex = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
-)
+var errResticPart = errors.New("restic: backup part invalid")
 
 // IsDockerName dit si un nom peut être celui d'un conteneur ou d'un volume
 // Docker : jamais de « / », d'espace ni de « : » (il resterait un seul
 // argument, sans interprétation).
 func IsDockerName(name string) bool {
-	return dockerNameRegex.MatchString(name)
+	return shape.PlainName(name)
 }
 
 // DatabaseEngine rend le moteur que l'image d'un conteneur désigne, lu dans

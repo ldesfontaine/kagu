@@ -6,18 +6,18 @@ import { Failure } from "../../components/Failure";
 import { Field, Input } from "../../components/Field";
 import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
-import { mainEnvironmentName } from "../../lib/projects";
 
 // Créer un projet sans quitter l'assistant d'un service : le nom, son
-// environnement principal (prérempli, R-C1-1), un bouton, et le projet est
-// créé puis choisi. Sans cela, l'étape « Projet » finissait sur une impasse et
-// un assistant à moitié rempli. Entrée crée le projet : elle ne passe pas à
-// l'étape suivante.
-export function NewProject({ onCreated }: { onCreated: (project: Project) => void }) {
+// environnement principal (prérempli du nom que rend le serveur, R-C1-1), un
+// bouton, et le projet est créé puis choisi. Sans cela, l'étape « Projet »
+// finissait sur une impasse et un assistant à moitié rempli. Entrée crée le
+// projet : elle ne passe pas à l'étape suivante.
+export function NewProject({ mainEnvironmentName, onCreated }: { mainEnvironmentName: string; onCreated: (project: Project) => void }) {
   const t = useT();
   const action = useAction();
   const [name, setName] = useState("");
-  const [environment, setEnvironment] = useState(mainEnvironmentName);
+  const [typedEnvironment, setEnvironment] = useState<string | null>(null);
+  const environment = typedEnvironment ?? mainEnvironmentName;
   const create = () => {
     if (name.trim() === "") {
       return;
@@ -26,7 +26,7 @@ export function NewProject({ onCreated }: { onCreated: (project: Project) => voi
       topic: "directory",
       onDone: (project) => {
         setName("");
-        setEnvironment(mainEnvironmentName);
+        setEnvironment(null);
         onCreated(project);
       },
     });

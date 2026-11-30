@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from "react-router";
 
-import { saveProject, useProject, useProjectServices } from "../../api/directory";
+import { saveProject, useProject, useProjects, useProjectServices, type Project, type ProjectsResponse } from "../../api/directory";
 import { Failure } from "../../components/Failure";
 import { Checkbox, Field, Input, Textarea } from "../../components/Field";
 import { Modal } from "../../components/Modal";
@@ -28,7 +28,9 @@ export function ProjectWizard() {
   const navigate = useNavigate();
   const existing = useProject(id ?? null);
   const members = useProjectServices(id ?? null);
-  const form = useForm(emptyProjectForm(language), isEditing ? { source: existing.data, fill: projectFormOf } : null);
+  const projects = useProjects(!isEditing);
+  const start = startOf(language, isEditing ? existing.data : null, projects.data);
+  const form = useForm(emptyProjectForm(language, ""), { source: start, fill: (values) => values });
   const action = useAction();
 
   const close = () => void navigate(projectsPath, { replace: true });
@@ -37,7 +39,7 @@ export function ProjectWizard() {
     action.run(() => saveProject(id, body), { topic: "all", onDone: close });
   };
 
-  const base = isEditing && existing.data !== null ? projectFormOf(existing.data) : emptyProjectForm(language);
+  const base = start ?? emptyProjectForm(language, "");
   return (
     <Modal title={isEditing ? t("project.edit_title") : t("project.new_title")} onClose={close} dirty={form.isFilled && isFormModified(form.values, base)} wide>
       <p className="secondary">{isEditing ? t("project.edit_subtitle") : t("project.new_subtitle")}</p>
@@ -57,7 +59,20 @@ export function ProjectWizard() {
   );
 }
 
-type ProjectForm = ReturnType<typeof useForm<ProjectFormValues, Parameters<typeof projectFormOf>[0]>>;
+// Ce dont le formulaire part : le projet modifié ; à la création, un projet
+// vide dont le principal porte le nom que le serveur rend (R-C1-1). Nul tant
+// que la source n'est pas arrivée.
+function startOf(language: string, existing: Project | null, projects: ProjectsResponse | null): ProjectFormValues | null {
+  if (existing !== null) {
+    return projectFormOf(existing);
+  }
+  if (projects !== null) {
+    return emptyProjectForm(language, projects.main_environment_name);
+  }
+  return null;
+}
+
+type ProjectForm = ReturnType<typeof useForm<ProjectFormValues, ProjectFormValues>>;
 
 function stepsOf(t: Translate, form: ProjectForm, isEditing: boolean, services: { id: string; name: string; machine_name: string }[]): WizardStep[] {
   const { values, change } = form;

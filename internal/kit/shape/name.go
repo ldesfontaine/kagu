@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Les noms courts (R-C1-13) : ils font le dossier
@@ -15,6 +18,9 @@ const (
 	MaxProjectName     = 24
 	MaxServiceName     = 21
 	MaxEnvironmentName = 16
+	// MaxMachineName : un nom de machine est une étiquette DNS entière
+	// (whoami.vps-paris-1…).
+	MaxMachineName = 63
 )
 
 var (
@@ -26,7 +32,7 @@ var (
 var (
 	shortName       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	environmentName = regexp.MustCompile(`^[a-z0-9]+$`)
-	outsideShort    = regexp.MustCompile(`[^a-z0-9-]`)
+	outsideShort    = regexp.MustCompile(`[^a-z0-9]+`)
 )
 
 // ProjectName juge le nom d'un projet saisi : un nom court de 24 caractères
@@ -53,6 +59,12 @@ func EnvironmentName(name string) error {
 	return nil
 }
 
+// MachineName juge le nom d'une machine : un nom court de 63 caractères au
+// plus.
+func MachineName(name string) error {
+	return shortNameOf(name, MaxMachineName)
+}
+
 func shortNameOf(name string, maxLength int) error {
 	if !shortName.MatchString(name) {
 		return ErrNameNotShort
@@ -63,17 +75,30 @@ func shortNameOf(name string, maxLength int) error {
 	return nil
 }
 
-// Shorten rend la forme courte d'un nom proposé : minuscules, tout ce qui
-// n'est ni lettre, ni chiffre, ni tiret devient un tiret (« _ » compris),
-// coupé à maxLength, sans tiret aux bords. Vide si rien n'en reste :
-// l'appelant choisit alors son nom.
+// Shorten rend la forme courte d'un nom proposé : sans accent, en
+// minuscules, chaque suite de signes qui ne sont ni lettre ni chiffre devient
+// un seul tiret, coupé à maxLength, sans tiret aux bords. Vide si rien n'en
+// reste : l'appelant choisit alors son nom. Le front propose la même forme
+// (shortenName, web/src/lib/names.ts) ; testdata/shorten.json les tient
+// ensemble.
 func Shorten(text string, maxLength int) string {
-	name := outsideShort.ReplaceAllString(strings.ToLower(text), "-")
+	name := outsideShort.ReplaceAllString(strings.ToLower(withoutAccents(text)), "-")
 	name = strings.Trim(name, "-")
 	if len(name) > maxLength {
 		name = strings.TrimRight(name[:maxLength], "-")
 	}
 	return name
+}
+
+// withoutAccents retire les signes diacritiques après décomposition : « É »
+// donne « E », comme normalize("NFD") et \p{Diacritic} côté front.
+func withoutAccents(text string) string {
+	return strings.Map(func(char rune) rune {
+		if unicode.Is(unicode.Diacritic, char) {
+			return -1
+		}
+		return char
+	}, norm.NFD.String(text))
 }
 
 // Suffixed ajoute « -<suffix> » à un nom court sans dépasser maxLength : le
@@ -97,6 +122,7 @@ var (
 	unitName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 	folderName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	slugName     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	plainName    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	tagName      = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 	digestText   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	hex64Text    = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -117,6 +143,12 @@ func FolderName(name string) bool { return folderName.MatchString(name) }
 // Slug : un nom en minuscules, chiffres et tirets (destination, compte du
 // dépôt).
 func Slug(name string) bool { return slugName.MatchString(name) }
+
+// PlainName : un nom de 128 signes au plus, lettres, chiffres et « _.- »,
+// qui ne commence pas par un signe : il reste un seul argument et un seul
+// fichier, sans rien à échapper (conteneur ou volume Docker, colis d'un
+// ordre).
+func PlainName(name string) bool { return plainName.MatchString(name) }
 
 // Tag : le tag d'une image, ou la version d'une unité.
 func Tag(text string) bool { return tagName.MatchString(text) }

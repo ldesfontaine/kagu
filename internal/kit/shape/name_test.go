@@ -1,6 +1,9 @@
 package shape
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -26,6 +29,10 @@ func TestShortNames_JudgeTheThreeForms(t *testing.T) {
 		{"environnement de 17", EnvironmentName, strings.Repeat("e", 17), false},
 		{"environnement avec -", EnvironmentName, "pre-prod", false},
 		{"environnement vide", EnvironmentName, "", false},
+		{"machine de 63", MachineName, strings.Repeat("m", 63), true},
+		{"machine de 64", MachineName, strings.Repeat("m", 64), false},
+		{"machine qui finit par -", MachineName, "vps-", false},
+		{"machine en majuscules", MachineName, "VPS", false},
 	}
 	for _, c := range cases {
 		if err := c.check(c.text); (err == nil) != c.ok {
@@ -34,18 +41,30 @@ func TestShortNames_JudgeTheThreeForms(t *testing.T) {
 	}
 }
 
-func TestShorten_GivesAShortNameOrNothing(t *testing.T) {
-	cases := map[string]string{
-		"my_very_long_service_name_x": "my-very-long-service-nam",
-		"Blog":                        "blog",
-		"_front_":                     "front",
-		"a_________________________b": "a",
-		"éàç":                         "",
+// shortenCase : une ligne de testdata/shorten.json, la table que le front
+// relit aussi (names.test.ts) : la même proposition des deux côtés.
+type shortenCase struct {
+	Text      string `json:"text"`
+	MaxLength int    `json:"max_length"`
+	Want      string `json:"want"`
+}
+
+func TestR_C1_13_ShortenProposesTheSameNameAsTheScreen(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "shorten.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for text, want := range cases {
-		got := Shorten(text, MaxProjectName)
-		if got != want || (got != "" && ProjectName(got) != nil) {
-			t.Errorf("Shorten(%q) = %q, attendu %q", text, got, want)
+	var cases []shortenCase
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("empty case table")
+	}
+	for _, c := range cases {
+		got := Shorten(c.Text, c.MaxLength)
+		if got != c.Want || (got != "" && shortNameOf(got, c.MaxLength) != nil) {
+			t.Errorf("Shorten(%q, %d) = %q, attendu %q", c.Text, c.MaxLength, got, c.Want)
 		}
 	}
 }
