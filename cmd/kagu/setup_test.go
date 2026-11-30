@@ -539,7 +539,7 @@ func TestR_B1_1_SetupAsksOnlyTheRightsAndDefaultsWithoutATerminal(t *testing.T) 
 
 func savedSetupState(t *testing.T, b *setupBench) setupState {
 	t.Helper()
-	state, err := readSetupState(b.paths.stateFile)
+	state, err := readStateFile[setupState](b.paths.stateFile)
 	if err != nil {
 		t.Fatal(err)
 	}
