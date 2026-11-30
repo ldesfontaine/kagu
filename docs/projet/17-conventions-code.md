@@ -376,6 +376,8 @@ un refus, une borne ou un geste de test, on cherche s'il existe : par le nom
 `go/ast` ; une exception se déclare dans `oneDefinitionExceptions`, avec sa
 raison. Une garde a son test en négatif : elle échoue sur un source fautif.
 
+Une dette qu'une garde nouvelle met au jour n'est pas une exception : elle se range dans une liste d'attente nommée, avec sa raison, un plafond figé que le test tient (`len == plafond`) et le ticket qui la vide. Une exception se décide ; une dette ne fait que descendre.
+
 | Ce qui | Vit dans | Garde |
 | --- | --- | --- |
 | Attente d'une condition dans un test | `waittest.Until` | aucun `deadline := time.Now().Add(…)` dans un `_test.go`, aucun `waitFor` qui ne fait que relayer `waittest.Until` |

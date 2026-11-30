@@ -16,41 +16,33 @@ type routeClass struct {
 	routes []string
 }
 
-// Les écritures qui ne sont pas des gestes (R-A4-1) : elles règlent la
-// session de la personne, pas l'installation.
-var sessionRoutes = routeClass{
-	name:   "sessionRoutes",
-	reason: "pas un geste : ouvre, ferme ou règle la session de la personne",
+// La liste fermée de R-A4-1 : ce qui n'est pas un geste. Trois sortes, pas
+// une de plus, plus le fourre-tout qui ne fait que répondre 404.
+var notAGesture = routeClass{
+	name:   "notAGesture",
+	reason: "pas un geste (R-A4-1) : session, catalogue de langue, flux d'événements, fourre-tout 404",
 	routes: []string{
 		"PUT /api/session/language",
 		"POST /api/auth/setup",
 		"POST /api/auth/login",
 		"POST /api/auth/logout",
 		"POST /api/auth/reauth",
+		"GET /api/i18n/{code}",
+		"GET /api/events",
+		"* /api/",
 	},
 }
 
-// Les écritures de la page de statut : un jeton n'a rien à faire sur une page
-// publique (R-A4-6, ARB-20 Q2). Elles entrent au registre avec leur geste.
-var statusWrites = routeClass{
-	name:   "statusWrites",
-	reason: "personne seule, niveau 3 : la page publique n'est jamais ouverte à un jeton",
-	routes: []string{
-		"POST /api/status/components",
-		"PUT /api/status/components/{id}",
-		"DELETE /api/status/components/{id}",
-		"POST /api/status/incidents",
-		"PUT /api/status/incidents/{id}",
-		"DELETE /api/status/incidents/{id}",
-		"POST /api/status/incidents/{id}/updates",
-	},
-}
+// Les listes d'attente : une dette de R-A4-1 que la garde met au jour, pas une
+// exception. Le plafond est figé ; le ticket T11-01 les vide.
+const (
+	writesNotYetRegisteredCeiling = 69
+	readsClosedToTokensCeiling    = 46
+)
 
-// Les écritures d'opérateur pas encore inscrites au registre : un écart connu
-// de R-A4-1, pas une décision. Une écriture qui y entre un jour sort d'ici.
 var writesNotYetRegistered = routeClass{
 	name:   "writesNotYetRegistered",
-	reason: "écart connu : écriture de personne seule, pas encore un verbe du registre ni un niveau",
+	reason: "écriture d'opérateur pas encore au registre : dette de R-A4-1, vidée par T11-01",
 	routes: []string{
 		"POST /api/machines/tokens",
 		"DELETE /api/machines/tokens/{id}",
@@ -114,17 +106,20 @@ var writesNotYetRegistered = routeClass{
 		"POST /api/machines/{id}/restic-backups",
 		"PUT /api/machines/{id}/restic-backups/{backup}",
 		"DELETE /api/machines/{id}/restic-backups/{backup}",
+		"POST /api/status/components",
+		"PUT /api/status/components/{id}",
+		"DELETE /api/status/components/{id}",
+		"POST /api/status/incidents",
+		"PUT /api/status/incidents/{id}",
+		"DELETE /api/status/incidents/{id}",
+		"POST /api/status/incidents/{id}/updates",
 	},
 }
 
-// Les lectures fermées aux jetons : la liste blanche apiTokenRoutes ne les
-// ouvre pas, une lecture ajoutée l'est fermée par défaut.
 var readsClosedToTokens = routeClass{
 	name:   "readsClosedToTokens",
-	reason: "lecture de personne seule : hors de la liste blanche des jetons",
+	reason: "lecture fermée aux jetons (liste blanche) pas encore au registre : dette de R-A4-1, vidée par T11-01",
 	routes: []string{
-		"GET /api/i18n/{code}",
-		"GET /api/events",
 		"GET /api/machines/{id}/delete-plan",
 		"GET /api/machines/{id}/agent-update",
 		"GET /api/agent-migration",
@@ -174,14 +169,7 @@ var readsClosedToTokens = routeClass{
 	},
 }
 
-// Le fourre-tout de /api/ : il répond 404 à ce qu'aucune route ne sert.
-var unknownAPI = routeClass{
-	name:   "unknownAPI",
-	reason: "pas un geste : ne fait que répondre 404",
-	routes: []string{"* /api/"},
-}
-
-var routeClasses = []routeClass{unknownAPI, sessionRoutes, statusWrites, writesNotYetRegistered, readsClosedToTokens}
+var routeClasses = []routeClass{notAGesture, writesNotYetRegistered, readsClosedToTokens}
 
 // R-A4-1 : toute route d'opérateur sous /api/ est un verbe du registre, une
 // lecture de apiTokenRoutes, ou dans une liste nommée qui dit sa raison. Une
@@ -248,4 +236,41 @@ func classesOf(key string) []string {
 		}
 	}
 	return homes
+}
+
+// Une dette ne grandit pas : une route nouvelle entre au registre, une route
+// inscrite sort de la liste et abaisse le plafond.
+func TestR_A4_1_WaitingListsNeverGrow(t *testing.T) {
+	for _, waiting := range []struct {
+		class   routeClass
+		ceiling int
+	}{
+		{writesNotYetRegistered, writesNotYetRegisteredCeiling},
+		{readsClosedToTokens, readsClosedToTokensCeiling},
+	} {
+		if len(waiting.class.routes) != waiting.ceiling {
+			t.Errorf("%s : %d routes, plafond %d : une route nouvelle entre au registre (S-5) ; une route inscrite sort de la liste et abaisse le plafond",
+				waiting.class.name, len(waiting.class.routes), waiting.ceiling)
+		}
+	}
+}
+
+// La garde se prouve sur ses fautes : une route inconnue n'a aucun foyer, et
+// chacun des trois foyers est vu.
+func TestR_A4_1_GuardCatchesItsFault(t *testing.T) {
+	if homes := classesOf("POST /api/jamais"); len(homes) != 0 {
+		t.Errorf("route inconnue classée : %v", homes)
+	}
+	for key, home := range map[string]string{
+		"GET /api/session":     "apiTokenRoutes",
+		"POST /api/auth/login": "notAGesture",
+		"POST /api/probes":     "writesNotYetRegistered",
+	} {
+		if homes := classesOf(key); !slices.Equal(homes, []string{home}) {
+			t.Errorf("%s : foyers %v, attendu %s", key, homes, home)
+		}
+	}
+	if homes := classesOf("PUT /api/auth/password"); !slices.Equal(homes, []string{"registre"}) {
+		t.Errorf("verbe : foyers %v, attendu registre", homes)
+	}
 }
