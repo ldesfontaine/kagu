@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os/user"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -99,6 +101,34 @@ func TestT0409_VzdumpGate_AnythingOutsideTheClosedFormRunsNothing(t *testing.T) 
 	launched, header, _, _ := gateExchange(t, "105 zstd\n", false)
 	if len(launched) != 0 || header != gateRefused {
 		t.Errorf("a foreign peer: launched %q, header %q", launched, header)
+	}
+}
+
+// Une demande sans fin de ligne est coupée à la borne : la porte refuse dès
+// l'octet de trop, connexion encore ouverte, sans attendre le délai de lecture.
+func TestT0409_VzdumpGate_ARequestWithoutLineEndIsRefusedAtTheBound(t *testing.T) {
+	server, client := net.Pipe()
+	defer func() { _ = client.Close() }()
+	launch := func(context.Context, []string, io.Writer, io.Writer) (int, error) {
+		t.Error("vzdump ran")
+		return 0, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- serveVzdumpGate(context.Background(), server, true, launch)
+		_ = server.Close()
+	}()
+	go func() { _, _ = client.Write([]byte(strings.Repeat("1", maxGateRequestBytes+1))) }()
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	kind, payload, err := readGateFrame(bufio.NewReader(client))
+	if err != nil {
+		t.Fatalf("no answer before the read delay: %v", err)
+	}
+	if kind != gateFrameHeader || string(payload) != gateRefused {
+		t.Fatalf("kind %v payload %q", kind, payload)
+	}
+	if err := <-done; !errors.Is(err, errGateRequest) {
+		t.Fatalf("serve returned %v, want errGateRequest", err)
 	}
 }
 
