@@ -79,8 +79,8 @@ type Config struct {
 	WriteTimeoutSeconds     int `toml:"write_timeout_seconds" validate:"min=1,max=3600"`
 	// Les échecs comptés par compte (R-A2-16) : codes faux d'affilée qui
 	// suspendent le code (au plus ce que tient auth_settings), minutes de
-	// suspension, mots de passe faux par heure au-delà desquels le compte
-	// ralentit, secondes entre deux essais une fois ralenti.
+	// suspension, mots de passe faux par heure qui ralentissent le compte,
+	// secondes entre deux essais une fois ralenti.
 	TOTPMaxFailures         int `toml:"totp_max_failures" validate:"min=1,max=5"`
 	TOTPLockMinutes         int `toml:"totp_lock_minutes" validate:"min=1,max=1440"`
 	PasswordFailuresPerHour int `toml:"password_failures_per_hour" validate:"min=1,max=100000"`

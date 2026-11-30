@@ -5884,7 +5884,7 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   - **Le mot de passe** : faux à la connexion, à la redemande, au changement
     de mot de passe ou au retrait du code, il incrémente
     `password_failures_hour` dans l'heure qui commence au premier échec ; juste,
-    il remet le compteur à zéro. Au-delà du seuil, un essai de moins de 30 s
+    il remet le compteur à zéro. Au seuil, un essai de moins de 30 s
     après le précédent répond `429 auth.account_slowed`.
   - **L'alerte** : la suspension ouvre l'alerte `totp_locked` (danger, objet
     « compte », catégorie `access`) avec l'adresse de la dernière source et

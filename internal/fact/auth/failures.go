@@ -57,7 +57,7 @@ type AccountLimits struct {
 	// suspension.
 	TOTPFailures int
 	TOTPLock     time.Duration
-	// Les mots de passe faux de l'heure au-delà desquels le compte ralentit,
+	// Les mots de passe faux de l'heure qui ralentissent le compte,
 	// et l'intervalle entre deux essais une fois ralenti.
 	PasswordFailuresPerHour int
 	PasswordPace            time.Duration
@@ -130,7 +130,7 @@ func (f PasswordFailures) fail(at time.Time) PasswordFailures {
 // déjà suivi du délai. La base garde la seconde : l'instant est arrondi au-
 // dessus, pour que l'intervalle ne soit jamais plus court.
 func (f PasswordFailures) admit(at time.Time, limits AccountLimits) (PasswordFailures, bool) {
-	slowed := f.CountAt(at) > limits.PasswordFailuresPerHour
+	slowed := f.CountAt(at) >= limits.PasswordFailuresPerHour
 	if slowed && at.Before(f.LastAttempt.Add(limits.PasswordPace)) {
 		return f, false
 	}

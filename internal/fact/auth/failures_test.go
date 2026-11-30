@@ -124,22 +124,22 @@ func TestR_A2_16_OnlyACodeJudgedAfterTheRightPasswordCounts(t *testing.T) {
 	}
 }
 
-// R-A2-16 : au-delà de vingt mots de passe faux dans l'heure, le compte
-// n'accepte plus qu'un essai toutes les trente secondes, quelle que soit la
-// source, et un essai ralenti n'est pas même comparé.
+// R-A2-16 : vingt mots de passe faux dans l'heure ralentissent le compte : le
+// vingtième est encore comparé, le suivant attend trente secondes, quelle que
+// soit la source, et un essai ralenti n'est pas même comparé.
 func TestR_A2_16_TwentyWrongPasswordsSlowTheAccount(t *testing.T) {
 	service, store := newTestService(t)
 	now := totpNow
 	service.SetClock(func() time.Time { return now })
 	state := newNativeState(t, service)
-	for index := range DefaultPasswordFailuresPerHour + 1 {
+	for index := range DefaultPasswordFailuresPerHour {
 		source := fmt.Sprintf("198.51.100.%d", index)
 		if err := loginFrom(service, state, source, "a wrong passphrase", ""); !errors.Is(err, ErrLoginFailed) {
 			t.Fatalf("wrong password %d: got %v, want ErrLoginFailed", index+1, err)
 		}
 	}
 	if err := loginFrom(service, state, "198.51.100.99", "a wrong passphrase", ""); !errors.Is(err, ErrAccountSlowed) {
-		t.Fatalf("the 22nd wrong password: got %v, want ErrAccountSlowed", err)
+		t.Fatalf("the 21st wrong password: got %v, want ErrAccountSlowed", err)
 	}
 	if err := loginFrom(service, state, "198.51.100.98", testPassword, ""); !errors.Is(err, ErrAccountSlowed) {
 		t.Fatalf("the right password while slowed: got %v, want ErrAccountSlowed (never compared)", err)
@@ -189,7 +189,7 @@ func TestR_A2_16_WrongPasswordsOfAnotherHourDoNotAdd(t *testing.T) {
 func TestUnlock_LiftsTheSlowdown(t *testing.T) {
 	service, _ := newTestService(t)
 	state := newNativeState(t, service)
-	for range DefaultPasswordFailuresPerHour + 2 {
+	for range DefaultPasswordFailuresPerHour {
 		_ = loginFrom(service, state, "198.51.100.1", "a wrong passphrase", "")
 	}
 	if err := loginFrom(service, state, "198.51.100.1", testPassword, ""); !errors.Is(err, ErrAccountSlowed) {
