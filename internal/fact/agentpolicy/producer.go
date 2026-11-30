@@ -46,7 +46,5 @@ func normalizeProducers(given []string) ([]string, error) {
 // CoversProducer dit si le droit backup.produce de la liste nomme ce
 // producteur.
 func CoversProducer(capabilities []Capability, name string) bool {
-	return slices.ContainsFunc(capabilities, func(capability Capability) bool {
-		return capability.Name == CapabilityBackupProduce && slices.Contains(capability.Paths, name)
-	})
+	return holdsExactly(capabilities, CapabilityBackupProduce, name)
 }

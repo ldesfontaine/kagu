@@ -2,6 +2,7 @@ package agentpolicy
 
 import (
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -43,8 +44,8 @@ type RightFit struct {
 }
 
 // Fit dit si l'agent peut exercer ce droit, avec cette valeur, jusqu'à at :
-// un chemin pour un droit borné, un producteur pour backup.produce, rien
-// pour les autres. Un droit dont l'échéance tombe avant at manque (R-A3-5) :
+// la valeur se juge selon la grammaire du droit (voir Covers et knownRights).
+// Un droit dont l'échéance tombe avant at manque (R-A3-5) :
 // l'écran et l'envoi passent la même heure, la fin de l'ordre qu'il
 // permettrait. Un agent révoqué ou absent n'a aucun droit ; un agent qui n'a
 // pas encore parlé est inconnu, quoi que son jeton ait demandé.
@@ -74,15 +75,51 @@ func lapsesBefore(until map[string]time.Time, right string, at time.Time) bool {
 }
 
 // Covers dit si les droits portent celui-ci et, quand une valeur est dite,
-// si sa portée la couvre.
+// si sa portée la couvre, selon la grammaire du droit (knownRights) : un
+// chemin sous les siens, un producteur nommé, le même compte, au plus autant
+// de pairs. Un droit sans valeur n'en couvre aucune : le sens sûr.
 func Covers(rights []Capability, right, value string) bool {
-	switch {
-	case value == "":
+	if value == "" {
 		return HasCapability(rights, right)
-	case right == CapabilityBackupProduce:
-		return CoversProducer(rights, value)
 	}
-	return CoversPath(rights, right, value)
+	known, ok := knownRightOf(right)
+	if !ok {
+		return false
+	}
+	switch known.value {
+	case valueOnePath, valuePaths:
+		return CoversPath(rights, right, value)
+	case valueProducers:
+		return CoversProducer(rights, value)
+	case valueAccount:
+		return holdsExactly(rights, right, value)
+	case valuePeers:
+		return coversPeers(rights, right, value)
+	}
+	return false
+}
+
+// holdsExactly dit si un des droits de ce nom tient exactement cette valeur.
+func holdsExactly(rights []Capability, right, value string) bool {
+	return slices.ContainsFunc(rights, func(held Capability) bool {
+		return held.Name == right && slices.Contains(held.Paths, value)
+	})
+}
+
+// coversPeers dit si le droit tenu autorise au moins ce nombre de pairs ; une
+// valeur que normalizePeers refuse n'est couverte par rien.
+func coversPeers(rights []Capability, right, value string) bool {
+	if _, err := normalizePeers([]string{value}); err != nil {
+		return false
+	}
+	wanted, _ := strconv.Atoi(value)
+	return slices.ContainsFunc(rights, func(held Capability) bool {
+		if held.Name != right || len(held.Paths) != 1 {
+			return false
+		}
+		allowed, err := strconv.Atoi(held.Paths[0])
+		return err == nil && wanted <= allowed
+	})
 }
 
 // CheckRequested juge un droit que le serveur demande à l'agent par l'ordre
