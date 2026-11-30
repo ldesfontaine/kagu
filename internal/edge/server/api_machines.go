@@ -31,7 +31,11 @@ type machineJSON struct {
 	Address  string `json:"address"`
 	OS       string `json:"os"`
 	Arch     string `json:"arch"`
-	Online   bool   `json:"online"`
+	// Le flux de son agent est ouvert.
+	Online bool `json:"online"`
+	// L'état que l'écran affiche (machine.Presence) : online, offline,
+	// unexpected ou archived. L'écran le lit, il ne le recalcule pas.
+	Presence string `json:"presence"`
 	// Les champs que l'agent a dits à l'ouverture du flux et que le serveur a
 	// refusés (system, version) ; la valeur affichée est celle d'avant.
 	ReportRejected []string `json:"report_rejected"`
@@ -403,6 +407,7 @@ func machineToJSON(machineStatus machine.Status, orderEnd time.Time) machineJSON
 		OS:             machineStatus.OS,
 		Arch:           machineStatus.Arch,
 		Online:         machineStatus.Online,
+		Presence:       string(machineStatus.PresenceState()),
 		ReportRejected: orEmpty(machineStatus.ReportRejected),
 		UpdateLast:     machineStatus.UpdateLast,
 		Role:           string(machineStatus.Role),

@@ -149,8 +149,8 @@ function agent(over: Partial<Agent> = {}): Agent {
   };
 }
 
-function host(over: Partial<Pick<Machine, "agent" | "online">> = {}): Pick<Machine, "agent" | "online"> {
-  return { agent: agent(), online: true, ...over };
+function host(over: Partial<Pick<Machine, "agent" | "presence">> = {}): Pick<Machine, "agent" | "presence"> {
+  return { agent: agent(), presence: "online", ...over };
 }
 
 const verbsOf = (gestures: { verb: string; snapshot: string }[]) => gestures.map((gesture) => (gesture.snapshot === "" ? gesture.verb : `${gesture.verb}:${gesture.snapshot}`));
@@ -198,9 +198,9 @@ test("tant que l'agent n'a rien rapporté de ses droits, rien n'est grisé pour 
 });
 
 test("sans agent actif, ou hors ligne, tout est grisé", () => {
-  expect(guestGestures(guest(100), host({ agent: null }))[0]?.blocked).toEqual({ kind: "no_agent" });
-  expect(guestGestures(guest(100), host({ agent: agent({ revoked_at: "2026-10-02T00:00:00Z" }) }))[0]?.blocked).toEqual({ kind: "no_agent" });
-  expect(guestGestures(guest(100), host({ online: false }))[0]?.blocked).toEqual({ kind: "offline" });
+  expect(guestGestures(guest(100), host({ agent: null, presence: "unexpected" }))[0]?.blocked).toEqual({ kind: "no_agent" });
+  expect(guestGestures(guest(100), host({ agent: agent({ revoked_at: "2026-10-02T00:00:00Z" }), presence: "archived" }))[0]?.blocked).toEqual({ kind: "no_agent" });
+  expect(guestGestures(guest(100), host({ presence: "offline" }))[0]?.blocked).toEqual({ kind: "offline" });
 });
 
 test("la VM qui héberge Kagu ne s'arrête pas d'ici ; son instantané reste possible", () => {

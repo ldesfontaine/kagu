@@ -47,7 +47,7 @@ import { renamedMachineTabs, resolveMachineTab } from "../lib/machineTabs";
 import { engineNote, filterContainers, type Filter } from "../lib/containers";
 import { lifecycleHasDetails } from "../lib/lifecycle";
 import { lacksSudo, rightsSetLabels, wantedRightOf } from "../lib/rights";
-import { alwaysGranted, capabilityLabelKey, describeAccount, isArchived, unavailableRights } from "../lib/machines";
+import { alwaysGranted, capabilityLabelKey, describeAccount, hasActiveAgent, isArchived, unavailableRights } from "../lib/machines";
 import { formatWhen } from "../lib/time";
 import { NotFound } from "./NotFound";
 import "./Machine.scss";
@@ -112,8 +112,8 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
             </>
           ) : tab === "agent" ? (
             <>
-              <AgentCard machineID={current.id} agent={current.agent} reportRejected={current.report_rejected} updateLast={current.update_last} withoutSudo={lacksSudo(current)} now={now} />
-              <ActionsCard machineID={current.id} agent={current.agent} />
+              <AgentCard machineID={current.id} agent={current.agent} presence={current.presence} reportRejected={current.report_rejected} updateLast={current.update_last} withoutSudo={lacksSudo(current)} now={now} />
+              <ActionsCard machineID={current.id} agent={current.agent} presence={current.presence} />
               <ArrivalCard machineID={current.id} />
             </>
           ) : tab === "droits" ? (
@@ -161,7 +161,8 @@ function machineTrail(t: Translate, machine: Machine): Crumb[] {
 function rightsFact(t: Translate, machine: Machine): StatFact {
   const fact = { icon: "lock", label: t("tab.rights"), to: `/machines/${machine.id}/droits` } as const;
   const agent = machine.agent;
-  if (agent === null || agent.revoked_at !== null) {
+  // `agent === null` ne sert qu'à typer : le serveur juge de l'agent actif.
+  if (!hasActiveAgent(machine) || agent === null) {
     return { ...fact, value: "–", foot: t("rights.fact_no_agent") };
   }
   if (agent.rights === null) {
@@ -191,7 +192,7 @@ function SystemSupport({ lifecycle }: { lifecycle: Lifecycle }) {
 // L'agent de la machine : sa version, depuis quand, s'il est révoqué, son
 // compte. Ses droits sont dans l'onglet Droits ; un lien qui nomme un droit
 // (?droit=) mène encore ici, où sa ligne se montre tant qu'il manque.
-function AgentCard({ machineID, agent, reportRejected, updateLast, withoutSudo, now }: { machineID: string; agent: Agent | null; reportRejected: string[]; updateLast: boolean; withoutSudo: boolean; now: number }) {
+function AgentCard({ machineID, agent, presence, reportRejected, updateLast, withoutSudo, now }: { machineID: string; agent: Agent | null; presence: Machine["presence"]; reportRejected: string[]; updateLast: boolean; withoutSudo: boolean; now: number }) {
   const t = useT();
   const [search] = useSearchParams();
   const wanted = wantedRightOf(useRightNames(), search);
@@ -205,17 +206,18 @@ function AgentCard({ machineID, agent, reportRejected, updateLast, withoutSudo, 
       </Card>
     );
   }
+  const archived = isArchived({ presence });
   const account = describeAccount(agent.run_as);
   const wantedFit = wanted === null ? undefined : agent.fit[wanted.name];
-  const wantedMissing = wanted !== null && agent.revoked_at === null && (wantedFit === undefined || wantedFit.state === "missing");
+  const wantedMissing = wanted !== null && !archived && (wantedFit === undefined || wantedFit.state === "missing");
   return (
     <Card>
       <CardHeader title={t("machine.agent_title")} />
       <CardBody gap={10}>
-        {agent.revoked_at !== null && <Note tone="danger">{t("machine.agent_revoked", formatWhen(agent.revoked_at, now))}</Note>}
+        {archived && agent.revoked_at !== null && <Note tone="danger">{t("machine.agent_revoked", formatWhen(agent.revoked_at, now))}</Note>}
         <KeyValue label={t("machine.field_agent")} value={agent.version} mono />
         {reportRejected.length > 0 && <Note tone="warn">{t("machine.report_rejected")}</Note>}
-        {agent.revoked_at === null && <AgentUpdate machineID={machineID} agent={agent} updateLast={updateLast} withoutSudo={withoutSudo} />}
+        {!archived && <AgentUpdate machineID={machineID} agent={agent} updateLast={updateLast} withoutSudo={withoutSudo} />}
         <KeyValue label={t("machine.field_agent_enrolled")} value={formatWhen(agent.enrolled_at, now)} />
         <KeyValue label={t("machine.agent_account")} value={account ?? t("machine.agent_account_unreported")} mono={account !== null} />
         {agent.run_as?.uid === 0 && <p className="secondary">{t("machine.agent_account_root_note")}</p>}
@@ -225,7 +227,7 @@ function AgentCard({ machineID, agent, reportRejected, updateLast, withoutSudo, 
           </MissingRight>
         )}
         <Link to={`/machines/${machineID}/droits`}>{t("rights.open_tab")}</Link>
-        <AgentAnchors agent={agent} />
+        {!archived && <AgentAnchors agent={agent} />}
       </CardBody>
     </Card>
   );
@@ -260,7 +262,7 @@ function MachineRights({ machine, now }: { machine: Machine; now: number }) {
   if (agent === null) {
     return <EmptyCard icon="lock" text={t("machine.agent_none")} />;
   }
-  if (agent.revoked_at !== null) {
+  if (isArchived(machine) && agent.revoked_at !== null) {
     return <EmptyCard icon="lock" text={t("machine.agent_revoked", formatWhen(agent.revoked_at, now))} />;
   }
   const unavailable = agent.reported_at !== null ? unavailableRights(t, agent) : [];

@@ -39,7 +39,7 @@ func (s *Server) networkMapInput(ctx context.Context) (netmap.Input, error) {
 	input := netmap.Input{}
 	for _, status := range statuses {
 		converted := s.machineJSONOf(status, facts)
-		placed := netmap.Machine{ID: status.ID, Name: status.Name, Kind: converted.Kind, Online: status.Online, Address: status.Address}
+		placed := netmap.Machine{ID: status.ID, Name: status.Name, Kind: converted.Kind, Online: status.Online, Presence: status.PresenceState(), Address: status.Address}
 		if converted.Host != nil {
 			placed.HostID = converted.Host.MachineID
 		}
@@ -269,14 +269,17 @@ type mapLaneJSON struct {
 // hôte connaît. host_id : la carte de son hôte ; guest_count : ses invités ;
 // folded : l'hôte se présente replié.
 type mapBoxJSON struct {
-	ID          string           `json:"id"`
-	MachineID   string           `json:"machine_id"`
-	Name        string           `json:"name"`
-	Kind        string           `json:"kind"`
-	VMID        int              `json:"vmid"`
-	Node        string           `json:"node"`
-	Managed     bool             `json:"managed"`
-	Online      bool             `json:"online"`
+	ID        string `json:"id"`
+	MachineID string `json:"machine_id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	VMID      int    `json:"vmid"`
+	Node      string `json:"node"`
+	Managed   bool   `json:"managed"`
+	Online    bool   `json:"online"`
+	// L'état de présence de la machine enrôlée (machine.Presence) ; vide pour
+	// un invité que seul son hôte connaît.
+	Presence    string           `json:"presence"`
 	GuestStatus string           `json:"guest_status"`
 	Address     string           `json:"address"`
 	ZoneID      string           `json:"zone_id"`
@@ -381,7 +384,7 @@ func networkMapToJSON(result netmap.Map) networkMapJSON {
 func mapBoxToJSON(box netmap.Box) mapBoxJSON {
 	return mapBoxJSON{
 		ID: box.ID, MachineID: box.MachineID, Name: box.Name, Kind: box.Kind, VMID: box.VMID, Node: box.Node, Managed: box.Managed,
-		Online: box.Online, GuestStatus: box.GuestStatus, Address: box.Address, ZoneID: box.ZoneID,
+		Online: box.Online, Presence: string(box.Presence), GuestStatus: box.GuestStatus, Address: box.Address, ZoneID: box.ZoneID,
 		Services: httpx.ConvertAll(box.Services, func(service netmap.Service) mapServiceJSON {
 			return mapServiceJSON{
 				ID: service.ID, Label: service.Label, Kind: service.Kind, State: service.State, Replicas: service.Replicas,

@@ -169,7 +169,7 @@ func offlineMachines(ctx context.Context, source Machines) ([]Line, error) {
 	}
 	var lines []Line
 	for _, status := range statuses {
-		if !status.IsOffline() {
+		if status.PresenceState() != machine.PresenceOffline {
 			continue
 		}
 		lines = append(lines, Line{

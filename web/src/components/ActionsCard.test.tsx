@@ -48,7 +48,7 @@ function run(over: Partial<ActionRun>): ActionRun {
 function render(): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <ActionsCard machineID="m1" agent={null} />
+      <ActionsCard machineID="m1" agent={null} presence="unexpected" />
     </MemoryRouter>,
   );
 }

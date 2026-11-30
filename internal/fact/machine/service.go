@@ -226,12 +226,12 @@ func (s *Service) Count(ctx context.Context) (total, online int, err error) {
 		return 0, 0, err
 	}
 	for _, status := range statuses {
-		if !status.Agent.IsActive() {
-			continue
-		}
-		total++
-		if status.Online {
+		switch status.PresenceState() {
+		case PresenceOnline:
+			total++
 			online++
+		case PresenceOffline:
+			total++
 		}
 	}
 	return total, online, nil

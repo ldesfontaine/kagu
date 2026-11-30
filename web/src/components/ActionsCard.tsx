@@ -1,13 +1,13 @@
 import { pingAgent, pinnedKeyState, useMachineActions, useServerKey, type ActionRun } from "../api/actions";
 import type { RefusalFix } from "../api/client";
-import type { Agent } from "../api/machines";
+import type { Agent, MachinePresence } from "../api/machines";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT, type Translate } from "../i18n/context";
 import { stateTones } from "../lib/actions";
 import { anchorLabelKey, anchorOfReason } from "../lib/anchors";
 import { shownActorName } from "../lib/audit";
-import { capabilityLabelKey } from "../lib/machines";
+import { capabilityLabelKey, hasActiveAgent } from "../lib/machines";
 import { reenrollPath } from "../lib/rights";
 import { orderKindLabel } from "../lib/agentUpdate";
 import { formatWhen } from "../lib/time";
@@ -24,12 +24,12 @@ import { Table } from "./Table";
 // le bouton qui l'éprouve, et les derniers ordres avec leur état. Un ordre
 // ne part que vers un agent actif et en ligne : hors ligne, le bouton est
 // grisé avec sa raison.
-export function ActionsCard({ machineID, agent }: { machineID: string; agent: Agent | null }) {
+export function ActionsCard({ machineID, agent, presence }: { machineID: string; agent: Agent | null; presence: MachinePresence }) {
   const t = useT();
   const now = useNow();
   const runs = useMachineActions(machineID);
   const action = useAction();
-  const isActive = agent !== null && agent.revoked_at === null;
+  const isActive = hasActiveAgent({ presence });
   const ping = () => {
     action.run(() => pingAgent(machineID), { topic: "actions" });
   };

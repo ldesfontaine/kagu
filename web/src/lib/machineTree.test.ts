@@ -13,6 +13,7 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
     os: "Debian 12",
     arch: "amd64",
     online: true,
+    presence: "online",
     report_rejected: [],
     update_last: false,
     last_seen_at: null,
@@ -78,9 +79,9 @@ test("une boucle d'hôtes montre ses machines à la racine, sans les perdre ni b
 });
 
 test("une machine hors ligne passe en tête avec toute sa branche, l'archivée non", () => {
-  const archived = machine("a-archivee", { online: false, agent: { revoked_at: "2026-01-01T00:00:00Z" } as Machine["agent"] });
+  const archived = machine("a-archivee", { online: false, presence: "archived", agent: { revoked_at: "2026-01-01T00:00:00Z" } as Machine["agent"] });
   const down = hypervisor("z-pve", "pve", [guest(1, "pve")]);
-  const child = machine("web", { online: false, host: hostOf("z-pve", "guest", "pve") });
+  const child = machine("web", { online: false, presence: "offline", host: hostOf("z-pve", "guest", "pve") });
   const rows = buildMachineTree([machine("ok"), archived, down, child]);
   expect(outline(rows)).toEqual(["0 machine z-pve", "1 machine web", "1 guest vm1", "0 machine a-archivee", "0 machine ok"]);
 });
@@ -107,8 +108,8 @@ test("une grappe d'un seul nœud n'ajoute aucun niveau", () => {
 });
 
 test("summarizeMachines compte les machines attendues, celles qui manquent, les invités sans agent et les types inconnus", () => {
-  const archived = machine("old", { agent: { revoked_at: "2026-01-01T00:00:00Z" } as Machine["agent"] });
-  const machines = [machine("a", { kind: "vm" }), machine("b", { online: false }), archived, hypervisor("pve", "pve", [guest(1, "pve")])];
+  const archived = machine("old", { presence: "archived", agent: { revoked_at: "2026-01-01T00:00:00Z" } as Machine["agent"] });
+  const machines = [machine("a", { kind: "vm" }), machine("b", { online: false, presence: "offline" }), archived, hypervisor("pve", "pve", [guest(1, "pve")])];
   const summary = summarizeMachines(machines, buildMachineTree(machines));
   expect(summary).toMatchObject({ total: 3, online: 2, guestsWithoutAgent: 1, unknownKinds: 2 });
   expect(summary.missing.map((missing) => missing.name)).toEqual(["b"]);

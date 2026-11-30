@@ -7,8 +7,16 @@ function agent(id: string, revokedAt: string | null = null): Agent {
   return { id, revoked_at: revokedAt } as Agent;
 }
 
+// L'état que le serveur rendrait pour cet agent (machine.PresenceState).
+function presenceOf(agentOf: Agent | null): Machine["presence"] {
+  if (agentOf === null) {
+    return "unexpected";
+  }
+  return agentOf.revoked_at === null ? "online" : "archived";
+}
+
 function machine(id: string, name: string, agentOf: Agent | null): Machine {
-  return { id, name, agent: agentOf } as Machine;
+  return { id, name, agent: agentOf, presence: presenceOf(agentOf) } as Machine;
 }
 
 const expiresAt = Date.parse("2026-10-31T12:00:00Z");

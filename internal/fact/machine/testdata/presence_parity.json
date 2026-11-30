@@ -1,0 +1,8 @@
+[
+  {"case": "machine sans agent, flux fermé", "agent": "none", "stream": false, "presence": "unexpected", "tone": "neutral"},
+  {"case": "machine sans agent, flux ouvert", "agent": "none", "stream": true, "presence": "unexpected", "tone": "neutral"},
+  {"case": "agent révoqué, flux fermé", "agent": "revoked", "stream": false, "presence": "archived", "tone": "neutral"},
+  {"case": "agent révoqué, flux encore ouvert", "agent": "revoked", "stream": true, "presence": "archived", "tone": "neutral"},
+  {"case": "agent muet : actif, flux fermé", "agent": "active", "stream": false, "presence": "offline", "tone": "danger"},
+  {"case": "agent actif, flux ouvert", "agent": "active", "stream": true, "presence": "online", "tone": "ok"}
+]

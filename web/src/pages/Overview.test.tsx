@@ -53,6 +53,7 @@ function machine(id: string): Machine {
     os: "Debian 12",
     arch: "amd64",
     online: true,
+    presence: "online",
     report_rejected: [],
     update_last: false,
     last_seen_at: null,

@@ -2,7 +2,7 @@ import type { ActionState } from "../api/actions";
 import type { GuestVerb, ProxmoxGuest, ProxmoxHost, ProxmoxStorage } from "../api/proxmox";
 import type { Machine, MachineRole } from "../api/machines";
 import type { Translate } from "../i18n/context";
-import { describeUnavailable, kaguMachineID } from "./machines";
+import { describeUnavailable, hasActiveAgent, kaguMachineID } from "./machines";
 import type { Tone } from "./tone";
 import { formatWhen } from "./time";
 import { formatBytes, formatDecimal, percentOf } from "./units";
@@ -223,7 +223,7 @@ export interface GuestGesture {
 }
 
 // L'hôte tel que les gestes le jugent : la machine qui le porte et son agent.
-type GestureHost = Pick<Machine, "agent" | "online">;
+type GestureHost = Pick<Machine, "agent" | "presence">;
 
 // Les gestes d'un invité selon son état : démarrer un invité arrêté, arrêter
 // proprement un invité en marche, prendre un instantané de tout invité, en
@@ -258,10 +258,11 @@ function gestureBlock(verb: GuestVerb, guest: ProxmoxGuest, host: GestureHost): 
     return { kind: "self" };
   }
   const agent = host.agent;
-  if (agent === null || agent.revoked_at !== null) {
+  // `agent === null` ne sert qu'à typer : le serveur juge de l'agent actif.
+  if (!hasActiveAgent(host) || agent === null) {
     return { kind: "no_agent" };
   }
-  if (!host.online) {
+  if (host.presence === "offline") {
     return { kind: "offline" };
   }
   // Tant que l'agent n'a rien rapporté de ses droits, on ne devine pas : le

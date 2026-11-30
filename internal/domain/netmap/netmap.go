@@ -1,5 +1,7 @@
 package netmap
 
+import "github.com/ldesfontaine/kagu/internal/fact/machine"
+
 // Les genres de machine : ceux de internal/fact/machine, redits ici pour que le
 // paquet ne dépende que de faits.
 const (
@@ -49,6 +51,9 @@ type Machine struct {
 	Name   string
 	Kind   string
 	Online bool
+	// L'état de présence que le composant machine a jugé : la carte le
+	// transmet, elle ne le recalcule pas.
+	Presence machine.PresenceState
 	// L'adresse par laquelle elle se présente, avec son port ou sans.
 	Address string
 	// L'hôte qui la porte (une autre machine), vide s'il n'est pas connu.
@@ -205,6 +210,8 @@ type Box struct {
 	// invité que seul son hôte connaît.
 	Managed bool
 	Online  bool
+	// Vide pour un invité que seul son hôte connaît.
+	Presence machine.PresenceState
 	// L'état de l'invité chez son hôte ; vide pour une machine enrôlée.
 	GuestStatus string
 	Address     string

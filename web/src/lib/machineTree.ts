@@ -1,6 +1,6 @@
 import type { Machine } from "../api/machines";
 import type { ProxmoxCluster, ProxmoxMember } from "../api/proxmox";
-import { isArchived } from "./machines";
+import { liveMachines } from "./machines";
 
 // L'arbre des machines : un hôte porte ses invités, une grappe ses nœuds. Il se
 // construit ici, en fonction pure, de la liste des machines : le serveur ne
@@ -34,7 +34,7 @@ function byName(left: Machine, right: Machine): number {
 }
 
 function isMissing(machine: Machine): boolean {
-  return !isArchived(machine) && !machine.online;
+  return machine.presence === "offline";
 }
 
 export function buildMachineTree(machines: Machine[]): TreeRow[] {
@@ -264,10 +264,10 @@ export interface TreeSummary {
 }
 
 export function summarizeMachines(machines: Machine[], rows: TreeRow[]): TreeSummary {
-  const live = machines.filter((machine) => !isArchived(machine));
+  const live = liveMachines(machines);
   return {
     total: live.length,
-    online: live.filter((machine) => machine.online).length,
+    online: live.filter((machine) => machine.presence === "online").length,
     missing: live.filter(isMissing),
     guestsWithoutAgent: rows.filter((row) => row.type === "guest").length,
     unknownKinds: live.filter((machine) => machine.kind === "unknown").length,

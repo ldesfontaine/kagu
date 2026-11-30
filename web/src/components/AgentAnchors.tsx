@@ -20,9 +20,6 @@ const stateTones: Record<AnchorKind["state"], Tone> = { set: "ok", none: "warn",
 export function AgentAnchors({ agent }: { agent: Agent }) {
   const t = useT();
   const recipient = useBackups().data?.keyring?.recipient;
-  if (agent.revoked_at !== null) {
-    return null;
-  }
   const { anchors } = agent;
   if (!anchors.reported) {
     return <Note tone="neutral">{t("anchor.not_reported")}</Note>;

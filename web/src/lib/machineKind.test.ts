@@ -7,7 +7,7 @@ const noProxmox: Machine["proxmox"] = { declared: false, guests: 0, last_error: 
 
 function machine(over: Partial<Machine> = {}): Machine {
   const agent = { version: "v0.5.0", revoked_at: null, behind: false } as Agent;
-  return { id: "m", name: "m", agent, kind: "unknown", kind_override: "", role: "generic", roles: [], proxmox: noProxmox, ...over } as Machine;
+  return { id: "m", name: "m", presence: "online", agent, kind: "unknown", kind_override: "", role: "generic", roles: [], proxmox: noProxmox, ...over } as Machine;
 }
 
 test("un type connu ou corrigé à la main n'a rien à résoudre", () => {
@@ -17,11 +17,11 @@ test("un type connu ou corrigé à la main n'a rien à résoudre", () => {
 
 test("une machine archivée n'a rien à résoudre", () => {
   const revoked = { version: "v0.2.0", revoked_at: "2026-02-01T00:00:00Z", behind: false } as Agent;
-  expect(kindFix(machine({ agent: revoked }), [])).toBeNull();
+  expect(kindFix(machine({ agent: revoked, presence: "archived" }), [])).toBeNull();
 });
 
 test("sans agent, on ré-enrôle", () => {
-  expect(kindFix(machine({ agent: null }), [])).toEqual({ action: "reenroll", to: "/machines/m/reenroller" });
+  expect(kindFix(machine({ agent: null, presence: "unexpected" }), [])).toEqual({ action: "reenroll", to: "/machines/m/reenroller" });
 });
 
 test("un agent que le serveur dit en retard se met à jour d'abord : il ne rapporte pas le type", () => {

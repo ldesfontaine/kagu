@@ -1117,6 +1117,23 @@ résout à l'archivage. Sur la fiche d'une machine archivée, la fenêtre ne pro
 plus que l'issue définitive. La machine Kagu s'archive et se supprime comme
 les autres.
 
+**L'état de présence est jugé une fois, côté serveur** (`machine.Status.PresenceState`)
+et rendu par `GET /api/machines` et la carte du réseau (`presence`) ; l'écran le
+lit sans le recalculer.
+
+| `presence` | Quand | Pastille | Ton |
+|---|---|---|---|
+| `online` | agent actif, flux ouvert | En ligne | ok |
+| `offline` | agent actif, flux fermé : attendue et absente | Hors ligne | danger |
+| `unexpected` | aucun agent enrôlé : personne ne l'attend | Sans agent | neutre |
+| `archived` | agent révoqué, quel que soit le flux | Archivée | neutre |
+
+Seule `offline` ouvre une ligne « hors ligne » dans la liste à traiter et compte
+parmi les machines qui manquent. La table de parité est
+`internal/fact/machine/testdata/presence_parity.json`, jouée côté Go
+(`TestR_ARB19_N8_PresenceParity`) et côté écran (`machines.test.ts`). `online`
+(le flux ouvert) reste rendu : c'est un fait, pas un état.
+
 Refus : `409 machine.no_agent` pour une archive déjà archivée, `404` pour une
 machine inconnue, `400` pour un champ inconnu. **La route
 `POST /api/machines/{id}/actions/revoke` n'existe plus** : « Révoquer l'agent »

@@ -9,7 +9,7 @@ function service(machine: string, label: string, state: ServiceState = "running"
 
 function box(id: string, services: MapService[] = [], extra: Partial<MapBox> = {}): MapBox {
   return {
-    id: `m:${id}`, machine_id: id, name: id, kind: "vm", vmid: 0, node: "", managed: true, online: true, guest_status: "", address: "", zone_id: "", services, host_id: "", guest_count: 0, folded: false, ...extra,
+    id: `m:${id}`, machine_id: id, name: id, kind: "vm", vmid: 0, node: "", managed: true, online: true, presence: "online", guest_status: "", address: "", zone_id: "", services, host_id: "", guest_count: 0, folded: false, ...extra,
   };
 }
 
