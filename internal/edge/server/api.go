@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -48,7 +49,14 @@ func (s *Server) readAPI(w http.ResponseWriter, r *http.Request, into any) bool 
 
 // readBounded lit le corps JSON, d'au plus limit octets, sans champ inconnu.
 func readBounded(w http.ResponseWriter, r *http.Request, into any, limit int64) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	return decodeJSON(http.MaxBytesReader(w, r.Body, limit), into)
+}
+
+// decodeJSON lit une valeur JSON sans champ inconnu : la lecture des
+// handlers, que les gardes d'un verbe refont sur le corps lu (verbBody.decode)
+// pour juger ce que le handler fera.
+func decodeJSON(from io.Reader, into any) bool {
+	decoder := json.NewDecoder(from)
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(into) == nil
 }

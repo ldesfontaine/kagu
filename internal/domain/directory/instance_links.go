@@ -16,6 +16,12 @@ var (
 	ErrLinkUnitRequired   = refusal.Invalid("link.unit_required", "link service has several units, or none that can be found: say which")
 )
 
+// ErrLinkUnattached : le lien existe, mais aucun service déclaré ne porte son
+// extrémité from. C'est un ErrNotFound : qui ne cherche qu'un service n'en
+// trouve pas ; une garde qui doit fermer sur le doute le distingue d'un lien
+// inconnu.
+var ErrLinkUnattached = fmt.Errorf("%w: no declared service carries the from end of the link", ErrNotFound)
+
 // Linker est le composant des liens : l'annuaire lui donne des extrémités
 // qu'il sait nommer (une unité d'un service), il garde les liens. nil est
 // toléré.
@@ -148,7 +154,8 @@ func (d *Directory) RemoveLink(ctx context.Context, id string) error {
 // DependentOf rend le service qui dépend dans un lien écrit : celui qui porte
 // son extrémité from. Un lien relie des instances, pas des services : le
 // service se retrouve par la machine et la clé de l'instance. ErrNotFound
-// pour un lien inconnu, ou dont aucun service déclaré ne porte la source.
+// pour un lien inconnu, ErrLinkUnattached pour un lien dont aucun service
+// déclaré ne porte la source.
 func (d *Directory) DependentOf(ctx context.Context, linkID string) (Service, error) {
 	if d.linker == nil {
 		return Service{}, errNoLinker
@@ -166,7 +173,7 @@ func (d *Directory) DependentOf(ctx context.Context, linkID string) (Service, er
 	}
 	end := indexLinkEnds(declared).of(found.From)
 	if end.ServiceID == "" {
-		return Service{}, ErrNotFound
+		return Service{}, ErrLinkUnattached
 	}
 	return d.store.GetDeclaredService(ctx, end.ServiceID)
 }

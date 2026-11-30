@@ -67,16 +67,15 @@ type Verb struct {
 }
 
 // Form est une autre route d'un geste : son chemin, ses segments, ce qu'elle
-// vise et l'action d'audit qu'elle écrit. Niveau, corps et inverse sont ceux
-// du verbe ; deux
+// vise, par son segment {id}, et l'action d'audit qu'elle écrit. Niveau,
+// corps et inverse sont ceux du verbe ; deux
 // routes d'un verbe n'ont pas les mêmes segments, c'est par eux qu'une
 // demande retrouve la sienne (ByParams).
 type Form struct {
-	Route       string
-	Params      []string
-	Target      Target
-	TargetField string
-	Audit       audit.Action
+	Route  string
+	Params []string
+	Target Target
+	Audit  audit.Action
 }
 
 // Les verbes du rangement (C1) : leurs identifiants servent aussi d'inverse.
@@ -93,12 +92,13 @@ const (
 const DeclareService = "service.declare"
 
 // Routes rend le verbe tel que chacune de ses routes le voit : la première,
-// puis celles de Also, chacune avec ses segments et sa cible.
+// puis celles de Also, chacune avec ses segments et sa cible, nommée par {id}
+// et non par le corps.
 func (v Verb) Routes() []Verb {
 	routes := []Verb{v}
 	for _, form := range v.Also {
 		through := v
-		through.Route, through.Params, through.Target, through.TargetField = form.Route, form.Params, form.Target, form.TargetField
+		through.Route, through.Params, through.Target, through.TargetField = form.Route, form.Params, form.Target, ""
 		through.Audit = form.Audit
 		routes = append(routes, through)
 	}

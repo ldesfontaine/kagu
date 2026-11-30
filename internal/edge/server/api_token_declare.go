@@ -1,11 +1,10 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
@@ -105,23 +104,17 @@ func (s *Server) askDeclaration(w http.ResponseWriter, r *http.Request, offered 
 	s.submitRequest(w, r, offered, token, verbrequest.Submission{ObjectName: name, Params: params, Body: body})
 }
 
-// declarationOf lit le corps d'une déclaration comme createDeclaredService et
-// updateDeclaredService le liront (mêmes champs, aucun inconnu), sans le
-// consommer ; la définition est complétée. readable est faux pour un corps
-// que le handler refuserait.
+// declarationOf lit la déclaration du corps lu à l'admission (readVerbBody)
+// comme createDeclaredService et updateDeclaredService la liront (mêmes
+// champs, aucun inconnu) ; la définition est complétée. readable est faux
+// pour un corps que le handler refuserait.
 func declarationOf(r *http.Request) (declared directory.ServiceDefinition, readable bool) {
-	raw, err := peekBody(r)
-	if err != nil {
-		return directory.ServiceDefinition{}, false
-	}
-	return declarationIn(raw)
+	return declarationIn(verbBodyOf(r).canonical)
 }
 
-func declarationIn(raw []byte) (directory.ServiceDefinition, bool) {
+func declarationIn(body string) (directory.ServiceDefinition, bool) {
 	var request declaredServiceRequest
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&request) != nil {
+	if !(verbBody{canonical: body}).decode(&request) {
 		return directory.ServiceDefinition{}, false
 	}
 	return declaredServiceDefinition(request).Complete(), true
@@ -129,13 +122,13 @@ func declarationIn(raw []byte) (directory.ServiceDefinition, bool) {
 
 // --- Le socle hors de portée ---
 
-// admitDoor refuse tout verbe de jeton qui touche un service tenant la porte
-// (R-A4-14, R-GESTE-6) : 403 protected_service, journalisé comme un refus de
-// verbe (même limite de trace). Jugé à chaque requête et au rejeu d'une
-// demande, sur le service tel qu'il est à cet instant, avant le niveau et
-// quelle que soit la portée du jeton en base.
+// admitDoor refuse tout verbe de jeton qui touche la porte (R-A4-14,
+// R-GESTE-6) : 403 protected_service, journalisé comme un refus de verbe
+// (même limite de trace). Jugé à chaque requête et au rejeu d'une demande,
+// sur l'objet tel qu'il est à cet instant, avant le niveau (aucune demande
+// déposée) et quelle que soit la portée du jeton en base.
 func (s *Server) admitDoor(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
-	serviceID, holds, err := s.touchesTheDoor(r, offered)
+	objectID, holds, err := s.touchesTheDoor(r, offered)
 	if err != nil {
 		s.apiInternalError(w, r, err)
 		return false
@@ -145,41 +138,91 @@ func (s *Server) admitDoor(w http.ResponseWriter, r *http.Request, token apitoke
 	}
 	if s.verbDenyLimit.Allow(token.ID) {
 		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
-		s.apiTokens.RecordProtected(ctx, token, offered.ID, printable(serviceID, maxAuditedMachineRunes))
+		s.apiTokens.RecordProtected(ctx, token, offered.ID, printable(objectID, maxAuditedMachineRunes))
 	}
 	s.apiRefuse(w, http.StatusForbidden, codeAPITokenProtected)
 	return false
 }
 
-// touchesTheDoor dit si le verbe touche un service qui tient la porte : le
-// service visé, tel qu'il est en base, le même que la portée juge
-// (serviceTargeted : pour un lien, celui qui en dépend), et, pour une déclaration, le service
-// tel que le corps le déclare (rangé dans « socle », ou qui fournirait le
-// proxy ou le SSO). Un service inconnu ne la tient pas : la route répondra
-// 404. Un corps illisible non plus : le handler le refuse, rien ne s'écrit.
-func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (serviceID string, holds bool, err error) {
-	if offered.Target != verb.TargetService && offered.ID != verb.DeclareService {
+// targetsAtTheDoor sont les cibles des verbes de l'annuaire, les seuls qui
+// peuvent toucher la porte ; un verbe sans objet (none) y crée un projet.
+var targetsAtTheDoor = []verb.Target{verb.TargetService, verb.TargetEnvironment, verb.TargetProject, verb.TargetNone}
+
+// touchesTheDoor dit si le verbe touche la porte, et l'objet à journaliser :
+// l'objet visé (objectOf), tel qu'il est en base, est un service qui tient la
+// porte (serviceAtTheDoor) ou le socle lui-même ; ou le corps fait entrer
+// quelque chose dans le socle (entersTheBase). Qui est du socle, seul
+// internal/domain/directory le dit (door.go).
+func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID string, holds bool, err error) {
+	if !slices.Contains(targetsAtTheDoor, offered.Target) {
 		return "", false, nil
 	}
 	projects, err := s.reader.ListProjects(r.Context())
 	if err != nil {
 		return "", false, err
 	}
-	if offered.Target == verb.TargetService {
-		serviceID = objectOf(r, offered)
-		found, err := s.serviceTargeted(r.Context(), offered, serviceID)
-		if err != nil && !errors.Is(err, directory.ErrNotFound) {
-			return "", false, err
-		}
-		if err == nil && found.Definition().HoldsTheDoor(projects) {
-			return found.ID, true, nil
-		}
+	objectID = objectOf(r, offered)
+	switch offered.Target {
+	case verb.TargetService:
+		objectID, holds, err = s.serviceAtTheDoor(r.Context(), offered, objectID, projects)
+	case verb.TargetProject:
+		holds = slices.ContainsFunc(projects, func(project directory.Project) bool {
+			return project.ID == objectID && project.IsTheBase()
+		})
 	}
-	if offered.ID == verb.DeclareService {
+	if err != nil || holds {
+		return objectID, holds, err
+	}
+	return objectID, entersTheBase(r, offered, projects), nil
+}
+
+// serviceAtTheDoor juge le service visé, le même que la portée juge
+// (serviceTargeted : pour un lien, celui qui en dépend), et rend son
+// identifiant. Le doute ferme : une requête qui ne nomme aucun service (champ
+// absent, pas une chaîne), ou un lien qu'aucun service déclaré ne porte, est
+// refusée comme si elle touchait la porte. Un identifiant inconnu ne la
+// touche pas : la route répondra 404.
+func (s *Server) serviceAtTheDoor(ctx context.Context, offered verb.Verb, id string, projects []directory.Project) (objectID string, holds bool, err error) {
+	if id == "" {
+		return "", true, nil
+	}
+	found, err := s.serviceTargeted(ctx, offered, id)
+	switch {
+	case errors.Is(err, directory.ErrLinkUnattached):
+		return id, true, nil
+	case errors.Is(err, directory.ErrNotFound):
+		return id, false, nil
+	case err != nil:
+		return "", false, err
+	}
+	return found.ID, found.Definition().HoldsTheDoor(projects), nil
+}
+
+// entersTheBase dit si le corps fait entrer quelque chose dans le socle,
+// lu comme le handler le lira (verbBody.decode) : une déclaration qui
+// tiendrait la porte (rangée dans le socle, ou qui fournirait le proxy ou le
+// SSO), un service rangé dans un environnement du socle ou dans un projet de
+// ce nom (Into, lu comme service.move le lit), un projet créé ou renommé
+// sous ce nom. Un corps que le handler refusera n'y fait rien entrer : il
+// répondra 400 et rien ne s'écrit.
+func entersTheBase(r *http.Request, offered verb.Verb, projects []directory.Project) bool {
+	body := verbBodyOf(r)
+	switch {
+	case offered.ID == verb.DeclareService:
 		declared, readable := declarationOf(r)
-		return serviceID, readable && declared.HoldsTheDoor(projects), nil
+		return readable && declared.HoldsTheDoor(projects)
+	case offered.Into != "":
+		var destination moveRequest
+		if !body.decode(&destination) {
+			return false
+		}
+		into := destination.EnvironmentID != nil && directory.EnvironmentOfTheBase(projects, *destination.EnvironmentID)
+		return into || directory.NamesTheBase(destination.ProjectName)
+	case offered.ID == verb.CreateProject || offered.ID == verb.UpdateProject:
+		var project projectRequest
+		return body.decode(&project) && directory.NamesTheBase(project.Name)
 	}
-	return serviceID, false, nil
+	return false
 }
 
 // --- Le diff d'une demande ---
@@ -210,7 +253,7 @@ func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Req
 	if request.Verb != verb.DeclareService {
 		return nil, nil
 	}
-	declared, readable := declarationIn([]byte(request.Body))
+	declared, readable := declarationIn(request.Body)
 	if !readable {
 		return nil, nil
 	}

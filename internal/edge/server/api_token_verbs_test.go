@@ -366,16 +366,23 @@ func TestVerbs_OnBehalfOfCannotBeForgedFromTheBody(t *testing.T) {
 	created := server.createProbeVia(t, probeRequest{Name: "site", Kind: "http", Target: "https://a.fr/", MachineID: machine.LocalID})
 	before := server.latestAuditID(t)
 
-	body := strings.NewReader(`{"on_behalf_of":"forged","details":{"on_behalf_of":"forged"},"actor":{"kind":"operator","name":"forged"}}`)
-	request := httptest.NewRequest(http.MethodPost, "/api/probes/"+created.ID+"/actions/pause", body)
-	request.Header.Set("Authorization", "Bearer "+bearer)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Sec-Fetch-Site", "same-origin")
-	request.Header.Set(onBehalfOfHeader, "real-sub")
-	recorder := httptest.NewRecorder()
-	server.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("%d %s", recorder.Code, recorder.Body.String())
+	// Un corps qui n'est pas celui du verbe est refusé avant tout geste.
+	forged := `{"on_behalf_of":"forged","details":{"on_behalf_of":"forged"},"actor":{"kind":"operator","name":"forged"}}`
+	for _, body := range []string{forged, ""} {
+		request := httptest.NewRequest(http.MethodPost, "/api/probes/"+created.ID+"/actions/pause", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+bearer)
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Sec-Fetch-Site", "same-origin")
+		request.Header.Set(onBehalfOfHeader, "real-sub")
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		want := http.StatusOK
+		if body != "" {
+			want = http.StatusBadRequest
+		}
+		if recorder.Code != want {
+			t.Fatalf("body %q: %d %s, want %d", body, recorder.Code, recorder.Body.String(), want)
+		}
 	}
 	events := server.auditSince(t, before)
 	if len(events) != 1 || events[0].Details["on_behalf_of"] != "real-sub" || events[0].Actor.Kind != audit.ActorAPI {

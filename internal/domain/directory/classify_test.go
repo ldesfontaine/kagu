@@ -236,3 +236,27 @@ func TestHoldsTheDoor_SocleOrProxyOrSSO(t *testing.T) {
 		}
 	}
 }
+
+// R-GESTE-6 : un nom est celui du socle tel que l'annuaire l'écrirait (les
+// espaces autour tombent) ; un environnement est du socle s'il est rangé
+// dans le projet de ce nom, et aucun ne l'est quand le socle est renommé.
+func TestTheBase_ByTheNameTheDirectoryWrites(t *testing.T) {
+	for name, want := range map[string]bool{"socle": true, " socle ": true, "Socle": false, "socle2": false, "": false} {
+		if got := directory.NamesTheBase(name); got != want {
+			t.Errorf("NamesTheBase(%q) = %v, want %v", name, got, want)
+		}
+	}
+	projects := []directory.Project{
+		{Name: "blog", Environments: []directory.Environment{{ID: "env_blog"}}},
+		{Name: directory.BaseProjectName, Environments: []directory.Environment{{ID: "env_socle"}}},
+	}
+	for environment, want := range map[string]bool{"env_socle": true, "env_blog": false, "": false, "env_inconnu": false} {
+		if got := directory.EnvironmentOfTheBase(projects, environment); got != want {
+			t.Errorf("EnvironmentOfTheBase(%q) = %v, want %v", environment, got, want)
+		}
+	}
+	projects[1].Name = "ancien"
+	if directory.EnvironmentOfTheBase(projects, "env_socle") || projects[1].IsTheBase() {
+		t.Error("a renamed socle still holds the door")
+	}
+}

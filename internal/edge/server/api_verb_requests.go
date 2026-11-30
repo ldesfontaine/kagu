@@ -59,7 +59,7 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 		if !ok {
 			return
 		}
-		name, found, err := s.objectName(r.Context(), offered.Target, params["id"])
+		name, found, err := s.objectName(r.Context(), offered.Target, objectOf(r, offered))
 		if s.failed(w, r, err, nil) {
 			return
 		}
@@ -71,13 +71,10 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 	}
 }
 
-// requestParts lit ce qu'une demande garde : le corps (readVerbBody) et les
-// segments du chemin. Un segment illisible est un objet inconnu, 404.
+// requestParts rend ce qu'une demande garde : le corps lu à l'admission
+// (readVerbBody) et les segments du chemin. Un segment illisible est un objet
+// inconnu, 404.
 func (s *Server) requestParts(w http.ResponseWriter, r *http.Request, offered verb.Verb) (body string, params map[string]string, ok bool) {
-	body, ok = s.readVerbBody(w, r, offered)
-	if !ok {
-		return "", nil, false
-	}
 	params = map[string]string{}
 	for _, name := range offered.Params {
 		value := r.PathValue(name)
@@ -87,7 +84,7 @@ func (s *Server) requestParts(w http.ResponseWriter, r *http.Request, offered ve
 		}
 		params[name] = value
 	}
-	return body, params, true
+	return verbBodyOf(r).canonical, params, true
 }
 
 // submitRequest dépose la demande du jeton et lui répond 202 : rien n'est
@@ -128,35 +125,64 @@ func (s *Server) objectName(ctx context.Context, target verb.Target, id string) 
 	return name, found, err
 }
 
-// readVerbBody lit le corps que le jeton envoie : vide, ou un objet JSON dont
-// les champs sont ceux que le verbe déclare. Il est rendu sous une forme
-// canonique (clés triées), la même pour deux demandes identiques.
-func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered verb.Verb) (string, bool) {
+// verbBody est le corps d'un verbe de jeton, lu une fois par requête
+// (readVerbBody) : sa forme canonique, celle que le handler reçoit et que la
+// demande garde, et ses champs, que les gardes lisent.
+type verbBody struct {
+	canonical string
+	fields    map[string]json.RawMessage
+}
+
+type verbBodyKey struct{}
+
+// readVerbBody lit, une fois par requête, le corps que le jeton envoie :
+// vide, ou un objet JSON dont chaque clé est exactement un champ que le verbe
+// déclare (une autre casse est une autre clé : 400). Il est rendu sous une
+// forme canonique (clés triées, une clé répétée y garde sa dernière valeur),
+// la même pour deux demandes identiques. La requête rendue porte ce corps :
+// la porte, la portée, la demande et le handler lisent ces octets-là, jamais
+// ceux du client (S-1).
+func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered verb.Verb) (*http.Request, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
-		return "", false
+		return r, false
 	}
-	if len(strings.TrimSpace(string(raw))) == 0 {
-		return "", true
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || fields == nil {
-		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
-		return "", false
-	}
-	for name := range fields {
-		if !slices.Contains(offered.Body, name) {
+	var body verbBody
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		if json.Unmarshal(raw, &body.fields) != nil || body.fields == nil {
 			s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
-			return "", false
+			return r, false
 		}
+		for name := range body.fields {
+			if !slices.Contains(offered.Body, name) {
+				s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
+				return r, false
+			}
+		}
+		canonical, err := json.Marshal(body.fields)
+		if err != nil {
+			s.apiInternalError(w, r, err)
+			return r, false
+		}
+		body.canonical = string(canonical)
 	}
-	canonical, err := json.Marshal(fields)
-	if err != nil {
-		s.apiInternalError(w, r, err)
-		return "", false
-	}
-	return string(canonical), true
+	read := r.WithContext(context.WithValue(r.Context(), verbBodyKey{}, body))
+	read.Body, read.ContentLength = io.NopCloser(strings.NewReader(body.canonical)), int64(len(body.canonical))
+	return read, true
+}
+
+// decode lit le corps comme un handler le lit (decodeJSON) ; faux pour un
+// corps vide ou que le handler refuserait.
+func (body verbBody) decode(into any) bool {
+	return decodeJSON(strings.NewReader(body.canonical), into)
+}
+
+// verbBodyOf rend le corps que readVerbBody a lu ; vide sur une requête qu'il
+// n'a pas lue.
+func verbBodyOf(r *http.Request) verbBody {
+	body, _ := r.Context().Value(verbBodyKey{}).(verbBody)
+	return body
 }
 
 // --- Les demandes, vues par l'opérateur ---
@@ -270,7 +296,8 @@ func (s *Server) prepareReplay(r *http.Request, request verbrequest.Request) (re
 	if err != nil {
 		return nil, nil, false, err
 	}
-	return replay, handler, s.admitVerbRights(&capturedReply{header: http.Header{}}, replay, token, offered), nil
+	replay, holding = s.admitVerbRights(&capturedReply{header: http.Header{}}, replay, token, offered)
+	return replay, handler, holding, nil
 }
 
 // tokenOf relit un jeton vivant par son identifiant ; found faux s'il est

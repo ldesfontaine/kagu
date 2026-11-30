@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -282,8 +284,9 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheBound(t *testing.T) {
 // fournit le SSO rangé ailleurs, reçoit 403 protected_service, même pour une
 // simple version et même quand sa portée couvre la machine. Faire entrer un
 // service dans le socle, ou lui faire fournir le proxy ou le SSO, l'est
-// aussi, par création comme par modification. Rien ne s'écrit, et le refus
-// est journalisé.
+// aussi, par création comme par modification ; en sortir le proxy aussi : le
+// service se juge tel qu'en base, pas seulement tel que le corps le déclare.
+// Rien ne s'écrit, et le refus est journalisé.
 func TestR_A4_14_NoTokenVerbReachesAServiceOfSocleOrThatProvidesProxyOrSSO(t *testing.T) {
 	b := newDeclareBench(t)
 	limited, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{
@@ -303,6 +306,10 @@ func TestR_A4_14_NoTokenVerbReachesAServiceOfSocleOrThatProvidesProxyOrSSO(t *te
 		requireProtected(t, "the proxy of socle", b.update(bearer, b.proxy, versionOf(b.proxy)))
 		requireProtected(t, "a service that provides sso", b.update(bearer, b.sso, versionOf(b.sso)))
 	}
+	// Seul le service en base tient ici la porte : le corps l'en sortirait.
+	outOfSocle := b.declaration(t, b.proxy)
+	outOfSocle.EnvironmentID = b.blogEnv
+	requireProtected(t, "the proxy moved out of socle", b.update(b.bearer, b.proxy, bodyOf(t, outOfSocle)))
 	intoSocle := b.blogDeclare
 	intoSocle.EnvironmentID = b.socleEnv
 	requireProtected(t, "moved into socle", b.update(b.bearer, b.blog, bodyOf(t, intoSocle)))
@@ -404,7 +411,11 @@ func TestDeclare_TheTokenReadsBothRoutesAndTheBound(t *testing.T) {
 // le même que la portée : celui de from_service_id pour la déclaration, celui
 // de l'extrémité from du lien pour le retrait, jamais l'identifiant du lien.
 // Un jeton ne retire ni ne déclare un lien depuis le proxy du socle ou un
-// service qui fournit le SSO ; il déclare un lien vers eux.
+// service qui fournit le SSO ; il déclare un lien vers eux. Le jeton est sans
+// limite : la porte ferme seule sur le doute (S-9) — une clé d'une autre
+// casse n'est pas une clé du verbe (400), une clé répétée vaut sa dernière
+// valeur pour la porte comme pour le handler, un champ absent ou un lien
+// qu'aucun service déclaré ne porte ferment la porte.
 func TestR_A4_14_ALinkIsJudgedAtTheDoorOnTheServiceThatDepends(t *testing.T) {
 	b := newDeclareBench(t)
 	ctx := context.Background()
@@ -416,27 +427,158 @@ func TestR_A4_14_ALinkIsJudgedAtTheDoorOnTheServiceThatDepends(t *testing.T) {
 		}
 		written[label] = created.ID
 	}
+	// Un lien écrit depuis une instance qu'aucun service déclaré ne porte.
+	unattached, err := link.New(b.db, slog.New(slog.DiscardHandler)).Declare(ctx, link.Definition{
+		From: link.Endpoint{MachineID: remoteID, Key: "compose:inconnu/app"},
+		To:   link.Endpoint{MachineID: remoteID, Key: "compose:blog/app"}, Port: 2368,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	linker, _ := b.issueWriteToken(t, "liens", "link.declare", "link.remove")
-	declare := func(from, to string) *httptest.ResponseRecorder {
-		body := `{"from_service_id":"` + from + `","to_service_id":"` + to + `","port":443}`
+	post := func(body string) *httptest.ResponseRecorder {
 		return callBearerBody(b.Server, http.MethodPost, "/api/directory/links", linker, body)
+	}
+	declare := func(from, to string) *httptest.ResponseRecorder {
+		return post(`{"from_service_id":"` + from + `","to_service_id":"` + to + `","port":443}`)
 	}
 
 	before := b.latestAuditID(t)
 	for label, linkID := range written {
 		requireProtected(t, "remove a link from "+label, callBearerBody(b.Server, http.MethodDelete, "/api/directory/links/"+linkID, linker, ""))
 	}
+	requireProtected(t, "remove a link that no service carries", callBearerBody(b.Server, http.MethodDelete, "/api/directory/links/"+unattached.ID, linker, ""))
 	requireProtected(t, "declare a link from the sso", declare(b.sso, b.blog))
-	if links := serviceLinksOf(t, b.testServer, b.blog).Links; len(links) != len(written) {
+	requireProtected(t, "no service", post(`{"to_service_id":"`+b.blog+`","port":443}`))
+	requireProtected(t, "repeated key", post(`{"from_service_id":"`+b.blog+`","from_service_id":"`+b.proxy+`","to_service_id":"`+b.blog+`","port":443}`))
+	anotherCase := post(`{"from_service_id":"` + b.blog + `","From_Service_ID":"` + b.proxy + `","to_service_id":"` + b.blog + `","port":443}`)
+	if anotherCase.Code != http.StatusBadRequest || errorCode(t, anotherCase) != codeBadJSON {
+		t.Errorf("another case: %d %s, want 400 %s", anotherCase.Code, anotherCase.Body.String(), codeBadJSON)
+	}
+	if unknown := declare("inconnu", b.blog); unknown.Code < 400 {
+		t.Errorf("unknown service: %d %s, want a refusal", unknown.Code, unknown.Body.String())
+	}
+	if links := serviceLinksOf(t, b.testServer, b.blog).Links; len(links) != len(written)+1 {
 		t.Fatalf("a refused verb changed the links: %+v", links)
 	}
+	for _, from := range []string{b.proxy, b.sso} {
+		if links := serviceLinksOf(t, b.testServer, from).Links; len(links) != 1 {
+			t.Fatalf("a refused verb changed the links of %s: %+v", from, links)
+		}
+	}
+	protectedUnattached := false
 	for _, event := range b.auditSince(t, before) {
 		if event.Action == audit.LinkDelete || event.Action == audit.LinkCreate {
 			t.Errorf("a refused verb was written: %+v", event)
 		}
+		protectedUnattached = protectedUnattached || (event.Action == audit.APITokenDeny &&
+			event.Details["reason"] == "protected_service" && event.Details["object"] == unattached.ID)
+	}
+	if !protectedUnattached {
+		t.Error("the link that no service carries was not refused at the audit")
 	}
 
 	if got := declare(b.blog, b.proxy); got.Code != http.StatusOK {
 		t.Errorf("a link to the proxy: %d %s, want 200", got.Code, got.Body.String())
+	}
+}
+
+// R-GESTE-6 (W-H3) : le projet « socle » lui-même est hors de tout jeton,
+// même sans limite. Aucun jeton ne le renomme, ne le retire (aucune demande),
+// ne le crée — qu'il existe ou que l'opérateur l'ait renommé — ni n'y range
+// un service, par son environnement ou par son nom : 403 protected_service,
+// rien d'écrit, refus à l'audit. Le proxy reste hors de portée ; l'opérateur,
+// lui, renomme et range.
+func TestR_GESTE_6_TheBaseProjectItselfIsOutOfEveryToken(t *testing.T) {
+	b := newDeclareBench(t)
+	ctx := context.Background()
+	socle := b.projectOf(t, b.socleEnv)
+	agent, _ := b.issueWriteToken(t, "rangement", verb.UpdateProject, verb.DeleteProject, verb.CreateProject, verb.MoveService)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		return callBearerBody(b.Server, method, path, agent, body)
+	}
+	move := func(body string) *httptest.ResponseRecorder {
+		return call(http.MethodPost, "/api/directory/services/"+b.blog+"/actions/move", body)
+	}
+
+	before := b.latestAuditID(t)
+	requireProtected(t, "rename socle", call(http.MethodPut, "/api/directory/projects/"+socle.ID, `{"name":"ancien"}`))
+	requireProtected(t, "delete socle", call(http.MethodDelete, "/api/directory/projects/"+socle.ID, ""))
+	requireProtected(t, "create socle while it exists", call(http.MethodPost, "/api/directory/projects", `{"name":"socle"}`))
+	requireProtected(t, "rename blog socle", call(http.MethodPut, "/api/directory/projects/"+b.projectOf(t, b.blogEnv).ID, `{"name":" socle "}`))
+	requireProtected(t, "move into an environment of socle", move(`{"environment_id":"`+b.socleEnv+`"}`))
+	requireProtected(t, "move into a project named socle", move(`{"project_name":"socle"}`))
+	proxy := b.declaration(t, b.proxy)
+	proxy.Units[0].Version = "2.9"
+	requireProtected(t, "declare the proxy", b.update(b.bearer, b.proxy, bodyOf(t, proxy)))
+
+	renamed := callAPI(b.Server, http.MethodPut, "/api/directory/projects/"+socle.ID, map[string]string{"name": "ancien"})
+	if renamed.Code != http.StatusOK {
+		t.Fatalf("the operator renames socle: %d %s", renamed.Code, renamed.Body.String())
+	}
+	requireProtected(t, "create socle after the operator renamed it", call(http.MethodPost, "/api/directory/projects", `{"name":"socle"}`))
+	requireProtected(t, "move into a new project named socle", move(`{"project_name":"socle"}`))
+
+	if pending := b.pendingRequests(t); len(pending) != 0 {
+		t.Fatalf("a request was filed: %+v", pending)
+	}
+	projects, err := b.reader.ListProjects(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 2 || slices.ContainsFunc(projects, func(project directory.Project) bool { return project.IsTheBase() }) {
+		t.Fatalf("a refused verb changed the projects: %+v", projects)
+	}
+	if now := b.declaration(t, b.blog); now.EnvironmentID != b.blogEnv {
+		t.Fatalf("blog was moved: %+v", now)
+	}
+	if now := b.declaration(t, b.proxy); now.Units[0].Version != "2.8" {
+		t.Fatalf("the proxy changed: %+v", now.Units[0])
+	}
+	// Les refus sont tracés sous la limite d'un jeton (apiVerbDenyBurst) :
+	// chaque verbe l'est au moins une fois.
+	refused := map[string]bool{}
+	for _, event := range b.auditSince(t, before) {
+		switch {
+		case event.Action == audit.APITokenDeny && event.Details["reason"] == "protected_service":
+			refused[event.Details["verb"]] = true
+		case event.Actor.Kind == audit.ActorAPI:
+			t.Errorf("a refused verb was written: %+v", event)
+		}
+	}
+	for _, id := range []string{verb.UpdateProject, verb.DeleteProject, verb.CreateProject, verb.MoveService, verb.DeclareService} {
+		if !refused[id] {
+			t.Errorf("%s: no refusal audited (%v)", id, refused)
+		}
+	}
+
+	// L'opérateur, lui, range où il veut.
+	if moved := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+b.blog+"/actions/move", map[string]string{"environment_id": b.socleEnv}); moved.Code != http.StatusOK {
+		t.Fatalf("the operator files blog with the former socle: %d %s", moved.Code, moved.Body.String())
+	}
+}
+
+// projectOf rend le projet d'un environnement.
+func (b *declareBench) projectOf(t *testing.T, environmentID string) directory.Project {
+	t.Helper()
+	projects, err := b.reader.ListProjects(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, _, err := directory.EnvironmentOf(projects, environmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
+// La porte lit l'arrivée d'un verbe qui range (Into) comme service.move la
+// lit (moveRequest, entersTheBase) : un verbe qui rangerait par d'autres
+// champs passerait la porte sans qu'elle voie où.
+func TestDoor_AVerbThatFilesIsReadAsAMove(t *testing.T) {
+	for _, offered := range verb.Default.All() {
+		if offered.Into != "" && !slices.Equal(offered.Body, []string{"environment_id", "project_name"}) {
+			t.Errorf("%s files into %s by %v: the door reads environment_id and project_name only", offered.ID, offered.Into, offered.Body)
+		}
 	}
 }

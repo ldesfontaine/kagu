@@ -679,6 +679,101 @@ func TestOneDefinition_SecretCompare(t *testing.T) {
 	}
 }
 
+// doorJudge est la maison de « ce projet, cet environnement est-il du socle ? »
+// (R-GESTE-6, ARB-23) : seul ce fichier compare un nom à BaseProjectName.
+const doorJudge = "internal/domain/directory/door.go"
+
+// baseProjectNameExceptions : les fonctions qui comparent encore un nom à
+// BaseProjectName hors de door.go, avec la raison. Clé : « fichier fonction »,
+// fichier relatif au module.
+var baseProjectNameExceptions = map[string]string{
+	"internal/domain/directory/shown.go ListShown":                  "affichage : range le socle en dernier sur l'écran Projets, aucune garde n'y lit (ARB-23)",
+	"internal/edge/store/migration_environments.go freeProjectName": "proposition de rangement de la migration : ne propose pas « socle » à un service ordinaire, avant tout jeton (ARB-23)",
+	"internal/view/manifest/plan_warnings.go socleWarnings":         "le signal du plan refait encore la table du socle, jusqu'à REFAC-PORTE-PLAN (ARB-23)",
+}
+
+// baseProjectNameCompares relève les comparaisons à BaseProjectName (==, !=,
+// case d'un switch, strings.EqualFold) : « position: fonction ».
+func baseProjectNameCompares(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	for _, declaration := range file.Decls {
+		name := "(niveau du paquet)"
+		if function, ok := declaration.(*ast.FuncDecl); ok {
+			name = function.Name.Name
+		}
+		note := func(node ast.Node) {
+			found = append(found, fileSet.Position(node.Pos()).String()+": "+name)
+		}
+		ast.Inspect(declaration, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.BinaryExpr:
+				if (node.Op == token.EQL || node.Op == token.NEQ) && (namesBaseProject(node.X) || namesBaseProject(node.Y)) {
+					note(node)
+				}
+			case *ast.SwitchStmt:
+				if node.Tag == nil {
+					return true
+				}
+				for _, clause := range node.Body.List {
+					if slices.ContainsFunc(clause.(*ast.CaseClause).List, namesBaseProject) {
+						note(clause)
+					}
+				}
+			case *ast.CallExpr:
+				if _, ok := isSelectorCall(node, "strings", "EqualFold"); ok && slices.ContainsFunc(node.Args, namesBaseProject) {
+					note(node)
+				}
+			}
+			return true
+		})
+	}
+	return found
+}
+
+// namesBaseProject : BaseProjectName, nu (dans son paquet) ou qualifié.
+func namesBaseProject(expression ast.Expr) bool {
+	switch expression := expression.(type) {
+	case *ast.Ident:
+		return expression.Name == "BaseProjectName"
+	case *ast.SelectorExpr:
+		return expression.Sel.Name == "BaseProjectName"
+	}
+	return false
+}
+
+// Qui est du socle, seul internal/domain/directory/door.go le juge : le
+// serveur, les gardes des jetons et tout autre paquet lui demandent
+// (IsTheBase, NamesTheBase, EnvironmentOfTheBase), sans comparer eux-mêmes un
+// nom à BaseProjectName (ARB-23, FIX-REVUE-PORTE). Les tests comparent leurs
+// attentes : ils ne sont pas lus.
+func TestOneDefinition_TheDoorIsJudgedOnce(t *testing.T) {
+	checked := 0
+	seenExceptions := map[string]bool{}
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		relative := relativeToModule(path)
+		checked++
+		if relative == doorJudge {
+			return
+		}
+		for _, at := range baseProjectNameCompares(fileSet, file) {
+			key := relative + " " + at[strings.LastIndex(at, ": ")+2:]
+			if _, excepted := baseProjectNameExceptions[key]; excepted {
+				seenExceptions[key] = true
+				continue
+			}
+			t.Errorf("%s : « est du socle ? » se demande à %s ; une autre comparaison se déclare dans baseProjectNameExceptions", at, doorJudge)
+		}
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	for key := range baseProjectNameExceptions {
+		if !seenExceptions[key] {
+			t.Errorf("exception %q : plus aucune comparaison à BaseProjectName, la retirer", key)
+		}
+	}
+}
+
 // Les gardes ne valent que si elles échouent sur la faute : on leur donne
 // un source fautif.
 func TestOneDefinition_GuardsCatchTheirFault(t *testing.T) {
@@ -772,6 +867,14 @@ func sameSecret(given, expected []byte) bool {
 func sameCode(given, stored string) bool {
 	return hmac.Equal([]byte(hashToken(given)), []byte(stored))
 }
+
+func isTheBase(name string) bool {
+	switch name {
+	case directory.BaseProjectName:
+		return true
+	}
+	return name != "" && (BaseProjectName == name || strings.EqualFold(name, directory.BaseProjectName))
+}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "faulty_test.go", faulty, parser.SkipObjectResolution)
@@ -806,6 +909,9 @@ func sameCode(given, stored string) bool {
 	// dernières fonctions ne sont pas des empreintes de jeton.
 	if got := tokenHashHandWritten(fileSet, file); len(got) != 6 {
 		t.Errorf("copied token hash (hex, %%x, %%X, base64, New+Write, two params) not caught: %v", got)
+	}
+	if got := baseProjectNameCompares(fileSet, file); len(got) != 3 {
+		t.Errorf("comparison to BaseProjectName (case, ==, EqualFold) not caught: %v", got)
 	}
 	// Le même motif écrit autrement (« \x24 » pour « $ ») : une seule valeur.
 	if got := regexpLiterals(fileSet, file); len(got["^[0-9a-f]{64}$"]) != 2 {

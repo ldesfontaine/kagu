@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -39,7 +38,7 @@ type APITokenService interface {
 	SetReach(ctx context.Context, id string, reach apitoken.Reach) (apitoken.Token, error)
 	RecordDenied(ctx context.Context, token apitoken.Token, verbID string)
 	RecordOutOfScope(ctx context.Context, token apitoken.Token, verbID, machineID string, vmid int)
-	RecordProtected(ctx context.Context, token apitoken.Token, verbID, serviceID string)
+	RecordProtected(ctx context.Context, token apitoken.Token, verbID, objectID string)
 }
 
 const (
@@ -129,8 +128,12 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 		s.apiInternalError(w, r, err)
 		return
 	}
-	if access.isVerb() && !s.admitVerb(w, r, token, access.verb) {
-		return
+	if access.isVerb() {
+		admitted, ok := s.admitVerb(w, r, token, access.verb)
+		if !ok {
+			return
+		}
+		r = admitted
 	}
 	ctx := context.WithValue(r.Context(), apiTokenKey{}, token)
 	ctx = audit.WithActor(ctx, audit.API(token.ID, token.Name, onBehalfOf(r)))
@@ -140,28 +143,31 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 // admitVerb juge l'action d'un verbe pour ce jeton, déjà vérifié : ce que
 // admitVerbRights tient, puis le débit (429 pour un jeton qui va trop vite).
 // Le débit se compte après le droit : un refus ne coûte rien à l'agent, il se
-// voit à l'audit.
-func (s *Server) admitVerb(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
-	if !s.admitVerbRights(w, r, token, offered) {
-		return false
+// voit à l'audit. La requête admise porte le corps lu (readVerbBody).
+func (s *Server) admitVerb(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) (*http.Request, bool) {
+	admitted, ok := s.admitVerbRights(w, r, token, offered)
+	if !ok {
+		return r, false
 	}
 	if !s.verbLimit.Allow(token.ID) {
 		s.logger.Warn("api token rate limited", "token_id", token.ID, "verb", offered.ID)
 		httpx.WriteTooMany(w)
-		return false
+		return r, false
 	}
-	return true
+	return admitted, true
 }
 
 // admitVerbRights juge le droit d'un jeton à un verbe, sans débit : une portée
 // read n'écrit jamais (route_forbidden) ; un verbe que le jeton ne porte pas
-// est refusé et journalisé (verb_forbidden) ; un service qui tient la porte
-// est hors de tout jeton (protected_service, admitDoor) ; la machine visée
-// tient dans sa portée (admitReach). Confirmer une demande le rejoue tel quel.
-func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
+// est refusé et journalisé (verb_forbidden) ; son corps est lu une fois,
+// exact (readVerbBody, 400 sinon) ; ce qui tient la porte est hors de tout
+// jeton (protected_service, admitDoor) ; la machine visée tient dans sa
+// portée (admitReach). Confirmer une demande le rejoue tel quel. La requête
+// rendue porte le corps lu : c'est elle que le handler reçoit.
+func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) (*http.Request, bool) {
 	if token.Scope != apitoken.ScopeWrite {
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenRouteForbidden)
-		return false
+		return r, false
 	}
 	if !token.CanDo(offered.ID) {
 		// Le contexte de l'audit n'a pas encore son acteur : on le pose ici.
@@ -170,9 +176,10 @@ func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token a
 			s.apiTokens.RecordDenied(ctx, token, offered.ID)
 		}
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenVerbForbidden)
-		return false
+		return r, false
 	}
-	return s.admitDoor(w, r, token, offered) && s.admitReach(w, r, token, offered)
+	r, read := s.readVerbBody(w, r, offered)
+	return r, read && s.admitDoor(w, r, token, offered) && s.admitReach(w, r, token, offered)
 }
 
 // admitReach juge chaque machine qui recevra un ordre, et l'invité que le
@@ -285,43 +292,20 @@ func (s *Server) serviceTargeted(ctx context.Context, offered verb.Verb, id stri
 	return s.reader.GetDeclaredService(ctx, id)
 }
 
-// objectOf rend l'identifiant de l'objet que le verbe vise : le segment {id},
-// ou le champ TargetField du corps. Le corps est lu comme le handler le lira
-// (la dernière valeur d'une clé répétée, comme encoding/json la lit, un nom
-// de champ sans égard à la casse), puis remis en place pour lui. Un champ que le handler pourrait lire autrement (absent,
-// pas une chaîne, une autre casse, deux clés qui ne diffèrent que par la
-// casse) rend "" : le doute ferme.
+// objectOf est l'objet visé par la requête d'un jeton, le seul que la porte,
+// la portée et la demande jugent : le segment {id}, ou le champ TargetField
+// du corps lu par readVerbBody, dont les clés sont exactement celles du
+// verbe. "" pour un champ absent ou qui n'est pas une chaîne : la porte et la
+// portée ferment sur ce vide.
 func objectOf(r *http.Request, offered verb.Verb) string {
 	if offered.TargetField == "" {
 		return r.PathValue("id")
 	}
-	raw, err := peekBody(r)
-	if err != nil {
-		return ""
-	}
-	var fields map[string]json.RawMessage
-	if json.NewDecoder(bytes.NewReader(raw)).Decode(&fields) != nil {
-		return ""
-	}
-	for name := range fields {
-		if name != offered.TargetField && strings.EqualFold(name, offered.TargetField) {
-			return ""
-		}
-	}
 	var id string
-	if json.Unmarshal(fields[offered.TargetField], &id) != nil {
+	if json.Unmarshal(verbBodyOf(r).fields[offered.TargetField], &id) != nil {
 		return ""
 	}
 	return id
-}
-
-// peekBody lit le corps d'une requête, au plus la borne d'un corps d'API, et
-// le rend devant le reste du flux : le handler lit exactement ce que le
-// client a envoyé.
-func peekBody(r *http.Request) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAPIBody))
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
-	return raw, err
 }
 
 // onBehalfOf est la valeur de X-MCP-Maison-User : exactement une, sans
