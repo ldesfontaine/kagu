@@ -289,3 +289,71 @@ func TestJoinProgress_RefusesWhatItCannotTie(t *testing.T) {
 		t.Fatalf("a refused progress wrote %+v %v", arrival, err)
 	}
 }
+
+// R-B1-11 : la fiche est la seule source une fois l'agent arrivé. Le jeton
+// servi n'avance plus passé ArrivalProgressWindow, la frise reste celle
+// d'avant ; l'agent qui s'est fait voir avant la fin de join n'y change rien.
+func TestR_B1_11_ProgressClosesWithTheTokenLifetime(t *testing.T) {
+	enrolledAgent := func(t *testing.T, b *bench) (cleartext, tokenID, agentID string) {
+		t.Helper()
+		cleartext, token, err := b.machines.CreateToken(context.Background(), "vps-paris-1", machine.RoleGeneric, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enrolled := b.enrollWith(cleartext)
+		if enrolled.Code != http.StatusCreated {
+			t.Fatalf("enroll: %d %s", enrolled.Code, enrolled.Body.String())
+		}
+		var response agentwire.EnrollResponse
+		if err := json.Unmarshal(enrolled.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		return cleartext, token.ID, response.AgentID
+	}
+	frieze := func(t *testing.T, b *bench, tokenID string) []step.Step {
+		t.Helper()
+		arrival, err := b.machines.ArrivalOf(context.Background(), tokenID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return arrival.Steps
+	}
+
+	t.Run("the agent is seen before join reports the unit", func(t *testing.T) {
+		b := newBench(t)
+		cleartext, tokenID, agentID := enrolledAgent(t, b)
+		if got := b.postProgress(cleartext, course(6)); got.Code != http.StatusNoContent {
+			t.Fatalf("before the proof: %d %s", got.Code, got.Body.String())
+		}
+		if err := b.db.TouchAgent(context.Background(), agentID, testNow); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.postProgress(cleartext, course(7)); got.Code != http.StatusNoContent {
+			t.Fatalf("the unit after the proof: %d %s", got.Code, got.Body.String())
+		}
+		if !slices.Equal(keysOf(frieze(t, b, tokenID)), nineSteps[:7]) {
+			t.Fatalf("the frieze does not carry seven keys: %v", keysOf(frieze(t, b, tokenID)))
+		}
+		if got := b.postProgress(cleartext, course(9)); got.Code != http.StatusNoContent {
+			t.Fatalf("the end after the proof: %d %s", got.Code, got.Body.String())
+		}
+		if !slices.Equal(keysOf(frieze(t, b, tokenID)[:9]), nineSteps) {
+			t.Fatal("the course did not reach the nine steps")
+		}
+	})
+
+	t.Run("an hour after the enrollment", func(t *testing.T) {
+		b := newBench(t)
+		cleartext, tokenID, _ := enrolledAgent(t, b)
+		if got := b.postProgress(cleartext, course(9)); got.Code != http.StatusNoContent {
+			t.Fatalf("within the window: %d %s", got.Code, got.Body.String())
+		}
+		b.machines.SetClock(func() time.Time { return testNow.Add(machine.ArrivalProgressWindow + time.Second) })
+		if got := b.postProgress(cleartext, course(6)); got.Code != http.StatusConflict || !strings.Contains(got.Body.String(), machine.RefusedTokenConsumed) {
+			t.Fatalf("after the window: %d %s", got.Code, got.Body.String())
+		}
+		if !slices.Equal(keysOf(frieze(t, b, tokenID)[:9]), nineSteps) {
+			t.Fatal("the course moved")
+		}
+	})
+}

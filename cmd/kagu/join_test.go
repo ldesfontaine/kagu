@@ -113,6 +113,7 @@ func newJoinBench(t *testing.T) *joinBench {
 		t.Fatal(err)
 	}
 	b.db, b.server = db, parts
+	b.agentStarted = b.touchAgent
 	b.proxy = &keyProxy{next: srv, forged: base64.StdEncoding.EncodeToString(forged)}
 	remote := httptest.NewTLSServer(b.proxy)
 	t.Cleanup(remote.Close)
@@ -122,6 +123,19 @@ func newJoinBench(t *testing.T) *joinBench {
 	}
 	_, b.key, _ = parts.actions.ServerKey()
 	return b
+}
+
+// touchAgent est le premier signal de l'agent, posé avant que join rapporte
+// « Agent démarré » : systemctl rend la main quand l'agent tourne déjà.
+func (b *joinBench) touchAgent() {
+	ctx := context.Background()
+	token, err := b.db.TokenByHash(ctx, ident.HashToken(b.token))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := b.db.TouchAgent(ctx, token.AgentID, time.Now()); err != nil {
+		b.t.Fatal(err)
+	}
 }
 
 // line est la ligne d'ajout de l'écran, sans le jeton.
