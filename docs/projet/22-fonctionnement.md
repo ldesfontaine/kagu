@@ -6610,6 +6610,19 @@ propre limite par jeton (`apiVerbDenyBurst` = 5, puis une par minute) pour
 qu'une boucle ne remplisse pas le journal ; le refus lui-même n'est jamais
 limité.
 
+**Le corps, lu une fois** (S-1, S-9). Tout verbe de jeton, quel que soit son
+niveau, lit son corps à l'admission (`readVerbBody`, après le droit au verbe,
+avant la porte et la portée ; le rejeu d'une confirmation repasse par là) :
+vide, ou un objet JSON dont chaque clé est **exactement** un champ que le
+verbe déclare (`Verb.Body`). Une clé inconnue ou d'une autre casse, un corps
+qui n'est pas un objet : `400 bad_json`, rien n'est jugé plus loin. Le corps
+est remis en forme canonique (clés triées, une clé répétée garde sa dernière
+valeur) : la porte, la portée, la demande et le handler lisent ces
+octets-là, jamais ceux du client. L'objet visé est le segment `{id}`, ou le
+champ `TargetField` de ce corps (`objectOf`, la seule lecture). **Coût** : un
+client qui envoyait un champ de trop, ignoré jusque-là par un verbe sans
+corps, reçoit `400`.
+
 ### La portée d'un jeton : quelles machines, quels invités
 
 Un jeton `write` porte ses verbes sur **toutes** les machines, sauf si
@@ -6632,7 +6645,7 @@ création et modifiables ensuite :
 | `restic.backup.verify`, `restic.backup.browse` | La **source** du chemin (`{id}`) **et** la **cible** du dépôt (`TargetMachineID` de la sauvegarde) : l'ordre part à la cible, les deux doivent passer. Une sauvegarde inconnue, ou d'une autre source, ne désigne aucune cible : la source seule est jugée et la route répond `404`, rien ne part |
 | `restic.backup.run`, `restic.backup.restore` | La machine du chemin (`{id}`), la source : l'ordre lui est destiné |
 | Un verbe qui vise un **service** | La machine **du service** (`services.machine_id`), jusqu'à la portée par environnement (T11-03). Un service inconnu n'est dans aucune liste : un jeton limité est refusé |
-| `link.declare`, `link.remove` | Le service **qui dépend** : `from_service_id` du corps pour la déclaration ; pour le retrait, le service déclaré qui porte l'extrémité `from` du lien (`directory.DependentOf`), jamais l'identifiant du lien lu comme une machine. L'autre bout n'est pas jugé : un jeton déclare un lien **vers** un service hors de sa portée (le proxy du socle), jamais **depuis** lui. Un lien inconnu, ou dont aucun service déclaré ne porte la source, est refusé à un jeton limité |
+| `link.declare`, `link.remove` | Le service **qui dépend** : `from_service_id` du corps pour la déclaration ; pour le retrait, le service déclaré qui porte l'extrémité `from` du lien (`directory.DependentOf`), jamais l'identifiant du lien lu comme une machine. L'autre bout n'est pas jugé : un jeton déclare un lien **vers** un service hors de sa portée (le proxy du socle), jamais **depuis** lui. Un lien inconnu est refusé à un jeton limité ; un lien dont aucun service déclaré ne porte la source est refusé à tout jeton, à la porte |
 | Un verbe qui vise un **environnement**, un **projet** ou une **suite** | Aucune machine ne le porte : **refusé à tout jeton limité**, même aux seuls invités (QA-26) ; un jeton sans limite passe |
 | Un verbe qui **range** son objet dans un environnement (`Verb.Into`, `service.move`) | Le départ et l'arrivée se jugent tous deux ; l'arrivée n'est portée par aucune machine : **refusé à tout jeton limité** (QA-26, `beyondMachineReach`). Un service non rangé n'est dans aucune portée : un jeton ne l'attire pas dans la sienne |
 | Un verbe qui vise un **plan** | Un plan a une machine source ; aucun verbe ne le vise encore : refusé à tout jeton limité jusqu'à `backup.plan.run` (#926) |
@@ -6741,20 +6754,34 @@ chaque champ de `ServiceDefinition` et d'`UnitDefinition` : un champ ajouté
 sans être classé le fait rougir. **Aucun réglage de jeton ne lève la borne** :
 le jeton n'a aucun champ qui la touche.
 
-**Le socle hors de portée** (R-A4-14, R-GESTE-6). Avant le niveau, après la
-portée, `admitDoor` refuse `403 api_token.protected_service` tout verbe de
-jeton qui touche un service qui **tient la porte**
-(`ServiceDefinition.HoldsTheDoor` : rangé dans un environnement du projet
-« socle », ou qui fournit `proxy` ou `sso`, où qu'il soit rangé) : le service
-visé par la cible `service`, tel qu'il est en base, et, pour
-`service.declare`, le service tel que le corps le déclarerait (création dans
-le socle, déplacement vers lui, fourniture ajoutée). Jugé à chaque requête et
-au rejeu d'une confirmation (une demande sur un service rangé depuis dans le
-socle devient caduque), quelle que soit la portée en base. Audit
-`api_token.deny`, `reason: protected_service`, `service`. Le refus d'un
-environnement de socle **à la création d'un jeton**
-(`api_token.socle_out_of_reach`) attend la portée par environnement
-(T11-03, QA-26).
+**Le socle hors de portée** (R-A4-14, R-GESTE-6, S-9). Avant le niveau, après
+la lecture du corps, `admitDoor` refuse `403 api_token.protected_service`,
+**sans demande déposée**, tout verbe de jeton, limité ou non, qui touche la
+porte. Qui est du socle, seul `internal/domain/directory/door.go` le dit :
+`ServiceDefinition.HoldsTheDoor` (rangé dans un environnement du socle, ou
+qui fournit `proxy` ou `sso`, où qu'il soit rangé), `Project.IsTheBase`,
+`NamesTheBase` (le nom tel que l'annuaire l'écrit, espaces ôtés),
+`EnvironmentOfTheBase`. `TestOneDefinition_TheDoorIsJudgedOnce` refuse toute
+autre comparaison à `BaseProjectName`, hors des exceptions déclarées.
+
+| La requête du jeton | Ce que la porte juge (`touchesTheDoor`) |
+| --- | --- |
+| Un verbe qui vise un service | Le service tel qu'il est en base (pour un lien, celui qui en dépend) |
+| `service.declare` | En plus, le service tel que le corps le déclarerait (création dans le socle, déplacement vers lui, fourniture ajoutée) |
+| `service.move` (`Verb.Into`) | En plus, l'arrivée : un environnement du socle (`environment_id`) ou un projet nommé « socle » (`project_name`) |
+| `project.update`, `project.delete` | Le projet visé : le socle lui-même ne se renomme ni ne se retire par jeton |
+| `project.create`, `project.update` | Le nom du corps : aucun jeton ne crée « socle », ni ne donne ce nom à un autre projet |
+| Le doute | Un service que la requête ne nomme pas (champ absent, pas une chaîne), un lien qu'aucun service déclaré ne porte (`directory.ErrLinkUnattached`) : refusés, jamais « inconnu, donc libre ». Un identifiant propre et inconnu en base passe la porte : la route répond `404` |
+
+Jugé à chaque requête et au rejeu d'une confirmation (une demande sur un
+service rangé depuis dans le socle devient caduque), quelle que soit la
+portée en base. L'opérateur (session) n'y passe pas : il renomme, retire et
+range comme il veut. Audit `api_token.deny`, `reason: protected_service`,
+`object` (l'objet visé, vide pour une création). **Coût** : l'opérateur qui
+renomme « socle » ôte la porte aux services du socle qui ne fournissent ni
+`proxy` ni `sso` (ARB-23 §5). Le refus d'un environnement de socle **à la
+création d'un jeton** (`api_token.socle_out_of_reach`) attend la portée par
+environnement (T11-03, QA-26).
 
 **La demande** garde le corps tel que le jeton l'a envoyé, et son objet :
 le service (modification) ou le nom déclaré, sans identifiant (création).

@@ -38,13 +38,16 @@ func TestR_A4_5_AVerbOnAServiceIsJudgedOnTheServiceNotOnAMachineInTheBody(t *tes
 		// Le proxy est sur la machine Kagu, hors de la portée.
 		"service out of reach": `{"from_service_id":"` + proxy + `","to_service_id":"` + app + `","port":8080}`,
 		"unknown service":      `{"from_service_id":"inconnu","to_service_id":"` + app + `","port":8080}`,
-		"no service":           `{"to_service_id":"` + app + `","port":8080}`,
-		// Le handler lit les noms de champ sans égard à la casse : la clé
-		// exacte jugée ne doit pas laisser passer l'autre, qu'il prendrait.
-		"another case": `{"from_service_id":"` + app + `","From_Service_ID":"` + proxy + `","to_service_id":"` + app + `","port":8080}`,
 	}
 	for label, body := range refused {
 		requireOutOfScope(t, label, declare(body))
+	}
+	// Avant la portée : un service que le corps ne nomme pas ferme la porte,
+	// une clé d'une autre casse n'est pas une clé du verbe.
+	requireProtected(t, "no service", declare(`{"to_service_id":"`+app+`","port":8080}`))
+	anotherCase := `{"from_service_id":"` + app + `","From_Service_ID":"` + proxy + `","to_service_id":"` + app + `","port":8080}`
+	if got := declare(anotherCase); got.Code != http.StatusBadRequest || errorCode(t, got) != codeBadJSON {
+		t.Errorf("another case: %d %s, want 400 %s", got.Code, got.Body.String(), codeBadJSON)
 	}
 	if links := serviceLinksOf(t, server, proxy); len(links.Links) != 0 {
 		t.Errorf("a refused link was created: %+v", links.Links)

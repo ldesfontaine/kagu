@@ -13,14 +13,7 @@ func (d ServiceDefinition) HoldsTheDoor(projects []Project) bool {
 	if d.ProvidesTheProxy() || slices.Contains(d.Provides, CapabilitySSO) {
 		return true
 	}
-	if d.EnvironmentID == "" {
-		return false
-	}
-	return slices.ContainsFunc(projects, func(project Project) bool {
-		return project.Name == BaseProjectName && slices.ContainsFunc(project.Environments, func(environment Environment) bool {
-			return environment.ID == d.EnvironmentID
-		})
-	})
+	return EnvironmentOfTheBase(projects, d.EnvironmentID)
 }
 
 // ProvidesTheProxy dit si le service est un proxy : la garde des jetons et
@@ -28,4 +21,31 @@ func (d ServiceDefinition) HoldsTheDoor(projects []Project) bool {
 // par cette seule définition.
 func (d ServiceDefinition) ProvidesTheProxy() bool {
 	return slices.Contains(d.Provides, CapabilityProxy)
+}
+
+// IsTheBase dit si le projet est le socle, celui dont les services tiennent
+// la porte : aucun jeton ne le vise (R-GESTE-6).
+func (p Project) IsTheBase() bool {
+	return NamesTheBase(p.Name)
+}
+
+// NamesTheBase dit si un nom de projet, tel que l'annuaire l'écrirait
+// (ProjectDefinition.Complete), est celui du socle : créer ou renommer un
+// projet sous ce nom en ferait le socle.
+func NamesTheBase(name string) bool {
+	return ProjectDefinition{Name: name}.Complete().Name == BaseProjectName
+}
+
+// EnvironmentOfTheBase dit si l'environnement est rangé dans le socle ; un
+// environnement vide n'est rangé nulle part. projects est la liste de tous
+// les projets, avec leurs environnements.
+func EnvironmentOfTheBase(projects []Project, environmentID string) bool {
+	if environmentID == "" {
+		return false
+	}
+	return slices.ContainsFunc(projects, func(project Project) bool {
+		return project.IsTheBase() && slices.ContainsFunc(project.Environments, func(environment Environment) bool {
+			return environment.ID == environmentID
+		})
+	})
 }
