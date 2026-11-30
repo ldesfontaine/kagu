@@ -97,8 +97,9 @@ type upgradeState struct {
 	PolicyConsent bool `json:"policy_consent,omitempty"`
 	// Le retour arrière a commencé : il ne se rejoue jamais (R-B2-3).
 	RollbackStarted bool `json:"rollback_started,omitempty"`
-	// L'import de la version visée par serve a retiré la clé courante
-	// (R-B2-10) : la fin de la montée en tire le plancher (R-B2-11).
+	// La version visée retire la clé courante du binaire d'avant (R-B2-10),
+	// par l'import de serve pendant la montée ou par un import d'avant : la
+	// fin de la montée en tire le plancher (R-B2-11).
 	RetiredKey bool `json:"retired_key,omitempty"`
 }
 
@@ -375,8 +376,8 @@ func (r *upgradeRun) finish(ctx context.Context) error {
 
 // erasePreviousBelowFloor efface l'ancien binaire quand la version d'où la
 // montée est partie est sous le plancher de celle installée : son plancher
-// signé, ou sa propre version si son import a retiré une clé
-// (Release.FloorOnceInstalled, R-B2-10, R-B2-11). Jamais avant « Serveur
+// signé, ou sa propre version si elle retire la clé courante du binaire
+// d'avant (Release.FloorOnceInstalled, R-B2-10, R-B2-11). Jamais avant « Serveur
 // répond » : le retour arrière automatique le relit. Déjà effacé, rien
 // n'est à refaire.
 func (r *upgradeRun) erasePreviousBelowFloor() error {

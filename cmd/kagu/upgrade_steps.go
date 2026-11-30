@@ -125,6 +125,22 @@ func (r *upgradeRun) trustedKeys() (release.Keys, error) {
 	return keys.WithoutRetired(stateDir)
 }
 
+// currentKeyRetired : la note de state_dir retire déjà la clé courante de ce
+// binaire. Ce qu'il vérifie est alors signé par sa clé de secours : une
+// remède, importée avant la montée (release import, bibliothèque), que
+// l'import du jour ne rend plus comme retirée (NoteRetirement).
+func (r *upgradeRun) currentKeyRetired() (bool, error) {
+	keys, err := r.keys()
+	if err != nil {
+		return false, err
+	}
+	trusted, err := r.trustedKeys()
+	if err != nil {
+		return false, err
+	}
+	return !trusted.Current.Equal(keys.Current), nil
+}
+
 // readServerExecStart lit dans l'unité du serveur le binaire lancé et son
 // -config (le chemin par défaut s'il n'en a pas). found est faux sans unité
 // ou sans « serve ».
@@ -447,16 +463,20 @@ func (r *upgradeRun) spaceShort(available uint64, under string, needed uint64) e
 
 // placeVersion pose la version vérifiée à côté de l'état, puis la fait
 // importer par serve quand elle ne vient pas de sa bibliothèque : importée,
-// elle est celle qu'il tend ensuite aux agents (R-B2-6), et l'état note si
-// l'import a retiré une clé (R-B2-10). Une pose ou un import raté ne laisse
+// elle est celle qu'il tend ensuite aux agents (R-B2-6). L'état note si la
+// version retire la clé courante de ce binaire (R-B2-10), que l'import ait
+// lieu maintenant ou avant la montée. Une pose ou un import raté ne laisse
 // rien de posé ; un import sans place se dit par la place qui reste sous
 // state_dir, pas par la version.
 func (r *upgradeRun) placeVersion(ctx context.Context, needed uint64) error {
 	err := r.stage()
+	if err == nil {
+		r.state.RetiredKey, err = r.currentKeyRetired()
+	}
 	if err == nil && !r.fromLibrary {
 		var imported importedRelease
 		imported, err = importReleaseByServe(ctx, r.control, r.text, r.state.Staged)
-		r.state.RetiredKey = imported.RetiredKey
+		r.state.RetiredKey = r.state.RetiredKey || imported.RetiredKey
 	}
 	if err == nil {
 		return nil
