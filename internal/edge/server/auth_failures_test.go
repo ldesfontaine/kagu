@@ -152,7 +152,7 @@ func TestR_A2_16_ReauthWrongCodesCountAgainstTheSameAccount(t *testing.T) {
 	}
 }
 
-// R-A2-16 : 21 mots de passe faux de 21 sources, chacune sous son propre frein,
+// R-A2-16 : 20 mots de passe faux de 20 sources, chacune sous son propre frein,
 // ralentissent le compte : le suivant, même juste, répond 429
 // auth.account_slowed avant trente secondes, et passe après.
 func TestR_A2_16_TwentyWrongPasswordsSlowTheAccount(t *testing.T) {
@@ -160,7 +160,7 @@ func TestR_A2_16_TwentyWrongPasswordsSlowTheAccount(t *testing.T) {
 	server.enableNative(t)
 	now := testNow
 	server.operator.SetClock(func() time.Time { return now })
-	for index := 1; index <= auth.DefaultPasswordFailuresPerHour+1; index++ {
+	for index := 1; index <= auth.DefaultPasswordFailuresPerHour; index++ {
 		got := callLoginFrom(server.Server, fmt.Sprintf("198.51.100.%d:4000", index), "guess", "")
 		if got.Code != http.StatusUnauthorized || errorCode(t, got) != "auth.login_failed" {
 			t.Fatalf("wrong password %d: %d %s", index, got.Code, got.Body.String())
@@ -169,7 +169,7 @@ func TestR_A2_16_TwentyWrongPasswordsSlowTheAccount(t *testing.T) {
 	for _, password := range []string{"guess", testPassword} {
 		got := callLoginFrom(server.Server, "198.51.100.200:4000", password, "")
 		if got.Code != http.StatusTooManyRequests || errorCode(t, got) != "auth.account_slowed" || cookieNamed(got, brand.SessionCookie) != nil {
-			t.Fatalf("after 21 wrong passwords (%q): %d %s, want 429 auth.account_slowed", password, got.Code, got.Body.String())
+			t.Fatalf("after 20 wrong passwords (%q): %d %s, want 429 auth.account_slowed", password, got.Code, got.Body.String())
 		}
 	}
 	now = now.Add(auth.DefaultPasswordPace - time.Second)
@@ -192,7 +192,7 @@ func TestR_A2_16_ARestartGivesNoExtraAttempt(t *testing.T) {
 	now := testNow
 	clock := func() time.Time { return now }
 	server.operator.SetClock(clock)
-	for index := 1; index <= auth.DefaultPasswordFailuresPerHour+1; index++ {
+	for index := 1; index <= auth.DefaultPasswordFailuresPerHour; index++ {
 		callLoginFrom(server.Server, fmt.Sprintf("198.51.100.%d:4000", index), "guess", "")
 	}
 	now = now.Add(auth.DefaultPasswordPace + 500*time.Millisecond)
