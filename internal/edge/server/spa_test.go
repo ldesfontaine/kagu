@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/ldesfontaine/kagu/internal/edge/server/servertest"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
@@ -208,5 +209,33 @@ func TestR_A2_13(t *testing.T) {
 		if recorder.Code != http.StatusBadRequest {
 			t.Errorf("signed in %v: %d, want 400", signedIn, recorder.Code)
 		}
+	}
+}
+
+// Sans front compilé : isCompiledAsset juge le chemin encodé, sur un front de
+// banc d'un seul theme.js. Un %2F caché ne fait pas passer l'API pour un fichier.
+func TestR_A2_13_EncodedSlashIsNotACompiledAsset(t *testing.T) {
+	server := &Server{app: fstest.MapFS{"theme.js": {Data: []byte("localStorage")}}}
+	judge := func(method, target string) bool {
+		return server.isCompiledAsset(httptest.NewRequest(method, target, nil))
+	}
+	for _, target := range []string{
+		"/api/machines/..%2F..%2Ftheme.js",
+		"/api/machines/..%2f..%2ftheme.js",
+		"/api/machines/%2E%2E%2Ftheme.js",
+		"/..%2Ftheme.js",
+	} {
+		if judge(http.MethodGet, target) {
+			t.Errorf("%s judged a compiled asset", target)
+		}
+	}
+	if !judge(http.MethodGet, "/theme.js") {
+		t.Error("/theme.js: not a compiled asset")
+	}
+	if judge(http.MethodPost, "/theme.js") {
+		t.Error("POST /theme.js judged a compiled asset")
+	}
+	if judge(http.MethodGet, "/absent.js") {
+		t.Error("/absent.js judged a compiled asset")
 	}
 }
