@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -42,9 +41,6 @@ const (
 	incomingDirMode      = 0o700
 	binDirMode           = 0o755
 )
-
-// updateBinaryName : « kagu-linux- » et une architecture, rien d'autre.
-var updateBinaryName = regexp.MustCompile(`^` + regexp.QuoteMeta(brand.ReleaseBinaryPrefix) + `[a-z0-9]{2,16}$`)
 
 // selfUpdater remplace le binaire que l'agent lance. L'agent tourne depuis
 // <état>/bin/current, un lien vers <état>/bin/kagu-<version> : l'unité
@@ -138,7 +134,7 @@ func readAgentUpdate(order judgedOrder) (agentwire.AgentUpdateParams, bool) {
 	if !ok || params.Parcel == "" {
 		return params, false
 	}
-	if _, err := release.ParseVersion(params.Version); err != nil || !updateBinaryName.MatchString(params.Binary) {
+	if _, err := release.ParseVersion(params.Version); err != nil || !release.IsBinaryName(params.Binary) {
 		return params, false
 	}
 	limits := map[string]int64{

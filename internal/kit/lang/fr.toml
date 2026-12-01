@@ -4381,7 +4381,6 @@ digest_mismatch = "Un binaire n'a pas la somme de la version signée : il est ab
 no_trusted_key = "Ce binaire n'embarque aucune clé de version : il ne peut rien vérifier."
 retired_keys_unreadable = "La note des clés de version retirées, dans state_dir, ne se lit pas : aucune version n'est crue tant qu'elle n'est pas réparée."
 version_conflict = "Cette version est déjà importée avec d'autres fichiers : une version ne se réécrit jamais."
-nothing_to_import = "Le fichier de sommes ne liste aucun binaire de la version."
 folder_not_absolute = "Le dossier de la version se nomme par un chemin absolu."
 folder_unreadable = "Le dossier de la version, ou l'un de ses fichiers, manque ou n'est pas lisible du compte du service. Il doit être hors de /tmp : le service a son propre /tmp."
 signature_missing = "Signature absente : la version n'a pas de SHA256SUMS.minisig à côté de ses sommes. Une version que rien ne signe ne s'installe pas."

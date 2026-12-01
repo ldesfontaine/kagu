@@ -220,8 +220,6 @@ func refuseImport(err error, dir string) error {
 		return &refusal{message: fmt.Sprintf("un binaire n'a pas la somme de la version signée (%v) : il est abîmé ou modifié, n'importez pas cette version", err)}
 	case errors.Is(err, release.ErrVersionConflict):
 		return &refusal{message: fmt.Sprintf("%v : une version ne se réécrit jamais, vérifiez que ce dossier est bien celui de la version", err)}
-	case errors.Is(err, release.ErrNothingToImport):
-		return &refusal{message: fmt.Sprintf("%s ne liste aucun binaire (%s…)", brand.ReleaseSumsFile, brand.ReleaseBinaryPrefix)}
 	case errors.Is(err, release.ErrMalformed), errors.Is(err, release.ErrLegacyAlgorithm):
 		return &refusal{message: fmt.Sprintf("%s ou %s n'est pas une signature de version lisible (%v)", brand.ReleaseSumsFile, brand.ReleaseSignatureFile, err)}
 	}
