@@ -23,6 +23,7 @@ import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
+import { ReleaseTimeline } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
@@ -44,7 +45,7 @@ import { Wizard, type WizardStep } from "../components/Wizard";
 import { useForm } from "../hooks/useForm";
 import { useViewMode } from "../hooks/useViewMode";
 import { useI18n, usePendingLine, type Translate } from "../i18n/context";
-import type { DeclaredService, Project } from "../api/directory";
+import type { DeclaredService, Project, ServiceRelease } from "../api/directory";
 import type { FirstStepLine } from "../api/firstSteps";
 import { searchGroups, type SearchSources } from "../lib/search";
 import type { Step } from "../lib/steps";
@@ -605,6 +606,11 @@ export function VisualSystem() {
           </section>
 
           <section>
+            <h2 className="side-label section-label">{t("directory.tab_versions")}</h2>
+            <ReleasesSample />
+          </section>
+
+          <section>
             <h2 className="side-label section-label">{t("visual.empty.title")}</h2>
             <Card>
               <Empty icon="archive" title={t("visual.empty.heading")} text={t("visual.empty.text")} />
@@ -662,6 +668,32 @@ const sampleFailure: Step[] = [
 // L'onglet Droits d'une machine en « Gérer » qui a aussi un terminal sur la
 // machine pour deux heures ; la ligne est celle que la session tient du
 // serveur.
+// Les versions d'un service : une montée revenue en échec, l'active, deux
+// anciennes ; la plus récente d'abord, comme l'API les rend.
+function ReleasesSample() {
+  const { t } = useI18n();
+  const now = Date.now();
+  const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
+    const at = new Date(now - hoursAgo * 3600_000).toISOString();
+    return {
+      number, state, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
+    };
+  };
+  const releases = [
+    release(4, "failed", 2, "compose_failed"),
+    release(3, "active", 26),
+    release(2, "superseded", 24 * 8),
+    release(1, "superseded", 24 * 30),
+  ];
+  return (
+    <Card>
+      <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
+      <ReleaseTimeline releases={releases} now={now} />
+    </Card>
+  );
+}
+
 function RightsSample() {
   const pendingLine = usePendingLine();
   const until = new Date(Date.now() + 2 * 3600_000).toISOString();
