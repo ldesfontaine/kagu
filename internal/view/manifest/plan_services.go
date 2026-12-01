@@ -209,8 +209,10 @@ func (b *builder) environmentFromProjects(entry fileService, found int) (string,
 
 // leftByMigration dit qu'un fichier de version 1 décrit le service comme la
 // migration des environnements l'a trouvé : ses projets sont ceux qu'elle a
-// notés au choix (pas 5) ; ou, déployé et d'aucun projet, il est dans un
-// projet que le fichier ne nomme pas, celui qu'elle lui a donné (pas 3). Le
+// notés au choix (pas 5) ; ou, d'aucun projet, il est dans un projet que le
+// fichier ne nomme pas, celui qu'elle lui a donné (pas 3). « Déployé » ne le
+// dit plus : depuis la 062 c'est le mode, et le pas 3 rangeait aussi les
+// services déployés que la 062 laisse observés. Le
 // fichier, d'avant, ne contredit pas ce qu'elle a tranché. La migration note
 // les anciens projets rangés par nom.
 func (b *builder) leftByMigration(service directory.Service, projects []string) bool {
@@ -218,7 +220,7 @@ func (b *builder) leftByMigration(service directory.Service, projects []string) 
 	if noted && slices.Equal(choice.FormerProjects, slices.Sorted(slices.Values(projects))) {
 		return true
 	}
-	return len(projects) == 0 && b.current.Deployed[service.ID] && service.EnvironmentID != "" &&
+	return len(projects) == 0 && service.EnvironmentID != "" &&
 		b.keptOutsideFile(service.EnvironmentID)
 }
 
