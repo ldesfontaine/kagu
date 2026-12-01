@@ -17,13 +17,13 @@ const reservedHostsMigrationMarker = "address_hosts"
 // migrateAddressHosts joue les migrations jusqu'à celle d'address_hosts
 // exclue, pose le cas, puis joue celle-ci (SQL et étape Go).
 //
-//	svc_old   2026-01  wiki.exemple.fr /          -> prend wiki.exemple.fr
-//	svc_new   2026-03  wiki.exemple.fr /admin     -> hôte déjà pris : pas d'hôte
-//	svc_case  2026-02  Shop.Exemple.FR /          -> prend shop.exemple.fr (forme canonique)
-//	svc_dot   2026-04  shop.exemple.fr. /blog     -> même hôte que le précédent : pas d'hôte
-//	svc_utf   2026-02  XN--T-9FAB.exemple.fr /    -> prend xn--t-9fab.exemple.fr
-//	svc_puny  2026-05  xn--t-9fab.exemple.fr. /x  -> même hôte que le précédent : pas d'hôte
-//	svc_two   2026-02  blog.exemple.fr /, /api    -> un seul hôte pour deux adresses
+//	svc_old   2026-01  wiki.example.org /          -> prend wiki.example.org
+//	svc_new   2026-03  wiki.example.org /admin     -> hôte déjà pris : pas d'hôte
+//	svc_case  2026-02  Shop.Example.ORG /          -> prend shop.example.org (forme canonique)
+//	svc_dot   2026-04  shop.example.org. /blog     -> même hôte que le précédent : pas d'hôte
+//	svc_utf   2026-02  XN--T-9FAB.example.org /    -> prend xn--t-9fab.example.org
+//	svc_puny  2026-05  xn--t-9fab.example.org. /x  -> même hôte que le précédent : pas d'hôte
+//	svc_two   2026-02  blog.example.org /, /api    -> un seul hôte pour deux adresses
 //	svc_none  2026-02  (aucune adresse)           -> aucun hôte
 func migrateAddressHosts(t *testing.T) *DB {
 	t.Helper()
@@ -58,14 +58,14 @@ func migrateAddressHosts(t *testing.T) *DB {
 		exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, public_url, created_at, updated_at)
 			VALUES (?, 'm1', ?, 'application', 'container', 'operator', '', ?, ?)`, service.id, service.id, service.age, service.age)
 	}
-	seedServiceAddress(t, db, "a1", "svc_old", "wiki.exemple.fr", "/")
-	seedServiceAddress(t, db, "a2", "svc_new", "wiki.exemple.fr", "/admin")
-	seedServiceAddress(t, db, "a3", "svc_case", "Shop.Exemple.FR", "/")
-	seedServiceAddress(t, db, "a4", "svc_dot", "shop.exemple.fr.", "/blog")
-	seedServiceAddress(t, db, "a5", "svc_utf", "XN--T-9FAB.exemple.fr", "/")
-	seedServiceAddress(t, db, "a6", "svc_puny", "xn--t-9fab.exemple.fr.", "/x")
-	seedServiceAddress(t, db, "a7", "svc_two", "blog.exemple.fr", "/")
-	seedServiceAddress(t, db, "a8", "svc_two", "blog.exemple.fr", "/api")
+	seedServiceAddress(t, db, "a1", "svc_old", "wiki.example.org", "/")
+	seedServiceAddress(t, db, "a2", "svc_new", "wiki.example.org", "/admin")
+	seedServiceAddress(t, db, "a3", "svc_case", "Shop.Example.ORG", "/")
+	seedServiceAddress(t, db, "a4", "svc_dot", "shop.example.org.", "/blog")
+	seedServiceAddress(t, db, "a5", "svc_utf", "XN--T-9FAB.example.org", "/")
+	seedServiceAddress(t, db, "a6", "svc_puny", "xn--t-9fab.example.org.", "/x")
+	seedServiceAddress(t, db, "a7", "svc_two", "blog.example.org", "/")
+	seedServiceAddress(t, db, "a8", "svc_two", "blog.example.org", "/api")
 	if err := db.apply(ctx, hostsMigration, migrationVersion(hostsMigration)); err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +86,10 @@ func holderOf(t *testing.T, db *DB, host string) string {
 func TestMigrationAddressHosts_TheOldestServiceTakesTheHost(t *testing.T) {
 	db := migrateAddressHosts(t)
 	want := map[string]string{
-		"wiki.exemple.fr":       "svc_old",
-		"shop.exemple.fr":       "svc_case",
-		"xn--t-9fab.exemple.fr": "svc_utf",
-		"blog.exemple.fr":       "svc_two",
+		"wiki.example.org":       "svc_old",
+		"shop.example.org":       "svc_case",
+		"xn--t-9fab.example.org": "svc_utf",
+		"blog.example.org":       "svc_two",
 	}
 	for host, service := range want {
 		if got := holderOf(t, db, host); got != service {
@@ -105,7 +105,7 @@ func TestMigrationAddressHosts_TheOldestServiceTakesTheHost(t *testing.T) {
 // point final, ASCII.
 func TestMigrationAddressHosts_EveryHostIsCanonical(t *testing.T) {
 	db := migrateAddressHosts(t)
-	for _, host := range []string{"Shop.Exemple.FR", "shop.exemple.fr.", "XN--T-9FAB.exemple.fr"} {
+	for _, host := range []string{"Shop.Example.ORG", "shop.example.org.", "XN--T-9FAB.example.org"} {
 		if got := count(t, db, `SELECT COUNT(*) FROM address_hosts WHERE host = ?`, host); got != 0 {
 			t.Errorf("%q est dans address_hosts sous une forme non canonique", host)
 		}
@@ -134,10 +134,10 @@ func TestMigrationAddressHosts_NoServiceKeepsAnAddressOnAHostAnotherOneHolds(t *
 
 func TestMigrationAddressHosts_AHostIsOneRowAndGoesWithItsService(t *testing.T) {
 	db := migrateAddressHosts(t)
-	if _, err := db.sql.Exec(`INSERT INTO address_hosts (host, service_id) VALUES ('wiki.exemple.fr', 'svc_new')`); err == nil {
+	if _, err := db.sql.Exec(`INSERT INTO address_hosts (host, service_id) VALUES ('wiki.example.org', 'svc_new')`); err == nil {
 		t.Error("deux lignes pour le même hôte : host est la clé primaire")
 	}
-	if _, err := db.sql.Exec(`INSERT INTO address_hosts (host, service_id) VALUES ('neuf.exemple.fr', 'svc_absent')`); err == nil {
+	if _, err := db.sql.Exec(`INSERT INTO address_hosts (host, service_id) VALUES ('neuf.example.org', 'svc_absent')`); err == nil {
 		t.Error("un hôte pour un service qui n'existe pas : service_id référence declared_services")
 	}
 	if got := count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'address_hosts' AND sql LIKE '%service_id%'`); got == 0 {
@@ -145,7 +145,7 @@ func TestMigrationAddressHosts_AHostIsOneRowAndGoesWithItsService(t *testing.T) 
 	}
 	exec(t, db, `PRAGMA foreign_keys = ON`)
 	exec(t, db, `DELETE FROM declared_services WHERE id = 'svc_old'`)
-	if got := holderOf(t, db, "wiki.exemple.fr"); got != "" {
-		t.Errorf("le service supprimé tient encore wiki.exemple.fr (%q) : ON DELETE CASCADE attendu", got)
+	if got := holderOf(t, db, "wiki.example.org"); got != "" {
+		t.Errorf("le service supprimé tient encore wiki.example.org (%q) : ON DELETE CASCADE attendu", got)
 	}
 }

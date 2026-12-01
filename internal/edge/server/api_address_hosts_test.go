@@ -26,8 +26,8 @@ const (
 	// removeAddressRoute : {address} est l'identifiant rendu à l'ajout.
 	removeAddressRoute = "/api/directory/services/{id}/addresses/{address}"
 
-	reservedInterfaceHost = "kagu.exemple.fr"
-	foreignHost           = "x.autre-domaine.fr"
+	reservedInterfaceHost = "kagu.example.org"
+	foreignHost           = "x.autre-domaine.example.org"
 
 	keyHostReserved = "address.host_reserved"
 	keyHostTaken    = "address.host_taken"
@@ -170,14 +170,14 @@ func TestR_D5_16_TheInterfaceHostIsReservedWhateverThePath(t *testing.T) {
 // final, port, punycode) : une seule forme canonique les compare.
 func TestR_D5_16_TheInterfaceHostIsReservedInEveryForm(t *testing.T) {
 	cases := []struct{ publicURL, host string }{
-		{"https://kagu.exemple.fr", "KAGU.exemple.fr"},
-		{"https://kagu.exemple.fr", "kagu.exemple.fr."},
-		{"https://kagu.exemple.fr", "Kagu.Exemple.FR."},
-		{"https://kagu.exemple.fr", "kagu.exemple.fr:443"},
-		{"https://KAGU.exemple.fr/", "kagu.exemple.fr"},
-		{"https://kagu.exemple.fr:8443/ui", "kagu.exemple.fr"},
+		{"https://kagu.example.org", "KAGU.example.org"},
+		{"https://kagu.example.org", "kagu.example.org."},
+		{"https://kagu.example.org", "Kagu.Example.ORG."},
+		{"https://kagu.example.org", "kagu.example.org:443"},
+		{"https://KAGU.example.org/", "kagu.example.org"},
+		{"https://kagu.example.org:8443/ui", "kagu.example.org"},
 		// Un nom accentué s'écrit en xn-- : les deux écritures ASCII se comparent.
-		{"https://xn--t-9fab.exemple.fr", "XN--T-9FAB.EXEMPLE.FR."},
+		{"https://xn--t-9fab.example.org", "XN--T-9FAB.EXAMPLE.ORG."},
 	}
 	for _, c := range cases {
 		b := newAddressBench(t, c.publicURL)
@@ -192,10 +192,10 @@ func TestR_D5_16_TheInterfaceHostIsReservedInEveryForm(t *testing.T) {
 func TestR_D5_16_WhatIsNotAHostNameIsNeverWritten(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	for _, host := range []string{
-		"", " ", ".", "a..b.fr", "https://wiki.exemple.fr", "wiki.exemple.fr/admin", "user@wiki.exemple.fr",
-		"wiki.exemple.fr\\n", "wi ki.exemple.fr", "*.exemple.fr", "-wiki.exemple.fr",
+		"", " ", ".", "a..b.fr", "https://wiki.example.org", "wiki.example.org/admin", "user@wiki.example.org",
+		"wiki.example.org\\n", "wi ki.example.org", "*.example.org", "-wiki.example.org",
 		// Un nom non ASCII n'a pas de forme : il s'écrit en xn-- (ARB-49, D).
-		"été.exemple.fr", "ÉTÉ.EXEMPLE.FR.", "ｗｉｋｉ.exemple.fr", "wiki。exemple。fr",
+		"été.example.org", "ÉTÉ.EXAMPLE.ORG.", "ｗｉｋｉ.example.org", "wiki。example。org",
 	} {
 		got := b.add(b.wiki, "", host, "/")
 		// 404 : la route manque ; ce n'est pas un refus du nom.
@@ -211,7 +211,7 @@ func TestR_D5_16_WhatIsNotAHostNameIsNeverWritten(t *testing.T) {
 func TestR_ADR_8_ATokenCannotTakeTheInterfaceHostEither(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	bearer := b.tokenFor(t)
-	for _, host := range []string{reservedInterfaceHost, "KAGU.exemple.fr.", "kagu.exemple.fr:443"} {
+	for _, host := range []string{reservedInterfaceHost, "KAGU.example.org.", "kagu.example.org:443"} {
 		for _, path := range []string{"/", "/join", "/api/auth"} {
 			b.requireRefused(t, "jeton, "+host+path, b.add(b.wiki, bearer, host, path), keyHostReserved)
 		}
@@ -224,16 +224,16 @@ func TestR_ADR_8_ATokenCannotTakeTheInterfaceHostEither(t *testing.T) {
 
 func TestR_D5_16_AHostBelongsToOneService(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
-	if got := b.add(b.wiki, "", "wiki.exemple.fr", "/"); got.Code != http.StatusCreated {
+	if got := b.add(b.wiki, "", "wiki.example.org", "/"); got.Code != http.StatusCreated {
 		t.Fatalf("le premier service prend le nom : %d %s", got.Code, got.Body.String())
 	}
 	// Le même service peut poser d'autres chemins sur son nom.
-	if got := b.add(b.wiki, "", "wiki.exemple.fr", "/admin"); got.Code != http.StatusCreated {
+	if got := b.add(b.wiki, "", "wiki.example.org", "/admin"); got.Code != http.StatusCreated {
 		t.Fatalf("le même service, un autre chemin : %d %s", got.Code, got.Body.String())
 	}
 	// Un autre service n'a aucun chemin de ce nom, ni libre ni pris.
 	for _, path := range []string{"/", "/admin", "/autre", "/api"} {
-		b.requireRefused(t, "site, wiki.exemple.fr"+path, b.add(b.site, "", "wiki.exemple.fr", path), keyHostTaken)
+		b.requireRefused(t, "site, wiki.example.org"+path, b.add(b.site, "", "wiki.example.org", path), keyHostTaken)
 	}
 	if lines := b.addressesOf(t, b.site); len(lines) != 0 {
 		t.Errorf("le second service a une adresse sur le nom d'un autre : %v", lines)
@@ -245,10 +245,10 @@ func TestR_D5_16_AHostBelongsToOneService(t *testing.T) {
 
 func TestR_D5_16_ATakenHostIsTakenInEveryForm(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
-	if got := b.add(b.wiki, "", "wiki.exemple.fr", "/"); got.Code != http.StatusCreated {
+	if got := b.add(b.wiki, "", "wiki.example.org", "/"); got.Code != http.StatusCreated {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
 	}
-	for _, host := range []string{"WIKI.exemple.fr", "wiki.exemple.fr.", "Wiki.Exemple.FR."} {
+	for _, host := range []string{"WIKI.example.org", "wiki.example.org.", "Wiki.Example.ORG."} {
 		b.requireRefused(t, host, b.add(b.site, "", host, "/admin"), keyHostTaken)
 	}
 	if lines := b.addressesOf(t, b.site); len(lines) != 0 {
@@ -259,10 +259,10 @@ func TestR_D5_16_ATakenHostIsTakenInEveryForm(t *testing.T) {
 // Deux noms voisins ne se prennent pas l'un l'autre.
 func TestR_D5_16_ANeighbourNameIsNotTaken(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
-	if got := b.add(b.wiki, "", "wiki.exemple.fr", "/"); got.Code != http.StatusCreated {
+	if got := b.add(b.wiki, "", "wiki.example.org", "/"); got.Code != http.StatusCreated {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
 	}
-	for _, host := range []string{"wiki-2.exemple.fr", "api.wiki.exemple.fr", "wiki.exemple.org", "xwiki.exemple.fr", "kagu2.exemple.fr"} {
+	for _, host := range []string{"wiki-2.example.org", "api.wiki.example.org", "wiki.example.net", "xwiki.example.org", "kagu2.example.org"} {
 		if got := b.add(b.site, "", host, "/"); got.Code != http.StatusCreated {
 			t.Errorf("%s : %d %s, 201 attendu (un autre nom)", host, got.Code, got.Body.String())
 		}
@@ -271,11 +271,11 @@ func TestR_D5_16_ANeighbourNameIsNotTaken(t *testing.T) {
 
 func TestR_ADR_8_ATokenCannotTakeAnotherServicesHost(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
-	if got := b.add(b.wiki, "", "wiki.exemple.fr", "/"); got.Code != http.StatusCreated {
+	if got := b.add(b.wiki, "", "wiki.example.org", "/"); got.Code != http.StatusCreated {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
 	}
 	bearer := b.tokenFor(t)
-	for _, host := range []string{"wiki.exemple.fr", "WIKI.exemple.fr."} {
+	for _, host := range []string{"wiki.example.org", "WIKI.example.org."} {
 		b.requireRefused(t, "jeton, "+host+"/admin", b.add(b.site, bearer, host, "/admin"), keyHostTaken)
 	}
 	b.requireNoPendingRequest(t, "jeton, hôte d'un autre service")
@@ -288,7 +288,7 @@ func TestR_D5_16_TwoServicesRacingForAHostGetOneWinner(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	const rounds = 8
 	for round := 0; round < rounds; round++ {
-		host := "course-" + string(rune('a'+round)) + ".exemple.fr"
+		host := "course-" + string(rune('a'+round)) + ".example.org"
 		results := make([]*httptest.ResponseRecorder, 2)
 		var wg sync.WaitGroup
 		for i, service := range []string{b.wiki, b.site} {
@@ -331,7 +331,7 @@ func TestR_D5_16_AHostIsFreedWithItsLastAddress(t *testing.T) {
 		decodeAPI(t, got, &created)
 		return created.ID
 	}
-	root, admin := idOf(b.add(b.wiki, "", "wiki.exemple.fr", "/")), idOf(b.add(b.wiki, "", "wiki.exemple.fr", "/admin"))
+	root, admin := idOf(b.add(b.wiki, "", "wiki.example.org", "/")), idOf(b.add(b.wiki, "", "wiki.example.org", "/admin"))
 	remove := func(id string) *httptest.ResponseRecorder {
 		path := strings.NewReplacer("{id}", b.wiki, "{address}", id).Replace(removeAddressRoute)
 		return b.call(http.MethodDelete, path, "", "")
@@ -339,11 +339,11 @@ func TestR_D5_16_AHostIsFreedWithItsLastAddress(t *testing.T) {
 	if got := remove(root); got.Code != http.StatusNoContent && got.Code != http.StatusOK {
 		t.Fatalf("retirer la première : %d %s", got.Code, got.Body.String())
 	}
-	b.requireRefused(t, "il reste /admin", b.add(b.site, "", "wiki.exemple.fr", "/"), keyHostTaken)
+	b.requireRefused(t, "il reste /admin", b.add(b.site, "", "wiki.example.org", "/"), keyHostTaken)
 	if got := remove(admin); got.Code != http.StatusNoContent && got.Code != http.StatusOK {
 		t.Fatalf("retirer la dernière : %d %s", got.Code, got.Body.String())
 	}
-	if got := b.add(b.site, "", "wiki.exemple.fr", "/"); got.Code != http.StatusCreated {
+	if got := b.add(b.site, "", "wiki.example.org", "/"); got.Code != http.StatusCreated {
 		t.Errorf("le nom est libre : %d %s, 201 attendu", got.Code, got.Body.String())
 	}
 }
@@ -379,7 +379,7 @@ func TestR_D5_16_AConfirmationIsJudgedAgainOnTheHostAsItIsThen(t *testing.T) {
 	bearer := b.tokenFor(t)
 	reply := requireAddressRequest(t, "jeton", b.add(b.wiki, bearer, foreignHost, "/"))
 
-	if got := b.add(b.site, "", "X.Autre-Domaine.fr.", "/"); got.Code != http.StatusCreated {
+	if got := b.add(b.site, "", "X.Autre-Domaine.example.org.", "/"); got.Code != http.StatusCreated {
 		t.Fatalf("la personne prend le nom entre-temps : %d %s", got.Code, got.Body.String())
 	}
 	confirm := b.call(http.MethodPost, "/api/verb-requests/"+reply.RequestID+"/actions/confirm", "", "")
@@ -393,8 +393,8 @@ func TestR_D5_16_AConfirmationIsJudgedAgainOnTheHostAsItIsThen(t *testing.T) {
 
 func TestR_D5_16_TheKnownHostIsJudgedByTheSameForm(t *testing.T) {
 	server := newTestServer(t)
-	server.publicURL = "https://xn--t-9fab.exemple.fr"
-	for _, host := range []string{"xn--t-9fab.exemple.fr", "XN--T-9FAB.EXEMPLE.FR:443", "xn--t-9fab.exemple.fr."} {
+	server.publicURL = "https://xn--t-9fab.example.org"
+	for _, host := range []string{"xn--t-9fab.example.org", "XN--T-9FAB.EXAMPLE.ORG:443", "xn--t-9fab.example.org."} {
 		request := httptest.NewRequest(http.MethodGet, "/api/session", nil)
 		request.Host = host
 		recorder := httptest.NewRecorder()
@@ -405,7 +405,7 @@ func TestR_D5_16_TheKnownHostIsJudgedByTheSameForm(t *testing.T) {
 	}
 	// Pas d'ouverture de trop : un autre nom, ou un nom non ASCII (sans forme),
 	// reste inconnu sur une route de l'API qui juge le Host.
-	for _, host := range []string{"xn--t-9fac.exemple.fr", "été.exemple.fr"} {
+	for _, host := range []string{"xn--t-9fac.example.org", "été.example.org"} {
 		other := httptest.NewRequest(http.MethodGet, "/api/nope", nil)
 		other.Host = host
 		recorder := httptest.NewRecorder()
@@ -439,8 +439,8 @@ func requireAddressRequest(t *testing.T, label string, got *httptest.ResponseRec
 // nom n'en est pas une.
 func TestR_ADR_8_AnAddressOnTheInterfaceHostIsAnAttentionLineNeverRemoved(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
-	onInterface := storetest.InsertAddress(t, b.db, b.wiki, "kagu.exemple.fr")
-	storetest.InsertAddress(t, b.db, b.site, "site.exemple.fr")
+	onInterface := storetest.InsertAddress(t, b.db, b.wiki, "kagu.example.org")
+	storetest.InsertAddress(t, b.db, b.site, "site.example.org")
 
 	var lines []attentionLineJSON
 	for _, line := range b.attentionLines(t) {
@@ -449,14 +449,14 @@ func TestR_ADR_8_AnAddressOnTheInterfaceHostIsAnAttentionLineNeverRemoved(t *tes
 		}
 	}
 	if len(lines) != 1 || lines[0].Object.Type != "address" || lines[0].Object.ID != onInterface || lines[0].Screen == "" {
-		t.Fatalf("lignes address_on_interface %+v, l'adresse sur kagu.exemple.fr attendue", lines)
+		t.Fatalf("lignes address_on_interface %+v, l'adresse sur kagu.example.org attendue", lines)
 	}
 	if got := b.addressesOf(t, b.wiki); len(got) != 1 {
 		t.Errorf("l'adresse a été retirée : %v", got)
 	}
 	// Sans public_url, aucun hôte n'est réservé : aucune ligne.
 	free := newAddressBench(t, "")
-	storetest.InsertAddress(t, free.db, free.wiki, "kagu.exemple.fr")
+	storetest.InsertAddress(t, free.db, free.wiki, "kagu.example.org")
 	for _, line := range free.attentionLines(t) {
 		if line.Kind == "address_on_interface" {
 			t.Errorf("une ligne sans hôte réservé : %+v", line)
@@ -487,7 +487,7 @@ func TestR_D5_16_TheTwoRefusalsAreDeclaredOnce(t *testing.T) {
 // personne).
 func TestR_D5_16_AnAddressIsRemovedOnlyThroughItsOwnService(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
-	created := b.add(b.wiki, "", "wiki.exemple.fr", "/")
+	created := b.add(b.wiki, "", "wiki.example.org", "/")
 	if created.Code != http.StatusCreated {
 		t.Fatalf("%d %s", created.Code, created.Body.String())
 	}

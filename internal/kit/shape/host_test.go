@@ -11,17 +11,17 @@ import (
 
 func TestR_D5_16_OneHostHasOneCanonicalForm(t *testing.T) {
 	same := []string{
-		"kagu.exemple.fr",
-		"KAGU.exemple.fr",
-		"Kagu.Exemple.FR",
-		"kagu.exemple.fr.",
-		"KAGU.EXEMPLE.FR.",
-		"kagu.exemple.fr:443",
-		"KAGU.exemple.fr.:8443",
+		"kagu.example.org",
+		"KAGU.example.org",
+		"Kagu.Example.ORG",
+		"kagu.example.org.",
+		"KAGU.EXAMPLE.ORG.",
+		"kagu.example.org:443",
+		"KAGU.example.org.:8443",
 	}
 	want := CanonicalHost(same[0])
-	if want != "kagu.exemple.fr" {
-		t.Fatalf("CanonicalHost(%q) = %q, attendu %q", same[0], want, "kagu.exemple.fr")
+	if want != "kagu.example.org" {
+		t.Fatalf("CanonicalHost(%q) = %q, attendu %q", same[0], want, "kagu.example.org")
 	}
 	for _, host := range same {
 		if got := CanonicalHost(host); got != want {
@@ -34,14 +34,14 @@ func TestR_D5_16_OneHostHasOneCanonicalForm(t *testing.T) {
 // Pleine chasse et point idéographique sont refusés de même, jamais devinés.
 func TestR_D5_16_ANonASCIINameHasNoCanonicalForm(t *testing.T) {
 	for _, host := range []string{
-		"\u00e9t\u00e9.exemple.fr", "e\u0301te\u0301.exemple.fr", "b\u00fccher.exemple.fr",
-		"\uff4b\uff41\uff47\uff55.exemple.fr", "kagu\u3002exemple\u3002fr",
+		"\u00e9t\u00e9.example.org", "e\u0301te\u0301.example.org", "b\u00fccher.example.org",
+		"\uff4b\uff41\uff47\uff55.example.org", "kagu\u3002example\u3002org",
 	} {
 		if got := CanonicalHost(host); got != "" {
 			t.Errorf("CanonicalHost(%q) = %q, \"\" attendu", host, got)
 		}
 	}
-	if got := CanonicalHost("XN--T-9FAB.exemple.fr."); got != "xn--t-9fab.exemple.fr" {
+	if got := CanonicalHost("XN--T-9FAB.example.org."); got != "xn--t-9fab.example.org" {
 		t.Errorf("la forme xn-- doit passer : %q", got)
 	}
 }
@@ -50,12 +50,12 @@ func TestR_D5_16_ANonASCIINameHasNoCanonicalForm(t *testing.T) {
 // de plus qu'un navigateur.
 func TestR_D5_16_TwoDifferentNamesStayTwoHosts(t *testing.T) {
 	pairs := [][2]string{
-		{"kagu.exemple.fr", "kagu.exemple.org"},
-		{"kagu.exemple.fr", "xkagu.exemple.fr"},
-		{"kagu.exemple.fr", "kagu.exemple.fr.evil.test"},
-		{"kagu.exemple.fr", "api.kagu.exemple.fr"},
-		{"xn--t-9fab.exemple.fr", "ete.exemple.fr"},
-		{"wiki.exemple.fr", "wiki-2.exemple.fr"},
+		{"kagu.example.org", "kagu.example.net"},
+		{"kagu.example.org", "xkagu.example.org"},
+		{"kagu.example.org", "kagu.example.org.evil.test"},
+		{"kagu.example.org", "api.kagu.example.org"},
+		{"xn--t-9fab.example.org", "ete.example.org"},
+		{"wiki.example.org", "wiki-2.example.org"},
 	}
 	for _, pair := range pairs {
 		first, second := CanonicalHost(pair[0]), CanonicalHost(pair[1])
@@ -69,9 +69,9 @@ func TestR_D5_16_TwoDifferentNamesStayTwoHosts(t *testing.T) {
 // pas des restes. Une adresse IP s'écrit telle quelle (crochets retirés).
 func TestR_D5_16_WhatIsNotAHostNameHasNoCanonicalForm(t *testing.T) {
 	for _, host := range []string{
-		"", ".", "..", "a..b.fr", "-x.exemple.fr", "x-.exemple.fr", "ex ample.fr", "exemple.fr/admin",
-		"user@exemple.fr", "https://exemple.fr", "exa\x00mple.fr", "exa\nmple.fr", "fe80::1%eth0",
-		"a_b.exemple.fr", strings.Repeat("a", 64) + ".fr", strings.Repeat("a.", 130) + "fr",
+		"", ".", "..", "a..b.fr", "-x.example.org", "x-.example.org", "ex ample.fr", "example.org/admin",
+		"user@example.org", "https://example.org", "exa\x00mple.fr", "exa\nmple.fr", "fe80::1%eth0",
+		"a_b.example.org", strings.Repeat("a", 64) + ".fr", strings.Repeat("a.", 130) + "fr",
 	} {
 		if got := CanonicalHost(host); got != "" {
 			t.Errorf("CanonicalHost(%q) = %q, \"\" attendu", host, got)
@@ -80,13 +80,13 @@ func TestR_D5_16_WhatIsNotAHostNameHasNoCanonicalForm(t *testing.T) {
 	if got := CanonicalHost("[::1]:8080"); got != "::1" {
 		t.Errorf("CanonicalHost([::1]:8080) = %q, \"::1\" attendu", got)
 	}
-	if got := CanonicalHost("10.0.0.5:80"); got != "10.0.0.5" {
-		t.Errorf("CanonicalHost(10.0.0.5:80) = %q", got)
+	if got := CanonicalHost("192.0.2.5:80"); got != "192.0.2.5" {
+		t.Errorf("CanonicalHost(192.0.2.5:80) = %q", got)
 	}
 }
 
 func TestR_D5_16_TheCanonicalFormIsItsOwnCanonicalForm(t *testing.T) {
-	for _, host := range []string{"KAGU.exemple.fr.", "XN--T-9FAB.exemple.fr", "[::1]:80", "wiki.exemple.fr:8443"} {
+	for _, host := range []string{"KAGU.example.org.", "XN--T-9FAB.example.org", "[::1]:80", "wiki.example.org:8443"} {
 		once := CanonicalHost(host)
 		if once == "" {
 			t.Fatalf("CanonicalHost(%q) vide", host)
