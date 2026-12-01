@@ -465,7 +465,13 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 // listShownProjects rend la liste Projets : ce que l'écran montre, dans
 // l'ordre où il le montre.
 func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
-	shown, err := s.shownProjects(r.Context())
+	// Les propositions ne se lisent qu'ici : les compteurs du menu n'ont pas
+	// besoin des conteneurs et ne doivent pas tomber avec eux.
+	proposals, err := s.directory.Proposals(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	shown, err := s.shownProjects(r.Context(), proposals)
 	if s.failed(w, r, err, nil) {
 		return
 	}
@@ -480,19 +486,15 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, response)
 }
 
-// shownProjects lit tous les projets, tous les services et les propositions,
-// et rend ce que la liste Projets montre : la même lecture pour la liste et
-// son compteur.
-func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, error) {
+// shownProjects lit tous les projets et tous les services, et rend ce que la
+// liste Projets montre : la même lecture pour la liste et son compteur. Les
+// propositions ne changent que les non rangés : le compteur passe nil.
+func (s *Server) shownProjects(ctx context.Context, proposals []directory.Proposal) (directory.ProjectList, error) {
 	projects, err := s.reader.ListProjects(ctx)
 	if err != nil {
 		return directory.ProjectList{}, err
 	}
 	services, err := s.reader.ListDeclaredServices(ctx, directory.Filter{})
-	if err != nil {
-		return directory.ProjectList{}, err
-	}
-	proposals, err := s.directory.Proposals(ctx)
 	if err != nil {
 		return directory.ProjectList{}, err
 	}

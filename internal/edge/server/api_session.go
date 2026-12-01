@@ -255,7 +255,7 @@ func (s *Server) countsOf(ctx context.Context) (countsResponse, error) {
 	if err != nil {
 		return countsResponse{}, err
 	}
-	projects, err := s.shownProjects(ctx)
+	projects, err := s.shownProjects(ctx, nil)
 	if err != nil {
 		return countsResponse{}, err
 	}
