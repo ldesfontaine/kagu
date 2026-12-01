@@ -56,6 +56,7 @@ const ghost: DeclaredServiceDetail = {
   units: [],
   environment_id: "env_prj_blog",
   project_id: "prj_blog",
+  state: "running",
   created_at: "2026-11-01T00:00:00Z",
   updated_at: "2026-11-01T00:00:00Z",
   links: { probes: [], components: [] },

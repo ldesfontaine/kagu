@@ -82,6 +82,10 @@ empty = "Nothing is waiting for you."
 kind_request_pending = "AI agent requests to confirm"
 kind_machine_offline = "Machines not responding"
 kind_alert_open = "Open alerts"
+kind_deploy_failed = "Failed deployments"
+kind_rolled_back = "Services rolled back to the previous version"
+kind_awaiting_decision = "Versions awaiting your decision"
+kind_stopped_by_error = "Services stopped by an error"
 
 [home]
 first_steps = "First steps"

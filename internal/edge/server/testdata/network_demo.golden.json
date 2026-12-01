@@ -108,7 +108,8 @@
       ],
       "host_id": "",
       "guest_count": 0,
-      "folded": false
+      "folded": false,
+      "worst": ""
     }
   ],
   "home": [
@@ -131,7 +132,8 @@
           "services": [],
           "host_id": "",
           "guest_count": 10,
-          "folded": false
+          "folded": false,
+          "worst": "failed"
         },
         {
           "id": "m:bastion",
@@ -149,7 +151,8 @@
           "services": [],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:dns",
@@ -167,7 +170,8 @@
           "services": [],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -190,7 +194,8 @@
           "services": [],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:forge",
@@ -210,7 +215,7 @@
               "id": "s:forge|compose:forge/forgejo",
               "label": "forgejo",
               "kind": "compose",
-              "state": "degraded",
+              "state": "failed",
               "replicas": 2,
               "container_id": "forge:compose:forge/forgejo",
               "service_id": ""
@@ -218,7 +223,8 @@
           ],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": "failed"
         }
       ]
     },
@@ -241,7 +247,8 @@
           "services": [],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:proxy",
@@ -269,7 +276,8 @@
           ],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -292,7 +300,8 @@
           "services": [],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:notes",
@@ -320,7 +329,8 @@
           ],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:vault",
@@ -348,7 +358,8 @@
           ],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -371,7 +382,8 @@
           "services": [],
           "host_id": "",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -404,7 +416,8 @@
           ],
           "host_id": "m:pve",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     }

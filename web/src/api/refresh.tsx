@@ -71,6 +71,11 @@ export function topicsOf(path: string): readonly Topic[] {
   if (/^\/api\/directory\/services\/[^/?]+\/deploy-plan(\?.*)?$/.test(path)) {
     return ["directory", "actions", "machines"];
   }
+  // Un service porte son état (directory.ServiceState) : il suit aussi ses
+  // conteneurs, sa machine et les ordres qui posent sa vie.
+  if (/^\/api\/directory\/services(\/[^/?]+)?(\?.*)?$/.test(path)) {
+    return ["directory", "containers", "machines", "actions"];
+  }
   // L'annuaire a son propre sujet, distinct de celui des conteneurs ; le
   // journal des fichiers appliqués le suit : un passage le touche, comme la
   // liste Projets et un environnement lu seul.
@@ -105,9 +110,11 @@ export function topicsOf(path: string): readonly Topic[] {
   if (path.startsWith("/api/backups")) {
     return ["backups", "actions"];
   }
-  // La liste « à traiter » lit les demandes, les machines et les alertes.
+  // La liste « à traiter » lit les demandes, les machines, les alertes et
+  // l'état des services : l'annuaire, leurs conteneurs et les ordres qui
+  // posent leur vie.
   if (path.startsWith("/api/attention")) {
-    return ["verb_requests", "machines", "alerts"];
+    return ["verb_requests", "machines", "alerts", "directory", "containers", "actions"];
   }
   // « Premiers pas » lit l'agent de la machine Kagu, les cibles des
   // sauvegardes et les services déployés.

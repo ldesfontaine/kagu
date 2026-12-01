@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
@@ -60,9 +62,21 @@ func TestDefine_RefusesAMalformedOrRepeatedKind(t *testing.T) {
 }
 
 type fakeSources struct {
-	requests []verbrequest.Request
-	machines []machine.Status
-	alerts   []alert.Alert
+	requests   []verbrequest.Request
+	machines   []machine.Status
+	alerts     []alert.Alert
+	services   []directory.Service
+	containers []container.Container
+}
+
+func (f fakeSources) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {
+	return f.services, nil
+}
+
+type fakeContainers []container.Container
+
+func (f fakeContainers) List(context.Context, string) ([]container.Container, error) {
+	return f, nil
 }
 
 func (f fakeSources) ListPending(context.Context) ([]verbrequest.Request, error) {
@@ -84,7 +98,10 @@ func (f fakeAlerts) List(_ context.Context, status alert.Status) ([]alert.Alert,
 
 func groupsOf(t *testing.T, sources fakeSources) []Group {
 	t.Helper()
-	groups, err := List(context.Background(), Sources{Requests: sources, Machines: sources, Alerts: fakeAlerts(sources.alerts)})
+	groups, err := List(context.Background(), Sources{
+		Requests: sources, Machines: sources, Alerts: fakeAlerts(sources.alerts),
+		Services: sources, Containers: fakeContainers(sources.containers), Now: testNow,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

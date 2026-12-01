@@ -23,74 +23,42 @@ func machineState(status machine.Status) (State, bool) {
 	return StateDown, true
 }
 
-// Un conteneur arrêté est une panne, quelle que soit la façon dont il s'est
-// arrêté : pour le visiteur, il ne répond pas. Un conteneur qui redémarre ou
-// démarre est dégradé. Un conteneur créé sans avoir tourné ne compte pas ;
-// un conteneur disparu est une panne, tant que sa fiche existe. Celui dont la
-// machine ne signale plus (observed faux) est une panne aussi, et elle
-// compte : sinon un composant fait de ces seuls services disparaîtrait de la
-// page publique pendant la panne. Si c'est le lien entre Kagu et la
-// machine qui est coupé, la machine saine passe pour tombée : un incident, ou
-// une sonde membre du composant, dit la vérité.
-func containerState(found container.Container, observed bool) (State, bool) {
-	if !found.ArchivedAt.IsZero() || !observed {
-		return StateDown, true
-	}
-	switch found.State {
-	case container.StateRunning:
-		switch found.Health {
-		case container.HealthUnhealthy:
-			return StateDown, true
-		case container.HealthStarting:
-			return StateDegraded, true
-		}
-		return StateOperational, true
-	case container.StateRestarting:
-		return StateDegraded, true
-	case container.StateCreated:
-		return StateUnknown, false
-	}
-	return StateDown, true
-}
-
-// Ce qu'un service déclaré apporte à son composant : le pire de ses unités
-// conteneur qui comptent. Une unité sans conteneur vivant est en panne, comme
-// un conteneur disparu : le visiteur ne voit pas de différence, et c'est le
-// prix de ne plus dépendre de l'identifiant Docker. Une unité dont les
-// conteneurs sont tous « créés sans avoir tourné » ne compte pas, comme eux.
-// Un binaire ne compte pas : aucun agent ne le regarde encore. Un service
-// sans unité qui compte n'apporte rien. Observed dit si la machine du service
-// signale encore (machine.Observed).
+// Ce qu'un service déclaré apporte à son composant : son état
+// (directory.ServiceState), dans les mots du visiteur. Celui dont la machine
+// ne signale plus (observed faux) est une panne, et elle compte : sinon un
+// composant fait de ces seuls services disparaîtrait de la page publique
+// pendant la panne. Si c'est le lien entre Kagu et la machine qui est
+// coupé, la machine saine passe pour tombée : un incident, ou une sonde
+// membre du composant, dit la vérité. Un service dont rien ne dit l'état
+// (ses conteneurs n'ont jamais tourné, ou il n'a qu'un binaire, qu'aucun
+// agent ne regarde encore) n'apporte rien.
 func declaredServiceState(found directory.Service, containersByUnit map[string][]container.Container, observed bool) (State, bool) {
-	states := make([]State, 0, len(found.Units))
-	for _, unit := range found.Units {
-		if unit.Kind != directory.UnitContainer {
-			continue
-		}
-		if state, counts := unitState(containersByUnit[unit.ID], observed); counts {
-			states = append(states, state)
-		}
-	}
-	if len(states) == 0 {
-		return StateUnknown, false
-	}
-	return Worst(states), true
-}
-
-func unitState(containers []container.Container, observed bool) (State, bool) {
-	if len(containers) == 0 {
+	if !observed {
 		return StateDown, true
 	}
-	states := make([]State, 0, len(containers))
-	for _, item := range containers {
-		if state, counts := containerState(item, observed); counts {
-			states = append(states, state)
-		}
+	containers := []container.Container{}
+	for _, unit := range found.Units {
+		containers = append(containers, containersByUnit[unit.ID]...)
 	}
-	if len(states) == 0 {
+	state, known := directory.ServiceState(found, containers, observed)
+	if !known {
 		return StateUnknown, false
 	}
-	return Worst(states), true
+	return publicStateOf(state), true
+}
+
+// publicStateOf traduit l'état d'un service pour le visiteur : en marche,
+// opérationnel ; l'orange (revenu à la version d'avant, attend une décision),
+// dégradé ; tout ce qui ne sert pas (en échec, arrêté, retiré, jamais
+// déployé), une panne : pour le visiteur, il ne répond pas.
+func publicStateOf(state directory.State) State {
+	switch state {
+	case directory.LifeRunning:
+		return StateOperational
+	case directory.LifeRolledBack, directory.LifeAwaitingDecision:
+		return StateDegraded
+	}
+	return StateDown
 }
 
 // Une tâche en retard ou en échec dégrade : ce qu'elle fait n'est pas

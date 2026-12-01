@@ -82,6 +82,10 @@ empty = "Rien ne t'attend."
 kind_request_pending = "Demandes d'agent IA à confirmer"
 kind_machine_offline = "Machines qui ne répondent pas"
 kind_alert_open = "Alertes ouvertes"
+kind_deploy_failed = "Déploiements en échec"
+kind_rolled_back = "Services revenus à la version d'avant"
+kind_awaiting_decision = "Versions qui attendent ta décision"
+kind_stopped_by_error = "Services arrêtés par erreur"
 
 [home]
 first_steps = "Premiers pas"

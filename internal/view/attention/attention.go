@@ -1,6 +1,6 @@
 // Package attention est la liste « à traiter » (G1 R-G1-11) : ce qui a
 // cassé ou attend une personne. Il ne garde rien : List lit les demandes,
-// les machines et les alertes au moment de la lecture. C'est la seule
+// les machines, les alertes et l'état des services au moment de la lecture. C'est la seule
 // source : l'accueil et, à l'étape 11, les jetons lisent la même fonction ;
 // aucun écran ni aucune route ne refait le calcul.
 package attention
@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 )
@@ -54,11 +56,24 @@ var (
 	KindAlertOpen      = Define("alert_open")
 )
 
+// Les genres de l'étape 6 : l'état d'un service (directory.ServiceState).
+// Un service en échec est un déploiement en échec quand Kagu le déploie,
+// un service arrêté par erreur sinon.
+var (
+	KindDeployFailed     = Define("deploy_failed")
+	KindRolledBack       = Define("rolled_back")
+	KindAwaitingDecision = Define("awaiting_decision")
+	KindStoppedByError   = Define("stopped_by_error")
+)
+
 // Une ligne par sujet (QA-32) : alert_open laisse les alertes dont le sujet
 // a déjà sa ligne sous un autre genre. À compléter à chaque genre ajouté.
 var alertsWithTheirOwnLine = []alert.Kind{
 	// Le sujet est la machine hors ligne : sa ligne machine_offline.
 	alert.KindMachineLost,
+	// Le sujet est le service revenu à la version d'avant : sa ligne
+	// rolled_back.
+	alert.KindServiceRolledBack,
 }
 
 // Les types d'objet qu'attention nomme lui-même ; une alerte garde le type
@@ -66,6 +81,7 @@ var alertsWithTheirOwnLine = []alert.Kind{
 const (
 	ObjectVerbRequest = "verb_request"
 	ObjectMachine     = "machine"
+	ObjectService     = "service"
 )
 
 // Object est ce que la ligne désigne.
@@ -98,6 +114,7 @@ type Group struct {
 const (
 	requestsScreen = "/"
 	machineScreen  = "/machines/"
+	serviceScreen  = "/services/annuaire/"
 )
 
 // Ce que List lit, chacun chez son composant.
@@ -111,17 +128,29 @@ type (
 	Alerts interface {
 		List(ctx context.Context, status alert.Status) ([]alert.Alert, error)
 	}
+	Services interface {
+		ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
+	}
+	Containers interface {
+		List(ctx context.Context, machineID string) ([]container.Container, error)
+	}
 )
 
+// Sources : ce que List lit ; Now juge la présence des machines des
+// services (machine.Observed).
 type Sources struct {
-	Requests Requests
-	Machines Machines
-	Alerts   Alerts
+	Requests   Requests
+	Machines   Machines
+	Alerts     Alerts
+	Services   Services
+	Containers Containers
+	Now        time.Time
 }
 
 // List rend ce qui attend, un groupe par genre qui a des lignes, dans
 // l'ordre de Kinds ; dans un groupe, l'ordre de son composant (les demandes
-// les plus anciennes, les machines par nom, les alertes les plus graves).
+// les plus anciennes, les machines par nom, les alertes les plus graves, les
+// services par nom).
 // L'écran l'affiche tel quel.
 func List(ctx context.Context, sources Sources) ([]Group, error) {
 	requests, err := pendingRequests(ctx, sources.Requests)
@@ -136,10 +165,19 @@ func List(ctx context.Context, sources Sources) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
+	services, err := troubledServices(ctx, sources)
+	if err != nil {
+		return nil, err
+	}
 	var groups []Group
 	for _, lines := range [][]Line{requests, machines, alerts} {
 		if len(lines) > 0 {
 			groups = append(groups, Group{Kind: lines[0].Kind, Lines: lines})
+		}
+	}
+	for _, kind := range []Kind{KindDeployFailed, KindRolledBack, KindAwaitingDecision, KindStoppedByError} {
+		if lines := services[kind]; len(lines) > 0 {
+			groups = append(groups, Group{Kind: kind, Lines: lines})
 		}
 	}
 	return groups, nil
@@ -210,4 +248,59 @@ func openAlerts(ctx context.Context, source Alerts) ([]Line, error) {
 		})
 	}
 	return lines, nil
+}
+
+// troubledServices range par genre les services dont l'état demande une
+// personne ; un service dont rien ne dit l'état n'en a pas (sa machine
+// muette a sa ligne machine_offline). Since est la dernière écriture du
+// service : aucune date de changement d'état n'est gardée.
+func troubledServices(ctx context.Context, sources Sources) (map[Kind][]Line, error) {
+	services, err := sources.Services.ListDeclaredServices(ctx, directory.Filter{})
+	if err != nil {
+		return nil, err
+	}
+	containers, err := sources.Containers.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	machines, err := sources.Machines.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	shown := directory.ShownStates(services, containers, machines, sources.Now)
+	slices.SortFunc(services, func(a, b directory.Service) int { return strings.Compare(a.Name, b.Name) })
+	lines := map[Kind][]Line{}
+	for _, service := range services {
+		kind, troubled := kindOf(service, shown[service.ID])
+		if !troubled {
+			continue
+		}
+		lines[kind] = append(lines[kind], Line{
+			Kind:   kind,
+			Object: Object{Type: ObjectService, ID: service.ID, Name: service.Name},
+			Since:  service.UpdatedAt,
+			Screen: serviceScreen + service.ID,
+		})
+	}
+	return lines, nil
+}
+
+// kindOf : le genre de la ligne d'un service, faux quand son état ne demande
+// personne.
+func kindOf(service directory.Service, shown directory.Shown) (Kind, bool) {
+	if !shown.Known {
+		return "", false
+	}
+	switch shown.State {
+	case directory.LifeFailed:
+		if service.HasFolder() {
+			return KindDeployFailed, true
+		}
+		return KindStoppedByError, true
+	case directory.LifeRolledBack:
+		return KindRolledBack, true
+	case directory.LifeAwaitingDecision:
+		return KindAwaitingDecision, true
+	}
+	return "", false
 }

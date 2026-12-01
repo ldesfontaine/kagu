@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 )
 
 // Les adresses des tests sont fictives (RFC 5737 et plages privées d'exemple).
@@ -60,11 +63,11 @@ func laneOf(t *testing.T, result Map, zoneID string) Lane {
 func fullInput() Input {
 	return Input{
 		Machines: []Machine{
-			{ID: "pve", Name: "pve", Kind: KindPhysical, Online: true, Address: "10.1.11.2:8443"},
-			{ID: "pi", Name: "pi", Kind: KindPhysical, Online: true, Address: "10.1.90.2"},
-			{ID: "vault", Name: "vault", Kind: KindVM, Online: true, Address: "10.1.50.10", HostID: "pve"},
-			{ID: "proxy", Name: "proxy", Kind: KindVM, Online: true, HostID: "pve"},
-			{ID: "vps", Name: "vps", Kind: KindVPS, Online: true, Address: "198.51.100.7"},
+			{ID: "pve", Name: "pve", Kind: KindPhysical, Online: true, Observed: true, Address: "10.1.11.2:8443"},
+			{ID: "pi", Name: "pi", Kind: KindPhysical, Online: true, Observed: true, Address: "10.1.90.2"},
+			{ID: "vault", Name: "vault", Kind: KindVM, Online: true, Observed: true, Address: "10.1.50.10", HostID: "pve"},
+			{ID: "proxy", Name: "proxy", Kind: KindVM, Online: true, Observed: true, HostID: "pve"},
+			{ID: "vps", Name: "vps", Kind: KindVPS, Online: true, Observed: true, Address: "198.51.100.7"},
 		},
 		Hypervisors: []Hypervisor{{MachineID: "pve", Node: "pve", Guests: []Guest{
 			{VMID: 310, Kind: "qemu", Name: "vault", MachineID: "vault", VLAN: 50},
@@ -74,8 +77,8 @@ func fullInput() Input {
 		}}},
 		Firewalls: []Firewall{homeFirewall()},
 		Instances: []Instance{
-			{MachineID: "vault", Key: "compose:vw/vaultwarden", Kind: ServiceCompose, Replicas: []Replica{{State: "running"}}, ContainerID: "c1"},
-			{MachineID: "proxy", Key: "compose:edge/traefik", Kind: ServiceCompose, Replicas: []Replica{{State: "running"}}, PublicPorts: []int{443, 80}},
+			{MachineID: "vault", Key: "compose:vw/vaultwarden", Kind: ServiceCompose, Containers: []container.Container{{State: container.StateRunning}}, ContainerID: "c1"},
+			{MachineID: "proxy", Key: "compose:edge/traefik", Kind: ServiceCompose, Containers: []container.Container{{State: container.StateRunning}}, PublicPorts: []int{443, 80}},
 			{MachineID: "vps", Key: "systemd:wg-quick@wg0.service", Kind: ServiceSystemd, Active: "active", ServiceID: "svc-wg"},
 		},
 		Links: []Link{
@@ -347,37 +350,69 @@ func TestBuild_HostCycleDoesNotLoop(t *testing.T) {
 	}
 }
 
-func TestStateOf(t *testing.T) {
+// La puce traduit l'état du service (directory.ServiceState) ; seules
+// l'unité systemd, l'absence et la machine muette restent à la carte.
+func TestChipState_TranslatesTheServiceState(t *testing.T) {
+	running := container.Container{State: container.StateRunning}
+	unhealthy := container.Container{State: container.StateRunning, Health: container.HealthUnhealthy}
+	crashed := container.Container{State: container.StateExited, ExitCode: 1}
+	stopped := container.Container{State: container.StateExited, ExitCode: 143, StopRequested: true}
+	managed := func(life directory.Life) directory.Service {
+		return directory.Service{Mode: directory.ModeManaged, Life: life}
+	}
 	cases := []struct {
 		name     string
 		instance Instance
-		online   bool
+		observed bool
 		want     string
 	}{
-		{"conteneur sain", Instance{Replicas: []Replica{{State: "running"}}}, true, StateRunning},
-		{"une réplique sur deux", Instance{Replicas: []Replica{{State: "running"}, {State: "exited"}}}, true, StateDegraded},
-		{"healthcheck en échec", Instance{Replicas: []Replica{{State: "running", Unhealthy: true}}}, true, StateDegraded},
-		{"arrêté", Instance{Replicas: []Replica{{State: "exited"}}}, true, StateStopped},
+		{"conteneur sain", Instance{Containers: []container.Container{running}}, true, StateRunning},
+		{"un en marche, un arrêté", Instance{Containers: []container.Container{running, stopped}}, true, StateStopped},
+		{"un sorti en erreur", Instance{Containers: []container.Container{running, crashed}}, true, StateFailed},
+		{"healthcheck en échec", Instance{Containers: []container.Container{unhealthy}}, true, StateFailed},
+		{"arrêté", Instance{Containers: []container.Container{stopped}}, true, StateStopped},
+		{"géré revenu en arrière", Instance{Containers: []container.Container{running}, Service: managed(directory.LifeRolledBack)}, true, StateDegraded},
+		{"géré retiré", Instance{Service: managed(directory.LifeRemoved)}, true, StateStopped},
+		{"déclaré absent", Instance{Missing: true}, true, StateMissing},
 		{"unité en échec", Instance{Kind: ServiceSystemd, Active: "failed"}, true, StateFailed},
 		{"unité inactive", Instance{Kind: ServiceSystemd, Active: "inactive"}, true, StateStopped},
-		{"machine muette", Instance{Replicas: []Replica{{State: "running"}}}, false, StateUnknown},
+		{"machine muette", Instance{Containers: []container.Container{running}}, false, StateUnknown},
+		{"géré, machine muette", Instance{Containers: []container.Container{running}, Service: managed(directory.LifeRunning)}, false, StateUnknown},
 	}
 	for _, c := range cases {
-		if got := stateOf(c.instance, c.online); got != c.want {
+		if got := chipState(c.instance, c.observed); got != c.want {
 			t.Errorf("%s : %s, attendu %s", c.name, got, c.want)
 		}
 	}
 }
 
+// Une machine range ses puces : en défaut d'abord, puis par nom ; sa boîte
+// dit le pire, elle et ses invités.
+func TestBuild_TheBoxSaysItsWorstAndShowsTroubleFirst(t *testing.T) {
+	input := manyMachines(3)
+	input.Instances = append(input.Instances,
+		Instance{MachineID: "pve", Key: "compose:a/alpha", Kind: ServiceCompose, Containers: []container.Container{{State: container.StateRunning}}},
+		Instance{MachineID: "pve", Key: "compose:z/zulu", Kind: ServiceCompose, Containers: []container.Container{{State: container.StateDead}}},
+	)
+	result := Build(input)
+	host := box(t, result, "pve")
+	if host.Worst != StateFailed || len(host.Services) != 2 || host.Services[0].Label != "zulu" {
+		t.Fatalf("hôte : pire %q, puces %+v", host.Worst, host.Services)
+	}
+	if guest := box(t, result, "vm1"); guest.Worst != "" {
+		t.Errorf("invité sain : pire %q", guest.Worst)
+	}
+}
+
 // manyMachines : un hôte et count-1 invités, chacun avec un service.
 func manyMachines(count int) Input {
-	input := Input{Machines: []Machine{{ID: "pve", Name: "pve", Kind: KindPhysical, Online: true, Address: "10.1.11.2"}}}
+	input := Input{Machines: []Machine{{ID: "pve", Name: "pve", Kind: KindPhysical, Online: true, Observed: true, Address: "10.1.11.2"}}}
 	hypervisor := Hypervisor{MachineID: "pve"}
 	for index := 1; index < count; index++ {
 		id := "vm" + strconv.Itoa(index)
-		input.Machines = append(input.Machines, Machine{ID: id, Name: id, Kind: KindVM, Online: true, Address: "10.1.11." + strconv.Itoa(10+index), HostID: "pve"})
+		input.Machines = append(input.Machines, Machine{ID: id, Name: id, Kind: KindVM, Online: true, Observed: true, Address: "10.1.11." + strconv.Itoa(10+index), HostID: "pve"})
 		hypervisor.Guests = append(hypervisor.Guests, Guest{VMID: 100 + index, Kind: "qemu", Name: id, MachineID: id})
-		input.Instances = append(input.Instances, Instance{MachineID: id, Key: "compose:app/web", Kind: ServiceCompose, Replicas: []Replica{{State: "running"}}})
+		input.Instances = append(input.Instances, Instance{MachineID: id, Key: "compose:app/web", Kind: ServiceCompose, Containers: []container.Container{{State: container.StateRunning}}})
 	}
 	input.Hypervisors = []Hypervisor{hypervisor}
 	return input
@@ -404,7 +439,7 @@ func TestBuild_HostFoldsAtTheThresholdUnlessAGuestServiceIsInTrouble(t *testing.
 	}
 
 	troubled := manyMachines(40)
-	troubled.Instances[0].Replicas = []Replica{{State: "exited"}, {State: "running"}}
+	troubled.Instances[0].Containers = []container.Container{{State: container.StateExited, ExitCode: 1}, {State: container.StateRunning}}
 	if got := Build(troubled); !got.Folding || box(t, got, "pve").Folded {
 		t.Errorf("l'hôte dont un invité est dégradé reste ouvert : %+v", box(t, got, "pve"))
 	}
