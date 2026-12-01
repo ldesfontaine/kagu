@@ -38,6 +38,8 @@ type purgeBench struct {
 	sender    *fakeSender
 	service   directory.Service
 	projectID string
+	// L'agent de la machine : un run écrit en base porte son rang.
+	agentID string
 }
 
 func newPurgeBench(t *testing.T) *purgeBench {
@@ -49,6 +51,10 @@ func newPurgeBench(t *testing.T) *purgeBench {
 	machines.SetClock(func() time.Time { return purgeNow })
 	storetest.EnsureLocalMachine(t, machines)
 	storetest.EnrollMachine(t, machines, purgeMachineID, "vps-paris-1")
+	enrolled, err := machines.Get(ctx, purgeMachineID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	declared := directory.New(db, logger)
 	declared.SetClock(func() time.Time { return purgeNow })
 	declared.SetAuditor(audit.New(db, logger))
@@ -91,9 +97,25 @@ func newPurgeBench(t *testing.T) *purgeBench {
 	sender := &fakeSender{}
 	machineStatus := activeMachine("observe,docker.deploy,docker.update")
 	return &purgeBench{
-		db: db, directory: declared, sender: sender, service: service, projectID: project.ID,
+		db: db, directory: declared, sender: sender, service: service, projectID: project.ID, agentID: enrolled.Agent.ID,
 		deploy: deploy.New(db, declared, fakeMachines{status: machineStatus}, db, nil, sender, logger),
 	}
+}
+
+// recordFinished écrit en base le run envoyé par le faux expéditeur, puis
+// sa fin telle que l'agent la rapporte : le plan relit le dernier ordre du
+// service dans la base, comme en marche.
+func (b *purgeBench) recordFinished(t *testing.T, run action.Run, state action.State, reason string) action.Run {
+	t.Helper()
+	ctx := context.Background()
+	run.AgentID, run.State, run.RequestedAt, run.NotAfter = b.agentID, action.StateSent, purgeNow, purgeNow.Add(time.Hour)
+	if _, err := b.db.InsertRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.db.ApplyRunResult(ctx, purgeMachineID, action.Result{RunID: run.ID, State: state, Reason: reason}, purgeNow.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	return finished(run, state, reason)
 }
 
 // finished rend le run envoyé tel que l'agent le rapporte.
@@ -211,12 +233,21 @@ func TestR_D1_8_AFailedEraseKeepsTheServiceRemoved(t *testing.T) {
 			if err != nil {
 				t.Fatalf("purge: %v", err)
 			}
-			if err := b.deploy.SettleServiceLife(ctx, finished(run, end.state, end.reason)); err != nil {
+			if err := b.deploy.SettleServiceLife(ctx, b.recordFinished(t, run, end.state, end.reason)); err != nil {
 				t.Fatal(err)
 			}
 			kept, err := b.db.GetDeclaredService(ctx, b.service.ID)
 			if err != nil || kept.Life != directory.LifeRemoved || kept.Mode != directory.ModeManaged {
 				t.Fatalf("after a failed erase: %+v %v", kept, err)
+			}
+			// La raison se lit sous le dernier ordre du plan : celui de la purge.
+			deployPlan, err := b.deploy.Plan(ctx, b.service.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := deployPlan.LastRun
+			if last == nil || last.Kind != agentwire.KindDockerPurge || last.State != end.state || last.Reason != end.reason {
+				t.Errorf("the plan does not show the failed purge: %+v", last)
 			}
 			if found, err := b.db.GetProbe(ctx, "prb_00000000000000c1"); err != nil || found.ServiceID != b.service.ID {
 				t.Errorf("the probe was detached before the folder went: %+v %v", found, err)
