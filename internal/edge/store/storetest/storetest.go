@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"database/sql"
@@ -120,6 +121,27 @@ func playMigrationsBefore(raw *sql.DB, first int) error {
 	return nil
 }
 
+// SealKey est la paire X25519 de tous les agents que les bancs enrôlent : le
+// serveur y scelle le champ secret des ordres (R-D3-10), le test l'ouvre avec.
+var SealKey = func() *ecdh.PrivateKey {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	return key
+}()
+
+// OpenedOrder rend le corps tel que l'agent des bancs le lit : le champ secret
+// scellé par le serveur, ouvert avec SealKey.
+func OpenedOrder(body agentwire.OrderBody) (agentwire.OrderBody, error) {
+	if len(body.Secret) == 0 {
+		return body, nil
+	}
+	opened, err := agentwire.OpenSecret(SealKey.Bytes(), body.Secret)
+	body.Secret = opened
+	return body, err
+}
+
 // Rejouer toutes les migrations coûte un quart de seconde, à chaque test :
 // elles sont jouées une fois par processus, et chaque test part d'une copie.
 // store.Open rejoue ce qui manque, donc une migration nouvelle reste couverte.
@@ -197,7 +219,7 @@ func SaveLocalMachine(t testing.TB, db *store.DB, at time.Time) {
 		t.Fatal(err)
 	}
 	local := machine.Machine{ID: machine.LocalID, Hostname: localHostname, CreatedAt: at}
-	agent := machine.Agent{ID: localAgentID, PublicKey: public, Version: "v0.0.1", EnrolledAt: at}
+	agent := machine.Agent{ID: localAgentID, PublicKey: public, SealPublicKey: SealKey.PublicKey().Bytes(), Version: "v0.0.1", EnrolledAt: at}
 	if _, err := db.Enroll(ctx, ident.HashToken(cleartext), local, agent, at); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +302,7 @@ func EnsureLocalMachine(t testing.TB, machines *machine.Service) machine.Machine
 		t.Fatal(err)
 	}
 	enrolled, err := machines.Enroll(ctx, machine.Enrollment{
-		MachineID: id, PublicKey: public, Token: cleartext, HostFingerprint: LocalFingerprint, ViaLocalSocket: true,
+		MachineID: id, PublicKey: public, SealPublicKey: SealKey.PublicKey().Bytes(), Token: cleartext, HostFingerprint: LocalFingerprint, ViaLocalSocket: true,
 		Hostname: localHostname, Address: "10.8.0.1", OS: "Debian 12", Arch: "amd64", AgentVersion: "v0.0.1",
 	})
 	if err != nil {
@@ -322,7 +344,7 @@ func EnrollMachineWithKey(t testing.TB, machines *machine.Service, id, name stri
 		t.Fatal(err)
 	}
 	enrolled, err := machines.Enroll(ctx, machine.Enrollment{
-		MachineID: id, PublicKey: public, Token: cleartext,
+		MachineID: id, PublicKey: public, SealPublicKey: SealKey.PublicKey().Bytes(), Token: cleartext,
 		Hostname: name, Address: "203.0.113.114", OS: "Debian 12", Arch: "amd64", AgentVersion: "v0.0.1",
 	})
 	if err != nil {

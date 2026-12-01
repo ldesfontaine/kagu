@@ -11,12 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// Le secret est signé avec l'ordre, donc l'agent le lit ; il n'est jamais
+// Le secret est scellé pour l'agent puis signé avec l'ordre ; il n'est jamais
 // écrit : ni dans les paramètres du run, ni dans une ligne du journal
 // d'audit, ni dans le journal du service. L'audit dit seulement qu'un secret
 // est parti, sous son nom.
@@ -41,8 +42,15 @@ func TestSendWithSecret_SignsTheSecretButNeverStoresOrJournalsIt(t *testing.T) {
 		t.Fatal("the order is not signed")
 	}
 	var body agentwire.OrderBody
-	if err := json.Unmarshal(signed.Body, &body); err != nil || string(body.Secret) != string(secret) || body.RunID != run.ID {
-		t.Fatalf("the signed body does not carry the secret: %s %v", signed.Body, err)
+	if err := json.Unmarshal(signed.Body, &body); err != nil || body.RunID != run.ID {
+		t.Fatalf("the signed body is not the run's: %s %v", signed.Body, err)
+	}
+	// Ce qui est signé et voyage est le champ scellé, jamais le clair (R-D3-10).
+	if bytes.Contains(signed.Body, []byte("PHRASE")) {
+		t.Fatalf("the signed body carries the secret in the clear: %s", signed.Body)
+	}
+	if opened, err := agentwire.OpenSecret(storetest.SealKey.Bytes(), body.Secret); err != nil || string(opened) != string(secret) {
+		t.Fatalf("the sealed field does not open to the secret: %s %v", opened, err)
 	}
 
 	stored := b.runs(t)

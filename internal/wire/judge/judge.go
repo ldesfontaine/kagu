@@ -33,9 +33,10 @@ type Verdict struct {
 // serveur ; la signature de l'une de ses clés (une clé échue n'y est plus) ; le corps lu strictement, à la version
 // de l'enveloppe (R-A1-9) ; la machine visée ; l'échéance ; le genre au
 // registre ; le droit qu'il exige ; ses paramètres et son secret lus
-// strictement ; les valeurs qu'il présente aux ancres. L'agent visé et le
-// rang vivent avec l'agent : il les juge lui-même, à leur place.
-func Judge(signed agentwire.SignedOrder, policy agentpolicy.Policy, now time.Time) Verdict {
+// strictement, le secret ouvert d'abord avec sealKey, la moitié privée X25519
+// de l'agent (R-D3-10) ; les valeurs qu'il présente aux ancres. L'agent visé et
+// le rang vivent avec l'agent : il les juge lui-même, à leur place.
+func Judge(signed agentwire.SignedOrder, policy agentpolicy.Policy, sealKey []byte, now time.Time) Verdict {
 	if len(policy.ServerKeys) == 0 {
 		return Verdict{Reason: agentwire.ReasonServerKeyMissing}
 	}
@@ -50,7 +51,7 @@ func Judge(signed agentwire.SignedOrder, policy agentpolicy.Policy, now time.Tim
 		return Verdict{Reason: agentwire.ReasonBadOrder}
 	}
 	verdict := Verdict{Read: true, Body: body, SigningKey: signingKey, Order: agentwire.Order{Kind: body.Kind}}
-	verdict.Reason = verdict.judgeBody(policy, now)
+	verdict.Reason = verdict.judgeBody(policy, sealKey, now)
 	return verdict
 }
 
@@ -68,7 +69,7 @@ func signingKeyOf(signed agentwire.SignedOrder, keys [][]byte) []byte {
 }
 
 // judgeBody juge un corps lu ; il garde l'ordre décodé dès qu'il l'est.
-func (v *Verdict) judgeBody(policy agentpolicy.Policy, now time.Time) string {
+func (v *Verdict) judgeBody(policy agentpolicy.Policy, sealKey []byte, now time.Time) string {
 	switch {
 	case v.Body.MachineID != policy.MachineID:
 		return agentwire.ReasonWrongMachine
@@ -84,7 +85,7 @@ func (v *Verdict) judgeBody(policy agentpolicy.Policy, now time.Time) string {
 	// avant de lire.
 	right := spec.Right
 	if spec.RightIsComputed() {
-		if reason := v.decode(); reason != "" {
+		if reason := v.decode(sealKey); reason != "" {
 			return reason
 		}
 		if right = v.Order.Right(); right == "" {
@@ -95,7 +96,7 @@ func (v *Verdict) judgeBody(policy agentpolicy.Policy, now time.Time) string {
 		return agentwire.RightMissing(right)
 	}
 	if !spec.RightIsComputed() {
-		if reason := v.decode(); reason != "" {
+		if reason := v.decode(sealKey); reason != "" {
 			return reason
 		}
 	}
@@ -110,8 +111,8 @@ func (v *Verdict) judgeBody(policy agentpolicy.Policy, now time.Time) string {
 // decode lit l'ordre et le garde ; une clé inconnue, répétée ou d'une autre
 // casse ne se lit pas : refusée avant les ancres, qui jugent la valeur
 // décodée.
-func (v *Verdict) decode() string {
-	order, err := Decode(v.Body)
+func (v *Verdict) decode(sealKey []byte) string {
+	order, err := Decode(v.Body, sealKey)
 	if err != nil {
 		return agentwire.ReasonBadOrder
 	}
@@ -120,13 +121,21 @@ func (v *Verdict) decode() string {
 }
 
 // Decode lit les paramètres et le secret d'un corps par le registre des
-// genres, strictement : la seule lecture de ces octets.
-func Decode(body agentwire.OrderBody) (agentwire.Order, error) {
+// genres, strictement : la seule lecture de ces octets. Le champ secret, qui
+// voyage scellé, s'ouvre avec sealKey avant d'être lu ; un champ qui ne
+// s'ouvre pas refuse l'ordre.
+func Decode(body agentwire.OrderBody, sealKey []byte) (agentwire.Order, error) {
 	order, err := agentwire.Decode(body.Kind, body.Params)
 	if err != nil {
 		return agentwire.Order{}, err
 	}
-	if order.Secret, err = agentwire.DecodeSecret(body.Kind, body.Secret); err != nil {
+	secret := body.Secret
+	if len(secret) != 0 {
+		if secret, err = agentwire.OpenSecret(sealKey, secret); err != nil {
+			return agentwire.Order{}, err
+		}
+	}
+	if order.Secret, err = agentwire.DecodeSecret(body.Kind, secret); err != nil {
 		return agentwire.Order{}, err
 	}
 	return order, nil

@@ -84,9 +84,12 @@ func writeArchive(w io.Writer, recipient age.Recipient, files []archiveFile) err
 	return nil
 }
 
+// Recipient est le destinataire d'une archive : le seul nom d'age qui sort de ce paquet.
+type Recipient = age.Recipient
+
 // ParseRecipient lit la clé publique age d'un trousseau (age1…) : l'agent qui
 // produit une archive la chiffre pour elle, sans jamais détenir la privée.
-func ParseRecipient(text string) (age.Recipient, error) {
+func ParseRecipient(text string) (Recipient, error) {
 	recipient, err := age.ParseX25519Recipient(text)
 	if err != nil {
 		return nil, fmt.Errorf("parse recipient: %w", err)
@@ -98,7 +101,7 @@ func ParseRecipient(text string) (age.Recipient, error) {
 // entrée chiffré pour la clé publique : le même emballage que la sauvegarde de
 // la base, pour une archive qu'un agent produit. Le flux passe sans être
 // chargé en mémoire.
-func WriteEntryArchive(w io.Writer, recipient age.Recipient, name string, content io.Reader, size int64) error {
+func WriteEntryArchive(w io.Writer, recipient Recipient, name string, content io.Reader, size int64) error {
 	entry := archiveFile{Name: name, Mode: archiveFileMode, Open: func() (io.ReadCloser, int64, error) {
 		return io.NopCloser(content), size, nil
 	}}

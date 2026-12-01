@@ -432,11 +432,11 @@ func TestStrictDecode_ReadsTheEnvelopeAndRefusesAnotherWriting(t *testing.T) {
 }
 
 // Ce que l'agent annonce est le registre, chaque genre à son numéro, et rien
-// d'autre ; le serveur relit l'en-tête tel que l'agent l'écrit (R-B2-8).
+// ce qu'il lit de l'enveloppe (sealed_secret@1), et rien d'autre ; le serveur relit l'en-tête tel que l'agent l'écrit (R-B2-8).
 func TestR_B2_8_TheAgentAnnouncesItsRegistry(t *testing.T) {
 	announced := AnnouncedKinds()
-	if len(announced) != len(OrderKinds()) {
-		t.Fatalf("%d kinds announced, %d in the registry", len(announced), len(OrderKinds()))
+	if len(announced) != len(OrderKinds())+1 || !announced.Announces(SealedSecretKind, SealedSecretRevision) {
+		t.Fatalf("%d kinds announced, %d in the registry plus sealed_secret", len(announced), len(OrderKinds()))
 	}
 	for _, kind := range OrderKinds() {
 		spec, _ := SpecOf(kind)

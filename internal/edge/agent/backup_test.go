@@ -516,10 +516,7 @@ func newLongBench(t *testing.T, files map[string]string) *longBench {
 // signed encode et signe un ordre comme le serveur.
 func (b *orderBench) signed(t *testing.T, body agentwire.OrderBody) []byte {
 	t.Helper()
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	encoded := marshalOrder(t, body)
 	data, err := json.Marshal(agentwire.SignedOrder{Body: encoded, Signature: ed25519.Sign(b.private, agentwire.OrderSigningBytes(agentwire.OrderVersion, encoded))})
 	if err != nil {
 		t.Fatal(err)
@@ -775,10 +772,7 @@ func TestJudge_KeepsTheSecretAndNeverLogsIt(t *testing.T) {
 
 func (b *orderBench) signedOrder(t *testing.T, body agentwire.OrderBody) agentwire.SignedOrder {
 	t.Helper()
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	encoded := marshalOrder(t, body)
 	return agentwire.SignedOrder{Body: encoded, Signature: ed25519.Sign(b.private, agentwire.OrderSigningBytes(agentwire.OrderVersion, encoded))}
 }
 

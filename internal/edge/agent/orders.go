@@ -152,7 +152,7 @@ type judgedOrder struct {
 // redémarrage.
 func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) {
 	policy := r.policy()
-	verdict := judge.Judge(signed, policy, r.now())
+	verdict := judge.Judge(signed, policy, r.identity.SealPrivateKey, r.now())
 	if !verdict.Read {
 		return judgedOrder{}, verdict.Reason
 	}

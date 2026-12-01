@@ -102,7 +102,7 @@ func enrollWithArch(t *testing.T, machines *machine.Service, arch string) machin
 		t.Fatal(err)
 	}
 	enrolled, err := machines.Enroll(ctx, machine.Enrollment{
-		MachineID: machineID, PublicKey: public, Token: cleartext,
+		MachineID: machineID, PublicKey: public, SealPublicKey: storetest.SealKey.PublicKey().Bytes(), Token: cleartext,
 		Hostname: "vps-paris-1", Address: "203.0.113.114", OS: "Debian 12", Arch: arch, AgentVersion: "v0.0.1",
 	})
 	if err != nil {

@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"filippo.io/age"
-
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -95,7 +93,7 @@ func newProduceTools(stateDir *os.Root) produceTools {
 // produceJob est un ordre jugé : tout ce que l'exécution lira de lui.
 type produceJob struct {
 	params    agentwire.BackupProduceParams
-	recipient age.Recipient
+	recipient backup.Recipient
 	producer  producer
 }
 
@@ -218,7 +216,7 @@ type packEntry struct {
 // la clé publique, écrit dans un .part, puis renommé et relu depuis le disque
 // comme le fait la réception : taille, somme et en-tête sont ceux du disque.
 // Le brut est effacé dès qu'il est emballé, pour ne pas tenir deux archives.
-func packArchive(dir *os.Root, name string, entry packEntry, recipient age.Recipient) (agentwire.ParcelFile, error) {
+func packArchive(dir *os.Root, name string, entry packEntry, recipient backup.Recipient) (agentwire.ParcelFile, error) {
 	part := name + partSuffix
 	target, err := createProduceFile(dir, part, os.O_WRONLY)
 	if err != nil {

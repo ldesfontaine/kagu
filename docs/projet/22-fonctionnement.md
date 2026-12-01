@@ -85,7 +85,7 @@ Trait double : chiffré. Trait simple : en clair, mais sans quitter la machine.
 | Interface | Traefik → Kagu | En clair, sur `127.0.0.1` de la même machine | Toute écriture de l'API exige `Content-Type: application/json`, même sans corps, et un `Sec-Fetch-Site` présent doit valoir `same-origin` ou `none`. Toute requête sous `/api/…` exige un `Host` reconnu (hôte de `public_url`, `localhost`, IP littérale, hôte de `listen`), contre le DNS rebinding : sinon `403 bad_host`. Un `%2F` dans le chemin brut d'une route `/api/…` est refusé `400 bad_path` avant tout routage ; les fichiers du front compilé ne s'ouvrent sans session que sur la route du front, jugée sur le chemin encodé (R-A2-13). Le cookie de session est `SameSite=Strict` : une page tierce ne l'emporte pas ; cette garde s'y ajoute. Un flux de l'opérateur (`GET /api/events`, `GET /api/containers/{id}/logs/stream`) exige en plus `Sec-Fetch-Site` absent ou `same-origin` (`none` compris refusé) et un `Origin`, s'il est présent, égal à celui de `public_url` (sans `public_url`, à l'adresse de la page) : sinon `403 bad_origin`, jugé avant l'accès. Le flux public de la page de statut et celui de l'agent n'ont pas cette garde |
 | Direct | navigateur → `/api/events`, une connexion par onglet | TLS de Traefik | L'opérateur, par sa session ou par le SSO, comme l'interface ; refusé en mode `none` (`401 auth.setup_required`). Le flux ne dit que « les machines ont changé », « les tâches ont changé », jamais lesquelles. Il se ferme dans la seconde où meurt la session qui l'a ouvert (R-A2-12), et au ping de 15 s si l'état de l'accès a changé. Plafond de 64 onglets, comptés par le serveur et non par les abonnés du bus (la page de statut y est abonnée aussi), `503` au-delà |
 | Agent | machine → Traefik | TLS de Traefik, certificat reconnu par le système (un domaine) ; la clé du serveur comparée à l'empreinte de la ligne avant l'envoi du jeton (R-B1-13) | Ed25519 : l'agent signe un aléa qu'il tire, l'identifiant de sa machine et l'heure (protocole 2), Kagu vérifie avec la clé enrôlée. Le signal porte les mesures de la machine et ce que son Docker a montré, dans un débit borné par machine ; les journaux d'un conteneur remontent par `POST /agent/logs/…`, jeton de session |
-| Agent, sens retour | Kagu → machine, sur le flux ouvert | Le même flux | Le serveur pousse des **commandes d'observation** (« suis les journaux du conteneur X », « arrête », le jeu de sondes, les images à ne pas interroger) : des lectures, **non signées**, que l'agent ne reçoit que du serveur qui tient son flux. Elles ne sont pas crues pour autant : l'agent rejuge le jeu de sondes et n'ouvre que le journal d'un conteneur qu'il a lui-même rapporté, quatre suivis au plus à la fois (le cinquième est refusé `service.logs_busy`), quinze minutes chacun (le front rouvre un suivi encore affiché) ; ces bornes sont à l'agent, qui les tient sans attendre le serveur, séparées des quatre suivis par machine du serveur (« Comment une cible est sondée », « Comment les conteneurs sont suivis »). Les **ordres** voyagent dans une enveloppe **signée Ed25519 par la clé du serveur** (`server.key`), que l'agent vérifie avec la clé épinglée à l'enrôlement avant d'en lire un champ : qui tient le flux sans la clé (un mandataire, un faux serveur) peut couper ou retarder un ordre, pas en fabriquer ; un ordre périmé ou rejoué est refusé (« Comment un ordre part et revient ») |
+| Agent, sens retour | Kagu → machine, sur le flux ouvert | Le même flux | Le serveur pousse des **commandes d'observation** (« suis les journaux du conteneur X », « arrête », le jeu de sondes, les images à ne pas interroger) : des lectures, **non signées**, que l'agent ne reçoit que du serveur qui tient son flux. Elles ne sont pas crues pour autant : l'agent rejuge le jeu de sondes et n'ouvre que le journal d'un conteneur qu'il a lui-même rapporté, quatre suivis au plus à la fois (le cinquième est refusé `service.logs_busy`), quinze minutes chacun (le front rouvre un suivi encore affiché) ; ces bornes sont à l'agent, qui les tient sans attendre le serveur, séparées des quatre suivis par machine du serveur (« Comment une cible est sondée », « Comment les conteneurs sont suivis »). Les **ordres** voyagent dans une enveloppe **signée Ed25519 par la clé du serveur** (`server.key`), que l'agent vérifie avec la clé épinglée à l'enrôlement avant d'en lire un champ : qui tient le flux sans la clé (un mandataire, un faux serveur) peut couper ou retarder un ordre, pas en fabriquer, et son champ secret, scellé pour l'agent (R-D3-10), lui reste illisible ; un ordre périmé ou rejoué est refusé (« Comment un ordre part et revient ») |
 | Sauvegarde, le départ | `serve` → agent d'une autre machine : l'ordre signé `backup.receive` sur le flux, puis `GET /agent/parcels/{colis}/{nom}` sous le jeton de session de l'agent | TLS de Traefik ; le fichier est **déjà** chiffré (age, pour la clé publique de sauvegarde) avant de quitter `serve` | L'ordre est signé par `server.key` et porte la taille et le SHA-256 de chaque fichier : l'agent ne garde que ce qui correspond. Le colis ne se sert qu'à la machine pour laquelle il est écrit (`404` sinon), 30 requêtes par minute et par machine |
 | Sauvegarde produite par un agent | agent producteur → `serve` : `PUT /agent/parcels/{colis}/{nom}` sous le jeton de session de l'agent, puis `serve` → agent de destination par le `GET` ci-dessus | **Chiffrée age sur la machine source avant tout transport** (pour la clé publique de sauvegarde) ; téléversée à `serve` sous TLS ; `serve` ne peut pas la lire | L'agent producteur n'a que la clé publique : le clair du producteur n'existe que dans `produce/`, `0600`, et part avec l'ordre. `serve` range le fichier tel qu'il arrive, vérifie la taille et la somme annoncées, et n'a pas la clé privée : il ne la lit pas. 30 requêtes par minute et par machine, comme le téléchargement |
 | Sauvegarde, au repos | la destination, sur la machine d'un agent | age : X25519 et ChaCha20-Poly1305 pour l'archive ; la clé privée, déposée à côté, est scellée par scrypt avec la phrase de passe de l'opérateur | Seule la phrase ouvre la clé, seule la clé ouvre l'archive. L'agent n'a ni l'une ni l'autre : il vérifie la somme et l'en-tête `age-encryption.org/v1`, il ne déchiffre jamais |
@@ -2054,7 +2054,33 @@ fermée et vit dans le protocole (`agentwire.Kind`) : jamais une chaîne shell.
    l'acteur (`operator:<session>`, `api:<jeton>`), `requested_by_label` son
    nom lisible à cet instant (le compte, le nom du jeton) : c'est lui que
    « Demandé par » montre, jamais l'identifiant de la session.
-3. **Il signe** le corps `{v, run_id, machine_id, agent_id, kind, params,
+3. **Il scelle, puis signe.** Un ordre qui porte un secret (`Spec.CarriesSecret` :
+   les genres déclarés `WithSecret`) voit son champ `secret` **scellé pour
+   l'agent** (`agentwire.SealSecret`) : boîte scellée anonyme HPKE (RFC 9180 ;
+   clé éphémère X25519, HKDF-SHA256, ChaCha20-Poly1305) pour la moitié publique
+   X25519 que l'agent a tirée à l'enrôlement (`agents.seal_public_key`). Qui
+   termine TLS entre l'agent et `serve` (proxy de la machine Kagu, CDN,
+   inspection d'entreprise) n'y lit ni `.env` ni mot de passe (R-D3-10). Le
+   scellement vient **avant** la signature : elle couvre les octets qui
+   voyagent, champ scellé compris. Deux faits, deux refus `409`, avant que rien
+   ne soit écrit, dans cet ordre : l'agent n'annonce pas `sealed_secret@1`
+   → `action.agent_outdated` (« Mettre à jour l'agent ») ; il l'annonce mais
+   le serveur n'a pas sa clé de scellement (`agents.seal_public_key` nulle :
+   enrôlé avant R-B1-18) → `action.agent_unsealed` (« Ré-enrôler la machine »).
+   Les deux portes sont uniques : `agentwire.SealSecret` et `OpenSecret` sont
+   les seules à importer `crypto/hpke` (un vecteur fixe tient la forme de la
+   boîte ; `TestOneDefinition_SealingLibrariesHaveOneHome` tient l'import).
+   Coût :
+   l'ordre grossit d'un tiers environ (base64) plus 48 octets ; le secret reste
+   borné à 64 Kio en clair (`agentwire.MaxSecretBytes`). La moitié privée vit
+   dans `identity.json` de l'agent (`seal_private_key`, `0600`) ; un agent
+   ré-enrôlé tire une autre paire : un ancien champ ne s'ouvre plus chez lui.
+   **Risque restant** (ARB-24 §5) : un binaire d'agent d'avant T04-11 posé à la
+   main relit `identity.json` sans connaître `seal_private_key` et l'efface à
+   sa première réécriture ; remis à jour, il annonce `sealed_secret@1` sans
+   clé, et chaque ordre à secret finit `bad_order` jusqu'au ré-enrôlement.
+   Échec fermé, remède connu, rare.
+   **Il signe** le corps `{v, run_id, machine_id, agent_id, kind, params,
    secret, not_after, seq, actor, level}` (enveloppe v2, `v` vaut 2) avec
    `server.key`, précédé de l'étiquette `<brand.ID>-order/v2`
    (`kagu-order/v2`) et d'un octet nul : la signature d'un ordre ne vaut
@@ -2110,7 +2136,7 @@ L'agent n'importe pas `action` (`TestLayers_AgentStaysOffTheServer`). Les observ
 | --- | --- | --- |
 | L'enveloppe signée (`OrderBody`, `v`, `actor` et `level` compris) | `agentwire.StrictDecode` : décodé avec `DisallowUnknownFields`, réencodé par `json.Marshal`, comparé octet pour octet ; `v` doit valoir `agentwire.OrderVersion` (2) | `bad_order` |
 | Les paramètres | `agentwire.Decode(genre, octets)` : la même lecture, dans le type du genre | `bad_order`, avant toute ancre |
-| Le secret | `agentwire.DecodeSecret` : la même lecture ; un secret sur un genre qui n'en porte pas est refusé | `bad_order` |
+| Le secret | `agentwire.OpenSecret` ouvre le champ scellé avec la clé de l'agent, **après** la vérification de la signature ; puis `agentwire.DecodeSecret` : la même lecture ; un champ qui ne s'ouvre pas (changé d'un octet et re-signé, en clair, scellé pour un autre agent), ou un secret sur un genre qui n'en porte pas, est refusé | `bad_order` |
 
 Une clé inconnue, répétée, d'une autre casse, échappée, un espace ou un autre
 ordre des clés ne passent donc pas : ce que l'agent juge et exécute est

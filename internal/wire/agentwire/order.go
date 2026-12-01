@@ -2,6 +2,7 @@ package agentwire
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,8 +34,10 @@ type OrderBody struct {
 	AgentID   string          `json:"agent_id"`
 	Kind      Kind            `json:"kind"`
 	Params    json.RawMessage `json:"params,omitempty"`
-	// Signé avec l'ordre ; jamais écrit dans un run, un journal ou l'audit :
-	// il ne vit que le temps de l'exécution (le .env d'un déploiement).
+	// Une chaîne JSON : la boîte scellée pour l'agent (SealSecret), que la clé
+	// du serveur signe avec l'ordre. Jamais écrit dans un run, un journal ou
+	// l'audit : en clair, il ne vit que le temps de l'exécution (le .env d'un
+	// déploiement), chez l'agent qui l'ouvre.
 	Secret json.RawMessage `json:"secret,omitempty"` // #nosec G117 -- le champ existe pour porter un secret, le temps d'un ordre.
 	// Secondes Unix : au-delà, l'agent refuse l'ordre.
 	NotAfter int64 `json:"not_after"`
@@ -62,6 +65,10 @@ type OrderBodyV1 struct {
 // MaxSecretBytes borne le champ secret d'un ordre : l'enveloppe entière doit
 // tenir dans un événement (MaxEventBytes).
 const MaxSecretBytes = 64 << 10
+
+// ErrSecretTooLarge : le secret d'un ordre dépasse MaxSecretBytes ; refusé
+// avant d'être scellé.
+var ErrSecretTooLarge = errors.New("order secret larger than an agent reads")
 
 // SignedOrder est l'enveloppe qui voyage : le corps tel qu'il a été signé,
 // octet pour octet, sa signature Ed25519 et l'empreinte de la clé qui l'a

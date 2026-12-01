@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
@@ -49,8 +50,13 @@ func tapOrders(t *testing.T, session *machine.Session) *orderTap {
 				// Le corps signé voyage encodé : on garde aussi son clair.
 				tap.record(string(signed.Body))
 				var body agentwire.OrderBody
-				if json.Unmarshal(signed.Body, &body) == nil {
-					tap.orders <- body
+				if json.Unmarshal(signed.Body, &body) != nil {
+					continue
+				}
+				// Le robinet lit comme l'agent : le champ scellé s'ouvre.
+				if opened, err := storetest.OpenedOrder(body); err == nil {
+					tap.record(string(opened.Secret))
+					tap.orders <- opened
 				}
 			}
 		}
