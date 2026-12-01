@@ -5,7 +5,7 @@
 -- « déployé » là où le déploiement le définit.
 
 ALTER TABLE declared_services ADD COLUMN mode TEXT NOT NULL DEFAULT 'observed'
-    CHECK (mode IN ('observed', 'managed', 'free'));
+    CHECK (mode IN ('observed', 'managed', 'free') AND (mode = 'observed' OR environment_id IS NOT NULL));
 ALTER TABLE declared_services ADD COLUMN life TEXT NOT NULL DEFAULT 'declared'
     CHECK (life IN ('declared', 'running', 'rolled_back', 'failed', 'awaiting_decision', 'stopped', 'removed'));
 -- <projet>/<service>-<environnement> pour un service neuf ; le projet Compose,

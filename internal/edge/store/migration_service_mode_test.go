@@ -257,3 +257,16 @@ func TestSetDeclaredServiceLife_TouchesOnlyAServiceWithItsFolder(t *testing.T) {
 		t.Fatalf("the same life twice: %v %v", changed, err)
 	}
 }
+
+// R-D1-9 tenu aussi par la base : un service géré ou libre a un environnement.
+func TestR_D1_9_TheBaseRefusesAManagedServiceWithoutEnvironment(t *testing.T) {
+	db := migrateBeforeServiceMode(t, time.Now())
+	for _, mode := range []directory.Mode{directory.ModeManaged, directory.ModeFree} {
+		if _, err := db.sql.Exec(`UPDATE declared_services SET mode = ?, environment_id = NULL WHERE id = 'svc_side'`, string(mode)); err == nil {
+			t.Errorf("mode %s accepted without environment", mode)
+		}
+	}
+	if got := modeOf(t, db, "svc_side"); got != "observed/declared/" {
+		t.Fatalf("svc_side after refusals: %q", got)
+	}
+}
