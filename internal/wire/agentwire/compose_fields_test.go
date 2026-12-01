@@ -191,7 +191,7 @@ func TestRenderCompose_TheFourFieldsHoldTheirBounds(t *testing.T) {
 		{"expose : zéro", newUnitFields{Expose: []string{"0"}}, ErrComposeExpose},
 		{"expose : trop grand", newUnitFields{Expose: []string{"65536"}}, ErrComposeExpose},
 		{"expose : sctp", newUnitFields{Expose: []string{"80/sctp"}}, ErrComposeExpose},
-		{"expose : plage", newUnitFields{Expose: []string{"8000-8010"}}, ErrComposeExpose},
+		{"expose : plage", newUnitFields{Expose: []string{"8000-8009"}}, ErrComposeExpose},
 		{"expose : $", newUnitFields{Expose: []string{"${PORT}"}}, ErrComposeExpose},
 		{"expose : 65 ports", newUnitFields{Expose: manyPorts(65)}, ErrComposeExpose},
 
