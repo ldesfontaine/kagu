@@ -411,14 +411,15 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name          string
-		signer        release.PrivateKey
-		version       string
-		floor         string
-		minVersion    string
-		change        func(t *testing.T, served string)
-		reason        string
-		extraSumsName string // nom d'une ligne ajoutée aux sommes, signées de nouveau
+		name            string
+		signer          release.PrivateKey
+		version         string
+		floor           string
+		minVersion      string
+		change          func(t *testing.T, served string)
+		reason          string
+		extraSumsName   string // nom d'une ligne ajoutée aux sommes, signées de nouveau
+		goReadsNoBinary bool   // la somme d'un binaire ne se juge que dans le script : le Go ne lit pas le binaire
 	}{
 		{name: "newer version", signer: private, version: "v1.0.1", minVersion: "1.0.0"},
 		{name: "remedy signed by the backup key", signer: backupPrivate, version: "v1.0.0", minVersion: "1.0.0"},
@@ -431,7 +432,7 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, brand.ReleaseSumsFile), "  ", "  ./")
 			}},
-		{name: "changed binary", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "somme fausse",
+		{name: "changed binary", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "somme fausse", goReadsNoBinary: true,
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, release.BinaryName(runtime.GOARCH)), "printf", "echo pwned;printf")
 			}},
@@ -449,6 +450,11 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 		{name: "sums naming a file without the binary prefix", signer: private, version: "v1.0.0", minVersion: "1.0.0",
 			reason:        "SHA256SUMS mal formé",
 			extraSumsName: "pwned"},
+		// La borne de l'architecture est celle de release.IsBinaryName.
+		{name: "sums naming a one character architecture", signer: private, version: "v1.0.0", minVersion: "1.0.0",
+			reason: "SHA256SUMS mal formé", extraSumsName: release.BinaryName("x")},
+		{name: "sums naming a seventeen character architecture", signer: private, version: "v1.0.0", minVersion: "1.0.0",
+			reason: "SHA256SUMS mal formé", extraSumsName: release.BinaryName(strings.Repeat("x", 17))},
 	}
 	for _, verifier := range installVerifiers {
 		for _, c := range cases {
@@ -471,7 +477,7 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 				} else {
 					b.refused(stderr, ok, c.reason)
 				}
-				if c.minVersion != "" && c.name != "changed binary" { // le binaire Go ne lit pas le binaire
+				if c.minVersion != "" && !c.goReadsNoBinary {
 					sameVerdictAsGo(t, served, keys, c.minVersion, ok)
 				}
 			})

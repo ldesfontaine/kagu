@@ -127,21 +127,23 @@ func TestParseSums_RefusesAPathABadDigestOrADuplicate(t *testing.T) {
 		t.Fatalf("no final newline: %v", err)
 	}
 	bad := map[string]string{
-		"empty":             "",
-		"path":              digest + "  dir/" + amd64 + "\n",
-		"parent":            digest + "  ../" + amd64 + "\n",
-		"backslash":         digest + "  dir\\" + amd64 + "\n",
-		"no binary prefix":  digest + "  a\n",
-		"empty arch":        digest + "  " + BinaryName("") + "\n",
-		"upper case arch":   digest + "  " + BinaryName("AMD64") + "\n",
-		"suffix after arch": digest + "  " + amd64 + ".sig\n",
-		"empty name":        digest + "  \n",
-		"upper case digest": strings.ToUpper(digest) + "  " + amd64 + "\n",
-		"short digest":      digest[:63] + "  " + amd64 + "\n",
-		"one space":         digest + " " + amd64 + "\n",
-		"duplicate":         digest + "  " + amd64 + "\n" + digest + "  " + amd64 + "\n",
-		"blank line":        digest + "  " + amd64 + "\n\n" + digest + "  " + arm64 + "\n",
-		"final blank lines": digest + "  " + amd64 + "\n\n",
+		"empty":              "",
+		"path":               digest + "  dir/" + amd64 + "\n",
+		"parent":             digest + "  ../" + amd64 + "\n",
+		"backslash":          digest + "  dir\\" + amd64 + "\n",
+		"no binary prefix":   digest + "  a\n",
+		"empty arch":         digest + "  " + BinaryName("") + "\n",
+		"upper case arch":    digest + "  " + BinaryName("AMD64") + "\n",
+		"one character arch": digest + "  " + BinaryName("x") + "\n",
+		"long arch":          digest + "  " + BinaryName(strings.Repeat("x", 17)) + "\n",
+		"suffix after arch":  digest + "  " + amd64 + ".sig\n",
+		"empty name":         digest + "  \n",
+		"upper case digest":  strings.ToUpper(digest) + "  " + amd64 + "\n",
+		"short digest":       digest[:63] + "  " + amd64 + "\n",
+		"one space":          digest + " " + amd64 + "\n",
+		"duplicate":          digest + "  " + amd64 + "\n" + digest + "  " + amd64 + "\n",
+		"blank line":         digest + "  " + amd64 + "\n\n" + digest + "  " + arm64 + "\n",
+		"final blank lines":  digest + "  " + amd64 + "\n\n",
 	}
 	for name, content := range bad {
 		if _, err := ParseSums([]byte(content)); !errors.Is(err, ErrMalformed) {
@@ -221,5 +223,23 @@ func TestVerifyFile_FindsTheFileUnderItsBaseName(t *testing.T) {
 	}
 	if _, err := VerifyFile(binary, filepath.Join(dir, "absent"), signaturePath, Keys{Current: publicKey}); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing sums: %v", err)
+	}
+}
+
+func TestIsBinaryName_HoldsTheBoundsOfAnArchitecture(t *testing.T) {
+	for name, want := range map[string]bool{
+		BinaryName("amd64"):                 true,
+		BinaryName("xx"):                    true,
+		BinaryName(strings.Repeat("x", 16)): true,
+		BinaryName("x"):                     false,
+		BinaryName(strings.Repeat("x", 17)): false,
+		BinaryName("AMD64"):                 false,
+		BinaryName("amd64") + "\n":          false,
+		"other-linux-amd64":                 false,
+		"../" + BinaryName("amd64"):         false,
+	} {
+		if got := IsBinaryName(name); got != want {
+			t.Errorf("IsBinaryName(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

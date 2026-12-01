@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -488,16 +489,18 @@ func TestOrderRunner_AgentUpdateIsRefusedAcceptedOrMalformed(t *testing.T) {
 	}
 	seq := int64(10)
 	for name, params := range map[string]any{
-		"a bad version":   agentwire.AgentUpdateParams{Version: "2", Parcel: "colis1", Binary: archBinary, Files: published.params.Files},
-		"no parcel":       agentwire.AgentUpdateParams{Version: "v0.0.2", Binary: archBinary, Files: published.params.Files},
-		"a path as name":  agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: "../" + archBinary, Files: published.params.Files},
-		"a missing file":  agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: archBinary, Files: published.params.Files[:2]},
-		"a surplus file":  agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: archBinary, Files: append(append([]agentwire.ParcelFile{}, published.params.Files...), agentwire.ParcelFile{Name: "extra", SHA256: published.params.Files[0].SHA256})},
-		"a huge binary":   hugeBinary(published.params),
-		"a bad sum":       withSum(published.params, "not a sum"),
-		"a duplicate":     agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: archBinary, Files: []agentwire.ParcelFile{published.params.Files[0], published.params.Files[0], published.params.Files[1]}},
-		"another binary":  agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: brand.ReleaseBinaryPrefix + "arm64", Files: published.params.Files},
-		"a sum too large": tooLargeSums(published.params),
+		"a bad version":                agentwire.AgentUpdateParams{Version: "2", Parcel: "colis1", Binary: archBinary, Files: published.params.Files},
+		"no parcel":                    agentwire.AgentUpdateParams{Version: "v0.0.2", Binary: archBinary, Files: published.params.Files},
+		"a path as name":               agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: "../" + archBinary, Files: published.params.Files},
+		"a missing file":               agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: archBinary, Files: published.params.Files[:2]},
+		"a surplus file":               agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: archBinary, Files: append(append([]agentwire.ParcelFile{}, published.params.Files...), agentwire.ParcelFile{Name: "extra", SHA256: published.params.Files[0].SHA256})},
+		"a huge binary":                hugeBinary(published.params),
+		"a bad sum":                    withSum(published.params, "not a sum"),
+		"a duplicate":                  agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: archBinary, Files: []agentwire.ParcelFile{published.params.Files[0], published.params.Files[0], published.params.Files[1]}},
+		"a one character architecture": agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: release.BinaryName("x"), Files: renamedBinary(published.params, release.BinaryName("x"))},
+		"a long architecture":          agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: release.BinaryName(strings.Repeat("x", 17)), Files: renamedBinary(published.params, release.BinaryName(strings.Repeat("x", 17)))},
+		"another binary":               agentwire.AgentUpdateParams{Version: "v0.0.2", Parcel: "colis1", Binary: brand.ReleaseBinaryPrefix + "arm64", Files: published.params.Files},
+		"a sum too large":              tooLargeSums(published.params),
 	} {
 		seq++
 		result := b.send(t, updateOrder(seq, params), b.private)
@@ -715,4 +718,16 @@ func TestRun_UpdatesItselfAndTheServerSeesItComeBack(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// renamedBinary rend les fichiers de l'ordre avec le binaire sous un autre
+// nom : la liste est cohérente, seul le nom est jugé.
+func renamedBinary(params agentwire.AgentUpdateParams, name string) []agentwire.ParcelFile {
+	files := slices.Clone(params.Files)
+	for index := range files {
+		if files[index].Name == params.Binary {
+			files[index].Name = name
+		}
+	}
+	return files
 }

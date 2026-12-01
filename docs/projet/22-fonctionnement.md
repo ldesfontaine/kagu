@@ -6285,7 +6285,7 @@ sous son propre compte : root n'écrit jamais dans `state_dir`.
 
 Les refus de l'import portent leur clé (`release.*`) : `wrong_key`,
 `bad_signature`, `digest_mismatch`, `malformed`, `legacy_algorithm`,
-`nothing_to_import` (422), `version_conflict` et `no_trusted_key` (409, un
+`version_conflict` et `no_trusted_key` (409, un
 binaire sans clé de version), `folder_not_absolute` et `folder_unreadable`.
 **Le coût** : le dossier doit être lisible du compte du service, et hors de
 `/tmp` : l'unité de `serve` a `PrivateTmp=true`, son `/tmp` n'est pas celui

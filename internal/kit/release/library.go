@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,8 +26,6 @@ var (
 	// ErrVersionConflict : la version est déjà importée avec d'autres sommes.
 	// Une version ne se réécrit jamais.
 	ErrVersionConflict = refusal.Conflict("release.version_conflict", "release: version already imported with other files")
-	// ErrNothingToImport : le dossier ne porte aucun binaire de la version.
-	ErrNothingToImport = refusal.Invalid("release.nothing_to_import", "release: the version lists no binary")
 	// ErrFolderNotAbsolute : le dossier à importer se nomme par un chemin
 	// absolu ; un chemin relatif se lirait depuis le dossier courant de serve.
 	ErrFolderNotAbsolute = refusal.Invalid("release.folder_not_absolute", "release: the folder path is not absolute")
@@ -75,6 +74,17 @@ func UpgradeLine() string {
 // BinaryName est le nom, dans une version, du binaire d'une architecture.
 func BinaryName(arch string) string {
 	return brand.ReleaseBinaryPrefix + arch
+}
+
+// binaryNameForm est la seule forme du nom d'un binaire de version : le
+// préfixe de la marque, puis une architecture. install.sh la relit
+// (check_sums_names) avec la même borne. Une liste fermée plutôt qu'un filtre
+// sur « / » et « .. ».
+var binaryNameForm = regexp.MustCompile(`^` + regexp.QuoteMeta(brand.ReleaseBinaryPrefix) + `[a-z0-9]{2,16}$`)
+
+// IsBinaryName dit si name a la forme du nom d'un binaire de version.
+func IsBinaryName(name string) bool {
+	return binaryNameForm.MatchString(name)
 }
 
 func versionDir(version Version) string {
@@ -178,9 +188,7 @@ func unreadable(err error) error {
 func (release Release) BinaryNames() []string {
 	var names []string
 	for name := range release.Sums {
-		if strings.HasPrefix(name, brand.ReleaseBinaryPrefix) {
-			names = append(names, name)
-		}
+		names = append(names, name)
 	}
 	slices.Sort(names)
 	return names
@@ -189,12 +197,8 @@ func (release Release) BinaryNames() []string {
 // readBinaries lit chaque binaire listé et vérifie sa somme ; tous sont
 // attendus dans le dossier.
 func readBinaries(open Opener, signed Release) (map[string][]byte, error) {
-	names := signed.BinaryNames()
-	if len(names) == 0 {
-		return nil, ErrNothingToImport
-	}
-	binaries := make(map[string][]byte, len(names))
-	for _, name := range names {
+	binaries := make(map[string][]byte, len(signed.Sums))
+	for _, name := range signed.BinaryNames() {
 		file, err := open(name)
 		if err != nil {
 			return nil, fmt.Errorf("open %s: %w", name, err)
