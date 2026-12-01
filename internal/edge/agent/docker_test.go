@@ -72,6 +72,19 @@ func (f *fakeCompose) Up(_ context.Context, dir, project string) ([]agentwire.Ou
 	return f.lines, f.upErr
 }
 
+func (f *fakeCompose) Stop(context.Context, string, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+func (f *fakeCompose) Start(context.Context, string, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+func (f *fakeCompose) Down(context.Context, string, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+func (f *fakeCompose) EraseAsRoot(context.Context, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+
 // dockerBench : des outils sans Docker, sur une racine temporaire qui
 // n'existe pas encore.
 type dockerBench struct {

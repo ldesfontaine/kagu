@@ -1,9 +1,9 @@
 // Ce que la fenêtre de confirmation d'un geste fait confirmer (brique B-4) :
 // un clic (un niveau 2 qui se rattrape), le plan de ce qui part avec, la
 // saisie du nom, la redemande du mot de passe (niveau 4), la demande d'un
-// jeton. « click », « reauth » et « request » sont branchés ; les autres
-// arrivent avec leurs fiches (D1, E3, G2), dans ce même type et la même
-// fenêtre.
+// jeton. « click », « typeName », « reauth » et « request » sont branchés ;
+// les autres arrivent avec leurs fiches (E3, G2), dans ce même type et la
+// même fenêtre.
 export type Confirm =
   | { mode: "click" }
   | { mode: "plan" }
@@ -38,4 +38,10 @@ export async function reauthThenPerform(
     await sendReauth(answer.password, confirm.code ? answer.code : "");
   }
   await perform();
+}
+
+// typedNameMatches : le nom tapé est celui de l'objet, à l'identique (ni
+// casse, ni espace pardonnés). Le geste qui ne se défait pas attend ce nom.
+export function typedNameMatches(name: string, typed: string): boolean {
+  return typed === name;
 }

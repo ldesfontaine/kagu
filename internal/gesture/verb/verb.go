@@ -84,6 +84,9 @@ const (
 	CreateProject = "project.create"
 	UpdateProject = "project.update"
 	DeleteProject = "project.delete"
+	// Arrêter et relancer un service déployé, inverses l'un de l'autre.
+	StopService  = "service.stop"
+	StartService = "service.start"
 )
 
 // DeclareService crée et modifie la déclaration d'un service, sans la

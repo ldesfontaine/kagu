@@ -43,9 +43,12 @@ type deployPlanJSON struct {
 	// geste tient son verrou : la fiche grise « Redéployer » d'après lui. Vide
 	// quand rien ne dit l'état.
 	State string `json:"state"`
-	// Le dernier ordre de déploiement du service, null s'il n'y en a pas ou
-	// plus.
+	// Le dernier ordre du service (déployer, redéployer, ou un geste), null
+	// s'il n'y en a pas ou plus : une purge en échec y dit sa raison.
 	LastRun *actionRunJSON `json:"last_run"`
+	// Les gestes que la vie du service permet : stop, start, remove, purge
+	// (deploy.Plan.Gestures). L'écran montre leurs boutons d'après elle.
+	Gestures []deploy.Gesture `json:"gestures"`
 	// Vrai quand l'agent sait revenir seul à la version d'avant ; faux, la
 	// montée de version est refusée (deploy.rollback_unavailable).
 	RollbackCapable bool `json:"rollback_capable"`
@@ -83,6 +86,7 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 		RightReason: plan.RightReason, Compose: plan.Compose, DataDirs: orEmpty(plan.DataDirs), SharedWith: orEmpty(plan.SharedWith),
 	}
 	out.RollbackCapable = plan.CanRollBack
+	out.Gestures = orEmpty(plan.Gestures)
 	if plan.LastRun != nil {
 		converted := actionRunToJSON(*plan.LastRun)
 		out.LastRun = &converted
@@ -96,13 +100,17 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 	return out
 }
 
-// Ce que le serveur attend du composant deploy : le plan d'un déploiement et
-// les deux ordres qui l'exécutent.
+// Ce que le serveur attend du composant deploy : le plan d'un déploiement,
+// les ordres qui l'exécutent, et les gestes sur un service déployé.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
 	Deploy(ctx context.Context, serviceID string, env *string) (action.Run, error)
 	Redeploy(ctx context.Context, serviceID string, env *string) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
+	Stop(ctx context.Context, serviceID string) (action.Run, error)
+	Start(ctx context.Context, serviceID string) (action.Run, error)
+	Remove(ctx context.Context, serviceID string) (action.Run, error)
+	Purge(ctx context.Context, serviceID string) (action.Run, error)
 }
 
 // getDeployPlan montre ce que le prochain déploiement ferait, sans rien
@@ -158,6 +166,33 @@ func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send fun
 		return
 	}
 	run, err := send(r.Context(), r.PathValue("id"), request.Env)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+}
+
+// stopService, startService, removeService et purgeService envoient le geste
+// sur le dossier du service (R-VIE-6). La réponse est l'ordre ; la vie, et
+// pour une purge la déclaration, suivent le rapport de l'agent.
+func (s *Server) stopService(w http.ResponseWriter, r *http.Request) {
+	s.sendServiceGesture(w, r, s.deploy.Stop)
+}
+
+func (s *Server) startService(w http.ResponseWriter, r *http.Request) {
+	s.sendServiceGesture(w, r, s.deploy.Start)
+}
+
+func (s *Server) removeService(w http.ResponseWriter, r *http.Request) {
+	s.sendServiceGesture(w, r, s.deploy.Remove)
+}
+
+func (s *Server) purgeService(w http.ResponseWriter, r *http.Request) {
+	s.sendServiceGesture(w, r, s.deploy.Purge)
+}
+
+func (s *Server) sendServiceGesture(w http.ResponseWriter, r *http.Request, send func(context.Context, string) (action.Run, error)) {
+	run, err := send(r.Context(), r.PathValue("id"))
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

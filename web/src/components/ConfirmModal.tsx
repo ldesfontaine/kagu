@@ -21,6 +21,7 @@ export function ConfirmDialog({
   onClose,
   stays = false,
   busy = false,
+  disabled = false,
   dirty = false,
   children,
 }: {
@@ -31,6 +32,9 @@ export function ConfirmDialog({
   onClose: () => void;
   stays?: boolean;
   busy?: boolean;
+  // Le bouton reste fermé tant que la fenêtre n'a pas ce qu'elle demande
+  // (le nom tapé d'un geste qui ne se défait pas).
+  disabled?: boolean;
   dirty?: boolean;
   children?: ReactNode;
 }) {
@@ -48,7 +52,7 @@ export function ConfirmDialog({
       actions={
         <>
           <ModalCancel />
-          <Button variant="danger" onClick={confirm} disabled={busy}>
+          <Button variant="danger" onClick={confirm} disabled={busy || disabled}>
             {confirmLabel}
           </Button>
         </>

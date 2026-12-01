@@ -268,6 +268,33 @@ func scanServiceLink(row scanner) (serviceLink, error) {
 // visent le retiennent : le plan est relu et la suppression faite dans la
 // même transaction, pour qu'un lien posé entre les deux ne passe pas. La clé
 // étrangère en restrict reste le filet.
+// PurgeDeclaredService efface un service retiré dans une transaction : ses
+// membres de page de statut, puis le lien de ses sondes (RESTRICT), puis la
+// déclaration, qui emporte le reste (CASCADE). directory.ErrNotFound pour un
+// service absent ou qui n'est plus retiré.
+func (db *DB) PurgeDeclaredService(ctx context.Context, id string) error {
+	return db.inTx(ctx, "purge declared service", func(tx *sql.Tx) error {
+		var found int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM declared_services WHERE id = ? AND life = ?`,
+			id, string(directory.LifeRemoved)).Scan(&found); err != nil {
+			return fmt.Errorf("find removed service: %w", err)
+		}
+		if found == 0 {
+			return directory.ErrNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM status_component_members WHERE service_id = ?`, id); err != nil {
+			return fmt.Errorf("remove status page members: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE probes SET service_id = NULL WHERE service_id = ?`, id); err != nil {
+			return fmt.Errorf("detach probes: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("delete declared service: %w", err)
+		}
+		return nil
+	})
+}
+
 func (db *DB) DeleteDeclaredService(ctx context.Context, id string) error {
 	return db.inTx(ctx, "delete declared service", func(tx *sql.Tx) error {
 		var found int

@@ -229,6 +229,12 @@ func (s Service) HasFolder() bool {
 	return s.Mode == ModeManaged || s.Mode == ModeFree
 }
 
+// IsRemoved : un service géré ou libre dont les conteneurs sont retirés,
+// son dossier gardé ; de là, il se redéploie ou se purge (R-D1-8).
+func (s Service) IsRemoved() bool {
+	return s.HasFolder() && s.Life == LifeRemoved
+}
+
 // Unit est une pièce du service : un conteneur ou un binaire. Pour un
 // service Compose, son nom est celui du service dans le projet.
 type Unit struct {

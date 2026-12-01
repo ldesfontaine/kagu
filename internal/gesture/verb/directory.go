@@ -1,6 +1,10 @@
 package verb
 
-import "github.com/ldesfontaine/kagu/internal/kit/audit"
+import (
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
 
 // La déclaration d'un service, créée ou remplacée entière, sans être
 // déployée. Elle est bornée (R-A4-13) : un jeton n'y change au niveau 1 que
@@ -58,5 +62,33 @@ func init() {
 		Body: []string{}, Target: TargetProject,
 		Label: "api_token.verb_project_delete", Summary: "api_token.verb_project_delete_text",
 		Level: 2, Token: true, Audit: audit.ProjectDelete,
+	})
+}
+
+// Les gestes sur un service déployé (R-VIE-6). Arrêter et relancer se
+// défont l'un l'autre ; retirer garde les données mais pas les conteneurs :
+// un jeton dépose une demande. Purger efface le dossier du service puis sa
+// déclaration (R-D1-8) : niveau 3, interface seulement.
+func init() {
+	Default.MustRegister(Verb{
+		ID: StopService, Route: "POST /api/directory/services/{id}/actions/stop", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_stop", Summary: "api_token.verb_service_stop_text", Reverse: StartService,
+		Level: 1, Token: true, Order: agentwire.KindDockerStop, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
+	Default.MustRegister(Verb{
+		ID: StartService, Route: "POST /api/directory/services/{id}/actions/start", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_start", Summary: "api_token.verb_service_start_text", Reverse: StopService,
+		Level: 1, Token: true, Order: agentwire.KindDockerStart, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
+	Default.MustRegister(Verb{
+		ID: "service.remove", Route: "POST /api/directory/services/{id}/actions/remove", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_remove", Summary: "api_token.verb_service_remove_text",
+		Level: 2, Token: true, Order: agentwire.KindDockerRemove, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
+	Default.MustRegister(Verb{
+		ID: "service.purge", Route: "POST /api/directory/services/{id}/actions/purge", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_purge", Summary: "api_token.verb_service_purge_text",
+		Level: 3, Reason: "api_token.verb_service_purge_reason",
+		Order: agentwire.KindDockerPurge, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ServicePurge,
 	})
 }
