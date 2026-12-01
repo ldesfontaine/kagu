@@ -240,7 +240,8 @@ func scanString(row scanner) (string, error) {
 
 // PurgeRuns retire les runs demandés avant before, leur sortie avec eux, et
 // leurs étapes : gesture_steps n'a pas de clé étrangère, la purge les efface
-// elle-même, dans la même transaction.
+// elle-même, dans la même transaction. Un enchaînement (chain:) part entier
+// quand sa dernière étape est d'avant before, jamais une partie de lui.
 func (db *DB) PurgeRuns(ctx context.Context, before time.Time) error {
 	return db.inTx(ctx, "purge runs", func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
@@ -248,6 +249,14 @@ func (db *DB) PurgeRuns(ctx context.Context, before time.Time) error {
 			runSubjectPrefix, before.Unix())
 		if err != nil {
 			return fmt.Errorf("purge run steps: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `
+			DELETE FROM gesture_steps WHERE subject IN (
+				SELECT subject FROM gesture_steps WHERE substr(subject, 1, ?) = ?
+				GROUP BY subject HAVING MAX(at) < ?)`,
+			len(chainSubjectPrefix), chainSubjectPrefix, before.Unix())
+		if err != nil {
+			return fmt.Errorf("purge chain steps: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM action_runs WHERE requested_at < ?`, before.Unix()); err != nil {
 			return fmt.Errorf("purge runs: %w", err)
