@@ -10,6 +10,13 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
+// Valeurs semées que seule une fuite peut ramener : assez longues et nommées
+// pour ne jamais se trouver dans une empreinte hexadécimale ou base64.
+const (
+	seededContentBlock = "SEEDED-content-block-5c1d"
+	seededFileOwner    = "SEEDED-file-owner-7b3a"
+)
+
 const browseSnapshot = "3333333333333333333333333333333333333333333333333333333333333333"
 
 // fakeBrowseBinary écrit un faux restic qui répond à snapshots et ls, note ce
@@ -34,7 +41,7 @@ ls)
   [ "$mode" = fails ] && exit 1
   echo '{"struct_type":"snapshot","id":"x","hostname":"docker1"}'
   echo '{"struct_type":"node","name":"srv","type":"dir","path":"/srv","size":0,"mtime":"2026-10-01T00:00:00Z","uid":0}'
-  echo '{"struct_type":"node","name":"app.ini","type":"file","path":"/srv/app.ini","size":3400,"mtime":"2026-10-02T10:00:00Z","content":["abc"],"user":"git"}'
+  echo '{"struct_type":"node","name":"app.ini","type":"file","path":"/srv/app.ini","size":3400,"mtime":"2026-10-02T10:00:00Z","content":["` + seededContentBlock + `"],"user":"` + seededFileOwner + `"}'
   echo '{"struct_type":"node","name":"data","type":"dir","path":"/srv/data","size":0,"mtime":"2026-10-03T00:00:00Z"}'
   echo '{"struct_type":"node","name":"deep.txt","type":"file","path":"/srv/data/deep.txt","size":1}'
   echo '{"struct_type":"node","name":"lien","type":"symlink","path":"/srv/lien","size":0,"linktarget":"/etc/shadow"}'
@@ -114,7 +121,7 @@ func TestResticBrowse_SnapshotsAndFolderLeaveOnlyTheAllowedFields(t *testing.T) 
 		}
 	}
 	// « srv » est un nom légitime ; ce qui ne doit jamais sortir est le reste.
-	for _, leaked := range []string{seededRepoPassword, "docker1", "secret-tag", "/etc/shadow", "git", "abc"} {
+	for _, leaked := range []string{seededRepoPassword, "docker1", "secret-tag", "/etc/shadow", seededContentBlock, seededFileOwner} {
 		if strings.Contains(everything, leaked) {
 			t.Fatalf("%q reached the result or the journal:\n%s", leaked, everything)
 		}
