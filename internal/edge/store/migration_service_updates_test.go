@@ -64,22 +64,12 @@ func TestMigration039_KeepsExistingChannelsAndAgents(t *testing.T) {
 	}
 }
 
-func TestServiceUpdates_AreKeptSettledOnceAndFoundByMachineAndService(t *testing.T) {
+func TestServiceUpdates_AreKeptSettledOnceAndFoundByService(t *testing.T) {
 	ctx := context.Background()
 	db := openWithService(t)
 	now := time.Unix(1_800_000_000, 0)
 	if err := db.InsertServiceUpdate(ctx, pendingUpdate("run1", now)); err != nil {
 		t.Fatal(err)
-	}
-
-	if _, found, err := db.FindPendingServiceUpdate(ctx, updateMachineID, now.Add(-time.Hour)); err != nil || !found {
-		t.Fatalf("pending on the machine: %v %v", found, err)
-	}
-	if _, found, _ := db.FindPendingServiceUpdate(ctx, updateMachineID, now.Add(time.Minute)); found {
-		t.Error("a pending update older than the window still blocks the machine")
-	}
-	if _, found, _ := db.FindPendingServiceUpdate(ctx, "m2", now.Add(-time.Hour)); found {
-		t.Error("another machine is blocked")
 	}
 
 	settled, found, err := db.SettleServiceUpdate(ctx, "run1", deploy.UpdateRolledBack, "rolled_back_version", now.Add(time.Minute))
@@ -93,10 +83,6 @@ func TestServiceUpdates_AreKeptSettledOnceAndFoundByMachineAndService(t *testing
 	if _, unknown, _ := db.SettleServiceUpdate(ctx, "run404", deploy.UpdateConfirmed, "", now); unknown {
 		t.Error("an unknown run settled")
 	}
-	if _, found, _ := db.FindPendingServiceUpdate(ctx, updateMachineID, now.Add(-time.Hour)); found {
-		t.Error("a settled update still blocks the machine")
-	}
-
 	if err := db.InsertServiceUpdate(ctx, pendingUpdate("run2", now.Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}

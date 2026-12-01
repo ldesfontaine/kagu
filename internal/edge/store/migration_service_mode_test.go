@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // migrateBeforeServiceMode joue les migrations d'avant la 062, pose un
@@ -214,6 +217,46 @@ func TestDeclaredServicesFolder_RefusesASecondServiceOnTheSameFolder(t *testing.
 	}
 	// Le même dossier sur une autre machine est libre.
 	exec(t, db, `UPDATE declared_services SET mode = 'managed', folder = 'twin', environment_id = 'env_blog' WHERE id = 'svc_side'`)
+}
+
+// R-D1-7, ARB-40 : le dossier d'un projet n'est jamais celui d'un service.
+// svc_wiki, déployé avant la 062, garde le dossier « wiki » sur vps-1 : un
+// service du projet « wiki » n'y est pas pris en main (rien d'écrit, dossier
+// non figé) ; sur vps-2, le même nom est libre, et deux services d'un même
+// projet y partagent son dossier.
+func TestR_D1_7_AProjectFolderIsNeverAServiceFolder(t *testing.T) {
+	db := migrateBeforeServiceMode(t, time.Now())
+	ctx := context.Background()
+	if got := modeOf(t, db, "svc_wiki"); got != "managed/running/wiki" {
+		t.Fatalf("svc_wiki is %q", got)
+	}
+	// Le projet « wiki » est celui où la 062 a rangé svc_wiki.
+	environment := text(t, db, `SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.name = 'wiki'`)
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, title, nature, origin, compose_project, declared_by, environment_id, created_at, updated_at) VALUES
+		('svc_wordpress', 'm1', 'wordpress', '', 'application', 'compose', 'wordpress', 'operator', ?, 1, 1),
+		('svc_mate', 'm2', 'mate', '', 'application', 'compose', 'mate', 'operator', ?, 1, 1)`, environment, environment)
+	exec(t, db, `UPDATE declared_services SET environment_id = ? WHERE id = 'svc_draft'`, environment)
+
+	err := db.ManageDeclaredService(ctx, "svc_wordpress", "wiki/wordpress-production", "wiki_wordpress-production", time.Now())
+	if key, _ := refusal.KeyOf(err); !errors.Is(err, directory.ErrProjectFolderTaken) || key != "directory.project_folder_taken" || !refusal.IsConflict(err) {
+		t.Fatalf("a project in the folder of a service: %v (key %q)", err, key)
+	}
+	if got := modeOf(t, db, "svc_wordpress"); got != "observed/declared/" {
+		t.Fatalf("the refused service was written: %q", got)
+	}
+	if got := text(t, db, `SELECT compose_project FROM declared_services WHERE id = 'svc_wordpress'`); got != "wordpress" {
+		t.Fatalf("the refused service changed its compose project: %q", got)
+	}
+
+	for _, id := range []string{"svc_draft", "svc_mate"} {
+		folder := "wiki/" + strings.TrimPrefix(id, "svc_") + "-production"
+		if err := db.ManageDeclaredService(ctx, id, folder, agentwire.ComposeProjectOf(folder), time.Now()); err != nil {
+			t.Fatalf("%s on another machine: %v", id, err)
+		}
+		if got := modeOf(t, db, id); got != "managed/declared/"+folder {
+			t.Fatalf("%s is %q", id, got)
+		}
+	}
 }
 
 // La déclaration refuse un projet Compose déjà pris par un service géré de

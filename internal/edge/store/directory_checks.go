@@ -9,6 +9,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // checkServiceWrite lit tout ce qui peut refuser l'écriture, du plus
@@ -152,6 +153,29 @@ func checkComposeProjectFree(ctx context.Context, tx *sql.Tx, serviceID, machine
 	return nil
 }
 
+// checkProjectFolderFree : le dossier d'un projet n'est jamais celui d'un
+// service (R-D1-7, ARB-40). Un service d'avant la règle garde son dossier à
+// un étage ; un projet du même nom y écrirait ses services, et la sauvegarde
+// de l'autre les emporterait.
+func checkProjectFolderFree(ctx context.Context, tx *sql.Tx, machineID, folder string) error {
+	projectFolder, nested := agentwire.ProjectFolderOf(folder)
+	if !nested {
+		return nil
+	}
+	var others int
+	err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM declared_services
+		WHERE machine_id = ? AND folder = ? AND `+managedCondition,
+		machineID, projectFolder).Scan(&others)
+	if err != nil {
+		return fmt.Errorf("check project folder: %w", err)
+	}
+	if others > 0 {
+		return directory.ErrProjectFolderTaken
+	}
+	return nil
+}
+
 // Une requête par colonne, entière : le nom de la colonne ne se colle pas
 // à une requête.
 var matchKeyQueries = map[string]string{
@@ -270,7 +294,8 @@ func checkEnvironmentExists(ctx context.Context, tx *sql.Tx, service directory.S
 // « managed », « declared » (R-D1-1, R-OBJ-7) : son projet Compose devient
 // celui qui se déduit du dossier. Le service est déjà rangé (R-D1-9) : un
 // service non rangé est refusé ; un service déjà géré ou libre garde son
-// dossier, rien n'est écrit. L'index declared_services_folder refuse un dossier déjà pris.
+// dossier, rien n'est écrit. L'index declared_services_folder refuse un dossier déjà pris ;
+// checkProjectFolderFree, un projet dont le dossier est celui d'un service.
 func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error {
 	return db.inTx(ctx, "manage declared service", func(tx *sql.Tx) error {
 		var machineID string
@@ -291,6 +316,9 @@ func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProj
 			return directory.ErrManagedUnplaced
 		}
 		if err := checkComposeProjectFree(ctx, tx, id, machineID, composeProject); err != nil {
+			return err
+		}
+		if err := checkProjectFolderFree(ctx, tx, machineID, folder); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `

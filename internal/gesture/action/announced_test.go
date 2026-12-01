@@ -31,6 +31,13 @@ func TestR_B2_8_AnOrderOfAKindNotAnnouncedIsRefusedBeforeSending(t *testing.T) {
 			announced: "docker.deploy@1",
 			refused:   []agentwire.Kind{agentwire.KindAgentPing},
 		},
+		// ARB-40 : docker.update s'est élargi comme docker.deploy ; un agent
+		// qui l'annonce au numéro d'avant ne le reçoit pas.
+		"docker.update before its folder": {
+			announced: "agent.ping@1,docker.deploy@2,docker.update@1,sealed_secret@1",
+			refused:   []agentwire.Kind{agentwire.KindDockerUpdate},
+			sent:      []agentwire.Kind{agentwire.KindAgentPing},
+		},
 		"nothing announced": {
 			refused: agentwire.OrderKinds(),
 		},

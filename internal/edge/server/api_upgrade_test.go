@@ -244,12 +244,49 @@ func TestUpgrade_AHostileTagIsNeverOfferedNorWritten(t *testing.T) {
 	}
 }
 
-// failingSender : l'ordre ne part pas (la machine tombe entre l'écriture et
-// l'envoi).
-type failingSender struct{}
+// failingSender : l'ordre ne part pas. afterLock : la machine tombe après
+// l'écriture du run, verrou pris (Locked appelé, livraison manquée) ; sinon
+// avant : rien n'est écrit.
+type failingSender struct {
+	afterLock bool
+}
 
-func (failingSender) SendForService(context.Context, action.ServiceOrder) (action.Run, error) {
+func (f failingSender) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {
+	if f.afterLock && order.Locked != nil {
+		order.Locked(ctx, action.Run{
+			ID: "run_failing", Kind: order.Kind, MachineID: order.MachineID, ServiceID: order.ServiceID, State: action.StateQueued,
+		})
+	}
 	return action.Run{}, action.ErrMachineOffline
+}
+
+// unitGap rend l'état de l'unité dans l'écart de l'annuaire, et la raison
+// de son seul conteneur ; vide si l'unité n'y est pas.
+func unitGap(t *testing.T, server *testServer, unitID string) (state, reason string) {
+	t.Helper()
+	var gaps struct {
+		Services []struct {
+			Units []struct {
+				UnitID     string `json:"unit_id"`
+				State      string `json:"state"`
+				Containers []struct {
+					Reason string `json:"reason"`
+				} `json:"containers"`
+			} `json:"units"`
+		} `json:"services"`
+	}
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/gaps", nil), &gaps)
+	for _, service := range gaps.Services {
+		for _, unit := range service.Units {
+			if unit.UnitID == unitID {
+				if len(unit.Containers) == 1 {
+					reason = unit.Containers[0].Reason
+				}
+				return unit.State, reason
+			}
+		}
+	}
+	return "", ""
 }
 
 // L'envoi échoue après l'écriture : la version déclarée reste la nouvelle,
@@ -259,7 +296,7 @@ func (failingSender) SendForService(context.Context, action.ServiceOrder) (actio
 func TestUpgrade_AFailedSendLeavesADivergedUnitToRedeploy(t *testing.T) {
 	server := newTestServer(t)
 	serviceID, unitID, _ := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
-	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, failingSender{}, slog.New(slog.DiscardHandler))
+	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, failingSender{afterLock: true}, slog.New(slog.DiscardHandler))
 
 	if _, err := broken.Upgrade(context.Background(), unitID, "16.5"); !errors.Is(err, action.ErrMachineOffline) {
 		t.Fatalf("upgrade: %v", err)
@@ -267,32 +304,8 @@ func TestUpgrade_AFailedSendLeavesADivergedUnitToRedeploy(t *testing.T) {
 	if got := server.versionOf(t, unitID); got != "16.5" {
 		t.Fatalf("declared version %q", got)
 	}
-
-	var gaps struct {
-		Services []struct {
-			ServiceID string `json:"service_id"`
-			Units     []struct {
-				UnitID     string `json:"unit_id"`
-				State      string `json:"state"`
-				Containers []struct {
-					Verdict string `json:"verdict"`
-					Reason  string `json:"reason"`
-				} `json:"containers"`
-			} `json:"units"`
-		} `json:"services"`
-	}
-	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/gaps", nil), &gaps)
-	diverged := false
-	for _, service := range gaps.Services {
-		for _, unit := range service.Units {
-			if unit.UnitID == unitID {
-				diverged = unit.State == string(directory.GapDiverged) && len(unit.Containers) == 1 &&
-					unit.Containers[0].Reason == string(directory.ReasonTagDiffers)
-			}
-		}
-	}
-	if !diverged {
-		t.Fatalf("the unit must read diverged (tag differs): %+v", gaps)
+	if state, reason := unitGap(t, server, unitID); state != string(directory.GapDiverged) || reason != string(directory.ReasonTagDiffers) {
+		t.Fatalf("the unit must read diverged (tag differs): %q %q", state, reason)
 	}
 
 	var plan deployPlanJSON
@@ -305,5 +318,27 @@ func TestUpgrade_AFailedSendLeavesADivergedUnitToRedeploy(t *testing.T) {
 	}
 	if server.updateOrders(t) != 1 {
 		t.Fatalf("the redeployment must leave")
+	}
+}
+
+// L'envoi refusé avant l'écriture du run (la machine tombe entre le plan et
+// le verrou) : le verrou n'est pas pris, la version n'est pas écrite, aucun
+// écart, aucun ordre.
+func TestUpgrade_ARefusalBeforeTheRunLeavesTheVersion(t *testing.T) {
+	server := newTestServer(t)
+	_, unitID, _ := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
+	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, failingSender{}, slog.New(slog.DiscardHandler))
+
+	if _, err := broken.Upgrade(context.Background(), unitID, "16.5"); !errors.Is(err, action.ErrMachineOffline) {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if got := server.versionOf(t, unitID); got != "16.4" {
+		t.Fatalf("declared version %q", got)
+	}
+	if state, _ := unitGap(t, server, unitID); state == string(directory.GapDiverged) {
+		t.Fatal("the unit reads diverged: the version was written")
+	}
+	if server.updateOrders(t) != 0 {
+		t.Fatal("an order left")
 	}
 }

@@ -150,7 +150,11 @@ var (
 	ErrComposeProjectTaken = refusal.Conflict("directory.compose_project_taken", "compose project already used by a service whose folder is on this machine")
 	// R-OBJ-7 : deux services gérés ou libres n'ont pas le même dossier sur
 	// une machine ; l'index declared_services_folder le tient.
-	ErrFolderTaken            = refusal.Conflict("directory.folder_taken", "another service already has this folder on this machine")
+	ErrFolderTaken = refusal.Conflict("directory.folder_taken", "another service already has this folder on this machine")
+	// R-D1-7, ARB-40 : le dossier d'un projet n'est jamais celui d'un
+	// service ; un service d'avant la règle au dossier à un étage du nom du
+	// projet ferme ce projet sur sa machine. Le remède : renommer le projet.
+	ErrProjectFolderTaken     = refusal.Conflict("directory.project_folder_taken", "a service deployed before folders per project already has the folder of this project on this machine")
 	ErrMatchKeyTaken          = refusal.Conflict("directory.match_key_taken", "container name or systemd unit already declared on this machine")
 	ErrUnitInvalid            = refusal.Invalid("directory.unit_invalid", "unit does not belong to this service")
 	ErrEnvironmentInvalid     = refusal.Invalid("directory.environment_invalid", "environment must exist")
