@@ -29,6 +29,9 @@ var (
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	ErrNotDeployed     = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
+	// Un autre geste tient le service (R-D1-6) : l'index de la base le dit à
+	// l'écriture du run, rien n'est envoyé.
+	ErrServiceBusy = refusal.Conflict("deploy.service_busy", "a gesture is in progress on this service")
 
 	// Passer à une version : la demande n'est pas celle que l'agent propose,
 	// ou l'unité garde une empreinte qui appartient à l'ancien tag.

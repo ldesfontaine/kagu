@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -17,7 +18,8 @@ var _ action.Store = (*DB)(nil)
 
 // InsertRun prend le rang suivant de l'agent et écrit le run, dans la même
 // transaction : deux ordres simultanés n'ont jamais le même rang, et un
-// agent révoqué entre-temps n'en reçoit aucun.
+// agent révoqué entre-temps n'en reçoit aucun. Un service qui a déjà un run
+// ouvert n'en reçoit pas un second (R-D1-6) : le refus annule aussi le rang.
 func (db *DB) InsertRun(ctx context.Context, run action.Run) (action.Run, error) {
 	err := db.inTx(ctx, "insert run", func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `
@@ -38,6 +40,11 @@ func (db *DB) InsertRun(ctx context.Context, run action.Run) (action.Run, error)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			run.ID, string(run.Kind), paramsText(run.Params), run.MachineID, run.MachineName, run.AgentID,
 			nullableString(run.ServiceID), string(run.State), run.NotAfter.Unix(), run.Seq, run.RequestedBy, run.RequestedByLabel, run.RequestedAt.Unix())
+		// Seul action_runs_service_busy peut sauter ici : l'id est tiré au
+		// hasard, le rang vient d'être pris sous le verrou d'écriture.
+		if isUniqueViolation(err) {
+			return deploy.ErrServiceBusy
+		}
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}

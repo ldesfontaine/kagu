@@ -47,13 +47,6 @@ func (db *DB) SettleServiceUpdate(ctx context.Context, runID string, state deplo
 	return update, true, nil
 }
 
-func (db *DB) FindPendingServiceUpdate(ctx context.Context, machineID string, since time.Time) (deploy.ServiceUpdate, bool, error) {
-	update, err := scanServiceUpdate(db.sql.QueryRowContext(ctx,
-		`SELECT `+serviceUpdateColumns+` FROM service_updates WHERE machine_id = ? AND state = 'pending' AND requested_at >= ? LIMIT 1`,
-		machineID, since.Unix()))
-	return foundOrNone(update, err)
-}
-
 func (db *DB) LatestServiceUpdate(ctx context.Context, serviceID string) (deploy.ServiceUpdate, bool, error) {
 	update, err := scanServiceUpdate(db.sql.QueryRowContext(ctx,
 		`SELECT `+serviceUpdateColumns+` FROM service_updates WHERE service_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1`,

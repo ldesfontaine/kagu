@@ -3907,7 +3907,7 @@ not_deployed = "Le service n'a encore jamais été déployé : déployez-le d'ab
 version_not_offered = "Cette version n'est plus celle que l'agent propose pour ce conteneur : relisez la fiche."
 unit_pinned_digest = "Le conteneur épingle une empreinte propre à son tag actuel : retirez-la du service avant de changer de version."
 rollback_unavailable = "L'agent de cette machine ne sait pas revenir seul à la version précédente d'un service : mettez-le à jour avant de changer de version."
-update_in_progress = "Une autre montée de version est encore jugée sur cette machine : attendez sa fin."
+service_busy = "Un geste est en cours sur ce service : attendez sa fin."
 
 [ssh]
 machine_title = "Clés SSH autorisées"

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,19 +22,28 @@ import (
 const binaryUnitID = "unt_00000000000000a3"
 
 // world tient l'annuaire et le journal des appels : l'ordre des écritures et
-// de l'envoi se lit dans calls.
+// de l'envoi se lit dans calls. Il tient le verrou du service comme la base :
+// busy le dit déjà pris ; locking le fait prendre par le premier ordre, pour
+// une course. sendErr échoue après le verrou pris, comme une livraison.
 type world struct {
-	service  directory.Service
-	offered  string
-	calls    []string
-	setErr   error
-	sendErr  error
-	sentJSON []json.RawMessage
+	mutex   sync.Mutex
+	service directory.Service
+	offered string
+	// La version offerte par unité, quand elle diffère d'une unité à l'autre.
+	offeredByUnit map[string]string
+	calls         []string
+	setErr        error
+	busy          bool
+	locking       bool
+	sendErr       error
+	sentJSON      []json.RawMessage
 	// Les montées de version gardées, par run.
 	updates map[string]deploy.ServiceUpdate
 }
 
 func (w *world) InsertServiceUpdate(_ context.Context, update deploy.ServiceUpdate) error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
 	if w.updates == nil {
 		w.updates = map[string]deploy.ServiceUpdate{}
 	}
@@ -51,16 +61,9 @@ func (w *world) SettleServiceUpdate(_ context.Context, runID string, state deplo
 	return update, true, nil
 }
 
-func (w *world) FindPendingServiceUpdate(_ context.Context, machineID string, _ time.Time) (deploy.ServiceUpdate, bool, error) {
-	for _, update := range w.updates {
-		if update.MachineID == machineID && update.State == deploy.UpdatePending {
-			return update, true, nil
-		}
-	}
-	return deploy.ServiceUpdate{}, false, nil
-}
-
 func (w *world) LatestServiceUpdate(_ context.Context, serviceID string) (deploy.ServiceUpdate, bool, error) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
 	for _, update := range w.updates {
 		if update.ServiceID == serviceID {
 			return update, true, nil
@@ -69,23 +72,39 @@ func (w *world) LatestServiceUpdate(_ context.Context, serviceID string) (deploy
 	return deploy.ServiceUpdate{}, false, nil
 }
 
+// current rend une copie de l'annuaire : une montée qui écrit ne change pas
+// ce qu'une autre a déjà lu.
+func (w *world) current() directory.Service {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	service := w.service
+	service.Units = slices.Clone(w.service.Units)
+	return service
+}
+
 func (w *world) GetDeclaredService(context.Context, string) (directory.Service, error) {
-	return w.service, nil
+	return w.current(), nil
 }
 
 func (w *world) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {
-	return []directory.Service{w.service}, nil
+	return []directory.Service{w.current()}, nil
 }
 
 func (w *world) GetUnit(_ context.Context, id string) (directory.Unit, error) {
-	return fakeServices{service: w.service}.GetUnit(context.Background(), id)
+	return fakeServices{service: w.current()}.GetUnit(context.Background(), id)
 }
 
 func (w *world) OfferedVersion(_ context.Context, unitID string) (string, bool, error) {
-	return w.offered, w.offered != "", nil
+	offered := w.offered
+	if version, found := w.offeredByUnit[unitID]; found {
+		offered = version
+	}
+	return offered, offered != "", nil
 }
 
 func (w *world) SetUnitVersion(_ context.Context, unitID, version string) error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
 	if w.setErr != nil {
 		return w.setErr
 	}
@@ -105,7 +124,16 @@ func (w *world) ManageService(context.Context, string, directory.ManageTrigger) 
 	return w.service, nil
 }
 
-func (w *world) SendForService(_ context.Context, order action.ServiceOrder) (action.Run, error) {
+func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {
+	run := action.Run{ID: "run1", Kind: order.Kind, ServiceID: order.ServiceID, MachineID: order.MachineID}
+	if err := w.takeLock(); err != nil {
+		return action.Run{}, err
+	}
+	if order.Locked != nil {
+		order.Locked(ctx, run)
+	}
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
 	if w.sendErr != nil {
 		return action.Run{}, w.sendErr
 	}
@@ -114,7 +142,18 @@ func (w *world) SendForService(_ context.Context, order action.ServiceOrder) (ac
 	if order.Secret != nil {
 		w.calls = append(w.calls, "secret")
 	}
-	return action.Run{ID: "run1", Kind: order.Kind, ServiceID: order.ServiceID, MachineID: order.MachineID}, nil
+	return run, nil
+}
+
+// takeLock fait ce que l'index fait à l'écriture du run.
+func (w *world) takeLock() error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	if w.busy {
+		return deploy.ErrServiceBusy
+	}
+	w.busy = w.locking
+	return nil
 }
 
 // upgradeBench : le service est déployé, l'agent a tous ses droits, la machine
@@ -307,14 +346,12 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 			change: func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Agent.ServiceRollbackVersion = 0 },
 		},
 		{
-			name: "another change is being judged on the machine", unit: dbUnitID, version: "16.5", want: deploy.ErrUpdateInProgress,
-			change: func(w *world, _ *fakeMachines, _ *fakeRuns) {
-				w.updates = map[string]deploy.ServiceUpdate{"run0": {RunID: "run0", MachineID: "m1", State: deploy.UpdatePending}}
-			},
-		},
-		{
 			name: "digest pinned", unit: appUnitID, version: "29.0.5", want: deploy.ErrUnitPinnedDigest,
 			change: func(w *world, _ *fakeMachines, _ *fakeRuns) { w.offered = "29.0.5" },
+		},
+		{
+			name: "another gesture holds the service", unit: dbUnitID, version: "16.5", want: deploy.ErrServiceBusy,
+			change: func(w *world, _ *fakeMachines, _ *fakeRuns) { w.busy = true },
 		},
 		{name: "nothing offered", unit: dbUnitID, version: "16.5", want: deploy.ErrVersionNotOffered, change: func(w *world, _ *fakeMachines, _ *fakeRuns) { w.offered = "" }},
 		{name: "another version", unit: dbUnitID, version: "16.6", want: deploy.ErrVersionNotOffered},
@@ -357,8 +394,8 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 			if !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
-			if len(w.calls) != 0 || run.ID != "" || w.service.Units[1].Version != before {
-				t.Fatalf("a refusal wrote or sent: %v %+v %q", w.calls, run, w.service.Units[1].Version)
+			if len(w.calls) != 0 || run.ID != "" || w.service.Units[1].Version != before || len(w.updates) != 0 {
+				t.Fatalf("a refusal wrote or sent: %v %+v %q %+v", w.calls, run, w.service.Units[1].Version, w.updates)
 			}
 		})
 	}
@@ -395,16 +432,88 @@ func TestUpgrade_AFailedSendKeepsTheVersionAndSaysSo(t *testing.T) {
 	}
 }
 
-// Si l'annuaire refuse l'écriture, rien ne part.
-func TestUpgrade_ARefusedWriteSendsNothing(t *testing.T) {
+// L'annuaire qui refuse l'écriture, le verrou pris : l'ordre est déjà écrit,
+// il part quand même ; l'échec se dit au journal.
+func TestUpgrade_AFailedWriteUnderTheLockStillSends(t *testing.T) {
 	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.setErr = directory.ErrUnitNotFound })
 
-	if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); !errors.Is(err, directory.ErrUnitNotFound) {
-		t.Fatalf("got %v", err)
+	run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
+
+	if err != nil || run.ID == "" {
+		t.Fatalf("got %+v %v", run, err)
 	}
-	if len(w.calls) != 0 {
-		t.Fatalf("calls %v", w.calls)
+	if !slices.Equal(w.calls, []string{"send docker.update"}) || w.service.Units[1].Version != "16.4" {
+		t.Fatalf("calls %v, version %q", w.calls, w.service.Units[1].Version)
 	}
+}
+
+// R-D1-6 : deux montées simultanées de deux unités d'un service. Le verrou
+// tranche : une seule a son run, elle seule écrit sa version ; l'autre reçoit
+// deploy.service_busy et l'annuaire garde sa version d'avant.
+func TestR_D1_6_TwoSimultaneousUpgradesWriteOneVersion(t *testing.T) {
+	for round := range 50 {
+		service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) {
+			w.locking = true
+			w.service.Units[0].Digest = ""
+			w.offeredByUnit = map[string]string{appUnitID: "29.0.5", dbUnitID: "16.5"}
+		})
+		units := []string{appUnitID, dbUnitID}
+		versions := map[string]string{appUnitID: "29.0.5", dbUnitID: "16.5"}
+		runs, errs := make([]action.Run, 2), make([]error, 2)
+		var start, done sync.WaitGroup
+		start.Add(1)
+		for index, unitID := range units {
+			done.Add(1)
+			go func() {
+				defer done.Done()
+				start.Wait()
+				runs[index], errs[index] = service.Upgrade(context.Background(), unitID, versions[unitID])
+			}()
+		}
+		start.Done()
+		done.Wait()
+
+		accepted, refused := -1, -1
+		for index, err := range errs {
+			switch {
+			case err == nil:
+				accepted = index
+			case errors.Is(err, deploy.ErrServiceBusy):
+				refused = index
+			default:
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+		if accepted < 0 || refused < 0 || runs[refused].ID != "" {
+			t.Fatalf("round %d: errors %v: want one run and one busy refusal", round, errs)
+		}
+		written, kept := units[accepted], units[refused]
+		final := w.current()
+		for _, unit := range final.Units {
+			switch unit.ID {
+			case written:
+				if unit.Version != versions[written] {
+					t.Fatalf("round %d: the accepted upgrade did not write %s: %q", round, written, unit.Version)
+				}
+			case kept:
+				if before := nextcloud().Units; unit.Version != versionOf(before, kept) {
+					t.Fatalf("round %d: the refused upgrade wrote %s: %q", round, kept, unit.Version)
+				}
+			}
+		}
+		if len(w.updates) != 1 || w.updates["run1"].UnitID != written {
+			t.Fatalf("round %d: kept updates %+v", round, w.updates)
+		}
+	}
+}
+
+func versionOf(units []directory.Unit, unitID string) string {
+	for _, unit := range units {
+		if unit.ID == unitID {
+			return unit.Version
+		}
+	}
+	return ""
 }
 
 // Une montée en attente depuis plus d'une heure (le run a expiré, l'agent n'a

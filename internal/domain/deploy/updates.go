@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -14,7 +13,6 @@ import (
 // Les refus d'une montée de version avec filet.
 var (
 	ErrRollbackUnavailable = refusal.Conflict("deploy.rollback_unavailable", "the agent cannot return to the previous version of a service by itself: update it first")
-	ErrUpdateInProgress    = refusal.Conflict("deploy.update_in_progress", "another version change on this machine is still being judged")
 )
 
 // UpdateState dit ce qu'une montée de version est devenue.
@@ -54,9 +52,6 @@ type UpdateStore interface {
 	// SettleServiceUpdate ferme la montée en attente de ce run ; faux s'il n'y
 	// en a pas (déjà fermée, ou ordre sans filet).
 	SettleServiceUpdate(ctx context.Context, runID string, state UpdateState, reason string, at time.Time) (ServiceUpdate, bool, error)
-	// FindPendingServiceUpdate rend une montée en attente sur cette machine,
-	// demandée depuis since.
-	FindPendingServiceUpdate(ctx context.Context, machineID string, since time.Time) (ServiceUpdate, bool, error)
 	// LatestServiceUpdate rend la dernière montée du service, quel que soit
 	// son état.
 	LatestServiceUpdate(ctx context.Context, serviceID string) (ServiceUpdate, bool, error)
@@ -65,19 +60,6 @@ type UpdateStore interface {
 // updateInFlightWindow : un run vit une heure (action) ; une montée en
 // attente plus vieille n'a plus d'agent qui la juge.
 const updateInFlightWindow = time.Hour
-
-// refuseWhileJudging refuse une montée quand une autre est encore jugée sur
-// la machine : l'agent n'en juge qu'une à la fois.
-func (s *Service) refuseWhileJudging(ctx context.Context, machineID string) error {
-	_, found, err := s.updates.FindPendingServiceUpdate(ctx, machineID, s.now().Add(-updateInFlightWindow))
-	if err != nil {
-		return fmt.Errorf("find pending service update: %w", err)
-	}
-	if found {
-		return ErrUpdateInProgress
-	}
-	return nil
-}
 
 // recordUpdate garde la montée dont l'ordre est parti. L'échec n'annule pas
 // l'ordre : l'agent juge et revient quand même, seul le rattrapage de

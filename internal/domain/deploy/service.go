@@ -194,10 +194,11 @@ func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string) (
 // Upgrade passe une unité d'un service déployé à la version que l'agent
 // propose, en un geste : la version déclarée change dans l'annuaire, puis le
 // service est redéployé (l'.env de la machine reste). Tout se juge avant la
-// première écriture : un refus ne change rien. Ce qui reste après l'écriture
-// (la machine qui tombe entre les deux, l'envoi qui échoue) laisse la
-// version changée : l'erreur revient à l'opérateur, qui redéploie, comme avec
-// les deux gestes séparés.
+// première écriture : un refus ne change rien. La version s'écrit une fois le
+// verrou du service pris (R-D1-6), avant la livraison : seule la montée dont
+// le run est écrit change l'annuaire, un geste refusé (deploy.service_busy)
+// n'écrit rien. L'envoi qui échoue ensuite laisse la version changée :
+// l'erreur revient à l'opérateur, qui redéploie.
 func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.Run, error) {
 	unit, err := s.services.GetUnit(ctx, unitID)
 	if err != nil {
@@ -228,9 +229,6 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if !plan.CanRollBack {
 		return action.Run{}, ErrRollbackUnavailable
 	}
-	if err := s.refuseWhileJudging(ctx, plan.Service.MachineID); err != nil {
-		return action.Run{}, err
-	}
 	if unit.Digest != "" {
 		return action.Run{}, ErrUnitPinnedDigest
 	}
@@ -248,21 +246,37 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 		return action.Run{}, err
 	}
 	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
-	// refuse ne doit pas avoir été écrit.
-	if _, _, err := Render(withVersion(plan.Service, unitID, version)); err != nil {
+	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
+	// version : c'est ce rendu qui part.
+	compose, _, err := Render(withVersion(plan.Service, unitID, version))
+	if err != nil {
 		return action.Run{}, err
 	}
-	if err := s.declarations.SetUnitVersion(ctx, unitID, version); err != nil {
-		return action.Run{}, err
-	}
-	s.logger.Info("unit upgrade", "service_id", plan.Service.ID, "unit_id", unitID, "from", unit.Version, "to", version)
-	safety := agentwire.DefaultServiceRollback()
-	run, err := s.send(ctx, plan.Service.ID, nil, true, &safety)
+	run, err := s.send(ctx, plan.Service.ID, nil, true, &unitUpgrade{unitID: unitID, version: version, compose: compose})
 	if err != nil {
 		return action.Run{}, err
 	}
 	s.recordUpdate(ctx, run, unit, unit.Version, version)
 	return run, nil
+}
+
+// unitUpgrade est la montée qu'un redéploiement porte : le compose rendu à la
+// nouvelle version, et la version à écrire une fois le verrou pris.
+type unitUpgrade struct {
+	unitID  string
+	version string
+	compose []byte
+}
+
+// writeVersion écrit la version de la montée, sous le verrou du service. Un
+// échec n'annule pas l'ordre, déjà écrit : il se dit au journal, l'opérateur
+// redéploie ou remonte.
+func (s *Service) writeVersion(ctx context.Context, serviceID string, upgrade *unitUpgrade, run action.Run) {
+	if err := s.declarations.SetUnitVersion(ctx, upgrade.unitID, upgrade.version); err != nil {
+		s.logger.Error("write upgraded version", "run_id", run.ID, "service_id", serviceID, "unit_id", upgrade.unitID, "error", err)
+		return
+	}
+	s.logger.Info("unit upgrade", "run_id", run.ID, "service_id", serviceID, "unit_id", upgrade.unitID, "to", upgrade.version)
 }
 
 // withVersion rend le service avec la version d'une de ses unités changée ;
@@ -277,12 +291,13 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 	return service
 }
 
-// send juge, puis envoie. safety pose le filet d'une montée de version ; nil :
-// un redéploiement sans filet.
+// send juge, puis envoie. upgrade porte une montée de version (son compose,
+// son filet, sa version écrite sous le verrou) ; nil : un (re)déploiement
+// sans filet.
 // Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
 // l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
 // qui n'a pas encore de dossier.
-func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, safety *agentwire.ServiceRollback) (action.Run, error) {
+func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, upgrade *unitUpgrade) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -319,8 +334,14 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
+	compose := plan.Compose
+	var safety *agentwire.ServiceRollback
+	if upgrade != nil {
+		net := agentwire.DefaultServiceRollback()
+		compose, safety = string(upgrade.compose), &net
+	}
 	params, err := json.Marshal(agentwire.DockerParams{
-		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: plan.Compose,
+		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
 		DataDirs: plan.DataDirs, EnvSent: secret != nil, Rollback: safety,
 	})
 	if err != nil {
@@ -334,6 +355,9 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	}
 	if secret != nil {
 		order.Secret, order.SecretLabel = secret, "env"
+	}
+	if upgrade != nil {
+		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, upgrade, run) }
 	}
 	run, err := s.sender.SendForService(ctx, order)
 	if err != nil {
