@@ -178,6 +178,17 @@ func IsComposeDependsOn(unit string, dependsOn, units []string) bool {
 	return true
 }
 
+// Clone rend une copie qui ne partage rien avec h, ses arguments compris ;
+// nil reste nil.
+func (h *ComposeHealth) Clone() *ComposeHealth {
+	if h == nil {
+		return nil
+	}
+	clone := *h
+	clone.Test = slices.Clone(h.Test)
+	return &clone
+}
+
 // IsValid : un test CMD et ses arguments, puis chaque durée dans sa borne.
 // Le premier argument n'est jamais un mot de Compose (CMD, CMD-SHELL, NONE).
 func (h ComposeHealth) IsValid() bool {

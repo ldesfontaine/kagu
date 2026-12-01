@@ -96,3 +96,21 @@ func TestValidate_TheFourFieldsHoldTheirBounds(t *testing.T) {
 		}
 	}
 }
+
+// Definition rend une copie : la changer, contrôle de santé compris, ne
+// change pas le service lu.
+func TestDefinition_SharesNoComposeFieldWithTheService(t *testing.T) {
+	service := Service{Units: []Unit{
+		{Name: "db", Health: &agentwire.ComposeHealth{Test: []string{"pg_isready"}, IntervalSeconds: 30, TimeoutSeconds: 5, Retries: 3}},
+		{Name: "app"},
+	}}
+	definition := service.Definition()
+	definition.Units[0].Health.Test[0] = "true"
+	definition.Units[0].Health.Retries = 20
+	if health := service.Units[0].Health; health.Test[0] != "pg_isready" || health.Retries != 3 {
+		t.Fatalf("the service changed with its definition: %+v", health)
+	}
+	if definition.Units[1].Health != nil {
+		t.Fatalf("a unit without health check gets one: %+v", definition.Units[1].Health)
+	}
+}
