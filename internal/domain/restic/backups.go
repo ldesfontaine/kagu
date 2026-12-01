@@ -80,19 +80,21 @@ type Backup struct {
 	ServiceName       string
 	TargetMachineID   string
 	TargetMachineName string
-	RepoUser          string
-	Schedule          string
-	Retention         Retention
-	CreatedAt         time.Time
-	LastAttemptAt     time.Time
-	LastRunID         string
-	Last              Outcome
+	// La destination externe, à la place de la cible ; vide tant que T09-06 n'en pose pas.
+	DestinationID string
+	RepoUser      string
+	Schedule      string
+	Retention     Retention
+	CreatedAt     time.Time
+	LastAttemptAt time.Time
+	LastRunID     string
+	Last          Outcome
 	// La dernière exécution réussie ; zéro tant qu'aucune ne l'a été.
 	LastSuccessAt time.Time
 }
 
 func (b Backup) repo() repoKey {
-	return repoKey{source: b.SourceMachineID, target: b.TargetMachineID}
+	return repoKey{source: b.SourceMachineID, target: b.TargetMachineID, destination: b.DestinationID}
 }
 
 // ServiceRef est un service déclaré tel qu'une sauvegarde le vise : sa

@@ -121,7 +121,7 @@ func (db *DB) RecordResticTargetReport(ctx context.Context, machineID string, re
 }
 
 const resticBackupColumns = `b.id, b.name, b.source_machine_id, sm.name, b.scope, b.vmid, b.guest_type,
-	COALESCE(b.service_id, ''), COALESCE(ds.name, ''), b.target_machine_id, tm.name,
+	COALESCE(b.service_id, ''), COALESCE(ds.name, ''), COALESCE(b.target_machine_id, ''), COALESCE(tm.name, ''), COALESCE(b.destination_id, ''),
 	b.repo_user, b.schedule, b.keep_last, b.keep_daily, b.keep_weekly, b.keep_monthly,
 	b.keep_yearly, b.created_at, b.last_attempt_at, b.last_run_id, b.last_state, b.last_reason, b.last_path,
 	b.last_path_reason, b.last_target_host, b.last_target_port, b.last_snapshot, b.last_bytes_added, b.last_duration,
@@ -130,7 +130,7 @@ const resticBackupColumns = `b.id, b.name, b.source_machine_id, sm.name, b.scope
 const resticBackupFrom = `
 	FROM restic_backups b
 	JOIN machines sm ON sm.id = b.source_machine_id
-	JOIN machines tm ON tm.id = b.target_machine_id
+	LEFT JOIN machines tm ON tm.id = b.target_machine_id
 	LEFT JOIN declared_services ds ON ds.id = b.service_id`
 
 func scanResticBackup(row scanner) (restic.Backup, error) {
@@ -141,7 +141,7 @@ func scanResticBackup(row scanner) (restic.Backup, error) {
 	retention := &found.Retention
 	report := &found.Last.Report
 	err := row.Scan(&found.ID, &found.Name, &found.SourceMachineID, &found.SourceMachineName, &found.Scope, &found.VMID,
-		&found.GuestType, &found.ServiceID, &found.ServiceName, &found.TargetMachineID, &found.TargetMachineName,
+		&found.GuestType, &found.ServiceID, &found.ServiceName, &found.TargetMachineID, &found.TargetMachineName, &found.DestinationID,
 		&found.RepoUser, &found.Schedule, &retention.Last, &retention.Daily, &retention.Weekly,
 		&retention.Monthly, &retention.Yearly, &createdAt, &lastAttempt, &found.LastRunID, &found.Last.State, &found.Last.Reason,
 		&report.Path, &report.Reason, &report.TargetHost, &report.TargetPort, &report.SnapshotID, &report.BytesAdded,
