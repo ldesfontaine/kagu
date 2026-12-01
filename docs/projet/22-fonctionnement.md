@@ -5312,6 +5312,17 @@ conteneurs : un conteneur tombé après un déploiement réussi le laisse
 « opérationnel ». Une machine muette et un service sans conteneur restent
 « panne ».
 
+**Ce que T06-05 a changé sur la carte** (choix tenu par Raph le 01/12/2026) :
+la carte juge une machine muette comme les services et la page de statut, par
+`machine.Observed` (dernier signal de moins de 2 min, `LostAfter`), et non
+plus par `Online` (flux ouvert). Pendant au plus 2 minutes après la fermeture
+du flux, la pastille « Hors ligne » d'une machine peut donc côtoyer des puces
+« en marche » ou « en échec » ; avant, ses puces disaient « inconnu ». Cas de
+`internal/edge/server/testdata/network.golden.json` : la machine
+`vps-paris-1`, hors ligne (flux fermé) mais qui vient de signaler, voit ses
+puces passer de `unknown` à `running` (`nextcloud`), `failed`
+(`nextcloud-db`) et `missing` (`redis`).
+
 Quatre états et pas cinq : un composant est une chose pour le visiteur,
 s'il est en panne il est en panne. Une maintenance passe devant un dégradé,
 jamais devant une panne.
