@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Link, Outlet, useNavigate, useParams } from "react-router";
+import { Link, Outlet, useMatch, useNavigate, useParams } from "react-router";
 
 import { useAlerts } from "../api/alerts";
+import { useBackupOverview } from "../api/backups";
+import { useContainers, type Container } from "../api/containers";
 import {
   deleteDeclaredService,
   fetchDeclaredServiceDeletePlan,
@@ -21,7 +23,9 @@ import { Button } from "../components/Button";
 import { Field, Input } from "../components/Field";
 import { ModalForm } from "../components/ModalForm";
 import { Select } from "../components/Select";
-import { Card, CardBody, CardHeader, Empty, KeyValue } from "../components/Card";
+import { Card, CardBody, CardHeader, Empty, KeyValue, type StatFact } from "../components/Card";
+import { Choice } from "../components/Choice";
+import { FactStrip } from "../components/FactStrip";
 import { DeployCard } from "../components/DeployCard";
 import { ImageName } from "../components/ImageName";
 import { CategoryPill } from "../components/CategoryPill";
@@ -29,13 +33,15 @@ import { DeletePlanDialog } from "../components/DeletePlanDialog";
 import { Loaded } from "../components/Loaded";
 import { MoreMenu } from "../components/MoreMenu";
 import { GapPill } from "../components/GapPill";
-import { PageHead } from "../components/PageHead";
+import { LogsCard } from "./containers/LogsCard";
+import { ObjectHead } from "../components/ObjectHead";
 import { ServiceLinks } from "../components/ServiceLinks";
 import { Pill } from "../components/Pill";
 import { List, Table } from "../components/Table";
+import { TabNav } from "../components/TabNav";
 import { useAction } from "../hooks/useAction";
 import { useShowsMachine } from "../hooks/useShowsMachine";
-import { useT } from "../i18n/context";
+import { useI18n, useT, type Translate } from "../i18n/context";
 import { projectHasPage, projectPagePath, serviceCrumbs, showsEnvironments } from "../lib/hierarchy";
 import { mainEnvironmentOf } from "../lib/projects";
 import { formatUnitPorts, hasBindings, projectNames, unitKeyOf } from "../lib/directory";
@@ -43,10 +49,15 @@ import { needsPort, observedPill } from "../lib/systemd";
 import { newMutePath } from "../lib/alerts";
 import { componentLookupPath } from "../lib/status";
 import { probePath } from "../lib/probes";
-import { formatClock } from "../lib/time";
+import { ago, formatClock } from "../lib/time";
+import { useNow } from "../hooks/useNow";
+import { containersByService } from "../lib/containers";
+import { lastSuccessAt } from "../lib/backupOverview";
+import { addressHost, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf } from "../lib/serviceSheet";
+import { formatBytes } from "../lib/units";
+import "./DeclaredService.scss";
 import { AlertRow } from "./alerts/AlertRow";
 import { useProjectGestures } from "./projects/projectGestures";
-import { AddressesTab } from "./services/AddressesTab";
 
 // La fiche d'un service déclaré : ses faits, ses unités, ce qu'il fournit,
 // ses projets, ce qui le lie (sondes et composants de statut), ses alertes
@@ -70,18 +81,38 @@ export function DeclaredServicePage() {
 
 // Le fil est celui du projet, le même d'où qu'on vienne (06 §1.2) ; la
 // machine n'en est pas un segment, et ne se nomme qu'à partir de la
-// deuxième (R-OBJ-10).
+// deuxième (R-OBJ-10). Sous l'en-tête : la bande de faits, puis les onglets.
 function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServiceDetail; projects: Project[]; gap: ServiceGap | undefined }) {
   const t = useT();
   const showMachine = useShowsMachine();
-  const names = projectNames(projects);
   const project = projects.find((candidate) => candidate.id === service.project_id);
+  const containers = containersByService(useContainers().data?.containers ?? []).get(service.id) ?? [];
+  const tabs = serviceTabsOf(service.id, containers.length);
+  const onLogs = useMatch(`/services/annuaire/:id/${logsSlug}`) !== null && containers.length > 0;
+  const machineLine = showMachine ? <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link> : null;
   return (
-    <>
+    <div className="service-page">
       <Breadcrumb crumbs={serviceCrumbs(t, service, project)} />
-      <PageHead
+      <ObjectHead
         title={service.name}
-        subtitle={service.title}
+        state={
+          <span className="machine-state">
+            <CategoryPill service={service} />
+            {gap && <GapPill state={gap.state} weak={gap.weak} observed={gap.observed} />}
+            <span className="meta">
+              <span>{t(`directory.origin_${service.origin}`)}</span>
+            </span>
+          </span>
+        }
+        line={
+          service.title !== "" || machineLine !== null ? (
+            <>
+              {service.title}
+              {service.title !== "" && machineLine !== null && " · "}
+              {machineLine}
+            </>
+          ) : undefined
+        }
         actions={
           <>
             <Actions service={service} projects={projects} />
@@ -89,24 +120,138 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
           </>
         }
       />
-      <Card>
-        <CardBody gap={16}>
-          <span className="machine-state">
-            <CategoryPill service={service} />
-            {gap && <GapPill state={gap.state} weak={gap.weak} observed={gap.observed} />}
-            <span className="meta">
-              {showMachine && (
-                <>
-                  <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link>
-                  <span className="sep" />
-                </>
-              )}
-              <span>{t(`directory.origin_${service.origin}`)}</span>
-            </span>
-          </span>
-        </CardBody>
-      </Card>
-      <div className="grid-2">
+      <ServiceFacts service={service} containers={containers} />
+      <TabNav tabs={tabs} />
+      {onLogs ? <ServiceLogs containers={containers} /> : <ServiceOverview service={service} projects={projects} gap={gap} />}
+      {/* La fenêtre de l'adresse : modifier le service. */}
+      <Outlet />
+    </div>
+  );
+}
+
+// La bande de faits (06 §4.6) : Adresse, Version, Mémoire, Sauvegarde. Chaque
+// case dit « – » plutôt que de se taire quand elle n'a rien à montrer.
+function ServiceFacts({ service, containers }: { service: DeclaredServiceDetail; containers: readonly Container[] }) {
+  const { t, language } = useI18n();
+  const now = useNow(60_000);
+  const overview = useBackupOverview();
+  const backup = backupSourceOf(overview.data?.sources ?? [], service.id);
+  const versions = distinctVersions(service.units);
+  const memory = memoryOf(containers);
+  const lastSuccess = backup === undefined ? null : lastSuccessAt([backup]);
+  const facts: [StatFact, StatFact, StatFact, StatFact] = [
+    {
+      icon: "globe",
+      label: t("directory.fact_address"),
+      value: service.public_url !== "" ? addressHost(service.public_url) : "–",
+      foot: t(service.public_url !== "" ? "directory.field_public_url" : "directory.fact_address_none"),
+    },
+    {
+      icon: "box",
+      label: t("directory.fact_version"),
+      value: versions.length === 1 ? (versions[0] ?? "–") : versions.length === 0 ? "–" : t("directory.fact_versions", versions.length),
+      foot: versionFoot(t, versions),
+    },
+    {
+      icon: "memory",
+      label: t("directory.fact_memory"),
+      value: memory.measured > 0 ? formatBytes(t, language, memory.used) : "–",
+      foot: t(memory.measured > 0 ? "directory.fact_memory_foot" : "directory.fact_memory_none"),
+    },
+    {
+      icon: "archive",
+      label: t("directory.fact_backup"),
+      value: overview.data ? backupWord(t, backup) : "–",
+      foot: lastSuccess !== null ? ago(t, lastSuccess, now) : "",
+    },
+  ];
+  return <FactStrip facts={facts} />;
+}
+
+function versionFoot(t: Translate, versions: readonly string[]): string {
+  if (versions.length === 0) {
+    return t("directory.fact_version_none");
+  }
+  return versions.length === 1 ? t("directory.fact_version_foot") : versions.join(" · ");
+}
+
+// Les journaux : un choix de conteneur quand il y en a plusieurs, puis la
+// visionneuse de celui-là.
+function ServiceLogs({ containers }: { containers: readonly Container[] }) {
+  const t = useT();
+  const [chosen, setChosen] = useState(containers[0]?.id ?? "");
+  const current = containers.find((container) => container.id === chosen) ?? containers[0];
+  if (current === undefined) {
+    return null;
+  }
+  return (
+    <>
+      {containers.length > 1 && (
+        <Choice
+          label={t("directory.logs_container")}
+          name="service-logs-container"
+          choices={containers.map((container) => container.id)}
+          value={current.id}
+          text={(id) => containers.find((container) => container.id === id)?.name ?? id}
+          onChange={setChosen}
+        />
+      )}
+      <LogsCard containerID={current.id} machineID={current.machine_id} />
+    </>
+  );
+}
+
+// L'onglet Vue : à gauche ce qui répond à « est-ce que ça marche ? », à
+// droite les faits du service ; sur un téléphone les faits passent après.
+function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceDetail; projects: Project[]; gap: ServiceGap | undefined }) {
+  const t = useT();
+  const showMachine = useShowsMachine();
+  const names = projectNames(projects);
+  return (
+    <div className="service-columns">
+      <div className="service-main">
+        <AlertsCard serviceID={service.id} />
+        <Card className="scroll-x">
+          <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />
+          {service.units.length > 0 ? (
+            <Table>
+              <thead>
+                <tr>
+                  <th>{t(service.origin === "compose" ? "directory.col_compose_service" : "directory.col_unit")}</th>
+                  <th className="wide-only">{t("directory.col_image")}</th>
+                  <th>{t("directory.col_version")}</th>
+                  {service.origin !== "compose" && <th className="wide-only">{t(service.origin === "binary" ? "directory.col_systemd" : "directory.col_container")}</th>}
+                  <th className="th-end wide-only">{t("directory.col_ports")}</th>
+                  {service.origin === "binary" && <th>{t("directory.col_unit_state")}</th>}
+                  <th>{t("directory.update_policy_label")}</th>
+                  <th>{t("gap.column")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {service.units.map((unit) => (
+                  <tr key={unit.id}>
+                    <td className="mono">{unit.name}</td>
+                    <td className="mono wide-only">{unit.image !== "" ? <ImageName image={unit.image} /> : "—"}</td>
+                    <td className="mono">{unit.version !== "" ? unit.version : "—"}</td>
+                    {service.origin !== "compose" && <td className="mono wide-only">{unitKeyOf(unit, service.origin)}</td>}
+                    <td className="mono td-end wide-only">{unit.ports.length > 0 ? formatUnitPorts(unit.ports) : needsPort(unit.kind, unit.ports) ? <PortToDeclare serviceID={service.id} /> : "—"}</td>
+                    {service.origin === "binary" && <td>{unit.observed !== null ? <ObservedState observed={unit.observed} /> : <span className="muted">—</span>}</td>}
+                    <td>{unit.kind === "container" ? t(`update.policy_${unit.update_policy}`) : <span className="muted">—</span>}</td>
+                    <td>{unitGap(gap, unit.id)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <Empty text={t("directory.units_empty")} />
+          )}
+        </Card>
+        <AttachedContainers gap={gap} />
+        <ServiceLinks serviceID={service.id} />
+        <BindingsCard links={service.links} />
+        {service.origin === "compose" && <DeployCard serviceID={service.id} />}
+      </div>
+      <aside className="service-aside">
         <Card>
           <CardHeader title={t("tab.summary")} />
           <CardBody gap={10}>
@@ -170,51 +315,8 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
             />
           </CardBody>
         </Card>
-      </div>
-      <AddressesTab serviceID={service.id} addresses={service.addresses} />
-      <ServiceLinks serviceID={service.id} />
-      <BindingsCard links={service.links} />
-      <AlertsCard serviceID={service.id} />
-      <Card className="scroll-x">
-        <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />
-        {service.units.length > 0 ? (
-          <Table>
-            <thead>
-              <tr>
-                <th>{t(service.origin === "compose" ? "directory.col_compose_service" : "directory.col_unit")}</th>
-                <th className="wide-only">{t("directory.col_image")}</th>
-                <th>{t("directory.col_version")}</th>
-                {service.origin !== "compose" && <th className="wide-only">{t(service.origin === "binary" ? "directory.col_systemd" : "directory.col_container")}</th>}
-                <th className="th-end wide-only">{t("directory.col_ports")}</th>
-                {service.origin === "binary" && <th>{t("directory.col_unit_state")}</th>}
-                <th>{t("directory.update_policy_label")}</th>
-                <th>{t("gap.column")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {service.units.map((unit) => (
-                <tr key={unit.id}>
-                  <td className="mono">{unit.name}</td>
-                  <td className="mono wide-only">{unit.image !== "" ? <ImageName image={unit.image} /> : "—"}</td>
-                  <td className="mono">{unit.version !== "" ? unit.version : "—"}</td>
-                  {service.origin !== "compose" && <td className="mono wide-only">{unitKeyOf(unit, service.origin)}</td>}
-                  <td className="mono td-end wide-only">{unit.ports.length > 0 ? formatUnitPorts(unit.ports) : needsPort(unit.kind, unit.ports) ? <PortToDeclare serviceID={service.id} /> : "—"}</td>
-                  {service.origin === "binary" && <td>{unit.observed !== null ? <ObservedState observed={unit.observed} /> : <span className="muted">—</span>}</td>}
-                  <td>{unit.kind === "container" ? t(`update.policy_${unit.update_policy}`) : <span className="muted">—</span>}</td>
-                  <td>{unitGap(gap, unit.id)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
-          <Empty text={t("directory.units_empty")} />
-        )}
-      </Card>
-      <AttachedContainers gap={gap} />
-      {service.origin === "compose" && <DeployCard serviceID={service.id} />}
-      {/* La fenêtre de l'adresse : modifier le service. */}
-      <Outlet />
-    </>
+      </aside>
+    </div>
   );
 }
 

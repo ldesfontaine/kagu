@@ -75,6 +75,9 @@ type setupBench struct {
 	releaseKeys *release.Keys
 	// Les sommes des archives de restic ; nil : celles de brand.
 	resticSums map[string]string
+	// agentStarted : ce que fait le démarrage de l'agent quand serve est
+	// ailleurs (join) ; nil : rien.
+	agentStarted func()
 }
 
 func newSetupBench(t *testing.T) *setupBench {
@@ -147,6 +150,8 @@ func (b *setupBench) started(unit string) {
 		// Sur une machine ajoutée par join, serve est ailleurs.
 		if b.parts != nil {
 			b.reportAgent()
+		} else if b.agentStarted != nil {
+			b.agentStarted()
 		}
 	}
 }
@@ -312,8 +317,13 @@ func (s *setupSystemFake) Run(name string, args ...string) error {
 		s.bench.started(unit)
 	case "try-restart":
 		// Une unité que systemd ne connaît pas : grant échouerait.
-		if _, err := os.Stat(filepath.Join(s.bench.paths.unitDir, args[len(args)-1])); err != nil {
+		unit := args[len(args)-1]
+		if _, err := os.Stat(filepath.Join(s.bench.paths.unitDir, unit)); err != nil {
 			return errors.New("unit not found")
+		}
+		// Active, elle redémarre : l'agent rapporte ses nouveaux droits.
+		if s.active[unit] {
+			s.bench.started(unit)
 		}
 	}
 	return nil
@@ -539,7 +549,7 @@ func TestR_B1_1_SetupAsksOnlyTheRightsAndDefaultsWithoutATerminal(t *testing.T) 
 
 func savedSetupState(t *testing.T, b *setupBench) setupState {
 	t.Helper()
-	state, err := readSetupState(b.paths.stateFile)
+	state, err := readStateFile[setupState](b.paths.stateFile)
 	if err != nil {
 		t.Fatal(err)
 	}

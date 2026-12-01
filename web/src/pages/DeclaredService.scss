@@ -1,0 +1,33 @@
+@use "../styles/breakpoints" as bp;
+
+// La fiche d'un service : 16 px entre ses blocs, pour cette page seulement
+// (.content, global, garde ses 24 px), comme la fiche d'une machine.
+.service-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+// L'onglet Vue : les tuiles à gauche, la colonne de faits à droite (280 px).
+// Sur téléphone elle passe après les tuiles.
+.service-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.service-main,
+.service-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (max-width: bp.$laptop) {
+  .service-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -25,7 +25,7 @@ const retiredKeysMode = 0o600
 // (brand.RetiredKeysFile) : ce que l'agent, la bibliothèque du serveur et
 // upgrade croient (R-B2-10). Sans note, rien n'est retiré.
 func (keys Keys) WithoutRetired(stateDir *os.Root) (Keys, error) {
-	retired, err := readRetiredKeys(stateDir)
+	retired, err := RetiredKeys(stateDir)
 	if err != nil {
 		return Keys{}, err
 	}
@@ -41,7 +41,7 @@ func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) (bool, error) 
 	if !signed.ByBackup {
 		return false, nil
 	}
-	retired, err := readRetiredKeys(stateDir)
+	retired, err := RetiredKeys(stateDir)
 	if err != nil {
 		return false, err
 	}
@@ -60,9 +60,10 @@ func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) (bool, error) 
 
 // FloorOnceInstalled est le plancher que laisse l'installation de installed
 // (R-B2-11) : son plancher signé, ou sa propre version quand l'installation
-// vient de retirer une clé (retiredKey, rendu par NoteRetirement) : on ne
-// revient pas sous la remède, qu'elle porte « floor » ou non. Il se déduit du
-// fait signé, jamais de l'ordre.
+// vient de retirer une clé (retiredKey) : on ne revient pas sous la remède,
+// qu'elle porte « floor » ou non. Deux faits alimentent retiredKey :
+// NoteRetirement (l'agent) et currentKeyRetired (kagu upgrade, quand la note
+// retire déjà la clé courante). Il se déduit du fait signé, jamais de l'ordre.
 func (installed Release) FloorOnceInstalled(retiredKey bool) Version {
 	if retiredKey {
 		return installed.Version
@@ -70,7 +71,9 @@ func (installed Release) FloorOnceInstalled(retiredKey bool) Version {
 	return installed.Floor
 }
 
-func readRetiredKeys(stateDir *os.Root) ([]PublicKey, error) {
+// RetiredKeys lit la note de stateDir : les clés que des versions de secours
+// ont retirées, dans l'ordre de leur retrait. Sans note, aucune.
+func RetiredKeys(stateDir *os.Root) ([]PublicKey, error) {
 	text, err := stateDir.ReadFile(brand.RetiredKeysFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

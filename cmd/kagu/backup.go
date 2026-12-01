@@ -92,9 +92,9 @@ func restoreCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, is
 	if err := backup.ExtractArchive(archive, identity, target); err != nil {
 		return &refusal{fmt.Sprintf("restauration refusée, rien n'a été gardé : %v", err)}
 	}
-	fmt.Fprintf(stdout, "Restauré dans %s : %s, %s, %s (0600).\n", *stateDir, brand.DatabaseFile, brand.SecretKeyFile, brand.ServerKeyFile)
-	fmt.Fprintf(stdout, "Reste à faire :\n  chown -R %s:%s %s\n  systemctl start %s\nLes agents se reconnectent seuls : la clé qui signe les ordres est celle de %s.\n",
-		brand.ID, brand.ID, *stateDir, brand.ServerUnit, brand.ServerKeyFile)
+	fmt.Fprintf(stdout, "Restauré dans %s : %s, %s (0600).\n", *stateDir, brand.DatabaseFile, brand.SecretKeyFile)
+	fmt.Fprintf(stdout, "Reste à faire :\n  chown -R %s:%s %s\n  systemctl start %s\nAu démarrage, serve tire une clé neuve pour signer les ordres (%s n'est pas dans la sauvegarde) :\nchaque machine doit l'accepter, en root, par `%s agent trust set server-key <clé>`\n(la clé se lit sur la fiche de la machine, carte « Ordres » ; %s secrets server-key en donne l'empreinte à comparer).\n",
+		brand.ID, brand.ID, *stateDir, brand.ServerUnit, brand.ServerKeyFile, brand.ID, brand.ID)
 	return nil
 }
 

@@ -278,3 +278,22 @@ func keptKeyFile(t *testing.T, dir fs.FS, marker string) string {
 	t.Fatalf("no %s file among %v", marker, entries)
 	return ""
 }
+
+// Une clé intacte mais lisible par d'autres comptes : le refus dit de fermer
+// les droits, jamais de la supprimer (ce qui imposerait un trust set partout).
+func TestSecretsServerKey_ARoomyKeyIsToBeClosedNotDeleted(t *testing.T) {
+	configPath, stateDir := writeConfig(t)
+	root, db := openState(t, stateDir)
+	db.Close()
+	if _, _, err := action.LoadOrCreateKey(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Chmod(brand.ServerKeyFile, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var refused *refusal
+	err := secretsCommand([]string{"rotate-server-key", "-config", configPath}, &bytes.Buffer{})
+	if !errors.As(err, &refused) || !strings.Contains(refused.message, "chmod 600") || strings.Contains(refused.message, "supprimez") {
+		t.Fatalf("rotate on a 0644 key: %v", err)
+	}
+}

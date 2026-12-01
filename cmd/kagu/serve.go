@@ -169,14 +169,14 @@ func runServe(args []string) error {
 
 	logInterfaceAccess(ctx, logger, parts.operator, cfg.Listen)
 	warnIfForwardUnproven(ctx, logger, parts.operator, cfg.TrustedPrefixes(), forwardSecret != "")
-	// Vingt travaux de fond : les échéances, le rollup et la purge des
+	// Vingt boucles de fond, et le lanceur du verdict d'après un déploiement : les échéances, le rollup et la purge des
 	// mesures, la purge des conteneurs, le rollup et la purge des sondes, la
 	// purge des constats d'images, la page de statut, les machines perdues,
-	// le moteur des alertes, l'horloge de la machine, le notifieur, la purge des jetons d'API, l'échéance des demandes de verbe, la fin
+	// le moteur des alertes, l'horloge de la machine, les clés de version retirées, le notifieur, la purge des jetons d'API, l'échéance des demandes de verbe, la fin
 	// de support, l'expiration et la purge des ordres, la sauvegarde de la
-	// base, la nuit de restic, le relevé des hôtes Proxmox, le relevé des pare-feu, le verdict des adresses, et le verdict d'après un
-	// déploiement, lancé par chaque rapport réussi. Ils finissent avant que la base
-	// ne se ferme.
+	// base, la nuit de restic, le relevé des hôtes Proxmox, le relevé des pare-feu, le verdict des adresses ; et, lancé par chaque rapport
+	// de déploiement réussi, le verdict d'après un déploiement. Ils finissent avant
+	// que la base ne se ferme.
 	var loops sync.WaitGroup
 	parts.declared.SetSpawner(func(work func(ctx context.Context)) { runLoop(&loops, func() { work(ctx) }) })
 	runLoop(&loops, func() { parts.heartbeats.Watch(ctx) })
@@ -188,6 +188,7 @@ func runServe(args []string) error {
 	runLoop(&loops, func() { parts.machines.Watch(ctx) })
 	runLoop(&loops, func() { parts.alerts.Watch(ctx) })
 	runLoop(&loops, func() { parts.clockWatch.Watch(ctx) })
+	runLoop(&loops, func() { parts.releaseKeyWatch.Watch(ctx) })
 	runLoop(&loops, func() { parts.notifier.Run(ctx) })
 	runLoop(&loops, func() { parts.apiTokens.Watch(ctx) })
 	runLoop(&loops, func() { parts.verbRequests.Watch(ctx) })

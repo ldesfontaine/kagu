@@ -29,7 +29,8 @@ export type AlertKind =
   | "target_full"
   | "target_unreachable"
   | "totp_locked"
-  | "clock_unsynced";
+  | "clock_unsynced"
+  | "release_key_retired";
 
 // Le catalogue fermé, dans l'ordre des écrans.
 export const alertKinds: readonly AlertKind[] = [
@@ -56,6 +57,7 @@ export const alertKinds: readonly AlertKind[] = [
   "target_unreachable",
   "totp_locked",
   "clock_unsynced",
+  "release_key_retired",
 ];
 
 export type AlertSeverity = "attention" | "danger";

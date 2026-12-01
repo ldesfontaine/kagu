@@ -225,7 +225,7 @@ func (r *upgradeRun) command(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if r.state, err = readUpgradeState(r.paths.stateFile); err != nil {
+	if r.state, err = readStateFile[upgradeState](r.paths.stateFile); err != nil {
 		unlock()
 		return err
 	}
@@ -320,7 +320,7 @@ func (r *upgradeRun) recordPolicyConsent() error {
 		return err
 	}
 	defer unlock()
-	if r.state, err = readUpgradeState(r.paths.stateFile); err != nil {
+	if r.state, err = readStateFile[upgradeState](r.paths.stateFile); err != nil {
 		return err
 	}
 	r.state.PolicyConsent = true
@@ -452,22 +452,6 @@ func (r *upgradeRun) check(key step.Key, state step.State, detail string) {
 	r.state.Steps = recordStep(r.out, r.text, r.state.Steps, key, state, detail)
 }
 
-// readUpgradeState relit state.json ; absent, aucune montée n'a commencé.
-func readUpgradeState(path string) (upgradeState, error) {
-	var state upgradeState
-	content, err := os.ReadFile(path) // #nosec G304 -- chemin de brand.
-	if errors.Is(err, fs.ErrNotExist) {
-		return state, nil
-	}
-	if err != nil {
-		return state, fmt.Errorf("read %s: %w", path, err)
-	}
-	if err := json.Unmarshal(content, &state); err != nil {
-		return state, fmt.Errorf("read %s: %w", path, err)
-	}
-	return state, nil
-}
-
 // saveState écrit state.json d'un coup, à root, en 0600, dans le dossier de
 // upgrade (root, 0755).
 func (r *upgradeRun) saveState() error {
@@ -494,7 +478,7 @@ func openUpgradeDir(path string) (*os.Root, error) {
 // printStatus dit où en est la dernière montée : ses coches, et si elle
 // tourne encore (son verrou est tenu) ou s'est arrêtée.
 func (r *upgradeRun) printStatus() error {
-	state, err := readUpgradeState(r.paths.stateFile)
+	state, err := readStateFile[upgradeState](r.paths.stateFile)
 	if err != nil {
 		return err
 	}

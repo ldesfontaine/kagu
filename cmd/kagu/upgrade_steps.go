@@ -532,27 +532,13 @@ func (r *upgradeRun) replaceBinary(context.Context) (step.State, string, error) 
 	if err != nil {
 		return "", "", err
 	}
-	if err := writeExecutable(r.state.Previous, current); err != nil {
+	if err := writeSystemFile(r.state.Previous, current, binaryMode); err != nil {
 		return "", "", err
 	}
-	if err := writeExecutable(r.state.Binary, r.newBinary); err != nil {
+	if err := writeSystemFile(r.state.Binary, r.newBinary, binaryMode); err != nil {
 		return "", "", err
 	}
 	return step.StateDone, r.text.Format("upgrade.replaced_detail", r.state.Previous), nil
-}
-
-// writeExecutable écrit un binaire de root d'un coup, son dossier créé s'il
-// manque.
-func writeExecutable(path string, content []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), guardDirMode); err != nil {
-		return err
-	}
-	dir, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return fsx.WriteAtomic(dir, filepath.Base(path), content, binaryMode)
 }
 
 func (r *upgradeRun) restartServer(context.Context) (step.State, string, error) {
@@ -766,7 +752,7 @@ func (r *upgradeRun) refreshGuard() (bool, error) {
 	if bytes.Equal(installed, binary) {
 		return false, nil
 	}
-	return true, writeExecutable(r.paths.guardPath, binary)
+	return true, writeSystemFile(r.paths.guardPath, binary, binaryMode)
 }
 
 // readStaged relit la version posée par upgrade et la revérifie, au moment

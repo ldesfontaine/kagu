@@ -349,7 +349,6 @@ func (s *Service) stage(ctx context.Context, writer *action.ParcelWriter, keyrin
 	packErr := writeArchive(archive, recipient, []archiveFile{
 		{Name: brand.DatabaseFile, Mode: archiveFileMode, Open: func() (io.ReadCloser, int64, error) { return openStaged(writer, snapshotName) }},
 		{Name: brand.SecretKeyFile, Mode: archiveFileMode, Open: func() (io.ReadCloser, int64, error) { return openInState(s.stateDir, brand.SecretKeyFile) }},
-		{Name: brand.ServerKeyFile, Mode: archiveFileMode, Open: func() (io.ReadCloser, int64, error) { return openInState(s.stateDir, brand.ServerKeyFile) }},
 	})
 	if err := errors.Join(packErr, archive.Close()); err != nil {
 		return fmt.Errorf("pack backup: %w", err)

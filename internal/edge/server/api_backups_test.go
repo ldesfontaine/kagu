@@ -47,11 +47,9 @@ func normalizeBackups(body string) string {
 // page le fait, sur une machine dont l'agent a rapporté son droit.
 func backupSetup(t *testing.T, server *testServer) (destinationID string) {
 	t.Helper()
-	// Les deux clés que l'archive emporte avec la base.
-	for _, name := range []string{brand.SecretKeyFile, brand.ServerKeyFile} {
-		if err := server.state.WriteFile(name, []byte("une clé de test"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	// La clé des secrets, que l'archive emporte avec la base.
+	if err := server.state.WriteFile(brand.SecretKeyFile, []byte("une clé de test"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	enrolled, _ := server.enroll(t, "vps-paris-1", remoteID)
 	if _, err := server.machines.Connect(context.Background(), enrolled, "192.0.2.1", "v0.0.1", "backup.receive=/srv/backups", "", "", ""); err != nil {

@@ -161,7 +161,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les réglages de l'opérateur dans `settings`, une seule ligne : la langue de l'interface ; le délai du rappel des alertes de danger (`danger_reminder_hours`, 12 par défaut, 0 le coupe) ; le relais d'e-mails (`mail_host`, `mail_port`, `mail_tls`, `mail_username`, `mail_from`, et **`mail_password` chiffré** : il faut le rejouer au relais, un haché ne servirait à rien ; l'API ne le renvoie jamais, `has_password` dit seulement qu'il y en a un) ; la fin de support (`lifecycle_disabled`, à 0 tant qu'elle est activée) | Chaque écrivain relit, modifie sa clé et réécrit dans une seule transaction : la langue et le relais changés en même temps survivent tous deux, même depuis deux processus. **Le mot de passe du relais est chiffré** comme les autres secrets saisis dans l'interface, lié à la ligne des réglages |
 | Machine Kagu, `state_dir` | `kagu.db` | Les seuils des alertes de ressources dans `alert_thresholds` (migration `037_alert_thresholds.sql`) : une ligne par ressource (`cpu`, `memory`, `disk`) et par périmètre, `machine_id` à NULL pour le réglage global ou la machine qu'elle surcharge (clé étrangère en `cascade`) ; seuil d'attention, seuil de danger, fenêtre en secondes (0 : la dernière lecture, le disque). Le seuil de retour n'est pas stocké | Deux index uniques partiels : une règle par ressource pour le global, une par machine et ressource. Les seuils du disque déjà réglés sous Paramètres passent au global à la migration, tels quels |
 | Machine Kagu, `state_dir` | `secret.key` | La clé qui chiffre les secrets ci-dessus : une ligne `key-v1:<id>:<clé>`, AES-256, 32 octets tirés au hasard, jamais en base. `<id>` est l'empreinte courte de la clé, inscrite aussi dans chaque chiffré ; le temps d'une rotation, le fichier porte plusieurs lignes (quatre au plus) : un chiffré s'ouvre avec la clé de son `<id>`, la première ligne scelle | Mode 0600, écriture atomique, refusée si un autre compte peut la lire. `serve` la crée au premier démarrage par une création exclusive (un lien dur d'un temporaire écrit et synchronisé : si le fichier existe, elle échoue) ; deux `serve` lancés ensemble sur une base neuve tirent chacun une clé, un seul gagne, l'autre relit la sienne. `kagu secrets rotate` en tire une neuve et rescelle chaque secret, l'ancienne gardée sous `secret.key.rotated-<horodatage>` ; `kagu secrets forget` remplace une clé perdue, l'ancienne gardée sous `secret.key.forgotten-<horodatage>`. **À sauvegarder à part, une fois** : sans elle, la base garde ses données mais perd ses secrets. `kagu secrets forget` repart d'une clé neuve (voir `installation.md`) |
-| Machine Kagu, `state_dir` | `server.key` | La clé qui **signe les ordres** envoyés aux agents : une ligne `ed25519-v1:<graine>`, Ed25519, tirée au premier démarrage de `serve`, jamais en base ; une seconde ligne, la clé précédente, le temps d'une rotation (`kagu secrets rotate-server-key`, puis `finish-server-key`). Sa moitié publique est livrée à chaque agent à l'enrôlement, qui l'épingle ; root la pose ensuite dans la politique (`agent trust set server-key`), aucun ordre ne la change | Les règles de `secret.key` : mode 0600 jugé sur le descripteur, refusée si un autre compte peut la lire, création exclusive (deux `serve` lancés ensemble gardent la même). Illisible ou abîmée, `serve` refuse de démarrer plutôt que d'en tirer une autre. **Qui l'a commande toutes les machines** ; perdue ou volée, chaque agent refuse les ordres (`bad_signature`) jusqu'à ce que root pose la neuve sur la machine (`trust set server-key`), sans ré-enrôler. À sauvegarder avec `secret.key` |
+| Machine Kagu, `state_dir` | `server.key` | La clé qui **signe les ordres** envoyés aux agents : une ligne `ed25519-v1:<graine>`, Ed25519, tirée au premier démarrage de `serve`, jamais en base ; une seconde ligne, la clé précédente, le temps d'une rotation (`kagu secrets rotate-server-key`, puis `finish-server-key`). Sa moitié publique est livrée à chaque agent à l'enrôlement, qui l'épingle ; root la pose ensuite dans la politique (`agent trust set server-key`), aucun ordre ne la change | Les règles de `secret.key` : mode 0600 jugé sur le descripteur, refusée si un autre compte peut la lire, création exclusive (deux `serve` lancés ensemble gardent la même). Illisible ou abîmée, `serve` refuse de démarrer plutôt que d'en tirer une autre. **Qui l'a commande toutes les machines** ; perdue ou volée, chaque agent refuse les ordres (`bad_signature`) jusqu'à ce que root pose la neuve sur la machine (`trust set server-key`), sans ré-enrôler. **Hors de la sauvegarde de la base** (R-SAUV-3) : une archive ne la porte plus, et la restauration d'une archive ancienne la lit sans l'écrire ; `serve` en tire une neuve, que chaque machine accepte par `agent trust set server-key` |
 | Machine Kagu, `state_dir` | `kagu.db` | L'historique des exécutions des plans de sauvegarde dans `backup_runs` (migration `019` : une ligne par cible d'un passage : plan, source, début, fin, résultat `ok`/`failed`/`refused`, raison fermée, taille de l'archive, nom de la destination), lu par l'inventaire et par `GET /api/backups/runs`. Les volumes Docker de chaque machine dans `machine_volumes` (migration `021` : nom, pilote, noms des conteneurs qui le montent ; **jamais le contenu ni la taille**) | L'historique est borné à 400 lignes par plan, purgé à l'écriture ; il survit au plan et à la destination qu'il nomme. Les volumes sont remplacés à chaque inventaire de l'agent ; la machine retirée emporte les siens. Aucun secret dans l'un ni l'autre |
 | Machine Kagu, `state_dir` | `kagu.db` | La sauvegarde de la base : `backup_keyring` (une ligne : la clé **publique** `age1…` en clair, la privée `identity_sealed` scellée par la phrase de passe, l'empreinte), `backup_destinations` (nom, machine en `restrict`, chemin), `backup_plans` (le sujet, unique, le libellé, le type de source `database` ou `agent`, la machine source en `restrict`, le producteur, la sélection, la destination en `restrict`, combien garder, la dernière tentative, la clé de son refus, le dernier ordre en `set null`). **La phrase de passe n'est écrite nulle part** : ni base, ni journal, ni audit | La clé privée n'est lisible qu'avec la phrase ; la publique ne chiffre que |
 | Machine Kagu, `state_dir` | `outgoing/<colis>/` | Les colis des ordres longs, de deux sortes. *À télécharger* (la base, `backup.receive`) : l'instantané de la base (`VACUUM INTO`) le temps de l'emballer, puis l'archive chiffrée jusqu'à son téléchargement par l'agent, **la vie de son ordre au plus** (`action.ParcelLifetime` : 2 min pour être pris, une heure pour finir). *À téléverser* (`backup.produce`, `Outbox.CreateForUpload`) : un colis que la machine **source** remplit par `PUT /agent/parcels/{colis}/{nom}` (l'archive chiffrée d'une VM, 64 Gio au plus, 1 Gio libre de marge ; la clé scellée y est déposée par `serve`), jusqu'à ce que la destination l'ait téléchargé ; `serve` le jette dès la cible traitée, et **un seul vit à la fois**. Vidé au démarrage de `serve`. Aucune sauvegarde n'est gardée sur cette machine | `0700`, `0600`, même disque et mêmes droits que la base ; l'instantané en clair est effacé avant l'envoi ; un téléversement n'apporte que du chiffré |
@@ -170,7 +170,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `upgrade/echec-<version>.db`, ses `-wal` et `-shm` | La base d'une montée ratée vers `<version>`, déplacée là par le retour arrière d'`upgrade` (R-B2-4) ; `echec-<version>-2.db` pour la deuxième vers la même version | Au compte du service, mode gardé (`rename` sous le compte du service, `serve` arrêté). **Jamais effacée** par Kagu : ni `upgrade`, ni le ménage des copies. Mêmes données que la base, en clair ; à effacer à la main une fois lue |
 | Machine Kagu, `state_dir` | `release-keys-retired` | Les clés de version que le serveur ne croit plus, une clé publique par ligne : la courante, notée par `serve` quand il importe une version signée par la clé de secours (R-B2-10, « Comment un agent se met à jour »). Absent tant qu'aucune version de secours n'est importée | Aucun secret. Mode 0600, au compte du service, écriture atomique ; jamais écrit par root. Illisible : aucune version n'est crue. L'effacer fait recroire l'ancienne courante au serveur |
 | Machine Kagu, `/run/kagu` | `agent.sock` | La socket des agents locaux, créée par `serve` à son démarrage et retirée à son arrêt : aucune donnée, une porte locale vers `/agent/…` (« La socket des agents locaux ») | Mode 0660, groupe `kagu-agent` ; seul l'uid de ce compte passe. Elle n'est pas à sauvegarder |
-| Machine Kagu, `/etc/kagu` | `setup.json` | Ce que `kagu setup` retient : le jeu de droits choisi (`rights`), la réponse à la question Docker (`tools` : `yes` ou `no`) et chaque ligne cochée (`steps` : clé, état, détail, heure). Rien d'autre : ni jeton ni code | root, `0600`, écrit d'un coup après chaque ligne. Un setup relancé reprend les réponses au lieu de reposer les questions (`--rights` remplace la première, `--no-docker` la seconde). `upgrade` le relit : présent, les unités sont celles de setup, et il les tient à jour |
+| Machine Kagu, `/etc/kagu` | `setup.json` | Ce que `kagu setup` retient : le jeu de droits choisi (`rights`), la réponse à la question Docker (`tools` : `yes` ou `no`) et chaque ligne cochée (`steps` : clé, état, détail, heure). Rien d'autre : ni jeton ni code | root, `0600`, écrit d'un coup après chaque ligne. Un setup relancé reprend le jeu (`--rights` le remplace) et un oui à Docker ; un non ne vaut que pour son passage : relancé sans `--no-docker`, setup repose la question tant que Docker ou restic manque. Docker refusé, `rights` garde le jeu demandé, pas « Observer ». `upgrade` le relit : présent, les unités sont celles de setup, et il les tient à jour |
 | Machine Kagu, `/run` | `kagu-setup.lock` | Le verrou de `setup` (`flock`) : aucune donnée | root, `0600` ; le verrou tombe avec le processus, le fichier avec le redémarrage |
 | Machine Kagu, `/var/lib/kagu-setup/release` | `SHA256SUMS`, `SHA256SUMS.minisig`, `kagu-linux-*` | La version qu'`install.sh` a vérifiée, que `setup` fait importer par `serve` dans la bibliothèque | root, dossier `0755`, fichiers `0644` : publics, lus par le compte du serveur. Récrits par le prochain `install.sh` ; rien ne les efface |
 | Machine Kagu, `/var/lib/kagu-upgrade` (root, `0755`) | `state.json` | Ce que `kagu upgrade` retient de la dernière montée : la version d'avant (`running`) et la version visée (`target`), les chemins (binaire, ancien binaire, `state_dir`, version posée, copie de la base), chaque ligne cochée, `finished`, `rollback_started` (le retour arrière a commencé), `retired_key` (la version visée retire la clé courante de l'ancien binaire). Aucun secret | root, `0600`, écrit d'un coup après chaque ligne ; `upgrade --status` le relit, `upgrade --resume` repart de l'étape écrite. Une montée arrêtée après « Binaire remplacé », ni finie ni revenue, empêche d'en relancer une autre |
@@ -272,7 +272,7 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
 
    | Qui écrit | Par où | Ce qui est jugé |
    | --- | --- | --- |
-   | `join` | `POST /agent/join/progress`, sans authentification, le jeton dans l'en-tête `Kagu-Enrollment-Token` (jamais dans l'adresse), corps `{"steps": [...]}` : tout le parcours depuis la première ligne, qui remplace le précédent | Le jeton est lu par son empreinte (`ident.HashToken`) et **jamais consommé**. En attente : tout parcours passe. Servi : seulement un parcours qui dit « Agent enrôlé » fait, pour qu'une ligne recollée sur une autre machine n'écrase pas la frise de la première (`token_consumed` sinon). Expiré : `token_expired`, rien d'écrit. 16 étapes au plus, chacune passée par `step.Clean` (`step.CleanAll`). Le seau par source de l'enrôlement, puis **dix envois par minute et par jeton** (seau keyé par l'id du jeton, 1 024 jetons suivis au plus) : 429 au-delà |
+   | `join` | `POST /agent/join/progress`, sans authentification, le jeton dans l'en-tête `Kagu-Enrollment-Token` (jamais dans l'adresse), corps `{"steps": [...]}` : tout le parcours depuis la première ligne, qui remplace le précédent | Le jeton est lu par son empreinte (`ident.HashToken`) et **jamais consommé**. En attente : tout parcours passe. Servi : seulement un parcours qui dit « Agent enrôlé » fait, pour qu'une ligne recollée sur une autre machine n'écrase pas la frise de la première, et seulement dans l'heure qui suit l'enrôlement (`ArrivalProgressWindow`, la durée de vie d'un jeton) : ensuite la frise est figée, `join` relancé ne l'écrit plus (`token_consumed` sinon). Expiré : `token_expired`, rien d'écrit. 16 étapes au plus, chacune passée par `step.Clean` (`step.CleanAll`). Le seau par source de l'enrôlement, puis **dix envois par minute et par jeton** (seau keyé par l'id du jeton, 1 024 jetons suivis au plus) : 429 au-delà |
    | Le serveur, à un enrôlement refusé | `machine.Service.Enroll` | `token_expired` ou `token_consumed` : une ligne « Agent enrôlé » en échec, le code en détail, l'heure du refus, **ajoutée** à la suite du parcours du jeton (le refus rendu à l'agent ne change pas si l'écriture échoue) |
    | `setup`, pour l'agent de la machine Kagu | `POST /control/admin/local-enrollment/progress` (socket de contrôle, root seul), même corps | Sous le jeton que l'agent local a consommé, sinon sous celui qui lui est offert ; 404 avant (les premières lignes de setup précèdent le serveur, l'envoi suivant porte tout) |
 
@@ -1217,7 +1217,8 @@ pas installé. L'installer ? [O/n] » (« Docker et restic ne sont pas
 installés. Les installer ? » si les deux manquent, la question de restic s'il
 manque seul). Un oui vaut pour les deux ; Entrée et l'absence de terminal
 valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
-`setup.json` (`tools`). Docker refusé alors qu'il manque, sous « Gérer » ou
+`setup.json` (`tools`) ; un non ne revaut pas : le setup suivant, sans
+`--no-docker`, repose la question (Lucas, E04-17). Docker refusé alors qu'il manque, sous « Gérer » ou
 « Gérer en root » : le jeu posé est « Observer », et la ligne de l'agent le dit
 (ci-dessous). `--domain` et `--proxy` sont
 refusés tant que le proxy géré n'existe pas : l'interface n'écoute que la
@@ -1231,7 +1232,7 @@ pour la fiche de la machine Kagu (voir « L'arrivée d'une machine »).
 | Ligne (clé) | Ce que setup vérifie, puis fait s'il le faut |
 | --- | --- |
 | Système reconnu (`step.enroll.system`) | Debian 12 ou 13, Ubuntu 22.04 ou 24.04 (`hostinfo.OSName`), systemd, 1 Gio libre sous `/var/lib`. Rejouée à chaque fois |
-| Docker installé (`step.enroll.docker`) | Docker là : le plafond des journaux seul (ci-dessous). Sous « Observer » ou après un non : sautée (`–`). Sinon : le plafond écrit d'abord (le démon le lit à son premier démarrage), puis la clé du dépôt APT officiel (`https://download.docker.com/linux/<debian\|ubuntu>/gpg`, 64 Kio au plus), dont l'empreinte OpenPGP doit être celle du binaire (`brand.DockerKeyFingerprint`, `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`) : un seul bloc, une seule clé principale, sinon refus et rien n'est posé (`kit/pgpkey`). Posée en `/etc/apt/keyrings/docker.asc`, la source en `/etc/apt/sources.list.d/docker.list` (`deb [arch=<arch> signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/<id> <nom de code> stable`), puis `apt-get update` et `apt-get install -y --no-install-recommends` de `docker-ce` et `docker-ce-cli` (`5:29.10.0-1`), `containerd.io` (`2.4.2-3`), `docker-compose-plugin` (`5.7.2-1`), chacun avec le suffixe du système (`~debian.12~bookworm`). apt vérifie les paquets avec la clé posée. La ligne dit la version de Docker |
+| Docker installé (`step.enroll.docker`) | Docker là : le plafond des journaux seul (ci-dessous). Sous « Observer » ou après un non : sautée (`–`). Sinon : le plafond écrit d'abord (le démon le lit à son premier démarrage), puis la clé du dépôt APT officiel (`https://download.docker.com/linux/<debian\|ubuntu>/gpg`, 64 Kio au plus), dont l'empreinte OpenPGP doit être celle du binaire (`brand.DockerKeyFingerprint`, `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`) : un seul bloc, une seule clé principale, sinon refus et rien n'est posé (`kit/pgpkey`). Clé injoignable : la ligne dit « dépôt de Docker injoignable » et l'adresse, et le refus « relancez setup quand cette adresse répond, ou relancez-le avec --no-docker » (`setup.docker_unreachable`), sans l'erreur de Go. Posée en `/etc/apt/keyrings/docker.asc`, la source en `/etc/apt/sources.list.d/docker.list` (`deb [arch=<arch> signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/<id> <nom de code> stable`), puis `apt-get update` et `apt-get install -y --no-install-recommends` de `docker-ce` et `docker-ce-cli` (`5:29.10.0-1`), `containerd.io` (`2.4.2-3`), `docker-compose-plugin` (`5.7.2-1`), chacun avec le suffixe du système (`~debian.12~bookworm`). apt vérifie les paquets avec la clé posée. La ligne dit la version de Docker |
 | restic installé (`step.enroll.restic`) | Déjà là (`/usr/local/bin/restic` ou `/usr/bin/restic`) : « déjà fait ». Sous « Observer » ou après un non : sautée. Sinon : `https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_<arch>.bz2`, sa somme SHA-256 comparée à celle du binaire (`brand.ResticArchiveSums`, amd64 et arm64 ; une autre architecture est refusée), décompressé, posé d'un coup en `/usr/local/bin/restic` (`0755`). L'agent, lui, ne télécharge jamais restic |
 | Compte kagu créé (`step.setup.account`) | Après Docker : le compte de l'agent n'entre dans le groupe `docker` que si le groupe existe (R-B1-5). Les comptes `kagu` et `kagu-agent` (`useradd --system`) ; `/etc/kagu-agent` (root, `0755`) ; `/etc/kagu` (`root:kagu`, `0750`) et `config.toml` (`0640`) s'il manque : `listen = "127.0.0.1:8080"`, `state_dir` et, avec `--releases-url`, `releases_url` (`https://` seulement) (`config.RenderForSetup`, qui refuse une adresse publique sans HTTPS, R-CNX-5) ; un `config.toml` présent n'est pas réécrit, mais setup s'arrête s'il sert l'interface en clair hors de la machine. `state_dir` et l'état de l'agent créés ou remis en `0700` à leur compte |
 | Serveur démarré (`step.setup.server`) | Déjà fait si `GET /control/admin/health` répond. Sinon : le binaire `/usr/local/bin/kagu` présent, `state_dir` fermé (la règle de `serve`), l'unité `kagu.service` écrite si elle diffère (`machine.ServerUnitLines`, le texte de `docs/installation/kagu.service`), `systemctl enable --now`, puis 60 s d'attente de la socket de contrôle. Puis, si `/var/lib/kagu-setup/release/` existe (laissé par `install.sh`), `POST /control/admin/releases/import` : `serve` le revérifie avec ses clés et le range dans la bibliothèque ; la ligne dit « version vX.Y.Z dans la bibliothèque ». Rejoué à chaque setup, sans effet sur une version déjà là ; un refus arrête setup sur cette ligne, avec la raison de `serve` |
@@ -2377,7 +2378,7 @@ Une installation porte **plusieurs plans** de sauvegarde. Chacun a un
 **sujet** (son nom, qui préfixe ses fichiers), une **source** (ce qu'il
 sauvegarde), une **destination** et un nombre de copies à garder. Le plan
 `database` est celui de la base : chaque nuit, `serve` prend un instantané
-cohérent de sa base, l'emballe avec ses deux clés, le chiffre pour une clé
+cohérent de sa base, l'emballe avec `secret.key`, le chiffre pour une clé
 publique, et l'envoie à l'agent d'une **autre machine**. Il n'en garde aucune
 copie. Un plan dont la source est une **machine** (`agent`) dit quelle machine
 produit la sauvegarde, avec quel producteur et quelle sélection : la machine
@@ -2387,7 +2388,7 @@ transporter (« Une source produite par un agent », plus bas). Le
 
 | | |
 | --- | --- |
-| Ce qui part | Un tar sans compression de trois entrées exactement : `kagu.db` (l'instantané `VACUUM INTO`), `secret.key`, `server.key`, en `0600`. Nom : `<préfixe>-AAAAMMJJ-HHMMSS.tar.age` (UTC), le préfixe étant `kagu` pour le plan `database` (`brand.ID`) et le sujet du plan pour les autres. À côté, `kagu-key-<empreinte>.age` : la clé privée scellée |
+| Ce qui part | Un tar sans compression de deux entrées exactement : `kagu.db` (l'instantané `VACUUM INTO`), `secret.key`, en `0600`. Une archive d'avant, à trois entrées, porte encore `server.key` : la restauration la lit sous sa borne et ne l'écrit pas (R-SAUV-3), une clé de sauvegarde étant peut-être volée. Nom : `<préfixe>-AAAAMMJJ-HHMMSS.tar.age` (UTC), le préfixe étant `kagu` pour le plan `database` (`brand.ID`) et le sujet du plan pour les autres. À côté, `kagu-key-<empreinte>.age` : la clé privée scellée |
 | Chiffré comment | [age](https://age-encryption.org) : la clé publique `age1…` (X25519) chiffre ; la privée est scellée par `age.NewScryptRecipient(phrase)` (scrypt, facteur 2^18). L'empreinte est les 16 premiers hexadécimaux du SHA-256 de la clé publique. La bibliothèque est `filippo.io/age` : le format est lu par l'outil `age` courant, on restaure sans Kagu |
 | La phrase | 16 caractères au moins (runes, espaces de bord retirés), 1024 au plus. Saisie deux fois dans le navigateur, **une** reçue par le serveur, le temps de sceller la clé ; **jamais écrite**. Perdue, aucune sauvegarde ne se relit |
 | Une paire à la fois | `POST /api/backups/keyring` refuse si elle existe (`409 backup.keyring_exists`), sauf `replace: true`. Remplacer ne rend rien illisible : chaque sauvegarde a sa clé scellée à côté d'elle, nommée par empreinte |
@@ -2459,8 +2460,10 @@ emporter).
 **La restauration** se fait hors ligne, `serve` arrêté :
 `kagu backup restore -key <clé.age> -state <dossier> <sauvegarde.tar.age>`.
 La phrase se lit sur l'entrée standard (une ligne, jamais en argument) ; le
-dossier doit être vide ou absent (créé `0700`) ; seules les trois entrées
-connues sont extraites, chacune bornée (base 64 Gio, clés 64 Kio), en `0600`,
+dossier doit être vide ou absent (créé `0700`) ; seules `kagu.db` et
+`secret.key` sont écrites, chacune bornée (base 64 Gio, clé 64 Kio), en `0600`
+(le `server.key` d'une archive ancienne est lu sous sa borne et jeté, R-SAUV-3 :
+`serve` tire une clé neuve, à accepter par `agent trust set server-key`),
 et rien n'apparaît sous son nom définitif tant que l'archive n'est pas lue
 jusqu'au bout. La commande imprime la suite (`chown`, démarrer `serve`).
 
@@ -2599,7 +2602,7 @@ plan servant de nom d'objet, plus les deux
 noms de détail interdits), jamais `identity_sealed`.
 
 **Ce que cela ne garantit pas.** Qui a la phrase **et** une archive lit la
-base, `secret.key` et `server.key` : la phrase se garde dans un coffre, ailleurs
+base et `secret.key` (et `server.key` pour une archive d'avant) : la phrase se garde dans un coffre, ailleurs
 que les sauvegardes. Qui a la machine Kagu n'a pas besoin des
 sauvegardes. Une destination qui perd son disque perd ses sauvegardes : en
 avoir deux est à la charge de l'opérateur (huit au plus ; plusieurs plans
@@ -3958,6 +3961,30 @@ ou le service seul ; `?environnement=` choisit l'environnement). Les
 anciennes adresses `/services/projets…` y mènent. La tuile « N services non
 rangés » ouvre `/services?non-range=1`. Rien de neuf n'est stocké : ce sont
 des lectures.
+
+## Comment la fiche d'un service se lit
+
+La fiche d'un service (`/services/annuaire/{id}`, maquette 06 §4.6, FIX-E0511)
+est une lecture : rien de neuf n'est stocké, rien ne s'écrit en l'ouvrant.
+Sous l'en-tête, une **bande de faits** de quatre cases, puis des **onglets**.
+
+| Pièce | D'où elle vient | Où |
+| --- | --- | --- |
+| Adresse | `public_url` du service, réduite à son hôte ; « – » sans adresse publique | `addressHost` |
+| Version | Les versions non vides des conteneurs déclarés, sans doublon : une seule se lit, plusieurs se comptent (« 2 versions ») | `distinctVersions` |
+| Mémoire | La somme de `current.mem_used` des conteneurs du service que le serveur dit mesurés ; « – » quand aucun ne l'est | `memoryOf`, `GET /api/containers` |
+| Sauvegarde | La source `service` de l'aperçu `GET /api/backups/overview` portant cet identifiant, et son état tel que le serveur le juge (`sourceStatus`) ; sans source : « Pas sauvegardé » | `backupSourceOf`, `backupWord` |
+| Onglet Vue | Les tuiles à gauche (alertes, conteneurs déclarés, écart, liens, déploiement), les faits du service à droite (280 px) ; sur un téléphone, les faits passent après | `ServiceOverview` |
+| Onglet Journaux | Il ne se montre que si le service a un conteneur (G-19). Un choix de conteneur quand il y en a plusieurs, puis le même flux que la fiche du conteneur (`/api/containers/{id}/logs/stream`, quatre suivis au plus par agent, quinze minutes chacun) ; machine hors ligne, la carte le dit au lieu d'ouvrir un flux. Il a son adresse, `/services/annuaire/{id}/journaux` | `serviceTabsOf`, `LogsCard` |
+
+Les onglets de la maquette qui attendent leur étape (Versions, Adresses,
+Sauvegarde, Variables, Fichiers, Terminal) ne se montrent pas : un onglet sans
+contenu n'existe pas (G-19).
+
+**Coût.** La fiche lit la liste de **tous** les conteneurs et l'aperçu des
+sauvegardes, puis filtre dans le navigateur : deux lectures de plus par
+ouverture, pour ne pas ajouter de route. Avec beaucoup de conteneurs, une
+lecture par service serait plus légère ; ce serait une route de plus à tenir.
 
 ## Comment un conteneur se rattache à l'annuaire
 
@@ -5526,7 +5553,7 @@ liste vit dans `internal/domain/alert`.
    | `jobs` | `job_late`, `job_failed` |
    | `probes` | `probe_down`, `probe_password_removed`, `cert_expiring`, `cert_expired`, `cert_untrusted` |
    | `backups` | `backup_stale`, `restore_test_stale`, `source_unprotected`, `target_full`, `target_unreachable` |
-   | `updates` | `agent_rolled_back` |
+   | `updates` | `agent_rolled_back`, `service_rolled_back`, `release_key_retired` |
    | `access` | `totp_locked` |
 
 | Alerte | Source | S'ouvre quand | Se résout quand | Gravité |
@@ -5545,6 +5572,7 @@ liste vit dans `internal/domain/alert`.
 | Disque presque plein | `resource`, par volume, à chaque lecture | **85 %** par défaut ; aggravée à **95 %**. Réglable, globalement et par machine | sous le seuil d'attention **moins 5 points** (80 % par défaut), ou volume disparu | attention → danger |
 | Processeur très chargé | `resource`, à chaque lecture | la **moyenne** des lectures de la fenêtre (**15 min** par défaut) atteint **95 %** ; aggravée à **99 %**. Réglable, globalement et par machine | la moyenne repasse sous le seuil d'attention **moins 5 points** (90 %) | attention → danger |
 | Horloge du serveur non synchronisée | `serve` (`alert.ClockWatch`), au démarrage puis chaque minute | l'horloge de la machine Kagu n'est pas synchronisée depuis **15 min** (`ClockUnsyncedDelay`) ; objet « serveur » (`server`), sans machine ni lien ; l'alerte dit depuis quand et quoi faire (`timedatectl status`, `timedatectl set-ntp true`, ou chrony) | une lecture synchronisée | attention |
+| Clé de signature des versions retirée | `serve` (`alert.ReleaseKeyWatch`), au démarrage puis chaque minute | la note `release-keys-retired` de `state_dir` porte une clé de plus (une version de secours l'a retirée, R-B2-10) ; une alerte **par clé**, objet « serveur » (`server`) nommé par l'identifiant court de la clé (16 chiffres hexadécimaux, comme `minisign` l'affiche) ; la cause dit la clé et le jour de l'ouverture | **jamais** : la note ne se vide pas ; la lire (acquittement) la sort du compteur rouge, elle reste ouverte et dans « À traiter » (décision de Lucas, 30/11/2026) | attention |
 | Code à six chiffres suspendu | `auth`, au code faux qui atteint le seuil (5 d'affilée par défaut) | la suspension commence ; un nouvel échec pendant elle ne rouvre rien ; l'alerte nomme la source du dernier code faux et l'heure de la fin | `admin unlock`, un code juste ou le retrait du code (pas l'échéance seule) | danger |
 | Mémoire presque pleine | `resource`, à chaque lecture | la moyenne de la fenêtre (**15 min**) atteint **90 %** ; aggravée à **95 %**. Réglable, globalement et par machine | idem, sous 85 % par défaut | attention → danger |
 | Agent revenu à la version précédente | `action`, au rapport de l'agent | la mise à jour n'a pas été confirmée à temps (`timeout`) ou a planté (`crash`) : l'agent est revenu seul à la précédente ; la remise en état qui échoue à son tour (`failed`) | une mise à jour ou un retour arrière confirmé sur cette machine | attention, danger si la remise en état a échoué |
@@ -8328,6 +8356,17 @@ binaire. Une version signée par la clé de secours, une fois installée, lui fa
 retirer la courante (`<état>/release-keys-retired`, `0600`) : ce qu'elle signe
 ensuite est refusé `signature_invalid`, même par un binaire d'avant revenu par
 retour arrière.
+
+**L'alerte de la clé retirée** (HC-945, ARB-13 Q5). `serve` relit la note
+`release-keys-retired` au démarrage puis chaque minute (`alert.ReleaseKeyWatch`,
+`release.RetiredKeys`) : une clé de plus ouvre l'alerte `release_key_retired`,
+quel que soit le chemin de l'import (`serve`, ou `kagu release import` à la
+main, que le serveur ne voit pas passer). Elle se lit dans « À traiter » de
+l'accueil et dans Paramètres › À propos (`AlertRow`, aucun écran de plus), avec
+la clé et le jour. **Ce que ça coûte** : la note ne dit pas quand la clé a été
+retirée, le jour affiché est celui où `serve` l'a vue (la minute qui suit
+l'import, ou le démarrage de `serve` si la note existait avant lui) ; une note
+effacée à la main n'efface pas l'alerte déjà ouverte.
 
 **Le serveur aussi** (R-B2-10, ARB-8). `serve` qui importe une version de
 secours (`release import`, `releases/import`, ou `upgrade` qui la lui fait

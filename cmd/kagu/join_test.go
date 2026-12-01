@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -111,6 +113,7 @@ func newJoinBench(t *testing.T) *joinBench {
 		t.Fatal(err)
 	}
 	b.db, b.server = db, parts
+	b.agentStarted = b.touchAgent
 	b.proxy = &keyProxy{next: srv, forged: base64.StdEncoding.EncodeToString(forged)}
 	remote := httptest.NewTLSServer(b.proxy)
 	t.Cleanup(remote.Close)
@@ -120,6 +123,19 @@ func newJoinBench(t *testing.T) *joinBench {
 	}
 	_, b.key, _ = parts.actions.ServerKey()
 	return b
+}
+
+// touchAgent est le premier signal de l'agent, posé avant que join rapporte
+// « Agent démarré » : systemctl rend la main quand l'agent tourne déjà.
+func (b *joinBench) touchAgent() {
+	ctx := context.Background()
+	token, err := b.db.TokenByHash(ctx, ident.HashToken(b.token))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := b.db.TouchAgent(ctx, token.AgentID, time.Now()); err != nil {
+		b.t.Fatal(err)
+	}
 }
 
 // line est la ligne d'ajout de l'écran, sans le jeton.
@@ -442,3 +458,29 @@ func joinSteps(t *testing.T) []setupStep {
 	var run joinRun
 	return run.steps()
 }
+
+// Le jeton de --token-file est au compte de l'appelant : son groupe ne compte
+// pas (docs/installation.md, « à root, 0600 »).
+func TestJoin_TokenFileOfAnotherGroupIsAccepted(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("token\n"), tokenFileMode); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := *info.Sys().(*syscall.Stat_t)
+	stat.Gid++
+	if !ownedByCaller(otherGroup{info, &stat}) {
+		t.Fatal("a token file of the caller's account, in another group, is refused")
+	}
+}
+
+// otherGroup rend le fichier tel quel, avec les attributs qu'on lui donne.
+type otherGroup struct {
+	fs.FileInfo
+	stat *syscall.Stat_t
+}
+
+func (o otherGroup) Sys() any { return o.stat }

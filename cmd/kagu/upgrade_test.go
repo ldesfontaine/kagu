@@ -475,7 +475,7 @@ func (s *upgradeSystemFake) RunAsAccount(account fsx.Owner, args []string) (stri
 
 func (s *upgradeSystemFake) RunInUnit(args []string) error {
 	s.unitArgs = upgradeUnitLine(s.bench.paths.binary, args)
-	state, err := readUpgradeState(s.bench.paths.stateFile)
+	state, err := readStateFile[upgradeState](s.bench.paths.stateFile)
 	if err != nil {
 		return err
 	}
@@ -996,7 +996,7 @@ func TestUpgrade_ARefusedImportLeavesNothingStaged(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(b.paths.stagingDir, upgradeTarget)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("version left staged: %v", err)
 	}
-	state, err := readUpgradeState(b.paths.stateFile)
+	state, err := readStateFile[upgradeState](b.paths.stateFile)
 	if err != nil || state.Staged != "" {
 		t.Fatalf("state %+v, %v", state, err)
 	}
@@ -1065,7 +1065,7 @@ func TestUpgrade_AsksBeforeMigratingTheAgentPolicy(t *testing.T) {
 			if strings.Contains(strings.Join(b.system.unitArgs, " "), "consent") {
 				t.Fatalf("the consent rides on the command line: %v", b.system.unitArgs)
 			}
-			if state, err := readUpgradeState(b.paths.stateFile); err != nil || state.PolicyConsent || !state.Finished {
+			if state, err := readStateFile[upgradeState](b.paths.stateFile); err != nil || state.PolicyConsent || !state.Finished {
 				t.Fatalf("the consent is not consumed: %+v %v", state, err)
 			}
 			if stored := storedPolicy(t, b.place); !slices.ContainsFunc(stored.Rights, func(right agentpolicy.Capability) bool { return right.Name == "docker.deploy" }) {
@@ -1230,6 +1230,17 @@ func TestR_B2_10_UpgradeErasesThePreviousBinaryOfARetiredKey(t *testing.T) {
 				t.Fatalf("import: retired %v, %v", retired, err)
 			}
 		}, true, true},
+		{"remedy signed by the backup key, current key already noted", func(b *upgradeBench) {
+			// la note retire déjà la courante : serve ne la dit plus
+			// retirée à l'import, seul l'état de state_dir le sait.
+			b.publish(b.withBackupKey())
+			state, err := os.OpenRoot(b.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer state.Close()
+			retireCurrentKey(t, b, state)
+		}, true, false},
 		{"signed by the current key, no floor", func(b *upgradeBench) {
 			b.publish(b.private)
 		}, false, false},

@@ -227,7 +227,10 @@ installe les deux, aux versions inscrites dans la version signée de Kagu,
 jamais « la dernière ». Un non, Docker absent, pose « Observer » à la place de
 « Gérer » ou « Gérer en root » : la ligne « Agent de cette machine » passe en
 jaune et donne la ligne de root qui posera le jeu demandé, à lancer une fois
-Docker installé ([Coller une ligne de Kagu en root](#coller-une-ligne-de-kagu-en-root)). `setup` crée ensuite les comptes `kagu` et
+Docker installé ([Coller une ligne de Kagu en root](#coller-une-ligne-de-kagu-en-root)) ;
+`setup` relancé sans `--no-docker` repose aussi la question. Le dépôt de
+Docker injoignable, la ligne nomme l'adresse : relancez `setup` quand elle
+répond, ou avec `--no-docker`. `setup` crée ensuite les comptes `kagu` et
 `kagu-agent`, `/etc/kagu/config.toml` (`listen = "127.0.0.1:8080"`),
 `state_dir` en `0700`, l'unité du serveur, puis l'agent de cette machine,
 enrôlé par sa socket locale, son jeu de droits et `backup.receive` (la
@@ -2359,7 +2362,7 @@ mêmes `chown -h`, à `root:root`, puis `userdel kagu-agent`.
 **La sauvegarde intégrée.** **Sauvegardes** envoie chaque
 nuit (après 3 h, heure du serveur ; `night_hour` de `config.toml` la change)
 un instantané chiffré de la base, avec
-`secret.key` et `server.key`, à l'agent d'une **autre machine**. Kagu n'en
+`secret.key` (pas `server.key`, voir plus bas), à l'agent d'une **autre machine**. Kagu n'en
 garde aucune copie. Trois gestes, dans l'ordre :
 
 1. **Créer la clé** : une phrase de passe d'au moins 16 caractères, saisie
@@ -2433,8 +2436,9 @@ intérêt). La sauvegarde à chaud ci-dessous ne la contient pas ; la sauvegarde
 cat /var/lib/kagu/secret.key /var/lib/kagu/server.key
 ```
 
-`server.key` se garde de même, une fois, à part : elle ne change pas non
-plus, sauf rotation (sauvegardez-la après `finish-server-key`).
+`server.key` n'est pas dans la sauvegarde chiffrée de la base (la copie à la
+main ci-dessus reste possible) : après une restauration,
+`serve` en tire une neuve (voir [Restaurer une sauvegarde chiffrée](#restaurer-une-sauvegarde-chiffrée)).
 
 La base est en mode WAL : copier `kagu.db` seul pendant que `serve`
 tourne donne une copie incomplète. Deux façons sûres.
@@ -2612,7 +2616,9 @@ install -m 0600 -o kagu -g kagu secret.key /var/lib/kagu/secret.key
 
 La clé doit être celle de la base restaurée. Une sauvegarde à froid (`tar`)
 rend les deux ensemble. Posez `server.key` de même : avec la clé d'avant, les
-agents reprennent les ordres sans rien faire ; sans elle, ré-enrôlez-les.
+agents reprennent les ordres sans rien faire ; sans elle, `serve` en tire une
+neuve que chaque machine accepte par `kagu agent trust set server-key`, sans
+ré-enrôler (voir [Restaurer une sauvegarde chiffrée](#restaurer-une-sauvegarde-chiffrée)).
 
 ```sh
 install -m 0600 -o kagu -g kagu server.key /var/lib/kagu/server.key
@@ -2647,8 +2653,8 @@ kagu backup restore -key kagu-key-0123456789abcdef.age \
 La phrase de passe se lit sur l'entrée standard (une ligne, jamais en
 argument ; elle s'affiche à la frappe si l'entrée est un terminal). Le dossier
 `-state` doit être **vide ou absent** (créé en `0700`) : la commande ne
-restaure jamais par-dessus une base. Elle écrit `kagu.db`, `secret.key` et
-`server.key` en `0600`, rien d'autre, et rien n'apparaît sous son nom définitif
+restaure jamais par-dessus une base. Elle écrit `kagu.db` et `secret.key`
+en `0600`, rien d'autre, et rien n'apparaît sous son nom définitif
 tant que l'archive n'est pas lue jusqu'au bout. Puis :
 
 ```sh
@@ -2656,15 +2662,19 @@ chown -R kagu:kagu /var/lib/kagu
 systemctl start kagu
 ```
 
-Les agents se reconnectent seuls : `server.key` est celle d'avant, ils n'ont
-rien à ré-enrôler.
+Une archive faite avant ce changement porte encore `server.key` : la commande la
+lit sans l'écrire, elle est peut-être volée. Au démarrage, `serve` tire une clé
+neuve ; chaque agent refuse les ordres (`bad_signature`) jusqu'à ce que root y
+colle `kagu agent trust set server-key <clé>`, sans ré-enrôler. La ligne à
+copier se lit sur la fiche de la machine, carte « Ordres » ; `kagu secrets
+server-key`, sur la machine Kagu, imprime l'empreinte à comparer.
 
 **Sans Kagu**, avec l'outil [`age`](https://age-encryption.org) seul :
 
 ```sh
 age -d -o cle.txt kagu-key-0123456789abcdef.age          # demande la phrase
-age -d -i cle.txt kagu-20261021-030000.tar.age | tar -x   # kagu.db, secret.key, server.key
-install -m 0600 -o kagu -g kagu kagu.db secret.key server.key /var/lib/kagu/
+age -d -i cle.txt kagu-20261021-030000.tar.age | tar -x   # kagu.db, secret.key (et server.key, à ne pas poser, dans une archive ancienne)
+install -m 0600 -o kagu -g kagu kagu.db secret.key /var/lib/kagu/
 shred -u cle.txt
 ```
 

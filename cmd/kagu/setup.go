@@ -171,7 +171,7 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 		return &refusal{message: r.text.Format("setup.locked", r.paths.lockFile)}
 	}
 	defer release()
-	if r.state, err = readSetupState(r.paths.stateFile); err != nil {
+	if r.state, err = readStateFile[setupState](r.paths.stateFile); err != nil {
 		return err
 	}
 	fmt.Fprintln(r.out, r.text.Format("setup.title", version.Number()))
@@ -206,22 +206,6 @@ func holdLock(path string) (release func(), held bool, err error) {
 		return nil, false, fmt.Errorf("take the lock %s: %w", path, err)
 	}
 	return func() { _ = lock.Close() }, true, nil
-}
-
-// readSetupState relit setup.json ; absent, setup part de rien.
-func readSetupState(path string) (setupState, error) {
-	var state setupState
-	content, err := os.ReadFile(path) // #nosec G304 -- chemin de brand.
-	if errors.Is(err, fs.ErrNotExist) {
-		return state, nil
-	}
-	if err != nil {
-		return state, fmt.Errorf("read %s: %w", path, err)
-	}
-	if err := json.Unmarshal(content, &state); err != nil {
-		return state, fmt.Errorf("read %s: %w", path, err)
-	}
-	return state, nil
 }
 
 // saveSetupState écrit setup.json d'un coup, à root, en 0600. Tant que le

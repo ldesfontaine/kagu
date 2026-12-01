@@ -691,7 +691,6 @@ const doorJudge = "internal/domain/directory/door.go"
 var baseProjectNameExceptions = map[string]string{
 	"internal/domain/directory/shown.go ListShown":                  "affichage : range le socle en dernier sur l'écran Projets, aucune garde n'y lit (ARB-23)",
 	"internal/edge/store/migration_environments.go freeProjectName": "proposition de rangement de la migration : ne propose pas « socle » à un service ordinaire, avant tout jeton (ARB-23)",
-	"internal/view/manifest/plan_warnings.go socleWarnings":         "le signal du plan refait encore la table du socle, jusqu'à REFAC-PORTE-PLAN (ARB-23)",
 }
 
 // baseProjectNameCompares relève les comparaisons à BaseProjectName (==, !=,
@@ -1477,5 +1476,72 @@ func verifyFiltered(file string, stateDir *os.Root) error {
 	}
 	if got := unfilteredReleaseKeys(fileSet, file); len(got) != 1 || !strings.Contains(got[0], "(verify)") {
 		t.Errorf("unfiltered release keys not caught, or filtered ones caught: %v", got)
+	}
+}
+
+// rootFileWriters relève les fonctions qui créent un dossier, l'ouvrent en
+// racine et y écrivent un fichier d'un coup : le corps de writeSystemFile.
+func rootFileWriters(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Body == nil {
+			continue
+		}
+		called := map[string]bool{}
+		ast.Inspect(function.Body, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				called[calledName(call)] = true
+			}
+			return true
+		})
+		if called["MkdirAll"] && called["OpenRoot"] && called["WriteAtomic"] {
+			found = append(found, fmt.Sprintf("%s (%s)", fileSet.Position(function.Pos()), function.Name.Name))
+		}
+	}
+	return found
+}
+
+// Un fichier de root s'écrit par writeSystemFile (cmd/kagu/setup_docker.go),
+// pas par un second corps MkdirAll + OpenRoot + WriteAtomic (FIX-REVUE-E4-6).
+func TestOneDefinition_RootFilesAreWrittenOnce(t *testing.T) {
+	var found []string
+	checked := 0
+	forEachGoFile(t, filepath.Join(moduleRoot(), "cmd", "kagu"), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		checked++
+		found = append(found, rootFileWriters(fileSet, file)...)
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	if len(found) != 1 || !strings.HasSuffix(found[0], "(writeSystemFile)") {
+		t.Errorf("un fichier de root s'écrit par writeSystemFile, seul corps MkdirAll + OpenRoot + WriteAtomic de cmd/kagu ; trouvé : %v", found)
+	}
+}
+
+func TestOneDefinition_RootFileGuardCatchesItsFault(t *testing.T) {
+	const faulty = `package faulty
+
+func writeSystemFile(path string) {
+	os.MkdirAll(path, 0o755)
+	os.OpenRoot(path)
+	fsx.WriteAtomic(nil, path, nil, 0o644)
+}
+
+func writeAgain(path string) {
+	os.MkdirAll(path, 0o755)
+	os.OpenRoot(path)
+	fsx.WriteAtomic(nil, path, nil, 0o755)
+}
+
+func other(path string) { os.OpenRoot(path) }
+`
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "faulty.go", faulty, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rootFileWriters(fileSet, file); len(got) != 2 {
+		t.Errorf("copy of writeSystemFile not caught: %v", got)
 	}
 }

@@ -124,7 +124,7 @@ func newBench(t *testing.T, reportedRights string) *bench {
 	b.outbox.SetFreeBytes(func(string) (uint64, error) { return 1 << 40, nil })
 	b.actions.SetOutbox(b.outbox)
 
-	// Les deux clés que la sauvegarde emporte avec la base.
+	// La clé que la sauvegarde emporte avec la base, et celle qu'elle laisse.
 	if err := stateDir.WriteFile(brand.SecretKeyFile, []byte("clé de chiffrement de test"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestCreateDestination_StopsAtTheCeiling(t *testing.T) {
 }
 
 // Une sauvegarde : un colis dont l'archive se déchiffre avec la phrase en
-// trois fichiers dont une base saine, la clé scellée à côté, aucune copie en
+// deux fichiers dont une base saine, la clé scellée à côté, aucune copie en
 // clair ; puis deux ordres, la réception puis l'élagage.
 func TestRun_StagesAnEncryptedArchiveAndSendsReceiveThenPrune(t *testing.T) {
 	b := newBench(t, rights)
@@ -386,7 +386,7 @@ func TestRun_StagesAnEncryptedArchiveAndSendsReceiveThenPrune(t *testing.T) {
 		entries[header.Name], _ = io.ReadAll(unpacker)
 		order = append(order, header.Name)
 	}
-	if strings.Join(order, ",") != brand.DatabaseFile+","+brand.SecretKeyFile+","+brand.ServerKeyFile {
+	if strings.Join(order, ",") != brand.DatabaseFile+","+brand.SecretKeyFile {
 		t.Fatalf("entries %v", order)
 	}
 	if string(entries[brand.SecretKeyFile]) != "clé de chiffrement de test" {

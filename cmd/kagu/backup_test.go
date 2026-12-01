@@ -18,8 +18,8 @@ import (
 // #nosec G101 -- une phrase d'essai.
 const restorePassphrase = "une phrase de test assez longue" // gitleaks:allow
 
-// restoreBench fabrique ce que la nuit dépose : une archive age de trois
-// fichiers, et la clé privée scellée par la phrase.
+// restoreBench fabrique ce que la nuit dépose : une archive age de deux
+// fichiers (trois pour une archive d'avant), et la clé privée scellée par la phrase.
 type restoreBench struct {
 	archive string
 	key     string
@@ -38,7 +38,7 @@ func newRestoreBench(t *testing.T, entries ...string) *restoreBench {
 		brand.ServerKeyFile: "une autre clé de test",
 	}}
 	if len(entries) == 0 {
-		entries = []string{brand.DatabaseFile, brand.SecretKeyFile, brand.ServerKeyFile}
+		entries = []string{brand.DatabaseFile, brand.SecretKeyFile}
 	}
 	var packed bytes.Buffer
 	encrypter, err := age.Encrypt(&packed, identity.Recipient())
@@ -105,7 +105,8 @@ func TestBackupRestore_ExtractsIntoAnEmptyDirectoryAndRefusesAFullOne(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range b.files {
+	for _, name := range []string{brand.DatabaseFile, brand.SecretKeyFile} {
+		want := b.files[name]
 		content, err := os.ReadFile(filepath.Join(state, name))
 		info, statErr := os.Stat(filepath.Join(state, name))
 		if err != nil || string(content) != want || statErr != nil || info.Mode().Perm() != 0o600 {
@@ -114,6 +115,12 @@ func TestBackupRestore_ExtractsIntoAnEmptyDirectoryAndRefusesAFullOne(t *testing
 	}
 	if info, err := os.Stat(state); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("state dir %v %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(state, brand.ServerKeyFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s was written: %v", brand.ServerKeyFile, err)
+	}
+	if !strings.Contains(stdout, "server-key") {
+		t.Errorf("the new key to accept is not named:\n%s", stdout)
 	}
 	if !strings.Contains(stdout, "chown") || !strings.Contains(stdout, brand.ServerUnit) {
 		t.Fatalf("the next steps are missing:\n%s", stdout)
@@ -157,6 +164,23 @@ func TestBackupRestore_WrongPassphraseOrBrokenArchiveLeavesNothing(t *testing.T)
 	entries, _ := os.ReadDir(state)
 	for _, entry := range entries {
 		t.Errorf("left behind: %s", entry.Name())
+	}
+}
+
+// R-SAUV-3 : une archive d'avant, à trois fichiers, se restaure sans poser
+// `server.key`.
+func TestBackupRestore_AnArchiveFromBeforeRestoresWithoutTheServerKey(t *testing.T) {
+	b := newRestoreBench(t, brand.DatabaseFile, brand.SecretKeyFile, brand.ServerKeyFile)
+	state := filepath.Join(t.TempDir(), "etat")
+	if _, _, err := b.restore(state, restorePassphrase+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(state)
+	if len(entries) != 2 {
+		t.Errorf("%d files restored, want 2", len(entries))
+	}
+	if _, err := os.Stat(filepath.Join(state, brand.ServerKeyFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s was written: %v", brand.ServerKeyFile, err)
 	}
 }
 
