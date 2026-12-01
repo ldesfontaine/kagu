@@ -107,6 +107,10 @@ const (
 	MachineRole Action = "machine.role"
 	// Le type et l'hôte que l'opérateur a corrigés pour la machine.
 	MachinePlacement Action = "machine.placement"
+	// Le domaine de base et le nom public de la machine, posés, changés ou
+	// retirés : la nouvelle valeur et l'ancienne (previous).
+	MachineBaseDomain Action = "machine.base_domain"
+	MachinePublicName Action = "machine.public_name"
 
 	// L'agent est enrôlé (la machine créée ou retrouvée) ou révoqué : l'objet
 	// est l'agent, nommé par sa machine. Avant la table agents, l'enrôlement
@@ -280,6 +284,7 @@ const (
 func Actions() []Action {
 	return []Action{
 		MachineReenroll, MachineDelete, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineRole, MachinePlacement,
+		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,

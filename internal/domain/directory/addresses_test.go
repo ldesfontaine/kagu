@@ -18,12 +18,16 @@ type recordingJudge struct {
 	machines [][]string
 }
 
-func (j *recordingJudge) Judge(_ context.Context, address directory.Address, machineAddresses []string) directory.Verdict {
+func (j *recordingJudge) Judge(_ context.Context, address directory.Address, machine directory.MachineReach) directory.Verdict {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.hosts = append(j.hosts, address.Host)
-	j.machines = append(j.machines, machineAddresses)
+	j.machines = append(j.machines, machine.Addresses)
 	return directory.Verdict{CheckedAt: testNow, Name: directory.VerdictLine{Tone: directory.ToneOK}}
+}
+
+func (j *recordingJudge) CheckBaseDomain(context.Context, directory.MachineReach) directory.BaseDomainVerdict {
+	return directory.BaseDomainVerdict{CheckedAt: testNow, VerdictLine: directory.VerdictLine{Tone: directory.ToneOK}}
 }
 
 func (j *recordingJudge) count() int {

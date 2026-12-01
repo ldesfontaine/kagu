@@ -81,9 +81,10 @@ type Store interface {
 	AddressHostHolder(ctx context.Context, host string) (string, error)
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
-	// MachineAddress rend l'adresse par laquelle la machine se présente à
-	// serve ; vide tant qu'elle n'en a pas donné.
-	MachineAddress(ctx context.Context, machineID string) (string, error)
+	// MachineReach rend l'adresse par laquelle la machine se présente à serve
+	// (vide tant qu'elle n'en a pas donné), son domaine de base et son nom
+	// public ; machine.ErrNotFound pour une machine inconnue.
+	MachineReach(ctx context.Context, machineID string) (MachineReach, error)
 }
 
 // Containers est ce que l'annuaire lit des conteneurs observés : les

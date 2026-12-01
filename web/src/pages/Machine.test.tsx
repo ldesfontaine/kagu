@@ -46,6 +46,8 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
     roles: [],
     role: "generic",
     modules: [],
+    base_domain: "",
+    public_name: "",
     kind: "vps",
     kind_override: "",
     host: null,

@@ -34,6 +34,7 @@ import { JobWizard } from "./pages/jobs/JobWizard";
 import { MachinePage } from "./pages/Machine";
 import { AddMachine } from "./pages/machines/AddMachine";
 import { DeclareProxmoxHost } from "./pages/machines/DeclareProxmoxHost";
+import { DomainsMachine } from "./pages/machines/DomainsMachine";
 import { PlacementMachine } from "./pages/machines/PlacementMachine";
 import { ReenrollMachine } from "./pages/machines/ReenrollMachine";
 import { ProbeWizard } from "./pages/probes/ProbeWizard";
@@ -106,6 +107,7 @@ export function App() {
           <Route path="reenroller" element={<ReenrollMachine />} />
           <Route path="proxmox" element={<DeclareProxmoxHost />} />
           <Route path="emplacement" element={<PlacementMachine />} />
+          <Route path="domaine" element={<DomainsMachine />} />
         </Route>
         <Route path="machines/:id/:tab" element={<MachinePage />} />
         {/* Projets, la première porte ; un projet n'a sa page que s'il a plusieurs services ou environnements. */}

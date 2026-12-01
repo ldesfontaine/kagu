@@ -49,6 +49,10 @@ type machineJSON struct {
 	// de son rôle et ceux que l'agent observe (internal/kit/module).
 	Role    string   `json:"role"`
 	Modules []string `json:"modules"`
+	// Son domaine de base et son nom public (D5 R-D5-6, R-D5-22) ; vides sans
+	// valeur.
+	BaseDomain string `json:"base_domain"`
+	PublicName string `json:"public_name"`
 	// Où elle tourne : le type retenu (la correction de l'opérateur, sinon ce
 	// que l'hôte ou l'agent en disent), la correction seule (vide sans), et
 	// l'hôte qui la porte, null s'il n'est pas connu.
@@ -363,6 +367,8 @@ func machineToJSON(machineStatus machine.Status, orderEnd time.Time) machineJSON
 		ReportRejected: orEmpty(machineStatus.ReportRejected),
 		UpdateLast:     machineStatus.UpdateLast,
 		Role:           string(machineStatus.Role),
+		BaseDomain:     machineStatus.BaseDomain,
+		PublicName:     machineStatus.PublicName,
 		LastSeenAt:     httpx.TimeOrNil(machineStatus.LastSeenAt),
 		Agent:          agentToJSON(machineStatus.Agent, orderEnd),
 	}
@@ -602,6 +608,74 @@ func (s *Server) setRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, s.machineJSONOf(found, facts))
+}
+
+type baseDomainRequest struct {
+	BaseDomain string `json:"base_domain"`
+}
+
+// setBaseDomain pose, change ou retire le domaine de base de la machine :
+// machine.base_domain.set, niveau 1.
+func (s *Server) setBaseDomain(w http.ResponseWriter, r *http.Request) {
+	var request baseDomainRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	updated, err := s.machines.SetBaseDomain(r.Context(), r.PathValue("id"), request.BaseDomain)
+	s.writeMachineAfter(w, r, updated, err)
+}
+
+type publicNameRequest struct {
+	PublicName string `json:"public_name"`
+}
+
+// setPublicName pose, change ou retire le nom public de la machine :
+// machine.public_name.set, niveau 1.
+func (s *Server) setPublicName(w http.ResponseWriter, r *http.Request) {
+	var request publicNameRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	updated, err := s.machines.SetPublicName(r.Context(), r.PathValue("id"), request.PublicName)
+	s.writeMachineAfter(w, r, updated, err)
+}
+
+// writeMachineAfter répond par la machine relue après un geste sur elle.
+func (s *Server) writeMachineAfter(w http.ResponseWriter, r *http.Request, updated machine.Machine, err error) {
+	if s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	found, err := s.machines.Get(r.Context(), updated.ID)
+	if s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	facts, err := s.readMachineFacts(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, s.machineJSONOf(found, facts))
+}
+
+// Le relevé de l'enregistrement générique : le nom tiré et résolu, et la
+// ligne, au ton et à la phrase de la ligne « Nom » d'une adresse.
+type baseDomainVerdictJSON struct {
+	CheckedAt time.Time `json:"checked_at"`
+	Name      string    `json:"name"`
+	Valid     bool      `json:"valid"`
+	verdictLineJSON
+}
+
+// checkBaseDomain vérifie l'enregistrement générique du domaine de base par
+// un nom tiré au hasard (R-ADR-2) : « Vérifier ». Une lecture : rien n'est
+// écrit ; la route est fermée aux jetons jusqu'au registre des lectures.
+func (s *Server) checkBaseDomain(w http.ResponseWriter, r *http.Request) {
+	verdict, err := s.directory.CheckBaseDomain(r.Context(), r.PathValue("id"))
+	if s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, baseDomainVerdictJSON{
+		CheckedAt: verdict.CheckedAt.UTC(), Name: verdict.Name, Valid: verdict.Valid(), verdictLineJSON: lineToJSON(verdict.VerdictLine),
+	})
 }
 
 // removeMachineRequest : garder l'historique archive la machine au lieu de

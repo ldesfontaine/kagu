@@ -4,7 +4,7 @@ import type { Tone } from "./tone";
 
 // Les arguments d'une phrase du verdict, dans l'ordre où les catalogues les
 // placent (%s, %s) : le serveur les nomme, le catalogue les lit dans cet ordre.
-const todoArgumentOrder = ["host", "ip", "days", "code"] as const;
+const todoArgumentOrder = ["host", "ip", "target", "days", "code"] as const;
 
 export function todoArguments(todo: AddressTodo): string[] {
   return todoArgumentOrder.flatMap((name) => {

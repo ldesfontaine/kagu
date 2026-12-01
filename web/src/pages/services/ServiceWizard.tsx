@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type DeclaredService, type Origin, type Project, type ProposalSource } from "../../api/directory";
+import {
+  saveDeclaredService,
+  useAddressProposal,
+  useDeclaredService,
+  useGaps,
+  useProjects,
+  useProposal,
+  type DeclaredService,
+  type Origin,
+  type Project,
+  type ProposalSource,
+} from "../../api/directory";
 import { useMachines, type Machine } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
@@ -131,6 +142,18 @@ export function ServiceWizard() {
   };
   const submitLabel = isEditing ? t("directory.save") : t("directory.create");
 
+  // L'adresse que le serveur propose sous le domaine de base de la machine
+  // (R-D5-6) ; l'écran ne la compose pas. Un projet tout juste créé se lit
+  // d'abord : rien ne part tant que la liste ne le connaît pas.
+  const placedIn = projects.data?.projects.find((project) => project.environments.some((environment) => environment.id === values.environmentID));
+  const placementKnown = values.environmentID === "" || placedIn !== undefined;
+  const addressProposal = useAddressProposal(
+    ready && placementKnown && values.machineID !== "" && values.name !== ""
+      ? { machineID: values.machineID, projectID: placedIn?.id ?? "", environmentID: values.environmentID, name: values.name }
+      : null,
+  );
+  const proposedHost = addressProposal.data?.host ?? null;
+
   const header = heading(t, isEditing, accepting, unit !== "");
   return (
     <Modal title={header.title} onClose={close} dirty={ready && isFormModified(values, base)} wide>
@@ -147,7 +170,7 @@ export function ServiceWizard() {
       )}
       {ready && (
         <Wizard
-          steps={stepsOf(t, form, machines.data?.machines ?? [], projects.data?.projects ?? [], projects.data?.main_environment_name ?? "")}
+          steps={stepsOf(t, form, machines.data?.machines ?? [], projects.data?.projects ?? [], projects.data?.main_environment_name ?? "", proposedHost)}
           mode={isEditing ? "edit" : "create"}
           startAt={startAt}
           onSubmit={save}
@@ -190,6 +213,7 @@ function stepsOf(
   machines: Pick<Machine, "id" | "name" | "kind">[],
   projects: Pick<Project, "id" | "name" | "environments">[],
   mainEnvironmentName: string,
+  proposedHost: string | null,
 ): WizardStep[] {
   const { values, change } = form;
 
@@ -340,6 +364,7 @@ function stepsOf(
             </Field>
           )}
           <NewProject mainEnvironmentName={mainEnvironmentName} onCreated={(project) => change("environmentID", mainEnvironmentOf(project)?.id ?? "")} />
+          <ProposedAddress host={proposedHost} machineID={values.machineID} />
         </>
       ),
       summary: () => [
@@ -350,6 +375,23 @@ function stepsOf(
       ],
     },
   ];
+}
+
+// Dessous, l'adresse qui sera donnée (06 §4.9) ; sans domaine de base, le
+// geste qui le pose sur la machine du service. Rien tant qu'elle se lit.
+function ProposedAddress({ host, machineID }: { host: string | null; machineID: string }) {
+  const t = useT();
+  if (host === null) {
+    return null;
+  }
+  if (host === "") {
+    return (
+      <Button small variant="link" icon="plus" to={`/machines/${machineID}/domaine`}>
+        {t("machine.base_domain_set")}
+      </Button>
+    );
+  }
+  return <p className="secondary mono">{t("address.proposed", host)}</p>;
 }
 
 // Une unité : le champ qui la retrouve parmi ce que la machine montre

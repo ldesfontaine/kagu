@@ -12,3 +12,18 @@ func init() {
 		Level: 2, Token: true, Audit: audit.MachineDelete,
 	})
 }
+
+// Le domaine de base et le nom public n'écrivent que dans la base : niveau 1,
+// chacun se défait par lui-même avec l'ancienne valeur, que l'audit garde.
+func init() {
+	Default.MustRegister(Verb{
+		ID: "machine.base_domain.set", Route: "PUT /api/machines/{id}/base-domain", Params: []string{"id"}, Body: []string{"base_domain"}, Target: TargetMachine,
+		Label: "api_token.verb_machine_base_domain_set", Summary: "api_token.verb_machine_base_domain_set_text", Reverse: "machine.base_domain.set",
+		Level: 1, Token: true, Audit: audit.MachineBaseDomain,
+	})
+	Default.MustRegister(Verb{
+		ID: "machine.public_name.set", Route: "PUT /api/machines/{id}/public-name", Params: []string{"id"}, Body: []string{"public_name"}, Target: TargetMachine,
+		Label: "api_token.verb_machine_public_name_set", Summary: "api_token.verb_machine_public_name_set_text", Reverse: "machine.public_name.set",
+		Level: 1, Token: true, Audit: audit.MachinePublicName,
+	})
+}

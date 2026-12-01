@@ -104,6 +104,8 @@ type MachineService interface {
 	NoteRootEquivalent(ctx context.Context, agentID, reported string) error
 	SetUpdateLast(ctx context.Context, machineID string, updateLast bool) (machine.Machine, error)
 	SetRole(ctx context.Context, machineID string, role machine.Role) (machine.Machine, error)
+	SetBaseDomain(ctx context.Context, machineID, baseDomain string) (machine.Machine, error)
+	SetPublicName(ctx context.Context, machineID, publicName string) (machine.Machine, error)
 	SetPlacement(ctx context.Context, machineID string, kindOverride machine.Kind, hostOverride string) (machine.Machine, error)
 	Disconnect(session *machine.Session)
 	Signal(ctx context.Context, sessionToken string) (machineID string, err error)
@@ -194,6 +196,9 @@ type DirectoryService interface {
 	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
 	SetInterfaceURL(publicURL string)
 	InterfaceHost() string
+	CheckBaseDomain(ctx context.Context, machineID string) (directory.BaseDomainVerdict, error)
+	ProposedAddress(ctx context.Context, service directory.Service) (string, error)
+	ProposeAddressFor(ctx context.Context, machineID, projectID, environmentID, name string) (string, error)
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et
 	// ce qui en découle : accepter une proposition, ignorer une clé, dire à quoi
 	// se rattache une fiche.

@@ -198,6 +198,26 @@ func (s *Server) getDirectoryProposal(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, proposalResponse{Definition: declaredServiceRequestOf(proposal.Definition)})
 }
 
+type addressProposalJSON struct {
+	// host : vide quand la machine n'a pas de domaine de base.
+	Host string `json:"host"`
+}
+
+// getAddressProposal rend l'adresse qu'un service en déclaration recevrait
+// (R-D5-6) : machine, projet et environnement (vides : non rangé) et nom. Une
+// lecture fermée aux jetons ; l'écran affiche ce qu'elle rend.
+func (s *Server) getAddressProposal(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	host, err := s.directory.ProposeAddressFor(r.Context(), query.Get("machine_id"), query.Get("project_id"), query.Get("environment_id"), query.Get("name"))
+	if errors.Is(err, directory.ErrProjectNotFound) || errors.Is(err, directory.ErrEnvironmentNotFound) {
+		err = directory.ErrEnvironmentInvalid
+	}
+	if s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, addressProposalJSON{Host: host})
+}
+
 func (s *Server) proposalOf(r *http.Request) (directory.Proposal, error) {
 	query := r.URL.Query()
 	if unit := query.Get("unit"); unit != "" {

@@ -276,6 +276,9 @@ var levelOneWrites = map[string]string{
 	"service.address.remove": "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
 	"project.create":         "un projet se crée comme un objet ; project.delete le retire",
 	"project.update":         "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
+
+	"machine.base_domain.set": "le domaine de base n'écrit que dans la base (D5 R-D5-6) ; il se défait par lui-même avec l'ancienne valeur",
+	"machine.public_name.set": "le nom public n'écrit que dans la base (D5 R-D5-22) ; il se défait par lui-même avec l'ancienne valeur",
 }
 
 // Seuls les POST d'action sont des verbes que le jeton exécute, hors les
