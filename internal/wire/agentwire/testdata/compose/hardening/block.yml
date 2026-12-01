@@ -1,0 +1,10 @@
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
