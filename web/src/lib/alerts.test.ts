@@ -79,6 +79,20 @@ describe("describeAlert", () => {
     expect(objectPath(clock.object, "")).toBeNull();
     expect(mutePathOf(clock)).toContain("target_kind=&target_id=");
   });
+  it("HC-945 : dit la clé de signature retirée par sa clé courte et le jour de l'alerte, sans lien ni silence ciblé", () => {
+    const retired = alert({
+      kind: "release_key_retired",
+      severity: "attention",
+      object: { kind: "server", id: "release-key:AB07060504030201", name: "AB07060504030201" },
+      machine_id: "",
+      machine_name: "",
+      opened_at: "2026-11-30T12:00:00Z",
+      details: { target: "AB07060504030201" },
+    });
+    expect(describeAlert(t, retired, now, disks).cause).toBe("alert.cause_release_key_retired AB07060504030201 2026-11-30");
+    expect(objectPath(retired.object, "")).toBeNull();
+    expect(mutePathOf(retired)).toContain("target_kind=&target_id=");
+  });
   it("cite le seuil noté par la dernière lecture plutôt que celui de la session", () => {
     const text = describeAlert(t, alert({ details: { mount_point: "/data", percent: 72, threshold: 70 } }), now, disks);
     expect(text.cause).toBe("alert.cause_disk_full /data vps-lyon-2 70");

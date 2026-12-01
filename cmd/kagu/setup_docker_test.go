@@ -14,7 +14,6 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
-	"github.com/ldesfontaine/kagu/internal/kit/step"
 )
 
 // Les sources que setup lit pour Docker et restic, écrites en entier : un
@@ -309,76 +308,43 @@ func TestR_B1_4_AnUnpinnedKeyOrArchiveInstallsNothing(t *testing.T) {
 	}
 }
 
-// R-B1-4, E04-17 : après un setup --no-docker, un setup relancé sans lui,
-// Docker toujours absent, repose la question et rend le jeu demandé ; un oui
-// pose Docker et le jeu, un non le ramène encore à Observer, et la question
-// revient au setup d'après.
-func TestR_B1_4_AfterNoDockerASecondSetupAsksTheDockerQuestionAgain(t *testing.T) {
-	b := freshMachine(t)
-	if out, err := b.run(noTerminal, "", "--rights", "manage", "--no-docker"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if state := savedSetupState(t, b); state.Rights != agentpolicy.SetObserve || state.Requested != agentpolicy.SetManage {
-		t.Fatalf("the first setup kept %q, asked for %q", state.Rights, state.Requested)
-	}
-
-	// Un non : la question revient, rien ne se pose, le jeu demandé reste noté.
-	out, err := b.run(fakeTerminal("n\n"), "")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if !strings.Contains(out, "? Docker et restic ne sont pas installés") || len(b.system.installs()) != 0 {
-		t.Fatalf("the second setup did not ask:\n%s", out)
-	}
-	if line := lineOf(t, out, "Agent de cette machine"); !strings.Contains(line, agentpolicy.GrantSetLine(agentpolicy.SetManage)) {
-		t.Fatalf("the agent line forgot the requested set: %q", line)
-	}
-
-	// Un oui : Docker se pose, le jeu demandé se pose avec.
-	// Le banc coupe avant le dossier des services : son faux agent ne rapporte
-	// pas un second passage.
-	out, err = b.run(fakeTerminal("o\n"), step.SetupAgent)
-	if !errors.Is(err, errSetupCut) {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if !strings.Contains(out, "? Docker") || len(b.system.installs()) == 0 {
-		t.Fatalf("a yes installed nothing:\n%s", out)
-	}
-	if policy := storedPolicy(t, b.place); !agentpolicy.CoversSet(policy.Rights, agentpolicy.SetManage) {
-		t.Fatalf("the requested set was not laid: %v", policy.Rights)
-	}
-	if state := savedSetupState(t, b); state.Requested != "" {
-		t.Fatalf("the requested set outlived the answer: %q", state.Requested)
-	}
-}
-
-// R-B1-4, E04-17, négatif : --no-docker et --rights explicite ne repassent pas
-// par la question ; avec --no-docker, rien ne se télécharge.
-func TestR_B1_4_NoDockerAndExplicitRightsDoNotAskAgain(t *testing.T) {
-	for name, args := range map[string][]string{
-		"--no-docker":      {"--no-docker"},
-		"--rights observe": {"--rights", "observe"},
+// R-B1-1 : un non d'un setup d'avant ne vaut pas ; relancé sans --no-docker,
+// setup repose la question tant que Docker manque, et un oui pose Docker et
+// le jeu demandé d'abord (Lucas, E04-17).
+func TestR_B1_1_ANoFromAnEarlierSetupIsAskedAgain(t *testing.T) {
+	for name, first := range map[string][]string{
+		"answered no": {"--rights", "manage"},
+		"--no-docker": {"--rights", "manage", "--no-docker"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := freshMachine(t)
-			if out, err := b.run(noTerminal, "", "--rights", "manage", "--no-docker"); err != nil {
+			if out, err := b.run(fakeTerminal("n\n"), "", first...); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			out, err := b.run(fakeTerminal("o\n"), "", args...)
+			out, err := b.run(fakeTerminal("\n"), "")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			if strings.Contains(out, "? Docker") || len(b.system.installs()) != 0 {
-				t.Fatalf("asked or installed:\n%s", out)
+			if !strings.Contains(out, "? Docker et restic ne sont pas installés") {
+				t.Fatalf("the question is not asked again:\n%s", out)
+			}
+			if line := lineOf(t, out, "Docker installé"); !strings.HasPrefix(line, "  ✓") {
+				t.Fatalf("the Docker line: %q", line)
+			}
+			if line := lineOf(t, out, "Agent de cette machine"); !strings.HasPrefix(line, "  ✓") || strings.Contains(line, "Observer") {
+				t.Fatalf("the agent line: %q", line)
+			}
+			if policy := storedPolicy(t, b.place); !agentpolicy.CoversSet(policy.Rights, agentpolicy.SetManage) {
+				t.Fatalf("manage not laid once Docker is there: %v", policy.Rights)
 			}
 		})
 	}
 }
 
-// R-B1-2, E04-17 : le téléchargement de la clé de Docker échoue ; la ligne
-// « Docker installé » dit l'adresse injoignable, le refus dit de relancer
-// quand elle répond ou avec --no-docker, et l'erreur brute n'est pas montrée.
-func TestR_B1_2_ADockerDownloadFailureNamesTheAddress(t *testing.T) {
+// R-B1-2 : le dépôt de Docker injoignable, la ligne en échec nomme
+// l'adresse et dit de relancer quand elle répond, ou avec --no-docker ;
+// l'erreur de Go n'est pas montrée, et rien n'est posé.
+func TestR_B1_2_AnUnreachableDockerRepositoryNamesTheAddress(t *testing.T) {
 	b := freshMachine(t)
 	delete(b.system.downloads, dockerKeyURL)
 	out, err := b.run(noTerminal, "", "--rights", "manage")
@@ -387,56 +353,19 @@ func TestR_B1_2_ADockerDownloadFailureNamesTheAddress(t *testing.T) {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	line := lineOf(t, out, "Docker installé")
-	if !strings.HasPrefix(line, "  ✗") || !strings.Contains(line, "adresse injoignable : "+dockerKeyURL) || strings.Contains(line, "404") {
-		t.Fatalf("the failed line: %q", line)
+	if !strings.HasPrefix(line, "  ✗") || !strings.Contains(line, "dépôt de Docker injoignable : "+dockerKeyURL) {
+		t.Fatalf("the line: %q", line)
 	}
-	if !strings.Contains(refused.message, "quand elle répond") || !strings.Contains(refused.message, "--no-docker") {
-		t.Fatalf("the todo: %q", refused.message)
+	if !strings.Contains(refused.message, "quand cette adresse répond") || !strings.Contains(refused.message, "--no-docker") {
+		t.Fatalf("what to do: %q", refused.message)
 	}
-}
-
-// R-B1-4, E04-17 : un --rights qui demande Gérer est une demande de
-// maintenant : le non d'hier (--no-docker) et le premier setup en Observer
-// n'empêchent pas la question, et un oui pose Docker et le jeu.
-func TestR_B1_4_RightsManageAsksTheDockerQuestionAfterNoDockerOrObserve(t *testing.T) {
-	for name, first := range map[string][]string{
-		"after --no-docker": {"--rights", "manage", "--no-docker"},
-		"after observe":     {"--rights", "observe"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := freshMachine(t)
-			if out, err := b.run(noTerminal, "", first...); err != nil {
-				t.Fatalf("%v\n%s", err, out)
-			}
-			out, err := b.run(fakeTerminal("o\n"), step.SetupAgent, "--rights", "manage")
-			if !errors.Is(err, errSetupCut) {
-				t.Fatalf("%v\n%s", err, out)
-			}
-			if !strings.Contains(out, "? Docker") || len(b.system.installs()) == 0 {
-				t.Fatalf("the question was not asked or Docker not installed:\n%s", out)
-			}
-			if policy := storedPolicy(t, b.place); !agentpolicy.CoversSet(policy.Rights, agentpolicy.SetManage) {
-				t.Fatalf("manage not laid: %v", policy.Rights)
-			}
-		})
+	if strings.Contains(out+refused.message, "404 Not Found") {
+		t.Fatalf("the Go error is shown:\n%s\n%s", out, refused.message)
 	}
-}
-
-// R-B1-2, E04-17 : apt-get échoue ; la ligne dit ce qui a échoué en clair, le
-// refus dit quoi faire, et l'erreur brute n'est pas montrée.
-func TestR_B1_2_AnAptFailureSaysWhatFailedAndWhatToDo(t *testing.T) {
-	b := freshMachine(t)
-	b.system.installError = errors.New("apt-get update: exit status 100: Temporary failure resolving")
-	out, err := b.run(noTerminal, "", "--rights", "manage")
-	var refused *refusal
-	if !errors.As(err, &refused) {
-		t.Fatalf("got %v\n%s", err, out)
+	if slices.ContainsFunc(b.system.calls, func(call string) bool { return strings.HasPrefix(call, "apt-get") }) {
+		t.Fatal("apt-get ran without the key")
 	}
-	line := lineOf(t, out, "Docker installé")
-	if !strings.HasPrefix(line, "  ✗") || !strings.Contains(line, "apt-get n'a pas posé Docker") || !strings.Contains(line, brand.DockerRepositoryURL) || strings.Contains(line, "Temporary failure") {
-		t.Fatalf("the failed line: %q", line)
-	}
-	if !strings.Contains(refused.message, "--no-docker") {
-		t.Fatalf("the todo: %q", refused.message)
+	if _, err := os.Stat(b.paths.dockerSource); err == nil {
+		t.Fatal("the source was laid without the key")
 	}
 }

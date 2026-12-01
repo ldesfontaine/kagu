@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Translate } from "../i18n/context";
-import { deadlineIn, describeEvery, everyOnce, formatDuration, formatRemaining, formatWhen, lastPing, seenAgo } from "./time";
+import { deadlineIn, describeEvery, everyOnce, formatClock, formatDay, formatDuration, formatRemaining, formatWhen, lastPing, seenAgo } from "./time";
 
 // Un faux catalogue : la clé et ses arguments, pour lire ce qui est demandé.
 const t: Translate = (key, ...args) => [key, ...args].join(":");
@@ -61,4 +61,11 @@ test("describeEvery dit la même phrase pour des secondes et des minutes", () =>
   expect(describeEvery(t, 60_000)).toBe("time.every_minute");
   expect(describeEvery(t, 5 * 60_000)).toBe("time.every time.minutes:5");
   expect(describeEvery(t, 300 * 1000)).toBe(describeEvery(t, 5 * 60_000));
+});
+
+test("formatClock et formatWhen portent la date de formatDay", () => {
+  const at = "2026-09-11T08:05:07";
+  expect(formatDay(at)).toBe("2026-09-11");
+  expect(formatClock(at)).toBe("2026-09-11 08:05:07");
+  expect(formatWhen(at, now)).toBe("2026-09-11 08:05");
 });

@@ -228,7 +228,9 @@ jamais « la dernière ». Un non, Docker absent, pose « Observer » à la plac
 « Gérer » ou « Gérer en root » : la ligne « Agent de cette machine » passe en
 jaune et donne la ligne de root qui posera le jeu demandé, à lancer une fois
 Docker installé ([Coller une ligne de Kagu en root](#coller-une-ligne-de-kagu-en-root)) ;
-ou relancer `setup --rights manage` : Docker toujours absent, il repose la question. `setup` crée ensuite les comptes `kagu` et
+`setup` relancé sans `--no-docker` repose aussi la question. Le dépôt de
+Docker injoignable, la ligne nomme l'adresse : relancez `setup` quand elle
+répond, ou avec `--no-docker`. `setup` crée ensuite les comptes `kagu` et
 `kagu-agent`, `/etc/kagu/config.toml` (`listen = "127.0.0.1:8080"`),
 `state_dir` en `0700`, l'unité du serveur, puis l'agent de cette machine,
 enrôlé par sa socket locale, son jeu de droits et `backup.receive` (la

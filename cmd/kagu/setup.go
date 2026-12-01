@@ -88,11 +88,8 @@ func systemSetupPaths() setupPaths {
 type setupState struct {
 	Rights agentpolicy.Set `json:"rights,omitempty"`
 	// Tools : la réponse à la question Docker, « yes » ou « no ».
-	Tools string `json:"tools,omitempty"`
-	// Requested : le jeu demandé quand le non à Docker l'a ramené à Observer ;
-	// il revient au setup suivant, qui repose la question.
-	Requested agentpolicy.Set `json:"requested,omitempty"`
-	Steps     []step.Step     `json:"steps"`
+	Tools string      `json:"tools,omitempty"`
+	Steps []step.Step `json:"steps"`
 }
 
 // setupRun porte ce qu'une installation touche ; un test y met un faux
@@ -179,7 +176,6 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(r.out, r.text.Format("setup.title", version.Number()))
 	fmt.Fprintln(r.out)
-	r.reopenDockerQuestion(*rights, *noDocker)
 	if r.rights, err = r.chooseRights(*rights); err != nil {
 		return err
 	}

@@ -170,7 +170,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `upgrade/echec-<version>.db`, ses `-wal` et `-shm` | La base d'une montée ratée vers `<version>`, déplacée là par le retour arrière d'`upgrade` (R-B2-4) ; `echec-<version>-2.db` pour la deuxième vers la même version | Au compte du service, mode gardé (`rename` sous le compte du service, `serve` arrêté). **Jamais effacée** par Kagu : ni `upgrade`, ni le ménage des copies. Mêmes données que la base, en clair ; à effacer à la main une fois lue |
 | Machine Kagu, `state_dir` | `release-keys-retired` | Les clés de version que le serveur ne croit plus, une clé publique par ligne : la courante, notée par `serve` quand il importe une version signée par la clé de secours (R-B2-10, « Comment un agent se met à jour »). Absent tant qu'aucune version de secours n'est importée | Aucun secret. Mode 0600, au compte du service, écriture atomique ; jamais écrit par root. Illisible : aucune version n'est crue. L'effacer fait recroire l'ancienne courante au serveur |
 | Machine Kagu, `/run/kagu` | `agent.sock` | La socket des agents locaux, créée par `serve` à son démarrage et retirée à son arrêt : aucune donnée, une porte locale vers `/agent/…` (« La socket des agents locaux ») | Mode 0660, groupe `kagu-agent` ; seul l'uid de ce compte passe. Elle n'est pas à sauvegarder |
-| Machine Kagu, `/etc/kagu` | `setup.json` | Ce que `kagu setup` retient : le jeu de droits choisi (`rights`), la réponse à la question Docker (`tools` : `yes` ou `no`) et chaque ligne cochée (`steps` : clé, état, détail, heure). Rien d'autre : ni jeton ni code | root, `0600`, écrit d'un coup après chaque ligne. Un setup relancé reprend les réponses au lieu de reposer les questions (`--rights` remplace la première, `--no-docker` la seconde). `upgrade` le relit : présent, les unités sont celles de setup, et il les tient à jour |
+| Machine Kagu, `/etc/kagu` | `setup.json` | Ce que `kagu setup` retient : le jeu de droits choisi (`rights`), la réponse à la question Docker (`tools` : `yes` ou `no`) et chaque ligne cochée (`steps` : clé, état, détail, heure). Rien d'autre : ni jeton ni code | root, `0600`, écrit d'un coup après chaque ligne. Un setup relancé reprend le jeu (`--rights` le remplace) et un oui à Docker ; un non ne vaut que pour son passage : relancé sans `--no-docker`, setup repose la question tant que Docker ou restic manque. Docker refusé, `rights` garde le jeu demandé, pas « Observer ». `upgrade` le relit : présent, les unités sont celles de setup, et il les tient à jour |
 | Machine Kagu, `/run` | `kagu-setup.lock` | Le verrou de `setup` (`flock`) : aucune donnée | root, `0600` ; le verrou tombe avec le processus, le fichier avec le redémarrage |
 | Machine Kagu, `/var/lib/kagu-setup/release` | `SHA256SUMS`, `SHA256SUMS.minisig`, `kagu-linux-*` | La version qu'`install.sh` a vérifiée, que `setup` fait importer par `serve` dans la bibliothèque | root, dossier `0755`, fichiers `0644` : publics, lus par le compte du serveur. Récrits par le prochain `install.sh` ; rien ne les efface |
 | Machine Kagu, `/var/lib/kagu-upgrade` (root, `0755`) | `state.json` | Ce que `kagu upgrade` retient de la dernière montée : la version d'avant (`running`) et la version visée (`target`), les chemins (binaire, ancien binaire, `state_dir`, version posée, copie de la base), chaque ligne cochée, `finished`, `rollback_started` (le retour arrière a commencé), `retired_key` (la version visée retire la clé courante de l'ancien binaire). Aucun secret | root, `0600`, écrit d'un coup après chaque ligne ; `upgrade --status` le relit, `upgrade --resume` repart de l'étape écrite. Une montée arrêtée après « Binaire remplacé », ni finie ni revenue, empêche d'en relancer une autre |
@@ -1217,19 +1217,8 @@ pas installé. L'installer ? [O/n] » (« Docker et restic ne sont pas
 installés. Les installer ? » si les deux manquent, la question de restic s'il
 manque seul). Un oui vaut pour les deux ; Entrée et l'absence de terminal
 valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
-`setup.json` (`tools`), avec le jeu demandé (`requested`) quand un non l'a
-ramené à « Observer » : Docker toujours absent, `setup` repose la
-question (E04-17) : relancé sans `--rights` ni `--no-docker`, il rend le jeu
-demandé et oublie le non ; relancé avec `--rights manage` ou `root`, il oublie
-le non d'hier (le `--rights` est une demande de maintenant), même après un
-premier setup en « Observer » ; `--no-docker` garde le non, `--rights observe`
-ne demande rien. `grant --set manage` ne pose pas Docker et le redit : sur une
-machine posée par `setup` (`setup.json` présent), il nomme `setup --rights
-manage` ; sur une machine arrivée par `join`, qui ne pose pas Docker, il dit
-d'installer Docker puis de relancer la même commande. La clé de Docker non
-téléchargée, ou `apt-get` en échec, disent ce qui a échoué en clair (adresse
-injoignable) et « relancez setup quand elle répond, ou avec `--no-docker` »,
-sans l'erreur brute. Docker refusé alors qu'il manque, sous « Gérer » ou
+`setup.json` (`tools`) ; un non ne revaut pas : le setup suivant, sans
+`--no-docker`, repose la question (Lucas, E04-17). Docker refusé alors qu'il manque, sous « Gérer » ou
 « Gérer en root » : le jeu posé est « Observer », et la ligne de l'agent le dit
 (ci-dessous). `--domain` et `--proxy` sont
 refusés tant que le proxy géré n'existe pas : l'interface n'écoute que la
@@ -1243,7 +1232,7 @@ pour la fiche de la machine Kagu (voir « L'arrivée d'une machine »).
 | Ligne (clé) | Ce que setup vérifie, puis fait s'il le faut |
 | --- | --- |
 | Système reconnu (`step.enroll.system`) | Debian 12 ou 13, Ubuntu 22.04 ou 24.04 (`hostinfo.OSName`), systemd, 1 Gio libre sous `/var/lib`. Rejouée à chaque fois |
-| Docker installé (`step.enroll.docker`) | Docker là : le plafond des journaux seul (ci-dessous). Sous « Observer » ou après un non : sautée (`–`). Sinon : le plafond écrit d'abord (le démon le lit à son premier démarrage), puis la clé du dépôt APT officiel (`https://download.docker.com/linux/<debian\|ubuntu>/gpg`, 64 Kio au plus), dont l'empreinte OpenPGP doit être celle du binaire (`brand.DockerKeyFingerprint`, `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`) : un seul bloc, une seule clé principale, sinon refus et rien n'est posé (`kit/pgpkey`). Posée en `/etc/apt/keyrings/docker.asc`, la source en `/etc/apt/sources.list.d/docker.list` (`deb [arch=<arch> signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/<id> <nom de code> stable`), puis `apt-get update` et `apt-get install -y --no-install-recommends` de `docker-ce` et `docker-ce-cli` (`5:29.10.0-1`), `containerd.io` (`2.4.2-3`), `docker-compose-plugin` (`5.7.2-1`), chacun avec le suffixe du système (`~debian.12~bookworm`). apt vérifie les paquets avec la clé posée. La ligne dit la version de Docker |
+| Docker installé (`step.enroll.docker`) | Docker là : le plafond des journaux seul (ci-dessous). Sous « Observer » ou après un non : sautée (`–`). Sinon : le plafond écrit d'abord (le démon le lit à son premier démarrage), puis la clé du dépôt APT officiel (`https://download.docker.com/linux/<debian\|ubuntu>/gpg`, 64 Kio au plus), dont l'empreinte OpenPGP doit être celle du binaire (`brand.DockerKeyFingerprint`, `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`) : un seul bloc, une seule clé principale, sinon refus et rien n'est posé (`kit/pgpkey`). Clé injoignable : la ligne dit « dépôt de Docker injoignable » et l'adresse, et le refus « relancez setup quand cette adresse répond, ou relancez-le avec --no-docker » (`setup.docker_unreachable`), sans l'erreur de Go. Posée en `/etc/apt/keyrings/docker.asc`, la source en `/etc/apt/sources.list.d/docker.list` (`deb [arch=<arch> signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/<id> <nom de code> stable`), puis `apt-get update` et `apt-get install -y --no-install-recommends` de `docker-ce` et `docker-ce-cli` (`5:29.10.0-1`), `containerd.io` (`2.4.2-3`), `docker-compose-plugin` (`5.7.2-1`), chacun avec le suffixe du système (`~debian.12~bookworm`). apt vérifie les paquets avec la clé posée. La ligne dit la version de Docker |
 | restic installé (`step.enroll.restic`) | Déjà là (`/usr/local/bin/restic` ou `/usr/bin/restic`) : « déjà fait ». Sous « Observer » ou après un non : sautée. Sinon : `https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_<arch>.bz2`, sa somme SHA-256 comparée à celle du binaire (`brand.ResticArchiveSums`, amd64 et arm64 ; une autre architecture est refusée), décompressé, posé d'un coup en `/usr/local/bin/restic` (`0755`). L'agent, lui, ne télécharge jamais restic |
 | Compte kagu créé (`step.setup.account`) | Après Docker : le compte de l'agent n'entre dans le groupe `docker` que si le groupe existe (R-B1-5). Les comptes `kagu` et `kagu-agent` (`useradd --system`) ; `/etc/kagu-agent` (root, `0755`) ; `/etc/kagu` (`root:kagu`, `0750`) et `config.toml` (`0640`) s'il manque : `listen = "127.0.0.1:8080"`, `state_dir` et, avec `--releases-url`, `releases_url` (`https://` seulement) (`config.RenderForSetup`, qui refuse une adresse publique sans HTTPS, R-CNX-5) ; un `config.toml` présent n'est pas réécrit, mais setup s'arrête s'il sert l'interface en clair hors de la machine. `state_dir` et l'état de l'agent créés ou remis en `0700` à leur compte |
 | Serveur démarré (`step.setup.server`) | Déjà fait si `GET /control/admin/health` répond. Sinon : le binaire `/usr/local/bin/kagu` présent, `state_dir` fermé (la règle de `serve`), l'unité `kagu.service` écrite si elle diffère (`machine.ServerUnitLines`, le texte de `docs/installation/kagu.service`), `systemctl enable --now`, puis 60 s d'attente de la socket de contrôle. Puis, si `/var/lib/kagu-setup/release/` existe (laissé par `install.sh`), `POST /control/admin/releases/import` : `serve` le revérifie avec ses clés et le range dans la bibliothèque ; la ligne dit « version vX.Y.Z dans la bibliothèque ». Rejoué à chaque setup, sans effet sur une version déjà là ; un refus arrête setup sur cette ligne, avec la raison de `serve` |
@@ -5495,7 +5484,7 @@ liste vit dans `internal/domain/alert`.
    | `jobs` | `job_late`, `job_failed` |
    | `probes` | `probe_down`, `probe_password_removed`, `cert_expiring`, `cert_expired`, `cert_untrusted` |
    | `backups` | `backup_stale`, `restore_test_stale`, `source_unprotected`, `target_full`, `target_unreachable` |
-   | `updates` | `agent_rolled_back` |
+   | `updates` | `agent_rolled_back`, `service_rolled_back`, `release_key_retired` |
    | `access` | `totp_locked` |
 
 | Alerte | Source | S'ouvre quand | Se résout quand | Gravité |
@@ -5514,6 +5503,7 @@ liste vit dans `internal/domain/alert`.
 | Disque presque plein | `resource`, par volume, à chaque lecture | **85 %** par défaut ; aggravée à **95 %**. Réglable, globalement et par machine | sous le seuil d'attention **moins 5 points** (80 % par défaut), ou volume disparu | attention → danger |
 | Processeur très chargé | `resource`, à chaque lecture | la **moyenne** des lectures de la fenêtre (**15 min** par défaut) atteint **95 %** ; aggravée à **99 %**. Réglable, globalement et par machine | la moyenne repasse sous le seuil d'attention **moins 5 points** (90 %) | attention → danger |
 | Horloge du serveur non synchronisée | `serve` (`alert.ClockWatch`), au démarrage puis chaque minute | l'horloge de la machine Kagu n'est pas synchronisée depuis **15 min** (`ClockUnsyncedDelay`) ; objet « serveur » (`server`), sans machine ni lien ; l'alerte dit depuis quand et quoi faire (`timedatectl status`, `timedatectl set-ntp true`, ou chrony) | une lecture synchronisée | attention |
+| Clé de signature des versions retirée | `serve` (`alert.ReleaseKeyWatch`), au démarrage puis chaque minute | la note `release-keys-retired` de `state_dir` porte une clé de plus (une version de secours l'a retirée, R-B2-10) ; une alerte **par clé**, objet « serveur » (`server`) nommé par l'identifiant court de la clé (16 chiffres hexadécimaux, comme `minisign` l'affiche) ; la cause dit la clé et le jour de l'ouverture | **jamais** : la note ne se vide pas ; la lire (acquittement) la sort du compteur rouge, elle reste ouverte et dans « À traiter » (décision de Lucas, 30/11/2026) | attention |
 | Code à six chiffres suspendu | `auth`, au code faux qui atteint le seuil (5 d'affilée par défaut) | la suspension commence ; un nouvel échec pendant elle ne rouvre rien ; l'alerte nomme la source du dernier code faux et l'heure de la fin | `admin unlock`, un code juste ou le retrait du code (pas l'échéance seule) | danger |
 | Mémoire presque pleine | `resource`, à chaque lecture | la moyenne de la fenêtre (**15 min**) atteint **90 %** ; aggravée à **95 %**. Réglable, globalement et par machine | idem, sous 85 % par défaut | attention → danger |
 | Agent revenu à la version précédente | `action`, au rapport de l'agent | la mise à jour n'a pas été confirmée à temps (`timeout`) ou a planté (`crash`) : l'agent est revenu seul à la précédente ; la remise en état qui échoue à son tour (`failed`) | une mise à jour ou un retour arrière confirmé sur cette machine | attention, danger si la remise en état a échoué |
@@ -8295,6 +8285,17 @@ binaire. Une version signée par la clé de secours, une fois installée, lui fa
 retirer la courante (`<état>/release-keys-retired`, `0600`) : ce qu'elle signe
 ensuite est refusé `signature_invalid`, même par un binaire d'avant revenu par
 retour arrière.
+
+**L'alerte de la clé retirée** (HC-945, ARB-13 Q5). `serve` relit la note
+`release-keys-retired` au démarrage puis chaque minute (`alert.ReleaseKeyWatch`,
+`release.RetiredKeys`) : une clé de plus ouvre l'alerte `release_key_retired`,
+quel que soit le chemin de l'import (`serve`, ou `kagu release import` à la
+main, que le serveur ne voit pas passer). Elle se lit dans « À traiter » de
+l'accueil et dans Paramètres › À propos (`AlertRow`, aucun écran de plus), avec
+la clé et le jour. **Ce que ça coûte** : la note ne dit pas quand la clé a été
+retirée, le jour affiché est celui où `serve` l'a vue (la minute qui suit
+l'import, ou le démarrage de `serve` si la note existait avant lui) ; une note
+effacée à la main n'efface pas l'alerte déjà ouverte.
 
 **Le serveur aussi** (R-B2-10, ARB-8). `serve` qui importe une version de
 secours (`release import`, `releases/import`, ou `upgrade` qui la lui fait

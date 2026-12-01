@@ -322,8 +322,13 @@ func (s *setupSystemFake) Run(name string, args ...string) error {
 		s.bench.started(unit)
 	case "try-restart":
 		// Une unité que systemd ne connaît pas : grant échouerait.
-		if _, err := os.Stat(filepath.Join(s.bench.paths.unitDir, args[len(args)-1])); err != nil {
+		unit := args[len(args)-1]
+		if _, err := os.Stat(filepath.Join(s.bench.paths.unitDir, unit)); err != nil {
 			return errors.New("unit not found")
+		}
+		// Active, elle redémarre : l'agent rapporte ses nouveaux droits.
+		if s.active[unit] {
+			s.bench.started(unit)
 		}
 	}
 	return nil
