@@ -2,6 +2,7 @@ package directory
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -112,5 +113,69 @@ func TestDefinition_SharesNoComposeFieldWithTheService(t *testing.T) {
 	}
 	if definition.Units[1].Health != nil {
 		t.Fatalf("a unit without health check gets one: %+v", definition.Units[1].Health)
+	}
+}
+
+// unitOf rend une unité qui ne partage rien avec sa définition, dans un
+// sens comme dans l'autre.
+func TestUnitOf_SharesNoFieldWithTheDefinition(t *testing.T) {
+	definitionOf := func() UnitDefinition {
+		return UnitDefinition{
+			Name: "app", Ports: []string{"8080:80"}, Env: map[string]string{"A": "a"},
+			Expose: []string{"9000"}, DependsOn: []string{"db"},
+			Health: &agentwire.ComposeHealth{Test: []string{"curl"}, IntervalSeconds: 30, TimeoutSeconds: 5, Retries: 3},
+		}
+	}
+	change := func(ports, expose, dependsOn []string, env map[string]string, health *agentwire.ComposeHealth) {
+		ports[0], expose[0], dependsOn[0], env["A"], health.Test[0], health.Retries = "x", "x", "x", "x", "x", 20
+	}
+	same := func(unit Unit) bool {
+		return reflect.DeepEqual(unit, unitOf("", "", definitionOf()))
+	}
+
+	t.Run("définition modifiée, service intact", func(t *testing.T) {
+		definition := definitionOf()
+		unit := unitOf("", "", definition)
+		change(definition.Ports, definition.Expose, definition.DependsOn, definition.Env, definition.Health)
+		if !same(unit) {
+			t.Fatalf("the unit changed with its definition: %+v %+v", unit, unit.Health)
+		}
+	})
+	t.Run("service modifié, définition intacte", func(t *testing.T) {
+		definition := definitionOf()
+		unit := unitOf("", "", definition)
+		change(unit.Ports, unit.Expose, unit.DependsOn, unit.Env, unit.Health)
+		if !reflect.DeepEqual(definition, definitionOf()) {
+			t.Fatalf("the definition changed with its unit: %+v %+v", definition, definition.Health)
+		}
+	})
+}
+
+// Definition, dans l'autre sens : changer le service lu ne change pas la
+// définition rendue.
+func TestDefinition_DoesNotFollowTheService(t *testing.T) {
+	service := Service{Provides: []Capability{CapabilityProxy}, Units: []Unit{{
+		Name: "app", Ports: []string{"8080:80"}, Env: map[string]string{"A": "a"}, Expose: []string{"9000"}, DependsOn: []string{"db"},
+		Health: &agentwire.ComposeHealth{Test: []string{"curl"}, IntervalSeconds: 30, TimeoutSeconds: 5, Retries: 3},
+	}}}
+	definition := service.Definition()
+	unit := service.Units[0]
+	unit.Ports[0], unit.Expose[0], unit.DependsOn[0], unit.Env["A"], unit.Health.Test[0] = "x", "x", "x", "x", "x"
+	service.Provides[0] = CapabilitySSO
+	got := definition.Units[0]
+	if got.Ports[0] != "8080:80" || got.Expose[0] != "9000" || got.DependsOn[0] != "db" || got.Env["A"] != "a" ||
+		got.Health.Test[0] != "curl" || definition.Provides[0] != CapabilityProxy {
+		t.Fatalf("the definition changed with its service: %+v %+v", got, got.Health)
+	}
+}
+
+// serviceOf recopie les fournitures : la définition changée après coup ne
+// change pas le service.
+func TestServiceOf_SharesNoProvidesWithTheDefinition(t *testing.T) {
+	definition := ServiceDefinition{Provides: []Capability{CapabilityProxy}}
+	service := serviceOf("", definition, nil)
+	definition.Provides[0] = CapabilitySSO
+	if service.Provides[0] != CapabilityProxy {
+		t.Fatalf("the service changed with its definition: %v", service.Provides)
 	}
 }

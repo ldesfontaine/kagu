@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -284,7 +286,7 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 		Category:       definition.Category,
 		Origin:         definition.Origin,
 		ComposeProject: definition.ComposeProject,
-		Provides:       definition.Provides,
+		Provides:       slices.Clone(definition.Provides),
 		Units:          units,
 		EnvironmentID:  definition.EnvironmentID,
 	}
@@ -332,6 +334,7 @@ func hasUnit(units []Unit, id string) bool {
 	return false
 }
 
+// unitOf rend l'unité d'une définition ; elle ne partage rien avec elle.
 func unitOf(id, serviceID string, definition UnitDefinition) Unit {
 	return Unit{
 		ID:            id,
@@ -343,12 +346,12 @@ func unitOf(id, serviceID string, definition UnitDefinition) Unit {
 		Digest:        definition.Digest,
 		ContainerName: definition.ContainerName,
 		SystemdUnit:   definition.SystemdUnit,
-		Ports:         definition.Ports,
+		Ports:         slices.Clone(definition.Ports),
 		DataPath:      definition.DataPath,
-		Env:           definition.Env,
-		Expose:        definition.Expose,
-		DependsOn:     definition.DependsOn,
-		Health:        definition.Health,
+		Env:           maps.Clone(definition.Env),
+		Expose:        slices.Clone(definition.Expose),
+		DependsOn:     slices.Clone(definition.DependsOn),
+		Health:        definition.Health.Clone(),
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
 }
