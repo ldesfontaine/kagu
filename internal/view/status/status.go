@@ -165,6 +165,9 @@ type Component struct {
 	// Implicit : le composant n'est pas écrit, il se lit. Un projet publié
 	// sans composant saisi en montre un par service.
 	Implicit bool
+	// Frozen : la migration des environnements a écrit ce composant pour une
+	// page qui perdait un service (R-C1-14). Le modifier efface la marque.
+	Frozen bool
 	// Derived est le pire des objets qui comptent ; Effective est ce que le
 	// public voit, l'impact d'un incident ouvert quand il y en a un.
 	Derived   State
@@ -302,6 +305,7 @@ var (
 	ErrTooMany        = refusal.Invalid("component.too_many", "status: too many")
 	ErrProjectInvalid = refusal.Invalid("component.project_invalid", "status: component project unknown")
 	ErrResolved       = refusal.Conflict("incident.already_resolved", "status: incident resolved")
+	ErrNotFrozen      = refusal.Conflict("component.not_frozen", "status: components not all frozen")
 	ErrUpdateEmpty    = refusal.Invalid("incident.update_empty", "status: update says nothing")
 )
 

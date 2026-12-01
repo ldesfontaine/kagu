@@ -171,7 +171,8 @@ func isDeployedService(ctx context.Context, q planQuerier, serviceID string) (bo
 // freezePagesLosingServices (pas 6) : une page publiée sans composant saisi,
 // dont un service part ailleurs ou reste à choisir, reçoit ses composants
 // implicites comme composants saisis : mêmes noms, même ordre (celui de
-// implicitComponents). Seuls leurs identifiants changent.
+// implicitComponents). Seuls leurs identifiants changent. Chacun porte
+// frozen_at : l'écran le dit et offre de revenir aux composants automatiques.
 func freezePagesLosingServices(ctx context.Context, tx *sql.Tx, shared []sharedService, now int64) error {
 	var losing []string
 	for _, service := range shared {
@@ -219,8 +220,8 @@ func freezeImplicitComponents(ctx context.Context, tx *sql.Tx, projectID string,
 			return fmt.Errorf("generate component id: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO status_components (id, project_id, name, position, created_at) VALUES (?, ?, ?, ?, ?)`,
-			componentID, projectID, member.member, position, now); err != nil {
+			INSERT INTO status_components (id, project_id, name, position, created_at, frozen_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			componentID, projectID, member.member, position, now, now); err != nil {
 			return fmt.Errorf("freeze component: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `

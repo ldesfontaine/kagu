@@ -147,6 +147,12 @@ func TestMigration061_EveryFormerMembershipIsPlacedOrAChoice(t *testing.T) {
 		WHERE c.project_id = 'prj_blog' ORDER BY c.position)`); got != "api=svc_api,Le blog=svc_ghost,proxy=svc_proxy,traefik=svc_traefik" {
 		t.Errorf("composants figés de blog : %q", got)
 	}
+	if got := count(t, db, `SELECT COUNT(*) FROM status_components WHERE project_id = 'prj_blog' AND frozen_at IS NOT NULL`); got != 4 {
+		t.Errorf("composants de blog marqués figés : %d, attendu 4", got)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM status_components WHERE id = 'cmp_tools' AND frozen_at IS NULL`); got != 1 {
+		t.Error("le composant saisi de tools ne doit pas porter frozen_at")
+	}
 	// tools avait un composant saisi : il garde le sien, rien d'autre.
 	if got := text(t, db, `SELECT group_concat(id, ',') FROM status_components WHERE project_id = 'prj_tools'`); got != "cmp_tools" {
 		t.Errorf("composants de tools : %q", got)

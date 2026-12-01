@@ -31,10 +31,11 @@ func (db *DB) InsertComponent(ctx context.Context, component status.Component) e
 }
 
 // UpdateComponent réécrit le nom, l'ordre et les objets rattachés : les
-// liens sont remplacés, pas rapprochés.
+// liens sont remplacés, pas rapprochés. Un composant figé par la migration
+// que l'on modifie devient saisi : sa marque s'efface.
 func (db *DB) UpdateComponent(ctx context.Context, component status.Component) error {
 	return db.inTx(ctx, "update component", func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE status_components SET name = ?, position = ? WHERE id = ?`,
+		result, err := tx.ExecContext(ctx, `UPDATE status_components SET name = ?, position = ?, frozen_at = NULL WHERE id = ?`,
 			component.Name, component.Position, component.ID)
 		if err != nil {
 			return fmt.Errorf("update component: %w", err)
@@ -94,7 +95,7 @@ func isConstraintViolation(err error) bool {
 	return isUniqueViolation(err)
 }
 
-const componentColumns = `id, project_id, name, position, created_at`
+const componentColumns = `id, project_id, name, position, created_at, frozen_at IS NOT NULL`
 
 // ListComponents rend les composants d'un projet, ou de tous quand projectID
 // est vide ; les membres se lisent sur le même filtre.
@@ -136,7 +137,7 @@ func (db *DB) GetComponent(ctx context.Context, id string) (status.Component, er
 func scanComponent(row scanner) (status.Component, error) {
 	var component status.Component
 	var createdAt int64
-	err := row.Scan(&component.ID, &component.ProjectID, &component.Name, &component.Position, &createdAt)
+	err := row.Scan(&component.ID, &component.ProjectID, &component.Name, &component.Position, &createdAt, &component.Frozen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return status.Component{}, status.ErrNotFound
 	}
@@ -206,6 +207,23 @@ func (db *DB) DeleteComponent(ctx context.Context, id string) error {
 		return fmt.Errorf("delete component: %w", err)
 	}
 	return notFoundIfNoRow(result, status.ErrNotFound)
+}
+
+// DeleteFrozenComponents retire les composants donnés dans une transaction :
+// un seul qui n'est plus figé (modifié entre-temps, ou parti) annule tout.
+func (db *DB) DeleteFrozenComponents(ctx context.Context, ids []string) error {
+	return db.inTx(ctx, "delete frozen components", func(tx *sql.Tx) error {
+		for _, id := range ids {
+			result, err := tx.ExecContext(ctx, `DELETE FROM status_components WHERE id = ? AND frozen_at IS NOT NULL`, id)
+			if err != nil {
+				return fmt.Errorf("delete frozen component: %w", err)
+			}
+			if err := notFoundIfNoRow(result, status.ErrNotFrozen); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // CountComponents compte les composants d'un projet : le plafond vaut par

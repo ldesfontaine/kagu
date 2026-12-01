@@ -22,7 +22,11 @@ type componentJSON struct {
 	Members   []memberJSON `json:"members"`
 	// Implicit : le composant se lit, il n'est pas saisi (un par service du
 	// projet publié qui n'a aucun composant).
-	Implicit  bool      `json:"implicit"`
+	Implicit bool `json:"implicit"`
+	// Frozen : écrit par la migration des environnements pour une page qui
+	// perdait un service ; une page dont tous les composants le sont peut
+	// revenir aux composants automatiques.
+	Frozen    bool      `json:"frozen"`
 	Derived   string    `json:"derived"`
 	Effective string    `json:"effective"`
 	CreatedAt time.Time `json:"created_at"`
@@ -131,7 +135,7 @@ func componentToJSON(component status.Component) componentJSON {
 		})
 	}
 	return componentJSON{
-		ID: component.ID, ProjectID: component.ProjectID, Name: component.Name, Position: component.Position, Members: members, Implicit: component.Implicit,
+		ID: component.ID, ProjectID: component.ProjectID, Name: component.Name, Position: component.Position, Members: members, Implicit: component.Implicit, Frozen: component.Frozen,
 		Derived: string(component.Derived), Effective: string(component.Effective), CreatedAt: component.CreatedAt.UTC(),
 	}
 }
@@ -243,6 +247,12 @@ func (s *Server) updateComponent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, componentToJSON(updated))
+}
+
+// returnToAutomatic retire les composants figés du projet (?project=<id>) :
+// sa page remontre un composant par service.
+func (s *Server) returnToAutomatic(w http.ResponseWriter, r *http.Request) {
+	s.finishAPIAction(w, r, s.status.ReturnToAutomatic(r.Context(), r.URL.Query().Get("project")), status.ErrNotFound)
 }
 
 func (s *Server) deleteComponent(w http.ResponseWriter, r *http.Request) {

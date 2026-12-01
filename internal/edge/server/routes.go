@@ -163,6 +163,7 @@ func (s *Server) routes() []route {
 		{"PUT", "/api/status/components/{id}", s.updateComponent},
 		{"DELETE", "/api/status/components/{id}", s.deleteComponent},
 		{"GET", "/api/status/components/{id}/delete-plan", s.getComponentDeletePlan},
+		{"POST", "/api/status/components/reset", s.returnToAutomatic},
 		{"GET", "/api/status/incidents", s.listIncidents},
 		{"POST", "/api/status/incidents", s.openIncident},
 		{"GET", "/api/status/incidents/{id}", s.getIncident},

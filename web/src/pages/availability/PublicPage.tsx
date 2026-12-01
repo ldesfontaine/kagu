@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { Link, Outlet, useParams } from "react-router";
 
 import { useProject } from "../../api/directory";
-import { useStatusComponents, type StatusComponent } from "../../api/status";
+import { returnToAutomatic, useStatusComponents, type StatusComponent } from "../../api/status";
 import { ActionButton } from "../../components/ActionButton";
 import { Button } from "../../components/Button";
 import { Card, EmptyCard } from "../../components/Card";
+import { ConfirmGesture } from "../../components/ConfirmGesture";
 import { Failure } from "../../components/Failure";
 import { Icon } from "../../components/Icon";
 import { Loaded } from "../../components/Loaded";
@@ -22,7 +24,9 @@ import { StatusStatePill } from "./StatusStatePill";
 // composants avec les objets qui les font vivre (ce que le visiteur ne voit
 // jamais). Sans composant saisi, la page montre un composant par service du
 // projet : ils se lisent ici, marqués automatiques. Saisir un premier composant
-// les remplace tous.
+// les remplace tous. Une page dont tous les composants ont été gardés à la
+// mise à jour (figés par la migration des environnements) le dit et offre d'y
+// revenir (R-C1-14).
 export function PublicPage() {
   const { id = "" } = useParams();
   const t = useT();
@@ -79,6 +83,7 @@ function Components({ projectID, components, global, published }: { projectID: s
     return <EmptyCard icon="eye" title={t("availability.components_empty_title")} text={t("availability.components_empty_text")} />;
   }
   const allImplicit = components.every((component) => component.implicit);
+  const allFrozen = components.every((component) => component.frozen);
   return (
     <>
       <span className="machine-state">
@@ -86,6 +91,7 @@ function Components({ projectID, components, global, published }: { projectID: s
         {global === "" ? <Pill tone="neutral">{t("availability.global_none")}</Pill> : <StatusStatePill state={global} />}
       </span>
       {allImplicit && <p className="secondary">{t("availability.implicit_note")}</p>}
+      {allFrozen && <FrozenNote projectID={projectID} count={components.length} />}
       <Card className="scroll-x">
         <Table>
           <thead>
@@ -107,6 +113,33 @@ function Components({ projectID, components, global, published }: { projectID: s
   );
 }
 
+// FrozenNote dit pourquoi la page ne suit plus les services du projet, et
+// offre de revenir aux composants automatiques : un clic confirme, les
+// composants gardés partent.
+function FrozenNote({ projectID, count }: { projectID: string; count: number }) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <p className="secondary">{t("availability.frozen_note")}</p>
+      <p>
+        <Button onClick={() => setConfirming(true)}>{t("availability.back_to_automatic")}</Button>
+      </p>
+      {confirming && (
+        <ConfirmGesture
+          confirm={{ mode: "click" }}
+          title={t("availability.back_to_automatic")}
+          question={t("availability.back_to_automatic_confirm", count)}
+          confirmLabel={t("availability.back_to_automatic")}
+          perform={() => returnToAutomatic(projectID)}
+          onDone={() => setConfirming(false)}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function ComponentRow({ projectID, component }: { projectID: string; component: StatusComponent }) {
   const t = useT();
   const names = component.members.map((member) => member.name || t("component.missing")).join(", ");
@@ -120,9 +153,12 @@ function ComponentRow({ projectID, component }: { projectID: string; component: 
             <span className="secondary">{t("availability.implicit")}</span>
           </span>
         ) : (
-          <Link className="svc" to={componentPath(projectID, component.id)}>
-            <Subject icon="eye">{component.name}</Subject>
-          </Link>
+          <span className="cell-stack">
+            <Link className="svc" to={componentPath(projectID, component.id)}>
+              <Subject icon="eye">{component.name}</Subject>
+            </Link>
+            {component.frozen && <span className="secondary">{t("availability.frozen")}</span>}
+          </span>
         )}
       </td>
       <td className="wide-only">
