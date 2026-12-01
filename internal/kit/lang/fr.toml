@@ -1600,6 +1600,7 @@ name_taken = "Un service de cette machine porte déjà ce nom dans cet environne
 compose_service_taken = "Un service de cette machine déclare déjà ce service Compose."
 compose_project_taken = "Ce projet Compose est celui d'un service que {product} déploie sur cette machine : choisissez-en un autre."
 folder_taken = "Un autre service a déjà ce dossier sur cette machine : renommez ce service avant de le déployer."
+project_folder_taken = "Sur cette machine, un service déployé plus tôt occupe le dossier qui porte le nom de ce projet : renommez le projet, puis déployez."
 unit_key_duplicate = "Le même conteneur ou la même unité systemd est déclaré deux fois dans le service."
 match_key_taken = "Un autre service de cette machine déclare déjà ce conteneur ou cette unité systemd."
 unit_invalid = "Ce conteneur n'appartient pas à ce service."
