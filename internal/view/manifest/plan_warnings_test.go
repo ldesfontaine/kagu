@@ -11,8 +11,6 @@ import (
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
-const interfaceURL = "https://kagu.exemple.fr"
-
 // Les cas de W-M8 dont le champ existe à l'étape 5 (QA-27), ajoutés à
 // l'export : un service d'un dépôt nouveau dont l'adresse prend le nom de
 // l'interface, une sonde vers l'API Docker de la boucle locale, un service du
@@ -73,7 +71,6 @@ func warningLines(plan manifest.Plan) []string {
 
 func TestR_C1_11_SixSignalsComeFirstBeforeTheDiff(t *testing.T) {
 	b, exported := seeded(t)
-	b.manifest.SetInterfaceURL(interfaceURL)
 	plan := b.plan(t, withSignals(t, exported), false)
 	if !plan.Applicable() {
 		t.Fatalf("problems: %+v", plan.Problems)
@@ -100,7 +97,6 @@ func TestR_C1_11_SixSignalsComeFirstBeforeTheDiff(t *testing.T) {
 // de l'export ne crie pas.
 func TestR_C1_11_AnUntouchedDirectoryRaisesNoSignal(t *testing.T) {
 	b, exported := seeded(t)
-	b.manifest.SetInterfaceURL(interfaceURL)
 	if plan := b.plan(t, exported, false); len(plan.Warnings) != 0 {
 		t.Fatalf("warnings on a round trip: %v", warningLines(plan))
 	}
@@ -265,7 +261,6 @@ func TestR_C1_11_SignalsAreInThePlanHash(t *testing.T) {
 // montre en tête.
 func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 	b, exported := seeded(t)
-	b.manifest.SetInterfaceURL(interfaceURL)
 	applied, plan := b.apply(t, withSignals(t, exported), false)
 	found, err := b.manifest.GetApply(context.Background(), applied.ID)
 	if err != nil {

@@ -31,7 +31,6 @@ func (b *bench) withJournal() {
 func TestR_A4_21_AConfirmedApplyWritesOneManifestApplyLine(t *testing.T) {
 	b, exported := seeded(t)
 	b.withJournal()
-	b.manifest.SetInterfaceURL(interfaceURL)
 	text := withSignals(t, exported)
 	b.plan(t, text, false)
 	if events := b.manifestApplyEvents(t); len(events) != 0 {

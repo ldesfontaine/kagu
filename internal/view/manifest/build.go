@@ -31,9 +31,6 @@ type Current struct {
 	// par identifiant de service : un fichier de version 1 cite ses anciens
 	// projets.
 	Choices map[string]directory.PlacementChoice
-	// InterfaceURL est l'adresse de l'interface (public_url) : aucun service
-	// n'en prend le nom (R-ADR-8). Vide quand elle n'est pas réglée.
-	InterfaceURL string
 }
 
 // step est un changement prêt à s'écrire : ce qu'on en affiche, et de quoi
