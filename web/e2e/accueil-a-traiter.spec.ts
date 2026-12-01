@@ -7,7 +7,9 @@ import { expect, test } from "./support/findings";
 // fictives (e2e_attention_test.go) : une demande de suppression de vps-neuve,
 // vps-neuve hors ligne sans aucun signe de vie, vps-paris-1 hors ligne avec son
 // alerte machine_lost (une seule ligne, QA-32), relais-sud en ligne (absente),
-// une sonde dont la migration a retiré le mot de passe. La carte rend les
+// une sonde dont la migration a retiré le mot de passe, cloud-db (service
+// lancé à la main sur vps-paris-1) dont le conteneur est sorti en erreur
+// (T06-05 : stopped_by_error, son état par directory.ServiceState). La carte rend les
 // groupes de GET /api/attention tels quels, un pli fermé par genre avec son
 // compte (décision de Lucas, 29/11/2026) ; un clic déplie les lignes, une
 // alerte par son titre ; chaque lien mène à l'écran du geste ; vide, elle le
@@ -103,7 +105,7 @@ test("« À traiter » : les groupes du serveur, leur compte et leurs lignes, da
   expect(byName("relais-sud")?.online).toBe(true);
   // Un groupe par genre, dans l'ordre des genres, chaque ligne sous le sien ;
   // address_unmigrated : wiki, dont la public_url n'a pas d'adresse (la sienne est ailleurs).
-  expect(groups.map((group) => group.kind)).toEqual(["request_pending", "machine_offline", "alert_open", "address_unmigrated"]);
+  expect(groups.map((group) => group.kind)).toEqual(["request_pending", "machine_offline", "alert_open", "stopped_by_error", "address_unmigrated"]);
   for (const group of groups) {
     expect(group.lines.every((line) => line.kind === group.kind)).toBe(true);
   }
@@ -111,6 +113,8 @@ test("« À traiter » : les groupes du serveur, leur compte et leurs lignes, da
   expect(subjects).toContain("request_pending vps-neuve");
   expect(subjects).toContain("machine_offline vps-neuve");
   expect(subjects).toContain("machine_offline vps-paris-1");
+  expect(subjects).toContain("stopped_by_error cloud-db");
+  expect(lines.filter((line) => line.kind === "stopped_by_error").every((line) => line.object.type === "service" && line.screen.startsWith("/services/annuaire/svc_"))).toBe(true);
   expect(lines.filter((line) => line.screen === `/alertes/alerte/${passwordAlert}` && line.alert_kind === "probe_password_removed")).toHaveLength(1);
   // QA-32 : l'alerte machine_lost n'a pas de ligne, sa machine en a une seule
   // sous machine_offline ; la machine qui répond n'en a aucune.

@@ -90,9 +90,15 @@ export interface DeclaredService {
   // le projet de son environnement.
   environment_id: string;
   project_id: string;
+  // L'état que sa puce montre (directory.ServiceState) ; vide quand rien ne
+  // le dit. L'écran le lit, il ne le recalcule pas.
+  state: DeclaredServiceState;
   created_at: string;
   updated_at: string;
 }
+
+// Les états d'un service (06 §2), les mêmes pour tous les services.
+type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "";
 
 // La page publique d'un projet, à /statut/<slug>. La langue est résolue par
 // le serveur : vide en base, c'est celle de l'interface.

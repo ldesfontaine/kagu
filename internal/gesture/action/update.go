@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -103,9 +102,6 @@ func (s *Service) SetReleases(releases Releases, serverVersion string) {
 	s.releases, s.serverVersion = releases, parsed
 }
 
-// archPattern : une architecture comme Go la nomme (amd64, arm64, riscv64).
-var archPattern = regexp.MustCompile(`^[a-z0-9]{2,16}$`)
-
 // OfferUpdate dit ce que la fiche de la machine propose : les raisons sont
 // jugées dans cet ordre, la première qui tient est rendue.
 func (s *Service) OfferUpdate(ctx context.Context, machineID string) (UpdateOffer, error) {
@@ -195,7 +191,7 @@ func (s *Service) machineReason(target machine.Status) string {
 		return OfferOffline
 	case !target.Agent.ReportedAt.IsZero() && !agentpolicy.HasCapability(target.Agent.Capabilities, agentpolicy.CapabilityAgentUpdate):
 		return OfferRightMissing
-	case !archPattern.MatchString(target.Arch):
+	case !release.IsArch(target.Arch):
 		return OfferArchUnknown
 	}
 	return ""

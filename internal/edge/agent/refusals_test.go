@@ -38,7 +38,7 @@ func TestDeployService_RefusesBeforeWritingWhenTheAccountCannotUseDocker(t *test
 		t.Run(name, func(t *testing.T) {
 			b := newDockerBench(t)
 			b.tools.checks.docker = deniedDocker
-			output, err := b.tools.deployService(context.Background(), b.job(update))
+			output, err := b.tools.deployAndJudge(context.Background(), b.job(update))
 			if reason := deployReasonOf(t, err); reason != agentwire.ReasonDockerDenied {
 				t.Fatalf("got %v", err)
 			}
@@ -61,7 +61,7 @@ func TestDeployService_RefusesBeforeWritingWhenTheAccountDoesNotOwnTheRoot(t *te
 		asked = append(asked, path)
 		return agentwire.ReasonPathDenied
 	}
-	_, err := b.tools.deployService(context.Background(), b.job(false))
+	_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 	if reason := deployReasonOf(t, err); reason != agentwire.ReasonPathDenied {
 		t.Fatalf("got %v", err)
 	}
@@ -80,7 +80,7 @@ func TestDeployService_RefusesBeforeWritingWhenTheAccountDoesNotOwnTheRoot(t *te
 func TestDeployService_UnwritableIsARefusalOnlyBeforeTheFirstWrite(t *testing.T) {
 	b := newDockerBench(t)
 	b.tools.checks.writable = func(string) string { return agentwire.ReasonPathUnwritable }
-	_, err := b.tools.deployService(context.Background(), b.job(false))
+	_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 	if result := dockerResultOf("run1", nil, err); result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonPathUnwritable {
 		t.Errorf("judged before writing: %+v", result)
 	}
@@ -98,7 +98,7 @@ func TestDeployService_DockerIsJudgedBeforeTheRoot(t *testing.T) {
 	b := newDockerBench(t)
 	b.tools.checks.docker = deniedDocker
 	b.tools.checks.writable = deniedPath
-	_, err := b.tools.deployService(context.Background(), b.job(false))
+	_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 	if reason := deployReasonOf(t, err); reason != agentwire.ReasonDockerDenied {
 		t.Fatalf("got %v", err)
 	}
@@ -108,7 +108,7 @@ func TestDeployService_DockerIsJudgedBeforeTheRoot(t *testing.T) {
 // phrase ne parle pas d'un droit que rien ne pourrait exercer.
 func TestDeployService_AnAccountThatCanDoEverythingStillDeploys(t *testing.T) {
 	b := newDockerBench(t)
-	if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 		t.Fatal(err)
 	}
 	if len(b.compose.upDirs) != 1 {

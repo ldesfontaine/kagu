@@ -24,15 +24,6 @@ export const statusStateTones: Record<StatusState, Tone> = {
   "": "neutral",
 };
 
-// Le pire des états, comme le serveur le décide (status.Worst) : une panne
-// l'emporte sur une maintenance, qui l'emporte sur un dégradé. Vide quand
-// aucun état ne compte.
-const stateRanks: Record<StatusState, number> = { "": -1, operational: 0, degraded: 1, maintenance: 2, down: 3 };
-
-export function worstState(states: readonly StatusState[]): StatusState {
-  return states.reduce<StatusState>((worst, state) => (stateRanks[state] > stateRanks[worst] ? state : worst), "");
-}
-
 // Le statut d'un incident : ce qu'il dit du travail en cours.
 export const incidentTones: Record<IncidentStatus, Tone> = {
   scheduled: "neutral",

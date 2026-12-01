@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/netmap"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 )
@@ -23,10 +24,16 @@ func demoInterface(name, device, role, address string) netmap.Interface {
 	return netmap.Interface{Name: name, Device: device, Role: role, Address: address, Up: true}
 }
 
-func demoInstance(machineID, key string, replicas ...string) netmap.Instance {
+// demoInstance : une réplique par état ; une réplique « exited » est sortie
+// en erreur.
+func demoInstance(machineID, key string, replicas ...container.State) netmap.Instance {
 	instance := netmap.Instance{MachineID: machineID, Key: key, Kind: netmap.ServiceCompose, ContainerID: machineID + ":" + key}
 	for _, state := range replicas {
-		instance.Replicas = append(instance.Replicas, netmap.Replica{State: state})
+		replica := container.Container{State: state}
+		if state == container.StateExited {
+			replica.ExitCode = 1
+		}
+		instance.Containers = append(instance.Containers, replica)
 	}
 	return instance
 }
@@ -51,9 +58,9 @@ func demoNetworkInput() netmap.Input {
 		{"lab", 510, "qemu", "192.168.70.10"},
 	}
 	input := netmap.Input{Machines: []netmap.Machine{
-		{ID: "pve", Name: "pve", Kind: netmap.KindPhysical, Online: true, Presence: machine.PresenceOnline, Address: "192.168.10.2:8006"},
-		{ID: "pi", Name: "pi", Kind: netmap.KindPhysical, Online: true, Presence: machine.PresenceOnline, Address: "192.168.80.2"},
-		{ID: relay, Name: "vps-relais", Kind: netmap.KindUnknown, Online: true, Presence: machine.PresenceOnline, Address: "198.51.100.24"},
+		{ID: "pve", Name: "pve", Kind: netmap.KindPhysical, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "192.168.10.2:8006"},
+		{ID: "pi", Name: "pi", Kind: netmap.KindPhysical, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "192.168.80.2"},
+		{ID: relay, Name: "vps-relais", Kind: netmap.KindUnknown, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "198.51.100.24"},
 	}}
 	hypervisor := netmap.Hypervisor{MachineID: "pve", Node: "pve"}
 	for _, guest := range guests {
@@ -61,7 +68,7 @@ func demoNetworkInput() netmap.Input {
 		if guest.kind == "lxc" {
 			kind = netmap.KindLXC
 		}
-		input.Machines = append(input.Machines, netmap.Machine{ID: guest.id, Name: guest.id, Kind: kind, Online: true, Presence: machine.PresenceOnline, Address: guest.ip, HostID: "pve"})
+		input.Machines = append(input.Machines, netmap.Machine{ID: guest.id, Name: guest.id, Kind: kind, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: guest.ip, HostID: "pve"})
 		hypervisor.Guests = append(hypervisor.Guests, netmap.Guest{VMID: guest.vmid, Kind: guest.kind, Name: guest.id, MachineID: guest.id})
 	}
 	input.Hypervisors = []netmap.Hypervisor{hypervisor}
@@ -80,16 +87,16 @@ func demoNetworkInput() netmap.Input {
 		demoInterface("ai", "igc3_vlan70", "LABO", "192.168.70.1/24"),
 		demoInterface("guest", "igc3_vlan30", "VISITEURS", "192.168.30.1/24"),
 	}}}
-	traefik := demoInstance(proxy, "compose:edge/traefik", "running")
+	traefik := demoInstance(proxy, "compose:edge/traefik", container.StateRunning)
 	traefik.PublicPorts, traefik.SeenFromInternet = []int{443}, true
-	edgeRelay := demoInstance(relay, "compose:edge/relais", "running")
+	edgeRelay := demoInstance(relay, "compose:edge/relais", container.StateRunning)
 	edgeRelay.PublicPorts = []int{443, 80}
 	input.Instances = []netmap.Instance{
 		edgeRelay, traefik,
-		demoInstance("vault", "compose:vw/vaultwarden", "running"),
-		demoInstance("notes", "compose:notes/notes", "running"),
-		demoInstance("forge", "compose:forge/forgejo", "running", "exited"),
-		demoInstance("lab", "compose:lab/agent-ia", "running"),
+		demoInstance("vault", "compose:vw/vaultwarden", container.StateRunning),
+		demoInstance("notes", "compose:notes/notes", container.StateRunning),
+		demoInstance("forge", "compose:forge/forgejo", container.StateRunning, container.StateExited),
+		demoInstance("lab", "compose:lab/agent-ia", container.StateRunning),
 	}
 	input.Links = []netmap.Link{
 		{ID: "lnk_1", From: netmap.End{MachineID: relay, Key: "compose:edge/relais"}, To: netmap.End{MachineID: proxy, Key: "compose:edge/traefik"}, Nature: "traffic", Proof: "observed", Signal: "host_connection", Port: 443},
@@ -105,14 +112,14 @@ func demoNetworkInput() netmap.Input {
 func flatNetworkInput() netmap.Input {
 	return netmap.Input{
 		Machines: []netmap.Machine{
-			{ID: "a", Name: "serveur-a", Kind: netmap.KindPhysical, Online: true, Presence: machine.PresenceOnline, Address: "10.2.1.10"},
-			{ID: "b", Name: "serveur-b", Kind: netmap.KindVM, Online: true, Presence: machine.PresenceOnline, Address: "10.2.1.11"},
-			{ID: "c", Name: "nas", Kind: netmap.KindPhysical, Online: true, Presence: machine.PresenceOnline, Address: "10.2.9.4"},
-			{ID: "d", Name: "imprimante", Kind: netmap.KindUnknown, Online: true, Presence: machine.PresenceOnline, Address: "10.2.9.9"},
+			{ID: "a", Name: "serveur-a", Kind: netmap.KindPhysical, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "10.2.1.10"},
+			{ID: "b", Name: "serveur-b", Kind: netmap.KindVM, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "10.2.1.11"},
+			{ID: "c", Name: "nas", Kind: netmap.KindPhysical, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "10.2.9.4"},
+			{ID: "d", Name: "imprimante", Kind: netmap.KindUnknown, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "10.2.9.9"},
 		},
 		Instances: []netmap.Instance{
-			demoInstance("a", "compose:web/web", "running"), demoInstance("a", "compose:web/cache", "running"),
-			demoInstance("b", "compose:db/postgres", "running"),
+			demoInstance("a", "compose:web/web", container.StateRunning), demoInstance("a", "compose:web/cache", container.StateRunning),
+			demoInstance("b", "compose:db/postgres", container.StateRunning),
 		},
 		Links: []netmap.Link{{ID: "lnk_a", From: netmap.End{MachineID: "a", Key: "compose:web/web"}, To: netmap.End{MachineID: "b", Key: "compose:db/postgres"}, Nature: "order", Proof: "declared", Signal: "depends_on", Port: 5432}},
 	}
@@ -123,28 +130,28 @@ func flatNetworkInput() netmap.Input {
 func bigNetworkInput() netmap.Input {
 	input := netmap.Input{}
 	for hostIndex, host := range []string{"calme-1", "calme-2", "alerte"} {
-		input.Machines = append(input.Machines, netmap.Machine{ID: host, Name: host, Kind: netmap.KindPhysical, Online: true, Presence: machine.PresenceOnline, Address: "10.30." + strconv.Itoa(hostIndex) + ".2"})
+		input.Machines = append(input.Machines, netmap.Machine{ID: host, Name: host, Kind: netmap.KindPhysical, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "10.30." + strconv.Itoa(hostIndex) + ".2"})
 		hypervisor := netmap.Hypervisor{MachineID: host, Node: host}
 		for index := 0; index < 12; index++ {
 			id := host + "-g" + strconv.Itoa(index)
 			input.Machines = append(input.Machines, netmap.Machine{
-				ID: id, Name: host + "-vm" + strconv.Itoa(index), Kind: netmap.KindVM, Online: true, Presence: machine.PresenceOnline, HostID: host,
+				ID: id, Name: host + "-vm" + strconv.Itoa(index), Kind: netmap.KindVM, Online: true, Observed: true, Presence: machine.PresenceOnline, HostID: host,
 				Address: "10.30." + strconv.Itoa(hostIndex) + "." + strconv.Itoa(10+index),
 			})
 			hypervisor.Guests = append(hypervisor.Guests, netmap.Guest{VMID: 100 + index, Kind: "qemu", Name: id, Node: host, MachineID: id})
 			if index%4 == 3 {
 				continue
 			}
-			// Une réplique tombée : le service est dégradé, l'hôte reste ouvert.
-			replicas := []string{"running"}
+			// Une réplique tombée en erreur : le service est en échec, l'hôte reste ouvert.
+			replicas := []container.State{container.StateRunning}
 			if host == "alerte" && index == 0 {
-				replicas = append(replicas, "exited")
+				replicas = append(replicas, container.StateExited)
 			}
 			input.Instances = append(input.Instances, demoInstance(id, "compose:app/app"+strconv.Itoa(index), replicas...))
 		}
 		input.Hypervisors = append(input.Hypervisors, hypervisor)
 	}
-	input.Machines = append(input.Machines, netmap.Machine{ID: "pi", Name: "pi", Kind: netmap.KindPhysical, Online: true, Presence: machine.PresenceOnline, Address: "10.30.9.2"})
+	input.Machines = append(input.Machines, netmap.Machine{ID: "pi", Name: "pi", Kind: netmap.KindPhysical, Online: true, Observed: true, Presence: machine.PresenceOnline, Address: "10.30.9.2"})
 	return input
 }
 

@@ -32,13 +32,13 @@ type releaseFixture struct {
 func newReleaseFixture(t *testing.T) releaseFixture {
 	t.Helper()
 	fixture := releaseFixture{dir: t.TempDir()}
-	fixture.binary = filepath.Join(fixture.dir, "tool-linux-amd64")
+	fixture.binary = filepath.Join(fixture.dir, release.BinaryName("amd64"))
 	if err := os.WriteFile(fixture.binary, []byte("a few bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("a few bytes"))
 	fixture.sums = filepath.Join(fixture.dir, "SHA256SUMS")
-	if err := os.WriteFile(fixture.sums, []byte(hex.EncodeToString(digest[:])+"  tool-linux-amd64\n"), 0o600); err != nil {
+	if err := os.WriteFile(fixture.sums, []byte(hex.EncodeToString(digest[:])+"  "+release.BinaryName("amd64")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fixture.keyFile = filepath.Join(fixture.dir, "release.key")
@@ -120,7 +120,7 @@ func TestReleaseSign_WritesAMinisigThatVerifyAccepts(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("a few bytes"))
-	want := "ok v0.0.2 tool-linux-amd64 sha256:" + hex.EncodeToString(digest[:]) + "\n"
+	want := "ok v0.0.2 " + release.BinaryName("amd64") + " sha256:" + hex.EncodeToString(digest[:]) + "\n"
 	if out.String() != want {
 		t.Fatalf("verify printed %q, want %q", out.String(), want)
 	}
@@ -193,7 +193,7 @@ func TestReleaseVerify_RefusesAFileNotInTheVersionAndMissingSums(t *testing.T) {
 	}
 	mustRefuse(t, releaseCommand(verifyArgs(t, renamed), &bytes.Buffer{}, nil, fixture.trusted), "n'est pas dans SHA256SUMS")
 
-	alone := filepath.Join(t.TempDir(), "tool-linux-amd64")
+	alone := filepath.Join(t.TempDir(), release.BinaryName("amd64"))
 	if err := os.WriteFile(alone, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}

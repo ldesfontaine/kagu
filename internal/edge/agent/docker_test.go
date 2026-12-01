@@ -162,7 +162,7 @@ func TestDeployService_WritesComposeAndEnvThenRunsUp(t *testing.T) {
 	job.env, job.hasEnv = "CLE=une valeur de test\n", true // gitleaks:allow
 	job.params.EnvSent = true
 
-	output, err := b.tools.deployService(context.Background(), job)
+	output, err := b.tools.deployAndJudge(context.Background(), job)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestDeployService_WritesComposeAndEnvThenRunsUp(t *testing.T) {
 
 func TestDeployService_WithoutEnvWritesNone(t *testing.T) {
 	b := newDockerBench(t)
-	if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(b.path("nextcloud", ".env")); !errors.Is(err, fs.ErrNotExist) {
@@ -232,7 +232,7 @@ func TestDeployService_RefusesAnExistingDirectory(t *testing.T) {
 	if err := os.WriteFile(b.path("nextcloud", "compose.yml"), []byte("à la main"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := b.tools.deployService(context.Background(), b.job(false))
+	_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 	if deployReasonOf(t, err) != agentwire.ReasonServiceDirExists {
 		t.Fatalf("got %v", err)
 	}
@@ -250,7 +250,7 @@ func TestDeployService_RefusesAnExistingDirectory(t *testing.T) {
 
 func TestUpdateService_RefusesAMissingDirectory(t *testing.T) {
 	b := newDockerBench(t)
-	_, err := b.tools.deployService(context.Background(), b.job(true))
+	_, err := b.tools.deployAndJudge(context.Background(), b.job(true))
 	if deployReasonOf(t, err) != agentwire.ReasonServiceDirMissing {
 		t.Fatalf("got %v", err)
 	}
@@ -266,7 +266,7 @@ func TestUpdateService_KeepsTheEnvWithoutSecret(t *testing.T) {
 	first := b.job(false)
 	first.env, first.hasEnv = "CLE=ancienne\n", true // gitleaks:allow
 	first.params.EnvSent = true
-	if _, err := b.tools.deployService(context.Background(), first); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), first); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(b.path("nextcloud", "data", "db"), 0o700); err != nil {
@@ -275,7 +275,7 @@ func TestUpdateService_KeepsTheEnvWithoutSecret(t *testing.T) {
 
 	second := b.job(true)
 	second.params.Compose = strings.Replace(testCompose, "29.0.4", "30.0.0", 1)
-	output, err := b.tools.deployService(context.Background(), second)
+	output, err := b.tools.deployAndJudge(context.Background(), second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestUpdateService_KeepsTheEnvWithoutSecret(t *testing.T) {
 	third := b.job(true)
 	third.env, third.hasEnv = "CLE=neuve\n", true // gitleaks:allow
 	third.params.EnvSent = true
-	if _, err := b.tools.deployService(context.Background(), third); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), third); err != nil {
 		t.Fatal(err)
 	}
 	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "CLE=neuve\n" || mode(t, b.path("nextcloud", ".env")) != 0o600 {
@@ -319,7 +319,7 @@ func TestDeployService_JudgesTheRoot(t *testing.T) {
 	t.Run("non vide sans témoin : refusée, rien n'est écrit", func(t *testing.T) {
 		b := newDockerBench(t)
 		foreign(t, b)
-		_, err := b.tools.deployService(context.Background(), b.job(false))
+		_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 		if deployReasonOf(t, err) != agentwire.ReasonRootNotOurs {
 			t.Fatalf("got %v", err)
 		}
@@ -334,7 +334,7 @@ func TestDeployService_JudgesTheRoot(t *testing.T) {
 		if err := os.WriteFile(b.path(brand.WorkspaceMarker), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+		if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -343,7 +343,7 @@ func TestDeployService_JudgesTheRoot(t *testing.T) {
 		if err := os.MkdirAll(b.root, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+		if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Lstat(b.path(brand.WorkspaceMarker)); err != nil {
@@ -356,7 +356,7 @@ func TestDeployService_JudgesTheRoot(t *testing.T) {
 		if err := os.Symlink(b.path("autre-chose"), b.path(brand.WorkspaceMarker)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := b.tools.deployService(context.Background(), b.job(false))
+		_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 		if deployReasonOf(t, err) != agentwire.ReasonRootNotOurs {
 			t.Fatalf("got %v", err)
 		}
@@ -365,7 +365,7 @@ func TestDeployService_JudgesTheRoot(t *testing.T) {
 		b := newDockerBench(t)
 		job := b.job(false)
 		job.root = "/srv/../etc"
-		_, err := b.tools.deployService(context.Background(), job)
+		_, err := b.tools.deployAndJudge(context.Background(), job)
 		if deployReasonOf(t, err) != agentwire.ReasonPathUnwritable {
 			t.Fatalf("got %v", err)
 		}
@@ -389,7 +389,7 @@ func TestDeployService_StopsOnMissingPrerequisites(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			b := newDockerBench(t)
 			c.change(b)
-			_, err := b.tools.deployService(context.Background(), b.job(false))
+			_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 			if deployReasonOf(t, err) != c.reason {
 				t.Fatalf("got %v, want %s", err, c.reason)
 			}
@@ -423,7 +423,7 @@ func TestDeployService_ComposeFailureKeepsTheFolderAndTheOutput(t *testing.T) {
 	b := newDockerBench(t)
 	b.compose.lines = []agentwire.OutputLine{{Stream: "stderr", Line: "pull access denied for nextcloud"}}
 	b.compose.upErr = errors.New("exit status 1")
-	output, err := b.tools.deployService(context.Background(), b.job(false))
+	output, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 	if deployReasonOf(t, err) != agentwire.ReasonComposeFailed {
 		t.Fatalf("got %v", err)
 	}
@@ -449,7 +449,7 @@ func TestDeployService_AWriteFailureRemovesTheNewFolder(t *testing.T) {
 		}
 		return nil, failWith(agentwire.ReasonPathUnwritable, errors.New("disque en lecture seule"))
 	}
-	_, err := b.tools.deployService(context.Background(), b.job(false))
+	_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
 	if deployReasonOf(t, err) != agentwire.ReasonPathUnwritable {
 		t.Fatalf("got %v", err)
 	}
@@ -461,13 +461,13 @@ func TestDeployService_AWriteFailureRemovesTheNewFolder(t *testing.T) {
 	}
 	// Un redéploiement, lui, ne retire jamais le dossier d'un déploiement.
 	b2 := newDockerBench(t)
-	if _, err := b2.tools.deployService(context.Background(), b2.job(false)); err != nil {
+	if _, err := b2.tools.deployAndJudge(context.Background(), b2.job(false)); err != nil {
 		t.Fatal(err)
 	}
 	b2.tools.writeFiles = func(*os.Root, dockerJob) ([]agentwire.OutputLine, error) {
 		return nil, failWith(agentwire.ReasonPathUnwritable, errors.New("disque en lecture seule"))
 	}
-	if _, err := b2.tools.deployService(context.Background(), b2.job(true)); err == nil {
+	if _, err := b2.tools.deployAndJudge(context.Background(), b2.job(true)); err == nil {
 		t.Fatal("the failure was swallowed")
 	}
 	if _, statErr := os.Lstat(b2.path("nextcloud", "compose.yml")); statErr != nil {
@@ -481,7 +481,7 @@ func TestUpdateService_FollowsNoSymbolicLink(t *testing.T) {
 	outside := t.TempDir()
 	t.Run("le dossier du service", func(t *testing.T) {
 		b := newDockerBench(t)
-		if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+		if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.RemoveAll(b.path("nextcloud")); err != nil {
@@ -490,7 +490,7 @@ func TestUpdateService_FollowsNoSymbolicLink(t *testing.T) {
 		if err := os.Symlink(outside, b.path("nextcloud")); err != nil {
 			t.Fatal(err)
 		}
-		_, err := b.tools.deployService(context.Background(), b.job(true))
+		_, err := b.tools.deployAndJudge(context.Background(), b.job(true))
 		if deployReasonOf(t, err) != agentwire.ReasonPathOutsideRight {
 			t.Fatalf("got %v", err)
 		}
@@ -500,7 +500,7 @@ func TestUpdateService_FollowsNoSymbolicLink(t *testing.T) {
 	})
 	t.Run("un dossier de données", func(t *testing.T) {
 		b := newDockerBench(t)
-		if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+		if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.RemoveAll(b.path("nextcloud", "data", "db")); err != nil {
@@ -512,7 +512,7 @@ func TestUpdateService_FollowsNoSymbolicLink(t *testing.T) {
 		before, _ := os.ReadFile(b.path("nextcloud", "compose.yml"))
 		changed := b.job(true)
 		changed.params.Compose = "autre chose\n"
-		_, err := b.tools.deployService(context.Background(), changed)
+		_, err := b.tools.deployAndJudge(context.Background(), changed)
 		if deployReasonOf(t, err) != agentwire.ReasonPathOutsideRight {
 			t.Fatalf("got %v", err)
 		}
@@ -751,7 +751,7 @@ func TestDeployService_MasksTheEnvInComposeOutput(t *testing.T) {
 	job := b.job(false)
 	job.env, job.hasEnv = "PORT=8080\nMOT DE PASSE="+secret+"\nAUTRE=\"entre guillemets\"\n", true
 	job.params.EnvSent = true
-	output, err := b.tools.deployService(context.Background(), job)
+	output, err := b.tools.deployAndJudge(context.Background(), job)
 	if deployReasonOf(t, err) != agentwire.ReasonComposeFailed {
 		t.Fatalf("got %v", err)
 	}
@@ -768,7 +768,7 @@ func TestDeployService_MasksTheEnvInComposeOutput(t *testing.T) {
 	// Le redéploiement sans .env masque celui que la machine garde.
 	b.compose.upErr = nil
 	b.compose.lines = []agentwire.OutputLine{{Stream: "stderr", Line: "warning: " + secret + " entre guillemets"}}
-	output, err = b.tools.deployService(context.Background(), b.job(true))
+	output, err = b.tools.deployAndJudge(context.Background(), b.job(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1037,7 +1037,7 @@ func TestR_D1_14(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := b.tools.deployService(context.Background(), b.job(update)); err != nil {
+			if _, err := b.tools.deployAndJudge(context.Background(), b.job(update)); err != nil {
 				t.Fatal(err)
 			}
 			if got := mode(t, b.path("nextcloud")); got != 0o700 {
@@ -1062,7 +1062,7 @@ func TestR_D1_14(t *testing.T) {
 func TestR_D1_14_ProjectFolder(t *testing.T) {
 	t.Run("created", func(t *testing.T) {
 		b := newDockerBench(t)
-		if _, err := b.tools.deployService(context.Background(), b.nestedJob(false)); err != nil {
+		if _, err := b.tools.deployAndJudge(context.Background(), b.nestedJob(false)); err != nil {
 			t.Fatal(err)
 		}
 		for _, folder := range []string{"jiffy", nestedFolder} {
@@ -1103,7 +1103,7 @@ func TestR_D1_14_ProjectFolder(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := b.tools.deployService(context.Background(), b.nestedJob(update)); err != nil {
+			if _, err := b.tools.deployAndJudge(context.Background(), b.nestedJob(update)); err != nil {
 				t.Fatal(err)
 			}
 			for _, folder := range []string{"jiffy", nestedFolder} {
@@ -1144,7 +1144,7 @@ func TestServiceDir_RefusesALinkInPlaceOfTheProject(t *testing.T) {
 	}
 	t.Run("deploy", func(t *testing.T) {
 		b := linked(t)
-		_, err := b.tools.deployService(context.Background(), b.nestedJob(false))
+		_, err := b.tools.deployAndJudge(context.Background(), b.nestedJob(false))
 		if deployReasonOf(t, err) != agentwire.ReasonPathOutsideRight {
 			t.Fatalf("got %v", err)
 		}
@@ -1157,7 +1157,7 @@ func TestServiceDir_RefusesALinkInPlaceOfTheProject(t *testing.T) {
 		if err := os.MkdirAll(b.path("acme", "nextcloud-production"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		_, err := b.tools.deployService(context.Background(), b.nestedJob(true))
+		_, err := b.tools.deployAndJudge(context.Background(), b.nestedJob(true))
 		if deployReasonOf(t, err) != agentwire.ReasonPathOutsideRight {
 			t.Fatalf("got %v", err)
 		}
@@ -1183,7 +1183,7 @@ func TestDeployService_AWriteFailureKeepsTheProjectFolder(t *testing.T) {
 	b.tools.writeFiles = func(*os.Root, dockerJob) ([]agentwire.OutputLine, error) {
 		return nil, failWith(agentwire.ReasonPathUnwritable, errors.New("disque en lecture seule"))
 	}
-	if _, err := b.tools.deployService(context.Background(), b.nestedJob(false)); deployReasonOf(t, err) != agentwire.ReasonPathUnwritable {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.nestedJob(false)); deployReasonOf(t, err) != agentwire.ReasonPathUnwritable {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := os.Lstat(b.path("jiffy", "nextcloud-production")); !errors.Is(err, fs.ErrNotExist) {
@@ -1198,10 +1198,10 @@ func TestDeployService_AWriteFailureKeepsTheProjectFolder(t *testing.T) {
 // Compose, et sa montée passe comme avant.
 func TestUpdateService_AOneLevelFolderStillWorks(t *testing.T) {
 	b := newDockerBench(t)
-	if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.tools.deployService(context.Background(), b.job(true)); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.job(true)); err != nil {
 		t.Fatal(err)
 	}
 	if len(b.compose.upDirs) != 2 || b.compose.upDirs[1] != b.path("nextcloud") || b.compose.projects[1] != "nextcloud" {

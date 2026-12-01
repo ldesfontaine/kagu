@@ -54,7 +54,8 @@
           "services": [],
           "host_id": "",
           "guest_count": 12,
-          "folded": true
+          "folded": true,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g0",
@@ -82,7 +83,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g10",
@@ -110,7 +112,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g11",
@@ -128,7 +131,8 @@
           "services": [],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g1",
@@ -156,7 +160,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g2",
@@ -184,7 +189,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g3",
@@ -202,7 +208,8 @@
           "services": [],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g4",
@@ -230,7 +237,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g5",
@@ -258,7 +266,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g6",
@@ -286,7 +295,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g7",
@@ -304,7 +314,8 @@
           "services": [],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g8",
@@ -332,7 +343,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-1-g9",
@@ -360,7 +372,8 @@
           ],
           "host_id": "m:calme-1",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -383,7 +396,8 @@
           "services": [],
           "host_id": "",
           "guest_count": 12,
-          "folded": true
+          "folded": true,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g0",
@@ -411,7 +425,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g10",
@@ -439,7 +454,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g11",
@@ -457,7 +473,8 @@
           "services": [],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g1",
@@ -485,7 +502,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g2",
@@ -513,7 +531,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g3",
@@ -531,7 +550,8 @@
           "services": [],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g4",
@@ -559,7 +579,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g5",
@@ -587,7 +608,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g6",
@@ -615,7 +637,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g7",
@@ -633,7 +656,8 @@
           "services": [],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g8",
@@ -661,7 +685,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:calme-2-g9",
@@ -689,7 +714,8 @@
           ],
           "host_id": "m:calme-2",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -712,7 +738,8 @@
           "services": [],
           "host_id": "",
           "guest_count": 12,
-          "folded": false
+          "folded": false,
+          "worst": "failed"
         },
         {
           "id": "m:alerte-g0",
@@ -732,7 +759,7 @@
               "id": "s:alerte-g0|compose:app/app0",
               "label": "app0",
               "kind": "compose",
-              "state": "degraded",
+              "state": "failed",
               "replicas": 2,
               "container_id": "alerte-g0:compose:app/app0",
               "service_id": ""
@@ -740,7 +767,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": "failed"
         },
         {
           "id": "m:alerte-g10",
@@ -768,7 +796,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g11",
@@ -786,7 +815,8 @@
           "services": [],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g1",
@@ -814,7 +844,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g2",
@@ -842,7 +873,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g3",
@@ -860,7 +892,8 @@
           "services": [],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g4",
@@ -888,7 +921,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g5",
@@ -916,7 +950,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g6",
@@ -944,7 +979,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g7",
@@ -962,7 +998,8 @@
           "services": [],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g8",
@@ -990,7 +1027,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         },
         {
           "id": "m:alerte-g9",
@@ -1018,7 +1056,8 @@
           ],
           "host_id": "m:alerte",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     },
@@ -1041,7 +1080,8 @@
           "services": [],
           "host_id": "",
           "guest_count": 0,
-          "folded": false
+          "folded": false,
+          "worst": ""
         }
       ]
     }

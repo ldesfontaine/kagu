@@ -263,7 +263,7 @@ check_sum() {
 # check_sums_names : chaque ligne des sommes signées nomme un binaire de
 # version, et celui de cette machine y est.
 check_sums_names() {
-	! grep -Evx "[0-9a-f]{64}  $BINARY_PREFIX[a-z0-9]+" "$work/$SUMS_FILE" >/dev/null ||
+	! grep -Evx "[0-9a-f]{64}  $BINARY_PREFIX[a-z0-9]{2,16}" "$work/$SUMS_FILE" >/dev/null ||
 		fail "$SUMS_FILE mal formé"
 	grep -q "  $BINARY_PREFIX$arch\$" "$work/$SUMS_FILE" ||
 		fail "la version ne contient pas de binaire pour $arch"

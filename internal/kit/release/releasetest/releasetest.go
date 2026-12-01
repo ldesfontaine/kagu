@@ -48,14 +48,14 @@ func WriteWithFloor(t testing.TB, private release.PrivateKey, version, floor str
 		sums += hex.EncodeToString(digest[:]) + "  " + name + "\n"
 		write(t, filepath.Join(dir, name), binaries[name])
 	}
-	Resign(t, dir, private, version, floor, []byte(sums))
+	SignSums(t, dir, private, version, floor, []byte(sums))
 	return dir
 }
 
-// Resign remplace les sommes d'une version déjà écrite par sums et les signe
+// SignSums remplace les sommes d'une version déjà écrite par sums et les signe
 // de nouveau, pour cette version et ce plancher (vide : aucun) : la signature
 // est valable, seul le contenu des sommes a changé.
-func Resign(t testing.TB, dir string, private release.PrivateKey, version, floor string, sums []byte) {
+func SignSums(t testing.TB, dir string, private release.PrivateKey, version, floor string, sums []byte) {
 	t.Helper()
 	signature, err := release.Sign(sums, private, trustedComment(t, version, floor))
 	if err != nil {

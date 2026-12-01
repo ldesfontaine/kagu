@@ -411,15 +411,16 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name          string
-		signer        release.PrivateKey
-		version       string
-		floor         string
-		minVersion    string
-		change        func(t *testing.T, served string)
-		reason        string
-		extraSumsName string // nom d'une ligne ajoutée aux sommes, signées de nouveau
-		scriptOnly    bool   // le binaire Go ne juge pas ce cas : préfixe des noms, somme d'un binaire
+		name            string
+		signer          release.PrivateKey
+		version         string
+		floor           string
+		minVersion      string
+		change          func(t *testing.T, served string)
+		reason          string
+		extraSumsName   string // nom d'une ligne ajoutée aux sommes, signées de nouveau
+		goReadsNoBinary bool   // la somme d'un binaire ne se juge que dans le script : le Go ne lit pas le binaire
+		extraSumsMark   string // séparateur de cette ligne ; deux espaces si vide
 	}{
 		{name: "newer version", signer: private, version: "v1.0.1", minVersion: "1.0.0"},
 		{name: "remedy signed by the backup key", signer: backupPrivate, version: "v1.0.0", minVersion: "1.0.0"},
@@ -432,7 +433,7 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, brand.ReleaseSumsFile), "  ", "  ./")
 			}},
-		{name: "changed binary", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "somme fausse", scriptOnly: true,
+		{name: "changed binary", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "somme fausse", goReadsNoBinary: true,
 			change: func(t *testing.T, served string) {
 				rewriteFile(t, filepath.Join(served, release.BinaryName(runtime.GOARCH)), "printf", "echo pwned;printf")
 			}},
@@ -448,8 +449,15 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 		{name: "sums naming a parent folder", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "SHA256SUMS mal formé",
 			extraSumsName: "../pwned"},
 		{name: "sums naming a file without the binary prefix", signer: private, version: "v1.0.0", minVersion: "1.0.0",
-			reason: "SHA256SUMS mal formé", scriptOnly: true,
+			reason:        "SHA256SUMS mal formé",
 			extraSumsName: "pwned"},
+		// La borne de l'architecture est celle de release.IsBinaryName.
+		{name: "sums naming a one character architecture", signer: private, version: "v1.0.0", minVersion: "1.0.0",
+			reason: "SHA256SUMS mal formé", extraSumsName: release.BinaryName("x")},
+		{name: "sums naming a seventeen character architecture", signer: private, version: "v1.0.0", minVersion: "1.0.0",
+			reason: "SHA256SUMS mal formé", extraSumsName: release.BinaryName(strings.Repeat("x", 17))},
+		{name: "sums with a binary-mode star", signer: private, version: "v1.0.0", minVersion: "1.0.0", reason: "SHA256SUMS mal formé",
+			extraSumsName: release.BinaryName("extra"), extraSumsMark: " *"},
 	}
 	for _, verifier := range installVerifiers {
 		for _, c := range cases {
@@ -460,7 +468,7 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 					c.change(t, served)
 				}
 				if c.extraSumsName != "" {
-					signWithExtraSumsLine(t, served, private, c.version, c.floor, c.extraSumsName)
+					signWithExtraSumsLine(t, served, private, c.version, c.floor, c.extraSumsName, c.extraSumsMark)
 				}
 				if c.minVersion == "" {
 					b.minVersion = "0.0.0"
@@ -472,7 +480,7 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 				} else {
 					b.refused(stderr, ok, c.reason)
 				}
-				if c.minVersion != "" && !c.scriptOnly {
+				if c.minVersion != "" && !c.goReadsNoBinary {
 					sameVerdictAsGo(t, served, keys, c.minVersion, ok)
 				}
 			})
@@ -483,14 +491,17 @@ func TestInstallScript_JudgesLikeTheBinary(t *testing.T) {
 // signWithExtraSumsLine ajoute aux sommes de la version servie une ligne qui
 // nomme name, et les signe de nouveau : la signature est valable, seul le nom
 // est hors forme.
-func signWithExtraSumsLine(t *testing.T, served string, private release.PrivateKey, version, floor, name string) {
+func signWithExtraSumsLine(t *testing.T, served string, private release.PrivateKey, version, floor, name, mark string) {
 	t.Helper()
+	if mark == "" {
+		mark = "  "
+	}
 	sums, err := os.ReadFile(filepath.Join(served, brand.ReleaseSumsFile)) // #nosec G304 -- un fichier du test.
 	if err != nil {
 		t.Fatal(err)
 	}
-	sums = append(sums, strings.Repeat("0", 64)+"  "+name+"\n"...)
-	releasetest.Resign(t, served, private, version, floor, sums)
+	sums = append(sums, strings.Repeat("0", 64)+mark+name+"\n"...)
+	releasetest.SignSums(t, served, private, version, floor, sums)
 }
 
 // legacySignature donne à la signature l'algorithme « Ed », non pré-haché.
