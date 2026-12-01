@@ -420,7 +420,7 @@ func freshUnits(serviceID string, definition ServiceDefinition) ([]Unit, error) 
 		if err != nil {
 			return nil, fmt.Errorf("generate unit id: %w", err)
 		}
-		units = append(units, unitOf(id, serviceID, unit, nil))
+		units = append(units, unitOf(id, serviceID, unit, nil, true))
 	}
 	return units, checkDataDirs(units)
 }
@@ -445,38 +445,30 @@ func keptUnits(serviceID string, definition ServiceDefinition, existing []Unit) 
 		if err := CheckUnitName(unit.Name, kept.Name); err != nil {
 			return nil, err
 		}
-		units = append(units, unitOf(unit.ID, serviceID, unit, kept.DataMounts))
+		units = append(units, unitOf(unit.ID, serviceID, unit, kept.DataMounts, unit.ID == ""))
 	}
 	return units, checkDataDirs(units)
 }
 
 // frozenDataMounts pose le Dir de chaque dossier d'une unité (R-VIE-7) : un
-// dossier déjà là (même nom) garde le sien ; un nouveau prend <unité> s'il
-// est libre, <unité>.<nom> sinon. Le Dir d'une définition n'est jamais lu :
-// retirer ou changer un dossier ne déplace aucun autre.
-func frozenDataMounts(unitName string, wanted, kept []DataMount) []DataMount {
+// dossier déjà là (même nom) garde le sien. ./data/<unité> ne va qu'au
+// premier dossier d'une unité nouvelle ; tout autre prend <unité>.<nom>,
+// même quand ./data/<unité> est libre : un dossier retiré y laisse ses
+// données, un nouveau ne les remonte pas. Le Dir d'une définition n'est
+// jamais lu : retirer ou changer un dossier ne déplace aucun autre.
+func frozenDataMounts(unitName string, wanted, kept []DataMount, isNewUnit bool) []DataMount {
 	mounts := make([]DataMount, 0, len(wanted))
-	taken := make([]string, 0, len(wanted))
-	for _, mount := range wanted {
-		index := slices.IndexFunc(kept, func(candidate DataMount) bool { return candidate.Name == mount.Name })
-		if index >= 0 {
-			mount.Dir = kept[index].Dir
-			taken = append(taken, mount.Dir)
-		} else {
-			mount.Dir = ""
-		}
-		mounts = append(mounts, mount)
-	}
-	for index, mount := range mounts {
-		if mount.Dir != "" {
-			continue
-		}
-		mount.Dir = unitName
-		if slices.Contains(taken, unitName) {
+	for index, mount := range wanted {
+		found := slices.IndexFunc(kept, func(candidate DataMount) bool { return candidate.Name == mount.Name })
+		switch {
+		case found >= 0:
+			mount.Dir = kept[found].Dir
+		case isNewUnit && index == 0:
+			mount.Dir = unitName
+		default:
 			mount.Dir = unitName + "." + mount.Name
 		}
-		taken = append(taken, mount.Dir)
-		mounts[index] = mount
+		mounts = append(mounts, mount)
 	}
 	return mounts
 }
@@ -506,7 +498,7 @@ func checkDataDirs(units []Unit) error {
 
 // unitOf rend l'unité d'une définition ; elle ne partage rien avec elle.
 // kept sont les dossiers de l'unité gardée, aucun pour une nouvelle.
-func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount) Unit {
+func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, isNewUnit bool) Unit {
 	return Unit{
 		ID:            id,
 		ServiceID:     serviceID,
@@ -518,7 +510,7 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount) U
 		ContainerName: definition.ContainerName,
 		SystemdUnit:   definition.SystemdUnit,
 		Ports:         slices.Clone(definition.Ports),
-		DataMounts:    frozenDataMounts(definition.Name, definition.DataMounts, kept),
+		DataMounts:    frozenDataMounts(definition.Name, definition.DataMounts, kept, isNewUnit),
 		Command:       slices.Clone(definition.Command),
 		Entrypoint:    slices.Clone(definition.Entrypoint),
 		MemoryLimitMB: definition.MemoryLimitMB,

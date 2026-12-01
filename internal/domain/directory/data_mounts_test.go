@@ -3,6 +3,7 @@ package directory_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -155,6 +156,46 @@ func TestR_VIE_7_ADirIsFrozenWhenAdded(t *testing.T) {
 			t.Fatalf("%s: %v, want %v", step.name, dirs, step.want)
 		}
 	}
+
+	// ./data/<unité> ne va qu'au premier dossier d'une unité nouvelle : un
+	// dossier ajouté après le retrait du premier ne remonte pas ses données,
+	// restées sur le disque.
+	cases := []struct {
+		name  string
+		first []directory.DataMount
+		steps [][]directory.DataMount
+		want  []string
+	}{
+		{"data et cache, data retiré, uploads ajouté",
+			[]directory.DataMount{{Name: "data", Path: "/var/www/html"}, {Name: "cache", Path: "/cache"}},
+			[][]directory.DataMount{{{Name: "cache", Path: "/cache"}}, {{Name: "cache", Path: "/cache"}, {Name: "uploads", Path: "/uploads"}}},
+			[]string{"app.cache", "app.uploads"}},
+		{"un seul dossier retiré puis remplacé",
+			[]directory.DataMount{{Name: "data", Path: "/var/www/html"}},
+			[][]directory.DataMount{nil, {{Name: "uploads", Path: "/var/www/html"}}},
+			[]string{"app.uploads"}},
+	}
+	for _, c := range cases {
+		definition := composeDefinition(remoteID)
+		definition.Name, definition.ComposeProject = "site-"+strconv.Itoa(len(c.want)), "site"+strconv.Itoa(len(c.want))
+		withDataMounts(t, &definition.Units[0], c.first...)
+		created := mustCreate(t, b, definition)
+		var updated directory.Service
+		for _, mounts := range c.steps {
+			read, err := b.db.GetDeclaredService(ctx, created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := read.Definition()
+			withDataMounts(t, &next.Units[0], mounts...)
+			if updated, err = b.directory.UpdateService(ctx, created.ID, next); err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+		}
+		if dirs := dirsOf(t, unitNamed(t, updated, "app")); !slices.Equal(dirs, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, dirs, c.want)
+		}
+	}
 }
 
 // D1 §5 : 8 dossiers par unité ; un nom ^[a-z0-9][a-z0-9_-]{0,62}$, unique
@@ -299,36 +340,6 @@ func TestCheckMemoryLimit_UpToTheMachineMemory(t *testing.T) {
 	}
 }
 
-// R-D1-11 : le port hôte proposé n'est jamais 8080, le port de serve ;
-// c'est le premier libre de la machine à partir de 8081.
-func TestR_D1_11_NeverPropose8080(t *testing.T) {
-	cases := []struct {
-		name  string
-		taken []int
-		want  int
-	}{
-		{"machine vide", nil, 8081},
-		{"8080 pris", []int{8080}, 8081},
-		{"8081 pris", []int{8081}, 8082},
-		{"une suite prise", []int{8081, 8082, 8083, 8085}, 8084},
-		{"des ports plus bas pris", []int{80, 443, 8000, 8079}, 8081},
-	}
-	for _, c := range cases {
-		if got := proposedHostPort(t, c.taken); got != c.want {
-			t.Errorf("%s: %d, want %d", c.name, got, c.want)
-		}
-	}
-	// Quels que soient les ports pris, jamais 8080 ni un port pris.
-	taken := []int{}
-	for port := 8081; port < 8200; port++ {
-		taken = append(taken, port)
-		got := proposedHostPort(t, taken)
-		if got == 8080 || slices.Contains(taken, got) {
-			t.Fatalf("%d ports taken from 8081: proposed %d", len(taken), got)
-		}
-	}
-}
-
 // withDataMounts pose les dossiers de données d'une définition d'unité.
 func withDataMounts(t *testing.T, unit *directory.UnitDefinition, mounts ...directory.DataMount) {
 	t.Helper()
@@ -351,9 +362,4 @@ func withCommandFields(t *testing.T, unit *directory.UnitDefinition, command, en
 func checkMemoryLimit(t *testing.T, megabytes int, machineBytes int64) error {
 	t.Helper()
 	return directory.CheckMemoryLimit(megabytes, machineBytes)
-}
-
-func proposedHostPort(t *testing.T, taken []int) int {
-	t.Helper()
-	return directory.ProposedHostPort(taken)
 }

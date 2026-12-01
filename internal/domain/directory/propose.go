@@ -245,23 +245,3 @@ func freeName(base, machineID string, declared []Service) string {
 	}
 	return name
 }
-
-// Le port de serve, que l'interface prend par défaut, puis le premier que
-// l'annuaire propose (R-D1-11).
-const (
-	servePort         = 8080
-	firstProposedPort = servePort + 1
-)
-
-// ProposedHostPort rend le port hôte qu'une unité nouvelle se voit
-// proposer : le premier que taken (les ports hôtes déjà pris sur la
-// machine) laisse libre à partir de 8081, jamais 8080 (R-D1-11). 0 : aucun
-// port libre.
-func ProposedHostPort(taken []int) int {
-	for port := firstProposedPort; port <= 65535; port++ {
-		if !slices.Contains(taken, port) {
-			return port
-		}
-	}
-	return 0
-}

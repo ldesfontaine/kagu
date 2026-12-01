@@ -31,7 +31,7 @@ func TestPort_LoopbackBinding(t *testing.T) {
 		{" 127.0.0.1:80:80", false},
 		{"127.0.0.1:80:80\n", false},
 		{"127.0.0.1:127.0.0.1:80:80", false},
-		{"127.0.0.1:8000-8010:80", false},
+		{"127.0.0.1:8000-8009:80", false},
 	}
 	for _, c := range cases {
 		if got := Port(c.text); got != c.ok {
