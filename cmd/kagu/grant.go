@@ -49,6 +49,17 @@ type policyCommand struct {
 	place        policyPlacer
 	system       agent.System
 	clock        func() agentpolicy.Clock
+	// setupStateFile : setup.json ; présent, la machine a été posée par setup,
+	// sinon par join (ce que dit le renvoi quand Docker manque).
+	setupStateFile string
+}
+
+// laidBySetup dit si setup a posé cette machine, pour dire quoi faire quand
+// Docker manque ; une erreur de lecture de setup.json n'est ni setup ni join :
+// le renvoi reste générique, sans nommer setup.
+func laidBySetup(setupStateFile string) bool {
+	installed, err := setupInstalled(setupStateFile)
+	return err == nil && installed
 }
 
 func runAgentPolicy(verb string, args []string, command policyCommand) error {
@@ -110,16 +121,16 @@ func runAgentPolicy(verb string, args []string, command policyCommand) error {
 	if *pending {
 		return grantPending(command, opts, text)
 	}
-	change, err := changeRights(verb, opts, names, *setName, term, confirmChange(command.out, command.openTerminal, *yes, text))
-	return finishPolicyChange(command.out, text, change, err)
+	change, err := changeRights(verb, opts, names, *setName, term, confirmChange(command.out, command.openTerminal, *yes, text, laidBySetup(command.setupStateFile)))
+	return finishPolicyChange(command, text, change, err)
 }
 
 // finishPolicyChange dit ce qu'un geste a écrit et posé, ou pourquoi il s'est
 // arrêté.
-func finishPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChange, err error) error {
+func finishPolicyChange(command policyCommand, text lang.Catalog, change agent.PolicyChange, err error) error {
 	var partial *agent.PrerequisiteError
 	if errors.As(err, &partial) {
-		printPolicyDone(out, text, partial.Change)
+		printPolicyDone(command, text, partial.Change)
 		key := "agent.prerequisites_failed"
 		if !partial.Change.Changed() {
 			key = "agent.prerequisites_failed_same"
@@ -129,7 +140,7 @@ func finishPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyCha
 	if err != nil {
 		return explainPolicyError(err, text)
 	}
-	printPolicyDone(out, text, change)
+	printPolicyDone(command, text, change)
 	return nil
 }
 
@@ -154,11 +165,11 @@ func grantPending(command policyCommand, opts agent.PolicyOptions, text lang.Cat
 	}
 	confirm := func(change agent.PolicyChange) error {
 		printPendingRights(command.out, text, pending.Grantable, change)
-		printPolicyChange(command.out, text, change)
+		printPolicyChange(command.out, text, change, laidBySetup(command.setupStateFile))
 		return askOnTerminal(command.out, command.openTerminal, text, "agent.pending_needs_tty")
 	}
 	change, err := agent.GrantPending(opts, pending.Grantable, confirm)
-	return finishPolicyChange(command.out, text, change, err)
+	return finishPolicyChange(command, text, change, err)
 }
 
 // printPendingRights dit chaque droit en attente que le geste pose : son nom
@@ -240,7 +251,7 @@ func changeRights(verb string, opts agent.PolicyOptions, names []string, setName
 // première politique, chaque droit, chaque ancre et chaque clé du serveur
 // posés et retirés, puis ce que la commande fait aussi sur le système
 // (R-A3-15, R-A3-8).
-func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChange) {
+func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChange, bySetup bool) {
 	if change.First {
 		fmt.Fprintln(out, text.Get("agent.policy_first"))
 	}
@@ -265,12 +276,37 @@ func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChan
 	if len(change.Prerequisites) > 0 {
 		fmt.Fprintln(out, text.Get("agent.prerequisites"))
 		for _, step := range change.Prerequisites {
-			fmt.Fprintln(out, "  "+prerequisiteText(text, step))
+			fmt.Fprintln(out, "  "+prerequisiteLine(text, step, bySetup, change.After.Rights))
 		}
 	}
 	if change.RootOnServer {
 		fmt.Fprintln(out, text.Get("agent.policy_root_on_server"))
 	}
+}
+
+// prerequisiteLine dit un pas de la pose des prérequis ; « Docker manque »
+// dit quoi faire : sur une machine de setup, la commande qui repose la
+// question de Docker ; sur une machine de join, qui ne pose pas Docker,
+// d'installer Docker puis de relancer la même commande.
+func prerequisiteLine(text lang.Catalog, step agent.Prerequisite, bySetup bool, after []agentpolicy.Capability) string {
+	if step.Kind == agent.PrerequisiteDockerMissing && bySetup {
+		// Un droit docker seul ne demande pas de jeu : pas de renvoi vers setup.
+		if set, asked := widestSetCovered(after); asked {
+			return text.Format("agent.prerequisite_docker_missing_setup", brand.Command, set)
+		}
+	}
+	return prerequisiteText(text, step)
+}
+
+// widestSetCovered rend le plus large des jeux « Gérer » et « Gérer en
+// root » que ces droits portent ; faux si aucun des deux.
+func widestSetCovered(rights []agentpolicy.Capability) (agentpolicy.Set, bool) {
+	for _, set := range []agentpolicy.Set{agentpolicy.SetRoot, agentpolicy.SetManage} {
+		if agentpolicy.CoversSet(rights, set) {
+			return set, true
+		}
+	}
+	return "", false
 }
 
 // prerequisiteText dit un pas de la pose des prérequis.
@@ -416,7 +452,8 @@ func printServerKeyChanges(out io.Writer, text lang.Catalog, before, after []age
 
 // printPolicyDone dit ce qui est écrit et posé ; rien de posé, il redit ce
 // qui manque encore (Docker), jamais un prérequis comme posé (E03-10).
-func printPolicyDone(out io.Writer, text lang.Catalog, change agent.PolicyChange) {
+func printPolicyDone(command policyCommand, text lang.Catalog, change agent.PolicyChange) {
+	out := command.out
 	switch {
 	case change.Changed():
 		fmt.Fprintln(out, text.Get("agent.policy_done"))
@@ -426,13 +463,13 @@ func printPolicyDone(out io.Writer, text lang.Catalog, change agent.PolicyChange
 		fmt.Fprintln(out, text.Get("agent.policy_unchanged"))
 		for _, step := range change.Prerequisites {
 			if step.Kind == agent.PrerequisiteDockerMissing {
-				fmt.Fprintln(out, "  "+prerequisiteText(text, step))
+				fmt.Fprintln(out, "  "+prerequisiteLine(text, step, laidBySetup(command.setupStateFile), change.After.Rights))
 			}
 		}
 		return
 	}
 	for _, step := range change.Laid {
-		fmt.Fprintln(out, "  ✓ "+prerequisiteText(text, step))
+		fmt.Fprintln(out, "  ✓ "+prerequisiteLine(text, step, laidBySetup(command.setupStateFile), change.After.Rights))
 	}
 	if change.AuditError != nil {
 		fmt.Fprintln(os.Stderr, text.Format("agent.trust_audit_failed", change.AuditError.Error()))

@@ -24,3 +24,15 @@ func readStateFile[T any](path string) (T, error) {
 	}
 	return state, nil
 }
+
+// setupInstalled dit si setup a posé cette machine : son setup.json existe.
+// Une erreur de lecture autre qu'« absent » n'est ni oui ni non : elle est
+// rendue, et chaque appelant garde son comportement (upgrade : setup posé ;
+// grant : renvoi générique, sans nommer setup).
+func setupInstalled(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}

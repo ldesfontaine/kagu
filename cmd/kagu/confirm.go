@@ -36,9 +36,9 @@ func isYes(answer string) bool {
 // sans lui (script, cloud-init). Avec un terminal, -yes est ignoré, la
 // commande le dit et pose la question (Lucas, 25/11/2026). Sans terminal ni
 // -yes, elle refuse : rien ne s'écrit jamais sans accord.
-func confirmChange(out io.Writer, openTerminal terminalOpener, yes bool, text lang.Catalog) func(agent.PolicyChange) error {
+func confirmChange(out io.Writer, openTerminal terminalOpener, yes bool, text lang.Catalog, bySetup bool) func(agent.PolicyChange) error {
 	return func(change agent.PolicyChange) error {
-		return confirmOnTerminal(out, openTerminal, yes, text, func() { printPolicyChange(out, text, change) })
+		return confirmOnTerminal(out, openTerminal, yes, text, func() { printPolicyChange(out, text, change, bySetup) })
 	}
 }
 

@@ -48,10 +48,10 @@ func runAgentPolicyMigrate(args []string, command policyCommand) error {
 		return err
 	}
 	opts := agent.PolicyOptions{StateDir: root, StatePath: *stateDir, Place: place, EUID: command.euid, Audit: auditToSystemJournal}
-	change, err := agent.MigratePolicy(opts, confirmChange(command.out, command.openTerminal, *yes, text))
+	change, err := agent.MigratePolicy(opts, confirmChange(command.out, command.openTerminal, *yes, text, laidBySetup(command.setupStateFile)))
 	if err != nil {
 		return explainPolicyError(err, text)
 	}
-	printPolicyDone(command.out, text, change)
+	printPolicyDone(command, text, change)
 	return nil
 }

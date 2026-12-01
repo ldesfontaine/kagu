@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
 )
 
 // Les sources que setup lit pour Docker et restic, écrites en entier : un
@@ -321,7 +322,22 @@ func TestR_B1_1_ANoFromAnEarlierSetupIsAskedAgain(t *testing.T) {
 			if out, err := b.run(fakeTerminal("n\n"), "", first...); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			out, err := b.run(fakeTerminal("\n"), "")
+			// Un second non : la question revient, rien ne se pose, le jeu
+			// demandé reste dans setup.json, jamais « Observer ».
+			out, err := b.run(fakeTerminal("n\n"), "")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !strings.Contains(out, "? Docker et restic ne sont pas installés") || len(b.system.installs()) != 0 {
+				t.Fatalf("the question is not asked again, or something was laid:\n%s", out)
+			}
+			if line := lineOf(t, out, "Agent de cette machine"); !strings.Contains(line, agentpolicy.GrantSetLine(agentpolicy.SetManage)) {
+				t.Fatalf("the agent line: %q", line)
+			}
+			if state := savedSetupState(t, b); state.Rights != agentpolicy.SetManage || state.Tools != "no" {
+				t.Fatalf("setup.json keeps rights %q, tools %q", state.Rights, state.Tools)
+			}
+			out, err = b.run(fakeTerminal("\n"), "")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -367,5 +383,66 @@ func TestR_B1_2_AnUnreachableDockerRepositoryNamesTheAddress(t *testing.T) {
 	}
 	if _, err := os.Stat(b.paths.dockerSource); err == nil {
 		t.Fatal("the source was laid without the key")
+	}
+}
+
+// R-B1-1, négatif : --no-docker et --rights observe ne repassent pas par la
+// question après un premier --no-docker, et ne téléchargent rien.
+func TestR_B1_1_NoDockerAndRightsObserveDoNotAskAgain(t *testing.T) {
+	for name, args := range map[string][]string{
+		"--no-docker":      {"--no-docker"},
+		"--rights observe": {"--rights", "observe"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := freshMachine(t)
+			if out, err := b.run(noTerminal, "", "--rights", "manage", "--no-docker"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			out, err := b.run(fakeTerminal("o\n"), "", args...)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if strings.Contains(out, "? Docker") || len(b.system.installs()) != 0 {
+				t.Fatalf("asked or installed:\n%s", out)
+			}
+		})
+	}
+}
+
+// R-B1-1 : un premier setup en Observer, puis --rights manage, Docker absent :
+// la question se pose, et un oui pose Docker et le jeu.
+func TestR_B1_1_RightsManageAfterObserveAsksTheDockerQuestion(t *testing.T) {
+	b := freshMachine(t)
+	if out, err := b.run(noTerminal, "", "--rights", "observe"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err := b.run(fakeTerminal("o\n"), step.SetupAgent, "--rights", "manage")
+	if !errors.Is(err, errSetupCut) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "? Docker") || len(b.system.installs()) == 0 {
+		t.Fatalf("the question was not asked or Docker not installed:\n%s", out)
+	}
+	if policy := storedPolicy(t, b.place); !agentpolicy.CoversSet(policy.Rights, agentpolicy.SetManage) {
+		t.Fatalf("manage not laid: %v", policy.Rights)
+	}
+}
+
+// R-B1-2 : apt-get échoue ; la ligne dit ce qui a échoué en clair, le refus
+// dit quoi faire, et l'erreur brute n'est pas montrée.
+func TestR_B1_2_AnAptFailureSaysWhatFailedAndWhatToDo(t *testing.T) {
+	b := freshMachine(t)
+	b.system.installError = errors.New("apt-get update: exit status 100: Temporary failure resolving")
+	out, err := b.run(noTerminal, "", "--rights", "manage")
+	var refused *refusal
+	if !errors.As(err, &refused) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	line := lineOf(t, out, "Docker installé")
+	if !strings.HasPrefix(line, "  ✗") || !strings.Contains(line, "apt-get n'a pas posé Docker") || !strings.Contains(line, brand.DockerRepositoryURL) || strings.Contains(line, "Temporary failure") {
+		t.Fatalf("the failed line: %q", line)
+	}
+	if !strings.Contains(refused.message, "--no-docker") {
+		t.Fatalf("the todo: %q", refused.message)
 	}
 }

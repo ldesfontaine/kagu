@@ -142,7 +142,7 @@ func (r *setupRun) installDocker(context.Context) (step.State, string, error) {
 		return "", "", err
 	}
 	if err := r.system.InstallPackages(dockerPackages(r.system.Release())); err != nil {
-		return "", "", &stepFailure{reason: r.text.Format("setup.docker_failed", err.Error()), todo: r.text.Get("setup.failed_todo")}
+		return "", "", &stepFailure{reason: r.text.Format("setup.docker_install_failed", brand.DockerRepositoryURL), todo: r.text.Get("setup.docker_unreachable_todo")}
 	}
 	if !r.system.Exists(machine.DockerBinary) {
 		return "", "", &stepFailure{reason: r.text.Format("setup.docker_failed", machine.DockerBinary), todo: r.text.Get("setup.failed_todo")}

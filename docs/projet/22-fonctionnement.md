@@ -1218,7 +1218,7 @@ installés. Les installer ? » si les deux manquent, la question de restic s'il
 manque seul). Un oui vaut pour les deux ; Entrée et l'absence de terminal
 valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
 `setup.json` (`tools`) ; un non ne revaut pas : le setup suivant, sans
-`--no-docker`, repose la question (Lucas, E04-17). Docker refusé alors qu'il manque, sous « Gérer » ou
+`--no-docker`, repose la question (Lucas, E04-17). `grant --set manage` ne pose pas Docker et le redit : sur une machine posée par `setup` (`setup.json` présent), il nomme `setup --rights manage` ; sur une machine arrivée par `join`, qui ne pose pas Docker, il dit d'installer Docker puis de relancer la même commande. `apt-get` en échec dit ce qui a échoué en clair, sans l'erreur brute. Docker refusé alors qu'il manque, sous « Gérer » ou
 « Gérer en root » : le jeu posé est « Observer », et la ligne de l'agent le dit
 (ci-dessous). `--domain` et `--proxy` sont
 refusés tant que le proxy géré n'existe pas : l'interface n'écoute que la
