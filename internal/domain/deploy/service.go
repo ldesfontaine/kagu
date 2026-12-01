@@ -31,12 +31,16 @@ type Services interface {
 	GetUnit(ctx context.Context, id string) (directory.Unit, error)
 }
 
-// Units est ce que le composant demande à l'annuaire pour changer la version
-// d'une unité : la version que l'agent propose, et l'écriture, qui passe par
-// le composant de l'annuaire (rapprochement, audit, direct).
-type Units interface {
+// Declarations est ce que le composant demande à l'annuaire, et qui passe par
+// son composant (rapprochement, audit, direct) : changer la version d'une
+// unité (la version que l'agent propose, puis l'écriture), et prendre un
+// service en main avant son premier déploiement (son dossier se fige).
+type Declarations interface {
 	OfferedVersion(ctx context.Context, unitID string) (string, bool, error)
 	SetUnitVersion(ctx context.Context, unitID, version string) error
+	ManageService(ctx context.Context, serviceID string, trigger directory.ManageTrigger) (directory.Service, error)
+	// SetServiceLife pose la vie d'un service géré ou libre (R-D1-1).
+	SetServiceLife(ctx context.Context, serviceID string, life directory.Life) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -50,10 +54,6 @@ type Runs interface {
 	// LastServiceRun rend le dernier ordre de ces genres, quel que soit son
 	// état.
 	LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
-	// LastFolderRun rend le dernier qui a dit quelque chose du dossier du
-	// service sur la machine (le réussi, le Compose en échec, le coupé, le
-	// refusé faute de dossier).
-	LastFolderRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
 }
 
 // Sender envoie un ordre signé à l'agent d'une machine : le composant action.
@@ -64,18 +64,18 @@ type Sender interface {
 // Service déploie. L'audit est celui de l'ordre (action.order) : il porte le
 // service, le genre, et « env: sent » quand un .env part.
 type Service struct {
-	services Services
-	units    Units
-	machines Machines
-	runs     Runs
-	updates  UpdateStore
-	sender   Sender
-	logger   *slog.Logger
-	now      func() time.Time
+	services     Services
+	declarations Declarations
+	machines     Machines
+	runs         Runs
+	updates      UpdateStore
+	sender       Sender
+	logger       *slog.Logger
+	now          func() time.Time
 }
 
-func New(services Services, units Units, machines Machines, runs Runs, updates UpdateStore, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, units: units, machines: machines, runs: runs, updates: updates, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, sender: sender, logger: logger, now: time.Now}
 }
 
 // DeploymentKinds : les ordres qui écrivent le dossier d'un service.
@@ -88,9 +88,16 @@ func DeploymentKinds() []agentwire.Kind {
 // montre. Ordre des contrôles : le service, son origine et ses unités, sa
 // machine et son agent.
 func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
-	service, err := s.services.GetDeclaredService(ctx, serviceID)
+	declared, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return Plan{}, err
+	}
+	// Le projet Compose est celui qui se déduit du dossier (R-D1-7) : le
+	// fichier rendu et le projet partagé se jugent avec lui.
+	folder, placed := declared.PlannedFolder()
+	service := declared
+	if placed {
+		service.ComposeProject = agentwire.ComposeProjectOf(folder)
 	}
 	compose, dataDirs, err := Render(service)
 	if err != nil {
@@ -107,11 +114,10 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if !target.Agent.IsActive() {
 		return Plan{}, machine.ErrNoAgent
 	}
-	folder, found, err := s.runs.LastFolderRun(ctx, serviceID, DeploymentKinds())
-	if err != nil {
-		return Plan{}, fmt.Errorf("read deployments: %w", err)
-	}
-	deployed := Deployed(folder, found)
+	// Seul un service géré ou libre a un dossier sur la machine ; sa vie,
+	// posée par le résultat de chaque ordre qui l'écrit (SettleServiceLife),
+	// dit s'il y est. Jamais les runs, purgés à 90 jours (R-D1-1).
+	deployed := service.HasFolder() && service.Life != directory.LifeDeclared
 	last, hasLast, err := s.runs.LastServiceRun(ctx, serviceID, DeploymentKinds())
 	if err != nil {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
@@ -127,9 +133,12 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	}
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
-		Service: service, MachineName: target.Name, RootDir: root, Path: path.Join(root, service.ComposeProject),
+		Service: service, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
-		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(),
+		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
+	}
+	if placed {
+		plan.Path = path.Join(root, folder)
 	}
 	if hasLast {
 		plan.LastRun = &last
@@ -210,6 +219,9 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
+	if !plan.KnowsFolder {
+		return action.Run{}, ErrAgentTooOld
+	}
 	if !plan.MachineOnline {
 		return action.Run{}, action.ErrMachineOffline
 	}
@@ -222,7 +234,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if unit.Digest != "" {
 		return action.Run{}, ErrUnitPinnedDigest
 	}
-	offered, isOffered, err := s.units.OfferedVersion(ctx, unitID)
+	offered, isOffered, err := s.declarations.OfferedVersion(ctx, unitID)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -240,7 +252,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if _, _, err := Render(withVersion(plan.Service, unitID, version)); err != nil {
 		return action.Run{}, err
 	}
-	if err := s.units.SetUnitVersion(ctx, unitID, version); err != nil {
+	if err := s.declarations.SetUnitVersion(ctx, unitID, version); err != nil {
 		return action.Run{}, err
 	}
 	s.logger.Info("unit upgrade", "service_id", plan.Service.ID, "unit_id", unitID, "from", unit.Version, "to", version)
@@ -267,18 +279,25 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 
 // send juge, puis envoie. safety pose le filet d'une montée de version ; nil :
 // un redéploiement sans filet.
-// Ordre des contrôles : le plan, le projet partagé, le droit, déjà
-// déployé ou non, l'.env.
+// Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
+// l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
+// qui n'a pas encore de dossier.
 func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, safety *agentwire.ServiceRollback) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
+	}
+	if plan.Folder == "" {
+		return action.Run{}, ErrUnplaced
 	}
 	if len(plan.SharedWith) > 0 {
 		return action.Run{}, ErrProjectShared
 	}
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
+	}
+	if !plan.KnowsFolder {
+		return action.Run{}, ErrAgentTooOld
 	}
 	if redeploy && !plan.Deployed {
 		return action.Run{}, ErrNotDeployed
@@ -290,8 +309,18 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if err != nil {
 		return action.Run{}, err
 	}
+	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
+	// ligne, rien ne se fige pour elle.
+	if !plan.Service.HasFolder() {
+		if !plan.MachineOnline {
+			return action.Run{}, action.ErrMachineOffline
+		}
+		if _, err := s.declarations.ManageService(ctx, serviceID, directory.ManagedByDeploy); err != nil {
+			return action.Run{}, err
+		}
+	}
 	params, err := json.Marshal(agentwire.DockerParams{
-		ServiceID: serviceID, Project: plan.Service.ComposeProject, Compose: plan.Compose,
+		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: plan.Compose,
 		DataDirs: plan.DataDirs, EnvSent: secret != nil, Rollback: safety,
 	})
 	if err != nil {
@@ -334,13 +363,43 @@ func secretOf(env *string) (json.RawMessage, error) {
 	return secret, nil
 }
 
-// Deployed dit si le service est déployé, d'après le dernier ordre qui a dit
-// quelque chose de son dossier (LastFolderRun) : seul un refus faute de
-// dossier dit qu'il n'existe pas. Un coupé (timeout) a pu l'écrire, et
-// l'agent ne retire pas un dossier qu'il n'a pas fini. Aucun ordre : jamais
-// déployé.
+// LifeAfter rend la vie que le résultat d'un ordre qui écrit le dossier
+// (DeploymentKinds) donne au service (R-D1-1, ARB-18) : le dossier écrit et
+// Compose lancé, running ; Compose en échec ou l'ordre coupé (le dossier a pu
+// être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini), failed ;
+// l'agent a regardé et le dossier manque, declared. Faux : le résultat ne dit
+// rien du dossier, la vie ne change pas.
+func LifeAfter(run action.Run) (directory.Life, bool) {
+	switch {
+	case !slices.Contains(DeploymentKinds(), run.Kind):
+		return "", false
+	case run.State == action.StateSucceeded:
+		return directory.LifeRunning, true
+	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout):
+		return directory.LifeFailed, true
+	case run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing:
+		return directory.LifeDeclared, true
+	}
+	return "", false
+}
+
+// SettleServiceLife pose la vie du service que vise un ordre fini qui écrit
+// son dossier (LifeAfter) ; l'annuaire ne touche qu'un service géré ou libre.
+func (s *Service) SettleServiceLife(ctx context.Context, run action.Run) error {
+	life, settles := LifeAfter(run)
+	if !settles || run.ServiceID == "" {
+		return nil
+	}
+	return s.declarations.SetServiceLife(ctx, run.ServiceID, life)
+}
+
+// Deployed est le prédicat des migrations 061 (QA-24) et 062, lu une fois
+// dans les runs : le dernier ordre qui a dit quelque chose du dossier laisse
+// le service ailleurs que « declared » (LifeAfter). Aucun ordre : jamais
+// déployé. En marche, c'est la vie du service qui le dit.
 func Deployed(lastFolderRun action.Run, found bool) bool {
-	return found && !(lastFolderRun.State == action.StateRefused && lastFolderRun.Reason == agentwire.ReasonServiceDirMissing)
+	life, settles := LifeAfter(lastFolderRun)
+	return found && settles && life != directory.LifeDeclared
 }
 
 func jsonOf(value any) (json.RawMessage, error) {

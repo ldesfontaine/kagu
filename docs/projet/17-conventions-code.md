@@ -447,6 +447,11 @@ migrate`, sans commande à lancer : le binaire se met à niveau tout seul.
   le binaire n'embarque pas est refusée.
 - **Du SQL, pas de Go** : une migration qui demanderait du code se discute
   d'abord.
+- **Une migration fusionnée se corrige dans sa reprise tant qu'aucune version
+  taguée ne l'embarque et que l'installation de Lucas ne l'a pas jouée** ; la
+  PR le dit, et les bases de banc et de développement qui l'ont jouée se
+  recréent (`dev/state`, instantané `neuf`). Après, elle ne se modifie plus :
+  une correction est une migration de plus.
 - **Les garde-fous** (`internal/edge/store/schema_test.go`) : `001_schema.sql` égale
   les anciennes migrations rejouées (gardées dans `testdata`) suivies de
   l'élagage ; chaque clé étrangère vise une clé ; chaque table est lue et

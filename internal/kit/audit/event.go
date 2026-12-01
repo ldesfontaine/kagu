@@ -126,6 +126,8 @@ const (
 	ServiceDelete Action = "service.delete"
 	// Le service rangé ailleurs, ou nulle part : rien ne bouge sur sa machine.
 	ServiceMove Action = "service.move"
+	// La prise en main (R-D1-1) : le dossier et le projet Compose se figent.
+	ServiceManage Action = "service.manage"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -278,7 +280,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

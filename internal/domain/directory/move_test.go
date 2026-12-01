@@ -9,12 +9,11 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 )
 
-// deployedOn rend le service « déployé » (QA-24) comme un conteneur de sa
-// machine qui porte son label.
+// deployedOn prend le service en main (R-D1-1) : c'est son mode qui dit
+// « déployé » (R-C1-2).
 func deployedOn(t *testing.T, b *bench, service directory.Service) {
 	t.Helper()
-	observed := withLabels(composeContainerOf(containerID1, service.Name+"-1", "", "", "traefik/whoami"), service.ID, service.Units[0].Name)
-	if err := b.containers.Record(context.Background(), service.MachineID, inventoryOf(observed)); err != nil {
+	if _, err := b.directory.ManageService(context.Background(), service.ID, directory.ManagedByDeploy); err != nil {
 		t.Fatal(err)
 	}
 }

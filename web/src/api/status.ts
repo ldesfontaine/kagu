@@ -49,6 +49,9 @@ export interface StatusComponent {
   // Le composant se lit, il n'est pas saisi : un par service d'un projet
   // publié qui n'a aucun composant.
   implicit: boolean;
+  // Écrit par la migration des environnements pour une page qui perdait un
+  // service ; modifié, il perd la marque.
+  frozen: boolean;
   derived: StatusState;
   effective: StatusState;
   created_at: string;
@@ -185,6 +188,12 @@ export async function saveStatusComponent(id: string | undefined, body: StatusCo
 
 export async function deleteStatusComponent(id: string): Promise<void> {
   return api.send(route("DELETE /api/status/components/{id}", { id }));
+}
+
+// Retire les composants figés du projet : sa page revient aux composants
+// automatiques (R-C1-14).
+export async function returnToAutomatic(projectID: string): Promise<void> {
+  return api.send(route("POST /api/status/components/reset", new URLSearchParams({ project: projectID })));
 }
 
 export async function fetchComponentDeletePlan(id: string): Promise<DeletionPlan> {

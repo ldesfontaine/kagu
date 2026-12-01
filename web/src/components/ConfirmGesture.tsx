@@ -10,10 +10,10 @@ import { Failure } from "./Failure";
 import { Field, Input } from "./Field";
 
 // La fenêtre de confirmation d'un geste (brique B-4), bâtie sur ConfirmDialog
-// et Modal. confirm dit ce qu'elle fait confirmer ; les modes « reauth » et
-// « request » sont branchés. En « reauth », en native, elle redemande le mot
-// de passe, et le code s'il est actif, puis lance le geste ; en SSO, elle ne
-// demande rien et le dit. En « request », elle montre ce que la demande d'un
+// et Modal. confirm dit ce qu'elle fait confirmer ; les modes « click »,
+// « reauth » et « request » sont branchés. En « click », le clic suffit. En
+// « reauth », en native, elle redemande le mot de passe, et le code s'il est
+// actif, puis lance le geste ; en SSO, elle ne demande rien et le dit. En « request », elle montre ce que la demande d'un
 // jeton ferait (children), et le clic la confirme. La fenêtre reste ouverte
 // tant que le geste n'a pas abouti : un refus s'y affiche, onDone suit la
 // réussite.
@@ -38,7 +38,7 @@ export function ConfirmGesture({
 }) {
   const action = useAction();
   const [answer, setAnswer] = useState({ password: "", code: "" });
-  if (confirm.mode !== "reauth" && confirm.mode !== "request") {
+  if (confirm.mode !== "click" && confirm.mode !== "reauth" && confirm.mode !== "request") {
     throw new Error(`ConfirmGesture: mode ${confirm.mode} is not wired yet`);
   }
   const submit = () => {

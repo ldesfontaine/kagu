@@ -435,6 +435,45 @@ func TestResticBackup_IsRefusedOutsideTheRoot(t *testing.T) {
 	}
 }
 
+// Un lien à la place du dossier du projet, même vers un dossier sous la
+// racine (jiffy -> acme), est refusé : seule la racine peut être un lien.
+func TestResticBackup_RefusesALinkInPlaceOfTheProject(t *testing.T) {
+	b := newResticBench(t, "restic.produce")
+	b.service(t, "acme")
+	b.service(t, filepath.Join("acme", "forgejo-production"))
+	if err := os.Symlink("acme", filepath.Join(b.root, "jiffy")); err != nil {
+		t.Fatal(err)
+	}
+	expectResult(t, b.run(t, agentwire.KindResticBackup, serviceBackup("jiffy/forgejo-production")), agentwire.ActionRefused, agentwire.ReasonPathOutsideRight)
+	if len(b.restic.callsMade()) != 0 {
+		t.Fatal("restic ran through the link")
+	}
+}
+
+// La racine, elle, peut être un lien posé par l'administrateur : le chemin
+// rendu à restic est sous la racine résolue, le dossier à deux étages compris.
+func TestServiceDirectory_ResolvesTheRootOnly(t *testing.T) {
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(target, "jiffy", "forgejo-production"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Symlink(target, root); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, reason := serviceDirectory(root, "jiffy/forgejo-production")
+	if reason != "" || directory != filepath.Join(resolved, "jiffy", "forgejo-production") {
+		t.Fatalf("directory %q reason %q", directory, reason)
+	}
+	if _, reason := serviceDirectory(root, "jiffy/absent-production"); reason != agentwire.ReasonServiceDirMissing {
+		t.Fatalf("absent: reason %q", reason)
+	}
+}
+
 // restic absent de la machine : refusé avant de rien lancer, et dit au
 // serveur comme un droit indisponible. L'agent ne le télécharge pas.
 func TestResticBackup_IsRefusedWhenResticIsMissing(t *testing.T) {

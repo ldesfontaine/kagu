@@ -47,7 +47,7 @@ func (r *refusal) Error() string {
 // l'entrée standard et s'enrôle ; les suivants relisent l'identité et se
 // connectent. -enroll-only s'arrête à l'identité, écrite ou déjà là.
 func runAgent(args []string) error {
-	asRoot := policyCommand{out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), place: agent.SystemPolicyPlace}
+	asRoot := policyCommand{out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), place: agent.SystemPolicyPlace, setupStateFile: brand.SetupStateFile}
 	if len(args) > 0 && args[0] == machine.VzdumpStreamCommand {
 		return runVzdumpStream(args[1:])
 	}

@@ -308,6 +308,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	backups.SetAuditor(journal)
 	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
 	actions.SetServiceUpdates(deployer)
+	actions.SetServiceLives(deployer)
 	sshKeys := sshkeys.New(db, logger)
 	sshKeys.SetClock(func() time.Time { return testNow })
 	systemd := systemdunits.New(db, logger)

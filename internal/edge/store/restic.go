@@ -400,9 +400,11 @@ func (db *DB) ResticGuest(ctx context.Context, hostID string, vmid int) (proxmox
 	return guest, nil
 }
 
-// resticServiceColumns : le dossier n'existe que pour un service Compose
-// (Project vide sinon).
-const resticServiceColumns = `s.id, s.name, s.machine_id, m.name, CASE WHEN s.origin = ? THEN s.compose_project ELSE '' END
+// resticServiceColumns : le dossier d'un service géré ou libre est le sien
+// (R-D1-7) ; celui d'un autre service Compose, son projet sous la racine
+// (Project vide sans Compose).
+const resticServiceColumns = `s.id, s.name, s.machine_id, m.name,
+	CASE WHEN s.folder != '' THEN s.folder WHEN s.origin = ? THEN s.compose_project ELSE '' END
 	FROM declared_services s JOIN machines m ON m.id = s.machine_id`
 
 func scanResticService(row scanner) (restic.ServiceRef, error) {

@@ -184,6 +184,10 @@ const SecretKeyIDDomain = ID + "-key-id\x00"
 // installés refusent les ordres signés sous l'ancienne étiquette.
 const OrderSignatureDomain = ID + "-order/v2\x00"
 
+// SealedSecretInfo lie le champ secret scellé d'un ordre à son usage : un champ
+// scellé pour autre chose (même clé, autre étiquette) ne s'ouvre pas ici.
+const SealedSecretInfo = ID + "-sealed-secret/v1"
+
 // LabelPrefix est lu par l'agent sur les conteneurs. Dérivé de ID comme les
 // chemins : le changer, c'est que les conteneurs déjà étiquetés ne sont plus
 // lus et retombent aux niveaux Compose et nom.

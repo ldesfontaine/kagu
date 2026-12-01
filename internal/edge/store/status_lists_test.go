@@ -109,3 +109,34 @@ func TestListIncidents_AttachesThePartsOfEachIncident(t *testing.T) {
 		t.Fatalf("fenêtre = %+v", recent)
 	}
 }
+
+// Le retour aux composants automatiques se fait en entier ou pas du tout : un
+// composant qui n'est plus figé (modifié entre la lecture et le retrait)
+// annule tout, et la marque se lit sur chaque composant.
+func TestDeleteFrozenComponents_AllOrNothing(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	pageID := insertTestPage(t, db, "statut")
+	for _, id := range []string{"c-a", "c-b"} {
+		if err := db.InsertComponent(ctx, status.Component{ID: id, ProjectID: pageID, Name: id, CreatedAt: incidentNow}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(t, db, `UPDATE status_components SET frozen_at = 1 WHERE id = 'c-a'`)
+	listed, err := db.ListComponents(ctx, pageID)
+	if err != nil || !listed[0].Frozen || listed[1].Frozen {
+		t.Fatalf("marques lues : %+v, %v", listed, err)
+	}
+	if err := db.DeleteFrozenComponents(ctx, []string{"c-a", "c-b"}); err != status.ErrNotFrozen {
+		t.Fatalf("un composant saisi : %v, attendu ErrNotFrozen", err)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM status_components`); got != 2 {
+		t.Fatalf("rien ne doit partir : %d composants", got)
+	}
+	if err := db.DeleteFrozenComponents(ctx, []string{"c-a"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM status_components`); got != 1 {
+		t.Fatalf("le figé doit partir : %d composants", got)
+	}
+}

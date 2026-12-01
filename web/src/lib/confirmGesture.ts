@@ -1,8 +1,9 @@
 // Ce que la fenêtre de confirmation d'un geste fait confirmer (brique B-4) :
 // un clic (un niveau 2 qui se rattrape), le plan de ce qui part avec, la
 // saisie du nom, la redemande du mot de passe (niveau 4), la demande d'un
-// jeton. Seul « reauth » est branché ; les autres arrivent avec leurs fiches
-// (D1, E3, G2), dans ce même type et la même fenêtre.
+// jeton. « click », « reauth » et « request » sont branchés ; les autres
+// arrivent avec leurs fiches (D1, E3, G2), dans ce même type et la même
+// fenêtre.
 export type Confirm =
   | { mode: "click" }
   | { mode: "plan" }

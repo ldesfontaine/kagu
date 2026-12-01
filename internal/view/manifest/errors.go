@@ -53,8 +53,8 @@ const (
 	// KeyEnvironmentFixed : le fichier cite les environnements d'un projet, il
 	// n'en crée ni n'en renomme aucun, hors le principal d'un projet neuf.
 	KeyEnvironmentFixed = "manifest.environment_fixed"
-	// KeyManagedUnplaced : un service déployé ne se laisse pas sans
-	// environnement (R-C1-2, QA-24 jusqu'au mode de D1).
+	// KeyManagedUnplaced : un service géré ou libre ne se laisse pas sans
+	// environnement (R-C1-2, R-D1-9).
 	KeyManagedUnplaced = "manifest.managed_unplaced"
 )
 

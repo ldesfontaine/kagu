@@ -64,8 +64,8 @@ type Reader interface {
 
 	ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
 	GetDeclaredService(ctx context.Context, id string) (directory.Service, error)
-	// DeployedServiceIDs rend les services déployés (QA-24, jusqu'au mode
-	// de D1).
+	// DeployedServiceIDs rend les services gérés ou libres : depuis la 062,
+	// c'est leur mode qui dit « déployé » (R-C1-2).
 	DeployedServiceIDs(ctx context.Context) (map[string]bool, error)
 	// ListServiceLinks rend les sondes et les composants de statut qui
 	// visent le service.

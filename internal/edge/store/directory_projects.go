@@ -274,28 +274,15 @@ func (db *DB) DeleteProject(ctx context.Context, id string) error {
 	})
 }
 
-// deployedServicesOf nomme les services déployés du projet
-// (isDeployedService, QA-24) : non rangés, ils perdraient leur chez-lui.
+// deployedServicesOf nomme les services gérés ou libres du projet
+// (isManagedService) : non rangés, ils perdraient leur chez-lui (R-C1-2).
 func deployedServicesOf(ctx context.Context, q planQuerier, projectID string) ([]deletion.Object, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, name FROM declared_services
-		WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?) ORDER BY name, id`, projectID)
+		WHERE environment_id IN (SELECT id FROM environments WHERE project_id = ?) AND `+managedCondition+`
+		ORDER BY name, id`, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list project services: %w", err)
 	}
-	services, err := collect(rows, scanDeletionObject)
-	if err != nil {
-		return nil, err
-	}
-	deployed := []deletion.Object{}
-	for _, service := range services {
-		found, err := isDeployedService(ctx, q, service.ID)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			deployed = append(deployed, service)
-		}
-	}
-	return deployed, nil
+	return collect(rows, scanDeletionObject)
 }

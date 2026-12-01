@@ -36,6 +36,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/sampler"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
+	"github.com/ldesfontaine/kagu/internal/view/status"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -104,6 +105,30 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2ERights(t, ts)
 	seedE2ERefusedPolicy(t, ts)
 	seedE2ESuspendedProbe(t, ts)
+	seedE2EFrozenPage(t, ts)
+}
+
+// seedE2EFrozenPage pose la page « guide » telle que la migration des
+// environnements la laisse quand elle perd un service (R-C1-14) : deux
+// composants gardés, marqués figés ; le projet n'a plus que bookstack.
+func seedE2EFrozenPage(t *testing.T, ts *testServer) {
+	t.Helper()
+	ctx := context.Background()
+	guide, err := ts.directory.CreateProject(ctx, directory.ProjectDefinition{
+		Name: "guide", Title: "Guide", Publication: directory.PublicationDefinition{Slug: "guide"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2eContainerService(t, ts, remoteID, "bookstack", "lscr.io/linuxserver/bookstack", "", guide.Environments[0].ID)
+	for position, name := range []string{"Wiki", "Recherche"} {
+		if _, err := ts.status.CreateComponent(ctx, status.ComponentDefinition{
+			ProjectID: guide.ID, Name: name, Position: position, Members: []status.MemberRef{{Kind: status.KindMachine, ID: remoteID}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts.freezeComponents(t, guide.ID)
 }
 
 // seedE2EVirtualized fait rapporter « machine virtuelle » aux deux machines,
@@ -879,7 +904,7 @@ func e2eConnectAs(t *testing.T, ts *testServer, name, id, system, arch, rights, 
 		t.Fatal(err)
 	}
 	enrolled, err := ts.machines.Enroll(ctx, machine.Enrollment{
-		MachineID: id, PublicKey: public, Token: token, Hostname: name, Address: "10.0.2.31", OS: system, Arch: arch, AgentVersion: "v0.0.1",
+		MachineID: id, PublicKey: public, SealPublicKey: storetest.SealKey.PublicKey().Bytes(), Token: token, Hostname: name, Address: "10.0.2.31", OS: system, Arch: arch, AgentVersion: "v0.0.1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1282,13 +1307,19 @@ func e2eDeployMachine(t *testing.T, ts *testServer, name, id string) *machine.Se
 	return session
 }
 
-// e2eDeployedService déclare un service Compose d'une unité « app », puis le
-// déploie par un ordre signé que la machine dit réussi.
+// e2eDeployedService déclare un service Compose d'une unité « app », rangé
+// dans un projet à son nom, puis le déploie par un ordre signé que la machine
+// dit réussi : son dossier est <nom>/<nom>-production (R-D1-7).
 func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, machineID, name, version string) string {
 	t.Helper()
+	project, err := ts.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
 	created, err := ts.directory.CreateService(context.Background(), directory.ServiceDefinition{
 		MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: name,
-		Units: []directory.UnitDefinition{{Name: "app", Image: name, Version: version}},
+		Units:         []directory.UnitDefinition{{Name: "app", Image: name, Version: version}},
+		EnvironmentID: project.Environments[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1320,9 +1351,11 @@ func e2eReportUpgradable(t *testing.T, ts *testServer, session *machine.Session,
 	inventory.Complete = true
 	for _, unit := range units {
 		image := unit.project + ":" + unit.version
+		// Le dossier et le projet Compose d'e2eDeployedService.
+		folder := agentwire.ServiceFolder(unit.project, unit.project, directory.MainEnvironmentName)
 		inventory.Inventory = append(inventory.Inventory, container.Observed{
-			ContainerID: strings.Repeat(unit.digit, 64), Name: unit.project + "-app-1", Group: unit.project, Image: image,
-			ImageID: "sha256:" + strings.Repeat(unit.digit, 64), ComposeService: "app", ComposeDir: "/srv/workspace/" + unit.project,
+			ContainerID: strings.Repeat(unit.digit, 64), Name: unit.project + "-app-1", Group: agentwire.ComposeProjectOf(folder), Image: image,
+			ImageID: "sha256:" + strings.Repeat(unit.digit, 64), ComposeService: "app", ComposeDir: "/srv/workspace/" + folder,
 			State: container.StateRunning, CreatedAt: testNow.Add(-time.Hour),
 		})
 		checks.Results = append(checks.Results, update.Result{

@@ -25,8 +25,11 @@ import (
 
 // testCompose est celui que le serveur rendrait : l'agent refuse tout autre
 // fichier (agentwire.CheckCompose). Seule l'unité app monte des données.
-var testCompose = func() string {
-	compose, _, err := agentwire.RenderCompose("nextcloud", "svc_1", []agentwire.ComposeUnit{
+var testCompose = composeFor("nextcloud")
+
+// composeFor rend le compose que le serveur rendrait pour ce projet Compose.
+func composeFor(project string) string {
+	compose, _, err := agentwire.RenderCompose(project, "svc_1", []agentwire.ComposeUnit{
 		{Name: "app", Image: "nextcloud:29.0.4", Ports: []string{"8080:80"}, DataPath: "/var/www/html"},
 		{Name: "db", Image: "postgres:16.4"},
 	})
@@ -34,7 +37,14 @@ var testCompose = func() string {
 		panic(err)
 	}
 	return string(compose)
-}()
+}
+
+// Un service neuf (R-D1-7) : son dossier a deux étages, son projet Compose
+// s'en déduit.
+const (
+	nestedFolder  = "jiffy/nextcloud-production"
+	nestedProject = "jiffy_nextcloud-production"
+)
 
 // fakeCompose tient lieu de Docker Compose : il ne lance rien.
 type fakeCompose struct {
@@ -104,9 +114,16 @@ func cleanTempDir(t *testing.T) string {
 
 func (b *dockerBench) job(update bool) dockerJob {
 	return dockerJob{
-		params: agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app", "db"}},
+		params: agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app", "db"}},
 		update: update, root: b.root,
 	}
+}
+
+// nestedJob est job, pour un service rangé sous le dossier de son projet.
+func (b *dockerBench) nestedJob(update bool) dockerJob {
+	job := b.job(update)
+	job.params.Folder, job.params.Project, job.params.Compose = nestedFolder, nestedProject, composeFor(nestedProject)
+	return job
 }
 
 func (b *dockerBench) path(parts ...string) string {
@@ -509,7 +526,7 @@ func TestUpdateService_FollowsNoSymbolicLink(t *testing.T) {
 }
 
 func TestReadDockerOrder_JudgesWhatTheOrderCarries(t *testing.T) {
-	good := agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}}
+	good := agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}}
 	encode := func(params agentwire.DockerParams) json.RawMessage {
 		data, _ := json.Marshal(params)
 		return data
@@ -528,25 +545,29 @@ func TestReadDockerOrder_JudgesWhatTheOrderCarries(t *testing.T) {
 		{"projet qui remonte", encode(agentwire.DockerParams{Project: "../etc", Compose: testCompose}), "", false},
 		{"projet en majuscules", encode(agentwire.DockerParams{Project: "Next", Compose: testCompose}), "", false},
 		{"projet vide", encode(agentwire.DockerParams{Compose: testCompose}), "", false},
+		{"dossier à deux étages", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: nestedProject, Folder: nestedFolder, Compose: composeFor(nestedProject), DataDirs: []string{"app"}}), "", true},
+		{"projet qui ne se déduit pas du dossier", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: nestedFolder, Compose: testCompose, DataDirs: []string{"app"}}), "", false},
+		{"dossier vide", encode(withFolder(good, "")), "", false},
+		{"dossier qui remonte", encode(withFolder(good, "../x")), "", false},
 		{"compose vide", encode(agentwire.DockerParams{Project: "nextcloud"}), "", false},
-		{"compose trop gros", encode(agentwire.DockerParams{Project: "nextcloud", Compose: strings.Repeat("x", agentwire.MaxComposeBytes+1)}), "", false},
-		{"compose à octet nul", encode(agentwire.DockerParams{Project: "nextcloud", Compose: "a\x00b"}), "", false},
-		{"dossier de données qui remonte", encode(agentwire.DockerParams{Project: "nextcloud", Compose: testCompose, DataDirs: []string{".."}}), "", false},
-		{"dossier de données avec barre", encode(agentwire.DockerParams{Project: "nextcloud", Compose: testCompose, DataDirs: []string{"a/b"}}), "", false},
-		{"dossier de données en double", encode(agentwire.DockerParams{Project: "nextcloud", Compose: testCompose, DataDirs: []string{"a", "a"}}), "", false},
-		{"trop de dossiers de données", encode(agentwire.DockerParams{Project: "nextcloud", Compose: testCompose, DataDirs: manyNames(agentwire.MaxDataDirs + 1)}), "", false},
+		{"compose trop gros", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: strings.Repeat("x", agentwire.MaxComposeBytes+1)}), "", false},
+		{"compose à octet nul", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: "a\x00b"}), "", false},
+		{"dossier de données qui remonte", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{".."}}), "", false},
+		{"dossier de données avec barre", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"a/b"}}), "", false},
+		{"dossier de données en double", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"a", "a"}}), "", false},
+		{"trop de dossiers de données", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: manyNames(agentwire.MaxDataDirs + 1)}), "", false},
 		{"un secret que les paramètres ne disent pas", encode(good), `{"env":"A=1"}`, false},
 		{".env annoncé mais absent", encode(withEnv), "", false},
 		{".env annoncé mais vide", encode(withEnv), `{"env":""}`, false},
 		{".env à octet nul", encode(withEnv), `{"env":"A=\u0000"}`, false},
 		// Le compose est rejugé par l'agent : signé ou non, un fichier qui
 		// n'est pas celui que le serveur rend est refusé.
-		{"compose écrit à la main", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: "name: nextcloud\nservices:\n  app:\n    image: nextcloud:29.0.4\n", DataDirs: []string{"app"}}), "", false},
+		{"compose écrit à la main", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: "name: nextcloud\nservices:\n  app:\n    image: nextcloud:29.0.4\n", DataDirs: []string{"app"}}), "", false},
 		{"compose privilégié", encode(withCompose(good, strings.Replace(testCompose, "    restart: unless-stopped\n", "    restart: unless-stopped\n    privileged: true\n", 1))), "", false},
 		{"compose qui monte l'hôte", encode(withCompose(good, strings.Replace(testCompose, "./data/app:/var/www/html", "/:/host", 1))), "", false},
 		{"compose d'un autre projet", encode(withCompose(good, strings.Replace(testCompose, "name: nextcloud", "name: autre", 1))), "", false},
-		{"compose d'un autre service", encode(agentwire.DockerParams{ServiceID: "svc_2", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}}), "", false},
-		{"dossiers de données qui ne sont pas ceux du compose", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app", "db"}}), "", false},
+		{"compose d'un autre service", encode(agentwire.DockerParams{ServiceID: "svc_2", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}}), "", false},
+		{"dossiers de données qui ne sont pas ceux du compose", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app", "db"}}), "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -570,6 +591,24 @@ func TestReadDockerOrder_JudgesWhatTheOrderCarries(t *testing.T) {
 				t.Fatalf("refusal %+v", refused)
 			}
 		})
+	}
+}
+
+func withFolder(params agentwire.DockerParams, folder string) agentwire.DockerParams {
+	params.Folder = folder
+	return params
+}
+
+// Un service déployé avant R-D1-7 garde son dossier à un étage, qui n'est
+// pas forcément son projet Compose : une montée ne l'exige pas.
+func TestReadDockerOrder_AnUpdateKeepsItsFolder(t *testing.T) {
+	params, _ := json.Marshal(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "ancien", Compose: testCompose, DataDirs: []string{"app"}})
+	judged := judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: agentwire.KindDockerUpdate, Params: params})
+	if _, refused := readDockerOrder(judged, "/srv/workspace", true); refused != nil {
+		t.Fatalf("update refused: %+v", refused)
+	}
+	if _, refused := readDockerOrder(judged, "/srv/workspace", false); refused == nil || refused.Reason != agentwire.ReasonBadOrder {
+		t.Fatalf("a deploy whose project is not its folder's: %+v", refused)
 	}
 }
 
@@ -614,7 +653,7 @@ func TestDockerDeploy_IsAcceptedThenDoneAndTheEnvStaysOnDisk(t *testing.T) {
 	f := newDockerFlow(t, "docker.deploy", "docker.update")
 	const env = "MOT_DE_PASSE=une valeur de test qui ne sort pas\n" // gitleaks:allow
 	body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{
-		ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
+		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
 	})
 	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: env})
 	f.runner.receive(f.signed(t, body))
@@ -635,7 +674,7 @@ func TestDockerDeploy_IsAcceptedThenDoneAndTheEnvStaysOnDisk(t *testing.T) {
 	}
 
 	// Le même dossier existe : le second déploiement est refusé par l'agent.
-	again := longOrder(2, agentwire.KindDockerDeploy, agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}})
+	again := longOrder(2, agentwire.KindDockerDeploy, agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}})
 	f.runner.receive(f.signed(t, again))
 	results = f.until(t, again.RunID)
 	last := results[len(results)-1]
@@ -644,7 +683,7 @@ func TestDockerDeploy_IsAcceptedThenDoneAndTheEnvStaysOnDisk(t *testing.T) {
 	}
 
 	// Redéployer passe par docker.update.
-	update := longOrder(3, agentwire.KindDockerUpdate, agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}})
+	update := longOrder(3, agentwire.KindDockerUpdate, agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}})
 	f.runner.receive(f.signed(t, update))
 	results = f.until(t, update.RunID)
 	if last := results[len(results)-1]; last.State != agentwire.ActionSucceeded {
@@ -656,7 +695,7 @@ func TestDockerDeploy_IsAcceptedThenDoneAndTheEnvStaysOnDisk(t *testing.T) {
 // redéploiement est refusé tout de suite, rien n'est écrit.
 func TestDockerOrders_NeedTheirOwnRight(t *testing.T) {
 	f := newDockerFlow(t, "docker.deploy")
-	body := longOrder(1, agentwire.KindDockerUpdate, agentwire.DockerParams{Project: "nextcloud", Compose: testCompose})
+	body := longOrder(1, agentwire.KindDockerUpdate, agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose})
 	f.runner.receive(f.signed(t, body))
 	results := f.until(t, body.RunID)
 	if len(results) != 1 || results[0].State != agentwire.ActionRefused || results[0].Reason != agentwire.RightMissing("docker.update") {
@@ -1014,5 +1053,158 @@ func TestR_D1_14(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// R-D1-14 au dossier du projet : créé en 0700 s'il manque, refermé en 0700
+// s'il était ouvert, au déploiement comme à la montée ; lui seul, jamais son
+// contenu.
+func TestR_D1_14_ProjectFolder(t *testing.T) {
+	t.Run("created", func(t *testing.T) {
+		b := newDockerBench(t)
+		if _, err := b.tools.deployService(context.Background(), b.nestedJob(false)); err != nil {
+			t.Fatal(err)
+		}
+		for _, folder := range []string{"jiffy", nestedFolder} {
+			if got := mode(t, b.path(filepath.FromSlash(folder))); got != 0o700 {
+				t.Errorf("%s mode %v", folder, got)
+			}
+		}
+		if len(b.compose.upDirs) != 1 || b.compose.upDirs[0] != b.path("jiffy", "nextcloud-production") || b.compose.projects[0] != nestedProject {
+			t.Errorf("compose up ran in %v as %v", b.compose.upDirs, b.compose.projects)
+		}
+	})
+	for _, update := range []bool{false, true} {
+		name := "closed on deploy"
+		if update {
+			name = "closed on update"
+		}
+		t.Run(name, func(t *testing.T) {
+			b := newDockerBench(t)
+			if err := os.MkdirAll(b.path("jiffy", "other-production"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(b.path(brand.WorkspaceMarker), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			setuid := b.path("jiffy", "nextcloud-production", "data", "tool")
+			if update {
+				if err := os.MkdirAll(filepath.Dir(setuid), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(setuid, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(setuid, 0o644|fs.ModeSetuid); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(b.path("jiffy"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := b.tools.deployService(context.Background(), b.nestedJob(update)); err != nil {
+				t.Fatal(err)
+			}
+			for _, folder := range []string{"jiffy", nestedFolder} {
+				if got := mode(t, b.path(filepath.FromSlash(folder))); got != 0o700 {
+					t.Errorf("%s mode %v", folder, got)
+				}
+			}
+			// Un autre service du projet n'est pas touché.
+			if got := mode(t, b.path("jiffy", "other-production")); got != 0o755 {
+				t.Errorf("another service folder changed rights: %v", got)
+			}
+			if update {
+				info, err := os.Lstat(setuid)
+				if err != nil || info.Mode() != 0o644|fs.ModeSetuid {
+					t.Errorf("a file of data/ changed rights: %v %v", info, err)
+				}
+			}
+		})
+	}
+}
+
+// Un lien symbolique à la place du dossier du projet, même vers un dossier
+// sous la racine (jiffy -> acme) : os.Root le suivrait, l'agent le refuse à
+// chaque étage, et rien ne s'écrit sous acme/.
+func TestServiceDir_RefusesALinkInPlaceOfTheProject(t *testing.T) {
+	linked := func(t *testing.T) *dockerBench {
+		b := newDockerBench(t)
+		if err := os.MkdirAll(b.path("acme"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(b.path(brand.WorkspaceMarker), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("acme", b.path("jiffy")); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	t.Run("deploy", func(t *testing.T) {
+		b := linked(t)
+		_, err := b.tools.deployService(context.Background(), b.nestedJob(false))
+		if deployReasonOf(t, err) != agentwire.ReasonPathOutsideRight {
+			t.Fatalf("got %v", err)
+		}
+		if entries, _ := os.ReadDir(b.path("acme")); len(entries) != 0 {
+			t.Fatalf("something was written through the link: %v", entries)
+		}
+	})
+	t.Run("update", func(t *testing.T) {
+		b := linked(t)
+		if err := os.MkdirAll(b.path("acme", "nextcloud-production"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := b.tools.deployService(context.Background(), b.nestedJob(true))
+		if deployReasonOf(t, err) != agentwire.ReasonPathOutsideRight {
+			t.Fatalf("got %v", err)
+		}
+		if entries, _ := os.ReadDir(b.path("acme", "nextcloud-production")); len(entries) != 0 {
+			t.Fatalf("something was written through the link: %v", entries)
+		}
+		if len(b.compose.upDirs) != 0 {
+			t.Fatal("compose ran through the link")
+		}
+	})
+}
+
+// Une écriture qui manque retire le dossier du service neuf, jamais celui du
+// projet, qui porte d'autres services.
+func TestDeployService_AWriteFailureKeepsTheProjectFolder(t *testing.T) {
+	b := newDockerBench(t)
+	if err := os.MkdirAll(b.path("jiffy", "other-production"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.path(brand.WorkspaceMarker), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.tools.writeFiles = func(*os.Root, dockerJob) ([]agentwire.OutputLine, error) {
+		return nil, failWith(agentwire.ReasonPathUnwritable, errors.New("disque en lecture seule"))
+	}
+	if _, err := b.tools.deployService(context.Background(), b.nestedJob(false)); deployReasonOf(t, err) != agentwire.ReasonPathUnwritable {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Lstat(b.path("jiffy", "nextcloud-production")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the half-written folder stayed: %v", err)
+	}
+	if _, err := os.Lstat(b.path("jiffy", "other-production")); err != nil {
+		t.Fatalf("the project lost another service: %v", err)
+	}
+}
+
+// Un service déployé avant R-D1-7 : son dossier à un étage est son projet
+// Compose, et sa montée passe comme avant.
+func TestUpdateService_AOneLevelFolderStillWorks(t *testing.T) {
+	b := newDockerBench(t)
+	if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.tools.deployService(context.Background(), b.job(true)); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.compose.upDirs) != 2 || b.compose.upDirs[1] != b.path("nextcloud") || b.compose.projects[1] != "nextcloud" {
+		t.Fatalf("compose up ran in %v as %v", b.compose.upDirs, b.compose.projects)
 	}
 }

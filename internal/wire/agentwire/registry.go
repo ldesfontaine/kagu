@@ -99,6 +99,12 @@ func JudgedByTheAgentAlone() Option {
 	return func(spec *Spec) { spec.AgentJudgesAlone = true }
 }
 
+// AtRevision pose le numéro d'un genre qui s'est élargi (R-B2-8) : le
+// serveur ne l'envoie qu'à un agent qui annonce ce numéro.
+func AtRevision(revision int) Option {
+	return func(spec *Spec) { spec.Revision = revision }
+}
+
 // WithSecret dit que le genre porte un champ secret, du type S.
 func WithSecret[S any]() Option {
 	return func(spec *Spec) {
@@ -175,8 +181,9 @@ var registry = []Spec{
 		Journal("producer", "target", "prefix", "recipient", "parcel"),
 		Anchored(anchor.BackupRecipient, func(params BackupProduceParams) string { return params.Recipient }),
 		Anchored(anchor.BackupGuest, func(params BackupProduceParams) string { return params.Target })),
-	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project"), WithSecret[DockerSecret]()),
-	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project"), WithSecret[DockerSecret]()),
+	// @2 : l'ordre porte le dossier à part du projet Compose (R-D1-7, QA-33).
+	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployFolderRevision)),
+	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret]()),
 	Define[DockerRollbackParams](KindDockerRollback, agentpolicy.CapabilityDockerUpdate, Journal("project")),
 	Define[ProxmoxGuestParams](KindProxmoxStart, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
 	Define[ProxmoxGuestParams](KindProxmoxShutdown, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
@@ -202,13 +209,15 @@ var registry = []Spec{
 }
 
 // AnnouncedKinds rend ce que cet agent annonce à l'ouverture de son flux :
-// chaque genre du registre, à son numéro. Ce qu'il sait lire de l'enveloppe
-// s'y ajoutera (le plancher, la co-signature) quand il le saura.
+// chaque genre du registre, à son numéro, et ce qu'il sait lire de l'enveloppe
+// (le champ secret scellé ; le plancher et la co-signature s'y ajouteront
+// quand il les saura).
 func AnnouncedKinds() machine.OrderKinds {
-	kinds := make(machine.OrderKinds, len(registry))
+	kinds := make(machine.OrderKinds, len(registry)+1)
 	for _, spec := range registry {
 		kinds[string(spec.Kind)] = spec.Revision
 	}
+	kinds[SealedSecretKind] = SealedSecretRevision
 	return kinds
 }
 
@@ -292,6 +301,13 @@ func DecodeSecret(kind Kind, secret json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("%s secret: %w", kind, err)
 	}
 	return decoded, nil
+}
+
+// CarriesSecret dit si les ordres du genre portent un champ secret : il part
+// scellé pour l'agent (R-D3-10), et seul un agent qui annonce sealed_secret@1
+// en reçoit.
+func (s Spec) CarriesSecret() bool {
+	return s.decodeSecret != nil
 }
 
 // RightIsComputed dit si le droit du genre se calcule sur ses paramètres :

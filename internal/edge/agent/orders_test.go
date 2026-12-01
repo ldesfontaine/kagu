@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -74,7 +75,7 @@ func newOrderBenchWithRights(t *testing.T, rights []string) *orderBench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stateDir.Close() })
-	identity := Identity{MachineID: orderMachineID, AgentID: orderAgentID, ServerKey: public, Rights: rights}
+	identity := Identity{MachineID: orderMachineID, AgentID: orderAgentID, ServerKey: public, Rights: rights, SealPrivateKey: orderSealKey.Bytes()}
 	if err := SaveIdentity(stateDir, identity); err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +94,48 @@ func order(seq int64) agentwire.OrderBody {
 	}
 }
 
+// orderSealKey est la paire X25519 que tient l'agent des bancs : le secret d'un
+// ordre y est scellé comme le serveur le scelle (R-D3-10).
+var orderSealKey = func() *ecdh.PrivateKey {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	return key
+}()
+
+// sealOrder scelle le secret du corps pour l'agent des bancs.
+func sealOrder(body agentwire.OrderBody) (agentwire.OrderBody, error) {
+	if len(body.Secret) == 0 {
+		return body, nil
+	}
+	sealed, err := agentwire.SealSecret(orderSealKey.PublicKey().Bytes(), body.Secret)
+	body.Secret = sealed
+	return body, err
+}
+
+// marshalOrder écrit le corps comme le serveur : secret scellé, puis octets
+// qu'on signe.
+func marshalOrder(t *testing.T, body agentwire.OrderBody) []byte {
+	t.Helper()
+	sealed, err := sealOrder(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
 // decodeOrder décode un ordre par le juge, avec le run et le rang du corps.
 func decodeOrder(body agentwire.OrderBody) (judgedOrder, error) {
-	order, err := judge.Decode(body)
+	sealed, err := sealOrder(body)
+	if err != nil {
+		return judgedOrder{}, err
+	}
+	order, err := judge.Decode(sealed, orderSealKey.Bytes())
 	if err != nil {
 		return judgedOrder{}, err
 	}
@@ -115,10 +155,7 @@ func judgedOf(t *testing.T, body agentwire.OrderBody) judgedOrder {
 
 func (b *orderBench) send(t *testing.T, body agentwire.OrderBody, signer ed25519.PrivateKey) agentwire.ActionResult {
 	t.Helper()
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	encoded := marshalOrder(t, body)
 	signed := agentwire.SignedOrder{Body: encoded, Signature: ed25519.Sign(signer, agentwire.OrderSigningBytes(agentwire.OrderVersion, encoded))}
 	data, err := json.Marshal(signed)
 	if err != nil {

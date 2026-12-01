@@ -234,7 +234,11 @@ func nextOrder(t *testing.T, session *machine.Session) agentwire.OrderBody {
 			if err := json.Unmarshal(signed.Body, &body); err != nil {
 				t.Fatal(err)
 			}
-			return body
+			opened, err := storetest.OpenedOrder(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return opened
 		case <-timeout.C:
 			t.Fatal("no order pushed")
 		}

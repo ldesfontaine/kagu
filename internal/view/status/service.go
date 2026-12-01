@@ -26,6 +26,9 @@ type Store interface {
 	ListComponents(ctx context.Context, projectID string) ([]Component, error)
 	GetComponent(ctx context.Context, id string) (Component, error)
 	DeleteComponent(ctx context.Context, id string) error
+	// DeleteFrozenComponents refuse par ErrNotFrozen si l'un d'eux n'est
+	// plus figé, et ne retire alors rien.
+	DeleteFrozenComponents(ctx context.Context, ids []string) error
 	ComponentDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
 	CountComponents(ctx context.Context, projectID string) (int, error)
 

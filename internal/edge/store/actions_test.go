@@ -171,9 +171,10 @@ func TestTimeoutRuns_OnlyAcceptedAndOld(t *testing.T) {
 		}
 	}
 	now := at.Add(3 * time.Hour)
-	machines, err := db.TimeoutRuns(ctx, now.Add(-time.Hour), now)
-	if err != nil || len(machines) != 1 || machines[0] != found.ID {
-		t.Fatalf("machines %v %v", machines, err)
+	timedOut, err := db.TimeoutRuns(ctx, now.Add(-time.Hour), now)
+	if err != nil || len(timedOut) != 1 || timedOut[0].ID != "old-accepted" || timedOut[0].MachineID != found.ID ||
+		timedOut[0].State != action.StateFailed || timedOut[0].Reason != action.ReasonTimeout {
+		t.Fatalf("timed out %+v %v", timedOut, err)
 	}
 	want := map[string]action.State{
 		"old-accepted": action.StateFailed, "recent-accepted": action.StateAccepted,

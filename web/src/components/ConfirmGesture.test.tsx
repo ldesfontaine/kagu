@@ -85,6 +85,13 @@ test("une demande de jeton montre ce qu'elle ferait, sans rien redemander", () =
   expect(markup).not.toContain("auth.reauth_sso");
 });
 
+test("un clic suffit : rien n'est redemandé", () => {
+  const markup = render({ mode: "click" });
+  expect(markup).toContain("question");
+  expect(markup).not.toContain('id="reauth-password"');
+  expect(markup).not.toContain("auth.reauth_sso");
+});
+
 test("un mode qui n'est pas encore branché ne s'affiche pas en silence", () => {
-  expect(() => render({ mode: "click" })).toThrow(/not wired/);
+  expect(() => render({ mode: "plan" })).toThrow(/not wired/);
 });

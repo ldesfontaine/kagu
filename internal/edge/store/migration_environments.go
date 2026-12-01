@@ -149,16 +149,14 @@ func proposedProject(projects []formerProject, infra bool) string {
 	return smallest.name
 }
 
-// isDeployedService lit « déployé » comme le déploiement le lit (QA-24,
-// jusqu'au mode de D1), ou par le label que le déploiement pose sur ses
-// conteneurs : les runs sont purgés à 90 jours, le label reste.
+// isDeployedService est « déployé » pour la 061 (QA-24), avant le mode de
+// D1 : comme le déploiement le lit, ou par le label que le déploiement pose
+// sur ses conteneurs (les runs sont purgés à 90 jours, le label reste).
+// Depuis la 062, c'est le mode qui le dit (isManagedService).
 func isDeployedService(ctx context.Context, q planQuerier, serviceID string) (bool, error) {
-	run, found, err := lastFolderRun(ctx, q, serviceID, deploy.DeploymentKinds())
-	if err != nil {
-		return false, err
-	}
-	if deploy.Deployed(run, found) {
-		return true, nil
+	deployed, err := isDeployedByItsRuns(ctx, q, serviceID)
+	if err != nil || deployed {
+		return deployed, err
 	}
 	var labelled int
 	err = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM containers WHERE label_service = ?`, serviceID).Scan(&labelled)
@@ -168,10 +166,21 @@ func isDeployedService(ctx context.Context, q planQuerier, serviceID string) (bo
 	return labelled > 0, nil
 }
 
+// isDeployedByItsRuns : le dernier ordre qui a dit quelque chose du dossier
+// du service, jugé par deploy.Deployed.
+func isDeployedByItsRuns(ctx context.Context, q planQuerier, serviceID string) (bool, error) {
+	run, found, err := lastFolderRun(ctx, q, serviceID, deploy.DeploymentKinds())
+	if err != nil {
+		return false, err
+	}
+	return deploy.Deployed(run, found), nil
+}
+
 // freezePagesLosingServices (pas 6) : une page publiée sans composant saisi,
 // dont un service part ailleurs ou reste à choisir, reçoit ses composants
 // implicites comme composants saisis : mêmes noms, même ordre (celui de
-// implicitComponents). Seuls leurs identifiants changent.
+// implicitComponents). Seuls leurs identifiants changent. Chacun porte
+// frozen_at : l'écran le dit et offre de revenir aux composants automatiques.
 func freezePagesLosingServices(ctx context.Context, tx *sql.Tx, shared []sharedService, now int64) error {
 	var losing []string
 	for _, service := range shared {
@@ -219,8 +228,8 @@ func freezeImplicitComponents(ctx context.Context, tx *sql.Tx, projectID string,
 			return fmt.Errorf("generate component id: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO status_components (id, project_id, name, position, created_at) VALUES (?, ?, ?, ?, ?)`,
-			componentID, projectID, member.member, position, now); err != nil {
+			INSERT INTO status_components (id, project_id, name, position, created_at, frozen_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			componentID, projectID, member.member, position, now, now); err != nil {
 			return fmt.Errorf("freeze component: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -257,28 +266,41 @@ func giveProjectsToUnfiledDeployed(ctx context.Context, tx *sql.Tx, now int64) e
 		if !deployed {
 			continue
 		}
-		project, err := freeProjectName(ctx, tx, service.id, service.name, service.machineName)
-		if err != nil {
+		if err := placeInOwnProject(ctx, tx, service, now); err != nil {
 			return err
-		}
-		environmentID, err := mainEnvironmentOf(ctx, tx, project, now)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE declared_services SET environment_id = ? WHERE id = ?`, environmentID, service.id); err != nil {
-			return fmt.Errorf("place service: %w", err)
-		}
-		if project != service.name {
-			if err := writePlacementChoice(ctx, tx, service.id, nil, project, true, "", now); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
 }
 
+// placeInOwnProject range un service sans environnement dans le principal
+// d'un projet à son nom (pas 3 de la 061, repris par la 062). La liste des
+// choix le dit quand le projet ne s'appelle pas comme le service, ou quand
+// un choix attendait déjà : il est alors appliqué.
+func placeInOwnProject(ctx context.Context, tx *sql.Tx, service unfiledService, now int64) error {
+	project, err := freeProjectName(ctx, tx, service.id, service.name, service.machineName)
+	if err != nil {
+		return err
+	}
+	environmentID, err := mainEnvironmentOf(ctx, tx, project, now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE declared_services SET environment_id = ? WHERE id = ?`, environmentID, service.id); err != nil {
+		return fmt.Errorf("place service: %w", err)
+	}
+	if project == service.name && !service.awaitsChoice {
+		return nil
+	}
+	return writePlacementChoice(ctx, tx, service.id, nil, project, true, "", now)
+}
+
 // unfiledService : un service sans projet, et le nom de sa machine.
-type unfiledService struct{ id, name, machineName string }
+// awaitsChoice : la 061 lui a laissé un choix à faire (pas 5).
+type unfiledService struct {
+	id, name, machineName string
+	awaitsChoice          bool
+}
 
 func scanUnfiledService(row scanner) (unfiledService, error) {
 	var service unfiledService
@@ -393,9 +415,13 @@ func writePlacementChoice(ctx context.Context, tx *sql.Tx, serviceID string, for
 	if err != nil {
 		return fmt.Errorf("encode former projects: %w", err)
 	}
+	// Un choix qui attendait garde ses anciens projets : c'est la 062 qui
+	// l'applique.
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO placement_choices (service_id, former_projects, proposed_project, applied, former_name, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, serviceID, string(encoded), proposed, applied, formerName, now)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (service_id) DO UPDATE SET proposed_project = excluded.proposed_project, applied = excluded.applied`,
+		serviceID, string(encoded), proposed, applied, formerName, now)
 	if err != nil {
 		return fmt.Errorf("write placement choice: %w", err)
 	}

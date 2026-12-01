@@ -91,7 +91,7 @@ func (r *upgradeRun) findVersion(ctx context.Context) (step.State, string, error
 // config.toml qu'elle cite.
 func (r *upgradeRun) findInstallation() error {
 	binary, configPath := r.paths.binary, r.paths.configFile
-	if _, err := os.Stat(r.paths.setupStateFile); errors.Is(err, fs.ErrNotExist) {
+	if installed, err := setupInstalled(r.paths.setupStateFile); err == nil && !installed {
 		var found bool
 		binary, configPath, found = readServerExecStart(filepath.Join(r.paths.unitDir, brand.ServerUnit))
 		if !found {
@@ -584,7 +584,7 @@ func (r *upgradeRun) awaitVersion(ctx context.Context, wanted string) error {
 // le nouveau, et réécrit celles qui diffèrent. Les drop-ins ne sont jamais
 // touchés ; une installation faite à la main garde ses unités.
 func (r *upgradeRun) updateUnits(context.Context) (step.State, string, error) {
-	if _, err := os.Stat(r.paths.setupStateFile); errors.Is(err, fs.ErrNotExist) {
+	if installed, err := setupInstalled(r.paths.setupStateFile); err == nil && !installed {
 		return step.StateSkipped, r.text.Get("upgrade.units_manual"), nil
 	}
 	units := []struct {
@@ -654,7 +654,7 @@ func (r *upgradeRun) migrateAgentPolicy() (migrated, pending bool, err error) {
 			return nil
 		}
 		announce := func(change agent.PolicyChange) error {
-			printPolicyChange(r.out, r.text, change)
+			printPolicyChange(r.out, r.text, change, laidBySetup(r.paths.setupStateFile))
 			return nil
 		}
 		if _, err := agent.MigratePolicy(opts, announce); err != nil {
@@ -673,7 +673,7 @@ func (r *upgradeRun) migrateAgentPolicy() (migrated, pending bool, err error) {
 // le oui est écrit dans state.json, d'où l'unité le prend.
 func (r *upgradeRun) askPolicyMigration() error {
 	_, err := r.withPendingMigration(func(opts agent.PolicyOptions) error {
-		confirm := confirmChange(r.out, r.openTerminal, false, r.text)
+		confirm := confirmChange(r.out, r.openTerminal, false, r.text, laidBySetup(r.paths.setupStateFile))
 		ask := func(change agent.PolicyChange) error {
 			if err := confirm(change); err != nil {
 				return policyByHandRefusal(r.text)

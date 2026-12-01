@@ -1,16 +1,34 @@
 package agentwire
 
-import "github.com/ldesfontaine/kagu/internal/kit/shape"
+import (
+	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
+)
+
+// DockerDeployFolderRevision : le numéro de docker.deploy dont l'ordre porte
+// le dossier (QA-33). Un agent qui ne l'annonce pas ne reçoit plus de
+// déploiement : il écrirait le dossier à l'ancienne place.
+const DockerDeployFolderRevision = 2
+
+// KnowsServiceFolder dit si l'agent a annoncé docker.deploy à ce numéro.
+func KnowsServiceFolder(announced machine.OrderKinds) bool {
+	return announced.Announces(string(KindDockerDeploy), DockerDeployFolderRevision)
+}
 
 // DockerParams sont les paramètres de docker.deploy et de docker.update.
-// L'ordre ne porte que le nom du projet : l'agent calcule lui-même le dossier
-// (<racine>/<projet>), il n'écrit jamais ailleurs. Le compose.yml est celui
-// que le serveur a généré de l'annuaire ; l'agent le rejuge (CheckCompose)
-// puis l'écrit tel quel.
+// L'ordre porte le projet Compose et, à part, le dossier relatif à la racine
+// (R-D1-7) : l'agent juge chaque étage du dossier sous sa racine, il n'écrit
+// jamais ailleurs. Le compose.yml est celui que le serveur a généré de
+// l'annuaire ; l'agent le rejuge (CheckCompose) puis l'écrit tel quel.
 type DockerParams struct {
 	ServiceID string `json:"service_id"`
 	Project   string `json:"project"`
-	Compose   string `json:"compose"`
+	// Folder : <projet>/<service>-<environnement> pour un service neuf, le
+	// projet Compose seul pour un service déployé avant (R-OBJ-7).
+	Folder  string `json:"folder"`
+	Compose string `json:"compose"`
 	// Les noms des unités qui montent un dossier de données : l'agent crée
 	// data/<nom> pour chacun ; CheckCompose vérifie que ce sont ceux du
 	// fichier.
@@ -79,9 +97,47 @@ const (
 	MaxDataDirs     = 32
 )
 
-// IsComposeProject : un nom de projet qui sert de nom de dossier.
+// IsComposeProject : un nom de projet Compose. Il ne dit rien du dossier : le
+// dossier se juge par IsServiceFolder.
 func IsComposeProject(name string) bool {
 	return shape.FolderName(name)
+}
+
+// FolderSeparator sépare le projet du reste dans le dossier d'un service ;
+// le projet Compose le remplace par composeSeparator.
+const (
+	FolderSeparator  = "/"
+	composeSeparator = "_"
+	environmentDash  = "-"
+)
+
+// ServiceFolder rend le dossier d'un service neuf, relatif à la racine
+// (R-D1-7) : <projet>/<service>-<environnement>, toujours ainsi.
+func ServiceFolder(project, service, environment string) string {
+	return project + FolderSeparator + service + environmentDash + environment
+}
+
+// ComposeProjectOf rend le projet Compose qui se déduit d'un dossier : la
+// barre remplacée par « _ ». Un dossier à un étage est son propre projet.
+func ComposeProjectOf(folder string) string {
+	return strings.ReplaceAll(folder, FolderSeparator, composeSeparator)
+}
+
+// IsServiceFolder juge le dossier d'un ordre : un étage, le projet Compose
+// d'un service déployé avant R-D1-7 ; deux, <projet>/<service>-<environnement>,
+// chaque nom jugé par R-C1-13 (sans « _ », sans tiret dans l'environnement :
+// le dernier tiret sépare le service de l'environnement).
+func IsServiceFolder(folder string) bool {
+	project, rest, nested := strings.Cut(folder, FolderSeparator)
+	if !nested {
+		return IsComposeProject(folder)
+	}
+	cut := strings.LastIndex(rest, environmentDash)
+	if cut < 0 {
+		return false
+	}
+	return shape.ProjectName(project) == nil && shape.ServiceName(rest[:cut]) == nil &&
+		shape.EnvironmentName(rest[cut+1:]) == nil
 }
 
 // IsDataDirName : un nom d'unité, qui sert de nom de dossier sous data/.

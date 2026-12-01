@@ -76,7 +76,7 @@ func sign(t *testing.T, body agentwire.OrderBody, signer ed25519.PrivateKey) age
 // dont la politique porte le droit, passe, lu et décodé.
 func TestJudge_AValidOrderPassesReadAndDecoded(t *testing.T) {
 	b := newJudgeBench(t, "")
-	verdict := Judge(sign(t, ping(), b.private), b.policy, judgeNow)
+	verdict := Judge(sign(t, ping(), b.private), b.policy, nil, judgeNow)
 	if verdict.Reason != "" || !verdict.Read || verdict.Body.RunID != "run-1" || verdict.Order.Kind != agentwire.KindAgentPing {
 		t.Fatalf("verdict %+v", verdict)
 	}
@@ -116,7 +116,7 @@ func TestJudge_EachCheckRefusesWithItsReason(t *testing.T) {
 			if c.signer != nil {
 				signer = c.signer
 			}
-			verdict := Judge(sign(t, body, signer), b.policy, judgeNow)
+			verdict := Judge(sign(t, body, signer), b.policy, nil, judgeNow)
 			if verdict.Reason != c.reason || verdict.Read != c.read {
 				t.Fatalf("verdict %+v, want %s (read %t)", verdict, c.reason, c.read)
 			}
@@ -128,7 +128,7 @@ func TestJudge_EachCheckRefusesWithItsReason(t *testing.T) {
 func TestJudge_WithoutAServerKeyNothingPasses(t *testing.T) {
 	b := newJudgeBench(t, "")
 	b.policy.ServerKeys = nil
-	if verdict := Judge(sign(t, ping(), b.private), b.policy, judgeNow); verdict.Reason != agentwire.ReasonServerKeyMissing || verdict.Read {
+	if verdict := Judge(sign(t, ping(), b.private), b.policy, nil, judgeNow); verdict.Reason != agentwire.ReasonServerKeyMissing || verdict.Read {
 		t.Fatalf("verdict %+v", verdict)
 	}
 }
@@ -147,12 +147,12 @@ func TestJudge_EitherKeyOfThePolicySigns(t *testing.T) {
 	b := newJudgeBench(t, "")
 	b.policy.ServerKeys = append(b.policy.ServerKeys, keptPublic)
 	for _, signer := range []ed25519.PrivateKey{b.private, kept} {
-		verdict := Judge(sign(t, ping(), signer), b.policy, judgeNow)
+		verdict := Judge(sign(t, ping(), signer), b.policy, nil, judgeNow)
 		if verdict.Reason != "" || !signer.Public().(ed25519.PublicKey).Equal(ed25519.PublicKey(verdict.SigningKey)) {
 			t.Fatalf("verdict %+v", verdict)
 		}
 	}
-	if verdict := Judge(sign(t, ping(), stranger), b.policy, judgeNow); verdict.Reason != agentwire.ReasonBadSignature || verdict.SigningKey != nil {
+	if verdict := Judge(sign(t, ping(), stranger), b.policy, nil, judgeNow); verdict.Reason != agentwire.ReasonBadSignature || verdict.SigningKey != nil {
 		t.Fatalf("a stranger signed: %+v", verdict)
 	}
 }
@@ -168,20 +168,20 @@ func TestJudge_TheFirstReasonWins(t *testing.T) {
 	b := newJudgeBench(t, "")
 	elsewhere := ping()
 	elsewhere.MachineID, elsewhere.NotAfter, elsewhere.Kind = "99999999-2222-4333-8444-555555555555", judgeNow.Unix(), "shell.exec"
-	if verdict := Judge(sign(t, elsewhere, stranger), b.policy, judgeNow); verdict.Reason != agentwire.ReasonBadSignature {
+	if verdict := Judge(sign(t, elsewhere, stranger), b.policy, nil, judgeNow); verdict.Reason != agentwire.ReasonBadSignature {
 		t.Errorf("signature first: %+v", verdict)
 	}
-	if verdict := Judge(sign(t, elsewhere, b.private), b.policy, judgeNow); verdict.Reason != agentwire.ReasonWrongMachine {
+	if verdict := Judge(sign(t, elsewhere, b.private), b.policy, nil, judgeNow); verdict.Reason != agentwire.ReasonWrongMachine {
 		t.Errorf("machine before deadline: %+v", verdict)
 	}
 	late := ping()
 	late.NotAfter, late.Kind = judgeNow.Unix(), "shell.exec"
-	if verdict := Judge(sign(t, late, b.private), b.policy, judgeNow); verdict.Reason != agentwire.ReasonExpired {
+	if verdict := Judge(sign(t, late, b.private), b.policy, nil, judgeNow); verdict.Reason != agentwire.ReasonExpired {
 		t.Errorf("deadline before kind: %+v", verdict)
 	}
 	unreadable := ping()
 	unreadable.Kind, unreadable.Params = agentwire.KindAgentUpdate, json.RawMessage(`{"nope":1}`)
-	if verdict := Judge(sign(t, unreadable, b.private), b.policy, judgeNow); verdict.Reason != "right_missing:agent.update" {
+	if verdict := Judge(sign(t, unreadable, b.private), b.policy, nil, judgeNow); verdict.Reason != "right_missing:agent.update" {
 		t.Errorf("right before params: %+v", verdict)
 	}
 }
@@ -191,15 +191,15 @@ func TestJudge_TheFirstReasonWins(t *testing.T) {
 func TestJudge_TheAnchorsOfThePolicyBoundTheOrder(t *testing.T) {
 	b := newJudgeBench(t, "restic.produce")
 	order := sign(t, vmBackup(t, 312), b.private)
-	if verdict := Judge(order, b.policy, judgeNow); verdict.Reason != "anchor_missing:"+anchor.BackupGuest || verdict.Order.Params == nil {
+	if verdict := Judge(order, b.policy, nil, judgeNow); verdict.Reason != "anchor_missing:"+anchor.BackupGuest || verdict.Order.Params == nil {
 		t.Fatalf("no anchor: %+v", verdict)
 	}
 	b.policy.Anchors = map[string][]string{anchor.BackupGuest: {"313"}}
-	if verdict := Judge(order, b.policy, judgeNow); verdict.Reason != "anchor_outside:"+anchor.BackupGuest {
+	if verdict := Judge(order, b.policy, nil, judgeNow); verdict.Reason != "anchor_outside:"+anchor.BackupGuest {
 		t.Fatalf("outside: %+v", verdict)
 	}
 	b.policy.Anchors = map[string][]string{anchor.BackupGuest: {strconv.Itoa(312)}}
-	if verdict := Judge(order, b.policy, judgeNow); verdict.Reason != "" {
+	if verdict := Judge(order, b.policy, nil, judgeNow); verdict.Reason != "" {
 		t.Fatalf("inside: %+v", verdict)
 	}
 }
@@ -255,13 +255,13 @@ func rightRequest(t *testing.T, params agentwire.RightRequestParams) agentwire.O
 func TestARB1_TheRightOfARightRequestIsTheRightItNames(t *testing.T) {
 	b := newJudgeBench(t, "")
 	asked := agentwire.RightRequestParams{Right: agentpolicy.CapabilityBackupProduce, Value: agentpolicy.ProducerProxmoxVzdump}
-	verdict := Judge(sign(t, rightRequest(t, asked), b.private), b.policy, judgeNow)
+	verdict := Judge(sign(t, rightRequest(t, asked), b.private), b.policy, nil, judgeNow)
 	if verdict.Reason != "right_missing:backup.produce" || verdict.Order.Params != asked {
 		t.Fatalf("without the right: %+v", verdict)
 	}
 	held := newJudgeBench(t, "docker.deploy")
 	deploy := rightRequest(t, agentwire.RightRequestParams{Right: agentpolicy.CapabilityDockerDeploy})
-	if verdict := Judge(sign(t, deploy, held.private), held.policy, judgeNow); verdict.Reason != "" {
+	if verdict := Judge(sign(t, deploy, held.private), held.policy, nil, judgeNow); verdict.Reason != "" {
 		t.Fatalf("with the right: %+v", verdict)
 	}
 	unreadable := map[string]agentwire.OrderBody{
@@ -274,7 +274,7 @@ func TestARB1_TheRightOfARightRequestIsTheRightItNames(t *testing.T) {
 	extra.Kind, extra.Params = agentwire.KindRightRequest, json.RawMessage(`{"right":"docker.deploy","yes":true}`)
 	unreadable["unknown field"] = extra
 	for name, body := range unreadable {
-		if verdict := Judge(sign(t, body, b.private), b.policy, judgeNow); verdict.Reason != agentwire.ReasonBadOrder {
+		if verdict := Judge(sign(t, body, b.private), b.policy, nil, judgeNow); verdict.Reason != agentwire.ReasonBadOrder {
 			t.Errorf("%s: %+v", name, verdict)
 		}
 	}

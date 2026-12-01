@@ -369,7 +369,7 @@ func TestSafeUpdate_AWriteFailurePutsTheVersionBackWithoutRunningCompose(t *test
 func TestSafeUpdate_RefusesWhileAnotherWindowIsOpenAndWithoutAState(t *testing.T) {
 	b := newSafetyBench(t)
 	b.engine.states = func(int, time.Duration) []dockerapi.Container { return nil }
-	if err := b.tools.saveMarker(updateMarker{RunID: "run_old", Project: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()}); err != nil {
+	if err := b.tools.saveMarker(updateMarker{RunID: "run_old", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := b.tools.deployService(context.Background(), b.upgradeJob())
@@ -434,7 +434,7 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 		if err := os.WriteFile(b.path("nextcloud", composeFileName), []byte(newerCompose), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		marker := updateMarker{RunID: "run_up", Project: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Deadline: b.now.Add(time.Minute)}
+		marker := updateMarker{RunID: "run_up", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Deadline: b.now.Add(time.Minute)}
 		if err := b.tools.saveMarker(marker); err != nil {
 			t.Fatal(err)
 		}
@@ -467,16 +467,17 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 }
 
 func TestMarker_JudgesWhatItReads(t *testing.T) {
-	good := updateMarker{RunID: "run_1", Project: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()}
+	good := updateMarker{RunID: "run_1", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()}
 	if err := good.validate(); err != nil {
 		t.Fatal(err)
 	}
 	for name, bad := range map[string]updateMarker{
-		"no run":         {Project: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
-		"project climbs": {RunID: "r", Project: "../x", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
-		"unknown phase":  {RunID: "r", Project: "nextcloud", Phase: "x", Safety: agentwire.DefaultServiceRollback()},
-		"window too big": {RunID: "r", Project: "nextcloud", Phase: phaseWatching, Safety: agentwire.ServiceRollback{HealthWindowSeconds: 7200, StableSeconds: 120}},
-		"unknown env":    {RunID: "r", Project: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Env: "rm -rf"},
+		"no run":         {Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
+		"project climbs": {RunID: "r", Project: "../x", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
+		"folder climbs":  {RunID: "r", Project: "nextcloud", Folder: "jiffy/../../x", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
+		"unknown phase":  {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: "x", Safety: agentwire.DefaultServiceRollback()},
+		"window too big": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.ServiceRollback{HealthWindowSeconds: 7200, StableSeconds: 120}},
+		"unknown env":    {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Env: "rm -rf"},
 	} {
 		if bad.validate() == nil {
 			t.Errorf("%s: accepted", name)
@@ -486,7 +487,7 @@ func TestMarker_JudgesWhatItReads(t *testing.T) {
 
 func TestReadDockerOrder_JudgesTheSafetyNet(t *testing.T) {
 	read := func(update bool, rollback *agentwire.ServiceRollback) bool {
-		params, _ := json.Marshal(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, Rollback: rollback})
+		params, _ := json.Marshal(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, Rollback: rollback})
 		_, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: agentwire.KindDockerUpdate, Params: params}), "/srv/workspace", update)
 		return refused == nil
 	}
@@ -634,5 +635,19 @@ func TestSafeUpdate_AnAgentThatStopsDuringTheWindowLeavesTheMarkerAndNoVerdict(t
 	}
 	if b.read(t, "compose.yml") != newerCompose {
 		t.Fatal("the stop changed the compose")
+	}
+}
+
+// Un marqueur écrit par un agent d'avant R-D1-7 ne porte pas le dossier :
+// c'était le projet.
+func TestMarker_WithoutFolderIsTheProject(t *testing.T) {
+	b := newSafetyBench(t)
+	old := `{"run_id":"run_old","project":"nextcloud","phase":"watching","deadline":"2026-11-06T09:01:00Z","safety":{"health_window_seconds":300,"stable_seconds":60}}`
+	if err := os.WriteFile(b.stateDirPath+"/"+markerNameOf("nextcloud"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker, found, err := b.tools.loadMarker("nextcloud")
+	if err != nil || !found || marker.Folder != "nextcloud" {
+		t.Fatalf("marker %+v found %v err %v", marker, found, err)
 	}
 }

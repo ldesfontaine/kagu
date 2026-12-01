@@ -114,7 +114,8 @@ type Order struct {
 	AgentID   string
 	Kind      agentwire.Kind
 	Params    json.RawMessage
-	// Signé avec l'ordre, jamais gardé : il n'est pas dans le Run.
+	// En clair ici, scellé pour l'agent avant la signature (deliver), jamais
+	// gardé : il n'est pas dans le Run.
 	Secret   json.RawMessage
 	NotAfter time.Time
 	Seq      int64
@@ -157,8 +158,10 @@ func (o Order) encode() ([]byte, error) {
 // lit que la v1 et ne reçoit qu'agent.update, pour se mettre à jour ;
 // l'exception disparaît à la version suivante. Un autre ne reçoit que les
 // genres qu'il a annoncés, à leur numéro : seul ce qu'il annonce compte,
-// jamais sa version.
-func envelopeFor(protocol string, announced machine.OrderKinds, spec agentwire.Spec) (int, error) {
+// jamais sa version. Un genre qui porte un secret exige de plus, dans cet
+// ordre, la lecture du champ scellé annoncée (sealed_secret@1) puis la clé
+// publique qui le scelle (R-D3-10).
+func envelopeFor(protocol string, announced machine.OrderKinds, sealKey []byte, spec agentwire.Spec) (int, error) {
 	if protocol == agentwire.LegacyProtocolVersion {
 		if spec.Kind != agentwire.KindAgentUpdate {
 			return 0, ErrAgentOutdated
@@ -167,6 +170,16 @@ func envelopeFor(protocol string, announced machine.OrderKinds, spec agentwire.S
 	}
 	if !announced.Announces(string(spec.Kind), spec.Revision) {
 		return 0, ErrAgentOutdated
+	}
+	if !spec.CarriesSecret() {
+		return agentwire.OrderVersion, nil
+	}
+	// Deux faits, deux remèdes : mettre l'agent à jour, ou le ré-enrôler.
+	if !announced.Announces(agentwire.SealedSecretKind, agentwire.SealedSecretRevision) {
+		return 0, ErrAgentOutdated
+	}
+	if len(sealKey) == 0 {
+		return 0, ErrAgentUnsealed
 	}
 	return agentwire.OrderVersion, nil
 }
@@ -186,6 +199,9 @@ var (
 	// ErrAgentOutdated : l'agent n'a pas annoncé le genre de l'ordre, ou parle
 	// encore le protocole 2 et ne reçoit qu'agent.update. Rien n'est écrit.
 	ErrAgentOutdated = refusal.Conflict("action.agent_outdated", "the agent does not know this kind of order: update the agent")
+	// ErrAgentUnsealed : l'agent annonce sealed_secret@1 mais le serveur n'a pas
+	// sa clé de scellement (il a été enrôlé avant R-B1-18). Rien n'est écrit.
+	ErrAgentUnsealed = refusal.Conflict("action.agent_unsealed", "the agent was enrolled before the sealing key: re-enroll the machine")
 	// ErrMachineOffline : alias de machine.ErrOffline, le temps que les appelants passent au nom neuf.
 	ErrMachineOffline = machine.ErrOffline
 	// ErrReportInvalid : la section actions d'un signal sort de ce qu'un
@@ -195,7 +211,7 @@ var (
 	// hors ligne, qui n'envoie rien).
 	ErrNoServerKey = errors.New("no server key to sign orders")
 	// ErrSecretTooLarge : le secret d'un ordre dépasse ce qu'un agent lit.
-	ErrSecretTooLarge = errors.New("order secret larger than an agent reads")
+	ErrSecretTooLarge = agentwire.ErrSecretTooLarge
 	// ErrUnknownKind : le genre n'est pas un ordre de la liste fermée.
 	ErrUnknownKind = errors.New("not an order kind")
 )

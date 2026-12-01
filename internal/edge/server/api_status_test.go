@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/servertest"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 	"github.com/ldesfontaine/kagu/internal/kit/live"
 	"github.com/ldesfontaine/kagu/internal/view/status"
@@ -578,5 +581,100 @@ func TestStatusAPI_DeleteIncident_RemovesItEverywhere(t *testing.T) {
 	recorder = callAPI(server.Server, http.MethodDelete, "/api/status/incidents/"+incidentID, nil)
 	if recorder.Code != http.StatusNotFound || errorCode(t, recorder) != "not_found" {
 		t.Fatalf("delete twice: %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// freezeComponents marque figés tous les composants écrits du projet, comme
+// le pas 6 de la migration des environnements : le banc part d'une base
+// neuve, où rien ne l'a fait.
+func (ts *testServer) freezeComponents(t *testing.T, projectID string) {
+	t.Helper()
+	path := filepath.Join(ts.state.Name(), brand.DatabaseFile)
+	writer, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.Exec(`UPDATE status_components SET frozen_at = 1 WHERE project_id = ?`, projectID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func listProjectComponents(t *testing.T, server *testServer, projectID string) []componentJSON {
+	t.Helper()
+	var response componentsResponse
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/status/components?project="+projectID, nil), &response)
+	return response.Components
+}
+
+// R-C1-14 : une page dont tous les composants ont été figés par la migration
+// le dit (frozen) et revient aux composants automatiques par un geste de
+// personne seule ; une ligne de journal par composant retiré.
+func TestR_C1_14_AFrozenPageGoesBackToAutomaticComponents(t *testing.T) {
+	server := newTestServer(t)
+	server.seedAll(t)
+	projectID := server.seededProjectID(t)
+	server.freezeComponents(t, projectID)
+	written := listProjectComponents(t, server, projectID)
+	if len(written) != 2 || !written[0].Frozen || !written[1].Frozen {
+		t.Fatalf("composants figés attendus : %+v", written)
+	}
+	reset := "/api/status/components/reset?project=" + projectID
+	token := server.issueAPIToken(t, "agent")
+	if recorder := callBearerWith(server.Server, http.MethodPost, reset, token, ""); recorder.Code != http.StatusForbidden {
+		t.Fatalf("un jeton : %d, attendu 403", recorder.Code)
+	}
+	if recorder := callAPI(server.Server, http.MethodPost, "/api/status/components/reset", nil); recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("sans projet : %d %s", recorder.Code, recorder.Body.String())
+	}
+	if got := listProjectComponents(t, server, projectID); len(got) != 2 {
+		t.Fatalf("un refus ne retire rien : %+v", got)
+	}
+	before := server.latestAuditID(t)
+	if recorder := callAPI(server.Server, http.MethodPost, reset, nil); recorder.Code != http.StatusNoContent {
+		t.Fatalf("reset : %d %s", recorder.Code, recorder.Body.String())
+	}
+	for _, component := range listProjectComponents(t, server, projectID) {
+		if !component.Implicit {
+			t.Errorf("composant écrit resté : %+v", component)
+		}
+	}
+	// Une page déjà automatique n'a rien à rendre : refus, pas un succès vide.
+	if recorder := callAPI(server.Server, http.MethodPost, reset, nil); recorder.Code != http.StatusConflict || errorCode(t, recorder) != "component.not_frozen" {
+		t.Fatalf("second reset : %d %s", recorder.Code, recorder.Body.String())
+	}
+	events := server.auditSince(t, before)
+	if len(events) != 2 {
+		t.Fatalf("journal : %d lignes, attendu 2 : %+v", len(events), events)
+	}
+	for _, event := range events {
+		if event.Action != audit.StatusComponentDelete || event.Details["origin"] != "frozen" || event.Actor.Kind == "" {
+			t.Errorf("ligne de journal : %+v", event)
+		}
+	}
+}
+
+// Modifier un composant figé le fait sien : la marque s'efface, et la page ne
+// revient plus seule aux composants automatiques.
+func TestR_C1_14_EditingAFrozenComponentUnfreezesIt(t *testing.T) {
+	server := newTestServer(t)
+	componentID, _ := server.seedAll(t)
+	projectID := server.seededProjectID(t)
+	server.freezeComponents(t, projectID)
+	recorder := callAPI(server.Server, http.MethodPut, "/api/status/components/"+componentID, map[string]any{"name": "Nuage bleu", "members": []any{}})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", recorder.Code, recorder.Body.String())
+	}
+	var component componentJSON
+	decodeAPI(t, recorder, &component)
+	if component.Frozen {
+		t.Fatal("un composant modifié doit perdre sa marque")
+	}
+	recorder = callAPI(server.Server, http.MethodPost, "/api/status/components/reset?project="+projectID, nil)
+	if recorder.Code != http.StatusConflict || errorCode(t, recorder) != "component.not_frozen" {
+		t.Fatalf("reset avec un composant saisi : %d %s", recorder.Code, recorder.Body.String())
+	}
+	if got := listProjectComponents(t, server, projectID); len(got) != 2 {
+		t.Fatalf("un refus ne retire rien : %+v", got)
 	}
 }
