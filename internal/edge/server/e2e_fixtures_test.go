@@ -443,12 +443,16 @@ func seedE2EProxmox(t *testing.T, ts *testServer) {
 func seedE2ELinks(t *testing.T, ts *testServer) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
+	cloudDB, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
 		MachineID: remoteID, Name: "cloud-db", Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: "nextcloud",
 		Units: []directory.UnitDefinition{{Name: "nextcloud-db", Image: "postgres", Version: "16.4"}},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	// L'accueil mène d'abord à cette fiche (stopped_by_error) : le parcours ne
+	// prend que la première fiche de chaque forme, qui doit avoir son onglet Adresses.
+	ts.seedAddress(t, cloudDB.ID, "cloud-db.example.test", goodStub)
 	cloud := e2eServiceNamed(t, ts, remoteID, "nextcloud")
 	proxy := e2eServiceNamed(t, ts, machine.LocalID, "caddy")
 	if _, err := ts.directory.DeclareLink(ctx, directory.LinkDefinition{FromServiceID: proxy.ID, ToServiceID: cloud.ID, ToUnitID: cloud.Units[0].ID, Port: 8080}); err != nil {
