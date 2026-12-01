@@ -53,9 +53,15 @@ func attentionLineToJSON(line attention.Line) attentionLineJSON {
 // listAttention rend ce qui attend l'opérateur. Route de session : un jeton
 // la reçoit en 403 jusqu'à l'étape 11, qui l'ouvre filtrée par sa portée.
 func (s *Server) listAttention(w http.ResponseWriter, r *http.Request) {
-	groups, err := attention.List(r.Context(), attention.Sources{Requests: s.verbRequests, Machines: s.machines, Alerts: s.alerts, Addresses: s.reader})
+	groups, err := attention.List(r.Context(), s.attentionSources())
 	if s.failed(w, r, err, nil) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, attentionResponse{Groups: httpx.ConvertAll(groups, attentionGroupToJSON)})
+}
+
+// attentionSources : ce que la liste lit, chacun chez son composant ; les
+// adresses, dans la base.
+func (s *Server) attentionSources() attention.Sources {
+	return attention.Sources{Requests: s.verbRequests, Machines: s.machines, Alerts: s.alerts, Addresses: s.reader}
 }
