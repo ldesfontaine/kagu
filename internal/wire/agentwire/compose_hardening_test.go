@@ -13,12 +13,11 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// PREP T06-09 : les tests de R-D1-13 sont écrits avant le code. Tant que
-// composeService n'a pas ses quatre champs fixes, ils sont rouges, et aucun
-// ne saute : le banc de preuve est testdata/compose/hardening/.
+// Les tests de R-D1-13 : toute unité porte les quatre réglages fixes. Aucun
+// ne saute ; le banc de preuve est testdata/compose/hardening/.
 //
 //   - block.yml : les dix lignes que le rendu ajoute à chaque unité, juste
-//     après « restart: » (position proposée, voir PREP-T06-09.md P1) ;
+//     après « restart: » ;
 //   - variants.json : des remplacements appliqués au doré nextcloud.yml, lus
 //     aussi par le test de l'agent (internal/edge/agent).
 const hardeningDir = "testdata/compose/hardening"

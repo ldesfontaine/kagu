@@ -3,9 +3,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,24 +15,28 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// PREP T06-09 : le banc Docker de R-D1-13. Le dépôt n'a pas de Docker en CI :
-// ces tests sautent là où il manque, en le disant, et l'essai E06-04 les
-// refait sur la machine d'essai. Ils ne lisent rien de la machine : le
-// fichier est celui que RenderCompose écrit.
-const benchImage = "nginx:1.27-alpine"
+// Le banc Docker de R-D1-13. Le dépôt n'a pas de Docker en CI : ces tests
+// sautent là où il manque, en le disant, et l'essai E06-04 les refait sur la
+// machine d'essai. Ils ne lisent rien de la machine : le fichier est celui
+// que RenderCompose écrit.
+const (
+	benchImage = "nginx:1.27-alpine"
+	// capNetRaw : le numéro de CAP_NET_RAW dans le masque CapEff.
+	capNetRaw = 13
+)
 
 func dockerOrSkip(t *testing.T, needDaemon bool) string {
 	t.Helper()
 	program, err := exec.LookPath("docker")
 	if err != nil {
-		t.Skip("PREP T06-09 : docker absent de cette machine ; essai E06-04 sur la machine d'essai")
+		t.Skip("docker absent de cette machine ; essai E06-04 sur la machine d'essai")
 	}
 	if err := exec.Command(program, "compose", "version").Run(); err != nil { // #nosec G204 -- le docker trouvé dans le PATH du test.
-		t.Skipf("PREP T06-09 : docker compose absent (%v)", err)
+		t.Skipf("docker compose absent (%v)", err)
 	}
 	if needDaemon {
 		if err := exec.Command(program, "info").Run(); err != nil { // #nosec G204 -- idem.
-			t.Skipf("PREP T06-09 : le démon Docker ne répond pas (%v)", err)
+			t.Skipf("le démon Docker ne répond pas (%v)", err)
 		}
 	}
 	return program
@@ -92,16 +98,21 @@ func TestR_D1_13_DockerComposeConfigAcceptsTheFile(t *testing.T) {
 	}
 }
 
-// R-D1-13, le banc à deux services : le conteneur de A n'ouvre plus de
-// socket brut (EPERM) alors qu'un conteneur sans le réglage le peut ; docker
+// R-D1-13, le banc à deux services : le processus 1 de chaque conteneur n'a
+// plus CAP_NET_RAW dans CapEff (donc pas de socket brut, EPERM) alors que celui
+// d'un conteneur sans le réglage l'a ; docker
 // inspect dit CapDrop, SecurityOpt, PidsLimit 1024 et le pilote local ;
 // no-new-privileges vaut dans le processus 1.
 func TestR_D1_13_TwoServicesBenchRefusesARawSocket(t *testing.T) {
 	program := dockerOrSkip(t, true)
-	// Le témoin : sans les réglages, le même ping réussit. Sans lui, un
-	// ping qui échoue pour une autre raison passerait pour une preuve.
-	if out, err := runDocker(t, program, "", "run", "--rm", benchImage, "ping", "-c1", "127.0.0.1"); err != nil {
-		t.Skipf("PREP T06-09 : l'image du banc ou son ping ne tourne pas ici (%v)\n%s", err, out)
+	// Le témoin : sans les réglages, le processus 1 garde CAP_NET_RAW. Sans
+	// lui, un masque lu de travers passerait pour une preuve.
+	out, err := runDocker(t, program, "", "run", "--rm", benchImage, "cat", "/proc/1/status")
+	if err != nil {
+		t.Skipf("l'image du banc ne tourne pas ici (%v)\n%s", err, out)
+	}
+	if held, err := holdsCapability(out, capNetRaw); err != nil || !held {
+		t.Fatalf("the witness must hold CAP_NET_RAW: %v %v\n%s", held, err, out)
 	}
 	containers := map[string]string{}
 	for _, project := range []string{"benchone", "benchtwo"} {
@@ -124,9 +135,9 @@ func TestR_D1_13_TwoServicesBenchRefusesARawSocket(t *testing.T) {
 		if want := "[NET_RAW] [no-new-privileges:true] 1024 local"; err != nil || strings.TrimSpace(out) != want {
 			t.Errorf("%s: inspect %q (%v), want %q", project, out, err, want)
 		}
-		if out, err := runDocker(t, program, "", "exec", id, "ping", "-c1", "127.0.0.1"); err == nil ||
-			!isRawSocketRefusal(out) {
-			t.Errorf("%s: a raw socket must be refused (EPERM), got %v\n%s", project, err, out)
+		status, err := runDocker(t, program, "", "exec", id, "cat", "/proc/1/status")
+		if held, err := holdsCapability(status, capNetRaw); err != nil || held {
+			t.Errorf("%s: CAP_NET_RAW must be dropped from CapEff: held %v (%v)\n%s", project, held, err, status)
 		}
 		if out, err := runDocker(t, program, "", "exec", id, "grep", "NoNewPrivs", "/proc/1/status"); err != nil || !strings.Contains(out, "1") {
 			t.Errorf("%s: NoNewPrivs %q (%v)", project, out, err)
@@ -134,9 +145,45 @@ func TestR_D1_13_TwoServicesBenchRefusesARawSocket(t *testing.T) {
 	}
 }
 
-// isRawSocketRefusal : EPERM vu par ping, selon la version de busybox ou
-// d'iputils.
-func isRawSocketRefusal(output string) bool {
-	text := strings.ToLower(output)
-	return strings.Contains(text, "operation not permitted") || strings.Contains(text, "permission denied")
+// holdsCapability dit si le bit de la capacité est levé dans la ligne CapEff
+// d'un /proc/<pid>/status. Le masque ne dépend d'aucun outil du conteneur : un
+// ping peut ouvrir un socket ICMP sans NET_RAW (ping_group_range).
+func holdsCapability(status string, bit uint) (bool, error) {
+	for _, line := range strings.Split(status, "\n") {
+		value, found := strings.CutPrefix(line, "CapEff:")
+		if !found {
+			continue
+		}
+		mask, err := strconv.ParseUint(strings.TrimSpace(value), 16, 64)
+		if err != nil {
+			return false, err
+		}
+		return mask&(1<<bit) != 0, nil
+	}
+	return false, errors.New("no CapEff line")
+}
+
+// Le décodage du masque se prouve sans Docker : le masque par défaut d'un
+// conteneur porte le bit 13, le même sans lui ne le porte plus.
+func TestR_D1_13_CapEffDecodingSeesTheNetRawBit(t *testing.T) {
+	cases := []struct {
+		name   string
+		status string
+		want   bool
+	}{
+		{"default container mask", "Name:\tnginx\nCapEff:\t00000000a80425fb\nNoNewPrivs:\t0\n", true},
+		{"mask without CAP_NET_RAW", "Name:\tnginx\nCapEff:\t00000000a80405fb\nNoNewPrivs:\t1\n", false},
+	}
+	for _, c := range cases {
+		held, err := holdsCapability(c.status, capNetRaw)
+		if err != nil || held != c.want {
+			t.Errorf("%s: held %v (%v), want %v", c.name, held, err, c.want)
+		}
+	}
+	if _, err := holdsCapability("Name:\tnginx\n", capNetRaw); err == nil {
+		t.Error("a status without CapEff must be refused")
+	}
+	if _, err := holdsCapability("CapEff:\tzz\n", capNetRaw); err == nil {
+		t.Error("an unreadable mask must be refused")
+	}
 }

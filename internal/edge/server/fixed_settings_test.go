@@ -14,9 +14,8 @@ import (
 // R-MODE-2 (D1 R-D1-13) : les quatre réglages fixes ne se déclarent pas. Un
 // champ déclarable se retire ; aucun type par lequel une unité se déclare,
 // de l'annuaire au fichier d'apply, ne porte l'un d'eux, ni par son nom Go
-// ni par ses étiquettes json, yaml ou toml. PREP T06-09 : vert dès
-// aujourd'hui (garde) ; il doit le rester quand les champs entrent dans
-// composeService, qui n'est pas un type de déclaration.
+// ni par ses étiquettes json, yaml ou toml. composeService, qui les porte,
+// n'est pas un type de déclaration.
 func TestR_MODE_2_AFixedSettingIsNeverDeclared(t *testing.T) {
 	declarations := []reflect.Type{
 		reflect.TypeFor[agentwire.ComposeUnit](),

@@ -12,9 +12,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// PREP T06-09 : R-D1-13 côté agent. Les remplacements et le bloc fixe sont
-// ceux d'agentwire (testdata/compose/hardening/) : un seul fichier attendu,
-// deux lecteurs. Rouge tant que les dorés n'ont pas les quatre lignes.
+// R-D1-13 côté agent. Les remplacements et le bloc fixe sont ceux d'agentwire
+// (testdata/compose/hardening/) : un seul fichier attendu, deux lecteurs.
 func readHardeningBlock(t *testing.T) string {
 	t.Helper()
 	block, err := os.ReadFile(filepath.Join(composeGoldenDir, "hardening", "block.yml")) // #nosec G304 -- un fichier de testdata.
