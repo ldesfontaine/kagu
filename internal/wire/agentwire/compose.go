@@ -66,14 +66,18 @@ var (
 	ErrComposeImage     = errors.New("image is not a pinned reference")
 	ErrComposePort      = errors.New("port is not port, host:port, with an optional /tcp or /udp")
 	ErrComposeDataPath  = errors.New("data path is not a clean absolute path")
-	ErrComposeEnv       = errors.New("environment is not a variable name and a short value")
-	ErrComposeExpose    = errors.New("expose is not a port, with an optional /tcp or /udp")
-	ErrComposeDependsOn = errors.New("depends_on does not name another unit of the service")
-	ErrComposeHealth    = errors.New("health check is not a CMD test within its bounds")
 	ErrComposeTooLarge  = errors.New("compose file is larger than an order carries")
 	// ErrComposeNotOurs : le texte reçu n'est pas celui que RenderCompose
 	// écrirait.
 	ErrComposeNotOurs = errors.New("compose file is not the one the server renders")
+)
+
+// Les refus du vocabulaire d'une unité gérée (D1 §5), un par champ.
+var (
+	ErrComposeEnv       = errors.New("environment is not a variable name and a short value")
+	ErrComposeExpose    = errors.New("expose is not a port, with an optional /tcp or /udp")
+	ErrComposeDependsOn = errors.New("depends_on does not name another unit of the service")
+	ErrComposeHealth    = errors.New("health check is not a CMD test within its bounds")
 )
 
 var (
