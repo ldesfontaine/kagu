@@ -136,6 +136,9 @@ func TestR_D1_13_TwoServicesBenchRefusesARawSocket(t *testing.T) {
 			t.Errorf("%s: inspect %q (%v), want %q", project, out, err, want)
 		}
 		status, err := runDocker(t, program, "", "exec", id, "cat", "/proc/1/status")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", project, err, status)
+		}
 		if held, err := holdsCapability(status, capNetRaw); err != nil || held {
 			t.Errorf("%s: CAP_NET_RAW must be dropped from CapEff: held %v (%v)\n%s", project, held, err, status)
 		}
