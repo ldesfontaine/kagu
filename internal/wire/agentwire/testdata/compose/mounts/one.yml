@@ -1,0 +1,26 @@
+name: wiki
+services:
+  app:
+    image: ghcr.io/example/wiki:2.4.1
+    restart: unless-stopped
+    ports:
+      - "8080:3000/tcp"
+    volumes:
+      - ./data/app:/app/uploads
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_1
+      kagu.unit: app
+  db:
+    image: postgres:16.4
+    restart: unless-stopped
+    volumes:
+      - ./data/db:/var/lib/postgresql/data
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_1
+      kagu.unit: db

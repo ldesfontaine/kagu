@@ -255,7 +255,7 @@ func TestApply_KeepsAndChangesDataPath(t *testing.T) {
 	unitPath := func(name string) string {
 		for _, unit := range b.serviceByID(t, "svc_00000000000000b1").Units {
 			if unit.Name == name {
-				return unit.DataPath
+				return directory.FirstDataPath(unit.DataMounts)
 			}
 		}
 		return "?"

@@ -31,9 +31,8 @@ type DockerParams struct {
 	// projet Compose seul pour un service déployé avant (R-OBJ-7).
 	Folder  string `json:"folder"`
 	Compose string `json:"compose"`
-	// Les noms des unités qui montent un dossier de données : l'agent crée
-	// data/<nom> pour chacun ; CheckCompose vérifie que ce sont ceux du
-	// fichier.
+	// Les dossiers de données, sous data/ : l'agent crée data/<dir> pour
+	// chacun ; CheckCompose vérifie que ce sont ceux du fichier.
 	DataDirs []string `json:"data_dirs,omitempty"`
 	// Vrai quand un .env part dans le secret de l'ordre : le run le dit, la
 	// valeur ne s'écrit nulle part.
@@ -92,11 +91,11 @@ type DockerSecret struct {
 }
 
 // MaxComposeBytes borne le compose.yml généré : il tient dans un ordre.
-// MaxDataDirs borne les dossiers de données d'un ordre : une unité au plus
-// chacun, et un service n'a pas plus de 32 unités (directory.MaxUnits).
+// MaxDataDirs borne les dossiers de données d'un ordre : huit par unité, et
+// un service n'a pas plus de 32 unités (directory.MaxUnits).
 const (
 	MaxComposeBytes = 64 << 10
-	MaxDataDirs     = 32
+	MaxDataDirs     = maxComposeUnits * MaxDataMounts
 )
 
 // IsComposeProject : un nom de projet Compose. Il ne dit rien du dossier : le
@@ -149,7 +148,8 @@ func IsServiceFolder(folder string) bool {
 		shape.EnvironmentName(rest[cut+1:]) == nil
 }
 
-// IsDataDirName : un nom d'unité, qui sert de nom de dossier sous data/.
+// IsDataDirName : un nom de dossier sous data/, de la forme d'un nom
+// d'unité (<unité> ou <unité>.<nom>).
 func IsDataDirName(name string) bool {
 	return shape.UnitName(name)
 }

@@ -227,6 +227,15 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 			entry.add("ports", shortList(item.Ports, quoted))
 		}
 		entry.addText("data_path", item.DataPath)
+		if len(item.Command) > 0 {
+			entry.add("command", shortList(item.Command, quoted))
+		}
+		if len(item.Entrypoint) > 0 {
+			entry.add("entrypoint", shortList(item.Entrypoint, quoted))
+		}
+		if item.MemoryLimitMB > 0 {
+			entry.add("memory_limit_mb", number(item.MemoryLimitMB))
+		}
 		entry.addText("updates", string(item.Updates))
 		nodes = append(nodes, entry.Node)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/egress"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/wait"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Ce que l'annuaire attend de la base ; le paquet store le fournit. Chaque
@@ -407,17 +408,21 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 }
 
 // freshUnits donne un identifiant neuf à chaque unité, y compris à celle
-// qui en porte un : à la création il n'y a encore rien à garder.
+// qui en porte un : à la création il n'y a encore rien à garder, chaque
+// unité est nouvelle.
 func freshUnits(serviceID string, definition ServiceDefinition) ([]Unit, error) {
 	units := make([]Unit, 0, len(definition.Units))
 	for _, unit := range definition.Units {
+		if err := CheckUnitName(unit.Name, ""); err != nil {
+			return nil, err
+		}
 		id, err := NewID(UnitPrefix)
 		if err != nil {
 			return nil, fmt.Errorf("generate unit id: %w", err)
 		}
-		units = append(units, unitOf(id, serviceID, unit))
+		units = append(units, unitOf(id, serviceID, unit, nil))
 	}
-	return units, nil
+	return units, checkDataDirs(units)
 }
 
 // keptUnits garde l'identifiant d'une unité qui en porte un ; les nouvelles
@@ -428,28 +433,80 @@ func keptUnits(serviceID string, definition ServiceDefinition, existing []Unit) 
 	units := make([]Unit, 0, len(definition.Units))
 	seen := make(map[string]bool, len(definition.Units))
 	for _, unit := range definition.Units {
+		var kept Unit
 		if unit.ID != "" {
-			if !hasUnit(existing, unit.ID) || seen[unit.ID] {
+			index := slices.IndexFunc(existing, func(candidate Unit) bool { return candidate.ID == unit.ID })
+			if index < 0 || seen[unit.ID] {
 				return nil, ErrUnitInvalid
 			}
 			seen[unit.ID] = true
+			kept = existing[index]
 		}
-		units = append(units, unitOf(unit.ID, serviceID, unit))
+		if err := CheckUnitName(unit.Name, kept.Name); err != nil {
+			return nil, err
+		}
+		units = append(units, unitOf(unit.ID, serviceID, unit, kept.DataMounts))
 	}
-	return units, nil
+	return units, checkDataDirs(units)
 }
 
-func hasUnit(units []Unit, id string) bool {
+// frozenDataMounts pose le Dir de chaque dossier d'une unité (R-VIE-7) : un
+// dossier déjà là (même nom) garde le sien ; un nouveau prend <unité> s'il
+// est libre, <unité>.<nom> sinon. Le Dir d'une définition n'est jamais lu :
+// retirer ou changer un dossier ne déplace aucun autre.
+func frozenDataMounts(unitName string, wanted, kept []DataMount) []DataMount {
+	mounts := make([]DataMount, 0, len(wanted))
+	taken := make([]string, 0, len(wanted))
+	for _, mount := range wanted {
+		index := slices.IndexFunc(kept, func(candidate DataMount) bool { return candidate.Name == mount.Name })
+		if index >= 0 {
+			mount.Dir = kept[index].Dir
+			taken = append(taken, mount.Dir)
+		} else {
+			mount.Dir = ""
+		}
+		mounts = append(mounts, mount)
+	}
+	for index, mount := range mounts {
+		if mount.Dir != "" {
+			continue
+		}
+		mount.Dir = unitName
+		if slices.Contains(taken, unitName) {
+			mount.Dir = unitName + "." + mount.Name
+		}
+		taken = append(taken, mount.Dir)
+		mounts[index] = mount
+	}
+	return mounts
+}
+
+// checkDataDirs juge les dossiers figés d'un service (R-D1-4) : chacun un
+// nom sous data/, qui ne tombe ni sur un autre dossier du service, ni sur
+// le dossier qu'aurait une autre unité. Le juge est celui du rendu.
+func checkDataDirs(units []Unit) error {
+	names := make([]string, 0, len(units))
 	for _, unit := range units {
-		if unit.ID == id {
-			return true
+		names = append(names, unit.Name)
+	}
+	var taken []string
+	for _, unit := range units {
+		for _, mount := range unit.DataMounts {
+			if !agentwire.IsDataDirName(mount.Dir) {
+				return ErrDataMountInvalid
+			}
+			if !agentwire.IsDataDirFree(mount.Dir, unit.Name, names, taken) {
+				return ErrDataDirClash
+			}
+			taken = append(taken, mount.Dir)
 		}
 	}
-	return false
+	return nil
 }
 
 // unitOf rend l'unité d'une définition ; elle ne partage rien avec elle.
-func unitOf(id, serviceID string, definition UnitDefinition) Unit {
+// kept sont les dossiers de l'unité gardée, aucun pour une nouvelle.
+func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount) Unit {
 	return Unit{
 		ID:            id,
 		ServiceID:     serviceID,
@@ -461,7 +518,10 @@ func unitOf(id, serviceID string, definition UnitDefinition) Unit {
 		ContainerName: definition.ContainerName,
 		SystemdUnit:   definition.SystemdUnit,
 		Ports:         slices.Clone(definition.Ports),
-		DataPath:      definition.DataPath,
+		DataMounts:    frozenDataMounts(definition.Name, definition.DataMounts, kept),
+		Command:       slices.Clone(definition.Command),
+		Entrypoint:    slices.Clone(definition.Entrypoint),
+		MemoryLimitMB: definition.MemoryLimitMB,
 		Env:           maps.Clone(definition.Env),
 		Expose:        slices.Clone(definition.Expose),
 		DependsOn:     slices.Clone(definition.DependsOn),
