@@ -172,8 +172,38 @@ func TestDeploy_AnAgentWithoutDockerDeploy2IsRefusedBeforeSending(t *testing.T) 
 	if err != nil || service.HasFolder() || service.Folder != "" {
 		t.Fatalf("the folder was fixed: %+v %v", service, err)
 	}
-	for _, key := range []string{"deploy.agent_too_old", "deploy.unplaced", "directory.compose_project_taken", "directory.folder_taken"} {
+	for _, key := range []string{"deploy.agent_too_old", "deploy.unplaced", "directory.compose_project_taken", "directory.folder_taken", "directory.project_folder_taken"} {
 		requireKeyInEveryCatalog(t, server, key)
+	}
+}
+
+// ARB-40 : docker.update s'est élargi comme docker.deploy. Un agent qui
+// annonce docker.deploy@2 mais docker.update@1 ne reçoit aucun redéploiement :
+// deploy.agent_too_old avant l'envoi, aucun run.
+func TestRedeploy_AnAgentWithDockerUpdate1IsRefusedBeforeSending(t *testing.T) {
+	server := newTestServer(t)
+	ctx := context.Background()
+	id, session := deploySetupSession(t, server, "observe,docker.deploy,docker.update")
+	server.succeededDeploy(t, id)
+	if _, err := server.db.SetDeclaredServiceLife(ctx, id, directory.LifeRunning); err != nil {
+		t.Fatal(err)
+	}
+	var plan struct {
+		Deployed bool `json:"deployed"`
+	}
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/services/"+id+"/deploy-plan", nil), &plan)
+	if !plan.Deployed {
+		t.Fatal("the bench service is not deployed")
+	}
+	if err := server.machines.NoteOrderKinds(ctx, session.AgentID, "agent.ping@1,docker.deploy@2,docker.update@1,sealed_secret@1"); err != nil {
+		t.Fatal(err)
+	}
+	got := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+id+"/actions/redeploy", map[string]any{})
+	if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.agent_too_old" {
+		t.Fatalf("redeploy: %d %s", got.Code, got.Body.String())
+	}
+	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.") {
+		t.Fatalf("a run was written: %s", runs.Body.String())
 	}
 }
 

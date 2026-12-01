@@ -1605,6 +1605,7 @@ name_taken = "A service on this machine already has this name in this environmen
 compose_service_taken = "A service on this machine already declares this Compose service."
 compose_project_taken = "This Compose project belongs to a service {product} deploys on this machine: choose another one."
 folder_taken = "Another service already has this folder on this machine: rename this service before deploying it."
+project_folder_taken = "On this machine, a service deployed earlier holds the folder named after this project: rename the project, then deploy."
 unit_key_duplicate = "The same container or systemd unit is declared twice in the service."
 match_key_taken = "Another service on this machine already declares this container or systemd unit."
 unit_invalid = "This container does not belong to this service."

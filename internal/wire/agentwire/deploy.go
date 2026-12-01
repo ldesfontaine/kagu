@@ -7,14 +7,16 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
-// DockerDeployFolderRevision : le numéro de docker.deploy dont l'ordre porte
-// le dossier (QA-33). Un agent qui ne l'annonce pas ne reçoit plus de
-// déploiement : il écrirait le dossier à l'ancienne place.
-const DockerDeployFolderRevision = 2
+// DockerFolderRevision : le numéro de docker.deploy et de docker.update dont
+// l'ordre porte le dossier (QA-33, ARB-40). Un agent qui ne l'annonce pas ne
+// reçoit plus de déploiement : il écrirait le dossier à l'ancienne place.
+const DockerFolderRevision = 2
 
-// KnowsServiceFolder dit si l'agent a annoncé docker.deploy à ce numéro.
+// KnowsServiceFolder dit si l'agent a annoncé docker.deploy et docker.update
+// à ce numéro.
 func KnowsServiceFolder(announced machine.OrderKinds) bool {
-	return announced.Announces(string(KindDockerDeploy), DockerDeployFolderRevision)
+	return announced.Announces(string(KindDockerDeploy), DockerFolderRevision) &&
+		announced.Announces(string(KindDockerUpdate), DockerFolderRevision)
 }
 
 // DockerParams sont les paramètres de docker.deploy et de docker.update.
@@ -121,6 +123,13 @@ func ServiceFolder(project, service, environment string) string {
 // barre remplacée par « _ ». Un dossier à un étage est son propre projet.
 func ComposeProjectOf(folder string) string {
 	return strings.ReplaceAll(folder, FolderSeparator, composeSeparator)
+}
+
+// ProjectFolderOf rend le premier étage d'un dossier à deux étages, le
+// dossier du projet ; faux pour un dossier à un étage.
+func ProjectFolderOf(folder string) (string, bool) {
+	project, _, nested := strings.Cut(folder, FolderSeparator)
+	return project, nested
 }
 
 // IsServiceFolder juge le dossier d'un ordre : un étage, le projet Compose
