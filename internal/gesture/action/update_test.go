@@ -189,6 +189,12 @@ func TestOfferUpdate_Reasons(t *testing.T) {
 			b.service.SetReleases(b.library, "v0.0.2")
 			return b
 		}},
+		{action.OfferArchUnknown + " (one character)", action.OfferArchUnknown, func(t *testing.T) *updateBench {
+			b := newUpdateBench(t, updateOptions{rights: withRight, agentVersion: "v0.0.1", arch: "x"})
+			b.publishBoth(t, "v0.0.2")
+			b.service.SetReleases(b.library, "v0.0.2")
+			return b
+		}},
 		{action.OfferSameVersion, action.OfferSameVersion, func(t *testing.T) *updateBench {
 			b := newUpdateBench(t, updateOptions{rights: withRight, agentVersion: "v0.0.2", arch: "amd64"})
 			b.publishBoth(t, "v0.0.2")

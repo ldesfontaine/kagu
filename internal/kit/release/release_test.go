@@ -243,3 +243,21 @@ func TestIsBinaryName_HoldsTheBoundsOfAnArchitecture(t *testing.T) {
 		}
 	}
 }
+
+func TestIsArch_HoldsTheBounds(t *testing.T) {
+	for arch, want := range map[string]bool{
+		"":                      false,
+		"x":                     false,
+		"xx":                    true,
+		"amd64":                 true,
+		strings.Repeat("x", 16): true,
+		strings.Repeat("x", 17): false,
+		"AMD64":                 false,
+		"amd64\n":               false,
+		"amd-64":                false,
+	} {
+		if got := IsArch(arch); got != want {
+			t.Errorf("IsArch(%q) = %v, want %v", arch, got, want)
+		}
+	}
+}

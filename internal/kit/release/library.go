@@ -76,11 +76,21 @@ func BinaryName(arch string) string {
 	return brand.ReleaseBinaryPrefix + arch
 }
 
+// archPattern est la seule forme d'une architecture, comme Go la nomme (amd64,
+// arm64, riscv64) : install.sh la relit avec la même borne.
+const archPattern = `[a-z0-9]{2,16}`
+
+var archForm = regexp.MustCompile(`^` + archPattern + `$`)
+
+// IsArch dit si arch a la forme d'une architecture.
+func IsArch(arch string) bool {
+	return archForm.MatchString(arch)
+}
+
 // binaryNameForm est la seule forme du nom d'un binaire de version : le
 // préfixe de la marque, puis une architecture. install.sh la relit
-// (check_sums_names) avec la même borne. Une liste fermée plutôt qu'un filtre
-// sur « / » et « .. ».
-var binaryNameForm = regexp.MustCompile(`^` + regexp.QuoteMeta(brand.ReleaseBinaryPrefix) + `[a-z0-9]{2,16}$`)
+// (check_sums_names). Une liste fermée plutôt qu'un filtre sur « / » et « .. ».
+var binaryNameForm = regexp.MustCompile(`^` + regexp.QuoteMeta(brand.ReleaseBinaryPrefix) + archPattern + `$`)
 
 // IsBinaryName dit si name a la forme du nom d'un binaire de version.
 func IsBinaryName(name string) bool {
