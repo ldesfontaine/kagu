@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { reasonText } from "./ActionsCard";
-import { inFlightStates } from "../api/actions";
 import { deployService, useDeployPlan, type DeployPlan } from "../api/directory";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
@@ -31,9 +30,9 @@ export function DeployCard({ serviceID }: { serviceID: string }) {
   const plan = useDeployPlan(serviceID);
   const [asking, setAsking] = useState(false);
   const data = plan.data;
-  const running = data?.last_run != null && inFlightStates.has(data.last_run.state);
+  const busy = data?.state === "in_progress";
   const shared = data !== null && data.shared_with.length > 0;
-  const blocked = data === null || data.right === "missing" || running || shared;
+  const blocked = data === null || data.right === "missing" || busy || shared;
   return (
     <Card>
       <CardHeader
@@ -53,6 +52,7 @@ export function DeployCard({ serviceID }: { serviceID: string }) {
       <CardBody gap={10}>
         <p className="secondary">{t("deploy.subtitle")}</p>
         {plan.error && <Failure error={plan.error} />}
+        {data !== null && busy && <Note tone="warn">{t("deploy.service_busy")}</Note>}
         {data !== null && shared && <Note tone="warn">{t("deploy.shared_project", data.shared_with.join(", "))}</Note>}
         {data !== null && <PlanBody plan={data} />}
       </CardBody>

@@ -64,6 +64,9 @@ type Reader interface {
 
 	ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
 	GetDeclaredService(ctx context.Context, id string) (directory.Service, error)
+	// ServicesWithOpenRun rend les services dont le verrou est pris (R-D1-6) :
+	// la lecture de « en cours », une fois par écran.
+	ServicesWithOpenRun(ctx context.Context) (map[string]bool, error)
 	// DeployedServiceIDs rend les services gérés ou libres : depuis la 062,
 	// c'est leur mode qui dit « déployé » (R-C1-2).
 	DeployedServiceIDs(ctx context.Context) (map[string]bool, error)

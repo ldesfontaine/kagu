@@ -278,7 +278,7 @@ func chipState(instance Instance, observed bool) string {
 	case instance.Kind == ServiceSystemd:
 		return systemdState(instance.Active)
 	}
-	return chipWordOf(directory.ServiceState(instance.Service, instance.Containers, observed))
+	return chipWordOf(directory.ServiceState(instance.Service, instance.Containers, observed, instance.Busy))
 }
 
 // chipWordOf traduit l'état d'un service dans les mots de la carte : l'orange
@@ -292,6 +292,8 @@ func chipWordOf(state directory.State, known bool) string {
 		return StateRunning
 	case directory.LifeFailed:
 		return StateFailed
+	case directory.StateInProgress:
+		return StateInProgress
 	case directory.LifeRolledBack, directory.LifeAwaitingDecision:
 		return StateDegraded
 	}

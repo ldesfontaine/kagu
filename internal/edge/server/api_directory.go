@@ -261,7 +261,11 @@ func (s *Server) shownStates(ctx context.Context, services []directory.Service) 
 	if err != nil {
 		return nil, err
 	}
-	return directory.ShownStates(services, containers, machines, s.now()), nil
+	busy, err := s.reader.ServicesWithOpenRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return directory.ShownStates(services, containers, machines, s.now(), busy), nil
 }
 
 func unitToJSON(unit directory.Unit) unitJSON {

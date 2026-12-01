@@ -3092,7 +3092,7 @@ son ancien projet Compose.
 | --- | --- |
 | Deux ordres | `docker.deploy` (le dossier du service ne doit **pas** exister : `service_dir_exists`) et `docker.update` (il doit exister : `service_dir_missing`), avec le droit homonyme. Ordres longs : acceptés tout de suite, exécutés par le worker, une heure au plus. Un dossier que Kagu ne sait pas avoir écrit se retire à la main |
 | Qui décide « Déployer » ou « Redéployer » | **La vie du service** (`declared_services.life`), posée par **le dernier constat de l'agent sur le dossier** : le résultat de chaque ordre de ce service qui dit quelque chose du dossier. La migration `062` a lu une fois ce constat dans les runs (`action_runs.service_id`, le plus récent) pour les services d'avant. Réussi, `compose_failed` (Compose a échoué après l'écriture) et `timeout` (accepté puis plus de nouvelles : le dossier a pu être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini) disent « déployé » ; `service_dir_missing` (l'agent a regardé) dit « pas déployé ». Le reste ne compte pas : un refus d'avant l'écriture, un ordre expiré, et `service_dir_exists`, pour ne jamais proposer « Redéployer » par-dessus un dossier que Kagu ne sait pas avoir écrit. Un déploiement coupé se reprend donc en un geste au plus : « Redéployer », et si le dossier n'existait pas, l'agent répond `service_dir_missing` et « Déployer » revient |
-| Un geste à la fois par service | **Tenu par la base** (R-D1-6) : l'index unique `action_runs_service_busy` (migration `066`) n'admet qu'un run `queued`, `sent` ou `accepted` par service, hors `docker.rollback`. Il est pris par l'écriture du run (`InsertRun`, dans la transaction qui prend le rang) : deux « Déployer » simultanés n'en écrivent qu'un, le second reçoit `409 deploy.service_busy` (« un geste est en cours sur ce service ») sans run, sans audit, sans ordre, sans rien écrire dans l'annuaire (une montée écrit sa version seulement une fois son run écrit). Deux services d'une machine avancent ensemble (R-VIE-5) : il n'y a plus de verrou par machine. Ce qui le libère : la fin du run, l'ordre non livré (`failed` tout de suite), l'ordre jamais pris (`expired` après `OrderLifetime`), l'ordre accepté resté sans nouvelles (`failed`, `timeout`, après `MaxRunDuration`, une heure). Le veto (`docker.rollback`) n'est jamais tenu. La `066` a d'abord fermé (`expired`) les runs ouverts en double d'une base en marche, en gardant le plus récent. L'écran grise « Redéployer » tant que le dernier déploiement est en cours |
+| Un geste à la fois par service | **Tenu par la base** (R-D1-6) : l'index unique `action_runs_service_busy` (migration `066`) n'admet qu'un run `queued`, `sent` ou `accepted` par service, hors `docker.rollback`. Il est pris par l'écriture du run (`InsertRun`, dans la transaction qui prend le rang) : deux « Déployer » simultanés n'en écrivent qu'un, le second reçoit `409 deploy.service_busy` (« un geste est en cours sur ce service ») sans run, sans audit, sans ordre, sans rien écrire dans l'annuaire (une montée écrit sa version seulement une fois son run écrit). Deux services d'une machine avancent ensemble (R-VIE-5) : il n'y a plus de verrou par machine. Ce qui le libère : la fin du run, l'ordre non livré (`failed` tout de suite), l'ordre jamais pris (`expired` après `OrderLifetime`), l'ordre accepté resté sans nouvelles (`failed`, `timeout`, après `MaxRunDuration`, une heure). Le veto (`docker.rollback`) n'est jamais tenu. La `066` a d'abord fermé (`expired`) les runs ouverts en double d'une base en marche, en gardant le plus récent. L'écran grise « Redéployer » tant que le `state` du plan est « en cours » (« Comment l'état d'un service se calcule ») |
 | Le `compose.yml` | **Généré**, jamais saisi, déterministe : le même annuaire donne le même texte. Il est **réécrit à chaque** (re)déploiement : une retouche faite à la main sur la machine est perdue |
 | Le dossier de données | Un champ de l'unité, `data_path` (chemin absolu **dans le conteneur**, facultatif, un par unité) : `./data/<unité>:<data_path>`. Jamais de volume nommé. L'agent crée `data/<unité>` en `0755`, au compte de l'agent ; l'UID du conteneur reste à régler à la main. `data_path` s'exporte et s'applique (`data_path:` sous l'unité) |
 | Le `.env` | **Write-only** : facultatif, 64 Kio au plus, UTF-8 sans octet nul, saisi dans la boîte de confirmation, signé dans `OrderBody.Secret` (`{"env": "…"}`), écrit par l'agent en `0600`. Jamais stocké, jamais journalisé : l'audit dit `env: sent`, `action_runs.params` dit `"env_sent": true`. Absent au déploiement : aucun `.env`. Vide au redéploiement : celui de la machine reste. Pas de relecture dans cette version |
@@ -5767,14 +5767,17 @@ plus grave, puis la plus récente). Le sujet `alerts` du direct relit tout.
 ## Comment l'état d'un service se calcule
 
 Un seul calcul (B-7, R-MODE-7) : `directory.ServiceState(service, conteneurs,
-machine observée)` (`internal/domain/directory/state.go`). La carte, la page
+machine observée, verrou pris)` (`internal/domain/directory/state.go`). La carte, la page
 de statut, l'API de l'annuaire et la liste « à traiter » l'appellent et le
 traduisent dans leurs mots ; le navigateur ne recalcule rien. Les états sont
-les sept mots de `life` (06 §2) ; `directory.State` en est un alias.
+les sept mots de `life` (06 §2) et « en cours » (`in_progress`, `directory.StateInProgress`) ;
+`directory.State` est un alias de `Life`. Seul le verrou dit « en cours » : une
+`life` qui le porterait (base modifiée à la main) est lue comme « aucun ».
 
 | Cas | État rendu |
 | --- | --- |
-| La machine ne signale plus (`machine.Observed` faux) | aucun : le booléen rendu est faux |
+| La machine ne signale plus (`machine.Observed` faux) | aucun : le booléen rendu est faux, verrou pris ou non |
+| Le verrou du service est pris (un run ouvert, hors veto) | `in_progress`, quel que soit son mode, sa `life` ou ses conteneurs (R-D1-6) |
 | Service géré ou libre | sa `life`, telle que le dernier run l'a posée |
 | Service lancé à la main, ou mode inconnu | ses conteneurs, unité par unité ; le pire des unités (`directory.Worst`) |
 | Un conteneur qui va mal (`container.NeedsAttention` : sorti en erreur, tué, mort, qui redémarre, santé `unhealthy`) | `failed` |
@@ -5785,15 +5788,15 @@ les sept mots de `life` (06 §2) ; `directory.State` en est un alias.
 | Un conteneur que l'annuaire ne connaît pas (puce de la carte) | ses conteneurs, à plat |
 
 **Le pire** (`directory.Worst`) : `failed`, puis `awaiting_decision`,
-`rolled_back`, `stopped`, `removed`, `declared`, `running`.
+`rolled_back`, `stopped`, `removed`, `declared`, `in_progress`, `running`.
 
 **Les traductions** :
 
-| Lecteur | Fonction | `running` | `rolled_back`, `awaiting_decision` | `failed` | `stopped`, `removed`, `declared` | aucun |
-| --- | --- | --- | --- | --- | --- | --- |
-| Carte (`netmap`) | `chipWordOf` | `running` | `degraded` | `failed` | `stopped` | `unknown` |
-| Page de statut (`status`) | `publicStateOf` | `operational` | `degraded` | `down` | `down` | machine muette : `down` ; sinon ne compte pas |
-| API de l'annuaire | `observedServices` | le mot tel quel dans `state` | idem | idem | idem | `""` |
+| Lecteur | Fonction | `running` | `rolled_back`, `awaiting_decision` | `failed` | `stopped`, `removed`, `declared` | `in_progress` | aucun |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Carte (`netmap`) | `chipWordOf` | `running` | `degraded` | `failed` | `stopped` | `in_progress` (« en cours ») | `unknown` |
+| Page de statut (`status`) | `publicStateOf` | `operational` | `degraded` | `down` | `down` | `degraded` | machine muette : `down` ; sinon ne compte pas |
+| API de l'annuaire et plan de déploiement | `shownStates` | le mot tel quel dans `state` | idem | idem | idem | idem | `""` |
 
 **Ce qui reste à la carte** : une unité systemd n'a pas de conteneur, sa puce
 lit son état actif (`systemdState`) ; un service déclaré que la machine ne
@@ -5806,9 +5809,21 @@ lit l'état de chaque page dans `pages` de `GET /api/status/components`
 (`status.Worst`, le pire d'un composant, reste pour les sondes, tâches et
 maintenances).
 
-**Le verrou pris** (« déploiement en cours ») : son paramètre dans
-`ServiceState` et son cas dans la table de test viennent avec #1067
-(FIX-T0605-VERROU), après T06-07.
+**Le verrou pris** : `store.ServicesWithOpenRun` (`internal/edge/store/actions.go`)
+le lit, une fois par appel, avec le prédicat de l'index `action_runs_service_busy`
+(`service_id` non nul, `queued`, `sent` ou `accepted`, hors `docker.rollback`) ;
+aucune autre liste d'états ni de genres. Un run ouvert de n'importe quel genre
+qui porte un `service_id` tient le service ; le veto ne le tient pas. La carte
+(`netmap.Instance.Busy`), la page de statut (`facts.busy`), l'API de l'annuaire,
+le plan de déploiement (`state`) et la liste « à traiter » le lisent par le
+`reader.Reader`. Le service au verrou n'a pas de ligne « à traiter » le temps
+du geste : le geste est la réponse à sa ligne, elle revient s'il échoue. La
+fiche grise « Redéployer » d'après le `state` du plan et dit
+`deploy.service_busy` ; elle ne relit plus `last_run`. Sur la page publique,
+un service au verrou est « dégradé » (son mot le plus proche). Coût : une
+lecture de plus par appel de la carte, de la page de statut, de l'annuaire et
+de la liste ; un run `accepted` resté sans nouvelles garde le service « en
+cours » jusqu'à `MaxRunDuration` (une heure), comme il garde le verrou.
 
 ## Comment la liste « à traiter » se lit
 

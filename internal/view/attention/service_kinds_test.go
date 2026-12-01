@@ -89,3 +89,16 @@ func TestList_AServiceLineFollowsItsState(t *testing.T) {
 		t.Fatalf("écran %q", lines[len(lines)-1].Screen)
 	}
 }
+
+// Un geste en cours sur un service en échec est la réponse à sa ligne : elle
+// disparaît le temps du geste (R-D1-6) et revient s'il échoue encore.
+func TestList_AServiceUnderALockHasNoLine(t *testing.T) {
+	alive := machine.Status{Machine: machine.Machine{ID: "m1", Name: "vps", LastSeenAt: testNow, Agent: activeAgent()}, Online: true}
+	failed := directory.Service{ID: "svc_failed", Name: "wiki", MachineID: "m1", Mode: directory.ModeManaged, Life: directory.LifeFailed}
+	for _, busy := range []bool{false, true} {
+		lines := listOf(t, fakeSources{machines: []machine.Status{alive}, services: []directory.Service{failed}, busy: map[string]bool{"svc_failed": busy}})
+		if got := len(lines) == 1; got == busy {
+			t.Fatalf("verrou pris %v : lignes %v", busy, lines)
+		}
+	}
+}

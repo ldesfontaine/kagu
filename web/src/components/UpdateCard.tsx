@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { Link } from "react-router";
 
-import { inFlightStates } from "../api/actions";
 import type { Container } from "../api/containers";
 import { saveUpdatePolicy, upgradeUnit, useDeployPlan, type ContainerDirectory, type UpdatePolicy } from "../api/directory";
 import { checkMachineUpdates } from "../api/machines";
@@ -63,7 +62,7 @@ export function UpdateCard({ container, directory, reload }: { container: Contai
       ? {
           version: offer.version,
           right: plan.data.right,
-          inFlight: plan.data.last_run !== null && inFlightStates.has(plan.data.last_run.state),
+          inFlight: plan.data.state === "in_progress",
           blocker: upgradeBlocker(plan.data),
           unitName: directory.unit_name,
           serviceName: directory.service_name,

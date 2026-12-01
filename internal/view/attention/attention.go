@@ -130,6 +130,7 @@ type (
 	}
 	Services interface {
 		ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
+		ServicesWithOpenRun(ctx context.Context) (map[string]bool, error)
 	}
 	Containers interface {
 		List(ctx context.Context, machineID string) ([]container.Container, error)
@@ -267,7 +268,11 @@ func troubledServices(ctx context.Context, sources Sources) (map[Kind][]Line, er
 	if err != nil {
 		return nil, err
 	}
-	shown := directory.ShownStates(services, containers, machines, sources.Now)
+	busy, err := sources.Services.ServicesWithOpenRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	shown := directory.ShownStates(services, containers, machines, sources.Now, busy)
 	slices.SortFunc(services, func(a, b directory.Service) int { return strings.Compare(a.Name, b.Name) })
 	lines := map[Kind][]Line{}
 	for _, service := range services {

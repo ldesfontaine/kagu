@@ -10,8 +10,13 @@ import (
 
 // State est l'état qu'un service montre (B-7, 06 §2) : les mots de Life,
 // qu'ils viennent de life (service géré ou libre) ou de ses conteneurs
-// (service lancé à la main). Un seul jeu de mots pour tous (R-MODE-7).
+// (service lancé à la main), et « en cours » quand le verrou est pris. Un
+// seul jeu de mots pour tous (R-MODE-7).
 type State = Life
+
+// StateInProgress : un geste tient le verrou du service (R-D1-6). Seul le
+// verrou le dit : aucune vie ni aucun conteneur ne le porte.
+const StateInProgress State = "in_progress"
 
 // ServiceState est le seul calcul de l'état d'un service : la carte, la page
 // de statut, les puces et la liste « à traiter » le traduisent dans leurs
@@ -19,12 +24,20 @@ type State = Life
 // un mode inconnu compris. Le booléen est faux quand rien ne dit l'état : la
 // machine ne signale plus (machine.Observed), ou aucun conteneur ne compte.
 // Un service sans unité déclarée (un conteneur que l'annuaire ne connaît
-// pas) se lit sur ses conteneurs à plat.
-func ServiceState(service Service, containers []container.Container, machineObserved bool) (State, bool) {
+// pas) se lit sur ses conteneurs à plat. Le verrou pris (busy, lu par
+// l'appelant depuis le run ouvert du service) l'emporte sur tout état d'une
+// machine qui signale ; sur une machine muette, rien ne se dit.
+func ServiceState(service Service, containers []container.Container, machineObserved, busy bool) (State, bool) {
 	if !machineObserved {
 		return "", false
 	}
+	if busy {
+		return StateInProgress, true
+	}
 	if service.HasFolder() {
+		if service.Life == StateInProgress {
+			return "", false
+		}
 		return service.Life, true
 	}
 	states := []State{}
@@ -105,7 +118,9 @@ func judgeContainer(found container.Container) (State, bool) {
 // worstFirst range les états du pire au moins grave (06 §2) : le rouge,
 // l'orange (une personne doit trancher avant un retour déjà fait), le gris,
 // le vert.
-var worstFirst = []State{LifeFailed, LifeAwaitingDecision, LifeRolledBack, LifeStopped, LifeRemoved, LifeDeclared, LifeRunning}
+// « En cours » vient après le gris : un geste qui avance n'est pas un état
+// qui demande un regard.
+var worstFirst = []State{LifeFailed, LifeAwaitingDecision, LifeRolledBack, LifeStopped, LifeRemoved, LifeDeclared, StateInProgress, LifeRunning}
 
 // Worst rend le pire des états d'un groupe de services ; vide pour un groupe
 // vide. Un état hors de la liste ne l'emporte sur aucun.
@@ -136,8 +151,9 @@ type Shown struct {
 // ShownStates rend l'état de chaque service d'une liste, avec les conteneurs
 // vivants qui lui sont rattachés et la présence de sa machine
 // (machine.Observed) : la lecture que partagent l'API de l'annuaire et la
-// liste « à traiter ».
-func ShownStates(services []Service, containers []container.Container, machines []machine.Status, now time.Time) map[string]Shown {
+// liste « à traiter ». busy est l'ensemble des services dont le verrou est
+// pris ; un identifiant qu'aucun service ne porte n'y change rien.
+func ShownStates(services []Service, containers []container.Container, machines []machine.Status, now time.Time, busy map[string]bool) map[string]Shown {
 	observed := map[string]bool{}
 	for _, status := range machines {
 		observed[status.ID] = machine.Observed(status, now)
@@ -150,7 +166,7 @@ func ShownStates(services []Service, containers []container.Container, machines 
 	}
 	shown := make(map[string]Shown, len(services))
 	for _, service := range services {
-		state, known := ServiceState(service, attached[service.ID], observed[service.MachineID])
+		state, known := ServiceState(service, attached[service.ID], observed[service.MachineID], busy[service.ID])
 		shown[service.ID] = Shown{State: state, Known: known}
 	}
 	return shown

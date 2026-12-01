@@ -98,7 +98,7 @@ export interface DeclaredService {
 }
 
 // Les états d'un service (06 §2), les mêmes pour tous les services.
-type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "";
+type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "in_progress" | "";
 
 // La page publique d'un projet, à /statut/<slug>. La langue est résolue par
 // le serveur : vide en base, c'est celle de l'interface.
@@ -520,6 +520,10 @@ export interface DeployPlan {
   // Les autres services déclarés qui partagent le projet Compose : tant qu'il
   // y en a, le serveur refuse de déployer (le fichier écrit les retirerait).
   shared_with: string[];
+  // L'état du service tel que le serveur le rend : « in_progress » quand un
+  // geste tient son verrou (le serveur refuserait un second) ; vide quand
+  // rien ne dit l'état.
+  state: DeclaredServiceState;
   last_run: ActionRun | null;
   // L'agent sait revenir seul à la version d'avant ; faux, le serveur refuse
   // la montée de version (deploy.rollback_unavailable).

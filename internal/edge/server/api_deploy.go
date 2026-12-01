@@ -39,6 +39,10 @@ type deployPlanJSON struct {
 	// Les noms des autres services déclarés qui partagent le projet Compose :
 	// tant qu'il y en a, déployer est refusé (deploy.project_shared).
 	SharedWith []string `json:"shared_with"`
+	// L'état du service tel que l'annuaire le rend ; « in_progress » quand un
+	// geste tient son verrou : la fiche grise « Redéployer » d'après lui. Vide
+	// quand rien ne dit l'état.
+	State string `json:"state"`
 	// Le dernier ordre de déploiement du service, null s'il n'y en a pas ou
 	// plus.
 	LastRun *actionRunJSON `json:"last_run"`
@@ -108,7 +112,15 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, deployPlanToJSON(plan))
+	shown, err := s.shownStates(r.Context(), []directory.Service{plan.Service})
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	written := deployPlanToJSON(plan)
+	if state := shown[plan.Service.ID]; state.Known {
+		written.State = string(state.State)
+	}
+	s.writeAPI(w, http.StatusOK, written)
 }
 
 // deployService envoie docker.deploy ; redeployService, docker.update. La

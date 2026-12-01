@@ -2,13 +2,16 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/view/status"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // X-2, B-7 : la carte et la page de statut lisent un seul état d'un service
@@ -28,6 +31,15 @@ type whoamiCase struct {
 	name     string
 	observed container.Observed
 	mute     bool
+	// run : un ordre écrit pour le service avant la lecture (le verrou,
+	// FIX-T0605-VERROU) ; nil, aucun.
+	run *openRun
+}
+
+// openRun : le genre et l'état d'un run du service whoami.
+type openRun struct {
+	kind  agentwire.Kind
+	state action.State
 }
 
 func whoamiContainer(state container.State) container.Observed {
@@ -63,6 +75,19 @@ func whoamiCases() []whoamiCase {
 // deux lecteurs : sa puce sur la carte, son membre dans un composant.
 func readWhoami(t *testing.T, row whoamiCase) stateReading {
 	t.Helper()
+	return readWhoamiEverywhere(t, row).stateReading
+}
+
+// everyReading ajoute aux deux lecteurs l'état que l'API de l'annuaire rend
+// pour le service (le `state` de sa fiche et de sa liste).
+type everyReading struct {
+	stateReading
+	apiState string
+}
+
+// readWhoamiEverywhere : readWhoami, avec l'état de l'API.
+func readWhoamiEverywhere(t *testing.T, row whoamiCase) everyReading {
+	t.Helper()
 	ctx := context.Background()
 	ts := newTestServer(t)
 	enrolled, _ := ts.enroll(t, "vps-paris-1", remoteID)
@@ -91,6 +116,9 @@ func readWhoami(t *testing.T, row whoamiCase) stateReading {
 	if err := ts.containers.Record(ctx, remoteID, report); err != nil {
 		t.Fatal(err)
 	}
+	if row.run != nil {
+		writeRun(t, ts, whoami.ID, *row.run)
+	}
 	component, err := ts.status.CreateComponent(ctx, status.ComponentDefinition{ProjectID: project.ID, Name: "Qui", Members: []status.MemberRef{{Kind: status.KindService, ID: whoami.ID}}})
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +127,33 @@ func readWhoami(t *testing.T, row whoamiCase) stateReading {
 	if err != nil || len(read.Members) != 1 {
 		t.Fatalf("composant : %+v, %v", read, err)
 	}
-	return stateReading{mapWord: mapWordOf(t, ts, whoami.ID), statusWord: read.Members[0].State}
+	var fiche declaredServiceJSON
+	decodeAPI(t, callAPI(ts.Server, http.MethodGet, "/api/directory/services/"+whoami.ID, nil), &fiche)
+	return everyReading{stateReading: stateReading{mapWord: mapWordOf(t, ts, whoami.ID), statusWord: read.Members[0].State}, apiState: fiche.State}
+}
+
+// writeRun écrit pour le service un run du genre et de l'état donnés, comme
+// la demande d'un opérateur le ferait (InsertRun prend le verrou).
+func writeRun(t *testing.T, ts *testServer, serviceID string, run openRun) {
+	t.Helper()
+	ctx := context.Background()
+	found, err := ts.machines.Get(ctx, remoteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := action.Run{
+		ID: "a0a0a0a0a0a0b001", Kind: run.kind, MachineID: remoteID, MachineName: found.Name, AgentID: found.Agent.ID, ServiceID: serviceID,
+		State: action.StateQueued, NotAfter: testNow.Add(action.OrderLifetime), RequestedAt: testNow,
+		RequestedBy: "operator:" + testSessionID, RequestedByLabel: testUsername,
+	}
+	if _, err := ts.db.InsertRun(ctx, written); err != nil {
+		t.Fatal(err)
+	}
+	if run.state != action.StateQueued {
+		if err := ts.db.SetRunState(ctx, written.ID, run.state, "", testNow); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // mapWordOf rend le mot de la puce du service sur la carte, où qu'elle soit.
