@@ -1,15 +1,16 @@
 import type { Container } from "../api/containers";
 import type { BackupSource } from "../api/backups";
-import type { ServiceUnit } from "../api/directory";
+import type { DeclaredServiceDetail, ServiceUnit } from "../api/directory";
 import type { Translate } from "../i18n/context";
 import { sourceStatus } from "./backupOverview";
 import { servicePath } from "./hierarchy";
 
 // La fiche d'un service (06 §4.6) : ses onglets et les quatre faits de sa
-// bande. Un onglet sans contenu ne se montre pas (G-19) : aujourd'hui Vue, et
-// Journaux dès qu'un conteneur existe.
+// bande. Un onglet sans contenu ne se montre pas (G-19) : Vue, Journaux dès
+// qu'un conteneur existe, Adresses dès qu'une adresse existe.
 
 export const logsSlug = "journaux";
+export const addressesSlug = "adresses";
 
 interface ServiceTab {
   to: string;
@@ -17,10 +18,13 @@ interface ServiceTab {
   key: string;
 }
 
-export function serviceTabsOf(serviceID: string, containerCount: number): ServiceTab[] {
+export function serviceTabsOf(serviceID: string, containerCount: number, addressCount: number): ServiceTab[] {
   const tabs = [{ to: servicePath(serviceID), key: "directory.tab_view" }];
   if (containerCount > 0) {
     tabs.push({ to: `${servicePath(serviceID)}/${logsSlug}`, key: "tab.logs" });
+  }
+  if (addressCount > 0) {
+    tabs.push({ to: `${servicePath(serviceID)}/${addressesSlug}`, key: "address.tab" });
   }
   return tabs;
 }
@@ -33,6 +37,20 @@ export function addressHost(publicURL: string): string {
   } catch {
     return publicURL;
   }
+}
+
+// Le fait « Adresse » de la bande : la première Adresse du service (l'hôte, puis
+// le chemin s'il n'est pas « / ») ; sans Adresse, la public_url d'un service pas
+// encore migré ; sans rien, rien. Le pied dit d'où vient la valeur.
+export function addressFactOf(service: Pick<DeclaredServiceDetail, "addresses" | "public_url">): { value: string; footKey: string } {
+  const first = service.addresses[0];
+  if (first !== undefined) {
+    return { value: `${first.host}${first.path === "/" ? "" : first.path}`, footKey: "address.object" };
+  }
+  if (service.public_url !== "") {
+    return { value: addressHost(service.public_url), footKey: "directory.field_public_url" };
+  }
+  return { value: "–", footKey: "directory.fact_address_none" };
 }
 
 // Les versions distinctes que portent les conteneurs du service, dans l'ordre

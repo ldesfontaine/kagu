@@ -224,9 +224,10 @@ func (db *DB) applyContent(ctx context.Context, name string, version int, conten
 // migrationSteps : ce qu'une migration fait en Go après son SQL, dans la même
 // transaction. Une règle qui vit dans un composant ne se recopie pas en SQL.
 var migrationSteps = map[int]func(ctx context.Context, tx *sql.Tx) error{
-	50: rejudgeReportedFields,
-	61: placeFormerMemberships,
-	62: manageDeployedServices,
+	50:                 rejudgeReportedFields,
+	61:                 placeFormerMemberships,
+	62:                 manageDeployedServices,
+	addressesMigration: addressesFromPublicURLs,
 }
 
 // checkForeignKeys refuse une base où une clé étrangère pend : la première

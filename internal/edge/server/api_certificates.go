@@ -33,7 +33,7 @@ func (s *Server) inspectCertificate(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	report, err := tlsinspect.Inspect(r.Context(), request.URL)
+	report, err := tlsinspect.Inspect(r.Context(), request.URL, true)
 	if s.failed(w, r, err, nil) {
 		return
 	}

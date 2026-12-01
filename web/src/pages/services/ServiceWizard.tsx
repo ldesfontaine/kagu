@@ -245,18 +245,6 @@ function stepsOf(
               />
             </Field>
           )}
-          <Field label={t("directory.public_url_label")} htmlFor="service-url" tip={t("directory.public_url_tip")}>
-            <Input
-              id="service-url"
-              mono
-              type="url"
-              value={values.publicURL}
-              onChange={(event) => change("publicURL", event.target.value)}
-              placeholder={t("directory.public_url_placeholder")}
-              maxLength={2048}
-              autoComplete="off"
-            />
-          </Field>
           {values.nature === "infra" && (
             <Field label={t("directory.provides_label")} tip={t("directory.provides_tip")}>
               <Checks>
@@ -280,7 +268,6 @@ function stepsOf(
         { label: t("directory.category_label"), value: values.category === "" ? t("directory.category_auto") : t(`directory.category_${values.category}`) },
         { label: t("directory.nature_label"), value: t(`directory.nature_${values.nature}`) },
         { label: t("directory.origin_label"), value: values.origin === "compose" ? `${t("directory.origin_compose")} · ${values.composeProject}` : t(`directory.origin_${values.origin}`) },
-        { label: t("directory.public_url_label"), value: values.publicURL === "" ? "—" : values.publicURL, mono: values.publicURL !== "" },
         ...(values.nature === "infra" ? [{ label: t("directory.provides_label"), value: values.provides.length === 0 ? "—" : values.provides.map((capability) => t(`directory.provides_${capability}`)).join(", ") }] : []),
       ],
     },

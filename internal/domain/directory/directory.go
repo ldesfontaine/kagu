@@ -125,7 +125,6 @@ var (
 	ErrCategoryInvalid       = refusal.Invalid("directory.category_invalid", "declared service category must be web, sso, database, security, monitoring or application, or empty")
 	ErrOriginInvalid         = refusal.Invalid("directory.origin_invalid", "declared service origin must be compose, container or binary")
 	ErrComposeProjectInvalid = refusal.Invalid("directory.compose_project_invalid", "compose project is required for a compose service, and only for it")
-	ErrPublicURLInvalid      = refusal.Invalid("directory.public_url_invalid", "public url must be an absolute http or https address")
 	ErrProvidesInvalid       = refusal.Invalid("directory.provides_invalid", "a service can only provide sso, proxy, tls or backup-target")
 	ErrProvidesNeedInfra     = refusal.Invalid("directory.provides_need_infra", "only an infrastructure service provides a capability")
 	ErrUnitsInvalid          = refusal.Invalid("directory.units_invalid", "a service has from 1 to 32 units")
@@ -306,7 +305,6 @@ type ServiceDefinition struct {
 	Category       Category
 	Origin         Origin
 	ComposeProject string
-	PublicURL      string
 	Provides       []Capability
 	Units          []UnitDefinition
 	// EnvironmentID : vide, le service n'est rangé nulle part.

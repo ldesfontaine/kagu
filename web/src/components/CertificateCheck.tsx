@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import type { CertificateInspection } from "../api/certificate";
 import type { CertificateInspector } from "../hooks/useCertificateInspector";
@@ -12,14 +12,22 @@ import { Failure } from "./Failure";
 import { CopyButton } from "./Copy";
 import "./CertificateCheck.scss";
 
+// Le résultat d'un contrôle d'adresse, en une phrase sous son ton : celle de
+// « Tester l'accès » (ReportNote) comme les lignes du verdict d'une adresse
+// (AddressVerdict) s'écrivent par lui. Un contrôle pas essayé (idle) n'est ni
+// bon ni mauvais : il se dessine neutre.
+export function CheckResult({ tone, children }: { tone: "ok" | "warn" | "danger" | "idle"; children: ReactNode }) {
+  return <Note tone={tone === "idle" ? "neutral" : tone}>{children}</Note>;
+}
+
 // Ce que l'adresse a répondu, en une phrase : joignable et reconnue, joignable
 // mais à confirmer, ou injoignable avec la cause la plus probable.
 function ReportNote({ report }: { report: CertificateInspection }) {
   const t = useT();
   if (report.outcome === "unreachable") {
-    return <Note tone="danger">{t(`certificate.cause_${report.cause === "" ? "other" : report.cause}`)}</Note>;
+    return <CheckResult tone="danger">{t(`certificate.cause_${report.cause === "" ? "other" : report.cause}`)}</CheckResult>;
   }
-  return report.outcome === "trusted" ? <Note tone="ok">{t("certificate.result_trusted")}</Note> : <Note tone="warn">{t("certificate.result_untrusted")}</Note>;
+  return report.outcome === "trusted" ? <CheckResult tone="ok">{t("certificate.result_trusted")}</CheckResult> : <CheckResult tone="warn">{t("certificate.result_untrusted")}</CheckResult>;
 }
 
 // « Tester l'accès » : l'étape de l'adresse essaie la connexion depuis le

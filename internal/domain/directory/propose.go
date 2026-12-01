@@ -101,7 +101,6 @@ func (service Service) Definition() ServiceDefinition {
 		Category:       service.Category,
 		Origin:         service.Origin,
 		ComposeProject: service.ComposeProject,
-		PublicURL:      service.PublicURL,
 		Provides:       slices.Clone(service.Provides),
 		Units:          units,
 		EnvironmentID:  service.EnvironmentID,

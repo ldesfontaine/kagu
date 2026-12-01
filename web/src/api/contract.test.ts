@@ -13,7 +13,7 @@ import type { ContainerResponse, ContainersResponse } from "./containers";
 import type { Counts } from "./counts";
 import type { Firewall, FirewallCounts, FirewallDetail, FirewallFlowsResponse, FirewallInterfacesResponse, FirewallLeasesResponse, FirewallRulesResponse, FirewallsResponse, FlowEndpoint, FlowRule } from "./firewalls";
 import type { DeletionCount, DeletionPlan } from "./deletion";
-import type { DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceUpdate } from "./directory";
+import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceUpdate } from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
 import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
@@ -752,9 +752,24 @@ const declaredServices = shape<DeclaredServicesResponse>("DeclaredServicesRespon
 
 const linked = shape<DeclaredServiceDetail["links"]["probes"][number]>("BoundObject", { id: value, name: value });
 
+const addressLine = { tone: value, reason: value, todo: shape<NonNullable<AddressLine["todo"]>>("AddressTodo", { key: value, args: dictionaryOf(value) }) } as const;
+
 const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
   ...declaredServiceFields,
   links: shape("ServiceBindings", { probes: linked, components: linked }),
+  addresses: shape<DeclaredServiceDetail["addresses"][number]>("Address", {
+    id: value,
+    host: value,
+    path: value,
+    kind: value,
+    tone: value,
+    verdict: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["verdict"]>>("AddressVerdict", {
+      checked_at: value,
+      name: shape("AddressNameLine", addressLine),
+      certificate: shape("AddressCertificateLine", { ...addressLine, not_after: value }),
+      answer: shape("AddressAnswerLine", { ...addressLine, code: value, received: value }),
+    }),
+  }),
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {

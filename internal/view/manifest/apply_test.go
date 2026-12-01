@@ -558,7 +558,7 @@ func TestApply_PruneNeverTouchesMachines(t *testing.T) {
 func fiveChanges(t *testing.T, data string) string {
 	t.Helper()
 	data = replaceOnce(t, data, "    name: docs\n    title: Documentation\n", "    name: docs\n    title: Docs\n")
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	data = replaceOnce(t, data, "    every: 90m\n", "    every: 2h\n")
 	data = replaceOnce(t, data, "    interval: 90s\n", "    interval: 2m\n")
 	return replaceOnce(t, data, "    name: infra\n", "    name: infra\n    title: Infra\n")
@@ -614,13 +614,13 @@ func TestApply_FailureInTheMiddleStopsRecordsAndRerunConverges(t *testing.T) {
 func TestApply_StalePlanIsRefused(t *testing.T) {
 	b, data := seeded(t)
 	ctx := context.Background()
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	plan := b.plan(t, data, false)
 	// Pendant que l'opérateur lit le plan, quelqu'un édite le même service.
 	service := b.serviceByID(t, "svc_00000000000000b1")
 	definition := directory.ServiceDefinition{
 		MachineID: service.MachineID, Name: service.Name, Title: "Autre titre", Nature: service.Nature, Origin: service.Origin,
-		ComposeProject: service.ComposeProject, PublicURL: service.PublicURL, EnvironmentID: service.EnvironmentID,
+		ComposeProject: service.ComposeProject, EnvironmentID: service.EnvironmentID,
 	}
 	for _, unit := range service.Units {
 		definition.Units = append(definition.Units, directory.UnitDefinition{
@@ -823,4 +823,36 @@ probes:
 	b.requireRefused(t, data, true, manifest.KeyKeyFromPruned)
 	// Sans --prune, c'est le conflit que la base refuserait à l'écriture.
 	b.requireRefused(t, data, false, "directory.compose_service_taken")
+}
+
+// D5 : public_url n'est plus écrite. Un fichier dont la public_url d'un service
+// change est lu et n'est pas appliqué : le plan n'a ni champ ni signal, la
+// relance dit « inchangé », la base garde sa valeur, l'export la rend telle
+// quelle (ARB-33).
+func TestApply_APublicURLInTheFileIsReadAndNotApplied(t *testing.T) {
+	b, data := seeded(t)
+	const kept = "https://wiki.example.org"
+	changed := replaceOnce(t, data, "public_url: "+kept+"\n", "public_url: https://wiki.example.net\n")
+
+	plan := b.plan(t, changed, false)
+	if len(plan.Problems) > 0 || len(plan.Changes) != 0 || len(plan.Warnings) != 0 {
+		t.Fatalf("le plan annonce la public_url : changements %v, signaux %v, refus %+v", changeLabels(plan), warningLines(plan), plan.Problems)
+	}
+	if plan.Unchanged == 0 {
+		t.Fatalf("le service n'est pas compté inchangé : %+v", plan)
+	}
+	// Rien à appliquer : l'application refuse, et rien ne s'écrit.
+	_, _, err := b.manifest.Apply(context.Background(), manifest.Request{File: []byte(changed), FileName: "kagu.yaml", PlanHash: plan.Hash}, testActor)
+	if !errors.Is(err, manifest.ErrNothingToApply) || len(b.writes.written()) != 0 {
+		t.Fatalf("l'application écrit quelque chose : %v %v", err, b.writes.written())
+	}
+	if again := b.plan(t, changed, false); len(again.Changes) != 0 || again.Unchanged != plan.Unchanged {
+		t.Fatalf("la relance ne converge pas : %v", changeLabels(again))
+	}
+	if got := b.serviceByID(t, "svc_00000000000000b1").PublicURL; got != kept {
+		t.Errorf("la base a changé de public_url : %q", got)
+	}
+	if exported := string(b.export(t)); !strings.Contains(exported, "public_url: "+kept+"\n") || strings.Contains(exported, "wiki.example.net") {
+		t.Errorf("l'export ne rend pas la valeur gardée :\n%s", exported)
+	}
 }

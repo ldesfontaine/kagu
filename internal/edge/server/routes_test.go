@@ -88,6 +88,8 @@ type testServer struct {
 	bus       *live.Bus
 	publicBus *live.Bus
 	db        *store.DB
+	// judge est le moteur de verdict du banc des adresses ; nil tant qu'aucune n'est posée.
+	judge *stubJudge
 }
 
 // Le serveur de test tourne sur le vrai composant machine et une vraie base

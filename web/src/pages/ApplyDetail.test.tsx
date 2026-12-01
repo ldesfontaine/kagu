@@ -22,7 +22,6 @@ vi.mock("../api/manifest", async (importOriginal) => ({
 // gardés avec son plan (R-C1-11).
 const signals: NonNullable<Apply["warnings"]> = [
   { key: "manifest.warn_new_registry", kind: "service", name: "app-1/shop", value: "registry.example.net/shop/app" },
-  { key: "manifest.warn_address", kind: "service", name: "app-1/shop", value: "kagu.exemple.fr" },
   { key: "manifest.warn_probe_private", kind: "probe", name: "docker-api", value: "127.0.0.1:2375" },
   { key: "manifest.warn_socle", kind: "service", name: "socle/production/sso", value: "socle" },
 ];
@@ -68,7 +67,6 @@ test("R-C1-11 : les signaux du passage sont en rouge, en tête, avant le diff", 
   expect(red).toBeLessThan(markup.indexOf("manifest.facts"));
   const lines = [
     "manifest.warn_new_registry(manifest.kind_service app-1/shop|registry.example.net/shop/app)",
-    "manifest.warn_address(manifest.kind_service app-1/shop|kagu.exemple.fr)",
     "manifest.warn_probe_private(manifest.kind_probe docker-api|127.0.0.1:2375)",
     "manifest.warn_socle(manifest.kind_service socle/production/sso|socle)",
   ];

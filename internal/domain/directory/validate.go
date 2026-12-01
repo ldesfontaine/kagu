@@ -1,7 +1,6 @@
 package directory
 
 import (
-	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -25,7 +24,6 @@ func (d ServiceDefinition) Complete() ServiceDefinition {
 	d.Title = strings.TrimSpace(d.Title)
 	d.Category = Category(strings.TrimSpace(string(d.Category)))
 	d.ComposeProject = strings.TrimSpace(d.ComposeProject)
-	d.PublicURL = strings.TrimSpace(d.PublicURL)
 	d.Provides = withoutDuplicates(d.Provides)
 	d.EnvironmentID = strings.TrimSpace(d.EnvironmentID)
 	units := make([]UnitDefinition, 0, len(d.Units))
@@ -95,9 +93,6 @@ func (d ServiceDefinition) Validate() error {
 	if err := d.validateComposeProject(); err != nil {
 		return err
 	}
-	if err := validatePublicURL(d.PublicURL); err != nil {
-		return err
-	}
 	if err := d.validateProvides(); err != nil {
 		return err
 	}
@@ -115,20 +110,6 @@ func (d ServiceDefinition) validateComposeProject() error {
 	}
 	if !shape.FolderName(d.ComposeProject) {
 		return ErrComposeProjectInvalid
-	}
-	return nil
-}
-
-func validatePublicURL(address string) error {
-	if address == "" {
-		return nil
-	}
-	if len(address) > MaxPublicURLLength {
-		return ErrPublicURLInvalid
-	}
-	parsed, err := url.Parse(address)
-	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return ErrPublicURLInvalid
 	}
 	return nil
 }

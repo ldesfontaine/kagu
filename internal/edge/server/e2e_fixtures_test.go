@@ -359,13 +359,19 @@ func e2eEnvironmentID(t *testing.T) string {
 // e2eContainerService déclare un conteneur seul, rangé dans l'environnement.
 func e2eContainerService(t *testing.T, ts *testServer, machineID, name, image, publicURL, environmentID string) {
 	t.Helper()
-	_, err := ts.directory.CreateService(context.Background(), directory.ServiceDefinition{
-		MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer, PublicURL: publicURL,
+	created, err := ts.directory.CreateService(context.Background(), directory.ServiceDefinition{
+		MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer,
 		Units:         []directory.UnitDefinition{{Name: name, Image: image, Version: "5.96", ContainerName: name + "-" + environmentID[len(environmentID)-4:]}},
 		EnvironmentID: environmentID,
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if publicURL != "" {
+		// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
+		storetest.SetLegacyPublicURL(t, ts.state, created.ID, publicURL)
+		// Son adresse, déjà vérifiée : l'onglet Adresses de la fiche a son verdict.
+		ts.seedAddress(t, created.ID, strings.TrimPrefix(publicURL, "https://"), goodStub)
 	}
 }
 
@@ -437,12 +443,16 @@ func seedE2EProxmox(t *testing.T, ts *testServer) {
 func seedE2ELinks(t *testing.T, ts *testServer) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
+	cloudDB, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
 		MachineID: remoteID, Name: "cloud-db", Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: "nextcloud",
 		Units: []directory.UnitDefinition{{Name: "nextcloud-db", Image: "postgres", Version: "16.4"}},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	// L'accueil mène d'abord à cette fiche (stopped_by_error) : le parcours ne
+	// prend que la première fiche de chaque forme, qui doit avoir son onglet Adresses.
+	ts.seedAddress(t, cloudDB.ID, "cloud-db.example.test", goodStub)
 	cloud := e2eServiceNamed(t, ts, remoteID, "nextcloud")
 	proxy := e2eServiceNamed(t, ts, machine.LocalID, "caddy")
 	if _, err := ts.directory.DeclareLink(ctx, directory.LinkDefinition{FromServiceID: proxy.ID, ToServiceID: cloud.ID, ToUnitID: cloud.Units[0].ID, Port: 8080}); err != nil {
@@ -452,13 +462,22 @@ func seedE2ELinks(t *testing.T, ts *testServer) {
 	// capacité proxy, les joint par deux routes déduites (le parcours confirme
 	// l'une, écarte l'autre).
 	for _, name := range []string{"blog", "wiki"} {
-		if _, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
+		created, err := ts.directory.CreateService(ctx, directory.ServiceDefinition{
 			MachineID: remoteID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginContainer,
-			PublicURL: "https://" + name + ".example.test",
-			Units:     []directory.UnitDefinition{{Name: name, ContainerName: name, Image: "ghost"}},
-		}); err != nil {
+			Units: []directory.UnitDefinition{{Name: name, ContainerName: name, Image: "ghost"}},
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
+		// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
+		storetest.SetLegacyPublicURL(t, ts.state, created.ID, "https://"+name+".example.test")
+		// blog a l'adresse de sa public_url ; wiki en a une autre, et garde donc
+		// sa public_url sans adresse : le cas address_unmigrated, avec un onglet.
+		host := name + ".example.test"
+		if name == "wiki" {
+			host = "wiki.example.org"
+		}
+		ts.seedAddress(t, created.ID, host, goodStub)
 	}
 	old := link.New(ts.db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	old.SetClock(func() time.Time { return testNow.Add(-10 * 24 * time.Hour) })

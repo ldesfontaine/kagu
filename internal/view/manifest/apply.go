@@ -117,7 +117,7 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	return Current{
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
-		Deployed: deployed, Choices: choiceOf, InterfaceURL: m.interfaceURL,
+		Deployed: deployed, Choices: choiceOf,
 	}, nil
 }
 

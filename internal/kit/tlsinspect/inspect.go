@@ -77,8 +77,10 @@ type Report struct {
 
 // Inspect joint l'adresse et relève son certificat. Joignable ou non, ce
 // n'est pas une erreur : c'est la réponse. Seule une adresse mal formée est
-// refusée (ErrURLInvalid).
-func Inspect(ctx context.Context, rawURL string) (Report, error) {
+// refusée (ErrURLInvalid). allowPrivate dit si l'adresse peut être sur le
+// réseau local : l'agent et la saisie de l'opérateur l'ouvrent, le verdict
+// d'une adresse jamais (R-D5-11).
+func Inspect(ctx context.Context, rawURL string, allowPrivate bool) (Report, error) {
 	host, port, err := splitAddress(rawURL)
 	if err != nil {
 		return Report{}, err
@@ -86,7 +88,7 @@ func Inspect(ctx context.Context, rawURL string) (Report, error) {
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 
-	connection, err := egress.DialWith(ctx, "tcp", net.JoinHostPort(host, port), inspectTimeout, true)
+	connection, err := egress.DialWith(ctx, "tcp", net.JoinHostPort(host, port), inspectTimeout, allowPrivate)
 	if err != nil {
 		return Report{Outcome: Unreachable, Cause: causeOf(err)}, nil
 	}

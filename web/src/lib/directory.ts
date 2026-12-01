@@ -37,7 +37,6 @@ export interface ServiceFormValues {
   category: Category | "";
   origin: Origin;
   composeProject: string;
-  publicURL: string;
   provides: Capability[];
   units: UnitFormValues[];
   // Vide : rangé nulle part.
@@ -60,7 +59,6 @@ export function emptyServiceForm(): ServiceFormValues {
     category: "",
     origin: "compose",
     composeProject: "",
-    publicURL: "",
     provides: [],
     units: [emptyUnitForm()],
     environmentID: "",
@@ -92,7 +90,6 @@ export function serviceFormOf(service: DeclaredService): ServiceFormValues {
     category: service.category,
     origin: service.origin,
     composeProject: service.compose_project,
-    publicURL: service.public_url,
     provides: [...service.provides],
     units: service.units.map(unitFormOf),
     environmentID: service.environment_id,
@@ -111,7 +108,6 @@ export function serviceFormOfDefinition(definition: ProposalResponse["definition
     category: definition.category,
     origin: definition.origin,
     composeProject: definition.compose_project,
-    publicURL: definition.public_url,
     provides: [...definition.provides],
     units: definition.units.map((unit) => ({
       id: unit.id,
@@ -176,7 +172,7 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
     category: values.category,
     origin: values.origin,
     compose_project: isCompose ? values.composeProject : "",
-    public_url: values.publicURL,
+    public_url: "",
     provides: values.nature === "infra" ? values.provides : [],
     units: values.units.map((unit) => ({
       id: unit.id,

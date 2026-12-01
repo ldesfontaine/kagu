@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
+
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
@@ -40,6 +42,8 @@ func (ts *testServer) seedDirectory(t *testing.T) (serviceID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
+	storetest.SetLegacyPublicURL(t, ts.state, created.ID, "https://cloud.exemple.fr")
 	proxy := directory.ServiceDefinition{
 		MachineID: machine.LocalID, Name: "caddy", Nature: directory.NatureInfra, Origin: directory.OriginBinary,
 		Provides: []directory.Capability{directory.CapabilityTLS, directory.CapabilityProxy},
