@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
 // listNetworks répond la carte du réseau de la vue d'ensemble : l'arbre que
@@ -37,9 +38,13 @@ func (s *Server) networkMapInput(ctx context.Context) (netmap.Input, error) {
 		return netmap.Input{}, err
 	}
 	input := netmap.Input{}
+	now := s.now()
 	for _, status := range statuses {
 		converted := s.machineJSONOf(status, facts)
-		placed := netmap.Machine{ID: status.ID, Name: status.Name, Kind: converted.Kind, Online: status.Online, Presence: status.PresenceState(), Address: status.Address}
+		placed := netmap.Machine{
+			ID: status.ID, Name: status.Name, Kind: converted.Kind, Online: status.Online, Observed: machine.Observed(status, now),
+			Presence: status.PresenceState(), Address: status.Address,
+		}
 		if converted.Host != nil {
 			placed.HostID = converted.Host.MachineID
 		}
@@ -108,6 +113,10 @@ func (s *Server) networkInstances(ctx context.Context, declared []directory.Serv
 	if err != nil {
 		return nil, err
 	}
+	owners := map[string]directory.Service{}
+	for _, owner := range declared {
+		owners[owner.ID] = chipServiceOf(owner)
+	}
 	type slot struct{ machineID, key string }
 	byKey := map[slot]*netmap.Instance{}
 	instances := []netmap.Instance{}
@@ -126,9 +135,10 @@ func (s *Server) networkInstances(ctx context.Context, declared []directory.Serv
 			found = &instances[len(instances)-1]
 			byKey[key] = found
 		}
-		found.Replicas = append(found.Replicas, netmap.Replica{State: string(item.State), Unhealthy: item.Health == container.HealthUnhealthy})
+		found.Containers = append(found.Containers, item)
 		if found.ServiceID == "" {
 			found.ServiceID = item.DeclaredServiceID
+			found.Service = owners[item.DeclaredServiceID]
 		}
 		for _, port := range item.Ports {
 			if port.IsPublic() && !slices.Contains(found.PublicPorts, port.HostPort) {
@@ -196,6 +206,13 @@ func (s *Server) networkLinks(ctx context.Context, declared []directory.Service)
 		}
 	}
 	return links, nil
+}
+
+// chipServiceOf : ce qui juge l'état d'une puce, sans les unités. Une puce
+// est une unité ; ses conteneurs seuls font son état, les autres unités du
+// service ont leur puce.
+func chipServiceOf(owner directory.Service) directory.Service {
+	return directory.Service{ID: owner.ID, Mode: owner.Mode, Life: owner.Life}
 }
 
 // declaredInstance : l'unité que l'annuaire déclare, avec ce que la machine en
@@ -267,7 +284,9 @@ type mapLaneJSON struct {
 
 // Une machine. managed : un agent la lit ; faux pour un invité que seul son
 // hôte connaît. host_id : la carte de son hôte ; guest_count : ses invités ;
-// folded : l'hôte se présente replié.
+// folded : l'hôte se présente replié. worst : le pire état de ses puces et
+// de celles de ses invités qui demande un geste (failed, degraded), vide
+// sinon ; services : les puces, celles qui demandent un geste d'abord.
 type mapBoxJSON struct {
 	ID        string `json:"id"`
 	MachineID string `json:"machine_id"`
@@ -287,10 +306,11 @@ type mapBoxJSON struct {
 	HostID      string           `json:"host_id"`
 	GuestCount  int              `json:"guest_count"`
 	Folded      bool             `json:"folded"`
+	Worst       string           `json:"worst"`
 }
 
 // Une puce : un service dans sa machine. state : running, degraded, stopped,
-// failed ou unknown. container_id et service_id disent où elle mène.
+// failed, missing ou unknown, la traduction de directory.ServiceState. container_id et service_id disent où elle mène.
 type mapServiceJSON struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
@@ -391,6 +411,6 @@ func mapBoxToJSON(box netmap.Box) mapBoxJSON {
 				ContainerID: service.ContainerID, ServiceID: service.ServiceID,
 			}
 		}),
-		HostID: box.HostID, GuestCount: box.GuestCount, Folded: box.Folded,
+		HostID: box.HostID, GuestCount: box.GuestCount, Folded: box.Folded, Worst: box.Worst,
 	}
 }

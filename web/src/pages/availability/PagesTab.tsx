@@ -1,14 +1,14 @@
 import { Link } from "react-router";
 
 import { useProjects, type Project } from "../../api/directory";
-import { useStatusComponents, type StatusComponent } from "../../api/status";
+import { useStatusComponents, type StatusComponent, type StatusState } from "../../api/status";
 import { Card, EmptyCard } from "../../components/Card";
 import { Failure } from "../../components/Failure";
 import { Icon } from "../../components/Icon";
 import { Subject, Table } from "../../components/Table";
 import { useT } from "../../i18n/context";
 import { projectLabel, publicAddressOf } from "../../lib/projects";
-import { publicPagePath, worstState } from "../../lib/status";
+import { publicPagePath } from "../../lib/status";
 import { StatusStatePill } from "./StatusStatePill";
 
 // Les pages publiques : un projet publié, une page, à son adresse. Un clic
@@ -37,7 +37,12 @@ export function PagesTab() {
             </thead>
             <tbody>
               {published.map((project) => (
-                <PageRow key={project.id} project={project} components={(components.data?.components ?? []).filter((component) => component.project_id === project.id)} />
+                <PageRow
+                  key={project.id}
+                  project={project}
+                  components={(components.data?.components ?? []).filter((component) => component.project_id === project.id)}
+                  state={components.data?.pages[project.id] ?? ""}
+                />
               ))}
             </tbody>
           </Table>
@@ -47,7 +52,7 @@ export function PagesTab() {
   );
 }
 
-function PageRow({ project, components }: { project: Project; components: StatusComponent[] }) {
+function PageRow({ project, components, state }: { project: Project; components: StatusComponent[]; state: StatusState }) {
   const t = useT();
   const publication = project.publication;
   if (publication === null) {
@@ -67,7 +72,7 @@ function PageRow({ project, components }: { project: Project; components: Status
       </td>
       <td className="num td-num wide-only">{components.length}</td>
       <td className="td-end">
-        <StatusStatePill state={worstState(components.map((component) => component.effective))} />
+        <StatusStatePill state={state} />
       </td>
     </tr>
   );

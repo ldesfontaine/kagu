@@ -60,6 +60,9 @@ export interface StatusComponent {
 export interface StatusComponentsResponse {
   public_url: string;
   global: StatusState;
+  // L'état de la page de chaque projet qui a un composant : le pire des
+  // siens, calculé par le serveur.
+  pages: Record<string, StatusState>;
   components: StatusComponent[];
 }
 

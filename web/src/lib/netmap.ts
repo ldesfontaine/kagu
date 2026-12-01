@@ -20,11 +20,6 @@ export function guestsOf(map: NetworkMap, hostID: string): MapBox[] {
   return allBoxes(map).filter((box) => box.host_id === hostID);
 }
 
-// Un service qui demande un geste : en défaut, ou à moitié là.
-function isTrouble(state: ServiceState): boolean {
-  return state === "failed" || state === "degraded";
-}
-
 // La machine et ses invités : de quoi résumer un hôte.
 function machinesIn(map: NetworkMap, box: MapBox): MapBox[] {
   return [box, ...guestsOf(map, box.id)];
@@ -32,16 +27,6 @@ function machinesIn(map: NetworkMap, box: MapBox): MapBox[] {
 
 export function serviceCount(map: NetworkMap, box: MapBox): number {
   return machinesIn(map, box).reduce((sum, machine) => sum + machine.services.length, 0);
-}
-
-// Le pire état d'une machine et de ses invités : « en échec » avant « dégradé » ;
-// null quand rien ne demande un geste.
-export function worstState(map: NetworkMap, box: MapBox): "failed" | "degraded" | null {
-  const states = machinesIn(map, box).flatMap((machine) => machine.services.map((service) => service.state));
-  if (states.includes("failed")) {
-    return "failed";
-  }
-  return states.includes("degraded") ? "degraded" : null;
 }
 
 // Les hôtes repliés : ceux que le serveur présente repliés, sauf ce que
@@ -128,11 +113,10 @@ export function portsText(ports: readonly number[]): string {
   return ports.join(", ");
 }
 
-// Les puces montrées d'une machine : les premières, les services en défaut
-// d'abord ; le reste se compte.
+// Les puces montrées d'une machine : les premières, dans l'ordre du serveur
+// (les services en défaut d'abord) ; le reste se compte.
 export function shownServices(box: MapBox, limit = chipsShown): { shown: MapService[]; hidden: number } {
-  const ordered = [...box.services].sort((a, b) => Number(isTrouble(b.state)) - Number(isTrouble(a.state)));
-  return { shown: ordered.slice(0, limit), hidden: Math.max(0, ordered.length - limit) };
+  return { shown: box.services.slice(0, limit), hidden: Math.max(0, box.services.length - limit) };
 }
 
 // L'adresse où mène une puce : le service déclaré, sinon le conteneur ; la

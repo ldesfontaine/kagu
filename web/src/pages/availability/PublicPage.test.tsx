@@ -32,7 +32,7 @@ let components: StatusComponent[] = [];
 vi.mock("../../api/directory", () => ({ useProject: () => ({ data: project, error: null, reload: () => undefined }) }));
 vi.mock("../../api/status", () => ({
   returnToAutomatic: () => Promise.resolve(),
-  useStatusComponents: () => ({ data: { public_url: "", global: "", components }, error: null, reload: () => undefined }),
+  useStatusComponents: () => ({ data: { public_url: "", global: "", pages: {}, components }, error: null, reload: () => undefined }),
 }));
 
 beforeEach(() => {

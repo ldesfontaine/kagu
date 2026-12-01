@@ -1,6 +1,10 @@
 package netmap
 
-import "github.com/ldesfontaine/kagu/internal/fact/machine"
+import (
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+)
 
 // Les genres de machine : ceux de internal/fact/machine, redits ici pour que le
 // paquet ne dépende que de faits.
@@ -20,7 +24,8 @@ const (
 	SourceSubnet   = "subnet"
 )
 
-// L'état d'un service : ce que sa pastille dit.
+// L'état d'un service : ce que sa pastille dit, la traduction de
+// directory.ServiceState (et de l'état actif d'une unité systemd).
 const (
 	StateRunning  = "running"
 	StateDegraded = "degraded"
@@ -51,6 +56,9 @@ type Machine struct {
 	Name   string
 	Kind   string
 	Online bool
+	// Observed : la machine signale encore (machine.Observed), la règle que
+	// lisent les états de ses services.
+	Observed bool
 	// L'état de présence que le composant machine a jugé : la carte le
 	// transmet, elle ne le recalcule pas.
 	Presence machine.PresenceState
@@ -97,12 +105,6 @@ type Firewall struct {
 	Interfaces []Interface
 }
 
-// Replica est un conteneur d'une instance.
-type Replica struct {
-	State     string
-	Unhealthy bool
-}
-
 // Instance est ce qui tourne sur une machine : un service Compose (ses
 // répliques ensemble), un conteneur seul ou une unité systemd déclarée.
 type Instance struct {
@@ -110,7 +112,10 @@ type Instance struct {
 	Key       string
 	Kind      string
 	// Les conteneurs de l'instance ; vide pour une unité systemd.
-	Replicas []Replica
+	Containers []container.Container
+	// Le service déclaré qui porte l'instance, réduit à ce qui juge son état
+	// (mode et life) ; vide pour un conteneur que l'annuaire ne connaît pas.
+	Service directory.Service
 	// Pour une unité systemd : son état actif ; vide s'il n'est pas relevé.
 	Active      string
 	ContainerID string
@@ -223,9 +228,13 @@ type Box struct {
 	GuestCount int
 	// Folded : l'hôte se présente replié, ses invités cachés.
 	Folded bool
+	// Worst : le pire état de ses puces et de celles de ses invités qui
+	// demande un geste (failed, degraded) ; vide sinon.
+	Worst string
 }
 
-// Service est une puce : un service dans sa machine, avec son état.
+// Service est une puce : un service dans sa machine, avec son état. Une
+// machine range les siennes : celles qui demandent un geste d'abord.
 type Service struct {
 	ID          string
 	Label       string

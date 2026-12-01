@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { MapBox, MapEntry, MapZone, NetworkMap } from "../../api/network";
 import { useT } from "../../i18n/context";
 import { machineTone } from "../../lib/machines";
-import { badgeText, boxTarget, guestZones, isHost, isLit, serviceCount, shownServices, stateTone, worstState } from "../../lib/netmap";
+import { badgeText, boxTarget, guestZones, isHost, isLit, serviceCount, shownServices, stateTone } from "../../lib/netmap";
 import { Icon } from "../Icon";
 import { Pill } from "../Pill";
 import { ServiceChip } from "./ServiceChip";
@@ -107,12 +107,12 @@ function HostLine({ box, context }: { box: MapBox; context: BoxContext }) {
 function FoldedSummary({ box, context }: { box: MapBox; context: BoxContext }) {
   const t = useT();
   const services = serviceCount(context.map, box);
-  const worst = worstState(context.map, box);
+  const worst = box.worst;
   return (
     <div className="netmap-folded">
       <span className="netmap-summary secondary">
         {t(services === 1 ? "network.map_services_one" : "network.map_services", services)}
-        {worst !== null && (
+        {worst !== "" && (
           <Pill tone={stateTone(worst)} small>
             {t(`network.map_state_${worst}`)}
           </Pill>

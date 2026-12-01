@@ -97,7 +97,7 @@ func (s *Service) recordUpdate(ctx context.Context, run action.Run, unit directo
 // sans succès : la machine porte l'ancien compose, l'annuaire reprend la
 // version d'avant. Faux pour un run qui n'est pas une montée en attente.
 func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.UpdateEnd, bool, error) {
-	state, restores, isFinal := stateOf(run)
+	state, restores, isFinal := updateStateOf(run)
 	if !isFinal {
 		return action.UpdateEnd{}, false, nil
 	}
@@ -144,10 +144,10 @@ func (s *Service) SettleLateUpdate(ctx context.Context, runID, reason string) (a
 	return end, true, nil
 }
 
-// stateOf traduit un run docker.update fini en état de montée ; restores dit
+// updateStateOf traduit un run docker.update fini en état de montée ; restores dit
 // si la version d'avant revient dans l'annuaire. Faux pour un run qui n'a pas
 // fini, ou qui n'est pas docker.update.
-func stateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
+func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
 	if run.Kind != agentwire.KindDockerUpdate {
 		return "", false, false
 	}

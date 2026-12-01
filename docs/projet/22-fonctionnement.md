@@ -5283,16 +5283,26 @@ chemin inconnu.
 | Sonde | nouvelle, en pause, suspendue | ne compte pas |
 | Tâche | en retard, en échec | dégradé |
 | Tâche | nouvelle, en pause | ne compte pas |
-| Service déclaré | une de ses unités conteneur est arrêtée, défaillante, morte, en pause, disparue, ou sans conteneur vivant | panne |
-| Service déclaré | une de ses unités redémarre ou démarre | dégradé |
-| Service déclaré | tous ses conteneurs sont créés sans avoir tourné, ou il n'a que des binaires | ne compte pas |
+| Service déclaré | en marche (« Comment l'état d'un service se calcule ») | opérationnel |
+| Service déclaré | revenu à la version d'avant, attend une décision | dégradé |
+| Service déclaré | en échec, arrêté, retiré, jamais déployé ; ou sa machine ne signale plus | panne |
+| Service déclaré | rien ne dit son état : ses conteneurs n'ont jamais tourné, ou il n'a que des binaires | ne compte pas |
 | Machine | hors ligne | panne |
 
-**La règle d'état d'un service déclaré** : le pire de ses unités conteneur ;
-une unité prend le pire de ses conteneurs vivants rattachés, et une unité
-sans conteneur vivant est en panne, comme un conteneur disparu : le visiteur
-ne voit pas la différence, et l'état ne dépend plus d'un identifiant Docker.
-Un binaire ne compte pas, aucun agent ne le regarde encore.
+**L'état d'un service déclaré** est celui de `directory.ServiceState`
+(« Comment l'état d'un service se calcule »), traduit dans les mots du
+visiteur par `publicStateOf` (`internal/view/status/derive.go`) : la page ne
+le recalcule pas. Une machine qui ne signale plus (`machine.Observed`) met
+ses services en panne, et ils comptent : sinon un composant fait de ces
+seuls services disparaîtrait de la page pendant la panne.
+
+**Ce que T06-05 a changé sur la page publique** (avant : un calcul propre à
+la page) : un conteneur qui **redémarre** passe de « dégradé » à « panne » ;
+un conteneur dont la santé **démarre** encore passe de « dégradé » à
+« opérationnel » ; un service **géré ou libre** suit sa vie (`life`) et non
+plus ses conteneurs : un conteneur tombé après un déploiement réussi le
+laisse « opérationnel » (écart signalé à Lucas). Un conteneur `unhealthy`,
+une machine muette et un service sans conteneur restent « panne ».
 
 Quatre états et pas cinq : un composant est une chose pour le visiteur,
 s'il est en panne il est en panne. Une maintenance passe devant un dégradé,
@@ -5693,41 +5703,94 @@ sur une ligne, ce qui reste à lire et la plus urgente (non lue d'abord, puis la
 plus grave, puis la plus récente). Le sujet `alerts` du direct relit tout.
 200 alertes par liste, 32 canaux au plus.
 
+## Comment l'état d'un service se calcule
+
+Un seul calcul (B-7, R-MODE-7) : `directory.ServiceState(service, conteneurs,
+machine observée)` (`internal/domain/directory/state.go`). La carte, la page
+de statut, l'API de l'annuaire et la liste « à traiter » l'appellent et le
+traduisent dans leurs mots ; le navigateur ne recalcule rien. Les états sont
+les sept mots de `life` (06 §2) ; `directory.State` en est un alias.
+
+| Cas | État rendu |
+| --- | --- |
+| La machine ne signale plus (`machine.Observed` faux) | aucun : le booléen rendu est faux |
+| Service géré ou libre | sa `life`, telle que le dernier run l'a posée |
+| Service lancé à la main, ou mode inconnu | ses conteneurs, unité par unité ; le pire des unités (`directory.Worst`) |
+| Un conteneur qui va mal (`container.NeedsAttention` : sorti en erreur, tué, mort, qui redémarre, santé `unhealthy`) | `failed` |
+| Un conteneur qui tourne (santé bonne, en cours ou absente) | `running` |
+| Un conteneur arrêté à la demande, en pause, un état que Docker ne dit pas | `stopped` |
+| Une unité conteneur sans conteneur vivant | `stopped` |
+| Des conteneurs créés sans avoir tourné, ou que des binaires | aucun |
+| Un conteneur que l'annuaire ne connaît pas (puce de la carte) | ses conteneurs, à plat |
+
+**Le pire** (`directory.Worst`) : `failed`, puis `awaiting_decision`,
+`rolled_back`, `stopped`, `removed`, `declared`, `running`.
+
+**Les traductions** :
+
+| Lecteur | Fonction | `running` | `rolled_back`, `awaiting_decision` | `failed` | `stopped`, `removed`, `declared` | aucun |
+| --- | --- | --- | --- | --- | --- | --- |
+| Carte (`netmap`) | `chipWordOf` | `running` | `degraded` | `failed` | `stopped` | `unknown` |
+| Page de statut (`status`) | `publicStateOf` | `operational` | `degraded` | `down` | `down` | machine muette : `down` ; sinon ne compte pas |
+| API de l'annuaire | `observedServices` | le mot tel quel dans `state` | idem | idem | idem | `""` |
+
+**Ce qui reste à la carte** : une unité systemd n'a pas de conteneur, sa puce
+lit son état actif (`systemdState`) ; un service déclaré que la machine ne
+montre pas est `missing` (un écart, pas un état). Une puce est une unité :
+son état vient de ses seuls conteneurs (`chipServiceOf`), avec le mode et la
+vie de son service. La carte rend aussi, par machine, le pire de ses puces et
+de celles de ses invités qui demande un geste (`worst` : `failed`,
+`degraded` ou vide), et range ses puces, celles-là d'abord. La page Disponibilité
+lit l'état de chaque page dans `pages` de `GET /api/status/components`
+(`status.Worst`, le pire d'un composant, reste pour les sondes, tâches et
+maintenances).
+
+**Pas encore** : le verrou par service (« déploiement en cours ») arrive avec
+T06-07 ; `ServiceState` n'a pas encore de paramètre pour lui.
+
 ## Comment la liste « à traiter » se lit
 
 Ce qui a cassé ou attend une personne, en une liste (G1 R-G1-11). **Aucune
 table** : `attention.List` (`internal/view/attention`) lit, à chaque appel, les
-demandes, les machines et les alertes, chacune chez son composant. Rien n'est
-recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
+demandes, les machines, les alertes et l'état des services, chacun chez son
+composant. Rien n'est recopié : l'accueil et, à l'étape 11, les jetons lisent
+la même fonction.
 
 | Genre (`kind`) | Lu dans | Objet (`type`) | Depuis (`since`) | Écran (`screen`) |
 | --- | --- | --- | --- | --- |
 | `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
 | `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
+| `deploy_failed` | `directory.ShownStates` : un service géré ou libre en échec (`life = failed`) | `service` | la dernière écriture du service (`updated_at`) : aucune date de changement d'état n'est gardée | `/services/annuaire/{id}` |
+| `rolled_back` | idem : revenu à la version d'avant | `service` | idem | idem |
+| `awaiting_decision` | idem : une version attend ta décision | `service` | idem | idem |
+| `stopped_by_error` | idem : un service lancé à la main en échec (un conteneur sorti en erreur, mort, qui redémarre ou dont la santé est mauvaise) | `service` | idem | idem |
 
 - **Une ligne par sujet** (QA-32) : `alert_open` exclut les alertes dont le
   sujet a déjà sa ligne sous un autre genre, liste tenue dans `attention`
-  (`alertsWithTheirOwnLine`) : `machine_lost`, que `machine_offline` dit déjà.
-  Chaque genre ajouté la complète.
+  (`alertsWithTheirOwnLine`) : `machine_lost`, que `machine_offline` dit déjà,
+  et `service_rolled_back`, que `rolled_back` dit déjà. Chaque genre ajouté la
+  complète. Un service dont la machine ne signale plus n'a pas de ligne : sa
+  machine a la sienne.
 - **Les genres** se déclarent une fois par `attention.Define`, sur le patron de
   `step.Define` ; libellé `attention.kind_<genre>` dans `fr.toml` et `en.toml`,
   le titre de son groupe (« Alertes ouvertes »).
-  `TestR_G1_11_AKindWithoutLabelIsRefused` refuse un genre sans libellé. Les
-  étapes 6, 7 et 9 ajoutent les leurs (T06-05 et suivants).
+  `TestR_G1_11_AKindWithoutLabelIsRefused` refuse un genre sans libellé.
+  T06-05 a ajouté les quatre genres d'un service ; les étapes 6, 7 et 9
+  ajoutent les leurs.
 - **Les groupes** (décision de Lucas, 29/11/2026) : `List` rend un groupe par
   genre qui a des lignes, jamais un groupe vide ; le serveur regroupe, l'écran
   ne recalcule rien.
 - **L'ordre** : les groupes dans l'ordre de déclaration des genres ; dans un
   groupe, celui du composant (demandes les plus anciennes, machines par nom, alertes
-  les plus graves puis les plus récentes).
+  les plus graves puis les plus récentes, services par nom).
 - **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
   object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
   genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors de `apiTokenRoutes`, un
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
-  `machines`, `alerts` ; une machine dont le flux se ferme publie `machines`
+  `machines`, `alerts`, `directory`, `containers`, `actions` ; une machine dont le flux se ferme publie `machines`
   (`machine.Service.Disconnect`), la ligne paraît sans recharger la page
   (`web/e2e/accueil-a-traiter.spec.ts`).
 - **L'accueil**, seul écran qui la lit : la carte « À traiter » rend les

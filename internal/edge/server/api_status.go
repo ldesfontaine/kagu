@@ -43,13 +43,16 @@ type memberJSON struct {
 }
 
 // Les composants d'un projet (?project=<id>), ou de tous sans le paramètre :
-// l'adresse publique est alors vide, l'état global celui de tous.
+// l'adresse publique est alors vide, l'état global celui de tous. pages :
+// l'état de la page de chaque projet qui a un composant, le pire des siens
+// (status.Worst) ; l'écran le lit sans le recalculer.
 type componentsResponse struct {
 	// L'adresse publique de la page du projet, à montrer et à copier ; vide
 	// s'il n'est pas publié.
-	PublicURL  string          `json:"public_url"`
-	Global     string          `json:"global"`
-	Components []componentJSON `json:"components"`
+	PublicURL  string            `json:"public_url"`
+	Global     string            `json:"global"`
+	Pages      map[string]string `json:"pages"`
+	Components []componentJSON   `json:"components"`
 }
 
 // project_id ne compte qu'à la création : un composant ne change pas de projet.
@@ -194,13 +197,19 @@ func (s *Server) listComponents(w http.ResponseWriter, r *http.Request) {
 	}
 	response.Components = make([]componentJSON, 0, len(components))
 	states := []status.State{}
+	byPage := map[string][]status.State{}
 	for _, component := range components {
 		if component.Effective != status.StateUnknown {
 			states = append(states, component.Effective)
+			byPage[component.ProjectID] = append(byPage[component.ProjectID], component.Effective)
 		}
 		response.Components = append(response.Components, componentToJSON(component))
 	}
 	response.Global = string(status.Worst(states))
+	response.Pages = map[string]string{}
+	for _, component := range components {
+		response.Pages[component.ProjectID] = string(status.Worst(byPage[component.ProjectID]))
+	}
 	s.writeAPI(w, http.StatusOK, response)
 }
 

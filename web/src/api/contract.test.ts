@@ -368,6 +368,7 @@ const mapBox = shape<MapBox>("MapBox", {
   host_id: value,
   guest_count: value,
   folded: value,
+  worst: value,
 });
 
 const networkMap = shape<NetworkMap>("NetworkMap", {
@@ -740,6 +741,7 @@ const declaredServiceFields = {
   units: serviceUnit,
   environment_id: value,
   project_id: value,
+  state: value,
   created_at: value,
   updated_at: value,
 } as const;
@@ -1438,6 +1440,7 @@ const contract: Record<string, Shape<unknown>> = {
   "status_components.golden.json": shape<StatusComponentsResponse>("StatusComponentsResponse", {
     public_url: value,
     global: value,
+    pages: dictionaryOf(value),
     components: statusComponent,
   }),
   "status_incident.golden.json": incident,
