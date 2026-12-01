@@ -13,7 +13,7 @@ import type { ContainerResponse, ContainersResponse } from "./containers";
 import type { Counts } from "./counts";
 import type { Firewall, FirewallCounts, FirewallDetail, FirewallFlowsResponse, FirewallInterfacesResponse, FirewallLeasesResponse, FirewallRulesResponse, FirewallsResponse, FlowEndpoint, FlowRule } from "./firewalls";
 import type { DeletionCount, DeletionPlan } from "./deletion";
-import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceUpdate } from "./directory";
+import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceRelease, ServiceReleasesResponse, ServiceUpdate } from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
 import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
@@ -1083,6 +1083,23 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   }),
 });
 
+const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
+  releases: shape<ServiceRelease>("ServiceRelease", {
+    number: value,
+    state: value,
+    judged_by: value,
+    reason: value,
+    run_id: value,
+    actor_kind: value,
+    actor_name: value,
+    compose_sha256: value,
+    snapshot: dictionaryOf(value),
+    requested_at: value,
+    settled_at: value,
+  }),
+  pending_changes: value,
+});
+
 const backups = shape<Backups>("Backups", {
   keyring: shape<BackupKeyring>("BackupKeyring", { recipient: value, fingerprint: value, created_at: value }),
   destinations: shape<BackupDestination>("BackupDestination", {
@@ -1382,6 +1399,7 @@ const contract: Record<string, Shape<unknown>> = {
   "declared_service.golden.json": declaredService,
   "declared_services.golden.json": declaredServices,
   "deploy_plan.golden.json": deployPlan,
+  "service_releases.golden.json": serviceReleases,
   "deploy_plan_sent.golden.json": deployPlan,
   "deploy_plan_unavailable.golden.json": deployPlan,
   "deploy_upgrade.golden.json": actionRun,

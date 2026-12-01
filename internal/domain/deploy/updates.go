@@ -128,19 +128,23 @@ func (s *Service) SettleLateUpdate(ctx context.Context, runID, reason string) (a
 
 // updateStateOf traduit un run docker.update fini en état de montée ; restores dit
 // si la version d'avant revient dans l'annuaire. Faux pour un run qui n'a pas
-// fini, ou qui n'est pas docker.update.
+// fini, ou qui n'est pas docker.update. Le run se lit par ReleaseStateOf,
+// seule table run -> version ; une montée distingue en plus l'agent revenu.
 func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
 	if run.Kind != agentwire.KindDockerUpdate {
 		return "", false, false
 	}
+	release, settles := ReleaseStateOf(run)
 	switch {
-	case run.State == action.StateSucceeded:
+	case !settles:
+		return "", false, false
+	case release == ReleaseActive:
 		return UpdateConfirmed, false, true
-	case run.State == action.StateRefused:
+	case release == ReleaseRefused:
 		return UpdateRefused, true, true
-	case run.State == action.StateFailed && run.Reason == agentwire.ReasonRolledBackVersion:
+	case run.Reason == agentwire.ReasonRolledBackVersion:
 		return UpdateRolledBack, true, true
-	case run.State == action.StateFailed && run.Reason == agentwire.ReasonRollbackFailed:
+	case run.Reason == agentwire.ReasonRollbackFailed:
 		return UpdateFailed, true, true
 	}
 	return "", false, false

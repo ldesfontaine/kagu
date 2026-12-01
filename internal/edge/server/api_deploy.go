@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
@@ -96,13 +98,89 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 	return out
 }
 
-// Ce que le serveur attend du composant deploy : le plan d'un déploiement et
-// les deux ordres qui l'exécutent.
+// Ce que le serveur attend du composant deploy : le plan d'un déploiement,
+// les ordres qui l'exécutent, et les versions qu'ils ont écrites.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
 	Deploy(ctx context.Context, serviceID string, env *string) (action.Run, error)
 	Redeploy(ctx context.Context, serviceID string, env *string) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
+	Releases(ctx context.Context, serviceID string) ([]deploy.Release, error)
+	Release(ctx context.Context, serviceID string, number int) (deploy.Release, error)
+	ReleasePendingChanges(ctx context.Context, serviceID string, releases []deploy.Release) ([]directory.Field, error)
+}
+
+// Une version d'un service (D2 §5). number est le rang : la seule façon de
+// la viser, jamais affiché (R-D2-12). run_id est null une fois le run purgé.
+type releaseJSON struct {
+	Number        int             `json:"number"`
+	State         string          `json:"state"`
+	JudgedBy      string          `json:"judged_by"`
+	Reason        string          `json:"reason"`
+	RunID         *string         `json:"run_id"`
+	ActorKind     string          `json:"actor_kind"`
+	ActorName     string          `json:"actor_name"`
+	ComposeSHA256 string          `json:"compose_sha256"`
+	Snapshot      json.RawMessage `json:"snapshot"`
+	RequestedAt   time.Time       `json:"requested_at"`
+	SettledAt     *time.Time      `json:"settled_at"`
+}
+
+// Les versions d'un service, la plus récente d'abord, et les champs de la
+// déclaration qui attendent le prochain déploiement (comparés à l'instantané
+// de l'active) : l'écran les compte, il ne compare rien.
+type releasesJSON struct {
+	Releases       []releaseJSON `json:"releases"`
+	PendingChanges []string      `json:"pending_changes"`
+}
+
+func releaseToJSON(release deploy.Release) releaseJSON {
+	out := releaseJSON{
+		Number: release.Number, State: string(release.State), JudgedBy: release.JudgedBy, Reason: release.Reason,
+		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256,
+		Snapshot: release.Snapshot, RequestedAt: release.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(release.SettledAt),
+	}
+	if release.RunID != "" {
+		out.RunID = &release.RunID
+	}
+	return out
+}
+
+// listReleases rend les versions d'un service (lecture, niveau 0).
+func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
+	serviceID := r.PathValue("id")
+	releases, err := s.deploy.Releases(r.Context(), serviceID)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	pending, err := s.deploy.ReleasePendingChanges(r.Context(), serviceID, releases)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	out := releasesJSON{Releases: make([]releaseJSON, 0, len(releases)), PendingChanges: make([]string, 0, len(pending))}
+	for _, release := range releases {
+		out.Releases = append(out.Releases, releaseToJSON(release))
+	}
+	for _, field := range pending {
+		out.PendingChanges = append(out.PendingChanges, field.Name)
+	}
+	s.writeAPI(w, http.StatusOK, out)
+}
+
+// getRelease rend une version par son rang. Un rang qui n'est pas écrit sous
+// sa forme décimale exacte (« 01 », « +1 », « 1.0 ») n'en vise aucune.
+func (s *Server) getRelease(w http.ResponseWriter, r *http.Request) {
+	text := r.PathValue("number")
+	number, err := strconv.Atoi(text)
+	if err != nil || number < 1 || strconv.Itoa(number) != text {
+		s.apiNotFound(w)
+		return
+	}
+	release, err := s.deploy.Release(r.Context(), r.PathValue("id"), number)
+	if s.failed(w, r, err, deploy.ErrReleaseNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, releaseToJSON(release))
 }
 
 // getDeployPlan montre ce que le prochain déploiement ferait, sans rien

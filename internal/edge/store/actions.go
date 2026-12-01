@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,33 +23,7 @@ var _ action.Store = (*DB)(nil)
 // ouvert n'en reçoit pas un second (R-D1-6) : le refus annule aussi le rang.
 func (db *DB) InsertRun(ctx context.Context, run action.Run) (action.Run, error) {
 	err := db.inTx(ctx, "insert run", func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `
-			UPDATE agents SET last_order_seq = last_order_seq + 1
-			WHERE id = ? AND machine_id = ? AND revoked_at IS NULL`, run.AgentID, run.MachineID)
-		if err != nil {
-			return fmt.Errorf("take order seq: %w", err)
-		}
-		if err := notFoundIfNoRow(result, machine.ErrNoAgent); err != nil {
-			return err
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT last_order_seq FROM agents WHERE id = ?`, run.AgentID).Scan(&run.Seq); err != nil {
-			return fmt.Errorf("read order seq: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO action_runs (id, action, params, machine_id, machine_name, agent_id, service_id, state,
-				not_after, seq, requested_by, requested_by_label, requested_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, string(run.Kind), paramsText(run.Params), run.MachineID, run.MachineName, run.AgentID,
-			nullableString(run.ServiceID), string(run.State), run.NotAfter.Unix(), run.Seq, run.RequestedBy, run.RequestedByLabel, run.RequestedAt.Unix())
-		// Seul action_runs_service_busy peut sauter ici : l'id est tiré au
-		// hasard, le rang vient d'être pris sous le verrou d'écriture.
-		if isUniqueViolation(err) {
-			return deploy.ErrServiceBusy
-		}
-		if err != nil {
-			return fmt.Errorf("insert run: %w", err)
-		}
-		return nil
+		return insertActionRun(ctx, tx, &run)
 	})
 	return run, err
 }
@@ -79,6 +54,49 @@ func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) 
 	return held, nil
 }
 
+// InsertServiceRun fait comme InsertRun et écrit la version pending que
+// l'ordre crée dans la même transaction, puis la purge à 50 (R-D2-2,
+// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre.
+func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release action.ReleaseDraft) (action.Run, error) {
+	err := db.inTx(ctx, "insert service run", func(tx *sql.Tx) error {
+		if err := insertActionRun(ctx, tx, &run); err != nil {
+			return err
+		}
+		return insertPendingRelease(ctx, tx, run, release)
+	})
+	return run, err
+}
+
+func insertActionRun(ctx context.Context, tx *sql.Tx, run *action.Run) error {
+	result, err := tx.ExecContext(ctx, `
+		UPDATE agents SET last_order_seq = last_order_seq + 1
+		WHERE id = ? AND machine_id = ? AND revoked_at IS NULL`, run.AgentID, run.MachineID)
+	if err != nil {
+		return fmt.Errorf("take order seq: %w", err)
+	}
+	if err := notFoundIfNoRow(result, machine.ErrNoAgent); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT last_order_seq FROM agents WHERE id = ?`, run.AgentID).Scan(&run.Seq); err != nil {
+		return fmt.Errorf("read order seq: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO action_runs (id, action, params, machine_id, machine_name, agent_id, service_id, state,
+			not_after, seq, requested_by, requested_by_label, requested_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		run.ID, string(run.Kind), paramsText(run.Params), run.MachineID, run.MachineName, run.AgentID,
+		nullableString(run.ServiceID), string(run.State), run.NotAfter.Unix(), run.Seq, run.RequestedBy, run.RequestedByLabel, run.RequestedAt.Unix())
+	// Seul action_runs_service_busy peut sauter ici : l'id est tiré au
+	// hasard, le rang vient d'être pris sous le verrou d'écriture.
+	if isUniqueViolation(err) {
+		return deploy.ErrServiceBusy
+	}
+	if err != nil {
+		return fmt.Errorf("insert run: %w", err)
+	}
+	return nil
+}
+
 // paramsText : des paramètres absents s'écrivent comme un objet vide.
 func paramsText(params []byte) string {
 	if len(params) == 0 {
@@ -87,14 +105,24 @@ func paramsText(params []byte) string {
 	return string(params)
 }
 
-// SetRunState pose un état que le serveur décide.
+// SetRunState pose un état que le serveur décide. Un run qu'il finit (un
+// ordre jamais livré) clôt sa version dans la même transaction.
 func (db *DB) SetRunState(ctx context.Context, id string, state action.State, reason string, finishedAt time.Time) error {
-	result, err := db.sql.ExecContext(ctx, `UPDATE action_runs SET state = ?, refusal_reason = ?, finished_at = ? WHERE id = ?`,
-		string(state), reason, nullableTime(finishedAt), id)
-	if err != nil {
-		return fmt.Errorf("set run state: %w", err)
-	}
-	return notFoundIfNoRow(result, sql.ErrNoRows)
+	return db.inTx(ctx, "set run state", func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE action_runs SET state = ?, refusal_reason = ?, finished_at = ? WHERE id = ?`,
+			string(state), reason, nullableTime(finishedAt), id)
+		if err != nil {
+			return fmt.Errorf("set run state: %w", err)
+		}
+		if err := notFoundIfNoRow(result, sql.ErrNoRows); err != nil {
+			return err
+		}
+		var kind string
+		if err := tx.QueryRowContext(ctx, `SELECT action FROM action_runs WHERE id = ?`, id).Scan(&kind); err != nil {
+			return fmt.Errorf("read run kind: %w", err)
+		}
+		return settleRelease(ctx, tx, action.Run{ID: id, Kind: agentwire.Kind(kind), State: state, Reason: reason}, finishedAt)
+	})
 }
 
 // ApplyRunResult fait avancer un run de cette machine, sa sortie à la suite
@@ -144,7 +172,7 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 		}
 		run.State, run.Reason, run.FinishedAt = result.State, result.Reason, finishedAt
 		changed = true
-		return nil
+		return settleRelease(ctx, tx, run, finishedAt)
 	})
 	return run, changed, err
 }
@@ -171,17 +199,23 @@ func appendRunLogs(ctx context.Context, tx *sql.Tx, runID string, lines []action
 }
 
 // ExpireRuns pose expired sur ce qui attend encore son agent après
-// not_after, et rend les machines touchées.
+// not_after, clôt leurs versions, et rend les machines touchées.
 func (db *DB) ExpireRuns(ctx context.Context, now time.Time) ([]string, error) {
 	var machines []string
 	err := db.inTx(ctx, "expire runs", func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT DISTINCT COALESCE(machine_id, '') FROM action_runs
-			WHERE state IN ('queued', 'sent') AND not_after < ?`, now.Unix())
+			SELECT id, action, COALESCE(machine_id, '') FROM action_runs
+			WHERE state IN ('queued', 'sent') AND not_after < ? ORDER BY machine_id`, now.Unix())
 		if err != nil {
 			return fmt.Errorf("list expiring runs: %w", err)
 		}
-		machines, err = collect(rows, scanString)
+		runs, err := collect(rows, func(row scanner) (action.Run, error) {
+			run := action.Run{State: action.StateExpired}
+			var kind string
+			err := row.Scan(&run.ID, &kind, &run.MachineID)
+			run.Kind = agentwire.Kind(kind)
+			return run, err
+		})
 		if err != nil {
 			return err
 		}
@@ -190,6 +224,14 @@ func (db *DB) ExpireRuns(ctx context.Context, now time.Time) ([]string, error) {
 			WHERE state IN ('queued', 'sent') AND not_after < ?`, now.Unix(), now.Unix())
 		if err != nil {
 			return fmt.Errorf("expire runs: %w", err)
+		}
+		for _, run := range runs {
+			if !slices.Contains(machines, run.MachineID) {
+				machines = append(machines, run.MachineID)
+			}
+			if err := settleRelease(ctx, tx, run, now); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -222,6 +264,11 @@ func (db *DB) TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([
 			WHERE state = 'accepted' AND requested_at < ?`, action.ReasonTimeout, now.Unix(), acceptedBefore.Unix())
 		if err != nil {
 			return fmt.Errorf("time out runs: %w", err)
+		}
+		for _, run := range runs {
+			if err := settleRelease(ctx, tx, run, now); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

@@ -271,11 +271,12 @@ func TestVerbs_AgentUpdateAndRollbackAreEachOthersReverse(t *testing.T) {
 	}
 }
 
-// Ni signer ni importer une version : aucune route de l'API ne le fait, et le
-// registre n'en offre pas.
+// Ni signer ni importer une version du binaire : aucune route de l'API ne le
+// fait, et le registre n'en offre pas. Les versions d'un service (D2,
+// …/services/{id}/releases) sont autre chose : des déploiements qu'on relit.
 func TestVerbs_NoVerbSignsOrImportsARelease(t *testing.T) {
 	for _, route := range newTestServer(t).routes() {
-		lowered := strings.ToLower(route.pattern)
+		lowered := strings.ToLower(strings.Replace(route.pattern, "/api/directory/services/{id}/releases", "", 1))
 		if strings.HasPrefix(route.pattern, "/api/") && (strings.Contains(lowered, "release") || strings.Contains(lowered, "sign")) {
 			t.Errorf("an API route touches releases: %s %s", route.method, route.pattern)
 		}

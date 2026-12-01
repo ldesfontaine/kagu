@@ -76,6 +76,16 @@ func (a Actor) WrittenLabel() string {
 	return cleanLabel(a.Label)
 }
 
+// WrittenName nomme l'acteur pour toujours, là où une seule colonne le
+// recopie (l'auteur d'une version) : le compte ou le nom du jeton plutôt que
+// la session ou l'identifiant, le nom brut quand il n'a pas de libellé.
+func (a Actor) WrittenName() string {
+	if label := a.WrittenLabel(); label != "" {
+		return label
+	}
+	return a.Name
+}
+
 // cleanLabel rend un libellé affichable : sans caractère de contrôle, coupé.
 func cleanLabel(text string) string {
 	text = strings.Map(func(r rune) rune {

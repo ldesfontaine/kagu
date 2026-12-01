@@ -69,13 +69,14 @@ type Service struct {
 	machines     Machines
 	runs         Runs
 	updates      UpdateStore
+	releases     Releases
 	sender       Sender
 	logger       *slog.Logger
 	now          func() time.Time
 }
 
-func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
 }
 
 // DeploymentKinds : les ordres qui écrivent le dossier d'un service.
@@ -293,7 +294,8 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 
 // send juge, puis envoie. upgrade porte une montée de version (son compose,
 // son filet, sa version écrite sous le verrou) ; nil : un (re)déploiement
-// sans filet.
+// sans filet. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
+// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run.
 // Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
 // l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
 // qui n'a pas encore de dossier.
@@ -334,11 +336,16 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
-	compose := plan.Compose
+	compose, sent := plan.Compose, plan.Service
 	var safety *agentwire.ServiceRollback
 	if upgrade != nil {
 		net := agentwire.DefaultServiceRollback()
 		compose, safety = string(upgrade.compose), &net
+		sent = withVersion(plan.Service, upgrade.unitID, upgrade.version)
+	}
+	release, err := releaseDraft(sent, compose)
+	if err != nil {
+		return action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
@@ -348,7 +355,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
 	}
 	order := action.ServiceOrder{
-		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params,
+		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params, Release: release,
 	}
 	if redeploy {
 		order.Kind = agentwire.KindDockerUpdate

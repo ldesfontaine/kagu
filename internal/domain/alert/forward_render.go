@@ -60,10 +60,7 @@ func RenderAudit(catalog lang.Catalog, format Format, event audit.Event, now tim
 	instant := event.At.UTC().Format(time.RFC3339)
 	cause := catalog.Format("audit.notify_by_kind", actor, instant)
 	// Le nom du jeton parle mieux que son identifiant.
-	who := event.Actor.Name
-	if event.Actor.Label != "" {
-		who = event.Actor.Label
-	}
+	who := event.Actor.WrittenName()
 	if who != "" {
 		cause = catalog.Format("audit.notify_by", actor, escape(who), instant)
 	}

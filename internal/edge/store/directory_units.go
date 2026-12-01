@@ -162,10 +162,10 @@ func updateUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position i
 	return nil
 }
 
-func (db *DB) listUnits(ctx context.Context, scope partsScope) ([]directory.Unit, error) {
+func listUnits(ctx context.Context, q querier, scope partsScope) ([]directory.Unit, error) {
 	where, args := scope.where(`service_id`)
 	query := `SELECT ` + unitColumns + ` FROM service_units` + where + ` ORDER BY service_id, position, id` // #nosec G202 -- des conditions fixes, les valeurs sont liées.
-	rows, err := db.sql.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list units: %w", err)
 	}

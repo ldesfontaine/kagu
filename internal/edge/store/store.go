@@ -227,6 +227,7 @@ var migrationSteps = map[int]func(ctx context.Context, tx *sql.Tx) error{
 	50:                 rejudgeReportedFields,
 	61:                 placeFormerMemberships,
 	62:                 manageDeployedServices,
+	69:                 openActiveReleases,
 	addressesMigration: addressesFromPublicURLs,
 }
 

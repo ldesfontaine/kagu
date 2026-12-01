@@ -6,6 +6,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -159,6 +160,8 @@ func closedKeyLists() []composedKeys {
 		{prefix: "link.proof_", values: []string{string(link.ProofDeclared), string(link.ProofDeduced), string(link.ProofObserved)}},
 		{prefix: "link.signal_", values: []string{string(link.SignalDependsOn), string(link.SignalContainerLink), string(link.SignalOperator), string(link.SignalPublicURL), string(link.SignalEnvironment), string(link.SignalHostConnection)}},
 		{prefix: "link.source_", values: []string{string(link.KindAccount), string(link.KindAddress)}},
+		// L'état d'une version d'un service (R-D2-9).
+		{prefix: "directory.release_state_", values: names(deploy.ReleaseStates())},
 		{prefix: "gap.state_", values: names(directory.GapStates())},
 		{prefix: "gap.reason_", values: names(directory.GapReasons())},
 		{prefix: "gap.level_", values: names(container.MatchLevels())},
