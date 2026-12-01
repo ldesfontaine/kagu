@@ -98,7 +98,7 @@ export interface DeclaredService {
 }
 
 // Les états d'un service (06 §2), les mêmes pour tous les services.
-export type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "";
+type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "";
 
 // La page publique d'un projet, à /statut/<slug>. La langue est résolue par
 // le serveur : vide en base, c'est celle de l'interface.

@@ -64,8 +64,8 @@ type stateCase struct {
 
 // oneTable est la table du ticket : tous en marche, un unhealthy, un
 // restarting, machine hors ligne ; plus les lignes que D1 §5 et 06 §2
-// tranchent. Le verrou pris n'y est pas : le verrou par service naît avec
-// T06-07.
+// tranchent. Le verrou pris n'y est pas : il vient avec #1067
+// (FIX-T0605-VERROU), après T06-07.
 func oneTable() []stateCase {
 	undeclared := Service{}
 	return []stateCase{

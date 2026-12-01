@@ -5297,12 +5297,20 @@ ses services en panne, et ils comptent : sinon un composant fait de ces
 seuls services disparaîtrait de la page pendant la panne.
 
 **Ce que T06-05 a changé sur la page publique** (avant : un calcul propre à
-la page) : un conteneur qui **redémarre** passe de « dégradé » à « panne » ;
-un conteneur dont la santé **démarre** encore passe de « dégradé » à
-« opérationnel » ; un service **géré ou libre** suit sa vie (`life`) et non
-plus ses conteneurs : un conteneur tombé après un déploiement réussi le
-laisse « opérationnel » (écart signalé à Lucas). Un conteneur `unhealthy`,
-une machine muette et un service sans conteneur restent « panne ».
+la page ; choix tenus par Raph le 01/12/2026, `life` n'ayant pas d'état
+intermédiaire) :
+
+| Cas | Avant | État unique | Page publique |
+| --- | --- | --- | --- |
+| Santé `starting` | dégradé | en marche | opérationnel |
+| Conteneur qui redémarre (`restarting`) | dégradé | en échec | panne |
+| Santé `unhealthy` | panne | en échec | panne |
+| Un conteneur en marche, un arrêté | panne | arrêté | panne |
+
+Un service **géré ou libre** suit sa vie (`life`) et non plus ses
+conteneurs : un conteneur tombé après un déploiement réussi le laisse
+« opérationnel ». Une machine muette et un service sans conteneur restent
+« panne ».
 
 Quatre états et pas cinq : un composant est une chose pour le visiteur,
 s'il est en panne il est en panne. Une maintenance passe devant un dégradé,
@@ -5745,8 +5753,9 @@ lit l'état de chaque page dans `pages` de `GET /api/status/components`
 (`status.Worst`, le pire d'un composant, reste pour les sondes, tâches et
 maintenances).
 
-**Pas encore** : le verrou par service (« déploiement en cours ») arrive avec
-T06-07 ; `ServiceState` n'a pas encore de paramètre pour lui.
+**Le verrou pris** (« déploiement en cours ») : son paramètre dans
+`ServiceState` et son cas dans la table de test viennent avec #1067
+(FIX-T0605-VERROU), après T06-07.
 
 ## Comment la liste « à traiter » se lit
 
