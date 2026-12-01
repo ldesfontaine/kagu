@@ -106,9 +106,11 @@ type Group struct {
 const (
 	requestsScreen = "/"
 	machineScreen  = "/machines/"
-	// La fiche d'un service, à son onglet « Adresses ».
+	// La fiche d'un service ; son onglet « Adresses » (…/adresses) n'existe que
+	// quand il a une adresse : une adresse en défaut y mène, un service dont la
+	// public_url n'a pas d'adresse reste sur la fiche.
 	serviceScreen        = "/services/annuaire/"
-	serviceAddressesPart = "#adresses"
+	serviceAddressesPart = "/adresses"
 )
 
 // Ce que List lit, chacun chez son composant.
@@ -260,7 +262,7 @@ func addressLines(ctx context.Context, source Addresses) (faults, unmigrated []L
 			Kind:   KindAddressUnmigrated,
 			Object: Object{Type: ObjectService, ID: service.ServiceID, Name: service.ServiceName},
 			Since:  service.Since,
-			Screen: serviceScreen + service.ServiceID + serviceAddressesPart,
+			Screen: serviceScreen + service.ServiceID,
 		})
 	}
 	return faults, unmigrated, nil

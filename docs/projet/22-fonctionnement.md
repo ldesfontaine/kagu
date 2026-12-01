@@ -3970,14 +3970,15 @@ Sous l'en-tête, une **bande de faits** de quatre cases, puis des **onglets**.
 
 | Pièce | D'où elle vient | Où |
 | --- | --- | --- |
-| Adresse | `public_url` du service, réduite à son hôte ; « – » sans adresse publique | `addressHost` |
+| Adresse | La première **Adresse** du service (`addresses[0]` : l'hôte, puis le chemin s'il n'est pas `/`) ; sans Adresse, la `public_url` d'un service pas encore migré, réduite à son hôte (`addressHost`) ; « – » sans rien | `addressFactOf` |
 | Version | Les versions non vides des conteneurs déclarés, sans doublon : une seule se lit, plusieurs se comptent (« 2 versions ») | `distinctVersions` |
 | Mémoire | La somme de `current.mem_used` des conteneurs du service que le serveur dit mesurés ; « – » quand aucun ne l'est | `memoryOf`, `GET /api/containers` |
 | Sauvegarde | La source `service` de l'aperçu `GET /api/backups/overview` portant cet identifiant, et son état tel que le serveur le juge (`sourceStatus`) ; sans source : « Pas sauvegardé » | `backupSourceOf`, `backupWord` |
 | Onglet Vue | Les tuiles à gauche (alertes, conteneurs déclarés, écart, liens, déploiement), les faits du service à droite (280 px) ; sur un téléphone, les faits passent après | `ServiceOverview` |
 | Onglet Journaux | Il ne se montre que si le service a un conteneur (G-19). Un choix de conteneur quand il y en a plusieurs, puis le même flux que la fiche du conteneur (`/api/containers/{id}/logs/stream`, quatre suivis au plus par agent, quinze minutes chacun) ; machine hors ligne, la carte le dit au lieu d'ouvrir un flux. Il a son adresse, `/services/annuaire/{id}/journaux` | `serviceTabsOf`, `LogsCard` |
+| Onglet Adresses | Il se montre dès que le service a au moins une Adresse (G-19), après Journaux ; avant, la fiche n'a pas cet onglet. Chaque Adresse avec son verdict en trois lignes et ses phrases (« Comment l'adresse d'un service se vérifie »), et « Vérifier ». Il a son adresse, `/services/annuaire/{id}/adresses` ; la ligne « à traiter » d'une adresse en défaut y mène | `serviceTabsOf`, `AddressesTab`, `AddressVerdict` |
 
-Les onglets de la maquette qui attendent leur étape (Versions, Adresses,
+Les onglets de la maquette qui attendent leur étape (Versions,
 Sauvegarde, Variables, Fichiers, Terminal) ne se montrent pas : un onglet sans
 contenu n'existe pas (G-19).
 
@@ -5713,8 +5714,8 @@ recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
 | --- | --- | --- | --- | --- |
 | `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
 | `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
-| `address_bad` | `store.ListAddressFaults` : une adresse dont le dernier relevé a une ligne rouge (une ligne orange ou pas essayée n'en est pas une) | `address`, `hôte` + `chemin` | le relevé | `/services/annuaire/{service}#adresses` |
-| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses (la migration `065` a donné l'hôte à la plus ancienne déclaration). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}#adresses` |
+| `address_bad` | `store.ListAddressFaults` : une adresse dont le dernier relevé a une ligne rouge (une ligne orange ou pas essayée n'en est pas une) | `address`, `hôte` + `chemin` | le relevé | `/services/annuaire/{service}/adresses` (l'onglet Adresses) |
+| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses (la migration `065` a donné l'hôte à la plus ancienne déclaration). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}` (la fiche : le service n'a pas d'onglet Adresses) |
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
 
 - **Une ligne par sujet** (QA-32) : `alert_open` exclut les alertes dont le

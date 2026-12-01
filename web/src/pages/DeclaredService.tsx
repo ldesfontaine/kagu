@@ -53,7 +53,8 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressHost, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf } from "../lib/serviceSheet";
+import { addressesSlug, addressFactOf, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf } from "../lib/serviceSheet";
+import { AddressesTab } from "./services/AddressesTab";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
 import { AlertRow } from "./alerts/AlertRow";
@@ -87,8 +88,9 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
   const showMachine = useShowsMachine();
   const project = projects.find((candidate) => candidate.id === service.project_id);
   const containers = containersByService(useContainers().data?.containers ?? []).get(service.id) ?? [];
-  const tabs = serviceTabsOf(service.id, containers.length);
+  const tabs = serviceTabsOf(service.id, containers.length, service.addresses.length);
   const onLogs = useMatch(`/services/annuaire/:id/${logsSlug}`) !== null && containers.length > 0;
+  const onAddresses = useMatch(`/services/annuaire/:id/${addressesSlug}`) !== null && service.addresses.length > 0;
   const machineLine = showMachine ? <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link> : null;
   return (
     <div className="service-page">
@@ -122,7 +124,13 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       />
       <ServiceFacts service={service} containers={containers} />
       <TabNav tabs={tabs} />
-      {onLogs ? <ServiceLogs containers={containers} /> : <ServiceOverview service={service} projects={projects} gap={gap} />}
+      {onLogs ? (
+        <ServiceLogs containers={containers} />
+      ) : onAddresses ? (
+        <AddressesTab serviceID={service.id} addresses={service.addresses} />
+      ) : (
+        <ServiceOverview service={service} projects={projects} gap={gap} />
+      )}
       {/* La fenêtre de l'adresse : modifier le service. */}
       <Outlet />
     </div>
@@ -139,12 +147,13 @@ function ServiceFacts({ service, containers }: { service: DeclaredServiceDetail;
   const versions = distinctVersions(service.units);
   const memory = memoryOf(containers);
   const lastSuccess = backup === undefined ? null : lastSuccessAt([backup]);
+  const address = addressFactOf(service);
   const facts: [StatFact, StatFact, StatFact, StatFact] = [
     {
       icon: "globe",
       label: t("directory.fact_address"),
-      value: service.public_url !== "" ? addressHost(service.public_url) : "–",
-      foot: t(service.public_url !== "" ? "directory.field_public_url" : "directory.fact_address_none"),
+      value: address.value,
+      foot: t(address.footKey),
     },
     {
       icon: "box",

@@ -129,6 +129,8 @@ export function App() {
           <Route path="liens/nouveau" element={<LinkModal />} />
           {/* L'onglet Journaux : la fiche reste la même, l'onglet se lit dans l'adresse. */}
           <Route path="journaux" element={null} />
+          {/* L'onglet Adresses, de même, dès que le service a une adresse. */}
+          <Route path="adresses" element={null} />
         </Route>
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />

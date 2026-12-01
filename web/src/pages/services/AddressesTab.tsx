@@ -14,7 +14,6 @@ export function AddressesTab({ serviceID, addresses }: { serviceID: string; addr
   const action = useAction();
   return (
     <Card>
-      <div id="adresses" />
       <CardHeader
         title={t("address.tab")}
         aside={

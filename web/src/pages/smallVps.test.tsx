@@ -19,6 +19,9 @@ vi.mock("../i18n/context", async () => {
   return { useT: () => t, useI18n: () => ({ t, language: "fr" }), useIsVerbRoute: () => () => false };
 });
 
+// Le service que la fiche montre : un test le change, la page le lit par useDeclaredService.
+const shown = { service: undefined as unknown as DeclaredServiceDetail };
+
 const loaded = <T,>(data: T) => ({ data, error: null, reload: () => {} });
 
 function project(id: string, name: string, serviceID: string): ShownProject {
@@ -62,6 +65,8 @@ const ghost: DeclaredServiceDetail = {
   addresses: [],
 };
 
+shown.service = ghost;
+
 vi.mock("../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [] }) }));
 vi.mock("../api/alerts", () => ({ useAlerts: () => loaded({ alerts: [] }), acknowledgeAlert: () => Promise.resolve() }));
 vi.mock("../components/ServiceLinks", () => ({ ServiceLinks: () => null }));
@@ -72,7 +77,7 @@ vi.mock("../api/directory", async (importOriginal) => ({
   useProjects: () => loaded({ projects: [blog, nextcloud] as Project[] }),
   useDeclaredServices: () => loaded({ services: [ghost, { ...ghost, id: "svc_nc", name: "nextcloud", project_id: "prj_nc", environment_id: "env_prj_nc" }] }),
   usePlacementChoices: () => loaded({ choices: [] }),
-  useDeclaredService: () => loaded(ghost),
+  useDeclaredService: () => loaded(shown.service),
   useGaps: () => loaded({ services: [], undeclared: [] }),
 }));
 
@@ -112,5 +117,26 @@ describe("R-C1-10", () => {
     // Le fil : Projets › blog › ghost, sans environnement ni machine.
     expect(sheet).toMatch(/Projets\s+blog\s+ghost/);
     expectNoLevelWithOneItem(sheet);
+  });
+});
+
+describe("D5 : la fiche lit les Adresses", () => {
+  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked" as const, tone: "ok" as const, verdict: null };
+  const sheet = () => renderAt("/services/annuaire/svc_ghost", <DeclaredServicePage />, "/services/annuaire/:id");
+
+  test("une adresse et une public_url vide : la bande montre l'hôte de l'Adresse, et l'onglet Adresses est là", () => {
+    shown.service = { ...ghost, public_url: "", addresses: [address] };
+    const text = sheet();
+    expect(text).toContain("wiki.example.org");
+    expect(text).toContain(label("address.tab"));
+  });
+
+  test("sans adresse : ni onglet, la public_url d'un service pas migré en bande, « – » sans rien", () => {
+    shown.service = { ...ghost, public_url: "https://old.example.org/x", addresses: [] };
+    const text = sheet();
+    expect(text).toContain("old.example.org");
+    expect(text).not.toContain(label("address.tab"));
+    shown.service = { ...ghost, public_url: "", addresses: [] };
+    expect(sheet()).toContain(label("directory.fact_address_none"));
   });
 });
