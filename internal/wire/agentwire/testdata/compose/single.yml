@@ -1,0 +1,11 @@
+name: whoami
+services:
+  web:
+    image: traefik/whoami:v1.10.3
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_1
+      kagu.unit: web

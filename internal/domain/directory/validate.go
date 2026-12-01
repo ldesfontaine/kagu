@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 var containerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
@@ -130,6 +131,10 @@ func (d ServiceDefinition) validateUnits() error {
 	if len(d.Units) < 1 || len(d.Units) > MaxUnits {
 		return ErrUnitsInvalid
 	}
+	names := make([]string, 0, len(d.Units))
+	for _, unit := range d.Units {
+		names = append(names, unit.Name)
+	}
 	seen := make(map[string]bool, len(d.Units))
 	keys := make(map[string]bool, len(d.Units))
 	for _, unit := range d.Units {
@@ -140,7 +145,7 @@ func (d ServiceDefinition) validateUnits() error {
 			return ErrUnitNameTaken
 		}
 		seen[unit.Name] = true
-		if err := unit.validate(d.Origin); err != nil {
+		if err := unit.validate(d.Origin, names); err != nil {
 			return err
 		}
 		for _, key := range []string{"container:" + unit.ContainerName, "systemd:" + unit.SystemdUnit} {
@@ -156,7 +161,9 @@ func (d ServiceDefinition) validateUnits() error {
 	return nil
 }
 
-func (u UnitDefinition) validate(origin Origin) error {
+// validate juge une unité ; units sont les noms des unités du service, que
+// depends_on peut viser.
+func (u UnitDefinition) validate(origin Origin, units []string) error {
 	if err := validateImage(u.Image, unitKindOf(origin)); err != nil {
 		return err
 	}
@@ -175,7 +182,63 @@ func (u UnitDefinition) validate(origin Origin) error {
 	if err := u.validateDataPath(origin); err != nil {
 		return err
 	}
+	if err := u.validateComposeFields(origin, units); err != nil {
+		return err
+	}
 	return u.validateUpdatePolicy(origin)
+}
+
+// Les deux marqueurs qu'une valeur d'env peut porter (D1 §5) : l'adresse du
+// service et la plage du réseau qu'il partage avec le proxy. Le rendu les
+// remplace ; tout autre « $ » est refusé, et le fichier n'en porte aucun.
+const (
+	MarkerAddress     = "${address}"
+	MarkerProxySubnet = "${proxy_subnet}"
+)
+
+var envMarkers = strings.NewReplacer(MarkerAddress, "", MarkerProxySubnet, "")
+
+// HasEnvMarker dit si une valeur d'env porte un marqueur à remplacer.
+func HasEnvMarker(value string) bool {
+	return envMarkers.Replace(value) != value
+}
+
+// Les quatre champs que le compose.yml rend se jugent par les bornes
+// d'agentwire, celles que le rendu et l'agent rejugent ; un binaire n'en
+// porte aucun.
+func (u UnitDefinition) validateComposeFields(origin Origin, units []string) error {
+	isBinary := unitKindOf(origin) == UnitBinary
+	if (isBinary && len(u.Env) > 0) || !validEnv(u.Env) {
+		return ErrEnvInvalid
+	}
+	if (isBinary && len(u.Expose) > 0) || len(u.Expose) > MaxPorts {
+		return ErrExposeInvalid
+	}
+	for _, port := range u.Expose {
+		if !agentwire.IsComposeExpose(port) {
+			return ErrExposeInvalid
+		}
+	}
+	if (isBinary && len(u.DependsOn) > 0) || !agentwire.IsComposeDependsOn(u.Name, u.DependsOn, units) {
+		return ErrDependsOnInvalid
+	}
+	if u.Health != nil && (isBinary || !u.Health.IsValid()) {
+		return ErrHealthInvalid
+	}
+	return nil
+}
+
+// validEnv : la déclaration est jugée comme le rendu la jugera, ses
+// marqueurs ôtés ; la valeur tapée tient aussi dans sa borne.
+func validEnv(env map[string]string) bool {
+	rendered := make(map[string]string, len(env))
+	for key, value := range env {
+		if len(value) > agentwire.MaxComposeText {
+			return false
+		}
+		rendered[key] = envMarkers.Replace(value)
+	}
+	return agentwire.IsComposeEnv(rendered)
 }
 
 // Un binaire n'a pas d'image à interroger : sa seule politique est celle par

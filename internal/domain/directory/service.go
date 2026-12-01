@@ -345,6 +345,10 @@ func unitOf(id, serviceID string, definition UnitDefinition) Unit {
 		SystemdUnit:   definition.SystemdUnit,
 		Ports:         definition.Ports,
 		DataPath:      definition.DataPath,
+		Env:           definition.Env,
+		Expose:        definition.Expose,
+		DependsOn:     definition.DependsOn,
+		Health:        definition.Health,
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
 }

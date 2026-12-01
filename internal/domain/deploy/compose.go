@@ -12,7 +12,8 @@ import (
 // Render écrit le compose.yml d'un service déclaré, et rend les noms des
 // unités qui montent un dossier de données : l'agent crée data/<nom> pour
 // chacune. Le fichier ne dit que ce que l'annuaire sait (l'image épinglée,
-// les ports, un dossier de données, le rattachement) : ni réseau, ni
+// les ports, un dossier de données, les variables, les ports internes, les
+// unités attendues, le contrôle de santé, le rattachement) : ni réseau, ni
 // privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
 // l'agent refait pour vérifier le fichier avant de l'écrire ; chaque valeur
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
@@ -23,7 +24,14 @@ func Render(service directory.Service) (compose []byte, dataDirs []string, err e
 	}
 	units := make([]agentwire.ComposeUnit, 0, len(service.Units))
 	for _, unit := range service.Units {
-		units = append(units, agentwire.ComposeUnit{Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataPath: unit.DataPath})
+		env, err := renderedEnv(unit.Env)
+		if err != nil {
+			return nil, nil, err
+		}
+		units = append(units, agentwire.ComposeUnit{
+			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataPath: unit.DataPath,
+			Env: env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health,
+		})
 	}
 	compose, dataDirs, err = agentwire.RenderCompose(service.ComposeProject, service.ID, units)
 	if err != nil {
@@ -48,10 +56,32 @@ func refusalOf(err error) error {
 		return directory.ErrPortsInvalid
 	case errors.Is(err, agentwire.ErrComposeDataPath):
 		return directory.ErrDataPathInvalid
+	case errors.Is(err, agentwire.ErrComposeEnv):
+		return directory.ErrEnvInvalid
+	case errors.Is(err, agentwire.ErrComposeExpose):
+		return directory.ErrExposeInvalid
+	case errors.Is(err, agentwire.ErrComposeDependsOn):
+		return directory.ErrDependsOnInvalid
+	case errors.Is(err, agentwire.ErrComposeHealth):
+		return directory.ErrHealthInvalid
 	case errors.Is(err, agentwire.ErrComposeTooLarge):
 		return ErrComposeTooLarge
 	}
 	return fmt.Errorf("render compose file: %w", err)
+}
+
+// renderedEnv rend les variables telles que le fichier les porte : le
+// serveur remplace ${address} et ${proxy_subnet} au rendu (D1 §5). Ni
+// l'adresse d'un service ni son réseau avec le proxy n'existent encore
+// (D5) : une valeur qui les cite est refusée, jamais écrite avec le
+// marqueur ou sans lui. Tout autre « $ » est refusé par RenderCompose.
+func renderedEnv(env map[string]string) (map[string]string, error) {
+	for _, value := range env {
+		if directory.HasEnvMarker(value) {
+			return nil, ErrEnvMarkerUnknown
+		}
+	}
+	return env, nil
 }
 
 // imageOf écrit la référence épinglée : image:version, puis @sha256:… quand

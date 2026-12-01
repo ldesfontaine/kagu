@@ -8,6 +8,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Nature dit si le service est ce que l'on déploie pour ses utilisateurs ou
@@ -139,6 +140,10 @@ var (
 	ErrUnitKeyDuplicate      = refusal.Invalid("directory.unit_key_duplicate", "two units of the service declare the same container name or systemd unit")
 	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port, with an optional /tcp or /udp")
 	ErrDataPathInvalid       = refusal.Invalid("directory.data_path_invalid", "unit data path must be a clean absolute path inside the container, never /, and only for a container")
+	ErrEnvInvalid            = refusal.Invalid("directory.env_invalid", "unit env holds at most 64 variables, each a name and a value of 256 bytes at most, without line break or $ other than ${address} and ${proxy_subnet}, and only for a container")
+	ErrExposeInvalid         = refusal.Invalid("directory.expose_invalid", "unit expose must be ports without host, with an optional /tcp or /udp, and only for a container")
+	ErrDependsOnInvalid      = refusal.Invalid("directory.depends_on_invalid", "unit depends_on must name other units of the service, each once, and only for a container")
+	ErrHealthInvalid         = refusal.Invalid("directory.health_invalid", "unit health must be a CMD test with an interval of 5 to 300 s, a timeout of 1 to 60 s, 1 to 20 retries and a start period of 0 to 600 s, and only for a container")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
@@ -244,6 +249,12 @@ type Unit struct {
 	// Chemin absolu dans le conteneur où monter ./data/<unité> au
 	// déploiement ; vide : aucun dossier de données.
 	DataPath string
+	// Le vocabulaire Compose d'une unité gérée (D1 §5). Env peut porter
+	// ${address} et ${proxy_subnet}, que le rendu remplace.
+	Env       map[string]string
+	Expose    []string
+	DependsOn []string
+	Health    *agentwire.ComposeHealth
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
@@ -326,7 +337,11 @@ type UnitDefinition struct {
 	SystemdUnit   string
 	Ports         []string
 	// Chemin absolu dans le conteneur où monter ./data/<unité> ; vide : aucun.
-	DataPath string
+	DataPath  string
+	Env       map[string]string
+	Expose    []string
+	DependsOn []string
+	Health    *agentwire.ComposeHealth
 	// Vide : Complete la pose à watch.
 	UpdatePolicy container.UpdatePolicy
 }

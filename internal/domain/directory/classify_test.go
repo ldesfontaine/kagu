@@ -202,6 +202,10 @@ func changeField(t *testing.T, value reflect.Value, name string) {
 		value.SetString(value.String() + "x")
 	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.String:
 		value.Set(reflect.Append(value, reflect.ValueOf("x").Convert(value.Type().Elem())))
+	case value.Kind() == reflect.Map && value.Type().Elem().Kind() == reflect.String:
+		value.Set(reflect.ValueOf(map[string]string{"X": "x"}).Convert(value.Type()))
+	case value.Kind() == reflect.Pointer && value.Type().Elem().Kind() == reflect.Struct:
+		value.Set(reflect.New(value.Type().Elem()))
 	default:
 		t.Fatalf("%s: no way to change a %s", name, value.Type())
 	}

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -24,12 +27,33 @@ import (
 
 // ComposeUnit est ce qu'une unité donne au fichier : son nom (celui du service
 // Compose), l'image épinglée (image:version, puis @sha256:… s'il y a une
-// empreinte), ses ports et, facultatif, le dossier où monter ./data/<nom>.
+// empreinte), ses ports et, facultatifs, le dossier où monter ./data/<nom>,
+// ses variables, ses ports internes, les unités qu'elle attend et son
+// contrôle de santé.
 type ComposeUnit struct {
 	Name     string
 	Image    string
 	Ports    []string
 	DataPath string
+	// Env : aucune valeur ne porte de « $ » ; le serveur a remplacé ses
+	// marqueurs avant le rendu.
+	Env    map[string]string
+	Expose []string
+	// DependsOn : d'autres unités du même service ; la condition se déduit
+	// du contrôle de santé de la cible.
+	DependsOn []string
+	Health    *ComposeHealth
+}
+
+// ComposeHealth est un contrôle de santé de forme CMD : Test est la liste
+// des arguments après « CMD », jamais un texte que le shell lirait. Les
+// durées sont en secondes ; les noms JSON sont ceux de Compose.
+type ComposeHealth struct {
+	Test               []string `json:"test"`
+	IntervalSeconds    int      `json:"interval"`
+	TimeoutSeconds     int      `json:"timeout"`
+	Retries            int      `json:"retries"`
+	StartPeriodSeconds int      `json:"start_period"`
 }
 
 // Les refus de RenderCompose, un par valeur : le serveur les traduit en refus
@@ -42,6 +66,10 @@ var (
 	ErrComposeImage     = errors.New("image is not a pinned reference")
 	ErrComposePort      = errors.New("port is not port, host:port, with an optional /tcp or /udp")
 	ErrComposeDataPath  = errors.New("data path is not a clean absolute path")
+	ErrComposeEnv       = errors.New("environment is not a variable name and a short value")
+	ErrComposeExpose    = errors.New("expose is not a port, with an optional /tcp or /udp")
+	ErrComposeDependsOn = errors.New("depends_on does not name another unit of the service")
+	ErrComposeHealth    = errors.New("health check is not a CMD test within its bounds")
 	ErrComposeTooLarge  = errors.New("compose file is larger than an order carries")
 	// ErrComposeNotOurs : le texte reçu n'est pas celui que RenderCompose
 	// écrirait.
@@ -54,6 +82,8 @@ var (
 	// l'empreinte s'il y en a une. Ni espace, ni « $ » (Compose interpolerait
 	// l'.env dans le nom de l'image), ni « { », « # », guillemet ou retour.
 	composeImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]{0,511}:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?$`)
+	// Les minuscules sont admises : Ghost lit « url ».
+	composeEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 )
 
 const (
@@ -61,6 +91,24 @@ const (
 	composeEnvFile  = ".env"
 	composeDataRoot = "data"
 	maxComposePorts = 64
+	// MaxComposeEnv et MaxComposeText : 64 variables, et 256 octets pour une
+	// valeur ou un argument du contrôle de santé.
+	MaxComposeEnv  = 64
+	MaxComposeText = 256
+	// Les bornes du contrôle de santé, en secondes (D1 §5).
+	maxHealthArguments   = 16
+	minHealthInterval    = 5
+	maxHealthInterval    = 300
+	minHealthTimeout     = 1
+	maxHealthTimeout     = 60
+	minHealthRetries     = 1
+	maxHealthRetries     = 20
+	maxHealthStartPeriod = 600
+	// Le seul test admis ; CMD-SHELL donnerait la ligne à un shell.
+	healthTestCommand = "CMD"
+	// Les conditions de depends_on : la cible a un contrôle de santé, ou non.
+	conditionHealthy = "service_healthy"
+	conditionStarted = "service_started"
 )
 
 // IsComposeImage : une référence épinglée que Compose lit telle quelle.
@@ -79,19 +127,107 @@ func IsComposeDataPath(target string) bool {
 	return shape.DataPath(target) && path.Clean(target) == target
 }
 
+// IsComposeEnvKey : le nom d'une variable, que Compose et le shell lisent
+// tel quel.
+func IsComposeEnvKey(key string) bool {
+	return composeEnvKeyPattern.MatchString(key)
+}
+
+// IsComposeText : une valeur de variable ou un argument du contrôle de
+// santé. Ni retour, ni caractère de contrôle, ni « $ » que Compose
+// interpolerait ; 256 octets au plus.
+func IsComposeText(text string) bool {
+	if len(text) > MaxComposeText || !utf8.ValidString(text) || strings.ContainsRune(text, '$') {
+		return false
+	}
+	return !strings.ContainsFunc(text, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+// IsComposeEnv : 64 variables au plus, chacune nommée et bornée.
+func IsComposeEnv(env map[string]string) bool {
+	if len(env) > MaxComposeEnv {
+		return false
+	}
+	for key, value := range env {
+		if !IsComposeEnvKey(key) || !IsComposeText(value) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsComposeExpose : un port interne, la forme d'un port sans hôte.
+func IsComposeExpose(port string) bool {
+	return IsComposePort(port) && !strings.Contains(port, ":")
+}
+
+// IsComposeDependsOn : unit n'attend que d'autres unités de units, chacune
+// une fois.
+func IsComposeDependsOn(unit string, dependsOn, units []string) bool {
+	seen := make(map[string]bool, len(dependsOn))
+	for _, target := range dependsOn {
+		if target == unit || seen[target] || !slices.Contains(units, target) {
+			return false
+		}
+		seen[target] = true
+	}
+	return true
+}
+
+// IsValid : un test CMD et ses arguments, puis chaque durée dans sa borne.
+// Le premier argument n'est jamais un mot de Compose (CMD, CMD-SHELL, NONE).
+func (h ComposeHealth) IsValid() bool {
+	if len(h.Test) == 0 || len(h.Test) > maxHealthArguments {
+		return false
+	}
+	if slices.Contains([]string{healthTestCommand, "CMD-SHELL", "NONE"}, h.Test[0]) {
+		return false
+	}
+	for _, argument := range h.Test {
+		if argument == "" || !IsComposeText(argument) {
+			return false
+		}
+	}
+	return h.IntervalSeconds >= minHealthInterval && h.IntervalSeconds <= maxHealthInterval &&
+		h.TimeoutSeconds >= minHealthTimeout && h.TimeoutSeconds <= maxHealthTimeout &&
+		h.Retries >= minHealthRetries && h.Retries <= maxHealthRetries &&
+		h.StartPeriodSeconds >= 0 && h.StartPeriodSeconds <= maxHealthStartPeriod
+}
+
 // La forme du fichier. Rien d'autre ne s'y écrit.
 type composeFile struct {
 	Name     string      `yaml:"name"`
 	Services serviceList `yaml:"services"`
 }
 
+// Une unité sans champ nouveau rend les octets d'avant T06-08 (R-D1-5) :
+// chaque champ facultatif est omis quand il est vide. Les cartes s'écrivent
+// triées par l'encodeur.
 type composeService struct {
-	Image   string            `yaml:"image"`
-	Restart string            `yaml:"restart"`
-	Ports   []quotedText      `yaml:"ports,omitempty"`
-	Volumes []string          `yaml:"volumes,omitempty"`
-	EnvFile []envFile         `yaml:"env_file"`
-	Labels  map[string]string `yaml:"labels"`
+	Image       string                `yaml:"image"`
+	Restart     string                `yaml:"restart"`
+	Ports       []quotedText          `yaml:"ports,omitempty"`
+	Expose      []quotedText          `yaml:"expose,omitempty"`
+	Volumes     []string              `yaml:"volumes,omitempty"`
+	EnvFile     []envFile             `yaml:"env_file"`
+	Environment map[string]quotedText `yaml:"environment,omitempty"`
+	DependsOn   map[string]dependency `yaml:"depends_on,omitempty"`
+	Healthcheck *healthcheck          `yaml:"healthcheck,omitempty"`
+	Labels      map[string]string     `yaml:"labels"`
+}
+
+// dependency : la forme longue de depends_on, la seule qui dit la condition.
+type dependency struct {
+	Condition string `yaml:"condition"`
+}
+
+// healthcheck : les durées s'écrivent en secondes entières, « 30s ».
+type healthcheck struct {
+	Test        []string `yaml:"test"`
+	Interval    string   `yaml:"interval"`
+	Timeout     string   `yaml:"timeout"`
+	Retries     int      `yaml:"retries"`
+	StartPeriod string   `yaml:"start_period"`
 }
 
 // envFile : Compose 2.24 sait ignorer un fichier absent (required: false).
@@ -145,17 +281,20 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	if len(units) == 0 || len(units) > MaxDataDirs {
 		return nil, nil, ErrComposeUnits
 	}
-	file := composeFile{Name: project}
-	seen := map[string]bool{}
+	// healthy : chaque unité du service, et si elle a un contrôle de santé.
+	healthy := make(map[string]bool, len(units))
 	for _, unit := range units {
-		entry, err := composeServiceOf(serviceID, unit)
+		if _, seen := healthy[unit.Name]; seen {
+			return nil, nil, ErrComposeUnitName
+		}
+		healthy[unit.Name] = unit.Health != nil
+	}
+	file := composeFile{Name: project}
+	for _, unit := range units {
+		entry, err := composeServiceOf(serviceID, unit, healthy)
 		if err != nil {
 			return nil, nil, err
 		}
-		if seen[unit.Name] {
-			return nil, nil, ErrComposeUnitName
-		}
-		seen[unit.Name] = true
 		if unit.DataPath != "" {
 			dataDirs = append(dataDirs, unit.Name)
 		}
@@ -176,7 +315,9 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	return buffer.Bytes(), dataDirs, nil
 }
 
-func composeServiceOf(serviceID string, unit ComposeUnit) (composeService, error) {
+// composeServiceOf juge et écrit une unité ; healthy dit, pour chaque unité
+// du service, si elle a un contrôle de santé.
+func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]bool) (composeService, error) {
 	if !IsDataDirName(unit.Name) {
 		return composeService{}, ErrComposeUnitName
 	}
@@ -207,7 +348,79 @@ func composeServiceOf(serviceID string, unit ComposeUnit) (composeService, error
 		}
 		entry.Volumes = []string{dataVolumePrefix(unit.Name) + unit.DataPath}
 	}
+	if err := entry.addNewFields(unit, healthy); err != nil {
+		return composeService{}, err
+	}
 	return entry, nil
+}
+
+// addNewFields écrit les quatre champs de T06-08, chacun jugé d'abord.
+func (entry *composeService) addNewFields(unit ComposeUnit, healthy map[string]bool) error {
+	if !IsComposeEnv(unit.Env) {
+		return ErrComposeEnv
+	}
+	for key, value := range unit.Env {
+		if entry.Environment == nil {
+			entry.Environment = make(map[string]quotedText, len(unit.Env))
+		}
+		entry.Environment[key] = quotedText(value)
+	}
+	if len(unit.Expose) > maxComposePorts {
+		return ErrComposeExpose
+	}
+	for _, port := range unit.Expose {
+		if !IsComposeExpose(port) {
+			return ErrComposeExpose
+		}
+		entry.Expose = append(entry.Expose, quotedText(port))
+	}
+	if !IsComposeDependsOn(unit.Name, unit.DependsOn, slices.Collect(maps.Keys(healthy))) {
+		return ErrComposeDependsOn
+	}
+	for _, target := range unit.DependsOn {
+		if entry.DependsOn == nil {
+			entry.DependsOn = make(map[string]dependency, len(unit.DependsOn))
+		}
+		entry.DependsOn[target] = dependency{Condition: conditionOf(healthy[target])}
+	}
+	if unit.Health != nil {
+		if !unit.Health.IsValid() {
+			return ErrComposeHealth
+		}
+		entry.Healthcheck = healthcheckOf(*unit.Health)
+	}
+	return nil
+}
+
+// conditionOf : on attend une cible saine si elle sait le dire, démarrée
+// sinon.
+func conditionOf(targetHasHealth bool) string {
+	if targetHasHealth {
+		return conditionHealthy
+	}
+	return conditionStarted
+}
+
+func healthcheckOf(health ComposeHealth) *healthcheck {
+	return &healthcheck{
+		Test:        append([]string{healthTestCommand}, health.Test...),
+		Interval:    secondsText(health.IntervalSeconds),
+		Timeout:     secondsText(health.TimeoutSeconds),
+		Retries:     health.Retries,
+		StartPeriod: secondsText(health.StartPeriodSeconds),
+	}
+}
+
+func secondsText(seconds int) string {
+	return strconv.Itoa(seconds) + "s"
+}
+
+// secondsOf relit une durée que secondsText a écrite ; toute autre forme est
+// refusée.
+func secondsOf(text string) (int, bool) {
+	digits, found := strings.CutSuffix(text, "s")
+	seconds, err := strconv.Atoi(digits)
+	return seconds, found && err == nil
 }
 
 // dataVolumePrefix : le seul montage qu'un service porte, ./data/<unité>:.
@@ -247,19 +460,34 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string) error {
 	return nil
 }
 
-// composeUnitOf relit une unité : l'image, les ports, le montage. Le reste
-// (restart, env_file, labels) se réécrit à l'identique ou fait échouer la
-// comparaison.
+// composeUnitOf relit une unité : l'image, les ports, le montage, les
+// variables, les ports internes, les noms des unités attendues et le
+// contrôle de santé. Le reste (restart, env_file, labels, la condition
+// d'une dépendance) se réécrit à l'identique ou fait échouer la comparaison.
 func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 	var read struct {
-		Image   string   `yaml:"image"`
-		Ports   []string `yaml:"ports"`
-		Volumes []string `yaml:"volumes"`
+		Image       string                `yaml:"image"`
+		Ports       []string              `yaml:"ports"`
+		Expose      []string              `yaml:"expose"`
+		Volumes     []string              `yaml:"volumes"`
+		Environment map[string]string     `yaml:"environment"`
+		DependsOn   map[string]dependency `yaml:"depends_on"`
+		Healthcheck *healthcheck          `yaml:"healthcheck"`
 	}
 	if key.Kind != yaml.ScalarNode || value.Decode(&read) != nil || len(read.Volumes) > 1 {
 		return ComposeUnit{}, ErrComposeNotOurs
 	}
-	unit := ComposeUnit{Name: key.Value, Image: read.Image, Ports: read.Ports}
+	unit := ComposeUnit{
+		Name: key.Value, Image: read.Image, Ports: read.Ports, Expose: read.Expose, Env: read.Environment,
+		DependsOn: slices.Sorted(maps.Keys(read.DependsOn)),
+	}
+	if read.Healthcheck != nil {
+		health, isOurs := composeHealthOf(*read.Healthcheck)
+		if !isOurs {
+			return ComposeUnit{}, ErrComposeNotOurs
+		}
+		unit.Health = &health
+	}
 	if len(read.Volumes) == 1 {
 		target, isData := strings.CutPrefix(read.Volumes[0], dataVolumePrefix(unit.Name))
 		if !isData || target == "" {
@@ -268,4 +496,20 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		unit.DataPath = target
 	}
 	return unit, nil
+}
+
+// composeHealthOf relit un contrôle de santé : « CMD » d'abord, des durées
+// en secondes entières. Les bornes se rejugent au rendu.
+func composeHealthOf(read healthcheck) (ComposeHealth, bool) {
+	if len(read.Test) == 0 || read.Test[0] != healthTestCommand {
+		return ComposeHealth{}, false
+	}
+	interval, intervalRead := secondsOf(read.Interval)
+	timeout, timeoutRead := secondsOf(read.Timeout)
+	startPeriod, startPeriodRead := secondsOf(read.StartPeriod)
+	health := ComposeHealth{
+		Test: read.Test[1:], IntervalSeconds: interval, TimeoutSeconds: timeout,
+		Retries: read.Retries, StartPeriodSeconds: startPeriod,
+	}
+	return health, intervalRead && timeoutRead && startPeriodRead
 }

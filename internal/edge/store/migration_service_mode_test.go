@@ -106,6 +106,8 @@ func TestR_OBJ_7_ADeployedServiceKeepsItsFolder(t *testing.T) {
 	if got := text(t, db, `SELECT folder || '|' || compose_project FROM declared_services WHERE id = 'svc_blog'`); got != "blog-prod|blog-prod" {
 		t.Fatalf("svc_blog: %q, want its one-level folder blog-prod", got)
 	}
+	// Le code d'aujourd'hui lit la base, migrations suivantes jouées.
+	applyMigrationsAfter(t, db, 62)
 	// Une prise en main de plus ne le recalcule pas.
 	if err := db.ManageDeclaredService(ctx, "svc_blog", "blog/blog-production", "blog_blog-production", time.Now()); err != nil {
 		t.Fatal(err)
@@ -161,6 +163,7 @@ func TestR_D1_9_NoManagedServiceWithoutEnvironment(t *testing.T) {
 func TestMigration062_AServiceThatRanHundredDaysAgoStaysManaged(t *testing.T) {
 	now := time.Now()
 	db := migrateBeforeServiceMode(t, now)
+	applyMigrationsAfter(t, db, 62)
 	ctx := context.Background()
 	if err := db.PurgeRuns(ctx, now.Add(-action.Retention)); err != nil {
 		t.Fatal(err)

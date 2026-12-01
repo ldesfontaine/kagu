@@ -43,48 +43,6 @@ func nextcloud() directory.Service {
 	}
 }
 
-// Le fichier est écrit en entier ici : c'est ce que l'opérateur lit à
-// l'écran et ce que l'agent écrit sur la machine.
-const nextcloudCompose = `name: nextcloud
-services:
-  app:
-    image: ghcr.io/example/nextcloud:29.0.4@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-    restart: unless-stopped
-    ports:
-      - "8080:80"
-      - "443/tcp"
-    volumes:
-      - ./data/app:/var/www/html
-    env_file:
-      - path: .env
-        required: false
-    labels:
-      kagu.service: svc_00000000000000b1
-      kagu.unit: app
-  db:
-    image: postgres:16.4
-    restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    labels:
-      kagu.service: svc_00000000000000b1
-      kagu.unit: db
-`
-
-func TestRender_WritesThePinnedComposeFile(t *testing.T) {
-	compose, dataDirs, err := deploy.Render(nextcloud())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(compose) != nextcloudCompose {
-		t.Fatalf("compose file:\n%s\nwant:\n%s", compose, nextcloudCompose)
-	}
-	if len(dataDirs) != 1 || dataDirs[0] != "app" {
-		t.Fatalf("data dirs %v", dataDirs)
-	}
-}
-
 // Les noms qui se liraient autrement en YAML (un nombre, un booléen) restent
 // des chaînes, et l'ordre des unités n'est pas celui de l'alphabet.
 func TestRender_KeepsTheUnitOrderAndQuotesWhatWouldChangeType(t *testing.T) {
@@ -304,7 +262,7 @@ func TestPlan_SaysWhereTheServiceGoesAndWhatItWillBe(t *testing.T) {
 	if plan.MachineName != "vps-paris-1" || plan.RootDir != "/srv/apps" || plan.Path != "/srv/apps/nextcloud" {
 		t.Fatalf("plan %+v", plan)
 	}
-	if plan.Deployed || plan.Right != agentpolicy.FitOK || plan.Compose != nextcloudCompose || plan.LastRun != nil {
+	if plan.Deployed || plan.Right != agentpolicy.FitOK || plan.Compose != readNextcloudGolden(t) || plan.LastRun != nil {
 		t.Fatalf("plan %+v", plan)
 	}
 
@@ -435,7 +393,7 @@ func TestDeploy_SendsTheEnvAsASecretOnly(t *testing.T) {
 	if err := json.Unmarshal(order.Params, &params); err != nil {
 		t.Fatal(err)
 	}
-	if !params.EnvSent || params.Project != "nextcloud" || params.ServiceID != serviceID || params.Compose != nextcloudCompose ||
+	if !params.EnvSent || params.Project != "nextcloud" || params.ServiceID != serviceID || params.Compose != readNextcloudGolden(t) ||
 		len(params.DataDirs) != 1 || params.DataDirs[0] != "app" {
 		t.Fatalf("params %+v", params)
 	}
