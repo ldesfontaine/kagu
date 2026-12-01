@@ -24,7 +24,7 @@ type lockingSender struct {
 	sent  []action.ServiceOrder
 }
 
-func (l *lockingSender) SendForService(_ context.Context, order action.ServiceOrder) (action.Run, error) {
+func (l *lockingSender) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	held := order.Kind != agentwire.KindDockerRollback
@@ -38,7 +38,11 @@ func (l *lockingSender) SendForService(_ context.Context, order action.ServiceOr
 		l.open[order.ServiceID] = true
 	}
 	l.sent = append(l.sent, order)
-	return action.Run{ID: "run-" + order.ServiceID, Kind: order.Kind, ServiceID: order.ServiceID, MachineID: order.MachineID, State: action.StateSent}, nil
+	run := action.Run{ID: "run-" + order.ServiceID, Kind: order.Kind, ServiceID: order.ServiceID, MachineID: order.MachineID, State: action.StateSent}
+	if order.Locked != nil {
+		order.Locked(ctx, run)
+	}
+	return run, nil
 }
 
 // deployedBench : nextcloud est déployé (sa vie est running), l'agent a ses
@@ -121,22 +125,6 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 			t.Fatalf("docker.rollback held by the lock: %v", err)
 		}
 	})
-}
-
-// Une montée refusée par le verrou n'est pas gardée « en attente » : aucun
-// ordre n'est parti, l'agent ne juge rien. La version écrite avant l'envoi
-// reste, comme pour un envoi qui échoue (Upgrade).
-func TestR_D1_6_ABusyUpgradeKeepsNoPendingUpdate(t *testing.T) {
-	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.sendErr = deploy.ErrServiceBusy })
-
-	run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
-
-	if !errors.Is(err, deploy.ErrServiceBusy) || run.ID != "" {
-		t.Fatalf("got %+v %v", run, err)
-	}
-	if len(w.updates) != 0 {
-		t.Fatalf("a busy upgrade is kept as pending: %+v", w.updates)
-	}
 }
 
 // R-VIE-5 : deux services différents d'une machine avancent en même temps.

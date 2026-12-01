@@ -3,10 +3,12 @@ package action_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -64,6 +66,33 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 		}
 		if run.ID != "" || len(b.runs(t)) != 1 || len(b.pusher.sent) != 1 || b.orderEvents(t) != 1 {
 			t.Fatalf("run %+v, runs %d, sent %d, journal %d", run, len(b.runs(t)), len(b.pusher.sent), b.orderEvents(t))
+		}
+	})
+
+	// Ce que seul le geste qui tient le service écrit (la version d'une
+	// montée) passe par Locked : appelé une fois, le run écrit et pas encore
+	// poussé ; jamais pour le geste refusé.
+	t.Run("only the gesture that holds the lock runs Locked", func(t *testing.T) {
+		b := newBenchReporting(t, "docker.deploy,docker.update")
+		service := b.declareService(t)
+		var locked []action.Run
+		pushedAtLock := -1
+		order := action.ServiceOrder{
+			MachineID: machineID, ServiceID: service.ID, Kind: agentwire.KindDockerUpdate, Params: json.RawMessage(`{"project":"nextcloud"}`),
+			Locked: func(_ context.Context, run action.Run) {
+				locked = append(locked, run)
+				pushedAtLock = len(b.pusher.sent)
+			},
+		}
+		first, err := b.service.SendForService(operator(), order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.service.SendForService(operator(), order); !errors.Is(err, deploy.ErrServiceBusy) {
+			t.Fatalf("got %v, want %v", err, deploy.ErrServiceBusy)
+		}
+		if len(locked) != 1 || locked[0].ID != first.ID || pushedAtLock != 0 {
+			t.Fatalf("locked %+v, pushed before Locked %d", locked, pushedAtLock)
 		}
 	})
 

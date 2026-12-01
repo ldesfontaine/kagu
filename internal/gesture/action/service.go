@@ -249,12 +249,18 @@ type ServiceOrder struct {
 	// Ce que l'audit retient de plus pour cet ordre (les versions de départ et
 	// d'arrivée d'une mise à jour) : jamais un secret.
 	AuditDetails audit.Details
+	// Locked, s'il est donné, est appelé une fois le run écrit, le verrou du
+	// service pris, avant l'audit et la livraison : ce que seul le geste qui
+	// tient le service doit écrire (la version d'une montée). Il n'annule
+	// pas l'ordre ; un second geste refusé ne l'appelle jamais.
+	Locked func(ctx context.Context, run Run)
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service
 // déclaré : le run garde le service, l'audit aussi. L'écriture du run prend
 // le verrou du service (R-D1-6) : un second geste est refusé
-// (deploy.service_busy) avant l'audit et l'envoi ; le veto ne l'est jamais.
+// (deploy.service_busy) avant Locked, l'audit et l'envoi ; le veto ne l'est
+// jamais.
 func (s *Service) SendForService(ctx context.Context, order ServiceOrder) (Run, error) {
 	return s.send(ctx, order)
 }
@@ -311,6 +317,9 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	run, err = s.store.InsertRun(ctx, run)
 	if err != nil {
 		return Run{}, fmt.Errorf("insert run: %w", err)
+	}
+	if order.Locked != nil {
+		order.Locked(ctx, run)
 	}
 	s.auditor.Record(ctx, orderEvent(run, order.SecretLabel, order.AuditDetails))
 	run, err = s.deliver(ctx, run, target.Agent, version, secret)
