@@ -33,26 +33,42 @@ const (
 	relayLockStale = 30 * time.Minute
 )
 
-// resticRetainJob est un ordre restic.retain jugé.
+// resticRetainJob est un ordre restic.retain jugé. label nomme le dépôt dans
+// la sortie et dans les réservations : l'utilisateur sur la cible, ou le dépôt
+// externe de la source.
 type resticRetainJob struct {
 	params   agentwire.ResticRetainParams
+	label    string
 	password string
 	binary   string
-	// repository : le dossier du dépôt, sous celui du droit restic.target.
-	repository string
+	// place : le dossier du dépôt, sous celui du droit restic.target ; ou le
+	// dépôt S3 de la source.
+	place restic.Place
 }
 
 // acceptResticRetain juge la rétention vite (forme, secret, restic présent,
 // plancher, dépôt libre), puis l'accepte : la purge est le travail du worker.
 func (r *orderRunner) acceptResticRetain(order judgedOrder) (agentwire.ActionResult, func(ctx context.Context)) {
-	dir, _ := resticTargetDir(r.rights())
-	job, refused := r.restic.target.judgeRetain(order, dir, r.checks)
+	retain := r.restic.target.retain
+	judge := func() (resticRetainJob, *agentwire.ActionResult) {
+		dir, _ := resticTargetDir(r.rights())
+		return r.restic.target.judgeRetain(order, dir, r.checks)
+	}
+	// Le dépôt d'une destination externe est celui de la source : elle le purge
+	// elle-même, au droit restic.produce, sous le plancher de l'agent.
+	if params, ok := order.Params.(agentwire.ResticRetainParams); ok && params.Repo != "" {
+		retain = r.restic.source.retainExternal
+		judge = func() (resticRetainJob, *agentwire.ActionResult) {
+			return r.restic.source.judgeExternalRetain(order, r.checks)
+		}
+	}
+	job, refused := judge()
 	if refused != nil {
 		r.journal.notAccepted(order, refused.Reason)
 		return *refused, nil
 	}
 	return accepted(order), func(ctx context.Context) {
-		output, err := r.restic.target.retain(ctx, job)
+		output, err := retain(ctx, job)
 		r.results.push(r.finishRestic(order, output, err))
 	}
 }
@@ -86,8 +102,8 @@ func (t *resticTarget) judgeRetain(order judgedOrder, dir string, checks hostChe
 	if t.isRepoBusy(params.User) {
 		return resticRetainJob{}, refused(agentwire.ActionRefused, agentwire.ReasonBusy)
 	}
-	repository := filepath.Join(dir, params.User)
-	return resticRetainJob{params: params, password: secret.RepoPassword, binary: binary, repository: repository}, nil
+	place := restic.LocalPlace(filepath.Join(dir, params.User))
+	return resticRetainJob{params: params, label: params.User, password: secret.RepoPassword, binary: binary, place: place}, nil
 }
 
 // retainFloorReason juge une rétention contre le plancher de la cible ; sans
@@ -112,27 +128,33 @@ func (t *resticTarget) retainFloorReason(params agentwire.ResticRetainParams) st
 // fichier 0600 le temps de la commande, jamais dans un argument ni une
 // variable ; il est effacé quoi qu'il arrive, et masqué dans la sortie.
 func (t *resticTarget) retain(ctx context.Context, job resticRetainJob) ([]agentwire.OutputLine, error) {
-	user := job.params.User
-	if !t.claimMaintenance(user) {
+	if !t.claimMaintenance(job.label) {
 		return nil, refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
 	}
-	defer t.releaseMaintenance(user)
+	defer t.releaseMaintenance(job.label)
 	ctx, cancel := context.WithTimeout(ctx, resticRetainTimeout)
 	defer cancel()
-	passwordFile, remove, err := t.writeRepoPassword("retain-", user, job.password)
+	passwordFile, remove, err := t.writeRepoPassword("retain-", job.label, job.password)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	defer remove()
-	command, err := restic.ForgetRepository(job.binary, job.repository, passwordFile, job.params)
+	return forget(ctx, t.runner, job, passwordFile, []string{job.password})
+}
+
+// forget lance restic forget --prune : la cible et la source (chez sa
+// destination externe) purgent de la même façon. Les secrets sont masqués
+// dans la sortie.
+func forget(ctx context.Context, runner resticRunner, job resticRetainJob, passwordFile string, secrets []string) ([]agentwire.OutputLine, error) {
+	command, err := restic.ForgetRepository(job.binary, job.place, passwordFile, job.params)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonBadOrder, err)
 	}
 	tail := newLineTail(resticTailLines)
-	code, err := t.runner.run(ctx, command, tail.writer("stdout"), tail.writer("stderr"))
+	code, err := runner.run(ctx, command, tail.writer("stdout"), tail.writer("stderr"))
 	tail.flush()
-	output := append([]agentwire.OutputLine{resticOutput("forget --prune " + user + " " + keptCounts(job.params))},
-		redactLines(tail.lines(), []string{job.password}, redactedSecret)...)
+	output := append([]agentwire.OutputLine{resticOutput("forget --prune " + job.label + " " + keptCounts(job.params))},
+		redactLines(tail.lines(), secrets, redactedSecret)...)
 	if err != nil {
 		return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("run restic forget: %w", err))
 	}

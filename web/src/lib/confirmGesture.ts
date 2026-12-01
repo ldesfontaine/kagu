@@ -1,15 +1,22 @@
 // Ce que la fenêtre de confirmation d'un geste fait confirmer (brique B-4) :
 // un clic (un niveau 2 qui se rattrape), le plan de ce qui part avec, la
 // saisie du nom, la redemande du mot de passe (niveau 4), la demande d'un
-// jeton. « click », « reauth » et « request » sont branchés ; les autres
+// jeton. « click », « typeName », « reauth » et « request » sont branchés ; les autres
 // arrivent avec leurs fiches (D1, E3, G2), dans ce même type et la même
 // fenêtre.
 export type Confirm =
   | { mode: "click" }
   | { mode: "plan" }
-  | { mode: "typeName"; name: string }
+  | TypeNameConfirm
   | ReauthConfirm
   | { mode: "request" };
+
+// Le nom à retaper, et l'étiquette du champ qui le demande (elle le cite).
+export interface TypeNameConfirm {
+  mode: "typeName";
+  name: string;
+  label: string;
+}
 
 // En SSO, rien n'est redemandé (R-A2-8) ; en native, le mot de passe, et le
 // code quand il est actif (R-A2-7). Le serveur le dit, l'écran ne le devine

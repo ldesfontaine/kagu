@@ -185,12 +185,7 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 // waitingTables sont des tables créées avant leur code. Une entrée porte la
 // décision validée qui la fonde, datée ; elle sort d'ici avec le ticket qui
 // écrit la table (TestSchema_WaitingTablesAreStillUntouched le dit).
-var waitingTables = map[string]string{
-	// Q-T09-04-1, tranchée dans le dossier (12-tickets, T09-04), 30/11/2026 :
-	// la table naît vide et sans route pour la clé étrangère de
-	// restic_backups ; elle sort d'ici avec T09-06.
-	"external_destinations": "Q-T09-04-1, 30/11/2026",
-}
+var waitingTables = map[string]string{}
 
 // storeTouches dit si le Go du store lit la table et s'il l'écrit : la
 // lecture que fait la garde du schéma mort, et son verdict inverse pour

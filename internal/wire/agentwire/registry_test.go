@@ -49,6 +49,10 @@ func serverSamples(t *testing.T) map[Kind]any {
 		KindResticUserAdd:    ResticUserAddParams{User: "m-abc"},
 		KindResticUserRemove: ResticUserRemoveParams{User: "m-abc"},
 		KindResticProvision:  ResticProvisionParams{Target: "m-abc", Host: "nas.lan", Port: 8000, User: "m-def", Certificate: certificatePEM},
+		KindResticExternalProvision: ResticExternalProvisionParams{
+			DestinationID: "0123456789abcdef", Kind: ExternalKindS3, Endpoint: "https://s3.example.test", Bucket: "kagu-bucket",
+			Region: "eu-west-1", RepoPath: "kagu/vps-0a1b2c3d",
+		},
 		KindResticBackup: ResticBackupParams{
 			Target: "m-abc", Scope: ResticScopeService, Service: "wiki", ForceRelay: true, Volumes: []string{"wiki_data"}, Databases: []string{"wiki-db"},
 		},
@@ -63,13 +67,14 @@ func serverSamples(t *testing.T) map[Kind]any {
 // serverSecrets sont les secrets que le serveur signe avec les genres qui en
 // portent.
 var serverSecrets = map[Kind]any{
-	KindDockerDeploy:    DockerSecret{Env: "A=<b>&c\nB=é"},
-	KindDockerUpdate:    DockerSecret{Env: "A=1\n"},
-	KindResticUserAdd:   ResticUserSecret{RESTPassword: "p"},
-	KindResticProvision: ResticProvisionSecret{RESTPassword: "p", RepoPassword: "q"},
-	KindResticRetain:    ResticRetainSecret{RepoPassword: "q"},
-	KindResticVerify:    ResticVerifySecret{RepoPassword: "q"},
-	KindResticBrowse:    ResticBrowseSecret{RepoPassword: "q"},
+	KindDockerDeploy:            DockerSecret{Env: "A=<b>&c\nB=é"},
+	KindDockerUpdate:            DockerSecret{Env: "A=1\n"},
+	KindResticUserAdd:           ResticUserSecret{RESTPassword: "p"},
+	KindResticProvision:         ResticProvisionSecret{RESTPassword: "p", RepoPassword: "q"},
+	KindResticExternalProvision: ResticExternalProvisionSecret{AccessKey: "access-key-1", SecretKey: "secret-key-1", RepoPassword: "q"},
+	KindResticRetain:            ResticRetainSecret{RepoPassword: "q"},
+	KindResticVerify:            ResticVerifySecret{RepoPassword: "q"},
+	KindResticBrowse:            ResticBrowseSecret{RepoPassword: "q"},
 }
 
 func encodeSample(t *testing.T, sample any) json.RawMessage {
@@ -92,9 +97,10 @@ func TestR_A1_1_EachKindIsDeclaredOnceInTheRegistry(t *testing.T) {
 		}
 		seen[kind] = true
 		spec, _ := SpecOf(kind)
-		// Le droit est fixe, ou calculé sur l'ordre décodé : jamais les deux,
+		// Le droit est fixe, ou calculé sur l'ordre décodé (et alors, s'il en
+		// a un, le droit du genre est celui que les paramètres changent) :
 		// jamais aucun (R-A1-1).
-		if (spec.Right == "") == (spec.rightOf == nil) || spec.decodeParams == nil {
+		if (spec.Right == "" && spec.rightOf == nil) || spec.decodeParams == nil {
 			t.Errorf("%s: incomplete declaration", kind)
 		}
 		for _, check := range spec.Anchors {

@@ -18,6 +18,7 @@ import { newResticBackupPath, newTargetPath } from "../lib/backups";
 import { ago, formatRemaining } from "../lib/time";
 import { bytesQuantity } from "../lib/units";
 import { AccessSection } from "./backups/Access";
+import { EnvironmentsSection, ExternalDestinationsSection } from "./backups/ExternalDestinations";
 import { MatrixView } from "./backups/MatrixView";
 import { SourceCard } from "./backups/SourceCard";
 import { TargetsSection } from "./backups/Targets";
@@ -54,11 +55,13 @@ export function Backups() {
             <WatchSection />
             <SourcesSection overview={loaded} />
             <TargetsSection overview={loaded} />
+            <ExternalDestinationsSection overview={loaded} />
+            <EnvironmentsSection environments={loaded.environments} />
             <AccessSection sources={loaded.sources} />
           </div>
         )}
       </Loaded>
-      {/* La fenêtre de l'adresse : l'assistant, une cible, la clé, une destination, un plan. */}
+      {/* La fenêtre de l'adresse : l'assistant, une cible, la clé, une destination, un plan, une destination externe. */}
       <Outlet />
     </>
   );

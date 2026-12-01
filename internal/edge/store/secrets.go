@@ -40,7 +40,8 @@ func (db *DB) SetSealer(sealer Sealer) {
 type secretColumn struct {
 	table  string
 	column string
-	// keyColumn est la clé de la table quand elle n'a pas d'id.
+	// keyColumn est la clé de la table quand elle n'a pas d'id : une colonne, ou
+	// l'expression qui joint celles d'une clé double (external_sources).
 	keyColumn string
 }
 
@@ -61,7 +62,15 @@ var secretColumns = []secretColumn{
 	{table: "restic_links", column: "rest_password"},
 	{table: "restic_links", column: "repo_password"},
 	{table: "auth_settings", column: "totp_secret"},
+	{table: "external_destinations", column: "recovery_key"},
+	{table: "external_sources", column: "access_key", keyColumn: externalSourceKey},
+	{table: "external_sources", column: "secret_key", keyColumn: externalSourceKey},
+	{table: "external_sources", column: "repo_password", keyColumn: externalSourceKey},
 }
+
+// externalSourceKey est la valeur de ligne d'un secret de external_sources, par
+// la même forme que externalSourceRow : la clé double jointe d'une barre.
+const externalSourceKey = `destination_id || '/' || machine_id`
 
 func settingsPasswordScope() seal.Scope {
 	// La table des réglages n'a qu'une ligne, d'id 1.
@@ -261,6 +270,11 @@ type Forgotten struct {
 	// ResticLinks : les liens restic dont les mots de passe sont perdus. Les
 	// sources gardent les leurs ; le serveur ne purge plus ces dépôts.
 	ResticLinks int
+	// ExternalSources : les dépôts de destination externe dont les
+	// identifiants et le mot de passe sont perdus, et les destinations dont la
+	// clé de secours l'est aussi. Les sources gardent les leurs et sauvegardent
+	// encore ; « Tester » ne se rejoue qu'avec des identifiants ressaisis.
+	ExternalSources int
 }
 
 // ForgetSecrets est la sortie de secours d'une clé perdue : ce qui était
@@ -323,6 +337,18 @@ func (db *DB) ForgetSecrets(ctx context.Context, newToken func() (string, error)
 		forgotten.ResticLinks, err = countAffected(result)
 		if err != nil {
 			return fmt.Errorf("count forgotten restic links: %w", err)
+		}
+		result, err = tx.ExecContext(ctx, `UPDATE external_sources SET access_key = '', secret_key = '', repo_password = ''
+			WHERE access_key <> '' OR secret_key <> '' OR repo_password <> ''`)
+		if err != nil {
+			return fmt.Errorf("forget external source secrets: %w", err)
+		}
+		forgotten.ExternalSources, err = countAffected(result)
+		if err != nil {
+			return fmt.Errorf("count forgotten external sources: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE external_destinations SET recovery_key = '' WHERE recovery_key <> ''`); err != nil {
+			return fmt.Errorf("forget recovery keys: %w", err)
 		}
 		return nil
 	})

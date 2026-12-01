@@ -310,8 +310,9 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	// part sans ce jugement : l'agent le refuse et le note. Le même juge que
 	// l'écran (agentpolicy.Fit) : un agent qui n'a pas encore rapporté ses
 	// droits est inconnu, il juge seul.
-	if !spec.AgentJudgesAlone && target.Agent.Fit(spec.Right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
-		return Run{}, refusal.Missing(ErrRightMissing, spec.Right, machineID)
+	right := agentwire.RightOfParams(kind, params)
+	if !spec.AgentJudgesAlone && target.Agent.Fit(right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
+		return Run{}, refusal.Missing(ErrRightMissing, right, machineID)
 	}
 	// Une ancre que l'agent a dit tenir et que l'ordre ne satisfait pas : il le
 	// refuserait, la commande qui la pose est dans le refus.

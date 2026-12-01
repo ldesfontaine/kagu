@@ -118,6 +118,14 @@ func WithSecret[S any]() Option {
 	}
 }
 
+// BaseRight pose le droit d'un genre au droit calculé quand ses paramètres ne
+// le changent pas : celui que le genre exige le plus souvent, que les verbes
+// du registre citent (restic.verify exige restic.verify d'une cible, et
+// restic.produce pour le dépôt d'une destination).
+func BaseRight(right string) Option {
+	return func(spec *Spec) { spec.Right = right }
+}
+
 // Define déclare un genre dont les paramètres sont du type P.
 func Define[P any](kind Kind, right string, options ...Option) Spec {
 	return newSpec(kind, right, decoderOf[P](), options)
@@ -196,14 +204,22 @@ var registry = []Spec{
 	Define[ResticProvisionParams](KindResticProvision, agentpolicy.CapabilityResticProduce,
 		Journal("target", "host", "port", "user"), WithSecret[ResticProvisionSecret](),
 		Anchored(anchor.ResticTargetCert, func(params ResticProvisionParams) string { return PEMFingerprint(params.Certificate) })),
+	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
+	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticProduce,
+		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path"), WithSecret[ResticExternalProvisionSecret]()),
+	// @2 : le dépôt peut être celui d'une destination externe (« external:<id> »).
 	Define[ResticBackupParams](KindResticBackup, agentpolicy.CapabilityResticProduce,
-		Journal("target", "scope", "vmid", "guest_type", "service", "force_relay"),
+		Journal("target", "scope", "vmid", "guest_type", "service", "force_relay"), AtRevision(ResticExternalRevision),
 		AnchoredWhen(anchor.BackupGuest,
 			func(params ResticBackupParams) bool { return params.Scope == ResticScopeVM },
 			func(params ResticBackupParams) string { return strconv.Itoa(params.VMID) })),
-	Define[ResticRetainParams](KindResticRetain, agentpolicy.CapabilityResticTarget,
-		Journal("user", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret]()),
-	Define[ResticVerifyParams](KindResticVerify, agentpolicy.CapabilityResticVerify, Journal("user"), WithSecret[ResticVerifySecret]()),
+	// @2 : la rétention et la vérification d'un dépôt externe se font à la source, au droit restic.produce.
+	DefineRightOf(KindResticRetain, func(params ResticRetainParams) string {
+		return repositoryRight(params.Repo, agentpolicy.CapabilityResticTarget)
+	}, Journal("user", "repo", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret](), BaseRight(agentpolicy.CapabilityResticTarget), AtRevision(ResticExternalRevision)),
+	DefineRightOf(KindResticVerify, func(params ResticVerifyParams) string {
+		return repositoryRight(params.Repo, agentpolicy.CapabilityResticVerify)
+	}, Journal("user", "repo"), WithSecret[ResticVerifySecret](), BaseRight(agentpolicy.CapabilityResticVerify), AtRevision(ResticExternalRevision)),
 	Define[ResticBrowseParams](KindResticBrowse, agentpolicy.CapabilityResticBrowse, Journal("user", "snapshot", "path"), WithSecret[ResticBrowseSecret]()),
 	Define[ResticRestoreParams](KindResticRestore, agentpolicy.CapabilityResticRestore, Journal("target", "snapshot", "path", "stamp")),
 	DefineRightOf(KindRightRequest, requestedRight, Journal("right", "value"), JudgedByTheAgentAlone()),
@@ -324,6 +340,25 @@ func (o Order) Right() string {
 		return o.spec.Right
 	}
 	return o.spec.rightOf(o.Params)
+}
+
+// RightOfParams rend le droit qu'exige un ordre de ce genre avec ces
+// paramètres : le droit calculé s'il y en a un, celui du genre sinon. Des
+// paramètres qui ne se lisent pas gardent le droit du genre : l'agent les
+// refusera de toute façon.
+func RightOfParams(kind Kind, params json.RawMessage) string {
+	spec, known := SpecOf(kind)
+	if !known {
+		return ""
+	}
+	if !spec.RightIsComputed() {
+		return spec.Right
+	}
+	order, err := Decode(kind, params)
+	if err != nil || order.Right() == "" {
+		return spec.Right
+	}
+	return order.Right()
 }
 
 // Presented rend, pour chaque ancre qui borne l'ordre, la valeur qu'il lui
