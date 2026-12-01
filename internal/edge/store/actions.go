@@ -53,6 +53,32 @@ func (db *DB) InsertRun(ctx context.Context, run action.Run) (action.Run, error)
 	return run, err
 }
 
+// ServicesWithOpenRun rend les services dont le verrou est pris : ceux qui ont
+// un run ouvert, hors veto. C'est le prédicat de l'index action_runs_service_busy
+// (migration 066), lu au lieu d'être éprouvé par une écriture : la carte, la
+// page de statut, les puces et la fiche en tirent « en cours ».
+func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) {
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT service_id FROM action_runs
+		WHERE service_id IS NOT NULL AND state IN ('queued', 'sent', 'accepted') AND action <> 'docker.rollback'`)
+	if err != nil {
+		return nil, fmt.Errorf("list services with open run: %w", err)
+	}
+	defer rows.Close()
+	held := map[string]bool{}
+	for rows.Next() {
+		var serviceID string
+		if err := rows.Scan(&serviceID); err != nil {
+			return nil, fmt.Errorf("scan service with open run: %w", err)
+		}
+		held[serviceID] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list services with open run: %w", err)
+	}
+	return held, nil
+}
+
 // paramsText : des paramètres absents s'écrivent comme un objet vide.
 func paramsText(params []byte) string {
 	if len(params) == 0 {

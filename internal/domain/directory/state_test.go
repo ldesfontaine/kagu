@@ -58,14 +58,15 @@ type stateCase struct {
 	service    Service
 	containers []container.Container
 	online     bool
-	want       State
-	unknown    bool
+	// busy : le verrou du service est pris (un run ouvert, hors veto).
+	busy    bool
+	want    State
+	unknown bool
 }
 
 // oneTable est la table du ticket : tous en marche, un unhealthy, un
 // restarting, machine hors ligne ; plus les lignes que D1 §5 et 06 §2
-// tranchent. Le verrou pris n'y est pas : il vient avec #1067
-// (FIX-T0605-VERROU), après T06-07.
+// tranchent, et le verrou pris (FIX-T0605-VERROU, #1067).
 func oneTable() []stateCase {
 	undeclared := Service{}
 	return []stateCase{
@@ -96,6 +97,14 @@ func oneTable() []stateCase {
 		// 14-essais (geste 2 bis) signalé à Lucas.
 		{name: "géré, un conteneur sorti en erreur", service: managedService(LifeRunning), containers: []container.Container{exitedContainer(1)}, online: true, want: LifeRunning},
 		{name: "géré, machine hors ligne", service: managedService(LifeRunning), containers: []container.Container{runningContainer()}, online: false, unknown: true},
+		// Verrou pris (R-D1-6) : le geste en cours est ce que le service
+		// montre, quel que soit ce que Life ou les conteneurs disaient.
+		{name: "verrou pris, observé en marche", service: observedService(), containers: []container.Container{runningContainer()}, online: true, busy: true, want: StateInProgress},
+		{name: "verrou pris, observé sans conteneur", service: observedService(), online: true, busy: true, want: StateInProgress},
+		{name: "verrou pris, géré en marche", service: managedService(LifeRunning), containers: []container.Container{runningContainer()}, online: true, busy: true, want: StateInProgress},
+		{name: "verrou pris, géré en échec", service: managedService(LifeFailed), containers: []container.Container{exitedContainer(1)}, online: true, busy: true, want: StateInProgress},
+		{name: "verrou pris, géré déclaré (premier Déployer)", service: managedService(LifeDeclared), online: true, busy: true, want: StateInProgress},
+		{name: "verrou pris, libre en marche", service: freeService(LifeRunning), containers: []container.Container{runningContainer()}, online: true, busy: true, want: StateInProgress},
 	}
 }
 
@@ -107,7 +116,7 @@ func oneTable() []stateCase {
 func TestServiceState_OneTableForEveryReader(t *testing.T) {
 	for _, row := range oneTable() {
 		t.Run(row.name, func(t *testing.T) {
-			got, known := ServiceState(row.service, row.containers, row.online)
+			got, known := ServiceState(row.service, row.containers, row.online, row.busy)
 			if got != row.want || known == row.unknown {
 				t.Fatalf("ServiceState = %q, %v ; want %q, %v", got, known, row.want, !row.unknown)
 			}
@@ -130,9 +139,9 @@ func TestR_MODE_7_AnObservedAndAManagedServiceShareTheirStates(t *testing.T) {
 	}
 	for _, pair := range pairs {
 		t.Run(pair.name, func(t *testing.T) {
-			observed, observedCounts := ServiceState(observedService(), pair.containers, true)
-			managed, managedCounts := ServiceState(managedService(pair.life), nil, true)
-			free, freeCounts := ServiceState(freeService(pair.life), nil, true)
+			observed, observedCounts := ServiceState(observedService(), pair.containers, true, false)
+			managed, managedCounts := ServiceState(managedService(pair.life), nil, true, false)
+			free, freeCounts := ServiceState(freeService(pair.life), nil, true, false)
 			if observed == "" || observed != managed || managed != free || !observedCounts || !managedCounts || !freeCounts {
 				t.Fatalf("observé %q (%v), géré %q (%v), libre %q (%v) : un seul état attendu", observed, observedCounts, managed, managedCounts, free, freeCounts)
 			}
@@ -157,7 +166,7 @@ func TestR_MODE_7_AnObservedServiceNeverCarriesADeploymentState(t *testing.T) {
 	for _, first := range singles {
 		for _, second := range singles {
 			for _, online := range []bool{true, false} {
-				got, counts := ServiceState(observedService(), []container.Container{first, second}, online)
+				got, counts := ServiceState(observedService(), []container.Container{first, second}, online, false)
 				if counts && !slices.Contains(allowed, got) {
 					t.Errorf("observé %s + %s (en ligne %v) : %q, hors de %v", first.State, second.State, online, got, allowed)
 				}
@@ -165,7 +174,7 @@ func TestR_MODE_7_AnObservedServiceNeverCarriesADeploymentState(t *testing.T) {
 		}
 	}
 	// La garde voit quelque chose : un relevé simple a un état qui compte.
-	if got, counts := ServiceState(observedService(), []container.Container{runningContainer()}, true); !counts || got != LifeRunning {
+	if got, counts := ServiceState(observedService(), []container.Container{runningContainer()}, true, false); !counts || got != LifeRunning {
 		t.Fatalf("observé en marche : %q, %v", got, counts)
 	}
 }
@@ -176,12 +185,12 @@ func TestR_MODE_7_AnObservedServiceNeverCarriesADeploymentState(t *testing.T) {
 func TestServiceState_AnObservedServiceIgnoresAStrayLife(t *testing.T) {
 	stray := observedService()
 	stray.Life = LifeRunning
-	got, counts := ServiceState(stray, []container.Container{exitedContainer(1)}, true)
+	got, counts := ServiceState(stray, []container.Container{exitedContainer(1)}, true, false)
 	if got != LifeFailed || !counts {
 		t.Fatalf("observé avec life=running et un conteneur en erreur : %q, %v ; want failed", got, counts)
 	}
 	stray.Life = LifeRolledBack
-	if got, _ := ServiceState(stray, []container.Container{runningContainer()}, true); got != LifeRunning {
+	if got, _ := ServiceState(stray, []container.Container{runningContainer()}, true, false); got != LifeRunning {
 		t.Fatalf("observé avec life=rolled_back et tout en marche : %q ; want running", got)
 	}
 }
@@ -192,7 +201,7 @@ func TestServiceState_AnUnknownModeReadsTheContainers(t *testing.T) {
 	odd := observedService()
 	odd.Mode = "adopted"
 	odd.Life = LifeRunning
-	if got, _ := ServiceState(odd, []container.Container{exitedContainer(1)}, true); got == LifeRunning {
+	if got, _ := ServiceState(odd, []container.Container{exitedContainer(1)}, true, false); got == LifeRunning {
 		t.Fatalf("mode inconnu avec life=running et un conteneur en erreur : %q, jamais running", got)
 	}
 }
@@ -201,7 +210,7 @@ func TestServiceState_AnUnknownModeReadsTheContainers(t *testing.T) {
 // fautif ou hostile, texte borné mais non fiable) n'est jamais « en marche ».
 func TestServiceState_AnUnknownContainerStateIsNeverRunning(t *testing.T) {
 	for _, odd := range []container.State{"", "Running", "running ", "bogus\x1b[2J"} {
-		got, counts := ServiceState(observedService(), []container.Container{{ID: "c_odd", UnitID: appUnit, State: odd}}, true)
+		got, counts := ServiceState(observedService(), []container.Container{{ID: "c_odd", UnitID: appUnit, State: odd}}, true, false)
 		if counts && got == LifeRunning {
 			t.Errorf("état %q : running", odd)
 		}
@@ -213,7 +222,7 @@ func TestServiceState_AnUnknownContainerStateIsNeverRunning(t *testing.T) {
 func TestServiceState_AnArchivedContainerIsNeverRunning(t *testing.T) {
 	gone := runningContainer()
 	gone.ArchivedAt = time.Unix(2, 0)
-	got, counts := ServiceState(observedService(), []container.Container{gone}, true)
+	got, counts := ServiceState(observedService(), []container.Container{gone}, true, false)
 	if counts && got == LifeRunning {
 		t.Fatalf("seul conteneur archivé : %q, jamais running", got)
 	}
@@ -224,7 +233,7 @@ func TestServiceState_AnArchivedContainerIsNeverRunning(t *testing.T) {
 // disait inconnu, la page de statut panne : aucun des deux ne disait en
 // marche) : rien ne dit l'état.
 func TestServiceState_AMuteMachineIsNeverRunning(t *testing.T) {
-	got, counts := ServiceState(observedService(), []container.Container{runningContainer(), runningContainer()}, false)
+	got, counts := ServiceState(observedService(), []container.Container{runningContainer(), runningContainer()}, false, false)
 	if counts && got == LifeRunning {
 		t.Fatalf("machine muette : %q, jamais running", got)
 	}

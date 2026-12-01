@@ -32,7 +32,7 @@ func machineState(status machine.Status) (State, bool) {
 // membre du composant, dit la vérité. Un service dont rien ne dit l'état
 // (ses conteneurs n'ont jamais tourné, ou il n'a qu'un binaire, qu'aucun
 // agent ne regarde encore) n'apporte rien.
-func declaredServiceState(found directory.Service, containersByUnit map[string][]container.Container, observed bool) (State, bool) {
+func declaredServiceState(found directory.Service, containersByUnit map[string][]container.Container, observed, busy bool) (State, bool) {
 	if !observed {
 		return StateDown, true
 	}
@@ -40,7 +40,7 @@ func declaredServiceState(found directory.Service, containersByUnit map[string][
 	for _, unit := range found.Units {
 		containers = append(containers, containersByUnit[unit.ID]...)
 	}
-	state, known := directory.ServiceState(found, containers, observed)
+	state, known := directory.ServiceState(found, containers, observed, busy)
 	if !known {
 		return StateUnknown, false
 	}
@@ -48,14 +48,15 @@ func declaredServiceState(found directory.Service, containersByUnit map[string][
 }
 
 // publicStateOf traduit l'état d'un service pour le visiteur : en marche,
-// opérationnel ; l'orange (revenu à la version d'avant, attend une décision),
+// opérationnel ; l'orange (revenu à la version d'avant, attend une décision) et
+// le geste en cours (le service se redéploie, il peut ne pas répondre),
 // dégradé ; tout ce qui ne sert pas (en échec, arrêté, retiré, jamais
 // déployé), une panne : pour le visiteur, il ne répond pas.
 func publicStateOf(state directory.State) State {
 	switch state {
 	case directory.LifeRunning:
 		return StateOperational
-	case directory.LifeRolledBack, directory.LifeAwaitingDecision:
+	case directory.LifeRolledBack, directory.LifeAwaitingDecision, directory.StateInProgress:
 		return StateDegraded
 	}
 	return StateDown
@@ -100,9 +101,11 @@ type facts struct {
 	// d'unité.
 	declared         map[string]directory.Service
 	containersByUnit map[string][]container.Container
-	heartbeats       map[string]heartbeat.Heartbeat
-	probes           map[string]probe.Probe
-	now              time.Time
+	// Les services dont le verrou est pris : un geste est en cours.
+	busy       map[string]bool
+	heartbeats map[string]heartbeat.Heartbeat
+	probes     map[string]probe.Probe
+	now        time.Time
 }
 
 // observed dit si la machine signale encore ; une machine inconnue ne le
@@ -134,7 +137,7 @@ func (f facts) fill(member *Member) {
 		if found.Title != "" {
 			member.Name = found.Title
 		}
-		member.State, member.Counts = declaredServiceState(found, f.containersByUnit, f.observed(found.MachineID))
+		member.State, member.Counts = declaredServiceState(found, f.containersByUnit, f.observed(found.MachineID), f.busy[found.ID])
 	case KindHeartbeat:
 		found, ok := f.heartbeats[member.ID]
 		if !ok {

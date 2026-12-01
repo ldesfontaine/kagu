@@ -67,6 +67,12 @@ type fakeSources struct {
 	alerts     []alert.Alert
 	services   []directory.Service
 	containers []container.Container
+	// busy : les services dont le verrou est pris.
+	busy map[string]bool
+}
+
+func (f fakeSources) ServicesWithOpenRun(context.Context) (map[string]bool, error) {
+	return f.busy, nil
 }
 
 func (f fakeSources) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {

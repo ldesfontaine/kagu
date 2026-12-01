@@ -113,6 +113,10 @@ func (s *Server) networkInstances(ctx context.Context, declared []directory.Serv
 	if err != nil {
 		return nil, err
 	}
+	busy, err := s.reader.ServicesWithOpenRun(ctx)
+	if err != nil {
+		return nil, err
+	}
 	owners := map[string]directory.Service{}
 	for _, owner := range declared {
 		owners[owner.ID] = chipServiceOf(owner)
@@ -139,6 +143,7 @@ func (s *Server) networkInstances(ctx context.Context, declared []directory.Serv
 		if found.ServiceID == "" {
 			found.ServiceID = item.DeclaredServiceID
 			found.Service = owners[item.DeclaredServiceID]
+			found.Busy = busy[item.DeclaredServiceID]
 		}
 		for _, port := range item.Ports {
 			if port.IsPublic() && !slices.Contains(found.PublicPorts, port.HostPort) {

@@ -225,7 +225,7 @@ func (s *Service) judge(component *Component, known facts, incidents []Incident)
 	component.Effective = effective(component.Derived, override(component.ID, incidents))
 }
 
-// facts lit tous les objets d'un coup : cinq lectures, quel que soit le
+// facts lit tous les objets d'un coup : six lectures, quel que soit le
 // nombre de composants.
 func (s *Service) facts(ctx context.Context) (facts, error) {
 	known := facts{
@@ -249,6 +249,9 @@ func (s *Service) facts(ctx context.Context) (facts, error) {
 	}
 	for _, found := range declared {
 		known.declared[found.ID] = found
+	}
+	if known.busy, err = s.reader.ServicesWithOpenRun(ctx); err != nil {
+		return facts{}, err
 	}
 	containers, err := s.reader.ListContainers(ctx, "")
 	if err != nil {

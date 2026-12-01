@@ -52,7 +52,7 @@ export type ZoneSource = "firewall" | "vlan" | "subnet";
 // Ce que dit la pastille d'un service, l'état que le serveur a calculé
 // (directory.ServiceState) dans les mots de la carte ; « missing » : déclaré,
 // la machine ne le montre pas.
-export type ServiceState = "running" | "degraded" | "stopped" | "failed" | "missing" | "unknown";
+export type ServiceState = "running" | "degraded" | "stopped" | "failed" | "in_progress" | "missing" | "unknown";
 
 export interface MapZone {
   id: string;

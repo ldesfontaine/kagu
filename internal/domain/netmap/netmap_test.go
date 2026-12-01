@@ -377,6 +377,8 @@ func TestChipState_TranslatesTheServiceState(t *testing.T) {
 		{"unité en échec", Instance{Kind: ServiceSystemd, Active: "failed"}, true, StateFailed},
 		{"unité inactive", Instance{Kind: ServiceSystemd, Active: "inactive"}, true, StateStopped},
 		{"machine muette", Instance{Containers: []container.Container{running}}, false, StateUnknown},
+		{"verrou pris", Instance{Containers: []container.Container{running}, Service: managed(directory.LifeRunning), Busy: true}, true, StateInProgress},
+		{"verrou pris, machine muette", Instance{Containers: []container.Container{running}, Busy: true}, false, StateUnknown},
 		{"géré, machine muette", Instance{Containers: []container.Container{running}, Service: managed(directory.LifeRunning)}, false, StateUnknown},
 	}
 	for _, c := range cases {

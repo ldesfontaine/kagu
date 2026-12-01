@@ -31,6 +31,8 @@ const (
 	StateDegraded = "degraded"
 	StateStopped  = "stopped"
 	StateFailed   = "failed"
+	// StateInProgress : un geste tient le verrou du service.
+	StateInProgress = "in_progress"
 	// StateMissing : l'annuaire le déclare, la machine ne le montre pas.
 	StateMissing = "missing"
 	StateUnknown = "unknown"
@@ -116,6 +118,8 @@ type Instance struct {
 	// Le service déclaré qui porte l'instance, réduit à ce qui juge son état
 	// (mode et life) ; vide pour un conteneur que l'annuaire ne connaît pas.
 	Service directory.Service
+	// Busy : le verrou du service est pris (un geste est en cours).
+	Busy bool
 	// Pour une unité systemd : son état actif ; vide s'il n'est pas relevé.
 	Active      string
 	ContainerID string
