@@ -9,8 +9,6 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-
-	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
 
 // R-E3-4 : la clé de secours fait 256 bits en base64url, et deux tirages ne se
@@ -34,7 +32,7 @@ func TestR_E3_4_RecoveryKeyIs256BitsAndEachDrawIsNew(t *testing.T) {
 }
 
 // R-E3-4 : le mot de passe d'un dépôt est HKDF-SHA-256 de la clé, sans sel,
-// sous l'étiquette « <produit>/restic/<id machine> » ou « <produit>/database ».
+// sous l'étiquette « kagu/restic/<id machine> » ou « kagu/database ».
 // Le test refait la dérivation seul : la restauration sur une machine neuve
 // recalcule le même mot de passe, le code n'a pas le droit de choisir un autre
 // sel ni une autre étiquette.
@@ -48,7 +46,7 @@ func TestR_E3_4_RepositoryPasswordsAreDerivedByHKDFFromTheRecoveryKey(t *testing
 		t.Fatal(err)
 	}
 	labels := []string{MachineLabel("m-0123456789abcdef"), MachineLabel("m-fedcba9876543210"), DatabaseLabel}
-	if labels[0] != brand.ID+"/restic/m-0123456789abcdef" || labels[2] != brand.ID+"/database" {
+	if labels[0] != "kagu/restic/m-0123456789abcdef" || labels[2] != "kagu/database" {
 		t.Fatalf("étiquettes %v : elles sont figées par le dossier", labels)
 	}
 	seen := map[string]bool{}
@@ -96,5 +94,28 @@ func TestR_E3_5_RecoveryKeyIsRedactedWhenPrinted(t *testing.T) {
 	}
 	if fmt.Sprint(key) != redacted {
 		t.Errorf("la clé imprimée rend %q", fmt.Sprint(key))
+	}
+}
+
+// R-E3-4 : valeurs connues, calculées hors du code (HKDF-SHA-256, sel nul,
+// RFC 5869) pour la clé 00 01 02 … 1f. Elles ne changent jamais : changer
+// l'étiquette, le sel ou la fonction rendrait illisible tout dépôt déjà écrit,
+// et la clé de secours déjà remise inutile.
+func TestR_E3_4_KnownKeyGivesKnownRepositoryPasswords(t *testing.T) {
+	var key Key
+	for index := range key.raw {
+		key.raw[index] = byte(index)
+	}
+	for label, want := range map[string]string{
+		"kagu/restic/m-0123456789abcdef": "TO6tVw41ghmOLsZX3o2-eWocuCxhw5RYbLF41UN2miA",
+		"kagu/database":                  "zkFBFdPwd5DTmlCk6cNzDeoXvqK-GoVwqZ5FdHOcBF8",
+	} {
+		got, err := key.Password(label)
+		if err != nil || got != want {
+			t.Errorf("%s : %q (%v), attendu %q", label, got, err, want)
+		}
+	}
+	if got := MachineLabel("m-0123456789abcdef"); got != "kagu/restic/m-0123456789abcdef" || DatabaseLabel != "kagu/database" {
+		t.Errorf("étiquettes %q et %q", got, DatabaseLabel)
 	}
 }

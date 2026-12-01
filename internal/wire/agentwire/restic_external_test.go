@@ -3,6 +3,7 @@ package agentwire
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -23,7 +24,7 @@ const (
 	externalWitnessSecret   = "secret-key-witness-77d2b3f01a9c4e55"  // gitleaks:allow -- faux secret de test
 	externalWitnessPassword = "repo-password-witness-a41b8c0d92e7f3" // gitleaks:allow -- faux secret de test
 
-	externalProvisionParams = `{"destination_id":"0123456789abcdef","kind":"s3","endpoint":"https://s3.example.test","bucket":"kagu-bucket","region":"eu-west-1","repo_path":"kagu/vps-1-0a1b2c3d"}`
+	externalProvisionParams = `{"destination_id":"0123456789abcdef","kind":"s3","endpoint":"https://s3.example.org","bucket":"kagu-bucket","region":"eu-west-1","repo_path":"kagu/vps-1-0a1b2c3d"}`
 	externalProvisionSecret = `{"access_key":"` + externalWitnessAccess + `","secret_key":"` + externalWitnessSecret + `","repo_password":"` + externalWitnessPassword + `"}`
 
 	// restic.retain et restic.verify vers un dépôt externe : le champ `repo`
@@ -260,15 +261,15 @@ func TestR_E3_5_ExternalProvisionIsAnnouncedOnce(t *testing.T) {
 // l'agent : https, un hôte, rien d'autre ; http seulement vers la boucle
 // locale. Une adresse qui porte des identifiants ou un chemin est refusée.
 func TestR_E3_5_AnS3EndpointIsAnHTTPSAddressAndNothingElse(t *testing.T) {
-	for _, good := range []string{"https://s3.example.test", "https://s3.example.test:9000", "https://s3.example.test/", "http://127.0.0.1:9000", "http://[::1]:9000"} {
+	for _, good := range []string{"https://s3.example.org", "https://s3.example.org:9000", "https://s3.example.org/", "http://127.0.0.1:9000", "http://[::1]:9000"} {
 		if _, err := ParseS3Endpoint(good); err != nil {
 			t.Errorf("%q refusée : %v", good, err)
 		}
 	}
 	for _, bad := range []string{
-		"", "s3.example.test", "ftp://s3.example.test", "http://s3.example.test", "http://10.0.0.1:9000",
-		"https://user:pass@s3.example.test", "https://s3.example.test/seau", "https://s3.example.test?x=1", "https://s3.example.test#frag",
-		"https://s3.example.test:99999", "https://s3.example.test:port", "https://", "https://exemple espace.test",
+		"", "s3.example.org", "ftp://s3.example.org", "http://s3.example.org", "http://10.0.0.1:9000",
+		"https://user:pass@s3.example.org", "https://s3.example.org/seau", "https://s3.example.org?x=1", "https://s3.example.org#frag",
+		"https://s3.example.org:99999", "https://s3.example.org:port", "https://", "https://exemple espace.test",
 		"https://" + strings.Repeat("a", 300) + ".test",
 	} {
 		if _, err := ParseS3Endpoint(bad); err == nil {
@@ -305,7 +306,8 @@ func TestR_E3_2_AnExternalRepositoryIsNamedByItsDestinationAndNothingElse(t *tes
 
 // R-E3-19, Q-T09-06-2 : le droit d'un ordre se calcule sur ses paramètres, au
 // serveur comme à l'agent (une seule fonction) ; des paramètres illisibles
-// gardent le droit du genre.
+// d'un genre au droit calculé n'ont aucun droit à juger : refusés, jamais
+// retombés sur un droit vide.
 func TestR_E3_19_TheRightOfAnOrderIsComputedOnItsParameters(t *testing.T) {
 	for _, tested := range []struct {
 		kind   Kind
@@ -316,13 +318,23 @@ func TestR_E3_19_TheRightOfAnOrderIsComputedOnItsParameters(t *testing.T) {
 		{KindResticRetain, `{"user":"` + sampleUser(t) + `","keep_last":0,"keep_daily":7,"keep_weekly":4,"keep_monthly":6,"keep_yearly":0}`, agentpolicy.CapabilityResticTarget},
 		{KindResticVerify, externalVerifyParams, agentpolicy.CapabilityResticProduce},
 		{KindResticVerify, `{"user":"` + sampleUser(t) + `"}`, agentpolicy.CapabilityResticVerify},
-		{KindResticVerify, `pas du json`, agentpolicy.CapabilityResticVerify},
 		{KindResticBackup, `{}`, agentpolicy.CapabilityResticProduce},
 		{KindAgentPing, ``, agentpolicy.CapabilityObserve},
 	} {
-		if got := RightOfParams(tested.kind, json.RawMessage(tested.params)); got != tested.want {
-			t.Errorf("%s %s : droit %q, attendu %q", tested.kind, tested.params, got, tested.want)
+		got, err := RightOfParams(tested.kind, json.RawMessage(tested.params))
+		if err != nil || got != tested.want {
+			t.Errorf("%s %s : droit %q (%v), attendu %q", tested.kind, tested.params, got, err, tested.want)
 		}
+	}
+	for _, kind := range []Kind{KindResticRetain, KindResticVerify, KindRightRequest} {
+		for _, malformed := range []string{`pas du json`, ``, `{"user":"","repo":"","extra":1}`, `{"user":"","repo":""}`} {
+			if got, err := RightOfParams(kind, json.RawMessage(malformed)); !errors.Is(err, ErrOrderMalformed) || got != "" {
+				t.Errorf("%s %q : droit %q (%v), il faut un refus", kind, malformed, got, err)
+			}
+		}
+	}
+	if _, err := RightOfParams("pas.un.genre", nil); !errors.Is(err, ErrNotAnOrder) {
+		t.Errorf("un genre inconnu : %v", err)
 	}
 }
 

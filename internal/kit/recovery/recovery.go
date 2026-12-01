@@ -17,13 +17,11 @@ import (
 // KeyBytes : 256 bits.
 const KeyBytes = 32
 
-// Les étiquettes de dérivation sont figées : la restauration sur une machine
-// neuve recalcule les mêmes mots de passe. Comme toute étiquette qui porte le
-// nom du produit, elles en dérivent (brand.ID) : le dossier les écrit encore
-// sous l'ancien nom (R-E3-4), que T04-18 a retiré du code.
+// Les étiquettes de dérivation sont figées dans brand : elles ne suivent pas
+// le nom du produit (R-E3-4).
 const (
-	machineLabelPrefix = brand.ID + "/restic/"
-	DatabaseLabel      = brand.ID + "/database"
+	machineLabelPrefix = brand.RecoveryMachineLabelPrefix
+	DatabaseLabel      = brand.RecoveryDatabaseLabel
 )
 
 const redacted = "[secret]"

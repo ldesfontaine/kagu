@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -47,7 +46,7 @@ const externalDestination = "0123456789abcdef"
 
 func externalParams() agentwire.ResticExternalProvisionParams {
 	return agentwire.ResticExternalProvisionParams{
-		DestinationID: externalDestination, Kind: agentwire.ExternalKindS3, Endpoint: "https://s3.example.test",
+		DestinationID: externalDestination, Kind: agentwire.ExternalKindS3, Endpoint: "https://s3.example.org",
 		Bucket: "kagu-bucket", Region: "eu-west-1", RepoPath: "kagu/vps-0a1b2c3d",
 	}
 }
@@ -111,13 +110,6 @@ func isAllowedResticVariable(name string) bool {
 func TestR_E3_5_ExternalCredentialsReachResticOnlyThroughItsEnvironment(t *testing.T) {
 	b := newResticBench(t, "restic.produce")
 	b.service(t, "ghost")
-	// Le dépôt n'existe pas : la première relecture le dit (code 10), restic init le crée.
-	b.restic.answer = func(call fakeCall, number int, stdout, _ io.Writer) int {
-		if number == 1 {
-			return restic.ExitRepositoryMissing
-		}
-		return writeSummary(stdout)
-	}
 	provision := externalProvisionOrder(t)
 	backup := externalBackupOrder(t, "ghost")
 	expectResult(t, b.play(t, provision), agentwire.ActionSucceeded, "")
@@ -151,8 +143,8 @@ func TestR_E3_5_ExternalCredentialsReachResticOnlyThroughItsEnvironment(t *testi
 	if !sawCredentials {
 		t.Error("aucun appel à restic ne reçoit AWS_ACCESS_KEY_ID et AWS_SECRET_ACCESS_KEY dans son environnement")
 	}
-	if !slices.ContainsFunc(calls, func(call fakeCall) bool { return slices.Contains(call.args, "init") }) {
-		t.Errorf("le dépôt absent n'est pas créé par restic init : %v", calls)
+	if first := calls[0].args; !slices.Contains(first, "init") {
+		t.Errorf("la mise à disposition commence par restic init (jamais par une relecture qui réessaie un seau absent), pas par %v", first)
 	}
 }
 
@@ -425,7 +417,7 @@ func TestR_E3_5_ALooseOrMalformedStateIsRefused(t *testing.T) {
 func TestR_E3_5_AMalformedProvisionOrderLaunchesNothing(t *testing.T) {
 	b := newResticBench(t, "restic.produce")
 	badEndpoint := externalParams()
-	badEndpoint.Endpoint = "http://s3.example.test"
+	badEndpoint.Endpoint = "http://s3.example.org"
 	badSecret := externalSecret()
 	badSecret.AccessKey = "AKIA WITNESS"
 	for _, order := range map[string]externalOrder{

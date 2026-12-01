@@ -15,14 +15,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Le critère 1 d'E3 sur MinIO, avec le vrai restic, pour la partie « un
-// service » (la base est celle de T09-09). Le test saute sans les deux
-// binaires (KAGU_TEST_MINIO, KAGU_TEST_RESTIC, ou le PATH) : la CI les installe.
+// service » (la base est celle de T09-09). Les deux binaires viennent de
+// `make test-tools` (bin/, versions et sommes épinglées), que `make test` pose
+// et exporte (KAGU_TEST_MINIO, KAGU_TEST_RESTIC), ou du PATH. Sans eux, le test
+// saute en local ; avec CI dans l'environnement, il échoue : le critère 1 ne se
+// tient pas par un test qui saute.
 
 const (
 	minioUser     = "kagu-minio-admin"
@@ -40,7 +42,7 @@ type minioFixture struct {
 }
 
 // lookTool rend le binaire d'un outil, par la variable d'environnement puis
-// par le PATH ; saute le test s'il manque.
+// par le PATH. Absent : le test saute, sauf en CI où il échoue.
 func lookTool(t *testing.T, variable, name string) string {
 	t.Helper()
 	if path := os.Getenv(variable); path != "" {
@@ -48,7 +50,10 @@ func lookTool(t *testing.T, variable, name string) string {
 	}
 	path, err := exec.LookPath(name)
 	if err != nil {
-		t.Skipf("%s absent du PATH (ou %s) : le critère 1 d'E3 ne se joue qu'avec lui", name, variable)
+		if os.Getenv("CI") != "" {
+			t.Fatalf("%s absent (%s, PATH) : la CI doit poser les outils de test (make test-tools) avant les tests", name, variable)
+		}
+		t.Skipf("%s absent du PATH (ou %s) : make test-tools le pose, le critère 1 d'E3 ne se joue qu'avec lui", name, variable)
 	}
 	return path
 }
@@ -124,7 +129,7 @@ func TestR_E3_2_OnMinIO_ProvisionBackupRetainAndVerifyWithTheRealRestic(t *testi
 	s3 := startMinIO(t)
 
 	recovery := []byte("0123456789abcdef0123456789abcdef") // 256 bits fixes : le test refait la dérivation
-	derived, err := hkdf.Key(sha256.New, recovery, nil, brand.ID+"/restic/vps", 32)
+	derived, err := hkdf.Key(sha256.New, recovery, nil, "kagu/restic/vps", 32)
 	if err != nil {
 		t.Fatal(err)
 	}

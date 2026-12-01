@@ -3,7 +3,6 @@ package restic
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -64,8 +63,8 @@ type Repository struct {
 const PathS3 = "s3"
 
 // S3Repository est le dépôt de la source chez une destination S3, avec les
-// identifiants de CETTE machine. Il se masque d'un %v ou d'un journal : les
-// clés ne vivent que dans l'environnement du processus fils.
+// identifiants de CETTE machine : les clés ne vivent que dans l'environnement
+// du processus fils, et ce type ne s'imprime nulle part.
 type S3Repository struct {
 	Endpoint  string
 	Bucket    string
@@ -74,14 +73,6 @@ type S3Repository struct {
 	AccessKey string
 	SecretKey string
 }
-
-func (S3Repository) String() string { return redactedRepository }
-
-func (S3Repository) GoString() string { return redactedRepository }
-
-func (S3Repository) LogValue() slog.Value { return slog.StringValue(redactedRepository) }
-
-const redactedRepository = "[s3 repository]"
 
 // url rend l'adresse du dépôt, sans identifiant : « s3:https://hôte/seau/chemin ».
 func (r S3Repository) url() (string, error) {

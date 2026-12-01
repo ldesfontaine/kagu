@@ -1,6 +1,7 @@
 package restic
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -158,7 +159,7 @@ func (s *Service) TestDestination(ctx context.Context, id string) error {
 	for _, source := range sourcesOfDestination(listed, id) {
 		if err := s.sendProvision(ctx, destination, source); err != nil {
 			s.logger.Warn("external provision not sent", "destination_id", id, "source", source.MachineID, "error", err)
-			firstRefusal = cmpFirst(firstRefusal, err)
+			firstRefusal = cmp.Or(firstRefusal, err)
 			continue
 		}
 		sent++
@@ -168,13 +169,6 @@ func (s *Service) TestDestination(ctx context.Context, id string) error {
 	}
 	s.auditor.Record(ctx, destinationEvent(audit.ResticDestinationTest, destination, sent))
 	return s.refreshTest(ctx, id)
-}
-
-func cmpFirst(first, next error) error {
-	if first != nil {
-		return first
-	}
-	return next
 }
 
 // sendProvision envoie restic.external.provision à une source et suit son issue.

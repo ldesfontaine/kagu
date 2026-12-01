@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
-	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/domain/restic"
+	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -81,7 +83,7 @@ type externalDestination struct {
 func (b *externalBench) createDestination(t *testing.T) externalDestination {
 	t.Helper()
 	got := callAPI(b.Server, http.MethodPost, "/api/backups/external-destinations", map[string]any{
-		"name": "coffre", "endpoint": "https://s3.example.test", "bucket": "kagu-bucket", "region": "eu-west-1",
+		"name": "coffre", "endpoint": "https://s3.example.org", "bucket": "kagu-bucket", "region": "eu-west-1",
 		"sources": []map[string]string{{"machine_id": resticSourceID, "access_key": externalAccessKey, "secret_key": externalSecretKey}},
 	})
 	if got.Code != http.StatusCreated {
@@ -102,6 +104,7 @@ func (b *externalBench) testDestination(t *testing.T, destination externalDestin
 		t.Fatalf("tester la destination : %d %s", got.Code, got.Body.String())
 	}
 	order := b.source.next(t, agentwire.KindResticExternalProvision)
+	b.sourceNoted(t, order, provisionRun)
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded})
 	return order
 }
@@ -125,9 +128,41 @@ func (b *externalBench) night(t *testing.T) func() {
 	}
 }
 
+// noted attend que le serveur ait noté l'ordre sur sa sauvegarde : il l'écrit
+// après l'envoi, et une issue rapportée avant lui ne retrouverait pas sa ligne.
+// Un agent réel n'est jamais si prompt ; le banc, si.
+func (b *externalBench) noted(t *testing.T, order agentwire.OrderBody) {
+	t.Helper()
+	waittest.Until(t, "the backup to carry the run "+order.RunID, func() bool {
+		backups, err := b.db.ListResticBackups(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(backups, func(backup restic.Backup) bool { return backup.LastRunID == order.RunID })
+	})
+}
+
+// sourceNoted attend que le serveur ait noté l'ordre sur la source de la
+// destination (mise à disposition, vérification) : même raison que noted.
+func (b *externalBench) sourceNoted(t *testing.T, order agentwire.OrderBody, runOf func(restic.ExternalSource) string) {
+	t.Helper()
+	waittest.Until(t, "the source to carry the run "+order.RunID, func() bool {
+		sources, err := b.db.ListExternalSources(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(sources, func(source restic.ExternalSource) bool { return runOf(source) == order.RunID })
+	})
+}
+
+func provisionRun(source restic.ExternalSource) string { return source.Provision.RunID }
+
+func verifyRun(source restic.ExternalSource) string { return source.Verify.RunID }
+
 // succeed rapporte la réussite de l'ordre de sauvegarde donné.
 func (b *externalBench) succeed(t *testing.T, order agentwire.OrderBody) {
 	t.Helper()
+	b.noted(t, order)
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: &agentwire.ResticRunReport{
 		Path: agentwire.ResticPathDirect, Reason: agentwire.ResticReachable, SnapshotID: strings.Repeat("a", 64), BytesAdded: 1,
 	}})
@@ -138,6 +173,7 @@ func (b *externalBench) succeed(t *testing.T, order agentwire.OrderBody) {
 func (b *externalBench) verified(t *testing.T) {
 	t.Helper()
 	verify := b.source.next(t, agentwire.KindResticVerify)
+	b.sourceNoted(t, verify, verifyRun)
 	b.reportRun(t, agentwire.ActionResult{RunID: verify.RunID, State: agentwire.ActionSucceeded, Verify: &agentwire.ResticVerifyReport{Snapshots: 1, Files: 1, Bytes: 1}})
 }
 
@@ -220,7 +256,7 @@ func TestR_E3_5_NothingSensibleIsFoundAnywhereAfterTheScenario(t *testing.T) {
 	if recovery == nil {
 		t.Fatalf("la clé de secours montrée n'est pas de 256 bits en base64url : %q", destination.RecoveryKey)
 	}
-	password := derivedPassword(t, recovery, brand.ID+"/restic/"+resticSourceID)
+	password := derivedPassword(t, recovery, "kagu/restic/"+resticSourceID)
 
 	// Les identifiants et le mot de passe dérivé voyagent dans le secret de
 	// l'ordre, jamais dans ses paramètres.
@@ -291,9 +327,9 @@ func TestR_E3_5_ADestinationIsNeverReachedByATokenAndRefusesWhatIsNotAnAddress(t
 		}
 	}
 	for name, endpoint := range map[string]string{
-		"identifiants dans l'adresse": "https://" + externalAccessKey + ":" + externalSecretKey + "@s3.example.test",
-		"http hors boucle locale":     "http://s3.example.test",
-		"un chemin":                   "https://s3.example.test/seau",
+		"identifiants dans l'adresse": "https://" + externalAccessKey + ":" + externalSecretKey + "@s3.example.org",
+		"http hors boucle locale":     "http://s3.example.org",
+		"un chemin":                   "https://s3.example.org/seau",
 	} {
 		got := callAPI(bench.Server, http.MethodPost, "/api/backups/external-destinations", map[string]any{
 			"name": "autre", "endpoint": endpoint, "bucket": "kagu-bucket", "region": "eu-west-1",
@@ -444,6 +480,7 @@ func TestR_E3_19_TheSourceVerifiesItsOwnRepositoryEveryWeekAndTheAlertHasTwoBoun
 	if !strings.Contains(string(verify.Params), "external:"+destination.ID) || len(verify.Secret) != 0 {
 		t.Errorf("restic.verify doit viser external:%s et ne porter aucun secret (l'agent a les siens) : %s / %d octets de secret", destination.ID, verify.Params, len(verify.Secret))
 	}
+	bench.sourceNoted(t, verify, verifyRun)
 	bench.reportRun(t, agentwire.ActionResult{RunID: verify.RunID, State: agentwire.ActionSucceeded, Verify: &agentwire.ResticVerifyReport{Snapshots: 1, Files: 2, Bytes: 10}})
 	passed()
 	if at := bench.verifiedAt(t, destination); at.IsZero() {
@@ -513,6 +550,7 @@ func TestR_E3_7_AFailedExternalBackupOpensBackupFailed(t *testing.T) {
 
 	passed := bench.night(t)
 	order := bench.source.next(t, agentwire.KindResticBackup)
+	bench.noted(t, order)
 	bench.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
 	// La nuit vérifie ensuite le dépôt, jamais vérifié.
 	bench.verified(t)
@@ -529,7 +567,7 @@ func TestR_E3_7_AFailedExternalBackupOpensBackupFailed(t *testing.T) {
 func TestR_E3_4_TheRecoveryKeyIsInTheCreationAnswerAloneAndNeverCached(t *testing.T) {
 	bench := newExternalBench(t)
 	body := map[string]any{
-		"name": "coffre", "endpoint": "https://s3.example.test", "bucket": "kagu-bucket", "region": "eu-west-1",
+		"name": "coffre", "endpoint": "https://s3.example.org", "bucket": "kagu-bucket", "region": "eu-west-1",
 		"sources": []map[string]string{{"machine_id": resticSourceID, "access_key": externalAccessKey, "secret_key": externalSecretKey}},
 	}
 	created := callAPI(bench.Server, http.MethodPost, "/api/backups/external-destinations", body)

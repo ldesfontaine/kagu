@@ -118,14 +118,6 @@ func WithSecret[S any]() Option {
 	}
 }
 
-// BaseRight pose le droit d'un genre au droit calculé quand ses paramètres ne
-// le changent pas : celui que le genre exige le plus souvent, que les verbes
-// du registre citent (restic.verify exige restic.verify d'une cible, et
-// restic.produce pour le dépôt d'une destination).
-func BaseRight(right string) Option {
-	return func(spec *Spec) { spec.Right = right }
-}
-
 // Define déclare un genre dont les paramètres sont du type P.
 func Define[P any](kind Kind, right string, options ...Option) Spec {
 	return newSpec(kind, right, decoderOf[P](), options)
@@ -216,10 +208,10 @@ var registry = []Spec{
 	// @2 : la rétention et la vérification d'un dépôt externe se font à la source, au droit restic.produce.
 	DefineRightOf(KindResticRetain, func(params ResticRetainParams) string {
 		return repositoryRight(params.Repo, agentpolicy.CapabilityResticTarget)
-	}, Journal("user", "repo", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret](), BaseRight(agentpolicy.CapabilityResticTarget), AtRevision(ResticExternalRevision)),
+	}, Journal("user", "repo", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret](), AtRevision(ResticExternalRevision)),
 	DefineRightOf(KindResticVerify, func(params ResticVerifyParams) string {
 		return repositoryRight(params.Repo, agentpolicy.CapabilityResticVerify)
-	}, Journal("user", "repo"), WithSecret[ResticVerifySecret](), BaseRight(agentpolicy.CapabilityResticVerify), AtRevision(ResticExternalRevision)),
+	}, Journal("user", "repo"), WithSecret[ResticVerifySecret](), AtRevision(ResticExternalRevision)),
 	Define[ResticBrowseParams](KindResticBrowse, agentpolicy.CapabilityResticBrowse, Journal("user", "snapshot", "path"), WithSecret[ResticBrowseSecret]()),
 	Define[ResticRestoreParams](KindResticRestore, agentpolicy.CapabilityResticRestore, Journal("target", "snapshot", "path", "stamp")),
 	DefineRightOf(KindRightRequest, requestedRight, Journal("right", "value"), JudgedByTheAgentAlone()),
@@ -342,23 +334,28 @@ func (o Order) Right() string {
 	return o.spec.rightOf(o.Params)
 }
 
+// ErrOrderMalformed : un genre au droit calculé dont les paramètres ne se
+// lisent pas n'a aucun droit à juger ; l'ordre ne part pas.
+var ErrOrderMalformed = errors.New("order parameters do not read: no right to judge")
+
 // RightOfParams rend le droit qu'exige un ordre de ce genre avec ces
-// paramètres : le droit calculé s'il y en a un, celui du genre sinon. Des
-// paramètres qui ne se lisent pas gardent le droit du genre : l'agent les
-// refusera de toute façon.
-func RightOfParams(kind Kind, params json.RawMessage) string {
+// paramètres : celui du genre, ou celui que le genre calcule sur eux (R-A1-1).
+// Un genre au droit calculé dont les paramètres ne se lisent pas, ou ne
+// donnent aucun droit, rend ErrOrderMalformed : jamais un droit vide que le
+// jugement prendrait pour rien à exiger.
+func RightOfParams(kind Kind, params json.RawMessage) (string, error) {
 	spec, known := SpecOf(kind)
 	if !known {
-		return ""
+		return "", fmt.Errorf("%q: %w", kind, ErrNotAnOrder)
 	}
 	if !spec.RightIsComputed() {
-		return spec.Right
+		return spec.Right, nil
 	}
 	order, err := Decode(kind, params)
 	if err != nil || order.Right() == "" {
-		return spec.Right
+		return "", ErrOrderMalformed
 	}
-	return order.Right()
+	return order.Right(), nil
 }
 
 // Presented rend, pour chaque ancre qui borne l'ordre, la valeur qu'il lui

@@ -92,11 +92,11 @@ const leakedKey = "RECOVERY-KEY-7F3A-91C2";
 const destination = (overrides: Partial<ExternalDestination> = {}): ExternalDestination =>
   ({
     id: "dst_1",
-    name: "scaleway",
+    name: "coffre",
     kind: "s3",
-    endpoint: "https://s3.fr-par.scw.cloud",
+    endpoint: "https://s3.example.org",
     bucket: "sauvegardes",
-    region: "fr-par",
+    region: "eu-west-1",
     prefix: "",
     retention,
     created_at: daysAgo(20),
@@ -138,7 +138,7 @@ const externalProtection = (overrides: Partial<BackupProtection> = {}): BackupPr
   target_machine_id: "",
   target_machine_name: "",
   destination_id: "dst_1",
-  destination_name: "scaleway",
+  destination_name: "coffre",
   storage: "",
   archive_storage: "",
   state: "ok",
@@ -208,7 +208,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
   // R-E3-4, R-E3-5 : la clé de secours. Les tests de sécurité d'abord.
   it("R-E3-5 : rouverte, la destination ne rend aucun champ de clé ni d'identifiant (zéro valeur, zéro bouton)", () => {
     const markup = render(<ExternalDestinationsSection overview={overview()} />);
-    expect(markup).toContain("scaleway");
+    expect(markup).toContain("coffre");
     // Ni dans le texte, ni dans un attribut.
     expect(markup).not.toContain(leakedKey);
     expect(markup).not.toContain("AKIA-LEAKED");
@@ -232,7 +232,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
   });
 
   it("R-E3-4 : la fenêtre ne se ferme qu'après « Je l'ai gardée »", () => {
-    const markup = render(<RecoveryKeyDialog destinationName="scaleway" recoveryKey={leakedKey} onKept={() => {}} />);
+    const markup = render(<RecoveryKeyDialog destinationName="coffre" recoveryKey={leakedKey} onKept={() => {}} />);
     // Ni croix ni « Annuler » : Échap et la croix passent par la même demande, coupée.
     expect(markup).not.toContain("modal.close");
     expect(markup).not.toContain("modal.cancel");
@@ -240,7 +240,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
   });
 
   it("R-E3-4 : la clé de secours s'affiche une seule fois, avec « Copier » et « Télécharger »", () => {
-    const markup = render(<RecoveryKeyDialog destinationName="scaleway" recoveryKey={leakedKey} onKept={() => {}} />);
+    const markup = render(<RecoveryKeyDialog destinationName="coffre" recoveryKey={leakedKey} onKept={() => {}} />);
     expect(markup).toContain(leakedKey);
     expect(markup).toContain("machine.copy");
     expect(markup).toContain("backup.external_recovery_download");
@@ -350,7 +350,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
     expect(markup).not.toContain("restic.verify");
     expect(markup).not.toContain("backup.make_target");
     // La destination prend la place de la cible sur le trajet.
-    expect(markup).toContain("scaleway");
+    expect(markup).toContain("coffre");
     expect(markup).toContain("backup.external_flow_sub");
   });
 
@@ -368,7 +368,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
     const markup = render(<DeleteDestinationDialog destination={destination()} onClose={() => {}} />);
     expect(markup).toContain("deletion.kind_external_backups");
     expect(markup).toContain("deletion.kind_external_repositories_one");
-    expect(markup).toContain("backup.external_delete_name scaleway");
+    expect(markup).toContain("backup.external_delete_name coffre");
     expect(markup).toContain('id="confirm-name"');
     // Le nom pas encore tapé, le bouton attend.
     expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>backup\.external_delete<\/button>/);

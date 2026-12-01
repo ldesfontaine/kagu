@@ -12,7 +12,7 @@ export type Confirm =
   | { mode: "request" };
 
 // Le nom à retaper, et l'étiquette du champ qui le demande (elle le cite).
-export interface TypeNameConfirm {
+interface TypeNameConfirm {
   mode: "typeName";
   name: string;
   label: string;

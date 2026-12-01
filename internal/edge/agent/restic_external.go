@@ -203,35 +203,33 @@ func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.R
 	return output, nil
 }
 
-// initAndRead est « Tester » : relire le dépôt ; absent, le créer puis le
-// relire. Une relecture qui échoue après l'init (identifiants sans droit de
-// lecture, mauvais mot de passe) échoue l'ordre.
+// initAndRead est « Tester » : créer le dépôt, puis le relire. restic init
+// crée aussi le seau absent, et refuse un dépôt déjà là (« config file already
+// exists ») : ce refus n'est pas un échec, c'est la relecture qui juge. On ne
+// relit pas d'abord : restic réessaie pendant des minutes un seau absent. Une
+// relecture qui échoue (identifiants sans droit de lecture, mauvais mot de
+// passe) échoue l'ordre.
 func (s *resticSource) initAndRead(ctx context.Context, binary string, repository restic.Repository, secrets []string) ([]agentwire.OutputLine, error) {
-	read, err := restic.ReadRepositoryConfig(binary, repository)
+	init, err := restic.InitRepository(binary, repository)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonBadOrder, err)
 	}
-	outcome, code, err := s.execute(ctx, read)
+	outcome, code, err := s.execute(ctx, init)
 	output := redactLines(outcome.lines, secrets, redactedSecret)
 	if err != nil {
-		return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("run restic cat config: %w", err))
+		return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("run restic init: %w", err))
 	}
-	if code == restic.ExitRepositoryMissing {
-		init, err := restic.InitRepository(binary, repository)
-		if err != nil {
-			return output, failWith(agentwire.ReasonBadOrder, err)
-		}
-		outcome, code, err = s.execute(ctx, init)
-		output = append(output, redactLines(outcome.lines, secrets, redactedSecret)...)
-		if err != nil || code != 0 {
-			return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("restic init exited with code %d: %v", code, err))
-		}
+	if code == 0 {
 		output = append(output, resticOutput("repository created"))
-		outcome, code, err = s.execute(ctx, read)
-		output = append(output, redactLines(outcome.lines, secrets, redactedSecret)...)
-		if err != nil {
-			return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("run restic cat config: %w", err))
-		}
+	}
+	read, err := restic.ReadRepositoryConfig(binary, repository)
+	if err != nil {
+		return output, failWith(agentwire.ReasonBadOrder, err)
+	}
+	outcome, code, err = s.execute(ctx, read)
+	output = append(output, redactLines(outcome.lines, secrets, redactedSecret)...)
+	if err != nil {
+		return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("run restic cat config: %w", err))
 	}
 	if code != 0 {
 		return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("restic cat config exited with code %d", code))

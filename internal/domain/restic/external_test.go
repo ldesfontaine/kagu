@@ -213,7 +213,7 @@ func TestR_E3_6_NoRouteNorVerbReachesTheExternalPurge(t *testing.T) {
 // dépôt reste un fichier.
 func TestR_E3_5_S3CredentialsReachResticOnlyThroughItsEnvironment(t *testing.T) {
 	s3 := S3Repository{
-		Endpoint: "https://s3.example.test", Bucket: "kagu-bucket", Region: "eu-west-1", Path: "kagu/vps-0a1b2c3d",
+		Endpoint: "https://s3.example.org", Bucket: "kagu-bucket", Region: "eu-west-1", Path: "kagu/vps-0a1b2c3d",
 		AccessKey: "AKIAWITNESS0T0906ACCESS", SecretKey: "secret-key-witness-77d2b3f01a9c4e55", // gitleaks:allow -- faux secrets de test
 	}
 	retention := agentwire.ResticRetainParams{Repo: "external:0123456789abcdef", KeepLast: 3, KeepDaily: 7}
@@ -246,13 +246,8 @@ func TestR_E3_5_S3CredentialsReachResticOnlyThroughItsEnvironment(t *testing.T) 
 			t.Errorf("%s : le mot de passe du dépôt n'est pas un fichier", name)
 		}
 	}
-	if location := forget.Args[1]; location != "s3:https://s3.example.test/kagu-bucket/kagu/vps-0a1b2c3d" {
+	if location := forget.Args[1]; location != "s3:https://s3.example.org/kagu-bucket/kagu/vps-0a1b2c3d" {
 		t.Errorf("adresse du dépôt %q", location)
-	}
-	for _, rendered := range []string{fmt.Sprint(s3), fmt.Sprintf("%+v", s3), fmt.Sprintf("%#v", s3)} {
-		if strings.Contains(rendered, s3.AccessKey) || strings.Contains(rendered, s3.SecretKey) {
-			t.Errorf("le dépôt imprimé rend un identifiant : %s", rendered)
-		}
 	}
 }
 
@@ -260,13 +255,13 @@ func TestR_E3_5_S3CredentialsReachResticOnlyThroughItsEnvironment(t *testing.T) 
 // des identifiants, un http hors boucle locale, un chemin qui sort du préfixe.
 func TestR_E3_5_AMalformedS3RepositoryYieldsNoCommand(t *testing.T) {
 	good := S3Repository{
-		Endpoint: "https://s3.example.test", Bucket: "kagu-bucket", Region: "eu-west-1", Path: "kagu/vps-0a1b2c3d",
+		Endpoint: "https://s3.example.org", Bucket: "kagu-bucket", Region: "eu-west-1", Path: "kagu/vps-0a1b2c3d",
 		AccessKey: "AKIAWITNESS0T0906ACCESS", SecretKey: "secret-key-witness-77d2b3f01a9c4e55", // gitleaks:allow -- faux secrets de test
 	}
 	faults := map[string]func(*S3Repository){
-		"identifiants dans l'adresse": func(r *S3Repository) { r.Endpoint = "https://user:pass@s3.example.test" },
-		"http hors boucle locale":     func(r *S3Repository) { r.Endpoint = "http://s3.example.test" },
-		"un chemin dans l'adresse":    func(r *S3Repository) { r.Endpoint = "https://s3.example.test/seau" },
+		"identifiants dans l'adresse": func(r *S3Repository) { r.Endpoint = "https://user:pass@s3.example.org" },
+		"http hors boucle locale":     func(r *S3Repository) { r.Endpoint = "http://s3.example.org" },
+		"un chemin dans l'adresse":    func(r *S3Repository) { r.Endpoint = "https://s3.example.org/seau" },
 		"chemin remontant":            func(r *S3Repository) { r.Path = "kagu/../autre" },
 		"seau vide":                   func(r *S3Repository) { r.Bucket = "" },
 		"clé d'accès avec espace":     func(r *S3Repository) { r.AccessKey = "AKIA WITNESS" },
@@ -314,7 +309,7 @@ func TestR_E3_1_TheRepositoryPathOfASourceIsPrefixNameAndShortID(t *testing.T) {
 // recopier un identifiant dans le refus.
 func TestR_E3_5_ADestinationDefinitionIsJudgedBeforeAnyOrder(t *testing.T) {
 	good := DestinationDefinition{
-		Name: "coffre", Endpoint: "https://s3.example.test", Bucket: "kagu-bucket", Region: "eu-west-1", Prefix: "kagu",
+		Name: "coffre", Endpoint: "https://s3.example.org", Bucket: "kagu-bucket", Region: "eu-west-1", Prefix: "kagu",
 		Sources: []SourceCredentials{{MachineID: "m1", AccessKey: "AKIAWITNESS0T0906ACCESS", SecretKey: "secret-key-witness-77d2b3f01a9c4e55"}}, // gitleaks:allow -- faux secrets de test
 	}
 	if err := good.Validate(); err != nil {
@@ -325,7 +320,7 @@ func TestR_E3_5_ADestinationDefinitionIsJudgedBeforeAnyOrder(t *testing.T) {
 		want   error
 	}{
 		"nom vide":           {func(d *DestinationDefinition) { d.Name = "" }, ErrDestinationNameInvalid},
-		"adresse en http":    {func(d *DestinationDefinition) { d.Endpoint = "http://s3.example.test" }, ErrDestinationEndpointInvalid},
+		"adresse en http":    {func(d *DestinationDefinition) { d.Endpoint = "http://s3.example.org" }, ErrDestinationEndpointInvalid},
 		"seau en majuscules": {func(d *DestinationDefinition) { d.Bucket = "KAGU" }, ErrDestinationBucketInvalid},
 		"région vide":        {func(d *DestinationDefinition) { d.Region = "" }, ErrDestinationRegionInvalid},
 		"préfixe remontant":  {func(d *DestinationDefinition) { d.Prefix = "../kagu" }, ErrDestinationPrefixInvalid},

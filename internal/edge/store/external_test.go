@@ -27,7 +27,7 @@ func insertExternalDestination(t *testing.T, db *DB, id string) {
 	sealed := db.sealer.Seal(witnessRecoveryKey, seal.Scope{Table: "external_destinations", Column: "recovery_key", Row: id})
 	exec(t, db, `INSERT INTO external_destinations
 		(id, name, kind, endpoint, bucket, region, prefix, recovery_key, keep_daily, keep_weekly, keep_monthly, created_at)
-		VALUES (?, ?, 's3', 'https://s3.example.test', 'kagu-bucket', 'eu-west-1', 'kagu', ?, 7, 4, 6, 1)`,
+		VALUES (?, ?, 's3', 'https://s3.example.org', 'kagu-bucket', 'eu-west-1', 'kagu', ?, 7, 4, 6, 1)`,
 		id, "dest-"+id, sealed)
 }
 

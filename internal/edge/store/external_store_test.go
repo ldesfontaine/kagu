@@ -20,7 +20,7 @@ func externalFixture(t *testing.T) (*DB, restic.Destination) {
 		t.Fatal(err)
 	}
 	destination := restic.Destination{
-		ID: "0123456789abcdef", Name: "coffre", Kind: restic.DestinationKindS3, Endpoint: "https://s3.example.test", Bucket: "kagu-bucket",
+		ID: "0123456789abcdef", Name: "coffre", Kind: restic.DestinationKindS3, Endpoint: "https://s3.example.org", Bucket: "kagu-bucket",
 		Region: "eu-west-1", Prefix: "kagu", Retention: restic.ExternalRetention(), CreatedAt: time.Unix(10, 0),
 	}
 	sources := []restic.ExternalSource{
