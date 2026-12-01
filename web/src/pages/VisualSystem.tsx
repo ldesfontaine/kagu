@@ -665,9 +665,6 @@ const sampleFailure: Step[] = [
 // demande avant d'abandonner, un clic sur le voile ne ferme rien), la
 // confirmation d'un geste qui ne se défait pas, la redemande d'un geste de
 // niveau 4 (ConfirmGesture), et le bouton d'action avec ou sans la puce « MCP ».
-// L'onglet Droits d'une machine en « Gérer » qui a aussi un terminal sur la
-// machine pour deux heures ; la ligne est celle que la session tient du
-// serveur.
 // Les versions d'un service : une montée revenue en échec, l'active, deux
 // anciennes ; la plus récente d'abord, comme l'API les rend.
 function ReleasesSample() {
@@ -694,6 +691,9 @@ function ReleasesSample() {
   );
 }
 
+// L'onglet Droits d'une machine en « Gérer » qui a aussi un terminal sur la
+// machine pour deux heures ; la ligne est celle que la session tient du
+// serveur.
 function RightsSample() {
   const pendingLine = usePendingLine();
   const until = new Date(Date.now() + 2 * 3600_000).toISOString();

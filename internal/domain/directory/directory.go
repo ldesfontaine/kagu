@@ -338,10 +338,10 @@ type UnitDefinition struct {
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
 	// Chemin absolu dans le conteneur où monter ./data/<unité> ; vide : aucun.
-	DataPath  string                  `json:"data_path"`
-	Env       map[string]string       `json:"env"`
-	Expose    []string                `json:"expose"`
-	DependsOn []string                `json:"depends_on"`
+	DataPath  string                   `json:"data_path"`
+	Env       map[string]string        `json:"env"`
+	Expose    []string                 `json:"expose"`
+	DependsOn []string                 `json:"depends_on"`
 	Health    *agentwire.ComposeHealth `json:"health"`
 	// Vide : Complete la pose à watch.
 	UpdatePolicy container.UpdatePolicy `json:"update_policy"`
