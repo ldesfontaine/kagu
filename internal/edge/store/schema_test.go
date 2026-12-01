@@ -90,6 +90,23 @@ func applyLaterMigrations(t *testing.T, db *DB) {
 	}
 }
 
+// applyMigrationsAfter joue les migrations qui suivent la version after :
+// une base arrêtée à une migration se lit ensuite par le code d'aujourd'hui.
+func applyMigrationsAfter(t *testing.T, db *DB, after int) {
+	t.Helper()
+	names, err := migrationFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if version := migrationVersion(name); version > after {
+			if err := db.apply(context.Background(), name, version); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // 001_schema.sql donne, colonne par colonne, contrainte par contrainte et
 // index par index, le schéma des 33 anciennes migrations suivies de
 // l'élagage. On compare ce que SQLite dit du schéma, pas son texte : la
@@ -114,7 +131,7 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 		t.Errorf("%d tables, 87 attendues (86 et schema_migrations)", tables)
 	}
 	versions, err := fresh.AppliedVersions(context.Background())
-	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66}) {
+	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67}) {
 		t.Fatalf("versions notées : %v %v", versions, err)
 	}
 }

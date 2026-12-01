@@ -1,10 +1,13 @@
 package directory
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Field est une différence entre deux déclarations d'un service : le champ,
@@ -114,6 +117,10 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	c.redefine(prefix+"ports", strings.Join(before.Ports, ", "), strings.Join(after.Ports, ", "))
 	c.redefine(prefix+"data_path", before.DataPath, after.DataPath)
+	c.redefine(prefix+"env", envSummary(before.Env), envSummary(after.Env))
+	c.redefine(prefix+"expose", strings.Join(before.Expose, ", "), strings.Join(after.Expose, ", "))
+	c.redefine(prefix+"depends_on", strings.Join(before.DependsOn, ", "), strings.Join(after.DependsOn, ", "))
+	c.redefine(prefix+"health", healthSummary(before.Health), healthSummary(after.Health))
 	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 
@@ -127,6 +134,25 @@ func unitSummary(unit UnitDefinition) string {
 		return unit.Image
 	}
 	return unit.Image + ":" + unit.Version
+}
+
+// envSummary dit les variables triées, « NOM=valeur ».
+func envSummary(env map[string]string) string {
+	pairs := make([]string, 0, len(env))
+	for _, key := range slices.Sorted(maps.Keys(env)) {
+		pairs = append(pairs, key+"="+env[key])
+	}
+	return strings.Join(pairs, ", ")
+}
+
+// healthSummary dit le contrôle de santé en une valeur : le test, puis
+// intervalle, délai, essais et démarrage.
+func healthSummary(health *agentwire.ComposeHealth) string {
+	if health == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s (%ds, %ds, %d, %ds)", strings.Join(health.Test, " "),
+		health.IntervalSeconds, health.TimeoutSeconds, health.Retries, health.StartPeriodSeconds)
 }
 
 func unitNames(ids []string, units []UnitDefinition) string {

@@ -1,0 +1,14 @@
+{
+  "project": "nextcloud",
+  "service_id": "svc_00000000000000b1",
+  "units": [
+    {
+      "name": "app",
+      "image": "ghcr.io/example/nextcloud:29.0.4@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "ports": ["8080:80", "443/tcp"],
+      "data_path": "/var/www/html"
+    },
+    {"name": "db", "image": "postgres:16.4"}
+  ],
+  "data_dirs": ["app"]
+}

@@ -1,0 +1,26 @@
+name: wiki
+services:
+  app:
+    image: registry.example.org:5000/team/wiki:2.4.1
+    restart: unless-stopped
+    ports:
+      - "3000:3000/tcp"
+      - "5353:53/udp"
+      - "9000"
+    volumes:
+      - ./data/app:/app/uploads
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_wiki
+      kagu.unit: app
+  cache:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_wiki
+      kagu.unit: cache

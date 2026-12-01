@@ -1,0 +1,122 @@
+[
+  {
+    "name": "privileged",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    privileged: true\n"
+  },
+  {
+    "name": "network_mode",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    network_mode: host\n"
+  },
+  {
+    "name": "cap_add",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    cap_add:\n      - SYS_ADMIN\n"
+  },
+  {
+    "name": "devices",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    devices:\n      - /dev/sda:/dev/sda\n"
+  },
+  {
+    "name": "pid",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    pid: host\n"
+  },
+  {
+    "name": "ipc",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    ipc: host\n"
+  },
+  {
+    "name": "security_opt",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    security_opt:\n      - seccomp:unconfined\n"
+  },
+  {
+    "name": "build",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    build: .\n"
+  },
+  {
+    "name": "docker-socket",
+    "find": "./data/app:/var/www/html",
+    "replace": "/var/run/docker.sock:/var/run/docker.sock"
+  },
+  {
+    "name": "mount-host-root",
+    "find": "./data/app:/var/www/html",
+    "replace": "/:/host"
+  },
+  {
+    "name": "mount-etc",
+    "find": "./data/app:/var/www/html",
+    "replace": "/etc:/var/www/html"
+  },
+  {
+    "name": "mount-outside-data",
+    "find": "./data/app:/var/www/html",
+    "replace": "./other/app:/var/www/html"
+  },
+  {
+    "name": "mount-climbing",
+    "find": "./data/app:/var/www/html",
+    "replace": "./data/app/../../..:/var/www/html"
+  },
+  {
+    "name": "mount-other-unit",
+    "find": "./data/app:/var/www/html",
+    "replace": "./data/db:/var/www/html"
+  },
+  {
+    "name": "mount-read-write-option",
+    "find": "./data/app:/var/www/html",
+    "replace": "./data/app:/var/www/html:rw"
+  },
+  {
+    "name": "mount-second",
+    "find": "      - ./data/app:/var/www/html\n",
+    "replace": "      - ./data/app:/var/www/html\n      - /etc:/etc\n"
+  },
+  {
+    "name": "mount-named-volume",
+    "find": "services:\n",
+    "replace": "volumes:\n  hostroot:\n    driver: local\n    driver_opts:\n      type: none\n      o: bind\n      device: /\nservices:\n"
+  },
+  {
+    "name": "dollar-image",
+    "find": "postgres:16.4",
+    "replace": "postgres:${TAG}"
+  },
+  {
+    "name": "dollar-label",
+    "find": "kagu.unit: db",
+    "replace": "kagu.unit: ${HOME}"
+  },
+  {
+    "name": "dollar-environment",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    environment:\n      DB_HOST: ${DB_PASSWORD}\n"
+  },
+  {
+    "name": "dollar-escaped",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    environment:\n      DB_HOST: \"$$x\"\n"
+  },
+  {
+    "name": "dollar-address-left",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    environment:\n      APP_URL: \"https://${address}\"\n"
+  },
+  {
+    "name": "dollar-proxy-subnet-left",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    environment:\n      TRUSTED_PROXIES: \"${proxy_subnet}\"\n"
+  },
+  {
+    "name": "healthcheck-cmd-shell",
+    "find": "    restart: unless-stopped\n",
+    "replace": "    restart: unless-stopped\n    healthcheck:\n      test:\n        - CMD-SHELL\n        - curl -f http://localhost || exit 1\n"
+  }
+]

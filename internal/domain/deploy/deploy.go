@@ -19,9 +19,13 @@ var (
 	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
 	ErrProjectShared   = refusal.Invalid("deploy.project_shared", "another declared service uses this compose project: its folder cannot be written for this service alone")
 	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
-	ErrComposeTooLarge = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
-	ErrEnvTooLarge     = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
-	ErrEnvInvalid      = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
+	// ${address} et ${proxy_subnet} n'ont pas encore de valeur : l'adresse
+	// d'un service et son réseau avec le proxy viennent de D5. Le fichier
+	// ne s'écrit pas avec un marqueur laissé ou effacé.
+	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} or ${proxy_subnet}, and the service has neither an address nor a network with the proxy yet")
+	ErrComposeTooLarge  = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
+	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
+	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
 	// L'agent n'annonce pas docker.deploy@2 et docker.update@2 (QA-33,
 	// ARB-40, R-D1-5) : il écrirait le dossier à l'ancienne place. Rien n'est

@@ -9,9 +9,11 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-const unitColumns = `id, service_id, name, kind, image, version, digest, container_name, systemd_unit, ports, data_path, update_policy`
+const unitColumns = `id, service_id, name, kind, image, version, digest, container_name, systemd_unit, ports, data_path,
+	env, expose, depends_on, health, update_policy`
 
 // rewriteUnits garde les unités dont l'identifiant est donné, supprime les
 // autres, crée les nouvelles. Le nom d'une unité est unique dans son
@@ -77,28 +79,64 @@ func unitIDsOf(ctx context.Context, tx *sql.Tx, serviceID string) (map[string]bo
 	return ids, rows.Err()
 }
 
-func portsText(ports []string) (string, error) {
-	if ports == nil {
-		ports = []string{}
+// unitTexts : les colonnes JSON d'une unité. Une liste ou une carte vide
+// s'écrit [] ou {}, un contrôle de santé absent s'écrit vide : la base ne
+// porte jamais NULL.
+type unitTexts struct {
+	ports, env, expose, dependsOn, health string
+}
+
+func textsOf(unit directory.Unit) (unitTexts, error) {
+	var texts unitTexts
+	var err error
+	if texts.ports, err = jsonText(nonNil(unit.Ports)); err != nil {
+		return unitTexts{}, fmt.Errorf("encode unit ports: %w", err)
 	}
-	encoded, err := json.Marshal(ports)
-	if err != nil {
-		return "", fmt.Errorf("encode unit ports: %w", err)
+	env := unit.Env
+	if env == nil {
+		env = map[string]string{}
 	}
-	return string(encoded), nil
+	if texts.env, err = jsonText(env); err != nil {
+		return unitTexts{}, fmt.Errorf("encode unit env: %w", err)
+	}
+	if texts.expose, err = jsonText(nonNil(unit.Expose)); err != nil {
+		return unitTexts{}, fmt.Errorf("encode unit expose: %w", err)
+	}
+	if texts.dependsOn, err = jsonText(nonNil(unit.DependsOn)); err != nil {
+		return unitTexts{}, fmt.Errorf("encode unit depends_on: %w", err)
+	}
+	if unit.Health != nil {
+		if texts.health, err = jsonText(unit.Health); err != nil {
+			return unitTexts{}, fmt.Errorf("encode unit health: %w", err)
+		}
+	}
+	return texts, nil
+}
+
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+func jsonText(value any) (string, error) {
+	encoded, err := json.Marshal(value)
+	return string(encoded), err
 }
 
 func insertUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position int) error {
-	ports, err := portsText(unit.Ports)
+	texts, err := textsOf(unit)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO service_units (id, service_id, name, kind, image, version, digest,
-			container_name, systemd_unit, ports, data_path, update_policy, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			container_name, systemd_unit, ports, data_path, env, expose, depends_on, health, update_policy, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		unit.ID, unit.ServiceID, unit.Name, string(unit.Kind), unit.Image, unit.Version, unit.Digest,
-		unit.ContainerName, unit.SystemdUnit, ports, unit.DataPath, string(unit.UpdatePolicy), position)
+		unit.ContainerName, unit.SystemdUnit, texts.ports, unit.DataPath,
+		texts.env, texts.expose, texts.dependsOn, texts.health, string(unit.UpdatePolicy), position)
 	if err != nil {
 		return fmt.Errorf("insert unit: %w", err)
 	}
@@ -106,16 +144,18 @@ func insertUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position i
 }
 
 func updateUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position int) error {
-	ports, err := portsText(unit.Ports)
+	texts, err := textsOf(unit)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
 		UPDATE service_units SET name = ?, kind = ?, image = ?, version = ?, digest = ?,
-			container_name = ?, systemd_unit = ?, ports = ?, data_path = ?, update_policy = ?, position = ?
+			container_name = ?, systemd_unit = ?, ports = ?, data_path = ?,
+			env = ?, expose = ?, depends_on = ?, health = ?, update_policy = ?, position = ?
 		WHERE id = ?`,
 		unit.Name, string(unit.Kind), unit.Image, unit.Version, unit.Digest,
-		unit.ContainerName, unit.SystemdUnit, ports, unit.DataPath, string(unit.UpdatePolicy), position, unit.ID)
+		unit.ContainerName, unit.SystemdUnit, texts.ports, unit.DataPath,
+		texts.env, texts.expose, texts.dependsOn, texts.health, string(unit.UpdatePolicy), position, unit.ID)
 	if err != nil {
 		return fmt.Errorf("update unit: %w", err)
 	}
@@ -134,19 +174,56 @@ func (db *DB) listUnits(ctx context.Context, scope partsScope) ([]directory.Unit
 
 func scanUnit(row scanner) (directory.Unit, error) {
 	var unit directory.Unit
-	var kind, ports, policy string
+	var kind, policy string
+	var texts unitTexts
 	err := row.Scan(&unit.ID, &unit.ServiceID, &unit.Name, &kind, &unit.Image, &unit.Version, &unit.Digest,
-		&unit.ContainerName, &unit.SystemdUnit, &ports, &unit.DataPath, &policy)
+		&unit.ContainerName, &unit.SystemdUnit, &texts.ports, &unit.DataPath,
+		&texts.env, &texts.expose, &texts.dependsOn, &texts.health, &policy)
 	if err != nil {
 		return directory.Unit{}, err
 	}
 	unit.Kind = directory.UnitKind(kind)
 	unit.UpdatePolicy = container.UpdatePolicy(policy)
-	unit.Ports = []string{}
-	if err := json.Unmarshal([]byte(ports), &unit.Ports); err != nil {
-		return directory.Unit{}, fmt.Errorf("decode unit ports: %w", err)
+	if err := texts.decodeInto(&unit); err != nil {
+		return directory.Unit{}, err
 	}
 	return unit, nil
+}
+
+// decodeInto relit les colonnes JSON : une liste vide reste une liste, une
+// carte vide reste nil, un contrôle de santé vide reste absent.
+func (texts unitTexts) decodeInto(unit *directory.Unit) error {
+	var err error
+	if unit.Ports, err = decodeList("ports", texts.ports); err != nil {
+		return err
+	}
+	if unit.Expose, err = decodeList("expose", texts.expose); err != nil {
+		return err
+	}
+	if unit.DependsOn, err = decodeList("depends_on", texts.dependsOn); err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(texts.env), &unit.Env); err != nil {
+		return fmt.Errorf("decode unit env: %w", err)
+	}
+	if len(unit.Env) == 0 {
+		unit.Env = nil
+	}
+	if texts.health != "" {
+		unit.Health = &agentwire.ComposeHealth{}
+		if err := json.Unmarshal([]byte(texts.health), unit.Health); err != nil {
+			return fmt.Errorf("decode unit health: %w", err)
+		}
+	}
+	return nil
+}
+
+func decodeList(column, text string) ([]string, error) {
+	values := []string{}
+	if err := json.Unmarshal([]byte(text), &values); err != nil {
+		return nil, fmt.Errorf("decode unit %s: %w", column, err)
+	}
+	return values, nil
 }
 
 func (db *DB) GetUnit(ctx context.Context, id string) (directory.Unit, error) {

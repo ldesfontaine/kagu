@@ -2,6 +2,7 @@ package directory
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -90,7 +91,8 @@ func (service Service) Definition() ServiceDefinition {
 		units = append(units, UnitDefinition{
 			ID: unit.ID, Name: unit.Name, Kind: unit.Kind, Image: unit.Image, Version: unit.Version, Digest: unit.Digest,
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
-			DataPath: unit.DataPath, UpdatePolicy: unit.UpdatePolicy,
+			DataPath: unit.DataPath, Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
+			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), UpdatePolicy: unit.UpdatePolicy,
 		})
 	}
 	return ServiceDefinition{

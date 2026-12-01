@@ -1,0 +1,58 @@
+name: blog
+services:
+  app:
+    image: ghost:5.96.0
+    restart: unless-stopped
+    ports:
+      - "8080:2368"
+    expose:
+      - "9000"
+      - "9001/udp"
+    volumes:
+      - ./data/app:/var/lib/ghost/content
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_PORT: "2368"
+      DB_HOST: "db"
+      EMPTY: ""
+      database__client: "mysql"
+      url: "https://blog.example.org"
+    depends_on:
+      cache:
+        condition: service_started
+      db:
+        condition: service_healthy
+    labels:
+      kagu.service: svc_1
+      kagu.unit: app
+  db:
+    image: mysql:8.4.2
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    healthcheck:
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      kagu.service: svc_1
+      kagu.unit: db
+  cache:
+    image: redis:7.4
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_1
+      kagu.unit: cache
