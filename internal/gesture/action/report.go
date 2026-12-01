@@ -41,6 +41,7 @@ func (s *Service) Record(ctx context.Context, machineID string, report agentwire
 		if run.State == StateFailed && isRollbackReport(run.Kind, result.Reason) {
 			s.noteRollback(ctx, run)
 		}
+		s.settleServiceLife(ctx, run)
 		// Une montée de version fermée : la version d'avant revient dans
 		// l'annuaire si l'agent est revenu, et l'alerte suit.
 		if run.Kind == agentwire.KindDockerUpdate {

@@ -1301,13 +1301,19 @@ func e2eDeployMachine(t *testing.T, ts *testServer, name, id string) *machine.Se
 	return session
 }
 
-// e2eDeployedService déclare un service Compose d'une unité « app », puis le
-// déploie par un ordre signé que la machine dit réussi.
+// e2eDeployedService déclare un service Compose d'une unité « app », rangé
+// dans un projet à son nom, puis le déploie par un ordre signé que la machine
+// dit réussi : son dossier est <nom>/<nom>-production (R-D1-7).
 func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, machineID, name, version string) string {
 	t.Helper()
+	project, err := ts.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
 	created, err := ts.directory.CreateService(context.Background(), directory.ServiceDefinition{
 		MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: name,
-		Units: []directory.UnitDefinition{{Name: "app", Image: name, Version: version}},
+		Units:         []directory.UnitDefinition{{Name: "app", Image: name, Version: version}},
+		EnvironmentID: project.Environments[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1339,9 +1345,11 @@ func e2eReportUpgradable(t *testing.T, ts *testServer, session *machine.Session,
 	inventory.Complete = true
 	for _, unit := range units {
 		image := unit.project + ":" + unit.version
+		// Le dossier et le projet Compose d'e2eDeployedService.
+		folder := agentwire.ServiceFolder(unit.project, unit.project, directory.MainEnvironmentName)
 		inventory.Inventory = append(inventory.Inventory, container.Observed{
-			ContainerID: strings.Repeat(unit.digit, 64), Name: unit.project + "-app-1", Group: unit.project, Image: image,
-			ImageID: "sha256:" + strings.Repeat(unit.digit, 64), ComposeService: "app", ComposeDir: "/srv/workspace/" + unit.project,
+			ContainerID: strings.Repeat(unit.digit, 64), Name: unit.project + "-app-1", Group: agentwire.ComposeProjectOf(folder), Image: image,
+			ImageID: "sha256:" + strings.Repeat(unit.digit, 64), ComposeService: "app", ComposeDir: "/srv/workspace/" + folder,
 			State: container.StateRunning, CreatedAt: testNow.Add(-time.Hour),
 		})
 		checks.Results = append(checks.Results, update.Result{

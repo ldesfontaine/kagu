@@ -14,11 +14,9 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
-	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 	"github.com/ldesfontaine/kagu/internal/view/status"
-	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // versionOne est un export pris sur dev avant T05-10 (e0e836b5), de la base
@@ -448,24 +446,11 @@ func TestParse_EachVersionKeepsItsOwnKeys(t *testing.T) {
 	}
 }
 
-// succeededDeploy écrit un docker.deploy réussi pour le service, comme
-// l'agent l'aurait rapporté.
+// succeededDeploy prend le service en main, comme son premier déploiement :
+// c'est son mode qui dit « déployé » (R-C1-2).
 func (b *bench) succeededDeploy(t *testing.T, serviceID string) {
 	t.Helper()
-	ctx := context.Background()
-	remote, err := b.machines.Get(ctx, remoteID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run := action.Run{
-		ID: "a0a0a0a0a0a0d001", Kind: agentwire.KindDockerDeploy, MachineID: remoteID, MachineName: remote.Name, AgentID: remote.Agent.ID,
-		ServiceID: serviceID, State: action.StateSent, NotAfter: testNow.Add(action.OrderLifetime), RequestedAt: testNow,
-		RequestedBy: "operator:test", RequestedByLabel: "test",
-	}
-	if _, err := b.db.InsertRun(ctx, run); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.db.SetRunState(ctx, run.ID, action.StateSucceeded, "", testNow); err != nil {
+	if err := b.db.ManageDeclaredService(context.Background(), serviceID, "docs/wiki-production", "docs_wiki-production", testNow); err != nil {
 		t.Fatal(err)
 	}
 }

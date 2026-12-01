@@ -152,7 +152,7 @@ func TestR_SEC_2_TheWitnessIsOnlyInTheEnvOfTheMachine(t *testing.T) {
 	f := newDockerFlow(t, "docker.deploy")
 	const witness = "TEMOIN_SEC_2=valeur-temoin-qui-ne-vit-que-dans-le-env\n" // gitleaks:allow
 	body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{
-		ServiceID: "svc_1", Project: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
+		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
 	})
 	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: witness})
 	f.runner.receive(f.signed(t, body))

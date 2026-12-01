@@ -151,7 +151,7 @@ func sleepContext(ctx context.Context, duration time.Duration) error {
 
 // dockerJob est un déploiement jugé : tout ce que l'exécution lira de
 // l'ordre. La racine vient du fichier de l'agent, jamais de l'ordre, qui ne
-// porte que le nom du projet.
+// porte que le dossier relatif à elle.
 type dockerJob struct {
 	params agentwire.DockerParams
 	env    string
@@ -167,6 +167,11 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	bad := &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonBadOrder}
 	params, ok := order.Params.(agentwire.DockerParams)
 	if !ok || !isDeployable(params) {
+		return dockerJob{}, bad
+	}
+	// Un service neuf prend le projet Compose de son dossier ; un service
+	// déployé avant R-D1-7 garde son dossier à un étage, qui est son projet.
+	if !update && params.Project != agentwire.ComposeProjectOf(params.Folder) {
 		return dockerJob{}, bad
 	}
 	job := dockerJob{params: params, update: update, root: root, runID: order.RunID}
@@ -188,12 +193,13 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	return job, nil
 }
 
-// isDeployable : le projet et les noms d'unité servent de noms de dossier,
-// l'agent les rejuge ; le compose est du texte de la taille d'un ordre, et
-// exactement celui que le serveur rend de l'annuaire (agentwire.CheckCompose) :
-// un ordre signé ne fait pas monter autre chose que data/<unité>.
+// isDeployable : le dossier et les noms d'unité servent de noms de dossier,
+// l'agent les rejuge, avec le projet Compose ; le compose est du texte de la
+// taille d'un ordre, et exactement celui que le serveur rend de l'annuaire
+// (agentwire.CheckCompose) : un ordre signé ne fait pas monter autre chose
+// que data/<unité>.
 func isDeployable(params agentwire.DockerParams) bool {
-	if !agentwire.IsComposeProject(params.Project) {
+	if !agentwire.IsComposeProject(params.Project) || !agentwire.IsServiceFolder(params.Folder) {
 		return false
 	}
 	if params.Compose == "" || len(params.Compose) > agentwire.MaxComposeBytes || !isEnvText(params.Compose) {
@@ -223,7 +229,7 @@ func isEnvText(text string) bool {
 // déploiement, il existe pour un redéploiement), les prérequis, les écritures,
 // Compose. Les refus d'avant les écritures ne laissent rien derrière eux ; un
 // échec entre la création du dossier et Compose le retire.
-func (t dockerTools) deployService(ctx context.Context, job dockerJob) ([]agentwire.OutputLine, error) {
+func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output []agentwire.OutputLine, err error) {
 	if !agentpolicy.ValidCapabilityPath(job.root) {
 		return nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("services root %q is not a clean absolute path", job.root))
 	}
@@ -252,17 +258,32 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) ([]agentw
 		}
 		defer base.Close()
 	}
-	if job.update {
-		// Un dossier posé en 0755 par une version d'avant se referme ; lui seul,
-		// jamais son contenu : l'application règle les droits de ses fichiers.
-		if err := base.Chmod(job.params.Project, serviceDirMode); err != nil {
-			return summary, failWith(agentwire.ReasonPathUnwritable, err)
-		}
+	if err := ensureWitness(base); err != nil {
+		return summary, err
 	}
+	stages := sealStages
+	if !job.update {
+		stages = createStages
+		// Un échec avant Compose retire le dossier du service, pour que le
+		// déploiement suivant ne se heurte pas à lui.
+		defer func() {
+			if err != nil && !isComposeFailure(err) {
+				removeServiceDir(base, job.params.Folder)
+			}
+		}()
+	}
+	dir, err := serviceDir(base, job.params.Folder, stages)
+	if err != nil {
+		return summary, err
+	}
+	if dir == nil {
+		return summary, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s vanished", job.params.Folder))
+	}
+	defer dir.Close()
 	if job.update && job.params.Rollback != nil {
-		return t.safeUpdate(ctx, base, job, summary)
+		return t.safeUpdate(ctx, dir, job, summary)
 	}
-	return t.writeAndUp(ctx, base, job, summary)
+	return t.writeAndUp(ctx, dir, job, summary)
 }
 
 // checkAccount refuse un ordre que le compte de l'agent ne peut pas exercer :
@@ -322,56 +343,134 @@ func createRoot(root string) (*os.Root, error) {
 }
 
 // judgeServiceDir : un déploiement veut un dossier neuf, un redéploiement le
-// dossier de son déploiement. Un lien symbolique n'est jamais suivi.
+// dossier de son déploiement.
 func judgeServiceDir(base *os.Root, job dockerJob) error {
-	exists := false
+	folder := job.params.Folder
+	var dir *os.Root
 	if base != nil {
-		info, err := base.Lstat(job.params.Project)
-		switch {
-		case err == nil && info.Mode()&fs.ModeSymlink != 0:
-			return failWith(agentwire.ReasonPathOutsideRight, fmt.Errorf("%s is a symbolic link", job.params.Project))
-		case err == nil && !info.IsDir():
-			return failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("%s is not a directory", job.params.Project))
-		case err == nil:
-			exists = true
-		case !errors.Is(err, fs.ErrNotExist):
-			return failWith(agentwire.ReasonPathUnwritable, err)
+		var err error
+		if dir, err = serviceDir(base, folder, openStages); err != nil {
+			return err
 		}
 	}
-	switch {
-	case job.update && !exists:
-		return failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", job.params.Project))
-	case !job.update && exists:
-		return failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", job.params.Project))
-	case exists:
-		return judgeDataDirs(base, job)
+	if dir == nil {
+		if job.update {
+			return failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", folder))
+		}
+		return nil
 	}
-	return nil
+	defer dir.Close()
+	if !job.update {
+		return failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
+	}
+	return judgeDataDirs(dir, job)
+}
+
+// stageAction dit ce que serviceDir fait de chaque étage du dossier.
+type stageAction int
+
+const (
+	// openStages ouvre le dossier tel qu'il est.
+	openStages stageAction = iota
+	// sealStages remet chaque étage en 0700 (R-D1-14) : un dossier posé en
+	// 0755 par une version d'avant se referme. Lui seul, jamais son contenu :
+	// l'application règle les droits de ses fichiers.
+	sealStages
+	// createStages fait comme sealStages, et crée d'abord les étages absents.
+	createStages
+)
+
+// serviceDir ouvre le dossier d'un service sous la racine, un étage après
+// l'autre (le projet, puis le service) : os.Root suit un lien qui reste sous
+// la racine, chaque étage se juge donc par Lstat avant d'être ouvert. Il rend
+// nil, sans erreur, si un étage manque et que stages ne le crée pas.
+func serviceDir(base *os.Root, folder string, stages stageAction) (*os.Root, error) {
+	parent := base
+	for _, stage := range strings.Split(folder, agentwire.FolderSeparator) {
+		dir, err := openStage(parent, stage, stages)
+		if parent != base {
+			_ = parent.Close()
+		}
+		if dir == nil || err != nil {
+			return nil, err
+		}
+		parent = dir
+	}
+	return parent, nil
+}
+
+// openStage juge un étage dans son parent, le crée ou le referme selon
+// stages, puis l'ouvre ; nil s'il manque et reste absent.
+func openStage(parent *os.Root, stage string, stages stageAction) (*os.Root, error) {
+	exists, err := judgeDirEntry(parent, stage)
+	if err != nil {
+		return nil, err
+	}
+	if !exists && stages != createStages {
+		return nil, nil
+	}
+	if !exists {
+		if err := parent.Mkdir(stage, serviceDirMode); err != nil {
+			return nil, failWith(agentwire.ReasonPathUnwritable, err)
+		}
+	}
+	// Le Chmod suit aussi le Mkdir, que l'umask a pu ouvrir moins.
+	if stages != openStages {
+		if err := parent.Chmod(stage, serviceDirMode); err != nil {
+			return nil, failWith(agentwire.ReasonPathUnwritable, err)
+		}
+	}
+	dir, err := parent.OpenRoot(stage)
+	if err != nil {
+		return nil, failWith(agentwire.ReasonPathUnwritable, err)
+	}
+	return dir, nil
+}
+
+// removeServiceDir retire le dossier d'un service par son parent ouvert
+// étage par étage, jamais celui du projet, qui peut porter d'autres services.
+func removeServiceDir(base *os.Root, folder string) {
+	project := path.Dir(folder)
+	if project == "." {
+		_ = base.RemoveAll(folder)
+		return
+	}
+	parent, err := serviceDir(base, project, openStages)
+	if parent == nil || err != nil {
+		return
+	}
+	defer parent.Close()
+	_ = parent.RemoveAll(path.Base(folder))
+}
+
+// judgeDirEntry juge un dossier attendu dans dir, sans suivre de lien :
+// exists faux s'il manque ; un lien symbolique ou un fichier à sa place est
+// refusé.
+func judgeDirEntry(dir *os.Root, name string) (exists bool, err error) {
+	info, err := dir.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, failWith(agentwire.ReasonPathUnwritable, err)
+	case info.Mode()&fs.ModeSymlink != 0:
+		return false, failWith(agentwire.ReasonPathOutsideRight, fmt.Errorf("%s is a symbolic link", name))
+	case !info.IsDir():
+		return false, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("%s is not a directory", name))
+	}
+	return true, nil
 }
 
 // judgeDataDirs lit, avant toute écriture, les dossiers de données d'un
 // service déjà déployé : un lien symbolique à leur place refuse le
 // redéploiement, plutôt que de le voir échouer à moitié.
-func judgeDataDirs(base *os.Root, job dockerJob) error {
+func judgeDataDirs(dir *os.Root, job dockerJob) error {
 	if len(job.params.DataDirs) == 0 {
 		return nil
 	}
-	dir, err := base.OpenRoot(job.params.Project)
-	if err != nil {
-		return failWith(agentwire.ReasonPathUnwritable, err)
-	}
-	defer dir.Close()
 	for _, name := range append([]string{dataDirName}, prefixed(dataDirName, job.params.DataDirs)...) {
-		info, err := dir.Lstat(name)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case err != nil:
-			return failWith(agentwire.ReasonPathUnwritable, err)
-		case info.Mode()&fs.ModeSymlink != 0:
-			return failWith(agentwire.ReasonPathOutsideRight, fmt.Errorf("%s is a symbolic link", name))
-		case !info.IsDir():
-			return failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("%s is not a directory", name))
+		if _, err := judgeDirEntry(dir, name); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -430,42 +529,19 @@ func isComposeNewEnough(version string) bool {
 	return true
 }
 
-// writeAndUp écrit le dossier du service et lance Compose. Le dossier d'un
-// déploiement est créé ici ; s'il y a échec avant Compose, il est retiré, pour
-// que le déploiement suivant ne se heurte pas à lui.
-func (t dockerTools) writeAndUp(ctx context.Context, base *os.Root, job dockerJob, summary []agentwire.OutputLine) (output []agentwire.OutputLine, err error) {
-	project := job.params.Project
-	if err := ensureWitness(base); err != nil {
-		return summary, err
-	}
-	if !job.update {
-		if err := base.Mkdir(project, serviceDirMode); err != nil {
-			return summary, failWith(agentwire.ReasonPathUnwritable, err)
-		}
-		defer func() {
-			if err != nil && !isComposeFailure(err) {
-				_ = base.RemoveAll(project)
-			}
-		}()
-		if err := base.Chmod(project, serviceDirMode); err != nil {
-			return summary, failWith(agentwire.ReasonPathUnwritable, err)
-		}
-	}
-	dir, err := base.OpenRoot(project)
-	if err != nil {
-		return summary, failWith(agentwire.ReasonPathUnwritable, err)
-	}
-	defer dir.Close()
+// writeAndUp écrit le dossier du service, ouvert par deployService, et lance
+// Compose.
+func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	written, err := t.writeFiles(dir, job)
 	summary = append(summary, written...)
 	if err != nil {
 		return summary, err
 	}
-	lines, upErr := t.compose.Up(ctx, path.Join(job.root, project), project)
+	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
 	// Compose cite parfois une ligne de l'.env (une erreur de syntaxe) : ses
 	// valeurs sont masquées avant de partir au serveur.
 	lines = redactLines(lines, envSecrets(envOf(dir, job), t.logger), redactedText)
-	output = append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
+	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
 	if upErr != nil {
 		return output, failWith(agentwire.ReasonComposeFailed, upErr)
 	}
@@ -523,16 +599,9 @@ func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, err
 // son mode et son propriétaire (l'UID du conteneur le règle à la main) ; un
 // lien symbolique ou un fichier à sa place est refusé.
 func ensureDir(dir *os.Root, name string) error {
-	info, err := dir.Lstat(name)
-	switch {
-	case err == nil && info.Mode()&fs.ModeSymlink != 0:
-		return failWith(agentwire.ReasonPathOutsideRight, fmt.Errorf("%s is a symbolic link", name))
-	case err == nil && info.IsDir():
-		return nil
-	case err == nil:
-		return failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("%s is not a directory", name))
-	case !errors.Is(err, fs.ErrNotExist):
-		return failWith(agentwire.ReasonPathUnwritable, err)
+	exists, err := judgeDirEntry(dir, name)
+	if exists || err != nil {
+		return err
 	}
 	if err := dir.Mkdir(name, openDirMode); err != nil {
 		return failWith(agentwire.ReasonPathUnwritable, err)
@@ -741,12 +810,12 @@ func (c execCompose) Up(ctx context.Context, dir, project string) ([]agentwire.O
 	ctx, cancel := context.WithTimeout(ctx, composeUpTimeout)
 	defer cancel()
 	// bounded: le programme est une constante de l'agent ; dir est
-	// <racine du fichier de l'agent>/<projet>, le projet rejugé par
-	// IsComposeProject (il ne commence jamais par « - »). -p fixe le nom du
-	// projet : un COMPOSE_PROJECT_NAME de l'.env ne fait pas viser (ni
-	// --remove-orphans nettoyer) un autre projet. L'.env et le compose sont
-	// des fichiers, jamais des arguments.
-	command := exec.CommandContext(ctx, c.path, "compose", "--project-directory", dir, // #nosec G204 -- bounded: chemin constant, dir = racine de l'agent + projet jugé.
+	// <racine du fichier de l'agent>/<dossier>, le dossier rejugé par
+	// IsServiceFolder et le projet par IsComposeProject (ni l'un ni l'autre ne
+	// commence par « - »). -p fixe le nom du projet : un COMPOSE_PROJECT_NAME
+	// de l'.env ne fait pas viser (ni --remove-orphans nettoyer) un autre
+	// projet. L'.env et le compose sont des fichiers, jamais des arguments.
+	command := exec.CommandContext(ctx, c.path, "compose", "--project-directory", dir, // #nosec G204 -- bounded: chemin constant, dir = racine de l'agent + dossier jugé.
 		"-f", path.Join(dir, composeFileName), "-p", project, "up", "-d", "--remove-orphans", "--pull", "missing")
 	command.Env = c.env()
 	command.WaitDelay = 5 * time.Second

@@ -38,7 +38,6 @@ const (
 	maxResticLinks        = 64
 	maxResticVersionBytes = 64
 	maxCertificatePEM     = 8 << 10
-	maxServiceNameBytes   = 64
 	maxRelayRangeBytes    = 128
 	maxRelayAcceptBytes   = 128
 	maxRelayQueryBytes    = 32
@@ -377,7 +376,7 @@ func (s ResticProvisionSecret) Validate() error {
 }
 
 // ResticBackupParams : sauvegarder vers la cible liée, un invité Proxmox
-// (VMID et sorte) ou un service (son nom de dossier sous la racine).
+// (VMID et sorte) ou un service (son dossier sous la racine, IsServiceFolder).
 // ForceRelay saute la sonde : le chemin pris est alors relay_forced.
 type ResticBackupParams struct {
 	Target     string `json:"target"`
@@ -397,7 +396,7 @@ type ResticBackupParams struct {
 // validateService juge ce qu'un service sauvegarde : son dossier (facultatif),
 // ses volumes et ses bases. Un service sans rien n'a rien à sauvegarder.
 func (p ResticBackupParams) validateService() error {
-	if p.Service != "" && (len(p.Service) > maxServiceNameBytes || !serviceNamePattern.MatchString(p.Service)) {
+	if p.Service != "" && !IsServiceFolder(p.Service) {
 		return errResticScope
 	}
 	if len(p.Volumes) > maxResticParts || len(p.Databases) > maxResticParts {
@@ -413,9 +412,6 @@ func (p ResticBackupParams) validateService() error {
 	}
 	return nil
 }
-
-// serviceNamePattern : un seul segment de chemin, sans point de tête.
-var serviceNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 func (p ResticBackupParams) Validate() error {
 	if !IsResticUser(p.Target) {

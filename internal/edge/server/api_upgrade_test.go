@@ -37,9 +37,10 @@ func upgradeSetup(t *testing.T, server *testServer, rights string) (serviceID, d
 	if got := server.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &finished}); got.Code != http.StatusNoContent {
 		t.Fatalf("deploy result: %d %s", got.Code, got.Body.String())
 	}
+	// Le projet Compose et le dossier que le déploiement a figés (R-D1-7).
 	database := container.Observed{
-		ContainerID: strings.Repeat("b", 64), Name: "nextcloud-db-1", Group: "nextcloud", Image: "postgres:16.4",
-		ComposeService: "db", ComposeDir: "/srv/workspace/nextcloud", State: container.StateRunning, CreatedAt: testNow,
+		ContainerID: strings.Repeat("b", 64), Name: "nextcloud-db-1", Group: "cloud_nextcloud-production", Image: "postgres:16.4",
+		ComposeService: "db", ComposeDir: "/srv/workspace/cloud/nextcloud-production", State: container.StateRunning, CreatedAt: testNow,
 	}
 	inventory := container.Report{Complete: true, Inventory: []container.Observed{database}}
 	checks := update.Report{Results: []update.Result{{
@@ -179,12 +180,6 @@ func TestUpgrade_RefusesWhatTheStateForbidsAndWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := found.Definition()
-	// Un service déployé ne s'édite que rangé (R-C1-2) : il entre dans un projet.
-	project, err := server.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "cloud"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pinned.EnvironmentID = project.Environments[0].ID
 	pinned.Units[1].Digest = "sha256:" + strings.Repeat("a", 64)
 	if _, err := server.directory.UpdateService(context.Background(), serviceID, pinned); err != nil {
 		t.Fatal(err)

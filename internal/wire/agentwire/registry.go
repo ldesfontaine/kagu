@@ -99,6 +99,12 @@ func JudgedByTheAgentAlone() Option {
 	return func(spec *Spec) { spec.AgentJudgesAlone = true }
 }
 
+// AtRevision pose le numéro d'un genre qui s'est élargi (R-B2-8) : le
+// serveur ne l'envoie qu'à un agent qui annonce ce numéro.
+func AtRevision(revision int) Option {
+	return func(spec *Spec) { spec.Revision = revision }
+}
+
 // WithSecret dit que le genre porte un champ secret, du type S.
 func WithSecret[S any]() Option {
 	return func(spec *Spec) {
@@ -175,8 +181,9 @@ var registry = []Spec{
 		Journal("producer", "target", "prefix", "recipient", "parcel"),
 		Anchored(anchor.BackupRecipient, func(params BackupProduceParams) string { return params.Recipient }),
 		Anchored(anchor.BackupGuest, func(params BackupProduceParams) string { return params.Target })),
-	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project"), WithSecret[DockerSecret]()),
-	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project"), WithSecret[DockerSecret]()),
+	// @2 : l'ordre porte le dossier à part du projet Compose (R-D1-7, QA-33).
+	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployFolderRevision)),
+	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret]()),
 	Define[DockerRollbackParams](KindDockerRollback, agentpolicy.CapabilityDockerUpdate, Journal("project")),
 	Define[ProxmoxGuestParams](KindProxmoxStart, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
 	Define[ProxmoxGuestParams](KindProxmoxShutdown, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),

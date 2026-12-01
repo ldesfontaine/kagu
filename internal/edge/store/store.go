@@ -226,6 +226,7 @@ func (db *DB) applyContent(ctx context.Context, name string, version int, conten
 var migrationSteps = map[int]func(ctx context.Context, tx *sql.Tx) error{
 	50: rejudgeReportedFields,
 	61: placeFormerMemberships,
+	62: manageDeployedServices,
 }
 
 // checkForeignKeys refuse une base où une clé étrangère pend : la première

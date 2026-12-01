@@ -51,6 +51,18 @@ func moveEvent(before Service, environmentID string) audit.Event {
 	}
 }
 
+// manageEvent : la prise en main, ce qu'elle a figé et le geste qui l'a
+// déclenchée (ManageTrigger).
+func manageEvent(managed Service, trigger ManageTrigger) audit.Event {
+	return audit.Event{
+		Action: audit.ServiceManage, ObjectID: managed.ID, ObjectName: managed.Name,
+		Details: audit.Details{
+			"machine_id": managed.MachineID, "folder": managed.Folder, "compose_project": managed.ComposeProject,
+			"trigger": string(trigger),
+		},
+	}
+}
+
 func projectEvent(action audit.Action, written Project) audit.Event {
 	return audit.Event{
 		Action: action, ObjectID: written.ID, ObjectName: written.Name,
