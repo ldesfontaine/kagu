@@ -285,8 +285,12 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		"manifest.warn_command": {"unit.command", "unit.entrypoint", "unit.pre_deploy", "unit.first_start", "unit.health"},
 		// D4.
 		"manifest.warn_file_secret": {"unit.files"},
-		// D5 : l'adresse que le fichier portera (ARB-33) ; une public_url y est lue,
-		// jamais appliquée, et ne se signale pas.
+		// D5 : l'adresse hors du domaine de base de sa machine, rien d'autre : le nom
+		// de l'interface et l'hôte d'un autre service sont des refus (R-ADR-8,
+		// address.host_reserved, address.host_taken), pas un signal. Le champ
+		// `addresses` du fichier (ARB-33) et le domaine de base (T07-06) la
+		// font naître ; une public_url y est lue, jamais appliquée, et ne se
+		// signale pas.
 		"manifest.warn_address": {"service.addresses"},
 	}
 	keys := make([]string, 0, len(born))

@@ -858,17 +858,26 @@ func hourOfDayDates(fileSet *token.FileSet, file *ast.File) []string {
 // heures différentes (X-25). Les tests en sont libres : ils écrivent leurs
 // instants.
 func TestOneDefinition_DailyHourLivesInSchedule(t *testing.T) {
+	requireNoneOutside(t, scheduleDir, hourOfDayDates,
+		"une heure du jour réglée passe par schedule.Daily ; une autre forme se déclare dans oneDefinitionExceptions")
+}
+
+// requireNoneOutside échoue pour chaque geste que find relève dans le code du
+// module hors de home, le dossier de la définition unique, et hors des
+// exceptions déclarées ; il échoue aussi s'il ne voit aucun fichier source.
+func requireNoneOutside(t *testing.T, home string, find func(*token.FileSet, *ast.File) []string, message string) {
+	t.Helper()
 	checked := 0
 	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
-		if isUnder(path, scheduleDir) {
+		if isUnder(path, home) {
 			return
 		}
 		checked++
 		if isException(path) {
 			return
 		}
-		for _, at := range hourOfDayDates(fileSet, file) {
-			t.Errorf("%s : une heure du jour réglée passe par schedule.Daily ; une autre forme se déclare dans oneDefinitionExceptions", at)
+		for _, at := range find(fileSet, file) {
+			t.Errorf("%s : %s", at, message)
 		}
 	})
 	if checked == 0 {

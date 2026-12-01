@@ -327,7 +327,7 @@ func TestR_D5_10_TheAttentionKindIsDefinedAndSaysAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"address_bad", "address_unmigrated"} {
+	for _, kind := range []string{"address_bad", "address_unmigrated", "address_on_interface"} {
 		if !containsKind(attention.Kinds(), kind) {
 			t.Errorf("attention.Define(%q) n'est pas posé", kind)
 		}

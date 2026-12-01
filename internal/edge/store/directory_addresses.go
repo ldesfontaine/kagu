@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 const addressColumns = `
@@ -227,20 +229,93 @@ func (db *DB) addressKeys(ctx context.Context) (map[string]bool, error) {
 	return taken, nil
 }
 
-// InsertAddress écrit une adresse. L'hôte et le chemin ne se comparent pas
-// avant : UNIQUE(host, path) en est le seul juge (R-D5-2) ; le refus qui le
-// dit à l'opérateur est celui du verbe qui ajoute (isUniqueViolation).
+// InsertAddress écrit une adresse et prend son hôte dans address_hosts, dans
+// la même transaction : un crash n'en laisse jamais une moitié. L'hôte et le
+// chemin ne se comparent pas avant : la clé primaire d'address_hosts est le
+// juge de « un hôte, un service » (R-D5-16), UNIQUE(host, path) celui de
+// l'adresse (R-D5-2). Le seul SELECT vient après l'écriture et sert à nommer le
+// refus.
 func (db *DB) InsertAddress(ctx context.Context, address directory.Address) error {
 	path := address.Path
 	if path == "" {
 		path = directory.DefaultAddressPath
 	}
-	_, err := db.sql.ExecContext(ctx, `
-		INSERT INTO service_addresses (id, service_id, host, path, unit_name, port, kind, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		address.ID, address.ServiceID, address.Host, path, address.UnitName, address.Port, address.Kind, address.CreatedAt.Unix())
-	if err != nil {
-		return fmt.Errorf("insert address: %w", err)
+	return db.inTx(ctx, "insert address", func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO address_hosts (host, service_id) VALUES (?, ?)`, address.Host, address.ServiceID); err != nil {
+			return err
+		}
+		var holder string
+		if err := tx.QueryRowContext(ctx, `SELECT service_id FROM address_hosts WHERE host = ?`, address.Host).Scan(&holder); err != nil {
+			return err
+		}
+		if holder != address.ServiceID {
+			return directory.ErrAddressHostTaken
+		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO service_addresses (id, service_id, host, path, unit_name, port, kind, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			address.ID, address.ServiceID, address.Host, path, address.UnitName, address.Port, address.Kind, address.CreatedAt.Unix())
+		if isUniqueViolation(err) {
+			return directory.ErrAddressTaken
+		}
+		return err
+	})
+}
+
+// DeleteAddress retire une adresse ; l'hôte que son service tenait se libère
+// avec sa dernière adresse sur cet hôte.
+func (db *DB) DeleteAddress(ctx context.Context, address directory.Address) error {
+	return db.inTx(ctx, "delete address", func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM service_addresses WHERE id = ?`, address.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+			DELETE FROM address_hosts WHERE host = ? AND service_id = ?
+			AND NOT EXISTS (SELECT 1 FROM service_addresses WHERE host = ? AND service_id = ?)`,
+			address.Host, address.ServiceID, address.Host, address.ServiceID)
+		return err
+	})
+}
+
+// AddressHostHolder rend le service qui tient l'hôte ; vide si personne.
+func (db *DB) AddressHostHolder(ctx context.Context, host string) (string, error) {
+	var holder string
+	err := db.sql.QueryRowContext(ctx, `SELECT service_id FROM address_hosts WHERE host = ?`, host).Scan(&holder)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return nil
+	if err != nil {
+		return "", fmt.Errorf("read address host holder: %w", err)
+	}
+	return holder, nil
+}
+
+// ListAddressesOnHost rend les adresses dont l'hôte, sous sa forme
+// canonique, est celui-là, par service : celles qui portent l'hôte de
+// l'interface sans que rien ne les ait refusées. Un fait dérivé : la ligne
+// s'éteint dès que l'adresse est retirée. Vide pour un hôte vide.
+func (db *DB) ListAddressesOnHost(ctx context.Context, host string) ([]directory.AddressOnInterface, error) {
+	if host == "" {
+		return nil, nil
+	}
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT a.id, a.service_id, s.name, a.host, a.path, a.created_at
+		FROM service_addresses a JOIN declared_services s ON s.id = a.service_id
+		ORDER BY s.name, a.host, a.path`)
+	if err != nil {
+		return nil, fmt.Errorf("list addresses on host: %w", err)
+	}
+	all, err := collect(rows, func(row scanner) (directory.AddressOnInterface, error) {
+		var found directory.AddressOnInterface
+		var createdAt int64
+		err := row.Scan(&found.AddressID, &found.ServiceID, &found.ServiceName, &found.Host, &found.Path, &createdAt)
+		found.Since = time.Unix(createdAt, 0).UTC()
+		return found, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(found directory.AddressOnInterface) bool {
+		return shape.CanonicalHost(found.Host) != host
+	}), nil
 }

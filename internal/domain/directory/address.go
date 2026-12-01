@@ -2,8 +2,9 @@ package directory
 
 import (
 	"net/url"
-	"strings"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // AddressPrefix préfixe l'identifiant d'une adresse de service.
@@ -37,23 +38,28 @@ type Address struct {
 	Verdict *Verdict
 }
 
-// AddressOfURL lit l'hôte et le chemin d'une public_url : l'hôte en minuscules
-// sans son port (le port d'une URL n'est pas le port interne du service), le
-// chemin tel quel, « / » s'il manque ; ni requête ni fragment. ok est faux
-// pour une adresse qui n'est pas http ou https, sans hôte, ou trop longue.
+// AddressOfURL lit l'hôte et le chemin d'une public_url : l'hôte sous sa forme
+// canonique (shape.CanonicalHost), sans son port (le port d'une URL n'est pas
+// le port interne du service), le chemin tel quel, « / » s'il manque ; ni
+// requête ni fragment. ok est faux pour une adresse qui n'est pas http ou
+// https, dont l'hôte n'est pas un nom ASCII, ou trop longue.
 func AddressOfURL(publicURL string) (host, path string, ok bool) {
 	if publicURL == "" || len(publicURL) > MaxPublicURLLength {
 		return "", "", false
 	}
 	parsed, err := url.Parse(publicURL)
-	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", "", false
+	}
+	host = shape.CanonicalHost(parsed.Hostname())
+	if host == "" {
 		return "", "", false
 	}
 	path = parsed.EscapedPath()
 	if path == "" {
 		path = DefaultAddressPath
 	}
-	return strings.ToLower(parsed.Hostname()), path, true
+	return host, path, true
 }
 
 // AddressFault est une adresse dont le dernier relevé a une ligne rouge : une

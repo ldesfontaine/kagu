@@ -180,6 +180,17 @@ type DirectoryService interface {
 	// CheckAddresses refait et garde le verdict des adresses du service, et
 	// les rend ; directory.ErrNotFound si le service n'existe pas.
 	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
+	// AddAddress et RemoveAddress écrivent en base seule (T07-05) ; l'ajout
+	// et son jugement d'avance (CheckAddress) passent par le juge unique des
+	// adresses, qui refuse l'hôte de l'interface (InterfaceHost) et celui d'un
+	// autre service.
+	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
+	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
+	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
+	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
+	SetInterfaceURL(publicURL string)
+	InterfaceHost() string
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et
 	// ce qui en découle : accepter une proposition, ignorer une clé, dire à quoi
 	// se rattache une fiche.
@@ -630,6 +641,9 @@ func New(opts Options) (*Server, error) {
 	// octet-stream et certains refusent la police.
 	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
 		return nil, fmt.Errorf("register woff2 type: %w", err)
+	}
+	if opts.Directory != nil {
+		opts.Directory.SetInterfaceURL(opts.PublicURL)
 	}
 	server := &Server{
 		logger:        opts.Logger,
