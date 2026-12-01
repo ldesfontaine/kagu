@@ -192,7 +192,7 @@ func TestR_D5_16_TheInterfaceHostIsReservedInEveryForm(t *testing.T) {
 func TestR_D5_16_WhatIsNotAHostNameIsNeverWritten(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	for _, host := range []string{
-		"", " ", ".", "a..b.fr", "https://wiki.example.org", "wiki.example.org/admin", "user@wiki.example.org",
+		"", " ", ".", "a..b.example.org", "https://wiki.example.org", "wiki.example.org/admin", "user@wiki.example.org",
 		"wiki.example.org\\n", "wi ki.example.org", "*.example.org", "-wiki.example.org",
 		// Un nom non ASCII n'a pas de forme : il s'écrit en xn-- (ARB-49, D).
 		"été.example.org", "ÉTÉ.EXAMPLE.ORG.", "ｗｉｋｉ.example.org", "wiki。example。org",
@@ -262,7 +262,7 @@ func TestR_D5_16_ANeighbourNameIsNotTaken(t *testing.T) {
 	if got := b.add(b.wiki, "", "wiki.example.org", "/"); got.Code != http.StatusCreated {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
 	}
-	for _, host := range []string{"wiki-2.example.org", "api.wiki.example.org", "wiki.example.net", "xwiki.example.org", "kagu2.example.org"} {
+	for _, host := range []string{"wiki-2.example.org", "api.wiki.example.org", "wiki-autre.example.org", "xwiki.example.org", "kagu2.example.org"} {
 		if got := b.add(b.site, "", host, "/"); got.Code != http.StatusCreated {
 			t.Errorf("%s : %d %s, 201 attendu (un autre nom)", host, got.Code, got.Body.String())
 		}

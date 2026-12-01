@@ -50,9 +50,9 @@ func TestR_D5_16_ANonASCIINameHasNoCanonicalForm(t *testing.T) {
 // de plus qu'un navigateur.
 func TestR_D5_16_TwoDifferentNamesStayTwoHosts(t *testing.T) {
 	pairs := [][2]string{
-		{"kagu.example.org", "kagu.example.net"},
+		{"kagu.example.org", "kagu-autre.example.org"},
 		{"kagu.example.org", "xkagu.example.org"},
-		{"kagu.example.org", "kagu.example.org.evil.test"},
+		{"kagu.example.org", "kagu.example.org.evil.example.org"},
 		{"kagu.example.org", "api.kagu.example.org"},
 		{"xn--t-9fab.example.org", "ete.example.org"},
 		{"wiki.example.org", "wiki-2.example.org"},
@@ -69,9 +69,9 @@ func TestR_D5_16_TwoDifferentNamesStayTwoHosts(t *testing.T) {
 // pas des restes. Une adresse IP s'écrit telle quelle (crochets retirés).
 func TestR_D5_16_WhatIsNotAHostNameHasNoCanonicalForm(t *testing.T) {
 	for _, host := range []string{
-		"", ".", "..", "a..b.fr", "-x.example.org", "x-.example.org", "ex ample.fr", "example.org/admin",
-		"user@example.org", "https://example.org", "exa\x00mple.fr", "exa\nmple.fr", "fe80::1%eth0",
-		"a_b.example.org", strings.Repeat("a", 64) + ".fr", strings.Repeat("a.", 130) + "fr",
+		"", ".", "..", "a..b.example.org", "-x.example.org", "x-.example.org", "ex ample.example.org", "example.org/admin",
+		"user@example.org", "https://example.org", "exa\x00mple.example.org", "exa\nmple.example.org", "fe80::1%eth0",
+		"a_b.example.org", strings.Repeat("a", 64) + ".example.org", strings.Repeat("a.", 130) + "example.org",
 	} {
 		if got := CanonicalHost(host); got != "" {
 			t.Errorf("CanonicalHost(%q) = %q, \"\" attendu", host, got)

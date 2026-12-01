@@ -24,6 +24,8 @@ const reservedHostsMigrationMarker = "address_hosts"
 //	svc_utf   2026-02  XN--T-9FAB.example.org /    -> prend xn--t-9fab.example.org
 //	svc_puny  2026-05  xn--t-9fab.example.org. /x  -> même hôte que le précédent : pas d'hôte
 //	svc_two   2026-02  blog.example.org /, /api    -> un seul hôte pour deux adresses
+//	svc_trail 2026-06  trail.example.org. /       -> prend trail.example.org, l'adresse est réécrite sans point
+//	svc_dup   2026-07  dup.example.org., dup.example.org (même chemin) -> un seul hôte, une seule adresse
 //	svc_none  2026-02  (aucune adresse)           -> aucun hôte
 func migrateAddressHosts(t *testing.T) *DB {
 	t.Helper()
@@ -54,7 +56,7 @@ func migrateAddressHosts(t *testing.T) *DB {
 	for _, service := range []struct {
 		id  string
 		age int
-	}{{"svc_old", 100}, {"svc_case", 200}, {"svc_utf", 200}, {"svc_two", 200}, {"svc_none", 200}, {"svc_new", 300}, {"svc_dot", 400}, {"svc_puny", 500}} {
+	}{{"svc_old", 100}, {"svc_case", 200}, {"svc_utf", 200}, {"svc_two", 200}, {"svc_none", 200}, {"svc_new", 300}, {"svc_dot", 400}, {"svc_puny", 500}, {"svc_trail", 600}, {"svc_dup", 700}} {
 		exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, public_url, created_at, updated_at)
 			VALUES (?, 'm1', ?, 'application', 'container', 'operator', '', ?, ?)`, service.id, service.id, service.age, service.age)
 	}
@@ -66,6 +68,10 @@ func migrateAddressHosts(t *testing.T) *DB {
 	seedServiceAddress(t, db, "a6", "svc_puny", "xn--t-9fab.example.org.", "/x")
 	seedServiceAddress(t, db, "a7", "svc_two", "blog.example.org", "/")
 	seedServiceAddress(t, db, "a8", "svc_two", "blog.example.org", "/api")
+	seedServiceAddress(t, db, "a9", "svc_trail", "trail.example.org.", "/")
+	seedServiceAddress(t, db, "a10", "svc_dup", "dup.example.org.", "/")
+	seedServiceAddress(t, db, "a11", "svc_dup", "dup.example.org", "/")
+	exec(t, db, `UPDATE declared_services SET public_url = 'https://trail.example.org./' WHERE id = 'svc_trail'`)
 	if err := db.apply(ctx, hostsMigration, migrationVersion(hostsMigration)); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +96,8 @@ func TestMigrationAddressHosts_TheOldestServiceTakesTheHost(t *testing.T) {
 		"shop.example.org":       "svc_case",
 		"xn--t-9fab.example.org": "svc_utf",
 		"blog.example.org":       "svc_two",
+		"trail.example.org":      "svc_trail",
+		"dup.example.org":        "svc_dup",
 	}
 	for host, service := range want {
 		if got := holderOf(t, db, host); got != service {
@@ -147,5 +155,43 @@ func TestMigrationAddressHosts_AHostIsOneRowAndGoesWithItsService(t *testing.T) 
 	exec(t, db, `DELETE FROM declared_services WHERE id = 'svc_old'`)
 	if got := holderOf(t, db, "wiki.example.org"); got != "" {
 		t.Errorf("le service supprimé tient encore wiki.example.org (%q) : ON DELETE CASCADE attendu", got)
+	}
+}
+
+// L'adresse gardée est réécrite sous la forme canonique de son hôte : DeleteAddress
+// libère l'hôte par la valeur stockée, et un point final laissé par la 065 le
+// tiendrait pour toujours.
+func TestMigrationAddressHosts_AKeptAddressIsRewrittenAndItsHostFreedWithIt(t *testing.T) {
+	db := migrateAddressHosts(t)
+	if got := text(t, db, `SELECT host FROM service_addresses WHERE id = 'a9'`); got != "trail.example.org" {
+		t.Fatalf("hôte de l'adresse migrée : %q, trail.example.org attendu", got)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM service_addresses WHERE service_id = 'svc_dup'`); got != 1 {
+		t.Errorf("%d adresse(s) pour svc_dup, une seule attendue (le doublon que la réécriture ferait naître est retiré)", got)
+	}
+	addresses, err := db.ListAddresses(context.Background(), "svc_trail")
+	if err != nil || len(addresses) != 1 {
+		t.Fatalf("adresses de svc_trail : %v %v", addresses, err)
+	}
+	if err := db.DeleteAddress(context.Background(), addresses[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got := holderOf(t, db, "trail.example.org"); got != "" {
+		t.Errorf("l'hôte reste tenu par %q après le retrait de sa dernière adresse", got)
+	}
+}
+
+// Un service migré, dont la public_url porte un point final, n'est pas « à
+// reprendre » : son adresse existe sous la forme canonique.
+func TestMigrationAddressHosts_AMigratedServiceIsNotListedAsUnmigrated(t *testing.T) {
+	db := migrateAddressHosts(t)
+	unmigrated, err := db.ListUnmigratedAddresses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range unmigrated {
+		if service.ServiceID == "svc_trail" {
+			t.Errorf("svc_trail est dit « à reprendre » alors que son adresse existe : %+v", service)
+		}
 	}
 }

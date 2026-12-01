@@ -17,7 +17,8 @@ const addressHostsMigration = 70
 // premier). Les adresses d'avant cette migration sont toutes nées d'une
 // public_url (065) : celle d'un autre service sur le même hôte est retirée,
 // la public_url reste et le dit « à traiter ». Une adresse sur l'hôte de
-// l'interface, elle, reste : serve la signale, il ne la retire jamais.
+// l'interface, elle, reste : serve la signale, il ne la retire jamais. L'hôte
+// gardé est réécrit sous sa forme canonique (un point final de la 065 s'en va).
 func addressHostsFromAddresses(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.id, a.service_id, a.host
@@ -49,6 +50,9 @@ func addressHostsFromAddresses(ctx context.Context, tx *sql.Tx) error {
 			return fmt.Errorf("read holder of %s: %w", host, err)
 		}
 		if holder == one.serviceID {
+			if err := canonicalizeAddressHost(ctx, tx, one.addressID, one.host, host); err != nil {
+				return err
+			}
 			continue
 		}
 		// Le service qui perd le nom perd la ligne que sa public_url avait
@@ -57,6 +61,27 @@ func addressHostsFromAddresses(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM service_addresses WHERE id = ?`, one.addressID); err != nil {
 			return fmt.Errorf("drop address %s: %w", one.addressID, err)
 		}
+	}
+	return nil
+}
+
+// canonicalizeAddressHost réécrit l'hôte de l'adresse sous sa forme canonique,
+// celle d'address_hosts : DeleteAddress libère l'hôte par la valeur stockée, et
+// ListUnmigratedAddresses compare à elle. Si le même service a déjà cette
+// adresse sous la forme canonique (même chemin), le doublon est retiré.
+func canonicalizeAddressHost(ctx context.Context, tx *sql.Tx, addressID, stored, canonical string) error {
+	if stored == canonical {
+		return nil
+	}
+	done, err := tx.ExecContext(ctx, `UPDATE OR IGNORE service_addresses SET host = ? WHERE id = ?`, canonical, addressID)
+	if err != nil {
+		return fmt.Errorf("canonicalize host of address %s: %w", addressID, err)
+	}
+	if changed, err := done.RowsAffected(); err != nil || changed == 1 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM service_addresses WHERE id = ?`, addressID); err != nil {
+		return fmt.Errorf("drop duplicate address %s: %w", addressID, err)
 	}
 	return nil
 }
