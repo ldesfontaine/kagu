@@ -242,7 +242,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	go orders.worker.run(ctx)
 	// Une montée de version coupée par un redémarrage reprend sa fenêtre.
-	orders.resumeUpdates()
+	orders.resumeUpdates(ctx)
 	// Les clés SSH autorisées : relevées en lecture seule, à part du flux.
 	collectSSHKeys := opts.readSSHKeys
 	if collectSSHKeys == nil {

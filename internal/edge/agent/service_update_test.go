@@ -109,7 +109,7 @@ func newSafetyBench(t *testing.T) *safetyBench {
 	}
 	b.compose.lines = nil
 	// Le service est déjà déployé, en version ancienne.
-	if _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.job(false)); err != nil {
 		t.Fatal(err)
 	}
 	b.compose.upDirs, b.compose.projects = nil, nil
@@ -172,7 +172,7 @@ func TestSafeUpdate_HealthyWithHealthcheckIsConfirmed(t *testing.T) {
 	}
 	oldCompose := b.read(t, "compose.yml")
 
-	output, err := b.tools.deployService(context.Background(), b.upgradeJob())
+	output, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob())
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestSafeUpdate_WithoutHealthcheckNeedsTheStableDuration(t *testing.T) {
 		return []dockerapi.Container{dockerState("app", "running", "", sinceUp, 0, b.now)}
 	}
 	started := b.now
-	if _, err := b.tools.deployService(context.Background(), b.upgradeJob()); err != nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob()); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	if waited := b.now.Sub(started); waited < 2*time.Minute {
@@ -246,7 +246,7 @@ func TestSafeUpdate_ReturnsToThePreviousVersionWhenTheNewOneFails(t *testing.T) 
 			}
 			oldCompose := b.read(t, "compose.yml")
 
-			_, err := b.tools.deployService(context.Background(), b.upgradeJob())
+			_, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob())
 			if got := updateReasonOf(t, err); got != agentwire.ReasonRolledBackVersion {
 				t.Fatalf("reason %q (%v)", got, err)
 			}
@@ -265,7 +265,7 @@ func TestSafeUpdate_AFailedReturnStopsThereWithoutASecondTry(t *testing.T) {
 	b.engine.states = func(_ int, since time.Duration) []dockerapi.Container {
 		return []dockerapi.Container{dockerState("app", "running", "unhealthy", since, 0, b.now)}
 	}
-	_, err := b.tools.deployService(context.Background(), b.upgradeJob())
+	_, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob())
 	if got := updateReasonOf(t, err); got != agentwire.ReasonRollbackFailed {
 		t.Fatalf("reason %q (%v)", got, err)
 	}
@@ -295,7 +295,7 @@ func TestSafeUpdate_CarriesTheJournalWithoutTheEnvValues(t *testing.T) {
 
 	job := b.upgradeJob()
 	job.params.EnvSent, job.hasEnv, job.env = true, true, "DB_PASSWORD=s3cr3t-value-123\n"
-	_, err := b.tools.deployService(context.Background(), job)
+	_, err := b.tools.deployAndJudge(context.Background(), job)
 	var failed *orderError
 	if !errors.As(err, &failed) || failed.reason != agentwire.ReasonRolledBackVersion {
 		t.Fatalf("err %v", err)
@@ -333,7 +333,7 @@ func TestSafeUpdate_PutsTheEnvBackOrRemovesTheOneItCreated(t *testing.T) {
 		}
 		job := b.upgradeJob()
 		job.params.EnvSent, job.hasEnv, job.env = true, true, "NEW=new-value-2\n"
-		_, _ = b.tools.deployService(context.Background(), job)
+		_, _ = b.tools.deployAndJudge(context.Background(), job)
 		if got := b.read(t, ".env"); got != "OLD=old-value-1\n" {
 			t.Fatalf(".env %q", got)
 		}
@@ -343,7 +343,7 @@ func TestSafeUpdate_PutsTheEnvBackOrRemovesTheOneItCreated(t *testing.T) {
 		failing(b)
 		job := b.upgradeJob()
 		job.params.EnvSent, job.hasEnv, job.env = true, true, "NEW=new-value-2\n"
-		_, _ = b.tools.deployService(context.Background(), job)
+		_, _ = b.tools.deployAndJudge(context.Background(), job)
 		if _, err := os.Lstat(b.path("nextcloud", ".env")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("the new .env stayed: %v", err)
 		}
@@ -358,7 +358,7 @@ func TestSafeUpdate_AWriteFailurePutsTheVersionBackWithoutRunningCompose(t *test
 		_, _ = writeServiceFiles(dir, job)
 		return nil, failWith(agentwire.ReasonPathUnwritable, errors.New("disk error"))
 	}
-	if _, err := b.tools.deployService(context.Background(), b.upgradeJob()); err == nil {
+	if _, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob()); err == nil {
 		t.Fatal("expected the write failure")
 	}
 	if b.read(t, "compose.yml") != oldCompose || len(b.compose.upDirs) != 0 || b.markerExists() {
@@ -372,7 +372,7 @@ func TestSafeUpdate_RefusesWhileAnotherWindowIsOpenAndWithoutAState(t *testing.T
 	if err := b.tools.saveMarker(updateMarker{RunID: "run_old", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := b.tools.deployService(context.Background(), b.upgradeJob())
+	_, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob())
 	if got := updateReasonOf(t, err); got != agentwire.ReasonBusy || !isUntouched(err) {
 		t.Fatalf("an open window: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestSafeUpdate_RefusesWhileAnotherWindowIsOpenAndWithoutAState(t *testing.T
 	}
 
 	b.tools.stateDir = nil
-	_, err = b.tools.deployService(context.Background(), b.upgradeJob())
+	_, err = b.tools.deployAndJudge(context.Background(), b.upgradeJob())
 	if got := updateReasonOf(t, err); got != agentwire.ReasonStateUnwritable {
 		t.Fatalf("no state dir: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestSafeUpdate_ADockerRollbackOnlyAnswersAnOpenWindow(t *testing.T) {
 		}
 		return []dockerapi.Container{dockerState("app", "running", health, since, 0, b.now)}
 	}
-	_, err := b.tools.deployService(context.Background(), b.upgradeJob())
+	_, err := b.tools.deployAndJudge(context.Background(), b.upgradeJob())
 	select {
 	case <-sawVeto:
 	default:
@@ -438,7 +438,8 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 		if err := b.tools.saveMarker(marker); err != nil {
 			t.Fatal(err)
 		}
-		output, err := b.tools.resumeSettle(context.Background(), b.root, marker)
+		window := b.tools.openWindow(b.root, marker, []agentwire.OutputLine{stdout("resumed after an agent restart")})
+		output, err := b.tools.judgeWindow(context.Background(), window)
 		if got := updateReasonOf(t, err); got != agentwire.ReasonRolledBackVersion {
 			t.Fatalf("reason %q (%v) %q", got, err, lineTexts(output))
 		}
@@ -453,7 +454,7 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 			t.Fatal(err)
 		}
 		runner := &orderRunner{stateDir: b.state, docker: b.tools, worker: newOrderWorker(), results: newActionResults(), logger: slog.New(slog.DiscardHandler)}
-		runner.resumeUpdates()
+		runner.resumeUpdates(context.Background())
 		if b.markerExists() {
 			t.Fatal("the unreadable marker stayed")
 		}
@@ -626,7 +627,7 @@ func TestSafeUpdate_AnAgentThatStopsDuringTheWindowLeavesTheMarkerAndNoVerdict(t
 		stop()
 		return ctx.Err()
 	}
-	_, err := b.tools.deployService(ctx, b.upgradeJob())
+	_, err := b.tools.deployAndJudge(ctx, b.upgradeJob())
 	if !isAgentStopping(err) {
 		t.Fatalf("err %v", err)
 	}
@@ -650,4 +651,15 @@ func TestMarker_WithoutFolderIsTheProject(t *testing.T) {
 	if err != nil || !found || marker.Folder != "nextcloud" {
 		t.Fatalf("marker %+v found %v err %v", marker, found, err)
 	}
+}
+
+// deployAndJudge est deployService suivi du jugement de la fenêtre, dans le
+// même appel : les tests de la montée attendent le verdict dans son retour.
+// Hors de la file, l'agent juge la fenêtre en tâche de fond (R-D1-6).
+func (t dockerTools) deployAndJudge(ctx context.Context, job dockerJob) ([]agentwire.OutputLine, error) {
+	output, window, err := t.deployService(ctx, job)
+	if window == nil {
+		return output, err
+	}
+	return t.judgeWindow(ctx, window)
 }

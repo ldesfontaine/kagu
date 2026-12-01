@@ -348,7 +348,39 @@ func (r *orderRunner) execute(order judgedOrder) (agentwire.ActionResult, func(c
 		r.journal.refused(order, agentwire.ReasonNotImplemented)
 		return agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: agentwire.ReasonNotImplemented}, nil
 	}
+	if reason := r.refusedWhileJudging(order); reason != "" {
+		r.journal.notAccepted(order, reason)
+		return agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: reason}, nil
+	}
 	return run(r, order)
+}
+
+// refusedWhileJudging dit pourquoi un ordre attend le verdict d'une montée
+// jugée (R-VIE-5) : un ordre qui vise le projet jugé est refusé service_busy,
+// agent.update, qui redémarrerait l'agent en pleine fenêtre, busy. Les autres
+// ordres passent, docker.rollback aussi : il est le veto.
+func (r *orderRunner) refusedWhileJudging(order judgedOrder) string {
+	if order.Kind == agentwire.KindAgentUpdate && r.docker.watches.anyJudging() {
+		return agentwire.ReasonBusy
+	}
+	if project := projectTargetedBy(order); project != "" && r.docker.watches.judging(project) {
+		return agentwire.ReasonServiceBusy
+	}
+	return ""
+}
+
+// projectTargetedBy rend le projet Compose qu'un ordre vise ; vide s'il n'en
+// vise aucun. La sauvegarde d'un service vise le projet de son dossier.
+func projectTargetedBy(order judgedOrder) string {
+	switch params := order.Params.(type) {
+	case agentwire.DockerParams:
+		return params.Project
+	case agentwire.ResticBackupParams:
+		if params.Scope == agentwire.ResticScopeService && params.Service != "" {
+			return agentwire.ComposeProjectOf(params.Service)
+		}
+	}
+	return ""
 }
 
 // ping ne change rien : il dit que l'ordre est arrivé, vérifié, et quel agent
@@ -448,7 +480,14 @@ func (r *orderRunner) acceptDocker(order judgedOrder, update bool) (agentwire.Ac
 		return *refused, nil
 	}
 	return accepted(order), func(ctx context.Context) {
-		output, err := r.docker.deployService(ctx, job)
+		output, window, err := r.docker.deployService(ctx, job)
+		if window != nil {
+			// La santé se juge hors de la file : le résultat final viendra de la fenêtre.
+			r.judgeInBackground(ctx, window, func(output []agentwire.OutputLine, err error) {
+				r.finishDocker(order, output, err)
+			})
+			return
+		}
 		if isAgentStopping(err) {
 			// Rien à rapporter : la montée reprendra au démarrage, par son marqueur.
 			r.logger.Warn("agent stopping during a service update, it will resume", "run_id", order.RunID)
