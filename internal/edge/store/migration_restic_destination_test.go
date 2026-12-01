@@ -8,9 +8,9 @@ import (
 
 const resticDestinationVersion = 64
 
-// externalDestinationsVersion : la 067 étend la table que la 064 pose ; elle la
+// externalDestinationsVersion : la 068 étend la table que la 064 pose ; elle la
 // suit, comme la 064 suit celles de la 032.
-const externalDestinationsVersion = 67
+const externalDestinationsVersion = 68
 
 // openBeforeResticDestination joue toutes les migrations présentes sauf la
 // 064, sans supposer lesquelles existent avant elle.

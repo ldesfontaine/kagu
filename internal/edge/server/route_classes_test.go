@@ -39,7 +39,9 @@ const (
 	writesNotYetRegisteredCeiling = 69
 	// +1 : service.address.check, lecture par POST que le registre ne prend pas
 	// avant T11-01 (ARB-28).
-	readsClosedToTokensCeiling = 47
+	// +1 : plan de suppression d'une destination externe, lecture de session comme
+	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
+	readsClosedToTokensCeiling = 48
 )
 
 var writesNotYetRegistered = routeClass{
@@ -169,6 +171,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/audit/forwarding",
 		"GET /api/agents/server-key",
 		"GET /api/backups",
+		"GET /api/backups/external-destinations/{id}/delete-plan",
 	},
 }
 

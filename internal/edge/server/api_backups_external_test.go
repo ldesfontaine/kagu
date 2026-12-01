@@ -318,6 +318,7 @@ func TestR_E3_5_ADestinationIsNeverReachedByATokenAndRefusesWhatIsNotAnAddress(t
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, "/api/backups/external-destinations"},
 		{http.MethodPost, "/api/backups/external-destinations/" + destination.ID + "/actions/test"},
+		{http.MethodGet, "/api/backups/external-destinations/" + destination.ID + "/delete-plan"},
 		{http.MethodDelete, "/api/backups/external-destinations/" + destination.ID},
 		{http.MethodPut, "/api/backups/external-destinations/" + destination.ID + "/exclusions/" + bench.serviceID},
 		{http.MethodPut, "/api/environments/" + bench.environmentID + "/backup"},

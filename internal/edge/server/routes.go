@@ -280,7 +280,7 @@ var apiTokenRoutes = []string{
 	"GET /api/directory/projects", "GET /api/directory/projects/{id}", "GET /api/status/components", "GET /api/status/incidents",
 	"GET /api/alerts", "GET /api/alerts/{id}", "GET /api/alerts/channels",
 	"GET /api/audit", "GET /api/actions", "GET /api/agent-updates",
-	"GET /api/backups/overview", "GET /api/backups/runs", "GET /api/backups/external-destinations/{id}/delete-plan",
+	"GET /api/backups/overview", "GET /api/backups/runs",
 	"GET /api/token/verbs",
 }
 
