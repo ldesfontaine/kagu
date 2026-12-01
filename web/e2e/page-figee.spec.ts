@@ -1,9 +1,9 @@
 import { label } from "./support/catalog";
 import { expect, test } from "./support/findings";
 
-// E05-10, R-C1-14 : la page « docs » a gardé à la mise à jour les composants
+// E05-10, R-C1-14 : la page « guide » a gardé à la mise à jour les composants
 // qu'elle montrait (figés par la migration des environnements). Disponibilité
-// › Pages › docs le dit et offre « Revenir aux composants automatiques » ; le
+// › Pages › guide le dit et offre « Revenir aux composants automatiques » ; le
 // geste confirmé, la page montre un composant par service du projet (bookstack).
 // Avec E2E_CAPTURES=1, il laisse la capture de la page figée
 // (docs/projet/refonte-ux/captures/E05-10-*.png).
@@ -12,9 +12,9 @@ const captureFolder = new URL("../../docs/projet/refonte-ux/captures/", import.m
 const capturing = process.env.E2E_CAPTURES === "1";
 
 test("une page figée le dit, et revient aux composants automatiques", async ({ page, findings }) => {
-  findings.where = "/disponibilite/pages/… (docs)";
+  findings.where = "/disponibilite/pages/… (guide)";
   await page.goto("/disponibilite/pages");
-  await page.locator("main a.svc", { hasText: /^Documentation$/ }).click();
+  await page.locator("main a.svc", { hasText: /^Guide$/ }).click();
   await expect(page).toHaveURL(/\/disponibilite\/pages\/prj_[0-9a-f]+$/);
 
   const note = page.getByText(label("availability.frozen_note").replace("{product}", "Kagu"));
