@@ -195,8 +195,8 @@ func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string) (
 // propose, en un geste : la version déclarée change dans l'annuaire, puis le
 // service est redéployé (l'.env de la machine reste). Tout se juge avant la
 // première écriture : un refus ne change rien. Ce qui reste après l'écriture
-// (la machine qui tombe entre les deux, l'envoi qui échoue) laisse la
-// version changée : l'erreur revient à l'opérateur, qui redéploie, comme avec
+// (la machine qui tombe entre les deux, un autre geste qui tient le service,
+// l'envoi qui échoue) laisse la version changée : l'erreur revient à l'opérateur, qui redéploie, comme avec
 // les deux gestes séparés.
 func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.Run, error) {
 	unit, err := s.services.GetUnit(ctx, unitID)
@@ -227,9 +227,6 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	}
 	if !plan.CanRollBack {
 		return action.Run{}, ErrRollbackUnavailable
-	}
-	if err := s.refuseWhileJudging(ctx, plan.Service.MachineID); err != nil {
-		return action.Run{}, err
 	}
 	if unit.Digest != "" {
 		return action.Run{}, ErrUnitPinnedDigest

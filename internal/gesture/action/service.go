@@ -28,7 +28,8 @@ const watchPeriod = 30 * time.Second
 type Store interface {
 	// InsertRun prend le rang suivant de l'agent et écrit le run, dans une
 	// seule transaction ; il rend le run avec son rang. machine.ErrNoAgent
-	// si l'agent n'est plus actif.
+	// si l'agent n'est plus actif ; le refus deploy.service_busy si le
+	// service a déjà un run ouvert.
 	InsertRun(ctx context.Context, run Run) (Run, error)
 	// SetRunState pose un état que le serveur décide (sent, failed) ;
 	// finishedAt zéro laisse le run ouvert.
@@ -251,7 +252,9 @@ type ServiceOrder struct {
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service
-// déclaré : le run garde le service, l'audit aussi.
+// déclaré : le run garde le service, l'audit aussi. L'écriture du run prend
+// le verrou du service (R-D1-6) : un second geste est refusé
+// (deploy.service_busy) avant l'audit et l'envoi ; le veto ne l'est jamais.
 func (s *Service) SendForService(ctx context.Context, order ServiceOrder) (Run, error) {
 	return s.send(ctx, order)
 }

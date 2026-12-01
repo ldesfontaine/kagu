@@ -51,15 +51,6 @@ func (w *world) SettleServiceUpdate(_ context.Context, runID string, state deplo
 	return update, true, nil
 }
 
-func (w *world) FindPendingServiceUpdate(_ context.Context, machineID string, _ time.Time) (deploy.ServiceUpdate, bool, error) {
-	for _, update := range w.updates {
-		if update.MachineID == machineID && update.State == deploy.UpdatePending {
-			return update, true, nil
-		}
-	}
-	return deploy.ServiceUpdate{}, false, nil
-}
-
 func (w *world) LatestServiceUpdate(_ context.Context, serviceID string) (deploy.ServiceUpdate, bool, error) {
 	for _, update := range w.updates {
 		if update.ServiceID == serviceID {
@@ -305,12 +296,6 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 		{
 			name: "agent cannot go back by itself", unit: dbUnitID, version: "16.5", want: deploy.ErrRollbackUnavailable,
 			change: func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Agent.ServiceRollbackVersion = 0 },
-		},
-		{
-			name: "another change is being judged on the machine", unit: dbUnitID, version: "16.5", want: deploy.ErrUpdateInProgress,
-			change: func(w *world, _ *fakeMachines, _ *fakeRuns) {
-				w.updates = map[string]deploy.ServiceUpdate{"run0": {RunID: "run0", MachineID: "m1", State: deploy.UpdatePending}}
-			},
 		},
 		{
 			name: "digest pinned", unit: appUnitID, version: "29.0.5", want: deploy.ErrUnitPinnedDigest,

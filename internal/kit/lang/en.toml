@@ -3902,7 +3902,7 @@ not_deployed = "The service has never been deployed: deploy it first."
 version_not_offered = "This version is no longer the one the agent offers for this container: reload the page."
 unit_pinned_digest = "The container pins a digest that belongs to its current tag: remove it from the service before changing version."
 rollback_unavailable = "This machine's agent cannot return to a service's previous version by itself: update it before changing version."
-update_in_progress = "Another version change is still being judged on this machine: wait for it to finish."
+service_busy = "A gesture is in progress on this service: wait for it to end."
 
 [ssh]
 machine_title = "Authorized SSH keys"
