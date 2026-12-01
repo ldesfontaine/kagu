@@ -370,6 +370,8 @@ func e2eContainerService(t *testing.T, ts *testServer, machineID, name, image, p
 	if publicURL != "" {
 		// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
 		storetest.SetLegacyPublicURL(t, ts.state, created.ID, publicURL)
+		// Son adresse, déjà vérifiée : l'onglet Adresses de la fiche a son verdict.
+		ts.seedAddress(t, created.ID, strings.TrimPrefix(publicURL, "https://"), goodStub)
 	}
 }
 
@@ -465,6 +467,13 @@ func seedE2ELinks(t *testing.T, ts *testServer) {
 		}
 		// Une public_url d'avant la 065 : plus aucune écriture n'en pose.
 		storetest.SetLegacyPublicURL(t, ts.state, created.ID, "https://"+name+".example.test")
+		// blog a l'adresse de sa public_url ; wiki en a une autre, et garde donc
+		// sa public_url sans adresse : le cas address_unmigrated, avec un onglet.
+		host := name + ".example.test"
+		if name == "wiki" {
+			host = "wiki.example.org"
+		}
+		ts.seedAddress(t, created.ID, host, goodStub)
 	}
 	old := link.New(ts.db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	old.SetClock(func() time.Time { return testNow.Add(-10 * 24 * time.Hour) })
