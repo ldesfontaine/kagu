@@ -848,13 +848,15 @@ func (c execCompose) project(ctx context.Context, dir, project string, gesture .
 }
 
 // EraseAsRoot lance le conteneur jetable de la purge (D1 §11) : l'image fixée
-// par empreinte, sans réseau, avec dir pour seul montage. --mount refuse une
+// par empreinte, sans réseau, avec dir pour seul montage. find -xdev ne
+// traverse pas un système de fichiers monté dans le dossier : la purge
+// échoue alors, rien hors du dossier ne bouge (ARB-50). --mount refuse une
 // source absente, là où -v la créerait. dir est la racine de l'agent
 // (ValidCapabilityPath) et un dossier jugé : ni virgule ni guillemet ne
 // changent la spécification du montage.
 func (c execCompose) EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error) {
 	arguments := []string{"run", "--rm", "--network", "none", "--mount", "type=bind,source=" + dir + ",target=" + purgeMount,
-		purgeImage, "find", purgeMount, "-mindepth", "1", "-delete"}
+		purgeImage, "find", purgeMount, "-xdev", "-mindepth", "1", "-delete"}
 	return c.run(ctx, "docker run "+purgeImage, arguments)
 }
 

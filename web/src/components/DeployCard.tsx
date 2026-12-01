@@ -102,7 +102,8 @@ const gestureLabels: Record<ServiceGesture, string> = {
 };
 
 // Purger : la brique B-4 en « typeName » (R-D1-8), sous le plan de ce qui
-// part avec le service (sa route delete-plan) ; le nom se tape. La
+// part avec le service (sa route delete-plan) ; le nom se tape, et le bouton
+// reste fermé tant que le plan n'est pas montré (ARB-50 Q3). La
 // déclaration part quand l'agent dit le dossier effacé, par le direct.
 function PurgeConfirm({ serviceID, serviceName, onClose }: { serviceID: string; serviceName: string; onClose: () => void }) {
   const { t, language } = useI18n();
@@ -116,6 +117,7 @@ function PurgeConfirm({ serviceID, serviceName, onClose }: { serviceID: string; 
       perform={() => sendServiceGesture(serviceID, "purge").then(() => undefined)}
       onDone={onClose}
       onClose={onClose}
+      blocked={plan === null}
     >
       <Failure error={loadError} />
       {plan === null && loadError === null && <p className="muted">{t("deletion.loading")}</p>}

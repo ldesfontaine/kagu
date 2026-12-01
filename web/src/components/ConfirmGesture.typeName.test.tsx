@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { ConfirmGesture } from "./ConfirmGesture";
 
@@ -13,7 +13,19 @@ vi.mock("../i18n/context", () => ({
   useI18n: () => ({ t: (key: string) => key, language: "fr" }),
 }));
 
-function renderPurge(): string {
+// Le rendu statique ne tape rien : le nom « tapé juste » se simule par le
+// juge du nom lui-même, seul à décider avec blocked.
+const typing = vi.hoisted(() => ({ right: false }));
+vi.mock("../lib/confirmGesture", async (original) => ({
+  ...(await original<typeof import("../lib/confirmGesture")>()),
+  typedNameMatches: () => typing.right,
+}));
+
+beforeEach(() => {
+  typing.right = false;
+});
+
+function renderPurge(blocked = false): string {
   return renderToStaticMarkup(
     <ConfirmGesture
       confirm={{ mode: "typeName", name: "nextcloud" }}
@@ -23,6 +35,7 @@ function renderPurge(): string {
       perform={() => Promise.resolve()}
       onDone={() => undefined}
       onClose={() => undefined}
+      blocked={blocked}
     >
       <p>le plan de la purge</p>
     </ConfirmGesture>,
@@ -47,4 +60,16 @@ test("TestR_VIE_6 : en typeName, la fenêtre montre le plan puis demande le nom"
 
 test("TestR_VIE_6 : rien de tapé, « Purger » reste grisé", () => {
   expect(confirmButton(renderPurge())).toMatch(/disabled=""/);
+});
+
+// ARB-50 Q3 : le nom tapé juste ne suffit pas tant que le plan n'est pas
+// montré (chargement ou erreur) ; le plan arrivé, le bouton s'ouvre.
+test("TestR_D1_8 : nom juste mais plan pas montré, « Purger » reste grisé", () => {
+  typing.right = true;
+  expect(confirmButton(renderPurge(true))).toMatch(/disabled=""/);
+});
+
+test("TestR_D1_8 : nom juste et plan montré, « Purger » s'ouvre", () => {
+  typing.right = true;
+  expect(confirmButton(renderPurge(false))).not.toMatch(/disabled=""/);
 });

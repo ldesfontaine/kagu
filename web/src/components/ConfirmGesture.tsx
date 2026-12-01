@@ -13,7 +13,8 @@ import { Field, Input } from "./Field";
 // et Modal. confirm dit ce qu'elle fait confirmer ; les modes « click »,
 // « typeName », « reauth » et « request » sont branchés. En « click », le clic
 // suffit. En « typeName », elle montre le plan (children) puis fait taper le
-// nom : le bouton reste fermé tant qu'il n'est pas exact. En
+// nom : le bouton reste fermé tant qu'il n'est pas exact, ou que blocked
+// le dit (le plan pas encore montré). En
 // « reauth », en native, elle redemande le mot de passe, et le code s'il est
 // actif, puis lance le geste ; en SSO, elle ne demande rien et le dit. En « request », elle montre ce que la demande d'un
 // jeton ferait (children), et le clic la confirme. La fenêtre reste ouverte
@@ -27,6 +28,7 @@ export function ConfirmGesture({
   perform,
   onDone,
   onClose,
+  blocked = false,
   children,
 }: {
   confirm: Confirm;
@@ -36,6 +38,9 @@ export function ConfirmGesture({
   perform: () => Promise<void>;
   onDone: () => void;
   onClose: () => void;
+  // Le bouton reste fermé tant que la fenêtre n'a pas montré ce qu'elle doit
+  // montrer (le plan d'une purge, chargé ou en erreur).
+  blocked?: boolean;
   children?: ReactNode;
 }) {
   const t = useT();
@@ -58,7 +63,7 @@ export function ConfirmGesture({
       onClose={onClose}
       stays
       busy={action.busy}
-      disabled={confirm.mode === "typeName" && !typedNameMatches(confirm.name, typedName)}
+      disabled={blocked || (confirm.mode === "typeName" && !typedNameMatches(confirm.name, typedName))}
       dirty={answer.password !== "" || answer.code !== "" || typedName !== ""}
     >
       {children}

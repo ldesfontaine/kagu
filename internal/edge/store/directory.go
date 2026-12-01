@@ -262,16 +262,11 @@ func scanServiceLink(row scanner) (serviceLink, error) {
 	return link, nil
 }
 
-// DeleteDeclaredService efface le service ; ses unités et ses fournitures
-// partent avec lui, son environnement reste, ses conteneurs
-// redeviennent non déclarés. Des sondes ou des composants de statut qui le
-// visent le retiennent : le plan est relu et la suppression faite dans la
-// même transaction, pour qu'un lien posé entre les deux ne passe pas. La clé
-// étrangère en restrict reste le filet.
 // PurgeDeclaredService efface un service retiré dans une transaction : ses
-// membres de page de statut, puis le lien de ses sondes (RESTRICT), puis la
-// déclaration, qui emporte le reste (CASCADE). directory.ErrNotFound pour un
-// service absent ou qui n'est plus retiré.
+// membres de page de statut, puis détache ses sondes et les met en pause
+// (RESTRICT : elles restent, avec leur historique), puis la déclaration, qui
+// emporte le reste (CASCADE). directory.ErrNotFound pour un service absent ou
+// qui n'est plus retiré.
 func (db *DB) PurgeDeclaredService(ctx context.Context, id string) error {
 	return db.inTx(ctx, "purge declared service", func(tx *sql.Tx) error {
 		var found int
@@ -285,8 +280,8 @@ func (db *DB) PurgeDeclaredService(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM status_component_members WHERE service_id = ?`, id); err != nil {
 			return fmt.Errorf("remove status page members: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE probes SET service_id = NULL WHERE service_id = ?`, id); err != nil {
-			return fmt.Errorf("detach probes: %w", err)
+		if _, err := tx.ExecContext(ctx, `UPDATE probes SET service_id = NULL, status = 'paused' WHERE service_id = ?`, id); err != nil {
+			return fmt.Errorf("detach and pause probes: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
@@ -295,6 +290,12 @@ func (db *DB) PurgeDeclaredService(ctx context.Context, id string) error {
 	})
 }
 
+// DeleteDeclaredService efface le service ; ses unités et ses fournitures
+// partent avec lui, son environnement reste, ses conteneurs
+// redeviennent non déclarés. Des sondes ou des composants de statut qui le
+// visent le retiennent : le plan est relu et la suppression faite dans la
+// même transaction, pour qu'un lien posé entre les deux ne passe pas. La clé
+// étrangère en restrict reste le filet.
 func (db *DB) DeleteDeclaredService(ctx context.Context, id string) error {
 	return db.inTx(ctx, "delete declared service", func(tx *sql.Tx) error {
 		var found int

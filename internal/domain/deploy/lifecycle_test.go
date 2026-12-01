@@ -76,7 +76,7 @@ func newPurgeBench(t *testing.T) *purgeBench {
 		t.Fatal(err)
 	}
 	storetest.InsertProbe(t, db, "prb_00000000000000c1", probe.Definition{
-		Name: "nextcloud", Kind: probe.KindHTTP, Target: "https://cloud.exemple.fr", MachineID: purgeMachineID, ServiceID: created.ID,
+		Name: "nextcloud", Kind: probe.KindHTTP, Target: "https://cloud.example.org", MachineID: purgeMachineID, ServiceID: created.ID,
 	}, purgeNow)
 	if err := db.InsertComponent(ctx, status.Component{
 		ID: "cmp_00000000000000c1", ProjectID: project.ID, Name: "Cloud", CreatedAt: purgeNow,
@@ -247,9 +247,12 @@ func planNames(plan deletion.Plan, kind deletion.Kind) bool {
 // Le dialogue « Purger » liste, avant qu'on tape le nom, la sonde qui se
 // détache et le membre de page de statut qui part avec le service (D1
 // « Purger, dans l'ordre ») ; rien ne retient la purge d'un service retiré.
+// Après la purge, la sonde reste, détachée et en pause, avec son historique :
+// on n'efface jamais une sonde à la place de la personne (ARB-50 Q1).
 func TestR_D1_8_ThePurgePlanListsProbesAndStatusMembers(t *testing.T) {
 	b := newPurgeBench(t)
-	plan, err := b.directory.DeleteServicePlan(context.Background(), b.service.ID)
+	ctx := context.Background()
+	plan, err := b.directory.DeleteServicePlan(ctx, b.service.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +263,21 @@ func TestR_D1_8_ThePurgePlanListsProbesAndStatusMembers(t *testing.T) {
 		if !planNames(plan, kind) {
 			t.Errorf("the plan does not list %s: %+v", kind, plan)
 		}
+	}
+
+	run, err := b.deploy.Purge(ctx, b.service.ID)
+	if err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if err := b.deploy.SettleServiceLife(ctx, finished(run, action.StateSucceeded, "")); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := b.db.GetProbe(ctx, "prb_00000000000000c1")
+	if err != nil {
+		t.Fatalf("the probe was erased with the service: %v", err)
+	}
+	if kept.ServiceID != "" || kept.Status != probe.StatusPaused {
+		t.Errorf("after the purge, the probe is %q on %q, want paused and detached", kept.Status, kept.ServiceID)
 	}
 }
 

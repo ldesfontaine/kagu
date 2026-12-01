@@ -3207,27 +3207,33 @@ champs), droit `docker.update`, sans secret.
   parent ouvert (jamais celui du projet). Ce que son compte ne peut pas
   retirer (`EACCES`, écrit par un conteneur root) part par un conteneur
   jetable : `docker run --rm --network none --mount
-  type=bind,source=<dossier>,target=/purge <image> find /purge -mindepth 1
-  -delete`, l'image busybox 1.37.0 **fixée par empreinte** dans le binaire
-  (`agent.purgeImage`), qui ne monte que ce dossier ; puis l'agent retire le
+  type=bind,source=<dossier>,target=/purge <image> find /purge -xdev
+  -mindepth 1 -delete`, l'image busybox 1.37.0 **fixée par empreinte** dans
+  le binaire (`agent.purgeImage`), qui ne monte que ce dossier et ne traverse
+  aucun montage (`-xdev` : un système de fichiers monté dans le dossier fait
+  échouer la purge, rien hors du dossier ne bouge) ; puis l'agent retire le
   reste. Un dossier qui ne part pas en entier : `failed`, `path_unwritable`.
   Au rapport réussi, et **seulement là** (`deploy.SettleServiceLife` →
   `Directory.PurgeService`), le serveur efface dans **une** transaction les
-  membres de page de statut du service, détache ses sondes (`service_id` nul :
-  elles restent, avec leur historique), puis la déclaration (`CASCADE` :
-  unités, variables, silences…). Audit `service.purge` : nom, `machine_id`,
-  `folder` ; les lignes d'avant restent. Un échec, un refus ou un ordre expiré
+  membres de page de statut du service, détache ses sondes et les met en
+  pause (`service_id` nul : elles restent, avec leur historique, sous
+  Réglages › Sondes), puis la déclaration (`CASCADE` : unités, variables,
+  silences…). Audit `service.purge` : nom, `machine_id`, `folder` ; le numéro
+  de la dernière version (`last_release`) arrive avec T06-16. Les lignes
+  d'avant restent. Un échec, un refus ou un ordre expiré
   laissent la déclaration en `removed` ; la raison se lit sous le dernier ordre
   du plan (qui lit désormais tous les ordres du service). Un projet dont les
   services sont purgés ne les compte plus : il peut se retirer.
 - **Le plan** : `GET …/delete-plan` d'un service retiré rend le plan de la
   purge (`DeclaredServicePurgePlan`) : membres de page de statut emportés,
-  sondes détachées, rien qui retienne. Pour un autre service, le plan de la
+  sondes détachées et mises en pause, rien qui retienne. Pour un autre service, le plan de la
   suppression, inchangé.
 - **L'interface** : « Arrêter » et « Relancer » partent au clic ; « Retirer »
   se confirme (`ConfirmGesture`, `click`) ; « Purger » est `ConfirmGesture` en
   mode `typeName` : le plan d'abord, puis le nom du service tapé à
-  l'identique (`typedNameMatches`), le bouton fermé avant.
+  l'identique (`typedNameMatches`) ; le bouton reste fermé tant que le nom
+  n'est pas exact ou que le plan n'est pas montré (`blocked` : chargement ou
+  erreur).
 - **Routes** : `POST /api/directory/services/{id}/actions/stop`, `…/start`,
   `…/remove`, `…/purge`, sans corps, `201` avec l'ordre.
 

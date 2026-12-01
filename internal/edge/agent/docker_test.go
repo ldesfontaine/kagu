@@ -1221,3 +1221,26 @@ func TestUpdateService_AOneLevelFolderStillWorks(t *testing.T) {
 		t.Fatalf("compose up ran in %v as %v", b.compose.upDirs, b.compose.projects)
 	}
 }
+
+// Défense en profondeur (ARB-50) : le conteneur jetable efface sans
+// traverser un montage. Un système de fichiers monté dans le dossier du
+// service fait échouer la purge au lieu d'être vidé.
+func TestR_D1_8_PurgeEraseDoesNotCrossAMount(t *testing.T) {
+	program := fakeDocker(t, "exit 0\n")
+	dir := filepath.Join(t.TempDir(), "jiffy", "nextcloud-production")
+	if _, err := (execCompose{path: program}).EraseAsRoot(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(filepath.Dir(program), "args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	arguments := strings.Split(strings.TrimSpace(string(content)), "\n")
+	xdev, remove := slices.Index(arguments, "-xdev"), slices.Index(arguments, "-delete")
+	if xdev < 0 || remove < 0 || xdev > remove {
+		t.Errorf("find without -xdev before -delete: %q", arguments)
+	}
+	if !slices.Contains(arguments, "type=bind,source="+dir+",target="+purgeMount) {
+		t.Errorf("the only mount is not the service folder: %q", arguments)
+	}
+}
