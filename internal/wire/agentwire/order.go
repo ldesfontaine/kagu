@@ -177,8 +177,11 @@ const (
 	ReasonProxmoxSnapshotMissing = "proxmox_snapshot_missing"
 	ReasonProxmoxTaskFailed      = "proxmox_task_failed"
 	ReasonProxmoxTaskTimeout     = "proxmox_task_timeout"
-	// La file des ordres longs de l'agent est pleine.
+	// L'agent est occupé : la file des ordres longs est pleine, ou une montée
+	// de version est jugée et agent.update attend son verdict.
 	ReasonBusy = "busy"
+	// Une montée de ce projet est jugée : l'ordre qui le vise attend le verdict.
+	ReasonServiceBusy = "service_busy"
 	// Les raisons de agent.update : l'agent ne tourne pas depuis son dossier
 	// bin/ ; son binaire n'embarque pas de clé de version ; la signature n'est
 	// pas de cette clé ; la version signée n'est pas celle demandée ; elle
@@ -324,7 +327,7 @@ func RefusalReasons() []string {
 		ReasonWrongAgent, ReasonExpired, ReasonReplayed, ReasonUnknownKind, ReasonRightMissing,
 		ReasonAnchorMissing, ReasonAnchorUnreadable, ReasonAnchorOutside,
 		ReasonStateUnwritable, ReasonNotImplemented, ReasonPathOutsideRight, ReasonPathUnwritable,
-		ReasonDownloadFailed, ReasonDigestMismatch, ReasonNotAgeFile, ReasonArchiveTooLarge, ReasonBusy,
+		ReasonDownloadFailed, ReasonDigestMismatch, ReasonNotAgeFile, ReasonArchiveTooLarge, ReasonBusy, ReasonServiceBusy,
 		ReasonNotSelfUpdatable, ReasonReleaseKeyMissing, ReasonSignatureInvalid, ReasonVersionMismatch,
 		ReasonDowngrade, ReasonSelfCheckFailed,
 		ReasonNoPrevious, ReasonPreviousIdentical, ReasonGuardMissing, ReasonBelowFloor,

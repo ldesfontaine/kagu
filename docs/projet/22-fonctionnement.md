@@ -3231,7 +3231,7 @@ revenir ; il pose le filet, range le résultat et prévient.
 | # | Qui | Ce qui se passe | Si ça échoue |
 | --- | --- | --- | --- |
 | 1 | Serveur | `Upgrade` juge : agent capable (`deploy.rollback_unavailable`), aucune autre montée jugée sur la machine (`deploy.update_in_progress`, une heure au plus), puis écrit la version dans l'annuaire et envoie `docker.update` avec `rollback{health_window_seconds, stable_seconds}` (300 s et 120 s) ; la ligne `service_updates` (version d'avant, d'après, `pending`) est écrite avec le run | Refus 409, rien d'écrit |
-| 2 | Agent | Rejuge les bornes (fenêtre 2 à 30 min, stabilité 1 à 10 min et plus courte que la fenêtre ; sinon `bad_order`). Copie `compose.yml` en `compose.previous.yml` (et `.env` en `.env.previous` si un `.env` part), note les redémarrages déjà comptés de chaque conteneur, écrit le **marqueur** `<état>/service-update-<projet>.json` (0600, atomique) **avant** d'écrire le nouveau compose | Refus avant écriture (`busy` si une fenêtre est déjà ouverte pour ce projet, `no_previous`, `state_unwritable`) ; une écriture qui échoue remet l'ancien fichier, sans Compose |
+| 2 | Agent | Rejuge les bornes (fenêtre 2 à 30 min, stabilité 1 à 10 min et plus courte que la fenêtre ; sinon `bad_order`). Copie `compose.yml` en `compose.previous.yml` (et `.env` en `.env.previous` si un `.env` part), note les redémarrages déjà comptés de chaque conteneur, écrit le **marqueur** `<état>/service-update-<projet>.json` (0600, atomique) **avant** d'écrire le nouveau compose | Refus avant écriture (`service_busy` au jugement, ou `busy` à l'armement, si une fenêtre est déjà ouverte pour ce projet, `no_previous`, `state_unwritable`) ; une écriture qui échoue remet l'ancien fichier, sans Compose |
 | 3 | Agent | Écrit le nouveau compose, lance `compose up`, puis relit toutes les 5 s la santé des conteneurs du projet jusqu'à l'échéance | `compose_failed` → étape 4 sans attendre |
 | 4 | Agent | **Sain** : marqueur retiré, `compose.previous.yml` gardé jusqu'à la montée suivante, run `succeeded`. **Malsain** : lit les 20 dernières lignes de journal des conteneurs en défaut, remet `compose.previous.yml` (et l'`.env`), relance Compose, juge la version revenue sur la même fenêtre | — |
 | 5 | Agent | Version d'avant saine : run `failed`, raison `rolled_back_version`. Malsaine aussi, ou impossible à remettre : `rollback_failed`, **jamais de seconde remise en état**, rien n'est arrêté de plus | — |
@@ -3253,11 +3253,20 @@ planter est jugé sain.
 
 **Reprise.** Un agent qui redémarre pendant la fenêtre relit le marqueur et
 juge ce qui tourne, avec le temps qui reste ; un marqueur illisible est écarté
-**bruyamment** (journal de l'agent), sans aucune action sur le service. Tant que
-la fenêtre est ouverte, l'agent n'accepte pas une autre montée du même projet
-(`busy`), et le worker des ordres longs de l'agent est pris : ses autres ordres
-longs attendent (une montée dure au plus deux fenêtres, 60 min en bornes
-hautes).
+**bruyamment** (journal de l'agent), sans aucune action sur le service. La
+fenêtre **ne tient pas la file** des ordres longs : la file garde l'écriture et
+`compose up`, puis une goroutine par projet, qui vit avec l'agent, juge la
+santé et rapporte (le run reste « accepté » jusqu'au verdict). La reprise rouvre
+la fenêtre directement, sans la file, avant que le flux n'accepte un ordre.
+Tant que le projet est jugé (veille puis retour), l'agent refuse `service_busy`
+tout ordre qui le vise (`docker.deploy`, `docker.update`, `restic.backup` du
+service) et `busy` `agent.update` ; les ordres des autres services passent, et
+`docker.rollback` aussi (c'est le veto). Arrêt de l'agent : pas de verdict, le
+marqueur reste, la reprise juge. Le jugement est refait au début du travail : un ordre accepté avant
+l'ouverture de la fenêtre (pendant l'écriture ou `compose up` de la montée)
+attend dans la file, puis est refusé `service_busy` (`busy` pour `agent.update`)
+quand son tour vient, sur son run, sans rien exécuter. Coût : il est d'abord
+« accepté », puis refusé.
 
 **L'ordre `docker.rollback`.** Sans autre paramètre que le projet, droit
 `docker.update`. L'agent le refuse (`no_pending_update`) s'il n'y a pas de
