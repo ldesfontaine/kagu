@@ -35,10 +35,13 @@ type declaredServiceJSON struct {
 	Units           []unitJSON `json:"units"`
 	// environment_id vide : le service n'est rangé nulle part ; project_id
 	// est le projet de son environnement.
-	EnvironmentID string    `json:"environment_id"`
-	ProjectID     string    `json:"project_id"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	EnvironmentID string `json:"environment_id"`
+	ProjectID     string `json:"project_id"`
+	// state : l'état que sa puce montre (directory.ServiceState) ; vide quand
+	// rien ne le dit (machine muette, aucun conteneur qui compte).
+	State     string    `json:"state"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type unitJSON struct {
@@ -221,15 +224,23 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 	}
 }
 
-// observedServices écrit les services pour le front, chaque unité binaire avec
-// ce que le relevé de sa machine en dit : un seul relevé lu pour toute la liste.
+// observedServices écrit les services pour le front, chacun avec son état et
+// chaque unité binaire avec ce que le relevé de sa machine en dit : un seul
+// relevé lu pour toute la liste.
 func (s *Server) observedServices(ctx context.Context, services []directory.Service) ([]declaredServiceJSON, error) {
 	observed, err := s.directory.ObservedUnits(ctx, services)
 	if err != nil {
 		return nil, err
 	}
+	shown, err := s.shownStates(ctx, services)
+	if err != nil {
+		return nil, err
+	}
 	written := httpx.ConvertAll(services, declaredServiceToJSON)
 	for index := range written {
+		if state := shown[written[index].ID]; state.Known {
+			written[index].State = string(state.State)
+		}
 		for position := range written[index].Units {
 			if observation, ok := observed[written[index].Units[position].ID]; ok {
 				written[index].Units[position].Observed = observedUnitOf(observation)
@@ -237,6 +248,20 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 		}
 	}
 	return written, nil
+}
+
+// shownStates lit l'état des services donnés : leurs conteneurs et leurs
+// machines, chacun chez son composant.
+func (s *Server) shownStates(ctx context.Context, services []directory.Service) (map[string]directory.Shown, error) {
+	containers, err := s.containers.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	machines, err := s.machines.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return directory.ShownStates(services, containers, machines, s.now()), nil
 }
 
 func unitToJSON(unit directory.Unit) unitJSON {
@@ -465,7 +490,13 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 // listShownProjects rend la liste Projets : ce que l'écran montre, dans
 // l'ordre où il le montre.
 func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
-	shown, err := s.shownProjects(r.Context())
+	// Les propositions ne se lisent qu'ici : les compteurs du menu n'ont pas
+	// besoin des conteneurs et ne doivent pas tomber avec eux.
+	proposals, err := s.directory.Proposals(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	shown, err := s.shownProjects(r.Context(), proposals)
 	if s.failed(w, r, err, nil) {
 		return
 	}
@@ -480,19 +511,15 @@ func (s *Server) listShownProjects(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, response)
 }
 
-// shownProjects lit tous les projets, tous les services et les propositions,
-// et rend ce que la liste Projets montre : la même lecture pour la liste et
-// son compteur.
-func (s *Server) shownProjects(ctx context.Context) (directory.ProjectList, error) {
+// shownProjects lit tous les projets et tous les services, et rend ce que la
+// liste Projets montre : la même lecture pour la liste et son compteur. Les
+// propositions ne changent que les non rangés : le compteur passe nil.
+func (s *Server) shownProjects(ctx context.Context, proposals []directory.Proposal) (directory.ProjectList, error) {
 	projects, err := s.reader.ListProjects(ctx)
 	if err != nil {
 		return directory.ProjectList{}, err
 	}
 	services, err := s.reader.ListDeclaredServices(ctx, directory.Filter{})
-	if err != nil {
-		return directory.ProjectList{}, err
-	}
-	proposals, err := s.directory.Proposals(ctx)
 	if err != nil {
 		return directory.ProjectList{}, err
 	}

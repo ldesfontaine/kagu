@@ -52,7 +52,10 @@ func (p *pusher) Command(_ string, command agentwire.Command) error {
 }
 
 type bench struct {
-	db       *store.DB
+	db *store.DB
+	// store est ce que serve branche : la base, ou une base qui refuse
+	// certaines écritures (chain_test.go).
+	store    action.Store
 	service  *action.Service
 	machines *machine.Service
 	agentID  string
@@ -80,7 +83,7 @@ func newBenchReporting(t *testing.T, rights string) *bench {
 func newBenchLogging(t *testing.T, rights string, logger *slog.Logger) *bench {
 	t.Helper()
 	db := storetest.Open(t)
-	b := &bench{db: db, now: benchNow}
+	b := &bench{db: db, store: db, now: benchNow}
 	clock := func() time.Time { return b.now }
 	machines := machine.New(db, machine.NewSessions(), logger)
 	machines.SetClock(clock)
@@ -92,14 +95,20 @@ func newBenchLogging(t *testing.T, rights string, logger *slog.Logger) *bench {
 	storetest.AnnounceKinds(t, machines, enrolled.Agent.ID)
 	b.machines, b.agentID = machines, enrolled.Agent.ID
 	t.Cleanup(func() { machines.Disconnect(session) })
-	journal := audit.New(db, logger)
 	b.pusher = &pusher{db: db}
-	b.service = action.New(db, machines, logger)
-	b.service.SetClock(clock)
-	b.service.SetAuditor(journal)
-	b.service.SetKey(action.GenerateKey())
-	b.service.SetCommander(b.pusher)
+	b.service = b.serve(logger)
 	return b
+}
+
+// serve branche le composant comme serve le fait au démarrage : appelé une
+// seconde fois, c'est serve relancé sur la même base.
+func (b *bench) serve(logger *slog.Logger) *action.Service {
+	service := action.New(b.store, b.machines, logger)
+	service.SetClock(func() time.Time { return b.now })
+	service.SetAuditor(audit.New(b.db, logger))
+	service.SetKey(action.GenerateKey())
+	service.SetCommander(b.pusher)
+	return service
 }
 
 func operator() context.Context {

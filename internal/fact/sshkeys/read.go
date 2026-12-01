@@ -157,7 +157,7 @@ func (r reader) readAccount(entry passwdEntry, room int) Account {
 	account := Account{Name: entry.name, UID: int64(entry.uid), State: StateNone, Keys: []Key{}}
 	dir, err := r.openHome(entry.home)
 	if err != nil {
-		account.State = stateOfError(err)
+		account.State = errorState(err)
 		return account
 	}
 	defer dir.Close()
@@ -185,7 +185,7 @@ func (r reader) readAccount(entry passwdEntry, room int) Account {
 func (r reader) checkSSHDirectory(dir Dir, uid uint32) State {
 	info, err := dir.Lstat(sshDirName)
 	if err != nil {
-		return stateOfError(err)
+		return errorState(err)
 	}
 	// Lstat ne suit pas un lien : un lien n'est pas un dossier.
 	if !info.IsDir() || !r.isTrusted(info, uid) {
@@ -209,7 +209,7 @@ func (r reader) readFile(dir Dir, file string, uid uint32) fileResult {
 	name := sshDirName + "/" + file
 	info, err := dir.Lstat(name)
 	if err != nil {
-		return fileResult{state: stateOfError(err)}
+		return fileResult{state: errorState(err)}
 	}
 	if !isSingleRegularFile(info) || !r.isTrusted(info, uid) {
 		return fileResult{state: StateUnsafe}
@@ -220,7 +220,7 @@ func (r reader) readFile(dir Dir, file string, uid uint32) fileResult {
 	handle, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
-			return fileResult{state: stateOfError(err)}
+			return fileResult{state: errorState(err)}
 		}
 		return fileResult{state: StateUnsafe}
 	}
@@ -263,10 +263,10 @@ func (r reader) isTrusted(info fs.FileInfo, accountUID uint32) bool {
 	return info.Mode().Perm()&0o022 == 0
 }
 
-// stateOfError : rien là (ou pas de fichier, ou un « dossier » qui n'en est
+// errorState : rien là (ou pas de fichier, ou un « dossier » qui n'en est
 // pas un) est « aucun », tout autre échec est un fichier que l'agent ne peut
 // pas lire.
-func stateOfError(err error) State {
+func errorState(err error) State {
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return StateNone
 	}

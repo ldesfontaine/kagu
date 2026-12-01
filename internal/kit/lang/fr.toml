@@ -82,6 +82,10 @@ empty = "Rien ne t'attend."
 kind_request_pending = "Demandes d'agent IA à confirmer"
 kind_machine_offline = "Machines qui ne répondent pas"
 kind_alert_open = "Alertes ouvertes"
+kind_deploy_failed = "Déploiements en échec"
+kind_rolled_back = "Services revenus à la version d'avant"
+kind_awaiting_decision = "Versions qui attendent ta décision"
+kind_stopped_by_error = "Services arrêtés par erreur"
 
 [home]
 first_steps = "Premiers pas"
@@ -529,6 +533,7 @@ reason_digest_mismatch = "Ce que l'agent a reçu ne correspond pas à la somme s
 reason_not_an_age_file = "Le fichier écrit n'est pas un fichier age : rien n'a été gardé."
 reason_archive_too_large = "La taille annoncée de l'archive dépasse le plafond de l'agent (2 Gio pour la base et le pare-feu) : rien n'a été écrit."
 reason_busy = "L'agent est occupé : trop d'ordres longs en attente, ou une sauvegarde relayée en cours sur ce dépôt. Réessayez plus tard."
+reason_service_busy = "Une montée de version de ce service est en cours de jugement : l'ordre attend son verdict. Réessayez dans quelques minutes."
 reason_not_self_updatable = "L'agent ne tourne pas depuis son dossier bin/ : changez son unité une fois (installation, « Mettre à jour »)."
 reason_release_key_missing = "Le binaire de l'agent n'embarque pas de clé de version, ou les a toutes retirées : il ne peut rien vérifier."
 reason_signature_invalid = "La signature de la version ne vient d'aucune clé que l'agent croit (une clé retirée par une version de secours n'en est plus une) : rien n'a été installé."

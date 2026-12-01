@@ -142,6 +142,91 @@ func TestGestureSteps_FollowTheirRunAndNothingElse(t *testing.T) {
 	}
 }
 
+// L'étape d'un maillon remplace celle de même clé, à sa place, avec son run
+// dans run_id et un détail vide ; un sujet d'enchaînement qui ressemble à
+// celui d'un run n'écrit pas dans son parcours.
+func TestChainSteps_ReplaceByKeyUnderTheirOwnSubject(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	at := time.Unix(1_800_000_000, 0)
+	for _, link := range []action.LinkStep{
+		{Key: "step.a", State: step.StateRunning, At: at},
+		{Key: "step.b", State: step.StateRunning, RunID: "run-b", At: at},
+		{Key: "step.a", State: step.StateDone, RunID: "run-a", At: at.Add(time.Minute)},
+	} {
+		if err := db.SetChainStep(ctx, "run:x", link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	written, err := db.ChainSteps(ctx, "run:x")
+	if err != nil || len(written) != 2 || written[0].Key != "step.a" || written[0].State != step.StateDone || written[0].RunID != "run-a" || written[1].RunID != "run-b" {
+		t.Fatalf("chain steps: %+v %v", written, err)
+	}
+	if got, err := readSteps(ctx, db.sql, runSubject("x")); err != nil || len(got) != 0 {
+		t.Fatalf("the run took the chain steps: %+v %v", got, err)
+	}
+	if got, err := readSteps(ctx, db.sql, chainSubject("run:x")); err != nil || len(got) != 2 || got[0].Detail != "" {
+		t.Fatalf("the run went into the detail: %+v %v", got, err)
+	}
+	if err := db.SetChainStep(ctx, "fresh", action.LinkStep{Key: "step.a", State: step.StateRunning, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	var unsent int
+	if err := db.sql.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM gesture_steps WHERE subject = 'chain:fresh' AND run_id IS NULL`).Scan(&unsent); err != nil || unsent != 1 {
+		t.Fatalf("an unknown run is not NULL: %d %v", unsent, err)
+	}
+}
+
+// Un enchaînement part entier avec la purge des runs quand sa dernière étape
+// est d'avant la borne ; un plus récent reste entier, même avec une étape
+// ancienne ; les étapes d'un run gardé ne bougent pas.
+func TestPurgeRuns_TakesWholeChainsPastTheRetention(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	day := 24 * time.Hour
+	writes := map[string][]action.LinkStep{
+		"old": {
+			{Key: "step.a", State: step.StateDone, RunID: "r1", At: now.Add(-95 * day)},
+			{Key: "step.b", State: step.StateDone, RunID: "r2", At: now.Add(-91 * day)},
+		},
+		"recent": {
+			{Key: "step.a", State: step.StateDone, RunID: "r3", At: now.Add(-95 * day)},
+			{Key: "step.b", State: step.StateDone, RunID: "r4", At: now.Add(-89 * day)},
+		},
+	}
+	for subject, links := range writes {
+		for _, link := range links {
+			if err := db.SetChainStep(ctx, subject, link); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	found, err := db.GetMachine(ctx, enrolledMachine(t, db, "vps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.InsertRun(ctx, pendingRun("kept", found, now)); err != nil {
+		t.Fatal(err)
+	}
+	done := action.Result{RunID: "kept", State: action.StateSucceeded, Steps: []step.Step{{Key: "step.a", State: step.StateDone, At: now.Add(-95 * day)}}}
+	if _, changed, err := db.ApplyRunResult(ctx, found.ID, done, now); err != nil || !changed {
+		t.Fatalf("kept: %v %v", changed, err)
+	}
+	if err := db.PurgeRuns(ctx, now.Add(-90*day)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.sql.QueryContext(ctx, `SELECT subject || '/' || key FROM gesture_steps ORDER BY subject, position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subjects, err := collect(rows, scanString)
+	if err != nil || !slices.Equal(subjects, []string{"chain:recent/step.a", "chain:recent/step.b", "run:kept/step.a"}) {
+		t.Fatalf("after the purge %v %v", subjects, err)
+	}
+}
+
 // Seul un ordre accepté depuis longtemps échoue en timeout ; un ordre
 // récent, un ordre qui attend encore son agent et un ordre fini ne bougent
 // pas, et la machine touchée est rendue.

@@ -55,6 +55,11 @@ type Store interface {
 	// FindUpdateInFlight rend un ordre agent.update ou agent.rollback pas fini
 	// et demandé depuis since ; faux s'il n'y en a pas.
 	FindUpdateInFlight(ctx context.Context, since time.Time) (Run, bool, error)
+	// ChainSteps rend les étapes d'un enchaînement (Chain), dans l'ordre où
+	// ses maillons sont partis ; SetChainStep écrit celle d'un maillon à la
+	// place de celle de même clé.
+	ChainSteps(ctx context.Context, subject string) ([]LinkStep, error)
+	SetChainStep(ctx context.Context, subject string, link LinkStep) error
 }
 
 // Machines est ce que le composant lit des machines : l'agent courant et

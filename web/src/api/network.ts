@@ -49,8 +49,9 @@ export type MapKind = "physical" | "vm" | "lxc" | "vps" | "unknown";
 // D'où le nom d'une zone vient : le pare-feu, un tag VLAN, ou le sous-réseau.
 export type ZoneSource = "firewall" | "vlan" | "subnet";
 
-// Ce que dit la pastille d'un service ; « missing » : déclaré, la machine ne le
-// montre pas.
+// Ce que dit la pastille d'un service, l'état que le serveur a calculé
+// (directory.ServiceState) dans les mots de la carte ; « missing » : déclaré,
+// la machine ne le montre pas.
 export type ServiceState = "running" | "degraded" | "stopped" | "failed" | "missing" | "unknown";
 
 export interface MapZone {
@@ -97,6 +98,10 @@ export interface MapBox {
   host_id: string;
   guest_count: number;
   folded: boolean;
+  // Le pire état de ses puces et de celles de ses invités qui demande un
+  // geste ; vide quand rien n'en demande. Le serveur range aussi les puces,
+  // celles-là d'abord.
+  worst: "failed" | "degraded" | "";
 }
 
 // Le couloir d'une zone : les machines qui y sont, les hôtes d'abord. Un

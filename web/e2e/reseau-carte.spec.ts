@@ -188,6 +188,6 @@ test("à quarante machines, les hôtes sans défaut s'ouvrent repliés, celui qu
   await page.getByRole("button", { name: label("network.map_unfold_all"), exact: true }).click();
   await expect(page.locator(".netmap-box.is-host.is-folded")).toHaveCount(0);
   // Un service en défaut mène à sa fiche (les identifiants de cette carte sont fictifs : on lit l'adresse sans la suivre).
-  await expect(page.locator(".netmap-chip.state-degraded").first()).toHaveAttribute("href", /\/(services|machines)\//);
+  await expect(page.locator(".netmap-chip.state-failed").first()).toHaveAttribute("href", /\/(services|machines)\//);
   expect(findings.unknown()).toEqual([]);
 });

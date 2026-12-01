@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 )
 
@@ -81,18 +82,78 @@ func (db *DB) ReplaceEnrollmentSteps(ctx context.Context, tokenID string, steps 
 // sans toucher aux autres : un enrôlement refusé s'écrit à la suite de ce
 // que la machine servie a coché.
 func (db *DB) AppendEnrollmentStep(ctx context.Context, tokenID string, reported step.Step) error {
-	_, err := db.sql.ExecContext(ctx, `
-		INSERT INTO gesture_steps (subject, position, key, state, detail, at, source_addr)
-		SELECT ?, COALESCE(MAX(position) + 1, 0), ?, ?, ?, ?, NULL FROM gesture_steps WHERE subject = ?`,
-		enrollmentSubject(tokenID), string(reported.Key), string(reported.State), reported.Detail, reported.At.Unix(),
-		enrollmentSubject(tokenID))
-	if err != nil {
+	if err := appendStep(ctx, db.sql, enrollmentSubject(tokenID), reported, ""); err != nil {
 		return fmt.Errorf("append enrollment step: %w", err)
 	}
 	return nil
 }
 
+// appendStep ajoute une étape à la fin du parcours d'un sujet ; runID vide
+// s'écrit NULL.
+func appendStep(ctx context.Context, tx execer, subject string, reported step.Step, runID string) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO gesture_steps (subject, position, key, state, detail, at, source_addr, run_id)
+		SELECT ?, COALESCE(MAX(position) + 1, 0), ?, ?, ?, ?, NULL, ? FROM gesture_steps WHERE subject = ?`,
+		subject, string(reported.Key), string(reported.State), reported.Detail, reported.At.Unix(), nullableString(runID), subject)
+	return err
+}
+
 // EnrollmentSteps rend le parcours d'un jeton ; vide s'il n'a rien rapporté.
 func (db *DB) EnrollmentSteps(ctx context.Context, tokenID string) ([]step.Step, error) {
 	return readSteps(ctx, db.sql, enrollmentSubject(tokenID))
+}
+
+// chainSubjectPrefix : les maillons d'un enchaînement d'ordres (action.Chain)
+// vivent sous « chain:<sujet> » : un sujet donné par l'appelant ne touche ni
+// au parcours d'un run ni à celui d'un jeton. La purge des runs les efface
+// (PurgeRuns).
+const chainSubjectPrefix = "chain:"
+
+func chainSubject(subject string) string {
+	return chainSubjectPrefix + subject
+}
+
+// ChainSteps rend les maillons d'un enchaînement dans l'ordre où ils sont
+// partis, chacun avec son run ; vide s'il n'a pas commencé.
+func (db *DB) ChainSteps(ctx context.Context, subject string) ([]action.LinkStep, error) {
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT key, state, run_id, at FROM gesture_steps WHERE subject = ? ORDER BY position`, chainSubject(subject))
+	if err != nil {
+		return nil, fmt.Errorf("list chain steps: %w", err)
+	}
+	return collect(rows, scanLinkStep)
+}
+
+func scanLinkStep(row scanner) (action.LinkStep, error) {
+	var link action.LinkStep
+	var runID sql.NullString
+	var at int64
+	if err := row.Scan(&link.Key, &link.State, &runID, &at); err != nil {
+		return action.LinkStep{}, err
+	}
+	link.RunID = runID.String
+	link.At = time.Unix(at, 0)
+	return link, nil
+}
+
+// SetChainStep écrit l'étape d'un maillon : elle remplace celle de même clé,
+// ou s'ajoute à la fin du parcours. Le détail reste vide : le run d'un maillon
+// est un fait du serveur, il va dans run_id (NULL quand il est vide).
+func (db *DB) SetChainStep(ctx context.Context, subject string, link action.LinkStep) error {
+	return db.inTx(ctx, "chain step", func(tx *sql.Tx) error {
+		updated, err := tx.ExecContext(ctx, `
+			UPDATE gesture_steps SET state = ?, run_id = ?, at = ? WHERE subject = ? AND key = ?`,
+			string(link.State), nullableString(link.RunID), link.At.Unix(), chainSubject(subject), string(link.Key))
+		if err != nil {
+			return fmt.Errorf("update chain step: %w", err)
+		}
+		if count, err := updated.RowsAffected(); err != nil || count > 0 {
+			return err
+		}
+		written := step.Step{Key: link.Key, State: link.State, At: link.At}
+		if err := appendStep(ctx, tx, chainSubject(subject), written, link.RunID); err != nil {
+			return fmt.Errorf("append chain step: %w", err)
+		}
+		return nil
+	})
 }

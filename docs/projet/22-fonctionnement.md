@@ -137,7 +137,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit, et une ligne `manifest.apply` par passage d'`apply` confirmé, qui porte son propre `apply_id` (empreintes du fichier et du plan, comptes, nombre de signaux ; jamais le fichier ni le plan). **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour |
 | Machine Kagu, `state_dir` | `kagu.db` | L'envoi du journal : la table `audit_deliveries`, une ligne par (événement, canal qui reçoit le journal) : `status` (`pending`, `delivered`, `failed`), `attempts`, `reason` et `code` du dernier essai, `next_attempt_at`. Réservée dans la transaction de l'événement. **Aucun contenu** : le message se refait de l'événement, relu à l'envoi (« Le journal d'audit › Envoi aux canaux ») | Part avec son événement (la purge à un an) et avec son canal (`ON DELETE CASCADE`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Les ordres envoyés aux agents : `action_runs` (identifiant, genre `action`, paramètres sans secret `params`, machine et agent en `set null` avec `machine_name` recopié, état, `refusal_reason`, `not_after`, rang `seq` unique par agent, `requested_by` recopié de l'acteur, `requested_by_label` son nom lisible (migration `049`), `requested_at`, `finished_at` ; un seul run ouvert par service hors veto, l'index `action_runs_service_busy`, migration `066`, « Comment un service se déploie ») et leur sortie, `run_logs` (rang, instant, flux, ligne ; 64 lignes au plus par run), partie avec son run (`cascade`). Écrit **avant** que l'ordre ne parte (« Comment un ordre part et revient ») | Un run survit à sa machine et à son agent : c'est une trace. Purgé à 90 jours (`action.Retention`) avec sa sortie, par la boucle des ordres. La sortie est ce que l'agent a écrit : rien n'y est masqué |
-| Machine Kagu, `state_dir` | `kagu.db` | Les étapes cochées d'un geste suivi (migration `057`) : `gesture_steps` (`subject` préfixé, `run:<id>` pour un ordre, `enrollment:<id du jeton>` pour l'arrivée d'une machine (voir « L'arrivée d'une machine ») ; `position`, l'ordre d'affichage ; `key`, la clé du catalogue ; `state` `running`, `done`, `failed` ou `skipped` ; `detail`, 200 caractères au plus, nettoyé par `untrusted.Strip` ; `at` ; `source_addr`, nul pour un run). **Aucune clé étrangère** : un run purgé ou un jeton expiré ne bloque rien | La purge des runs efface elle-même les lignes `run:<id>` des runs purgés, dans sa transaction ; la purge des jetons du démarrage (`PurgeTokens`), les lignes `enrollment:<id>` de tout jeton qui n'est plus (purgé, annulé, remplacé). Le détail est ce que l'agent a écrit, nettoyé, rien n'y est masqué |
+| Machine Kagu, `state_dir` | `kagu.db` | Les étapes cochées d'un geste suivi (migrations `057`, puis `063` pour `run_id`) : `gesture_steps` (`subject` préfixé, `run:<id>` pour un ordre, `enrollment:<id du jeton>` pour l'arrivée d'une machine (voir « L'arrivée d'une machine »), `chain:<sujet>` pour un enchaînement d'ordres (voir « Les ordres enchaînés ») ; `position`, l'ordre d'affichage ; `key`, la clé du catalogue ; `state` `running`, `done`, `failed` ou `skipped` ; `detail`, 200 caractères au plus, nettoyé par `untrusted.Strip` ; `at` ; `source_addr`, nul pour un run ; `run_id`, le run d'un maillon `chain:`, nul hors `chain:` ou tant que l'ordre du maillon n'est pas connu parti). **Aucune clé étrangère** : un run purgé ou un jeton expiré ne bloque rien | La purge des runs efface elle-même les lignes `run:<id>` des runs purgés, et les sujets `chain:` entiers dont la dernière étape a plus de 90 jours, dans sa transaction ; la purge des jetons du démarrage (`PurgeTokens`), les lignes `enrollment:<id>` de tout jeton qui n'est plus (purgé, annulé, remplacé). Le détail est ce que l'agent a écrit, nettoyé, rien n'y est masqué |
 | Machine Kagu, `state_dir` | `kagu.db` | Le rattachement des conteneurs à l'annuaire : `containers.unit_id` (l'unité déclarée, nulle tant que rien ne rattache) et `containers.match_level` (`label`, `compose` ou `name`), recalculés à chaque rapport et après chaque écriture de l'annuaire ; la table `ignored_keys` (machine, genre `compose_service` — valeur `projet/service` —, `compose_project` ou `container_name`, valeur) des conteneurs que l'opérateur dit voulus. Les deux labels du produit que le conteneur porte, `containers.label_service` et `containers.label_unit` (texte, vides par défaut) et `containers.label_invalid` (0 ou 1 : des labels de la marque étaient là, mal formés), pour que le rapprochement relise la valeur sans la demander à l'agent ; aucun autre label n'est gardé. Aucun secret, aucun identifiant Docker : une clé d'observation survit à la recréation du conteneur | `unit_id` passe à nul quand l'unité est supprimée (`ON DELETE SET NULL`), `ignored_keys` part avec sa machine. Pas de purge : l'opérateur retire une clé d'un geste |
 | Machine Kagu, `state_dir` | `kagu.db` | Les conteneurs : une fiche par conteneur dans `containers` (nom, projet Compose, image, état Docker, code de sortie, tué faute de mémoire, tué sans arrêt demandé, arrêt demandé, santé, ports publiés, mode réseau, privilégié, dépendances déclarées, dates), ses transitions dans `container_events`, ses mesures dans `container_samples`, ce que chaque machine dit de son Docker dans `machine_engines` | Purgés : transitions après 90 jours, fiche d'un conteneur détruit après 30 jours avec ses transitions et mesures, mesures après 48 h ; plafonnés par machine (fiches vivantes, archivées, transitions, cadence des mesures : « Comment les conteneurs sont suivis », point 6). **L'extrait de journal** d'un arrêt anormal (50 lignes, 10 Kio) est stocké en clair sur la transition : ce qu'une application écrit dans ses logs peut s'y trouver |
 | Machine Kagu, `state_dir` | `kagu.db` | Les clés SSH autorisées que chaque agent relève (migration `011_ssh_keys.sql`) : `ssh_reports` (une ligne par machine : relevé tronqué ou non, instant), `ssh_accounts` (machine, compte, uid, état `read`, `none`, `denied`, `unsafe` ou `too_large`, relevé tronqué, lignes ignorées) et `ssh_keys` (compte, fichier `authorized_keys` ou `authorized_keys2`, **empreinte SHA256**, type, taille en bits, commentaire borné à 64 octets, noms d'options reconnus). **Jamais le contenu d'un fichier ni la clé publique entière** : l'empreinte ne remonte pas à la clé | Remplacé en entier à chaque relevé retenu, dans une transaction : ce qu'une machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « clés SSH relevées » |
@@ -2201,6 +2201,35 @@ encore.
 | `succeeded`, `failed` | l'agent ; `failed` aussi par le serveur (`undelivered`, `timeout`) | oui |
 | `expired` | la boucle des ordres, après `not_after` | oui |
 
+**Les ordres enchaînés** (brique B-2, `action.Chain`). Un geste qui envoie un
+ordre, attend son issue, la juge, puis envoie le suivant passe par
+`Chain(ctx, sujet, maillons)` ; aucun domaine n'écrit son propre enchaînement.
+Chaque maillon a une étape sous `chain:<sujet>` dans `gesture_steps` :
+
+| Moment | Étape du maillon |
+| --- | --- |
+| Avant l'envoi | `running`, `run_id` nul : l'ordre n'est pas connu parti |
+| L'ordre est parti (`Send`) | `running`, le run de l'ordre en `run_id`, **avant** d'attendre ; `detail` reste vide |
+| L'ordre n'a pas pu partir | `failed`, `run_id` nul ; la chaîne s'arrête |
+| Le run est fini (`Wait`), `Judge` passe | `done` ; le maillon suivant part |
+| `Judge` refuse | `failed` ; la chaîne s'arrête, le maillon suivant ne part pas |
+
+Le sujet nomme **une** exécution du geste (un identifiant frais, une
+version), jamais un objet stable : rappelée sous un sujet déjà fini, la
+chaîne n'envoie rien. Rappelée avec le même sujet après un redémarrage de
+`serve`, elle passe les maillons `done`, relit par `Wait` le run d'un
+maillon `running` qui a son `run_id`, et s'arrête sur un maillon `failed`
+(`action.ErrLinkFailed`) : **aucun ordre n'est renvoyé** (critère 18 d'E3).
+Un maillon `running` sans `run_id` (arrêt entre l'écriture de l'étape et
+l'envoi, ou entre l'envoi et l'écriture de son run) passe `failed` et arrête
+la chaîne (`action.ErrLinkInterrupted`) : **échec fermé**. Chaque envoi crée
+un run neuf, que l'agent exécuterait ; un faux arrêt, visible, vaut mieux
+qu'une sauvegarde ou un déploiement faits deux fois. L'opérateur relance le
+geste ; le run de l'ordre, s'il est parti, reste sur la fiche machine. Les
+écritures qui suivent un envoi se font même si l'arrêt de `serve` a annulé le
+geste. La purge des runs (`PurgeRuns`, 90 jours) efface un sujet `chain:`
+entier quand sa dernière étape est d'avant la borne, jamais une partie.
+
 **Les ordres longs.** Un ordre qui dure plus que le temps d'un signal ne se
 fait pas dans le juge. L'agent pousse d'abord `accepted` (avant de commencer :
 le résultat final ne peut pas arriver avant), puis confie l'ordre à un
@@ -2877,6 +2906,7 @@ rétention vide ; il garde au moins le plancher.
 | Cibles, liens (retirés compris), sauvegardes, 60 dernières exécutions par sauvegarde, dernière rétention par dépôt, tâches vzdump observées | Base, migration `032_restic` |
 | Les parties de la dernière exécution d'un service (`kind`, `name`, `state`, raison fermée, octets), par sauvegarde et par exécution | Base, migration `033_restic_parts` |
 | La dernière vérification de chaque dépôt (ordre, état, raison fermée, instant, **comptes** : instantanés, fichiers, octets) et sa dernière réussite, gardée quand un essai échoue | Base, migration `034_restic_verify` (colonnes `verify_*` de `restic_links`). Jamais un nom de fichier, un chemin ni un contenu |
+| Une sauvegarde vise **une cible ou une destination externe, exactement un** (`CHECK`) ; la table `external_destinations` existe, vide, sans route ni écran (T09-06 l'écrira) | Base, migration `064_restic_backups_destination` (`restic_backups` refaite : `target_machine_id` nullable, `destination_id`) |
 | Suppression | Impossible depuis la source : `--append-only`, et le relais n'accepte `DELETE` que sur `locks/` (deux barrières de plus : courtier et exécuteur de la cible). Aucune route ni aucun verbe ne lance `restic.retain` (un test du code le garde) (le verbe `restic.backup.verify` lance `restic.verify`, qui n'écrit ni n'efface rien) : seule la nuit du serveur, vers une machine qui tient `restic.target` |
 | Clé perdue (`kagu secrets forget`) | Les mots de passe des liens sont vidés : les sources sauvegardent encore avec les leurs, la cible ne purge plus ces dépôts (`restic.link_secret_lost`) |
 
@@ -3203,7 +3233,7 @@ revenir ; il pose le filet, range le résultat et prévient.
 | # | Qui | Ce qui se passe | Si ça échoue |
 | --- | --- | --- | --- |
 | 1 | Serveur | `Upgrade` juge : agent capable (`deploy.rollback_unavailable`), rend le compose à la nouvelle version, écrit le run `docker.update` avec `rollback{health_window_seconds, stable_seconds}` (300 s et 120 s), ce qui prend le verrou du service, **puis** écrit la version dans l'annuaire (`ServiceOrder.Locked`), **puis** livre l'ordre ; la ligne `service_updates` (version d'avant, d'après, `pending`) est écrite avec le run. Une montée sur un autre service de la machine ne bloque pas. Deux montées simultanées d'un service : une seule a son run, elle seule écrit sa version | Refus 409, rien d'écrit, `deploy.service_busy` compris. Une livraison qui échoue après le verrou laisse la version écrite, l'erreur revient à l'opérateur, qui redéploie. Une écriture de la version qui échoue sous le verrou se dit au journal (`write upgraded version`) sans annuler l'ordre : l'annuaire garde l'ancienne version, la machine monte |
-| 2 | Agent | Rejuge les bornes (fenêtre 2 à 30 min, stabilité 1 à 10 min et plus courte que la fenêtre ; sinon `bad_order`). Copie `compose.yml` en `compose.previous.yml` (et `.env` en `.env.previous` si un `.env` part), note les redémarrages déjà comptés de chaque conteneur, écrit le **marqueur** `<état>/service-update-<projet>.json` (0600, atomique) **avant** d'écrire le nouveau compose | Refus avant écriture (`busy` si une fenêtre est déjà ouverte pour ce projet, `no_previous`, `state_unwritable`) ; une écriture qui échoue remet l'ancien fichier, sans Compose |
+| 2 | Agent | Rejuge les bornes (fenêtre 2 à 30 min, stabilité 1 à 10 min et plus courte que la fenêtre ; sinon `bad_order`). Copie `compose.yml` en `compose.previous.yml` (et `.env` en `.env.previous` si un `.env` part), note les redémarrages déjà comptés de chaque conteneur, écrit le **marqueur** `<état>/service-update-<projet>.json` (0600, atomique) **avant** d'écrire le nouveau compose | Refus avant écriture (`service_busy` au jugement, ou `busy` à l'armement, si une fenêtre est déjà ouverte pour ce projet, `no_previous`, `state_unwritable`) ; une écriture qui échoue remet l'ancien fichier, sans Compose |
 | 3 | Agent | Écrit le nouveau compose, lance `compose up`, puis relit toutes les 5 s la santé des conteneurs du projet jusqu'à l'échéance | `compose_failed` → étape 4 sans attendre |
 | 4 | Agent | **Sain** : marqueur retiré, `compose.previous.yml` gardé jusqu'à la montée suivante, run `succeeded`. **Malsain** : lit les 20 dernières lignes de journal des conteneurs en défaut, remet `compose.previous.yml` (et l'`.env`), relance Compose, juge la version revenue sur la même fenêtre | — |
 | 5 | Agent | Version d'avant saine : run `failed`, raison `rolled_back_version`. Malsaine aussi, ou impossible à remettre : `rollback_failed`, **jamais de seconde remise en état**, rien n'est arrêté de plus | — |
@@ -3225,11 +3255,20 @@ planter est jugé sain.
 
 **Reprise.** Un agent qui redémarre pendant la fenêtre relit le marqueur et
 juge ce qui tourne, avec le temps qui reste ; un marqueur illisible est écarté
-**bruyamment** (journal de l'agent), sans aucune action sur le service. Tant que
-la fenêtre est ouverte, l'agent n'accepte pas une autre montée du même projet
-(`busy`), et le worker des ordres longs de l'agent est pris : ses autres ordres
-longs attendent (une montée dure au plus deux fenêtres, 60 min en bornes
-hautes).
+**bruyamment** (journal de l'agent), sans aucune action sur le service. La
+fenêtre **ne tient pas la file** des ordres longs : la file garde l'écriture et
+`compose up`, puis une goroutine par projet, qui vit avec l'agent, juge la
+santé et rapporte (le run reste « accepté » jusqu'au verdict). La reprise rouvre
+la fenêtre directement, sans la file, avant que le flux n'accepte un ordre.
+Tant que le projet est jugé (veille puis retour), l'agent refuse `service_busy`
+tout ordre qui le vise (`docker.deploy`, `docker.update`, `restic.backup` du
+service) et `busy` `agent.update` ; les ordres des autres services passent, et
+`docker.rollback` aussi (c'est le veto). Arrêt de l'agent : pas de verdict, le
+marqueur reste, la reprise juge. Le jugement est refait au début du travail : un ordre accepté avant
+l'ouverture de la fenêtre (pendant l'écriture ou `compose up` de la montée)
+attend dans la file, puis est refusé `service_busy` (`busy` pour `agent.update`)
+quand son tour vient, sur son run, sans rien exécuter. Coût : il est d'abord
+« accepté », puis refusé.
 
 **L'ordre `docker.rollback`.** Sans autre paramètre que le projet, droit
 `docker.update`. L'agent le refuse (`no_pending_update`) s'il n'y a pas de
@@ -4000,7 +4039,7 @@ où), ou par la recherche (T05-16).
 
 | Pièce | Ce qu'elle fait | Où |
 | --- | --- | --- |
-| Liste Projets | `GET /api/projects` : les projets dans l'ordre de l'écran, `base` pour ceux qui se rangent en dernier sous « Socle » (« socle » lui-même, ou un projet dont chaque service a la nature `infra`), et `unfiled`, le nombre de services non rangés : les déclarés sans environnement **et** les propositions (une pile vue sur une machine, non déclarée, ni ignorée ni toute en labels : `Directory.Proposals`), pour que le chemin 3 tienne en deux gestes depuis la tuile (décision de Lucas, E05-06). Le libellé de la tuile dit ce mélange. Coût : chaque lecture de la liste, et de `/api/counts`, relit les conteneurs vivants. **« socle » n'y est pas tant qu'il ne contient que le proxy** (chaque service fournit `proxy`, par `ServiceDefinition.ProvidesTheProxy`, la définition de la garde des jetons) : le proxy se voit sur la fiche de la machine. Le serveur juge, l'écran ne déduit rien de `provides`. `GET /api/directory/projects` garde tous les projets, pour les formulaires | `directory.ListShown`, `api_directory.go` |
+| Liste Projets | `GET /api/projects` : les projets dans l'ordre de l'écran, `base` pour ceux qui se rangent en dernier sous « Socle » (« socle » lui-même, ou un projet dont chaque service a la nature `infra`), et `unfiled`, le nombre de services non rangés : les déclarés sans environnement **et** les propositions (une pile vue sur une machine, non déclarée, ni ignorée ni toute en labels : `Directory.Proposals`), pour que le chemin 3 tienne en deux gestes depuis la tuile (décision de Lucas, E05-06). Le libellé de la tuile dit ce mélange. Coût : chaque lecture de la liste relit les conteneurs vivants, et une panne de cette lecture fait échouer la liste (jamais « aucune proposition »). `/api/counts` ne lit pas les propositions : le compteur Projets ne dépend pas d'elles et ne tombe pas avec les conteneurs (HC-COUNTS). **« socle » n'y est pas tant qu'il ne contient que le proxy** (chaque service fournit `proxy`, par `ServiceDefinition.ProvidesTheProxy`, la définition de la garde des jetons) : le proxy se voit sur la fiche de la machine. Le serveur juge, l'écran ne déduit rien de `provides`. `GET /api/directory/projects` garde tous les projets, pour les formulaires | `directory.ListShown`, `api_directory.go` |
 | Un environnement | `GET /api/environments/{id}` : l'environnement et son projet ; 404 s'il n'existe pas | `directory.EnvironmentOf` |
 | Recherche à plat | `GET /api/directory/services` filtre par `machine`, `project`, `environment` et `unplaced=1` (les non rangés). L'écran `/services` garde ces filtres dans l'adresse (`q`, `projet`, `environnement`, `machine`, `non-range`) et filtre le nom. Le filtre « non géré » attend le mode de D1 (T06-04) | `store.ListDeclaredServices`, `pages/Services.tsx` |
 | Recherche de la barre | `Ctrl K`, ou « Chercher » dans la barre du haut d'un téléphone. Un nom tapé trouve services, projets, machines (cinq par sorte) ; chaque service dit où il est (`ghost — blog`, l'environnement en plus quand le projet en a plusieurs, la machine à partir de la deuxième). Entrée ouvre la recherche à plat. Rien ne se lit tant que rien n'est tapé | `lib/search.ts`, `SearchBox` |
@@ -5285,16 +5324,45 @@ chemin inconnu.
 | Sonde | nouvelle, en pause, suspendue | ne compte pas |
 | Tâche | en retard, en échec | dégradé |
 | Tâche | nouvelle, en pause | ne compte pas |
-| Service déclaré | une de ses unités conteneur est arrêtée, défaillante, morte, en pause, disparue, ou sans conteneur vivant | panne |
-| Service déclaré | une de ses unités redémarre ou démarre | dégradé |
-| Service déclaré | tous ses conteneurs sont créés sans avoir tourné, ou il n'a que des binaires | ne compte pas |
+| Service déclaré | en marche (« Comment l'état d'un service se calcule ») | opérationnel |
+| Service déclaré | revenu à la version d'avant, attend une décision | dégradé |
+| Service déclaré | en échec, arrêté, retiré, jamais déployé ; ou sa machine ne signale plus | panne |
+| Service déclaré | rien ne dit son état : ses conteneurs n'ont jamais tourné, ou il n'a que des binaires | ne compte pas |
 | Machine | hors ligne | panne |
 
-**La règle d'état d'un service déclaré** : le pire de ses unités conteneur ;
-une unité prend le pire de ses conteneurs vivants rattachés, et une unité
-sans conteneur vivant est en panne, comme un conteneur disparu : le visiteur
-ne voit pas la différence, et l'état ne dépend plus d'un identifiant Docker.
-Un binaire ne compte pas, aucun agent ne le regarde encore.
+**L'état d'un service déclaré** est celui de `directory.ServiceState`
+(« Comment l'état d'un service se calcule »), traduit dans les mots du
+visiteur par `publicStateOf` (`internal/view/status/derive.go`) : la page ne
+le recalcule pas. Une machine qui ne signale plus (`machine.Observed`) met
+ses services en panne, et ils comptent : sinon un composant fait de ces
+seuls services disparaîtrait de la page pendant la panne.
+
+**Ce que T06-05 a changé sur la page publique** (avant : un calcul propre à
+la page ; choix tenus par Raph le 01/12/2026, `life` n'ayant pas d'état
+intermédiaire) :
+
+| Cas | Avant | État unique | Page publique |
+| --- | --- | --- | --- |
+| Santé `starting` | dégradé | en marche | opérationnel |
+| Conteneur qui redémarre (`restarting`) | dégradé | en échec | panne |
+| Santé `unhealthy` | panne | en échec | panne |
+| Un conteneur en marche, un arrêté | panne | arrêté | panne |
+
+Un service **géré ou libre** suit sa vie (`life`) et non plus ses
+conteneurs : un conteneur tombé après un déploiement réussi le laisse
+« opérationnel ». Une machine muette et un service sans conteneur restent
+« panne ».
+
+**Ce que T06-05 a changé sur la carte** (choix tenu par Raph le 01/12/2026) :
+la carte juge une machine muette comme les services et la page de statut, par
+`machine.Observed` (dernier signal de moins de 2 min, `LostAfter`), et non
+plus par `Online` (flux ouvert). Pendant au plus 2 minutes après la fermeture
+du flux, la pastille « Hors ligne » d'une machine peut donc côtoyer des puces
+« en marche » ou « en échec » ; avant, ses puces disaient « inconnu ». Cas de
+`internal/edge/server/testdata/network.golden.json` : la machine
+`vps-paris-1`, hors ligne (flux fermé) mais qui vient de signaler, voit ses
+puces passer de `unknown` à `running` (`nextcloud`), `failed`
+(`nextcloud-db`) et `missing` (`redis`).
 
 Quatre états et pas cinq : un composant est une chose pour le visiteur,
 s'il est en panne il est en panne. Une maintenance passe devant un dégradé,
@@ -5695,41 +5763,95 @@ sur une ligne, ce qui reste à lire et la plus urgente (non lue d'abord, puis la
 plus grave, puis la plus récente). Le sujet `alerts` du direct relit tout.
 200 alertes par liste, 32 canaux au plus.
 
+## Comment l'état d'un service se calcule
+
+Un seul calcul (B-7, R-MODE-7) : `directory.ServiceState(service, conteneurs,
+machine observée)` (`internal/domain/directory/state.go`). La carte, la page
+de statut, l'API de l'annuaire et la liste « à traiter » l'appellent et le
+traduisent dans leurs mots ; le navigateur ne recalcule rien. Les états sont
+les sept mots de `life` (06 §2) ; `directory.State` en est un alias.
+
+| Cas | État rendu |
+| --- | --- |
+| La machine ne signale plus (`machine.Observed` faux) | aucun : le booléen rendu est faux |
+| Service géré ou libre | sa `life`, telle que le dernier run l'a posée |
+| Service lancé à la main, ou mode inconnu | ses conteneurs, unité par unité ; le pire des unités (`directory.Worst`) |
+| Un conteneur qui va mal (`container.NeedsAttention` : sorti en erreur, tué, mort, qui redémarre, santé `unhealthy`) | `failed` |
+| Un conteneur qui tourne (santé bonne, en cours ou absente) | `running` |
+| Un conteneur arrêté à la demande, en pause, un état que Docker ne dit pas | `stopped` |
+| Une unité conteneur sans conteneur vivant | `stopped` |
+| Des conteneurs créés sans avoir tourné, ou que des binaires | aucun |
+| Un conteneur que l'annuaire ne connaît pas (puce de la carte) | ses conteneurs, à plat |
+
+**Le pire** (`directory.Worst`) : `failed`, puis `awaiting_decision`,
+`rolled_back`, `stopped`, `removed`, `declared`, `running`.
+
+**Les traductions** :
+
+| Lecteur | Fonction | `running` | `rolled_back`, `awaiting_decision` | `failed` | `stopped`, `removed`, `declared` | aucun |
+| --- | --- | --- | --- | --- | --- | --- |
+| Carte (`netmap`) | `chipWordOf` | `running` | `degraded` | `failed` | `stopped` | `unknown` |
+| Page de statut (`status`) | `publicStateOf` | `operational` | `degraded` | `down` | `down` | machine muette : `down` ; sinon ne compte pas |
+| API de l'annuaire | `observedServices` | le mot tel quel dans `state` | idem | idem | idem | `""` |
+
+**Ce qui reste à la carte** : une unité systemd n'a pas de conteneur, sa puce
+lit son état actif (`systemdState`) ; un service déclaré que la machine ne
+montre pas est `missing` (un écart, pas un état). Une puce est une unité :
+son état vient de ses seuls conteneurs (`chipServiceOf`), avec le mode et la
+vie de son service. La carte rend aussi, par machine, le pire de ses puces et
+de celles de ses invités qui demande un geste (`worst` : `failed`,
+`degraded` ou vide), et range ses puces, celles-là d'abord. La page Disponibilité
+lit l'état de chaque page dans `pages` de `GET /api/status/components`
+(`status.Worst`, le pire d'un composant, reste pour les sondes, tâches et
+maintenances).
+
+**Le verrou pris** (« déploiement en cours ») : son paramètre dans
+`ServiceState` et son cas dans la table de test viennent avec #1067
+(FIX-T0605-VERROU), après T06-07.
+
 ## Comment la liste « à traiter » se lit
 
 Ce qui a cassé ou attend une personne, en une liste (G1 R-G1-11). **Aucune
 table** : `attention.List` (`internal/view/attention`) lit, à chaque appel, les
-demandes, les machines et les alertes, chacune chez son composant. Rien n'est
-recopié : l'accueil et, à l'étape 11, les jetons lisent la même fonction.
+demandes, les machines, les alertes et l'état des services, chacun chez son
+composant. Rien n'est recopié : l'accueil et, à l'étape 11, les jetons lisent
+la même fonction.
 
 | Genre (`kind`) | Lu dans | Objet (`type`) | Depuis (`since`) | Écran (`screen`) |
 | --- | --- | --- | --- | --- |
 | `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
 | `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
+| `deploy_failed` | `directory.ShownStates` : un service géré ou libre en échec (`life = failed`) | `service` | la dernière écriture du service (`updated_at`) : aucune date de changement d'état n'est gardée | `/services/annuaire/{id}` |
+| `rolled_back` | idem : revenu à la version d'avant | `service` | idem | idem |
+| `awaiting_decision` | idem : une version attend ta décision | `service` | idem | idem |
+| `stopped_by_error` | idem : un service lancé à la main en échec (un conteneur sorti en erreur, mort, qui redémarre ou dont la santé est mauvaise) | `service` | idem | idem |
 
 - **Une ligne par sujet** (QA-32) : `alert_open` exclut les alertes dont le
   sujet a déjà sa ligne sous un autre genre, liste tenue dans `attention`
-  (`alertsWithTheirOwnLine`) : `machine_lost`, que `machine_offline` dit déjà.
-  Chaque genre ajouté la complète.
+  (`alertsWithTheirOwnLine`) : `machine_lost`, que `machine_offline` dit déjà,
+  et `service_rolled_back`, que `rolled_back` dit déjà. Chaque genre ajouté la
+  complète. Un service dont la machine ne signale plus n'a pas de ligne : sa
+  machine a la sienne.
 - **Les genres** se déclarent une fois par `attention.Define`, sur le patron de
   `step.Define` ; libellé `attention.kind_<genre>` dans `fr.toml` et `en.toml`,
   le titre de son groupe (« Alertes ouvertes »).
-  `TestR_G1_11_AKindWithoutLabelIsRefused` refuse un genre sans libellé. Les
-  étapes 6, 7 et 9 ajoutent les leurs (T06-05 et suivants).
+  `TestR_G1_11_AKindWithoutLabelIsRefused` refuse un genre sans libellé.
+  T06-05 a ajouté les quatre genres d'un service ; les étapes 6, 7 et 9
+  ajoutent les leurs.
 - **Les groupes** (décision de Lucas, 29/11/2026) : `List` rend un groupe par
   genre qui a des lignes, jamais un groupe vide ; le serveur regroupe, l'écran
   ne recalcule rien.
 - **L'ordre** : les groupes dans l'ordre de déclaration des genres ; dans un
   groupe, celui du composant (demandes les plus anciennes, machines par nom, alertes
-  les plus graves puis les plus récentes).
+  les plus graves puis les plus récentes, services par nom).
 - **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
   object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
   genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors de `apiTokenRoutes`, un
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
-  `machines`, `alerts` ; une machine dont le flux se ferme publie `machines`
+  `machines`, `alerts`, `directory`, `containers`, `actions` ; une machine dont le flux se ferme publie `machines`
   (`machine.Service.Disconnect`), la ligne paraît sans recharger la page
   (`web/e2e/accueil-a-traiter.spec.ts`).
 - **L'accueil**, seul écran qui la lit : la carte « À traiter » rend les

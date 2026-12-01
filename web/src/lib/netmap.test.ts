@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { MapBox, MapLink, MapService, NetworkMap, ServiceState } from "../api/network";
-import { type Rect, allBoxes, anchorOf, anchorPath, badgeText, boxAnchorOf, boxTarget, chipTarget, drawnEdges, drawnLinks, foldedHosts, guestZones, guestsOf, isHidden, isLit, linkTip, portsText, serviceIndex, shownServices, stateTone, worstState } from "./netmap";
+import { type Rect, allBoxes, anchorOf, anchorPath, badgeText, boxAnchorOf, boxTarget, chipTarget, drawnEdges, drawnLinks, foldedHosts, guestZones, guestsOf, isHidden, isLit, linkTip, portsText, serviceIndex, shownServices, stateTone } from "./netmap";
 
 function service(machine: string, label: string, state: ServiceState = "running", extra: Partial<MapService> = {}): MapService {
   return { id: `s:${machine}|${label}`, label, kind: "compose", state, replicas: 1, container_id: "", service_id: "", ...extra };
@@ -9,7 +9,7 @@ function service(machine: string, label: string, state: ServiceState = "running"
 
 function box(id: string, services: MapService[] = [], extra: Partial<MapBox> = {}): MapBox {
   return {
-    id: `m:${id}`, machine_id: id, name: id, kind: "vm", vmid: 0, node: "", managed: true, online: true, presence: "online", guest_status: "", address: "", zone_id: "", services, host_id: "", guest_count: 0, folded: false, ...extra,
+    id: `m:${id}`, machine_id: id, name: id, kind: "vm", vmid: 0, node: "", managed: true, online: true, presence: "online", guest_status: "", address: "", zone_id: "", services, host_id: "", guest_count: 0, folded: false, worst: "", ...extra,
   };
 }
 
@@ -104,9 +104,8 @@ test("des liens repliés sur la même paire n'en font qu'un, le frais l'emporte 
   expect(drawn[0]?.link.id).toBe("frais");
 });
 
-test("shownServices met les services en défaut d'abord et compte le reste", () => {
-  const services = ["a", "b", "c", "d"].map((label) => service("m", label));
-  services[3] = service("m", "d", "failed");
+test("shownServices garde l'ordre du serveur et compte le reste", () => {
+  const services = ["d", "a", "b", "c"].map((label) => service("m", label));
   const { shown, hidden } = shownServices(box("m", services), 2);
   expect(shown.map((found) => found.label)).toEqual(["d", "a"]);
   expect(hidden).toBe(2);
@@ -220,11 +219,3 @@ test("drawnEdges pose les entrées, les liens et les tunnels, et aucun trait d'i
   expect(drawnEdges(orphan, new Set()).filter((edge) => edge.kind === "tunnel")).toEqual([]);
 });
 
-test("worstState dit le pire état d'un hôte, invités compris, et rien quand tout va", () => {
-  const calm = mapOf(host("h", [box("g", [service("g", "web")])]));
-  expect(worstState(calm, calm.home[0]?.boxes[0] as MapBox)).toBeNull();
-  const unwell = mapOf(host("h", [box("g", [service("g", "web", "degraded")]), box("k", [service("k", "db", "failed")])]));
-  expect(worstState(unwell, unwell.home[0]?.boxes[0] as MapBox)).toBe("failed");
-  const slightly = mapOf(host("h", [box("g", [service("g", "web", "degraded")])]));
-  expect(worstState(slightly, slightly.home[0]?.boxes[0] as MapBox)).toBe("degraded");
-});

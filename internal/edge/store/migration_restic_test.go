@@ -26,8 +26,9 @@ func TestMigration032_KeepsAnExistingBaseAndAddsTheResticTables(t *testing.T) {
 	}
 	for _, name := range names {
 		// La 033 et la 034 complètent les tables de la 032 : elles la suivent. La
-		// 041 réécrit les clés que ces tables gardent : elle les suit aussi.
-		if version := migrationVersion(name); version != 32 && version != 33 && version != 34 && version != 41 {
+		// 041 réécrit les clés que ces tables gardent : elle les suit aussi, comme
+		// la 064 qui refait restic_backups.
+		if version := migrationVersion(name); version != 32 && version != 33 && version != 34 && version != 41 && version != resticDestinationVersion {
 			if err := db.apply(ctx, name, version); err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +43,7 @@ func TestMigration032_KeepsAnExistingBaseAndAddsTheResticTables(t *testing.T) {
 	exec(t, db, `INSERT INTO links (id, from_machine_id, from_key, to_machine_id, to_key, nature, proof, signal, first_seen_at, last_seen_at)
 		VALUES ('lnk_1', 'pve-host', 'compose:a/web', 'nas-host', 'compose:a/db', 'order', 'declared', 'operator', 1, 1)`)
 
-	for _, name := range []string{"032_restic.sql", "033_restic_parts.sql", "034_restic_verify.sql"} {
+	for _, name := range []string{"032_restic.sql", "033_restic_parts.sql", "034_restic_verify.sql", "064_restic_backups_destination.sql"} {
 		if err := db.apply(ctx, name, migrationVersion(name)); err != nil {
 			t.Fatal(err)
 		}

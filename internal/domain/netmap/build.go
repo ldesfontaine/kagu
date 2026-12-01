@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 )
 
 // maxHostDepth borne la remontée d'une chaîne d'hôtes : un cycle ne boucle pas.
@@ -223,8 +225,8 @@ func (b *builder) attachServices() {
 		}
 		id := serviceID(instance.MachineID, instance.Key)
 		service := Service{
-			ID: id, Label: labelOf(instance.Key), Kind: instance.Kind, State: stateOf(instance, box.Online),
-			Replicas: len(instance.Replicas), ContainerID: instance.ContainerID, ServiceID: instance.ServiceID,
+			ID: id, Label: labelOf(instance.Key), Kind: instance.Kind, State: chipState(instance, b.machines[instance.MachineID].Observed),
+			Replicas: len(instance.Containers), ContainerID: instance.ContainerID, ServiceID: instance.ServiceID,
 		}
 		box.Services = append(box.Services, service)
 		b.services[id] = box.ID
@@ -235,8 +237,20 @@ func (b *builder) attachServices() {
 		}
 	}
 	for _, box := range b.boxes {
-		slices.SortFunc(box.Services, func(a, c Service) int { return strings.Compare(a.Label+a.ID, c.Label+c.ID) })
+		slices.SortFunc(box.Services, compareChips)
 	}
+}
+
+// compareChips range les puces d'une machine : celles qui demandent un geste
+// d'abord, puis par nom. L'écran montre les premières et compte le reste.
+func compareChips(a, c Service) int {
+	if isTrouble(a.State) != isTrouble(c.State) {
+		if isTrouble(a.State) {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(a.Label+a.ID, c.Label+c.ID)
 }
 
 func serviceID(machineID, key string) string { return "s:" + machineID + "|" + key }
@@ -251,46 +265,53 @@ func labelOf(key string) string {
 	return strings.TrimSuffix(name, ".service")
 }
 
-// stateOf dit l'état d'une puce. Une machine qui ne signale plus ne dit plus
-// rien de ce qui tourne : inconnu, jamais un arrêt.
-func stateOf(instance Instance, online bool) string {
-	if !online {
-		return StateUnknown
-	}
-	if instance.Missing {
-		return StateMissing
-	}
-	if instance.Kind == ServiceSystemd {
-		switch instance.Active {
-		case "active":
-			return StateRunning
-		case "failed":
-			return StateFailed
-		case "inactive", "deactivating":
-			return StateStopped
-		case "activating", "reloading":
-			return StateDegraded
-		}
-		return StateUnknown
-	}
-	running, unwell := 0, 0
-	for _, replica := range instance.Replicas {
-		switch {
-		case replica.State == "running" && !replica.Unhealthy:
-			running++
-		case replica.State == "running" || replica.State == "restarting" || replica.State == "paused":
-			unwell++
-		}
-	}
+// chipState dit l'état d'une puce. Une machine qui ne signale plus ne dit
+// plus rien de ce qui tourne : inconnu, jamais un arrêt. Un service déclaré
+// absent de la machine est « absent », une unité systemd dit son état actif ;
+// le reste est l'état du service (directory.ServiceState), traduit.
+func chipState(instance Instance, observed bool) string {
 	switch {
-	case len(instance.Replicas) == 0:
+	case !observed:
 		return StateUnknown
-	case running == len(instance.Replicas):
+	case instance.Missing:
+		return StateMissing
+	case instance.Kind == ServiceSystemd:
+		return systemdState(instance.Active)
+	}
+	return chipWordOf(directory.ServiceState(instance.Service, instance.Containers, observed))
+}
+
+// chipWordOf traduit l'état d'un service dans les mots de la carte : l'orange
+// des états qui attendent un regard devient « dégradé », le gris « arrêté ».
+func chipWordOf(state directory.State, known bool) string {
+	if !known {
+		return StateUnknown
+	}
+	switch state {
+	case directory.LifeRunning:
 		return StateRunning
-	case running > 0 || unwell > 0:
+	case directory.LifeFailed:
+		return StateFailed
+	case directory.LifeRolledBack, directory.LifeAwaitingDecision:
 		return StateDegraded
 	}
 	return StateStopped
+}
+
+// systemdState : une unité systemd n'a pas de conteneur, la carte lit son
+// état actif tel que systemd le dit.
+func systemdState(active string) string {
+	switch active {
+	case "active":
+		return StateRunning
+	case "failed":
+		return StateFailed
+	case "inactive", "deactivating":
+		return StateStopped
+	case "activating", "reloading":
+		return StateDegraded
+	}
+	return StateUnknown
 }
 
 func hostOf(address string) string {
@@ -362,21 +383,32 @@ func (b *builder) completed(id string, folding bool) Box {
 	}
 	box.HostID = b.parent[id]
 	box.GuestCount = len(b.children[id])
-	box.Folded = folding && box.GuestCount > 0 && !b.hasTrouble(id)
+	box.Worst = b.worstOf(id)
+	box.Folded = folding && box.GuestCount > 0 && box.Worst == ""
 	return box
 }
 
-// hasTrouble : un service de la machine ou de ses invités est en échec ou à
-// moitié là. Un hôte dans ce cas reste ouvert.
-func (b *builder) hasTrouble(id string) bool {
+// worstOf rend le pire état de la machine et de ses invités parmi ceux qui
+// demandent un geste : « en échec » avant « dégradé » ; vide sinon. Un hôte
+// qui en a un reste ouvert.
+func (b *builder) worstOf(id string) string {
+	worst := ""
 	for _, machineID := range append([]string{id}, b.children[id]...) {
 		for _, service := range b.boxes[machineID].Services {
-			if service.State == StateFailed || service.State == StateDegraded {
-				return true
+			switch service.State {
+			case StateFailed:
+				return StateFailed
+			case StateDegraded:
+				worst = StateDegraded
 			}
 		}
 	}
-	return false
+	return worst
+}
+
+// isTrouble : une puce qui demande un geste, en échec ou à moitié là.
+func isTrouble(state string) bool {
+	return state == StateFailed || state == StateDegraded
 }
 
 func (b *builder) firewallBoxes() []FirewallBox {

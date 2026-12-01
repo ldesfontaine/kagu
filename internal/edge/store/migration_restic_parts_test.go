@@ -21,7 +21,7 @@ func TestMigration033_KeepsTheBackupsAndStartsWithoutParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if version := migrationVersion(name); version != 33 {
+		if version := migrationVersion(name); version != 33 && version != resticDestinationVersion {
 			if err := db.apply(ctx, name, version); err != nil {
 				t.Fatal(err)
 			}
@@ -37,6 +37,8 @@ func TestMigration033_KeepsTheBackupsAndStartsWithoutParts(t *testing.T) {
 	if err := db.apply(ctx, "033_restic_parts.sql", 33); err != nil {
 		t.Fatal(err)
 	}
+	// La 064 refait restic_backups : elle suit la 033, dont elle recopie la colonne.
+	applyResticDestination(t, db)
 
 	if got := text(t, db, `SELECT last_parts || '|' || last_state || '|' || last_path || '|' || last_bytes_added FROM restic_backups WHERE id = 'rb1'`); got != "[]|succeeded|direct|42" {
 		t.Errorf("la sauvegarde a changé : %q", got)

@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
@@ -183,5 +185,32 @@ func TestR_OBJ_3_TheUnfiledTileCountsProposals(t *testing.T) {
 	}
 	if _, _, unfiled := shownNames(t, server); unfiled != 1 {
 		t.Fatalf("unfiled %d, want 1: an ignored stack is not proposed", unfiled)
+	}
+}
+
+type unreadableContainers struct{ directory.Containers }
+
+func (unreadableContainers) List(context.Context, string) ([]container.Container, error) {
+	return nil, errors.New("containers unreadable")
+}
+
+// HC-COUNTS : les compteurs du menu ne lisent pas les propositions, donc pas
+// les conteneurs ; la liste Projets les lit et signale la panne.
+func TestR_OBJ_3_CountsSurviveUnreadableContainers(t *testing.T) {
+	server := newTestServer(t)
+	server.seedSmallVPS(t)
+	server.directory.SetObserved(unreadableContainers{}, nil)
+
+	response := callAPI(server.Server, http.MethodGet, "/api/counts", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("counts: %d %s", response.Code, response.Body.String())
+	}
+	var counts countsResponse
+	decodeAPI(t, response, &counts)
+	if counts.Projects != 2 {
+		t.Fatalf("counts.projects %d, want 2", counts.Projects)
+	}
+	if got := callAPI(server.Server, http.MethodGet, "/api/projects", nil); got.Code == http.StatusOK {
+		t.Fatal("the Projects list must report the error when the containers cannot be read")
 	}
 }

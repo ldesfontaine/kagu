@@ -229,37 +229,37 @@ func isEnvText(text string) bool {
 // déploiement, il existe pour un redéploiement), les prérequis, les écritures,
 // Compose. Les refus d'avant les écritures ne laissent rien derrière eux ; un
 // échec entre la création du dossier et Compose le retire.
-func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output []agentwire.OutputLine, err error) {
+func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output []agentwire.OutputLine, window *healthWindow, err error) {
 	if !agentpolicy.ValidCapabilityPath(job.root) {
-		return nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("services root %q is not a clean absolute path", job.root))
+		return nil, nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("services root %q is not a clean absolute path", job.root))
 	}
 	// Avant tout : le compte de l'agent a-t-il la socket et la racine ? Sinon
 	// rien n'est ouvert ni écrit, et la raison se lit sur le run.
 	if err := t.checkAccount(ctx, job.root); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	base, err := judgeRoot(job.root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if base != nil {
 		defer base.Close()
 	}
 	if err := judgeServiceDir(base, job); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	summary, err := t.checkPrerequisites(ctx, job.root)
 	if err != nil {
-		return summary, err
+		return summary, nil, err
 	}
 	if base == nil {
 		if base, err = createRoot(job.root); err != nil {
-			return summary, err
+			return summary, nil, err
 		}
 		defer base.Close()
 	}
 	if err := ensureWitness(base); err != nil {
-		return summary, err
+		return summary, nil, err
 	}
 	stages := sealStages
 	if !job.update {
@@ -274,16 +274,17 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 	}
 	dir, err := serviceDir(base, job.params.Folder, stages)
 	if err != nil {
-		return summary, err
+		return summary, nil, err
 	}
 	if dir == nil {
-		return summary, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s vanished", job.params.Folder))
+		return summary, nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s vanished", job.params.Folder))
 	}
 	defer dir.Close()
 	if job.update && job.params.Rollback != nil {
 		return t.safeUpdate(ctx, dir, job, summary)
 	}
-	return t.writeAndUp(ctx, dir, job, summary)
+	output, err = t.writeAndUp(ctx, dir, job, summary)
+	return output, nil, err
 }
 
 // checkAccount refuse un ordre que le compte de l'agent ne peut pas exercer :

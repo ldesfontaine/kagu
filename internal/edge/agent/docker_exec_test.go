@@ -220,7 +220,7 @@ func TestDeployService_ItsOutputFitsAReport(t *testing.T) {
 	job := b.job(false)
 	job.env, job.hasEnv = "A=1\n", true
 	job.params.EnvSent = true
-	output, err := b.tools.deployService(context.Background(), job)
+	output, err := b.tools.deployAndJudge(context.Background(), job)
 	if err != nil {
 		t.Fatal(err)
 	}

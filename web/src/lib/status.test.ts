@@ -26,7 +26,6 @@ import {
   publicStatusPaths,
   toLocalInput,
   updateStatusesFor,
-  worstState,
 } from "./status";
 
 const t = (key: string, ...args: (string | number)[]) => [key, ...args].join(" ");
@@ -215,19 +214,6 @@ describe("componentFormOf et componentRequestOf", () => {
 
   it("partent d'un composant sans objet, en tête de page", () => {
     expect(componentRequestOf(emptyComponentForm("prj_1"))).toEqual({ project_id: "prj_1", name: "", position: 0, members: [] });
-  });
-});
-
-describe("worstState", () => {
-  it("garde le pire, comme le serveur : panne, maintenance, dégradé, opérationnel", () => {
-    expect(worstState(["operational", "degraded"])).toBe("degraded");
-    expect(worstState(["degraded", "maintenance"])).toBe("maintenance");
-    expect(worstState(["maintenance", "down", "operational"])).toBe("down");
-  });
-  it("ne dit rien quand rien ne compte", () => {
-    expect(worstState([])).toBe("");
-    expect(worstState([""])).toBe("");
-    expect(worstState(["", "operational"])).toBe("operational");
   });
 });
 

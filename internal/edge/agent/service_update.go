@@ -167,8 +167,10 @@ func (t dockerTools) removeMarker(project string) error {
 	return fsx.SyncDir(t.stateDir, ".")
 }
 
-// updateWatches tient les fenêtres de santé ouvertes : docker.rollback n'a de
-// sens que pour l'une d'elles.
+// updateWatches tient les projets jugés : une montée dont la santé se juge,
+// puis, si elle ne tient pas, qui revient en arrière. Le juge des ordres la lit
+// pour refuser ce qui vise un projet jugé ; docker.rollback n'a de sens que
+// pendant la veille de santé.
 type updateWatches struct {
 	mu   sync.Mutex
 	open map[string]chan struct{}
@@ -189,6 +191,28 @@ func (w *updateWatches) end(project string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.open, project)
+}
+
+// judging dit si une montée de ce projet est jugée, veille de santé ou retour
+// compris. Sans effet sur la fenêtre, contrairement à veto.
+func (w *updateWatches) judging(project string) bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, isOpen := w.open[project]
+	return isOpen
+}
+
+// anyJudging dit si une montée est jugée, quel que soit le projet.
+func (w *updateWatches) anyJudging() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.open) > 0
 }
 
 // veto demande le retour de la fenêtre ouverte du projet ; faux s'il n'y en a
@@ -415,19 +439,22 @@ func (t dockerTools) watchHealth(ctx context.Context, marker updateMarker, vetoe
 }
 
 // settleUpdate juge la montée puis, si elle ne tient pas, revient à la
-// version d'avant, une seule fois. Il sert à l'ordre qui vient de lancer
-// Compose et à la reprise d'un agent redémarré pendant la fenêtre ; le marqueur
+// version d'avant, une seule fois. Il sert à la fenêtre ouverte par l'ordre et
+// à celle que la reprise rouvre après un redémarrage de l'agent ; le marqueur
 // est retiré à la fin, sauf si l'agent s'arrête avant (la reprise le relit).
-func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, root string, marker updateMarker, composeFailed bool, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
+// vetoed est le veto de la fenêtre ouverte ; sans fenêtre (Compose a échoué),
+// il n'est pas lu.
+func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, root string, marker updateMarker, vetoed <-chan struct{}, composeFailed bool, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	var journal []string
 	if marker.Phase == phaseWatching {
 		outcome := watchUnhealthy
 		var faulty []dockerapi.Container
 		if !composeFailed {
 			var err error
-			vetoed := t.watches.begin(marker.Project)
 			outcome, faulty, err = t.watchHealth(ctx, marker, vetoed)
-			t.watches.end(marker.Project)
+			// Le verdict est connu : plus de veto, mais le projet reste jugé
+			// jusqu'au retour d'avant ou à la fin.
+			t.watches.veto(marker.Project)
 			if err != nil {
 				// L'agent s'arrête : pas de verdict, le marqueur reste.
 				return output, err
@@ -444,6 +471,9 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, root string
 		if err := t.saveMarker(marker); err != nil {
 			return output, t.rollbackFailed(marker.Project, journal, err)
 		}
+	} else {
+		// Reprise d'un retour déjà commencé : il n'y a plus de veto à porter.
+		t.watches.veto(marker.Project)
 	}
 	restored, err := t.restoreAndUp(ctx, dir, root, marker)
 	output = append(output, restored...)
@@ -557,32 +587,54 @@ func fitJournal(lines []string) []string {
 	return lines
 }
 
+// healthWindow est une montée dont Compose a tourné et dont la santé reste à
+// juger. Elle est déjà déclarée ouverte ; la juger est judgeWindow, hors de la
+// file des ordres longs (R-D1-6).
+type healthWindow struct {
+	root   string
+	marker updateMarker
+	vetoed <-chan struct{}
+	output []agentwire.OutputLine
+}
+
+// openWindow déclare la fenêtre du projet ouverte, avant que l'ordre long ne
+// rende la main : le juge des ordres la voit tout de suite.
+func (t dockerTools) openWindow(root string, marker updateMarker, output []agentwire.OutputLine) *healthWindow {
+	return &healthWindow{root: root, marker: marker, vetoed: t.watches.begin(marker.Project), output: output}
+}
+
 // safeUpdate est une montée de version avec filet : garder la version
-// d'avant, écrire, lancer Compose, juger.
-func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
+// d'avant, écrire, lancer Compose. La santé se juge ensuite, dans la fenêtre
+// rendue : elle ne tient pas la file. Sans fenêtre (Compose a échoué), le
+// retour à la version d'avant se fait ici.
+func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, *healthWindow, error) {
 	marker, err := t.armRollback(dir, job)
 	if err != nil {
-		return summary, err
+		return summary, nil, err
 	}
 	written, err := t.writeFiles(dir, job)
 	summary = append(summary, written...)
 	if err != nil {
 		// Rien n'a encore tourné : la version d'avant est remise telle quelle.
 		if restoreErr := restoreFiles(dir, marker); restoreErr != nil {
-			return summary, t.rollbackFailed(marker.Project, nil, errors.Join(err, restoreErr))
+			return summary, nil, t.rollbackFailed(marker.Project, nil, errors.Join(err, restoreErr))
 		}
-		return summary, errors.Join(err, t.removeMarker(marker.Project))
+		return summary, nil, errors.Join(err, t.removeMarker(marker.Project))
 	}
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
 	lines = redactLines(lines, envSecrets(envOf(dir, job), t.logger), redactedText)
 	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
-	return t.settleUpdate(ctx, dir, job.root, marker, upErr != nil, output)
+	if upErr != nil {
+		output, err := t.settleUpdate(ctx, dir, job.root, marker, nil, true, output)
+		return output, nil, err
+	}
+	return output, t.openWindow(job.root, marker, output), nil
 }
 
 // resumeUpdates reprend les montées qu'un redémarrage de l'agent a coupées
 // pendant leur fenêtre. Un marqueur illisible est écarté bruyamment, sans
 // aucune action sur le service.
-func (r *orderRunner) resumeUpdates() {
+func (r *orderRunner) resumeUpdates(ctx context.Context) {
 	if r.stateDir == nil {
 		return
 	}
@@ -600,11 +652,11 @@ func (r *orderRunner) resumeUpdates() {
 	sort.Strings(names)
 	for _, name := range names {
 		project := strings.TrimSuffix(strings.TrimPrefix(name, markerPrefix), markerSuffix)
-		r.resumeUpdate(project)
+		r.resumeUpdate(ctx, project)
 	}
 }
 
-func (r *orderRunner) resumeUpdate(project string) {
+func (r *orderRunner) resumeUpdate(ctx context.Context, project string) {
 	marker, found, err := r.docker.loadMarker(project)
 	if err != nil || !found {
 		r.logger.Error("service update marker unreadable, dropped", "project", project, "error", err)
@@ -613,23 +665,36 @@ func (r *orderRunner) resumeUpdate(project string) {
 		}
 		return
 	}
-	root := r.servicesRoot()
 	r.logger.Warn("resuming an interrupted service update", "project", project, "run_id", marker.RunID, "phase", string(marker.Phase))
-	submitted := r.worker.submit(func(workCtx context.Context) {
-		output, err := r.docker.resumeSettle(workCtx, root, marker)
-		if isAgentStopping(err) {
-			return
-		}
+	// Rouverte ici, avant le flux, hors de la file : pleine, elle ne perd pas la reprise.
+	window := r.docker.openWindow(r.servicesRoot(), marker, []agentwire.OutputLine{stdout("resumed after an agent restart")})
+	r.judgeInBackground(ctx, window, func(output []agentwire.OutputLine, err error) {
 		r.results.push(dockerResultOf(marker.RunID, output, err))
 	})
-	if !submitted {
-		r.logger.Error("service update not resumed: worker busy", "project", project)
-	}
 }
 
-// resumeSettle rouvre le dossier du service et finit de juger la montée.
-func (t dockerTools) resumeSettle(ctx context.Context, root string, marker updateMarker) ([]agentwire.OutputLine, error) {
-	base, err := os.OpenRoot(root)
+// judgeInBackground juge la fenêtre dans une goroutine qui vit avec l'agent
+// (ctx), pas avec le flux ni avec la file ; report dit le verdict. Un arrêt de
+// l'agent n'est pas un verdict : rien n'est rapporté, le marqueur reste.
+func (r *orderRunner) judgeInBackground(ctx context.Context, window *healthWindow, report func([]agentwire.OutputLine, error)) {
+	go func() {
+		output, err := r.docker.judgeWindow(ctx, window)
+		if isAgentStopping(err) {
+			r.logger.Warn("agent stopping during a health window, it will resume", "project", window.marker.Project)
+			return
+		}
+		report(output, err)
+	}()
+}
+
+// judgeWindow rouvre le dossier du service et juge la montée ; la fenêtre se
+// ferme à la fin, verdict rendu ou agent arrêté. La fenêtre d'avant une
+// coupure a peut-être passé : la reprise juge ce qui tourne maintenant, avec
+// le temps qui reste.
+func (t dockerTools) judgeWindow(ctx context.Context, window *healthWindow) ([]agentwire.OutputLine, error) {
+	marker := window.marker
+	defer t.watches.end(marker.Project)
+	base, err := os.OpenRoot(window.root)
 	if err != nil {
 		return nil, t.rollbackFailed(marker.Project, nil, err)
 	}
@@ -642,9 +707,7 @@ func (t dockerTools) resumeSettle(ctx context.Context, root string, marker updat
 		return nil, t.rollbackFailed(marker.Project, nil, err)
 	}
 	defer dir.Close()
-	// La fenêtre d'avant la coupure a peut-être passé : la reprise juge ce
-	// qui tourne maintenant, avec le temps qui reste.
-	return t.settleUpdate(ctx, dir, root, marker, false, []agentwire.OutputLine{stdout("resumed after an agent restart")})
+	return t.settleUpdate(ctx, dir, window.root, marker, window.vetoed, false, window.output)
 }
 
 // isAgentStopping : l'erreur vient de l'arrêt de l'agent, pas du service.

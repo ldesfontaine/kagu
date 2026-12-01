@@ -110,11 +110,11 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 			t.Errorf("001_schema.sql seulement : %s", line)
 		}
 	}
-	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 84 {
-		t.Errorf("%d tables, 84 attendues (83 et schema_migrations)", tables)
+	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 85 {
+		t.Errorf("%d tables, 85 attendues (84 et schema_migrations)", tables)
 	}
 	versions, err := fresh.AppliedVersions(context.Background())
-	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 66}) {
+	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 66}) {
 		t.Fatalf("versions notées : %v %v", versions, err)
 	}
 }
@@ -165,6 +165,40 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 	}
 }
 
+// waitingTables sont des tables créées avant leur code. Une entrée porte la
+// décision validée qui la fonde, datée ; elle sort d'ici avec le ticket qui
+// écrit la table (TestSchema_WaitingTablesAreStillUntouched le dit).
+var waitingTables = map[string]string{
+	// Q-T09-04-1, tranchée dans le dossier (12-tickets, T09-04), 30/11/2026 :
+	// la table naît vide et sans route pour la clé étrangère de
+	// restic_backups ; elle sort d'ici avec T09-06.
+	"external_destinations": "Q-T09-04-1, 30/11/2026",
+}
+
+// storeTouches dit si le Go du store lit la table et s'il l'écrit : la
+// lecture que fait la garde du schéma mort, et son verdict inverse pour
+// waitingTables.
+func storeTouches(sources []string, table string) (read, written bool) {
+	all := strings.Join(sources, "\n")
+	// DELETE FROM efface, il ne lit pas.
+	readable := regexp.MustCompile(`(?i)DELETE\s+FROM`).ReplaceAllString(all, "DELETE")
+	reads := regexp.MustCompile(`(?i)\b(FROM|JOIN)\s+"?` + table + `\b`)
+	writes := regexp.MustCompile(`(?i)\b(INTO|UPDATE)\s+"?` + table + `\b`)
+	return reads.MatchString(readable), writes.MatchString(all)
+}
+
+// Une exception qui devient fausse doit partir : dès que le store lit ou
+// écrit une table de waitingTables, la garde la couvre et l'entrée est de trop.
+func TestSchema_WaitingTablesAreStillUntouched(t *testing.T) {
+	sources := storeSources(t)
+	for table := range waitingTables {
+		read, written := storeTouches(sources, table)
+		if read || written {
+			t.Errorf("table %s : le store la touche (lecture %t, écriture %t), son entrée de waitingTables doit partir", table, read, written)
+		}
+	}
+}
+
 // Le garde-fou contre le schéma mort : chaque table est lue et écrite par le
 // store, et chaque colonne y est nommée, dans un fichier qui nomme sa table.
 // Une table ou une colonne que plus rien ne touche se retire, ou ce test le
@@ -172,19 +206,15 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 func TestSchema_EveryTableAndColumnIsUsedByTheStore(t *testing.T) {
 	db := openTestDB(t)
 	sources := storeSources(t)
-	all := strings.Join(sources, "\n")
-	// DELETE FROM efface, il ne lit pas.
-	readable := regexp.MustCompile(`(?i)DELETE\s+FROM`).ReplaceAllString(all, "DELETE")
 	for _, table := range schemaTables(t, db) {
-		if table == "schema_migrations" {
+		if table == "schema_migrations" || waitingTables[table] != "" {
 			continue
 		}
-		reads := regexp.MustCompile(`(?i)\b(FROM|JOIN)\s+"?` + table + `\b`)
-		writes := regexp.MustCompile(`(?i)\b(INTO|UPDATE)\s+"?` + table + `\b`)
-		if !reads.MatchString(readable) {
+		read, written := storeTouches(sources, table)
+		if !read {
 			t.Errorf("table %s : aucune lecture dans le store", table)
 		}
-		if !writes.MatchString(all) {
+		if !written {
 			t.Errorf("table %s : aucune écriture dans le store", table)
 		}
 		var naming []string

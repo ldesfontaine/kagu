@@ -16,16 +16,20 @@ describe("topicsOf", () => {
   });
 
   it("relit la liste « à traiter » quand une demande, une machine ou une alerte change", () => {
-    expect(topicsOf("/api/attention")).toEqual(["verb_requests", "machines", "alerts"]);
+    expect(topicsOf("/api/attention")).toEqual(["verb_requests", "machines", "alerts", "directory", "containers", "actions"]);
   });
 
   it("relit « Premiers pas » quand l'agent, une cible, un ordre ou l'annuaire change", () => {
     expect(topicsOf("/api/first-steps")).toEqual(["machines", "backups", "actions", "directory"]);
   });
 
+  it("rereads a service, which carries its state, when its containers, its machine or an order change", () => {
+    expect(topicsOf("/api/directory/services")).toEqual(["directory", "containers", "machines", "actions"]);
+    expect(topicsOf("/api/directory/services/svc_1")).toEqual(["directory", "containers", "machines", "actions"]);
+    expect(topicsOf("/api/directory/services?machine=m1")).toEqual(["directory", "containers", "machines", "actions"]);
+  });
+
   it("sends the declared directory to its own topic, though its path says services", () => {
-    expect(topicsOf("/api/directory/services")).toEqual(["directory"]);
-    expect(topicsOf("/api/directory/services/svc_1")).toEqual(["directory"]);
     expect(topicsOf("/api/directory/projects")).toEqual(["directory"]);
     expect(topicsOf("/api/projects")).toEqual(["directory"]);
   });
@@ -42,7 +46,6 @@ describe("topicsOf", () => {
 
   it("rereads a deployment plan when the directory, the orders or the machines change", () => {
     expect(topicsOf("/api/directory/services/svc_1/deploy-plan")).toEqual(["directory", "actions", "machines"]);
-    expect(topicsOf("/api/directory/services/svc_1")).toEqual(["directory"]);
   });
 
   it("never rereads an adoption proposal by itself: the write it proposes would make it a 409", () => {

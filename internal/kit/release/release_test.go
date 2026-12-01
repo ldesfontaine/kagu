@@ -118,7 +118,7 @@ func TestCheck_RefusesAFileNotListedOrDifferent(t *testing.T) {
 func TestParseSums_RefusesAPathABadDigestOrADuplicate(t *testing.T) {
 	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 	amd64, arm64 := BinaryName("amd64"), BinaryName("arm64")
-	good := digest + "  " + amd64 + "\n" + digest + " *" + arm64 + "\n"
+	good := digest + "  " + amd64 + "\n" + digest + "  " + arm64 + "\n"
 	sums, err := ParseSums([]byte(good))
 	if err != nil || len(sums) != 2 || sums[amd64] != digest || sums[arm64] != digest {
 		t.Fatalf("good sums: %v %v", sums, err)
@@ -144,6 +144,7 @@ func TestParseSums_RefusesAPathABadDigestOrADuplicate(t *testing.T) {
 		"duplicate":          digest + "  " + amd64 + "\n" + digest + "  " + amd64 + "\n",
 		"blank line":         digest + "  " + amd64 + "\n\n" + digest + "  " + arm64 + "\n",
 		"final blank lines":  digest + "  " + amd64 + "\n\n",
+		"binary-mode star":   digest + " *" + amd64 + "\n",
 	}
 	for name, content := range bad {
 		if _, err := ParseSums([]byte(content)); !errors.Is(err, ErrMalformed) {
