@@ -5,11 +5,10 @@ import (
 	"testing"
 )
 
-// PREP T06-06 : la raison service_busy est une raison de refus fermée, distincte
-// de busy (file pleine, agent.update pendant une fenêtre). Le code du ticket
-// ajoute ReasonServiceBusy ; la valeur est écrite ici pour que le test compile
-// avant lui. Les clés action.reason_service_busy des catalogues sont tenues par
-// composed_keys_test.go (internal/edge/server) dès que la raison est dans la liste.
+// R-VIE-5 : la raison service_busy est une raison de refus fermée, distincte de
+// busy (file pleine, agent.update pendant une fenêtre). Les clés
+// action.reason_service_busy des catalogues sont tenues par composed_keys_test.go
+// (internal/edge/server) dès que la raison est dans la liste.
 func TestR_VIE_5_ServiceBusyIsAClosedRefusalReasonApartFromBusy(t *testing.T) {
 	const serviceBusy = "service_busy"
 	if !slices.Contains(RefusalReasons(), serviceBusy) || !IsReportedReason(serviceBusy) {

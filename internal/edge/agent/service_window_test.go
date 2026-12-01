@@ -15,10 +15,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// PREP T06-06 : les tests de R-D1-6 (le jugement de santé ne tient pas la file)
-// et R-VIE-5 (un seul geste à la fois par service, les autres avancent). Ils
-// compilent sur le code d'aujourd'hui et échouent : la fenêtre se joue encore
-// dans le travail de la file. Voir PREP-T06-06.md.
+// Les tests de R-D1-6 (le jugement de santé ne tient pas la file) et de R-VIE-5
+// (un ordre qui vise un projet jugé est refusé, les autres avancent).
 
 // windowWait borne ce que les tests attendent d'un événement qui doit venir
 // vite : une file bloquée se voit en quelques secondes, pas en dix.
@@ -270,7 +268,7 @@ func TestR_D1_6_TheHealthWindowDoesNotHoldTheQueue(t *testing.T) {
 
 // R-D1-6 : la goroutine de la fenêtre vit avec l'agent. À l'arrêt de l'agent
 // elle s'arrête sans verdict : le marqueur reste, le service n'est pas touché,
-// la reprise jugera. (Déjà vrai quand la fenêtre est dans la file : garde de non-régression.)
+// la reprise jugera.
 func TestR_D1_6_StoppingTheAgentEndsTheWindowWithoutAVerdict(t *testing.T) {
 	safety := newSafetyBench(t)
 	gate := newHealthGate()
@@ -361,8 +359,8 @@ func TestR_VIE_5_AnOrderOnAJudgedServiceIsRefusedOthersRun(t *testing.T) {
 		stillUntouched(t)
 	})
 
-	// « Tout ordre qui vise ce projet » : une sauvegarde du dossier du service
-	// jugé en fait partie (à confirmer par Lucas, PREP-T06-06.md, point ouvert 2).
+	// Tout ordre qui vise le projet est refusé : la sauvegarde du dossier du
+	// service jugé en fait partie.
 	t.Run("a backup of the judged service is refused service_busy", func(t *testing.T) {
 		runID := w.send(t, agentwire.KindResticBackup, serviceBackup("nextcloud"))
 		w.expectFinal(t, runID, agentwire.ActionRefused, agentwire.ReasonServiceBusy)
@@ -422,4 +420,51 @@ func TestR_VIE_5_AnOrderOnAJudgedServiceIsRefusedOthersRun(t *testing.T) {
 		runID := w.send(t, agentwire.KindDockerUpdate, w.updateParams("nextcloud"))
 		w.expectFinal(t, runID, agentwire.ActionSucceeded, "")
 	})
+}
+
+// R-VIE-5 : un ordre accepté pendant le compose up d'une montée, avant que sa
+// fenêtre ne soit ouverte, est refusé quand son tour vient : il ne s'exécute pas
+// pendant la fenêtre.
+func TestR_VIE_5_AnOrderAcceptedBeforeTheWindowOpensIsRefusedWhenItsTurnComes(t *testing.T) {
+	w := newWindowBench(t)
+	update := newUpdateBench(t, "v0.0.1")
+	w.runner.updater = update.updater
+	agentUpdate := update.publish(t, "v0.0.2", "v0.0.2", update.private).params
+
+	inUp, releaseUp := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-releaseUp:
+		default:
+			close(releaseUp)
+		}
+	})
+	w.safety.compose.onUp = func(rank int) error {
+		if rank == 1 {
+			close(inUp)
+			<-releaseUp
+		}
+		return nil
+	}
+
+	updateRun := w.send(t, agentwire.KindDockerUpdate, w.updateParams("nextcloud"))
+	select {
+	case <-inUp:
+	case <-time.After(windowWait):
+		t.Fatal("the update never reached compose up")
+	}
+	backupRun := w.send(t, agentwire.KindResticBackup, serviceBackup("nextcloud"))
+	agentRun := w.send(t, agentwire.KindAgentUpdate, agentUpdate)
+	close(releaseUp)
+
+	w.expectFinal(t, backupRun, agentwire.ActionRefused, agentwire.ReasonServiceBusy)
+	w.expectFinal(t, agentRun, agentwire.ActionRefused, agentwire.ReasonBusy)
+	if len(w.restic.callsMade()) != 0 {
+		t.Fatal("restic ran for the judged service")
+	}
+	if update.restarted != 0 {
+		t.Fatal("the agent restarted during a health window")
+	}
+	w.gate.release()
+	w.expectFinal(t, updateRun, agentwire.ActionSucceeded, "")
 }

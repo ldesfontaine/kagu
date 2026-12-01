@@ -352,7 +352,26 @@ func (r *orderRunner) execute(order judgedOrder) (agentwire.ActionResult, func(c
 		r.journal.notAccepted(order, reason)
 		return agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: reason}, nil
 	}
-	return run(r, order)
+	result, job := run(r, order)
+	if job == nil {
+		return result, nil
+	}
+	return result, r.rejudgedWhenItRuns(order, job)
+}
+
+// rejudgedWhenItRuns refait le jugement de refusedWhileJudging au début du
+// travail : un ordre accepté pendant l'écriture ou le compose up d'une montée,
+// avant que sa fenêtre ne soit ouverte, attend dans la file et ne s'exécute
+// pas pendant la fenêtre (R-VIE-5). Le refus est rapporté sur le run.
+func (r *orderRunner) rejudgedWhenItRuns(order judgedOrder, job func(ctx context.Context)) func(ctx context.Context) {
+	return func(ctx context.Context) {
+		if reason := r.refusedWhileJudging(order); reason != "" {
+			r.journal.refused(order, reason)
+			r.results.push(agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: reason})
+			return
+		}
+		job(ctx)
+	}
 }
 
 // refusedWhileJudging dit pourquoi un ordre attend le verdict d'une montée

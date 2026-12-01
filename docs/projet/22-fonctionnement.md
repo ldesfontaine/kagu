@@ -3232,9 +3232,11 @@ Tant que le projet est jugé (veille puis retour), l'agent refuse `service_busy`
 tout ordre qui le vise (`docker.deploy`, `docker.update`, `restic.backup` du
 service) et `busy` `agent.update` ; les ordres des autres services passent, et
 `docker.rollback` aussi (c'est le veto). Arrêt de l'agent : pas de verdict, le
-marqueur reste, la reprise juge. Coût : entre l'acceptation d'un ordre et
-l'ouverture de la fenêtre, un second ordre sur le projet est encore accepté ;
-`busy` d'`armRollback` le refuse alors.
+marqueur reste, la reprise juge. Le jugement est refait au début du travail : un ordre accepté avant
+l'ouverture de la fenêtre (pendant l'écriture ou `compose up` de la montée)
+attend dans la file, puis est refusé `service_busy` (`busy` pour `agent.update`)
+quand son tour vient, sur son run, sans rien exécuter. Coût : il est d'abord
+« accepté », puis refusé.
 
 **L'ordre `docker.rollback`.** Sans autre paramètre que le projet, droit
 `docker.update`. L'agent le refuse (`no_pending_update`) s'il n'y a pas de
