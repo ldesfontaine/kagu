@@ -20,13 +20,17 @@ import (
 // registre des genres (agentwire), son exécution (agent), et son envoi, ici,
 // par la nuit du serveur.
 
-var retainMentions = []string{"KindResticRetain", "sendRetain", "retainRepo", "retainAfterNight", "RunIfDue"}
+var retainMentions = []string{"KindResticRetain", "sendRetain", "retainRepo", "retainAfterNight", "retainExternal", "sendExternalRetain", "RunIfDue"}
 
 var retainAllowed = map[string][]string{
 	"KindResticRetain": {"internal/wire/agentwire/restic.go", "internal/wire/agentwire/registry.go", "internal/edge/agent/orders.go", "internal/domain/restic/retain.go"},
 	"sendRetain":       {"internal/domain/restic/retain.go"},
 	"retainRepo":       {"internal/domain/restic/retain.go"},
-	"retainAfterNight": {"internal/domain/restic/retain.go", "internal/domain/restic/watch.go"},
+	// L'envoi de la rétention d'une destination externe (à la source) : dans
+	// retain.go seul, appelé par retainRepo, donc par la fin de la nuit.
+	"retainExternal":     {"internal/domain/restic/retain.go"},
+	"sendExternalRetain": {"internal/domain/restic/retain.go"},
+	"retainAfterNight":   {"internal/domain/restic/retain.go", "internal/domain/restic/watch.go"},
 	// La nuit : la boucle du service la lance, aucune route ne la nomme.
 	"RunIfDue": {"internal/domain/restic/watch.go", "internal/domain/backup/watch.go"},
 }

@@ -177,10 +177,11 @@ func TestR_SAUV_1_PlanIsEveryManagedServiceWithDataMinusEnvironmentsOffMinusExcl
 	}
 }
 
-// R-E3-6, Q-T09-06-2 : la purge externe n'a toujours aucune
-// route. Ni un verbe (jeton), ni un fichier de routes ne nomme restic.retain :
-// seule la nuit du serveur l'envoie (la garde de nodelete_test.go s'élargit
-// à la seule nuit externe, par le nom du fichier qui l'envoie).
+// R-E3-6, Q-T09-06-2 : la purge externe n'a aucune route. Ni un verbe (jeton),
+// ni un fichier de routes ne nomme restic.retain. Le seul envoi est celui de la
+// nuit : TestRetain_OnlyTheNightOfTheServerReachesThePurge (nodelete_test.go)
+// ne laisse retainExternal et sendExternalRetain que dans retain.go ; celui-ci
+// garde les routes et les verbes.
 func TestR_E3_6_NoRouteNorVerbReachesTheExternalPurge(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "internal")
 	var offenders []string

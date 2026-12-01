@@ -57,7 +57,7 @@ func (r *orderRunner) acceptResticRetain(order judgedOrder) (agentwire.ActionRes
 	// Le dépôt d'une destination externe est celui de la source : elle le purge
 	// elle-même, au droit restic.produce, sous le plancher de l'agent.
 	if params, ok := order.Params.(agentwire.ResticRetainParams); ok && params.Repo != "" {
-		retain = r.restic.source.retainExternal
+		retain = r.restic.source.forgetExternal
 		judge = func() (resticRetainJob, *agentwire.ActionResult) {
 			return r.restic.source.judgeExternalRetain(order, r.checks)
 		}

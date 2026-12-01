@@ -293,11 +293,11 @@ func (s *resticSource) judgeExternalRetain(order judgedOrder, checks hostChecks)
 	return resticRetainJob{params: params, label: params.Repo, binary: binary, place: restic.S3Place(repository.s3)}, nil
 }
 
-// retainExternal lance restic forget --prune sur le dépôt de la source, avec
+// forgetExternal lance restic forget --prune sur le dépôt de la source, avec
 // ses propres identifiants (R-E3-6). Sur un stockage verrouillé, ce qu'elle
 // efface laisse une version que la source ne peut pas lever ; sinon, ce
 // qu'elle efface est perdu.
-func (s *resticSource) retainExternal(ctx context.Context, job resticRetainJob) ([]agentwire.OutputLine, error) {
+func (s *resticSource) forgetExternal(ctx context.Context, job resticRetainJob) ([]agentwire.OutputLine, error) {
 	id, _ := agentwire.ExternalDestinationOf(job.params.Repo)
 	if !s.claimExternal(id) {
 		return nil, refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
