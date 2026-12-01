@@ -258,7 +258,7 @@ func dropOnWrite(t *testing.T, lines []releaseLine) []int {
 // l'instantané pris sur deployed.
 func pendingFields(t *testing.T, deployed, today directory.Service) []string {
 	t.Helper()
-	snapshot, err := deploy.SnapshotOf(deployed)
+	snapshot, err := deploy.SnapshotOf(deployed.Definition())
 	if err != nil {
 		t.Fatal(err)
 	}

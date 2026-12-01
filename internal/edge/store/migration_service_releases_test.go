@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 )
 
 // serviceReleasesMigrationSuffix : le test trouve la migration par son
@@ -58,6 +60,9 @@ func migrateBeforeServiceReleases(t *testing.T) *DB {
 	exec(t, db, `INSERT INTO action_runs (id, action, machine_name, service_id, state, refusal_reason, not_after, seq, requested_by, requested_at) VALUES
 		('run_blog', 'docker.deploy', 'vps-1', 'svc_blog', 'succeeded', '', 9, 1, 'operator', 5),
 		('run_draft', 'docker.deploy', 'vps-1', 'svc_draft', 'succeeded', '', 9, 2, 'operator', 5)`)
+	// Le vocabulaire Compose de la 067 entre aussi dans l'instantané.
+	exec(t, db, `UPDATE service_units SET env = '{"TZ":"Europe/Paris"}', expose = '["2368"]', depends_on = '["db"]',
+		health = '{"test":["CMD","true"]}' WHERE id = 'unt_blog_app'`)
 	if err := db.apply(ctx, releases, releasesVersion); err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +103,26 @@ func TestMigrationServiceReleases_AManagedServiceStartsAtVersionOne(t *testing.T
 	}
 	if strings.Contains(text(t, db, `SELECT snapshot FROM service_releases WHERE service_id = 'svc_wiki'`), "ghost") {
 		t.Fatal("a snapshot carries another service's units")
+	}
+}
+
+// La lecture figée de la 069 rend, sur une base à la 069, la même
+// déclaration que la lecture du code : rien de ce qu'une unité porte à ce
+// numéro ne se perd dans l'instantané.
+func TestMigrationServiceReleases_TheFrozenReadIsTheDeclarationAt69(t *testing.T) {
+	db := migrateBeforeServiceReleases(t)
+	for _, serviceID := range []string{"svc_blog", "svc_wiki"} {
+		service, err := db.GetDeclaredService(context.Background(), serviceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := deploy.SnapshotOf(service.Definition())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := text(t, db, `SELECT snapshot FROM service_releases WHERE service_id = ?`, serviceID); got != string(want) {
+			t.Errorf("%s:\n%s\nwant\n%s", serviceID, got, want)
+		}
 	}
 }
 

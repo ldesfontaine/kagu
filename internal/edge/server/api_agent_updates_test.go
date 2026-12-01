@@ -312,10 +312,26 @@ var releaseKeyHomes = map[string]string{
 	"internal/kit/release/releasetest/releasetest.go": "l'outil des tests, qui signe des versions factices avec une clé jetable",
 }
 
-// releaseKeyCalls relève les appels à release.Sign, release.ParsePrivateKey
-// et release.GenerateKey : « position: appel ».
+// releaseKeyCalls relève les appels à Sign, ParsePrivateKey et GenerateKey
+// du paquet des versions, reconnu par son chemin d'import, quel que soit le
+// nom sous lequel le fichier l'importe : « position: appel ». Un import par
+// point se relève lui-même : ses appels n'auraient plus de paquet à lire.
 func releaseKeyCalls(fileSet *token.FileSet, file *ast.File) []string {
 	var found []string
+	names := map[string]bool{}
+	for _, spec := range file.Imports {
+		if strings.Trim(spec.Path.Value, `"`) != releasePackagePath {
+			continue
+		}
+		switch {
+		case spec.Name == nil:
+			names["release"] = true
+		case spec.Name.Name == ".":
+			found = append(found, fileSet.Position(spec.Pos()).String()+": import . "+releasePackagePath)
+		default:
+			names[spec.Name.Name] = true
+		}
+	}
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
@@ -325,13 +341,16 @@ func releaseKeyCalls(fileSet *token.FileSet, file *ast.File) []string {
 		if !ok {
 			return true
 		}
-		if pkg, ok := selector.X.(*ast.Ident); ok && pkg.Name == "release" && slices.Contains([]string{"Sign", "ParsePrivateKey", "GenerateKey"}, selector.Sel.Name) {
-			found = append(found, fileSet.Position(call.Pos()).String()+": release."+selector.Sel.Name)
+		if pkg, ok := selector.X.(*ast.Ident); ok && names[pkg.Name] && slices.Contains([]string{"Sign", "ParsePrivateKey", "GenerateKey"}, selector.Sel.Name) {
+			found = append(found, fileSet.Position(call.Pos()).String()+": "+pkg.Name+"."+selector.Sel.Name)
 		}
 		return true
 	})
 	return found
 }
+
+// releasePackagePath : le paquet qui signe les versions du binaire.
+const releasePackagePath = "github.com/ldesfontaine/kagu/internal/kit/release"
 
 func TestUpdateLast_OnlyTheOperatorSetsItAndTheAuditSaysSo(t *testing.T) {
 	server := updatesBench(t)

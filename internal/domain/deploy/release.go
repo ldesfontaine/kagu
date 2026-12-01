@@ -147,8 +147,8 @@ func keptReleases(releases []Release) map[int]bool {
 // SnapshotOf fige la déclaration d'un service (R-D2-1) : sa définition
 // entière, telle que l'édition la remplace. Aucune valeur de secret n'y est :
 // la déclaration n'en porte pas.
-func SnapshotOf(service directory.Service) (json.RawMessage, error) {
-	snapshot, err := json.Marshal(service.Definition())
+func SnapshotOf(definition directory.ServiceDefinition) (json.RawMessage, error) {
+	snapshot, err := json.Marshal(definition)
 	if err != nil {
 		return nil, fmt.Errorf("encode release snapshot: %w", err)
 	}
@@ -200,7 +200,7 @@ func (s *Service) ReleasePendingChanges(ctx context.Context, serviceID string, r
 // releaseDraft prépare la version que l'ordre écrit avec son run :
 // l'instantané de ce qui part, l'empreinte du compose.yml envoyé, l'auteur.
 func releaseDraft(service directory.Service, compose string) (*action.ReleaseDraft, error) {
-	snapshot, err := SnapshotOf(service)
+	snapshot, err := SnapshotOf(service.Definition())
 	if err != nil {
 		return nil, err
 	}
