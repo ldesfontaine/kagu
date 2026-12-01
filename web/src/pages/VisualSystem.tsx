@@ -4,9 +4,13 @@
 // catalogue.
 import { useState } from "react";
 
+import type { Address } from "../api/directory";
+
 import { ActionButton } from "../components/ActionButton";
+import { AddressVerdict } from "../components/AddressVerdict";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
+import { CheckResult } from "../components/CertificateCheck";
 import { Card, CardBody, CardHeader, Empty, EmptyLine, KeyValue, Meter, Stat } from "../components/Card";
 import { ConfirmInline } from "../components/ConfirmInline";
 import { ConfirmGesture } from "../components/ConfirmGesture";
@@ -82,6 +86,36 @@ const demoMachines = [
   "vps-gravelines-1",
   "backup-froid",
   "lab-test",
+];
+
+// Les trois états d'un verdict d'adresse : bon, à faire (nom ailleurs, avec sa
+// phrase), mauvais (nom qui ne résout pas, le reste pas essayé).
+const checkedAt = "2026-11-30T12:00:00Z";
+const okLine = { tone: "ok", reason: "", todo: null } as const;
+const idleLine = { tone: "idle", reason: "", todo: null } as const;
+const addressSamples: Address[] = [
+  {
+    id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", tone: "ok",
+    verdict: { checked_at: checkedAt, name: okLine, certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" }, answer: { ...okLine, code: 200, received: "" } },
+  },
+  {
+    id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", tone: "warn",
+    verdict: {
+      checked_at: checkedAt,
+      name: { tone: "warn", reason: "elsewhere", todo: { key: "address.todo_elsewhere", args: { host: "blog.example.org", ip: "198.51.100.4" } } },
+      certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" },
+      answer: { ...okLine, code: 200, received: "" },
+    },
+  },
+  {
+    id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", tone: "danger",
+    verdict: {
+      checked_at: checkedAt,
+      name: { tone: "danger", reason: "unresolved", todo: { key: "address.todo_a_record", args: { host: "app.example.org", ip: "203.0.113.7" } } },
+      certificate: { ...idleLine, not_after: null },
+      answer: { ...idleLine, code: null, received: "" },
+    },
+  },
 ];
 
 const sampleFilters = ["all", "active", "stopped"] as const;
@@ -413,6 +447,22 @@ export function VisualSystem() {
                   <CommandLine command={t("visual.command.upgrade")} />
                   <CommandLine command={t("visual.command.join")} token={t("visual.command.token")} />
                 </div>
+              </CardBody>
+            </Card>
+          </section>
+
+          <section>
+            <h2 className="side-label section-label">{t("visual.address.title")}</h2>
+            <Card>
+              <CardBody gap={16}>
+                <p className="secondary">{t("visual.address.text")}</p>
+                {addressSamples.map((address) => (
+                  <AddressVerdict key={address.id} address={address} />
+                ))}
+                <CheckResult tone="ok">Bon</CheckResult>
+                <CheckResult tone="warn">À faire</CheckResult>
+                <CheckResult tone="danger">Mauvais</CheckResult>
+                <CheckResult tone="idle">Pas essayé</CheckResult>
               </CardBody>
             </Card>
           </section>

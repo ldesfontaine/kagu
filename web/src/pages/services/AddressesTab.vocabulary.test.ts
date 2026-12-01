@@ -67,10 +67,19 @@ test("TestR_D5_7_EveryTodoSentenceHasItsKeys : les phrases « ce qu'il reste à 
   expect(readCatalog("fr").get("address.todo_a_record")).toMatch(/enregistrement A/);
 });
 
-test("TestR_D5_7_TheTabIsComposedFromVerdict (P27) : pas de copie, pas de balise de base", () => {
+test("TestR_D5_7_TheTabIsComposedFromAddressVerdict (P27) : l'onglet n'écrit ni le verdict ni une balise de base", () => {
   const path = join(import.meta.dirname, "..", "..", tabFile);
   expect(existsSync(path), `${tabFile} n'existe pas encore`).toBe(true);
   const source = readFileSync(path, "utf8");
-  expect(source).toMatch(/components\/Verdict"/);
+  expect(source).toMatch(/components\/AddressVerdict"/);
+  expect(source).not.toMatch(/function AddressVerdict/);
+  expect(source).not.toMatch(/<(button|table|input|select)\b/);
+});
+
+test("TestR_D5_7_AddressVerdictIsComposedFromVerdictCertificatePillAndAddressCheck (P27) : un composant partagé, une fois", () => {
+  const source = readFileSync(join(import.meta.dirname, "..", "..", "components/AddressVerdict.tsx"), "utf8");
+  expect(source).toMatch(/\.\/Verdict"/);
+  expect(source).toMatch(/\.\/Certificate"/);
+  expect(source).toMatch(/CheckResult[^]*\.\/CertificateCheck"/);
   expect(source).not.toMatch(/<(button|table|input|select)\b/);
 });

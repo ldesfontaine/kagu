@@ -933,6 +933,10 @@ upgrade = "sudo {command} upgrade"
 join = "curl -fsSL https://versions.exemple.fr/install.sh | sudo sh -s -- join --server https://cloud.exemple.fr --rights observe"
 token = "jeton-d-exemple"
 
+[visual.address]
+title = "Verdict d'une adresse"
+text = "Les trois contrôles d'une adresse tels que le serveur les a relevés : bon, à faire (avec la phrase de ce qu'il reste à faire), mauvais."
+
 [visual.modal]
 title = "Fenêtre modale"
 open = "Ouvrir une fenêtre"
