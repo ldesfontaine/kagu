@@ -36,10 +36,10 @@ func refusalKey(t *testing.T, err error) string {
 
 func TestR_D5_6_ABaseDomainIsOptional(t *testing.T) {
 	for raw, want := range map[string]string{
-		"apps.exemple.fr":  "apps.exemple.fr",
-		"exemple.fr":       "exemple.fr", // un domaine nu sert de base : *.exemple.fr
-		"apps-eu.kazao.nc": "apps-eu.kazao.nc",
-		"":                 "", // vide : la machine n'en a plus
+		"apps.exemple.fr":     "apps.exemple.fr",
+		"exemple.fr":          "exemple.fr", // un domaine nu sert de base : *.exemple.fr
+		"apps-eu.example.org": "apps-eu.example.org",
+		"":                    "", // vide : la machine n'en a plus
 	} {
 		got, err := ParseBaseDomain(raw)
 		if err != nil || got != want {
@@ -138,7 +138,7 @@ func TestR_D5_6_AGenericDNSProviderIsRefusedAsABaseDomain(t *testing.T) {
 	}
 	// Ni faux positif : un nom qui contient ou finit par le texte sans être
 	// sous le fournisseur reste un domaine de base ordinaire.
-	for _, raw := range []string{"mysslip.io", "sslip.io.exemple.fr", "nip.io.kazao.nc", "snip.io", "apps.nip-io.fr"} {
+	for _, raw := range []string{"mysslip.io", "sslip.io.exemple.fr", "nip.io.example.org", "snip.io", "apps.nip-io.example.org"} {
 		if got, err := ParseBaseDomain(raw); err != nil {
 			t.Errorf("%q refusé à tort : %v (%q)", raw, err, got)
 		}
