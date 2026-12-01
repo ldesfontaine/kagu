@@ -4512,6 +4512,7 @@ docker_key_refused = "the Docker repository key does not have the expected finge
 download_failed = "download failed: %s"
 docker_unreachable = "Docker repository unreachable: %s"
 docker_unreachable_todo = "Run setup again when this address answers, or run it with --no-docker."
+docker_install_failed = "apt-get did not install Docker: address unreachable, or package missing (%s)"
 docker_log_limit_written = "log limit written to daemon.json; it applies at the next Docker restart"
 docker_log_limit_missing = "%s exists without a log limit: add %s to it, then restart Docker"
 restic_no_build = "restic has no official build for %s"
