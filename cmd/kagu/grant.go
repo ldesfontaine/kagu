@@ -54,13 +54,12 @@ type policyCommand struct {
 	setupStateFile string
 }
 
-// laidBySetup dit si setup a posé cette machine : son setup.json existe.
+// laidBySetup dit si setup a posé cette machine, pour dire quoi faire quand
+// Docker manque ; une erreur de lecture de setup.json n'est ni setup ni join :
+// le renvoi reste générique, sans nommer setup.
 func laidBySetup(setupStateFile string) bool {
-	if setupStateFile == "" {
-		return false
-	}
-	_, err := os.Stat(setupStateFile)
-	return err == nil
+	installed, err := setupInstalled(setupStateFile)
+	return err == nil && installed
 }
 
 func runAgentPolicy(verb string, args []string, command policyCommand) error {
@@ -277,7 +276,7 @@ func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChan
 	if len(change.Prerequisites) > 0 {
 		fmt.Fprintln(out, text.Get("agent.prerequisites"))
 		for _, step := range change.Prerequisites {
-			fmt.Fprintln(out, "  "+prerequisiteLine(text, step, bySetup))
+			fmt.Fprintln(out, "  "+prerequisiteLine(text, step, bySetup, change.After.Rights))
 		}
 	}
 	if change.RootOnServer {
@@ -289,11 +288,25 @@ func printPolicyChange(out io.Writer, text lang.Catalog, change agent.PolicyChan
 // dit quoi faire : sur une machine de setup, la commande qui repose la
 // question de Docker ; sur une machine de join, qui ne pose pas Docker,
 // d'installer Docker puis de relancer la même commande.
-func prerequisiteLine(text lang.Catalog, step agent.Prerequisite, bySetup bool) string {
+func prerequisiteLine(text lang.Catalog, step agent.Prerequisite, bySetup bool, after []agentpolicy.Capability) string {
 	if step.Kind == agent.PrerequisiteDockerMissing && bySetup {
-		return text.Format("agent.prerequisite_docker_missing_setup", brand.Command)
+		// Un droit docker seul ne demande pas de jeu : pas de renvoi vers setup.
+		if set, asked := widestSetCovered(after); asked {
+			return text.Format("agent.prerequisite_docker_missing_setup", brand.Command, set)
+		}
 	}
 	return prerequisiteText(text, step)
+}
+
+// widestSetCovered rend le plus large des jeux « Gérer » et « Gérer en
+// root » que ces droits portent ; faux si aucun des deux.
+func widestSetCovered(rights []agentpolicy.Capability) (agentpolicy.Set, bool) {
+	for _, set := range []agentpolicy.Set{agentpolicy.SetRoot, agentpolicy.SetManage} {
+		if agentpolicy.CoversSet(rights, set) {
+			return set, true
+		}
+	}
+	return "", false
 }
 
 // prerequisiteText dit un pas de la pose des prérequis.
@@ -450,13 +463,13 @@ func printPolicyDone(command policyCommand, text lang.Catalog, change agent.Poli
 		fmt.Fprintln(out, text.Get("agent.policy_unchanged"))
 		for _, step := range change.Prerequisites {
 			if step.Kind == agent.PrerequisiteDockerMissing {
-				fmt.Fprintln(out, "  "+prerequisiteLine(text, step, laidBySetup(command.setupStateFile)))
+				fmt.Fprintln(out, "  "+prerequisiteLine(text, step, laidBySetup(command.setupStateFile), change.After.Rights))
 			}
 		}
 		return
 	}
 	for _, step := range change.Laid {
-		fmt.Fprintln(out, "  ✓ "+prerequisiteLine(text, step, laidBySetup(command.setupStateFile)))
+		fmt.Fprintln(out, "  ✓ "+prerequisiteLine(text, step, laidBySetup(command.setupStateFile), change.After.Rights))
 	}
 	if change.AuditError != nil {
 		fmt.Fprintln(os.Stderr, text.Format("agent.trust_audit_failed", change.AuditError.Error()))

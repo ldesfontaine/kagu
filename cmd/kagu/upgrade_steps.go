@@ -91,7 +91,7 @@ func (r *upgradeRun) findVersion(ctx context.Context) (step.State, string, error
 // config.toml qu'elle cite.
 func (r *upgradeRun) findInstallation() error {
 	binary, configPath := r.paths.binary, r.paths.configFile
-	if _, err := os.Stat(r.paths.setupStateFile); errors.Is(err, fs.ErrNotExist) {
+	if installed, err := setupInstalled(r.paths.setupStateFile); err == nil && !installed {
 		var found bool
 		binary, configPath, found = readServerExecStart(filepath.Join(r.paths.unitDir, brand.ServerUnit))
 		if !found {
@@ -584,7 +584,7 @@ func (r *upgradeRun) awaitVersion(ctx context.Context, wanted string) error {
 // le nouveau, et réécrit celles qui diffèrent. Les drop-ins ne sont jamais
 // touchés ; une installation faite à la main garde ses unités.
 func (r *upgradeRun) updateUnits(context.Context) (step.State, string, error) {
-	if _, err := os.Stat(r.paths.setupStateFile); errors.Is(err, fs.ErrNotExist) {
+	if installed, err := setupInstalled(r.paths.setupStateFile); err == nil && !installed {
 		return step.StateSkipped, r.text.Get("upgrade.units_manual"), nil
 	}
 	units := []struct {

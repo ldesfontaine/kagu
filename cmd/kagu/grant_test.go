@@ -537,11 +537,14 @@ func TestR_A3_16_GrantRefusesAnIdentityRootAndSaysWhy(t *testing.T) {
 func TestE04_17_GrantWithoutDockerSaysWhatToDoByHowTheMachineWasLaid(t *testing.T) {
 	for name, c := range map[string]struct {
 		bySetup bool
+		args    []string
 		want    string
 		notWant string
 	}{
-		"laid by setup": {true, "setup --rights manage", "relancez la même commande"},
-		"laid by join":  {false, "installez Docker, puis relancez la même commande", "setup"},
+		"laid by setup":                       {true, []string{"--set", "manage"}, "setup --rights manage", "relancez la même commande"},
+		"laid by setup, root set":             {true, []string{"--set", "root"}, "setup --rights root", "relancez la même commande"},
+		"laid by setup, a docker right alone": {true, []string{agentpolicy.CapabilityDockerDeploy}, "installez Docker, puis relancez la même commande", "setup"},
+		"laid by join":                        {false, []string{"--set", "manage"}, "installez Docker, puis relancez la même commande", "setup"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir, place := policyState(t)
@@ -554,12 +557,42 @@ func TestE04_17_GrantWithoutDockerSaysWhatToDoByHowTheMachineWasLaid(t *testing.
 			var out bytes.Buffer
 			placer := func(*os.Root) (agent.PolicyPlace, error) { return place, nil }
 			command := policyCommand{out: &out, openTerminal: noTerminal, euid: 0, place: placer, system: &quietSystem{noDocker: true}, setupStateFile: setupFile}
-			if err := runAgentPolicy(policyGrant, []string{"-state", stateDir, "-yes", "--set", "manage"}, command); err != nil {
+			if err := runAgentPolicy(policyGrant, append([]string{"-state", stateDir, "-yes"}, c.args...), command); err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
 			}
 			line := lineOf(t, out.String(), "pas de groupe docker")
 			if !strings.Contains(line, c.want) || strings.Contains(line, c.notWant) {
 				t.Fatalf("the line: %q", line)
+			}
+		})
+	}
+}
+
+// E04-17 : setup.json absent, présent ou illisible ; l'illisible n'est ni
+// setup ni join, il est rendu en erreur, et le renvoi de grant reste générique.
+func TestE04_17_SetupInstalledTellsAbsentPresentAndUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "setup.json")
+	if err := os.WriteFile(present, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := filepath.Join(present, "below") // un fichier n'a pas de dessous : ENOTDIR.
+	for name, c := range map[string]struct {
+		path      string
+		installed bool
+		fails     bool
+	}{
+		"absent":     {filepath.Join(dir, "absent.json"), false, false},
+		"present":    {present, true, false},
+		"unreadable": {unreadable, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			installed, err := setupInstalled(c.path)
+			if installed != c.installed || (err != nil) != c.fails {
+				t.Fatalf("got %v, %v", installed, err)
+			}
+			if laidBySetup(c.path) != c.installed {
+				t.Fatalf("laidBySetup(%s) disagrees", name)
 			}
 		})
 	}
