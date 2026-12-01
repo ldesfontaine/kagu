@@ -101,8 +101,9 @@ test("« À traiter » : les groupes du serveur, leur compte et leurs lignes, da
   // Le jeu est celui annoncé : vps-neuve n'a jamais répondu, relais-sud répond.
   expect(byName("vps-neuve")?.last_seen_at ?? null).toBeNull();
   expect(byName("relais-sud")?.online).toBe(true);
-  // Un groupe par genre, dans l'ordre des genres, chaque ligne sous le sien.
-  expect(groups.map((group) => group.kind)).toEqual(["request_pending", "machine_offline", "alert_open"]);
+  // Un groupe par genre, dans l'ordre des genres, chaque ligne sous le sien ;
+  // address_unmigrated : les services du jeu dont la public_url n'a pas d'adresse.
+  expect(groups.map((group) => group.kind)).toEqual(["request_pending", "machine_offline", "alert_open", "address_unmigrated"]);
   for (const group of groups) {
     expect(group.lines.every((line) => line.kind === group.kind)).toBe(true);
   }
