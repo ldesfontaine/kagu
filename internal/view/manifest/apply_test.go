@@ -243,42 +243,44 @@ func TestApply_UnitsMatchedByNameKeepIDsPolicyAndContainers(t *testing.T) {
 	}
 }
 
-// Sans « data_path » dans le fichier, un apply vide le dossier de données :
-// l'export l'écrit donc, et un apply le change comme tout autre champ.
-func TestApply_KeepsAndChangesDataPath(t *testing.T) {
+// Sans « data_mounts » dans le fichier, un apply vide les dossiers de
+// données : l'export les écrit donc, et un apply les change comme tout autre
+// champ.
+func TestApply_KeepsAndChangesDataMounts(t *testing.T) {
 	b, data := seeded(t)
-	data = replaceOnce(t, data, `version: "2.4.1"`, "version: \"2.4.1\"\n                data_path: /var/www/html")
+	const mounts = "                data_mounts:\n                  - name: data\n                    path: /var/www/html\n"
+	data = replaceOnce(t, data, `version: "2.4.1"`+"\n", `version: "2.4.1"`+"\n"+mounts)
 	applied, _ := b.apply(t, data, false)
 	if applied.State != manifest.ApplyApplied {
 		t.Fatalf("apply: %+v", applied)
 	}
-	unitPath := func(name string) string {
+	unitMounts := func(name string) string {
 		for _, unit := range b.serviceByID(t, "svc_00000000000000b1").Units {
 			if unit.Name == name {
-				return directory.FirstDataPath(unit.DataMounts)
+				return directory.DataMountsSummary(unit.DataMounts)
 			}
 		}
 		return "?"
 	}
-	if got := unitPath("app"); got != "/var/www/html" || unitPath("db") != "" {
-		t.Fatalf("data_path after apply: app %q, db %q", got, unitPath("db"))
+	if got := unitMounts("app"); got != "data:/var/www/html" || unitMounts("db") != "" {
+		t.Fatalf("data_mounts after apply: app %q, db %q", got, unitMounts("db"))
 	}
-	// L'export le redit, et le relire ne change rien.
+	// L'export les redit, sans le dir, et le relire ne change rien.
 	exported := string(b.export(t))
-	if !strings.Contains(exported, "data_path: /var/www/html") {
-		t.Fatalf("export lacks data_path:\n%s", exported)
+	if !strings.Contains(exported, mounts) || strings.Contains(exported, "dir:") {
+		t.Fatalf("export lacks data_mounts, or writes a dir:\n%s", exported)
 	}
 	if plan := b.plan(t, exported, false); len(plan.Changes) > 0 {
 		t.Fatalf("the export does not read back as a no-op: %v", changeLabels(plan))
 	}
-	changed := replaceOnce(t, exported, "data_path: /var/www/html", "data_path: /data")
+	changed := replaceOnce(t, exported, "path: /var/www/html", "path: /data")
 	if plan := b.plan(t, changed, false); len(plan.Changes) != 1 {
-		t.Fatalf("a changed data_path is one change: %v", changeLabels(plan))
+		t.Fatalf("a changed data_mounts path is one change: %v", changeLabels(plan))
 	}
-	removed := replaceOnce(t, exported, "                data_path: /var/www/html\n", "")
+	removed := replaceOnce(t, exported, mounts, "")
 	b.apply(t, removed, false)
-	if got := unitPath("app"); got != "" {
-		t.Fatalf("a file without data_path clears it, got %q", got)
+	if got := unitMounts("app"); got != "" {
+		t.Fatalf("a file without data_mounts clears them, got %q", got)
 	}
 }
 

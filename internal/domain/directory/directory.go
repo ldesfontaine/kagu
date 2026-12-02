@@ -283,28 +283,9 @@ type DataMount struct {
 	Dir  string `json:"dir"`
 }
 
-// DataPathMount : le nom du dossier que donne un chemin seul, data_path de
-// l'API et du fichier d'apply ; la migration 072 nomme ainsi le dossier
-// qu'elle recopie.
+// DataPathMount : le nom du dossier que la migration 072 donne au
+// data_path qu'elle recopie.
 const DataPathMount = "data"
-
-// DataMountsOfPath rend le dossier d'un chemin seul ; aucun pour un chemin
-// vide.
-func DataMountsOfPath(target string) []DataMount {
-	if target == "" {
-		return nil
-	}
-	return []DataMount{{Name: DataPathMount, Path: target}}
-}
-
-// FirstDataPath rend le chemin du premier dossier, ce que data_path montre ;
-// vide s'il n'y en a aucun.
-func FirstDataPath(mounts []DataMount) string {
-	if len(mounts) == 0 {
-		return ""
-	}
-	return mounts[0].Path
-}
 
 // Project regroupe des services par ses environnements ; il naît avec son
 // principal (R-C1-1). Sa publication, si elle existe, est sa page publique.

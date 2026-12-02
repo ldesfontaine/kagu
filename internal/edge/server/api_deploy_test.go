@@ -48,7 +48,7 @@ func deploySetupSession(t *testing.T, server *testServer, rights string) (servic
 		t.Fatal(err)
 	}
 	request := nextcloudRequest(remoteID)
-	request.Units[0].DataPath = "/var/www/html"
+	request.Units[0].DataMounts = []dataMountRequest{{Name: "data", Path: "/var/www/html"}}
 	request.EnvironmentID = project.Environments[0].ID
 	created := callAPI(server.Server, http.MethodPost, "/api/directory/services", request)
 	if created.Code != http.StatusCreated {
@@ -56,8 +56,8 @@ func deploySetupSession(t *testing.T, server *testServer, rights string) (servic
 	}
 	var service declaredServiceJSON
 	decodeAPI(t, created, &service)
-	if service.Units[0].DataPath != "/var/www/html" {
-		t.Fatalf("data_path %+v", service.Units)
+	if len(service.Units[0].DataMounts) != 1 || service.Units[0].DataMounts[0].Path != "/var/www/html" {
+		t.Fatalf("data_mounts %+v", service.Units)
 	}
 	return service.ID, session
 }

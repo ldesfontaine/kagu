@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DeclaredService } from "../api/directory";
-import { serviceFormOf, serviceRequestOf } from "./directory";
+import { firstDataPath, serviceFormOf, serviceRequestOf, withFirstDataPath } from "./directory";
 
 // T06-36 (ARB-48) : env, expose, depends_on et health sont lus et écrits par
 // l'API. Le formulaire ne les édite pas encore (T06-29 pour les variables),
@@ -24,7 +24,7 @@ function blog(): DeclaredService {
   const unit = (name: string, extra: Keys): DeclaredService["units"][number] =>
     ({
       id: `unit_${name}`, name, kind: "container", image: name, version: "1", digest: "", container_name: "", systemd_unit: "",
-      data_path: "", ports: [], update_policy: "watch", observed: null, ...extra,
+      data_mounts: [], ports: [], update_policy: "watch", observed: null, ...extra,
     }) as unknown as DeclaredService["units"][number];
   return {
     id: "svc_1", machine_id: "m1", machine_name: "vps", name: "blog", title: "Blog", nature: "application", category: "",
@@ -54,5 +54,42 @@ describe("the four compose keys through the form", () => {
       expect(unit.depends_on ?? []).toEqual([]);
       expect(unit.health ?? null).toBeNull();
     }
+  });
+});
+
+describe("the folders and the command through the form", () => {
+  const twoFolders = () => {
+    const service = blog();
+    const app = service.units[0] as unknown as Keys;
+    app.data_mounts = [
+      { name: "data", path: "/var/www/html", dir: "app-data" },
+      { name: "uploads", path: "/srv/uploads", dir: "app-uploads" },
+    ];
+    Object.assign(app, { command: ["node", "server.js"], entrypoint: ["/sbin/tini", "--"], memory_limit_mb: 512 });
+    return service;
+  };
+
+  it("sends back every folder without its dir, and the command", () => {
+    const request = serviceRequestOf(serviceFormOf(twoFolders()));
+    const app = request.units[0] as unknown as Keys;
+    expect(app.data_mounts).toEqual([
+      { name: "data", path: "/var/www/html" },
+      { name: "uploads", path: "/srv/uploads" },
+    ]);
+    expect(app.command).toEqual(["node", "server.js"]);
+    expect(app.entrypoint).toEqual(["/sbin/tini", "--"]);
+    expect(app.memory_limit_mb).toBe(512);
+  });
+
+  it("changes the first folder only, and keeps the others", () => {
+    const mounts = serviceFormOf(twoFolders()).units[0]!.dataMounts;
+    expect(withFirstDataPath(mounts, "/data")).toEqual([
+      { name: "data", path: "/data" },
+      { name: "uploads", path: "/srv/uploads" },
+    ]);
+    expect(withFirstDataPath(mounts, "")).toEqual([{ name: "uploads", path: "/srv/uploads" }]);
+    expect(withFirstDataPath([], "/data")).toEqual([{ name: "data", path: "/data" }]);
+    expect(firstDataPath(mounts)).toBe("/var/www/html");
+    expect(firstDataPath([])).toBe("");
   });
 });

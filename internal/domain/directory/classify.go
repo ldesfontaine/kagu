@@ -117,7 +117,7 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"container_name", before.ContainerName, after.ContainerName)
 	c.redefine(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	c.redefine(prefix+"ports", strings.Join(before.Ports, ", "), strings.Join(after.Ports, ", "))
-	c.redefine(prefix+"data_mounts", dataMountsSummary(before.DataMounts), dataMountsSummary(after.DataMounts))
+	c.redefine(prefix+"data_mounts", DataMountsSummary(before.DataMounts), DataMountsSummary(after.DataMounts))
 	c.redefine(prefix+"command", strings.Join(before.Command, " "), strings.Join(after.Command, " "))
 	c.redefine(prefix+"entrypoint", strings.Join(before.Entrypoint, " "), strings.Join(after.Entrypoint, " "))
 	c.redefine(prefix+"memory_limit_mb", memorySummary(before.MemoryLimitMB), memorySummary(after.MemoryLimitMB))
@@ -149,9 +149,10 @@ func envSummary(env map[string]string) string {
 	return strings.Join(pairs, ", ")
 }
 
-// dataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que
-// l'annuaire pose, n'est pas ce que la déclaration demande.
-func dataMountsSummary(mounts []DataMount) string {
+// DataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que
+// l'annuaire pose, n'est pas ce que la déclaration demande. Le plan
+// d'apply le dit de même.
+func DataMountsSummary(mounts []DataMount) string {
 	pairs := make([]string, 0, len(mounts))
 	for _, mount := range mounts {
 		pairs = append(pairs, mount.Name+":"+mount.Path)

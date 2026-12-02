@@ -33,9 +33,19 @@ interface UnitHealth {
   start_period: number;
 }
 
+// Un dossier de données : le chemin dans le conteneur, monté depuis data/<dir>.
+export interface DataMount {
+  name: string;
+  path: string;
+}
+
 // Le vocabulaire Compose d'une unité gérée : le serveur le juge et le rend, le
 // formulaire ne l'édite pas encore et le renvoie tel quel.
 export interface UnitComposeFields {
+  command: string[];
+  entrypoint: string[];
+  // 0 : aucune limite.
+  memory_limit_mb: number;
   env: Record<string, string>;
   expose: string[];
   depends_on: string[];
@@ -54,8 +64,9 @@ export interface ServiceUnit extends UnitComposeFields {
   container_name: string;
   systemd_unit: string;
   ports: string[];
-  // Le dossier du conteneur monté depuis data/<unité> au déploiement ; vide : aucun.
-  data_path: string;
+  // Les dossiers du conteneur montés depuis data/ au déploiement ; le dir est
+  // celui que le serveur a figé, jamais renvoyé par le formulaire.
+  data_mounts: (DataMount & { dir: string })[];
   // « watch » pour un binaire : la politique ne vaut que pour un conteneur.
   update_policy: UpdatePolicy;
   // Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour un conteneur.
@@ -328,7 +339,7 @@ export interface ContainerDirectory {
 // Le corps de la création comme de l'édition d'un service ; lib/directory
 // le construit depuis le formulaire. Une unité y est celle que le serveur
 // rend, sans son genre, que le corps ne porte pas.
-type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed">;
+type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed" | "data_mounts"> & { data_mounts: DataMount[] };
 
 export interface ServiceRequest {
   machine_id: string;

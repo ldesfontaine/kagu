@@ -44,7 +44,7 @@ func TestR_D1_3_ADependsOnCycleIsRefusedAtTheServerRender(t *testing.T) {
 				Name: unit.Name, Kind: directory.UnitContainer, Image: "nginx", Version: "1.27", DependsOn: unit.DependsOn,
 			})
 		}
-		compose, _, err := deploy.Render(service)
+		compose, _, err := deploy.Render(service, "")
 		if !c.Cycle {
 			if err != nil {
 				t.Errorf("%s: %v, want a rendered file", c.Name, err)

@@ -21,6 +21,7 @@ import {
   categories,
   emptyServiceForm,
   emptyUnitForm,
+  firstDataPath,
   hasAdvancedUnitValues,
   natures,
   origins,
@@ -29,6 +30,7 @@ import {
   toggled,
   unitSummary,
   updatePolicies,
+  withFirstDataPath,
   type ServiceFormValues,
   type UnitFormValues,
 } from "../../lib/directory";
@@ -454,8 +456,8 @@ function UnitEditor({
                 id={`${prefix}-data`}
                 mono
                 type="text"
-                value={unit.dataPath}
-                onChange={(event) => change("dataPath", event.target.value)}
+                value={firstDataPath(unit.dataMounts)}
+                onChange={(event) => change("dataMounts", withFirstDataPath(unit.dataMounts, event.target.value))}
                 placeholder={t("directory.data_path_placeholder")}
                 maxLength={255}
                 autoComplete="off"

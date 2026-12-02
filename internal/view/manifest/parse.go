@@ -446,7 +446,7 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 	var units []Unit
 	known := []string{
-		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_path",
+		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_mounts",
 		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "updates",
 	}
 	for _, entry := range r.entries(node, "units") {
@@ -467,8 +467,8 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.SystemdUnit = r.text(value, key)
 			case "ports":
 				unit.Ports = r.texts(value, key)
-			case "data_path":
-				unit.DataPath = r.text(value, key)
+			case "data_mounts":
+				unit.DataMounts = r.readDataMounts(value)
 			case "env":
 				unit.Env = r.environment(value, key)
 			case "expose":
@@ -515,6 +515,25 @@ func (r *fileReader) environment(node *yaml.Node, name string) map[string]string
 		variables[keyNode.Value] = r.text(value, keyNode.Value)
 	}
 	return variables
+}
+
+// readDataMounts lit « data_mounts » : une liste de blocs nom et chemin. Le
+// fichier ne dit pas le Dir : « dir » y est une clé inconnue.
+func (r *fileReader) readDataMounts(node *yaml.Node) []directory.DataMount {
+	var mounts []directory.DataMount
+	for _, entry := range r.entries(node, "data_mounts") {
+		var mount directory.DataMount
+		r.fields(entry, "data_mounts", []string{"name", "path"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "name":
+				mount.Name = r.text(value, key)
+			case "path":
+				mount.Path = r.text(value, key)
+			}
+		})
+		mounts = append(mounts, mount)
+	}
+	return mounts
 }
 
 // readHealth lit « health » : le test, puis les durées en secondes entières.

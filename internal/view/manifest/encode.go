@@ -11,6 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -229,7 +230,9 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 		if len(item.Ports) > 0 {
 			entry.add("ports", shortList(item.Ports, quoted))
 		}
-		entry.addText("data_path", item.DataPath)
+		if len(item.DataMounts) > 0 {
+			entry.add("data_mounts", sequence(dataMountNodes(item.DataMounts)))
+		}
 		if len(item.Env) > 0 {
 			entry.add("env", environmentNode(item.Env))
 		}
@@ -252,6 +255,17 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 			entry.add("memory_limit_mb", number(item.MemoryLimitMB))
 		}
 		entry.addText("updates", string(item.Updates))
+		nodes = append(nodes, entry.Node)
+	}
+	return nodes
+}
+
+func dataMountNodes(mounts []directory.DataMount) []*yaml.Node {
+	nodes := make([]*yaml.Node, 0, len(mounts))
+	for _, mount := range mounts {
+		entry := block()
+		entry.add("name", text(mount.Name))
+		entry.add("path", text(mount.Path))
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes

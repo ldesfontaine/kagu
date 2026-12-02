@@ -19,7 +19,7 @@ import (
 
 // definitionText écrit la déclaration entière, les quatre champs compris :
 // bodyOf passe par unitRequest, qui peut ne pas les porter.
-func definitionText(t *testing.T, definition directory.ServiceDefinition) string {
+func definitionText(t *testing.T, definition any) string {
 	t.Helper()
 	encoded, err := json.Marshal(definition)
 	if err != nil {
@@ -94,6 +94,10 @@ func TestR_D1_15_ATokenThatAddsAFieldGetsARequest(t *testing.T) {
 		{"env", 0, map[string]any{"env": map[string]any{"url": "https://blog.example.org"}}, "units[app].env"},
 		{"expose", 0, map[string]any{"expose": []string{"9000"}}, "units[app].expose"},
 		{"depends_on", 0, map[string]any{"depends_on": []string{"db"}}, "units[app].depends_on"},
+		{"data_mounts", 0, map[string]any{"data_mounts": []map[string]string{{"name": "data", "path": "/var/www/html"}}}, "units[app].data_mounts"},
+		{"command", 0, map[string]any{"command": []string{"node", "server.js"}}, "units[app].command"},
+		{"entrypoint", 0, map[string]any{"entrypoint": []string{"/sbin/tini", "--"}}, "units[app].entrypoint"},
+		{"memory_limit_mb", 0, map[string]any{"memory_limit_mb": 512}, "units[app].memory_limit_mb"},
 	}
 	for _, c := range cases {
 		reply := requireRequest(t, c.name, b.update(b.bearer, b.blog, withUnitKeys(t, base, c.unit, c.keys)))
@@ -274,5 +278,61 @@ func TestR_D1_3_AnInvalidFieldIsRefusedBeforeItBecomesARequest(t *testing.T) {
 	}
 	if pending := b.pendingRequests(t); len(pending) != 0 {
 		t.Fatalf("requests filed: %+v", pending)
+	}
+}
+
+// R-D1-4 (ARB-52) : une unité à deux dossiers, éditée par l'API, garde ses
+// deux dossiers, leurs dir, et la commande, l'entrypoint et la limite de
+// mémoire : une édition n'efface aucun champ de l'unité. Le dir d'une requête
+// n'est jamais pris : l'annuaire l'a figé.
+func TestR_D1_4_AnEditByTheAPIKeepsEveryFolder(t *testing.T) {
+	b := newDeclareBench(t)
+	body := withUnitKeys(t, b.blogDeclare, 0, map[string]any{
+		"data_mounts":     []map[string]string{{"name": "data", "path": "/var/www/html"}, {"name": "uploads", "path": "/srv/uploads"}},
+		"command":         []string{"node", "server.js"},
+		"entrypoint":      []string{"/sbin/tini", "--"},
+		"memory_limit_mb": 512,
+	})
+	if got := b.operatorUpdate(t, body); got.Code != http.StatusOK {
+		t.Fatalf("operator: %d %s", got.Code, got.Body.String())
+	}
+	declared := b.declaration(t, b.blog)
+	app := declared.Units[0]
+	if directory.DataMountsSummary(app.DataMounts) != "data:/var/www/html, uploads:/srv/uploads" || app.DataMounts[0].Dir == "" || app.DataMounts[1].Dir == "" ||
+		!slices.Equal(app.Command, []string{"node", "server.js"}) || !slices.Equal(app.Entrypoint, []string{"/sbin/tini", "--"}) || app.MemoryLimitMB != 512 {
+		t.Fatalf("the directory does not hold the folders and the command: %+v", app)
+	}
+
+	// La fiche rend les deux dossiers avec leur dir, et la commande.
+	var detail struct {
+		Units []unitJSON `json:"units"`
+	}
+	decodeAPI(t, callAPI(b.Server, http.MethodGet, "/api/directory/services/"+b.blog, nil), &detail)
+	if got := detail.Units[0]; len(got.DataMounts) != 2 || got.DataMounts[1].Dir != app.DataMounts[1].Dir || got.MemoryLimitMB != 512 || !slices.Equal(got.Command, app.Command) {
+		t.Fatalf("the sheet: %+v", got)
+	}
+
+	// Une édition qui ne touche pas à l'unité (le titre) : le corps de la
+	// fiche, renvoyé tel quel, ne change rien, dir compris.
+	retitled := declared
+	retitled.Title = "Blog of the house"
+	if got := b.operatorUpdate(t, bodyOf(t, retitled)); got.Code != http.StatusOK {
+		t.Fatalf("edit: %d %s", got.Code, got.Body.String())
+	}
+	if after := b.declaration(t, b.blog); definitionText(t, after.Units[0]) != definitionText(t, declared.Units[0]) {
+		t.Fatalf("an edit that did not touch the unit changed it:\n%+v\n%+v", after.Units[0], declared.Units[0])
+	}
+
+	// Un dir dans la requête n'est jamais pris.
+	hostile := withUnitKeys(t, declared, 0, map[string]any{"data_mounts": []map[string]string{
+		{"name": "data", "path": "/var/www/html", "dir": "elsewhere"}, {"name": "uploads", "path": "/srv/uploads", "dir": "../x"},
+	}})
+	if got := b.operatorUpdate(t, hostile); got.Code != http.StatusOK {
+		t.Fatalf("hostile dir: %d %s", got.Code, got.Body.String())
+	}
+	for index, mount := range b.declaration(t, b.blog).Units[0].DataMounts {
+		if mount.Dir != app.DataMounts[index].Dir {
+			t.Errorf("mount %s took the dir %q from a request, kept %q", mount.Name, mount.Dir, app.DataMounts[index].Dir)
+		}
 	}
 }

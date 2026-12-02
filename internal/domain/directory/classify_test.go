@@ -15,7 +15,7 @@ func declared() directory.ServiceDefinition {
 		MachineID: remoteID, Name: "blog", Title: "Blog", Nature: directory.NatureApplication,
 		Origin: directory.OriginCompose, ComposeProject: "blog", EnvironmentID: "env_1",
 		Units: []directory.UnitDefinition{{
-			ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataMounts: directory.DataMountsOfPath("/var/lib/ghost"),
+			ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataMounts: []directory.DataMount{{Name: "data", Path: "/var/lib/ghost"}},
 		}},
 	}
 }

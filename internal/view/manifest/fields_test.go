@@ -349,3 +349,58 @@ func TestR_C1_11_AHealthTestIsSignalledOnlyWhenTheFileAddsOrChangesIt(t *testing
 		t.Fatalf("the applied file signalled %+v %v", plan.Warnings, changeLabels(plan))
 	}
 }
+
+// R-D1-4 (ARB-52) : une unité à deux dossiers, avec commande, entrypoint et
+// limite de mémoire, sort de l'export sans le dir, se relit sans changement,
+// et un apply d'un autre champ garde les deux dossiers, leurs dir et la
+// commande : le fichier n'efface aucun champ de l'unité.
+func TestR_D1_4_TheFileKeepsEveryFolderAndTheCommand(t *testing.T) {
+	b := newBench(t)
+	b.seed(t, false)
+	definition := b.serviceByID(t, wikiID).Definition()
+	for index := range definition.Units {
+		if definition.Units[index].Name == "app" {
+			definition.Units[index].DataMounts = []directory.DataMount{{Name: "data", Path: "/var/www/html"}, {Name: "uploads", Path: "/srv/uploads"}}
+			definition.Units[index].Command = []string{"node", "server.js"}
+			definition.Units[index].Entrypoint = []string{"/sbin/tini", "--"}
+			definition.Units[index].MemoryLimitMB = 512
+		}
+	}
+	if _, err := b.directory.UpdateService(context.Background(), wikiID, definition); err != nil {
+		t.Fatal(err)
+	}
+	appOf := func() directory.Unit {
+		for _, unit := range b.serviceByID(t, wikiID).Units {
+			if unit.Name == "app" {
+				return unit
+			}
+		}
+		t.Fatal("no app")
+		return directory.Unit{}
+	}
+	kept := appOf()
+	if len(kept.DataMounts) != 2 || kept.DataMounts[1].Dir == "" {
+		t.Fatalf("the directory does not hold two folders: %+v", kept.DataMounts)
+	}
+
+	exported := string(b.export(t))
+	if strings.Contains(exported, "dir:") {
+		t.Fatalf("the export writes a dir:\n%s", exported)
+	}
+	if plan := b.plan(t, exported, false); len(plan.Problems) > 0 || len(plan.Changes) > 0 {
+		t.Fatalf("the export must read back as a no-op: %+v %v", plan.Problems, changeLabels(plan))
+	}
+	if _, _, err := b.tryApply(exported, false); !errors.Is(err, manifest.ErrNothingToApply) {
+		t.Fatalf("apply of the export: %v", err)
+	}
+
+	changed := replaceOnce(t, exported, `version: "2.4.1"`, `version: "2.4.2"`)
+	if applied, _ := b.apply(t, changed, false); applied.State != manifest.ApplyApplied {
+		t.Fatalf("apply: %+v", applied)
+	}
+	after := appOf()
+	if after.Version != "2.4.2" || !reflect.DeepEqual(after.DataMounts, kept.DataMounts) || !slices.Equal(after.Command, kept.Command) ||
+		!slices.Equal(after.Entrypoint, kept.Entrypoint) || after.MemoryLimitMB != 512 {
+		t.Fatalf("an apply of another field changed the unit:\nbefore %+v\nafter %+v", kept, after)
+	}
+}
