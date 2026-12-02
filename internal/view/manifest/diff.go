@@ -1,7 +1,6 @@
 package manifest
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -82,22 +81,13 @@ func (d *fieldDiff) list(field string, before, after []string) {
 
 func (d *fieldDiff) environment(field string, before, after map[string]string) {
 	if !maps.Equal(before, after) {
-		d.fields = append(d.fields, FieldChange{Field: field, Before: environmentText(before), After: environmentText(after)})
+		d.fields = append(d.fields, FieldChange{Field: field, Before: directory.EnvSummary(before), After: directory.EnvSummary(after)})
 	}
-}
-
-// environmentText : NOM=valeur, par nom.
-func environmentText(variables map[string]string) string {
-	pairs := make([]string, 0, len(variables))
-	for _, name := range slices.Sorted(maps.Keys(variables)) {
-		pairs = append(pairs, name+"="+variables[name])
-	}
-	return joinLabels(pairs)
 }
 
 func (d *fieldDiff) health(field string, before, after *agentwire.ComposeHealth) {
 	if !sameHealth(before, after) {
-		d.fields = append(d.fields, FieldChange{Field: field, Before: healthText(before), After: healthText(after)})
+		d.fields = append(d.fields, FieldChange{Field: field, Before: directory.HealthSummary(before), After: directory.HealthSummary(after)})
 	}
 }
 
@@ -107,15 +97,6 @@ func sameHealth(a, b *agentwire.ComposeHealth) bool {
 	}
 	return slices.Equal(a.Test, b.Test) && a.IntervalSeconds == b.IntervalSeconds && a.TimeoutSeconds == b.TimeoutSeconds &&
 		a.Retries == b.Retries && a.StartPeriodSeconds == b.StartPeriodSeconds
-}
-
-// healthText : le test, puis les quatre nombres ; vide sans contrôle.
-func healthText(health *agentwire.ComposeHealth) string {
-	if health == nil {
-		return ""
-	}
-	return fmt.Sprintf("%s (%d s, %d s, %d, %d s)", strings.Join(health.Test, " "),
-		health.IntervalSeconds, health.TimeoutSeconds, health.Retries, health.StartPeriodSeconds)
 }
 
 func (d *fieldDiff) number(field string, before, after int) {
