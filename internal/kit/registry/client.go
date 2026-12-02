@@ -48,7 +48,12 @@ const (
 )
 
 type Client struct {
-	http     *http.Client
+	// http joint le registre, et le realm d'un registre écrit dans le réseau
+	// local ou posé sur son hôte : le réseau local lui est ouvert.
+	http *http.Client
+	// public joint tout autre realm, sans le réseau local, jugé à la
+	// connexion après résolution (N-6).
+	public   *http.Client
 	keychain Keychain
 
 	mu     sync.Mutex
@@ -63,11 +68,15 @@ type bearerToken struct {
 // New fait un client qui sort par la garde egress et ne suit aucune
 // redirection : un registre v2 répond en direct ou pas du tout.
 func New(keychain Keychain) *Client {
-	client := egress.Client(RequestTimeout, egress.Options{AllowPrivate: true})
 	if keychain == nil {
 		keychain = Static{}
 	}
-	return &Client{http: client, keychain: keychain, tokens: make(map[string]bearerToken)}
+	return &Client{
+		http:     egress.Client(RequestTimeout, egress.Options{AllowPrivate: true}),
+		public:   egress.Client(RequestTimeout, egress.Options{}),
+		keychain: keychain,
+		tokens:   make(map[string]bearerToken),
+	}
 }
 
 // Tags liste les tags d'un dépôt, page après page, dans l'ordre où le
@@ -266,7 +275,10 @@ func (c *Client) fetchToken(ctx context.Context, registry string, challenge map[
 	if signed {
 		request.SetBasicAuth(credentials.Username, credentials.Password)
 	}
-	response, err := c.http.Do(request)
+	response, err := c.realmClient(registry, realm).Do(request)
+	if errors.Is(err, egress.ErrPrivateAddress) || errors.Is(err, egress.ErrForbiddenAddress) {
+		return bearerToken{}, ErrUnauthorized
+	}
 	if err != nil {
 		return bearerToken{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
@@ -330,6 +342,17 @@ func scheme(registry string) string {
 		return "http://"
 	}
 	return "https://"
+}
+
+// realmClient choisit le client du realm (N-6). Un realm sur l'hôte du
+// registre, ou celui d'un registre écrit dans le réseau local, sort comme le
+// registre ; tout autre realm sort sans le réseau local : un nom qui résout en
+// privé est refusé à la connexion, sans écart entre le contrôle et l'appel.
+func (c *Client) realmClient(registry string, realm *url.URL) *http.Client {
+	if strings.EqualFold(realm.Host, registry) || egress.PrivateHost(registry) {
+		return c.http
+	}
+	return c.public
 }
 
 // realmReachable dit si le realm annoncé peut être suivi (N-6) : jamais

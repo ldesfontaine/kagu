@@ -4748,7 +4748,13 @@ pas.
    écrit vers le lien-local (`egress.Forbidden`) n'est jamais suivi, vers le
    réseau local (`egress.PrivateHost`) seulement pour un registre qui y est
    lui-même écrit (`realmReachable`, N-6) : `unauthorized`, sans requête.
-   Un `realm` nommé passe par la garde de sortie à la composition. Sur Docker
+   Un `realm` nommé se juge à la connexion, après résolution : pour un
+   registre public, il sort par le client sans réseau local
+   (`egress.Options{}`, `realmClient`) ; un nom qui résout en privé est
+   refusé par la garde (`egress.ErrPrivateAddress`), rendu `unauthorized`,
+   sans connexion ni trousseau. Le client au réseau local ouvert ne sert
+   qu'au registre, au `realm` posé sur son hôte, et au `realm` d'un registre
+   écrit dans le réseau local. Sur Docker
    Hub, un `HEAD` ne compte pas dans le quota de pulls (100 par heure et
    par adresse, anonyme) ; la liste des tags non plus. La cadence et la
    pause tiennent ce quota loin.
@@ -4819,12 +4825,12 @@ pas.
 9. Un constat qu'aucun passage n'a rafraîchi depuis 30 jours est purgé,
    au départ puis une fois par jour.
 
-| Ce que l'agent demande | Où | Ce qu'il en garde |
-| --- | --- | --- |
-| `GET /v2/<dépôt>/tags/list?n=1000` | le registre | les tags, page après page par l'en-tête `Link` |
-| `HEAD /v2/<dépôt>/manifests/<tag>` | le registre | `Docker-Content-Digest` : l'empreinte que le tag pointe, celle que Docker note en tirant ; en `GET` avec l'empreinte calculée si l'en-tête manque |
-| `GET <realm>?service&scope` | le serveur de jetons annoncé | un jeton Bearer, gardé le temps d'un dépôt |
-| `GET /images/<nom>/json` | Docker, sur la socket | `RepoDigests` |
+| Ce que l'agent demande | Où | Client (`internal/kit/registry`) | Ce qu'il en garde |
+| --- | --- | --- | --- |
+| `GET /v2/<dépôt>/tags/list?n=1000` | le registre | réseau local ouvert (`http`) | les tags, page après page par l'en-tête `Link` |
+| `HEAD /v2/<dépôt>/manifests/<tag>` | le registre | réseau local ouvert (`http`) | `Docker-Content-Digest` : l'empreinte que le tag pointe, celle que Docker note en tirant ; en `GET` avec l'empreinte calculée si l'en-tête manque |
+| `GET <realm>?service&scope` | le serveur de jetons annoncé | réseau local ouvert si le `realm` est sur l'hôte du registre ou si le registre est écrit dans le réseau local ; sinon sans réseau local (`public`) | un jeton Bearer, gardé le temps d'un dépôt |
+| `GET /images/<nom>/json` | Docker, sur la socket | — | `RepoDigests` |
 
 ## Comment la fin de support se lit
 
