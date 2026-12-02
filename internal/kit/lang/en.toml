@@ -3439,6 +3439,14 @@ expired_now = "expired"
 confirm = "Confirm…"
 reject = "Reject"
 
+# The label of each field of a confirmable action's body, shown with its value.
+[verb_field]
+host = "Host"
+path = "Path"
+keep_history = "History kept"
+snapshot = "Snapshot"
+stamp = "Timestamp"
+
 # The Backups page: the encrypted database, sent every night to another machine.
 [explorer]
 up = "Parent folder"
