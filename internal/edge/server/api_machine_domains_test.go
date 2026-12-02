@@ -262,6 +262,48 @@ func TestR_D5_23_TheAuditKeepsTheOldValueSoTheVerbReversesItself(t *testing.T) {
 	}
 }
 
+// R-D5-16 : un jeton qui porte le verbe du domaine de base dépose une demande
+// (202), rien n'est écrit ; la confirmation rejoue la route PUT avec son corps
+// et l'audit garde l'ancienne valeur.
+func TestR_D5_16_ATokenAsksToSetTheBaseDomainAndAPersonConfirms(t *testing.T) {
+	server := twoMachines(t)
+	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.example.org"})
+	bearer, _ := server.issueWriteToken(t, "agent", "machine.base_domain.set")
+	before := server.latestAuditID(t)
+
+	got := callBearerBody(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), bearer, `{"base_domain":"autre.example.org"}`, onBehalfOfHeader, "alice-sub")
+	if got.Code != http.StatusAccepted {
+		t.Fatalf("demande : %d %s", got.Code, got.Body.String())
+	}
+	var reply verbRequestReplyJSON
+	decodeAPI(t, got, &reply)
+	if domainOf(t, server, remoteID, "base_domain") != "apps.example.org" {
+		t.Fatal("la demande a écrit avant la confirmation")
+	}
+	pending := server.pendingRequests(t)
+	if len(pending) != 1 || pending[0].Verb != "machine.base_domain.set" || !strings.Contains(string(pending[0].Body), "autre.example.org") {
+		t.Fatalf("demandes : %+v", pending)
+	}
+
+	confirm := callAPI(server.Server, http.MethodPost, "/api/verb-requests/"+reply.RequestID+"/actions/confirm", nil)
+	if confirm.Code != http.StatusOK && confirm.Code != http.StatusNoContent {
+		t.Fatalf("confirmation : %d %s", confirm.Code, confirm.Body.String())
+	}
+	if got := domainOf(t, server, remoteID, "base_domain"); got != "autre.example.org" {
+		t.Errorf("la fiche dit %q après la confirmation", got)
+	}
+	var written *audit.Event
+	for _, event := range server.auditSince(t, before) {
+		if event.Action == audit.MachineBaseDomain {
+			written = &event
+		}
+	}
+	if written == nil || written.Details["previous"] != "apps.example.org" || written.Details["base_domain"] != "autre.example.org" ||
+		written.Details["request_id"] != reply.RequestID {
+		t.Fatalf("audit : %+v", written)
+	}
+}
+
 // Un jeton ne pose rien sans porter le verbe : ni l'un ni l'autre ne s'ouvre
 // avec l'autre ; le niveau 1 est celui du registre (verb_test.go).
 func TestR_D5_23_ATokenWithoutTheVerbCannotSetADomain(t *testing.T) {
