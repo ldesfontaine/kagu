@@ -92,6 +92,8 @@ func TestPrivateHost_WithOrWithoutPort(t *testing.T) {
 		{"127.0.0.1:5000", true, true},
 		{"[::1]:5000", true, true},
 		{"::1", true, true},
+		{"[::1]", true, true},
+		{"[fd00::1]", true, false},
 		{"172.17.0.1:5000", true, false},
 		{"10.0.0.5", true, false},
 		{"192.0.2.14:443", false, false},
