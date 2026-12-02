@@ -132,6 +132,9 @@ const (
 	ServiceMove Action = "service.move"
 	// La prise en main (R-D1-1) : le dossier et le projet Compose se figent.
 	ServiceManage Action = "service.manage"
+	// Une adresse ajoutée à un service ou retirée (R-D5-16).
+	ServiceAddressAdd    Action = "service.address_add"
+	ServiceAddressRemove Action = "service.address_remove"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -295,7 +298,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceAddressAdd, ServiceAddressRemove,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

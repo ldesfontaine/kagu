@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
 import type { Translate } from "../i18n/context";
-import { declarationLine, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "./verbRequests";
+import { addServiceAddress, declarationLine, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "./verbRequests";
 
 // Un faux catalogue : la clé et ses arguments, pour lire ce qui est demandé.
 const t: Translate = (key, ...args) => [key, ...args].join(":");
@@ -56,4 +56,15 @@ test("a line of the diff says both sides, an empty one by its word", () => {
   expect(declarationLine(t, { field: "units[db]", before: "", after: "postgres:16" })).toBe(
     "verb_request.declaration_change:units[db]:verb_request.declaration_empty:postgres:16",
   );
+});
+
+test("an address added to a service says the host and the path, the path defaulting to /", () => {
+  const adding: VerbRequest = {
+    ...request,
+    verb: addServiceAddress,
+    object: { id: "svc_1", name: "wiki" },
+    body: { host: "x.autre-domaine.example.org", path: "/" },
+  };
+  expect(requestPhrase(t, adding)).toBe("verb_request.service_address_add:x.autre-domaine.example.org:/:wiki");
+  expect(requestPhrase(t, { ...adding, body: { host: "x.autre-domaine.example.org" } })).toBe("verb_request.service_address_add:x.autre-domaine.example.org:/:wiki");
 });

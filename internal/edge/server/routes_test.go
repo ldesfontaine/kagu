@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -90,6 +91,22 @@ type testServer struct {
 	db        *store.DB
 	// judge est le moteur de verdict du banc des adresses ; nil tant qu'aucune n'est posée.
 	judge *stubJudge
+}
+
+// publicResolver résout tout nom vers une adresse publique de
+// documentation : le banc ne sort pas sur le réseau, et un registre nommé n'y
+// est jamais local (R-D1-16). Une adresse écrite se juge sans lui. Seul
+// unresolvedRegistry ne résout pas.
+type publicResolver struct{}
+
+// unresolvedRegistry est le nom de registre que le DNS du banc ne connaît pas.
+const unresolvedRegistry = "registry.unresolved.example.org"
+
+func (publicResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	if host == unresolvedRegistry {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return []net.IPAddr{{IP: net.ParseIP("203.0.113.10")}}, nil
 }
 
 // Le serveur de test tourne sur le vrai composant machine et une vraie base
@@ -209,6 +226,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	probes.SetWatcher(bus)
 	declared := directory.New(db, logger)
 	declared.SetClock(func() time.Time { return testNow })
+	declared.SetResolver(publicResolver{})
 	declared.SetWatcher(bus)
 	updates := update.New(db, logger)
 	updates.SetClock(func() time.Time { return testNow })

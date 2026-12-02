@@ -1,4 +1,5 @@
 import type { Capability, Category, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UpdatePolicy } from "../api/directory";
+import type { ApiError } from "../api/client";
 import type { Translate } from "../i18n/context";
 
 // Les listes fermées du serveur, dans l'ordre des formulaires. Un test Go
@@ -159,7 +160,8 @@ export function projectNames(projects: Project[]): Map<string, string> {
 // Le corps de la création comme de l'édition : le serveur remplace la
 // définition entière et refuse ce qui n'a pas d'objet pour l'origine. Le
 // formulaire garde ce que l'opérateur a tapé en changeant d'origine ; la
-// requête, elle, ne porte que ce qui compte.
+// requête, elle, ne porte que ce qui compte. Elle ne porte pas l'accord du
+// registre local : withLocalRegistry l'ajoute, après la question.
 export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
   const isCompose = values.origin === "compose";
   const isContainer = values.origin === "container";
@@ -190,6 +192,19 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
     })),
     environment_id: values.environmentID,
   };
+}
+
+// Le corps déjà envoyé, renvoyé tel quel avec l'accord : la personne a
+// confirmé que l'image vient d'un registre sur sa machine ou son réseau
+// (R-D1-16). Le seul lieu qui pose la clé.
+export function withLocalRegistry(body: ServiceRequest): ServiceRequest {
+  return { ...body, local_registry: true };
+}
+
+// Le refus d'une image nouvelle venue d'un registre local : l'assistant pose
+// la question plutôt que de laisser le refus seul (R-D1-16).
+export function asksLocalRegistry(error: ApiError | null): boolean {
+  return error !== null && error.code === "directory.registry_local";
 }
 
 export function unitKeyOf(unit: ServiceUnit, origin: Origin): string {

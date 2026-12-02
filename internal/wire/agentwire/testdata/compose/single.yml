@@ -3,6 +3,16 @@ services:
   web:
     image: traefik/whoami:v1.10.3
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file:
       - path: .env
         required: false

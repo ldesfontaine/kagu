@@ -255,7 +255,7 @@ func TestApply_KeepsAndChangesDataPath(t *testing.T) {
 	unitPath := func(name string) string {
 		for _, unit := range b.serviceByID(t, "svc_00000000000000b1").Units {
 			if unit.Name == name {
-				return unit.DataPath
+				return directory.FirstDataPath(unit.DataMounts)
 			}
 		}
 		return "?"
@@ -855,4 +855,24 @@ func TestApply_APublicURLInTheFileIsReadAndNotApplied(t *testing.T) {
 	if exported := string(b.export(t)); !strings.Contains(exported, "public_url: "+kept+"\n") || strings.Contains(exported, "wiki.example.net") {
 		t.Errorf("l'export ne rend pas la valeur gardée :\n%s", exported)
 	}
+}
+
+// Un service d'avant T06-10 à unité pointée s'édite par fichier : l'unité
+// existante garde son nom, une unité nouvelle pointée reste refusée.
+func TestApply_AnExistingDottedUnitIsKeptByFile(t *testing.T) {
+	b := newBench(t)
+	b.wikiAppName = "app.web"
+	b.seed(t, false)
+	exported := string(b.export(t))
+	if !strings.Contains(exported, "name: app.web") {
+		t.Fatalf("setup: the export must carry the dotted unit:\n%s", exported)
+	}
+	changed := replaceOnce(t, exported, `"8080:3000/tcp"`, `"8081:3000/tcp"`)
+	plan := b.plan(t, changed, false)
+	if !plan.Applicable() || len(plan.Changes) != 1 {
+		t.Fatalf("an existing dotted unit must not be refused: %v %v", problemKeys(plan), changeLabels(plan))
+	}
+
+	fresh := replaceOnce(t, exported, "name: db", "name: db.new")
+	b.requireRefused(t, fresh, false, "directory.unit_name_invalid")
 }

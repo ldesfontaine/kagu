@@ -129,7 +129,7 @@ var (
 	dataPathText = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,254}$`)
 	serviceUnit  = regexp.MustCompile(`^[A-Za-z0-9:_.@-]{1,250}\.service$`)
 	printable    = regexp.MustCompile(`^[\x21-\x7e]+$`)
-	portText     = regexp.MustCompile(`^(?:([0-9]{1,5}):)?([0-9]{1,5})(?:/(?:tcp|udp))?$`)
+	portText     = regexp.MustCompile(`^(?:(?:127\.0\.0\.1:)?([0-9]{1,5}):)?([0-9]{1,5})(?:/(?:tcp|udp))?$`)
 )
 
 // UnitName : le nom d'une unité, qui sert aussi de dossier sous data/. Le
@@ -170,8 +170,13 @@ func SystemdUnit(name string) bool { return serviceUnit.MatchString(name) }
 // contrôle) ; la forme d'un secret ou d'un identifiant d'accès.
 func PrintableASCII(text string) bool { return printable.MatchString(text) }
 
+// LoopbackPort précède un port publié sur la boucle locale seule ; c'est la
+// seule adresse que Port admet (portText).
+const LoopbackPort = "127.0.0.1:"
+
 // Port : la forme courte d'un port Compose, « [hôte:]conteneur[/tcp|udp] »,
-// chaque nombre entre 1 et 65535.
+// chaque nombre entre 1 et 65535. Le port hôte peut se publier sur la
+// boucle locale seule, « 127.0.0.1:hôte:conteneur » ; aucune autre adresse.
 func Port(text string) bool {
 	match := portText.FindStringSubmatch(text)
 	if match == nil {

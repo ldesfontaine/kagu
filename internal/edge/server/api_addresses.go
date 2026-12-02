@@ -87,3 +87,40 @@ func (s *Server) checkServiceAddresses(w http.ResponseWriter, r *http.Request) {
 	}
 	s.writeAPI(w, http.StatusOK, addressesResponse{Addresses: httpx.ConvertAll(addresses, addressToJSON)})
 }
+
+type addressRequest struct {
+	Host string `json:"host"`
+	Path string `json:"path"`
+}
+
+// addressCreatedJSON : l'identifiant de l'adresse écrite, celui que son retrait
+// vise (service.address.remove).
+type addressCreatedJSON struct {
+	ID string `json:"id"`
+}
+
+// addServiceAddress ajoute une adresse à un service (service.address.add) : en
+// base seule, « checked » ; aucune route n'est écrite avant T07-07. Une
+// personne et un jeton passent par le même juge (directory.JudgeAddress) :
+// 409 address.host_reserved, 409 address.host_taken.
+func (s *Server) addServiceAddress(w http.ResponseWriter, r *http.Request) {
+	var request addressRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	created, err := s.directory.AddAddress(r.Context(), r.PathValue("id"), directory.AddressRequest{Host: request.Host, Path: request.Path})
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusCreated, addressCreatedJSON{ID: created.ID})
+}
+
+// removeServiceAddress retire une adresse du service (service.address.remove) ;
+// 404 si elle n'est pas la sienne.
+func (s *Server) removeServiceAddress(w http.ResponseWriter, r *http.Request) {
+	err := s.directory.RemoveAddress(r.Context(), r.PathValue("id"), r.PathValue("address"))
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -111,6 +111,28 @@ test("accepter une proposition déclare ce seul service Compose, à côté de se
   expect(findings.unknown()).toEqual([]);
 });
 
+// R-D1-16 : « Accepter » une proposition dont l'image vient d'un registre sur
+// la machine ou son réseau pose la question de l'assistant ; « Confirmer »
+// renvoie le même corps avec l'accord, le service est déclaré. Les données
+// fictives portent le projet Compose « essai » : app, image
+// 127.0.0.1:5000/essai/app:1.0, version épinglée par l'étiquette.
+test("accepter une proposition d'un registre local : la question, Confirmer, le service est déclaré", async ({ page, findings }) => {
+  await page.goto("/services");
+  const proposals = page.locator("main table:not(:has(tr.svc-project))").first();
+  const row = proposals.locator("tr", { hasText: "Projet Compose essai" });
+  await row.getByRole("button", { name: label("gap.accept"), exact: true }).click();
+
+  const question = page.getByRole("group", { name: label("directory.registry_local_question") });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: label("confirm.yes"), exact: true }).click();
+
+  await expect(question).toHaveCount(0);
+  const table = page.locator("main table:has(tr.svc-project)");
+  await expect(table.locator("tr.svc-project", { hasText: "essai" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(findings.unknown()).toEqual([]);
+});
+
 test("saisir à la main : l'étape Projet crée un projet sans quitter l'assistant", async ({ page, findings }) => {
   await page.goto("/services/annuaire/nouveau");
   const dialog = page.locator("dialog[open]");
@@ -135,6 +157,36 @@ test("saisir à la main : l'étape Projet crée un projet sans quitter l'assista
   await dialog.getByRole("button", { name: label("modal.cancel"), exact: true }).first().click();
   await dialog.locator(".modal-foot button").first().click();
   await expect(dialog).toHaveCount(0);
+  expect(findings.unknown()).toEqual([]);
+});
+
+// R-D1-16 : une image d'un registre sur la machine ou son réseau n'est pas
+// refusée sans recours ; l'assistant pose la question, « Confirmer » déclare.
+test("saisir à la main une image d'un registre local : la question, Confirmer, le service est déclaré", async ({ page, findings }) => {
+  await page.goto("/services/annuaire/nouveau");
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByRole("button", { name: label("directory.pick_manual"), exact: true }).click();
+  await dialog.locator("#service-name").fill("registre-local");
+  await dialog.locator("#service-compose").fill("e2e-registre");
+  await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
+  await dialog.locator("#unit-0-name").fill("app");
+  await dialog.locator("#unit-0-image").fill("127.0.0.1:5000/essai/app");
+  // Une version épinglée et un projet : la fiche qui suit sait le déployer.
+  await dialog.locator(".fold-head", { hasText: label("wizard.advanced") }).click();
+  await dialog.locator("#unit-0-version").fill("1.0");
+  await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
+  await dialog.locator("#service-new-project").fill("e2e-registre");
+  await dialog.getByRole("button", { name: label("directory.projects_new_create"), exact: true }).click();
+  await expect(dialog.locator("#service-project")).toContainText("e2e-registre");
+  await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
+  await dialog.getByRole("button", { name: label("directory.create"), exact: true }).click();
+
+  const question = dialog.getByRole("group", { name: label("directory.registry_local_question") });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: label("confirm.yes"), exact: true }).click();
+
+  await expect(page).toHaveURL(/\/services\/annuaire\/svc_/);
+  await expect(page.locator("main")).toContainText("registre-local");
   expect(findings.unknown()).toEqual([]);
 });
 

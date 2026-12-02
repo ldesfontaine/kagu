@@ -80,6 +80,7 @@ type Reader interface {
 	// traiter » (attention.Addresses).
 	ListAddressFaults(ctx context.Context) ([]directory.AddressFault, error)
 	ListUnmigratedAddresses(ctx context.Context) ([]directory.UnmigratedAddress, error)
+	ListAddressesOnHost(ctx context.Context, host string) ([]directory.AddressOnInterface, error)
 	ListProjects(ctx context.Context) ([]directory.Project, error)
 	GetProject(ctx context.Context, id string) (directory.Project, error)
 	// ListPlacementChoices rend les choix d'après la migration qui restent à

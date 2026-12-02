@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { ApiError } from "../api/client";
 import type { DeclaredService, Project, ProposalResponse } from "../api/directory";
 import {
   acceptanceOf,
+  asksLocalRegistry,
   emptyServiceForm,
   emptyUnitForm,
   formatUnitPorts,
@@ -17,6 +19,7 @@ import {
   toggled,
   unitKeyOf,
   unitSummary,
+  withLocalRegistry,
 } from "./directory";
 
 function nextcloud(): DeclaredService {
@@ -121,6 +124,26 @@ describe("serviceRequestOf", () => {
     const binary = serviceRequestOf({ ...form, origin: "binary", nature: "infra" });
     expect(binary.units[0]).toMatchObject({ container_name: "", systemd_unit: "nextcloud.service", image: "", digest: "", data_path: "" });
     expect(binary.provides).toEqual(["proxy"]);
+  });
+
+  // R-D1-16 : sans l'accord de la personne, le corps ne dit rien du registre
+  // local ; avec, il le dit, et le reste du corps ne change pas.
+  it("ne porte local_registry qu'avec l'accord de la personne", () => {
+    const form = serviceFormOf(nextcloud());
+    const withoutConsent = serviceRequestOf(form);
+    expect("local_registry" in withoutConsent).toBe(false);
+
+    const withConsent = withLocalRegistry(withoutConsent);
+    expect(withConsent.local_registry).toBe(true);
+    expect({ ...withConsent, local_registry: undefined }).toEqual(withoutConsent);
+  });
+});
+
+describe("asksLocalRegistry", () => {
+  it("pose la question au seul refus du registre local", () => {
+    expect(asksLocalRegistry(new ApiError(422, "directory.registry_local"))).toBe(true);
+    expect(asksLocalRegistry(new ApiError(422, "directory.name_taken"))).toBe(false);
+    expect(asksLocalRegistry(null)).toBe(false);
   });
 });
 

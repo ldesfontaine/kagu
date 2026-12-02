@@ -8,7 +8,8 @@ import { useResource, type Resource } from "../hooks/useResource";
 
 // Les genres de l'étape 5, puis ceux de l'état d'un service (étape 6) ; les
 // étapes suivantes en ajoutent. address_bad : une adresse au verdict rouge ;
-// address_unmigrated : un service dont la public_url n'a pas d'adresse.
+// address_unmigrated : un service dont la public_url n'a pas d'adresse ;
+// address_on_interface : une adresse sur l'hôte de l'interface.
 export type AttentionKind =
   | "request_pending"
   | "machine_offline"
@@ -18,7 +19,8 @@ export type AttentionKind =
   | "awaiting_decision"
   | "stopped_by_error"
   | "address_bad"
-  | "address_unmigrated";
+  | "address_unmigrated"
+  | "address_on_interface";
 
 export interface AttentionLine {
   kind: AttentionKind;
