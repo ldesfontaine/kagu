@@ -43,7 +43,7 @@ func TestR_VIE_7_TheServerRendersTheFrozenDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compose, dataDirs, err := deploy.Render(service)
+	compose, dataDirs, err := deploy.Render(service, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestR_VIE_7_TheServerRendersTheFrozenDirs(t *testing.T) {
 	// Le Dir est lu, jamais recalculé : un dossier dont le nom ne suit plus
 	// la règle d'aujourd'hui (posé avant un renommage) garde sa place.
 	service.Units[0].Name = "web"
-	compose, _, err = deploy.Render(service)
+	compose, _, err = deploy.Render(service, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestRender_RefusesWithTheDirectoryKey(t *testing.T) {
 	for _, c := range cases {
 		service := wiki(t)
 		c.change(&service)
-		_, _, err := deploy.Render(service)
+		_, _, err := deploy.Render(service, "")
 		if key, _ := refusal.KeyOf(err); key != c.want {
 			t.Errorf("%s: %v (key %q), want %q", c.name, err, key, c.want)
 		}
