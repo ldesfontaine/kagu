@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"slices"
 	"testing"
 )
 
@@ -34,12 +35,33 @@ func TestR_SECU_LISTE_1_AccessRulesLiveInRouteAccess(t *testing.T) {
 		return names
 	}
 	access, tree, middleware := declaredIn("route_access.go"), declaredIn("routes.go"), declaredIn("auth_middleware.go")
-	for _, name := range []string{"apiTokenRoutes", "tokenAccessOf", "isBeforeSignInRoute", "grantsAuthority", "mux", "verbHandler"} {
+	for _, name := range []string{"apiTokenRoutes", "tokenAccessOf", "isBeforeSignInRoute", "grantsAuthority", "mux", "verbHandler", "isOperatorStreamRoute"} {
 		if !access[name] {
 			t.Errorf("%s doit vivre dans route_access.go", name)
 		}
 		if tree[name] || middleware[name] {
 			t.Errorf("%s est aussi défini hors de route_access.go", name)
 		}
+	}
+}
+
+// R-SECU-LISTE-1 : streamRoutes vit dans routes.go, mais l'ensemble des
+// routes qui reçoivent la garde d'origine est une règle d'accès : il se fige
+// ici. Retirer un flux de l'opérateur de streamRoutes, ou en ajouter un sans
+// le lister, fait rougir.
+func TestR_SECU_LISTE_1_OperatorStreamRoutesAreFrozen(t *testing.T) {
+	var got []string
+	for _, route := range newTestServer(t).routes() {
+		if isOperatorStreamRoute(route.method, route.pattern) {
+			got = append(got, route.method+" "+route.pattern)
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"GET /api/containers/{id}/logs/stream",
+		"GET /api/events",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("routes gardées par l'origine du flux = %v, attendu %v", got, want)
 	}
 }

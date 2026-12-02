@@ -283,13 +283,6 @@ func isStreamRoute(method, pattern string) bool {
 	return slices.Contains(streamRoutes, method+" "+pattern)
 }
 
-// isOperatorStreamRoute dit si la route est un flux de l'opérateur, gardé
-// par son origine : le flux public de la page de statut et celui de l'agent
-// n'ont pas de navigateur de l'opérateur derrière eux.
-func isOperatorStreamRoute(method, pattern string) bool {
-	return isStreamRoute(method, pattern) && isOperatorRoute(pattern)
-}
-
 func isTransferRoute(method, pattern string) bool {
 	return slices.Contains(transferRoutes, method+" "+pattern)
 }
