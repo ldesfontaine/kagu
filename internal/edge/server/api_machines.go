@@ -615,7 +615,7 @@ type baseDomainRequest struct {
 }
 
 // setBaseDomain pose, change ou retire le domaine de base de la machine :
-// machine.base_domain.set, niveau 1.
+// machine.base_domain.set, niveau 2 (ARB-51).
 func (s *Server) setBaseDomain(w http.ResponseWriter, r *http.Request) {
 	var request baseDomainRequest
 	if !s.readAPI(w, r, &request) {
