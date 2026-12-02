@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
@@ -121,6 +122,7 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"expose", strings.Join(before.Expose, ", "), strings.Join(after.Expose, ", "))
 	c.redefine(prefix+"depends_on", strings.Join(before.DependsOn, ", "), strings.Join(after.DependsOn, ", "))
 	c.redefine(prefix+"health", healthSummary(before.Health), healthSummary(after.Health))
+	c.redefine(prefix+"join_proxy", strconv.FormatBool(before.JoinProxy), strconv.FormatBool(after.JoinProxy))
 	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 

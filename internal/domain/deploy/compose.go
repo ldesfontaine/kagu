@@ -13,11 +13,12 @@ import (
 // unités qui montent un dossier de données : l'agent crée data/<nom> pour
 // chacune. Le fichier ne dit que ce que l'annuaire sait (l'image épinglée,
 // les ports, un dossier de données, les variables, les ports internes, les
-// unités attendues, le contrôle de santé, le rattachement) : ni réseau, ni
-// privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
-// l'agent refait pour vérifier le fichier avant de l'écrire ; chaque valeur
-// y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
-// fichier, octet pour octet.
+// unités attendues, le contrôle de santé, le rattachement, le réseau du
+// service avec le proxy) : ni autre réseau, ni privilège, ni build.
+// L'adresse fixe du proxy n'est pas encore posée (D5). L'écriture est celle
+// d'agentwire.RenderCompose, que l'agent refait pour vérifier le fichier
+// avant de l'écrire ; chaque valeur y est rejugée, même si l'annuaire l'a
+// déjà fait. Même annuaire, même fichier, octet pour octet.
 func Render(service directory.Service) (compose []byte, dataDirs []string, err error) {
 	if err := check(service); err != nil {
 		return nil, nil, err
@@ -31,6 +32,7 @@ func Render(service directory.Service) (compose []byte, dataDirs []string, err e
 		units = append(units, agentwire.ComposeUnit{
 			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataPath: unit.DataPath,
 			Env: env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health,
+			JoinProxy: unit.JoinProxy,
 		})
 	}
 	compose, dataDirs, err = agentwire.RenderCompose(service.ComposeProject, service.ID, units)
