@@ -62,10 +62,14 @@ func widestRetention(backups []Backup) Retention {
 // comme la cible l'aurait fait.
 func (s *Service) retainRepo(ctx context.Context, key repoKey, retention Retention) {
 	if !s.claimRepo(key) {
-		s.logger.Warn("restic retention skipped, repository busy", "source", key.source, "target", key.target)
+		s.logger.Warn("restic retention skipped, repository busy", "source", key.source, "target", key.target, "destination", key.destination)
 		return
 	}
 	defer s.releaseRepo(key)
+	if key.destination != "" {
+		s.retainExternal(ctx, key, retention)
+		return
+	}
 	link, err := s.store.GetResticLink(ctx, key.source, key.target)
 	if err != nil {
 		s.logger.Error("get restic link", "source", key.source, "target", key.target, "error", err)
@@ -87,6 +91,73 @@ func (s *Service) retainRepo(ctx context.Context, key repoKey, retention Retenti
 	s.noteRetain(ctx, link, RetainOutcome{
 		RunID: run.ID, State: runState(finished.State), Reason: runReason(finished.State, finished.Reason), At: s.now(),
 	})
+}
+
+// retainExternal envoie restic.retain à la SOURCE, qui purge son propre dépôt
+// chez la destination avec ses identifiants (R-E3-6), au droit restic.produce.
+// Le serveur ne fixe pas le plancher : l'agent garde toujours les trois
+// derniers instantanés, quoi que l'ordre demande (Q-T09-06-2).
+func (s *Service) retainExternal(ctx context.Context, key repoKey, retention Retention) {
+	source, err := s.store.GetExternalSource(ctx, key.destination, key.source)
+	if err != nil {
+		s.logger.Error("get external source", "destination", key.destination, "source", key.source, "error", err)
+		return
+	}
+	run, err := s.sendExternalRetain(ctx, source, retention)
+	if err != nil {
+		s.noteExternalRetain(ctx, source, RetainOutcome{State: StateRefused, Reason: retainRefusal(err), At: s.now()})
+		return
+	}
+	s.noteExternalRetain(ctx, source, RetainOutcome{RunID: run.ID, State: StateSent, At: s.now()})
+	waitCtx, cancel := context.WithTimeout(ctx, runWaitLimit)
+	defer cancel()
+	finished, err := s.sender.Wait(waitCtx, run.ID)
+	if err != nil {
+		s.logger.Warn("external retention not followed", "run_id", run.ID, "error", err)
+		return
+	}
+	s.noteExternalRetain(ctx, source, RetainOutcome{
+		RunID: run.ID, State: runState(finished.State), Reason: runReason(finished.State, finished.Reason), At: s.now(),
+	})
+}
+
+func (s *Service) sendExternalRetain(ctx context.Context, source ExternalSource, retention Retention) (action.Run, error) {
+	if source.ProvisionedAt.IsZero() {
+		return action.Run{}, ErrDestinationNotTested
+	}
+	status, err := s.machines.Get(ctx, source.MachineID)
+	if err != nil {
+		return action.Run{}, fmt.Errorf("get source machine: %w", err)
+	}
+	if err := judgeSourceRights(status, agentwire.ResticScopeService, action.OrderEnd(s.now())); err != nil {
+		return action.Run{}, err
+	}
+	params := retention.retainParams("")
+	params.Repo = agentwire.ExternalRepoFor(source.DestinationID)
+	if params.Validate() != nil {
+		return action.Run{}, ErrRetentionInvalid
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return action.Run{}, fmt.Errorf("encode retain: %w", err)
+	}
+	run, err := s.send(ctx, source.MachineID, agentwire.KindResticRetain, encoded, ErrSourceRightMissing)
+	if err != nil {
+		return action.Run{}, err
+	}
+	s.logger.Info("external retention sent", "run_id", run.ID, "source", source.MachineID, "destination", source.DestinationID)
+	return run, nil
+}
+
+func (s *Service) noteExternalRetain(ctx context.Context, source ExternalSource, outcome RetainOutcome) {
+	if outcome.State == StateRefused || outcome.State == StateFailed {
+		s.logger.Warn("external retention not applied", "source", source.MachineID, "destination", source.DestinationID, "reason", outcome.Reason)
+	}
+	if err := s.store.NoteExternalRetain(ctx, source.DestinationID, source.MachineID, outcome); err != nil {
+		s.logger.Error("note external retention", "destination", source.DestinationID, "error", err)
+		return
+	}
+	s.changed()
 }
 
 // errRetainBelowFloor : la rétention garderait moins que le plancher que la

@@ -1,0 +1,474 @@
+package restic
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/deletion"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/kit/recovery"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
+
+// ExternalRetention : sept nuits, quatre semaines, six mois (E3, points
+// ouverts) ; chaque dépôt garde en plus ses trois derniers instantanés, le
+// plancher que l'agent tient (Q-T09-06-2).
+func ExternalRetention() Retention {
+	return Retention{Daily: 7, Weekly: 4, Monthly: 6}
+}
+
+// maxMachineSegment borne le nom de la machine dans le chemin de son dépôt.
+const maxMachineSegment = 40
+
+// repoPathOf compose le chemin du dépôt d'une source :
+// « <préfixe>/<nom de la machine>-<8 premiers caractères de son id> » (R-E3-1).
+// Le serveur le calcule une fois, l'agent ne le choisit pas.
+func repoPathOf(prefix, machineName, machineID string) string {
+	name := shape.Shorten(machineName, maxMachineSegment)
+	if name == "" {
+		name = "machine"
+	}
+	return prefix + "/" + name + "-" + machineID[:min(len(machineID), 8)]
+}
+
+// Validate rend le premier refus de la définition, sans base.
+func (d DestinationDefinition) Validate() error {
+	if !printableName.MatchString(d.Name) {
+		return ErrDestinationNameInvalid
+	}
+	if _, err := agentwire.ParseS3Endpoint(d.Endpoint); err != nil {
+		return ErrDestinationEndpointInvalid
+	}
+	if !agentwire.IsS3Bucket(d.Bucket) {
+		return ErrDestinationBucketInvalid
+	}
+	if !agentwire.IsS3Region(d.Region) {
+		return ErrDestinationRegionInvalid
+	}
+	if !agentwire.IsExternalRepoPath(d.Prefix) {
+		return ErrDestinationPrefixInvalid
+	}
+	if len(d.Sources) == 0 {
+		return ErrDestinationNoSource
+	}
+	seen := map[string]bool{}
+	for _, source := range d.Sources {
+		if !agentwire.IsS3Credential(source.AccessKey) || !agentwire.IsS3Credential(source.SecretKey) {
+			return ErrDestinationCredential
+		}
+		if seen[source.MachineID] {
+			return ErrDestinationSourceTwice
+		}
+		seen[source.MachineID] = true
+	}
+	return nil
+}
+
+// CreateDestination déclare une destination S3 et ses sources. La clé de
+// secours de 256 bits est tirée ici, scellée en base, et rendue UNE fois à
+// l'appelant (R-E3-4) ; le mot de passe du dépôt de chaque machine en dérive.
+// Les identifiants saisis sont scellés en base. Rien de cela n'entre dans
+// l'audit ni dans un journal. Les services du plan y entrent d'office.
+func (s *Service) CreateDestination(ctx context.Context, definition DestinationDefinition) (CreatedDestination, error) {
+	if definition.Prefix == "" {
+		definition.Prefix = brand.ID
+	}
+	if err := definition.Validate(); err != nil {
+		return CreatedDestination{}, err
+	}
+	at := action.OrderEnd(s.now())
+	sources := make([]ExternalSource, 0, len(definition.Sources))
+	key, err := recovery.New()
+	if err != nil {
+		return CreatedDestination{}, fmt.Errorf("new recovery key: %w", err)
+	}
+	for _, credentials := range definition.Sources {
+		source, err := s.machines.Get(ctx, credentials.MachineID)
+		if errors.Is(err, machine.ErrNotFound) {
+			return CreatedDestination{}, ErrSourceUnknown
+		}
+		if err != nil {
+			return CreatedDestination{}, fmt.Errorf("get source machine: %w", err)
+		}
+		if err := judgeSourceRights(source, agentwire.ResticScopeService, at); err != nil {
+			return CreatedDestination{}, err
+		}
+		password, err := key.Password(recovery.MachineLabel(source.ID))
+		if err != nil {
+			return CreatedDestination{}, err
+		}
+		sources = append(sources, ExternalSource{
+			MachineID: source.ID, MachineName: source.Name, RepoPath: repoPathOf(definition.Prefix, source.Name, source.ID),
+			Secrets: ExternalSecrets{AccessKey: credentials.AccessKey, SecretKey: credentials.SecretKey, RepoPassword: password},
+		})
+	}
+	id, err := ident.New()
+	if err != nil {
+		return CreatedDestination{}, fmt.Errorf("new destination id: %w", err)
+	}
+	destination := Destination{
+		ID: id, Name: definition.Name, Kind: DestinationKindS3, Endpoint: definition.Endpoint, Bucket: definition.Bucket,
+		Region: definition.Region, Prefix: definition.Prefix, Retention: ExternalRetention(), CreatedAt: s.now(),
+	}
+	for index := range sources {
+		sources[index].DestinationID = id
+	}
+	if err := s.store.InsertExternalDestination(ctx, destination, key, sources); err != nil {
+		return CreatedDestination{}, err
+	}
+	s.logger.Info("external destination created", "destination_id", id, "sources", len(sources))
+	s.auditor.Record(ctx, destinationEvent(audit.ResticDestinationCreate, destination, len(sources)))
+	if err := s.SyncPlan(ctx); err != nil {
+		s.logger.Error("sync external plan", "error", err)
+	}
+	s.changed()
+	return CreatedDestination{Destination: destination, RecoveryKey: key}, nil
+}
+
+func destinationEvent(verb audit.Action, destination Destination, sources int) audit.Event {
+	return audit.Event{
+		Action: verb, ObjectID: destination.ID, ObjectName: destination.Name,
+		Details: audit.Details{"endpoint": destination.Endpoint, "bucket": destination.Bucket, "sources": fmt.Sprint(sources)},
+	}
+}
+
+// TestDestination joue « Tester » : chaque machine source reçoit l'ordre de
+// mettre son dépôt à disposition (restic init puis relecture), avec ses
+// identifiants et le mot de passe de son dépôt dans le secret signé de l'ordre.
+// Le verdict arrive par le signal de chaque source (RecordResults).
+func (s *Service) TestDestination(ctx context.Context, id string) error {
+	destination, err := s.store.GetExternalDestination(ctx, id)
+	if err != nil {
+		return err
+	}
+	listed, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return fmt.Errorf("list external sources: %w", err)
+	}
+	var sent int
+	var firstRefusal error
+	for _, source := range sourcesOfDestination(listed, id) {
+		if err := s.sendProvision(ctx, destination, source); err != nil {
+			s.logger.Warn("external provision not sent", "destination_id", id, "source", source.MachineID, "error", err)
+			firstRefusal = cmp.Or(firstRefusal, err)
+			continue
+		}
+		sent++
+	}
+	if sent == 0 && firstRefusal != nil {
+		return firstRefusal
+	}
+	s.auditor.Record(ctx, destinationEvent(audit.ResticDestinationTest, destination, sent))
+	return s.refreshTest(ctx, id)
+}
+
+// sendProvision envoie restic.external.provision à une source et suit son issue.
+func (s *Service) sendProvision(ctx context.Context, destination Destination, listed ExternalSource) error {
+	source, err := s.store.GetExternalSource(ctx, destination.ID, listed.MachineID)
+	if err != nil {
+		return err
+	}
+	if source.Secrets.isLost() {
+		return ErrDestinationSecretLost
+	}
+	status, err := s.machines.Get(ctx, source.MachineID)
+	if err != nil {
+		return fmt.Errorf("get source machine: %w", err)
+	}
+	if err := judgeSourceRights(status, agentwire.ResticScopeService, action.OrderEnd(s.now())); err != nil {
+		return err
+	}
+	params, err := json.Marshal(agentwire.ResticExternalProvisionParams{
+		DestinationID: destination.ID, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
+		Region: destination.Region, RepoPath: source.RepoPath,
+	})
+	if err != nil {
+		return fmt.Errorf("encode external provision: %w", err)
+	}
+	secret := agentwire.ResticExternalProvisionSecret{AccessKey: source.Secrets.AccessKey, SecretKey: source.Secrets.SecretKey, RepoPassword: source.Secrets.RepoPassword}
+	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, params, secret, ErrSourceRightMissing)
+	if err != nil {
+		return err
+	}
+	if err := s.store.NoteExternalProvision(ctx, destination.ID, source.MachineID, ProvisionOutcome{RunID: run.ID, State: StateSent}, s.now()); err != nil {
+		return fmt.Errorf("note external provision: %w", err)
+	}
+	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		s.followProvision(followCtx, source, run)
+	}()
+	return nil
+}
+
+// followProvision attend la fin de l'ordre. Le verdict de l'agent arrive par
+// son signal ; un ordre fini sans réponse (expiré, non livré, délai dépassé)
+// se note ici.
+func (s *Service) followProvision(ctx context.Context, source ExternalSource, run action.Run) {
+	waitCtx, cancel := context.WithTimeout(ctx, runWaitLimit)
+	defer cancel()
+	finished, err := s.sender.Wait(waitCtx, run.ID)
+	if err != nil || !isServerFinished(finished) {
+		return
+	}
+	latest, err := s.store.FindExternalSourceByProvisionRun(ctx, source.MachineID, run.ID)
+	if err != nil || latest.Provision.State != StateSent {
+		return
+	}
+	outcome := ProvisionOutcome{RunID: run.ID, State: StateFailed, Reason: runReason(finished.State, finished.Reason)}
+	s.noteProvision(ctx, latest, outcome)
+}
+
+// recordProvisionResult garde ce qu'une source a rapporté de sa mise à
+// disposition. Rend vrai si le résultat était celui d'une mise à disposition.
+func (s *Service) recordProvisionResult(ctx context.Context, machineID string, result agentwire.ActionResult) bool {
+	source, err := s.store.FindExternalSourceByProvisionRun(ctx, machineID, result.RunID)
+	if err != nil {
+		return false
+	}
+	state := agentState(result.State)
+	if state == StateRunning || source.Provision.State != StateSent {
+		return true
+	}
+	s.noteProvision(ctx, source, ProvisionOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason)})
+	return true
+}
+
+func (s *Service) noteProvision(ctx context.Context, source ExternalSource, outcome ProvisionOutcome) {
+	if outcome.State != StateSucceeded {
+		s.logger.Warn("external provision failed", "destination_id", source.DestinationID, "source", source.MachineID, "reason", outcome.Reason)
+	}
+	if err := s.store.NoteExternalProvision(ctx, source.DestinationID, source.MachineID, outcome, s.now()); err != nil {
+		s.logger.Error("note external provision", "destination_id", source.DestinationID, "error", err)
+		return
+	}
+	if err := s.refreshTest(ctx, source.DestinationID); err != nil {
+		s.logger.Error("refresh external test", "destination_id", source.DestinationID, "error", err)
+	}
+}
+
+// refreshTest rend le verdict de « Tester » : celui de ses sources. Une
+// source qui n'a rien reçu ne compte pas encore ; une seule en cours fait
+// « en cours », un échec avant une réussite fait l'échec.
+func (s *Service) refreshTest(ctx context.Context, destinationID string) error {
+	listed, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return fmt.Errorf("list external sources: %w", err)
+	}
+	outcome := TestOutcome{At: s.now()}
+	for _, source := range sourcesOfDestination(listed, destinationID) {
+		switch state := source.Provision.State; {
+		case state == "":
+		case state == StateSent || state == StateRunning:
+			outcome.State, outcome.Reason = StateSent, ""
+		case state != StateSucceeded && outcome.State != StateSent:
+			outcome.State, outcome.Reason = state, source.Provision.Reason
+		case outcome.State == "":
+			outcome.State = StateSucceeded
+		}
+	}
+	if err := s.store.NoteExternalTest(ctx, destinationID, outcome); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+// DeletePlan dit ce que la suppression d'une destination ferait : les
+// sauvegardes d'office qui partent, les dépôts qui restent chez le
+// fournisseur. Rien ne bloque : retirer une destination n'efface rien chez lui.
+func (s *Service) DeletePlan(ctx context.Context, id string) (deletion.Plan, error) {
+	if _, err := s.store.GetExternalDestination(ctx, id); err != nil {
+		return deletion.Plan{}, err
+	}
+	backups, err := s.store.ListResticBackups(ctx)
+	if err != nil {
+		return deletion.Plan{}, fmt.Errorf("list restic backups: %w", err)
+	}
+	sources, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return deletion.Plan{}, fmt.Errorf("list external sources: %w", err)
+	}
+	var plan deletion.Plan
+	plan.Remove(deletion.KindExternalBackups, len(slices.DeleteFunc(slices.Clone(backups), func(backup Backup) bool { return backup.DestinationID != id })))
+	plan.Detach(deletion.KindExternalRepositories, len(sourcesOfDestination(sources, id)))
+	return plan, nil
+}
+
+// DeleteDestination retire la destination, ses sources et ses sauvegardes
+// d'office ; ses dépôts restent chez le fournisseur, que Kagu n'efface jamais.
+// L'opérateur retape le nom. Les identifiants et la clé de secours partent de
+// la base avec elle.
+func (s *Service) DeleteDestination(ctx context.Context, id, confirmName string) error {
+	destination, err := s.store.GetExternalDestination(ctx, id)
+	if err != nil {
+		return err
+	}
+	if confirmName != destination.Name {
+		return ErrDestinationConfirmName
+	}
+	if err := s.store.DeleteExternalDestination(ctx, id); err != nil {
+		return err
+	}
+	s.logger.Info("external destination deleted", "destination_id", id)
+	s.auditor.Record(ctx, destinationEvent(audit.ResticDestinationDelete, destination, 0))
+	s.Supervise(ctx)
+	s.changed()
+	return nil
+}
+
+// ExcludeService sort un service du plan d'une destination ; IncludeService
+// l'y remet (R-SAUV-1). Sa sauvegarde d'office part avec la sortie.
+func (s *Service) ExcludeService(ctx context.Context, destinationID, serviceID string) error {
+	if err := s.judgeExclusion(ctx, destinationID, serviceID); err != nil {
+		return err
+	}
+	exclusion := Exclusion{DestinationID: destinationID, ServiceID: serviceID, CreatedBy: audit.ActorFrom(ctx).WrittenLabel(), CreatedAt: s.now()}
+	if err := s.store.InsertExternalExclusion(ctx, exclusion); err != nil {
+		return err
+	}
+	return s.afterPlanChange(ctx, audit.ResticDestinationExclude, destinationID, serviceID)
+}
+
+func (s *Service) IncludeService(ctx context.Context, destinationID, serviceID string) error {
+	if err := s.judgeExclusion(ctx, destinationID, serviceID); err != nil {
+		return err
+	}
+	if err := s.store.DeleteExternalExclusion(ctx, destinationID, serviceID); err != nil {
+		return err
+	}
+	return s.afterPlanChange(ctx, audit.ResticDestinationInclude, destinationID, serviceID)
+}
+
+// judgeExclusion : la destination existe et le service est de ceux qu'un plan
+// d'office sauvegarderait (géré, des données) : on ne sort pas ce qui n'y est pas.
+func (s *Service) judgeExclusion(ctx context.Context, destinationID, serviceID string) error {
+	if _, err := s.store.GetExternalDestination(ctx, destinationID); err != nil {
+		return err
+	}
+	service, err := s.store.ResticService(ctx, serviceID)
+	if errors.Is(err, ErrServiceNotFound) {
+		return ErrExclusionUnknown
+	}
+	if err != nil {
+		return fmt.Errorf("get declared service: %w", err)
+	}
+	docker, err := s.store.ResticServiceDocker(ctx, serviceID)
+	if err != nil {
+		return fmt.Errorf("read service docker inventory: %w", err)
+	}
+	if !service.Managed || !hasData(service, docker) {
+		return ErrExclusionUnknown
+	}
+	return nil
+}
+
+func (s *Service) afterPlanChange(ctx context.Context, verb audit.Action, destinationID, serviceID string) error {
+	if err := s.SyncPlan(ctx); err != nil {
+		return err
+	}
+	s.auditor.Record(ctx, audit.Event{Action: verb, ObjectID: destinationID, Details: audit.Details{"service_id": serviceID}})
+	s.Supervise(ctx)
+	s.changed()
+	return nil
+}
+
+// SyncPlan met les sauvegardes d'office d'accord avec le plan : une ligne de
+// restic_backups par service du plan et par destination, qui y entre quand le
+// service y entre (destination créée, service déclaré, remis dans le plan,
+// environnement recoché) et qui part quand il en sort. Un service dont la
+// machine n'a pas de dépôt chez la destination n'y entre pas.
+func (s *Service) SyncPlan(ctx context.Context) error {
+	s.planning.Lock()
+	defer s.planning.Unlock()
+	destinations, err := s.store.ListExternalDestinations(ctx)
+	if err != nil {
+		return fmt.Errorf("list external destinations: %w", err)
+	}
+	services, err := s.store.ListResticServices(ctx)
+	if err != nil {
+		return fmt.Errorf("list services: %w", err)
+	}
+	docker, err := s.store.ListResticServiceDocker(ctx)
+	if err != nil {
+		return fmt.Errorf("list services docker inventory: %w", err)
+	}
+	sources, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return fmt.Errorf("list external sources: %w", err)
+	}
+	exclusions, err := s.store.ListExternalExclusions(ctx)
+	if err != nil {
+		return fmt.Errorf("list external exclusions: %w", err)
+	}
+	backups, err := s.store.ListResticBackups(ctx)
+	if err != nil {
+		return fmt.Errorf("list restic backups: %w", err)
+	}
+	excluded := excludedBy(exclusions)
+	planned := map[string]bool{}
+	for _, destination := range destinations {
+		for _, service := range PlanOf(services, docker, excluded[destination.ID]) {
+			if !hasExternalSource(sources, destination.ID, service.MachineID) {
+				continue
+			}
+			planned[destination.ID+"/"+service.ID] = true
+			if slices.ContainsFunc(backups, func(backup Backup) bool {
+				return backup.DestinationID == destination.ID && backup.ServiceID == service.ID
+			}) {
+				continue
+			}
+			if err := s.insertPlannedBackup(ctx, destination, service); err != nil {
+				return err
+			}
+		}
+	}
+	for _, backup := range backups {
+		if backup.DestinationID == "" || planned[backup.DestinationID+"/"+backup.ServiceID] {
+			continue
+		}
+		if err := s.store.DeleteResticBackup(ctx, backup.ID); err != nil && !errors.Is(err, ErrBackupNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// insertPlannedBackup écrit la ligne qui porte l'état de la sauvegarde d'un
+// service vers une destination. Son nom est pris ; il porte alors le début de
+// l'identifiant du service.
+func (s *Service) insertPlannedBackup(ctx context.Context, destination Destination, service ServiceRef) error {
+	id, err := ident.New()
+	if err != nil {
+		return fmt.Errorf("new backup id: %w", err)
+	}
+	user, err := agentwire.ResticUserFor(service.MachineID)
+	if err != nil {
+		return ErrSourceUnknown
+	}
+	planned := Backup{
+		ID: id, Name: service.Name + " → " + destination.Name, SourceMachineID: service.MachineID, Scope: agentwire.ResticScopeService,
+		ServiceID: service.ID, DestinationID: destination.ID, RepoUser: user, Schedule: ScheduleDaily, Retention: destination.Retention,
+		CreatedAt: s.now(),
+	}
+	err = s.store.InsertResticBackup(ctx, planned)
+	if errors.Is(err, ErrBackupExists) {
+		planned.Name += " (" + service.ID[:min(len(service.ID), 8)] + ")"
+		err = s.store.InsertResticBackup(ctx, planned)
+	}
+	if err != nil {
+		return err
+	}
+	s.logger.Info("restic backup planned", "backup_id", id, "destination_id", destination.ID, "service_id", service.ID)
+	return nil
+}

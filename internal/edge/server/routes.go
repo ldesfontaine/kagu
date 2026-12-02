@@ -229,6 +229,15 @@ func (s *Server) routes() []route {
 		{"PUT", "/api/backups/plans/{subject}", s.saveBackupPlan},
 		{"DELETE", "/api/backups/plans/{subject}", s.deleteBackupPlan},
 		{"POST", "/api/backups/plans/{subject}/actions/run", s.runBackup},
+		// Une destination externe (un stockage S3 loué) n'est pas une destination
+		// de plan par archives : son dépôt est celui de chaque machine source.
+		{"POST", "/api/backups/external-destinations", s.createExternalDestination},
+		{"POST", "/api/backups/external-destinations/{id}/actions/test", s.testExternalDestination},
+		{"GET", "/api/backups/external-destinations/{id}/delete-plan", s.getExternalDestinationDeletePlan},
+		{"DELETE", "/api/backups/external-destinations/{id}", s.deleteExternalDestination},
+		{"PUT", "/api/backups/external-destinations/{id}/exclusions/{service}", s.excludeService},
+		{"DELETE", "/api/backups/external-destinations/{id}/exclusions/{service}", s.includeService},
+		{"PUT", "/api/environments/{id}/backup", s.setEnvironmentBackup},
 		// Restic : une cible est une machine, une sauvegarde part d'une machine
 		// source. La machine est dans le chemin : la portée d'un jeton se juge
 		// sur elle, comme pour les gestes Proxmox.

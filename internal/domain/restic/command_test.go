@@ -169,7 +169,7 @@ func TestInitRepository_UsesTheSameFilesAsTheBackup(t *testing.T) {
 // chemins, avec les seuls comptes demandés ; le mot de passe est un fichier.
 func TestForgetRepository_PassesOnlyTheRequestedCountsAndAFile(t *testing.T) {
 	retention := agentwire.ResticRetainParams{User: "vps", KeepDaily: 7, KeepMonthly: 12}
-	command, err := ForgetRepository("/usr/bin/restic", "/srv/restic/vps", "/state/restic/retain-vps", retention)
+	command, err := ForgetRepository("/usr/bin/restic", LocalPlace("/srv/restic/vps"), "/state/restic/retain-vps", retention)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,13 +181,17 @@ func TestForgetRepository_PassesOnlyTheRequestedCountsAndAFile(t *testing.T) {
 		t.Fatalf("env %v", command.Env)
 	}
 	refused := map[string]func() (Command, error){
-		"relative binary": func() (Command, error) { return ForgetRepository("restic", "/srv/restic/vps", "/p", retention) },
-		"dirty repository": func() (Command, error) {
-			return ForgetRepository("/usr/bin/restic", "/srv/restic/../etc", "/p", retention)
+		"relative binary": func() (Command, error) {
+			return ForgetRepository("restic", LocalPlace("/srv/restic/vps"), "/p", retention)
 		},
-		"relative password file": func() (Command, error) { return ForgetRepository("/usr/bin/restic", "/srv/restic/vps", "p", retention) },
+		"dirty repository": func() (Command, error) {
+			return ForgetRepository("/usr/bin/restic", LocalPlace("/srv/restic/../etc"), "/p", retention)
+		},
+		"relative password file": func() (Command, error) {
+			return ForgetRepository("/usr/bin/restic", LocalPlace("/srv/restic/vps"), "p", retention)
+		},
 		"empty policy": func() (Command, error) {
-			return ForgetRepository("/usr/bin/restic", "/srv/restic/vps", "/p", agentwire.ResticRetainParams{User: "vps"})
+			return ForgetRepository("/usr/bin/restic", LocalPlace("/srv/restic/vps"), "/p", agentwire.ResticRetainParams{User: "vps"})
 		},
 	}
 	for name, build := range refused {

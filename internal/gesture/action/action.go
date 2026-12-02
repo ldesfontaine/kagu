@@ -214,4 +214,7 @@ var (
 	ErrSecretTooLarge = agentwire.ErrSecretTooLarge
 	// ErrUnknownKind : le genre n'est pas un ordre de la liste fermée.
 	ErrUnknownKind = errors.New("not an order kind")
+	// ErrOrderMalformed : les paramètres d'un genre au droit calculé ne se
+	// lisent pas ; le serveur ne signe rien.
+	ErrOrderMalformed = errors.New("order parameters do not read")
 )

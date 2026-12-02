@@ -24,6 +24,7 @@ export type AlertKind =
   | "agent_rolled_back"
   | "service_rolled_back"
   | "backup_stale"
+  | "backup_failed"
   | "restore_test_stale"
   | "source_unprotected"
   | "target_full"
@@ -51,6 +52,7 @@ export const alertKinds: readonly AlertKind[] = [
   "agent_rolled_back",
   "service_rolled_back",
   "backup_stale",
+  "backup_failed",
   "restore_test_stale",
   "source_unprotected",
   "target_full",

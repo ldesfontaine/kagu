@@ -56,6 +56,8 @@ const protection = (overrides: Partial<BackupProtection> = {}): BackupProtection
   scope: "service",
   target_machine_id: "pi",
   target_machine_name: "pi",
+  destination_id: "",
+  destination_name: "",
   storage: "",
   archive_storage: "",
   state: "ok",
@@ -88,6 +90,7 @@ const source = (overrides: Partial<BackupSource> = {}): BackupSource => ({
   observed_unknown: false,
   parts: [],
   protections: [],
+  coverage: "",
   ...overrides,
 });
 
@@ -293,7 +296,7 @@ describe("l'assistant", () => {
     expect(isRestServerMissing(missing)).toBe(true);
     expect(isRestServerMissing(target({ state: "error", reason: "port_in_use" }))).toBe(false);
     const coffre = machine("coffre", [right("restic.target", "ok", "/srv/restic")], { is_target: true, arch: "arm64" });
-    const overview: BackupOverview = { sources: [], targets: [target(), missing], machines: [...machines, coffre] };
+    const overview: BackupOverview = { sources: [], targets: [target(), missing], machines: [...machines, coffre], destinations: [], environments: [] };
     const choice = targetChoices(t, overview, "docker1", (id) => id).find((candidate) => candidate.machine.machine_id === "coffre");
     expect(choice?.unfit).toEqual({ reason: "backup.unfit_rest_server_missing", install: { software: "rest-server", machine: coffre } });
     // Pas encore cible : son agent a déjà dit que rest-server manque.
@@ -304,7 +307,7 @@ describe("l'assistant", () => {
   });
 
   it("met les cibles prêtes en tête, et dit pour les autres quoi faire", () => {
-    const overview: BackupOverview = { sources: [], targets: [target()], machines };
+    const overview: BackupOverview = { sources: [], targets: [target()], machines, destinations: [], environments: [] };
     const choices = targetChoices(t, overview, "docker1", (id) => `/cible/${id}`);
     expect(choices.map((choice) => choice.machine.machine_id)).toEqual(["pi", "docker1", "nas", "pve", "vps"]);
     expect(choices[0]?.unfit).toBeNull();

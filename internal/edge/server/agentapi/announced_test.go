@@ -80,7 +80,7 @@ func TestR_B2_8_AProtocol2AgentStaysAndGetsOnlyAgentUpdate(t *testing.T) {
 		if kind == agentwire.KindAgentUpdate {
 			continue
 		}
-		_, err := b.actions.Send(ctx, enrolled.ID, kind, nil)
+		_, err := b.actions.Send(ctx, enrolled.ID, kind, readableParams(t, kind))
 		if key, _ := refusal.KeyOf(err); !errors.Is(err, action.ErrAgentOutdated) || key != "action.agent_outdated" {
 			t.Errorf("%s to a protocol 2 agent: %v (key %q)", kind, err, key)
 		}
@@ -156,4 +156,26 @@ func TestR_B2_8_OnlyTheListedProtocolsOpenTheStream(t *testing.T) {
 			t.Errorf("protocol %q: %d %s", protocol, recorder.Code, recorder.Body.String())
 		}
 	}
+}
+
+// readableParams rend des paramètres qui se lisent pour un genre au droit
+// calculé (R-A1-1), refusé sinon avant tout jugement ; nil pour les autres.
+func readableParams(t *testing.T, kind agentwire.Kind) json.RawMessage {
+	t.Helper()
+	var params any
+	switch kind {
+	case agentwire.KindResticRetain:
+		params = agentwire.ResticRetainParams{User: "vps", KeepDaily: 7}
+	case agentwire.KindResticVerify:
+		params = agentwire.ResticVerifyParams{User: "vps"}
+	case agentwire.KindRightRequest:
+		params = agentwire.RightRequestParams{Right: "restic.produce"}
+	default:
+		return nil
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }

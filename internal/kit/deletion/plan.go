@@ -18,6 +18,10 @@ const (
 	// La machine qui produit la sauvegarde d'un plan : retirée, le plan
 	// n'aurait plus de source.
 	KindBackupPlans Kind = "backup_plans"
+	// Une destination externe retirée : ses sauvegardes d'office partent, ses
+	// dépôts restent chez le fournisseur, que Kagu n'efface jamais.
+	KindExternalBackups      Kind = "external_backups"
+	KindExternalRepositories Kind = "external_repositories"
 	// Les services déployés d'un projet : non rangés, ils perdraient leur
 	// chez-lui (R-C1-2).
 	KindDeployedServices Kind = "deployed_services"
@@ -59,7 +63,7 @@ const (
 func Kinds() []Kind {
 	return []Kind{
 		KindDeclaredServices, KindProbes, KindHeartbeats, KindComponents, KindBackupDestinations, KindBackupPlans,
-		KindDeployedServices, KindNameClashes,
+		KindExternalBackups, KindExternalRepositories, KindDeployedServices, KindNameClashes,
 		KindAgents, KindEnrollmentTokens, KindMachineSamples, KindMachineNetworks, KindMachineVolumes, KindContainers,
 		KindContainerEvents, KindImageChecks, KindSSHKeys, KindSystemdUnits, KindProxmoxHosts, KindProxmoxLinks, KindIgnoredKeys, KindSilences,
 		KindProbeResults, KindProbeDays, KindHeartbeatPings, KindHeartbeatRuns,

@@ -105,9 +105,12 @@ func serviceDirectory(root, folder string) (string, string) {
 	return filepath.Join(resolvedRoot, filepath.FromSlash(folder)), ""
 }
 
-// linkFiles sont les chemins absolus d'un lien que restic lit lui-même.
+// linkFiles sont les chemins absolus d'un lien que restic lit lui-même. s3 est
+// le dépôt d'une destination externe, qui n'a ni fichier de dépôt ni
+// certificat épinglé.
 type linkFiles struct {
 	repository, caCert, password, cache string
+	s3                                  *restic.S3Repository
 }
 
 // resticOutcome est ce qu'une exécution de restic laisse : le résumé s'il est
@@ -129,7 +132,13 @@ func (s *resticSource) backup(ctx context.Context, job resticBackupJob, checks h
 	if err != nil {
 		return agentwire.ResticRunReport{}, nil, err
 	}
-	files, secrets, err := s.prepareLink(job.params.Target)
+	if id, isExternal := agentwire.ExternalDestinationOf(job.params.Target); isExternal {
+		if !s.claimExternal(id) {
+			return agentwire.ResticRunReport{}, nil, refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
+		}
+		defer s.releaseExternal(id)
+	}
+	files, secrets, err := s.prepareRepository(job.params.Target)
 	if isUntouched(err) {
 		return agentwire.ResticRunReport{}, nil, err
 	}
@@ -160,7 +169,7 @@ func (s *resticSource) partsFor(ctx context.Context, job resticBackupJob, checks
 func (s *resticSource) runParts(ctx context.Context, job resticBackupJob, parts []backupPart, files linkFiles) restic.Choice {
 	var choice restic.Choice
 	for attempt := 1; attempt <= resticAttempts; attempt++ {
-		choice = restic.Choose(ctx, s.dialer, s.loadTarget(job.params.Target), job.params.ForceRelay)
+		choice = s.choosePath(ctx, job.params)
 		s.logger.Info("restic path chosen", "target", job.params.Target, "path", choice.Path, "reason", choice.Reason, "attempt", attempt)
 		for index := range parts {
 			if parts[index].isPending() && ctx.Err() == nil {
@@ -218,6 +227,30 @@ func guestFileName(params agentwire.ResticBackupParams) string {
 		extension = "tar"
 	}
 	return "vzdump-" + params.GuestType + "-" + strconv.Itoa(params.VMID) + "." + extension
+}
+
+// choosePath rend le chemin de la passe : sondé pour une cible ; pour une
+// destination externe, il n'y a rien à sonder, la source parle seule au
+// stockage et le rapport dit « direct ».
+func (s *resticSource) choosePath(ctx context.Context, params agentwire.ResticBackupParams) restic.Choice {
+	if _, isExternal := agentwire.ExternalDestinationOf(params.Target); isExternal {
+		return restic.Choice{Path: agentwire.ResticPathDirect, Reason: agentwire.ResticReachable}
+	}
+	return restic.Choose(ctx, s.dialer, s.loadTarget(params.Target), params.ForceRelay)
+}
+
+// prepareRepository rend les fichiers du dépôt visé et ses secrets, à masquer
+// dans toute sortie : ceux d'une destination externe, ou ceux du lien d'une cible.
+func (s *resticSource) prepareRepository(target string) (linkFiles, []string, error) {
+	id, isExternal := agentwire.ExternalDestinationOf(target)
+	if !isExternal {
+		return s.prepareLink(target)
+	}
+	repository, err := s.loadExternal(id)
+	if err != nil {
+		return linkFiles{}, nil, refuseWith(agentwire.ReasonResticNotProvisioned, err)
+	}
+	return linkFiles{password: repository.passwordFile, cache: repository.cacheDir, s3: &repository.s3}, repository.secrets, nil
 }
 
 // prepareLink rend les fichiers du lien et ses secrets, à masquer dans toute
@@ -300,6 +333,10 @@ func judgeExit(code int, outcome resticOutcome, err error) error {
 // local vit le temps d'une exécution ; release le ferme.
 func (s *resticSource) repositoryFor(choice restic.Choice, target string, files linkFiles) (restic.Repository, func(), error) {
 	repository := restic.Repository{Path: choice.Path, PasswordFile: files.password, CacheDir: files.cache}
+	if files.s3 != nil {
+		repository.Path, repository.S3 = restic.PathS3, files.s3
+		return repository, func() {}, nil
+	}
 	if choice.Path == agentwire.ResticPathDirect {
 		repository.RepositoryFile, repository.CACertFile = files.repository, files.caCert
 		return repository, func() {}, nil

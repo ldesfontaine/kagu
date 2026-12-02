@@ -26,6 +26,8 @@ import (
 type orderTap struct {
 	mu     sync.Mutex
 	events []string
+	// raw : ce que le flux porte, sans le secret ouvert que le robinet y ajoute.
+	raw    []string
 	orders chan agentwire.OrderBody
 }
 
@@ -40,6 +42,7 @@ func tapOrders(t *testing.T, session *machine.Session) *orderTap {
 				return
 			case event := <-session.Events():
 				tap.record(event.Name + " " + string(event.Data))
+				tap.recordRaw(event.Name + " " + string(event.Data))
 				if event.Name != agentwire.EventOrder {
 					continue
 				}
@@ -68,6 +71,20 @@ func (tap *orderTap) record(text string) {
 	tap.mu.Lock()
 	defer tap.mu.Unlock()
 	tap.events = append(tap.events, text)
+}
+
+func (tap *orderTap) recordRaw(text string) {
+	tap.mu.Lock()
+	defer tap.mu.Unlock()
+	tap.raw = append(tap.raw, text)
+}
+
+// streamText est ce que le flux a porté tel quel : le secret d'un ordre y est
+// scellé pour l'agent, jamais en clair.
+func (tap *orderTap) streamText() string {
+	tap.mu.Lock()
+	defer tap.mu.Unlock()
+	return strings.Join(tap.raw, "\n")
 }
 
 func (tap *orderTap) next(t *testing.T, kind agentwire.Kind) agentwire.OrderBody {

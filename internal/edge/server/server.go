@@ -183,6 +183,8 @@ type DirectoryService interface {
 	// CheckAddresses refait et garde le verdict des adresses du service, et
 	// les rend ; directory.ErrNotFound si le service n'existe pas.
 	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
+	// SetEnvironmentBackup coche ou décoche la sauvegarde d'un environnement.
+	SetEnvironmentBackup(ctx context.Context, id string, backup bool) error
 	// AddAddress et RemoveAddress écrivent en base seule (T07-05) ; l'ajout
 	// et son jugement d'avance (CheckAddress) passent par le juge unique des
 	// adresses, qui refuse l'hôte de l'interface (InterfaceHost) et celui d'un
@@ -436,6 +438,14 @@ type ResticService interface {
 	VerifyNow(ctx context.Context, sourceID, id string) (action.Run, error)
 	Browse(ctx context.Context, sourceID, id string, request restic.BrowseRequest) (agentwire.ResticBrowseReport, error)
 	Restore(ctx context.Context, sourceID, id string, request restic.RestoreRequest) (action.Run, error)
+	// Les destinations externes (E3) : créer rend la clé de secours, une fois.
+	CreateDestination(ctx context.Context, definition restic.DestinationDefinition) (restic.CreatedDestination, error)
+	TestDestination(ctx context.Context, id string) error
+	DeletePlan(ctx context.Context, id string) (deletion.Plan, error)
+	DeleteDestination(ctx context.Context, id, confirmName string) error
+	ExcludeService(ctx context.Context, destinationID, serviceID string) error
+	IncludeService(ctx context.Context, destinationID, serviceID string) error
+	SyncPlan(ctx context.Context) error
 }
 
 // Ce que le serveur attend du bus du direct : un abonnement par onglet.
