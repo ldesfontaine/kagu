@@ -40,8 +40,8 @@ func TestPropose_ComposeProposesOneServicePerComposeService(t *testing.T) {
 	if unit.Image != "ghcr.io/org/blog" || unit.Version != "2.1" || unit.Digest != "" || unit.ID != "" {
 		t.Fatalf("web = %+v", unit)
 	}
-	if !slices.Equal(unit.Ports, []string{"8080:80", "5353:53/udp"}) {
-		t.Fatalf("les ports IPv4 et IPv6 ne font qu'une ligne: %v", unit.Ports)
+	if !slices.Equal(unit.Ports, []string{"8080:80", "127.0.0.1:5353:53/udp"}) {
+		t.Fatalf("les ports IPv4 et IPv6 ne font qu'une ligne, la boucle locale reste: %v", unit.Ports)
 	}
 }
 
@@ -130,7 +130,9 @@ func TestPropose_AloneContainerDeclaresItByName(t *testing.T) {
 	if definition.Origin != OriginContainer || definition.Name != "my-front-1" || definition.ComposeProject != "" || len(definition.Units) != 1 {
 		t.Fatalf("definition = %+v", definition)
 	}
-	if unit := definition.Units[0]; unit.Name != "My_Front.1" || unit.ContainerName != "My_Front.1" {
+	// Une unité nouvelle a un nom sans point ni majuscule (D1 §5) ; le
+	// conteneur garde le sien.
+	if unit := definition.Units[0]; unit.Name != "my_front-1" || unit.ContainerName != "My_Front.1" {
 		t.Fatalf("unit = %+v", unit)
 	}
 }

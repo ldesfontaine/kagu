@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Les commandes de la vérification d'un dépôt local de la cible. Comme
-// ForgetRepository : le dépôt est un chemin absolu, le mot de passe un fichier
+// Les commandes de la vérification d'un dépôt, de la cible ou de la source
+// chez sa destination. Comme ForgetRepository : le mot de passe est un fichier
 // que restic lit lui-même, l'environnement remplacé.
 const (
 	// Une part des données relue par restic check, en plus de la structure :
@@ -25,50 +25,51 @@ var (
 	errVerifyPath     = errors.New("restic verify: file path invalid")
 )
 
-func verifyCommand(binary, repositoryDir, passwordFile string, tail ...string) (Command, error) {
+func verifyCommand(binary string, place Place, passwordFile string, tail ...string) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	if !filepath.IsAbs(repositoryDir) || filepath.Clean(repositoryDir) != repositoryDir {
-		return Command{}, errCommandDirectory
+	location, placeEnv, err := place.resolve()
+	if err != nil {
+		return Command{}, err
 	}
 	if !filepath.IsAbs(passwordFile) {
 		return Command{}, errCommandRepository
 	}
-	args := append([]string{"-r", repositoryDir, "--no-cache"}, tail...)
-	env := []string{commandPath, commandLocale, envPasswordFile + "=" + passwordFile}
+	args := append([]string{"-r", location, "--no-cache"}, tail...)
+	env := append([]string{commandPath, commandLocale, envPasswordFile + "=" + passwordFile}, placeEnv...)
 	return Command{Binary: binary, Args: args, Env: env}, nil
 }
 
 // CheckRepository : restic check, la structure puis une tranche des données.
-func CheckRepository(binary, repositoryDir, passwordFile string) (Command, error) {
-	return verifyCommand(binary, repositoryDir, passwordFile, "check", "--read-data-subset", checkReadSubset)
+func CheckRepository(binary string, place Place, passwordFile string) (Command, error) {
+	return verifyCommand(binary, place, passwordFile, "check", "--read-data-subset", checkReadSubset)
 }
 
 // LatestSnapshots : le plus récent instantané de chaque hôte et chemins, en
 // JSON.
-func LatestSnapshots(binary, repositoryDir, passwordFile string) (Command, error) {
-	return verifyCommand(binary, repositoryDir, passwordFile, "snapshots", "--json", "--latest", "1")
+func LatestSnapshots(binary string, place Place, passwordFile string) (Command, error) {
+	return verifyCommand(binary, place, passwordFile, "snapshots", "--json", "--latest", "1")
 }
 
 // ListSnapshot : les nœuds d'un instantané, en lignes JSON.
-func ListSnapshot(binary, repositoryDir, passwordFile, snapshotID string) (Command, error) {
+func ListSnapshot(binary string, place Place, passwordFile, snapshotID string) (Command, error) {
 	if !snapshotIDPattern(snapshotID) {
 		return Command{}, errVerifySnapshot
 	}
-	return verifyCommand(binary, repositoryDir, passwordFile, "ls", "--json", snapshotID)
+	return verifyCommand(binary, place, passwordFile, "ls", "--json", snapshotID)
 }
 
 // DumpFile : le contenu d'un fichier d'un instantané sur la sortie, sans rien
 // écrire sur le disque. Le chemin est celui de l'instantané, après « -- ».
-func DumpFile(binary, repositoryDir, passwordFile, snapshotID, path string) (Command, error) {
+func DumpFile(binary string, place Place, passwordFile, snapshotID, path string) (Command, error) {
 	if !snapshotIDPattern(snapshotID) {
 		return Command{}, errVerifySnapshot
 	}
 	if !strings.HasPrefix(path, "/") || len(path) > maxDumpPath || strings.ContainsRune(path, 0) {
 		return Command{}, errVerifyPath
 	}
-	return verifyCommand(binary, repositoryDir, passwordFile, "dump", "--", snapshotID, path)
+	return verifyCommand(binary, place, passwordFile, "dump", "--", snapshotID, path)
 }
 
 func snapshotIDPattern(id string) bool {

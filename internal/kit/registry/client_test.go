@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -302,6 +304,13 @@ func (r *recordingTransport) RoundTrip(request *http.Request) (*http.Response, e
 	return r.handler(request), nil
 }
 
+// stubbed pose le transport de banc sur les deux clients : le registre et
+// tout realm passent par lui.
+func stubbed(client *Client, transport http.RoundTripper) {
+	client.http.Transport = transport
+	client.public.Transport = transport
+}
+
 func stubResponse(status int, header http.Header, body string) *http.Response {
 	if header == nil {
 		header = http.Header{}
@@ -323,7 +332,7 @@ func TestR_D1_10(t *testing.T) {
 				return stubResponse(200, http.Header{"Link": {link}}, `{"tags":["1"]}`)
 			}}
 			client := New(nil)
-			client.http.Transport = transport
+			stubbed(client, transport)
 			ref, _ := Parse("127.0.0.1:5000/library/alpine:1")
 			tags, err := client.Tags(context.Background(), ref)
 			if err != nil || len(tags) != 1 {
@@ -351,7 +360,7 @@ func TestR_D1_10(t *testing.T) {
 			return stubResponse(401, http.Header{"Www-Authenticate": {`Bearer realm="http://127.0.0.1:1/token",service="x"`}}, "")
 		}}
 		client := New(Static{"registry.example.test": {Username: "lucas", Password: "secret"}})
-		client.http.Transport = transport
+		stubbed(client, transport)
 		ref, _ := Parse("registry.example.test/library/alpine:1")
 		if _, err := client.Tags(context.Background(), ref); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("err = %v, want ErrUnauthorized", err)
@@ -360,6 +369,127 @@ func TestR_D1_10(t *testing.T) {
 			if request.URL.Host != "registry.example.test" {
 				t.Fatalf("request to %s", request.URL)
 			}
+		}
+	})
+
+	// N-6 : un realm https vers un hôte privé (egress.Private) ou interdit
+	// (egress.Forbidden) n'est suivi que si le registre est lui-même privé,
+	// comme pour http ; jamais vers le lien-local.
+	t.Run("realm privé pour un registre public : unauthorized sans requête", func(t *testing.T) {
+		for _, realm := range []string{
+			"https://10.0.0.1/token",
+			"https://10.0.0.1:8443/token",
+			"https://127.0.0.1/token",
+			"https://[::1]/token",
+			"https://172.17.0.1/token",
+			"https://192.168.1.1/token",
+			"https://100.64.0.1/token",
+			"https://[::ffff:10.0.0.1]/token",
+			"https://0.0.0.0/token",
+			"https://169.254.169.254/token",
+			"https://localhost/token",
+		} {
+			transport := &recordingTransport{handler: func(*http.Request) *http.Response {
+				return stubResponse(401, http.Header{"Www-Authenticate": {fmt.Sprintf(`Bearer realm="%s",service="x"`, realm)}}, "")
+			}}
+			client := New(nil)
+			stubbed(client, transport)
+			ref, _ := Parse("registry.example.test/library/alpine:1")
+			if _, err := client.Tags(context.Background(), ref); !errors.Is(err, ErrUnauthorized) {
+				t.Errorf("%s: err = %v, want ErrUnauthorized", realm, err)
+			}
+			for _, request := range transport.requests {
+				if request.URL.Host != "registry.example.test" {
+					t.Errorf("%s: request to %s", realm, request.URL)
+				}
+			}
+		}
+	})
+
+	t.Run("realm privé pour un registre privé : suivi, jamais le lien-local", func(t *testing.T) {
+		cases := []struct {
+			registry, realm string
+			followed        bool
+		}{
+			{"10.0.0.5:5000", "https://10.0.0.1/token", true},
+			{"192.168.1.10", "https://192.168.1.10:8443/token", true},
+			{"127.0.0.1:5000", "http://127.0.0.1:5001/token", true},
+			{"10.0.0.5:5000", "https://169.254.169.254/token", false},
+		}
+		for _, tc := range cases {
+			transport := &recordingTransport{handler: func(request *http.Request) *http.Response {
+				if request.URL.Path == "/token" {
+					return stubResponse(200, nil, `{"token":"t"}`)
+				}
+				if request.Header.Get("Authorization") == "" {
+					return stubResponse(401, http.Header{"Www-Authenticate": {fmt.Sprintf(`Bearer realm="%s"`, tc.realm)}}, "")
+				}
+				return stubResponse(200, nil, `{"tags":[]}`)
+			}}
+			client := New(nil)
+			stubbed(client, transport)
+			ref, _ := Parse(tc.registry + "/library/alpine:1")
+			_, err := client.Tags(context.Background(), ref)
+			asked := slices.ContainsFunc(transport.requests, func(request *http.Request) bool { return request.URL.Path == "/token" })
+			if asked != tc.followed || (tc.followed && err != nil) || (!tc.followed && !errors.Is(err, ErrUnauthorized)) {
+				t.Errorf("%s for %s: realm asked %v, err %v; want followed %v", tc.realm, tc.registry, asked, err, tc.followed)
+			}
+		}
+	})
+
+	// N-6 : un realm nommé qui résout vers le réseau local (realm.localhost,
+	// la boucle locale) n'est suivi que pour un registre privé. Pour un
+	// registre public, la garde egress le refuse à la connexion, après
+	// résolution : unauthorized, aucune connexion, aucun trousseau parti.
+	t.Run("realm nommé qui résout en privé : refusé au registre public, suivi pour le privé", func(t *testing.T) {
+		var connections atomic.Int32
+		realmServer := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"token":"t"}`)
+		}))
+		realmServer.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				connections.Add(1)
+			}
+		}
+		realmServer.StartTLS()
+		t.Cleanup(realmServer.Close)
+		_, port, _ := net.SplitHostPort(realmServer.Listener.Addr().String())
+		realmHost := "realm.localhost:" + port
+		registryAnswer := func(request *http.Request) *http.Response {
+			if request.URL.Host == realmHost {
+				return stubResponse(200, nil, `{"token":"t"}`)
+			}
+			if request.Header.Get("Authorization") == "" {
+				return stubResponse(401, http.Header{"Www-Authenticate": {`Bearer realm="https://` + realmHost + `/token",service="x"`}}, "")
+			}
+			return stubResponse(200, nil, `{"tags":[]}`)
+		}
+
+		public := &recordingTransport{handler: registryAnswer}
+		client := New(Static{"registry.example.org": {Username: "lucas", Password: "secret"}})
+		client.http.Transport = public
+		ref, _ := Parse("registry.example.org/library/alpine:1")
+		if _, err := client.Tags(context.Background(), ref); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("public registry: err = %v, want ErrUnauthorized", err)
+		}
+		if got := connections.Load(); got != 0 {
+			t.Fatalf("public registry: %d connections to the realm, want none", got)
+		}
+		for _, request := range public.requests {
+			if request.URL.Host != "registry.example.org" || request.Header.Get("Authorization") != "" {
+				t.Fatalf("public registry: request %s with Authorization %q", request.URL, request.Header.Get("Authorization"))
+			}
+		}
+
+		private := &recordingTransport{handler: registryAnswer}
+		client = New(nil)
+		client.http.Transport = private
+		ref, _ = Parse("10.0.0.5:5000/library/alpine:1")
+		if _, err := client.Tags(context.Background(), ref); err != nil {
+			t.Fatalf("private registry: %v", err)
+		}
+		if !slices.ContainsFunc(private.requests, func(request *http.Request) bool { return request.URL.Host == realmHost }) {
+			t.Fatal("private registry: the realm was not followed")
 		}
 	})
 
@@ -386,7 +516,7 @@ func TestR_D1_10(t *testing.T) {
 				return stubResponse(200, nil, `{"tags":[]}`)
 			}}
 			client := New(Static{tc.registry: {Username: "lucas", Password: "secret"}})
-			client.http.Transport = transport
+			stubbed(client, transport)
 			ref, _ := Parse(tc.registry + "/library/alpine:1")
 			if _, err := client.Tags(context.Background(), ref); err != nil {
 				t.Fatalf("%s: %v", tc.realm, err)

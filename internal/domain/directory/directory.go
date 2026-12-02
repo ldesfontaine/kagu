@@ -138,12 +138,21 @@ var (
 	ErrContainerNameInvalid  = refusal.Invalid("directory.container_name_invalid", "container name is required for a container service, and only for it")
 	ErrSystemdUnitInvalid    = refusal.Invalid("directory.systemd_unit_invalid", "systemd unit is required for a binary service, and only for it")
 	ErrUnitKeyDuplicate      = refusal.Invalid("directory.unit_key_duplicate", "two units of the service declare the same container name or systemd unit")
-	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port, with an optional /tcp or /udp")
+	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port or 127.0.0.1:host:port, with an optional /tcp or /udp")
 	ErrDataPathInvalid       = refusal.Invalid("directory.data_path_invalid", "unit data path must be a clean absolute path inside the container, never /, and only for a container")
 	ErrEnvInvalid            = refusal.Invalid("directory.env_invalid", "unit env holds at most 64 variables, each a name and a value of 256 bytes at most, without line break or $ other than ${address} and ${proxy_subnet}, and only for a container")
 	ErrExposeInvalid         = refusal.Invalid("directory.expose_invalid", "unit expose must be ports without host, with an optional /tcp or /udp, and only for a container")
 	ErrDependsOnInvalid      = refusal.Invalid("directory.depends_on_invalid", "unit depends_on must name other units of the service, each once, and only for a container")
 	ErrHealthInvalid         = refusal.Invalid("directory.health_invalid", "unit health must be a CMD test with an interval of 5 to 300 s, a timeout of 1 to 60 s, 1 to 20 retries and a start period of 0 to 600 s, and only for a container")
+	// R-D1-16 : une image d'un registre de la machine ou de son réseau ne se
+	// déclare que par une personne qui le confirme ; jamais par un jeton.
+	ErrRegistryLocal    = refusal.Invalid("directory.registry_local", "an image of the declaration comes from a registry on this machine or its network: only a person declares it, after confirming")
+	ErrDataMountInvalid = refusal.Invalid("directory.data_mount_invalid", "a unit has at most 8 data folders, each named with lowercase letters, digits, _ and -, once, and only for a container")
+	// R-D1-4 : un dossier de données ne tombe jamais sur celui d'une autre
+	// unité du service, ni sur le dossier qu'aurait une unité de ce nom.
+	ErrDataDirClash       = refusal.Invalid("directory.data_dir_clash", "this data folder would land on the folder of another unit of the service")
+	ErrCommandInvalid     = refusal.Invalid("directory.command_invalid", "unit command and entrypoint hold at most 16 arguments of 256 bytes, without line break or $, and only for a container")
+	ErrMemoryLimitInvalid = refusal.Invalid("directory.memory_limit_invalid", "unit memory limit must be from 16 MiB to the memory of the machine, 1 TiB at most, and only for a container")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
@@ -246,9 +255,13 @@ type Unit struct {
 	ContainerName string
 	SystemdUnit   string
 	Ports         []string
-	// Chemin absolu dans le conteneur où monter ./data/<unité> au
-	// déploiement ; vide : aucun dossier de données.
-	DataPath string
+	// Les dossiers montés au déploiement, chacun avec le Dir figé à son
+	// ajout (R-VIE-7).
+	DataMounts []DataMount
+	Command    []string
+	Entrypoint []string
+	// En Mio ; 0 : aucune limite.
+	MemoryLimitMB int
 	// Le vocabulaire Compose d'une unité gérée (D1 §5). Env peut porter
 	// ${address} et ${proxy_subnet}, que le rendu remplace.
 	Env       map[string]string
@@ -258,6 +271,39 @@ type Unit struct {
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
+}
+
+// DataMount est un dossier de données : son nom, le chemin du conteneur où
+// il se monte, et Dir, le dossier sous data/ que l'annuaire a figé à son
+// ajout : <unité> pour le premier, <unité>.<nom> ensuite. Le rendu le lit
+// et ne le recalcule jamais.
+type DataMount struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  string `json:"dir"`
+}
+
+// DataPathMount : le nom du dossier que donne un chemin seul, data_path de
+// l'API et du fichier d'apply ; la migration 072 nomme ainsi le dossier
+// qu'elle recopie.
+const DataPathMount = "data"
+
+// DataMountsOfPath rend le dossier d'un chemin seul ; aucun pour un chemin
+// vide.
+func DataMountsOfPath(target string) []DataMount {
+	if target == "" {
+		return nil
+	}
+	return []DataMount{{Name: DataPathMount, Path: target}}
+}
+
+// FirstDataPath rend le chemin du premier dossier, ce que data_path montre ;
+// vide s'il n'y en a aucun.
+func FirstDataPath(mounts []DataMount) string {
+	if len(mounts) == 0 {
+		return ""
+	}
+	return mounts[0].Path
 }
 
 // Project regroupe des services par ses environnements ; il naît avec son
@@ -337,12 +383,15 @@ type UnitDefinition struct {
 	ContainerName string   `json:"container_name"`
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
-	// Chemin absolu dans le conteneur où monter ./data/<unité> ; vide : aucun.
-	DataPath  string                   `json:"data_path"`
-	Env       map[string]string        `json:"env"`
-	Expose    []string                 `json:"expose"`
-	DependsOn []string                 `json:"depends_on"`
-	Health    *agentwire.ComposeHealth `json:"health"`
+	// Le Dir d'un dossier n'est pas lu : l'annuaire le pose.
+	DataMounts    []DataMount              `json:"data_mounts"`
+	Command       []string                 `json:"command"`
+	Entrypoint    []string                 `json:"entrypoint"`
+	MemoryLimitMB int                      `json:"memory_limit_mb"`
+	Env           map[string]string        `json:"env"`
+	Expose        []string                 `json:"expose"`
+	DependsOn     []string                 `json:"depends_on"`
+	Health        *agentwire.ComposeHealth `json:"health"`
 	// Vide : Complete la pose à watch.
 	UpdatePolicy container.UpdatePolicy `json:"update_policy"`
 }

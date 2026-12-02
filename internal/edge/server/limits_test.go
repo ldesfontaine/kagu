@@ -373,6 +373,35 @@ func TestR_A2_18_EveryStreamRouteExists(t *testing.T) {
 	}
 }
 
+// R-A2-18 : les listes entières de flux et de transferts se figent. Une route
+// ajoutée à l'une ou l'autre échappe à la durée d'écriture de 30 s : elle ne
+// s'y met qu'en le disant ici.
+func TestR_A2_18_StreamAndTransferRoutesAreFrozen(t *testing.T) {
+	wantStreams := []string{
+		"GET /agent/stream",
+		"GET /api/containers/{id}/logs/stream",
+		"GET /api/events",
+		"GET /statut/{slug}/api/events",
+	}
+	wantTransfers := []string{
+		"GET " + agentwire.ParcelRoute + "{parcel}/{name}",
+		"GET " + agentwire.ResticRelayBodyRoute + "{id}",
+		"GET " + releaseFilesPattern,
+		"POST " + agentwire.ResticRelayResponseRoute + "{id}",
+		"PUT " + agentwire.ParcelRoute + "{parcel}/{name}",
+		anyMethod + " " + agentwire.ResticRelayRoute + "{target}/",
+	}
+	for name, pair := range map[string][2][]string{
+		"streamRoutes":   {streamRoutes, wantStreams},
+		"transferRoutes": {transferRoutes, wantTransfers},
+	} {
+		got, want := slices.Sorted(slices.Values(pair[0])), slices.Sorted(slices.Values(pair[1]))
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %v, attendu %v", name, got, want)
+		}
+	}
+}
+
 // Derrière un mandataire de confiance, la borne par source se prend sur
 // l'adresse que la requête donne, lue comme partout (clientAddress) ; un pair
 // qui n'est pas un mandataire reste compté par connexion, pas ici.

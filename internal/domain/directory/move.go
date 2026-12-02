@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -86,4 +87,35 @@ func (d *Directory) MoveService(ctx context.Context, id string, to Destination) 
 	}
 	d.changed()
 	return d.store.GetDeclaredService(ctx, id)
+}
+
+// EnvironmentBackup est un environnement tel que la case de sauvegarde le lit :
+// son nom et son projet, pour l'audit, et la case avant le geste.
+type EnvironmentBackup struct {
+	ID          string
+	Name        string
+	ProjectName string
+	Backup      bool
+}
+
+// SetEnvironmentBackup coche ou décoche la sauvegarde d'un environnement
+// (R-E3-18) : décoché, ses services sortent du plan de chaque destination et de
+// la sauvegarde d'avant déploiement ; ce qui est déjà sauvegardé reste jusqu'à
+// la fin de sa rétention. Un geste vers l'état où il est déjà n'écrit rien. Le
+// plan se remet d'accord ensuite, chez la sauvegarde (restic.SyncPlan).
+func (d *Directory) SetEnvironmentBackup(ctx context.Context, id string, backup bool) error {
+	before, err := d.store.SetEnvironmentBackup(ctx, id, backup)
+	if err != nil {
+		return err
+	}
+	if before.Backup == backup {
+		return nil
+	}
+	d.logger.Info("environment backup set", "environment_id", id, "backup", backup)
+	d.auditor.Record(ctx, audit.Event{
+		Action: audit.EnvironmentBackupSet, ObjectID: id, ObjectName: before.Name,
+		Details: audit.Details{"project": before.ProjectName, "backup": strconv.FormatBool(backup)},
+	})
+	d.changed()
+	return nil
 }

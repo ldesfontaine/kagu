@@ -8,7 +8,7 @@ import (
 
 // Ce que le module Sauvegardes constate : les constats de sa supervision, à
 // chaque passage. Un constat ouvre ou aggrave l'alerte de son objet ; celle
-// dont le constat ne revient plus se résout. Les cinq types sont à elle seule :
+// dont le constat ne revient plus se résout. Les six types sont à elle seule :
 // aucun autre composant n'ouvre ni ne reprend ces alertes.
 func (e *Engine) BackupsJudged(ctx context.Context, findings []restic.Finding) {
 	seen := map[string]bool{}
@@ -32,7 +32,7 @@ func (e *Engine) BackupsJudged(ctx context.Context, findings []restic.Finding) {
 }
 
 func backupKinds() []Kind {
-	return []Kind{KindBackupStale, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable}
+	return []Kind{KindBackupStale, KindBackupFailed, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable}
 }
 
 func backupFact(finding restic.Finding) Fact {

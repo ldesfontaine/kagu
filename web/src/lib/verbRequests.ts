@@ -10,6 +10,10 @@ export const declareService = "service.declare";
 // plan du retrait.
 export const deleteProject = "project.delete";
 
+// Le verbe qui ajoute une adresse à un service : la demande dit l'hôte et le
+// chemin, la confirmation est simple.
+export const addServiceAddress = "service.address.add";
+
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît
 // pas encore se montre par son identifiant : la demande reste lisible et
@@ -23,6 +27,9 @@ export function requestPhrase(t: Translate, request: VerbRequest): string {
   }
   if (request.verb === declareService) {
     return t(request.object.id === "" ? "verb_request.service_create" : "verb_request.service_declare", request.object.name);
+  }
+  if (request.verb === addServiceAddress) {
+    return t("verb_request.service_address_add", String(request.body["host"] ?? ""), String(request.body["path"] ?? "/"), request.object.name);
   }
   return `${request.verb} : ${request.object.name}`;
 }

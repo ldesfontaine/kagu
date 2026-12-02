@@ -127,11 +127,11 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 			t.Errorf("001_schema.sql seulement : %s", line)
 		}
 	}
-	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 88 {
-		t.Errorf("%d tables, 88 attendues (87 et schema_migrations)", tables)
+	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 91 {
+		t.Errorf("%d tables, 91 attendues (90 et schema_migrations)", tables)
 	}
 	versions, err := fresh.AppliedVersions(context.Background())
-	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 69}) {
+	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 72}) {
 		t.Fatalf("versions notées : %v %v", versions, err)
 	}
 }
@@ -185,12 +185,7 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 // waitingTables sont des tables créées avant leur code. Une entrée porte la
 // décision validée qui la fonde, datée ; elle sort d'ici avec le ticket qui
 // écrit la table (TestSchema_WaitingTablesAreStillUntouched le dit).
-var waitingTables = map[string]string{
-	// Q-T09-04-1, tranchée dans le dossier (12-tickets, T09-04), 30/11/2026 :
-	// la table naît vide et sans route pour la clé étrangère de
-	// restic_backups ; elle sort d'ici avec T09-06.
-	"external_destinations": "Q-T09-04-1, 30/11/2026",
-}
+var waitingTables = map[string]string{}
 
 // storeTouches dit si le Go du store lit la table et s'il l'écrit : la
 // lecture que fait la garde du schéma mort, et son verdict inverse pour

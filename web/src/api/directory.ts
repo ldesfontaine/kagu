@@ -325,15 +325,18 @@ export interface ServiceRequest {
   units: ServiceUnitRequest[];
   // Vide : rangé nulle part.
   environment_id: string;
+  // Présent seulement quand la personne a confirmé que l'image vient d'un
+  // registre sur sa machine ou son réseau (directory.registry_local).
+  local_registry?: true;
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
 type ProposedUnit = Omit<ServiceUnitRequest, "update_policy"> & { update_policy?: UpdatePolicy };
 
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
-// le corps de la création, à ses unités près.
+// le corps de la création, à ses unités et à l'accord du registre local près.
 export interface ProposalResponse {
-  definition: Omit<ServiceRequest, "units"> & { units: ProposedUnit[] };
+  definition: Omit<ServiceRequest, "units" | "local_registry"> & { units: ProposedUnit[] };
 }
 
 // publication nul : le projet n'est pas publié. environment : le nom du
@@ -520,6 +523,27 @@ export async function checkAddresses(id: string): Promise<AddressesResponse> {
   return api.send<AddressesResponse>(route("POST /api/directory/services/{id}/addresses/actions/check", { id }));
 }
 
+// Ce que l'opérateur donne pour une adresse : un nom et, s'il le faut, un
+// chemin ; le serveur juge l'un et l'autre (address.host_reserved,
+// address.host_taken).
+export interface AddressRequest {
+  host: string;
+  path: string;
+}
+
+// L'identifiant de l'adresse écrite : celui que son retrait vise.
+export interface AddressCreated {
+  id: string;
+}
+
+export async function addAddress(serviceID: string, body: AddressRequest): Promise<AddressCreated> {
+  return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
+}
+
+export async function removeAddress(serviceID: string, addressID: string): Promise<void> {
+  return api.send(route("DELETE /api/directory/services/{id}/addresses/{address}", { id: serviceID, address: addressID }));
+}
+
 // Un projet où ranger un service qui en avait plusieurs, et son principal ;
 // environment_id vide : le projet n'existe pas, le choisir le crée.
 export interface PlacementOption {
@@ -573,6 +597,9 @@ export interface DeployPlan {
   // geste tient son verrou (le serveur refuserait un second) ; vide quand
   // rien ne dit l'état.
   state: DeclaredServiceState;
+  // Un geste tient le verrou du service, même quand sa machine ne signale plus
+  // et que state se tait : « Redéployer » et « Passer à » grisent d'après lui.
+  service_busy: boolean;
   last_run: ActionRun | null;
   // L'agent sait revenir seul à la version d'avant ; faux, le serveur refuse
   // la montée de version (deploy.rollback_unavailable).

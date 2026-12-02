@@ -61,10 +61,20 @@ func migrateBeforeServiceReleases(t *testing.T) *DB {
 		('run_blog', 'docker.deploy', 'vps-1', 'svc_blog', 'succeeded', '', 9, 1, 'operator', 5),
 		('run_draft', 'docker.deploy', 'vps-1', 'svc_draft', 'succeeded', '', 9, 2, 'operator', 5)`)
 	// Le vocabulaire Compose de la 067 entre aussi dans l'instantané.
+	// Le dossier de données d'avant la 072 : le même instantané doit le porter.
 	exec(t, db, `UPDATE service_units SET env = '{"TZ":"Europe/Paris"}', expose = '["2368"]', depends_on = '["db"]',
-		health = '{"test":["CMD","true"]}' WHERE id = 'unt_blog_app'`)
+		health = '{"test":["CMD","true"]}', data_path = '/var/lib/ghost/content' WHERE id = 'unt_blog_app'`)
 	if err := db.apply(ctx, releases, releasesVersion); err != nil {
 		t.Fatal(err)
+	}
+	// Les migrations d'après (la 072 range data_path en dossier) : la lecture
+	// du code, qu'on compare à l'instantané, est celle d'aujourd'hui.
+	for _, name := range names {
+		if version := migrationVersion(name); version > releasesVersion {
+			if err := db.apply(ctx, name, version); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	return db
 }
@@ -119,6 +129,9 @@ func TestMigrationServiceReleases_TheFrozenReadIsTheDeclarationAt69(t *testing.T
 		want, err := deploy.SnapshotOf(service.Definition())
 		if err != nil {
 			t.Fatal(err)
+		}
+		if serviceID == "svc_blog" && !strings.Contains(string(want), `"dir":"app"`) {
+			t.Fatalf("the declaration carries no data folder: %s", want)
 		}
 		if got := text(t, db, `SELECT snapshot FROM service_releases WHERE service_id = ?`, serviceID); got != string(want) {
 			t.Errorf("%s:\n%s\nwant\n%s", serviceID, got, want)

@@ -22,6 +22,9 @@ type backupOverviewJSON struct {
 	Sources  []overviewSourceJSON  `json:"sources"`
 	Targets  []overviewTargetJSON  `json:"targets"`
 	Machines []overviewMachineJSON `json:"machines"`
+	// Les destinations externes, leur plan, et la case de chaque environnement.
+	Destinations []overviewDestinationJSON `json:"destinations"`
+	Environments []overviewEnvironmentJSON `json:"environments"`
 }
 
 type overviewSourceJSON struct {
@@ -42,6 +45,11 @@ type overviewSourceJSON struct {
 	// Portée service : ce que « le service entier » prendra ; [] sinon.
 	Parts       []overviewSourcePartJSON `json:"parts"`
 	Protections []overviewProtectionJSON `json:"protections"`
+	// La pastille d'un service géré qui a des données : no_backup (aucune
+	// sauvegarde réussie : pas de destination, sorti du plan, ou jamais
+	// réussie), env_off (son environnement est sorti des sauvegardes : un
+	// choix, sans alerte) ; vide sinon. L'écran la traduit, ne la recalcule pas.
+	Coverage string `json:"coverage"`
 }
 
 // Une partie d'un service : folder (name vide), volume (son nom) ou database
@@ -70,7 +78,10 @@ type overviewProtectionJSON struct {
 	Scope             string `json:"scope"`
 	TargetMachineID   string `json:"target_machine_id"`
 	TargetMachineName string `json:"target_machine_name"`
-	Storage           string `json:"storage"`
+	// restic : la destination externe, à la place de la cible.
+	DestinationID   string `json:"destination_id"`
+	DestinationName string `json:"destination_name"`
+	Storage         string `json:"storage"`
 	// Vue chez Proxmox : le stockage de la plus récente archive.
 	ArchiveStorage string `json:"archive_storage"`
 	// ok, late, failed, refused, running, never ou unknown ; reason est un mot
@@ -236,9 +247,11 @@ func (s *Server) getBackupOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	recipient := s.keyringRecipient(r.Context())
 	s.writeAPI(w, http.StatusOK, backupOverviewJSON{
-		Sources:  httpx.ConvertAll(overview.Sources, func(source restic.Source) overviewSourceJSON { return overviewSourceToJSON(source, recipient) }),
-		Targets:  httpx.ConvertAll(overview.Targets, overviewTargetToJSON),
-		Machines: httpx.ConvertAll(overview.Machines, overviewMachineToJSON),
+		Sources:      httpx.ConvertAll(overview.Sources, func(source restic.Source) overviewSourceJSON { return overviewSourceToJSON(source, recipient) }),
+		Targets:      httpx.ConvertAll(overview.Targets, overviewTargetToJSON),
+		Machines:     httpx.ConvertAll(overview.Machines, overviewMachineToJSON),
+		Destinations: httpx.ConvertAll(overview.Destinations, overviewDestinationToJSON),
+		Environments: httpx.ConvertAll(overview.Environments, overviewEnvironmentToJSON),
 	})
 }
 
@@ -256,7 +269,7 @@ func overviewSourceToJSON(source restic.Source, recipient string) overviewSource
 	out := overviewSourceJSON{
 		Key: source.Key, Kind: source.Kind, Name: source.Name, MachineID: source.MachineID, MachineName: source.MachineName,
 		ServiceID: stringOrNil(source.ServiceID), Driver: source.Driver, UsedBy: orEmpty(source.UsedBy),
-		ObservedUnknown: source.ObservedUnknown, Protections: httpx.ConvertAll(source.Protections, func(protection restic.Protection) overviewProtectionJSON {
+		ObservedUnknown: source.ObservedUnknown, Coverage: source.Coverage, Protections: httpx.ConvertAll(source.Protections, func(protection restic.Protection) overviewProtectionJSON {
 			return overviewProtectionToJSON(protection, source, recipient)
 		}),
 		Parts: httpx.ConvertAll(source.Parts, func(part restic.SourcePart) overviewSourcePartJSON {
@@ -301,7 +314,8 @@ func overviewProtectionToJSON(protection restic.Protection, source restic.Source
 	out := overviewProtectionJSON{
 		Fix:    protectionFix(protection, source, recipient),
 		Origin: protection.Origin, ID: protection.ID, Name: protection.Name, Scope: protection.Scope,
-		TargetMachineID: protection.TargetMachineID, TargetMachineName: protection.TargetMachineName, Storage: protection.Storage,
+		TargetMachineID: protection.TargetMachineID, TargetMachineName: protection.TargetMachineName,
+		DestinationID: protection.DestinationID, DestinationName: protection.DestinationName, Storage: protection.Storage,
 		ArchiveStorage: protection.ArchiveStorage, State: protection.State, Reason: protection.Reason, LastAt: httpx.TimeOrNil(protection.LastAt),
 		LastSuccessAt: httpx.TimeOrNil(protection.LastSuccessAt), NextAt: httpx.TimeOrNil(protection.NextAt),
 		Schedule: protection.Schedule, SizeBytes: protection.SizeBytes,
@@ -317,11 +331,8 @@ func overviewProtectionToJSON(protection restic.Protection, source restic.Source
 		out.Retention.LastForget = &lastForgetJSON{At: httpx.TimeOrNil(forget.At), State: forget.State, Reason: forget.Reason}
 	}
 	if verify := protection.Verify; verify != nil {
-		out.Verify = &overviewVerifyJSON{
-			State: verify.State, Reason: verify.Reason, At: httpx.TimeOrNil(verify.At), SuccessAt: httpx.TimeOrNil(verify.SuccessAt),
-			Snapshots: verify.Snapshots, Files: verify.Files, Bytes: verify.Bytes,
-			Right: string(verify.Right.State), RightReason: verify.Right.Reason, Stale: verify.IsStale,
-		}
+		converted := overviewVerifyToJSON(*verify)
+		out.Verify = &converted
 	}
 	if path := protection.Path; path != nil {
 		out.Path = &overviewPathJSON{
@@ -330,6 +341,14 @@ func overviewProtectionToJSON(protection restic.Protection, source restic.Source
 		}
 	}
 	return out
+}
+
+func overviewVerifyToJSON(verify restic.VerifyView) overviewVerifyJSON {
+	return overviewVerifyJSON{
+		State: verify.State, Reason: verify.Reason, At: httpx.TimeOrNil(verify.At), SuccessAt: httpx.TimeOrNil(verify.SuccessAt),
+		Snapshots: verify.Snapshots, Files: verify.Files, Bytes: verify.Bytes,
+		Right: string(verify.Right.State), RightReason: verify.Right.Reason, Stale: verify.IsStale,
+	}
 }
 
 func resticRunToJSON(run restic.RunRecord) resticRunJSON {

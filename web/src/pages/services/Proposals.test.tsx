@@ -9,8 +9,19 @@ vi.mock("../../i18n/context", () => ({
   useT: () => (key: string, ...args: (string | number)[]) => (args.length === 0 ? key : `${key}(${args.join("|")})`),
 }));
 
+// La question du registre local en cours, s'il y en a une.
+const asking = vi.hoisted(() => ({ current: null as { key: number; name: string } | null }));
 vi.mock("../../hooks/useProposalActions", () => ({
-  useProposalActions: () => ({ accept: () => {}, acceptAll: () => {}, ignore: () => {}, stopIgnoring: () => {}, busy: false, error: null, all: null }),
+  useProposalActions: () => ({
+    accept: () => {},
+    acceptAll: () => {},
+    ignore: () => {},
+    stopIgnoring: () => {},
+    busy: false,
+    error: null,
+    all: null,
+    question: { current: asking.current, confirm: () => {}, cancel: () => {} },
+  }),
 }));
 
 // Le menu est fermé au rendu statique : on le remplace par la liste de ses choix.
@@ -39,7 +50,8 @@ function group(name: string, over: Partial<UndeclaredGroup> = {}): UndeclaredGro
   } as UndeclaredGroup;
 }
 
-function render(groups: UndeclaredGroup[]): string {
+function render(groups: UndeclaredGroup[], question: { key: number; name: string } | null = null): string {
+  asking.current = question;
   return renderToStaticMarkup(
     <MemoryRouter>
       <Proposals groups={groups} />
@@ -82,4 +94,15 @@ test("« Tout accepter » est dans l'en-tête de la carte, à partir de deux pro
 test("les noms sont en texte courant, pas en monospace", () => {
   const [row] = rows(render([group("traefik")]));
   expect(row).not.toMatch(/class="mono[^"]*">traefik</);
+});
+
+// R-D1-16 : un refus faute d'accord sur le registre local pose la question,
+// en nommant la proposition, comme dans l'assistant.
+test("une acceptation refusée pour le registre local pose la question, avec le nom de la proposition", () => {
+  const markup = render([group("app"), group("traefik")], { key: 1, name: "app" });
+  const question = markup.slice(markup.indexOf("directory.registry_local_question") - 200, markup.indexOf("<table"));
+  expect(question).toContain(">app<");
+  expect(markup).toContain("confirm.yes");
+  expect(markup).toContain("confirm.cancel");
+  expect(render([group("app"), group("traefik")])).not.toContain("directory.registry_local_question");
 });

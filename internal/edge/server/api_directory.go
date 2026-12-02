@@ -54,8 +54,8 @@ type unitJSON struct {
 	ContainerName string   `json:"container_name"`
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
-	// Le dossier du conteneur que le déploiement monte sur la machine ;
-	// vide : aucun.
+	// Le chemin du premier dossier de données, celui que le déploiement
+	// monte en ./data/<unité> ; vide : aucun.
 	DataPath string `json:"data_path"`
 	// Ce que l'opérateur veut des mises à jour de l'image : watch, hold,
 	// ignore.
@@ -166,6 +166,9 @@ type declaredServiceRequest struct {
 	Units          []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
+	// LocalRegistry : la personne a confirmé une image d'un registre de sa
+	// machine ou de son réseau (R-D1-16). Hors du corps d'un jeton.
+	LocalRegistry bool `json:"local_registry,omitempty"`
 }
 
 type unitRequest struct {
@@ -236,7 +239,11 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 	if err != nil {
 		return nil, err
 	}
-	shown, err := s.shownStates(ctx, services)
+	busy, err := s.reader.ServicesWithOpenRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	shown, err := s.shownStates(ctx, services, busy)
 	if err != nil {
 		return nil, err
 	}
@@ -255,17 +262,13 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 }
 
 // shownStates lit l'état des services donnés : leurs conteneurs et leurs
-// machines, chacun chez son composant.
-func (s *Server) shownStates(ctx context.Context, services []directory.Service) (map[string]directory.Shown, error) {
+// machines, chacun chez son composant ; busy est le verrou, lu par l'appelant.
+func (s *Server) shownStates(ctx context.Context, services []directory.Service, busy map[string]bool) (map[string]directory.Shown, error) {
 	containers, err := s.containers.List(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	machines, err := s.machines.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	busy, err := s.reader.ServicesWithOpenRun(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +286,7 @@ func unitToJSON(unit directory.Unit) unitJSON {
 		ContainerName: unit.ContainerName,
 		SystemdUnit:   unit.SystemdUnit,
 		Ports:         orEmpty(unit.Ports),
-		DataPath:      unit.DataPath,
+		DataPath:      directory.FirstDataPath(unit.DataMounts),
 		UpdatePolicy:  string(unit.UpdatePolicy),
 	}
 }
@@ -364,7 +367,7 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			ContainerName: unit.ContainerName,
 			SystemdUnit:   unit.SystemdUnit,
 			Ports:         unit.Ports,
-			DataPath:      unit.DataPath,
+			DataMounts:    directory.DataMountsOfPath(unit.DataPath),
 			UpdatePolicy:  container.UpdatePolicy(unit.UpdatePolicy),
 		})
 	}
@@ -428,7 +431,11 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	created, err := s.directory.CreateService(r.Context(), declaredServiceDefinition(request))
+	definition := declaredServiceDefinition(request)
+	if s.failed(w, r, s.checkRegistries(r, nil, definition, request.LocalRegistry), nil) {
+		return
+	}
+	created, err := s.directory.CreateService(r.Context(), definition)
 	if s.failed(w, r, err, nil) {
 		return
 	}
@@ -446,7 +453,19 @@ func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	updated, err := s.directory.UpdateService(r.Context(), r.PathValue("id"), declaredServiceDefinition(request))
+	before, found, err := s.declaredBefore(r.Context(), r.PathValue("id"))
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	if !found {
+		s.apiNotFound(w)
+		return
+	}
+	definition := declaredServiceDefinition(request)
+	if s.failed(w, r, s.checkRegistries(r, before, definition, request.LocalRegistry), nil) {
+		return
+	}
+	updated, err := s.directory.UpdateService(r.Context(), r.PathValue("id"), definition)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

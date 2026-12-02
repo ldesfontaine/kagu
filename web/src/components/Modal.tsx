@@ -30,13 +30,15 @@ export function ModalCancel() {
 // jamais perdre une saisie. Échap, la croix et « Annuler » ferment ; si dirty
 // (la saisie a changé), la question « Abandonner la saisie ? » passe avant.
 // onClose dit à l'appelant de la démonter, en général en revenant à
-// l'adresse d'arrière-plan. Elle est montée pour un usage et démontée à la
+// l'adresse d'arrière-plan. closable faux : ni Échap, ni croix ; seul un
+// bouton du pied la ferme (ce qu'on ne doit pas perdre d'un geste distrait). Elle est montée pour un usage et démontée à la
 // fermeture : rien de ce qui y est tapé ne survit.
 export function Modal({
   title,
   onClose,
   dirty = false,
   wide = false,
+  closable = true,
   actions,
   children,
 }: {
@@ -44,6 +46,7 @@ export function Modal({
   onClose: () => void;
   dirty?: boolean;
   wide?: boolean;
+  closable?: boolean;
   // Le pied de la fenêtre : ses boutons. Remplacé par la question d'abandon
   // pendant qu'elle est posée.
   actions?: ReactNode;
@@ -79,7 +82,11 @@ export function Modal({
       onClose();
     }
   };
-  const requestClose = () => send("request_close");
+  const requestClose = () => {
+    if (closable) {
+      send("request_close");
+    }
+  };
 
   // Échap : le navigateur fermerait la fenêtre de lui-même, saisie comprise.
   const onCancel = (event: SyntheticEvent) => {
@@ -94,7 +101,7 @@ export function Modal({
           <h2 className="modal-title" id={titleID}>
             {title}
           </h2>
-          <Button variant="ghost" small icon="x" aria-label={t("modal.close")} onClick={requestClose} />
+          {closable && <Button variant="ghost" small icon="x" aria-label={t("modal.close")} onClick={requestClose} />}
         </header>
         <div className="modal-body">{children}</div>
         {state === "asking" ? (

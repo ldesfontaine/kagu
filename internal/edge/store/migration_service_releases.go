@@ -116,9 +116,9 @@ func readUnitsAt69(ctx context.Context, tx *sql.Tx, serviceID string) ([]directo
 // posées ; des variables vides ou une santé vide n'en sont pas.
 func scanUnitAt69(row scanner) (directory.UnitDefinition, error) {
 	var unit directory.UnitDefinition
-	var kind, policy, ports, env, expose, dependsOn, health string
+	var kind, policy, ports, dataPath, env, expose, dependsOn, health string
 	err := row.Scan(&unit.ID, &unit.Name, &kind, &unit.Image, &unit.Version, &unit.Digest, &unit.ContainerName, &unit.SystemdUnit,
-		&ports, &unit.DataPath, &env, &expose, &dependsOn, &health, &policy)
+		&ports, &dataPath, &env, &expose, &dependsOn, &health, &policy)
 	if err != nil {
 		return directory.UnitDefinition{}, err
 	}
@@ -130,6 +130,12 @@ func scanUnitAt69(row scanner) (directory.UnitDefinition, error) {
 		if err := json.Unmarshal([]byte(field.text), field.target); err != nil {
 			return directory.UnitDefinition{}, fmt.Errorf("decode unit at 069: %w", err)
 		}
+	}
+	// La 072 fait de même à la déclaration : data_path devient le dossier
+	// « data », rangé sous le nom de l'unité. Commande, entrypoint et limite
+	// de mémoire n'existent pas encore.
+	if dataPath != "" {
+		unit.DataMounts = []directory.DataMount{{Name: directory.DataPathMount, Path: dataPath, Dir: unit.Name}}
 	}
 	// Une unité sans variable n'en déclare aucune : comme à l'édition.
 	if len(unit.Env) == 0 {

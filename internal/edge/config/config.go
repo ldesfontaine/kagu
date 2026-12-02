@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ldesfontaine/kagu/internal/kit/schedule"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 
 	"github.com/go-playground/validator/v10"
@@ -290,11 +292,35 @@ func validate(cfg Config) error {
 	if err := checker.Struct(cfg); err != nil {
 		return fmt.Errorf("validate config: %w", err)
 	}
+	if err := validatePublicURL(cfg.PublicURL); err != nil {
+		return fmt.Errorf("validate config: public_url %q: %w", cfg.PublicURL, err)
+	}
 	if err := validateForwardUsers(cfg.ForwardUsers); err != nil {
 		return fmt.Errorf("validate config: %w", err)
 	}
 	if err := validateListen(checker, cfg.Listen); err != nil {
 		return fmt.Errorf("validate config: listen %q: %w", cfg.Listen, err)
+	}
+	return nil
+}
+
+// validatePublicURL refuse une adresse dont l'hôte n'a pas de forme canonique
+// (shape.CanonicalHost) ou qui porte des identifiants : l'hôte de l'interface
+// est réservé (R-ADR-8) et se compare par cette forme, qui est ASCII seule.
+// Un nom accentué s'écrit en xn--, comme le proxy le reçoit.
+func validatePublicURL(publicURL string) error {
+	if publicURL == "" {
+		return nil
+	}
+	parsed, err := url.Parse(publicURL)
+	if err != nil {
+		return err
+	}
+	if parsed.User != nil {
+		return errors.New("must not carry credentials")
+	}
+	if shape.CanonicalHost(parsed.Hostname()) == "" {
+		return errors.New("host must be an ASCII domain name or an IP address; write an accented name in its xn-- form")
 	}
 	return nil
 }

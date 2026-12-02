@@ -130,12 +130,12 @@ func TestUnitOf_SharesNoFieldWithTheDefinition(t *testing.T) {
 		ports[0], expose[0], dependsOn[0], env["A"], health.Test[0], health.Retries = "x", "x", "x", "x", "x", 20
 	}
 	same := func(unit Unit) bool {
-		return reflect.DeepEqual(unit, unitOf("", "", definitionOf()))
+		return reflect.DeepEqual(unit, unitOf("", "", definitionOf(), nil, true))
 	}
 
 	t.Run("définition modifiée, service intact", func(t *testing.T) {
 		definition := definitionOf()
-		unit := unitOf("", "", definition)
+		unit := unitOf("", "", definition, nil, true)
 		change(definition.Ports, definition.Expose, definition.DependsOn, definition.Env, definition.Health)
 		if !same(unit) {
 			t.Fatalf("the unit changed with its definition: %+v %+v", unit, unit.Health)
@@ -143,7 +143,7 @@ func TestUnitOf_SharesNoFieldWithTheDefinition(t *testing.T) {
 	})
 	t.Run("service modifié, définition intacte", func(t *testing.T) {
 		definition := definitionOf()
-		unit := unitOf("", "", definition)
+		unit := unitOf("", "", definition, nil, true)
 		change(unit.Ports, unit.Expose, unit.DependsOn, unit.Env, unit.Health)
 		if !reflect.DeepEqual(definition, definitionOf()) {
 			t.Fatalf("the definition changed with its unit: %+v %+v", definition, definition.Health)

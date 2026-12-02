@@ -375,7 +375,8 @@ func (s ResticProvisionSecret) Validate() error {
 	return nil
 }
 
-// ResticBackupParams : sauvegarder vers la cible liée, un invité Proxmox
+// ResticBackupParams : sauvegarder vers la cible liée (ou, nommée « external:<id> »,
+// vers la destination externe de la source), un invité Proxmox
 // (VMID et sorte) ou un service (son dossier sous la racine, IsServiceFolder).
 // ForceRelay saute la sonde : le chemin pris est alors relay_forced.
 type ResticBackupParams struct {
@@ -414,7 +415,7 @@ func (p ResticBackupParams) validateService() error {
 }
 
 func (p ResticBackupParams) Validate() error {
-	if !IsResticUser(p.Target) {
+	if _, isExternal := ExternalDestinationOf(p.Target); !isExternal && !IsResticUser(p.Target) {
 		return errResticTarget
 	}
 	switch p.Scope {
@@ -443,13 +444,17 @@ type ResticRetainParams struct {
 	KeepWeekly  int    `json:"keep_weekly"`
 	KeepMonthly int    `json:"keep_monthly"`
 	KeepYearly  int    `json:"keep_yearly"`
+	// Repo nomme le dépôt d'une destination externe (« external:<id> »), à la
+	// place de User : la source purge alors son propre dépôt, avec ses
+	// identifiants (R-E3-6).
+	Repo string `json:"repo,omitempty"`
 }
 
 // Validate rend errResticUser pour un utilisateur hors forme, et
 // ErrResticRetentionInvalid pour des comptes hors bornes ou tous nuls.
 func (p ResticRetainParams) Validate() error {
-	if !IsResticUser(p.User) {
-		return errResticUser
+	if err := validateRepository(p.User, p.Repo); err != nil {
+		return err
 	}
 	total := 0
 	for _, count := range []int{p.KeepLast, p.KeepDaily, p.KeepWeekly, p.KeepMonthly, p.KeepYearly} {

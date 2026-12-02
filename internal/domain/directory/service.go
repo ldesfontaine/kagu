@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"slices"
 	"time"
 
@@ -13,7 +14,10 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
+	"github.com/ldesfontaine/kagu/internal/kit/egress"
+	"github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/wait"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Ce que l'annuaire attend de la base ; le paquet store le fournit. Chaque
@@ -56,6 +60,10 @@ type Store interface {
 	// MoveDeclaredService écrit le déplacement : refus lus avant d'écrire,
 	// comme pour une déclaration (environnement, R-C1-2, R-C1-3).
 	MoveDeclaredService(ctx context.Context, move Move) error
+	// SetEnvironmentBackup coche ou décoche la sauvegarde d'un environnement
+	// (R-E3-18), et rend l'environnement avant le geste ; ErrEnvironmentNotFound
+	// s'il n'existe pas.
+	SetEnvironmentBackup(ctx context.Context, id string, backup bool) (EnvironmentBackup, error)
 	// ListIgnoredKeys rend les clés ignorées d'une machine, de toutes si
 	// machineID est vide, par machine, genre et valeur.
 	ListIgnoredKeys(ctx context.Context, machineID string) ([]IgnoredKey, error)
@@ -66,6 +74,16 @@ type Store interface {
 	// ListAddresses rend les adresses d'un service, de tous si serviceID est
 	// vide, chacune avec son dernier relevé.
 	ListAddresses(ctx context.Context, serviceID string) ([]Address, error)
+	// InsertAddress écrit l'adresse et prend son hôte dans address_hosts, dans
+	// la même transaction : ErrAddressHostTaken si un autre service tient
+	// l'hôte, ErrAddressTaken si l'hôte et le chemin existent déjà.
+	InsertAddress(ctx context.Context, address Address) error
+	// DeleteAddress retire l'adresse ; son hôte se libère avec la dernière
+	// adresse de son service sur cet hôte.
+	DeleteAddress(ctx context.Context, address Address) error
+	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
+	// vide si personne.
+	AddressHostHolder(ctx context.Context, host string) (string, error)
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
 	// MachineAddress rend l'adresse par laquelle la machine se présente à
@@ -116,17 +134,25 @@ type Directory struct {
 	linker     Linker
 	observer   Observer
 	judge      AddressJudge
+	// interfaceHost : l'hôte canonique de l'interface, réservé (SetInterfaceURL).
+	interfaceHost string
 	// spawn lance le verdict d'après un déploiement (SetSpawner) ; pause attend
 	// entre deux tours de WatchAddresses. Les tests posent les leurs.
-	spawn   func(work func(ctx context.Context))
-	pause   func(ctx context.Context, delay time.Duration) bool
-	auditor *audit.Recorder
-	logger  *slog.Logger
-	now     func() time.Time
+	spawn func(work func(ctx context.Context))
+	pause func(ctx context.Context, delay time.Duration) bool
+	// resolver résout l'hôte du registre d'une image nouvelle (R-D1-16).
+	resolver Resolver
+	auditor  *audit.Recorder
+	logger   *slog.Logger
+	now      func() time.Time
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
-	return &Directory{store: store, logger: logger, now: time.Now, pause: wait.For}
+	return &Directory{store: store, logger: logger, now: time.Now, pause: wait.For, resolver: net.DefaultResolver}
+}
+
+func (d *Directory) SetResolver(resolver Resolver) {
+	d.resolver = resolver
 }
 
 func (d *Directory) SetClock(now func() time.Time) {
@@ -233,6 +259,99 @@ func CheckDeclaration(definition ServiceDefinition, before string) error {
 	return definition.Validate()
 }
 
+// Declarant dit qui déclare, pour juger le registre d'une image nouvelle
+// (R-D1-16). Le zéro est le jeton : qui ne se dit pas ne confirme rien.
+type Declarant int
+
+const (
+	// DeclaredByToken : un jeton d'API, qui ne confirme jamais.
+	DeclaredByToken Declarant = iota
+	// DeclaredByPerson : une personne connectée qui n'a pas confirmé.
+	DeclaredByPerson
+	// ConfirmedByPerson : une personne qui a répondu oui à la question « Ce
+	// registre est sur ta machine ou ton réseau ? ».
+	ConfirmedByPerson
+)
+
+// registryHost est ce que le serveur sait de l'hôte d'un registre.
+type registryHost int
+
+const (
+	registryPublic registryHost = iota
+	// registryLocal : la machine ou son réseau (egress.Forbidden ou
+	// egress.Private), écrit ou résolu.
+	registryLocal
+	// registryUnresolved : un nom que le DNS du serveur ne résout pas.
+	registryUnresolved
+)
+
+// CheckRegistries juge, au moment de déclarer, l'hôte du registre de chaque
+// image nouvelle de after (R-D1-16). Un jeton est refusé pour un registre
+// local comme pour un nom non résolu, sous la même clé : une clé à part lui
+// dirait quels noms le serveur résout. Une personne voit la question pour un
+// registre local tant qu'elle n'a pas confirmé ; un nom non résolu s'écrit
+// sans question, le serveur ne résout pas comme la machine qui tire.
+func (d *Directory) CheckRegistries(ctx context.Context, before, after ServiceDefinition, declarant Declarant) error {
+	for _, host := range newRegistries(before, after) {
+		if refusesRegistry(declarant, d.judgeRegistryHost(ctx, host)) {
+			return ErrRegistryLocal
+		}
+	}
+	return nil
+}
+
+func refusesRegistry(declarant Declarant, host registryHost) bool {
+	switch host {
+	case registryLocal:
+		return declarant != ConfirmedByPerson
+	case registryUnresolved:
+		return declarant == DeclaredByToken
+	}
+	return false
+}
+
+// newRegistries rend, sans doublon, le registre de chaque image nouvelle de
+// after : une unité ajoutée, ou une unité gardée dont le registre change, les
+// unités appariées par identifiant comme Classify les apparie. Une image qui
+// reste ne se rejuge pas : sa version se change par jeton au niveau 1. Une
+// image qui ne se lit pas n'a pas de registre : la validation la refusera.
+func newRegistries(before, after ServiceDefinition) []string {
+	declared := make(map[string]string, len(before.Units))
+	for _, unit := range before.Units {
+		if ref, err := registry.Parse(unit.Image); err == nil {
+			declared[unit.ID] = ref.Registry
+		}
+	}
+	var registries []string
+	for _, unit := range after.Units {
+		ref, err := registry.Parse(unit.Image)
+		if unit.Image == "" || err != nil || slices.Contains(registries, ref.Registry) {
+			continue
+		}
+		if previous, kept := declared[unit.ID]; unit.ID == "" || !kept || previous != ref.Registry {
+			registries = append(registries, ref.Registry)
+		}
+	}
+	return registries
+}
+
+// judgeRegistryHost juge l'hôte écrit d'un registre, avec ou sans port :
+// « localhost » et une adresse locale sans résoudre (egress.PrivateHost), un
+// nom par ce qu'il résout ; une seule adresse locale suffit.
+func (d *Directory) judgeRegistryHost(ctx context.Context, host string) registryHost {
+	if egress.PrivateHost(host) {
+		return registryLocal
+	}
+	ips := resolve(ctx, d.resolver, egress.HostName(host))
+	switch {
+	case len(ips) == 0:
+		return registryUnresolved
+	case localAddress(ips) != nil:
+		return registryLocal
+	}
+	return registryPublic
+}
+
 // settle rattache de nouveau les conteneurs des machines dites, une fois
 // l'écriture validée, puis leur redit les images à ne pas interroger : la
 // règle lit l'annuaire, elle ne peut pas le faire pendant la transaction, et
@@ -293,17 +412,21 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 }
 
 // freshUnits donne un identifiant neuf à chaque unité, y compris à celle
-// qui en porte un : à la création il n'y a encore rien à garder.
+// qui en porte un : à la création il n'y a encore rien à garder, chaque
+// unité est nouvelle.
 func freshUnits(serviceID string, definition ServiceDefinition) ([]Unit, error) {
 	units := make([]Unit, 0, len(definition.Units))
 	for _, unit := range definition.Units {
+		if err := CheckUnitName(unit.Name, ""); err != nil {
+			return nil, err
+		}
 		id, err := NewID(UnitPrefix)
 		if err != nil {
 			return nil, fmt.Errorf("generate unit id: %w", err)
 		}
-		units = append(units, unitOf(id, serviceID, unit))
+		units = append(units, unitOf(id, serviceID, unit, nil, true))
 	}
-	return units, nil
+	return units, checkDataDirs(units)
 }
 
 // keptUnits garde l'identifiant d'une unité qui en porte un ; les nouvelles
@@ -314,28 +437,72 @@ func keptUnits(serviceID string, definition ServiceDefinition, existing []Unit) 
 	units := make([]Unit, 0, len(definition.Units))
 	seen := make(map[string]bool, len(definition.Units))
 	for _, unit := range definition.Units {
+		var kept Unit
 		if unit.ID != "" {
-			if !hasUnit(existing, unit.ID) || seen[unit.ID] {
+			index := slices.IndexFunc(existing, func(candidate Unit) bool { return candidate.ID == unit.ID })
+			if index < 0 || seen[unit.ID] {
 				return nil, ErrUnitInvalid
 			}
 			seen[unit.ID] = true
+			kept = existing[index]
 		}
-		units = append(units, unitOf(unit.ID, serviceID, unit))
+		if err := CheckUnitName(unit.Name, kept.Name); err != nil {
+			return nil, err
+		}
+		units = append(units, unitOf(unit.ID, serviceID, unit, kept.DataMounts, unit.ID == ""))
 	}
-	return units, nil
+	return units, checkDataDirs(units)
 }
 
-func hasUnit(units []Unit, id string) bool {
+// frozenDataMounts pose le Dir de chaque dossier d'une unité (R-VIE-7) : un
+// dossier déjà là (même nom) garde le sien. ./data/<unité> ne va qu'au
+// premier dossier d'une unité nouvelle ; tout autre prend <unité>.<nom>,
+// même quand ./data/<unité> est libre : un dossier retiré y laisse ses
+// données, un nouveau ne les remonte pas. Le Dir d'une définition n'est
+// jamais lu : retirer ou changer un dossier ne déplace aucun autre.
+func frozenDataMounts(unitName string, wanted, kept []DataMount, isNewUnit bool) []DataMount {
+	mounts := make([]DataMount, 0, len(wanted))
+	for index, mount := range wanted {
+		found := slices.IndexFunc(kept, func(candidate DataMount) bool { return candidate.Name == mount.Name })
+		switch {
+		case found >= 0:
+			mount.Dir = kept[found].Dir
+		case isNewUnit && index == 0:
+			mount.Dir = unitName
+		default:
+			mount.Dir = unitName + "." + mount.Name
+		}
+		mounts = append(mounts, mount)
+	}
+	return mounts
+}
+
+// checkDataDirs juge les dossiers figés d'un service (R-D1-4) : chacun un
+// nom sous data/, qui ne tombe ni sur un autre dossier du service, ni sur
+// le dossier qu'aurait une autre unité. Le juge est celui du rendu.
+func checkDataDirs(units []Unit) error {
+	names := make([]string, 0, len(units))
 	for _, unit := range units {
-		if unit.ID == id {
-			return true
+		names = append(names, unit.Name)
+	}
+	var taken []string
+	for _, unit := range units {
+		for _, mount := range unit.DataMounts {
+			if !agentwire.IsDataDirName(mount.Dir) {
+				return ErrDataMountInvalid
+			}
+			if !agentwire.IsDataDirFree(mount.Dir, unit.Name, names, taken) {
+				return ErrDataDirClash
+			}
+			taken = append(taken, mount.Dir)
 		}
 	}
-	return false
+	return nil
 }
 
 // unitOf rend l'unité d'une définition ; elle ne partage rien avec elle.
-func unitOf(id, serviceID string, definition UnitDefinition) Unit {
+// kept sont les dossiers de l'unité gardée, aucun pour une nouvelle.
+func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, isNewUnit bool) Unit {
 	return Unit{
 		ID:            id,
 		ServiceID:     serviceID,
@@ -347,7 +514,10 @@ func unitOf(id, serviceID string, definition UnitDefinition) Unit {
 		ContainerName: definition.ContainerName,
 		SystemdUnit:   definition.SystemdUnit,
 		Ports:         slices.Clone(definition.Ports),
-		DataPath:      definition.DataPath,
+		DataMounts:    frozenDataMounts(definition.Name, definition.DataMounts, kept, isNewUnit),
+		Command:       slices.Clone(definition.Command),
+		Entrypoint:    slices.Clone(definition.Entrypoint),
+		MemoryLimitMB: definition.MemoryLimitMB,
 		Env:           maps.Clone(definition.Env),
 		Expose:        slices.Clone(definition.Expose),
 		DependsOn:     slices.Clone(definition.DependsOn),

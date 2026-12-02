@@ -19,6 +19,8 @@ import (
 // Store est ce que le composant attend de la base ; le paquet store le
 // fournit.
 type Store interface {
+	ExternalStore
+
 	// GetResticTarget rend ErrTargetUnknown si la machine n'est pas une cible.
 	GetResticTarget(ctx context.Context, machineID string) (TargetRecord, error)
 	ListResticTargets(ctx context.Context) ([]TargetRecord, error)
@@ -136,6 +138,8 @@ type Service struct {
 	busy map[repoKey]bool
 	// passing ne laisse mener qu'un passage de la nuit à la fois.
 	passing sync.Mutex
+	// planning ne laisse accorder qu'un plan à la fois avec les sauvegardes.
+	planning sync.Mutex
 	// browses attend les résultats des parcours en cours (l'explorateur).
 	browseMu sync.Mutex
 	browses  map[string]*browseSlot

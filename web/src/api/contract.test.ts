@@ -6,7 +6,31 @@ import type { AlertResponse, AlertsResponse, ChannelsResponse, MutesResponse } f
 import type { AuditForwarding, AuditResponse } from "./audit";
 import type { AttentionGroup, AttentionLine, AttentionResponse } from "./attention";
 import type { FirstStepLine, FirstStepsResponse } from "./firstSteps";
-import type { BackupDestination, BackupForget, BackupKeyring, BackupMachine, BackupMachineRight, BackupOverview, BackupPath, BackupPlan, BackupPartResult, BackupProtection, BackupRetention, BackupSource, BackupSourcePart, BackupTarget, BackupVerify, Backups, ResticRun, RetentionFloor } from "./backups";
+import type {
+  BackupDestination,
+  BackupEnvironment,
+  BackupForget,
+  BackupKeyring,
+  BackupMachine,
+  BackupMachineRight,
+  BackupOverview,
+  BackupPath,
+  BackupPlan,
+  BackupPartResult,
+  BackupProtection,
+  BackupRetention,
+  BackupSource,
+  BackupSourcePart,
+  BackupTarget,
+  BackupVerify,
+  Backups,
+  ExternalDestination,
+  ExternalSource,
+  ExternalTest,
+  PlanService,
+  ResticRun,
+  RetentionFloor,
+} from "./backups";
 import type { AuthState } from "./auth";
 import type { RefusalFix } from "./client";
 import type { ContainerResponse, ContainersResponse } from "./containers";
@@ -1071,6 +1095,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   data_dirs: value,
   shared_with: value,
   state: value,
+  service_busy: value,
   last_run: actionRun,
   rollback_capable: value,
   last_update: shape<ServiceUpdate>("ServiceUpdate", {
@@ -1132,6 +1157,33 @@ const backups = shape<Backups>("Backups", {
   night_hour: value,
 });
 
+const backupForget = shape<BackupForget>("BackupForget", { at: value, state: value, reason: value });
+
+const backupRetention = shape<BackupRetention>("BackupRetention", {
+  known: value,
+  applied: value,
+  keep_all: value,
+  keep_last: value,
+  keep_daily: value,
+  keep_weekly: value,
+  keep_monthly: value,
+  keep_yearly: value,
+  last_forget: backupForget,
+});
+
+const backupVerify = shape<BackupVerify>("BackupVerify", {
+  state: value,
+  reason: value,
+  at: value,
+  success_at: value,
+  snapshots: value,
+  files: value,
+  bytes: value,
+  right: value,
+  right_reason: value,
+  stale: value,
+});
+
 const backupProtection = shape<BackupProtection>("BackupProtection", {
   origin: value,
   id: value,
@@ -1139,6 +1191,8 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
   scope: value,
   target_machine_id: value,
   target_machine_name: value,
+  destination_id: value,
+  destination_name: value,
   storage: value,
   archive_storage: value,
   state: value,
@@ -1151,17 +1205,7 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
   size_bytes: value,
   added_bytes: value,
   copies: value,
-  retention: shape<BackupRetention>("BackupRetention", {
-    known: value,
-    applied: value,
-    keep_all: value,
-    keep_last: value,
-    keep_daily: value,
-    keep_weekly: value,
-    keep_monthly: value,
-    keep_yearly: value,
-    last_forget: shape<BackupForget>("BackupForget", { at: value, state: value, reason: value }),
-  }),
+  retention: backupRetention,
   path: shape<BackupPath>("BackupPath", { path: value, reason: value, source_name: value, target_name: value, target_host: value, target_port: value }),
   parts: shape<BackupPartResult>("BackupPartResult", { kind: value, name: value, state: value, reason: value, bytes_added: value }),
   runs: shape<ResticRun>("ResticRun", {
@@ -1175,18 +1219,7 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
     duration_seconds: value,
     parts: shape<BackupPartResult>("BackupPartResult", { kind: value, name: value, state: value, reason: value, bytes_added: value }),
   }),
-  verify: shape<BackupVerify>("BackupVerify", {
-    state: value,
-    reason: value,
-    at: value,
-    success_at: value,
-    snapshots: value,
-    files: value,
-    bytes: value,
-    right: value,
-    right_reason: value,
-    stale: value,
-  }),
+  verify: backupVerify,
 });
 
 const backupOverview = shape<BackupOverview>("BackupOverview", {
@@ -1203,6 +1236,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     observed_unknown: value,
     parts: shape<BackupSourcePart>("BackupSourcePart", { kind: value, name: value, engine: value }),
     protections: backupProtection,
+    coverage: value,
   }),
   targets: shape<BackupTarget>("BackupTarget", {
     key: value,
@@ -1240,6 +1274,38 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     proxmox_jobs_unknown: value,
     rights: shape<BackupMachineRight>("BackupMachineRight", { right: value, state: value, reason: value, path: value }),
   }),
+  destinations: shape<ExternalDestination>("ExternalDestination", {
+    id: value,
+    name: value,
+    kind: value,
+    endpoint: value,
+    bucket: value,
+    region: value,
+    prefix: value,
+    retention: backupRetention,
+    created_at: value,
+    test: shape<ExternalTest>("ExternalTest", { state: value, reason: value, at: value }),
+    sources: shape<ExternalSource>("ExternalSource", {
+      machine_id: value,
+      machine_name: value,
+      repo_path: value,
+      provisioned_at: value,
+      provision_state: value,
+      provision_reason: value,
+      last_forget: backupForget,
+      verify: backupVerify,
+    }),
+    services: shape<PlanService>("PlanService", {
+      service_id: value,
+      service_name: value,
+      machine_id: value,
+      machine_name: value,
+      state: value,
+      excluded_by: value,
+      excluded_at: value,
+    }),
+  }),
+  environments: shape<BackupEnvironment>("BackupEnvironment", { id: value, name: value, project_name: value, main: value, backup: value }),
 });
 
 const firewallFields = {

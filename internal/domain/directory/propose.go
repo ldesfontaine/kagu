@@ -91,7 +91,9 @@ func (service Service) Definition() ServiceDefinition {
 		units = append(units, UnitDefinition{
 			ID: unit.ID, Name: unit.Name, Kind: unit.Kind, Image: unit.Image, Version: unit.Version, Digest: unit.Digest,
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
-			DataPath: unit.DataPath, Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
+			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
+			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB,
+			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
 			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), UpdatePolicy: unit.UpdatePolicy,
 		})
 	}
@@ -183,6 +185,11 @@ func portsOf(published []container.Port) []string {
 		if port.HostPort > 0 {
 			text = fmt.Sprintf("%d:%d", port.HostPort, port.ContainerPort)
 		}
+		// Publié sur la boucle locale seule, il le reste : proposé nu, le
+		// premier déploiement l'ouvrirait sur toutes les interfaces.
+		if port.HostPort > 0 && port.IP+":" == shape.LoopbackPort {
+			text = shape.LoopbackPort + text
+		}
 		if port.Protocol == "udp" {
 			text += "/udp"
 		}
@@ -193,7 +200,7 @@ func portsOf(published []container.Port) []string {
 	return ports
 }
 
-var outsideUnitName = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
+var outsideUnitName = regexp.MustCompile(`[^a-z0-9_-]`)
 
 // slug rend la forme courte d'un nom de service proposé (R-C1-13) ; ce qui
 // ne laisse rien devient « service ».
@@ -205,11 +212,12 @@ func slug(text string) string {
 	return name
 }
 
-// unitNameOf garde la casse du nom du conteneur, qu'une unité admet, mais
-// remplace ce qu'un nom d'unité refuse ; le vide devient « unit ».
+// unitNameOf tire du nom du conteneur celui d'une unité nouvelle : en
+// minuscules, sans point (D1 §5), ce qu'un nom d'unité refuse remplacé ; le
+// vide devient « unit ».
 func unitNameOf(containerName string) string {
-	name := outsideUnitName.ReplaceAllString(containerName, "-")
-	name = strings.TrimLeft(name, "-_.")
+	name := outsideUnitName.ReplaceAllString(strings.ToLower(containerName), "-")
+	name = strings.TrimLeft(name, "-_")
 	if len(name) > 63 {
 		name = name[:63]
 	}

@@ -17,6 +17,7 @@ import { IncidentModal } from "./pages/availability/IncidentModal";
 import { PublicPage } from "./pages/availability/PublicPage";
 import { Backups } from "./pages/Backups";
 import { DestinationModal } from "./pages/backups/DestinationModal";
+import { ExternalDestinationModal } from "./pages/backups/ExternalDestinationModal";
 import { ExplorerModal } from "./pages/backups/Explorer";
 import { KeyringModal } from "./pages/backups/KeyringModal";
 import { PlanWizard } from "./pages/backups/PlanWizard";
@@ -167,6 +168,7 @@ export function App() {
           <Route path="parcourir/:machineId/:backupId" element={<ExplorerModal />} />
           <Route path="cle" element={<KeyringModal />} />
           <Route path="destinations/nouvelle" element={<DestinationModal />} />
+          <Route path="externes/nouvelle" element={<ExternalDestinationModal />} />
           <Route path="plans/nouveau" element={<PlanWizard />} />
           <Route path="plans/:subject/modifier" element={<PlanWizard />} />
         </Route>

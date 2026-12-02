@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path"
@@ -14,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -29,6 +31,11 @@ type Services interface {
 	ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
 	// GetUnit rend une unité, directory.ErrUnitNotFound si elle n'existe plus.
 	GetUnit(ctx context.Context, id string) (directory.Unit, error)
+	// ListAddresses : les adresses d'un service, la première par hôte et chemin.
+	ListAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
+	// LatestSample : le dernier relevé de la machine, dont sa mémoire ;
+	// resource.ErrNoSample si elle n'a encore rien relevé.
+	LatestSample(ctx context.Context, machineID string) (resource.Sample, error)
 }
 
 // Declarations est ce que le composant demande à l'annuaire, et qui passe par
@@ -100,8 +107,19 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if placed {
 		service.ComposeProject = agentwire.ComposeProjectOf(folder)
 	}
-	compose, dataDirs, err := Render(service)
+	addresses, err := s.services.ListAddresses(ctx, serviceID)
 	if err != nil {
+		return Plan{}, fmt.Errorf("list addresses: %w", err)
+	}
+	address := ""
+	if len(addresses) > 0 {
+		address = addresses[0].Host
+	}
+	compose, dataDirs, err := Render(service, address)
+	if err != nil {
+		return Plan{}, err
+	}
+	if err := s.checkMachineMemory(ctx, service); err != nil {
 		return Plan{}, err
 	}
 	sharedWith, err := s.servicesSharingProject(ctx, service)
@@ -134,7 +152,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	}
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
-		Service: service, MachineName: target.Name, RootDir: root, Folder: folder,
+		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
 	}
@@ -160,6 +178,27 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// checkMachineMemory juge la limite de mémoire de chaque unité contre la
+// mémoire de la machine, au dernier relevé (directory.CheckMemoryLimit). Une
+// machine qui n'a rien relevé ne garde que la borne d'1 Tio, que le rendu
+// et l'agent jugent.
+func (s *Service) checkMachineMemory(ctx context.Context, service directory.Service) error {
+	var machineBytes int64
+	sample, err := s.services.LatestSample(ctx, service.MachineID)
+	switch {
+	case err == nil:
+		machineBytes = sample.MemTotal
+	case !errors.Is(err, resource.ErrNoSample):
+		return fmt.Errorf("read machine memory: %w", err)
+	}
+	for _, unit := range service.Units {
+		if err := directory.CheckMemoryLimit(unit.MemoryLimitMB, machineBytes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // servicesSharingProject rend les noms des autres services déclarés de la
@@ -249,7 +288,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
 	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
 	// version : c'est ce rendu qui part.
-	compose, _, err := Render(withVersion(plan.Service, unitID, version))
+	compose, _, err := Render(withVersion(plan.Service, unitID, version), plan.Address)
 	if err != nil {
 		return action.Run{}, err
 	}
