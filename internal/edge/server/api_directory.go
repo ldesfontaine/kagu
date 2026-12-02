@@ -9,6 +9,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -444,6 +445,29 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 		Units:          units,
 		EnvironmentID:  request.EnvironmentID,
 	}
+}
+
+type proposedPortResponse struct {
+	HostPort int  `json:"host_port"`
+	ViaProxy bool `json:"via_proxy"`
+}
+
+// getProposedPort rend le port à publier proposé sur une machine ; rien n'est
+// écrit, la déclaration reste createDeclaredService.
+func (s *Server) getProposedPort(w http.ResponseWriter, r *http.Request) {
+	machineID := r.URL.Query().Get("machine")
+	if _, err := s.machines.Get(r.Context(), machineID); s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	port, err := s.directory.ProposedHostPortOn(r.Context(), machineID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	viaProxy, err := s.directory.ProxyServes(r.Context(), machineID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, proposedPortResponse{HostPort: port, ViaProxy: viaProxy})
 }
 
 func (s *Server) listDeclaredServices(w http.ResponseWriter, r *http.Request) {

@@ -41,7 +41,9 @@ const (
 	// avant T11-01 (ARB-28).
 	// +1 : plan de suppression d'une destination externe, lecture de session comme
 	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
-	readsClosedToTokensCeiling = 48
+	// +1 : le port proposé (T06-13), lecture de l'écran « Nouveau service »,
+	// session seule.
+	readsClosedToTokensCeiling = 49
 )
 
 var writesNotYetRegistered = routeClass{
@@ -146,6 +148,7 @@ var readsClosedToTokens = routeClass{
 		"POST /api/directory/services/{id}/addresses/actions/check",
 		"GET /api/directory/projects/{id}/delete-plan",
 		"GET /api/directory/placement-choices",
+		"GET /api/directory/proposed-port",
 		"GET /api/directory/proposal",
 		"GET /api/manifest/applies",
 		"GET /api/manifest/applies/{id}",

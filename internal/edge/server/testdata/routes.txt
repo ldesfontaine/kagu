@@ -84,6 +84,7 @@ PUT /api/directory/projects/{id}
 DELETE /api/directory/projects/{id}
 GET /api/directory/projects/{id}/delete-plan
 GET /api/directory/placement-choices
+GET /api/directory/proposed-port
 POST /api/directory/links
 DELETE /api/directory/links/{id}
 POST /api/directory/links/{id}/actions/confirm

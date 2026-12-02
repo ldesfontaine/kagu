@@ -603,6 +603,18 @@ export function usePlacementChoices(): Resource<PlacementChoicesResponse> {
   return useResource<PlacementChoicesResponse>(`${directoryPath}/placement-choices`);
 }
 
+// Le port à publier que le serveur propose sur une machine : le premier libre
+// à partir de 8081 (0 : aucun). via_proxy : un proxy la sert, le port ne se dit pas.
+export interface ProposedPort {
+  host_port: number;
+  via_proxy: boolean;
+}
+
+// machineID vide : rien à lire (la machine n'est pas encore connue).
+export function useProposedPort(machineID: string): Resource<ProposedPort> {
+  return useResource<ProposedPort>(machineID === "" ? null : `${directoryPath}/proposed-port?machine=${encodeURIComponent(machineID)}`);
+}
+
 // Ce que l'opérateur lit avant de déployer : où le service ira, ce qu'il y
 // aura, et où il en est.
 export interface DeployPlan {

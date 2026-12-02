@@ -208,6 +208,9 @@ type DirectoryService interface {
 	// Les unités systemd relevées : celles d'une machine avec le service
 	// déclaré qui les porte, l'état des unités binaires déclarées, et la
 	// proposition pour une unité non déclarée.
+	// Le port à publier que l'écran propose sur une machine, et si un proxy la sert.
+	ProposedHostPortOn(ctx context.Context, machineID string) (int, error)
+	ProxyServes(ctx context.Context, machineID string) (bool, error)
 	MachineUnits(ctx context.Context, machineID string) (systemdunits.Snapshot, []directory.MachineUnit, error)
 	ObservedUnits(ctx context.Context, services []directory.Service) (map[string]directory.UnitObservation, error)
 	ProposeUnit(ctx context.Context, machineID, unitName string) (directory.Proposal, error)
