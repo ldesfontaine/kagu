@@ -88,7 +88,7 @@ describe("the folders and the command through the form", () => {
       { name: "uploads", path: "/srv/uploads" },
     ]);
     expect(withFirstDataPath(mounts, "")).toEqual([{ name: "uploads", path: "/srv/uploads" }]);
-    expect(withFirstDataPath([], "/data")).toEqual([{ name: "data", path: "/data" }]);
+    expect(withFirstDataPath([], "/data")).toEqual([{ name: "", path: "/data" }]);
     expect(firstDataPath(mounts)).toBe("/var/www/html");
     expect(firstDataPath([])).toBe("");
   });

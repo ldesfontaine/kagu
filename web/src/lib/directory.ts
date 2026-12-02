@@ -48,10 +48,6 @@ export interface ServiceFormValues {
   environmentID: string;
 }
 
-// Le nom que prend le premier dossier quand l'écran en pose un sur une unité
-// qui n'en avait aucun ; le serveur juge le nom (directory.data_mount_invalid).
-const firstDataMountName = "data";
-
 // Une copie sans le dir : le serveur le fige, une requête ne le dit pas.
 function dataMountsOf(mounts: readonly DataMount[]): DataMount[] {
   return mounts.map((mount) => ({ name: mount.name, path: mount.path }));
@@ -62,13 +58,14 @@ export function firstDataPath(mounts: readonly DataMount[]): string {
 }
 
 // Le champ de l'écran change le chemin du premier dossier ; un chemin vide
-// retire ce dossier, les suivants restent.
+// retire ce dossier, les suivants restent. Un premier dossier neuf part sans
+// nom : le serveur lui donne le sien.
 export function withFirstDataPath(mounts: readonly DataMount[], path: string): DataMount[] {
   const others = dataMountsOf(mounts.slice(1));
   if (path === "") {
     return others;
   }
-  const first = mounts[0]?.name ?? firstDataMountName;
+  const first = mounts[0]?.name ?? "";
   return [{ name: first, path }, ...others];
 }
 

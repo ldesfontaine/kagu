@@ -336,3 +336,16 @@ func TestR_D1_4_AnEditByTheAPIKeepsEveryFolder(t *testing.T) {
 		}
 	}
 }
+
+// Le premier dossier qu'un corps envoie sans nom prend celui de
+// directory.DataPathMount : l'écran ne le choisit pas.
+func TestR_D1_4_AFirstFolderWithoutANameGetsTheDefaultName(t *testing.T) {
+	b := newDeclareBench(t)
+	body := withUnitKeys(t, b.blogDeclare, 0, map[string]any{"data_mounts": []map[string]string{{"name": "", "path": "/var/www/html"}}})
+	if got := b.operatorUpdate(t, body); got.Code != http.StatusOK {
+		t.Fatalf("operator: %d %s", got.Code, got.Body.String())
+	}
+	if mounts := b.declaration(t, b.blog).Units[0].DataMounts; len(mounts) != 1 || mounts[0].Name != directory.DataPathMount {
+		t.Fatalf("folders %+v", mounts)
+	}
+}

@@ -333,8 +333,16 @@ func dataMountToJSON(mount directory.DataMount) dataMountJSON {
 	return dataMountJSON{Name: mount.Name, Path: mount.Path, Dir: mount.Dir}
 }
 
-func dataMountOf(request dataMountRequest) directory.DataMount {
-	return directory.DataMount{Name: request.Name, Path: request.Path}
+// dataMountsOf pose le nom du premier dossier quand l'écran n'en envoie pas :
+// il n'en choisit pas (directory.DataPathMount) ; le dir n'est jamais pris.
+func dataMountsOf(requests []dataMountRequest) []directory.DataMount {
+	mounts := httpx.ConvertAll(requests, func(request dataMountRequest) directory.DataMount {
+		return directory.DataMount{Name: request.Name, Path: request.Path}
+	})
+	if len(mounts) > 0 && mounts[0].Name == "" {
+		mounts[0].Name = directory.DataPathMount
+	}
+	return mounts
 }
 
 func linksToJSON(links directory.Links) linksJSON {
@@ -413,7 +421,7 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			ContainerName: unit.ContainerName,
 			SystemdUnit:   unit.SystemdUnit,
 			Ports:         unit.Ports,
-			DataMounts:    httpx.ConvertAll(unit.DataMounts, dataMountOf),
+			DataMounts:    dataMountsOf(unit.DataMounts),
 			Command:       unit.Command,
 			Entrypoint:    unit.Entrypoint,
 			MemoryLimitMB: unit.MemoryLimitMB,
