@@ -171,8 +171,8 @@ func TestRegistryRight_GuestOrdersNeedTheirOwnRight(t *testing.T) {
 func TestRegistryRight_ResticOrdersNeedTheTargetOrTheSourceRight(t *testing.T) {
 	want := map[agentwire.Kind]string{
 		agentwire.KindResticTargetSetup: "restic.target", agentwire.KindResticUserAdd: "restic.target",
-		agentwire.KindResticUserRemove: "restic.target", agentwire.KindResticRetain: "restic.target",
-		agentwire.KindResticProvision: "restic.produce", agentwire.KindResticBackup: "restic.produce",
+		agentwire.KindResticUserRemove: "restic.target",
+		agentwire.KindResticProvision:  "restic.produce", agentwire.KindResticBackup: "restic.produce",
 	}
 	for kind, right := range want {
 		if spec, ok := agentwire.SpecOf(kind); !ok || spec.Right != right {

@@ -61,6 +61,10 @@ const (
 	// une sauvegarde restic d'une source vers elle.
 	ObjectResticTarget ObjectKind = "restic_target"
 	ObjectResticBackup ObjectKind = "restic_backup"
+	// Une destination externe (un stockage S3 loué), et un environnement dont
+	// la sauvegarde se coche.
+	ObjectResticDestination ObjectKind = "restic_destination"
+	ObjectEnvironment       ObjectKind = "environment"
 	// La demande qu'un jeton dépose pour un verbe à confirmation.
 	ObjectVerb ObjectKind = "verb"
 	// Un passage d'apply : le fichier de l'annuaire confirmé, nommé par son
@@ -75,7 +79,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectChannel, ObjectMute, ObjectAlert, ObjectSettings, ObjectAuth,
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
-		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectManifest,
+		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest,
 	}
 }
 
@@ -256,6 +260,17 @@ const (
 	// chemin source et le chemin de destination, jamais un mot de passe.
 	ResticBackupRestore Action = "restic_backup.restore"
 
+	// Une destination externe créée, testée, retirée ; un service sorti de son
+	// plan ou remis dedans ; la case de sauvegarde d'un environnement. Jamais
+	// un identifiant, une clé ou un mot de passe : le nom, l'adresse, le seau,
+	// les machines.
+	ResticDestinationCreate  Action = "restic_destination.create"
+	ResticDestinationTest    Action = "restic_destination.test"
+	ResticDestinationDelete  Action = "restic_destination.delete"
+	ResticDestinationExclude Action = "restic_destination.exclude"
+	ResticDestinationInclude Action = "restic_destination.include"
+	EnvironmentBackupSet     Action = "environment.backup_set"
+
 	// Un pare-feu déclaré, redéclaré ou retiré. Ni la clé ni le secret n'y
 	// figurent : seulement l'hôte de l'API et si l'empreinte est épinglée.
 	FirewallCreate Action = "firewall.create"
@@ -305,6 +320,7 @@ func Actions() []Action {
 		FirewallCreate, FirewallUpdate, FirewallDelete,
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
+		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, EnvironmentBackupSet,
 		ManifestApply,
 	}
 }

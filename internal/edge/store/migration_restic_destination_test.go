@@ -8,6 +8,10 @@ import (
 
 const resticDestinationVersion = 64
 
+// externalDestinationsVersion : la 068 étend la table que la 064 pose ; elle la
+// suit, comme la 064 suit celles de la 032.
+const externalDestinationsVersion = 68
+
 // openBeforeResticDestination joue toutes les migrations présentes sauf la
 // 064, sans supposer lesquelles existent avant elle.
 func openBeforeResticDestination(t *testing.T) *DB {
@@ -18,7 +22,7 @@ func openBeforeResticDestination(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if version := migrationVersion(name); version != resticDestinationVersion {
+		if version := migrationVersion(name); version != resticDestinationVersion && version != externalDestinationsVersion {
 			if err := db.apply(context.Background(), name, version); err != nil {
 				t.Fatal(err)
 			}

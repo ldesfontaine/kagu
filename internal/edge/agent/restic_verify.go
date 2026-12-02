@@ -35,18 +35,23 @@ const (
 	maxNodeLine        = 64 << 10
 )
 
-// resticVerifyJob est un ordre restic.verify jugé.
+// resticVerifyJob est un ordre restic.verify jugé : le dépôt d'une source
+// sur la cible, ou celui de la source chez sa destination. label le nomme dans
+// la sortie de l'ordre.
 type resticVerifyJob struct {
-	user       string
-	password   string
-	binary     string
-	repository string
+	label    string
+	password string
+	binary   string
+	place    restic.Place
 }
 
 // acceptResticVerify juge l'ordre vite (forme, secret, droit restic.verify,
 // restic présent, dépôt libre), puis l'accepte : la vérification est le
 // travail du worker.
 func (r *orderRunner) acceptResticVerify(order judgedOrder) (agentwire.ActionResult, func(ctx context.Context)) {
+	if params, ok := order.Params.(agentwire.ResticVerifyParams); ok && params.Repo != "" {
+		return r.acceptExternalVerify(order)
+	}
 	dir, isTarget := resticTargetDir(r.rights())
 	if !isTarget {
 		// Le dépôt est sous le dossier du droit restic.target : sans lui, aucun
@@ -61,6 +66,24 @@ func (r *orderRunner) acceptResticVerify(order judgedOrder) (agentwire.ActionRes
 	}
 	return accepted(order), func(ctx context.Context) {
 		report, output, err := r.restic.target.verify(ctx, job)
+		result := r.finishRestic(order, output, err)
+		if err == nil {
+			result.Verify = &report
+		}
+		r.results.push(result)
+	}
+}
+
+// acceptExternalVerify : la source vérifie son propre dépôt chez sa destination
+// (R-E3-19), au droit restic.produce que le juge a déjà vérifié.
+func (r *orderRunner) acceptExternalVerify(order judgedOrder) (agentwire.ActionResult, func(ctx context.Context)) {
+	job, refused := r.restic.source.judgeExternalVerify(order, r.checks)
+	if refused != nil {
+		r.journal.notAccepted(order, refused.Reason)
+		return *refused, nil
+	}
+	return accepted(order), func(ctx context.Context) {
+		report, output, err := r.restic.source.verifyExternal(ctx, job)
 		result := r.finishRestic(order, output, err)
 		if err == nil {
 			result.Verify = &report
@@ -90,7 +113,7 @@ func (t *resticTarget) judgeVerify(order judgedOrder, dir string, checks hostChe
 		return resticVerifyJob{}, refused(agentwire.ActionRefused, agentwire.ReasonBusy)
 	}
 	return resticVerifyJob{
-		user: params.User, password: secret.RepoPassword, binary: binary, repository: filepath.Join(dir, params.User),
+		label: params.User, password: secret.RepoPassword, binary: binary, place: restic.LocalPlace(filepath.Join(dir, params.User)),
 	}, nil
 }
 
@@ -98,37 +121,43 @@ func (t *resticTarget) judgeVerify(order judgedOrder, dir string, checks hostChe
 // vit dans un fichier 0600 le temps de l'ordre ; il est effacé quoi qu'il
 // arrive et masqué dans toute sortie.
 func (t *resticTarget) verify(ctx context.Context, job resticVerifyJob) (agentwire.ResticVerifyReport, []agentwire.OutputLine, error) {
-	if !t.claimMaintenance(job.user) {
+	if !t.claimMaintenance(job.label) {
 		return agentwire.ResticVerifyReport{}, nil, refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
 	}
-	defer t.releaseMaintenance(job.user)
+	defer t.releaseMaintenance(job.label)
 	ctx, cancel := context.WithTimeout(ctx, resticVerifyTimeout)
 	defer cancel()
-	passwordFile, remove, err := t.writeRepoPassword("verify-", job.user, job.password)
+	passwordFile, remove, err := t.writeRepoPassword("verify-", job.label, job.password)
 	if err != nil {
 		return agentwire.ResticVerifyReport{}, nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	defer remove()
-	check := verification{target: t, job: job, passwordFile: passwordFile}
-	output, err := check.checkStructure(ctx)
-	output = redactLines(output, []string{job.password}, redactedSecret)
+	return verification{runner: t.runner, job: job, passwordFile: passwordFile}.run(ctx, []string{job.password})
+}
+
+// verification tient ce que les étapes partagent : le lanceur de restic,
+// l'ordre, le fichier du mot de passe. La cible et la source (chez sa
+// destination externe) la mènent de la même façon.
+type verification struct {
+	runner       resticRunner
+	job          resticVerifyJob
+	passwordFile string
+}
+
+// run mène la vérification : check, instantanés, relecture. Les secrets sont
+// masqués dans toute sortie.
+func (v verification) run(ctx context.Context, secrets []string) (agentwire.ResticVerifyReport, []agentwire.OutputLine, error) {
+	output, err := v.checkStructure(ctx)
+	output = redactLines(output, secrets, redactedSecret)
 	if err != nil {
 		return agentwire.ResticVerifyReport{}, output, err
 	}
-	report, err := check.readSamples(ctx)
+	report, err := v.readSamples(ctx)
 	if err != nil {
 		return agentwire.ResticVerifyReport{}, output, err
 	}
 	output = append(output, resticOutput(fmt.Sprintf("read %d files in %d snapshots, %d bytes", report.Files, report.Snapshots, report.Bytes)))
 	return report, output, nil
-}
-
-// verification tient ce que les étapes partagent : la cible, l'ordre, le
-// fichier du mot de passe.
-type verification struct {
-	target       *resticTarget
-	job          resticVerifyJob
-	passwordFile string
 }
 
 // isRepositoryMissing : le dépôt n'existe pas encore (restic 0.17 et après).
@@ -139,14 +168,14 @@ func isRepositoryMissing(code int) bool {
 // checkStructure lance restic check. Un dépôt abîmé : check_failed, avec la
 // fin de la sortie de restic, qui nomme des paquets, jamais des fichiers.
 func (v verification) checkStructure(ctx context.Context) ([]agentwire.OutputLine, error) {
-	command, err := restic.CheckRepository(v.job.binary, v.job.repository, v.passwordFile)
+	command, err := restic.CheckRepository(v.job.binary, v.job.place, v.passwordFile)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonBadOrder, err)
 	}
 	tail := newLineTail(resticTailLines)
-	code, runErr := v.target.runner.run(ctx, command, tail.writer("stdout"), tail.writer("stderr"))
+	code, runErr := v.runner.run(ctx, command, tail.writer("stdout"), tail.writer("stderr"))
 	tail.flush()
-	output := append([]agentwire.OutputLine{resticOutput("check " + v.job.user)}, tail.lines()...)
+	output := append([]agentwire.OutputLine{resticOutput("check " + v.job.label)}, tail.lines()...)
 	switch {
 	case runErr != nil:
 		return output, failWith(agentwire.ReasonResticFailed, fmt.Errorf("run restic check: %w", runErr))
@@ -191,13 +220,13 @@ func (v verification) readSamples(ctx context.Context) (agentwire.ResticVerifyRe
 }
 
 func (v verification) latestSnapshots(ctx context.Context) ([]restic.Snapshot, error) {
-	command, err := restic.LatestSnapshots(v.job.binary, v.job.repository, v.passwordFile)
+	command, err := restic.LatestSnapshots(v.job.binary, v.job.place, v.passwordFile)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonBadOrder, err)
 	}
 	var listing limitedBuffer
 	listing.limit = maxSnapshotsOutput
-	code, runErr := v.target.runner.run(ctx, command, &listing, io.Discard)
+	code, runErr := v.runner.run(ctx, command, &listing, io.Discard)
 	if runErr != nil || code != 0 || listing.overflowed {
 		return nil, failWith(agentwire.ReasonResticFailed, fmt.Errorf("list snapshots: code %d: %v", code, runErr))
 	}
@@ -214,12 +243,12 @@ func (v verification) latestSnapshots(ctx context.Context) ([]restic.Snapshot, e
 // sampleOf choisit les fichiers à relire dans un instantané en lisant le
 // listing au fil de l'eau : on ne garde que deux candidats.
 func (v verification) sampleOf(ctx context.Context, snapshotID string) ([]restic.Node, error) {
-	command, err := restic.ListSnapshot(v.job.binary, v.job.repository, v.passwordFile, snapshotID)
+	command, err := restic.ListSnapshot(v.job.binary, v.job.place, v.passwordFile, snapshotID)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonBadOrder, err)
 	}
 	picker := &samplePicker{}
-	code, runErr := v.target.runner.run(ctx, command, picker, io.Discard)
+	code, runErr := v.runner.run(ctx, command, picker, io.Discard)
 	if runErr != nil || code != 0 {
 		return nil, failWith(agentwire.ReasonResticFailed, fmt.Errorf("list snapshot: code %d: %v", code, runErr))
 	}
@@ -229,14 +258,14 @@ func (v verification) sampleOf(ctx context.Context, snapshotID string) ([]restic
 // dump relit un fichier jusqu'à la borne d'octets et rend ce qui a été lu.
 // Atteindre la borne arrête restic : c'est une réussite.
 func (v verification) dump(ctx context.Context, snapshotID string, file restic.Node) (int64, error) {
-	command, err := restic.DumpFile(v.job.binary, v.job.repository, v.passwordFile, snapshotID, file.Path)
+	command, err := restic.DumpFile(v.job.binary, v.job.place, v.passwordFile, snapshotID, file.Path)
 	if err != nil {
 		return 0, failWith(agentwire.ReasonBadOrder, err)
 	}
 	dumpCtx, cancel := context.WithTimeout(ctx, resticDumpTimeout)
 	defer cancel()
 	sink := &boundedSink{limit: min(file.Size, verifyBytesPerFile), stop: cancel}
-	code, runErr := v.target.runner.run(dumpCtx, command, sink, io.Discard)
+	code, runErr := v.runner.run(dumpCtx, command, sink, io.Discard)
 	if sink.reached() {
 		return sink.read, nil
 	}

@@ -11,6 +11,7 @@ export const newDestinationPath = `${backupsPath}/destinations/nouvelle`;
 export const newPlanPath = `${backupsPath}/plans/nouveau`;
 export const newResticBackupPath = `${backupsPath}/nouvelle`;
 export const newTargetPath = `${backupsPath}/cibles/nouvelle`;
+export const newExternalDestinationPath = `${backupsPath}/externes/nouvelle`;
 
 // La fenêtre « Faire d'une machine une cible », la machine choisie d'avance.
 export function newTargetPathFor(machineID: string): string {

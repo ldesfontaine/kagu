@@ -105,6 +105,8 @@ func describe(catalog lang.Catalog, alert Alert, now time.Time, escape func(stri
 	case KindBackupStale:
 		age := formatAge(catalog, now.Sub(details.Since))
 		return text(catalog, "backup_stale", []any{age}, []any{object, machine, age, catalog.Get("alert.backup_stale_" + staleReasonOf(details))})
+	case KindBackupFailed:
+		return text(catalog, "backup_failed", nil, []any{object, machine})
 	case KindRestoreTestStale:
 		return describeRestoreTestStale(catalog, object, machine, details, formatAge(catalog, now.Sub(details.Since)))
 	case KindSourceUnprotected:
@@ -143,8 +145,11 @@ func describeServiceRolledBack(catalog lang.Catalog, object, machine string, det
 // rien : la nuit la rejoue).
 func describeRestoreTestStale(catalog lang.Catalog, object, machine string, details Details, age string) Text {
 	action := "alert.action_restore_test_stale"
-	if details.Reason == restic.ReasonVerifyRightMissing || details.Reason == restic.ReasonVerifyRightUnavailable {
+	switch details.Reason {
+	case restic.ReasonVerifyRightMissing, restic.ReasonVerifyRightUnavailable:
 		action = "alert.action_restore_test_stale_right"
+	case restic.ReasonSourceRightMissing, restic.ReasonSourceRightUnavailable:
+		action = "alert.action_restore_test_stale_source_right"
 	}
 	return Text{
 		Fact:   catalog.Format("alert.fact_restore_test_stale", age),

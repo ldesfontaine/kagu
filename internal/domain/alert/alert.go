@@ -65,9 +65,10 @@ const (
 	// version d'avant. Danger si le retour a échoué aussi.
 	KindServiceRolledBack Kind = "service_rolled_back"
 	// La supervision des sauvegardes (module Sauvegardes) : aucune réussite
-	// depuis trop longtemps, test de restauration périmé, source sans plan,
-	// cible pleine, cible injoignable.
+	// depuis trop longtemps, un échec (R-E3-7), test de restauration périmé,
+	// source sans plan, cible pleine, cible injoignable.
 	KindBackupStale       Kind = "backup_stale"
+	KindBackupFailed      Kind = "backup_failed"
 	KindRestoreTestStale  Kind = "restore_test_stale"
 	KindSourceUnprotected Kind = "source_unprotected"
 	KindTargetFull        Kind = "target_full"
@@ -90,7 +91,7 @@ func Kinds() []Kind {
 		KindMachineLost, KindServiceDown, KindServiceUnhealthy, KindServiceRestart,
 		KindJobLate, KindJobFailed, KindProbeDown, KindProbePasswordRemoved,
 		KindCertExpiring, KindCertExpired, KindCertUntrusted, KindDiskFull, KindCPUHigh, KindMemoryHigh, KindAgentRolledBack, KindServiceRolledBack,
-		KindBackupStale, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable,
+		KindBackupStale, KindBackupFailed, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable,
 		KindTOTPLocked, KindClockUnsynced, KindReleaseKeyRetired,
 	}
 }
