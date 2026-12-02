@@ -1,0 +1,18 @@
+[
+  {"name": "deux unités qui s'attendent", "cycle": true,
+   "units": [{"name": "a", "depends_on": ["b"]}, {"name": "b", "depends_on": ["a"]}]},
+  {"name": "trois unités en boucle", "cycle": true,
+   "units": [{"name": "a", "depends_on": ["b"]}, {"name": "b", "depends_on": ["c"]}, {"name": "c", "depends_on": ["a"]}]},
+  {"name": "la boucle ne passe pas par la première unité", "cycle": true,
+   "units": [{"name": "app", "depends_on": ["db"]}, {"name": "db", "depends_on": ["cache"]}, {"name": "cache", "depends_on": ["db"]}]},
+  {"name": "la boucle est loin de la queue", "cycle": true,
+   "units": [{"name": "web", "depends_on": ["app"]}, {"name": "app", "depends_on": ["db", "queue"]}, {"name": "db"}, {"name": "queue", "depends_on": ["worker"]}, {"name": "worker", "depends_on": ["queue"]}]},
+  {"name": "une chaîne", "cycle": false,
+   "units": [{"name": "a", "depends_on": ["b"]}, {"name": "b", "depends_on": ["c"]}, {"name": "c"}]},
+  {"name": "un losange : deux chemins vers la même unité", "cycle": false,
+   "units": [{"name": "a", "depends_on": ["b", "c"]}, {"name": "b", "depends_on": ["d"]}, {"name": "c", "depends_on": ["d"]}, {"name": "d"}]},
+  {"name": "deux racines, une base commune", "cycle": false,
+   "units": [{"name": "app", "depends_on": ["db"]}, {"name": "worker", "depends_on": ["db"]}, {"name": "db"}]},
+  {"name": "l'ordre des unités n'est pas celui des dépendances", "cycle": false,
+   "units": [{"name": "db"}, {"name": "worker", "depends_on": ["app"]}, {"name": "app", "depends_on": ["db"]}]}
+]

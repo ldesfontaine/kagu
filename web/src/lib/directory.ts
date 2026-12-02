@@ -1,4 +1,4 @@
-import type { Capability, Category, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UpdatePolicy } from "../api/directory";
+import type { Capability, Category, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UnitComposeFields, UpdatePolicy } from "../api/directory";
 import type { Translate } from "../i18n/context";
 
 // Les listes fermées du serveur, dans l'ordre des formulaires. Un test Go
@@ -24,6 +24,8 @@ export interface UnitFormValues {
   ports: string;
   // Le dossier du conteneur que le déploiement monte ; vide : aucun.
   dataPath: string;
+  // Env, expose, depends_on, health : lus du serveur et renvoyés tels quels.
+  compose: UnitComposeFields;
   // Ce que l'opérateur veut des mises à jour de l'unité ; un binaire n'en a pas.
   updatePolicy: UpdatePolicy;
 }
@@ -43,8 +45,22 @@ export interface ServiceFormValues {
   environmentID: string;
 }
 
+function emptyComposeFields(): UnitComposeFields {
+  return { env: {}, expose: [], depends_on: [], health: null };
+}
+
+// Une copie : le formulaire ne partage rien avec la réponse du serveur.
+function composeFieldsOf(unit: Partial<UnitComposeFields>): UnitComposeFields {
+  return {
+    env: { ...unit.env },
+    expose: [...(unit.expose ?? [])],
+    depends_on: [...(unit.depends_on ?? [])],
+    health: unit.health === undefined || unit.health === null ? null : { ...unit.health, test: [...unit.health.test] },
+  };
+}
+
 export function emptyUnitForm(): UnitFormValues {
-  return { id: "", name: "", image: "", version: "", digest: "", containerName: "", systemdUnit: "", ports: "", dataPath: "", updatePolicy: "watch" };
+  return { id: "", name: "", image: "", version: "", digest: "", containerName: "", systemdUnit: "", ports: "", dataPath: "", compose: emptyComposeFields(), updatePolicy: "watch" };
 }
 
 // Un service neuf : une application Compose et sa première unité vide. Une
@@ -76,6 +92,7 @@ function unitFormOf(unit: ServiceUnit): UnitFormValues {
     systemdUnit: unit.systemd_unit,
     ports: formatUnitPorts(unit.ports),
     dataPath: unit.data_path,
+    compose: composeFieldsOf(unit),
     updatePolicy: unit.update_policy,
   };
 }
@@ -119,6 +136,7 @@ export function serviceFormOfDefinition(definition: ProposalResponse["definition
       systemdUnit: unit.systemd_unit,
       ports: formatUnitPorts(unit.ports),
       dataPath: unit.data_path,
+      compose: composeFieldsOf(unit),
       // Une unité proposée n'en porte pas : elle se suit.
       updatePolicy: unit.update_policy ?? "watch",
     })),
@@ -185,6 +203,8 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
       ports: parsePorts(unit.ports),
       // Un binaire n'a pas de conteneur où monter un dossier.
       data_path: isBinary ? "" : unit.dataPath,
+      // Un binaire n'a pas de vocabulaire Compose ; le reste repart tel quel.
+      ...(isBinary ? emptyComposeFields() : composeFieldsOf(unit.compose)),
       // La politique ne vaut que pour un conteneur : un binaire se suit.
       update_policy: isBinary ? "watch" : unit.updatePolicy,
     })),

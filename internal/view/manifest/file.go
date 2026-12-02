@@ -6,6 +6,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 const (
@@ -102,6 +103,12 @@ type Unit struct {
 	SystemdUnit   string
 	Ports         []string
 	DataPath      string
+	// Le vocabulaire Compose d'une unité gérée (D1 §5). Health : secondes
+	// entières, comme la forme JSON d'agentwire.ComposeHealth.
+	Env       map[string]string
+	Expose    []string
+	DependsOn []string
+	Health    *agentwire.ComposeHealth
 	// Vide pour un binaire, qui n'a que « watch ».
 	Updates container.UpdatePolicy
 	Line    int

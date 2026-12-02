@@ -23,9 +23,28 @@ type DeclaredBy = "operator";
 // registre (ignore).
 export type UpdatePolicy = "watch" | "hold" | "ignore";
 
+// Un contrôle de santé de forme CMD : le test est la liste des arguments, les
+// durées sont en secondes.
+export interface UnitHealth {
+  test: string[];
+  interval: number;
+  timeout: number;
+  retries: number;
+  start_period: number;
+}
+
+// Le vocabulaire Compose d'une unité gérée : le serveur le juge et le rend, le
+// formulaire ne l'édite pas encore et le renvoie tel quel.
+export interface UnitComposeFields {
+  env: Record<string, string>;
+  expose: string[];
+  depends_on: string[];
+  health: UnitHealth | null;
+}
+
 // Une pièce d'un service déclaré. Pour un service Compose, son nom est celui
 // du service dans le projet.
-export interface ServiceUnit {
+export interface ServiceUnit extends UnitComposeFields {
   id: string;
   name: string;
   kind: "container" | "binary";
@@ -328,7 +347,7 @@ export interface ServiceRequest {
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
-type ProposedUnit = Omit<ServiceUnitRequest, "update_policy"> & { update_policy?: UpdatePolicy };
+type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitComposeFields> & { update_policy?: UpdatePolicy } & Partial<UnitComposeFields>;
 
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités près.

@@ -216,6 +216,7 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 			ID: unit.ID, Name: unit.Name, Image: unit.Image, Version: unit.Version, Digest: unit.Digest,
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: orEmpty(unit.Ports),
 			DataPath: unit.DataPath, UpdatePolicy: string(unit.UpdatePolicy),
+			Env: unit.Env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health.Clone(),
 		})
 	}
 	return declaredServiceRequest{

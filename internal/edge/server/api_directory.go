@@ -10,6 +10,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Un service déclaré tel que le front le lit : des faits, les listes
@@ -60,6 +61,11 @@ type unitJSON struct {
 	// Ce que l'opérateur veut des mises à jour de l'image : watch, hold,
 	// ignore.
 	UpdatePolicy string `json:"update_policy"`
+	// Le vocabulaire Compose d'une unité gérée ; health nul : aucun contrôle.
+	Env       map[string]string        `json:"env"`
+	Expose    []string                 `json:"expose"`
+	DependsOn []string                 `json:"depends_on"`
+	Health    *agentwire.ComposeHealth `json:"health"`
 	// Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour
 	// une unité conteneur.
 	Observed *observedUnitJSON `json:"observed"`
@@ -181,6 +187,11 @@ type unitRequest struct {
 	DataPath string `json:"data_path"`
 	// Absente : watch.
 	UpdatePolicy string `json:"update_policy,omitempty"`
+	// Absents : rien (D1 §5).
+	Env       map[string]string        `json:"env,omitempty"`
+	Expose    []string                 `json:"expose,omitempty"`
+	DependsOn []string                 `json:"depends_on,omitempty"`
+	Health    *agentwire.ComposeHealth `json:"health,omitempty"`
 }
 
 type unitPolicyRequest struct {
@@ -285,6 +296,10 @@ func unitToJSON(unit directory.Unit) unitJSON {
 		Ports:         orEmpty(unit.Ports),
 		DataPath:      unit.DataPath,
 		UpdatePolicy:  string(unit.UpdatePolicy),
+		Env:           orEmptyMap(unit.Env),
+		Expose:        orEmpty(unit.Expose),
+		DependsOn:     orEmpty(unit.DependsOn),
+		Health:        unit.Health.Clone(),
 	}
 }
 
@@ -366,6 +381,10 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			Ports:         unit.Ports,
 			DataPath:      unit.DataPath,
 			UpdatePolicy:  container.UpdatePolicy(unit.UpdatePolicy),
+			Env:           unit.Env,
+			Expose:        unit.Expose,
+			DependsOn:     unit.DependsOn,
+			Health:        unit.Health,
 		})
 	}
 	return directory.ServiceDefinition{

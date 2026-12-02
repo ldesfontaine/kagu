@@ -277,12 +277,13 @@ func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 	born := map[string][]string{
 		manifest.KeyWarnNewRegistry:  {"unit.image"},
+		manifest.KeyWarnCommand:      {"unit.health"},
 		manifest.KeyWarnProbePrivate: {"probe.target"},
 		manifest.KeyWarnSocle:        {"project.name"},
 	}
 	pending := map[string][]string{
 		// D1, D2.
-		"manifest.warn_command": {"unit.command", "unit.entrypoint", "unit.pre_deploy", "unit.first_start", "unit.health"},
+		"manifest.warn_command": {"unit.command", "unit.entrypoint", "unit.pre_deploy", "unit.first_start"},
 		// D4.
 		"manifest.warn_file_secret": {"unit.files"},
 		// D5 : l'adresse que le fichier portera (ARB-33) ; une public_url y est lue,

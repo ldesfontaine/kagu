@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // pendingPrefix marque, dans une définition du plan, l'identifiant d'un objet
@@ -75,6 +78,44 @@ func (d *fieldDiff) list(field string, before, after []string) {
 	if !slices.Equal(before, after) {
 		d.fields = append(d.fields, FieldChange{Field: field, Before: joinLabels(before), After: joinLabels(after)})
 	}
+}
+
+func (d *fieldDiff) environment(field string, before, after map[string]string) {
+	if !maps.Equal(before, after) {
+		d.fields = append(d.fields, FieldChange{Field: field, Before: environmentText(before), After: environmentText(after)})
+	}
+}
+
+// environmentText : NOM=valeur, par nom.
+func environmentText(variables map[string]string) string {
+	pairs := make([]string, 0, len(variables))
+	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		pairs = append(pairs, name+"="+variables[name])
+	}
+	return joinLabels(pairs)
+}
+
+func (d *fieldDiff) health(field string, before, after *agentwire.ComposeHealth) {
+	if !sameHealth(before, after) {
+		d.fields = append(d.fields, FieldChange{Field: field, Before: healthText(before), After: healthText(after)})
+	}
+}
+
+func sameHealth(a, b *agentwire.ComposeHealth) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return slices.Equal(a.Test, b.Test) && a.IntervalSeconds == b.IntervalSeconds && a.TimeoutSeconds == b.TimeoutSeconds &&
+		a.Retries == b.Retries && a.StartPeriodSeconds == b.StartPeriodSeconds
+}
+
+// healthText : le test, puis les quatre nombres ; vide sans contrôle.
+func healthText(health *agentwire.ComposeHealth) string {
+	if health == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s (%d s, %d s, %d, %d s)", strings.Join(health.Test, " "),
+		health.IntervalSeconds, health.TimeoutSeconds, health.Retries, health.StartPeriodSeconds)
 }
 
 func (d *fieldDiff) number(field string, before, after int) {
@@ -190,6 +231,10 @@ func diffUnit(diff *fieldDiff, before, after directory.UnitDefinition) {
 	diff.text(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	diff.list(prefix+"ports", before.Ports, after.Ports)
 	diff.text(prefix+"data_path", before.DataPath, after.DataPath)
+	diff.environment(prefix+"env", before.Env, after.Env)
+	diff.list(prefix+"expose", before.Expose, after.Expose)
+	diff.list(prefix+"depends_on", before.DependsOn, after.DependsOn)
+	diff.health(prefix+"health", before.Health, after.Health)
 	diff.text(prefix+"updates", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 

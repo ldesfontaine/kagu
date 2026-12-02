@@ -178,6 +178,40 @@ func IsComposeDependsOn(unit string, dependsOn, units []string) bool {
 	return true
 }
 
+// IsComposeDependsOnAcyclic : vrai quand les dépendances (unité -> unités
+// qu'elle attend) ne forment aucune boucle. Seul juge du cycle : l'annuaire et
+// le rendu l'appellent, aucun n'a de parcours propre.
+func IsComposeDependsOnAcyclic(graph map[string][]string) bool {
+	const (
+		visiting = 1
+		done     = 2
+	)
+	state := make(map[string]int, len(graph))
+	var acyclicFrom func(node string) bool
+	acyclicFrom = func(node string) bool {
+		switch state[node] {
+		case visiting:
+			return false
+		case done:
+			return true
+		}
+		state[node] = visiting
+		for _, target := range graph[node] {
+			if !acyclicFrom(target) {
+				return false
+			}
+		}
+		state[node] = done
+		return true
+	}
+	for node := range graph {
+		if !acyclicFrom(node) {
+			return false
+		}
+	}
+	return true
+}
+
 // Clone rend une copie qui ne partage rien avec h, ses arguments compris ;
 // nil reste nil.
 func (h *ComposeHealth) Clone() *ComposeHealth {
@@ -298,11 +332,16 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	}
 	// healthy : chaque unité du service, et si elle a un contrôle de santé.
 	healthy := make(map[string]bool, len(units))
+	dependencies := make(map[string][]string, len(units))
 	for _, unit := range units {
 		if _, seen := healthy[unit.Name]; seen {
 			return nil, nil, ErrComposeUnitName
 		}
 		healthy[unit.Name] = unit.Health != nil
+		dependencies[unit.Name] = unit.DependsOn
+	}
+	if !IsComposeDependsOnAcyclic(dependencies) {
+		return nil, nil, ErrComposeDependsOn
 	}
 	file := composeFile{Name: project}
 	for _, unit := range units {

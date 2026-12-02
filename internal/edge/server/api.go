@@ -227,6 +227,14 @@ func isJSON(contentType string) bool {
 }
 
 // Une liste nulle s'écrit [] : le front n'a pas à distinguer null de vide.
+// orEmptyMap : une carte absente se rend {}, jamais null.
+func orEmptyMap[K comparable, V any](entries map[K]V) map[K]V {
+	if entries == nil {
+		return map[K]V{}
+	}
+	return entries
+}
+
 func orEmpty[T any](list []T) []T {
 	if list == nil {
 		return []T{}

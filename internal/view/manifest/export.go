@@ -105,6 +105,10 @@ func proposedUnit(definition directory.UnitDefinition) Unit {
 		Ports:         definition.Ports,
 		DataPath:      definition.DataPath,
 		Updates:       definition.UpdatePolicy,
+		Env:           definition.Env,
+		Expose:        definition.Expose,
+		DependsOn:     definition.DependsOn,
+		Health:        definition.Health.Clone(),
 	}
 	if unit.Updates == "" {
 		unit.Updates = container.PolicyWatch
@@ -256,6 +260,10 @@ func unitOf(item directory.Unit) Unit {
 		SystemdUnit:   item.SystemdUnit,
 		Ports:         item.Ports,
 		DataPath:      item.DataPath,
+		Env:           item.Env,
+		Expose:        item.Expose,
+		DependsOn:     item.DependsOn,
+		Health:        item.Health.Clone(),
 	}
 	// Un binaire n'a que « watch » : il ne l'écrit pas.
 	if item.Kind == directory.UnitContainer {

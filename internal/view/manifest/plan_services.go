@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -303,6 +304,7 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 			Name: unit.Name, Image: unit.Image, Version: unit.Version, Digest: unit.Digest,
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
 			DataPath: unit.DataPath, UpdatePolicy: unit.Updates,
+			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
 		})
 	}
 	definition = directory.ServiceDefinition{

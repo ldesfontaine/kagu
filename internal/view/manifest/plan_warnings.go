@@ -10,18 +10,22 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/egress"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Les signaux du plan (R-C1-11) : ce qu'un fichier venu d'un tiers change à
 // ce que les machines exécutent ou exposent. Ils passent en tête, avant le
 // diff : trois cents lignes ne se lisent pas, quelques signaux si. Chaque
 // texte prend l'objet puis la valeur : manifest.warn_<signal>. Les signaux
-// des commandes (D1, D2) et des fichiers qui citent un secret (D4) naissent
-// avec leurs champs.
+// des autres commandes (D2) et des fichiers qui citent un secret (D4)
+// naissent avec leurs champs.
 const (
 	// KeyWarnNewRegistry : un dépôt d'image qu'aucun service de l'annuaire
 	// n'utilise aujourd'hui.
 	KeyWarnNewRegistry = "manifest.warn_new_registry"
+	// KeyWarnCommand : un test de santé ajouté ou changé, une commande que
+	// le conteneur exécute.
+	KeyWarnCommand = "manifest.warn_command"
 	// KeyWarnProbePrivate : une sonde vers le réseau local ou la boucle
 	// locale.
 	KeyWarnProbePrivate = "manifest.warn_probe_private"
@@ -31,7 +35,7 @@ const (
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnCommand, KeyWarnProbePrivate, KeyWarnSocle}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -49,6 +53,7 @@ type Warning struct {
 func (b *builder) warnings(steps []step) []Warning {
 	found := []Warning{}
 	found = append(found, b.newRegistryWarnings(steps)...)
+	found = append(found, commandWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
 	slices.SortStableFunc(found, func(a, c Warning) int {
@@ -101,6 +106,26 @@ func (b *builder) newRegistryWarnings(steps []step) []Warning {
 			}
 			seen = append(seen, repository)
 			found = append(found, warningOn(next.change, KeyWarnNewRegistry, repository))
+		}
+	}
+	return found
+}
+
+// commandWarnings signale chaque test de santé qu'un service créé ou modifié
+// ajoute ou change : la valeur est la commande, arguments séparés par une
+// espace. Une unité que le plan ne touche pas ne se signale pas.
+func commandWarnings(steps []step) []Warning {
+	var found []Warning
+	for _, next := range writtenServices(steps) {
+		before := make(map[string]*agentwire.ComposeHealth, len(next.service.Before.Units))
+		for _, unit := range next.service.Before.Units {
+			before[unit.Name] = unit.Health
+		}
+		for _, unit := range next.service.Wanted.Units {
+			if unit.Health == nil || (before[unit.Name] != nil && slices.Equal(before[unit.Name].Test, unit.Health.Test)) {
+				continue
+			}
+			found = append(found, warningOn(next.change, KeyWarnCommand, strings.Join(unit.Health.Test, " ")))
 		}
 	}
 	return found

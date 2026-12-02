@@ -15,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Au-delà, le fichier est tellement faux que le reste n'apprend rien.
@@ -444,7 +445,7 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 
 func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 	var units []Unit
-	known := []string{"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_path", "updates"}
+	known := []string{"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_path", "env", "expose", "depends_on", "health", "updates"}
 	for _, entry := range r.entries(node, "units") {
 		unit := Unit{Line: entry.Line}
 		r.fields(entry, "units", known, nil, func(key string, value *yaml.Node) {
@@ -465,6 +466,14 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.Ports = r.texts(value, key)
 			case "data_path":
 				unit.DataPath = r.text(value, key)
+			case "env":
+				unit.Env = r.environment(value, key)
+			case "expose":
+				unit.Expose = r.texts(value, key)
+			case "depends_on":
+				unit.DependsOn = r.texts(value, key)
+			case "health":
+				unit.Health = r.readHealth(value)
 			case "updates":
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}
@@ -472,6 +481,55 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 		units = append(units, unit)
 	}
 	return units
+}
+
+// environment lit « env » : une carte de textes, chaque variable une fois.
+func (r *fileReader) environment(node *yaml.Node, name string) map[string]string {
+	if isNull(node) {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode || node.ShortTag() != "!!map" {
+		r.add(KeyTypeInvalid, node, name)
+		return nil
+	}
+	variables := make(map[string]string, len(node.Content)/2)
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		keyNode, value := node.Content[index], node.Content[index+1]
+		if keyNode.Kind != yaml.ScalarNode {
+			r.add(KeyTypeInvalid, keyNode, name)
+			continue
+		}
+		if _, repeated := variables[keyNode.Value]; repeated {
+			r.add(KeyDuplicateKey, keyNode, keyNode.Value)
+			continue
+		}
+		variables[keyNode.Value] = r.text(value, keyNode.Value)
+	}
+	return variables
+}
+
+// readHealth lit « health » : le test, puis les durées en secondes entières.
+func (r *fileReader) readHealth(node *yaml.Node) *agentwire.ComposeHealth {
+	if isNull(node) {
+		return nil
+	}
+	health := &agentwire.ComposeHealth{}
+	known := []string{"test", "interval", "timeout", "retries", "start_period"}
+	r.fields(node, "health", known, nil, func(key string, value *yaml.Node) {
+		switch key {
+		case "test":
+			health.Test = r.texts(value, key)
+		case "interval":
+			health.IntervalSeconds = r.integer(value, key)
+		case "timeout":
+			health.TimeoutSeconds = r.integer(value, key)
+		case "retries":
+			health.Retries = r.integer(value, key)
+		case "start_period":
+			health.StartPeriodSeconds = r.integer(value, key)
+		}
+	})
+	return health
 }
 
 func (r *fileReader) readProbes(node *yaml.Node) []Probe {
