@@ -61,7 +61,7 @@ func fetch(url, wantSum, destination string, isBzip2 bool) error {
 		return fmt.Errorf("somme épinglée mal formée : %q", wantSum)
 	}
 	client := &http.Client{Timeout: downloadTimeout}
-	response, err := client.Get(url) // #nosec G107 -- l'adresse est une constante épinglée du Makefile ou de brand.
+	response, err := client.Get(url) // #nosec G107 G704 -- l'adresse est une constante épinglée du Makefile ou de brand.
 	if err != nil {
 		return fmt.Errorf("télécharger %s : %w", url, err)
 	}
@@ -69,7 +69,7 @@ func fetch(url, wantSum, destination string, isBzip2 bool) error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("télécharger %s : %s", url, response.Status)
 	}
-	if err := os.MkdirAll(filepath.Dir(destination), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(destination), 0o750); err != nil { // #nosec G703 -- le chemin vient de la ligne de commande du Makefile ou d'un fichier temporaire créé ici ; l'outil ne tourne qu'à la main.
 		return err
 	}
 	raw, err := os.CreateTemp(filepath.Dir(destination), ".testtools-*")
@@ -79,11 +79,11 @@ func fetch(url, wantSum, destination string, isBzip2 bool) error {
 	defer os.Remove(raw.Name())
 	hash := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(raw, hash), response.Body); err != nil {
-		raw.Close()
+		_ = raw.Close()
 		return fmt.Errorf("lire %s : %w", url, err)
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); got != wantSum {
-		raw.Close()
+		_ = raw.Close()
 		return fmt.Errorf("%s : somme %s, épinglée %s : rien n'est posé", url, got, wantSum)
 	}
 	if err := raw.Close(); err != nil {
@@ -94,15 +94,15 @@ func fetch(url, wantSum, destination string, isBzip2 bool) error {
 			return err
 		}
 	}
-	if err := os.Chmod(raw.Name(), 0o755); err != nil { // #nosec G302 -- un binaire d'essai, exécutable.
+	if err := os.Chmod(raw.Name(), 0o755); err != nil { // #nosec G302 G703 -- un binaire d'essai, exécutable.
 		return err
 	}
-	return os.Rename(raw.Name(), destination)
+	return os.Rename(raw.Name(), destination) // #nosec G703 -- le chemin vient de la ligne de commande du Makefile ou d'un fichier temporaire créé ici ; l'outil ne tourne qu'à la main.
 }
 
 // decompress remplace le fichier bzip2 par son contenu.
 func decompress(path string) error {
-	source, err := os.Open(path) // #nosec G304 -- le fichier temporaire qu'on vient de créer.
+	source, err := os.Open(path) // #nosec G304 G703 -- le fichier temporaire qu'on vient de créer.
 	if err != nil {
 		return err
 	}
@@ -112,12 +112,12 @@ func decompress(path string) error {
 		return err
 	}
 	if _, err := io.Copy(plain, bzip2.NewReader(source)); err != nil {
-		plain.Close()
-		os.Remove(plain.Name())
+		_ = plain.Close()
+		_ = os.Remove(plain.Name()) // #nosec G703 -- un fichier temporaire créé ici.
 		return fmt.Errorf("décompresser : %w", err)
 	}
 	if err := plain.Close(); err != nil {
 		return err
 	}
-	return os.Rename(plain.Name(), path)
+	return os.Rename(plain.Name(), path) // #nosec G703 -- un fichier temporaire créé ici.
 }
