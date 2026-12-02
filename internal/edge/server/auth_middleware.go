@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
@@ -100,27 +99,6 @@ const codeForwardForbidden = "auth.forward_forbidden"
 // forwardForbiddenPage est le texte du même refus pour une page, qui dit
 // l'identité reçue (%s).
 const forwardForbiddenPage = "auth.forward_forbidden_identity"
-
-// Les routes de l'opérateur servies sans session, à qui atteint le port,
-// tant qu'aucun compte n'existe (mode none) ou que personne n'est connecté
-// (mode native) : le front, sa session et ses catalogues pour s'afficher dans
-// la langue réglée, l'état de l'accès, la création du compte, la connexion
-// et la déconnexion. Chacune refuse elle-même ce qui ne vaut pas dans le mode
-// du moment. Tout le reste attend : un avertissement n'est pas un contrôle.
-var beforeSignInRoutes = []string{
-	"GET /api/session",
-	"GET /api/i18n/{code}",
-	"GET /api/auth",
-	"POST /api/auth/setup",
-	"POST /api/auth/login",
-	"POST /api/auth/logout",
-	anyMethod + " /",
-}
-
-// isBeforeSignInRoute dit si la route est servie sans session.
-func isBeforeSignInRoute(method, pattern string) bool {
-	return slices.Contains(beforeSignInRoutes, method+" "+pattern)
-}
 
 // Les préfixes qui ne passent jamais par l'authentification de
 // l'opérateur. Tout le reste, fourre-tout du front compris, y passe.
@@ -237,34 +215,6 @@ type authorizingStateKey struct{}
 func authorizingStateFrom(ctx context.Context) (auth.State, bool) {
 	state, ok := ctx.Value(authorizingStateKey{}).(auth.State)
 	return state, ok
-}
-
-// grantsAuthority garde une écriture qui accorde une autorité durable (un
-// jeton d'API, un jeton d'enrôlement) : si
-// l'état d'authentification n'est plus celui qui a admis la requête, 409.
-//
-// L'activation révoque après avoir changé l'état : sans verrou, une écriture
-// qui a vu l'ancien état pourrait se glisser entre les deux, par exemple en
-// attendant le verrou de la base pendant que l'activation écrit, et survivre
-// à la révocation. Sous authTransition, elle s'écrit soit avant l'activation,
-// et la révocation l'emporte, soit après, et elle voit le nouvel état. Le
-// corps est déjà lu (admitOperator) : un client lent ne tient pas le verrou.
-func (s *Server) grantsAuthority(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		s.authTransition.RLock()
-		defer s.authTransition.RUnlock()
-		current, err := s.auth.State(r.Context())
-		if err != nil {
-			s.apiInternalError(w, r, err)
-			return
-		}
-		authorizing, _ := authorizingStateFrom(r.Context())
-		if !current.Same(authorizing) {
-			s.apiRefuse(w, http.StatusConflict, codeAuthStateChanged)
-			return
-		}
-		next(w, r)
-	}
 }
 
 // requireFreshReauth garde un geste de niveau 4 (R-A2-7, R-A2-8) : en native,

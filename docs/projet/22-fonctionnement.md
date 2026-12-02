@@ -6018,7 +6018,7 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   quoi créer le compte : le front compilé (page et fichiers), `GET
   /api/session` et `GET /api/i18n/{code}` pour s'afficher dans la langue
   réglée, `GET /api/auth` pour savoir où il en est, et `POST
-  /api/auth/setup` (liste `beforeSignInRoutes` dans `auth_middleware.go`,
+  /api/auth/setup` (liste `beforeSignInRoutes` dans `route_access.go`,
   qui sert aussi la connexion en `native` ; `login` et `logout` y sont,
   et refusent hors de leur mode). Toute autre route de l'opérateur répond `401
   auth.setup_required`, **sans** `WWW-Authenticate` (le navigateur n'a aucun
@@ -6720,7 +6720,7 @@ toute requête `/api/…` : mcp-maison joint Kagu par l'IP de `listen`
 (`KAGU_URL`), un hôte reconnu ; un nom que `public_url` ignore est refusé
 en `403 bad_host`.
 
-**La liste fermée des lectures** (`apiTokenRoutes`, `internal/edge/server/routes.go`) :
+**La liste fermée des lectures** (`apiTokenRoutes`, `internal/edge/server/route_access.go`) :
 32 lectures, toutes en `GET`, figées par un test qui vérifie que chaque entrée
 est une vraie route et que **toute autre route de l'API, y compris
 `POST /api/settings/api-tokens`, répond 403 à un jeton `read`**. C'est une
