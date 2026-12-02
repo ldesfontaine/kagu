@@ -6018,7 +6018,7 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   quoi créer le compte : le front compilé (page et fichiers), `GET
   /api/session` et `GET /api/i18n/{code}` pour s'afficher dans la langue
   réglée, `GET /api/auth` pour savoir où il en est, et `POST
-  /api/auth/setup` (liste `beforeSignInRoutes` dans `auth_middleware.go`,
+  /api/auth/setup` (liste `beforeSignInRoutes` dans `route_access.go`,
   qui sert aussi la connexion en `native` ; `login` et `logout` y sont,
   et refusent hors de leur mode). Toute autre route de l'opérateur répond `401
   auth.setup_required`, **sans** `WWW-Authenticate` (le navigateur n'a aucun
