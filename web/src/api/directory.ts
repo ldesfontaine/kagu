@@ -25,7 +25,7 @@ export type UpdatePolicy = "watch" | "hold" | "ignore";
 
 // Un contrôle de santé de forme CMD : le test est la liste des arguments, les
 // durées sont en secondes.
-export interface UnitHealth {
+interface UnitHealth {
   test: string[];
   interval: number;
   timeout: number;
