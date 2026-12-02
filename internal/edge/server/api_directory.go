@@ -236,7 +236,11 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 	if err != nil {
 		return nil, err
 	}
-	shown, err := s.shownStates(ctx, services)
+	busy, err := s.reader.ServicesWithOpenRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	shown, err := s.shownStates(ctx, services, busy)
 	if err != nil {
 		return nil, err
 	}
@@ -255,17 +259,13 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 }
 
 // shownStates lit l'état des services donnés : leurs conteneurs et leurs
-// machines, chacun chez son composant.
-func (s *Server) shownStates(ctx context.Context, services []directory.Service) (map[string]directory.Shown, error) {
+// machines, chacun chez son composant ; busy est le verrou, lu par l'appelant.
+func (s *Server) shownStates(ctx context.Context, services []directory.Service, busy map[string]bool) (map[string]directory.Shown, error) {
 	containers, err := s.containers.List(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	machines, err := s.machines.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	busy, err := s.reader.ServicesWithOpenRun(ctx)
 	if err != nil {
 		return nil, err
 	}

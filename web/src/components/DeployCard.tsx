@@ -30,7 +30,7 @@ export function DeployCard({ serviceID }: { serviceID: string }) {
   const plan = useDeployPlan(serviceID);
   const [asking, setAsking] = useState(false);
   const data = plan.data;
-  const busy = data?.state === "in_progress";
+  const busy = data?.service_busy === true;
   const shared = data !== null && data.shared_with.length > 0;
   const blocked = data === null || data.right === "missing" || busy || shared;
   return (

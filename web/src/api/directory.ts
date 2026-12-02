@@ -573,6 +573,9 @@ export interface DeployPlan {
   // geste tient son verrou (le serveur refuserait un second) ; vide quand
   // rien ne dit l'état.
   state: DeclaredServiceState;
+  // Un geste tient le verrou du service, même quand sa machine ne signale plus
+  // et que state se tait : « Redéployer » et « Passer à » grisent d'après lui.
+  service_busy: boolean;
   last_run: ActionRun | null;
   // L'agent sait revenir seul à la version d'avant ; faux, le serveur refuse
   // la montée de version (deploy.rollback_unavailable).
