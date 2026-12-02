@@ -3,6 +3,16 @@ services:
   app:
     image: ghcr.io/example/wiki:2.4.1
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "8080:3000/tcp"
     volumes:
@@ -16,6 +26,16 @@ services:
   db:
     image: postgres:16.4
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ./data/db:/var/lib/postgresql/data
     env_file:
