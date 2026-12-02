@@ -876,15 +876,104 @@ func TestOneDefinition_DailyHourLivesInSchedule(t *testing.T) {
 	}
 }
 
+// Les paquets qui jugent l'hôte écrit d'un registre (R-D1-16, N-6) : la
+// découpe hôte:port et « localhost » y passent par egress.PrivateHost,
+// egress.LoopbackHost et egress.HostName ; la résolution d'un hôte, par le
+// seul resolve de address_verdict.go (ARB-54).
+var (
+	registryHostJudges    = []string{"internal/kit/registry/", "internal/domain/directory/"}
+	registryHostResolver  = "internal/domain/directory/"
+	registryHostLookups   = 1
+	registryHostException = map[string]string{
+		"internal/domain/directory/address_verdict.go": "découpe les adresses d'une machine (publicAddresses), pas l'hôte d'un registre",
+		"internal/kit/registry/reference.go":           "grammaire d'une référence d'image : « localhost » y nomme un registre, comme pour Docker",
+	}
+)
+
+// registryHostCuts relève, dans un fichier, chaque net.SplitHostPort et
+// chaque littéral "localhost" : « position: geste ».
+func registryHostCuts(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		if call, ok := isSelectorCall(node, "net", "SplitHostPort"); ok {
+			found = append(found, fileSet.Position(call.Pos()).String()+": net.SplitHostPort")
+		}
+		if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
+			if value, err := strconv.Unquote(literal.Value); err == nil && strings.EqualFold(value, "localhost") {
+				found = append(found, fileSet.Position(literal.Pos()).String()+": \"localhost\"")
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// hostLookups relève chaque appel à une méthode LookupIPAddr.
+func hostLookups(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "LookupIPAddr" {
+			found = append(found, fileSet.Position(call.Pos()).String())
+		}
+		return true
+	})
+	return found
+}
+
+// « Cet hôte de registre est-il local ? » a un juge (ARB-54) : la découpe et
+// « localhost » vivent dans kit/egress, la résolution une fois dans
+// internal/domain/directory. Les tests en sont libres : ils écrivent leurs
+// hôtes et leurs résolveurs.
+func TestOneDefinition_RegistryHostIsJudgedOnce(t *testing.T) {
+	checked := 0
+	var lookups []string
+	seen := map[string]bool{}
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		if !isUnder(path, registryHostJudges...) {
+			return
+		}
+		checked++
+		relative := relativeToModule(path)
+		if isUnder(path, registryHostResolver) {
+			lookups = append(lookups, hostLookups(fileSet, file)...)
+		}
+		cuts := registryHostCuts(fileSet, file)
+		if _, excepted := registryHostException[relative]; excepted {
+			seen[relative] = len(cuts) > 0
+			return
+		}
+		for _, at := range cuts {
+			t.Errorf("%s : l'hôte d'un registre se découpe et se compare par egress.PrivateHost, egress.LoopbackHost, egress.HostName ; une autre forme se déclare dans registryHostException", at)
+		}
+	})
+	if checked == 0 {
+		t.Fatal("no source file seen: the guard no longer sees the code")
+	}
+	if len(lookups) != registryHostLookups {
+		t.Errorf("LookupIPAddr dans %s : %v, want %d (resolve, address_verdict.go)", registryHostResolver, lookups, registryHostLookups)
+	}
+	for path := range registryHostException {
+		if !seen[path] {
+			t.Errorf("exception %q : plus aucune découpe ni « localhost », la retirer", path)
+		}
+	}
+}
+
 // Les gardes ne valent que si elles échouent sur la faute : on leur donne
 // un source fautif.
 func TestOneDefinition_GuardsCatchTheirFault(t *testing.T) {
 	const faulty = `package faulty
 
 import (
+	"context"
 	"crypto/hpke"
 	"filippo.io/age"
 	"flag"
+	"net"
 	"regexp"
 	"time"
 	"unicode"
@@ -984,6 +1073,15 @@ func isTheBase(name string) bool {
 	return name != "" && (BaseProjectName == name || strings.EqualFold(name, directory.BaseProjectName))
 }
 
+func isPrivate(host string) bool {
+	name, _, _ := net.SplitHostPort(host)
+	return name == "localhost"
+}
+
+func resolveByHand(ctx context.Context, resolver *net.Resolver, host string) {
+	_, _ = resolver.LookupIPAddr(ctx, host)
+}
+
 func lastThreshold(now time.Time) time.Time {
 	midnight := time.Date(2026, 10, 21, 0, 0, 0, 0, now.Location())
 	_ = midnight
@@ -1032,6 +1130,12 @@ func lastThreshold(now time.Time) time.Time {
 	}
 	if got := handBuiltTransports(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-built transport not caught: %v", got)
+	}
+	if got := registryHostCuts(fileSet, file); len(got) != 2 {
+		t.Errorf("hand-cut registry host (SplitHostPort, \"localhost\") not caught: %v", got)
+	}
+	if got := hostLookups(fileSet, file); len(got) != 1 {
+		t.Errorf("host lookup not caught: %v", got)
 	}
 	if got := baseProjectNameCompares(fileSet, file); len(got) != 3 {
 		t.Errorf("comparison to BaseProjectName (case, ==, EqualFold) not caught: %v", got)

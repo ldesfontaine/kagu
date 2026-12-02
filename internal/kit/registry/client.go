@@ -48,7 +48,12 @@ const (
 )
 
 type Client struct {
-	http     *http.Client
+	// http joint le registre, et le realm d'un registre écrit dans le réseau
+	// local ou posé sur son hôte : le réseau local lui est ouvert.
+	http *http.Client
+	// public joint tout autre realm, sans le réseau local, jugé à la
+	// connexion après résolution (N-6).
+	public   *http.Client
 	keychain Keychain
 
 	mu     sync.Mutex
@@ -63,11 +68,15 @@ type bearerToken struct {
 // New fait un client qui sort par la garde egress et ne suit aucune
 // redirection : un registre v2 répond en direct ou pas du tout.
 func New(keychain Keychain) *Client {
-	client := egress.Client(RequestTimeout, egress.Options{AllowPrivate: true})
 	if keychain == nil {
 		keychain = Static{}
 	}
-	return &Client{http: client, keychain: keychain, tokens: make(map[string]bearerToken)}
+	return &Client{
+		http:     egress.Client(RequestTimeout, egress.Options{AllowPrivate: true}),
+		public:   egress.Client(RequestTimeout, egress.Options{}),
+		keychain: keychain,
+		tokens:   make(map[string]bearerToken),
+	}
 }
 
 // Tags liste les tags d'un dépôt, page après page, dans l'ordre où le
@@ -242,7 +251,10 @@ const authHost = "auth.docker.io"
 
 func (c *Client) fetchToken(ctx context.Context, registry string, challenge map[string]string, credentials Credentials, signed bool) (bearerToken, error) {
 	realm, err := url.Parse(challenge["realm"])
-	if err != nil || realm.Host == "" || realm.Scheme != "https" && !(realm.Scheme == "http" && isLoopback(registry)) {
+	if err != nil || realm.Host == "" || realm.Scheme != "https" && !(realm.Scheme == "http" && egress.LoopbackHost(registry)) {
+		return bearerToken{}, ErrUnauthorized
+	}
+	if !realmReachable(registry, realm.Hostname()) {
 		return bearerToken{}, ErrUnauthorized
 	}
 	// Un realm étranger reste joignable en anonyme, jamais avec le trousseau.
@@ -263,7 +275,10 @@ func (c *Client) fetchToken(ctx context.Context, registry string, challenge map[
 	if signed {
 		request.SetBasicAuth(credentials.Username, credentials.Password)
 	}
-	response, err := c.http.Do(request)
+	response, err := c.realmClient(registry, realm).Do(request)
+	if errors.Is(err, egress.ErrPrivateAddress) || errors.Is(err, egress.ErrForbiddenAddress) {
+		return bearerToken{}, ErrUnauthorized
+	}
 	if err != nil {
 		return bearerToken{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
@@ -323,17 +338,31 @@ func basicAuthorization(credentials Credentials) string {
 // scheme : TLS partout, sauf vers la boucle locale, où Docker lui-même
 // parle en clair ; c'est aussi là que les tests jouent un registre.
 func scheme(registry string) string {
-	if isLoopback(registry) {
+	if egress.LoopbackHost(registry) {
 		return "http://"
 	}
 	return "https://"
 }
 
-func isLoopback(host string) bool {
-	name, _, err := net.SplitHostPort(host)
-	if err != nil {
-		name = host
+// realmClient choisit le client du realm (N-6). Un realm sur l'hôte du
+// registre, ou celui d'un registre écrit dans le réseau local, sort comme le
+// registre ; tout autre realm sort sans le réseau local : un nom qui résout en
+// privé est refusé à la connexion, sans écart entre le contrôle et l'appel.
+func (c *Client) realmClient(registry string, realm *url.URL) *http.Client {
+	if strings.EqualFold(realm.Host, registry) || egress.PrivateHost(registry) {
+		return c.http
 	}
-	ip := net.ParseIP(name)
-	return name == "localhost" || (ip != nil && ip.IsLoopback())
+	return c.public
+}
+
+// realmReachable dit si le realm annoncé peut être suivi (N-6) : jamais
+// vers une adresse interdite (egress.Forbidden) ; vers le réseau local
+// (egress.Private, localhost) seulement pour un registre qui y est lui-même,
+// comme pour http. Seule une adresse écrite se juge ici, avant toute
+// requête ; un nom passe par la garde egress à la composition.
+func realmReachable(registry, realmHost string) bool {
+	if ip := net.ParseIP(realmHost); ip != nil && egress.Forbidden(ip) {
+		return false
+	}
+	return !egress.PrivateHost(realmHost) || egress.PrivateHost(registry)
 }

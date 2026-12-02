@@ -162,7 +162,7 @@ func (c AddressChecker) Judge(ctx context.Context, address Address, machineAddre
 		Certificate: CertificateLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
 		Answer:      AnswerLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
 	}
-	resolved := c.resolve(ctx, address.Host)
+	resolved := resolve(ctx, c.resolver, address.Host)
 	public := publicAddresses(machineAddresses)
 	verdict.Name = judgeName(address.Host, resolved, public)
 	if verdict.Name.Tone == ToneDanger {
@@ -173,8 +173,15 @@ func (c AddressChecker) Judge(ctx context.Context, address Address, machineAddre
 	return verdict
 }
 
-func (c AddressChecker) resolve(ctx context.Context, host string) []net.IP {
-	found, err := c.resolver.LookupIPAddr(ctx, host)
+// resolve rend les adresses d'un hôte sans port : une adresse écrite est la
+// sienne, un nom passe par le résolveur. C'est la seule résolution d'un hôte
+// du paquet (l'adresse d'un service, le registre d'une image) ; un nom qui ne
+// résout pas n'en a aucune.
+func resolve(ctx context.Context, resolver Resolver, host string) []net.IP {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}
+	}
+	found, err := resolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil
 	}
@@ -183,6 +190,18 @@ func (c AddressChecker) resolve(ctx context.Context, host string) []net.IP {
 		ips = append(ips, address.IP)
 	}
 	return ips
+}
+
+// localAddress rend la première adresse que Kagu tient pour la machine ou son
+// réseau (egress.Forbidden ou egress.Private), nil s'il n'y en a pas : une
+// seule suffit à juger le nom.
+func localAddress(ips []net.IP) net.IP {
+	for _, ip := range ips {
+		if egress.Forbidden(ip) || egress.Private(ip) {
+			return ip
+		}
+	}
+	return nil
 }
 
 // publicAddresses garde les adresses de la machine que machine.IsPublicAddress
@@ -210,12 +229,10 @@ func judgeName(host string, resolved, machine []net.IP) VerdictLine {
 	if len(resolved) == 0 {
 		return unresolvedName(host, machine)
 	}
-	for _, ip := range resolved {
-		if egress.Forbidden(ip) || egress.Private(ip) {
-			return VerdictLine{Tone: ToneDanger, Reason: ReasonForbidden, Todo: &Todo{
-				Key: todoForbidden, Args: map[string]string{"host": host, "ip": ip.String()},
-			}}
-		}
+	if ip := localAddress(resolved); ip != nil {
+		return VerdictLine{Tone: ToneDanger, Reason: ReasonForbidden, Todo: &Todo{
+			Key: todoForbidden, Args: map[string]string{"host": host, "ip": ip.String()},
+		}}
 	}
 	for _, ip := range resolved {
 		for _, ours := range machine {

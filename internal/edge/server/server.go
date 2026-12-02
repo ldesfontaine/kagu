@@ -162,6 +162,9 @@ type ProbeService interface {
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
+	// CheckRegistries juge le registre de chaque image nouvelle selon qui
+	// déclare (R-D1-16).
+	CheckRegistries(ctx context.Context, before, after directory.ServiceDefinition, declarant directory.Declarant) error
 	// DeleteService refuse avec un *deletion.RefusedError tant que des
 	// sondes ou des composants de statut visent le service.
 	DeleteService(ctx context.Context, id string) error

@@ -7,6 +7,7 @@ import { useT } from "../i18n/context";
 import { editBeforeAcceptPath, isOrphan, orphanText } from "../lib/gaps";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader } from "./Card";
+import { ConfirmInline } from "./ConfirmInline";
 import { Failure } from "./Failure";
 import { Pill } from "./Pill";
 
@@ -33,6 +34,18 @@ export function DirectoryCard({ container, directory }: { container: Container; 
       <CardHeader title={t("gap.card_title")} />
       <CardBody gap={10}>
         <Failure error={actions.error} />
+        {actions.question.current !== null && (
+          <ConfirmInline
+            key={actions.question.current.key}
+            asking
+            question={t("directory.registry_local_question")}
+            onConfirm={actions.question.confirm}
+            onCancel={actions.question.cancel}
+            disabled={actions.busy}
+          >
+            {t("gap.accept")}
+          </ConfirmInline>
+        )}
         {directory.declared ? (
           <>
             <span className="cluster">
@@ -78,7 +91,7 @@ export function DirectoryCard({ container, directory }: { container: Container; 
                 <>
                   {!orphan && (
                     <>
-                      <Button small variant="primary" disabled={actions.busy} onClick={() => actions.accept(container.id)}>
+                      <Button small variant="primary" disabled={actions.busy} onClick={() => actions.accept({ containerID: container.id, name: directory.key_value })}>
                         {t("gap.accept")}
                       </Button>
                       <Button small variant="ghost" to={editBeforeAcceptPath(container.id)}>

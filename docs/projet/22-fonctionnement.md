@@ -4744,7 +4744,17 @@ pas.
    l'empreinte que le tag courant pointe aujourd'hui (`HEAD
    /v2/<dépôt>/manifests/<tag>`). Le jeton vient du `realm` que le registre
    annonce, anonyme ou signé des `auths` en clair du `config.json` de
-   Docker ; les assistants (`credHelpers`) ne sont pas lus. Sur Docker
+   Docker ; les assistants (`credHelpers`) ne sont pas lus. Un `realm`
+   écrit vers le lien-local (`egress.Forbidden`) n'est jamais suivi, vers le
+   réseau local (`egress.PrivateHost`) seulement pour un registre qui y est
+   lui-même écrit (`realmReachable`, N-6) : `unauthorized`, sans requête.
+   Un `realm` nommé se juge à la connexion, après résolution : pour un
+   registre public, il sort par le client sans réseau local
+   (`egress.Options{}`, `realmClient`) ; un nom qui résout en privé est
+   refusé par la garde (`egress.ErrPrivateAddress`), rendu `unauthorized`,
+   sans connexion ni trousseau. Le client au réseau local ouvert ne sert
+   qu'au registre, au `realm` posé sur son hôte, et au `realm` d'un registre
+   écrit dans le réseau local. Sur Docker
    Hub, un `HEAD` ne compte pas dans le quota de pulls (100 par heure et
    par adresse, anonyme) ; la liste des tags non plus. La cadence et la
    pause tiennent ce quota loin.
@@ -4815,12 +4825,12 @@ pas.
 9. Un constat qu'aucun passage n'a rafraîchi depuis 30 jours est purgé,
    au départ puis une fois par jour.
 
-| Ce que l'agent demande | Où | Ce qu'il en garde |
-| --- | --- | --- |
-| `GET /v2/<dépôt>/tags/list?n=1000` | le registre | les tags, page après page par l'en-tête `Link` |
-| `HEAD /v2/<dépôt>/manifests/<tag>` | le registre | `Docker-Content-Digest` : l'empreinte que le tag pointe, celle que Docker note en tirant ; en `GET` avec l'empreinte calculée si l'en-tête manque |
-| `GET <realm>?service&scope` | le serveur de jetons annoncé | un jeton Bearer, gardé le temps d'un dépôt |
-| `GET /images/<nom>/json` | Docker, sur la socket | `RepoDigests` |
+| Ce que l'agent demande | Où | Client (`internal/kit/registry`) | Ce qu'il en garde |
+| --- | --- | --- | --- |
+| `GET /v2/<dépôt>/tags/list?n=1000` | le registre | réseau local ouvert (`http`) | les tags, page après page par l'en-tête `Link` |
+| `HEAD /v2/<dépôt>/manifests/<tag>` | le registre | réseau local ouvert (`http`) | `Docker-Content-Digest` : l'empreinte que le tag pointe, celle que Docker note en tirant ; en `GET` avec l'empreinte calculée si l'en-tête manque |
+| `GET <realm>?service&scope` | le serveur de jetons annoncé | réseau local ouvert si le `realm` est sur l'hôte du registre ou si le registre est écrit dans le réseau local ; sinon sans réseau local (`public`) | un jeton Bearer, gardé le temps d'un dépôt |
+| `GET /images/<nom>/json` | Docker, sur la socket | — | `RepoDigests` |
 
 ## Comment la fin de support se lit
 
@@ -7057,6 +7067,7 @@ requête d'un jeton :
 | Une modification qui ne change que la version ou l'empreinte d'une image du même dépôt (ou l'écriture du même dépôt, `nginx` / `docker.io/library/nginx`) | `200`, réponse d'un verbe, `reverse_with: service.declare` | Écrit |
 | Un corps illisible (champ inconnu, pas du JSON) | `400 bad_json` | Inchangé |
 | Un service inconnu | `404` | Inchangé |
+| Une image nouvelle d'un registre local (R-D1-16, plus bas) | `422 directory.registry_local`, aucune demande, jugé avant le niveau | Inchangé |
 | Une déclaration que l'écriture refuserait (`directory.CheckDeclaration`) | Le refus de l'annuaire (`422 directory.*`), aucune demande | Inchangé |
 
 **Le classement** est `directory.Classify(before, after)`
@@ -7064,6 +7075,7 @@ requête d'un jeton :
 version, empreinte et écriture d'une image dont le registre et le dépôt ne
 changent pas, jugés par `registry.Parse` ; `redefines` = tout le reste
 (dépôt, unité ajoutée, retirée ou déplacée, ports, dossier de données,
+`env`, `expose`, `depends_on`, contrôle de santé,
 conteneur, unité systemd, politique de mise à jour, origine, projet Compose,
 nature, catégorie, titre, adresse publique, fournitures, machine,
 environnement). Une unité binaire n'a pas d'image : sa version est de la
@@ -7073,6 +7085,41 @@ déclaration (D1, T05-17). `TestClassify_EveryFieldIsJudged` change un à un
 chaque champ de `ServiceDefinition` et d'`UnitDefinition` : un champ ajouté
 sans être classé le fait rougir. **Aucun réglage de jeton ne lève la borne** :
 le jeton n'a aucun champ qui la touche.
+
+**Le registre local** (R-D1-16). Au moment de déclarer, le serveur juge
+l'hôte du registre de chaque image **nouvelle** (unité ajoutée, ou unité
+gardée dont le registre change ; `registry.Parse`) :
+`directory.CheckRegistries` (`internal/domain/directory/service.go`). Une
+adresse écrite et `localhost` se jugent sans résolution
+(`egress.PrivateHost`, hôte avec ou sans port) ; un nom est résolu par le
+seul `resolve` du paquet (`address_verdict.go`), et une seule adresse
+`egress.Forbidden` ou `egress.Private` suffit (boucle locale, pont Docker,
+réseau privé, `100.64.0.0/10`, lien-local). Trois états : public, local,
+non résolu. Le handler dit qui déclare (`directory.Declarant` : jeton,
+personne, personne qui a confirmé) ; le composant juge. Une image qui reste
+ne se rejuge pas : sa version se change par jeton au niveau 1.
+`TestOneDefinition_RegistryHostIsJudgedOnce` tient un seul `LookupIPAddr`
+dans `internal/domain/directory`, et aucune découpe hôte:port ni
+`"localhost"` dans `kit/registry` et `domain/directory` hors des exceptions
+déclarées.
+
+| Qui déclare | Réponse |
+| --- | --- |
+| Une personne, sans accord | `422 directory.registry_local` : l'écran pose la question `directory.registry_local_question` (« Ce registre est sur ta machine ou ton réseau ? ») ; « Confirmer » renvoie le même corps avec `local_registry: true` (`withLocalRegistry`, seul lieu qui pose la clé), « Annuler » n'écrit rien. Une file unique, `useLocalRegistryQuestions`, sert l'assistant (`ServiceWizard`), « Accepter » une proposition (liste `Proposals`, fiche d'un conteneur `DirectoryCard`) et « Tout accepter » |
+| « Tout accepter » | Chaque proposition part l'une après l'autre ; celles qui passent restent acceptées, les autres refus sont nommés dans la note. Chaque proposition refusée faute d'accord reçoit ensuite la question, une à la fois, avec son nom ; « Confirmer » renvoie le corps déjà envoyé, sans relire la proposition |
+| Une personne, avec `local_registry: true` dans le corps | Écrit |
+| Une personne, nom non résolu | Écrit, sans question : le serveur ne résout pas comme la machine qui tire |
+| Un jeton | `422 directory.registry_local`, **avant** toute demande (`boundedVerb`) ; `local_registry` n'est pas dans le corps du verbe : `400 bad_json` |
+| Un jeton, nom non résolu | `422 directory.registry_local` (même clé : pas d'oracle sur le DNS du serveur) |
+| Le rejeu d'une demande confirmée | Rejugé sous le jeton (R-GESTE-8) : `422 directory.registry_local`, rien d'écrit. La confirmation de la demande ne vaut pas accord du registre |
+
+Le handler (`createDeclaredService`, `updateDeclaredService`) juge avant
+l'écriture ; c'est ce que le rejeu appelle, le jeton dans le contexte. Le
+serveur résout comme lui, pas comme l'agent qui tire : un nom public pour
+le serveur peut être privé pour la machine. Une déclaration par `apply`
+n'est pas jugée ici (signal `manifest.warn_new_registry` ; #1097). Coût :
+une résolution DNS par registre nouveau à chaque déclaration ; un DNS du
+serveur en panne ne bloque plus une personne, il refuse un jeton.
 
 **Le socle hors de portée** (R-A4-14, R-GESTE-6, S-9). Avant le niveau, après
 la lecture du corps, `admitDoor` refuse `403 api_token.protected_service`,
