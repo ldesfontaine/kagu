@@ -62,7 +62,7 @@ export function UpdateCard({ container, directory, reload }: { container: Contai
       ? {
           version: offer.version,
           right: plan.data.right,
-          inFlight: plan.data.state === "in_progress",
+          inFlight: plan.data.service_busy,
           blocker: upgradeBlocker(plan.data),
           unitName: directory.unit_name,
           serviceName: directory.service_name,
@@ -124,7 +124,7 @@ export function UpdateCard({ container, directory, reload }: { container: Contai
             <div className="update-confirm-actions">
               <AgentGate machineIDs={[container.machine_id]}>
                 {(offline) => (
-                  <Button small variant="primary" icon="box" onClick={() => sendUpgrade(upgrade.version)} disabled={upgrading.busy || offline || upgrade.blocker !== null}>
+                  <Button small variant="primary" icon="box" onClick={() => sendUpgrade(upgrade.version)} disabled={upgrading.busy || offline || upgrade.inFlight || upgrade.blocker !== null}>
                     {t("update.upgrade_to", upgrade.version)}
                   </Button>
                 )}
@@ -170,6 +170,7 @@ export function UpdateCard({ container, directory, reload }: { container: Contai
           </AgentGate>
           {asked && <span className="secondary">{t("update.check_asked")}</span>}
         </div>
+        {upgrade !== null && !confirming && upgrade.inFlight && <span className="secondary">{t("deploy.service_busy")}</span>}
         {upgrade !== null && !confirming && upgrade.blocker !== null && <span className="secondary">{t(upgrade.blocker)}</span>}
         <Fold label={t("update.details")} initiallyOpen={container.update_policy !== "watch"}>
           {check !== null && check.local_digest !== "" && (

@@ -20,7 +20,7 @@ import (
 // de plus.
 var newerCompose = func() string {
 	compose, _, err := agentwire.RenderCompose("nextcloud", "svc_1", []agentwire.ComposeUnit{
-		{Name: "app", Image: "nextcloud:29.0.5", Ports: []string{"8080:80"}, DataPath: "/var/www/html"},
+		{Name: "app", Image: "nextcloud:29.0.5", Ports: []string{"8080:80"}, DataMounts: []agentwire.ComposeMount{{Dir: "app", Path: "/var/www/html"}}},
 		{Name: "db", Image: "postgres:16.4"},
 	})
 	if err != nil {

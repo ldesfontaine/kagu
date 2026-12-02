@@ -1,12 +1,11 @@
 package server
 
 import (
-	"net"
 	"net/http"
 	"net/netip"
-	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // requireKnownHost ferme la porte au DNS rebinding : une page d'un autre
@@ -34,7 +33,7 @@ func (s *Server) requireKnownHost(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) knownHost(hostPort string) bool {
-	host := hostName(hostPort)
+	host := shape.CanonicalHost(hostPort)
 	if host == "" {
 		return false
 	}
@@ -44,23 +43,8 @@ func (s *Server) knownHost(hostPort string) bool {
 	if host == "localhost" {
 		return true
 	}
-	if s.publicURL != "" && host == hostName(hostOf(s.publicURL)) {
+	if s.publicURL != "" && host == shape.CanonicalHost(hostOf(s.publicURL)) {
 		return true
 	}
-	return s.listen != "" && host == hostName(s.listen)
-}
-
-// hostName retire le port et les crochets d'IPv6, en minuscules : un nom
-// de domaine ne dépend pas de la casse.
-func hostName(hostPort string) string {
-	host := hostPort
-	if h, _, err := net.SplitHostPort(hostPort); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	// Une zone IPv6 (fe80::1%eth0) n'a rien à faire dans un Host.
-	if strings.Contains(host, "%") {
-		return ""
-	}
-	return strings.TrimSuffix(strings.ToLower(host), ".")
+	return s.listen != "" && host == shape.CanonicalHost(s.listen)
 }

@@ -3,12 +3,14 @@ package verb
 import "github.com/ldesfontaine/kagu/internal/kit/audit"
 
 // La déclaration d'un service, créée ou remplacée entière, sans être
-// déployée. Elle est bornée (R-A4-13) : un jeton n'y change au niveau 1 que
-// la version d'une image du même dépôt ; une création, ou tout ce qui change
-// ce que le service exécute, dépose une demande. Son inverse est lui-même,
-// avec la déclaration d'avant ; celui d'une création, service.discard, vient
-// avec D6. Un service qui tient la porte (« socle », proxy, SSO) n'est visé
-// par aucun jeton (R-A4-14).
+// déployée. Elle est bornée (R-A4-13, R-D1-15) : le serveur calcule le
+// niveau de chaque requête d'un jeton par directory.Classify, liste blanche
+// que ce paquet ne peut pas lire ; une création, ou tout ce qui change ce que
+// le service exécute, dépose une demande. Une image d'un registre local est
+// refusée à tout jeton (R-D1-16). Son inverse est lui-même, avec la
+// déclaration d'avant ; celui d'une création, service.discard, vient avec
+// D6. Un service qui tient la porte (« socle », proxy, SSO) n'est visé par
+// aucun jeton (R-A4-14).
 func init() {
 	Default.MustRegister(Verb{
 		ID: DeclareService, Route: "POST /api/directory/services", Params: []string{},

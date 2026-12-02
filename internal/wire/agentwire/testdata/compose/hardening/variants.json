@@ -1,0 +1,127 @@
+[
+  {
+    "name": "cap_drop-missing",
+    "find": "    cap_drop:\n      - NET_RAW\n",
+    "replace": ""
+  },
+  {
+    "name": "cap_drop-missing-on-the-second-unit",
+    "find": "    image: postgres:16.4\n    restart: unless-stopped\n    cap_drop:\n      - NET_RAW\n",
+    "replace": "    image: postgres:16.4\n    restart: unless-stopped\n"
+  },
+  {
+    "name": "cap_drop-all",
+    "find": "    cap_drop:\n      - NET_RAW\n",
+    "replace": "    cap_drop:\n      - ALL\n"
+  },
+  {
+    "name": "cap_drop-another-capability",
+    "find": "    cap_drop:\n      - NET_RAW\n",
+    "replace": "    cap_drop:\n      - NET_ADMIN\n"
+  },
+  {
+    "name": "cap_drop-one-more",
+    "find": "    cap_drop:\n      - NET_RAW\n",
+    "replace": "    cap_drop:\n      - NET_RAW\n      - NET_ADMIN\n"
+  },
+  {
+    "name": "cap_drop-empty",
+    "find": "    cap_drop:\n      - NET_RAW\n",
+    "replace": "    cap_drop: []\n"
+  },
+  {
+    "name": "security_opt-missing",
+    "find": "    security_opt:\n      - \"no-new-privileges:true\"\n",
+    "replace": ""
+  },
+  {
+    "name": "security_opt-another-value",
+    "find": "    security_opt:\n      - \"no-new-privileges:true\"\n",
+    "replace": "    security_opt:\n      - seccomp:unconfined\n"
+  },
+  {
+    "name": "security_opt-no-new-privileges-false",
+    "find": "    security_opt:\n      - \"no-new-privileges:true\"\n",
+    "replace": "    security_opt:\n      - \"no-new-privileges:false\"\n"
+  },
+  {
+    "name": "security_opt-one-more",
+    "find": "    security_opt:\n      - \"no-new-privileges:true\"\n",
+    "replace": "    security_opt:\n      - \"no-new-privileges:true\"\n      - apparmor:unconfined\n"
+  },
+  {
+    "name": "security_opt-empty",
+    "find": "    security_opt:\n      - \"no-new-privileges:true\"\n",
+    "replace": "    security_opt: []\n"
+  },
+  {
+    "name": "pids_limit-missing",
+    "find": "    pids_limit: 1024\n",
+    "replace": ""
+  },
+  {
+    "name": "pids_limit-another-value",
+    "find": "    pids_limit: 1024\n",
+    "replace": "    pids_limit: 1025\n"
+  },
+  {
+    "name": "pids_limit-zero",
+    "find": "    pids_limit: 1024\n",
+    "replace": "    pids_limit: 0\n"
+  },
+  {
+    "name": "pids_limit-unlimited",
+    "find": "    pids_limit: 1024\n",
+    "replace": "    pids_limit: -1\n"
+  },
+  {
+    "name": "pids_limit-as-text",
+    "find": "    pids_limit: 1024\n",
+    "replace": "    pids_limit: \"1024\"\n"
+  },
+  {
+    "name": "logging-missing",
+    "find": "    logging:\n      driver: local\n      options:\n        max-size: \"10m\"\n        max-file: \"3\"\n",
+    "replace": ""
+  },
+  {
+    "name": "logging-another-driver-json-file",
+    "find": "      driver: local\n",
+    "replace": "      driver: json-file\n"
+  },
+  {
+    "name": "logging-driver-none",
+    "find": "      driver: local\n",
+    "replace": "      driver: none\n"
+  },
+  {
+    "name": "logging-max-size-larger",
+    "find": "max-size: \"10m\"",
+    "replace": "max-size: \"100m\""
+  },
+  {
+    "name": "logging-max-file-larger",
+    "find": "max-file: \"3\"",
+    "replace": "max-file: \"30\""
+  },
+  {
+    "name": "logging-max-file-as-number",
+    "find": "max-file: \"3\"",
+    "replace": "max-file: 3"
+  },
+  {
+    "name": "logging-one-more-option",
+    "find": "        max-file: \"3\"\n",
+    "replace": "        max-file: \"3\"\n        mode: non-blocking\n"
+  },
+  {
+    "name": "logging-without-options",
+    "find": "    logging:\n      driver: local\n      options:\n        max-size: \"10m\"\n        max-file: \"3\"\n",
+    "replace": "    logging:\n      driver: local\n"
+  },
+  {
+    "name": "logging-without-max-size",
+    "find": "        max-size: \"10m\"\n",
+    "replace": ""
+  }
+]

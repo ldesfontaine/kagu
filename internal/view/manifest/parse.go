@@ -445,7 +445,10 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 
 func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 	var units []Unit
-	known := []string{"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_path", "env", "expose", "depends_on", "health", "updates"}
+	known := []string{
+		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_path",
+		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "updates",
+	}
 	for _, entry := range r.entries(node, "units") {
 		unit := Unit{Line: entry.Line}
 		r.fields(entry, "units", known, nil, func(key string, value *yaml.Node) {
@@ -474,6 +477,12 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.DependsOn = r.texts(value, key)
 			case "health":
 				unit.Health = r.readHealth(value)
+			case "command":
+				unit.Command = r.texts(value, key)
+			case "entrypoint":
+				unit.Entrypoint = r.texts(value, key)
+			case "memory_limit_mb":
+				unit.MemoryLimitMB = r.integer(value, key)
 			case "updates":
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}

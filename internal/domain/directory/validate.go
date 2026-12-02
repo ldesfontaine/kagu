@@ -1,7 +1,6 @@
 package directory
 
 import (
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,7 +43,11 @@ func (u UnitDefinition) complete(kind UnitKind) UnitDefinition {
 	u.Digest = strings.TrimSpace(u.Digest)
 	u.ContainerName = strings.TrimSpace(u.ContainerName)
 	u.SystemdUnit = strings.TrimSpace(u.SystemdUnit)
-	u.DataPath = strings.TrimSpace(u.DataPath)
+	mounts := make([]DataMount, 0, len(u.DataMounts))
+	for _, mount := range u.DataMounts {
+		mounts = append(mounts, DataMount{Name: strings.TrimSpace(mount.Name), Path: strings.TrimSpace(mount.Path), Dir: mount.Dir})
+	}
+	u.DataMounts = mounts
 	ports := make([]string, 0, len(u.Ports))
 	for _, port := range u.Ports {
 		ports = append(ports, strings.TrimSpace(port))
@@ -138,8 +141,14 @@ func (d ServiceDefinition) validateUnits() error {
 	seen := make(map[string]bool, len(d.Units))
 	keys := make(map[string]bool, len(d.Units))
 	for _, unit := range d.Units {
-		if !shape.UnitName(unit.Name) {
-			return ErrUnitNameInvalid
+		// L'identifiant seul ne dit pas le nom d'avant : une unité qui en
+		// porte un est jugée gardée, l'écriture rejuge (keptUnits).
+		before := ""
+		if unit.ID != "" {
+			before = unit.Name
+		}
+		if err := CheckUnitName(unit.Name, before); err != nil {
+			return err
 		}
 		if seen[unit.Name] {
 			return ErrUnitNameTaken
@@ -186,10 +195,13 @@ func (u UnitDefinition) validate(origin Origin, units []string) error {
 	if err := validatePorts(u.Ports); err != nil {
 		return err
 	}
-	if err := u.validateDataPath(origin); err != nil {
+	if err := u.validateDataMounts(origin); err != nil {
 		return err
 	}
 	if err := u.validateComposeFields(origin, units); err != nil {
+		return err
+	}
+	if err := u.validateCommandAndMemory(origin); err != nil {
 		return err
 	}
 	return u.validateUpdatePolicy(origin)
@@ -330,16 +342,75 @@ func (u UnitDefinition) validateMatchKeys(origin Origin) error {
 	return nil
 }
 
-// Le dossier de données est celui du conteneur : un binaire n'en monte pas.
-// « . » et « .. » sont refusés par la propreté du chemin, « / » parce que
-// monter la racine du conteneur le rendrait inutilisable.
-func (u UnitDefinition) validateDataPath(origin Origin) error {
-	if u.DataPath == "" {
+// Les dossiers de données sont ceux du conteneur : un binaire n'en monte
+// pas. Huit au plus, chacun nommé une fois ; chaque chemin se juge comme le
+// rendu le juge (agentwire.IsComposeDataPath : « . », « .. » et « / »
+// refusés), une seule fois dans l'unité.
+func (u UnitDefinition) validateDataMounts(origin Origin) error {
+	if len(u.DataMounts) == 0 {
 		return nil
 	}
-	isClean := shape.DataPath(u.DataPath) && path.Clean(u.DataPath) == u.DataPath
-	if unitKindOf(origin) == UnitBinary || !isClean {
+	if unitKindOf(origin) == UnitBinary {
 		return ErrDataPathInvalid
+	}
+	if len(u.DataMounts) > agentwire.MaxDataMounts {
+		return ErrDataMountInvalid
+	}
+	names := make([]string, 0, len(u.DataMounts))
+	targets := make([]string, 0, len(u.DataMounts))
+	for _, mount := range u.DataMounts {
+		if !shape.FolderName(mount.Name) || slices.Contains(names, mount.Name) {
+			return ErrDataMountInvalid
+		}
+		if !agentwire.IsComposeDataPath(mount.Path) || slices.Contains(targets, mount.Path) {
+			return ErrDataPathInvalid
+		}
+		names = append(names, mount.Name)
+		targets = append(targets, mount.Path)
+	}
+	return nil
+}
+
+// command, entrypoint et la limite de mémoire se jugent par les bornes
+// d'agentwire ; la mémoire de la machine se juge au déploiement
+// (CheckMemoryLimit). Un binaire n'en porte aucun.
+func (u UnitDefinition) validateCommandAndMemory(origin Origin) error {
+	isBinary := unitKindOf(origin) == UnitBinary
+	if isBinary && (len(u.Command) > 0 || len(u.Entrypoint) > 0) {
+		return ErrCommandInvalid
+	}
+	if !agentwire.IsComposeArguments(u.Command) || !agentwire.IsComposeArguments(u.Entrypoint) {
+		return ErrCommandInvalid
+	}
+	if (isBinary && u.MemoryLimitMB != 0) || !agentwire.IsComposeMemoryLimit(u.MemoryLimitMB) {
+		return ErrMemoryLimitInvalid
+	}
+	return nil
+}
+
+// CheckMemoryLimit juge une limite de mémoire contre la machine qui la
+// porte : 16 Mio au moins, jamais plus que sa mémoire. machineBytes vaut 0
+// quand la machine n'a encore rien relevé : seule la borne d'1 Tio, que
+// l'agent rejuge, tient alors.
+func CheckMemoryLimit(megabytes int, machineBytes int64) error {
+	if !agentwire.IsComposeMemoryLimit(megabytes) {
+		return ErrMemoryLimitInvalid
+	}
+	if machineBytes > 0 && int64(megabytes)<<20 > machineBytes {
+		return ErrMemoryLimitInvalid
+	}
+	return nil
+}
+
+// CheckUnitName juge le nom d'une unité : une unité nouvelle a un nom de
+// dossier, sans point ni majuscule (D1 §5) ; une unité gardée garde le sien
+// (before), son ./data/<unité> ne bouge pas (R-VIE-7).
+func CheckUnitName(name, before string) error {
+	if name == before && shape.UnitName(name) {
+		return nil
+	}
+	if !shape.FolderName(name) {
+		return ErrUnitNameInvalid
 	}
 	return nil
 }

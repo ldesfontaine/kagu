@@ -230,11 +230,14 @@ func diffUnit(diff *fieldDiff, before, after directory.UnitDefinition) {
 	diff.text(prefix+"container_name", before.ContainerName, after.ContainerName)
 	diff.text(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	diff.list(prefix+"ports", before.Ports, after.Ports)
-	diff.text(prefix+"data_path", before.DataPath, after.DataPath)
+	diff.text(prefix+"data_path", directory.FirstDataPath(before.DataMounts), directory.FirstDataPath(after.DataMounts))
 	diff.environment(prefix+"env", before.Env, after.Env)
 	diff.list(prefix+"expose", before.Expose, after.Expose)
 	diff.list(prefix+"depends_on", before.DependsOn, after.DependsOn)
 	diff.health(prefix+"health", before.Health, after.Health)
+	diff.list(prefix+"command", before.Command, after.Command)
+	diff.list(prefix+"entrypoint", before.Entrypoint, after.Entrypoint)
+	diff.number(prefix+"memory_limit_mb", before.MemoryLimitMB, after.MemoryLimitMB)
 	diff.text(prefix+"updates", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 

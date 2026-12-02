@@ -54,7 +54,7 @@ func newDeclareBench(t *testing.T) *declareBench {
 	bench.blog = declare(directory.ServiceDefinition{
 		MachineID: remoteID, Name: "blog", Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: "blog",
 		EnvironmentID: bench.blogEnv,
-		Units:         []directory.UnitDefinition{{Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataPath: "/var/lib/ghost"}},
+		Units:         []directory.UnitDefinition{{Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataMounts: directory.DataMountsOfPath("/var/lib/ghost")}},
 	})
 	bench.sso = declare(directory.ServiceDefinition{
 		MachineID: remoteID, Name: "auth", Nature: directory.NatureInfra, Origin: directory.OriginCompose, ComposeProject: "auth",
@@ -140,7 +140,7 @@ func (b *declareBench) redefinitions() map[string]directory.ServiceDefinition {
 		"an added unit": func(d *directory.ServiceDefinition) {
 			d.Units = append(d.Units, directory.UnitDefinition{Name: "db", Image: "postgres", Version: "16"})
 		},
-		"a data path":  func(d *directory.ServiceDefinition) { d.Units[0].DataPath = "/" + "etc" },
+		"a data path":  func(d *directory.ServiceDefinition) { d.Units[0].DataMounts = directory.DataMountsOfPath("/" + "etc") },
 		"a port":       func(d *directory.ServiceDefinition) { d.Units[0].Ports = []string{"2368", "22"} },
 		"the title":    func(d *directory.ServiceDefinition) { d.Title = "Blog" },
 		"another host": func(d *directory.ServiceDefinition) { d.ComposeProject = "other" },

@@ -59,6 +59,9 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 		if !ok {
 			return
 		}
+		if !s.judgedBeforeAsking(w, r, offered) {
+			return
+		}
 		name, found, err := s.objectName(r.Context(), offered.Target, objectOf(r, offered))
 		if s.failed(w, r, err, nil) {
 			return
@@ -69,6 +72,24 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 		}
 		s.submitRequest(w, r, offered, token, verbrequest.Submission{ObjectName: name, Params: params, Body: body})
 	}
+}
+
+// judgedBeforeAsking juge d'avance ce que la confirmation rejouerait, pour
+// qu'un refus n'encombre pas l'écran de l'opérateur : l'adresse qu'un jeton
+// demande passe par le même juge que l'écriture (directory.CheckAddress). Le
+// refus a sa réponse ; la demande, jamais. La confirmation rejuge de toute
+// façon, l'hôte a pu être pris entre-temps. false : la réponse est écrite.
+func (s *Server) judgedBeforeAsking(w http.ResponseWriter, r *http.Request, offered verb.Verb) bool {
+	if offered.ID != verb.AddServiceAddress {
+		return true
+	}
+	var request addressRequest
+	if !verbBodyOf(r).decode(&request) {
+		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
+		return false
+	}
+	_, err := s.directory.CheckAddress(r.Context(), r.PathValue("id"), directory.AddressRequest{Host: request.Host, Path: request.Path})
+	return !s.failed(w, r, err, directory.ErrNotFound)
 }
 
 // requestParts rend ce qu'une demande garde : le corps lu à l'admission
