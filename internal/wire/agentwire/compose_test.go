@@ -111,7 +111,7 @@ func TestRenderCompose_WritesOnlyTheAllowedKeys(t *testing.T) {
 	if keysOf(read) != "name,services" {
 		t.Fatalf("top keys %s", keysOf(read))
 	}
-	allowed := []string{"env_file", "image", "labels", "ports", "restart", "volumes"}
+	allowed := []string{"cap_drop", "env_file", "image", "labels", "logging", "pids_limit", "ports", "restart", "security_opt", "volumes"}
 	for name, raw := range read["services"].(map[string]any) {
 		service := raw.(map[string]any)
 		for key := range service {

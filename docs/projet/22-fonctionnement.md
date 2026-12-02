@@ -3096,6 +3096,7 @@ son ancien projet Compose.
 | Le `compose.yml` | **Généré**, jamais saisi, déterministe : le même annuaire donne le même texte. Il est **réécrit à chaque** (re)déploiement : une retouche faite à la main sur la machine est perdue |
 | Le dossier de données | Un champ de l'unité, `data_path` (chemin absolu **dans le conteneur**, facultatif, un par unité) : `./data/<unité>:<data_path>`. Jamais de volume nommé. L'agent crée `data/<unité>` en `0755`, au compte de l'agent ; l'UID du conteneur reste à régler à la main. `data_path` s'exporte et s'applique (`data_path:` sous l'unité) |
 | Le vocabulaire d'une unité | Quatre champs facultatifs de l'unité (migration `067` : `service_units.env` objet JSON `{}`, `expose` et `depends_on` listes JSON `[]`, `health` objet JSON ou vide), rendus seulement s'ils sont posés : une unité sans eux rend les octets d'avant (R-D1-5, fichiers dorés `internal/wire/agentwire/testdata/compose/`, lus par le test d'agentwire, celui de l'agent et celui du serveur). `env` → `environment:`, trié, chaque valeur entre guillemets : 64 variables, nom `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, valeur de 256 octets au plus, sans retour ni caractère de contrôle (`directory.env_invalid`). Une valeur secrète va dans le `.env`. `expose` → `expose:`, un port sans hôte, 64 au plus (`directory.expose_invalid`). `depends_on` → forme longue vers une autre unité du service, une fois chacune, `condition: service_healthy` si la cible a un contrôle de santé, sinon `service_started` (`directory.depends_on_invalid`). `health` → `healthcheck:` en forme `CMD` seulement (jamais `CMD-SHELL` ni `NONE`), 16 arguments de 256 octets au plus, intervalle 5-300 s, délai 1-60 s, essais 1-20, démarrage 0-600 s, écrits en secondes entières (`directory.health_invalid`). Les bornes ont une définition, dans agentwire (`IsComposeEnv`, `IsComposeExpose`, `IsComposeDependsOn`, `ComposeHealth.IsValid`) : l'annuaire, le rendu et l'agent les appellent. Aucun champ n'a encore d'entrée à l'écran, dans l'API ni dans le fichier d'`apply` |
+| Les quatre réglages fixes | Toute unité les porte (R-D1-13), rendus par `RenderCompose` pour chaque unité et jamais déclarés (R-MODE-2) : `cap_drop: [NET_RAW]` (un socket brut est refusé), `security_opt: ["no-new-privileges:true"]`, `pids_limit: 1024`, `logging` en pilote `local` (`max-size: 10m`, `max-file: "3"`). Seul `NET_RAW` part : `ALL` empêcherait les images qui changent d'utilisateur au démarrage (`SETUID`, `SETGID`, `CHOWN`). Ils font partie de `docker.deploy@2` : l'agent refuse `bad_order` un fichier où l'un manque ou diffère. Un service déjà déployé ne les gagne qu'à son prochain déploiement. Une image qui a besoin de `NET_RAW` échoue |
 | `${address}` et `${proxy_subnet}` | Les deux seuls `$` admis dans une valeur d'`env` déclarée (`directory.HasEnvMarker`). Le serveur les remplace au rendu (`deploy.Render`), jamais l'agent. `${address}` devient l'hôte de la première adresse du service (par hôte et chemin) ; sans adresse, ou pour `${proxy_subnet}` (le réseau avec le proxy n'existe pas encore), le rendu refuse `deploy.env_marker_unknown` (409) et rien ne part. Le fichier rendu ne porte jamais de `$` ; la déclaration garde son marqueur, donc changer l'adresse demande un redéploiement |
 | Le `.env` | **Write-only** : facultatif, 64 Kio au plus, UTF-8 sans octet nul, saisi dans la boîte de confirmation, signé dans `OrderBody.Secret` (`{"env": "…"}`), écrit par l'agent en `0600`. Jamais stocké, jamais journalisé : l'audit dit `env: sent`, `action_runs.params` dit `"env_sent": true`. Absent au déploiement : aucun `.env`. Vide au redéploiement : celui de la machine reste. Pas de relecture dans cette version |
 | La racine | Celle de la politique (`services_root`, « La politique de l'agent ») ; sur une machine d'avant la politique, `-root-dir` au premier lancement (défaut `/srv/workspace`, `brand.WorkspaceRoot`), gardée dans `identity.json`. Redite à chaque ouverture du flux (`Kagu-Agent-Root`) et notée dans `agents.root_dir`. **L'ordre porte le dossier relatif à la racine** (`folder`, `agentwire.IsServiceFolder` : un étage, ou `<projet>/<service>-<environnement>` jugé par R-C1-13), jamais un chemin absolu. Racine absente : créée `0755` avec le fichier témoin `.kagu` ; existante, non vide et sans témoin : `root_not_ours` |
@@ -3113,6 +3114,16 @@ services:
   app:
     image: nextcloud:29.0.4
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "8080:80"
     volumes:
@@ -3126,6 +3137,16 @@ services:
   db:
     image: postgres:16.4
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file:
       - path: .env
         required: false

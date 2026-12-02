@@ -91,10 +91,19 @@ var (
 )
 
 const (
-	composeRestart  = "unless-stopped"
-	composeEnvFile  = ".env"
-	composeDataRoot = "data"
-	maxComposePorts = 64
+	composeRestart = "unless-stopped"
+	// Les quatre réglages fixes de toute unité (R-D1-13) : jamais déclarés.
+	// Seul NET_RAW part : « ALL » empêcherait les images qui changent
+	// d'utilisateur au démarrage (SETUID, SETGID, CHOWN).
+	composeDroppedCapability = "NET_RAW"
+	composeSecurityOption    = "no-new-privileges:true"
+	composePidsLimit         = 1024
+	composeLogDriver         = "local"
+	composeLogMaxSize        = "10m"
+	composeLogMaxFile        = "3"
+	composeEnvFile           = ".env"
+	composeDataRoot          = "data"
+	maxComposePorts          = 64
 	// MaxComposeEnv et MaxComposeText : 64 variables, et 256 octets pour une
 	// valeur ou un argument du contrôle de santé.
 	MaxComposeEnv  = 64
@@ -215,12 +224,16 @@ type composeFile struct {
 	Services serviceList `yaml:"services"`
 }
 
-// Une unité sans champ nouveau rend les octets d'avant T06-08 (R-D1-5) :
-// chaque champ facultatif est omis quand il est vide. Les cartes s'écrivent
+// Une unité sans champ nouveau rend les octets d'avant T06-08 (R-D1-5), plus
+// les quatre réglages fixes : chaque champ facultatif est omis quand il est vide. Les cartes s'écrivent
 // triées par l'encodeur.
 type composeService struct {
 	Image       string                `yaml:"image"`
 	Restart     string                `yaml:"restart"`
+	CapDrop     []string              `yaml:"cap_drop"`
+	SecurityOpt []quotedText          `yaml:"security_opt"`
+	PidsLimit   int                   `yaml:"pids_limit"`
+	Logging     logging               `yaml:"logging"`
 	Ports       []quotedText          `yaml:"ports,omitempty"`
 	Expose      []quotedText          `yaml:"expose,omitempty"`
 	Volumes     []string              `yaml:"volumes,omitempty"`
@@ -229,6 +242,18 @@ type composeService struct {
 	DependsOn   map[string]dependency `yaml:"depends_on,omitempty"`
 	Healthcheck *healthcheck          `yaml:"healthcheck,omitempty"`
 	Labels      map[string]string     `yaml:"labels"`
+}
+
+// logging : le pilote local borne le disque ; max-size avant max-file, d'où
+// des structures et non des cartes, que l'encodeur trierait.
+type logging struct {
+	Driver  string         `yaml:"driver"`
+	Options loggingOptions `yaml:"options"`
+}
+
+type loggingOptions struct {
+	MaxSize quotedText `yaml:"max-size"`
+	MaxFile quotedText `yaml:"max-file"`
 }
 
 // dependency : la forme longue de depends_on, la seule qui dit la condition.
@@ -343,8 +368,15 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 		return composeService{}, ErrComposePort
 	}
 	entry := composeService{
-		Image:   unit.Image,
-		Restart: composeRestart,
+		Image:       unit.Image,
+		Restart:     composeRestart,
+		CapDrop:     []string{composeDroppedCapability},
+		SecurityOpt: []quotedText{composeSecurityOption},
+		PidsLimit:   composePidsLimit,
+		Logging: logging{
+			Driver:  composeLogDriver,
+			Options: loggingOptions{MaxSize: composeLogMaxSize, MaxFile: composeLogMaxFile},
+		},
 		EnvFile: []envFile{{Path: composeEnvFile, Required: false}},
 		Labels: map[string]string{
 			brand.LabelPrefix + container.LabelService: serviceID,

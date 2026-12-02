@@ -3,6 +3,16 @@ services:
   app:
     image: ghcr.io/example/nextcloud:29.0.4@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "8080:80"
       - "443/tcp"
@@ -20,6 +30,16 @@ services:
   db:
     image: postgres:16.4
     restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file:
       - path: .env
         required: false
