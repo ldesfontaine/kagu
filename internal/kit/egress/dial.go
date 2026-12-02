@@ -91,10 +91,13 @@ func LoopbackHost(host string) bool {
 
 // HostName rend un hôte écrit sans son port : « registry.lan:5000 » donne
 // « registry.lan », « [::1]:5000 » donne « ::1 ». Un hôte sans port reste tel
-// quel.
+// quel, sauf les crochets d'une adresse IPv6 : « [::1] » donne « ::1 ».
 func HostName(host string) string {
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		return name
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		return host[1 : len(host)-1]
 	}
 	return host
 }

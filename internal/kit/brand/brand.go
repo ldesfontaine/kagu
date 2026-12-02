@@ -204,6 +204,10 @@ const (
 // lus et retombent aux niveaux Compose et nom.
 const LabelPrefix = ID + "."
 
+// ProxyNetwork est le réseau Docker du proxy seul ; chaque service exposé a le
+// sien, ce nom suivi de son identifiant (R-ADR-9).
+const ProxyNetwork = ID + "-proxy"
+
 // InstallDocURL est la page d'installation, que l'unité de l'agent et
 // install.sh citent.
 const InstallDocURL = repositoryURL + "/blob/dev/docs/installation.md"

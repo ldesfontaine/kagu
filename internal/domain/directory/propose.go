@@ -94,7 +94,8 @@ func (service Service) Definition() ServiceDefinition {
 			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB,
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
-			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), UpdatePolicy: unit.UpdatePolicy,
+			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), JoinProxy: unit.JoinProxy,
+			UpdatePolicy: unit.UpdatePolicy,
 		})
 	}
 	return ServiceDefinition{
