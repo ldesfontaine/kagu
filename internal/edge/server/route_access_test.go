@@ -34,7 +34,7 @@ func TestR_SECU_LISTE_1_AccessRulesLiveInRouteAccess(t *testing.T) {
 		return names
 	}
 	access, tree, middleware := declaredIn("route_access.go"), declaredIn("routes.go"), declaredIn("auth_middleware.go")
-	for _, name := range []string{"apiTokenRoutes", "tokenAccessOf", "isBeforeSignInRoute", "grantsAuthority"} {
+	for _, name := range []string{"apiTokenRoutes", "tokenAccessOf", "isBeforeSignInRoute", "grantsAuthority", "mux", "verbHandler"} {
 		if !access[name] {
 			t.Errorf("%s doit vivre dans route_access.go", name)
 		}

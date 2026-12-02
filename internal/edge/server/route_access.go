@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 )
@@ -104,4 +105,69 @@ func (s *Server) grantsAuthority(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// verbHandler fait répondre un verbe à un jeton : au niveau 1, l'exécution et
+// sa réponse reformulée ; au niveau 2, la demande déposée ; borné, l'un ou
+// l'autre selon la requête.
+func (s *Server) verbHandler(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
+	switch {
+	case offered.AsksConfirmation():
+		return s.askConfirmation(offered, next)
+	case offered.Bounded:
+		return s.boundedVerb(offered, next)
+	}
+	return s.shapeVerbReply(offered.ID, next)
+}
+
+// Un geste de niveau 4 lit son niveau au registre (verb.Default) et passe par
+// la redemande (requireFreshReauth), sous l'accès de l'opérateur : elle juge
+// la session qu'il a admise. Toute écriture sous /api passe par la garde même-origine ; les lectures
+// et les routes de l'agent, des pings et de la page publique n'en ont pas
+// besoin. L'accès de l'opérateur enveloppe le tout, avant la garde. Un flux
+// de l'opérateur a sa garde d'origine, jugée avant son accès : une page d'un
+// autre site n'ouvre ni ne ferme aucune session. Ce qu'un
+// navigateur appelle avec l'état de Kagu, /api, exige en plus un Host
+// reconnu, jugé avant tout le reste, authentification comprise.
+func (s *Server) mux() *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, route := range s.routes() {
+		handler := route.handler
+		isAPI := strings.HasPrefix(route.pattern, "/api/")
+		access := tokenAccessOf(route.method, route.pattern)
+		if access.isVerb() {
+			handler = s.verbHandler(access.verb, handler)
+		}
+		if gesture, found := verb.Default.ByRoute(route.method + " " + route.pattern); found && gesture.AsksReauth() {
+			handler = s.requireFreshReauth(handler)
+		}
+		if isAPI && route.method != http.MethodGet {
+			handler = s.requireSameOrigin(handler)
+		}
+		if isOperatorRoute(route.pattern) {
+			acting := s.withOperatorActor(handler)
+			handler = s.requireOperator(acting, isBeforeSignInRoute(route.method, route.pattern), access)
+			if route.pattern == frontPattern {
+				handler = s.openCompiledAssets(acting, handler)
+			}
+		}
+		if isOperatorStreamRoute(route.method, route.pattern) {
+			handler = s.requireStreamOrigin(handler)
+		}
+		if isAPI {
+			handler = s.requireKnownHost(handler)
+		}
+		handler = boundByKind(route.method, route.pattern, handler)
+		// La garde du pair enveloppe tout le reste : rien d'une route de
+		// l'opérateur ne s'exécute pour un pair qui contourne le mandataire.
+		if isOperatorRoute(route.pattern) {
+			handler = s.refuseUnproxiedPeer(handler)
+		}
+		pattern := route.pattern
+		if route.method != anyMethod {
+			pattern = route.method + " " + pattern
+		}
+		mux.HandleFunc(pattern, handler)
+	}
+	return mux
 }
