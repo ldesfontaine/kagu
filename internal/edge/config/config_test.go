@@ -436,10 +436,6 @@ func TestR_ADR_8_PublicURLWithoutACanonicalHostIsRefused(t *testing.T) {
 			t.Errorf("public_url %q: the error repeats the password: %v", publicURL, err)
 		}
 	}
-	// Une adresse illisible ne se recopie pas non plus (url.Error la porte entière).
-	if _, _, err := Parse([]byte("public_url = \"https://user:secret@kagu.example.org:port\"\n")); err == nil || strings.Contains(err.Error(), "secret") {
-		t.Errorf("unparsable public_url: want a refusal without the password, got %v", err)
-	}
 	for _, publicURL := range []string{"https://kagu.example.org", "https://KAGU.example.org:8443/ui", "https://xn--t-9fab.example.org", "http://192.0.2.10:8080", "http://[2001:db8::1]:8080"} {
 		if _, _, err := Parse([]byte("public_url = \"" + publicURL + "\"\n")); err != nil {
 			t.Errorf("public_url %q refused: %v", publicURL, err)

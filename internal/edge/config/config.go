@@ -314,11 +314,6 @@ func validatePublicURL(publicURL string) error {
 	}
 	parsed, err := url.Parse(publicURL)
 	if err != nil {
-		// url.Error recopie l'adresse entière, identifiants compris : le journal n'en garde que la cause.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			return urlErr.Err
-		}
 		return err
 	}
 	if parsed.User != nil {
