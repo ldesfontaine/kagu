@@ -23,18 +23,26 @@ import (
 // rend depuis l'annuaire, l'agent le relit et le rend à nouveau avant de
 // l'écrire. Un fichier qui n'est pas, octet pour octet, ce que RenderCompose
 // produirait de valeurs valables est refusé : ni privilège, ni réseau de
-// l'hôte, ni montage hors de data/<unité>, même si l'ordre est signé.
+// l'hôte, ni montage hors de data/, même si l'ordre est signé.
 
 // ComposeUnit est ce qu'une unité donne au fichier : son nom (celui du service
 // Compose), l'image épinglée (image:version, puis @sha256:… s'il y a une
-// empreinte), ses ports et, facultatifs, le dossier où monter ./data/<nom>,
-// ses variables, ses ports internes, les unités qu'elle attend et son
-// contrôle de santé.
+// empreinte), ses ports et, facultatifs, ses dossiers de données, sa
+// commande, sa limite de mémoire, ses variables, ses ports internes, les
+// unités qu'elle attend et son contrôle de santé.
 type ComposeUnit struct {
-	Name     string
-	Image    string
-	Ports    []string
-	DataPath string
+	Name  string
+	Image string
+	Ports []string
+	// DataMounts : dans l'ordre de l'annuaire ; chaque Dir y est figé à
+	// l'ajout du dossier (R-VIE-7), le rendu l'écrit tel quel.
+	DataMounts []ComposeMount
+	// Command et Entrypoint : des listes d'arguments, jamais un texte que
+	// le shell lirait.
+	Command    []string
+	Entrypoint []string
+	// MemoryLimitMB : en Mio ; 0, aucune limite.
+	MemoryLimitMB int
 	// Env : aucune valeur ne porte de « $ » ; le serveur a remplacé ses
 	// marqueurs avant le rendu.
 	Env    map[string]string
@@ -43,6 +51,12 @@ type ComposeUnit struct {
 	// du contrôle de santé de la cible.
 	DependsOn []string
 	Health    *ComposeHealth
+}
+
+// ComposeMount est un dossier de données : ./data/<Dir> monté sur Path.
+type ComposeMount struct {
+	Dir  string `json:"dir"`
+	Path string `json:"path"`
 }
 
 // ComposeHealth est un contrôle de santé de forme CMD : Test est la liste
@@ -65,7 +79,8 @@ var (
 	ErrComposeUnitName  = errors.New("unit name is not a folder name")
 	ErrComposeImage     = errors.New("image is not a pinned reference")
 	ErrComposePort      = errors.New("port is not port, host:port, with an optional /tcp or /udp")
-	ErrComposeDataPath  = errors.New("data path is not a clean absolute path")
+	ErrComposeDataPath  = errors.New("data path is not a clean absolute path, or is mounted twice")
+	ErrComposeDataDir   = errors.New("data dir is not one folder under data, or lands on another one")
 	ErrComposeTooLarge  = errors.New("compose file is larger than an order carries")
 	// ErrComposeNotOurs : le texte reçu n'est pas celui que RenderCompose
 	// écrirait.
@@ -78,6 +93,9 @@ var (
 	ErrComposeExpose    = errors.New("expose is not a port, with an optional /tcp or /udp")
 	ErrComposeDependsOn = errors.New("depends_on does not name another unit of the service")
 	ErrComposeHealth    = errors.New("health check is not a CMD test within its bounds")
+	ErrComposeCommand   = errors.New("command or entrypoint is not a short list of one-line arguments")
+	// La borne de la machine se juge au serveur (directory.CheckMemoryLimit).
+	ErrComposeMemoryLimit = errors.New("memory limit is out of its bounds")
 )
 
 var (
@@ -104,12 +122,19 @@ const (
 	composeEnvFile           = ".env"
 	composeDataRoot          = "data"
 	maxComposePorts          = 64
+	maxComposeUnits          = 32
+	// MaxDataMounts : les dossiers de données d'une unité (D1 §5).
+	MaxDataMounts = 8
+	// Les bornes de mem_limit, en Mio : 16 Mio à 1 Tio.
+	MinMemoryLimitMB = 16
+	MaxMemoryLimitMB = 1 << 20
 	// MaxComposeEnv et MaxComposeText : 64 variables, et 256 octets pour une
 	// valeur ou un argument du contrôle de santé.
 	MaxComposeEnv  = 64
 	MaxComposeText = 256
+	// Les arguments d'une commande, d'un entrypoint ou d'un test de santé.
+	maxComposeArguments = 16
 	// Les bornes du contrôle de santé, en secondes (D1 §5).
-	maxHealthArguments   = 16
 	minHealthInterval    = 5
 	maxHealthInterval    = 300
 	minHealthTimeout     = 1
@@ -154,6 +179,25 @@ func IsComposeText(text string) bool {
 		return false
 	}
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+// IsComposeArguments : une commande, un entrypoint ou un test de santé ;
+// 16 arguments au plus, chacun non vide et jugé par IsComposeText.
+func IsComposeArguments(arguments []string) bool {
+	if len(arguments) > maxComposeArguments {
+		return false
+	}
+	for _, argument := range arguments {
+		if argument == "" || !IsComposeText(argument) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsComposeMemoryLimit : 0 (aucune limite), ou de 16 Mio à 1 Tio.
+func IsComposeMemoryLimit(megabytes int) bool {
+	return megabytes == 0 || (megabytes >= MinMemoryLimitMB && megabytes <= MaxMemoryLimitMB)
 }
 
 // IsComposeEnv : 64 variables au plus, chacune nommée et bornée.
@@ -201,16 +245,11 @@ func (h *ComposeHealth) Clone() *ComposeHealth {
 // IsValid : un test CMD et ses arguments, puis chaque durée dans sa borne.
 // Le premier argument n'est jamais un mot de Compose (CMD, CMD-SHELL, NONE).
 func (h ComposeHealth) IsValid() bool {
-	if len(h.Test) == 0 || len(h.Test) > maxHealthArguments {
+	if len(h.Test) == 0 || !IsComposeArguments(h.Test) {
 		return false
 	}
 	if slices.Contains([]string{healthTestCommand, "CMD-SHELL", "NONE"}, h.Test[0]) {
 		return false
-	}
-	for _, argument := range h.Test {
-		if argument == "" || !IsComposeText(argument) {
-			return false
-		}
 	}
 	return h.IntervalSeconds >= minHealthInterval && h.IntervalSeconds <= maxHealthInterval &&
 		h.TimeoutSeconds >= minHealthTimeout && h.TimeoutSeconds <= maxHealthTimeout &&
@@ -234,6 +273,8 @@ type composeService struct {
 	SecurityOpt []quotedText          `yaml:"security_opt"`
 	PidsLimit   int                   `yaml:"pids_limit"`
 	Logging     logging               `yaml:"logging"`
+	Entrypoint  []quotedText          `yaml:"entrypoint,omitempty"`
+	Command     []quotedText          `yaml:"command,omitempty"`
 	Ports       []quotedText          `yaml:"ports,omitempty"`
 	Expose      []quotedText          `yaml:"expose,omitempty"`
 	Volumes     []string              `yaml:"volumes,omitempty"`
@@ -241,6 +282,7 @@ type composeService struct {
 	Environment map[string]quotedText `yaml:"environment,omitempty"`
 	DependsOn   map[string]dependency `yaml:"depends_on,omitempty"`
 	Healthcheck *healthcheck          `yaml:"healthcheck,omitempty"`
+	MemLimit    string                `yaml:"mem_limit,omitempty"`
 	Labels      map[string]string     `yaml:"labels"`
 }
 
@@ -307,8 +349,9 @@ func (l serviceList) MarshalYAML() (any, error) {
 	return mapping, nil
 }
 
-// RenderCompose écrit le compose.yml d'un projet, et rend les noms des unités
-// qui montent un dossier de données. Chaque valeur est jugée avant d'être
+// RenderCompose écrit le compose.yml d'un projet, et rend ses dossiers de
+// données, sous data/, dans l'ordre des unités puis de leurs montages.
+// Chaque valeur est jugée avant d'être
 // écrite, puis encodée par l'encodeur YAML : aucune ne peut ajouter une clé.
 // Mêmes valeurs, même fichier, octet pour octet.
 func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []byte, dataDirs []string, err error) {
@@ -318,7 +361,7 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	if !serviceIDPattern.MatchString(serviceID) {
 		return nil, nil, ErrComposeServiceID
 	}
-	if len(units) == 0 || len(units) > MaxDataDirs {
+	if len(units) == 0 || len(units) > maxComposeUnits {
 		return nil, nil, ErrComposeUnits
 	}
 	// healthy : chaque unité du service, et si elle a un contrôle de santé.
@@ -329,14 +372,15 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 		}
 		healthy[unit.Name] = unit.Health != nil
 	}
+	dataDirs, err = dataDirsOf(units)
+	if err != nil {
+		return nil, nil, err
+	}
 	file := composeFile{Name: project}
 	for _, unit := range units {
 		entry, err := composeServiceOf(serviceID, unit, healthy)
 		if err != nil {
 			return nil, nil, err
-		}
-		if unit.DataPath != "" {
-			dataDirs = append(dataDirs, unit.Name)
 		}
 		file.Services = append(file.Services, namedService{name: unit.Name, service: entry})
 	}
@@ -389,16 +433,75 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 		}
 		entry.Ports = append(entry.Ports, quotedText(port))
 	}
-	if unit.DataPath != "" {
-		if !IsComposeDataPath(unit.DataPath) {
+	targets := make([]string, 0, len(unit.DataMounts))
+	for _, mount := range unit.DataMounts {
+		if !IsComposeDataPath(mount.Path) || slices.Contains(targets, mount.Path) {
 			return composeService{}, ErrComposeDataPath
 		}
-		entry.Volumes = []string{dataVolumePrefix(unit.Name) + unit.DataPath}
+		targets = append(targets, mount.Path)
+		entry.Volumes = append(entry.Volumes, dataVolumePrefix(mount.Dir)+mount.Path)
 	}
 	if err := entry.addNewFields(unit, healthy); err != nil {
 		return composeService{}, err
 	}
+	if err := entry.addCommandAndMemory(unit); err != nil {
+		return composeService{}, err
+	}
 	return entry, nil
+}
+
+// dataDirsOf juge les dossiers de données du fichier (R-D1-4) : chacun un
+// nom sous data/, huit par unité, jamais deux fois, jamais le nom d'une
+// autre unité du service, où tomberait son premier dossier.
+func dataDirsOf(units []ComposeUnit) ([]string, error) {
+	names := make([]string, 0, len(units))
+	for _, unit := range units {
+		names = append(names, unit.Name)
+	}
+	var dirs []string
+	for _, unit := range units {
+		if len(unit.DataMounts) > MaxDataMounts {
+			return nil, ErrComposeDataDir
+		}
+		for _, mount := range unit.DataMounts {
+			if !IsDataDirName(mount.Dir) || !IsDataDirFree(mount.Dir, unit.Name, names, dirs) {
+				return nil, ErrComposeDataDir
+			}
+			dirs = append(dirs, mount.Dir)
+		}
+	}
+	return dirs, nil
+}
+
+// IsDataDirFree : dir, un dossier de l'unité owner, n'est aucun des dossiers
+// déjà pris du service (taken), ni le nom d'une autre de ses unités (names),
+// où tomberait le premier dossier de celle-ci (R-D1-4).
+func IsDataDirFree(dir, owner string, names, taken []string) bool {
+	if slices.Contains(taken, dir) {
+		return false
+	}
+	return dir == owner || !slices.Contains(names, dir)
+}
+
+// addCommandAndMemory écrit command, entrypoint et mem_limit (T06-10),
+// chacun jugé d'abord.
+func (entry *composeService) addCommandAndMemory(unit ComposeUnit) error {
+	if !IsComposeArguments(unit.Command) || !IsComposeArguments(unit.Entrypoint) {
+		return ErrComposeCommand
+	}
+	for _, argument := range unit.Command {
+		entry.Command = append(entry.Command, quotedText(argument))
+	}
+	for _, argument := range unit.Entrypoint {
+		entry.Entrypoint = append(entry.Entrypoint, quotedText(argument))
+	}
+	if !IsComposeMemoryLimit(unit.MemoryLimitMB) {
+		return ErrComposeMemoryLimit
+	}
+	if unit.MemoryLimitMB > 0 {
+		entry.MemLimit = megabytesText(unit.MemoryLimitMB)
+	}
+	return nil
 }
 
 // addNewFields écrit les quatre champs de T06-08, chacun jugé d'abord.
@@ -462,6 +565,18 @@ func secondsText(seconds int) string {
 	return strconv.Itoa(seconds) + "s"
 }
 
+// megabytesText écrit une limite de mémoire comme Compose la lit, « 512m ».
+func megabytesText(megabytes int) string {
+	return strconv.Itoa(megabytes) + "m"
+}
+
+// megabytesOf relit une limite que megabytesText a écrite.
+func megabytesOf(text string) (int, bool) {
+	digits, found := strings.CutSuffix(text, "m")
+	megabytes, err := strconv.Atoi(digits)
+	return megabytes, found && err == nil
+}
+
 // secondsOf relit une durée que secondsText a écrite ; toute autre forme est
 // refusée.
 func secondsOf(text string) (int, bool) {
@@ -470,10 +585,13 @@ func secondsOf(text string) (int, bool) {
 	return seconds, found && err == nil
 }
 
-// dataVolumePrefix : le seul montage qu'un service porte, ./data/<unité>:.
-func dataVolumePrefix(name string) string {
-	return "./" + composeDataRoot + "/" + name + ":"
+// dataVolumePrefix : le seul montage qu'un service porte, ./data/<dir>:, où
+// dir est celui que l'annuaire a figé.
+func dataVolumePrefix(dir string) string {
+	return composeDataPrefix + dir + ":"
 }
+
+const composeDataPrefix = "./" + composeDataRoot + "/"
 
 // CheckCompose dit si un compose.yml reçu dans un ordre est exactement celui
 // que RenderCompose écrirait pour ce projet, ce service et ces dossiers de
@@ -507,26 +625,37 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string) error {
 	return nil
 }
 
-// composeUnitOf relit une unité : l'image, les ports, le montage, les
-// variables, les ports internes, les noms des unités attendues et le
-// contrôle de santé. Le reste (restart, env_file, labels, la condition
+// composeUnitOf relit une unité : l'image, la commande, les ports, les
+// montages, les variables, les ports internes, les noms des unités
+// attendues, le contrôle de santé et la limite de mémoire. Le reste (restart, env_file, labels, la condition
 // d'une dépendance) se réécrit à l'identique ou fait échouer la comparaison.
 func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 	var read struct {
 		Image       string                `yaml:"image"`
+		Entrypoint  []string              `yaml:"entrypoint"`
+		Command     []string              `yaml:"command"`
 		Ports       []string              `yaml:"ports"`
 		Expose      []string              `yaml:"expose"`
 		Volumes     []string              `yaml:"volumes"`
 		Environment map[string]string     `yaml:"environment"`
 		DependsOn   map[string]dependency `yaml:"depends_on"`
 		Healthcheck *healthcheck          `yaml:"healthcheck"`
+		MemLimit    *string               `yaml:"mem_limit"`
 	}
-	if key.Kind != yaml.ScalarNode || value.Decode(&read) != nil || len(read.Volumes) > 1 {
+	if key.Kind != yaml.ScalarNode || value.Decode(&read) != nil || len(read.Volumes) > MaxDataMounts {
 		return ComposeUnit{}, ErrComposeNotOurs
 	}
 	unit := ComposeUnit{
-		Name: key.Value, Image: read.Image, Ports: read.Ports, Expose: read.Expose, Env: read.Environment,
+		Name: key.Value, Image: read.Image, Command: read.Command, Entrypoint: read.Entrypoint,
+		Ports: read.Ports, Expose: read.Expose, Env: read.Environment,
 		DependsOn: slices.Sorted(maps.Keys(read.DependsOn)),
+	}
+	if read.MemLimit != nil {
+		megabytes, isOurs := megabytesOf(*read.MemLimit)
+		if !isOurs {
+			return ComposeUnit{}, ErrComposeNotOurs
+		}
+		unit.MemoryLimitMB = megabytes
 	}
 	if read.Healthcheck != nil {
 		health, isOurs := composeHealthOf(*read.Healthcheck)
@@ -535,14 +664,25 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		}
 		unit.Health = &health
 	}
-	if len(read.Volumes) == 1 {
-		target, isData := strings.CutPrefix(read.Volumes[0], dataVolumePrefix(unit.Name))
-		if !isData || target == "" {
+	for _, volume := range read.Volumes {
+		mount, isData := composeMountOf(volume)
+		if !isData {
 			return ComposeUnit{}, ErrComposeNotOurs
 		}
-		unit.DataPath = target
+		unit.DataMounts = append(unit.DataMounts, mount)
 	}
 	return unit, nil
+}
+
+// composeMountOf relit un montage ./data/<dir>:<chemin> ; le dir et le
+// chemin se rejugent au rendu, un « : » de trop rend un autre fichier.
+func composeMountOf(volume string) (ComposeMount, bool) {
+	rest, isData := strings.CutPrefix(volume, composeDataPrefix)
+	dir, target, cut := strings.Cut(rest, ":")
+	if !isData || !cut || dir == "" || target == "" {
+		return ComposeMount{}, false
+	}
+	return ComposeMount{Dir: dir, Path: target}, true
 }
 
 // composeHealthOf relit un contrôle de santé : « CMD » d'abord, des durées

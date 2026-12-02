@@ -34,7 +34,7 @@ func withNewFields(unit ComposeUnit, fields newUnitFields) ComposeUnit {
 // santé, cache n'en a pas.
 func appWithDatabase(t *testing.T) []ComposeUnit {
 	t.Helper()
-	app := withNewFields(ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"8080:2368"}, DataPath: "/var/lib/ghost/content"}, newUnitFields{
+	app := withNewFields(ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"8080:2368"}, DataMounts: todayMount("app", "/var/lib/ghost/content")}, newUnitFields{
 		Env: map[string]string{
 			"url": "https://blog.example.org", "database__client": "mysql",
 			"APP_PORT": "2368", "DB_HOST": "db", "EMPTY": "",

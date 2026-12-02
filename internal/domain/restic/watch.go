@@ -38,6 +38,10 @@ func (s *Service) RunIfDue(ctx context.Context) {
 		return
 	}
 	defer s.passing.Unlock()
+	// Un service déclaré depuis la nuit dernière entre d'office au plan.
+	if err := s.SyncPlan(ctx); err != nil {
+		s.logger.Error("sync external plan", "error", err)
+	}
 	backups, err := s.store.ListResticBackups(ctx)
 	if err != nil {
 		s.logger.Error("list restic backups", "error", err)

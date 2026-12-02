@@ -45,6 +45,7 @@ var categoryOfKind = map[Kind]Category{
 	KindCertExpired:          CategoryProbes,
 	KindCertUntrusted:        CategoryProbes,
 	KindBackupStale:          CategoryBackups,
+	KindBackupFailed:         CategoryBackups,
 	KindRestoreTestStale:     CategoryBackups,
 	KindSourceUnprotected:    CategoryBackups,
 	KindTargetFull:           CategoryBackups,

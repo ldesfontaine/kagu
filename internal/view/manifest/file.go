@@ -101,7 +101,12 @@ type Unit struct {
 	ContainerName string
 	SystemdUnit   string
 	Ports         []string
+	// DataPath : le premier dossier de données, nommé « data »
+	// (directory.DataMountsOfPath) ; le fichier n'en dit pas plus.
 	DataPath      string
+	Command       []string
+	Entrypoint    []string
+	MemoryLimitMB int
 	// Vide pour un binaire, qui n'a que « watch ».
 	Updates container.UpdatePolicy
 	Line    int

@@ -186,6 +186,13 @@ du front avec une faille haute ou critique arrête la CI (il faut le réseau).
 `make e2e` suit : il compile le serveur de données fictives, télécharge
 Chromium si besoin (`playwright install chromium`, réseau) et joue le parcours
 navigateur de `web/e2e`.
+`make test` pose d'abord, sous `bin/`, les deux binaires que des tests lancent
+pour de vrai (`make test-tools` : restic et MinIO, critère 1 d'E3) : version
+et SHA-256 épinglées, somme vérifiée avant usage (réseau). restic reprend la
+version et les sommes de `brand` ; MinIO les siennes, dans le `Makefile`
+(binaires de la release GitHub de minio/minio : dl.min.io ne les sert plus).
+Ils se montent à la main : dependabot ne les suit pas. En CI, un binaire
+absent fait échouer le test ; sans `CI`, il saute.
 En local, `make ci` joue ces cibles sur deux files, sans jamais deux étapes
 lourdes en mémoire à la fois : le `Makefile` dit lesquelles et leurs pics ;
 `scripts/ci-lourdes-test.sh` (dans `make scripts-test`) rougit si deux se

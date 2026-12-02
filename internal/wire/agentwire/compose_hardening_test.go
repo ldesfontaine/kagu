@@ -85,7 +85,7 @@ func TestR_D1_13_EveryUnitCarriesTheFourFixedSettings(t *testing.T) {
 	}
 	for name, units := range renders {
 		t.Run(name, func(t *testing.T) {
-			compose, _, err := RenderCompose("blog", "svc_1", units)
+			compose, dataDirs, err := RenderCompose("blog", "svc_1", units)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,21 +105,11 @@ func TestR_D1_13_EveryUnitCarriesTheFourFixedSettings(t *testing.T) {
 			if got := strings.Count(string(compose), afterRestart+block); got != len(units) {
 				t.Errorf("the fixed block follows restart %d times, want %d:\n%s", got, len(units), compose)
 			}
-			if err := CheckCompose(string(compose), "blog", "svc_1", dataDirsOf(units)); err != nil {
+			if err := CheckCompose(string(compose), "blog", "svc_1", dataDirs); err != nil {
 				t.Errorf("the agent refuses the file it renders itself: %v", err)
 			}
 		})
 	}
-}
-
-func dataDirsOf(units []ComposeUnit) []string {
-	var dirs []string
-	for _, unit := range units {
-		if unit.DataPath != "" {
-			dirs = append(dirs, unit.Name)
-		}
-	}
-	return dirs
 }
 
 // today : le sha256 de chaque doré tel qu'il était avant T06-09 (dev, après

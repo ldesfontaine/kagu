@@ -13,6 +13,8 @@ const protection = (overrides: Partial<BackupProtection> = {}): BackupProtection
   scope: "service",
   target_machine_id: "pi-id",
   target_machine_name: "pi",
+  destination_id: "",
+  destination_name: "",
   storage: "",
   archive_storage: "",
   state: "ok",
@@ -45,6 +47,7 @@ const source = (overrides: Partial<BackupSource> = {}): BackupSource => ({
   observed_unknown: false,
   parts: [],
   protections: [],
+  coverage: "",
   ...overrides,
 });
 

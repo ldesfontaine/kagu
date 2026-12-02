@@ -196,14 +196,22 @@ var registry = []Spec{
 	Define[ResticProvisionParams](KindResticProvision, agentpolicy.CapabilityResticProduce,
 		Journal("target", "host", "port", "user"), WithSecret[ResticProvisionSecret](),
 		Anchored(anchor.ResticTargetCert, func(params ResticProvisionParams) string { return PEMFingerprint(params.Certificate) })),
+	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
+	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticProduce,
+		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path"), WithSecret[ResticExternalProvisionSecret]()),
+	// @2 : le dépôt peut être celui d'une destination externe (« external:<id> »).
 	Define[ResticBackupParams](KindResticBackup, agentpolicy.CapabilityResticProduce,
-		Journal("target", "scope", "vmid", "guest_type", "service", "force_relay"),
+		Journal("target", "scope", "vmid", "guest_type", "service", "force_relay"), AtRevision(ResticExternalRevision),
 		AnchoredWhen(anchor.BackupGuest,
 			func(params ResticBackupParams) bool { return params.Scope == ResticScopeVM },
 			func(params ResticBackupParams) string { return strconv.Itoa(params.VMID) })),
-	Define[ResticRetainParams](KindResticRetain, agentpolicy.CapabilityResticTarget,
-		Journal("user", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret]()),
-	Define[ResticVerifyParams](KindResticVerify, agentpolicy.CapabilityResticVerify, Journal("user"), WithSecret[ResticVerifySecret]()),
+	// @2 : la rétention et la vérification d'un dépôt externe se font à la source, au droit restic.produce.
+	DefineRightOf(KindResticRetain, func(params ResticRetainParams) string {
+		return repositoryRight(params.Repo, agentpolicy.CapabilityResticTarget)
+	}, Journal("user", "repo", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret](), AtRevision(ResticExternalRevision)),
+	DefineRightOf(KindResticVerify, func(params ResticVerifyParams) string {
+		return repositoryRight(params.Repo, agentpolicy.CapabilityResticVerify)
+	}, Journal("user", "repo"), WithSecret[ResticVerifySecret](), AtRevision(ResticExternalRevision)),
 	Define[ResticBrowseParams](KindResticBrowse, agentpolicy.CapabilityResticBrowse, Journal("user", "snapshot", "path"), WithSecret[ResticBrowseSecret]()),
 	Define[ResticRestoreParams](KindResticRestore, agentpolicy.CapabilityResticRestore, Journal("target", "snapshot", "path", "stamp")),
 	DefineRightOf(KindRightRequest, requestedRight, Journal("right", "value"), JudgedByTheAgentAlone()),
@@ -324,6 +332,30 @@ func (o Order) Right() string {
 		return o.spec.Right
 	}
 	return o.spec.rightOf(o.Params)
+}
+
+// ErrOrderMalformed : un genre au droit calculé dont les paramètres ne se
+// lisent pas n'a aucun droit à juger ; l'ordre ne part pas.
+var ErrOrderMalformed = errors.New("order parameters do not read: no right to judge")
+
+// RightOfParams rend le droit qu'exige un ordre de ce genre avec ces
+// paramètres : celui du genre, ou celui que le genre calcule sur eux (R-A1-1).
+// Un genre au droit calculé dont les paramètres ne se lisent pas, ou ne
+// donnent aucun droit, rend ErrOrderMalformed : jamais un droit vide que le
+// jugement prendrait pour rien à exiger.
+func RightOfParams(kind Kind, params json.RawMessage) (string, error) {
+	spec, known := SpecOf(kind)
+	if !known {
+		return "", fmt.Errorf("%q: %w", kind, ErrNotAnOrder)
+	}
+	if !spec.RightIsComputed() {
+		return spec.Right, nil
+	}
+	order, err := Decode(kind, params)
+	if err != nil || order.Right() == "" {
+		return "", ErrOrderMalformed
+	}
+	return order.Right(), nil
 }
 
 // Presented rend, pour chaque ancre qui borne l'ordre, la valeur qu'il lui

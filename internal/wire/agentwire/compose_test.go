@@ -11,7 +11,7 @@ import (
 
 func composeUnits() []ComposeUnit {
 	return []ComposeUnit{
-		{Name: "app", Image: "ghcr.io/example/nextcloud:29.0.4", Ports: []string{"8080:80", "443/tcp"}, DataPath: "/var/www/html"},
+		{Name: "app", Image: "ghcr.io/example/nextcloud:29.0.4", Ports: []string{"8080:80", "443/tcp"}, DataMounts: todayMount("app", "/var/www/html")},
 		{Name: "db", Image: "postgres:16.4"},
 	}
 }
@@ -51,7 +51,8 @@ func TestRenderCompose_RefusesEachHostileValueFieldByField(t *testing.T) {
 		{"image (registre)", func(_, _ *string, u []ComposeUnit, v string) { u[0].Image = v + ".example/app:1.0" }, ErrComposeImage},
 		{"image (version)", func(_, _ *string, u []ComposeUnit, v string) { u[0].Image = "nginx:" + v }, ErrComposeImage},
 		{"port", func(_, _ *string, u []ComposeUnit, v string) { u[0].Ports = []string{v} }, ErrComposePort},
-		{"dossier de données", func(_, _ *string, u []ComposeUnit, v string) { u[0].DataPath = v }, ErrComposeDataPath},
+		{"dossier de données", func(_, _ *string, u []ComposeUnit, v string) { u[0].DataMounts = todayMount("app", v) }, ErrComposeDataPath},
+		{"nom du dossier", func(_, _ *string, u []ComposeUnit, v string) { u[0].DataMounts[0].Dir = v }, ErrComposeDataDir},
 	}
 	for _, field := range fields {
 		for _, value := range hostileValues {
@@ -76,7 +77,7 @@ func TestRenderCompose_RefusesEachHostileValueFieldByField(t *testing.T) {
 		"/data\nprivileged: true", "/data # x", "/data${X}", `/data"`, "/data:/host",
 	} {
 		units := composeUnits()
-		units[0].DataPath = target
+		units[0].DataMounts = todayMount("app", target)
 		if _, _, err := RenderCompose("nextcloud", "svc_1", units); !errors.Is(err, ErrComposeDataPath) {
 			t.Errorf("data path %q: %v", target, err)
 		}

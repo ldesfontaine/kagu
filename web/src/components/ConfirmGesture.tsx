@@ -11,7 +11,8 @@ import { Field, Input } from "./Field";
 
 // La fenêtre de confirmation d'un geste (brique B-4), bâtie sur ConfirmDialog
 // et Modal. confirm dit ce qu'elle fait confirmer ; les modes « click »,
-// « reauth » et « request » sont branchés. En « click », le clic suffit. En
+// « typeName », « reauth » et « request » sont branchés. En « click », le clic
+// suffit. En « typeName », le bouton attend que le nom soit retapé tel quel. En
 // « reauth », en native, elle redemande le mot de passe, et le code s'il est
 // actif, puis lance le geste ; en SSO, elle ne demande rien et le dit. En « request », elle montre ce que la demande d'un
 // jeton ferait (children), et le clic la confirme. La fenêtre reste ouverte
@@ -38,7 +39,8 @@ export function ConfirmGesture({
 }) {
   const action = useAction();
   const [answer, setAnswer] = useState({ password: "", code: "" });
-  if (confirm.mode !== "click" && confirm.mode !== "reauth" && confirm.mode !== "request") {
+  const [typedName, setTypedName] = useState("");
+  if (confirm.mode === "plan") {
     throw new Error(`ConfirmGesture: mode ${confirm.mode} is not wired yet`);
   }
   const submit = () => {
@@ -54,9 +56,15 @@ export function ConfirmGesture({
       onClose={onClose}
       stays
       busy={action.busy}
-      dirty={answer.password !== "" || answer.code !== ""}
+      ready={confirm.mode !== "typeName" || typedName === confirm.name}
+      dirty={answer.password !== "" || answer.code !== "" || typedName !== ""}
     >
       {children}
+      {confirm.mode === "typeName" && (
+        <Field label={confirm.label} htmlFor="confirm-name">
+          <Input id="confirm-name" type="text" value={typedName} onChange={(event) => setTypedName(event.target.value)} autoComplete="off" />
+        </Field>
+      )}
       {confirm.mode === "reauth" && <ReauthFields confirm={confirm} answer={answer} onChange={setAnswer} />}
       <Failure error={action.error} />
     </ConfirmDialog>

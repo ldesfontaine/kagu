@@ -9,11 +9,12 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// Render écrit le compose.yml d'un service déclaré, et rend les noms des
-// unités qui montent un dossier de données : l'agent crée data/<nom> pour
-// chacune. Le fichier ne dit que ce que l'annuaire sait (l'image épinglée,
-// les ports, un dossier de données, les variables, les ports internes, les
-// unités attendues, le contrôle de santé, le rattachement) : ni réseau, ni
+// Render écrit le compose.yml d'un service déclaré, et rend ses dossiers de
+// données : l'agent crée data/<dir> pour chacun, le Dir que l'annuaire a
+// figé (R-VIE-7). Le fichier ne dit que ce que l'annuaire sait (l'image
+// épinglée, la commande, les ports, les dossiers de données, les variables,
+// les ports internes, les unités attendues, le contrôle de santé, la limite
+// de mémoire, le rattachement) : ni réseau, ni
 // privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
 // l'agent refait pour vérifier le fichier avant de l'écrire ; chaque valeur
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
@@ -30,7 +31,8 @@ func Render(service directory.Service, address string) (compose []byte, dataDirs
 			return nil, nil, err
 		}
 		units = append(units, agentwire.ComposeUnit{
-			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataPath: unit.DataPath,
+			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataMounts: composeMountsOf(unit.DataMounts),
+			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
 			Env: env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health,
 		})
 	}
@@ -39,6 +41,16 @@ func Render(service directory.Service, address string) (compose []byte, dataDirs
 		return nil, nil, refusalOf(err)
 	}
 	return compose, dataDirs, nil
+}
+
+// composeMountsOf rend les dossiers tels que le fichier les monte : le Dir
+// est lu, jamais recalculé.
+func composeMountsOf(mounts []directory.DataMount) []agentwire.ComposeMount {
+	var composed []agentwire.ComposeMount
+	for _, mount := range mounts {
+		composed = append(composed, agentwire.ComposeMount{Dir: mount.Dir, Path: mount.Path})
+	}
+	return composed
 }
 
 // refusalOf dit, avec la clé de l'annuaire, quelle valeur ne s'écrit pas
@@ -57,6 +69,12 @@ func refusalOf(err error) error {
 		return directory.ErrPortsInvalid
 	case errors.Is(err, agentwire.ErrComposeDataPath):
 		return directory.ErrDataPathInvalid
+	case errors.Is(err, agentwire.ErrComposeDataDir):
+		return directory.ErrDataDirClash
+	case errors.Is(err, agentwire.ErrComposeCommand):
+		return directory.ErrCommandInvalid
+	case errors.Is(err, agentwire.ErrComposeMemoryLimit):
+		return directory.ErrMemoryLimitInvalid
 	case errors.Is(err, agentwire.ErrComposeEnv):
 		return directory.ErrEnvInvalid
 	case errors.Is(err, agentwire.ErrComposeExpose):
