@@ -1,3 +1,5 @@
+import type { Project, ServiceRequest } from "../api/directory";
+
 // « Nouveau service › Une image » : ce que le serveur ne rend pas, l'écran le
 // juge avant l'envoi. Le serveur garde ses refus (directory.version_latest,
 // directory.version_invalid) ; le champ les annonce par les mêmes clés.
@@ -28,4 +30,21 @@ export function imageFieldError(text: string): string | null {
     return "directory.version_latest";
   }
   return version === "" ? "directory.version_invalid" : null;
+}
+
+// « Déployer » attend la réponse du port proposé : sans elle, un service sans
+// proxy partirait sans port publié. Une erreur de lecture bloque l'envoi.
+export function canDeployImage(fields: { image: string; containerPort: string; proposalRead: boolean; proposalFailed: boolean }): boolean {
+  return fields.image.trim() !== "" && imageFieldError(fields.image) === null && fields.containerPort.trim() !== "" && fields.proposalRead && !fields.proposalFailed;
+}
+
+// Où le service se range : l'environnement du projet qui existe ; absent, le
+// serveur le crée avec la déclaration. L'écran ne juge pas de l'existence au
+// nom : il dit ce qu'il a lu.
+export function placementOf(project: Project, environmentName: string): Pick<ServiceRequest, "environment_id" | "new_environment"> {
+  const found = project.environments.find((environment) => environment.name === environmentName);
+  if (found !== undefined) {
+    return { environment_id: found.id };
+  }
+  return { environment_id: "", new_environment: { project_id: project.id, name: environmentName } };
 }

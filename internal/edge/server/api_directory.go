@@ -182,9 +182,17 @@ type declaredServiceRequest struct {
 	Units          []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
+	// NewEnvironment : l'environnement du projet, créé avec le service s'il
+	// n'y est pas ; exclusif avec environment_id.
+	NewEnvironment *newEnvironmentRequest `json:"new_environment,omitempty"`
 	// LocalRegistry : la personne a confirmé une image d'un registre de sa
 	// machine ou de son réseau (R-D1-16). Hors du corps d'un jeton.
 	LocalRegistry bool `json:"local_registry,omitempty"`
+}
+
+type newEnvironmentRequest struct {
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
 }
 
 type unitRequest struct {
@@ -520,8 +528,15 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, s.checkRegistries(r, nil, definition, request.LocalRegistry), nil) {
 		return
 	}
-	created, err := s.directory.CreateService(r.Context(), definition)
-	if s.failed(w, r, err, nil) {
+	var created directory.Service
+	var err error
+	if request.NewEnvironment == nil {
+		created, err = s.directory.CreateService(r.Context(), definition)
+	} else {
+		target := directory.NewEnvironment{ProjectID: request.NewEnvironment.ProjectID, Name: request.NewEnvironment.Name}
+		created, err = s.directory.CreateServiceInNewEnvironment(r.Context(), definition, target)
+	}
+	if s.failed(w, r, err, directory.ErrProjectNotFound) {
 		return
 	}
 	observed, err := s.observedServices(r.Context(), []directory.Service{created})

@@ -23,26 +23,45 @@ const declaredServiceFrom = ` FROM declared_services s JOIN machines m ON m.id =
 // unique violé ne dirait pas lequel des noms est pris.
 func (db *DB) InsertDeclaredService(ctx context.Context, service directory.Service) error {
 	return db.inTx(ctx, "insert declared service", func(tx *sql.Tx) error {
-		if err := checkServiceWrite(ctx, tx, service); err != nil {
+		return insertDeclaredService(ctx, tx, service)
+	})
+}
+
+// InsertDeclaredServiceInNewEnvironment écrit l'environnement du projet, puis
+// le service, dans la même transaction.
+func (db *DB) InsertDeclaredServiceInNewEnvironment(ctx context.Context, service directory.Service, environment directory.Environment) error {
+	return db.inTx(ctx, "insert declared service in new environment", func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+			environment.ID, environment.ProjectID, environment.Name, environment.Main,
+			environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
+		if err != nil {
+			return fmt.Errorf("insert environment: %w", err)
+		}
+		return insertDeclaredService(ctx, tx, service)
+	})
+}
+
+func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Service) error {
+	if err := checkServiceWrite(ctx, tx, service); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+	INSERT INTO declared_services (id, machine_id, name, title, nature, category, origin, compose_project,
+		public_url, declared_by, environment_id, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		service.ID, service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
+		service.ComposeProject, service.PublicURL, string(service.DeclaredBy), nullableString(service.EnvironmentID),
+		service.CreatedAt.Unix(), service.UpdatedAt.Unix())
+	if err != nil {
+		return fmt.Errorf("insert declared service: %w", err)
+	}
+	for position, unit := range service.Units {
+		if err := insertUnit(ctx, tx, unit, position); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `
-		INSERT INTO declared_services (id, machine_id, name, title, nature, category, origin, compose_project,
-			public_url, declared_by, environment_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			service.ID, service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
-			service.ComposeProject, service.PublicURL, string(service.DeclaredBy), nullableString(service.EnvironmentID),
-			service.CreatedAt.Unix(), service.UpdatedAt.Unix())
-		if err != nil {
-			return fmt.Errorf("insert declared service: %w", err)
-		}
-		for position, unit := range service.Units {
-			if err := insertUnit(ctx, tx, unit, position); err != nil {
-				return err
-			}
-		}
-		return writeProvides(ctx, tx, service)
-	})
+	}
+	return writeProvides(ctx, tx, service)
 }
 
 // UpdateDeclaredService réécrit la définition. Les unités dont l'identifiant

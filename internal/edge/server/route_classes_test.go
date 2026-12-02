@@ -41,8 +41,8 @@ const (
 	// avant T11-01 (ARB-28).
 	// +1 : plan de suppression d'une destination externe, lecture de session comme
 	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
-	// +1 : le port proposé (T06-13), lecture de l'écran « Nouveau service »,
-	// session seule.
+	// +1 : le port proposé (T06-13), lecture à paramètres de l'écran de
+	// déclaration, même classe qu'ARB-49 point 3.
 	readsClosedToTokensCeiling = 49
 )
 

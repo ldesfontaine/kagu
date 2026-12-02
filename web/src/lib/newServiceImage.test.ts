@@ -1,28 +1,10 @@
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 
-// PREP T06-13 : `web/src/lib/newServiceImage.ts` n'existe pas encore (PREP-T06-13.md,
-// étape 4). Il porte, côté écran, ce que le serveur ne rend pas : couper
-// « ghcr.io/moi/app:1.4 » en image et version, et annoncer au champ le refus
-// que le serveur garde (directory.version_latest, directory.version_invalid).
-// Tant que le fichier manque, ces tests sont sautés ; une fois posé, ils
-// tournent sans autre retouche.
-const modulePath = "./newServiceImage";
-const exists = existsSync(fileURLToPath(new URL(`${modulePath}.ts`, import.meta.url)));
+import type { Project } from "../api/directory";
+import { canDeployImage, imageFieldError, placementOf, splitImage } from "./newServiceImage";
 
-interface NewServiceImageLib {
-  splitImage: (text: string) => { image: string; version: string };
-  imageFieldError: (text: string) => string | null;
-}
-
-async function load(): Promise<NewServiceImageLib> {
-  return (await import(/* @vite-ignore */ modulePath)) as NewServiceImageLib;
-}
-
-describe.skipIf(!exists)("newServiceImage", () => {
-  test("l'image se coupe au dernier deux-points du dernier segment", async () => {
-    const { splitImage } = await load();
+describe("newServiceImage", () => {
+  test("l'image se coupe au dernier deux-points du dernier segment", () => {
     expect(splitImage("ghcr.io/moi/app:1.4")).toEqual({ image: "ghcr.io/moi/app", version: "1.4" });
     expect(splitImage("nextcloud:29.0.4")).toEqual({ image: "nextcloud", version: "29.0.4" });
     // Le port d'un registre n'est pas une version.
@@ -31,21 +13,32 @@ describe.skipIf(!exists)("newServiceImage", () => {
     expect(splitImage("  ghcr.io/moi/app:1.4  ")).toEqual({ image: "ghcr.io/moi/app", version: "1.4" });
   });
 
-  test("latest est refusé au champ, quelle que soit la casse", async () => {
-    const { imageFieldError } = await load();
+  test("latest est refusé au champ, quelle que soit la casse", () => {
     expect(imageFieldError("ghcr.io/moi/app:latest")).toBe("directory.version_latest");
     expect(imageFieldError("ghcr.io/moi/app:LATEST")).toBe("directory.version_latest");
   });
 
-  test("une version absente est refusée au champ (le déploiement l'exige)", async () => {
-    const { imageFieldError } = await load();
+  test("une version absente est refusée au champ (le déploiement l'exige)", () => {
     expect(imageFieldError("ghcr.io/moi/app")).toBe("directory.version_invalid");
     expect(imageFieldError("ghcr.io/moi/app:")).toBe("directory.version_invalid");
   });
 
-  test("une image datée n'est pas refusée ; un champ vide ne crie pas avant la saisie", async () => {
-    const { imageFieldError } = await load();
+  test("une image datée n'est pas refusée ; un champ vide ne crie pas avant la saisie", () => {
     expect(imageFieldError("ghcr.io/moi/app:1.4")).toBeNull();
     expect(imageFieldError("")).toBeNull();
+  });
+
+  test("« Déployer » attend la réponse du port ; une erreur de lecture le bloque", () => {
+    const fields = { image: "ghcr.io/moi/app:1.4", containerPort: "80", proposalRead: true, proposalFailed: false };
+    expect(canDeployImage(fields)).toBe(true);
+    expect(canDeployImage({ ...fields, proposalRead: false })).toBe(false);
+    expect(canDeployImage({ ...fields, proposalRead: false, proposalFailed: true })).toBe(false);
+    expect(canDeployImage({ ...fields, proposalFailed: true })).toBe(false);
+  });
+
+  test("un environnement absent du projet qui existe est demandé au serveur, pas refusé", () => {
+    const project = { id: "prj_1", name: "blog", environments: [{ id: "env_1", name: "production", main: true }] } as Project;
+    expect(placementOf(project, "production")).toEqual({ environment_id: "env_1" });
+    expect(placementOf(project, "staging")).toEqual({ environment_id: "", new_environment: { project_id: "prj_1", name: "staging" } });
   });
 });

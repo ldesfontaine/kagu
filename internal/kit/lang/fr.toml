@@ -1513,7 +1513,6 @@ deploy = "Déployer"
 port_only = "Joignable sur le port %d de %s."
 port_only_alone = "Joignable sur le port %d."
 port_none_free = "Aucun port libre à publier sur cette machine."
-environment_unknown = "Ce projet n'a pas cet environnement : choisissez-en un qu'il a."
 declare_present = "Déclarer un conteneur déjà présent"
 
 [directory]

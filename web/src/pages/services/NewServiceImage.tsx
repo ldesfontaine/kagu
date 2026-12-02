@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { deployService, saveDeclaredService, saveProject, useProjects, useProposedPort, type DeclaredService, type Project } from "../../api/directory";
-import { ApiError } from "../../api/client";
+import { deployService, saveDeclaredService, saveProject, useProjects, useProposedPort, type DeclaredService, type Project, type ServiceRequest } from "../../api/directory";
 import { useMachines } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
+import { Failure } from "../../components/Failure";
 import { Field, Input } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { ModalForm } from "../../components/ModalForm";
@@ -13,7 +13,7 @@ import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
 import { emptyServiceForm, emptyUnitForm, serviceRequestOf } from "../../lib/directory";
 import { servicePath, showsMachine } from "../../lib/hierarchy";
-import { defaultServiceName, imageFieldError, splitImage } from "../../lib/newServiceImage";
+import { canDeployImage, defaultServiceName, imageFieldError, placementOf, splitImage } from "../../lib/newServiceImage";
 import { mainEnvironmentOf } from "../../lib/projects";
 
 // « Nouveau service › Une image » : quatre champs (image, port, projet,
@@ -38,7 +38,8 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   const [dataPath, setDataPath] = useState("");
 
   const machineID = typedMachine !== "" ? typedMachine : (machines[0]?.id ?? "");
-  const proposed = useProposedPort(machineID).data;
+  const proposedPort = useProposedPort(machineID);
+  const proposed = proposedPort.data;
   const name = typedName ?? defaultServiceName;
   const projectName = typedProject ?? name;
   const existingProject = projects.find((project) => project.name === projectName.trim());
@@ -55,18 +56,17 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   };
 
   // Le projet puis le service, puis le déploiement ; un projet neuf est créé
-  // avec son environnement. Sans API pour ajouter un environnement à un projet
-  // qui existe, un nom inconnu y est refusé.
+  // avec son environnement, un environnement absent d'un projet qui existe
+  // l'est par le serveur, avec la déclaration.
   async function declareAndDeploy(): Promise<DeclaredService> {
-    const environmentID = await environmentIDOf(existingProject, projectName.trim(), environmentName.trim());
+    const placement = await placementIn(existingProject, projectName.trim(), environmentName.trim());
     const form = emptyServiceForm();
     const { image: imageName, version } = splitImage(image);
     form.machineID = machineID;
     form.name = name;
     form.composeProject = name;
-    form.environmentID = environmentID;
     form.units = [{ ...emptyUnitForm(), name, image: imageName, version, ports: publishedPort(hostPort, containerPort), dataPath }];
-    const saved = await saveDeclaredService(undefined, serviceRequestOf(form));
+    const saved = await saveDeclaredService(undefined, { ...serviceRequestOf(form), ...placement });
     await deployService(saved.id, false, null);
     return saved;
   }
@@ -81,7 +81,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
       submitLabel={t("service.deploy")}
       submitIcon="plus"
       busy={action.busy}
-      canSubmit={image.trim() !== "" && imageError === null && containerPort.trim() !== ""}
+      canSubmit={canDeployImage({ image, containerPort, proposalRead: proposed !== null, proposalFailed: proposedPort.error !== null })}
       error={action.error}
     >
       <p className="secondary">{t("service.new_image_subtitle")}</p>
@@ -116,6 +116,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
           required
         />
       </Field>
+      <Failure error={proposedPort.error} />
       {proposed !== null && (
         <PortOnly hostPort={proposed.host_port} viaProxy={proposed.via_proxy} machineName={showsMachine(machines.length) ? machineNameOf(machines, machineID) : null} />
       )}
@@ -180,16 +181,12 @@ function publishedPort(hostPort: number, containerPort: string): string {
   return hostPort === 0 ? port : `${String(hostPort)}:${port}`;
 }
 
-// L'environnement où ranger le service : celui du projet qui existe, ou le
-// principal d'un projet créé ici.
-async function environmentIDOf(existing: Project | undefined, projectName: string, environmentName: string): Promise<string> {
+// Où ranger le service : l'environnement du projet qui existe (créé par le
+// serveur s'il manque), ou le principal d'un projet créé ici.
+async function placementIn(existing: Project | undefined, projectName: string, environmentName: string): Promise<Pick<ServiceRequest, "environment_id" | "new_environment">> {
   if (existing === undefined) {
     const created = await saveProject(undefined, { name: projectName, title: "", environment: environmentName, publication: null });
-    return mainEnvironmentOf(created)?.id ?? "";
+    return { environment_id: mainEnvironmentOf(created)?.id ?? "" };
   }
-  const found = existing.environments.find((environment) => environment.name === environmentName);
-  if (found === undefined) {
-    throw new ApiError(422, "service.environment_unknown");
-  }
-  return found.id;
+  return placementOf(existing, environmentName);
 }

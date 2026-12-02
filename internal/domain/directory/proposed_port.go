@@ -47,11 +47,7 @@ func (d *Directory) ProposedHostPortOn(ctx context.Context, machineID string) (i
 			if item.IsArchived() {
 				continue
 			}
-			for _, published := range item.Ports {
-				if published.HostPort > 0 && published.Protocol != "udp" {
-					taken = append(taken, published.HostPort)
-				}
-			}
+			taken = append(taken, publishedTCPHostPorts(item)...)
 		}
 	}
 	return ProposedHostPort(taken), nil
@@ -65,6 +61,6 @@ func (d *Directory) ProxyServes(ctx context.Context, machineID string) (bool, er
 		return false, err
 	}
 	return slices.ContainsFunc(declared, func(service Service) bool {
-		return slices.Contains(service.Provides, CapabilityProxy)
+		return service.Definition().ProvidesTheProxy()
 	}), nil
 }

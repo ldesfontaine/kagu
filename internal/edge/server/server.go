@@ -161,6 +161,7 @@ type ProbeService interface {
 // lisent par le Reader.
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
+	CreateServiceInNewEnvironment(ctx context.Context, definition directory.ServiceDefinition, target directory.NewEnvironment) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
 	// CheckRegistries juge le registre de chaque image nouvelle selon qui
 	// déclare (R-D1-16).
@@ -208,12 +209,12 @@ type DirectoryService interface {
 	// Les unités systemd relevées : celles d'une machine avec le service
 	// déclaré qui les porte, l'état des unités binaires déclarées, et la
 	// proposition pour une unité non déclarée.
-	// Le port à publier que l'écran propose sur une machine, et si un proxy la sert.
-	ProposedHostPortOn(ctx context.Context, machineID string) (int, error)
-	ProxyServes(ctx context.Context, machineID string) (bool, error)
 	MachineUnits(ctx context.Context, machineID string) (systemdunits.Snapshot, []directory.MachineUnit, error)
 	ObservedUnits(ctx context.Context, services []directory.Service) (map[string]directory.UnitObservation, error)
 	ProposeUnit(ctx context.Context, machineID, unitName string) (directory.Proposal, error)
+	// Le port à publier que l'écran propose sur une machine, et si un proxy la sert.
+	ProposedHostPortOn(ctx context.Context, machineID string) (int, error)
+	ProxyServes(ctx context.Context, machineID string) (bool, error)
 	// Les liens des instances d'un service, et ceux que l'opérateur écrit ou
 	// retire. Un lien tiré d'une configuration d'outil ne se retire pas.
 	ServiceLinks(ctx context.Context, serviceID string) ([]directory.ServiceLink, error)

@@ -4146,11 +4146,24 @@ des lectures.
 | Image | vide ; l'exemple `ghcr.io/moi/app:1.4` | l'écran annonce `latest` et l'absence de version (`directory.version_latest`, `directory.version_invalid`) ; le serveur garde ses refus |
 | Port | vide : celui où l'application écoute | l'opérateur |
 | Projet | le nom du service (`app`) | l'écran ; créé s'il n'existe pas |
-| Environnement | le principal du projet, sinon `main_environment_name` (« production ») | le serveur |
+| Environnement | le principal du projet, sinon `main_environment_name` (« production ») | le serveur ; créé s'il n'existe pas |
 
 La machine ne se demande que s'il y en a plusieurs (R-OBJ-10). Le nom, le
 dossier de données et le lien vers les conteneurs déjà présents sont sous
 « Plus de réglages ».
+
+**Écart** : santé, mémoire et commande, et les renvois vers Variables (D3) et
+Fichiers (D4), manquent sous « Plus de réglages ». Santé, mémoire et commande
+arrivent avec T06-36 (l'API ne les porte pas encore). Les onglets Variables et
+Fichiers n'existent pas encore : le renvoi se pose avec eux.
+
+**L'environnement absent** : un projet qui existe sans l'environnement nommé le
+reçoit du serveur. `POST /api/directory/services` accepte `new_environment`
+(`project_id`, `name`), exclusif avec `environment_id` ;
+`CreateServiceInNewEnvironment` écrit l'environnement et le service dans une
+seule transaction (`InsertDeclaredServiceInNewEnvironment`) : un service
+refusé ne laisse pas d'environnement. Le nouvel environnement n'est pas le
+principal.
 
 **Le port publié** : `GET /api/directory/proposed-port?machine=` rend
 `{host_port, via_proxy}`. `ProposedHostPortOn` (`internal/domain/directory`)
@@ -4165,7 +4178,6 @@ proxy, il se tait.
 | --- | --- |
 | Un port tenu hors Docker ne se voit pas avant T07-01 (QA-34) | il peut être proposé : `up` échoue et le journal le dit |
 | Deux services déclarés en même temps peuvent recevoir le même port | le second échoue à `up` |
-| Aucune API n'ajoute un environnement à un projet qui existe | un nom d'environnement inconnu d'un projet existant est refusé (`service.environment_unknown`) |
 | « Déployer » déclare puis déploie : deux appels | une déclaration réussie dont le déploiement échoue reste déclarée ; un projet créé reste créé |
 
 ## Comment la fiche d'un service se lit
