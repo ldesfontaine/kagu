@@ -5238,7 +5238,9 @@ nom : un jeton à portée limitée ne lit pas le nom d'un service hors de sa por
 **La migration `070`** remplit `address_hosts` depuis `service_addresses` : le
 service le plus ancien prend l'hôte (forme canonique). Le service qui perd le
 nom perd la ligne que sa `public_url` lui avait donnée, garde sa `public_url`
-et paraît « à traiter » (`address_unmigrated`). Une adresse **sur l'hôte de
+et paraît « à traiter » (`address_unmigrated`). Un hôte **sans forme canonique**
+(non ASCII, écrit tel quel par la `065`) a le même sort : il n'entre pas dans
+`address_hosts`, sa ligne s'en va (ARB-58). Une adresse **sur l'hôte de
 l'interface** (née de la `065`) n'est jamais retirée : `serve` lit l'hôte de
 `public_url` au démarrage et la liste « à traiter » la montre (`address_on_interface`)
 jusqu'au geste d'une personne.
@@ -5938,7 +5940,7 @@ jetons lisent la même fonction.
 | `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
 | `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
 | `address_bad` | `store.ListAddressFaults` : une adresse dont le dernier relevé a une ligne rouge (une ligne orange ou pas essayée n'en est pas une) | `address`, `hôte` + `chemin` | le relevé | `/services/annuaire/{service}/adresses` (l'onglet Adresses) |
-| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses (la migration `065` a donné l'hôte à la plus ancienne déclaration). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}` (la fiche : le service n'a pas d'onglet Adresses) |
+| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses : l'hôte est à un autre service (`065`, `070`) ou n'a pas de forme canonique (`070`, ARB-58). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}` (la fiche : le service n'a pas d'onglet Adresses) |
 | `address_on_interface` | `store.ListAddressesOnHost` : une adresse de service dont l'hôte, en forme canonique, est celui de `public_url` (lu par `serve` au démarrage ; vide sans `public_url`). Un fait dérivé : la ligne s'éteint quand l'adresse est retirée ; rien n'est retiré par `serve` | `address`, `hôte` + `chemin` | la création de l'adresse | `/services/annuaire/{service}/adresses` |
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
 | `deploy_failed` | `directory.ShownStates` : un service géré ou libre en échec (`life = failed`) | `service` | la dernière écriture du service (`updated_at`) : aucune date de changement d'état n'est gardée | `/services/annuaire/{id}` |

@@ -74,7 +74,8 @@ type AddressFault struct {
 }
 
 // UnmigratedAddress est un service dont la public_url n'a pas pris d'adresse :
-// un autre service tient déjà cet hôte et ce chemin. Un fait dérivé, que rien
+// un autre service tient cet hôte et ce chemin, ou l'hôte n'a pas de forme
+// canonique (il s'écrit en xn--). Un fait dérivé, que rien
 // ne garde ; Since est le jour de la migration des adresses.
 type UnmigratedAddress struct {
 	ServiceID   string

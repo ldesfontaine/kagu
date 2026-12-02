@@ -199,7 +199,7 @@ func (db *DB) ListUnmigratedAddresses(ctx context.Context) ([]directory.Unmigrat
 	unmigrated := []directory.UnmigratedAddress{}
 	for _, found := range candidates {
 		host, path, ok := directory.AddressOfURL(found.publicURL)
-		if !ok || taken[found.unmigrated.ServiceID+"\x00"+host+"\x00"+path] {
+		if ok && taken[found.unmigrated.ServiceID+"\x00"+host+"\x00"+path] {
 			continue
 		}
 		found.unmigrated.Since = time.Unix(found.appliedAt, 0).UTC()

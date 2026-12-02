@@ -39,6 +39,12 @@ func addressHostsFromAddresses(ctx context.Context, tx *sql.Tx) error {
 	for _, one := range found {
 		host := shape.CanonicalHost(one.host)
 		if host == "" {
+			// Un hôte sans forme canonique (non ASCII, écrit tel quel par la 065
+			// depuis la public_url) n'entre pas dans address_hosts : la ligne s'en
+			// va, la public_url reste et le service paraît « à traiter ».
+			if _, err := tx.ExecContext(ctx, `DELETE FROM service_addresses WHERE id = ?`, one.addressID); err != nil {
+				return fmt.Errorf("drop address %s: %w", one.addressID, err)
+			}
 			continue
 		}
 		// OR IGNORE : le premier service qui écrit le nom le garde.

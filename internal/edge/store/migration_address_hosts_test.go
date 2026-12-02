@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/migrations"
 )
 
@@ -72,6 +73,10 @@ func migrateAddressHosts(t *testing.T) *DB {
 	seedServiceAddress(t, db, "a10", "svc_dup", "dup.example.org.", "/")
 	seedServiceAddress(t, db, "a11", "svc_dup", "dup.example.org", "/")
 	exec(t, db, `UPDATE declared_services SET public_url = 'https://trail.example.org./' WHERE id = 'svc_trail'`)
+	// Février 2026 : un hôte non ASCII, écrit tel quel par la 065 depuis la public_url.
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, public_url, created_at, updated_at)
+		VALUES ('svc_utf8', 'm1', 'svc_utf8', 'application', 'container', 'operator', 'https://été.example.org/', 1770000000, 1770000000)`)
+	seedServiceAddress(t, db, "a12", "svc_utf8", "été.example.org", "/")
 	if err := db.apply(ctx, hostsMigration, migrationVersion(hostsMigration)); err != nil {
 		t.Fatal(err)
 	}
@@ -113,11 +118,58 @@ func TestMigrationAddressHosts_TheOldestServiceTakesTheHost(t *testing.T) {
 // point final, ASCII.
 func TestMigrationAddressHosts_EveryHostIsCanonical(t *testing.T) {
 	db := migrateAddressHosts(t)
-	for _, host := range []string{"Shop.Example.ORG", "shop.example.org.", "XN--T-9FAB.example.org"} {
-		if got := count(t, db, `SELECT COUNT(*) FROM address_hosts WHERE host = ?`, host); got != 0 {
-			t.Errorf("%q est dans address_hosts sous une forme non canonique", host)
+	rows, err := db.sql.Query(`SELECT host FROM service_addresses`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := collect(rows, func(row scanner) (string, error) {
+		var host string
+		err := row.Scan(&host)
+		return host, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hosts) == 0 {
+		t.Fatal("aucune adresse après la migration")
+	}
+	for _, host := range hosts {
+		if host != shape.CanonicalHost(host) {
+			t.Errorf("%q est dans service_addresses sous une forme non canonique", host)
+		}
+		if got := count(t, db, `SELECT COUNT(*) FROM address_hosts WHERE host = ?`, host); got != 1 {
+			t.Errorf("%q est dans service_addresses mais pas dans address_hosts", host)
 		}
 	}
+}
+
+// Un hôte sans forme canonique ne tient rien : sa ligne s'en va comme celle du
+// perdant d'un hôte, sa public_url reste, le service paraît « à traiter »
+// (ARB-58).
+func TestR_D5_16_AHostWithoutACanonicalFormHoldsNothing(t *testing.T) {
+	db := migrateAddressHosts(t)
+	if got := count(t, db, `SELECT COUNT(*) FROM service_addresses WHERE service_id = 'svc_utf8'`); got != 0 {
+		t.Errorf("%d adresse(s) pour svc_utf8, aucune attendue", got)
+	}
+	if got := holderOf(t, db, "xn--t-9fab.example.org"); got != "svc_utf" {
+		t.Errorf("xn--t-9fab.example.org tenu par %q, svc_utf attendu", got)
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM address_hosts WHERE host = 'été.example.org'`); got != 0 {
+		t.Errorf("été.example.org est dans address_hosts")
+	}
+	if got := text(t, db, `SELECT public_url FROM declared_services WHERE id = 'svc_utf8'`); got != "https://été.example.org/" {
+		t.Errorf("public_url de svc_utf8 : %q", got)
+	}
+	unmigrated, err := db.ListUnmigratedAddresses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range unmigrated {
+		if service.ServiceID == "svc_utf8" {
+			return
+		}
+	}
+	t.Errorf("svc_utf8 n'est pas « à traiter » : %+v", unmigrated)
 }
 
 // Le service qui perd le nom ne garde pas d'adresse sur un hôte qu'un autre
