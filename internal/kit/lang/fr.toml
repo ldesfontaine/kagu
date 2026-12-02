@@ -3500,6 +3500,14 @@ expired_now = "échue"
 confirm = "Confirmer…"
 reject = "Refuser"
 
+# Le libellé de chaque champ du corps d'un verbe à confirmer, montré avec sa valeur.
+[verb_field]
+host = "Hôte"
+path = "Chemin"
+keep_history = "Historique gardé"
+snapshot = "Instantané"
+stamp = "Horodatage"
+
 # La page Sauvegardes : la base chiffrée, envoyée chaque nuit vers une autre machine.
 [explorer]
 up = "Dossier parent"

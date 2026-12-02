@@ -36,6 +36,8 @@ vi.mock("../api/verbRequests", () => ({
 }));
 // La fenêtre d'une machine se reconnaît à son marqueur : le test ne lit que laquelle s'ouvre.
 vi.mock("./DeleteMachineDialog", () => ({ DeleteMachineDialog: () => <p>machine.delete_name_label</p> }));
+// Le plan d'un retrait de projet se charge par le réseau : hors sujet ici.
+vi.mock("./DeletePlanDialog", () => ({ DeletePlanDialog: () => <p>project.delete_plan</p> }));
 
 beforeEach(() => {
   shown.confirming = false;
@@ -58,4 +60,36 @@ test("la confirmation d'une suppression de machine ouvre encore sa fenêtre", ()
   shown.requests = [machineRequest];
   shown.confirming = true;
   expect(renderToStaticMarkup(<VerbRequestsCard />)).toContain("machine.delete_name_label");
+});
+
+// Le registre servi au front : chaque verbe à confirmer par un jeton, avec les
+// champs de son corps.
+const verbsFile = import.meta.glob<string>("../../../internal/edge/server/testdata/verbs.golden.json", { eager: true, import: "default", query: "?raw" });
+const confirmable = (JSON.parse(Object.values(verbsFile)[0] ?? "") as { verbs: { id: string; level: number; token: boolean; body: string[] }[] }).verbs.filter(
+  (verb) => verb.level >= 2 && verb.token,
+);
+
+const dedicatedPhrases = [addServiceAddress, "machine.delete"];
+
+test("R-A4-7 : chaque verbe à confirmer cite chaque champ de son corps avec son libellé, et seule machine.delete ouvre la fenêtre d'une machine", () => {
+  expect(confirmable.length).toBeGreaterThan(0);
+  for (const verb of confirmable) {
+    const body = Object.fromEntries(verb.body.map((field) => [field, `valeur-${field}`]));
+    shown.requests = [{ ...addressRequest, verb: verb.id, object: { id: "o1", name: "cible" }, body }];
+    shown.confirming = false;
+    const row = renderToStaticMarkup(<VerbRequestsCard />);
+    shown.confirming = true;
+    const confirmation = renderToStaticMarkup(<VerbRequestsCard />);
+    for (const field of verb.body) {
+      // Une phrase propre à l'écran (adresse, machine) dit déjà ses champs par ses propres clés ;
+      // tout autre verbe passe par le repli, qui les libelle un à un.
+      if (!dedicatedPhrases.includes(verb.id)) {
+        expect(row, `${verb.id} : ${field}`).toContain(`verb_field.${field}`);
+      }
+      if (verb.id !== "machine.delete") {
+        expect(row, `${verb.id} : ${field}`).toContain(`valeur-${field}`);
+      }
+    }
+    expect(confirmation.includes("machine.delete_name_label"), verb.id).toBe(verb.id === "machine.delete");
+  }
 });
