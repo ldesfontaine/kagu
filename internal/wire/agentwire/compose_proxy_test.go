@@ -17,13 +17,12 @@ import (
 )
 
 // Le réseau du proxy dans le rendu (D1 §5 join_proxy, D5 R-D5-15) : une unité
-// qui porte une adresse rejoint le réseau de son service, l'unité du proxy est
-// seule sur le réseau partagé. Les dorés de testdata/compose/proxy/ s'écrivent
+// qui rejoint le réseau de son service. La forme de l'unité du proxy vient avec
+// T07-01. Les dorés de testdata/compose/proxy/ s'écrivent
 // avec -update quand le code existe, puis se relisent ligne à ligne.
 
 const (
 	exposedServiceID = "svc_blog"
-	proxyServiceID   = "svc_proxy"
 	proxyAddress     = "172.31.255.2"
 	wantExtraHost    = "host.docker.internal:host-gateway"
 	proxyGoldenDir   = "testdata/compose/proxy"
@@ -35,13 +34,6 @@ func exposedUnits(t *testing.T) []ComposeUnit {
 	t.Helper()
 	app := ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"2368"}, DataPath: "/var/lib/ghost/content", JoinProxy: true}
 	return []ComposeUnit{app, {Name: "db", Image: "mariadb:11.4"}}
-}
-
-// proxyUnits : le modèle du proxy (D5 R-D5-14), une seule unité.
-func proxyUnits(t *testing.T) []ComposeUnit {
-	t.Helper()
-	traefik := ComposeUnit{Name: "traefik", Image: "traefik:v3.5.3", Ports: []string{"80:80", "443:443"}, DataPath: "/data", ProxyAddress: proxyAddress}
-	return []ComposeUnit{traefik}
 }
 
 func renderProxyCase(t *testing.T, project, serviceID string, units []ComposeUnit) (string, []string) {
@@ -141,76 +133,7 @@ func TestR_ADR_9_TwoExposedServicesShareNoNetwork(t *testing.T) {
 	}
 }
 
-// R-ADR-9, D5 R-D5-15 : l'unité du proxy est seule sur le réseau partagé, à
-// l'adresse fixe, sans le réseau par défaut (une seconde passerelle ferait
-// partir la route vers serve par lui), et porte seule la ligne extra_hosts.
-func TestR_ADR_9_TheProxyUnitIsAloneOnTheSharedNetwork(t *testing.T) {
-	compose, dataDirs := renderProxyCase(t, "proxy", proxyServiceID, proxyUnits(t))
-	read := readCompose(t, compose)
-	shared := brand.ProxyNetwork
-
-	networks := fileNetworks(t, read)
-	if keysOf(networks) != shared {
-		t.Errorf("file-level networks %s, want only %s", keysOf(networks), shared)
-	}
-	if declared, _ := networks[shared].(map[string]any); keysOf(declared) != "external" || declared["external"] != true {
-		t.Errorf("%s: %v, want external: true and nothing else", shared, networks[shared])
-	}
-
-	traefik := unitOf(t, read, "traefik")
-	joined, _ := traefik["networks"].(map[string]any)
-	if keysOf(joined) != shared {
-		t.Errorf("proxy unit networks %v, want only %s", traefik["networks"], shared)
-	}
-	if address, _ := joined[shared].(map[string]any); keysOf(address) != "ipv4_address" || address["ipv4_address"] != proxyAddress {
-		t.Errorf("proxy unit on %s: %v, want ipv4_address %s", shared, joined[shared], proxyAddress)
-	}
-	hosts, _ := traefik["extra_hosts"].([]any)
-	if !slices.Equal(hosts, []any{wantExtraHost}) {
-		t.Errorf("extra_hosts %v, want [%s]", traefik["extra_hosts"], wantExtraHost)
-	}
-
-	goldentest.Compare(t, filepath.Join(proxyGoldenDir, "proxy.yml"), compose)
-	if err := CheckCompose(compose, "proxy", proxyServiceID, dataDirs); err != nil {
-		t.Fatalf("the agent refuses the proxy file the server renders: %v", err)
-	}
-}
-
-// Ce que RenderCompose refuse : une adresse qui n'est pas une IPv4 nue, une
-// unité du proxy qui rejoindrait aussi le réseau d'un service, deux unités du
-// proxy dans un fichier.
-func TestRenderCompose_ProxyFieldsHoldTheirBounds(t *testing.T) {
-	traefik := ComposeUnit{Name: "traefik", Image: "traefik:v3.5.3"}
-	for _, address := range []string{
-		"172.31.255.2/24", "::1", "::ffff:172.31.255.2", "fe80::1%eth0", "not-an-ip",
-		"172.31.255.2\n", " 172.31.255.2", "172.31.255.2:80", "172.031.255.2", "0.0.0.0", "${PROXY}",
-	} {
-		t.Run(address, func(t *testing.T) {
-			unit := traefik
-			unit.ProxyAddress = address
-			if _, _, err := RenderCompose("proxy", proxyServiceID, []ComposeUnit{unit}); !errors.Is(err, ErrComposeProxy) {
-				t.Errorf("address %q: %v, want ErrComposeProxy", address, err)
-			}
-		})
-	}
-	t.Run("proxy unit joins a service network too", func(t *testing.T) {
-		unit := traefik
-		unit.JoinProxy, unit.ProxyAddress = true, proxyAddress
-		if _, _, err := RenderCompose("proxy", proxyServiceID, []ComposeUnit{unit}); !errors.Is(err, ErrComposeProxy) {
-			t.Errorf("%v, want ErrComposeProxy", err)
-		}
-	})
-	t.Run("two proxy units", func(t *testing.T) {
-		first := traefik
-		first.ProxyAddress = proxyAddress
-		second := ComposeUnit{Name: "traefik2", Image: "traefik:v3.5.3", ProxyAddress: "172.31.255.3"}
-		if _, _, err := RenderCompose("proxy", proxyServiceID, []ComposeUnit{first, second}); !errors.Is(err, ErrComposeProxy) {
-			t.Errorf("%v, want ErrComposeProxy", err)
-		}
-	})
-}
-
-// Une unité sans les deux champs n'écrit ni réseau ni extra_hosts : les
+// Une unité sans le champ n'écrit ni réseau ni extra_hosts : les
 // octets d'aujourd'hui (R-D1-5). Vert dès aujourd'hui : une garde.
 func TestRenderCompose_WithoutProxyFieldsWritesNoNetwork(t *testing.T) {
 	compose, _, err := RenderCompose("nextcloud", "svc_1", composeUnits())
@@ -274,15 +197,16 @@ func unitNode(root *yaml.Node, name string) *yaml.Node {
 	return valueOf(valueOf(root, "services"), name)
 }
 
-// Piège du ticket : extra_hosts sur une autre unité que celle qui fournit le
-// proxy. Le fichier est signé par le serveur ; l'agent le refuse quand même.
-func TestR_ADR_9_ExtraHostsIsRefusedOnAUnitThatDoesNotProvideTheProxy(t *testing.T) {
+// Piège du ticket : extra_hosts, une adresse fixe ou la place du proxy sur
+// n'importe quelle unité. Le fichier est signé par le serveur ; l'agent le
+// refuse quand même (ARB-63).
+func TestR_ADR_9_ExtraHostsIsRefusedOnEveryUnit(t *testing.T) {
 	compose, dataDirs := renderProxyCase(t, "blog", exposedServiceID, exposedUnits(t))
 	if control := editCompose(t, compose, nil); control != compose {
 		t.Fatalf("re-encoding changes the file: the variants would test the encoder\n%s", control)
 	}
 	for _, unit := range []string{"app", "db"} {
-		for _, host := range []string{wantExtraHost, "serve:172.17.0.1"} {
+		for _, host := range []string{wantExtraHost, "serve:192.0.2.1"} {
 			t.Run(unit+" "+host, func(t *testing.T) {
 				hostile := editCompose(t, compose, func(root *yaml.Node) {
 					addKey(t, unitNode(root, unit), "extra_hosts", []string{host})
@@ -293,15 +217,20 @@ func TestR_ADR_9_ExtraHostsIsRefusedOnAUnitThatDoesNotProvideTheProxy(t *testing
 			})
 		}
 	}
-	// L'unité du proxy n'a que la ligne fixe : une autre cible est refusée.
-	proxy, proxyDirs := renderProxyCase(t, "proxy", proxyServiceID, proxyUnits(t))
-	hostile := strings.Replace(proxy, wantExtraHost, "host.docker.internal:10.0.0.1", 1)
-	if hostile == proxy {
-		t.Fatal("the proxy file has no extra_hosts line to replace")
-	}
-	if err := CheckCompose(hostile, "proxy", proxyServiceID, proxyDirs); !errors.Is(err, ErrComposeNotOurs) {
-		t.Errorf("proxy unit with another extra host: %v", err)
-	}
+	t.Run("app alone on the shared network at the reserved address", func(t *testing.T) {
+		hostile := editCompose(t, compose, func(root *yaml.Node) {
+			app := unitNode(root, "app")
+			var seat yaml.Node
+			if err := seat.Encode(map[string]map[string]string{brand.ProxyNetwork: {"ipv4_address": proxyAddress}}); err != nil {
+				t.Fatal(err)
+			}
+			*valueOf(app, "networks") = seat
+			addKey(t, app, "extra_hosts", []string{wantExtraHost})
+		})
+		if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+			t.Errorf("%v, want ErrComposeNotOurs", err)
+		}
+	})
 }
 
 // R-ADR-9, côté agent : un fichier signé qui place une unité ailleurs que sur
@@ -377,10 +306,6 @@ func TestR_ADR_9_DockerComposeConfigAcceptsTheFile(t *testing.T) {
 	cases := map[string]func() string{
 		"joined": func() string {
 			compose, _ := renderProxyCase(t, "blog", exposedServiceID, exposedUnits(t))
-			return compose
-		},
-		"proxy": func() string {
-			compose, _ := renderProxyCase(t, "proxy", proxyServiceID, proxyUnits(t))
 			return compose
 		},
 	}

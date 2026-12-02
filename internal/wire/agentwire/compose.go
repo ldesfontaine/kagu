@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -47,9 +46,6 @@ type ComposeUnit struct {
 	// JoinProxy : l'unité rejoint le réseau que son service, et lui seul,
 	// partage avec le proxy (R-ADR-9).
 	JoinProxy bool
-	// ProxyAddress : l'adresse fixe de l'unité du proxy sur le réseau
-	// partagé ; non vide, l'unité est celle du proxy, seule sur ce réseau.
-	ProxyAddress string
 }
 
 // ComposeHealth est un contrôle de santé de forme CMD : Test est la liste
@@ -85,10 +81,6 @@ var (
 	ErrComposeExpose    = errors.New("expose is not a port, with an optional /tcp or /udp")
 	ErrComposeDependsOn = errors.New("depends_on does not name another unit of the service")
 	ErrComposeHealth    = errors.New("health check is not a CMD test within its bounds")
-	// ErrComposeProxy : une adresse du proxy qui n'est pas une IPv4, une
-	// unité du proxy qui rejoint aussi le réseau d'un service, ou deux unités
-	// du proxy dans un fichier.
-	ErrComposeProxy = errors.New("proxy network is not the service's own, or the proxy unit is not alone")
 )
 
 var (
@@ -124,9 +116,6 @@ const (
 	// Les conditions de depends_on : la cible a un contrôle de santé, ou non.
 	conditionHealthy = "service_healthy"
 	conditionStarted = "service_started"
-	// L'unité du proxy joint serve sur l'hôte par ce nom (D5) ; aucune autre
-	// unité ne porte extra_hosts.
-	proxyExtraHost = "host.docker.internal:host-gateway"
 	// Le réseau du projet, que toute unité garde à côté de celui du proxy.
 	defaultNetwork = "default"
 )
@@ -257,27 +246,16 @@ type composeService struct {
 	DependsOn   map[string]dependency `yaml:"depends_on,omitempty"`
 	Healthcheck *healthcheck          `yaml:"healthcheck,omitempty"`
 	Networks    *unitNetworks         `yaml:"networks,omitempty"`
-	ExtraHosts  []string              `yaml:"extra_hosts,omitempty"`
 	Labels      map[string]string     `yaml:"labels"`
 }
 
-// unitNetworks : le réseau du proxy qu'une unité rejoint. Sans adresse, la
-// liste [default, ce réseau] ; avec, la carte de ce seul réseau et de
-// l'adresse fixe de l'unité du proxy, qui n'a pas default : sa seule
-// passerelle est celle du réseau partagé (D5).
+// unitNetworks : le réseau du proxy qu'une unité rejoint, écrit comme la
+// liste [default, ce réseau].
 type unitNetworks struct {
 	proxyNetwork string
-	address      string
-}
-
-type fixedAddress struct {
-	IPv4Address string `yaml:"ipv4_address"`
 }
 
 func (n unitNetworks) MarshalYAML() (any, error) {
-	if n.address != "" {
-		return map[string]fixedAddress{n.proxyNetwork: {IPv4Address: n.address}}, nil
-	}
 	return []string{defaultNetwork, n.proxyNetwork}, nil
 }
 
@@ -348,18 +326,11 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	}
 	// healthy : chaque unité du service, et si elle a un contrôle de santé.
 	healthy := make(map[string]bool, len(units))
-	proxyUnits := 0
 	for _, unit := range units {
 		if _, seen := healthy[unit.Name]; seen {
 			return nil, nil, ErrComposeUnitName
 		}
 		healthy[unit.Name] = unit.Health != nil
-		if unit.ProxyAddress != "" {
-			proxyUnits++
-		}
-	}
-	if proxyUnits > 1 {
-		return nil, nil, ErrComposeProxy
 	}
 	file := composeFile{Name: project}
 	for _, unit := range units {
@@ -426,35 +397,16 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 	if err := entry.addNewFields(unit, healthy); err != nil {
 		return composeService{}, err
 	}
-	if err := entry.addProxyNetwork(serviceID, unit); err != nil {
-		return composeService{}, err
-	}
+	entry.addProxyNetwork(serviceID, unit)
 	return entry, nil
 }
 
-// addProxyNetwork place l'unité sur un réseau du proxy : celui de son service
-// (R-ADR-9), ou, pour l'unité du proxy, le réseau partagé à son adresse fixe
-// avec la seule ligne extra_hosts admise.
-func (entry *composeService) addProxyNetwork(serviceID string, unit ComposeUnit) error {
-	if unit.ProxyAddress == "" {
-		if unit.JoinProxy {
-			entry.Networks = &unitNetworks{proxyNetwork: ProxyNetworkOf(serviceID)}
-		}
-		return nil
+// addProxyNetwork place l'unité sur le réseau de son service (R-ADR-9). La
+// forme de l'unité du proxy vient avec T07-01.
+func (entry *composeService) addProxyNetwork(serviceID string, unit ComposeUnit) {
+	if unit.JoinProxy {
+		entry.Networks = &unitNetworks{proxyNetwork: ProxyNetworkOf(serviceID)}
 	}
-	if unit.JoinProxy || !isProxyAddress(unit.ProxyAddress) {
-		return ErrComposeProxy
-	}
-	entry.Networks = &unitNetworks{proxyNetwork: brand.ProxyNetwork, address: unit.ProxyAddress}
-	entry.ExtraHosts = []string{proxyExtraHost}
-	return nil
-}
-
-// isProxyAddress : une IPv4 nue, écrite sous sa forme canonique, jamais
-// 0.0.0.0.
-func isProxyAddress(text string) bool {
-	address, err := netip.ParseAddr(text)
-	return err == nil && address.Is4() && !address.IsUnspecified() && address.String() == text
 }
 
 // declareExternal déclare au niveau du fichier un réseau qu'une unité
@@ -617,9 +569,9 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 }
 
 // readProxyNetwork relit les réseaux d'une unité : une liste de deux noms qui
-// commence par default la fait rejoindre le réseau de son service, une carte
-// d'un seul réseau donne l'adresse fixe du proxy. Les noms ne sont pas relus :
-// le rendu les écrit depuis le service de l'ordre, la comparaison juge.
+// commence par default la fait rejoindre le réseau de son service. Les noms
+// ne sont pas relus : le rendu les écrit depuis le service de l'ordre, la
+// comparaison juge. Une carte est refusée.
 func (unit *ComposeUnit) readProxyNetwork(networks yaml.Node) bool {
 	switch networks.Kind {
 	case 0:
@@ -631,15 +583,6 @@ func (unit *ComposeUnit) readProxyNetwork(networks yaml.Node) bool {
 		}
 		unit.JoinProxy = true
 		return true
-	case yaml.MappingNode:
-		var proxy map[string]fixedAddress
-		if networks.Decode(&proxy) != nil || len(proxy) != 1 {
-			return false
-		}
-		for _, address := range proxy {
-			unit.ProxyAddress = address.IPv4Address
-		}
-		return unit.ProxyAddress != ""
 	}
 	return false
 }
