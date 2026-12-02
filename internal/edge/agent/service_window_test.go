@@ -5,12 +5,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -182,6 +184,22 @@ func (w *windowBench) expectFinal(t *testing.T, runID string, state agentwire.Ac
 		t.Fatalf("%s: %+v, want %s %q", runID, results, state, reason)
 	}
 	return final
+}
+
+// expectReasonNamesTheWindow : le texte affiché pour la raison d'un refus dit,
+// dans chaque langue, qu'une montée de version est en cours de jugement.
+func expectReasonNamesTheWindow(t *testing.T, reason string) {
+	t.Helper()
+	catalogs, err := lang.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants := map[lang.Code]string{lang.French: "en cours de jugement", lang.English: "being judged"}
+	for _, code := range lang.Codes() {
+		if text := catalogs.For(code).Get("action.reason_" + reason); !strings.Contains(text, wants[code]) {
+			t.Errorf("%s: action.reason_%s = %q, want %q in it", code, reason, text, wants[code])
+		}
+	}
 }
 
 // R-D1-6 : le jugement de santé ne bloque pas les ordres des autres services de
@@ -371,10 +389,11 @@ func TestR_VIE_5_AnOrderOnAJudgedServiceIsRefusedOthersRun(t *testing.T) {
 
 	t.Run("agent.update is refused busy", func(t *testing.T) {
 		runID := w.send(t, agentwire.KindAgentUpdate, agentUpdate)
-		w.expectFinal(t, runID, agentwire.ActionRefused, agentwire.ReasonBusy)
+		refusal := w.expectFinal(t, runID, agentwire.ActionRefused, agentwire.ReasonBusy)
 		if update.restarted != 0 {
 			t.Fatal("the agent restarted during a health window")
 		}
+		expectReasonNamesTheWindow(t, refusal.Reason)
 	})
 
 	t.Run("an order on another service runs", func(t *testing.T) {
