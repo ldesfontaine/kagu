@@ -68,3 +68,8 @@ test("an address added to a service says the host and the path, the path default
   expect(requestPhrase(t, adding)).toBe("verb_request.service_address_add:x.autre-domaine.example.org:/:wiki");
   expect(requestPhrase(t, { ...adding, body: { host: "x.autre-domaine.example.org" } })).toBe("verb_request.service_address_add:x.autre-domaine.example.org:/:wiki");
 });
+
+test("an unknown verb is said with each field of its body, labelled", () => {
+  const restoring: VerbRequest = { ...request, verb: "restic.backup.restore", body: { snapshot: "abc", path: "/data" } };
+  expect(requestPhrase(t, restoring)).toBe("restic.backup.restore : nas (verb_field.snapshot : abc, verb_field.path : /data)");
+});
