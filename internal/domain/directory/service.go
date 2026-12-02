@@ -522,6 +522,7 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		Expose:        slices.Clone(definition.Expose),
 		DependsOn:     slices.Clone(definition.DependsOn),
 		Health:        definition.Health.Clone(),
+		JoinProxy:     definition.JoinProxy,
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
 }

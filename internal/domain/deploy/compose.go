@@ -14,12 +14,13 @@ import (
 // figé (R-VIE-7). Le fichier ne dit que ce que l'annuaire sait (l'image
 // épinglée, la commande, les ports, les dossiers de données, les variables,
 // les ports internes, les unités attendues, le contrôle de santé, la limite
-// de mémoire, le rattachement) : ni réseau, ni
-// privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
+// de mémoire, le rattachement, le réseau du service avec le proxy) : ni
+// autre réseau, ni privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
 // l'agent refait pour vérifier le fichier avant de l'écrire ; chaque valeur
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
 // fichier, octet pour octet. address est l'hôte de la première adresse du
-// service, vide s'il n'en a pas : c'est la valeur de ${address}.
+// service, vide s'il n'en a pas : c'est la valeur de ${address}. L'adresse
+// fixe du proxy n'est pas encore posée (D5).
 func Render(service directory.Service, address string) (compose []byte, dataDirs []string, err error) {
 	if err := check(service); err != nil {
 		return nil, nil, err
@@ -34,6 +35,7 @@ func Render(service directory.Service, address string) (compose []byte, dataDirs
 			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataMounts: composeMountsOf(unit.DataMounts),
 			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
 			Env: env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health,
+			JoinProxy: unit.JoinProxy,
 		})
 	}
 	compose, dataDirs, err = agentwire.RenderCompose(service.ComposeProject, service.ID, units)
