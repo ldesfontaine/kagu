@@ -32,6 +32,18 @@ vi.mock("../../hooks/useAction", async () => {
   return { useAction: () => ({ run: () => {}, busy: false, error: new Refusal(422, refusal.code) }) };
 });
 
+// La question ouverte suit le refus (sendAsking, testé à part) : la doublure
+// l'ouvre quand l'écriture vient d'être refusée faute d'accord.
+vi.mock("../../hooks/useLocalRegistryQuestions", () => ({
+  useLocalRegistryQuestions: () => ({
+    current: refusal.code === "directory.registry_local" ? { key: 1, name: "", body: {} } : null,
+    clear: () => {},
+    send: () => Promise.resolve(),
+    confirm: () => {},
+    cancel: () => {},
+  }),
+}));
+
 // Le récapitulatif ne s'atteint pas au rendu statique : la doublure rend
 // l'erreur de l'écriture finale et ce qui la suit.
 vi.mock("../../components/Wizard", () => ({

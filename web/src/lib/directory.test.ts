@@ -19,6 +19,7 @@ import {
   toggled,
   unitKeyOf,
   unitSummary,
+  withLocalRegistry,
 } from "./directory";
 
 function nextcloud(): DeclaredService {
@@ -87,7 +88,7 @@ describe("projectNames", () => {
 describe("serviceRequestOf", () => {
   it("renvoie au serveur ce qu'il a donné, identifiants d'unités compris", () => {
     const service = nextcloud();
-    const request = serviceRequestOf(serviceFormOf(service), false);
+    const request = serviceRequestOf(serviceFormOf(service));
     expect(request).toEqual({
       machine_id: "m1",
       name: "nextcloud",
@@ -111,16 +112,16 @@ describe("serviceRequestOf", () => {
     form.units[0] = { ...form.units[0]!, containerName: "nextcloud-app", systemdUnit: "nextcloud.service", digest: `sha256:${"a".repeat(64)}` };
     form.provides = ["proxy"];
 
-    const compose = serviceRequestOf(form, false);
+    const compose = serviceRequestOf(form);
     expect(compose.units[0]).toMatchObject({ container_name: "", systemd_unit: "", image: "nextcloud", data_path: "/var/www/html" });
     // Une application ne fournit rien, même si la case était cochée avant.
     expect(compose.provides).toEqual([]);
 
-    const container = serviceRequestOf({ ...form, origin: "container" }, false);
+    const container = serviceRequestOf({ ...form, origin: "container" });
     expect(container.compose_project).toBe("");
     expect(container.units[0]).toMatchObject({ container_name: "nextcloud-app", systemd_unit: "", image: "nextcloud", digest: `sha256:${"a".repeat(64)}` });
 
-    const binary = serviceRequestOf({ ...form, origin: "binary", nature: "infra" }, false);
+    const binary = serviceRequestOf({ ...form, origin: "binary", nature: "infra" });
     expect(binary.units[0]).toMatchObject({ container_name: "", systemd_unit: "nextcloud.service", image: "", digest: "", data_path: "" });
     expect(binary.provides).toEqual(["proxy"]);
   });
@@ -129,10 +130,10 @@ describe("serviceRequestOf", () => {
   // local ; avec, il le dit, et le reste du corps ne change pas.
   it("ne porte local_registry qu'avec l'accord de la personne", () => {
     const form = serviceFormOf(nextcloud());
-    const withoutConsent = serviceRequestOf(form, false);
+    const withoutConsent = serviceRequestOf(form);
     expect("local_registry" in withoutConsent).toBe(false);
 
-    const withConsent = serviceRequestOf(form, true);
+    const withConsent = withLocalRegistry(withoutConsent);
     expect(withConsent.local_registry).toBe(true);
     expect({ ...withConsent, local_registry: undefined }).toEqual(withoutConsent);
   });
@@ -202,7 +203,7 @@ describe("serviceFormOfDefinition", () => {
   });
 
   it("renvoie au serveur la même définition que celle reçue", () => {
-    const request = serviceRequestOf(serviceFormOfDefinition(definition), false);
+    const request = serviceRequestOf(serviceFormOfDefinition(definition));
     expect(request.units.map((unit) => ({ id: unit.id, name: unit.name, ports: unit.ports, update_policy: unit.update_policy }))).toEqual([
       { id: "unit_1", name: "app", ports: ["8080:80"], update_policy: "hold" },
       // Sans politique dite, une unité ajoutée se suit.
@@ -255,12 +256,12 @@ describe("la politique de mise à jour d'une unité", () => {
     const form = serviceFormOf(nextcloud());
     expect(form.units.map((unit) => unit.updatePolicy)).toEqual(["hold", "watch"]);
     form.units[1] = { ...form.units[1]!, updatePolicy: "ignore" };
-    expect(serviceRequestOf(form, false).units.map((unit) => unit.update_policy)).toEqual(["hold", "ignore"]);
+    expect(serviceRequestOf(form).units.map((unit) => unit.update_policy)).toEqual(["hold", "ignore"]);
   });
 
   it("force watch pour un binaire, même si le formulaire gardait une autre valeur", () => {
     const form = serviceFormOf(nextcloud());
-    const request = serviceRequestOf({ ...form, origin: "binary", nature: "infra" }, false);
+    const request = serviceRequestOf({ ...form, origin: "binary", nature: "infra" });
     expect(request.units.map((unit) => unit.update_policy)).toEqual(["watch", "watch"]);
   });
 });
@@ -314,6 +315,6 @@ describe("acceptanceOf", () => {
 
   it("envoie ce que l'assistant enverrait sans y toucher", () => {
     const proposed = proposal();
-    expect(acceptanceOf(proposed)).toEqual(serviceRequestOf(serviceFormOfDefinition(proposed.definition), false));
+    expect(acceptanceOf(proposed)).toEqual(serviceRequestOf(serviceFormOfDefinition(proposed.definition)));
   });
 });

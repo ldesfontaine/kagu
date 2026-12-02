@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type Origin, type Project, type ProposalSource } from "../../api/directory";
+import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type DeclaredService, type Origin, type Project, type ProposalSource } from "../../api/directory";
 import { useMachines, type Machine } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
@@ -14,9 +14,9 @@ import { EnumSelect, Select } from "../../components/Select";
 import { Wizard, type WizardStep } from "../../components/Wizard";
 import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
+import { useLocalRegistryQuestions } from "../../hooks/useLocalRegistryQuestions";
 import { useT, type Translate } from "../../i18n/context";
 import {
-  asksLocalRegistry,
   capabilities,
   categories,
   emptyServiceForm,
@@ -114,28 +114,20 @@ export function ServiceWizard() {
   const ready = !isChoosing && (form.isFilled || (!isEditing && !awaitingProposal));
   const base = start ?? { ...empty, machineID: first?.id ?? "" };
 
-  // La question du registre local suit le refus du serveur ; « Annuler » la
-  // referme. « Confirmer » renvoie les valeurs du dernier envoi, avec l'accord.
-  const lastSent = useRef<ServiceFormValues | null>(null);
-  const [questionClosed, setQuestionClosed] = useState(false);
-  const asking = !questionClosed && asksLocalRegistry(action.error);
-  const send = (sent: ServiceFormValues, localRegistry: boolean) => {
-    lastSent.current = sent;
-    const body = serviceRequestOf(sent, localRegistry);
-    action.run(() => saveDeclaredService(id, body), {
+  const write = (perform: () => Promise<DeclaredService>, settled?: () => void) => {
+    action.run(perform, {
       topic: "directory",
       onDone: (saved) => void navigate(`/services/annuaire/${saved.id}`, { replace: true }),
+      ...(settled !== undefined && { onSettled: settled }),
     });
   };
+  // Un refus faute d'accord sur le registre local ouvre la question ;
+  // « Confirmer » renvoie le corps déjà envoyé, avec l'accord.
+  const question = useLocalRegistryQuestions((body, settled) => write(() => saveDeclaredService(id, body), settled));
   const save = () => {
-    setQuestionClosed(false);
-    send(values, false);
-  };
-  const confirmLocalRegistry = () => {
-    setQuestionClosed(true);
-    if (lastSent.current !== null) {
-      send(lastSent.current, true);
-    }
+    question.clear();
+    const body = serviceRequestOf(values);
+    write(() => question.send("", body, (sent) => saveDeclaredService(id, sent)));
   };
   const submitLabel = isEditing ? t("directory.save") : t("directory.create");
 
@@ -164,8 +156,8 @@ export function ServiceWizard() {
           busy={action.busy}
           error={action.error}
           errorAside={
-            asking && (
-              <ConfirmInline asking question={t("directory.registry_local_question")} onConfirm={confirmLocalRegistry} onCancel={() => setQuestionClosed(true)} disabled={action.busy}>
+            question.current !== null && (
+              <ConfirmInline key={question.current.key} asking question={t("directory.registry_local_question")} onConfirm={question.confirm} onCancel={question.cancel} disabled={action.busy}>
                 {submitLabel}
               </ConfirmInline>
             )

@@ -111,6 +111,28 @@ test("accepter une proposition déclare ce seul service Compose, à côté de se
   expect(findings.unknown()).toEqual([]);
 });
 
+// R-D1-16 : « Accepter » une proposition dont l'image vient d'un registre sur
+// la machine ou son réseau pose la question de l'assistant ; « Confirmer »
+// renvoie le même corps avec l'accord, le service est déclaré. Les données
+// fictives portent le projet Compose « essai » : app, image
+// 127.0.0.1:5000/essai/app:1.0, version épinglée par l'étiquette.
+test("accepter une proposition d'un registre local : la question, Confirmer, le service est déclaré", async ({ page, findings }) => {
+  await page.goto("/services");
+  const proposals = page.locator("main table:not(:has(tr.svc-project))").first();
+  const row = proposals.locator("tr", { hasText: "Projet Compose essai" });
+  await row.getByRole("button", { name: label("gap.accept"), exact: true }).click();
+
+  const question = page.getByRole("group", { name: label("directory.registry_local_question") });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: label("confirm.yes"), exact: true }).click();
+
+  await expect(question).toHaveCount(0);
+  const table = page.locator("main table:has(tr.svc-project)");
+  await expect(table.locator("tr.svc-project", { hasText: "essai" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(findings.unknown()).toEqual([]);
+});
+
 test("saisir à la main : l'étape Projet crée un projet sans quitter l'assistant", async ({ page, findings }) => {
   await page.goto("/services/annuaire/nouveau");
   const dialog = page.locator("dialog[open]");
