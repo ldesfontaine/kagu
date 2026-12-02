@@ -3507,6 +3507,7 @@ path = "Path"
 keep_history = "History kept"
 snapshot = "Snapshot"
 stamp = "Timestamp"
+base_domain = "Base domain"
 
 # The Backups page: the encrypted database, sent every night to another machine.
 [explorer]
