@@ -54,8 +54,8 @@ type unitJSON struct {
 	ContainerName string   `json:"container_name"`
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
-	// Le dossier du conteneur que le déploiement monte sur la machine ;
-	// vide : aucun.
+	// Le chemin du premier dossier de données, celui que le déploiement
+	// monte en ./data/<unité> ; vide : aucun.
 	DataPath string `json:"data_path"`
 	// Ce que l'opérateur veut des mises à jour de l'image : watch, hold,
 	// ignore.
@@ -289,7 +289,7 @@ func unitToJSON(unit directory.Unit) unitJSON {
 		ContainerName: unit.ContainerName,
 		SystemdUnit:   unit.SystemdUnit,
 		Ports:         orEmpty(unit.Ports),
-		DataPath:      unit.DataPath,
+		DataPath:      directory.FirstDataPath(unit.DataMounts),
 		UpdatePolicy:  string(unit.UpdatePolicy),
 	}
 }
@@ -370,7 +370,7 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			ContainerName: unit.ContainerName,
 			SystemdUnit:   unit.SystemdUnit,
 			Ports:         unit.Ports,
-			DataPath:      unit.DataPath,
+			DataMounts:    directory.DataMountsOfPath(unit.DataPath),
 			UpdatePolicy:  container.UpdatePolicy(unit.UpdatePolicy),
 		})
 	}

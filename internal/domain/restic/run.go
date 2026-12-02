@@ -98,6 +98,9 @@ func (s *Service) start(ctx context.Context, current Backup) (action.Run, error)
 	if err := judgeSourceRights(source, current.Scope, action.OrderEnd(s.now())); err != nil {
 		return action.Run{}, err
 	}
+	if err := s.judgeDestinationReady(ctx, current); err != nil {
+		return action.Run{}, err
+	}
 	content, err := s.contentToSend(ctx, current, source)
 	if err != nil {
 		return action.Run{}, err
@@ -120,10 +123,27 @@ func (s *Service) start(ctx context.Context, current Backup) (action.Run, error)
 	s.logger.Info("restic backup sent", "backup_id", current.ID, "run_id", run.ID, "source", current.SourceMachineID)
 	s.auditor.Record(ctx, audit.Event{
 		Action: audit.ResticBackupRun, ObjectID: current.ID, ObjectName: current.Name,
-		Details: audit.Details{"run_id": run.ID, "source_machine_id": current.SourceMachineID, "target_machine_id": current.TargetMachineID},
+		Details: backupRunDetails(current, run),
 	})
 	s.changed()
 	return run, nil
+}
+
+// judgeDestinationReady : une sauvegarde vers une destination externe ne part
+// que si la source a reçu ses identifiants (« Tester »). Sans eux, l'agent la
+// refuserait ; on le dit avant l'envoi. Rien à juger pour une cible.
+func (s *Service) judgeDestinationReady(ctx context.Context, current Backup) error {
+	if current.DestinationID == "" {
+		return nil
+	}
+	source, err := s.store.GetExternalSource(ctx, current.DestinationID, current.SourceMachineID)
+	if err != nil {
+		return fmt.Errorf("get external source: %w", err)
+	}
+	if source.ProvisionedAt.IsZero() {
+		return ErrDestinationNotTested
+	}
+	return nil
 }
 
 // contentToSend rend, pour un service, son contenu du moment, relu dans
@@ -143,14 +163,19 @@ func (s *Service) contentToSend(ctx context.Context, current Backup, source mach
 	return s.judgedContent(ctx, service, source)
 }
 
-// backupParams : la cible par son nom de dépôt, la portée et sa référence ;
+// backupParams : la cible par son nom de dépôt (ou « external:<id> » pour une
+// destination externe), la portée et sa référence ;
 // pour un service, son dossier, ses volumes et ses bases.
 func backupParams(current Backup, content ServiceContent) (json.RawMessage, error) {
-	targetUser, err := agentwire.ResticUserFor(current.TargetMachineID)
-	if err != nil {
-		return nil, ErrTargetUnknown
+	target := agentwire.ExternalRepoFor(current.DestinationID)
+	if current.DestinationID == "" {
+		targetUser, err := agentwire.ResticUserFor(current.TargetMachineID)
+		if err != nil {
+			return nil, ErrTargetUnknown
+		}
+		target = targetUser
 	}
-	params := agentwire.ResticBackupParams{Target: targetUser, Scope: current.Scope}
+	params := agentwire.ResticBackupParams{Target: target, Scope: current.Scope}
 	if current.Scope == agentwire.ResticScopeVM {
 		params.VMID, params.GuestType = current.VMID, current.GuestType
 	} else {
@@ -209,7 +234,8 @@ func (s *Service) RecordResults(ctx context.Context, machineID string, results [
 		if s.deliverBrowse(machineID, result) {
 			continue
 		}
-		if s.recordVerifyResult(ctx, machineID, result) {
+		if s.recordVerifyResult(ctx, machineID, result, s.linkVerifyOwner) ||
+			s.recordVerifyResult(ctx, machineID, result, s.externalVerifyOwner) || s.recordProvisionResult(ctx, machineID, result) {
 			continue
 		}
 		current, err := s.store.FindResticBackupByRun(ctx, machineID, result.RunID)
@@ -286,4 +312,16 @@ func agentReason(reason string) string {
 		return reason
 	}
 	return reasonUnknown
+}
+
+// backupRunDetails : ce que l'audit d'une sauvegarde lancée dit d'elle, la
+// cible ou la destination, jamais un secret.
+func backupRunDetails(current Backup, run action.Run) audit.Details {
+	details := audit.Details{"run_id": run.ID, "source_machine_id": current.SourceMachineID}
+	if current.DestinationID != "" {
+		details["destination_id"] = current.DestinationID
+		return details
+	}
+	details["target_machine_id"] = current.TargetMachineID
+	return details
 }

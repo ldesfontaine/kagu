@@ -197,7 +197,7 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 // l'agent les rejuge, avec le projet Compose ; le compose est du texte de la
 // taille d'un ordre, et exactement celui que le serveur rend de l'annuaire
 // (agentwire.CheckCompose) : un ordre signé ne fait pas monter autre chose
-// que data/<unité>.
+// que ses dossiers sous data/.
 func isDeployable(params agentwire.DockerParams) bool {
 	if !agentwire.IsComposeProject(params.Project) || !agentwire.IsServiceFolder(params.Folder) {
 		return false

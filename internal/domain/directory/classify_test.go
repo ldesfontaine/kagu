@@ -15,7 +15,7 @@ func declared() directory.ServiceDefinition {
 		MachineID: remoteID, Name: "blog", Title: "Blog", Nature: directory.NatureApplication,
 		Origin: directory.OriginCompose, ComposeProject: "blog", EnvironmentID: "env_1",
 		Units: []directory.UnitDefinition{{
-			ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataPath: "/var/lib/ghost",
+			ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368"}, DataMounts: directory.DataMountsOfPath("/var/lib/ghost"),
 		}},
 	}
 }
@@ -202,6 +202,10 @@ func changeField(t *testing.T, value reflect.Value, name string) {
 		value.SetString(value.String() + "x")
 	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.String:
 		value.Set(reflect.Append(value, reflect.ValueOf("x").Convert(value.Type().Elem())))
+	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Struct:
+		value.Set(reflect.Append(value, reflect.New(value.Type().Elem()).Elem()))
+	case value.Kind() == reflect.Int:
+		value.SetInt(value.Int() + 16)
 	case value.Kind() == reflect.Map && value.Type().Elem().Kind() == reflect.String:
 		value.Set(reflect.ValueOf(map[string]string{"X": "x"}).Convert(value.Type()))
 	case value.Kind() == reflect.Pointer && value.Type().Elem().Kind() == reflect.Struct:

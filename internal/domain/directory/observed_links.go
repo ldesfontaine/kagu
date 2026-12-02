@@ -7,6 +7,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Observer dit ce que les agents ont vu joindre les ports de leur hôte
@@ -96,12 +97,13 @@ func setIfFree(ports map[int]string, port int, key string) {
 	}
 }
 
-// declaredHostPort lit un port déclaré (« 8080:80/tcp », « 443 ») et rend celui
+// declaredHostPort lit un port déclaré (« 8080:80/tcp », « 443 »,
+// « 127.0.0.1:5432:5432 ») et rend celui
 // de l'hôte. Dans un conteneur, un port seul est celui du conteneur : il n'est
 // pas publié, l'hôte n'y voit rien. Pour un binaire, le port seul est celui
 // qu'il écoute sur l'hôte. Un port UDP n'est pas dans la table lue.
 func declaredHostPort(declared string, origin Origin) (int, bool) {
-	text, protocol, _ := strings.Cut(declared, "/")
+	text, protocol, _ := strings.Cut(strings.TrimPrefix(declared, shape.LoopbackPort), "/")
 	if protocol == "udp" {
 		return 0, false
 	}

@@ -40,6 +40,28 @@ func everyRightBut(missing string) string {
 	return strings.Join(granted, ",")
 }
 
+// readableParams rend des paramètres qui se lisent pour un genre au droit
+// calculé (R-A1-1) ; nil pour les autres, qui n'en demandent pas.
+func readableParams(t *testing.T, kind agentwire.Kind) json.RawMessage {
+	t.Helper()
+	var params any
+	switch kind {
+	case agentwire.KindResticRetain:
+		params = agentwire.ResticRetainParams{User: "vps", KeepDaily: 7}
+	case agentwire.KindResticVerify:
+		params = agentwire.ResticVerifyParams{User: "vps"}
+	case agentwire.KindRightRequest:
+		params = agentwire.RightRequestParams{Right: agentpolicy.CapabilityResticProduce}
+	default:
+		return nil
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
 // Le serveur pré-juge un ordre avec le droit que le registre déclare pour son
 // genre, et lui seul : un agent qui a tous les droits sauf celui-là ne reçoit
 // rien ; un agent qui n'a que celui-là reçoit l'ordre.
@@ -53,20 +75,26 @@ func TestR_A1_14_TheServerPrejudgesWithTheRegistry(t *testing.T) {
 			alone = append(alone, kind)
 			continue
 		}
+		// Un genre au droit calculé se juge sur ses paramètres lus.
+		params := readableParams(t, kind)
+		right, err := agentwire.RightOfParams(kind, params)
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
 		// observe est toujours tenu (agentpolicy.NormalizeCapabilities) : il ne
 		// peut pas manquer.
-		if spec.Right != agentpolicy.CapabilityObserve {
-			missing := newBenchReporting(t, everyRightBut(spec.Right))
-			if _, err := missing.service.Send(operator(), machineID, kind, nil); !errors.Is(err, action.ErrRightMissing) {
-				t.Errorf("%s without %s: %v", kind, spec.Right, err)
+		if right != agentpolicy.CapabilityObserve {
+			missing := newBenchReporting(t, everyRightBut(right))
+			if _, err := missing.service.Send(operator(), machineID, kind, params); !errors.Is(err, action.ErrRightMissing) {
+				t.Errorf("%s without %s: %v", kind, right, err)
 			}
 			if len(missing.pusher.sent) != 0 {
-				t.Errorf("%s without %s: %d orders left", kind, spec.Right, len(missing.pusher.sent))
+				t.Errorf("%s without %s: %d orders left", kind, right, len(missing.pusher.sent))
 			}
 		}
-		holding := newBenchReporting(t, grantedRight(spec.Right))
-		if _, err := holding.service.Send(operator(), machineID, kind, nil); err != nil {
-			t.Errorf("%s with only %s: %v", kind, spec.Right, err)
+		holding := newBenchReporting(t, grantedRight(right))
+		if _, err := holding.service.Send(operator(), machineID, kind, params); err != nil {
+			t.Errorf("%s with only %s: %v", kind, right, err)
 		}
 	}
 	if !slices.Equal(alone, []agentwire.Kind{agentwire.KindRightRequest}) {
@@ -154,5 +182,27 @@ func TestARB1_ARightRequestLeavesWithoutTheRight(t *testing.T) {
 	}
 	if len(b.pusher.sent) != 1 {
 		t.Fatalf("%d orders left, want only the request", len(b.pusher.sent))
+	}
+}
+
+// R-A1-1 : un genre au droit calculé dont les paramètres ne se lisent pas n'a
+// aucun droit à juger : l'ordre ne part pas, avec une erreur nommée, avant tout
+// jugement du droit et de l'agent. Jamais un droit vide que le jugement
+// prendrait pour rien à exiger.
+func TestR_A1_1_MalformedParametersOfAComputedRightKindAreRefusedBeforeAnyJudgement(t *testing.T) {
+	for _, kind := range []agentwire.Kind{agentwire.KindResticRetain, agentwire.KindResticVerify} {
+		for name, params := range map[string]json.RawMessage{
+			"absents": nil, "pas du JSON": json.RawMessage(`pas du json`), "un champ inconnu": json.RawMessage(`{"user":"vps","extra":1}`),
+			"aucun dépôt": json.RawMessage(`{"user":"","repo":""}`),
+		} {
+			// Un agent qui n'a aucun droit : le refus du droit viendrait après.
+			bare := newBenchReporting(t, "")
+			if _, err := bare.service.Send(operator(), machineID, kind, params); !errors.Is(err, action.ErrOrderMalformed) {
+				t.Errorf("%s, %s : %v, il faut ErrOrderMalformed", kind, name, err)
+			}
+			if len(bare.pusher.sent) != 0 {
+				t.Errorf("%s, %s : un ordre est parti", kind, name)
+			}
+		}
 	}
 }

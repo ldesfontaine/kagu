@@ -121,7 +121,7 @@ func (db *DB) RecordResticTargetReport(ctx context.Context, machineID string, re
 }
 
 const resticBackupColumns = `b.id, b.name, b.source_machine_id, sm.name, b.scope, b.vmid, b.guest_type,
-	COALESCE(b.service_id, ''), COALESCE(ds.name, ''), COALESCE(b.target_machine_id, ''), COALESCE(tm.name, ''), COALESCE(b.destination_id, ''),
+	COALESCE(b.service_id, ''), COALESCE(ds.name, ''), COALESCE(b.target_machine_id, ''), COALESCE(tm.name, ''), COALESCE(b.destination_id, ''), COALESCE(xd.name, ''),
 	b.repo_user, b.schedule, b.keep_last, b.keep_daily, b.keep_weekly, b.keep_monthly,
 	b.keep_yearly, b.created_at, b.last_attempt_at, b.last_run_id, b.last_state, b.last_reason, b.last_path,
 	b.last_path_reason, b.last_target_host, b.last_target_port, b.last_snapshot, b.last_bytes_added, b.last_duration,
@@ -131,6 +131,7 @@ const resticBackupFrom = `
 	FROM restic_backups b
 	JOIN machines sm ON sm.id = b.source_machine_id
 	LEFT JOIN machines tm ON tm.id = b.target_machine_id
+	LEFT JOIN external_destinations xd ON xd.id = b.destination_id
 	LEFT JOIN declared_services ds ON ds.id = b.service_id`
 
 func scanResticBackup(row scanner) (restic.Backup, error) {
@@ -141,7 +142,7 @@ func scanResticBackup(row scanner) (restic.Backup, error) {
 	retention := &found.Retention
 	report := &found.Last.Report
 	err := row.Scan(&found.ID, &found.Name, &found.SourceMachineID, &found.SourceMachineName, &found.Scope, &found.VMID,
-		&found.GuestType, &found.ServiceID, &found.ServiceName, &found.TargetMachineID, &found.TargetMachineName, &found.DestinationID,
+		&found.GuestType, &found.ServiceID, &found.ServiceName, &found.TargetMachineID, &found.TargetMachineName, &found.DestinationID, &found.DestinationName,
 		&found.RepoUser, &found.Schedule, &retention.Last, &retention.Daily, &retention.Weekly,
 		&retention.Monthly, &retention.Yearly, &createdAt, &lastAttempt, &found.LastRunID, &found.Last.State, &found.Last.Reason,
 		&report.Path, &report.Reason, &report.TargetHost, &report.TargetPort, &report.SnapshotID, &report.BytesAdded,
@@ -216,10 +217,11 @@ func (db *DB) InsertResticBackup(ctx context.Context, created restic.Backup) err
 	retention := created.Retention
 	_, err := db.sql.ExecContext(ctx, `
 		INSERT INTO restic_backups (id, name, source_machine_id, scope, vmid, guest_type, service_id, target_machine_id,
-			repo_user, schedule, keep_last, keep_daily, keep_weekly, keep_monthly, keep_yearly, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			destination_id, repo_user, schedule, keep_last, keep_daily, keep_weekly, keep_monthly, keep_yearly, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		created.ID, created.Name, created.SourceMachineID, created.Scope, created.VMID, created.GuestType,
-		nullableString(created.ServiceID), created.TargetMachineID, created.RepoUser, created.Schedule,
+		nullableString(created.ServiceID), nullableString(created.TargetMachineID), nullableString(created.DestinationID),
+		created.RepoUser, created.Schedule,
 		retention.Last, retention.Daily, retention.Weekly, retention.Monthly, retention.Yearly, created.CreatedAt.Unix())
 	if isUniqueViolation(err) {
 		return restic.ErrBackupExists
@@ -404,12 +406,15 @@ func (db *DB) ResticGuest(ctx context.Context, hostID string, vmid int) (proxmox
 // (R-D1-7) ; celui d'un autre service Compose, son projet sous la racine
 // (Project vide sans Compose).
 const resticServiceColumns = `s.id, s.name, s.machine_id, m.name,
-	CASE WHEN s.folder != '' THEN s.folder WHEN s.origin = ? THEN s.compose_project ELSE '' END
-	FROM declared_services s JOIN machines m ON m.id = s.machine_id`
+	CASE WHEN s.folder != '' THEN s.folder WHEN s.origin = ? THEN s.compose_project ELSE '' END,
+	s.mode = 'managed', COALESCE(s.environment_id, ''), COALESCE(e.backup, 1)
+	FROM declared_services s JOIN machines m ON m.id = s.machine_id
+	LEFT JOIN environments e ON e.id = s.environment_id`
 
 func scanResticService(row scanner) (restic.ServiceRef, error) {
 	var service restic.ServiceRef
-	err := row.Scan(&service.ID, &service.Name, &service.MachineID, &service.MachineName, &service.Project)
+	err := row.Scan(&service.ID, &service.Name, &service.MachineID, &service.MachineName, &service.Project,
+		&service.Managed, &service.EnvironmentID, &service.EnvironmentBackup)
 	return service, err
 }
 

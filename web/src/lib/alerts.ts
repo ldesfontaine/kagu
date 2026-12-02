@@ -116,6 +116,8 @@ export function describeAlert(t: Translate, alert: Alert, now: number, threshold
       return lines(t, alert.kind, [details.percent ?? 0], [machine, details.window_minutes ?? defaultWindowMinutes, details.threshold ?? thresholds.memory.attention]);
     case "backup_stale":
       return backupStaleText(t, alert, now);
+    case "backup_failed":
+      return lines(t, alert.kind, [], [object, machine]);
     case "restore_test_stale":
       return restoreTestStaleText(t, alert, now);
     case "source_unprotected":
@@ -171,15 +173,23 @@ function backupStaleText(t: Translate, alert: Alert, now: number): AlertText {
 }
 
 // La cible sans le droit a un autre geste : la ligne grant, en root sur elle.
+// Vers une destination externe, c'est la source qui vérifie : son droit à elle.
 function restoreTestStaleText(t: Translate, alert: Alert, now: number): AlertText {
   const age = ageSince(t, alert, now);
   const machine = alert.machine_name !== "" ? alert.machine_name : t("alert.no_machine");
   const reason = alert.details.reason ?? "";
-  const blocked = reason === "verify_right_missing" || reason === "verify_right_unavailable";
+  const targetBlocked = reason === "verify_right_missing" || reason === "verify_right_unavailable";
+  const sourceBlocked = reason === "produce_missing" || reason === "produce_unavailable";
+  let action = "alert.action_restore_test_stale";
+  if (targetBlocked) {
+    action = "alert.action_restore_test_stale_right";
+  } else if (sourceBlocked) {
+    action = "alert.action_restore_test_stale_source_right";
+  }
   return {
     fact: t("alert.fact_restore_test_stale", age),
     cause: t("alert.cause_restore_test_stale", alert.object.name, machine, age),
-    action: t(blocked ? "alert.action_restore_test_stale_right" : "alert.action_restore_test_stale"),
+    action: t(action),
   };
 }
 

@@ -295,6 +295,12 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	if len(secret) > agentwire.MaxSecretBytes {
 		return Run{}, ErrSecretTooLarge
 	}
+	// Le droit se calcule sur les paramètres : s'ils ne se lisent pas, il n'y a
+	// rien à juger, et l'ordre ne part pas.
+	right, err := agentwire.RightOfParams(kind, params)
+	if err != nil {
+		return Run{}, fmt.Errorf("%s: %w", kind, ErrOrderMalformed)
+	}
 	target, err := s.machines.Get(ctx, machineID)
 	if err != nil {
 		return Run{}, err
@@ -310,8 +316,8 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	// part sans ce jugement : l'agent le refuse et le note. Le même juge que
 	// l'écran (agentpolicy.Fit) : un agent qui n'a pas encore rapporté ses
 	// droits est inconnu, il juge seul.
-	if !spec.AgentJudgesAlone && target.Agent.Fit(spec.Right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
-		return Run{}, refusal.Missing(ErrRightMissing, spec.Right, machineID)
+	if !spec.AgentJudgesAlone && target.Agent.Fit(right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
+		return Run{}, refusal.Missing(ErrRightMissing, right, machineID)
 	}
 	// Une ancre que l'agent a dit tenir et que l'ordre ne satisfait pas : il le
 	// refuserait, la commande qui la pose est dans le refus.

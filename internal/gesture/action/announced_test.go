@@ -49,7 +49,7 @@ func TestR_B2_8_AnOrderOfAKindNotAnnouncedIsRefusedBeforeSending(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, kind := range c.refused {
-				_, err := b.service.Send(operator(), machineID, kind, nil)
+				_, err := b.service.Send(operator(), machineID, kind, readableParams(t, kind))
 				if key, _ := refusal.KeyOf(err); !errors.Is(err, action.ErrAgentOutdated) || key != "action.agent_outdated" {
 					t.Errorf("%s: %v (key %q)", kind, err, key)
 				}

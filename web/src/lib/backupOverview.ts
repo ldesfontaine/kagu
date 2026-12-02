@@ -1,4 +1,20 @@
-import type { BackupForget, BackupVerify, BackupMachine, BackupOverview, BackupPath, BackupProtection, BackupRetention, BackupSource, BackupTarget, ResticTarget, RetentionFloor } from "../api/backups";
+import type {
+  BackupForget,
+  BackupVerify,
+  BackupMachine,
+  BackupOverview,
+  BackupPath,
+  BackupProtection,
+  BackupRetention,
+  BackupSource,
+  BackupTarget,
+  ExternalDestination,
+  ExternalTest,
+  PlanService,
+  ResticTarget,
+  RetentionFloor,
+  SourceCoverage,
+} from "../api/backups";
 import type { Alert } from "../api/alerts";
 import type { Translate } from "../i18n/context";
 import { counted } from "./counted";
@@ -79,7 +95,7 @@ interface RetentionView {
   note: string | null;
 }
 
-export function retentionView(t: Translate, protection: Pick<BackupProtection, "origin" | "retention" | "target_machine_name">, sourceMachine: string): RetentionView {
+export function retentionView(t: Translate, protection: Pick<BackupProtection, "origin" | "retention" | "target_machine_name" | "destination_id">, sourceMachine: string): RetentionView {
   const retention = protection.retention;
   if (!retention.known) {
     return { value: t("backup.retention_unknown"), note: null };
@@ -89,7 +105,8 @@ export function retentionView(t: Translate, protection: Pick<BackupProtection, "
     return { value, note: null };
   }
   if (protection.origin === "restic") {
-    return { value, note: t("backup.retention_by_target", protection.target_machine_name) };
+    // Vers une destination externe, la source tient elle-même son dépôt.
+    return { value, note: t("backup.retention_by_target", protection.destination_id === "" ? protection.target_machine_name : sourceMachine) };
   }
   if (protection.origin === "observed") {
     return { value, note: t("backup.retention_by_proxmox", sourceMachine) };
@@ -516,4 +533,54 @@ export function sourceSubtitle(t: Translate, source: Pick<BackupSource, "kind" |
     return t(`backup.source_sub_${source.kind}`, source.vmid ?? 0, source.machine_name);
   }
   return t(`backup.source_sub_${source.kind}`, source.machine_name);
+}
+
+// La pastille de couverture d'un service, telle que le serveur la rend :
+// « Sans sauvegarde » demande un geste ; « Non sauvegardé, par choix » est un
+// choix, jamais la couleur d'une alerte.
+type Coverage = Exclude<SourceCoverage, "">;
+
+export const coverageTones: Record<Coverage, Tone> = { no_backup: "warn", env_off: "neutral" };
+export const coverageWords: Record<Coverage, string> = { no_backup: "service.no_backup", env_off: "backup.env_off" };
+
+// Le geste qu'offre un service sans sauvegarde : ajouter une destination s'il
+// n'y en a aucune, le remettre dans le plan d'une destination dont il est
+// sorti ; rien sinon (la carte dit déjà pourquoi).
+export type CoverageRemedy = { kind: "add" } | { kind: "include"; destination: ExternalDestination; service: PlanService } | null;
+
+export function coverageRemedy(source: Pick<BackupSource, "coverage" | "service_id">, destinations: readonly ExternalDestination[]): CoverageRemedy {
+  if (source.coverage !== "no_backup") {
+    return null;
+  }
+  if (destinations.length === 0) {
+    return { kind: "add" };
+  }
+  for (const destination of destinations) {
+    const service = destination.services.find((candidate) => candidate.service_id === source.service_id && candidate.state === "excluded");
+    if (service !== undefined) {
+      return { kind: "include", destination, service };
+    }
+  }
+  return null;
+}
+
+// Le verdict de « Tester » une destination externe.
+export const externalTestTones: Record<ExternalTest["state"], Tone> = { "": "neutral", sent: "neutral", succeeded: "ok", failed: "danger", refused: "danger" };
+
+export function externalTestText(t: Translate, test: ExternalTest, now: number): string {
+  if (test.state === "" || test.state === "sent") {
+    return t(test.state === "" ? "backup.external_test_never" : "backup.external_test_sent");
+  }
+  return t(`backup.external_test_${test.state}`, test.at === null ? "" : ago(t, test.at, now));
+}
+
+// La vérification d'un dépôt externe en une pastille : « vérifiée il y a
+// 3 jours », ou « jamais vérifiée ». Le serveur dit seul quand elle est trop
+// vieille (stale) : l'écran n'en connaît pas les bornes.
+export function repositoryVerifyView(t: Translate, verify: Pick<BackupVerify, "success_at" | "stale">, now: number): { text: string; tone: Tone } {
+  const tone: Tone = verify.stale ? "warn" : verify.success_at === null ? "neutral" : "ok";
+  if (verify.success_at === null) {
+    return { text: t("backup.external_never_verified"), tone };
+  }
+  return { text: t("backup.external_verified", ago(t, verify.success_at, now)), tone };
 }

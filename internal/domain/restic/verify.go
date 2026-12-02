@@ -54,6 +54,9 @@ func (s *Service) VerifyNow(ctx context.Context, sourceID, id string) (action.Ru
 	if err != nil {
 		return action.Run{}, err
 	}
+	if current.DestinationID != "" {
+		return s.verifyExternalNow(ctx, current)
+	}
 	if !s.claimRepo(current.repo()) {
 		return action.Run{}, ErrBackupRunning
 	}
@@ -68,15 +71,14 @@ func (s *Service) VerifyNow(ctx context.Context, sourceID, id string) (action.Ru
 	go func() {
 		defer s.background.Done()
 		defer s.releaseRepo(current.repo())
-		s.followVerify(followCtx, link, run)
+		s.followVerify(followCtx, link.TargetMachineID, run, s.linkVerifyOwner)
 	}()
 	return run, nil
 }
 
 func (s *Service) auditVerify(ctx context.Context, current Backup, run action.Run) {
 	s.auditor.Record(ctx, audit.Event{
-		Action: audit.ResticBackupVerify, ObjectID: current.ID, ObjectName: current.Name,
-		Details: audit.Details{"run_id": run.ID, "source_machine_id": current.SourceMachineID, "target_machine_id": current.TargetMachineID},
+		Action: audit.ResticBackupVerify, ObjectID: current.ID, ObjectName: current.Name, Details: backupRunDetails(current, run),
 	})
 }
 
@@ -84,6 +86,7 @@ func (s *Service) auditVerify(ctx context.Context, current Backup, run action.Ru
 // est due. Une cible sans le droit est passée : l'alerte « test de
 // restauration périmé » dit pourquoi et le geste à faire.
 func (s *Service) verifyAfterNight(ctx context.Context) {
+	s.verifyExternalAfterNight(ctx)
 	links, err := s.store.ListResticLinks(ctx)
 	if err != nil {
 		s.logger.Error("list restic links", "error", err)
@@ -104,14 +107,21 @@ func (s *Service) verifyAfterNight(ctx context.Context) {
 func (s *Service) verifyClaimed(ctx context.Context, link Link) {
 	link, run, err := s.startVerify(ctx, link.repo())
 	if err != nil {
-		if refused, ok := refusal.KeyOf(err); ok && !errors.Is(err, ErrBackupRunning) {
-			s.logger.Info("restic verification skipped", "source", link.SourceMachineID, "target", link.TargetMachineID, "reason", refused)
-			return
-		}
-		s.logger.Warn("restic verification not sent", "source", link.SourceMachineID, "target", link.TargetMachineID, "error", err)
+		s.logVerifyNotSent(err, "source", link.SourceMachineID, "target", link.TargetMachineID)
 		return
 	}
-	s.followVerify(ctx, link, run)
+	s.followVerify(ctx, link.TargetMachineID, run, s.linkVerifyOwner)
+}
+
+// logVerifyNotSent journalise une vérification qui n'est pas partie : un refus
+// du domaine est un fait (le droit manque, le dépôt est pris), le reste un
+// avertissement.
+func (s *Service) logVerifyNotSent(err error, attrs ...any) {
+	if refused, ok := refusal.KeyOf(err); ok && !errors.Is(err, ErrBackupRunning) {
+		s.logger.Info("restic verification skipped", append(attrs, "reason", refused)...)
+		return
+	}
+	s.logger.Warn("restic verification not sent", append(attrs, "error", err)...)
 }
 
 // startVerify envoie restic.verify à la cible, avec le mot de passe du dépôt
@@ -166,10 +176,31 @@ func judgeVerifyRight(target machine.Status, at time.Time) error {
 	return refusal.Missing(ErrTargetVerifyRightMissing, agentpolicy.CapabilityResticVerify, target.ID)
 }
 
-// followVerify attend la fin de l'ordre. Les comptes arrivent par le signal
-// de la cible (RecordResults) ; un ordre fini sans réponse de l'agent
-// (expiré, non livré, délai dépassé) se note ici.
-func (s *Service) followVerify(ctx context.Context, link Link, run action.Run) {
+// verifyOwner retrouve, par le run d'une vérification, le dépôt qu'elle
+// vérifie : sa dernière vérification, et de quoi la remplacer. La cible et la
+// destination externe ne diffèrent que par là : le suivi d'un ordre est le même.
+type verifyOwner func(ctx context.Context, machineID, runID string) (previous VerifyOutcome, note func(VerifyOutcome), err error)
+
+func (s *Service) linkVerifyOwner(ctx context.Context, machineID, runID string) (VerifyOutcome, func(VerifyOutcome), error) {
+	link, err := s.store.FindResticLinkByVerifyRun(ctx, machineID, runID)
+	if err != nil {
+		return VerifyOutcome{}, nil, err
+	}
+	return link.Verify, func(outcome VerifyOutcome) { s.noteVerify(ctx, link, outcome) }, nil
+}
+
+func (s *Service) externalVerifyOwner(ctx context.Context, machineID, runID string) (VerifyOutcome, func(VerifyOutcome), error) {
+	source, err := s.store.FindExternalSourceByVerifyRun(ctx, machineID, runID)
+	if err != nil {
+		return VerifyOutcome{}, nil, err
+	}
+	return source.Verify, func(outcome VerifyOutcome) { s.noteExternalVerify(ctx, source, outcome) }, nil
+}
+
+// followVerify attend la fin de l'ordre, reçu par machineID. Les comptes
+// arrivent par le signal de cette machine (RecordResults) ; un ordre fini sans
+// réponse de l'agent (expiré, non livré, délai dépassé) se note ici.
+func (s *Service) followVerify(ctx context.Context, machineID string, run action.Run, owner verifyOwner) {
 	waitCtx, cancel := context.WithTimeout(ctx, runWaitLimit)
 	defer cancel()
 	finished, err := s.sender.Wait(waitCtx, run.ID)
@@ -182,38 +213,47 @@ func (s *Service) followVerify(ctx context.Context, link Link, run action.Run) {
 	if !isServerFinished(finished) {
 		return
 	}
-	latest, err := s.store.FindResticLinkByVerifyRun(ctx, link.TargetMachineID, run.ID)
-	if err != nil || latest.Verify.State != StateSent {
+	previous, note, err := owner(ctx, machineID, run.ID)
+	if err != nil || previous.State != StateSent {
 		return
 	}
-	s.noteVerify(ctx, latest, VerifyOutcome{
-		RunID: run.ID, State: StateFailed, Reason: runReason(finished.State, finished.Reason), At: s.now(), SuccessAt: latest.Verify.SuccessAt,
+	note(VerifyOutcome{
+		RunID: run.ID, State: StateFailed, Reason: runReason(finished.State, finished.Reason), At: s.now(), SuccessAt: previous.SuccessAt,
 	})
 }
 
-// recordVerifyResult garde ce que la cible a rapporté d'une vérification.
+// recordVerifyResult garde ce que la machine a rapporté d'une vérification.
 // Les comptes sont rejugés contre leurs bornes ; hors bornes, ils sont jetés
 // et l'ordre compte pour un échec inconnu. Rend vrai si le résultat était
-// celui d'une vérification.
-func (s *Service) recordVerifyResult(ctx context.Context, machineID string, result agentwire.ActionResult) bool {
-	link, err := s.store.FindResticLinkByVerifyRun(ctx, machineID, result.RunID)
+// celui d'une vérification de ce dépôt.
+func (s *Service) recordVerifyResult(ctx context.Context, machineID string, result agentwire.ActionResult, owner verifyOwner) bool {
+	previous, note, err := owner(ctx, machineID, result.RunID)
 	if err != nil {
 		return false
 	}
-	state := agentState(result.State)
-	if state == StateRunning || link.Verify.State != StateSent {
+	if agentState(result.State) == StateRunning || previous.State != StateSent {
 		return true
 	}
-	outcome := VerifyOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason), At: s.now(), SuccessAt: link.Verify.SuccessAt}
-	if state == StateSucceeded {
-		if result.Verify == nil || result.Verify.Validate() != nil {
-			outcome.State, outcome.Reason = StateFailed, reasonUnknown
-		} else {
-			outcome.Snapshots, outcome.Files, outcome.Bytes = result.Verify.Snapshots, result.Verify.Files, result.Verify.Bytes
-		}
-	}
-	s.noteVerify(ctx, link, outcome)
+	note(verifyOutcomeOf(result, previous, s.now()))
 	return true
+}
+
+// verifyOutcomeOf lit ce que l'agent a rapporté d'une vérification : l'état,
+// la raison, et les comptes, rejugés contre leurs bornes. Hors bornes, ils
+// sont jetés et l'ordre compte pour un échec inconnu. previous garde la
+// dernière réussite, que l'essai ne perd pas.
+func verifyOutcomeOf(result agentwire.ActionResult, previous VerifyOutcome, at time.Time) VerifyOutcome {
+	state := agentState(result.State)
+	outcome := VerifyOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason), At: at, SuccessAt: previous.SuccessAt}
+	if state != StateSucceeded {
+		return outcome
+	}
+	if result.Verify == nil || result.Verify.Validate() != nil {
+		outcome.State, outcome.Reason = StateFailed, reasonUnknown
+		return outcome
+	}
+	outcome.Snapshots, outcome.Files, outcome.Bytes = result.Verify.Snapshots, result.Verify.Files, result.Verify.Bytes
+	return outcome
 }
 
 func (s *Service) noteVerify(ctx context.Context, link Link, outcome VerifyOutcome) {
@@ -226,5 +266,108 @@ func (s *Service) noteVerify(ctx context.Context, link Link, outcome VerifyOutco
 	}
 	s.changed()
 	// L'alerte « test de restauration périmé » suit tout de suite.
+	s.Supervise(ctx)
+}
+
+// La vérification d'un dépôt externe (R-E3-19) : il n'y a pas de machine cible,
+// c'est la SOURCE qui vérifie son propre dépôt (restic check, puis relecture
+// d'un échantillon du dernier instantané), avec ses identifiants à elle, au
+// droit restic.produce. Même cadence, même alerte, même ligne sur la page.
+
+// verifyExternalNow vérifie le dépôt d'une destination tout de suite, pour la
+// sauvegarde donnée ; l'agent rapporte ses comptes par son signal.
+func (s *Service) verifyExternalNow(ctx context.Context, current Backup) (action.Run, error) {
+	if !s.claimRepo(current.repo()) {
+		return action.Run{}, ErrBackupRunning
+	}
+	source, run, err := s.startExternalVerify(ctx, current.repo())
+	if err != nil {
+		s.releaseRepo(current.repo())
+		return action.Run{}, err
+	}
+	s.auditVerify(ctx, current, run)
+	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		defer s.releaseRepo(current.repo())
+		s.followVerify(followCtx, source.MachineID, run, s.externalVerifyOwner)
+	}()
+	return run, nil
+}
+
+// verifyExternalAfterNight vérifie, un dépôt après l'autre, ceux dont la
+// vérification est due.
+func (s *Service) verifyExternalAfterNight(ctx context.Context) {
+	sources, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		s.logger.Error("list external sources", "error", err)
+		return
+	}
+	for _, source := range sources {
+		if ctx.Err() != nil {
+			return
+		}
+		if source.ProvisionedAt.IsZero() || !verifyDue(s.now(), source.Verify) || !s.claimRepo(source.repo()) {
+			continue
+		}
+		s.verifyExternalClaimed(ctx, source)
+		s.releaseRepo(source.repo())
+	}
+}
+
+func (s *Service) verifyExternalClaimed(ctx context.Context, listed ExternalSource) {
+	source, run, err := s.startExternalVerify(ctx, listed.repo())
+	if err != nil {
+		s.logVerifyNotSent(err, "destination_id", listed.DestinationID, "source", listed.MachineID)
+		return
+	}
+	s.followVerify(ctx, source.MachineID, run, s.externalVerifyOwner)
+}
+
+// startExternalVerify envoie restic.verify à la source, sans secret : elle a
+// ses identifiants et le mot de passe de son dépôt. Le dépôt est réservé par
+// l'appelant.
+func (s *Service) startExternalVerify(ctx context.Context, key repoKey) (ExternalSource, action.Run, error) {
+	source, err := s.store.GetExternalSource(ctx, key.destination, key.source)
+	if err != nil {
+		return ExternalSource{}, action.Run{}, fmt.Errorf("get external source: %w", err)
+	}
+	if source.ProvisionedAt.IsZero() {
+		return source, action.Run{}, ErrDestinationNotTested
+	}
+	status, err := s.machines.Get(ctx, source.MachineID)
+	if err != nil {
+		return source, action.Run{}, fmt.Errorf("get source machine: %w", err)
+	}
+	if err := judgeSourceRights(status, agentwire.ResticScopeService, action.OrderEnd(s.now())); err != nil {
+		return source, action.Run{}, err
+	}
+	params, err := json.Marshal(agentwire.ResticVerifyParams{Repo: agentwire.ExternalRepoFor(source.DestinationID)})
+	if err != nil {
+		return source, action.Run{}, fmt.Errorf("encode verify: %w", err)
+	}
+	run, err := s.send(ctx, source.MachineID, agentwire.KindResticVerify, params, ErrSourceRightMissing)
+	if err != nil {
+		return source, action.Run{}, err
+	}
+	source.Verify = VerifyOutcome{RunID: run.ID, State: StateSent, At: s.now(), SuccessAt: source.Verify.SuccessAt}
+	if err := s.store.NoteExternalVerify(ctx, source.DestinationID, source.MachineID, source.Verify); err != nil {
+		return source, action.Run{}, fmt.Errorf("note external verify: %w", err)
+	}
+	s.logger.Info("external verification sent", "run_id", run.ID, "destination_id", source.DestinationID, "source", source.MachineID)
+	s.changed()
+	return source, run, nil
+}
+
+func (s *Service) noteExternalVerify(ctx context.Context, source ExternalSource, outcome VerifyOutcome) {
+	if outcome.State != StateSucceeded {
+		s.logger.Warn("external verification failed", "destination_id", source.DestinationID, "source", source.MachineID, "reason", outcome.Reason)
+	}
+	if err := s.store.NoteExternalVerify(ctx, source.DestinationID, source.MachineID, outcome); err != nil {
+		s.logger.Error("note external verification", "destination_id", source.DestinationID, "error", err)
+		return
+	}
+	s.changed()
 	s.Supervise(ctx)
 }
