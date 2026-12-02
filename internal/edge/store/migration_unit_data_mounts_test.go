@@ -20,28 +20,7 @@ const unitDataMountsSuffix = "_unit_data_mounts.sql"
 func migrateBeforeDataMounts(t *testing.T) *DB {
 	t.Helper()
 	ctx := context.Background()
-	db := openEmpty(t)
-	names, err := migrationFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := ""
-	for _, name := range names {
-		if strings.HasSuffix(name, unitDataMountsSuffix) {
-			target = name
-		}
-	}
-	if target == "" {
-		t.Fatal("no migrations/0xx" + unitDataMountsSuffix)
-	}
-	targetVersion := migrationVersion(target)
-	for _, name := range names {
-		if version := migrationVersion(name); version < targetVersion {
-			if err := db.apply(ctx, name, version); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
+	db, target, targetVersion := migrateUpTo(t, unitDataMountsSuffix)
 	exec(t, db, `INSERT INTO machines (id, name, created_at) VALUES ('m1', 'vps-1', 1)`)
 	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, title, nature, origin, compose_project, declared_by, created_at, updated_at)
 		VALUES ('svc_a', 'm1', 'blog', '', 'application', 'compose', 'blog', 'operator', 1, 1)`)
