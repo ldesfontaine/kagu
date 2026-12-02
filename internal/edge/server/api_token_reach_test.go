@@ -128,10 +128,13 @@ func (b reachBench) request(t *testing.T, verbID, machineID string) (method, pat
 	// Une sauvegarde restic se nomme sous sa machine : celle d'une autre
 	// machine n'y est pas trouvée.
 	path = strings.ReplaceAll(path, "{backup}", "sauvegarde-"+machineID)
+	path = strings.ReplaceAll(path, "{address}", "adr_none")
 	body = "{}"
 	switch verbID {
 	case "proxmox.vm.snapshot_delete":
 		body = `{"snapshot":"kg-20261021-120000"}`
+	case verb.AddServiceAddress:
+		body = `{"host":"x.autre-domaine.example.org","path":"/"}`
 	case "link.declare":
 		services := b.services[machineID]
 		body = `{"from_service_id":"` + services.db + `","to_service_id":"` + services.app + `","port":80}`
@@ -182,7 +185,7 @@ var reachVerbsThatSucceed = map[string]bool{
 
 // Le verbe de niveau 2 passe sur un 202 : la demande est déposée, rien n'est
 // parti.
-var reachVerbsThatAsk = map[string]bool{"proxmox.vm.snapshot_delete": true}
+var reachVerbsThatAsk = map[string]bool{"proxmox.vm.snapshot_delete": true, verb.AddServiceAddress: true}
 
 // Le garde-fou : chaque verbe qu'un jeton peut porter a une requête dans ce banc. Un
 // verbe ajouté sans cas ici, donc sans test de portée, fait échouer.

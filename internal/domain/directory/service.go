@@ -69,6 +69,16 @@ type Store interface {
 	// ListAddresses rend les adresses d'un service, de tous si serviceID est
 	// vide, chacune avec son dernier relevé.
 	ListAddresses(ctx context.Context, serviceID string) ([]Address, error)
+	// InsertAddress écrit l'adresse et prend son hôte dans address_hosts, dans
+	// la même transaction : ErrAddressHostTaken si un autre service tient
+	// l'hôte, ErrAddressTaken si l'hôte et le chemin existent déjà.
+	InsertAddress(ctx context.Context, address Address) error
+	// DeleteAddress retire l'adresse ; son hôte se libère avec la dernière
+	// adresse de son service sur cet hôte.
+	DeleteAddress(ctx context.Context, address Address) error
+	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
+	// vide si personne.
+	AddressHostHolder(ctx context.Context, host string) (string, error)
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
 	// MachineAddress rend l'adresse par laquelle la machine se présente à
@@ -119,6 +129,8 @@ type Directory struct {
 	linker     Linker
 	observer   Observer
 	judge      AddressJudge
+	// interfaceHost : l'hôte canonique de l'interface, réservé (SetInterfaceURL).
+	interfaceHost string
 	// spawn lance le verdict d'après un déploiement (SetSpawner) ; pause attend
 	// entre deux tours de WatchAddresses. Les tests posent les leurs.
 	spawn func(work func(ctx context.Context))

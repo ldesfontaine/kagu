@@ -523,6 +523,27 @@ export async function checkAddresses(id: string): Promise<AddressesResponse> {
   return api.send<AddressesResponse>(route("POST /api/directory/services/{id}/addresses/actions/check", { id }));
 }
 
+// Ce que l'opérateur donne pour une adresse : un nom et, s'il le faut, un
+// chemin ; le serveur juge l'un et l'autre (address.host_reserved,
+// address.host_taken).
+export interface AddressRequest {
+  host: string;
+  path: string;
+}
+
+// L'identifiant de l'adresse écrite : celui que son retrait vise.
+export interface AddressCreated {
+  id: string;
+}
+
+export async function addAddress(serviceID: string, body: AddressRequest): Promise<AddressCreated> {
+  return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
+}
+
+export async function removeAddress(serviceID: string, addressID: string): Promise<void> {
+  return api.send(route("DELETE /api/directory/services/{id}/addresses/{address}", { id: serviceID, address: addressID }));
+}
+
 // Un projet où ranger un service qui en avait plusieurs, et son principal ;
 // environment_id vide : le projet n'existe pas, le choisir le crée.
 export interface PlacementOption {

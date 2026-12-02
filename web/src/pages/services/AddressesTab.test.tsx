@@ -77,3 +77,11 @@ test("le texte reçu du service s'affiche en texte brut, jamais en balise", () =
   expect(markup).toContain("&lt;script&gt;");
   expect(markup).toContain("wiki.example.org répond 502");
 });
+
+test("l'onglet offre d'ajouter une adresse, même sans adresse, et de retirer chacune", () => {
+  const empty = render([]);
+  expect(empty).toContain("Ajouter une adresse");
+  expect(empty).toContain("xn--");
+  const filled = render([address(null, "idle")]);
+  expect(filled).toContain("Retirer");
+});

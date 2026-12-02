@@ -217,3 +217,21 @@ func TestAddressVerdicts_OnlyTheLastReadingIsKept(t *testing.T) {
 		t.Errorf("%d relevés d'une adresse retirée", got)
 	}
 }
+
+// Une public_url que AddressOfURL ne lit pas (hôte non ASCII) n'a pas pu
+// prendre d'adresse : le service est listé « à traiter », pas sauté.
+func TestMigrationAddresses_AnUnreadablePublicURLIsListed(t *testing.T) {
+	db := migrateBeforeAddresses(t)
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, public_url, created_at, updated_at)
+		VALUES ('svc_utf8', 'm1', 'utf8', 'application', 'container', 'operator', 'https://été.example.org/', 11, 11)`)
+	unmigrated, err := db.ListUnmigratedAddresses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range unmigrated {
+		if service.ServiceID == "svc_utf8" {
+			return
+		}
+	}
+	t.Errorf("à traiter : %+v, svc_utf8 attendu", unmigrated)
+}
