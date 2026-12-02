@@ -132,7 +132,7 @@ func TestR_D1_15_AConfirmedHealthTestIsWritten(t *testing.T) {
 // L'opérateur déclare sans demande : les quatre clés s'écrivent, la fiche les
 // rend sous les mêmes clés, et le corps qu'un formulaire renverrait tel quel
 // ne change rien (sinon enregistrer la fiche effacerait les champs).
-func TestR_D1_36_TheOperatorWritesAndReadsTheFourKeysAndAFormRoundTripKeepsThem(t *testing.T) {
+func TestR_C1_9_TheOperatorWritesAndReadsTheFourKeysAndAFormRoundTripKeepsThem(t *testing.T) {
 	b := newDeclareBench(t)
 	base := b.withDatabase(t)
 	body := withUnitKeys(t, base, 0, map[string]any{
