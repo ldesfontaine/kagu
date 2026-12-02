@@ -49,6 +49,9 @@ func (s *Server) boundedVerb(offered verb.Verb, next http.HandlerFunc) http.Hand
 			s.apiNotFound(w)
 			return
 		}
+		if s.failed(w, r, s.checkRegistries(r, before, declared, false), nil) {
+			return
+		}
 		if !runsSomethingNew(before, declared) {
 			acts(w, r)
 			return
@@ -72,6 +75,25 @@ func (s *Server) declaredBefore(ctx context.Context, id string) (before *directo
 		return nil, false, err
 	}
 	return &service, true, nil
+}
+
+// checkRegistries juge l'hôte du registre de chaque image nouvelle
+// (directory.CheckRegistries) contre la déclaration before, aucune pour une
+// création. La personne confirme par local_registry ; un jeton jamais, ni à
+// l'aller (où boundedVerb le juge avant toute demande) ni au rejeu de sa
+// demande, qui passe par le handler avec le jeton dans le contexte.
+func (s *Server) checkRegistries(r *http.Request, before *directory.Service, declared directory.ServiceDefinition, confirmed bool) error {
+	_, byToken := apiTokenFrom(r.Context())
+	return s.directory.CheckRegistries(r.Context(), definitionOf(before), declared, confirmed && !byToken)
+}
+
+// definitionOf rend la déclaration d'un service lu par declaredBefore ;
+// vide pour une création.
+func definitionOf(before *directory.Service) directory.ServiceDefinition {
+	if before == nil {
+		return directory.ServiceDefinition{}
+	}
+	return before.Definition()
 }
 
 // runsSomethingNew dit si la déclaration d'un jeton change ce que le service
@@ -257,15 +279,11 @@ func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Req
 	if !readable {
 		return nil, nil
 	}
-	before, found, err := s.declaredBefore(ctx, request.ObjectID())
+	before, _, err := s.declaredBefore(ctx, request.ObjectID())
 	if err != nil {
 		return nil, err
 	}
-	previous := directory.ServiceDefinition{}
-	if found && before != nil {
-		previous = before.Definition()
-	}
-	safe, redefines := directory.Classify(previous, declared)
+	safe, redefines := directory.Classify(definitionOf(before), declared)
 	return &declarationJSON{Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe)}, nil
 }
 

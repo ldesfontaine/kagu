@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -359,6 +360,71 @@ func TestR_D1_10(t *testing.T) {
 		for _, request := range transport.requests {
 			if request.URL.Host != "registry.example.test" {
 				t.Fatalf("request to %s", request.URL)
+			}
+		}
+	})
+
+	// N-6 : un realm https vers un hôte privé (egress.Private) ou interdit
+	// (egress.Forbidden) n'est suivi que si le registre est lui-même privé,
+	// comme pour http ; jamais vers le lien-local.
+	t.Run("realm privé pour un registre public : unauthorized sans requête", func(t *testing.T) {
+		for _, realm := range []string{
+			"https://10.0.0.1/token",
+			"https://10.0.0.1:8443/token",
+			"https://127.0.0.1/token",
+			"https://[::1]/token",
+			"https://172.17.0.1/token",
+			"https://192.168.1.1/token",
+			"https://100.64.0.1/token",
+			"https://[::ffff:10.0.0.1]/token",
+			"https://0.0.0.0/token",
+			"https://169.254.169.254/token",
+			"https://localhost/token",
+		} {
+			transport := &recordingTransport{handler: func(*http.Request) *http.Response {
+				return stubResponse(401, http.Header{"Www-Authenticate": {fmt.Sprintf(`Bearer realm="%s",service="x"`, realm)}}, "")
+			}}
+			client := New(nil)
+			client.http.Transport = transport
+			ref, _ := Parse("registry.example.test/library/alpine:1")
+			if _, err := client.Tags(context.Background(), ref); !errors.Is(err, ErrUnauthorized) {
+				t.Errorf("%s: err = %v, want ErrUnauthorized", realm, err)
+			}
+			for _, request := range transport.requests {
+				if request.URL.Host != "registry.example.test" {
+					t.Errorf("%s: request to %s", realm, request.URL)
+				}
+			}
+		}
+	})
+
+	t.Run("realm privé pour un registre privé : suivi, jamais le lien-local", func(t *testing.T) {
+		cases := []struct {
+			registry, realm string
+			followed        bool
+		}{
+			{"10.0.0.5:5000", "https://10.0.0.1/token", true},
+			{"192.168.1.10", "https://192.168.1.10:8443/token", true},
+			{"127.0.0.1:5000", "http://127.0.0.1:5001/token", true},
+			{"10.0.0.5:5000", "https://169.254.169.254/token", false},
+		}
+		for _, tc := range cases {
+			transport := &recordingTransport{handler: func(request *http.Request) *http.Response {
+				if request.URL.Path == "/token" {
+					return stubResponse(200, nil, `{"token":"t"}`)
+				}
+				if request.Header.Get("Authorization") == "" {
+					return stubResponse(401, http.Header{"Www-Authenticate": {fmt.Sprintf(`Bearer realm="%s"`, tc.realm)}}, "")
+				}
+				return stubResponse(200, nil, `{"tags":[]}`)
+			}}
+			client := New(nil)
+			client.http.Transport = transport
+			ref, _ := Parse(tc.registry + "/library/alpine:1")
+			_, err := client.Tags(context.Background(), ref)
+			asked := slices.ContainsFunc(transport.requests, func(request *http.Request) bool { return request.URL.Path == "/token" })
+			if asked != tc.followed || (tc.followed && err != nil) || (!tc.followed && !errors.Is(err, ErrUnauthorized)) {
+				t.Errorf("%s for %s: realm asked %v, err %v; want followed %v", tc.realm, tc.registry, asked, err, tc.followed)
 			}
 		}
 	})

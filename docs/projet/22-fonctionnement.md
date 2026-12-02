@@ -4744,7 +4744,11 @@ pas.
    l'empreinte que le tag courant pointe aujourd'hui (`HEAD
    /v2/<dépôt>/manifests/<tag>`). Le jeton vient du `realm` que le registre
    annonce, anonyme ou signé des `auths` en clair du `config.json` de
-   Docker ; les assistants (`credHelpers`) ne sont pas lus. Sur Docker
+   Docker ; les assistants (`credHelpers`) ne sont pas lus. Un `realm`
+   écrit vers le lien-local (`egress.Forbidden`) n'est jamais suivi, vers le
+   réseau local (`egress.PrivateHost`) seulement pour un registre qui y est
+   lui-même écrit (`realmReachable`, N-6) : `unauthorized`, sans requête.
+   Un `realm` nommé passe par la garde de sortie à la composition. Sur Docker
    Hub, un `HEAD` ne compte pas dans le quota de pulls (100 par heure et
    par adresse, anonyme) ; la liste des tags non plus. La cadence et la
    pause tiennent ce quota loin.
@@ -7057,6 +7061,7 @@ requête d'un jeton :
 | Une modification qui ne change que la version ou l'empreinte d'une image du même dépôt (ou l'écriture du même dépôt, `nginx` / `docker.io/library/nginx`) | `200`, réponse d'un verbe, `reverse_with: service.declare` | Écrit |
 | Un corps illisible (champ inconnu, pas du JSON) | `400 bad_json` | Inchangé |
 | Un service inconnu | `404` | Inchangé |
+| Une image nouvelle d'un registre local (R-D1-16, plus bas) | `422 directory.registry_local`, aucune demande, jugé avant le niveau | Inchangé |
 | Une déclaration que l'écriture refuserait (`directory.CheckDeclaration`) | Le refus de l'annuaire (`422 directory.*`), aucune demande | Inchangé |
 
 **Le classement** est `directory.Classify(before, after)`
@@ -7064,6 +7069,7 @@ requête d'un jeton :
 version, empreinte et écriture d'une image dont le registre et le dépôt ne
 changent pas, jugés par `registry.Parse` ; `redefines` = tout le reste
 (dépôt, unité ajoutée, retirée ou déplacée, ports, dossier de données,
+`env`, `expose`, `depends_on`, contrôle de santé,
 conteneur, unité systemd, politique de mise à jour, origine, projet Compose,
 nature, catégorie, titre, adresse publique, fournitures, machine,
 environnement). Une unité binaire n'a pas d'image : sa version est de la
@@ -7073,6 +7079,31 @@ déclaration (D1, T05-17). `TestClassify_EveryFieldIsJudged` change un à un
 chaque champ de `ServiceDefinition` et d'`UnitDefinition` : un champ ajouté
 sans être classé le fait rougir. **Aucun réglage de jeton ne lève la borne** :
 le jeton n'a aucun champ qui la touche.
+
+**Le registre local** (R-D1-16). Au moment de déclarer, le serveur juge
+l'hôte du registre de chaque image **nouvelle** (unité ajoutée, ou unité
+gardée dont le registre change ; `registry.Parse`) :
+`directory.CheckRegistries` (`internal/domain/directory/service.go`). Une
+adresse écrite et `localhost` se jugent sans résolution
+(`egress.PrivateHost`) ; un nom est résolu, et une seule adresse
+`egress.Forbidden` ou `egress.Private` suffit (boucle locale, pont Docker,
+réseau privé, `100.64.0.0/10`, lien-local). Un nom qui ne résout pas est
+tenu pour local : le doute ferme, la personne voit la question. Une image
+qui reste ne se rejuge pas : sa version se change par jeton au niveau 1.
+
+| Qui déclare | Réponse |
+| --- | --- |
+| Une personne, sans accord | `422 directory.registry_local` : l'écran montre la question (« ce registre est sur ta machine ou ton réseau ») |
+| Une personne, avec `local_registry: true` dans le corps | Écrit |
+| Un jeton | `422 directory.registry_local`, **avant** toute demande (`boundedVerb`) ; `local_registry` n'est pas dans le corps du verbe : `400 bad_json` |
+| Le rejeu d'une demande confirmée | Rejugé sous le jeton (R-GESTE-8) : `422 directory.registry_local`, rien d'écrit. La confirmation de la demande ne vaut pas accord du registre |
+
+Le handler (`createDeclaredService`, `updateDeclaredService`) juge avant
+l'écriture ; c'est ce que le rejeu appelle, le jeton dans le contexte. Le
+serveur résout comme lui, pas comme l'agent qui tire : un nom public pour
+le serveur peut être privé pour la machine. Une déclaration par `apply`
+n'est pas jugée ici (signal `manifest.warn_new_registry`). Coût : une
+résolution DNS par registre nouveau à chaque déclaration.
 
 **Le socle hors de portée** (R-A4-14, R-GESTE-6, S-9). Avant le niveau, après
 la lecture du corps, `admitDoor` refuse `403 api_token.protected_service`,

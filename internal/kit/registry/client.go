@@ -245,6 +245,9 @@ func (c *Client) fetchToken(ctx context.Context, registry string, challenge map[
 	if err != nil || realm.Host == "" || realm.Scheme != "https" && !(realm.Scheme == "http" && isLoopback(registry)) {
 		return bearerToken{}, ErrUnauthorized
 	}
+	if !realmReachable(registry, realm.Hostname()) {
+		return bearerToken{}, ErrUnauthorized
+	}
 	// Un realm étranger reste joignable en anonyme, jamais avec le trousseau.
 	signed = signed && (strings.EqualFold(realm.Host, registry) || strings.EqualFold(realm.Hostname(), authHost))
 	query := realm.Query()
@@ -327,6 +330,28 @@ func scheme(registry string) string {
 		return "http://"
 	}
 	return "https://"
+}
+
+// realmReachable dit si le realm annoncé peut être suivi (N-6) : jamais
+// vers une adresse interdite (egress.Forbidden) ; vers le réseau local
+// (egress.Private, localhost) seulement pour un registre qui y est lui-même,
+// comme pour http. Seule une adresse écrite se juge ici, avant toute
+// requête ; un nom passe par la garde egress à la composition.
+func realmReachable(registry, realmHost string) bool {
+	if ip := net.ParseIP(realmHost); ip != nil && egress.Forbidden(ip) {
+		return false
+	}
+	return !egress.PrivateHost(realmHost) || isPrivate(registry)
+}
+
+// isPrivate dit si l'hôte d'un registre, avec ou sans port, est écrit dans
+// le réseau local (egress.PrivateHost).
+func isPrivate(host string) bool {
+	name, _, err := net.SplitHostPort(host)
+	if err != nil {
+		name = host
+	}
+	return egress.PrivateHost(name)
 }
 
 func isLoopback(host string) bool {

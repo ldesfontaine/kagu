@@ -144,6 +144,9 @@ var (
 	ErrExposeInvalid         = refusal.Invalid("directory.expose_invalid", "unit expose must be ports without host, with an optional /tcp or /udp, and only for a container")
 	ErrDependsOnInvalid      = refusal.Invalid("directory.depends_on_invalid", "unit depends_on must name other units of the service, each once, and only for a container")
 	ErrHealthInvalid         = refusal.Invalid("directory.health_invalid", "unit health must be a CMD test with an interval of 5 to 300 s, a timeout of 1 to 60 s, 1 to 20 retries and a start period of 0 to 600 s, and only for a container")
+	// R-D1-16 : une image d'un registre de la machine ou de son réseau ne se
+	// déclare que par une personne qui le confirme ; jamais par un jeton.
+	ErrRegistryLocal = refusal.Invalid("directory.registry_local", "an image of the declaration comes from a registry on this machine or its network: only a person declares it, after confirming")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")

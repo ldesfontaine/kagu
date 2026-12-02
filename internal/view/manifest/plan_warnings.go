@@ -2,9 +2,7 @@ package manifest
 
 import (
 	"cmp"
-	"net"
 	"slices"
-	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
@@ -108,8 +106,8 @@ func (b *builder) newRegistryWarnings(steps []step) []Warning {
 
 // probePrivateWarnings signale une sonde créée, ou dont la cible change, vers
 // le réseau local ou la boucle locale : ce que seul probe.lan ouvre à une
-// sonde. Le juge est celui de la composition (egress.Private) ; un nom n'est
-// pas résolu ici, sauf « localhost », qui est la boucle locale partout.
+// sonde. Le juge est celui de la composition (egress.PrivateHost) ; un nom
+// n'est pas résolu ici.
 func probePrivateWarnings(steps []step) []Warning {
 	var found []Warning
 	for _, next := range steps {
@@ -121,20 +119,12 @@ func probePrivateWarnings(steps []step) []Warning {
 			continue
 		}
 		address, err := probe.ParseTarget(wanted.Kind, wanted.Target)
-		if err != nil || !privateHost(address.Host) {
+		if err != nil || !egress.PrivateHost(address.Host) {
 			continue
 		}
 		found = append(found, warningOn(next.change, KeyWarnProbePrivate, address.String()))
 	}
 	return found
-}
-
-func privateHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && egress.Private(ip)
 }
 
 // socleWarnings signale tout service du projet « socle » que le plan crée,

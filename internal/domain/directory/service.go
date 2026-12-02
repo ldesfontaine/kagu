@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"slices"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
+	"github.com/ldesfontaine/kagu/internal/kit/egress"
+	"github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/wait"
 )
 
@@ -118,15 +121,21 @@ type Directory struct {
 	judge      AddressJudge
 	// spawn lance le verdict d'après un déploiement (SetSpawner) ; pause attend
 	// entre deux tours de WatchAddresses. Les tests posent les leurs.
-	spawn   func(work func(ctx context.Context))
-	pause   func(ctx context.Context, delay time.Duration) bool
-	auditor *audit.Recorder
-	logger  *slog.Logger
-	now     func() time.Time
+	spawn func(work func(ctx context.Context))
+	pause func(ctx context.Context, delay time.Duration) bool
+	// resolver résout l'hôte du registre d'une image nouvelle (R-D1-16).
+	resolver Resolver
+	auditor  *audit.Recorder
+	logger   *slog.Logger
+	now      func() time.Time
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
-	return &Directory{store: store, logger: logger, now: time.Now, pause: wait.For}
+	return &Directory{store: store, logger: logger, now: time.Now, pause: wait.For, resolver: net.DefaultResolver}
+}
+
+func (d *Directory) SetResolver(resolver Resolver) {
+	d.resolver = resolver
 }
 
 func (d *Directory) SetClock(now func() time.Time) {
@@ -231,6 +240,81 @@ func CheckDeclaration(definition ServiceDefinition, before string) error {
 		return err
 	}
 	return definition.Validate()
+}
+
+// CheckRegistries juge, au moment de déclarer, l'hôte du registre de chaque
+// image nouvelle de after (R-D1-16) : une image d'un registre sur la machine
+// ou son réseau est refusée (ErrRegistryLocal), sauf si une personne l'a
+// confirmé. Un jeton ne confirme jamais : c'est à l'appelant de ne pas le
+// lui laisser dire.
+func (d *Directory) CheckRegistries(ctx context.Context, before, after ServiceDefinition, confirmed bool) error {
+	if confirmed || len(d.localRegistries(ctx, before, after)) == 0 {
+		return nil
+	}
+	return ErrRegistryLocal
+}
+
+// localRegistries rend, sans doublon, les registres locaux des images que
+// after introduit : une unité ajoutée, ou une unité gardée dont le registre
+// change. Une image qui reste ne se rejuge pas : sa version se change par
+// jeton au niveau 1.
+func (d *Directory) localRegistries(ctx context.Context, before, after ServiceDefinition) []string {
+	var local []string
+	for _, host := range newRegistries(before, after) {
+		if !slices.Contains(local, host) && d.isLocalRegistry(ctx, host) {
+			local = append(local, host)
+		}
+	}
+	return local
+}
+
+// newRegistries rend le registre de chaque image nouvelle de after, les
+// unités appariées par identifiant comme Classify les apparie. Une image qui
+// ne se lit pas n'en a pas : la validation la refusera.
+func newRegistries(before, after ServiceDefinition) []string {
+	declared := make(map[string]string, len(before.Units))
+	for _, unit := range before.Units {
+		if ref, err := registry.Parse(unit.Image); err == nil {
+			declared[unit.ID] = ref.Registry
+		}
+	}
+	var registries []string
+	for _, unit := range after.Units {
+		ref, err := registry.Parse(unit.Image)
+		if unit.Image == "" || err != nil {
+			continue
+		}
+		if previous, kept := declared[unit.ID]; unit.ID == "" || !kept || previous != ref.Registry {
+			registries = append(registries, ref.Registry)
+		}
+	}
+	return registries
+}
+
+// isLocalRegistry juge l'hôte d'un registre par egress.Forbidden et
+// egress.Private : la boucle locale, le pont Docker, un réseau privé, le
+// lien-local. Un nom est résolu ; une seule adresse locale suffit, et un nom
+// qui ne résout pas est tenu pour local : le doute ferme, la personne voit la
+// question.
+func (d *Directory) isLocalRegistry(ctx context.Context, host string) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	if egress.PrivateHost(host) {
+		return true
+	}
+	ips := []net.IP{net.ParseIP(host)}
+	if ips[0] == nil {
+		found, err := d.resolver.LookupIPAddr(ctx, host)
+		if err != nil || len(found) == 0 {
+			return true
+		}
+		ips = ips[:0]
+		for _, address := range found {
+			ips = append(ips, address.IP)
+		}
+	}
+	return slices.ContainsFunc(ips, func(ip net.IP) bool { return egress.Forbidden(ip) || egress.Private(ip) })
 }
 
 // settle rattache de nouveau les conteneurs des machines dites, une fois

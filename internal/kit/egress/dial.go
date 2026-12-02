@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -62,6 +63,17 @@ func Private(ip net.IP) bool {
 		return true
 	}
 	return sharedAddressSpace.Contains(ip) || siteLocalIPv6.Contains(ip)
+}
+
+// PrivateHost dit si un hôte écrit est le réseau local sans le résoudre :
+// « localhost », la boucle locale partout, ou une adresse que Private
+// retient. Un nom n'est pas jugé ici : la composition le juge (DialWith).
+func PrivateHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && Private(ip)
 }
 
 var (
