@@ -341,7 +341,7 @@ func TestR_C1_11_AHealthTestIsSignalledOnlyWhenTheFileAddsOrChangesIt(t *testing
 	}
 	added := replaceOnce(t, exported, "                updates: hold\n", block("pg_isready")+"                updates: hold\n")
 	plan := b.plan(t, added, false)
-	if len(plan.Warnings) != 1 || plan.Warnings[0].Key != manifest.KeyWarnCommand || plan.Warnings[0].Value != "pg_isready" {
+	if len(plan.Warnings) != 1 || plan.Warnings[0].Key != manifest.KeyWarnCommand || plan.Warnings[0].Value != "db : pg_isready" {
 		t.Fatalf("adding a health test signalled %+v", plan.Warnings)
 	}
 	b.apply(t, added, false)
