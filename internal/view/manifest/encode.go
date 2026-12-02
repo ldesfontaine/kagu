@@ -231,7 +231,7 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 			entry.add("ports", shortList(item.Ports, quoted))
 		}
 		if len(item.DataMounts) > 0 {
-			entry.add("data_mounts", sequence(dataMountNodes(item.DataMounts)))
+			entry.add("data", sequence(dataMountNodes(item.DataMounts)))
 		}
 		if len(item.Env) > 0 {
 			entry.add("env", environmentNode(item.Env))

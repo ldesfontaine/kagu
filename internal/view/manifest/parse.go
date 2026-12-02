@@ -435,7 +435,7 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 			case "projects":
 				service.Projects = r.texts(value, key)
 			case "units":
-				service.Units = r.readUnits(value)
+				service.Units = r.readUnits(value, version)
 			}
 		})
 		services = append(services, service)
@@ -443,14 +443,20 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 	return services
 }
 
-func (r *fileReader) readUnits(node *yaml.Node) []Unit {
+func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 	var units []Unit
 	known := []string{
-		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_mounts",
+		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data",
 		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "updates",
+	}
+	// R-C1-9 : un fichier de version 1 écrit encore « data_path », un seul
+	// chemin ; il se lit comme le dossier que la migration 072 en a fait.
+	if version == VersionOne {
+		known = append(known, "data_path")
 	}
 	for _, entry := range r.entries(node, "units") {
 		unit := Unit{Line: entry.Line}
+		legacyPath := ""
 		r.fields(entry, "units", known, nil, func(key string, value *yaml.Node) {
 			switch key {
 			case "name":
@@ -467,8 +473,10 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.SystemdUnit = r.text(value, key)
 			case "ports":
 				unit.Ports = r.texts(value, key)
-			case "data_mounts":
+			case "data":
 				unit.DataMounts = r.readDataMounts(value)
+			case "data_path":
+				legacyPath = r.text(value, key)
 			case "env":
 				unit.Env = r.environment(value, key)
 			case "expose":
@@ -487,6 +495,12 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}
 		})
+		if legacyPath != "" {
+			if len(unit.DataMounts) > 0 {
+				r.add(KeyDuplicateKey, entry, "data_path")
+			}
+			unit.DataMounts = append([]directory.DataMount{{Name: directory.DataPathMount, Path: legacyPath}}, unit.DataMounts...)
+		}
 		units = append(units, unit)
 	}
 	return units
@@ -517,13 +531,13 @@ func (r *fileReader) environment(node *yaml.Node, name string) map[string]string
 	return variables
 }
 
-// readDataMounts lit « data_mounts » : une liste de blocs nom et chemin. Le
+// readDataMounts lit « data » : une liste de blocs nom et chemin. Le
 // fichier ne dit pas le Dir : « dir » y est une clé inconnue.
 func (r *fileReader) readDataMounts(node *yaml.Node) []directory.DataMount {
 	var mounts []directory.DataMount
-	for _, entry := range r.entries(node, "data_mounts") {
+	for _, entry := range r.entries(node, "data") {
 		var mount directory.DataMount
-		r.fields(entry, "data_mounts", []string{"name", "path"}, nil, func(key string, value *yaml.Node) {
+		r.fields(entry, "data", []string{"name", "path"}, nil, func(key string, value *yaml.Node) {
 			switch key {
 			case "name":
 				mount.Name = r.text(value, key)

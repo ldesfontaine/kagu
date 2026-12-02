@@ -243,12 +243,12 @@ func TestApply_UnitsMatchedByNameKeepIDsPolicyAndContainers(t *testing.T) {
 	}
 }
 
-// Sans « data_mounts » dans le fichier, un apply vide les dossiers de
+// Sans « data » dans le fichier, un apply vide les dossiers de
 // données : l'export les écrit donc, et un apply les change comme tout autre
 // champ.
 func TestApply_KeepsAndChangesDataMounts(t *testing.T) {
 	b, data := seeded(t)
-	const mounts = "                data_mounts:\n                  - name: data\n                    path: /var/www/html\n"
+	const mounts = "                data:\n                  - name: data\n                    path: /var/www/html\n"
 	data = replaceOnce(t, data, `version: "2.4.1"`+"\n", `version: "2.4.1"`+"\n"+mounts)
 	applied, _ := b.apply(t, data, false)
 	if applied.State != manifest.ApplyApplied {
@@ -263,24 +263,24 @@ func TestApply_KeepsAndChangesDataMounts(t *testing.T) {
 		return "?"
 	}
 	if got := unitMounts("app"); got != "data:/var/www/html" || unitMounts("db") != "" {
-		t.Fatalf("data_mounts after apply: app %q, db %q", got, unitMounts("db"))
+		t.Fatalf("data after apply: app %q, db %q", got, unitMounts("db"))
 	}
 	// L'export les redit, sans le dir, et le relire ne change rien.
 	exported := string(b.export(t))
 	if !strings.Contains(exported, mounts) || strings.Contains(exported, "dir:") {
-		t.Fatalf("export lacks data_mounts, or writes a dir:\n%s", exported)
+		t.Fatalf("export lacks data, or writes a dir:\n%s", exported)
 	}
 	if plan := b.plan(t, exported, false); len(plan.Changes) > 0 {
 		t.Fatalf("the export does not read back as a no-op: %v", changeLabels(plan))
 	}
 	changed := replaceOnce(t, exported, "path: /var/www/html", "path: /data")
 	if plan := b.plan(t, changed, false); len(plan.Changes) != 1 {
-		t.Fatalf("a changed data_mounts path is one change: %v", changeLabels(plan))
+		t.Fatalf("a changed data path is one change: %v", changeLabels(plan))
 	}
 	removed := replaceOnce(t, exported, mounts, "")
 	b.apply(t, removed, false)
 	if got := unitMounts("app"); got != "" {
-		t.Fatalf("a file without data_mounts clears them, got %q", got)
+		t.Fatalf("a file without data clears them, got %q", got)
 	}
 }
 
