@@ -201,6 +201,10 @@ func TestR_D1_4_ASecondFolderSitsBesideNeverInside(t *testing.T) {
 			withDataMounts(t, app, ComposeMount{Dir: "app", Path: "/data"}, ComposeMount{Dir: "app.cache", Path: "/cache"}),
 			withDataMounts(t, ComposeUnit{Name: "app.cache", Image: "redis:7.4"}, ComposeMount{Dir: "app.cache", Path: "/data"}),
 		},
+		"le dossier du nom d'une autre unité sans dossier": {
+			withDataMounts(t, app, ComposeMount{Dir: "app", Path: "/data"}, ComposeMount{Dir: "db", Path: "/cache"}),
+			{Name: "db", Image: "postgres:16.4"},
+		},
 		"le dossier d'une autre unité": {
 			withDataMounts(t, app, ComposeMount{Dir: "app", Path: "/data"}, ComposeMount{Dir: "db", Path: "/cache"}),
 			withDataMounts(t, ComposeUnit{Name: "db", Image: "postgres:16.4"}, ComposeMount{Dir: "db", Path: "/var/lib/postgresql/data"}),

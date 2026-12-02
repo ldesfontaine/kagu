@@ -174,6 +174,29 @@ func TestR_D1_4_ASignedOrderCannotPutAFolderInside(t *testing.T) {
 	}
 }
 
+// Un ordre signé dont un dossier porte le nom d'une autre unité sans dossier
+// (celle-ci y mettrait son premier) est refusé bad_order : R-D1-4, la même
+// définition qu'au rendu (agentwire.IsDataDirFree).
+func TestR_D1_4_ASignedOrderCannotTakeTheNameOfAnotherUnit(t *testing.T) {
+	order, two := readMountsGolden(t, "two")
+	clash := strings.Replace(two, "./data/app.cache:/cache", "./data/db:/cache", 1)
+	clash = strings.Replace(clash, "    volumes:\n      - ./data/db:/var/lib/postgresql/data\n", "", 1)
+	if clash == two || strings.Contains(clash, "/var/lib/postgresql/data") {
+		t.Fatalf("the variant is not the one wanted:\n%s", clash)
+	}
+	params := agentwire.DockerParams{ServiceID: order.ServiceID, Project: order.Project, Folder: order.Project, Compose: clash, DataDirs: []string{"app", "db"}}
+	if err := agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs); err == nil {
+		t.Fatal("CheckCompose accepted a folder on the name of another unit")
+	}
+	judged, err := decodeOrder(longOrder(1, agentwire.KindDockerDeploy, params))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, refused := readDockerOrder(judged, "/srv/workspace", false); refused == nil || refused.Reason != agentwire.ReasonBadOrder {
+		t.Fatalf("refused %+v", refused)
+	}
+}
+
 // Un lien symbolique à la place du second dossier refuse la montée avant
 // toute écriture (judgeDataDirs) : rien ne passe par le lien.
 func TestR_D1_4_ALinkInPlaceOfTheSecondFolderIsRefused(t *testing.T) {
