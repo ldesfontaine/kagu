@@ -30,7 +30,7 @@ var testCompose = composeFor("nextcloud")
 // composeFor rend le compose que le serveur rendrait pour ce projet Compose.
 func composeFor(project string) string {
 	compose, _, err := agentwire.RenderCompose(project, "svc_1", []agentwire.ComposeUnit{
-		{Name: "app", Image: "nextcloud:29.0.4", Ports: []string{"8080:80"}, DataPath: "/var/www/html"},
+		{Name: "app", Image: "nextcloud:29.0.4", Ports: []string{"8080:80"}, DataMounts: []agentwire.ComposeMount{{Dir: "app", Path: "/var/www/html"}}},
 		{Name: "db", Image: "postgres:16.4"},
 	})
 	if err != nil {
