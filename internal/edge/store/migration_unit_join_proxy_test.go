@@ -22,8 +22,8 @@ func migrateBeforeJoinProxy(t *testing.T) *DB {
 	exec(t, db, `INSERT INTO machines (id, name, created_at) VALUES ('m1', 'vps-1', 1)`)
 	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, title, nature, origin, compose_project, declared_by, created_at, updated_at)
 		VALUES ('svc_a', 'm1', 'blog', '', 'application', 'compose', 'blog', 'operator', 1, 1)`)
-	exec(t, db, `INSERT INTO service_units (id, service_id, name, kind, image, version, ports, data_path)
-		VALUES ('unt_app', 'svc_a', 'app', 'container', 'ghost', '5.96.0', '["2368"]', '/var/lib/ghost/content')`)
+	exec(t, db, `INSERT INTO service_units (id, service_id, name, kind, image, version, ports, data_mounts)
+		VALUES ('unt_app', 'svc_a', 'app', 'container', 'ghost', '5.96.0', '["2368"]', '[{"name":"data","path":"/var/lib/ghost/content","dir":"app"}]')`)
 	if err := db.apply(ctx, target, targetVersion); err != nil {
 		t.Fatalf("the migration fails on a base with a unit: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestMigrationJoinProxy_AnExistingUnitDoesNotJoin(t *testing.T) {
 	if got := text(t, db, `SELECT join_proxy FROM service_units WHERE id = 'unt_app'`); got != "0" {
 		t.Errorf("join_proxy = %q, want 0", got)
 	}
-	if got := text(t, db, `SELECT ports || ' ' || data_path FROM service_units WHERE id = 'unt_app'`); got != `["2368"] /var/lib/ghost/content` {
+	if got := text(t, db, `SELECT ports || ' ' || json_extract(data_mounts, '$[0].path') FROM service_units WHERE id = 'unt_app'`); got != `["2368"] /var/lib/ghost/content` {
 		t.Errorf("ports and data path: %q", got)
 	}
 }

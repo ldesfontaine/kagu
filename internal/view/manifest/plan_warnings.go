@@ -2,7 +2,6 @@ package manifest
 
 import (
 	"cmp"
-	"net"
 	"slices"
 	"strings"
 
@@ -16,12 +15,15 @@ import (
 // ce que les machines exécutent ou exposent. Ils passent en tête, avant le
 // diff : trois cents lignes ne se lisent pas, quelques signaux si. Chaque
 // texte prend l'objet puis la valeur : manifest.warn_<signal>. Les signaux
-// des commandes (D1, D2) et des fichiers qui citent un secret (D4) naissent
+// des commandes de D2 et des fichiers qui citent un secret (D4) naissent
 // avec leurs champs.
 const (
 	// KeyWarnNewRegistry : un dépôt d'image qu'aucun service de l'annuaire
 	// n'utilise aujourd'hui.
 	KeyWarnNewRegistry = "manifest.warn_new_registry"
+	// KeyWarnCommand : ce qu'une unité exécute, ajouté ou changé : command,
+	// entrypoint ou le test de santé.
+	KeyWarnCommand = "manifest.warn_command"
 	// KeyWarnProbePrivate : une sonde vers le réseau local ou la boucle
 	// locale.
 	KeyWarnProbePrivate = "manifest.warn_probe_private"
@@ -31,7 +33,7 @@ const (
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnCommand, KeyWarnProbePrivate, KeyWarnSocle}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -49,6 +51,7 @@ type Warning struct {
 func (b *builder) warnings(steps []step) []Warning {
 	found := []Warning{}
 	found = append(found, b.newRegistryWarnings(steps)...)
+	found = append(found, commandWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
 	slices.SortStableFunc(found, func(a, c Warning) int {
@@ -106,10 +109,51 @@ func (b *builder) newRegistryWarnings(steps []step) []Warning {
 	return found
 }
 
+// commandWarnings signale chaque unité d'un service écrit dont une
+// commande apparaît ou change ; en retirer une n'exécute rien de neuf. La
+// valeur est l'unité, puis la commande.
+func commandWarnings(steps []step) []Warning {
+	var found []Warning
+	for _, next := range writtenServices(steps) {
+		before := next.service.Before.Units
+		for _, unit := range next.service.Wanted.Units {
+			index := slices.IndexFunc(before, func(candidate directory.UnitDefinition) bool { return candidate.Name == unit.Name })
+			var kept directory.UnitDefinition
+			if index >= 0 {
+				kept = before[index]
+			}
+			if command, changed := changedCommand(kept, unit); changed {
+				found = append(found, warningOn(next.change, KeyWarnCommand, unit.Name+" : "+command))
+			}
+		}
+	}
+	return found
+}
+
+// changedCommand rend la première commande de after qui n'est pas celle de
+// before : command, entrypoint, puis le test de santé.
+func changedCommand(before, after directory.UnitDefinition) (string, bool) {
+	previous := commandsOf(before)
+	for index, command := range commandsOf(after) {
+		if len(command) > 0 && !slices.Equal(command, previous[index]) {
+			return strings.Join(command, " "), true
+		}
+	}
+	return "", false
+}
+
+func commandsOf(unit directory.UnitDefinition) [3][]string {
+	var health []string
+	if unit.Health != nil {
+		health = unit.Health.Test
+	}
+	return [3][]string{unit.Command, unit.Entrypoint, health}
+}
+
 // probePrivateWarnings signale une sonde créée, ou dont la cible change, vers
 // le réseau local ou la boucle locale : ce que seul probe.lan ouvre à une
-// sonde. Le juge est celui de la composition (egress.Private) ; un nom n'est
-// pas résolu ici, sauf « localhost », qui est la boucle locale partout.
+// sonde. Le juge est celui de la composition (egress.PrivateHost) ; un nom
+// n'est pas résolu ici.
 func probePrivateWarnings(steps []step) []Warning {
 	var found []Warning
 	for _, next := range steps {
@@ -121,20 +165,12 @@ func probePrivateWarnings(steps []step) []Warning {
 			continue
 		}
 		address, err := probe.ParseTarget(wanted.Kind, wanted.Target)
-		if err != nil || !privateHost(address.Host) {
+		if err != nil || !egress.PrivateHost(address.Host) {
 			continue
 		}
 		found = append(found, warningOn(next.change, KeyWarnProbePrivate, address.String()))
 	}
 	return found
-}
-
-func privateHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && egress.Private(ip)
 }
 
 // socleWarnings signale tout service du projet « socle » que le plan crée,

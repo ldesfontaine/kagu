@@ -63,5 +63,5 @@ func (s *Server) listAttention(w http.ResponseWriter, r *http.Request) {
 // attentionSources : ce que la liste lit, chacun chez son composant ; les
 // adresses, dans la base.
 func (s *Server) attentionSources() attention.Sources {
-	return attention.Sources{Requests: s.verbRequests, Machines: s.machines, Alerts: s.alerts, Services: s.reader, Containers: s.containers, Now: s.now(), Addresses: s.reader}
+	return attention.Sources{Requests: s.verbRequests, Machines: s.machines, Alerts: s.alerts, Services: s.reader, Containers: s.containers, Now: s.now(), Addresses: s.reader, InterfaceHost: s.directory.InterfaceHost()}
 }

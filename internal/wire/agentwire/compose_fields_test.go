@@ -3,6 +3,7 @@ package agentwire
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,7 +34,7 @@ func withNewFields(unit ComposeUnit, fields newUnitFields) ComposeUnit {
 // santé, cache n'en a pas.
 func appWithDatabase(t *testing.T) []ComposeUnit {
 	t.Helper()
-	app := withNewFields(ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"8080:2368"}, DataPath: "/var/lib/ghost/content"}, newUnitFields{
+	app := withNewFields(ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"8080:2368"}, DataMounts: todayMount("app", "/var/lib/ghost/content")}, newUnitFields{
 		Env: map[string]string{
 			"url": "https://blog.example.org", "database__client": "mysql",
 			"APP_PORT": "2368", "DB_HOST": "db", "EMPTY": "",
@@ -275,5 +276,27 @@ func TestR_D1_2_TheAgentRereadsTheFourFields(t *testing.T) {
 		if err := CheckCompose(variant, "blog", "svc_1", dataDirs); !errors.Is(err, ErrComposeNotOurs) {
 			t.Errorf("%s: accepted (%v)\n%s", name, err, variant)
 		}
+	}
+}
+
+// R-D1-3, côté agent : le fichier que le serveur rend avec ${address}
+// remplacé (le doré du serveur) est accepté tel quel ; le même fichier avec
+// le marqueur laissé est refusé. L'agent ne remplace rien.
+func TestR_D1_3_TheAgentAcceptsTheRenderedAddressAndRefusesTheMarker(t *testing.T) {
+	golden, err := os.ReadFile(filepath.Join(composeGoldenDir, "fields", "address.yml")) // #nosec G304 -- un fichier de testdata.
+	if err != nil {
+		t.Fatal(err)
+	}
+	const project, serviceID = "nextcloud", "svc_00000000000000b1"
+	dataDirs := []string{"app"}
+	if err := CheckCompose(string(golden), project, serviceID, dataDirs); err != nil {
+		t.Fatalf("the agent refuses the rendered file: %v", err)
+	}
+	left := strings.Replace(string(golden), "https://cloud.example.org/ou/cloud.example.org", "https://${address}/ou/${address}", 1)
+	if left == string(golden) {
+		t.Fatal("the golden file no longer carries the address")
+	}
+	if err := CheckCompose(left, project, serviceID, dataDirs); err == nil {
+		t.Fatal("the agent accepted a marker left in the file")
 	}
 }

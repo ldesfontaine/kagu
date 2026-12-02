@@ -117,7 +117,10 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"container_name", before.ContainerName, after.ContainerName)
 	c.redefine(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	c.redefine(prefix+"ports", strings.Join(before.Ports, ", "), strings.Join(after.Ports, ", "))
-	c.redefine(prefix+"data_path", before.DataPath, after.DataPath)
+	c.redefine(prefix+"data_mounts", dataMountsSummary(before.DataMounts), dataMountsSummary(after.DataMounts))
+	c.redefine(prefix+"command", strings.Join(before.Command, " "), strings.Join(after.Command, " "))
+	c.redefine(prefix+"entrypoint", strings.Join(before.Entrypoint, " "), strings.Join(after.Entrypoint, " "))
+	c.redefine(prefix+"memory_limit_mb", memorySummary(before.MemoryLimitMB), memorySummary(after.MemoryLimitMB))
 	c.redefine(prefix+"env", envSummary(before.Env), envSummary(after.Env))
 	c.redefine(prefix+"expose", strings.Join(before.Expose, ", "), strings.Join(after.Expose, ", "))
 	c.redefine(prefix+"depends_on", strings.Join(before.DependsOn, ", "), strings.Join(after.DependsOn, ", "))
@@ -145,6 +148,24 @@ func envSummary(env map[string]string) string {
 		pairs = append(pairs, key+"="+env[key])
 	}
 	return strings.Join(pairs, ", ")
+}
+
+// dataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que
+// l'annuaire pose, n'est pas ce que la déclaration demande.
+func dataMountsSummary(mounts []DataMount) string {
+	pairs := make([]string, 0, len(mounts))
+	for _, mount := range mounts {
+		pairs = append(pairs, mount.Name+":"+mount.Path)
+	}
+	return strings.Join(pairs, ", ")
+}
+
+// memorySummary : vide pour aucune limite.
+func memorySummary(megabytes int) string {
+	if megabytes == 0 {
+		return ""
+	}
+	return strconv.Itoa(megabytes)
 }
 
 // healthSummary dit le contrôle de santé en une valeur : le test, puis

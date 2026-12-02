@@ -93,6 +93,7 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2EApply(t, ts)
 	seedE2EVirtualized(t, ts)
 	seedE2EEdge(t, ts)
+	seedE2ELocalRegistry(t, ts)
 	seedE2EProjects(t, ts)
 	seedE2ESystemd(t, ts)
 	seedE2EProxmox(t, ts)
@@ -296,6 +297,17 @@ func seedE2EEdge(t *testing.T, ts *testServer) {
 		edge("7", "authelia", "authelia/authelia:4.38"),
 		edge("8", "crowdsec", "crowdsecurity/crowdsec:v1.6"),
 	)
+}
+
+// seedE2ELocalRegistry montre un service Compose dont l'image vient d'un
+// registre sur la machine (R-D1-16) : « Accepter » sa proposition pose la
+// question du registre local. L'étiquette épingle la version.
+func seedE2ELocalRegistry(t *testing.T, ts *testServer) {
+	t.Helper()
+	ts.recordOnRemote(t, container.Observed{
+		ContainerID: strings.Repeat("9", 64), Name: "essai-app-1", Group: "essai", ComposeService: "app", Image: "127.0.0.1:5000/essai/app:1.0",
+		State: container.StateRunning, CreatedAt: testNow.Add(-time.Hour),
+	})
 }
 
 // seedE2EProjects montre les deux portes (T05-16) : « blog », un projet à

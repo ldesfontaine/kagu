@@ -42,6 +42,9 @@ type bench struct {
 	// writes note chaque geste d'écriture que le fichier fait ; il peut aussi
 	// en faire échouer un.
 	writes *spy
+	// wikiAppName remplace « app » à l'amorçage : un service d'avant T06-10
+	// peut porter une unité au nom pointé.
+	wikiAppName string
 }
 
 func newBench(t *testing.T) *bench {
@@ -111,7 +114,11 @@ func (b *bench) seed(t *testing.T, reversed bool) {
 	unit := func(id, serviceID, name string, kind directory.UnitKind, policy container.UpdatePolicy) directory.Unit {
 		return directory.Unit{ID: id, ServiceID: serviceID, Name: name, Kind: kind, UpdatePolicy: policy}
 	}
-	wikiApp := unit("unit_00000000000000a1", "svc_00000000000000b1", "app", directory.UnitContainer, container.PolicyWatch)
+	appName := "app"
+	if b.wikiAppName != "" {
+		appName = b.wikiAppName
+	}
+	wikiApp := unit("unit_00000000000000a1", "svc_00000000000000b1", appName, directory.UnitContainer, container.PolicyWatch)
 	wikiApp.Image, wikiApp.Version, wikiApp.Ports = "ghcr.io/example/wiki", "2.4.1", []string{"8080:3000/tcp", "80"}
 	wikiDB := unit("unit_00000000000000a2", "svc_00000000000000b1", "db", directory.UnitContainer, container.PolicyHold)
 	wikiDB.Image, wikiDB.Version = "docker.io/library/postgres", "16.4"

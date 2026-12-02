@@ -1071,6 +1071,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   data_dirs: value,
   shared_with: value,
   state: value,
+  service_busy: value,
   last_run: actionRun,
   rollback_capable: value,
   last_update: shape<ServiceUpdate>("ServiceUpdate", {

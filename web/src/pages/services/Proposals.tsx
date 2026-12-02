@@ -5,6 +5,7 @@ import type { UndeclaredGroup } from "../../api/directory";
 import { proposedExportPath } from "../../api/manifest";
 import { Button } from "../../components/Button";
 import { Card, CardHeader } from "../../components/Card";
+import { ConfirmInline } from "../../components/ConfirmInline";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
 import { MoreMenu, type MenuAction } from "../../components/MoreMenu";
@@ -55,6 +56,21 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
       />
       <Failure error={actions.error} />
       {actions.all !== null && <AcceptAllNote result={actions.all} />}
+      {actions.question.current !== null && (
+        <div className="card-b cluster">
+          <span className="mono">{actions.question.current.name}</span>
+          <ConfirmInline
+            key={actions.question.current.key}
+            asking
+            question={t("directory.registry_local_question")}
+            onConfirm={actions.question.confirm}
+            onCancel={actions.question.cancel}
+            disabled={actions.busy}
+          >
+            {t("gap.accept")}
+          </ConfirmInline>
+        </div>
+      )}
       {proposals.length > 0 && (
         <>
           <p className="secondary card-b">{t("gap.proposals_text")}</p>
@@ -63,7 +79,7 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
               {proposals.map((group) => (
                 <GroupRow key={groupKey(group)} group={group}>
                   {group.adoptable && (
-                    <Button small disabled={actions.busy} onClick={() => actions.accept(acceptanceTarget(group))}>
+                    <Button small disabled={actions.busy} onClick={() => actions.accept({ containerID: acceptanceTarget(group), name: nameOf(group) })}>
                       {t("gap.accept")}
                     </Button>
                   )}
@@ -107,13 +123,14 @@ function proposalMenu(t: Translate, actions: ReturnType<typeof useProposalAction
 }
 
 // Ce que « Tout accepter » a fait : combien sont passées, et lesquelles ont
-// été refusées, avec le premier refus.
+// été refusées, avec le premier refus. Celles qui attendent la question du
+// registre local ne sont ni passées ni refusées : la question les suit.
 function AcceptAllNote({ result }: { result: AcceptAllResult }) {
   const t = useT();
   const first = result.refused[0];
   return (
     <div className="card-b" role="status">
-      <Pill tone={first === undefined ? "ok" : "warn"}>{t("gap.accept_all_done", result.total - result.refused.length, result.total)}</Pill>
+      <Pill tone={result.accepted === result.total ? "ok" : "warn"}>{t("gap.accept_all_done", result.accepted, result.total)}</Pill>
       {first !== undefined && (
         <>
           <p className="secondary">{t("gap.accept_all_refused", result.refused.map((refusal) => refusal.name).join(", "))}</p>

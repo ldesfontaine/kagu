@@ -16,7 +16,7 @@ import (
 func TestR_ADR_9_RenderJoinsTheServiceNetwork(t *testing.T) {
 	service := nextcloud()
 	service.Units[0].JoinProxy = true
-	compose, dataDirs, err := deploy.Render(service)
+	compose, dataDirs, err := deploy.Render(service, "")
 	if err != nil {
 		t.Fatal(err)
 	}

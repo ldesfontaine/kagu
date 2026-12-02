@@ -271,10 +271,11 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 // d'action, chacune avec sa raison : elles écrivent un objet au lieu d'agir
 // sur lui, n'écrivent que dans la base et se défont par un verbe.
 var levelOneWrites = map[string]string{
-	"link.declare":   "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
-	"link.remove":    "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
-	"project.create": "un projet se crée comme un objet ; project.delete le retire",
-	"project.update": "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
+	"link.declare":           "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
+	"link.remove":            "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
+	"service.address.remove": "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
+	"project.create":         "un projet se crée comme un objet ; project.delete le retire",
+	"project.update":         "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
 }
 
 // Seuls les POST d'action sont des verbes que le jeton exécute, hors les

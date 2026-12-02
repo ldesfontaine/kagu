@@ -40,9 +40,18 @@ type todayUnit struct {
 func (c goldenCase) composeUnits() []ComposeUnit {
 	units := make([]ComposeUnit, 0, len(c.Units))
 	for _, unit := range c.Units {
-		units = append(units, ComposeUnit{Name: unit.Name, Image: unit.Image, Ports: unit.Ports, DataPath: unit.DataPath})
+		units = append(units, ComposeUnit{Name: unit.Name, Image: unit.Image, Ports: unit.Ports, DataMounts: todayMount(unit.Name, unit.DataPath)})
 	}
 	return units
+}
+
+// todayMount : le dossier d'une unité d'avant T06-10, ./data/<unité> ;
+// aucun pour un chemin vide.
+func todayMount(unit, target string) []ComposeMount {
+	if target == "" {
+		return nil
+	}
+	return []ComposeMount{{Dir: unit, Path: target}}
 }
 
 // readGoldenCases lit chaque <cas>.json du dossier, par nom.

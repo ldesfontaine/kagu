@@ -32,7 +32,7 @@ const (
 // sur le réseau par défaut du service (D5 §92).
 func exposedUnits(t *testing.T) []ComposeUnit {
 	t.Helper()
-	app := ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"2368"}, DataPath: "/var/lib/ghost/content", JoinProxy: true}
+	app := ComposeUnit{Name: "app", Image: "ghost:5.96.0", Ports: []string{"2368"}, DataMounts: []ComposeMount{{Dir: "app", Path: "/var/lib/ghost/content"}}, JoinProxy: true}
 	return []ComposeUnit{app, {Name: "db", Image: "mariadb:11.4"}}
 }
 
