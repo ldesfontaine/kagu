@@ -24,6 +24,15 @@ describe("le verrou d'un service se lit dans l'état rendu par l'API", () => {
     expect(plan.slice(0, plan.indexOf("\n}"))).toMatch(/\n\s+state: /);
   });
 
+  it("le plan porte le verrou, que les deux cartes lisent sans état d'écran", () => {
+    const api = read("api/directory.ts");
+    const plan = api.slice(api.indexOf("export interface DeployPlan"));
+    expect(plan.slice(0, plan.indexOf("\n}"))).toMatch(/\n\s+service_busy: boolean/);
+    expect(read("components/DeployCard.tsx")).toContain("service_busy");
+    expect(read("components/UpdateCard.tsx")).toContain("plan.data.service_busy");
+    expect(read("components/UpdateCard.tsx")).not.toContain('"in_progress"');
+  });
+
   it("le mot « en cours » est un état d'un service déclaré", () => {
     expect(read("api/directory.ts")).toMatch(/type DeclaredServiceState = [^;]*"in_progress"/);
   });

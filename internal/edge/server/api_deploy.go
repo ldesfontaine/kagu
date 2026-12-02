@@ -43,6 +43,10 @@ type deployPlanJSON struct {
 	// geste tient son verrou : la fiche grise « Redéployer » d'après lui. Vide
 	// quand rien ne dit l'état.
 	State string `json:"state"`
+	// Vrai quand un geste tient le verrou du service, même si sa machine ne
+	// signale plus et que state se tait : la fiche et la carte Mise à jour
+	// grisent d'après lui, avec la raison deploy.service_busy.
+	ServiceBusy bool `json:"service_busy"`
 	// Le dernier ordre de déploiement du service, null s'il n'y en a pas ou
 	// plus.
 	LastRun *actionRunJSON `json:"last_run"`
@@ -112,11 +116,16 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	shown, err := s.shownStates(r.Context(), []directory.Service{plan.Service})
+	busy, err := s.reader.ServicesWithOpenRun(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	shown, err := s.shownStates(r.Context(), []directory.Service{plan.Service}, busy)
 	if s.failed(w, r, err, nil) {
 		return
 	}
 	written := deployPlanToJSON(plan)
+	written.ServiceBusy = busy[plan.Service.ID]
 	if state := shown[plan.Service.ID]; state.Known {
 		written.State = string(state.State)
 	}
