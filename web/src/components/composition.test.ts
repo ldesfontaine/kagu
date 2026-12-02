@@ -191,6 +191,7 @@ const absentFromShowcase: string[] = [
   "components/ThresholdForm.tsx : ThresholdForm",
   "components/UpdateCard.tsx : UpdateCard",
   "components/UptimeBar.tsx : UptimeBar",
+  "components/VerbRequestsCard.tsx : ConfirmRequest",
   "components/VerbRequestsCard.tsx : VerbRequestsCard",
   "components/Verdict.tsx : Verdict",
   "components/Wizard.tsx : WizardBar",

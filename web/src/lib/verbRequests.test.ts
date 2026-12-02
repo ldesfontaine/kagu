@@ -57,3 +57,14 @@ test("a line of the diff says both sides, an empty one by its word", () => {
     "verb_request.declaration_change:units[db]:verb_request.declaration_empty:postgres:16",
   );
 });
+
+test("an address added to a service says the host and the path, the path defaulting to /", () => {
+  const adding: VerbRequest = {
+    ...request,
+    verb: "service.address.add",
+    object: { id: "svc_1", name: "wiki" },
+    body: { host: "x.autre-domaine.example.org", path: "/" },
+  };
+  expect(requestPhrase(t, adding)).toBe("verb_request.service_address_add:x.autre-domaine.example.org:/:wiki");
+  expect(requestPhrase(t, { ...adding, body: { host: "x.autre-domaine.example.org" } })).toBe("verb_request.service_address_add:x.autre-domaine.example.org:/:wiki");
+});

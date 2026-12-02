@@ -70,8 +70,9 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
 // La confirmation d'une demande : une déclaration montre son diff dans la
 // fenêtre commune (mode « request ») ; un retrait de projet montre son plan
 // (ce qui le retient, les services qui deviennent non rangés) ; une
-// suppression de machine garde la sienne, qui dit ce qui part.
-function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
+// suppression de machine garde la sienne, qui dit ce qui part ; tout autre
+// verbe se confirme par une question simple, jamais par la fenêtre d'une machine.
+export function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
   const t = useT();
   if (request.verb === declareService) {
     return (
@@ -101,10 +102,23 @@ function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: (
       />
     );
   }
+  if (request.verb === "machine.delete") {
+    return (
+      <DeleteMachineDialog
+        machine={request.object}
+        fixedKeepHistory={requestKeepsHistory(request)}
+        perform={() => confirmVerbRequest(request.id)}
+        onDone={onClose}
+        onClose={onClose}
+      />
+    );
+  }
   return (
-    <DeleteMachineDialog
-      machine={request.object}
-      fixedKeepHistory={requestKeepsHistory(request)}
+    <ConfirmGesture
+      confirm={{ mode: "request" }}
+      title={t("verb_request.title")}
+      question={`${requestPhrase(t, request)} ?`}
+      confirmLabel={t("verb_request.confirm")}
       perform={() => confirmVerbRequest(request.id)}
       onDone={onClose}
       onClose={onClose}
