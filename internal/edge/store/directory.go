@@ -96,12 +96,7 @@ func writeProvides(ctx context.Context, tx *sql.Tx, service directory.Service) e
 }
 
 func (db *DB) GetDeclaredService(ctx context.Context, id string) (directory.Service, error) {
-	return getDeclaredService(ctx, db.sql, id)
-}
-
-// getDeclaredService : q est la base, ou la transaction d'une migration.
-func getDeclaredService(ctx context.Context, q planQuerier, id string) (directory.Service, error) {
-	row := q.QueryRowContext(ctx, `SELECT `+declaredServiceColumns+declaredServiceFrom+` WHERE s.id = ?`, id)
+	row := db.sql.QueryRowContext(ctx, `SELECT `+declaredServiceColumns+declaredServiceFrom+` WHERE s.id = ?`, id)
 	service, err := scanDeclaredService(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return directory.Service{}, directory.ErrNotFound
@@ -110,7 +105,7 @@ func getDeclaredService(ctx context.Context, q planQuerier, id string) (director
 		return directory.Service{}, err
 	}
 	services := []directory.Service{service}
-	if err := attachServiceParts(ctx, q, services, partsScope{serviceID: id}); err != nil {
+	if err := db.attachServiceParts(ctx, services, partsScope{serviceID: id}); err != nil {
 		return directory.Service{}, err
 	}
 	return services[0], nil
@@ -144,7 +139,7 @@ func (db *DB) ListDeclaredServices(ctx context.Context, filter directory.Filter)
 	if err != nil {
 		return nil, err
 	}
-	if err := attachServiceParts(ctx, db.sql, services, partsScope{filter: filter}); err != nil {
+	if err := db.attachServiceParts(ctx, services, partsScope{filter: filter}); err != nil {
 		return nil, err
 	}
 	return services, nil
@@ -214,12 +209,12 @@ func (scope partsScope) where(column string) (string, []any) {
 
 // attachServiceParts remplit les unités et les fournitures des services lus :
 // deux lectures pour la liste entière, jamais deux par ligne.
-func attachServiceParts(ctx context.Context, q querier, services []directory.Service, scope partsScope) error {
+func (db *DB) attachServiceParts(ctx context.Context, services []directory.Service, scope partsScope) error {
 	position := make(map[string]int, len(services))
 	for index, service := range services {
 		position[service.ID] = index
 	}
-	units, err := listUnits(ctx, q, scope)
+	units, err := db.listUnits(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -228,7 +223,7 @@ func attachServiceParts(ctx context.Context, q querier, services []directory.Ser
 			services[index].Units = append(services[index].Units, unit)
 		}
 	}
-	provides, err := listProvides(ctx, q, scope)
+	provides, err := db.listProvides(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -245,14 +240,14 @@ type serviceLink struct {
 	member string
 }
 
-func listProvides(ctx context.Context, q querier, scope partsScope) ([]serviceLink, error) {
+func (db *DB) listProvides(ctx context.Context, scope partsScope) ([]serviceLink, error) {
 	where, args := scope.where(`service_id`)
-	return listServiceLinks(ctx, q,
+	return db.listServiceLinks(ctx,
 		`SELECT service_id, capability FROM service_provides`+where+` ORDER BY service_id, capability`, args...)
 }
 
-func listServiceLinks(ctx context.Context, q querier, query string, args ...any) ([]serviceLink, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
+func (db *DB) listServiceLinks(ctx context.Context, query string, args ...any) ([]serviceLink, error) {
+	rows, err := db.sql.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list service links: %w", err)
 	}
