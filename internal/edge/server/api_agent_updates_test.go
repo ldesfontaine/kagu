@@ -299,7 +299,7 @@ func TestVerbs_NoVerbSignsOrImportsARelease(t *testing.T) {
 		if _, allowed := releaseKeyHomes[relative]; allowed {
 			return
 		}
-		for _, at := range releaseKeyCalls(fileSet, file) {
+		for _, at := range releaseKeyMentions(fileSet, file) {
 			t.Errorf("%s : seule la commande « kagu release » signe ou lit la clé privée", at)
 		}
 	})
@@ -312,11 +312,16 @@ var releaseKeyHomes = map[string]string{
 	"internal/kit/release/releasetest/releasetest.go": "l'outil des tests, qui signe des versions factices avec une clé jetable",
 }
 
-// releaseKeyCalls relève les appels à Sign, ParsePrivateKey et GenerateKey
-// du paquet des versions, reconnu par son chemin d'import, quel que soit le
-// nom sous lequel le fichier l'importe : « position: appel ». Un import par
-// point se relève lui-même : ses appels n'auraient plus de paquet à lire.
-func releaseKeyCalls(fileSet *token.FileSet, file *ast.File) []string {
+// releaseKeyNames : relève toute mention de Sign, ParsePrivateKey ou
+// GenerateKey du paquet des versions, appelée ou prise comme valeur : une
+// fonction qu'on range dans une variable se signe aussi.
+var releaseKeyNames = []string{"Sign", "ParsePrivateKey", "GenerateKey"}
+
+// releaseKeyMentions relève les mentions de ces noms dans le paquet des
+// versions, reconnu par son chemin d'import, quel que soit le nom sous lequel
+// le fichier l'importe : « position: mention ». Un import par point se relève
+// lui-même : ses mentions n'auraient plus de paquet à lire.
+func releaseKeyMentions(fileSet *token.FileSet, file *ast.File) []string {
 	var found []string
 	names := map[string]bool{}
 	for _, spec := range file.Imports {
@@ -333,16 +338,12 @@ func releaseKeyCalls(fileSet *token.FileSet, file *ast.File) []string {
 		}
 	}
 	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
+		selector, ok := node.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if pkg, ok := selector.X.(*ast.Ident); ok && names[pkg.Name] && slices.Contains([]string{"Sign", "ParsePrivateKey", "GenerateKey"}, selector.Sel.Name) {
-			found = append(found, fileSet.Position(call.Pos()).String()+": "+pkg.Name+"."+selector.Sel.Name)
+		if pkg, ok := selector.X.(*ast.Ident); ok && names[pkg.Name] && slices.Contains(releaseKeyNames, selector.Sel.Name) {
+			found = append(found, fileSet.Position(selector.Pos()).String()+": "+pkg.Name+"."+selector.Sel.Name)
 		}
 		return true
 	})
