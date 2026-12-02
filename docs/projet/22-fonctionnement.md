@@ -6720,7 +6720,7 @@ toute requête `/api/…` : mcp-maison joint Kagu par l'IP de `listen`
 (`KAGU_URL`), un hôte reconnu ; un nom que `public_url` ignore est refusé
 en `403 bad_host`.
 
-**La liste fermée des lectures** (`apiTokenRoutes`, `internal/edge/server/routes.go`) :
+**La liste fermée des lectures** (`apiTokenRoutes`, `internal/edge/server/route_access.go`) :
 32 lectures, toutes en `GET`, figées par un test qui vérifie que chaque entrée
 est une vraie route et que **toute autre route de l'API, y compris
 `POST /api/settings/api-tokens`, répond 403 à un jeton `read`**. C'est une
