@@ -3,11 +3,11 @@ package directory
 import (
 	"context"
 	"fmt"
-	"net"
 	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/egress"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
@@ -60,7 +60,8 @@ func (d *Directory) JudgeAddress(request AddressRequest) (AddressRequest, error)
 	if host == d.interfaceHost {
 		return AddressRequest{}, ErrAddressHostReserved
 	}
-	if _, _, hasPort := splitPort(request.Host); hasPort {
+	// Une adresse de service n'a pas de port : c'est celui du service.
+	if egress.HostName(request.Host) != request.Host {
 		return AddressRequest{}, ErrAddressHostInvalid
 	}
 	path := request.Path
@@ -71,13 +72,6 @@ func (d *Directory) JudgeAddress(request AddressRequest) (AddressRequest, error)
 		return AddressRequest{}, ErrAddressPathInvalid
 	}
 	return AddressRequest{Host: host, Path: path}, nil
-}
-
-// splitPort dit si l'hôte porte un port : une adresse de service n'en a pas,
-// son port est celui du service.
-func splitPort(host string) (name, port string, hasPort bool) {
-	name, port, err := net.SplitHostPort(host)
-	return name, port, err == nil
 }
 
 func validAddressPath(path string) bool {
