@@ -95,10 +95,17 @@ type testServer struct {
 
 // publicResolver résout tout nom vers une adresse publique de
 // documentation : le banc ne sort pas sur le réseau, et un registre nommé n'y
-// est jamais local (R-D1-16). Une adresse écrite se juge sans lui.
+// est jamais local (R-D1-16). Une adresse écrite se juge sans lui. Seul
+// unresolvedRegistry ne résout pas.
 type publicResolver struct{}
 
-func (publicResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
+// unresolvedRegistry est le nom de registre que le DNS du banc ne connaît pas.
+const unresolvedRegistry = "registry.unresolved.example.org"
+
+func (publicResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	if host == unresolvedRegistry {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
 	return []net.IPAddr{{IP: net.ParseIP("203.0.113.10")}}, nil
 }
 

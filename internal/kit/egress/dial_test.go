@@ -80,6 +80,34 @@ func TestPrivate_LocalNetworkAddresses(t *testing.T) {
 	}
 }
 
+// Un hôte de registre s'écrit avec ou sans port : la découpe vit dans
+// PrivateHost et LoopbackHost, une fois.
+func TestPrivateHost_WithOrWithoutPort(t *testing.T) {
+	cases := []struct {
+		host              string
+		private, loopback bool
+	}{
+		{"localhost", true, true},
+		{"LOCALHOST:5000", true, true},
+		{"127.0.0.1:5000", true, true},
+		{"[::1]:5000", true, true},
+		{"::1", true, true},
+		{"172.17.0.1:5000", true, false},
+		{"10.0.0.5", true, false},
+		{"192.0.2.14:443", false, false},
+		{"registry.example.org:5000", false, false},
+		{"registry.example.org", false, false},
+	}
+	for _, c := range cases {
+		if got := PrivateHost(c.host); got != c.private {
+			t.Errorf("PrivateHost(%q) = %v, want %v", c.host, got, c.private)
+		}
+		if got := LoopbackHost(c.host); got != c.loopback {
+			t.Errorf("LoopbackHost(%q) = %v, want %v", c.host, got, c.loopback)
+		}
+	}
+}
+
 // Le lien-local et les métadonnées d'hébergeur restent interdits que le
 // réseau local soit permis ou non : le droit probe.lan ne les ouvre pas.
 func TestDialWith_NeverReachesForbiddenAddresses(t *testing.T) {

@@ -7085,25 +7085,34 @@ l'hôte du registre de chaque image **nouvelle** (unité ajoutée, ou unité
 gardée dont le registre change ; `registry.Parse`) :
 `directory.CheckRegistries` (`internal/domain/directory/service.go`). Une
 adresse écrite et `localhost` se jugent sans résolution
-(`egress.PrivateHost`) ; un nom est résolu, et une seule adresse
+(`egress.PrivateHost`, hôte avec ou sans port) ; un nom est résolu par le
+seul `resolve` du paquet (`address_verdict.go`), et une seule adresse
 `egress.Forbidden` ou `egress.Private` suffit (boucle locale, pont Docker,
-réseau privé, `100.64.0.0/10`, lien-local). Un nom qui ne résout pas est
-tenu pour local : le doute ferme, la personne voit la question. Une image
-qui reste ne se rejuge pas : sa version se change par jeton au niveau 1.
+réseau privé, `100.64.0.0/10`, lien-local). Trois états : public, local,
+non résolu. Le handler dit qui déclare (`directory.Declarant` : jeton,
+personne, personne qui a confirmé) ; le composant juge. Une image qui reste
+ne se rejuge pas : sa version se change par jeton au niveau 1.
+`TestOneDefinition_RegistryHostIsJudgedOnce` tient un seul `LookupIPAddr`
+dans `internal/domain/directory`, et aucune découpe hôte:port ni
+`"localhost"` dans `kit/registry` et `domain/directory` hors des exceptions
+déclarées.
 
 | Qui déclare | Réponse |
 | --- | --- |
-| Une personne, sans accord | `422 directory.registry_local` : l'écran montre la question (« ce registre est sur ta machine ou ton réseau ») |
+| Une personne, sans accord | `422 directory.registry_local` : l'assistant pose la question `directory.registry_local_question` (« Ce registre est sur ta machine ou ton réseau ? ») ; « Confirmer » renvoie le même corps avec `local_registry: true` (`ServiceWizard.tsx`, `save`) |
 | Une personne, avec `local_registry: true` dans le corps | Écrit |
+| Une personne, nom non résolu | Écrit, sans question : le serveur ne résout pas comme la machine qui tire |
 | Un jeton | `422 directory.registry_local`, **avant** toute demande (`boundedVerb`) ; `local_registry` n'est pas dans le corps du verbe : `400 bad_json` |
+| Un jeton, nom non résolu | `422 directory.registry_local` (même clé : pas d'oracle sur le DNS du serveur) |
 | Le rejeu d'une demande confirmée | Rejugé sous le jeton (R-GESTE-8) : `422 directory.registry_local`, rien d'écrit. La confirmation de la demande ne vaut pas accord du registre |
 
 Le handler (`createDeclaredService`, `updateDeclaredService`) juge avant
 l'écriture ; c'est ce que le rejeu appelle, le jeton dans le contexte. Le
 serveur résout comme lui, pas comme l'agent qui tire : un nom public pour
 le serveur peut être privé pour la machine. Une déclaration par `apply`
-n'est pas jugée ici (signal `manifest.warn_new_registry`). Coût : une
-résolution DNS par registre nouveau à chaque déclaration.
+n'est pas jugée ici (signal `manifest.warn_new_registry` ; #1097). Coût :
+une résolution DNS par registre nouveau à chaque déclaration ; un DNS du
+serveur en panne ne bloque plus une personne, il refuse un jeton.
 
 **Le socle hors de portée** (R-A4-14, R-GESTE-6, S-9). Avant le niveau, après
 la lecture du corps, `admitDoor` refuse `403 api_token.protected_service`,

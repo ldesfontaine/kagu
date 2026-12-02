@@ -5,22 +5,28 @@ import (
 	"testing"
 )
 
-// R-D1-16 : le refus d'un registre local se dit dans chaque langue ; en
-// français, c'est la question que la personne voit avant de confirmer.
+// R-D1-16 : le refus d'un registre local et la question que la personne voit
+// se disent dans chaque langue ; en français, les phrases du dossier
+// (06-interface §5).
 func TestR_D1_16_TheLocalRegistryRefusalIsTranslated(t *testing.T) {
 	catalogs, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	wants := map[Code]string{"fr": "ta machine ou ton réseau"}
+	wants := map[string]string{
+		"directory.registry_local":          "Cette image vient d'un registre sur ta machine ou ton réseau",
+		"directory.registry_local_question": "Ce registre est sur ta machine ou ton réseau ?",
+	}
 	for _, code := range Codes() {
-		text := catalogs[code].Get("directory.registry_local")
-		if strings.HasPrefix(text, "[") {
-			t.Errorf("%s: directory.registry_local is missing", code)
-			continue
-		}
-		if want, ok := wants[code]; ok && !strings.Contains(text, want) {
-			t.Errorf("%s: directory.registry_local = %q, want %q in it", code, text, want)
+		for key, want := range wants {
+			text := catalogs[code].Get(key)
+			if strings.HasPrefix(text, "[") {
+				t.Errorf("%s: %s is missing", code, key)
+				continue
+			}
+			if code == "fr" && !strings.Contains(text, want) {
+				t.Errorf("fr: %s = %q, want %q in it", key, text, want)
+			}
 		}
 	}
 }

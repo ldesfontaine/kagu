@@ -138,6 +138,36 @@ test("saisir à la main : l'étape Projet crée un projet sans quitter l'assista
   expect(findings.unknown()).toEqual([]);
 });
 
+// R-D1-16 : une image d'un registre sur la machine ou son réseau n'est pas
+// refusée sans recours ; l'assistant pose la question, « Confirmer » déclare.
+test("saisir à la main une image d'un registre local : la question, Confirmer, le service est déclaré", async ({ page, findings }) => {
+  await page.goto("/services/annuaire/nouveau");
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByRole("button", { name: label("directory.pick_manual"), exact: true }).click();
+  await dialog.locator("#service-name").fill("registre-local");
+  await dialog.locator("#service-compose").fill("e2e-registre");
+  await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
+  await dialog.locator("#unit-0-name").fill("app");
+  await dialog.locator("#unit-0-image").fill("127.0.0.1:5000/essai/app");
+  // Une version épinglée et un projet : la fiche qui suit sait le déployer.
+  await dialog.locator(".fold-head", { hasText: label("wizard.advanced") }).click();
+  await dialog.locator("#unit-0-version").fill("1.0");
+  await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
+  await dialog.locator("#service-new-project").fill("e2e-registre");
+  await dialog.getByRole("button", { name: label("directory.projects_new_create"), exact: true }).click();
+  await expect(dialog.locator("#service-project")).toContainText("e2e-registre");
+  await dialog.getByRole("button", { name: label("wizard.next"), exact: true }).click();
+  await dialog.getByRole("button", { name: label("directory.create"), exact: true }).click();
+
+  const question = dialog.getByRole("group", { name: label("directory.registry_local_question") });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: label("confirm.yes"), exact: true }).click();
+
+  await expect(page).toHaveURL(/\/services\/annuaire\/svc_/);
+  await expect(page.locator("main")).toContainText("registre-local");
+  expect(findings.unknown()).toEqual([]);
+});
+
 // L'assistant tient à 900 px de haut (la fenêtre du parcours) : à chaque
 // étape d'une saisie à la main, le bouton qui passe à la suite se voit sans
 // défiler. Une aide de trop sous un champ le repousse sous le pli.

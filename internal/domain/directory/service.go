@@ -242,35 +242,62 @@ func CheckDeclaration(definition ServiceDefinition, before string) error {
 	return definition.Validate()
 }
 
-// CheckRegistries juge, au moment de déclarer, l'hôte du registre de chaque
-// image nouvelle de after (R-D1-16) : une image d'un registre sur la machine
-// ou son réseau est refusée (ErrRegistryLocal), sauf si une personne l'a
-// confirmé. Un jeton ne confirme jamais : c'est à l'appelant de ne pas le
-// lui laisser dire.
-func (d *Directory) CheckRegistries(ctx context.Context, before, after ServiceDefinition, confirmed bool) error {
-	if confirmed || len(d.localRegistries(ctx, before, after)) == 0 {
-		return nil
-	}
-	return ErrRegistryLocal
-}
+// Declarant dit qui déclare, pour juger le registre d'une image nouvelle
+// (R-D1-16). Le zéro est le jeton : qui ne se dit pas ne confirme rien.
+type Declarant int
 
-// localRegistries rend, sans doublon, les registres locaux des images que
-// after introduit : une unité ajoutée, ou une unité gardée dont le registre
-// change. Une image qui reste ne se rejuge pas : sa version se change par
-// jeton au niveau 1.
-func (d *Directory) localRegistries(ctx context.Context, before, after ServiceDefinition) []string {
-	var local []string
+const (
+	// DeclaredByToken : un jeton d'API, qui ne confirme jamais.
+	DeclaredByToken Declarant = iota
+	// DeclaredByPerson : une personne connectée qui n'a pas confirmé.
+	DeclaredByPerson
+	// ConfirmedByPerson : une personne qui a répondu oui à la question « Ce
+	// registre est sur ta machine ou ton réseau ? ».
+	ConfirmedByPerson
+)
+
+// registryHost est ce que le serveur sait de l'hôte d'un registre.
+type registryHost int
+
+const (
+	registryPublic registryHost = iota
+	// registryLocal : la machine ou son réseau (egress.Forbidden ou
+	// egress.Private), écrit ou résolu.
+	registryLocal
+	// registryUnresolved : un nom que le DNS du serveur ne résout pas.
+	registryUnresolved
+)
+
+// CheckRegistries juge, au moment de déclarer, l'hôte du registre de chaque
+// image nouvelle de after (R-D1-16). Un jeton est refusé pour un registre
+// local comme pour un nom non résolu, sous la même clé : une clé à part lui
+// dirait quels noms le serveur résout. Une personne voit la question pour un
+// registre local tant qu'elle n'a pas confirmé ; un nom non résolu s'écrit
+// sans question, le serveur ne résout pas comme la machine qui tire.
+func (d *Directory) CheckRegistries(ctx context.Context, before, after ServiceDefinition, declarant Declarant) error {
 	for _, host := range newRegistries(before, after) {
-		if !slices.Contains(local, host) && d.isLocalRegistry(ctx, host) {
-			local = append(local, host)
+		if refusesRegistry(declarant, d.judgeRegistryHost(ctx, host)) {
+			return ErrRegistryLocal
 		}
 	}
-	return local
+	return nil
 }
 
-// newRegistries rend le registre de chaque image nouvelle de after, les
+func refusesRegistry(declarant Declarant, host registryHost) bool {
+	switch host {
+	case registryLocal:
+		return declarant != ConfirmedByPerson
+	case registryUnresolved:
+		return declarant == DeclaredByToken
+	}
+	return false
+}
+
+// newRegistries rend, sans doublon, le registre de chaque image nouvelle de
+// after : une unité ajoutée, ou une unité gardée dont le registre change, les
 // unités appariées par identifiant comme Classify les apparie. Une image qui
-// ne se lit pas n'en a pas : la validation la refusera.
+// reste ne se rejuge pas : sa version se change par jeton au niveau 1. Une
+// image qui ne se lit pas n'a pas de registre : la validation la refusera.
 func newRegistries(before, after ServiceDefinition) []string {
 	declared := make(map[string]string, len(before.Units))
 	for _, unit := range before.Units {
@@ -281,7 +308,7 @@ func newRegistries(before, after ServiceDefinition) []string {
 	var registries []string
 	for _, unit := range after.Units {
 		ref, err := registry.Parse(unit.Image)
-		if unit.Image == "" || err != nil {
+		if unit.Image == "" || err != nil || slices.Contains(registries, ref.Registry) {
 			continue
 		}
 		if previous, kept := declared[unit.ID]; unit.ID == "" || !kept || previous != ref.Registry {
@@ -291,30 +318,21 @@ func newRegistries(before, after ServiceDefinition) []string {
 	return registries
 }
 
-// isLocalRegistry juge l'hôte d'un registre par egress.Forbidden et
-// egress.Private : la boucle locale, le pont Docker, un réseau privé, le
-// lien-local. Un nom est résolu ; une seule adresse locale suffit, et un nom
-// qui ne résout pas est tenu pour local : le doute ferme, la personne voit la
-// question.
-func (d *Directory) isLocalRegistry(ctx context.Context, host string) bool {
-	if name, _, err := net.SplitHostPort(host); err == nil {
-		host = name
-	}
+// judgeRegistryHost juge l'hôte écrit d'un registre, avec ou sans port :
+// « localhost » et une adresse locale sans résoudre (egress.PrivateHost), un
+// nom par ce qu'il résout ; une seule adresse locale suffit.
+func (d *Directory) judgeRegistryHost(ctx context.Context, host string) registryHost {
 	if egress.PrivateHost(host) {
-		return true
+		return registryLocal
 	}
-	ips := []net.IP{net.ParseIP(host)}
-	if ips[0] == nil {
-		found, err := d.resolver.LookupIPAddr(ctx, host)
-		if err != nil || len(found) == 0 {
-			return true
-		}
-		ips = ips[:0]
-		for _, address := range found {
-			ips = append(ips, address.IP)
-		}
+	ips := resolve(ctx, d.resolver, egress.HostName(host))
+	switch {
+	case len(ips) == 0:
+		return registryUnresolved
+	case localAddress(ips) != nil:
+		return registryLocal
 	}
-	return slices.ContainsFunc(ips, func(ip net.IP) bool { return egress.Forbidden(ip) || egress.Private(ip) })
+	return registryPublic
 }
 
 // settle rattache de nouveau les conteneurs des machines dites, une fois

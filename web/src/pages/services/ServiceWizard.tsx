@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type Origin, type Project, type ProposalSource } from "../../api/directory";
@@ -6,6 +6,7 @@ import { useMachines, type Machine } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
+import { ConfirmInline } from "../../components/ConfirmInline";
 import { Checkbox, Checks, Field, Input } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { Modal } from "../../components/Modal";
@@ -15,6 +16,7 @@ import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
 import { useT, type Translate } from "../../i18n/context";
 import {
+  asksLocalRegistry,
   capabilities,
   categories,
   emptyServiceForm,
@@ -112,13 +114,30 @@ export function ServiceWizard() {
   const ready = !isChoosing && (form.isFilled || (!isEditing && !awaitingProposal));
   const base = start ?? { ...empty, machineID: first?.id ?? "" };
 
-  const save = () => {
-    const body = serviceRequestOf(values);
+  // La question du registre local suit le refus du serveur ; « Annuler » la
+  // referme. « Confirmer » renvoie les valeurs du dernier envoi, avec l'accord.
+  const lastSent = useRef<ServiceFormValues | null>(null);
+  const [questionClosed, setQuestionClosed] = useState(false);
+  const asking = !questionClosed && asksLocalRegistry(action.error);
+  const send = (sent: ServiceFormValues, localRegistry: boolean) => {
+    lastSent.current = sent;
+    const body = serviceRequestOf(sent, localRegistry);
     action.run(() => saveDeclaredService(id, body), {
       topic: "directory",
       onDone: (saved) => void navigate(`/services/annuaire/${saved.id}`, { replace: true }),
     });
   };
+  const save = () => {
+    setQuestionClosed(false);
+    send(values, false);
+  };
+  const confirmLocalRegistry = () => {
+    setQuestionClosed(true);
+    if (lastSent.current !== null) {
+      send(lastSent.current, true);
+    }
+  };
+  const submitLabel = isEditing ? t("directory.save") : t("directory.create");
 
   const header = heading(t, isEditing, accepting, unit !== "");
   return (
@@ -140,10 +159,17 @@ export function ServiceWizard() {
           mode={isEditing ? "edit" : "create"}
           startAt={startAt}
           onSubmit={save}
-          submitLabel={isEditing ? t("directory.save") : t("directory.create")}
+          submitLabel={submitLabel}
           submitIcon={isEditing ? "check" : "plus"}
           busy={action.busy}
           error={action.error}
+          errorAside={
+            asking && (
+              <ConfirmInline asking question={t("directory.registry_local_question")} onConfirm={confirmLocalRegistry} onCancel={() => setQuestionClosed(true)} disabled={action.busy}>
+                {submitLabel}
+              </ConfirmInline>
+            )
+          }
         />
       )}
     </Modal>

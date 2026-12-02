@@ -242,7 +242,7 @@ const authHost = "auth.docker.io"
 
 func (c *Client) fetchToken(ctx context.Context, registry string, challenge map[string]string, credentials Credentials, signed bool) (bearerToken, error) {
 	realm, err := url.Parse(challenge["realm"])
-	if err != nil || realm.Host == "" || realm.Scheme != "https" && !(realm.Scheme == "http" && isLoopback(registry)) {
+	if err != nil || realm.Host == "" || realm.Scheme != "https" && !(realm.Scheme == "http" && egress.LoopbackHost(registry)) {
 		return bearerToken{}, ErrUnauthorized
 	}
 	if !realmReachable(registry, realm.Hostname()) {
@@ -326,7 +326,7 @@ func basicAuthorization(credentials Credentials) string {
 // scheme : TLS partout, sauf vers la boucle locale, où Docker lui-même
 // parle en clair ; c'est aussi là que les tests jouent un registre.
 func scheme(registry string) string {
-	if isLoopback(registry) {
+	if egress.LoopbackHost(registry) {
 		return "http://"
 	}
 	return "https://"
@@ -341,24 +341,5 @@ func realmReachable(registry, realmHost string) bool {
 	if ip := net.ParseIP(realmHost); ip != nil && egress.Forbidden(ip) {
 		return false
 	}
-	return !egress.PrivateHost(realmHost) || isPrivate(registry)
-}
-
-// isPrivate dit si l'hôte d'un registre, avec ou sans port, est écrit dans
-// le réseau local (egress.PrivateHost).
-func isPrivate(host string) bool {
-	name, _, err := net.SplitHostPort(host)
-	if err != nil {
-		name = host
-	}
-	return egress.PrivateHost(name)
-}
-
-func isLoopback(host string) bool {
-	name, _, err := net.SplitHostPort(host)
-	if err != nil {
-		name = host
-	}
-	ip := net.ParseIP(name)
-	return name == "localhost" || (ip != nil && ip.IsLoopback())
+	return !egress.PrivateHost(realmHost) || egress.PrivateHost(registry)
 }

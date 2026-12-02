@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"errors"
 	"net"
 	"slices"
 	"testing"
@@ -137,80 +138,97 @@ func TestR_D1_15_VariableNamesStayAtLevel1(t *testing.T) {
 }
 
 // R-D1-16 : au moment de déclarer, l'hôte du registre de chaque image
-// nouvelle (une unité ajoutée, une image changée) est résolu et jugé par
-// egress.Forbidden et egress.Private : la boucle locale, le pont Docker, un
-// réseau privé, le lien-local. Une image qui reste ne se rejuge pas : le
-// jeton change sa version au niveau 1. Un nom qui résout vers une adresse
-// privée, même parmi d'autres publiques, ou qui ne résout pas, est local (le
-// doute ferme).
-func TestR_D1_16_ALocalRegistryIsDeclaredOnlyByAPerson(t *testing.T) {
-	hosts := map[string][]net.IP{
-		"ghcr.io":              {net.ParseIP("203.0.113.34")},
-		"registry-1.docker.io": {net.ParseIP("198.51.100.205")},
-		"registry.lan":         {net.ParseIP("192.168.1.20")},
-		"mixed.example.test":   {net.ParseIP("192.0.2.14"), net.ParseIP("10.0.0.9")},
-		"localhost":            {net.ParseIP("127.0.0.1")},
+// nouvelle (une unité ajoutée, une image changée) est jugé : local (la boucle
+// locale, le pont Docker, un réseau privé, le lien-local, écrit ou résolu ;
+// une seule adresse privée parmi d'autres suffit), non résolu, ou public.
+func TestR_D1_16_TheRegistryHostIsJudged(t *testing.T) {
+	judged := map[string]registryHost{
+		"127.0.0.1:5000":       registryLocal,
+		"172.17.0.1:5000":      registryLocal,
+		"192.168.1.10:5000":    registryLocal,
+		"10.0.0.5":             registryLocal,
+		"100.64.0.1:5000":      registryLocal,
+		"169.254.169.254":      registryLocal,
+		"[::1]:5000":           registryLocal,
+		"localhost:5000":       registryLocal,
+		"registry.lan":         registryLocal,
+		"mixed.example.test":   registryLocal,
+		"unknown.example.test": registryUnresolved,
+		"ghcr.io":              registryPublic,
+		"registry-1.docker.io": registryPublic,
+		"192.0.2.14:5000":      registryPublic,
 	}
+	declared := directoryResolving(levelHosts)
+	for host, want := range judged {
+		if got := declared.judgeRegistryHost(context.Background(), host); got != want {
+			t.Errorf("%s: judged %d, want %d", host, got, want)
+		}
+	}
+}
+
+// R-D1-16 : un jeton est refusé pour un registre local comme pour un nom non
+// résolu, sous la même clé ; une personne voit la question pour un registre
+// local seul, et un nom non résolu s'écrit sans elle ; la personne qui a
+// confirmé déclare. Une image qui reste ne se rejuge pas.
+func TestR_D1_16_ALocalRegistryIsDeclaredOnlyByAPerson(t *testing.T) {
 	withImage := func(image string) ServiceDefinition {
 		return levelEdit(levelDeclared(), func(d *ServiceDefinition) { d.Units[0].Image = image })
 	}
-	local := map[string]string{
-		"loopback":                 "127.0.0.1:5000/x",
-		"docker bridge":            "172.17.0.1:5000/x",
-		"private network":          "192.168.1.10:5000/app",
-		"rfc 1918, no port":        "10.0.0.5/app",
-		"shared address space":     "100.64.0.1:5000/app",
-		"link-local (metadata)":    "169.254.169.254/x",
-		"ipv6 loopback":            "[::1]:5000/x",
-		"localhost by name":        "localhost:5000/x",
-		"a name on the lan":        "registry.lan/team/app",
-		"one private among many":   "mixed.example.test/app",
-		"a name that resolves not": "unknown.example.test/app",
+	refused := map[string]map[Declarant]bool{
+		"127.0.0.1:5000/x":              {DeclaredByToken: true, DeclaredByPerson: true, ConfirmedByPerson: false},
+		"registry.lan/team/app":         {DeclaredByToken: true, DeclaredByPerson: true, ConfirmedByPerson: false},
+		"unknown.example.test/app":      {DeclaredByToken: true, DeclaredByPerson: false, ConfirmedByPerson: false},
+		"ghcr.io/x/app":                 {DeclaredByToken: false, DeclaredByPerson: false, ConfirmedByPerson: false},
+		"docker.io/library/ghost":       {DeclaredByToken: false, DeclaredByPerson: false, ConfirmedByPerson: false},
+		"ghost":                         {DeclaredByToken: false, DeclaredByPerson: false, ConfirmedByPerson: false},
+		"registry.example.test:5000/me": {DeclaredByToken: false, DeclaredByPerson: false, ConfirmedByPerson: false},
 	}
-	for label, image := range local {
-		t.Run(label, func(t *testing.T) {
-			if got := localRegistriesOf(t, levelDeclared(), withImage(image), hosts); len(got) != 1 {
-				t.Fatalf("%s: local registries %v, want one", image, got)
+	declared := directoryResolving(levelHosts)
+	for image, byDeclarant := range refused {
+		for declarant, want := range byDeclarant {
+			err := declared.CheckRegistries(context.Background(), levelDeclared(), withImage(image), declarant)
+			if got := errors.Is(err, ErrRegistryLocal); got != want {
+				t.Errorf("%s, declarant %d: refused %v (%v), want %v", image, declarant, got, err, want)
 			}
-		})
+		}
 	}
 	t.Run("an added unit", func(t *testing.T) {
 		after := levelEdit(levelDeclared(), func(d *ServiceDefinition) {
 			d.Units = append(d.Units, UnitDefinition{Name: "side", Image: "172.17.0.1:5000/side", Version: "1"})
 		})
-		if got := localRegistriesOf(t, levelDeclared(), after, hosts); len(got) != 1 {
-			t.Fatalf("local registries %v, want one", got)
+		if err := declared.CheckRegistries(context.Background(), levelDeclared(), after, DeclaredByPerson); !errors.Is(err, ErrRegistryLocal) {
+			t.Fatalf("an added local unit: %v, want %v", err, ErrRegistryLocal)
 		}
 	})
 	t.Run("a creation", func(t *testing.T) {
-		if got := localRegistriesOf(t, ServiceDefinition{}, withImage("127.0.0.1:5000/x"), hosts); len(got) != 1 {
-			t.Fatalf("local registries %v, want one", got)
+		if err := declared.CheckRegistries(context.Background(), ServiceDefinition{}, withImage("127.0.0.1:5000/x"), DeclaredByToken); !errors.Is(err, ErrRegistryLocal) {
+			t.Fatalf("a local creation: %v, want %v", err, ErrRegistryLocal)
 		}
 	})
-	for label, image := range map[string]string{"the hub": "ghost", "the hub, long": "docker.io/library/ghost", "ghcr": "ghcr.io/x/app"} {
-		t.Run("public: "+label, func(t *testing.T) {
-			if got := localRegistriesOf(t, levelDeclared(), withImage(image), hosts); len(got) != 0 {
-				t.Fatalf("%s: local registries %v, want none", image, got)
-			}
-		})
-	}
 	t.Run("an image that stays is not judged again", func(t *testing.T) {
 		before := withImage("127.0.0.1:5000/x")
 		after := levelEdit(before, func(d *ServiceDefinition) { d.Units[0].Version = "5.81" })
-		if got := localRegistriesOf(t, before, after, hosts); len(got) != 0 {
-			t.Fatalf("local registries %v, want none for a version", got)
+		if err := declared.CheckRegistries(context.Background(), before, after, DeclaredByToken); err != nil {
+			t.Fatalf("a version of a local image: %v, want none", err)
 		}
 	})
 }
 
-// localRegistriesOf rend les hôtes de registre locaux que la déclaration
-// after introduit par rapport à before ; hosts tient lieu de résolveur (un
-// hôte absent ne résout pas).
-func localRegistriesOf(t *testing.T, before, after ServiceDefinition, hosts map[string][]net.IP) []string {
-	t.Helper()
+// levelHosts tient lieu de DNS ; un hôte absent ne résout pas.
+var levelHosts = map[string][]net.IP{
+	"ghcr.io":               {net.ParseIP("203.0.113.34")},
+	"registry-1.docker.io":  {net.ParseIP("198.51.100.205")},
+	"registry.example.test": {net.ParseIP("198.51.100.20")},
+	"registry.lan":          {net.ParseIP("192.168.1.20")},
+	"mixed.example.test":    {net.ParseIP("192.0.2.14"), net.ParseIP("10.0.0.9")},
+	"localhost":             {net.ParseIP("127.0.0.1")},
+}
+
+// directoryResolving rend un annuaire sans base qui résout par hosts.
+func directoryResolving(hosts map[string][]net.IP) *Directory {
 	declared := New(nil, nil)
 	declared.SetResolver(hostsResolver(hosts))
-	return declared.localRegistries(context.Background(), before, after)
+	return declared
 }
 
 // hostsResolver résout par une table ; un hôte absent ne résout pas.

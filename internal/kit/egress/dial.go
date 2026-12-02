@@ -65,15 +65,38 @@ func Private(ip net.IP) bool {
 	return sharedAddressSpace.Contains(ip) || siteLocalIPv6.Contains(ip)
 }
 
-// PrivateHost dit si un hôte écrit est le réseau local sans le résoudre :
-// « localhost », la boucle locale partout, ou une adresse que Private
-// retient. Un nom n'est pas jugé ici : la composition le juge (DialWith).
+// PrivateHost dit si un hôte écrit, avec ou sans port, est le réseau local
+// sans le résoudre : « localhost », la boucle locale partout, ou une adresse
+// que Private retient. Un nom n'est pas jugé ici : la composition le juge
+// (DialWith).
 func PrivateHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
+	name := HostName(host)
+	if strings.EqualFold(name, "localhost") {
 		return true
 	}
-	ip := net.ParseIP(host)
+	ip := net.ParseIP(name)
 	return ip != nil && Private(ip)
+}
+
+// LoopbackHost dit si un hôte écrit, avec ou sans port, est la boucle
+// locale : « localhost » ou une adresse de boucle.
+func LoopbackHost(host string) bool {
+	name := HostName(host)
+	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(name)
+	return ip != nil && ip.IsLoopback()
+}
+
+// HostName rend un hôte écrit sans son port : « registry.lan:5000 » donne
+// « registry.lan », « [::1]:5000 » donne « ::1 ». Un hôte sans port reste tel
+// quel.
+func HostName(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		return name
+	}
+	return host
 }
 
 var (

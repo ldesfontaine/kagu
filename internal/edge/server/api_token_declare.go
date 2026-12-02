@@ -79,12 +79,23 @@ func (s *Server) declaredBefore(ctx context.Context, id string) (before *directo
 
 // checkRegistries juge l'hôte du registre de chaque image nouvelle
 // (directory.CheckRegistries) contre la déclaration before, aucune pour une
-// création. La personne confirme par local_registry ; un jeton jamais, ni à
-// l'aller (où boundedVerb le juge avant toute demande) ni au rejeu de sa
-// demande, qui passe par le handler avec le jeton dans le contexte.
+// création. Le handler dit qui déclare ; le composant juge.
 func (s *Server) checkRegistries(r *http.Request, before *directory.Service, declared directory.ServiceDefinition, confirmed bool) error {
-	_, byToken := apiTokenFrom(r.Context())
-	return s.directory.CheckRegistries(r.Context(), definitionOf(before), declared, confirmed && !byToken)
+	return s.directory.CheckRegistries(r.Context(), definitionOf(before), declared, declarantOf(r, confirmed))
+}
+
+// declarantOf dit qui déclare : un jeton, à l'aller (où boundedVerb le juge
+// avant toute demande) comme au rejeu de sa demande, qui passe par le handler
+// avec le jeton dans le contexte ; sinon la personne, qui confirme par
+// local_registry. Un jeton ne confirme jamais, même s'il l'écrit.
+func declarantOf(r *http.Request, confirmed bool) directory.Declarant {
+	if _, byToken := apiTokenFrom(r.Context()); byToken {
+		return directory.DeclaredByToken
+	}
+	if confirmed {
+		return directory.ConfirmedByPerson
+	}
+	return directory.DeclaredByPerson
 }
 
 // definitionOf rend la déclaration d'un service lu par declaredBefore ;

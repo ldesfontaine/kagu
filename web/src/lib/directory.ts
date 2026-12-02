@@ -1,4 +1,5 @@
 import type { Capability, Category, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UpdatePolicy } from "../api/directory";
+import type { ApiError } from "../api/client";
 import type { Translate } from "../i18n/context";
 
 // Les listes fermées du serveur, dans l'ordre des formulaires. Un test Go
@@ -129,7 +130,7 @@ export function serviceFormOfDefinition(definition: ProposalResponse["definition
 // « Accepter » écrit la proposition telle quelle, sans la repasser par le
 // formulaire : le corps est celui que l'assistant enverrait sans y toucher.
 export function acceptanceOf(proposal: ProposalResponse): ServiceRequest {
-  return serviceRequestOf(serviceFormOfDefinition(proposal.definition));
+  return serviceRequestOf(serviceFormOfDefinition(proposal.definition), false);
 }
 
 // Les valeurs dont part le formulaire d'un service, ou null tant qu'il faut
@@ -159,12 +160,15 @@ export function projectNames(projects: Project[]): Map<string, string> {
 // Le corps de la création comme de l'édition : le serveur remplace la
 // définition entière et refuse ce qui n'a pas d'objet pour l'origine. Le
 // formulaire garde ce que l'opérateur a tapé en changeant d'origine ; la
-// requête, elle, ne porte que ce qui compte.
-export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
+// requête, elle, ne porte que ce qui compte. localRegistry : la personne a
+// confirmé que l'image vient d'un registre sur sa machine ou son réseau
+// (R-D1-16) ; sans cet accord, le corps ne porte pas la clé.
+export function serviceRequestOf(values: ServiceFormValues, localRegistry: boolean): ServiceRequest {
   const isCompose = values.origin === "compose";
   const isContainer = values.origin === "container";
   const isBinary = values.origin === "binary";
   return {
+    ...(localRegistry && { local_registry: true }),
     machine_id: values.machineID,
     name: values.name,
     title: values.title,
@@ -190,6 +194,12 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
     })),
     environment_id: values.environmentID,
   };
+}
+
+// Le refus d'une image nouvelle venue d'un registre local : l'assistant pose
+// la question plutôt que de laisser le refus seul (R-D1-16).
+export function asksLocalRegistry(error: ApiError | null): boolean {
+  return error !== null && error.code === "directory.registry_local";
 }
 
 export function unitKeyOf(unit: ServiceUnit, origin: Origin): string {

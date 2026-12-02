@@ -264,6 +264,36 @@ func TestR_D1_16_ALocalRegistryIsDeclaredOnlyByAPerson(t *testing.T) {
 	}
 }
 
+// R-D1-16 : un nom de registre que le serveur ne résout pas refuse un jeton
+// sous la même clé qu'un registre local (pas d'oracle sur le DNS du serveur),
+// par création comme par modification, sans demande ni écriture ; une
+// personne le déclare sans question ni accord.
+func TestR_D1_16_AnUnresolvedRegistryIsRefusedToATokenOnly(t *testing.T) {
+	b := newDeclareBench(t)
+	image := unresolvedRegistry + "/essai/app"
+	count, pending := b.serviceCount(t), len(b.pendingRequests(t))
+
+	created := b.blogDeclare
+	created.Name, created.ComposeProject = "notes", "notes"
+	created.Units = []directory.UnitDefinition{{Name: "app", Image: image, Version: "1"}}
+	requireRegistryLocal(t, "token, creation", b.create(b.bearer, bodyOf(t, created)))
+
+	changed := b.blogDeclare
+	changed.Units = slices.Clone(changed.Units)
+	changed.Units[0].Image = image
+	requireRegistryLocal(t, "token, update", b.update(b.bearer, b.blog, bodyOf(t, changed)))
+
+	if b.serviceCount(t) != count || len(b.pendingRequests(t)) != pending {
+		t.Fatal("a token's unresolved registry wrote the directory or filed a request")
+	}
+	b.requireUnchanged(t, "token")
+
+	got := callAPI(b.Server, http.MethodPost, "/api/directory/services", declaredServiceRequestOf(created))
+	if got.Code != http.StatusCreated {
+		t.Fatalf("person, unresolved, no accord: %d %s, want 201", got.Code, got.Body.String())
+	}
+}
+
 // R-D1-16 et R-GESTE-8 : une demande en attente qui porte un registre local
 // (déposée avant ce code, ou par une autre route) est rejugée au rejeu sous
 // le jeton : la confirmation de la personne ne la fait pas passer. Un corps
