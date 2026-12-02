@@ -29,6 +29,8 @@ type Services interface {
 	ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
 	// GetUnit rend une unité, directory.ErrUnitNotFound si elle n'existe plus.
 	GetUnit(ctx context.Context, id string) (directory.Unit, error)
+	// ListAddresses : les adresses d'un service, la première par hôte et chemin.
+	ListAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
 }
 
 // Declarations est ce que le composant demande à l'annuaire, et qui passe par
@@ -99,7 +101,15 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if placed {
 		service.ComposeProject = agentwire.ComposeProjectOf(folder)
 	}
-	compose, dataDirs, err := Render(service)
+	addresses, err := s.services.ListAddresses(ctx, serviceID)
+	if err != nil {
+		return Plan{}, fmt.Errorf("list addresses: %w", err)
+	}
+	address := ""
+	if len(addresses) > 0 {
+		address = addresses[0].Host
+	}
+	compose, dataDirs, err := Render(service, address)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -133,7 +143,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	}
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
-		Service: service, MachineName: target.Name, RootDir: root, Folder: folder,
+		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
 	}
@@ -248,7 +258,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
 	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
 	// version : c'est ce rendu qui part.
-	compose, _, err := Render(withVersion(plan.Service, unitID, version))
+	compose, _, err := Render(withVersion(plan.Service, unitID, version), plan.Address)
 	if err != nil {
 		return action.Run{}, err
 	}

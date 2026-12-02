@@ -86,6 +86,10 @@ func (w *world) GetDeclaredService(context.Context, string) (directory.Service, 
 	return w.current(), nil
 }
 
+func (w *world) ListAddresses(context.Context, string) ([]directory.Address, error) {
+	return nil, nil
+}
+
 func (w *world) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {
 	return []directory.Service{w.current()}, nil
 }

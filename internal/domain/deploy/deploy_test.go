@@ -52,7 +52,7 @@ func TestRender_KeepsTheUnitOrderAndQuotesWhatWouldChangeType(t *testing.T) {
 		{Name: "123", Kind: directory.UnitContainer, Image: "redis", Version: "7.4"},
 		{Name: "on", Kind: directory.UnitContainer, Image: "alpine", Version: "3.20"},
 	}
-	compose, dataDirs, err := deploy.Render(service)
+	compose, dataDirs, err := deploy.Render(service, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,12 +67,12 @@ func TestRender_KeepsTheUnitOrderAndQuotesWhatWouldChangeType(t *testing.T) {
 }
 
 func TestRender_IsDeterministic(t *testing.T) {
-	first, _, err := deploy.Render(nextcloud())
+	first, _, err := deploy.Render(nextcloud(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 20 {
-		again, _, err := deploy.Render(nextcloud())
+		again, _, err := deploy.Render(nextcloud(), "")
 		if err != nil || string(again) != string(first) {
 			t.Fatalf("a second render differs: %v\n%s", err, again)
 		}
@@ -96,7 +96,7 @@ func TestRender_RefusesWhatCannotBeDeployed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			service := nextcloud()
 			c.change(&service)
-			if _, _, err := deploy.Render(service); !errors.Is(err, c.want) {
+			if _, _, err := deploy.Render(service, ""); !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
 		})
@@ -114,7 +114,7 @@ func TestRender_RefusesAFileLargerThanAnOrderCarries(t *testing.T) {
 	}
 	service := nextcloud()
 	service.Units = units
-	if _, _, err := deploy.Render(service); !errors.Is(err, deploy.ErrComposeTooLarge) {
+	if _, _, err := deploy.Render(service, ""); !errors.Is(err, deploy.ErrComposeTooLarge) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -153,7 +153,7 @@ func TestRender_RefusesAHostileValueWithTheKeyOfItsField(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			service := nextcloud()
 			c.change(&service)
-			compose, _, err := deploy.Render(service)
+			compose, _, err := deploy.Render(service, "")
 			if !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v\n%s", err, c.want, compose)
 			}
@@ -165,6 +165,12 @@ type fakeServices struct {
 	service directory.Service
 	// Les autres services de la machine.
 	neighbours []directory.Service
+	// Les adresses du service, la première la plus haute.
+	addresses []directory.Address
+}
+
+func (f fakeServices) ListAddresses(context.Context, string) ([]directory.Address, error) {
+	return f.addresses, nil
 }
 
 func (f fakeServices) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {
