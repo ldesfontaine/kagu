@@ -17,14 +17,15 @@ import (
 // privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
 // l'agent refait pour vérifier le fichier avant de l'écrire ; chaque valeur
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
-// fichier, octet pour octet.
-func Render(service directory.Service) (compose []byte, dataDirs []string, err error) {
+// fichier, octet pour octet. address est l'hôte de la première adresse du
+// service, vide s'il n'en a pas : c'est la valeur de ${address}.
+func Render(service directory.Service, address string) (compose []byte, dataDirs []string, err error) {
 	if err := check(service); err != nil {
 		return nil, nil, err
 	}
 	units := make([]agentwire.ComposeUnit, 0, len(service.Units))
 	for _, unit := range service.Units {
-		env, err := renderedEnv(unit.Env)
+		env, err := renderedEnv(unit.Env, address)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -71,17 +72,29 @@ func refusalOf(err error) error {
 }
 
 // renderedEnv rend les variables telles que le fichier les porte : le
-// serveur remplace ${address} et ${proxy_subnet} au rendu (D1 §5). Ni
-// l'adresse d'un service ni son réseau avec le proxy n'existent encore
-// (D5) : une valeur qui les cite est refusée, jamais écrite avec le
-// marqueur ou sans lui. Tout autre « $ » est refusé par RenderCompose.
-func renderedEnv(env map[string]string) (map[string]string, error) {
-	for _, value := range env {
-		if directory.HasEnvMarker(value) {
+// serveur remplace ${address} par l'hôte de la première adresse du service
+// (D1 §5, D5), ici et nulle part ailleurs : l'agent refuse tout « $ ». Une
+// valeur dont le marqueur n'a pas de valeur (pas d'adresse ; le réseau avec
+// le proxy n'existe pas encore) est refusée, jamais écrite avec le marqueur
+// ou sans lui. Tout autre « $ » est refusé par RenderCompose.
+func renderedEnv(env map[string]string, address string) (map[string]string, error) {
+	if len(env) == 0 {
+		return env, nil
+	}
+	rendered := make(map[string]string, len(env))
+	for key, value := range env {
+		if strings.Contains(value, directory.MarkerProxySubnet) {
 			return nil, ErrEnvMarkerUnknown
 		}
+		if strings.Contains(value, directory.MarkerAddress) {
+			if address == "" {
+				return nil, ErrEnvMarkerUnknown
+			}
+			value = strings.ReplaceAll(value, directory.MarkerAddress, address)
+		}
+		rendered[key] = value
 	}
-	return env, nil
+	return rendered, nil
 }
 
 // imageOf écrit la référence épinglée : image:version, puis @sha256:… quand
