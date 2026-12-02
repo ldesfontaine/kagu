@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
 import type { Translate } from "../i18n/context";
-import { declarationLine, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "./verbRequests";
+import { addServiceAddress, declarationLine, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "./verbRequests";
 
 // Un faux catalogue : la clé et ses arguments, pour lire ce qui est demandé.
 const t: Translate = (key, ...args) => [key, ...args].join(":");
@@ -61,7 +61,7 @@ test("a line of the diff says both sides, an empty one by its word", () => {
 test("an address added to a service says the host and the path, the path defaulting to /", () => {
   const adding: VerbRequest = {
     ...request,
-    verb: "service.address.add",
+    verb: addServiceAddress,
     object: { id: "svc_1", name: "wiki" },
     body: { host: "x.autre-domaine.example.org", path: "/" },
   };

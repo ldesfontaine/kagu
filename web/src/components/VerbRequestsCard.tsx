@@ -72,7 +72,7 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
 // (ce qui le retient, les services qui deviennent non rangés) ; une
 // suppression de machine garde la sienne, qui dit ce qui part ; tout autre
 // verbe se confirme par une question simple, jamais par la fenêtre d'une machine.
-export function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
+function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
   const t = useT();
   if (request.verb === declareService) {
     return (
