@@ -68,7 +68,7 @@ export function MachineTile({ machine, current, services, now }: { machine: Mach
   return (
     <Tile
       to={`/machines/${machine.id}`}
-      head={{ drawing: <Glyph shape={glyphShape(machine)} tone={tone} />, type: <MachineKind machine={machine} withFix={false} /> }}
+      head={{ drawing: <Glyph shape={glyphShape(machine)} tone={tone} />, type: <MachineKind machine={machine} /> }}
       name={machine.name}
       line={machine.os}
       state={<MachineStatePill machine={machine} small />}

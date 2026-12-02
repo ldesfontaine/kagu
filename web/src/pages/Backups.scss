@@ -1,995 +1,113 @@
-// La page Sauvegardes (docs/projet/maquettes/sauvegardes.html) : des cartes,
-// pas de tableau. Les jetons de la direction artistique, aucun de plus.
+// La page Sauvegardes : les cartes sont des tuiles (Tile), le verdict est un
+// Verdict, ce qui manque une Note. Ici, ce que ces composants ne portent pas :
+// le trajet, le disque d'une cible, les commandes, les pas à pas. Que des jetons.
 
 .backup-label {
-  font-size: 11px;
+  margin: 0;
+  font-size: var(--fs-label);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
-.backup-badge {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--ink-2);
-  display: grid;
-  place-items: center;
-}
-
-// Le verdict : la pastille, le fait et sa précision, trois chiffres à droite.
-.backup-verdict {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 24px;
-  row-gap: 12px;
-  padding: 20px 24px;
-}
-
-.backup-verdict-say {
+// Un bloc de la tuile, séparé du précédent par un trait.
+.backup-section,
+.backup-protection,
+.backup-path,
+.backup-parts,
+.backup-setup,
+.backup-alt {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-
-  b {
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  span {
-    color: var(--ink-2);
-  }
+  gap: var(--space-2);
 }
 
-.backup-verdict-facts {
-  display: flex;
-  gap: 28px;
-  margin: 0;
-
-  div {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-  }
-
-  dd {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: -0.03em;
-
-    small {
-      margin-left: 4px;
-      font-size: 12px;
-      font-weight: 400;
-      letter-spacing: 0;
-      color: var(--ink-2);
-    }
-  }
-
-  dt {
-    font-size: 12px;
-    color: var(--ink-2);
-  }
-}
-
-// Les cartes des sources : trois de front au plus, une sur un téléphone.
-.backup-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: 16px;
-  align-items: start;
-}
-
-.backup-source {
-  padding: 16px;
-  gap: 14px;
-}
-
-.backup-source-warn {
-  background: var(--warn-wash);
-  border-color: var(--warn);
-}
-
-.backup-source-danger {
-  border-color: var(--danger);
-}
-
-// Sur le lavis, les fonds discrets reprennent la surface.
-.backup-source-warn .backup-flow,
-.backup-source-warn .backup-badge,
-.backup-source-warn .token-box,
-.backup-source-warn .pill {
-  background: var(--surface);
-}
-
-.backup-source-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 10px;
-
-  h3 {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-}
-
-.backup-source-title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-// Une façon dont la source est sauvegardée ; deux se séparent d'un trait.
 .backup-protection {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 
   & + & {
-    padding-top: 14px;
+    padding-top: var(--space-4);
     border-top: 1px solid var(--line);
   }
 }
 
-// Le trajet : source, fil, cible.
-.backup-flow {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(48px, 1fr) minmax(0, max-content);
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-2);
+.backup-path,
+.backup-parts,
+.backup-setup,
+.backup-alt,
+.backup-section {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
 }
 
-.backup-flow-node {
+.backup-path-line,
+.backup-origin,
+.backup-foot,
+.backup-setup-line,
+.backup-setup-end,
+.backup-explorer-head {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-
-  // Un nom long se tronque (entier au survol et dans l'étiquette du trajet)
-  // plutôt que de se couper lettre à lettre.
-  b {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 600;
-    min-width: 0;
-
-    .icon {
-      flex: none;
-    }
-  }
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
-.backup-flow-name,
-.backup-flow-sub {
+.backup-origin .more-menu,
+.backup-setup-line .btn {
+  margin-left: auto;
+}
+
+.backup-sub {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+// Une valeur de tuile qui se lit en entier : une phrase ne se tronque pas.
+.backup-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.backup-warn {
+  color: var(--warn-ink);
+}
+
+// Un nom long se tronque (entier au survol) plutôt que de se couper.
+.backup-trunc {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.backup-flow-sub {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.backup-flow-to {
-  align-items: flex-end;
-  text-align: right;
-}
-
-.backup-flow-wire {
-  position: relative;
-  height: 18px;
+// Ce qu'une cible garde : une puce par source ; les étapes d'un pas à pas.
+.backup-chips,
+.backup-crumb,
+.backup-parts-list,
+.backup-restore-results {
   display: flex;
-  justify-content: center;
-  color: var(--muted);
-
-  em {
-    font-style: normal;
-    font-family: var(--mono);
-    font-size: 11px;
-    line-height: 1;
-    color: var(--ink-2);
-  }
-
-  // Le trait et sa pointe.
-  &::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 4px;
-    bottom: 2px;
-    border-top: 2px solid currentColor;
-  }
-
-  &::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: -1px;
-    border-left: 7px solid currentColor;
-    border-top: 4px solid transparent;
-    border-bottom: 4px solid transparent;
-  }
-}
-
-.backup-flow-accent {
-  color: var(--accent);
-}
-
-.backup-flow-warn {
-  color: var(--warn);
-
-  &::before {
-    border-top-style: dashed;
-  }
-}
-
-.backup-flow-danger {
-  color: var(--danger);
-
-  &::before {
-    border-top-style: dashed;
-  }
-}
-
-.backup-flow-none {
-  &::before {
-    border-top: 2px dotted currentColor;
-    right: 0;
-  }
-
-  &::after {
-    display: none;
-  }
-}
-
-.backup-origin {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-
-  .more-menu {
-    margin-left: auto;
-  }
-}
-
-// Les faits, deux par ligne ; la rétention et « ce qu'il manque » sur toute
-// la largeur.
-.backup-facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
-  margin: 0;
-}
-
-.backup-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  min-width: 0;
-  text-align: left;
-
-  dt {
-    font-size: 12px;
-    color: var(--muted);
-  }
-
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-}
-
-.backup-item-wide {
-  grid-column: 1 / -1;
-}
-
-.backup-item-sub {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--muted);
-}
-
-// Une purge qui a échoué se lit, sans crier : le ton warn.
-.backup-item-warn {
-  color: var(--warn);
-}
-
-// Le chemin de la dernière exécution, ou l'échec et son geste.
-.backup-path {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.backup-path-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  color: var(--ink-2);
-}
-
-.backup-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-// Où ça va : la carte de chaque cible restic, et celle qui en ajoute une.
-.backup-targets {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-// Les cibles s'empilent à gauche, la carte qui en ajoute une reste à droite ;
-// seule, elle prend la ligne.
-.backup-target {
-  grid-column: 1;
-  padding: 20px;
-  gap: 18px;
-}
-
-.backup-target-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-
-  h3 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .more-menu {
-    margin-left: auto;
-  }
-}
-
-.backup-target-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.backup-target-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-
-  > div {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-  }
-}
-
-.backup-big {
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-
-  small {
-    margin-left: 6px;
-    font-size: 14px;
-    font-weight: 400;
-    letter-spacing: 0;
-    color: var(--muted);
-  }
-}
-
-.backup-bar {
-  display: block;
-
-  .backup-bar-track {
-    fill: var(--surface-2);
-  }
-
-  .backup-bar-backup {
-    fill: var(--accent);
-  }
-
-  .backup-bar-other {
-    fill: var(--line-strong);
-  }
-}
-
-.backup-bar-stale .backup-bar-backup {
-  fill: var(--muted);
-}
-
-.backup-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: 12px;
-  color: var(--ink-2);
-
-  span {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  i {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-  }
-
-  b {
-    font-weight: 500;
-  }
-}
-
-.backup-legend-backup {
-  background: var(--accent);
-}
-
-.backup-legend-other {
-  background: var(--line-strong);
-}
-
-.backup-legend-free {
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-}
-
-.backup-kv {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 16px;
-  margin: 0;
-
-  dt {
-    color: var(--muted);
-  }
-
-  dd {
-    margin: 0;
-    text-align: right;
-    overflow-wrap: anywhere;
-  }
-}
-
-// Le plancher que la cible tient, sous son rest-server.
-.backup-floor {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-
-// Ce qu'il faut installer : la machine nommée en tête, puis les commandes,
-// chacune marquée de la machine où la coller. Sur une carte, un trait le
-// sépare ; dans une fenêtre, il a son cadre.
-.backup-install {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-
-  .backup-steps {
-    padding-left: 18px;
-  }
-
-  .token-box {
-    align-items: flex-start;
-  }
-
-  .token-box .button {
-    flex: none;
-  }
-}
-
-.backup-install-framed {
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.backup-install-head {
-  display: flex;
-  align-items: baseline;
-  gap: 4px 10px;
-  flex-wrap: wrap;
-
-  b {
-    font-size: 14px;
-    font-weight: 600;
-  }
-}
-
-.backup-install-page {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-}
-
-// Un segment de commande ne se coupe pas sur son tiret (voir CommandText).
-.backup-nb {
-  white-space: nowrap;
-}
-
-// La machine où coller la commande, hors de la copie.
-.backup-on {
-  flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 5px;
-  background: var(--surface);
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--ink-2);
-}
-
-.backup-holds {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-.backup-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.backup-chip {
-  display: inline-flex;
+.backup-chips,
+.backup-crumb {
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-2);
-
-  b {
-    font-weight: 500;
-  }
-}
-
-.backup-add {
-  grid-column: 2;
-  grid-row: 1;
-  padding: 20px;
-  gap: 10px;
-  border-style: dashed;
-  background: transparent;
-
-  b {
-    font-size: 14px;
-  }
-
-  p {
-    margin: 0;
-  }
-}
-
-// Accéder : la note du mot de passe, puis trois cartes de gestes.
-.backup-access-note {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-
-  .token-box {
-    background: var(--surface);
-  }
+  gap: var(--space-2);
 }
 
 .backup-access-lead,
 .backup-note-line {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
 
   .icon {
     flex: none;
-    margin-top: 2px;
-  }
-}
-
-.backup-how {
-  padding: 20px;
-  gap: 14px;
-
-  h3 {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-  }
-}
-
-.backup-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin: 0;
-  padding-left: 20px;
-
-  li {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  li::marker {
-    color: var(--muted);
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-
-  b {
-    font-weight: 500;
-  }
-
-  .token-box {
-    padding: 6px 6px 6px 10px;
-  }
-
-  // Une commande passe à la ligne entre ses mots, jamais au milieu d'une option.
-  .token-box code {
-    overflow-wrap: break-word;
-  }
-}
-
-.backup-alt {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-
-  b {
-    font-weight: 500;
-  }
-}
-
-.backup-crumb {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  li {
-    padding: 1px 8px;
-    border-radius: 6px;
-    background: var(--surface-2);
-    font-size: 12px;
-  }
-
-  li + li::before {
-    content: "›";
-    margin: 0 6px 0 -2px;
-    color: var(--muted);
-  }
-}
-
-// L'assistant : la recherche, les récapitulatifs.
-.backup-search {
-  position: relative;
-  display: block;
-
-  .icon {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--muted);
-  }
-
-  .input {
-    padding-left: 36px;
-  }
-}
-
-.backup-summary-value,
-.backup-summary-path {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  text-align: right;
-
-  b {
-    font-weight: 600;
-  }
-}
-
-.backup-mini {
-  display: inline-block;
-  width: 72px;
-}
-
-.backup-row2 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 104px;
-  gap: 12px;
-}
-
-.backup-row3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.backup-add:first-child {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 1100px) {
-  .backup-targets,
-  .backup-target-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .backup-add {
-    grid-column: auto;
-    grid-row: auto;
-  }
-}
-
-@media (max-width: 860px) {
-  .backup-verdict {
-    grid-template-columns: minmax(0, 1fr);
-
-    > .pill {
-      justify-self: start;
-    }
-  }
-
-  .backup-verdict-facts {
-    flex-wrap: wrap;
-    gap: 16px;
-
-    div {
-      align-items: flex-start;
-    }
-  }
-
-}
-
-// Ce qu'une sauvegarde de service contient : dossier, volumes, bases.
-.backup-parts {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-}
-
-.backup-parts-title {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.backup-part {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-
-  > .icon {
-    flex: none;
-    color: var(--ink-2);
-  }
-}
-
-.backup-part-name {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-wrap: anywhere;
-
-  b {
-    font-weight: 500;
-  }
-}
-
-.backup-part-mark {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--surface-2);
-  color: var(--muted);
-
-  .icon {
-    width: 12px;
-    height: 12px;
-  }
-}
-
-.backup-part-ok {
-  background: var(--ok-wash);
-  color: var(--ok);
-}
-
-.backup-part-failed {
-  background: var(--danger-wash);
-  color: var(--danger);
-}
-
-// Une sauvegarde faite par Proxmox : « à remplacer », avec le geste.
-.backup-replace {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--warn-wash);
-
-  > span {
-    flex: 1 1 200px;
-  }
-}
-
-// La matrice et son inspecteur : la matrice seule prend la largeur, avec un
-// détail ouvert elle laisse 340 px à droite (maquette B5).
-.backup-matrix {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-
-  &.backup-matrix-open {
-    grid-template-columns: minmax(0, 1fr) 340px;
-  }
-}
-
-@media (max-width: 1100px) {
-  .backup-matrix.backup-matrix-open {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-// La frise des dernières nuits d'une sauvegarde.
-.backup-strip {
-  display: flex;
-  gap: 3px;
-  margin-top: 6px;
-
-  i {
-    flex: 0 0 calc((100% - 18px) / 7);
-    height: 18px;
-    border-radius: 4px;
-    background: var(--ok);
-  }
-
-  .backup-strip-danger {
-    background: var(--danger);
-  }
-
-  .backup-strip-warn {
-    background: var(--warn);
-  }
-
-  .backup-strip-none {
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-  }
-}
-
-// Les réglages de la base de Kagu, sur sa carte : la clé, les destinations.
-.backup-setup {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-
-.backup-setup-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-
-  .btn {
-    margin-left: auto;
-  }
-
-  &.backup-setup-sub {
-    padding-left: 12px;
-  }
-}
-
-.backup-setup-say {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1 1 200px;
-}
-
-.backup-setup-end {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-// L'en-tête de la fenêtre de l'explorateur : le chemin pris, et « lecture seule ».
-.backup-explorer-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin: -6px 0 14px;
-}
-
-// La sortie « Restaurer » de l'explorateur : le geste, puis où en est chaque ordre.
-.backup-restore {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.backup-restore-results {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+    margin-top: var(--space-0-5);
   }
 }

@@ -9,6 +9,7 @@ import { useNow } from "../../hooks/useNow";
 import { useT } from "../../i18n/context";
 import { keyringPath, newDestinationPath } from "../../lib/backups";
 import { formatWhen } from "../../lib/time";
+import "./DatabaseSetup.scss";
 
 
 // Ce dont la base de Kagu a besoin en plus d'un plan : la clé qui chiffre

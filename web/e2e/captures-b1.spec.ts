@@ -21,7 +21,7 @@ async function open(page: Page, theme: "light" | "dark", path: string): Promise<
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
   await page.goto(path);
-  await expect(page.locator(".backup-verdict")).toBeVisible();
+  await expect(page.locator(".verdict")).toBeVisible();
 }
 
 async function shoot(page: Page, name: string, theme: "light" | "dark", fullPage = false): Promise<void> {
@@ -47,7 +47,7 @@ for (const theme of ["light", "dark"] as const) {
 
   test(`menu d'une carte restic ${theme}`, async ({ page }) => {
     await open(page, theme, "/sauvegardes");
-    const card = page.locator("article.backup-source", { has: page.locator("h3", { hasText: /^vaultwarden$/ }) });
+    const card = page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^vaultwarden$/ }) });
     await card.scrollIntoViewIfNeeded();
     await card.getByRole("button", { name: filled("entity.more", "vaultwarden") }).click();
     await expect(page.getByRole("menu")).toBeVisible();
@@ -76,10 +76,10 @@ for (const theme of ["light", "dark"] as const) {
 
   test(`binaire manquant ${theme}`, async ({ page }) => {
     await open(page, theme, "/sauvegardes");
-    const coffre = page.locator("article.backup-target", { has: page.locator("h3", { hasText: /^coffre$/ }) });
+    const coffre = page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^coffre$/ }) });
     await coffre.scrollIntoViewIfNeeded();
     await shoot(page, "binaire-cible", theme);
-    const grimoire = page.locator("article.backup-source", { has: page.locator("h3", { hasText: /^grimoire$/ }) });
+    const grimoire = page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^grimoire$/ }) });
     await grimoire.scrollIntoViewIfNeeded();
     await shoot(page, "binaire-source", theme);
   });
@@ -105,7 +105,7 @@ for (const theme of ["light", "dark"] as const) {
 
   test(`modifier une sauvegarde ${theme}`, async ({ page }) => {
     await open(page, theme, "/sauvegardes");
-    const card = page.locator("article.backup-source", { has: page.locator("h3", { hasText: /^paperless$/ }) });
+    const card = page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^paperless$/ }) });
     await card.scrollIntoViewIfNeeded();
     await card.getByRole("button", { name: filled("entity.more", "paperless") }).click();
     await page.getByRole("menuitem", { name: label("backup.restic_edit") }).click();

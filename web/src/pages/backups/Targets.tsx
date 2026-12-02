@@ -5,7 +5,6 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmModal";
 import { Failure } from "../../components/Failure";
 import { Icon } from "../../components/Icon";
-import { MoreMenu } from "../../components/MoreMenu";
 import { Pill } from "../../components/Pill";
 import { RightPill } from "../../components/RightPill";
 import { SectionHead } from "../../components/SectionHead";
@@ -20,6 +19,7 @@ import { ago } from "../../lib/time";
 import { bytesQuantity, formatBytes, percentOf } from "../../lib/units";
 import { InstallBlock } from "./InstallBlock";
 import { sourceIcons } from "./SourceCard";
+import "./Targets.scss";
 
 const resticTones: Record<string, Tone> = { running: "ok", stopped: "danger", error: "danger", pending: "neutral" };
 
@@ -33,19 +33,14 @@ export function TargetsSection({ overview }: { overview: BackupOverview }) {
   return (
     <section className="stack" aria-labelledby="backup-targets-title">
       <SectionHead id="backup-targets-title" title={t("backup.targets_title")} text={t("backup.targets_text")} />
-      <div className="backup-targets">
+      <TileGrid add={addTargetTile(t, restic.length === 0)}>
         {restic.map((target) => (
           <ResticTargetCard key={target.key} target={target} sources={overview.sources} machine={overview.machines.find((candidate) => candidate.machine_id === target.machine_id)} />
         ))}
-        <AddTargetCard first={restic.length === 0} />
-      </div>
-      {others.length > 0 && (
-        <TileGrid>
-          {others.map((target) => (
-            <OtherTargetCard key={target.key} target={target} />
-          ))}
-        </TileGrid>
-      )}
+        {others.map((target) => (
+          <OtherTargetCard key={target.key} target={target} />
+        ))}
+      </TileGrid>
     </section>
   );
 }
@@ -58,49 +53,32 @@ function ResticTargetCard({ target, sources, machine }: { target: ResticTarget; 
   const [removing, setRemoving] = useState(false);
   const inUse = target.holds.length > 0;
   return (
-    <article className="card backup-target" aria-labelledby={`backup-target-${target.machine_id}`}>
-      <header className="backup-target-head">
-        <span className="backup-badge" aria-hidden="true">
-          <Icon name="server" />
-        </span>
-        <h3 id={`backup-target-${target.machine_id}`}>{target.name}</h3>
-        <TargetState target={target} />
-        <MoreMenu
-          label={t("entity.more", target.name)}
-          actions={[
-            {
-              label: t("backup.target_remove"),
-              danger: true,
-              disabled: inUse,
-              ...(inUse ? { hint: t("backup.target_remove_in_use") } : {}),
-              onSelect: () => setRemoving(true),
-            },
-          ]}
-        />
-      </header>
-      <div className="backup-target-body">
-        <TargetDisk target={target} />
-        <div>
-          <div className="backup-label">{t("backup.target_server")}</div>
-          <dl className="backup-kv">
-            <dt>{t("backup.target_address")}</dt>
-            <dd className="mono">{target.host === "" ? "—" : hostPort(target.host, target.port)}</dd>
-            <dt>{t("backup.target_dir")}</dt>
-            <dd className="mono">{target.dir}</dd>
-            <dt>{t("backup.target_mode")}</dt>
-            <dd>{t("backup.target_append_only")}</dd>
-            <dt>{t("backup.target_purge")}</dt>
-            <dd>{t("backup.target_purge_by", target.name)}</dd>
-            <dt>{t("backup.target_version")}</dt>
-            <dd className="mono">{target.version === "" ? "—" : target.version}</dd>
-            <dt>{t("backup.target_certificate")}</dt>
-            <dd className="mono" title={target.fingerprint}>
-              {shortFingerprint(target.fingerprint)}
-            </dd>
-          </dl>
-          <p className="backup-floor">{targetFloorText(t, target)}</p>
-        </div>
-      </div>
+    <Tile
+      attention
+      icon="server"
+      name={target.name}
+      line={t("backup.target_server")}
+      foot={targetFloorText(t, target)}
+      state={<TargetState target={target} />}
+      actions={[
+        {
+          label: t("backup.target_remove"),
+          danger: true,
+          disabled: inUse,
+          ...(inUse ? { hint: t("backup.target_remove_in_use") } : {}),
+          onSelect: () => setRemoving(true),
+        },
+      ]}
+      facts={[
+        { label: t("backup.target_address"), value: target.host === "" ? "—" : hostPort(target.host, target.port) },
+        { label: t("backup.target_dir"), value: target.dir },
+        { label: t("backup.target_mode"), value: t("backup.target_append_only"), mono: false },
+        { label: t("backup.target_purge"), value: t("backup.target_purge_by", target.name), mono: false },
+        { label: t("backup.target_version"), value: target.version === "" ? "—" : target.version },
+        { label: t("backup.target_certificate"), value: <span title={target.fingerprint}>{shortFingerprint(target.fingerprint)}</span> },
+      ]}
+    >
+      <TargetDisk target={target} />
       {isRestServerMissing(target) && machine !== undefined && <InstallBlock software="rest-server" machine={machine} />}
       <TargetHolds target={target} sources={sources} />
       <Failure error={action.error} />
@@ -113,7 +91,7 @@ function ResticTargetCard({ target, sources, machine }: { target: ResticTarget; 
           onClose={() => setRemoving(false)}
         />
       )}
-    </article>
+    </Tile>
   );
 }
 
@@ -124,7 +102,7 @@ function TargetState({ target }: { target: ResticTarget }) {
   const now = useNow(30_000);
   if (!target.online) {
     return (
-      <span className="backup-target-state">
+      <span className="cluster gap-8">
         <Pill small tone="neutral">
           {t("backup.target_silent")}
         </Pill>
@@ -134,7 +112,7 @@ function TargetState({ target }: { target: ResticTarget }) {
   }
   if (isRestServerMissing(target)) {
     return (
-      <span className="backup-target-state">
+      <span className="cluster gap-8">
         <Pill small tone="warn">
           {t("backup.target_rest_server_missing", target.name)}
         </Pill>
@@ -142,7 +120,7 @@ function TargetState({ target }: { target: ResticTarget }) {
     );
   }
   return (
-    <span className="backup-target-state">
+    <span className="cluster gap-8">
       <Pill small tone={resticTones[target.state] ?? "neutral"}>
         {t(`backup.target_state_${target.state}`)}
       </Pill>
@@ -201,7 +179,7 @@ function TargetHolds({ target, sources }: { target: ResticTarget; sources: reado
   const t = useT();
   const held = target.holds.map((key) => sources.find((source) => source.key === key)).filter((source): source is BackupSource => source !== undefined);
   return (
-    <div className="backup-holds">
+    <div className="backup-section">
       <div className="backup-label">{t("backup.target_holds")}</div>
       {held.length === 0 ? (
         <p className="secondary">{t("backup.target_holds_none")}</p>
@@ -228,22 +206,16 @@ function shortFingerprint(fingerprint: string): string {
   return `${fingerprint.slice(0, 4)}…${fingerprint.slice(-4)}`;
 }
 
-function AddTargetCard({ first }: { first: boolean }) {
-  const t = useT();
-  return (
-    <div className="card backup-add">
-      <span className="backup-badge" aria-hidden="true">
-        <Icon name="plus" />
-      </span>
-      <b>{first ? t("backup.target_add_first") : t("backup.target_add_other")}</b>
-      <p className="secondary">{first ? t("backup.target_add_first_text") : t("backup.target_add_other_text")}</p>
-      <div>
-        <Button icon="server" to={newTargetPath}>
-          {t("backup.make_target")}
-        </Button>
-      </div>
-    </div>
-  );
+// La tuile qui termine la grille : « Ajouter » une cible.
+function addTargetTile(t: Translate, first: boolean) {
+  return {
+    action: (
+      <Button icon="server" to={newTargetPath}>
+        {t("backup.make_target")}
+      </Button>
+    ),
+    text: t(first ? "backup.target_add_first_text" : "backup.target_add_other_text"),
+  };
 }
 
 // Un stockage de Proxmox ou une destination des archives : une carte d'objet.

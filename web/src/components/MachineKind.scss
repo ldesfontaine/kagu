@@ -1,15 +1,5 @@
 .machine-kind {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
   min-width: 0;
-
-  .kind-fix {
-    font-size: var(--fs-secondary);
-    white-space: nowrap;
-    // Posé au-dessus du lien étendu d'une carte cliquable.
-    position: relative;
-    z-index: var(--z-raised);
-  }
 }
