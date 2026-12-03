@@ -3529,9 +3529,15 @@ un journal peut contenir un secret qu'il ne reconnaît pas.
 `POST /api/directory/services/{id}/actions/revert {"number": N}`, verbe
 `service.revert` (niveau 1, inverse lui-même : revenir à la version quittée).
 
+**L'écran le sait d'avance** : la liste des versions rend `revertible` et
+`revert_refusal` (la clé du refus), jugés par `deploy.CheckRevertible` (état
+puis empreintes), la même fonction que `Revert`. Une ancienne version sans
+empreinte montre « Revenir » grisé avec sa raison ; une version en échec n'a
+pas de bouton.
+
 | # | Qui | Ce qui se passe | Si ça échoue |
 | --- | --- | --- | --- |
-| 1 | Serveur | `deploy.Service.Revert` juge sans rien écrire : le plan (service, machine, agent), la version `N` **de ce service** (`GetServiceRelease`), la cible (`deploy.CheckRevertTarget` : `superseded` seulement), la déclaration de `N` (`deploy.RevertedService` : l'instantané entier, sauf machine, nom, environnement et projet Compose, qui sont au service ; rejugé par `directory.RestoredService`), l'empreinte de chaque unité de `N` (`pinnedTo`), le rendu (`Render`, chaque image en `image:version@sha256:…`) | `404` : rang inconnu, `0`, négatif, d'un autre service. `409` : `deploy.release_failed` (`failed`, `refused`), `deploy.release_not_superseded` (l'active, une en cours), `deploy.release_unpinned` (une unité sans empreinte : version d'avant T06-17, la 1 de la migration). Rien d'écrit |
+| 1 | Serveur | `deploy.Service.Revert` juge sans rien écrire : le plan (service, machine, agent), la version `N` **de ce service** (`GetServiceRelease`), la cible (`deploy.CheckRevertible` : `superseded` seulement, chaque unité avec son empreinte), la déclaration de `N` (`deploy.RevertedService` : l'instantané entier, sauf machine, nom, environnement et projet Compose, qui sont au service ; rejugé par `directory.RestoredService`), l'empreinte de chaque unité de `N` (rejugée par `pinnedTo`), le rendu (`Render`, chaque image en `image:version@sha256:…`) | `404` : rang inconnu, `0`, négatif, d'un autre service. `409` : `deploy.release_failed` (`failed`, `refused`), `deploy.release_not_superseded` (l'active, une en cours), `deploy.release_unpinned` (une unité sans empreinte : version d'avant T06-17, la 1 de la migration). Rien d'écrit |
 | 2 | Serveur | `send` comme un redéploiement (`docker.update`, filet de T06-18 toujours, `.env` jamais envoyé, `data_dirs` du rendu). **Une transaction** (`store.InsertServiceRun`) écrit le run (verrou du service), **réécrit la déclaration** depuis l'instantané de `N` (`store.revertDeclaration` → `deploy.RevertedService`), puis la version `pending` : instantané de la déclaration écrite (identifiants des unités revenues compris), `reverts_number = N` | `deploy.service_busy`, refus de l'annuaire (un nom pris depuis), machine hors ligne : rien d'écrit, ni run, ni déclaration, ni version |
 | 3 | Agent | Un `docker.update` ordinaire : remplace `compose.yml`, garde `.env`, ne touche pas `data/`, juge la santé, revient seul à l'active si besoin (ci-dessus) | Comme toute montée : `rolled_back_version` remet la déclaration à l'active |
 

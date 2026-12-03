@@ -1153,6 +1153,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     settled_at: value,
     reverts_number: value,
     revertible: value,
+    revert_refusal: value,
   }),
   pending_changes: value,
   failure_band: value,

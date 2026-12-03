@@ -216,6 +216,26 @@ func CheckRevertTarget(release Release) error {
 	return ErrReleaseNotSuperseded
 }
 
+// CheckRevertible dit si on peut revenir à cette version : son état
+// (CheckRevertTarget) puis l'empreinte de chaque unité de son instantané
+// (R-D2-3). Revert et l'API la jugent d'ici : l'écran sait d'avance ce que
+// le retour refusera.
+func CheckRevertible(release Release) error {
+	if err := CheckRevertTarget(release); err != nil {
+		return err
+	}
+	definition, err := DefinitionOf(release.Snapshot)
+	if err != nil {
+		return err
+	}
+	for _, unit := range definition.Units {
+		if _, found := release.ImageDigests[unit.Name]; !found {
+			return ErrReleaseUnpinned
+		}
+	}
+	return nil
+}
+
 // RevertedService rend la déclaration que revenir à une version écrit
 // (R-D2-3) : son instantané, entier, sauf ce qui range le service (machine,
 // nom, environnement, projet Compose), qui n'est pas à la version. La remise

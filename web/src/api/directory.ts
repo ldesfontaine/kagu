@@ -721,6 +721,8 @@ export interface ServiceRelease {
   reverts_number: number | null;
   // On peut y revenir : le serveur le juge (R-D2-9).
   revertible: boolean;
+  // La clé du refus du retour (deploy.release_unpinned…), vide si revertible.
+  revert_refusal: string;
 }
 
 // La bande d'un déploiement raté, jugée par le serveur (R-D2-11).

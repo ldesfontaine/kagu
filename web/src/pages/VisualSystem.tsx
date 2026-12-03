@@ -688,7 +688,7 @@ function ReleasesSample() {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
       number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, revertible,
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, revertible, revert_refusal: "",
     };
   };
   const releases = [

@@ -65,6 +65,9 @@ export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: strin
 function ReleaseRow({ release, now, onRevert }: { release: ServiceRelease; now: number; onRevert: () => void }) {
   const t = useT();
   const author = release.actor_name !== "" ? release.actor_name : t(`audit.actor_${release.actor_kind}`);
+  // Une ancienne version que le serveur ne reprendra pas : grisé avec sa
+  // raison (G-9). Une version en échec n'a pas de bouton.
+  const lockedRevert = release.state === "superseded" && !release.revertible && release.revert_refusal !== "";
   return (
     <div className="row">
       <Dot tone={dotTone(release.state)} />
@@ -82,10 +85,21 @@ function ReleaseRow({ release, now, onRevert }: { release: ServiceRelease; now: 
             {reasonText(t, release.reason)}
           </>
         )}
+        {lockedRevert && (
+          <>
+            {" · "}
+            {t(release.revert_refusal)}
+          </>
+        )}
       </RowText>
       <RowWhen>{ago(t, release.requested_at, now)}</RowWhen>
       {release.revertible && (
         <Button small variant="link" onClick={onRevert}>
+          {t("service.revert")}
+        </Button>
+      )}
+      {lockedRevert && (
+        <Button small variant="link" disabled title={t(release.revert_refusal)}>
           {t("service.revert")}
         </Button>
       )}

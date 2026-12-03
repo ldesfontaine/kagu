@@ -34,13 +34,20 @@ func newRevertBench(t *testing.T) *revertBench {
 // l'agent, avec l'empreinte tirée de chaque unité.
 func (b *revertBench) deployment(t *testing.T, path string, state agentwire.ActionState, reason string) actionRunJSON {
 	t.Helper()
+	digests := agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64), "db": "sha256:" + strings.Repeat("d", 64)}
+	return b.deploymentWith(t, path, state, reason, digests)
+}
+
+// deploymentWith : comme deployment, avec ces empreintes rapportées (aucune
+// pour une version d'avant T06-17).
+func (b *revertBench) deploymentWith(t *testing.T, path string, state agentwire.ActionState, reason string, digests agentwire.ImageDigests) actionRunJSON {
+	t.Helper()
 	sent := callAPI(b.server.Server, http.MethodPost, "/api/directory/services/"+b.id+path, map[string]any{})
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("%s: %d %s", path, sent.Code, sent.Body.String())
 	}
 	var run actionRunJSON
 	decodeAPI(t, sent, &run)
-	digests := agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64), "db": "sha256:" + strings.Repeat("d", 64)}
 	result := agentwire.ActionResult{RunID: run.ID, State: state, Reason: reason, Deploy: &agentwire.DeployReport{ImageDigests: digests}}
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{result}}
 	if got := b.server.agentPost(b.session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
@@ -94,6 +101,42 @@ func TestR_D2_9_RevertToAFailedReleaseIsRefused(t *testing.T) {
 
 	if got := b.revert(map[string]any{"number": 1}); got.Code != http.StatusCreated {
 		t.Errorf("revert to 1: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// R-D2-9, S-1 : le serveur dit d'avance ce qu'il refusera. Une version
+// superseded sans empreinte n'est pas reprenable : l'API le montre avec la
+// clé du refus, et le retour la répète en 409 sans rien envoyer.
+func TestR_D2_9_AReleaseWithoutDigestIsShownNotRevertible(t *testing.T) {
+	b := newRevertBench(t)
+	b.deploymentWith(t, "/actions/deploy", agentwire.ActionSucceeded, "", agentwire.ImageDigests{}) // 1 : sans empreinte
+	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")                              // 2 : active
+	before := b.updateRuns(t)
+
+	listed := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/releases", nil)
+	if listed.Code != http.StatusOK {
+		t.Fatalf("releases: %d %s", listed.Code, listed.Body.String())
+	}
+	var got releasesJSON
+	decodeAPI(t, listed, &got)
+	for _, release := range got.Releases {
+		switch release.Number {
+		case 1:
+			if release.Revertible || release.RevertRefusal != "deploy.release_unpinned" {
+				t.Errorf("release 1: revertible %v, refusal %q", release.Revertible, release.RevertRefusal)
+			}
+		case 2:
+			if release.Revertible || release.RevertRefusal != "deploy.release_not_superseded" {
+				t.Errorf("release 2: revertible %v, refusal %q", release.Revertible, release.RevertRefusal)
+			}
+		}
+	}
+
+	if reverted := b.revert(map[string]any{"number": 1}); reverted.Code != http.StatusConflict || errorCode(t, reverted) != "deploy.release_unpinned" {
+		t.Errorf("revert to 1: %d %s, want 409 deploy.release_unpinned", reverted.Code, reverted.Body.String())
+	}
+	if after := b.updateRuns(t); after != before {
+		t.Errorf("a refused revert sent %d orders", after-before)
 	}
 }
 

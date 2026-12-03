@@ -324,7 +324,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // qui écrit le run, puis docker.update part avec chaque image épinglée à
 // l'empreinte que la version a tirée, et le filet. L'.env de la machine
 // reste, avec ses valeurs d'aujourd'hui ; data/ n'est pas touché. Seule une
-// ancienne version se vise (CheckRevertTarget). Tout se juge avant la
+// ancienne version, dont chaque unité a son empreinte, se vise (CheckRevertible). Tout se juge avant la
 // première écriture : un refus ne change rien. La déclaration réécrite se dit
 // ensuite comme une édition (directory.AnnounceRestored), sous l'acteur de la
 // demande.
@@ -341,7 +341,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 	if err != nil {
 		return action.Run{}, err
 	}
-	if err := CheckRevertTarget(target); err != nil {
+	if err := CheckRevertible(target); err != nil {
 		return action.Run{}, err
 	}
 	reverted, err := RevertedService(plan.Service, target, s.now())

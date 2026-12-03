@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -149,8 +150,10 @@ type releaseJSON struct {
 	SettledAt     *time.Time             `json:"settled_at"`
 	// Le rang de la version reprise, null si ce n'est pas un retour.
 	RevertsNumber *int `json:"reverts_number"`
-	// On peut y revenir (deploy.CheckRevertTarget) : l'écran ne le juge pas.
+	// On peut y revenir (deploy.CheckRevertible) : l'écran ne le juge pas.
 	Revertible bool `json:"revertible"`
+	// La clé du refus du retour, vide si revertible.
+	RevertRefusal string `json:"revert_refusal"`
 }
 
 // Les versions d'un service, la plus récente d'abord, les champs de la
@@ -176,7 +179,11 @@ func releaseToJSON(release deploy.Release) releaseJSON {
 	if release.RevertsNumber > 0 {
 		out.RevertsNumber = &release.RevertsNumber
 	}
-	out.Revertible = deploy.CheckRevertTarget(release) == nil
+	if err := deploy.CheckRevertible(release); err != nil {
+		out.RevertRefusal, _ = refusal.KeyOf(err)
+	} else {
+		out.Revertible = true
+	}
 	return out
 }
 

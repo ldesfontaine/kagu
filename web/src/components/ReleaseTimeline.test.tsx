@@ -59,10 +59,10 @@ describe("RevertWindow", () => {
 
 const at = "2026-11-24T10:00:00Z";
 
-function release(number: number, state: ReleaseState, revertible: boolean, reason = ""): ServiceRelease {
+function release(number: number, state: ReleaseState, revertible: boolean, reason = "", refusal = ""): ServiceRelease {
   return {
     number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-    compose_sha256: "", snapshot: {}, requested_at: at, settled_at: null, reverts_number: null, revertible,
+    compose_sha256: "", snapshot: {}, requested_at: at, settled_at: null, reverts_number: null, revertible, revert_refusal: refusal,
   };
 }
 
@@ -83,5 +83,20 @@ describe("ReleaseTimeline", () => {
       </MemoryRouter>,
     );
     expect(markup.match(/>service\.revert</g) ?? []).toHaveLength(1);
+  });
+
+  // R-D2-9, G-9 : une ancienne version que le serveur dit non reprenable
+  // montre « Revenir » grisé, avec la raison que le serveur donne ; une
+  // version en échec n'a pas de bouton.
+  test("TestR_D2_9_AReleaseWithoutDigestIsShownNotRevertible : « Revenir » grisé avec sa raison", () => {
+    const releases = [release(2, "failed", false, "compose_failed", "deploy.release_failed"), release(1, "superseded", false, "", "deploy.release_unpinned")];
+    const markup = renderToStaticMarkup(
+      <MemoryRouter>
+        <ReleaseTimeline serviceID="svc_1" releases={releases} now={Date.parse(at)} />
+      </MemoryRouter>,
+    );
+    expect(markup.match(/<button[^>]*disabled=""[^>]*>service\.revert</g) ?? []).toHaveLength(1);
+    expect(markup).toContain("deploy.release_unpinned");
+    expect(markup).not.toContain("deploy.release_failed");
   });
 });
