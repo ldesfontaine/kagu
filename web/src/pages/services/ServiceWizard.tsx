@@ -23,6 +23,7 @@ import {
   emptyUnitForm,
   firstDataPath,
   hasAdvancedUnitValues,
+  hasBlankFirstFolder,
   natures,
   origins,
   serviceFormStart,
@@ -294,6 +295,8 @@ function stepsOf(
     {
       id: "units",
       title: t("directory.step_units"),
+      // Un premier dossier vidé devant d'autres : le refus est celui du serveur.
+      validate: () => (values.origin !== "binary" && values.units.some((unit) => hasBlankFirstFolder(unit.dataMounts)) ? "directory.data_path_invalid" : null),
       render: () => (
         <>
           <p className="secondary">{t(values.origin === "compose" ? "directory.units_help_compose" : "directory.units_help")}</p>
@@ -451,7 +454,12 @@ function UnitEditor({
         </div>
         {origin !== "binary" && (
           <>
-            <Field label={t("directory.data_path_label")} htmlFor={`${prefix}-data`} tip={t("directory.data_path_tip")}>
+            <Field
+              label={t("directory.data_path_label")}
+              htmlFor={`${prefix}-data`}
+              tip={t("directory.data_path_tip")}
+              help={hasBlankFirstFolder(unit.dataMounts) ? t("directory.data_path_invalid") : undefined}
+            >
               <Input
                 id={`${prefix}-data`}
                 mono

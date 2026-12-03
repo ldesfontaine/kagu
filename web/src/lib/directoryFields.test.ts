@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DeclaredService } from "../api/directory";
-import { firstDataPath, serviceFormOf, serviceRequestOf, withFirstDataPath } from "./directory";
+import { firstDataPath, hasBlankFirstFolder, serviceFormOf, serviceRequestOf, withFirstDataPath } from "./directory";
 
 // T06-36 (ARB-48) : env, expose, depends_on et health sont lus et écrits par
 // l'API. Le formulaire ne les édite pas encore (T06-29 pour les variables),
@@ -87,9 +87,37 @@ describe("the folders and the command through the form", () => {
       { name: "data", path: "/data" },
       { name: "uploads", path: "/srv/uploads" },
     ]);
-    expect(withFirstDataPath(mounts, "")).toEqual([{ name: "uploads", path: "/srv/uploads" }]);
+    // Avec d'autres dossiers, un chemin vide laisse le premier en place.
+    expect(withFirstDataPath(mounts, "")).toEqual([
+      { name: "data", path: "" },
+      { name: "uploads", path: "/srv/uploads" },
+    ]);
+    expect(withFirstDataPath([{ name: "data", path: "/data" }], "")).toEqual([]);
     expect(withFirstDataPath([], "/data")).toEqual([{ name: "", path: "/data" }]);
     expect(firstDataPath(mounts)).toBe("/var/www/html");
     expect(firstDataPath([])).toBe("");
+  });
+
+  it("keeps data and its dir when the field is cleared then typed again", () => {
+    const service = twoFolders();
+    let form = serviceFormOf(service);
+    const unit = () => form.units[0]!;
+    const edit = (path: string) => {
+      form = { ...form, units: [{ ...unit(), dataMounts: withFirstDataPath(unit().dataMounts, path) }, ...form.units.slice(1)] };
+    };
+    // Effacé caractère par caractère, puis retapé.
+    edit("");
+    expect(firstDataPath(unit().dataMounts)).toBe("");
+    expect(hasBlankFirstFolder(unit().dataMounts)).toBe(true);
+    edit("/var/www/new");
+
+    expect(hasBlankFirstFolder(unit().dataMounts)).toBe(false);
+    const app = serviceRequestOf(form).units[0] as unknown as Keys;
+    expect(app.data_mounts).toEqual([
+      { name: "data", path: "/var/www/new" },
+      { name: "uploads", path: "/srv/uploads" },
+    ]);
+    // Le dir, que le serveur a figé, n'est jamais renvoyé : il reste celui de data.
+    expect((service.units[0] as unknown as { data_mounts: { dir: string }[] }).data_mounts.map((mount) => mount.dir)).toEqual(["app-data", "app-uploads"]);
   });
 });

@@ -57,16 +57,24 @@ export function firstDataPath(mounts: readonly DataMount[]): string {
   return mounts[0]?.path ?? "";
 }
 
-// Le champ de l'écran change le chemin du premier dossier ; un chemin vide
-// retire ce dossier, les suivants restent. Un premier dossier neuf part sans
-// nom : le serveur lui donne le sien.
+// Le champ de l'écran change le chemin du premier dossier, lié par sa place
+// de tête. Un chemin vide retire ce dossier quand il est seul ; avec d'autres
+// dossiers il le laisse en place, vide : le champ ne bascule pas sur le
+// suivant, et hasBlankFirstFolder refuse l'enregistrement. Un premier dossier
+// neuf part sans nom : le serveur lui donne le sien.
 export function withFirstDataPath(mounts: readonly DataMount[], path: string): DataMount[] {
   const others = dataMountsOf(mounts.slice(1));
-  if (path === "") {
-    return others;
+  if (path === "" && others.length === 0) {
+    return [];
   }
   const first = mounts[0]?.name ?? "";
   return [{ name: first, path }, ...others];
+}
+
+// Un premier chemin vide devant d'autres dossiers : l'enregistrer perdrait
+// ce dossier et son dir.
+export function hasBlankFirstFolder(mounts: readonly DataMount[]): boolean {
+  return mounts.length > 1 && firstDataPath(mounts).trim() === "";
 }
 
 function emptyComposeFields(): UnitComposeFields {
