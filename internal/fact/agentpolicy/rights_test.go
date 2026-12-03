@@ -273,3 +273,17 @@ func TestR_A3_7_ObserveCannotBeRevoked(t *testing.T) {
 		}
 	}
 }
+
+// R-A3-8 : AsksSystem suit la table des droits : tout droit qui porte un
+// prérequis (groupe, jeton, porte, chemin, producteur) est dit.
+func TestR_A3_8_AsksSystemFollowsTheRightsTable(t *testing.T) {
+	for _, known := range knownRights {
+		asks := known.dockerGroup || known.proxmoxToken || known.rootGate || known.value == valueOnePath || known.value == valuePaths || known.value == valueProducers
+		if got := AsksSystem([]Capability{{Name: known.name}}); got != asks {
+			t.Errorf("%s: AsksSystem %v, table %v", known.name, got, asks)
+		}
+	}
+	if AsksSystem(nil) || AsksSystem([]Capability{{Name: CapabilityResticDatabase}}) {
+		t.Fatal("restic.database asks the system nothing")
+	}
+}
