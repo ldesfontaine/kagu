@@ -42,8 +42,9 @@ const (
 	// +1 : plan de suppression d'une destination externe, lecture de session comme
 	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
 	// +1 : le port proposé (T06-13), lecture à paramètres de l'écran de
-	// déclaration, admis par Raph le 02/12/2026, même classe que l'adresse
-	// proposée d'ARB-49 point 3 (Kagu #659).
+	// déclaration, fermée aux jetons : elle rend les ports de toute une machine,
+	// hors de toute portée (R-A4-17) ; même classe que l'adresse proposée
+	// d'ARB-49 point 3 ; décision écrite ARB-72 ; T11-01 l'inscrit au niveau 0.
 	readsClosedToTokensCeiling = 49
 )
 
