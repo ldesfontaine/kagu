@@ -19,7 +19,6 @@ import {
   type Project,
   type ServiceGap,
   type ServiceBindings,
-  type ServiceRelease,
   type ServiceReleasesResponse,
 } from "../api/directory";
 import { Breadcrumb } from "../components/Breadcrumb";
@@ -136,7 +135,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       />
       <ServiceFacts service={service} containers={containers} />
       <TabNav tabs={tabs} />
-      <ServiceFailure service={service} releases={releases?.releases ?? []} />
+      <ServiceFailure service={service} releases={releases ?? null} />
       <PendingChanges count={releases?.pending_changes.length ?? 0} />
       {onLogs ? (
         <ServiceLogs containers={containers} />
@@ -203,10 +202,10 @@ function versionFoot(t: Translate, versions: readonly string[]): string {
 // Un déploiement raté (R-D2-11) : sa bande, puis ses sorties sous elle, sur
 // l'écran même. La sortie est celle du dernier ordre du service quand c'est
 // le run de la version ratée ; sinon la raison seule.
-function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail; releases: readonly ServiceRelease[] }) {
+function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail; releases: ServiceReleasesResponse | null }) {
   const t = useT();
   const lastRun = useDeployPlan(service.origin === "compose" ? service.id : null).data?.last_run ?? null;
-  const band = failureBandOf(service.state, releases);
+  const band = releases === null ? null : failureBandOf(releases);
   if (band === null) {
     return null;
   }

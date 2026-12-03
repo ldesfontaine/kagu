@@ -191,14 +191,23 @@ func SnapshotOf(definition directory.ServiceDefinition) (json.RawMessage, error)
 	return snapshot, nil
 }
 
+// DefinitionOf relit la déclaration figée par SnapshotOf.
+func DefinitionOf(snapshot json.RawMessage) (directory.ServiceDefinition, error) {
+	var definition directory.ServiceDefinition
+	if err := json.Unmarshal(snapshot, &definition); err != nil {
+		return directory.ServiceDefinition{}, fmt.Errorf("decode release snapshot: %w", err)
+	}
+	return definition, nil
+}
+
 // PendingChanges rend les champs de la déclaration d'aujourd'hui qui
 // diffèrent de l'instantané d'une version : ce qu'attend le prochain
 // déploiement. La différence est celle de service.declare
 // (directory.Classify), champ par champ.
 func PendingChanges(snapshot json.RawMessage, service directory.Service) ([]directory.Field, error) {
-	var deployed directory.ServiceDefinition
-	if err := json.Unmarshal(snapshot, &deployed); err != nil {
-		return nil, fmt.Errorf("decode release snapshot: %w", err)
+	deployed, err := DefinitionOf(snapshot)
+	if err != nil {
+		return nil, err
 	}
 	safe, redefines := directory.Classify(deployed, service.Definition())
 	return append(safe, redefines...), nil
@@ -233,6 +242,49 @@ func (s *Service) ReleasePendingChanges(ctx context.Context, serviceID string, r
 	return PendingChanges(active.Snapshot, service)
 }
 
+// FailureBand est la bande d'un déploiement raté sur la fiche du service
+// (R-D2-11) ; vide : pas de bande. Elle parle toujours de la dernière
+// version.
+type FailureBand string
+
+const (
+	FailureBandNone FailureBand = ""
+	// Revenu à la version d'avant : la machine porte l'active.
+	FailureBandRolledBack FailureBand = "rolled_back"
+	// En échec sans version active : la première n'a pas tenu.
+	FailureBandFirstFailed FailureBand = "first_failed"
+	// En échec avec une active : la raison du run dit pourquoi.
+	FailureBandFailed FailureBand = "failed"
+)
+
+// FailureBandOf dit la bande de la fiche, de la vie du service et de ses
+// versions, la plus récente d'abord : seulement quand la dernière a raté.
+func FailureBandOf(life directory.Life, releases []Release) FailureBand {
+	if len(releases) == 0 || releases[0].State != ReleaseFailed {
+		return FailureBandNone
+	}
+	switch life {
+	case directory.LifeRolledBack:
+		return FailureBandRolledBack
+	case directory.LifeFailed:
+		if _, hasActive := activeOf(releases); hasActive {
+			return FailureBandFailed
+		}
+		return FailureBandFirstFailed
+	}
+	return FailureBandNone
+}
+
+// ReleaseFailureBand rend la bande de la fiche (FailureBandOf) pour ces
+// versions du service.
+func (s *Service) ReleaseFailureBand(ctx context.Context, serviceID string, releases []Release) (FailureBand, error) {
+	service, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return FailureBandNone, err
+	}
+	return FailureBandOf(service.Life, releases), nil
+}
+
 // activeOf rend la version active d'une liste : une au plus par service.
 func activeOf(releases []Release) (Release, bool) {
 	index := slices.IndexFunc(releases, func(release Release) bool { return release.State == ReleaseActive })
@@ -256,22 +308,31 @@ func (s *Service) activeRelease(ctx context.Context, serviceID string) (Release,
 	return active, found, nil
 }
 
-// restoreActiveDeclaration remet la déclaration du service à l'instantané de
-// sa version active, entier (R-D2-4) : la version tentée n'a pas tenu, la
-// machine porte de nouveau l'active. Sans version active, rien à remettre.
-// L'écriture passe par l'annuaire, sous l'acteur « deploy » : l'audit dit
-// qui a changé la déclaration.
-func (s *Service) restoreActiveDeclaration(ctx context.Context, serviceID string) error {
-	active, found, err := s.activeRelease(ctx, serviceID)
-	if err != nil || !found {
-		return err
+// announceRestoredDeclaration dit la déclaration que la transaction du run
+// a remise à l'instantané de la version active (le magasin, par
+// directory.RestoredService) : l'audit service.update sous l'acteur
+// « deploy », la déclaration remplacée étant l'instantané de la version
+// ratée. Faux sans version active : rien n'a été remis.
+func (s *Service) announceRestoredDeclaration(ctx context.Context, run action.Run) (bool, error) {
+	if s.releases == nil {
+		return false, nil
 	}
-	var definition directory.ServiceDefinition
-	if err := json.Unmarshal(active.Snapshot, &definition); err != nil {
-		return fmt.Errorf("decode release snapshot: %w", err)
+	releases, err := s.releases.ListServiceReleases(ctx, run.ServiceID)
+	if err != nil {
+		return false, fmt.Errorf("read releases: %w", err)
 	}
-	_, err = s.declarations.RestoreService(audit.WithActor(ctx, audit.Rule("deploy")), serviceID, definition)
-	return err
+	if _, found := activeOf(releases); !found {
+		return false, nil
+	}
+	tried := slices.IndexFunc(releases, func(release Release) bool { return release.RunID == run.ID })
+	if tried < 0 {
+		return true, nil
+	}
+	before, err := DefinitionOf(releases[tried].Snapshot)
+	if err != nil {
+		return true, err
+	}
+	return true, s.declarations.AnnounceRestored(audit.WithActor(ctx, audit.Rule("deploy")), run.ServiceID, before)
 }
 
 // releaseDraft prépare la version que l'ordre écrit avec son run :

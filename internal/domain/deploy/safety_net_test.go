@@ -9,6 +9,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -96,6 +97,36 @@ func TestR_D2_4_AFailedRollbackAlsoTakesTheActiveSnapshot(t *testing.T) {
 	releases := netReleases(t, b)
 	if len(releases) != 2 || releases[0].State != releaseFailed {
 		t.Fatalf("releases = %+v, want the second failed", releases)
+	}
+}
+
+// R-D2-4 : la version ratée se clôt et la déclaration reprend l'instantané
+// actif dans une seule transaction. Une réécriture de la déclaration qui
+// échoue (ici injectée) annule aussi la clôture : la version reste en
+// attente, la déclaration nouvelle, le run ouvert, et le rapport est refusé
+// (l'agent le renverra).
+func TestR_D2_4_TheFailedReleaseAndTheRestoredDeclarationAreOneTransaction(t *testing.T) {
+	b := newNetBench(t)
+	b.deployed(t)
+	b.changeDeclaration(t)
+	changed := definitionText(t, b.declaration(t))
+	b.redeploying(t)
+	update := b.lastUpdate(t)
+	storetest.FailDeclarationWrites(t, b.state)
+
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: update.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion}}}
+	if err := b.actions.Record(context.Background(), netMachineID, report); err == nil {
+		t.Fatal("the report should be refused when the declaration cannot be written")
+	}
+
+	if text := definitionText(t, b.declaration(t)); text != changed {
+		t.Errorf("the declaration moved without its release\n got %s\nwant %s", text, changed)
+	}
+	if releases := netReleases(t, b); len(releases) != 2 || releases[0].State != releasePending {
+		t.Errorf("releases = %+v, want the second still pending", releases)
+	}
+	if run := b.lastUpdate(t); run.State != action.StateAccepted {
+		t.Errorf("run state = %q, want it still accepted", run.State)
 	}
 }
 

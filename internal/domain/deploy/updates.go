@@ -80,21 +80,23 @@ func (s *Service) recordUpdate(ctx context.Context, run action.Run, unit directo
 
 // SettleUpdate clôt le redéploiement dont ce run est l'ordre, selon ce que
 // l'agent a rapporté. Revenu à la version d'avant, ou revenu sans succès : la
-// machine porte de nouveau la version active, la déclaration reprend son
-// instantané entier (R-D2-4), la version tentée est déjà close en échec avec
-// le run. Puis la montée de version, s'il y en a une : refusée avant
-// d'écrire, l'annuaire reprend la version d'unité d'avant. Faux pour un run
-// qui n'est pas une montée en attente.
+// transaction du run a déjà clos la version tentée en échec et remis la
+// déclaration entière à l'instantané de la version active (R-D2-4) ; il reste
+// à le dire. Puis la montée de version, s'il y en a une : refusée avant
+// d'écrire, ou revenue sur un service sans version active (rien n'a été
+// remis), l'annuaire reprend la version d'unité d'avant. Faux pour un run qui
+// n'est pas une montée en attente.
 func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.UpdateEnd, bool, error) {
 	state, restores, isFinal := updateStateOf(run)
 	if !isFinal {
 		return action.UpdateEnd{}, false, nil
 	}
 	if WentBack(run) {
-		if err := s.restoreActiveDeclaration(ctx, run.ServiceID); err != nil {
-			// La version reste en échec : le bandeau dit ce qui attend.
-			s.logger.Error("put the active declaration back", "run_id", run.ID, "service_id", run.ServiceID, "error", err)
+		restored, err := s.announceRestoredDeclaration(ctx, run)
+		if err != nil {
+			s.logger.Error("announce the restored declaration", "run_id", run.ID, "service_id", run.ServiceID, "error", err)
 		}
+		restores = err == nil && !restored
 	}
 	update, found, err := s.updates.SettleServiceUpdate(ctx, run.ID, state, run.Reason, s.now())
 	if err != nil || !found {
@@ -140,8 +142,9 @@ func (s *Service) SettleLateUpdate(ctx context.Context, runID, reason string) (a
 }
 
 // updateStateOf traduit un run docker.update fini en état de montée ; restores dit
-// si la version d'unité d'avant revient dans l'annuaire : seulement un refus
-// avant écriture, un retour reprend l'instantané actif. Faux pour un run qui
+// si la version d'unité d'avant revient dans l'annuaire : un refus avant
+// écriture. Un retour reprend l'instantané actif, ou, sans version active,
+// la version d'unité (SettleUpdate). Faux pour un run qui
 // n'a pas fini, ou qui n'est pas docker.update. Le run se lit par ReleaseStateOf,
 // seule table run -> version ; une montée distingue en plus l'agent revenu.
 func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {

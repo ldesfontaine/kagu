@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -58,6 +59,8 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // report est le rapport de l'agent, borné par action.readDeploy (R-D2-1) : les
 // empreintes et ce qui a jugé la santé. Sans empreinte, image_digests reste
 // nul ; sans verdict, judged_by garde ce qu'il porte (deploy.JudgedByNone).
+// Un run revenu en arrière remet aussi la déclaration, dans la même
+// transaction (restoreActiveDeclaration).
 func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) error {
 	state, settles := deploy.ReleaseStateOf(run)
 	if !settles {
@@ -95,7 +98,40 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 		string(state), run.Reason, at.Unix(), judgedBy, digests, id); err != nil {
 		return fmt.Errorf("settle release: %w", err)
 	}
+	if deploy.WentBack(run) {
+		return restoreActiveDeclaration(ctx, tx, serviceID, at)
+	}
 	return nil
+}
+
+// restoreActiveDeclaration remet la déclaration du service à l'instantané de
+// sa version active, entier (R-D2-4), dans la transaction qui clôt la version
+// ratée : la machine porte de nouveau l'active. directory.RestoredService
+// rejuge l'instantané ; un refus annule la transaction, version comprise.
+// Sans version active (la première a raté), rien à remettre.
+func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, at time.Time) error {
+	var snapshot string
+	err := tx.QueryRowContext(ctx, `SELECT snapshot FROM service_releases WHERE service_id = ? AND state = ?`,
+		serviceID, string(deploy.ReleaseActive)).Scan(&snapshot)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read active release: %w", err)
+	}
+	definition, err := deploy.DefinitionOf([]byte(snapshot))
+	if err != nil {
+		return err
+	}
+	current, err := getDeclaredService(ctx, tx, serviceID)
+	if err != nil {
+		return err
+	}
+	restored, err := directory.RestoredService(current, definition, at)
+	if err != nil {
+		return err
+	}
+	return updateDeclaredService(ctx, tx, restored)
 }
 
 // releaseJudgedBy lit ce que deploy.JudgedByOf juge : le run entier (sa

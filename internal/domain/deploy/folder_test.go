@@ -33,8 +33,8 @@ func (f *fakeDeclarations) PurgeService(_ context.Context, serviceID string) err
 	return f.err
 }
 
-func (f *fakeDeclarations) RestoreService(context.Context, string, directory.ServiceDefinition) (directory.Service, error) {
-	return directory.Service{}, nil
+func (f *fakeDeclarations) AnnounceRestored(context.Context, string, directory.ServiceDefinition) error {
+	return nil
 }
 
 func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, life directory.Life) error {

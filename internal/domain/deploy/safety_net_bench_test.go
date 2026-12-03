@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ func (p *netPusher) Command(_ string, command agentwire.Command) error {
 }
 
 type netBench struct {
+	state     *os.Root
 	db        *store.DB
 	machines  *machine.Service
 	session   *machine.Session
@@ -52,7 +54,8 @@ func newNetBench(t *testing.T) *netBench {
 	t.Helper()
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
-	b := &netBench{db: storetest.Open(t), now: time.Now().UTC().Truncate(time.Second)}
+	b := &netBench{now: time.Now().UTC().Truncate(time.Second)}
+	b.state, b.db = storetest.OpenWithStateDir(t)
 	clock := func() time.Time { return b.now }
 
 	b.machines = machine.New(b.db, machine.NewSessions(), logger)

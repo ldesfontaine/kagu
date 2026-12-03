@@ -52,9 +52,10 @@ type Declarations interface {
 	// PurgeService efface la déclaration d'un service retiré, son dossier
 	// effacé (R-D1-8).
 	PurgeService(ctx context.Context, serviceID string) error
-	// RestoreService remet la déclaration d'un service à l'instantané d'une
-	// version (R-D2-4).
-	RestoreService(ctx context.Context, serviceID string, definition directory.ServiceDefinition) (directory.Service, error)
+	// AnnounceRestored dit la déclaration remise à l'instantané d'une
+	// version (R-D2-4) par la transaction qui clôt la version ratée ; before
+	// est la déclaration remplacée.
+	AnnounceRestored(ctx context.Context, serviceID string, before directory.ServiceDefinition) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits

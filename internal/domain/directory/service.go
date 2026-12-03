@@ -319,46 +319,72 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 	if err != nil {
 		return Service{}, err
 	}
+	updated, err := editedService(before, definition, d.now())
+	if err != nil {
+		return Service{}, err
+	}
+	if err := d.store.UpdateDeclaredService(ctx, updated); err != nil {
+		return Service{}, err
+	}
+	d.noteUpdated(ctx, updated, before.Definition())
+	return d.store.GetDeclaredService(ctx, id)
+}
+
+// editedService juge la définition qui remplace celle de before et rend le
+// service à écrire : l'identifiant, la provenance et la date de création
+// restent.
+func editedService(before Service, definition ServiceDefinition, at time.Time) (Service, error) {
 	definition = definition.Complete()
 	if err := CheckDeclaration(definition, before.Name); err != nil {
 		return Service{}, err
 	}
-	units, err := keptUnits(id, definition, before.Units)
+	units, err := keptUnits(before.ID, definition, before.Units)
 	if err != nil {
 		return Service{}, err
 	}
-	updated := serviceOf(id, definition, units)
+	updated := serviceOf(before.ID, definition, units)
 	// L'adresse publique n'est plus écrite : la valeur d'avant la 065 reste.
 	updated.PublicURL = before.PublicURL
 	updated.DeclaredBy = before.DeclaredBy
 	updated.CreatedAt = before.CreatedAt
-	updated.UpdatedAt = d.now()
-	if err := d.store.UpdateDeclaredService(ctx, updated); err != nil {
-		return Service{}, err
-	}
-	d.logger.Info("declared service updated", "service_id", id, "name", updated.Name, "machine_id", updated.MachineID)
-	d.auditor.Record(ctx, declarationEvent(audit.ServiceUpdate, updated, before.Definition()))
-	d.settle(ctx, before.MachineID, updated.MachineID)
-	d.changed()
-	return d.store.GetDeclaredService(ctx, id)
+	updated.UpdatedAt = at
+	return updated, nil
 }
 
-// RestoreService remet la déclaration d'un service à l'instantané d'une
-// version (R-D2-4), par l'édition : jugée, écrite et auditée comme elle. Une
-// unité de l'instantané retirée depuis revient comme une unité nouvelle :
-// son identifiant n'existe plus.
-func (d *Directory) RestoreService(ctx context.Context, id string, snapshot ServiceDefinition) (Service, error) {
-	current, err := d.store.GetDeclaredService(ctx, id)
-	if err != nil {
-		return Service{}, err
-	}
+// noteUpdated dit une édition écrite : journal, audit (la différence avec
+// before), rapprochement des machines quittée et rejointe.
+func (d *Directory) noteUpdated(ctx context.Context, updated Service, before ServiceDefinition) {
+	d.logger.Info("declared service updated", "service_id", updated.ID, "name", updated.Name, "machine_id", updated.MachineID)
+	d.auditor.Record(ctx, declarationEvent(audit.ServiceUpdate, updated, before))
+	d.settle(ctx, before.MachineID, updated.MachineID)
+	d.changed()
+}
+
+// RestoredService juge la remise de current à l'instantané d'une version
+// (R-D2-4), comme l'édition, et rend le service à écrire. Une unité de
+// l'instantané retirée depuis revient comme une unité nouvelle : son
+// identifiant n'existe plus. Le magasin l'écrit dans la transaction qui clôt
+// la version ratée.
+func RestoredService(current Service, snapshot ServiceDefinition, at time.Time) (Service, error) {
 	snapshot.Units = slices.Clone(snapshot.Units)
 	for index, unit := range snapshot.Units {
 		if !slices.ContainsFunc(current.Units, func(kept Unit) bool { return kept.ID == unit.ID }) {
 			snapshot.Units[index].ID = ""
 		}
 	}
-	return d.UpdateService(ctx, id, snapshot)
+	return editedService(current, snapshot, at)
+}
+
+// AnnounceRestored dit la remise déjà écrite par le magasin (RestoredService)
+// comme une édition : journal, audit service.update sous l'acteur du
+// contexte, rapprochement. before est la déclaration remplacée.
+func (d *Directory) AnnounceRestored(ctx context.Context, id string, before ServiceDefinition) error {
+	restored, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.noteUpdated(ctx, restored, before)
+	return nil
 }
 
 // CheckDeclaration juge une déclaration complétée comme la création et

@@ -1,6 +1,6 @@
 import type { Container } from "../api/containers";
 import type { BackupSource } from "../api/backups";
-import type { DeclaredService, DeclaredServiceDetail, ServiceRelease, ServiceUnit } from "../api/directory";
+import type { DeclaredServiceDetail, ServiceRelease, ServiceReleasesResponse, ServiceUnit } from "../api/directory";
 import type { Translate } from "../i18n/context";
 import { sourceStatus } from "./backupOverview";
 import { servicePath } from "./hierarchy";
@@ -91,8 +91,8 @@ export function backupWord(t: Translate, source: BackupSource | undefined): stri
 }
 
 // La bande d'un déploiement raté (R-D2-11) : son ton, sa phrase, et la
-// version ratée dont FailureExits dit pourquoi. L'état du service et celui
-// des versions viennent du serveur ; la version ratée est la dernière.
+// version ratée dont FailureExits dit pourquoi. Le serveur juge la sorte de
+// bande (failure_band) ; elle parle toujours de la dernière version.
 export interface FailureBand {
   tone: "warn" | "danger";
   // null : la phrase est la raison du run (le retour a échoué aussi).
@@ -100,20 +100,19 @@ export interface FailureBand {
   release: ServiceRelease;
 }
 
-// Revenu à la version d'avant : service.rolled_back. En échec sans version
-// active, la première n'a pas tenu : service.first_failed. En échec avec une
-// active : la raison du run. null quand la dernière version n'a pas raté.
-export function failureBandOf(state: DeclaredService["state"], releases: readonly ServiceRelease[]): FailureBand | null {
-  const latest = releases[0];
-  if (latest?.state !== "failed") {
+// La sorte de bande rendue par le serveur, en ton et en phrase ; null sans
+// bande.
+export function failureBandOf(releases: Pick<ServiceReleasesResponse, "releases" | "failure_band">): FailureBand | null {
+  const latest = releases.releases[0];
+  if (releases.failure_band === null || latest === undefined) {
     return null;
   }
-  if (state === "rolled_back") {
-    return { tone: "warn", key: "service.rolled_back", release: latest };
+  switch (releases.failure_band) {
+    case "rolled_back":
+      return { tone: "warn", key: "service.rolled_back", release: latest };
+    case "first_failed":
+      return { tone: "danger", key: "service.first_failed", release: latest };
+    case "failed":
+      return { tone: "danger", key: null, release: latest };
   }
-  if (state !== "failed") {
-    return null;
-  }
-  const hasActive = releases.some((release) => release.state === "active");
-  return { tone: "danger", key: hasActive ? null : "service.first_failed", release: latest };
 }
