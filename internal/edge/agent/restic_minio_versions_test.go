@@ -1,8 +1,6 @@
 package agent
 
 import (
-	"bytes"
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,21 +76,15 @@ type versionsListed struct {
 	} `xml:"DeleteMarker"`
 }
 
-// resticAs joue restic avec les identifiants donnés, comme la source (ou un
-// opérateur) le ferait à la main.
-func resticAs(t *testing.T, resticBinary string, s3 minioFixture, password string, args ...string) []byte {
+// mustRestic joue restic comme l'oracle (resticAs) et arrête le test si elle
+// échoue ; rend la sortie.
+func mustRestic(t *testing.T, resticBinary string, s3 minioFixture, password string, args ...string) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	command := exec.CommandContext(ctx, resticBinary, append([]string{"-r", "s3:" + s3.Endpoint + "/" + s3.Bucket + "/" + minioRepoPath, "--no-cache"}, args...)...)
-	command.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "AWS_ACCESS_KEY_ID=" + s3.User, "AWS_SECRET_ACCESS_KEY=" + s3.Password, "RESTIC_PASSWORD=" + password}
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	output, err := command.Output()
+	output, err := resticAs(t, resticBinary, s3, minioRepoPath, s3.User, s3.Password, password, args...)
 	if err != nil {
-		t.Fatalf("restic %v : %v\n%s", args, err, stderr.String())
+		t.Fatalf("restic %v : %v\n%s", args, err, output)
 	}
-	return output
+	return []byte(output)
 }
 
 // Critère 14 d'E3 (dernière phrase), essai E09-06 rejoué sur MinIO avec le vrai
@@ -140,11 +131,11 @@ func TestR_E3_15_OnMinIO_ASafetySnapshotPurgedBySourceComesBackFromItsVersions(t
 	}
 
 	// La source oublie puis purge l'instantané de sûreté : il disparaît de restic.
-	resticAs(t, resticBinary, s3, password, "forget", safety, "--prune")
+	mustRestic(t, resticBinary, s3, password, "forget", safety, "--prune")
 	ids := func() []string {
 		var found []string
 		var listed []snapshotListed
-		if err := json.Unmarshal(resticAs(t, resticBinary, s3, password, "snapshots", "--json", "--no-lock"), &listed); err != nil {
+		if err := json.Unmarshal(mustRestic(t, resticBinary, s3, password, "snapshots", "--json", "--no-lock"), &listed); err != nil {
 			t.Fatal(err)
 		}
 		for _, snapshot := range listed {
@@ -176,7 +167,7 @@ func TestR_E3_15_OnMinIO_ASafetySnapshotPurgedBySourceComesBackFromItsVersions(t
 	}
 	// Et il se restaure : le contenu d'avant l'écrasement est là.
 	back := t.TempDir()
-	resticAs(t, resticBinary, s3, password, "restore", safety, "--target", back, "--no-lock")
+	mustRestic(t, resticBinary, s3, password, "restore", safety, "--target", back, "--no-lock")
 	var content []byte
 	_ = filepath.WalkDir(back, func(path string, entry os.DirEntry, _ error) error {
 		if entry != nil && entry.Name() == "note.txt" {
