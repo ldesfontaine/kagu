@@ -21,6 +21,7 @@ var apiTokenRoutes = []string{
 	"GET /api/containers", "GET /api/containers/{id}", "GET /api/containers/{id}/logs",
 	"GET /api/directory/services", "GET /api/directory/gaps", "GET /api/manifest/export",
 	"GET /api/directory/services/{id}/releases", "GET /api/directory/services/{id}/releases/{number}",
+	"GET /api/directory/services/{id}/variables",
 	"GET /api/jobs", "GET /api/jobs/{id}",
 	"GET /api/probes", "GET /api/probes/{id}",
 	"GET /api/projects", "GET /api/environments/{id}",

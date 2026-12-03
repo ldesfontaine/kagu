@@ -31,6 +31,13 @@ func (d ServiceDefinition) Complete() ServiceDefinition {
 		units = append(units, unit.complete(unitKindOf(d.Origin)))
 	}
 	d.Units = units
+	variables := make([]Variable, 0, len(d.Variables))
+	for _, variable := range d.Variables {
+		variables = append(variables, variable.complete())
+	}
+	// Le store les relit par nom : l'ordre n'est pas une différence.
+	slices.SortStableFunc(variables, func(a, b Variable) int { return strings.Compare(a.Name, b.Name) })
+	d.Variables = variables
 	return d
 }
 
@@ -100,7 +107,10 @@ func (d ServiceDefinition) Validate() error {
 	if err := d.validateProvides(); err != nil {
 		return err
 	}
-	return d.validateUnits()
+	if err := d.validateUnits(); err != nil {
+		return err
+	}
+	return d.validateVariables()
 }
 
 // Le projet Compose est ce qui permet de retrouver le service parmi les

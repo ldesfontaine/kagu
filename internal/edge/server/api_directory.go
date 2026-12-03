@@ -39,11 +39,42 @@ type declaredServiceJSON struct {
 	// est le projet de son environnement.
 	EnvironmentID string `json:"environment_id"`
 	ProjectID     string `json:"project_id"`
+	// variables : les variables secrètes déclarées, que l'édition renvoie ;
+	// leur état se lit par …/variables.
+	Variables []variableJSON `json:"variables"`
 	// state : l'état que sa puce montre (directory.ServiceState) ; vide quand
 	// rien ne le dit (machine muette, aucun conteneur qui compte).
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// variableJSON : une variable secrète déclarée, dans la lecture d'un service
+// et dans le corps d'une déclaration. Aucun champ pour une valeur : un corps
+// qui en porte une est refusé en entier (DisallowUnknownFields).
+type variableJSON struct {
+	Name      string   `json:"name"`
+	Required  bool     `json:"required"`
+	Birth     string   `json:"birth"`
+	Generator string   `json:"generator,omitempty"`
+	Length    int      `json:"length,omitempty"`
+	Aliases   []string `json:"aliases,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	Help      string   `json:"help,omitempty"`
+}
+
+func variableToJSON(variable directory.Variable) variableJSON {
+	return variableJSON{
+		Name: variable.Name, Required: variable.Required, Birth: string(variable.Birth), Generator: string(variable.Generator),
+		Length: variable.Length, Aliases: variable.Aliases, Source: string(variable.Source), Help: variable.Help,
+	}
+}
+
+func variableOf(request variableJSON) directory.Variable {
+	return directory.Variable{
+		Name: request.Name, Required: request.Required, Birth: directory.Birth(request.Birth), Generator: directory.Generator(request.Generator),
+		Length: request.Length, Aliases: request.Aliases, Source: directory.VariableSource(request.Source), Help: request.Help,
+	}
 }
 
 type dataMountJSON struct {
@@ -185,6 +216,8 @@ type declaredServiceRequest struct {
 	Units          []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
+	// Absentes : aucune variable secrète ; une édition les remplace toutes.
+	Variables []variableJSON `json:"variables,omitempty"`
 	// NewEnvironment : l'environnement du projet, créé avec le service s'il
 	// n'y est pas ; NewProject : le projet et son principal, créés avec lui.
 	// Un seul des trois : environment_id, new_environment, new_project.
@@ -276,6 +309,7 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 		Units:           units,
 		EnvironmentID:   found.EnvironmentID,
 		ProjectID:       found.ProjectID,
+		Variables:       httpx.ConvertAll(directory.DeclaredVariables(found.Variables), variableToJSON),
 		CreatedAt:       found.CreatedAt.UTC(),
 		UpdatedAt:       found.UpdatedAt.UTC(),
 	}
@@ -462,6 +496,7 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 		Provides:       provides,
 		Units:          units,
 		EnvironmentID:  request.EnvironmentID,
+		Variables:      httpx.ConvertAll(request.Variables, variableOf),
 	}
 }
 

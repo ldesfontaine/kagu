@@ -44,6 +44,7 @@ function nextcloud(): DeclaredService {
     ],
     environment_id: "env_1",
     project_id: "prj_1",
+    variables: [{ name: "SMTP_PASSWORD", required: true, birth: "typed", source: "operator" }],
     state: "running",
     created_at: "2026-10-18T09:00:00Z",
     updated_at: "2026-10-18T09:00:00Z",
@@ -86,7 +87,7 @@ describe("projectNames", () => {
 });
 
 describe("serviceRequestOf", () => {
-  it("renvoie au serveur ce qu'il a donné, identifiants d'unités compris", () => {
+  it("renvoie au serveur ce qu'il a donné, identifiants d'unités et variables secrètes compris", () => {
     const service = nextcloud();
     const request = serviceRequestOf(serviceFormOf(service));
     expect(request).toEqual({
@@ -104,6 +105,8 @@ describe("serviceRequestOf", () => {
         { id: "unit_2", name: "db", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null },
       ],
       environment_id: "env_1",
+      // Une édition remplace la déclaration entière : sans elles, elle les effacerait.
+      variables: [{ name: "SMTP_PASSWORD", required: true, birth: "typed", source: "operator", aliases: [] }],
     });
   });
 

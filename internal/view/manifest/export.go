@@ -239,6 +239,7 @@ func serviceOf(item directory.Service) Service {
 		Origin:         item.Origin,
 		ComposeProject: item.ComposeProject,
 		PublicURL:      item.PublicURL,
+		Variables:      directory.DeclaredVariables(item.Variables),
 	}
 	// Dans l'ordre de Capabilities() : celui des fournitures dans l'interface.
 	for _, capability := range directory.Capabilities() {

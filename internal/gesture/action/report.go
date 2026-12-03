@@ -118,12 +118,12 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, Deploy: deploy}, nil
 }
 
-// readDeploy juge la section deploy d'un déploiement (R-D2-1) et rend ce que
-// la version en garde, les noms de l'.env ôtés ; nil sans section. Une unité porte le nom d'une unité, une
-// empreinte la forme sha256:<64 hex>, un nom de l'.env la forme d'une
-// variable : jamais « NOM=valeur » ni une longueur (D3 §5). Les sondes ne
-// jugent qu'au serveur : un agent ne les invoque pas. Les noms, bornés, ne
-// sont pas gardés.
+// readDeploy juge la section deploy d'un déploiement (R-D2-1) et la rend ;
+// nil sans section. Une unité porte le nom d'une unité, une empreinte la
+// forme sha256:<64 hex>, un nom de l'.env la forme d'une variable : jamais
+// « NOM=valeur » ni une longueur (D3 §5). Les sondes ne jugent qu'au
+// serveur : un agent ne les invoque pas. Les noms vont au relevé des
+// variables du service (T06-24), pas à la version.
 func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, error) {
 	if reported == nil {
 		return nil, nil
@@ -146,7 +146,7 @@ func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, erro
 	default:
 		return nil, fmt.Errorf("%w: judged by", ErrReportInvalid)
 	}
-	return &agentwire.DeployReport{ImageDigests: reported.ImageDigests, JudgedBy: reported.JudgedBy}, nil
+	return reported, nil
 }
 
 // readSteps juge les étapes d'un run : au plus ce que le protocole porte,

@@ -156,6 +156,7 @@ func TestClassify_ProvidesAreASet(t *testing.T) {
 // fait rougir ce test ; Kind se déduit de l'origine (Complete), il bouge avec
 // elle.
 func TestClassify_EveryFieldIsJudged(t *testing.T) {
+	safeServiceFields := []string{"Variables"}
 	safeUnitFields := []string{"Version", "Digest"}
 	derivedUnitFields := []string{"Kind"}
 	serviceType := reflect.TypeFor[directory.ServiceDefinition]()
@@ -167,6 +168,12 @@ func TestClassify_EveryFieldIsJudged(t *testing.T) {
 		after := declared()
 		changeField(t, reflect.ValueOf(&after).Elem().Field(index), field.Name)
 		safe, redefines := directory.Classify(declared(), after)
+		if slices.Contains(safeServiceFields, field.Name) {
+			if len(safe) != 1 || len(redefines) != 0 {
+				t.Errorf("ServiceDefinition.%s: safe %v, redefines %v, want safe only", field.Name, fieldNames(safe), fieldNames(redefines))
+			}
+			continue
+		}
 		if len(safe) != 0 || len(redefines) == 0 {
 			t.Errorf("ServiceDefinition.%s: safe %v, redefines %v, want redefines only", field.Name, fieldNames(safe), fieldNames(redefines))
 		}

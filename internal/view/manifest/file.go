@@ -86,7 +86,10 @@ type Service struct {
 	// Projects : les noms des projets du service, en version 1 seulement ;
 	// en version 2, l'environnement qui porte le service le range.
 	Projects []string
-	Units    []Unit
+	// Variables : les variables secrètes, leurs noms seulement (D3 §5) ;
+	// Source ne s'écrit pas et ne se lit pas.
+	Variables []directory.Variable
+	Units     []Unit
 	// Proposé par l'export depuis des conteneurs non déclarés, pas encore
 	// déclaré.
 	Proposed bool

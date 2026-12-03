@@ -86,9 +86,17 @@ kind_deploy_failed = "Déploiements en échec"
 kind_rolled_back = "Services revenus à la version d'avant"
 kind_awaiting_decision = "Versions qui attendent ta décision"
 kind_stopped_by_error = "Services arrêtés par erreur"
+kind_variable_missing = "Services à qui manque une variable"
 kind_address_bad = "Adresses en défaut"
 kind_address_unmigrated = "Adresses de services à reprendre"
 kind_address_on_interface = "Adresses sur le nom de l'interface"
+
+[variables]
+tab = "Variables"
+set = "posée"
+missing = "manquante"
+generated_at_deploy = "naîtra au déploiement"
+undeclared = "vue sur la machine, non déclarée"
 
 [address]
 object = "Adresse"
@@ -1725,6 +1733,8 @@ systemd_unit_invalid = "Un binaire donne son unité systemd, qui finit par .serv
 ports_invalid = "Un port s'écrit 80, 8081:80, 127.0.0.1:8081:80 ou 53/udp, entre 1 et 65535 ; 64 au plus par conteneur."
 data_path_invalid = "Le dossier de données : un chemin absolu, propre, jamais « / », et seulement pour un conteneur."
 env_invalid = "Les variables : 64 au plus, un nom fait de lettres, chiffres et « _ » (pas de chiffre en tête), une valeur de 256 octets au plus sur une ligne ; un « $ » seulement pour citer l'adresse du service ou la plage de son réseau avec le proxy. Une valeur secrète va dans le .env."
+variables_invalid = "Les variables secrètes : 64 au plus, chacune une fois, nommée comme une variable d'env ; saisie, ou tirée sur la machine (password, hex ou base64url, de 16 à 128 caractères) ; 4 autres noms au plus, pris par aucune autre ; une aide d'une ligne, 200 caractères au plus."
+variable_name_clash = "Un même nom est à la fois une variable d'env d'un conteneur et une variable secrète (ou un autre nom de l'une d'elles) : une valeur vit à un seul endroit."
 expose_invalid = "Un port interne s'écrit 9000 ou 53/udp, sans port de la machine, entre 1 et 65535 ; 64 au plus par conteneur."
 depends_on_invalid = "Un conteneur n'attend que d'autres conteneurs de ce service, chacun une fois."
 health_invalid = "Le contrôle de santé : une commande et ses arguments (jamais une ligne pour le shell), toutes les 5 à 300 s, réponse en 1 à 60 s, 1 à 20 essais, 0 à 600 s laissées au démarrage."

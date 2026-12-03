@@ -25,8 +25,9 @@ type Field struct {
 // l'empreinte d'une image dont le dépôt ne change pas, et l'écriture d'une
 // image qui nomme le même dépôt (« nginx », « docker.io/library/nginx ») ;
 // tout le reste change ce que le service exécute, une unité ajoutée, retirée
-// ou déplacée comprise. Les noms de variables et les liens, sûrs eux aussi,
-// n'ont pas encore de champ dans la déclaration. Une création se classe
+// ou déplacée comprise. Les variables secrètes sont sûres : elles ne portent
+// que des noms (R-D3-11, déclarer ou retirer un nom est de niveau 1). Les
+// liens, sûrs eux aussi, n'ont pas encore de champ dans la déclaration. Une création se classe
 // contre une déclaration vide : tout y est de la seconde sorte. Chaque champ
 // de ServiceDefinition et d'UnitDefinition est comparé ici ; un champ
 // ajouté sans l'être fait rougir TestClassify_EveryFieldIsJudged.
@@ -43,6 +44,7 @@ func Classify(before, after ServiceDefinition) (safe, redefines []Field) {
 	sorted.redefine("provides", providedNames(before.Provides), providedNames(after.Provides))
 	sorted.redefine("environment_id", before.EnvironmentID, after.EnvironmentID)
 	sorted.units(before.Units, after.Units)
+	sorted.keep("variables", VariablesSummary(before.Variables), VariablesSummary(after.Variables))
 	return sorted.safe, sorted.redefines
 }
 
@@ -148,6 +150,32 @@ func EnvSummary(env map[string]string) string {
 		pairs = append(pairs, key+"="+env[key])
 	}
 	return strings.Join(pairs, ", ")
+}
+
+// VariablesSummary dit les variables secrètes, chacune par son nom puis ce
+// qu'on sait d'elle ; jamais une valeur, la déclaration n'en a pas.
+func VariablesSummary(variables []Variable) string {
+	described := make([]string, 0, len(variables))
+	for _, variable := range variables {
+		facts := []string{string(variable.Birth)}
+		if variable.Birth == BirthGenerated {
+			facts = append(facts, string(variable.Generator)+" "+strconv.Itoa(variable.Length))
+		}
+		if variable.Required {
+			facts = append(facts, "required")
+		}
+		if len(variable.Aliases) > 0 {
+			facts = append(facts, "aliases "+strings.Join(variable.Aliases, " "))
+		}
+		if variable.Source != SourceOperator {
+			facts = append(facts, string(variable.Source))
+		}
+		if variable.Help != "" {
+			facts = append(facts, strconv.Quote(variable.Help))
+		}
+		described = append(described, variable.Name+" ("+strings.Join(facts, ", ")+")")
+	}
+	return strings.Join(described, ", ")
 }
 
 // DataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que

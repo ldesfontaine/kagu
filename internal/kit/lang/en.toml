@@ -86,9 +86,17 @@ kind_deploy_failed = "Failed deployments"
 kind_rolled_back = "Services rolled back to the previous version"
 kind_awaiting_decision = "Versions awaiting your decision"
 kind_stopped_by_error = "Services stopped by an error"
+kind_variable_missing = "Services missing a variable"
 kind_address_bad = "Addresses with a problem"
 kind_address_unmigrated = "Service addresses to take over"
 kind_address_on_interface = "Addresses on the interface name"
+
+[variables]
+tab = "Variables"
+set = "set"
+missing = "missing"
+generated_at_deploy = "generated at deployment"
+undeclared = "seen on the machine, not declared"
 
 [address]
 object = "Address"
@@ -1725,6 +1733,8 @@ systemd_unit_invalid = "A binary gives its systemd unit, ending in .service, and
 ports_invalid = "A port is written 80, 8081:80, 127.0.0.1:8081:80 or 53/udp, between 1 and 65535; 64 at most per container."
 data_path_invalid = "Data folder: an absolute, clean path, never “/”, and only for a container."
 env_invalid = "Variables: 64 at most, a name of letters, digits and “_” (no leading digit), a value of 256 bytes at most on one line; a “$” only to quote the address of the service or the range of its network with the proxy. A secret value goes in the .env."
+variables_invalid = "Secret variables: 64 at most, each once, named like an env variable; typed, or generated on the machine (password, hex or base64url, 16 to 128 characters); 4 other names at most, taken by no other; a one-line help of 200 characters at most."
+variable_name_clash = "The same name is both an env variable of a container and a secret variable (or another name of one): a value lives in one place."
 expose_invalid = "An internal port is written 9000 or 53/udp, without a machine port, between 1 and 65535; 64 at most per container."
 depends_on_invalid = "A container only waits for other containers of this service, each once."
 health_invalid = "Health check: a command and its arguments (never a line for the shell), every 5 to 300 s, answered in 1 to 60 s, 1 to 20 retries, 0 to 600 s left for startup."

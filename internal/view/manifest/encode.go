@@ -207,6 +207,9 @@ func serviceNodes(services []Service, annotations Annotations) []*yaml.Node {
 			}
 			entry.add("provides", shortList(provides, text))
 		}
+		if len(item.Variables) > 0 {
+			entry.add("variables", sequence(variableNodes(item.Variables)))
+		}
 		if len(item.Units) > 0 {
 			entry.add("units", sequence(unitNodes(item.Units, annotations)))
 		}
@@ -266,6 +269,31 @@ func dataMountNodes(mounts []directory.DataMount) []*yaml.Node {
 		entry := block()
 		entry.add("name", text(mount.Name))
 		entry.add("path", text(mount.Path))
+		nodes = append(nodes, entry.Node)
+	}
+	return nodes
+}
+
+// variableNodes écrit le nom et ce qu'on sait d'une variable, jamais une
+// valeur ni la source. Le générateur et la longueur ne vont qu'avec une
+// tirée ; « required » ne s'écrit que vrai, comme les booléens d'une sonde.
+func variableNodes(variables []directory.Variable) []*yaml.Node {
+	nodes := make([]*yaml.Node, 0, len(variables))
+	for _, variable := range variables {
+		entry := block()
+		entry.add("name", text(variable.Name))
+		entry.add("birth", text(string(variable.Birth)))
+		if variable.Birth == directory.BirthGenerated {
+			entry.add("generator", text(string(variable.Generator)))
+			entry.add("length", number(variable.Length))
+		}
+		if len(variable.Aliases) > 0 {
+			entry.add("aliases", shortList(variable.Aliases, text))
+		}
+		if variable.Required {
+			entry.add("required", yamlBool(true))
+		}
+		entry.addText("help", variable.Help)
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes

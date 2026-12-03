@@ -70,6 +70,7 @@ DELETE /api/directory/services/{id}
 GET /api/directory/services/{id}/delete-plan
 GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
+GET /api/directory/services/{id}/variables
 GET /api/directory/services/{id}/releases
 GET /api/directory/services/{id}/releases/{number}
 POST /api/directory/services/{id}/actions/deploy

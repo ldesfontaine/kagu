@@ -1,4 +1,4 @@
-import type { Capability, Category, DataMount, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UnitComposeFields, UpdatePolicy } from "../api/directory";
+import type { Capability, Category, DataMount, DeclaredService, Nature, Origin, Project, ProposalResponse, SecretVariable, ServiceBindings, ServiceRequest, ServiceUnit, UnitComposeFields, UpdatePolicy } from "../api/directory";
 import type { ApiError } from "../api/client";
 import type { Translate } from "../i18n/context";
 
@@ -46,6 +46,8 @@ export interface ServiceFormValues {
   units: UnitFormValues[];
   // Vide : rangé nulle part.
   environmentID: string;
+  // Les variables secrètes : lues du serveur et renvoyées telles quelles.
+  variables: SecretVariable[];
 }
 
 // Une copie sans le dir : le serveur le fige, une requête ne le dit pas.
@@ -113,6 +115,7 @@ export function emptyServiceForm(): ServiceFormValues {
     provides: [],
     units: [emptyUnitForm()],
     environmentID: "",
+    variables: [],
   };
 }
 
@@ -145,6 +148,7 @@ export function serviceFormOf(service: DeclaredService): ServiceFormValues {
     provides: [...service.provides],
     units: service.units.map(unitFormOf),
     environmentID: service.environment_id,
+    variables: service.variables.map((variable) => ({ ...variable, aliases: [...(variable.aliases ?? [])] })),
   };
 }
 
@@ -176,6 +180,7 @@ export function serviceFormOfDefinition(definition: ProposalResponse["definition
       updatePolicy: unit.update_policy ?? "watch",
     })),
     environmentID: definition.environment_id,
+    variables: [],
   };
 }
 
@@ -245,6 +250,7 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
       update_policy: isBinary ? "watch" : unit.updatePolicy,
     })),
     environment_id: values.environmentID,
+    variables: values.variables,
   };
 }
 

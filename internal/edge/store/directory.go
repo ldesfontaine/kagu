@@ -68,6 +68,12 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 			return err
 		}
 	}
+	// Un service neuf n'a encore aucune ligne à garder.
+	if len(service.Variables) > 0 {
+		if err := rewriteVariables(ctx, tx, service); err != nil {
+			return err
+		}
+	}
 	return writeProvides(ctx, tx, service)
 }
 
@@ -101,6 +107,9 @@ func (db *DB) UpdateDeclaredService(ctx context.Context, service directory.Servi
 			return fmt.Errorf("update declared service: %w", err)
 		}
 		if err := rewriteUnits(ctx, tx, service); err != nil {
+			return err
+		}
+		if err := rewriteVariables(ctx, tx, service); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM service_provides WHERE service_id = ?`, service.ID); err != nil {
@@ -192,6 +201,7 @@ func scanDeclaredService(row scanner) (directory.Service, error) {
 	service.UpdatedAt = time.Unix(updatedAt, 0)
 	service.Provides = []directory.Capability{}
 	service.Units = []directory.Unit{}
+	service.Variables = []directory.ServiceVariable{}
 	return service, nil
 }
 
@@ -233,8 +243,8 @@ func (scope partsScope) where(column string) (string, []any) {
 	return ` WHERE ` + strings.Join(conditions, ` AND `), args
 }
 
-// attachServiceParts remplit les unités et les fournitures des services lus :
-// deux lectures pour la liste entière, jamais deux par ligne.
+// attachServiceParts remplit les unités, les fournitures et les variables des
+// services lus : trois lectures pour la liste entière, jamais trois par ligne.
 func (db *DB) attachServiceParts(ctx context.Context, services []directory.Service, scope partsScope) error {
 	position := make(map[string]int, len(services))
 	for index, service := range services {
@@ -256,6 +266,15 @@ func (db *DB) attachServiceParts(ctx context.Context, services []directory.Servi
 	for _, link := range provides {
 		if index, ok := position[link.owner]; ok {
 			services[index].Provides = append(services[index].Provides, directory.Capability(link.member))
+		}
+	}
+	variables, err := db.listVariables(ctx, scope)
+	if err != nil {
+		return err
+	}
+	for _, variable := range variables {
+		if index, ok := position[variable.serviceID]; ok {
+			services[index].Variables = append(services[index].Variables, variable.ServiceVariable)
 		}
 	}
 	return nil

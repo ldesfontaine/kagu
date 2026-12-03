@@ -109,6 +109,7 @@ func (service Service) Definition() ServiceDefinition {
 		Provides:       slices.Clone(service.Provides),
 		Units:          units,
 		EnvironmentID:  service.EnvironmentID,
+		Variables:      DeclaredVariables(service.Variables),
 	}
 }
 
