@@ -8,15 +8,17 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 )
 
-// T07-04 : public_url n'est plus écrite (D5 §5). Le champ reçu est ignoré, pas
-// refusé : le formulaire et un fichier d'export qui le portent encore restent
-// acceptés. L'adresse d'un service est une Adresse (service_addresses).
+// T07-04 : public_url n'est plus écrite (D5 §5). La déclaration ne la porte pas ;
+// celle que la base garde d'avant la 065 reste. T07-13 : reçue par l'API, une
+// valeur autre que celle de la base est refusée (api_public_url_written_test.go).
+// L'adresse d'un service est une Adresse (service_addresses).
 func TestPublicURLIsNoLongerWrittenByTheDeclaration(t *testing.T) {
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	request := nextcloudRequest(remoteID)
 	request.PublicURL = "https://cloud.example.org"
 
+	// La définition du domaine n'a pas de public_url : le compilateur le tient.
 	created, err := server.directory.CreateService(t.Context(), declaredServiceDefinition(request))
 	if err != nil {
 		t.Fatal(err)
@@ -25,9 +27,9 @@ func TestPublicURLIsNoLongerWrittenByTheDeclaration(t *testing.T) {
 		t.Fatalf("une création écrit la public_url : %q %v", read.PublicURL, err)
 	}
 
-	// Une valeur d'avant la 065 reste, quoi que dise l'édition ; la lecture la rend.
+	// Une valeur d'avant la 065 reste après l'édition ; la lecture la rend.
 	storetest.SetLegacyPublicURL(t, server.state, created.ID, "https://legacy.example.org")
-	request.PublicURL = "https://changed.example.org"
+	request.PublicURL = "https://legacy.example.org"
 	updated := callAPI(server.Server, http.MethodPut, "/api/directory/services/"+created.ID, request)
 	if updated.Code != http.StatusOK {
 		t.Fatalf("édition : %d %s", updated.Code, updated.Body.String())

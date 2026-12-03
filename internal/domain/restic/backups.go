@@ -138,7 +138,7 @@ var (
 	ErrServiceNothingToSave = refusal.Invalid("restic.service_nothing_to_save", "the service has no Compose folder, no named volume and no detected database")
 	ErrTargetNotReady       = refusal.Conflict("restic.target_not_ready", "rest-server of this target has not reported its address and certificate yet")
 	// La source n'a pas le droit : l'écran propose de la ré-enrôler avec.
-	ErrSourceRightMissing     = refusal.Conflict("restic.source_right_missing", "the agent of the source may not run restic: re-enroll it with restic.produce")
+	ErrSourceRightMissing     = refusal.Conflict("restic.source_right_missing", "the agent of the source may not run restic: grant it the right the scope needs")
 	ErrSourceRightUnavailable = refusal.Conflict("restic.source_right_unavailable", "the agent of the source holds restic.produce but cannot exercise it on this machine")
 	ErrSourceVMRightMissing   = refusal.Conflict("restic.source_vm_right_missing", "a guest backup also needs backup.produce for proxmox-vzdump on the source")
 	// Les volumes et les bases d'un service passent par restic.docker.

@@ -36,7 +36,7 @@ func (s *Server) boundedVerb(offered verb.Verb, next http.HandlerFunc) http.Hand
 			next(w, r)
 			return
 		}
-		declared, readable := declarationOf(r)
+		request, readable := declaredRequestIn(verbBodyOf(r).canonical)
 		if !readable {
 			s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 			return
@@ -49,6 +49,11 @@ func (s *Server) boundedVerb(offered verb.Verb, next http.HandlerFunc) http.Hand
 			s.apiNotFound(w)
 			return
 		}
+		// Avant toute demande déposée : un refus ne se confirme pas.
+		if s.failed(w, r, publicURLRefusal(request, before), nil) {
+			return
+		}
+		declared := declaredServiceDefinition(request).Complete()
 		if s.failed(w, r, s.checkRegistries(r, before, declared, false), nil) {
 			return
 		}
@@ -146,11 +151,17 @@ func declarationOf(r *http.Request) (declared directory.ServiceDefinition, reada
 }
 
 func declarationIn(body string) (directory.ServiceDefinition, bool) {
-	var request declaredServiceRequest
-	if !(verbBody{canonical: body}).decode(&request) {
+	request, readable := declaredRequestIn(body)
+	if !readable {
 		return directory.ServiceDefinition{}, false
 	}
 	return declaredServiceDefinition(request).Complete(), true
+}
+
+func declaredRequestIn(body string) (declaredServiceRequest, bool) {
+	var request declaredServiceRequest
+	readable := (verbBody{canonical: body}).decode(&request)
+	return request, readable
 }
 
 // --- Le socle hors de portée ---
