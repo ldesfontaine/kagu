@@ -57,11 +57,18 @@ func Fit(status AgentStatus, right, value string, at time.Time) RightFit {
 	case !status.Reported:
 		fit.State = FitUnknown
 		return fit
-	case !Covers(status.Rights, right, value), lapsesBefore(status.Until, right, at):
+	}
+	// Le droit demandé, ou celui qui le couvre : le premier tenu, jusqu'à at,
+	// dit l'état et la raison.
+	index := slices.IndexFunc(holders(right), func(held string) bool {
+		return coversDirectly(status.Rights, held, value) && !lapsesBefore(status.Until, held, at)
+	})
+	if index < 0 {
 		return fit
 	}
+	holder := holders(right)[index]
 	fit.State = FitOK
-	if reason := status.Unavailable[right]; reason != "" {
+	if reason := status.Unavailable[holder]; reason != "" {
 		fit.State, fit.Reason = FitUnavailable, reason
 	}
 	return fit
@@ -77,8 +84,14 @@ func lapsesBefore(until map[string]time.Time, right string, at time.Time) bool {
 // Covers dit si les droits portent celui-ci et, quand une valeur est dite,
 // si sa portée la couvre, selon la grammaire du droit (knownRights) : un
 // chemin sous les siens, un producteur nommé, le même compte, au plus autant
-// de pairs. Un droit sans valeur n'en couvre aucune : le sens sûr.
+// de pairs. Un droit sans valeur n'en couvre aucune : le sens sûr. Un droit
+// que celui d'un autre couvre (coveredBy) est tenu par l'un ou l'autre.
 func Covers(rights []Capability, right, value string) bool {
+	return slices.ContainsFunc(holders(right), func(held string) bool { return coversDirectly(rights, held, value) })
+}
+
+// coversDirectly dit si les droits portent celui-ci lui-même, sans couverture.
+func coversDirectly(rights []Capability, right, value string) bool {
 	if value == "" {
 		return HasCapability(rights, right)
 	}

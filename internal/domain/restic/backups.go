@@ -341,14 +341,23 @@ func isServiceFolder(project string) bool {
 	return params.Validate() == nil
 }
 
-// judgeSourceRights : restic.produce, et pour un invité backup.produce qui
-// couvre vzdump, tenus jusqu'à at. Tant que l'agent n'a rien rapporté, il
-// jugera lui-même.
+// judgeRepositoryRight : le dépôt d'une destination externe est celui de la
+// source elle-même, au droit étroit restic.database (restic.produce le couvre) :
+// créer le dépôt, l'élaguer, le vérifier.
+func judgeRepositoryRight(source machine.Status, at time.Time) error {
+	return judgeSourceRights(source, agentwire.ResticScopeDatabase, at)
+}
+
+// judgeSourceRights : le droit de la portée, tenu jusqu'à at (restic.database
+// pour la base, que restic.produce couvre ; restic.produce pour le reste), et
+// pour un invité backup.produce qui couvre vzdump. Tant que l'agent n'a rien
+// rapporté, il jugera lui-même.
 func judgeSourceRights(source machine.Status, scope string, at time.Time) error {
-	produce := source.Agent.Fit(agentpolicy.CapabilityResticProduce, "", at)
+	right := agentwire.RightOfBackupScope(scope)
+	produce := source.Agent.Fit(right, "", at)
 	switch {
 	case produce.State == agentpolicy.FitMissing:
-		return refusal.Missing(ErrSourceRightMissing, agentpolicy.CapabilityResticProduce, source.ID)
+		return refusal.Missing(ErrSourceRightMissing, right, source.ID)
 	case produce.State == agentpolicy.FitUnavailable && produce.Reason == agentwire.ReasonResticMissing:
 		return ErrResticMissing
 	case produce.State == agentpolicy.FitUnavailable:
