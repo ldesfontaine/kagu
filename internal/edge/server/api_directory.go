@@ -585,7 +585,7 @@ func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 		s.apiNotFound(w)
 		return
 	}
-	definition := declaredServiceDefinition(request)
+	definition := keepingFiles(before, declaredServiceDefinition(request))
 	if s.failed(w, r, s.checkRegistries(r, before, definition, request.LocalRegistry), nil) {
 		return
 	}

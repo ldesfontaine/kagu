@@ -68,6 +68,9 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 			return err
 		}
 	}
+	if err := insertFiles(ctx, tx, service); err != nil {
+		return err
+	}
 	return writeProvides(ctx, tx, service)
 }
 
@@ -233,8 +236,9 @@ func (scope partsScope) where(column string) (string, []any) {
 	return ` WHERE ` + strings.Join(conditions, ` AND `), args
 }
 
-// attachServiceParts remplit les unités et les fournitures des services lus :
-// deux lectures pour la liste entière, jamais deux par ligne.
+// attachServiceParts remplit les unités, leurs fichiers et les fournitures
+// des services lus : trois lectures pour la liste entière, jamais une par
+// ligne.
 func (db *DB) attachServiceParts(ctx context.Context, services []directory.Service, scope partsScope) error {
 	position := make(map[string]int, len(services))
 	for index, service := range services {
@@ -249,6 +253,11 @@ func (db *DB) attachServiceParts(ctx context.Context, services []directory.Servi
 			services[index].Units = append(services[index].Units, unit)
 		}
 	}
+	files, err := db.listFiles(ctx, scope)
+	if err != nil {
+		return err
+	}
+	attachFiles(services, position, files)
 	provides, err := db.listProvides(ctx, scope)
 	if err != nil {
 		return err
@@ -318,7 +327,7 @@ func (db *DB) PurgeDeclaredService(ctx context.Context, id string) (int, error) 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
 		}
-		return nil
+		return purgeFileContents(ctx, tx)
 	})
 	return lastRelease, err
 }
@@ -348,6 +357,6 @@ func (db *DB) DeleteDeclaredService(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
 		}
-		return nil
+		return purgeFileContents(ctx, tx)
 	})
 }

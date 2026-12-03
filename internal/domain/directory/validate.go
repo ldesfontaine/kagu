@@ -53,6 +53,15 @@ func (u UnitDefinition) complete(kind UnitKind) UnitDefinition {
 		ports = append(ports, strings.TrimSpace(port))
 	}
 	u.Ports = ports
+	files := make([]FileDefinition, 0, len(u.Files))
+	for _, file := range u.Files {
+		files = append(files, FileDefinition{
+			Name: strings.TrimSpace(file.Name), Path: strings.TrimSpace(file.Path),
+			Content: file.Content, SHA256: agentwire.FileDigest([]byte(file.Content)),
+		})
+	}
+	u.Files = files
+	u.ConfDir = strings.TrimSpace(u.ConfDir)
 	u.UpdatePolicy = container.UpdatePolicy(strings.TrimSpace(string(u.UpdatePolicy)))
 	if u.UpdatePolicy == "" {
 		u.UpdatePolicy = container.PolicyWatch
@@ -167,6 +176,9 @@ func (d ServiceDefinition) validateUnits() error {
 			keys[key] = true
 		}
 	}
+	if err := d.validateFileTotals(); err != nil {
+		return err
+	}
 	dependencies := make(map[string][]string, len(d.Units))
 	for _, unit := range d.Units {
 		dependencies[unit.Name] = unit.DependsOn
@@ -202,6 +214,9 @@ func (u UnitDefinition) validate(origin Origin, units []string) error {
 		return err
 	}
 	if err := u.validateCommandAndMemory(origin); err != nil {
+		return err
+	}
+	if err := u.validateFiles(origin); err != nil {
 		return err
 	}
 	return u.validateUpdatePolicy(origin)
@@ -471,6 +486,66 @@ func CheckProjectName(name, before string) error {
 func CheckEnvironmentName(name string) error {
 	if shape.EnvironmentName(name) != nil {
 		return ErrEnvironmentNameInvalid
+	}
+	return nil
+}
+
+// validateFiles juge les fichiers déclarés d'une unité (R-D4-3) : un service
+// Compose seul en porte, rien d'autre ne les monterait (D7). Chaque texte
+// tient dans sa borne ; la forme et les montages se jugent par
+// agentwire.CheckUnitFiles, celui que le rendu et l'agent rejugent.
+func (u UnitDefinition) validateFiles(origin Origin) error {
+	if len(u.Files) == 0 && u.ConfDir == "" {
+		return nil
+	}
+	if origin != OriginCompose {
+		return ErrFileInvalid
+	}
+	if len(u.Files) > agentwire.MaxConfFiles {
+		return ErrFilesTooMany
+	}
+	for _, file := range u.Files {
+		if len(file.Content) > agentwire.MaxConfFileBytes {
+			return ErrFileTooLarge
+		}
+		if !agentwire.IsConfFileText(file.Content) {
+			return ErrFileInvalid
+		}
+	}
+	targets := make([]string, 0, len(u.DataMounts))
+	for _, mount := range u.DataMounts {
+		targets = append(targets, mount.Path)
+	}
+	switch agentwire.CheckUnitFiles(u.composeFiles(), u.ConfDir, targets) {
+	case nil:
+		return nil
+	case agentwire.ErrComposeConfDir:
+		return ErrConfDirInvalid
+	}
+	return ErrFileInvalid
+}
+
+// composeFiles : les fichiers de l'unité tels que le rendu les monte.
+func (u UnitDefinition) composeFiles() []agentwire.ComposeFile {
+	files := make([]agentwire.ComposeFile, 0, len(u.Files))
+	for _, file := range u.Files {
+		files = append(files, agentwire.ComposeFile{Name: file.Name, Path: file.Path, SHA256: file.SHA256})
+	}
+	return files
+}
+
+// validateFileTotals : 16 fichiers et 256 Kio par service, toutes unités
+// comprises (R-D4-3).
+func (d ServiceDefinition) validateFileTotals() error {
+	count, size := 0, 0
+	for _, unit := range d.Units {
+		count += len(unit.Files)
+		for _, file := range unit.Files {
+			size += len(file.Content)
+		}
+	}
+	if count > agentwire.MaxConfFiles || size > agentwire.MaxConfBytes {
+		return ErrFilesTooMany
 	}
 	return nil
 }

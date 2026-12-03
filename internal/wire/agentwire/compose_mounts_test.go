@@ -107,7 +107,7 @@ func renderMountsCase(t *testing.T, name string) (mountsCase, []byte) {
 	if got, want := volumesOf(t, compose), c.wantVolumes(); !mapsOfListsEqual(got, want) {
 		t.Fatalf("volumes %v, want %v", got, want)
 	}
-	if err := CheckCompose(string(compose), c.Project, c.ServiceID, c.DataDirs); err != nil {
+	if err := CheckCompose(string(compose), c.Project, c.ServiceID, c.DataDirs, nil); err != nil {
 		t.Fatalf("the agent refuses the rendered file: %v", err)
 	}
 	return c, compose
@@ -136,7 +136,7 @@ func TestR_VIE_7_TodaysGoldenIsOneMountPerUnit(t *testing.T) {
 	if got := volumesOf(t, today); !mapsOfListsEqual(got, want) {
 		t.Fatalf("today's volumes %v, want %v", got, want)
 	}
-	if err := CheckCompose(string(today), "wiki", "svc_1", []string{"app", "db"}); err != nil {
+	if err := CheckCompose(string(today), "wiki", "svc_1", []string{"app", "db"}, nil); err != nil {
 		t.Fatalf("today's golden is not what dev renders: %v", err)
 	}
 }
@@ -264,13 +264,13 @@ func TestCheckCompose_RefusesAForgedSecondFolder(t *testing.T) {
 		if variant == compose {
 			t.Fatalf("%s: the variant changes nothing", name)
 		}
-		if err := CheckCompose(variant, c.Project, c.ServiceID, c.DataDirs); !errors.Is(err, ErrComposeNotOurs) {
+		if err := CheckCompose(variant, c.Project, c.ServiceID, c.DataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 			t.Errorf("%s: accepted (%v)\n%s", name, err, variant)
 		}
 	}
 	// Les dossiers que l'ordre annonce sont ceux du fichier, dans l'ordre.
 	for _, dirs := range [][]string{{"app", "db"}, {"app", "app/cache", "db"}, {"app.cache", "app", "db"}, {"app", "app.cache", "db", "app.logs"}} {
-		if err := CheckCompose(compose, c.Project, c.ServiceID, dirs); err == nil {
+		if err := CheckCompose(compose, c.Project, c.ServiceID, dirs, nil); err == nil {
 			t.Errorf("data dirs %v accepted", dirs)
 		}
 	}
@@ -303,7 +303,7 @@ func TestRenderCompose_CommandAndEntrypointAreLists(t *testing.T) {
 			t.Errorf("%s reread as %#v, want %#v", name, pair[0], pair[1])
 		}
 	}
-	if err := CheckCompose(string(compose), "wiki", "svc_1", nil); err != nil {
+	if err := CheckCompose(string(compose), "wiki", "svc_1", nil, nil); err != nil {
 		t.Fatalf("the agent refuses the rendered file: %v", err)
 	}
 	// Une unité sans commande n'écrit aucune des deux clés.
@@ -372,7 +372,7 @@ func TestRenderCompose_CommandAndEntrypointHoldTheirBounds(t *testing.T) {
 			}
 			continue
 		}
-		if err := CheckCompose(string(compose), "wiki", "svc_1", nil); err != nil {
+		if err := CheckCompose(string(compose), "wiki", "svc_1", nil, nil); err != nil {
 			t.Errorf("%q: the agent refuses what the server renders: %v", value, err)
 		}
 		for _, key := range []string{"privileged", "network_mode", "pid"} {
@@ -421,7 +421,7 @@ func TestRenderCompose_MemoryLimitHoldsItsBounds(t *testing.T) {
 		if got := read.Services["app"]["mem_limit"]; got != c.want {
 			t.Errorf("%d MiB: mem_limit %#v, want %#v", c.megabytes, got, c.want)
 		}
-		if err := CheckCompose(string(compose), "wiki", "svc_1", nil); err != nil {
+		if err := CheckCompose(string(compose), "wiki", "svc_1", nil, nil); err != nil {
 			t.Errorf("%d MiB: the agent refuses the rendered file: %v", c.megabytes, err)
 		}
 	}
@@ -433,7 +433,7 @@ func TestRenderCompose_MemoryLimitHoldsItsBounds(t *testing.T) {
 	}
 	for _, forged := range []string{"2g", "0", "8m", "2000000m", "-1"} {
 		variant := strings.Replace(string(rendered), "512m", forged, 1)
-		if err := CheckCompose(variant, "wiki", "svc_1", nil); err == nil {
+		if err := CheckCompose(variant, "wiki", "svc_1", nil, nil); err == nil {
 			t.Errorf("mem_limit %s accepted", forged)
 		}
 	}
@@ -451,12 +451,12 @@ func TestRenderCompose_ALoopbackPortIsRenderedAndReread(t *testing.T) {
 	if !strings.Contains(string(compose), `- "127.0.0.1:5432:5432"`) {
 		t.Fatalf("the loopback port is not quoted text:\n%s", compose)
 	}
-	if err := CheckCompose(string(compose), "wiki", "svc_1", nil); err != nil {
+	if err := CheckCompose(string(compose), "wiki", "svc_1", nil, nil); err != nil {
 		t.Fatalf("the agent refuses the rendered file: %v", err)
 	}
 	for _, forged := range []string{"0.0.0.0:5432:5432", "198.51.100.4:5432:5432", "127.0.0.2:5432:5432"} {
 		variant := strings.Replace(string(compose), "127.0.0.1:5432:5432", forged, 1)
-		if err := CheckCompose(variant, "wiki", "svc_1", nil); err == nil {
+		if err := CheckCompose(variant, "wiki", "svc_1", nil, nil); err == nil {
 			t.Errorf("port %s accepted", forged)
 		}
 	}

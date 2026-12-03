@@ -403,6 +403,9 @@ type DeployReport struct {
 	// Les noms des variables de l'.env que Compose lit, triés ; jamais une
 	// valeur ni une longueur (D3 §5).
 	EnvNames []string `json:"env_names,omitempty"`
+	// L'empreinte du contenu déclaré de chaque fichier écrit, par
+	// « <unité>/<nom> » ; jamais le contenu (D4 §5).
+	Files map[string]string `json:"files,omitempty"`
 }
 
 // ImageDigests : l'empreinte tirée de l'image de chaque unité,
@@ -412,7 +415,7 @@ type ImageDigests map[string]string
 
 // IsEmpty : rien à rapporter, la section ne part pas.
 func (r DeployReport) IsEmpty() bool {
-	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0
+	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0 && len(r.Files) == 0
 }
 
 // Ce qui juge la santé chez l'agent : le HEALTHCHECK de chaque conteneur, ou

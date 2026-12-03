@@ -8,9 +8,7 @@ import (
 	"log/slog"
 	"path"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -395,7 +393,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
-		DataDirs: plan.DataDirs, EnvSent: secret != nil, Rollback: safety,
+		DataDirs: plan.DataDirs, Files: orderFilesOf(sent), EnvSent: secret != nil, Rollback: safety,
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
@@ -427,7 +425,7 @@ func secretOf(env *string) (json.RawMessage, error) {
 	if env == nil || *env == "" {
 		return nil, nil
 	}
-	if !utf8.ValidString(*env) || strings.ContainsRune(*env, 0) {
+	if !agentwire.IsTextWithoutNul(*env) {
 		return nil, ErrEnvInvalid
 	}
 	secret, err := json.Marshal(agentwire.DockerSecret{Env: *env})

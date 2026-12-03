@@ -306,6 +306,7 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB, UpdatePolicy: unit.Updates,
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
+			Files: slices.Clone(unit.Files), ConfDir: unit.ConfDir,
 		})
 	}
 	definition = directory.ServiceDefinition{

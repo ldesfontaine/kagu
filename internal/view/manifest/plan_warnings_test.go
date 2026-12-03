@@ -102,14 +102,13 @@ func TestR_C1_11_AnUntouchedDirectoryRaisesNoSignal(t *testing.T) {
 	}
 }
 
-// Les champs que les commandes et les fichiers déclarés ajouteront ne
+// Les champs que les commandes de D2 ajouteront ne
 // passent pas sans signal : tant que leur signal n'est pas né, la lecture
 // les refuse et rien ne s'écrit.
 func TestR_C1_11_FieldsNotReadYetAreRefusedNotSilent(t *testing.T) {
 	b, exported := seeded(t)
 	for _, field := range []string{
 		`pre_deploy: [["node", "migrate.js"]]`,
-		"files: [{name: config.yml, path: /app/config.yml, content: \"password: '{{kagu:DB_PASSWORD}}'\"}]",
 	} {
 		text := replaceOnce(t, exported, "                container_name: traefik\n", "                container_name: traefik\n                "+field+"\n")
 		b.requireRefused(t, text, false, manifest.KeyUnknownKey)
@@ -279,14 +278,13 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		manifest.KeyWarnNewRegistry:   {"unit.image"},
 		manifest.KeyWarnRegistryLocal: {"unit.image"},
 		manifest.KeyWarnCommand:       {"unit.command", "unit.entrypoint", "unit.health"},
+		manifest.KeyWarnFileSecret:    {"unit.files"},
 		manifest.KeyWarnProbePrivate:  {"probe.target"},
 		manifest.KeyWarnSocle:         {"project.name"},
 	}
 	pending := map[string][]string{
 		// Né avec command et entrypoint (T06-10) et health (T06-36) ; D2 y ajoute ses champs.
 		"manifest.warn_command": {"unit.pre_deploy", "unit.first_start"},
-		// D4.
-		"manifest.warn_file_secret": {"unit.files"},
 		// D5 : l'adresse hors du domaine de base de sa machine, rien d'autre : le nom
 		// de l'interface et l'hôte d'un autre service sont des refus (R-ADR-8,
 		// address.host_reserved, address.host_taken), pas un signal. Le champ

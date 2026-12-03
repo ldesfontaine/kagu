@@ -625,8 +625,23 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		DependsOn:     slices.Clone(definition.DependsOn),
 		Health:        definition.Health.Clone(),
 		JoinProxy:     definition.JoinProxy,
+		Files:         filesOf(definition.Files),
+		ConfDir:       definition.ConfDir,
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
+}
+
+// filesOf rend les fichiers d'une définition complétée, chacun avec sa
+// taille, les noms qu'il cite et sa place.
+func filesOf(definitions []FileDefinition) []File {
+	var files []File
+	for position, file := range definitions {
+		files = append(files, File{
+			Name: file.Name, Path: file.Path, Content: file.Content, SHA256: file.SHA256,
+			Size: len(file.Content), Refs: agentwire.FileRefs(file.Content), Position: position,
+		})
+	}
+	return files
 }
 
 // DeleteServicePlan dit ce que DeleteService ferait : les sondes et les

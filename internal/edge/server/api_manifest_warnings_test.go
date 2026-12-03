@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
@@ -80,5 +82,37 @@ func TestR_A4_21_ApplyAndPlanAreLevelThreeForEveryToken(t *testing.T) {
 	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/manifest/applies", nil), &journal)
 	if len(journal.Applies) != 0 {
 		t.Fatalf("a token applied: %+v", journal.Applies)
+	}
+}
+
+// E05-04 rejoué (ARB-19) : un fichier déclaré qui cite {{<produit>:NOM}} se lit
+// désormais ; son signal sort en tête du plan et du détail du passage, avec
+// le fichier, jamais son contenu.
+func TestR_C1_11_AFileThatCitesASecretIsSignaledInPlanAndJournal(t *testing.T) {
+	server := newTestServer(t)
+	server.seedManifest(t)
+	cited := `password: {{` + brand.ID + `:DB_PASSWORD}}`
+	file := replaceFirst(t, server.exportedFile(t), "                ports: [\"8080:80\"]\n",
+		"                ports: [\"8080:80\"]\n                files: [{name: config.yml, path: /app/config.yml, content: \""+cited+"\\nhost: db\\n\"}]\n")
+	var plan planJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/manifest/plan", manifestPayload(file, false, "")), &plan)
+	want := warningJSON{Key: manifest.KeyWarnFileSecret, Kind: "service", Name: "client-a/production/nextcloud", Value: "app/config.yml"}
+	if !plan.Applicable || len(plan.Warnings) != 1 || plan.Warnings[0] != want {
+		t.Fatalf("plan: %+v", plan)
+	}
+	applied := callAPI(server.Server, http.MethodPost, "/api/manifest/apply", manifestPayload(file, false, plan.PlanHash))
+	if applied.Code != http.StatusCreated {
+		t.Fatalf("apply: %d %s", applied.Code, applied.Body.String())
+	}
+	var result applyJSON
+	decodeAPI(t, applied, &result)
+	detail := callAPI(server.Server, http.MethodGet, "/api/manifest/applies/"+result.ID, nil)
+	var read applyJSON
+	decodeAPI(t, detail, &read)
+	if len(read.Warnings) != 1 || read.Warnings[0] != want {
+		t.Fatalf("detail: %+v", read.Warnings)
+	}
+	if strings.Contains(detail.Body.String(), "host: db") {
+		t.Fatalf("the journal carries a content: %s", detail.Body.String())
 	}
 }

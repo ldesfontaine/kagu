@@ -94,7 +94,7 @@ func TestR_D1_5_AUnitWithoutNewFieldRendersTodaysBytes(t *testing.T) {
 				t.Fatalf("data dirs %v, want %v", dataDirs, c.DataDirs)
 			}
 			// L'agent relit le doré et le rend à nouveau : il l'accepte tel quel.
-			if err := CheckCompose(string(compose), c.Project, c.ServiceID, c.DataDirs); err != nil {
+			if err := CheckCompose(string(compose), c.Project, c.ServiceID, c.DataDirs, nil); err != nil {
 				t.Fatalf("the agent refuses today's file: %v", err)
 			}
 		})
@@ -171,7 +171,7 @@ func TestR_D1_2_TheAgentRendersAgainAndComparesByteForByte(t *testing.T) {
 			if variant == compose {
 				continue
 			}
-			if err := CheckCompose(variant, c.Project, c.ServiceID, c.DataDirs); !errors.Is(err, ErrComposeNotOurs) {
+			if err := CheckCompose(variant, c.Project, c.ServiceID, c.DataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 				t.Errorf("%s, %s: accepted (%v)\n%s", name, variantName, err, variant)
 			}
 		}

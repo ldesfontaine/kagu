@@ -254,6 +254,10 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 		if item.MemoryLimitMB > 0 {
 			entry.add("memory_limit_mb", number(item.MemoryLimitMB))
 		}
+		if len(item.Files) > 0 {
+			entry.add("files", sequence(fileNodes(item.Files)))
+		}
+		entry.addText("conf_dir", item.ConfDir)
 		entry.addText("updates", string(item.Updates))
 		nodes = append(nodes, entry.Node)
 	}
@@ -269,6 +273,37 @@ func dataMountNodes(mounts []directory.DataMount) []*yaml.Node {
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes
+}
+
+// fileNodes écrit chaque fichier par nom, chemin (absent sous conf_dir) et
+// contenu, jamais l'empreinte, que l'annuaire pose.
+func fileNodes(files []directory.FileDefinition) []*yaml.Node {
+	nodes := make([]*yaml.Node, 0, len(files))
+	for _, file := range files {
+		entry := block()
+		entry.add("name", text(file.Name))
+		entry.addText("path", file.Path)
+		entry.add("content", contentNode(file.Content))
+		nodes = append(nodes, entry.Node)
+	}
+	return nodes
+}
+
+// contentNode écrit un contenu de plusieurs lignes en bloc littéral « | »,
+// lisible et éditable ; l'encodeur le met entre guillemets quand le bloc ne
+// le redonnerait pas tel quel (espace en fin de ligne, caractère de
+// contrôle). Une autre fin de ligne que « \n » s'écrit échappée entre
+// guillemets doubles : la bibliothèque coupe la ligne à U+2028 et U+2029,
+// et un lecteur YAML 1.2 relirait l'indentation qui suit comme du contenu.
+func contentNode(content string) *yaml.Node {
+	if strings.ContainsAny(content, "\r\u0085\u2028\u2029") {
+		return quoted(content)
+	}
+	node := text(content)
+	if strings.Contains(content, "\n") {
+		node.Style = yaml.LiteralStyle
+	}
+	return node
 }
 
 // environmentNode écrit les variables par nom, valeurs guillemetées : « 8080 »
