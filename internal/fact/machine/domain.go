@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 var (
@@ -34,28 +35,28 @@ func ParsePublicName(raw string) (string, error) {
 	return parseDomainName(raw, ErrPublicNameInvalid)
 }
 
-// parseDomainName n'admet qu'un nom déjà sous sa forme canonique : la forme
-// d'un hôte (minuscules, point final) sera shape.CanonicalHost (T07-05) ;
-// jusque-là, une autre écriture est refusée, jamais devinée. Un nom non ASCII
-// se saisit en xn--.
+// parseDomainName met le nom sous la forme d'un hôte, shape.CanonicalHost :
+// « Apps.Exemple.FR. » et « apps.exemple.fr » sont le même domaine. Ni port,
+// ni crochets, ni adresse IP, ni nom d'un seul label. Un nom non ASCII se
+// saisit en xn--.
 func parseDomainName(raw string, invalid error) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
-	if !IsHostname(raw) || raw != strings.ToLower(raw) || !strings.Contains(raw, ".") || net.ParseIP(raw) != nil {
+	host := shape.CanonicalHost(raw)
+	if host == "" || strings.ContainsAny(raw, ":[]") || !strings.Contains(host, ".") || net.ParseIP(host) != nil {
 		return "", invalid
 	}
-	if underGenericProvider(raw) {
+	if underGenericProvider(host) {
 		return "", ErrGenericNeedsInterface
 	}
-	return raw, nil
+	return host, nil
 }
 
-// underGenericProvider juge par labels entiers : mysslip.io n'est pas sous
-// sslip.io.
+// underGenericProvider : le fournisseur lui-même, ou un nom sous lui.
 func underGenericProvider(name string) bool {
 	for _, provider := range genericProviders {
-		if name == provider || strings.HasSuffix(name, "."+provider) {
+		if name == provider || shape.IsBelow(name, provider) {
 			return true
 		}
 	}

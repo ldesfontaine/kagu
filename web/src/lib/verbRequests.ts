@@ -16,7 +16,7 @@ export const addServiceAddress = "service.address.add";
 
 // Le verbe qui pose le domaine de base d'une machine : la demande montre la
 // valeur que la personne confirme.
-const setBaseDomain = "machine.base_domain.set";
+export const setBaseDomain = "machine.base_domain.set";
 
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît

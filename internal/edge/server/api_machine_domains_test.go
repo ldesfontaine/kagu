@@ -76,10 +76,9 @@ func TestR_D5_23_TheSameDomainWrittenDifferentlyIsNeverWritten(t *testing.T) {
 	}
 }
 
-// Avec la forme canonique de T07-05, la même écriture autrement est le même
+// Avec la forme canonique d'un hôte, la même écriture autrement est le même
 // domaine : 409, pas 422.
 func TestR_D5_23_TheSameDomainWrittenDifferentlyIsTheSameDomain(t *testing.T) {
-	t.Skip("T07-06 : shape.CanonicalHost (T07-05) absente de dev, ARB-49 point 6 : une écriture non canonique est refusée par sa forme en attendant")
 	server := twoMachines(t)
 	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.exemple.fr"})
 	for _, spelling := range []string{"APPS.exemple.FR", "apps.exemple.fr.", "Apps.Exemple.Fr."} {

@@ -17,11 +17,6 @@ const (
 	keyGenericNeedsInterface = "base_domain.generic_needs_interface" // D9, niveau 3
 )
 
-// canonicalHostPending : la forme canonique d'un hôte (minuscules, point
-// final retiré) est shape.CanonicalHost de T07-05, absente de dev (ARB-49,
-// point 6). Jusque-là une autre écriture est refusée, jamais devinée.
-const canonicalHostPending = "T07-06 : shape.CanonicalHost (T07-05) absente de dev, ARB-49 point 6 : une écriture non canonique est refusée en attendant"
-
 func refusalKey(t *testing.T, err error) string {
 	t.Helper()
 	if err == nil {
@@ -49,7 +44,6 @@ func TestR_D5_6_ABaseDomainIsOptional(t *testing.T) {
 }
 
 func TestR_D5_6_ABaseDomainIsNormalized(t *testing.T) {
-	t.Skip(canonicalHostPending)
 	for raw, want := range map[string]string{
 		"Apps.Exemple.FR":   "apps.exemple.fr",
 		"apps.exemple.fr.":  "apps.exemple.fr",
@@ -71,10 +65,10 @@ func TestR_D5_6_ABaseDomainIsNormalized(t *testing.T) {
 	}
 }
 
-// En attendant la forme canonique, une autre écriture est refusée : elle
-// n'écrit rien et ne contourne pas l'unicité (échec fermé).
-func TestR_D5_23_ANonCanonicalSpellingIsRefusedUntilTheCanonicalForm(t *testing.T) {
-	for _, raw := range []string{"Apps.Exemple.FR", "apps.exemple.fr.", "APPS.SSLIP.IO", "apps.nip.io.", "wiki.exemplé.fr"} {
+// Une écriture sans forme d'hôte reste refusée, même près d'une forme admise :
+// un port, un nom accentué, un point final doublé.
+func TestR_D5_6_ASpellingWithNoHostFormIsRefused(t *testing.T) {
+	for _, raw := range []string{"wiki.exemplé.fr", "apps.exemple.fr:443", "apps.exemple.fr..", "[apps.exemple.fr]"} {
 		if got, err := ParseBaseDomain(raw); err == nil {
 			t.Errorf("%q accepté : %q", raw, got)
 		}
