@@ -101,8 +101,34 @@ func (d *Directory) CheckAddress(ctx context.Context, serviceID string, request 
 	if err != nil {
 		return AddressRequest{}, err
 	}
-	if holder != "" && holder != serviceID {
-		return AddressRequest{}, ErrAddressHostTaken
+	if err := hostTakenBy(holder, serviceID); err != nil {
+		return AddressRequest{}, err
+	}
+	return judged, nil
+}
+
+// hostTakenBy est la règle « un hôte, un service » : l'hôte que tient un
+// autre que owner est refusé. holder vide : personne ne le tient.
+func hostTakenBy(holder, owner string) error {
+	if holder != "" && holder != owner {
+		return ErrAddressHostTaken
+	}
+	return nil
+}
+
+// JudgeClaim juge une adresse qu'un service demande, sans base : JudgeAddress,
+// puis hostTakenBy contre les hôtes tenus (hôte canonique -> identifiant du
+// service). C'est le juge d'un fichier, dont les services ne sont pas tous
+// écrits : owner peut être l'identifiant d'un service que le plan crée. Il
+// rend la demande canonique et ne note rien ; l'appelant range l'hôte dans
+// held quand il garde la demande.
+func (d *Directory) JudgeClaim(held map[string]string, owner string, request AddressRequest) (AddressRequest, error) {
+	judged, err := d.JudgeAddress(request)
+	if err != nil {
+		return AddressRequest{}, err
+	}
+	if err := hostTakenBy(held[judged.Host], owner); err != nil {
+		return AddressRequest{}, err
 	}
 	return judged, nil
 }
@@ -118,7 +144,14 @@ func (d *Directory) AddressUnderBaseDomain(ctx context.Context, serviceID, host 
 	if err != nil {
 		return false, err
 	}
-	reach, err := d.store.MachineReach(ctx, service.MachineID)
+	return d.HostUnderBaseDomainOf(ctx, service.MachineID, host)
+}
+
+// HostUnderBaseDomainOf est le même jugement pour une machine, quand le
+// service n'existe pas encore : celui d'un service que le plan d'un fichier
+// crée.
+func (d *Directory) HostUnderBaseDomainOf(ctx context.Context, machineID, host string) (bool, error) {
+	reach, err := d.store.MachineReach(ctx, machineID)
 	if err != nil {
 		return false, err
 	}

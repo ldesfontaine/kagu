@@ -81,6 +81,7 @@ type snapshot struct {
 	Probes     []probe.Probe
 	Heartbeats []heartbeat.Heartbeat
 	Ignored    []directory.IgnoredKey
+	Addresses  []directory.Address
 }
 
 func (b *bench) snapshot(t *testing.T) snapshot {
@@ -101,6 +102,9 @@ func (b *bench) snapshot(t *testing.T) snapshot {
 		t.Fatal(err)
 	}
 	if shot.Ignored, err = b.db.ListIgnoredKeys(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if shot.Addresses, err = b.db.ListAddresses(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	return shot
@@ -827,36 +831,27 @@ probes:
 	b.requireRefused(t, data, false, "directory.compose_service_taken")
 }
 
-// D5 : public_url n'est plus écrite. Un fichier dont la public_url d'un service
-// change est lu et n'est pas appliqué : le plan n'a ni champ ni signal, la
-// relance dit « inchangé », la base garde sa valeur, l'export la rend telle
-// quelle (ARB-33).
-func TestApply_APublicURLInTheFileIsReadAndNotApplied(t *testing.T) {
+// D5 : public_url n'est plus écrite (ARB-33, ARB-49). La valeur que la base
+// garde passe (l'export la renvoie telle quelle) ; une autre est refusée, par la
+// règle du domaine, et rien ne s'écrit.
+func TestApply_APublicURLTheDirectoryDoesNotKeepIsRefused(t *testing.T) {
 	b, data := seeded(t)
 	const kept = "https://wiki.example.org"
+	if plan := b.plan(t, data, false); len(plan.Problems) > 0 || len(plan.Changes) != 0 {
+		t.Fatalf("la valeur gardée n'est pas conforme : refus %+v, changements %v", plan.Problems, changeLabels(plan))
+	}
 	changed := replaceOnce(t, data, "public_url: "+kept+"\n", "public_url: https://wiki.example.net\n")
-
-	plan := b.plan(t, changed, false)
-	if len(plan.Problems) > 0 || len(plan.Changes) != 0 || len(plan.Warnings) != 0 {
-		t.Fatalf("le plan annonce la public_url : changements %v, signaux %v, refus %+v", changeLabels(plan), warningLines(plan), plan.Problems)
-	}
-	if plan.Unchanged == 0 {
-		t.Fatalf("le service n'est pas compté inchangé : %+v", plan)
-	}
-	// Rien à appliquer : l'application refuse, et rien ne s'écrit.
-	_, _, err := b.manifest.Apply(context.Background(), manifest.Request{File: []byte(changed), FileName: "kagu.yaml", PlanHash: plan.Hash}, testActor)
-	if !errors.Is(err, manifest.ErrNothingToApply) || len(b.writes.written()) != 0 {
-		t.Fatalf("l'application écrit quelque chose : %v %v", err, b.writes.written())
-	}
-	if again := b.plan(t, changed, false); len(again.Changes) != 0 || again.Unchanged != plan.Unchanged {
-		t.Fatalf("la relance ne converge pas : %v", changeLabels(again))
-	}
+	b.requireRefused(t, changed, false, "directory.public_url_not_written")
 	if got := b.serviceByID(t, "svc_00000000000000b1").PublicURL; got != kept {
 		t.Errorf("la base a changé de public_url : %q", got)
 	}
-	if exported := string(b.export(t)); !strings.Contains(exported, "public_url: "+kept+"\n") || strings.Contains(exported, "wiki.example.net") {
-		t.Errorf("l'export ne rend pas la valeur gardée :\n%s", exported)
-	}
+}
+
+// Un service neuf n'a rien de gardé : toute public_url y est refusée.
+func TestApply_ANewServiceWithAPublicURLIsRefused(t *testing.T) {
+	b, data := seeded(t)
+	text := replaceOnce(t, data, "\nservices:\n", "\nservices:\n  - machine: app-1\n    name: fresh\n    nature: application\n    origin: container\n    public_url: https://fresh.example.org\n    units:\n      - name: fresh\n        image: example/fresh\n        version: \"1\"\n        container_name: fresh\n")
+	b.requireRefused(t, text, false, "directory.public_url_not_written")
 }
 
 // Un service d'avant T06-10 à unité pointée s'édite par fichier : l'unité

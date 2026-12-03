@@ -27,6 +27,10 @@ const (
 	// KeyWarnCommand : ce qu'une unité exécute, ajouté ou changé : command,
 	// entrypoint ou le test de santé.
 	KeyWarnCommand = "manifest.warn_command"
+	// KeyWarnAddress : une adresse ajoutée hors du domaine de base de la
+	// machine du service. Le nom de l'interface et l'hôte d'un autre service
+	// sont des refus (R-ADR-8), pas des signaux.
+	KeyWarnAddress = "manifest.warn_address"
 	// KeyWarnProbePrivate : une sonde vers le réseau local ou la boucle
 	// locale.
 	KeyWarnProbePrivate = "manifest.warn_probe_private"
@@ -36,7 +40,7 @@ const (
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnAddress, KeyWarnProbePrivate, KeyWarnSocle}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -56,6 +60,7 @@ func (b *builder) warnings(steps []step) []Warning {
 	found = append(found, b.newRegistryWarnings(steps)...)
 	found = append(found, b.registryLocalWarnings(steps)...)
 	found = append(found, commandWarnings(steps)...)
+	found = append(found, b.addressWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
 	slices.SortStableFunc(found, func(a, c Warning) int {
