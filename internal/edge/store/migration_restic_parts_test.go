@@ -21,7 +21,7 @@ func TestMigration033_KeepsTheBackupsAndStartsWithoutParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if version := migrationVersion(name); version != 33 && version != resticDestinationVersion && version != externalDestinationsVersion {
+		if version := migrationVersion(name); version != 33 && !isExternalDestinationMigration(version) {
 			if err := db.apply(ctx, name, version); err != nil {
 				t.Fatal(err)
 			}

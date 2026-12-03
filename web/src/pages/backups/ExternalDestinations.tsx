@@ -8,6 +8,7 @@ import {
   setEnvironmentBackup,
   testExternalDestination,
   type BackupEnvironment,
+  type BackupMachine,
   type BackupOverview,
   type ExternalDestination,
   type ExternalSource,
@@ -15,7 +16,7 @@ import {
 } from "../../api/backups";
 import { reasonText } from "../../components/ActionsCard";
 import { Button } from "../../components/Button";
-import { EmptyLine } from "../../components/Card";
+import { EmptyLine, Note } from "../../components/Card";
 import { ConfirmGesture } from "../../components/ConfirmGesture";
 import { PlanBody, useDeletionPlan } from "../../components/DeletePlanDialog";
 import { Failure } from "../../components/Failure";
@@ -30,6 +31,7 @@ import { declaredRetention, externalTestText, externalTestTones, forgetView, pro
 import { newExternalDestinationPath } from "../../lib/backups";
 import { showsEnvironments, showsMachine } from "../../lib/hierarchy";
 import { ago } from "../../lib/time";
+import { ExternalSourceDialog } from "./ExternalSourceModal";
 
 // « Destinations externes » : un stockage S3 loué, hors des machines. Une
 // carte par destination : où elle est, le verdict de « Tester », le dépôt de
@@ -55,7 +57,7 @@ export function ExternalDestinationsSection({ overview }: { overview: BackupOver
       ) : (
         <div className="stack gap-16">
           {overview.destinations.map((destination) => (
-            <DestinationCard key={destination.id} destination={destination} />
+            <DestinationCard key={destination.id} destination={destination} machines={overview.machines} />
           ))}
         </div>
       )}
@@ -63,10 +65,11 @@ export function ExternalDestinationsSection({ overview }: { overview: BackupOver
   );
 }
 
-function DestinationCard({ destination }: { destination: ExternalDestination }) {
+function DestinationCard({ destination, machines }: { destination: ExternalDestination; machines: readonly BackupMachine[] }) {
   const t = useT();
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const titleID = `backup-external-${destination.id}`;
   // R-OBJ-10 : une seule machine source, son nom ne se dit pas.
   const namesMachine = showsMachine(destination.sources.length);
@@ -79,7 +82,9 @@ function DestinationCard({ destination }: { destination: ExternalDestination }) 
         <h3 id={titleID}>{destination.name}</h3>
         <TestState destination={destination} />
       </header>
+      <LockBand destination={destination} />
       <DestinationPlace destination={destination} />
+      <VerdictLines destination={destination} />
       <div className="backup-holds">
         <div className="backup-label">{t("backup.external_repositories")}</div>
         {destination.sources.map((source) => (
@@ -91,12 +96,19 @@ function DestinationCard({ destination }: { destination: ExternalDestination }) 
         <Button small icon="refresh" disabled={action.busy} onClick={() => action.run(() => testExternalDestination(destination.id), { topic: "backups" })}>
           {t("backup.external_test")}
         </Button>
+        {/* Fermée : le serveur refuse toute source de plus (R-SAUV-9). */}
+        {!destination.closed && (
+          <Button small icon="plus" onClick={() => setAdding(true)}>
+            {t("backup.external_source_add")}
+          </Button>
+        )}
         <Button small variant="danger" icon="x" onClick={() => setDeleting(true)}>
           {t("backup.external_delete")}
         </Button>
       </div>
       <Failure error={action.error} />
       {deleting && <DeleteDestinationDialog destination={destination} onClose={() => setDeleting(false)} />}
+      {adding && <ExternalSourceDialog destination={destination} machines={machines} onClose={() => setAdding(false)} />}
     </article>
   );
 }
@@ -114,6 +126,48 @@ function TestState({ destination }: { destination: ExternalDestination }) {
       </Pill>
       {broken && <span className="secondary">{reasonOf(t, test.reason)}</span>}
     </span>
+  );
+}
+
+// R-SAUV-8 : la bande orange tant que le verrou n'est pas prouvé. Le verdict
+// vient du serveur ; une destination fermée dit déjà tout par son test refusé.
+function LockBand({ destination }: { destination: ExternalDestination }) {
+  const t = useT();
+  const verdict = destination.verdict;
+  if (destination.closed || verdict.locked === true) {
+    return null;
+  }
+  if (verdict.locked === null) {
+    return <Note tone="warn">{t("backup.external_unchecked")}</Note>;
+  }
+  return (
+    <Note tone="warn">
+      <p>{t("backup.external_unlocked")}</p>
+      {verdict.unlocked_reason !== "" && <p>{t(`backup.external_unlocked_${verdict.unlocked_reason}`)}</p>}
+    </Note>
+  );
+}
+
+// Ce que « Tester » a prouvé : le verrou, dont la durée n'est pas vérifiée,
+// et le bornage des identifiants à chaque machine.
+function VerdictLines({ destination }: { destination: ExternalDestination }) {
+  const t = useT();
+  const verdict = destination.verdict;
+  if (verdict.locked !== true && verdict.scoped === false) {
+    return null;
+  }
+  return (
+    <div className="backup-holds">
+      {verdict.locked === true && (
+        <span className="backup-note-line">
+          <Icon name="lock" />
+          <b>{t("backup.external_locked")}</b>
+          <span className="secondary">{t("backup.external_locked_retention")}</span>
+        </span>
+      )}
+      {verdict.scoped === true && <span className="secondary">{t("backup.external_scoped")}</span>}
+      {verdict.scoped === null && <span className="secondary">{t("backup.external_scope_unchecked")}</span>}
+    </div>
   );
 }
 

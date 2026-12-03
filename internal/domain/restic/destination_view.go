@@ -23,8 +23,14 @@ type DestinationView struct {
 	Retention Retention
 	CreatedAt time.Time
 	Test      TestOutcome
-	Sources   []DestinationSourceView
-	Services  []PlanServiceView
+	// Le verdict tel que « Tester » l'a établi, nil pour « non vérifié » :
+	// l'écran le dit, il ne le déduit pas.
+	Verdict Verdict
+	// Closed : la destination ouvre le dépôt des autres machines et en a
+	// plusieurs ; aucun ordre ne part plus vers ses sources (R-SAUV-9).
+	Closed   bool
+	Sources  []DestinationSourceView
+	Services []PlanServiceView
 }
 
 // DestinationSourceView est le dépôt d'une machine source chez la destination.
@@ -61,7 +67,7 @@ func destinationsOf(inputs overviewInputs, now time.Time) []DestinationView {
 		view := DestinationView{
 			ID: destination.ID, Name: destination.Name, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
 			Region: destination.Region, Prefix: destination.Prefix, Retention: destination.Retention, CreatedAt: destination.CreatedAt,
-			Test: destination.Test, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
+			Test: destination.Test, Verdict: destination.Verdict, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
 		}
 		for key, external := range inputs.externals {
 			if key.destination != destination.ID {
@@ -78,6 +84,7 @@ func destinationsOf(inputs overviewInputs, now time.Time) []DestinationView {
 				Verify: *verifyViewOf(external.Verify, right, since, now),
 			})
 		}
+		view.Closed = destination.JudgeSources(len(view.Sources)) != nil
 		slices.SortFunc(view.Sources, func(a, b DestinationSourceView) int { return strings.Compare(a.MachineName, b.MachineName) })
 		view.Services = planViewOf(inputs, destination.ID, excluded[destination.ID])
 		views = append(views, view)

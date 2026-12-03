@@ -21,11 +21,21 @@ func init() {
 		Level: 3, Reason: reason, Audit: audit.ResticDestinationCreate,
 	})
 	// « Tester » envoie à chaque source l'ordre de mettre son dépôt à
-	// disposition : restic init puis relecture, avec ses identifiants.
+	// disposition (restic init puis relecture, avec ses identifiants), puis
+	// l'objet témoin et le voisin (restic.external.witness, .neighbour) : il
+	// écrit chez le fournisseur un objet sous le dépôt de chaque source.
 	Default.MustRegister(Verb{
 		ID: "restic.destination.test", Route: "POST /api/backups/external-destinations/{id}/actions/test", Params: []string{"id"}, Body: []string{},
 		Label: "api_token.verb_restic_destination_test", Summary: "api_token.verb_restic_destination_test_text",
 		Level: 3, Reason: reason, Order: agentwire.KindResticExternalProvision, Right: agentpolicy.CapabilityResticProduce, Audit: audit.ResticDestinationTest,
+	})
+	// Une machine de plus, avec SES identifiants (R-E3-14) ; refusée par une
+	// destination qui ne sert qu'une machine (R-SAUV-9).
+	Default.MustRegister(Verb{
+		ID: "restic.destination.source.add", Route: "POST /api/backups/external-destinations/{id}/sources", Params: []string{"id"},
+		Body:  []string{"machine_id", "access_key", "secret_key"},
+		Label: "api_token.verb_restic_destination_source_add", Summary: "api_token.verb_restic_destination_source_add_text",
+		Level: 3, Reason: reason, Audit: audit.ResticDestinationSourceAdd,
 	})
 	Default.MustRegister(Verb{
 		ID: "restic.destination.delete", Route: "DELETE /api/backups/external-destinations/{id}", Params: []string{"id"}, Body: []string{"confirm_name"},

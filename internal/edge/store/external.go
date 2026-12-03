@@ -32,19 +32,37 @@ func externalSourceScope(column, destinationID, machineID string) seal.Scope {
 }
 
 const externalDestinationColumns = `id, name, kind, endpoint, bucket, region, prefix, keep_daily, keep_weekly, keep_monthly,
-	created_at, tested_at, test_state, test_reason`
+	created_at, tested_at, test_state, test_reason, scoped, locked, single_machine, unlocked_reason`
 
 func scanExternalDestination(row scanner) (restic.Destination, error) {
 	var destination restic.Destination
 	var createdAt int64
 	var testedAt sql.NullInt64
+	var scoped, locked, singleMachine sql.NullBool
 	retention := &destination.Retention
 	err := row.Scan(&destination.ID, &destination.Name, &destination.Kind, &destination.Endpoint, &destination.Bucket,
 		&destination.Region, &destination.Prefix, &retention.Daily, &retention.Weekly, &retention.Monthly,
-		&createdAt, &testedAt, &destination.Test.State, &destination.Test.Reason)
+		&createdAt, &testedAt, &destination.Test.State, &destination.Test.Reason,
+		&scoped, &locked, &singleMachine, &destination.Verdict.UnlockedReason)
 	destination.CreatedAt = time.Unix(createdAt, 0)
 	destination.Test.At = timeOf(testedAt)
+	destination.Verdict.Scoped, destination.Verdict.Locked, destination.Verdict.SingleMachine = boolOf(scoped), boolOf(locked), boolOf(singleMachine)
 	return destination, err
+}
+
+// boolOf lit un verdict : NULL est « non vérifié », jamais faux.
+func boolOf(value sql.NullBool) *bool {
+	if !value.Valid {
+		return nil
+	}
+	return new(value.Bool)
+}
+
+func nullableBool(value *bool) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 // InsertExternalDestination écrit la destination, la clé de secours scellée et
@@ -143,9 +161,122 @@ func (db *DB) NoteExternalTest(ctx context.Context, id string, outcome restic.Te
 	return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
 }
 
+// NoteExternalVerdict écrit le verdict de « Tester », qui remplace le précédent.
+func (db *DB) NoteExternalVerdict(ctx context.Context, id string, verdict restic.Verdict) error {
+	result, err := db.sql.ExecContext(ctx, `UPDATE external_destinations SET scoped = ?, locked = ?, single_machine = ?, unlocked_reason = ? WHERE id = ?`,
+		nullableBool(verdict.Scoped), nullableBool(verdict.Locked), nullableBool(verdict.SingleMachine), verdict.UnlockedReason, id)
+	if err != nil {
+		return fmt.Errorf("note external verdict: %w", err)
+	}
+	return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
+}
+
+// ResetExternalTest efface le verdict et les essais des sources, d'un coup.
+func (db *DB) ResetExternalTest(ctx context.Context, id string) error {
+	return db.inTx(ctx, "resetting an external test", func(tx *sql.Tx) error {
+		return resetExternalTest(ctx, tx, id)
+	})
+}
+
+func resetExternalTest(ctx context.Context, tx *sql.Tx, id string) error {
+	result, err := tx.ExecContext(ctx, `UPDATE external_destinations SET scoped = NULL, locked = NULL, single_machine = NULL, unlocked_reason = ''
+		WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("reset external verdict: %w", err)
+	}
+	if err := notFoundIfNoRow(result, restic.ErrDestinationNotFound); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE external_sources SET witness_run_id = '', witness_state = '', witness_reason = '', witness_outcome = '',
+		neighbour_run_id = '', neighbour_state = '', neighbour_reason = '', neighbour_outcome = '' WHERE destination_id = ?`, id); err != nil {
+		return fmt.Errorf("reset external probes: %w", err)
+	}
+	return nil
+}
+
+// ExternalRecoveryKey rouvre la clé de secours de la destination ; perdue
+// avec la clé du serveur, ErrDestinationSecretLost.
+func (db *DB) ExternalRecoveryKey(ctx context.Context, id string) (recovery.Key, error) {
+	var sealed string
+	err := db.sql.QueryRowContext(ctx, `SELECT recovery_key FROM external_destinations WHERE id = ?`, id).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return recovery.Key{}, restic.ErrDestinationNotFound
+	}
+	if err != nil {
+		return recovery.Key{}, fmt.Errorf("get external recovery key: %w", err)
+	}
+	if sealed == "" {
+		return recovery.Key{}, restic.ErrDestinationSecretLost
+	}
+	shown, err := db.openSecret(sealed, externalRecoveryScope(id))
+	if err != nil {
+		return recovery.Key{}, err
+	}
+	return recovery.Parse(shown)
+}
+
+// AddExternalSource écrit une source de plus. La destination et le nombre de
+// ses sources se relisent dans la transaction de l'écriture : deux ajouts
+// simultanés ne passent pas tous les deux la porte (R-SAUV-9). Le verdict et
+// le test s'effacent : la nouvelle source n'a pas été éprouvée.
+func (db *DB) AddExternalSource(ctx context.Context, source restic.ExternalSource) error {
+	return db.inTx(ctx, "adding an external source", func(tx *sql.Tx) error {
+		destination, err := getOne(tx.QueryRowContext(ctx, `SELECT `+externalDestinationColumns+` FROM external_destinations WHERE id = ?`, source.DestinationID),
+			scanExternalDestination, restic.ErrDestinationNotFound, "external destination")
+		if err != nil {
+			return err
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_sources WHERE destination_id = ?`, source.DestinationID).Scan(&count); err != nil {
+			return fmt.Errorf("count external sources: %w", err)
+		}
+		if err := destination.JudgeSources(count + 1); err != nil {
+			return err
+		}
+		err = db.insertExternalSource(ctx, tx, source)
+		if isUniqueViolation(err) {
+			return restic.ErrDestinationSourceTwice
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE external_destinations SET tested_at = NULL, test_state = '', test_reason = '' WHERE id = ?`, source.DestinationID); err != nil {
+			return fmt.Errorf("reset external test: %w", err)
+		}
+		return resetExternalTest(ctx, tx, source.DestinationID)
+	})
+}
+
+// externalProbeColumns : les colonnes d'un essai, nommées par le domaine.
+func externalProbeColumns(probe restic.TestProbe) (runID, state, reason, outcome string) {
+	if probe == restic.TestProbeNeighbour {
+		return "neighbour_run_id", "neighbour_state", "neighbour_reason", "neighbour_outcome"
+	}
+	return "witness_run_id", "witness_state", "witness_reason", "witness_outcome"
+}
+
+// NoteExternalProbe écrit le dernier ordre d'un essai d'une source.
+func (db *DB) NoteExternalProbe(ctx context.Context, probe restic.TestProbe, destinationID, machineID string, outcome restic.ProbeOutcome) error {
+	runID, state, reason, found := externalProbeColumns(probe)
+	// Les noms de colonnes viennent de externalProbeColumns, jamais d'une saisie.
+	result, err := db.sql.ExecContext(ctx, `UPDATE external_sources SET `+runID+` = ?, `+state+` = ?, `+reason+` = ?, `+found+` = ?`+ // #nosec G202 -- constantes du paquet.
+		` WHERE destination_id = ? AND machine_id = ?`, outcome.RunID, outcome.State, outcome.Reason, outcome.Outcome, destinationID, machineID)
+	if err != nil {
+		return fmt.Errorf("note external %s: %w", probe, err)
+	}
+	return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
+}
+
+func (db *DB) FindExternalSourceByProbeRun(ctx context.Context, probe restic.TestProbe, machineID, runID string) (restic.ExternalSource, error) {
+	column, _, _, _ := externalProbeColumns(probe)
+	return db.findExternalSource(ctx, `s.`+column+` = ?`, machineID, runID)
+}
+
 const externalSourceColumns = `s.destination_id, s.machine_id, m.name, s.repo_path, s.provisioned_at, s.last_run_id, s.last_state, s.last_reason,
 	s.retain_at, s.retain_run_id, s.retain_state, s.retain_reason,
-	s.verify_at, s.verify_success_at, s.verify_run_id, s.verify_state, s.verify_reason, s.verify_snapshots, s.verify_files, s.verify_bytes`
+	s.verify_at, s.verify_success_at, s.verify_run_id, s.verify_state, s.verify_reason, s.verify_snapshots, s.verify_files, s.verify_bytes,
+	s.witness_run_id, s.witness_state, s.witness_reason, s.witness_outcome,
+	s.neighbour_run_id, s.neighbour_state, s.neighbour_reason, s.neighbour_outcome`
 
 const externalSourceFrom = ` FROM external_sources s JOIN machines m ON m.id = s.machine_id`
 
@@ -157,7 +288,9 @@ func scanExternalSource(row scanner) (restic.ExternalSource, error) {
 		&source.Provision.RunID, &source.Provision.State, &source.Provision.Reason,
 		&retainAt, &source.Retain.RunID, &source.Retain.State, &source.Retain.Reason,
 		&verifyAt, &verifySuccessAt, &source.Verify.RunID, &source.Verify.State, &source.Verify.Reason,
-		&source.Verify.Snapshots, &source.Verify.Files, &source.Verify.Bytes)
+		&source.Verify.Snapshots, &source.Verify.Files, &source.Verify.Bytes,
+		&source.Witness.RunID, &source.Witness.State, &source.Witness.Reason, &source.Witness.Outcome,
+		&source.Neighbour.RunID, &source.Neighbour.State, &source.Neighbour.Reason, &source.Neighbour.Outcome)
 	source.ProvisionedAt = timeOf(provisionedAt)
 	source.Retain.At = timeOf(retainAt)
 	source.Verify.At = timeOf(verifyAt)
@@ -241,7 +374,7 @@ func (db *DB) findExternalSource(ctx context.Context, condition, machineID, runI
 	if runID == "" {
 		return restic.ExternalSource{}, restic.ErrDestinationNotFound
 	}
-	// condition vient des deux appelants ci-dessus, jamais d'une saisie.
+	// condition vient des appelants ci-dessus, jamais d'une saisie.
 	return getOne(db.sql.QueryRowContext(ctx, `SELECT `+externalSourceColumns+externalSourceFrom+ // #nosec G202 -- constantes du paquet.
 		` WHERE s.machine_id = ? AND `+condition, machineID, runID), scanExternalSource, restic.ErrDestinationNotFound, "external source by run")
 }

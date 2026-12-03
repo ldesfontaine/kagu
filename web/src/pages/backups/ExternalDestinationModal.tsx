@@ -30,7 +30,7 @@ export function ExternalDestinationModal() {
   return <ExternalDestinationDialog machines={overview.data.machines} />;
 }
 
-interface Credentials {
+export interface Credentials {
   access: string;
   secret: string;
 }
@@ -77,6 +77,12 @@ function ExternalDestinationDialog({ machines }: { machines: readonly BackupMach
       canSubmit={values.name.trim() !== "" && values.endpoint.trim() !== "" && values.bucket.trim() !== "" && sources.length > 0}
       error={action.error}
     >
+      <Note tone="neutral">
+        <span className="backup-note-line">
+          <Icon name="lock" />
+          {t("backup.external_provider_setup")}
+        </span>
+      </Note>
       <Field label={t("backup.external_name")} htmlFor="external-name">
         <Input id="external-name" type="text" autoComplete="off" maxLength={80} value={values.name} onChange={(event) => change("name", event.target.value)} autoFocus required />
       </Field>
@@ -96,36 +102,42 @@ function ExternalDestinationDialog({ machines }: { machines: readonly BackupMach
       </Field>
       <p className="secondary">{t("backup.external_credentials_help")}</p>
       {machines.map((machine) => (
-        <div key={machine.machine_id} className="backup-row2">
-          <Field label={namesMachine ? t("backup.external_access_key_of", machine.machine_name) : t("backup.external_access_key")} htmlFor={`external-access-${machine.machine_id}`}>
-            <Input
-              id={`external-access-${machine.machine_id}`}
-              mono
-              type="password"
-              autoComplete="new-password"
-              value={credentialOf(machine.machine_id).access}
-              onChange={(event) => changeCredential(machine.machine_id, "access", event.target.value)}
-            />
-          </Field>
-          <Field label={namesMachine ? t("backup.external_secret_key_of", machine.machine_name) : t("backup.external_secret_key")} htmlFor={`external-secret-${machine.machine_id}`}>
-            <Input
-              id={`external-secret-${machine.machine_id}`}
-              mono
-              type="password"
-              autoComplete="new-password"
-              value={credentialOf(machine.machine_id).secret}
-              onChange={(event) => changeCredential(machine.machine_id, "secret", event.target.value)}
-            />
-          </Field>
-        </div>
+        <CredentialPair
+          key={machine.machine_id}
+          idSuffix={machine.machine_id}
+          machineName={namesMachine ? machine.machine_name : null}
+          value={credentialOf(machine.machine_id)}
+          onChange={(field, value) => changeCredential(machine.machine_id, field, value)}
+        />
       ))}
-      <Note tone="neutral">
-        <span className="backup-note-line">
-          <Icon name="lock" />
-          {t("backup.external_locked_note")}
-        </span>
-      </Note>
     </ModalForm>
+  );
+}
+
+// La clé d'accès et la clé secrète d'une machine : des champs masqués,
+// vides à l'ouverture, que rien ne remplit ni ne relit. machineName : le nom
+// à dire dans le libellé, null quand une seule machine (R-OBJ-10).
+export function CredentialPair({
+  idSuffix,
+  machineName,
+  value,
+  onChange,
+}: {
+  idSuffix: string;
+  machineName: string | null;
+  value: Credentials;
+  onChange: (field: keyof Credentials, value: string) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="backup-row2">
+      <Field label={machineName === null ? t("backup.external_access_key") : t("backup.external_access_key_of", machineName)} htmlFor={`external-access-${idSuffix}`}>
+        <Input id={`external-access-${idSuffix}`} mono type="password" autoComplete="new-password" value={value.access} onChange={(event) => onChange("access", event.target.value)} />
+      </Field>
+      <Field label={machineName === null ? t("backup.external_secret_key") : t("backup.external_secret_key_of", machineName)} htmlFor={`external-secret-${idSuffix}`}>
+        <Input id={`external-secret-${idSuffix}`} mono type="password" autoComplete="new-password" value={value.secret} onChange={(event) => onChange("secret", event.target.value)} />
+      </Field>
+    </div>
   );
 }
 
