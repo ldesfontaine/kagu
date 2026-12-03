@@ -86,10 +86,8 @@ const (
 	VariableUndeclared        VariableState = "undeclared"
 )
 
-// VariableStates rend les états, pour les gardes des catalogues.
-func VariableStates() []VariableState {
-	return []VariableState{VariableSet, VariableMissing, VariableGeneratedAtDeploy, VariableUndeclared}
-}
+// AllVariableStates liste les états, pour les gardes des catalogues.
+var AllVariableStates = []VariableState{VariableSet, VariableMissing, VariableGeneratedAtDeploy, VariableUndeclared}
 
 // State dit l'état d'une variable. « Posée » ne se lit que dans le relevé
 // de l'agent : le serveur n'a jamais vu le .env. Une variable tirée qui

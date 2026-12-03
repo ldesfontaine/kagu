@@ -104,7 +104,7 @@ func closedKeyLists() []composedKeys {
 		// Le libellé d'un genre de la liste « à traiter ».
 		{prefix: "attention.kind_", values: names(attention.Kinds())},
 		// L'état d'une variable, que l'onglet Variables traduit.
-		{prefix: "variables.", values: names(directory.VariableStates())},
+		{prefix: "variables.", values: names(directory.AllVariableStates)},
 		// Le libellé d'une ligne de « Premiers pas ».
 		{prefix: "home.step_", values: names(firststeps.Steps())},
 		{prefix: "alert.kind_", values: names(alert.Kinds())},
