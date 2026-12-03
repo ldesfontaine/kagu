@@ -12,6 +12,10 @@ const resticDestinationVersion = 64
 // suit, comme la 064 suit celles de la 032.
 const externalDestinationsVersion = 68
 
+// databaseIncludedVersion : la 075 refait restic_backups après la 064 et étend la
+// table des destinations de la 068 ; elle les suit.
+const databaseIncludedVersion = 75
+
 // openBeforeResticDestination joue toutes les migrations présentes sauf la
 // 064, sans supposer lesquelles existent avant elle.
 func openBeforeResticDestination(t *testing.T) *DB {
@@ -22,7 +26,7 @@ func openBeforeResticDestination(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if version := migrationVersion(name); version != resticDestinationVersion && version != externalDestinationsVersion {
+		if version := migrationVersion(name); version != resticDestinationVersion && version != externalDestinationsVersion && version != databaseIncludedVersion {
 			if err := db.apply(context.Background(), name, version); err != nil {
 				t.Fatal(err)
 			}

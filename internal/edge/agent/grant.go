@@ -105,9 +105,20 @@ func (c PolicyChange) LaysPrerequisites() bool {
 // GrantRights pose des droits (« docker.deploy », « files.write=/srv/a »)
 // pour le terme donné, l'échéance posée sur l'horloge de la machine (R-A3-5).
 func GrantRights(opts PolicyOptions, granted []agentpolicy.Capability, term agentpolicy.Term, confirm func(PolicyChange) error) (PolicyChange, error) {
-	return changePolicy(opts, "grant", planSystem, func(document agentpolicy.Document) (agentpolicy.Document, error) {
+	return changePolicy(opts, "grant", planSystem, grantChange(opts, granted, term), confirm)
+}
+
+// GrantRightsAlone pose des droits sans refaire le plan des prérequis du
+// système : ce que fait la montée pour un droit qui n'en demande aucun
+// (restic.database), sans rejouer ceux d'un droit posé depuis longtemps.
+func GrantRightsAlone(opts PolicyOptions, granted []agentpolicy.Capability, term agentpolicy.Term, confirm func(PolicyChange) error) (PolicyChange, error) {
+	return changePolicy(opts, "grant", leaveSystem, grantChange(opts, granted, term), confirm)
+}
+
+func grantChange(opts PolicyOptions, granted []agentpolicy.Capability, term agentpolicy.Term) func(agentpolicy.Document) (agentpolicy.Document, error) {
+	return func(document agentpolicy.Document) (agentpolicy.Document, error) {
 		return document.Grant(granted, term, opts.clock())
-	}, confirm)
+	}
 }
 
 // GrantSet remplace les droits des jeux par ceux de set (R-A3-7), sans

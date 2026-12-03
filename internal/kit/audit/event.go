@@ -273,6 +273,8 @@ const (
 	ResticDestinationExclude Action = "restic_destination.exclude"
 	ResticDestinationInclude Action = "restic_destination.include"
 	EnvironmentBackupSet     Action = "environment.backup_set"
+	// La case « base » d'une destination : cochée ou décochée (R-E3-2).
+	ResticDestinationDatabase Action = "restic_destination.database"
 
 	// Un pare-feu déclaré, redéclaré ou retiré. Ni la clé ni le secret n'y
 	// figurent : seulement l'hôte de l'API et si l'empreinte est épinglée.
@@ -323,7 +325,7 @@ func Actions() []Action {
 		FirewallCreate, FirewallUpdate, FirewallDelete,
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
-		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, EnvironmentBackupSet,
+		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationDatabase, EnvironmentBackupSet,
 		ManifestApply,
 	}
 }

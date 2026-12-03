@@ -92,7 +92,7 @@ func (v *Verdict) judgeBody(policy agentpolicy.Policy, sealKey []byte, now time.
 			return agentwire.ReasonBadOrder
 		}
 	}
-	if !agentpolicy.HasCapability(policy.Rights, right) {
+	if !agentpolicy.Covers(policy.Rights, right, "") {
 		return agentwire.RightMissing(right)
 	}
 	if !spec.RightIsComputed() {

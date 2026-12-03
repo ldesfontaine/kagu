@@ -615,6 +615,14 @@ func TestR_B1_6_SetupWritesTheRightsSetInThePolicy(t *testing.T) {
 			if !agentpolicy.CoversPath(policy.Rights, agentpolicy.CapabilityBackupReceive, brand.AgentDatabaseBackupsDir) {
 				t.Errorf("the policy lacks backup.receive=%s: %v", brand.AgentDatabaseBackupsDir, policy.Rights)
 			}
+			// Hors jeu, et jamais restic.produce : sous « Observer » la base part par
+			// restic.database seul (ARB-69).
+			if !agentpolicy.HasCapability(policy.Rights, agentpolicy.CapabilityResticDatabase) {
+				t.Errorf("the policy lacks restic.database: %v", policy.Rights)
+			}
+			if set == agentpolicy.SetObserve && agentpolicy.HasCapability(policy.Rights, agentpolicy.CapabilityResticProduce) {
+				t.Errorf("observe carries restic.produce: %v", policy.Rights)
+			}
 			if len(policy.ServerKeys) != 1 {
 				t.Errorf("server keys: %v", policy.ServerKeys)
 			}

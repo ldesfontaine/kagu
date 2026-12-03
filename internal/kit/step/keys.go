@@ -47,3 +47,10 @@ var (
 	DeployStarted = Define("step.started")
 	DeployHealth  = Define("step.health")
 )
+
+// Les maillons de la nuit de la base (R-E3-2) : l'archive reçue par l'agent de
+// la machine Kagu, puis son dossier envoyé à la destination externe.
+var (
+	BackupDatabaseArchive = Define("step.backup.database_archive")
+	BackupDatabaseFolder  = Define("step.backup.database_folder")
+)

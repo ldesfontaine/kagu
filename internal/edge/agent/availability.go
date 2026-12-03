@@ -253,7 +253,7 @@ func judgeRights(ctx context.Context, rights []agentpolicy.Capability, root stri
 			note(capability.Name, checks.proxmoxToken())
 		case agentpolicy.CapabilityResticTarget:
 			note(capability.Name, resticTargetReason(checks, capability.Paths))
-		case agentpolicy.CapabilityResticProduce:
+		case agentpolicy.CapabilityResticProduce, agentpolicy.CapabilityResticDatabase:
 			note(capability.Name, binaryReason(checks.findRestic, agentwire.ReasonResticMissing))
 		case agentpolicy.CapabilityResticDocker:
 			note(capability.Name, resticDockerReason(ctx, checks))

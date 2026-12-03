@@ -28,7 +28,9 @@ func (s *Service) Watch(ctx context.Context) {
 
 // RunIfDue lance les sauvegardes des plans dus, l'un après l'autre, sous
 // l'acteur « backup » : c'est une règle du serveur qui l'a décidé, pas
-// l'opérateur. Le refus d'un plan n'arrête pas les suivants.
+// l'opérateur. Le refus d'un plan n'arrête pas les suivants. Le plan de la base
+// que porte une destination externe n'est pas lancé ici : sa nuit est menée
+// une seule fois, par le porteur (archive puis dossier).
 func (s *Service) RunIfDue(ctx context.Context) {
 	plans, err := s.store.ListBackupPlans(ctx)
 	if err != nil {
@@ -36,7 +38,7 @@ func (s *Service) RunIfDue(ctx context.Context) {
 		return
 	}
 	for _, plan := range plans {
-		if !s.isDue(ctx, plan.Subject) {
+		if !s.isDue(ctx, plan.Subject) || s.isCarried(ctx, plan.Subject) {
 			continue
 		}
 		if _, err := s.run(audit.WithActor(ctx, audit.Rule("backup")), plan.Subject); err != nil && ctx.Err() == nil {
