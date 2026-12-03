@@ -582,9 +582,13 @@ func isRefusal(body []byte, sentinel error) bool {
 }
 
 // localPolicyRights : ce que la machine Kagu reçoit en plus de son jeu,
-// quel que soit le jeu : backup.receive sur le dossier des sauvegardes de la
-// base (R-SAUV-2).
-var localPolicyRights = []agentpolicy.Capability{{Name: agentpolicy.CapabilityBackupReceive, Paths: []string{brand.AgentDatabaseBackupsDir}}}
+// quel que soit le jeu (R-SAUV-2) : backup.receive sur le dossier des
+// sauvegardes de la base, et restic.database pour l'envoyer par le dépôt
+// externe de cette machine (restic.produce, d'un jeu, le couvre).
+var localPolicyRights = []agentpolicy.Capability{
+	{Name: agentpolicy.CapabilityBackupReceive, Paths: []string{brand.AgentDatabaseBackupsDir}},
+	{Name: agentpolicy.CapabilityResticDatabase},
+}
 
 // layPolicy écrit la politique de l'agent par le chemin de « agent grant »
 // (R-B1-6) : le jeu, puis les droits en plus (extra, vide pour join), puis

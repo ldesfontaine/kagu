@@ -127,6 +127,8 @@ type Service struct {
 	inventory Inventory
 	watcher   Watcher
 	alerter   Alerter
+	archiver  DatabaseArchiver
+	chain     Chainer
 	auditor   *audit.Recorder
 	logger    *slog.Logger
 	now       func() time.Time

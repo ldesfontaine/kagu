@@ -116,6 +116,7 @@ export const writes = [
   "DELETE /api/backups/external-destinations/{id}",
   "PUT /api/backups/external-destinations/{id}/exclusions/{service}",
   "DELETE /api/backups/external-destinations/{id}/exclusions/{service}",
+  "PUT /api/backups/external-destinations/{id}/database",
   "PUT /api/environments/{id}/backup",
   "POST /api/machines/{id}/actions/restic-target-setup",
   "POST /api/machines/{id}/actions/restic-target-remove",

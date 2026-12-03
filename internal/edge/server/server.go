@@ -451,6 +451,7 @@ type ResticService interface {
 	DeleteDestination(ctx context.Context, id, confirmName string) error
 	ExcludeService(ctx context.Context, destinationID, serviceID string) error
 	IncludeService(ctx context.Context, destinationID, serviceID string) error
+	SetDatabaseIncluded(ctx context.Context, destinationID string, included bool) error
 	SyncPlan(ctx context.Context) error
 }
 

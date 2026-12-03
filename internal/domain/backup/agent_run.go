@@ -101,12 +101,12 @@ func (s *Service) startAgentPass(ctx context.Context, plan Plan) (action.Run, er
 	at := s.now()
 	pass, err := s.prepareAgentPass(ctx, plan, at)
 	if err != nil {
-		s.noteFailure(ctx, plan, at, err)
+		s.noteFailure(ctx, plan, nil, at, err)
 		return action.Run{}, err
 	}
 	first, err := pass.begin(ctx, pass.targets[0])
 	if err != nil {
-		s.noteFailure(ctx, plan, at, err)
+		s.noteFailure(ctx, plan, nil, at, err)
 		return action.Run{}, err
 	}
 	pass.started(ctx, first)
@@ -128,7 +128,7 @@ func (s *Service) runAgentPass(ctx context.Context, plan Plan) (action.Run, erro
 	at := s.now()
 	pass, err := s.prepareAgentPass(ctx, plan, at)
 	if err != nil {
-		s.noteFailure(ctx, plan, at, err)
+		s.noteFailure(ctx, plan, nil, at, err)
 		return action.Run{}, err
 	}
 	return pass.walk(ctx, nil), nil
@@ -138,7 +138,7 @@ func (s *Service) runAgentPass(ctx context.Context, plan Plan) (action.Run, erro
 // et la destination (comme pour la base), l'agent de la destination, la
 // source, puis les cibles. Un refus ici n'a rien lancé ni rien produit.
 func (s *Service) prepareAgentPass(ctx context.Context, plan Plan, at time.Time) (*agentPass, error) {
-	keyring, destination, destinationMachine, err := s.prepareDelivery(ctx, plan)
+	keyring, destination, destinationMachine, err := s.prepareDelivery(ctx, plan, nil)
 	if err != nil {
 		return nil, err
 	}

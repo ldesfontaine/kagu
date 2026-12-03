@@ -92,11 +92,14 @@ func ResticTargetErrors() []string {
 	return []string{ResticErrorBinaryMissing, ResticErrorStartFailed, ResticErrorPortInUse, ResticErrorCertificate, ResticErrorDirUnwritable, ResticErrorHtpasswdInvalid}
 }
 
-// Les portées d'une sauvegarde : un invité Proxmox (vzdump en flux) ou le
-// dossier d'un service sous la racine de l'agent.
+// Les portées d'une sauvegarde : un invité Proxmox (vzdump en flux), le
+// dossier d'un service sous la racine de l'agent, ou le dossier des
+// sauvegardes de la base de Kagu, que l'agent tient de son droit
+// backup.receive : cette portée ne porte ni chemin ni partie.
 const (
-	ResticScopeVM      = "vm"
-	ResticScopeService = "service"
+	ResticScopeVM       = "vm"
+	ResticScopeService  = "service"
+	ResticScopeDatabase = "database"
 )
 
 // ErrResticReportInvalid : la section restic du signal sort de ses bornes. Le
@@ -428,7 +431,25 @@ func (p ResticBackupParams) Validate() error {
 		if p.VMID != 0 || p.GuestType != "" || p.validateService() != nil {
 			return errResticScope
 		}
+	case ResticScopeDatabase:
+		if err := p.validateDatabase(); err != nil {
+			return err
+		}
 	default:
+		return errResticScope
+	}
+	return nil
+}
+
+// validateDatabase : la base ne part que vers un dépôt externe, par le
+// chemin direct, et l'ordre ne nomme rien d'autre : le dossier est celui de
+// l'agent, jamais un paramètre (un serveur pris ne ferait pas sauvegarder
+// /etc vers son stockage).
+func (p ResticBackupParams) validateDatabase() error {
+	if _, isExternal := ExternalDestinationOf(p.Target); !isExternal {
+		return errResticScope
+	}
+	if p.VMID != 0 || p.GuestType != "" || p.Service != "" || p.ForceRelay || len(p.Volumes) > 0 || len(p.Databases) > 0 {
 		return errResticScope
 	}
 	return nil

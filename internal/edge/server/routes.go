@@ -247,6 +247,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/backups/external-destinations/{id}", s.deleteExternalDestination},
 		{"PUT", "/api/backups/external-destinations/{id}/exclusions/{service}", s.excludeService},
 		{"DELETE", "/api/backups/external-destinations/{id}/exclusions/{service}", s.includeService},
+		{"PUT", "/api/backups/external-destinations/{id}/database", s.setDestinationDatabase},
 		{"PUT", "/api/environments/{id}/backup", s.setEnvironmentBackup},
 		// Restic : une cible est une machine, une sauvegarde part d'une machine
 		// source. La machine est dans le chemin : la portée d'un jeton se juge

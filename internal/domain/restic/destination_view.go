@@ -23,8 +23,10 @@ type DestinationView struct {
 	Retention Retention
 	CreatedAt time.Time
 	Test      TestOutcome
-	Sources   []DestinationSourceView
-	Services  []PlanServiceView
+	// La base de Kagu part chez cette destination (R-E3-2).
+	DatabaseIncluded bool
+	Sources          []DestinationSourceView
+	Services         []PlanServiceView
 }
 
 // DestinationSourceView est le dépôt d'une machine source chez la destination.
@@ -61,13 +63,13 @@ func destinationsOf(inputs overviewInputs, now time.Time) []DestinationView {
 		view := DestinationView{
 			ID: destination.ID, Name: destination.Name, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
 			Region: destination.Region, Prefix: destination.Prefix, Retention: destination.Retention, CreatedAt: destination.CreatedAt,
-			Test: destination.Test, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
+			Test: destination.Test, DatabaseIncluded: destination.DatabaseIncluded, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
 		}
 		for key, external := range inputs.externals {
 			if key.destination != destination.ID {
 				continue
 			}
-			right := inputs.machineMap[external.MachineID].Agent.Fit(agentpolicy.CapabilityResticProduce, "", inputs.orderEnd)
+			right := inputs.machineMap[external.MachineID].Agent.Fit(agentpolicy.CapabilityResticDatabase, "", inputs.orderEnd)
 			since := inputs.oldest[external.repo()]
 			if since.IsZero() {
 				since = destination.CreatedAt

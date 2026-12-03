@@ -41,7 +41,7 @@ func TestR_D1_3_MutationTheCycleJudgeIsTheOnlyOne(t *testing.T) {
 	}
 	signature := regexp.MustCompile(`(?m)^func ` + cycleJudge + `\(.*\) bool \{\n`)
 	if !signature.Match(source) {
-		t.Skip("PREP T06-36 : en attente du code (" + cycleJudge + " n'existe pas dans compose.go)")
+		t.Fatalf("%s n'existe plus dans compose.go : renommer cycleJudge", cycleJudge)
 	}
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go n'est pas dans le PATH")

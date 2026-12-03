@@ -357,6 +357,10 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	resticBackups.SetAuditor(journal)
 	resticBackups.SetAlerter(alerts)
 	resticBackups.SetLifetime(lifetime)
+	// La base vers une destination externe, branchée comme dans serve.
+	resticBackups.SetDatabaseArchiver(backups)
+	resticBackups.SetChain(actions)
+	backups.SetDatabaseCarrier(resticBackups)
 	relay := restic.NewBroker(machines, db, nil, logger)
 	t.Cleanup(func() {
 		stopServer()
