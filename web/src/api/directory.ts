@@ -649,6 +649,39 @@ export interface ServiceUpdate {
   settled_at: string | null;
 }
 
+// Les états d'une version (R-D2-9) : la liste de deploy.ReleaseStates.
+export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awaiting_decision" | "refused";
+
+// Une version : une tentative de déploiement envoyée (D2). number est le rang,
+// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12).
+export interface ServiceRelease {
+  number: number;
+  state: ReleaseState;
+  judged_by: string;
+  reason: string;
+  // null une fois le run purgé.
+  run_id: string | null;
+  actor_kind: string;
+  actor_name: string;
+  compose_sha256: string;
+  // La déclaration figée à l'envoi, sous la forme du corps de l'API.
+  snapshot: Record<string, unknown>;
+  requested_at: string;
+  settled_at: string | null;
+}
+
+// Les versions, la plus récente d'abord, et les champs de la déclaration qui
+// attendent le prochain déploiement : le serveur compare, l'écran compte.
+export interface ServiceReleasesResponse {
+  releases: ServiceRelease[];
+  pending_changes: string[];
+}
+
+// id nul : rien à lire.
+export function useServiceReleases(id: string | null): Resource<ServiceReleasesResponse> {
+  return useResource<ServiceReleasesResponse>(id === null ? null : () => `${servicePath(id)}/releases`);
+}
+
 // id nul : rien à lire. Le plan suit l'annuaire, les ordres et les machines
 // (topicsOf).
 export function useDeployPlan(id: string | null): Resource<DeployPlan> {

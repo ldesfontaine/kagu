@@ -53,7 +53,7 @@ func folderBench(service directory.Service, kinds machine.OrderKinds) (*deploy.S
 	status := activeMachine("observe,docker.deploy,docker.update")
 	status.Agent.OrderKinds = kinds
 	declarations, sender := &fakeDeclarations{}, &fakeSender{}
-	return deploy.New(fakeServices{service: service}, declarations, fakeMachines{status: status}, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler)), declarations, sender
+	return deploy.New(fakeServices{service: service}, declarations, fakeMachines{status: status}, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler)), declarations, sender
 }
 
 // Un service neuf : son dossier est <projet>/<service>-<environnement>, son
@@ -139,7 +139,7 @@ func TestPlan_DeployedIsReadInTheModeAndTheLife(t *testing.T) {
 	stray := wordpress()
 	stray.Life = directory.LifeRunning
 	observed := deploy.New(fakeServices{service: stray}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")},
-		fakeRuns{last: succeededRun()}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+		fakeRuns{last: succeededRun()}, nil, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 	if plan, err := observed.Plan(ctx, serviceID); err != nil || plan.Deployed {
 		t.Fatalf("an observed service with a run: %+v %v", plan.Deployed, err)
 	}
@@ -191,7 +191,7 @@ func TestLifeAfter_ReadsWhatTheRunSaidOfTheFolder(t *testing.T) {
 			t.Errorf("%s %s %s: %q %v, want %q %v", c.kind, c.state, c.reason, life, ok, c.life, c.ok)
 		}
 		declarations := &fakeDeclarations{}
-		service := deploy.New(fakeServices{service: nextcloud()}, declarations, fakeMachines{}, fakeRuns{}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+		service := deploy.New(fakeServices{service: nextcloud()}, declarations, fakeMachines{}, fakeRuns{}, nil, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 		if err := service.SettleServiceLife(context.Background(), run); err != nil {
 			t.Fatal(err)
 		}

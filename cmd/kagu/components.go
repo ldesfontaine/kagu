@@ -225,7 +225,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	resticBackups.SetNight(cfg.Night())
 	relay := restic.NewBroker(machines, db, nil, logger)
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
-	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
+	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
 	actions.SetServiceUpdates(deployer)
 	// Après un déploiement réussi, l'annuaire refait le verdict des adresses
 	// du service ; le moteur est celui de production (R-ADR-4).
