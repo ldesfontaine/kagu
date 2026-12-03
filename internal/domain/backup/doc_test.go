@@ -33,3 +33,20 @@ func TestR_SAUV_2_TheDocumentsSayAnArchiveStaysOnTheKaguMachine(t *testing.T) {
 		}
 	}
 }
+
+// R-SAUV-2, ARB-74 : le fonctionnement dit ce que la montée fait de
+// restic.database sur une machine Kagu installée avant T09-09 : posé si
+// l'agent est à jour, sinon rien d'écrit et la ligne à lancer ensuite.
+func TestR_SAUV_2_TheUpgradeDocumentSaysWhenTheDatabaseRightIsLaid(t *testing.T) {
+	document := strings.Join(strings.Fields(readRepoFile(t, "docs/projet/22-fonctionnement.md")), " ")
+	for _, sentence := range []string{
+		"Puis `restic.database` est posé sur la machine Kagu installée avant T09-09",
+		"seulement si `bin/current` de l'agent vise déjà la version posée",
+		"sinon rien n'est écrit et la ligne `sudo kagu agent grant restic.database` est dite, à lancer après la mise à jour de l'agent (R-A3-6)",
+		"Déjà posé : rien.",
+	} {
+		if !strings.Contains(document, sentence) {
+			t.Errorf("22-fonctionnement.md ne dit pas : %s", sentence)
+		}
+	}
+}
