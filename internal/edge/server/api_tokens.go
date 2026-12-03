@@ -42,13 +42,12 @@ type APITokenService interface {
 }
 
 const (
-	codeAPITokenInvalid        = "api_token.invalid"            // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenRouteForbidden = "api_token.route_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenVerbForbidden  = "api_token.verb_forbidden"     // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenOutOfScope     = "api_token.out_of_scope"       // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenProtected      = "api_token.protected_service"  // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenOnly           = "api_token.token_only"         // #nosec G101 -- une clé de catalogue, pas un secret.
-	codeAPITokenInPlace        = "api_token.in_place_forbidden" // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenInvalid        = "api_token.invalid"           // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenRouteForbidden = "api_token.route_forbidden"   // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenVerbForbidden  = "api_token.verb_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenOutOfScope     = "api_token.out_of_scope"      // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenProtected      = "api_token.protected_service" // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenOnly           = "api_token.token_only"        // #nosec G101 -- une clé de catalogue, pas un secret.
 	// L'en-tête où mcp-maison dit pour qui il appelle (le sub OIDC). Posé
 	// par lui, indicatif : il n'ouvre aucun droit.
 	onBehalfOfHeader = "X-MCP-Maison-User"

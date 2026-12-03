@@ -556,7 +556,7 @@ export async function tryResticRestore(machineID: string, backupID: string): Pro
 // Restaurer un service en place (R-E3-9, niveau 3) : le nom du service,
 // retapé, accompagne la demande. Rend le sujet dont se lisent les étapes.
 export async function restoreResticInPlace(machineID: string, backupID: string, name: string): Promise<{ subject: string }> {
-  return api.send<{ subject: string }>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore", { id: machineID, backup: backupID }), { in_place: true, name });
+  return api.send<{ subject: string }>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore-in-place", { id: machineID, backup: backupID }), { name });
 }
 
 // Les étapes cochées d'une restauration en place, et si la chaîne est finie

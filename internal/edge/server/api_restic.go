@@ -184,22 +184,22 @@ func browseReportToJSON(report agentwire.ResticBrowseReport) map[string]any {
 
 // restoreRequest est le corps de la restauration. Soit un chemin d'un
 // instantané, à côté de l'original (snapshot, path, stamp) ; soit le dernier
-// passage d'un service : à l'essai (trial), ou en place (in_place) en tapant
-// son nom (name), geste de niveau 3 que la personne seule demande.
+// passage d'un service, à l'essai (trial).
 type restoreRequest struct {
 	Snapshot string `json:"snapshot"`
 	Path     string `json:"path"`
 	Stamp    string `json:"stamp"`
 	Trial    bool   `json:"trial"`
-	InPlace  bool   `json:"in_place"`
-	Name     string `json:"name"`
+}
+
+// restoreInPlaceRequest : le nom du service, retapé par la personne (R-SAUV-4).
+type restoreInPlaceRequest struct {
+	Name string `json:"name"`
 }
 
 // restoreResticBackup envoie à la source l'ordre de restaurer : un chemin
-// d'un instantané à côté de l'original, l'essai d'un service (R-E3-20), ou sa
-// restauration en place, que la personne seule demande (R-E3-9). Le résultat
-// arrive par le signal de la source : l'écran suit l'ordre rendu, ou les
-// étapes de la restauration en place.
+// d'un instantané à côté de l'original, ou l'essai d'un service (R-E3-20). Le
+// résultat arrive par le signal de la source : l'écran suit l'ordre rendu.
 func (s *Server) restoreResticBackup(w http.ResponseWriter, r *http.Request) {
 	var request restoreRequest
 	if !s.readAPI(w, r, &request) {
@@ -207,17 +207,6 @@ func (s *Server) restoreResticBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	sourceID, backupID := r.PathValue("id"), r.PathValue("backup")
 	switch {
-	case request.InPlace:
-		// Aussi au rejeu d'une demande de jeton : confirmer la rejoue sous son jeton.
-		if _, byToken := apiTokenFrom(r.Context()); byToken {
-			s.apiRefuse(w, http.StatusForbidden, codeAPITokenInPlace)
-			return
-		}
-		subject, err := s.restic.RestoreInPlace(r.Context(), sourceID, backupID, request.Name)
-		if s.failed(w, r, err, restic.ErrBackupNotFound) {
-			return
-		}
-		s.writeAPI(w, http.StatusAccepted, restoreSubjectJSON{Subject: subject})
 	case request.Trial:
 		run, err := s.restic.RestoreTrial(r.Context(), sourceID, backupID)
 		if s.failed(w, r, err, restic.ErrBackupNotFound) {
@@ -231,6 +220,21 @@ func (s *Server) restoreResticBackup(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
 	}
+}
+
+// restoreResticBackupInPlace restaure en place le dernier passage d'un
+// service (R-E3-9) : geste de niveau 3, fermé aux jetons par le registre.
+// L'écran suit les étapes de la chaîne rendue.
+func (s *Server) restoreResticBackupInPlace(w http.ResponseWriter, r *http.Request) {
+	var request restoreInPlaceRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	subject, err := s.restic.RestoreInPlace(r.Context(), r.PathValue("id"), r.PathValue("backup"), request.Name)
+	if s.failed(w, r, err, restic.ErrBackupNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusAccepted, restoreSubjectJSON{Subject: subject})
 }
 
 // restoreSubjectJSON : ce que l'écran suit d'une restauration en place.

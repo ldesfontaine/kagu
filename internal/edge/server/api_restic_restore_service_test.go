@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -60,6 +60,10 @@ func (b *restoreServiceBench) post(body map[string]any) *httptest.ResponseRecord
 	return callAPI(b.Server, http.MethodPost, "/api/machines/"+resticSourceID+"/restic-backups/"+b.backupID+"/actions/restore", body)
 }
 
+func (b *restoreServiceBench) postInPlace(body map[string]any) *httptest.ResponseRecorder {
+	return callAPI(b.Server, http.MethodPost, "/api/machines/"+resticSourceID+"/restic-backups/"+b.backupID+"/actions/restore-in-place", body)
+}
+
 func (b *restoreServiceBench) steps(t *testing.T, subject string) []restoreStepJSON {
 	t.Helper()
 	got := callAPI(b.Server, http.MethodGet, "/api/machines/"+resticSourceID+"/restic-backups/"+b.backupID+"/restorations/"+subject, nil)
@@ -76,13 +80,13 @@ func (b *restoreServiceBench) steps(t *testing.T, subject string) []restoreStepJ
 func TestR_E3_9_WithoutTheNameNothingIsOverwritten(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
 	for _, body := range []map[string]any{
-		{"in_place": true},
-		{"in_place": true, "name": ""},
-		{"in_place": true, "name": "Cloud"},
-		{"in_place": true, "name": "cloud "},
-		{"in_place": true, "name": "preprod"},
+		{},
+		{"name": ""},
+		{"name": "Cloud"},
+		{"name": "cloud "},
+		{"name": "preprod"},
 	} {
-		got := bench.post(body)
+		got := bench.postInPlace(body)
 		if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "restic.restore_name_mismatch" {
 			t.Fatalf("%v: %d %s", body, got.Code, got.Body.String())
 		}
@@ -97,7 +101,7 @@ func TestR_E3_9_WithoutTheNameNothingIsOverwritten(t *testing.T) {
 // repart. L'instantané de sûreté part AVANT l'ordre qui écrase.
 func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
-	got := bench.post(map[string]any{"in_place": true, "name": "cloud"})
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
 	if got.Code != http.StatusAccepted {
 		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
 	}
@@ -147,7 +151,7 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 // n'écrase, le service reste arrêté, aucun ordre ne suit.
 func TestR_E3_9_AFailedLinkStopsTheChainAndTheServiceStaysStopped(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
-	got := bench.post(map[string]any{"in_place": true, "name": "cloud"})
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
 	if got.Code != http.StatusAccepted {
 		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
 	}
@@ -167,50 +171,46 @@ func TestR_E3_9_AFailedLinkStopsTheChainAndTheServiceStaysStopped(t *testing.T) 
 }
 
 // R-SAUV-4 : restaurer en place est un geste de niveau 3, à la personne seule.
-// Un jeton qui le demande reçoit 403, aucune demande n'est déposée ; une
-// demande qui porterait in_place est rejugée à sa confirmation et refusée.
+// Le registre le dit (niveau 3, fermé aux jetons, avec sa raison) ; un jeton
+// qui appelle sa route reçoit 403 de la liste blanche, avant le handler, et
+// rien ne part.
 func TestR_SAUV_4_NoTokenRestoresInPlace(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
 	token := bench.hostileToken(t)
-	base := "/api/machines/" + resticSourceID + "/restic-backups/" + bench.backupID + "/actions/restore"
-	for _, body := range []string{
-		`{"in_place":true,"name":"cloud"}`,
-		`{"in_place":true}`,
-		`{"in_place":true,"trial":true,"name":"cloud"}`,
-	} {
-		got := bench.bearerCall(http.MethodPost, base, body, token)
-		if got.Code != http.StatusForbidden || errorCode(t, got) != "api_token.in_place_forbidden" {
+	inPlace, found := verb.Default.Lookup("restic.backup.restore_in_place")
+	if !found || inPlace.Level != 3 || inPlace.Token || inPlace.Reason == "" {
+		t.Fatalf("restic.backup.restore_in_place : %+v (trouvé : %v)", inPlace, found)
+	}
+	path := "/api/machines/" + resticSourceID + "/restic-backups/" + bench.backupID + "/actions/restore-in-place"
+	for _, body := range []string{`{"name":"cloud"}`, `{}`} {
+		got := bench.bearerCall(http.MethodPost, path, body, token)
+		if got.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", body, got.Code, got.Body.String())
+		}
+	}
+	if pending := callAPI(bench.Server, http.MethodGet, "/api/verb-requests", nil).Body.String(); strings.Contains(pending, "name") {
+		t.Fatalf("a request was filed: %s", pending)
+	}
+	bench.source.none(t, "a token asking to restore in place")
+}
+
+// Critère 7 : la demande d'un jeton pour restic.backup.restore qui porterait
+// in_place est refusée au dépôt comme champ inconnu : le corps du verbe ne le
+// compte pas, et readVerbBody est le seul chemin d'admission.
+func TestR_SAUV_4_AFiledRequestCarryingInPlaceIsRefusedAtConfirmation(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	token := bench.hostileToken(t)
+	path := "/api/machines/" + resticSourceID + "/restic-backups/" + bench.backupID + "/actions/restore"
+	for _, body := range []string{`{"in_place":true,"name":"cloud"}`, `{"trial":true,"in_place":true}`} {
+		got := bench.bearerCall(http.MethodPost, path, body, token)
+		if got.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", body, got.Code, got.Body.String())
 		}
 	}
 	if pending := callAPI(bench.Server, http.MethodGet, "/api/verb-requests", nil).Body.String(); strings.Contains(pending, "in_place") {
 		t.Fatalf("a request carrying in_place was filed: %s", pending)
 	}
-	bench.source.none(t, "a token asking to restore in place")
-}
-
-// Critère 7 : une demande déjà déposée qui porterait in_place (déposée par une
-// autre version du serveur) est rejugée sous son jeton à la confirmation, et
-// refusée : rien ne part.
-func TestR_SAUV_4_AFiledRequestCarryingInPlaceIsRefusedAtConfirmation(t *testing.T) {
-	bench := readyRestoreServiceBench(t)
-	bench.hostileToken(t)
-	tokens, err := bench.apiTokens.List(context.Background())
-	if err != nil || len(tokens) == 0 {
-		t.Fatalf("tokens: %v %v", tokens, err)
-	}
-	filed, err := bench.requests.Submit(context.Background(), verbrequest.Submission{
-		Verb: "restic.backup.restore", ObjectName: "vps", Params: map[string]string{"id": resticSourceID, "backup": bench.backupID},
-		Body: `{"in_place":true,"name":"cloud"}`, TokenID: tokens[0].ID, TokenName: tokens[0].Name,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := callAPI(bench.Server, http.MethodPost, "/api/verb-requests/"+filed.ID+"/actions/confirm", nil)
-	if got.Code != http.StatusForbidden || errorCode(t, got) != "api_token.in_place_forbidden" {
-		t.Fatalf("confirm: %d %s", got.Code, got.Body.String())
-	}
-	bench.source.none(t, "a replayed request carrying in_place")
+	bench.source.none(t, "a request carrying in_place")
 }
 
 // R-SAUV-4 : par défaut on restaure à côté ; le jeton peut demander l'essai
@@ -273,10 +273,12 @@ func TestR_E3_9_APassWithoutPartSnapshotsIsNotRestored(t *testing.T) {
 	old.Parts[0].SnapshotID = ""
 	bench.reportRun(t, agentwire.ActionResult{RunID: run.RunID, State: agentwire.ActionSucceeded, Restic: old})
 
-	for _, body := range []map[string]any{{"in_place": true, "name": "cloud"}, {"trial": true}} {
-		got := bench.post(body)
+	for name, got := range map[string]*httptest.ResponseRecorder{
+		"in place": bench.postInPlace(map[string]any{"name": "cloud"}),
+		"trial":    bench.post(map[string]any{"trial": true}),
+	} {
 		if got.Code != http.StatusConflict || errorCode(t, got) != "restic.restore_no_snapshot" {
-			t.Fatalf("%v: %d %s", body, got.Code, got.Body.String())
+			t.Fatalf("%s: %d %s", name, got.Code, got.Body.String())
 		}
 	}
 	bench.source.none(t, "a restore of a pass that did not say its snapshots")
