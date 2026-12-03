@@ -22,6 +22,7 @@ import {
   type ServiceReleasesResponse,
 } from "../api/directory";
 import { Breadcrumb } from "../components/Breadcrumb";
+import { AgentGate } from "../components/AgentGate";
 import { Button } from "../components/Button";
 import { Failure } from "../components/Failure";
 import { ModalForm } from "../components/ModalForm";
@@ -558,16 +559,8 @@ function Actions({ service, projects }: { service: DeclaredServiceDetail; projec
   const ignoring = removing === "ignore";
   return (
     <>
-      {service.mark === "unmanaged" && (
-        <Button variant="primary" icon="box" to={adoptPath(service.id)} title={t("service.unmanaged_hint")}>
-          {t("service.adopt")}
-        </Button>
-      )}
-      {service.adopting && (
-        <Button variant="primary" icon="box" to={adoptPath(service.id)}>
-          {t("service.adopt")}
-        </Button>
-      )}
+      {service.mark === "unmanaged" && <AdoptButton service={service} title={t("service.unmanaged_hint")} />}
+      {service.adopting && <AdoptButton service={service} />}
       <Button icon="archive" onClick={() => setMoving(true)}>
         {t("directory.move")}
       </Button>
@@ -595,6 +588,21 @@ function Actions({ service, projects }: { service: DeclaredServiceDetail; projec
         />
       )}
     </>
+  );
+}
+
+// « Prendre en main » : la page lit les noms du .env par l'agent, donc le
+// bouton se grise, raison à côté, quand la machine est hors ligne.
+function AdoptButton({ service, title }: { service: DeclaredServiceDetail; title?: string }) {
+  const t = useT();
+  return (
+    <AgentGate machineIDs={[service.machine_id]}>
+      {(offline) => (
+        <Button variant="primary" icon="box" to={adoptPath(service.id)} title={title} disabled={offline}>
+          {t("service.adopt")}
+        </Button>
+      )}
+    </AgentGate>
   );
 }
 
