@@ -34,7 +34,7 @@ func (c *stubCarrier) RunDatabaseNow(context.Context) (action.Run, error) {
 func (b *bench) connectLocalAgent() {
 	b.t.Helper()
 	enrolled := storetest.EnsureLocalMachine(b.t, b.machines)
-	session, err := b.machines.Connect(context.Background(), enrolled, "10.8.0.1", currentAgentVersion, "backup.receive="+brand.AgentDatabaseBackupsDir, "", "", "")
+	session, err := b.machines.Connect(context.Background(), enrolled, "192.0.2.10", currentAgentVersion, "backup.receive="+brand.AgentDatabaseBackupsDir, "", "", "")
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestR_SAUV_2_TheDatabaseArchiveIsRefusedBeforeAnyOrder(t *testing.T) {
 		b := newBench(t, rights)
 		b.ready()
 		enrolled := storetest.EnsureLocalMachine(t, b.machines)
-		session, err := b.machines.Connect(context.Background(), enrolled, "10.8.0.1", currentAgentVersion, "backup.receive=/srv/autre", "", "", "")
+		session, err := b.machines.Connect(context.Background(), enrolled, "192.0.2.10", currentAgentVersion, "backup.receive=/srv/autre", "", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

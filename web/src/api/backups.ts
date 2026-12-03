@@ -389,6 +389,11 @@ export interface ExternalDestination {
   services: PlanService[];
 }
 
+// La case « base » d'une destination : cochée, la base de Kagu part chez elle.
+export async function setDestinationDatabase(destinationID: string, included: boolean): Promise<void> {
+  return api.send(route("PUT /api/backups/external-destinations/{id}/database", { id: destinationID }), { included });
+}
+
 // La case d'un environnement : cochée, ses services entrent au plan.
 export interface BackupEnvironment {
   id: string;

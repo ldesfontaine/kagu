@@ -3060,8 +3060,14 @@ services :
 archives, 2 Gio au plus chacune) et une archive chiffrée (`age`, la phrase n'y
 est pas) de plus sur la machine qu'on veut pouvoir perdre. **Ce que ça rapporte** :
 la base part hors de la machine Kagu sans seconde machine à entretenir, y
-compris sous « Observer ». Le plan de la base doit exister (clé, plan) : sans lui, la nuit
-est refusée (`backup.plan_missing`) et la ligne le dit.
+compris sous « Observer », **à condition que restic soit présent sur la machine
+Kagu** : `setup` ne l'installe pas sous « Observer » (`toolsSkipped`) ; sans lui,
+la destination externe est refusée (`restic_missing`) et la base ne part pas. Sous
+« Observer », restic se pose à la main ; la question restic de `setup` sous
+« Observer » attend une décision de Lucas (ARB-69 §3.2). Le plan de la base doit
+exister (clé, plan) : sans lui, la nuit est refusée (`backup.plan_missing`) et la
+ligne le dit. La case « la base de Kagu » est la première ligne du plan de la
+destination ; décochée, elle dit « sortie du plan », sans alerte.
 
 ### La destination externe (S3)
 

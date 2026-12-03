@@ -74,7 +74,7 @@ func newDatabaseBench(t *testing.T, rights string) *externalBench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := server.machines.Connect(context.Background(), local.Machine, "10.8.0.1", "v0.2.0", rights, "", "", "")
+	session, err := server.machines.Connect(context.Background(), local.Machine, "192.0.2.10", "v0.2.0", rights, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
