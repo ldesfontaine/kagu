@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -325,7 +326,8 @@ func releaseKeyMentions(fileSet *token.FileSet, file *ast.File) []string {
 	var found []string
 	names := map[string]bool{}
 	for _, spec := range file.Imports {
-		if strings.Trim(spec.Path.Value, `"`) != releasePackagePath {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil || path != releasePackagePath {
 			continue
 		}
 		switch {
