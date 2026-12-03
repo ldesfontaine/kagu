@@ -104,6 +104,8 @@ type MachineService interface {
 	NoteRootEquivalent(ctx context.Context, agentID, reported string) error
 	SetUpdateLast(ctx context.Context, machineID string, updateLast bool) (machine.Machine, error)
 	SetRole(ctx context.Context, machineID string, role machine.Role) (machine.Machine, error)
+	SetBaseDomain(ctx context.Context, machineID, baseDomain string) (machine.Machine, error)
+	SetPublicName(ctx context.Context, machineID, publicName string) (machine.Machine, error)
 	SetPlacement(ctx context.Context, machineID string, kindOverride machine.Kind, hostOverride string) (machine.Machine, error)
 	Disconnect(session *machine.Session)
 	Signal(ctx context.Context, sessionToken string) (machineID string, err error)
@@ -161,6 +163,8 @@ type ProbeService interface {
 // lisent par le Reader.
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
+	CreateServiceInNewEnvironment(ctx context.Context, definition directory.ServiceDefinition, target directory.NewEnvironment) (directory.Service, error)
+	CreateServiceInNewProject(ctx context.Context, definition directory.ServiceDefinition, target directory.ProjectDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
 	// CheckRegistries juge le registre de chaque image nouvelle selon qui
 	// déclare (R-D1-16).
@@ -192,10 +196,14 @@ type DirectoryService interface {
 	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
 	RemoveAddress(ctx context.Context, serviceID, addressID string) error
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
+	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
 	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
 	SetInterfaceURL(publicURL string)
 	InterfaceHost() string
+	CheckBaseDomain(ctx context.Context, machineID string) (directory.BaseDomainVerdict, error)
+	ProposedAddress(ctx context.Context, service directory.Service) (string, error)
+	ProposeAddressFor(ctx context.Context, machineID, projectID, environmentID, name string) (string, error)
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et
 	// ce qui en découle : accepter une proposition, ignorer une clé, dire à quoi
 	// se rattache une fiche.
@@ -211,6 +219,9 @@ type DirectoryService interface {
 	MachineUnits(ctx context.Context, machineID string) (systemdunits.Snapshot, []directory.MachineUnit, error)
 	ObservedUnits(ctx context.Context, services []directory.Service) (map[string]directory.UnitObservation, error)
 	ProposeUnit(ctx context.Context, machineID, unitName string) (directory.Proposal, error)
+	// Le port à publier que l'écran propose sur une machine, et si un proxy la sert.
+	ProposedHostPortOn(ctx context.Context, machineID string) (int, error)
+	ProxyServes(ctx context.Context, machineID string) (bool, error)
 	// Les liens des instances d'un service, et ceux que l'opérateur écrit ou
 	// retire. Un lien tiré d'une configuration d'outil ne se retire pas.
 	ServiceLinks(ctx context.Context, serviceID string) ([]directory.ServiceLink, error)

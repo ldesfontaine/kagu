@@ -20,6 +20,7 @@ import { FactStrip } from "../components/FactStrip";
 import { Failure } from "../components/Failure";
 import { MachineHead, Tabs } from "../components/MachineHead";
 import { MachineHypervisor } from "../components/MachineHypervisor";
+import { MachineDomains } from "../components/MachineDomains";
 import { MachineIdentity } from "../components/MachineIdentity";
 import { MissingRight } from "../components/MissingRight";
 import { MachineStorage } from "../components/MachineStorage";
@@ -136,9 +137,10 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
         </div>
         <aside className="machine-aside">
           <MachineIdentity machine={current} all={all} />
+          <MachineDomains machine={current} />
         </aside>
       </div>
-      {/* Les fenêtres de l'adresse : ré-enrôler, déclarer l'hôte Proxmox, corriger le type et l'hôte. */}
+      {/* Les fenêtres de l'adresse : ré-enrôler, déclarer l'hôte Proxmox, corriger le type et l'hôte, le domaine de base. */}
       <Outlet />
     </div>
   );

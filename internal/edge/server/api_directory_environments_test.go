@@ -69,3 +69,121 @@ func (ts *testServer) succeededDeploy(t *testing.T, serviceID string) {
 		t.Fatal(err)
 	}
 }
+
+// C1 : une déclaration qui nomme un environnement absent d'un projet qui
+// existe le crée, dans la même transaction que le service ; un refus du
+// service ne laisse pas l'environnement.
+func TestR_C1_1_ADeclarationCreatesTheMissingEnvironmentOfAProject(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	var project projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "client-a"}), &project)
+
+	request := nextcloudRequest(remoteID)
+	request.NewEnvironment = &newEnvironmentRequest{ProjectID: project.ID, Name: "staging"}
+	var service declaredServiceJSON
+	created := callAPI(server.Server, http.MethodPost, "/api/directory/services", request)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("POST : %d %s", created.Code, created.Body.String())
+	}
+	decodeAPI(t, created, &service)
+
+	var read projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/projects/"+project.ID, nil), &read)
+	if len(read.Environments) != 2 {
+		t.Fatalf("environnements : %+v, want production et staging", read.Environments)
+	}
+	for _, environment := range read.Environments {
+		if environment.Name == "staging" && (service.EnvironmentID != environment.ID || environment.Main) {
+			t.Fatalf("le service n'est pas dans le staging neuf : %+v / %+v", service, environment)
+		}
+	}
+
+	// Le même nom, un autre service : l'environnement qui existe sert.
+	again := nextcloudRequest(remoteID)
+	again.Name = "wiki"
+	again.Units[0].Name = "wiki"
+	again.ComposeProject = "wiki"
+	again.NewEnvironment = request.NewEnvironment
+	if got := callAPI(server.Server, http.MethodPost, "/api/directory/services", again); got.Code != http.StatusCreated {
+		t.Fatalf("second POST : %d %s", got.Code, got.Body.String())
+	}
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/projects/"+project.ID, nil), &read)
+	if len(read.Environments) != 2 {
+		t.Fatalf("un second service a recréé l'environnement : %+v", read.Environments)
+	}
+}
+
+func TestR_C1_1_ARefusedDeclarationLeavesNoEnvironment(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	var project projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "client-a"}), &project)
+
+	request := nextcloudRequest(remoteID)
+	request.MachineID = "machine-inconnue"
+	request.NewEnvironment = &newEnvironmentRequest{ProjectID: project.ID, Name: "staging"}
+	if got := callAPI(server.Server, http.MethodPost, "/api/directory/services", request); got.Code < 400 {
+		t.Fatalf("POST d'une machine inconnue : %d", got.Code)
+	}
+	var read projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/projects/"+project.ID, nil), &read)
+	if len(read.Environments) != 1 {
+		t.Fatalf("le refus a laissé un environnement : %+v", read.Environments)
+	}
+
+	both := nextcloudRequest(remoteID)
+	both.EnvironmentID = project.Environments[0].ID
+	both.NewEnvironment = &newEnvironmentRequest{ProjectID: project.ID, Name: "staging"}
+	if got := callAPI(server.Server, http.MethodPost, "/api/directory/services", both); got.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("environnement et nouvel environnement : %d %s", got.Code, got.Body.String())
+	}
+}
+
+// C1 : une déclaration qui nomme un projet absent le crée avec son principal,
+// dans la même transaction que le service ; refusée, elle ne laisse ni projet
+// ni environnement.
+func TestR_C1_1_ADeclarationCreatesTheMissingProject(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+
+	request := nextcloudRequest(remoteID)
+	request.NewProject = &newProjectRequest{Name: "blog", Environment: "production"}
+	created := callAPI(server.Server, http.MethodPost, "/api/directory/services", request)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("POST : %d %s", created.Code, created.Body.String())
+	}
+	var service declaredServiceJSON
+	decodeAPI(t, created, &service)
+	var project projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/projects/"+service.ProjectID, nil), &project)
+	if project.Name != "blog" || len(project.Environments) != 1 || project.Environments[0].ID != service.EnvironmentID || !project.Environments[0].Main {
+		t.Fatalf("projet %+v, service %+v : le service doit être dans le principal du projet neuf", project, service)
+	}
+}
+
+func TestR_C1_1_ARefusedDeclarationLeavesNoProject(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+
+	request := nextcloudRequest(remoteID)
+	request.MachineID = "machine-inconnue"
+	request.NewProject = &newProjectRequest{Name: "blog", Environment: "production"}
+	if got := callAPI(server.Server, http.MethodPost, "/api/directory/services", request); got.Code < 400 {
+		t.Fatalf("POST d'une machine inconnue : %d", got.Code)
+	}
+	var list struct {
+		Projects []projectJSON `json:"projects"`
+	}
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/projects", nil), &list)
+	if len(list.Projects) != 0 {
+		t.Fatalf("le refus a laissé un projet : %+v", list.Projects)
+	}
+
+	both := nextcloudRequest(remoteID)
+	both.NewProject = &newProjectRequest{Name: "blog", Environment: "production"}
+	both.NewEnvironment = &newEnvironmentRequest{ProjectID: "prj_x", Name: "staging"}
+	if got := callAPI(server.Server, http.MethodPost, "/api/directory/services", both); got.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("new_project et new_environment : %d %s", got.Code, got.Body.String())
+	}
+}

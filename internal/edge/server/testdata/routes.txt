@@ -21,6 +21,9 @@ GET /api/agent-migration
 PUT /api/machines/{id}/update-last
 PUT /api/machines/{id}/role
 PUT /api/machines/{id}/placement
+PUT /api/machines/{id}/base-domain
+PUT /api/machines/{id}/public-name
+POST /api/machines/{id}/actions/check-base-domain
 GET /api/machines/{id}/thresholds
 PUT /api/machines/{id}/thresholds/{resource}
 DELETE /api/machines/{id}/thresholds/{resource}
@@ -91,6 +94,7 @@ PUT /api/directory/projects/{id}
 DELETE /api/directory/projects/{id}
 GET /api/directory/projects/{id}/delete-plan
 GET /api/directory/placement-choices
+GET /api/directory/proposed-port
 POST /api/directory/links
 DELETE /api/directory/links/{id}
 POST /api/directory/links/{id}/actions/confirm
@@ -98,6 +102,7 @@ POST /api/directory/links/{id}/actions/dismiss
 POST /api/directory/links/{id}/actions/restore
 GET /api/directory/gaps
 GET /api/directory/proposal
+GET /api/directory/address-proposal
 POST /api/directory/ignored
 DELETE /api/directory/ignored
 GET /api/manifest/export

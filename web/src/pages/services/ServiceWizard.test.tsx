@@ -16,6 +16,7 @@ vi.mock("../../api/directory", () => ({
   saveDeclaredService: () => Promise.resolve(),
   useDeclaredService: () => empty,
   useProposal: () => empty,
+  useAddressProposal: () => empty,
   // Rien à choisir parmi les conteneurs : l'assistant s'ouvre tout de suite.
   useGaps: () => ({ data: { undeclared: [] }, error: null, reload: () => {} }),
   useProjects: () => ({ data: { projects: [], main_environment_name: "" }, error: null, reload: () => {} }),

@@ -65,6 +65,10 @@ type Store interface {
 	RecordRootEquivalent(ctx context.Context, agentID string, rootEquivalent bool) error
 	SetUpdateLast(ctx context.Context, machineID string, updateLast bool) error
 	SetRole(ctx context.Context, machineID string, role Role) error
+	// SetBaseDomain rend ErrBaseDomainTaken quand une autre machine porte déjà
+	// le domaine : l'index en est le seul juge.
+	SetBaseDomain(ctx context.Context, machineID, baseDomain string) error
+	SetPublicName(ctx context.Context, machineID, publicName string) error
 	// SetPlacement pose la correction de type et l'hôte désigné par l'opérateur ;
 	// vides, ils les retirent.
 	SetPlacement(ctx context.Context, machineID string, kindOverride Kind, hostOverride string) error
@@ -811,6 +815,61 @@ func (s *Service) SetRole(ctx context.Context, machineID string, role Role) (Mac
 	s.auditor.Record(ctx, audit.Event{
 		Action: audit.MachineRole, ObjectID: target.ID, ObjectName: target.Name,
 		Details: audit.Details{"role": string(role), "previous": string(previous)},
+	})
+	s.changed(machineID)
+	return target, nil
+}
+
+// SetBaseDomain pose, change ou retire (vide) le domaine de base de la
+// machine. Redire la même valeur n'écrit rien ; l'audit garde l'ancienne, qui
+// défait le geste.
+func (s *Service) SetBaseDomain(ctx context.Context, machineID, raw string) (Machine, error) {
+	return s.setDomainName(ctx, machineID, raw, domainName{
+		parse: ParseBaseDomain, of: func(m *Machine) *string { return &m.BaseDomain },
+		write: s.store.SetBaseDomain, action: audit.MachineBaseDomain, detail: "base_domain",
+	})
+}
+
+// SetPublicName pose, change ou retire (vide) le nom public de la machine,
+// comme SetBaseDomain ; plusieurs machines peuvent porter le même.
+func (s *Service) SetPublicName(ctx context.Context, machineID, raw string) (Machine, error) {
+	return s.setDomainName(ctx, machineID, raw, domainName{
+		parse: ParsePublicName, of: func(m *Machine) *string { return &m.PublicName },
+		write: s.store.SetPublicName, action: audit.MachinePublicName, detail: "public_name",
+	})
+}
+
+// domainName est ce qui distingue les deux noms DNS d'une machine : leur
+// forme, leur champ, leur écriture et leur ligne d'audit.
+type domainName struct {
+	parse  func(raw string) (string, error)
+	of     func(m *Machine) *string
+	write  func(ctx context.Context, machineID, value string) error
+	action audit.Action
+	detail string
+}
+
+func (s *Service) setDomainName(ctx context.Context, machineID, raw string, name domainName) (Machine, error) {
+	value, err := name.parse(raw)
+	if err != nil {
+		return Machine{}, err
+	}
+	target, err := s.store.GetMachine(ctx, machineID)
+	if err != nil {
+		return Machine{}, err
+	}
+	current := name.of(&target)
+	if *current == value {
+		return target, nil
+	}
+	if err := name.write(ctx, machineID, value); err != nil {
+		return Machine{}, err
+	}
+	previous := *current
+	*current = value
+	s.auditor.Record(ctx, audit.Event{
+		Action: name.action, ObjectID: target.ID, ObjectName: target.Name,
+		Details: audit.Details{name.detail: value, "previous": previous},
 	})
 	s.changed(machineID)
 	return target, nil

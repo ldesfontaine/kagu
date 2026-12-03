@@ -24,7 +24,7 @@ import { useCertificateThresholds, useT } from "../i18n/context";
 import { certificateTone, daysUntil } from "../lib/certificates";
 import { verdictOf } from "../lib/backupOverview";
 import { counted } from "../lib/counted";
-import { projectsPath } from "../lib/hierarchy";
+import { newServicePath, projectsPath } from "../lib/hierarchy";
 import { liveMachines, machinesSubtitle, servicesPerMachine } from "../lib/machines";
 import { ago } from "../lib/time";
 import { MachineTile } from "./machines/MachineTiles";
@@ -274,7 +274,7 @@ function Running({ machines }: { machines: Machine[] }) {
           shown.data && projects.length === 0
             ? {
                 action: (
-                  <ActionButton route="POST /api/directory/services" icon="plus" to="/services/annuaire/nouveau">
+                  <ActionButton route="POST /api/directory/services" icon="plus" to={newServicePath}>
                     {t("project.new_service")}
                   </ActionButton>
                 ),

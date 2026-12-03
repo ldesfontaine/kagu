@@ -81,14 +81,23 @@ func (d *Directory) hostPorts(ctx context.Context, owner Service) (map[int]strin
 			if container.InstanceKey(item) != key || item.IsArchived() {
 				continue
 			}
-			for _, published := range item.Ports {
-				if published.HostPort > 0 && published.Protocol != "udp" {
-					setIfFree(ports, published.HostPort, key)
-				}
+			for _, port := range publishedTCPHostPorts(item) {
+				setIfFree(ports, port, key)
 			}
 		}
 	}
 	return ports, nil
+}
+
+// publishedTCPHostPorts rend les ports TCP de l'hôte qu'un conteneur publie.
+func publishedTCPHostPorts(item container.Container) []int {
+	var ports []int
+	for _, published := range item.Ports {
+		if published.HostPort > 0 && published.Protocol != "udp" {
+			ports = append(ports, published.HostPort)
+		}
+	}
+	return ports
 }
 
 func setIfFree(ports map[int]string, port int, key string) {

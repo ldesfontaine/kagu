@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import type { Address, AddressLine } from "../../api/directory";
@@ -22,7 +23,7 @@ function address(verdict: Address["verdict"], tone: Address["tone"] = "ok"): Add
 }
 
 function render(addresses: Address[]): string {
-  return renderToStaticMarkup(<AddressesTab serviceID="svc_1" addresses={addresses} />);
+  return renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={addresses} /></MemoryRouter>);
 }
 
 test("un service sans adresse le dit, sans bouton Vérifier", () => {
@@ -84,4 +85,16 @@ test("l'onglet offre d'ajouter une adresse, même sans adresse, et de retirer ch
   expect(empty).toContain("xn--");
   const filled = render([address(null, "idle")]);
   expect(filled).toContain("Retirer");
+});
+
+test("sans domaine de base, « Ajouter » montre le geste qui le pose, vers la machine du service", () => {
+  const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[]} /></MemoryRouter>);
+  expect(markup).toContain("Donner un domaine de base");
+  expect(markup).toContain('href="/machines/m_1/domaine"');
+});
+
+test("avec un domaine de base, « Ajouter » montre l'adresse que le serveur propose", () => {
+  const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="wiki.apps.example.org" addresses={[]} /></MemoryRouter>);
+  expect(markup).toContain("wiki.apps.example.org");
+  expect(markup).not.toContain("Donner un domaine de base");
 });
