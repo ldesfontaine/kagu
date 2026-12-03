@@ -385,3 +385,19 @@ func SetLegacyPublicURL(t testing.TB, state *os.Root, serviceID, publicURL strin
 		t.Fatal(err)
 	}
 }
+
+// FailDeclarationWrites fait échouer toute réécriture d'une déclaration
+// (declared_services), par un déclencheur posé d'une seconde connexion :
+// l'échec injecté d'une écriture qui doit partager sa transaction.
+func FailDeclarationWrites(t testing.TB, state *os.Root) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", filepath.Join(state.Name(), brand.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`CREATE TRIGGER fail_declaration_writes BEFORE UPDATE ON declared_services
+		BEGIN SELECT RAISE(ABORT, 'injected declaration write failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -39,9 +40,15 @@ func ReleaseStates() []ReleaseState {
 	return []ReleaseState{ReleasePending, ReleaseActive, ReleaseSuperseded, ReleaseFailed, ReleaseAwaitingDecision, ReleaseRefused}
 }
 
-// JudgedByNone : rien n'a jugé la santé de la version (la version 1 de la
-// migration, et toute version tant que le filet de T06-18 n'existe pas).
-const JudgedByNone = "none"
+// Ce qui a jugé la santé d'une version, en plus de ce que l'agent rapporte
+// (agentwire.JudgedByHealthcheck, JudgedByStable). JudgedByNone : rien (la
+// version 1 de la migration, un premier déploiement sans filet).
+// JudgedByProbes : le veto du serveur, une sonde liée tombée pendant la
+// fenêtre (R-VIE-3) ; jamais rapporté par un agent.
+const (
+	JudgedByNone   = "none"
+	JudgedByProbes = "probes"
+)
 
 // MaxReleases : les versions gardées par service (R-D2-7).
 const MaxReleases = 50
@@ -98,6 +105,31 @@ func ReleaseStateOf(run action.Run) (ReleaseState, bool) {
 		return ReleaseFailed, true
 	}
 	return "", false
+}
+
+// WentBack dit qu'un docker.update a vu une santé mauvaise et que l'agent est
+// revenu à la version d'avant, ou l'a tenté (R-D2-4).
+func WentBack(run action.Run) bool {
+	return run.Kind == agentwire.KindDockerUpdate && run.State == action.StateFailed &&
+		(run.Reason == agentwire.ReasonRolledBackVersion || run.Reason == agentwire.ReasonRollbackFailed)
+}
+
+// vetoOfWindow dit que veto, le dernier docker.rollback du service, a été
+// demandé pendant la fenêtre de update : un veto par fenêtre (R-VIE-3).
+func vetoOfWindow(update, veto action.Run) bool {
+	return veto.ServiceID == update.ServiceID && !veto.RequestedAt.Before(update.RequestedAt)
+}
+
+// JudgedByOf rend ce qui a jugé la version d'un run fini : les sondes quand
+// l'agent est revenu après le veto de sa fenêtre, pris par l'agent
+// (succeeded) ; sinon ce que l'agent a rapporté. veto est le dernier
+// docker.rollback du service, hasVeto faux s'il n'y en a aucun. Un veto
+// refusé (la fenêtre venait de se fermer) ne juge rien.
+func JudgedByOf(run action.Run, reported string, veto action.Run, hasVeto bool) string {
+	if WentBack(run) && hasVeto && veto.State == action.StateSucceeded && vetoOfWindow(run, veto) {
+		return JudgedByProbes
+	}
+	return reported
 }
 
 // ReleasesToDrop rend les rangs à effacer pour qu'un service garde au plus
@@ -159,14 +191,23 @@ func SnapshotOf(definition directory.ServiceDefinition) (json.RawMessage, error)
 	return snapshot, nil
 }
 
+// DefinitionOf relit la déclaration figée par SnapshotOf.
+func DefinitionOf(snapshot json.RawMessage) (directory.ServiceDefinition, error) {
+	var definition directory.ServiceDefinition
+	if err := json.Unmarshal(snapshot, &definition); err != nil {
+		return directory.ServiceDefinition{}, fmt.Errorf("decode release snapshot: %w", err)
+	}
+	return definition, nil
+}
+
 // PendingChanges rend les champs de la déclaration d'aujourd'hui qui
 // diffèrent de l'instantané d'une version : ce qu'attend le prochain
 // déploiement. La différence est celle de service.declare
 // (directory.Classify), champ par champ.
 func PendingChanges(snapshot json.RawMessage, service directory.Service) ([]directory.Field, error) {
-	var deployed directory.ServiceDefinition
-	if err := json.Unmarshal(snapshot, &deployed); err != nil {
-		return nil, fmt.Errorf("decode release snapshot: %w", err)
+	deployed, err := DefinitionOf(snapshot)
+	if err != nil {
+		return nil, err
 	}
 	safe, redefines := directory.Classify(deployed, service.Definition())
 	return append(safe, redefines...), nil
@@ -190,15 +231,114 @@ func (s *Service) Release(ctx context.Context, serviceID string, number int) (Re
 // déclaration comparée à l'instantané de la version active. Sans version
 // active, rien n'attend : rien n'a encore tourné.
 func (s *Service) ReleasePendingChanges(ctx context.Context, serviceID string, releases []Release) ([]directory.Field, error) {
-	index := slices.IndexFunc(releases, func(release Release) bool { return release.State == ReleaseActive })
-	if index < 0 {
+	active, found := activeOf(releases)
+	if !found {
 		return nil, nil
 	}
 	service, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return nil, err
 	}
-	return PendingChanges(releases[index].Snapshot, service)
+	return PendingChanges(active.Snapshot, service)
+}
+
+// FailureBand est la bande d'un déploiement raté sur la fiche du service
+// (R-D2-11) ; vide : pas de bande. Elle parle toujours de la dernière
+// version.
+type FailureBand string
+
+const (
+	FailureBandNone FailureBand = ""
+	// Revenu à la version d'avant : la machine porte l'active.
+	FailureBandRolledBack FailureBand = "rolled_back"
+	// En échec sans version active : la première n'a pas tenu.
+	FailureBandFirstFailed FailureBand = "first_failed"
+	// En échec avec une active : la raison du run dit pourquoi.
+	FailureBandFailed FailureBand = "failed"
+)
+
+// FailureBandOf dit la bande de la fiche, de la vie du service et de ses
+// versions, la plus récente d'abord : seulement quand la dernière a raté.
+func FailureBandOf(life directory.Life, releases []Release) FailureBand {
+	if len(releases) == 0 || releases[0].State != ReleaseFailed {
+		return FailureBandNone
+	}
+	switch life {
+	case directory.LifeRolledBack:
+		return FailureBandRolledBack
+	case directory.LifeFailed:
+		if _, hasActive := activeOf(releases); hasActive {
+			return FailureBandFailed
+		}
+		return FailureBandFirstFailed
+	}
+	return FailureBandNone
+}
+
+// ReleaseFailureBand rend la bande de la fiche (FailureBandOf) pour ces
+// versions du service.
+func (s *Service) ReleaseFailureBand(ctx context.Context, serviceID string, releases []Release) (FailureBand, error) {
+	service, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return FailureBandNone, err
+	}
+	return FailureBandOf(service.Life, releases), nil
+}
+
+// activeOf rend la version active d'une liste : une au plus par service.
+func activeOf(releases []Release) (Release, bool) {
+	index := slices.IndexFunc(releases, func(release Release) bool { return release.State == ReleaseActive })
+	if index < 0 {
+		return Release{}, false
+	}
+	return releases[index], true
+}
+
+// activeRelease lit la version active d'un service ; faux s'il n'en a pas
+// (jamais déployé avec succès), ou sans lecteur de versions.
+func (s *Service) activeRelease(ctx context.Context, serviceID string) (Release, bool, error) {
+	if s.releases == nil {
+		return Release{}, false, nil
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, serviceID)
+	if err != nil {
+		return Release{}, false, fmt.Errorf("read releases: %w", err)
+	}
+	active, found := activeOf(releases)
+	return active, found, nil
+}
+
+// announceRestoredDeclaration dit la déclaration que la transaction du run
+// a remise à l'instantané de la version active (le magasin, par
+// directory.RestoredService) : l'audit service.update sous l'acteur
+// « deploy », la déclaration remplacée étant l'instantané de la version
+// ratée. Si l'annuaire a refusé la remise (run.RestoreRefused), le refus se
+// dit à la place. Faux sans version active : rien n'a été remis.
+func (s *Service) announceRestoredDeclaration(ctx context.Context, run action.Run) (bool, error) {
+	if s.releases == nil {
+		return false, nil
+	}
+	if run.RestoreRefused != "" {
+		// Rien n'a été remis : le refus se dit, la déclaration reste.
+		err := s.declarations.AnnounceRestoreRefused(audit.WithActor(ctx, audit.Rule("deploy")), run.ServiceID, run.RestoreRefused, run.ID)
+		return true, err
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, run.ServiceID)
+	if err != nil {
+		return false, fmt.Errorf("read releases: %w", err)
+	}
+	if _, found := activeOf(releases); !found {
+		return false, nil
+	}
+	tried := slices.IndexFunc(releases, func(release Release) bool { return release.RunID == run.ID })
+	if tried < 0 {
+		return true, nil
+	}
+	before, err := DefinitionOf(releases[tried].Snapshot)
+	if err != nil {
+		return true, err
+	}
+	return true, s.declarations.AnnounceRestored(audit.WithActor(ctx, audit.Rule("deploy")), run.ServiceID, before)
 }
 
 // releaseDraft prépare la version que l'ordre écrit avec son run :

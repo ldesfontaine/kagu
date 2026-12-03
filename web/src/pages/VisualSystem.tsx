@@ -21,6 +21,7 @@ import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
+import { FailureExits } from "../components/FailureExits";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
@@ -676,7 +677,8 @@ const sampleFailure: Step[] = [
 // confirmation d'un geste qui ne se défait pas, la redemande d'un geste de
 // niveau 4 (ConfirmGesture), et le bouton d'action avec ou sans la puce « MCP ».
 // Les versions d'un service : une montée revenue en échec, l'active, deux
-// anciennes ; la plus récente d'abord, comme l'API les rend.
+// anciennes ; la plus récente d'abord, comme l'API les rend. Sous elles, les
+// sorties de l'échec (FailureExits).
 function ReleasesSample() {
   const { t } = useI18n();
   const now = Date.now();
@@ -697,6 +699,9 @@ function ReleasesSample() {
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
       <ReleaseTimeline releases={releases} now={now} />
+      <CardBody>
+        <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
+      </CardBody>
     </Card>
   );
 }
