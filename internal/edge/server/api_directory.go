@@ -524,8 +524,6 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// L'opérateur déclare le service, ses unités et ce qu'il fournit ; le
-// composant valide et répond par la clé du refus.
 // createDeclared déclare le service, avec le projet ou l'environnement que la
 // requête demande de créer du même geste ; une requête n'en demande qu'un.
 func (s *Server) createDeclared(ctx context.Context, request declaredServiceRequest, definition directory.ServiceDefinition) (directory.Service, error) {
@@ -542,6 +540,8 @@ func (s *Server) createDeclared(ctx context.Context, request declaredServiceRequ
 	return s.directory.CreateService(ctx, definition)
 }
 
+// L'opérateur déclare le service, ses unités et ce qu'il fournit ; le
+// composant valide et répond par la clé du refus.
 func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	var request declaredServiceRequest
 	if !s.readAPI(w, r, &request) {

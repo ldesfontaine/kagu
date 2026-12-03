@@ -117,6 +117,14 @@ describe("Nouveau service › Une image", () => {
     expect(accepted).not.toContain("directory.version_");
   });
 
+  test("« Plus de réglages » porte le nom, le dossier de données, les variables, la santé, la mémoire et la commande", () => {
+    const markup = render(1);
+    for (const id of ["new-service-name", "new-service-data", "new-service-variables", "new-service-health", "new-service-memory", "new-service-command"]) {
+      expect(input(markup, id) || new RegExp(`<textarea[^>]*id="${id}"`).exec(markup)?.[0] || "", id).not.toBe("");
+      expect(shown(markup), id).not.toContain(id);
+    }
+  });
+
   test("une erreur de lecture du port s'affiche comme une erreur, pas comme « aucun port »", () => {
     proposalRead = "failed";
     const failed = shown(render(1));

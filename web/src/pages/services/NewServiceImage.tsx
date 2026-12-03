@@ -6,14 +6,26 @@ import { useMachines } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
-import { Field, Input } from "../../components/Field";
+import { Field, Input, Textarea } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { ModalForm } from "../../components/ModalForm";
 import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
-import { emptyServiceForm, emptyUnitForm, serviceRequestOf } from "../../lib/directory";
+import { emptyServiceForm, emptyUnitForm, serviceRequestOf, withFirstDataPath } from "../../lib/directory";
 import { servicePath, showsMachine } from "../../lib/hierarchy";
-import { canDeployImage, defaultServiceName, imageFieldError, placementOf, splitImage } from "../../lib/newServiceImage";
+import {
+  afterDeploy,
+  canDeployImage,
+  composeFieldsOfSettings,
+  declareThenDeploy,
+  defaultServiceName,
+  imageFieldError,
+  memoryFieldError,
+  noMoreSettings,
+  placementOf,
+  splitImage,
+  type DeclaredAndDeployed,
+} from "../../lib/newServiceImage";
 import { mainEnvironmentOf } from "../../lib/projects";
 
 // « Nouveau service › Une image » : quatre champs (image, port, projet,
@@ -36,6 +48,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   const [typedProject, setProject] = useState<string | null>(null);
   const [typedEnvironment, setEnvironment] = useState<string | null>(null);
   const [dataPath, setDataPath] = useState("");
+  const [more, setMore] = useState(noMoreSettings);
 
   const machineID = typedMachine !== "" ? typedMachine : (machines[0]?.id ?? "");
   const proposedPort = useProposedPort(machineID);
@@ -45,29 +58,48 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   const existingProject = projects.find((project) => project.name === projectName.trim());
   const environmentName = typedEnvironment ?? mainEnvironmentOf(existingProject ?? { environments: [] })?.name ?? projectsData?.main_environment_name ?? "";
   const imageError = imageFieldError(image);
+  const memoryError = memoryFieldError(more.memory);
   const closeLater = () => void navigate("/services", { replace: true });
   const hostPort = proposed === null || proposed.via_proxy ? 0 : proposed.host_port;
 
   const deploy = () => {
     action.run(() => declareAndDeploy(), {
       topic: "directory",
-      onDone: (saved) => void navigate(servicePath(saved.id), { replace: true }),
+      onDone: (outcome) => {
+        const next = afterDeploy(outcome);
+        void navigate(servicePath(next.serviceID), { replace: true, state: next.state });
+      },
     });
   };
 
   // La déclaration puis le déploiement ; le projet neuf et l'environnement
   // absent sont créés par le serveur, dans la transaction de la déclaration.
-  async function declareAndDeploy(): Promise<DeclaredService> {
+  // Une déclaration réussie dont le déploiement échoue mène à la fiche, avec
+  // l'erreur : le service existe, un second clic se heurterait à son nom.
+  function declareAndDeploy(): Promise<DeclaredAndDeployed<DeclaredService>> {
+    return declareThenDeploy(declare, (serviceID) => deployService(serviceID, false, null));
+  }
+
+  async function declare(): Promise<DeclaredService> {
     const placement = placementOf(existingProject, projectName.trim(), environmentName.trim());
     const form = emptyServiceForm();
     const { image: imageName, version } = splitImage(image);
     form.machineID = machineID;
     form.name = name;
     form.composeProject = name;
-    form.units = [{ ...emptyUnitForm(), name, image: imageName, version, ports: publishedPort(hostPort, containerPort), dataPath }];
-    const saved = await saveDeclaredService(undefined, { ...serviceRequestOf(form), ...placement });
-    await deployService(saved.id, false, null);
-    return saved;
+    const unit = emptyUnitForm();
+    form.units = [
+      {
+        ...unit,
+        name,
+        image: imageName,
+        version,
+        ports: publishedPort(hostPort, containerPort),
+        dataMounts: withFirstDataPath([], dataPath),
+        compose: { ...unit.compose, ...composeFieldsOfSettings(more) },
+      },
+    ];
+    return saveDeclaredService(undefined, { ...serviceRequestOf(form), ...placement });
   }
 
   return (
@@ -80,7 +112,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
       submitLabel={t("service.deploy")}
       submitIcon="plus"
       busy={action.busy}
-      canSubmit={canDeployImage({ image, containerPort, proposalRead: proposed !== null, proposalFailed: proposedPort.error !== null })}
+      canSubmit={canDeployImage({ image, containerPort, proposalRead: proposed !== null, proposalFailed: proposedPort.error !== null }) && memoryError === null}
       error={action.error}
     >
       <p className="secondary">{t("service.new_image_subtitle")}</p>
@@ -148,6 +180,59 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
             autoComplete="off"
           />
         </Field>
+        <Field label={t("service.variables_label")} htmlFor="new-service-variables" help={t("service.variables_help")}>
+          <Textarea
+            id="new-service-variables"
+            mono
+            rows={4}
+            value={more.variables}
+            onChange={(event) => setMore({ ...more, variables: event.target.value })}
+            placeholder={t("service.variables_placeholder")}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+        </Field>
+        <Field label={t("service.health_label")} htmlFor="new-service-health" help={t("service.health_help")}>
+          <Input
+            id="new-service-health"
+            mono
+            type="text"
+            value={more.health}
+            onChange={(event) => setMore({ ...more, health: event.target.value })}
+            placeholder={t("service.health_placeholder")}
+            autoComplete="off"
+          />
+        </Field>
+        <div className="grid-2">
+          <Field
+            label={t("service.memory_label")}
+            htmlFor="new-service-memory"
+            help={memoryError === null ? t("service.memory_help") : `${t(memoryError)} ${t("service.memory_help")}`}
+          >
+            <Input
+              id="new-service-memory"
+              mono
+              type="text"
+              inputMode="numeric"
+              value={more.memory}
+              onChange={(event) => setMore({ ...more, memory: event.target.value })}
+              placeholder={t("service.memory_placeholder")}
+              autoComplete="off"
+            />
+          </Field>
+          <Field label={t("service.command_label")} htmlFor="new-service-command" help={t("service.command_help")}>
+            <Input
+              id="new-service-command"
+              mono
+              type="text"
+              value={more.command}
+              onChange={(event) => setMore({ ...more, command: event.target.value })}
+              placeholder={t("service.command_placeholder")}
+              autoComplete="off"
+            />
+          </Field>
+        </div>
         <Button to="/services/annuaire/nouveau" icon="plus">
           {t("service.declare_present")}
         </Button>

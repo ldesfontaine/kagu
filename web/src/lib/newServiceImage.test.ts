@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 
+import { ApiError } from "../api/client";
 import type { Project } from "../api/directory";
-import { canDeployImage, imageFieldError, placementOf, splitImage } from "./newServiceImage";
+import { afterDeploy, argumentsOf, canDeployImage, composeFieldsOfSettings, declareThenDeploy, deployFailureOf, imageFieldError, memoryFieldError, placementOf, splitImage, variablesOf } from "./newServiceImage";
 
 describe("newServiceImage", () => {
   test("l'image se coupe au dernier deux-points du dernier segment", () => {
@@ -44,5 +45,47 @@ describe("newServiceImage", () => {
 
   test("un projet absent est demandé au serveur avec son environnement, pas créé par l'écran", () => {
     expect(placementOf(undefined, "blog", "production")).toEqual({ environment_id: "", new_project: { name: "blog", environment: "production" } });
+  });
+
+  test("une déclaration réussie dont le déploiement échoue mène à la fiche, avec l'erreur", async () => {
+    const outcome = await declareThenDeploy(
+      () => Promise.resolve({ id: "svc_1" }),
+      () => Promise.reject(new ApiError(409, "deploy.service_busy")),
+    );
+    expect(outcome.saved.id).toBe("svc_1");
+    expect(outcome.deployError?.code).toBe("deploy.service_busy");
+    expect(afterDeploy(outcome)).toEqual({ serviceID: "svc_1", state: { deployFailure: "deploy.service_busy" } });
+    expect(deployFailureOf({ deployFailure: "deploy.service_busy" })).toBe("deploy.service_busy");
+  });
+
+  test("déploiement réussi : la fiche, sans erreur ; déclaration refusée : l'erreur reste celle de l'écran", async () => {
+    const outcome = await declareThenDeploy(
+      () => Promise.resolve({ id: "svc_1" }),
+      () => Promise.resolve(),
+    );
+    expect(afterDeploy(outcome)).toEqual({ serviceID: "svc_1", state: undefined });
+    expect(deployFailureOf(undefined)).toBeNull();
+    expect(deployFailureOf({ autre: 1 })).toBeNull();
+    await expect(
+      declareThenDeploy(
+        () => Promise.reject(new ApiError(409, "directory.name_taken")),
+        () => Promise.resolve(),
+      ),
+    ).rejects.toThrow();
+  });
+
+  test("« Plus de réglages » : variables, commande, santé et mémoire se coupent en texte, le serveur juge", () => {
+    expect(variablesOf("TZ=Europe/Paris\n\n# note\nURL=http://a=b\nVIDE")).toEqual({ TZ: "Europe/Paris", URL: "http://a=b", VIDE: "" });
+    expect(argumentsOf("  serve  --port 80 ")).toEqual(["serve", "--port", "80"]);
+    expect(memoryFieldError("512")).toBeNull();
+    expect(memoryFieldError("")).toBeNull();
+    expect(memoryFieldError("beaucoup")).toBe("directory.memory_limit_invalid");
+    expect(composeFieldsOfSettings({ variables: "A=1", health: "curl -f http://localhost/", memory: "512", command: "serve" })).toEqual({
+      command: ["serve"],
+      memory_limit_mb: 512,
+      env: { A: "1" },
+      health: { test: ["curl", "-f", "http://localhost/"], interval: 30, timeout: 10, retries: 3, start_period: 0 },
+    });
+    expect(composeFieldsOfSettings({ variables: "", health: "", memory: "", command: "" })).toEqual({ command: [], memory_limit_mb: 0, env: {}, health: null });
   });
 });
