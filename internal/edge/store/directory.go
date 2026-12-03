@@ -31,12 +31,19 @@ func (db *DB) InsertDeclaredService(ctx context.Context, service directory.Servi
 // le service, dans la même transaction.
 func (db *DB) InsertDeclaredServiceInNewEnvironment(ctx context.Context, service directory.Service, environment directory.Environment) error {
 	return db.inTx(ctx, "insert declared service in new environment", func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
-			environment.ID, environment.ProjectID, environment.Name, environment.Main,
-			environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
-		if err != nil {
-			return fmt.Errorf("insert environment: %w", err)
+		if err := insertEnvironment(ctx, tx, environment); err != nil {
+			return err
+		}
+		return insertDeclaredService(ctx, tx, service)
+	})
+}
+
+// InsertDeclaredServiceInNewProject écrit le projet et son principal, puis le
+// service, dans la même transaction.
+func (db *DB) InsertDeclaredServiceInNewProject(ctx context.Context, service directory.Service, project directory.Project) error {
+	return db.inTx(ctx, "insert declared service in new project", func(tx *sql.Tx) error {
+		if err := insertProject(ctx, tx, project); err != nil {
+			return err
 		}
 		return insertDeclaredService(ctx, tx, service)
 	})

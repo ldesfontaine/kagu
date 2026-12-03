@@ -584,3 +584,36 @@ func TestDoor_AVerbThatFilesIsReadAsAMove(t *testing.T) {
 		}
 	}
 }
+
+// new_environment et new_project créent un projet ou un environnement : ce
+// sont des champs de l'écran, hors du corps de service.declare. Un jeton qui
+// les envoie reçoit 400 (readVerbBody) et rien n'est créé.
+func TestTokenDeclareRefusesTheScreenPlacementFields(t *testing.T) {
+	bench := newDeclareBench(t)
+	for _, field := range []string{
+		`"new_environment":{"project_id":"` + "prj_x" + `","name":"staging"}`,
+		`"new_project":{"name":"neuf","environment":"production"}`,
+	} {
+		body := bodyOf(t, bench.blogDeclare)
+		body = body[:len(body)-1] + "," + field + "}"
+		before := bench.serviceCount(t)
+		if got := bench.create(bench.bearer, body); got.Code != http.StatusBadRequest {
+			t.Fatalf("%s : %d %s", field, got.Code, got.Body.String())
+		}
+		if bench.serviceCount(t) != before {
+			t.Fatalf("%s : un service a été créé", field)
+		}
+		projects, err := bench.reader.ListProjects(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(projects) != 2 {
+			t.Fatalf("%s : projets %d, want 2 (blog et socle)", field, len(projects))
+		}
+		for _, project := range projects {
+			if len(project.Environments) != 1 {
+				t.Fatalf("%s : un environnement a été créé dans %s", field, project.Name)
+			}
+		}
+	}
+}

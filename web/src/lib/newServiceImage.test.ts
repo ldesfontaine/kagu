@@ -38,7 +38,11 @@ describe("newServiceImage", () => {
 
   test("un environnement absent du projet qui existe est demandé au serveur, pas refusé", () => {
     const project = { id: "prj_1", name: "blog", environments: [{ id: "env_1", name: "production", main: true }] } as Project;
-    expect(placementOf(project, "production")).toEqual({ environment_id: "env_1" });
-    expect(placementOf(project, "staging")).toEqual({ environment_id: "", new_environment: { project_id: "prj_1", name: "staging" } });
+    expect(placementOf(project, "blog", "production")).toEqual({ environment_id: "env_1" });
+    expect(placementOf(project, "blog", "staging")).toEqual({ environment_id: "", new_environment: { project_id: "prj_1", name: "staging" } });
+  });
+
+  test("un projet absent est demandé au serveur avec son environnement, pas créé par l'écran", () => {
+    expect(placementOf(undefined, "blog", "production")).toEqual({ environment_id: "", new_project: { name: "blog", environment: "production" } });
   });
 });

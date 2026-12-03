@@ -355,9 +355,10 @@ export interface ServiceRequest {
   units: ServiceUnitRequest[];
   // Vide : rangé nulle part.
   environment_id: string;
-  // L'environnement d'un projet qui existe, créé avec le service s'il n'y est
-  // pas ; exclusif avec environment_id.
+  // L'environnement d'un projet qui existe, ou un projet neuf et son
+  // principal, créés avec le service ; un seul des trois champs de rangement.
   new_environment?: { project_id: string; name: string };
+  new_project?: { name: string; environment: string };
   // Présent seulement quand la personne a confirmé que l'image vient d'un
   // registre sur sa machine ou son réseau (directory.registry_local).
   local_registry?: true;
@@ -369,7 +370,7 @@ type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitCompose
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
 export interface ProposalResponse {
-  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment"> & { units: ProposedUnit[] };
+  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment" | "new_project"> & { units: ProposedUnit[] };
 }
 
 // publication nul : le projet n'est pas publié. environment : le nom du

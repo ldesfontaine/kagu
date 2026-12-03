@@ -39,9 +39,14 @@ export function canDeployImage(fields: { image: string; containerPort: string; p
 }
 
 // Où le service se range : l'environnement du projet qui existe ; absent, le
-// serveur le crée avec la déclaration. L'écran ne juge pas de l'existence au
-// nom : il dit ce qu'il a lu.
-export function placementOf(project: Project, environmentName: string): Pick<ServiceRequest, "environment_id" | "new_environment"> {
+// serveur le crée avec la déclaration, et le projet de même. L'écran ne juge
+// pas : il dit ce qu'il a lu.
+export type Placement = Pick<ServiceRequest, "environment_id" | "new_environment" | "new_project">;
+
+export function placementOf(project: Project | undefined, projectName: string, environmentName: string): Placement {
+  if (project === undefined) {
+    return { environment_id: "", new_project: { name: projectName, environment: environmentName } };
+  }
   const found = project.environments.find((environment) => environment.name === environmentName);
   if (found !== undefined) {
     return { environment_id: found.id };

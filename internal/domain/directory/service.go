@@ -29,6 +29,9 @@ type Store interface {
 	// service qui y est rangé, dans une seule transaction : un refus du
 	// service ne laisse pas l'environnement.
 	InsertDeclaredServiceInNewEnvironment(ctx context.Context, service Service, environment Environment) error
+	// InsertDeclaredServiceInNewProject écrit le projet et son principal, puis
+	// le service qui y est rangé, dans une seule transaction.
+	InsertDeclaredServiceInNewProject(ctx context.Context, service Service, project Project) error
 	// UpdateDeclaredService réécrit la définition entière : unités,
 	// fournitures et environnement. Une unité qui garde son identifiant reste la
 	// même ; celles qui manquent sont supprimées.
@@ -194,7 +197,7 @@ func (d *Directory) changed() {
 // un identifiant d'unité donné par l'appelant n'a pas de sens avant que le
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
-	return d.createService(ctx, definition, nil)
+	return d.createService(ctx, definition, placement{})
 }
 
 // NewEnvironment est l'environnement qu'une déclaration crée dans un projet
@@ -222,7 +225,7 @@ func (d *Directory) CreateServiceInNewEnvironment(ctx context.Context, definitio
 	for _, existing := range project.Environments {
 		if existing.Name == target.Name {
 			definition.EnvironmentID = existing.ID
-			return d.createService(ctx, definition, nil)
+			return d.createService(ctx, definition, placement{})
 		}
 	}
 	id, err := NewID(EnvironmentPrefix)
@@ -232,12 +235,40 @@ func (d *Directory) CreateServiceInNewEnvironment(ctx context.Context, definitio
 	now := d.now()
 	definition.EnvironmentID = id
 	environment := Environment{ID: id, ProjectID: project.ID, Name: target.Name, CreatedAt: now, UpdatedAt: now}
-	return d.createService(ctx, definition, &environment)
+	return d.createService(ctx, definition, placement{environment: &environment})
+}
+
+// CreateServiceInNewProject déclare le service dans le principal d'un projet
+// créé du même geste, dans la même transaction (R-C1-1). La définition ne
+// nomme alors aucun environnement.
+func (d *Directory) CreateServiceInNewProject(ctx context.Context, definition ServiceDefinition, target ProjectDefinition) (Service, error) {
+	if definition.EnvironmentID != "" {
+		return Service{}, ErrEnvironmentInvalid
+	}
+	project, err := d.newProject(target)
+	if err != nil {
+		return Service{}, err
+	}
+	main, _ := project.Main()
+	definition.EnvironmentID = main.ID
+	created, err := d.createService(ctx, definition, placement{project: &project})
+	if err != nil {
+		return Service{}, err
+	}
+	d.auditor.Record(ctx, projectEvent(audit.ProjectCreate, project))
+	return created, nil
+}
+
+// placement est ce que la déclaration crée avec le service : un environnement
+// ou un projet, jamais les deux.
+type placement struct {
+	environment *Environment
+	project     *Project
 }
 
 // createService écrit la déclaration, avec l'environnement qu'elle crée s'il y
 // en a un.
-func (d *Directory) createService(ctx context.Context, definition ServiceDefinition, environment *Environment) (Service, error) {
+func (d *Directory) createService(ctx context.Context, definition ServiceDefinition, created placement) (Service, error) {
 	definition = definition.Complete()
 	if err := CheckDeclaration(definition, ""); err != nil {
 		return Service{}, err
@@ -251,21 +282,24 @@ func (d *Directory) createService(ctx context.Context, definition ServiceDefinit
 		return Service{}, err
 	}
 	now := d.now()
-	created := serviceOf(id, definition, units)
-	created.DeclaredBy = ByOperator
-	created.CreatedAt = now
-	created.UpdatedAt = now
-	if environment == nil {
-		err = d.store.InsertDeclaredService(ctx, created)
-	} else {
-		err = d.store.InsertDeclaredServiceInNewEnvironment(ctx, created, *environment)
+	declared := serviceOf(id, definition, units)
+	declared.DeclaredBy = ByOperator
+	declared.CreatedAt = now
+	declared.UpdatedAt = now
+	switch {
+	case created.environment != nil:
+		err = d.store.InsertDeclaredServiceInNewEnvironment(ctx, declared, *created.environment)
+	case created.project != nil:
+		err = d.store.InsertDeclaredServiceInNewProject(ctx, declared, *created.project)
+	default:
+		err = d.store.InsertDeclaredService(ctx, declared)
 	}
 	if err != nil {
 		return Service{}, err
 	}
-	d.logger.Info("declared service created", "service_id", id, "name", created.Name, "machine_id", created.MachineID)
-	d.auditor.Record(ctx, declarationEvent(audit.ServiceCreate, created, ServiceDefinition{}))
-	d.settle(ctx, created.MachineID)
+	d.logger.Info("declared service created", "service_id", id, "name", declared.Name, "machine_id", declared.MachineID)
+	d.auditor.Record(ctx, declarationEvent(audit.ServiceCreate, declared, ServiceDefinition{}))
+	d.settle(ctx, declared.MachineID)
 	d.changed()
 	return d.store.GetDeclaredService(ctx, id)
 }

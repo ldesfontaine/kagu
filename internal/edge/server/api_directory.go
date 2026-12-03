@@ -183,8 +183,10 @@ type declaredServiceRequest struct {
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
 	// NewEnvironment : l'environnement du projet, créé avec le service s'il
-	// n'y est pas ; exclusif avec environment_id.
+	// n'y est pas ; NewProject : le projet et son principal, créés avec lui.
+	// Un seul des trois : environment_id, new_environment, new_project.
 	NewEnvironment *newEnvironmentRequest `json:"new_environment,omitempty"`
+	NewProject     *newProjectRequest     `json:"new_project,omitempty"`
 	// LocalRegistry : la personne a confirmé une image d'un registre de sa
 	// machine ou de son réseau (R-D1-16). Hors du corps d'un jeton.
 	LocalRegistry bool `json:"local_registry,omitempty"`
@@ -193,6 +195,11 @@ type declaredServiceRequest struct {
 type newEnvironmentRequest struct {
 	ProjectID string `json:"project_id"`
 	Name      string `json:"name"`
+}
+
+type newProjectRequest struct {
+	Name        string `json:"name"`
+	Environment string `json:"environment"`
 }
 
 type unitRequest struct {
@@ -519,6 +526,22 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 
 // L'opérateur déclare le service, ses unités et ce qu'il fournit ; le
 // composant valide et répond par la clé du refus.
+// createDeclared déclare le service, avec le projet ou l'environnement que la
+// requête demande de créer du même geste ; une requête n'en demande qu'un.
+func (s *Server) createDeclared(ctx context.Context, request declaredServiceRequest, definition directory.ServiceDefinition) (directory.Service, error) {
+	switch {
+	case request.NewEnvironment != nil && request.NewProject != nil:
+		return directory.Service{}, directory.ErrEnvironmentInvalid
+	case request.NewEnvironment != nil:
+		target := directory.NewEnvironment{ProjectID: request.NewEnvironment.ProjectID, Name: request.NewEnvironment.Name}
+		return s.directory.CreateServiceInNewEnvironment(ctx, definition, target)
+	case request.NewProject != nil:
+		target := directory.ProjectDefinition{Name: request.NewProject.Name, Environment: request.NewProject.Environment}
+		return s.directory.CreateServiceInNewProject(ctx, definition, target)
+	}
+	return s.directory.CreateService(ctx, definition)
+}
+
 func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	var request declaredServiceRequest
 	if !s.readAPI(w, r, &request) {
@@ -528,14 +551,7 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, s.checkRegistries(r, nil, definition, request.LocalRegistry), nil) {
 		return
 	}
-	var created directory.Service
-	var err error
-	if request.NewEnvironment == nil {
-		created, err = s.directory.CreateService(r.Context(), definition)
-	} else {
-		target := directory.NewEnvironment{ProjectID: request.NewEnvironment.ProjectID, Name: request.NewEnvironment.Name}
-		created, err = s.directory.CreateServiceInNewEnvironment(r.Context(), definition, target)
-	}
+	created, err := s.createDeclared(r.Context(), request, definition)
 	if s.failed(w, r, err, directory.ErrProjectNotFound) {
 		return
 	}

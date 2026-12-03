@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { deployService, saveDeclaredService, saveProject, useProjects, useProposedPort, type DeclaredService, type Project, type ServiceRequest } from "../../api/directory";
+import { deployService, saveDeclaredService, useProjects, useProposedPort, type DeclaredService } from "../../api/directory";
 import { useMachines } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
@@ -55,11 +55,10 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
     });
   };
 
-  // Le projet puis le service, puis le déploiement ; un projet neuf est créé
-  // avec son environnement, un environnement absent d'un projet qui existe
-  // l'est par le serveur, avec la déclaration.
+  // La déclaration puis le déploiement ; le projet neuf et l'environnement
+  // absent sont créés par le serveur, dans la transaction de la déclaration.
   async function declareAndDeploy(): Promise<DeclaredService> {
-    const placement = await placementIn(existingProject, projectName.trim(), environmentName.trim());
+    const placement = placementOf(existingProject, projectName.trim(), environmentName.trim());
     const form = emptyServiceForm();
     const { image: imageName, version } = splitImage(image);
     form.machineID = machineID;
@@ -179,14 +178,4 @@ function machineNameOf(machines: { id: string; name: string }[], machineID: stri
 function publishedPort(hostPort: number, containerPort: string): string {
   const port = containerPort.trim();
   return hostPort === 0 ? port : `${String(hostPort)}:${port}`;
-}
-
-// Où ranger le service : l'environnement du projet qui existe (créé par le
-// serveur s'il manque), ou le principal d'un projet créé ici.
-async function placementIn(existing: Project | undefined, projectName: string, environmentName: string): Promise<Pick<ServiceRequest, "environment_id" | "new_environment">> {
-  if (existing === undefined) {
-    const created = await saveProject(undefined, { name: projectName, title: "", environment: environmentName, publication: null });
-    return { environment_id: mainEnvironmentOf(created)?.id ?? "" };
-  }
-  return placementOf(existing, environmentName);
 }

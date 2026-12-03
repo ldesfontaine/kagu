@@ -4145,7 +4145,7 @@ des lectures.
 | --- | --- | --- |
 | Image | vide ; l'exemple `ghcr.io/moi/app:1.4` | l'écran annonce `latest` et l'absence de version (`directory.version_latest`, `directory.version_invalid`) ; le serveur garde ses refus |
 | Port | vide : celui où l'application écoute | l'opérateur |
-| Projet | le nom du service (`app`) | l'écran ; créé s'il n'existe pas |
+| Projet | le nom du service (`app`) | l'écran ; créé par le serveur s'il n'existe pas |
 | Environnement | le principal du projet, sinon `main_environment_name` (« production ») | le serveur ; créé s'il n'existe pas |
 
 La machine ne se demande que s'il y en a plusieurs (R-OBJ-10). Le nom, le
@@ -4157,12 +4157,17 @@ Fichiers (D4), manquent sous « Plus de réglages ». Santé, mémoire et comman
 arrivent avec T06-36 (l'API ne les porte pas encore). Les onglets Variables et
 Fichiers n'existent pas encore : le renvoi se pose avec eux.
 
-**L'environnement absent** : un projet qui existe sans l'environnement nommé le
-reçoit du serveur. `POST /api/directory/services` accepte `new_environment`
-(`project_id`, `name`), exclusif avec `environment_id` ;
+**Le projet et l'environnement absents** : un projet qui existe sans
+l'environnement nommé le reçoit du serveur ; un projet inconnu est créé avec
+son principal. `POST /api/directory/services` accepte `new_environment`
+(`project_id`, `name`) ou `new_project` (`name`, `environment`), exclusifs entre
+eux et avec `environment_id` ; ce sont des champs de l'écran, hors du corps de
+`service.declare` (un jeton qui les envoie reçoit 400).
+`CreateServiceInNewProject` fait de même pour le projet
+(`InsertDeclaredServiceInNewProject`) ;
 `CreateServiceInNewEnvironment` écrit l'environnement et le service dans une
 seule transaction (`InsertDeclaredServiceInNewEnvironment`) : un service
-refusé ne laisse pas d'environnement. Le nouvel environnement n'est pas le
+refusé ne laisse ni projet ni environnement. Le nouvel environnement n'est pas le
 principal.
 
 **Le port publié** : `GET /api/directory/proposed-port?machine=` rend
