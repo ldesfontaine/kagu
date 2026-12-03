@@ -82,3 +82,35 @@ func TestMountedVolumes_StillOnlyTheNamedVolumes(t *testing.T) {
 		t.Errorf("mounted volumes %v", got)
 	}
 }
+
+// R-MODE-5, ARB-77 P15 : l'agent dit si la source d'un chemin monté est un
+// dossier ou un fichier, sans l'ouvrir ; un lien n'est pas un dossier, une
+// source qui ne se lit pas n'a pas de nature, un volume nommé non plus.
+func TestR_MODE_5_TheInventoryTellsAFolderFromAFile(t *testing.T) {
+	root := t.TempDir()
+	folder, file, link := root+"/data", root+"/config.yml", root+"/lien"
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("témoin"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	inspected := inspectedForAdoption(t)
+	inspected.Mounts = []dockerapi.Mount{
+		{Type: "bind", Source: folder, Destination: "/data"},
+		{Type: "bind", Source: file, Destination: "/app/config.yml"},
+		{Type: "bind", Source: link, Destination: "/lien"},
+		{Type: "bind", Source: root + "/absent", Destination: "/absent"},
+		{Type: "volume", Name: "wiki_db", Source: folder, Destination: "/var/lib/mysql"},
+	}
+	var natures []string
+	for _, mount := range toContainer(inspected).Mounts {
+		natures = append(natures, mount.Nature)
+	}
+	if want := []string{"dir", "file", "file", "", ""}; !slices.Equal(natures, want) {
+		t.Errorf("natures %q, want %q", natures, want)
+	}
+}

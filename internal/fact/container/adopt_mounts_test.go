@@ -34,11 +34,14 @@ func adoptReport(t *testing.T, now time.Time) Report {
 	fields["mounts"] = []map[string]string{
 		{"type": "bind", "source": "/opt/wiki/data", "destination": "/var/www/html/data"},
 		{"type": "volume", "name": "wiki_db", "source": "/var/lib/docker/volumes/wiki_db/_data", "destination": "/var/lib/mysql"},
+		{"type": "bind", "source": "/opt/wiki/config.yml", "destination": "/app/config.yml", "nature": "file"},
 		// Hors bornes : écartés un par un, le conteneur reste.
 		{"type": "bind", "source": "relative/data", "destination": "/data"},
 		{"type": "bind", "source": "/opt/wiki/x\ninjected", "destination": "/x"},
 		{"type": "bind", "source": "/opt/wiki/y", "destination": ""},
 		{"type": "bind", "source": "/" + strings.Repeat("p", MaxPathLength), "destination": "/long"},
+		{"type": "bind", "source": "/opt/wiki/z", "destination": "/z", "nature": "fifo"},
+		{"type": "volume", "name": "wiki_z", "source": "/var/lib/docker/volumes/wiki_z/_data", "destination": "/z", "nature": "file"},
 	}
 	fields["cap_add"] = []string{"NET_ADMIN"}
 	fields["devices"] = []string{"/dev/fuse"}
@@ -80,6 +83,7 @@ func TestValidate_KeepsTheMountsAndEnvNamesWithinTheirBounds(t *testing.T) {
 		Mounts []struct {
 			Source      string `json:"source"`
 			Destination string `json:"destination"`
+			Nature      string `json:"nature"`
 		} `json:"mounts"`
 		CapAdd  []string `json:"cap_add"`
 		Devices []string `json:"devices"`
@@ -89,9 +93,12 @@ func TestValidate_KeepsTheMountsAndEnvNamesWithinTheirBounds(t *testing.T) {
 	}
 	var sources []string
 	for _, mount := range wire.Mounts {
-		sources = append(sources, mount.Source+" -> "+mount.Destination)
+		sources = append(sources, strings.TrimSpace(mount.Source+" -> "+mount.Destination+" "+mount.Nature))
 	}
-	wantSources := []string{"/opt/wiki/data -> /var/www/html/data", "/var/lib/docker/volumes/wiki_db/_data -> /var/lib/mysql"}
+	wantSources := []string{
+		"/opt/wiki/data -> /var/www/html/data", "/var/lib/docker/volumes/wiki_db/_data -> /var/lib/mysql",
+		"/opt/wiki/config.yml -> /app/config.yml file",
+	}
 	if !slices.Equal(sources, wantSources) {
 		t.Errorf("mounts kept %v, want %v", sources, wantSources)
 	}

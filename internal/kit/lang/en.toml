@@ -1716,6 +1716,7 @@ adopt_docker_socket = "A container mounts the Docker socket: it commands the who
 adopt_host_network = "A container uses the network of the machine."
 adopt_mount_outside = "A container mounts a path outside what is copied: only folders under /opt, /srv, /home, /mnt, /data and named volumes are copied."
 adopt_mount_shared = "A container mounts a folder another service mounts too."
+adopt_mount_file = "A container mounts a single file: only folders and named volumes are copied into data/."
 adopt_dollar = "A path read on the machine carries a « $ »."
 adopt_built_here = "An image was built on the machine: no registry serves it, {product} builds no image."
 adopt_path_unsafe = "A path read on the machine is not a plain path (letters, digits, « . _ / - », 254 characters at most): it does not enter a command to copy."

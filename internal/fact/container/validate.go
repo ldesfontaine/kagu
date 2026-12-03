@@ -375,10 +375,13 @@ func isHostMount(mount Mount) bool {
 			return false
 		}
 	case MountVolume:
-		if mount.Name == "" || len(mount.Name) > MaxNameLength || untrusted.HasControl(mount.Name) {
+		if mount.Name == "" || len(mount.Name) > MaxNameLength || untrusted.HasControl(mount.Name) || mount.Nature != "" {
 			return false
 		}
 	default:
+		return false
+	}
+	if mount.Nature != "" && mount.Nature != MountDir && mount.Nature != MountFile {
 		return false
 	}
 	return isHostPath(mount.Source) && isHostPath(mount.Destination)

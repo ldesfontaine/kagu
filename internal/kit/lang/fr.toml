@@ -1716,6 +1716,7 @@ adopt_docker_socket = "Un conteneur monte la socket de Docker : il commande tout
 adopt_host_network = "Un conteneur utilise le réseau de la machine."
 adopt_mount_outside = "Un conteneur monte un chemin hors de ce qui se copie : seuls les dossiers sous /opt, /srv, /home, /mnt, /data et les volumes nommés se copient."
 adopt_mount_shared = "Un conteneur monte un dossier qu'un autre service monte aussi."
+adopt_mount_file = "Un conteneur monte un fichier seul : seuls les dossiers et les volumes nommés se copient dans data/."
 adopt_dollar = "Un chemin relevé sur la machine porte un « $ »."
 adopt_built_here = "Une image a été construite sur la machine : aucun registre ne la sert, {product} ne construit pas d'image."
 adopt_path_unsafe = "Un chemin relevé sur la machine n'est pas un chemin simple (lettres, chiffres, « . _ / - », 254 caractères au plus) : il n'entre pas dans une commande à copier."

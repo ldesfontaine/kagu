@@ -123,13 +123,17 @@ type Observed struct {
 }
 
 // Mount est un montage d'un conteneur : un volume nommé (MountVolume, Name
-// porte son nom) ou un dossier de l'hôte (MountBind). Source est le chemin
-// sur la machine, Destination celui dans le conteneur.
+// porte son nom) ou un chemin de l'hôte (MountBind). Source est le chemin
+// sur la machine, Destination celui dans le conteneur. Nature dit, pour un
+// MountBind, si la source est un dossier ou un fichier (relevée par l'agent,
+// sans lire le contenu) ; vide quand l'agent n'a pas pu la lire, ou chez un
+// agent plus vieux.
 type Mount struct {
 	Type        string `json:"type"`
 	Name        string `json:"name,omitempty"`
 	Source      string `json:"source"`
 	Destination string `json:"destination"`
+	Nature      string `json:"nature,omitempty"`
 }
 
 // Les montages que le relevé garde : ceux qui portent des données. Un tmpfs
@@ -137,6 +141,13 @@ type Mount struct {
 const (
 	MountBind   = "bind"
 	MountVolume = "volume"
+)
+
+// La nature de la source d'un MountBind. Tout ce qui n'est pas un dossier
+// (fichier, lien, socket) est un fichier : rien ne s'y copie comme un dossier.
+const (
+	MountDir  = "dir"
+	MountFile = "file"
 )
 
 // Event est un événement Docker traduit par l'agent : l'action, l'état et

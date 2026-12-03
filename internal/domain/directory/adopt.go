@@ -38,6 +38,7 @@ var (
 	ErrAdoptHostNetwork  = refusal.Conflict("directory.adopt_host_network", "a container uses the host network: it cannot be taken in hand")
 	ErrAdoptMountOutside = refusal.Conflict("directory.adopt_mount_outside", "a container mounts a host path outside what is copied")
 	ErrAdoptMountShared  = refusal.Conflict("directory.adopt_mount_shared", "a container mounts a path another service mounts too")
+	ErrAdoptMountFile    = refusal.Conflict("directory.adopt_mount_file", "a container mounts a single file: only a folder is copied")
 	ErrAdoptDollar       = refusal.Conflict("directory.adopt_dollar", "a path read from the machine carries a $")
 	ErrAdoptBuiltHere    = refusal.Conflict("directory.adopt_built_here", "an image was built on the machine: no registry serves it")
 	ErrAdoptPathUnsafe   = refusal.Conflict("directory.adopt_path_unsafe", "a path read from the machine is not a plain clean path: it does not enter a command")
@@ -380,7 +381,8 @@ func proposeMounts(definition *ServiceDefinition, own, others []container.Contai
 
 // isCopiable juge un montage dans l'ordre de ses causes : la socket de
 // Docker, un $, une source hors de ce qui se copie, un chemin qui n'entre pas
-// dans une commande, un montage partagé avec un autre conteneur.
+// dans une commande, un fichier monté seul, un montage partagé avec un autre
+// conteneur.
 func isCopiable(mount container.Mount, others []container.Container, refuse func(error, string)) bool {
 	subject := mount.Source + " -> " + mount.Destination
 	switch {
@@ -392,6 +394,8 @@ func isCopiable(mount container.Mount, others []container.Container, refuse func
 		refuse(ErrAdoptMountOutside, subject)
 	case !shape.CleanDataPath(mount.Source) || !agentwire.IsComposeDataPath(mount.Destination):
 		refuse(ErrAdoptPathUnsafe, subject)
+	case mount.Nature == container.MountFile:
+		refuse(ErrAdoptMountFile, subject)
 	case isMountedByOthers(mount.Source, others):
 		refuse(ErrAdoptMountShared, subject)
 	default:

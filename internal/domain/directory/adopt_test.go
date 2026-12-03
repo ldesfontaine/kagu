@@ -243,6 +243,12 @@ func TestR_MODE_5_WhatCannotBeAdoptedStaysObservedWithItsReason(t *testing.T) {
 	withMount := func(source, destination string) map[string]any {
 		return map[string]any{"mounts": append(wikiMounts(), map[string]string{"type": "bind", "source": source, "destination": destination})}
 	}
+	// Un fichier seul, tel que l'agent le relève (Lstat) : sous une racine
+	// admise, il ne se copie pas comme un dossier (ARB-77, P15).
+	withFile := func(source, destination string) map[string]any {
+		mount := map[string]string{"type": "bind", "source": source, "destination": destination, "nature": "file"}
+		return map[string]any{"mounts": append(wikiMounts(), mount)}
+	}
 	cases := []struct {
 		name  string
 		extra map[string]any
@@ -258,6 +264,7 @@ func TestR_MODE_5_WhatCannotBeAdoptedStaysObservedWithItsReason(t *testing.T) {
 		{"montage de /etc", withMount("/etc", "/etc/host"), "directory.adopt_mount_outside"},
 		{"montage sous /etc", withMount("/etc/ssl/private", "/certs"), "directory.adopt_mount_outside"},
 		{"$ dans une source", withMount("/opt/wiki/$HOME", "/home"), "directory.adopt_dollar"},
+		{"fichier monté seul", withFile("/opt/wiki/config.yml", "/app/config.yml"), "directory.adopt_mount_file"},
 		// Une commande à copier en root : un dossier qui n'est pas un chemin
 		// simple ne se propose pas (P8).
 		{"dossier Compose qui ferait une commande", map[string]any{"compose_dir": "/opt/wiki; touch /tmp/x"}, "directory.adopt_path_unsafe"},
@@ -397,6 +404,61 @@ func TestR_D1_9_AnAdoptedServiceIsFiledInTheSameTransaction(t *testing.T) {
 	if read, err := other.db.GetDeclaredService(ctx, again.ID); err != nil || read.Folder != "cloud/wiki-production" || read.Mode != directory.ModeManaged {
 		t.Errorf("adopted into cloud: %+v %v", read, err)
 	}
+
+	// La prise en main refusée après le rangement : rien ne reste, ni le
+	// service rangé, ni le projet neuf.
+	late := newAdoptBench(t)
+	holder := composeHolder(t, late)
+	refused := declareWiki(t, late, wikiContainer(t, nil))
+	_, err = adopt(t, late.directory, refused.ID, directory.Destination{ProjectName: "wiki"})
+	if got := adoptKeyOf(err); got != "directory.compose_project_taken" {
+		t.Fatalf("confirm onto a taken compose project: %v (key %q)", err, got)
+	}
+	assertStillObservedAndUnplaced(t, late, refused.ID)
+	projects, err := late.db.ListProjects(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].ID != holder.ProjectID {
+		t.Errorf("a refused confirm created a project: %+v", projects)
+	}
+}
+
+// composeHolder laisse sur la machine un service géré qui porte le projet
+// Compose wiki_wiki-production (et le dossier wiki/wiki-production, figé)
+// sans être dans le projet « wiki » : pris en main là, puis projet et service
+// renommés. Le projet « wiki » se crée de nouveau, le rangement passe, la
+// prise en main y bute.
+func composeHolder(t *testing.T, b *adoptBench) directory.Service {
+	t.Helper()
+	ctx := context.Background()
+	project := mustCreateProject(t, b.bench, "wiki")
+	definition := wikiDefinition()
+	definition.EnvironmentID = mainOf(t, project)
+	holder := mustCreate(t, b.bench, definition)
+	if _, err := b.directory.ManageService(ctx, holder.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	// Démarré : le projet Compose d'avant n'est plus le sien (ARB-77, P10),
+	// le conteneur du wiki observé ne s'y rattache pas.
+	if err := b.directory.SetServiceLife(ctx, holder.ID, directory.LifeRunning); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.directory.UpdateProject(ctx, project.ID, directory.ProjectDefinition{Name: "ancien", Title: "ancien"}); err != nil {
+		t.Fatal(err)
+	}
+	definition.Name, definition.ComposeProject = "wiki-ancien", "wiki_wiki-production"
+	if _, err := b.directory.UpdateService(ctx, holder.ID, definition); err != nil {
+		t.Fatal(err)
+	}
+	read, err := b.db.GetDeclaredService(ctx, holder.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.ComposeProject != "wiki_wiki-production" || read.Folder != "wiki/wiki-production" || read.Mode != directory.ModeManaged {
+		t.Fatalf("holder compose project %q folder %q mode %q", read.ComposeProject, read.Folder, read.Mode)
+	}
+	return read
 }
 
 // R-D1-1 : « Rendre la main » tant que life = declared, et seulement là : la

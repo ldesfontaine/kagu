@@ -1,6 +1,7 @@
 package dockerwatch
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -56,8 +57,8 @@ func toContainer(inspected dockerapi.Container) container.Observed {
 }
 
 // dataMounts rend les montages qui portent des données, volumes nommés et
-// dossiers de l'hôte, dans l'ordre de l'inspection : ce que la prise en main
-// copie (R-MODE-5). Un tmpfs n'en porte pas.
+// chemins de l'hôte (avec leur nature), dans l'ordre de l'inspection : ce que
+// la prise en main copie (R-MODE-5). Un tmpfs n'en porte pas.
 func dataMounts(inspected dockerapi.Container) []container.Mount {
 	var mounts []container.Mount
 	for _, mount := range inspected.Mounts {
@@ -67,10 +68,28 @@ func dataMounts(inspected dockerapi.Container) []container.Mount {
 		observed := container.Mount{Type: mount.Type, Source: mount.Source, Destination: mount.Destination}
 		if mount.Type == container.MountVolume {
 			observed.Name = mount.Name
+		} else {
+			observed.Nature = sourceNature(mount.Source)
 		}
 		mounts = append(mounts, observed)
 	}
 	return mounts
+}
+
+// sourceNature dit si la source d'un chemin monté est un dossier ou un
+// fichier, par Lstat seul : rien n'est ouvert, aucun lien n'est suivi (un
+// lien n'est pas un dossier). Vide si la source ne se lit pas : la machine
+// la cache, ou elle a disparu.
+func sourceNature(source string) string {
+	info, err := os.Lstat(source)
+	switch {
+	case err != nil:
+		return ""
+	case info.IsDir():
+		return container.MountDir
+	default:
+		return container.MountFile
+	}
 }
 
 // hostDevices rend le chemin sur l'hôte de chaque périphérique donné au
