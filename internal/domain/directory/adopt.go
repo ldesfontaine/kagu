@@ -280,7 +280,7 @@ func ProposeAdoption(service Service, containers []container.Container, onMachin
 	switch {
 	case service.Origin != OriginCompose:
 		refuse(ErrAdoptNotCompose, service.Name)
-	case service.Mode != ModeObserved && !isAdopted(service):
+	case service.Mode != ModeObserved && !IsAdopted(service):
 		refuse(ErrAdoptNotObserved, service.Name)
 	case len(own) == 0:
 		refuse(ErrAdoptNoContainer, service.Name)
@@ -301,8 +301,10 @@ func ProposeAdoption(service Service, containers []container.Container, onMachin
 	return adoption
 }
 
-// isAdopted : pris en main depuis un service observé, pas encore démarré.
-func isAdopted(service Service) bool {
+// IsAdopted : pris en main depuis un service observé, pas encore démarré ;
+// la fiche y garde le chemin vers « Prendre en main » (Rendre la main, les
+// trois temps).
+func IsAdopted(service Service) bool {
 	return service.Mode == ModeManaged && service.Life == LifeDeclared && service.FormerComposeProject != ""
 }
 
@@ -453,7 +455,9 @@ const maxMountNameLength = 63
 // adoptCommands écrit les commandes des trois temps, une fois le service
 // rangé et pris en main : son dossier est connu. Un chemin qui n'a pas passé
 // shape.CleanDataPath n'y entre jamais : la proposition est alors refusée et
-// les commandes restent vides.
+// les commandes restent vides. L'arrêt vise le projet Compose relevé, pas le
+// dossier : un projet lancé avec -p ou -f s'y arrête aussi ; un projet qui
+// manque ou n'a pas la forme d'un nom de projet laisse l'arrêt vide.
 func adoptCommands(adoption Adoption, root string) AdoptCommands {
 	service := adoption.Service
 	if !service.HasFolder() || len(adoption.Refusals) > 0 || !shape.CleanDataPath(root) || !shape.CleanDataPath(adoption.ComposeDir) {
@@ -461,8 +465,10 @@ func adoptCommands(adoption Adoption, root string) AdoptCommands {
 	}
 	target := path.Join(root, service.Folder)
 	commands := AdoptCommands{
-		Stop: "cd " + adoption.ComposeDir + " && docker compose down",
-		Env:  "sudo install -m 600 -o " + brand.AgentAccount + " " + path.Join(adoption.ComposeDir, ".env") + " " + path.Join(target, ".env"),
+		Env: "sudo install -m 600 -o " + brand.AgentAccount + " " + path.Join(adoption.ComposeDir, ".env") + " " + path.Join(target, ".env"),
+	}
+	if agentwire.IsComposeProject(service.FormerComposeProject) {
+		commands.Stop = "docker compose -p " + service.FormerComposeProject + " down"
 	}
 	for _, mount := range adoption.Mounts {
 		if !shape.CleanDataPath(mount.Source) || !agentwire.IsDataDirName(mount.Dir) {

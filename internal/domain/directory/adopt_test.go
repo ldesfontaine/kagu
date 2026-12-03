@@ -213,7 +213,7 @@ func TestR_MODE_5_AdoptionReadsMountsAndEnvNamesNeverValues(t *testing.T) {
 	// Les trois temps, tirés du dossier et des montages relevés.
 	after := adoptionOf(t, b.directory, service.ID, adoptRoot)
 	commands := after.Commands
-	if commands.Stop != "cd /opt/wiki && docker compose down" {
+	if commands.Stop != "docker compose -p wiki down" {
 		t.Errorf("stop command %q", commands.Stop)
 	}
 	target := adoptRoot + "/wiki/wiki-production"

@@ -126,6 +126,9 @@ export interface DeclaredService {
   // La marque de qui a écrit le Compose (directory.MarkOf, G-18) : lancé à
   // la main, Compose à toi, ou rien pour un service que Kagu déploie.
   mark: ServiceMark;
+  // Pris en main, pas encore démarré (directory.IsAdopted) : la fiche garde
+  // le chemin vers « Prendre en main ».
+  adopting: boolean;
   created_at: string;
   updated_at: string;
 }

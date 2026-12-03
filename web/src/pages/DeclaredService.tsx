@@ -557,6 +557,11 @@ function Actions({ service, projects }: { service: DeclaredServiceDetail; projec
           {t("service.adopt")}
         </Button>
       )}
+      {service.adopting && (
+        <Button variant="primary" icon="box" to={adoptPath(service.id)}>
+          {t("service.adopt")}
+        </Button>
+      )}
       <Button icon="archive" onClick={() => setMoving(true)}>
         {t("directory.move")}
       </Button>

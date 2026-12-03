@@ -37,3 +37,30 @@ func TestAdoptionJSON_ListsArePresentAndSubjectsAreCleaned(t *testing.T) {
 		t.Errorf("adopted %v, env names read %v", read["adopted"], read["env_names_read"])
 	}
 }
+
+// La fiche garde « Prendre en main » tant que le service est pris en main et
+// pas encore démarré : le serveur le rend (directory.IsAdopted), l'écran ne
+// le déduit pas de la marque, vide une fois le service géré.
+func TestR_MODE_5_TheSheetKnowsAnAdoptedServiceNotYetStarted(t *testing.T) {
+	adopted := directory.Service{ID: "svc_1", Origin: directory.OriginCompose, Mode: directory.ModeManaged, Life: directory.LifeDeclared, FormerComposeProject: "wiki"}
+	started := adopted
+	started.Life, started.FormerComposeProject = directory.LifeRunning, ""
+	observed := directory.Service{ID: "svc_2", Origin: directory.OriginCompose, Mode: directory.ModeObserved, Life: directory.LifeDeclared}
+	for _, test := range []struct {
+		name    string
+		service directory.Service
+		want    bool
+	}{{"adopted", adopted, true}, {"started", started, false}, {"observed", observed, false}} {
+		encoded, err := json.Marshal(declaredServiceToJSON(test.service))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read map[string]any
+		if err := json.Unmarshal(encoded, &read); err != nil {
+			t.Fatal(err)
+		}
+		if read["adopting"] != test.want {
+			t.Errorf("%s: adopting %v, want %v", test.name, read["adopting"], test.want)
+		}
+	}
+}

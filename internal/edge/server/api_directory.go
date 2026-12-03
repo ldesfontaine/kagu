@@ -43,7 +43,10 @@ type declaredServiceJSON struct {
 	State string `json:"state"`
 	// mark : la marque de la carte (R-MODE-7, G-18) : « unmanaged » (lancé à
 	// la main : « Prendre en main »), « free », ou vide (directory.MarkOf).
-	Mark      string    `json:"mark"`
+	Mark string `json:"mark"`
+	// adopting : pris en main, pas encore démarré (directory.IsAdopted) ; la
+	// fiche garde alors le chemin vers « Prendre en main ».
+	Adopting  bool      `json:"adopting"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -260,6 +263,7 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 		Units:           units,
 		EnvironmentID:   found.EnvironmentID,
 		ProjectID:       found.ProjectID,
+		Adopting:        directory.IsAdopted(found),
 		CreatedAt:       found.CreatedAt.UTC(),
 		UpdatedAt:       found.UpdatedAt.UTC(),
 	}

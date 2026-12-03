@@ -784,6 +784,7 @@ const declaredServiceFields = {
   project_id: value,
   state: value,
   mark: value,
+  adopting: value,
   created_at: value,
   updated_at: value,
 } as const;
