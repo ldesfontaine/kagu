@@ -128,6 +128,8 @@ func (w *world) SetUnitVersion(_ context.Context, unitID, version string) error 
 
 func (w *world) SetServiceLife(context.Context, string, directory.Life) error { return nil }
 
+func (w *world) PurgeService(context.Context, string) error { return nil }
+
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil

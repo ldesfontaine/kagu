@@ -91,13 +91,22 @@ var composeVersionPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
 var errDockerMissing = errors.New("docker is not installed")
 
 // composeRunner est ce que l'agent demande à Docker Compose : sa version, et
-// de lancer le projet d'un dossier. Les tests le remplacent : aucun test ne
-// lance Docker.
+// de lancer, arrêter, relancer ou retirer le projet d'un dossier ; et à
+// Docker, d'effacer ce qu'un conteneur root a laissé dans un dossier. Les
+// tests le remplacent : aucun test ne lance Docker. Chaque geste rend les
+// dernières lignes de sa sortie, même quand il échoue.
 type composeRunner interface {
 	Version(ctx context.Context) (string, error)
-	// Up lance le projet du dossier, sous son nom, et rend les dernières
-	// lignes de sa sortie, même quand il échoue.
+	// Up lance le projet du dossier, sous son nom.
 	Up(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error)
+	Stop(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error)
+	Start(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error)
+	// Down retire les conteneurs et les réseaux du projet, jamais ses volumes
+	// ni ses images (R-VIE-6).
+	Down(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error)
+	// EraseAsRoot vide dir par un conteneur jetable (purgeImage) qui ne monte
+	// que lui.
+	EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error)
 }
 
 // dockerTools est ce que le déploiement de l'agent touche hors du dossier du
@@ -271,7 +280,7 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 		// déploiement suivant ne se heurte pas à lui.
 		defer func() {
 			if err != nil && !isComposeFailure(err) {
-				removeServiceDir(base, job.params.Folder)
+				_ = removeServiceDir(base, job.params.Folder)
 			}
 		}()
 	}
@@ -433,18 +442,18 @@ func openStage(parent *os.Root, stage string, stages stageAction) (*os.Root, err
 
 // removeServiceDir retire le dossier d'un service par son parent ouvert
 // étage par étage, jamais celui du projet, qui peut porter d'autres services.
-func removeServiceDir(base *os.Root, folder string) {
+// Un parent absent : rien à retirer.
+func removeServiceDir(base *os.Root, folder string) error {
 	project := path.Dir(folder)
 	if project == "." {
-		_ = base.RemoveAll(folder)
-		return
+		return base.RemoveAll(folder)
 	}
 	parent, err := serviceDir(base, project, openStages)
 	if parent == nil || err != nil {
-		return
+		return err
 	}
 	defer parent.Close()
-	_ = parent.RemoveAll(path.Base(folder))
+	return parent.RemoveAll(path.Base(folder))
 }
 
 // judgeDirEntry juge un dossier attendu dans dir, sans suivre de lien :
@@ -827,16 +836,55 @@ func (c execCompose) Version(ctx context.Context) (string, error) {
 }
 
 func (c execCompose) Up(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error) {
-	ctx, cancel := context.WithTimeout(ctx, composeUpTimeout)
-	defer cancel()
+	return c.project(ctx, dir, project, "up", "-d", "--remove-orphans", "--pull", "missing")
+}
+
+func (c execCompose) Stop(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error) {
+	return c.project(ctx, dir, project, "stop")
+}
+
+func (c execCompose) Start(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error) {
+	return c.project(ctx, dir, project, "start")
+}
+
+// Down sans -v ni --rmi : les volumes nommés et les images restent, comme
+// data/, conf/ et l'.env du dossier (R-VIE-6).
+func (c execCompose) Down(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error) {
+	return c.project(ctx, dir, project, "down", "--remove-orphans")
+}
+
+// project lance un geste de Compose sur le projet d'un dossier.
+func (c execCompose) project(ctx context.Context, dir, project string, gesture ...string) ([]agentwire.OutputLine, error) {
 	// bounded: le programme est une constante de l'agent ; dir est
 	// <racine du fichier de l'agent>/<dossier>, le dossier rejugé par
 	// IsServiceFolder et le projet par IsComposeProject (ni l'un ni l'autre ne
-	// commence par « - »). -p fixe le nom du projet : un COMPOSE_PROJECT_NAME
-	// de l'.env ne fait pas viser (ni --remove-orphans nettoyer) un autre
-	// projet. L'.env et le compose sont des fichiers, jamais des arguments.
-	command := exec.CommandContext(ctx, c.path, "compose", "--project-directory", dir, // #nosec G204 -- bounded: chemin constant, dir = racine de l'agent + dossier jugé.
-		"-f", path.Join(dir, composeFileName), "-p", project, "up", "-d", "--remove-orphans", "--pull", "missing")
+	// commence par « - ») ; le geste est une constante de l'agent. -p fixe le
+	// nom du projet : un COMPOSE_PROJECT_NAME de l'.env ne fait pas viser (ni
+	// --remove-orphans nettoyer) un autre projet. L'.env et le compose sont
+	// des fichiers, jamais des arguments.
+	arguments := append([]string{"compose", "--project-directory", dir, "-f", path.Join(dir, composeFileName), "-p", project}, gesture...)
+	return c.run(ctx, "docker compose "+gesture[0], arguments)
+}
+
+// EraseAsRoot lance le conteneur jetable de la purge (D1 §11) : l'image fixée
+// par empreinte, sans réseau, avec dir pour seul montage. find -xdev ne
+// traverse pas un système de fichiers monté dans le dossier : la purge
+// échoue alors, rien hors du dossier ne bouge (ARB-50). --mount refuse une
+// source absente, là où -v la créerait. dir est la racine de l'agent
+// (ValidCapabilityPath) et un dossier jugé : ni virgule ni guillemet ne
+// changent la spécification du montage.
+func (c execCompose) EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error) {
+	arguments := []string{"run", "--rm", "--network", "none", "--mount", "type=bind,source=" + dir + ",target=" + purgeMount,
+		purgeImage, "find", purgeMount, "-xdev", "-mindepth", "1", "-delete"}
+	return c.run(ctx, "docker run "+purgeImage, arguments)
+}
+
+// run lance le programme de Docker, borné par composeUpTimeout, et garde la
+// fin de sa sortie.
+func (c execCompose) run(ctx context.Context, what string, arguments []string) ([]agentwire.OutputLine, error) {
+	ctx, cancel := context.WithTimeout(ctx, composeUpTimeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, c.path, arguments...) // #nosec G204 -- bounded: chemin constant, arguments jugés par les appelants.
 	command.Env = c.env()
 	command.WaitDelay = 5 * time.Second
 	tail := newLineTail(composeTailLines)
@@ -845,7 +893,7 @@ func (c execCompose) Up(ctx context.Context, dir, project string) ([]agentwire.O
 	err := command.Run()
 	tail.flush()
 	if err != nil && ctx.Err() != nil {
-		err = fmt.Errorf("docker compose up: %w", ctx.Err())
+		err = fmt.Errorf("%s: %w", what, ctx.Err())
 	}
 	return tail.lines(), err
 }

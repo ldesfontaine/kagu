@@ -421,7 +421,7 @@ func TestR_A1_4_TheEnvelopeAndTheSecretAreReadStrictly(t *testing.T) {
 // épinglée : une observation non plus n'est pas un ordre.
 func TestR_A1_6_AKindOutsideTheRegistryIsUnknownEvenSigned(t *testing.T) {
 	b := newOrderBenchWithRights(t, []string{"observe", "restic.target=/srv/restic"})
-	kinds := []agentwire.Kind{"docker.purge", "shell.exec", "Agent.Ping", agentwire.KindLogs, agentwire.KindProbes, agentwire.KindResticRelay}
+	kinds := []agentwire.Kind{"docker.erase", "shell.exec", "Agent.Ping", agentwire.KindLogs, agentwire.KindProbes, agentwire.KindResticRelay}
 	for index, kind := range kinds {
 		body := order(int64(index + 1))
 		body.Kind = kind

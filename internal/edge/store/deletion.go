@@ -103,6 +103,30 @@ func declaredServiceDeletionPlan(ctx context.Context, db planQuerier, id string)
 		})
 }
 
+// DeclaredServicePurgePlan : purger un service retiré (R-D1-8) n'est retenu
+// par rien. Les membres de page de statut partent avec lui, les sondes
+// restent, détachées ; le reste comme DeclaredServiceDeletionPlan.
+func (db *DB) DeclaredServicePurgePlan(ctx context.Context, id string) (deletion.Plan, error) {
+	return declaredServicePurgePlan(ctx, db.sql, id)
+}
+
+func declaredServicePurgePlan(ctx context.Context, db planQuerier, id string) (deletion.Plan, error) {
+	return readPlan(ctx, db, id, nil,
+		[]planQuery{
+			{deletion.KindMembers, `SELECT COUNT(*) FROM status_component_members WHERE service_id = ?`},
+			{deletion.KindUnits, `SELECT COUNT(*) FROM service_units WHERE service_id = ?`},
+			{deletion.KindSilences, `SELECT COUNT(*) FROM mutes WHERE service_id = ?`},
+		},
+		[]planQuery{
+			{deletion.KindProbes, `SELECT COUNT(*) FROM probes WHERE service_id = ?`},
+			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM declared_services WHERE id = ? AND environment_id IS NOT NULL`},
+			{deletion.KindContainers, `SELECT COUNT(*) FROM containers
+				WHERE unit_id IN (SELECT id FROM service_units WHERE service_id = ?)`},
+			{deletion.KindAlerts, `SELECT COUNT(*) FROM alerts WHERE service_id = ?`},
+			{deletion.KindIncidentLinks, `SELECT COUNT(*) FROM incident_targets WHERE service_id = ?`},
+		})
+}
+
 // ProjectDeletionPlan : un projet est retenu par ses services déployés
 // (R-C1-7) et par ceux qui, non rangés, porteraient le nom d'un autre service
 // de leur machine (R-C1-3). Il emporte sa page publique, ses composants et

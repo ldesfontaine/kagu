@@ -84,6 +84,16 @@ type DockerRollbackParams struct {
 	Project string `json:"project"`
 }
 
+// ServiceParams sont les paramètres de docker.stop, docker.start,
+// docker.remove et docker.purge : le service, son projet Compose et son
+// dossier (R-D1-7), rien d'autre. Ni fichier, ni option de Compose : l'agent
+// choisit seul ses arguments.
+type ServiceParams struct {
+	ServiceID string `json:"service_id"`
+	Project   string `json:"project"`
+	Folder    string `json:"folder"`
+}
+
 // DockerSecret est le secret de docker.deploy et de docker.update, signé avec
 // l'ordre et jamais gardé : le contenu du .env.
 type DockerSecret struct {

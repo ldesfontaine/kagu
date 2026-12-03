@@ -3,6 +3,7 @@ import type { Account, Agent, Capability, Machine, ReportedCapability, RightsSet
 import type { Translate } from "../i18n/context";
 import type { SelectOption } from "./select";
 import { seenAgo } from "./time";
+import { typedNameMatches } from "./confirmGesture";
 
 // Le sous-titre des pages qui comptent les machines : rien, une, plusieurs.
 export function machinesSubtitle(t: Translate, total: number, online: number): string {
@@ -137,7 +138,7 @@ export function liveMachines<M extends Pick<Machine, "presence">>(machines: M[])
 // l'historique se défait (ré-enrôler), il part tout de suite ; effacer ne se
 // défait pas, il attend le nom de la machine tapé tel quel.
 export function canConfirmDeletion(machineName: string, typedName: string, keepHistory: boolean): boolean {
-  return keepHistory || typedName === machineName;
+  return keepHistory || typedNameMatches(machineName, typedName);
 }
 
 // L'option d'un menu pour une machine : son nom, puis son type en discret, pour
