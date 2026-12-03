@@ -101,6 +101,7 @@ const destination = (overrides: Partial<ExternalDestination> = {}): ExternalDest
     retention,
     created_at: daysAgo(20),
     test: { state: "succeeded", reason: "", at: daysAgo(1) },
+    database_included: true,
     sources: [repository("vps")],
     services: [planned("nextcloud")],
     ...overrides,

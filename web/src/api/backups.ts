@@ -202,7 +202,7 @@ export interface BackupProtection {
   // La tâche vzdump, le sujet du plan, ou la sauvegarde restic.
   id: string;
   name: string;
-  // restic : vm ou service ; vide sinon.
+  // restic : vm, service ou database ; vide sinon.
   scope: string;
   target_machine_id: string;
   target_machine_name: string;
@@ -383,6 +383,8 @@ export interface ExternalDestination {
   retention: BackupRetention;
   created_at: string;
   test: ExternalTest;
+  // La base de Kagu part chez cette destination (cochée d'avance).
+  database_included: boolean;
   sources: ExternalSource[];
   services: PlanService[];
 }

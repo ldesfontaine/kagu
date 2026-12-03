@@ -7,6 +7,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 const watchPeriod = 15 * time.Minute
@@ -86,11 +87,19 @@ func (s *Service) RunIfDue(ctx context.Context) {
 // ont réussi.
 func (s *Service) runLane(ctx context.Context, lane []Backup) []Backup {
 	succeeded := []Backup{}
+	archive := &nightArchive{archiver: s.archiver}
 	for _, current := range lane {
 		if ctx.Err() != nil {
 			return succeeded
 		}
 		if !s.claimRepo(current.repo()) {
+			continue
+		}
+		if current.Scope == agentwire.ResticScopeDatabase {
+			if s.runDatabaseRow(ctx, current, archive) {
+				succeeded = append(succeeded, current)
+			}
+			s.releaseRepo(current.repo())
 			continue
 		}
 		run, err := s.start(ctx, current)
@@ -117,12 +126,18 @@ func (s *Service) noteRefusal(ctx context.Context, current Backup, cause error) 
 	} else {
 		s.logger.Warn("nightly restic backup refused", "backup_id", current.ID, "error", cause)
 	}
+	s.recordAttempt(ctx, current, key)
+}
+
+// recordAttempt écrit la tentative d'une sauvegarde qu'aucun ordre n'a lancée :
+// refusée, sous cette raison fermée.
+func (s *Service) recordAttempt(ctx context.Context, current Backup, reason string) {
 	now := s.now()
 	if err := s.store.NoteResticRunSent(ctx, current.ID, "", now); err != nil {
 		s.logger.Error("note restic attempt", "backup_id", current.ID, "error", err)
 		return
 	}
-	outcome := Outcome{State: StateRefused, Reason: key, FinishedAt: now}
+	outcome := Outcome{State: StateRefused, Reason: reason, FinishedAt: now}
 	if err := s.store.RecordResticOutcome(ctx, current.ID, outcome); err != nil {
 		s.logger.Error("record restic refusal", "backup_id", current.ID, "error", err)
 	}
