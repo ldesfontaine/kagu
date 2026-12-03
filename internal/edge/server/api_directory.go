@@ -40,7 +40,10 @@ type declaredServiceJSON struct {
 	ProjectID     string `json:"project_id"`
 	// state : l'état que sa puce montre (directory.ServiceState) ; vide quand
 	// rien ne le dit (machine muette, aucun conteneur qui compte).
-	State     string    `json:"state"`
+	State string `json:"state"`
+	// mark : la marque de la carte (R-MODE-7, G-18) : « unmanaged » (lancé à
+	// la main : « Prendre en main »), « free », ou vide (directory.MarkOf).
+	Mark      string    `json:"mark"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -280,9 +283,11 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 	}
 	written := httpx.ConvertAll(services, declaredServiceToJSON)
 	for index := range written {
-		if state := shown[written[index].ID]; state.Known {
+		state := shown[written[index].ID]
+		if state.Known {
 			written[index].State = string(state.State)
 		}
+		written[index].Mark = string(state.Mark)
 		for position := range written[index].Units {
 			if observation, ok := observed[written[index].Units[position].ID]; ok {
 				written[index].Units[position].Observed = observedUnitOf(observation)

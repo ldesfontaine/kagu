@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -24,7 +25,21 @@ func (s Service) PlannedFolder() (string, bool) {
 // le premier « Déployer », puis « Prendre en main › Confirmer » (T06-14).
 type ManageTrigger string
 
-const ManagedByDeploy ManageTrigger = "deploy"
+const (
+	ManagedByDeploy   ManageTrigger = "deploy"
+	ManagedByAdoption ManageTrigger = "adopt"
+)
+
+// Manage est ce que le store écrit d'une prise en main : le dossier figé, le
+// projet Compose qui s'en déduit, et le dossier Compose d'avant quand il est
+// connu (la prise en main d'un service lancé à la main, ARB-77 P10).
+type Manage struct {
+	ServiceID        string
+	Folder           string
+	ComposeProject   string
+	FormerComposeDir string
+	At               time.Time
+}
 
 // ManageService prend le service en main, la seule définition (R-D1-1) : son
 // dossier se fige et son projet Compose devient celui qui s'en déduit

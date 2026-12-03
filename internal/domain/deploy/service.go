@@ -14,6 +14,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
@@ -36,6 +37,9 @@ type Services interface {
 	// LatestSample : le dernier relevé de la machine, dont sa mémoire ;
 	// resource.ErrNoSample si elle n'a encore rien relevé.
 	LatestSample(ctx context.Context, machineID string) (resource.Sample, error)
+	// ListContainers : les fiches des conteneurs d'une machine, archivées
+	// comprises, chacune avec le service déclaré qui la porte.
+	ListContainers(ctx context.Context, machineID string) ([]container.Container, error)
 }
 
 // Declarations est ce que le composant demande à l'annuaire, et qui passe par
@@ -46,6 +50,10 @@ type Declarations interface {
 	OfferedVersion(ctx context.Context, unitID string) (string, bool, error)
 	SetUnitVersion(ctx context.Context, unitID, version string) error
 	ManageService(ctx context.Context, serviceID string, trigger directory.ManageTrigger) (directory.Service, error)
+	// Adoption lit la proposition de prise en main d'un service, AdoptService
+	// la confirme : rangé et pris en main d'un geste (T06-14).
+	Adoption(ctx context.Context, serviceID, root string) (directory.Adoption, error)
+	AdoptService(ctx context.Context, serviceID string, to directory.Destination, root string) (directory.Service, error)
 	// SetServiceLife pose la vie d'un service géré ou libre (R-D1-1).
 	SetServiceLife(ctx context.Context, serviceID string, life directory.Life) error
 	// PurgeService efface la déclaration d'un service retiré, son dossier
@@ -69,6 +77,9 @@ type Runs interface {
 // Sender envoie un ordre signé à l'agent d'une machine : le composant action.
 type Sender interface {
 	SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error)
+	// SendAndAwait envoie un ordre de lecture et attend son résultat, que rien
+	// ne garde (docker.env_names).
+	SendAndAwait(ctx context.Context, order action.ServiceOrder, wait time.Duration) (action.Result, error)
 }
 
 // Service déploie. L'audit est celui de l'ordre (action.order) : il porte le
@@ -147,10 +158,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
 	}
-	root := target.Agent.RootDir
-	if root == "" {
-		root = brand.WorkspaceRoot
-	}
+	root := rootOf(target)
 	// Le droit du prochain geste.
 	needed := agentpolicy.CapabilityDockerDeploy
 	if deployed {
@@ -161,7 +169,8 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
-		Gestures: gesturesFrom(service),
+		KnowsPrepare: agentwire.KnowsPrepare(target.Agent.OrderKinds),
+		Gestures:     gesturesFrom(service),
 	}
 	if placed {
 		plan.Path = path.Join(root, folder)
@@ -187,6 +196,15 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	return plan, nil
 }
 
+// rootOf rend la racine des services de l'agent d'une machine ; celle par
+// défaut tant qu'il ne l'a pas dite.
+func rootOf(target machine.Status) string {
+	if target.Agent.RootDir == "" {
+		return brand.WorkspaceRoot
+	}
+	return target.Agent.RootDir
+}
+
 // checkMachineMemory juge la limite de mémoire de chaque unité contre la
 // mémoire de la machine, au dernier relevé (directory.CheckMemoryLimit). Une
 // machine qui n'a rien relevé ne garde que la borne d'1 Tio, que le rendu
@@ -208,22 +226,15 @@ func (s *Service) checkMachineMemory(ctx context.Context, service directory.Serv
 	return nil
 }
 
-// servicesSharingProject rend les noms des autres services déclarés de la
-// machine qui ont le même projet Compose : le fichier écrit ne décrit que les
-// unités de ce service, il retirerait celles des autres. Le plan le dit ;
-// c'est l'écriture (send, Upgrade) qui refuse.
+// servicesSharingProject lit les services de la machine et rend ceux qui
+// partagent le projet Compose de service (directory.ServicesSharingProject).
+// Le plan le dit ; c'est l'écriture (send, Upgrade) qui refuse.
 func (s *Service) servicesSharingProject(ctx context.Context, service directory.Service) ([]string, error) {
 	onMachine, err := s.services.ListDeclaredServices(ctx, directory.Filter{MachineID: service.MachineID})
 	if err != nil {
 		return nil, fmt.Errorf("list machine services: %w", err)
 	}
-	var names []string
-	for _, other := range onMachine {
-		if other.ID != service.ID && other.Origin == directory.OriginCompose && other.ComposeProject == service.ComposeProject {
-			names = append(names, other.Name)
-		}
-	}
-	return names, nil
+	return directory.ServicesSharingProject(service, onMachine), nil
 }
 
 // Deploy est le premier geste : le dossier du service n'existe pas encore sur
@@ -259,7 +270,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 		return action.Run{}, err
 	}
 	if len(plan.SharedWith) > 0 {
-		return action.Run{}, ErrProjectShared
+		return action.Run{}, directory.ErrProjectShared
 	}
 	if !plan.Deployed {
 		return action.Run{}, ErrNotDeployed
@@ -354,7 +365,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 		return action.Run{}, ErrUnplaced
 	}
 	if len(plan.SharedWith) > 0 {
-		return action.Run{}, ErrProjectShared
+		return action.Run{}, directory.ErrProjectShared
 	}
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
@@ -367,6 +378,11 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	}
 	if !redeploy && plan.Deployed {
 		return action.Run{}, ErrAlreadyDeployed
+	}
+	if !redeploy {
+		if err := s.checkFormerStopped(ctx, plan.Service); err != nil {
+			return action.Run{}, err
+		}
 	}
 	secret, err := secretOf(env)
 	if err != nil {
@@ -454,6 +470,10 @@ func LifeAfter(run action.Run) (directory.Life, bool) {
 	switch {
 	case !slices.Contains(DeploymentKinds(), run.Kind):
 		return "", false
+	case isPrepare(run):
+		// Un dossier préparé n'a rien lancé (prise en main) : le service reste
+		// déclaré, et rien d'autre ne se dit du dossier.
+		return directory.LifeDeclared, run.State == action.StateSucceeded
 	case run.State == action.StateSucceeded:
 		return directory.LifeRunning, true
 	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout):

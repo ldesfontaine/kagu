@@ -29,6 +29,9 @@ func toContainer(inspected dockerapi.Container) container.Observed {
 		Ports:        publishedPorts(inspected.Network.Ports),
 		NetworkMode:  inspected.Host.NetworkMode,
 		Privileged:   inspected.Host.Privileged,
+		Mounts:       dataMounts(inspected),
+		CapAdd:       inspected.Host.CapAdd,
+		Devices:      hostDevices(inspected),
 		Networks:     attachments(inspected),
 		DependsOn:    dependencies(inspected),
 		Labels:       ownLabels(inspected.Config.Labels),
@@ -50,6 +53,34 @@ func toContainer(inspected dockerapi.Container) container.Observed {
 		observed.FinishedAt = &finished
 	}
 	return observed
+}
+
+// dataMounts rend les montages qui portent des données, volumes nommés et
+// dossiers de l'hôte, dans l'ordre de l'inspection : ce que la prise en main
+// copie (R-MODE-5). Un tmpfs n'en porte pas.
+func dataMounts(inspected dockerapi.Container) []container.Mount {
+	var mounts []container.Mount
+	for _, mount := range inspected.Mounts {
+		if mount.Type != container.MountBind && mount.Type != container.MountVolume {
+			continue
+		}
+		observed := container.Mount{Type: mount.Type, Source: mount.Source, Destination: mount.Destination}
+		if mount.Type == container.MountVolume {
+			observed.Name = mount.Name
+		}
+		mounts = append(mounts, observed)
+	}
+	return mounts
+}
+
+// hostDevices rend le chemin sur l'hôte de chaque périphérique donné au
+// conteneur.
+func hostDevices(inspected dockerapi.Container) []string {
+	var devices []string
+	for _, device := range inspected.Host.Devices {
+		devices = append(devices, device.PathOnHost)
+	}
+	return devices
 }
 
 // labelSuffix est ce qu'un suffixe de label peut être : le même alphabet que

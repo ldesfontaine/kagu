@@ -67,6 +67,32 @@ func init() {
 	})
 }
 
+// La prise en main d'un service lancé à la main (D1 §3, T06-14). Ouvrir la
+// page fait lire à l'agent les noms du .env (docker.env_names, sous le droit
+// de docker.deploy, ARB-77 P1) : un geste, pas une lecture de l'écran, qui
+// n'écrit rien et se défait par lui-même. « Confirmer » range le service
+// (comme service.move, jugé au départ et à l'arrivée), le prend en main et
+// prépare son dossier sans rien lancer ; « Rendre la main » le défait tant
+// qu'il n'a pas démarré, et n'écrit que dans la base.
+func init() {
+	Default.MustRegister(Verb{
+		ID: ProposeAdoption, Route: "POST /api/directory/services/{id}/actions/propose-adoption", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_adopt_propose", Summary: "api_token.verb_service_adopt_propose_text", Reverse: ProposeAdoption,
+		Level: 1, Token: true, Order: agentwire.KindDockerEnvNames, Right: agentpolicy.CapabilityDockerDeploy, Audit: audit.ActionOrder,
+	})
+	Default.MustRegister(Verb{
+		ID: AdoptService, Route: "POST /api/directory/services/{id}/actions/adopt", Params: []string{"id"},
+		Body: []string{"environment_id", "project_name"}, Target: TargetService, Into: TargetEnvironment,
+		Label: "api_token.verb_service_adopt", Summary: "api_token.verb_service_adopt_text", Reverse: UnadoptService,
+		Level: 1, Token: true, Order: agentwire.KindDockerDeploy, Right: agentpolicy.CapabilityDockerDeploy, Audit: audit.ServiceManage,
+	})
+	Default.MustRegister(Verb{
+		ID: UnadoptService, Route: "POST /api/directory/services/{id}/actions/unadopt", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_unadopt", Summary: "api_token.verb_service_unadopt_text", Reverse: AdoptService,
+		Level: 1, Token: true, Audit: audit.ServiceUnadopt,
+	})
+}
+
 // Les gestes sur un service déployé (R-VIE-6). Arrêter et relancer se
 // défont l'un l'autre ; retirer garde les données mais pas les conteneurs :
 // un jeton dépose une demande. Purger efface le dossier du service puis sa

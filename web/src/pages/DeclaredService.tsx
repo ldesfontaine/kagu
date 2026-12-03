@@ -12,6 +12,7 @@ import {
   useGaps,
   useProjects,
   useServiceReleases,
+  type DeclaredService,
   type DeclaredServiceDetail,
   type BoundObject,
   type ObservedUnit,
@@ -22,9 +23,7 @@ import {
 } from "../api/directory";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
-import { Field, Input } from "../components/Field";
 import { ModalForm } from "../components/ModalForm";
-import { Select } from "../components/Select";
 import { Card, CardBody, CardHeader, Empty, KeyValue, Note, type StatFact } from "../components/Card";
 import { Choice } from "../components/Choice";
 import { FactStrip } from "../components/FactStrip";
@@ -39,14 +38,14 @@ import { LogsCard } from "./containers/LogsCard";
 import { ObjectHead } from "../components/ObjectHead";
 import { ReleaseTimeline } from "../components/ReleaseTimeline";
 import { ServiceLinks } from "../components/ServiceLinks";
+import { ServiceMark } from "../components/ServiceMark";
 import { Pill } from "../components/Pill";
 import { List, Table } from "../components/Table";
 import { TabNav } from "../components/TabNav";
 import { useAction } from "../hooks/useAction";
 import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useI18n, useT, type Translate } from "../i18n/context";
-import { projectHasPage, projectPagePath, serviceCrumbs, showsEnvironments } from "../lib/hierarchy";
-import { mainEnvironmentOf } from "../lib/projects";
+import { projectHasPage, projectPagePath, serviceCrumbs } from "../lib/hierarchy";
 import { formatUnitPorts, hasBindings, projectNames, unitKeyOf } from "../lib/directory";
 import { needsPort, observedPill } from "../lib/systemd";
 import { newMutePath } from "../lib/alerts";
@@ -56,12 +55,13 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
+import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
 import { AlertRow } from "./alerts/AlertRow";
 import { useProjectGestures } from "./projects/projectGestures";
+import { PlaceFields, usePlaceChoice } from "./services/PlaceFields";
 
 // La fiche d'un service déclaré : ses faits, ses unités, ce qu'il fournit,
 // ses projets, ce qui le lie (sondes et composants de statut), ses alertes
@@ -106,6 +106,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
         state={
           <span className="machine-state">
             <CategoryPill service={service} />
+            <ServiceMark mark={service.mark} />
             {gap && <GapPill state={gap.state} weak={gap.weak} observed={gap.observed} />}
             <span className="meta">
               <span>{t(`directory.origin_${service.origin}`)}</span>
@@ -294,7 +295,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <AttachedContainers gap={gap} />
         <ServiceLinks serviceID={service.id} />
         <BindingsCard links={service.links} />
-        {service.origin === "compose" && <DeployCard serviceID={service.id} serviceName={service.name} />}
+        {showsDeploy(service) && <DeployCard serviceID={service.id} serviceName={service.name} />}
       </div>
       <aside className="service-aside">
         <Card>
@@ -363,6 +364,12 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
       </aside>
     </div>
   );
+}
+
+// « Déployer » : un service Compose que Kagu déploie. Lancé à la main, son
+// bouton est « Prendre en main » ; « Compose à toi » n'a pas cette carte.
+function showsDeploy(service: DeclaredService): boolean {
+  return service.mark === "" && service.origin === "compose";
 }
 
 // Un binaire sans port : le relevé systemd ne dit pas où il écoute. Le lien
@@ -545,6 +552,11 @@ function Actions({ service, projects }: { service: DeclaredServiceDetail; projec
   const ignoring = removing === "ignore";
   return (
     <>
+      {service.mark === "unmanaged" && (
+        <Button variant="primary" icon="box" to={adoptPath(service.id)} title={t("service.unmanaged_hint")}>
+          {t("service.adopt")}
+        </Button>
+      )}
       <Button icon="archive" onClick={() => setMoving(true)}>
         {t("directory.move")}
       </Button>
@@ -575,60 +587,33 @@ function Actions({ service, projects }: { service: DeclaredServiceDetail; projec
   );
 }
 
-// La valeur du choix « un projet nouveau », qu'aucun identifiant de projet ne
-// porte.
-const newProjectChoice = "";
-
 // « Ranger » : choisir le projet, ou en taper un nouveau ; l'environnement
 // n'est demandé que si le projet en a plusieurs. Rien ne bouge sur la
 // machine : seul le rangement change (R-C1-4).
 function MoveDialog({ service, projects, onClose }: { service: DeclaredServiceDetail; projects: Project[]; onClose: () => void }) {
   const t = useT();
   const action = useAction();
-  const [projectID, setProjectID] = useState(service.project_id !== "" ? service.project_id : (projects[0]?.id ?? newProjectChoice));
-  const [projectName, setProjectName] = useState("");
-  const project = projects.find((candidate) => candidate.id === projectID);
-  const [environmentID, setEnvironmentID] = useState(service.environment_id);
-  const chosenEnvironment = project?.environments.find((environment) => environment.id === environmentID) ?? (project && mainEnvironmentOf(project));
+  const place = usePlaceChoice(service, projects);
+  const destination = place.destination;
   const submit = () => {
-    const to = project === undefined ? { project_name: projectName.trim() } : { environment_id: chosenEnvironment?.id ?? "" };
-    action.run(() => moveService(service.id, to), { topic: "directory", onDone: onClose });
+    if (destination !== null) {
+      action.run(() => moveService(service.id, destination), { topic: "directory", onDone: onClose });
+    }
   };
-  const projectOptions = [
-    ...projects.map((candidate) => ({ value: candidate.id, label: candidate.name })),
-    { value: newProjectChoice, label: t("directory.move_new_project") },
-  ];
   return (
     <ModalForm
       title={t("directory.move_title", service.name)}
       onClose={onClose}
-      dirty={projectID !== service.project_id || projectName !== ""}
+      dirty={place.dirty}
       onSubmit={submit}
       submitLabel={t("directory.move")}
       submitIcon="archive"
       busy={action.busy}
-      canSubmit={project !== undefined ? chosenEnvironment !== undefined : projectName.trim() !== ""}
+      canSubmit={destination !== null}
       error={action.error}
     >
       <p className="secondary">{t("directory.move_text")}</p>
-      <Field label={t("project.col_project")} htmlFor="move-project">
-        <Select id="move-project" value={projectID} options={projectOptions} onChange={setProjectID} />
-      </Field>
-      {project === undefined && (
-        <Field label={t("project.name_label")} htmlFor="move-project-name" help={t("project.name_help")}>
-          <Input id="move-project-name" mono type="text" value={projectName} onChange={(event) => setProjectName(event.target.value)} placeholder={t("project.name_placeholder")} />
-        </Field>
-      )}
-      {project !== undefined && showsEnvironments(project) && (
-        <Field label={t("project.environment_label")} htmlFor="move-environment">
-          <Select
-            id="move-environment"
-            value={chosenEnvironment?.id ?? ""}
-            options={project.environments.map((environment) => ({ value: environment.id, label: environment.name }))}
-            onChange={setEnvironmentID}
-          />
-        </Field>
-      )}
+      <PlaceFields choice={place} projects={projects} idPrefix="move" />
     </ModalForm>
   );
 }

@@ -180,6 +180,9 @@ type DirectoryService interface {
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
+	// UnadoptService rend la main tant que le service n'a pas démarré
+	// (R-D1-1, T06-14).
+	UnadoptService(ctx context.Context, id string) (directory.Service, error)
 	// CheckAddresses refait et garde le verdict des adresses du service, et
 	// les rend ; directory.ErrNotFound si le service n'existe pas.
 	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)

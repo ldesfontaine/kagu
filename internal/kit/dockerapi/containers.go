@@ -69,13 +69,14 @@ type Container struct {
 	Mounts       []Mount
 }
 
-// Mount est ce qu'un conteneur monte ; on ne lit que les volumes nommés (Type
-// « volume »), jamais un dossier de l'hôte. Destination, le chemin dans le
-// conteneur, sert à lire le volume par lui (sauvegarde restic.docker) ; il ne
-// part pas dans l'inventaire.
+// Mount est ce qu'un conteneur monte : un volume nommé (Type « volume ») ou
+// un dossier de l'hôte (« bind »). Destination, le chemin dans le conteneur,
+// sert à lire le volume par lui (sauvegarde restic.docker) ; Source, le
+// chemin sur la machine, dit ce que la prise en main copie (R-MODE-5).
 type Mount struct {
 	Type        string
 	Name        string
+	Source      string
 	Destination string
 }
 
@@ -87,6 +88,16 @@ type HostConfig struct {
 	Privileged  bool
 	// Les liens hérités de « --link », sous la forme « /db:/web/db ».
 	Links []string
+	// Les capacités ajoutées et les périphériques de l'hôte : ce qui ferme la
+	// prise en main (R-MODE-5).
+	CapAdd  []string
+	Devices []DeviceMapping
+}
+
+// DeviceMapping est un périphérique de l'hôte donné au conteneur ; seul son
+// chemin sur l'hôte est lu.
+type DeviceMapping struct {
+	PathOnHost string
 }
 
 type ContainerState struct {

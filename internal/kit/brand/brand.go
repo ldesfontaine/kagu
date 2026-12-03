@@ -230,6 +230,11 @@ const ServerUnit = ID + ".service"
 // pas n'est pas à Kagu, l'agent n'y écrit rien.
 const WorkspaceMarker = "." + ID
 
+// PreparedMarker est le témoin que l'agent pose dans le dossier d'un service
+// qu'il a préparé sans rien lancer (prise en main, ARB-77) : le « Démarrer »
+// qui suit accepte ce dossier qui existe déjà, et le retire.
+const PreparedMarker = "." + ID + "-prepared"
+
 // Command est le nom du binaire : le Makefile le construit sous ce nom
 // (-o bin/…), qu'il faut changer avec ID.
 const Command = ID

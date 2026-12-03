@@ -198,6 +198,9 @@ var (
 	ErrRightMissing = refusal.Conflict("action.right_missing", "the agent does not hold the right this order needs: re-enroll it with that right")
 	// ErrAgentOutdated : l'agent n'a pas annoncé le genre de l'ordre, ou parle
 	// encore le protocole 2 et ne reçoit qu'agent.update. Rien n'est écrit.
+	// ErrAwaitTimeout : l'agent n'a pas rendu sa lecture à temps ; l'ordre
+	// expire seul.
+	ErrAwaitTimeout  = refusal.Conflict("action.await_timeout", "the agent did not answer in time")
 	ErrAgentOutdated = refusal.Conflict("action.agent_outdated", "the agent does not know this kind of order: update the agent")
 	// ErrAgentUnsealed : l'agent annonce sealed_secret@1 mais le serveur n'a pas
 	// sa clé de scellement (il a été enrôlé avant R-B1-18). Rien n'est écrit.

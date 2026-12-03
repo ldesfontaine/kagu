@@ -783,6 +783,7 @@ const declaredServiceFields = {
   environment_id: value,
   project_id: value,
   state: value,
+  mark: value,
   created_at: value,
   updated_at: value,
 } as const;

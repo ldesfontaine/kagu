@@ -33,6 +33,7 @@ func (s *Service) Record(ctx context.Context, machineID string, report agentwire
 			continue
 		}
 		isChanged = true
+		s.deliverAwaited(result)
 		s.logger.Info("run result", "machine_id", machineID, "run_id", result.RunID, "state", string(result.State), "reason", result.Reason)
 		if run.State == StateRefused {
 			s.auditor.Record(ctx, refusedEvent(run))
@@ -115,7 +116,25 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, Deploy: deploy}, nil
+	envNames, err := readEnvNames(reported.EnvNames)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, Deploy: deploy, EnvNames: envNames}, nil
+}
+
+// readEnvNames juge les noms qu'a lus docker.env_names : MaxEnvNames au plus,
+// chacun de la forme d'une variable, jamais « NOM=valeur » (D3 §5).
+func readEnvNames(reported []string) ([]string, error) {
+	if len(reported) > agentwire.MaxEnvNames {
+		return nil, fmt.Errorf("%w: %d env names", ErrReportInvalid, len(reported))
+	}
+	for _, name := range reported {
+		if !agentwire.IsComposeEnvKey(name) {
+			return nil, fmt.Errorf("%w: env name", ErrReportInvalid)
+		}
+	}
+	return reported, nil
 }
 
 // readDeploy juge la section deploy d'un déploiement (R-D2-1) et rend ce que
@@ -128,7 +147,7 @@ func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, erro
 	if reported == nil {
 		return nil, nil
 	}
-	if len(reported.ImageDigests) > agentwire.MaxComposeUnits || len(reported.EnvNames) > agentwire.MaxEnvNames {
+	if len(reported.ImageDigests) > agentwire.MaxComposeUnits {
 		return nil, fmt.Errorf("%w: deploy section too long", ErrReportInvalid)
 	}
 	for unit, digest := range reported.ImageDigests {
@@ -136,10 +155,8 @@ func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, erro
 			return nil, fmt.Errorf("%w: image digest", ErrReportInvalid)
 		}
 	}
-	for _, name := range reported.EnvNames {
-		if !agentwire.IsComposeEnvKey(name) {
-			return nil, fmt.Errorf("%w: env name", ErrReportInvalid)
-		}
+	if _, err := readEnvNames(reported.EnvNames); err != nil {
+		return nil, err
 	}
 	switch reported.JudgedBy {
 	case "", agentwire.JudgedByHealthcheck, agentwire.JudgedByStable:

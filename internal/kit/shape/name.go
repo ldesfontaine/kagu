@@ -2,6 +2,7 @@ package shape
 
 import (
 	"errors"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -162,6 +163,13 @@ func Hex64(text string) bool { return hex64Text.MatchString(text) }
 // DataPath : un chemin absolu fait de lettres, chiffres et « ._/- ». Il
 // n'est pas forcément propre : l'appelant ajoute path.Clean s'il l'exige.
 func DataPath(text string) bool { return dataPathText.MatchString(text) }
+
+// CleanDataPath : un chemin de DataPath déjà propre, jamais la racine. Le
+// seul juge d'un chemin qui entre dans un droit (agentpolicy) ou dans une
+// commande à copier (la prise en main, S-8).
+func CleanDataPath(text string) bool {
+	return DataPath(text) && path.Clean(text) == text
+}
 
 // SystemdUnit : le nom d'une unité de service systemd, sans échappement.
 func SystemdUnit(name string) bool { return serviceUnit.MatchString(name) }
