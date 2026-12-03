@@ -17,9 +17,11 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -108,7 +110,10 @@ func newDockerBench(t *testing.T) *dockerBench {
 		checks:     allowAll(),
 		freeBytes:  func(string) (uint64, error) { return b.free, nil },
 		writeFiles: writeServiceFiles,
-		logger:     discardLogger,
+		// Un Docker sans conteneur : le rapport n'y lit aucune empreinte.
+		engine: &imageEngine{containers: func() []dockerapi.Container { return nil }},
+		now:    time.Now,
+		logger: discardLogger,
 	}
 	return b
 }
@@ -128,7 +133,7 @@ func cleanTempDir(t *testing.T) string {
 func (b *dockerBench) job(update bool) dockerJob {
 	return dockerJob{
 		params: agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app", "db"}},
-		update: update, root: b.root,
+		update: update, root: b.root, trail: &deployTrail{},
 	}
 }
 
@@ -255,7 +260,7 @@ func TestDeployService_RefusesAnExistingDirectory(t *testing.T) {
 	if len(b.compose.upDirs) != 0 {
 		t.Fatal("compose ran")
 	}
-	result := dockerResultOf("run1", nil, err)
+	result := dockerResultOf("run1", nil, deployTrail{}, err)
 	if result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonServiceDirExists {
 		t.Fatalf("result %+v", result)
 	}
@@ -412,7 +417,7 @@ func TestDeployService_StopsOnMissingPrerequisites(t *testing.T) {
 			if len(b.compose.upDirs) != 0 {
 				t.Fatal("compose ran")
 			}
-			if result := dockerResultOf("r", nil, err); result.State != agentwire.ActionRefused {
+			if result := dockerResultOf("r", nil, deployTrail{}, err); result.State != agentwire.ActionRefused {
 				t.Fatalf("state %s, nothing was written: it is a refusal", result.State)
 			}
 		})
@@ -446,7 +451,7 @@ func TestDeployService_ComposeFailureKeepsTheFolderAndTheOutput(t *testing.T) {
 	if _, statErr := os.Lstat(b.path("nextcloud", "compose.yml")); statErr != nil {
 		t.Errorf("the folder must stay after a compose failure: %v", statErr)
 	}
-	result := dockerResultOf("r", output, err)
+	result := dockerResultOf("r", output, deployTrail{}, err)
 	if result.State != agentwire.ActionFailed || result.Reason != agentwire.ReasonComposeFailed || len(result.Output) != len(output) {
 		t.Errorf("result %+v", result)
 	}
@@ -678,8 +683,12 @@ func TestDockerDeploy_IsAcceptedThenDoneAndTheEnvStaysOnDisk(t *testing.T) {
 	if content, err := os.ReadFile(f.path("nextcloud", ".env")); err != nil || string(content) != env {
 		t.Fatalf(".env %q %v", content, err)
 	}
+	// Le résultat nomme la variable (la section deploy, D3 §5), jamais sa valeur.
+	if names := results[1].Deploy; names == nil || !slices.Equal(names.EnvNames, []string{"MOT_DE_PASSE"}) {
+		t.Fatalf("deploy section %+v", results[1].Deploy)
+	}
 	reported, _ := json.Marshal(results)
-	if strings.Contains(string(reported), "MOT_DE_PASSE") || strings.Contains(f.logs.String(), "MOT_DE_PASSE") || strings.Contains(f.logs.String(), "valeur de test") {
+	if strings.Contains(string(reported), "valeur de test") || strings.Contains(f.logs.String(), "MOT_DE_PASSE") || strings.Contains(f.logs.String(), "valeur de test") {
 		t.Fatalf("the .env leaked:\n%s\n%s", reported, f.logs.String())
 	}
 	if identity, _ := f.stateDir.ReadFile(identityFile); strings.Contains(string(identity), "MOT_DE_PASSE") {

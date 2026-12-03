@@ -4617,6 +4617,12 @@ folder_unreadable = "The release folder, or one of its files, is missing or not 
 signature_missing = "Signature missing: the release has no SHA256SUMS.minisig next to its sums. A release that nothing signs is not installed."
 no_space = "The state disk filled up while the release was imported: free some space under state_dir, then import it again. Nothing was stored."
 
+[step]
+files = "Files written"
+images = "Images pulled"
+started = "Containers started"
+health = "Health"
+
 [step.enroll]
 system = "System recognised"
 docker = "Docker installed"
