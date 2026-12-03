@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -141,7 +140,7 @@ func init() { logrus.SetOutput(io.Discard) }
 func newDockerTools(checks hostChecks, stateDir *os.Root, dockerSocket string, logger *slog.Logger) dockerTools {
 	return dockerTools{logger: logger,
 		compose: execCompose{path: dockerBinary, environment: composeEnvironment(homeDir(), os.Getenv("DOCKER_CONFIG"))},
-		checks:  checks, freeBytes: freeBytesUnder, writeFiles: writeServiceFiles,
+		checks:  checks, freeBytes: fsx.FreeBytesUnder, writeFiles: writeServiceFiles,
 		engine: engineClient{dockerapi.New(dockerSocket)}, stateDir: stateDir, watches: &updateWatches{}, now: time.Now, pause: sleepContext,
 	}
 }
@@ -974,22 +973,4 @@ func cleanLine(line string) string {
 		cut--
 	}
 	return line[:cut]
-}
-
-// freeBytesUnder rend l'espace qu'un compte sans privilège peut écrire sous ce
-// chemin (Bavail, pas Bfree : la réserve de root n'en est pas), ou sous son plus
-// proche dossier existant s'il n'existe pas encore.
-func freeBytesUnder(target string) (uint64, error) {
-	for {
-		var stat syscall.Statfs_t
-		err := syscall.Statfs(target, &stat)
-		if err == nil {
-			blockSize := uint64(stat.Bsize) // #nosec G115 -- une taille de bloc, toujours positive.
-			return stat.Bavail * blockSize, nil
-		}
-		if !errors.Is(err, syscall.ENOENT) || target == "/" {
-			return 0, err
-		}
-		target = path.Dir(target)
-	}
 }
