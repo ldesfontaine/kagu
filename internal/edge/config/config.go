@@ -293,7 +293,7 @@ func validate(cfg Config) error {
 		return fmt.Errorf("validate config: %w", err)
 	}
 	if err := validatePublicURL(cfg.PublicURL); err != nil {
-		return fmt.Errorf("validate config: public_url %q: %w", cfg.PublicURL, err)
+		return fmt.Errorf("validate config: public_url: %w", err)
 	}
 	if err := validateForwardUsers(cfg.ForwardUsers); err != nil {
 		return fmt.Errorf("validate config: %w", err)

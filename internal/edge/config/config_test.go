@@ -432,6 +432,8 @@ func TestR_ADR_8_PublicURLWithoutACanonicalHostIsRefused(t *testing.T) {
 	} {
 		if _, _, err := Parse([]byte("public_url = \"" + publicURL + "\"\n")); err == nil {
 			t.Errorf("public_url %q accepted", publicURL)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("public_url %q: the error repeats the password: %v", publicURL, err)
 		}
 	}
 	for _, publicURL := range []string{"https://kagu.example.org", "https://KAGU.example.org:8443/ui", "https://xn--t-9fab.example.org", "http://192.0.2.10:8080", "http://[2001:db8::1]:8080"} {

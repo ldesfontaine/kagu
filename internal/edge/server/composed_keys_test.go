@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/systemdunits"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
@@ -72,6 +74,9 @@ func TestCatalog_HasAKeyForEveryValueOfEveryClosedList(t *testing.T) {
 // clés sans lecteur.
 func closedKeyLists() []composedKeys {
 	return []composedKeys{
+		// R-A4-7 : le repli d'une demande à confirmer libelle chaque champ du
+		// corps d'un verbe de niveau 2 ouvert aux jetons.
+		{prefix: "verb_field.", values: confirmedBodyFields()},
 		{prefix: "probe.status_", values: names(probe.Statuses())},
 		{prefix: "probe.kind_", values: names(probe.Kinds())},
 		{prefix: "probe.outcome_", values: names(probe.Outcomes())},
@@ -280,4 +285,23 @@ func resourceWindowNames() []string {
 // dans les deux, y sont deux fois, ce que le test des clés tolère.
 func allModuleNames() []string {
 	return append(names(module.In(module.ScopeMachine)), names(module.In(module.ScopeInstallation))...)
+}
+
+// confirmedBodyFields rend, sans doublon, les champs du corps des verbes
+// qu'un jeton ne fait qu'après confirmation.
+func confirmedBodyFields() []string {
+	var fields []string
+	for _, offered := range verb.Default.All() {
+		for _, route := range offered.Routes() {
+			if !route.AsksConfirmation() || !route.Token {
+				continue
+			}
+			for _, field := range route.Body {
+				if !slices.Contains(fields, field) {
+					fields = append(fields, field)
+				}
+			}
+		}
+	}
+	return fields
 }

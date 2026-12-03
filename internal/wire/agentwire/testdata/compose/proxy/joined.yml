@@ -1,0 +1,50 @@
+name: blog
+services:
+  app:
+    image: ghost:5.96.0
+    restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "2368"
+    volumes:
+      - ./data/app:/var/lib/ghost/content
+    env_file:
+      - path: .env
+        required: false
+    networks:
+      - default
+      - kagu-proxy-svc_blog
+    labels:
+      kagu.service: svc_blog
+      kagu.unit: app
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.service: svc_blog
+      kagu.unit: db
+networks:
+  kagu-proxy-svc_blog:
+    external: true
