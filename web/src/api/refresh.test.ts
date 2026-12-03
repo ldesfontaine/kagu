@@ -48,6 +48,10 @@ describe("topicsOf", () => {
     expect(topicsOf("/api/directory/services/svc_1/deploy-plan")).toEqual(["directory", "actions", "machines"]);
   });
 
+  it("rereads the releases of a service when an order settles one or the declaration changes", () => {
+    expect(topicsOf("/api/directory/services/svc_1/releases")).toEqual(["directory", "actions"]);
+  });
+
   it("never rereads an adoption proposal by itself: the write it proposes would make it a 409", () => {
     expect(topicsOf("/api/directory/proposal?container=abc")).toEqual([]);
   });

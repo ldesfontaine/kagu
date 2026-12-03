@@ -51,7 +51,7 @@ func deployedBench(service directory.Service, sender *lockingSender) *deploy.Ser
 	service.Life = directory.LifeRunning
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	machines.status.Agent.ServiceRollbackVersion = 1
-	return deploy.New(fakeServices{service: service}, &fakeDeclarations{}, machines, &fakeRuns{last: succeededRun()}, &world{}, sender, slog.New(slog.DiscardHandler))
+	return deploy.New(fakeServices{service: service}, &fakeDeclarations{}, machines, &fakeRuns{last: succeededRun()}, &world{}, nil, sender, slog.New(slog.DiscardHandler))
 }
 
 // R-D1-6 : un seul geste à la fois par service, tenu par la base. Le
@@ -99,7 +99,7 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 
 	t.Run("a deploy while the first is in progress is refused", func(t *testing.T) {
 		sender := &lockingSender{}
-		service := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
+		service := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
 
 		if _, err := service.Deploy(context.Background(), serviceID, nil); err != nil {
 			t.Fatal(err)

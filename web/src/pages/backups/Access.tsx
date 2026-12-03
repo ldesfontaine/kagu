@@ -10,6 +10,7 @@ import { Select } from "../../components/Select";
 import { useT, type Translate } from "../../i18n/context";
 import { browsePath } from "../../lib/backups";
 import { guestArchiveName, repositoryUser, resticAccesses, restoreVMID, type ResticAccess } from "../../lib/backupOverview";
+import "./Access.scss";
 
 // « Accéder à mes sauvegardes » : le mot de passe du dépôt est sur la machine
 // source (et scellé chez le serveur, qui ne s'en sert que pour la purge) ;
@@ -133,8 +134,8 @@ function vmRestoreCommand(t: Translate, source: BackupSource): string {
 function HowCard({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) {
   return (
     <Card className="backup-how">
-      <h3>
-        <span className="backup-badge" aria-hidden="true">
+      <h3 className="backup-how-title">
+        <span className="tile-icon" aria-hidden="true">
           <Icon name={icon} />
         </span>
         {title}

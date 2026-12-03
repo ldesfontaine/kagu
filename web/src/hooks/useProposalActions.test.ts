@@ -23,7 +23,7 @@ vi.mock("../api/directory", async () => {
           compose_project: "",
           public_url: "",
           provides: [],
-          units: [{ id: "", name: containerID, image: "127.0.0.1:5000/essai/app", version: "1.0", digest: "", container_name: containerID, systemd_unit: "", data_path: "", ports: [] }],
+          units: [{ id: "", name: containerID, image: "127.0.0.1:5000/essai/app", version: "1.0", digest: "", container_name: containerID, systemd_unit: "", data_mounts: [], ports: [] }],
           environment_id: "",
         },
       }),

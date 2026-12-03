@@ -23,9 +23,38 @@ type DeclaredBy = "operator";
 // registre (ignore).
 export type UpdatePolicy = "watch" | "hold" | "ignore";
 
+// Un contrôle de santé de forme CMD : le test est la liste des arguments, les
+// durées sont en secondes.
+interface UnitHealth {
+  test: string[];
+  interval: number;
+  timeout: number;
+  retries: number;
+  start_period: number;
+}
+
+// Un dossier de données : le chemin dans le conteneur, monté depuis data/<dir>.
+export interface DataMount {
+  name: string;
+  path: string;
+}
+
+// Le vocabulaire Compose d'une unité gérée : le serveur le juge et le rend, le
+// formulaire ne l'édite pas encore et le renvoie tel quel.
+export interface UnitComposeFields {
+  command: string[];
+  entrypoint: string[];
+  // 0 : aucune limite.
+  memory_limit_mb: number;
+  env: Record<string, string>;
+  expose: string[];
+  depends_on: string[];
+  health: UnitHealth | null;
+}
+
 // Une pièce d'un service déclaré. Pour un service Compose, son nom est celui
 // du service dans le projet.
-export interface ServiceUnit {
+export interface ServiceUnit extends UnitComposeFields {
   id: string;
   name: string;
   kind: "container" | "binary";
@@ -35,8 +64,9 @@ export interface ServiceUnit {
   container_name: string;
   systemd_unit: string;
   ports: string[];
-  // Le dossier du conteneur monté depuis data/<unité> au déploiement ; vide : aucun.
-  data_path: string;
+  // Les dossiers du conteneur montés depuis data/ au déploiement ; le dir est
+  // celui que le serveur a figé, jamais renvoyé par le formulaire.
+  data_mounts: (DataMount & { dir: string })[];
   // « watch » pour un binaire : la politique ne vaut que pour un conteneur.
   update_policy: UpdatePolicy;
   // Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour un conteneur.
@@ -311,7 +341,7 @@ export interface ContainerDirectory {
 // Le corps de la création comme de l'édition d'un service ; lib/directory
 // le construit depuis le formulaire. Une unité y est celle que le serveur
 // rend, sans son genre, que le corps ne porte pas.
-type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed">;
+type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed" | "data_mounts"> & { data_mounts: DataMount[] };
 
 export interface ServiceRequest {
   machine_id: string;
@@ -333,7 +363,7 @@ export interface ServiceRequest {
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
-type ProposedUnit = Omit<ServiceUnitRequest, "update_policy"> & { update_policy?: UpdatePolicy };
+type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitComposeFields> & { update_policy?: UpdatePolicy } & Partial<UnitComposeFields>;
 
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
@@ -640,6 +670,39 @@ export interface ServiceUpdate {
   state: ServiceUpdateState;
   requested_at: string;
   settled_at: string | null;
+}
+
+// Les états d'une version (R-D2-9) : la liste de deploy.ReleaseStates.
+export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awaiting_decision" | "refused";
+
+// Une version : une tentative de déploiement envoyée (D2). number est le rang,
+// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12).
+export interface ServiceRelease {
+  number: number;
+  state: ReleaseState;
+  judged_by: string;
+  reason: string;
+  // null une fois le run purgé.
+  run_id: string | null;
+  actor_kind: string;
+  actor_name: string;
+  compose_sha256: string;
+  // La déclaration figée à l'envoi, sous la forme du corps de l'API.
+  snapshot: Record<string, unknown>;
+  requested_at: string;
+  settled_at: string | null;
+}
+
+// Les versions, la plus récente d'abord, et les champs de la déclaration qui
+// attendent le prochain déploiement : le serveur compare, l'écran compte.
+export interface ServiceReleasesResponse {
+  releases: ServiceRelease[];
+  pending_changes: string[];
+}
+
+// id nul : rien à lire.
+export function useServiceReleases(id: string | null): Resource<ServiceReleasesResponse> {
+  return useResource<ServiceReleasesResponse>(id === null ? null : () => `${servicePath(id)}/releases`);
 }
 
 // id nul : rien à lire. Le plan suit l'annuaire, les ordres et les machines

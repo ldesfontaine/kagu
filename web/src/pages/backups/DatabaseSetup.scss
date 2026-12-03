@@ -1,0 +1,11 @@
+// Les réglages de la base de Kagu, sur sa carte : la clé, les destinations.
+.backup-setup-sub {
+  padding-left: var(--space-3);
+}
+
+.backup-setup-say {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 200px;
+}

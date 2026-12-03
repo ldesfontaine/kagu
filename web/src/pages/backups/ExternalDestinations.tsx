@@ -20,9 +20,9 @@ import { ConfirmGesture } from "../../components/ConfirmGesture";
 import { PlanBody, useDeletionPlan } from "../../components/DeletePlanDialog";
 import { Failure } from "../../components/Failure";
 import { Checkbox } from "../../components/Field";
-import { Icon } from "../../components/Icon";
 import { Pill } from "../../components/Pill";
 import { SectionHead } from "../../components/SectionHead";
+import { Tile, TileGrid } from "../../components/Tile";
 import { useAction } from "../../hooks/useAction";
 import { useNow } from "../../hooks/useNow";
 import { useI18n, useT, type Translate } from "../../i18n/context";
@@ -53,11 +53,11 @@ export function ExternalDestinationsSection({ overview }: { overview: BackupOver
       {overview.destinations.length === 0 ? (
         <EmptyLine text={t("backup.external_none")} />
       ) : (
-        <div className="stack gap-16">
+        <TileGrid>
           {overview.destinations.map((destination) => (
             <DestinationCard key={destination.id} destination={destination} />
           ))}
-        </div>
+        </TileGrid>
       )}
     </section>
   );
@@ -67,27 +67,31 @@ function DestinationCard({ destination }: { destination: ExternalDestination }) 
   const t = useT();
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
-  const titleID = `backup-external-${destination.id}`;
   // R-OBJ-10 : une seule machine source, son nom ne se dit pas.
   const namesMachine = showsMachine(destination.sources.length);
+  const retention = declaredRetention(t, destination.retention) ?? t("backup.retention_all");
   return (
-    <article className="card backup-target" aria-labelledby={titleID}>
-      <header className="backup-target-head">
-        <span className="backup-badge" aria-hidden="true">
-          <Icon name="globe" />
-        </span>
-        <h3 id={titleID}>{destination.name}</h3>
-        <TestState destination={destination} />
-      </header>
-      <DestinationPlace destination={destination} />
-      <div className="backup-holds">
+    <Tile
+      attention
+      icon="globe"
+      name={destination.name}
+      line={destination.endpoint}
+      state={<TestState destination={destination} />}
+      facts={[
+        { label: t("backup.external_bucket"), value: destination.bucket },
+        { label: t("backup.external_region"), value: destination.region === "" ? "—" : destination.region },
+        ...(destination.prefix === "" ? [] : [{ label: t("backup.external_prefix"), value: destination.prefix }]),
+        { label: t("backup.fact_retention"), value: retention, mono: false },
+      ]}
+    >
+      <div className="backup-section">
         <div className="backup-label">{t("backup.external_repositories")}</div>
         {destination.sources.map((source) => (
           <RepositoryLine key={source.machine_id} source={source} namesMachine={namesMachine} />
         ))}
       </div>
       <PlanList destination={destination} namesMachine={namesMachine} />
-      <div className="backup-foot">
+      <div className="cluster">
         <Button small icon="refresh" disabled={action.busy} onClick={() => action.run(() => testExternalDestination(destination.id), { topic: "backups" })}>
           {t("backup.external_test")}
         </Button>
@@ -97,7 +101,7 @@ function DestinationCard({ destination }: { destination: ExternalDestination }) 
       </div>
       <Failure error={action.error} />
       {deleting && <DeleteDestinationDialog destination={destination} onClose={() => setDeleting(false)} />}
-    </article>
+    </Tile>
   );
 }
 
@@ -108,35 +112,12 @@ function TestState({ destination }: { destination: ExternalDestination }) {
   const test = destination.test;
   const broken = test.state === "failed" || test.state === "refused";
   return (
-    <span className="backup-target-state">
+    <span className="cluster gap-8">
       <Pill small tone={externalTestTones[test.state]}>
         {externalTestText(t, test, now)}
       </Pill>
       {broken && <span className="secondary">{reasonOf(t, test.reason)}</span>}
     </span>
-  );
-}
-
-function DestinationPlace({ destination }: { destination: ExternalDestination }) {
-  const t = useT();
-  const retention = declaredRetention(t, destination.retention) ?? t("backup.retention_all");
-  return (
-    <dl className="backup-kv">
-      <dt>{t("backup.external_endpoint")}</dt>
-      <dd className="mono">{destination.endpoint}</dd>
-      <dt>{t("backup.external_bucket")}</dt>
-      <dd className="mono">{destination.bucket}</dd>
-      <dt>{t("backup.external_region")}</dt>
-      <dd className="mono">{destination.region === "" ? "—" : destination.region}</dd>
-      {destination.prefix !== "" && (
-        <>
-          <dt>{t("backup.external_prefix")}</dt>
-          <dd className="mono">{destination.prefix}</dd>
-        </>
-      )}
-      <dt>{t("backup.fact_retention")}</dt>
-      <dd>{retention}</dd>
-    </dl>
   );
 }
 
@@ -158,11 +139,11 @@ function RepositoryLine({ source, namesMachine }: { source: ExternalSource; name
         </Pill>
       </div>
       {refused ? (
-        <span className="backup-item-warn">{t(`backup.external_provision_${source.provision_state}`, reasonOf(t, source.provision_reason))}</span>
+        <span className="backup-warn">{t(`backup.external_provision_${source.provision_state}`, reasonOf(t, source.provision_reason))}</span>
       ) : (
         source.provisioned_at === null && <span className="secondary">{t("backup.external_not_provisioned")}</span>
       )}
-      <span className={forget.tone === "warn" ? "backup-item-warn" : "secondary"}>{forget.text}</span>
+      <span className={forget.tone === "warn" ? "backup-warn" : "secondary"}>{forget.text}</span>
     </div>
   );
 }
@@ -178,7 +159,7 @@ function PlanList({ destination, namesMachine }: { destination: ExternalDestinat
   const t = useT();
   const [toggling, setToggling] = useState<PlanService | null>(null);
   return (
-    <div className="backup-holds">
+    <div className="backup-section">
       <div className="backup-label">{t("backup.external_plan")}</div>
       <p className="secondary">{t("backup.external_plan_text")}</p>
       {destination.services.length === 0 ? (

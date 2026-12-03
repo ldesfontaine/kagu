@@ -11,6 +11,7 @@ import { backupsPath } from "../../lib/backups";
 import { resticAccesses } from "../../lib/backupOverview";
 import { formatWhen } from "../../lib/time";
 import { RestoreOutput } from "./Restore";
+import "./Explorer.scss";
 
 // « Parcourir ses sauvegardes » : la fenêtre de la page Sauvegardes, à
 // /sauvegardes/parcourir/<machine>/<sauvegarde>. Elle monte l'explorateur

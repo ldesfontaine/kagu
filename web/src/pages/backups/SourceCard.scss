@@ -1,0 +1,115 @@
+// Le trajet : source, fil, cible.
+.backup-flow {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(48px, 1fr) minmax(0, max-content);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.backup-flow-node {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  .backup-flow-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 600;
+  }
+
+  .icon {
+    flex: none;
+  }
+}
+
+.backup-flow-to {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.backup-flow-wire {
+  position: relative;
+  height: 18px;
+  display: flex;
+  justify-content: center;
+  color: var(--muted);
+
+  > * {
+    font-style: normal;
+    font-family: var(--mono);
+    font-size: var(--fs-label);
+    line-height: 1;
+    color: var(--ink-2);
+  }
+
+  // Le trait et sa pointe.
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+  }
+
+  &::before {
+    left: 0;
+    right: 4px;
+    border-top: 2px solid currentColor;
+  }
+
+  &::after {
+    right: 0;
+    bottom: -1px;
+    border-left: 7px solid currentColor;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+  }
+}
+
+.backup-flow-accent {
+  color: var(--accent);
+}
+
+.backup-flow-warn,
+.backup-flow-danger {
+  &::before {
+    border-top-style: dashed;
+  }
+}
+
+.backup-flow-warn {
+  color: var(--warn);
+}
+
+.backup-flow-danger {
+  color: var(--danger);
+}
+
+.backup-flow-none {
+  &::before {
+    border-top: 2px dotted currentColor;
+    right: 0;
+  }
+
+  &::after {
+    display: none;
+  }
+}
+
+// Une sauvegarde faite par Proxmox : « à remplacer », avec le geste.
+.backup-replace {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--warn-wash);
+
+  .backup-replace-text {
+    flex: 1 1 200px;
+  }
+}

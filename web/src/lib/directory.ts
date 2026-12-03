@@ -1,4 +1,4 @@
-import type { Capability, Category, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UpdatePolicy } from "../api/directory";
+import type { Capability, Category, DataMount, DeclaredService, Nature, Origin, Project, ProposalResponse, ServiceBindings, ServiceRequest, ServiceUnit, UnitComposeFields, UpdatePolicy } from "../api/directory";
 import type { ApiError } from "../api/client";
 import type { Translate } from "../i18n/context";
 
@@ -23,8 +23,12 @@ export interface UnitFormValues {
   containerName: string;
   systemdUnit: string;
   ports: string;
-  // Le dossier du conteneur que le déploiement monte ; vide : aucun.
-  dataPath: string;
+  // Les dossiers du conteneur que le déploiement monte ; le champ de
+  // l'écran n'édite que le premier, les autres repartent tels quels.
+  dataMounts: DataMount[];
+  // Command, entrypoint, memory_limit_mb, env, expose, depends_on, health :
+  // lus du serveur et renvoyés tels quels.
+  compose: UnitComposeFields;
   // Ce que l'opérateur veut des mises à jour de l'unité ; un binaire n'en a pas.
   updatePolicy: UpdatePolicy;
 }
@@ -44,8 +48,54 @@ export interface ServiceFormValues {
   environmentID: string;
 }
 
+// Une copie sans le dir : le serveur le fige, une requête ne le dit pas.
+function dataMountsOf(mounts: readonly DataMount[]): DataMount[] {
+  return mounts.map((mount) => ({ name: mount.name, path: mount.path }));
+}
+
+export function firstDataPath(mounts: readonly DataMount[]): string {
+  return mounts[0]?.path ?? "";
+}
+
+// Le champ de l'écran change le chemin du premier dossier, lié par sa place
+// de tête. Un chemin vide retire ce dossier quand il est seul ; avec d'autres
+// dossiers il le laisse en place, vide : le champ ne bascule pas sur le
+// suivant, et hasBlankFirstFolder refuse l'enregistrement. Un premier dossier
+// neuf part sans nom : le serveur lui donne le sien.
+export function withFirstDataPath(mounts: readonly DataMount[], path: string): DataMount[] {
+  const others = dataMountsOf(mounts.slice(1));
+  if (path === "" && others.length === 0) {
+    return [];
+  }
+  const first = mounts[0]?.name ?? "";
+  return [{ name: first, path }, ...others];
+}
+
+// Un premier chemin vide devant d'autres dossiers : l'enregistrer perdrait
+// ce dossier et son dir.
+export function hasBlankFirstFolder(mounts: readonly DataMount[]): boolean {
+  return mounts.length > 1 && firstDataPath(mounts).trim() === "";
+}
+
+function emptyComposeFields(): UnitComposeFields {
+  return { command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null };
+}
+
+// Une copie : le formulaire ne partage rien avec la réponse du serveur.
+function composeFieldsOf(unit: Partial<UnitComposeFields>): UnitComposeFields {
+  return {
+    command: [...(unit.command ?? [])],
+    entrypoint: [...(unit.entrypoint ?? [])],
+    memory_limit_mb: unit.memory_limit_mb ?? 0,
+    env: { ...unit.env },
+    expose: [...(unit.expose ?? [])],
+    depends_on: [...(unit.depends_on ?? [])],
+    health: unit.health === undefined || unit.health === null ? null : { ...unit.health, test: [...unit.health.test] },
+  };
+}
+
 export function emptyUnitForm(): UnitFormValues {
-  return { id: "", name: "", image: "", version: "", digest: "", containerName: "", systemdUnit: "", ports: "", dataPath: "", updatePolicy: "watch" };
+  return { id: "", name: "", image: "", version: "", digest: "", containerName: "", systemdUnit: "", ports: "", dataMounts: [], compose: emptyComposeFields(), updatePolicy: "watch" };
 }
 
 // Un service neuf : une application Compose et sa première unité vide. Une
@@ -76,7 +126,8 @@ function unitFormOf(unit: ServiceUnit): UnitFormValues {
     containerName: unit.container_name,
     systemdUnit: unit.systemd_unit,
     ports: formatUnitPorts(unit.ports),
-    dataPath: unit.data_path,
+    dataMounts: dataMountsOf(unit.data_mounts),
+    compose: composeFieldsOf(unit),
     updatePolicy: unit.update_policy,
   };
 }
@@ -119,7 +170,8 @@ export function serviceFormOfDefinition(definition: ProposalResponse["definition
       containerName: unit.container_name,
       systemdUnit: unit.systemd_unit,
       ports: formatUnitPorts(unit.ports),
-      dataPath: unit.data_path,
+      dataMounts: dataMountsOf(unit.data_mounts),
+      compose: composeFieldsOf(unit),
       // Une unité proposée n'en porte pas : elle se suit.
       updatePolicy: unit.update_policy ?? "watch",
     })),
@@ -186,7 +238,9 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
       systemd_unit: isBinary ? unit.systemdUnit : "",
       ports: parsePorts(unit.ports),
       // Un binaire n'a pas de conteneur où monter un dossier.
-      data_path: isBinary ? "" : unit.dataPath,
+      data_mounts: isBinary ? [] : dataMountsOf(unit.dataMounts),
+      // Un binaire n'a pas de vocabulaire Compose ; le reste repart tel quel.
+      ...(isBinary ? emptyComposeFields() : composeFieldsOf(unit.compose)),
       // La politique ne vaut que pour un conteneur : un binaire se suit.
       update_policy: isBinary ? "watch" : unit.updatePolicy,
     })),
@@ -232,7 +286,7 @@ export function unitSummary(unit: UnitFormValues, origin: Origin): string {
 // est pas : il se demande à côté de l'unité.
 export function hasAdvancedUnitValues(unit: UnitFormValues, origin: Origin): boolean {
   const ports = origin === "binary" ? "" : unit.ports;
-  return [unit.version, ports, unit.dataPath, unit.digest].some((value) => value.trim() !== "") || unit.updatePolicy !== "watch";
+  return [unit.version, ports, firstDataPath(unit.dataMounts), unit.digest].some((value) => value.trim() !== "") || unit.updatePolicy !== "watch";
 }
 
 export function toggled<Value>(values: readonly Value[], value: Value): Value[] {

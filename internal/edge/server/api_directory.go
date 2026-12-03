@@ -10,6 +10,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Un service déclaré tel que le front le lit : des faits, les listes
@@ -44,6 +45,12 @@ type declaredServiceJSON struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type dataMountJSON struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  string `json:"dir"`
+}
+
 type unitJSON struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
@@ -54,12 +61,20 @@ type unitJSON struct {
 	ContainerName string   `json:"container_name"`
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
-	// Le chemin du premier dossier de données, celui que le déploiement
-	// monte en ./data/<unité> ; vide : aucun.
-	DataPath string `json:"data_path"`
+	// Les dossiers de données ; le dir est celui que l'annuaire a figé.
+	DataMounts []dataMountJSON `json:"data_mounts"`
 	// Ce que l'opérateur veut des mises à jour de l'image : watch, hold,
 	// ignore.
 	UpdatePolicy string `json:"update_policy"`
+	// Le vocabulaire Compose d'une unité gérée ; health nul : aucun contrôle,
+	// memory_limit_mb 0 : aucune limite.
+	Command       []string                 `json:"command"`
+	Entrypoint    []string                 `json:"entrypoint"`
+	MemoryLimitMB int                      `json:"memory_limit_mb"`
+	Env           map[string]string        `json:"env"`
+	Expose        []string                 `json:"expose"`
+	DependsOn     []string                 `json:"depends_on"`
+	Health        *agentwire.ComposeHealth `json:"health"`
 	// Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour
 	// une unité conteneur.
 	Observed *observedUnitJSON `json:"observed"`
@@ -184,9 +199,25 @@ type unitRequest struct {
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
 	// Vide : aucun dossier de données.
-	DataPath string `json:"data_path"`
+	DataMounts []dataMountRequest `json:"data_mounts"`
 	// Absente : watch.
 	UpdatePolicy string `json:"update_policy,omitempty"`
+	// Absents : rien (D1 §5).
+	Command       []string                 `json:"command,omitempty"`
+	Entrypoint    []string                 `json:"entrypoint,omitempty"`
+	MemoryLimitMB int                      `json:"memory_limit_mb,omitempty"`
+	Env           map[string]string        `json:"env,omitempty"`
+	Expose        []string                 `json:"expose,omitempty"`
+	DependsOn     []string                 `json:"depends_on,omitempty"`
+	Health        *agentwire.ComposeHealth `json:"health,omitempty"`
+}
+
+// dataMountRequest : le dir est reçu pour qu'un corps lu de la fiche se
+// renvoie tel quel, mais jamais pris : l'annuaire le fige (frozenDataMounts).
+type dataMountRequest struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  string `json:"dir,omitempty"`
 }
 
 type unitPolicyRequest struct {
@@ -289,9 +320,32 @@ func unitToJSON(unit directory.Unit) unitJSON {
 		ContainerName: unit.ContainerName,
 		SystemdUnit:   unit.SystemdUnit,
 		Ports:         orEmpty(unit.Ports),
-		DataPath:      directory.FirstDataPath(unit.DataMounts),
+		DataMounts:    httpx.ConvertAll(unit.DataMounts, dataMountToJSON),
+		Command:       orEmpty(unit.Command),
+		Entrypoint:    orEmpty(unit.Entrypoint),
+		MemoryLimitMB: unit.MemoryLimitMB,
 		UpdatePolicy:  string(unit.UpdatePolicy),
+		Env:           orEmptyMap(unit.Env),
+		Expose:        orEmpty(unit.Expose),
+		DependsOn:     orEmpty(unit.DependsOn),
+		Health:        unit.Health.Clone(),
 	}
+}
+
+func dataMountToJSON(mount directory.DataMount) dataMountJSON {
+	return dataMountJSON{Name: mount.Name, Path: mount.Path, Dir: mount.Dir}
+}
+
+// dataMountsOf pose le nom du premier dossier quand l'écran n'en envoie pas :
+// il n'en choisit pas (directory.DataPathMount) ; le dir n'est jamais pris.
+func dataMountsOf(requests []dataMountRequest) []directory.DataMount {
+	mounts := httpx.ConvertAll(requests, func(request dataMountRequest) directory.DataMount {
+		return directory.DataMount{Name: request.Name, Path: request.Path}
+	})
+	if len(mounts) > 0 && mounts[0].Name == "" {
+		mounts[0].Name = directory.DataPathMount
+	}
+	return mounts
 }
 
 func linksToJSON(links directory.Links) linksJSON {
@@ -370,8 +424,15 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			ContainerName: unit.ContainerName,
 			SystemdUnit:   unit.SystemdUnit,
 			Ports:         unit.Ports,
-			DataMounts:    directory.DataMountsOfPath(unit.DataPath),
+			DataMounts:    dataMountsOf(unit.DataMounts),
+			Command:       unit.Command,
+			Entrypoint:    unit.Entrypoint,
+			MemoryLimitMB: unit.MemoryLimitMB,
 			UpdatePolicy:  container.UpdatePolicy(unit.UpdatePolicy),
+			Env:           unit.Env,
+			Expose:        unit.Expose,
+			DependsOn:     unit.DependsOn,
+			Health:        unit.Health,
 		})
 	}
 	return directory.ServiceDefinition{

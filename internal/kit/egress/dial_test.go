@@ -407,3 +407,14 @@ func TestR_D5_11_EmbeddedIPv4IsJudgedAsIPv4(t *testing.T) {
 		}
 	}
 }
+
+func TestHasPort(t *testing.T) {
+	for host, want := range map[string]bool{
+		"registry.lan:5000": true, "[::1]:5000": true, "[2001:db8::1]:443": true,
+		"registry.lan": false, "[::1]": false, "::1": false, "2001:db8::1": false, "[2001:db8::1]": false,
+	} {
+		if got := HasPort(host); got != want {
+			t.Errorf("HasPort(%q) = %v, attendu %v", host, got, want)
+		}
+	}
+}

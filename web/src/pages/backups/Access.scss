@@ -1,0 +1,37 @@
+.backup-crumb {
+  gap: var(--space-1);
+
+  > * {
+    padding: var(--space-0-5) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    font-size: var(--fs-secondary);
+  }
+
+  > * + *::before {
+    content: "›";
+    margin: 0 var(--space-2) 0 calc(-1 * var(--space-0-5));
+    color: var(--muted);
+  }
+}
+
+// Accéder : la note du mot de passe, puis une carte de pas par geste.
+.backup-access-note,
+.backup-how {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.backup-how {
+  padding: var(--space-5);
+}
+
+.backup-how-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--fs-card-title);
+  font-weight: 600;
+}
