@@ -39,6 +39,14 @@ type Directory interface {
 	// déclaration (R-D1-16), pour que le plan signale ce que l'écriture
 	// refuserait à un jeton.
 	RegistryIsLocal(ctx context.Context, host string) bool
+	// Les adresses d'un service (D5). JudgeClaim est le juge d'une adresse
+	// demandée, sans base : celui de l'ajout et de l'API (R-D5-16) ;
+	// HostUnderBaseDomainOf dit si un hôte est sous le domaine de base d'une
+	// machine, pour le signal hors domaine.
+	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
+	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	JudgeClaim(held map[string]string, owner string, request directory.AddressRequest) (directory.AddressRequest, error)
+	HostUnderBaseDomainOf(ctx context.Context, machineID, host string) (bool, error)
 	Ignore(ctx context.Context, key directory.IgnoredKey) error
 	Unignore(ctx context.Context, key directory.IgnoredKey) error
 }

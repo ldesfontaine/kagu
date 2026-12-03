@@ -351,7 +351,7 @@ export interface ServiceRequest {
   category: Category | "";
   origin: Origin;
   compose_project: string;
-  // Ignoré à l'écriture : l'adresse d'un service est une Adresse (service_addresses).
+  // Toujours "" : refusée si elle n'est pas vide ni celle que la base garde (directory.public_url_not_written). L'adresse d'un service est une Adresse (service_addresses).
   public_url: string;
   provides: Capability[];
   units: ServiceUnitRequest[];

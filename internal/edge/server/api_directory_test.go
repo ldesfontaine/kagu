@@ -18,7 +18,7 @@ import (
 func nextcloudRequest(machineID string) declaredServiceRequest {
 	return declaredServiceRequest{
 		MachineID: machineID, Name: "nextcloud", Title: "Nextcloud", Nature: "application", Origin: "compose",
-		ComposeProject: "nextcloud", PublicURL: "https://cloud.exemple.fr",
+		ComposeProject: "nextcloud",
 		Units: []unitRequest{
 			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80"}},
 			{Name: "db", Image: "postgres", Version: "16.4"},

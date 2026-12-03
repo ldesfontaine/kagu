@@ -177,12 +177,14 @@ type declaredServiceRequest struct {
 	Title     string `json:"title"`
 	Nature    string `json:"nature"`
 	// Vide : la catégorie se déduit de l'image.
-	Category       string        `json:"category"`
-	Origin         string        `json:"origin"`
-	ComposeProject string        `json:"compose_project"`
-	PublicURL      string        `json:"public_url"`
-	Provides       []string      `json:"provides"`
-	Units          []unitRequest `json:"units"`
+	Category       string `json:"category"`
+	Origin         string `json:"origin"`
+	ComposeProject string `json:"compose_project"`
+	// Refusée si elle n'est pas vide ni celle que la base garde : l'adresse
+	// d'un service est une Adresse (directory.CheckPublicURLNotWritten).
+	PublicURL string        `json:"public_url"`
+	Provides  []string      `json:"provides"`
+	Units     []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
 	// NewEnvironment : l'environnement du projet, créé avec le service s'il
@@ -427,6 +429,17 @@ func projectDefinitionOf(request projectRequest) directory.ProjectDefinition {
 	return definition
 }
 
+// publicURLRefusal juge la public_url du corps contre celle que la base garde
+// (before nil : une création) : la règle est celle du domaine, pour une
+// personne, un jeton et une demande rejouée.
+func publicURLRefusal(request declaredServiceRequest, before *directory.Service) error {
+	kept := ""
+	if before != nil {
+		kept = before.PublicURL
+	}
+	return directory.CheckPublicURLNotWritten(request.PublicURL, kept)
+}
+
 func declaredServiceDefinition(request declaredServiceRequest) directory.ServiceDefinition {
 	provides := httpx.ConvertAll(request.Provides, func(capability string) directory.Capability { return directory.Capability(capability) })
 	units := make([]directory.UnitDefinition, 0, len(request.Units))
@@ -555,6 +568,9 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
+	if s.failed(w, r, publicURLRefusal(request, nil), nil) {
+		return
+	}
 	definition := declaredServiceDefinition(request)
 	if s.failed(w, r, s.checkRegistries(r, nil, definition, request.LocalRegistry), nil) {
 		return
@@ -583,6 +599,9 @@ func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 	}
 	if !found {
 		s.apiNotFound(w)
+		return
+	}
+	if s.failed(w, r, publicURLRefusal(request, before), nil) {
 		return
 	}
 	definition := declaredServiceDefinition(request)

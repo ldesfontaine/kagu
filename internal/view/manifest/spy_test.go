@@ -100,6 +100,20 @@ func (d spyDirectory) DeleteService(ctx context.Context, id string) error {
 	return d.Directory.DeleteService(ctx, id)
 }
 
+func (d spyDirectory) AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error) {
+	if err := d.spy.record("AddAddress " + request.Host + request.Path); err != nil {
+		return directory.Address{}, err
+	}
+	return d.Directory.AddAddress(ctx, serviceID, request)
+}
+
+func (d spyDirectory) RemoveAddress(ctx context.Context, serviceID, addressID string) error {
+	if err := d.spy.record("RemoveAddress " + addressID); err != nil {
+		return err
+	}
+	return d.Directory.RemoveAddress(ctx, serviceID, addressID)
+}
+
 func (d spyDirectory) Ignore(ctx context.Context, key directory.IgnoredKey) error {
 	if err := d.spy.record("Ignore " + key.Value); err != nil {
 		return err
