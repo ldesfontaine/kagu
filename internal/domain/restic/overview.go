@@ -58,6 +58,10 @@ type Overview struct {
 	Sources  []Source
 	Targets  []TargetView
 	Machines []MachineFit
+	// Les destinations externes avec leur plan, et la case de chaque
+	// environnement (R-E3-18).
+	Destinations []DestinationView
+	Environments []EnvironmentRef
 }
 
 // Source est ce qui peut être sauvegardé : la base, un invité Proxmox, un
@@ -78,6 +82,10 @@ type Source struct {
 	// Portée service : ce que « le service entier » prendra ; vide sinon.
 	Parts       []SourcePart
 	Protections []Protection
+	// La pastille d'un service géré qui a des données : CoverageNoBackup,
+	// CoverageEnvOff, ou vide. Rendue par le serveur, jamais recalculée à
+	// l'écran (R-E3-10).
+	Coverage string
 }
 
 // SourcePart est une partie d'un service : son dossier (Name vide), un volume
@@ -109,7 +117,10 @@ type Protection struct {
 	Scope             string
 	TargetMachineID   string
 	TargetMachineName string
-	Storage           string
+	// Restic : la destination externe, à la place de la cible.
+	DestinationID   string
+	DestinationName string
+	Storage         string
 	// Vue chez Proxmox : le stockage où est la plus récente archive, qui
 	// peut différer de celui où la tâche écrit.
 	ArchiveStorage string
@@ -255,6 +266,12 @@ type overviewInputs struct {
 	jobs      map[string][]proxmox.BackupJob
 	jobsBlind map[string]bool
 	links     map[repoKey]Link
+	// Les destinations externes, leurs sources par dépôt, leurs exclusions et
+	// les environnements : ce que le plan d'office lit.
+	destinations []Destination
+	externals    map[repoKey]ExternalSource
+	exclusions   []Exclusion
+	environments []EnvironmentRef
 	// La plus ancienne sauvegarde de chaque dépôt : d'où se mesure l'attente de
 	// sa première vérification.
 	oldest     map[repoKey]time.Time
@@ -277,7 +294,10 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	now := s.now()
 	inputs.orderEnd = action.OrderEnd(now)
 	sources := sourcesOf(inputs, now)
-	return Overview{Sources: sources, Targets: targetsOf(inputs, sources), Machines: fitsOf(inputs)}, nil
+	return Overview{
+		Sources: sources, Targets: targetsOf(inputs, sources), Machines: fitsOf(inputs),
+		Destinations: destinationsOf(inputs, now), Environments: orEmpty(inputs.environments),
+	}, nil
 }
 
 func (s *Service) readOverviewInputs(ctx context.Context) (overviewInputs, error) {
@@ -316,6 +336,23 @@ func (s *Service) readOverviewInputs(ctx context.Context) (overviewInputs, error
 	inputs.links = map[repoKey]Link{}
 	for _, link := range links {
 		inputs.links[link.repo()] = link
+	}
+	if inputs.destinations, err = s.store.ListExternalDestinations(ctx); err != nil {
+		return inputs, fmt.Errorf("list external destinations: %w", err)
+	}
+	externals, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return inputs, fmt.Errorf("list external sources: %w", err)
+	}
+	inputs.externals = map[repoKey]ExternalSource{}
+	for _, external := range externals {
+		inputs.externals[external.repo()] = external
+	}
+	if inputs.exclusions, err = s.store.ListExternalExclusions(ctx); err != nil {
+		return inputs, fmt.Errorf("list external exclusions: %w", err)
+	}
+	if inputs.environments, err = s.store.ListResticEnvironments(ctx); err != nil {
+		return inputs, fmt.Errorf("list environments: %w", err)
 	}
 	inputs.oldest = map[repoKey]time.Time{}
 	for _, candidate := range inputs.backups {
@@ -359,6 +396,7 @@ func sourcesOf(inputs overviewInputs, now time.Time) []Source {
 			Parts: sourcePartsOf(content),
 		}
 		source.Protections = resticProtections(inputs, now, used, func(candidate Backup) bool { return candidate.ServiceID == service.ID })
+		source.Coverage = CoverageOf(service, inputs.docker[service.ID], hasSucceeded(source.Protections))
 		sources = append(sources, source)
 	}
 	for _, orphan := range inputs.backups {
@@ -380,6 +418,11 @@ func sourcesOf(inputs overviewInputs, now time.Time) []Source {
 		sources = append(sources, source)
 	}
 	return sources
+}
+
+// hasSucceeded : une des sauvegardes a déjà réussi.
+func hasSucceeded(protections []Protection) bool {
+	return slices.ContainsFunc(protections, func(protection Protection) bool { return !protection.LastSuccessAt.IsZero() })
 }
 
 // sourcePartsOf : le dossier d'abord, puis les volumes, puis les bases.
@@ -509,26 +552,40 @@ func resticProtections(inputs overviewInputs, now time.Time, used map[string]boo
 			continue
 		}
 		used[candidate.ID] = true
-		link, hasLink := inputs.links[candidate.repo()]
 		protection := resticProtection(candidate, inputs.runs[candidate.ID], inputs.night, now)
 		protection.Fix = refusedRightFix(protection.Reason, candidate, inputs)
-		if hasLink && link.Retain.State != "" {
-			forget := link.Retain
+		retain, verify, right, hasRepo := inputs.repoState(candidate)
+		if hasRepo && retain.State != "" {
+			forget := retain
 			protection.Retention.LastForget = &forget
 		}
-		if hasLink {
-			protection.Verify = verifyViewOf(link, inputs.machineMap[candidate.TargetMachineID], inputs.oldest[candidate.repo()], now)
+		if hasRepo {
+			protection.Verify = verifyViewOf(verify, right, inputs.oldest[candidate.repo()], now)
 		}
 		protections = append(protections, protection)
 	}
 	return protections
 }
 
+// repoState rend la rétention et la vérification du dépôt d'une sauvegarde, et
+// le droit qui permet de le vérifier : restic.verify de la cible, ou
+// restic.produce de la source pour le dépôt d'une destination externe (R-E3-19).
+// Faux quand le dépôt n'a pas de ligne.
+func (inputs overviewInputs) repoState(candidate Backup) (RetainOutcome, VerifyOutcome, agentpolicy.RightFit, bool) {
+	if candidate.DestinationID != "" {
+		external, found := inputs.externals[candidate.repo()]
+		right := inputs.machineMap[candidate.SourceMachineID].Agent.Fit(agentpolicy.CapabilityResticProduce, "", inputs.orderEnd)
+		return external.Retain, external.Verify, right, found
+	}
+	link, found := inputs.links[candidate.repo()]
+	right := inputs.machineMap[candidate.TargetMachineID].Agent.Fit(agentpolicy.CapabilityResticVerify, "", inputs.orderEnd)
+	return link.Retain, link.Verify, right, found
+}
+
 // verifyViewOf : la vérification est celle du dépôt, que partagent toutes les
 // sauvegardes d'une source vers une cible. Avant la première réussite,
 // l'attente se mesure depuis la plus ancienne d'entre elles (linkSince).
-func verifyViewOf(link Link, target machine.Status, linkSince, now time.Time) *VerifyView {
-	verify := link.Verify
+func verifyViewOf(verify VerifyOutcome, right agentpolicy.RightFit, linkSince, now time.Time) *VerifyView {
 	baseline := verify.SuccessAt
 	if baseline.IsZero() {
 		baseline = linkSince
@@ -536,9 +593,7 @@ func verifyViewOf(link Link, target machine.Status, linkSince, now time.Time) *V
 	return &VerifyView{
 		State: verify.State, Reason: verify.Reason, At: verify.At, SuccessAt: verify.SuccessAt,
 		Snapshots: verify.Snapshots, Files: verify.Files, Bytes: verify.Bytes,
-		Right:   target.Agent.Fit(agentpolicy.CapabilityResticVerify, "", action.OrderEnd(now)),
-		Since:   linkSince,
-		IsStale: now.Sub(baseline) > VerifyStaleAfter,
+		Right: right, Since: linkSince, IsStale: now.Sub(baseline) > VerifyStaleAfter,
 	}
 }
 
@@ -579,6 +634,7 @@ func resticProtection(current Backup, runs []RunRecord, night schedule.Daily, no
 	protection := Protection{
 		Origin: OriginRestic, ID: current.ID, Name: current.Name, Scope: current.Scope,
 		TargetMachineID: current.TargetMachineID, TargetMachineName: current.TargetMachineName,
+		DestinationID: current.DestinationID, DestinationName: current.DestinationName,
 		State: resticState(current, now), Reason: current.Last.Reason, LastAt: current.Last.FinishedAt,
 		LastSuccessAt: current.LastSuccessAt, NextAt: night.Next(now, current.LastAttemptAt), Schedule: current.Schedule,
 		CreatedAt: current.CreatedAt,

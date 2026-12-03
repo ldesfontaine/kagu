@@ -27,8 +27,8 @@ func TestMigration032_KeepsAnExistingBaseAndAddsTheResticTables(t *testing.T) {
 	for _, name := range names {
 		// La 033 et la 034 complètent les tables de la 032 : elles la suivent. La
 		// 041 réécrit les clés que ces tables gardent : elle les suit aussi, comme
-		// la 064 qui refait restic_backups.
-		if version := migrationVersion(name); version != 32 && version != 33 && version != 34 && version != 41 && version != resticDestinationVersion {
+		// la 064 qui refait restic_backups, et la 068 qui étend ses destinations.
+		if version := migrationVersion(name); version != 32 && version != 33 && version != 34 && version != 41 && version != resticDestinationVersion && version != externalDestinationsVersion {
 			if err := db.apply(ctx, name, version); err != nil {
 				t.Fatal(err)
 			}

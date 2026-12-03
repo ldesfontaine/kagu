@@ -31,13 +31,22 @@ export function useProtectionGestures(source: BackupSource, protection: BackupPr
   } else if (protection.origin === "restic") {
     // « Sauvegarder maintenant » reste offert pendant un passage : le serveur
     // refuse alors en le disant (restic.backup_running).
-    menu = [
-      { label: t("backup.browse"), to: browsePath(source.machine_id, protection.id) },
+    const runAndVerify: MenuAction[] = [
       { label: t("backup.run_now"), onSelect: () => action.run(() => runResticBackup(source.machine_id, protection.id), { topic: "backups" }) },
       { label: t("backup.verify_now"), onSelect: () => action.run(() => verifyResticBackup(source.machine_id, protection.id), { topic: "backups" }) },
-      { label: t("backup.restic_edit"), to: editResticPath(source.machine_id, protection.id) },
-      { label: t("backup.restic_delete"), danger: true, onSelect: () => setDeleting(true) },
     ];
+    // Vers une destination externe, le plan de la destination la porte : on en
+    // sort le service, on ne la modifie ni ne la supprime ; la source vérifie
+    // elle-même son dépôt.
+    menu =
+      protection.destination_id !== ""
+        ? runAndVerify
+        : [
+            { label: t("backup.browse"), to: browsePath(source.machine_id, protection.id) },
+            ...runAndVerify,
+            { label: t("backup.restic_edit"), to: editResticPath(source.machine_id, protection.id) },
+            { label: t("backup.restic_delete"), danger: true, onSelect: () => setDeleting(true) },
+          ];
   }
   if (source.kind === "database") {
     menu = [...menu, { label: t("backup.keyring_title"), to: keyringPath }, { label: t("backup.destination_add"), to: newDestinationPath }];

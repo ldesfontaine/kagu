@@ -13,6 +13,7 @@ import { ago, formatWhen } from "../../lib/time";
 import { formatBytes } from "../../lib/units";
 import { useProtectionGestures } from "./gestures";
 import { sourceIcons, whatIsMissing } from "./SourceCard";
+import "./MatrixView.scss";
 
 const legend = [
   { tone: "ok", label: "backup.matrix_legend_ok" },
@@ -127,32 +128,32 @@ function ProtectionSummary({ source, protection }: { source: BackupSource; prote
           </div>
         </div>
       )}
-      <dl className="backup-facts">
-        <div className="backup-item">
+      <dl className="tile-facts">
+        <div>
           <dt>{t("backup.fact_last")}</dt>
           <dd>{protection.last_at === null ? t("backup.last_never") : ago(t, protection.last_at, now)}</dd>
-          {protection.last_at !== null && <dd className="backup-item-sub">{formatWhen(protection.last_at, now)}</dd>}
+          {protection.last_at !== null && <dd className="backup-sub">{formatWhen(protection.last_at, now)}</dd>}
         </div>
-        <div className="backup-item">
+        <div>
           <dt>{t("backup.fact_next")}</dt>
           <dd>{protection.next_at === null ? "—" : formatWhen(protection.next_at, now)}</dd>
         </div>
         {protection.size_bytes !== null && (
-          <div className="backup-item">
+          <div>
             <dt>{t("backup.fact_size")}</dt>
             <dd className="mono">{formatBytes(t, language, protection.size_bytes)}</dd>
           </div>
         )}
         {protection.copies !== null && (
-          <div className="backup-item">
+          <div>
             <dt>{t("backup.fact_copies")}</dt>
             <dd className="mono">{protection.copies}</dd>
           </div>
         )}
-        <div className="backup-item backup-item-wide">
+        <div className="wide">
           <dt>{t("backup.fact_retention")}</dt>
           <dd>{retention.value}</dd>
-          {retention.note !== null && <dd className="backup-item-sub">{retention.note}</dd>}
+          {retention.note !== null && <dd className="backup-sub">{retention.note}</dd>}
         </div>
       </dl>
     </>

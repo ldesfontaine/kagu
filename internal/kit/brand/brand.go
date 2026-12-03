@@ -188,10 +188,25 @@ const OrderSignatureDomain = ID + "-order/v2\x00"
 // scellé pour autre chose (même clé, autre étiquette) ne s'ouvre pas ici.
 const SealedSecretInfo = ID + "-sealed-secret/v1"
 
+// Les étiquettes qui dérivent le mot de passe d'un dépôt de la clé de secours
+// d'une destination externe (R-E3-4, HKDF-SHA-256) : « kagu/restic/<id
+// machine> » et « kagu/database ». Figées : elles ne suivent jamais ID. Elles
+// lient des données au repos (des sauvegardes) que la clé de secours doit
+// rouvrir après un renommage ou une réinstallation ; les changer rend
+// illisible tout dépôt déjà écrit. Épinglées en clair par brand_test.go.
+const (
+	RecoveryMachineLabelPrefix = "kagu/restic/"
+	RecoveryDatabaseLabel      = "kagu/database"
+)
+
 // LabelPrefix est lu par l'agent sur les conteneurs. Dérivé de ID comme les
 // chemins : le changer, c'est que les conteneurs déjà étiquetés ne sont plus
 // lus et retombent aux niveaux Compose et nom.
 const LabelPrefix = ID + "."
+
+// ProxyNetwork est le réseau Docker du proxy seul ; chaque service exposé a le
+// sien, ce nom suivi de son identifiant (R-ADR-9).
+const ProxyNetwork = ID + "-proxy"
 
 // InstallDocURL est la page d'installation, que l'unité de l'agent et
 // install.sh citent.

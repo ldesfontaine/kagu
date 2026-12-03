@@ -1,5 +1,6 @@
 import { useResource, type Resource } from "../hooks/useResource";
-import { api, type RefusalFix } from "./client";
+import { api, segment, type RefusalFix } from "./client";
+import type { DeletionPlan } from "./deletion";
 import { route } from "./routes";
 import type { ActionRun } from "./actions";
 import type { RightState } from "./machines";
@@ -205,6 +206,10 @@ export interface BackupProtection {
   scope: string;
   target_machine_id: string;
   target_machine_name: string;
+  // restic vers une destination externe : elle, à la place de la cible
+  // (target_machine_id vide) ; vides sinon.
+  destination_id: string;
+  destination_name: string;
   storage: string;
   archive_storage: string;
   state: ProtectionState;
@@ -245,7 +250,13 @@ export interface BackupSource {
   // Un service : ce que « le service entier » sauvegardera ; vide sinon.
   parts: BackupSourcePart[];
   protections: BackupProtection[];
+  // La pastille d'un service géré qui a des données, que le serveur décide :
+  // no_backup (aucune sauvegarde réussie), env_off (son environnement est
+  // sorti des sauvegardes : un choix) ; vide sinon.
+  coverage: SourceCoverage;
 }
+
+export type SourceCoverage = "" | "no_backup" | "env_off";
 
 interface BackupTargetFacts {
   key: string;
@@ -322,10 +333,75 @@ export interface BackupMachine {
   rights: BackupMachineRight[];
 }
 
+// Le verdict de « Tester » une destination externe : vide tant qu'il n'a
+// jamais été lancé ; reason est un mot fermé ou la clé d'un refus.
+export interface ExternalTest {
+  state: "" | "sent" | "succeeded" | "failed" | "refused";
+  reason: string;
+  at: string | null;
+}
+
+// Le dépôt d'une machine source chez une destination externe. Aucun
+// identifiant : le serveur ne les rend jamais.
+export interface ExternalSource {
+  machine_id: string;
+  machine_name: string;
+  repo_path: string;
+  // null tant que la source n'a pas créé son dépôt (« Tester »).
+  provisioned_at: string | null;
+  provision_state: "" | "sent" | "succeeded" | "failed" | "refused";
+  provision_reason: string;
+  // La dernière rétention du dépôt par la source ; null avant la première.
+  last_forget: BackupForget | null;
+  // La vérification du dépôt par la source ; right : son droit restic.produce.
+  verify: BackupVerify;
+}
+
+// Un service que le plan d'une destination sauvegarde d'office : planned,
+// excluded (sorti par excluded_by à excluded_at), ou env_off (son
+// environnement est décoché : un choix).
+export interface PlanService {
+  service_id: string;
+  service_name: string;
+  machine_id: string;
+  machine_name: string;
+  state: "planned" | "excluded" | "env_off";
+  excluded_by: string;
+  excluded_at: string | null;
+}
+
+// Une destination externe : un stockage S3 loué, un dépôt par machine
+// source. Jamais d'identifiant ni de clé de secours.
+export interface ExternalDestination {
+  id: string;
+  name: string;
+  kind: "s3";
+  endpoint: string;
+  bucket: string;
+  region: string;
+  prefix: string;
+  retention: BackupRetention;
+  created_at: string;
+  test: ExternalTest;
+  sources: ExternalSource[];
+  services: PlanService[];
+}
+
+// La case d'un environnement : cochée, ses services entrent au plan.
+export interface BackupEnvironment {
+  id: string;
+  name: string;
+  project_name: string;
+  main: boolean;
+  backup: boolean;
+}
+
 export interface BackupOverview {
   sources: BackupSource[];
   targets: BackupTarget[];
   machines: BackupMachine[];
+  destinations: ExternalDestination[];
+  environments: BackupEnvironment[];
 }
 
 // Ce que l'opérateur saisit pour faire d'une machine une cible ; un dossier
@@ -464,4 +540,64 @@ export async function browseResticBackup(machineID: string, backupID: string, sn
 // Rend l'ordre : son état et sa raison arrivent par le signal de la source.
 export async function restoreResticBackup(machineID: string, backupID: string, snapshot: string, path: string, stamp: string): Promise<ActionRun> {
   return api.send<ActionRun>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore", { id: machineID, backup: backupID }), { snapshot, path, stamp });
+}
+
+// Une machine source et ses identifiants chez le fournisseur, bornés à son
+// dossier. Ils partent ici, une fois ; le serveur les scelle et ne les rend
+// jamais.
+export interface ExternalSourceRequest {
+  machine_id: string;
+  access_key: string;
+  secret_key: string;
+}
+
+export interface ExternalDestinationRequest {
+  name: string;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  // Vide : le nom du produit.
+  prefix: string;
+  sources: ExternalSourceRequest[];
+}
+
+// La destination créée et sa clé de secours : la seule réponse qui la porte.
+// L'appelant la garde dans l'état de sa fenêtre, jamais ailleurs.
+interface ExternalDestinationCreated {
+  id: string;
+  recovery_key: string;
+}
+
+export async function createExternalDestination(request: ExternalDestinationRequest): Promise<ExternalDestinationCreated> {
+  return api.send<ExternalDestinationCreated>(route("POST /api/backups/external-destinations"), request);
+}
+
+// « Tester » : chaque source crée son dépôt et le relit ; le verdict arrive
+// par l'aperçu.
+export async function testExternalDestination(id: string): Promise<void> {
+  return api.send(route("POST /api/backups/external-destinations/{id}/actions/test", { id }), {});
+}
+
+export async function fetchExternalDestinationDeletePlan(id: string): Promise<DeletionPlan> {
+  return api.get<DeletionPlan>(`${backupsPath}/external-destinations/${segment(id)}/delete-plan`);
+}
+
+// confirmName : le nom de la destination, retapé.
+export async function deleteExternalDestination(id: string, confirmName: string): Promise<void> {
+  return api.send(route("DELETE /api/backups/external-destinations/{id}", { id }), { confirm_name: confirmName });
+}
+
+// Sortir un service du plan d'une destination, ou l'y remettre.
+export async function excludePlanService(destinationID: string, serviceID: string): Promise<void> {
+  return api.send(route("PUT /api/backups/external-destinations/{id}/exclusions/{service}", { id: destinationID, service: serviceID }), {});
+}
+
+export async function includePlanService(destinationID: string, serviceID: string): Promise<void> {
+  return api.send(route("DELETE /api/backups/external-destinations/{id}/exclusions/{service}", { id: destinationID, service: serviceID }), {});
+}
+
+// La case d'un environnement : décochée, ses services sortent du plan de
+// chaque destination ; ses sauvegardes déjà faites restent.
+export async function setEnvironmentBackup(environmentID: string, backup: boolean): Promise<void> {
+  return api.send(route("PUT /api/environments/{id}/backup", { id: environmentID }), { backup });
 }

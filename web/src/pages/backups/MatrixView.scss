@@ -1,0 +1,45 @@
+// La matrice et son inspecteur : seule elle prend la largeur, avec un détail
+// ouvert elle laisse 340 px à droite.
+.backup-matrix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.backup-matrix-open {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+@media (max-width: 1100px) {
+  .backup-matrix-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// La frise des dernières nuits d'une sauvegarde.
+.backup-strip {
+  display: flex;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+
+  > * {
+    flex: 0 0 calc((100% - 18px) / 7);
+    height: 18px;
+    border-radius: var(--radius-xs);
+    background: var(--ok);
+  }
+}
+
+.backup-strip-danger {
+  background: var(--danger);
+}
+
+.backup-strip-warn {
+  background: var(--warn);
+}
+
+.backup-strip-none {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}

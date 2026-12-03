@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
@@ -65,12 +66,17 @@ type resticSource struct {
 	// agentBinary rend le binaire de l'agent, que restic relance pour lire
 	// la porte vzdump (« agent vzdump-stream ») ; un test donne le sien.
 	agentBinary func() (string, error)
+	// busy tient les destinations dont le dépôt reçoit un passage restic :
+	// jamais deux à la fois sur le même dépôt (R-E3-8).
+	mu   sync.Mutex
+	busy map[string]bool
 }
 
 func newResticSource(stateDir *os.Root, logger *slog.Logger) *resticSource {
 	return &resticSource{
 		stateDir: stateDir, logger: logger, runner: execResticRunner{},
 		dialer: &net.Dialer{}, now: time.Now, dockerProgram: dockerBinary, agentBinary: os.Executable,
+		busy: map[string]bool{},
 	}
 }
 
@@ -80,15 +86,21 @@ func (s *resticSource) openLinkDir(target string) (*os.Root, error) {
 	if !agentwire.IsResticUser(target) {
 		return nil, errors.New("restic target name invalid")
 	}
+	return s.openStateSubdir(linksDir, target)
+}
+
+// openStateSubdir ouvre (et crée) <group>/<name>/ sous le dossier restic de
+// l'état ; l'appelant a jugé le nom, un seul segment sans point.
+func (s *resticSource) openStateSubdir(group, name string) (*os.Root, error) {
 	resticRoot, err := openResticDir(s.stateDir)
 	if err != nil {
 		return nil, err
 	}
 	defer resticRoot.Close()
-	if err := resticRoot.MkdirAll(path.Join(linksDir, target), resticDirMode); err != nil {
-		return nil, fmt.Errorf("create link dir: %w", err)
+	if err := resticRoot.MkdirAll(path.Join(group, name), resticDirMode); err != nil {
+		return nil, fmt.Errorf("create %s dir: %w", group, err)
 	}
-	return resticRoot.OpenRoot(path.Join(linksDir, target))
+	return resticRoot.OpenRoot(path.Join(group, name))
 }
 
 // provision fait restic.provision : le certificat épinglé, l'adresse, les
@@ -161,9 +173,13 @@ func (s *resticSource) loadTarget(target string) restic.Target {
 	return restic.Target{Host: state.Host, Port: state.Port, CertificatePEM: state.Certificate}
 }
 
-// isProvisioned dit si la source a reçu les mots de passe d'une cible : sans
-// eux, elle ne sauvegarde pas.
+// isProvisioned dit si la source a reçu les mots de passe d'une cible, ou les
+// identifiants d'une destination externe (« external:<id> ») : sans eux, elle
+// ne sauvegarde pas.
 func (s *resticSource) isProvisioned(target string) bool {
+	if id, isExternal := agentwire.ExternalDestinationOf(target); isExternal {
+		return s.isExternalProvisioned(id)
+	}
 	link, err := s.openLinkDir(target)
 	if err != nil {
 		return false

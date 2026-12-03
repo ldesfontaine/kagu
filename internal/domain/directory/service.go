@@ -60,6 +60,10 @@ type Store interface {
 	// MoveDeclaredService écrit le déplacement : refus lus avant d'écrire,
 	// comme pour une déclaration (environnement, R-C1-2, R-C1-3).
 	MoveDeclaredService(ctx context.Context, move Move) error
+	// SetEnvironmentBackup coche ou décoche la sauvegarde d'un environnement
+	// (R-E3-18), et rend l'environnement avant le geste ; ErrEnvironmentNotFound
+	// s'il n'existe pas.
+	SetEnvironmentBackup(ctx context.Context, id string, backup bool) (EnvironmentBackup, error)
 	// ListIgnoredKeys rend les clés ignorées d'une machine, de toutes si
 	// machineID est vide, par machine, genre et valeur.
 	ListIgnoredKeys(ctx context.Context, machineID string) ([]IgnoredKey, error)
@@ -518,6 +522,7 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		Expose:        slices.Clone(definition.Expose),
 		DependsOn:     slices.Clone(definition.DependsOn),
 		Health:        definition.Health.Clone(),
+		JoinProxy:     definition.JoinProxy,
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
 }

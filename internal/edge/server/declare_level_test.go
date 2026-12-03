@@ -207,7 +207,7 @@ func requireRegistryLocal(t *testing.T, label string, got *httptest.ResponseReco
 // puis déclare après avoir confirmé. Une image qui reste se change au niveau
 // 1 par jeton : seule une image nouvelle se juge.
 func TestR_D1_16_ALocalRegistryIsDeclaredOnlyByAPerson(t *testing.T) {
-	for _, image := range []string{"127.0.0.1:5000/x", "172.17.0.1:5000/x"} {
+	for _, image := range []string{"127.0.0.1:5000/x", "172.17.0.1:5000/x", "[::1]/x"} {
 		t.Run(image, func(t *testing.T) {
 			b := newDeclareBench(t)
 			count, pending := b.serviceCount(t), len(b.pendingRequests(t))

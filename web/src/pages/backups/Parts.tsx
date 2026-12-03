@@ -3,6 +3,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { reasonText } from "../../components/ActionsCard";
 import { useI18n, type Translate } from "../../i18n/context";
 import { formatBytes } from "../../lib/units";
+import "./Parts.scss";
 
 const partIcons: Record<BackupPartKind, IconName> = { folder: "folder", volume: "disk", database: "database" };
 const markIcons = { ok: "check", failed: "x", skipped: "minus", todo: "clock" } as const;
@@ -18,8 +19,8 @@ export function PartsBlock({ parts, results }: { parts: readonly BackupSourcePar
   const title = results.length === 0 ? t("backup.parts_will") : t("backup.parts_has");
   return (
     <div className="backup-parts">
-      <h4 className="backup-parts-title">{title}</h4>
-      <ul>
+      <h4 className="backup-label">{title}</h4>
+      <ul className="backup-parts-list">
         {parts.map((part) => {
           const result = results.find((candidate) => candidate.kind === part.kind && candidate.name === part.name);
           const state = result?.state ?? "todo";
@@ -32,7 +33,7 @@ export function PartsBlock({ parts, results }: { parts: readonly BackupSourcePar
               <span className="backup-part-name">
                 <b>{partName(t, part)}</b>
                 <span className="secondary">{partDetail(t, part)}</span>
-                {result !== undefined && result.reason !== "" && <span className="backup-item-warn">{reasonText(t, result.reason)}</span>}
+                {result !== undefined && result.reason !== "" && <span className="backup-warn">{reasonText(t, result.reason)}</span>}
               </span>
               {result !== undefined && result.state === "ok" && <span className="mono secondary">+{formatBytes(t, language, result.bytes_added)}</span>}
             </li>

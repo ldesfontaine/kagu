@@ -25,7 +25,7 @@ async function shoot(page: Page, name: string, theme: "light" | "dark", fullPage
 }
 
 function card(page: Page, name: string): Locator {
-  return page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: new RegExp(`^${name}$`) }) });
+  return page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: new RegExp(`^${name}$`) }) });
 }
 
 async function openMatrix(page: Page): Promise<void> {
@@ -36,7 +36,7 @@ async function openMatrix(page: Page): Promise<void> {
 for (const theme of ["light", "dark"] as const) {
   test(`page Sauvegardes, la base en ligne de plus ${theme}`, async ({ page }) => {
     await open(page, theme, "/sauvegardes");
-    await expect(page.locator(".backup-verdict")).toBeVisible();
+    await expect(page.locator(".verdict")).toBeVisible();
     await shoot(page, "page", theme, true);
   });
 

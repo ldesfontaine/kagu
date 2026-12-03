@@ -268,6 +268,9 @@ type Unit struct {
 	Expose    []string
 	DependsOn []string
 	Health    *agentwire.ComposeHealth
+	// JoinProxy : l'unité rejoint le réseau de son service avec le proxy ;
+	// posé par D5 sur l'unité qui porte une adresse.
+	JoinProxy bool
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
@@ -372,6 +375,7 @@ type UnitDefinition struct {
 	Expose        []string
 	DependsOn     []string
 	Health        *agentwire.ComposeHealth
+	JoinProxy     bool
 	// Vide : Complete la pose à watch.
 	UpdatePolicy container.UpdatePolicy
 }

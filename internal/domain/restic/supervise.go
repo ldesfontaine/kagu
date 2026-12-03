@@ -32,6 +32,7 @@ type FindingKind string
 
 const (
 	FindingStale             FindingKind = "backup_stale"
+	FindingFailed            FindingKind = "backup_failed"
 	FindingRestoreStale      FindingKind = "restore_test_stale"
 	FindingSourceUnprotected FindingKind = "source_unprotected"
 	FindingTargetFull        FindingKind = "target_full"
@@ -46,6 +47,10 @@ const (
 	// Le droit restic.verify manque à la cible, ou elle ne peut pas l'exercer.
 	ReasonVerifyRightMissing     = "verify_right_missing"
 	ReasonVerifyRightUnavailable = "verify_right_unavailable"
+	// Vers une destination externe, la source vérifie seule son dépôt : c'est
+	// son droit restic.produce qui manque, ou qu'elle ne peut pas exercer.
+	ReasonSourceRightMissing     = "produce_missing"
+	ReasonSourceRightUnavailable = "produce_unavailable"
 	ReasonNeverVerified          = "never_verified"
 )
 
@@ -77,6 +82,9 @@ type Finding struct {
 func (s *Service) Supervise(ctx context.Context) {
 	if s.alerter == nil {
 		return
+	}
+	if err := s.SyncPlan(ctx); err != nil {
+		s.logger.Error("sync external plan", "error", err)
 	}
 	overview, err := s.Overview(ctx)
 	if err != nil {
@@ -135,6 +143,15 @@ func protectionFindings(source Source, protection Protection, now time.Time) []F
 			MachineID: source.MachineID, ServiceID: source.ServiceID, Since: since, Reason: failureReason(protection),
 		})
 	}
+	if protection.State == ProtectionFailed {
+		// Un échec ouvre son alerte tout de suite, sans attendre les 36 heures
+		// de « pas de réussite » : une alerte par sauvegarde, reprise à la
+		// réussite suivante (R-E3-7).
+		findings = append(findings, Finding{
+			Kind: FindingFailed, ObjectID: objectID, ObjectName: protection.Name, MachineID: source.MachineID,
+			ServiceID: source.ServiceID, Since: protection.LastAt, Reason: protection.Reason,
+		})
+	}
 	if finding, ok := restoreStaleFinding(source, protection, now); ok {
 		findings = append(findings, finding)
 	}
@@ -151,8 +168,8 @@ func failureReason(protection Protection) string {
 }
 
 // restoreStaleFinding : le test est celui du dépôt (une source vers une
-// cible), pas de chaque sauvegarde : l'alerte porte le dépôt, nommé par ses
-// deux machines. Avant la première réussite, l'attente court depuis la plus
+// cible, ou vers sa destination externe), pas de chaque sauvegarde : l'alerte
+// porte le dépôt, nommé par ses deux bouts. Avant la première réussite, l'attente court depuis la plus
 // ancienne sauvegarde du dépôt (VerifyView.Since).
 func restoreStaleFinding(source Source, protection Protection, now time.Time) (Finding, bool) {
 	verify := protection.Verify
@@ -163,21 +180,27 @@ func restoreStaleFinding(source Source, protection Protection, now time.Time) (F
 	if since.IsZero() {
 		since = verify.Since
 	}
+	depot, depotName := protection.TargetMachineID, protection.TargetMachineName
+	if protection.DestinationID != "" {
+		// Le dépôt d'une destination n'a pas de machine cible : la source le vérifie.
+		depot, depotName = agentwire.ExternalRepoFor(protection.DestinationID), protection.DestinationName
+	}
 	finding := Finding{
-		Kind: FindingRestoreStale, Danger: now.Sub(since) > VerifyDangerAfter, ObjectID: "repo:" + source.MachineID + ">" + protection.TargetMachineID,
-		ObjectName: source.MachineName + " → " + protection.TargetMachineName, MachineID: source.MachineID, Since: since, Reason: verifyReason(*verify),
+		Kind: FindingRestoreStale, Danger: now.Sub(since) > VerifyDangerAfter, ObjectID: "repo:" + source.MachineID + ">" + depot,
+		ObjectName: source.MachineName + " → " + depotName, MachineID: source.MachineID, Since: since, Reason: verifyReason(*verify, protection.DestinationID != ""),
 	}
 	return finding, true
 }
 
 // verifyReason : ce qui retient la vérification, dans l'ordre où l'opérateur
-// le corrige : le droit de la cible, puis l'échec du dernier essai.
-func verifyReason(verify VerifyView) string {
+// le corrige : le droit de celle qui vérifie (la cible ; la source, pour une
+// destination externe), puis l'échec du dernier essai.
+func verifyReason(verify VerifyView, isExternal bool) string {
 	switch verify.Right.State {
 	case agentpolicy.FitMissing:
-		return ReasonVerifyRightMissing
+		return rightReason(isExternal, ReasonSourceRightMissing, ReasonVerifyRightMissing)
 	case agentpolicy.FitUnavailable:
-		return ReasonVerifyRightUnavailable
+		return rightReason(isExternal, ReasonSourceRightUnavailable, ReasonVerifyRightUnavailable)
 	}
 	switch {
 	case verify.State == StateFailed || verify.State == StateRefused:
@@ -188,12 +211,20 @@ func verifyReason(verify VerifyView) string {
 	return ""
 }
 
+func rightReason(isExternal bool, source, target string) string {
+	if isExternal {
+		return source
+	}
+	return target
+}
+
 // unprotectedFinding : une base, un invité, un pare-feu ou un service que rien ne couvre.
 // Un volume appartient à son service. Une source dont l'hôte n'a pas su
 // lire les sauvegardes n'est pas « sans plan » : on ne sait pas.
 func unprotectedFinding(source Source) (Finding, bool) {
 	judged := []string{backup.KindDatabase, backup.KindVM, backup.KindLXC, backup.KindFirewall, agentwire.ResticScopeService}
-	if !slices.Contains(judged, source.Kind) || len(source.Protections) > 0 || source.ObservedUnknown {
+	// Un environnement sorti des sauvegardes est un choix, sans alerte (R-E3-18).
+	if !slices.Contains(judged, source.Kind) || len(source.Protections) > 0 || source.ObservedUnknown || source.Coverage == CoverageEnvOff {
 		return Finding{}, false
 	}
 	return Finding{

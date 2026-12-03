@@ -21,16 +21,16 @@ const (
 
 var errResticVerify = errors.New("restic verify report: counts out of bounds")
 
-// ResticVerifyParams : le dépôt visé, par son utilisateur.
+// ResticVerifyParams : le dépôt visé, par son utilisateur sur la cible ou, pour
+// la destination externe de la source, par Repo (« external:<id> ») : la source
+// vérifie alors son propre dépôt, sans secret dans l'ordre.
 type ResticVerifyParams struct {
 	User string `json:"user"`
+	Repo string `json:"repo,omitempty"`
 }
 
 func (p ResticVerifyParams) Validate() error {
-	if !IsResticUser(p.User) {
-		return errResticUser
-	}
-	return nil
+	return validateRepository(p.User, p.Repo)
 }
 
 // ResticVerifySecret : le mot de passe du dépôt, que la cible écrit le temps
