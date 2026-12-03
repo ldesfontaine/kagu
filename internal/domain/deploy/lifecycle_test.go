@@ -450,3 +450,47 @@ func TestR_D1_8_OnlyARemovedDeclarationIsPurged(t *testing.T) {
 		t.Errorf("a running service is no longer held by its probe and component: %+v %v", plan, err)
 	}
 }
+
+// R-D1-8 : la déclaration partie, la ligne d'audit de la purge garde le
+// numéro de la dernière version, lu avant que ses versions partent avec elle.
+func TestR_D1_8_ThePurgeAuditKeepsTheLastReleaseNumber(t *testing.T) {
+	b := newPurgeBench(t)
+	ctx := context.Background()
+	id := b.service.ID
+
+	for _, runID := range []string{"run_deploy_1", "run_deploy_2", "run_deploy_3"} {
+		run := action.Run{
+			ID: runID, Kind: agentwire.KindDockerDeploy, MachineID: purgeMachineID, MachineName: "vps-paris-1",
+			AgentID: b.agentID, ServiceID: id, State: action.StateSent, RequestedAt: purgeNow, NotAfter: purgeNow.Add(time.Hour),
+		}
+		draft := action.ReleaseDraft{Snapshot: json.RawMessage(`{}`), Actor: audit.Actor{Kind: audit.ActorOperator, Name: "lucas"}}
+		if _, err := b.db.InsertServiceRun(ctx, run, draft); err != nil {
+			t.Fatalf("insert %s: %v", runID, err)
+		}
+		if _, _, err := b.db.ApplyRunResult(ctx, purgeMachineID, action.Result{RunID: runID, State: action.StateSucceeded}, purgeNow.Add(time.Minute)); err != nil {
+			t.Fatalf("settle %s: %v", runID, err)
+		}
+	}
+
+	run, err := b.deploy.Purge(ctx, id)
+	if err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if err := b.deploy.SettleServiceLife(ctx, finished(run, action.StateSucceeded, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := b.db.ListAuditEvents(ctx, audit.Query{ObjectID: id, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Action == audit.ServicePurge {
+			if event.Details["last_release"] != "3" {
+				t.Errorf("last_release = %q, want 3 (%+v)", event.Details["last_release"], event.Details)
+			}
+			return
+		}
+	}
+	t.Fatalf("no %s line", audit.ServicePurge)
+}

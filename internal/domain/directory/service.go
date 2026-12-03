@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -45,7 +46,7 @@ type Store interface {
 	// PurgeDeclaredService efface un service retiré, ses membres de page de
 	// statut et le lien de ses sondes, dans une transaction ; ErrNotFound s'il
 	// n'est plus retiré.
-	PurgeDeclaredService(ctx context.Context, id string) error
+	PurgeDeclaredService(ctx context.Context, id string) (lastRelease int, err error)
 	DeclaredServicePurgePlan(ctx context.Context, id string) (deletion.Plan, error)
 	// GetUnit rend une unité, ErrUnitNotFound si elle n'existe plus.
 	GetUnit(ctx context.Context, id string) (Unit, error)
@@ -556,12 +557,16 @@ func (d *Directory) PurgeService(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := d.store.PurgeDeclaredService(ctx, id); err != nil {
+	lastRelease, err := d.store.PurgeDeclaredService(ctx, id)
+	if err != nil {
 		return err
 	}
 	d.logger.Info("declared service purged", "service_id", id, "name", found.Name, "folder", found.Folder)
 	event := serviceEvent(audit.ServicePurge, found)
 	event.Details["folder"] = found.Folder
+	if lastRelease > 0 {
+		event.Details["last_release"] = strconv.Itoa(lastRelease)
+	}
 	d.auditor.Record(ctx, event)
 	d.settle(ctx, found.MachineID)
 	d.changed()

@@ -3303,8 +3303,8 @@ champs), droit `docker.update`, sans secret.
   membres de page de statut du service, détache ses sondes et les met en
   pause (`service_id` nul : elles restent, avec leur historique, sous
   Réglages › Sondes), puis la déclaration (`CASCADE` : unités, variables,
-  silences…). Audit `service.purge` : nom, `machine_id`, `folder` ; le numéro
-  de la dernière version (`last_release`) arrive avec T06-16. Les lignes
+  silences…). Audit `service.purge` : nom, `machine_id`, `folder`, `last_release`
+  (dernier numéro de version, lu avant l'effacement). Les lignes
   d'avant restent. Un échec, un refus ou un ordre expiré
   laissent la déclaration en `removed` ; la raison se lit sous le dernier ordre
   du plan (qui lit désormais tous les ordres du service). Un projet dont les
