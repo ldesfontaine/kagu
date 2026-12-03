@@ -91,23 +91,23 @@ func TestCreateAndReplaceService_KeepsTheUnitDataPath(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
 	definition := composeDefinition(remoteID)
-	definition.Units[0].DataMounts = directory.DataMountsOfPath("/var/www/html")
+	definition.Units[0].DataMounts = []directory.DataMount{{Name: "data", Path: "/var/www/html"}}
 
 	created := mustCreate(t, b, definition)
 	read, err := b.db.GetDeclaredService(ctx, created.ID)
-	if err != nil || directory.FirstDataPath(read.Units[0].DataMounts) != "/var/www/html" || directory.FirstDataPath(read.Units[1].DataMounts) != "" {
-		t.Fatalf("dossiers de données %q %q, %v", directory.FirstDataPath(read.Units[0].DataMounts), directory.FirstDataPath(read.Units[1].DataMounts), err)
+	if err != nil || directory.DataMountsSummary(read.Units[0].DataMounts) != "data:/var/www/html" || directory.DataMountsSummary(read.Units[1].DataMounts) != "" {
+		t.Fatalf("dossiers de données %q %q, %v", directory.DataMountsSummary(read.Units[0].DataMounts), directory.DataMountsSummary(read.Units[1].DataMounts), err)
 	}
 
 	replaced := read.Definition()
-	replaced.Units[0].DataMounts = directory.DataMountsOfPath("")
-	replaced.Units[1].DataMounts = directory.DataMountsOfPath("/var/lib/postgresql/data")
+	replaced.Units[0].DataMounts = nil
+	replaced.Units[1].DataMounts = []directory.DataMount{{Name: "data", Path: "/var/lib/postgresql/data"}}
 	if _, err := b.directory.UpdateService(ctx, created.ID, replaced); err != nil {
 		t.Fatal(err)
 	}
 	read, err = b.db.GetDeclaredService(ctx, created.ID)
-	if err != nil || directory.FirstDataPath(read.Units[0].DataMounts) != "" || directory.FirstDataPath(read.Units[1].DataMounts) != "/var/lib/postgresql/data" {
-		t.Fatalf("dossiers de données après remplacement %q %q, %v", directory.FirstDataPath(read.Units[0].DataMounts), directory.FirstDataPath(read.Units[1].DataMounts), err)
+	if err != nil || directory.DataMountsSummary(read.Units[0].DataMounts) != "" || directory.DataMountsSummary(read.Units[1].DataMounts) != "data:/var/lib/postgresql/data" {
+		t.Fatalf("dossiers de données après remplacement %q %q, %v", directory.DataMountsSummary(read.Units[0].DataMounts), directory.DataMountsSummary(read.Units[1].DataMounts), err)
 	}
 }
 

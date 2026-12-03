@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { exerciseScreen, linksOf } from "./support/actions";
+import { label } from "./support/catalog";
 import { expect, test } from "./support/findings";
 import { claimShape, declaredRoutes, matchesRoute, recordedVisits, recordVisit, shapeOf, unreachedRoutes } from "./support/routes";
 
@@ -39,6 +40,21 @@ for (const route of staticRoutes) {
     }
   });
 }
+
+// Le parcours ne prend que la première fiche de chaque forme, et rien ne dit
+// qu'elle a une version : l'onglet Versions (G-19) se cherche sur agora, que
+// les données fictives ont déployé, et se visite par un clic sur l'onglet.
+test("écran /services/annuaire/:id/versions", async ({ page, findings }) => {
+  test.setTimeout(Number(process.env.E2E_TEST_TIMEOUT ?? 20 * 60_000));
+  trackVisits(page);
+  const answer = (await (await page.request.get("/api/directory/services")).json()) as { services: { id: string; name: string }[] };
+  const agora = answer.services.find((candidate) => candidate.name === "agora");
+  expect(agora, "le service agora des données fictives").toBeDefined();
+  await page.goto(`/services/annuaire/${agora?.id}`);
+  await page.locator("nav.tabs").getByRole("link", { name: label("directory.tab_versions"), exact: true }).click();
+  await expect(page).toHaveURL(/\/services\/annuaire\/[^/]+\/versions$/);
+  await exerciseScreen(page, new URL(page.url()).pathname, findings);
+});
 
 test("chaque route du routeur a été visitée", () => {
   const missing = declaredRoutes().filter((route) => !(route in unreachedRoutes) && !recordedVisits().some((path) => matchesRoute(route, path)));

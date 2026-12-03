@@ -6,6 +6,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 const (
@@ -101,9 +102,15 @@ type Unit struct {
 	ContainerName string
 	SystemdUnit   string
 	Ports         []string
-	// DataPath : le premier dossier de données, nommé « data »
-	// (directory.DataMountsOfPath) ; le fichier n'en dit pas plus.
-	DataPath      string
+	// DataMounts : nom et chemin de chaque dossier de données ; le fichier
+	// ne dit pas le Dir, que l'annuaire fige (frozenDataMounts).
+	DataMounts []directory.DataMount
+	// Le vocabulaire Compose d'une unité gérée (D1 §5). Health : secondes
+	// entières, comme la forme JSON d'agentwire.ComposeHealth.
+	Env           map[string]string
+	Expose        []string
+	DependsOn     []string
+	Health        *agentwire.ComposeHealth
 	Command       []string
 	Entrypoint    []string
 	MemoryLimitMB int

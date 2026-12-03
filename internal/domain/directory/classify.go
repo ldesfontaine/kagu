@@ -117,14 +117,14 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"container_name", before.ContainerName, after.ContainerName)
 	c.redefine(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	c.redefine(prefix+"ports", strings.Join(before.Ports, ", "), strings.Join(after.Ports, ", "))
-	c.redefine(prefix+"data_mounts", dataMountsSummary(before.DataMounts), dataMountsSummary(after.DataMounts))
+	c.redefine(prefix+"data_mounts", DataMountsSummary(before.DataMounts), DataMountsSummary(after.DataMounts))
 	c.redefine(prefix+"command", strings.Join(before.Command, " "), strings.Join(after.Command, " "))
 	c.redefine(prefix+"entrypoint", strings.Join(before.Entrypoint, " "), strings.Join(after.Entrypoint, " "))
 	c.redefine(prefix+"memory_limit_mb", memorySummary(before.MemoryLimitMB), memorySummary(after.MemoryLimitMB))
-	c.redefine(prefix+"env", envSummary(before.Env), envSummary(after.Env))
+	c.redefine(prefix+"env", EnvSummary(before.Env), EnvSummary(after.Env))
 	c.redefine(prefix+"expose", strings.Join(before.Expose, ", "), strings.Join(after.Expose, ", "))
 	c.redefine(prefix+"depends_on", strings.Join(before.DependsOn, ", "), strings.Join(after.DependsOn, ", "))
-	c.redefine(prefix+"health", healthSummary(before.Health), healthSummary(after.Health))
+	c.redefine(prefix+"health", HealthSummary(before.Health), HealthSummary(after.Health))
 	c.redefine(prefix+"join_proxy", strconv.FormatBool(before.JoinProxy), strconv.FormatBool(after.JoinProxy))
 	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
@@ -141,8 +141,8 @@ func unitSummary(unit UnitDefinition) string {
 	return unit.Image + ":" + unit.Version
 }
 
-// envSummary dit les variables triées, « NOM=valeur ».
-func envSummary(env map[string]string) string {
+// EnvSummary dit les variables triées, « NOM=valeur ».
+func EnvSummary(env map[string]string) string {
 	pairs := make([]string, 0, len(env))
 	for _, key := range slices.Sorted(maps.Keys(env)) {
 		pairs = append(pairs, key+"="+env[key])
@@ -150,9 +150,10 @@ func envSummary(env map[string]string) string {
 	return strings.Join(pairs, ", ")
 }
 
-// dataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que
-// l'annuaire pose, n'est pas ce que la déclaration demande.
-func dataMountsSummary(mounts []DataMount) string {
+// DataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que
+// l'annuaire pose, n'est pas ce que la déclaration demande. Le plan
+// d'apply le dit de même.
+func DataMountsSummary(mounts []DataMount) string {
 	pairs := make([]string, 0, len(mounts))
 	for _, mount := range mounts {
 		pairs = append(pairs, mount.Name+":"+mount.Path)
@@ -168,9 +169,9 @@ func memorySummary(megabytes int) string {
 	return strconv.Itoa(megabytes)
 }
 
-// healthSummary dit le contrôle de santé en une valeur : le test, puis
+// HealthSummary dit le contrôle de santé en une valeur : le test, puis
 // intervalle, délai, essais et démarrage.
-func healthSummary(health *agentwire.ComposeHealth) string {
+func HealthSummary(health *agentwire.ComposeHealth) string {
 	if health == nil {
 		return ""
 	}

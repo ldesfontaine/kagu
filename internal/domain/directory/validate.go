@@ -167,6 +167,13 @@ func (d ServiceDefinition) validateUnits() error {
 			keys[key] = true
 		}
 	}
+	dependencies := make(map[string][]string, len(d.Units))
+	for _, unit := range d.Units {
+		dependencies[unit.Name] = unit.DependsOn
+	}
+	if !agentwire.IsComposeDependsOnAcyclic(dependencies) {
+		return ErrDependsOnInvalid
+	}
 	return nil
 }
 

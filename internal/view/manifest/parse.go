@@ -15,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Au-delà, le fichier est tellement faux que le reste n'apprend rien.
@@ -434,7 +435,7 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 			case "projects":
 				service.Projects = r.texts(value, key)
 			case "units":
-				service.Units = r.readUnits(value)
+				service.Units = r.readUnits(value, version)
 			}
 		})
 		services = append(services, service)
@@ -442,14 +443,20 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 	return services
 }
 
-func (r *fileReader) readUnits(node *yaml.Node) []Unit {
+func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 	var units []Unit
 	known := []string{
-		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data_path",
-		"command", "entrypoint", "memory_limit_mb", "updates",
+		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data",
+		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "updates",
+	}
+	// R-C1-9 : un fichier de version 1 écrit encore « data_path », un seul
+	// chemin ; il se lit comme le dossier que la migration 072 en a fait.
+	if version == VersionOne {
+		known = append(known, "data_path")
 	}
 	for _, entry := range r.entries(node, "units") {
 		unit := Unit{Line: entry.Line}
+		legacyPath := ""
 		r.fields(entry, "units", known, nil, func(key string, value *yaml.Node) {
 			switch key {
 			case "name":
@@ -466,8 +473,18 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.SystemdUnit = r.text(value, key)
 			case "ports":
 				unit.Ports = r.texts(value, key)
+			case "data":
+				unit.DataMounts = r.readDataMounts(value)
 			case "data_path":
-				unit.DataPath = r.text(value, key)
+				legacyPath = r.text(value, key)
+			case "env":
+				unit.Env = r.environment(value, key)
+			case "expose":
+				unit.Expose = r.texts(value, key)
+			case "depends_on":
+				unit.DependsOn = r.texts(value, key)
+			case "health":
+				unit.Health = r.readHealth(value)
 			case "command":
 				unit.Command = r.texts(value, key)
 			case "entrypoint":
@@ -478,9 +495,83 @@ func (r *fileReader) readUnits(node *yaml.Node) []Unit {
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}
 		})
+		if legacyPath != "" {
+			if len(unit.DataMounts) > 0 {
+				r.add(KeyDuplicateKey, entry, "data_path")
+			}
+			unit.DataMounts = append([]directory.DataMount{{Name: directory.DataPathMount, Path: legacyPath}}, unit.DataMounts...)
+		}
 		units = append(units, unit)
 	}
 	return units
+}
+
+// environment lit « env » : une carte de textes, chaque variable une fois.
+func (r *fileReader) environment(node *yaml.Node, name string) map[string]string {
+	if isNull(node) {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode || node.ShortTag() != "!!map" {
+		r.add(KeyTypeInvalid, node, name)
+		return nil
+	}
+	variables := make(map[string]string, len(node.Content)/2)
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		keyNode, value := node.Content[index], node.Content[index+1]
+		if keyNode.Kind != yaml.ScalarNode {
+			r.add(KeyTypeInvalid, keyNode, name)
+			continue
+		}
+		if _, repeated := variables[keyNode.Value]; repeated {
+			r.add(KeyDuplicateKey, keyNode, keyNode.Value)
+			continue
+		}
+		variables[keyNode.Value] = r.text(value, keyNode.Value)
+	}
+	return variables
+}
+
+// readDataMounts lit « data » : une liste de blocs nom et chemin. Le
+// fichier ne dit pas le Dir : « dir » y est une clé inconnue.
+func (r *fileReader) readDataMounts(node *yaml.Node) []directory.DataMount {
+	var mounts []directory.DataMount
+	for _, entry := range r.entries(node, "data") {
+		var mount directory.DataMount
+		r.fields(entry, "data", []string{"name", "path"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "name":
+				mount.Name = r.text(value, key)
+			case "path":
+				mount.Path = r.text(value, key)
+			}
+		})
+		mounts = append(mounts, mount)
+	}
+	return mounts
+}
+
+// readHealth lit « health » : le test, puis les durées en secondes entières.
+func (r *fileReader) readHealth(node *yaml.Node) *agentwire.ComposeHealth {
+	if isNull(node) {
+		return nil
+	}
+	health := &agentwire.ComposeHealth{}
+	known := []string{"test", "interval", "timeout", "retries", "start_period"}
+	r.fields(node, "health", known, nil, func(key string, value *yaml.Node) {
+		switch key {
+		case "test":
+			health.Test = r.texts(value, key)
+		case "interval":
+			health.IntervalSeconds = r.integer(value, key)
+		case "timeout":
+			health.TimeoutSeconds = r.integer(value, key)
+		case "retries":
+			health.Retries = r.integer(value, key)
+		case "start_period":
+			health.StartPeriodSeconds = r.integer(value, key)
+		}
+	})
+	return health
 }
 
 func (r *fileReader) readProbes(node *yaml.Node) []Probe {

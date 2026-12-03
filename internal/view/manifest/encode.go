@@ -3,14 +3,18 @@ package manifest
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Annotations sont les commentaires de l'export, dans la langue de
@@ -226,7 +230,21 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 		if len(item.Ports) > 0 {
 			entry.add("ports", shortList(item.Ports, quoted))
 		}
-		entry.addText("data_path", item.DataPath)
+		if len(item.DataMounts) > 0 {
+			entry.add("data", sequence(dataMountNodes(item.DataMounts)))
+		}
+		if len(item.Env) > 0 {
+			entry.add("env", environmentNode(item.Env))
+		}
+		if len(item.Expose) > 0 {
+			entry.add("expose", shortList(item.Expose, quoted))
+		}
+		if len(item.DependsOn) > 0 {
+			entry.add("depends_on", shortList(item.DependsOn, text))
+		}
+		if item.Health != nil {
+			entry.add("health", healthNode(*item.Health))
+		}
 		if len(item.Command) > 0 {
 			entry.add("command", shortList(item.Command, quoted))
 		}
@@ -240,6 +258,37 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes
+}
+
+func dataMountNodes(mounts []directory.DataMount) []*yaml.Node {
+	nodes := make([]*yaml.Node, 0, len(mounts))
+	for _, mount := range mounts {
+		entry := block()
+		entry.add("name", text(mount.Name))
+		entry.add("path", text(mount.Path))
+		nodes = append(nodes, entry.Node)
+	}
+	return nodes
+}
+
+// environmentNode écrit les variables par nom, valeurs guillemetées : « 8080 »
+// et « true » restent du texte.
+func environmentNode(variables map[string]string) *yaml.Node {
+	entry := block()
+	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		entry.add(name, quoted(variables[name]))
+	}
+	return entry.Node
+}
+
+func healthNode(health agentwire.ComposeHealth) *yaml.Node {
+	entry := block()
+	entry.add("test", shortList(health.Test, text))
+	entry.add("interval", number(health.IntervalSeconds))
+	entry.add("timeout", number(health.TimeoutSeconds))
+	entry.add("retries", number(health.Retries))
+	entry.add("start_period", number(health.StartPeriodSeconds))
+	return entry.Node
 }
 
 // probeNodes écrit tout champ dont le défaut n'est pas vide, défauts

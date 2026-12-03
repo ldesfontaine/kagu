@@ -49,3 +49,20 @@ func TestR_D5_16_WithoutAPublicURLNoHostIsReserved(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// Une adresse de service n'a pas de port : les crochets d'un hôte IPv6 sans
+// port n'en sont pas un.
+func TestR_D5_2_AnAddressHostHasNoPort(t *testing.T) {
+	d := New(nil, nil)
+	for _, host := range []string{"[2001:db8::1]", "2001:db8::1"} {
+		judged, err := d.JudgeAddress(AddressRequest{Host: host})
+		if err != nil || judged.Host != "2001:db8::1" {
+			t.Errorf("hôte %q : %+v %v, admis sous la forme 2001:db8::1 attendu", host, judged, err)
+		}
+	}
+	for _, host := range []string{"[2001:db8::1]:443", "wiki.example.org:443"} {
+		if _, err := d.JudgeAddress(AddressRequest{Host: host}); !errors.Is(err, ErrAddressHostInvalid) {
+			t.Errorf("hôte %q : %v, address.host_invalid attendu", host, err)
+		}
+	}
+}

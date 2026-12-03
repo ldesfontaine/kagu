@@ -109,7 +109,7 @@ func TestPlan_AMemoryLimitAboveTheMachineIsRefused(t *testing.T) {
 	for _, c := range cases {
 		service := nextcloud()
 		service.Units[0].MemoryLimitMB = c.megabytes
-		b := deploy.New(fakeServices{service: service, memTotal: c.memTotal}, nil, fakeMachines{status: activeMachine("observe,docker.deploy")}, fakeRuns{}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+		b := deploy.New(fakeServices{service: service, memTotal: c.memTotal}, nil, fakeMachines{status: activeMachine("observe,docker.deploy")}, fakeRuns{}, nil, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 		_, err := b.Plan(ctx, serviceID)
 		if key, _ := refusal.KeyOf(err); key != c.want || (c.want == "" && err != nil) {
 			t.Errorf("%s: %v", c.name, err)

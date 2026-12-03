@@ -67,9 +67,15 @@ DELETE /api/directory/services/{id}
 GET /api/directory/services/{id}/delete-plan
 GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
+GET /api/directory/services/{id}/releases
+GET /api/directory/services/{id}/releases/{number}
 POST /api/directory/services/{id}/actions/deploy
 POST /api/directory/services/{id}/actions/redeploy
 POST /api/directory/services/{id}/actions/move
+POST /api/directory/services/{id}/actions/stop
+POST /api/directory/services/{id}/actions/start
+POST /api/directory/services/{id}/actions/remove
+POST /api/directory/services/{id}/actions/purge
 POST /api/directory/services/{id}/addresses
 DELETE /api/directory/services/{id}/addresses/{address}
 POST /api/directory/services/{id}/addresses/actions/check
