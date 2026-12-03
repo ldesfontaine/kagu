@@ -11,6 +11,7 @@ import {
   useDeclaredService,
   useGaps,
   useProjects,
+  useDeployPlan,
   useServiceReleases,
   type DeclaredServiceDetail,
   type BoundObject,
@@ -18,11 +19,14 @@ import {
   type Project,
   type ServiceGap,
   type ServiceBindings,
+  type ServiceRelease,
   type ServiceReleasesResponse,
 } from "../api/directory";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
 import { Failure } from "../components/Failure";
+import { FailureExits } from "../components/FailureExits";
+import { reasonText } from "../components/ActionsCard";
 import { Field, Input } from "../components/Field";
 import { ModalForm } from "../components/ModalForm";
 import { Select } from "../components/Select";
@@ -58,7 +62,7 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
+import { addressesSlug, addressFactOf, backupSourceOf, backupWord, distinctVersions, failureBandOf, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
@@ -132,6 +136,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       />
       <ServiceFacts service={service} containers={containers} />
       <TabNav tabs={tabs} />
+      <ServiceFailure service={service} releases={releases?.releases ?? []} />
       <PendingChanges count={releases?.pending_changes.length ?? 0} />
       {onLogs ? (
         <ServiceLogs containers={containers} />
@@ -193,6 +198,25 @@ function versionFoot(t: Translate, versions: readonly string[]): string {
     return t("directory.fact_version_none");
   }
   return versions.length === 1 ? t("directory.fact_version_foot") : versions.join(" · ");
+}
+
+// Un déploiement raté (R-D2-11) : sa bande, puis ses sorties sous elle, sur
+// l'écran même. La sortie est celle du dernier ordre du service quand c'est
+// le run de la version ratée ; sinon la raison seule.
+function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail; releases: readonly ServiceRelease[] }) {
+  const t = useT();
+  const lastRun = useDeployPlan(service.origin === "compose" ? service.id : null).data?.last_run ?? null;
+  const band = failureBandOf(service.state, releases);
+  if (band === null) {
+    return null;
+  }
+  const output = lastRun !== null && lastRun.id === band.release.run_id ? lastRun.output : [];
+  return (
+    <>
+      <Note tone={band.tone}>{band.key !== null ? t(band.key) : reasonText(t, band.release.reason)}</Note>
+      <FailureExits run={{ reason: band.release.reason, output }} />
+    </>
+  );
 }
 
 // Le bandeau « N modifications attendent le prochain déploiement » : le

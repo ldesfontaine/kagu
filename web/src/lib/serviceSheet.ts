@@ -1,6 +1,6 @@
 import type { Container } from "../api/containers";
 import type { BackupSource } from "../api/backups";
-import type { DeclaredServiceDetail, ServiceUnit } from "../api/directory";
+import type { DeclaredService, DeclaredServiceDetail, ServiceRelease, ServiceUnit } from "../api/directory";
 import type { Translate } from "../i18n/context";
 import { sourceStatus } from "./backupOverview";
 import { servicePath } from "./hierarchy";
@@ -88,4 +88,32 @@ export function backupSourceOf(sources: readonly BackupSource[], serviceID: stri
 // Le libellé de la case Sauvegarde : « À jour », « Pas sauvegardé »…
 export function backupWord(t: Translate, source: BackupSource | undefined): string {
   return t(`backup.status_${sourceStatus(source ?? { protections: [], observed_unknown: false })}`);
+}
+
+// La bande d'un déploiement raté (R-D2-11) : son ton, sa phrase, et la
+// version ratée dont FailureExits dit pourquoi. L'état du service et celui
+// des versions viennent du serveur ; la version ratée est la dernière.
+export interface FailureBand {
+  tone: "warn" | "danger";
+  // null : la phrase est la raison du run (le retour a échoué aussi).
+  key: string | null;
+  release: ServiceRelease;
+}
+
+// Revenu à la version d'avant : service.rolled_back. En échec sans version
+// active, la première n'a pas tenu : service.first_failed. En échec avec une
+// active : la raison du run. null quand la dernière version n'a pas raté.
+export function failureBandOf(state: DeclaredService["state"], releases: readonly ServiceRelease[]): FailureBand | null {
+  const latest = releases[0];
+  if (latest?.state !== "failed") {
+    return null;
+  }
+  if (state === "rolled_back") {
+    return { tone: "warn", key: "service.rolled_back", release: latest };
+  }
+  if (state !== "failed") {
+    return null;
+  }
+  const hasActive = releases.some((release) => release.state === "active");
+  return { tone: "danger", key: hasActive ? null : "service.first_failed", release: latest };
 }

@@ -82,6 +82,11 @@ func newReleaseBench(t *testing.T, options releaseOptions) *releaseBench {
 	if err := b.machines.NoteRootDir(ctx, session.AgentID, "/srv/apps"); err != nil {
 		t.Fatal(err)
 	}
+	// Un agent d'aujourd'hui sait revenir seul : un redéploiement qui a une
+	// version active part avec son filet (R-D2-4).
+	if err := b.machines.NoteServiceRollbackVersion(ctx, session.AgentID, "1"); err != nil {
+		t.Fatal(err)
+	}
 
 	journal := audit.New(b.db, logger)
 	b.directory = directory.New(b.db, logger)

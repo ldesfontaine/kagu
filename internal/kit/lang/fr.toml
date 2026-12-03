@@ -1548,6 +1548,11 @@ memory_placeholder = "512"
 command_label = "Commande"
 command_help = "Facultatif : remplace celle de l'image. Des arguments séparés par des espaces."
 command_placeholder = "serve --port 80"
+first_failed = "La première version n'a pas tenu. Les conteneurs restent pour que tu lises leur journal."
+rolled_back = "La nouvelle version n'a pas tenu : retour à la version d'avant."
+
+[fail]
+why = "Voir pourquoi"
 
 [directory]
 tab_view = "Vue"

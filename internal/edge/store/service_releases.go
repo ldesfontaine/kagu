@@ -85,13 +85,36 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 	if err != nil {
 		return err
 	}
+	judgedBy, err := releaseJudgedBy(ctx, tx, run, report.JudgedBy)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by),
 			image_digests = ? WHERE id = ?`,
-		string(state), run.Reason, at.Unix(), report.JudgedBy, digests, id); err != nil {
+		string(state), run.Reason, at.Unix(), judgedBy, digests, id); err != nil {
 		return fmt.Errorf("settle release: %w", err)
 	}
 	return nil
+}
+
+// releaseJudgedBy lit ce que deploy.JudgedByOf juge : le run entier (sa
+// demande) et le dernier veto du service, dans la transaction qui clôt la
+// version. Seul un run revenu en arrière les lit.
+func releaseJudgedBy(ctx context.Context, tx *sql.Tx, run action.Run, reported string) (string, error) {
+	if !deploy.WentBack(run) {
+		return reported, nil
+	}
+	var requestedAt int64
+	if err := tx.QueryRowContext(ctx, `SELECT requested_at FROM action_runs WHERE id = ?`, run.ID).Scan(&requestedAt); err != nil {
+		return "", fmt.Errorf("read run request: %w", err)
+	}
+	run.RequestedAt = time.Unix(requestedAt, 0)
+	veto, hasVeto, err := lastServiceRun(ctx, tx, run.ServiceID, []agentwire.Kind{agentwire.KindDockerRollback}, "")
+	if err != nil {
+		return "", err
+	}
+	return deploy.JudgedByOf(run, reported, veto, hasVeto), nil
 }
 
 // imageDigestsText écrit les empreintes d'une version en JSON ; nul s'il n'y

@@ -130,6 +130,10 @@ func (w *world) SetServiceLife(context.Context, string, directory.Life) error { 
 
 func (w *world) PurgeService(context.Context, string) error { return nil }
 
+func (w *world) RestoreService(context.Context, string, directory.ServiceDefinition) (directory.Service, error) {
+	return w.service, nil
+}
+
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil
@@ -223,7 +227,8 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	if update.State != deploy.UpdatePending || update.FromVersion != "16.4" || update.ToVersion != "16.5" || update.UnitID != dbUnitID || update.ServiceID != serviceID {
 		t.Fatalf("update %+v", update)
 	}
-	// Un redéploiement simple n'a pas de filet.
+	// Un redéploiement sans version active à retrouver n'a pas de filet
+	// (R-D2-4 : safety_net_test.go le juge avec une version active).
 	if _, err := service.Redeploy(context.Background(), serviceID, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -233,9 +238,10 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	}
 }
 
-// Ce que l'agent rapporte d'une montée remet, ou non, la version d'avant dans
-// l'annuaire.
-func TestSettleUpdate_PutsThePreviousVersionBackOnlyWhenTheMachineWentBack(t *testing.T) {
+// Ce que l'agent rapporte d'une montée remet, ou non, la version d'unité
+// d'avant dans l'annuaire : un refus avant écriture seulement. Un retour
+// reprend l'instantané actif entier (safety_net_test.go).
+func TestSettleUpdate_PutsThePreviousUnitVersionBackOnlyWhenRefused(t *testing.T) {
 	cases := []struct {
 		name     string
 		run      action.Run
@@ -243,8 +249,8 @@ func TestSettleUpdate_PutsThePreviousVersionBackOnlyWhenTheMachineWentBack(t *te
 		restores bool
 		failed   bool
 	}{
-		{"rolled back", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, deploy.UpdateRolledBack, true, false},
-		{"return failed too", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, deploy.UpdateFailed, true, true},
+		{"rolled back", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, deploy.UpdateRolledBack, false, false},
+		{"return failed too", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, deploy.UpdateFailed, false, true},
 		{"refused before writing", action.Run{State: action.StateRefused, Reason: agentwire.ReasonDiskFull}, deploy.UpdateRefused, true, false},
 		{"confirmed", action.Run{State: action.StateSucceeded}, deploy.UpdateConfirmed, false, false},
 	}

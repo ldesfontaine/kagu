@@ -343,6 +343,24 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 	return d.store.GetDeclaredService(ctx, id)
 }
 
+// RestoreService remet la déclaration d'un service à l'instantané d'une
+// version (R-D2-4), par l'édition : jugée, écrite et auditée comme elle. Une
+// unité de l'instantané retirée depuis revient comme une unité nouvelle :
+// son identifiant n'existe plus.
+func (d *Directory) RestoreService(ctx context.Context, id string, snapshot ServiceDefinition) (Service, error) {
+	current, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
+		return Service{}, err
+	}
+	snapshot.Units = slices.Clone(snapshot.Units)
+	for index, unit := range snapshot.Units {
+		if !slices.ContainsFunc(current.Units, func(kept Unit) bool { return kept.ID == unit.ID }) {
+			snapshot.Units[index].ID = ""
+		}
+	}
+	return d.UpdateService(ctx, id, snapshot)
+}
+
 // CheckDeclaration juge une déclaration complétée comme la création et
 // l'édition la jugent : le nom saisi (before est celui d'avant, vide à la
 // création), puis la définition. Rien n'est lu en base : l'environnement et

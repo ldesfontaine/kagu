@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -51,6 +52,9 @@ type Declarations interface {
 	// PurgeService efface la déclaration d'un service retiré, son dossier
 	// effacé (R-D1-8).
 	PurgeService(ctx context.Context, serviceID string) error
+	// RestoreService remet la déclaration d'un service à l'instantané d'une
+	// version (R-D2-4).
+	RestoreService(ctx context.Context, serviceID string, definition directory.ServiceDefinition) (directory.Service, error)
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -83,6 +87,8 @@ type Service struct {
 	sender       Sender
 	logger       *slog.Logger
 	now          func() time.Time
+	// vetoing tient lire-puis-envoyer le veto d'un seul tenant (ProbeFailed).
+	vetoing sync.Mutex
 }
 
 func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
@@ -273,9 +279,6 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if !plan.MachineOnline {
 		return action.Run{}, action.ErrMachineOffline
 	}
-	if !plan.CanRollBack {
-		return action.Run{}, ErrRollbackUnavailable
-	}
 	if unit.Digest != "" {
 		return action.Run{}, ErrUnitPinnedDigest
 	}
@@ -339,12 +342,12 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 }
 
 // send juge, puis envoie. upgrade porte une montée de version (son compose,
-// son filet, sa version écrite sous le verrou) ; nil : un (re)déploiement
-// sans filet. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
-// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run.
-// Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
-// l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
-// qui n'a pas encore de dossier.
+// sa version écrite sous le verrou) ; nil : un (re)déploiement de la
+// déclaration. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
+// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run, et son
+// filet (safetyNet). Ordre des contrôles : le plan, le rangement, le projet
+// partagé, le droit, l'agent, déjà déployé ou non, l'.env, le filet ; puis la
+// prise en main d'un service qui n'a pas encore de dossier.
 func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, upgrade *unitUpgrade) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
@@ -372,6 +375,10 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if err != nil {
 		return action.Run{}, err
 	}
+	safety, err := s.safetyNet(ctx, plan, redeploy, upgrade != nil)
+	if err != nil {
+		return action.Run{}, err
+	}
 	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
 	// ligne, rien ne se fige pour elle.
 	if !plan.Service.HasFolder() {
@@ -383,11 +390,8 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 		}
 	}
 	compose, sent := plan.Compose, plan.Service
-	var safety *agentwire.ServiceRollback
 	if upgrade != nil {
-		net := agentwire.DefaultServiceRollback()
-		compose, safety = string(upgrade.compose), &net
-		sent = withVersion(plan.Service, upgrade.unitID, upgrade.version)
+		compose, sent = string(upgrade.compose), withVersion(plan.Service, upgrade.unitID, upgrade.version)
 	}
 	release, err := releaseDraft(sent, compose)
 	if err != nil {
@@ -420,6 +424,28 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	return run, nil
 }
 
+// safetyNet rend le filet d'un ordre (R-D2-4, R-VIE-3) : une montée, et tout
+// redéploiement d'un service qui a une version active, sont jugés ; l'agent
+// revient seul à l'active si la santé est mauvaise. Un agent qui ne sait pas
+// revenir est refusé : la version deviendrait active sans jugement. nil : un
+// premier déploiement, ou aucune version active à retrouver.
+func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, upgrade bool) (*agentwire.ServiceRollback, error) {
+	if !redeploy {
+		return nil, nil
+	}
+	if !upgrade {
+		_, hasActive, err := s.activeRelease(ctx, plan.Service.ID)
+		if err != nil || !hasActive {
+			return nil, err
+		}
+	}
+	if !plan.CanRollBack {
+		return nil, ErrRollbackUnavailable
+	}
+	net := agentwire.DefaultServiceRollback()
+	return &net, nil
+}
+
 // secretOf prépare le secret de l'ordre : le contenu de l'.env, jugé. nil
 // quand il n'y en a pas (absent ou vide). La limite est celle du secret signé
 // avec l'ordre, une fois écrit en JSON.
@@ -442,10 +468,11 @@ func secretOf(env *string) (json.RawMessage, error) {
 
 // LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,
 // ARB-18). Un ordre qui écrit le dossier (DeploymentKinds) : le dossier écrit
-// et Compose lancé, running ; Compose en échec ou l'ordre coupé (le dossier a
-// pu être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini),
-// failed ; l'agent a regardé et le dossier manque, declared. Un geste
-// (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
+// et Compose lancé, running ; santé mauvaise et l'agent revenu à la version
+// d'avant, rolled_back ; Compose en échec, l'ordre coupé (le dossier a pu
+// être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini) ou le
+// retour lui-même en échec, failed ; l'agent a regardé et le dossier manque,
+// declared. Un geste (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
 // dit rien du dossier, la vie ne change pas.
 func LifeAfter(run action.Run) (directory.Life, bool) {
 	if life, settles, isGesture := lifeAfterGesture(run); isGesture {
@@ -456,7 +483,10 @@ func LifeAfter(run action.Run) (directory.Life, bool) {
 		return "", false
 	case run.State == action.StateSucceeded:
 		return directory.LifeRunning, true
-	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout):
+	case run.State == action.StateFailed && run.Reason == agentwire.ReasonRolledBackVersion:
+		return directory.LifeRolledBack, true
+	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout ||
+		run.Reason == agentwire.ReasonRollbackFailed):
 		return directory.LifeFailed, true
 	case run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing:
 		return directory.LifeDeclared, true

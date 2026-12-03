@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -39,9 +40,15 @@ func ReleaseStates() []ReleaseState {
 	return []ReleaseState{ReleasePending, ReleaseActive, ReleaseSuperseded, ReleaseFailed, ReleaseAwaitingDecision, ReleaseRefused}
 }
 
-// JudgedByNone : rien n'a jugé la santé de la version (la version 1 de la
-// migration, et toute version tant que le filet de T06-18 n'existe pas).
-const JudgedByNone = "none"
+// Ce qui a jugé la santé d'une version, en plus de ce que l'agent rapporte
+// (agentwire.JudgedByHealthcheck, JudgedByStable). JudgedByNone : rien (la
+// version 1 de la migration, un premier déploiement sans filet).
+// JudgedByProbes : le veto du serveur, une sonde liée tombée pendant la
+// fenêtre (R-VIE-3) ; jamais rapporté par un agent.
+const (
+	JudgedByNone   = "none"
+	JudgedByProbes = "probes"
+)
 
 // MaxReleases : les versions gardées par service (R-D2-7).
 const MaxReleases = 50
@@ -98,6 +105,31 @@ func ReleaseStateOf(run action.Run) (ReleaseState, bool) {
 		return ReleaseFailed, true
 	}
 	return "", false
+}
+
+// WentBack dit qu'un docker.update a vu une santé mauvaise et que l'agent est
+// revenu à la version d'avant, ou l'a tenté (R-D2-4).
+func WentBack(run action.Run) bool {
+	return run.Kind == agentwire.KindDockerUpdate && run.State == action.StateFailed &&
+		(run.Reason == agentwire.ReasonRolledBackVersion || run.Reason == agentwire.ReasonRollbackFailed)
+}
+
+// vetoOfWindow dit que veto, le dernier docker.rollback du service, a été
+// demandé pendant la fenêtre de update : un veto par fenêtre (R-VIE-3).
+func vetoOfWindow(update, veto action.Run) bool {
+	return veto.ServiceID == update.ServiceID && !veto.RequestedAt.Before(update.RequestedAt)
+}
+
+// JudgedByOf rend ce qui a jugé la version d'un run fini : les sondes quand
+// l'agent est revenu après le veto de sa fenêtre, pris par l'agent
+// (succeeded) ; sinon ce que l'agent a rapporté. veto est le dernier
+// docker.rollback du service, hasVeto faux s'il n'y en a aucun. Un veto
+// refusé (la fenêtre venait de se fermer) ne juge rien.
+func JudgedByOf(run action.Run, reported string, veto action.Run, hasVeto bool) string {
+	if WentBack(run) && hasVeto && veto.State == action.StateSucceeded && vetoOfWindow(run, veto) {
+		return JudgedByProbes
+	}
+	return reported
 }
 
 // ReleasesToDrop rend les rangs à effacer pour qu'un service garde au plus
@@ -190,15 +222,56 @@ func (s *Service) Release(ctx context.Context, serviceID string, number int) (Re
 // déclaration comparée à l'instantané de la version active. Sans version
 // active, rien n'attend : rien n'a encore tourné.
 func (s *Service) ReleasePendingChanges(ctx context.Context, serviceID string, releases []Release) ([]directory.Field, error) {
-	index := slices.IndexFunc(releases, func(release Release) bool { return release.State == ReleaseActive })
-	if index < 0 {
+	active, found := activeOf(releases)
+	if !found {
 		return nil, nil
 	}
 	service, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return nil, err
 	}
-	return PendingChanges(releases[index].Snapshot, service)
+	return PendingChanges(active.Snapshot, service)
+}
+
+// activeOf rend la version active d'une liste : une au plus par service.
+func activeOf(releases []Release) (Release, bool) {
+	index := slices.IndexFunc(releases, func(release Release) bool { return release.State == ReleaseActive })
+	if index < 0 {
+		return Release{}, false
+	}
+	return releases[index], true
+}
+
+// activeRelease lit la version active d'un service ; faux s'il n'en a pas
+// (jamais déployé avec succès), ou sans lecteur de versions.
+func (s *Service) activeRelease(ctx context.Context, serviceID string) (Release, bool, error) {
+	if s.releases == nil {
+		return Release{}, false, nil
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, serviceID)
+	if err != nil {
+		return Release{}, false, fmt.Errorf("read releases: %w", err)
+	}
+	active, found := activeOf(releases)
+	return active, found, nil
+}
+
+// restoreActiveDeclaration remet la déclaration du service à l'instantané de
+// sa version active, entier (R-D2-4) : la version tentée n'a pas tenu, la
+// machine porte de nouveau l'active. Sans version active, rien à remettre.
+// L'écriture passe par l'annuaire, sous l'acteur « deploy » : l'audit dit
+// qui a changé la déclaration.
+func (s *Service) restoreActiveDeclaration(ctx context.Context, serviceID string) error {
+	active, found, err := s.activeRelease(ctx, serviceID)
+	if err != nil || !found {
+		return err
+	}
+	var definition directory.ServiceDefinition
+	if err := json.Unmarshal(active.Snapshot, &definition); err != nil {
+		return fmt.Errorf("decode release snapshot: %w", err)
+	}
+	_, err = s.declarations.RestoreService(audit.WithActor(ctx, audit.Rule("deploy")), serviceID, definition)
+	return err
 }
 
 // releaseDraft prépare la version que l'ordre écrit avec son run :
