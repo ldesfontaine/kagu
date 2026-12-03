@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { reauth } from "../api/auth";
 import { useAction } from "../hooks/useAction";
 import { useT } from "../i18n/context";
-import { reauthThenPerform, type Confirm, type ReauthAnswer, type ReauthConfirm } from "../lib/confirmGesture";
+import { reauthThenPerform, typedNameMatches, type Confirm, type ReauthAnswer, type ReauthConfirm } from "../lib/confirmGesture";
 import { Note } from "./Card";
 import { ConfirmDialog } from "./ConfirmModal";
 import { Failure } from "./Failure";
@@ -12,7 +12,9 @@ import { Field, Input } from "./Field";
 // La fenêtre de confirmation d'un geste (brique B-4), bâtie sur ConfirmDialog
 // et Modal. confirm dit ce qu'elle fait confirmer ; les modes « click »,
 // « typeName », « reauth » et « request » sont branchés. En « click », le clic
-// suffit. En « typeName », le bouton attend que le nom soit retapé tel quel. En
+// suffit. En « typeName », elle montre le plan (children) puis fait retaper
+// le nom tel quel : le bouton reste fermé tant qu'il n'est pas exact, ou que
+// blocked le dit (le plan pas encore montré). En
 // « reauth », en native, elle redemande le mot de passe, et le code s'il est
 // actif, puis lance le geste ; en SSO, elle ne demande rien et le dit. En « request », elle montre ce que la demande d'un
 // jeton ferait (children), et le clic la confirme. La fenêtre reste ouverte
@@ -26,6 +28,7 @@ export function ConfirmGesture({
   perform,
   onDone,
   onClose,
+  blocked = false,
   children,
 }: {
   confirm: Confirm;
@@ -35,6 +38,9 @@ export function ConfirmGesture({
   perform: () => Promise<void>;
   onDone: () => void;
   onClose: () => void;
+  // Le bouton reste fermé tant que la fenêtre n'a pas montré ce qu'elle doit
+  // montrer (le plan d'une purge, chargé ou en erreur).
+  blocked?: boolean;
   children?: ReactNode;
 }) {
   const action = useAction();
@@ -56,7 +62,7 @@ export function ConfirmGesture({
       onClose={onClose}
       stays
       busy={action.busy}
-      ready={confirm.mode !== "typeName" || typedName === confirm.name}
+      ready={!blocked && (confirm.mode !== "typeName" || typedNameMatches(confirm.name, typedName))}
       dirty={answer.password !== "" || answer.code !== "" || typedName !== ""}
     >
       {children}

@@ -1133,6 +1133,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
     requested_at: value,
     settled_at: value,
   }),
+  gestures: value,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {

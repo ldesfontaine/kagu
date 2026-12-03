@@ -46,3 +46,9 @@ export async function reauthThenPerform(
   }
   await perform();
 }
+
+// typedNameMatches : le nom tapé est celui de l'objet, à l'identique (ni
+// casse, ni espace pardonnés). Le geste qui ne se défait pas attend ce nom.
+export function typedNameMatches(name: string, typed: string): boolean {
+  return typed === name;
+}

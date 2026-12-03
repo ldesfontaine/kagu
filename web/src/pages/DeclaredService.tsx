@@ -294,7 +294,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <AttachedContainers gap={gap} />
         <ServiceLinks serviceID={service.id} />
         <BindingsCard links={service.links} />
-        {service.origin === "compose" && <DeployCard serviceID={service.id} />}
+        {service.origin === "compose" && <DeployCard serviceID={service.id} serviceName={service.name} />}
       </div>
       <aside className="service-aside">
         <Card>
