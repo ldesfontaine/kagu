@@ -732,6 +732,16 @@ const counts = shape<Counts>("Counts", {
 
 type DeclaredServiceJSON = DeclaredServicesResponse["services"][number];
 
+const unitHealth = shape<NonNullable<DeclaredServiceJSON["units"][number]["health"]>>("UnitHealth", {
+  test: value,
+  interval: value,
+  timeout: value,
+  retries: value,
+  start_period: value,
+});
+
+const dataMount = shape<DeclaredServiceJSON["units"][number]["data_mounts"][number]>("DataMount", { name: value, path: value, dir: value });
+
 const serviceUnit = shape<DeclaredServiceJSON["units"][number]>("ServiceUnit", {
   id: value,
   name: value,
@@ -742,8 +752,15 @@ const serviceUnit = shape<DeclaredServiceJSON["units"][number]>("ServiceUnit", {
   container_name: value,
   systemd_unit: value,
   ports: value,
-  data_path: value,
+  data_mounts: dataMount,
   update_policy: value,
+  command: value,
+  entrypoint: value,
+  memory_limit_mb: value,
+  env: dictionaryOf(value),
+  expose: value,
+  depends_on: value,
+  health: unitHealth,
   observed: shape("ObservedUnit", { presence: value, load: value, active: value, sub: value, reported_at: value }),
 });
 
@@ -887,8 +904,15 @@ const proposal = shape<ProposalResponse>("ProposalResponse", {
       container_name: value,
       systemd_unit: value,
       ports: value,
-      data_path: value,
+      data_mounts: shape("DataMountRequest", { name: value, path: value }),
       update_policy: optional(value),
+      command: optional(value),
+      entrypoint: optional(value),
+      memory_limit_mb: optional(value),
+      env: optional(dictionaryOf(value)),
+      expose: optional(value),
+      depends_on: optional(value),
+      health: optional(unitHealth),
     }),
   }),
 });

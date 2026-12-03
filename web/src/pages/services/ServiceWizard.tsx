@@ -21,7 +21,9 @@ import {
   categories,
   emptyServiceForm,
   emptyUnitForm,
+  firstDataPath,
   hasAdvancedUnitValues,
+  hasBlankFirstFolder,
   natures,
   origins,
   serviceFormStart,
@@ -29,6 +31,7 @@ import {
   toggled,
   unitSummary,
   updatePolicies,
+  withFirstDataPath,
   type ServiceFormValues,
   type UnitFormValues,
 } from "../../lib/directory";
@@ -292,6 +295,8 @@ function stepsOf(
     {
       id: "units",
       title: t("directory.step_units"),
+      // Un premier dossier vidé devant d'autres : le refus est celui du serveur.
+      validate: () => (values.origin !== "binary" && values.units.some((unit) => hasBlankFirstFolder(unit.dataMounts)) ? "directory.data_path_invalid" : null),
       render: () => (
         <>
           <p className="secondary">{t(values.origin === "compose" ? "directory.units_help_compose" : "directory.units_help")}</p>
@@ -449,13 +454,18 @@ function UnitEditor({
         </div>
         {origin !== "binary" && (
           <>
-            <Field label={t("directory.data_path_label")} htmlFor={`${prefix}-data`} tip={t("directory.data_path_tip")}>
+            <Field
+              label={t("directory.data_path_label")}
+              htmlFor={`${prefix}-data`}
+              tip={t("directory.data_path_tip")}
+              help={hasBlankFirstFolder(unit.dataMounts) ? t("directory.data_path_invalid") : undefined}
+            >
               <Input
                 id={`${prefix}-data`}
                 mono
                 type="text"
-                value={unit.dataPath}
-                onChange={(event) => change("dataPath", event.target.value)}
+                value={firstDataPath(unit.dataMounts)}
+                onChange={(event) => change("dataMounts", withFirstDataPath(unit.dataMounts, event.target.value))}
                 placeholder={t("directory.data_path_placeholder")}
                 maxLength={255}
                 autoComplete="off"

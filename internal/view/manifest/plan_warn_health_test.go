@@ -8,9 +8,8 @@ import (
 )
 
 // health.test (T06-08) lance aussi une commande dans le conteneur : son
-// ajout ou son changement sonne comme command (ARB-19). Le fichier d'apply
-// ne porte pas encore health (ticket d'entrée des champs de T06-08,
-// ARB-48) : le juge se prouve ici, sur les définitions.
+// ajout ou son changement sonne comme command (ARB-19). Le juge se prouve
+// ici sur les définitions ; par le fichier, TestR_C1_11_AHealthTestIsSignalled….
 func TestR_C1_11_AHealthTestRaisesTheCommandSignal(t *testing.T) {
 	withTest := func(arguments ...string) directory.UnitDefinition {
 		return directory.UnitDefinition{Name: "app", Health: &agentwire.ComposeHealth{Test: arguments}}

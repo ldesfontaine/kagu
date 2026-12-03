@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // pendingPrefix marque, dans une définition du plan, l'identifiant d'un objet
@@ -75,6 +77,26 @@ func (d *fieldDiff) list(field string, before, after []string) {
 	if !slices.Equal(before, after) {
 		d.fields = append(d.fields, FieldChange{Field: field, Before: joinLabels(before), After: joinLabels(after)})
 	}
+}
+
+func (d *fieldDiff) environment(field string, before, after map[string]string) {
+	if !maps.Equal(before, after) {
+		d.fields = append(d.fields, FieldChange{Field: field, Before: directory.EnvSummary(before), After: directory.EnvSummary(after)})
+	}
+}
+
+func (d *fieldDiff) health(field string, before, after *agentwire.ComposeHealth) {
+	if !sameHealth(before, after) {
+		d.fields = append(d.fields, FieldChange{Field: field, Before: directory.HealthSummary(before), After: directory.HealthSummary(after)})
+	}
+}
+
+func sameHealth(a, b *agentwire.ComposeHealth) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return slices.Equal(a.Test, b.Test) && a.IntervalSeconds == b.IntervalSeconds && a.TimeoutSeconds == b.TimeoutSeconds &&
+		a.Retries == b.Retries && a.StartPeriodSeconds == b.StartPeriodSeconds
 }
 
 func (d *fieldDiff) number(field string, before, after int) {
@@ -189,7 +211,11 @@ func diffUnit(diff *fieldDiff, before, after directory.UnitDefinition) {
 	diff.text(prefix+"container_name", before.ContainerName, after.ContainerName)
 	diff.text(prefix+"systemd_unit", before.SystemdUnit, after.SystemdUnit)
 	diff.list(prefix+"ports", before.Ports, after.Ports)
-	diff.text(prefix+"data_path", directory.FirstDataPath(before.DataMounts), directory.FirstDataPath(after.DataMounts))
+	diff.text(prefix+"data", directory.DataMountsSummary(before.DataMounts), directory.DataMountsSummary(after.DataMounts))
+	diff.environment(prefix+"env", before.Env, after.Env)
+	diff.list(prefix+"expose", before.Expose, after.Expose)
+	diff.list(prefix+"depends_on", before.DependsOn, after.DependsOn)
+	diff.health(prefix+"health", before.Health, after.Health)
 	diff.list(prefix+"command", before.Command, after.Command)
 	diff.list(prefix+"entrypoint", before.Entrypoint, after.Entrypoint)
 	diff.number(prefix+"memory_limit_mb", before.MemoryLimitMB, after.MemoryLimitMB)

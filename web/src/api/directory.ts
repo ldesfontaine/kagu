@@ -23,9 +23,38 @@ type DeclaredBy = "operator";
 // registre (ignore).
 export type UpdatePolicy = "watch" | "hold" | "ignore";
 
+// Un contrôle de santé de forme CMD : le test est la liste des arguments, les
+// durées sont en secondes.
+interface UnitHealth {
+  test: string[];
+  interval: number;
+  timeout: number;
+  retries: number;
+  start_period: number;
+}
+
+// Un dossier de données : le chemin dans le conteneur, monté depuis data/<dir>.
+export interface DataMount {
+  name: string;
+  path: string;
+}
+
+// Le vocabulaire Compose d'une unité gérée : le serveur le juge et le rend, le
+// formulaire ne l'édite pas encore et le renvoie tel quel.
+export interface UnitComposeFields {
+  command: string[];
+  entrypoint: string[];
+  // 0 : aucune limite.
+  memory_limit_mb: number;
+  env: Record<string, string>;
+  expose: string[];
+  depends_on: string[];
+  health: UnitHealth | null;
+}
+
 // Une pièce d'un service déclaré. Pour un service Compose, son nom est celui
 // du service dans le projet.
-export interface ServiceUnit {
+export interface ServiceUnit extends UnitComposeFields {
   id: string;
   name: string;
   kind: "container" | "binary";
@@ -35,8 +64,9 @@ export interface ServiceUnit {
   container_name: string;
   systemd_unit: string;
   ports: string[];
-  // Le dossier du conteneur monté depuis data/<unité> au déploiement ; vide : aucun.
-  data_path: string;
+  // Les dossiers du conteneur montés depuis data/ au déploiement ; le dir est
+  // celui que le serveur a figé, jamais renvoyé par le formulaire.
+  data_mounts: (DataMount & { dir: string })[];
   // « watch » pour un binaire : la politique ne vaut que pour un conteneur.
   update_policy: UpdatePolicy;
   // Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour un conteneur.
@@ -309,7 +339,7 @@ export interface ContainerDirectory {
 // Le corps de la création comme de l'édition d'un service ; lib/directory
 // le construit depuis le formulaire. Une unité y est celle que le serveur
 // rend, sans son genre, que le corps ne porte pas.
-type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed">;
+type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed" | "data_mounts"> & { data_mounts: DataMount[] };
 
 export interface ServiceRequest {
   machine_id: string;
@@ -331,7 +361,7 @@ export interface ServiceRequest {
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
-type ProposedUnit = Omit<ServiceUnitRequest, "update_policy"> & { update_policy?: UpdatePolicy };
+type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitComposeFields> & { update_policy?: UpdatePolicy } & Partial<UnitComposeFields>;
 
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
