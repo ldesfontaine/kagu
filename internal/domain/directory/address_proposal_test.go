@@ -11,22 +11,22 @@ import (
 
 // Le test qui ferme R-D5-6, tel que le ticket le dit.
 func TestR_D5_6(t *testing.T) {
-	const base = "apps.exemple.fr"
+	const base = "apps.example.org"
 	cases := []struct {
 		name string
 		in   proposalCase
 		want string
 	}{
-		{"principal", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "production", Main: true}, "wiki.apps.exemple.fr"},
-		{"autre environnement", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "preprod"}, "wiki-preprod.apps.exemple.fr"},
-		{"projet d'un autre nom", proposalCase{Base: base, Service: "wordpress", Project: "jiffy", Environment: "production", Main: true}, "jiffy-wordpress.apps.exemple.fr"},
-		{"projet d'un autre nom, autre environnement", proposalCase{Base: base, Service: "wordpress", Project: "jiffy", Environment: "preprod"}, "jiffy-wordpress-preprod.apps.exemple.fr"},
+		{"principal", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "production", Main: true}, "wiki.apps.example.org"},
+		{"autre environnement", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "preprod"}, "wiki-preprod.apps.example.org"},
+		{"projet d'un autre nom", proposalCase{Base: base, Service: "wordpress", Project: "jiffy", Environment: "production", Main: true}, "jiffy-wordpress.apps.example.org"},
+		{"projet d'un autre nom, autre environnement", proposalCase{Base: base, Service: "wordpress", Project: "jiffy", Environment: "preprod"}, "jiffy-wordpress-preprod.apps.example.org"},
 		// Le principal est celui qui porte main = 1, quel que soit son nom
 		// (04-modele-donnees.md:383) : « preprod » principal donne l'adresse nue.
-		{"le principal s'appelle preprod", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "preprod", Main: true}, "wiki.apps.exemple.fr"},
+		{"le principal s'appelle preprod", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "preprod", Main: true}, "wiki.apps.example.org"},
 		// Une production non principale n'est pas le principal.
-		{"production non principale", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "production"}, "wiki-production.apps.exemple.fr"},
-		{"un domaine nu sert de base", proposalCase{Base: "exemple.fr", Service: "wiki", Project: "wiki", Environment: "production", Main: true}, "wiki.exemple.fr"},
+		{"production non principale", proposalCase{Base: base, Service: "wiki", Project: "wiki", Environment: "production"}, "wiki-production.apps.example.org"},
+		{"un domaine nu sert de base", proposalCase{Base: "example.org", Service: "wiki", Project: "wiki", Environment: "production", Main: true}, "wiki.example.org"},
 	}
 	for _, c := range cases {
 		// Pas de t.Run : un saut dans un sous-test laisserait le test vert.
@@ -49,8 +49,8 @@ func TestR_D5_6_WithoutABaseDomainThereIsNoProposal(t *testing.T) {
 // proposé comme le principal. Point ouvert 7 de PREP-T07-06 ; le test prend la
 // proposition.
 func TestR_D5_6_AnUnplacedServiceIsProposedItsOwnName(t *testing.T) {
-	got, ok := proposeAddressForTest(t, proposalCase{Base: "apps.exemple.fr", Service: "wiki"})
-	if !ok || got != "wiki.apps.exemple.fr" {
+	got, ok := proposeAddressForTest(t, proposalCase{Base: "apps.example.org", Service: "wiki"})
+	if !ok || got != "wiki.apps.example.org" {
 		t.Errorf("service non rangé : %q (%v)", got, ok)
 	}
 }
@@ -61,9 +61,9 @@ func TestR_D5_6_AnUnplacedServiceIsProposedItsOwnName(t *testing.T) {
 func TestR_D5_6_AProposedHostIsAlwaysAValidHostname(t *testing.T) {
 	long := "a123456789a123456789a123456789"
 	for _, in := range []proposalCase{
-		{Base: "apps.exemple.fr", Service: long, Project: long, Environment: "preprod"},
-		{Base: "apps.exemple.fr", Service: long + "b", Project: "jiffy", Environment: "production", Main: true},
-		{Base: "apps.exemple.fr", Service: "wiki", Project: "wiki", Environment: "preprod"},
+		{Base: "apps.example.org", Service: long, Project: long, Environment: "preprod"},
+		{Base: "apps.example.org", Service: long + "b", Project: "jiffy", Environment: "production", Main: true},
+		{Base: "apps.example.org", Service: "wiki", Project: "wiki", Environment: "preprod"},
 	} {
 		if got, ok := proposeAddressForTest(t, in); ok && !machine.IsHostname(got) {
 			t.Errorf("%+v : %q n'est pas un nom d'hôte", in, got)
@@ -75,7 +75,7 @@ func TestR_D5_6_AProposedHostIsAlwaysAValidHostname(t *testing.T) {
 // concurrence (« address.host_taken » est T07-05, R-D5-16). Appelée deux fois,
 // elle rend la même chose.
 func TestR_D5_6_TheProposalIsPureAndStable(t *testing.T) {
-	in := proposalCase{Base: "apps.exemple.fr", Service: "wiki", Project: "wiki", Environment: "preprod"}
+	in := proposalCase{Base: "apps.example.org", Service: "wiki", Project: "wiki", Environment: "preprod"}
 	first, _ := proposeAddressForTest(t, in)
 	second, _ := proposeAddressForTest(t, in)
 	if first != second {

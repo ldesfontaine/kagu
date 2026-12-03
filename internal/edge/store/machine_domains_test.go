@@ -38,18 +38,18 @@ func TestR_D5_23_TheBaseDomainIsUniqueWhenItIsNotEmpty(t *testing.T) {
 	// Deux machines sans domaine : le vide n'est pas un doublon.
 	exec(t, db, `UPDATE machines SET base_domain = '' WHERE id IN ('m1', 'm2', 'm3')`)
 
-	exec(t, db, `UPDATE machines SET base_domain = 'apps.exemple.fr' WHERE id = 'm1'`)
-	_, err := db.sql.Exec(`UPDATE machines SET base_domain = 'apps.exemple.fr' WHERE id = 'm2'`)
+	exec(t, db, `UPDATE machines SET base_domain = 'apps.example.org' WHERE id = 'm1'`)
+	_, err := db.sql.Exec(`UPDATE machines SET base_domain = 'apps.example.org' WHERE id = 'm2'`)
 	if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
 		t.Fatalf("le même domaine de base sur une seconde machine : %v, attendu une contrainte UNIQUE", err)
 	}
 	// Un autre domaine passe ; la machine qui le porte peut le redire.
-	exec(t, db, `UPDATE machines SET base_domain = 'apps-eu.exemple.fr' WHERE id = 'm2'`)
-	exec(t, db, `UPDATE machines SET base_domain = 'apps.exemple.fr' WHERE id = 'm1'`)
+	exec(t, db, `UPDATE machines SET base_domain = 'apps-eu.example.org' WHERE id = 'm2'`)
+	exec(t, db, `UPDATE machines SET base_domain = 'apps.example.org' WHERE id = 'm1'`)
 
 	// Le retirer le rend à qui le veut.
 	exec(t, db, `UPDATE machines SET base_domain = '' WHERE id = 'm1'`)
-	exec(t, db, `UPDATE machines SET base_domain = 'apps.exemple.fr' WHERE id = 'm3'`)
+	exec(t, db, `UPDATE machines SET base_domain = 'apps.example.org' WHERE id = 'm3'`)
 }
 
 // R-D5-22 : le nom public n'a pas d'index : deux machines derrière le même
@@ -60,8 +60,8 @@ func TestR_D5_22_ThePublicNameHasNoUniqueIndex(t *testing.T) {
 	db := openTestDB(t)
 	insertBareMachine(t, db, "m1", "vps-1")
 	insertBareMachine(t, db, "m2", "vps-2")
-	exec(t, db, `UPDATE machines SET public_name = 'vps-1.exemple.fr' WHERE id = 'm1'`)
-	exec(t, db, `UPDATE machines SET public_name = 'vps-1.exemple.fr' WHERE id = 'm2'`)
+	exec(t, db, `UPDATE machines SET public_name = 'vps-1.example.org' WHERE id = 'm1'`)
+	exec(t, db, `UPDATE machines SET public_name = 'vps-1.example.org' WHERE id = 'm2'`)
 }
 
 // La migration n'efface rien : une machine d'avant garde son adresse, que
@@ -69,7 +69,7 @@ func TestR_D5_22_ThePublicNameHasNoUniqueIndex(t *testing.T) {
 func TestR_D5_22_TheMachineAddressStaysWhatServeSaw(t *testing.T) {
 	db := openTestDB(t)
 	exec(t, db, `INSERT INTO machines (id, name, address, created_at) VALUES ('m1', 'vps-1', '203.0.113.7', 1)`)
-	exec(t, db, `UPDATE machines SET public_name = 'vps-1.exemple.fr', base_domain = 'apps.exemple.fr' WHERE id = 'm1'`)
+	exec(t, db, `UPDATE machines SET public_name = 'vps-1.example.org', base_domain = 'apps.example.org' WHERE id = 'm1'`)
 	if got := text(t, db, `SELECT address FROM machines WHERE id = 'm1'`); got != "203.0.113.7" {
 		t.Errorf("l'adresse vue par serve a changé : %q", got)
 	}

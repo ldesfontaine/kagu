@@ -278,7 +278,7 @@ func (c AddressChecker) unresolvedName(ctx context.Context, host string, machine
 }
 
 // isZoneApex dit si le nom porte des enregistrements NS : l'apex d'une zone
-// (client.nc, client.co.uk, un sous-domaine délégué), sans liste de suffixes.
+// (client.example.org, client.shop.example.org, un sous-domaine délégué), sans liste de suffixes.
 // Seul « ce nom n'a pas de NS » répond non ; dans le doute (le DNS ne répond
 // pas), oui : un A vaut partout.
 func (c AddressChecker) isZoneApex(ctx context.Context, host string) bool {

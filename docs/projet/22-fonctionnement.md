@@ -5390,8 +5390,8 @@ front écrit) :
 
 ## Le domaine de base d'une machine
 
-Une machine peut porter un **domaine de base** (`apps.exemple.fr`) et un **nom
-public** (`vps-1.exemple.fr`) : `machines.base_domain` et `machines.public_name`
+Une machine peut porter un **domaine de base** (`apps.example.org`) et un **nom
+public** (`vps-1.example.org`) : `machines.base_domain` et `machines.public_name`
 (migration `071`), vides par défaut. Kagu n'écrit jamais dans une zone DNS : il
 dit l'enregistrement à poser et vérifie.
 
@@ -5403,7 +5403,7 @@ dit l'enregistrement à poser et vérifie.
 | Un domaine, une machine | L'index `machines_base_domain` (unique sur la valeur non vide) est le seul juge : le store traduit sa violation en `machine.base_domain_taken` (409), rien n'est écrit (R-D5-23). Le nom public n'est pas unique |
 | Adresse proposée | `directory.ProposeAddress` : `<service>.<base>` dans l'environnement principal (`main = 1`) ou pour un service non rangé, `<service>-<env>.<base>` ailleurs, `<projet>-<service>` quand le projet porte un autre nom (R-D5-6) ; rien sans domaine de base. Elle ne compare rien : un hôte pris se refuse à l'écriture (`address.host_taken`, T07-05). Rendue par la fiche d'un service (`proposed_address`) et, pour un service en déclaration, par `GET /api/directory/address-proposal?machine_id=&project_id=&environment_id=&name=` (session seule, `readsClosedToTokens`) |
 | Vérifier | `POST /api/machines/{id}/actions/check-base-domain` (session seule, `readsClosedToTokens`) : **une** résolution d'un nom tiré au hasard, `kagu-<ident.New>.<base>`, auquel seul l'enregistrement générique répond ; aucune connexion, rien d'écrit. Valide quand il ne pointe que vers une adresse publique de la machine ; vers ailleurs : `warn` (derrière une box, c'est normal) ; vers `egress.Forbidden`/`egress.Private` : `danger` ; sans réponse : la phrase du générique à poser, CNAME `*.<base>` vers le nom public, sinon A vers l'adresse de la machine. Le domaine se pose d'abord, « Vérifier » lit : l'écran enchaîne les deux en un geste |
-| Phrase d'une adresse qui ne résout pas | Avec un nom public : un **CNAME** vers lui, sauf pour un domaine nu, qui n'en admet pas ; sinon un **A** vers l'adresse publique de la machine, ou la phrase de la box sans adresse publique (jamais une adresse privée). « Domaine nu » = le nom porte des NS (`LookupNS` de la bibliothèque standard : `client.nc`, `client.co.uk`, un sous-domaine délégué) ; le DNS muet donne un A, qui vaut partout. Une requête NS de plus, sur le seul nom déjà résolu |
+| Phrase d'une adresse qui ne résout pas | Avec un nom public : un **CNAME** vers lui, sauf pour un domaine nu, qui n'en admet pas ; sinon un **A** vers l'adresse publique de la machine, ou la phrase de la box sans adresse publique (jamais une adresse privée). « Domaine nu » = le nom porte des NS (`LookupNS` de la bibliothèque standard : `client.example.org`, `client.shop.example.org`, un sous-domaine délégué) ; le DNS muet donne un A, qui vaut partout. Une requête NS de plus, sur le seul nom déjà résolu |
 | Écran | La fiche de la machine (bloc « Domaine de base », fenêtre `/machines/{id}/domaine`) ; « Premiers pas » (`base_domain`, faite dès qu'une machine en a un, mène à la fiche de la machine Kagu) ; « Nouveau service » (l'adresse qui sera donnée, ou « Donner un domaine de base ») |
 
 ## Comment une page de statut est publiée

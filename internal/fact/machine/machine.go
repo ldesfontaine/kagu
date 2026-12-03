@@ -35,9 +35,9 @@ type Machine struct {
 	// Ce que l'opérateur en fait : choisi à l'ajout, il fixe les modules que
 	// la machine porte (Role).
 	Role Role
-	// Son domaine de base (apps.exemple.fr) : chaque service y reçoit son
+	// Son domaine de base (apps.example.org) : chaque service y reçoit son
 	// adresse proposée ; un domaine n'appartient qu'à une machine. Et son nom
-	// public (vps-1.exemple.fr) : la cible des CNAME. Vides sans valeur.
+	// public (vps-1.example.org) : la cible des CNAME. Vides sans valeur.
 	BaseDomain string
 	PublicName string
 	// Où elle tourne : le type que l'agent a rapporté, la correction de

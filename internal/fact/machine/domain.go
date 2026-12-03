@@ -36,7 +36,7 @@ func ParsePublicName(raw string) (string, error) {
 }
 
 // parseDomainName met le nom sous la forme d'un hôte, shape.CanonicalHost :
-// « Apps.Exemple.FR. » et « apps.exemple.fr » sont le même domaine. Ni port,
+// « Apps.Example.ORG. » et « apps.example.org » sont le même domaine. Ni port,
 // ni crochets, ni adresse IP, ni nom d'un seul label. Un nom non ASCII se
 // saisit en xn--.
 func parseDomainName(raw string, invalid error) (string, error) {

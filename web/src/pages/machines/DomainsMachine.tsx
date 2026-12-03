@@ -59,10 +59,10 @@ function DomainsDialog({ machine }: { machine: Machine }) {
       error={action.error}
     >
       <Field label={t("machine.base_domain")} htmlFor="machine-base-domain" help={t("machine.base_domain_hint")}>
-        <Input id="machine-base-domain" mono value={baseDomain} placeholder="apps.exemple.fr" onChange={(event) => setBaseDomain(event.target.value)} />
+        <Input id="machine-base-domain" mono value={baseDomain} placeholder="apps.example.org" onChange={(event) => setBaseDomain(event.target.value)} />
       </Field>
       <Field label={t("machine.public_name")} htmlFor="machine-public-name" help={t("machine.public_name_hint")}>
-        <Input id="machine-public-name" mono value={publicName} placeholder="vps-1.exemple.fr" onChange={(event) => setPublicName(event.target.value)} />
+        <Input id="machine-public-name" mono value={publicName} placeholder="vps-1.example.org" onChange={(event) => setPublicName(event.target.value)} />
       </Field>
       {verdict !== null && <VerdictResult verdict={verdict} />}
     </ModalForm>

@@ -43,11 +43,11 @@ func twoMachines(t *testing.T) *testServer {
 // refusé `machine.base_domain_taken`, et rien n'est écrit sur la seconde.
 func TestR_D5_23(t *testing.T) {
 	server := twoMachines(t)
-	body := map[string]any{"base_domain": "apps.exemple.fr"}
+	body := map[string]any{"base_domain": "apps.example.org"}
 	if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), body); got.Code != http.StatusOK {
 		t.Fatalf("première machine : %d %s", got.Code, got.Body.String())
 	}
-	if got := domainOf(t, server, remoteID, "base_domain"); got != "apps.exemple.fr" {
+	if got := domainOf(t, server, remoteID, "base_domain"); got != "apps.example.org" {
 		t.Errorf("la fiche dit %q", got)
 	}
 	refused := callAPI(server.Server, http.MethodPut, machinePath(secondRemoteID, baseDomainPath), body)
@@ -64,8 +64,8 @@ func TestR_D5_23(t *testing.T) {
 // forme ; ensuite, par le domaine pris. Jamais elle n'écrit.
 func TestR_D5_23_TheSameDomainWrittenDifferentlyIsNeverWritten(t *testing.T) {
 	server := twoMachines(t)
-	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.exemple.fr"})
-	for _, spelling := range []string{"APPS.exemple.FR", "apps.exemple.fr.", "Apps.Exemple.Fr."} {
+	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.example.org"})
+	for _, spelling := range []string{"APPS.example.ORG", "apps.example.org.", "Apps.Example.Org."} {
 		got := callAPI(server.Server, http.MethodPut, machinePath(secondRemoteID, baseDomainPath), map[string]any{"base_domain": spelling})
 		if got.Code < 400 || got.Code >= 500 {
 			t.Errorf("%q : %d %s", spelling, got.Code, got.Body.String())
@@ -80,8 +80,8 @@ func TestR_D5_23_TheSameDomainWrittenDifferentlyIsNeverWritten(t *testing.T) {
 // domaine : 409, pas 422.
 func TestR_D5_23_TheSameDomainWrittenDifferentlyIsTheSameDomain(t *testing.T) {
 	server := twoMachines(t)
-	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.exemple.fr"})
-	for _, spelling := range []string{"APPS.exemple.FR", "apps.exemple.fr.", "Apps.Exemple.Fr."} {
+	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.example.org"})
+	for _, spelling := range []string{"APPS.example.ORG", "apps.example.org.", "Apps.Example.Org."} {
 		got := callAPI(server.Server, http.MethodPut, machinePath(secondRemoteID, baseDomainPath), map[string]any{"base_domain": spelling})
 		if got.Code != http.StatusConflict || errorCode(t, got) != "machine.base_domain_taken" {
 			t.Errorf("%q : %d %s", spelling, got.Code, got.Body.String())
@@ -93,7 +93,7 @@ func TestR_D5_23_TheSameDomainWrittenDifferentlyIsTheSameDomain(t *testing.T) {
 // retirer rend le domaine à qui le veut ; un vide ne prend rien à personne.
 func TestR_D5_23_ARemovedBaseDomainIsFreeAgainAndAnEmptyOneIsNeverTaken(t *testing.T) {
 	server := twoMachines(t)
-	set := map[string]any{"base_domain": "apps.exemple.fr"}
+	set := map[string]any{"base_domain": "apps.example.org"}
 	for range 2 {
 		if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), set); got.Code != http.StatusOK {
 			t.Fatalf("redire la même valeur : %d %s", got.Code, got.Body.String())
@@ -115,8 +115,8 @@ func TestR_D5_23_ARemovedBaseDomainIsFreeAgainAndAnEmptyOneIsNeverTaken(t *testi
 func TestR_D5_6_ARefusedBaseDomainWritesNothing(t *testing.T) {
 	server := twoMachines(t)
 	for domain, key := range map[string]string{
-		"*.apps.exemple.fr":       "machine.base_domain_invalid",
-		"https://apps.exemple.fr": "machine.base_domain_invalid",
+		"*.apps.example.org":       "machine.base_domain_invalid",
+		"https://apps.example.org": "machine.base_domain_invalid",
 		"203.0.113.7":             "machine.base_domain_invalid",
 		"203-0-113-7.sslip.io":    "base_domain.generic_needs_interface",
 		"apps.nip.io":             "base_domain.generic_needs_interface",
@@ -137,12 +137,12 @@ func TestR_D5_23_AnUnknownMachineIsNotFound(t *testing.T) {
 	server.enroll(t, "vps-1", remoteID)
 	// Le témoin : la route existe pour une machine connue (sans lui, un 404 de
 	// route absente passerait pour un 404 de machine).
-	if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.exemple.fr"}); got.Code != http.StatusOK {
+	if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.example.org"}); got.Code != http.StatusOK {
 		t.Fatalf("machine connue : %d %s", got.Code, got.Body.String())
 	}
 	for suffix, body := range map[string]map[string]any{
-		baseDomainPath: {"base_domain": "autre.exemple.fr"},
-		publicNamePath: {"public_name": "vps-1.exemple.fr"},
+		baseDomainPath: {"base_domain": "autre.example.org"},
+		publicNamePath: {"public_name": "vps-1.example.org"},
 	} {
 		if got := callAPI(server.Server, http.MethodPut, machinePath("nope", suffix), body); got.Code != http.StatusNotFound {
 			t.Errorf("%s : %d %s", suffix, got.Code, got.Body.String())
@@ -154,22 +154,22 @@ func TestR_D5_23_AnUnknownMachineIsNotFound(t *testing.T) {
 // forme fausse ; il n'est pas unique (ARB-49, point 7).
 func TestR_D5_22_APublicNameIsSetReadAndRefusedWhenMalformed(t *testing.T) {
 	server := twoMachines(t)
-	if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, publicNamePath), map[string]any{"public_name": "vps-1.exemple.fr"}); got.Code != http.StatusOK {
+	if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, publicNamePath), map[string]any{"public_name": "vps-1.example.org"}); got.Code != http.StatusOK {
 		t.Fatalf("poser : %d %s", got.Code, got.Body.String())
 	}
-	if got := domainOf(t, server, remoteID, "public_name"); got != "vps-1.exemple.fr" {
+	if got := domainOf(t, server, remoteID, "public_name"); got != "vps-1.example.org" {
 		t.Errorf("la fiche dit %q", got)
 	}
-	if got := callAPI(server.Server, http.MethodPut, machinePath(secondRemoteID, publicNamePath), map[string]any{"public_name": "vps-1.exemple.fr"}); got.Code != http.StatusOK {
+	if got := callAPI(server.Server, http.MethodPut, machinePath(secondRemoteID, publicNamePath), map[string]any{"public_name": "vps-1.example.org"}); got.Code != http.StatusOK {
 		t.Errorf("le même nom public sur une seconde machine : %d %s", got.Code, got.Body.String())
 	}
-	for _, bad := range []string{"203.0.113.7", "*.exemple.fr", "https://vps-1.exemple.fr", "vps-1", "VPS-1.exemple.fr:443"} {
+	for _, bad := range []string{"203.0.113.7", "*.example.org", "https://vps-1.example.org", "vps-1", "VPS-1.example.org:443"} {
 		got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, publicNamePath), map[string]any{"public_name": bad})
 		if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "machine.public_name_invalid" {
 			t.Errorf("%q : %d %s", bad, got.Code, got.Body.String())
 		}
 	}
-	if got := domainOf(t, server, remoteID, "public_name"); got != "vps-1.exemple.fr" {
+	if got := domainOf(t, server, remoteID, "public_name"); got != "vps-1.example.org" {
 		t.Errorf("un refus a changé le nom public : %q", got)
 	}
 	generic := callAPI(server.Server, http.MethodPut, machinePath(remoteID, publicNamePath), map[string]any{"public_name": "203-0-113-7.sslip.io"})
@@ -188,14 +188,14 @@ func TestR_ADR_2_CheckingTheBaseDomainReadsTheWildcard(t *testing.T) {
 	}
 	server.judge = &stubJudge{verdicts: map[string]directory.Verdict{}}
 	server.directory.SetAddressJudge(server.judge)
-	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.exemple.fr"})
+	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.example.org"})
 	var verdict struct {
 		Name  string `json:"name"`
 		Valid bool   `json:"valid"`
 		Tone  string `json:"tone"`
 	}
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, check, nil), &verdict)
-	if !verdict.Valid || verdict.Tone != "ok" || !strings.HasSuffix(verdict.Name, ".apps.exemple.fr") {
+	if !verdict.Valid || verdict.Tone != "ok" || !strings.HasSuffix(verdict.Name, ".apps.example.org") {
 		t.Errorf("relevé %+v", verdict)
 	}
 	if got := callAPI(server.Server, http.MethodPost, machinePath("nope", "/actions/check-base-domain"), nil); got.Code != http.StatusNotFound {
@@ -218,8 +218,8 @@ func TestR_D5_6_TheProposedAddressComesFromTheServer(t *testing.T) {
 	if got := proposal("machine_id=" + remoteID + "&name=wiki"); got != "" {
 		t.Errorf("sans domaine de base : %q", got)
 	}
-	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.exemple.fr"})
-	if got := proposal("machine_id=" + remoteID + "&name=wiki"); got != "wiki.apps.exemple.fr" {
+	callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "apps.example.org"})
+	if got := proposal("machine_id=" + remoteID + "&name=wiki"); got != "wiki.apps.example.org" {
 		t.Errorf("service non rangé : %q", got)
 	}
 	if got := callAPI(server.Server, http.MethodGet, "/api/directory/address-proposal?machine_id=nope&name=wiki", nil); got.Code != http.StatusNotFound {
@@ -235,7 +235,7 @@ func TestR_D5_6_TheProposedAddressComesFromTheServer(t *testing.T) {
 // verbe sous son identifiant. Redire la même valeur n'écrit rien.
 func TestR_D5_23_TheAuditKeepsTheOldValueSoTheVerbReversesItself(t *testing.T) {
 	server := twoMachines(t)
-	for _, domain := range []string{"apps.exemple.fr", "apps.exemple.fr", "autre.exemple.fr"} {
+	for _, domain := range []string{"apps.example.org", "apps.example.org", "autre.example.org"} {
 		callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": domain})
 	}
 	events, err := server.db.ListAuditEvents(context.Background(), audit.Query{Limit: 20, ObjectKind: audit.ObjectMachine})
@@ -249,7 +249,7 @@ func TestR_D5_23_TheAuditKeepsTheOldValueSoTheVerbReversesItself(t *testing.T) {
 		}
 		written++
 		// Même clé que audit.MachineRole : « previous » est l'ancienne valeur.
-		if event.Details["previous"] == "apps.exemple.fr" && event.Details["base_domain"] == "autre.exemple.fr" {
+		if event.Details["previous"] == "apps.example.org" && event.Details["base_domain"] == "autre.example.org" {
 			keptOld++
 		}
 	}

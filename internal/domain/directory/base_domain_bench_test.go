@@ -30,9 +30,9 @@ func proposeAddressForTest(t *testing.T, in proposalCase) (host string, ok bool)
 	return ProposeAddress(in.Base, in.Service, in.Project, in.Environment, in.Main)
 }
 
-// zoneApexes : les noms qui portent des NS dans le DNS du banc. apps.client.nc
+// zoneApexes : les noms qui portent des NS dans le DNS du banc. apps.client.example.org
 // est un sous-domaine délégué : il n'admet pas de CNAME non plus.
-var zoneApexes = []string{"client.nc", "client.co.uk", "apps.client.nc", "exemple.fr"}
+var zoneApexes = []string{"client.example.org", "client.shop.example.org", "apps.client.example.org", "example.org"}
 
 // tableResolver est un DNS de tables : Wildcard répond pour tout nom sous Base
 // (l'enregistrement générique), Failure fait échouer chaque résolution ;

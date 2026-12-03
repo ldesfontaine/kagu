@@ -41,7 +41,7 @@ func (i install) Get(_ context.Context, id string) (machine.Status, error) {
 func (i install) List(context.Context) ([]machine.Status, error) {
 	machines := []machine.Status{{Machine: machine.Machine{ID: "vps-1", Name: "vps-1"}}}
 	if i.baseDomain {
-		machines = append(machines, machine.Status{Machine: machine.Machine{ID: "vps-2", Name: "vps-2", BaseDomain: "apps.exemple.fr"}})
+		machines = append(machines, machine.Status{Machine: machine.Machine{ID: "vps-2", Name: "vps-2", BaseDomain: "apps.example.org"}})
 	}
 	return machines, nil
 }
