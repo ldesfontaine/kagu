@@ -840,7 +840,7 @@ func TestApply_APublicURLTheDirectoryDoesNotKeepIsRefused(t *testing.T) {
 	if plan := b.plan(t, data, false); len(plan.Problems) > 0 || len(plan.Changes) != 0 {
 		t.Fatalf("la valeur gardée n'est pas conforme : refus %+v, changements %v", plan.Problems, changeLabels(plan))
 	}
-	changed := replaceOnce(t, data, "public_url: "+kept+"\n", "public_url: https://wiki.example.net\n")
+	changed := replaceOnce(t, data, "public_url: "+kept+"\n", "public_url: https://other.example.org\n")
 	b.requireRefused(t, changed, false, "directory.public_url_not_written")
 	if got := b.serviceByID(t, "svc_00000000000000b1").PublicURL; got != kept {
 		t.Errorf("la base a changé de public_url : %q", got)

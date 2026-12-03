@@ -37,7 +37,7 @@ const (
     nature: application
     origin: container
     addresses:
-      - host: shop.autre-domaine.example
+      - host: shop.elsewhere.example.org
         path: /join
     units:
       - name: shop
@@ -79,7 +79,7 @@ func TestR_C1_11_SixSignalsComeFirstBeforeTheDiff(t *testing.T) {
 	}
 	want := []string{
 		"manifest.warn_new_registry service/app-1/shop registry.example.net/shop/app",
-		"manifest.warn_address service/app-1/shop shop.autre-domaine.example",
+		"manifest.warn_address service/app-1/shop shop.elsewhere.example.org",
 		"manifest.warn_probe_private probe/docker-api 127.0.0.1:2375",
 		"manifest.warn_socle service/socle/production/sso socle",
 	}

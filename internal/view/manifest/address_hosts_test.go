@@ -203,13 +203,13 @@ func TestR_C1_11_AnAddressOutsideTheBaseDomainIsSignalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := b.plan(t, setAddresses(t, exported, "proxy",
-		at{"proxy.apps.example.org", "/"}, at{"evilapps.example.org", "/"}, at{"elsewhere.example.net", "/"}), false)
+		at{"proxy.apps.example.org", "/"}, at{"evilapps.example.org", "/"}, at{"elsewhere.example.org", "/"}), false)
 	if !plan.Applicable() {
 		t.Fatalf("problems %+v", plan.Problems)
 	}
 	want := []string{
 		"manifest.warn_address service/infra/production/proxy evilapps.example.org",
-		"manifest.warn_address service/infra/production/proxy elsewhere.example.net",
+		"manifest.warn_address service/infra/production/proxy elsewhere.example.org",
 	}
 	if got := warningLines(plan); !slices.Equal(got, want) {
 		t.Fatalf("warnings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
