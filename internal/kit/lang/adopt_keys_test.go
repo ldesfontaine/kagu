@@ -28,6 +28,7 @@ func TestAdoptionKeysAreTranslated(t *testing.T) {
 		"directory.adopt_mount_shared",
 		"directory.adopt_mount_file",
 		"directory.unadopt_started",
+		"directory.unadopt_starting",
 		"api_token.verb_service_adopt",
 		"api_token.verb_service_adopt_text",
 		"api_token.verb_service_unadopt",

@@ -303,9 +303,10 @@ func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProj
 }
 
 // manageInTx est le corps de la prise en main, dans la transaction de
-// l'appelant. Le projet Compose d'avant se garde (former_compose_project) :
-// l'ancien conteneur s'y rattache tant que le service n'a pas démarré
-// (ARB-77, P10).
+// l'appelant. Le projet Compose relevé d'avant se garde (former_compose_project)
+// quand un conteneur vu sur la machine s'y rattache : il y reste rattaché tant
+// que le service n'a pas démarré (ARB-77, P10). Un service déclaré sans
+// conteneur vu n'a pas d'avant à rendre.
 func manageInTx(ctx context.Context, tx *sql.Tx, manage directory.Manage) error {
 	var machineID, formerProject string
 	var placed, managed bool
@@ -323,6 +324,18 @@ func manageInTx(ctx context.Context, tx *sql.Tx, manage directory.Manage) error 
 	}
 	if !placed {
 		return directory.ErrManagedUnplaced
+	}
+	// Le projet d'avant n'est « relevé » que si un conteneur de la machine s'y
+	// rattache : un service que l'opérateur a déclaré, sans conteneur vu, n'a
+	// pas d'avant à rendre.
+	var seen bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM containers c JOIN service_units u ON u.id = c.unit_id
+			WHERE u.service_id = ? AND c.archived_at IS NULL)`, manage.ServiceID).Scan(&seen); err != nil {
+		return fmt.Errorf("read seen containers: %w", err)
+	}
+	if !seen {
+		formerProject = ""
 	}
 	if err := checkComposeProjectFree(ctx, tx, manage.ServiceID, machineID, manage.ComposeProject); err != nil {
 		return err
@@ -381,7 +394,7 @@ func (db *DB) AdoptDeclaredService(ctx context.Context, adopt directory.Adopt) e
 // UnadoptDeclaredService rend la main (R-D1-1) : le service pris en main et
 // pas encore démarré redevient observé, son projet Compose d'avant rendu, son
 // dossier vidé ; il reste rangé. directory.ErrUnadoptStarted une fois qu'il a
-// démarré, directory.ErrUnadoptNotAdopted s'il n'a pas d'avant à rendre.
+// démarré, directory.ErrUnadoptStarting pendant que « Démarrer » est en vol, directory.ErrUnadoptNotAdopted s'il n'a pas d'avant à rendre.
 func (db *DB) UnadoptDeclaredService(ctx context.Context, id string, at time.Time) error {
 	return db.inTx(ctx, "unadopt declared service", func(tx *sql.Tx) error {
 		var mode, life string
@@ -399,6 +412,18 @@ func (db *DB) UnadoptDeclaredService(ctx context.Context, id string, at time.Tim
 		}
 		if directory.Mode(mode) != directory.ModeManaged || !formerProject.Valid {
 			return directory.ErrUnadoptNotAdopted
+		}
+		// « Démarrer » en vol : la vie reste declared jusqu'au résultat, rendre
+		// la main ferait oublier à la base le dossier où Compose tourne. Le
+		// run qui prépare le dossier ne démarre rien : il ne ferme pas.
+		var starting bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM action_runs WHERE service_id = ? AND `+openServiceRun+`
+				AND NOT (action = 'docker.deploy' AND COALESCE(json_extract(params, '$.prepare'), 0) = 1))`, id).Scan(&starting); err != nil {
+			return fmt.Errorf("read open run: %w", err)
+		}
+		if starting {
+			return directory.ErrUnadoptStarting
 		}
 		_, err = tx.ExecContext(ctx, `
 			UPDATE declared_services SET mode = ?, life = ?, folder = '', compose_project = former_compose_project,

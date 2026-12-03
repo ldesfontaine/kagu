@@ -28,14 +28,18 @@ func (db *DB) InsertRun(ctx context.Context, run action.Run) (action.Run, error)
 	return run, err
 }
 
+// openServiceRun est le prédicat du verrou par service : un run ouvert, hors
+// veto. Une seule définition, lue par ServicesWithOpenRun et par les gestes
+// qui refusent tant qu'un ordre du service n'est pas fini.
+const openServiceRun = `service_id IS NOT NULL AND state IN ('queued', 'sent', 'accepted') AND action <> 'docker.rollback'`
+
 // ServicesWithOpenRun rend les services dont le verrou est pris : ceux qui ont
 // un run ouvert, hors veto. C'est le prédicat de l'index action_runs_service_busy
 // (migration 066), lu au lieu d'être éprouvé par une écriture : la carte, la
 // page de statut, les puces et la fiche en tirent « en cours ».
 func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT service_id FROM action_runs
-		WHERE service_id IS NOT NULL AND state IN ('queued', 'sent', 'accepted') AND action <> 'docker.rollback'`)
+		SELECT service_id FROM action_runs WHERE `+openServiceRun)
 	if err != nil {
 		return nil, fmt.Errorf("list services with open run: %w", err)
 	}

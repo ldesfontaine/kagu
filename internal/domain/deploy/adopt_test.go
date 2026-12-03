@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -90,6 +91,27 @@ func (b *adoptBench) formerRuns(t *testing.T, state container.State) {
 	if err := b.containers.Record(context.Background(), adoptMachineID, report); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// recordSentRun écrit en base, ouvert, le run du dernier ordre que le faux
+// expéditeur a reçu : il ne l'écrit pas lui-même.
+func (b *adoptBench) recordSentRun(t *testing.T) action.Run {
+	t.Helper()
+	ctx := context.Background()
+	order := b.sender.sent[len(b.sender.sent)-1]
+	found, err := b.db.GetMachine(ctx, adoptMachineID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := b.db.InsertRun(ctx, action.Run{
+		ID: "run-" + strings.Repeat("a", len(b.sender.sent)), Kind: order.Kind, Params: order.Params, ServiceID: order.ServiceID,
+		MachineID: found.ID, MachineName: found.Name, AgentID: found.Agent.ID, State: action.StateSent,
+		NotAfter: adoptNow.Add(action.OrderLifetime), RequestedBy: "operator:lucas", RequestedAt: adoptNow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
 }
 
 func adoptKeyOf(err error) string {
@@ -241,5 +263,102 @@ func TestLifeAfter_APreparedFolderStaysDeclared(t *testing.T) {
 	run.Params = json.RawMessage(`{"service_id":"svc_1","project":"cloud_wiki-production","folder":"cloud/wiki-production","compose":"x","env_sent":false}`)
 	if life, settles := deploy.LifeAfter(run); !settles || life != directory.LifeRunning {
 		t.Errorf("a deploy gives life %q (%v)", life, settles)
+	}
+}
+
+// R-D1-1 : « Rendre la main » est refusé tant qu'un « Démarrer » est en vol.
+// La vie reste « déclaré » jusqu'au résultat de l'ordre : sans cette garde, la
+// base oublierait le dossier où Compose démarre. Fini (ici refusé par l'agent),
+// l'ordre ne retient plus rien.
+func TestR_D1_1_UnadoptIsRefusedWhileAStartIsInFlight(t *testing.T) {
+	b := newAdoptBench(t)
+	ctx := context.Background()
+	if _, err := b.directory.ManageService(ctx, b.service.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	b.formerRuns(t, container.StateExited)
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	run := b.recordSentRun(t)
+
+	_, err := b.directory.UnadoptService(ctx, b.service.ID)
+	if got := adoptKeyOf(err); got != "directory.unadopt_starting" {
+		t.Fatalf("unadopt while the start is in flight: %v (key %q), want directory.unadopt_starting", err, got)
+	}
+	read, err := b.db.GetDeclaredService(ctx, b.service.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Mode != directory.ModeManaged || read.Folder != "cloud/wiki-production" {
+		t.Errorf("a refused unadopt wrote: mode %q folder %q", read.Mode, read.Folder)
+	}
+
+	if err := b.db.SetRunState(ctx, run.ID, action.StateRefused, agentwire.ReasonServiceDirExists, adoptNow.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.directory.UnadoptService(ctx, b.service.ID); err != nil {
+		t.Fatalf("unadopt once the start is over: %v", err)
+	}
+}
+
+// R-D1-1 : un « Préparer » en vol ne démarre rien, il ne ferme pas « Rendre la
+// main ».
+func TestR_D1_1_UnadoptIsAllowedWhileAPrepareIsInFlight(t *testing.T) {
+	b := newAdoptBench(t)
+	ctx := context.Background()
+	if _, err := b.directory.ManageService(ctx, b.service.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.deploy.Prepare(ctx, b.service.ID); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	b.recordSentRun(t)
+	if _, err := b.directory.UnadoptService(ctx, b.service.ID); err != nil {
+		t.Fatalf("unadopt while a prepare is in flight: %v", err)
+	}
+}
+
+// ARB-77 P10 : seul un projet Compose relevé sur la machine avant la prise en
+// main est gardé. Un service que l'opérateur a déclaré (son projet Compose est
+// un nom qu'il a choisi, rien n'a été relevé) et dont le premier
+// « Déployer » est refusé par l'agent n'a rien à rendre : pas d'« avant »,
+// pas « pris en main », pas de « Rendre la main ».
+func TestR_D1_1_AFirstDeployRefusedByTheAgentKeepsNoFormerProject(t *testing.T) {
+	b := newAdoptBench(t)
+	ctx := context.Background()
+	project, err := b.directory.CreateProject(ctx, directory.ProjectDefinition{Name: "notes", Title: "notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, _ := project.Main()
+	created, err := b.directory.CreateService(ctx, directory.ServiceDefinition{
+		MachineID: adoptMachineID, Name: "notes", Nature: directory.NatureApplication,
+		Origin: directory.OriginCompose, ComposeProject: "notes", EnvironmentID: main.ID,
+		Units: []directory.UnitDefinition{{Name: "app", Image: "ghcr.io/example/notes", Version: "1.0", Ports: []string{"3100:3100"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.deploy.Deploy(ctx, created.ID, nil); err != nil {
+		t.Fatalf("first deploy: %v", err)
+	}
+	run := b.recordSentRun(t)
+	if err := b.db.SetRunState(ctx, run.ID, action.StateRefused, agentwire.ReasonServiceDirExists, adoptNow.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := b.db.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Mode != directory.ModeManaged || read.Life != directory.LifeDeclared {
+		t.Fatalf("after a refused first deploy: mode %q life %q", read.Mode, read.Life)
+	}
+	if read.FormerComposeProject != "" || directory.IsAdopted(read) {
+		t.Errorf("former compose project %q, adopted %v", read.FormerComposeProject, directory.IsAdopted(read))
+	}
+	if _, err := b.directory.UnadoptService(ctx, created.ID); !errors.Is(err, directory.ErrUnadoptNotAdopted) {
+		t.Errorf("unadopt: %v, want ErrUnadoptNotAdopted", err)
 	}
 }

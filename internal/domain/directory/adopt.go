@@ -47,6 +47,7 @@ var (
 	ErrAdoptNotObserved  = refusal.Conflict("directory.adopt_not_observed", "the service is already managed or free")
 	ErrAdoptNoContainer  = refusal.Conflict("directory.adopt_no_container", "no container of the service is seen on the machine: nothing to read or copy")
 	ErrUnadoptStarted    = refusal.Conflict("directory.unadopt_started", "the service has started in its folder: it is managed for good")
+	ErrUnadoptStarting   = refusal.Conflict("directory.unadopt_starting", "the service is starting in its folder: wait for the end of the order")
 	ErrUnadoptNotAdopted = refusal.Conflict("directory.unadopt_not_adopted", "the service was not taken in hand from a running Compose project")
 )
 
