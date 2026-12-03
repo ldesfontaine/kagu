@@ -83,3 +83,20 @@ func TestR_SAUV_2_GrantSetKeepsTheDatabaseRight(t *testing.T) {
 		t.Errorf("SetOf %q %v, want observe", set, ok)
 	}
 }
+
+// R-SAUV-2 : la table de couverture entière, pas le seul couple présent.
+// Une entrée va d'un droit étroit (hors de tout jeu : seule la politique le
+// pose) vers un droit large (posé par un jeu), sans chaîne.
+func TestR_SAUV_2_CoverageTableOnlyGoesFromNarrowToWideWithoutChains(t *testing.T) {
+	for narrow, wide := range coveredBy {
+		if inSomeSet(narrow) {
+			t.Errorf("%s -> %s: the covered right is in a set, it would be granted by --set", narrow, wide)
+		}
+		if !inSomeSet(wide) {
+			t.Errorf("%s -> %s: the covering right is in no set", narrow, wide)
+		}
+		if _, chained := coveredBy[wide]; chained {
+			t.Errorf("%s -> %s: the covering right is itself covered, no chains", narrow, wide)
+		}
+	}
+}
