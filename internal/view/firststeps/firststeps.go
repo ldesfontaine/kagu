@@ -14,28 +14,30 @@ import (
 )
 
 // Step est une ligne de « Premiers pas » ; son libellé est « home.step_<step> ».
-// « Donner un domaine de base » viendra avec le domaine de base (D5, étape 10).
 type Step string
 
 const (
-	StepFollowed Step = "followed"
-	StepBackup   Step = "backup"
-	StepDeploy   Step = "deploy"
-	StepTOTP     Step = "totp"
+	StepFollowed   Step = "followed"
+	StepBaseDomain Step = "base_domain"
+	StepBackup     Step = "backup"
+	StepDeploy     Step = "deploy"
+	StepTOTP       Step = "totp"
 )
 
 // Steps rend les lignes dans leur ordre d'affichage : le garde des catalogues
 // (composed_keys_test.go) les lit pour juger leurs libellés.
 func Steps() []Step {
-	return []Step{StepFollowed, StepBackup, StepDeploy, StepTOTP}
+	return []Step{StepFollowed, StepBaseDomain, StepBackup, StepDeploy, StepTOTP}
 }
 
 // Les écrans où se fait le geste de chaque ligne.
 const (
 	followedScreen = "/machines"
-	backupScreen   = "/sauvegardes/destinations/nouvelle"
-	deployScreen   = "/services/annuaire/nouveau"
-	totpScreen     = "/parametres#acces"
+	// La fiche de la machine Kagu, où se pose le domaine de base.
+	baseDomainScreen = "/machines/" + machine.LocalID
+	backupScreen     = "/sauvegardes/destinations/nouvelle"
+	deployScreen     = "/services/annuaire/nouveau"
+	totpScreen       = "/parametres#acces"
 )
 
 // Line : la ligne, si elle est faite, et l'écran de son geste.
@@ -49,6 +51,7 @@ type Line struct {
 type (
 	Machines interface {
 		Get(ctx context.Context, id string) (machine.Status, error)
+		List(ctx context.Context) ([]machine.Status, error)
 	}
 	Targets interface {
 		Overview(ctx context.Context) (restic.Overview, error)
@@ -77,6 +80,10 @@ func List(ctx context.Context, sources Sources) ([]Line, error) {
 	if err != nil {
 		return nil, err
 	}
+	named, err := hasBaseDomain(ctx, sources.Machines)
+	if err != nil {
+		return nil, err
+	}
 	backedUp, err := sendsBackupsElsewhere(ctx, sources.Targets)
 	if err != nil {
 		return nil, err
@@ -87,6 +94,7 @@ func List(ctx context.Context, sources Sources) ([]Line, error) {
 	}
 	lines := []Line{
 		{Step: StepFollowed, Done: followed, Screen: followedScreen},
+		{Step: StepBaseDomain, Done: named, Screen: baseDomainScreen},
 		{Step: StepBackup, Done: backedUp, Screen: backupScreen},
 		{Step: StepDeploy, Done: len(deployed) > 0, Screen: deployScreen},
 	}
@@ -119,6 +127,21 @@ func isFollowed(ctx context.Context, machines Machines) (bool, error) {
 		return false, err
 	}
 	return local.Agent.IsActive(), nil
+}
+
+// hasBaseDomain dit si une machine au moins a un domaine de base : une
+// machine est le cas courant, et la ligne faite se grise (06 §4.3).
+func hasBaseDomain(ctx context.Context, machines Machines) (bool, error) {
+	all, err := machines.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, found := range all {
+		if found.BaseDomain != "" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // sendsBackupsElsewhere dit si les sauvegardes ont où aller hors de leur

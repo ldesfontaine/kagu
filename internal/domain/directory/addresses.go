@@ -16,7 +16,8 @@ const addressCheckTimeout = 2 * time.Minute
 
 // AddressJudge relève une adresse ; AddressChecker en est l'unique moteur.
 type AddressJudge interface {
-	Judge(ctx context.Context, address Address, machineAddresses []string) Verdict
+	Judge(ctx context.Context, address Address, machine MachineReach) Verdict
+	CheckBaseDomain(ctx context.Context, machine MachineReach) BaseDomainVerdict
 }
 
 // SetAddressJudge branche le moteur du verdict ; sans lui, une adresse reste
@@ -44,12 +45,12 @@ func (d *Directory) judgeAddresses(ctx context.Context, service Service, address
 	if d.judge == nil || len(addresses) == 0 {
 		return addresses, nil
 	}
-	machineAddresses, err := d.machineAddresses(ctx, service.MachineID)
+	machine, err := d.store.MachineReach(ctx, service.MachineID)
 	if err != nil {
 		return nil, err
 	}
 	for index := range addresses {
-		verdict := d.judge.Judge(ctx, addresses[index], machineAddresses)
+		verdict := d.judge.Judge(ctx, addresses[index], machine)
 		if err := d.store.SaveAddressVerdict(ctx, addresses[index].ID, verdict); err != nil {
 			return nil, err
 		}
@@ -57,14 +58,6 @@ func (d *Directory) judgeAddresses(ctx context.Context, service Service, address
 	}
 	d.changed()
 	return addresses, nil
-}
-
-func (d *Directory) machineAddresses(ctx context.Context, machineID string) ([]string, error) {
-	address, err := d.store.MachineAddress(ctx, machineID)
-	if err != nil || address == "" {
-		return nil, err
-	}
-	return []string{address}, nil
 }
 
 // SetSpawner donne à l'annuaire qui lance le verdict d'après un déploiement :

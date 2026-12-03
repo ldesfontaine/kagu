@@ -9,6 +9,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -95,6 +96,9 @@ type declaredServiceDetailJSON struct {
 	declaredServiceJSON
 	Links     linksJSON     `json:"links"`
 	Addresses []addressJSON `json:"addresses"`
+	// proposed_address : l'adresse que le domaine de base de sa machine lui
+	// propose (R-D5-6) ; vide sans domaine de base.
+	ProposedAddress string `json:"proposed_address"`
 }
 
 type linksJSON struct {
@@ -187,9 +191,24 @@ type declaredServiceRequest struct {
 	Units          []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
+	// NewEnvironment : l'environnement du projet, créé avec le service s'il
+	// n'y est pas ; NewProject : le projet et son principal, créés avec lui.
+	// Un seul des trois : environment_id, new_environment, new_project.
+	NewEnvironment *newEnvironmentRequest `json:"new_environment,omitempty"`
+	NewProject     *newProjectRequest     `json:"new_project,omitempty"`
 	// LocalRegistry : la personne a confirmé une image d'un registre de sa
 	// machine ou de son réseau (R-D1-16). Hors du corps d'un jeton.
 	LocalRegistry bool `json:"local_registry,omitempty"`
+}
+
+type newEnvironmentRequest struct {
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+}
+
+type newProjectRequest struct {
+	Name        string `json:"name"`
+	Environment string `json:"environment"`
 }
 
 type unitRequest struct {
@@ -455,6 +474,29 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 	}
 }
 
+type proposedPortResponse struct {
+	HostPort int  `json:"host_port"`
+	ViaProxy bool `json:"via_proxy"`
+}
+
+// getProposedPort rend le port à publier proposé sur une machine ; rien n'est
+// écrit, la déclaration reste createDeclaredService.
+func (s *Server) getProposedPort(w http.ResponseWriter, r *http.Request) {
+	machineID := r.URL.Query().Get("machine")
+	if _, err := s.machines.Get(r.Context(), machineID); s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	port, err := s.directory.ProposedHostPortOn(r.Context(), machineID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	viaProxy, err := s.directory.ProxyServes(r.Context(), machineID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, proposedPortResponse{HostPort: port, ViaProxy: viaProxy})
+}
+
 func (s *Server) listDeclaredServices(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	filter := directory.Filter{
@@ -489,9 +531,30 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	proposed, err := s.directory.ProposedAddress(r.Context(), found)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
 		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
+		ProposedAddress: proposed,
 	})
+}
+
+// createDeclared déclare le service, avec le projet ou l'environnement que la
+// requête demande de créer du même geste ; une requête n'en demande qu'un.
+func (s *Server) createDeclared(ctx context.Context, request declaredServiceRequest, definition directory.ServiceDefinition) (directory.Service, error) {
+	switch {
+	case request.NewEnvironment != nil && request.NewProject != nil:
+		return directory.Service{}, directory.ErrEnvironmentInvalid
+	case request.NewEnvironment != nil:
+		target := directory.NewEnvironment{ProjectID: request.NewEnvironment.ProjectID, Name: request.NewEnvironment.Name}
+		return s.directory.CreateServiceInNewEnvironment(ctx, definition, target)
+	case request.NewProject != nil:
+		target := directory.ProjectDefinition{Name: request.NewProject.Name, Environment: request.NewProject.Environment}
+		return s.directory.CreateServiceInNewProject(ctx, definition, target)
+	}
+	return s.directory.CreateService(ctx, definition)
 }
 
 // L'opérateur déclare le service, ses unités et ce qu'il fournit ; le
@@ -505,8 +568,8 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, s.checkRegistries(r, nil, definition, request.LocalRegistry), nil) {
 		return
 	}
-	created, err := s.directory.CreateService(r.Context(), definition)
-	if s.failed(w, r, err, nil) {
+	created, err := s.createDeclared(r.Context(), request, definition)
+	if s.failed(w, r, err, directory.ErrProjectNotFound) {
 		return
 	}
 	observed, err := s.observedServices(r.Context(), []directory.Service{created})

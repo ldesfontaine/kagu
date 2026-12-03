@@ -74,7 +74,7 @@ func TestR_D5_7_WhatTheProbeReceivedIsStrippedAndBounded(t *testing.T) {
 		now:    func() time.Time { return verdictNow },
 	}
 
-	verdict := checker.Judge(context.Background(), Address{Host: wikiHost, Path: "/"}, []string{machineIP})
+	verdict := checker.Judge(context.Background(), Address{Host: wikiHost, Path: "/"}, MachineReach{Addresses: []string{machineIP}})
 
 	received := verdict.Answer.Received
 	if !strings.HasPrefix(received, "WITNESS-PROBE-TEXT ") || strings.ContainsRune(received, '\u202e') {

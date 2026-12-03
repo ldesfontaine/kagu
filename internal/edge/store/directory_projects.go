@@ -36,16 +36,24 @@ func insertProject(ctx context.Context, tx *sql.Tx, project directory.Project) e
 	if err != nil {
 		return fmt.Errorf("insert project: %w", err)
 	}
-	// Un environnement né avec son projet n'est la copie d'aucun autre :
-	// copied_from est celle de C2.
 	for _, environment := range project.Environments {
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
-			environment.ID, project.ID, environment.Name, environment.Main,
-			environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
-		if err != nil {
-			return fmt.Errorf("insert environment: %w", err)
+		environment.ProjectID = project.ID
+		if err := insertEnvironment(ctx, tx, environment); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// insertEnvironment écrit un environnement neuf : il n'est la copie d'aucun
+// autre, copied_from est celle de C2.
+func insertEnvironment(ctx context.Context, tx *sql.Tx, environment directory.Environment) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+		environment.ID, environment.ProjectID, environment.Name, environment.Main,
+		environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
+	if err != nil {
+		return fmt.Errorf("insert environment: %w", err)
 	}
 	return nil
 }

@@ -172,6 +172,28 @@ func (f *fakeStore) SetRole(_ context.Context, machineID string, role Role) erro
 	return nil
 }
 
+// Le faux store ne juge pas l'unicité du domaine de base : la base le fait
+// (edge/store, R-D5-23).
+func (f *fakeStore) SetBaseDomain(_ context.Context, machineID, baseDomain string) error {
+	m, ok := f.machines[machineID]
+	if !ok {
+		return ErrNotFound
+	}
+	m.BaseDomain = baseDomain
+	f.machines[machineID] = m
+	return nil
+}
+
+func (f *fakeStore) SetPublicName(_ context.Context, machineID, publicName string) error {
+	m, ok := f.machines[machineID]
+	if !ok {
+		return ErrNotFound
+	}
+	m.PublicName = publicName
+	f.machines[machineID] = m
+	return nil
+}
+
 func (f *fakeStore) SetPlacement(_ context.Context, machineID string, kindOverride Kind, hostOverride string) error {
 	m, ok := f.machines[machineID]
 	if !ok {

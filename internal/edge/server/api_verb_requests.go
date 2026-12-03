@@ -59,9 +59,6 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 		if !ok {
 			return
 		}
-		if !s.judgedBeforeAsking(w, r, offered) {
-			return
-		}
 		name, found, err := s.objectName(r.Context(), offered.Target, objectOf(r, offered))
 		if s.failed(w, r, err, nil) {
 			return
@@ -74,22 +71,39 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 	}
 }
 
-// judgedBeforeAsking juge d'avance ce que la confirmation rejouerait, pour
-// qu'un refus n'encombre pas l'écran de l'opérateur : l'adresse qu'un jeton
-// demande passe par le même juge que l'écriture (directory.CheckAddress). Le
-// refus a sa réponse ; la demande, jamais. La confirmation rejuge de toute
-// façon, l'hôte a pu être pris entre-temps. false : la réponse est écrite.
-func (s *Server) judgedBeforeAsking(w http.ResponseWriter, r *http.Request, offered verb.Verb) bool {
-	if offered.ID != verb.AddServiceAddress {
-		return true
+// boundedAddress calcule à chaque requête d'un jeton le niveau de
+// service.address.add (R-D5-16) : une adresse sous le domaine de base de la
+// machine du service s'écrit et répond comme tout verbe de niveau 1 ; une
+// autre dépose la demande, comme au niveau 2. Le niveau se juge avant toute
+// demande, sur l'hôte tel que le juge de l'écriture le met en forme ; un refus
+// de ce juge a sa réponse, jamais une demande.
+func (s *Server) boundedAddress(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
+	acts := s.shapeVerbReply(offered.ID, next)
+	asks := s.askConfirmation(offered, next)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, byToken := apiTokenFrom(r.Context()); !byToken {
+			next(w, r)
+			return
+		}
+		var request addressRequest
+		if !verbBodyOf(r).decode(&request) {
+			s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
+			return
+		}
+		judged, err := s.directory.CheckAddress(r.Context(), r.PathValue("id"), directory.AddressRequest{Host: request.Host, Path: request.Path})
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		under, err := s.directory.AddressUnderBaseDomain(r.Context(), r.PathValue("id"), judged.Host)
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		if under {
+			acts(w, r)
+			return
+		}
+		asks(w, r)
 	}
-	var request addressRequest
-	if !verbBodyOf(r).decode(&request) {
-		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
-		return false
-	}
-	_, err := s.directory.CheckAddress(r.Context(), r.PathValue("id"), directory.AddressRequest{Host: request.Host, Path: request.Path})
-	return !s.failed(w, r, err, directory.ErrNotFound)
 }
 
 // requestParts rend ce qu'une demande garde : le corps lu à l'admission

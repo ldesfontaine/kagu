@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/url"
 	"slices"
@@ -49,6 +50,7 @@ const (
 const (
 	todoARecord     = "address.todo_a_record"
 	todoARecordBox  = "address.todo_a_record_box"
+	todoCNAMERecord = "address.todo_cname_record"
 	todoElsewhere   = "address.todo_elsewhere"
 	todoForbidden   = "address.todo_forbidden"
 	todoCertificate = "address.todo_cert_"
@@ -116,9 +118,20 @@ func (v Verdict) IsBad() bool {
 	return v.Tone() == ToneDanger
 }
 
-// Resolver est le DNS que le verdict interroge.
+// Resolver est le DNS que le verdict interroge. LookupNS dit si un nom est
+// l'apex d'une zone (un domaine nu), qui n'admet pas de CNAME.
 type Resolver interface {
 	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+	LookupNS(ctx context.Context, host string) ([]*net.NS, error)
+}
+
+// MachineReach est ce que l'annuaire lit d'une machine pour ses adresses :
+// celles que Kagu lui connaît (machines.address, que serve voit), son domaine
+// de base et son nom public. Vides quand ils manquent.
+type MachineReach struct {
+	Addresses  []string
+	BaseDomain string
+	PublicName string
 }
 
 // Inspector lit le certificat d'une adresse ; le dernier paramètre est le
@@ -151,11 +164,11 @@ func NewAddressChecker() AddressChecker {
 	}
 }
 
-// Judge relève une adresse. machineAddresses sont celles que Kagu connaît de
-// la machine du service ; seules les publiques comptent (R-D5-11), et la
-// garde de sortie ne dépend pas d'elles : un nom qui résout vers la boucle
-// locale, un pont Docker ou le réseau local n'est jamais joint.
-func (c AddressChecker) Judge(ctx context.Context, address Address, machineAddresses []string) Verdict {
+// Judge relève une adresse. Des adresses de la machine du service, seules les
+// publiques comptent (R-D5-11), et la garde de sortie ne dépend pas d'elles :
+// un nom qui résout vers la boucle locale, un pont Docker ou le réseau local
+// n'est jamais joint.
+func (c AddressChecker) Judge(ctx context.Context, address Address, machine MachineReach) Verdict {
 	now := c.now()
 	verdict := Verdict{
 		CheckedAt:   now,
@@ -163,8 +176,8 @@ func (c AddressChecker) Judge(ctx context.Context, address Address, machineAddre
 		Answer:      AnswerLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
 	}
 	resolved := resolve(ctx, c.resolver, address.Host)
-	public := publicAddresses(machineAddresses)
-	verdict.Name = judgeName(address.Host, resolved, public)
+	public := publicAddresses(machine.Addresses)
+	verdict.Name = c.judgeName(ctx, address.Host, resolved, public, machine.PublicName)
 	if verdict.Name.Tone == ToneDanger {
 		return verdict
 	}
@@ -223,11 +236,11 @@ func publicAddresses(addresses []string) []net.IP {
 }
 
 // judgeName écrit la ligne « Nom ». Un nom sans réponse donne la phrase de
-// l'enregistrement A ; un nom vers une adresse que Kagu ne joint jamais est
-// rouge ; un nom ailleurs est orange, jamais rouge (R-D5-7).
-func judgeName(host string, resolved, machine []net.IP) VerdictLine {
+// l'enregistrement à poser ; un nom vers une adresse que Kagu ne joint jamais
+// est rouge ; un nom ailleurs est orange, jamais rouge (R-D5-7).
+func (c AddressChecker) judgeName(ctx context.Context, host string, resolved, machine []net.IP, publicName string) VerdictLine {
 	if len(resolved) == 0 {
-		return unresolvedName(host, machine)
+		return c.unresolvedName(ctx, host, machine, publicName)
 	}
 	if ip := localAddress(resolved); ip != nil {
 		return VerdictLine{Tone: ToneDanger, Reason: ReasonForbidden, Todo: &Todo{
@@ -246,14 +259,32 @@ func judgeName(host string, resolved, machine []net.IP) VerdictLine {
 	}}
 }
 
-func unresolvedName(host string, machine []net.IP) VerdictLine {
+// unresolvedName dit l'enregistrement à poser (R-D5-22) : avec un nom
+// public, un CNAME vers lui, sauf pour un domaine nu, qui n'en admet pas ;
+// sinon un A vers l'adresse publique de la machine, que la phrase de la box
+// remplace quand elle n'en a pas.
+func (c AddressChecker) unresolvedName(ctx context.Context, host string, machine []net.IP, publicName string) VerdictLine {
 	line := VerdictLine{Tone: ToneDanger, Reason: ReasonUnresolved}
+	if publicName != "" && host != publicName && !c.isZoneApex(ctx, host) {
+		line.Todo = &Todo{Key: todoCNAMERecord, Args: map[string]string{"host": host, "target": publicName}}
+		return line
+	}
 	if len(machine) == 0 {
 		line.Todo = &Todo{Key: todoARecordBox, Args: map[string]string{"host": host}}
 		return line
 	}
 	line.Todo = &Todo{Key: todoARecord, Args: map[string]string{"host": host, "ip": machine[0].String()}}
 	return line
+}
+
+// isZoneApex dit si le nom porte des enregistrements NS : l'apex d'une zone
+// (client.example.org, client.shop.example.org, un sous-domaine délégué), sans liste de suffixes.
+// Seul « ce nom n'a pas de NS » répond non ; dans le doute (le DNS ne répond
+// pas), oui : un A vaut partout.
+func (c AddressChecker) isZoneApex(ctx context.Context, host string) bool {
+	_, err := c.resolver.LookupNS(ctx, host)
+	var dnsError *net.DNSError
+	return !errors.As(err, &dnsError) || !dnsError.IsNotFound
 }
 
 // judgeCertificate : tlsinspect.Inspect, sans le droit au réseau privé.
