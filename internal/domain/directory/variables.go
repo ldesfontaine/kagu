@@ -210,6 +210,22 @@ func declaredRows(variables []Variable) []ServiceVariable {
 	return rows
 }
 
+// KeepingSourcesOf rend wanted dont les noms déjà déclarés gardent leur
+// source : un fichier ne la porte pas, il ne doit pas la réécrire.
+func KeepingSourcesOf(declared, wanted []Variable) []Variable {
+	sources := map[string]VariableSource{}
+	for _, variable := range declared {
+		sources[variable.Name] = variable.Source
+	}
+	kept := slices.Clone(wanted)
+	for position, variable := range kept {
+		if source, found := sources[variable.Name]; found {
+			kept[position].Source = source
+		}
+	}
+	return kept
+}
+
 func (v Variable) complete() Variable {
 	v.Name = strings.TrimSpace(v.Name)
 	v.Help = strings.TrimSpace(v.Help)

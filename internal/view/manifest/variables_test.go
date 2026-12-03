@@ -18,7 +18,7 @@ import (
 
 // wikiVariables : une tirée avec un alias, une saisie avec une aide.
 var wikiVariables = []directory.Variable{
-	{Name: "SMTP_PASSWORD", Required: true, Birth: directory.BirthTyped, Help: "Le mot de passe du relais"},
+	{Name: "SMTP_PASSWORD", Required: true, Birth: directory.BirthTyped, Help: "Le mot de passe du relais", Source: directory.SourceModel},
 	{Name: "DB_PASSWORD", Required: true, Birth: directory.BirthGenerated, Generator: directory.GeneratorPassword, Length: 32, Aliases: []string{"POSTGRES_PASSWORD"}},
 }
 
@@ -238,4 +238,29 @@ func TestPlan_AVariableTheDirectoryRefusesIsRefused(t *testing.T) {
 	clash := replaceOnce(t, short, "                length: 8\n", "                length: 32\n")
 	clash = replaceOnce(t, clash, app, app+"                env:\n                  DB_PASSWORD: \"x\"\n")
 	b.requireRefused(t, clash, false, "directory.variable_name_clash")
+}
+
+// L'export n'écrit pas la source : l'appliquer ne réécrit pas celle d'un nom
+// gardé, et un nom neuf du fichier reste de l'opérateur.
+func TestApply_AKeptVariableKeepsItsRecordedSource(t *testing.T) {
+	b := newBench(t)
+	b.seed(t, false)
+	b.withVariables(t)
+	exported := string(b.export(t))
+	changed := replaceOnce(t, exported, "                help: Le mot de passe du relais\n",
+		"                help: Un autre mot de passe\n"+
+			"              - name: API_TOKEN\n")
+
+	b.apply(t, changed, false)
+
+	sources := map[string]directory.VariableSource{}
+	for _, variable := range b.serviceByID(t, wikiID).Definition().Variables {
+		sources[variable.Name] = variable.Source
+	}
+	if sources["SMTP_PASSWORD"] != directory.SourceModel {
+		t.Fatalf("the kept name lost its source: %v", sources)
+	}
+	if sources["API_TOKEN"] != directory.SourceOperator {
+		t.Fatalf("a new name is not the operator's: %v", sources)
+	}
 }

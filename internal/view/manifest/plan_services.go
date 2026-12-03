@@ -333,6 +333,8 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 		return
 	}
 	before := existing.Definition().Complete()
+	// Le fichier ne porte pas la source : un nom gardé garde la sienne.
+	wanted.Variables = directory.KeepingSourcesOf(before.Variables, wanted.Variables)
 	diff := diffService(before, wanted, b.names)
 	holder := keyHolder{label: label, line: entry.Line, fromFile: true}
 	if len(diff.Fields) == 0 {
