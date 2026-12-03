@@ -33,7 +33,7 @@ func no() *bool  { return new(false) }
 // judge joue judgeVerdict et dit l'échec du test par sa clé.
 func judge(t *testing.T, witnesses, neighbours map[string]string) (Verdict, string) {
 	t.Helper()
-	verdict, err := judgeVerdict(witnesses, neighbours)
+	verdict, err := judgeVerdict(DestinationKindS3, witnesses, neighbours)
 	if err != nil {
 		key, _ := refusal.KeyOf(err)
 		return verdict, key
@@ -208,9 +208,25 @@ func TestR_E3_14_EachSourceHasItsOwnCredentials(t *testing.T) {
 	if err := definition.Validate(); err != nil {
 		t.Errorf("deux paires distinctes : %v", err)
 	}
-	if err := (&Service{}).AddSource(context.Background(), "0123456789abcdef", SourceCredentials{MachineID: "c"}); !errors.Is(err, ErrDestinationCredential) {
+	destination := Destination{ID: "0123456789abcdef", Kind: DestinationKindS3}
+	if err := (&Service{store: destinationOnly{destination: destination}}).AddSource(context.Background(), destination.ID, SourceCredentials{MachineID: "c"}); !errors.Is(err, ErrDestinationCredential) {
 		t.Errorf("une source ajoutée sans identifiants : %v, il faut ErrDestinationCredential", err)
 	}
+	destination.Kind = DestinationKindSFTP
+	if err := (&Service{store: destinationOnly{destination: destination}}).AddSource(context.Background(), destination.ID, SourceCredentials{MachineID: "c", AccessKey: "compte-c", SecretKey: "secret-key-1234"}); !errors.Is(err, ErrDestinationSFTPAccount) {
+		t.Errorf("une source SFTP avec une clé secrète : %v, il faut ErrDestinationSFTPAccount", err)
+	}
+}
+
+// destinationOnly ne sait que rendre une destination : la forme d'une source
+// ajoutée se juge sur sa sorte, avant toute autre lecture de la base.
+type destinationOnly struct {
+	Store
+	destination Destination
+}
+
+func (s destinationOnly) GetExternalDestination(context.Context, string) (Destination, error) {
+	return s.destination, nil
 }
 
 // R-E3-14 (ARB-67) : chaque source essaie le dépôt de chacune des autres,
@@ -221,6 +237,36 @@ func TestR_E3_14_EachSourceTriesEveryOtherRepository(t *testing.T) {
 	for machine, want := range map[string]string{"a": "kagu/b kagu/c", "b": "kagu/a kagu/c", "c": "kagu/a kagu/b"} {
 		if got := strings.Join(neighbourPathsOf(sources, machine), " "); got != want {
 			t.Errorf("%s essaie %q, il faut %q", machine, got, want)
+		}
+	}
+}
+
+// R-E3-14, « Stockage verrouillé » : une destination SFTP n'est jamais
+// verrouillée, quoi que les issues disent. Elle porte sa raison, que la bande
+// orange dit ; le bornage se juge comme chez S3, par le voisin.
+func TestR_E3_14_AnSFTPDestinationIsNeverLocked(t *testing.T) {
+	for name, tested := range map[string]struct {
+		witnesses  map[string]string
+		neighbours map[string]string
+		scoped     *bool
+	}{
+		"sans essai":                   {nil, nil, nil},
+		"un témoin qui dirait protégé": {map[string]string{"A": "version_protected"}, nil, nil},
+		"deux voisins refusés":         {nil, map[string]string{"A": "refused", "B": "refused"}, yes()},
+		"un voisin qui répond":         {nil, map[string]string{"A": "listed", "B": "refused"}, no()},
+		"un voisin qui ne conclut pas": {nil, map[string]string{"A": "inconclusive", "B": "refused"}, nil},
+		"tout protégé, tout refusé":    {map[string]string{"A": "version_protected", "B": "version_protected"}, map[string]string{"A": "refused", "B": "refused"}, yes()},
+	} {
+		verdict, err := judgeVerdict(DestinationKindSFTP, tested.witnesses, tested.neighbours)
+		if err != nil {
+			t.Errorf("%s : %v", name, err)
+			continue
+		}
+		if verdict.Locked == nil || *verdict.Locked || verdict.UnlockedReason != UnlockedSFTP {
+			t.Errorf("%s : verrouillée %v (%q), une destination SFTP ne l'est jamais", name, verdict.Locked, verdict.UnlockedReason)
+		}
+		if (verdict.Scoped == nil) != (tested.scoped == nil) || (tested.scoped != nil && *verdict.Scoped != *tested.scoped) {
+			t.Errorf("%s : scoped %v, attendu %v", name, verdict.Scoped, tested.scoped)
 		}
 	}
 }

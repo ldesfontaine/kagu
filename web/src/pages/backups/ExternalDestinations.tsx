@@ -21,6 +21,7 @@ import { EmptyLine, Note } from "../../components/Card";
 import { ConfirmGesture } from "../../components/ConfirmGesture";
 import { PlanBody, useDeletionPlan } from "../../components/DeletePlanDialog";
 import { Failure } from "../../components/Failure";
+import { TokenBox } from "../../components/Copy";
 import { Checkbox } from "../../components/Field";
 import { Icon } from "../../components/Icon";
 import { Pill } from "../../components/Pill";
@@ -36,7 +37,7 @@ import { productName } from "../../lib/product";
 import { ago } from "../../lib/time";
 import { ExternalSourceDialog } from "./ExternalSourceModal";
 
-// « Destinations externes » : un stockage S3 loué, hors des machines. Une
+// « Destinations externes » : un stockage S3 ou SFTP loué, hors des machines. Une
 // carte par destination : où elle est, le verdict de « Tester », le dépôt de
 // chaque machine source, et le plan (les services qu'elle sauvegarde
 // d'office). Aucun identifiant ni la clé de secours : l'aperçu n'en porte pas,
@@ -84,8 +85,12 @@ function DestinationCard({ destination, machines }: { destination: ExternalDesti
       line={destination.endpoint}
       state={<TestState destination={destination} />}
       facts={[
-        { label: t("backup.external_bucket"), value: destination.bucket },
-        { label: t("backup.external_region"), value: destination.region === "" ? "—" : destination.region },
+        ...(destination.kind === "sftp"
+          ? [{ label: t("backup.external_sftp_host_key"), value: destination.sftp_host_key_fp === "" ? t("backup.external_sftp_host_key_unpinned") : destination.sftp_host_key_fp }]
+          : [
+              { label: t("backup.external_bucket"), value: destination.bucket },
+              { label: t("backup.external_region"), value: destination.region === "" ? "—" : destination.region },
+            ]),
         ...(destination.prefix === "" ? [] : [{ label: t("backup.external_prefix"), value: destination.prefix }]),
         { label: t("backup.fact_retention"), value: retention, mono: false },
       ]}
@@ -201,6 +206,12 @@ function RepositoryLine({ source, namesMachine }: { source: ExternalSource; name
         source.provisioned_at === null && <span className="secondary">{t("backup.external_not_provisioned")}</span>
       )}
       <span className={forget.tone === "warn" ? "backup-warn" : "secondary"}>{forget.text}</span>
+      {source.sftp_public_key !== "" && (
+        <div className="stack gap-8">
+          <span className="secondary">{t("backup.external_sftp_public_key")}</span>
+          <TokenBox value={source.sftp_public_key} />
+        </div>
+      )}
     </div>
   );
 }

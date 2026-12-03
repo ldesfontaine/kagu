@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -52,8 +54,10 @@ type Repository struct {
 	RepositoryFile string
 	CACertFile     string
 	ProxyURL       string
-	// S3 : le dépôt chez une destination externe (Path = PathS3).
+	// S3 ou SFTP : le dépôt chez une destination externe (Path = PathS3 ou
+	// PathSFTP).
 	S3           *S3Repository
+	SFTP         *SFTPRepository
 	PasswordFile string
 	CacheDir     string
 }
@@ -93,37 +97,95 @@ func (r S3Repository) environment() ([]string, error) {
 	return []string{envAccessKey + "=" + r.AccessKey, envSecretKey + "=" + r.SecretKey, envRegion + "=" + r.Region}, nil
 }
 
+// PathSFTP est le chemin d'un dépôt chez un serveur SFTP : comme PathS3, la
+// source parle seule au stockage.
+const PathSFTP = "sftp"
+
+// SFTPRepository est le dépôt de la source chez un serveur SFTP. Elle s'y
+// présente avec SA clé SSH, un fichier 0600 de son état ; l'hôte est celui que
+// le fichier known_hosts épingle, et lui seul : une autre clé est refusée par
+// ssh. Aucun secret ne passe par l'environnement ni par un argument, seulement
+// des chemins de fichiers.
+type SFTPRepository struct {
+	// Address : « hôte » ou « hôte:port ».
+	Address        string
+	User           string
+	Path           string
+	KeyFile        string
+	KnownHostsFile string
+}
+
+// url rend l'adresse du dépôt, sans identifiant : « sftp://compte@hôte:port/chemin ».
+// Le chemin est relatif au dossier du compte : un compte enfermé le voit
+// comme sa racine (R-E3-14).
+func (r SFTPRepository) url() (string, error) {
+	host, port, err := agentwire.ParseSFTPAddress(r.Address)
+	// Les chemins entrent dans les arguments de ssh, que restic découpe comme
+	// un shell : ni espace ni guillemet n'y passent (shape.DataPath).
+	if err != nil || !agentpolicy.IsAccountName(r.User) || !agentwire.IsExternalRepoPath(r.Path) ||
+		!shape.DataPath(r.KeyFile) || !shape.DataPath(r.KnownHostsFile) {
+		return "", errCommandRepository
+	}
+	return "sftp://" + r.User + "@" + net.JoinHostPort(host, strconv.Itoa(port)) + "/" + r.Path, nil
+}
+
+// options rend les arguments de ssh que restic lance : la clé de cette
+// machine seule, l'hôte épinglé seul, jamais de mot de passe, rien de la
+// configuration ni des hôtes connus de la machine.
+func (r SFTPRepository) options() ([]string, error) {
+	if _, err := r.url(); err != nil {
+		return nil, err
+	}
+	args := []string{
+		"-F", "/dev/null", "-i", r.KeyFile, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+		"-o", "UserKnownHostsFile=" + r.KnownHostsFile, "-o", "GlobalKnownHostsFile=/dev/null",
+		"-o", "StrictHostKeyChecking=yes", "-o", "PasswordAuthentication=no",
+	}
+	return []string{"-o", "sftp.args=" + strings.Join(args, " ")}, nil
+}
+
 // Place est le dépôt d'une commande d'entretien (rétention, vérification) : le
-// dossier d'une source sur la cible, ou le dépôt S3 de la source.
+// dossier d'une source sur la cible, ou le dépôt de la source chez sa
+// destination (S3 ou SFTP).
 type Place struct {
-	Dir string
-	S3  *S3Repository
+	Dir  string
+	S3   *S3Repository
+	SFTP *SFTPRepository
 }
 
 // LocalPlace : un dépôt sous le dossier de la cible.
 func LocalPlace(dir string) Place { return Place{Dir: dir} }
 
-// S3Place : le dépôt de la source chez sa destination.
+// S3Place : le dépôt de la source chez sa destination S3.
 func S3Place(repository S3Repository) Place { return Place{S3: &repository} }
 
-// resolve rend l'argument -r de restic et les variables propres au dépôt, au
-// delà du mot de passe, que restic lit dans un fichier.
-func (p Place) resolve() (string, []string, error) {
-	if p.S3 != nil {
-		if p.Dir != "" {
-			return "", nil, errCommandRepository
+// SFTPPlace : le dépôt de la source chez son serveur SFTP.
+func SFTPPlace(repository SFTPRepository) Place { return Place{SFTP: &repository} }
+
+// resolve rend l'argument -r de restic, les variables propres au dépôt, au
+// delà du mot de passe que restic lit dans un fichier, et les options -o qui
+// précèdent la sous-commande.
+func (p Place) resolve() (location string, env, options []string, err error) {
+	switch {
+	case p.S3 != nil && p.Dir == "" && p.SFTP == nil:
+		if location, err = p.S3.url(); err != nil {
+			return "", nil, nil, err
 		}
-		location, err := p.S3.url()
-		if err != nil {
-			return "", nil, err
+		env, err = p.S3.environment()
+		return location, env, nil, err
+	case p.SFTP != nil && p.Dir == "" && p.S3 == nil:
+		if location, err = p.SFTP.url(); err != nil {
+			return "", nil, nil, err
 		}
-		env, err := p.S3.environment()
-		return location, env, err
+		options, err = p.SFTP.options()
+		return location, nil, options, err
+	case p.S3 != nil || p.SFTP != nil:
+		return "", nil, nil, errCommandRepository
 	}
 	if !filepath.IsAbs(p.Dir) || filepath.Clean(p.Dir) != p.Dir {
-		return "", nil, errCommandDirectory
+		return "", nil, nil, errCommandDirectory
 	}
-	return p.Dir, nil, nil
+	return p.Dir, nil, nil, nil
 }
 
 // Command est une commande restic prête à lancer, sans shell : le binaire,
@@ -214,11 +276,11 @@ func InitRepository(binary string, repository Repository) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	env, err := repository.environment()
+	env, options, err := repository.access()
 	if err != nil {
 		return Command{}, err
 	}
-	return Command{Binary: binary, Args: []string{"init", "--json", "--quiet"}, Env: env}, nil
+	return Command{Binary: binary, Args: append(options, "init", "--json", "--quiet"), Env: env}, nil
 }
 
 // ReadRepositoryConfig relit la configuration du dépôt (restic cat config) :
@@ -229,29 +291,41 @@ func ReadRepositoryConfig(binary string, repository Repository) (Command, error)
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	env, err := repository.environment()
+	env, options, err := repository.access()
 	if err != nil {
 		return Command{}, err
 	}
-	return Command{Binary: binary, Args: []string{"--no-cache", "cat", "config"}, Env: env}, nil
+	return Command{Binary: binary, Args: append(options, "--no-cache", "cat", "config"), Env: env}, nil
 }
 
 func backupCommand(binary string, repository Repository, tail []string) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	env, err := repository.environment()
+	env, options, err := repository.access()
 	if err != nil {
 		return Command{}, err
 	}
 	// --json --quiet : une seule ligne de résumé, lue par ParseBackupSummary.
-	args := []string{"backup", "--json", "--quiet"}
+	args := append(options, "backup", "--json", "--quiet")
 	if repository.CacheDir != "" {
 		args = append(args, "--cache-dir", repository.CacheDir)
 	} else {
 		args = append(args, "--no-cache")
 	}
 	return Command{Binary: binary, Args: append(args, tail...), Env: env}, nil
+}
+
+// access rend ce qu'une commande ajoute pour joindre le dépôt : les variables
+// du processus fils et les options -o qui précèdent la sous-commande.
+func (r Repository) access() (env, options []string, err error) {
+	if env, err = r.environment(); err != nil {
+		return nil, nil, err
+	}
+	if r.Path == PathSFTP {
+		options, err = r.SFTP.options()
+	}
+	return env, options, err
 }
 
 // environment rend les variables du seul processus fils ; elles nomment des
@@ -286,6 +360,15 @@ func (r Repository) environment() ([]string, error) {
 			return nil, err
 		}
 		return append(append(env, envRepository+"="+location), keys...), nil
+	case PathSFTP:
+		if r.SFTP == nil || r.RepositoryFile != "" || r.ProxyURL != "" || r.S3 != nil {
+			return nil, errCommandRepository
+		}
+		location, err := r.SFTP.url()
+		if err != nil {
+			return nil, err
+		}
+		return append(env, envRepository+"="+location), nil
 	}
 	return nil, errCommandRepository
 }
@@ -303,7 +386,7 @@ func ForgetRepository(binary string, place Place, passwordFile string, retention
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	location, placeEnv, err := place.resolve()
+	location, placeEnv, options, err := place.resolve()
 	if err != nil {
 		return Command{}, err
 	}
@@ -313,7 +396,7 @@ func ForgetRepository(binary string, place Place, passwordFile string, retention
 	if err := retention.Validate(); err != nil {
 		return Command{}, err
 	}
-	args := []string{"-r", location, "--no-cache", "forget", "--prune", "--group-by", forgetGroupBy}
+	args := append(options, "-r", location, "--no-cache", "forget", "--prune", "--group-by", forgetGroupBy)
 	args = appendKeep(args, "--keep-last", retention.KeepLast)
 	args = appendKeep(args, "--keep-daily", retention.KeepDaily)
 	args = appendKeep(args, "--keep-weekly", retention.KeepWeekly)

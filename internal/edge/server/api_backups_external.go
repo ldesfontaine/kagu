@@ -18,7 +18,8 @@ import (
 // sauvegardes, qui n'en porte aucun.
 
 // Une machine source et ses identifiants, bornés à son préfixe chez le
-// fournisseur (R-E3-14).
+// fournisseur (R-E3-14). Chez SFTP, access_key est le compte de la machine et
+// secret_key reste vide : sa clé SSH, la machine la tire elle-même.
 type externalSourceRequest struct {
 	MachineID string `json:"machine_id"`
 	AccessKey string `json:"access_key"` // #nosec G117 -- saisi à la création, scellé en base, jamais rendu.
@@ -26,6 +27,8 @@ type externalSourceRequest struct {
 }
 
 type externalDestinationRequest struct {
+	// Vide : s3.
+	Kind     string `json:"kind"`
 	Name     string `json:"name"`
 	Endpoint string `json:"endpoint"`
 	Bucket   string `json:"bucket"`
@@ -56,7 +59,7 @@ func (s *Server) createExternalDestination(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	definition := restic.DestinationDefinition{
-		Name: request.Name, Endpoint: request.Endpoint, Bucket: request.Bucket, Region: request.Region, Prefix: request.Prefix,
+		Kind: request.Kind, Name: request.Name, Endpoint: request.Endpoint, Bucket: request.Bucket, Region: request.Region, Prefix: request.Prefix,
 		Sources: httpx.ConvertAll(request.Sources, func(source externalSourceRequest) restic.SourceCredentials {
 			return restic.SourceCredentials{MachineID: source.MachineID, AccessKey: source.AccessKey, SecretKey: source.SecretKey}
 		}),
@@ -151,17 +154,19 @@ func (s *Server) setEnvironmentBackup(w http.ResponseWriter, r *http.Request) {
 // Ce que la page Sauvegardes lit des destinations : des faits, jamais un
 // secret. verify est la vérification du dépôt de la machine par elle-même.
 type overviewDestinationJSON struct {
-	ID        string                `json:"id"`
-	Name      string                `json:"name"`
-	Kind      string                `json:"kind"`
-	Endpoint  string                `json:"endpoint"`
-	Bucket    string                `json:"bucket"`
-	Region    string                `json:"region"`
-	Prefix    string                `json:"prefix"`
-	Retention overviewRetentionJSON `json:"retention"`
-	CreatedAt time.Time             `json:"created_at"`
-	Test      overviewTestJSON      `json:"test"`
-	Verdict   overviewVerdictJSON   `json:"verdict"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Endpoint string `json:"endpoint"`
+	Bucket   string `json:"bucket"`
+	Region   string `json:"region"`
+	Prefix   string `json:"prefix"`
+	// L'empreinte de l'hôte SFTP, épinglée au premier test ; vide avant, et pour S3.
+	SFTPHostKeyFP string                `json:"sftp_host_key_fp"`
+	Retention     overviewRetentionJSON `json:"retention"`
+	CreatedAt     time.Time             `json:"created_at"`
+	Test          overviewTestJSON      `json:"test"`
+	Verdict       overviewVerdictJSON   `json:"verdict"`
 	// closed : la destination ouvre le dépôt des autres machines et en a
 	// plusieurs ; plus aucun ordre ne part vers ses sources (R-SAUV-9).
 	Closed bool `json:"closed"`
@@ -189,9 +194,12 @@ type overviewVerdictJSON struct {
 }
 
 type overviewDestinationSourceJSON struct {
-	MachineID     string     `json:"machine_id"`
-	MachineName   string     `json:"machine_name"`
-	RepoPath      string     `json:"repo_path"`
+	MachineID   string `json:"machine_id"`
+	MachineName string `json:"machine_name"`
+	RepoPath    string `json:"repo_path"`
+	// La clé publique de la machine, à poser chez un fournisseur SFTP ; vide
+	// avant sa mise à disposition, et pour S3. Jamais la privée.
+	SFTPPublicKey string     `json:"sftp_public_key"`
 	ProvisionedAt *time.Time `json:"provisioned_at"`
 	// La dernière mise à disposition : sent, succeeded, failed ou refused.
 	ProvisionState  string             `json:"provision_state"`
@@ -226,7 +234,7 @@ func overviewDestinationToJSON(destination restic.DestinationView) overviewDesti
 	retention := destination.Retention
 	return overviewDestinationJSON{
 		ID: destination.ID, Name: destination.Name, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
-		Region: destination.Region, Prefix: destination.Prefix, CreatedAt: destination.CreatedAt.UTC(),
+		Region: destination.Region, Prefix: destination.Prefix, SFTPHostKeyFP: destination.SFTPHostKeyFP, CreatedAt: destination.CreatedAt.UTC(),
 		Retention: overviewRetentionJSON{
 			Known: true, Applied: true, KeepLast: retention.Last, KeepDaily: retention.Daily, KeepWeekly: retention.Weekly,
 			KeepMonthly: retention.Monthly, KeepYearly: retention.Yearly,
@@ -245,7 +253,7 @@ func overviewDestinationToJSON(destination restic.DestinationView) overviewDesti
 
 func overviewDestinationSourceToJSON(source restic.DestinationSourceView) overviewDestinationSourceJSON {
 	out := overviewDestinationSourceJSON{
-		MachineID: source.MachineID, MachineName: source.MachineName, RepoPath: source.RepoPath,
+		MachineID: source.MachineID, MachineName: source.MachineName, RepoPath: source.RepoPath, SFTPPublicKey: source.SFTPPublicKey,
 		ProvisionedAt: httpx.TimeOrNil(source.ProvisionedAt), ProvisionState: source.Provision.State, ProvisionReason: source.Provision.Reason,
 		Verify: overviewVerifyToJSON(source.Verify),
 	}

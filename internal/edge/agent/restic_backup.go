@@ -134,6 +134,7 @@ func serviceDirectory(root, folder string) (string, string) {
 type linkFiles struct {
 	repository, caCert, password, cache string
 	s3                                  *restic.S3Repository
+	sftp                                *restic.SFTPRepository
 }
 
 // resticOutcome est ce qu'une exécution de restic laisse : le résumé s'il est
@@ -276,7 +277,7 @@ func (s *resticSource) prepareRepository(target string) (linkFiles, []string, er
 	if err != nil {
 		return linkFiles{}, nil, refuseWith(agentwire.ReasonResticNotProvisioned, err)
 	}
-	return linkFiles{password: repository.passwordFile, cache: repository.cacheDir, s3: &repository.s3}, repository.secrets, nil
+	return linkFiles{password: repository.passwordFile, cache: repository.cacheDir, s3: repository.s3, sftp: repository.sftp}, repository.secrets, nil
 }
 
 // prepareLink rend les fichiers du lien et ses secrets, à masquer dans toute
@@ -361,6 +362,10 @@ func (s *resticSource) repositoryFor(choice restic.Choice, target string, files 
 	repository := restic.Repository{Path: choice.Path, PasswordFile: files.password, CacheDir: files.cache}
 	if files.s3 != nil {
 		repository.Path, repository.S3 = restic.PathS3, files.s3
+		return repository, func() {}, nil
+	}
+	if files.sftp != nil {
+		repository.Path, repository.SFTP = restic.PathSFTP, files.sftp
 		return repository, func() {}, nil
 	}
 	if choice.Path == agentwire.ResticPathDirect {

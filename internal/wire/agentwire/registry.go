@@ -202,7 +202,7 @@ var registry = []Spec{
 		Anchored(anchor.ResticTargetCert, func(params ResticProvisionParams) string { return PEMFingerprint(params.Certificate) })),
 	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
 	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticDatabase,
-		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path"), WithSecret[ResticExternalProvisionSecret]()),
+		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path", "sftp_user"), WithSecret[ResticExternalProvisionSecret]()),
 	// Les deux essais de « Tester » : sans secret, l'agent essaie avec les identifiants de sa mise à disposition.
 	Define[ResticExternalWitnessParams](KindResticExternalWitness, agentpolicy.CapabilityResticDatabase, Journal("destination_id")),
 	Define[ResticExternalNeighbourParams](KindResticExternalNeighbour, agentpolicy.CapabilityResticDatabase, Journal("destination_id", "neighbour_paths")),

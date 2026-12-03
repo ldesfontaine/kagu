@@ -221,3 +221,62 @@ func TestR_E3_18_TheEnvironmentBackupBoxIsWrittenAndRead(t *testing.T) {
 		t.Error("un environnement absent est accepté")
 	}
 }
+
+// R-E3-14 : chez SFTP, la clé publique de chaque source se garde sur sa ligne
+// et l'empreinte de l'hôte s'épingle sur la destination, une seule fois ; le
+// compte se scelle comme une clé d'accès, sans clé secrète.
+func TestR_E3_14_TheSFTPPublicKeyIsKeptPerSourceAndTheHostKeyIsPinnedOnce(t *testing.T) {
+	db := openTestDB(t)
+	insertMachines(t, db, "m1", "m2")
+	key, err := recovery.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := restic.Destination{
+		ID: "fedcba9876543210", Name: "chez-moi", Kind: restic.DestinationKindSFTP, Endpoint: "sftp.example.org:2222", Prefix: "kagu",
+		Retention: restic.ExternalRetention(), CreatedAt: time.Unix(10, 0),
+	}
+	sources := []restic.ExternalSource{
+		{DestinationID: destination.ID, MachineID: "m1", RepoPath: "kagu/vps-m1", Secrets: restic.ExternalSecrets{AccessKey: "compte-m1", RepoPassword: witnessRepoSecret}},
+		{DestinationID: destination.ID, MachineID: "m2", RepoPath: "kagu/vps-m2", Secrets: restic.ExternalSecrets{AccessKey: "compte-m2", RepoPassword: witnessRepoSecret}},
+	}
+	ctx := context.Background()
+	if err := db.InsertExternalDestination(ctx, destination, key, sources); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := db.GetExternalSource(ctx, destination.ID, "m1")
+	if err != nil || opened.Secrets.AccessKey != "compte-m1" || opened.Secrets.SecretKey != "" {
+		t.Fatalf("le compte SFTP ne se relit pas : %+v %v", opened.Secrets, err)
+	}
+
+	const first, second = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+	if err := db.NoteExternalSFTP(ctx, destination.ID, "m1", "ssh-ed25519 AAAA-m1", first); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.NoteExternalSFTP(ctx, destination.ID, "m2", "ssh-ed25519 AAAA-m2", second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetExternalDestination(ctx, destination.ID)
+	if err != nil || got.SFTPHostKeyFP != first {
+		t.Errorf("l'empreinte épinglée est %q, la première posée %q reste (%v)", got.SFTPHostKeyFP, first, err)
+	}
+	listed, err := db.ListExternalSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range listed {
+		if want := "ssh-ed25519 AAAA-" + source.MachineID; source.SFTPPublicKey != want {
+			t.Errorf("%s : clé publique %q, il faut %q", source.MachineID, source.SFTPPublicKey, want)
+		}
+	}
+	if err := db.NoteExternalSFTP(ctx, destination.ID, "absente", "ssh-ed25519 AAAA", first); !errors.Is(err, restic.ErrDestinationNotFound) {
+		t.Errorf("une source absente : %v", err)
+	}
+	// Une destination SFTP ne s'écrit pas verrouillée, même par un composant qui se tromperait.
+	if err := db.NoteExternalVerdict(ctx, destination.ID, restic.Verdict{Locked: new(true)}); err == nil {
+		t.Error("la base garde une destination SFTP verrouillée")
+	}
+	if err := db.NoteExternalVerdict(ctx, destination.ID, restic.Verdict{Locked: new(false), UnlockedReason: restic.UnlockedSFTP}); err != nil {
+		t.Errorf("le verdict d'une destination SFTP non verrouillée : %v", err)
+	}
+}
