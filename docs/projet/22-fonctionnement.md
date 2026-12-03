@@ -4695,6 +4695,7 @@ le déclenche, calculée par `BuildPlan` sur l'état qu'il a lu
 | `manifest.warn_new_registry` | Une unité créée ou modifiée tire d'un dépôt qu'aucun service de la base n'utilise, registre compris (`registry.Parse`, nom de `Familiar`) : jugé contre l'annuaire, jamais contre le fichier | Le dépôt |
 | `manifest.warn_command` | Une unité d'un service créé ou modifié dont `command`, `entrypoint` ou le test de santé apparaît ou change (`changedCommand`) ; un retrait ne se signale pas. Le fichier ne porte pas encore `health` (ticket d'entrée des champs de T06-08, ARB-48) : le juge le lit déjà | L'unité et la commande |
 | `manifest.warn_address` | **À venir**, avec le champ `addresses` du fichier (ARB-33) : une adresse sur le nom de l'interface ou d'un autre service (R-ADR-8). Une `public_url` dans un fichier est lue et n'est pas appliquée (D5) : le plan ne la montre pas et ne la signale pas | Le nom |
+| `manifest.warn_registry_local` | Une unité créée, ou dont le registre change, tire d'un registre local : même juge que la déclaration (`directory.NewRegistries`, `Directory.RegistryIsLocal`, R-D1-16). Coût : une résolution DNS par registre nouveau à chaque plan | Le registre |
 | `manifest.warn_probe_private` | Une sonde créée, ou dont la cible change, vers le réseau local ou la boucle locale : `egress.Private` sur une adresse littérale, et `localhost` ; un autre nom n'est pas résolu au plan | `hôte:port`, jamais d'identifiant |
 | `manifest.warn_socle` | Un service du projet « socle » créé, modifié, supprimé, ou qui y entre ou en sort ; le socle se lit au nom du projet en base et à la place que le fichier donne | `socle` |
 
@@ -7327,7 +7328,7 @@ Le handler (`createDeclaredService`, `updateDeclaredService`) juge avant
 l'écriture ; c'est ce que le rejeu appelle, le jeton dans le contexte. Le
 serveur résout comme lui, pas comme l'agent qui tire : un nom public pour
 le serveur peut être privé pour la machine. Une déclaration par `apply`
-n'est pas jugée ici (signal `manifest.warn_new_registry` ; #1097). Coût :
+n'est pas refusée ici : le plan la signale (`manifest.warn_registry_local`) et la personne confirme (`apply` est de niveau 3). Coût :
 une résolution DNS par registre nouveau à chaque déclaration ; un DNS du
 serveur en panne ne bloque plus une personne, il refuse un jeton.
 

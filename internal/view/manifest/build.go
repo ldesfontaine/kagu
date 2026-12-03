@@ -31,6 +31,9 @@ type Current struct {
 	// par identifiant de service : un fichier de version 1 cite ses anciens
 	// projets.
 	Choices map[string]directory.PlacementChoice
+	// RegistryIsLocal juge l'hôte d'un registre : il se résout, donc le plan
+	// le reçoit tout fait. nil : aucun registre n'est local.
+	RegistryIsLocal func(host string) bool
 }
 
 // step est un changement prêt à s'écrire : ce qu'on en affiche, et de quoi
