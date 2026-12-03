@@ -52,6 +52,9 @@ test("les propositions sont des services Compose, rangés sous leur projet", asy
 test("déclarer un service : un choix dans la liste des conteneurs détectés remplit tout le reste", async ({ page, findings }) => {
   await page.goto("/services");
   await page.getByRole("link", { name: label("directory.add"), exact: true }).click();
+  // La porte de « Ajouter un service » est l'image (T06-13) ; les conteneurs détectés sont au pli « Plus de réglages ».
+  await page.locator("dialog[open]").getByText(label("service.more_settings"), { exact: true }).click();
+  await page.locator("dialog[open]").getByRole("link", { name: label("service.declare_present"), exact: true }).click();
   const dialog = page.locator("dialog[open]");
   await expect(dialog.getByText(label("directory.pick_help"))).toBeVisible();
 
