@@ -26,7 +26,8 @@ import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
 import { ProposedAddress } from "../components/ProposedAddress";
-import { ReleaseTimeline } from "../components/ReleaseTimeline";
+import { formatClock } from "../lib/time";
+import { ReleaseTimeline, RevertWindow } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
@@ -681,6 +682,7 @@ const sampleFailure: Step[] = [
 // sorties de l'échec (FailureExits).
 function ReleasesSample() {
   const { t } = useI18n();
+  const [reverting, setReverting] = useState(false);
   const now = Date.now();
   const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = "", revertible = false): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
@@ -695,11 +697,16 @@ function ReleasesSample() {
     release(2, "superseded", 24 * 8, "", true),
     release(1, "superseded", 24 * 30, "", true),
   ];
+  const firstName = formatClock(releases[releases.length - 1]?.requested_at ?? new Date(now).toISOString());
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
       <ReleaseTimeline serviceID="svc_vitrine" releases={releases} now={now} />
       <CardBody>
+        <Button icon="refresh" onClick={() => setReverting(true)}>
+          {t("service.revert_to", firstName)}
+        </Button>
+        {reverting && <RevertWindow serviceID="svc_vitrine" number={1} name={firstName} onClose={() => setReverting(false)} />}
         <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
       </CardBody>
     </Card>
