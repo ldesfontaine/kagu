@@ -636,6 +636,9 @@ export interface DeployPlan {
   rollback_capable: boolean;
   // La dernière montée de version du service ; null : aucune.
   last_update: ServiceUpdate | null;
+  // Le nom de la prochaine version quand l'opérateur n'en donne pas :
+  // l'étiquette de l'unité principale, choisie par le serveur.
+  default_label: string;
 }
 
 type ServiceUpdateState = "pending" | "confirmed" | "rolled_back" | "failed" | "refused";
@@ -653,9 +656,13 @@ export interface ServiceUpdate {
 export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awaiting_decision" | "refused";
 
 // Une version : une tentative de déploiement envoyée (D2). number est le rang,
-// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12).
+// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12). label est
+// le nom gardé ; shown_label celui que l'écran montre, tel que le serveur le
+// rend (« 5.96 · réglages du 12 nov. »).
 export interface ServiceRelease {
   number: number;
+  label: string;
+  shown_label: string;
   state: ReleaseState;
   judged_by: string;
   reason: string;
@@ -688,13 +695,20 @@ export function useDeployPlan(id: string | null): Resource<DeployPlan> {
   return useResource<DeployPlan>(id === null ? null : () => `${servicePath(id)}/deploy-plan`);
 }
 
-// Le .env part dans ce corps et nulle part ailleurs ; null : aucun. L'ordre
+// Le .env part dans ce corps et nulle part ailleurs ; null : aucun. label est
+// le nom de la version ; vide, le serveur prend celui de l'outil. L'ordre
 // rendu avance ensuite par le direct.
-export async function deployService(id: string, redeploy: boolean, env: string | null): Promise<ActionRun> {
+export async function deployService(id: string, redeploy: boolean, env: string | null, label: string): Promise<ActionRun> {
   return api.send<ActionRun>(
     redeploy ? route("POST /api/directory/services/{id}/actions/redeploy", { id }) : route("POST /api/directory/services/{id}/actions/deploy", { id }),
-    { env },
+    { env, label },
   );
+}
+
+// Renomme une version, visée par son rang : deux versions peuvent porter le
+// même nom.
+export async function renameRelease(id: string, number: number, label: string): Promise<ServiceRelease> {
+  return api.send<ServiceRelease>(route("PUT /api/directory/services/{id}/releases/{number}/label", { id, number: String(number) }), { label });
 }
 
 // Change la version déclarée de l'unité, puis redéploie son service : un

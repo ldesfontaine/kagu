@@ -230,6 +230,7 @@ var migrationSteps = map[int]func(ctx context.Context, tx *sql.Tx) error{
 	69:                    openActiveReleases,
 	addressesMigration:    addressesFromPublicURLs,
 	addressHostsMigration: addressHostsFromAddresses,
+	releaseLabelMigration: labelReleases,
 }
 
 // checkForeignKeys refuse une base où une clé étrangère pend : la première

@@ -69,6 +69,7 @@ GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
 GET /api/directory/services/{id}/releases
 GET /api/directory/services/{id}/releases/{number}
+PUT /api/directory/services/{id}/releases/{number}/label
 POST /api/directory/services/{id}/actions/deploy
 POST /api/directory/services/{id}/actions/redeploy
 POST /api/directory/services/{id}/actions/move

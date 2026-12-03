@@ -222,7 +222,7 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 		t.Fatalf("update %+v", update)
 	}
 	// Un redéploiement simple n'a pas de filet.
-	if _, err := service.Redeploy(context.Background(), serviceID, nil); err != nil {
+	if _, err := service.Redeploy(context.Background(), serviceID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	var plain agentwire.DockerParams
