@@ -5318,7 +5318,7 @@ cette valeur reçue est une décision à part (Lucas, ticket « `public_url` re�
 | **Forme d'un hôte** | `shape.CanonicalHost` (`internal/kit/shape/host.go`), la seule | port et crochets retirés, minuscules, un point final retiré, labels RFC 1123, 253 octets, **ASCII seul** ; `""` pour ce qui n'est pas un hôte. `host.go` du serveur (`knownHost`), `machine.IsHostname`, `directory.AddressOfURL` et la configuration s'y fondent ; `TestOneDefinition_HostForm` refuse une autre écriture |
 | **Juge d'une adresse** | `directory.JudgeAddress`, le seul | forme (`address.host_invalid`, `address.path_invalid`), puis **hôte de `public_url`, quel que soit le chemin** (`address.host_reserved`, 409). Une personne, un jeton et, plus tard, `apply` passent par lui |
 | **Hôte tenu par un autre service** | `address_hosts.host`, clé primaire | `address.host_taken`, 409. La base juge, jamais un `SELECT` avant l'écriture : deux ajouts du même nom n'ont qu'un gagnant. `CheckAddress` le lit d'avance, pour qu'un jeton ne dépose pas une demande qui échouera |
-| **Verbes** | `service.address.add` (`POST …/services/{id}/addresses`, corps `host`, `path`), `service.address.remove` (`DELETE …/addresses/{address}`) | écriture en base seule : l'adresse est `checked`, aucune route n'est écrite (T07-07). `add` est de **niveau 2 par jeton** d'office tant que le domaine de base n'existe pas (T07-06) ; le refus de nom vient **avant** la demande |
+| **Verbes** | `service.address.add` (`POST …/services/{id}/addresses`, corps `host`, `path`), `service.address.remove` (`DELETE …/addresses/{address}`) | écriture en base seule : l'adresse est `checked`, aucune route n'est écrite (T07-07). `add` est **borné** (R-D5-16) : par jeton, de **niveau 1** pour un hôte strictement sous le domaine de base de la machine du service (labels entiers : `evilapps.example.org` n'est pas sous `apps.example.org`, le domaine lui-même non plus), de **niveau 2** sinon ou sans domaine de base ; le niveau se juge avant la demande (`shape.IsBelow`) ; le refus de nom vient **avant** la demande |
 | **Nom accentué** | — | refusé : il s'écrit en `xn--` (le proxy reçoit le `Host` du navigateur en punycode). Une `public_url` non ASCII ou avec `user@` est refusée au chargement de la configuration |
 
 Le coût : un nom accentué se saisit en `xn--`. Brancher `idna` plus tard
@@ -6916,7 +6916,7 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `probe.resume` | `POST /api/probes/{id}/actions/resume` | 1 | `probe.pause` | — | `probe.resume` |
 | `job.pause` | `POST /api/jobs/{id}/actions/pause` | 1 | `job.resume` | — | `heartbeat.pause` |
 | `job.resume` | `POST /api/jobs/{id}/actions/resume` | 1 | `job.pause` | — | `heartbeat.resume` |
-| `service.address.add` | `POST /api/directory/services/{id}/addresses` (corps `host`, `path`) | 2 par jeton (d'office jusqu'à T07-06), 201 `{id}` pour une personne | — | — | `service.address_add` |
+| `service.address.add` | `POST /api/directory/services/{id}/addresses` (corps `host`, `path`) | 1 par jeton sous le domaine de base de la machine, 2 sinon (borné), 201 `{id}` pour une personne | `service.address.remove` | — | `service.address_add` |
 | `service.address.remove` | `DELETE /api/directory/services/{id}/addresses/{address}` | 1 | `service.address.add` | — | `service.address_remove` |
 | `agent.update` | `POST /api/machines/{id}/actions/update-agent` | 1 | `agent.rollback` | `agent.update` | `action.order` |
 | `agent.rollback` | `POST /api/machines/{id}/actions/rollback-agent` | 1 | `agent.update` | `agent.rollback` | `action.order` |

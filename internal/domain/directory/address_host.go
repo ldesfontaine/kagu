@@ -107,6 +107,24 @@ func (d *Directory) CheckAddress(ctx context.Context, serviceID string, request 
 	return judged, nil
 }
 
+// AddressUnderBaseDomain dit si l'hôte est sous le domaine de base de la
+// machine du service (R-D5-16) : un hôte sous ce domaine tombe dans
+// l'enregistrement générique que la personne a posé, un autre non. Le domaine
+// lui-même et un nom qui ne le prolonge pas par un label entier n'y sont pas
+// (evilapps.example.org n'est pas sous apps.example.org) ; sans domaine de
+// base, aucun hôte ne l'est. host est la forme de JudgeAddress.
+func (d *Directory) AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error) {
+	service, err := d.store.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return false, err
+	}
+	reach, err := d.store.MachineReach(ctx, service.MachineID)
+	if err != nil {
+		return false, err
+	}
+	return shape.IsBelow(host, reach.BaseDomain), nil
+}
+
 // AddAddress ajoute une adresse à un service. Avant T07-07, Kagu n'écrit
 // aucune route : l'adresse est « checked ». L'hôte pris par un autre service
 // se refuse par la clé primaire d'address_hosts, jamais par une lecture

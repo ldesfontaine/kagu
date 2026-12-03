@@ -3502,7 +3502,6 @@ reject = "Refuser"
 
 # Le libellé de chaque champ du corps d'un verbe à confirmer, montré avec sa valeur.
 [verb_field]
-host = "Hôte"
 path = "Chemin"
 keep_history = "Historique gardé"
 snapshot = "Instantané"

@@ -194,6 +194,7 @@ type DirectoryService interface {
 	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
 	RemoveAddress(ctx context.Context, serviceID, addressID string) error
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
+	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
 	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
 	SetInterfaceURL(publicURL string)

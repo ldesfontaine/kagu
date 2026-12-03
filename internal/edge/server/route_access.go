@@ -114,6 +114,8 @@ func (s *Server) verbHandler(offered verb.Verb, next http.HandlerFunc) http.Hand
 	switch {
 	case offered.AsksConfirmation():
 		return s.askConfirmation(offered, next)
+	case offered.Bounded && offered.ID == verb.AddServiceAddress:
+		return s.boundedAddress(offered, next)
 	case offered.Bounded:
 		return s.boundedVerb(offered, next)
 	}

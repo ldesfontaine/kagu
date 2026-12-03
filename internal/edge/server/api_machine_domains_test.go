@@ -163,7 +163,7 @@ func TestR_D5_22_APublicNameIsSetReadAndRefusedWhenMalformed(t *testing.T) {
 	if got := callAPI(server.Server, http.MethodPut, machinePath(secondRemoteID, publicNamePath), map[string]any{"public_name": "vps-1.exemple.fr"}); got.Code != http.StatusOK {
 		t.Errorf("le même nom public sur une seconde machine : %d %s", got.Code, got.Body.String())
 	}
-	for _, bad := range []string{"203.0.113.7", "*.exemple.fr", "https://vps-1.exemple.fr", "vps-1", "VPS-1.exemple.fr."} {
+	for _, bad := range []string{"203.0.113.7", "*.exemple.fr", "https://vps-1.exemple.fr", "vps-1", "VPS-1.exemple.fr:443"} {
 		got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, publicNamePath), map[string]any{"public_name": bad})
 		if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "machine.public_name_invalid" {
 			t.Errorf("%q : %d %s", bad, got.Code, got.Body.String())
