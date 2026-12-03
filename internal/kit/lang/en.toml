@@ -1561,6 +1561,11 @@ memory_placeholder = "512"
 command_label = "Command"
 command_help = "Optional: replaces the image's own. Arguments separated by spaces."
 command_placeholder = "serve --port 80"
+first_failed = "The first version did not hold. The containers stay so you can read their logs."
+rolled_back = "The new version did not hold: back to the previous one."
+
+[fail]
+why = "See why"
 
 [directory]
 tab_view = "Overview"
@@ -3474,6 +3479,7 @@ verb_update = "Change"
 verb_move = "Move"
 verb_manage = "Taking in hand"
 verb_purge = "Purge"
+verb_restore_refused = "Restore refused"
 verb_address_add = "Address added"
 verb_address_remove = "Address removed"
 verb_release_label = "Release renamed"

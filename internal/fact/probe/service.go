@@ -92,10 +92,18 @@ type Alerter interface {
 	ProbeCredentialsRemoved(ctx context.Context, probe Probe)
 }
 
+// Vetoer reçoit chaque sonde liée à un service (ServiceID) qui vient de
+// passer « Hors ligne » : le déploiement s'y branche, pour le veto d'une
+// version dans sa fenêtre de santé (R-VIE-3). nil est toléré.
+type Vetoer interface {
+	ProbeFailed(ctx context.Context, probe Probe)
+}
+
 type Service struct {
 	store   Store
 	watcher Watcher
 	alerter Alerter
+	vetoer  Vetoer
 	auditor *audit.Recorder
 	logger  *slog.Logger
 	now     func() time.Time
@@ -123,6 +131,10 @@ func (s *Service) SetWatcher(watcher Watcher) {
 
 func (s *Service) SetAlerter(alerter Alerter) {
 	s.alerter = alerter
+}
+
+func (s *Service) SetVetoer(vetoer Vetoer) {
+	s.vetoer = vetoer
 }
 
 func (s *Service) SetCommander(commander Commander) {
@@ -569,8 +581,27 @@ func (s *Service) Record(ctx context.Context, machineID string, report Report) e
 			s.alerter.ProbeChanged(ctx, touched)
 		}
 	}
+	s.vetoFailures(ctx, carried, written)
 	s.changed(machineID)
 	return nil
+}
+
+// vetoFailures passe au crochet du déploiement chaque sonde liée à un
+// service qui vient de passer « Hors ligne » : la transition seule, une
+// sonde déjà tombée avant ne rejuge pas une fenêtre ouverte après.
+func (s *Service) vetoFailures(ctx context.Context, before, written []Probe) {
+	if s.vetoer == nil {
+		return
+	}
+	wasDown := make(map[string]bool, len(before))
+	for _, found := range before {
+		wasDown[found.ID] = found.Status == StatusDown
+	}
+	for _, touched := range written {
+		if touched.ServiceID != "" && touched.Status == StatusDown && !wasDown[touched.ID] {
+			s.vetoer.ProbeFailed(ctx, touched)
+		}
+	}
 }
 
 // ReviewCertificates redonne au moteur des alertes chaque sonde active qui

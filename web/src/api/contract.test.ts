@@ -1155,6 +1155,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     settled_at: value,
   }),
   pending_changes: value,
+  failure_band: value,
 });
 
 const backups = shape<Backups>("Backups", {

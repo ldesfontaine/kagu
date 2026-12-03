@@ -234,6 +234,9 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
 	deployer.SetAuditor(journal)
 	actions.SetServiceUpdates(deployer)
+	// Une sonde liée à un service qui tombe pendant la fenêtre de santé d'un
+	// redéploiement : le veto du serveur (R-VIE-3).
+	probes.SetVetoer(deployer)
 	// Après un déploiement réussi, l'annuaire refait le verdict des adresses
 	// du service ; le moteur est celui de production (R-ADR-4).
 	declared.SetAddressJudge(directory.NewAddressChecker())

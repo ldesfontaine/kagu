@@ -135,6 +135,7 @@ type Deployer interface {
 	Releases(ctx context.Context, serviceID string) ([]deploy.Release, error)
 	RenameRelease(ctx context.Context, serviceID string, number int, label string) error
 	ReleasePendingChanges(ctx context.Context, serviceID string, releases []deploy.Release) ([]directory.Field, error)
+	ReleaseFailureBand(ctx context.Context, serviceID string, releases []deploy.Release) (deploy.FailureBand, error)
 }
 
 // Une version d'un service (D2 §5). number est le rang : la seule façon de
@@ -159,12 +160,15 @@ type releaseJSON struct {
 	SettledAt     *time.Time             `json:"settled_at"`
 }
 
-// Les versions d'un service, la plus récente d'abord, et les champs de la
+// Les versions d'un service, la plus récente d'abord, les champs de la
 // déclaration qui attendent le prochain déploiement (comparés à l'instantané
-// de l'active) : l'écran les compte, il ne compare rien.
+// de l'active) et la bande d'un déploiement raté (deploy.FailureBandOf, null
+// sans bande ; elle parle de la première version) : l'écran les lit, il ne
+// compare rien.
 type releasesJSON struct {
 	Releases       []releaseJSON `json:"releases"`
 	PendingChanges []string      `json:"pending_changes"`
+	FailureBand    *string       `json:"failure_band"`
 }
 
 func releaseToJSON(release deploy.Release, shown string) releaseJSON {
@@ -190,11 +194,19 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
+	band, err := s.deploy.ReleaseFailureBand(r.Context(), serviceID, releases)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
 	shown, err := s.shownReleaseLabels(r.Context(), releases)
 	if s.failed(w, r, err, nil) {
 		return
 	}
 	out := releasesJSON{Releases: make([]releaseJSON, 0, len(releases)), PendingChanges: make([]string, 0, len(pending))}
+	if band != deploy.FailureBandNone {
+		text := string(band)
+		out.FailureBand = &text
+	}
 	for _, release := range releases {
 		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number]))
 	}
