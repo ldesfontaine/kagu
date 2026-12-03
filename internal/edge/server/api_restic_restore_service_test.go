@@ -197,7 +197,7 @@ func TestR_SAUV_4_NoTokenRestoresInPlace(t *testing.T) {
 // Critère 7 : la demande d'un jeton pour restic.backup.restore qui porterait
 // in_place est refusée au dépôt comme champ inconnu : le corps du verbe ne le
 // compte pas, et readVerbBody est le seul chemin d'admission.
-func TestR_SAUV_4_AFiledRequestCarryingInPlaceIsRefusedAtConfirmation(t *testing.T) {
+func TestR_SAUV_4_ARequestCarryingInPlaceIsRefusedAtFiling(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
 	token := bench.hostileToken(t)
 	path := "/api/machines/" + resticSourceID + "/restic-backups/" + bench.backupID + "/actions/restore"
