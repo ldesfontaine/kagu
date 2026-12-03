@@ -136,6 +136,9 @@ func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string,
 	if err != nil {
 		return err
 	}
+	if err := fillFileContents(ctx, tx, definition); err != nil {
+		return err
+	}
 	current, err := getDeclaredService(ctx, tx, serviceID)
 	if err != nil {
 		return err

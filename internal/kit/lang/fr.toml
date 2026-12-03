@@ -1743,6 +1743,7 @@ command_invalid = "La commande et le point d'entrée : 16 arguments au plus, cha
 memory_limit_invalid = "La limite de mémoire : de 16 Mio à la mémoire de la machine, 1 Tio au plus, et seulement pour un conteneur."
 file_invalid = "Un fichier déclaré : un nom court sans « .. », un chemin absolu propre dans le conteneur (aucun avec un dossier monté entier), du texte, une fois, jamais sur un dossier de données, et seulement pour un service Compose."
 file_too_large = "Un fichier déclaré fait 64 Kio au plus."
+file_content_missing = "Le texte d'un fichier déclaré de la version d'avant n'est plus gardé : la déclaration n'est pas remise."
 files_too_many = "Un service déclare 16 fichiers et 256 Kio au plus."
 conf_dir_invalid = "Le dossier des fichiers : un chemin absolu propre dans le conteneur, jamais « / », jamais sur un dossier de données, et seulement avec des fichiers."
 name_taken = "Un service de cette machine porte déjà ce nom dans cet environnement, ou n'est rangé nulle part sous ce nom."

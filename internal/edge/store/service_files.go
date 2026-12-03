@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -129,4 +130,24 @@ func attachFiles(services []directory.Service, position map[string]int, files []
 			}
 		}
 	}
+}
+
+// fillFileContents rend à chaque fichier d'un instantané son texte, relu par
+// son empreinte : l'instantané ne le porte pas (R-D2-1). Un contenu qui n'est
+// plus là refuse (directory.ErrFileContentMissing), jamais un fichier vide.
+func fillFileContents(ctx context.Context, tx *sql.Tx, definition directory.ServiceDefinition) error {
+	for _, unit := range definition.Units {
+		for index := range unit.Files {
+			var content []byte
+			err := tx.QueryRowContext(ctx, `SELECT content FROM file_contents WHERE sha256 = ?`, unit.Files[index].SHA256).Scan(&content)
+			if errors.Is(err, sql.ErrNoRows) {
+				return directory.ErrFileContentMissing
+			}
+			if err != nil {
+				return fmt.Errorf("read file content: %w", err)
+			}
+			unit.Files[index].Content = string(content)
+		}
+	}
+	return nil
 }

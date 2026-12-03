@@ -507,3 +507,39 @@ func assertVetoAuditNamesTheProbe(t *testing.T, b *netBench, runID string, faile
 	}
 	t.Error("no action.order line for the veto")
 }
+
+// R-D2-4 : la remise relit le texte de chaque fichier déclaré par son
+// empreinte (l'instantané ne le porte pas) : un fichier de la version active
+// revient avec son contenu, jamais vide.
+func TestR_D2_4_TheRestoredDeclarationKeepsTheTextOfItsFiles(t *testing.T) {
+	b := newNetBench(t)
+	withFile := b.declaration(t).Definition()
+	for index := range withFile.Units {
+		if withFile.Units[index].Name == "app" {
+			withFile.Units[index].Files = []directory.FileDefinition{{Name: "nginx.conf", Path: "/etc/nginx/nginx.conf", Content: "worker_processes 1;\n"}}
+		}
+	}
+	if _, err := b.directory.UpdateService(asLucas(), b.service.ID, withFile); err != nil {
+		t.Fatal(err)
+	}
+	b.deployed(t)
+	active := definitionText(t, b.declaration(t))
+	b.changeDeclaration(t)
+	b.redeploying(t)
+	b.report(t, b.lastUpdate(t).ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion)
+
+	got := b.declaration(t)
+	if text := definitionText(t, got); text != active {
+		t.Errorf("the declaration should be the active snapshot\n got %s\nwant %s", text, active)
+	}
+	for _, unit := range got.Units {
+		for _, file := range unit.Files {
+			if file.Content != "worker_processes 1;\n" || file.Size != len(file.Content) {
+				t.Errorf("%s holds %q (%d bytes)", file.Name, file.Content, file.Size)
+			}
+		}
+	}
+	if len(got.Units[0].Files)+len(got.Units[1].Files) != 1 {
+		t.Errorf("the restored declaration lost its file: %+v", got.Units)
+	}
+}

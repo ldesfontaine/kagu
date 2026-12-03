@@ -168,3 +168,90 @@ func removeConfFile(dir *os.Root, key string) {
 		_ = dir.Remove(name)
 	}
 }
+
+// previousConfDir garde, le temps d'une montée, les fichiers déclarés d'avant
+// (mêmes clés que sous conf/).
+const previousConfDir = "conf.previous"
+
+// keepConfFiles copie sous conf.previous/ les fichiers que la liste nomme et
+// qui sont encore des fichiers ordinaires, et rend leurs clés. Un lien, ou un
+// dossier remplacé par un lien, n'est jamais suivi : la clé n'est pas gardée.
+func keepConfFiles(dir *os.Root) ([]string, error) {
+	var kept []string
+	for _, key := range listedConfFiles(dir) {
+		if !confParentsAreDirs(dir, key) {
+			continue
+		}
+		if info, err := dir.Lstat(confPathOf(key)); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := ensureDir(dir, previousConfDir, confDirMode); err != nil {
+			return nil, err
+		}
+		if err := ensureDir(dir, path.Dir(path.Join(previousConfDir, key)), confDirMode); err != nil {
+			return nil, err
+		}
+		if err := copyRegular(dir, confPathOf(key), path.Join(previousConfDir, key), confFileMode); err != nil {
+			return nil, err
+		}
+		kept = append(kept, key)
+	}
+	return kept, nil
+}
+
+// confParentsAreDirs : conf/, conf/<unité>/ et le dossier du fichier existent
+// et ne sont pas des liens.
+func confParentsAreDirs(dir *os.Root, key string) bool {
+	unit, _, _ := strings.Cut(key, "/")
+	for _, parent := range []string{agentwire.ConfDirName, confPathOf(unit), path.Dir(confPathOf(key))} {
+		if exists, err := judgeDirEntry(dir, parent); !exists || err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// restoreConfFiles remet les fichiers déclarés d'avant la montée : ceux que
+// la montée a écrits en plus partent, ceux gardés reviennent (retirés ou
+// changés), puis la liste d'avant est réécrite. Un lien à la place d'un
+// fichier ou d'un dossier refuse la remise de ce fichier, jamais ne le suit.
+func restoreConfFiles(dir *os.Root, kept []string) error {
+	current := listedConfFiles(dir)
+	if len(kept) == 0 && len(current) == 0 {
+		return nil
+	}
+	for _, key := range current {
+		if !slices.Contains(kept, key) {
+			removeConfFile(dir, key)
+		}
+	}
+	var errs []error
+	var restored []string
+	for _, key := range kept {
+		if err := putBackConfFile(dir, key); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		restored = append(restored, key)
+	}
+	list, err := json.Marshal(slices.Sorted(slices.Values(restored)))
+	if err != nil {
+		return fmt.Errorf("encode conf list: %w", err)
+	}
+	if err := fsx.WriteAtomic(dir, confFileList, list, confListMode); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func putBackConfFile(dir *os.Root, key string) error {
+	for _, name := range []string{agentwire.ConfDirName, confPathOf(strings.SplitN(key, "/", 2)[0]), path.Dir(confPathOf(key))} {
+		if err := ensureDir(dir, name, confDirMode); err != nil {
+			return err
+		}
+	}
+	if err := judgeConfFile(dir, confPathOf(key)); err != nil {
+		return err
+	}
+	return copyRegular(dir, path.Join(previousConfDir, key), confPathOf(key), confFileMode)
+}

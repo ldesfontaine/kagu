@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,5 +210,30 @@ func dropReleasesOf(t *testing.T, db *DB, serviceID string) {
 	}
 	if got := count(t, db, `SELECT COUNT(*) FROM service_releases WHERE service_id = ? AND number < ?`, serviceID, first); got != 0 {
 		t.Fatalf("%d old releases stay", got)
+	}
+}
+
+// R-D2-4 : la remise relit le texte par l'empreinte ; un contenu qui n'est plus
+// gardé refuse (directory.file_content_missing), il n'écrit jamais un vide.
+func TestR_D2_4_AMissingFileContentRefusesTheRestore(t *testing.T) {
+	db := filesBench(t)
+	kept, err := insertContent(db, "worker_processes 1;\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := directory.ServiceDefinition{Units: []directory.UnitDefinition{{Name: "web", Files: []directory.FileDefinition{{Name: "nginx.conf", SHA256: kept}}}}}
+	ctx := context.Background()
+	fill := func() error {
+		return db.inTx(ctx, "fill", func(tx *sql.Tx) error { return fillFileContents(ctx, tx, definition) })
+	}
+	if err := fill(); err != nil {
+		t.Fatal(err)
+	}
+	if got := definition.Units[0].Files[0].Content; got != "worker_processes 1;\n" {
+		t.Fatalf("content %q", got)
+	}
+	exec(t, db, `DELETE FROM file_contents`)
+	if err := fill(); !errors.Is(err, directory.ErrFileContentMissing) {
+		t.Fatalf("err = %v, want file_content_missing", err)
 	}
 }

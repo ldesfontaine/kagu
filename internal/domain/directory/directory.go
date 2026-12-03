@@ -155,10 +155,13 @@ var (
 	ErrCommandInvalid     = refusal.Invalid("directory.command_invalid", "unit command and entrypoint hold at most 16 arguments of 256 bytes, without line break or $, and only for a container")
 	ErrMemoryLimitInvalid = refusal.Invalid("directory.memory_limit_invalid", "unit memory limit must be from 16 MiB to the memory of the machine, 1 TiB at most, and only for a container")
 	// R-D4-3 : les fichiers déclarés d'une unité Compose, leurs bornes.
-	ErrFileInvalid    = refusal.Invalid("directory.file_invalid", "a declared file has a short name, a clean path inside the container (none under conf_dir), UTF-8 text without nul, once, never on a data folder, and only for a Compose service")
-	ErrFileTooLarge   = refusal.Invalid("directory.file_too_large", "a declared file holds 64 KiB at most")
-	ErrFilesTooMany   = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
-	ErrConfDirInvalid = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
+	ErrFileInvalid  = refusal.Invalid("directory.file_invalid", "a declared file has a short name, a clean path inside the container (none under conf_dir), UTF-8 text without nul, once, never on a data folder, and only for a Compose service")
+	ErrFileTooLarge = refusal.Invalid("directory.file_too_large", "a declared file holds 64 KiB at most")
+	// Une remise à l'instantané relit chaque contenu par son empreinte ; un
+	// contenu absent refuse la remise, jamais un fichier vide.
+	ErrFileContentMissing = refusal.Conflict("directory.file_content_missing", "a declared file of the version put back has lost its text: the declaration is left as it is")
+	ErrFilesTooMany       = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
+	ErrConfDirInvalid     = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
