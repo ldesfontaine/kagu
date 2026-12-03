@@ -144,6 +144,8 @@ func (w *world) AnnounceRestored(context.Context, string, directory.ServiceDefin
 	return nil
 }
 
+func (w *world) AnnounceRestoreRefused(context.Context, string, string, string) error { return nil }
+
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil

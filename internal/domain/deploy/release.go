@@ -312,10 +312,16 @@ func (s *Service) activeRelease(ctx context.Context, serviceID string) (Release,
 // a remise à l'instantané de la version active (le magasin, par
 // directory.RestoredService) : l'audit service.update sous l'acteur
 // « deploy », la déclaration remplacée étant l'instantané de la version
-// ratée. Faux sans version active : rien n'a été remis.
+// ratée. Si l'annuaire a refusé la remise (run.RestoreRefused), le refus se
+// dit à la place. Faux sans version active : rien n'a été remis.
 func (s *Service) announceRestoredDeclaration(ctx context.Context, run action.Run) (bool, error) {
 	if s.releases == nil {
 		return false, nil
+	}
+	if run.RestoreRefused != "" {
+		// Rien n'a été remis : le refus se dit, la déclaration reste.
+		err := s.declarations.AnnounceRestoreRefused(audit.WithActor(ctx, audit.Rule("deploy")), run.ServiceID, run.RestoreRefused, run.ID)
+		return true, err
 	}
 	releases, err := s.releases.ListServiceReleases(ctx, run.ServiceID)
 	if err != nil {

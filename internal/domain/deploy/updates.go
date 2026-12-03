@@ -172,6 +172,12 @@ func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
 // serveur, quand une sonde liée au service échoue pendant la fenêtre. L'agent
 // refuse (no_pending_update) hors fenêtre.
 func (s *Service) RollBack(ctx context.Context, serviceID string) (action.Run, error) {
+	return s.rollBackFor(ctx, serviceID, nil)
+}
+
+// rollBackFor est RollBack, l'audit de l'ordre portant en plus ces détails
+// (la cause d'un veto).
+func (s *Service) rollBackFor(ctx context.Context, serviceID string, details audit.Details) (action.Run, error) {
 	service, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -181,7 +187,7 @@ func (s *Service) RollBack(ctx context.Context, serviceID string) (action.Run, e
 		return action.Run{}, err
 	}
 	return s.sender.SendForService(ctx, action.ServiceOrder{
-		MachineID: service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerRollback, Params: params,
+		MachineID: service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerRollback, Params: params, AuditDetails: details,
 	})
 }
 
@@ -209,7 +215,8 @@ func (s *Service) ProbeFailed(ctx context.Context, failed probe.Probe) {
 		s.logOnVetoError(err, failed)
 		return
 	}
-	run, err := s.RollBack(audit.WithActor(ctx, audit.Rule("probes")), failed.ServiceID)
+	cause := audit.Details{"probe_id": failed.ID, "probe_machine_id": failed.MachineID}
+	run, err := s.rollBackFor(audit.WithActor(ctx, audit.Rule("probes")), failed.ServiceID, cause)
 	if err != nil {
 		s.logOnVetoError(err, failed)
 		return

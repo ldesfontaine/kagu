@@ -387,6 +387,22 @@ func (d *Directory) AnnounceRestored(ctx context.Context, id string, before Serv
 	return nil
 }
 
+// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key est la clé
+// du refus) quand le run runID a clos sa version : la déclaration est restée
+// telle quelle. Journal Error et audit, sous l'acteur du contexte.
+func (d *Directory) AnnounceRestoreRefused(ctx context.Context, id, key, runID string) error {
+	service, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.logger.Error("restore of the active declaration refused", "service_id", id, "run_id", runID, "key", key)
+	d.auditor.Record(ctx, audit.Event{
+		Action: audit.ServiceRestoreRefused, ObjectID: service.ID, ObjectName: service.Name,
+		Details: audit.Details{"key": key, "service_id": service.ID, "run_id": runID},
+	})
+	return nil
+}
+
 // CheckDeclaration juge une déclaration complétée comme la création et
 // l'édition la jugent : le nom saisi (before est celui d'avant, vide à la
 // création), puis la définition. Rien n'est lu en base : l'environnement et

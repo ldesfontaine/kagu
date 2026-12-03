@@ -37,6 +37,10 @@ func (f *fakeDeclarations) AnnounceRestored(context.Context, string, directory.S
 	return nil
 }
 
+func (f *fakeDeclarations) AnnounceRestoreRefused(context.Context, string, string, string) error {
+	return nil
+}
+
 func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, life directory.Life) error {
 	f.lives = append(f.lives, serviceID+" "+string(life))
 	return nil

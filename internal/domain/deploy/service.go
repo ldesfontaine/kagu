@@ -56,6 +56,9 @@ type Declarations interface {
 	// version (R-D2-4) par la transaction qui clôt la version ratée ; before
 	// est la déclaration remplacée.
 	AnnounceRestored(ctx context.Context, serviceID string, before directory.ServiceDefinition) error
+	// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key) : la
+	// version et le run sont clos, la déclaration est restée telle quelle.
+	AnnounceRestoreRefused(ctx context.Context, serviceID, key, runID string) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits

@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -130,6 +131,67 @@ func TestR_D2_4_TheFailedReleaseAndTheRestoredDeclarationAreOneTransaction(t *te
 	}
 }
 
+// R-D2-4 : un refus de l'annuaire au rejugement de l'instantané actif ne
+// refuse pas le rapport : la version ratée et le run se closent, la
+// déclaration reste telle quelle, et le refus se dit à l'audit (rule/deploy)
+// à la place du service.update d'une remise qui n'a pas eu lieu.
+func TestR_D2_4_ARefusedSnapshotKeepsTheDeclarationAndClosesTheRelease(t *testing.T) {
+	b := newNetBench(t)
+	b.deployed(t)
+	b.changeDeclaration(t)
+	b.redeploying(t)
+	update := b.lastUpdate(t)
+
+	// Pendant la fenêtre : S change de nom, T prend le sien ; remettre
+	// l'instantané lui rendrait un nom pris.
+	moved := b.declaration(t).Definition()
+	moved.Name = "files"
+	if _, err := b.directory.UpdateService(asLucas(), b.service.ID, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.directory.CreateService(asLucas(), directory.ServiceDefinition{
+		MachineID: netMachineID, Name: "nextcloud", Nature: directory.NatureApplication,
+		Origin: directory.OriginCompose, ComposeProject: "intranet", EnvironmentID: b.service.EnvironmentID,
+		Units: []directory.UnitDefinition{{Name: "app", Image: "nextcloud", Version: "29.0.4"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kept := definitionText(t, b.declaration(t))
+
+	b.report(t, update.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion)
+
+	if text := definitionText(t, b.declaration(t)); text != kept {
+		t.Errorf("a refused snapshot moved the declaration\n got %s\nwant %s", text, kept)
+	}
+	if releases := netReleases(t, b); len(releases) != 2 || releases[0].State != releaseFailed {
+		t.Errorf("releases = %+v, want the second failed", releases)
+	}
+	if run := b.lastUpdate(t); !run.State.IsFinished() {
+		t.Errorf("run state = %q, want it finished", run.State)
+	}
+	events, err := b.db.ListAuditEvents(context.Background(), audit.Query{ObjectKind: audit.ObjectService, ObjectID: b.service.ID, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := 0
+	for _, event := range events {
+		if event.Action == audit.ServiceUpdate && event.Actor.Name == "deploy" {
+			t.Errorf("a restore that did not happen was announced: %+v", event)
+		}
+		if event.Action == audit.ServiceRestoreRefused {
+			refused++
+			if event.Actor.Kind != audit.ActorRule || event.Actor.Name != "deploy" ||
+				event.Details["key"] == "" ||
+				event.Details["service_id"] != b.service.ID || event.Details["run_id"] != update.ID {
+				t.Errorf("refusal line = %+v", event)
+			}
+		}
+	}
+	if refused != 1 {
+		t.Errorf("refusal lines = %d, want 1", refused)
+	}
+}
+
 // R-D2-4, ARB-18 : la vie d'un service revenu se lit dans le résultat du run,
 // par le seul juge de la vie (LifeAfter).
 func TestR_D2_4_TheRunSaysTheLifeOfARollback(t *testing.T) {
@@ -243,6 +305,7 @@ func TestR_VIE_3_AReleaseBecomesActiveOnlyWhenHealthy(t *testing.T) {
 	if err := json.Unmarshal(vetoes[0].Params, &params); err != nil || params.Project != b.declaration(t).ComposeProject {
 		t.Fatalf("the veto names the project only: %+v %v", params, err)
 	}
+	assertVetoAuditNamesTheProbe(t, b, vetoes[0].ID, watching)
 	b.report(t, vetoes[0].ID, agentwire.ActionSucceeded, "")
 	if releases := netReleases(t, b); releases[0].State != releasePending {
 		t.Fatalf("the agent goes back, the release waits for its report: %+v", releases[0])
@@ -423,4 +486,24 @@ func TestR_D2_4_AnAgentThatCannotGoBackIsRefusedTheRedeploy(t *testing.T) {
 	if after := len(netReleases(t, b)); after != before {
 		t.Fatalf("a refused redeploy wrote a release: %d, want %d", after, before)
 	}
+}
+
+// assertVetoAuditNamesTheProbe : l'ordre du veto dit à l'audit quelle sonde
+// l'a causé (probe_id, probe_machine_id).
+func assertVetoAuditNamesTheProbe(t *testing.T, b *netBench, runID string, failed probe.Probe) {
+	t.Helper()
+	events, err := b.db.ListAuditEvents(context.Background(), audit.Query{ObjectID: runID, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Action != audit.ActionOrder {
+			continue
+		}
+		if event.Details["probe_id"] != failed.ID || event.Details["probe_machine_id"] != failed.MachineID {
+			t.Errorf("veto audit details = %v, want probe %q on machine %q", event.Details, failed.ID, failed.MachineID)
+		}
+		return
+	}
+	t.Error("no action.order line for the veto")
 }

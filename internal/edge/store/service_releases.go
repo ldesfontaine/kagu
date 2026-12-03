@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -60,25 +61,27 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // empreintes et ce qui a jugé la santé. Sans empreinte, image_digests reste
 // nul ; sans verdict, judged_by garde ce qu'il porte (deploy.JudgedByNone).
 // Un run revenu en arrière remet aussi la déclaration, dans la même
-// transaction (restoreActiveDeclaration).
-func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) error {
+// transaction (restoreActiveDeclaration). Un refus de l'annuaire à cette
+// remise ne refuse pas le rapport : la version et le run se closent, la
+// déclaration reste, et la clé du refus est rendue (action.Run.RestoreRefused).
+func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) (restoreRefused string, err error) {
 	state, settles := deploy.ReleaseStateOf(run)
 	if !settles {
-		return nil
+		return "", nil
 	}
 	var id, serviceID string
-	err := tx.QueryRowContext(ctx, `SELECT id, service_id FROM service_releases WHERE run_id = ? AND state = ?`,
+	err = tx.QueryRowContext(ctx, `SELECT id, service_id FROM service_releases WHERE run_id = ? AND state = ?`,
 		run.ID, string(deploy.ReleasePending)).Scan(&id, &serviceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return fmt.Errorf("read pending release: %w", err)
+		return "", fmt.Errorf("read pending release: %w", err)
 	}
 	if state == deploy.ReleaseActive {
 		if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ? WHERE service_id = ? AND state = ?`,
 			string(deploy.ReleaseSuperseded), serviceID, string(deploy.ReleaseActive)); err != nil {
-			return fmt.Errorf("supersede active release: %w", err)
+			return "", fmt.Errorf("supersede active release: %w", err)
 		}
 	}
 	if report == nil {
@@ -86,29 +89,34 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 	}
 	digests, err := imageDigestsText(report.ImageDigests)
 	if err != nil {
-		return err
+		return "", err
 	}
 	judgedBy, err := releaseJudgedBy(ctx, tx, run, report.JudgedBy)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by),
 			image_digests = ? WHERE id = ?`,
 		string(state), run.Reason, at.Unix(), judgedBy, digests, id); err != nil {
-		return fmt.Errorf("settle release: %w", err)
+		return "", fmt.Errorf("settle release: %w", err)
 	}
-	if deploy.WentBack(run) {
-		return restoreActiveDeclaration(ctx, tx, serviceID, at)
+	if !deploy.WentBack(run) {
+		return "", nil
 	}
-	return nil
+	err = restoreActiveDeclaration(ctx, tx, serviceID, at)
+	if key, refused := refusal.KeyOf(err); refused {
+		return key, nil
+	}
+	return "", err
 }
 
 // restoreActiveDeclaration remet la déclaration du service à l'instantané de
 // sa version active, entier (R-D2-4), dans la transaction qui clôt la version
 // ratée : la machine porte de nouveau l'active. directory.RestoredService
-// rejuge l'instantané ; un refus annule la transaction, version comprise.
-// Sans version active (la première a raté), rien à remettre.
+// rejuge l'instantané, l'écriture rejuge les noms et les clés pris ; un refus
+// remonte tel quel, avant toute écriture de la déclaration. Sans version
+// active (la première a raté), rien à remettre.
 func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, at time.Time) error {
 	var snapshot string
 	err := tx.QueryRowContext(ctx, `SELECT snapshot FROM service_releases WHERE service_id = ? AND state = ?`,
