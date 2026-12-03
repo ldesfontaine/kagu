@@ -27,7 +27,9 @@ const (
 //	blog   2 superseded  ghost:5.96            -> label 5.96
 //	blog   3 active      ghost:5.96, autre port -> label 5.96
 //	pinned 1 active      ghost@sha256 sans tag  -> label vide
-func migrateBeforeReleaseLabel(t *testing.T) *DB {
+//
+// more pose d'autres versions avant la migration.
+func migrateBeforeReleaseLabel(t *testing.T, more ...func(db *DB)) *DB {
 	t.Helper()
 	ctx := context.Background()
 	db := openEmpty(t)
@@ -64,6 +66,9 @@ func migrateBeforeReleaseLabel(t *testing.T) *DB {
 		('rel_3', 'svc_blog', 3, 'active', ?, 'operator', 'lucas', 30, 31),
 		('rel_p', 'svc_pinned', 1, 'active', ?, 'rule', 'migration', 5, 5)`,
 		blogSnapshot595, blogSnapshot596, blogSnapshotTuned, pinnedSnapshot)
+	for _, write := range more {
+		write(db)
+	}
 	if err := db.apply(ctx, label, labelVersion); err != nil {
 		t.Fatal(err)
 	}
@@ -105,5 +110,24 @@ func TestMigrationReleaseLabel_TheColumnCountsCharacters(t *testing.T) {
 	if _, err := db.sql.ExecContext(ctx, `INSERT INTO service_releases (id, service_id, number, state, snapshot, actor_kind, requested_at)
 		VALUES ('rel_4', 'svc_blog', 4, 'failed', '{}', 'operator', 40)`); err != nil {
 		t.Errorf("a release written without a label (column default): %v", err)
+	}
+}
+
+// Un instantané illisible (pas du JSON, ou des unités d'un autre type) ne
+// bloque pas la montée (R-B2-3) : sa version garde le nom vide, les versions
+// lisibles du même service reçoivent le leur.
+func TestMigrationReleaseLabel_AnUnreadableSnapshotLeavesTheNameEmpty(t *testing.T) {
+	db := migrateBeforeReleaseLabel(t, func(db *DB) {
+		exec(t, db, `INSERT INTO service_releases (id, service_id, number, state, snapshot, actor_kind, actor_name, requested_at, settled_at) VALUES
+			('rel_bad', 'svc_blog', 4, 'failed', 'not json', 'operator', 'lucas', 40, 41),
+			('rel_typed', 'svc_blog', 5, 'failed', '{"name":"blog","units":"ghost:5.97"}', 'operator', 'lucas', 50, 51)`)
+	})
+	if n := count(t, db, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, releaseLabelMigration); n != 1 {
+		t.Fatalf("migration %d noted %d times", releaseLabelMigration, n)
+	}
+	got := text(t, db, `SELECT group_concat(id || '=' || label, ',')
+		FROM (SELECT * FROM service_releases WHERE service_id = 'svc_blog' ORDER BY number)`)
+	if got != "rel_1=5.95,rel_2=5.96,rel_3=5.96,rel_bad=,rel_typed=" {
+		t.Fatalf("blog releases %q", got)
 	}
 }

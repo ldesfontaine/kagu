@@ -26,3 +26,16 @@ func TestDefault_ServiceReleaseLabelIsLevelOneAndItsOwnReverse(t *testing.T) {
 		t.Errorf("order %q, right %q, audit %q: want no order, an audit action", label.Order, label.Right, label.Audit)
 	}
 }
+
+// service.release.label est fermé aux jetons tant que release_label n'est pas
+// une source marquée d'untrusted lue par GET …/releases (R-A4-15, T11-13) :
+// un nom écrit par un jeton serait relu par les jetons sans marque.
+func TestDefault_ServiceReleaseLabelStaysClosedToTokens(t *testing.T) {
+	label, ok := Default.Lookup("service.release.label")
+	if !ok {
+		t.Fatal("service.release.label is not registered")
+	}
+	if label.Token {
+		t.Error("service.release.label is open to tokens")
+	}
+}

@@ -18,7 +18,8 @@ const releaseLabelMigration = 76
 // existante prend le nom que l'écriture lui aurait donné, l'étiquette de
 // l'unité principale de son instantané (deploy.MainUnitTag). L'unité de la
 // première adresse est celle d'aujourd'hui : la 076 ne sait pas laquelle
-// c'était à l'envoi.
+// c'était à l'envoi. Une version dont l'instantané ne se lit pas garde le nom
+// vide de la colonne.
 func labelReleases(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id, service_id, snapshot FROM service_releases ORDER BY id`)
 	if err != nil {
@@ -35,8 +36,11 @@ func labelReleases(ctx context.Context, tx *sql.Tx) error {
 	}
 	for _, release := range releases {
 		var definition directory.ServiceDefinition
-		if err := json.Unmarshal([]byte(release.snapshot), &definition); err != nil {
-			return fmt.Errorf("decode release snapshot at 076: %w", err)
+		// Le nom n'est qu'un affichage, que ShownLabels sait déjà rendre pour
+		// un instantané illisible : il reste vide plutôt que de bloquer toute
+		// la montée (R-B2-3).
+		if json.Unmarshal([]byte(release.snapshot), &definition) != nil {
+			continue
 		}
 		addressUnit, err := firstAddressUnitAt76(ctx, tx, release.serviceID)
 		if err != nil {
