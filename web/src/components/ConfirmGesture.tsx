@@ -12,9 +12,9 @@ import { Field, Input } from "./Field";
 // La fenêtre de confirmation d'un geste (brique B-4), bâtie sur ConfirmDialog
 // et Modal. confirm dit ce qu'elle fait confirmer ; les modes « click »,
 // « typeName », « reauth » et « request » sont branchés. En « click », le clic
-// suffit. En « typeName », elle montre le plan (children) puis fait taper le
-// nom : le bouton reste fermé tant qu'il n'est pas exact, ou que blocked
-// le dit (le plan pas encore montré). En
+// suffit. En « typeName », elle montre le plan (children) puis fait retaper
+// le nom tel quel : le bouton reste fermé tant qu'il n'est pas exact, ou que
+// blocked le dit (le plan pas encore montré). En
 // « reauth », en native, elle redemande le mot de passe, et le code s'il est
 // actif, puis lance le geste ; en SSO, elle ne demande rien et le dit. En « request », elle montre ce que la demande d'un
 // jeton ferait (children), et le clic la confirme. La fenêtre reste ouverte
@@ -43,7 +43,6 @@ export function ConfirmGesture({
   blocked?: boolean;
   children?: ReactNode;
 }) {
-  const t = useT();
   const action = useAction();
   const [answer, setAnswer] = useState({ password: "", code: "" });
   const [typedName, setTypedName] = useState("");
@@ -63,13 +62,13 @@ export function ConfirmGesture({
       onClose={onClose}
       stays
       busy={action.busy}
-      disabled={blocked || (confirm.mode === "typeName" && !typedNameMatches(confirm.name, typedName))}
+      ready={!blocked && (confirm.mode !== "typeName" || typedNameMatches(confirm.name, typedName))}
       dirty={answer.password !== "" || answer.code !== "" || typedName !== ""}
     >
       {children}
       {confirm.mode === "typeName" && (
-        <Field label={t("confirm.type_name", confirm.name)} htmlFor="confirm-gesture-name">
-          <Input id="confirm-gesture-name" type="text" value={typedName} onChange={(event) => setTypedName(event.target.value)} autoComplete="off" />
+        <Field label={confirm.label} htmlFor="confirm-name">
+          <Input id="confirm-name" type="text" value={typedName} onChange={(event) => setTypedName(event.target.value)} autoComplete="off" />
         </Field>
       )}
       {confirm.mode === "reauth" && <ReauthFields confirm={confirm} answer={answer} onChange={setAnswer} />}

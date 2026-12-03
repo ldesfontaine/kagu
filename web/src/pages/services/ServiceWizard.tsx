@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type Origin, type Project, type ProposalSource } from "../../api/directory";
+import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type DeclaredService, type Origin, type Project, type ProposalSource } from "../../api/directory";
 import { useMachines, type Machine } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
+import { ConfirmInline } from "../../components/ConfirmInline";
 import { Checkbox, Checks, Field, Input } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { Modal } from "../../components/Modal";
@@ -13,13 +14,16 @@ import { EnumSelect, Select } from "../../components/Select";
 import { Wizard, type WizardStep } from "../../components/Wizard";
 import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
+import { useLocalRegistryQuestions } from "../../hooks/useLocalRegistryQuestions";
 import { useT, type Translate } from "../../i18n/context";
 import {
   capabilities,
   categories,
   emptyServiceForm,
   emptyUnitForm,
+  firstDataPath,
   hasAdvancedUnitValues,
+  hasBlankFirstFolder,
   natures,
   origins,
   serviceFormStart,
@@ -27,6 +31,7 @@ import {
   toggled,
   unitSummary,
   updatePolicies,
+  withFirstDataPath,
   type ServiceFormValues,
   type UnitFormValues,
 } from "../../lib/directory";
@@ -112,13 +117,22 @@ export function ServiceWizard() {
   const ready = !isChoosing && (form.isFilled || (!isEditing && !awaitingProposal));
   const base = start ?? { ...empty, machineID: first?.id ?? "" };
 
-  const save = () => {
-    const body = serviceRequestOf(values);
-    action.run(() => saveDeclaredService(id, body), {
+  const write = (perform: () => Promise<DeclaredService>, settled?: () => void) => {
+    action.run(perform, {
       topic: "directory",
       onDone: (saved) => void navigate(`/services/annuaire/${saved.id}`, { replace: true }),
+      ...(settled !== undefined && { onSettled: settled }),
     });
   };
+  // Un refus faute d'accord sur le registre local ouvre la question ;
+  // « Confirmer » renvoie le corps déjà envoyé, avec l'accord.
+  const question = useLocalRegistryQuestions((body, settled) => write(() => saveDeclaredService(id, body), settled));
+  const save = () => {
+    question.clear();
+    const body = serviceRequestOf(values);
+    write(() => question.send("", body, (sent) => saveDeclaredService(id, sent)));
+  };
+  const submitLabel = isEditing ? t("directory.save") : t("directory.create");
 
   const header = heading(t, isEditing, accepting, unit !== "");
   return (
@@ -140,10 +154,17 @@ export function ServiceWizard() {
           mode={isEditing ? "edit" : "create"}
           startAt={startAt}
           onSubmit={save}
-          submitLabel={isEditing ? t("directory.save") : t("directory.create")}
+          submitLabel={submitLabel}
           submitIcon={isEditing ? "check" : "plus"}
           busy={action.busy}
           error={action.error}
+          errorAside={
+            question.current !== null && (
+              <ConfirmInline key={question.current.key} asking question={t("directory.registry_local_question")} onConfirm={question.confirm} onCancel={question.cancel} disabled={action.busy}>
+                {submitLabel}
+              </ConfirmInline>
+            )
+          }
         />
       )}
     </Modal>
@@ -245,18 +266,6 @@ function stepsOf(
               />
             </Field>
           )}
-          <Field label={t("directory.public_url_label")} htmlFor="service-url" tip={t("directory.public_url_tip")}>
-            <Input
-              id="service-url"
-              mono
-              type="url"
-              value={values.publicURL}
-              onChange={(event) => change("publicURL", event.target.value)}
-              placeholder={t("directory.public_url_placeholder")}
-              maxLength={2048}
-              autoComplete="off"
-            />
-          </Field>
           {values.nature === "infra" && (
             <Field label={t("directory.provides_label")} tip={t("directory.provides_tip")}>
               <Checks>
@@ -280,13 +289,14 @@ function stepsOf(
         { label: t("directory.category_label"), value: values.category === "" ? t("directory.category_auto") : t(`directory.category_${values.category}`) },
         { label: t("directory.nature_label"), value: t(`directory.nature_${values.nature}`) },
         { label: t("directory.origin_label"), value: values.origin === "compose" ? `${t("directory.origin_compose")} · ${values.composeProject}` : t(`directory.origin_${values.origin}`) },
-        { label: t("directory.public_url_label"), value: values.publicURL === "" ? "—" : values.publicURL, mono: values.publicURL !== "" },
         ...(values.nature === "infra" ? [{ label: t("directory.provides_label"), value: values.provides.length === 0 ? "—" : values.provides.map((capability) => t(`directory.provides_${capability}`)).join(", ") }] : []),
       ],
     },
     {
       id: "units",
       title: t("directory.step_units"),
+      // Un premier dossier vidé devant d'autres : le refus est celui du serveur.
+      validate: () => (values.origin !== "binary" && values.units.some((unit) => hasBlankFirstFolder(unit.dataMounts)) ? "directory.data_path_invalid" : null),
       render: () => (
         <>
           <p className="secondary">{t(values.origin === "compose" ? "directory.units_help_compose" : "directory.units_help")}</p>
@@ -444,13 +454,18 @@ function UnitEditor({
         </div>
         {origin !== "binary" && (
           <>
-            <Field label={t("directory.data_path_label")} htmlFor={`${prefix}-data`} tip={t("directory.data_path_tip")}>
+            <Field
+              label={t("directory.data_path_label")}
+              htmlFor={`${prefix}-data`}
+              tip={t("directory.data_path_tip")}
+              help={hasBlankFirstFolder(unit.dataMounts) ? t("directory.data_path_invalid") : undefined}
+            >
               <Input
                 id={`${prefix}-data`}
                 mono
                 type="text"
-                value={unit.dataPath}
-                onChange={(event) => change("dataPath", event.target.value)}
+                value={firstDataPath(unit.dataMounts)}
+                onChange={(event) => change("dataMounts", withFirstDataPath(unit.dataMounts, event.target.value))}
                 placeholder={t("directory.data_path_placeholder")}
                 maxLength={255}
                 autoComplete="off"

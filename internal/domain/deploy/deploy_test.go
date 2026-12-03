@@ -14,8 +14,10 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/sampler"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -36,52 +38,10 @@ func nextcloud() directory.Service {
 			{
 				ID: appUnitID, ServiceID: serviceID, Name: "app", Kind: directory.UnitContainer, Image: "ghcr.io/example/nextcloud", Version: "29.0.4",
 				Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-				Ports:  []string{"8080:80", "443/tcp"}, DataPath: "/var/www/html",
+				Ports:  []string{"8080:80", "443/tcp"}, DataMounts: []directory.DataMount{{Name: "data", Path: "/var/www/html", Dir: "app"}},
 			},
 			{ID: dbUnitID, ServiceID: serviceID, Name: "db", Kind: directory.UnitContainer, Image: "postgres", Version: "16.4"},
 		},
-	}
-}
-
-// Le fichier est écrit en entier ici : c'est ce que l'opérateur lit à
-// l'écran et ce que l'agent écrit sur la machine.
-const nextcloudCompose = `name: nextcloud
-services:
-  app:
-    image: ghcr.io/example/nextcloud:29.0.4@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-    restart: unless-stopped
-    ports:
-      - "8080:80"
-      - "443/tcp"
-    volumes:
-      - ./data/app:/var/www/html
-    env_file:
-      - path: .env
-        required: false
-    labels:
-      kagu.service: svc_00000000000000b1
-      kagu.unit: app
-  db:
-    image: postgres:16.4
-    restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    labels:
-      kagu.service: svc_00000000000000b1
-      kagu.unit: db
-`
-
-func TestRender_WritesThePinnedComposeFile(t *testing.T) {
-	compose, dataDirs, err := deploy.Render(nextcloud())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(compose) != nextcloudCompose {
-		t.Fatalf("compose file:\n%s\nwant:\n%s", compose, nextcloudCompose)
-	}
-	if len(dataDirs) != 1 || dataDirs[0] != "app" {
-		t.Fatalf("data dirs %v", dataDirs)
 	}
 }
 
@@ -94,7 +54,7 @@ func TestRender_KeepsTheUnitOrderAndQuotesWhatWouldChangeType(t *testing.T) {
 		{Name: "123", Kind: directory.UnitContainer, Image: "redis", Version: "7.4"},
 		{Name: "on", Kind: directory.UnitContainer, Image: "alpine", Version: "3.20"},
 	}
-	compose, dataDirs, err := deploy.Render(service)
+	compose, dataDirs, err := deploy.Render(service, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,12 +69,12 @@ func TestRender_KeepsTheUnitOrderAndQuotesWhatWouldChangeType(t *testing.T) {
 }
 
 func TestRender_IsDeterministic(t *testing.T) {
-	first, _, err := deploy.Render(nextcloud())
+	first, _, err := deploy.Render(nextcloud(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 20 {
-		again, _, err := deploy.Render(nextcloud())
+		again, _, err := deploy.Render(nextcloud(), "")
 		if err != nil || string(again) != string(first) {
 			t.Fatalf("a second render differs: %v\n%s", err, again)
 		}
@@ -138,7 +98,7 @@ func TestRender_RefusesWhatCannotBeDeployed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			service := nextcloud()
 			c.change(&service)
-			if _, _, err := deploy.Render(service); !errors.Is(err, c.want) {
+			if _, _, err := deploy.Render(service, ""); !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
 		})
@@ -156,7 +116,7 @@ func TestRender_RefusesAFileLargerThanAnOrderCarries(t *testing.T) {
 	}
 	service := nextcloud()
 	service.Units = units
-	if _, _, err := deploy.Render(service); !errors.Is(err, deploy.ErrComposeTooLarge) {
+	if _, _, err := deploy.Render(service, ""); !errors.Is(err, deploy.ErrComposeTooLarge) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -182,9 +142,9 @@ func TestRender_RefusesAHostileValueWithTheKeyOfItsField(t *testing.T) {
 		{"empreinte", func(s *directory.Service) { s.Units[0].Digest = "sha256:{x}" }, directory.ErrImageInvalid},
 		{"port", func(s *directory.Service) { s.Units[0].Ports = []string{"8080:80" + injected} }, directory.ErrPortsInvalid},
 		{"port de l'hôte entier", func(s *directory.Service) { s.Units[0].Ports = []string{"0.0.0.0:22:22"} }, directory.ErrPortsInvalid},
-		{"dossier de données", func(s *directory.Service) { s.Units[0].DataPath = "/var/www" + injected }, directory.ErrDataPathInvalid},
-		{"dossier de données vers l'hôte", func(s *directory.Service) { s.Units[0].DataPath = "/x:/host" }, directory.ErrDataPathInvalid},
-		{"dossier de données qui remonte", func(s *directory.Service) { s.Units[0].DataPath = "/var/../.." }, directory.ErrDataPathInvalid},
+		{"dossier de données", func(s *directory.Service) { s.Units[0].DataMounts[0].Path = "/var/www" + injected }, directory.ErrDataPathInvalid},
+		{"dossier de données vers l'hôte", func(s *directory.Service) { s.Units[0].DataMounts[0].Path = "/x:/host" }, directory.ErrDataPathInvalid},
+		{"dossier de données qui remonte", func(s *directory.Service) { s.Units[0].DataMounts[0].Path = "/var/../.." }, directory.ErrDataPathInvalid},
 		{"trop d'unités", func(s *directory.Service) {
 			for index := range directory.MaxUnits {
 				s.Units = append(s.Units, directory.Unit{Name: fmt.Sprintf("u%02d", index), Kind: directory.UnitContainer, Image: "redis", Version: "7.4"})
@@ -195,7 +155,7 @@ func TestRender_RefusesAHostileValueWithTheKeyOfItsField(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			service := nextcloud()
 			c.change(&service)
-			compose, _, err := deploy.Render(service)
+			compose, _, err := deploy.Render(service, "")
 			if !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v\n%s", err, c.want, compose)
 			}
@@ -207,6 +167,14 @@ type fakeServices struct {
 	service directory.Service
 	// Les autres services de la machine.
 	neighbours []directory.Service
+	// Les adresses du service, la première la plus haute.
+	addresses []directory.Address
+	// La mémoire du dernier relevé de la machine ; 0 : aucun relevé.
+	memTotal int64
+}
+
+func (f fakeServices) ListAddresses(context.Context, string) ([]directory.Address, error) {
+	return f.addresses, nil
 }
 
 func (f fakeServices) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {
@@ -218,6 +186,15 @@ func (f fakeServices) GetDeclaredService(_ context.Context, id string) (director
 		return directory.Service{}, directory.ErrNotFound
 	}
 	return f.service, nil
+}
+
+// LatestSample : une machine qui n'a encore rien relevé, sauf si le banc
+// pose sa mémoire.
+func (f fakeServices) LatestSample(context.Context, string) (resource.Sample, error) {
+	if f.memTotal == 0 {
+		return resource.Sample{}, resource.ErrNoSample
+	}
+	return resource.Sample{Reading: sampler.Reading{MemTotal: f.memTotal}}, nil
 }
 
 func (f fakeServices) GetUnit(_ context.Context, id string) (directory.Unit, error) {
@@ -287,7 +264,7 @@ func newBench(rights string, runs fakeRuns) *bench {
 			service.Life = life
 		}
 	}
-	b.service = deploy.New(fakeServices{service: service}, nil, b.machines, b.runs, nil, b.sender, slog.New(slog.DiscardHandler))
+	b.service = deploy.New(fakeServices{service: service}, nil, b.machines, b.runs, nil, nil, b.sender, slog.New(slog.DiscardHandler))
 	return b
 }
 
@@ -304,7 +281,7 @@ func TestPlan_SaysWhereTheServiceGoesAndWhatItWillBe(t *testing.T) {
 	if plan.MachineName != "vps-paris-1" || plan.RootDir != "/srv/apps" || plan.Path != "/srv/apps/nextcloud" {
 		t.Fatalf("plan %+v", plan)
 	}
-	if plan.Deployed || plan.Right != agentpolicy.FitOK || plan.Compose != nextcloudCompose || plan.LastRun != nil {
+	if plan.Deployed || plan.Right != agentpolicy.FitOK || plan.Compose != readNextcloudGolden(t) || plan.LastRun != nil {
 		t.Fatalf("plan %+v", plan)
 	}
 
@@ -377,7 +354,7 @@ func TestPlan_RefusesWhatCannotBeDeployed(t *testing.T) {
 	} {
 		service := nextcloud()
 		change(&service)
-		b := deploy.New(fakeServices{service: service}, nil, fakeMachines{status: activeMachine("observe,docker.deploy")}, fakeRuns{}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+		b := deploy.New(fakeServices{service: service}, nil, fakeMachines{status: activeMachine("observe,docker.deploy")}, fakeRuns{}, nil, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 		_, err := b.Plan(ctx, serviceID)
 		if key, ok := refusal.KeyOf(err); !ok || !strings.HasPrefix(key, "deploy.") {
 			t.Errorf("%s: %v", name, err)
@@ -397,7 +374,7 @@ func TestPlan_RefusesWhatCannotBeDeployed(t *testing.T) {
 // unités de l'autre : ni déployer, ni redéployer, ni passer de version.
 func TestPlan_SaysAProjectAnotherServiceSharesAndTheGesturesRefuseIt(t *testing.T) {
 	neighbour := directory.Service{ID: "svc_other", Name: "authelia", MachineID: nextcloud().MachineID, Origin: directory.OriginCompose, ComposeProject: nextcloud().ComposeProject}
-	b := deploy.New(fakeServices{service: nextcloud(), neighbours: []directory.Service{neighbour}}, nil, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+	b := deploy.New(fakeServices{service: nextcloud(), neighbours: []directory.Service{neighbour}}, nil, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 	plan, err := b.Plan(context.Background(), serviceID)
 	if err != nil || len(plan.SharedWith) != 1 || plan.SharedWith[0] != "authelia" {
 		t.Fatalf("plan %+v %v", plan, err)
@@ -435,7 +412,7 @@ func TestDeploy_SendsTheEnvAsASecretOnly(t *testing.T) {
 	if err := json.Unmarshal(order.Params, &params); err != nil {
 		t.Fatal(err)
 	}
-	if !params.EnvSent || params.Project != "nextcloud" || params.ServiceID != serviceID || params.Compose != nextcloudCompose ||
+	if !params.EnvSent || params.Project != "nextcloud" || params.ServiceID != serviceID || params.Compose != readNextcloudGolden(t) ||
 		len(params.DataDirs) != 1 || params.DataDirs[0] != "app" {
 		t.Fatalf("params %+v", params)
 	}
@@ -559,7 +536,7 @@ func TestDeploy_PassesTheSenderRefusalsOn(t *testing.T) {
 
 // Les noms viennent de shape des deux côtés ; reste la borne, écrite des deux.
 func TestAgentLimits_AgreeWithTheDirectory(t *testing.T) {
-	if agentwire.MaxDataDirs != directory.MaxUnits {
-		t.Errorf("MaxDataDirs %d, MaxUnits %d", agentwire.MaxDataDirs, directory.MaxUnits)
+	if agentwire.MaxDataDirs != directory.MaxUnits*agentwire.MaxDataMounts {
+		t.Errorf("MaxDataDirs %d, MaxUnits %d, MaxDataMounts %d", agentwire.MaxDataDirs, directory.MaxUnits, agentwire.MaxDataMounts)
 	}
 }

@@ -80,15 +80,16 @@ type Backup struct {
 	ServiceName       string
 	TargetMachineID   string
 	TargetMachineName string
-	// La destination externe, à la place de la cible ; vide tant que T09-06 n'en pose pas.
-	DestinationID string
-	RepoUser      string
-	Schedule      string
-	Retention     Retention
-	CreatedAt     time.Time
-	LastAttemptAt time.Time
-	LastRunID     string
-	Last          Outcome
+	// La destination externe, à la place de la cible ; vide pour une cible.
+	DestinationID   string
+	DestinationName string
+	RepoUser        string
+	Schedule        string
+	Retention       Retention
+	CreatedAt       time.Time
+	LastAttemptAt   time.Time
+	LastRunID       string
+	Last            Outcome
 	// La dernière exécution réussie ; zéro tant qu'aucune ne l'a été.
 	LastSuccessAt time.Time
 }
@@ -105,6 +106,13 @@ type ServiceRef struct {
 	MachineID   string
 	MachineName string
 	Project     string
+	// Géré par Kagu (mode « managed ») : seul un service géré entre au plan
+	// d'office d'une destination (R-E3-2).
+	Managed bool
+	// L'environnement qui le range, et sa case « sauvegarder cet
+	// environnement » (R-E3-18) ; vraie pour un service non rangé.
+	EnvironmentID     string
+	EnvironmentBackup bool
 }
 
 var (
@@ -135,6 +143,8 @@ var (
 	ErrSourceDockerRightUnavailable = refusal.Conflict("restic.source_docker_right_unavailable", "the agent of the source holds restic.docker but cannot exercise it on this machine")
 	// restic manque sur la source : l'écran dit quoi installer.
 	ErrResticMissing = refusal.Conflict("restic.restic_missing", "restic is not installed on the source: install it, then restart its agent")
+	// Une sauvegarde d'office d'une destination suit son plan : on en sort le service.
+	ErrBackupPlanned = refusal.Conflict("restic.backup_planned", "this backup follows the plan of its destination: take the service out of the plan instead")
 	ErrBackupRunning = refusal.Conflict("restic.backup_running", "a backup or a retention runs on the same repository")
 )
 
@@ -373,6 +383,9 @@ func (s *Service) UpdateBackup(ctx context.Context, sourceID, id, name string, r
 	if err != nil {
 		return Backup{}, err
 	}
+	if current.DestinationID != "" {
+		return Backup{}, ErrBackupPlanned
+	}
 	definition := Definition{Name: name, Scope: current.Scope, VMID: current.VMID, ServiceID: current.ServiceID, Retention: retention}
 	if err := definition.Validate(); err != nil {
 		return Backup{}, err
@@ -409,6 +422,9 @@ func (s *Service) DeleteBackup(ctx context.Context, sourceID, id string) error {
 	current, err := s.OwnedBackup(ctx, sourceID, id)
 	if err != nil {
 		return err
+	}
+	if current.DestinationID != "" {
+		return ErrBackupPlanned
 	}
 	if err := s.store.DeleteResticBackup(ctx, id); err != nil {
 		return err

@@ -34,7 +34,7 @@ export function DeployCard({ serviceID, serviceName }: { serviceID: string; serv
   const gesture = useAction();
   const [asking, setAsking] = useState<"deploy" | "remove" | "purge" | null>(null);
   const data = plan.data;
-  const busy = data?.state === "in_progress";
+  const busy = data?.service_busy === true;
   const shared = data !== null && data.shared_with.length > 0;
   const blocked = data === null || data.right === "missing" || busy || shared;
   const close = () => setAsking(null);
@@ -110,7 +110,7 @@ function PurgeConfirm({ serviceID, serviceName, onClose }: { serviceID: string; 
   const { plan, loadError } = useDeletionPlan(() => fetchDeclaredServiceDeletePlan(serviceID), null);
   return (
     <ConfirmGesture
-      confirm={{ mode: "typeName", name: serviceName }}
+      confirm={{ mode: "typeName", name: serviceName, label: t("confirm.type_name", serviceName) }}
       title={t("deploy.purge")}
       question={t("deploy.purge_question", serviceName)}
       confirmLabel={t("deploy.purge")}

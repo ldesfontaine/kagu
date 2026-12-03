@@ -1,0 +1,353 @@
+package directory
+
+import (
+	"context"
+	"net"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/probe"
+	"github.com/ldesfontaine/kagu/internal/kit/egress"
+	"github.com/ldesfontaine/kagu/internal/kit/tlsinspect"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
+)
+
+// Tone est ce qu'une ligne du verdict dit : bon, à regarder (orange), mauvais
+// (rouge), ou pas essayé (idle : une ligne qu'un nom sans réponse a fermée ne
+// peut jamais passer pour bonne).
+type Tone string
+
+const (
+	ToneOK     Tone = "ok"
+	ToneWarn   Tone = "warn"
+	ToneDanger Tone = "danger"
+	ToneIdle   Tone = "idle"
+)
+
+// Les raisons de la ligne « Nom », des mots d'une liste fermée que l'écran
+// traduit.
+const (
+	ReasonUnresolved = "unresolved"
+	ReasonElsewhere  = "elsewhere"
+	ReasonForbidden  = "forbidden"
+)
+
+// Les raisons de la ligne « Certificat » que tlsinspect ne dit pas (les autres
+// sont ses Cause*).
+const (
+	ReasonCertificateUntrusted = "untrusted"
+	ReasonCertificateExpired   = "expired"
+	ReasonCertificateExpiring  = "expiring"
+)
+
+// Les clés du catalogue des phrases « ce qu'il reste à faire » : le serveur
+// rend la clé et ses arguments, l'écran écrit la phrase.
+const (
+	todoARecord     = "address.todo_a_record"
+	todoARecordBox  = "address.todo_a_record_box"
+	todoElsewhere   = "address.todo_elsewhere"
+	todoForbidden   = "address.todo_forbidden"
+	todoCertificate = "address.todo_cert_"
+	todoAnswer      = "address.todo_answer_"
+)
+
+// answerTimeoutSeconds : l'attente de la réponse d'une adresse.
+const answerTimeoutSeconds = 10
+
+// Todo est la phrase de ce qu'il reste à faire : une clé de catalogue et ses
+// arguments, jamais le texte.
+type Todo struct {
+	Key  string            `json:"key"`
+	Args map[string]string `json:"args"`
+}
+
+// VerdictLine est une ligne du verdict. Todo est nul quand la ligne est bonne.
+type VerdictLine struct {
+	Tone   Tone
+	Reason string
+	Todo   *Todo
+}
+
+// CertificateLine : NotAfter est zéro quand aucun certificat n'a été lu.
+type CertificateLine struct {
+	VerdictLine
+	NotAfter time.Time
+}
+
+// AnswerLine : Code est nul sans réponse HTTP. Received est ce que le service
+// a présenté (le sujet de son certificat) : le seul texte d'un tiers du
+// verdict, nettoyé (untrusted.Strip) et borné.
+type AnswerLine struct {
+	VerdictLine
+	Code     *int
+	Received string
+}
+
+// Verdict est le relevé d'une adresse, en trois lignes (R-ADR-4) : Nom écrit
+// ici, Certificat par tlsinspect.Inspect, Réponse par probe.Checker.Check.
+type Verdict struct {
+	CheckedAt   time.Time
+	Name        VerdictLine
+	Certificate CertificateLine
+	Answer      AnswerLine
+}
+
+// Tone est le ton de l'adresse : celui de sa pire ligne (rouge, orange, bon) ;
+// idle quand aucune ligne n'a été essayée. C'est la seule définition de l'état
+// d'une adresse : l'API la rend, la liste « à traiter » la lit, l'écran
+// l'affiche sans la recalculer.
+func (v Verdict) Tone() Tone {
+	tones := []Tone{v.Name.Tone, v.Certificate.Tone, v.Answer.Tone}
+	for _, worst := range []Tone{ToneDanger, ToneWarn, ToneOK} {
+		if slices.Contains(tones, worst) {
+			return worst
+		}
+	}
+	return ToneIdle
+}
+
+// IsBad dit si l'adresse est en défaut : une ligne rouge. C'est ce qui la met
+// dans la liste « à traiter » ; l'orange et le non essayé n'y sont pas.
+func (v Verdict) IsBad() bool {
+	return v.Tone() == ToneDanger
+}
+
+// Resolver est le DNS que le verdict interroge.
+type Resolver interface {
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+}
+
+// Inspector lit le certificat d'une adresse ; le dernier paramètre est le
+// droit au réseau privé, que le verdict ne donne jamais (R-D5-11).
+type Inspector func(ctx context.Context, rawURL string, allowPrivate bool) (tlsinspect.Report, error)
+
+// Prober exécute une sonde ; probe.Checker en est l'unique moteur.
+type Prober interface {
+	Check(ctx context.Context, task probe.Task, now time.Time) probe.Result
+}
+
+// AddressChecker juge une adresse. Il ne compose aucune connexion : le
+// certificat et la réponse viennent des deux moteurs qui existent.
+type AddressChecker struct {
+	resolver Resolver
+	inspect  Inspector
+	prober   Prober
+	now      func() time.Time
+}
+
+// NewAddressChecker branche les moteurs de production. La sonde se joue sans
+// le droit au réseau privé : un jeton ne fait pas sonder la boucle locale par
+// un nom à lui.
+func NewAddressChecker() AddressChecker {
+	return AddressChecker{
+		resolver: net.DefaultResolver,
+		inspect:  tlsinspect.Inspect,
+		prober:   probe.NewChecker(nil, func() bool { return false }),
+		now:      time.Now,
+	}
+}
+
+// Judge relève une adresse. machineAddresses sont celles que Kagu connaît de
+// la machine du service ; seules les publiques comptent (R-D5-11), et la
+// garde de sortie ne dépend pas d'elles : un nom qui résout vers la boucle
+// locale, un pont Docker ou le réseau local n'est jamais joint.
+func (c AddressChecker) Judge(ctx context.Context, address Address, machineAddresses []string) Verdict {
+	now := c.now()
+	verdict := Verdict{
+		CheckedAt:   now,
+		Certificate: CertificateLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
+		Answer:      AnswerLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
+	}
+	resolved := resolve(ctx, c.resolver, address.Host)
+	public := publicAddresses(machineAddresses)
+	verdict.Name = judgeName(address.Host, resolved, public)
+	if verdict.Name.Tone == ToneDanger {
+		return verdict
+	}
+	verdict.Certificate = c.judgeCertificate(ctx, address.Host, now)
+	verdict.Answer = c.judgeAnswer(ctx, address, now)
+	return verdict
+}
+
+// resolve rend les adresses d'un hôte sans port : une adresse écrite est la
+// sienne, un nom passe par le résolveur. C'est la seule résolution d'un hôte
+// du paquet (l'adresse d'un service, le registre d'une image) ; un nom qui ne
+// résout pas n'en a aucune.
+func resolve(ctx context.Context, resolver Resolver, host string) []net.IP {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}
+	}
+	found, err := resolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil
+	}
+	ips := make([]net.IP, 0, len(found))
+	for _, address := range found {
+		ips = append(ips, address.IP)
+	}
+	return ips
+}
+
+// localAddress rend la première adresse que Kagu tient pour la machine ou son
+// réseau (egress.Forbidden ou egress.Private), nil s'il n'y en a pas : une
+// seule suffit à juger le nom.
+func localAddress(ips []net.IP) net.IP {
+	for _, ip := range ips {
+		if egress.Forbidden(ip) || egress.Private(ip) {
+			return ip
+		}
+	}
+	return nil
+}
+
+// publicAddresses garde les adresses de la machine que machine.IsPublicAddress
+// admet : la boucle locale et le pont Docker, que la machine porte, n'en sont
+// pas.
+func publicAddresses(addresses []string) []net.IP {
+	var public []net.IP
+	for _, address := range addresses {
+		if !machine.IsPublicAddress(address) {
+			continue
+		}
+		host := address
+		if withoutPort, _, err := net.SplitHostPort(address); err == nil {
+			host = withoutPort
+		}
+		public = append(public, net.ParseIP(host))
+	}
+	return public
+}
+
+// judgeName écrit la ligne « Nom ». Un nom sans réponse donne la phrase de
+// l'enregistrement A ; un nom vers une adresse que Kagu ne joint jamais est
+// rouge ; un nom ailleurs est orange, jamais rouge (R-D5-7).
+func judgeName(host string, resolved, machine []net.IP) VerdictLine {
+	if len(resolved) == 0 {
+		return unresolvedName(host, machine)
+	}
+	if ip := localAddress(resolved); ip != nil {
+		return VerdictLine{Tone: ToneDanger, Reason: ReasonForbidden, Todo: &Todo{
+			Key: todoForbidden, Args: map[string]string{"host": host, "ip": ip.String()},
+		}}
+	}
+	for _, ip := range resolved {
+		for _, ours := range machine {
+			if ip.Equal(ours) {
+				return VerdictLine{Tone: ToneOK}
+			}
+		}
+	}
+	return VerdictLine{Tone: ToneWarn, Reason: ReasonElsewhere, Todo: &Todo{
+		Key: todoElsewhere, Args: map[string]string{"host": host, "ip": resolved[0].String()},
+	}}
+}
+
+func unresolvedName(host string, machine []net.IP) VerdictLine {
+	line := VerdictLine{Tone: ToneDanger, Reason: ReasonUnresolved}
+	if len(machine) == 0 {
+		line.Todo = &Todo{Key: todoARecordBox, Args: map[string]string{"host": host}}
+		return line
+	}
+	line.Todo = &Todo{Key: todoARecord, Args: map[string]string{"host": host, "ip": machine[0].String()}}
+	return line
+}
+
+// judgeCertificate : tlsinspect.Inspect, sans le droit au réseau privé.
+func (c AddressChecker) judgeCertificate(ctx context.Context, host string, now time.Time) CertificateLine {
+	report, err := c.inspect(ctx, webURL(host, ""), false)
+	if err != nil {
+		return CertificateLine{VerdictLine: failure(ToneDanger, tlsinspect.CauseOther, todoCertificate, host)}
+	}
+	if report.Outcome == tlsinspect.Unreachable {
+		return CertificateLine{VerdictLine: failure(ToneDanger, knownCertificateReason(report.Cause), todoCertificate, host)}
+	}
+	line := CertificateLine{NotAfter: report.NotAfter}
+	remaining := report.NotAfter.Sub(now)
+	switch {
+	case remaining <= 0:
+		line.VerdictLine = failure(ToneDanger, ReasonCertificateExpired, todoCertificate, host)
+	case report.Outcome != tlsinspect.Trusted:
+		line.VerdictLine = failure(ToneDanger, ReasonCertificateUntrusted, todoCertificate, host)
+	case remaining < probe.CertificateWarning*24*time.Hour:
+		line.VerdictLine = failure(ToneWarn, ReasonCertificateExpiring, todoCertificate, host)
+		line.Todo.Args["days"] = strconv.Itoa(int(remaining / (24 * time.Hour)))
+	default:
+		line.Tone = ToneOK
+	}
+	return line
+}
+
+// judgeAnswer : probe.Checker.Check sur l'adresse, redirections suivies.
+func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now time.Time) AnswerLine {
+	task := probe.Task{
+		Kind:            probe.KindHTTP,
+		Target:          webURL(address.Host, address.Path),
+		TimeoutSeconds:  answerTimeoutSeconds,
+		Method:          "GET",
+		ExpectedStatus:  "2xx",
+		FollowRedirects: true,
+	}
+	result := c.prober.Check(ctx, task, now)
+	line := AnswerLine{Code: result.Code}
+	if result.Certificate != nil {
+		cleaned, _ := untrusted.Strip(result.Certificate.Subject)
+		line.Received = untrusted.Bound(cleaned, probe.MaxIssuerLength)
+	}
+	switch result.Outcome {
+	case probe.OutcomeUp:
+		line.Tone = ToneOK
+	case probe.OutcomeDegraded:
+		line.VerdictLine = failure(ToneWarn, string(result.Reason), todoAnswer, address.Host)
+	default:
+		line.VerdictLine = failure(ToneDanger, string(result.Reason), todoAnswer, address.Host)
+	}
+	if line.Todo != nil && result.Code != nil {
+		line.Todo.Args["code"] = strconv.Itoa(*result.Code)
+	}
+	return line
+}
+
+// webURL compose l'adresse https d'un hôte : une IPv6 littérale prend ses
+// crochets, sans quoi aucun des deux moteurs ne la lit.
+func webURL(host, path string) string {
+	return (&url.URL{Scheme: "https", Host: bracketed(host), Path: path}).String()
+}
+
+func bracketed(host string) string {
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
+// failure écrit une ligne qui n'est pas bonne : sa phrase est la clé du
+// préfixe suivie de la raison.
+func failure(tone Tone, reason, keyPrefix, host string) VerdictLine {
+	return VerdictLine{Tone: tone, Reason: reason, Todo: &Todo{
+		Key: keyPrefix + reason, Args: map[string]string{"host": host},
+	}}
+}
+
+// knownCertificateReason rend la cause si le catalogue a sa phrase, « other »
+// sinon : une cause que tlsinspect ajouterait un jour n'écrit pas une clé sans
+// phrase.
+func knownCertificateReason(cause string) string {
+	if slices.Contains(CertificateReasons(), cause) {
+		return cause
+	}
+	return tlsinspect.CauseOther
+}
+
+// CertificateReasons liste les raisons de la ligne « Certificat » : de quoi
+// vérifier que chacune a sa phrase au catalogue.
+func CertificateReasons() []string {
+	return []string{
+		ReasonCertificateUntrusted, ReasonCertificateExpired, ReasonCertificateExpiring,
+		tlsinspect.CauseTimeout, tlsinspect.CauseRefused, tlsinspect.CauseUnresolved, tlsinspect.CauseNoRoute,
+		tlsinspect.CauseForbidden, tlsinspect.CauseNotTLS, tlsinspect.CauseOther,
+	}
+}

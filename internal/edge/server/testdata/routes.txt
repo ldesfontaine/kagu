@@ -67,6 +67,8 @@ DELETE /api/directory/services/{id}
 GET /api/directory/services/{id}/delete-plan
 GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
+GET /api/directory/services/{id}/releases
+GET /api/directory/services/{id}/releases/{number}
 POST /api/directory/services/{id}/actions/deploy
 POST /api/directory/services/{id}/actions/redeploy
 POST /api/directory/services/{id}/actions/move
@@ -74,6 +76,9 @@ POST /api/directory/services/{id}/actions/stop
 POST /api/directory/services/{id}/actions/start
 POST /api/directory/services/{id}/actions/remove
 POST /api/directory/services/{id}/actions/purge
+POST /api/directory/services/{id}/addresses
+DELETE /api/directory/services/{id}/addresses/{address}
+POST /api/directory/services/{id}/addresses/actions/check
 PUT /api/directory/units/{id}/update-policy
 POST /api/directory/units/{id}/actions/upgrade
 GET /api/projects
@@ -187,6 +192,13 @@ DELETE /api/backups/destinations/{id}
 PUT /api/backups/plans/{subject}
 DELETE /api/backups/plans/{subject}
 POST /api/backups/plans/{subject}/actions/run
+POST /api/backups/external-destinations
+POST /api/backups/external-destinations/{id}/actions/test
+GET /api/backups/external-destinations/{id}/delete-plan
+DELETE /api/backups/external-destinations/{id}
+PUT /api/backups/external-destinations/{id}/exclusions/{service}
+DELETE /api/backups/external-destinations/{id}/exclusions/{service}
+PUT /api/environments/{id}/backup
 POST /api/machines/{id}/actions/restic-target-setup
 POST /api/machines/{id}/actions/restic-target-remove
 POST /api/machines/{id}/restic-backups

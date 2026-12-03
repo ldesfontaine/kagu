@@ -28,7 +28,7 @@ beforeEach(() => {
 function renderPurge(blocked = false): string {
   return renderToStaticMarkup(
     <ConfirmGesture
-      confirm={{ mode: "typeName", name: "nextcloud" }}
+      confirm={{ mode: "typeName", name: "nextcloud", label: "Pour confirmer, tapez le nom : nextcloud" }}
       title="titre"
       question="question"
       confirmLabel="Purger"

@@ -12,7 +12,8 @@ import { Modal, ModalCancel } from "./Modal";
 // un bouton (un envoi de formulaire) ; ConfirmModal en est le bouton.
 // Avec stays, la fenêtre reste ouverte au clic : ce qu'elle demande en plus
 // (children, un mot de passe par exemple) se juge avant le geste, et
-// l'appelant la ferme quand il a abouti, ou y montre le refus.
+// l'appelant la ferme quand il a abouti, ou y montre le refus. ready faux :
+// ce qu'elle demande n'est pas encore là, le bouton attend.
 export function ConfirmDialog({
   title,
   question,
@@ -21,7 +22,7 @@ export function ConfirmDialog({
   onClose,
   stays = false,
   busy = false,
-  disabled = false,
+  ready = true,
   dirty = false,
   children,
 }: {
@@ -32,9 +33,7 @@ export function ConfirmDialog({
   onClose: () => void;
   stays?: boolean;
   busy?: boolean;
-  // Le bouton reste fermé tant que la fenêtre n'a pas ce qu'elle demande
-  // (le nom tapé d'un geste qui ne se défait pas).
-  disabled?: boolean;
+  ready?: boolean;
   dirty?: boolean;
   children?: ReactNode;
 }) {
@@ -52,7 +51,7 @@ export function ConfirmDialog({
       actions={
         <>
           <ModalCancel />
-          <Button variant="danger" onClick={confirm} disabled={busy || disabled}>
+          <Button variant="danger" onClick={confirm} disabled={busy || !ready}>
             {confirmLabel}
           </Button>
         </>

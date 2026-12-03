@@ -428,7 +428,9 @@ describe("la supervision des sauvegardes", () => {
     expect(text("backup_stale", { since: "2026-11-01T00:00:00Z" }).cause).toContain("alert.backup_stale_none");
     expect(text("restore_test_stale", { since: "2026-10-01T12:00:00Z", reason: "never_verified" }).cause).toMatch(/^alert.cause_restore_test_stale /);
     expect(text("restore_test_stale", { since: "2026-10-01T12:00:00Z", reason: "verify_right_missing" }).action).toBe("alert.action_restore_test_stale_right");
+    expect(text("restore_test_stale", { since: "2026-10-01T12:00:00Z", reason: "produce_missing" }).action).toBe("alert.action_restore_test_stale_source_right");
     expect(text("restore_test_stale", { since: "2026-10-01T12:00:00Z" }).action).toBe("alert.action_restore_test_stale");
+    expect(text("backup_failed", { reason: "restic_failed" }).cause).toBe("alert.cause_backup_failed paperless docker1");
     expect(text("source_unprotected", {}).fact).toBe("alert.fact_source_unprotected");
     expect(text("target_full", { bytes: 300 * 2 ** 20, count: 3 }).cause).toBe("alert.cause_target_full paperless 300 3");
     expect(text("target_unreachable", { reason: "offline", count: 2 }).cause).toContain("alert.target_unreachable_offline");

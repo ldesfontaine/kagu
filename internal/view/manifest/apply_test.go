@@ -243,42 +243,44 @@ func TestApply_UnitsMatchedByNameKeepIDsPolicyAndContainers(t *testing.T) {
 	}
 }
 
-// Sans « data_path » dans le fichier, un apply vide le dossier de données :
-// l'export l'écrit donc, et un apply le change comme tout autre champ.
-func TestApply_KeepsAndChangesDataPath(t *testing.T) {
+// Sans « data » dans le fichier, un apply vide les dossiers de
+// données : l'export les écrit donc, et un apply les change comme tout autre
+// champ.
+func TestApply_KeepsAndChangesDataMounts(t *testing.T) {
 	b, data := seeded(t)
-	data = replaceOnce(t, data, `version: "2.4.1"`, "version: \"2.4.1\"\n                data_path: /var/www/html")
+	const mounts = "                data:\n                  - name: data\n                    path: /var/www/html\n"
+	data = replaceOnce(t, data, `version: "2.4.1"`+"\n", `version: "2.4.1"`+"\n"+mounts)
 	applied, _ := b.apply(t, data, false)
 	if applied.State != manifest.ApplyApplied {
 		t.Fatalf("apply: %+v", applied)
 	}
-	unitPath := func(name string) string {
+	unitMounts := func(name string) string {
 		for _, unit := range b.serviceByID(t, "svc_00000000000000b1").Units {
 			if unit.Name == name {
-				return unit.DataPath
+				return directory.DataMountsSummary(unit.DataMounts)
 			}
 		}
 		return "?"
 	}
-	if got := unitPath("app"); got != "/var/www/html" || unitPath("db") != "" {
-		t.Fatalf("data_path after apply: app %q, db %q", got, unitPath("db"))
+	if got := unitMounts("app"); got != "data:/var/www/html" || unitMounts("db") != "" {
+		t.Fatalf("data after apply: app %q, db %q", got, unitMounts("db"))
 	}
-	// L'export le redit, et le relire ne change rien.
+	// L'export les redit, sans le dir, et le relire ne change rien.
 	exported := string(b.export(t))
-	if !strings.Contains(exported, "data_path: /var/www/html") {
-		t.Fatalf("export lacks data_path:\n%s", exported)
+	if !strings.Contains(exported, mounts) || strings.Contains(exported, "dir:") {
+		t.Fatalf("export lacks data, or writes a dir:\n%s", exported)
 	}
 	if plan := b.plan(t, exported, false); len(plan.Changes) > 0 {
 		t.Fatalf("the export does not read back as a no-op: %v", changeLabels(plan))
 	}
-	changed := replaceOnce(t, exported, "data_path: /var/www/html", "data_path: /data")
+	changed := replaceOnce(t, exported, "path: /var/www/html", "path: /data")
 	if plan := b.plan(t, changed, false); len(plan.Changes) != 1 {
-		t.Fatalf("a changed data_path is one change: %v", changeLabels(plan))
+		t.Fatalf("a changed data path is one change: %v", changeLabels(plan))
 	}
-	removed := replaceOnce(t, exported, "                data_path: /var/www/html\n", "")
+	removed := replaceOnce(t, exported, mounts, "")
 	b.apply(t, removed, false)
-	if got := unitPath("app"); got != "" {
-		t.Fatalf("a file without data_path clears it, got %q", got)
+	if got := unitMounts("app"); got != "" {
+		t.Fatalf("a file without data clears them, got %q", got)
 	}
 }
 
@@ -558,7 +560,7 @@ func TestApply_PruneNeverTouchesMachines(t *testing.T) {
 func fiveChanges(t *testing.T, data string) string {
 	t.Helper()
 	data = replaceOnce(t, data, "    name: docs\n    title: Documentation\n", "    name: docs\n    title: Docs\n")
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	data = replaceOnce(t, data, "    every: 90m\n", "    every: 2h\n")
 	data = replaceOnce(t, data, "    interval: 90s\n", "    interval: 2m\n")
 	return replaceOnce(t, data, "    name: infra\n", "    name: infra\n    title: Infra\n")
@@ -614,13 +616,13 @@ func TestApply_FailureInTheMiddleStopsRecordsAndRerunConverges(t *testing.T) {
 func TestApply_StalePlanIsRefused(t *testing.T) {
 	b, data := seeded(t)
 	ctx := context.Background()
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	plan := b.plan(t, data, false)
 	// Pendant que l'opérateur lit le plan, quelqu'un édite le même service.
 	service := b.serviceByID(t, "svc_00000000000000b1")
 	definition := directory.ServiceDefinition{
 		MachineID: service.MachineID, Name: service.Name, Title: "Autre titre", Nature: service.Nature, Origin: service.Origin,
-		ComposeProject: service.ComposeProject, PublicURL: service.PublicURL, EnvironmentID: service.EnvironmentID,
+		ComposeProject: service.ComposeProject, EnvironmentID: service.EnvironmentID,
 	}
 	for _, unit := range service.Units {
 		definition.Units = append(definition.Units, directory.UnitDefinition{
@@ -823,4 +825,56 @@ probes:
 	b.requireRefused(t, data, true, manifest.KeyKeyFromPruned)
 	// Sans --prune, c'est le conflit que la base refuserait à l'écriture.
 	b.requireRefused(t, data, false, "directory.compose_service_taken")
+}
+
+// D5 : public_url n'est plus écrite. Un fichier dont la public_url d'un service
+// change est lu et n'est pas appliqué : le plan n'a ni champ ni signal, la
+// relance dit « inchangé », la base garde sa valeur, l'export la rend telle
+// quelle (ARB-33).
+func TestApply_APublicURLInTheFileIsReadAndNotApplied(t *testing.T) {
+	b, data := seeded(t)
+	const kept = "https://wiki.example.org"
+	changed := replaceOnce(t, data, "public_url: "+kept+"\n", "public_url: https://wiki.example.net\n")
+
+	plan := b.plan(t, changed, false)
+	if len(plan.Problems) > 0 || len(plan.Changes) != 0 || len(plan.Warnings) != 0 {
+		t.Fatalf("le plan annonce la public_url : changements %v, signaux %v, refus %+v", changeLabels(plan), warningLines(plan), plan.Problems)
+	}
+	if plan.Unchanged == 0 {
+		t.Fatalf("le service n'est pas compté inchangé : %+v", plan)
+	}
+	// Rien à appliquer : l'application refuse, et rien ne s'écrit.
+	_, _, err := b.manifest.Apply(context.Background(), manifest.Request{File: []byte(changed), FileName: "kagu.yaml", PlanHash: plan.Hash}, testActor)
+	if !errors.Is(err, manifest.ErrNothingToApply) || len(b.writes.written()) != 0 {
+		t.Fatalf("l'application écrit quelque chose : %v %v", err, b.writes.written())
+	}
+	if again := b.plan(t, changed, false); len(again.Changes) != 0 || again.Unchanged != plan.Unchanged {
+		t.Fatalf("la relance ne converge pas : %v", changeLabels(again))
+	}
+	if got := b.serviceByID(t, "svc_00000000000000b1").PublicURL; got != kept {
+		t.Errorf("la base a changé de public_url : %q", got)
+	}
+	if exported := string(b.export(t)); !strings.Contains(exported, "public_url: "+kept+"\n") || strings.Contains(exported, "wiki.example.net") {
+		t.Errorf("l'export ne rend pas la valeur gardée :\n%s", exported)
+	}
+}
+
+// Un service d'avant T06-10 à unité pointée s'édite par fichier : l'unité
+// existante garde son nom, une unité nouvelle pointée reste refusée.
+func TestApply_AnExistingDottedUnitIsKeptByFile(t *testing.T) {
+	b := newBench(t)
+	b.wikiAppName = "app.web"
+	b.seed(t, false)
+	exported := string(b.export(t))
+	if !strings.Contains(exported, "name: app.web") {
+		t.Fatalf("setup: the export must carry the dotted unit:\n%s", exported)
+	}
+	changed := replaceOnce(t, exported, `"8080:3000/tcp"`, `"8081:3000/tcp"`)
+	plan := b.plan(t, changed, false)
+	if !plan.Applicable() || len(plan.Changes) != 1 {
+		t.Fatalf("an existing dotted unit must not be refused: %v %v", problemKeys(plan), changeLabels(plan))
+	}
+
+	fresh := replaceOnce(t, exported, "name: db", "name: db.new")
+	b.requireRefused(t, fresh, false, "directory.unit_name_invalid")
 }

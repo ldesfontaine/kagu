@@ -62,6 +62,13 @@ func (l gestureLists) disagreements() []string {
 		switch {
 		case !known:
 			found = append(found, "verbe "+id+" : genre "+string(kind)+" hors du registre")
+		case l.computed[kind]:
+			// Le droit du genre se calcule sur ses paramètres : le verbe qui
+			// l'envoie en nomme un, qui doit être un droit connu d'agentpolicy,
+			// sans être comparé à un droit du genre (il n'en a pas).
+			if verbRight := l.verbRights[id]; verbRight != "" && !slices.Contains(l.knownRights, verbRight) {
+				found = append(found, "verbe "+id+" : droit "+verbRight+" inconnu pour un genre au droit calculé")
+			}
 		case l.verbRights[id] != right:
 			found = append(found, "verbe "+id+" : droit "+l.verbRights[id]+", le genre exige "+right)
 		}
@@ -117,6 +124,9 @@ func TestRegistry_ThreeListsAgree_SeesEachFault(t *testing.T) {
 		"right without an order": func(l *gestureLists) { l.verbRights["probe.pause"] = agentpolicy.CapabilityObserve },
 		"unknown right": func(l *gestureLists) {
 			l.rights[agentwire.KindDockerDeploy] = "docker.deploi"
+		},
+		"unknown right on a verb of a computed kind": func(l *gestureLists) {
+			l.verbRights["restic.backup.verify"] = "restic.verifi"
 		},
 		"unknown audit action": func(l *gestureLists) { l.verbAudits["agent.ping"] = "docker.deploi" },
 		"no audit action":      func(l *gestureLists) { l.verbAudits["probe.pause"] = "" },

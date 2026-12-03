@@ -8,6 +8,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Nature dit si le service est ce que l'on déploie pour ses utilisateurs ou
@@ -125,7 +126,6 @@ var (
 	ErrCategoryInvalid       = refusal.Invalid("directory.category_invalid", "declared service category must be web, sso, database, security, monitoring or application, or empty")
 	ErrOriginInvalid         = refusal.Invalid("directory.origin_invalid", "declared service origin must be compose, container or binary")
 	ErrComposeProjectInvalid = refusal.Invalid("directory.compose_project_invalid", "compose project is required for a compose service, and only for it")
-	ErrPublicURLInvalid      = refusal.Invalid("directory.public_url_invalid", "public url must be an absolute http or https address")
 	ErrProvidesInvalid       = refusal.Invalid("directory.provides_invalid", "a service can only provide sso, proxy, tls or backup-target")
 	ErrProvidesNeedInfra     = refusal.Invalid("directory.provides_need_infra", "only an infrastructure service provides a capability")
 	ErrUnitsInvalid          = refusal.Invalid("directory.units_invalid", "a service has from 1 to 32 units")
@@ -138,8 +138,21 @@ var (
 	ErrContainerNameInvalid  = refusal.Invalid("directory.container_name_invalid", "container name is required for a container service, and only for it")
 	ErrSystemdUnitInvalid    = refusal.Invalid("directory.systemd_unit_invalid", "systemd unit is required for a binary service, and only for it")
 	ErrUnitKeyDuplicate      = refusal.Invalid("directory.unit_key_duplicate", "two units of the service declare the same container name or systemd unit")
-	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port, with an optional /tcp or /udp")
+	ErrPortsInvalid          = refusal.Invalid("directory.ports_invalid", "unit ports must be port, host:port or 127.0.0.1:host:port, with an optional /tcp or /udp")
 	ErrDataPathInvalid       = refusal.Invalid("directory.data_path_invalid", "unit data path must be a clean absolute path inside the container, never /, and only for a container")
+	ErrEnvInvalid            = refusal.Invalid("directory.env_invalid", "unit env holds at most 64 variables, each a name and a value of 256 bytes at most, without line break or $ other than ${address} and ${proxy_subnet}, and only for a container")
+	ErrExposeInvalid         = refusal.Invalid("directory.expose_invalid", "unit expose must be ports without host, with an optional /tcp or /udp, and only for a container")
+	ErrDependsOnInvalid      = refusal.Invalid("directory.depends_on_invalid", "unit depends_on must name other units of the service, each once, and only for a container")
+	ErrHealthInvalid         = refusal.Invalid("directory.health_invalid", "unit health must be a CMD test with an interval of 5 to 300 s, a timeout of 1 to 60 s, 1 to 20 retries and a start period of 0 to 600 s, and only for a container")
+	// R-D1-16 : une image d'un registre de la machine ou de son réseau ne se
+	// déclare que par une personne qui le confirme ; jamais par un jeton.
+	ErrRegistryLocal    = refusal.Invalid("directory.registry_local", "an image of the declaration comes from a registry on this machine or its network: only a person declares it, after confirming")
+	ErrDataMountInvalid = refusal.Invalid("directory.data_mount_invalid", "a unit has at most 8 data folders, each named with lowercase letters, digits, _ and -, once, and only for a container")
+	// R-D1-4 : un dossier de données ne tombe jamais sur celui d'une autre
+	// unité du service, ni sur le dossier qu'aurait une unité de ce nom.
+	ErrDataDirClash       = refusal.Invalid("directory.data_dir_clash", "this data folder would land on the folder of another unit of the service")
+	ErrCommandInvalid     = refusal.Invalid("directory.command_invalid", "unit command and entrypoint hold at most 16 arguments of 256 bytes, without line break or $, and only for a container")
+	ErrMemoryLimitInvalid = refusal.Invalid("directory.memory_limit_invalid", "unit memory limit must be from 16 MiB to the memory of the machine, 1 TiB at most, and only for a container")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
@@ -248,13 +261,40 @@ type Unit struct {
 	ContainerName string
 	SystemdUnit   string
 	Ports         []string
-	// Chemin absolu dans le conteneur où monter ./data/<unité> au
-	// déploiement ; vide : aucun dossier de données.
-	DataPath string
+	// Les dossiers montés au déploiement, chacun avec le Dir figé à son
+	// ajout (R-VIE-7).
+	DataMounts []DataMount
+	Command    []string
+	Entrypoint []string
+	// En Mio ; 0 : aucune limite.
+	MemoryLimitMB int
+	// Le vocabulaire Compose d'une unité gérée (D1 §5). Env peut porter
+	// ${address} et ${proxy_subnet}, que le rendu remplace.
+	Env       map[string]string
+	Expose    []string
+	DependsOn []string
+	Health    *agentwire.ComposeHealth
+	// JoinProxy : l'unité rejoint le réseau de son service avec le proxy ;
+	// posé par D5 sur l'unité qui porte une adresse.
+	JoinProxy bool
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
 }
+
+// DataMount est un dossier de données : son nom, le chemin du conteneur où
+// il se monte, et Dir, le dossier sous data/ que l'annuaire a figé à son
+// ajout : <unité> pour le premier, <unité>.<nom> ensuite. Le rendu le lit
+// et ne le recalcule jamais.
+type DataMount struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  string `json:"dir"`
+}
+
+// DataPathMount : le nom du dossier que la migration 072 donne au
+// data_path qu'elle recopie.
+const DataPathMount = "data"
 
 // Project regroupe des services par ses environnements ; il naît avec son
 // principal (R-C1-1). Sa publication, si elle existe, est sa page publique.
@@ -305,38 +345,46 @@ func (p Project) ServiceIDs() []string {
 // ServiceDefinition est ce que l'opérateur donne pour déclarer un service,
 // ou pour remplacer sa définition entière.
 type ServiceDefinition struct {
-	MachineID      string
-	Name           string
-	Title          string
-	Nature         Nature
-	Category       Category
-	Origin         Origin
-	ComposeProject string
-	PublicURL      string
-	Provides       []Capability
-	Units          []UnitDefinition
+	MachineID      string           `json:"machine_id"`
+	Name           string           `json:"name"`
+	Title          string           `json:"title"`
+	Nature         Nature           `json:"nature"`
+	Category       Category         `json:"category"`
+	Origin         Origin           `json:"origin"`
+	ComposeProject string           `json:"compose_project"`
+	Provides       []Capability     `json:"provides"`
+	Units          []UnitDefinition `json:"units"`
 	// EnvironmentID : vide, le service n'est rangé nulle part.
-	EnvironmentID string
+	EnvironmentID string `json:"environment_id"`
 }
 
 // UnitDefinition décrit une unité. Un ID vide est une unité nouvelle ; à
 // l'édition, un ID gardé garde l'unité, et celles qui manquent sont
-// supprimées.
+// supprimées. Les noms JSON sont ceux du corps de l'API : une version
+// (deploy.SnapshotOf) fige la déclaration sous cette forme.
 type UnitDefinition struct {
-	ID   string
-	Name string
+	ID   string `json:"id"`
+	Name string `json:"name"`
 	// Kind est déduit de l'origine par Complete : l'opérateur ne le dit pas.
-	Kind          UnitKind
-	Image         string
-	Version       string
-	Digest        string
-	ContainerName string
-	SystemdUnit   string
-	Ports         []string
-	// Chemin absolu dans le conteneur où monter ./data/<unité> ; vide : aucun.
-	DataPath string
+	Kind          UnitKind `json:"kind"`
+	Image         string   `json:"image"`
+	Version       string   `json:"version"`
+	Digest        string   `json:"digest"`
+	ContainerName string   `json:"container_name"`
+	SystemdUnit   string   `json:"systemd_unit"`
+	Ports         []string `json:"ports"`
+	// Le Dir d'un dossier n'est pas lu : l'annuaire le pose.
+	DataMounts    []DataMount              `json:"data_mounts"`
+	Command       []string                 `json:"command"`
+	Entrypoint    []string                 `json:"entrypoint"`
+	MemoryLimitMB int                      `json:"memory_limit_mb"`
+	Env           map[string]string        `json:"env"`
+	Expose        []string                 `json:"expose"`
+	DependsOn     []string                 `json:"depends_on"`
+	Health        *agentwire.ComposeHealth `json:"health"`
+	JoinProxy     bool                     `json:"join_proxy"`
 	// Vide : Complete la pose à watch.
-	UpdatePolicy container.UpdatePolicy
+	UpdatePolicy container.UpdatePolicy `json:"update_policy"`
 }
 
 // ProjectDefinition est ce que l'opérateur règle d'un projet, sa publication

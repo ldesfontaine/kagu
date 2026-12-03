@@ -6,14 +6,38 @@ import type { AlertResponse, AlertsResponse, ChannelsResponse, MutesResponse } f
 import type { AuditForwarding, AuditResponse } from "./audit";
 import type { AttentionGroup, AttentionLine, AttentionResponse } from "./attention";
 import type { FirstStepLine, FirstStepsResponse } from "./firstSteps";
-import type { BackupDestination, BackupForget, BackupKeyring, BackupMachine, BackupMachineRight, BackupOverview, BackupPath, BackupPlan, BackupPartResult, BackupProtection, BackupRetention, BackupSource, BackupSourcePart, BackupTarget, BackupVerify, Backups, ResticRun, RetentionFloor } from "./backups";
+import type {
+  BackupDestination,
+  BackupEnvironment,
+  BackupForget,
+  BackupKeyring,
+  BackupMachine,
+  BackupMachineRight,
+  BackupOverview,
+  BackupPath,
+  BackupPlan,
+  BackupPartResult,
+  BackupProtection,
+  BackupRetention,
+  BackupSource,
+  BackupSourcePart,
+  BackupTarget,
+  BackupVerify,
+  Backups,
+  ExternalDestination,
+  ExternalSource,
+  ExternalTest,
+  PlanService,
+  ResticRun,
+  RetentionFloor,
+} from "./backups";
 import type { AuthState } from "./auth";
 import type { RefusalFix } from "./client";
 import type { ContainerResponse, ContainersResponse } from "./containers";
 import type { Counts } from "./counts";
 import type { Firewall, FirewallCounts, FirewallDetail, FirewallFlowsResponse, FirewallInterfacesResponse, FirewallLeasesResponse, FirewallRulesResponse, FirewallsResponse, FlowEndpoint, FlowRule } from "./firewalls";
 import type { DeletionCount, DeletionPlan } from "./deletion";
-import type { DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceUpdate } from "./directory";
+import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceRelease, ServiceReleasesResponse, ServiceUpdate } from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
 import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
@@ -708,6 +732,16 @@ const counts = shape<Counts>("Counts", {
 
 type DeclaredServiceJSON = DeclaredServicesResponse["services"][number];
 
+const unitHealth = shape<NonNullable<DeclaredServiceJSON["units"][number]["health"]>>("UnitHealth", {
+  test: value,
+  interval: value,
+  timeout: value,
+  retries: value,
+  start_period: value,
+});
+
+const dataMount = shape<DeclaredServiceJSON["units"][number]["data_mounts"][number]>("DataMount", { name: value, path: value, dir: value });
+
 const serviceUnit = shape<DeclaredServiceJSON["units"][number]>("ServiceUnit", {
   id: value,
   name: value,
@@ -718,8 +752,15 @@ const serviceUnit = shape<DeclaredServiceJSON["units"][number]>("ServiceUnit", {
   container_name: value,
   systemd_unit: value,
   ports: value,
-  data_path: value,
+  data_mounts: dataMount,
   update_policy: value,
+  command: value,
+  entrypoint: value,
+  memory_limit_mb: value,
+  env: dictionaryOf(value),
+  expose: value,
+  depends_on: value,
+  health: unitHealth,
   observed: shape("ObservedUnit", { presence: value, load: value, active: value, sub: value, reported_at: value }),
 });
 
@@ -752,9 +793,24 @@ const declaredServices = shape<DeclaredServicesResponse>("DeclaredServicesRespon
 
 const linked = shape<DeclaredServiceDetail["links"]["probes"][number]>("BoundObject", { id: value, name: value });
 
+const addressLine = { tone: value, reason: value, todo: shape<NonNullable<AddressLine["todo"]>>("AddressTodo", { key: value, args: dictionaryOf(value) }) } as const;
+
 const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
   ...declaredServiceFields,
   links: shape("ServiceBindings", { probes: linked, components: linked }),
+  addresses: shape<DeclaredServiceDetail["addresses"][number]>("Address", {
+    id: value,
+    host: value,
+    path: value,
+    kind: value,
+    tone: value,
+    verdict: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["verdict"]>>("AddressVerdict", {
+      checked_at: value,
+      name: shape("AddressNameLine", addressLine),
+      certificate: shape("AddressCertificateLine", { ...addressLine, not_after: value }),
+      answer: shape("AddressAnswerLine", { ...addressLine, code: value, received: value }),
+    }),
+  }),
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {
@@ -848,8 +904,15 @@ const proposal = shape<ProposalResponse>("ProposalResponse", {
       container_name: value,
       systemd_unit: value,
       ports: value,
-      data_path: value,
+      data_mounts: shape("DataMountRequest", { name: value, path: value }),
       update_policy: optional(value),
+      command: optional(value),
+      entrypoint: optional(value),
+      memory_limit_mb: optional(value),
+      env: optional(dictionaryOf(value)),
+      expose: optional(value),
+      depends_on: optional(value),
+      health: optional(unitHealth),
     }),
   }),
 });
@@ -1056,6 +1119,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   data_dirs: value,
   shared_with: value,
   state: value,
+  service_busy: value,
   last_run: actionRun,
   rollback_capable: value,
   last_update: shape<ServiceUpdate>("ServiceUpdate", {
@@ -1067,6 +1131,23 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
     settled_at: value,
   }),
   gestures: value,
+});
+
+const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
+  releases: shape<ServiceRelease>("ServiceRelease", {
+    number: value,
+    state: value,
+    judged_by: value,
+    reason: value,
+    run_id: value,
+    actor_kind: value,
+    actor_name: value,
+    compose_sha256: value,
+    snapshot: dictionaryOf(value),
+    requested_at: value,
+    settled_at: value,
+  }),
+  pending_changes: value,
 });
 
 const backups = shape<Backups>("Backups", {
@@ -1101,6 +1182,33 @@ const backups = shape<Backups>("Backups", {
   night_hour: value,
 });
 
+const backupForget = shape<BackupForget>("BackupForget", { at: value, state: value, reason: value });
+
+const backupRetention = shape<BackupRetention>("BackupRetention", {
+  known: value,
+  applied: value,
+  keep_all: value,
+  keep_last: value,
+  keep_daily: value,
+  keep_weekly: value,
+  keep_monthly: value,
+  keep_yearly: value,
+  last_forget: backupForget,
+});
+
+const backupVerify = shape<BackupVerify>("BackupVerify", {
+  state: value,
+  reason: value,
+  at: value,
+  success_at: value,
+  snapshots: value,
+  files: value,
+  bytes: value,
+  right: value,
+  right_reason: value,
+  stale: value,
+});
+
 const backupProtection = shape<BackupProtection>("BackupProtection", {
   origin: value,
   id: value,
@@ -1108,6 +1216,8 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
   scope: value,
   target_machine_id: value,
   target_machine_name: value,
+  destination_id: value,
+  destination_name: value,
   storage: value,
   archive_storage: value,
   state: value,
@@ -1120,17 +1230,7 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
   size_bytes: value,
   added_bytes: value,
   copies: value,
-  retention: shape<BackupRetention>("BackupRetention", {
-    known: value,
-    applied: value,
-    keep_all: value,
-    keep_last: value,
-    keep_daily: value,
-    keep_weekly: value,
-    keep_monthly: value,
-    keep_yearly: value,
-    last_forget: shape<BackupForget>("BackupForget", { at: value, state: value, reason: value }),
-  }),
+  retention: backupRetention,
   path: shape<BackupPath>("BackupPath", { path: value, reason: value, source_name: value, target_name: value, target_host: value, target_port: value }),
   parts: shape<BackupPartResult>("BackupPartResult", { kind: value, name: value, state: value, reason: value, bytes_added: value }),
   runs: shape<ResticRun>("ResticRun", {
@@ -1144,18 +1244,7 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
     duration_seconds: value,
     parts: shape<BackupPartResult>("BackupPartResult", { kind: value, name: value, state: value, reason: value, bytes_added: value }),
   }),
-  verify: shape<BackupVerify>("BackupVerify", {
-    state: value,
-    reason: value,
-    at: value,
-    success_at: value,
-    snapshots: value,
-    files: value,
-    bytes: value,
-    right: value,
-    right_reason: value,
-    stale: value,
-  }),
+  verify: backupVerify,
 });
 
 const backupOverview = shape<BackupOverview>("BackupOverview", {
@@ -1172,6 +1261,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     observed_unknown: value,
     parts: shape<BackupSourcePart>("BackupSourcePart", { kind: value, name: value, engine: value }),
     protections: backupProtection,
+    coverage: value,
   }),
   targets: shape<BackupTarget>("BackupTarget", {
     key: value,
@@ -1209,6 +1299,38 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     proxmox_jobs_unknown: value,
     rights: shape<BackupMachineRight>("BackupMachineRight", { right: value, state: value, reason: value, path: value }),
   }),
+  destinations: shape<ExternalDestination>("ExternalDestination", {
+    id: value,
+    name: value,
+    kind: value,
+    endpoint: value,
+    bucket: value,
+    region: value,
+    prefix: value,
+    retention: backupRetention,
+    created_at: value,
+    test: shape<ExternalTest>("ExternalTest", { state: value, reason: value, at: value }),
+    sources: shape<ExternalSource>("ExternalSource", {
+      machine_id: value,
+      machine_name: value,
+      repo_path: value,
+      provisioned_at: value,
+      provision_state: value,
+      provision_reason: value,
+      last_forget: backupForget,
+      verify: backupVerify,
+    }),
+    services: shape<PlanService>("PlanService", {
+      service_id: value,
+      service_name: value,
+      machine_id: value,
+      machine_name: value,
+      state: value,
+      excluded_by: value,
+      excluded_at: value,
+    }),
+  }),
+  environments: shape<BackupEnvironment>("BackupEnvironment", { id: value, name: value, project_name: value, main: value, backup: value }),
 });
 
 const firewallFields = {
@@ -1368,6 +1490,7 @@ const contract: Record<string, Shape<unknown>> = {
   "declared_service.golden.json": declaredService,
   "declared_services.golden.json": declaredServices,
   "deploy_plan.golden.json": deployPlan,
+  "service_releases.golden.json": serviceReleases,
   "deploy_plan_sent.golden.json": deployPlan,
   "deploy_plan_unavailable.golden.json": deployPlan,
   "deploy_upgrade.golden.json": actionRun,

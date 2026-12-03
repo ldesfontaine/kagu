@@ -162,6 +162,9 @@ type ProbeService interface {
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
+	// CheckRegistries juge le registre de chaque image nouvelle selon qui
+	// déclare (R-D1-16).
+	CheckRegistries(ctx context.Context, before, after directory.ServiceDefinition, declarant directory.Declarant) error
 	// DeleteService refuse avec un *deletion.RefusedError tant que des
 	// sondes ou des composants de statut visent le service.
 	DeleteService(ctx context.Context, id string) error
@@ -177,6 +180,22 @@ type DirectoryService interface {
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
+	// CheckAddresses refait et garde le verdict des adresses du service, et
+	// les rend ; directory.ErrNotFound si le service n'existe pas.
+	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
+	// SetEnvironmentBackup coche ou décoche la sauvegarde d'un environnement.
+	SetEnvironmentBackup(ctx context.Context, id string, backup bool) error
+	// AddAddress et RemoveAddress écrivent en base seule (T07-05) ; l'ajout
+	// et son jugement d'avance (CheckAddress) passent par le juge unique des
+	// adresses, qui refuse l'hôte de l'interface (InterfaceHost) et celui d'un
+	// autre service.
+	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
+	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
+	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
+	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
+	SetInterfaceURL(publicURL string)
+	InterfaceHost() string
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et
 	// ce qui en découle : accepter une proposition, ignorer une clé, dire à quoi
 	// se rattache une fiche.
@@ -419,6 +438,14 @@ type ResticService interface {
 	VerifyNow(ctx context.Context, sourceID, id string) (action.Run, error)
 	Browse(ctx context.Context, sourceID, id string, request restic.BrowseRequest) (agentwire.ResticBrowseReport, error)
 	Restore(ctx context.Context, sourceID, id string, request restic.RestoreRequest) (action.Run, error)
+	// Les destinations externes (E3) : créer rend la clé de secours, une fois.
+	CreateDestination(ctx context.Context, definition restic.DestinationDefinition) (restic.CreatedDestination, error)
+	TestDestination(ctx context.Context, id string) error
+	DeletePlan(ctx context.Context, id string) (deletion.Plan, error)
+	DeleteDestination(ctx context.Context, id, confirmName string) error
+	ExcludeService(ctx context.Context, destinationID, serviceID string) error
+	IncludeService(ctx context.Context, destinationID, serviceID string) error
+	SyncPlan(ctx context.Context) error
 }
 
 // Ce que le serveur attend du bus du direct : un abonnement par onglet.
@@ -627,6 +654,9 @@ func New(opts Options) (*Server, error) {
 	// octet-stream et certains refusent la police.
 	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
 		return nil, fmt.Errorf("register woff2 type: %w", err)
+	}
+	if opts.Directory != nil {
+		opts.Directory.SetInterfaceURL(opts.PublicURL)
 	}
 	server := &Server{
 		logger:        opts.Logger,

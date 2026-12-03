@@ -23,7 +23,7 @@ func TestApply_UIEditDuringApplyStopsInsteadOfOverwriting(t *testing.T) {
 	b, data := seeded(t)
 	ctx := context.Background()
 	data = replaceOnce(t, data, "    name: docs\n    title: Documentation\n", "    name: docs\n    title: Docs\n")
-	data = replaceOnce(t, data, "public_url: https://wiki.example.org\n", "public_url: https://wiki.example.net\n")
+	data = replaceOnce(t, data, "version: \"16.4\"\n", "version: \"16.5\"\n")
 	b.writes.hook = func(call int) {
 		if call != 1 {
 			return

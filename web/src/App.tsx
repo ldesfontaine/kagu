@@ -17,6 +17,7 @@ import { IncidentModal } from "./pages/availability/IncidentModal";
 import { PublicPage } from "./pages/availability/PublicPage";
 import { Backups } from "./pages/Backups";
 import { DestinationModal } from "./pages/backups/DestinationModal";
+import { ExternalDestinationModal } from "./pages/backups/ExternalDestinationModal";
 import { ExplorerModal } from "./pages/backups/Explorer";
 import { KeyringModal } from "./pages/backups/KeyringModal";
 import { PlanWizard } from "./pages/backups/PlanWizard";
@@ -127,8 +128,11 @@ export function App() {
         <Route path="services/annuaire/:id" element={<DeclaredServicePage />}>
           <Route path="modifier" element={<ServiceWizard />} />
           <Route path="liens/nouveau" element={<LinkModal />} />
-          {/* L'onglet Journaux : la fiche reste la même, l'onglet se lit dans l'adresse. */}
+          {/* Les onglets Versions et Journaux : la fiche reste la même, l'onglet se lit dans l'adresse. */}
+          <Route path="versions" element={null} />
           <Route path="journaux" element={null} />
+          {/* L'onglet Adresses, de même, dès que le service a une adresse. */}
+          <Route path="adresses" element={null} />
         </Route>
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />
@@ -164,6 +168,7 @@ export function App() {
           <Route path="parcourir/:machineId/:backupId" element={<ExplorerModal />} />
           <Route path="cle" element={<KeyringModal />} />
           <Route path="destinations/nouvelle" element={<DestinationModal />} />
+          <Route path="externes/nouvelle" element={<ExternalDestinationModal />} />
           <Route path="plans/nouveau" element={<PlanWizard />} />
           <Route path="plans/:subject/modifier" element={<PlanWizard />} />
         </Route>

@@ -68,7 +68,7 @@ test("page Sauvegardes : la dernière passe d'un plan refusée par une ancre dit
   findings.where = "/sauvegardes (plan compta)";
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.goto("/sauvegardes");
-  const card = page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: /^compta$/ }) });
+  const card = page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: /^compta$/ }) });
   await card.scrollIntoViewIfNeeded();
   await expect(card).toContainText(label("backup.status_protection_refused"));
   // La phrase ne dit pas que seul l'agent refuse : le serveur n'envoie pas l'ordre qu'il sait refusé.

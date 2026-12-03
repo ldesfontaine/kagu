@@ -66,6 +66,19 @@ var (
 	KindStoppedByError   = Define("stopped_by_error")
 )
 
+// address_bad : une adresse dont le verdict a une ligne rouge (objet : l'adresse).
+// address_unmigrated : un service dont la public_url n'a pas pris d'adresse
+// (objet : le service, qui reçoit une autre adresse ou en perd la public_url).
+// address_on_interface : une adresse de service sur l'hôte de l'interface
+// (objet : l'adresse), née avant que cet hôte soit réservé (R-ADR-8) ; elle
+// reste en base jusqu'au geste d'une personne.
+// Après les genres de service (fiche G1:133-135, R-G1-11).
+var (
+	KindAddressBad         = Define("address_bad")
+	KindAddressUnmigrated  = Define("address_unmigrated")
+	KindAddressOnInterface = Define("address_on_interface")
+)
+
 // Une ligne par sujet (QA-32) : alert_open laisse les alertes dont le sujet
 // a déjà sa ligne sous un autre genre. À compléter à chaque genre ajouté.
 var alertsWithTheirOwnLine = []alert.Kind{
@@ -81,6 +94,7 @@ var alertsWithTheirOwnLine = []alert.Kind{
 const (
 	ObjectVerbRequest = "verb_request"
 	ObjectMachine     = "machine"
+	ObjectAddress     = "address"
 	ObjectService     = "service"
 )
 
@@ -114,7 +128,11 @@ type Group struct {
 const (
 	requestsScreen = "/"
 	machineScreen  = "/machines/"
-	serviceScreen  = "/services/annuaire/"
+	// La fiche d'un service ; son onglet « Adresses » (…/adresses) n'existe que
+	// quand il a une adresse : une adresse en défaut y mène, un service dont la
+	// public_url n'a pas d'adresse reste sur la fiche.
+	serviceScreen        = "/services/annuaire/"
+	serviceAddressesPart = "/adresses"
 )
 
 // Ce que List lit, chacun chez son composant.
@@ -127,6 +145,11 @@ type (
 	}
 	Alerts interface {
 		List(ctx context.Context, status alert.Status) ([]alert.Alert, error)
+	}
+	Addresses interface {
+		ListAddressFaults(ctx context.Context) ([]directory.AddressFault, error)
+		ListUnmigratedAddresses(ctx context.Context) ([]directory.UnmigratedAddress, error)
+		ListAddressesOnHost(ctx context.Context, host string) ([]directory.AddressOnInterface, error)
 	}
 	Services interface {
 		ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
@@ -146,6 +169,11 @@ type Sources struct {
 	Services   Services
 	Containers Containers
 	Now        time.Time
+	// Addresses : le store, qui garde les relevés d'adresses ; nil, aucune.
+	Addresses Addresses
+	// InterfaceHost : l'hôte canonique de l'interface, que serve lit de
+	// public_url au démarrage ; vide, aucune adresse n'est sur lui.
+	InterfaceHost string
 }
 
 // List rend ce qui attend, un groupe par genre qui a des lignes, dans
@@ -170,6 +198,10 @@ func List(ctx context.Context, sources Sources) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
+	faults, unmigrated, onInterface, err := addressLines(ctx, sources)
+	if err != nil {
+		return nil, err
+	}
 	var groups []Group
 	for _, lines := range [][]Line{requests, machines, alerts} {
 		if len(lines) > 0 {
@@ -179,6 +211,11 @@ func List(ctx context.Context, sources Sources) ([]Group, error) {
 	for _, kind := range []Kind{KindDeployFailed, KindRolledBack, KindAwaitingDecision, KindStoppedByError} {
 		if lines := services[kind]; len(lines) > 0 {
 			groups = append(groups, Group{Kind: kind, Lines: lines})
+		}
+	}
+	for _, lines := range [][]Line{faults, unmigrated, onInterface} {
+		if len(lines) > 0 {
+			groups = append(groups, Group{Kind: lines[0].Kind, Lines: lines})
 		}
 	}
 	return groups, nil
@@ -308,4 +345,51 @@ func kindOf(service directory.Service, shown directory.Shown) (Kind, bool) {
 		return KindAwaitingDecision, true
 	}
 	return "", false
+}
+
+// addressLines : une ligne par adresse au verdict rouge, une par service dont la
+// public_url n'a pas d'adresse, une par adresse sur l'hôte de l'interface.
+// Sans source, aucune.
+func addressLines(ctx context.Context, sources Sources) (faults, unmigrated, onInterface []Line, err error) {
+	source := sources.Addresses
+	if source == nil {
+		return nil, nil, nil, nil
+	}
+	found, err := source.ListAddressFaults(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, fault := range found {
+		faults = append(faults, Line{
+			Kind:   KindAddressBad,
+			Object: Object{Type: ObjectAddress, ID: fault.AddressID, Name: fault.Host + fault.Path},
+			Since:  fault.CheckedAt,
+			Screen: serviceScreen + fault.ServiceID + serviceAddressesPart,
+		})
+	}
+	services, err := source.ListUnmigratedAddresses(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, service := range services {
+		unmigrated = append(unmigrated, Line{
+			Kind:   KindAddressUnmigrated,
+			Object: Object{Type: ObjectService, ID: service.ServiceID, Name: service.ServiceName},
+			Since:  service.Since,
+			Screen: serviceScreen + service.ServiceID,
+		})
+	}
+	reserved, err := source.ListAddressesOnHost(ctx, sources.InterfaceHost)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, address := range reserved {
+		onInterface = append(onInterface, Line{
+			Kind:   KindAddressOnInterface,
+			Object: Object{Type: ObjectAddress, ID: address.AddressID, Name: address.Host + address.Path},
+			Since:  address.Since,
+			Screen: serviceScreen + address.ServiceID + serviceAddressesPart,
+		})
+	}
+	return faults, unmigrated, onInterface, nil
 }

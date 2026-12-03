@@ -10,10 +10,15 @@ export const declareService = "service.declare";
 // plan du retrait.
 export const deleteProject = "project.delete";
 
+// Le verbe qui ajoute une adresse à un service : la demande dit l'hôte et le
+// chemin, la confirmation est simple.
+export const addServiceAddress = "service.address.add";
+
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît
-// pas encore se montre par son identifiant : la demande reste lisible et
-// refusable.
+// pas encore se montre par son identifiant, suivi de chaque champ que le
+// jeton a envoyé avec son libellé (R-A4-7) : la personne lit ce qu'elle
+// confirme, la demande reste refusable.
 export function requestPhrase(t: Translate, request: VerbRequest): string {
   if (request.verb === "machine.delete") {
     return t(requestKeepsHistory(request) ? "verb_request.machine_archive" : "verb_request.machine_delete", request.object.name);
@@ -24,7 +29,17 @@ export function requestPhrase(t: Translate, request: VerbRequest): string {
   if (request.verb === declareService) {
     return t(request.object.id === "" ? "verb_request.service_create" : "verb_request.service_declare", request.object.name);
   }
-  return `${request.verb} : ${request.object.name}`;
+  if (request.verb === addServiceAddress) {
+    return t("verb_request.service_address_add", String(request.body["host"] ?? ""), String(request.body["path"] ?? "/"), request.object.name);
+  }
+  return `${request.verb} : ${request.object.name}${requestFieldsText(t, request)}`;
+}
+
+// Les champs du corps, chacun avec son libellé (« verb_field.<nom> ») et sa
+// valeur, qui vient du jeton : texte brut. Rien si le corps est vide.
+function requestFieldsText(t: Translate, request: VerbRequest): string {
+  const lines = Object.entries(request.body).map(([name, value]) => `${t(`verb_field.${name}`)} : ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  return lines.length === 0 ? "" : ` (${lines.join(", ")})`;
 }
 
 // Le jeton demande de garder l'historique : la machine serait archivée, non

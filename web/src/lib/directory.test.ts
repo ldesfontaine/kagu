@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { ApiError } from "../api/client";
 import type { DeclaredService, Project, ProposalResponse } from "../api/directory";
 import {
   acceptanceOf,
+  asksLocalRegistry,
   emptyServiceForm,
   emptyUnitForm,
   formatUnitPorts,
@@ -17,6 +19,7 @@ import {
   toggled,
   unitKeyOf,
   unitSummary,
+  withLocalRegistry,
 } from "./directory";
 
 function nextcloud(): DeclaredService {
@@ -36,8 +39,8 @@ function nextcloud(): DeclaredService {
     declared_by: "operator",
     provides: [],
     units: [
-      { id: "unit_1", name: "app", kind: "container", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_path: "/var/www/html", ports: ["8080:80", "443/tcp"], update_policy: "hold", observed: null },
-      { id: "unit_2", name: "db", kind: "container", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [], update_policy: "watch", observed: null },
+      { id: "unit_1", name: "app", kind: "container", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [{ name: "data", path: "/var/www/html", dir: "app" }], ports: ["8080:80", "443/tcp"], update_policy: "hold", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null, observed: null },
+      { id: "unit_2", name: "db", kind: "container", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null, observed: null },
     ],
     environment_id: "env_1",
     project_id: "prj_1",
@@ -94,11 +97,11 @@ describe("serviceRequestOf", () => {
       category: "",
       origin: "compose",
       compose_project: "nextcloud",
-      public_url: "https://cloud.exemple.fr",
+      public_url: "",
       provides: [],
       units: [
-        { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_path: "/var/www/html", ports: ["8080:80", "443/tcp"], update_policy: "hold" },
-        { id: "unit_2", name: "db", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [], update_policy: "watch" },
+        { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [{ name: "data", path: "/var/www/html" }], ports: ["8080:80", "443/tcp"], update_policy: "hold", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null },
+        { id: "unit_2", name: "db", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null },
       ],
       environment_id: "env_1",
     });
@@ -110,7 +113,7 @@ describe("serviceRequestOf", () => {
     form.provides = ["proxy"];
 
     const compose = serviceRequestOf(form);
-    expect(compose.units[0]).toMatchObject({ container_name: "", systemd_unit: "", image: "nextcloud", data_path: "/var/www/html" });
+    expect(compose.units[0]).toMatchObject({ container_name: "", systemd_unit: "", image: "nextcloud", data_mounts: [{ name: "data", path: "/var/www/html" }] });
     // Une application ne fournit rien, même si la case était cochée avant.
     expect(compose.provides).toEqual([]);
 
@@ -119,8 +122,28 @@ describe("serviceRequestOf", () => {
     expect(container.units[0]).toMatchObject({ container_name: "nextcloud-app", systemd_unit: "", image: "nextcloud", digest: `sha256:${"a".repeat(64)}` });
 
     const binary = serviceRequestOf({ ...form, origin: "binary", nature: "infra" });
-    expect(binary.units[0]).toMatchObject({ container_name: "", systemd_unit: "nextcloud.service", image: "", digest: "", data_path: "" });
+    expect(binary.units[0]).toMatchObject({ container_name: "", systemd_unit: "nextcloud.service", image: "", digest: "", data_mounts: [] });
     expect(binary.provides).toEqual(["proxy"]);
+  });
+
+  // R-D1-16 : sans l'accord de la personne, le corps ne dit rien du registre
+  // local ; avec, il le dit, et le reste du corps ne change pas.
+  it("ne porte local_registry qu'avec l'accord de la personne", () => {
+    const form = serviceFormOf(nextcloud());
+    const withoutConsent = serviceRequestOf(form);
+    expect("local_registry" in withoutConsent).toBe(false);
+
+    const withConsent = withLocalRegistry(withoutConsent);
+    expect(withConsent.local_registry).toBe(true);
+    expect({ ...withConsent, local_registry: undefined }).toEqual(withoutConsent);
+  });
+});
+
+describe("asksLocalRegistry", () => {
+  it("pose la question au seul refus du registre local", () => {
+    expect(asksLocalRegistry(new ApiError(422, "directory.registry_local"))).toBe(true);
+    expect(asksLocalRegistry(new ApiError(422, "directory.name_taken"))).toBe(false);
+    expect(asksLocalRegistry(null)).toBe(false);
   });
 });
 
@@ -163,9 +186,9 @@ describe("serviceFormOfDefinition", () => {
     public_url: "",
     provides: [],
     units: [
-      { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: ["8080:80"], update_policy: "hold" },
+      { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: ["8080:80"], update_policy: "hold" },
       // Une unité ajoutée par la proposition arrive sans identifiant.
-      { id: "", name: "redis", image: "redis", version: "", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [] },
+      { id: "", name: "redis", image: "redis", version: "", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [] },
     ],
     environment_id: "env_1",
   };
@@ -210,7 +233,7 @@ function proposal(): ProposalResponse {
       compose_project: "nextcloud",
       public_url: "",
       provides: [],
-      units: [{ id: "", name: "redis", image: "redis", version: "", digest: "", container_name: "", systemd_unit: "", data_path: "", ports: [] }],
+      units: [{ id: "", name: "redis", image: "redis", version: "", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [] }],
       environment_id: "",
     },
   };
@@ -272,7 +295,7 @@ describe("hasAdvancedUnitValues", () => {
 
   it("est vrai dès qu'un réglage technique est rempli", () => {
     expect(hasAdvancedUnitValues({ ...emptyUnitForm(), ports: "80" }, "compose")).toBe(true);
-    expect(hasAdvancedUnitValues({ ...emptyUnitForm(), dataPath: "/data" }, "container")).toBe(true);
+    expect(hasAdvancedUnitValues({ ...emptyUnitForm(), dataMounts: [{ name: "data", path: "/data" }] }, "container")).toBe(true);
     expect(hasAdvancedUnitValues({ ...emptyUnitForm(), updatePolicy: "hold" }, "container")).toBe(true);
   });
 

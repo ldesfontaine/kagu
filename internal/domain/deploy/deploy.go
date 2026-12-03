@@ -19,9 +19,13 @@ var (
 	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
 	ErrProjectShared   = refusal.Invalid("deploy.project_shared", "another declared service uses this compose project: its folder cannot be written for this service alone")
 	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
-	ErrComposeTooLarge = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
-	ErrEnvTooLarge     = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
-	ErrEnvInvalid      = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
+	// ${address} n'a pas de valeur tant que le service n'a pas d'adresse, et
+	// ${proxy_subnet} tant que son réseau avec le proxy n'existe pas (D5).
+	// Le fichier ne s'écrit pas avec un marqueur laissé ou effacé.
+	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} and the service has no address, or ${proxy_subnet} and it has no network with the proxy yet")
+	ErrComposeTooLarge  = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
+	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
+	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
 	// L'agent n'annonce pas docker.deploy@2 et docker.update@2 (QA-33,
 	// ARB-40, R-D1-5) : il écrirait le dossier à l'ancienne place. Rien n'est
@@ -51,6 +55,9 @@ var (
 type Plan struct {
 	Service     directory.Service
 	MachineName string
+	// L'hôte de la première adresse du service, la valeur de ${address} ;
+	// vide s'il n'a pas d'adresse.
+	Address string
 	// La racine que l'agent a dite, le dossier du service relatif à elle
 	// (directory.Service.PlannedFolder) et son chemin ; ces deux-là sont vides
 	// pour un service non rangé : sans projet, pas de dossier.

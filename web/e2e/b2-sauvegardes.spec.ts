@@ -17,13 +17,13 @@ function filled(key: string, ...args: (string | number)[]): string {
 }
 
 function card(page: Page, name: string): Locator {
-  return page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: new RegExp(`^${name}$`) }) });
+  return page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: new RegExp(`^${name}$`) }) });
 }
 
 async function openBackups(page: Page): Promise<void> {
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.goto("/sauvegardes");
-  await expect(page.locator(".backup-verdict")).toBeVisible();
+  await expect(page.locator(".verdict")).toBeVisible();
 }
 
 test.describe.configure({ mode: "serial" });

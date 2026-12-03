@@ -15,13 +15,13 @@ function filled(key: string, ...args: (string | number)[]): string {
 }
 
 function card(page: Page, name: string): Locator {
-  return page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: new RegExp(`^${name}$`) }) });
+  return page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: new RegExp(`^${name}$`) }) });
 }
 
 async function openBackups(page: Page): Promise<void> {
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.goto("/sauvegardes");
-  await expect(page.locator(".backup-verdict")).toBeVisible();
+  await expect(page.locator(".verdict")).toBeVisible();
 }
 
 async function openMatrix(page: Page): Promise<void> {
@@ -51,7 +51,7 @@ test("la matrice : une ligne par source, une colonne par endroit, la lÃ©gende, Â
   }
   // Les cartes reviennent, avec leur filtre.
   await page.getByRole("radiogroup", { name: label("backup.view_label") }).getByRole("radio", { name: label("backup.view_cards") }).check();
-  await expect(page.locator(".backup-grid")).toBeVisible();
+  await expect(page.locator("[aria-labelledby=backup-sources-title] .tile-grid")).toBeVisible();
   await expect(page.locator(".matrix")).toHaveCount(0);
   expect(findings.unknown()).toEqual([]);
 });

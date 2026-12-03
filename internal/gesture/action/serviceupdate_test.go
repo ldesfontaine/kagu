@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -237,5 +238,53 @@ func TestRecord_ALateReportOfAnotherKindOrReasonOpensNothing(t *testing.T) {
 	}
 	if len(updates.late) != 0 || len(alerts.serviceRolledBack) != 0 {
 		t.Fatalf("late %v, alerts %+v", updates.late, alerts.serviceRolledBack)
+	}
+}
+
+type fakeDeployed struct{ services []string }
+
+func (f *fakeDeployed) ServiceDeployed(serviceID string) {
+	f.services = append(f.services, serviceID)
+}
+
+// Un déploiement ou une montée réussis disent leur service à celui qui relit ses
+// adresses (D5 §5) ; un échec, et un rapport rejoué, non.
+func TestRecord_ASucceededServiceOrderTellsTheServiceWasDeployed(t *testing.T) {
+	b := newUpdateBench(t, updateOptions{rights: "observe,docker.deploy", agentVersion: "v0.5.0", arch: "amd64"})
+	deployed := &fakeDeployed{}
+	b.service.SetDeployed(deployed)
+	declared := directory.Service{
+		ID: "svc_1", MachineID: machineID, Name: "nextcloud", Nature: directory.NatureApplication,
+		Origin: directory.OriginContainer, DeclaredBy: directory.ByOperator, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(1, 0),
+	}
+	if err := b.db.InsertDeclaredService(context.Background(), declared); err != nil {
+		t.Fatal(err)
+	}
+	params, _ := json.Marshal(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Compose: "x"})
+	send := func() action.Run {
+		run, err := b.service.SendForService(operator(), action.ServiceOrder{MachineID: machineID, ServiceID: "svc_1", Kind: agentwire.KindDockerDeploy, Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	record := func(run action.Run, state agentwire.ActionState, reason string) {
+		t.Helper()
+		agentCtx := audit.WithActor(context.Background(), audit.Agent(machineID))
+		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: state, Reason: reason}}}
+		if err := b.service.Record(agentCtx, machineID, report); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	record(send(), agentwire.ActionFailed, "boom")
+	if len(deployed.services) != 0 {
+		t.Fatalf("un échec relance le verdict : %v", deployed.services)
+	}
+	succeeded := send()
+	record(succeeded, agentwire.ActionSucceeded, "")
+	record(succeeded, agentwire.ActionSucceeded, "")
+	if len(deployed.services) != 1 || deployed.services[0] != "svc_1" {
+		t.Fatalf("services déployés %v, svc_1 une fois attendu", deployed.services)
 	}
 }

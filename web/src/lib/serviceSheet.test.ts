@@ -1,20 +1,44 @@
 import { describe, expect, it } from "vitest";
 
 import type { BackupSource } from "../api/backups";
-import { addressHost, backupSourceOf, backupWord, distinctVersions, memoryOf, serviceTabsOf } from "./serviceSheet";
+import { addressFactOf, addressHost, backupSourceOf, backupWord, distinctVersions, memoryOf, serviceTabsOf } from "./serviceSheet";
 
 const t = (key: string) => key;
 
 describe("serviceTabsOf", () => {
   it("TestR_G_19_AnEmptyTabIsNotShown : sans conteneur, Vue seule", () => {
-    expect(serviceTabsOf("svc_1", 0).map((tab) => tab.key)).toEqual(["directory.tab_view"]);
+    expect(serviceTabsOf("svc_1", 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view"]);
   });
 
   it("TestR_G_19_LogsAppearWithTheFirstContainer : Journaux dès qu'un conteneur existe", () => {
-    expect(serviceTabsOf("svc_1", 1)).toEqual([
+    expect(serviceTabsOf("svc_1", 1, 0, 0)).toEqual([
       { to: "/services/annuaire/svc_1", key: "directory.tab_view" },
       { to: "/services/annuaire/svc_1/journaux", key: "tab.logs" },
     ]);
+  });
+});
+
+describe("serviceTabsOf : Adresses", () => {
+  it("TestR_G_19_AddressesAppearWithTheFirstAddress : pas d'onglet sans adresse, l'onglet après Journaux avec une", () => {
+    expect(serviceTabsOf("svc_1", 1, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "tab.logs"]);
+    expect(serviceTabsOf("svc_1", 1, 0, 1)).toEqual([
+      { to: "/services/annuaire/svc_1", key: "directory.tab_view" },
+      { to: "/services/annuaire/svc_1/journaux", key: "tab.logs" },
+      { to: "/services/annuaire/svc_1/adresses", key: "address.tab" },
+    ]);
+    expect(serviceTabsOf("svc_1", 0, 0, 2).map((tab) => tab.key)).toEqual(["directory.tab_view", "address.tab"]);
+  });
+});
+
+describe("addressFactOf", () => {
+  const address = (host: string, path: string) => ({ id: "adr_1", host, path, kind: "checked" as const, tone: "ok" as const, verdict: null });
+  it("lit la première Adresse, le chemin seulement s'il n'est pas « / »", () => {
+    expect(addressFactOf({ addresses: [address("wiki.example.org", "/")], public_url: "" })).toEqual({ value: "wiki.example.org", footKey: "address.object" });
+    expect(addressFactOf({ addresses: [address("wiki.example.org", "/blog")], public_url: "https://old.example.org" }).value).toBe("wiki.example.org/blog");
+  });
+  it("sans Adresse, la public_url d'un service pas migré ; sans rien, « – »", () => {
+    expect(addressFactOf({ addresses: [], public_url: "https://old.example.org/x" })).toEqual({ value: "old.example.org", footKey: "directory.field_public_url" });
+    expect(addressFactOf({ addresses: [], public_url: "" })).toEqual({ value: "–", footKey: "directory.fact_address_none" });
   });
 });
 

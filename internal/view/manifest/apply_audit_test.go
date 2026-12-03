@@ -31,7 +31,6 @@ func (b *bench) withJournal() {
 func TestR_A4_21_AConfirmedApplyWritesOneManifestApplyLine(t *testing.T) {
 	b, exported := seeded(t)
 	b.withJournal()
-	b.manifest.SetInterfaceURL(interfaceURL)
 	text := withSignals(t, exported)
 	b.plan(t, text, false)
 	if events := b.manifestApplyEvents(t); len(events) != 0 {
@@ -49,7 +48,7 @@ func TestR_A4_21_AConfirmedApplyWritesOneManifestApplyLine(t *testing.T) {
 	}
 	want := audit.Details{
 		"file_hash": plan.FileHash, "plan_hash": plan.Hash, "prune": "false",
-		"created": "4", "updated": "0", "deleted": "0", "warnings": "4",
+		"created": "4", "updated": "0", "deleted": "0", "warnings": "3",
 	}
 	if !reflect.DeepEqual(event.Details, want) {
 		t.Fatalf("details %v, want %v", event.Details, want)

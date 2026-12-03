@@ -19,7 +19,7 @@ var errBrowsePath = errors.New("restic browse: path invalid")
 
 // AllSnapshots : tous les instantanés du dépôt, en JSON.
 func AllSnapshots(binary, repositoryDir, passwordFile string) (Command, error) {
-	return verifyCommand(binary, repositoryDir, passwordFile, "snapshots", "--json")
+	return verifyCommand(binary, LocalPlace(repositoryDir), passwordFile, "snapshots", "--json")
 }
 
 // ListDirectory : les nœuds d'un dossier d'un instantané, en lignes JSON. Selon
@@ -32,7 +32,7 @@ func ListDirectory(binary, repositoryDir, passwordFile, snapshotID, directory st
 	if !agentwire.IsBrowsePath(directory) {
 		return Command{}, errBrowsePath
 	}
-	return verifyCommand(binary, repositoryDir, passwordFile, "ls", "--json", "--", snapshotID, directory)
+	return verifyCommand(binary, LocalPlace(repositoryDir), passwordFile, "ls", "--json", "--", snapshotID, directory)
 }
 
 // ParseBrowseSnapshots lit la sortie d'AllSnapshots : les plus récents d'abord,

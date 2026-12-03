@@ -23,9 +23,38 @@ type DeclaredBy = "operator";
 // registre (ignore).
 export type UpdatePolicy = "watch" | "hold" | "ignore";
 
+// Un contrôle de santé de forme CMD : le test est la liste des arguments, les
+// durées sont en secondes.
+interface UnitHealth {
+  test: string[];
+  interval: number;
+  timeout: number;
+  retries: number;
+  start_period: number;
+}
+
+// Un dossier de données : le chemin dans le conteneur, monté depuis data/<dir>.
+export interface DataMount {
+  name: string;
+  path: string;
+}
+
+// Le vocabulaire Compose d'une unité gérée : le serveur le juge et le rend, le
+// formulaire ne l'édite pas encore et le renvoie tel quel.
+export interface UnitComposeFields {
+  command: string[];
+  entrypoint: string[];
+  // 0 : aucune limite.
+  memory_limit_mb: number;
+  env: Record<string, string>;
+  expose: string[];
+  depends_on: string[];
+  health: UnitHealth | null;
+}
+
 // Une pièce d'un service déclaré. Pour un service Compose, son nom est celui
 // du service dans le projet.
-export interface ServiceUnit {
+export interface ServiceUnit extends UnitComposeFields {
   id: string;
   name: string;
   kind: "container" | "binary";
@@ -35,8 +64,9 @@ export interface ServiceUnit {
   container_name: string;
   systemd_unit: string;
   ports: string[];
-  // Le dossier du conteneur monté depuis data/<unité> au déploiement ; vide : aucun.
-  data_path: string;
+  // Les dossiers du conteneur montés depuis data/ au déploiement ; le dir est
+  // celui que le serveur a figé, jamais renvoyé par le formulaire.
+  data_mounts: (DataMount & { dir: string })[];
   // « watch » pour un binaire : la politique ne vaut que pour un conteneur.
   update_policy: UpdatePolicy;
   // Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour un conteneur.
@@ -133,9 +163,51 @@ export interface Project {
   updated_at: string;
 }
 
-// La fiche d'un service déclaré dit en plus ce qui le lie.
+// Ce qu'il reste à faire pour une ligne du verdict : la clé du catalogue et
+// ses arguments, que le serveur rend ; l'écran écrit la phrase.
+export interface AddressTodo {
+  key: string;
+  args: Record<string, string>;
+}
+
+// Une ligne du verdict d'une adresse : un ton (idle : pas essayée), une raison
+// d'une liste fermée, et la phrase quand la ligne n'est pas bonne.
+export interface AddressLine {
+  tone: "ok" | "warn" | "danger" | "idle";
+  reason: string;
+  todo: AddressTodo | null;
+}
+
+// Le dernier relevé d'une adresse, en trois lignes : le nom, le certificat, la
+// réponse. received : ce que le service a présenté, un texte de tiers.
+export interface AddressVerdict {
+  checked_at: string;
+  name: AddressLine;
+  certificate: AddressLine & { not_after: string | null };
+  answer: AddressLine & { code: number | null; received: string };
+}
+
+// Une adresse d'un service ; verdict nul : pas encore vérifiée. routed : Kagu
+// écrit la route ; checked : il la vérifie seulement.
+export interface Address {
+  id: string;
+  host: string;
+  path: string;
+  kind: "routed" | "checked";
+  // L'état de l'adresse, rendu par le serveur : celui de sa pire ligne ; idle
+  // tant qu'elle n'a pas été vérifiée.
+  tone: AddressLine["tone"];
+  verdict: AddressVerdict | null;
+}
+
+export interface AddressesResponse {
+  addresses: Address[];
+}
+
+// La fiche d'un service déclaré dit en plus ce qui le lie et ses adresses.
 export interface DeclaredServiceDetail extends DeclaredService {
   links: ServiceBindings;
+  addresses: Address[];
 }
 
 export interface DeclaredServicesResponse {
@@ -267,7 +339,7 @@ export interface ContainerDirectory {
 // Le corps de la création comme de l'édition d'un service ; lib/directory
 // le construit depuis le formulaire. Une unité y est celle que le serveur
 // rend, sans son genre, que le corps ne porte pas.
-type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed">;
+type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed" | "data_mounts"> & { data_mounts: DataMount[] };
 
 export interface ServiceRequest {
   machine_id: string;
@@ -277,20 +349,24 @@ export interface ServiceRequest {
   category: Category | "";
   origin: Origin;
   compose_project: string;
+  // Ignoré à l'écriture : l'adresse d'un service est une Adresse (service_addresses).
   public_url: string;
   provides: Capability[];
   units: ServiceUnitRequest[];
   // Vide : rangé nulle part.
   environment_id: string;
+  // Présent seulement quand la personne a confirmé que l'image vient d'un
+  // registre sur sa machine ou son réseau (directory.registry_local).
+  local_registry?: true;
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
-type ProposedUnit = Omit<ServiceUnitRequest, "update_policy"> & { update_policy?: UpdatePolicy };
+type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitComposeFields> & { update_policy?: UpdatePolicy } & Partial<UnitComposeFields>;
 
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
-// le corps de la création, à ses unités près.
+// le corps de la création, à ses unités et à l'accord du registre local près.
 export interface ProposalResponse {
-  definition: Omit<ServiceRequest, "units"> & { units: ProposedUnit[] };
+  definition: Omit<ServiceRequest, "units" | "local_registry"> & { units: ProposedUnit[] };
 }
 
 // publication nul : le projet n'est pas publié. environment : le nom du
@@ -471,6 +547,33 @@ export async function moveService(id: string, to: MoveDestination): Promise<Decl
   return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/move", { id }), to);
 }
 
+// « Vérifier » : le serveur refait le verdict de chaque adresse du service et le
+// rend. Une lecture : rien n'est écrit sur une machine.
+export async function checkAddresses(id: string): Promise<AddressesResponse> {
+  return api.send<AddressesResponse>(route("POST /api/directory/services/{id}/addresses/actions/check", { id }));
+}
+
+// Ce que l'opérateur donne pour une adresse : un nom et, s'il le faut, un
+// chemin ; le serveur juge l'un et l'autre (address.host_reserved,
+// address.host_taken).
+export interface AddressRequest {
+  host: string;
+  path: string;
+}
+
+// L'identifiant de l'adresse écrite : celui que son retrait vise.
+export interface AddressCreated {
+  id: string;
+}
+
+export async function addAddress(serviceID: string, body: AddressRequest): Promise<AddressCreated> {
+  return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
+}
+
+export async function removeAddress(serviceID: string, addressID: string): Promise<void> {
+  return api.send(route("DELETE /api/directory/services/{id}/addresses/{address}", { id: serviceID, address: addressID }));
+}
+
 // Un projet où ranger un service qui en avait plusieurs, et son principal ;
 // environment_id vide : le projet n'existe pas, le choisir le crée.
 export interface PlacementOption {
@@ -524,6 +627,9 @@ export interface DeployPlan {
   // geste tient son verrou (le serveur refuserait un second) ; vide quand
   // rien ne dit l'état.
   state: DeclaredServiceState;
+  // Un geste tient le verrou du service, même quand sa machine ne signale plus
+  // et que state se tait : « Redéployer » et « Passer à » grisent d'après lui.
+  service_busy: boolean;
   // Le dernier ordre du service : déployer, redéployer ou un geste ; une
   // purge en échec y dit sa raison.
   last_run: ActionRun | null;
@@ -548,6 +654,39 @@ export interface ServiceUpdate {
   state: ServiceUpdateState;
   requested_at: string;
   settled_at: string | null;
+}
+
+// Les états d'une version (R-D2-9) : la liste de deploy.ReleaseStates.
+export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awaiting_decision" | "refused";
+
+// Une version : une tentative de déploiement envoyée (D2). number est le rang,
+// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12).
+export interface ServiceRelease {
+  number: number;
+  state: ReleaseState;
+  judged_by: string;
+  reason: string;
+  // null une fois le run purgé.
+  run_id: string | null;
+  actor_kind: string;
+  actor_name: string;
+  compose_sha256: string;
+  // La déclaration figée à l'envoi, sous la forme du corps de l'API.
+  snapshot: Record<string, unknown>;
+  requested_at: string;
+  settled_at: string | null;
+}
+
+// Les versions, la plus récente d'abord, et les champs de la déclaration qui
+// attendent le prochain déploiement : le serveur compare, l'écran compte.
+export interface ServiceReleasesResponse {
+  releases: ServiceRelease[];
+  pending_changes: string[];
+}
+
+// id nul : rien à lire.
+export function useServiceReleases(id: string | null): Resource<ServiceReleasesResponse> {
+  return useResource<ServiceReleasesResponse>(id === null ? null : () => `${servicePath(id)}/releases`);
 }
 
 // id nul : rien à lire. Le plan suit l'annuaire, les ordres et les machines

@@ -4,9 +4,13 @@
 // catalogue.
 import { useState } from "react";
 
+import type { Address } from "../api/directory";
+
 import { ActionButton } from "../components/ActionButton";
+import { AddressVerdict } from "../components/AddressVerdict";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
+import { CheckResult } from "../components/CertificateCheck";
 import { Card, CardBody, CardHeader, Empty, EmptyLine, KeyValue, Meter, Stat } from "../components/Card";
 import { ConfirmInline } from "../components/ConfirmInline";
 import { ConfirmGesture } from "../components/ConfirmGesture";
@@ -19,6 +23,7 @@ import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
+import { ReleaseTimeline } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
@@ -40,7 +45,7 @@ import { Wizard, type WizardStep } from "../components/Wizard";
 import { useForm } from "../hooks/useForm";
 import { useViewMode } from "../hooks/useViewMode";
 import { useI18n, usePendingLine, type Translate } from "../i18n/context";
-import type { DeclaredService, Project } from "../api/directory";
+import type { DeclaredService, Project, ServiceRelease } from "../api/directory";
 import type { FirstStepLine } from "../api/firstSteps";
 import { searchGroups, type SearchSources } from "../lib/search";
 import type { Step } from "../lib/steps";
@@ -82,6 +87,36 @@ const demoMachines = [
   "vps-gravelines-1",
   "backup-froid",
   "lab-test",
+];
+
+// Les trois états d'un verdict d'adresse : bon, à faire (nom ailleurs, avec sa
+// phrase), mauvais (nom qui ne résout pas, le reste pas essayé).
+const checkedAt = "2026-11-30T12:00:00Z";
+const okLine = { tone: "ok", reason: "", todo: null } as const;
+const idleLine = { tone: "idle", reason: "", todo: null } as const;
+const addressSamples: Address[] = [
+  {
+    id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", tone: "ok",
+    verdict: { checked_at: checkedAt, name: okLine, certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" }, answer: { ...okLine, code: 200, received: "" } },
+  },
+  {
+    id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", tone: "warn",
+    verdict: {
+      checked_at: checkedAt,
+      name: { tone: "warn", reason: "elsewhere", todo: { key: "address.todo_elsewhere", args: { host: "blog.example.org", ip: "198.51.100.4" } } },
+      certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" },
+      answer: { ...okLine, code: 200, received: "" },
+    },
+  },
+  {
+    id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", tone: "danger",
+    verdict: {
+      checked_at: checkedAt,
+      name: { tone: "danger", reason: "unresolved", todo: { key: "address.todo_a_record", args: { host: "app.example.org", ip: "203.0.113.7" } } },
+      certificate: { ...idleLine, not_after: null },
+      answer: { ...idleLine, code: null, received: "" },
+    },
+  },
 ];
 
 const sampleFilters = ["all", "active", "stopped"] as const;
@@ -418,6 +453,22 @@ export function VisualSystem() {
           </section>
 
           <section>
+            <h2 className="side-label section-label">{t("visual.address.title")}</h2>
+            <Card>
+              <CardBody gap={16}>
+                <p className="secondary">{t("visual.address.text")}</p>
+                {addressSamples.map((address) => (
+                  <AddressVerdict key={address.id} address={address} />
+                ))}
+                <CheckResult tone="ok">Bon</CheckResult>
+                <CheckResult tone="warn">À faire</CheckResult>
+                <CheckResult tone="danger">Mauvais</CheckResult>
+                <CheckResult tone="idle">Pas essayé</CheckResult>
+              </CardBody>
+            </Card>
+          </section>
+
+          <section>
             <h2 className="side-label section-label">{t("visual.modal.title")}</h2>
             <ModalSample />
           </section>
@@ -555,6 +606,11 @@ export function VisualSystem() {
           </section>
 
           <section>
+            <h2 className="side-label section-label">{t("directory.tab_versions")}</h2>
+            <ReleasesSample />
+          </section>
+
+          <section>
             <h2 className="side-label section-label">{t("visual.empty.title")}</h2>
             <Card>
               <Empty icon="archive" title={t("visual.empty.heading")} text={t("visual.empty.text")} />
@@ -609,6 +665,32 @@ const sampleFailure: Step[] = [
 // demande avant d'abandonner, un clic sur le voile ne ferme rien), la
 // confirmation d'un geste qui ne se défait pas, la redemande d'un geste de
 // niveau 4 (ConfirmGesture), et le bouton d'action avec ou sans la puce « MCP ».
+// Les versions d'un service : une montée revenue en échec, l'active, deux
+// anciennes ; la plus récente d'abord, comme l'API les rend.
+function ReleasesSample() {
+  const { t } = useI18n();
+  const now = Date.now();
+  const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
+    const at = new Date(now - hoursAgo * 3600_000).toISOString();
+    return {
+      number, state, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
+    };
+  };
+  const releases = [
+    release(4, "failed", 2, "compose_failed"),
+    release(3, "active", 26),
+    release(2, "superseded", 24 * 8),
+    release(1, "superseded", 24 * 30),
+  ];
+  return (
+    <Card>
+      <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
+      <ReleaseTimeline releases={releases} now={now} />
+    </Card>
+  );
+}
+
 // L'onglet Droits d'une machine en « Gérer » qui a aussi un terminal sur la
 // machine pour deux heures ; la ligne est celle que la session tient du
 // serveur.

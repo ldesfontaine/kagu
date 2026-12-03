@@ -291,14 +291,20 @@ func TestDefault_ParamsMatchTheRoutePath(t *testing.T) {
 
 // Le cadrage #366 : un jeton lance, vérifie, parcourt et restaure à côté ;
 // il ne crée, ne modifie ni ne supprime une cible, une sauvegarde ou une
-// rétention. La liste est exacte : un verbe restic de plus fait échouer ce
-// test, et c'est à Lucas de le décider.
+// rétention. La liste des verbes restic ouverts à un jeton est exacte : un
+// verbe restic de plus fait échouer ce test, et c'est à Lucas de le décider.
+// Un verbe restic qui crée, modifie ou supprime (une destination externe, son
+// plan) est de niveau 3 et fermé aux jetons : il n'est pas dans la liste, et le
+// test le vérifie.
 func TestDefault_ResticVerbsAreTheFourOfTheTicketAndNoWrite(t *testing.T) {
 	want := []string{"restic.backup.run", "restic.backup.verify", "restic.backup.restore", "restic.backup.browse"}
 	var got []string
 	for _, offered := range Default.All() {
-		if strings.HasPrefix(offered.ID, "restic.") {
+		if strings.HasPrefix(offered.ID, "restic.") && offered.Token {
 			got = append(got, offered.ID)
+		}
+		if strings.HasPrefix(offered.ID, "restic.") && !offered.Token && offered.Level < 3 {
+			t.Errorf("%s : un verbe restic fermé aux jetons est de niveau 3 ou 4", offered.ID)
 		}
 		route := strings.ToLower(offered.Route)
 		for _, forbidden := range []string{"retain", "forget", "prune", "restic-target", "retention"} {
@@ -306,10 +312,10 @@ func TestDefault_ResticVerbsAreTheFourOfTheTicketAndNoWrite(t *testing.T) {
 				t.Errorf("%s : la route %s ouvre %s à un jeton", offered.ID, offered.Route, forbidden)
 			}
 		}
-		if strings.HasPrefix(offered.ID, "restic.") && strings.HasPrefix(offered.Route, "PUT ") {
+		if strings.HasPrefix(offered.ID, "restic.") && offered.Token && strings.HasPrefix(offered.Route, "PUT ") {
 			t.Errorf("%s : un verbe restic ne modifie rien", offered.ID)
 		}
-		if strings.HasPrefix(offered.ID, "restic.") && strings.HasPrefix(offered.Route, "DELETE ") {
+		if strings.HasPrefix(offered.ID, "restic.") && offered.Token && strings.HasPrefix(offered.Route, "DELETE ") {
 			t.Errorf("%s : un verbe restic ne supprime rien", offered.ID)
 		}
 	}

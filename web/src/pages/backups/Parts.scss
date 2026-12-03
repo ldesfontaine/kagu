@@ -1,0 +1,55 @@
+// Ce qu'une sauvegarde de service contient : dossier, volumes, bases.
+.backup-parts-list {
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.backup-part {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-sm);
+
+  > .icon {
+    flex: none;
+    color: var(--ink-2);
+  }
+}
+
+.backup-part-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+
+  > :first-child {
+    font-weight: 500;
+  }
+}
+
+.backup-part-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--muted);
+
+  .icon {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+.backup-part-ok {
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+
+.backup-part-failed {
+  background: var(--danger-wash);
+  color: var(--danger);
+}

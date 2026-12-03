@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path"
@@ -14,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -29,6 +31,11 @@ type Services interface {
 	ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
 	// GetUnit rend une unité, directory.ErrUnitNotFound si elle n'existe plus.
 	GetUnit(ctx context.Context, id string) (directory.Unit, error)
+	// ListAddresses : les adresses d'un service, la première par hôte et chemin.
+	ListAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
+	// LatestSample : le dernier relevé de la machine, dont sa mémoire ;
+	// resource.ErrNoSample si elle n'a encore rien relevé.
+	LatestSample(ctx context.Context, machineID string) (resource.Sample, error)
 }
 
 // Declarations est ce que le composant demande à l'annuaire, et qui passe par
@@ -72,13 +79,14 @@ type Service struct {
 	machines     Machines
 	runs         Runs
 	updates      UpdateStore
+	releases     Releases
 	sender       Sender
 	logger       *slog.Logger
 	now          func() time.Time
 }
 
-func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
 }
 
 // DeploymentKinds : les ordres qui écrivent le dossier d'un service.
@@ -108,8 +116,19 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if placed {
 		service.ComposeProject = agentwire.ComposeProjectOf(folder)
 	}
-	compose, dataDirs, err := Render(service)
+	addresses, err := s.services.ListAddresses(ctx, serviceID)
 	if err != nil {
+		return Plan{}, fmt.Errorf("list addresses: %w", err)
+	}
+	address := ""
+	if len(addresses) > 0 {
+		address = addresses[0].Host
+	}
+	compose, dataDirs, err := Render(service, address)
+	if err != nil {
+		return Plan{}, err
+	}
+	if err := s.checkMachineMemory(ctx, service); err != nil {
 		return Plan{}, err
 	}
 	sharedWith, err := s.servicesSharingProject(ctx, service)
@@ -139,7 +158,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	}
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
-		Service: service, MachineName: target.Name, RootDir: root, Folder: folder,
+		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
 		Gestures: gesturesFrom(service),
@@ -166,6 +185,27 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// checkMachineMemory juge la limite de mémoire de chaque unité contre la
+// mémoire de la machine, au dernier relevé (directory.CheckMemoryLimit). Une
+// machine qui n'a rien relevé ne garde que la borne d'1 Tio, que le rendu
+// et l'agent jugent.
+func (s *Service) checkMachineMemory(ctx context.Context, service directory.Service) error {
+	var machineBytes int64
+	sample, err := s.services.LatestSample(ctx, service.MachineID)
+	switch {
+	case err == nil:
+		machineBytes = sample.MemTotal
+	case !errors.Is(err, resource.ErrNoSample):
+		return fmt.Errorf("read machine memory: %w", err)
+	}
+	for _, unit := range service.Units {
+		if err := directory.CheckMemoryLimit(unit.MemoryLimitMB, machineBytes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // servicesSharingProject rend les noms des autres services déclarés de la
@@ -255,7 +295,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
 	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
 	// version : c'est ce rendu qui part.
-	compose, _, err := Render(withVersion(plan.Service, unitID, version))
+	compose, _, err := Render(withVersion(plan.Service, unitID, version), plan.Address)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -300,7 +340,8 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 
 // send juge, puis envoie. upgrade porte une montée de version (son compose,
 // son filet, sa version écrite sous le verrou) ; nil : un (re)déploiement
-// sans filet.
+// sans filet. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
+// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run.
 // Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
 // l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
 // qui n'a pas encore de dossier.
@@ -341,11 +382,16 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
-	compose := plan.Compose
+	compose, sent := plan.Compose, plan.Service
 	var safety *agentwire.ServiceRollback
 	if upgrade != nil {
 		net := agentwire.DefaultServiceRollback()
 		compose, safety = string(upgrade.compose), &net
+		sent = withVersion(plan.Service, upgrade.unitID, upgrade.version)
+	}
+	release, err := releaseDraft(sent, compose)
+	if err != nil {
+		return action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
@@ -355,7 +401,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
 	}
 	order := action.ServiceOrder{
-		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params,
+		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params, Release: release,
 	}
 	if redeploy {
 		order.Kind = agentwire.KindDockerUpdate

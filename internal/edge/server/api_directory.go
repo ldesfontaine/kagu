@@ -10,6 +10,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Un service déclaré tel que le front le lit : des faits, les listes
@@ -44,6 +45,12 @@ type declaredServiceJSON struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type dataMountJSON struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  string `json:"dir"`
+}
+
 type unitJSON struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
@@ -54,12 +61,20 @@ type unitJSON struct {
 	ContainerName string   `json:"container_name"`
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
-	// Le dossier du conteneur que le déploiement monte sur la machine ;
-	// vide : aucun.
-	DataPath string `json:"data_path"`
+	// Les dossiers de données ; le dir est celui que l'annuaire a figé.
+	DataMounts []dataMountJSON `json:"data_mounts"`
 	// Ce que l'opérateur veut des mises à jour de l'image : watch, hold,
 	// ignore.
 	UpdatePolicy string `json:"update_policy"`
+	// Le vocabulaire Compose d'une unité gérée ; health nul : aucun contrôle,
+	// memory_limit_mb 0 : aucune limite.
+	Command       []string                 `json:"command"`
+	Entrypoint    []string                 `json:"entrypoint"`
+	MemoryLimitMB int                      `json:"memory_limit_mb"`
+	Env           map[string]string        `json:"env"`
+	Expose        []string                 `json:"expose"`
+	DependsOn     []string                 `json:"depends_on"`
+	Health        *agentwire.ComposeHealth `json:"health"`
 	// Ce que le relevé des unités systemd dit d'une unité binaire ; nul pour
 	// une unité conteneur.
 	Observed *observedUnitJSON `json:"observed"`
@@ -67,9 +82,13 @@ type unitJSON struct {
 
 // La fiche d'un service déclaré dit en plus ce qui le lie : tant que des
 // sondes ou des composants de statut le visent, il ne se supprime pas.
+//
+// Les adresses et leur verdict sont ici et nulle part ailleurs : la liste,
+// ouverte aux jetons, ne les porte pas (ARB-28).
 type declaredServiceDetailJSON struct {
 	declaredServiceJSON
-	Links linksJSON `json:"links"`
+	Links     linksJSON     `json:"links"`
+	Addresses []addressJSON `json:"addresses"`
 }
 
 type linksJSON struct {
@@ -162,6 +181,9 @@ type declaredServiceRequest struct {
 	Units          []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
+	// LocalRegistry : la personne a confirmé une image d'un registre de sa
+	// machine ou de son réseau (R-D1-16). Hors du corps d'un jeton.
+	LocalRegistry bool `json:"local_registry,omitempty"`
 }
 
 type unitRequest struct {
@@ -174,9 +196,25 @@ type unitRequest struct {
 	SystemdUnit   string   `json:"systemd_unit"`
 	Ports         []string `json:"ports"`
 	// Vide : aucun dossier de données.
-	DataPath string `json:"data_path"`
+	DataMounts []dataMountRequest `json:"data_mounts"`
 	// Absente : watch.
 	UpdatePolicy string `json:"update_policy,omitempty"`
+	// Absents : rien (D1 §5).
+	Command       []string                 `json:"command,omitempty"`
+	Entrypoint    []string                 `json:"entrypoint,omitempty"`
+	MemoryLimitMB int                      `json:"memory_limit_mb,omitempty"`
+	Env           map[string]string        `json:"env,omitempty"`
+	Expose        []string                 `json:"expose,omitempty"`
+	DependsOn     []string                 `json:"depends_on,omitempty"`
+	Health        *agentwire.ComposeHealth `json:"health,omitempty"`
+}
+
+// dataMountRequest : le dir est reçu pour qu'un corps lu de la fiche se
+// renvoie tel quel, mais jamais pris : l'annuaire le fige (frozenDataMounts).
+type dataMountRequest struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  string `json:"dir,omitempty"`
 }
 
 type unitPolicyRequest struct {
@@ -232,7 +270,11 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 	if err != nil {
 		return nil, err
 	}
-	shown, err := s.shownStates(ctx, services)
+	busy, err := s.reader.ServicesWithOpenRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	shown, err := s.shownStates(ctx, services, busy)
 	if err != nil {
 		return nil, err
 	}
@@ -251,17 +293,13 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 }
 
 // shownStates lit l'état des services donnés : leurs conteneurs et leurs
-// machines, chacun chez son composant.
-func (s *Server) shownStates(ctx context.Context, services []directory.Service) (map[string]directory.Shown, error) {
+// machines, chacun chez son composant ; busy est le verrou, lu par l'appelant.
+func (s *Server) shownStates(ctx context.Context, services []directory.Service, busy map[string]bool) (map[string]directory.Shown, error) {
 	containers, err := s.containers.List(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	machines, err := s.machines.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	busy, err := s.reader.ServicesWithOpenRun(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -279,9 +317,32 @@ func unitToJSON(unit directory.Unit) unitJSON {
 		ContainerName: unit.ContainerName,
 		SystemdUnit:   unit.SystemdUnit,
 		Ports:         orEmpty(unit.Ports),
-		DataPath:      unit.DataPath,
+		DataMounts:    httpx.ConvertAll(unit.DataMounts, dataMountToJSON),
+		Command:       orEmpty(unit.Command),
+		Entrypoint:    orEmpty(unit.Entrypoint),
+		MemoryLimitMB: unit.MemoryLimitMB,
 		UpdatePolicy:  string(unit.UpdatePolicy),
+		Env:           orEmptyMap(unit.Env),
+		Expose:        orEmpty(unit.Expose),
+		DependsOn:     orEmpty(unit.DependsOn),
+		Health:        unit.Health.Clone(),
 	}
+}
+
+func dataMountToJSON(mount directory.DataMount) dataMountJSON {
+	return dataMountJSON{Name: mount.Name, Path: mount.Path, Dir: mount.Dir}
+}
+
+// dataMountsOf pose le nom du premier dossier quand l'écran n'en envoie pas :
+// il n'en choisit pas (directory.DataPathMount) ; le dir n'est jamais pris.
+func dataMountsOf(requests []dataMountRequest) []directory.DataMount {
+	mounts := httpx.ConvertAll(requests, func(request dataMountRequest) directory.DataMount {
+		return directory.DataMount{Name: request.Name, Path: request.Path}
+	})
+	if len(mounts) > 0 && mounts[0].Name == "" {
+		mounts[0].Name = directory.DataPathMount
+	}
+	return mounts
 }
 
 func linksToJSON(links directory.Links) linksJSON {
@@ -360,8 +421,15 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			ContainerName: unit.ContainerName,
 			SystemdUnit:   unit.SystemdUnit,
 			Ports:         unit.Ports,
-			DataPath:      unit.DataPath,
+			DataMounts:    dataMountsOf(unit.DataMounts),
+			Command:       unit.Command,
+			Entrypoint:    unit.Entrypoint,
+			MemoryLimitMB: unit.MemoryLimitMB,
 			UpdatePolicy:  container.UpdatePolicy(unit.UpdatePolicy),
+			Env:           unit.Env,
+			Expose:        unit.Expose,
+			DependsOn:     unit.DependsOn,
+			Health:        unit.Health,
 		})
 	}
 	return directory.ServiceDefinition{
@@ -372,7 +440,6 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 		Category:       directory.Category(request.Category),
 		Origin:         directory.Origin(request.Origin),
 		ComposeProject: request.ComposeProject,
-		PublicURL:      request.PublicURL,
 		Provides:       provides,
 		Units:          units,
 		EnvironmentID:  request.EnvironmentID,
@@ -405,11 +472,17 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	addresses, err := s.reader.ListAddresses(r.Context(), found.ID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	observed, err := s.observedServices(r.Context(), []directory.Service{found})
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{declaredServiceJSON: observed[0], Links: linksToJSON(links)})
+	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
+		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
+	})
 }
 
 // L'opérateur déclare le service, ses unités et ce qu'il fournit ; le
@@ -419,7 +492,11 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	created, err := s.directory.CreateService(r.Context(), declaredServiceDefinition(request))
+	definition := declaredServiceDefinition(request)
+	if s.failed(w, r, s.checkRegistries(r, nil, definition, request.LocalRegistry), nil) {
+		return
+	}
+	created, err := s.directory.CreateService(r.Context(), definition)
 	if s.failed(w, r, err, nil) {
 		return
 	}
@@ -437,7 +514,19 @@ func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	updated, err := s.directory.UpdateService(r.Context(), r.PathValue("id"), declaredServiceDefinition(request))
+	before, found, err := s.declaredBefore(r.Context(), r.PathValue("id"))
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	if !found {
+		s.apiNotFound(w)
+		return
+	}
+	definition := declaredServiceDefinition(request)
+	if s.failed(w, r, s.checkRegistries(r, before, definition, request.LocalRegistry), nil) {
+		return
+	}
+	updated, err := s.directory.UpdateService(r.Context(), r.PathValue("id"), definition)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

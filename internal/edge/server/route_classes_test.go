@@ -37,7 +37,11 @@ var notAGesture = routeClass{
 // exception. Le plafond est figé ; le ticket T11-01 les vide.
 const (
 	writesNotYetRegisteredCeiling = 69
-	readsClosedToTokensCeiling    = 46
+	// +1 : service.address.check, lecture par POST que le registre ne prend pas
+	// avant T11-01 (ARB-28).
+	// +1 : plan de suppression d'une destination externe, lecture de session comme
+	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
+	readsClosedToTokensCeiling = 48
 )
 
 var writesNotYetRegistered = routeClass{
@@ -139,6 +143,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/directory/services/{id}/delete-plan",
 		"GET /api/directory/services/{id}/links",
 		"GET /api/directory/services/{id}/deploy-plan",
+		"POST /api/directory/services/{id}/addresses/actions/check",
 		"GET /api/directory/projects/{id}/delete-plan",
 		"GET /api/directory/placement-choices",
 		"GET /api/directory/proposal",
@@ -166,6 +171,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/audit/forwarding",
 		"GET /api/agents/server-key",
 		"GET /api/backups",
+		"GET /api/backups/external-destinations/{id}/delete-plan",
 	},
 }
 
@@ -249,7 +255,7 @@ func TestR_A4_1_WaitingListsNeverGrow(t *testing.T) {
 		{readsClosedToTokens, readsClosedToTokensCeiling},
 	} {
 		if len(waiting.class.routes) != waiting.ceiling {
-			t.Errorf("%s : %d routes, plafond %d : une route nouvelle entre au registre (S-5) ; une route inscrite sort de la liste et abaisse le plafond",
+			t.Errorf("%s : %d routes, plafond %d : une route nouvelle d'écriture entre au registre (S-5) ; une lecture nouvelle entre ici par décision écrite ; une route inscrite sort de la liste et abaisse le plafond",
 				waiting.class.name, len(waiting.class.routes), waiting.ceiling)
 		}
 	}

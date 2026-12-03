@@ -1,8 +1,6 @@
 package directory
 
 import (
-	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +10,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 var containerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
@@ -25,7 +24,6 @@ func (d ServiceDefinition) Complete() ServiceDefinition {
 	d.Title = strings.TrimSpace(d.Title)
 	d.Category = Category(strings.TrimSpace(string(d.Category)))
 	d.ComposeProject = strings.TrimSpace(d.ComposeProject)
-	d.PublicURL = strings.TrimSpace(d.PublicURL)
 	d.Provides = withoutDuplicates(d.Provides)
 	d.EnvironmentID = strings.TrimSpace(d.EnvironmentID)
 	units := make([]UnitDefinition, 0, len(d.Units))
@@ -45,7 +43,11 @@ func (u UnitDefinition) complete(kind UnitKind) UnitDefinition {
 	u.Digest = strings.TrimSpace(u.Digest)
 	u.ContainerName = strings.TrimSpace(u.ContainerName)
 	u.SystemdUnit = strings.TrimSpace(u.SystemdUnit)
-	u.DataPath = strings.TrimSpace(u.DataPath)
+	mounts := make([]DataMount, 0, len(u.DataMounts))
+	for _, mount := range u.DataMounts {
+		mounts = append(mounts, DataMount{Name: strings.TrimSpace(mount.Name), Path: strings.TrimSpace(mount.Path), Dir: mount.Dir})
+	}
+	u.DataMounts = mounts
 	ports := make([]string, 0, len(u.Ports))
 	for _, port := range u.Ports {
 		ports = append(ports, strings.TrimSpace(port))
@@ -95,9 +97,6 @@ func (d ServiceDefinition) Validate() error {
 	if err := d.validateComposeProject(); err != nil {
 		return err
 	}
-	if err := validatePublicURL(d.PublicURL); err != nil {
-		return err
-	}
 	if err := d.validateProvides(); err != nil {
 		return err
 	}
@@ -119,20 +118,6 @@ func (d ServiceDefinition) validateComposeProject() error {
 	return nil
 }
 
-func validatePublicURL(address string) error {
-	if address == "" {
-		return nil
-	}
-	if len(address) > MaxPublicURLLength {
-		return ErrPublicURLInvalid
-	}
-	parsed, err := url.Parse(address)
-	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return ErrPublicURLInvalid
-	}
-	return nil
-}
-
 func (d ServiceDefinition) validateProvides() error {
 	for _, capability := range d.Provides {
 		if !slices.Contains(Capabilities(), capability) {
@@ -149,17 +134,27 @@ func (d ServiceDefinition) validateUnits() error {
 	if len(d.Units) < 1 || len(d.Units) > MaxUnits {
 		return ErrUnitsInvalid
 	}
+	names := make([]string, 0, len(d.Units))
+	for _, unit := range d.Units {
+		names = append(names, unit.Name)
+	}
 	seen := make(map[string]bool, len(d.Units))
 	keys := make(map[string]bool, len(d.Units))
 	for _, unit := range d.Units {
-		if !shape.UnitName(unit.Name) {
-			return ErrUnitNameInvalid
+		// L'identifiant seul ne dit pas le nom d'avant : une unité qui en
+		// porte un est jugée gardée, l'écriture rejuge (keptUnits).
+		before := ""
+		if unit.ID != "" {
+			before = unit.Name
+		}
+		if err := CheckUnitName(unit.Name, before); err != nil {
+			return err
 		}
 		if seen[unit.Name] {
 			return ErrUnitNameTaken
 		}
 		seen[unit.Name] = true
-		if err := unit.validate(d.Origin); err != nil {
+		if err := unit.validate(d.Origin, names); err != nil {
 			return err
 		}
 		for _, key := range []string{"container:" + unit.ContainerName, "systemd:" + unit.SystemdUnit} {
@@ -172,10 +167,19 @@ func (d ServiceDefinition) validateUnits() error {
 			keys[key] = true
 		}
 	}
+	dependencies := make(map[string][]string, len(d.Units))
+	for _, unit := range d.Units {
+		dependencies[unit.Name] = unit.DependsOn
+	}
+	if !agentwire.IsComposeDependsOnAcyclic(dependencies) {
+		return ErrDependsOnInvalid
+	}
 	return nil
 }
 
-func (u UnitDefinition) validate(origin Origin) error {
+// validate juge une unité ; units sont les noms des unités du service, que
+// depends_on peut viser.
+func (u UnitDefinition) validate(origin Origin, units []string) error {
 	if err := validateImage(u.Image, unitKindOf(origin)); err != nil {
 		return err
 	}
@@ -191,10 +195,69 @@ func (u UnitDefinition) validate(origin Origin) error {
 	if err := validatePorts(u.Ports); err != nil {
 		return err
 	}
-	if err := u.validateDataPath(origin); err != nil {
+	if err := u.validateDataMounts(origin); err != nil {
+		return err
+	}
+	if err := u.validateComposeFields(origin, units); err != nil {
+		return err
+	}
+	if err := u.validateCommandAndMemory(origin); err != nil {
 		return err
 	}
 	return u.validateUpdatePolicy(origin)
+}
+
+// Les deux marqueurs qu'une valeur d'env peut porter (D1 §5) : l'adresse du
+// service et la plage du réseau qu'il partage avec le proxy. Le rendu les
+// remplace ; tout autre « $ » est refusé, et le fichier n'en porte aucun.
+const (
+	MarkerAddress     = "${address}"
+	MarkerProxySubnet = "${proxy_subnet}"
+)
+
+var envMarkers = strings.NewReplacer(MarkerAddress, "", MarkerProxySubnet, "")
+
+// HasEnvMarker dit si une valeur d'env porte un marqueur à remplacer.
+func HasEnvMarker(value string) bool {
+	return envMarkers.Replace(value) != value
+}
+
+// Les quatre champs que le compose.yml rend se jugent par les bornes
+// d'agentwire, celles que le rendu et l'agent rejugent ; un binaire n'en
+// porte aucun.
+func (u UnitDefinition) validateComposeFields(origin Origin, units []string) error {
+	isBinary := unitKindOf(origin) == UnitBinary
+	if (isBinary && len(u.Env) > 0) || !validEnv(u.Env) {
+		return ErrEnvInvalid
+	}
+	if (isBinary && len(u.Expose) > 0) || len(u.Expose) > MaxPorts {
+		return ErrExposeInvalid
+	}
+	for _, port := range u.Expose {
+		if !agentwire.IsComposeExpose(port) {
+			return ErrExposeInvalid
+		}
+	}
+	if (isBinary && len(u.DependsOn) > 0) || !agentwire.IsComposeDependsOn(u.Name, u.DependsOn, units) {
+		return ErrDependsOnInvalid
+	}
+	if u.Health != nil && (isBinary || !u.Health.IsValid()) {
+		return ErrHealthInvalid
+	}
+	return nil
+}
+
+// validEnv : la déclaration est jugée comme le rendu la jugera, ses
+// marqueurs ôtés ; la valeur tapée tient aussi dans sa borne.
+func validEnv(env map[string]string) bool {
+	rendered := make(map[string]string, len(env))
+	for key, value := range env {
+		if len(value) > agentwire.MaxComposeText {
+			return false
+		}
+		rendered[key] = envMarkers.Replace(value)
+	}
+	return agentwire.IsComposeEnv(rendered)
 }
 
 // Un binaire n'a pas d'image à interroger : sa seule politique est celle par
@@ -279,16 +342,75 @@ func (u UnitDefinition) validateMatchKeys(origin Origin) error {
 	return nil
 }
 
-// Le dossier de données est celui du conteneur : un binaire n'en monte pas.
-// « . » et « .. » sont refusés par la propreté du chemin, « / » parce que
-// monter la racine du conteneur le rendrait inutilisable.
-func (u UnitDefinition) validateDataPath(origin Origin) error {
-	if u.DataPath == "" {
+// Les dossiers de données sont ceux du conteneur : un binaire n'en monte
+// pas. Huit au plus, chacun nommé une fois ; chaque chemin se juge comme le
+// rendu le juge (agentwire.IsComposeDataPath : « . », « .. » et « / »
+// refusés), une seule fois dans l'unité.
+func (u UnitDefinition) validateDataMounts(origin Origin) error {
+	if len(u.DataMounts) == 0 {
 		return nil
 	}
-	isClean := shape.DataPath(u.DataPath) && path.Clean(u.DataPath) == u.DataPath
-	if unitKindOf(origin) == UnitBinary || !isClean {
+	if unitKindOf(origin) == UnitBinary {
 		return ErrDataPathInvalid
+	}
+	if len(u.DataMounts) > agentwire.MaxDataMounts {
+		return ErrDataMountInvalid
+	}
+	names := make([]string, 0, len(u.DataMounts))
+	targets := make([]string, 0, len(u.DataMounts))
+	for _, mount := range u.DataMounts {
+		if !shape.FolderName(mount.Name) || slices.Contains(names, mount.Name) {
+			return ErrDataMountInvalid
+		}
+		if !agentwire.IsComposeDataPath(mount.Path) || slices.Contains(targets, mount.Path) {
+			return ErrDataPathInvalid
+		}
+		names = append(names, mount.Name)
+		targets = append(targets, mount.Path)
+	}
+	return nil
+}
+
+// command, entrypoint et la limite de mémoire se jugent par les bornes
+// d'agentwire ; la mémoire de la machine se juge au déploiement
+// (CheckMemoryLimit). Un binaire n'en porte aucun.
+func (u UnitDefinition) validateCommandAndMemory(origin Origin) error {
+	isBinary := unitKindOf(origin) == UnitBinary
+	if isBinary && (len(u.Command) > 0 || len(u.Entrypoint) > 0) {
+		return ErrCommandInvalid
+	}
+	if !agentwire.IsComposeArguments(u.Command) || !agentwire.IsComposeArguments(u.Entrypoint) {
+		return ErrCommandInvalid
+	}
+	if (isBinary && u.MemoryLimitMB != 0) || !agentwire.IsComposeMemoryLimit(u.MemoryLimitMB) {
+		return ErrMemoryLimitInvalid
+	}
+	return nil
+}
+
+// CheckMemoryLimit juge une limite de mémoire contre la machine qui la
+// porte : 16 Mio au moins, jamais plus que sa mémoire. machineBytes vaut 0
+// quand la machine n'a encore rien relevé : seule la borne d'1 Tio, que
+// l'agent rejuge, tient alors.
+func CheckMemoryLimit(megabytes int, machineBytes int64) error {
+	if !agentwire.IsComposeMemoryLimit(megabytes) {
+		return ErrMemoryLimitInvalid
+	}
+	if machineBytes > 0 && int64(megabytes)<<20 > machineBytes {
+		return ErrMemoryLimitInvalid
+	}
+	return nil
+}
+
+// CheckUnitName juge le nom d'une unité : une unité nouvelle a un nom de
+// dossier, sans point ni majuscule (D1 §5) ; une unité gardée garde le sien
+// (before), son ./data/<unité> ne bouge pas (R-VIE-7).
+func CheckUnitName(name, before string) error {
+	if name == before && shape.UnitName(name) {
+		return nil
+	}
+	if !shape.FolderName(name) {
+		return ErrUnitNameInvalid
 	}
 	return nil
 }

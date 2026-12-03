@@ -225,8 +225,12 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	resticBackups.SetNight(cfg.Night())
 	relay := restic.NewBroker(machines, db, nil, logger)
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
-	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
+	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
 	actions.SetServiceUpdates(deployer)
+	// Après un déploiement réussi, l'annuaire refait le verdict des adresses
+	// du service ; le moteur est celui de production (R-ADR-4).
+	declared.SetAddressJudge(directory.NewAddressChecker())
+	actions.SetDeployed(declared)
 	actions.SetServiceLives(deployer)
 	// La fin de support : activée tant que l'opérateur ne la coupe pas sous
 	// Paramètres. La machine Kagu lit endoflife.date une fois par jour,
@@ -239,7 +243,6 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	manifests := manifest.New(manifest.Dependencies{
 		Directory: declared, Probes: probes, Heartbeats: heartbeats, Reader: db, Journal: db,
 	}, logger)
-	manifests.SetInterfaceURL(cfg.PublicURL)
 	manifests.SetAuditor(journal)
 	return &components{
 		db: db, logger: logger, preferences: preferences,

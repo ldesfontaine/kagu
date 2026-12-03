@@ -16,7 +16,9 @@ import (
 
 // L'environnement de restic : remplacé, jamais hérité. Les secrets passent
 // par des fichiers 0600 que restic lit lui-même ; aucun ne figure dans un
-// argument (visible de tous dans ps) ni dans une variable.
+// argument (visible de tous dans ps). La seule exception est celle de S3 :
+// restic ne lit la clé d'accès et la clé secrète que dans l'environnement,
+// qui est celui du seul processus fils (S3Repository).
 const (
 	commandPath        = "PATH=/usr/sbin:/usr/bin:/sbin:/bin"
 	commandLocale      = "LC_ALL=C"
@@ -24,6 +26,9 @@ const (
 	envRepositoryFile  = "RESTIC_REPOSITORY_FILE"
 	envPasswordFile    = "RESTIC_PASSWORD_FILE"
 	envCACert          = "RESTIC_CACERT"
+	envAccessKey       = "AWS_ACCESS_KEY_ID"
+	envSecretKey       = "AWS_SECRET_ACCESS_KEY" // #nosec G101 -- le nom de la variable, pas une valeur.
+	envRegion          = "AWS_DEFAULT_REGION"
 	maxStdinNameBytes  = 160
 	maxProducerArgs    = 32
 	maxProducerArgSize = 4 << 10
@@ -47,8 +52,78 @@ type Repository struct {
 	RepositoryFile string
 	CACertFile     string
 	ProxyURL       string
-	PasswordFile   string
-	CacheDir       string
+	// S3 : le dépôt chez une destination externe (Path = PathS3).
+	S3           *S3Repository
+	PasswordFile string
+	CacheDir     string
+}
+
+// PathS3 est le chemin d'un dépôt chez une destination externe : ni direct ni
+// relayé (agentwire.ResticPath*), la source parle seule au stockage.
+const PathS3 = "s3"
+
+// S3Repository est le dépôt de la source chez une destination S3, avec les
+// identifiants de CETTE machine : les clés ne vivent que dans l'environnement
+// du processus fils, et ce type ne s'imprime nulle part.
+type S3Repository struct {
+	Endpoint  string
+	Bucket    string
+	Region    string
+	Path      string
+	AccessKey string
+	SecretKey string
+}
+
+// url rend l'adresse du dépôt, sans identifiant : « s3:https://hôte/seau/chemin ».
+func (r S3Repository) url() (string, error) {
+	endpoint, err := agentwire.ParseS3Endpoint(r.Endpoint)
+	if err != nil || !agentwire.IsS3Bucket(r.Bucket) || !agentwire.IsS3Region(r.Region) || !agentwire.IsExternalRepoPath(r.Path) ||
+		!agentwire.IsS3Credential(r.AccessKey) || !agentwire.IsS3Credential(r.SecretKey) {
+		return "", errCommandRepository
+	}
+	return "s3:" + endpoint.Scheme + "://" + endpoint.Host + "/" + r.Bucket + "/" + r.Path, nil
+}
+
+// environment rend les variables des identifiants : les seules d'un dépôt S3
+// que restic ne lit pas dans un fichier.
+func (r S3Repository) environment() ([]string, error) {
+	if _, err := r.url(); err != nil {
+		return nil, err
+	}
+	return []string{envAccessKey + "=" + r.AccessKey, envSecretKey + "=" + r.SecretKey, envRegion + "=" + r.Region}, nil
+}
+
+// Place est le dépôt d'une commande d'entretien (rétention, vérification) : le
+// dossier d'une source sur la cible, ou le dépôt S3 de la source.
+type Place struct {
+	Dir string
+	S3  *S3Repository
+}
+
+// LocalPlace : un dépôt sous le dossier de la cible.
+func LocalPlace(dir string) Place { return Place{Dir: dir} }
+
+// S3Place : le dépôt de la source chez sa destination.
+func S3Place(repository S3Repository) Place { return Place{S3: &repository} }
+
+// resolve rend l'argument -r de restic et les variables propres au dépôt, au
+// delà du mot de passe, que restic lit dans un fichier.
+func (p Place) resolve() (string, []string, error) {
+	if p.S3 != nil {
+		if p.Dir != "" {
+			return "", nil, errCommandRepository
+		}
+		location, err := p.S3.url()
+		if err != nil {
+			return "", nil, err
+		}
+		env, err := p.S3.environment()
+		return location, env, err
+	}
+	if !filepath.IsAbs(p.Dir) || filepath.Clean(p.Dir) != p.Dir {
+		return "", nil, errCommandDirectory
+	}
+	return p.Dir, nil, nil
 }
 
 // Command est une commande restic prête à lancer, sans shell : le binaire,
@@ -146,6 +221,21 @@ func InitRepository(binary string, repository Repository) (Command, error) {
 	return Command{Binary: binary, Args: []string{"init", "--json", "--quiet"}, Env: env}, nil
 }
 
+// ReadRepositoryConfig relit la configuration du dépôt (restic cat config) :
+// elle ouvre le dépôt avec ses identifiants et son mot de passe, sans rien
+// écrire. Le dépôt absent sort en ExitRepositoryMissing. C'est la relecture de
+// « Tester ».
+func ReadRepositoryConfig(binary string, repository Repository) (Command, error) {
+	if !filepath.IsAbs(binary) {
+		return Command{}, errCommandBinary
+	}
+	env, err := repository.environment()
+	if err != nil {
+		return Command{}, err
+	}
+	return Command{Binary: binary, Args: []string{"--no-cache", "cat", "config"}, Env: env}, nil
+}
+
 func backupCommand(binary string, repository Repository, tail []string) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
@@ -165,7 +255,8 @@ func backupCommand(binary string, repository Repository, tail []string) (Command
 }
 
 // environment rend les variables du seul processus fils ; elles nomment des
-// fichiers, sauf l'URL du mandataire, qui n'a pas de mot de passe.
+// fichiers, sauf l'URL du mandataire, qui n'a pas de mot de passe, et les
+// identifiants S3, que restic ne lit que là.
 func (r Repository) environment() ([]string, error) {
 	if !filepath.IsAbs(r.PasswordFile) {
 		return nil, errCommandRepository
@@ -182,6 +273,19 @@ func (r Repository) environment() ([]string, error) {
 			return nil, errCommandRepository
 		}
 		return append(env, envRepository+"="+r.ProxyURL), nil
+	case PathS3:
+		if r.S3 == nil || r.RepositoryFile != "" || r.ProxyURL != "" {
+			return nil, errCommandRepository
+		}
+		location, err := r.S3.url()
+		if err != nil {
+			return nil, err
+		}
+		keys, err := r.S3.environment()
+		if err != nil {
+			return nil, err
+		}
+		return append(append(env, envRepository+"="+location), keys...), nil
 	}
 	return nil, errCommandRepository
 }
@@ -190,17 +294,18 @@ func (r Repository) environment() ([]string, error) {
 // portée n'en fait oublier un d'une autre.
 const forgetGroupBy = "host,paths"
 
-// ForgetRepository applique une rétention sur un dépôt local de la cible :
+// ForgetRepository applique une rétention sur un dépôt : celui de la cible
+// (un dossier local) ou celui de la source chez sa destination (S3) :
 // restic forget --prune, l'instantané le plus récent de chaque fenêtre gardé.
-// Le dépôt est un chemin absolu (le dossier des dépôts et l'utilisateur), le
-// mot de passe un fichier que restic lit lui-même. Un compte nul n'est pas
-// passé ; ce que restic n'a pas reçu, il ne l'applique pas.
-func ForgetRepository(binary, repositoryDir, passwordFile string, retention agentwire.ResticRetainParams) (Command, error) {
+// Le mot de passe est un fichier que restic lit lui-même. Un compte nul n'est
+// pas passé ; ce que restic n'a pas reçu, il ne l'applique pas.
+func ForgetRepository(binary string, place Place, passwordFile string, retention agentwire.ResticRetainParams) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	if !filepath.IsAbs(repositoryDir) || filepath.Clean(repositoryDir) != repositoryDir {
-		return Command{}, errCommandDirectory
+	location, placeEnv, err := place.resolve()
+	if err != nil {
+		return Command{}, err
 	}
 	if !filepath.IsAbs(passwordFile) {
 		return Command{}, errCommandRepository
@@ -208,13 +313,13 @@ func ForgetRepository(binary, repositoryDir, passwordFile string, retention agen
 	if err := retention.Validate(); err != nil {
 		return Command{}, err
 	}
-	args := []string{"-r", repositoryDir, "--no-cache", "forget", "--prune", "--group-by", forgetGroupBy}
+	args := []string{"-r", location, "--no-cache", "forget", "--prune", "--group-by", forgetGroupBy}
 	args = appendKeep(args, "--keep-last", retention.KeepLast)
 	args = appendKeep(args, "--keep-daily", retention.KeepDaily)
 	args = appendKeep(args, "--keep-weekly", retention.KeepWeekly)
 	args = appendKeep(args, "--keep-monthly", retention.KeepMonthly)
 	args = appendKeep(args, "--keep-yearly", retention.KeepYearly)
-	env := []string{commandPath, commandLocale, envPasswordFile + "=" + passwordFile}
+	env := append([]string{commandPath, commandLocale, envPasswordFile + "=" + passwordFile}, placeEnv...)
 	return Command{Binary: binary, Args: args, Env: env}, nil
 }
 

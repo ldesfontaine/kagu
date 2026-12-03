@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -101,6 +102,52 @@ func TestR_D1_6_ThePlanSaysTheServiceIsInProgress(t *testing.T) {
 			}
 			if row.name == "genre hors DeploymentKinds" && plan.LastRun != nil {
 				t.Fatalf("last_run %v : le banc veut un run que last_run ne voit pas", plan.LastRun)
+			}
+		})
+	}
+}
+
+// HC-1076, ARB-46 : une machine dont le dernier signal date de plus de
+// LostAfter, flux encore ouvert, tait l'état du service ; le plan dit quand
+// même que le verrou est pris, et les cartes grisent d'après ce champ.
+func TestR_D1_6_ThePlanSaysTheLockIsHeldWhileTheMachineIsMute(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		run  *openRun
+		mute bool
+		busy bool
+	}{
+		{"muette, run ouvert", &openRun{agentwire.KindDockerUpdate, action.StateSent}, true, true},
+		{"muette, sans run", nil, true, false},
+		{"muette, veto ouvert", &openRun{agentwire.KindDockerRollback, action.StateAccepted}, true, false},
+		{"muette, run fini", &openRun{agentwire.KindDockerDeploy, action.StateFailed}, true, false},
+		{"signalée, run ouvert", &openRun{agentwire.KindDockerDeploy, action.StateAccepted}, false, true},
+		{"signalée, sans run", nil, false, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			server := newTestServer(t)
+			id := deploySetup(t, server, "observe,docker.deploy,docker.update")
+			if row.run != nil {
+				writeRun(t, server, id, *row.run)
+			}
+			if row.mute {
+				// Le flux reste ouvert : seul le dernier signal vieillit.
+				server.signaledAt(t, remoteID, testNow.Add(-5*time.Hour))
+			}
+			var plan struct {
+				State       string `json:"state"`
+				ServiceBusy bool   `json:"service_busy"`
+			}
+			got := callAPI(server.Server, http.MethodGet, "/api/directory/services/"+id+"/deploy-plan", nil)
+			if got.Code != http.StatusOK {
+				t.Fatalf("plan : %d %s", got.Code, got.Body.String())
+			}
+			decodeAPI(t, got, &plan)
+			if plan.ServiceBusy != row.busy {
+				t.Fatalf("service_busy %v, attendu %v", plan.ServiceBusy, row.busy)
+			}
+			if row.mute && plan.State != "" {
+				t.Fatalf("la machine muette tait son état : %q", plan.State)
 			}
 		})
 	}

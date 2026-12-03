@@ -73,6 +73,14 @@ type Reader interface {
 	// ListServiceLinks rend les sondes et les composants de statut qui
 	// visent le service.
 	ListServiceLinks(ctx context.Context, serviceID string) (directory.Links, error)
+	// ListAddresses rend les adresses d'un service, chacune avec son dernier
+	// relevé.
+	ListAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
+	// ListAddressFaults et ListUnmigratedAddresses nourrissent la liste « à
+	// traiter » (attention.Addresses).
+	ListAddressFaults(ctx context.Context) ([]directory.AddressFault, error)
+	ListUnmigratedAddresses(ctx context.Context) ([]directory.UnmigratedAddress, error)
+	ListAddressesOnHost(ctx context.Context, host string) ([]directory.AddressOnInterface, error)
 	ListProjects(ctx context.Context) ([]directory.Project, error)
 	GetProject(ctx context.Context, id string) (directory.Project, error)
 	// ListPlacementChoices rend les choix d'après la migration qui restent à

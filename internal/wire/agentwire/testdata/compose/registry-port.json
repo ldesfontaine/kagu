@@ -1,0 +1,14 @@
+{
+  "project": "wiki",
+  "service_id": "svc_wiki",
+  "units": [
+    {
+      "name": "app",
+      "image": "registry.example.org:5000/team/wiki:2.4.1",
+      "ports": ["3000:3000/tcp", "5353:53/udp", "9000"],
+      "data_path": "/app/uploads"
+    },
+    {"name": "cache", "image": "redis:7.4-alpine"}
+  ],
+  "data_dirs": ["app"]
+}

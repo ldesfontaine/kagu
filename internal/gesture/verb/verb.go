@@ -89,6 +89,11 @@ const (
 	StartService = "service.start"
 )
 
+// AddServiceAddress ajoute une adresse à un service : le serveur la juge
+// (internal/domain/directory, JudgeAddress) avant de déposer la demande d'un
+// jeton.
+const AddServiceAddress = "service.address.add"
+
 // DeclareService crée et modifie la déclaration d'un service, sans la
 // déployer : le seul verbe borné, que le serveur juge par la déclaration
 // (internal/domain/directory, Classify).

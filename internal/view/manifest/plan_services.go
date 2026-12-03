@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -302,13 +303,15 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 		units = append(units, directory.UnitDefinition{
 			Name: unit.Name, Image: unit.Image, Version: unit.Version, Digest: unit.Digest,
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
-			DataPath: unit.DataPath, UpdatePolicy: unit.Updates,
+			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
+			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB, UpdatePolicy: unit.Updates,
+			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
 		})
 	}
 	definition = directory.ServiceDefinition{
 		MachineID: machineID, Name: entry.Name, Title: entry.Title, Nature: entry.Nature, Category: entry.Category, Origin: entry.Origin,
-		ComposeProject: entry.ComposeProject, PublicURL: entry.PublicURL,
-		Provides: slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
+		ComposeProject: entry.ComposeProject,
+		Provides:       slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
 	}
 	return definition.Complete(), ok
 }
@@ -342,7 +345,11 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 		b.refuse(KeyManagedUnplaced, entry.Line, label, label)
 		return
 	}
-	if err := checkedService(wanted, before.Name); err != nil {
+	// Une unité existante garde son nom (celui d'avant T06-10 peut être pointé) :
+	// le fichier n'écrit pas d'identifiant, on reporte celui du service.
+	checked := wanted
+	checked.Units = withKnownUnitIDs(wanted.Units, existing.Units)
+	if err := checkedService(checked, before.Name); err != nil {
 		b.refuseError(err, entry.Line, label)
 		return
 	}

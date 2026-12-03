@@ -76,9 +76,6 @@ type Manifest struct {
 	watcher Watcher
 	// auditor écrit la ligne de chaque passage confirmé ; nil est toléré.
 	auditor *audit.Recorder
-	// interfaceURL est l'adresse de l'interface, que le plan garde au nom
-	// réservé (R-ADR-8).
-	interfaceURL string
 	// lifetime est la vie du serveur : une fois finie, une application en
 	// cours s'arrête entre deux changements et se journalise « interrompue ».
 	lifetime context.Context
@@ -105,12 +102,6 @@ func (m *Manifest) SetWatcher(watcher Watcher) {
 // SetAuditor branche le journal d'audit ; nil est toléré.
 func (m *Manifest) SetAuditor(auditor *audit.Recorder) {
 	m.auditor = auditor
-}
-
-// SetInterfaceURL donne l'adresse de l'interface (public_url de la
-// configuration) : une adresse de service qui en prend le nom se signale.
-func (m *Manifest) SetInterfaceURL(publicURL string) {
-	m.interfaceURL = publicURL
 }
 
 // SetLifetime donne la vie du serveur : l'arrêt du processus ne coupe jamais

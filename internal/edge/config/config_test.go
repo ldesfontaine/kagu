@@ -423,3 +423,22 @@ func TestRenderForSetup_WritesTheReleasesAddressInHTTPSOnly(t *testing.T) {
 		}
 	}
 }
+
+// L'hôte de l'interface est réservé et se compare par sa forme canonique
+// (R-ADR-8) : une public_url qui n'en a pas est refusée au chargement.
+func TestR_ADR_8_PublicURLWithoutACanonicalHostIsRefused(t *testing.T) {
+	for _, publicURL := range []string{
+		"https://été.example.org", "https://ｋａｇｕ.example.org", "https://user@kagu.example.org", "https://user:secret@kagu.example.org",
+	} {
+		if _, _, err := Parse([]byte("public_url = \"" + publicURL + "\"\n")); err == nil {
+			t.Errorf("public_url %q accepted", publicURL)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("public_url %q: the error repeats the password: %v", publicURL, err)
+		}
+	}
+	for _, publicURL := range []string{"https://kagu.example.org", "https://KAGU.example.org:8443/ui", "https://xn--t-9fab.example.org", "http://192.0.2.10:8080", "http://[2001:db8::1]:8080"} {
+		if _, _, err := Parse([]byte("public_url = \"" + publicURL + "\"\n")); err != nil {
+			t.Errorf("public_url %q refused: %v", publicURL, err)
+		}
+	}
+}

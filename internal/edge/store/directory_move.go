@@ -107,3 +107,24 @@ func (db *DB) mainEnvironmentsByProjectName(ctx context.Context) (map[string]str
 	return db.pairs(ctx, "list main environments", `
 		SELECT p.name, e.id FROM projects p JOIN environments e ON e.project_id = p.id AND e.main = 1`)
 }
+
+// SetEnvironmentBackup écrit la case « sauvegarder cet environnement » et rend
+// l'environnement tel qu'il était ; ErrEnvironmentNotFound s'il n'existe pas.
+func (db *DB) SetEnvironmentBackup(ctx context.Context, id string, backup bool) (directory.EnvironmentBackup, error) {
+	var before directory.EnvironmentBackup
+	err := db.inTx(ctx, "setting an environment backup", func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT e.id, e.name, p.name, e.backup FROM environments e JOIN projects p ON p.id = e.project_id WHERE e.id = ?`, id).
+			Scan(&before.ID, &before.Name, &before.ProjectName, &before.Backup)
+		if errors.Is(err, sql.ErrNoRows) {
+			return directory.ErrEnvironmentNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read environment backup: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE environments SET backup = ? WHERE id = ?`, backup, id); err != nil {
+			return fmt.Errorf("set environment backup: %w", err)
+		}
+		return nil
+	})
+	return before, err
+}

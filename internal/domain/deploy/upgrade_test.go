@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -86,8 +87,16 @@ func (w *world) GetDeclaredService(context.Context, string) (directory.Service, 
 	return w.current(), nil
 }
 
+func (w *world) ListAddresses(context.Context, string) ([]directory.Address, error) {
+	return nil, nil
+}
+
 func (w *world) ListDeclaredServices(context.Context, directory.Filter) ([]directory.Service, error) {
 	return []directory.Service{w.current()}, nil
+}
+
+func (w *world) LatestSample(context.Context, string) (resource.Sample, error) {
+	return resource.Sample{}, resource.ErrNoSample
 }
 
 func (w *world) GetUnit(_ context.Context, id string) (directory.Unit, error) {
@@ -170,7 +179,7 @@ func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (
 	if change != nil {
 		change(w, machines, runs)
 	}
-	return deploy.New(w, w, machines, runs, w, w, slog.New(slog.DiscardHandler)), w
+	return deploy.New(w, w, machines, runs, w, nil, w, slog.New(slog.DiscardHandler)), w
 }
 
 // Le geste écrit la version, puis envoie le redéploiement dont le compose

@@ -31,6 +31,10 @@ type Store interface {
 	// si l'agent n'est plus actif ; le refus deploy.service_busy si le
 	// service a déjà un run ouvert.
 	InsertRun(ctx context.Context, run Run) (Run, error)
+	// InsertServiceRun fait comme InsertRun et écrit, dans la même
+	// transaction, la version pending que l'ordre porte (R-D2-2) : un refus
+	// du verrou n'écrit ni run ni version.
+	InsertServiceRun(ctx context.Context, run Run, release ReleaseDraft) (Run, error)
 	// SetRunState pose un état que le serveur décide (sent, failed) ;
 	// finishedAt zéro laisse le run ouvert.
 	SetRunState(ctx context.Context, id string, state State, reason string, finishedAt time.Time) error
@@ -107,6 +111,7 @@ type Service struct {
 	auditor   *audit.Recorder
 	alerter   Alerter
 	updates   ServiceUpdates
+	deployed  Deployed
 	lives     ServiceLives
 	logger    *slog.Logger
 	now       func() time.Time
@@ -133,6 +138,18 @@ func New(store Store, machines Machines, logger *slog.Logger) *Service {
 // alertes.
 func (s *Service) SetServiceUpdates(updates ServiceUpdates) {
 	s.updates = updates
+}
+
+// Deployed est ce que le composant dit à celui qui doit relire un service
+// après son déploiement : ses adresses se vérifient alors (D5 §5).
+type Deployed interface {
+	ServiceDeployed(serviceID string)
+}
+
+// SetDeployed branche la suite d'un déploiement réussi ; sans lui, rien ne
+// suit.
+func (s *Service) SetDeployed(deployed Deployed) {
+	s.deployed = deployed
 }
 
 // SetServiceLives branche le composant qui tient la vie des services
@@ -254,11 +271,23 @@ type ServiceOrder struct {
 	// Ce que l'audit retient de plus pour cet ordre (les versions de départ et
 	// d'arrivée d'une mise à jour) : jamais un secret.
 	AuditDetails audit.Details
+	// Release, s'il est donné, est la version que l'ordre crée (R-VIE-1) :
+	// elle s'écrit avec le run, jamais avant un refus.
+	Release *ReleaseDraft
 	// Locked, s'il est donné, est appelé une fois le run écrit, le verrou du
 	// service pris, avant l'audit et la livraison : ce que seul le geste qui
 	// tient le service doit écrire (la version d'une montée). Il n'annule
 	// pas l'ordre ; un second geste refusé ne l'appelle jamais.
 	Locked func(ctx context.Context, run Run)
+}
+
+// ReleaseDraft est la version d'un service qu'un ordre de déploiement écrit
+// avec son run : l'instantané de la déclaration envoyée et l'empreinte du
+// compose.yml, préparés par deploy. L'auteur est celui du run.
+type ReleaseDraft struct {
+	Snapshot      json.RawMessage
+	ComposeSHA256 string
+	Actor         audit.Actor
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service
@@ -282,6 +311,12 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	if len(secret) > agentwire.MaxSecretBytes {
 		return Run{}, ErrSecretTooLarge
 	}
+	// Le droit se calcule sur les paramètres : s'ils ne se lisent pas, il n'y a
+	// rien à juger, et l'ordre ne part pas.
+	right, err := agentwire.RightOfParams(kind, params)
+	if err != nil {
+		return Run{}, fmt.Errorf("%s: %w", kind, ErrOrderMalformed)
+	}
 	target, err := s.machines.Get(ctx, machineID)
 	if err != nil {
 		return Run{}, err
@@ -297,8 +332,8 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	// part sans ce jugement : l'agent le refuse et le note. Le même juge que
 	// l'écran (agentpolicy.Fit) : un agent qui n'a pas encore rapporté ses
 	// droits est inconnu, il juge seul.
-	if !spec.AgentJudgesAlone && target.Agent.Fit(spec.Right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
-		return Run{}, refusal.Missing(ErrRightMissing, spec.Right, machineID)
+	if !spec.AgentJudgesAlone && target.Agent.Fit(right, "", OrderEnd(s.now())).State == agentpolicy.FitMissing {
+		return Run{}, refusal.Missing(ErrRightMissing, right, machineID)
 	}
 	// Une ancre que l'agent a dit tenir et que l'ordre ne satisfait pas : il le
 	// refuserait, la commande qui la pose est dans le refus.
@@ -319,7 +354,7 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 		return Run{}, err
 	}
 	run.ServiceID = order.ServiceID
-	run, err = s.store.InsertRun(ctx, run)
+	run, err = s.insertRun(ctx, run, order.Release)
 	if err != nil {
 		return Run{}, fmt.Errorf("insert run: %w", err)
 	}
@@ -330,6 +365,16 @@ func (s *Service) send(ctx context.Context, order ServiceOrder) (Run, error) {
 	run, err = s.deliver(ctx, run, target.Agent, version, secret)
 	s.changed(machineID)
 	return run, err
+}
+
+// insertRun écrit le run, et la version que l'ordre porte s'il en porte une.
+func (s *Service) insertRun(ctx context.Context, run Run, release *ReleaseDraft) (Run, error) {
+	if release == nil {
+		return s.store.InsertRun(ctx, run)
+	}
+	draft := *release
+	draft.Actor = audit.ActorFrom(ctx)
+	return s.store.InsertServiceRun(ctx, run, draft)
 }
 
 func (s *Service) newRun(ctx context.Context, target machine.Status, kind agentwire.Kind, params json.RawMessage) (Run, error) {

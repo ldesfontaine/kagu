@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 var testNow = time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
@@ -76,7 +78,6 @@ func composeDefinition(machineID string) directory.ServiceDefinition {
 		Nature:         directory.NatureApplication,
 		Origin:         directory.OriginCompose,
 		ComposeProject: "nextcloud",
-		PublicURL:      "https://cloud.exemple.fr",
 		Units: []directory.UnitDefinition{
 			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80"}},
 			{Name: "db", Image: "postgres", Version: "16.4"},
@@ -90,23 +91,67 @@ func TestCreateAndReplaceService_KeepsTheUnitDataPath(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
 	definition := composeDefinition(remoteID)
-	definition.Units[0].DataPath = "/var/www/html"
+	definition.Units[0].DataMounts = []directory.DataMount{{Name: "data", Path: "/var/www/html"}}
 
 	created := mustCreate(t, b, definition)
 	read, err := b.db.GetDeclaredService(ctx, created.ID)
-	if err != nil || read.Units[0].DataPath != "/var/www/html" || read.Units[1].DataPath != "" {
-		t.Fatalf("dossiers de données %q %q, %v", read.Units[0].DataPath, read.Units[1].DataPath, err)
+	if err != nil || directory.DataMountsSummary(read.Units[0].DataMounts) != "data:/var/www/html" || directory.DataMountsSummary(read.Units[1].DataMounts) != "" {
+		t.Fatalf("dossiers de données %q %q, %v", directory.DataMountsSummary(read.Units[0].DataMounts), directory.DataMountsSummary(read.Units[1].DataMounts), err)
 	}
 
 	replaced := read.Definition()
-	replaced.Units[0].DataPath = ""
-	replaced.Units[1].DataPath = "/var/lib/postgresql/data"
+	replaced.Units[0].DataMounts = nil
+	replaced.Units[1].DataMounts = []directory.DataMount{{Name: "data", Path: "/var/lib/postgresql/data"}}
 	if _, err := b.directory.UpdateService(ctx, created.ID, replaced); err != nil {
 		t.Fatal(err)
 	}
 	read, err = b.db.GetDeclaredService(ctx, created.ID)
-	if err != nil || read.Units[0].DataPath != "" || read.Units[1].DataPath != "/var/lib/postgresql/data" {
-		t.Fatalf("dossiers de données après remplacement %q %q, %v", read.Units[0].DataPath, read.Units[1].DataPath, err)
+	if err != nil || directory.DataMountsSummary(read.Units[0].DataMounts) != "" || directory.DataMountsSummary(read.Units[1].DataMounts) != "data:/var/lib/postgresql/data" {
+		t.Fatalf("dossiers de données après remplacement %q %q, %v", directory.DataMountsSummary(read.Units[0].DataMounts), directory.DataMountsSummary(read.Units[1].DataMounts), err)
+	}
+}
+
+// Les quatre champs de T06-08 se relisent tels qu'ils ont été écrits, et
+// un remplacement qui les retire les vide : une unité sans eux rend les
+// octets d'aujourd'hui (R-D1-5).
+func TestCreateAndReplaceService_KeepsTheFourComposeFields(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	definition := composeDefinition(remoteID)
+	health := &agentwire.ComposeHealth{Test: []string{"pg_isready", "-U", "postgres"}, IntervalSeconds: 10, TimeoutSeconds: 5, Retries: 5, StartPeriodSeconds: 30}
+	definition.Units[0].Env = map[string]string{"APP_URL": "https://${address}/", "url": "x"}
+	definition.Units[0].Expose = []string{"9000", "53/udp"}
+	definition.Units[0].DependsOn = []string{"db"}
+	definition.Units[1].Health = health
+
+	created := mustCreate(t, b, definition)
+	read, err := b.db.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, db := read.Units[0], read.Units[1]
+	if !reflect.DeepEqual(app.Env, definition.Units[0].Env) || !slices.Equal(app.Expose, []string{"9000", "53/udp"}) ||
+		!slices.Equal(app.DependsOn, []string{"db"}) || app.Health != nil {
+		t.Fatalf("app %+v", app)
+	}
+	if db.Health == nil || !reflect.DeepEqual(*db.Health, *health) || db.Env != nil || len(db.Expose) != 0 || len(db.DependsOn) != 0 {
+		t.Fatalf("db %+v", db)
+	}
+
+	replaced := read.Definition()
+	replaced.Units[0].Env, replaced.Units[0].Expose, replaced.Units[0].DependsOn = nil, nil, nil
+	replaced.Units[1].Health = nil
+	if _, err := b.directory.UpdateService(ctx, created.ID, replaced); err != nil {
+		t.Fatal(err)
+	}
+	read, err = b.db.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range read.Units {
+		if unit.Env != nil || len(unit.Expose) != 0 || len(unit.DependsOn) != 0 || unit.Health != nil {
+			t.Fatalf("%s after replacement %+v", unit.Name, unit)
+		}
 	}
 }
 
