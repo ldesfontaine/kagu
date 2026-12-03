@@ -1,5 +1,7 @@
 {
   "en": {
+    "step.backup.database_archive": "Database archive received",
+    "step.backup.database_folder": "Database folder sent",
     "step.enroll.account": "Account kagu-agent created",
     "step.enroll.docker": "Docker installed",
     "step.enroll.enrolled": "Agent enrolled",
@@ -9,6 +11,9 @@
     "step.enroll.system": "System recognised",
     "step.enroll.unit": "Agent started",
     "step.enroll.workspace": "Services folder",
+    "step.files": "Files written",
+    "step.health": "Health",
+    "step.images": "Images pulled",
     "step.restore.data": "Data restored",
     "step.restore.safety": "Safety snapshot",
     "step.restore.start": "Service started",
@@ -16,6 +21,7 @@
     "step.setup.account": "Account kagu created",
     "step.setup.agent": "Agent of this machine",
     "step.setup.server": "Server started",
+    "step.started": "Containers started",
     "step.upgrade.answers": "Server answers",
     "step.upgrade.copied": "Database copied",
     "step.upgrade.found": "Version found",
@@ -27,6 +33,8 @@
     "step.upgrade.units": "Units up to date"
   },
   "fr": {
+    "step.backup.database_archive": "Archive de la base reçue",
+    "step.backup.database_folder": "Dossier de la base envoyé",
     "step.enroll.account": "Compte kagu-agent créé",
     "step.enroll.docker": "Docker installé",
     "step.enroll.enrolled": "Agent enrôlé",
@@ -36,6 +44,9 @@
     "step.enroll.system": "Système reconnu",
     "step.enroll.unit": "Agent démarré",
     "step.enroll.workspace": "Dossier des services",
+    "step.files": "Fichiers écrits",
+    "step.health": "Santé",
+    "step.images": "Images téléchargées",
     "step.restore.data": "Données restaurées",
     "step.restore.safety": "Instantané de sûreté",
     "step.restore.start": "Service relancé",
@@ -43,6 +54,7 @@
     "step.setup.account": "Compte kagu créé",
     "step.setup.agent": "Agent de cette machine",
     "step.setup.server": "Serveur démarré",
+    "step.started": "Conteneurs démarrés",
     "step.upgrade.answers": "Serveur répond",
     "step.upgrade.copied": "Base copiée",
     "step.upgrade.found": "Version trouvée",

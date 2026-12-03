@@ -37,6 +37,11 @@ func (s *Service) RunNow(ctx context.Context, subject string) (action.Run, error
 	if s.sender == nil || s.parcels == nil {
 		return action.Run{}, ErrNotWired
 	}
+	if s.isCarried(ctx, subject) {
+		// Le bouton lance la même chaîne que la nuit : archive, puis le dossier
+		// vers la destination (R-E3-2).
+		return s.carrier.RunDatabaseNow(ctx)
+	}
 	if !s.running.TryLock() {
 		return action.Run{}, ErrRunInProgress
 	}
@@ -58,7 +63,7 @@ func (s *Service) RunNow(ctx context.Context, subject string) (action.Run, error
 		handedToPass = err == nil
 		return first, err
 	}
-	return s.runOnServer(ctx, plan)
+	return s.runOnServer(ctx, plan, nil)
 }
 
 // run mène le plan jusqu'au bout, sans rendre la main avant : c'est le passage
@@ -77,7 +82,7 @@ func (s *Service) run(ctx context.Context, subject string) (action.Run, error) {
 	if !plan.producedByServer() {
 		return s.runAgentPass(ctx, plan)
 	}
-	return s.runOnServer(ctx, plan)
+	return s.runOnServer(ctx, plan, nil)
 }
 
 func (s *Service) readPlan(ctx context.Context, subject string) (Plan, error) {
@@ -94,12 +99,14 @@ func (s *Service) readPlan(ctx context.Context, subject string) (Plan, error) {
 // runOnServer mène un plan que le serveur produit lui-même (la base, ou la
 // configuration d'un pare-feu) : il prépare l'archive chiffrée, l'envoie à l'agent de la
 // destination, puis lui demande d'élaguer. L'ordre backup.receive rendu est
-// celui dont l'état dit si la sauvegarde est arrivée.
-func (s *Service) runOnServer(ctx context.Context, plan Plan) (action.Run, error) {
+// celui dont l'état dit si la sauvegarde est arrivée. Avec local, l'archive va
+// là et non à la destination du plan (la nuit d'une base que porte une
+// destination externe).
+func (s *Service) runOnServer(ctx context.Context, plan Plan, local *Destination) (action.Run, error) {
 	at := s.now()
-	sent, err := s.send(ctx, plan, at)
+	sent, err := s.send(ctx, plan, local, at)
 	if err != nil {
-		s.noteFailure(ctx, plan, at, err)
+		s.noteFailure(ctx, plan, local, at, err)
 		return action.Run{}, err
 	}
 	run := sent.run
@@ -167,7 +174,7 @@ func (s *Service) recordRun(ctx context.Context, plan Plan, destination Destinat
 // noteFailure écrit dans le plan pourquoi la tentative n'est pas partie : la
 // clé du refus, ou celle d'une préparation qui a échoué. Elle n'est pas
 // rejouée avant la nuit suivante ou le bouton. L'historique la garde aussi.
-func (s *Service) noteFailure(ctx context.Context, plan Plan, at time.Time, cause error) {
+func (s *Service) noteFailure(ctx context.Context, plan Plan, local *Destination, at time.Time, cause error) {
 	key, isRefusal := refusal.KeyOf(cause)
 	result := ResultRefused
 	if !isRefusal {
@@ -183,13 +190,17 @@ func (s *Service) noteFailure(ctx context.Context, plan Plan, at time.Time, caus
 	if plan.producedByServer() {
 		source = plan.sourceKey()
 	}
-	s.recordRun(ctx, plan, s.destinationOf(ctx, plan), at, RunRecord{Source: source, StartedAt: at, Result: result, Reason: key})
+	s.recordRun(ctx, plan, s.destinationOf(ctx, plan, local), at, RunRecord{Source: source, StartedAt: at, Result: result, Reason: key})
 	s.changed()
 }
 
-// destinationOf rend la destination du plan pour l'historique ; si elle ne se
-// lit pas, son identifiant seul.
-func (s *Service) destinationOf(ctx context.Context, plan Plan) Destination {
+// destinationOf rend la destination du plan pour l'historique (local, quand
+// l'archive va à l'agent de la machine Kagu) ; si elle ne se lit pas, son
+// identifiant seul.
+func (s *Service) destinationOf(ctx context.Context, plan Plan, local *Destination) Destination {
+	if local != nil {
+		return *local
+	}
 	destination, err := s.store.GetBackupDestination(ctx, plan.DestinationID)
 	if err != nil {
 		return Destination{ID: plan.DestinationID}
@@ -199,7 +210,7 @@ func (s *Service) destinationOf(ctx context.Context, plan Plan) Destination {
 
 // prepareDelivery juge ce que tout plan demande de la destination avant de
 // partir : la clé, la destination, le droit de son agent, sa machine en ligne.
-func (s *Service) prepareDelivery(ctx context.Context, plan Plan) (Keyring, Destination, machine.Status, error) {
+func (s *Service) prepareDelivery(ctx context.Context, plan Plan, local *Destination) (Keyring, Destination, machine.Status, error) {
 	keyring, err := s.store.GetBackupKeyring(ctx)
 	if errors.Is(err, ErrNotFound) {
 		return Keyring{}, Destination{}, machine.Status{}, ErrKeyringMissing
@@ -207,8 +218,10 @@ func (s *Service) prepareDelivery(ctx context.Context, plan Plan) (Keyring, Dest
 	if err != nil {
 		return Keyring{}, Destination{}, machine.Status{}, fmt.Errorf("read backup key: %w", err)
 	}
-	destination, err := s.store.GetBackupDestination(ctx, plan.DestinationID)
-	if err != nil {
+	destination := Destination{}
+	if local != nil {
+		destination = *local
+	} else if destination, err = s.store.GetBackupDestination(ctx, plan.DestinationID); err != nil {
 		return Keyring{}, Destination{}, machine.Status{}, fmt.Errorf("read destination: %w", err)
 	}
 	target, err := s.machines.Get(ctx, destination.MachineID)
@@ -235,8 +248,8 @@ type delivery struct {
 // send juge ce qu'il faut pour partir (clé, destination, machine, droit),
 // prépare le colis de la base, puis envoie les deux ordres. Un colis dont
 // l'ordre n'est pas parti est jeté.
-func (s *Service) send(ctx context.Context, plan Plan, at time.Time) (delivery, error) {
-	keyring, destination, _, err := s.prepareDelivery(ctx, plan)
+func (s *Service) send(ctx context.Context, plan Plan, local *Destination, at time.Time) (delivery, error) {
+	keyring, destination, _, err := s.prepareDelivery(ctx, plan, local)
 	if err != nil {
 		return delivery{}, err
 	}

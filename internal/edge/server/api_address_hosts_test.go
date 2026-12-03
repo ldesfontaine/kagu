@@ -351,7 +351,51 @@ func TestR_D5_16_AHostIsFreedWithItsLastAddress(t *testing.T) {
 // --- Niveau 2 par jeton, hors du domaine de base (T07-06 pose le domaine :
 // d'ici là, tout ajout par jeton est de niveau 2) ---
 
-func TestR_D5_16_AForeignHostAskedByATokenIsARequestNeverAWrite(t *testing.T) {
+// setBaseDomain pose le domaine de base de la machine des services, comme la
+// personne.
+func (b *addressBench) setBaseDomain(t *testing.T, baseDomain string) {
+	t.Helper()
+	got := b.call(http.MethodPut, "/api/machines/"+remoteID+"/base-domain", "", `{"base_domain":"`+baseDomain+`"}`)
+	if got.Code != http.StatusOK {
+		t.Fatalf("poser le domaine de base : %d %s", got.Code, got.Body.String())
+	}
+}
+
+// R-D5-16 : sous le domaine de base de la machine du service, un jeton écrit
+// l'adresse (niveau 1, 201 et sa réponse reformulée) ; la personne a posé
+// l'enregistrement générique, la demande n'apprendrait rien.
+func TestR_D5_16_ATokenAddsAnAddressUnderTheBaseDomainAtLevelOne(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	b.setBaseDomain(t, "apps.example.org")
+	bearer := b.tokenFor(t)
+	got := b.add(b.wiki, bearer, "Wiki.Apps.Example.org.", "/")
+	if got.Code < 200 || got.Code > 299 || got.Code == http.StatusAccepted {
+		t.Fatalf("sous le domaine de base : %d %s, une écriture attendue", got.Code, got.Body.String())
+	}
+	var reply verbReplyJSON
+	decodeAPI(t, got, &reply)
+	if reply.State != "done" || reply.ReverseWith != removeAddressVerb {
+		t.Errorf("réponse %+v : done, défait par %s attendu", reply, removeAddressVerb)
+	}
+	if lines := b.addressesOf(t, b.wiki); len(lines) != 1 || lines[0] != "wiki.apps.example.org/" {
+		t.Errorf("adresses : %v", lines)
+	}
+}
+
+// Ce qui n'est pas strictement sous le domaine reste une demande : le domaine
+// lui-même, un suffixe sans point, un domaine de base vide.
+func TestR_D5_16_WhatIsNotUnderTheBaseDomainStaysARequest(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	bearer := b.tokenFor(t)
+	requireAddressRequest(t, "base vide", b.add(b.wiki, bearer, "wiki.apps.example.org", "/"))
+	b.setBaseDomain(t, "apps.example.org")
+	for _, host := range []string{"apps.example.org", "evilapps.example.org", "wiki.apps.example.org.evil.example.net"} {
+		requireAddressRequest(t, host, b.add(b.wiki, bearer, host, "/"))
+	}
+	b.requireNoAddress(t, "avant confirmation")
+}
+
+func TestR_D5_16_AnAddressOutsideTheBaseDomainDepositsARequest(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	bearer := b.tokenFor(t)
 	got := b.add(b.wiki, bearer, foreignHost, "/")

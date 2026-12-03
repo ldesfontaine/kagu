@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -45,9 +46,9 @@ type resticBackupJob struct {
 
 // readResticBackup juge l'ordre avant de l'accepter : sa forme, le droit
 // backup.produce pour un invité, restic.docker pour des volumes ou des bases,
-// restic présent, et pour un service son dossier sous la racine. Un refus ne
-// lance rien.
-func readResticBackup(order judgedOrder, capabilities []agentpolicy.Capability, root string, checks hostChecks) (resticBackupJob, *agentwire.ActionResult) {
+// restic présent, et pour un service son dossier sous la racine ; pour la base,
+// le dossier des sauvegardes sous le dossier d'état. Un refus ne lance rien.
+func readResticBackup(order judgedOrder, capabilities []agentpolicy.Capability, root, stateRoot string, checks hostChecks) (resticBackupJob, *agentwire.ActionResult) {
 	refused := func(reason string) *agentwire.ActionResult {
 		return &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: reason}
 	}
@@ -74,7 +75,29 @@ func readResticBackup(order judgedOrder, capabilities []agentpolicy.Capability, 
 		}
 		job.directory = directory
 	}
+	if params.Scope == agentwire.ResticScopeDatabase {
+		directory, refusedAs := databaseDirectory(capabilities, stateRoot)
+		if refusedAs != "" {
+			return resticBackupJob{}, refused(refusedAs)
+		}
+		job.directory = directory
+	}
 	return job, nil
+}
+
+// databaseDirectory rend le dossier des sauvegardes de la base, sous le dossier
+// d'état de l'agent : celui que son droit backup.receive couvre, jamais un
+// chemin de l'ordre. Jugé étage par étage comme un dossier de service : un
+// lien posé à sa place ne fait pas sauvegarder ce qu'il vise.
+func databaseDirectory(capabilities []agentpolicy.Capability, stateRoot string) (string, string) {
+	directory, reason := serviceDirectory(stateRoot, brand.AgentDatabaseBackupsName)
+	if reason != "" {
+		return "", reason
+	}
+	if _, covered := agentpolicy.CoveringPath(capabilities, agentpolicy.CapabilityBackupReceive, directory); !covered {
+		return "", agentwire.RightMissing(agentpolicy.CapabilityBackupReceive)
+	}
+	return directory, ""
 }
 
 // serviceDirectory rend le chemin du dossier du service s'il existe, jugé
@@ -154,8 +177,11 @@ func (s *resticSource) backup(ctx context.Context, job resticBackupJob, checks h
 // partsFor rend ce que l'ordre sauvegarde : le flux de vzdump pour un
 // invité, les parties d'un service sinon.
 func (s *resticSource) partsFor(ctx context.Context, job resticBackupJob, checks hostChecks) ([]backupPart, error) {
-	if job.params.Scope == agentwire.ResticScopeService {
+	switch job.params.Scope {
+	case agentwire.ResticScopeService:
 		return s.serviceParts(ctx, job, checks)
+	case agentwire.ResticScopeDatabase:
+		return []backupPart{{report: agentwire.ResticPartReport{Kind: agentwire.ResticPartFolder}, directory: job.directory}}, nil
 	}
 	producer, err := s.producerFor(job, checks)
 	if err != nil {

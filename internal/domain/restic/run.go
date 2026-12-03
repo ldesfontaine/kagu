@@ -69,6 +69,9 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 	if err != nil {
 		return action.Run{}, err
 	}
+	if current.Scope == agentwire.ResticScopeDatabase {
+		return s.startDatabaseRows(ctx, []Backup{current})
+	}
 	if !s.claimRepo(current.repo()) {
 		return action.Run{}, ErrBackupRunning
 	}
@@ -101,6 +104,11 @@ func (s *Service) startContent(ctx context.Context, current Backup, withoutDatab
 	source, err := s.machines.Get(ctx, current.SourceMachineID)
 	if err != nil {
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)
+	}
+	// La base ne part que de la machine Kagu : l'agent qui sauvegarde son
+	// dossier est celui qui l'a reçue.
+	if current.Scope == agentwire.ResticScopeDatabase && current.SourceMachineID != machine.LocalID {
+		return action.Run{}, ErrSourceUnknown
 	}
 	if err := judgeSourceRights(source, current.Scope, action.OrderEnd(s.now())); err != nil {
 		return action.Run{}, err
@@ -195,9 +203,10 @@ func backupParams(current Backup, content ServiceContent) (json.RawMessage, erro
 		return nil, err
 	}
 	params := agentwire.ResticBackupParams{Target: target, Scope: current.Scope}
-	if current.Scope == agentwire.ResticScopeVM {
+	switch current.Scope {
+	case agentwire.ResticScopeVM:
 		params.VMID, params.GuestType = current.VMID, current.GuestType
-	} else {
+	case agentwire.ResticScopeService:
 		params.Service, params.Volumes = content.Folder, content.Volumes
 		for _, database := range content.Databases {
 			params.Databases = append(params.Databases, database.Container)

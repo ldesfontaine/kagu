@@ -34,16 +34,10 @@ type Lives interface {
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 }
 
-// Chainer mène des maillons d'ordres l'un après l'autre (action.Service.Chain).
-type Chainer interface {
-	Chain(ctx context.Context, subject string, links []action.Link) error
-}
-
-// SetChain branche l'enchaînement et les gestes du service, que la restauration
-// en place ne peut pas faire sans.
-func (s *Service) SetChain(chain Chainer, lives Lives) {
-	s.chain, s.lives = chain, lives
-}
+// SetLives branche les gestes du service déployé que la restauration en place
+// mène (arrêter, relancer) ; l'enchaînement vient de SetChain. Sans eux, la
+// restauration en place ne peut pas partir.
+func (s *Service) SetLives(lives Lives) { s.lives = lives }
 
 // Le sujet d'une restauration en place dans gesture_steps : « restore:<sauvegarde>:
 // <identifiant frais> ». Un sujet vit une seule exécution : l'enchaînement

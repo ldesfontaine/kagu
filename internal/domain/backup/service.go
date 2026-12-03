@@ -114,6 +114,7 @@ type Service struct {
 	parcels   Parcels
 	guests    Guests
 	firewalls Firewalls
+	carrier   DatabaseCarrier
 	watcher   Watcher
 	auditor   *audit.Recorder
 	logger    *slog.Logger

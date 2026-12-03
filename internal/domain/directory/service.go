@@ -9,6 +9,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -25,6 +26,13 @@ import (
 // écriture est une transaction, et rend l'erreur précise du refus.
 type Store interface {
 	InsertDeclaredService(ctx context.Context, service Service) error
+	// InsertDeclaredServiceInNewEnvironment écrit l'environnement, puis le
+	// service qui y est rangé, dans une seule transaction : un refus du
+	// service ne laisse pas l'environnement.
+	InsertDeclaredServiceInNewEnvironment(ctx context.Context, service Service, environment Environment) error
+	// InsertDeclaredServiceInNewProject écrit le projet et son principal, puis
+	// le service qui y est rangé, dans une seule transaction.
+	InsertDeclaredServiceInNewProject(ctx context.Context, service Service, project Project) error
 	// UpdateDeclaredService réécrit la définition entière : unités,
 	// fournitures et environnement. Une unité qui garde son identifiant reste la
 	// même ; celles qui manquent sont supprimées.
@@ -92,9 +100,10 @@ type Store interface {
 	AddressHostHolder(ctx context.Context, host string) (string, error)
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
-	// MachineAddress rend l'adresse par laquelle la machine se présente à
-	// serve ; vide tant qu'elle n'en a pas donné.
-	MachineAddress(ctx context.Context, machineID string) (string, error)
+	// MachineReach rend l'adresse par laquelle la machine se présente à serve
+	// (vide tant qu'elle n'en a pas donné), son domaine de base et son nom
+	// public ; machine.ErrNotFound pour une machine inconnue.
+	MachineReach(ctx context.Context, machineID string) (MachineReach, error)
 }
 
 // Containers est ce que l'annuaire lit des conteneurs observés : les
@@ -195,6 +204,78 @@ func (d *Directory) changed() {
 // un identifiant d'unité donné par l'appelant n'a pas de sens avant que le
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
+	return d.createService(ctx, definition, placement{})
+}
+
+// NewEnvironment est l'environnement qu'une déclaration crée dans un projet
+// qui existe, s'il n'y est pas encore.
+type NewEnvironment struct {
+	ProjectID string
+	Name      string
+}
+
+// CreateServiceInNewEnvironment déclare le service dans l'environnement
+// nommé du projet ; absent, il est créé dans la même transaction que la
+// déclaration (R-C1-1). La définition ne nomme alors aucun environnement.
+func (d *Directory) CreateServiceInNewEnvironment(ctx context.Context, definition ServiceDefinition, target NewEnvironment) (Service, error) {
+	if definition.EnvironmentID != "" {
+		return Service{}, ErrEnvironmentInvalid
+	}
+	target.Name = strings.TrimSpace(target.Name)
+	if err := CheckEnvironmentName(target.Name); err != nil {
+		return Service{}, err
+	}
+	project, err := d.store.GetProject(ctx, target.ProjectID)
+	if err != nil {
+		return Service{}, err
+	}
+	for _, existing := range project.Environments {
+		if existing.Name == target.Name {
+			definition.EnvironmentID = existing.ID
+			return d.createService(ctx, definition, placement{})
+		}
+	}
+	id, err := NewID(EnvironmentPrefix)
+	if err != nil {
+		return Service{}, fmt.Errorf("generate environment id: %w", err)
+	}
+	now := d.now()
+	definition.EnvironmentID = id
+	environment := Environment{ID: id, ProjectID: project.ID, Name: target.Name, CreatedAt: now, UpdatedAt: now}
+	return d.createService(ctx, definition, placement{environment: &environment})
+}
+
+// CreateServiceInNewProject déclare le service dans le principal d'un projet
+// créé du même geste, dans la même transaction (R-C1-1). La définition ne
+// nomme alors aucun environnement.
+func (d *Directory) CreateServiceInNewProject(ctx context.Context, definition ServiceDefinition, target ProjectDefinition) (Service, error) {
+	if definition.EnvironmentID != "" {
+		return Service{}, ErrEnvironmentInvalid
+	}
+	project, err := d.newProject(target)
+	if err != nil {
+		return Service{}, err
+	}
+	main, _ := project.Main()
+	definition.EnvironmentID = main.ID
+	created, err := d.createService(ctx, definition, placement{project: &project})
+	if err != nil {
+		return Service{}, err
+	}
+	d.auditor.Record(ctx, projectEvent(audit.ProjectCreate, project))
+	return created, nil
+}
+
+// placement est ce que la déclaration crée avec le service : un environnement
+// ou un projet, jamais les deux.
+type placement struct {
+	environment *Environment
+	project     *Project
+}
+
+// createService écrit la déclaration, avec l'environnement qu'elle crée s'il y
+// en a un.
+func (d *Directory) createService(ctx context.Context, definition ServiceDefinition, created placement) (Service, error) {
 	definition = definition.Complete()
 	if err := CheckDeclaration(definition, ""); err != nil {
 		return Service{}, err
@@ -208,16 +289,24 @@ func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinit
 		return Service{}, err
 	}
 	now := d.now()
-	created := serviceOf(id, definition, units)
-	created.DeclaredBy = ByOperator
-	created.CreatedAt = now
-	created.UpdatedAt = now
-	if err := d.store.InsertDeclaredService(ctx, created); err != nil {
+	declared := serviceOf(id, definition, units)
+	declared.DeclaredBy = ByOperator
+	declared.CreatedAt = now
+	declared.UpdatedAt = now
+	switch {
+	case created.environment != nil:
+		err = d.store.InsertDeclaredServiceInNewEnvironment(ctx, declared, *created.environment)
+	case created.project != nil:
+		err = d.store.InsertDeclaredServiceInNewProject(ctx, declared, *created.project)
+	default:
+		err = d.store.InsertDeclaredService(ctx, declared)
+	}
+	if err != nil {
 		return Service{}, err
 	}
-	d.logger.Info("declared service created", "service_id", id, "name", created.Name, "machine_id", created.MachineID)
-	d.auditor.Record(ctx, declarationEvent(audit.ServiceCreate, created, ServiceDefinition{}))
-	d.settle(ctx, created.MachineID)
+	d.logger.Info("declared service created", "service_id", id, "name", declared.Name, "machine_id", declared.MachineID)
+	d.auditor.Record(ctx, declarationEvent(audit.ServiceCreate, declared, ServiceDefinition{}))
+	d.settle(ctx, declared.MachineID)
 	d.changed()
 	return d.store.GetDeclaredService(ctx, id)
 }
@@ -298,7 +387,7 @@ const (
 // registre local tant qu'elle n'a pas confirmé ; un nom non résolu s'écrit
 // sans question, le serveur ne résout pas comme la machine qui tire.
 func (d *Directory) CheckRegistries(ctx context.Context, before, after ServiceDefinition, declarant Declarant) error {
-	for _, host := range newRegistries(before, after) {
+	for _, host := range NewRegistries(before, after) {
 		if refusesRegistry(declarant, d.judgeRegistryHost(ctx, host)) {
 			return ErrRegistryLocal
 		}
@@ -316,12 +405,12 @@ func refusesRegistry(declarant Declarant, host registryHost) bool {
 	return false
 }
 
-// newRegistries rend, sans doublon, le registre de chaque image nouvelle de
+// NewRegistries rend, sans doublon, le registre de chaque image nouvelle de
 // after : une unité ajoutée, ou une unité gardée dont le registre change, les
 // unités appariées par identifiant comme Classify les apparie. Une image qui
 // reste ne se rejuge pas : sa version se change par jeton au niveau 1. Une
 // image qui ne se lit pas n'a pas de registre : la validation la refusera.
-func newRegistries(before, after ServiceDefinition) []string {
+func NewRegistries(before, after ServiceDefinition) []string {
 	declared := make(map[string]string, len(before.Units))
 	for _, unit := range before.Units {
 		if ref, err := registry.Parse(unit.Image); err == nil {
@@ -356,6 +445,13 @@ func (d *Directory) judgeRegistryHost(ctx context.Context, host string) registry
 		return registryLocal
 	}
 	return registryPublic
+}
+
+// RegistryIsLocal dit si l'hôte d'un registre est sur la machine ou son
+// réseau : le même juge que CheckRegistries, pour qui veut le dire sans
+// refuser (le plan d'un fichier, R-D1-16).
+func (d *Directory) RegistryIsLocal(ctx context.Context, host string) bool {
+	return d.judgeRegistryHost(ctx, host) == registryLocal
 }
 
 // settle rattache de nouveau les conteneurs des machines dites, une fois

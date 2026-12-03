@@ -2,6 +2,7 @@ import { useResource, type Resource } from "../hooks/useResource";
 import { api, segment } from "./client";
 import { route } from "./routes";
 import type { DeletionPlan } from "./deletion";
+import type { AddressLine } from "./directory";
 import type { Lifecycle } from "./lifecycle";
 import type { ProxmoxSummary } from "./proxmox";
 import type { ModuleID } from "../lib/modules";
@@ -48,6 +49,9 @@ export interface Machine {
   // ceux de son rôle et ceux que l'agent observe.
   role: RoleID;
   modules: ModuleID[];
+  // Son domaine de base et son nom public ; vides sans valeur.
+  base_domain: string;
+  public_name: string;
   // Où elle tourne : le type retenu, la correction de l'opérateur seule (vide
   // sans), et l'hôte qui la porte, null s'il n'est pas connu.
   kind: KindID;
@@ -333,6 +337,30 @@ export async function setMachineRole(machineID: string, role: RoleID): Promise<v
 // la porte (vide : aucun désigné).
 export async function setMachinePlacement(machineID: string, kindOverride: KindID | "", hostOverride: string): Promise<Machine> {
   return api.send<Machine>(route("PUT /api/machines/{id}/placement", { id: machineID }), { kind_override: kindOverride, host_override: hostOverride });
+}
+
+// Pose, change ou retire (vide) le domaine de base de la machine.
+export async function setMachineBaseDomain(machineID: string, baseDomain: string): Promise<Machine> {
+  return api.send<Machine>(route("PUT /api/machines/{id}/base-domain", { id: machineID }), { base_domain: baseDomain });
+}
+
+// Pose, change ou retire (vide) le nom public de la machine.
+export async function setMachinePublicName(machineID: string, publicName: string): Promise<Machine> {
+  return api.send<Machine>(route("PUT /api/machines/{id}/public-name", { id: machineID }), { public_name: publicName });
+}
+
+// Le relevé de l'enregistrement générique : le nom tiré au hasard et résolu,
+// valide quand il ne pointe que vers la machine ; la ligne est celle d'une
+// adresse, que le serveur a jugée.
+export interface BaseDomainVerdict extends AddressLine {
+  checked_at: string;
+  name: string;
+  valid: boolean;
+}
+
+// « Vérifier » : une lecture, rien n'est écrit.
+export async function checkMachineBaseDomain(machineID: string): Promise<BaseDomainVerdict> {
+  return api.send<BaseDomainVerdict>(route("POST /api/machines/{id}/actions/check-base-domain", { id: machineID }));
 }
 
 // L'avancement d'un jeton, servi ou non ; null : rien n'est lu.

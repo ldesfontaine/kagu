@@ -118,6 +118,7 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
 		Deployed: deployed, Choices: choiceOf,
+		RegistryIsLocal: func(host string) bool { return m.deps.Directory.RegistryIsLocal(ctx, host) },
 	}, nil
 }
 

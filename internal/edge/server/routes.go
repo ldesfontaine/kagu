@@ -57,6 +57,9 @@ func (s *Server) routes() []route {
 		{"PUT", "/api/machines/{id}/update-last", s.setUpdateLast},
 		{"PUT", "/api/machines/{id}/role", s.setRole},
 		{"PUT", "/api/machines/{id}/placement", s.setPlacement},
+		{"PUT", "/api/machines/{id}/base-domain", s.setBaseDomain},
+		{"PUT", "/api/machines/{id}/public-name", s.setPublicName},
+		{"POST", "/api/machines/{id}/actions/check-base-domain", s.checkBaseDomain},
 		{"GET", "/api/machines/{id}/thresholds", s.getMachineThresholds},
 		{"PUT", "/api/machines/{id}/thresholds/{resource}", s.setMachineThreshold},
 		{"DELETE", "/api/machines/{id}/thresholds/{resource}", s.clearMachineThreshold},
@@ -133,6 +136,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/directory/projects/{id}", s.deleteProject},
 		{"GET", "/api/directory/projects/{id}/delete-plan", s.getProjectDeletePlan},
 		{"GET", "/api/directory/placement-choices", s.listPlacementChoices},
+		{"GET", "/api/directory/proposed-port", s.getProposedPort},
 		{"POST", "/api/directory/links", s.createLink},
 		{"DELETE", "/api/directory/links/{id}", s.deleteLink},
 		{"POST", "/api/directory/links/{id}/actions/confirm", s.confirmLink},
@@ -140,6 +144,7 @@ func (s *Server) routes() []route {
 		{"POST", "/api/directory/links/{id}/actions/restore", s.restoreLink},
 		{"GET", "/api/directory/gaps", s.getDirectoryGaps},
 		{"GET", "/api/directory/proposal", s.getDirectoryProposal},
+		{"GET", "/api/directory/address-proposal", s.getAddressProposal},
 		{"POST", "/api/directory/ignored", s.ignoreKey},
 		{"DELETE", "/api/directory/ignored", s.unignoreKey},
 		{"GET", "/api/manifest/export", s.exportManifest},
@@ -243,6 +248,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/backups/external-destinations/{id}", s.deleteExternalDestination},
 		{"PUT", "/api/backups/external-destinations/{id}/exclusions/{service}", s.excludeService},
 		{"DELETE", "/api/backups/external-destinations/{id}/exclusions/{service}", s.includeService},
+		{"PUT", "/api/backups/external-destinations/{id}/database", s.setDestinationDatabase},
 		{"PUT", "/api/environments/{id}/backup", s.setEnvironmentBackup},
 		// Restic : une cible est une machine, une sauvegarde part d'une machine
 		// source. La machine est dans le chemin : la portée d'un jeton se juge

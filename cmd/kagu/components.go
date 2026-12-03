@@ -223,6 +223,12 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	resticBackups.SetAuditor(journal)
 	resticBackups.SetAlerter(alerts)
 	resticBackups.SetNight(cfg.Night())
+	// La base vers une destination externe : l'archive du plan de la base, puis
+	// le dossier qui la garde, enchaînés par restic (R-E3-2) ; le plan de la
+	// base laisse alors sa nuit à restic.
+	resticBackups.SetDatabaseArchiver(backups)
+	resticBackups.SetChain(actions)
+	backups.SetDatabaseCarrier(resticBackups)
 	relay := restic.NewBroker(machines, db, nil, logger)
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
 	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
@@ -232,7 +238,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	declared.SetAddressJudge(directory.NewAddressChecker())
 	actions.SetDeployed(declared)
 	actions.SetServiceLives(deployer)
-	resticBackups.SetChain(actions, deployer)
+	resticBackups.SetLives(deployer)
 	// La fin de support : activée tant que l'opérateur ne la coupe pas sous
 	// Paramètres. La machine Kagu lit endoflife.date une fois par jour,
 	// deux au plus, pour les produits des images présentes et les systèmes

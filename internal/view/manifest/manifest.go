@@ -35,6 +35,10 @@ type Directory interface {
 	// Proposals rend ce que l'export propose d'ajouter, depuis les conteneurs
 	// que les machines montrent sans que rien ne les déclare. Rien n'est écrit.
 	Proposals(ctx context.Context) ([]directory.Proposal, error)
+	// RegistryIsLocal dit si l'hôte d'un registre est local : le juge de la
+	// déclaration (R-D1-16), pour que le plan signale ce que l'écriture
+	// refuserait à un jeton.
+	RegistryIsLocal(ctx context.Context, host string) bool
 	Ignore(ctx context.Context, key directory.IgnoredKey) error
 	Unignore(ctx context.Context, key directory.IgnoredKey) error
 }

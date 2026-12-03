@@ -305,8 +305,15 @@ function originDetail(t: Translate, source: BackupSource, protection: BackupProt
   if (protection.origin === "archive") {
     return protection.name === "" ? (source.kind === "firewall" ? source.name : t("backup.source_kind_database")) : protection.name;
   }
-  return t(protection.scope === "vm" ? "backup.origin_restic_vm" : "backup.scope_service");
+  return t(RESTIC_ORIGIN_KEYS[protection.scope] ?? "backup.scope_service");
 }
+
+// Ce que dit une sauvegarde restic, par portée : un invité entier, le dossier
+// des archives de la base ; un service sinon.
+const RESTIC_ORIGIN_KEYS: Record<string, string> = {
+  vm: "backup.origin_restic_vm",
+  database: "backup.origin_restic_database",
+};
 
 function ProtectionFacts({ source, protection }: { source: BackupSource; protection: BackupProtection }) {
   const { t, language } = useI18n();

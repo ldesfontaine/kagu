@@ -134,11 +134,13 @@ func TestUnavailableReasons_AreTheClosedListTheAgentJudgesWith(t *testing.T) {
 	}
 	// Les droits qui écrivent, dans l'ordre des droits ; une liste écrite : un
 	// droit ajouté plus tard (probe.lan, ssh.keys) n'y entre pas tout seul.
-	want := []string{agentpolicy.CapabilityAgentUpdate, agentpolicy.CapabilityDockerDeploy, agentpolicy.CapabilityDockerUpdate, agentpolicy.CapabilityBackupReceive, agentpolicy.CapabilityBackupProduce, agentpolicy.CapabilityFilesWrite, agentpolicy.CapabilityProxmoxPower, agentpolicy.CapabilityProxmoxSnapshot, agentpolicy.CapabilityResticTarget, agentpolicy.CapabilityResticProduce, agentpolicy.CapabilityResticDocker, agentpolicy.CapabilityResticVerify, agentpolicy.CapabilityResticBrowse, agentpolicy.CapabilityResticRestore}
+	want := []string{agentpolicy.CapabilityAgentUpdate, agentpolicy.CapabilityDockerDeploy, agentpolicy.CapabilityDockerUpdate, agentpolicy.CapabilityBackupReceive, agentpolicy.CapabilityBackupProduce, agentpolicy.CapabilityFilesWrite, agentpolicy.CapabilityProxmoxPower, agentpolicy.CapabilityProxmoxSnapshot, agentpolicy.CapabilityResticTarget, agentpolicy.CapabilityResticProduce, agentpolicy.CapabilityResticDatabase, agentpolicy.CapabilityResticDocker, agentpolicy.CapabilityResticVerify, agentpolicy.CapabilityResticBrowse, agentpolicy.CapabilityResticRestore}
 	if !slices.Equal(JudgedCapabilities(), want) || slices.Contains(JudgedCapabilities(), agentpolicy.CapabilityObserve) {
 		t.Errorf("judged rights %v, want %v", JudgedCapabilities(), want)
 	}
-	order := agentpolicy.CapabilityNames()
+	// restic.database ne se lit que dans la politique : l'ordre est celui de tous
+	// les droits connus.
+	order := agentpolicy.Names()
 	if !slices.IsSortedFunc(JudgedCapabilities(), func(a, b string) int { return slices.Index(order, a) - slices.Index(order, b) }) {
 		t.Errorf("judged rights out of the order of the rights: %v", JudgedCapabilities())
 	}

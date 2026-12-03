@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Outlet, useMatch, useNavigate, useParams } from "react-router";
+import { Link, Outlet, useLocation, useMatch, useNavigate, useParams } from "react-router";
 
 import { useAlerts } from "../api/alerts";
 import { useBackupOverview } from "../api/backups";
@@ -22,6 +22,7 @@ import {
 } from "../api/directory";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
+import { Failure } from "../components/Failure";
 import { Field, Input } from "../components/Field";
 import { ModalForm } from "../components/ModalForm";
 import { Select } from "../components/Select";
@@ -47,6 +48,7 @@ import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useI18n, useT, type Translate } from "../i18n/context";
 import { projectHasPage, projectPagePath, serviceCrumbs, showsEnvironments } from "../lib/hierarchy";
 import { mainEnvironmentOf } from "../lib/projects";
+import { deployFailureOf } from "../lib/newServiceImage";
 import { formatUnitPorts, hasBindings, projectNames, unitKeyOf } from "../lib/directory";
 import { needsPort, observedPill } from "../lib/systemd";
 import { newMutePath } from "../lib/alerts";
@@ -136,7 +138,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       ) : onVersions && releases !== undefined && releases !== null ? (
         <ServiceReleases releases={releases} />
       ) : onAddresses ? (
-        <AddressesTab serviceID={service.id} addresses={service.addresses} />
+        <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
       ) : (
         <ServiceOverview service={service} projects={projects} gap={gap} />
       )}
@@ -252,9 +254,13 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
   const t = useT();
   const showMachine = useShowsMachine();
   const names = projectNames(projects);
+  // « Déployer » de « Nouveau service » a déclaré puis échoué à déployer : son
+  // refus s'affiche ici, au-dessus de la carte qui sait redéployer.
+  const deployFailure = deployFailureOf(useLocation().state);
   return (
     <div className="service-columns">
       <div className="service-main">
+        <Failure error={deployFailure} />
         <AlertsCard serviceID={service.id} />
         <Card className="scroll-x">
           <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />

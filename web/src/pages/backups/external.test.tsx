@@ -7,12 +7,13 @@ import type { BackupEnvironment, BackupMachine, BackupOverview, BackupProtection
 import type { MenuAction } from "../../components/MoreMenu";
 import type { RefusalFix } from "../../api/client";
 import { ago } from "../../lib/time";
-import { DeleteDestinationDialog, EnvironmentOffDialog, EnvironmentsSection, ExternalDestinationsSection } from "./ExternalDestinations";
+import { DeleteDestinationDialog, EnvironmentOffDialog, EnvironmentsSection, ExternalDestinationsSection, PlanToggleDialog } from "./ExternalDestinations";
 import { ExternalDestinationModal, RecoveryKeyDialog } from "./ExternalDestinationModal";
 import { SourceCard } from "./SourceCard";
 
 // Sans serveur, la traduction rend la clé suivie de ses arguments.
 const t = (key: string, ...args: unknown[]) => [key, ...args].join(" ");
+vi.mock("../../lib/product", () => ({ productName: () => "ProductName" }));
 vi.mock("../../i18n/context", () => ({ useT: () => t, useI18n: () => ({ t, language: "fr" }), usePendingLine: () => "" }));
 
 // Le menu « … » ne rend que son bouton : la doublure rend ses choix.
@@ -101,6 +102,7 @@ const destination = (overrides: Partial<ExternalDestination> = {}): ExternalDest
     retention,
     created_at: daysAgo(20),
     test: { state: "succeeded", reason: "", at: daysAgo(1) },
+    database_included: true,
     sources: [repository("vps")],
     services: [planned("nextcloud")],
     ...overrides,
@@ -259,10 +261,34 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
       />,
     );
     const boxes = inputsOf(markup).filter((input) => input.includes('type="checkbox"'));
-    expect(boxes).toHaveLength(2);
+    // La base de Kagu d'abord, puis un service par ligne.
+    expect(boxes).toHaveLength(3);
     expect(boxes[0]).toContain('checked=""');
-    expect(boxes[1]).not.toContain("checked");
+    expect(boxes[1]).toContain('checked=""');
+    expect(boxes[2]).not.toContain("checked");
     expect(markup).toContain(`backup.external_excluded lucas ${ago(t, excludedAt, Date.now())}`);
+  });
+
+  it("R-E3-2 : la base de Kagu est la première ligne du plan, cochée d'avance ; décochée, elle dit « sortie du plan »", () => {
+    const first = render(<ExternalDestinationsSection overview={overview()} />);
+    const plan = first.slice(first.indexOf("backup.external_plan_text"));
+    expect(plan.slice(0, plan.indexOf("</div>", plan.indexOf("backup-path-line")))).toContain("backup.external_database ProductName");
+    expect(inputsOf(first).filter((input) => input.includes('type="checkbox"'))[0]).toContain('checked=""');
+    expect(first).not.toContain("backup.external_database_off<");
+
+    const off = render(<ExternalDestinationsSection overview={overview({ destinations: [destination({ database_included: false })] })} />);
+    expect(inputsOf(off).filter((input) => input.includes('type="checkbox"'))[0]).not.toContain("checked");
+    expect(off).toContain("backup.external_database_off");
+  });
+
+  it("R-E3-2 : cocher ou décocher la base se confirme d'un clic (niveau 3), sans mot de passe", () => {
+    const off = render(<PlanToggleDialog destination={{ id: "dst_1", name: "coffre" }} database={true} onClose={() => {}} />);
+    expect(off).toContain("backup.external_database_off_confirm");
+    expect(off).toContain("backup.external_exclude");
+    const on = render(<PlanToggleDialog destination={{ id: "dst_1", name: "coffre" }} database={false} onClose={() => {}} />);
+    expect(on).toContain("backup.external_database_on_confirm");
+    expect(on).toContain("backup.external_include");
+    expect(off).not.toContain('id="reauth-password"');
   });
 
   it("R-E3-18 : chaque environnement a sa case « Sauvegarder cet environnement », cochée par défaut", () => {

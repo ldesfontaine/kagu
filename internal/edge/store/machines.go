@@ -17,7 +17,7 @@ import (
 // Une machine se lit avec son agent courant : l'actif, sinon le dernier
 // révoqué ; et ce que le jeton qui l'a enrôlé demandait.
 const machineSelect = `SELECT m.id, m.name, m.hostname, m.address, m.os, m.arch, m.created_at, m.update_last, m.role,
-		m.kind, m.kind_override, m.host_override,
+		m.base_domain, m.public_name, m.kind, m.kind_override, m.host_override,
 		a.id, a.public_key, a.version, a.root_dir, a.enrolled_at, a.last_seen_at, a.revoked_at,
 		a.server_key_fingerprint, a.run_as_uid, a.run_as_name, t.requested_capabilities, a.rollback_version, a.anchors, a.service_rollback_version,
 		a.policy_source, a.policy_digest, a.policy_refusal, a.policy_refusal_detail, a.protocol, a.rights_until, a.root_equivalent, a.order_kinds, a.seal_public_key
@@ -269,6 +269,27 @@ func (db *DB) SetRole(ctx context.Context, machineID string, role machine.Role) 
 	result, err := db.sql.ExecContext(ctx, `UPDATE machines SET role = ? WHERE id = ?`, string(role), machineID)
 	if err != nil {
 		return fmt.Errorf("set machine role: %w", err)
+	}
+	return notFoundIfNoRow(result, machine.ErrNotFound)
+}
+
+// SetBaseDomain pose le domaine de base, déjà mis en forme par machine ;
+// l'index unique est le seul juge de R-D5-23.
+func (db *DB) SetBaseDomain(ctx context.Context, machineID, baseDomain string) error {
+	result, err := db.sql.ExecContext(ctx, `UPDATE machines SET base_domain = ? WHERE id = ?`, baseDomain, machineID)
+	if isUniqueViolation(err) {
+		return machine.ErrBaseDomainTaken
+	}
+	if err != nil {
+		return fmt.Errorf("set machine base domain: %w", err)
+	}
+	return notFoundIfNoRow(result, machine.ErrNotFound)
+}
+
+func (db *DB) SetPublicName(ctx context.Context, machineID, publicName string) error {
+	result, err := db.sql.ExecContext(ctx, `UPDATE machines SET public_name = ? WHERE id = ?`, publicName, machineID)
+	if err != nil {
+		return fmt.Errorf("set machine public name: %w", err)
 	}
 	return notFoundIfNoRow(result, machine.ErrNotFound)
 }
@@ -559,7 +580,7 @@ func scanMachine(row scanner) (machine.Machine, error) {
 	var rollbackVersion, serviceRollbackVersion sql.NullInt64
 	var anchors, policySource, policyDigest, policyRefusal, policyRefusalDetail, protocol, rightsUntil, orderKinds sql.NullString
 	var rootEquivalent sql.NullBool
-	err := row.Scan(&m.ID, &m.Name, &m.Hostname, &m.Address, &m.OS, &m.Arch, &createdAt, &m.UpdateLast, &role, &kind, &kindOverride, &hostOverride,
+	err := row.Scan(&m.ID, &m.Name, &m.Hostname, &m.Address, &m.OS, &m.Arch, &createdAt, &m.UpdateLast, &role, &m.BaseDomain, &m.PublicName, &kind, &kindOverride, &hostOverride,
 		&agentID, &publicKey, &version, &rootDir, &enrolledAt, &lastSeenAt, &revokedAt, &serverKey, &runAsUID, &runAsName, &requested, &rollbackVersion, &anchors, &serviceRollbackVersion,
 		&policySource, &policyDigest, &policyRefusal, &policyRefusalDetail, &protocol, &rightsUntil, &rootEquivalent, &orderKinds, &sealPublicKey)
 	if err != nil {

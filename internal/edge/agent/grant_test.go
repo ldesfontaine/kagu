@@ -281,3 +281,42 @@ func TestNotePolicyFormat_TheAgentSaysItReadsThePolicy(t *testing.T) {
 		t.Fatalf("noted %d, stored %+v", noted.PolicyFormat, stored)
 	}
 }
+
+// R-A3-8, E03-10 : GrantRightsAlone saute le plan ; un droit qui demande le
+// groupe docker, la porte root, le jeton Proxmox, un dossier ou la porte
+// vzdump y est refusé, et rien ne s'écrit ni ne se pose.
+func TestR_A3_8_E03_10_GrantRightsAloneRefusesWhatAsksTheSystem(t *testing.T) {
+	// Construits à la main : terminal.host, network.private, terminal.container
+	// et service.free ne se lisent que dans la politique (R-A3-10).
+	for _, granted := range []agentpolicy.Capability{
+		{Name: agentpolicy.CapabilityDockerDeploy}, {Name: agentpolicy.CapabilityDockerUpdate}, {Name: agentpolicy.CapabilityResticDocker},
+		{Name: agentpolicy.CapabilityTerminalContainer}, {Name: agentpolicy.CapabilityServiceFree},
+		{Name: agentpolicy.CapabilityTerminalHost, Paths: []string{"root"}}, {Name: agentpolicy.CapabilityNetworkPrivate, Paths: []string{"1"}},
+		{Name: agentpolicy.CapabilityProxmoxPower}, {Name: agentpolicy.CapabilityProxmoxSnapshot},
+		{Name: agentpolicy.CapabilityFilesWrite, Paths: []string{"/srv/a"}}, {Name: agentpolicy.CapabilityBackupReceive, Paths: []string{"/srv/b"}},
+		{Name: agentpolicy.CapabilityResticTarget, Paths: []string{"/srv/c"}}, {Name: agentpolicy.CapabilityBackupProduce, Paths: []string{agentpolicy.ProducerProxmoxVzdump}},
+	} {
+		t.Run(granted.Name, func(t *testing.T) {
+			b := newPolicyBench(t)
+			_, err := GrantRightsAlone(b.opts, []agentpolicy.Capability{granted}, agentpolicy.Term{}, func(PolicyChange) error {
+				t.Fatal("asked about a refused grant")
+				return nil
+			})
+			if !errors.Is(err, ErrGrantNeedsPlan) {
+				t.Fatalf("err %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(b.opts.Place.Dir, policyFile)); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("refused grant wrote: %v", err)
+			}
+		})
+	}
+}
+
+// Le droit que la montée pose (restic.database) ne demande rien : il passe.
+func TestR_A3_8_E03_10_GrantRightsAloneStillGrantsWhatAsksNothing(t *testing.T) {
+	b := newPolicyBench(t)
+	change, err := GrantRightsAlone(b.opts, []agentpolicy.Capability{{Name: agentpolicy.CapabilityResticDatabase}}, agentpolicy.Term{}, accept)
+	if err != nil || !change.Changed() {
+		t.Fatalf("%+v %v", change, err)
+	}
+}

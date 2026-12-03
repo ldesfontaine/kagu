@@ -172,11 +172,19 @@ func TestRegistryRight_ResticOrdersNeedTheTargetOrTheSourceRight(t *testing.T) {
 	want := map[agentwire.Kind]string{
 		agentwire.KindResticTargetSetup: "restic.target", agentwire.KindResticUserAdd: "restic.target",
 		agentwire.KindResticUserRemove: "restic.target",
-		agentwire.KindResticProvision:  "restic.produce", agentwire.KindResticBackup: "restic.produce",
+		agentwire.KindResticProvision:  "restic.produce", agentwire.KindResticExternalProvision: "restic.database",
 	}
 	for kind, right := range want {
 		if spec, ok := agentwire.SpecOf(kind); !ok || spec.Right != right {
 			t.Errorf("%s: %q %v", kind, spec.Right, ok)
+		}
+	}
+	// restic.backup : le droit se calcule sur la portée (ARB-69).
+	for scope, right := range map[string]string{
+		agentwire.ResticScopeService: "restic.produce", agentwire.ResticScopeVM: "restic.produce", agentwire.ResticScopeDatabase: "restic.database",
+	} {
+		if got := agentwire.RightOfBackupScope(scope); got != right {
+			t.Errorf("restic.backup scope %s: %q, want %q", scope, got, right)
 		}
 	}
 	for _, kind := range agentwire.OrderKinds() {

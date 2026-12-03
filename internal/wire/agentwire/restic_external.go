@@ -26,6 +26,11 @@ const ExternalKindS3 = "s3"
 // Un agent qui ne l'annonce pas n'en reçoit aucun (R-B2-8).
 const ResticExternalRevision = 2
 
+// ResticDatabaseRevision : le numéro de restic.backup dont la portée peut être
+// « database ». Un agent qui ne l'annonce pas n'en reçoit aucun : le serveur
+// le dit avant l'envoi (action.agent_outdated), au lieu d'un bad_order.
+const ResticDatabaseRevision = 3
+
 // externalRepoPrefix nomme, dans restic.backup, restic.retain et restic.verify,
 // un dépôt qui n'est pas celui d'une cible : « external:<destination> ».
 const externalRepoPrefix = "external:"
@@ -214,10 +219,11 @@ func validateRepository(user, repo string) error {
 }
 
 // repositoryRight : le dépôt d'une destination est celui de la source elle-même,
-// couvert par restic.produce ; celui d'une cible garde le droit du genre.
+// au droit restic.database, que restic.produce couvre ; celui d'une cible
+// garde le droit du genre.
 func repositoryRight(repo, targetRight string) string {
 	if repo != "" {
-		return agentpolicy.CapabilityResticProduce
+		return agentpolicy.CapabilityResticDatabase
 	}
 	return targetRight
 }

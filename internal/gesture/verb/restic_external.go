@@ -25,7 +25,7 @@ func init() {
 	Default.MustRegister(Verb{
 		ID: "restic.destination.test", Route: "POST /api/backups/external-destinations/{id}/actions/test", Params: []string{"id"}, Body: []string{},
 		Label: "api_token.verb_restic_destination_test", Summary: "api_token.verb_restic_destination_test_text",
-		Level: 3, Reason: reason, Order: agentwire.KindResticExternalProvision, Right: agentpolicy.CapabilityResticProduce, Audit: audit.ResticDestinationTest,
+		Level: 3, Reason: reason, Order: agentwire.KindResticExternalProvision, Right: agentpolicy.CapabilityResticDatabase, Audit: audit.ResticDestinationTest,
 	})
 	Default.MustRegister(Verb{
 		ID: "restic.destination.delete", Route: "DELETE /api/backups/external-destinations/{id}", Params: []string{"id"}, Body: []string{"confirm_name"},
@@ -41,6 +41,13 @@ func init() {
 		ID: "restic.plan.include", Route: "DELETE /api/backups/external-destinations/{id}/exclusions/{service}", Params: []string{"id", "service"}, Body: []string{},
 		Label: "api_token.verb_restic_plan_include", Summary: "api_token.verb_restic_plan_include_text",
 		Level: 3, Reason: reason, Audit: audit.ResticDestinationInclude,
+	})
+	// La case « base » d'une destination : décochée, la base de Kagu n'y part plus.
+	// Un choix de l'opérateur, sans alerte (R-E3-18).
+	Default.MustRegister(Verb{
+		ID: "restic.destination.database.set", Route: "PUT /api/backups/external-destinations/{id}/database", Params: []string{"id"}, Body: []string{"included"},
+		Label: "api_token.verb_restic_destination_database_set", Summary: "api_token.verb_restic_destination_database_set_text",
+		Level: 3, Reason: reason, Audit: audit.ResticDestinationDatabase,
 	})
 	// La case d'un environnement (R-E3-18) : décochée, ses services sortent du
 	// plan de chaque destination.

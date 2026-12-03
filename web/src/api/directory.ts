@@ -208,6 +208,8 @@ export interface AddressesResponse {
 export interface DeclaredServiceDetail extends DeclaredService {
   links: ServiceBindings;
   addresses: Address[];
+  // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
+  proposed_address: string;
 }
 
 export interface DeclaredServicesResponse {
@@ -355,6 +357,10 @@ export interface ServiceRequest {
   units: ServiceUnitRequest[];
   // Vide : rangé nulle part.
   environment_id: string;
+  // L'environnement d'un projet qui existe, ou un projet neuf et son
+  // principal, créés avec le service ; un seul des trois champs de rangement.
+  new_environment?: { project_id: string; name: string };
+  new_project?: { name: string; environment: string };
   // Présent seulement quand la personne a confirmé que l'image vient d'un
   // registre sur sa machine ou son réseau (directory.registry_local).
   local_registry?: true;
@@ -366,7 +372,7 @@ type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitCompose
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
 export interface ProposalResponse {
-  definition: Omit<ServiceRequest, "units" | "local_registry"> & { units: ProposedUnit[] };
+  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment" | "new_project"> & { units: ProposedUnit[] };
 }
 
 // publication nul : le projet n'est pas publié. environment : le nom du
@@ -465,6 +471,27 @@ export function useShownProjects(wanted = true): Resource<ShownProjectsResponse>
 // id nul : rien à lire (un formulaire de création).
 export function useProject(id: string | null): Resource<Project> {
   return useResource<Project>(id === null ? null : () => projectPath(id));
+}
+
+// Ce qu'un service en déclaration recevrait comme adresse : la machine, son
+// rangement (vides : non rangé) et son nom.
+export interface AddressProposalFor {
+  machineID: string;
+  projectID: string;
+  environmentID: string;
+  name: string;
+}
+
+// host vide : la machine n'a pas de domaine de base.
+export interface AddressProposal {
+  host: string;
+}
+
+// L'adresse que le serveur propose (R-D5-6) ; l'écran ne la compose pas.
+// wanted nul : rien à lire.
+export function useAddressProposal(wanted: AddressProposalFor | null): Resource<AddressProposal> {
+  const query = wanted === null ? null : new URLSearchParams({ machine_id: wanted.machineID, project_id: wanted.projectID, environment_id: wanted.environmentID, name: wanted.name });
+  return useResource<AddressProposal>(query === null ? null : `${directoryPath}/address-proposal?${query.toString()}`);
 }
 
 // D'où part une proposition : un conteneur que la machine montre, ou une unité
@@ -603,6 +630,18 @@ export function usePlacementChoices(): Resource<PlacementChoicesResponse> {
   return useResource<PlacementChoicesResponse>(`${directoryPath}/placement-choices`);
 }
 
+// Le port à publier que le serveur propose sur une machine : le premier libre
+// à partir de 8081 (0 : aucun). via_proxy : un proxy la sert, le port ne se dit pas.
+export interface ProposedPort {
+  host_port: number;
+  via_proxy: boolean;
+}
+
+// machineID vide : rien à lire (la machine n'est pas encore connue).
+export function useProposedPort(machineID: string): Resource<ProposedPort> {
+  return useResource<ProposedPort>(machineID === "" ? null : `${directoryPath}/proposed-port?machine=${encodeURIComponent(machineID)}`);
+}
+
 // Ce que l'opérateur lit avant de déployer : où le service ira, ce qu'il y
 // aura, et où il en est.
 export interface DeployPlan {
@@ -664,6 +703,9 @@ export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awa
 export interface ServiceRelease {
   number: number;
   state: ReleaseState;
+  // L'empreinte tirée de l'image de chaque unité ; null si l'ordre n'en a
+  // rapporté aucune.
+  image_digests: Record<string, string> | null;
   judged_by: string;
   reason: string;
   // null une fois le run purgé.

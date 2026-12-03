@@ -13,7 +13,8 @@ func init() {
 		ID: AddServiceAddress, Route: "POST /api/directory/services/{id}/addresses", Params: []string{"id"},
 		Body: []string{"host", "path"}, Target: TargetService,
 		Label: "api_token.verb_service_address_add", Summary: "api_token.verb_service_address_add_text",
-		Level: 2, Token: true, Audit: audit.ServiceAddressAdd,
+		Reverse: "service.address.remove",
+		Level:   1, Token: true, Bounded: true, Audit: audit.ServiceAddressAdd,
 	})
 	Default.MustRegister(Verb{
 		ID: "service.address.remove", Route: "DELETE /api/directory/services/{id}/addresses/{address}", Params: []string{"id", "address"},
