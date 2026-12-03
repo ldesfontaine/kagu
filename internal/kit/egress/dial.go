@@ -102,6 +102,13 @@ func HostName(host string) string {
 	return host
 }
 
+// HasPort dit si un hôte écrit porte un port : « registry.lan:5000 » et
+// « [::1]:5000 » oui ; « registry.lan », « [::1] » et « ::1 » non.
+func HasPort(host string) bool {
+	_, _, err := net.SplitHostPort(host)
+	return err == nil
+}
+
 var (
 	// 100.64.0.0/10 (RFC 6598, Tailscale et les opérateurs) : ni IsPrivate
 	// ni IsLoopback ne le couvrent.
