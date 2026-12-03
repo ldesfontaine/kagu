@@ -58,7 +58,7 @@ func TestR_E3_14_TheSingleMachineTextSaysWhatIsAtStakeAndTheWaysOut(t *testing.T
 		t.Fatal(err)
 	}
 	text := strings.ToLower(catalogs[Default].Get("restic.destination_single_machine"))
-	for _, wanted := range []string{"effacerait", "fermée", "révoque", "une par machine", "bornés par machine"} {
+	for _, wanted := range []string{"effacerait", "fermée", "révoquez", "une par machine", "bornés par machine"} {
 		if !strings.Contains(text, wanted) {
 			t.Errorf("restic.destination_single_machine = %q : il dit %q", text, wanted)
 		}

@@ -29,7 +29,7 @@ const (
 	neighbourPath = "kagu/nas-1a2b3c4d"
 )
 
-var witnessKeyShape = regexp.MustCompile(`^` + regexp.QuoteMeta(sourcePath) + `/kagu-witness-[0-9a-f]{16,}$`)
+var witnessKeyShape = regexp.MustCompile(`^` + regexp.QuoteMeta(sourcePath+"/"+witnessPrefix) + `[0-9a-f]{16,}$`)
 
 // witnessBench provisionne la source sur le faux S3 avec les identifiants
 // témoins de la source ; l'administrateur et le voisin existent chez le
@@ -101,7 +101,7 @@ func TestR_E3_15_TheWitnessTouchesOnlyItsOwnRandomObject(t *testing.T) {
 	}
 	for _, request := range s3.seen() {
 		if request.method == "GET" {
-			if !strings.HasPrefix(request.prefix, sourcePath+"/kagu-witness-") && request.prefix != sourcePath+"/" {
+			if !strings.HasPrefix(request.prefix, sourcePath+"/"+witnessPrefix) && request.prefix != sourcePath+"/" {
 				t.Errorf("liste du préfixe %q : le témoin ne lit que le sien", request.prefix)
 			}
 			continue

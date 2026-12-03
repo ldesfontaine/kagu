@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/s3probe"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -19,7 +20,7 @@ import (
 const (
 	// witnessPrefix nomme l'objet témoin, sous le dépôt de la source, suivi
 	// d'un aléa : le témoin ne touche jamais une donnée du dépôt.
-	witnessPrefix = "kagu-witness-"
+	witnessPrefix = brand.ID + "-witness-"
 	// Un essai fait au plus six requêtes ; le témoin reste chez le
 	// fournisseur, en version, et part avec la rétention du seau.
 	resticWitnessTimeout = 3 * time.Minute

@@ -12,14 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Les critères 13 et 14 d'E3 sur un vrai MinIO, avec le vrai restic et `mc`
 // (le client de MinIO) pour poser utilisateurs, politiques, versions et
 // rétention. Le test saute sans les trois binaires (KAGU_TEST_MINIO,
-// KAGU_TEST_RESTIC, KAGU_TEST_MC, ou le PATH) ; `make test-tools` ne pose pas
-// encore `mc` (ses binaires ne sont plus publiés : il se compile).
+// KAGU_TEST_RESTIC, KAGU_TEST_MC, ou le PATH) ; `make test-tools` les pose, et
+// `make test` les passe ; en CI, leur absence fait échouer.
 
 const (
 	pathA = "kagu/machine-a-0a1b2c3d"
@@ -58,7 +59,12 @@ func newMinioAdmin(t *testing.T) minioAdmin {
 	t.Helper()
 	admin := minioAdmin{mc: lookTool(t, "KAGU_TEST_MC", "mc"), config: t.TempDir()}
 	admin.minioFixture = startMinIO(t)
-	admin.must(t, "alias", "set", "admin", admin.Endpoint, admin.User, admin.Password)
+	// /minio/health/ready répond avant que MinIO accepte des identifiants
+	// (« Server not initialized yet ») : l'alias se pose dès qu'il les accepte.
+	waittest.Until(t, "minio to accept the admin alias", func() bool {
+		_, err := admin.run("alias", "set", "admin", admin.Endpoint, admin.User, admin.Password)
+		return err == nil
+	})
 	return admin
 }
 
