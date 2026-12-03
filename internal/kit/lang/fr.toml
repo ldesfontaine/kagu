@@ -4584,6 +4584,12 @@ folder_unreadable = "Le dossier de la version, ou l'un de ses fichiers, manque o
 signature_missing = "Signature absente : la version n'a pas de SHA256SUMS.minisig à côté de ses sommes. Une version que rien ne signe ne s'installe pas."
 no_space = "Le disque de l'état s'est rempli pendant l'import de la version : libérez de la place sous state_dir, puis importez-la de nouveau. Rien n'a été rangé."
 
+[step]
+files = "Fichiers écrits"
+images = "Images téléchargées"
+started = "Conteneurs démarrés"
+health = "Santé"
+
 [step.enroll]
 system = "Système reconnu"
 docker = "Docker installé"

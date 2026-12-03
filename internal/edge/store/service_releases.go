@@ -53,7 +53,9 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // le finit, par deploy.ReleaseStateOf (R-D2-9). Une réussite passe d'abord
 // l'active d'avant en superseded : l'index n'en admet qu'une. Un run sans
 // version, encore ouvert, ou dont la version est déjà close ne change rien.
-func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, at time.Time) error {
+// judgedBy est ce que l'agent dit avoir jugé (R-D2-1) ; vide, la version
+// garde ce qu'elle porte (deploy.JudgedByNone).
+func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, judgedBy string, at time.Time) error {
 	state, settles := deploy.ReleaseStateOf(run)
 	if !settles {
 		return nil
@@ -73,8 +75,9 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, at time.Time
 			return fmt.Errorf("supersede active release: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ?, reason = ?, settled_at = ? WHERE id = ?`,
-		string(state), run.Reason, at.Unix(), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by) WHERE id = ?`,
+		string(state), run.Reason, at.Unix(), judgedBy, id); err != nil {
 		return fmt.Errorf("settle release: %w", err)
 	}
 	return nil

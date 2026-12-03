@@ -95,7 +95,7 @@ type DockerSecret struct {
 // un service n'a pas plus de 32 unités (directory.MaxUnits).
 const (
 	MaxComposeBytes = 64 << 10
-	MaxDataDirs     = maxComposeUnits * MaxDataMounts
+	MaxDataDirs     = MaxComposeUnits * MaxDataMounts
 )
 
 // IsComposeProject : un nom de projet Compose. Il ne dit rien du dossier : le

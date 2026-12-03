@@ -30,6 +30,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -159,6 +160,8 @@ type dockerJob struct {
 	update bool
 	root   string
 	runID  string
+	// Les étapes et le rapport que l'exécution remplit, à rendre au serveur.
+	trail *deployTrail
 }
 
 // readDockerOrder juge l'ordre avant de l'accepter : un ordre mal formé est
@@ -174,7 +177,7 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	if !update && params.Project != agentwire.ComposeProjectOf(params.Folder) {
 		return dockerJob{}, bad
 	}
-	job := dockerJob{params: params, update: update, root: root, runID: order.RunID}
+	job := dockerJob{params: params, update: update, root: root, runID: order.RunID, trail: &deployTrail{}}
 	// Le filet ne se pose que sur une montée, avec des bornes que l'agent juge.
 	if rollback := job.params.Rollback; rollback != nil && (!update || !rollback.IsValid()) {
 		return dockerJob{}, bad
@@ -531,21 +534,25 @@ func isComposeNewEnough(version string) bool {
 }
 
 // writeAndUp écrit le dossier du service, ouvert par deployService, et lance
-// Compose.
+// Compose. Rien ne juge la santé : l'étape est sautée.
 func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	written, err := t.writeFiles(dir, job)
 	summary = append(summary, written...)
+	job.trail.tick(step.DeployFiles, stepStateOf(err), t.now())
 	if err != nil {
 		return summary, err
 	}
+	env := envOf(dir, job)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
+	t.noteUp(ctx, job.trail, job.params.Project, env, upErr)
 	// Compose cite parfois une ligne de l'.env (une erreur de syntaxe) : ses
 	// valeurs sont masquées avant de partir au serveur.
-	lines = redactLines(lines, envSecrets(envOf(dir, job), t.logger), redactedText)
+	lines = redactLines(lines, envSecrets(env, t.logger), redactedText)
 	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
 	if upErr != nil {
 		return output, failWith(agentwire.ReasonComposeFailed, upErr)
 	}
+	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
 	return output, nil
 }
 
@@ -670,10 +677,8 @@ func envSecrets(env string, logger *slog.Logger) []string {
 			}
 		}
 	}
-	// L'agent n'a pas l'environnement de l'opérateur : rien n'en sort.
-	noEnvironment := func(string) (string, bool) { return "", false }
 	var values []string
-	parsed, err := dotenv.UnmarshalBytesWithLookup([]byte(env), noEnvironment)
+	parsed, err := envEntries(env)
 	if err != nil {
 		logger.Warn("env file refused by the dotenv reader, masking every value on a cautious read")
 		values = cautiousEnvValues(env)
@@ -691,6 +696,15 @@ func envSecrets(env string, logger *slog.Logger) []string {
 	}
 	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
 	return secrets
+}
+
+// envEntries lit un .env comme Compose le lit, avec sa bibliothèque dotenv :
+// la seule lecture d'un .env de l'agent. Le masque (envSecrets) en prend les
+// valeurs, le rapport d'un déploiement les noms (envNamesOf).
+func envEntries(env string) (map[string]string, error) {
+	// L'agent n'a pas l'environnement de l'opérateur : rien n'en sort.
+	noEnvironment := func(string) (string, bool) { return "", false }
+	return dotenv.UnmarshalBytesWithLookup([]byte(env), noEnvironment)
 }
 
 // quotedWithoutQuotes rend la valeur comme Compose la cite dans ses erreurs
@@ -743,11 +757,16 @@ func redactLines(lines []agentwire.OutputLine, secrets []string, marker string) 
 	return redacted
 }
 
-// dockerResultOf rend ce que le serveur lira d'un déploiement fini. Ce que
-// l'agent a refusé avant d'écrire est « refusé » (rien n'a changé) ; Compose
-// qui échoue, ou une écriture qui manque, est « échoué ».
-func dockerResultOf(runID string, output []agentwire.OutputLine, err error) agentwire.ActionResult {
+// dockerResultOf rend ce que le serveur lira d'un déploiement fini, ses
+// étapes et sa section deploy comprises. Ce que l'agent a refusé avant
+// d'écrire est « refusé » (rien n'a changé) ; Compose qui échoue, ou une
+// écriture qui manque, est « échoué ».
+func dockerResultOf(runID string, output []agentwire.OutputLine, trail deployTrail, err error) agentwire.ActionResult {
 	result := resultOf(runID, output, err)
+	result.Steps = trail.Steps
+	if !trail.Report.IsEmpty() {
+		result.Deploy = &trail.Report
+	}
 	var failed *orderError
 	if errors.As(err, &failed) {
 		result.Journal = failed.journal

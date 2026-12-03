@@ -388,7 +388,40 @@ type ActionResult struct {
 	// de version revenue en arrière, valeurs de l'.env masquées ; absent pour
 	// les autres ordres.
 	Journal []string `json:"journal,omitempty"`
+	// Ce que la version d'un docker.deploy ou d'un docker.update garde de ce
+	// qui a tourné ; absent pour les autres ordres, et pour un ordre refusé
+	// avant toute écriture.
+	Deploy *DeployReport `json:"deploy,omitempty"`
 }
+
+// DeployReport est la section deploy d'un résultat (R-D2-1).
+type DeployReport struct {
+	// L'empreinte tirée de l'image de chaque unité, {"app":"sha256:…"}. Une
+	// image construite sur la machine n'en a pas : son unité est absente.
+	ImageDigests map[string]string `json:"image_digests,omitempty"`
+	// Ce qui a jugé la santé : JudgedByHealthcheck, JudgedByStable, ou vide
+	// quand l'ordre n'a pas jugé.
+	JudgedBy string `json:"judged_by,omitempty"`
+	// Les noms des variables de l'.env que Compose lit, triés ; jamais une
+	// valeur ni une longueur (D3 §5).
+	EnvNames []string `json:"env_names,omitempty"`
+}
+
+// IsEmpty : rien à rapporter, la section ne part pas.
+func (r DeployReport) IsEmpty() bool {
+	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0
+}
+
+// Ce qui juge la santé chez l'agent : le HEALTHCHECK de chaque conteneur, ou
+// la tenue en marche sans redémarrage. Les sondes du serveur (probes) ne
+// viennent jamais d'un agent.
+const (
+	JudgedByHealthcheck = "healthcheck"
+	JudgedByStable      = "stable"
+)
+
+// MaxEnvNames : les noms de l'.env qu'un rapport porte au plus.
+const MaxEnvNames = 128
 
 // Ce qu'un journal de montée ratée porte au plus : vingt lignes, deux Kio.
 const (

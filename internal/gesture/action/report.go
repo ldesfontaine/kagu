@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -110,7 +111,41 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal}, nil
+	judgedBy, err := readDeploy(reported.Deploy)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, JudgedBy: judgedBy}, nil
+}
+
+// readDeploy juge la section deploy d'un déploiement (R-D2-1) et rend ce qui
+// a jugé la santé, vide si rien. Une unité porte le nom d'une unité, une
+// empreinte la forme sha256:<64 hex>, un nom de l'.env la forme d'une
+// variable : jamais « NOM=valeur » ni une longueur (D3 §5). Les sondes ne
+// jugent qu'au serveur : un agent ne les invoque pas. Les noms, bornés, ne
+// sont pas gardés.
+func readDeploy(reported *agentwire.DeployReport) (string, error) {
+	if reported == nil {
+		return "", nil
+	}
+	if len(reported.ImageDigests) > agentwire.MaxComposeUnits || len(reported.EnvNames) > agentwire.MaxEnvNames {
+		return "", fmt.Errorf("%w: deploy section too long", ErrReportInvalid)
+	}
+	for unit, digest := range reported.ImageDigests {
+		if !shape.UnitName(unit) || !shape.Digest(digest) {
+			return "", fmt.Errorf("%w: image digest", ErrReportInvalid)
+		}
+	}
+	for _, name := range reported.EnvNames {
+		if !agentwire.IsComposeEnvKey(name) {
+			return "", fmt.Errorf("%w: env name", ErrReportInvalid)
+		}
+	}
+	switch reported.JudgedBy {
+	case "", agentwire.JudgedByHealthcheck, agentwire.JudgedByStable:
+		return reported.JudgedBy, nil
+	}
+	return "", fmt.Errorf("%w: judged by", ErrReportInvalid)
 }
 
 // readSteps juge les étapes d'un run : au plus ce que le protocole porte,

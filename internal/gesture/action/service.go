@@ -99,6 +99,9 @@ type Result struct {
 	// Les dernières lignes de journal d'une montée de version revenue en
 	// arrière ; elles partent dans l'alerte et ne sont pas gardées avec le run.
 	Journal []string
+	// Ce qui a jugé la santé d'un déploiement, que sa version garde ; vide
+	// si l'agent n'a pas jugé.
+	JudgedBy string
 }
 
 type Service struct {
