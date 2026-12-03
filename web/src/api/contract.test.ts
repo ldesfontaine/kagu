@@ -1151,6 +1151,8 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     snapshot: dictionaryOf(value),
     requested_at: value,
     settled_at: value,
+    reverts_number: value,
+    revertible: value,
   }),
   pending_changes: value,
   failure_band: value,

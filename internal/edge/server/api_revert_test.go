@@ -1,0 +1,178 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
+
+// Le retour par l'API (R-D2-3, R-D2-9).
+
+// revertBench : le service déployable de deploySetupSession et de quoi faire
+// parler son agent.
+type revertBench struct {
+	server  *testServer
+	id      string
+	session *machine.Session
+}
+
+func newRevertBench(t *testing.T) *revertBench {
+	t.Helper()
+	server := newTestServer(t)
+	id, session := deploySetupSession(t, server, "observe,docker.deploy,docker.update")
+	return &revertBench{server: server, id: id, session: session}
+}
+
+// deployment poste un geste de déploiement et fait rapporter state par
+// l'agent, avec l'empreinte tirée de chaque unité.
+func (b *revertBench) deployment(t *testing.T, path string, state agentwire.ActionState, reason string) actionRunJSON {
+	t.Helper()
+	sent := callAPI(b.server.Server, http.MethodPost, "/api/directory/services/"+b.id+path, map[string]any{})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("%s: %d %s", path, sent.Code, sent.Body.String())
+	}
+	var run actionRunJSON
+	decodeAPI(t, sent, &run)
+	digests := agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64), "db": "sha256:" + strings.Repeat("d", 64)}
+	result := agentwire.ActionResult{RunID: run.ID, State: state, Reason: reason, Deploy: &agentwire.DeployReport{ImageDigests: digests}}
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{result}}
+	if got := b.server.agentPost(b.session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
+		t.Fatalf("report: %d %s", got.Code, got.Body.String())
+	}
+	return run
+}
+
+// revert poste le retour avec ce corps.
+func (b *revertBench) revert(payload any) *httptest.ResponseRecorder {
+	return callAPI(b.server.Server, http.MethodPost, "/api/directory/services/"+b.id+"/actions/revert", payload)
+}
+
+// updateRuns compte les docker.update du service : un retour refusé n'en
+// ajoute aucun.
+func (b *revertBench) updateRuns(t *testing.T) int {
+	t.Helper()
+	runs, err := b.server.db.ListActionRuns(context.Background(), action.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, run := range runs {
+		if run.ServiceID == b.id && run.Kind == agentwire.KindDockerUpdate {
+			count++
+		}
+	}
+	return count
+}
+
+// R-D2-9 par l'API (critère de D2 §8) : une version failed reste listée ;
+// service.revert vers elle est refusé deploy.release_failed, et rien ne
+// part. La 1 (ancienne) se vise : témoin que la route existe et répond.
+func TestR_D2_9_RevertToAFailedReleaseIsRefused(t *testing.T) {
+	b := newRevertBench(t)
+	b.deployment(t, "/actions/deploy", agentwire.ActionSucceeded, "")                           // 1
+	b.deployment(t, "/actions/redeploy", agentwire.ActionFailed, agentwire.ReasonComposeFailed) // 2 : failed
+	b.deployment(t, "/actions/redeploy", agentwire.ActionRefused, agentwire.ReasonDiskFull)     // 3 : refused
+	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")                         // 4 : active
+	before := b.updateRuns(t)
+
+	for _, number := range []int{2, 3} {
+		got := b.revert(map[string]any{"number": number})
+		if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.release_failed" {
+			t.Errorf("revert to %d: %d %s, want 409 deploy.release_failed", number, got.Code, got.Body.String())
+		}
+	}
+	if got := b.updateRuns(t); got != before {
+		t.Fatalf("a refused revert sent %d orders", got-before)
+	}
+
+	if got := b.revert(map[string]any{"number": 1}); got.Code != http.StatusCreated {
+		t.Errorf("revert to 1: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// Piège du ticket : seul le rang vise une version, jamais son nom (T06-21),
+// et le corps n'a que lui. Un corps mal formé est refusé à la lecture (400),
+// avant tout jugement ; un rang qui n'est pas celui d'une ancienne version
+// du service (la 2 est l'active) ne part pas. Aucun cas n'envoie d'ordre ni ne répond 500.
+func TestRevert_OnlyTheNumberTargetsARelease(t *testing.T) {
+	b := newRevertBench(t)
+	b.deployment(t, "/actions/deploy", agentwire.ActionSucceeded, "")
+	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")
+	before := b.updateRuns(t)
+
+	malformed := map[string]any{
+		"by name":            map[string]any{"name": "29.0.4"},
+		"by label":           map[string]any{"label": "29.0.4"},
+		"number and name":    map[string]any{"number": 1, "name": "29.0.4"},
+		"number as text":     map[string]any{"number": "1"},
+		"decimal number":     map[string]any{"number": 1.5},
+		"number and env":     map[string]any{"number": 1, "env": "A=1"},
+		"number and data":    map[string]any{"number": 1, "with_data": true},
+		"huge number":        map[string]any{"number": 1e30},
+		"number as an array": map[string]any{"number": []int{1}},
+	}
+	for name, payload := range malformed {
+		t.Run(name, func(t *testing.T) {
+			if got := b.revert(payload); got.Code != http.StatusBadRequest {
+				t.Errorf("%d %s, want 400", got.Code, got.Body.String())
+			}
+		})
+	}
+	// Un corps vide ou un rang nul se lisent comme le rang 0 : aucune
+	// version ne le porte, 404 ; l'active (la 2) se refuse.
+	unknown := []map[string]any{{}, {"number": nil}, {"number": 0}, {"number": -1}, {"number": 99}}
+	for _, payload := range unknown {
+		if got := b.revert(payload); got.Code != http.StatusNotFound {
+			t.Errorf("revert %v: %d %s, want 404", payload, got.Code, got.Body.String())
+		}
+	}
+	if got := b.revert(map[string]any{"number": 2}); got.Code != http.StatusConflict || errorCode(t, got) != "deploy.release_not_superseded" {
+		t.Errorf("revert to the active one: %d %s", got.Code, got.Body.String())
+	}
+	if got := b.updateRuns(t); got != before {
+		t.Errorf("%d orders sent", got-before)
+	}
+}
+
+// Sécurité : un service inconnu répond 404 sans rien envoyer, comme deploy
+// et redeploy.
+func TestRevert_AnUnknownServiceIsNotFound(t *testing.T) {
+	server := newTestServer(t)
+	got := callAPI(server.Server, http.MethodPost, "/api/directory/services/svc_inconnu/actions/revert", map[string]any{"number": 1})
+	if got.Code != http.StatusNotFound {
+		t.Fatalf("%d %s", got.Code, got.Body.String())
+	}
+	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.") {
+		t.Fatalf("an order left: %s", runs.Body.String())
+	}
+}
+
+// R-D2-13 : tant que le registre ne juge pas ce que la version visée exécute
+// (T06-22), service.revert est fermé aux jetons. Un jeton qui porte tous les
+// verbes ouverts reçoit 403, et rien ne part.
+func TestRevert_IsClosedToTokensUntilTheRegistryJudgesTheTarget(t *testing.T) {
+	b := newRevertBench(t)
+	b.deployment(t, "/actions/deploy", agentwire.ActionSucceeded, "")
+	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")
+	before := b.updateRuns(t)
+	if _, _, err := b.server.apiTokens.Create(context.Background(), apitoken.Request{Name: "ia", Scope: apitoken.ScopeWrite, Verbs: []string{"service.revert"}}); err == nil {
+		t.Error("a token was issued with service.revert")
+	}
+	bearer, _ := b.server.issueWriteToken(t, "ia-tout", allVerbIDs()...)
+
+	got := callBearerWith(b.server.Server, http.MethodPost, "/api/directory/services/"+b.id+"/actions/revert", bearer, `{"number": 1}`)
+
+	if got.Code != http.StatusForbidden {
+		t.Errorf("a token reverts: %d %s", got.Code, got.Body.String())
+	}
+	if after := b.updateRuns(t); after != before {
+		t.Errorf("%d orders sent", after-before)
+	}
+}

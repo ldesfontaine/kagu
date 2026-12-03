@@ -717,6 +717,10 @@ export interface ServiceRelease {
   snapshot: Record<string, unknown>;
   requested_at: string;
   settled_at: string | null;
+  // Le rang de la version reprise ; null si ce n'est pas un retour.
+  reverts_number: number | null;
+  // On peut y revenir : le serveur le juge (R-D2-9).
+  revertible: boolean;
 }
 
 // La bande d'un déploiement raté, jugée par le serveur (R-D2-11).
@@ -763,6 +767,13 @@ export async function deployService(id: string, redeploy: boolean, env: string |
     redeploy ? route("POST /api/directory/services/{id}/actions/redeploy", { id }) : route("POST /api/directory/services/{id}/actions/deploy", { id }),
     { env },
   );
+}
+
+// Revient à la version de ce rang : la déclaration reprend son instantané,
+// l'ordre part. Seul le rang vise une version, jamais son nom ; ni .env ni
+// données dans le corps (R-D2-3).
+export async function revertService(id: string, number: number): Promise<ActionRun> {
+  return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
 }
 
 // Change la version déclarée de l'unité, puis redéploie son service : un

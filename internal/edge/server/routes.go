@@ -117,6 +117,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/directory/services/{id}/releases/{number}", s.getRelease},
 		{"POST", "/api/directory/services/{id}/actions/deploy", s.deployService},
 		{"POST", "/api/directory/services/{id}/actions/redeploy", s.redeployService},
+		{"POST", "/api/directory/services/{id}/actions/revert", s.revertService},
 		{"POST", "/api/directory/services/{id}/actions/move", s.moveService},
 		{"POST", "/api/directory/services/{id}/actions/stop", s.stopService},
 		{"POST", "/api/directory/services/{id}/actions/start", s.startService},

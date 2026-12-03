@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -302,11 +304,14 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
 	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
 	// version : c'est ce rendu qui part.
-	compose, _, err := Render(withVersion(plan.Service, unitID, version), plan.Address)
+	upgraded := withVersion(plan.Service, unitID, version)
+	compose, dataDirs, err := Render(upgraded, plan.Address)
 	if err != nil {
 		return action.Run{}, err
 	}
-	run, err := s.send(ctx, plan.Service.ID, nil, true, &unitUpgrade{unitID: unitID, version: version, compose: compose})
+	run, err := s.send(ctx, plan.Service.ID, nil, true, &replacement{
+		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
+	})
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -314,12 +319,72 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	return run, nil
 }
 
-// unitUpgrade est la montée qu'un redéploiement porte : le compose rendu à la
-// nouvelle version, et la version à écrire une fois le verrou pris.
+// Revert revient à la version de ce rang (R-D2-3, R-VIE-2) : la déclaration
+// est réécrite depuis son instantané (RevertedService) dans la transaction
+// qui écrit le run, puis docker.update part avec chaque image épinglée à
+// l'empreinte que la version a tirée, et le filet. L'.env de la machine
+// reste, avec ses valeurs d'aujourd'hui ; data/ n'est pas touché. Seule une
+// ancienne version se vise (CheckRevertTarget). Tout se juge avant la
+// première écriture : un refus ne change rien. La déclaration réécrite se dit
+// ensuite comme une édition (directory.AnnounceRestored), sous l'acteur de la
+// demande.
+func (s *Service) Revert(ctx context.Context, serviceID string, number int) (action.Run, error) {
+	before, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, err
+	}
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, err
+	}
+	target, err := s.releases.GetServiceRelease(ctx, serviceID, number)
+	if err != nil {
+		return action.Run{}, err
+	}
+	if err := CheckRevertTarget(target); err != nil {
+		return action.Run{}, err
+	}
+	reverted, err := RevertedService(plan.Service, target, s.now())
+	if err != nil {
+		return action.Run{}, err
+	}
+	pinned, err := pinnedTo(reverted, target.ImageDigests)
+	if err != nil {
+		return action.Run{}, err
+	}
+	compose, dataDirs, err := Render(pinned, plan.Address)
+	if err != nil {
+		return action.Run{}, err
+	}
+	run, err := s.send(ctx, serviceID, nil, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number})
+	if err != nil {
+		return action.Run{}, err
+	}
+	// L'ordre est parti : un échec de l'annonce se dit au journal sans
+	// l'annuler.
+	if err := s.declarations.AnnounceRestored(ctx, serviceID, before.Definition()); err != nil {
+		s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
+	}
+	return run, nil
+}
+
+// replacement est un redéploiement qui n'envoie pas la déclaration
+// d'aujourd'hui : le compose déjà rendu, ses dossiers de données, le service
+// qu'il décrit, et ce que l'ordre écrit de plus : la version d'une montée
+// sous le verrou, ou le rang que reprend un retour. Il part toujours avec le
+// filet.
+type replacement struct {
+	compose       []byte
+	dataDirs      []string
+	sent          directory.Service
+	upgrade       *unitUpgrade
+	revertsNumber int
+}
+
+// unitUpgrade est la version qu'une montée écrit une fois le verrou pris.
 type unitUpgrade struct {
 	unitID  string
 	version string
-	compose []byte
 }
 
 // writeVersion écrit la version de la montée, sous le verrou du service. Un
@@ -345,14 +410,14 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 	return service
 }
 
-// send juge, puis envoie. upgrade porte une montée de version (son compose,
-// sa version écrite sous le verrou) ; nil : un (re)déploiement de la
-// déclaration. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
-// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run, et son
+// send juge, puis envoie. replaced porte ce qui part à la place de la
+// déclaration (une montée, un retour) ; nil : un (re)déploiement de la
+// déclaration. C'est le seul chemin de Deploy, Redeploy, Upgrade et Revert
+// vers l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run, et son
 // filet (safetyNet). Ordre des contrôles : le plan, le rangement, le projet
 // partagé, le droit, l'agent, déjà déployé ou non, l'.env, le filet ; puis la
 // prise en main d'un service qui n'a pas encore de dossier.
-func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, upgrade *unitUpgrade) (action.Run, error) {
+func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, replaced *replacement) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -379,7 +444,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if err != nil {
 		return action.Run{}, err
 	}
-	safety, err := s.safetyNet(ctx, plan, redeploy, upgrade != nil)
+	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -393,17 +458,17 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
-	compose, sent := plan.Compose, plan.Service
-	if upgrade != nil {
-		compose, sent = string(upgrade.compose), withVersion(plan.Service, upgrade.unitID, upgrade.version)
+	compose, dataDirs, sent, revertsNumber := plan.Compose, plan.DataDirs, plan.Service, 0
+	if replaced != nil {
+		compose, dataDirs, sent, revertsNumber = string(replaced.compose), replaced.dataDirs, replaced.sent, replaced.revertsNumber
 	}
-	release, err := releaseDraft(sent, compose)
+	release, err := releaseDraft(sent, compose, revertsNumber)
 	if err != nil {
 		return action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
-		DataDirs: plan.DataDirs, EnvSent: secret != nil, Rollback: safety,
+		DataDirs: dataDirs, EnvSent: secret != nil, Rollback: safety,
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
@@ -417,8 +482,11 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if secret != nil {
 		order.Secret, order.SecretLabel = secret, "env"
 	}
-	if upgrade != nil {
-		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, upgrade, run) }
+	if replaced != nil && replaced.upgrade != nil {
+		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
+	}
+	if revertsNumber > 0 {
+		order.AuditDetails = audit.Details{"reverts_number": strconv.Itoa(revertsNumber)}
 	}
 	run, err := s.sender.SendForService(ctx, order)
 	if err != nil {
@@ -428,16 +496,17 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	return run, nil
 }
 
-// safetyNet rend le filet d'un ordre (R-D2-4, R-VIE-3) : une montée, et tout
-// redéploiement d'un service qui a une version active, sont jugés ; l'agent
+// safetyNet rend le filet d'un ordre (R-D2-4, R-VIE-3) : une montée ou un
+// retour (replaces), et tout redéploiement d'un service qui a une version
+// active, sont jugés ; l'agent
 // revient seul à l'active si la santé est mauvaise. Un agent qui ne sait pas
 // revenir est refusé : la version deviendrait active sans jugement. nil : un
 // premier déploiement, ou aucune version active à retrouver.
-func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, upgrade bool) (*agentwire.ServiceRollback, error) {
+func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces bool) (*agentwire.ServiceRollback, error) {
 	if !redeploy {
 		return nil, nil
 	}
-	if !upgrade {
+	if !replaces {
 		_, hasActive, err := s.activeRelease(ctx, plan.Service.ID)
 		if err != nil || !hasActive {
 			return nil, err

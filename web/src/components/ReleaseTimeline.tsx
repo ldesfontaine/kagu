@@ -1,8 +1,14 @@
-import type { ReleaseState, ServiceRelease } from "../api/directory";
+import { useState } from "react";
+
+import { revertService, type ReleaseState, type ServiceRelease } from "../api/directory";
+import { useAction } from "../hooks/useAction";
 import { useT } from "../i18n/context";
 import type { SegmentTone, StateTone } from "../lib/tone";
 import { ago, formatClock } from "../lib/time";
 import { reasonText } from "./ActionsCard";
+import { Button } from "./Button";
+import { ModalForm } from "./ModalForm";
+import { PickList, type PickOption } from "./PickList";
 import { Dot, Pill } from "./Pill";
 import { List, RowText, RowWhen } from "./Table";
 import "./UptimeBar.scss";
@@ -26,9 +32,12 @@ function dotTone(state: ReleaseState): StateTone | "neutral" {
 // Les versions d'un service : la frise dit la tendance, de la plus ancienne à
 // la plus récente (le dessin d'UptimeBar, pas son sens) ; la liste les dit
 // une à une, la plus récente en tête. Aucun rang ne s'affiche (R-D2-12) :
-// une version se dit par son état, sa date et son auteur.
-export function ReleaseTimeline({ releases, now }: { releases: readonly ServiceRelease[]; now: number }) {
+// une version se dit par son état, sa date et son auteur ; le rang ne sert
+// qu'à la viser. « Revenir à cette version » sur celles que le serveur dit
+// reprenables (R-D2-9).
+export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: string; releases: readonly ServiceRelease[]; now: number }) {
   const t = useT();
+  const [reverting, setReverting] = useState<ServiceRelease | null>(null);
   const oldestFirst = [...releases].reverse();
   return (
     <>
@@ -43,14 +52,17 @@ export function ReleaseTimeline({ releases, now }: { releases: readonly ServiceR
       </div>
       <List>
         {releases.map((release) => (
-          <ReleaseRow key={release.number} release={release} now={now} />
+          <ReleaseRow key={release.number} release={release} now={now} onRevert={() => setReverting(release)} />
         ))}
       </List>
+      {reverting !== null && (
+        <RevertWindow serviceID={serviceID} number={reverting.number} name={formatClock(reverting.requested_at)} onClose={() => setReverting(null)} />
+      )}
     </>
   );
 }
 
-function ReleaseRow({ release, now }: { release: ServiceRelease; now: number }) {
+function ReleaseRow({ release, now, onRevert }: { release: ServiceRelease; now: number; onRevert: () => void }) {
   const t = useT();
   const author = release.actor_name !== "" ? release.actor_name : t(`audit.actor_${release.actor_kind}`);
   return (
@@ -72,6 +84,42 @@ function ReleaseRow({ release, now }: { release: ServiceRelease; now: number }) 
         )}
       </RowText>
       <RowWhen>{ago(t, release.requested_at, now)}</RowWhen>
+      {release.revertible && (
+        <Button small variant="link" onClick={onRevert}>
+          {t("service.revert")}
+        </Button>
+      )}
     </div>
+  );
+}
+
+// « Revenir » (service.revert, R-D2-14) : la version revient, les données
+// d'aujourd'hui restent (R-VIE-2). Revenir aussi aux données d'avant est
+// grisé, avec sa raison, tant que la restauration en place n'existe pas
+// (T09-15). name est le nom affiché de la version ; number la vise.
+export function RevertWindow({ serviceID, number, name, onClose }: { serviceID: string; number: number; name: string; onClose: () => void }) {
+  const t = useT();
+  const action = useAction();
+  const [data, setData] = useState("keep");
+  const options: PickOption[] = [
+    { value: "keep", icon: "database", name: t("service.revert_keep_data"), detail: t("service.revert_data") },
+    { value: "with_data", icon: "archive", name: t("service.revert_with_data"), detail: null, unfit: { reason: t("service.revert_with_data_later") } },
+  ];
+  const submit = () => {
+    action.run(() => revertService(serviceID, number), { topic: "directory", onDone: onClose });
+  };
+  return (
+    <ModalForm
+      title={t("service.revert_title", name)}
+      onClose={onClose}
+      dirty={false}
+      onSubmit={submit}
+      submitLabel={t("service.revert_to", name)}
+      submitIcon="refresh"
+      busy={action.busy}
+      error={action.error}
+    >
+      <PickList name="revert-data" label={t("service.revert_title", name)} options={options} value={data} onChange={setData} />
+    </ModalForm>
   );
 }

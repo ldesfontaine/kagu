@@ -26,12 +26,18 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 	if err != nil {
 		return fmt.Errorf("generate release id: %w", err)
 	}
+	// reverts_number est nul hors d'un retour.
+	var revertsNumber *int
+	if release.RevertsNumber > 0 {
+		revertsNumber = &release.RevertsNumber
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO service_releases (id, service_id, number, state, snapshot, compose_sha256, judged_by, run_id,
-			actor_kind, actor_name, requested_at)
-		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?)`,
+			actor_kind, actor_name, reverts_number, requested_at)
+		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, run.ServiceID, run.ServiceID, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
-		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), run.RequestedAt.Unix())
+		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), nullableInt(revertsNumber),
+		run.RequestedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert release: %w", err)
 	}
@@ -142,6 +148,34 @@ func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string,
 	return updateDeclaredService(ctx, tx, restored)
 }
 
+// revertDeclaration réécrit la déclaration du service depuis l'instantané de
+// sa version de ce rang (deploy.RevertedService), dans la transaction qui
+// écrit le run du retour, et rend l'instantané de la déclaration écrite :
+// celui de la nouvelle version, avec les identifiants des unités revenues. La
+// version visée a été jugée avant l'envoi ; un refus remonte tel quel.
+func revertDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, number int, at time.Time) (json.RawMessage, error) {
+	target, err := getRelease(ctx, tx, serviceID, number)
+	if err != nil {
+		return nil, err
+	}
+	current, err := getDeclaredService(ctx, tx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	reverted, err := deploy.RevertedService(current, target, at)
+	if err != nil {
+		return nil, err
+	}
+	if err := updateDeclaredService(ctx, tx, reverted); err != nil {
+		return nil, err
+	}
+	written, err := getDeclaredService(ctx, tx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	return deploy.SnapshotOf(written.Definition())
+}
+
 // releaseJudgedBy lit ce que deploy.JudgedByOf juge : le run entier (sa
 // demande) et le dernier veto du service, dans la transaction qui clôt la
 // version. Seul un run revenu en arrière les lit.
@@ -183,7 +217,11 @@ func (db *DB) ListServiceReleases(ctx context.Context, serviceID string) ([]depl
 // GetServiceRelease rend la version de ce rang de ce service ;
 // deploy.ErrReleaseNotFound sinon.
 func (db *DB) GetServiceRelease(ctx context.Context, serviceID string, number int) (deploy.Release, error) {
-	release, err := scanRelease(db.sql.QueryRowContext(ctx, `
+	return getRelease(ctx, db.sql, serviceID, number)
+}
+
+func getRelease(ctx context.Context, q planQuerier, serviceID string, number int) (deploy.Release, error) {
+	release, err := scanRelease(q.QueryRowContext(ctx, `
 		SELECT `+releaseColumns+` FROM service_releases WHERE service_id = ? AND number = ?`, serviceID, number))
 	if errors.Is(err, sql.ErrNoRows) {
 		return deploy.Release{}, deploy.ErrReleaseNotFound
@@ -205,7 +243,7 @@ func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Re
 
 // releaseColumns : ce que scanRelease lit d'une version, dans son ordre.
 const releaseColumns = `service_id, number, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
-	actor_kind, actor_name, requested_at, settled_at`
+	actor_kind, actor_name, COALESCE(reverts_number, 0), requested_at, settled_at`
 
 func scanRelease(row scanner) (deploy.Release, error) {
 	var release deploy.Release
@@ -214,7 +252,7 @@ func scanRelease(row scanner) (deploy.Release, error) {
 	var requestedAt int64
 	var settledAt sql.NullInt64
 	err := row.Scan(&release.ServiceID, &release.Number, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
-		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &requestedAt, &settledAt)
+		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &release.RevertsNumber, &requestedAt, &settledAt)
 	if err != nil {
 		return deploy.Release{}, err
 	}
