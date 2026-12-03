@@ -245,6 +245,7 @@ func (s *Server) routes() []route {
 		// de plan par archives : son dépôt est celui de chaque machine source.
 		{"POST", "/api/backups/external-destinations", s.createExternalDestination},
 		{"POST", "/api/backups/external-destinations/{id}/actions/test", s.testExternalDestination},
+		{"POST", "/api/backups/external-destinations/{id}/sources", s.addExternalSource},
 		{"GET", "/api/backups/external-destinations/{id}/delete-plan", s.getExternalDestinationDeletePlan},
 		{"DELETE", "/api/backups/external-destinations/{id}", s.deleteExternalDestination},
 		{"PUT", "/api/backups/external-destinations/{id}/exclusions/{service}", s.excludeService},

@@ -384,6 +384,10 @@ type ActionResult struct {
 	// Ce qu'un parcours restic.browse a lu : des noms, jamais un contenu ;
 	// absent pour les autres ordres.
 	Browse *ResticBrowseReport `json:"browse,omitempty"`
+	// L'issue de l'objet témoin (restic.external.witness) et celle du voisin
+	// (restic.external.neighbour) ; absentes pour les autres ordres.
+	Witness   *ExternalWitnessReport   `json:"witness,omitempty"`
+	Neighbour *ExternalNeighbourReport `json:"neighbour,omitempty"`
 	// Les dernières lignes de journal des conteneurs en défaut d'une montée
 	// de version revenue en arrière, valeurs de l'.env masquées ; absent pour
 	// les autres ordres.

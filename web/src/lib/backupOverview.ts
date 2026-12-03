@@ -20,7 +20,8 @@ import type { Translate } from "../i18n/context";
 import { counted } from "./counted";
 import type { MissingSoftware } from "./resticInstall";
 import { machineAgentPath, type Unfit } from "./rights";
-import { folded } from "./select";
+import { machineOption } from "./machines";
+import { folded, type SelectOption } from "./select";
 import { ago } from "./time";
 import type { Tone } from "./tone";
 
@@ -398,18 +399,40 @@ export function sourceUnfit(t: Translate, source: BackupSource, machines: readon
     return { reason: t("backup.unfit_restic_missing", source.machine_name), install: { software: "restic", machine } };
   }
   for (const right of wanted) {
-    const held = rightState(machine, right);
-    if (held.state === "missing") {
-      return { reason: t("backup.unfit_right_missing", source.machine_name, right), right: { machineID: source.machine_id, name: right } };
-    }
-    if (held.state === "unavailable") {
-      return { reason: t("backup.unfit_right_unavailable", source.machine_name, right), link: { to: `/machines/${source.machine_id}`, label: t("machine.fit_open") } };
+    const unfit = rightUnfit(t, source.machine_id, source.machine_name, rightState(machine, right));
+    if (unfit !== null) {
+      return unfit;
     }
   }
   if (machine !== undefined && !machine.online) {
     return { reason: t("backup.unfit_offline", source.machine_name), link: { to: `/machines/${source.machine_id}`, label: t("machine.fit_open") } };
   }
   return null;
+}
+
+// Un droit que la machine ne tient pas, ou ne peut pas exercer : la raison et
+// son remède (ré-enrôler avec le droit, ou ouvrir la machine).
+function rightUnfit(t: Translate, machineID: string, machineName: string, held: BackupMachine["rights"][number]): Unfitness | null {
+  if (held.state === "missing") {
+    return { reason: t("backup.unfit_right_missing", machineName, held.right), right: { machineID, name: held.right } };
+  }
+  if (held.state === "unavailable") {
+    return { reason: t("backup.unfit_right_unavailable", machineName, held.right), link: { to: `/machines/${machineID}`, label: t("machine.fit_open") } };
+  }
+  return null;
+}
+
+// Les machines qu'« Ajouter une machine » propose : celles qui ne sont pas
+// déjà sources de la destination. Une machine sans restic.produce reste dans
+// la liste, grisée, avec la raison que son agent a rendue.
+export function externalSourceChoices(t: Translate, machines: readonly BackupMachine[], destination: Pick<ExternalDestination, "sources">): SelectOption[] {
+  return machines
+    .filter((machine) => !destination.sources.some((source) => source.machine_id === machine.machine_id))
+    .map((machine) => {
+      const option = machineOption(t, { id: machine.machine_id, name: machine.machine_name });
+      const unfit = rightUnfit(t, machine.machine_id, machine.machine_name, rightState(machine, "restic.produce"));
+      return unfit === null ? option : { ...option, disabled: true, reason: unfit.reason, link: unfit.link };
+    });
 }
 
 // Une machine que l'assistant propose comme cible : prête (rest-server en
