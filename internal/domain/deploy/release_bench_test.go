@@ -129,10 +129,7 @@ func operator() context.Context {
 // report fait parler l'agent : le résultat d'un run, comme le signal le porte.
 func (b *releaseBench) report(t *testing.T, runID string, state agentwire.ActionState, reason string) {
 	t.Helper()
-	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: state, Reason: reason}}}
-	if err := b.actions.Record(context.Background(), releaseMachineID, report); err != nil {
-		t.Fatal(err)
-	}
+	reportRun(t, b.actions, releaseMachineID, runID, state, reason)
 }
 
 // deployed : le premier « Déployer », réussi.

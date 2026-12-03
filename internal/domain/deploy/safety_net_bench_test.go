@@ -116,10 +116,7 @@ func asLucas() context.Context {
 // report fait parler l'agent : le résultat d'un run, comme le signal le porte.
 func (b *netBench) report(t *testing.T, runID string, state agentwire.ActionState, reason string) {
 	t.Helper()
-	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: state, Reason: reason}}}
-	if err := b.actions.Record(context.Background(), netMachineID, report); err != nil {
-		t.Fatal(err)
-	}
+	reportRun(t, b.actions, netMachineID, runID, state, reason)
 }
 
 // deployed : le premier « Déployer », réussi. Le service a sa version active.
