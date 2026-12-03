@@ -246,6 +246,7 @@ function ProtectionBlock({ source, protection, machines }: { source: BackupSourc
       <ProtectionState source={source} protection={protection} machines={machines} />
       <Failure error={gestures.error} gesture={{ machineID: source.machine_id }} />
       {gestures.dialogs}
+      {gestures.results}
     </div>
   );
 }

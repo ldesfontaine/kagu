@@ -41,7 +41,10 @@ const (
 	// avant T11-01 (ARB-28).
 	// +1 : plan de suppression d'une destination externe, lecture de session comme
 	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
-	readsClosedToTokensCeiling = 48
+	// +1 : les étapes d'une restauration en place, lecture de session : la
+	// restauration en place est de niveau 3, aucun jeton n'en suit la marche
+	// (R-SAUV-4, T09-10).
+	readsClosedToTokensCeiling = 49
 )
 
 var writesNotYetRegistered = routeClass{
@@ -172,6 +175,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/agents/server-key",
 		"GET /api/backups",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
+		"GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}",
 	},
 }
 

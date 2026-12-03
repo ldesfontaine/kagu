@@ -50,6 +50,8 @@ type Store interface {
 	// ligne d'historique et purge au-delà de la borne.
 	RecordResticOutcome(ctx context.Context, id string, outcome Outcome) error
 	ListRecentResticRuns(ctx context.Context, perBackup int) (map[string][]RunRecord, error)
+	// ChainSteps rend les étapes d'un enchaînement d'ordres (action.Chain).
+	ChainSteps(ctx context.Context, subject string) ([]action.LinkStep, error)
 
 	// EnsureResticLink pose le lien s'il n'existe pas, ses mots de passe
 	// scellés, et rend celui qui est en base, ouvert ; vrai s'il vient d'être
@@ -124,6 +126,8 @@ type Service struct {
 	store     Store
 	machines  Machines
 	sender    Sender
+	chain     Chainer
+	lives     Lives
 	inventory Inventory
 	watcher   Watcher
 	alerter   Alerter

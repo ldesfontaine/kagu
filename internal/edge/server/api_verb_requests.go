@@ -80,6 +80,9 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 // refus a sa réponse ; la demande, jamais. La confirmation rejuge de toute
 // façon, l'hôte a pu être pris entre-temps. false : la réponse est écrite.
 func (s *Server) judgedBeforeAsking(w http.ResponseWriter, r *http.Request, offered verb.Verb) bool {
+	if offered.ID == verb.RestoreResticBackup {
+		return s.judgedRestoreRequest(w, r)
+	}
 	if offered.ID != verb.AddServiceAddress {
 		return true
 	}
@@ -90,6 +93,22 @@ func (s *Server) judgedBeforeAsking(w http.ResponseWriter, r *http.Request, offe
 	}
 	_, err := s.directory.CheckAddress(r.Context(), r.PathValue("id"), directory.AddressRequest{Host: request.Host, Path: request.Path})
 	return !s.failed(w, r, err, directory.ErrNotFound)
+}
+
+// judgedRestoreRequest : un jeton ne demande jamais la restauration en place
+// (niveau 3, la personne tape le nom du service) ; la demande n'est même pas
+// déposée. La confirmation rejuge de toute façon (restoreResticBackup).
+func (s *Server) judgedRestoreRequest(w http.ResponseWriter, r *http.Request) bool {
+	var request restoreRequest
+	if !verbBodyOf(r).decode(&request) {
+		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
+		return false
+	}
+	if request.InPlace {
+		s.apiRefuse(w, http.StatusForbidden, codeAPITokenInPlace)
+		return false
+	}
+	return true
 }
 
 // requestParts rend ce qu'une demande garde : le corps lu à l'admission

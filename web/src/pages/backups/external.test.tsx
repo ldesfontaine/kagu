@@ -155,6 +155,8 @@ const externalProtection = (overrides: Partial<BackupProtection> = {}): BackupPr
   parts: [],
   runs: [],
   verify: verify(),
+  trial_blocked: "",
+  in_place_blocked: "",
   ...overrides,
 });
 
@@ -343,7 +345,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
     const source = service({ protections: [externalProtection({ verify: verify({ right: "missing" }) })] });
     const markup = render(<SourceCard source={source} overview={overview()} />);
     const menu = markup.match(/data-menu="([^"]*)"/)?.[1] ?? "";
-    expect(menu.split("|")).toEqual(["backup.run_now", "backup.verify_now"]);
+    expect(menu.split("|")).toEqual(["backup.run_now", "backup.verify_now", "backup.trial", "backup.restore_in_place"]);
     // Le droit qui manque est celui de la source, sur la source : aucune cible.
     expect(markup).toContain('data-fix-right="restic.produce"');
     expect(markup).toContain('data-fix-machine="vps-id"');

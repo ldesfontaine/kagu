@@ -217,7 +217,8 @@ var registry = []Spec{
 		return repositoryRight(params.Repo, agentpolicy.CapabilityResticVerify)
 	}, Journal("user", "repo"), WithSecret[ResticVerifySecret](), AtRevision(ResticExternalRevision)),
 	Define[ResticBrowseParams](KindResticBrowse, agentpolicy.CapabilityResticBrowse, Journal("user", "snapshot", "path"), WithSecret[ResticBrowseSecret]()),
-	Define[ResticRestoreParams](KindResticRestore, agentpolicy.CapabilityResticRestore, Journal("target", "snapshot", "path", "stamp")),
+	Define[ResticRestoreParams](KindResticRestore, agentpolicy.CapabilityResticRestore,
+		Journal("target", "snapshot", "path", "stamp", "mode", "trial", "service"), AtRevision(ResticRestoreRevision)),
 	DefineRightOf(KindRightRequest, requestedRight, Journal("right", "value"), JudgedByTheAgentAlone()),
 }
 

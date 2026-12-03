@@ -115,6 +115,10 @@ export function topicsOf(path: string): readonly Topic[] {
   if (path.startsWith("/api/backups")) {
     return ["backups", "actions"];
   }
+  // Les étapes d'une restauration en place avancent avec les ordres de sa chaîne.
+  if (/^\/api\/machines\/[^/?]+\/restic-backups\/[^/?]+\/restorations\//.test(path)) {
+    return ["backups", "actions"];
+  }
   // La liste « à traiter » lit les demandes, les machines, les alertes et
   // l'état des services : l'annuaire, leurs conteneurs et les ordres qui
   // posent leur vie.

@@ -94,6 +94,11 @@ const (
 // jeton.
 const AddServiceAddress = "service.address.add"
 
+// RestoreResticBackup restaure à côté de l'original, ou à l'essai (trial) :
+// niveau 2. Sa route porte aussi la restauration en place, que le serveur
+// refuse à tout jeton avant de déposer sa demande, et à sa confirmation.
+const RestoreResticBackup = "restic.backup.restore"
+
 // DeclareService crée et modifie la déclaration d'un service, sans la
 // déployer : le seul verbe borné, que le serveur juge par la déclaration
 // (internal/domain/directory, Classify).

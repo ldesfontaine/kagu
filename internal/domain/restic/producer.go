@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -116,4 +117,17 @@ func DatabaseFileName(container, engine string) string {
 		return "database-" + container + ".archive"
 	}
 	return "database-" + container + ".sql"
+}
+
+// Les lignes que l'outil d'export écrit en finissant : un export qui ne se
+// termine pas par l'une d'elles est coupé. mongodump n'écrit pas de texte :
+// son archive n'a pas de dernière ligne à lire.
+var exportEndMarkers = []string{"-- PostgreSQL database cluster dump complete", "-- Dump completed on "}
+
+// IsExportComplete dit si la dernière ligne d'un export SQL est celle que
+// l'outil écrit en finissant (R-E3-20).
+func IsExportComplete(lastLine string) bool {
+	return slices.ContainsFunc(exportEndMarkers, func(marker string) bool {
+		return strings.HasPrefix(strings.TrimSpace(lastLine), marker)
+	})
 }

@@ -91,6 +91,13 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 // start juge la source, envoie restic.backup et note la tentative. Le dépôt
 // est réservé par l'appelant.
 func (s *Service) start(ctx context.Context, current Backup) (action.Run, error) {
+	return s.startContent(ctx, current, false)
+}
+
+// startContent est start, avec ou sans les bases du service : un export se fait
+// dans un conteneur qui tourne, et l'instantané de sûreté d'une restauration est
+// pris service arrêté.
+func (s *Service) startContent(ctx context.Context, current Backup, withoutDatabases bool) (action.Run, error) {
 	source, err := s.machines.Get(ctx, current.SourceMachineID)
 	if err != nil {
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)
@@ -104,6 +111,9 @@ func (s *Service) start(ctx context.Context, current Backup) (action.Run, error)
 	content, err := s.contentToSend(ctx, current, source)
 	if err != nil {
 		return action.Run{}, err
+	}
+	if withoutDatabases {
+		content.Databases = nil
 	}
 	params, err := backupParams(current, content)
 	if err != nil {
@@ -163,17 +173,26 @@ func (s *Service) contentToSend(ctx context.Context, current Backup, source mach
 	return s.judgedContent(ctx, service, source)
 }
 
+// repoTarget rend le dépôt que les ordres d'une sauvegarde visent : « external:<id> »
+// pour une destination externe, sinon l'utilisateur de la cible.
+func repoTarget(current Backup) (string, error) {
+	if current.DestinationID != "" {
+		return agentwire.ExternalRepoFor(current.DestinationID), nil
+	}
+	user, err := agentwire.ResticUserFor(current.TargetMachineID)
+	if err != nil {
+		return "", ErrTargetUnknown
+	}
+	return user, nil
+}
+
 // backupParams : la cible par son nom de dépôt (ou « external:<id> » pour une
 // destination externe), la portée et sa référence ;
 // pour un service, son dossier, ses volumes et ses bases.
 func backupParams(current Backup, content ServiceContent) (json.RawMessage, error) {
-	target := agentwire.ExternalRepoFor(current.DestinationID)
-	if current.DestinationID == "" {
-		targetUser, err := agentwire.ResticUserFor(current.TargetMachineID)
-		if err != nil {
-			return nil, ErrTargetUnknown
-		}
-		target = targetUser
+	target, err := repoTarget(current)
+	if err != nil {
+		return nil, err
 	}
 	params := agentwire.ResticBackupParams{Target: target, Scope: current.Scope}
 	if current.Scope == agentwire.ResticScopeVM {

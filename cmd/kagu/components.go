@@ -232,6 +232,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	declared.SetAddressJudge(directory.NewAddressChecker())
 	actions.SetDeployed(declared)
 	actions.SetServiceLives(deployer)
+	resticBackups.SetChain(actions, deployer)
 	// La fin de support : activée tant que l'opérateur ne la coupe pas sous
 	// Paramètres. La machine Kagu lit endoflife.date une fois par jour,
 	// deux au plus, pour les produits des images présentes et les systèmes

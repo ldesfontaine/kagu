@@ -37,3 +37,13 @@ var (
 	// Le retour arrière, quand la nouvelle version ne répond pas (R-B2-3).
 	UpgradeRolledBack = Define("step.upgrade.rolled_back")
 )
+
+// Les coches de « Restaurer en place » (R-E3-9, R-VIE-10), dans l'ordre : le
+// service s'arrête, l'état présent est gardé, les données reviennent, le
+// service repart.
+var (
+	RestoreStop   = Define("step.restore.stop")
+	RestoreSafety = Define("step.restore.safety")
+	RestoreData   = Define("step.restore.data")
+	RestoreStart  = Define("step.restore.start")
+)

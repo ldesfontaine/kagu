@@ -1,7 +1,9 @@
 package restic
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -44,4 +46,40 @@ func RestoreSnapshot(binary string, repository Repository, snapshotID, targetDir
 // inverse.
 func escapePattern(path string) string {
 	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(path)
+}
+
+// RestoreSizeSnapshot : restic stats d'un instantané, en taille de restauration,
+// pour savoir avant d'écrire ce qu'il faut de place. --no-lock comme le
+// restore : rien n'est écrit dans le dépôt.
+func RestoreSizeSnapshot(binary string, repository Repository, snapshotID string) (Command, error) {
+	if !filepath.IsAbs(binary) {
+		return Command{}, errCommandBinary
+	}
+	if !snapshotIDPattern(snapshotID) {
+		return Command{}, errVerifySnapshot
+	}
+	env, err := repository.environment()
+	if err != nil {
+		return Command{}, err
+	}
+	args := []string{"stats", "--no-lock", "--json", "--mode", "restore-size"}
+	if repository.CacheDir != "" {
+		args = append(args, "--cache-dir", repository.CacheDir)
+	} else {
+		args = append(args, "--no-cache")
+	}
+	args = append(args, "--", snapshotID)
+	return Command{Binary: binary, Args: args, Env: env}, nil
+}
+
+// RestoreSize lit la sortie de RestoreSizeSnapshot : le total d'octets que
+// l'instantané occupera une fois restauré.
+func RestoreSize(output []byte) (uint64, error) {
+	var stats struct {
+		TotalSize uint64 `json:"total_size"`
+	}
+	if err := json.Unmarshal(output, &stats); err != nil {
+		return 0, fmt.Errorf("read restic stats: %w", err)
+	}
+	return stats.TotalSize, nil
 }

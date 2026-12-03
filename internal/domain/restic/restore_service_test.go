@@ -1,0 +1,154 @@
+package restic
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
+
+func okPart(kind, name, snapshot string) PartResult {
+	return PartResult{Kind: kind, Name: name, State: agentwire.ResticPartOK, SnapshotID: snapshot}
+}
+
+// Le dernier passage RÉUSSI se restaure à condition que chaque partie réussie
+// dise son instantané : un passage d'avant ce champ ne se restaure pas à moitié.
+func TestLastRestorablePass_NeedsEveryOkPartToNameItsSnapshot(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	complete := RunRecord{RunID: "new", State: StateSucceeded, Parts: []PartResult{okPart("folder", "", id), okPart("database", "db", id)}}
+	old := RunRecord{RunID: "old", State: StateSucceeded, Parts: []PartResult{okPart("folder", "", "")}}
+	failed := RunRecord{RunID: "failed", State: StateFailed, Parts: []PartResult{okPart("folder", "", id)}}
+	skipped := PartResult{Kind: "volume", Name: "ghost", State: agentwire.ResticPartSkipped}
+
+	if got, err := lastRestorablePass([]RunRecord{failed, complete, old}); err != nil || got.RunID != "new" {
+		t.Fatalf("the most recent successful pass: %+v %v", got, err)
+	}
+	// Une partie ignorée n'a pas d'instantané à dire.
+	withSkipped := RunRecord{State: StateSucceeded, Parts: []PartResult{okPart("folder", "", id), skipped}}
+	if _, err := lastRestorablePass([]RunRecord{withSkipped}); err != nil {
+		t.Fatalf("a skipped part must not close the gesture: %v", err)
+	}
+	for name, records := range map[string][]RunRecord{
+		"no history":                      nil,
+		"only a failed pass":              {failed},
+		"a pass from before the field":    {old},
+		"a database part without its id":  {{State: StateSucceeded, Parts: []PartResult{okPart("folder", "", id), okPart("database", "db", "")}}},
+		"no folder part":                  {{State: StateSucceeded, Parts: []PartResult{okPart("database", "db", id)}}},
+		"the newest pass has no snapshot": {old, complete},
+	} {
+		if _, err := lastRestorablePass(records); err != ErrRestoreNoSnapshot {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// L'écran lit ce qui ferme chaque geste : l'essai ne dépend que des instantanés ;
+// la restauration en place veut aussi un service déployé.
+func TestRestoreBlockers_SayWhatClosesEachGesture(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	records := []RunRecord{{State: StateSucceeded, Parts: []PartResult{okPart("folder", "", id)}}}
+	for life, wantInPlace := range map[string]string{
+		"running": "", "failed": "", "rolled_back": "", "awaiting_decision": "", "stopped": "",
+		"declared": "restic.restore_not_deployed", "removed": "restic.restore_not_deployed", "": "restic.restore_not_deployed",
+	} {
+		trial, inPlace := restoreBlockers(records, ServiceRef{Life: life})
+		if trial != "" || inPlace != wantInPlace {
+			t.Errorf("life %q: trial %q, in place %q", life, trial, inPlace)
+		}
+	}
+	trial, inPlace := restoreBlockers(nil, ServiceRef{Life: "running"})
+	if trial != "restic.restore_no_snapshot" || inPlace != "restic.restore_no_snapshot" {
+		t.Errorf("without a pass: %q %q", trial, inPlace)
+	}
+	if key, _ := refusal.KeyOf(ErrRestoreNoSnapshot); key != "restic.restore_no_snapshot" {
+		t.Errorf("the key of the refusal is %q", key)
+	}
+}
+
+// Un service arrêté n'a rien à arrêter ; celui qui tourne (ou a échoué) s'arrête.
+func TestStopLink_OnlyARunningServiceIsStopped(t *testing.T) {
+	for _, life := range []string{"running", "failed", "rolled_back", "awaiting_decision"} {
+		if link, err := stopLink(ServiceRef{Life: life}); link == nil || err != nil {
+			t.Errorf("%s: %v %v", life, link, err)
+		}
+	}
+	if link, err := stopLink(ServiceRef{Life: "stopped"}); link != nil || err != nil {
+		t.Errorf("stopped: %v %v", link, err)
+	}
+	if _, err := stopLink(ServiceRef{Life: "declared"}); err != ErrRestoreNotDeployed {
+		t.Errorf("declared: %v", err)
+	}
+}
+
+func TestRestoreFinished_AFailedLinkOrTheLastOneDoneEndsTheChain(t *testing.T) {
+	link := func(key step.Key, state step.State) action.LinkStep { return action.LinkStep{Key: key, State: state} }
+	for name, c := range map[string]struct {
+		steps []action.LinkStep
+		want  bool
+	}{
+		"nothing yet":    {nil, false},
+		"stopped":        {[]action.LinkStep{link(step.RestoreStop, step.StateDone)}, false},
+		"safety running": {[]action.LinkStep{link(step.RestoreStop, step.StateDone), link(step.RestoreSafety, step.StateRunning)}, false},
+		"safety failed":  {[]action.LinkStep{link(step.RestoreStop, step.StateDone), link(step.RestoreSafety, step.StateFailed)}, true},
+		"start running":  {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateRunning)}, false},
+		"all done":       {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateDone)}, true},
+	} {
+		if got := RestoreFinished(c.steps); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// R-E3-20 : un export SQL est complet quand sa dernière ligne est celle que
+// l'outil écrit en finissant.
+func TestIsExportComplete_ReadsTheLastLineTheToolWrites(t *testing.T) {
+	for line, want := range map[string]bool{
+		"-- PostgreSQL database cluster dump complete":   true,
+		"-- PostgreSQL database cluster dump complete\n": true,
+		"-- Dump completed on 2026-12-03 10:00:00":       true,
+		"INSERT INTO a VALUES (1);":                      false,
+		"-- PostgreSQL database cluster dump":            false,
+		"":                                               false,
+		"text -- PostgreSQL database cluster dump complete in a value": false,
+	} {
+		if got := IsExportComplete(line); got != want {
+			t.Errorf("%q: %v", line, got)
+		}
+	}
+}
+
+// restic stats ne lit que : --no-lock, aucun verrou, aucun DELETE ; sa sortie
+// donne la taille de restauration.
+func TestRestoreSizeSnapshot_ReadsOnlyAndParsesTheTotal(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	command, err := RestoreSizeSnapshot("/usr/bin/restic", Repository{Path: "direct", RepositoryFile: "/s/repository", CACertFile: "/s/ca.crt", PasswordFile: "/s/pw"}, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"stats", "--no-lock", "--json", "restore-size", id} {
+		if !slices.Contains(command.Args, want) {
+			t.Errorf("args lack %q: %v", want, command.Args)
+		}
+	}
+	for _, forbidden := range []string{"forget", "prune", "backup", "restore"} {
+		if slices.Contains(command.Args, forbidden) {
+			t.Errorf("a size reading must not run %q", forbidden)
+		}
+	}
+	if _, err := RestoreSizeSnapshot("restic", Repository{}, id); err == nil {
+		t.Error("a relative binary was accepted")
+	}
+	if _, err := RestoreSizeSnapshot("/usr/bin/restic", Repository{}, "latest"); err == nil {
+		t.Error("latest was accepted")
+	}
+	if size, err := RestoreSize([]byte(`{"total_size":4096,"total_file_count":3}`)); err != nil || size != 4096 {
+		t.Errorf("size %d %v", size, err)
+	}
+	if _, err := RestoreSize([]byte(`not json`)); err == nil {
+		t.Error("a garbled output was accepted")
+	}
+}
