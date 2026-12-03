@@ -2037,6 +2037,7 @@ settled = "%s services already settled by the upgrade, kept in place"
 settled_one = "%s service already settled by the upgrade, kept in place"
 warn_new_registry = "%s: no service in the directory uses the image repository “%s”."
 warn_command = "%s: a command added or changed, “%s”."
+warn_registry_local = "%s: the registry “%s” is on your machine or your network; a token could not declare this image."
 warn_probe_private = "%s: the probe targets “%s”, on the local network or the loopback."
 warn_socle = "%s: service of the “%s” project, which holds the door (proxy, SSO)."
 carries_probe_results = "%s results"
@@ -4642,6 +4643,12 @@ folder_not_absolute = "Name the release folder by an absolute path."
 folder_unreadable = "The release folder, or one of its files, is missing or not readable by the service account. It must be outside /tmp: the service has its own /tmp."
 signature_missing = "Signature missing: the release has no SHA256SUMS.minisig next to its sums. A release that nothing signs is not installed."
 no_space = "The state disk filled up while the release was imported: free some space under state_dir, then import it again. Nothing was stored."
+
+[step]
+files = "Files written"
+images = "Images pulled"
+started = "Containers started"
+health = "Health"
 
 [step.enroll]
 system = "System recognised"

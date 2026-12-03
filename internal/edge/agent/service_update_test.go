@@ -41,6 +41,10 @@ type fakeEngine struct {
 func (e *fakeEngine) current() []dockerapi.Container {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// Le premier déploiement du banc tourne avant que le test dise l'état.
+	if e.states == nil {
+		return nil
+	}
 	return e.states(len(e.bench.compose.upDirs), e.bench.now.Sub(e.bench.upAt))
 }
 
@@ -67,6 +71,11 @@ func (e *fakeEngine) Inspect(_ context.Context, id string) (dockerapi.Container,
 
 func (e *fakeEngine) Tail(_ context.Context, id string, _ int) ([]string, error) {
 	return e.tails[id], nil
+}
+
+// InspectImage : aucune image n'a d'empreinte tirée, le filet n'en lit pas.
+func (e *fakeEngine) InspectImage(context.Context, string) (dockerapi.Image, error) {
+	return dockerapi.Image{}, nil
 }
 
 // safetyBench : une machine sans Docker, un état d'agent, une horloge à la
@@ -310,7 +319,7 @@ func TestSafeUpdate_CarriesTheJournalWithoutTheEnvValues(t *testing.T) {
 	if strings.Contains(joined, "healthy db line") {
 		t.Fatal("the journal of a healthy container was taken")
 	}
-	result := dockerResultOf("run_up", nil, err)
+	result := dockerResultOf("run_up", nil, deployTrail{}, err)
 	if result.State != agentwire.ActionFailed || result.Reason != agentwire.ReasonRolledBackVersion || len(result.Journal) == 0 {
 		t.Fatalf("result %+v", result)
 	}
@@ -438,7 +447,7 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 		if err := b.tools.saveMarker(marker); err != nil {
 			t.Fatal(err)
 		}
-		window := b.tools.openWindow(b.root, marker, []agentwire.OutputLine{stdout("resumed after an agent restart")})
+		window := b.tools.openWindow(b.root, marker, []agentwire.OutputLine{stdout("resumed after an agent restart")}, &marker.Trail)
 		output, err := b.tools.judgeWindow(context.Background(), window)
 		if got := updateReasonOf(t, err); got != agentwire.ReasonRolledBackVersion {
 			t.Fatalf("reason %q (%v) %q", got, err, lineTexts(output))

@@ -236,6 +236,17 @@ func NeedsProxmoxToken(rights []Capability) bool {
 	})
 }
 
+// AsksSystem dit si un de ces droits demande quelque chose au système : le
+// groupe docker, la porte root, le jeton Proxmox, ou un chemin ou un
+// producteur (dossier, porte vzdump) que « grant » pose (R-A3-8).
+func AsksSystem(rights []Capability) bool {
+	return slices.ContainsFunc(rights, func(right Capability) bool {
+		known, _ := knownRightOf(right.Name)
+		return known.dockerGroup || known.proxmoxToken || known.rootGate ||
+			known.value == valueOnePath || known.value == valuePaths || known.value == valueProducers
+	})
+}
+
 // RootGateRights rend ceux de ces droits qui passent par la porte root (A5) :
 // terminal.host, network.private. backup.produce a sa porte vzdump d'ici
 // T14-02 (décision de Lucas du 26/11/2026), que grant pose.

@@ -683,7 +683,7 @@ function ReleasesSample() {
   const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
-      number, state, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
       compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
     };
   };
