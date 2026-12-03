@@ -2033,7 +2033,7 @@ fermée et vit dans le protocole (`agentwire.Kind`) : jamais une chaîne shell.
 
 | | Commandes d'observation | Ordres |
 | --- | --- | --- |
-| Genres | `logs`, `logs_stop`, `probes`, `image_checks` (noms figés par les agents installés) | `agent.ping` : il ne change rien et prouve le chemin ; `backup.receive` et `backup.prune`, les ordres longs de la sauvegarde (« Comment une sauvegarde se fait »). `agent.update`, l'ordre long qui change le binaire de l'agent (« Comment un agent se met à jour »). `docker.deploy` et `docker.update`, les ordres longs du déploiement (« Comment un service se déploie »). `backup.produce`, l'ordre long qui fait produire une sauvegarde par la machine elle-même (voir plus bas). Les autres gestes (`files.write`…) viendront avec #153 étape 5 |
+| Genres | `logs`, `logs_stop`, `probes`, `image_checks` (noms figés par les agents installés) | `agent.ping` : il ne change rien et prouve le chemin ; `backup.receive` et `backup.prune`, les ordres longs de la sauvegarde (« Comment une sauvegarde se fait »). `agent.update`, l'ordre long qui change le binaire de l'agent (« Comment un agent se met à jour »). `docker.deploy` et `docker.update`, les ordres longs du déploiement, et `docker.stop`, `docker.start`, `docker.remove`, `docker.purge`, ceux d'un service déployé (« Comment un service se déploie »). `backup.produce`, l'ordre long qui fait produire une sauvegarde par la machine elle-même (voir plus bas). Les autres gestes (`files.write`…) viendront avec #153 étape 5 |
 | Sur le fil | un événement SSE à leur nom, au contenu typé (`agentwire.Command`) | l'événement `order` : le corps JSON tel qu'il a été signé, sa signature, l'empreinte de la clé |
 | Signées | **non** : elles ne font que lire, et ne partent que du serveur qui tient le flux | **oui**, Ed25519, par `server.key` |
 | Écrites avant l'envoi | non | oui : le run dans `action_runs`, l'événement `action.order` au journal d'audit |
@@ -2199,7 +2199,7 @@ encore.
 | --- | --- | --- |
 | `queued` | le serveur, à l'écriture | non |
 | `sent` | le serveur, juste avant de pousser | non |
-| `accepted` | l'agent, quand un ordre dure (`backup.receive`, `backup.prune`, `backup.produce`, `docker.deploy`, `docker.update`) | non |
+| `accepted` | l'agent, quand un ordre dure (`backup.receive`, `backup.prune`, `backup.produce`, `docker.deploy`, `docker.update`, `docker.stop`, `docker.start`, `docker.remove`, `docker.purge`) | non |
 | `refused` | l'agent, avec sa raison ; aussi après `accepted` pour un déploiement ou une production que le worker arrête avant d'écrire (dossier, racine, prérequis, producteur indisponible, moins de 1 Gio libre) : rien n'a changé sur la machine | oui |
 | `succeeded`, `failed` | l'agent ; `failed` aussi par le serveur (`undelivered`, `timeout`) | oui |
 | `expired` | la boucle des ordres, après `not_after` | oui |
@@ -3142,7 +3142,7 @@ son ancien projet Compose.
 | --- | --- |
 | Mode et vie | `declared_services.mode` (`observed`, `managed`, `free` ; R-D1-1) et `life` (`declared`, `running`, `rolled_back`, `failed`, `awaiting_decision`, `stopped`, `removed`). Un service naît `observed`. Seul un service `managed` ou `free` a un dossier à lui (`folder`) ; l'index `declared_services_folder` tient (machine, dossier) unique parmi eux. Aucun écran n'affiche ces mots (R-MODE-7) |
 | La migration `062` | Passe en `managed`, `running`, dossier = projet Compose, un service Compose déployé : par ses runs (`deploy.Deployed` sur le dernier ordre qui a parlé du dossier), ou par un conteneur à son label lancé de `<racine de l'agent>/<projet>`. Deux services qui tomberaient dans le même dossier d'une machine restent `observed`. Un service passé en `managed` sans environnement est rangé dans la même transaction, comme au pas 3 de la `061` ; un choix qui l'attendait est appliqué. Elle échoue si un `managed` reste non rangé (R-D1-9) |
-| « Déployé » | Se lit dans le mode et la vie : `managed` ou `free`, et `life` autre que `declared`. `life` est posé par le résultat de chaque `docker.deploy` et `docker.update` (`deploy.LifeAfter`, appelé par `action.Record` et par la boucle qui coupe les ordres) : `running` au succès, `failed` sur `compose_failed` ou `timeout`, `declared` sur `service_dir_missing`, inchangé sinon ; jamais relu dans les runs (R-D1-1, ARB-18). Les runs partent à 90 jours : un service migré qui a tourné il y a 100 jours reste déployé. Un service `observed` ne l'est jamais. R-C1-2 (un service déployé reste rangé) se lit aussi dans le mode |
+| « Déployé » | Se lit dans le mode et la vie : `managed` ou `free`, et `life` autre que `declared`. `life` est posé par le résultat de chaque `docker.deploy` et `docker.update` (`deploy.LifeAfter`, appelé par `action.Record` et par la boucle qui coupe les ordres) : `running` au succès, `failed` sur `compose_failed` ou `timeout`, `declared` sur `service_dir_missing`, inchangé sinon ; et par le succès d'un geste (`stopped`, `running`, `removed`, ci-dessous) ; jamais relu dans les runs (R-D1-1, ARB-18). Les runs partent à 90 jours : un service migré qui a tourné il y a 100 jours reste déployé. Un service `observed` ne l'est jamais. R-C1-2 (un service déployé reste rangé) se lit aussi dans le mode |
 | Le projet Compose | Un projet Compose d'un service `managed` ou `free` n'est qu'à lui sur sa machine : une déclaration qui le reprend est refusée (`directory.compose_project_taken`, 409) ; un dossier déjà pris à la prise en main, `directory.folder_taken` (409). Le dossier d'un projet n'est jamais celui d'un service : la prise en main est refusée quand le premier étage du dossier est le dossier à un étage d'un service `managed` ou `free` de la machine, un service d'avant la `062` (`directory.project_folder_taken`, 409 ; renommer le projet). Sur une autre machine, le même nom est libre (FIX-T0604-DOSSIER) |
 | L'agent | Annonce `docker.deploy@2` et `docker.update@2` (QA-33, ARB-40) : l'ordre porte `folder` à côté de `project`. Le serveur n'envoie aucun déploiement à un agent qui ne les annonce pas tous deux (`deploy.agent_too_old`, 409, avant l'envoi et avant que le dossier se fige) |
 
@@ -3259,6 +3259,68 @@ Routes : `GET /api/directory/services/{id}/deploy-plan`, `POST
 `service_id` des ordres (`GET /api/actions`) nomme le service visé. Le corps
 d'un déploiement a sa propre borne (256 Kio) : un `.env` de 64 Kio écrit en
 JSON dépasse celle d'un formulaire.
+
+**Arrêter, relancer, retirer, purger** (R-VIE-6, R-D1-8) : quatre ordres sur
+le dossier d'un service déployé, chacun avec `service_id`, `project` et
+`folder` et rien d'autre (`agentwire.ServiceParams`, journal de ces trois
+champs), droit `docker.update`, sans secret.
+
+| Geste | Ordre, ce que l'agent lance | Depuis (`life`) | Après un succès | Verbe, niveau |
+| --- | --- | --- | --- | --- |
+| Arrêter | `docker.stop` : `compose … -p <projet> stop` | `running`, `failed`, `rolled_back`, `awaiting_decision` | `stopped` | `service.stop`, 1 (inverse : `service.start`) |
+| Relancer | `docker.start` : `compose … start` | `stopped` | `running` | `service.start`, 1 |
+| Retirer | `docker.remove` : `compose … down --remove-orphans`, **jamais** `-v` ni `--rmi` : le dossier, `data/`, `conf/`, l'`.env` et les volumes restent | tout sauf `declared` et `removed` | `removed` | `service.remove`, 2 (un jeton dépose une demande) |
+| Purger | `docker.purge` : efface le dossier du service | `removed` seulement | la déclaration part | `service.purge`, 3 : interface seulement, aucun jeton |
+
+- **Une table** : `deploy.lifeGestures` dit la vie que chaque geste exige, son
+  refus (409 `deploy.not_running`, `deploy.not_stopped`,
+  `deploy.already_removed`, `deploy.not_removed`) et la vie qu'il pose. Un
+  service sans dossier (observé) : 409 `deploy.not_deployed`. Le plan de
+  déploiement rend `gestures`, ceux que la vie permet ; la carte montre leurs
+  boutons d'après lui. Un projet Compose partagé : 409 `deploy.project_shared`
+  (un `down` retirerait les conteneurs de l'autre). L'agent, son droit, la
+  machine en ligne et le verrou du service se jugent comme pour tout ordre.
+  Depuis `removed` : « Redéployer » (`docker.update`, le dossier existe) ou
+  « Purger ».
+- **Ce que l'agent juge** : le dossier est celui d'un service
+  (`IsServiceFolder`) et le projet celui qui s'en déduit (`ComposeProjectOf`),
+  sinon `bad_order` avant tout appel ; puis la racine et chaque étage du
+  dossier sans suivre de lien (`serviceDir` : `path_outside_right`). Un dossier
+  absent : `service_dir_missing` (refusé), sauf pour purger, qui réussit (« déjà
+  effacé »).
+- **Purger, dans l'ordre** : l'agent efface le dossier du service par son
+  parent ouvert (jamais celui du projet). Ce que son compte ne peut pas
+  retirer (`EACCES`, écrit par un conteneur root) part par un conteneur
+  jetable : `docker run --rm --network none --mount
+  type=bind,source=<dossier>,target=/purge <image> find /purge -xdev
+  -mindepth 1 -delete`, l'image busybox 1.37.0 **fixée par empreinte** dans
+  le binaire (`agent.purgeImage`), qui ne monte que ce dossier et ne traverse
+  aucun montage (`-xdev` : un système de fichiers monté dans le dossier fait
+  échouer la purge, rien hors du dossier ne bouge) ; puis l'agent retire le
+  reste. Un dossier qui ne part pas en entier : `failed`, `path_unwritable`.
+  Au rapport réussi, et **seulement là** (`deploy.SettleServiceLife` →
+  `Directory.PurgeService`), le serveur efface dans **une** transaction les
+  membres de page de statut du service, détache ses sondes et les met en
+  pause (`service_id` nul : elles restent, avec leur historique, sous
+  Réglages › Sondes), puis la déclaration (`CASCADE` : unités, variables,
+  silences…). Audit `service.purge` : nom, `machine_id`, `folder`, `last_release`
+  (dernier numéro de version, lu avant l'effacement). Les lignes
+  d'avant restent. Un échec, un refus ou un ordre expiré
+  laissent la déclaration en `removed` ; la raison se lit sous le dernier ordre
+  du plan (qui lit désormais tous les ordres du service). Un projet dont les
+  services sont purgés ne les compte plus : il peut se retirer.
+- **Le plan** : `GET …/delete-plan` d'un service retiré rend le plan de la
+  purge (`DeclaredServicePurgePlan`) : membres de page de statut emportés,
+  sondes détachées et mises en pause, rien qui retienne. Pour un autre service, le plan de la
+  suppression, inchangé.
+- **L'interface** : « Arrêter » et « Relancer » partent au clic ; « Retirer »
+  se confirme (`ConfirmGesture`, `click`) ; « Purger » est `ConfirmGesture` en
+  mode `typeName` : le plan d'abord, puis le nom du service tapé à
+  l'identique (`typedNameMatches`) ; le bouton reste fermé tant que le nom
+  n'est pas exact ou que le plan n'est pas montré (`blocked` : chargement ou
+  erreur).
+- **Routes** : `POST /api/directory/services/{id}/actions/stop`, `…/start`,
+  `…/remove`, `…/purge`, sans corps, `201` avec l'ordre.
 
 **Passer à la version proposée** (`POST /api/directory/units/{id}/actions/upgrade`,
 corps `{"version": "<tag>"}`, `201` avec l'ordre, comme `redeploy`) : depuis

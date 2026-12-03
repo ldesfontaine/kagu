@@ -117,7 +117,7 @@ func TestRegistry_ThreeListsAgree(t *testing.T) {
 // Le témoin : chaque liste a sa faute, et chacune est vue.
 func TestRegistry_ThreeListsAgree_SeesEachFault(t *testing.T) {
 	faults := map[string]func(*gestureLists){
-		"unknown kind": func(l *gestureLists) { l.verbOrders["agent.ping"] = "docker.purge" },
+		"unknown kind": func(l *gestureLists) { l.verbOrders["agent.ping"] = "docker.erase" },
 		"right not the right of the kind": func(l *gestureLists) {
 			l.verbRights["agent.update"] = agentpolicy.CapabilityObserve
 		},
