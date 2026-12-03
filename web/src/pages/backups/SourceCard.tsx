@@ -3,12 +3,15 @@ import { useState, type ReactNode } from "react";
 import { type BackupMachine, type BackupOverview, type BackupProtection, type BackupSource } from "../../api/backups";
 import { reasonText } from "../../components/ActionsCard";
 import { Button } from "../../components/Button";
+import { Note } from "../../components/Card";
 import { TokenBox } from "../../components/Copy";
 import { Failure } from "../../components/Failure";
 import { Icon, type IconName } from "../../components/Icon";
 import { LockedAction } from "../../components/LockedAction";
 import { MoreMenu } from "../../components/MoreMenu";
 import { Pill } from "../../components/Pill";
+import { StatusPill } from "../../components/StatusPill";
+import { Tile } from "../../components/Tile";
 import { useNow } from "../../hooks/useNow";
 import { useI18n, useT, type Translate } from "../../i18n/context";
 import {
@@ -38,6 +41,7 @@ import { PlanToggleDialog } from "./ExternalDestinations";
 import { useProtectionGestures } from "./gestures";
 import { InstallBlock } from "./InstallBlock";
 import { PartsBlock } from "./Parts";
+import "./SourceCard.scss";
 
 // L'icône d'une source, d'après ce qu'elle est.
 export const sourceIcons: Record<BackupSource["kind"], IconName> = {
@@ -55,22 +59,14 @@ export const sourceIcons: Record<BackupSource["kind"], IconName> = {
 export function SourceCard({ source, overview }: { source: BackupSource; overview: BackupOverview }) {
   const t = useT();
   const status = sourceStatus(source);
-  const tint = status === "failed" ? " backup-source-danger" : status === "none" ? " backup-source-warn" : "";
-  const titleID = `backup-source-${source.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   return (
-    <article className={`card backup-source${tint}`} aria-labelledby={titleID}>
-      <header className="backup-source-head">
-        <span className="backup-badge" aria-hidden="true">
-          <Icon name={sourceIcons[source.kind]} />
-        </span>
-        <div className="backup-source-title">
-          <h3 id={titleID}>{source.kind === "database" ? t("backup.source_database") : source.name}</h3>
-          <span className="secondary">{sourceSubtitle(t, source)}</span>
-        </div>
-        <Pill small tone={statusTones[status]}>
-          {t(`backup.status_${status}`)}
-        </Pill>
-      </header>
+    <Tile
+      icon={sourceIcons[source.kind]}
+      name={source.kind === "database" ? t("backup.source_database") : source.name}
+      line={sourceSubtitle(t, source)}
+      state={<StatusPill small word={t(`backup.status_${status}`)} tone={statusTones[status]} />}
+      attention={status === "failed" || status === "none"}
+    >
       <CoverageLine source={source} overview={overview} />
       {source.protections.length === 0 ? (
         <Unprotected source={source} overview={overview} />
@@ -78,7 +74,7 @@ export function SourceCard({ source, overview }: { source: BackupSource; overvie
         source.protections.map((protection) => <ProtectionBlock key={`${protection.origin}:${protection.id}`} source={source} protection={protection} machines={overview.machines} />)
       )}
       {source.kind === "database" && <DatabaseSetup />}
-    </article>
+    </Tile>
   );
 }
 
@@ -121,11 +117,11 @@ function Flow({ from, fromIcon, fromSub, label, to, toSub, tone }: { from: strin
       <div className="backup-flow-node">
         <b>
           <Icon name={fromIcon} />
-          <span className="backup-flow-name" title={from}>
+          <span className="backup-trunc" title={from}>
             {from}
           </span>
         </b>
-        <span className="backup-flow-sub">{fromSub}</span>
+        <span className="backup-sub backup-trunc">{fromSub}</span>
       </div>
       <div className={`backup-flow-wire backup-flow-${tone}`}>
         <em>{label}</em>
@@ -133,11 +129,11 @@ function Flow({ from, fromIcon, fromSub, label, to, toSub, tone }: { from: strin
       <div className="backup-flow-node backup-flow-to">
         <b>
           {to !== "—" && <Icon name="server" />}
-          <span className="backup-flow-name" title={to}>
+          <span className="backup-trunc" title={to}>
             {to}
           </span>
         </b>
-        <span className="backup-flow-sub">{toSub}</span>
+        <span className="backup-sub backup-trunc">{toSub}</span>
       </div>
     </div>
   );
@@ -147,10 +143,10 @@ function Flow({ from, fromIcon, fromSub, label, to, toSub, tone }: { from: strin
 // une seconde (la dernière purge).
 function Fact({ label, value, sub, more, mono = false, wide = false }: { label: string; value: ReactNode; sub?: string | null; more?: ReactNode; mono?: boolean; wide?: boolean }) {
   return (
-    <div className={wide ? "backup-item backup-item-wide" : "backup-item"}>
+    <div className={wide ? "wide" : undefined}>
       <dt>{label}</dt>
-      <dd className={mono ? "mono" : undefined}>{value}</dd>
-      {sub !== undefined && sub !== null && sub !== "" && <dd className="backup-item-sub">{sub}</dd>}
+      <dd className={mono ? "backup-text mono" : "backup-text"}>{value}</dd>
+      {sub !== undefined && sub !== null && sub !== "" && <dd className="backup-text backup-sub">{sub}</dd>}
       {more}
     </div>
   );
@@ -166,10 +162,13 @@ function Unprotected({ source, overview }: { source: BackupSource; overview: Bac
     <div className="backup-protection">
       <Flow from={source.name} fromIcon={sourceIcons[source.kind]} fromSub={source.machine_name} label={t("backup.flow_nothing")} to="—" toSub={t("backup.flow_no_target")} tone="none" />
       <PartsBlock parts={source.parts} results={[]} />
-      <dl className="backup-facts">
-        <Fact label={t("backup.fact_last")} value={unknown ? t("backup.last_unknown") : t("backup.last_never")} sub={unknown ? t("backup.last_unknown_sub") : t("backup.last_never_sub")} />
-        <Fact label={t("backup.fact_missing")} value={missing.text} sub={missing.sub} wide />
+      <dl className="tile-facts">
+        <Fact label={t("backup.fact_last")} value={unknown ? t("backup.last_unknown") : t("backup.last_never")} sub={unknown ? t("backup.last_unknown_sub") : t("backup.last_never_sub")} wide />
       </dl>
+      <Note tone="warn">
+        <b>{t("backup.fact_missing")}</b> {missing.text}
+        {missing.sub !== null && <span className="secondary"> {missing.sub}</span>}
+      </Note>
       {missing.unfit?.install !== undefined && <InstallBlock software={missing.unfit.install.software} machine={missing.unfit.install.machine} />}
       <div className="backup-foot">
         {missing.unfit?.right !== undefined && <LockedAction fix={{ right: missing.unfit.right.name, machine: missing.unfit.right.machineID }} path={missing.unfit.right.path} short />}
@@ -314,7 +313,7 @@ function ProtectionFacts({ source, protection }: { source: BackupSource; protect
   const retention = retentionView(t, protection, source.machine_name);
   const place = protection.origin === "observed" ? protection.archive_storage || protection.storage : isExternal(protection) ? protection.destination_name : protection.target_machine_name;
   return (
-    <dl className="backup-facts">
+    <dl className="tile-facts">
       <Fact label={isBroken(protection) ? t("backup.fact_last_attempt") : t("backup.fact_last")} {...lastFact(t, protection, now)} />
       {isBroken(protection) && <Fact label={t("backup.fact_last_success")} {...lastSuccessFact(t, protection, now)} />}
       {protection.next_at !== null && <Fact label={t("backup.fact_next")} value={upcoming(t, protection.next_at, now)} sub={formatWhen(protection.next_at, now)} />}
@@ -354,7 +353,7 @@ function ReplaceNote({ source, protection }: { source: BackupSource; protection:
   return (
     <div className="backup-replace">
       <Icon name="refresh" />
-      <span>
+      <span className="backup-replace-text">
         <b>{t("backup.replace_title")}</b> {protection.name === "" ? t("backup.replace_text_nojob") : t("backup.replace_text", protection.name)}
       </span>
       <Button small to={`${newResticBackupPath}?source=${encodeURIComponent(source.key)}`}>
@@ -375,7 +374,7 @@ function lastFact(t: Translate, protection: BackupProtection, now: number): { va
 function LastForget({ protection, now }: { protection: BackupProtection; now: number }) {
   const t = useT();
   const forget = forgetView(t, protection.retention.last_forget, now, (reason) => reasonText(t, reason));
-  return <dd className={forget.tone === "warn" ? "backup-item-sub backup-item-warn" : "backup-item-sub"}>{forget.text}</dd>;
+  return <dd className={forget.tone === "warn" ? "backup-sub backup-warn" : "backup-sub"}>{forget.text}</dd>;
 }
 
 // Le test de restauration du dépôt : quand il a réussi et ce qu'il a relu, ou
@@ -399,9 +398,9 @@ function VerifyFact({ source, protection, now }: { source: BackupSource; protect
       wide
       more={
         <>
-          {hasSub && <dd className={view.tone === "warn" ? "backup-item-sub backup-item-warn" : "backup-item-sub"}>{view.sub}</dd>}
+          {hasSub && <dd className={view.tone === "warn" ? "backup-sub backup-warn" : "backup-sub"}>{view.sub}</dd>}
           {blocked !== null && (
-            <dd className="backup-item-sub backup-item-warn">
+            <dd className="backup-sub backup-warn">
               {t(`backup.verify_right_${blocked}`, checker.name)}{" "}
               {blocked === "missing" && <LockedAction fix={{ right: checker.right, machine: checker.id }} short />}
             </dd>

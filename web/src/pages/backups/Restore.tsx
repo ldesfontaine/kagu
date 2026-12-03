@@ -11,6 +11,7 @@ import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
 import { stateTones } from "../../lib/actions";
 import { restoreDestination, restoreSourcePath, restoreStamp } from "../../lib/restore";
+import "./Restore.scss";
 
 // La sortie « Restaurer » de l'explorateur : le fichier ou le dossier choisi
 // revient À CÔTÉ de l'original, sur la machine source, sous <chemin>.restaure-

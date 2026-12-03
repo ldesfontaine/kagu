@@ -22,7 +22,7 @@ function lead(key: string): string {
 }
 
 function card(page: Page, name: string): Locator {
-  return page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: new RegExp(`^${name}$`) }) });
+  return page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: new RegExp(`^${name}$`) }) });
 }
 
 function watch(page: Page): Locator {
@@ -32,7 +32,7 @@ function watch(page: Page): Locator {
 async function openBackups(page: Page): Promise<void> {
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.goto("/sauvegardes");
-  await expect(page.locator(".backup-verdict")).toBeVisible();
+  await expect(page.locator(".verdict")).toBeVisible();
 }
 
 test.describe.configure({ mode: "serial" });
@@ -76,7 +76,7 @@ test("une alerte de sauvegarde s'ouvre en fiche, et son objet mène à la page S
   await expect(page.locator(".alert-row")).toContainText(lead("alert.action_backup_stale").slice(0, 30));
   await page.locator(".alert-row .alert-detail").getByRole("link", { name: "agenda" }).click();
   await expect(page).toHaveURL(/\/sauvegardes$/);
-  await expect(page.locator(".backup-verdict")).toBeVisible();
+  await expect(page.locator(".verdict")).toBeVisible();
   expect(findings.unknown()).toEqual([]);
 });
 
@@ -96,7 +96,7 @@ test("le test de restauration se lit sur la carte : réussi, jamais testé, pér
   const vaultwarden = card(page, "vaultwarden");
   await expect(vaultwarden).toContainText(label("backup.verify_never"));
   await expect(vaultwarden).toContainText(label("backup.verify_never_sub"));
-  await expect(vaultwarden.locator(".backup-item-warn").first()).toBeVisible();
+  await expect(vaultwarden.locator(".backup-warn").first()).toBeVisible();
   expect(findings.unknown()).toEqual([]);
 });
 

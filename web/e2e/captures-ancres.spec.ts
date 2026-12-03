@@ -32,7 +32,7 @@ test("la fiche : aucune ancre posée, la commande à coller", async ({ page }) =
 
 test("la page Sauvegardes : la passe refusée par une ancre, la commande à coller", async ({ page }) => {
   await open(page, "/sauvegardes");
-  const card = page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: /^compta$/ }) });
+  const card = page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: /^compta$/ }) });
   await expect(card.locator(".root-command")).toBeVisible();
   await card.scrollIntoViewIfNeeded();
   await shoot(page, "sauvegardes");

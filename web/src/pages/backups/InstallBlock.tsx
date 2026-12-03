@@ -5,6 +5,7 @@ import { CopyButton } from "../../components/Copy";
 import { ExternalLink } from "../../components/ExternalLink";
 import { useT } from "../../i18n/context";
 import { installPlan, restServerVersion, type MissingSoftware } from "../../lib/resticInstall";
+import "./InstallBlock.scss";
 
 // Ce qu'il faut installer, sur quelle machine : son nom en tête, puis les
 // commandes à copier une à une, chacune marquée de la machine où la coller.
