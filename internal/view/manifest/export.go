@@ -148,7 +148,11 @@ func (m *Manifest) Read(ctx context.Context) (File, error) {
 	if err != nil {
 		return File{}, fmt.Errorf("read ignored keys: %w", err)
 	}
-	placed, unplaced := projectsOf(projects, services)
+	addresses, err := m.addressesOf(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	placed, unplaced := projectsOf(projects, services, addresses)
 	return File{
 		Version:    Version,
 		Machines:   machinesOf(names),
@@ -173,7 +177,7 @@ func machinesOf(names map[string]string) []Machine {
 // environnements de chaque projet dans l'ordre de l'annuaire (le principal
 // d'abord) ; il rend aussi les non rangés. Un service dont l'environnement a
 // disparu entre les deux lectures est écrit non rangé.
-func projectsOf(projects []directory.Project, services []directory.Service) ([]Project, []Service) {
+func projectsOf(projects []directory.Project, services []directory.Service, addresses map[string][]Address) ([]Project, []Service) {
 	byEnvironment := map[string][]Service{}
 	known := map[string]bool{}
 	for _, project := range projects {
@@ -184,10 +188,10 @@ func projectsOf(projects []directory.Project, services []directory.Service) ([]P
 	unplaced := []Service{}
 	for _, item := range services {
 		if known[item.EnvironmentID] {
-			byEnvironment[item.EnvironmentID] = append(byEnvironment[item.EnvironmentID], serviceOf(item))
+			byEnvironment[item.EnvironmentID] = append(byEnvironment[item.EnvironmentID], serviceOf(item, addresses[item.ID]))
 			continue
 		}
-		unplaced = append(unplaced, serviceOf(item))
+		unplaced = append(unplaced, serviceOf(item, addresses[item.ID]))
 	}
 	listed := make([]Project, 0, len(projects))
 	for _, item := range projects {
@@ -230,7 +234,21 @@ func serviceReferences(services []directory.Service, projects []directory.Projec
 	return references
 }
 
-func serviceOf(item directory.Service) Service {
+// addressesOf lit les adresses de tous les services, sous la forme du
+// fichier : triées, l'hôte puis le chemin (l'ordre de la lecture).
+func (m *Manifest) addressesOf(ctx context.Context) (map[string][]Address, error) {
+	found, err := m.deps.Reader.ListAddresses(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("read addresses: %w", err)
+	}
+	listed := map[string][]Address{}
+	for _, address := range found {
+		listed[address.ServiceID] = append(listed[address.ServiceID], Address{Host: address.Host, Path: address.Path})
+	}
+	return listed, nil
+}
+
+func serviceOf(item directory.Service, addresses []Address) Service {
 	service := Service{
 		ID:             item.ID,
 		Machine:        item.MachineName,
@@ -241,6 +259,7 @@ func serviceOf(item directory.Service) Service {
 		Origin:         item.Origin,
 		ComposeProject: item.ComposeProject,
 		PublicURL:      item.PublicURL,
+		Addresses:      addresses,
 	}
 	// Dans l'ordre de Capabilities() : celui des fournitures dans l'interface.
 	for _, capability := range directory.Capabilities() {

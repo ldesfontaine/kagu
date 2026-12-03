@@ -61,6 +61,7 @@ func (b *builder) planServices() {
 	matched := b.match(refs, objects, true)
 	environments := b.targetServicesOf(entries, matched)
 
+	b.holdAddresses()
 	holders := keyHolders{}
 	b.machineNames = map[string][]sameMachineName{}
 	for index, entry := range entries {
@@ -321,6 +322,9 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 	if found == createEntry {
 		pending := pendingPrefix + b.targetName(entry, environmentID).key()
 		label := b.names.service(pending)
+		if !b.checkPublicURL(entry, "", label) {
+			return
+		}
 		if wanted, resolved := b.wantedService(entry, environmentID, label); resolved {
 			b.createService(entry, wanted, label, pending, holders)
 		}
@@ -328,14 +332,21 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 	}
 	existing := b.current.Services[found]
 	label := b.names.service(existing.ID)
+	if !b.checkPublicURL(entry, existing.PublicURL, label) {
+		return
+	}
 	wanted, resolved := b.wantedService(entry, environmentID, label)
 	if !resolved {
+		return
+	}
+	addresses, addressesJudged := b.planAddresses(entry, existing.ID, label)
+	if !addressesJudged {
 		return
 	}
 	before := existing.Definition().Complete()
 	diff := diffService(before, wanted, b.names)
 	holder := keyHolder{label: label, line: entry.Line, fromFile: true}
-	if len(diff.Fields) == 0 {
+	if len(diff.Fields) == 0 && !addresses.changes() {
 		b.claimService(holders, wanted, holder, false)
 		b.unchanged++
 		return
@@ -354,14 +365,21 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 		b.refuseError(err, entry.Line, label)
 		return
 	}
+	fields := diff.Fields
+	if addresses.changes() {
+		fields = append(fields, addresses.field())
+	}
 	change := Change{
 		Action: ActionUpdate, Kind: KindService, ID: existing.ID, Name: label,
-		Fields: diff.Fields, Notes: uniqueNotes(diff.Notes),
+		Fields: fields, Notes: uniqueNotes(diff.Notes),
 	}
 	b.serviceUpdates = append(b.serviceUpdates, keyedStep{
 		step: step{
-			change:  change,
-			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Before: before},
+			change: change,
+			service: serviceStep{
+				MachineID: wanted.MachineID, Wanted: wanted, Before: before,
+				DefinitionChanged: len(diff.Fields) > 0, Addresses: addresses,
+			},
 		},
 		label: label, line: entry.Line,
 		holds: heldKeys(existing.MachineID, before), wants: wantedKeys(wanted.MachineID, wanted),
@@ -419,12 +437,22 @@ func (b *builder) createService(entry fileService, wanted directory.ServiceDefin
 		b.refuseError(err, entry.Line, label)
 		return
 	}
+	addresses, addressesJudged := b.planAddresses(entry, pending, label)
+	if !addressesJudged {
+		return
+	}
 	fields := afterOnly(diffService(directory.ServiceDefinition{}, wanted, b.names).Fields)
+	if addresses.changes() {
+		fields = append(fields, addresses.field())
+	}
 	change := Change{Action: ActionCreate, Kind: KindService, Name: label, Fields: fields}
 	b.serviceCreates = append(b.serviceCreates, keyedStep{
 		step: step{
-			change:  change,
-			service: serviceStep{MachineID: wanted.MachineID, Wanted: wanted, Pending: pending},
+			change: change,
+			service: serviceStep{
+				MachineID: wanted.MachineID, Wanted: wanted, Pending: pending,
+				DefinitionChanged: true, Addresses: addresses,
+			},
 		},
 		label: label, line: entry.Line, wants: wantedKeys(wanted.MachineID, wanted),
 	})

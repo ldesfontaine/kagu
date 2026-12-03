@@ -4595,7 +4595,7 @@ propositions) sont régénérés, la lecture ne les lit pas.
 | --- | --- | --- |
 | `machines` | Le nom des machines que le fichier cite ; elles se lisent, jamais ne se créent | Le nom |
 | `projects` | `id`, `name`, `title`, `environments` : `id`, `name` et les `services` qui y sont rangés, le principal en premier | `id`, sinon `name` ; un environnement, `id` sinon `name` dans son projet |
-| `services` (sous un environnement, ou à la racine pour un non rangé) | `id`, `machine`, `name`, `title`, `nature`, `category` (vide : déduit), `origin`, `compose_project`, `public_url`, `provides`, `units` (`name`, `image`, `version`, `digest`, `container_name`, `systemd_unit`, `ports`, `data`, `command`, `entrypoint`, `memory_limit_mb`, `env`, `expose`, `depends_on`, `health`, `files` (`name`, `path` sauf sous `conf_dir`, `content` en bloc littéral, entre guillemets doubles quand le bloc ne le redonnerait pas octet pour octet), `conf_dir`, `updates`) | `id`, sinon sa place, son nom et sa machine |
+| `services` (sous un environnement, ou à la racine pour un non rangé) | `id`, `machine`, `name`, `title`, `nature`, `category` (vide : déduit), `origin`, `compose_project`, `public_url` (lue, jamais écrite : voir D5), `addresses` (`host`, `path`), `provides`, `units` (`name`, `image`, `version`, `digest`, `container_name`, `systemd_unit`, `ports`, `data`, `command`, `entrypoint`, `memory_limit_mb`, `env`, `expose`, `depends_on`, `health`, `files` (`name`, `path` sauf sous `conf_dir`, `content` en bloc littéral, entre guillemets doubles quand le bloc ne le redonnerait pas octet pour octet), `conf_dir`, `updates`) | `id`, sinon sa place, son nom et sa machine |
 | `probes` | `id`, `name`, `runner` (la machine qui sonde, toujours écrite), `service` (une référence, voir plus bas), `kind`, `target`, `interval`, `timeout`, les seuils, les attentes HTTP, `tls` | `id`, sinon `name` |
 
 **Le format, `version: 2`** (T05-14, C1 §5). L'export n'écrit que la
@@ -4753,13 +4753,13 @@ le déclenche, calculée par `BuildPlan` sur l'état qu'il a lu
 | `manifest.warn_new_registry` | Une unité créée ou modifiée tire d'un dépôt qu'aucun service de la base n'utilise, registre compris (`registry.Parse`, nom de `Familiar`) : jugé contre l'annuaire, jamais contre le fichier | Le dépôt |
 | `manifest.warn_command` | Une unité d'un service créé ou modifié dont `command`, `entrypoint` ou le test de santé apparaît ou change (`changedCommand`) ; un retrait ne se signale pas. Le fichier ne porte pas encore `health` (ticket d'entrée des champs de T06-08, ARB-48) : le juge le lit déjà | L'unité et la commande |
 | `manifest.warn_file_secret` | Un fichier déclaré d'un service créé ou modifié, ajouté ou dont le contenu change, qui cite `{{<produit>:NOM}}` (lu par `agentwire.FileRefs`, seule lecture du motif ; ni `$host`, ni `${VAR}`, ni une forme approchée) ; rejoué tel quel, il ne sonne pas (ARB-19, R-C1-11, W-M8) | `<unité>/<nom>`, jamais le contenu |
-| `manifest.warn_address` | **À venir**, avec le champ `addresses` du fichier (ARB-33) : une adresse sur le nom de l'interface ou d'un autre service (R-ADR-8). Une `public_url` dans un fichier est lue et n'est pas appliquée (D5) : le plan ne la montre pas et ne la signale pas | Le nom |
+| `manifest.warn_address` | Une adresse **ajoutée** par le fichier hors du domaine de base de la machine du service, et rien d'autre : le nom de l'interface et l'hôte d'un autre service sont des refus (`address.host_reserved`, `address.host_taken`), pas un signal. Même juge que R-D5-16 (`Directory.HostUnderBaseDomainOf`) ; une `public_url` dans un fichier est refusée, pas signalée | Le nom |
 | `manifest.warn_registry_local` | Une unité créée, ou dont le registre change, tire d'un registre local : même juge que la déclaration (`directory.NewRegistries`, `Directory.RegistryIsLocal`, R-D1-16). Coût : une résolution DNS par registre nouveau à chaque plan | Le registre |
 | `manifest.warn_probe_private` | Une sonde créée, ou dont la cible change, vers le réseau local ou la boucle locale : `egress.Private` sur une adresse littérale, et `localhost` ; un autre nom n'est pas résolu au plan | `hôte:port`, jamais d'identifiant |
 | `manifest.warn_socle` | Un service du projet « socle » créé, modifié, supprimé, ou qui y entre ou en sort ; le socle se lit au nom du projet en base et à la place que le fichier donne | `socle` |
 
-Les signaux des commandes de D2 (`pre_deploy`, `first_start`) et de
-l'adresse hors du domaine de base (D5) naissent avec leurs champs (QA-27). D'ici là, le fichier refuse ces clés
+Les signaux des commandes de D2 (`pre_deploy`, `first_start`) naissent avec
+leurs champs (QA-27). D'ici là, le fichier refuse ces clés
 (`manifest.unknown_key`) : rien ne passe sans signal, et un test croise les
 champs que la lecture connaît avec les signaux nés.
 
@@ -5461,10 +5461,13 @@ l'autre garde sa `public_url` et paraît « à traiter » (`address_unmigrated`)
 service (`ServiceDefinition`), donc ni le plan du manifeste, ni son diff, ni ses
 signaux ne la portent. À la création le service naît sans ; à l'édition, la valeur
 d'avant la 065 reste. Elle reste **lue** : fiche, export (qui l'écrit encore),
-déduction des routes, genre `address_unmigrated`. Un fichier ou une requête qui en
-porte une est lu et ne l'applique pas : le fichier converge (« inchangé » à la
-relance) ; l'API garde le champ dans son corps et l'ignore. Refuser ou signaler
-cette valeur reçue est une décision à part (Lucas, ticket « `public_url` reçue »).
+déduction des routes, genre `address_unmigrated`. **Reçue, elle est refusée**
+(`directory.public_url_not_written`, T07-13) : par un fichier, par l'API de la
+personne, par un jeton (avant toute demande déposée, donc rien à confirmer). Une
+seule règle, `directory.CheckPublicURLNotWritten` : vide, ou égale à celle que la
+base garde, elle passe (un export renvoyé tel quel, un aller-retour de la fiche) ;
+toute autre valeur est refusée, sur un service neuf aussi. Le corps de l'API garde
+le champ `public_url` (le formulaire envoie `""`).
 
 **Un hôte, un service ; l'hôte de l'interface réservé** (R-D5-16, R-ADR-8, T07-05).
 
@@ -5491,10 +5494,24 @@ l'interface** (née de la `065`) n'est jamais retirée : `serve` lit l'hôte de
 `public_url` au démarrage et la liste « à traiter » la montre (`address_on_interface`)
 jusqu'au geste d'une personne.
 
-`apply` : le fichier ne porte pas encore d'`addresses` (ARB-33) ; le jour où il
-les porte, le plan refuse par `JudgeAddress`, sans second juge. La route fixe de
-l'interface (`priority`, T07-11) et le refus `route_host_reserved` de l'agent
-(T07-07) ne sont pas ici.
+**`apply` et le champ `addresses`** (T07-13). Le fichier porte, par service,
+`addresses` : une liste de `host` et `path` (le chemin vide est `/`). La clé dit
+**toutes** les adresses du service (`addresses: []` les retire toutes) ; sans la
+clé, elles restent telles quelles. L'export l'écrit, l'hôte puis le chemin.
+
+| Quoi | Où | Dit |
+| --- | --- | --- |
+| Juge | `directory.JudgeClaim`, qui prend `JudgeAddress` | la forme, l'hôte de l'interface (`address.host_reserved`), puis un hôte tenu par un autre service (`address.host_taken`) ; le plan ne juge aucun nom lui-même (`TestOneDefinition_*`) |
+| Hôtes tenus | `Current.Addresses` | les hôtes de **la base** ; chaque adresse du fichier s'y ajoute, dans l'ordre du fichier : de deux services neufs sur un même hôte, le premier le prend, le second est refusé |
+| Écriture | `AddAddress`, `RemoveAddress` du domaine | les retraits d'abord (ils libèrent leur hôte), puis les ajouts ; un service neuf est créé avant ses adresses ; un service dont seules les adresses changent n'est pas réécrit |
+| Garde | `guardAddresses` | les adresses relues avant l'écriture : si elles ont bougé depuis le plan, rien ne s'écrit (`manifest.plan_changed`) |
+| Signal | `manifest.warn_address` | une adresse **ajoutée** hors du domaine de base de la machine du service (`HostUnderBaseDomainOf`, le juge de R-D5-16) ; sans domaine de base, toute adresse l'est |
+
+Un refus d'adresse refuse tout le fichier : rien ne s'écrit. **Coût** : un hôte que
+le fichier retire à un service ne passe pas à un autre dans le même fichier (le plan
+juge contre la base) ; il faut deux passages. La route fixe de l'interface
+(`priority`, T07-11) et le refus `route_host_reserved` de l'agent (T07-07) ne sont
+pas ici.
 
 **Le verdict**, trois lignes (R-ADR-4), chacune avec son ton (`ok`, `warn`,
 `danger`, `idle` : pas essayée) et, quand elle n'est pas bonne, la phrase de ce

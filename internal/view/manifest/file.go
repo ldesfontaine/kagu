@@ -81,7 +81,14 @@ type Service struct {
 	Category       directory.Category
 	Origin         directory.Origin
 	ComposeProject string
-	PublicURL      string
+	// PublicURL : lue pour un export d'avant les adresses, jamais écrite
+	// (D5) ; une valeur que la base ne garde pas est refusée.
+	PublicURL string
+	// Addresses : les adresses du service, un nom et un chemin chacune.
+	// AddressesGiven dit que le fichier porte la clé, même vide : il dit alors
+	// toutes les adresses du service ; sans la clé, elles restent telles quelles.
+	Addresses      []Address
+	AddressesGiven bool
 	Provides       []directory.Capability
 	// Projects : les noms des projets du service, en version 1 seulement ;
 	// en version 2, l'environnement qui porte le service le range.
@@ -91,6 +98,14 @@ type Service struct {
 	// déclaré.
 	Proposed bool
 	Line     int
+}
+
+// Address est une adresse du fichier : ce que la personne écrit, avant que
+// directory.JudgeAddress la mette en forme canonique.
+type Address struct {
+	Host string
+	Path string
+	Line int
 }
 
 // Unit n'a pas d'identifiant dans le fichier : le modèle n'en écrit pas.
