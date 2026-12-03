@@ -61,12 +61,12 @@ func (t dockerTools) noteUp(ctx context.Context, trail *deployTrail, project, en
 // nomme. L'identifiant local de l'image n'en est pas une. Une image construite
 // sur la machine n'a pas d'empreinte tirée, une lecture qui échoue non plus :
 // l'unité est absente, le service qui tourne n'échoue pas pour autant.
-func (t dockerTools) imageDigestsOf(ctx context.Context, project string) map[string]string {
+func (t dockerTools) imageDigestsOf(ctx context.Context, project string) agentwire.ImageDigests {
 	containers, err := t.projectContainers(ctx, project)
 	if err != nil {
 		return nil
 	}
-	digests := map[string]string{}
+	digests := agentwire.ImageDigests{}
 	for _, container := range containers {
 		unit := container.Config.Labels[dockerapi.LabelComposeService]
 		reference, err := registry.Parse(container.Config.Image)

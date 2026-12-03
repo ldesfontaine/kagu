@@ -657,6 +657,9 @@ export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awa
 export interface ServiceRelease {
   number: number;
   state: ReleaseState;
+  // L'empreinte tirée de l'image de chaque unité ; null si l'ordre n'en a
+  // rapporté aucune.
+  image_digests: Record<string, string> | null;
   judged_by: string;
   reason: string;
   // null une fois le run purgé.

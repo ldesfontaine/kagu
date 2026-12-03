@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -85,8 +86,9 @@ func sendDeployment(t *testing.T, b *bench) action.Run {
 	return run
 }
 
-// judgeOfRelease rend ce qui a jugé la santé de la version que le run a écrite.
-func judgeOfRelease(t *testing.T, b *bench, run action.Run) string {
+// releaseOfRun rend ce que la version écrite par le run garde de son
+// rapport : les empreintes et ce qui a jugé la santé.
+func releaseOfRun(t *testing.T, b *bench, run action.Run) (digests map[string]string, judgedBy string) {
 	t.Helper()
 	releases, err := b.db.ListServiceReleases(context.Background(), run.ServiceID)
 	if err != nil {
@@ -94,11 +96,11 @@ func judgeOfRelease(t *testing.T, b *bench, run action.Run) string {
 	}
 	for _, release := range releases {
 		if release.RunID == run.ID {
-			return release.JudgedBy
+			return release.ImageDigests, release.JudgedBy
 		}
 	}
 	t.Fatalf("no release for run %s in %+v", run.ID, releases)
-	return ""
+	return nil, ""
 }
 
 // R-GESTE-4 : les étapes d'un déploiement, rapportées par l'agent, se lisent
@@ -221,26 +223,26 @@ func TestDeployReport_AcceptsASectionWithinTheProtocol(t *testing.T) {
 	}
 }
 
-// R-D2-1 : la version garde ce qui a jugé la santé, tel que le rapport qui
-// l'a close le dit ; un rapport rejoué après ne la réécrit pas. Un rapport
-// qui ne juge pas la laisse à « none ». (Les empreintes attendent leur
-// colonne : la migration n'a pas de numéro.)
-func TestR_D2_1_TheReleaseKeepsTheJudgeOfItsReport(t *testing.T) {
+// R-D2-1 : la version garde l'empreinte de chaque unité et ce qui a jugé la
+// santé, tels que le rapport qui l'a close les dit ; un rapport rejoué après
+// ne la réécrit pas. Un rapport qui ne juge pas la laisse à « none ».
+func TestR_D2_1_TheReleaseKeepsTheDigestsAndTheJudgeOfItsReport(t *testing.T) {
 	b := newBenchReporting(t, "docker.deploy,docker.update")
 	run := sendDeployment(t, b)
 	section := `{"image_digests":{"app":"` + digestOf("a") + `","db":"` + digestOf("b") + `"},"judged_by":"healthcheck","env_names":["DB_PASSWORD"]}`
 	if err := b.service.Record(context.Background(), machineID, deployResult(t, run.ID, agentwire.ActionSucceeded, section)); err != nil {
 		t.Fatal(err)
 	}
-	if judgedBy := judgeOfRelease(t, b, run); judgedBy != "healthcheck" {
-		t.Fatalf("release judged by %q, want healthcheck", judgedBy)
+	want := map[string]string{"app": digestOf("a"), "db": digestOf("b")}
+	if digests, judgedBy := releaseOfRun(t, b, run); !maps.Equal(digests, want) || judgedBy != "healthcheck" {
+		t.Fatalf("release keeps %v judged by %q, want %v by healthcheck", digests, judgedBy, want)
 	}
 	replayed := `{"image_digests":{"app":"` + digestOf("f") + `"},"judged_by":"stable"}`
 	if err := b.service.Record(context.Background(), machineID, deployResult(t, run.ID, agentwire.ActionSucceeded, replayed)); err != nil {
 		t.Fatal(err)
 	}
-	if judgedBy := judgeOfRelease(t, b, run); judgedBy != "healthcheck" {
-		t.Fatalf("a replayed report rewrote the release: judged by %q", judgedBy)
+	if digests, judgedBy := releaseOfRun(t, b, run); !maps.Equal(digests, want) || judgedBy != "healthcheck" {
+		t.Fatalf("a replayed report rewrote the release: %v by %q", digests, judgedBy)
 	}
 
 	unjudged := newBenchReporting(t, "docker.deploy,docker.update")
@@ -249,7 +251,7 @@ func TestR_D2_1_TheReleaseKeepsTheJudgeOfItsReport(t *testing.T) {
 	if err := unjudged.service.Record(context.Background(), machineID, deployResult(t, first.ID, agentwire.ActionSucceeded, section)); err != nil {
 		t.Fatal(err)
 	}
-	if judgedBy := judgeOfRelease(t, unjudged, first); judgedBy != "none" {
+	if _, judgedBy := releaseOfRun(t, unjudged, first); judgedBy != "none" {
 		t.Fatalf("an unjudged release reads %q, want none", judgedBy)
 	}
 }

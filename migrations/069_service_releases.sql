@@ -2,8 +2,8 @@
 -- états est celle de deploy.ReleaseStates (R-D2-9) ; une active et une pending
 -- au plus par service. Une version part avec son service et survit à son run,
 -- que la purge emporte à 90 jours (R-D2-8). Les colonnes de D2 §5 qui
--- viennent avec leur code : image_digests (T06-17), reverts_number (T06-19),
--- pre_deploy_ran (T06-20), label (T06-21).
+-- viennent avec leur code : image_digests (T06-17, migration 076),
+-- reverts_number (T06-19), pre_deploy_ran (T06-20), label (T06-21).
 --
 -- La suite en Go (store.openActiveReleases) écrit la version 1 active de
 -- chaque service géré.

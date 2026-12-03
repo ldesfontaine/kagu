@@ -396,9 +396,7 @@ type ActionResult struct {
 
 // DeployReport est la section deploy d'un résultat (R-D2-1).
 type DeployReport struct {
-	// L'empreinte tirée de l'image de chaque unité, {"app":"sha256:…"}. Une
-	// image construite sur la machine n'en a pas : son unité est absente.
-	ImageDigests map[string]string `json:"image_digests,omitempty"`
+	ImageDigests ImageDigests `json:"image_digests,omitempty"`
 	// Ce qui a jugé la santé : JudgedByHealthcheck, JudgedByStable, ou vide
 	// quand l'ordre n'a pas jugé.
 	JudgedBy string `json:"judged_by,omitempty"`
@@ -406,6 +404,11 @@ type DeployReport struct {
 	// valeur ni une longueur (D3 §5).
 	EnvNames []string `json:"env_names,omitempty"`
 }
+
+// ImageDigests : l'empreinte tirée de l'image de chaque unité,
+// {"app":"sha256:…"} ; la version la garde telle quelle. Une image construite
+// sur la machine n'en a pas : son unité est absente.
+type ImageDigests map[string]string
 
 // IsEmpty : rien à rapporter, la section ne part pas.
 func (r DeployReport) IsEmpty() bool {

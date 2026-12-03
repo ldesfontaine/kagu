@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Le .env tient jusqu'à 64 KiB de texte ; écrit en JSON (retours à la ligne,
@@ -115,19 +116,21 @@ type Deployer interface {
 }
 
 // Une version d'un service (D2 §5). number est le rang : la seule façon de
-// la viser, jamais affiché (R-D2-12). run_id est null une fois le run purgé.
+// la viser, jamais affiché (R-D2-12). run_id est null une fois le run purgé ;
+// image_digests est null si l'ordre n'a rapporté aucune empreinte.
 type releaseJSON struct {
-	Number        int             `json:"number"`
-	State         string          `json:"state"`
-	JudgedBy      string          `json:"judged_by"`
-	Reason        string          `json:"reason"`
-	RunID         *string         `json:"run_id"`
-	ActorKind     string          `json:"actor_kind"`
-	ActorName     string          `json:"actor_name"`
-	ComposeSHA256 string          `json:"compose_sha256"`
-	Snapshot      json.RawMessage `json:"snapshot"`
-	RequestedAt   time.Time       `json:"requested_at"`
-	SettledAt     *time.Time      `json:"settled_at"`
+	Number        int                    `json:"number"`
+	State         string                 `json:"state"`
+	ImageDigests  agentwire.ImageDigests `json:"image_digests"`
+	JudgedBy      string                 `json:"judged_by"`
+	Reason        string                 `json:"reason"`
+	RunID         *string                `json:"run_id"`
+	ActorKind     string                 `json:"actor_kind"`
+	ActorName     string                 `json:"actor_name"`
+	ComposeSHA256 string                 `json:"compose_sha256"`
+	Snapshot      json.RawMessage        `json:"snapshot"`
+	RequestedAt   time.Time              `json:"requested_at"`
+	SettledAt     *time.Time             `json:"settled_at"`
 }
 
 // Les versions d'un service, la plus récente d'abord, et les champs de la
@@ -140,7 +143,7 @@ type releasesJSON struct {
 
 func releaseToJSON(release deploy.Release) releaseJSON {
 	out := releaseJSON{
-		Number: release.Number, State: string(release.State), JudgedBy: release.JudgedBy, Reason: release.Reason,
+		Number: release.Number, State: string(release.State), ImageDigests: release.ImageDigests, JudgedBy: release.JudgedBy, Reason: release.Reason,
 		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256,
 		Snapshot: release.Snapshot, RequestedAt: release.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(release.SettledAt),
 	}
