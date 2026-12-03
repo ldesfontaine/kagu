@@ -1140,6 +1140,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     label: value,
     shown_label: value,
     state: value,
+    image_digests: dictionaryOf(value),
     judged_by: value,
     reason: value,
     run_id: value,

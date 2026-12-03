@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -110,7 +111,42 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal}, nil
+	deploy, err := readDeploy(reported.Deploy)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, Deploy: deploy}, nil
+}
+
+// readDeploy juge la section deploy d'un déploiement (R-D2-1) et rend ce que
+// la version en garde, les noms de l'.env ôtés ; nil sans section. Une unité porte le nom d'une unité, une
+// empreinte la forme sha256:<64 hex>, un nom de l'.env la forme d'une
+// variable : jamais « NOM=valeur » ni une longueur (D3 §5). Les sondes ne
+// jugent qu'au serveur : un agent ne les invoque pas. Les noms, bornés, ne
+// sont pas gardés.
+func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, error) {
+	if reported == nil {
+		return nil, nil
+	}
+	if len(reported.ImageDigests) > agentwire.MaxComposeUnits || len(reported.EnvNames) > agentwire.MaxEnvNames {
+		return nil, fmt.Errorf("%w: deploy section too long", ErrReportInvalid)
+	}
+	for unit, digest := range reported.ImageDigests {
+		if !shape.UnitName(unit) || !shape.Digest(digest) {
+			return nil, fmt.Errorf("%w: image digest", ErrReportInvalid)
+		}
+	}
+	for _, name := range reported.EnvNames {
+		if !agentwire.IsComposeEnvKey(name) {
+			return nil, fmt.Errorf("%w: env name", ErrReportInvalid)
+		}
+	}
+	switch reported.JudgedBy {
+	case "", agentwire.JudgedByHealthcheck, agentwire.JudgedByStable:
+	default:
+		return nil, fmt.Errorf("%w: judged by", ErrReportInvalid)
+	}
+	return &agentwire.DeployReport{ImageDigests: reported.ImageDigests, JudgedBy: reported.JudgedBy}, nil
 }
 
 // readSteps juge les étapes d'un run : au plus ce que le protocole porte,

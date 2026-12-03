@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -508,9 +509,11 @@ func (r *orderRunner) acceptDocker(order judgedOrder, update bool) (agentwire.Ac
 	return accepted(order), func(ctx context.Context) {
 		output, window, err := r.docker.deployService(ctx, job)
 		if window != nil {
-			// La santé se juge hors de la file : le résultat final viendra de la fenêtre.
+			// La santé se juge hors de la file : le résultat final viendra de
+			// la fenêtre. D'ici là, le serveur voit les étapes déjà cochées.
+			r.results.push(agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionAccepted, Steps: slices.Clone(job.trail.Steps)})
 			r.judgeInBackground(ctx, window, func(output []agentwire.OutputLine, err error) {
-				r.finishDocker(order, output, err)
+				r.finishDocker(order, output, *job.trail, err)
 			})
 			return
 		}
@@ -519,7 +522,7 @@ func (r *orderRunner) acceptDocker(order judgedOrder, update bool) (agentwire.Ac
 			r.logger.Warn("agent stopping during a service update, it will resume", "run_id", order.RunID)
 			return
 		}
-		r.finishDocker(order, output, err)
+		r.finishDocker(order, output, *job.trail, err)
 	}
 }
 
@@ -543,15 +546,15 @@ func (r *orderRunner) requestServiceRollback(order judgedOrder) agentwire.Action
 	}
 }
 
-// finishDocker rapporte la fin d'un déploiement. Le .env ne passe ici que par
-// le job : ni le résultat ni le journal ne le portent.
-func (r *orderRunner) finishDocker(order judgedOrder, output []agentwire.OutputLine, err error) {
+// finishDocker rapporte la fin d'un déploiement. Du .env, le résultat ne porte
+// que les noms (trail) ; aucune valeur, ni dans le résultat ni au journal.
+func (r *orderRunner) finishDocker(order judgedOrder, output []agentwire.OutputLine, trail deployTrail, err error) {
 	if err != nil {
 		r.journal.failed(order, err)
 	} else {
 		r.journal.executed(order)
 	}
-	r.results.push(dockerResultOf(order.RunID, output, err))
+	r.results.push(dockerResultOf(order.RunID, output, trail, err))
 }
 
 // finishLong rapporte la fin d'un ordre long.

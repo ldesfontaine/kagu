@@ -66,12 +66,13 @@ func TestR_C1_11_ACommandRaisesItsSignal(t *testing.T) {
 	}
 }
 
-// Le signal des commandes passe juste après celui des dépôts nouveaux,
+// Le signal des commandes passe après ceux des dépôts (nouveau, puis local),
 // dans l'ordre de C1 (W-M8).
 func TestR_C1_11_TheCommandSignalComesAfterTheNewRegistry(t *testing.T) {
 	keys := manifest.WarningKeys()
 	command := slices.Index(keys, keyWarnCommand)
-	if command != slices.Index(keys, manifest.KeyWarnNewRegistry)+1 || command > slices.Index(keys, manifest.KeyWarnProbePrivate) {
+	if command != slices.Index(keys, manifest.KeyWarnRegistryLocal)+1 ||
+		slices.Index(keys, manifest.KeyWarnRegistryLocal) != slices.Index(keys, manifest.KeyWarnNewRegistry)+1 || command > slices.Index(keys, manifest.KeyWarnProbePrivate) {
 		t.Fatalf("order %v", keys)
 	}
 }

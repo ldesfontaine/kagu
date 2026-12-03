@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 var _ deploy.Releases = (*DB)(nil)
@@ -53,7 +55,10 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // le finit, par deploy.ReleaseStateOf (R-D2-9). Une réussite passe d'abord
 // l'active d'avant en superseded : l'index n'en admet qu'une. Un run sans
 // version, encore ouvert, ou dont la version est déjà close ne change rien.
-func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, at time.Time) error {
+// report est le rapport de l'agent, borné par action.readDeploy (R-D2-1) : les
+// empreintes et ce qui a jugé la santé. Sans empreinte, image_digests reste
+// nul ; sans verdict, judged_by garde ce qu'il porte (deploy.JudgedByNone).
+func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) error {
 	state, settles := deploy.ReleaseStateOf(run)
 	if !settles {
 		return nil
@@ -73,11 +78,33 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, at time.Time
 			return fmt.Errorf("supersede active release: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ?, reason = ?, settled_at = ? WHERE id = ?`,
-		string(state), run.Reason, at.Unix(), id); err != nil {
+	if report == nil {
+		report = &agentwire.DeployReport{}
+	}
+	digests, err := imageDigestsText(report.ImageDigests)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by),
+			image_digests = ? WHERE id = ?`,
+		string(state), run.Reason, at.Unix(), report.JudgedBy, digests, id); err != nil {
 		return fmt.Errorf("settle release: %w", err)
 	}
 	return nil
+}
+
+// imageDigestsText écrit les empreintes d'une version en JSON ; nul s'il n'y
+// en a aucune.
+func imageDigestsText(digests agentwire.ImageDigests) (sql.NullString, error) {
+	if len(digests) == 0 {
+		return sql.NullString{}, nil
+	}
+	encoded, err := json.Marshal(digests)
+	if err != nil {
+		return sql.NullString{}, fmt.Errorf("encode image digests: %w", err)
+	}
+	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
 // ListServiceReleases rend les versions du service, du rang le plus haut au
@@ -129,18 +156,24 @@ func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Re
 }
 
 // releaseColumns : ce que scanRelease lit d'une version, dans son ordre.
-const releaseColumns = `service_id, number, label, state, snapshot, compose_sha256, judged_by, reason, COALESCE(run_id, ''),
+const releaseColumns = `service_id, number, label, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
 	actor_kind, actor_name, requested_at, settled_at`
 
 func scanRelease(row scanner) (deploy.Release, error) {
 	var release deploy.Release
 	var state, snapshot string
+	var digests sql.NullString
 	var requestedAt int64
 	var settledAt sql.NullInt64
-	err := row.Scan(&release.ServiceID, &release.Number, &release.Label, &state, &snapshot, &release.ComposeSHA256, &release.JudgedBy,
+	err := row.Scan(&release.ServiceID, &release.Number, &release.Label, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
 		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &requestedAt, &settledAt)
 	if err != nil {
 		return deploy.Release{}, err
+	}
+	if digests.Valid {
+		if err := json.Unmarshal([]byte(digests.String), &release.ImageDigests); err != nil {
+			return deploy.Release{}, fmt.Errorf("decode image digests: %w", err)
+		}
 	}
 	release.State, release.Snapshot = deploy.ReleaseState(state), []byte(snapshot)
 	release.RequestedAt, release.SettledAt = time.Unix(requestedAt, 0), timeOf(settledAt)

@@ -51,7 +51,9 @@ func (r *orderRunner) acceptServiceGesture(order judgedOrder) (agentwire.ActionR
 	}
 	return accepted(order), func(ctx context.Context) {
 		output, err := r.docker.runServiceGesture(ctx, gesture)
-		r.finishDocker(order, output, err)
+		// Un geste sur un service n'est pas un déploiement : ni étapes, ni
+		// section deploy.
+		r.finishDocker(order, output, deployTrail{}, err)
 	}
 }
 

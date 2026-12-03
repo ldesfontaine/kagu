@@ -276,10 +276,11 @@ func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 // D4 fait lire son champ, ce test rougit tant que le signal n'est pas né.
 func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 	born := map[string][]string{
-		manifest.KeyWarnNewRegistry:  {"unit.image"},
-		manifest.KeyWarnCommand:      {"unit.command", "unit.entrypoint", "unit.health"},
-		manifest.KeyWarnProbePrivate: {"probe.target"},
-		manifest.KeyWarnSocle:        {"project.name"},
+		manifest.KeyWarnNewRegistry:   {"unit.image"},
+		manifest.KeyWarnRegistryLocal: {"unit.image"},
+		manifest.KeyWarnCommand:       {"unit.command", "unit.entrypoint", "unit.health"},
+		manifest.KeyWarnProbePrivate:  {"probe.target"},
+		manifest.KeyWarnSocle:         {"project.name"},
 	}
 	pending := map[string][]string{
 		// Né avec command et entrypoint (T06-10) et health (T06-36) ; D2 y ajoute ses champs.
@@ -336,4 +337,41 @@ func fieldIsRead(t *testing.T, field string) bool {
 	return !slices.ContainsFunc(problems, func(problem manifest.Problem) bool {
 		return problem.Key == manifest.KeyUnknownKey || problem.Key == manifest.KeySectionUnsupported
 	})
+}
+
+// R-D1-16 : le plan d'un fichier signale une image dont le registre est
+// local, que la déclaration refuserait à un jeton. Un registre public ne se
+// signale pas, et une image qui reste ne se rejuge pas.
+func TestR_D1_16_APlanNamesALocalRegistry(t *testing.T) {
+	b, exported := seeded(t)
+	service := func(name, image string) string {
+		return "  - machine: app-1\n    name: " + name + "\n    nature: application\n    origin: container\n    units:\n      - name: " + name +
+			"\n        image: " + image + "\n        version: \"1\"\n        container_name: " + name + "\n"
+	}
+	registryLocal := func(plan manifest.Plan) []string {
+		lines := []string{}
+		for _, line := range warningLines(plan) {
+			if strings.HasPrefix(line, manifest.KeyWarnRegistryLocal) {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
+	text := replaceOnce(t, exported, "\nservices:\n", "\nservices:\n"+
+		service("lan", "127.0.0.1:5000/shop/app")+
+		service("hub", "ghcr.io/shop/app"))
+	plan := b.plan(t, text, false)
+	if !plan.Applicable() {
+		t.Fatalf("problems: %+v", plan.Problems)
+	}
+	want := []string{"manifest.warn_registry_local service/app-1/lan 127.0.0.1:5000"}
+	if got := registryLocal(plan); !reflect.DeepEqual(got, want) {
+		t.Fatalf("registry warnings %v, want %v", got, want)
+	}
+	if _, _, err := b.tryApply(text, false); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if got := registryLocal(b.plan(t, text, false)); len(got) != 0 {
+		t.Fatalf("an image that stays is judged again: %v", got)
+	}
 }

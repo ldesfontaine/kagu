@@ -16,6 +16,7 @@ function release(number: number, shown: string, over: Partial<ServiceRelease> = 
   return {
     number,
     state: "superseded",
+    image_digests: null,
     judged_by: "none",
     reason: "",
     run_id: null,

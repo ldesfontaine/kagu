@@ -17,6 +17,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // ReleaseState est l'état d'une version (R-D2-9) : la liste de D2 §5, la
@@ -73,13 +74,16 @@ type Release struct {
 	State         ReleaseState
 	Snapshot      json.RawMessage
 	ComposeSHA256 string
-	JudgedBy      string
-	Reason        string
-	RunID         string
-	ActorKind     string
-	ActorName     string
-	RequestedAt   time.Time
-	SettledAt     time.Time
+	// L'empreinte tirée de chaque unité, du rapport qui a clos la version ;
+	// nil si l'ordre n'en a rapporté aucune (R-D2-1).
+	ImageDigests agentwire.ImageDigests
+	JudgedBy     string
+	Reason       string
+	RunID        string
+	ActorKind    string
+	ActorName    string
+	RequestedAt  time.Time
+	SettledAt    time.Time
 }
 
 // Releases est ce que le composant lit des versions.
