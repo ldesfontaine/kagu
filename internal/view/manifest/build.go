@@ -31,6 +31,13 @@ type Current struct {
 	// par identifiant de service : un fichier de version 1 cite ses anciens
 	// projets.
 	Choices map[string]directory.PlacementChoice
+	// Addresses sont les adresses de chaque service, par identifiant.
+	Addresses map[string][]directory.Address
+	// JudgeClaim juge une adresse demandée par un service (directory.JudgeClaim) ;
+	// UnderBaseDomain dit si un hôte est sous le domaine de base d'une machine.
+	// Les deux viennent de l'annuaire : le plan ne juge aucun nom lui-même.
+	JudgeClaim      func(held map[string]string, owner string, request directory.AddressRequest) (directory.AddressRequest, error)
+	UnderBaseDomain func(machineID, host string) bool
 	// RegistryIsLocal juge l'hôte d'un registre : il se résout, donc le plan
 	// le reçoit tout fait. nil : aucun registre n'est local.
 	RegistryIsLocal func(host string) bool
@@ -67,6 +74,10 @@ type serviceStep struct {
 	// Before est la définition que le plan a vue, pour une modification ou
 	// une suppression.
 	Before directory.ServiceDefinition
+	// DefinitionChanged : la définition change ; faux quand seules les
+	// adresses changent, que l'écriture n'a pas à redire au service.
+	DefinitionChanged bool
+	Addresses         addressStep
 }
 
 type probeStep struct {
@@ -129,6 +140,9 @@ type builder struct {
 	heartbeatUpdates               []step
 	heartbeatCreates               []step
 	ignoredCreates, ignoredDeletes []step
+	// addressHolders : l'hôte canonique de chaque adresse de la base ou
+	// demandée par le plan, avec le service qui le tient (réel ou en attente).
+	addressHolders map[string]string
 	// Les clés tenues par ce que --prune supprime.
 	prunedProjectKeys, prunedServiceKeys map[string]bool
 }

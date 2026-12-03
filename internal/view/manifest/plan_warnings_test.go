@@ -11,9 +11,9 @@ import (
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
-// Les cas de W-M8 dont le champ existe à l'étape 5 (QA-27), ajoutés à
-// l'export : un service d'un dépôt nouveau dont l'adresse prend le nom de
-// l'interface, une sonde vers l'API Docker de la boucle locale, un service du
+// Les cas de W-M8 dont le champ existe (QA-27), ajoutés à l'export : un
+// service d'un dépôt nouveau dont l'adresse est hors du domaine de base de
+// sa machine, une sonde vers l'API Docker de la boucle locale, un service du
 // socle. pre_deploy (D2) et un fichier qui cite {{kagu:DB_PASSWORD}} (D4)
 // n'ont pas encore de champ : la lecture les refuse (voir
 // TestR_C1_11_FieldsNotReadYetAreRefusedNotSilent).
@@ -36,7 +36,9 @@ const (
     name: shop
     nature: application
     origin: container
-    public_url: https://kagu.exemple.fr/join
+    addresses:
+      - host: shop.elsewhere.example.org
+        path: /join
     units:
       - name: shop
         image: registry.example.net/shop/app
@@ -77,6 +79,7 @@ func TestR_C1_11_SixSignalsComeFirstBeforeTheDiff(t *testing.T) {
 	}
 	want := []string{
 		"manifest.warn_new_registry service/app-1/shop registry.example.net/shop/app",
+		"manifest.warn_address service/app-1/shop shop.elsewhere.example.org",
 		"manifest.warn_probe_private probe/docker-api 127.0.0.1:2375",
 		"manifest.warn_socle service/socle/production/sso socle",
 	}
@@ -266,7 +269,7 @@ func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(found.Warnings, plan.Warnings) || len(found.Warnings) != 3 {
+	if !reflect.DeepEqual(found.Warnings, plan.Warnings) || len(found.Warnings) != 4 {
 		t.Fatalf("kept warnings %+v, want %+v", found.Warnings, plan.Warnings)
 	}
 }
@@ -279,6 +282,7 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		manifest.KeyWarnNewRegistry:   {"unit.image"},
 		manifest.KeyWarnRegistryLocal: {"unit.image"},
 		manifest.KeyWarnCommand:       {"unit.command", "unit.entrypoint", "unit.health"},
+		manifest.KeyWarnAddress:       {"service.addresses"},
 		manifest.KeyWarnProbePrivate:  {"probe.target"},
 		manifest.KeyWarnSocle:         {"project.name"},
 	}
@@ -287,13 +291,6 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		"manifest.warn_command": {"unit.pre_deploy", "unit.first_start"},
 		// D4.
 		"manifest.warn_file_secret": {"unit.files"},
-		// D5 : l'adresse hors du domaine de base de sa machine, rien d'autre : le nom
-		// de l'interface et l'hôte d'un autre service sont des refus (R-ADR-8,
-		// address.host_reserved, address.host_taken), pas un signal. Le champ
-		// `addresses` du fichier (ARB-33) et le domaine de base (T07-06) la
-		// font naître ; une public_url y est lue, jamais appliquée, et ne se
-		// signale pas.
-		"manifest.warn_address": {"service.addresses"},
 	}
 	keys := make([]string, 0, len(born))
 	for key := range born {

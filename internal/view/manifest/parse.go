@@ -402,7 +402,7 @@ func (r *fileReader) readEnvironments(node *yaml.Node) []Environment {
 // projets.
 func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 	var services []Service
-	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "provides", "units"}
+	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "units"}
 	if version == VersionOne {
 		known = append(known, "projects")
 	}
@@ -428,6 +428,8 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 				service.ComposeProject = r.text(value, key)
 			case "public_url":
 				service.PublicURL = r.text(value, key)
+			case "addresses":
+				service.Addresses, service.AddressesGiven = r.readAddresses(value), true
 			case "provides":
 				for _, capability := range r.texts(value, key) {
 					service.Provides = append(service.Provides, directory.Capability(capability))
@@ -441,6 +443,25 @@ func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
 		services = append(services, service)
 	}
 	return services
+}
+
+// readAddresses lit « addresses » : une liste de blocs nom et chemin ; le
+// chemin vide est « / » (directory.JudgeAddress).
+func (r *fileReader) readAddresses(node *yaml.Node) []Address {
+	var addresses []Address
+	for _, entry := range r.entries(node, "addresses") {
+		address := Address{Line: entry.Line}
+		r.fields(entry, "addresses", []string{"host", "path"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "host":
+				address.Host = r.text(value, key)
+			case "path":
+				address.Path = r.text(value, key)
+			}
+		})
+		addresses = append(addresses, address)
+	}
+	return addresses
 }
 
 func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
