@@ -24,6 +24,7 @@ import { FactStrip } from "../components/FactStrip";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
+import { ProposedAddress } from "../components/ProposedAddress";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
@@ -573,6 +574,10 @@ export function VisualSystem() {
             <div className="grid-2">
               <MachineDomains machine={{ id: "vps-paris-1", base_domain: "", public_name: "" }} />
               <MachineDomains machine={{ id: "vps-paris-1", base_domain: "apps.example.org", public_name: "vps-paris-1.example.org" }} />
+            </div>
+            <div className="grid-2">
+              <ProposedAddress host="" machineID="vps-paris-1" />
+              <ProposedAddress host="wiki.apps.example.org" machineID="vps-paris-1" />
             </div>
           </section>
 
