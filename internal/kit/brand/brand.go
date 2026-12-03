@@ -108,7 +108,8 @@ const (
 	// Le dossier où l'agent de la machine Kagu reçoit les sauvegardes de la
 	// base (backup.receive), dans son état : setup y pose le droit, quel que
 	// soit le jeu (R-SAUV-2).
-	AgentDatabaseBackupsDir = AgentStateDir + "/database-backups"
+	AgentDatabaseBackupsName = "database-backups"
+	AgentDatabaseBackupsDir  = AgentStateDir + "/" + AgentDatabaseBackupsName
 	// Là où l'agent range ce qu'il produit (backup.produce), dans son état : à
 	// lui, 0700.
 	AgentProduceDir = "produce"

@@ -1310,6 +1310,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     retention: backupRetention,
     created_at: value,
     test: shape<ExternalTest>("ExternalTest", { state: value, reason: value, at: value }),
+    database_included: value,
     sources: shape<ExternalSource>("ExternalSource", {
       machine_id: value,
       machine_name: value,
