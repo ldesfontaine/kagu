@@ -2,10 +2,14 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -74,14 +78,25 @@ func (s *Service) recordUpdate(ctx context.Context, run action.Run, unit directo
 	}
 }
 
-// SettleUpdate clôt la montée dont ce run est l'ordre, selon ce que l'agent a
-// rapporté. Revenu à la version d'avant, refusé avant d'écrire, ou revenu
-// sans succès : la machine porte l'ancien compose, l'annuaire reprend la
-// version d'avant. Faux pour un run qui n'est pas une montée en attente.
+// SettleUpdate clôt le redéploiement dont ce run est l'ordre, selon ce que
+// l'agent a rapporté. Revenu à la version d'avant, ou revenu sans succès : la
+// transaction du run a déjà clos la version tentée en échec et remis la
+// déclaration entière à l'instantané de la version active (R-D2-4) ; il reste
+// à le dire. Puis la montée de version, s'il y en a une : refusée avant
+// d'écrire, ou revenue sur un service sans version active (rien n'a été
+// remis), l'annuaire reprend la version d'unité d'avant. Faux pour un run qui
+// n'est pas une montée en attente.
 func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.UpdateEnd, bool, error) {
 	state, restores, isFinal := updateStateOf(run)
 	if !isFinal {
 		return action.UpdateEnd{}, false, nil
+	}
+	if WentBack(run) {
+		restored, err := s.announceRestoredDeclaration(ctx, run)
+		if err != nil {
+			s.logger.Error("announce the restored declaration", "run_id", run.ID, "service_id", run.ServiceID, "error", err)
+		}
+		restores = err == nil && !restored
 	}
 	update, found, err := s.updates.SettleServiceUpdate(ctx, run.ID, state, run.Reason, s.now())
 	if err != nil || !found {
@@ -127,8 +142,10 @@ func (s *Service) SettleLateUpdate(ctx context.Context, runID, reason string) (a
 }
 
 // updateStateOf traduit un run docker.update fini en état de montée ; restores dit
-// si la version d'avant revient dans l'annuaire. Faux pour un run qui n'a pas
-// fini, ou qui n'est pas docker.update. Le run se lit par ReleaseStateOf,
+// si la version d'unité d'avant revient dans l'annuaire : un refus avant
+// écriture. Un retour reprend l'instantané actif, ou, sans version active,
+// la version d'unité (SettleUpdate). Faux pour un run qui
+// n'a pas fini, ou qui n'est pas docker.update. Le run se lit par ReleaseStateOf,
 // seule table run -> version ; une montée distingue en plus l'agent revenu.
 func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
 	if run.Kind != agentwire.KindDockerUpdate {
@@ -143,9 +160,9 @@ func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
 	case release == ReleaseRefused:
 		return UpdateRefused, true, true
 	case run.Reason == agentwire.ReasonRolledBackVersion:
-		return UpdateRolledBack, true, true
+		return UpdateRolledBack, false, true
 	case run.Reason == agentwire.ReasonRollbackFailed:
-		return UpdateFailed, true, true
+		return UpdateFailed, false, true
 	}
 	return "", false, false
 }
@@ -155,6 +172,12 @@ func updateStateOf(run action.Run) (state UpdateState, restores, isFinal bool) {
 // serveur, quand une sonde liée au service échoue pendant la fenêtre. L'agent
 // refuse (no_pending_update) hors fenêtre.
 func (s *Service) RollBack(ctx context.Context, serviceID string) (action.Run, error) {
+	return s.rollBackFor(ctx, serviceID, nil)
+}
+
+// rollBackFor est RollBack, l'audit de l'ordre portant en plus ces détails
+// (la cause d'un veto).
+func (s *Service) rollBackFor(ctx context.Context, serviceID string, details audit.Details) (action.Run, error) {
 	service, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -164,6 +187,60 @@ func (s *Service) RollBack(ctx context.Context, serviceID string) (action.Run, e
 		return action.Run{}, err
 	}
 	return s.sender.SendForService(ctx, action.ServiceOrder{
-		MachineID: service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerRollback, Params: params,
+		MachineID: service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerRollback, Params: params, AuditDetails: details,
 	})
+}
+
+// ProbeFailed est le veto du serveur (R-VIE-3) : une sonde liée à un service
+// vient de passer « Hors ligne ». Si le dernier ordre du service est un
+// docker.update encore ouvert, avec son filet, et qu'aucun veto n'est parti
+// pour sa fenêtre, RollBack l'envoie. Sinon rien : une sonde libre, une
+// fenêtre close, un premier déploiement. L'ordre part sous l'acteur
+// « probes » ; une erreur se dit au journal, l'essai de la sonde est écrit.
+func (s *Service) ProbeFailed(ctx context.Context, failed probe.Probe) {
+	if failed.ServiceID == "" {
+		return
+	}
+	// Deux sondes du même service peuvent tomber dans deux rapports à la
+	// fois : un seul veto par fenêtre.
+	s.vetoing.Lock()
+	defer s.vetoing.Unlock()
+	update, inWindow, err := s.openWindow(ctx, failed.ServiceID)
+	if err != nil || !inWindow {
+		s.logOnVetoError(err, failed)
+		return
+	}
+	veto, hasVeto, err := s.runs.LastServiceRun(ctx, failed.ServiceID, []agentwire.Kind{agentwire.KindDockerRollback})
+	if err != nil || (hasVeto && vetoOfWindow(update, veto)) {
+		s.logOnVetoError(err, failed)
+		return
+	}
+	cause := audit.Details{"probe_id": failed.ID, "probe_machine_id": failed.MachineID}
+	run, err := s.rollBackFor(audit.WithActor(ctx, audit.Rule("probes")), failed.ServiceID, cause)
+	if err != nil {
+		s.logOnVetoError(err, failed)
+		return
+	}
+	s.logger.Info("probe veto sent", "probe_id", failed.ID, "service_id", failed.ServiceID, "run_id", run.ID, "update_run_id", update.ID)
+}
+
+// openWindow rend le docker.update du service dont l'agent juge peut-être
+// encore la santé : le dernier ordre qui écrit son dossier, pas fini, parti
+// avec un filet.
+func (s *Service) openWindow(ctx context.Context, serviceID string) (action.Run, bool, error) {
+	last, found, err := s.runs.LastServiceRun(ctx, serviceID, DeploymentKinds())
+	if err != nil || !found || last.Kind != agentwire.KindDockerUpdate || last.State.IsFinished() {
+		return action.Run{}, false, err
+	}
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(last.Params, &params); err != nil {
+		return action.Run{}, false, fmt.Errorf("decode update params: %w", err)
+	}
+	return last, params.Rollback != nil, nil
+}
+
+func (s *Service) logOnVetoError(err error, failed probe.Probe) {
+	if err != nil {
+		s.logger.Warn("probe veto", "probe_id", failed.ID, "service_id", failed.ServiceID, "error", err)
+	}
 }

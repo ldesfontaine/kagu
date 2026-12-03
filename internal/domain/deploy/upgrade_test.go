@@ -40,6 +40,16 @@ type world struct {
 	sentJSON      []json.RawMessage
 	// Les montées de version gardées, par run.
 	updates map[string]deploy.ServiceUpdate
+	// Les versions du service ; upgradeBench pose une active.
+	releases []deploy.Release
+}
+
+func (w *world) ListServiceReleases(context.Context, string) ([]deploy.Release, error) {
+	return w.releases, nil
+}
+
+func (w *world) GetServiceRelease(context.Context, string, int) (deploy.Release, error) {
+	return deploy.Release{}, deploy.ErrReleaseNotFound
 }
 
 func (w *world) InsertServiceUpdate(_ context.Context, update deploy.ServiceUpdate) error {
@@ -130,6 +140,12 @@ func (w *world) SetServiceLife(context.Context, string, directory.Life) error { 
 
 func (w *world) PurgeService(context.Context, string) error { return nil }
 
+func (w *world) AnnounceRestored(context.Context, string, directory.ServiceDefinition) error {
+	return nil
+}
+
+func (w *world) AnnounceRestoreRefused(context.Context, string, string, string) error { return nil }
+
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil
@@ -171,7 +187,7 @@ func (w *world) takeLock() error {
 // est en ligne, et l'agent propose 16.5 pour la base.
 func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (*deploy.Service, *world) {
 	t.Helper()
-	w := &world{service: nextcloud(), offered: "16.5"}
+	w := &world{service: nextcloud(), offered: "16.5", releases: []deploy.Release{{ServiceID: serviceID, Number: 1, State: deploy.ReleaseActive}}}
 	w.service.Life = directory.LifeRunning
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	machines.status.Agent.ServiceRollbackVersion = 1
@@ -179,7 +195,7 @@ func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (
 	if change != nil {
 		change(w, machines, runs)
 	}
-	return deploy.New(w, w, machines, runs, w, nil, w, slog.New(slog.DiscardHandler)), w
+	return deploy.New(w, w, machines, runs, w, w, w, slog.New(slog.DiscardHandler)), w
 }
 
 // Le geste écrit la version, puis envoie le redéploiement dont le compose
@@ -223,7 +239,9 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	if update.State != deploy.UpdatePending || update.FromVersion != "16.4" || update.ToVersion != "16.5" || update.UnitID != dbUnitID || update.ServiceID != serviceID {
 		t.Fatalf("update %+v", update)
 	}
-	// Un redéploiement simple n'a pas de filet.
+	// Un redéploiement sans version active à retrouver n'a pas de filet
+	// (R-D2-4 : safety_net_test.go le juge avec une version active).
+	w.releases = nil
 	if _, err := service.Redeploy(context.Background(), serviceID, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -233,24 +251,35 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	}
 }
 
-// Ce que l'agent rapporte d'une montée remet, ou non, la version d'avant dans
-// l'annuaire.
-func TestSettleUpdate_PutsThePreviousVersionBackOnlyWhenTheMachineWentBack(t *testing.T) {
+// Ce que l'agent rapporte d'une montée remet, ou non, la version d'unité
+// d'avant dans l'annuaire : un refus avant écriture, ou un retour sur un
+// service sans version active (le premier déploiement a raté : rien d'autre
+// à remettre). Avec une version active, un retour reprend son instantané
+// entier (safety_net_test.go).
+func TestSettleUpdate_PutsThePreviousUnitVersionBackOnlyWhenRefusedOrWithoutActive(t *testing.T) {
+	firstFailed := []deploy.Release{{ServiceID: serviceID, Number: 1, State: deploy.ReleaseFailed}}
 	cases := []struct {
 		name     string
 		run      action.Run
+		releases []deploy.Release
 		state    deploy.UpdateState
 		restores bool
 		failed   bool
 	}{
-		{"rolled back", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, deploy.UpdateRolledBack, true, false},
-		{"return failed too", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, deploy.UpdateFailed, true, true},
-		{"refused before writing", action.Run{State: action.StateRefused, Reason: agentwire.ReasonDiskFull}, deploy.UpdateRefused, true, false},
-		{"confirmed", action.Run{State: action.StateSucceeded}, deploy.UpdateConfirmed, false, false},
+		{"rolled back", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, nil, deploy.UpdateRolledBack, false, false},
+		{"return failed too", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, nil, deploy.UpdateFailed, false, true},
+		{"rolled back after a failed first deploy", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, firstFailed, deploy.UpdateRolledBack, true, false},
+		{"return failed too after a failed first deploy", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, firstFailed, deploy.UpdateFailed, true, true},
+		{"refused before writing", action.Run{State: action.StateRefused, Reason: agentwire.ReasonDiskFull}, nil, deploy.UpdateRefused, true, false},
+		{"confirmed", action.Run{State: action.StateSucceeded}, nil, deploy.UpdateConfirmed, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			service, w := upgradeBench(t, nil)
+			service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) {
+				if c.releases != nil {
+					w.releases = c.releases
+				}
+			})
 			if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); err != nil {
 				t.Fatal(err)
 			}
