@@ -1131,6 +1131,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
     settled_at: value,
   }),
   default_label: value,
+  gestures: value,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {

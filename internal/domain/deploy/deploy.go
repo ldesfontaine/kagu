@@ -34,6 +34,12 @@ var (
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	ErrNotDeployed     = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
+	// Les gestes sur un service déployé, hors de la vie qu'ils exigent
+	// (lifeGestures).
+	ErrNotRunning     = refusal.Conflict("deploy.not_running", "the service is not running: there is nothing to stop")
+	ErrNotStopped     = refusal.Conflict("deploy.not_stopped", "the service is not stopped: there is nothing to start")
+	ErrAlreadyRemoved = refusal.Conflict("deploy.already_removed", "the service is already removed: redeploy it or purge it")
+	ErrNotRemoved     = refusal.Conflict("deploy.not_removed", "a service is purged from the removed state only: remove it first")
 	// Un autre geste tient le service (R-D1-6) : l'index de la base le dit à
 	// l'écriture du run, rien n'est envoyé.
 	ErrServiceBusy = refusal.Conflict("deploy.service_busy", "a gesture is in progress on this service")
@@ -81,8 +87,9 @@ type Plan struct {
 	// Les autres services déclarés de la machine qui ont le même projet
 	// Compose : tant qu'il y en a, aucun geste ne part (ErrProjectShared).
 	SharedWith []string
-	// Le dernier ordre de déploiement du service, quel que soit son état ;
-	// nil s'il n'y en a jamais eu (ou plus : la purge des runs l'a emporté).
+	// Le dernier ordre du service (ServiceKinds), quel que soit son état :
+	// une purge en échec y dit sa raison. nil s'il n'y en a jamais eu (ou
+	// plus : la purge des runs l'a emporté).
 	LastRun *action.Run
 	// Vrai quand l'agent annonce docker.deploy@2 et docker.update@2 : l'ordre
 	// porte le dossier (QA-33). Sans cela, aucun déploiement ne part
@@ -94,4 +101,6 @@ type Plan struct {
 	// La dernière montée de version du service, quel que soit son état ; nil
 	// s'il n'y en a jamais eu.
 	LastUpdate *ServiceUpdate
+	// Les gestes que la vie du service permet (lifeGestures).
+	Gestures []Gesture
 }

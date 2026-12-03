@@ -18,6 +18,7 @@ import (
 type fakeDeclarations struct {
 	managed []string
 	lives   []string
+	purged  []string
 	err     error
 }
 
@@ -26,6 +27,11 @@ func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, bool
 }
 
 func (f *fakeDeclarations) SetUnitVersion(context.Context, string, string) error { return nil }
+
+func (f *fakeDeclarations) PurgeService(_ context.Context, serviceID string) error {
+	f.purged = append(f.purged, serviceID)
+	return f.err
+}
 
 func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, life directory.Life) error {
 	f.lives = append(f.lives, serviceID+" "+string(life))

@@ -33,7 +33,7 @@ vi.mock("../api/directory", async (importOriginal) => ({
 function planOf(overrides: Partial<DeployPlan>): DeployPlan {
   return {
     service_id: "svc_1", machine_id: "m1", machine_name: "vps", root_dir: "/srv", path: "/srv/cloud/app", deployed: true, right: "ok",
-    compose: "", data_dirs: [], shared_with: [], state: "", service_busy: false, last_run: null, rollback_capable: true, last_update: null,
+    compose: "", data_dirs: [], shared_with: [], state: "", service_busy: false, last_run: null, rollback_capable: true, last_update: null, gestures: [],
     default_label: "29.0.4", ...overrides,
   };
 }
@@ -65,7 +65,7 @@ const renderUpdate = () =>
 const renderDeploy = () =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <DeployCard serviceID="svc_1" />
+      <DeployCard serviceID="svc_1" serviceName="app" />
     </MemoryRouter>,
   );
 

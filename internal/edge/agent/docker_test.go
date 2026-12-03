@@ -72,6 +72,19 @@ func (f *fakeCompose) Up(_ context.Context, dir, project string) ([]agentwire.Ou
 	return f.lines, f.upErr
 }
 
+func (f *fakeCompose) Stop(context.Context, string, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+func (f *fakeCompose) Start(context.Context, string, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+func (f *fakeCompose) Down(context.Context, string, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+func (f *fakeCompose) EraseAsRoot(context.Context, string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
+
 // dockerBench : des outils sans Docker, sur une racine temporaire qui
 // n'existe pas encore.
 type dockerBench struct {
@@ -1206,5 +1219,28 @@ func TestUpdateService_AOneLevelFolderStillWorks(t *testing.T) {
 	}
 	if len(b.compose.upDirs) != 2 || b.compose.upDirs[1] != b.path("nextcloud") || b.compose.projects[1] != "nextcloud" {
 		t.Fatalf("compose up ran in %v as %v", b.compose.upDirs, b.compose.projects)
+	}
+}
+
+// Défense en profondeur (ARB-50) : le conteneur jetable efface sans
+// traverser un montage. Un système de fichiers monté dans le dossier du
+// service fait échouer la purge au lieu d'être vidé.
+func TestR_D1_8_PurgeEraseDoesNotCrossAMount(t *testing.T) {
+	program := fakeDocker(t, "exit 0\n")
+	dir := filepath.Join(t.TempDir(), "jiffy", "nextcloud-production")
+	if _, err := (execCompose{path: program}).EraseAsRoot(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(filepath.Dir(program), "args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	arguments := strings.Split(strings.TrimSpace(string(content)), "\n")
+	xdev, remove := slices.Index(arguments, "-xdev"), slices.Index(arguments, "-delete")
+	if xdev < 0 || remove < 0 || xdev > remove {
+		t.Errorf("find without -xdev before -delete: %q", arguments)
+	}
+	if !slices.Contains(arguments, "type=bind,source="+dir+",target="+purgeMount) {
+		t.Errorf("the only mount is not the service folder: %q", arguments)
 	}
 }

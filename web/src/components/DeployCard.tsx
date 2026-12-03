@@ -1,16 +1,18 @@
 import { useState } from "react";
 
 import { reasonText } from "./ActionsCard";
-import { deployService, useDeployPlan, type DeployPlan } from "../api/directory";
+import { deployService, fetchDeclaredServiceDeletePlan, sendServiceGesture, useDeployPlan, type DeployPlan, type ServiceGesture } from "../api/directory";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
-import { useT } from "../i18n/context";
+import { useI18n, useT } from "../i18n/context";
 import { stateTones } from "../lib/actions";
 import { orderKindLabel } from "../lib/agentUpdate";
 import { formatWhen } from "../lib/time";
 import { AgentGate } from "./AgentGate";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, KeyValue, Note } from "./Card";
+import { ConfirmGesture } from "./ConfirmGesture";
+import { PlanBody as DeletionPlanBody, useDeletionPlan } from "./DeletePlanDialog";
 import { Fold } from "./Disclosure";
 import { Failure } from "./Failure";
 import { MissingRight } from "./MissingRight";
@@ -21,18 +23,29 @@ import { ServiceUpdateNote } from "./ServiceUpdateNote";
 import "./DeployCard.scss";
 
 // Déployer un service d'origine Compose : le plan (où, quoi), le dernier
-// ordre et son état, et le geste. Le compose.yml est celui que le serveur
+// ordre et son état, et les gestes. Le compose.yml est celui que le serveur
 // génère de l'annuaire, montré tel qu'il sera écrit ; l'.env se tape à la
 // confirmation, part dans l'ordre signé et ne se relit nulle part. Une montée
-// de version revenue en arrière se dit sous le dernier ordre.
-export function DeployCard({ serviceID }: { serviceID: string }) {
+// de version revenue en arrière se dit sous le dernier ordre. Arrêter,
+// relancer, retirer et purger sont ceux que le serveur rend (gestures).
+export function DeployCard({ serviceID, serviceName }: { serviceID: string; serviceName: string }) {
   const t = useT();
   const plan = useDeployPlan(serviceID);
-  const [asking, setAsking] = useState(false);
+  const gesture = useAction();
+  const [asking, setAsking] = useState<"deploy" | "remove" | "purge" | null>(null);
   const data = plan.data;
   const busy = data?.service_busy === true;
   const shared = data !== null && data.shared_with.length > 0;
   const blocked = data === null || data.right === "missing" || busy || shared;
+  const close = () => setAsking(null);
+  // Arrêter et relancer partent au clic ; retirer et purger se confirment.
+  const start = (chosen: ServiceGesture) => {
+    if (chosen === "remove" || chosen === "purge") {
+      setAsking(chosen);
+      return;
+    }
+    gesture.run(() => sendServiceGesture(serviceID, chosen), { topic: "actions" });
+  };
   return (
     <Card>
       <CardHeader
@@ -41,9 +54,16 @@ export function DeployCard({ serviceID }: { serviceID: string }) {
           data !== null && (
             <AgentGate machineIDs={[data.machine_id]}>
               {(offline) => (
-                <Button small variant="primary" icon="box" onClick={() => setAsking(true)} disabled={blocked || offline}>
-                  {t(data.deployed ? "deploy.redeploy" : "deploy.deploy")}
-                </Button>
+                <span className="cluster">
+                  {data.gestures.map((chosen) => (
+                    <Button key={chosen} small variant={chosen === "purge" ? "danger" : "secondary"} onClick={() => start(chosen)} disabled={busy || offline || gesture.busy}>
+                      {t(gestureLabels[chosen])}
+                    </Button>
+                  ))}
+                  <Button small variant="primary" icon="box" onClick={() => setAsking("deploy")} disabled={blocked || offline}>
+                    {t(data.deployed ? "deploy.redeploy" : "deploy.deploy")}
+                  </Button>
+                </span>
               )}
             </AgentGate>
           )
@@ -52,12 +72,57 @@ export function DeployCard({ serviceID }: { serviceID: string }) {
       <CardBody gap={10}>
         <p className="secondary">{t("deploy.subtitle")}</p>
         {plan.error && <Failure error={plan.error} />}
+        {data !== null && <Failure error={gesture.error} gesture={{ machineID: data.machine_id }} />}
         {data !== null && busy && <Note tone="warn">{t("deploy.service_busy")}</Note>}
         {data !== null && shared && <Note tone="warn">{t("deploy.shared_project", data.shared_with.join(", "))}</Note>}
         {data !== null && <PlanBody plan={data} />}
       </CardBody>
-      {asking && data !== null && <DeployDialog plan={data} onClose={() => setAsking(false)} />}
+      {asking === "deploy" && data !== null && <DeployDialog plan={data} onClose={close} />}
+      {asking === "remove" && (
+        <ConfirmGesture
+          confirm={{ mode: "click" }}
+          title={t("deploy.remove")}
+          question={t("deploy.remove_question", serviceName)}
+          confirmLabel={t("deploy.remove")}
+          perform={() => sendServiceGesture(serviceID, "remove").then(() => undefined)}
+          onDone={close}
+          onClose={close}
+        />
+      )}
+      {asking === "purge" && <PurgeConfirm serviceID={serviceID} serviceName={serviceName} onClose={close} />}
     </Card>
+  );
+}
+
+const gestureLabels: Record<ServiceGesture, string> = {
+  stop: "deploy.stop",
+  start: "deploy.start",
+  remove: "deploy.remove",
+  purge: "deploy.purge",
+};
+
+// Purger : la brique B-4 en « typeName » (R-D1-8), sous le plan de ce qui
+// part avec le service (sa route delete-plan) ; le nom se tape, et le bouton
+// reste fermé tant que le plan n'est pas montré (ARB-50 Q3). La
+// déclaration part quand l'agent dit le dossier effacé, par le direct.
+function PurgeConfirm({ serviceID, serviceName, onClose }: { serviceID: string; serviceName: string; onClose: () => void }) {
+  const { t, language } = useI18n();
+  const { plan, loadError } = useDeletionPlan(() => fetchDeclaredServiceDeletePlan(serviceID), null);
+  return (
+    <ConfirmGesture
+      confirm={{ mode: "typeName", name: serviceName, label: t("confirm.type_name", serviceName) }}
+      title={t("deploy.purge")}
+      question={t("deploy.purge_question", serviceName)}
+      confirmLabel={t("deploy.purge")}
+      perform={() => sendServiceGesture(serviceID, "purge").then(() => undefined)}
+      onDone={onClose}
+      onClose={onClose}
+      blocked={plan === null}
+    >
+      <Failure error={loadError} />
+      {plan === null && loadError === null && <p className="muted">{t("deletion.loading")}</p>}
+      {plan !== null && <DeletionPlanBody plan={plan} t={t} language={language} />}
+    </ConfirmGesture>
   );
 }
 

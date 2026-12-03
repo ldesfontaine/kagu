@@ -49,6 +49,13 @@ const (
 	// service dont la montée est dans sa fenêtre de santé (le veto du serveur).
 	// Refusé hors fenêtre.
 	KindDockerRollback Kind = "docker.rollback"
+	// Les gestes sur le dossier d'un service déployé (ServiceParams) :
+	// compose stop, compose start, compose down sans -v (les données
+	// restent), et l'effacement du dossier d'un service retiré.
+	KindDockerStop   Kind = "docker.stop"
+	KindDockerStart  Kind = "docker.start"
+	KindDockerRemove Kind = "docker.remove"
+	KindDockerPurge  Kind = "docker.purge"
 	// Les gestes réversibles sur un invité Proxmox (ProxmoxGuestParams), faits
 	// par l'agent de l'hôte avec son jeton local : démarrer, arrêter par ACPI,
 	// prendre un instantané, supprimer un instantané créé par ce produit. Ni
