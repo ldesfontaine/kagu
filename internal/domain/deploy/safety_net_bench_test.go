@@ -215,7 +215,7 @@ func safetyOf(t *testing.T, run action.Run) *agentwire.ServiceRollback {
 func (b *netBench) linkedProbe(t *testing.T, name, serviceID string) probe.Probe {
 	t.Helper()
 	created, err := b.probes.Create(context.Background(), probe.Definition{
-		Name: name, Kind: probe.KindHTTP, Target: "https://cloud.exemple.fr/" + name,
+		Name: name, Kind: probe.KindHTTP, Target: "https://cloud.example.org/" + name,
 		MachineID: netMachineID, ServiceID: serviceID,
 	})
 	if err != nil {

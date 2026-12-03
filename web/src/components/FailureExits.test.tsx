@@ -31,7 +31,7 @@ describe("FailureExits", () => {
   // pourquoi » : la raison en une phrase et la sortie du run, sur place.
   // « Ouvrir un terminal » et « Ton agent IA » ne s'affichent pas, pas même
   // grisés (D2 §9).
-  test("R-D2-11 : un échec montre pourquoi sur le même écran", () => {
+  test("TestR_D2_11_AFailureShowsWhyOnTheSameScreen : un échec montre pourquoi sur le même écran", () => {
     const markup = render(rolledBack);
     expect(markup).toContain("fail.why");
     // La phrase est celle de reasonText (ActionsCard), la seule traduction

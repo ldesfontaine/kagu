@@ -82,7 +82,7 @@ func TestR_VIE_3_OnlyALinkedProbeThatFailsCallsTheVetoer(t *testing.T) {
 		play func(t *testing.T, fixture *bench, linked probe.Probe)
 	}{
 		{"sonde libre", func(t *testing.T, fixture *bench, _ probe.Probe) {
-			free := fixture.create(t, "libre", "https://libre.exemple.fr/")
+			free := fixture.create(t, "libre", "https://libre.example.org/")
 			fixture.says(t, free.ID, probe.OutcomeDown, free.FailureThreshold+1)
 		}},
 		{"en ligne puis dégradée", func(t *testing.T, fixture *bench, linked probe.Probe) {
