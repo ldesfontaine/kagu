@@ -38,10 +38,12 @@ var notAGesture = routeClass{
 const (
 	writesNotYetRegisteredCeiling = 69
 	// +1 : service.address.check, lecture par POST que le registre ne prend pas
-	// avant T11-01 (ARB-28).
+	// avant T11-01 (ARB-28). +1 : la vérification du domaine de base, même
+	// classe (ARB-49, point 2). +1 : l'adresse proposée d'un service en
+	// déclaration, lecture à paramètres (ARB-49, point 3).
 	// +1 : plan de suppression d'une destination externe, lecture de session comme
 	// les six autres `delete-plan`, fermée aux jetons jusqu'à T11-01 (ARB-48).
-	readsClosedToTokensCeiling = 48
+	readsClosedToTokensCeiling = 50
 )
 
 var writesNotYetRegistered = routeClass{
@@ -144,6 +146,8 @@ var readsClosedToTokens = routeClass{
 		"GET /api/directory/services/{id}/links",
 		"GET /api/directory/services/{id}/deploy-plan",
 		"POST /api/directory/services/{id}/addresses/actions/check",
+		"POST /api/machines/{id}/actions/check-base-domain",
+		"GET /api/directory/address-proposal",
 		"GET /api/directory/projects/{id}/delete-plan",
 		"GET /api/directory/placement-choices",
 		"GET /api/directory/proposal",

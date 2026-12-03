@@ -20,11 +20,10 @@ func TestR_D5_16_TheAddressVerbsAreRegisteredOnTheService(t *testing.T) {
 	if add.Route != "POST /api/directory/services/{id}/addresses" {
 		t.Errorf("service.address.add : route %q", add.Route)
 	}
-	// Hors du domaine de base de la machine, par jeton, c'est une demande
-	// (R-D5-16) ; T07-06 pose le domaine et le rend borné, d'ici là tout ajout
-	// par jeton est de niveau 2, d'office (ARB-49, B).
-	if !add.AsksConfirmation() || add.Bounded {
-		t.Errorf("service.address.add : niveau %d, Bounded %v ; un ajout par jeton est de niveau 2 d'office", add.Level, add.Bounded)
+	// Sous le domaine de base de la machine, par jeton, c'est un niveau 1 ;
+	// ailleurs, le serveur en fait une demande (R-D5-16, borné).
+	if add.Level != 1 || !add.Bounded || add.Reverse != "service.address.remove" {
+		t.Errorf("service.address.add : niveau %d, Bounded %v, inverse %q ; borné, de niveau 1, il se défait par le retrait", add.Level, add.Bounded, add.Reverse)
 	}
 
 	remove, found := Default.Lookup("service.address.remove")

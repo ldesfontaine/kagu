@@ -24,6 +24,13 @@ test("a known verb is said with the name of its object, an unknown one by its id
   expect(requestPhrase(t, { ...request, verb: "thing.remove" })).toBe("thing.remove : nas");
 });
 
+test("the base domain request says the value it sets, or that it removes it", () => {
+  const setting: VerbRequest = { ...request, verb: "machine.base_domain.set", body: { base_domain: "apps.example.org" } };
+  expect(requestPhrase(t, setting)).toBe("verb_request.machine_base_domain:apps.example.org:nas");
+  expect(requestPhrase(t, { ...setting, body: { base_domain: "" } })).toBe("verb_request.machine_base_domain_clear:nas");
+  expect(requestPhrase(t, { ...setting, body: {} })).toBe("verb_request.machine_base_domain_clear:nas");
+});
+
 test("a request that keeps the history is said as an archive; only a real true counts", () => {
   expect(requestKeepsHistory(request)).toBe(false);
   expect(requestKeepsHistory({ ...request, body: { keep_history: true } })).toBe(true);

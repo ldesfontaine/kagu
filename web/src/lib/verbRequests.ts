@@ -14,6 +14,10 @@ export const deleteProject = "project.delete";
 // chemin, la confirmation est simple.
 export const addServiceAddress = "service.address.add";
 
+// Le verbe qui pose le domaine de base d'une machine : la demande montre la
+// valeur que la personne confirme.
+export const setBaseDomain = "machine.base_domain.set";
+
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît
 // pas encore se montre par son identifiant, suivi de chaque champ que le
@@ -22,6 +26,13 @@ export const addServiceAddress = "service.address.add";
 export function requestPhrase(t: Translate, request: VerbRequest): string {
   if (request.verb === "machine.delete") {
     return t(requestKeepsHistory(request) ? "verb_request.machine_archive" : "verb_request.machine_delete", request.object.name);
+  }
+  if (request.verb === setBaseDomain) {
+    const domain = request.body["base_domain"];
+    if (typeof domain !== "string" || domain === "") {
+      return t("verb_request.machine_base_domain_clear", request.object.name);
+    }
+    return t("verb_request.machine_base_domain", domain, request.object.name);
   }
   if (request.verb === deleteProject) {
     return t("verb_request.project_delete", request.object.name);

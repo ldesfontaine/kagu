@@ -96,3 +96,21 @@ func TestR_D5_16_TheCanonicalFormIsItsOwnCanonicalForm(t *testing.T) {
 		}
 	}
 }
+
+func TestIsBelowJudgesByWholeLabels(t *testing.T) {
+	for _, c := range []struct {
+		host, domain string
+		want         bool
+	}{
+		{"wiki.apps.example.org", "apps.example.org", true},
+		{"a.b.apps.example.org", "apps.example.org", true},
+		{"apps.example.org", "apps.example.org", false},
+		{"evilapps.example.org", "apps.example.org", false},
+		{"apps.example.org", "", false},
+		{"example.org", "apps.example.org", false},
+	} {
+		if got := IsBelow(c.host, c.domain); got != c.want {
+			t.Errorf("IsBelow(%q, %q) = %v", c.host, c.domain, got)
+		}
+	}
+}

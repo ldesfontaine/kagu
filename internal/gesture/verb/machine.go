@@ -12,3 +12,23 @@ func init() {
 		Level: 2, Token: true, Audit: audit.MachineDelete,
 	})
 }
+
+// Le domaine de base décide sous quels noms un jeton pose une adresse seul
+// (R-D5-16) : une personne confirme, niveau 2, sans inverse au registre.
+func init() {
+	Default.MustRegister(Verb{
+		ID: "machine.base_domain.set", Route: "PUT /api/machines/{id}/base-domain", Params: []string{"id"}, Body: []string{"base_domain"}, Target: TargetMachine,
+		Label: "api_token.verb_machine_base_domain_set", Summary: "api_token.verb_machine_base_domain_set_text",
+		Level: 2, Token: true, Audit: audit.MachineBaseDomain,
+	})
+}
+
+// Le nom public n'écrit que dans la base : niveau 1, il se défait par
+// lui-même avec l'ancienne valeur, que l'audit garde.
+func init() {
+	Default.MustRegister(Verb{
+		ID: "machine.public_name.set", Route: "PUT /api/machines/{id}/public-name", Params: []string{"id"}, Body: []string{"public_name"}, Target: TargetMachine,
+		Label: "api_token.verb_machine_public_name_set", Summary: "api_token.verb_machine_public_name_set_text", Reverse: "machine.public_name.set",
+		Level: 1, Token: true, Audit: audit.MachinePublicName,
+	})
+}
