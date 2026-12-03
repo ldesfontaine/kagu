@@ -57,6 +57,8 @@ func serverSamples(t *testing.T) map[Kind]any {
 			DestinationID: "0123456789abcdef", Kind: ExternalKindS3, Endpoint: "https://s3.example.org", Bucket: "kagu-bucket",
 			Region: "eu-west-1", RepoPath: "kagu/vps-0a1b2c3d",
 		},
+		KindResticExternalWitness:   ResticExternalWitnessParams{DestinationID: "0123456789abcdef"},
+		KindResticExternalNeighbour: ResticExternalNeighbourParams{DestinationID: "0123456789abcdef", NeighbourPaths: []string{"kagu/nas-1a2b3c4d"}},
 		KindResticBackup: ResticBackupParams{
 			Target: "m-abc", Scope: ResticScopeService, Service: "wiki", ForceRelay: true, Volumes: []string{"wiki_data"}, Databases: []string{"wiki-db"},
 		},

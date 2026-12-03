@@ -78,6 +78,18 @@ func (s *Server) testExternalDestination(w http.ResponseWriter, r *http.Request)
 	s.finishAPIAction(w, r, s.restic.TestDestination(r.Context(), r.PathValue("id")), restic.ErrDestinationNotFound)
 }
 
+// addExternalSource ajoute une machine source, avec SES identifiants. Le
+// refus d'une destination qui ne sert qu'une machine vient du composant
+// (409 restic.destination_single_machine) ; le handler ne le recalcule pas.
+func (s *Server) addExternalSource(w http.ResponseWriter, r *http.Request) {
+	var request externalSourceRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	credentials := restic.SourceCredentials{MachineID: request.MachineID, AccessKey: request.AccessKey, SecretKey: request.SecretKey}
+	s.finishAPIAction(w, r, s.restic.AddSource(r.Context(), r.PathValue("id"), credentials), restic.ErrDestinationNotFound)
+}
+
 func (s *Server) getExternalDestinationDeletePlan(w http.ResponseWriter, r *http.Request) {
 	plan, err := s.restic.DeletePlan(r.Context(), r.PathValue("id"))
 	s.writeDeletionPlan(w, r, plan, err, restic.ErrDestinationNotFound)
@@ -149,6 +161,10 @@ type overviewDestinationJSON struct {
 	Retention overviewRetentionJSON `json:"retention"`
 	CreatedAt time.Time             `json:"created_at"`
 	Test      overviewTestJSON      `json:"test"`
+	Verdict   overviewVerdictJSON   `json:"verdict"`
+	// closed : la destination ouvre le dépôt des autres machines et en a
+	// plusieurs ; plus aucun ordre ne part vers ses sources (R-SAUV-9).
+	Closed bool `json:"closed"`
 	// La base de Kagu part chez cette destination (R-E3-2).
 	DatabaseIncluded bool                            `json:"database_included"`
 	Sources          []overviewDestinationSourceJSON `json:"sources"`
@@ -161,6 +177,15 @@ type overviewTestJSON struct {
 	State  string     `json:"state"`
 	Reason string     `json:"reason"`
 	At     *time.Time `json:"at"`
+}
+
+// Le verdict de « Tester » (R-E3-14, R-E3-15) : true, false, ou null pour
+// « non vérifié ». unlocked_reason est l'issue fermée du témoin qui a manqué.
+type overviewVerdictJSON struct {
+	Locked         *bool  `json:"locked"`
+	Scoped         *bool  `json:"scoped"`
+	SingleMachine  *bool  `json:"single_machine"`
+	UnlockedReason string `json:"unlocked_reason"`
 }
 
 type overviewDestinationSourceJSON struct {
@@ -206,7 +231,12 @@ func overviewDestinationToJSON(destination restic.DestinationView) overviewDesti
 			Known: true, Applied: true, KeepLast: retention.Last, KeepDaily: retention.Daily, KeepWeekly: retention.Weekly,
 			KeepMonthly: retention.Monthly, KeepYearly: retention.Yearly,
 		},
-		Test:             overviewTestJSON{State: destination.Test.State, Reason: destination.Test.Reason, At: httpx.TimeOrNil(destination.Test.At)},
+		Test: overviewTestJSON{State: destination.Test.State, Reason: destination.Test.Reason, At: httpx.TimeOrNil(destination.Test.At)},
+		Verdict: overviewVerdictJSON{
+			Locked: destination.Verdict.Locked, Scoped: destination.Verdict.Scoped, SingleMachine: destination.Verdict.SingleMachine,
+			UnlockedReason: destination.Verdict.UnlockedReason,
+		},
+		Closed:           destination.Closed,
 		DatabaseIncluded: destination.DatabaseIncluded,
 		Sources:          httpx.ConvertAll(destination.Sources, overviewDestinationSourceToJSON),
 		Services:         httpx.ConvertAll(destination.Services, overviewPlanServiceToJSON),

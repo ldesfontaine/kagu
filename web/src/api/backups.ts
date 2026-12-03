@@ -374,6 +374,15 @@ export interface PlanService {
   excluded_at: string | null;
 }
 
+// Le verdict jugé par le serveur après « Tester » : null = non vérifié.
+// unlocked_reason dit ce qui a manqué quand locked est faux.
+export interface ExternalVerdict {
+  locked: boolean | null;
+  scoped: boolean | null;
+  single_machine: boolean | null;
+  unlocked_reason: "" | "version_deletable" | "versions_off" | "versions_unreadable" | "inconclusive";
+}
+
 // Une destination externe : un stockage S3 loué, un dépôt par machine
 // source. Jamais d'identifiant ni de clé de secours.
 export interface ExternalDestination {
@@ -387,6 +396,10 @@ export interface ExternalDestination {
   retention: BackupRetention;
   created_at: string;
   test: ExternalTest;
+  verdict: ExternalVerdict;
+  // Ses identifiants ouvrent le dépôt des autres machines : aucun ordre ne
+  // part plus ; test.reason dit pourquoi.
+  closed: boolean;
   // La base de Kagu part chez cette destination (cochée d'avance).
   database_included: boolean;
   sources: ExternalSource[];
@@ -611,6 +624,12 @@ export async function createExternalDestination(request: ExternalDestinationRequ
 // par l'aperçu.
 export async function testExternalDestination(id: string): Promise<void> {
   return api.send(route("POST /api/backups/external-destinations/{id}/actions/test", { id }), {});
+}
+
+// « Ajouter une machine » : une source de plus, avec ses propres
+// identifiants ; refusé sur une destination fermée.
+export async function addExternalSource(destinationID: string, request: ExternalSourceRequest): Promise<void> {
+  return api.send(route("POST /api/backups/external-destinations/{id}/sources", { id: destinationID }), request);
 }
 
 export async function fetchExternalDestinationDeletePlan(id: string): Promise<DeletionPlan> {

@@ -9,8 +9,18 @@ import (
 const resticDestinationVersion = 64
 
 // externalDestinationsVersion : la 068 étend la table que la 064 pose ; elle la
-// suit, comme la 064 suit celles de la 032.
-const externalDestinationsVersion = 68
+// suit, comme la 064 suit celles de la 032. La 074 (verdict de « Tester »)
+// étend à son tour les tables de la 068.
+const (
+	externalDestinationsVersion = 68
+	externalVerdictVersion      = 74
+)
+
+// isExternalDestinationMigration : la 064 et celles qui étendent ses tables ;
+// une base « d'avant la 064 » ne les a pas.
+func isExternalDestinationMigration(version int) bool {
+	return version == resticDestinationVersion || version == externalDestinationsVersion || version == externalVerdictVersion || version == databaseIncludedVersion
+}
 
 // databaseIncludedVersion : la 075 refait restic_backups après la 064 et étend la
 // table des destinations de la 068 ; elle les suit.
@@ -26,7 +36,7 @@ func openBeforeResticDestination(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if version := migrationVersion(name); version != resticDestinationVersion && version != externalDestinationsVersion && version != databaseIncludedVersion {
+		if version := migrationVersion(name); !isExternalDestinationMigration(version) {
 			if err := db.apply(context.Background(), name, version); err != nil {
 				t.Fatal(err)
 			}

@@ -148,8 +148,9 @@ func (s *Service) startContent(ctx context.Context, current Backup, withoutDatab
 }
 
 // judgeDestinationReady : une sauvegarde vers une destination externe ne part
-// que si la source a reçu ses identifiants (« Tester »). Sans eux, l'agent la
-// refuserait ; on le dit avant l'envoi. Rien à juger pour une cible.
+// que si la source a reçu ses identifiants (« Tester ») et que la destination
+// n'est pas fermée (R-SAUV-9). Sans eux, l'agent la refuserait ; on le dit
+// avant l'envoi. Rien à juger pour une cible.
 func (s *Service) judgeDestinationReady(ctx context.Context, current Backup) error {
 	if current.DestinationID == "" {
 		return nil
@@ -161,7 +162,21 @@ func (s *Service) judgeDestinationReady(ctx context.Context, current Backup) err
 	if source.ProvisionedAt.IsZero() {
 		return ErrDestinationNotTested
 	}
-	return nil
+	return s.judgeDestinationOpen(ctx, current.DestinationID)
+}
+
+// judgeDestinationOpen est la porte de chaque ordre vers les sources d'une
+// destination : sauvegarde, rétention, vérification (Destination.JudgeSources).
+func (s *Service) judgeDestinationOpen(ctx context.Context, destinationID string) error {
+	destination, err := s.store.GetExternalDestination(ctx, destinationID)
+	if err != nil {
+		return err
+	}
+	sources, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return fmt.Errorf("list external sources: %w", err)
+	}
+	return destination.JudgeSources(len(sourcesOfDestination(sources, destinationID)))
 }
 
 // contentToSend rend, pour un service, son contenu du moment, relu dans
@@ -263,7 +278,8 @@ func (s *Service) RecordResults(ctx context.Context, machineID string, results [
 			continue
 		}
 		if s.recordVerifyResult(ctx, machineID, result, s.linkVerifyOwner) ||
-			s.recordVerifyResult(ctx, machineID, result, s.externalVerifyOwner) || s.recordProvisionResult(ctx, machineID, result) {
+			s.recordVerifyResult(ctx, machineID, result, s.externalVerifyOwner) || s.recordProvisionResult(ctx, machineID, result) ||
+			s.recordProbeResult(ctx, machineID, result) {
 			continue
 		}
 		current, err := s.store.FindResticBackupByRun(ctx, machineID, result.RunID)

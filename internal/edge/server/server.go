@@ -455,6 +455,7 @@ type ResticService interface {
 	// Les destinations externes (E3) : créer rend la clé de secours, une fois.
 	CreateDestination(ctx context.Context, definition restic.DestinationDefinition) (restic.CreatedDestination, error)
 	TestDestination(ctx context.Context, id string) error
+	AddSource(ctx context.Context, destinationID string, credentials restic.SourceCredentials) error
 	DeletePlan(ctx context.Context, id string) (deletion.Plan, error)
 	DeleteDestination(ctx context.Context, id, confirmName string) error
 	ExcludeService(ctx context.Context, destinationID, serviceID string) error
