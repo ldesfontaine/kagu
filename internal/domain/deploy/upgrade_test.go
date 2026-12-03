@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -38,8 +37,6 @@ type world struct {
 	locking       bool
 	sendErr       error
 	sentJSON      []json.RawMessage
-	// Les montées de version gardées, par run.
-	updates map[string]deploy.ServiceUpdate
 	// Les versions du service ; upgradeBench pose une active.
 	releases []deploy.Release
 }
@@ -52,35 +49,38 @@ func (w *world) GetServiceRelease(context.Context, string, int) (deploy.Release,
 	return deploy.Release{}, deploy.ErrReleaseNotFound
 }
 
-func (w *world) InsertServiceUpdate(_ context.Context, update deploy.ServiceUpdate) error {
+// NoteLateReport fait ce que le store fait : la raison se pose une fois, sur
+// une version en échec close par le serveur.
+func (w *world) NoteLateReport(_ context.Context, runID, reason string) (bool, error) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	if w.updates == nil {
-		w.updates = map[string]deploy.ServiceUpdate{}
-	}
-	w.updates[update.RunID] = update
-	return nil
-}
-
-func (w *world) SettleServiceUpdate(_ context.Context, runID string, state deploy.UpdateState, reason string, _ time.Time) (deploy.ServiceUpdate, bool, error) {
-	update, found := w.updates[runID]
-	if !found || update.State != deploy.UpdatePending {
-		return deploy.ServiceUpdate{}, false, nil
-	}
-	update.State, update.Reason = state, reason
-	w.updates[runID] = update
-	return update, true, nil
-}
-
-func (w *world) LatestServiceUpdate(_ context.Context, serviceID string) (deploy.ServiceUpdate, bool, error) {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-	for _, update := range w.updates {
-		if update.ServiceID == serviceID {
-			return update, true, nil
+	for index, release := range w.releases {
+		if release.RunID == runID && release.State == deploy.ReleaseFailed && (release.Reason == "" || release.Reason == action.ReasonTimeout) {
+			w.releases[index].Reason = reason
+			return true, nil
 		}
 	}
-	return deploy.ServiceUpdate{}, false, nil
+	return false, nil
+}
+
+// settle clôt la version de ce run comme la transaction du run le fait
+// (deploy.ReleaseStateOf) : une réussite passe l'active d'avant en
+// superseded.
+func (w *world) settle(run action.Run) {
+	state, settles := deploy.ReleaseStateOf(run)
+	if !settles {
+		return
+	}
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	for index, release := range w.releases {
+		switch {
+		case release.RunID == run.ID && release.State == deploy.ReleasePending:
+			w.releases[index].State, w.releases[index].Reason = state, run.Reason
+		case state == deploy.ReleaseActive && release.State == deploy.ReleaseActive:
+			w.releases[index].State = deploy.ReleaseSuperseded
+		}
+	}
 }
 
 // current rend une copie de l'annuaire : une montée qui écrit ne change pas
@@ -166,6 +166,14 @@ func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (
 	}
 	w.calls = append(w.calls, "send "+string(order.Kind))
 	w.sentJSON = append(w.sentJSON, order.Params)
+	if order.Release != nil {
+		// La version pending que la transaction du run écrit, au rang suivant.
+		next := deploy.Release{ServiceID: order.ServiceID, State: deploy.ReleasePending, Snapshot: order.Release.Snapshot, RunID: run.ID, Number: 1}
+		if len(w.releases) > 0 {
+			next.Number = w.releases[0].Number + 1
+		}
+		w.releases = append([]deploy.Release{next}, w.releases...)
+	}
 	if order.Secret != nil {
 		w.calls = append(w.calls, "secret")
 	}
@@ -187,7 +195,7 @@ func (w *world) takeLock() error {
 // est en ligne, et l'agent propose 16.5 pour la base.
 func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (*deploy.Service, *world) {
 	t.Helper()
-	w := &world{service: nextcloud(), offered: "16.5", releases: []deploy.Release{{ServiceID: serviceID, Number: 1, State: deploy.ReleaseActive}}}
+	w := &world{service: nextcloud(), offered: "16.5", releases: []deploy.Release{activeReleaseOf(t, nextcloud())}}
 	w.service.Life = directory.LifeRunning
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	machines.status.Agent.ServiceRollbackVersion = 1
@@ -195,7 +203,7 @@ func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (
 	if change != nil {
 		change(w, machines, runs)
 	}
-	return deploy.New(w, w, machines, runs, w, w, w, slog.New(slog.DiscardHandler)), w
+	return deploy.New(w, w, machines, runs, w, w, slog.New(slog.DiscardHandler)), w
 }
 
 // Le geste écrit la version, puis envoie le redéploiement dont le compose
@@ -221,8 +229,8 @@ func TestUpgrade_WritesTheVersionThenRedeploys(t *testing.T) {
 	}
 }
 
-// La montée part avec son filet et reste gardée : de quelle version à quelle
-// version, en attente.
+// La montée part avec son filet ; sa version, en attente, porte la montée
+// (deploy.VersionChangeOf) : de quelle version à quelle autre.
 func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	service, w := upgradeBench(t, nil)
 	if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); err != nil {
@@ -235,9 +243,11 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	if params.Rollback == nil || *params.Rollback != agentwire.DefaultServiceRollback() || !params.Rollback.IsValid() {
 		t.Fatalf("safety net %+v", params.Rollback)
 	}
-	update := w.updates["run1"]
-	if update.State != deploy.UpdatePending || update.FromVersion != "16.4" || update.ToVersion != "16.5" || update.UnitID != dbUnitID || update.ServiceID != serviceID {
-		t.Fatalf("update %+v", update)
+	tried := w.releases[0]
+	change, isUpgrade, err := deploy.VersionChangeOf(tried, w.releases[1])
+	if tried.State != deploy.ReleasePending || tried.RunID != "run1" || err != nil || !isUpgrade ||
+		change != (deploy.VersionChange{UnitID: dbUnitID, UnitName: "db", FromVersion: "16.4", ToVersion: "16.5"}) {
+		t.Fatalf("release %+v, change %+v %v %v", tried, change, isUpgrade, err)
 	}
 	// Un redéploiement sans version active à retrouver n'a pas de filet
 	// (R-D2-4 : safety_net_test.go le juge avec une version active).
@@ -257,19 +267,20 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 // à remettre). Avec une version active, un retour reprend son instantané
 // entier (safety_net_test.go).
 func TestSettleUpdate_PutsThePreviousUnitVersionBackOnlyWhenRefusedOrWithoutActive(t *testing.T) {
-	firstFailed := []deploy.Release{{ServiceID: serviceID, Number: 1, State: deploy.ReleaseFailed}}
+	firstFailed := activeReleaseOf(t, nextcloud())
+	firstFailed.State = deploy.ReleaseFailed
 	cases := []struct {
 		name     string
 		run      action.Run
-		releases []deploy.Release
+		releases *deploy.Release
 		state    deploy.UpdateState
 		restores bool
 		failed   bool
 	}{
 		{"rolled back", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, nil, deploy.UpdateRolledBack, false, false},
 		{"return failed too", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, nil, deploy.UpdateFailed, false, true},
-		{"rolled back after a failed first deploy", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, firstFailed, deploy.UpdateRolledBack, true, false},
-		{"return failed too after a failed first deploy", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, firstFailed, deploy.UpdateFailed, true, true},
+		{"rolled back after a failed first deploy", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRolledBackVersion}, &firstFailed, deploy.UpdateRolledBack, true, false},
+		{"return failed too after a failed first deploy", action.Run{State: action.StateFailed, Reason: agentwire.ReasonRollbackFailed}, &firstFailed, deploy.UpdateFailed, true, true},
 		{"refused before writing", action.Run{State: action.StateRefused, Reason: agentwire.ReasonDiskFull}, nil, deploy.UpdateRefused, true, false},
 		{"confirmed", action.Run{State: action.StateSucceeded}, nil, deploy.UpdateConfirmed, false, false},
 	}
@@ -277,7 +288,7 @@ func TestSettleUpdate_PutsThePreviousUnitVersionBackOnlyWhenRefusedOrWithoutActi
 		t.Run(c.name, func(t *testing.T) {
 			service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) {
 				if c.releases != nil {
-					w.releases = c.releases
+					w.releases = []deploy.Release{*c.releases}
 				}
 			})
 			if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); err != nil {
@@ -285,26 +296,20 @@ func TestSettleUpdate_PutsThePreviousUnitVersionBackOnlyWhenRefusedOrWithoutActi
 			}
 			w.calls = nil
 			c.run.ID, c.run.Kind = "run1", agentwire.KindDockerUpdate
+			w.settle(c.run)
 
 			end, found, err := service.SettleUpdate(context.Background(), c.run)
 
 			if err != nil || !found {
 				t.Fatalf("found %v, err %v", found, err)
 			}
-			if w.updates["run1"].State != c.state {
-				t.Fatalf("state %q, want %q", w.updates["run1"].State, c.state)
-			}
 			restored := slices.Equal(w.calls, []string{"set " + dbUnitID + " 16.4"})
 			if restored != c.restores || (!c.restores && len(w.calls) != 0) {
 				t.Fatalf("calls %v, restores want %v", w.calls, c.restores)
 			}
-			if end.Confirmed != (c.state == deploy.UpdateConfirmed) || end.Failed != c.failed || end.FromVersion != "16.4" || end.ToVersion != "16.5" {
+			if end.Confirmed != (c.state == deploy.UpdateConfirmed) || end.Failed != c.failed || end.FromVersion != "16.4" ||
+				end.ToVersion != "16.5" || end.UnitName != "db" || end.ServiceName != "nextcloud" {
 				t.Fatalf("end %+v", end)
-			}
-			// Un rapport rejoué ne ferme rien deux fois.
-			w.calls = nil
-			if _, again, _ := service.SettleUpdate(context.Background(), c.run); again || len(w.calls) != 0 {
-				t.Fatalf("a replayed report settled twice: %v", w.calls)
 			}
 		})
 	}
@@ -326,8 +331,8 @@ func TestSettleUpdate_IgnoresWhatIsNotAnUpdateInTheMaking(t *testing.T) {
 			t.Errorf("%s: settled (%v, %v)", name, found, err)
 		}
 	}
-	if len(w.calls) != 0 || w.updates["run1"].State != deploy.UpdatePending {
-		t.Fatalf("calls %v, state %q", w.calls, w.updates["run1"].State)
+	if len(w.calls) != 0 || w.releases[0].State != deploy.ReleasePending {
+		t.Fatalf("calls %v, release %+v", w.calls, w.releases[0])
 	}
 }
 
@@ -434,8 +439,8 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 			if !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
-			if len(w.calls) != 0 || run.ID != "" || w.service.Units[1].Version != before || len(w.updates) != 0 {
-				t.Fatalf("a refusal wrote or sent: %v %+v %q %+v", w.calls, run, w.service.Units[1].Version, w.updates)
+			if len(w.calls) != 0 || run.ID != "" || w.service.Units[1].Version != before || len(w.releases) != 1 {
+				t.Fatalf("a refusal wrote or sent: %v %+v %q %+v", w.calls, run, w.service.Units[1].Version, w.releases)
 			}
 		})
 	}
@@ -541,8 +546,9 @@ func TestR_D1_6_TwoSimultaneousUpgradesWriteOneVersion(t *testing.T) {
 				}
 			}
 		}
-		if len(w.updates) != 1 || w.updates["run1"].UnitID != written {
-			t.Fatalf("round %d: kept updates %+v", round, w.updates)
+		change, isUpgrade, err := deploy.VersionChangeOf(w.releases[0], w.releases[1])
+		if len(w.releases) != 2 || err != nil || !isUpgrade || change.UnitID != written {
+			t.Fatalf("round %d: releases %+v, change %+v %v", round, w.releases, change, err)
 		}
 	}
 }
@@ -556,39 +562,62 @@ func versionOf(units []directory.Unit, unitID string) string {
 	return ""
 }
 
-// Une montée en attente depuis plus d'une heure (le run a expiré, l'agent n'a
-// rien rapporté) ne reste pas « en cours » à l'écran, et ne bloque plus la
-// machine.
-func TestPlan_APendingUpdateOlderThanTheRunWindowIsNotInProgress(t *testing.T) {
-	service, w := upgradeBench(t, nil)
-	w.updates = map[string]deploy.ServiceUpdate{"old": {
-		RunID: "old", ServiceID: serviceID, MachineID: "m1", State: deploy.UpdatePending, RequestedAt: time.Now().Add(-2 * time.Hour),
-	}}
-	plan, err := service.Plan(context.Background(), serviceID)
-	if err != nil || plan.LastUpdate == nil || plan.LastUpdate.State != deploy.UpdateFailed {
-		t.Fatalf("plan %+v %v", plan.LastUpdate, err)
-	}
-	w.updates["old"] = deploy.ServiceUpdate{RunID: "old", ServiceID: serviceID, MachineID: "m1", State: deploy.UpdatePending, RequestedAt: time.Now().Add(-time.Minute)}
-	if plan, err = service.Plan(context.Background(), serviceID); err != nil || plan.LastUpdate.State != deploy.UpdatePending {
-		t.Fatalf("a recent one: %+v %v", plan.LastUpdate, err)
-	}
-}
-
-// Un rapport tardif ferme la montée sans toucher à la version déclarée.
-func TestSettleLateUpdate_ClosesTheChangeWithoutPuttingTheVersionBack(t *testing.T) {
+// Le plan dit la version active, la dernière et la montée qu'elle porte,
+// lues dans les versions (R-D2-8) : en attente tant que l'agent n'a rien
+// dit, sans fenêtre d'une heure (la coupure du run clôt la version).
+func TestPlan_ReadsTheActiveAndLatestReleases(t *testing.T) {
 	service, w := upgradeBench(t, nil)
 	if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); err != nil {
 		t.Fatal(err)
 	}
+	plan, err := service.Plan(context.Background(), serviceID)
+	if err != nil || plan.ActiveRelease == nil || plan.ActiveRelease.Number != 1 || plan.LatestRelease == nil ||
+		plan.LatestRelease.State != deploy.ReleasePending || plan.LatestChange == nil || plan.LatestChange.ToVersion != "16.5" {
+		t.Fatalf("plan %+v %+v %+v %v", plan.ActiveRelease, plan.LatestRelease, plan.LatestChange, err)
+	}
+	// Coupée par le serveur : la dernière est en échec, la montée reste dite.
+	w.settle(action.Run{ID: "run1", Kind: agentwire.KindDockerUpdate, State: action.StateFailed, Reason: action.ReasonTimeout})
+	if plan, err = service.Plan(context.Background(), serviceID); err != nil || plan.LatestRelease.State != deploy.ReleaseFailed || plan.LatestChange == nil {
+		t.Fatalf("a cut upgrade: %+v %+v %v", plan.LatestRelease, plan.LatestChange, err)
+	}
+	// Un redéploiement sans montée : la dernière n'en porte pas.
+	w.releases = []deploy.Release{w.releases[1]}
+	if plan, err = service.Plan(context.Background(), serviceID); err != nil || plan.LatestRelease.Number != 1 || plan.LatestChange != nil {
+		t.Fatalf("no upgrade: %+v %+v %v", plan.LatestRelease, plan.LatestChange, err)
+	}
+}
+
+// Un rapport tardif ferme la montée sans toucher à la version déclarée ; il
+// se note une fois sur la version coupée, jamais sur une que l'agent a close.
+func TestSettleLateUpdate_ClosesTheChangeWithoutPuttingTheVersionBack(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := service.SettleLateUpdate(context.Background(), run, agentwire.ReasonRolledBackVersion); found || err != nil {
+		t.Fatalf("a late report on a release still pending: %v %v", found, err)
+	}
+	w.settle(action.Run{ID: run.ID, Kind: agentwire.KindDockerUpdate, State: action.StateFailed, Reason: action.ReasonTimeout})
 	w.calls = nil
-	end, found, err := service.SettleLateUpdate(context.Background(), "run1", agentwire.ReasonRolledBackVersion)
-	if err != nil || !found || !end.Late || !end.Reverted || end.Failed {
+	end, found, err := service.SettleLateUpdate(context.Background(), run, agentwire.ReasonRolledBackVersion)
+	if err != nil || !found || !end.Late || !end.Reverted || end.Failed || end.FromVersion != "16.4" || end.ToVersion != "16.5" {
 		t.Fatalf("end %+v %v %v", end, found, err)
 	}
-	if len(w.calls) != 0 || w.updates["run1"].State != deploy.UpdateRolledBack {
-		t.Fatalf("calls %v, state %q: the directory must not be touched", w.calls, w.updates["run1"].State)
+	if len(w.calls) != 0 || w.releases[0].Reason != agentwire.ReasonRolledBackVersion {
+		t.Fatalf("calls %v, release %+v: the directory must not be touched", w.calls, w.releases[0])
 	}
-	if _, again, _ := service.SettleLateUpdate(context.Background(), "run1", agentwire.ReasonRolledBackVersion); again {
+	if _, again, _ := service.SettleLateUpdate(context.Background(), run, agentwire.ReasonRolledBackVersion); again {
 		t.Fatal("a late report settled twice")
 	}
+}
+
+// activeReleaseOf : la version active d'un service, son instantané figé.
+func activeReleaseOf(t *testing.T, service directory.Service) deploy.Release {
+	t.Helper()
+	snapshot, err := deploy.SnapshotOf(service.Definition())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return deploy.Release{ServiceID: service.ID, Number: 1, State: deploy.ReleaseActive, Snapshot: snapshot}
 }

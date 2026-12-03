@@ -85,7 +85,7 @@ func newNetBench(t *testing.T) *netBench {
 	b.actions.SetAuditor(journal)
 	b.actions.SetKey(action.GenerateKey())
 	b.actions.SetCommander(&netPusher{})
-	b.deployer = deploy.New(b.db, b.directory, b.machines, b.db, b.db, b.db, b.actions, logger)
+	b.deployer = deploy.New(b.db, b.directory, b.machines, b.db, b.db, b.actions, logger)
 	b.actions.SetServiceUpdates(b.deployer)
 	b.actions.SetServiceLives(b.deployer)
 	b.probes = probe.New(b.db, logger)

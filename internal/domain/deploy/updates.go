@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -35,7 +35,10 @@ const (
 	UpdateRefused UpdateState = "refused"
 )
 
-// ServiceUpdate est une montée de version demandée.
+// ServiceUpdate est une montée de version telle que service_updates la garde
+// (migration 039). La table n'est plus écrite (R-D2-8) : elle reste lisible une
+// version, puis part avec un ticket à part ; la montée se lit dans les
+// versions (VersionChangeOf).
 type ServiceUpdate struct {
 	RunID       string
 	ServiceID   string
@@ -50,42 +53,14 @@ type ServiceUpdate struct {
 	SettledAt   time.Time
 }
 
-// UpdateStore est ce que le composant garde des montées de version.
-type UpdateStore interface {
-	InsertServiceUpdate(ctx context.Context, update ServiceUpdate) error
-	// SettleServiceUpdate ferme la montée en attente de ce run ; faux s'il n'y
-	// en a pas (déjà fermée, ou ordre sans filet).
-	SettleServiceUpdate(ctx context.Context, runID string, state UpdateState, reason string, at time.Time) (ServiceUpdate, bool, error)
-	// LatestServiceUpdate rend la dernière montée du service, quel que soit
-	// son état.
-	LatestServiceUpdate(ctx context.Context, serviceID string) (ServiceUpdate, bool, error)
-}
-
-// updateInFlightWindow : un run vit une heure (action) ; une montée en
-// attente plus vieille n'a plus d'agent qui la juge.
-const updateInFlightWindow = time.Hour
-
-// recordUpdate garde la montée dont l'ordre est parti. L'échec n'annule pas
-// l'ordre : l'agent juge et revient quand même, seul le rattrapage de
-// l'annuaire manquerait, et il se dit au journal.
-func (s *Service) recordUpdate(ctx context.Context, run action.Run, unit directory.Unit, fromVersion, toVersion string) {
-	err := s.updates.InsertServiceUpdate(ctx, ServiceUpdate{
-		RunID: run.ID, ServiceID: unit.ServiceID, MachineID: run.MachineID, UnitID: unit.ID, UnitName: unit.Name,
-		FromVersion: fromVersion, ToVersion: toVersion, State: UpdatePending, RequestedAt: s.now(),
-	})
-	if err != nil {
-		s.logger.Error("record service update", "run_id", run.ID, "service_id", unit.ServiceID, "error", err)
-	}
-}
-
 // SettleUpdate clôt le redéploiement dont ce run est l'ordre, selon ce que
 // l'agent a rapporté. Revenu à la version d'avant, ou revenu sans succès : la
 // transaction du run a déjà clos la version tentée en échec et remis la
 // déclaration entière à l'instantané de la version active (R-D2-4) ; il reste
-// à le dire. Puis la montée de version, s'il y en a une : refusée avant
-// d'écrire, ou revenue sur un service sans version active (rien n'a été
-// remis), l'annuaire reprend la version d'unité d'avant. Faux pour un run qui
-// n'est pas une montée en attente.
+// à le dire. Puis la montée de version, si la version du run en est une
+// (VersionChangeOf) : refusée avant d'écrire, ou revenue sur un service sans
+// version active (rien n'a été remis), l'annuaire reprend la version d'unité
+// d'avant. Faux pour un run qui n'est pas une montée finie.
 func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.UpdateEnd, bool, error) {
 	state, restores, isFinal := updateStateOf(run)
 	if !isFinal {
@@ -98,47 +73,71 @@ func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.Upda
 		}
 		restores = err == nil && !restored
 	}
-	update, found, err := s.updates.SettleServiceUpdate(ctx, run.ID, state, run.Reason, s.now())
+	change, found, err := s.versionChangeOfRun(ctx, run)
 	if err != nil || !found {
 		return action.UpdateEnd{}, false, err
 	}
 	if restores {
-		if err := s.declarations.SetUnitVersion(ctx, update.UnitID, update.FromVersion); err != nil {
+		if err := s.declarations.SetUnitVersion(ctx, change.UnitID, change.FromVersion); err != nil {
 			// L'unité a pu être retirée entre-temps : rien à remettre.
-			s.logger.Warn("put the unit version back", "unit_id", update.UnitID, "version", update.FromVersion, "error", err)
+			s.logger.Warn("put the unit version back", "unit_id", change.UnitID, "version", change.FromVersion, "error", err)
 		}
 	}
-	end := action.UpdateEnd{
-		ServiceID: update.ServiceID, UnitName: update.UnitName, FromVersion: update.FromVersion, ToVersion: update.ToVersion,
-		Confirmed: state == UpdateConfirmed, Failed: state == UpdateFailed, Reverted: state == UpdateRolledBack || state == UpdateFailed,
-	}
-	if service, err := s.services.GetDeclaredService(ctx, update.ServiceID); err == nil {
-		end.ServiceName = service.Name
-	}
+	end := s.updateEnd(ctx, run.ServiceID, change)
+	end.Confirmed, end.Failed = state == UpdateConfirmed, state == UpdateFailed
+	end.Reverted = state == UpdateRolledBack || state == UpdateFailed
 	return end, true, nil
 }
 
-// SettleLateUpdate clôt la montée dont le rapport arrive après l'expiration du
-// run. Contrairement à SettleUpdate, il ne remet pas la version d'avant dans
-// l'annuaire : l'ordre est clos depuis longtemps, le serveur ne sait plus si
-// la déclaration a été retouchée entre-temps.
-func (s *Service) SettleLateUpdate(ctx context.Context, runID, reason string) (action.UpdateEnd, bool, error) {
-	state := UpdateRolledBack
-	if reason == agentwire.ReasonRollbackFailed {
-		state = UpdateFailed
+// SettleLateUpdate clôt la montée dont le rapport arrive après la coupure du
+// run : sa version est déjà en échec (timeout, ou expirée), la raison que
+// l'agent rapporte s'y note une fois (Releases.NoteLateReport), un rapport
+// rejoué ne refait rien. Contrairement à SettleUpdate, il ne remet pas la
+// version d'avant dans l'annuaire : l'ordre est clos depuis longtemps, le
+// serveur ne sait plus si la déclaration a été retouchée entre-temps (D2 §6).
+func (s *Service) SettleLateUpdate(ctx context.Context, run action.Run, reason string) (action.UpdateEnd, bool, error) {
+	if s.releases == nil {
+		return action.UpdateEnd{}, false, nil
 	}
-	update, found, err := s.updates.SettleServiceUpdate(ctx, runID, state, reason, s.now())
+	noted, err := s.releases.NoteLateReport(ctx, run.ID, reason)
+	if err != nil || !noted {
+		return action.UpdateEnd{}, false, err
+	}
+	change, found, err := s.versionChangeOfRun(ctx, run)
 	if err != nil || !found {
 		return action.UpdateEnd{}, false, err
 	}
-	end := action.UpdateEnd{
-		ServiceID: update.ServiceID, UnitName: update.UnitName, FromVersion: update.FromVersion, ToVersion: update.ToVersion,
-		Failed: state == UpdateFailed, Reverted: true, Late: true,
+	end := s.updateEnd(ctx, run.ServiceID, change)
+	end.Failed, end.Reverted, end.Late = reason == agentwire.ReasonRollbackFailed, true, true
+	return end, true, nil
+}
+
+// versionChangeOfRun lit la version de ce run et celle qui tournait avant
+// elle, et rend la montée qu'elle porte ; faux si le run n'a pas de version
+// (purgée, ou sans lecteur de versions) ou si elle n'est pas une montée.
+func (s *Service) versionChangeOfRun(ctx context.Context, run action.Run) (VersionChange, bool, error) {
+	if s.releases == nil {
+		return VersionChange{}, false, nil
 	}
-	if service, err := s.services.GetDeclaredService(ctx, update.ServiceID); err == nil {
+	releases, err := s.releases.ListServiceReleases(ctx, run.ServiceID)
+	if err != nil {
+		return VersionChange{}, false, fmt.Errorf("read releases: %w", err)
+	}
+	index := slices.IndexFunc(releases, func(release Release) bool { return release.RunID == run.ID })
+	if index < 0 {
+		return VersionChange{}, false, nil
+	}
+	return changeOfRelease(releases, releases[index])
+}
+
+// updateEnd remplit ce qu'action lit d'une montée : le service, son nom, et
+// les versions d'avant et d'après.
+func (s *Service) updateEnd(ctx context.Context, serviceID string, change VersionChange) action.UpdateEnd {
+	end := action.UpdateEnd{ServiceID: serviceID, UnitName: change.UnitName, FromVersion: change.FromVersion, ToVersion: change.ToVersion}
+	if service, err := s.services.GetDeclaredService(ctx, serviceID); err == nil {
 		end.ServiceName = service.Name
 	}
-	return end, true, nil
+	return end
 }
 
 // updateStateOf traduit un run docker.update fini en état de montée ; restores dit

@@ -4,49 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 )
 
-// --- Montées de version ---
+// --- Montées de version d'avant les versions (lecture seule) ---
 
 const serviceUpdateColumns = `run_id, COALESCE(service_id, ''), machine_id, unit_id, unit_name, from_version, to_version, state, reason, requested_at, settled_at`
 
-func (db *DB) InsertServiceUpdate(ctx context.Context, update deploy.ServiceUpdate) error {
-	_, err := db.sql.ExecContext(ctx, `
-		INSERT INTO service_updates (run_id, service_id, machine_id, unit_id, unit_name, from_version, to_version, state, reason, requested_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		update.RunID, nullableString(update.ServiceID), update.MachineID, update.UnitID, update.UnitName,
-		update.FromVersion, update.ToVersion, string(update.State), update.Reason, update.RequestedAt.Unix())
-	if err != nil {
-		return fmt.Errorf("insert service update: %w", err)
-	}
-	return nil
-}
-
-// SettleServiceUpdate ferme la montée en attente de ce run. Une montée déjà
-// fermée, ou un run sans montée (un redéploiement), rend faux : un rapport
-// rejoué ne ferme rien deux fois.
-func (db *DB) SettleServiceUpdate(ctx context.Context, runID string, state deploy.UpdateState, reason string, at time.Time) (deploy.ServiceUpdate, bool, error) {
-	result, err := db.sql.ExecContext(ctx,
-		`UPDATE service_updates SET state = ?, reason = ?, settled_at = ? WHERE run_id = ? AND state = 'pending'`,
-		string(state), reason, at.Unix(), runID)
-	if err != nil {
-		return deploy.ServiceUpdate{}, false, fmt.Errorf("settle service update: %w", err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil || changed == 0 {
-		return deploy.ServiceUpdate{}, false, err
-	}
-	update, err := scanServiceUpdate(db.sql.QueryRowContext(ctx, `SELECT `+serviceUpdateColumns+` FROM service_updates WHERE run_id = ?`, runID))
-	if err != nil {
-		return deploy.ServiceUpdate{}, false, err
-	}
-	return update, true, nil
-}
-
+// LatestServiceUpdate rend la dernière montée gardée par service_updates.
+// La table n'est plus écrite (R-D2-8) : elle reste lisible une version, puis
+// part avec un ticket à part.
 func (db *DB) LatestServiceUpdate(ctx context.Context, serviceID string) (deploy.ServiceUpdate, bool, error) {
 	update, err := scanServiceUpdate(db.sql.QueryRowContext(ctx,
 		`SELECT `+serviceUpdateColumns+` FROM service_updates WHERE service_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1`,

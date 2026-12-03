@@ -215,3 +215,36 @@ func TestR_D2_7_NothingThatMustStayIsDropped(t *testing.T) {
 		t.Fatalf("kept %v: release 4 (failed) goes, the three others stay", kept)
 	}
 }
+
+// R-D2-8 : le rapport tardif d'une montée se note sur sa version, une fois,
+// et seulement sur une version que le serveur a close lui-même (coupée ou
+// expirée). Une version close par l'agent, déjà notée, ou d'un autre état ne
+// change pas.
+func TestR_D2_8_ALateReportIsNotedOnceOnAReleaseTheServerClosed(t *testing.T) {
+	ctx := context.Background()
+	db := releasesBench(t)
+	for index, release := range []struct{ state, reason string }{
+		{"failed", action.ReasonTimeout}, {"failed", ""}, {"failed", "compose_failed"}, {"refused", ""}, {"active", ""},
+	} {
+		runID := fmt.Sprintf("run_%d", index+1)
+		exec(t, db, `INSERT INTO action_runs (id, action, machine_name, service_id, state, refusal_reason, not_after, seq, requested_by, requested_at)
+			VALUES (?, 'docker.update', 'vps-1', 'svc_a', 'failed', '', 9, ?, 'operator', 1)`, runID, index+1)
+		exec(t, db, `INSERT INTO service_releases (id, service_id, number, state, reason, snapshot, run_id, actor_kind, requested_at)
+			VALUES (?, 'svc_a', ?, ?, ?, '{}', ?, 'operator', 1)`, "rel_"+runID, index+1, release.state, release.reason, runID)
+	}
+	want := map[string]bool{"run_1": true, "run_2": true, "run_3": false, "run_4": false, "run_5": false, "run_404": false}
+	for runID, noted := range want {
+		got, err := db.NoteLateReport(ctx, runID, "rolled_back_version")
+		if err != nil || got != noted {
+			t.Errorf("%s: noted %v, want %v (%v)", runID, got, noted, err)
+		}
+	}
+	// Rejoué : déjà noté, rien ne change.
+	if again, err := db.NoteLateReport(ctx, "run_1", "rollback_failed"); err != nil || again {
+		t.Fatalf("a replayed late report was noted again (%v)", err)
+	}
+	got := text(t, db, `SELECT group_concat(reason, '/') FROM (SELECT reason FROM service_releases ORDER BY number)`)
+	if got != "rolled_back_version/rolled_back_version/compose_failed//" {
+		t.Fatalf("reasons %q", got)
+	}
+}

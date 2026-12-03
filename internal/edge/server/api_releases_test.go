@@ -52,6 +52,12 @@ var releaseSum = regexp.MustCompile(`"compose_sha256":"[0-9a-f]{64}"`)
 // releaseRun : le run de chaque version a un identifiant tiré au hasard.
 var releaseRun = regexp.MustCompile(`"run_id":"[0-9a-f]{16}"`)
 
+// normalizeReleases : normalize, puis l'empreinte et le run de chaque
+// version.
+func normalizeReleases(body string) string {
+	return releaseRun.ReplaceAllString(releaseSum.ReplaceAllString(normalize(body), `"compose_sha256":"SUM"`), `"run_id":"run_ID"`)
+}
+
 // releaseBench : le service déployable de deploySetupSession et de quoi faire
 // parler son agent.
 type releaseBench struct {
@@ -114,7 +120,7 @@ func TestR_VIE_1_EverySentDeploymentIsARelease(t *testing.T) {
 		t.Fatalf("releases %+v", listed)
 	}
 	body := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/releases", nil).Body.String()
-	goldentest.Compare(t, filepath.Join("testdata", "service_releases.golden.json"), releaseRun.ReplaceAllString(releaseSum.ReplaceAllString(normalize(body), `"compose_sha256":"SUM"`), `"run_id":"run_ID"`))
+	goldentest.Compare(t, filepath.Join("testdata", "service_releases.golden.json"), normalizeReleases(body))
 
 	got := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/releases/1", nil)
 	if got.Code != http.StatusOK {

@@ -95,9 +95,13 @@ type Plan struct {
 	// Vrai quand l'agent sait revenir seul à la version d'avant d'un service :
 	// sans cela, la montée de version est refusée.
 	CanRollBack bool
-	// La dernière montée de version du service, quel que soit son état ; nil
-	// s'il n'y en a jamais eu.
-	LastUpdate *ServiceUpdate
+	// La version active du service et la dernière, quel que soit son état ;
+	// nil sans version (R-D2-8 : jamais lues dans les runs). LatestChange est
+	// la montée que porte la dernière (VersionChangeOf), nil si elle n'en est
+	// pas une.
+	ActiveRelease *Release
+	LatestRelease *Release
+	LatestChange  *VersionChange
 	// Les gestes que la vie du service permet (lifeGestures).
 	Gestures []Gesture
 }

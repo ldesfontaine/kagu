@@ -174,7 +174,7 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
           )
         }
       />
-      <ServiceUpdateNote update={plan.last_update} />
+      <ServiceUpdateNote release={plan.latest_release} change={plan.latest_change} />
     </>
   );
 }

@@ -98,7 +98,7 @@ func newPurgeBench(t *testing.T) *purgeBench {
 	machineStatus := activeMachine("observe,docker.deploy,docker.update")
 	return &purgeBench{
 		db: db, directory: declared, sender: sender, service: service, projectID: project.ID, agentID: enrolled.Agent.ID,
-		deploy: deploy.New(db, declared, fakeMachines{status: machineStatus}, db, nil, db, sender, logger),
+		deploy: deploy.New(db, declared, fakeMachines{status: machineStatus}, db, db, sender, logger),
 	}
 }
 

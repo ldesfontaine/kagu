@@ -38,7 +38,7 @@ import type { ContainerResponse, ContainersResponse } from "./containers";
 import type { Counts } from "./counts";
 import type { Firewall, FirewallCounts, FirewallDetail, FirewallFlowsResponse, FirewallInterfacesResponse, FirewallLeasesResponse, FirewallRulesResponse, FirewallsResponse, FlowEndpoint, FlowRule } from "./firewalls";
 import type { DeletionCount, DeletionPlan } from "./deletion";
-import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceRelease, ServiceReleasesResponse, ServiceUpdate } from "./directory";
+import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceRelease, ServiceReleasesResponse, VersionChange } from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
 import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
@@ -1110,6 +1110,21 @@ const agentUpdateOffer = shape<AgentUpdateOffer>("AgentUpdateOffer", {
   reason: value,
 });
 
+const serviceRelease = shape<ServiceRelease>("ServiceRelease", {
+  number: value,
+  state: value,
+  image_digests: dictionaryOf(value),
+  judged_by: value,
+  reason: value,
+  run_id: value,
+  actor_kind: value,
+  actor_name: value,
+  compose_sha256: value,
+  snapshot: dictionaryOf(value),
+  requested_at: value,
+  settled_at: value,
+});
+
 const deployPlan = shape<DeployPlan>("DeployPlan", {
   service_id: value,
   machine_id: value,
@@ -1126,32 +1141,14 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   service_busy: value,
   last_run: actionRun,
   rollback_capable: value,
-  last_update: shape<ServiceUpdate>("ServiceUpdate", {
-    unit_name: value,
-    from_version: value,
-    to_version: value,
-    state: value,
-    requested_at: value,
-    settled_at: value,
-  }),
+  active_release: serviceRelease,
+  latest_release: serviceRelease,
+  latest_change: shape<VersionChange>("VersionChange", { unit_name: value, from_version: value, to_version: value }),
   gestures: value,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
-  releases: shape<ServiceRelease>("ServiceRelease", {
-    number: value,
-    state: value,
-    image_digests: dictionaryOf(value),
-    judged_by: value,
-    reason: value,
-    run_id: value,
-    actor_kind: value,
-    actor_name: value,
-    compose_sha256: value,
-    snapshot: dictionaryOf(value),
-    requested_at: value,
-    settled_at: value,
-  }),
+  releases: serviceRelease,
   pending_changes: value,
   failure_band: value,
 });

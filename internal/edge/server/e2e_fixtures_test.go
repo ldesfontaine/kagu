@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/servertest"
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
@@ -1299,16 +1298,16 @@ func seedE2EServiceRollback(t *testing.T, ts *testServer) {
 	e2eDeployedService(t, ts, old, e2eWebOldID, "gazette", "1.0")
 	e2eReportUpgradable(t, ts, old, []e2eUpgradable{{"gazette", "1.0", "1.1", "c"}})
 
-	requested := testNow.Add(-2 * time.Hour)
-	runID := "e2e-agora-update"
-	if err := ts.db.InsertServiceUpdate(ctx, deploy.ServiceUpdate{
-		RunID: runID, ServiceID: agora, MachineID: e2eWebID, UnitID: ts.unitIDOf(t, agora, "app"), UnitName: "app",
-		FromVersion: "1.4", ToVersion: "1.5", State: deploy.UpdatePending, RequestedAt: requested,
-	}); err != nil {
-		t.Fatal(err)
+	// La montée d'agora part par le geste, et l'agent la dit revenue : sa
+	// version est en échec, la déclaration reprend 1.4 (R-D2-4, R-D2-8).
+	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/units/"+ts.unitIDOf(t, agora, "app")+"/actions/upgrade", map[string]any{"version": "1.5"})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("upgrade agora: %d %s", sent.Code, sent.Body.String())
 	}
-	if _, _, err := ts.db.SettleServiceUpdate(ctx, runID, deploy.UpdateRolledBack, agentwire.ReasonRolledBackVersion, requested.Add(6*time.Minute)); err != nil {
-		t.Fatal(err)
+	order := nextOrder(t, web)
+	back := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion}}}
+	if got := signalAnnouncingSections(ts, web.Token, agentwire.SignalRequest{Actions: &back}); got.Code != http.StatusNoContent {
+		t.Fatalf("upgrade result agora: %d %s", got.Code, got.Body.String())
 	}
 	journal := []string{
 		"agora-app-1  | 2026-09-12T10:01:12Z starting agora 1.5",

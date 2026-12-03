@@ -59,19 +59,19 @@ type deployPlanJSON struct {
 	// Vrai quand l'agent sait revenir seul à la version d'avant ; faux, la
 	// montée de version est refusée (deploy.rollback_unavailable).
 	RollbackCapable bool `json:"rollback_capable"`
-	// La dernière montée de version du service, null s'il n'y en a pas.
-	LastUpdate *serviceUpdateJSON `json:"last_update"`
+	// La version active du service et la dernière, quel que soit son état,
+	// null sans version (R-D2-8) ; latest_change, la montée que porte la
+	// dernière (deploy.VersionChangeOf), null si elle n'en est pas une.
+	ActiveRelease *releaseJSON       `json:"active_release"`
+	LatestRelease *releaseJSON       `json:"latest_release"`
+	LatestChange  *versionChangeJSON `json:"latest_change"`
 }
 
-// Une montée de version : de quelle version à quelle autre, et ce qu'elle est
-// devenue (pending, confirmed, rolled_back, failed ou refused).
-type serviceUpdateJSON struct {
-	UnitName    string     `json:"unit_name"`
-	FromVersion string     `json:"from_version"`
-	ToVersion   string     `json:"to_version"`
-	State       string     `json:"state"`
-	RequestedAt time.Time  `json:"requested_at"`
-	SettledAt   *time.Time `json:"settled_at"`
+// Une montée de version : l'unité, de quelle version à quelle autre.
+type versionChangeJSON struct {
+	UnitName    string `json:"unit_name"`
+	FromVersion string `json:"from_version"`
+	ToVersion   string `json:"to_version"`
 }
 
 // Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
@@ -98,10 +98,17 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 		converted := actionRunToJSON(*plan.LastRun)
 		out.LastRun = &converted
 	}
-	if plan.LastUpdate != nil {
-		out.LastUpdate = &serviceUpdateJSON{
-			UnitName: plan.LastUpdate.UnitName, FromVersion: plan.LastUpdate.FromVersion, ToVersion: plan.LastUpdate.ToVersion,
-			State: string(plan.LastUpdate.State), RequestedAt: plan.LastUpdate.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(plan.LastUpdate.SettledAt),
+	if plan.ActiveRelease != nil {
+		converted := releaseToJSON(*plan.ActiveRelease)
+		out.ActiveRelease = &converted
+	}
+	if plan.LatestRelease != nil {
+		converted := releaseToJSON(*plan.LatestRelease)
+		out.LatestRelease = &converted
+	}
+	if plan.LatestChange != nil {
+		out.LatestChange = &versionChangeJSON{
+			UnitName: plan.LatestChange.UnitName, FromVersion: plan.LatestChange.FromVersion, ToVersion: plan.LatestChange.ToVersion,
 		}
 	}
 	return out

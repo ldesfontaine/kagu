@@ -23,11 +23,12 @@ func openWithService(t *testing.T) *DB {
 	return db
 }
 
-func pendingUpdate(runID string, at time.Time) deploy.ServiceUpdate {
-	return deploy.ServiceUpdate{
-		RunID: runID, ServiceID: updateServiceID, MachineID: updateMachineID, UnitID: "unt_1", UnitName: "app",
-		FromVersion: "29.0.4", ToVersion: "29.0.5", State: deploy.UpdatePending, RequestedAt: at,
-	}
+// seedUpdate écrit une montée comme une version d'avant l'écrivait : le store
+// n'écrit plus service_updates (R-D2-8).
+func seedUpdate(t *testing.T, db *DB, runID, state string, at time.Time) {
+	t.Helper()
+	exec(t, db, `INSERT INTO service_updates (run_id, service_id, machine_id, unit_id, unit_name, from_version, to_version, state, reason, requested_at, settled_at)
+		VALUES (?, ?, ?, 'unt_1', 'app', '29.0.4', '29.0.5', ?, '', ?, ?)`, runID, updateServiceID, updateMachineID, state, at.Unix(), at.Add(time.Minute).Unix())
 }
 
 // La 039 sur une base existante : un agent déjà enrôlé n'a pas le retour d'un
@@ -64,30 +65,18 @@ func TestMigration039_KeepsExistingChannelsAndAgents(t *testing.T) {
 	}
 }
 
-func TestServiceUpdates_AreKeptSettledOnceAndFoundByService(t *testing.T) {
+// Une montée écrite par une version d'avant se relit, la plus récente du
+// service d'abord, avec ce qu'elle est devenue.
+func TestServiceUpdates_AreReadByService(t *testing.T) {
 	ctx := context.Background()
 	db := openWithService(t)
 	now := time.Unix(1_800_000_000, 0)
-	if err := db.InsertServiceUpdate(ctx, pendingUpdate("run1", now)); err != nil {
-		t.Fatal(err)
-	}
+	seedUpdate(t, db, "run1", string(deploy.UpdateRolledBack), now)
+	seedUpdate(t, db, "run2", string(deploy.UpdateConfirmed), now.Add(time.Hour))
 
-	settled, found, err := db.SettleServiceUpdate(ctx, "run1", deploy.UpdateRolledBack, "rolled_back_version", now.Add(time.Minute))
-	if err != nil || !found || settled.State != deploy.UpdateRolledBack || settled.Reason != "rolled_back_version" || settled.UnitID != "unt_1" || settled.SettledAt.IsZero() {
-		t.Fatalf("settled %+v %v %v", settled, found, err)
-	}
-	// Fermée une fois : un rapport rejoué, ou un autre run, ne la rouvre pas.
-	if _, again, _ := db.SettleServiceUpdate(ctx, "run1", deploy.UpdateConfirmed, "", now); again {
-		t.Error("a settled update settled twice")
-	}
-	if _, unknown, _ := db.SettleServiceUpdate(ctx, "run404", deploy.UpdateConfirmed, "", now); unknown {
-		t.Error("an unknown run settled")
-	}
-	if err := db.InsertServiceUpdate(ctx, pendingUpdate("run2", now.Add(time.Hour))); err != nil {
-		t.Fatal(err)
-	}
 	latest, found, err := db.LatestServiceUpdate(ctx, updateServiceID)
-	if err != nil || !found || latest.RunID != "run2" {
+	if err != nil || !found || latest.RunID != "run2" || latest.State != deploy.UpdateConfirmed || latest.UnitID != "unt_1" ||
+		latest.FromVersion != "29.0.4" || latest.ToVersion != "29.0.5" || latest.SettledAt.IsZero() {
 		t.Fatalf("latest %+v %v %v", latest, found, err)
 	}
 	if _, found, _ := db.LatestServiceUpdate(ctx, "svc_none"); found {
@@ -97,11 +86,8 @@ func TestServiceUpdates_AreKeptSettledOnceAndFoundByService(t *testing.T) {
 
 // Supprimer le service emporte ses montées : la ligne n'a plus de sens.
 func TestServiceUpdates_GoWithTheirService(t *testing.T) {
-	ctx := context.Background()
 	db := openWithService(t)
-	if err := db.InsertServiceUpdate(ctx, pendingUpdate("run1", time.Unix(1_800_000_000, 0))); err != nil {
-		t.Fatal(err)
-	}
+	seedUpdate(t, db, "run1", string(deploy.UpdatePending), time.Unix(1_800_000_000, 0))
 	exec(t, db, `DELETE FROM declared_services WHERE id = 'svc_00000000000000a1'`)
 	if got := count(t, db, `SELECT COUNT(*) FROM service_updates`); got != 0 {
 		t.Fatalf("%d updates left", got)

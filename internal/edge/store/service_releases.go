@@ -161,6 +161,25 @@ func releaseJudgedBy(ctx context.Context, tx *sql.Tx, run action.Run, reported s
 	return deploy.JudgedByOf(run, reported, veto, hasVeto), nil
 }
 
+// NoteLateReport pose sur la version de ce run la raison d'un rapport
+// arrivé après sa coupure, une fois : seulement une version en échec que le
+// serveur a close lui-même (expirée, sans raison, ou coupée,
+// action.ReasonTimeout). Une version close par l'agent, ou déjà notée, ne
+// change pas.
+func (db *DB) NoteLateReport(ctx context.Context, runID, reason string) (bool, error) {
+	result, err := db.sql.ExecContext(ctx, `
+		UPDATE service_releases SET reason = ? WHERE run_id = ? AND state = ? AND reason IN ('', ?)`,
+		reason, runID, string(deploy.ReleaseFailed), action.ReasonTimeout)
+	if err != nil {
+		return false, fmt.Errorf("note late report: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("note late report: %w", err)
+	}
+	return changed > 0, nil
+}
+
 // imageDigestsText écrit les empreintes d'une version en JSON ; nul s'il n'y
 // en a aucune.
 func imageDigestsText(digests agentwire.ImageDigests) (sql.NullString, error) {
