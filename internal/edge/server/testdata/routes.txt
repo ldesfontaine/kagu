@@ -199,6 +199,7 @@ DELETE /api/backups/plans/{subject}
 POST /api/backups/plans/{subject}/actions/run
 POST /api/backups/external-destinations
 POST /api/backups/external-destinations/{id}/actions/test
+POST /api/backups/external-destinations/{id}/sources
 GET /api/backups/external-destinations/{id}/delete-plan
 DELETE /api/backups/external-destinations/{id}
 PUT /api/backups/external-destinations/{id}/exclusions/{service}

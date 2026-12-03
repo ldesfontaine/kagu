@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -54,6 +55,19 @@ func New() (Key, error) {
 func (k Key) Shown() string {
 	return base64.RawURLEncoding.EncodeToString(k.raw[:])
 }
+
+// Parse relit une clé telle que Shown l'écrit ; toute autre forme est refusée.
+func Parse(shown string) (Key, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(shown)
+	if err != nil || len(raw) != KeyBytes {
+		return Key{}, errMalformed
+	}
+	var key Key
+	copy(key.raw[:], raw)
+	return key, nil
+}
+
+var errMalformed = errors.New("recovery key is not in its form")
 
 // MachineLabel est l'étiquette du dépôt d'une machine source.
 func MachineLabel(machineID string) string {

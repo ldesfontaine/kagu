@@ -113,6 +113,7 @@ export const writes = [
   "POST /api/backups/plans/{subject}/actions/run",
   "POST /api/backups/external-destinations",
   "POST /api/backups/external-destinations/{id}/actions/test",
+  "POST /api/backups/external-destinations/{id}/sources",
   "DELETE /api/backups/external-destinations/{id}",
   "PUT /api/backups/external-destinations/{id}/exclusions/{service}",
   "DELETE /api/backups/external-destinations/{id}/exclusions/{service}",
