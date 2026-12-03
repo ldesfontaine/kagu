@@ -203,6 +203,9 @@ var registry = []Spec{
 	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
 	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticDatabase,
 		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path"), WithSecret[ResticExternalProvisionSecret]()),
+	// Les deux essais de « Tester » : sans secret, l'agent essaie avec les identifiants de sa mise à disposition.
+	Define[ResticExternalWitnessParams](KindResticExternalWitness, agentpolicy.CapabilityResticDatabase, Journal("destination_id")),
+	Define[ResticExternalNeighbourParams](KindResticExternalNeighbour, agentpolicy.CapabilityResticDatabase, Journal("destination_id", "neighbour_paths")),
 	// @2 : le dépôt peut être celui d'une destination externe (« external:<id> »).
 	// @3 : la portée « database » (le dossier des sauvegardes de la base), au droit
 	// restic.database ; les autres portées gardent restic.produce.

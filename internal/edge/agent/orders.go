@@ -330,6 +330,8 @@ var executors = map[agentwire.Kind]executor{
 	agentwire.KindResticUserRemove:        immediate((*orderRunner).resticUser),
 	agentwire.KindResticProvision:         immediate((*orderRunner).resticProvision),
 	agentwire.KindResticExternalProvision: (*orderRunner).acceptResticExternalProvision,
+	agentwire.KindResticExternalWitness:   (*orderRunner).acceptResticExternalWitness,
+	agentwire.KindResticExternalNeighbour: (*orderRunner).acceptResticExternalNeighbour,
 	agentwire.KindResticBackup:            (*orderRunner).acceptResticBackup,
 	agentwire.KindResticRetain:            (*orderRunner).acceptResticRetain,
 	agentwire.KindResticVerify:            (*orderRunner).acceptResticVerify,

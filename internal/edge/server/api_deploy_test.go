@@ -42,6 +42,11 @@ func deploySetupSession(t *testing.T, server *testServer, rights string) (servic
 	if err := server.machines.NoteRootDir(context.Background(), session.AgentID, "/srv/workspace"); err != nil {
 		t.Fatal(err)
 	}
+	// Un agent d'aujourd'hui sait revenir seul : un redéploiement qui a une
+	// version active part avec son filet (R-D2-4).
+	if err := server.machines.NoteServiceRollbackVersion(context.Background(), session.AgentID, "1"); err != nil {
+		t.Fatal(err)
+	}
 	// Rangé : son dossier sera cloud/nextcloud-production (R-D1-7).
 	project, err := server.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "cloud"})
 	if err != nil {

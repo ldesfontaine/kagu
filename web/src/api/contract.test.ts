@@ -27,6 +27,7 @@ import type {
   ExternalDestination,
   ExternalSource,
   ExternalTest,
+  ExternalVerdict,
   PlanService,
   ResticRun,
   RetentionFloor,
@@ -1152,6 +1153,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     settled_at: value,
   }),
   pending_changes: value,
+  failure_band: value,
 });
 
 const backups = shape<Backups>("Backups", {
@@ -1314,6 +1316,8 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     retention: backupRetention,
     created_at: value,
     test: shape<ExternalTest>("ExternalTest", { state: value, reason: value, at: value }),
+    verdict: shape<ExternalVerdict>("ExternalVerdict", { locked: value, scoped: value, single_machine: value, unlocked_reason: value }),
+    closed: value,
     database_included: value,
     sources: shape<ExternalSource>("ExternalSource", {
       machine_id: value,

@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -63,24 +65,28 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // report est le rapport de l'agent, borné par action.readDeploy (R-D2-1) : les
 // empreintes et ce qui a jugé la santé. Sans empreinte, image_digests reste
 // nul ; sans verdict, judged_by garde ce qu'il porte (deploy.JudgedByNone).
-func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) error {
+// Un run revenu en arrière remet aussi la déclaration, dans la même
+// transaction (restoreActiveDeclaration). Un refus de l'annuaire à cette
+// remise ne refuse pas le rapport : la version et le run se closent, la
+// déclaration reste, et la clé du refus est rendue (action.Run.RestoreRefused).
+func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) (restoreRefused string, err error) {
 	state, settles := deploy.ReleaseStateOf(run)
 	if !settles {
-		return nil
+		return "", nil
 	}
 	var id, serviceID string
-	err := tx.QueryRowContext(ctx, `SELECT id, service_id FROM service_releases WHERE run_id = ? AND state = ?`,
+	err = tx.QueryRowContext(ctx, `SELECT id, service_id FROM service_releases WHERE run_id = ? AND state = ?`,
 		run.ID, string(deploy.ReleasePending)).Scan(&id, &serviceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return fmt.Errorf("read pending release: %w", err)
+		return "", fmt.Errorf("read pending release: %w", err)
 	}
 	if state == deploy.ReleaseActive {
 		if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ? WHERE service_id = ? AND state = ?`,
 			string(deploy.ReleaseSuperseded), serviceID, string(deploy.ReleaseActive)); err != nil {
-			return fmt.Errorf("supersede active release: %w", err)
+			return "", fmt.Errorf("supersede active release: %w", err)
 		}
 	}
 	if report == nil {
@@ -88,15 +94,76 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 	}
 	digests, err := imageDigestsText(report.ImageDigests)
 	if err != nil {
-		return err
+		return "", err
+	}
+	judgedBy, err := releaseJudgedBy(ctx, tx, run, report.JudgedBy)
+	if err != nil {
+		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by),
 			image_digests = ? WHERE id = ?`,
-		string(state), run.Reason, at.Unix(), report.JudgedBy, digests, id); err != nil {
-		return fmt.Errorf("settle release: %w", err)
+		string(state), run.Reason, at.Unix(), judgedBy, digests, id); err != nil {
+		return "", fmt.Errorf("settle release: %w", err)
 	}
-	return nil
+	if !deploy.WentBack(run) {
+		return "", nil
+	}
+	err = restoreActiveDeclaration(ctx, tx, serviceID, at)
+	if key, refused := refusal.KeyOf(err); refused {
+		return key, nil
+	}
+	return "", err
+}
+
+// restoreActiveDeclaration remet la déclaration du service à l'instantané de
+// sa version active, entier (R-D2-4), dans la transaction qui clôt la version
+// ratée : la machine porte de nouveau l'active. directory.RestoredService
+// rejuge l'instantané, l'écriture rejuge les noms et les clés pris ; un refus
+// remonte tel quel, avant toute écriture de la déclaration. Sans version
+// active (la première a raté), rien à remettre.
+func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, at time.Time) error {
+	var snapshot string
+	err := tx.QueryRowContext(ctx, `SELECT snapshot FROM service_releases WHERE service_id = ? AND state = ?`,
+		serviceID, string(deploy.ReleaseActive)).Scan(&snapshot)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read active release: %w", err)
+	}
+	definition, err := deploy.DefinitionOf([]byte(snapshot))
+	if err != nil {
+		return err
+	}
+	current, err := getDeclaredService(ctx, tx, serviceID)
+	if err != nil {
+		return err
+	}
+	restored, err := directory.RestoredService(current, definition, at)
+	if err != nil {
+		return err
+	}
+	return updateDeclaredService(ctx, tx, restored)
+}
+
+// releaseJudgedBy lit ce que deploy.JudgedByOf juge : le run entier (sa
+// demande) et le dernier veto du service, dans la transaction qui clôt la
+// version. Seul un run revenu en arrière les lit.
+func releaseJudgedBy(ctx context.Context, tx *sql.Tx, run action.Run, reported string) (string, error) {
+	if !deploy.WentBack(run) {
+		return reported, nil
+	}
+	var requestedAt int64
+	if err := tx.QueryRowContext(ctx, `SELECT requested_at FROM action_runs WHERE id = ?`, run.ID).Scan(&requestedAt); err != nil {
+		return "", fmt.Errorf("read run request: %w", err)
+	}
+	run.RequestedAt = time.Unix(requestedAt, 0)
+	veto, hasVeto, err := lastServiceRun(ctx, tx, run.ServiceID, []agentwire.Kind{agentwire.KindDockerRollback}, "")
+	if err != nil {
+		return "", err
+	}
+	return deploy.JudgedByOf(run, reported, veto, hasVeto), nil
 }
 
 // imageDigestsText écrit les empreintes d'une version en JSON ; nul s'il n'y

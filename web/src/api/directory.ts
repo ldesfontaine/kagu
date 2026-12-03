@@ -719,11 +719,17 @@ export interface ServiceRelease {
   settled_at: string | null;
 }
 
-// Les versions, la plus récente d'abord, et les champs de la déclaration qui
-// attendent le prochain déploiement : le serveur compare, l'écran compte.
+// La bande d'un déploiement raté, jugée par le serveur (R-D2-11).
+export type FailureBandKind = "rolled_back" | "first_failed" | "failed";
+
+// Les versions, la plus récente d'abord, les champs de la déclaration qui
+// attendent le prochain déploiement, et la bande d'un déploiement raté (null
+// sans bande ; elle parle de la première version) : le serveur juge, l'écran
+// lit.
 export interface ServiceReleasesResponse {
   releases: ServiceRelease[];
   pending_changes: string[];
+  failure_band: FailureBandKind | null;
 }
 
 // id nul : rien à lire.

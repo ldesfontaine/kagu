@@ -336,6 +336,9 @@ func (s *Service) startExternalVerify(ctx context.Context, key repoKey) (Externa
 	if source.ProvisionedAt.IsZero() {
 		return source, action.Run{}, ErrDestinationNotTested
 	}
+	if err := s.judgeDestinationOpen(ctx, source.DestinationID); err != nil {
+		return source, action.Run{}, err
+	}
 	status, err := s.machines.Get(ctx, source.MachineID)
 	if err != nil {
 		return source, action.Run{}, fmt.Errorf("get source machine: %w", err)

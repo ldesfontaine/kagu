@@ -1,10 +1,10 @@
-// Command testtools pose sous bin/ les deux binaires que des tests lancent pour
-// de vrai (restic et MinIO, critère 1 d'E3). Chaque binaire a sa version et sa
+// Command testtools pose sous bin/ les binaires que des tests lancent pour de
+// vrai (restic, MinIO et mc : critères 1, 13 et 14 d'E3). Chaque binaire a sa version et sa
 // somme SHA-256 épinglées ; la somme est vérifiée avant que le fichier ne prenne
 // son nom : un téléchargement qui ne la tient pas ne laisse rien.
 //
 //	testtools restic <fichier>                  restic de brand.ResticVersion, la somme de brand.ResticArchiveSums
-//	testtools fetch <url> <sha256> <fichier>    un binaire à son adresse, sous sa somme (MinIO, épinglé au Makefile)
+//	testtools fetch <url> <sha256> <fichier>    un binaire à son adresse, sous sa somme (MinIO, mc, épinglés au Makefile)
 package main
 
 import (

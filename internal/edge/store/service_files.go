@@ -87,12 +87,12 @@ type unitFile struct {
 
 // listFiles lit les fichiers déclarés des services de scope, contenus
 // compris, par service, unité et position.
-func (db *DB) listFiles(ctx context.Context, scope partsScope) ([]unitFile, error) {
+func listFiles(ctx context.Context, q querier, scope partsScope) ([]unitFile, error) {
 	where, args := scope.where(`f.service_id`)
 	query := `SELECT f.service_id, f.unit_name, f.name, f.target_path, f.content_sha256, f.size, f.refs, f.position, c.content
 		FROM service_files f JOIN file_contents c ON c.sha256 = f.content_sha256` + where +
 		` ORDER BY f.service_id, f.unit_name, f.position` // #nosec G202 -- des conditions fixes, les valeurs sont liées.
-	rows, err := db.sql.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list service files: %w", err)
 	}
