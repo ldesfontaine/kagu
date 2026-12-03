@@ -1,0 +1,129 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
+)
+
+var _ deploy.Releases = (*DB)(nil)
+
+// insertPendingRelease écrit la version qu'un ordre crée, au rang suivant du
+// service, dans la transaction de son run ; puis la purge à 50 (R-D2-7). Le
+// rang ne se réutilise pas : il suit le plus haut, même effacé.
+func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, release action.ReleaseDraft) error {
+	id, err := ident.New()
+	if err != nil {
+		return fmt.Errorf("generate release id: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO service_releases (id, service_id, number, state, snapshot, compose_sha256, judged_by, run_id,
+			actor_kind, actor_name, requested_at)
+		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, run.ServiceID, run.ServiceID, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
+		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), run.RequestedAt.Unix())
+	if err != nil {
+		return fmt.Errorf("insert release: %w", err)
+	}
+	return dropOldReleases(ctx, tx, run.ServiceID)
+}
+
+// dropOldReleases efface ce que deploy.ReleasesToDrop désigne : la règle de
+// ce qui reste vit là, pas en SQL.
+func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
+	releases, err := listReleases(ctx, tx, serviceID)
+	if err != nil {
+		return err
+	}
+	for _, number := range deploy.ReleasesToDrop(releases) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM service_releases WHERE service_id = ? AND number = ?`, serviceID, number); err != nil {
+			return fmt.Errorf("drop release: %w", err)
+		}
+	}
+	return nil
+}
+
+// settleRelease clôt la version pending de ce run, dans la transaction qui
+// le finit, par deploy.ReleaseStateOf (R-D2-9). Une réussite passe d'abord
+// l'active d'avant en superseded : l'index n'en admet qu'une. Un run sans
+// version, encore ouvert, ou dont la version est déjà close ne change rien.
+func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, at time.Time) error {
+	state, settles := deploy.ReleaseStateOf(run)
+	if !settles {
+		return nil
+	}
+	var id, serviceID string
+	err := tx.QueryRowContext(ctx, `SELECT id, service_id FROM service_releases WHERE run_id = ? AND state = ?`,
+		run.ID, string(deploy.ReleasePending)).Scan(&id, &serviceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read pending release: %w", err)
+	}
+	if state == deploy.ReleaseActive {
+		if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ? WHERE service_id = ? AND state = ?`,
+			string(deploy.ReleaseSuperseded), serviceID, string(deploy.ReleaseActive)); err != nil {
+			return fmt.Errorf("supersede active release: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ?, reason = ?, settled_at = ? WHERE id = ?`,
+		string(state), run.Reason, at.Unix(), id); err != nil {
+		return fmt.Errorf("settle release: %w", err)
+	}
+	return nil
+}
+
+// ListServiceReleases rend les versions du service, du rang le plus haut au
+// plus bas.
+func (db *DB) ListServiceReleases(ctx context.Context, serviceID string) ([]deploy.Release, error) {
+	return listReleases(ctx, db.sql, serviceID)
+}
+
+// GetServiceRelease rend la version de ce rang de ce service ;
+// deploy.ErrReleaseNotFound sinon.
+func (db *DB) GetServiceRelease(ctx context.Context, serviceID string, number int) (deploy.Release, error) {
+	release, err := scanRelease(db.sql.QueryRowContext(ctx, `
+		SELECT `+releaseColumns+` FROM service_releases WHERE service_id = ? AND number = ?`, serviceID, number))
+	if errors.Is(err, sql.ErrNoRows) {
+		return deploy.Release{}, deploy.ErrReleaseNotFound
+	}
+	if err != nil {
+		return deploy.Release{}, fmt.Errorf("get release: %w", err)
+	}
+	return release, nil
+}
+
+func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Release, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT `+releaseColumns+` FROM service_releases WHERE service_id = ? ORDER BY number DESC`, serviceID)
+	if err != nil {
+		return nil, fmt.Errorf("list releases: %w", err)
+	}
+	return collect(rows, scanRelease)
+}
+
+// releaseColumns : ce que scanRelease lit d'une version, dans son ordre.
+const releaseColumns = `service_id, number, state, snapshot, compose_sha256, judged_by, reason, COALESCE(run_id, ''),
+	actor_kind, actor_name, requested_at, settled_at`
+
+func scanRelease(row scanner) (deploy.Release, error) {
+	var release deploy.Release
+	var state, snapshot string
+	var requestedAt int64
+	var settledAt sql.NullInt64
+	err := row.Scan(&release.ServiceID, &release.Number, &state, &snapshot, &release.ComposeSHA256, &release.JudgedBy,
+		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &requestedAt, &settledAt)
+	if err != nil {
+		return deploy.Release{}, err
+	}
+	release.State, release.Snapshot = deploy.ReleaseState(state), []byte(snapshot)
+	release.RequestedAt, release.SettledAt = time.Unix(requestedAt, 0), timeOf(settledAt)
+	return release, nil
+}

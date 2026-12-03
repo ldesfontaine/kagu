@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,6 +51,11 @@ type Store interface {
 	// rien n'est supprimé et l'erreur est un *deletion.RefusedError.
 	DeleteDeclaredService(ctx context.Context, id string) error
 	DeclaredServiceDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
+	// PurgeDeclaredService efface un service retiré, ses membres de page de
+	// statut et le lien de ses sondes, dans une transaction ; ErrNotFound s'il
+	// n'est plus retiré.
+	PurgeDeclaredService(ctx context.Context, id string) (lastRelease int, err error)
+	DeclaredServicePurgePlan(ctx context.Context, id string) (deletion.Plan, error)
 	// GetUnit rend une unité, ErrUnitNotFound si elle n'existe plus.
 	GetUnit(ctx context.Context, id string) (Unit, error)
 	// SetUnitUpdatePolicy écrit la politique de l'unité et rien d'autre ;
@@ -617,12 +623,42 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 
 // DeleteServicePlan dit ce que DeleteService ferait : les sondes et les
 // composants qui le retiennent, les unités qui partent, son rangement et les
-// conteneurs qui se détachent. Rien n'est écrit.
+// conteneurs qui se détachent. Pour un service retiré, c'est le plan de la
+// purge (PurgeService) : rien ne la retient. Rien n'est écrit.
 func (d *Directory) DeleteServicePlan(ctx context.Context, id string) (deletion.Plan, error) {
-	if _, err := d.store.GetDeclaredService(ctx, id); err != nil {
+	found, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
 		return deletion.Plan{}, err
 	}
+	if found.IsRemoved() {
+		return d.store.DeclaredServicePurgePlan(ctx, id)
+	}
 	return d.store.DeclaredServiceDeletionPlan(ctx, id)
+}
+
+// PurgeService efface la déclaration d'un service retiré, une fois son
+// dossier effacé sur la machine (R-D1-8) : ses membres de page de statut
+// partent, ses sondes restent sans lien. La ligne d'audit garde son nom et sa
+// machine ; les lignes d'avant restent.
+func (d *Directory) PurgeService(ctx context.Context, id string) error {
+	found, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
+		return err
+	}
+	lastRelease, err := d.store.PurgeDeclaredService(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.logger.Info("declared service purged", "service_id", id, "name", found.Name, "folder", found.Folder)
+	event := serviceEvent(audit.ServicePurge, found)
+	event.Details["folder"] = found.Folder
+	if lastRelease > 0 {
+		event.Details["last_release"] = strconv.Itoa(lastRelease)
+	}
+	d.auditor.Record(ctx, event)
+	d.settle(ctx, found.MachineID)
+	d.changed()
+	return nil
 }
 
 // DeleteService retire le service. Des sondes ou des composants de statut

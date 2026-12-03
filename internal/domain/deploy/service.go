@@ -48,6 +48,9 @@ type Declarations interface {
 	ManageService(ctx context.Context, serviceID string, trigger directory.ManageTrigger) (directory.Service, error)
 	// SetServiceLife pose la vie d'un service géré ou libre (R-D1-1).
 	SetServiceLife(ctx context.Context, serviceID string, life directory.Life) error
+	// PurgeService efface la déclaration d'un service retiré, son dossier
+	// effacé (R-D1-8).
+	PurgeService(ctx context.Context, serviceID string) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -76,18 +79,25 @@ type Service struct {
 	machines     Machines
 	runs         Runs
 	updates      UpdateStore
+	releases     Releases
 	sender       Sender
 	logger       *slog.Logger
 	now          func() time.Time
 }
 
-func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
 }
 
 // DeploymentKinds : les ordres qui écrivent le dossier d'un service.
 func DeploymentKinds() []agentwire.Kind {
 	return []agentwire.Kind{agentwire.KindDockerDeploy, agentwire.KindDockerUpdate}
+}
+
+// ServiceKinds : les ordres qui visent le dossier d'un service, ceux qui
+// l'écrivent puis les gestes.
+func ServiceKinds() []agentwire.Kind {
+	return slices.Concat(DeploymentKinds(), GestureKinds())
 }
 
 // Plan dit ce que déployer ce service ferait. Il refuse ce qui ne peut pas
@@ -132,11 +142,8 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if !target.Agent.IsActive() {
 		return Plan{}, machine.ErrNoAgent
 	}
-	// Seul un service géré ou libre a un dossier sur la machine ; sa vie,
-	// posée par le résultat de chaque ordre qui l'écrit (SettleServiceLife),
-	// dit s'il y est. Jamais les runs, purgés à 90 jours (R-D1-1).
-	deployed := service.HasFolder() && service.Life != directory.LifeDeclared
-	last, hasLast, err := s.runs.LastServiceRun(ctx, serviceID, DeploymentKinds())
+	deployed := isDeployed(service)
+	last, hasLast, err := s.runs.LastServiceRun(ctx, serviceID, ServiceKinds())
 	if err != nil {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
 	}
@@ -154,6 +161,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
+		Gestures: gesturesFrom(service),
 	}
 	if placed {
 		plan.Path = path.Join(root, folder)
@@ -332,7 +340,8 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 
 // send juge, puis envoie. upgrade porte une montée de version (son compose,
 // son filet, sa version écrite sous le verrou) ; nil : un (re)déploiement
-// sans filet.
+// sans filet. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
+// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run.
 // Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
 // l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
 // qui n'a pas encore de dossier.
@@ -373,11 +382,16 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
-	compose := plan.Compose
+	compose, sent := plan.Compose, plan.Service
 	var safety *agentwire.ServiceRollback
 	if upgrade != nil {
 		net := agentwire.DefaultServiceRollback()
 		compose, safety = string(upgrade.compose), &net
+		sent = withVersion(plan.Service, upgrade.unitID, upgrade.version)
+	}
+	release, err := releaseDraft(sent, compose)
+	if err != nil {
+		return action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
@@ -387,7 +401,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
 	}
 	order := action.ServiceOrder{
-		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params,
+		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params, Release: release,
 	}
 	if redeploy {
 		order.Kind = agentwire.KindDockerUpdate
@@ -426,13 +440,17 @@ func secretOf(env *string) (json.RawMessage, error) {
 	return secret, nil
 }
 
-// LifeAfter rend la vie que le résultat d'un ordre qui écrit le dossier
-// (DeploymentKinds) donne au service (R-D1-1, ARB-18) : le dossier écrit et
-// Compose lancé, running ; Compose en échec ou l'ordre coupé (le dossier a pu
-// être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini), failed ;
-// l'agent a regardé et le dossier manque, declared. Faux : le résultat ne dit
-// rien du dossier, la vie ne change pas.
+// LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,
+// ARB-18). Un ordre qui écrit le dossier (DeploymentKinds) : le dossier écrit
+// et Compose lancé, running ; Compose en échec ou l'ordre coupé (le dossier a
+// pu être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini),
+// failed ; l'agent a regardé et le dossier manque, declared. Un geste
+// (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
+// dit rien du dossier, la vie ne change pas.
 func LifeAfter(run action.Run) (directory.Life, bool) {
+	if life, settles, isGesture := lifeAfterGesture(run); isGesture {
+		return life, settles
+	}
 	switch {
 	case !slices.Contains(DeploymentKinds(), run.Kind):
 		return "", false
@@ -446,11 +464,18 @@ func LifeAfter(run action.Run) (directory.Life, bool) {
 	return "", false
 }
 
-// SettleServiceLife pose la vie du service que vise un ordre fini qui écrit
-// son dossier (LifeAfter) ; l'annuaire ne touche qu'un service géré ou libre.
+// SettleServiceLife pose la vie du service que vise un ordre fini (LifeAfter) ;
+// l'annuaire ne touche qu'un service géré ou libre. Une purge réussie efface
+// la déclaration (settlePurge), seul lieu où elle part (R-D1-8).
 func (s *Service) SettleServiceLife(ctx context.Context, run action.Run) error {
+	if run.ServiceID == "" {
+		return nil
+	}
+	if run.Kind == agentwire.KindDockerPurge {
+		return s.settlePurge(ctx, run)
+	}
 	life, settles := LifeAfter(run)
-	if !settles || run.ServiceID == "" {
+	if !settles {
 		return nil
 	}
 	return s.declarations.SetServiceLife(ctx, run.ServiceID, life)

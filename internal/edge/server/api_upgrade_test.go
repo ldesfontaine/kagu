@@ -296,7 +296,7 @@ func unitGap(t *testing.T, server *testServer, unitID string) (state, reason str
 func TestUpgrade_AFailedSendLeavesADivergedUnitToRedeploy(t *testing.T) {
 	server := newTestServer(t)
 	serviceID, unitID, _ := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
-	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, failingSender{afterLock: true}, slog.New(slog.DiscardHandler))
+	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, server.db, failingSender{afterLock: true}, slog.New(slog.DiscardHandler))
 
 	if _, err := broken.Upgrade(context.Background(), unitID, "16.5"); !errors.Is(err, action.ErrMachineOffline) {
 		t.Fatalf("upgrade: %v", err)
@@ -327,7 +327,7 @@ func TestUpgrade_AFailedSendLeavesADivergedUnitToRedeploy(t *testing.T) {
 func TestUpgrade_ARefusalBeforeTheRunLeavesTheVersion(t *testing.T) {
 	server := newTestServer(t)
 	_, unitID, _ := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
-	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, failingSender{}, slog.New(slog.DiscardHandler))
+	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, server.db, failingSender{}, slog.New(slog.DiscardHandler))
 
 	if _, err := broken.Upgrade(context.Background(), unitID, "16.5"); !errors.Is(err, action.ErrMachineOffline) {
 		t.Fatalf("upgrade: %v", err)

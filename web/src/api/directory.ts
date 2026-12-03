@@ -1,6 +1,6 @@
 import { useResource, type Resource } from "../hooks/useResource";
 import { api, segment } from "./client";
-import { route } from "./routes";
+import { route, type WriteRoute } from "./routes";
 import type { ContainerState } from "./containers";
 import type { ActionRun } from "./actions";
 import type { RightState } from "./machines";
@@ -646,13 +646,20 @@ export interface DeployPlan {
   // Un geste tient le verrou du service, même quand sa machine ne signale plus
   // et que state se tait : « Redéployer » et « Passer à » grisent d'après lui.
   service_busy: boolean;
+  // Le dernier ordre du service : déployer, redéployer ou un geste ; une
+  // purge en échec y dit sa raison.
   last_run: ActionRun | null;
   // L'agent sait revenir seul à la version d'avant ; faux, le serveur refuse
   // la montée de version (deploy.rollback_unavailable).
   rollback_capable: boolean;
   // La dernière montée de version du service ; null : aucune.
   last_update: ServiceUpdate | null;
+  // Les gestes que la vie du service permet (deploy.Plan.Gestures) : la
+  // carte montre leurs boutons, sans juger la vie elle-même.
+  gestures: ServiceGesture[];
 }
+
+export type ServiceGesture = "stop" | "start" | "remove" | "purge";
 
 type ServiceUpdateState = "pending" | "confirmed" | "rolled_back" | "failed" | "refused";
 
@@ -665,11 +672,57 @@ export interface ServiceUpdate {
   settled_at: string | null;
 }
 
+// Les états d'une version (R-D2-9) : la liste de deploy.ReleaseStates.
+export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awaiting_decision" | "refused";
+
+// Une version : une tentative de déploiement envoyée (D2). number est le rang,
+// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12).
+export interface ServiceRelease {
+  number: number;
+  state: ReleaseState;
+  judged_by: string;
+  reason: string;
+  // null une fois le run purgé.
+  run_id: string | null;
+  actor_kind: string;
+  actor_name: string;
+  compose_sha256: string;
+  // La déclaration figée à l'envoi, sous la forme du corps de l'API.
+  snapshot: Record<string, unknown>;
+  requested_at: string;
+  settled_at: string | null;
+}
+
+// Les versions, la plus récente d'abord, et les champs de la déclaration qui
+// attendent le prochain déploiement : le serveur compare, l'écran compte.
+export interface ServiceReleasesResponse {
+  releases: ServiceRelease[];
+  pending_changes: string[];
+}
+
+// id nul : rien à lire.
+export function useServiceReleases(id: string | null): Resource<ServiceReleasesResponse> {
+  return useResource<ServiceReleasesResponse>(id === null ? null : () => `${servicePath(id)}/releases`);
+}
+
 // id nul : rien à lire. Le plan suit l'annuaire, les ordres et les machines
 // (topicsOf).
 export function useDeployPlan(id: string | null): Resource<DeployPlan> {
   return useResource<DeployPlan>(id === null ? null : () => `${servicePath(id)}/deploy-plan`);
 }
+
+// Un geste sur un service déployé : la réponse est l'ordre, la vie suit le
+// rapport de l'agent par le direct. Purger efface la déclaration au rapport.
+export async function sendServiceGesture(id: string, gesture: ServiceGesture): Promise<ActionRun> {
+  return api.send<ActionRun>(gestureRoutes[gesture](id), {});
+}
+
+const gestureRoutes = {
+  stop: (id: string) => route("POST /api/directory/services/{id}/actions/stop", { id }),
+  start: (id: string) => route("POST /api/directory/services/{id}/actions/start", { id }),
+  remove: (id: string) => route("POST /api/directory/services/{id}/actions/remove", { id }),
+  purge: (id: string) => route("POST /api/directory/services/{id}/actions/purge", { id }),
+} satisfies Record<ServiceGesture, (id: string) => WriteRoute>;
 
 // Le .env part dans ce corps et nulle part ailleurs ; null : aucun. L'ordre
 // rendu avance ensuite par le direct.

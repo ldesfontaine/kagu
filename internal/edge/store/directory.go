@@ -288,6 +288,41 @@ func scanServiceLink(row scanner) (serviceLink, error) {
 	return link, nil
 }
 
+// PurgeDeclaredService efface un service retiré dans une transaction : ses
+// membres de page de statut, puis détache ses sondes et les met en pause
+// (RESTRICT : elles restent, avec leur historique), puis la déclaration, qui
+// emporte le reste (CASCADE). directory.ErrNotFound pour un service absent ou
+// qui n'est plus retiré. Rend le numéro de la dernière version, lu avant que
+// la déclaration emporte ses versions (0 : aucune).
+func (db *DB) PurgeDeclaredService(ctx context.Context, id string) (int, error) {
+	var lastRelease int
+	err := db.inTx(ctx, "purge declared service", func(tx *sql.Tx) error {
+		var found int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM declared_services WHERE id = ? AND life = ?`,
+			id, string(directory.LifeRemoved)).Scan(&found); err != nil {
+			return fmt.Errorf("find removed service: %w", err)
+		}
+		if found == 0 {
+			return directory.ErrNotFound
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) FROM service_releases WHERE service_id = ?`,
+			id).Scan(&lastRelease); err != nil {
+			return fmt.Errorf("read last release: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM status_component_members WHERE service_id = ?`, id); err != nil {
+			return fmt.Errorf("remove status page members: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE probes SET service_id = NULL, status = 'paused' WHERE service_id = ?`, id); err != nil {
+			return fmt.Errorf("detach and pause probes: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("delete declared service: %w", err)
+		}
+		return nil
+	})
+	return lastRelease, err
+}
+
 // DeleteDeclaredService efface le service ; ses unités et ses fournitures
 // partent avec lui, son environnement reste, ses conteneurs
 // redeviennent non déclarés. Des sondes ou des composants de statut qui le
