@@ -284,10 +284,11 @@ func TestR_E3_6_TheExternalFloorIsNotLoweredByAnythingTheServerSends(t *testing.
 	}
 }
 
-// R-E3-19, Q-T09-06-2 : vérifier son propre dépôt externe est couvert par
-// restic.produce ; sans lui, refusé (right_missing). restic.verify et
-// restic.target (droits d'une cible) ne sont pas demandés.
-func TestR_E3_19_ExternalVerifyAndRetainNeedOnlyTheProduceRight(t *testing.T) {
+// R-E3-19, ARB-69 : vérifier, élaguer et mettre à disposition son propre dépôt
+// externe demandent restic.database, que restic.produce couvre ; sans l'un ni
+// l'autre, refusé (right_missing). restic.verify et restic.target (droits d'une
+// cible) ne sont pas demandés.
+func TestR_E3_19_ExternalVerifyAndRetainNeedOnlyTheDatabaseRight(t *testing.T) {
 	withProduce := newResticBench(t, "restic.produce")
 	expectResult(t, withProduce.play(t, externalProvisionOrder(t)), agentwire.ActionSucceeded, "")
 	for name, order := range map[string]externalOrder{"verify": externalVerifyOrder(t), "retain": externalRetainOrder(t, 3, 7)} {
@@ -300,8 +301,8 @@ func TestR_E3_19_ExternalVerifyAndRetainNeedOnlyTheProduceRight(t *testing.T) {
 	withoutProduce := newResticBench(t)
 	for name, order := range map[string]externalOrder{"provision": externalProvisionOrder(t), "verify": externalVerifyOrder(t), "retain": externalRetainOrder(t, 3, 7)} {
 		final := finalOf(t, withoutProduce.play(t, order))
-		if final.State != agentwire.ActionRefused || final.Reason != agentwire.RightMissing(agentpolicy.CapabilityResticProduce) {
-			t.Errorf("%s sans restic.produce : %+v, il faut right_missing:restic.produce", name, final)
+		if final.State != agentwire.ActionRefused || final.Reason != agentwire.RightMissing(agentpolicy.CapabilityResticDatabase) {
+			t.Errorf("%s sans restic.database : %+v, il faut right_missing:restic.database", name, final)
 		}
 	}
 	if calls := withoutProduce.restic.callsMade(); len(calls) != 0 {

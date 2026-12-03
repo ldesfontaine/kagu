@@ -320,6 +320,10 @@ var executors = map[agentwire.Kind]executor{
 	agentwire.KindDockerDeploy:            (*orderRunner).acceptDockerDeploy,
 	agentwire.KindDockerUpdate:            (*orderRunner).acceptDockerUpdate,
 	agentwire.KindDockerRollback:          immediate((*orderRunner).requestServiceRollback),
+	agentwire.KindDockerStop:              (*orderRunner).acceptServiceGesture,
+	agentwire.KindDockerStart:             (*orderRunner).acceptServiceGesture,
+	agentwire.KindDockerRemove:            (*orderRunner).acceptServiceGesture,
+	agentwire.KindDockerPurge:             (*orderRunner).acceptServiceGesture,
 	agentwire.KindResticTargetSetup:       immediate((*orderRunner).resticTargetSetup),
 	agentwire.KindResticUserAdd:           immediate((*orderRunner).resticUser),
 	agentwire.KindResticUserRemove:        immediate((*orderRunner).resticUser),
@@ -396,6 +400,8 @@ func (r *orderRunner) refusedWhileJudging(order judgedOrder) string {
 func projectTargetedBy(order judgedOrder) string {
 	switch params := order.Params.(type) {
 	case agentwire.DockerParams:
+		return params.Project
+	case agentwire.ServiceParams:
 		return params.Project
 	case agentwire.ResticBackupParams:
 		if params.Scope == agentwire.ResticScopeService && params.Service != "" {

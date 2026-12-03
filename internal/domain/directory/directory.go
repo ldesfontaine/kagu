@@ -242,6 +242,12 @@ func (s Service) HasFolder() bool {
 	return s.Mode == ModeManaged || s.Mode == ModeFree
 }
 
+// IsRemoved : un service géré ou libre dont les conteneurs sont retirés,
+// son dossier gardé ; de là, il se redéploie ou se purge (R-D1-8).
+func (s Service) IsRemoved() bool {
+	return s.HasFolder() && s.Life == LifeRemoved
+}
+
 // Unit est une pièce du service : un conteneur ou un binaire. Pour un
 // service Compose, son nom est celui du service dans le projet.
 type Unit struct {
@@ -268,6 +274,9 @@ type Unit struct {
 	Expose    []string
 	DependsOn []string
 	Health    *agentwire.ComposeHealth
+	// JoinProxy : l'unité rejoint le réseau de son service avec le proxy ;
+	// posé par D5 sur l'unité qui porte une adresse.
+	JoinProxy bool
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
@@ -283,28 +292,9 @@ type DataMount struct {
 	Dir  string `json:"dir"`
 }
 
-// DataPathMount : le nom du dossier que donne un chemin seul, data_path de
-// l'API et du fichier d'apply ; la migration 072 nomme ainsi le dossier
-// qu'elle recopie.
+// DataPathMount : le nom du dossier que la migration 072 donne au
+// data_path qu'elle recopie.
 const DataPathMount = "data"
-
-// DataMountsOfPath rend le dossier d'un chemin seul ; aucun pour un chemin
-// vide.
-func DataMountsOfPath(target string) []DataMount {
-	if target == "" {
-		return nil
-	}
-	return []DataMount{{Name: DataPathMount, Path: target}}
-}
-
-// FirstDataPath rend le chemin du premier dossier, ce que data_path montre ;
-// vide s'il n'y en a aucun.
-func FirstDataPath(mounts []DataMount) string {
-	if len(mounts) == 0 {
-		return ""
-	}
-	return mounts[0].Path
-}
 
 // Project regroupe des services par ses environnements ; il naît avec son
 // principal (R-C1-1). Sa publication, si elle existe, est sa page publique.
@@ -355,44 +345,46 @@ func (p Project) ServiceIDs() []string {
 // ServiceDefinition est ce que l'opérateur donne pour déclarer un service,
 // ou pour remplacer sa définition entière.
 type ServiceDefinition struct {
-	MachineID      string
-	Name           string
-	Title          string
-	Nature         Nature
-	Category       Category
-	Origin         Origin
-	ComposeProject string
-	Provides       []Capability
-	Units          []UnitDefinition
+	MachineID      string           `json:"machine_id"`
+	Name           string           `json:"name"`
+	Title          string           `json:"title"`
+	Nature         Nature           `json:"nature"`
+	Category       Category         `json:"category"`
+	Origin         Origin           `json:"origin"`
+	ComposeProject string           `json:"compose_project"`
+	Provides       []Capability     `json:"provides"`
+	Units          []UnitDefinition `json:"units"`
 	// EnvironmentID : vide, le service n'est rangé nulle part.
-	EnvironmentID string
+	EnvironmentID string `json:"environment_id"`
 }
 
 // UnitDefinition décrit une unité. Un ID vide est une unité nouvelle ; à
 // l'édition, un ID gardé garde l'unité, et celles qui manquent sont
-// supprimées.
+// supprimées. Les noms JSON sont ceux du corps de l'API : une version
+// (deploy.SnapshotOf) fige la déclaration sous cette forme.
 type UnitDefinition struct {
-	ID   string
-	Name string
+	ID   string `json:"id"`
+	Name string `json:"name"`
 	// Kind est déduit de l'origine par Complete : l'opérateur ne le dit pas.
-	Kind          UnitKind
-	Image         string
-	Version       string
-	Digest        string
-	ContainerName string
-	SystemdUnit   string
-	Ports         []string
+	Kind          UnitKind `json:"kind"`
+	Image         string   `json:"image"`
+	Version       string   `json:"version"`
+	Digest        string   `json:"digest"`
+	ContainerName string   `json:"container_name"`
+	SystemdUnit   string   `json:"systemd_unit"`
+	Ports         []string `json:"ports"`
 	// Le Dir d'un dossier n'est pas lu : l'annuaire le pose.
-	DataMounts    []DataMount
-	Command       []string
-	Entrypoint    []string
-	MemoryLimitMB int
-	Env           map[string]string
-	Expose        []string
-	DependsOn     []string
-	Health        *agentwire.ComposeHealth
+	DataMounts    []DataMount              `json:"data_mounts"`
+	Command       []string                 `json:"command"`
+	Entrypoint    []string                 `json:"entrypoint"`
+	MemoryLimitMB int                      `json:"memory_limit_mb"`
+	Env           map[string]string        `json:"env"`
+	Expose        []string                 `json:"expose"`
+	DependsOn     []string                 `json:"depends_on"`
+	Health        *agentwire.ComposeHealth `json:"health"`
+	JoinProxy     bool                     `json:"join_proxy"`
 	// Vide : Complete la pose à watch.
-	UpdatePolicy container.UpdatePolicy
+	UpdatePolicy container.UpdatePolicy `json:"update_policy"`
 }
 
 // ProjectDefinition est ce que l'opérateur règle d'un projet, sa publication

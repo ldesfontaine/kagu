@@ -19,8 +19,12 @@ const (
 // isExternalDestinationMigration : la 064 et celles qui étendent ses tables ;
 // une base « d'avant la 064 » ne les a pas.
 func isExternalDestinationMigration(version int) bool {
-	return version == resticDestinationVersion || version == externalDestinationsVersion || version == externalVerdictVersion
+	return version == resticDestinationVersion || version == externalDestinationsVersion || version == externalVerdictVersion || version == databaseIncludedVersion
 }
+
+// databaseIncludedVersion : la 075 refait restic_backups après la 064 et étend la
+// table des destinations de la 068 ; elle les suit.
+const databaseIncludedVersion = 75
 
 // openBeforeResticDestination joue toutes les migrations présentes sauf la
 // 064, sans supposer lesquelles existent avant elle.

@@ -132,6 +132,9 @@ const (
 	ServiceMove Action = "service.move"
 	// La prise en main (R-D1-1) : le dossier et le projet Compose se figent.
 	ServiceManage Action = "service.manage"
+	// La purge (R-D1-8) : le dossier effacé sur la machine, puis la
+	// déclaration. La ligne garde le nom et la machine.
+	ServicePurge Action = "service.purge"
 	// Une adresse ajoutée à un service ou retirée (R-D5-16).
 	ServiceAddressAdd    Action = "service.address_add"
 	ServiceAddressRemove Action = "service.address_remove"
@@ -271,7 +274,9 @@ const (
 	ResticDestinationInclude Action = "restic_destination.include"
 	// Une machine source ajoutée à une destination, avec ses identifiants.
 	ResticDestinationSourceAdd Action = "restic_destination.source_add"
-	EnvironmentBackupSet       Action = "environment.backup_set"
+	// La case « base » d'une destination : cochée ou décochée (R-E3-2).
+	ResticDestinationDatabase Action = "restic_destination.database"
+	EnvironmentBackupSet      Action = "environment.backup_set"
 
 	// Un pare-feu déclaré, redéclaré ou retiré. Ni la clé ni le secret n'y
 	// figurent : seulement l'hôte de l'API et si l'empreinte est épinglée.
@@ -300,7 +305,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceAddressAdd, ServiceAddressRemove,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceAddressAdd, ServiceAddressRemove,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,
@@ -322,7 +327,7 @@ func Actions() []Action {
 		FirewallCreate, FirewallUpdate, FirewallDelete,
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
-		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd,
+		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
 		EnvironmentBackupSet, ManifestApply,
 	}
 }

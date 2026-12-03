@@ -6,10 +6,12 @@ import { sourceStatus } from "./backupOverview";
 import { servicePath } from "./hierarchy";
 
 // La fiche d'un service (06 §4.6) : ses onglets et les quatre faits de sa
-// bande. Un onglet sans contenu ne se montre pas (G-19) : Vue, Journaux dès
-// qu'un conteneur existe, Adresses dès qu'une adresse existe.
+// bande. Un onglet sans contenu ne se montre pas (G-19) : Vue, Versions dès
+// la première version, Journaux dès qu'un conteneur existe, Adresses dès
+// qu'une adresse existe.
 
 export const logsSlug = "journaux";
+export const versionsSlug = "versions";
 export const addressesSlug = "adresses";
 
 interface ServiceTab {
@@ -18,8 +20,11 @@ interface ServiceTab {
   key: string;
 }
 
-export function serviceTabsOf(serviceID: string, containerCount: number, addressCount: number): ServiceTab[] {
+export function serviceTabsOf(serviceID: string, containerCount: number, releaseCount: number, addressCount: number): ServiceTab[] {
   const tabs = [{ to: servicePath(serviceID), key: "directory.tab_view" }];
+  if (releaseCount > 0) {
+    tabs.push({ to: `${servicePath(serviceID)}/${versionsSlug}`, key: "directory.tab_versions" });
+  }
   if (containerCount > 0) {
     tabs.push({ to: `${servicePath(serviceID)}/${logsSlug}`, key: "tab.logs" });
   }

@@ -133,24 +133,27 @@ func TestValidate_RefusesEachRuleWithItsError(t *testing.T) {
 			return d
 		}, composeDefinition, ErrPortsInvalid},
 		{"dossier de données relatif", func(d ServiceDefinition) ServiceDefinition {
-			d.Units[0].DataMounts = DataMountsOfPath("data")
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "data"}}
 			return d
 		}, composeDefinition, ErrDataPathInvalid},
-		{"dossier de données à la racine", func(d ServiceDefinition) ServiceDefinition { d.Units[0].DataMounts = DataMountsOfPath("/"); return d }, composeDefinition, ErrDataPathInvalid},
+		{"dossier de données à la racine", func(d ServiceDefinition) ServiceDefinition {
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "/"}}
+			return d
+		}, composeDefinition, ErrDataPathInvalid},
 		{"dossier de données qui remonte", func(d ServiceDefinition) ServiceDefinition {
-			d.Units[0].DataMounts = DataMountsOfPath("/var/../etc")
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "/var/../etc"}}
 			return d
 		}, composeDefinition, ErrDataPathInvalid},
 		{"dossier de données non nettoyé", func(d ServiceDefinition) ServiceDefinition {
-			d.Units[0].DataMounts = DataMountsOfPath("/var/www/")
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "/var/www/"}}
 			return d
 		}, composeDefinition, ErrDataPathInvalid},
 		{"dossier de données à espace", func(d ServiceDefinition) ServiceDefinition {
-			d.Units[0].DataMounts = DataMountsOfPath("/var/my data")
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "/var/my data"}}
 			return d
 		}, composeDefinition, ErrDataPathInvalid},
 		{"dossier de données sur un binaire", func(d ServiceDefinition) ServiceDefinition {
-			d.Units[0].DataMounts = DataMountsOfPath("/var/lib/caddy")
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "/var/lib/caddy"}}
 			return d
 		}, binaryDefinition, ErrDataPathInvalid},
 	}

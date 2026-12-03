@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -271,16 +275,85 @@ func TestVerbs_AgentUpdateAndRollbackAreEachOthersReverse(t *testing.T) {
 	}
 }
 
-// Ni signer ni importer une version : aucune route de l'API ne le fait, et le
-// registre n'en offre pas.
+// Ni signer ni importer une version du binaire : la clé privée ne se lit que
+// dans la commande « kagu release », l'import passe par le canal local ; les
+// versions d'un service (D2) sont des déploiements relus. La garde teste qui
+// signe et qui importe, pas le mot « release » d'un chemin (ARB-50).
 func TestVerbs_NoVerbSignsOrImportsARelease(t *testing.T) {
+	sawReleaseFiles := false
 	for _, route := range newTestServer(t).routes() {
-		lowered := strings.ToLower(route.pattern)
-		if strings.HasPrefix(route.pattern, "/api/") && (strings.Contains(lowered, "release") || strings.Contains(lowered, "sign")) {
-			t.Errorf("an API route touches releases: %s %s", route.method, route.pattern)
+		if strings.HasPrefix(route.pattern, "/api/") && strings.Contains(strings.ToLower(route.pattern), "sign") {
+			t.Errorf("an API route signs: %s %s", route.method, route.pattern)
+		}
+		if strings.HasSuffix(route.pattern, releaseFilesPattern) {
+			sawReleaseFiles = true
+			if route.pattern != releaseFilesPattern {
+				t.Errorf("the release files are served under %s, not at the root", route.pattern)
+			}
 		}
 	}
+	if !sawReleaseFiles {
+		t.Fatal("no route serves " + releaseFilesPattern + ": the guard no longer sees it")
+	}
+	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
+		relative := relativeToModule(path)
+		if _, allowed := releaseKeyHomes[relative]; allowed {
+			return
+		}
+		for _, at := range releaseKeyMentions(fileSet, file) {
+			t.Errorf("%s : seule la commande « kagu release » signe ou lit la clé privée", at)
+		}
+	})
 }
+
+// releaseKeyHomes : les seuls fichiers hors tests qui signent une version ou
+// lisent sa clé privée, avec la raison.
+var releaseKeyHomes = map[string]string{
+	"cmd/kagu/release.go":                             "la commande « kagu release », lancée par l'opérateur sur sa machine de publication",
+	"internal/kit/release/releasetest/releasetest.go": "l'outil des tests, qui signe des versions factices avec une clé jetable",
+}
+
+// releaseKeyNames : relève toute mention de Sign, ParsePrivateKey ou
+// GenerateKey du paquet des versions, appelée ou prise comme valeur : une
+// fonction qu'on range dans une variable se signe aussi.
+var releaseKeyNames = []string{"Sign", "ParsePrivateKey", "GenerateKey"}
+
+// releaseKeyMentions relève les mentions de ces noms dans le paquet des
+// versions, reconnu par son chemin d'import, quel que soit le nom sous lequel
+// le fichier l'importe : « position: mention ». Un import par point se relève
+// lui-même : ses mentions n'auraient plus de paquet à lire.
+func releaseKeyMentions(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	names := map[string]bool{}
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil || path != releasePackagePath {
+			continue
+		}
+		switch {
+		case spec.Name == nil:
+			names["release"] = true
+		case spec.Name.Name == ".":
+			found = append(found, fileSet.Position(spec.Pos()).String()+": import . "+releasePackagePath)
+		default:
+			names[spec.Name.Name] = true
+		}
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		selector, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if pkg, ok := selector.X.(*ast.Ident); ok && names[pkg.Name] && slices.Contains(releaseKeyNames, selector.Sel.Name) {
+			found = append(found, fileSet.Position(selector.Pos()).String()+": "+pkg.Name+"."+selector.Sel.Name)
+		}
+		return true
+	})
+	return found
+}
+
+// releasePackagePath : le paquet qui signe les versions du binaire.
+const releasePackagePath = "github.com/ldesfontaine/kagu/internal/kit/release"
 
 func TestUpdateLast_OnlyTheOperatorSetsItAndTheAuditSaysSo(t *testing.T) {
 	server := updatesBench(t)

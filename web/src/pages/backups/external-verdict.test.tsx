@@ -11,6 +11,7 @@ import { addSource, ExternalSourceDialog } from "./ExternalSourceModal";
 
 // Sans serveur, la traduction rend la clé suivie de ses arguments.
 const t = (key: string, ...args: unknown[]) => [key, ...args].join(" ");
+vi.mock("../../lib/product", () => ({ productName: () => "ProductName" }));
 vi.mock("../../i18n/context", () => ({ useT: () => t, useI18n: () => ({ t, language: "fr" }), usePendingLine: () => "" }));
 
 const overviewHolder: { current: BackupOverview | null } = { current: null };
@@ -50,6 +51,7 @@ const destination = (verdict: Partial<ExternalVerdict> = {}, overrides: Partial<
   test: { state: "succeeded", reason: "", at: new Date().toISOString() },
   verdict: { ...unchecked, ...verdict },
   closed: false,
+  database_included: true,
   sources: [repository("vps")],
   services: [],
   ...overrides,

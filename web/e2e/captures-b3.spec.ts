@@ -29,7 +29,7 @@ async function firewallID(page: Page, name: string): Promise<string> {
 for (const theme of ["light", "dark"] as const) {
   test(`carte du pare-feu à sauvegarder ${theme}`, async ({ page }) => {
     await open(page, theme, "/sauvegardes");
-    const card = page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: /^Bordure$/ }) });
+    const card = page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: /^Bordure$/ }) });
     await card.scrollIntoViewIfNeeded();
     await expect(card).toContainText(label("backup.missing_firewall_plan"));
     await shoot(page, "carte", theme);

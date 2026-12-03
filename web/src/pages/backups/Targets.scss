@@ -1,0 +1,77 @@
+// Le disque d'une cible : le libre en grand, la jauge en trois parts.
+.backup-big {
+  font-size: var(--fs-stat);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+
+  > * {
+    margin-left: var(--space-2);
+    font-size: var(--fs-card-title);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+}
+
+.backup-bar {
+  display: block;
+}
+
+.backup-bar-track {
+  fill: var(--surface-2);
+}
+
+.backup-bar-backup {
+  fill: var(--accent);
+}
+
+.backup-bar-other {
+  fill: var(--line-strong);
+}
+
+.backup-bar-stale .backup-bar-backup {
+  fill: var(--muted);
+}
+
+.backup-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+
+  > * {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  [class^="backup-legend-"] {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-xs);
+  }
+}
+
+.backup-legend-backup {
+  background: var(--accent);
+}
+
+.backup-legend-other {
+  background: var(--line-strong);
+}
+
+.backup-legend-free {
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+}
+
+.backup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}

@@ -1,11 +1,13 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -21,6 +23,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/systemdunits"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
@@ -71,6 +74,9 @@ func TestCatalog_HasAKeyForEveryValueOfEveryClosedList(t *testing.T) {
 // clés sans lecteur.
 func closedKeyLists() []composedKeys {
 	return []composedKeys{
+		// R-A4-7 : le repli d'une demande à confirmer libelle chaque champ du
+		// corps d'un verbe de niveau 2 ouvert aux jetons.
+		{prefix: "verb_field.", values: confirmedBodyFields()},
 		{prefix: "probe.status_", values: names(probe.Statuses())},
 		{prefix: "probe.kind_", values: names(probe.Kinds())},
 		{prefix: "probe.outcome_", values: names(probe.Outcomes())},
@@ -159,6 +165,8 @@ func closedKeyLists() []composedKeys {
 		{prefix: "link.proof_", values: []string{string(link.ProofDeclared), string(link.ProofDeduced), string(link.ProofObserved)}},
 		{prefix: "link.signal_", values: []string{string(link.SignalDependsOn), string(link.SignalContainerLink), string(link.SignalOperator), string(link.SignalPublicURL), string(link.SignalEnvironment), string(link.SignalHostConnection)}},
 		{prefix: "link.source_", values: []string{string(link.KindAccount), string(link.KindAddress)}},
+		// L'état d'une version d'un service (R-D2-9).
+		{prefix: "directory.release_state_", values: names(deploy.ReleaseStates())},
 		{prefix: "gap.state_", values: names(directory.GapStates())},
 		{prefix: "gap.reason_", values: names(directory.GapReasons())},
 		{prefix: "gap.level_", values: names(container.MatchLevels())},
@@ -277,4 +285,23 @@ func resourceWindowNames() []string {
 // dans les deux, y sont deux fois, ce que le test des clés tolère.
 func allModuleNames() []string {
 	return append(names(module.In(module.ScopeMachine)), names(module.In(module.ScopeInstallation))...)
+}
+
+// confirmedBodyFields rend, sans doublon, les champs du corps des verbes
+// qu'un jeton ne fait qu'après confirmation.
+func confirmedBodyFields() []string {
+	var fields []string
+	for _, offered := range verb.Default.All() {
+		for _, route := range offered.Routes() {
+			if !route.AsksConfirmation() || !route.Token {
+				continue
+			}
+			for _, field := range route.Body {
+				if !slices.Contains(fields, field) {
+					fields = append(fields, field)
+				}
+			}
+		}
+	}
+	return fields
 }

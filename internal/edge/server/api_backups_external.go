@@ -121,6 +121,20 @@ func (s *Server) includeService(w http.ResponseWriter, r *http.Request) {
 	s.finishAPIAction(w, r, s.restic.IncludeService(r.Context(), r.PathValue("id"), r.PathValue("service")), restic.ErrDestinationNotFound)
 }
 
+type destinationDatabaseRequest struct {
+	Included bool `json:"included"`
+}
+
+// setDestinationDatabase coche ou décoche la base de Kagu pour une destination :
+// décochée, elle sort du plan, sans alerte (R-E3-18).
+func (s *Server) setDestinationDatabase(w http.ResponseWriter, r *http.Request) {
+	var request destinationDatabaseRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	s.finishAPIAction(w, r, s.restic.SetDatabaseIncluded(r.Context(), r.PathValue("id"), request.Included), restic.ErrDestinationNotFound)
+}
+
 // setEnvironmentBackup coche ou décoche la sauvegarde d'un environnement :
 // l'annuaire écrit la case, la sauvegarde remet son plan d'accord (R-E3-18).
 func (s *Server) setEnvironmentBackup(w http.ResponseWriter, r *http.Request) {
@@ -150,9 +164,11 @@ type overviewDestinationJSON struct {
 	Verdict   overviewVerdictJSON   `json:"verdict"`
 	// closed : la destination ouvre le dépôt des autres machines et en a
 	// plusieurs ; plus aucun ordre ne part vers ses sources (R-SAUV-9).
-	Closed   bool                            `json:"closed"`
-	Sources  []overviewDestinationSourceJSON `json:"sources"`
-	Services []overviewPlanServiceJSON       `json:"services"`
+	Closed bool `json:"closed"`
+	// La base de Kagu part chez cette destination (R-E3-2).
+	DatabaseIncluded bool                            `json:"database_included"`
+	Sources          []overviewDestinationSourceJSON `json:"sources"`
+	Services         []overviewPlanServiceJSON       `json:"services"`
 }
 
 // Le verdict de « Tester » : sent, succeeded, failed ou refused, vide si jamais
@@ -220,9 +236,10 @@ func overviewDestinationToJSON(destination restic.DestinationView) overviewDesti
 			Locked: destination.Verdict.Locked, Scoped: destination.Verdict.Scoped, SingleMachine: destination.Verdict.SingleMachine,
 			UnlockedReason: destination.Verdict.UnlockedReason,
 		},
-		Closed:   destination.Closed,
-		Sources:  httpx.ConvertAll(destination.Sources, overviewDestinationSourceToJSON),
-		Services: httpx.ConvertAll(destination.Services, overviewPlanServiceToJSON),
+		Closed:           destination.Closed,
+		DatabaseIncluded: destination.DatabaseIncluded,
+		Sources:          httpx.ConvertAll(destination.Sources, overviewDestinationSourceToJSON),
+		Services:         httpx.ConvertAll(destination.Services, overviewPlanServiceToJSON),
 	}
 }
 

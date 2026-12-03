@@ -186,6 +186,10 @@ var registry = []Spec{
 	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFolderRevision)),
 	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFolderRevision)),
 	Define[DockerRollbackParams](KindDockerRollback, agentpolicy.CapabilityDockerUpdate, Journal("project")),
+	Define[ServiceParams](KindDockerStop, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
+	Define[ServiceParams](KindDockerStart, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
+	Define[ServiceParams](KindDockerRemove, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
+	Define[ServiceParams](KindDockerPurge, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ProxmoxGuestParams](KindProxmoxStart, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
 	Define[ProxmoxGuestParams](KindProxmoxShutdown, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
 	Define[ProxmoxGuestParams](KindProxmoxSnapshot, agentpolicy.CapabilityProxmoxSnapshot, Journal("vmid", "type", "snapshot")),
@@ -197,18 +201,20 @@ var registry = []Spec{
 		Journal("target", "host", "port", "user"), WithSecret[ResticProvisionSecret](),
 		Anchored(anchor.ResticTargetCert, func(params ResticProvisionParams) string { return PEMFingerprint(params.Certificate) })),
 	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
-	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticProduce,
+	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticDatabase,
 		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path"), WithSecret[ResticExternalProvisionSecret]()),
 	// Les deux essais de « Tester » : sans secret, l'agent essaie avec les identifiants de sa mise à disposition.
-	Define[ResticExternalWitnessParams](KindResticExternalWitness, agentpolicy.CapabilityResticProduce, Journal("destination_id")),
-	Define[ResticExternalNeighbourParams](KindResticExternalNeighbour, agentpolicy.CapabilityResticProduce, Journal("destination_id", "neighbour_paths")),
+	Define[ResticExternalWitnessParams](KindResticExternalWitness, agentpolicy.CapabilityResticDatabase, Journal("destination_id")),
+	Define[ResticExternalNeighbourParams](KindResticExternalNeighbour, agentpolicy.CapabilityResticDatabase, Journal("destination_id", "neighbour_paths")),
 	// @2 : le dépôt peut être celui d'une destination externe (« external:<id> »).
-	Define[ResticBackupParams](KindResticBackup, agentpolicy.CapabilityResticProduce,
-		Journal("target", "scope", "vmid", "guest_type", "service", "force_relay"), AtRevision(ResticExternalRevision),
+	// @3 : la portée « database » (le dossier des sauvegardes de la base), au droit
+	// restic.database ; les autres portées gardent restic.produce.
+	DefineRightOf(KindResticBackup, backupRight,
+		Journal("target", "scope", "vmid", "guest_type", "service", "force_relay"), AtRevision(ResticDatabaseRevision),
 		AnchoredWhen(anchor.BackupGuest,
 			func(params ResticBackupParams) bool { return params.Scope == ResticScopeVM },
 			func(params ResticBackupParams) string { return strconv.Itoa(params.VMID) })),
-	// @2 : la rétention et la vérification d'un dépôt externe se font à la source, au droit restic.produce.
+	// @2 : la rétention et la vérification d'un dépôt externe se font à la source, au droit restic.database (restic.produce le couvre).
 	DefineRightOf(KindResticRetain, func(params ResticRetainParams) string {
 		return repositoryRight(params.Repo, agentpolicy.CapabilityResticTarget)
 	}, Journal("user", "repo", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"), WithSecret[ResticRetainSecret](), AtRevision(ResticExternalRevision)),
@@ -218,6 +224,21 @@ var registry = []Spec{
 	Define[ResticBrowseParams](KindResticBrowse, agentpolicy.CapabilityResticBrowse, Journal("user", "snapshot", "path"), WithSecret[ResticBrowseSecret]()),
 	Define[ResticRestoreParams](KindResticRestore, agentpolicy.CapabilityResticRestore, Journal("target", "snapshot", "path", "stamp")),
 	DefineRightOf(KindRightRequest, requestedRight, Journal("right", "value"), JudgedByTheAgentAlone()),
+}
+
+// backupRight : le droit d'un restic.backup se lit sur sa portée.
+func backupRight(params ResticBackupParams) string {
+	return RightOfBackupScope(params.Scope)
+}
+
+// RightOfBackupScope : la base se sauvegarde au droit étroit restic.database
+// (restic.produce le couvre), le reste au droit restic.produce. Le serveur
+// juge avec cette fonction ce que l'agent juge à l'ordre.
+func RightOfBackupScope(scope string) string {
+	if scope == ResticScopeDatabase {
+		return agentpolicy.CapabilityResticDatabase
+	}
+	return agentpolicy.CapabilityResticProduce
 }
 
 // AnnouncedKinds rend ce que cet agent annonce à l'ouverture de son flux :

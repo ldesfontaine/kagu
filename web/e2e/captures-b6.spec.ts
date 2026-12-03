@@ -24,7 +24,7 @@ async function shoot(page: Page, name: string, theme: "light" | "dark"): Promise
 }
 
 async function openEdit(page: Page): Promise<void> {
-  const card = page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: /^paperless$/ }) });
+  const card = page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: /^paperless$/ }) });
   await card.scrollIntoViewIfNeeded();
   await card.getByRole("button", { name: label("entity.more").replace("%s", "paperless") }).click();
   await expect(page.getByRole("menu")).toBeVisible();
@@ -45,7 +45,7 @@ for (const theme of ["light", "dark"] as const) {
 
   test(`le menu de la carte, la fenêtre de baisse ouverte ensuite ${theme}`, async ({ page }) => {
     await open(page, theme, "/sauvegardes");
-    const card = page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: /^paperless$/ }) });
+    const card = page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: /^paperless$/ }) });
     await card.scrollIntoViewIfNeeded();
     await card.getByRole("button", { name: label("entity.more").replace("%s", "paperless") }).click();
     await expect(page.getByRole("menu")).toBeVisible();

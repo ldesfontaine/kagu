@@ -226,6 +226,14 @@ func isJSON(contentType string) bool {
 	return strings.TrimSpace(mediaType) == "application/json"
 }
 
+// orEmptyMap : une carte absente se rend {}, jamais null.
+func orEmptyMap[K comparable, V any](entries map[K]V) map[K]V {
+	if entries == nil {
+		return map[K]V{}
+	}
+	return entries
+}
+
 // Une liste nulle s'écrit [] : le front n'a pas à distinguer null de vide.
 func orEmpty[T any](list []T) []T {
 	if list == nil {

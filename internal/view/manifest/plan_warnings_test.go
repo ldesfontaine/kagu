@@ -277,14 +277,13 @@ func TestR_C1_11_SignalsAreKeptWithTheApply(t *testing.T) {
 func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 	born := map[string][]string{
 		manifest.KeyWarnNewRegistry:  {"unit.image"},
-		manifest.KeyWarnCommand:      {"unit.command", "unit.entrypoint"},
+		manifest.KeyWarnCommand:      {"unit.command", "unit.entrypoint", "unit.health"},
 		manifest.KeyWarnProbePrivate: {"probe.target"},
 		manifest.KeyWarnSocle:        {"project.name"},
 	}
 	pending := map[string][]string{
-		// Né avec command et entrypoint (T06-10) ; D2 et l'entrée de health
-		// (ARB-48) y ajoutent leurs champs.
-		"manifest.warn_command": {"unit.pre_deploy", "unit.first_start", "unit.health"},
+		// Né avec command et entrypoint (T06-10) et health (T06-36) ; D2 y ajoute ses champs.
+		"manifest.warn_command": {"unit.pre_deploy", "unit.first_start"},
 		// D4.
 		"manifest.warn_file_secret": {"unit.files"},
 		// D5 : l'adresse hors du domaine de base de sa machine, rien d'autre : le nom

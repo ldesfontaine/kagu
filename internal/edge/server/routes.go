@@ -110,9 +110,15 @@ func (s *Server) routes() []route {
 		{"GET", "/api/directory/services/{id}/delete-plan", s.getDeclaredServiceDeletePlan},
 		{"GET", "/api/directory/services/{id}/links", s.getServiceLinks},
 		{"GET", "/api/directory/services/{id}/deploy-plan", s.getDeployPlan},
+		{"GET", "/api/directory/services/{id}/releases", s.listReleases},
+		{"GET", "/api/directory/services/{id}/releases/{number}", s.getRelease},
 		{"POST", "/api/directory/services/{id}/actions/deploy", s.deployService},
 		{"POST", "/api/directory/services/{id}/actions/redeploy", s.redeployService},
 		{"POST", "/api/directory/services/{id}/actions/move", s.moveService},
+		{"POST", "/api/directory/services/{id}/actions/stop", s.stopService},
+		{"POST", "/api/directory/services/{id}/actions/start", s.startService},
+		{"POST", "/api/directory/services/{id}/actions/remove", s.removeService},
+		{"POST", "/api/directory/services/{id}/actions/purge", s.purgeService},
 		{"POST", "/api/directory/services/{id}/addresses", s.addServiceAddress},
 		{"DELETE", "/api/directory/services/{id}/addresses/{address}", s.removeServiceAddress},
 		{"POST", "/api/directory/services/{id}/addresses/actions/check", s.checkServiceAddresses},
@@ -238,6 +244,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/backups/external-destinations/{id}", s.deleteExternalDestination},
 		{"PUT", "/api/backups/external-destinations/{id}/exclusions/{service}", s.excludeService},
 		{"DELETE", "/api/backups/external-destinations/{id}/exclusions/{service}", s.includeService},
+		{"PUT", "/api/backups/external-destinations/{id}/database", s.setDestinationDatabase},
 		{"PUT", "/api/environments/{id}/backup", s.setEnvironmentBackup},
 		// Restic : une cible est une machine, une sauvegarde part d'une machine
 		// source. La machine est dans le chemin : la portée d'un jeton se juge

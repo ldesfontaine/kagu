@@ -1,0 +1,45 @@
+// L'assistant : la recherche, les récapitulatifs, les champs côte à côte.
+.backup-search {
+  position: relative;
+  display: block;
+
+  .icon {
+    position: absolute;
+    left: var(--space-3);
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+  }
+
+  .input {
+    padding-left: var(--space-8);
+  }
+}
+
+.backup-summary-value,
+.backup-summary-path {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  text-align: right;
+}
+
+.backup-mini {
+  display: inline-block;
+  width: 72px;
+}
+
+.backup-row2,
+.backup-row3 {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.backup-row2 {
+  grid-template-columns: minmax(0, 1fr) 104px;
+}
+
+.backup-row3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}

@@ -39,6 +39,10 @@ func serverSamples(t *testing.T) map[Kind]any {
 		KindDockerDeploy:          docker,
 		KindDockerUpdate:          DockerParams{ServiceID: "svc_1", Project: "wiki", Compose: "x y"},
 		KindDockerRollback:        DockerRollbackParams{Project: "wiki"},
+		KindDockerStop:            ServiceParams{ServiceID: "svc_1", Project: "wiki", Folder: "wiki"},
+		KindDockerStart:           ServiceParams{ServiceID: "svc_1", Project: "jiffy_wiki-é", Folder: "jiffy/wiki-é"},
+		KindDockerRemove:          ServiceParams{ServiceID: "svc_1", Project: "jiffy_wiki-production", Folder: "jiffy/wiki-production"},
+		KindDockerPurge:           ServiceParams{ServiceID: "svc_<1>", Project: "wiki", Folder: "wiki"},
 		KindProxmoxStart:          ProxmoxGuestParams{VMID: 101, Type: GuestLXC},
 		KindProxmoxShutdown:       ProxmoxGuestParams{VMID: 999999999, Type: GuestQEMU},
 		KindProxmoxSnapshot:       ProxmoxGuestParams{VMID: 101, Type: GuestQEMU},
@@ -345,7 +349,7 @@ func TestDecodeSecret_ReadsTheSecretStrictly(t *testing.T) {
 }
 
 func TestDecode_AKindOutsideTheRegistryIsNotAnOrder(t *testing.T) {
-	for _, kind := range []Kind{KindLogs, KindResticRelay, "docker.purge", ""} {
+	for _, kind := range []Kind{KindLogs, KindResticRelay, "docker.erase", ""} {
 		if _, err := Decode(kind, json.RawMessage(`{}`)); !errors.Is(err, ErrNotAnOrder) {
 			t.Errorf("%q: %v", kind, err)
 		}

@@ -23,13 +23,13 @@ function installBlock(scope: Page | Locator, software: string, machine: string):
 }
 
 function card(page: Page, name: string): Locator {
-  return page.locator("article.backup-source").filter({ has: page.locator("h3", { hasText: new RegExp(`^${name}$`) }) });
+  return page.locator("article.tile").filter({ has: page.locator(".tile-name", { hasText: new RegExp(`^${name}$`) }) });
 }
 
 async function openBackups(page: Page): Promise<void> {
   await page.clock.setFixedTime(new Date("2026-09-12T12:00:00Z"));
   await page.goto("/sauvegardes");
-  await expect(page.locator(".backup-verdict")).toBeVisible();
+  await expect(page.locator(".verdict")).toBeVisible();
 }
 
 test.describe.configure({ mode: "serial" });
@@ -40,7 +40,7 @@ test("la page : verdict, cartes, chemin du relais à copier, cible et filtres", 
   await openBackups(page);
 
   // Une carte par source, aucun tableau pour la liste principale.
-  await expect(page.locator("main .backup-grid table")).toHaveCount(0);
+  await expect(page.locator("main .tile-grid table")).toHaveCount(0);
   await expect(card(page, "paperless")).toContainText(label("backup.path_direct_pill"));
   // La rétention, appliquée par la cible chaque nuit ; pas encore de purge.
   await expect(card(page, "paperless")).toContainText(`${filled("backup.retention_daily", 14)} · ${filled("backup.retention_weekly", 8)} · ${filled("backup.retention_monthly", 3)}`);
@@ -72,7 +72,7 @@ test("la page : verdict, cartes, chemin du relais à copier, cible et filtres", 
   await expect(card(page, "photos")).toBeVisible();
 
   // La cible : son disque, son rest-server ; la retirer est grisé, des sauvegardes y vont.
-  const target = page.locator("article.backup-target", { has: page.locator("h3", { hasText: /^pi$/ }) });
+  const target = page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^pi$/ }) });
   await expect(target).toContainText(label("backup.target_state_running"));
   await expect(target).toContainText("192.0.2.10:8000");
   await expect(target).toContainText(filled("backup.target_floor", "pi", filled("backup.retention_daily", 7), "pi"));
@@ -97,7 +97,7 @@ test("binaire manquant : la cible et la source nommées, les commandes à copier
   const copied = new RegExp(`${label("machine.copied")}|${label("machine.copy_failed")}`);
 
   // coffre est une cible sans rest-server : les commandes de son architecture, évaluées.
-  const coffre = page.locator("article.backup-target", { has: page.locator("h3", { hasText: /^coffre$/ }) });
+  const coffre = page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^coffre$/ }) });
   await expect(coffre).toContainText(filled("backup.target_rest_server_missing", "coffre"));
   const server = installBlock(coffre, "rest-server", "coffre");
   await expect(server).toContainText(filled("backup.install_rest_server_detail", "arm64", "0.14.0", "coffre"));
@@ -295,7 +295,7 @@ test("faire d'une machine une cible : le menu grise ce qui ne convient pas, nas 
   await expect(dialog).toContainText(filled("backup.target_setup_purge", "nas"));
   await dialog.getByRole("button", { name: filled("backup.target_setup_submit", "nas") }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator("article.backup-target", { has: page.locator("h3", { hasText: /^nas$/ }) })).toContainText(label("backup.target_state_pending"));
+  await expect(page.locator("article.tile", { has: page.locator(".tile-name", { hasText: /^nas$/ }) })).toContainText(label("backup.target_state_pending"));
   expect(findings.unknown()).toEqual([]);
 });
 

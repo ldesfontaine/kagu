@@ -108,7 +108,8 @@ const (
 	// Le dossier où l'agent de la machine Kagu reçoit les sauvegardes de la
 	// base (backup.receive), dans son état : setup y pose le droit, quel que
 	// soit le jeu (R-SAUV-2).
-	AgentDatabaseBackupsDir = AgentStateDir + "/database-backups"
+	AgentDatabaseBackupsName = "database-backups"
+	AgentDatabaseBackupsDir  = AgentStateDir + "/" + AgentDatabaseBackupsName
 	// Là où l'agent range ce qu'il produit (backup.produce), dans son état : à
 	// lui, 0700.
 	AgentProduceDir = "produce"
@@ -203,6 +204,10 @@ const (
 // chemins : le changer, c'est que les conteneurs déjà étiquetés ne sont plus
 // lus et retombent aux niveaux Compose et nom.
 const LabelPrefix = ID + "."
+
+// ProxyNetwork est le réseau Docker du proxy seul ; chaque service exposé a le
+// sien, ce nom suivi de son identifiant (R-ADR-9).
+const ProxyNetwork = ID + "-proxy"
 
 // InstallDocURL est la page d'installation, que l'unité de l'agent et
 // install.sh citent.

@@ -39,6 +39,7 @@ func TestValues_AreFrozen(t *testing.T) {
 		"OutgoingDir":             {OutgoingDir, "outgoing"},
 		"BackupKeyFilePrefix":     {BackupKeyFilePrefix, "kagu-key-"},
 		"LabelPrefix":             {LabelPrefix, "kagu."},
+		"ProxyNetwork":            {ProxyNetwork, "kagu-proxy"},
 		"WorkspaceMarker":         {WorkspaceMarker, ".kagu"},
 		"ServerUnit":              {ServerUnit, "kagu.service"},
 		"AgentUnit":               {AgentUnit, "kagu-agent.service"},

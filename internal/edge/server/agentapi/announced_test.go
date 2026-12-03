@@ -168,6 +168,8 @@ func readableParams(t *testing.T, kind agentwire.Kind) json.RawMessage {
 		params = agentwire.ResticRetainParams{User: "vps", KeepDaily: 7}
 	case agentwire.KindResticVerify:
 		params = agentwire.ResticVerifyParams{User: "vps"}
+	case agentwire.KindResticBackup:
+		params = agentwire.ResticBackupParams{Target: "vps", Scope: agentwire.ResticScopeService, Service: "ghost"}
 	case agentwire.KindRightRequest:
 		params = agentwire.RightRequestParams{Right: "restic.produce"}
 	default:

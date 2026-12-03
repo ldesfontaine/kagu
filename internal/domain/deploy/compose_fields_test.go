@@ -194,14 +194,14 @@ func TestR_D1_3_ThePlanUsesTheFirstAddressAndWithoutOneNothingLeaves(t *testing.
 	machines := fakeMachines{status: activeMachine("observe,docker.deploy")}
 	addressed := deploy.New(fakeServices{service: service, addresses: []directory.Address{
 		{Host: "cloud.example.org", Path: "/"}, {Host: "zzz.example.org", Path: "/"},
-	}}, nil, machines, fakeRuns{}, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
+	}}, nil, machines, fakeRuns{}, nil, nil, &fakeSender{}, slog.New(slog.DiscardHandler))
 	plan, err := addressed.Plan(ctx, serviceID)
 	if err != nil || plan.Address != "cloud.example.org" || !strings.Contains(plan.Compose, `URL: "https://cloud.example.org"`) {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
 
 	sender := &fakeSender{}
-	bare := deploy.New(fakeServices{service: service}, nil, machines, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
+	bare := deploy.New(fakeServices{service: service}, nil, machines, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
 	if _, err := bare.Plan(ctx, serviceID); !errors.Is(err, deploy.ErrEnvMarkerUnknown) {
 		t.Fatalf("plan without address: %v", err)
 	}

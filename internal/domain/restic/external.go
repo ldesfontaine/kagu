@@ -82,9 +82,12 @@ type Destination struct {
 	// Ce que chaque dépôt garde : jamais sous trois instantanés, plancher de
 	// l'agent.
 	Retention Retention
-	CreatedAt time.Time
-	Test      TestOutcome
-	Verdict   Verdict
+	// DatabaseIncluded : la base de Kagu part chez cette destination, par
+	// l'agent de la machine Kagu (cochée d'avance, R-E3-2).
+	DatabaseIncluded bool
+	CreatedAt        time.Time
+	Test             TestOutcome
+	Verdict          Verdict
 }
 
 // ExternalSource est une machine source chez une destination : son dépôt, ses
@@ -242,6 +245,8 @@ type ExternalStore interface {
 	// sur une machine déjà source. Le verdict et le test s'effacent : la
 	// source ajoutée n'a pas été éprouvée.
 	AddExternalSource(ctx context.Context, source ExternalSource) error
+	// SetExternalDatabaseIncluded coche ou décoche la base ; ErrDestinationNotFound.
+	SetExternalDatabaseIncluded(ctx context.Context, id string, included bool) error
 
 	// ListExternalSources rend les sources, sans leurs secrets.
 	ListExternalSources(ctx context.Context) ([]ExternalSource, error)

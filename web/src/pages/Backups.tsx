@@ -10,6 +10,8 @@ import { Loaded } from "../components/Loaded";
 import { PageHead } from "../components/PageHead";
 import { Pill } from "../components/Pill";
 import { SectionHead } from "../components/SectionHead";
+import { TileGrid } from "../components/Tile";
+import { Verdict } from "../components/Verdict";
 import { useNow } from "../hooks/useNow";
 import { useI18n, useT, type Translate } from "../i18n/context";
 import { filterSources, isNothingSaved, lastSuccessAt, nextRunAt, sortSources, sourceFilters, sourceStatus, verdictOf, type SourceFilter } from "../lib/backupOverview";
@@ -68,58 +70,34 @@ export function Backups() {
 }
 
 // Le verdict : combien sont à jour, la première source qui attend un geste,
-// puis trois chiffres (à jour, libre sur la cible, avant la prochaine).
+// puis ce qu'il reste de place sur la cible et le temps avant la prochaine.
 function BackupVerdict({ overview }: { overview: BackupOverview }) {
   const { t, language } = useI18n();
   const now = useNow(30_000);
   const verdict = verdictOf(overview.sources);
   if (isNothingSaved(overview)) {
-    return (
-      <section className="card verdict backup-verdict" role="status">
-        <Pill tone="neutral">{t("backup.verdict_nothing")}</Pill>
-        <div className="backup-verdict-say">
-          <b>{t("backup.verdict_nothing_fact")}</b>
-          <span>{t("backup.verdict_nothing_context")}</span>
-        </div>
-      </section>
-    );
+    return <Verdict tone="neutral" pill={<Pill tone="neutral">{t("backup.verdict_nothing")}</Pill>} fact={t("backup.verdict_nothing_fact")} context={t("backup.verdict_nothing_context")} />;
   }
   const last = lastSuccessAt(overview.sources);
   const next = nextRunAt(overview.sources, now);
   const target = overview.targets.find((candidate) => candidate.kind === "restic" && candidate.disk_total_bytes > 0);
-  const free = target === undefined ? null : bytesQuantity(t, language, target.disk_free_bytes);
+  const figures: string[] = [];
+  if (target !== undefined) {
+    const free = bytesQuantity(t, language, target.disk_free_bytes);
+    figures.push(`${free.value} ${free.unit} ${t("backup.verdict_free_on", target.name)}`);
+  }
+  if (next !== null) {
+    figures.push(`${formatRemaining(t, Date.parse(next) - now)} ${t("backup.verdict_next")}`);
+  }
   return (
-    <section className={`card verdict verdict-${verdict.tone} backup-verdict`} role="status">
-      <Pill tone={verdict.tone}>{verdictPill(t, verdict.failed, verdict.attention)}</Pill>
-      <div className="backup-verdict-say">
-        <b>{last === null ? t("backup.verdict_fact_never", verdict.protectedCount, verdict.total) : t("backup.verdict_fact", verdict.protectedCount, verdict.total, ago(t, last, now))}</b>
-        <span>{verdict.first === null ? t("backup.verdict_all_good") : firstProblem(t, verdict.first)}</span>
-      </div>
-      <dl className="backup-verdict-facts">
-        <div>
-          <dd>
-            {verdict.protectedCount}
-            <small>{t("backup.verdict_of", verdict.total)}</small>
-          </dd>
-          <dt>{t("backup.verdict_protected")}</dt>
-        </div>
-        {target !== undefined && free !== null && (
-          <div>
-            <dd>
-              {free.value}
-              <small>{free.unit}</small>
-            </dd>
-            <dt>{t("backup.verdict_free_on", target.name)}</dt>
-          </div>
-        )}
-        {next !== null && (
-          <div>
-            <dd>{formatRemaining(t, Date.parse(next) - now)}</dd>
-            <dt>{t("backup.verdict_next")}</dt>
-          </div>
-        )}
-      </dl>
-    </section>
+    <Verdict
+      tone={verdict.tone}
+      pill={<Pill tone={verdict.tone}>{verdictPill(t, verdict.failed, verdict.attention)}</Pill>}
+      fact={last === null ? t("backup.verdict_fact_never", verdict.protectedCount, verdict.total) : t("backup.verdict_fact", verdict.protectedCount, verdict.total, ago(t, last, now))}
+      context={verdict.first === null ? t("backup.verdict_all_good") : firstProblem(t, verdict.first)}
+    >
+      {figures.join(" · ")}
+    </Verdict>
   );
 }
 
@@ -178,11 +156,11 @@ function SourcesSection({ overview }: { overview: BackupOverview }) {
       ) : shown.length === 0 ? (
         <EmptyLine text={t(`backup.filter_empty_${filter}`)} />
       ) : (
-        <div className="backup-grid">
+        <TileGrid>
           {shown.map((source) => (
             <SourceCard key={source.key} source={source} overview={overview} />
           ))}
-        </div>
+        </TileGrid>
       )}
     </section>
   );

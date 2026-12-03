@@ -26,16 +26,16 @@ func witnessKinds() map[Kind]string {
 }
 
 // R-E3-15, R-E3-14 : les deux ordres sont au registre, au droit
-// restic.produce (celui de la source), annoncés une fois (R-B2-8).
-func TestR_E3_15_WitnessOrdersAreRegisteredAtTheProduceRight(t *testing.T) {
+// restic.database (le droit étroit du dépôt de la source ; restic.produce le couvre), annoncés une fois (R-B2-8).
+func TestR_E3_15_WitnessOrdersAreRegisteredAtTheRepositoryRight(t *testing.T) {
 	for kind, params := range witnessKinds() {
 		spec, known := SpecOf(kind)
 		if !known {
 			t.Errorf("%s n'est pas au registre des genres", kind)
 			continue
 		}
-		if spec.Right != agentpolicy.CapabilityResticProduce {
-			t.Errorf("%s : droit %q, il faut %q", kind, spec.Right, agentpolicy.CapabilityResticProduce)
+		if spec.Right != agentpolicy.CapabilityResticDatabase {
+			t.Errorf("%s : droit %q, il faut %q", kind, spec.Right, agentpolicy.CapabilityResticDatabase)
 		}
 		if spec.Revision < 1 {
 			t.Errorf("%s : révision %d", kind, spec.Revision)

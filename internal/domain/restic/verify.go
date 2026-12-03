@@ -343,7 +343,7 @@ func (s *Service) startExternalVerify(ctx context.Context, key repoKey) (Externa
 	if err != nil {
 		return source, action.Run{}, fmt.Errorf("get source machine: %w", err)
 	}
-	if err := judgeSourceRights(status, agentwire.ResticScopeService, action.OrderEnd(s.now())); err != nil {
+	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
 		return source, action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.ResticVerifyParams{Repo: agentwire.ExternalRepoFor(source.DestinationID)})

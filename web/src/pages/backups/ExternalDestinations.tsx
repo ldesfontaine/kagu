@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   deleteExternalDestination,
   excludePlanService,
+  setDestinationDatabase,
   fetchExternalDestinationDeletePlan,
   includePlanService,
   setEnvironmentBackup,
@@ -24,12 +25,14 @@ import { Checkbox } from "../../components/Field";
 import { Icon } from "../../components/Icon";
 import { Pill } from "../../components/Pill";
 import { SectionHead } from "../../components/SectionHead";
+import { Tile, TileGrid } from "../../components/Tile";
 import { useAction } from "../../hooks/useAction";
 import { useNow } from "../../hooks/useNow";
 import { useI18n, useT, type Translate } from "../../i18n/context";
 import { declaredRetention, externalTestText, externalTestTones, forgetView, protectionReasonText, repositoryVerifyView } from "../../lib/backupOverview";
 import { newExternalDestinationPath } from "../../lib/backups";
 import { showsEnvironments, showsMachine } from "../../lib/hierarchy";
+import { productName } from "../../lib/product";
 import { ago } from "../../lib/time";
 import { ExternalSourceDialog } from "./ExternalSourceModal";
 
@@ -55,11 +58,11 @@ export function ExternalDestinationsSection({ overview }: { overview: BackupOver
       {overview.destinations.length === 0 ? (
         <EmptyLine text={t("backup.external_none")} />
       ) : (
-        <div className="stack gap-16">
+        <TileGrid>
           {overview.destinations.map((destination) => (
             <DestinationCard key={destination.id} destination={destination} machines={overview.machines} />
           ))}
-        </div>
+        </TileGrid>
       )}
     </section>
   );
@@ -70,29 +73,33 @@ function DestinationCard({ destination, machines }: { destination: ExternalDesti
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
   const [adding, setAdding] = useState(false);
-  const titleID = `backup-external-${destination.id}`;
   // R-OBJ-10 : une seule machine source, son nom ne se dit pas.
   const namesMachine = showsMachine(destination.sources.length);
+  const retention = declaredRetention(t, destination.retention) ?? t("backup.retention_all");
   return (
-    <article className="card backup-target" aria-labelledby={titleID}>
-      <header className="backup-target-head">
-        <span className="backup-badge" aria-hidden="true">
-          <Icon name="globe" />
-        </span>
-        <h3 id={titleID}>{destination.name}</h3>
-        <TestState destination={destination} />
-      </header>
+    <Tile
+      attention
+      icon="globe"
+      name={destination.name}
+      line={destination.endpoint}
+      state={<TestState destination={destination} />}
+      facts={[
+        { label: t("backup.external_bucket"), value: destination.bucket },
+        { label: t("backup.external_region"), value: destination.region === "" ? "—" : destination.region },
+        ...(destination.prefix === "" ? [] : [{ label: t("backup.external_prefix"), value: destination.prefix }]),
+        { label: t("backup.fact_retention"), value: retention, mono: false },
+      ]}
+    >
       <LockBand destination={destination} />
-      <DestinationPlace destination={destination} />
       <VerdictLines destination={destination} />
-      <div className="backup-holds">
+      <div className="backup-section">
         <div className="backup-label">{t("backup.external_repositories")}</div>
         {destination.sources.map((source) => (
           <RepositoryLine key={source.machine_id} source={source} namesMachine={namesMachine} />
         ))}
       </div>
       <PlanList destination={destination} namesMachine={namesMachine} />
-      <div className="backup-foot">
+      <div className="cluster">
         <Button small icon="refresh" disabled={action.busy} onClick={() => action.run(() => testExternalDestination(destination.id), { topic: "backups" })}>
           {t("backup.external_test")}
         </Button>
@@ -109,7 +116,7 @@ function DestinationCard({ destination, machines }: { destination: ExternalDesti
       <Failure error={action.error} />
       {deleting && <DeleteDestinationDialog destination={destination} onClose={() => setDeleting(false)} />}
       {adding && <ExternalSourceDialog destination={destination} machines={machines} onClose={() => setAdding(false)} />}
-    </article>
+    </Tile>
   );
 }
 
@@ -120,7 +127,7 @@ function TestState({ destination }: { destination: ExternalDestination }) {
   const test = destination.test;
   const broken = test.state === "failed" || test.state === "refused";
   return (
-    <span className="backup-target-state">
+    <span className="cluster gap-8">
       <Pill small tone={externalTestTones[test.state]}>
         {externalTestText(t, test, now)}
       </Pill>
@@ -157,7 +164,7 @@ function VerdictLines({ destination }: { destination: ExternalDestination }) {
     return null;
   }
   return (
-    <div className="backup-holds">
+    <div className="backup-section">
       {verdict.locked === true && (
         <span className="backup-note-line">
           <Icon name="lock" />
@@ -168,29 +175,6 @@ function VerdictLines({ destination }: { destination: ExternalDestination }) {
       {verdict.scoped === true && <span className="secondary">{t("backup.external_scoped")}</span>}
       {verdict.scoped === null && <span className="secondary">{t("backup.external_scope_unchecked")}</span>}
     </div>
-  );
-}
-
-function DestinationPlace({ destination }: { destination: ExternalDestination }) {
-  const t = useT();
-  const retention = declaredRetention(t, destination.retention) ?? t("backup.retention_all");
-  return (
-    <dl className="backup-kv">
-      <dt>{t("backup.external_endpoint")}</dt>
-      <dd className="mono">{destination.endpoint}</dd>
-      <dt>{t("backup.external_bucket")}</dt>
-      <dd className="mono">{destination.bucket}</dd>
-      <dt>{t("backup.external_region")}</dt>
-      <dd className="mono">{destination.region === "" ? "—" : destination.region}</dd>
-      {destination.prefix !== "" && (
-        <>
-          <dt>{t("backup.external_prefix")}</dt>
-          <dd className="mono">{destination.prefix}</dd>
-        </>
-      )}
-      <dt>{t("backup.fact_retention")}</dt>
-      <dd>{retention}</dd>
-    </dl>
   );
 }
 
@@ -212,11 +196,11 @@ function RepositoryLine({ source, namesMachine }: { source: ExternalSource; name
         </Pill>
       </div>
       {refused ? (
-        <span className="backup-item-warn">{t(`backup.external_provision_${source.provision_state}`, reasonOf(t, source.provision_reason))}</span>
+        <span className="backup-warn">{t(`backup.external_provision_${source.provision_state}`, reasonOf(t, source.provision_reason))}</span>
       ) : (
         source.provisioned_at === null && <span className="secondary">{t("backup.external_not_provisioned")}</span>
       )}
-      <span className={forget.tone === "warn" ? "backup-item-warn" : "secondary"}>{forget.text}</span>
+      <span className={forget.tone === "warn" ? "backup-warn" : "secondary"}>{forget.text}</span>
     </div>
   );
 }
@@ -231,10 +215,15 @@ function reasonOf(t: Translate, reason: string): string {
 function PlanList({ destination, namesMachine }: { destination: ExternalDestination; namesMachine: boolean }) {
   const t = useT();
   const [toggling, setToggling] = useState<PlanService | null>(null);
+  const [togglingDatabase, setTogglingDatabase] = useState(false);
   return (
-    <div className="backup-holds">
+    <div className="backup-section">
       <div className="backup-label">{t("backup.external_plan")}</div>
       <p className="secondary">{t("backup.external_plan_text")}</p>
+      <div className="backup-path-line">
+        <Checkbox className="cluster gap-8" label={<b>{t("backup.external_database", productName())}</b>} checked={destination.database_included} onChange={() => setTogglingDatabase(true)} />
+        {!destination.database_included && <span className="secondary">{t("backup.external_database_off")}</span>}
+      </div>
       {destination.services.length === 0 ? (
         <p className="secondary">{t("backup.external_plan_empty")}</p>
       ) : (
@@ -253,6 +242,7 @@ function PlanList({ destination, namesMachine }: { destination: ExternalDestinat
         ))
       )}
       {toggling !== null && <PlanToggleDialog destination={destination} service={toggling} onClose={() => setToggling(null)} />}
+      {togglingDatabase && <PlanToggleDialog destination={destination} database={destination.database_included} onClose={() => setTogglingDatabase(false)} />}
     </div>
   );
 }
@@ -275,21 +265,34 @@ function PlanServiceState({ service }: { service: PlanService }) {
 }
 
 // Sortir un service du plan, ou l'y remettre : un geste de niveau 3, confirmé
-// d'un clic dans la fenêtre des gestes.
-export function PlanToggleDialog({ destination, service, onClose }: { destination: Pick<ExternalDestination, "id" | "name">; service: PlanService; onClose: () => void }) {
+// d'un clic dans la fenêtre des gestes. Avec database (l'état de la case), c'est
+// la base de Kagu qui sort du plan ou y revient, sans alerte.
+export function PlanToggleDialog({
+  destination,
+  service,
+  database,
+  onClose,
+}: {
+  destination: Pick<ExternalDestination, "id" | "name">;
+  service?: PlanService;
+  database?: boolean;
+  onClose: () => void;
+}) {
   const t = useT();
-  const including = service.state === "excluded";
+  const forDatabase = database !== undefined;
+  const including = forDatabase ? !database : service?.state === "excluded";
   const title = t(including ? "backup.external_include" : "backup.external_exclude");
+  const subject = forDatabase ? productName() : (service?.service_name ?? "");
+  const confirmKey = forDatabase ? (including ? "backup.external_database_on_confirm" : "backup.external_database_off_confirm") : including ? "backup.external_include_confirm" : "backup.external_exclude_confirm";
+  const perform = () => {
+    if (forDatabase) {
+      return setDestinationDatabase(destination.id, including);
+    }
+    const serviceID = service?.service_id ?? "";
+    return including ? includePlanService(destination.id, serviceID) : excludePlanService(destination.id, serviceID);
+  };
   return (
-    <ConfirmGesture
-      confirm={{ mode: "click" }}
-      title={title}
-      question={t(including ? "backup.external_include_confirm" : "backup.external_exclude_confirm", service.service_name, destination.name)}
-      confirmLabel={title}
-      perform={() => (including ? includePlanService(destination.id, service.service_id) : excludePlanService(destination.id, service.service_id))}
-      onDone={onClose}
-      onClose={onClose}
-    />
+    <ConfirmGesture confirm={{ mode: "click" }} title={title} question={t(confirmKey, subject, destination.name)} confirmLabel={title} perform={perform} onDone={onClose} onClose={onClose} />
   );
 }
 

@@ -61,7 +61,7 @@ func (d *Directory) JudgeAddress(request AddressRequest) (AddressRequest, error)
 		return AddressRequest{}, ErrAddressHostReserved
 	}
 	// Une adresse de service n'a pas de port : c'est celui du service.
-	if egress.HostName(request.Host) != request.Host {
+	if egress.HasPort(request.Host) {
 		return AddressRequest{}, ErrAddressHostInvalid
 	}
 	path := request.Path

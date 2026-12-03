@@ -128,6 +128,8 @@ func (w *world) SetUnitVersion(_ context.Context, unitID, version string) error 
 
 func (w *world) SetServiceLife(context.Context, string, directory.Life) error { return nil }
 
+func (w *world) PurgeService(context.Context, string) error { return nil }
+
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil
@@ -177,7 +179,7 @@ func upgradeBench(t *testing.T, change func(*world, *fakeMachines, *fakeRuns)) (
 	if change != nil {
 		change(w, machines, runs)
 	}
-	return deploy.New(w, w, machines, runs, w, w, slog.New(slog.DiscardHandler)), w
+	return deploy.New(w, w, machines, runs, w, nil, w, slog.New(slog.DiscardHandler)), w
 }
 
 // Le geste écrit la version, puis envoie le redéploiement dont le compose

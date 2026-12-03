@@ -42,6 +42,7 @@ import { InstallBlock } from "./InstallBlock";
 import { PartsBlock } from "./Parts";
 import { RetentionFields, type RetentionValues } from "./RetentionFields";
 import { sourceIcons } from "./SourceCard";
+import "./ResticWizard.scss";
 
 const scopes: readonly ResticScope[] = ["vm", "service"];
 

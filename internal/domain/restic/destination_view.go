@@ -28,9 +28,11 @@ type DestinationView struct {
 	Verdict Verdict
 	// Closed : la destination ouvre le dépôt des autres machines et en a
 	// plusieurs ; aucun ordre ne part plus vers ses sources (R-SAUV-9).
-	Closed   bool
-	Sources  []DestinationSourceView
-	Services []PlanServiceView
+	Closed bool
+	// La base de Kagu part chez cette destination (R-E3-2).
+	DatabaseIncluded bool
+	Sources          []DestinationSourceView
+	Services         []PlanServiceView
 }
 
 // DestinationSourceView est le dépôt d'une machine source chez la destination.
@@ -67,13 +69,13 @@ func destinationsOf(inputs overviewInputs, now time.Time) []DestinationView {
 		view := DestinationView{
 			ID: destination.ID, Name: destination.Name, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
 			Region: destination.Region, Prefix: destination.Prefix, Retention: destination.Retention, CreatedAt: destination.CreatedAt,
-			Test: destination.Test, Verdict: destination.Verdict, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
+			Test: destination.Test, Verdict: destination.Verdict, DatabaseIncluded: destination.DatabaseIncluded, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
 		}
 		for key, external := range inputs.externals {
 			if key.destination != destination.ID {
 				continue
 			}
-			right := inputs.machineMap[external.MachineID].Agent.Fit(agentpolicy.CapabilityResticProduce, "", inputs.orderEnd)
+			right := inputs.machineMap[external.MachineID].Agent.Fit(agentpolicy.CapabilityResticDatabase, "", inputs.orderEnd)
 			since := inputs.oldest[external.repo()]
 			if since.IsZero() {
 				since = destination.CreatedAt

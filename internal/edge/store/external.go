@@ -32,7 +32,7 @@ func externalSourceScope(column, destinationID, machineID string) seal.Scope {
 }
 
 const externalDestinationColumns = `id, name, kind, endpoint, bucket, region, prefix, keep_daily, keep_weekly, keep_monthly,
-	created_at, tested_at, test_state, test_reason, scoped, locked, single_machine, unlocked_reason`
+	database_included, created_at, tested_at, test_state, test_reason, scoped, locked, single_machine, unlocked_reason`
 
 func scanExternalDestination(row scanner) (restic.Destination, error) {
 	var destination restic.Destination
@@ -42,7 +42,7 @@ func scanExternalDestination(row scanner) (restic.Destination, error) {
 	retention := &destination.Retention
 	err := row.Scan(&destination.ID, &destination.Name, &destination.Kind, &destination.Endpoint, &destination.Bucket,
 		&destination.Region, &destination.Prefix, &retention.Daily, &retention.Weekly, &retention.Monthly,
-		&createdAt, &testedAt, &destination.Test.State, &destination.Test.Reason,
+		&destination.DatabaseIncluded, &createdAt, &testedAt, &destination.Test.State, &destination.Test.Reason,
 		&scoped, &locked, &singleMachine, &destination.Verdict.UnlockedReason)
 	destination.CreatedAt = time.Unix(createdAt, 0)
 	destination.Test.At = timeOf(testedAt)
@@ -77,10 +77,10 @@ func (db *DB) InsertExternalDestination(ctx context.Context, destination restic.
 		retention := destination.Retention
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO external_destinations (id, name, kind, endpoint, bucket, region, prefix, recovery_key,
-				keep_daily, keep_weekly, keep_monthly, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				keep_daily, keep_weekly, keep_monthly, database_included, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			destination.ID, destination.Name, destination.Kind, destination.Endpoint, destination.Bucket, destination.Region,
-			destination.Prefix, sealedKey, retention.Daily, retention.Weekly, retention.Monthly, destination.CreatedAt.Unix())
+			destination.Prefix, sealedKey, retention.Daily, retention.Weekly, retention.Monthly, destination.DatabaseIncluded, destination.CreatedAt.Unix())
 		if isUniqueViolation(err) {
 			return restic.ErrDestinationExists
 		}
@@ -148,6 +148,14 @@ func (db *DB) DeleteExternalDestination(ctx context.Context, id string) error {
 	result, err := db.sql.ExecContext(ctx, `DELETE FROM external_destinations WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("delete external destination: %w", err)
+	}
+	return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
+}
+
+func (db *DB) SetExternalDatabaseIncluded(ctx context.Context, id string, included bool) error {
+	result, err := db.sql.ExecContext(ctx, `UPDATE external_destinations SET database_included = ? WHERE id = ?`, included, id)
+	if err != nil {
+		return fmt.Errorf("set external database included: %w", err)
 	}
 	return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
 }

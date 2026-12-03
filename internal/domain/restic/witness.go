@@ -144,7 +144,7 @@ func (s *Service) sendProbeOrder(ctx context.Context, destination Destination, s
 	if err != nil {
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)
 	}
-	if err := judgeSourceRights(status, agentwire.ResticScopeService, action.OrderEnd(s.now())); err != nil {
+	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
 		return action.Run{}, err
 	}
 	kind, params := agentwire.KindResticExternalWitness, any(agentwire.ResticExternalWitnessParams{DestinationID: destination.ID})

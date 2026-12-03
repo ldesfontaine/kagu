@@ -82,7 +82,7 @@ func JudgedCapabilities() []string {
 	return []string{
 		agentpolicy.CapabilityAgentUpdate, agentpolicy.CapabilityDockerDeploy, agentpolicy.CapabilityDockerUpdate, agentpolicy.CapabilityBackupReceive,
 		agentpolicy.CapabilityBackupProduce, agentpolicy.CapabilityFilesWrite, agentpolicy.CapabilityProxmoxPower, agentpolicy.CapabilityProxmoxSnapshot,
-		agentpolicy.CapabilityResticTarget, agentpolicy.CapabilityResticProduce, agentpolicy.CapabilityResticDocker, agentpolicy.CapabilityResticVerify, agentpolicy.CapabilityResticBrowse, agentpolicy.CapabilityResticRestore,
+		agentpolicy.CapabilityResticTarget, agentpolicy.CapabilityResticProduce, agentpolicy.CapabilityResticDatabase, agentpolicy.CapabilityResticDocker, agentpolicy.CapabilityResticVerify, agentpolicy.CapabilityResticBrowse, agentpolicy.CapabilityResticRestore,
 	}
 }
 

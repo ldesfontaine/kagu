@@ -18,7 +18,7 @@ func levelDeclared() ServiceDefinition {
 		MachineID: "m_remote", Name: "blog", Title: "Blog", Nature: NatureApplication,
 		Origin: OriginCompose, ComposeProject: "blog", EnvironmentID: "env_1",
 		Units: []UnitDefinition{
-			{ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368", "8443"}, DataMounts: DataMountsOfPath("/var/lib/ghost")},
+			{ID: "unit_1", Name: "app", Image: "ghost", Version: "5.80", Ports: []string{"2368", "8443"}, DataMounts: []DataMount{{Name: "data", Path: "/var/lib/ghost"}}},
 			{ID: "unit_2", Name: "db", Image: "mysql", Version: "8.0"},
 		},
 	}
@@ -67,7 +67,9 @@ func TestR_D1_15_AnythingButTheVersionOfADeclaredImageIsLevel2(t *testing.T) {
 		"a declared file": func(t *testing.T, d *ServiceDefinition) {
 			d.Units[0] = levelDeclaredFile(t, d.Units[0], "/etc/nginx/nginx.conf", "events {}")
 		},
-		"a data folder": func(_ *testing.T, d *ServiceDefinition) { d.Units[0].DataMounts = DataMountsOfPath("/" + "etc") },
+		"a data folder": func(_ *testing.T, d *ServiceDefinition) {
+			d.Units[0].DataMounts = []DataMount{{Name: "data", Path: "/" + "etc"}}
+		},
 		"an added unit": func(_ *testing.T, d *ServiceDefinition) {
 			d.Units = append(d.Units, UnitDefinition{Name: "debug", Image: "busybox", Version: "1.36"})
 		},

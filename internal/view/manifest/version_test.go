@@ -493,3 +493,26 @@ func TestR_C1_2_APlanDoesNotLeaveADeployedServiceUnplaced(t *testing.T) {
 		}
 	}
 }
+
+// R-C1-9 : un export d'avant ce ticket écrit « data_path » ; en version 1 il
+// se lit comme le dossier que la migration 072 en a fait, nommé
+// directory.DataPathMount. Le fichier de version 2 le refuse toujours.
+func TestR_C1_9_AVersionOneDataPathIsReadAsTheFirstFolder(t *testing.T) {
+	b := newBench(t)
+	b.seed(t, false)
+	old := replaceOnce(t, versionOne(t), "        version: \"2.4.1\"\n", "        version: \"2.4.1\"\n        data_path: /var/www/html\n")
+	applied, _ := b.apply(t, old, false)
+	if applied.State != manifest.ApplyApplied {
+		t.Fatalf("apply: %+v", applied)
+	}
+	for _, unit := range b.serviceByID(t, wikiID).Units {
+		if unit.Name == "app" && directory.DataMountsSummary(unit.DataMounts) != directory.DataPathMount+":/var/www/html" {
+			t.Fatalf("data_path read as %q", directory.DataMountsSummary(unit.DataMounts))
+		}
+	}
+
+	two := strings.Replace(string(b.export(t)), "                data:\n", "                data_path: /x\n                data:\n", 1)
+	if plan := b.plan(t, two, false); !slices.Contains(problemKeys(plan), manifest.KeyUnknownKey) {
+		t.Fatalf("data_path in a version 2 file: %v", problemKeys(plan))
+	}
+}

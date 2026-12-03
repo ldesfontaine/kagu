@@ -215,7 +215,9 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 		units = append(units, unitRequest{
 			ID: unit.ID, Name: unit.Name, Image: unit.Image, Version: unit.Version, Digest: unit.Digest,
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: orEmpty(unit.Ports),
-			DataPath: directory.FirstDataPath(unit.DataMounts), UpdatePolicy: string(unit.UpdatePolicy),
+			DataMounts: httpx.ConvertAll(unit.DataMounts, dataMountRequestOf), UpdatePolicy: string(unit.UpdatePolicy),
+			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
+			Env: unit.Env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health.Clone(),
 		})
 	}
 	return declaredServiceRequest{
@@ -223,6 +225,10 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 		Origin: string(definition.Origin), ComposeProject: definition.ComposeProject,
 		Provides: provides, Units: units, EnvironmentID: definition.EnvironmentID,
 	}
+}
+
+func dataMountRequestOf(mount directory.DataMount) dataMountRequest {
+	return dataMountRequest{Name: mount.Name, Path: mount.Path, Dir: mount.Dir}
 }
 
 func (s *Server) ignoreKey(w http.ResponseWriter, r *http.Request) {

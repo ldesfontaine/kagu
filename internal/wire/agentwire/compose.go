@@ -29,7 +29,8 @@ import (
 // Compose), l'image épinglée (image:version, puis @sha256:… s'il y a une
 // empreinte), ses ports et, facultatifs, ses dossiers de données, sa
 // commande, sa limite de mémoire, ses variables, ses ports internes, les
-// unités qu'elle attend et son contrôle de santé.
+// unités qu'elle attend, son contrôle de santé et sa place sur les réseaux
+// du proxy.
 type ComposeUnit struct {
 	Name  string
 	Image string
@@ -51,6 +52,9 @@ type ComposeUnit struct {
 	// du contrôle de santé de la cible.
 	DependsOn []string
 	Health    *ComposeHealth
+	// JoinProxy : l'unité rejoint le réseau que son service, et lui seul,
+	// partage avec le proxy (R-ADR-9).
+	JoinProxy bool
 }
 
 // ComposeMount est un dossier de données : ./data/<Dir> monté sur Path.
@@ -147,6 +151,8 @@ const (
 	// Les conditions de depends_on : la cible a un contrôle de santé, ou non.
 	conditionHealthy = "service_healthy"
 	conditionStarted = "service_started"
+	// Le réseau du projet, que toute unité garde à côté de celui du proxy.
+	defaultNetwork = "default"
 )
 
 // IsComposeImage : une référence épinglée que Compose lit telle quelle.
@@ -231,6 +237,40 @@ func IsComposeDependsOn(unit string, dependsOn, units []string) bool {
 	return true
 }
 
+// IsComposeDependsOnAcyclic : vrai quand les dépendances (unité -> unités
+// qu'elle attend) ne forment aucune boucle. Seul juge du cycle : l'annuaire et
+// le rendu l'appellent, aucun n'a de parcours propre.
+func IsComposeDependsOnAcyclic(graph map[string][]string) bool {
+	const (
+		visiting = 1
+		done     = 2
+	)
+	state := make(map[string]int, len(graph))
+	var acyclicFrom func(node string) bool
+	acyclicFrom = func(node string) bool {
+		switch state[node] {
+		case visiting:
+			return false
+		case done:
+			return true
+		}
+		state[node] = visiting
+		for _, target := range graph[node] {
+			if !acyclicFrom(target) {
+				return false
+			}
+		}
+		state[node] = done
+		return true
+	}
+	for node := range graph {
+		if !acyclicFrom(node) {
+			return false
+		}
+	}
+	return true
+}
+
 // Clone rend une copie qui ne partage rien avec h, ses arguments compris ;
 // nil reste nil.
 func (h *ComposeHealth) Clone() *ComposeHealth {
@@ -257,10 +297,22 @@ func (h ComposeHealth) IsValid() bool {
 		h.StartPeriodSeconds >= 0 && h.StartPeriodSeconds <= maxHealthStartPeriod
 }
 
-// La forme du fichier. Rien d'autre ne s'y écrit.
+// ProxyNetworkOf : le réseau que ce service, et lui seul, partage avec le
+// proxy (R-ADR-9). L'agent le crée sous ce nom (T07-08).
+func ProxyNetworkOf(serviceID string) string {
+	return brand.ProxyNetwork + "-" + serviceID
+}
+
+// La forme du fichier. Rien d'autre ne s'y écrit. Les réseaux du proxy sont
+// créés par l'agent, jamais par Compose : external.
 type composeFile struct {
-	Name     string      `yaml:"name"`
-	Services serviceList `yaml:"services"`
+	Name     string                     `yaml:"name"`
+	Services serviceList                `yaml:"services"`
+	Networks map[string]externalNetwork `yaml:"networks,omitempty"`
+}
+
+type externalNetwork struct {
+	External bool `yaml:"external"`
 }
 
 // Une unité sans champ nouveau rend les octets d'avant T06-08 (R-D1-5), plus
@@ -282,6 +334,7 @@ type composeService struct {
 	Environment map[string]quotedText `yaml:"environment,omitempty"`
 	DependsOn   map[string]dependency `yaml:"depends_on,omitempty"`
 	Healthcheck *healthcheck          `yaml:"healthcheck,omitempty"`
+	Networks    *unitNetworks         `yaml:"networks,omitempty"`
 	MemLimit    string                `yaml:"mem_limit,omitempty"`
 	Labels      map[string]string     `yaml:"labels"`
 }
@@ -296,6 +349,16 @@ type logging struct {
 type loggingOptions struct {
 	MaxSize quotedText `yaml:"max-size"`
 	MaxFile quotedText `yaml:"max-file"`
+}
+
+// unitNetworks : le réseau du proxy qu'une unité rejoint, écrit comme la
+// liste [default, ce réseau].
+type unitNetworks struct {
+	proxyNetwork string
+}
+
+func (n unitNetworks) MarshalYAML() (any, error) {
+	return []string{defaultNetwork, n.proxyNetwork}, nil
 }
 
 // dependency : la forme longue de depends_on, la seule qui dit la condition.
@@ -366,11 +429,16 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	}
 	// healthy : chaque unité du service, et si elle a un contrôle de santé.
 	healthy := make(map[string]bool, len(units))
+	dependencies := make(map[string][]string, len(units))
 	for _, unit := range units {
 		if _, seen := healthy[unit.Name]; seen {
 			return nil, nil, ErrComposeUnitName
 		}
 		healthy[unit.Name] = unit.Health != nil
+		dependencies[unit.Name] = unit.DependsOn
+	}
+	if !IsComposeDependsOnAcyclic(dependencies) {
+		return nil, nil, ErrComposeDependsOn
 	}
 	dataDirs, err = dataDirsOf(units)
 	if err != nil {
@@ -383,6 +451,9 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 			return nil, nil, err
 		}
 		file.Services = append(file.Services, namedService{name: unit.Name, service: entry})
+		if entry.Networks != nil {
+			file.declareExternal(entry.Networks.proxyNetwork)
+		}
 	}
 	var buffer bytes.Buffer
 	encoder := yaml.NewEncoder(&buffer)
@@ -444,10 +515,28 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 	if err := entry.addNewFields(unit, healthy); err != nil {
 		return composeService{}, err
 	}
+	entry.addProxyNetwork(serviceID, unit)
 	if err := entry.addCommandAndMemory(unit); err != nil {
 		return composeService{}, err
 	}
 	return entry, nil
+}
+
+// addProxyNetwork place l'unité sur le réseau de son service (R-ADR-9). La
+// forme de l'unité du proxy vient avec T07-01.
+func (entry *composeService) addProxyNetwork(serviceID string, unit ComposeUnit) {
+	if unit.JoinProxy {
+		entry.Networks = &unitNetworks{proxyNetwork: ProxyNetworkOf(serviceID)}
+	}
+}
+
+// declareExternal déclare au niveau du fichier un réseau qu'une unité
+// rejoint ; default, celui du projet, ne se déclare pas.
+func (file *composeFile) declareExternal(network string) {
+	if file.Networks == nil {
+		file.Networks = make(map[string]externalNetwork, 1)
+	}
+	file.Networks[network] = externalNetwork{External: true}
 }
 
 // dataDirsOf juge les dossiers de données du fichier (R-D1-4) : chacun un
@@ -627,8 +716,10 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string) error {
 
 // composeUnitOf relit une unité : l'image, la commande, les ports, les
 // montages, les variables, les ports internes, les noms des unités
-// attendues, le contrôle de santé et la limite de mémoire. Le reste (restart, env_file, labels, la condition
-// d'une dépendance) se réécrit à l'identique ou fait échouer la comparaison.
+// attendues, le contrôle de santé, la limite de mémoire et la place sur un
+// réseau du proxy. Le reste (restart, env_file, labels, la condition d'une
+// dépendance, le nom d'un réseau, extra_hosts, les réseaux du fichier) se
+// réécrit à l'identique ou fait échouer la comparaison.
 func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 	var read struct {
 		Image       string                `yaml:"image"`
@@ -640,6 +731,7 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		Environment map[string]string     `yaml:"environment"`
 		DependsOn   map[string]dependency `yaml:"depends_on"`
 		Healthcheck *healthcheck          `yaml:"healthcheck"`
+		Networks    yaml.Node             `yaml:"networks"`
 		MemLimit    *string               `yaml:"mem_limit"`
 	}
 	if key.Kind != yaml.ScalarNode || value.Decode(&read) != nil || len(read.Volumes) > MaxDataMounts {
@@ -649,6 +741,9 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		Name: key.Value, Image: read.Image, Command: read.Command, Entrypoint: read.Entrypoint,
 		Ports: read.Ports, Expose: read.Expose, Env: read.Environment,
 		DependsOn: slices.Sorted(maps.Keys(read.DependsOn)),
+	}
+	if !unit.readProxyNetwork(read.Networks) {
+		return ComposeUnit{}, ErrComposeNotOurs
 	}
 	if read.MemLimit != nil {
 		megabytes, isOurs := megabytesOf(*read.MemLimit)
@@ -672,6 +767,25 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		unit.DataMounts = append(unit.DataMounts, mount)
 	}
 	return unit, nil
+}
+
+// readProxyNetwork relit les réseaux d'une unité : une liste de deux noms qui
+// commence par default la fait rejoindre le réseau de son service. Les noms
+// ne sont pas relus : le rendu les écrit depuis le service de l'ordre, la
+// comparaison juge. Une carte est refusée.
+func (unit *ComposeUnit) readProxyNetwork(networks yaml.Node) bool {
+	switch networks.Kind {
+	case 0:
+		return true
+	case yaml.SequenceNode:
+		var joined []string
+		if networks.Decode(&joined) != nil || len(joined) != 2 || joined[0] != defaultNetwork {
+			return false
+		}
+		unit.JoinProxy = true
+		return true
+	}
+	return false
 }
 
 // composeMountOf relit un montage ./data/<dir>:<chemin> ; le dir et le

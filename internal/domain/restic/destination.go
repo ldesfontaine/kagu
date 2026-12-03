@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -115,7 +116,7 @@ func (s *Service) CreateDestination(ctx context.Context, definition DestinationD
 	}
 	destination := Destination{
 		ID: id, Name: definition.Name, Kind: DestinationKindS3, Endpoint: definition.Endpoint, Bucket: definition.Bucket,
-		Region: definition.Region, Prefix: definition.Prefix, Retention: ExternalRetention(), CreatedAt: s.now(),
+		Region: definition.Region, Prefix: definition.Prefix, Retention: ExternalRetention(), DatabaseIncluded: true, CreatedAt: s.now(),
 	}
 	if err := s.store.InsertExternalDestination(ctx, destination, key, sources); err != nil {
 		return CreatedDestination{}, err
@@ -140,7 +141,7 @@ func (s *Service) newSource(ctx context.Context, destinationID, prefix string, k
 	if err != nil {
 		return ExternalSource{}, fmt.Errorf("get source machine: %w", err)
 	}
-	if err := judgeSourceRights(source, agentwire.ResticScopeService, at); err != nil {
+	if err := judgeRepositoryRight(source, at); err != nil {
 		return ExternalSource{}, err
 	}
 	password, err := key.Password(recovery.MachineLabel(source.ID))
@@ -263,7 +264,7 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err != nil {
 		return fmt.Errorf("get source machine: %w", err)
 	}
-	if err := judgeSourceRights(status, agentwire.ResticScopeService, action.OrderEnd(s.now())); err != nil {
+	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
 		return err
 	}
 	params, err := json.Marshal(agentwire.ResticExternalProvisionParams{
@@ -442,6 +443,29 @@ func (s *Service) afterPlanChange(ctx context.Context, verb audit.Action, destin
 	return nil
 }
 
+// SetDatabaseIncluded coche ou décoche la base de Kagu pour une destination :
+// décochée, sa sauvegarde sort du plan et la nuit n'y envoie plus rien ; un
+// choix, sans alerte (R-E3-18). L'archive locale du plan de la base reste.
+func (s *Service) SetDatabaseIncluded(ctx context.Context, destinationID string, included bool) error {
+	destination, err := s.store.GetExternalDestination(ctx, destinationID)
+	if err != nil {
+		return err
+	}
+	if destination.DatabaseIncluded == included {
+		return nil
+	}
+	if err := s.store.SetExternalDatabaseIncluded(ctx, destinationID, included); err != nil {
+		return err
+	}
+	if err := s.SyncPlan(ctx); err != nil {
+		return err
+	}
+	s.auditor.Record(ctx, audit.Event{Action: audit.ResticDestinationDatabase, ObjectID: destinationID, ObjectName: destination.Name, Details: audit.Details{"included": strconv.FormatBool(included)}})
+	s.Supervise(ctx)
+	s.changed()
+	return nil
+}
+
 // SyncPlan met les sauvegardes d'office d'accord avec le plan : une ligne de
 // restic_backups par service du plan et par destination, qui y entre quand le
 // service y entre (destination créée, service déclaré, remis dans le plan,
@@ -481,7 +505,7 @@ func (s *Service) SyncPlan(ctx context.Context) error {
 			if !hasExternalSource(sources, destination.ID, service.MachineID) {
 				continue
 			}
-			planned[destination.ID+"/"+service.ID] = true
+			planned[plannedKey(destination.ID, service.ID)] = true
 			if slices.ContainsFunc(backups, func(backup Backup) bool {
 				return backup.DestinationID == destination.ID && backup.ServiceID == service.ID
 			}) {
@@ -491,9 +515,12 @@ func (s *Service) SyncPlan(ctx context.Context) error {
 				return err
 			}
 		}
+		if err := s.planDatabase(ctx, destination, sources, backups, planned); err != nil {
+			return err
+		}
 	}
 	for _, backup := range backups {
-		if backup.DestinationID == "" || planned[backup.DestinationID+"/"+backup.ServiceID] {
+		if backup.DestinationID == "" || planned[plannedKeyOf(backup)] {
 			continue
 		}
 		if err := s.store.DeleteResticBackup(ctx, backup.ID); err != nil && !errors.Is(err, ErrBackupNotFound) {
@@ -501,6 +528,19 @@ func (s *Service) SyncPlan(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// plannedKey nomme une ligne du plan : le service d'une destination, ou la
+// base (databasePlanned) ; plannedKeyOf la tire d'une sauvegarde écrite.
+func plannedKey(destinationID, subject string) string {
+	return destinationID + "/" + subject
+}
+
+func plannedKeyOf(backup Backup) string {
+	if backup.Scope == agentwire.ResticScopeDatabase {
+		return plannedKey(backup.DestinationID, databasePlanned)
+	}
+	return plannedKey(backup.DestinationID, backup.ServiceID)
 }
 
 // insertPlannedBackup écrit la ligne qui porte l'état de la sauvegarde d'un

@@ -324,7 +324,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	backups.SetGuests(db)
 	backups.SetWatcher(bus)
 	backups.SetAuditor(journal)
-	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
+	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
 	actions.SetServiceUpdates(deployer)
 	actions.SetServiceLives(deployer)
 	sshKeys := sshkeys.New(db, logger)
@@ -352,6 +352,10 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	resticBackups.SetAuditor(journal)
 	resticBackups.SetAlerter(alerts)
 	resticBackups.SetLifetime(lifetime)
+	// La base vers une destination externe, branchée comme dans serve.
+	resticBackups.SetDatabaseArchiver(backups)
+	resticBackups.SetChain(actions)
+	backups.SetDatabaseCarrier(resticBackups)
 	relay := restic.NewBroker(machines, db, nil, logger)
 	t.Cleanup(func() {
 		stopServer()
