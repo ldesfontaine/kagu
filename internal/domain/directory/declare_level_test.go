@@ -247,3 +247,8 @@ func (hosts hostsResolver) LookupIPAddr(_ context.Context, host string) ([]net.I
 	}
 	return addresses, nil
 }
+
+// LookupNS : aucun hôte de la table n'est l'apex d'une zone.
+func (hosts hostsResolver) LookupNS(_ context.Context, host string) ([]*net.NS, error) {
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}

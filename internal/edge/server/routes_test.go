@@ -109,6 +109,11 @@ func (publicResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr
 	return []net.IPAddr{{IP: net.ParseIP("203.0.113.10")}}, nil
 }
 
+// LookupNS : aucun nom du banc n'est l'apex d'une zone.
+func (publicResolver) LookupNS(_ context.Context, host string) ([]*net.NS, error) {
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
 // Le serveur de test tourne sur le vrai composant machine et une vraie base
 // SQLite temporaire, avec la machine Kagu déjà en place. Il est
 // configuré comme une installation qui a passé sa première configuration : un

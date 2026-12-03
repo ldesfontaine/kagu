@@ -197,6 +197,8 @@ const machineFields: FieldsOf<Machine> = {
   roles: shape<MachineRole>("MachineRole", { name: value, version: value }),
   role: value,
   modules: value,
+  base_domain: value,
+  public_name: value,
   kind: value,
   kind_override: value,
   host: shape<MachineHost>("MachineHost", { machine_id: value, machine_name: value, node: value, source: value }),
@@ -812,6 +814,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
       answer: shape("AddressAnswerLine", { ...addressLine, code: value, received: value }),
     }),
   }),
+  proposed_address: value,
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {
@@ -1138,6 +1141,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
   releases: shape<ServiceRelease>("ServiceRelease", {
     number: value,
     state: value,
+    image_digests: dictionaryOf(value),
     judged_by: value,
     reason: value,
     run_id: value,

@@ -57,3 +57,10 @@ func CanonicalHost(hostPort string) string {
 	}
 	return host
 }
+
+// IsBelow dit si host est un nom sous domain, par labels entiers : mysslip.io
+// n'est pas sous sslip.io, et le domaine n'est pas sous lui-même. Les deux
+// sont déjà sous la forme de CanonicalHost ; un domaine vide n'a rien dessous.
+func IsBelow(host, domain string) bool {
+	return domain != "" && strings.HasSuffix(host, "."+domain)
+}

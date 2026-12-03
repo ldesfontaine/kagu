@@ -12,7 +12,7 @@ import { PageHead } from "../components/PageHead";
 import { Tile, TileGrid } from "../components/Tile";
 import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useT } from "../i18n/context";
-import { projectHasPage, projectTarget, projectsPath, servicePath, showsEnvironments } from "../lib/hierarchy";
+import { newServicePath, projectHasPage, projectTarget, projectsPath, servicePath, showsEnvironments } from "../lib/hierarchy";
 import { mainEnvironmentOf } from "../lib/projects";
 import { useProjectGestures } from "./projects/projectGestures";
 
@@ -41,7 +41,7 @@ function ProjectView({ project }: { project: Project }) {
         subtitle={project.title}
         actions={
           <>
-            <ActionButton route="POST /api/directory/services" icon="plus" to="/services/annuaire/nouveau">
+            <ActionButton route="POST /api/directory/services" icon="plus" to={newServicePath}>
               {t("project.new_service")}
             </ActionButton>
             <MoreMenu actions={gestures.actions} />

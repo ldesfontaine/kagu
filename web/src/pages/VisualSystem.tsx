@@ -23,6 +23,8 @@ import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
+import { MachineDomains } from "../components/MachineDomains";
+import { ProposedAddress } from "../components/ProposedAddress";
 import { ReleaseTimeline } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
@@ -570,6 +572,14 @@ export function VisualSystem() {
                 </nav>
               </CardBody>
             </Card>
+            <div className="grid-2">
+              <MachineDomains machine={{ id: "vps-paris-1", base_domain: "", public_name: "" }} />
+              <MachineDomains machine={{ id: "vps-paris-1", base_domain: "apps.example.org", public_name: "vps-paris-1.example.org" }} />
+            </div>
+            <div className="grid-2">
+              <ProposedAddress host="" machineID="vps-paris-1" />
+              <ProposedAddress host="wiki.apps.example.org" machineID="vps-paris-1" />
+            </div>
           </section>
 
           <section>
@@ -673,7 +683,7 @@ function ReleasesSample() {
   const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
-      number, state, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
       compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
     };
   };

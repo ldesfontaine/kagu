@@ -8,6 +8,7 @@ import { ConfirmInline } from "../../components/ConfirmInline";
 import { Failure } from "../../components/Failure";
 import { Field, Input } from "../../components/Field";
 import { FormActions, FormBody } from "../../components/FormBody";
+import { ProposedAddress } from "../../components/ProposedAddress";
 import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
 
@@ -17,7 +18,7 @@ import { useT } from "../../i18n/context";
 // aucune route n'est écrite sur une machine. Le serveur juge le nom : celui de
 // l'interface et celui d'un autre service sont refusés (l'erreur se lit sous
 // le formulaire).
-export function AddressesTab({ serviceID, addresses }: { serviceID: string; addresses: Address[] }) {
+export function AddressesTab({ serviceID, machineID, proposedAddress, addresses }: { serviceID: string; machineID: string; proposedAddress: string; addresses: Address[] }) {
   const t = useT();
   const action = useAction();
   return (
@@ -42,7 +43,7 @@ export function AddressesTab({ serviceID, addresses }: { serviceID: string; addr
           </div>
         ))}
       </CardBody>
-      <AddAddress serviceID={serviceID} />
+      <AddAddress serviceID={serviceID} machineID={machineID} proposedAddress={proposedAddress} />
     </Card>
   );
 }
@@ -61,7 +62,9 @@ function RemoveAddress({ serviceID, address }: { serviceID: string; address: Add
   );
 }
 
-function AddAddress({ serviceID }: { serviceID: string }) {
+// Sans domaine de base sur la machine du service, le geste qui le pose ; avec,
+// l'adresse que le serveur propose (il la compose, l'écran la montre).
+function AddAddress({ serviceID, machineID, proposedAddress }: { serviceID: string; machineID: string; proposedAddress: string }) {
   const t = useT();
   const action = useAction();
   const [host, setHost] = useState("");
@@ -76,6 +79,7 @@ function AddAddress({ serviceID }: { serviceID: string }) {
     });
   return (
     <FormBody onSubmit={submit} error={action.error} actions={<FormActions submitLabel={t("address.add")} submitIcon="plus" busy={action.busy} canSubmit={host.trim() !== ""} />}>
+      <ProposedAddress host={proposedAddress} machineID={machineID} />
       <Field label={t("address.host_label")} htmlFor="address-host" help={t("address.host_help")}>
         <Input id="address-host" type="text" value={host} onChange={(event) => setHost(event.target.value)} maxLength={253} autoComplete="off" required />
       </Field>

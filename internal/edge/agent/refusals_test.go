@@ -46,7 +46,7 @@ func TestDeployService_RefusesBeforeWritingWhenTheAccountCannotUseDocker(t *test
 				t.Errorf("output %v", output)
 			}
 			b.assertUntouched(t)
-			result := dockerResultOf("run1", nil, err)
+			result := dockerResultOf("run1", nil, deployTrail{}, err)
 			if result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonDockerDenied {
 				t.Errorf("result %+v", result)
 			}
@@ -69,7 +69,7 @@ func TestDeployService_RefusesBeforeWritingWhenTheAccountDoesNotOwnTheRoot(t *te
 		t.Errorf("the check was asked about %v, not the services root %s", asked, b.root)
 	}
 	b.assertUntouched(t)
-	result := dockerResultOf("run1", nil, err)
+	result := dockerResultOf("run1", nil, deployTrail{}, err)
 	if result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonPathDenied {
 		t.Errorf("result %+v", result)
 	}
@@ -81,13 +81,13 @@ func TestDeployService_UnwritableIsARefusalOnlyBeforeTheFirstWrite(t *testing.T)
 	b := newDockerBench(t)
 	b.tools.checks.writable = func(string) string { return agentwire.ReasonPathUnwritable }
 	_, err := b.tools.deployAndJudge(context.Background(), b.job(false))
-	if result := dockerResultOf("run1", nil, err); result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonPathUnwritable {
+	if result := dockerResultOf("run1", nil, deployTrail{}, err); result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonPathUnwritable {
 		t.Errorf("judged before writing: %+v", result)
 	}
 	b.assertUntouched(t)
 
 	failed := failWith(agentwire.ReasonPathUnwritable, errors.New("write compose.yml"))
-	if result := dockerResultOf("run1", nil, failed); result.State != agentwire.ActionFailed {
+	if result := dockerResultOf("run1", nil, deployTrail{}, failed); result.State != agentwire.ActionFailed {
 		t.Errorf("a write that failed after the folder was touched is a failure: %+v", result)
 	}
 }

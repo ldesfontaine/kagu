@@ -21,6 +21,9 @@ const (
 	// KeyWarnNewRegistry : un dépôt d'image qu'aucun service de l'annuaire
 	// n'utilise aujourd'hui.
 	KeyWarnNewRegistry = "manifest.warn_new_registry"
+	// KeyWarnRegistryLocal : une image dont le registre est sur la machine ou
+	// son réseau, que la déclaration refuse à un jeton (R-D1-16).
+	KeyWarnRegistryLocal = "manifest.warn_registry_local"
 	// KeyWarnCommand : ce qu'une unité exécute, ajouté ou changé : command,
 	// entrypoint ou le test de santé.
 	KeyWarnCommand = "manifest.warn_command"
@@ -33,7 +36,7 @@ const (
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnCommand, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnProbePrivate, KeyWarnSocle}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -51,6 +54,7 @@ type Warning struct {
 func (b *builder) warnings(steps []step) []Warning {
 	found := []Warning{}
 	found = append(found, b.newRegistryWarnings(steps)...)
+	found = append(found, b.registryLocalWarnings(steps)...)
 	found = append(found, commandWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
@@ -104,6 +108,25 @@ func (b *builder) newRegistryWarnings(steps []step) []Warning {
 			}
 			seen = append(seen, repository)
 			found = append(found, warningOn(next.change, KeyWarnNewRegistry, repository))
+		}
+	}
+	return found
+}
+
+// registryLocalWarnings signale chaque registre local d'une image que le plan
+// écrit : les registres nouveaux et le juge sont ceux de la déclaration
+// (directory.NewRegistries, Directory.RegistryIsLocal). Une image qui reste ne
+// se rejuge pas.
+func (b *builder) registryLocalWarnings(steps []step) []Warning {
+	if b.current.RegistryIsLocal == nil {
+		return nil
+	}
+	var found []Warning
+	for _, next := range writtenServices(steps) {
+		for _, host := range directory.NewRegistries(next.service.Before, next.service.Wanted) {
+			if b.current.RegistryIsLocal(host) {
+				found = append(found, warningOn(next.change, KeyWarnRegistryLocal, host))
+			}
 		}
 	}
 	return found

@@ -16,6 +16,9 @@ export interface Crumb {
 
 export const projectsPath = "/projets";
 
+// « Nouveau service › Une image » : la porte de tout nouveau service.
+export const newServicePath = "/services/nouveau";
+
 // La liste des services non rangés : la recherche à plat, filtrée.
 export const unfiledPath = "/services?non-range=1";
 

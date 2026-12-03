@@ -54,10 +54,22 @@ type stubJudge struct {
 	verdicts map[string]directory.Verdict
 }
 
-func (judge *stubJudge) Judge(_ context.Context, address directory.Address, _ []string) directory.Verdict {
+func (judge *stubJudge) Judge(_ context.Context, address directory.Address, _ directory.MachineReach) directory.Verdict {
 	judge.mu.Lock()
 	defer judge.mu.Unlock()
 	return judge.verdicts[address.Host]
+}
+
+// CheckBaseDomain rend le verdict imposé à l'enregistrement générique ;
+// sans, le générique est bon.
+func (judge *stubJudge) CheckBaseDomain(_ context.Context, reach directory.MachineReach) directory.BaseDomainVerdict {
+	judge.mu.Lock()
+	defer judge.mu.Unlock()
+	verdict := judge.verdicts["*."+reach.BaseDomain]
+	if verdict.Name.Tone == "" {
+		verdict.Name.Tone = directory.ToneOK
+	}
+	return directory.BaseDomainVerdict{CheckedAt: verdictAt, Name: "kagu-0123456789abcdef." + reach.BaseDomain, VerdictLine: verdict.Name}
 }
 
 var verdictAt = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)

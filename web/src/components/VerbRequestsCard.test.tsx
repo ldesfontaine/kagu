@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
-import { addServiceAddress } from "../lib/verbRequests";
+import { addServiceAddress, setBaseDomain } from "../lib/verbRequests";
 import { VerbRequestsCard } from "./VerbRequestsCard";
 
 const addressRequest: VerbRequest = {
@@ -69,7 +69,7 @@ const confirmable = (JSON.parse(Object.values(verbsFile)[0] ?? "") as { verbs: {
   (verb) => verb.level >= 2 && verb.token,
 );
 
-const dedicatedPhrases = [addServiceAddress, "machine.delete"];
+const dedicatedPhrases = [addServiceAddress, setBaseDomain, "machine.delete"];
 
 test("R-A4-7 : chaque verbe à confirmer cite chaque champ de son corps avec son libellé, et seule machine.delete ouvre la fenêtre d'une machine", () => {
   expect(confirmable.length).toBeGreaterThan(0);
