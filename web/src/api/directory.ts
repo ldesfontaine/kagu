@@ -208,6 +208,8 @@ export interface AddressesResponse {
 export interface DeclaredServiceDetail extends DeclaredService {
   links: ServiceBindings;
   addresses: Address[];
+  // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
+  proposed_address: string;
 }
 
 export interface DeclaredServicesResponse {
@@ -471,6 +473,27 @@ export function useProject(id: string | null): Resource<Project> {
   return useResource<Project>(id === null ? null : () => projectPath(id));
 }
 
+// Ce qu'un service en déclaration recevrait comme adresse : la machine, son
+// rangement (vides : non rangé) et son nom.
+export interface AddressProposalFor {
+  machineID: string;
+  projectID: string;
+  environmentID: string;
+  name: string;
+}
+
+// host vide : la machine n'a pas de domaine de base.
+export interface AddressProposal {
+  host: string;
+}
+
+// L'adresse que le serveur propose (R-D5-6) ; l'écran ne la compose pas.
+// wanted nul : rien à lire.
+export function useAddressProposal(wanted: AddressProposalFor | null): Resource<AddressProposal> {
+  const query = wanted === null ? null : new URLSearchParams({ machine_id: wanted.machineID, project_id: wanted.projectID, environment_id: wanted.environmentID, name: wanted.name });
+  return useResource<AddressProposal>(query === null ? null : `${directoryPath}/address-proposal?${query.toString()}`);
+}
+
 // D'où part une proposition : un conteneur que la machine montre, ou une unité
 // systemd qu'elle a relevée.
 export type ProposalSource = { container: string } | { machine: string; unit: string };
@@ -680,6 +703,9 @@ export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awa
 export interface ServiceRelease {
   number: number;
   state: ReleaseState;
+  // L'empreinte tirée de l'image de chaque unité ; null si l'ordre n'en a
+  // rapporté aucune.
+  image_digests: Record<string, string> | null;
   judged_by: string;
   reason: string;
   // null une fois le run purgé.

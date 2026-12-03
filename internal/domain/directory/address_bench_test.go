@@ -67,6 +67,11 @@ func (r benchResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAdd
 	return resolved, nil
 }
 
+// LookupNS : aucun nom du banc n'est l'apex d'une zone.
+func (r benchResolver) LookupNS(_ context.Context, host string) ([]*net.NS, error) {
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
 type benchProber struct{ bench *verdictBench }
 
 func (p benchProber) Check(_ context.Context, task probe.Task, _ time.Time) probe.Result {
@@ -95,7 +100,7 @@ func (b *verdictBench) run(t *testing.T, host string, now time.Time) verdictLine
 		prober: benchProber{b},
 		now:    func() time.Time { return now },
 	}
-	verdict := checker.Judge(context.Background(), Address{Host: host, Path: DefaultAddressPath}, b.MachineCarries)
+	verdict := checker.Judge(context.Background(), Address{Host: host, Path: DefaultAddressPath}, MachineReach{Addresses: b.MachineCarries})
 	return verdictLines{
 		Name:        linesOf(verdict.Name),
 		Certificate: linesOf(verdict.Certificate.VerdictLine),

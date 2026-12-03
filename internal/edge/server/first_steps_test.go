@@ -50,8 +50,8 @@ func TestFirstSteps_SSOHasNoCodeLine(t *testing.T) {
 	}
 	var response firstStepsResponse
 	decodeAPI(t, got, &response)
-	if len(response.Steps) != 3 {
-		t.Fatalf("steps %+v, want three", response.Steps)
+	if len(response.Steps) != 4 {
+		t.Fatalf("steps %+v, want four", response.Steps)
 	}
 	for _, line := range response.Steps {
 		if line.Step == string(firststeps.StepTOTP) {

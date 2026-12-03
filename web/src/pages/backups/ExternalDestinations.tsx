@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   deleteExternalDestination,
   excludePlanService,
+  setDestinationDatabase,
   fetchExternalDestinationDeletePlan,
   includePlanService,
   setEnvironmentBackup,
@@ -29,6 +30,7 @@ import { useI18n, useT, type Translate } from "../../i18n/context";
 import { declaredRetention, externalTestText, externalTestTones, forgetView, protectionReasonText, repositoryVerifyView } from "../../lib/backupOverview";
 import { newExternalDestinationPath } from "../../lib/backups";
 import { showsEnvironments, showsMachine } from "../../lib/hierarchy";
+import { productName } from "../../lib/product";
 import { ago } from "../../lib/time";
 
 // « Destinations externes » : un stockage S3 loué, hors des machines. Une
@@ -158,10 +160,15 @@ function reasonOf(t: Translate, reason: string): string {
 function PlanList({ destination, namesMachine }: { destination: ExternalDestination; namesMachine: boolean }) {
   const t = useT();
   const [toggling, setToggling] = useState<PlanService | null>(null);
+  const [togglingDatabase, setTogglingDatabase] = useState(false);
   return (
     <div className="backup-section">
       <div className="backup-label">{t("backup.external_plan")}</div>
       <p className="secondary">{t("backup.external_plan_text")}</p>
+      <div className="backup-path-line">
+        <Checkbox className="cluster gap-8" label={<b>{t("backup.external_database", productName())}</b>} checked={destination.database_included} onChange={() => setTogglingDatabase(true)} />
+        {!destination.database_included && <span className="secondary">{t("backup.external_database_off")}</span>}
+      </div>
       {destination.services.length === 0 ? (
         <p className="secondary">{t("backup.external_plan_empty")}</p>
       ) : (
@@ -180,6 +187,7 @@ function PlanList({ destination, namesMachine }: { destination: ExternalDestinat
         ))
       )}
       {toggling !== null && <PlanToggleDialog destination={destination} service={toggling} onClose={() => setToggling(null)} />}
+      {togglingDatabase && <PlanToggleDialog destination={destination} database={destination.database_included} onClose={() => setTogglingDatabase(false)} />}
     </div>
   );
 }
@@ -202,21 +210,34 @@ function PlanServiceState({ service }: { service: PlanService }) {
 }
 
 // Sortir un service du plan, ou l'y remettre : un geste de niveau 3, confirmé
-// d'un clic dans la fenêtre des gestes.
-export function PlanToggleDialog({ destination, service, onClose }: { destination: Pick<ExternalDestination, "id" | "name">; service: PlanService; onClose: () => void }) {
+// d'un clic dans la fenêtre des gestes. Avec database (l'état de la case), c'est
+// la base de Kagu qui sort du plan ou y revient, sans alerte.
+export function PlanToggleDialog({
+  destination,
+  service,
+  database,
+  onClose,
+}: {
+  destination: Pick<ExternalDestination, "id" | "name">;
+  service?: PlanService;
+  database?: boolean;
+  onClose: () => void;
+}) {
   const t = useT();
-  const including = service.state === "excluded";
+  const forDatabase = database !== undefined;
+  const including = forDatabase ? !database : service?.state === "excluded";
   const title = t(including ? "backup.external_include" : "backup.external_exclude");
+  const subject = forDatabase ? productName() : (service?.service_name ?? "");
+  const confirmKey = forDatabase ? (including ? "backup.external_database_on_confirm" : "backup.external_database_off_confirm") : including ? "backup.external_include_confirm" : "backup.external_exclude_confirm";
+  const perform = () => {
+    if (forDatabase) {
+      return setDestinationDatabase(destination.id, including);
+    }
+    const serviceID = service?.service_id ?? "";
+    return including ? includePlanService(destination.id, serviceID) : excludePlanService(destination.id, serviceID);
+  };
   return (
-    <ConfirmGesture
-      confirm={{ mode: "click" }}
-      title={title}
-      question={t(including ? "backup.external_include_confirm" : "backup.external_exclude_confirm", service.service_name, destination.name)}
-      confirmLabel={title}
-      perform={() => (including ? includePlanService(destination.id, service.service_id) : excludePlanService(destination.id, service.service_id))}
-      onDone={onClose}
-      onClose={onClose}
-    />
+    <ConfirmGesture confirm={{ mode: "click" }} title={title} question={t(confirmKey, subject, destination.name)} confirmLabel={title} perform={perform} onDone={onClose} onClose={onClose} />
   );
 }
 

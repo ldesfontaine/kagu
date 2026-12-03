@@ -29,11 +29,13 @@ func grantedRight(name string) string {
 	return name
 }
 
-// everyRightBut rend tous les droits sauf missing.
+// everyRightBut rend tous les droits sauf missing, et sauf le droit large qui
+// le couvre : restic.produce couvre restic.database (ARB-69).
 func everyRightBut(missing string) string {
 	var granted []string
-	for _, name := range agentpolicy.CapabilityNames() {
-		if name != missing {
+	for _, name := range agentpolicy.Names() {
+		covers := missing == agentpolicy.CapabilityResticDatabase && name == agentpolicy.CapabilityResticProduce
+		if name != missing && !covers {
 			granted = append(granted, grantedRight(name))
 		}
 	}
@@ -50,6 +52,8 @@ func readableParams(t *testing.T, kind agentwire.Kind) json.RawMessage {
 		params = agentwire.ResticRetainParams{User: "vps", KeepDaily: 7}
 	case agentwire.KindResticVerify:
 		params = agentwire.ResticVerifyParams{User: "vps"}
+	case agentwire.KindResticBackup:
+		params = agentwire.ResticBackupParams{Target: "vps", Scope: agentwire.ResticScopeService, Service: "ghost"}
 	case agentwire.KindRightRequest:
 		params = agentwire.RightRequestParams{Right: agentpolicy.CapabilityResticProduce}
 	default:

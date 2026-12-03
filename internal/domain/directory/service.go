@@ -100,9 +100,10 @@ type Store interface {
 	AddressHostHolder(ctx context.Context, host string) (string, error)
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
-	// MachineAddress rend l'adresse par laquelle la machine se présente à
-	// serve ; vide tant qu'elle n'en a pas donné.
-	MachineAddress(ctx context.Context, machineID string) (string, error)
+	// MachineReach rend l'adresse par laquelle la machine se présente à serve
+	// (vide tant qu'elle n'en a pas donné), son domaine de base et son nom
+	// public ; machine.ErrNotFound pour une machine inconnue.
+	MachineReach(ctx context.Context, machineID string) (MachineReach, error)
 }
 
 // Containers est ce que l'annuaire lit des conteneurs observés : les
@@ -386,7 +387,7 @@ const (
 // registre local tant qu'elle n'a pas confirmé ; un nom non résolu s'écrit
 // sans question, le serveur ne résout pas comme la machine qui tire.
 func (d *Directory) CheckRegistries(ctx context.Context, before, after ServiceDefinition, declarant Declarant) error {
-	for _, host := range newRegistries(before, after) {
+	for _, host := range NewRegistries(before, after) {
 		if refusesRegistry(declarant, d.judgeRegistryHost(ctx, host)) {
 			return ErrRegistryLocal
 		}
@@ -404,12 +405,12 @@ func refusesRegistry(declarant Declarant, host registryHost) bool {
 	return false
 }
 
-// newRegistries rend, sans doublon, le registre de chaque image nouvelle de
+// NewRegistries rend, sans doublon, le registre de chaque image nouvelle de
 // after : une unité ajoutée, ou une unité gardée dont le registre change, les
 // unités appariées par identifiant comme Classify les apparie. Une image qui
 // reste ne se rejuge pas : sa version se change par jeton au niveau 1. Une
 // image qui ne se lit pas n'a pas de registre : la validation la refusera.
-func newRegistries(before, after ServiceDefinition) []string {
+func NewRegistries(before, after ServiceDefinition) []string {
 	declared := make(map[string]string, len(before.Units))
 	for _, unit := range before.Units {
 		if ref, err := registry.Parse(unit.Image); err == nil {
@@ -444,6 +445,13 @@ func (d *Directory) judgeRegistryHost(ctx context.Context, host string) registry
 		return registryLocal
 	}
 	return registryPublic
+}
+
+// RegistryIsLocal dit si l'hôte d'un registre est sur la machine ou son
+// réseau : le même juge que CheckRegistries, pour qui veut le dire sans
+// refuser (le plan d'un fichier, R-D1-16).
+func (d *Directory) RegistryIsLocal(ctx context.Context, host string) bool {
+	return d.judgeRegistryHost(ctx, host) == registryLocal
 }
 
 // settle rattache de nouveau les conteneurs des machines dites, une fois

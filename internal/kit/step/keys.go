@@ -37,3 +37,20 @@ var (
 	// Le retour arrière, quand la nouvelle version ne répond pas (R-B2-3).
 	UpgradeRolledBack = Define("step.upgrade.rolled_back")
 )
+
+// Les étapes d'un déploiement de service (D2 §5), dans l'ordre où l'agent les
+// coche : écrire le dossier, tirer les images, démarrer les conteneurs, juger
+// la santé. Les noms sont ceux de l'interface (06 §8).
+var (
+	DeployFiles   = Define("step.files")
+	DeployImages  = Define("step.images")
+	DeployStarted = Define("step.started")
+	DeployHealth  = Define("step.health")
+)
+
+// Les maillons de la nuit de la base (R-E3-2) : l'archive reçue par l'agent de
+// la machine Kagu, puis son dossier envoyé à la destination externe.
+var (
+	BackupDatabaseArchive = Define("step.backup.database_archive")
+	BackupDatabaseFolder  = Define("step.backup.database_folder")
+)

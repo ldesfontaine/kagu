@@ -40,6 +40,11 @@ const (
 	// racine, un invité passe par backup.produce).
 	CapabilityResticTarget  = "restic.target"
 	CapabilityResticProduce = "restic.produce"
+	// Envoyer la base de Kagu par le dépôt externe de la machine Kagu : créer
+	// ce dépôt, y sauvegarder son dossier des sauvegardes de la base (jamais
+	// un chemin que l'ordre nomme), l'élaguer, le vérifier. Hors jeu, posé par
+	// setup quel que soit le jeu (R-SAUV-2) ; restic.produce le couvre.
+	CapabilityResticDatabase = "restic.database"
 	// Sauvegarder les volumes et les bases Docker d'un service : l'agent lit
 	// un volume par le conteneur qui le monte (docker cp) et lance l'outil de
 	// dump d'une base dans son conteneur (docker exec). Équivaut à la socket
@@ -163,6 +168,7 @@ var knownRights = []knownRight{
 	{name: CapabilityProxmoxSnapshot, group: GroupDeploy, proxmoxToken: true},
 	{name: CapabilityResticTarget, group: GroupBackup, value: valueOnePath},
 	{name: CapabilityResticProduce, group: GroupBackup, opens: true},
+	{name: CapabilityResticDatabase, group: GroupBackup, readable: readInPolicy},
 	{name: CapabilityResticDocker, group: GroupBackup, risk: manageRisk, dockerGroup: true},
 	{name: CapabilityResticVerify, group: GroupBackup},
 	{name: CapabilityResticBrowse, group: GroupBackup},
@@ -172,6 +178,19 @@ var knownRights = []knownRight{
 		risk: "rights.host_terminal_risk", rootGate: true},
 	{name: CapabilityServiceFree, group: GroupDeploy, readable: readInPolicy, risk: manageRisk, dockerGroup: true},
 	{name: CapabilityNetworkPrivate, group: GroupNetwork, opens: true, readable: readInPolicy, value: valuePeers, bare: "1", rootGate: true},
+}
+
+// coveredBy dit quel droit large couvre un droit étroit : la seule table de
+// couverture. Elle ne va que du large vers l'étroit.
+var coveredBy = map[string]string{CapabilityResticDatabase: CapabilityResticProduce}
+
+// holders rend les droits qui valent ce droit : lui-même, puis celui qui le
+// couvre.
+func holders(right string) []string {
+	if wider, ok := coveredBy[right]; ok {
+		return []string{right, wider}
+	}
+	return []string{right}
 }
 
 // knownRightOf rend le droit de ce nom ; faux pour un nom inconnu.
@@ -214,6 +233,17 @@ func NeedsProxmoxToken(rights []Capability) bool {
 	return slices.ContainsFunc(rights, func(right Capability) bool {
 		known, _ := knownRightOf(right.Name)
 		return known.proxmoxToken
+	})
+}
+
+// AsksSystem dit si un de ces droits demande quelque chose au système : le
+// groupe docker, la porte root, le jeton Proxmox, ou un chemin ou un
+// producteur (dossier, porte vzdump) que « grant » pose (R-A3-8).
+func AsksSystem(rights []Capability) bool {
+	return slices.ContainsFunc(rights, func(right Capability) bool {
+		known, _ := knownRightOf(right.Name)
+		return known.dockerGroup || known.proxmoxToken || known.rootGate ||
+			known.value == valueOnePath || known.value == valuePaths || known.value == valueProducers
 	})
 }
 

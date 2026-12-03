@@ -111,6 +111,10 @@ const (
 	MachineRole Action = "machine.role"
 	// Le type et l'hôte que l'opérateur a corrigés pour la machine.
 	MachinePlacement Action = "machine.placement"
+	// Le domaine de base et le nom public de la machine, posés, changés ou
+	// retirés : la nouvelle valeur et l'ancienne (previous).
+	MachineBaseDomain Action = "machine.base_domain"
+	MachinePublicName Action = "machine.public_name"
 
 	// L'agent est enrôlé (la machine créée ou retrouvée) ou révoqué : l'objet
 	// est l'agent, nommé par sa machine. Avant la table agents, l'enrôlement
@@ -273,6 +277,8 @@ const (
 	ResticDestinationExclude Action = "restic_destination.exclude"
 	ResticDestinationInclude Action = "restic_destination.include"
 	EnvironmentBackupSet     Action = "environment.backup_set"
+	// La case « base » d'une destination : cochée ou décochée (R-E3-2).
+	ResticDestinationDatabase Action = "restic_destination.database"
 
 	// Un pare-feu déclaré, redéclaré ou retiré. Ni la clé ni le secret n'y
 	// figurent : seulement l'hôte de l'API et si l'empreinte est épinglée.
@@ -298,6 +304,7 @@ const (
 func Actions() []Action {
 	return []Action{
 		MachineReenroll, MachineDelete, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineRole, MachinePlacement,
+		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
@@ -323,7 +330,7 @@ func Actions() []Action {
 		FirewallCreate, FirewallUpdate, FirewallDelete,
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
-		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, EnvironmentBackupSet,
+		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationDatabase, EnvironmentBackupSet,
 		ManifestApply,
 	}
 }

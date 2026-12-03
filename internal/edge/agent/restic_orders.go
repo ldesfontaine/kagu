@@ -121,7 +121,7 @@ func (r *orderRunner) finishRestic(order judgedOrder, output []agentwire.OutputL
 // vérifications sont lus ici, sous le verrou.
 func (r *orderRunner) acceptResticBackup(order judgedOrder) (agentwire.ActionResult, func(ctx context.Context)) {
 	checks := r.checks
-	job, refused := readResticBackup(order, r.rights(), r.servicesRoot(), checks)
+	job, refused := readResticBackup(order, r.rights(), r.servicesRoot(), r.restic.source.stateDir.Name(), checks)
 	if refused == nil && !r.restic.source.isProvisioned(job.params.Target) {
 		refused = &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: agentwire.ReasonResticNotProvisioned}
 	}
@@ -159,7 +159,8 @@ func (r *orderRunner) serveRelay(ctx context.Context, request agentwire.ResticRe
 }
 
 // resticReport rend la section restic du signal, faux pour un agent qui n'a
-// aucun des deux droits.
+// aucun des deux droits (restic.database, que restic.produce couvre, ou
+// restic.target).
 func (r *orderRunner) resticReport(ctx context.Context) (agentwire.ResticReport, bool) {
 	r.mu.Lock()
 	capabilities, checks := r.rights(), r.checks
@@ -169,7 +170,7 @@ func (r *orderRunner) resticReport(ctx context.Context) (agentwire.ResticReport,
 		target := r.restic.target.report(ctx, dir, checks)
 		report.Target = &target
 	}
-	if agentpolicy.HasCapability(capabilities, agentpolicy.CapabilityResticProduce) {
+	if agentpolicy.Covers(capabilities, agentpolicy.CapabilityResticDatabase, "") {
 		source := r.restic.source.report(ctx, checks)
 		report.Source = &source
 	}

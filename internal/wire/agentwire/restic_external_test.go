@@ -39,14 +39,14 @@ const (
 var bannedInParams = []string{"access", "secret", "password", "passphrase", "recovery", "token", "credential"}
 
 // R-E3-5 : l'ordre de mise à disposition est au registre, au droit
-// restic.produce (comme restic.provision), et porte un champ secret.
-func TestR_E3_5_ExternalProvisionIsRegisteredAtTheProduceRight(t *testing.T) {
+// restic.database (ARB-69 : restic.produce le couvre), et porte un champ secret.
+func TestR_E3_5_ExternalProvisionIsRegisteredAtTheDatabaseRight(t *testing.T) {
 	spec, known := SpecOf(kindExternalProvision)
 	if !known {
 		t.Fatalf("%s n'est pas au registre des genres", kindExternalProvision)
 	}
-	if spec.Right != agentpolicy.CapabilityResticProduce {
-		t.Errorf("droit %q, il faut %q (identique à restic.provision)", spec.Right, agentpolicy.CapabilityResticProduce)
+	if spec.Right != agentpolicy.CapabilityResticDatabase {
+		t.Errorf("droit %q, il faut %q", spec.Right, agentpolicy.CapabilityResticDatabase)
 	}
 	if spec.Revision < 1 {
 		t.Errorf("révision %d : un genre nouveau naît à 1 au moins", spec.Revision)
@@ -154,7 +154,7 @@ func TestR_E3_5_ExternalProvisionSecretIsReadStrictly(t *testing.T) {
 // (restic.target, restic.verify) ; le dépôt externe est au droit
 // restic.produce, que « Gérer » pose. Le droit se calcule sur les
 // paramètres (R-A1-1) : jamais le serveur ne le décide à l'envoi.
-func TestR_E3_19_ExternalRetainAndVerifyAreJudgedAtTheProduceRight(t *testing.T) {
+func TestR_E3_19_ExternalRetainAndVerifyAreJudgedAtTheDatabaseRight(t *testing.T) {
 	for _, tested := range []struct {
 		kind     Kind
 		external string
@@ -169,8 +169,8 @@ func TestR_E3_19_ExternalRetainAndVerifyAreJudgedAtTheProduceRight(t *testing.T)
 			t.Errorf("%s : le dépôt externe ne se lit pas (forme proposée, voir le PREP) : %v", tested.kind, err)
 			continue
 		}
-		if got := external.Right(); got != agentpolicy.CapabilityResticProduce {
-			t.Errorf("%s vers un dépôt externe exige %q, il faut %q", tested.kind, got, agentpolicy.CapabilityResticProduce)
+		if got := external.Right(); got != agentpolicy.CapabilityResticDatabase {
+			t.Errorf("%s vers un dépôt externe exige %q, il faut %q", tested.kind, got, agentpolicy.CapabilityResticDatabase)
 		}
 		held, err := Decode(tested.kind, json.RawMessage(tested.user))
 		if err != nil {
@@ -314,11 +314,12 @@ func TestR_E3_19_TheRightOfAnOrderIsComputedOnItsParameters(t *testing.T) {
 		params string
 		want   string
 	}{
-		{KindResticRetain, externalRetainParams, agentpolicy.CapabilityResticProduce},
+		{KindResticRetain, externalRetainParams, agentpolicy.CapabilityResticDatabase},
 		{KindResticRetain, `{"user":"` + sampleUser(t) + `","keep_last":0,"keep_daily":7,"keep_weekly":4,"keep_monthly":6,"keep_yearly":0}`, agentpolicy.CapabilityResticTarget},
-		{KindResticVerify, externalVerifyParams, agentpolicy.CapabilityResticProduce},
+		{KindResticVerify, externalVerifyParams, agentpolicy.CapabilityResticDatabase},
 		{KindResticVerify, `{"user":"` + sampleUser(t) + `"}`, agentpolicy.CapabilityResticVerify},
-		{KindResticBackup, `{}`, agentpolicy.CapabilityResticProduce},
+		{KindResticBackup, `{"target":"external:0123456789abcdef","scope":"service","service":"ghost"}`, agentpolicy.CapabilityResticProduce},
+		{KindResticBackup, `{"target":"external:0123456789abcdef","scope":"database"}`, agentpolicy.CapabilityResticDatabase},
 		{KindAgentPing, ``, agentpolicy.CapabilityObserve},
 	} {
 		got, err := RightOfParams(tested.kind, json.RawMessage(tested.params))
@@ -338,13 +339,14 @@ func TestR_E3_19_TheRightOfAnOrderIsComputedOnItsParameters(t *testing.T) {
 	}
 }
 
-// R-B2-8 : les trois genres élargis ne sont envoyés qu'à un agent qui annonce
-// leur numéro 2 ; l'ordre de mise à disposition naît à 1.
-func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtRevisionTwo(t *testing.T) {
+// R-B2-8 : restic.retain et restic.verify ne sont envoyés qu'à un agent qui
+// annonce leur numéro 2, restic.backup le 3 (la portée « database ») ; l'ordre
+// de mise à disposition naît à 1.
+func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
 	kinds := AnnouncedKinds()
-	for _, kind := range []Kind{KindResticBackup, KindResticRetain, KindResticVerify} {
-		if got := kinds[string(kind)]; got != ResticExternalRevision {
-			t.Errorf("%s annoncé au numéro %d, il faut %d", kind, got, ResticExternalRevision)
+	for kind, want := range map[Kind]int{KindResticBackup: ResticDatabaseRevision, KindResticRetain: ResticExternalRevision, KindResticVerify: ResticExternalRevision} {
+		if got := kinds[string(kind)]; got != want {
+			t.Errorf("%s annoncé au numéro %d, il faut %d", kind, got, want)
 		}
 	}
 	if got := kinds[string(kindExternalProvision)]; got != 1 {

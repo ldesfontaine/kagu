@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import type { Address } from "../api/directory";
@@ -32,7 +33,7 @@ const address: Address = {
 
 test("AddressVerdict et AddressesTab n'appellent jamais l'inspecteur de certificat", () => {
   const verdict = renderToStaticMarkup(<AddressVerdict address={address} />);
-  const tab = renderToStaticMarkup(<AddressesTab serviceID="svc_1" addresses={[address]} />);
+  const tab = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[address]} /></MemoryRouter>);
 
   expect(verdict).toContain("wiki.example.org");
   expect(tab).toContain("wiki.example.org");

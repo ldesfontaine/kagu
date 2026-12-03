@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
@@ -130,18 +131,23 @@ func (db *DB) SaveAddressVerdict(ctx context.Context, addressID string, verdict 
 	return nil
 }
 
-// MachineAddress rend l'adresse par laquelle la machine se présente à serve,
-// vide si elle n'en a pas encore donné.
-func (db *DB) MachineAddress(ctx context.Context, machineID string) (string, error) {
+// MachineReach rend ce que l'annuaire lit d'une machine pour ses adresses :
+// l'adresse vue par serve, le domaine de base, le nom public.
+func (db *DB) MachineReach(ctx context.Context, machineID string) (directory.MachineReach, error) {
+	var reach directory.MachineReach
 	var address string
-	err := db.sql.QueryRowContext(ctx, `SELECT address FROM machines WHERE id = ?`, machineID).Scan(&address)
+	err := db.sql.QueryRowContext(ctx, `SELECT address, base_domain, public_name FROM machines WHERE id = ?`, machineID).
+		Scan(&address, &reach.BaseDomain, &reach.PublicName)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return directory.MachineReach{}, machine.ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("read machine address: %w", err)
+		return directory.MachineReach{}, fmt.Errorf("read machine reach: %w", err)
 	}
-	return address, nil
+	if address != "" {
+		reach.Addresses = []string{address}
+	}
+	return reach, nil
 }
 
 // ListAddressFaults rend les adresses en défaut, les relevés les plus anciens

@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -380,7 +381,7 @@ func sourcesOf(inputs overviewInputs, now time.Time) []Source {
 	for _, item := range inputs.inventory.Sources {
 		source := inventorySource(item, inputs, now)
 		source.Protections = append(source.Protections, resticProtections(inputs, now, used, func(candidate Backup) bool {
-			return candidate.Scope == agentwire.ResticScopeVM && backup.GuestSourceKey(candidate.SourceMachineID, candidate.VMID) == item.Key
+			return isOfInventorySource(candidate, item)
 		})...)
 		sources = append(sources, source)
 	}
@@ -411,6 +412,8 @@ func sourcesOf(inputs overviewInputs, now time.Time) []Source {
 		switch {
 		case orphan.Scope == agentwire.ResticScopeService:
 			source.Key, source.Kind, source.ServiceID, source.VMID = "service:"+orphan.ServiceID, agentwire.ResticScopeService, orphan.ServiceID, 0
+		case orphan.Scope == agentwire.ResticScopeDatabase:
+			source.Key, source.Kind, source.Name, source.VMID = backup.SourceDatabaseKey, backup.KindDatabase, brand.ID, 0
 		case orphan.GuestType == proxmox.KindLXC:
 			source.Kind = backup.KindLXC
 		}
@@ -418,6 +421,18 @@ func sourcesOf(inputs overviewInputs, now time.Time) []Source {
 		sources = append(sources, source)
 	}
 	return sources
+}
+
+// isOfInventorySource : la sauvegarde restic d'un invité est celle de sa source,
+// la base chez une destination externe est celle de la base de Kagu.
+func isOfInventorySource(candidate Backup, item backup.Source) bool {
+	switch candidate.Scope {
+	case agentwire.ResticScopeVM:
+		return backup.GuestSourceKey(candidate.SourceMachineID, candidate.VMID) == item.Key
+	case agentwire.ResticScopeDatabase:
+		return item.Kind == backup.KindDatabase
+	}
+	return false
 }
 
 // hasSucceeded : une des sauvegardes a déjà réussi.
@@ -569,12 +584,12 @@ func resticProtections(inputs overviewInputs, now time.Time, used map[string]boo
 
 // repoState rend la rétention et la vérification du dépôt d'une sauvegarde, et
 // le droit qui permet de le vérifier : restic.verify de la cible, ou
-// restic.produce de la source pour le dépôt d'une destination externe (R-E3-19).
+// restic.database de la source (que restic.produce couvre) pour le dépôt d'une destination externe (R-E3-19).
 // Faux quand le dépôt n'a pas de ligne.
 func (inputs overviewInputs) repoState(candidate Backup) (RetainOutcome, VerifyOutcome, agentpolicy.RightFit, bool) {
 	if candidate.DestinationID != "" {
 		external, found := inputs.externals[candidate.repo()]
-		right := inputs.machineMap[candidate.SourceMachineID].Agent.Fit(agentpolicy.CapabilityResticProduce, "", inputs.orderEnd)
+		right := inputs.machineMap[candidate.SourceMachineID].Agent.Fit(agentpolicy.CapabilityResticDatabase, "", inputs.orderEnd)
 		return external.Retain, external.Verify, right, found
 	}
 	link, found := inputs.links[candidate.repo()]

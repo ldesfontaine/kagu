@@ -21,6 +21,9 @@ GET /api/agent-migration
 PUT /api/machines/{id}/update-last
 PUT /api/machines/{id}/role
 PUT /api/machines/{id}/placement
+PUT /api/machines/{id}/base-domain
+PUT /api/machines/{id}/public-name
+POST /api/machines/{id}/actions/check-base-domain
 GET /api/machines/{id}/thresholds
 PUT /api/machines/{id}/thresholds/{resource}
 DELETE /api/machines/{id}/thresholds/{resource}
@@ -98,6 +101,7 @@ POST /api/directory/links/{id}/actions/dismiss
 POST /api/directory/links/{id}/actions/restore
 GET /api/directory/gaps
 GET /api/directory/proposal
+GET /api/directory/address-proposal
 POST /api/directory/ignored
 DELETE /api/directory/ignored
 GET /api/manifest/export
@@ -199,6 +203,7 @@ GET /api/backups/external-destinations/{id}/delete-plan
 DELETE /api/backups/external-destinations/{id}
 PUT /api/backups/external-destinations/{id}/exclusions/{service}
 DELETE /api/backups/external-destinations/{id}/exclusions/{service}
+PUT /api/backups/external-destinations/{id}/database
 PUT /api/environments/{id}/backup
 POST /api/machines/{id}/actions/restic-target-setup
 POST /api/machines/{id}/actions/restic-target-remove

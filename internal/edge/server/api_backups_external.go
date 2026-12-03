@@ -109,6 +109,20 @@ func (s *Server) includeService(w http.ResponseWriter, r *http.Request) {
 	s.finishAPIAction(w, r, s.restic.IncludeService(r.Context(), r.PathValue("id"), r.PathValue("service")), restic.ErrDestinationNotFound)
 }
 
+type destinationDatabaseRequest struct {
+	Included bool `json:"included"`
+}
+
+// setDestinationDatabase coche ou décoche la base de Kagu pour une destination :
+// décochée, elle sort du plan, sans alerte (R-E3-18).
+func (s *Server) setDestinationDatabase(w http.ResponseWriter, r *http.Request) {
+	var request destinationDatabaseRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	s.finishAPIAction(w, r, s.restic.SetDatabaseIncluded(r.Context(), r.PathValue("id"), request.Included), restic.ErrDestinationNotFound)
+}
+
 // setEnvironmentBackup coche ou décoche la sauvegarde d'un environnement :
 // l'annuaire écrit la case, la sauvegarde remet son plan d'accord (R-E3-18).
 func (s *Server) setEnvironmentBackup(w http.ResponseWriter, r *http.Request) {
@@ -125,18 +139,20 @@ func (s *Server) setEnvironmentBackup(w http.ResponseWriter, r *http.Request) {
 // Ce que la page Sauvegardes lit des destinations : des faits, jamais un
 // secret. verify est la vérification du dépôt de la machine par elle-même.
 type overviewDestinationJSON struct {
-	ID        string                          `json:"id"`
-	Name      string                          `json:"name"`
-	Kind      string                          `json:"kind"`
-	Endpoint  string                          `json:"endpoint"`
-	Bucket    string                          `json:"bucket"`
-	Region    string                          `json:"region"`
-	Prefix    string                          `json:"prefix"`
-	Retention overviewRetentionJSON           `json:"retention"`
-	CreatedAt time.Time                       `json:"created_at"`
-	Test      overviewTestJSON                `json:"test"`
-	Sources   []overviewDestinationSourceJSON `json:"sources"`
-	Services  []overviewPlanServiceJSON       `json:"services"`
+	ID        string                `json:"id"`
+	Name      string                `json:"name"`
+	Kind      string                `json:"kind"`
+	Endpoint  string                `json:"endpoint"`
+	Bucket    string                `json:"bucket"`
+	Region    string                `json:"region"`
+	Prefix    string                `json:"prefix"`
+	Retention overviewRetentionJSON `json:"retention"`
+	CreatedAt time.Time             `json:"created_at"`
+	Test      overviewTestJSON      `json:"test"`
+	// La base de Kagu part chez cette destination (R-E3-2).
+	DatabaseIncluded bool                            `json:"database_included"`
+	Sources          []overviewDestinationSourceJSON `json:"sources"`
+	Services         []overviewPlanServiceJSON       `json:"services"`
 }
 
 // Le verdict de « Tester » : sent, succeeded, failed ou refused, vide si jamais
@@ -190,9 +206,10 @@ func overviewDestinationToJSON(destination restic.DestinationView) overviewDesti
 			Known: true, Applied: true, KeepLast: retention.Last, KeepDaily: retention.Daily, KeepWeekly: retention.Weekly,
 			KeepMonthly: retention.Monthly, KeepYearly: retention.Yearly,
 		},
-		Test:     overviewTestJSON{State: destination.Test.State, Reason: destination.Test.Reason, At: httpx.TimeOrNil(destination.Test.At)},
-		Sources:  httpx.ConvertAll(destination.Sources, overviewDestinationSourceToJSON),
-		Services: httpx.ConvertAll(destination.Services, overviewPlanServiceToJSON),
+		Test:             overviewTestJSON{State: destination.Test.State, Reason: destination.Test.Reason, At: httpx.TimeOrNil(destination.Test.At)},
+		DatabaseIncluded: destination.DatabaseIncluded,
+		Sources:          httpx.ConvertAll(destination.Sources, overviewDestinationSourceToJSON),
+		Services:         httpx.ConvertAll(destination.Services, overviewPlanServiceToJSON),
 	}
 }
 

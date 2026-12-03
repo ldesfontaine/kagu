@@ -126,7 +126,9 @@ const (
 	composeEnvFile           = ".env"
 	composeDataRoot          = "data"
 	maxComposePorts          = 64
-	maxComposeUnits          = 32
+	// MaxComposeUnits : les unités d'un service (directory.MaxUnits), et
+	// celles qu'un rapport de déploiement nomme au plus.
+	MaxComposeUnits = 32
 	// MaxDataMounts : les dossiers de données d'une unité (D1 §5).
 	MaxDataMounts = 8
 	// Les bornes de mem_limit, en Mio : 16 Mio à 1 Tio.
@@ -424,7 +426,7 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	if !serviceIDPattern.MatchString(serviceID) {
 		return nil, nil, ErrComposeServiceID
 	}
-	if len(units) == 0 || len(units) > maxComposeUnits {
+	if len(units) == 0 || len(units) > MaxComposeUnits {
 		return nil, nil, ErrComposeUnits
 	}
 	// healthy : chaque unité du service, et si elle a un contrôle de santé.

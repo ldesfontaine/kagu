@@ -17,6 +17,7 @@ type install struct {
 	localAgent  bool
 	revoked     bool
 	localRow    bool
+	baseDomain  bool
 	targetKinds []string
 	deployed    bool
 	mode        auth.Mode
@@ -35,6 +36,14 @@ func (i install) Get(_ context.Context, id string) (machine.Status, error) {
 		found.Agent.RevokedAt = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	}
 	return machine.Status{Machine: found}, nil
+}
+
+func (i install) List(context.Context) ([]machine.Status, error) {
+	machines := []machine.Status{{Machine: machine.Machine{ID: "vps-1", Name: "vps-1"}}}
+	if i.baseDomain {
+		machines = append(machines, machine.Status{Machine: machine.Machine{ID: "vps-2", Name: "vps-2", BaseDomain: "apps.example.org"}})
+	}
+	return machines, nil
 }
 
 func (i install) Overview(context.Context) (restic.Overview, error) {
@@ -78,7 +87,7 @@ func fresh() install {
 	return install{mode: auth.ModeNative}
 }
 
-func TestList_FreshInstallHasFourLinesInOrder(t *testing.T) {
+func TestList_FreshInstallHasFiveLinesInOrder(t *testing.T) {
 	lines, err := firststeps.List(context.Background(), firststeps.Sources{Machines: fresh(), Targets: fresh(), Deployments: fresh(), Access: fresh()})
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +120,17 @@ func TestList_Followed(t *testing.T) {
 				t.Fatalf("followed %+v, want done %v", got, c.done)
 			}
 		})
+	}
+}
+
+// R-D5-6 : la ligne est faite dès qu'une machine a un domaine de base (ARB-49,
+// point 9).
+func TestR_D5_6_TheBaseDomainLineIsDoneWhenAMachineHasOne(t *testing.T) {
+	for _, named := range []bool{false, true} {
+		in := install{mode: auth.ModeNative, baseDomain: named}
+		if got := list(t, in)[firststeps.StepBaseDomain]; got.Done != named || got.Screen != "/machines/local" {
+			t.Fatalf("base_domain %+v, want done %v", got, named)
+		}
 	}
 }
 
@@ -153,22 +173,21 @@ func TestList_TOTP(t *testing.T) {
 	}
 }
 
-// En SSO, le code se règle chez le SSO : quatre lignes deviennent trois
-// (cinq et quatre au dossier, avec le domaine de base de D5).
+// En SSO, le code se règle chez le SSO : cinq lignes deviennent quatre.
 func TestList_SSOHasNoCodeLine(t *testing.T) {
 	lines := list(t, install{mode: auth.ModeForward, totp: true})
-	if _, found := lines[firststeps.StepTOTP]; found || len(lines) != 3 {
-		t.Fatalf("lines %+v, want three without totp", lines)
+	if _, found := lines[firststeps.StepTOTP]; found || len(lines) != 4 {
+		t.Fatalf("lines %+v, want four without totp", lines)
 	}
 }
 
 // Tout fait : la liste est vide, la carte disparaît.
 func TestList_AllDoneIsEmpty(t *testing.T) {
-	done := install{mode: auth.ModeNative, localRow: true, localAgent: true, targetKinds: []string{restic.TargetKindRestic}, deployed: true, totp: true}
+	done := install{mode: auth.ModeNative, localRow: true, localAgent: true, baseDomain: true, targetKinds: []string{restic.TargetKindRestic}, deployed: true, totp: true}
 	if lines := list(t, done); len(lines) != 0 {
 		t.Fatalf("lines %+v, want none", lines)
 	}
-	sso := install{mode: auth.ModeForward, localRow: true, localAgent: true, targetKinds: []string{restic.TargetKindDestination}, deployed: true}
+	sso := install{mode: auth.ModeForward, localRow: true, localAgent: true, baseDomain: true, targetKinds: []string{restic.TargetKindDestination}, deployed: true}
 	if lines := list(t, sso); len(lines) != 0 {
 		t.Fatalf("sso lines %+v, want none", lines)
 	}
@@ -176,9 +195,9 @@ func TestList_AllDoneIsEmpty(t *testing.T) {
 
 // Une ligne faite reste tant qu'une autre ne l'est pas.
 func TestList_OneLeftKeepsTheDoneLines(t *testing.T) {
-	almost := install{mode: auth.ModeNative, localRow: true, localAgent: true, targetKinds: []string{restic.TargetKindRestic}, deployed: true}
+	almost := install{mode: auth.ModeNative, localRow: true, localAgent: true, baseDomain: true, targetKinds: []string{restic.TargetKindRestic}, deployed: true}
 	lines := list(t, almost)
-	if len(lines) != 4 || !lines[firststeps.StepFollowed].Done || lines[firststeps.StepTOTP].Done {
+	if len(lines) != 5 || !lines[firststeps.StepFollowed].Done || lines[firststeps.StepTOTP].Done {
 		t.Fatalf("lines %+v", lines)
 	}
 }

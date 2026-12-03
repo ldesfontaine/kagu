@@ -67,7 +67,7 @@ func TestGroups_EveryRightHasExactlyOneGroup(t *testing.T) {
 	want := map[Group][]string{
 		GroupSee:     {"observe", "probe.lan", "observe.env"},
 		GroupDeploy:  {"agent.update", "docker.deploy", "docker.update", "files.write", "proxmox.power", "proxmox.snapshot", "service.free"},
-		GroupBackup:  {"backup.receive", "backup.produce", "restic.target", "restic.produce", "restic.docker", "restic.verify", "restic.browse", "restic.restore"},
+		GroupBackup:  {"backup.receive", "backup.produce", "restic.target", "restic.produce", "restic.database", "restic.docker", "restic.verify", "restic.browse", "restic.restore"},
 		GroupEnter:   {"terminal.container", "terminal.host"},
 		GroupNetwork: {"network.private"},
 	}
@@ -85,15 +85,15 @@ func TestGroups_EveryRightHasExactlyOneGroup(t *testing.T) {
 			t.Errorf("%s is listed %d times", name, count)
 		}
 	}
-	if len(Names()) != 21 {
-		t.Errorf("%d known rights, want the 17 of today and the 4 of the policy", len(Names()))
+	if len(Names()) != 22 {
+		t.Errorf("%d known rights, want the 17 of today and the 5 of the policy", len(Names()))
 	}
 }
 
 // R-A3-10 : les droits nouveaux ne se lisent que dans la politique : ni
 // identity.json ni -rights ne les acceptent.
 func TestR_A3_10_PolicyOnlyRightsAreRefusedOutsideThePolicy(t *testing.T) {
-	for _, text := range []string{"terminal.container", "terminal.host=root", "service.free", "network.private=1", "observe,terminal.host"} {
+	for _, text := range []string{"terminal.container", "terminal.host=root", "service.free", "network.private=1", "restic.database", "observe,terminal.host"} {
 		if _, err := ParseCapabilities(text); !errors.Is(err, ErrCapabilityUnknown) {
 			t.Errorf("%q: %v, want refused as unknown", text, err)
 		}
@@ -103,7 +103,7 @@ func TestR_A3_10_PolicyOnlyRightsAreRefusedOutsideThePolicy(t *testing.T) {
 	}
 }
 
-// R-A3-10, dans la politique : les quatre droits de la politique seule s'y
+// R-A3-10, dans la politique : les droits de la politique seule s'y
 // lisent avec leur grammaire, terminal.host sous un compte (root sans valeur),
 // network.private sous un nombre de pairs (1 sans valeur) ; une valeur mal
 // formée est refusée. Ce que l'agent rapporte se lit avec la même grammaire.
@@ -271,5 +271,19 @@ func TestR_A3_7_ObserveCannotBeRevoked(t *testing.T) {
 		if HasCapability(revoked.Rights, name) {
 			t.Errorf("Revoke(%s) kept %s", name, name)
 		}
+	}
+}
+
+// R-A3-8 : AsksSystem suit la table des droits : tout droit qui porte un
+// prérequis (groupe, jeton, porte, chemin, producteur) est dit.
+func TestR_A3_8_AsksSystemFollowsTheRightsTable(t *testing.T) {
+	for _, known := range knownRights {
+		asks := known.dockerGroup || known.proxmoxToken || known.rootGate || known.value == valueOnePath || known.value == valuePaths || known.value == valueProducers
+		if got := AsksSystem([]Capability{{Name: known.name}}); got != asks {
+			t.Errorf("%s: AsksSystem %v, table %v", known.name, got, asks)
+		}
+	}
+	if AsksSystem(nil) || AsksSystem([]Capability{{Name: CapabilityResticDatabase}}) {
+		t.Fatal("restic.database asks the system nothing")
 	}
 }

@@ -70,6 +70,10 @@ func (o PolicyOptions) clock() agentpolicy.Clock {
 	return o.Clock()
 }
 
+// ErrGrantNeedsPlan : GrantRightsAlone ne pose pas un droit qui demande
+// quelque chose au système ; GrantRights en fait le plan.
+var ErrGrantNeedsPlan = errors.New("a right that asks the system needs its plan: use GrantRights")
+
 // PolicyChange est ce qu'un geste change dans la politique : la politique
 // d'avant et d'après, et les droits posés et retirés sous leur forme texte ;
 // ce qu'il demande au système, et ce qui en est posé (R-A3-8).
@@ -105,9 +109,25 @@ func (c PolicyChange) LaysPrerequisites() bool {
 // GrantRights pose des droits (« docker.deploy », « files.write=/srv/a »)
 // pour le terme donné, l'échéance posée sur l'horloge de la machine (R-A3-5).
 func GrantRights(opts PolicyOptions, granted []agentpolicy.Capability, term agentpolicy.Term, confirm func(PolicyChange) error) (PolicyChange, error) {
-	return changePolicy(opts, "grant", planSystem, func(document agentpolicy.Document) (agentpolicy.Document, error) {
+	return changePolicy(opts, "grant", planSystem, grantChange(opts, granted, term), confirm)
+}
+
+// GrantRightsAlone pose des droits sans refaire le plan des prérequis du
+// système : ce que fait la montée pour un droit qui n'en demande aucun
+// (restic.database), sans rejouer ceux d'un droit posé depuis longtemps. Un
+// droit qui demande quelque chose au système est refusé : sans plan, il serait
+// posé sans son groupe, son dossier, sa porte ou son jeton (R-A3-8, E03-10).
+func GrantRightsAlone(opts PolicyOptions, granted []agentpolicy.Capability, term agentpolicy.Term, confirm func(PolicyChange) error) (PolicyChange, error) {
+	if agentpolicy.AsksSystem(granted) {
+		return PolicyChange{}, ErrGrantNeedsPlan
+	}
+	return changePolicy(opts, "grant", leaveSystem, grantChange(opts, granted, term), confirm)
+}
+
+func grantChange(opts PolicyOptions, granted []agentpolicy.Capability, term agentpolicy.Term) func(agentpolicy.Document) (agentpolicy.Document, error) {
+	return func(document agentpolicy.Document) (agentpolicy.Document, error) {
 		return document.Grant(granted, term, opts.clock())
-	}, confirm)
+	}
 }
 
 // GrantSet remplace les droits des jeux par ceux de set (R-A3-7), sans

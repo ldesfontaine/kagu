@@ -121,7 +121,7 @@ func (db *DB) SetRunState(ctx context.Context, id string, state action.State, re
 		if err := tx.QueryRowContext(ctx, `SELECT action FROM action_runs WHERE id = ?`, id).Scan(&kind); err != nil {
 			return fmt.Errorf("read run kind: %w", err)
 		}
-		return settleRelease(ctx, tx, action.Run{ID: id, Kind: agentwire.Kind(kind), State: state, Reason: reason}, finishedAt)
+		return settleRelease(ctx, tx, action.Run{ID: id, Kind: agentwire.Kind(kind), State: state, Reason: reason}, nil, finishedAt)
 	})
 }
 
@@ -172,7 +172,7 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 		}
 		run.State, run.Reason, run.FinishedAt = result.State, result.Reason, finishedAt
 		changed = true
-		return settleRelease(ctx, tx, run, finishedAt)
+		return settleRelease(ctx, tx, run, result.Deploy, finishedAt)
 	})
 	return run, changed, err
 }
@@ -229,7 +229,7 @@ func (db *DB) ExpireRuns(ctx context.Context, now time.Time) ([]string, error) {
 			if !slices.Contains(machines, run.MachineID) {
 				machines = append(machines, run.MachineID)
 			}
-			if err := settleRelease(ctx, tx, run, now); err != nil {
+			if err := settleRelease(ctx, tx, run, nil, now); err != nil {
 				return err
 			}
 		}
@@ -266,7 +266,7 @@ func (db *DB) TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([
 			return fmt.Errorf("time out runs: %w", err)
 		}
 		for _, run := range runs {
-			if err := settleRelease(ctx, tx, run, now); err != nil {
+			if err := settleRelease(ctx, tx, run, nil, now); err != nil {
 				return err
 			}
 		}

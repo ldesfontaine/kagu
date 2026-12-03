@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { saveDeclaredService, useDeclaredService, useGaps, useProjects, useProposal, type DeclaredService, type Origin, type Project, type ProposalSource } from "../../api/directory";
+import {
+  saveDeclaredService,
+  useAddressProposal,
+  useDeclaredService,
+  useGaps,
+  useProjects,
+  useProposal,
+  type DeclaredService,
+  type Origin,
+  type Project,
+  type ProposalSource,
+} from "../../api/directory";
 import { useMachines, type Machine } from "../../api/machines";
 import { Button } from "../../components/Button";
 import { Fold } from "../../components/Disclosure";
@@ -10,6 +21,7 @@ import { ConfirmInline } from "../../components/ConfirmInline";
 import { Checkbox, Checks, Field, Input } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { Modal } from "../../components/Modal";
+import { ProposedAddress } from "../../components/ProposedAddress";
 import { EnumSelect, Select } from "../../components/Select";
 import { Wizard, type WizardStep } from "../../components/Wizard";
 import { useAction } from "../../hooks/useAction";
@@ -134,6 +146,18 @@ export function ServiceWizard() {
   };
   const submitLabel = isEditing ? t("directory.save") : t("directory.create");
 
+  // L'adresse que le serveur propose sous le domaine de base de la machine
+  // (R-D5-6) ; l'écran ne la compose pas. Un projet tout juste créé se lit
+  // d'abord : rien ne part tant que la liste ne le connaît pas.
+  const placedIn = projects.data?.projects.find((project) => project.environments.some((environment) => environment.id === values.environmentID));
+  const placementKnown = values.environmentID === "" || placedIn !== undefined;
+  const addressProposal = useAddressProposal(
+    ready && placementKnown && values.machineID !== "" && values.name !== ""
+      ? { machineID: values.machineID, projectID: placedIn?.id ?? "", environmentID: values.environmentID, name: values.name }
+      : null,
+  );
+  const proposedHost = addressProposal.data?.host ?? null;
+
   const header = heading(t, isEditing, accepting, unit !== "");
   return (
     <Modal title={header.title} onClose={close} dirty={ready && isFormModified(values, base)} wide>
@@ -150,7 +174,7 @@ export function ServiceWizard() {
       )}
       {ready && (
         <Wizard
-          steps={stepsOf(t, form, machines.data?.machines ?? [], projects.data?.projects ?? [], projects.data?.main_environment_name ?? "")}
+          steps={stepsOf(t, form, machines.data?.machines ?? [], projects.data?.projects ?? [], projects.data?.main_environment_name ?? "", proposedHost)}
           mode={isEditing ? "edit" : "create"}
           startAt={startAt}
           onSubmit={save}
@@ -193,6 +217,7 @@ function stepsOf(
   machines: Pick<Machine, "id" | "name" | "kind">[],
   projects: Pick<Project, "id" | "name" | "environments">[],
   mainEnvironmentName: string,
+  proposedHost: string | null,
 ): WizardStep[] {
   const { values, change } = form;
 
@@ -345,6 +370,7 @@ function stepsOf(
             </Field>
           )}
           <NewProject mainEnvironmentName={mainEnvironmentName} onCreated={(project) => change("environmentID", mainEnvironmentOf(project)?.id ?? "")} />
+          <ProposedAddress host={proposedHost} machineID={values.machineID} />
         </>
       ),
       summary: () => [

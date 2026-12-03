@@ -90,6 +90,9 @@ type declaredServiceDetailJSON struct {
 	declaredServiceJSON
 	Links     linksJSON     `json:"links"`
 	Addresses []addressJSON `json:"addresses"`
+	// proposed_address : l'adresse que le domaine de base de sa machine lui
+	// propose (R-D5-6) ; vide sans domaine de base.
+	ProposedAddress string `json:"proposed_address"`
 }
 
 type linksJSON struct {
@@ -519,8 +522,13 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	proposed, err := s.directory.ProposedAddress(r.Context(), found)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
 		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
+		ProposedAddress: proposed,
 	})
 }
 

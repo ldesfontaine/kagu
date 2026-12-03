@@ -636,6 +636,16 @@ func (r *upgradeRun) updateAgentPolicy(context.Context) (step.State, string, err
 	if refreshed {
 		done = append(done, r.text.Get("upgrade.guard_copied"))
 	}
+	laid, waiting, err := r.layDatabaseRight()
+	if err != nil {
+		return "", "", err
+	}
+	if laid {
+		done = append(done, r.text.Get("upgrade.database_right_laid"))
+	}
+	if waiting {
+		done = append(done, r.text.Format("upgrade.database_right_waiting", r.state.Target, databaseRightLine))
+	}
 	if len(done) == 0 {
 		return step.StateDone, r.text.Get("upgrade.policy_same"), nil
 	}
@@ -730,6 +740,67 @@ func (r *upgradeRun) withPendingMigration(migrate func(agent.PolicyOptions) erro
 	}
 	opts := agent.PolicyOptions{StateDir: stateRoot, StatePath: r.paths.agentStateDir, Place: place, EUID: r.euid, Audit: r.audit}
 	return true, migrate(opts)
+}
+
+// databaseRightLine : ce que root lance quand l'agent de la machine Kagu est à
+// jour et que la politique n'a pas encore restic.database.
+const databaseRightLine = "sudo " + brand.ID + " agent grant " + agentpolicy.CapabilityResticDatabase
+
+// errNothingToWrite arrête un changement de politique que layDatabaseRight ne
+// veut pas écrire (déjà posé, ou l'agent n'est pas encore à jour).
+var errNothingToWrite = errors.New("policy left as it is")
+
+// layDatabaseRight pose restic.database dans la politique de la machine Kagu
+// qui ne l'a pas (une installation d'avant T09-09, R-SAUV-2), mais seulement
+// quand son agent est à la version visée : un agent plus ancien lit
+// restic.database comme un droit inconnu, refuse la politique entière et ne
+// garde que observe (R-A3-6). Tant que l'agent n'est pas à jour, rien n'est
+// écrit et waiting le dit ; la ligne est à lancer après sa mise à jour. Une
+// machine sans politique (migration refusée) n'est pas touchée.
+func (r *upgradeRun) layDatabaseRight() (laid, waiting bool, err error) {
+	stateRoot, err := os.OpenRoot(r.paths.agentStateDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	defer stateRoot.Close()
+	if _, err := agent.LoadIdentity(stateRoot); err != nil {
+		if errors.Is(err, agent.ErrNotEnrolled) {
+			return false, false, nil
+		}
+		return false, false, err
+	}
+	place, err := r.place(stateRoot)
+	if err != nil {
+		return false, false, err
+	}
+	opts := agent.PolicyOptions{StateDir: stateRoot, StatePath: r.paths.agentStateDir, Place: place, EUID: r.euid, Audit: r.audit}
+	updated := r.agentIsAt(stateRoot, r.state.Target)
+	_, err = agent.GrantRightsAlone(opts, []agentpolicy.Capability{{Name: agentpolicy.CapabilityResticDatabase}}, agentpolicy.Term{}, func(change agent.PolicyChange) error {
+		switch {
+		case !change.Changed():
+			return errNothingToWrite
+		case !updated:
+			waiting = true
+			return errNothingToWrite
+		}
+		printPolicyChange(r.out, r.text, change, laidBySetup(r.paths.setupStateFile))
+		laid = true
+		return nil
+	})
+	if errors.Is(err, errNothingToWrite) || errors.Is(err, agent.ErrNotMigrated) {
+		return false, waiting, nil
+	}
+	return laid, waiting, err
+}
+
+// agentIsAt dit si le lien bin/current de l'agent vise le binaire de cette
+// version : le lien se lit sans être suivi (le compte de l'agent le pose).
+func (r *upgradeRun) agentIsAt(stateRoot *os.Root, target string) bool {
+	linked, err := stateRoot.Readlink(brand.AgentBinDir + "/" + brand.AgentCurrentLink)
+	return err == nil && linked == brand.AgentBinaryPrefix+target
 }
 
 // refreshGuard recopie le lanceur stable, s'il est installé, depuis la
