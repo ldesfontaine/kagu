@@ -136,6 +136,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/directory/projects/{id}", s.deleteProject},
 		{"GET", "/api/directory/projects/{id}/delete-plan", s.getProjectDeletePlan},
 		{"GET", "/api/directory/placement-choices", s.listPlacementChoices},
+		{"GET", "/api/directory/proposed-port", s.getProposedPort},
 		{"POST", "/api/directory/links", s.createLink},
 		{"DELETE", "/api/directory/links/{id}", s.deleteLink},
 		{"POST", "/api/directory/links/{id}/actions/confirm", s.confirmLink},

@@ -16,7 +16,7 @@ import { useT } from "../i18n/context";
 import { containersByService } from "../lib/containers";
 import { directorySubtitle } from "../lib/directory";
 import { gapsByService } from "../lib/gaps";
-import { showsEnvironments } from "../lib/hierarchy";
+import { newServicePath, showsEnvironments } from "../lib/hierarchy";
 import { matchesName } from "../lib/search";
 import { Proposals } from "./services/Proposals";
 
@@ -74,7 +74,7 @@ export function Services() {
         title={t("nav.services")}
         subtitle={services.data ? directorySubtitle(t, shown.length) : ""}
         actions={
-          <ActionButton route="POST /api/directory/services" icon="plus" to="/services/annuaire/nouveau">
+          <ActionButton route="POST /api/directory/services" icon="plus" to={newServicePath}>
             {t("directory.add")}
           </ActionButton>
         }

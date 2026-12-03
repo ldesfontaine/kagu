@@ -41,6 +41,7 @@ import { ReenrollMachine } from "./pages/machines/ReenrollMachine";
 import { ProbeWizard } from "./pages/probes/ProbeWizard";
 import { ProjectWizard } from "./pages/services/ProjectWizard";
 import { ServiceWizard } from "./pages/services/ServiceWizard";
+import { NewServiceImage } from "./pages/services/NewServiceImage";
 import { LinkModal } from "./pages/services/LinkModal";
 import { Machines } from "./pages/Machines";
 import { NotFound } from "./pages/NotFound";
@@ -119,6 +120,7 @@ export function App() {
         <Route path="projets/:id" element={<ProjectPage />} />
         {/* La recherche à plat : « Services » n'est plus une entrée de la barre. */}
         <Route path="services" element={<Services />}>
+          <Route path="nouveau" element={<NewServiceImage />} />
           <Route path="annuaire/nouveau" element={<ServiceWizard />} />
         </Route>
         {/* Les anciennes adresses des onglets Conteneurs et Annuaire : les liens enregistrés suivent. */}
