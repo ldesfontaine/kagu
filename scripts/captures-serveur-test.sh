@@ -67,7 +67,14 @@ if [ ! -s "$pidfile" ]; then
 	exit 1
 fi
 server_pid="$(cat "$pidfile")"
-if ! tr '\0' ' ' <"/proc/$server_pid/cmdline" | grep -q '^sleep 300'; then
+# Le faux serveur est un script qui passe à `sleep` par exec : sous charge, le
+# pid se lit avant l'exec. On attend jusqu'à 5 s qu'il ait eu lieu.
+is_sleeping() { tr '\0' ' ' <"/proc/$server_pid/cmdline" 2>/dev/null | grep -q '^sleep 300'; }
+for _ in $(seq 1 50); do
+	is_sleeping && break
+	sleep 0.1
+done
+if ! is_sleeping; then
 	echo "ROUGE : le pid $server_pid n'est pas celui du serveur" >&2
 	exit 1
 fi
