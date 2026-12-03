@@ -117,10 +117,10 @@ func TestR_D5_6_ARefusedBaseDomainWritesNothing(t *testing.T) {
 	for domain, key := range map[string]string{
 		"*.apps.example.org":       "machine.base_domain_invalid",
 		"https://apps.example.org": "machine.base_domain_invalid",
-		"203.0.113.7":             "machine.base_domain_invalid",
-		"203-0-113-7.sslip.io":    "base_domain.generic_needs_interface",
-		"apps.nip.io":             "base_domain.generic_needs_interface",
-		"wiki.exemplé.fr":         "machine.base_domain_invalid",
+		"203.0.113.7":              "machine.base_domain_invalid",
+		"203-0-113-7.sslip.io":     "base_domain.generic_needs_interface",
+		"apps.nip.io":              "base_domain.generic_needs_interface",
+		"wiki.exemplé.fr":          "machine.base_domain_invalid",
 	} {
 		got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": domain})
 		if got.Code < 400 || got.Code >= 500 || errorCode(t, got) != key {

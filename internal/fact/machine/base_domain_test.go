@@ -31,8 +31,8 @@ func refusalKey(t *testing.T, err error) string {
 
 func TestR_D5_6_ABaseDomainIsOptional(t *testing.T) {
 	for raw, want := range map[string]string{
-		"apps.example.org":     "apps.example.org",
-		"example.org":          "example.org", // un domaine nu sert de base : *.example.org
+		"apps.example.org":    "apps.example.org",
+		"example.org":         "example.org", // un domaine nu sert de base : *.example.org
 		"apps-eu.example.org": "apps-eu.example.org",
 		"":                    "", // vide : la machine n'en a plus
 	} {
@@ -94,7 +94,7 @@ func TestR_D5_6_ABaseDomainThatIsNotAHostnameIsRefused(t *testing.T) {
 		".apps.example.org",
 		"-apps.example.org",
 		"apps_x.example.org", // pas de tiret bas dans un nom d'hôte
-		"exemple",           // un seul label : pas un domaine
+		"exemple",            // un seul label : pas un domaine
 		"localhost",
 		"203.0.113.7", // une adresse IP n'a pas d'enregistrement générique
 		"[2001:db8::1]",
@@ -103,7 +103,7 @@ func TestR_D5_6_ABaseDomainThatIsNotAHostnameIsRefused(t *testing.T) {
 		"apps.example.org\x00.evil.test",
 		"apps.example.org\u202e",                 // bidi
 		strings.Repeat("a", 64) + ".example.org", // label de 64
-		strings.Repeat("a.", 130) + "fr",        // plus de 253 octets
+		strings.Repeat("a.", 130) + "fr",         // plus de 253 octets
 	}
 	for _, raw := range cases {
 		got, err := ParseBaseDomain(raw)
@@ -142,7 +142,7 @@ func TestR_D5_6_AGenericDNSProviderIsRefusedAsABaseDomain(t *testing.T) {
 func TestR_D5_22_APublicNameIsAHostnameThatIsNotAnAddress(t *testing.T) {
 	for raw, want := range map[string]string{
 		"vps-1.example.org": "vps-1.example.org",
-		"":                 "",
+		"":                  "",
 	} {
 		got, err := ParsePublicName(raw)
 		if err != nil || got != want {
