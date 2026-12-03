@@ -21,6 +21,7 @@ import { ConfirmInline } from "../../components/ConfirmInline";
 import { Checkbox, Checks, Field, Input } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { Modal } from "../../components/Modal";
+import { ProposedAddress } from "../../components/ProposedAddress";
 import { EnumSelect, Select } from "../../components/Select";
 import { Wizard, type WizardStep } from "../../components/Wizard";
 import { useAction } from "../../hooks/useAction";
@@ -375,23 +376,6 @@ function stepsOf(
       ],
     },
   ];
-}
-
-// Dessous, l'adresse qui sera donnée (06 §4.9) ; sans domaine de base, le
-// geste qui le pose sur la machine du service. Rien tant qu'elle se lit.
-function ProposedAddress({ host, machineID }: { host: string | null; machineID: string }) {
-  const t = useT();
-  if (host === null) {
-    return null;
-  }
-  if (host === "") {
-    return (
-      <Button small variant="link" icon="plus" to={`/machines/${machineID}/domaine`}>
-        {t("machine.base_domain_set")}
-      </Button>
-    );
-  }
-  return <p className="secondary mono">{t("address.proposed", host)}</p>;
 }
 
 // Une unité : le champ qui la retrouve parmi ce que la machine montre
