@@ -110,7 +110,7 @@ func TestR_D2_9_RevertToAFailedReleaseIsRefused(t *testing.T) {
 func TestR_D2_9_AReleaseWithoutDigestIsShownNotRevertible(t *testing.T) {
 	b := newRevertBench(t)
 	b.deploymentWith(t, "/actions/deploy", agentwire.ActionSucceeded, "", agentwire.ImageDigests{}) // 1 : sans empreinte
-	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")                              // 2 : active
+	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")                             // 2 : active
 	before := b.updateRuns(t)
 
 	listed := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/releases", nil)
