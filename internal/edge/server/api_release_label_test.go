@@ -30,15 +30,7 @@ type labeledReply struct {
 
 func (b *releaseBench) labeled(t *testing.T) []labeledReply {
 	t.Helper()
-	got := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/releases", nil)
-	if got.Code != http.StatusOK {
-		t.Fatalf("releases: %d %s", got.Code, got.Body.String())
-	}
-	var reply struct {
-		Releases []labeledReply `json:"releases"`
-	}
-	decodeAPI(t, got, &reply)
-	return reply.Releases
+	return releasesAs[labeledReply](t, b)
 }
 
 func (b *releaseBench) rename(number, label string) int {
