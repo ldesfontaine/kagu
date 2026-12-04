@@ -2,7 +2,6 @@ package agentwire
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,17 +47,7 @@ func (c mountsCase) composeUnits(t *testing.T) []ComposeUnit {
 
 func readMountsCase(t *testing.T, name string) mountsCase {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(mountsGoldenDir, name+".json")) // #nosec G304 -- un fichier de testdata.
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	var read mountsCase
-	if err := decoder.Decode(&read); err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return read
+	return readStrictJSON[mountsCase](t, filepath.Join(mountsGoldenDir, name+".json"))
 }
 
 // volumesOf relit les montages de chaque unité d'un fichier rendu.

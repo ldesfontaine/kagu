@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,17 +50,7 @@ type filesContent struct {
 
 func readFilesCase(t *testing.T, name string) filesCase {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(filesGoldenDir, name+".json")) // #nosec G304 -- un fichier de testdata.
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	var read filesCase
-	if err := decoder.Decode(&read); err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return read
+	return readStrictJSON[filesCase](t, filepath.Join(filesGoldenDir, name+".json"))
 }
 
 func (c filesCase) composeUnits(t *testing.T) []ComposeUnit {
