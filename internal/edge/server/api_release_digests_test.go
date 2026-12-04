@@ -37,14 +37,16 @@ func (b *releaseBench) deployReporting(t *testing.T, path string, section *agent
 	}
 }
 
-func (b *releaseBench) digestReplies(t *testing.T) []digestReply {
+// releasesAs lit …/releases et décode chaque version dans le type T, selon ce
+// que le test regarde.
+func releasesAs[T any](t *testing.T, b *releaseBench) []T {
 	t.Helper()
 	got := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/releases", nil)
 	if got.Code != http.StatusOK {
 		t.Fatalf("releases: %d %s", got.Code, got.Body.String())
 	}
 	var reply struct {
-		Releases []digestReply `json:"releases"`
+		Releases []T `json:"releases"`
 	}
 	decodeAPI(t, got, &reply)
 	return reply.Releases
@@ -63,7 +65,7 @@ func TestR_D2_1_ThreeDeploymentsGiveThreeReleasesWithTheirDigests(t *testing.T) 
 	b.deployReporting(t, "/actions/redeploy", sections[1])
 	b.deployReporting(t, "/actions/redeploy", sections[2])
 
-	listed := b.digestReplies(t)
+	listed := releasesAs[digestReply](t, b)
 	if len(listed) != 3 {
 		t.Fatalf("%d releases, want 3: %+v", len(listed), listed)
 	}
@@ -86,7 +88,7 @@ func TestR_D2_1_ALocallyBuiltImageLeavesTheReleaseWithoutItsDigest(t *testing.T)
 	b.deployReporting(t, "/actions/deploy", &agentwire.DeployReport{ImageDigests: agentwire.ImageDigests{"db": imageDigest("b")}})
 	b.deployReporting(t, "/actions/redeploy", nil)
 
-	listed := b.digestReplies(t)
+	listed := releasesAs[digestReply](t, b)
 	if len(listed) != 2 {
 		t.Fatalf("releases %+v", listed)
 	}

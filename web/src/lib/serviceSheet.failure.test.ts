@@ -5,7 +5,7 @@ import { failureBandOf } from "./serviceSheet";
 
 function release(number: number, state: ReleaseState, reason = ""): ServiceRelease {
   return {
-    number, state, image_digests: null, judged_by: "none", reason, run_id: `run_${number}`, actor_kind: "operator", actor_name: "lucas",
+    number, label: "", shown_label: "", state, image_digests: null, judged_by: "none", reason, run_id: `run_${number}`, actor_kind: "operator", actor_name: "lucas",
     compose_sha256: "", snapshot: {}, requested_at: "2026-12-01T10:00:00Z", settled_at: null,
   };
 }

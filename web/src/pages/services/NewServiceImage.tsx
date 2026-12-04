@@ -77,7 +77,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   // Une déclaration réussie dont le déploiement échoue mène à la fiche, avec
   // l'erreur : le service existe, un second clic se heurterait à son nom.
   function declareAndDeploy(): Promise<DeclaredAndDeployed<DeclaredService>> {
-    return declareThenDeploy(declare, (serviceID) => deployService(serviceID, false, null));
+    return declareThenDeploy(declare, (serviceID) => deployService(serviceID, false, null, ""));
   }
 
   async function declare(): Promise<DeclaredService> {
