@@ -300,6 +300,10 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
 		return err
 	}
+	// Seule la sorte sftp est nouvelle pour l'ordre : S3 reste servi à un agent d'avant.
+	if destination.Kind == DestinationKindSFTP && !agentwire.KnowsSFTPProvision(status.Agent.OrderKinds) {
+		return action.ErrAgentOutdated
+	}
 	params, secret := provisionOrderOf(destination, source)
 	encoded, err := json.Marshal(params)
 	if err != nil {

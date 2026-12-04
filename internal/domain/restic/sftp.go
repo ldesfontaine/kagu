@@ -2,6 +2,7 @@ package restic
 
 import (
 	"context"
+	"errors"
 
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -34,7 +35,13 @@ func (s *Service) judgeSFTPReport(ctx context.Context, source ExternalSource, re
 		s.logger.Warn("sftp host key changed", "destination_id", destination.ID, "source", source.MachineID)
 		return ProvisionOutcome{RunID: outcome.RunID, State: StateFailed, Reason: agentwire.ReasonSFTPHostKeyChanged}
 	}
-	if err := s.store.NoteExternalSFTP(ctx, destination.ID, source.MachineID, report.PublicKey, report.HostKeyFP); err != nil {
+	err = s.store.NoteExternalSFTP(ctx, destination.ID, source.MachineID, report.PublicKey, report.HostKeyFP)
+	if errors.Is(err, ErrHostKeyPinnedOther) {
+		// Un autre rapport a épinglé son empreinte entre la lecture et l'écriture.
+		s.logger.Warn("sftp host key changed", "destination_id", destination.ID, "source", source.MachineID)
+		return ProvisionOutcome{RunID: outcome.RunID, State: StateFailed, Reason: agentwire.ReasonSFTPHostKeyChanged}
+	}
+	if err != nil {
 		s.logger.Error("note external sftp", "destination_id", destination.ID, "error", err)
 		return ProvisionOutcome{RunID: outcome.RunID, State: StateFailed, Reason: reasonUnknown}
 	}

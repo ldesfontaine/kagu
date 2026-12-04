@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,7 +254,10 @@ func TestR_E3_14_TheSFTPPublicKeyIsKeptPerSourceAndTheHostKeyIsPinnedOnce(t *tes
 	if err := db.NoteExternalSFTP(ctx, destination.ID, "m1", "ssh-ed25519 AAAA-m1", first); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.NoteExternalSFTP(ctx, destination.ID, "m2", "ssh-ed25519 AAAA-m2", second); err != nil {
+	if err := db.NoteExternalSFTP(ctx, destination.ID, "m2", "ssh-ed25519 AAAA-m2", second); !errors.Is(err, restic.ErrHostKeyPinnedOther) {
+		t.Fatalf("une autre empreinte que l'épinglée : %v", err)
+	}
+	if err := db.NoteExternalSFTP(ctx, destination.ID, "m2", "ssh-ed25519 AAAA-m2", first); err != nil {
 		t.Fatal(err)
 	}
 	got, err := db.GetExternalDestination(ctx, destination.ID)
@@ -278,5 +282,77 @@ func TestR_E3_14_TheSFTPPublicKeyIsKeptPerSourceAndTheHostKeyIsPinnedOnce(t *tes
 	}
 	if err := db.NoteExternalVerdict(ctx, destination.ID, restic.Verdict{Locked: new(false), UnlockedReason: restic.UnlockedSFTP}); err != nil {
 		t.Errorf("le verdict d'une destination SFTP non verrouillée : %v", err)
+	}
+}
+
+// R-E3-14 : deux rapports d'empreintes différentes, en même temps : un seul
+// épingle, l'autre est refusé et sa clé publique n'est pas gardée.
+func TestR_E3_14_TwoConcurrentHostKeysPinOnlyOne(t *testing.T) {
+	db := openTestDB(t)
+	insertMachines(t, db, "m1", "m2")
+	key, err := recovery.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := restic.Destination{
+		ID: "fedcba9876543210", Name: "chez-moi", Kind: restic.DestinationKindSFTP, Endpoint: "sftp.example.org:2222", Prefix: "kagu",
+		Retention: restic.ExternalRetention(), CreatedAt: time.Unix(10, 0),
+	}
+	sources := []restic.ExternalSource{
+		{DestinationID: destination.ID, MachineID: "m1", RepoPath: "kagu/vps-m1", Secrets: restic.ExternalSecrets{AccessKey: "compte-m1", RepoPassword: witnessRepoSecret}},
+		{DestinationID: destination.ID, MachineID: "m2", RepoPath: "kagu/vps-m2", Secrets: restic.ExternalSecrets{AccessKey: "compte-m2", RepoPassword: witnessRepoSecret}},
+	}
+	ctx := context.Background()
+	if err := db.InsertExternalDestination(ctx, destination, key, sources); err != nil {
+		t.Fatal(err)
+	}
+	fingerprints := map[string]string{
+		"m1": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		"m2": "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+	}
+	errs := make(map[string]error)
+	var group sync.WaitGroup
+	var mutex sync.Mutex
+	start := make(chan struct{})
+	for machineID, fingerprint := range fingerprints {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			<-start
+			err := db.NoteExternalSFTP(ctx, destination.ID, machineID, "ssh-ed25519 AAAA-"+machineID, fingerprint)
+			mutex.Lock()
+			errs[machineID] = err
+			mutex.Unlock()
+		}()
+	}
+	close(start)
+	group.Wait()
+
+	var winner string
+	for machineID, err := range errs {
+		switch {
+		case err == nil && winner == "":
+			winner = machineID
+		case err == nil:
+			t.Fatalf("les deux rapports ont épinglé : %q et %q", winner, machineID)
+		case !errors.Is(err, restic.ErrHostKeyPinnedOther):
+			t.Errorf("%s : %v, il faut ErrHostKeyPinnedOther", machineID, err)
+		}
+	}
+	if winner == "" {
+		t.Fatal("aucun rapport n'a épinglé")
+	}
+	got, err := db.GetExternalDestination(ctx, destination.ID)
+	if err != nil || got.SFTPHostKeyFP != fingerprints[winner] {
+		t.Errorf("empreinte épinglée %q, celle de %s est %q (%v)", got.SFTPHostKeyFP, winner, fingerprints[winner], err)
+	}
+	listed, err := db.ListExternalSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range listed {
+		if kept := source.SFTPPublicKey != ""; kept != (source.MachineID == winner) {
+			t.Errorf("%s : clé publique gardée %v, gagnant %s", source.MachineID, kept, winner)
+		}
 	}
 }

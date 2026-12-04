@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -245,4 +246,27 @@ func decodeProvisionSecret(t *testing.T, order agentwire.OrderBody) agentwire.Re
 		t.Fatalf("secret de l'ordre : %v", err)
 	}
 	return secret
+}
+
+// R-B2-8 : un agent qui annonce restic.external.provision@1 ne reçoit pas
+// l'ordre d'une destination SFTP (action.agent_outdated avant l'envoi, aucun
+// ordre), mais reste servi pour une destination S3.
+func TestR_B2_8_AnAgentOfRevisionOneIsRefusedAnSFTPProvisionBeforeSending(t *testing.T) {
+	bench := newExternalBenchWith(t, "observe")
+	kinds := agentwire.AnnouncedKinds()
+	kinds[string(agentwire.KindResticExternalProvision)] = 1
+	if err := bench.machines.NoteOrderKinds(context.Background(), bench.resticBench.source.AgentID, kinds.Format()); err != nil {
+		t.Fatal(err)
+	}
+
+	sftp := createSFTPDestination(t, bench.resticBench, map[string]string{resticSourceID: "compte-vps"})
+	got := callAPI(bench.Server, http.MethodPost, "/api/backups/external-destinations/"+sftp.ID+"/actions/test", struct{}{})
+	if got.Code != http.StatusConflict || errorCode(t, got) != "action.agent_outdated" {
+		t.Fatalf("tester une destination SFTP : %d %s, il faut 409 action.agent_outdated", got.Code, got.Body.String())
+	}
+
+	s3 := bench.createDestination(t)
+	if order := bench.testDestination(t, s3); order.Kind != agentwire.KindResticExternalProvision {
+		t.Errorf("une destination S3 doit rester servie à un agent du numéro 1 : %s", order.Kind)
+	}
 }

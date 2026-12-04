@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -349,8 +350,24 @@ func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
 			t.Errorf("%s annoncé au numéro %d, il faut %d", kind, got, want)
 		}
 	}
-	if got := kinds[string(kindExternalProvision)]; got != 1 {
-		t.Errorf("%s annoncé au numéro %d", kindExternalProvision, got)
+	if got := kinds[string(kindExternalProvision)]; got != ResticExternalSFTPRevision {
+		t.Errorf("%s annoncé au numéro %d, il faut %d (la sorte sftp)", kindExternalProvision, got, ResticExternalSFTPRevision)
+	}
+}
+
+// R-B2-8 : un agent du numéro 1 ne reçoit pas d'ordre SFTP (le serveur le dit
+// avant l'envoi), mais reste servi pour S3 : seule la sorte sftp est nouvelle.
+func TestR_B2_8_OnlyAnSFTPProvisionNeedsTheWidenedRevision(t *testing.T) {
+	old := machine.OrderKinds{string(KindResticExternalProvision): 1}
+	if KnowsSFTPProvision(old) {
+		t.Error("un agent du numéro 1 passe pour savoir l'ordre SFTP")
+	}
+	if !KnowsSFTPProvision(AnnouncedKinds()) {
+		t.Error("l'agent d'aujourd'hui ne sait pas l'ordre SFTP")
+	}
+	spec, _ := SpecOf(KindResticExternalProvision)
+	if spec.Required != 1 {
+		t.Errorf("le genre exige le numéro %d de tout agent, S3 compris", spec.Required)
 	}
 }
 

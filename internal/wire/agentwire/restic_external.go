@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/sftpaccess"
 )
 
@@ -31,6 +32,16 @@ const (
 // restic.verify dont l'ordre peut viser le dépôt d'une destination externe.
 // Un agent qui ne l'annonce pas n'en reçoit aucun (R-B2-8).
 const ResticExternalRevision = 2
+
+// ResticExternalSFTPRevision : le numéro de restic.external.provision dont
+// l'ordre peut viser un serveur SFTP (sorte, compte, empreinte, résultat). Le
+// serveur ne l'exige que pour cette sorte : S3 reste servi à un agent du numéro 1.
+const ResticExternalSFTPRevision = 2
+
+// KnowsSFTPProvision dit si l'agent a annoncé restic.external.provision à ce numéro.
+func KnowsSFTPProvision(announced machine.OrderKinds) bool {
+	return announced.Announces(string(KindResticExternalProvision), ResticExternalSFTPRevision)
+}
 
 // ResticDatabaseRevision : le numéro de restic.backup dont la portée peut être
 // « database ». Un agent qui ne l'annonce pas n'en reçoit aucun : le serveur

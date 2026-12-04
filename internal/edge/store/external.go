@@ -180,23 +180,25 @@ func (db *DB) NoteExternalVerdict(ctx context.Context, id string, verdict restic
 }
 
 // NoteExternalSFTP garde la clé publique de la source et épingle l'empreinte
-// de l'hôte : une seule fois, la première posée reste (WHERE vide), les autres
-// se comparent dans le composant avant d'arriver ici.
+// de l'hôte : une seule fois, la première posée reste. La comparaison se fait
+// ici, dans la transaction : un rapport d'une autre empreinte, arrivé en même
+// temps que le premier, ne garde rien (ErrHostKeyPinnedOther).
 func (db *DB) NoteExternalSFTP(ctx context.Context, destinationID, machineID, publicKey, hostKeyFP string) error {
 	return db.inTx(ctx, "noting an external sftp key", func(tx *sql.Tx) error {
+		pinned, err := tx.ExecContext(ctx, `UPDATE external_destinations SET sftp_host_key_fp = ? WHERE id = ? AND sftp_host_key_fp IN ('', ?)`,
+			hostKeyFP, destinationID, hostKeyFP)
+		if err != nil {
+			return fmt.Errorf("pin external sftp host key: %w", err)
+		}
+		if err := notFoundIfNoRow(pinned, restic.ErrHostKeyPinnedOther); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE external_sources SET sftp_public_key = ? WHERE destination_id = ? AND machine_id = ?`,
 			publicKey, destinationID, machineID)
 		if err != nil {
 			return fmt.Errorf("note external sftp public key: %w", err)
 		}
-		if err := notFoundIfNoRow(result, restic.ErrDestinationNotFound); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE external_destinations SET sftp_host_key_fp = ? WHERE id = ? AND sftp_host_key_fp = ''`,
-			hostKeyFP, destinationID); err != nil {
-			return fmt.Errorf("pin external sftp host key: %w", err)
-		}
-		return nil
+		return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
 	})
 }
 

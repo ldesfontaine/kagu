@@ -213,6 +213,9 @@ type CreatedDestination struct {
 
 var (
 	ErrDestinationNotFound = errors.New("external destination not found")
+	// ErrHostKeyPinnedOther : l'empreinte d'hôte épinglée entre-temps n'est pas
+	// celle de ce rapport ; rien n'est gardé.
+	ErrHostKeyPinnedOther = errors.New("sftp host key pinned to another fingerprint")
 	// ErrDestinationExists : le store le rend sur le nom pris.
 	ErrDestinationExists = refusal.Conflict("restic.destination_exists", "an external destination already has this name")
 
