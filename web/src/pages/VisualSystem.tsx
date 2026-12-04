@@ -682,23 +682,23 @@ const sampleFailure: Step[] = [
 function ReleasesSample() {
   const { t } = useI18n();
   const now = Date.now();
-  const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
+  const release = (number: number, label: string, shown: string, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
-      number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      number, label, shown_label: shown, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
       compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
     };
   };
   const releases = [
-    release(4, "failed", 2, "compose_failed"),
-    release(3, "active", 26),
-    release(2, "superseded", 24 * 8),
-    release(1, "superseded", 24 * 30),
+    release(4, "5.97", "5.97", "failed", 2, "compose_failed"),
+    release(3, "5.96", "5.96", "active", 26),
+    release(2, "5.95", "5.95", "superseded", 24 * 8),
+    release(1, "5.94", "5.94", "superseded", 24 * 30),
   ];
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline releases={releases} now={now} />
+      <ReleaseTimeline serviceID="svc_sample" releases={releases} now={now} />
       <CardBody>
         <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
       </CardBody>

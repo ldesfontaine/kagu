@@ -1134,12 +1134,15 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
     requested_at: value,
     settled_at: value,
   }),
+  default_label: value,
   gestures: value,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
   releases: shape<ServiceRelease>("ServiceRelease", {
     number: value,
+    label: value,
+    shown_label: value,
     state: value,
     image_digests: dictionaryOf(value),
     judged_by: value,

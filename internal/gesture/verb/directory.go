@@ -67,6 +67,20 @@ func init() {
 	})
 }
 
+// Le nom d'une version (D2, R-D2-12). service.release.label renomme la
+// version d'un service visée par son rang, jamais par son nom : deux versions
+// peuvent le porter. Il n'écrit que dans la base et se défait par lui-même,
+// avec l'ancien nom. Fermé aux jetons jusqu'à ce qu'un nom écrit par un jeton
+// sorte marqué comme texte de tiers (R-GESTE-7, D8) : niveau 1 à l'écran.
+func init() {
+	Default.MustRegister(Verb{
+		ID: "service.release.label", Route: "PUT /api/directory/services/{id}/releases/{number}/label",
+		Params: []string{"id", "number"}, Body: []string{"label"}, Target: TargetService,
+		Label: "api_token.verb_service_release_label", Summary: "api_token.verb_service_release_label_text",
+		Reverse: "service.release.label", Level: 1, Audit: audit.ServiceReleaseLabel,
+	})
+}
+
 // Les gestes sur un service déployé (R-VIE-6). Arrêter et relancer se
 // défont l'un l'autre ; retirer garde les données mais pas les conteneurs :
 // un jeton dépose une demande. Purger efface le dossier du service puis sa
