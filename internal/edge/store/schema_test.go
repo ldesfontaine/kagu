@@ -191,6 +191,10 @@ var waitingTables = map[string]string{}
 // une version d'avant les a écrites, elles restent lisibles une version
 // avant leur retrait. Une entrée porte sa raison, datée ;
 // TestSchema_ReadOnlyTablesAreReadNeverWritten la tient.
+//
+// 04/12/2026, décision de Raph : exception admise pour service_updates, car
+// T06-23 l'impose (R-D2-8 : la table reste lisible une version). La version
+// qui supprime la table retire cette entrée.
 var readOnlyTables = map[string]string{
 	"service_updates": "R-D2-8, D2 §5, X-14 (T06-23, 03/12/2026) : un seul historique écrit, service_releases ; lisible une version, retirée par un ticket à part",
 }

@@ -42,7 +42,9 @@ type world struct {
 }
 
 func (w *world) ListServiceReleases(context.Context, string) ([]deploy.Release, error) {
-	return w.releases, nil
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	return slices.Clone(w.releases), nil
 }
 
 func (w *world) GetServiceRelease(context.Context, string, int) (deploy.Release, error) {
