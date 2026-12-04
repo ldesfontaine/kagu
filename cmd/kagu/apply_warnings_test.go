@@ -7,9 +7,11 @@ import (
 )
 
 // Le plan de W-M8 tel que le serveur le rend : les signaux dont le champ
-// existe à l'étape 5 (QA-27), puis les changements.
+// existe (QA-27), celui d'un fichier qui cite un secret compris (E05-04),
+// puis les changements.
 var planWithSignals = strings.Replace(planWithChanges, `"changes": [`, `"warnings": [
     {"key": "manifest.warn_new_registry", "kind": "service", "name": "app-1/shop", "value": "registry.example.net/shop/app"},
+    {"key": "manifest.warn_file_secret", "kind": "service", "name": "app-1/shop", "value": "app/config.yml"},
     {"key": "manifest.warn_probe_private", "kind": "probe", "name": "docker-api", "value": "127.0.0.1:2375"},
     {"key": "manifest.warn_socle", "kind": "service", "name": "socle/production/sso", "value": "socle"}
   ],
@@ -17,6 +19,7 @@ var planWithSignals = strings.Replace(planWithChanges, `"changes": [`, `"warning
 
 var signalLines = []string{
 	"  ! service app-1/shop : le dépôt d'image « registry.example.net/shop/app » n'est utilisé par aucun service de l'annuaire.",
+	"  ! service app-1/shop : le fichier « app/config.yml », ajouté ou changé, cite un secret.",
 	"  ! sonde docker-api : la sonde vise « 127.0.0.1:2375 », sur le réseau local ou la boucle locale.",
 	"  ! service socle/production/sso : service du projet « socle », qui tient la porte (proxy, SSO).",
 }

@@ -112,6 +112,8 @@ func proposedUnit(definition directory.UnitDefinition) Unit {
 		Expose:        definition.Expose,
 		DependsOn:     definition.DependsOn,
 		Health:        definition.Health.Clone(),
+		Files:         definition.Files,
+		ConfDir:       definition.ConfDir,
 	}
 	if unit.Updates == "" {
 		unit.Updates = container.PolicyWatch
@@ -289,6 +291,8 @@ func unitOf(item directory.Unit) Unit {
 		Command:       item.Command,
 		Entrypoint:    item.Entrypoint,
 		MemoryLimitMB: item.MemoryLimitMB,
+		Files:         directory.FileDefinitionsOf(item.Files),
+		ConfDir:       item.ConfDir,
 	}
 	// Un binaire n'a que « watch » : il ne l'écrit pas.
 	if item.Kind == directory.UnitContainer {

@@ -39,18 +39,23 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 }
 
 // dropOldReleases efface ce que deploy.ReleasesToDrop désigne : la règle de
-// ce qui reste vit là, pas en SQL.
+// ce qui reste vit là, pas en SQL. Les contenus que seules ces versions
+// citaient partent avec elles.
 func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 	releases, err := listReleases(ctx, tx, serviceID)
 	if err != nil {
 		return err
 	}
-	for _, number := range deploy.ReleasesToDrop(releases) {
+	dropped := deploy.ReleasesToDrop(releases)
+	for _, number := range dropped {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM service_releases WHERE service_id = ? AND number = ?`, serviceID, number); err != nil {
 			return fmt.Errorf("drop release: %w", err)
 		}
 	}
-	return nil
+	if len(dropped) == 0 {
+		return nil
+	}
+	return purgeFileContents(ctx, tx)
 }
 
 // settleRelease clôt la version pending de ce run, dans la transaction qui
@@ -129,6 +134,9 @@ func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string,
 	}
 	definition, err := deploy.DefinitionOf([]byte(snapshot))
 	if err != nil {
+		return err
+	}
+	if err := fillFileContents(ctx, tx, definition); err != nil {
 		return err
 	}
 	current, err := getDeclaredService(ctx, tx, serviceID)
