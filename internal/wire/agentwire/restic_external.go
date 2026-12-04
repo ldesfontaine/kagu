@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/sftpaccess"
 )
 
 // KindResticExternalProvision met à disposition de la source le dépôt que sa
@@ -80,7 +81,7 @@ var (
 )
 
 // DefaultSFTPPort est le port d'un serveur SFTP quand l'adresse n'en dit pas.
-const DefaultSFTPPort = 22
+const DefaultSFTPPort = sftpaccess.DefaultPort
 
 // IsDestinationID dit si un texte a la forme de l'identifiant d'une
 // destination externe (seize hexadécimaux, ident.New).

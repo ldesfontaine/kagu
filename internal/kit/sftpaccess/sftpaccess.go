@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
+
+// DefaultPort est le port d'un serveur SFTP quand l'adresse n'en dit pas.
+const DefaultPort = 22
 
 // DialTimeout borne la poignée de main SSH.
 const DialTimeout = 30 * time.Second
@@ -155,12 +159,12 @@ func samePublicKey(a, b ssh.PublicKey) bool {
 	return a != nil && b != nil && string(a.Marshal()) == string(b.Marshal())
 }
 
-// withPort ajoute le port 22 à une adresse « hôte » sans port.
+// withPort ajoute le port par défaut à une adresse « hôte » sans port.
 func withPort(address string) string {
 	if _, _, err := net.SplitHostPort(address); err == nil {
 		return address
 	}
-	return net.JoinHostPort(address, "22")
+	return net.JoinHostPort(address, strconv.Itoa(DefaultPort))
 }
 
 // connect ouvre la connexion TCP puis la poignée de main SSH, bornées par ctx.

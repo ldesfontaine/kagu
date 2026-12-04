@@ -29,7 +29,7 @@ func createSFTPDestination(t *testing.T, bench *resticBench, accounts map[string
 		sources = append(sources, map[string]string{"machine_id": machineID, "access_key": account})
 	}
 	got := callAPI(bench.Server, http.MethodPost, "/api/backups/external-destinations", map[string]any{
-		"kind": "sftp", "name": "chez-moi", "endpoint": "sftp.example.test:2222", "sources": sources,
+		"kind": "sftp", "name": "chez-moi", "endpoint": "sftp.example.org:2222", "sources": sources,
 	})
 	if got.Code != http.StatusCreated {
 		t.Fatalf("créer la destination SFTP : %d %s", got.Code, got.Body.String())
@@ -86,7 +86,7 @@ func TestR_E3_1_AnSFTPRepositoryIsNamedAfterItsMachineAndItsIdAndIsNeverLocked(t
 		if err := params.Validate(); err != nil {
 			t.Errorf("%s : paramètres refusés par l'agent : %v", machineID, err)
 		}
-		if params.Kind != agentwire.ExternalKindSFTP || params.SFTPUser != accounts[machineID] || params.Endpoint != "sftp.example.test:2222" ||
+		if params.Kind != agentwire.ExternalKindSFTP || params.SFTPUser != accounts[machineID] || params.Endpoint != "sftp.example.org:2222" ||
 			params.Bucket != "" || params.Region != "" || params.HostKeyFP != "" {
 			t.Errorf("%s : paramètres %+v", machineID, params)
 		}
@@ -196,7 +196,7 @@ func TestR_E3_14_AnSFTPDestinationRefusesWhatIsNotOneAccountPerMachine(t *testin
 	bench := newWitnessBench(t)
 	request := func(mutate func(map[string]any)) (int, string) {
 		body := map[string]any{
-			"kind": "sftp", "name": "chez-moi", "endpoint": "sftp.example.test",
+			"kind": "sftp", "name": "chez-moi", "endpoint": "sftp.example.org",
 			"sources": []map[string]string{{"machine_id": resticSourceID, "access_key": "compte-vps"}, {"machine_id": resticTargetID, "access_key": "compte-nas"}},
 		}
 		mutate(body)
@@ -209,7 +209,7 @@ func TestR_E3_14_AnSFTPDestinationRefusesWhatIsNotOneAccountPerMachine(t *testin
 	}{
 		"un seau":           {func(b map[string]any) { b["bucket"] = "kagu-bucket" }, "restic.destination_sftp_fields"},
 		"une région":        {func(b map[string]any) { b["region"] = "eu-west-1" }, "restic.destination_sftp_fields"},
-		"une adresse https": {func(b map[string]any) { b["endpoint"] = "https://sftp.example.test" }, "restic.destination_sftp_address_invalid"},
+		"une adresse https": {func(b map[string]any) { b["endpoint"] = "https://sftp.example.org" }, "restic.destination_sftp_address_invalid"},
 		"un genre inconnu":  {func(b map[string]any) { b["kind"] = "ftp" }, "restic.destination_kind_invalid"},
 		"une clé secrète": {func(b map[string]any) {
 			b["sources"] = []map[string]string{{"machine_id": resticSourceID, "access_key": "compte-vps", "secret_key": "secret-key-12345678"}}
