@@ -16,6 +16,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -77,8 +78,9 @@ type Sender interface {
 	SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error)
 }
 
-// Service déploie. L'audit est celui de l'ordre (action.order) : il porte le
-// service, le genre, et « env: sent » quand un .env part.
+// Service déploie. L'audit d'un déploiement est celui de l'ordre
+// (action.order) : il porte le service, le genre, et « env: sent » quand un
+// .env part. Le renommage d'une version écrit le sien.
 type Service struct {
 	services     Services
 	declarations Declarations
@@ -87,6 +89,7 @@ type Service struct {
 	updates      UpdateStore
 	releases     Releases
 	sender       Sender
+	auditor      *audit.Recorder
 	logger       *slog.Logger
 	now          func() time.Time
 	// vetoing tient lire-puis-envoyer le veto d'un seul tenant (ProbeFailed).
@@ -95,6 +98,12 @@ type Service struct {
 
 func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
 	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
+}
+
+// SetAuditor branche le journal d'audit du renommage d'une version ; nil est
+// toléré.
+func (s *Service) SetAuditor(auditor *audit.Recorder) {
+	s.auditor = auditor
 }
 
 // DeploymentKinds : les ordres qui écrivent le dossier d'un service.
@@ -128,9 +137,9 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("list addresses: %w", err)
 	}
-	address := ""
+	address, addressUnit := "", ""
 	if len(addresses) > 0 {
-		address = addresses[0].Host
+		address, addressUnit = addresses[0].Host, addresses[0].UnitName
 	}
 	compose, dataDirs, err := Render(service, address)
 	if err != nil {
@@ -166,7 +175,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	}
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
-		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
+		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
 		Gestures: gesturesFrom(service),
@@ -236,14 +245,15 @@ func (s *Service) servicesSharingProject(ctx context.Context, service directory.
 
 // Deploy est le premier geste : le dossier du service n'existe pas encore sur
 // la machine. env est le contenu de l'.env à écrire ; nil n'en écrit aucun.
-func (s *Service) Deploy(ctx context.Context, serviceID string, env *string) (action.Run, error) {
-	return s.send(ctx, serviceID, env, false, nil)
+// label est le nom de la version ; vide, celui de l'outil (ReleaseLabelOf).
+func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error) {
+	return s.send(ctx, serviceID, env, label, false, nil)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. env nil laisse l'.env de la machine où il est.
-func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string) (action.Run, error) {
-	return s.send(ctx, serviceID, env, true, nil)
+func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error) {
+	return s.send(ctx, serviceID, env, label, true, nil)
 }
 
 // Upgrade passe une unité d'un service déployé à la version que l'agent
@@ -304,7 +314,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if err != nil {
 		return action.Run{}, err
 	}
-	run, err := s.send(ctx, plan.Service.ID, nil, true, &unitUpgrade{unitID: unitID, version: version, compose: compose})
+	run, err := s.send(ctx, plan.Service.ID, nil, "", true, &unitUpgrade{unitID: unitID, version: version, compose: compose})
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -348,9 +358,10 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 // déclaration. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
 // l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run, et son
 // filet (safetyNet). Ordre des contrôles : le plan, le rangement, le projet
-// partagé, le droit, l'agent, déjà déployé ou non, l'.env, le filet ; puis la
-// prise en main d'un service qui n'a pas encore de dossier.
-func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, upgrade *unitUpgrade) (action.Run, error) {
+// partagé, le droit, l'agent, déjà déployé ou non, l'.env, le nom de la
+// version, le filet ; puis la prise en main d'un service qui n'a pas encore
+// de dossier.
+func (s *Service) send(ctx context.Context, serviceID string, env *string, label string, redeploy bool, upgrade *unitUpgrade) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -377,6 +388,14 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if err != nil {
 		return action.Run{}, err
 	}
+	sent := plan.Service
+	if upgrade != nil {
+		sent = withVersion(plan.Service, upgrade.unitID, upgrade.version)
+	}
+	named, err := ReleaseLabelOf(label, sent.Definition(), plan.AddressUnit)
+	if err != nil {
+		return action.Run{}, err
+	}
 	safety, err := s.safetyNet(ctx, plan, redeploy, upgrade != nil)
 	if err != nil {
 		return action.Run{}, err
@@ -391,11 +410,11 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
-	compose, sent := plan.Compose, plan.Service
+	compose := plan.Compose
 	if upgrade != nil {
-		compose, sent = string(upgrade.compose), withVersion(plan.Service, upgrade.unitID, upgrade.version)
+		compose = string(upgrade.compose)
 	}
-	release, err := releaseDraft(sent, compose)
+	release, err := releaseDraft(sent, compose, named)
 	if err != nil {
 		return action.Run{}, err
 	}

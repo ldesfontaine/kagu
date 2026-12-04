@@ -213,7 +213,9 @@ func TestReleases_NoSecretValueIsRead(t *testing.T) {
 }
 
 // Niveau 0 : les deux lectures sont ouvertes aux jetons, et à eux seuls en
-// lecture ; aucune route n'écrit une version (T06-16 ne pose aucun geste).
+// lecture ; aucune route n'écrit une version (T06-16 ne pose aucun geste),
+// hors son nom (T06-21, service.release.label), qui ne touche ni l'état ni
+// l'instantané.
 func TestReleases_ATokenReadsThemAtLevelZero(t *testing.T) {
 	for _, route := range []string{releasesRoute, releaseRoute} {
 		if !slices.Contains(apiTokenRoutes, route) {
@@ -222,7 +224,7 @@ func TestReleases_ATokenReadsThemAtLevelZero(t *testing.T) {
 	}
 	server := newTestServer(t)
 	for _, route := range server.routes() {
-		if strings.Contains(route.pattern, "/releases") && route.method != http.MethodGet {
+		if strings.Contains(route.pattern, "/releases") && route.method != http.MethodGet && route.method+" "+route.pattern != releaseLabelRoute {
 			t.Errorf("%s %s writes a release", route.method, route.pattern)
 		}
 	}

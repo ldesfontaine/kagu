@@ -27,10 +27,10 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 		return fmt.Errorf("generate release id: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO service_releases (id, service_id, number, state, snapshot, compose_sha256, judged_by, run_id,
+		INSERT INTO service_releases (id, service_id, number, label, state, snapshot, compose_sha256, judged_by, run_id,
 			actor_kind, actor_name, requested_at)
-		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, run.ServiceID, run.ServiceID, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
+		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, run.ServiceID, run.ServiceID, release.Label, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
 		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), run.RequestedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert release: %w", err)
@@ -202,6 +202,25 @@ func (db *DB) GetServiceRelease(ctx context.Context, serviceID string, number in
 	return release, nil
 }
 
+// RenameServiceRelease change le nom de la version de ce rang de ce service,
+// visée par le service et le rang, jamais par son nom ;
+// deploy.ErrReleaseNotFound sinon.
+func (db *DB) RenameServiceRelease(ctx context.Context, serviceID string, number int, label string) error {
+	result, err := db.sql.ExecContext(ctx, `UPDATE service_releases SET label = ? WHERE service_id = ? AND number = ?`,
+		label, serviceID, number)
+	if err != nil {
+		return fmt.Errorf("rename release: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count renamed releases: %w", err)
+	}
+	if changed == 0 {
+		return deploy.ErrReleaseNotFound
+	}
+	return nil
+}
+
 func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Release, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT `+releaseColumns+` FROM service_releases WHERE service_id = ? ORDER BY number DESC`, serviceID)
@@ -212,7 +231,7 @@ func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Re
 }
 
 // releaseColumns : ce que scanRelease lit d'une version, dans son ordre.
-const releaseColumns = `service_id, number, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
+const releaseColumns = `service_id, number, label, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
 	actor_kind, actor_name, requested_at, settled_at`
 
 func scanRelease(row scanner) (deploy.Release, error) {
@@ -221,7 +240,7 @@ func scanRelease(row scanner) (deploy.Release, error) {
 	var digests sql.NullString
 	var requestedAt int64
 	var settledAt sql.NullInt64
-	err := row.Scan(&release.ServiceID, &release.Number, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
+	err := row.Scan(&release.ServiceID, &release.Number, &release.Label, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
 		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &requestedAt, &settledAt)
 	if err != nil {
 		return deploy.Release{}, err

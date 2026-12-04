@@ -100,7 +100,7 @@ func TestR_D4_2_TheOrderCarriesTheFilesTheComposeMounts(t *testing.T) {
 	sender := &fakeSender{}
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	b := deploy.New(fakeServices{service: service}, nil, machines, &fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
-	if _, err := b.Deploy(context.Background(), serviceID, nil); err != nil {
+	if _, err := b.Deploy(context.Background(), serviceID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	var params agentwire.DockerParams
