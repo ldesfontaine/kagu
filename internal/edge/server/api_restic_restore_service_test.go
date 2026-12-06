@@ -135,7 +135,7 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 	start := bench.source.next(t, agentwire.KindDockerStart)
 	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
 
-	bench.waitSteps(t, started.Subject, 5)
+	bench.waitSteps(t, started.Subject, 4)
 	got = callAPI(bench.Server, http.MethodGet, "/api/machines/"+resticSourceID+"/restic-backups/"+bench.backupID+"/restorations/"+started.Subject, nil)
 	var finished restoreStepsJSON
 	decodeAPI(t, got, &finished)
@@ -143,7 +143,7 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 		t.Fatalf("the chain did all its links, the screen must be told it is finished: %+v", finished)
 	}
 	steps := finished.Steps
-	want := []step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.RestoreStart, step.RestoreHealth}
+	want := []step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.RestoreStart}
 	for index, key := range want {
 		if steps[index].Key != string(key) || steps[index].State != string(step.StateDone) || steps[index].RunID == nil {
 			t.Fatalf("step %d: %+v, want %s done with its run", index, steps[index], key)
@@ -176,8 +176,8 @@ func TestR_E3_9_AFailedLinkStopsTheChainAndTheServiceStaysStopped(t *testing.T) 
 
 // R-VIE-10 : l'ordre des maillons se lit dans gesture_steps (arrêter, sûreté,
 // données), et un échec des données arrête la chaîne : le service reste arrêté,
-// ni relance ni santé ne suivent, l'instantané de sûreté est gardé.
-func TestR_VIE_10_AFailedRestoreLeavesTheServiceStoppedWithoutRestartOrHealth(t *testing.T) {
+// aucune relance ne suit, l'instantané de sûreté est gardé.
+func TestR_VIE_10_AFailedRestoreLeavesTheServiceStoppedWithoutRestart(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
 	got := bench.postInPlace(map[string]any{"name": "cloud"})
 	if got.Code != http.StatusAccepted {

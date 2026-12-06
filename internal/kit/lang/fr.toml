@@ -4791,7 +4791,6 @@ stop = "Service arrêté"
 safety = "Instantané de sûreté"
 data = "Données restaurées"
 start = "Service relancé"
-health = "Service en bonne santé"
 
 [upgrade]
 title = "{product} %s — mise à jour"

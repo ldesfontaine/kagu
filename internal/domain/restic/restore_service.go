@@ -83,7 +83,7 @@ func (s *Service) RestoreInPlace(ctx context.Context, sourceID, id, typedName st
 		return "", err
 	}
 	s.auditRestore(ctx, current, params, "", subject)
-	links := s.restoreLinks(current, service, encoded, stop, subject)
+	links := s.restoreLinks(current, service, encoded, stop)
 	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
 	s.background.Add(1)
 	go func() {
@@ -159,7 +159,7 @@ func RestoreFinished(steps []action.LinkStep) bool {
 	if slices.ContainsFunc(steps, func(link action.LinkStep) bool { return link.State == step.StateFailed }) {
 		return true
 	}
-	return len(steps) > 0 && steps[len(steps)-1].Key == step.RestoreHealth && steps[len(steps)-1].State == step.StateDone
+	return len(steps) > 0 && steps[len(steps)-1].Key == step.RestoreStart && steps[len(steps)-1].State == step.StateDone
 }
 
 // restorableService rend la sauvegarde d'un service de cette source, le
@@ -320,10 +320,10 @@ func stopLink(service ServiceRef) (*directory.Life, error) {
 }
 
 // restoreLinks : arrêter (si le service tourne), l'instantané de sûreté,
-// restaurer, relancer, constater la santé. L'instantané est pris service arrêté, sans l'export des
+// restaurer, relancer. L'instantané est pris service arrêté, sans l'export des
 // bases (un export se fait dans un conteneur qui tourne) : leurs fichiers de
 // données sont dans le dossier du service.
-func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams json.RawMessage, stop *directory.Life, subject string) []action.Link {
+func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams json.RawMessage, stop *directory.Life) []action.Link {
 	var links []action.Link
 	if stop != nil {
 		links = append(links, action.Link{
@@ -352,34 +352,7 @@ func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams
 			Key: step.RestoreStart, Judge: succeeded,
 			Send: func(ctx context.Context) (action.Run, error) { return s.lives.Start(ctx, service.ID) },
 		},
-		action.Link{
-			Key: step.RestoreHealth, Judge: succeeded,
-			Send: func(ctx context.Context) (action.Run, error) { return s.judgeHealth(ctx, service.ID, subject) },
-		},
 	)
-}
-
-// judgeHealth est le maillon de santé : aucun ordre ne part, la vie du service
-// après la relance fait foi (rapportée par l'agent). Il rend le run de la
-// relance, déjà fini, pour que l'étape garde ce dont elle a jugé.
-func (s *Service) judgeHealth(ctx context.Context, serviceID, subject string) (action.Run, error) {
-	service, err := s.store.ResticService(ctx, serviceID)
-	if err != nil {
-		return action.Run{}, fmt.Errorf("read the service after its restart: %w", err)
-	}
-	if directory.Life(service.Life) != directory.LifeRunning {
-		return action.Run{}, fmt.Errorf("%w: the service is %s after its restart", action.ErrLinkFailed, service.Life)
-	}
-	steps, err := s.store.ChainSteps(ctx, subject)
-	if err != nil {
-		return action.Run{}, fmt.Errorf("read restore steps: %w", err)
-	}
-	for _, written := range steps {
-		if written.Key == step.RestoreStart && written.RunID != "" {
-			return s.sender.Wait(ctx, written.RunID)
-		}
-	}
-	return action.Run{}, fmt.Errorf("%w: the restart left no run to judge", action.ErrLinkFailed)
 }
 
 // succeeded juge l'issue d'un maillon : l'ordre a réussi, sinon la chaîne s'arrête.

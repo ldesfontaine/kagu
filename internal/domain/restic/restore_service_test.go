@@ -1,13 +1,10 @@
 package restic
 
 import (
-	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
@@ -98,9 +95,8 @@ func TestRestoreFinished_AFailedLinkOrTheLastOneDoneEndsTheChain(t *testing.T) {
 		"safety running": {[]action.LinkStep{link(step.RestoreStop, step.StateDone), link(step.RestoreSafety, step.StateRunning)}, false},
 		"safety failed":  {[]action.LinkStep{link(step.RestoreStop, step.StateDone), link(step.RestoreSafety, step.StateFailed)}, true},
 		"start running":  {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateRunning)}, false},
-		"started":        {[]action.LinkStep{link(step.RestoreStart, step.StateDone)}, false},
-		"health failed":  {[]action.LinkStep{link(step.RestoreStart, step.StateDone), link(step.RestoreHealth, step.StateFailed)}, true},
-		"all done":       {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateDone), link(step.RestoreHealth, step.StateDone)}, true},
+		"restart failed": {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateFailed)}, true},
+		"restarted":      {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateDone)}, true},
 	} {
 		if got := RestoreFinished(c.steps); got != c.want {
 			t.Errorf("%s: %v", name, got)
@@ -162,52 +158,5 @@ func TestRestoreSizeSnapshot_ReadsOnlyAndParsesTheTotal(t *testing.T) {
 	}
 	if _, err := RestoreSize([]byte(`not json`)); err == nil {
 		t.Error("a garbled output was accepted")
-	}
-}
-
-// healthStore ne sait que ce que le maillon de santé lit : la vie du service
-// et les étapes déjà cochées.
-type healthStore struct {
-	Store
-	life  string
-	steps []action.LinkStep
-}
-
-func (h healthStore) ResticService(context.Context, string) (ServiceRef, error) {
-	return ServiceRef{Life: h.life}, nil
-}
-
-func (h healthStore) ChainSteps(context.Context, string) ([]action.LinkStep, error) {
-	return h.steps, nil
-}
-
-type finishedSender struct {
-	Sender
-}
-
-func (finishedSender) Wait(_ context.Context, runID string) (action.Run, error) {
-	return action.Run{ID: runID, State: action.StateSucceeded}, nil
-}
-
-// R-VIE-10 : le maillon de santé juge la vie du service après la relance ; un
-// service qui ne tourne pas arrête la chaîne, l'étape garde le run de la relance.
-func TestJudgeHealth_OnlyARunningServiceAfterItsRestartPasses(t *testing.T) {
-	started := []action.LinkStep{{Key: step.RestoreStart, State: step.StateDone, RunID: "run_start"}}
-	for name, c := range map[string]struct {
-		life    string
-		steps   []action.LinkStep
-		wantRun string
-		wantErr bool
-	}{
-		"running":         {string(directory.LifeRunning), started, "run_start", false},
-		"failed":          {string(directory.LifeFailed), started, "", true},
-		"stopped":         {string(directory.LifeStopped), started, "", true},
-		"no restart step": {string(directory.LifeRunning), nil, "", true},
-	} {
-		service := &Service{store: healthStore{life: c.life, steps: c.steps}, sender: finishedSender{}}
-		run, err := service.judgeHealth(context.Background(), "svc", "restore:b:s")
-		if (err != nil) != c.wantErr || run.ID != c.wantRun || (err != nil && !errors.Is(err, action.ErrLinkFailed)) {
-			t.Errorf("%s: %+v %v", name, run, err)
-		}
 	}
 }

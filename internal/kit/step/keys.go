@@ -46,7 +46,6 @@ var (
 	RestoreSafety = Define("step.restore.safety")
 	RestoreData   = Define("step.restore.data")
 	RestoreStart  = Define("step.restore.start")
-	RestoreHealth = Define("step.restore.health")
 )
 
 // Les étapes d'un déploiement de service (D2 §5), dans l'ordre où l'agent les
