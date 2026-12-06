@@ -305,10 +305,20 @@ export interface Arrival {
   steps: Step[];
 }
 
+// « Installer le proxy sur cette machine » : offert ou non, et pourquoi pas.
+// Le serveur le juge (R-D5-13) ; l'écran l'affiche sans le recalculer.
+export type ProxyInstallReason = "" | "present" | "ports_unknown" | "ports_taken";
+
+export interface ProxyInstall {
+  offered: boolean;
+  reason: ProxyInstallReason;
+}
+
 // La fiche : la machine, et la frise de son arrivée, vide si son jeton est
 // purgé.
 export interface MachineSheet extends Machine {
   arrival: Step[];
+  proxy_install: ProxyInstall;
 }
 
 const machinesPath = "/api/machines";

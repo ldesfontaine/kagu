@@ -8322,6 +8322,35 @@ pas un, une adresse publique présentée comme locale, une adresse avec zone ou 
 forme mappée, une adresse donnée à `internet`, un doublon, un port hors bornes,
 plus de 512 lignes.
 
+**Les ports en écoute : la clé `listening` (T07-01, R-D5-13).** Le même relevé,
+dans la même section, dit aussi quels ports TCP **écoutent** (état `0A`). Seul
+`hostconn` lit `/proc/net` (garde `TestOneDefinition_PortsAreReadByHostconnOnly`) ;
+`setup` lit `hostconn`, jamais `ss -ltnp`.
+
+| Champ | Valeurs | Règle |
+| --- | --- | --- |
+| `listening[].port` | 1 à 65 535 | un port TCP en écoute sur l'hôte |
+| `listening[].reach` | `loopback`, `any`, `address` | la portée, jamais l'adresse ni le processus ; IPv4 et IPv6 d'un même port font une ligne |
+
+Clé **absente** : l'agent ne sait pas (agent d'avant, table illisible). Clé
+**vide** : rien n'écoute. Le serveur n'installe un proxy que sur le second cas :
+« libre » s'établit, il ne se suppose pas. Au plus 512 lignes ; au-delà, l'agent
+n'écrit pas la clé. Gardée **en mémoire** par `hostconn.Service.Listening`, comme
+les vues : après un redémarrage du serveur, les ports sont « inconnus » jusqu'au
+signal suivant (au plus une minute).
+
+**Installer le proxy (T07-01).** `catalog.install` (niveau 1, fermé à tout jeton,
+inverse `service.discard`) déclare le modèle du proxy
+(`internal/domain/proxymodel/proxy.yml`, lu par le lecteur d'`apply`) dans un
+environnement de « socle », sans rien déployer. `proxymodel.Judge` est le seul
+juge, lu par la route `POST /api/catalog/install` et par `proxy_install` de la
+fiche de la machine : un proxy déjà déclaré (`present`), des ports inconnus
+(`ports_unknown`), le port 80 ou 443 pris, quelle que soit la portée
+(`ports_taken`, « proxy déjà en place », rien n'est écrit). L'audit écrit
+`service.create` puis `service.install` (le modèle dans `details`). Le modèle ne
+dit ni réseau `kagu-proxy`, ni `extra_hosts` : l'apply n'a pas de clé pour cela ;
+ils se déduisent de `provides: [proxy]` à T07-05 et T07-08.
+
 **Ce qui est gardé : rien en base.** La liste fermée des signaux de `links` est un
 `CHECK` ; y ajouter `host_connection` demanderait une migration, et l'étude ne
 l'attribue pas à L6 (« aucune »). `hostconn.Service` garde donc les vues **en

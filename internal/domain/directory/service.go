@@ -207,6 +207,20 @@ func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinit
 	return d.createService(ctx, definition, placement{})
 }
 
+// InstallService déclare le service d'un modèle du catalogue (catalog.install),
+// sans rien déployer. L'audit garde le modèle d'où il vient, en plus de la
+// création.
+func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string) (Service, error) {
+	created, err := d.CreateService(ctx, definition)
+	if err != nil {
+		return Service{}, err
+	}
+	event := serviceEvent(audit.ServiceInstall, created)
+	event.Details["model"] = model
+	d.auditor.Record(ctx, event)
+	return created, nil
+}
+
 // NewEnvironment est l'environnement qu'une déclaration crée dans un projet
 // qui existe, s'il n'y est pas encore.
 type NewEnvironment struct {

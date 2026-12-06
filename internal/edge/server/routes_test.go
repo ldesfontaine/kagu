@@ -402,6 +402,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		SSHKeys:         sshKeys,
 		Systemd:         systemd,
 		HostConnections: hostConns,
+		Listening:       hostConns,
 		Links:           links,
 		Roles:           roles,
 		Host:            machines,

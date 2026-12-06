@@ -130,8 +130,11 @@ const (
 	ProjectDelete Action = "project.delete"
 
 	ServiceCreate Action = "service.create"
-	ServiceUpdate Action = "service.update"
-	ServiceDelete Action = "service.delete"
+	// Un modèle du catalogue déclaré comme service (catalog.install) : le
+	// service est écrit par ServiceCreate, celle-ci dit d'où il vient.
+	ServiceInstall Action = "service.install"
+	ServiceUpdate  Action = "service.update"
+	ServiceDelete  Action = "service.delete"
 	// Le service rangé ailleurs, ou nulle part : rien ne bouge sur sa machine.
 	ServiceMove Action = "service.move"
 	// La prise en main (R-D1-1) : le dossier et le projet Compose se figent.
@@ -315,7 +318,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel,
+		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

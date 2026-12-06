@@ -293,6 +293,7 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		Systemd:         c.systemd,
 		Links:           c.links,
 		HostConnections: c.hostConns,
+		Listening:       c.hostConns,
 		Roles:           c.roles,
 		Host:            c.machines,
 		Proxmox:         c.proxmox,
