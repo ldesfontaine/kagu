@@ -35,6 +35,10 @@ func TestR_D2_14_TheRevertWindowIsWritten(t *testing.T) {
 			if code == "fr" && !strings.Contains(strings.ToLower(text), want) {
 				t.Errorf("fr: %s = %q, want %q in it", key, text, want)
 			}
+			// Le %s est le nom montré de la version (29.0.4), pas une date.
+			if code == "fr" && strings.Contains(strings.ToLower(text), "version du") {
+				t.Errorf("fr: %s = %q, the name is not a date", key, text)
+			}
 		}
 	}
 }

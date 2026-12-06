@@ -1536,8 +1536,8 @@ not_found_text = "Ce conteneur n'existe pas, ou il a été détruit il y a plus 
 # traduit tels quels. Le reste de la fiche d'un conteneur est sous [container].
 [service]
 revert = "Revenir à cette version"
-revert_title = "Revenir à la version du %s ?"
-revert_to = "Revenir à la version du %s"
+revert_title = "Revenir à la %s ?"
+revert_to = "Revenir à la %s"
 revert_data = "Les données : le dossier data/ et les valeurs des secrets restent tels qu'ils sont aujourd'hui."
 revert_keep_data = "Garder les données d'aujourd'hui"
 revert_with_data = "Revenir aussi aux données d'avant"

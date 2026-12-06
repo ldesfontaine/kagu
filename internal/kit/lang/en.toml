@@ -1536,8 +1536,8 @@ not_found_text = "This container does not exist, or it was destroyed more than t
 # The rest of a container's sheet lives under [container].
 [service]
 revert = "Go back to this version"
-revert_title = "Go back to the version of %s?"
-revert_to = "Go back to the version of %s"
+revert_title = "Go back to %s?"
+revert_to = "Go back to %s"
 revert_data = "The data: the data/ folder and the secret values stay as they are today."
 revert_keep_data = "Keep today's data"
 revert_with_data = "Also go back to the data from before"
