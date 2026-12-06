@@ -307,7 +307,7 @@ export interface Arrival {
 
 // « Installer le proxy sur cette machine » : offert ou non, et pourquoi pas.
 // Le serveur le juge (R-D5-13) ; l'écran l'affiche sans le recalculer.
-export type ProxyInstallReason = "" | "present" | "ports_unknown" | "ports_taken";
+type ProxyInstallReason = "" | "present" | "ports_unknown" | "ports_taken";
 
 export interface ProxyInstall {
   offered: boolean;
