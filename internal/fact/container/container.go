@@ -115,10 +115,13 @@ const (
 )
 
 // Les deux suffixes de label que Kagu lit, après le préfixe de la
-// marque. Des suffixes, jamais le nom du produit.
+// marque. Des suffixes, jamais le nom du produit. LabelConf, que le rendu
+// pose sur une unité à fichiers déclarés, ne se lit pas : il fait recréer le
+// conteneur quand un contenu change.
 const (
 	LabelService = "service"
 	LabelUnit    = "unit"
+	LabelConf    = "conf"
 	// LabelInvalid est la clé réservée que l'agent ajoute quand il a dû écarter
 	// des labels de la marque et qu'il ne reste pas la paire service et unité : le
 	// conteneur est étiqueté, mais mal. La valeur dit combien de clés sont

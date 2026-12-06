@@ -95,7 +95,7 @@ func (service Service) Definition() ServiceDefinition {
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB,
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
 			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), JoinProxy: unit.JoinProxy,
-			UpdatePolicy: unit.UpdatePolicy,
+			Files: FileDefinitionsOf(unit.Files), ConfDir: unit.ConfDir, UpdatePolicy: unit.UpdatePolicy,
 		})
 	}
 	return ServiceDefinition{
@@ -245,4 +245,32 @@ func freeName(base, machineID string, declared []Service) string {
 		name = shape.Suffixed(base, strconv.Itoa(suffix), shape.MaxServiceName)
 	}
 	return name
+}
+
+// FileDefinitionsOf redonne les fichiers lus d'une unité sous leur forme
+// déclarée, contenu compris : l'édition et le fichier de l'annuaire les
+// relisent ainsi.
+func FileDefinitionsOf(files []File) []FileDefinition {
+	var definitions []FileDefinition
+	for _, file := range files {
+		definitions = append(definitions, FileDefinition{Name: file.Name, Path: file.Path, Content: file.Content, SHA256: file.SHA256})
+	}
+	return definitions
+}
+
+// KeepingFilesOf rend la déclaration où chaque unité gardée (même
+// identifiant) reprend les fichiers et le conf_dir qu'elle a dans before.
+// L'écran et l'API ne portent pas les fichiers, posés par apply seul : une
+// déclaration reçue par eux ne les efface pas.
+func (d ServiceDefinition) KeepingFilesOf(before Service) ServiceDefinition {
+	units := slices.Clone(d.Units)
+	for index, unit := range units {
+		for _, kept := range before.Units {
+			if unit.ID != "" && unit.ID == kept.ID {
+				units[index].Files, units[index].ConfDir = FileDefinitionsOf(kept.Files), kept.ConfDir
+			}
+		}
+	}
+	d.Units = units
+	return d
 }

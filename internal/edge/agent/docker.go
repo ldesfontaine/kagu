@@ -197,7 +197,7 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 		return job, nil
 	}
 	secret, ok := order.Secret.(agentwire.DockerSecret)
-	if !ok || secret.Env == "" || !isEnvText(secret.Env) {
+	if !ok || secret.Env == "" || !agentwire.IsTextWithoutNul(secret.Env) {
 		return dockerJob{}, bad
 	}
 	job.env, job.hasEnv = secret.Env, true
@@ -208,12 +208,14 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 // l'agent les rejuge, avec le projet Compose ; le compose est du texte de la
 // taille d'un ordre, et exactement celui que le serveur rend de l'annuaire
 // (agentwire.CheckCompose) : un ordre signé ne fait pas monter autre chose
-// que ses dossiers sous data/.
+// que ses dossiers sous data/ et, en lecture seule, les fichiers déclarés de
+// sa liste, chacun d'un contenu dont l'empreinte est recalculée
+// (agentwire.CheckFiles).
 func isDeployable(params agentwire.DockerParams) bool {
 	if !agentwire.IsComposeProject(params.Project) || !agentwire.IsServiceFolder(params.Folder) {
 		return false
 	}
-	if params.Compose == "" || len(params.Compose) > agentwire.MaxComposeBytes || !isEnvText(params.Compose) {
+	if params.Compose == "" || len(params.Compose) > agentwire.MaxComposeBytes || !agentwire.IsTextWithoutNul(params.Compose) {
 		return false
 	}
 	if len(params.DataDirs) > agentwire.MaxDataDirs {
@@ -226,12 +228,10 @@ func isDeployable(params agentwire.DockerParams) bool {
 		}
 		seen[name] = true
 	}
-	return agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs) == nil
-}
-
-// isEnvText : du texte UTF-8 sans caractère nul.
-func isEnvText(text string) bool {
-	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+	if agentwire.CheckFiles(params.Files) != nil {
+		return false
+	}
+	return agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files) == nil
 }
 
 // deployService écrit le dossier du service sous la racine de l'agent, puis
@@ -375,7 +375,10 @@ func judgeServiceDir(base *os.Root, job dockerJob) error {
 	if !job.update {
 		return failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
 	}
-	return judgeDataDirs(dir, job)
+	if err := judgeDataDirs(dir, job); err != nil {
+		return err
+	}
+	return judgeConfFiles(dir, job)
 }
 
 // stageAction dit ce que serviceDir fait de chaque étage du dossier.
@@ -582,7 +585,8 @@ func ensureWitness(base *os.Root) error {
 }
 
 // writeServiceFiles écrit, dans le dossier du service, le compose.yml (0644),
-// l'.env s'il est venu (0600) et les dossiers de données (0755). Chaque
+// l'.env s'il est venu (0600), les dossiers de données (0755) et les
+// fichiers déclarés sous conf/ (writeConfFiles). Chaque
 // fichier est écrit à côté puis renommé : un lecteur voit l'ancien ou le
 // nouveau, jamais la moitié.
 func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
@@ -597,32 +601,40 @@ func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, err
 		}
 		written = append(written, stdout("written "+envFileName))
 	}
-	if len(job.params.DataDirs) == 0 {
-		return written, nil
-	}
-	if err := ensureDir(dir, dataDirName); err != nil {
-		return written, err
-	}
-	for _, name := range prefixed(dataDirName, job.params.DataDirs) {
-		if err := ensureDir(dir, name); err != nil {
+	if len(job.params.DataDirs) > 0 {
+		if err := ensureDir(dir, dataDirName, openDirMode); err != nil {
 			return written, err
 		}
+		for _, name := range prefixed(dataDirName, job.params.DataDirs) {
+			if err := ensureDir(dir, name, openDirMode); err != nil {
+				return written, err
+			}
+		}
+		written = append(written, stdout("data "+strings.Join(job.params.DataDirs, " ")))
 	}
-	return append(written, stdout("data "+strings.Join(job.params.DataDirs, " "))), nil
+	digests, err := writeConfFiles(dir, job.params.Files)
+	if err != nil {
+		return written, err
+	}
+	if len(job.params.Files) > 0 {
+		job.trail.Report.Files = digests
+		written = append(written, stdout("conf "+strconv.Itoa(len(job.params.Files))))
+	}
+	return written, nil
 }
 
-// ensureDir crée un dossier en 0755 s'il manque. Un dossier qui existe garde
+// ensureDir crée un dossier en mode s'il manque. Un dossier qui existe garde
 // son mode et son propriétaire (l'UID du conteneur le règle à la main) ; un
 // lien symbolique ou un fichier à sa place est refusé.
-func ensureDir(dir *os.Root, name string) error {
+func ensureDir(dir *os.Root, name string, mode fs.FileMode) error {
 	exists, err := judgeDirEntry(dir, name)
 	if exists || err != nil {
 		return err
 	}
-	if err := dir.Mkdir(name, openDirMode); err != nil {
+	if err := dir.Mkdir(name, mode); err != nil {
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
-	if err := dir.Chmod(name, openDirMode); err != nil {
+	if err := dir.Chmod(name, mode); err != nil {
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	return nil

@@ -55,6 +55,11 @@ type ComposeUnit struct {
 	// JoinProxy : l'unité rejoint le réseau que son service, et lui seul,
 	// partage avec le proxy (R-ADR-9).
 	JoinProxy bool
+	// Files : les fichiers déclarés, dans l'ordre de l'annuaire, montés en
+	// lecture seule après les données ; avec ConfDir, conf/<unité> entier
+	// s'y monte (D4).
+	Files   []ComposeFile
+	ConfDir string
 }
 
 // ComposeMount est un dossier de données : ./data/<Dir> monté sur Path.
@@ -109,8 +114,12 @@ var (
 	// l'.env dans le nom de l'image), ni « { », « # », guillemet ou retour.
 	composeImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]{0,511}:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?$`)
 	// Les minuscules sont admises : Ghost lit « url ».
-	composeEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	composeEnvKeyPattern = regexp.MustCompile(`^` + envKeyText + `$`)
 )
+
+// envKeyText : le motif d'un nom de variable, sans ancre ; un fichier
+// déclaré cite une variable sous ce nom (FileRefs).
+const envKeyText = `[A-Za-z_][A-Za-z0-9_]{0,63}`
 
 const (
 	composeRestart = "unless-stopped"
@@ -514,6 +523,9 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 		targets = append(targets, mount.Path)
 		entry.Volumes = append(entry.Volumes, dataVolumePrefix(mount.Dir)+mount.Path)
 	}
+	if err := entry.addConfFiles(unit, targets); err != nil {
+		return composeService{}, err
+	}
 	if err := entry.addNewFields(unit, healthy); err != nil {
 		return composeService{}, err
 	}
@@ -685,12 +697,14 @@ func dataVolumePrefix(dir string) string {
 const composeDataPrefix = "./" + composeDataRoot + "/"
 
 // CheckCompose dit si un compose.yml reçu dans un ordre est exactement celui
-// que RenderCompose écrirait pour ce projet, ce service et ces dossiers de
-// données. L'agent le relit pour en tirer les valeurs, les rejuge en le
+// que RenderCompose écrirait pour ce projet, ce service, ces dossiers de
+// données et ces fichiers déclarés : les montages conf/ sont exactement ceux
+// de la liste, en lecture seule, et le label de chaque unité dit leurs
+// contenus. L'agent le relit pour en tirer les valeurs, les rejuge en le
 // rendant à nouveau, puis compare les octets : une ancre, une balise, un
 // commentaire, une clé de plus (privileged, network_mode, cap_add, pid,
 // volumes vers l'hôte…) ou un « $ » que Compose interpolerait le font refuser.
-func CheckCompose(compose, project, serviceID string, dataDirs []string) error {
+func CheckCompose(compose, project, serviceID string, dataDirs []string, files []OrderFile) error {
 	if len(compose) > MaxComposeBytes || strings.ContainsRune(compose, '$') {
 		return ErrComposeNotOurs
 	}
@@ -709,6 +723,9 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string) error {
 		}
 		units = append(units, unit)
 	}
+	if !fillConfDigests(units, files) {
+		return ErrComposeNotOurs
+	}
 	rendered, renderedDirs, err := RenderCompose(project, serviceID, units)
 	if err != nil || string(rendered) != compose || !slices.Equal(renderedDirs, dataDirs) {
 		return ErrComposeNotOurs
@@ -717,7 +734,7 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string) error {
 }
 
 // composeUnitOf relit une unité : l'image, la commande, les ports, les
-// montages, les variables, les ports internes, les noms des unités
+// montages des données et des fichiers, les variables, les ports internes, les noms des unités
 // attendues, le contrôle de santé, la limite de mémoire et la place sur un
 // réseau du proxy. Le reste (restart, env_file, labels, la condition d'une
 // dépendance, le nom d'un réseau, extra_hosts, les réseaux du fichier) se
@@ -736,7 +753,7 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		Networks    yaml.Node             `yaml:"networks"`
 		MemLimit    *string               `yaml:"mem_limit"`
 	}
-	if key.Kind != yaml.ScalarNode || value.Decode(&read) != nil || len(read.Volumes) > MaxDataMounts {
+	if key.Kind != yaml.ScalarNode || value.Decode(&read) != nil || len(read.Volumes) > MaxDataMounts+MaxConfFiles {
 		return ComposeUnit{}, ErrComposeNotOurs
 	}
 	unit := ComposeUnit{
@@ -762,11 +779,13 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 		unit.Health = &health
 	}
 	for _, volume := range read.Volumes {
-		mount, isData := composeMountOf(volume)
-		if !isData {
+		if mount, isData := composeMountOf(volume); isData {
+			unit.DataMounts = append(unit.DataMounts, mount)
+			continue
+		}
+		if !unit.readConfMount(volume) {
 			return ComposeUnit{}, ErrComposeNotOurs
 		}
-		unit.DataMounts = append(unit.DataMounts, mount)
 	}
 	return unit, nil
 }

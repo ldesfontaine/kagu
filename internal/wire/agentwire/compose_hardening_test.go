@@ -105,7 +105,7 @@ func TestR_D1_13_EveryUnitCarriesTheFourFixedSettings(t *testing.T) {
 			if got := strings.Count(string(compose), afterRestart+block); got != len(units) {
 				t.Errorf("the fixed block follows restart %d times, want %d:\n%s", got, len(units), compose)
 			}
-			if err := CheckCompose(string(compose), "blog", "svc_1", dataDirs); err != nil {
+			if err := CheckCompose(string(compose), "blog", "svc_1", dataDirs, nil); err != nil {
 				t.Errorf("the agent refuses the file it renders itself: %v", err)
 			}
 		})
@@ -157,20 +157,20 @@ func TestR_D1_13_AFileWithoutOrWithOtherSettingsIsRefused(t *testing.T) {
 	if !strings.Contains(string(golden), block) {
 		t.Fatal("the golden file has no fixed block yet: the refusals below would prove nothing")
 	}
-	if err := CheckCompose(string(golden), nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs); err != nil {
+	if err := CheckCompose(string(golden), nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs, nil); err != nil {
 		t.Fatalf("the control, the golden file itself, is refused: %v", err)
 	}
 	for _, variant := range readHardeningVariants(t) {
 		t.Run(variant.Name, func(t *testing.T) {
 			compose := variant.apply(t, string(golden))
-			if err := CheckCompose(compose, nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs); !errors.Is(err, ErrComposeNotOurs) {
+			if err := CheckCompose(compose, nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 				t.Fatalf("accepted (%v):\n%s", err, compose)
 			}
 		})
 	}
 	t.Run("a file written before T06-09", func(t *testing.T) {
 		old := strings.ReplaceAll(string(golden), block, "")
-		if err := CheckCompose(old, nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs); !errors.Is(err, ErrComposeNotOurs) {
+		if err := CheckCompose(old, nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 			t.Fatalf("accepted (%v)", err)
 		}
 	})
