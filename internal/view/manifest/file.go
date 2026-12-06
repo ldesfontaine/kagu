@@ -129,6 +129,11 @@ type Unit struct {
 	Command       []string
 	Entrypoint    []string
 	MemoryLimitMB int
+	// Les fichiers déclarés (D4), contenu compris : le fichier ne dit pas
+	// l'empreinte, que l'annuaire pose (Complete). Sous ConfDir, un fichier
+	// n'a pas de chemin.
+	Files   []directory.FileDefinition
+	ConfDir string
 	// Vide pour un binaire, qui n'a que « watch ».
 	Updates container.UpdatePolicy
 	Line    int

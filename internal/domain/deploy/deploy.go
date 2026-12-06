@@ -64,6 +64,9 @@ type Plan struct {
 	// L'hôte de la première adresse du service, la valeur de ${address} ;
 	// vide s'il n'a pas d'adresse.
 	Address string
+	// L'unité que vise cette adresse : l'unité principale, dont l'étiquette
+	// nomme une version (MainUnitTag) ; vide sans adresse ou sans cible.
+	AddressUnit string
 	// La racine que l'agent a dite, le dossier du service relatif à elle
 	// (directory.Service.PlannedFolder) et son chemin ; ces deux-là sont vides
 	// pour un service non rangé : sans projet, pas de dossier.

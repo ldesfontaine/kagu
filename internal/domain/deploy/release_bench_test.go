@@ -143,7 +143,7 @@ func (b *releaseBench) report(t *testing.T, runID string, state agentwire.Action
 // deployed : le premier « Déployer », réussi.
 func (b *releaseBench) deployed(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(operator(), b.service.ID, nil)
+	run, err := b.deployer.Deploy(operator(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func (b *releaseBench) deployed(t *testing.T) action.Run {
 // redeploy : un « Redéployer », dont l'agent rapporte ce résultat.
 func (b *releaseBench) redeploy(t *testing.T, state agentwire.ActionState, reason string) action.Run {
 	t.Helper()
-	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil)
+	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

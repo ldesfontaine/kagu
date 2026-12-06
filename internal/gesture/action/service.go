@@ -287,10 +287,12 @@ type ServiceOrder struct {
 
 // ReleaseDraft est la version d'un service qu'un ordre de déploiement écrit
 // avec son run : l'instantané de la déclaration envoyée et l'empreinte du
-// compose.yml, préparés par deploy. L'auteur est celui du run.
+// compose.yml, et son nom, jugé ou pris de l'outil, préparés par deploy.
+// L'auteur est celui du run.
 type ReleaseDraft struct {
 	Snapshot      json.RawMessage
 	ComposeSHA256 string
+	Label         string
 	Actor         audit.Actor
 	// Le rang de la version que l'ordre reprend (R-D2-3), 0 hors d'un
 	// retour : le magasin réécrit alors la déclaration depuis son instantané

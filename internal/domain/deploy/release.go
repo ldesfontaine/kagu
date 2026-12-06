@@ -6,12 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -56,13 +61,22 @@ const MaxReleases = 50
 // ErrReleaseNotFound : aucune version de ce rang pour ce service.
 var ErrReleaseNotFound = errors.New("release not found")
 
+// MaxReleaseLabel : la borne du nom d'une version, en caractères (D2 §5) ; le
+// CHECK de la migration 076 est la même.
+const MaxReleaseLabel = 64
+
+// ErrReleaseLabelInvalid : un nom donné trop long, ou qui porte un caractère
+// de contrôle, de sens d'écriture ou de l'UTF-8 cassé (R-D2-12).
+var ErrReleaseLabelInvalid = refusal.Invalid("deploy.release_label_invalid", "the release name must hold at most 64 characters, without a control character")
+
 // Release est une version d'un service : une tentative envoyée (R-VIE-1).
 // Number est le rang, la seule façon de la viser ; il ne s'affiche pas
-// (R-D2-12). Snapshot fige la déclaration à l'envoi (R-D2-1) ; RunID est vide
-// une fois le run purgé.
+// (R-D2-12) : l'écran montre Label, le nom de l'outil. Snapshot fige la
+// déclaration à l'envoi (R-D2-1) ; RunID est vide une fois le run purgé.
 type Release struct {
 	ServiceID     string
 	Number        int
+	Label         string
 	State         ReleaseState
 	Snapshot      json.RawMessage
 	ComposeSHA256 string
@@ -89,6 +103,13 @@ type Releases interface {
 	// GetServiceRelease rend une version ; ErrReleaseNotFound si ce service
 	// n'a pas ce rang.
 	GetServiceRelease(ctx context.Context, serviceID string, number int) (Release, error)
+	// RenameServiceRelease change le nom de la version de ce rang de ce
+	// service, rien d'autre ; ErrReleaseNotFound s'il n'a pas ce rang.
+	RenameServiceRelease(ctx context.Context, serviceID string, number int, label string) error
+	// FillReleaseFiles rend à chaque fichier d'un instantané son texte :
+	// l'instantané ne le porte pas (R-D2-1). directory.ErrFileContentMissing
+	// si un texte n'est plus là.
+	FillReleaseFiles(ctx context.Context, definition directory.ServiceDefinition) error
 }
 
 // ReleaseStateOf est la seule table de traduction run -> version (R-D2-9) :
@@ -236,17 +257,27 @@ func CheckRevertible(release Release) error {
 	return nil
 }
 
+// RevertRefusalShown rend la clé du refus que l'écran montre à côté d'une
+// version, vide s'il n'en montre aucun : on peut y revenir, ou ce n'est pas
+// une ancienne version (l'active, une en cours, une en échec n'offrent pas
+// « Revenir »). Seule une ancienne version qu'on ne peut reprendre dit
+// pourquoi (R-D2-9, G-9). L'écran l'affiche tel quel, sans juger l'état.
+func RevertRefusalShown(release Release) string {
+	if release.State != ReleaseSuperseded {
+		return ""
+	}
+	key, _ := refusal.KeyOf(CheckRevertible(release))
+	return key
+}
+
 // RevertedService rend la déclaration que revenir à une version écrit
 // (R-D2-3) : son instantané, entier, sauf ce qui range le service (machine,
 // nom, environnement, projet Compose), qui n'est pas à la version. La remise
-// se juge comme celle d'un retour de l'agent (directory.RestoredService). Le
-// composant l'appelle pour rendre ce qui part ; le magasin, pour l'écrire
-// dans la transaction du run.
-func RevertedService(current directory.Service, release Release, at time.Time) (directory.Service, error) {
-	definition, err := DefinitionOf(release.Snapshot)
-	if err != nil {
-		return directory.Service{}, err
-	}
+// se juge comme celle d'un retour de l'agent (directory.RestoredService).
+// definition est l'instantané lu (DefinitionOf), ses fichiers déjà remplis de
+// leur texte. Le composant l'appelle pour rendre ce qui part ; le magasin,
+// pour l'écrire dans la transaction du run.
+func RevertedService(current directory.Service, definition directory.ServiceDefinition, at time.Time) (directory.Service, error) {
 	definition.MachineID, definition.Name = current.MachineID, current.Name
 	definition.EnvironmentID, definition.ComposeProject = current.EnvironmentID, current.ComposeProject
 	return directory.RestoredService(current, definition, at)
@@ -288,11 +319,6 @@ func (s *Service) Releases(ctx context.Context, serviceID string) ([]Release, er
 		return nil, err
 	}
 	return s.releases.ListServiceReleases(ctx, serviceID)
-}
-
-// Release rend la version de ce rang d'un service.
-func (s *Service) Release(ctx context.Context, serviceID string, number int) (Release, error) {
-	return s.releases.GetServiceRelease(ctx, serviceID, number)
 }
 
 // ReleasePendingChanges rend ce qui attend le prochain déploiement : la
@@ -409,12 +435,35 @@ func (s *Service) announceRestoredDeclaration(ctx context.Context, run action.Ru
 	return true, s.declarations.AnnounceRestored(audit.WithActor(ctx, audit.Rule("deploy")), run.ServiceID, before)
 }
 
+// RenameRelease change le nom de la version de ce rang de ce service
+// (service.release.label) : jamais son rang, son état ni son instantané. Un
+// nom refusé au déploiement l'est ici ; un nom vide aussi, rien ne le
+// remplace. ErrReleaseNotFound si ce service n'a pas ce rang.
+func (s *Service) RenameRelease(ctx context.Context, serviceID string, number int, label string) error {
+	named := strings.TrimSpace(label)
+	if shape.Label(named, MaxReleaseLabel) != nil {
+		return ErrReleaseLabelInvalid
+	}
+	before, err := s.releases.GetServiceRelease(ctx, serviceID, number)
+	if err != nil {
+		return err
+	}
+	if err := s.releases.RenameServiceRelease(ctx, serviceID, number, named); err != nil {
+		return err
+	}
+	s.auditor.Record(ctx, audit.Event{
+		Action: audit.ServiceReleaseLabel, ObjectID: serviceID,
+		Details: audit.Details{"number": strconv.Itoa(number), "label": named, "previous_label": before.Label},
+	})
+	return nil
+}
+
 // releaseDraft prépare la version que l'ordre écrit avec son run :
-// l'instantané de ce qui part, l'empreinte du compose.yml envoyé, l'auteur.
-// Un retour (revertsNumber) laisse l'instantané au magasin : c'est la
-// déclaration qu'il réécrit dans la transaction du run.
-func releaseDraft(service directory.Service, compose string, revertsNumber int) (*action.ReleaseDraft, error) {
-	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), RevertsNumber: revertsNumber}
+// l'instantané de ce qui part, l'empreinte du compose.yml envoyé, son nom,
+// l'auteur. Un retour (revertsNumber) laisse l'instantané au magasin : c'est
+// la déclaration qu'il réécrit dans la transaction du run.
+func releaseDraft(service directory.Service, compose, label string, revertsNumber int) (*action.ReleaseDraft, error) {
+	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber}
 	if revertsNumber > 0 {
 		return draft, nil
 	}
@@ -424,4 +473,132 @@ func releaseDraft(service directory.Service, compose string, revertsNumber int) 
 	}
 	draft.Snapshot = snapshot
 	return draft, nil
+}
+
+// MainUnitTag rend l'étiquette de l'unité principale d'une déclaration :
+// celle que vise la première adresse (addressUnit), sinon la première unité
+// (D2 §5). C'est la version déclarée, déjà jugée (directory.CheckVersion),
+// jamais l'image relue ; vide pour une unité épinglée par empreinte seule.
+// Une étiquette plus longue que le nom admis est coupée : elle n'a que des
+// caractères ASCII.
+func MainUnitTag(definition directory.ServiceDefinition, addressUnit string) string {
+	if len(definition.Units) == 0 {
+		return ""
+	}
+	tag := definition.Units[0].Version
+	for _, unit := range definition.Units {
+		if addressUnit != "" && unit.Name == addressUnit {
+			tag = unit.Version
+		}
+	}
+	if runes := []rune(tag); len(runes) > MaxReleaseLabel {
+		tag = string(runes[:MaxReleaseLabel])
+	}
+	return tag
+}
+
+// ReleaseLabelOf rend le nom que la version gardera : le nom donné, coupé
+// de ses espaces et jugé (R-D2-12), ou, s'il est blanc, l'étiquette de
+// l'unité principale. Un nom refusé l'est avant toute écriture.
+func ReleaseLabelOf(given string, definition directory.ServiceDefinition, addressUnit string) (string, error) {
+	named := strings.TrimSpace(given)
+	if named == "" {
+		return MainUnitTag(definition, addressUnit), nil
+	}
+	if shape.Label(named, MaxReleaseLabel) != nil {
+		return "", ErrReleaseLabelInvalid
+	}
+	return named, nil
+}
+
+// ReleaseWording : de quoi écrire « réglages du 12 nov. » — la langue de
+// l'interface et le fuseau de la machine Kagu.
+type ReleaseWording struct {
+	Catalog  lang.Catalog
+	Location *time.Location
+}
+
+// ShownLabels rend, par rang, le nom que l'écran montre (R-D2-12, R-VIE-9) :
+// le nom seul, ou « 5.96 · réglages du 12 nov. » quand une version plus
+// ancienne porte le même nom et d'autres réglages. Les versions d'un même nom
+// et des mêmes réglages forment un groupe, daté par sa première version : un
+// « Réessayer » sans changement garde le nom de celle qu'il rejoue, et le
+// groupe le plus ancien garde le nom seul. Deux groupes datés du même jour
+// prennent l'heure en plus. Le rang ne départage jamais.
+func ShownLabels(releases []Release, wording ReleaseWording) map[int]string {
+	oldestFirst := slices.SortedFunc(slices.Values(releases), func(a, b Release) int { return a.Number - b.Number })
+	firstOf := firstOfGroups(oldestFirst)
+	var dated []Release
+	for _, release := range oldestFirst {
+		if firstOf[release.Number].Number == release.Number && hasOlderOfSameLabel(oldestFirst, release) {
+			dated = append(dated, release)
+		}
+	}
+	shown := make(map[int]string, len(releases))
+	for _, release := range oldestFirst {
+		first := firstOf[release.Number]
+		if slices.ContainsFunc(dated, func(group Release) bool { return group.Number == first.Number }) {
+			shown[release.Number] = wording.settingsOf(first, sharesItsDay(dated, first, wording.Location))
+		} else {
+			shown[release.Number] = release.Label
+		}
+	}
+	return shown
+}
+
+// firstOfGroups rend, par rang, la première version du groupe de chacune :
+// la plus ancienne du même nom et des mêmes réglages, au sens de
+// service.declare (directory.Classify). Un instantané illisible fait groupe
+// seul : la date se montre plutôt qu'un nom qui confondrait deux versions.
+func firstOfGroups(oldestFirst []Release) map[int]Release {
+	definitions := make(map[int]directory.ServiceDefinition, len(oldestFirst))
+	for _, release := range oldestFirst {
+		var definition directory.ServiceDefinition
+		if json.Unmarshal(release.Snapshot, &definition) == nil {
+			definitions[release.Number] = definition
+		}
+	}
+	sameSettings := func(a, b Release) bool {
+		before, readable := definitions[a.Number]
+		after, alsoReadable := definitions[b.Number]
+		if !readable || !alsoReadable {
+			return false
+		}
+		safe, redefines := directory.Classify(before, after)
+		return len(safe) == 0 && len(redefines) == 0
+	}
+	firstOf := make(map[int]Release, len(oldestFirst))
+	for _, release := range oldestFirst {
+		index := slices.IndexFunc(oldestFirst, func(older Release) bool {
+			return older.Label == release.Label && (older.Number == release.Number || sameSettings(older, release))
+		})
+		firstOf[release.Number] = oldestFirst[index]
+	}
+	return firstOf
+}
+
+// hasOlderOfSameLabel : une version plus ancienne porte le même nom.
+func hasOlderOfSameLabel(oldestFirst []Release, release Release) bool {
+	return slices.ContainsFunc(oldestFirst, func(older Release) bool {
+		return older.Number < release.Number && older.Label == release.Label
+	})
+}
+
+// sharesItsDay : un autre groupe daté du même nom tombe le même jour.
+func sharesItsDay(dated []Release, group Release, location *time.Location) bool {
+	day := group.RequestedAt.In(location).Format(time.DateOnly)
+	return slices.ContainsFunc(dated, func(other Release) bool {
+		return other.Number != group.Number && other.Label == group.Label && other.RequestedAt.In(location).Format(time.DateOnly) == day
+	})
+}
+
+// settingsOf écrit « 5.96 · réglages du 12 nov. », l'heure en plus quand la
+// date ne départage pas.
+func (w ReleaseWording) settingsOf(group Release, withHour bool) string {
+	at := group.RequestedAt.In(w.Location)
+	date := w.Catalog.Format("time.day_of_month_"+strconv.Itoa(int(at.Month())), at.Day())
+	if withHour {
+		date = w.Catalog.Format("time.day_at", date, at.Format("15:04"))
+	}
+	return w.Catalog.Format("release.same_tool_version", group.Label, date)
 }

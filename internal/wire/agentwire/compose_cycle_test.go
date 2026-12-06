@@ -81,7 +81,7 @@ func TestR_D1_2_TheAgentRefusesAFileThatClosesALoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckCompose(string(rendered), "blog", "svc_1", nil); err != nil {
+	if err := CheckCompose(string(rendered), "blog", "svc_1", nil, nil); err != nil {
 		t.Fatalf("the rendered file is refused: %v", err)
 	}
 	const labels = "    labels:\n      kagu.service: svc_1\n      kagu.unit: c\n"
@@ -92,10 +92,10 @@ func TestR_D1_2_TheAgentRefusesAFileThatClosesALoop(t *testing.T) {
 		}
 		return strings.Replace(string(rendered), labels, block+labels, 1)
 	}
-	if err := CheckCompose(waits("d"), "blog", "svc_1", nil); err != nil {
+	if err := CheckCompose(waits("d"), "blog", "svc_1", nil, nil); err != nil {
 		t.Fatalf("the control (c waits for d) is refused: %v", err)
 	}
-	if err := CheckCompose(waits("a"), "blog", "svc_1", nil); !errors.Is(err, ErrComposeNotOurs) {
+	if err := CheckCompose(waits("a"), "blog", "svc_1", nil, nil); !errors.Is(err, ErrComposeNotOurs) {
 		t.Fatalf("a file that closes a loop: %v, want ErrComposeNotOurs (bad_order)", err)
 	}
 }

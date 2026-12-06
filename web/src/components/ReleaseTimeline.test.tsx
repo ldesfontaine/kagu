@@ -2,12 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test, vi } from "vitest";
 
-import type { ReleaseState, ServiceRelease } from "../api/directory";
+import type { ServiceRelease } from "../api/directory";
 import { ReleaseTimeline, RevertWindow } from "./ReleaseTimeline";
 
 vi.mock("../i18n/context", () => ({
   useT: () => (key: string, ...args: (string | number)[]) => (args.length === 0 ? key : `${key}(${args.join("|")})`),
 }));
+vi.mock("../api/refresh", () => ({ useRefresh: () => ({ refresh: () => undefined }) }));
+vi.mock("../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
 
 function renderWindow(name: string): string {
   return renderToStaticMarkup(
@@ -57,46 +59,90 @@ describe("RevertWindow", () => {
   });
 });
 
-const at = "2026-11-24T10:00:00Z";
-
-function release(number: number, state: ReleaseState, revertible: boolean, reason = "", refusal = ""): ServiceRelease {
+// Des rangs qu'aucun autre texte de la ligne ne peut porter.
+function release(number: number, shown: string, over: Partial<ServiceRelease> = {}): ServiceRelease {
   return {
-    number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-    compose_sha256: "", snapshot: {}, requested_at: at, settled_at: null, reverts_number: null, revertible, revert_refusal: refusal,
+    number,
+    state: "superseded",
+    image_digests: null,
+    judged_by: "none",
+    reason: "",
+    run_id: null,
+    actor_kind: "operator",
+    actor_name: "lucas",
+    compose_sha256: "",
+    snapshot: {},
+    requested_at: "2026-11-12T10:00:00Z",
+    settled_at: "2026-11-12T10:01:00Z",
+    label: "5.96",
+    shown_label: shown,
+    reverts_number: null,
+    revertible: false,
+    revert_refusal: "",
+    ...over,
   };
+}
+
+function render(releases: ServiceRelease[]): string {
+  return renderToStaticMarkup(
+    <MemoryRouter>
+      <ReleaseTimeline serviceID="svc_blog" releases={releases} now={Date.parse("2026-11-13T10:00:00Z")} />
+    </MemoryRouter>,
+  );
 }
 
 describe("ReleaseTimeline", () => {
   // R-D2-9 : « Revenir à cette version » sur une version que le serveur dit
-  // reprenable, et sur elle seule ; l'écran ne juge pas l'état.
+  // reprenable, et sur elle seule.
   test("R-D2-9 : seule une version que le serveur dit reprenable offre « Revenir »", () => {
-    const releases = [
-      release(5, "pending", false),
-      release(4, "active", false),
-      release(3, "refused", false, "disk_full"),
-      release(2, "failed", false, "compose_failed"),
-      release(1, "superseded", true),
-    ];
-    const markup = renderToStaticMarkup(
-      <MemoryRouter>
-        <ReleaseTimeline serviceID="svc_1" releases={releases} now={Date.parse(at)} />
-      </MemoryRouter>,
-    );
+    const markup = render([
+      release(5, "5.98", { state: "pending" }),
+      release(4, "5.97", { state: "active" }),
+      release(3, "5.96", { state: "refused", reason: "disk_full" }),
+      release(2, "5.95", { state: "failed", reason: "compose_failed" }),
+      release(1, "5.94", { revertible: true }),
+    ]);
     expect(markup.match(/>service\.revert</g) ?? []).toHaveLength(1);
   });
 
-  // R-D2-9, G-9 : une ancienne version que le serveur dit non reprenable
-  // montre « Revenir » grisé, avec la raison que le serveur donne ; une
-  // version en échec n'a pas de bouton.
+  // R-D2-9, G-9 : une version que le serveur dit non reprenable, avec sa
+  // raison, montre « Revenir » grisé et cette raison ; sans raison rendue,
+  // pas de bouton.
   test("TestR_D2_9_AReleaseWithoutDigestIsShownNotRevertible : « Revenir » grisé avec sa raison", () => {
-    const releases = [release(2, "failed", false, "compose_failed", "deploy.release_failed"), release(1, "superseded", false, "", "deploy.release_unpinned")];
-    const markup = renderToStaticMarkup(
-      <MemoryRouter>
-        <ReleaseTimeline serviceID="svc_1" releases={releases} now={Date.parse(at)} />
-      </MemoryRouter>,
-    );
+    const markup = render([
+      release(2, "5.95", { state: "failed", reason: "compose_failed" }),
+      release(1, "5.94", { revert_refusal: "deploy.release_unpinned" }),
+    ]);
     expect(markup.match(/<button[^>]*disabled=""[^>]*>service\.revert</g) ?? []).toHaveLength(1);
     expect(markup).toContain("deploy.release_unpinned");
-    expect(markup).not.toContain("deploy.release_failed");
   });
+
+  // R-D2-9, « une règle, un côté » : l'écran ne juge pas l'état. Un refus
+  // rendu par le serveur s'affiche tel quel, quel que soit l'état de la ligne.
+  test("TestR_D2_9_TheScreenShowsTheServerRefusalWhateverTheState : le refus du serveur s'affiche sans filtre d'état", () => {
+    const markup = render([release(1, "5.94", { state: "active", revert_refusal: "deploy.release_not_superseded" })]);
+    expect(markup.match(/<button[^>]*disabled=""[^>]*>service\.revert</g) ?? []).toHaveLength(1);
+    expect(markup).toContain("deploy.release_not_superseded");
+  });
+});
+
+test("TestR_VIE_9_NoScreenNorCatalogShowsTheRank : chaque ligne dit shown_label tel que le serveur le rend, jamais le rang", () => {
+  const markup = render([
+    release(4243, "5.96 · réglages du 12 nov.", { state: "active" }),
+    release(4242, "5.96", { requested_at: "2026-11-10T09:00:00Z" }),
+  ]);
+  expect(markup).toContain("5.96 · réglages du 12 nov.");
+  expect(markup).toContain(">5.96<");
+  expect(markup).not.toContain("4242");
+  expect(markup).not.toContain("4243");
+});
+
+test("TestR_D2_12_TheFrontDoesNotRedoTheShownLabel : le front montre shown_label, pas label recomposé", () => {
+  const markup = render([release(4244, "nom du serveur", { label: "5.96" })]);
+  expect(markup).toContain("nom du serveur");
+});
+
+test("TestR_D2_12_EveryReleaseCanBeRenamed : « Renommer » sur chaque ligne", () => {
+  const markup = render([release(4246, "5.97", { state: "active" }), release(4245, "5.96")]);
+  expect(markup.split("release.rename").length - 1).toBe(2);
 });

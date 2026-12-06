@@ -126,7 +126,7 @@ func TestR_D2_9_AReleaseWithoutDigestIsShownNotRevertible(t *testing.T) {
 				t.Errorf("release 1: revertible %v, refusal %q", release.Revertible, release.RevertRefusal)
 			}
 		case 2:
-			if release.Revertible || release.RevertRefusal != "deploy.release_not_superseded" {
+			if release.Revertible || release.RevertRefusal != "" {
 				t.Errorf("release 2: revertible %v, refusal %q", release.Revertible, release.RevertRefusal)
 			}
 		}

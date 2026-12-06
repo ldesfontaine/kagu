@@ -26,7 +26,6 @@ import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
 import { ProposedAddress } from "../components/ProposedAddress";
-import { formatClock } from "../lib/time";
 import { ReleaseTimeline, RevertWindow } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
@@ -684,20 +683,22 @@ function ReleasesSample() {
   const { t } = useI18n();
   const [reverting, setReverting] = useState(false);
   const now = Date.now();
-  const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = "", revertible = false): ServiceRelease => {
+  const release = (
+    number: number, label: string, state: ServiceRelease["state"], hoursAgo: number, reason = "", revertible = false,
+  ): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
-      number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      number, label, shown_label: label, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
       compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, revertible, revert_refusal: "",
     };
   };
   const releases = [
-    release(4, "failed", 2, "compose_failed"),
-    release(3, "active", 26),
-    release(2, "superseded", 24 * 8, "", true),
-    release(1, "superseded", 24 * 30, "", true),
+    release(4, "5.97", "failed", 2, "compose_failed"),
+    release(3, "5.96", "active", 26),
+    release(2, "5.95", "superseded", 24 * 8, "", true),
+    release(1, "5.94", "superseded", 24 * 30, "", true),
   ];
-  const firstName = formatClock(releases[releases.length - 1]?.requested_at ?? new Date(now).toISOString());
+  const firstName = releases[releases.length - 1]?.shown_label ?? "";
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />

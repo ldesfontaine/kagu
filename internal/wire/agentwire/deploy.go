@@ -34,6 +34,9 @@ type DockerParams struct {
 	// Les dossiers de données, sous data/ : l'agent crée data/<dir> pour
 	// chacun ; CheckCompose vérifie que ce sont ceux du fichier.
 	DataDirs []string `json:"data_dirs,omitempty"`
+	// Les fichiers déclarés, que l'agent écrit sous conf/<unité>/ ;
+	// CheckCompose vérifie que ce sont ceux que le fichier monte.
+	Files []OrderFile `json:"files,omitempty"`
 	// Vrai quand un .env part dans le secret de l'ordre : le run le dit, la
 	// valeur ne s'écrit nulle part.
 	EnvSent bool `json:"env_sent"`

@@ -145,6 +145,8 @@ const (
 	// Une adresse ajoutée à un service ou retirée (R-D5-16).
 	ServiceAddressAdd    Action = "service.address_add"
 	ServiceAddressRemove Action = "service.address_remove"
+	// Une version renommée : son rang et l'ancien nom dans les détails.
+	ServiceReleaseLabel Action = "service.release_label"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -313,7 +315,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

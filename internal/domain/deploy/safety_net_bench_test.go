@@ -122,7 +122,7 @@ func (b *netBench) report(t *testing.T, runID string, state agentwire.ActionStat
 // deployed : le premier « Déployer », réussi. Le service a sa version active.
 func (b *netBench) deployed(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil)
+	run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func (b *netBench) deployed(t *testing.T) action.Run {
 // est ouverte, aucun verdict n'est encore rapporté.
 func (b *netBench) redeploying(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil)
+	run, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

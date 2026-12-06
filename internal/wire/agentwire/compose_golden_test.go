@@ -54,6 +54,23 @@ func todayMount(unit, target string) []ComposeMount {
 	return []ComposeMount{{Dir: unit, Path: target}}
 }
 
+// readStrictJSON lit un fichier de testdata dans le type voulu ; un champ
+// inconnu est une faute, pour qu'un cas ne porte jamais un champ muet.
+func readStrictJSON[T any](t *testing.T, path string) T {
+	t.Helper()
+	content, err := os.ReadFile(path) // #nosec G304 -- un fichier de testdata.
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	var read T
+	if err := decoder.Decode(&read); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return read
+}
+
 // readGoldenCases lit chaque <cas>.json du dossier, par nom.
 func readGoldenCases(t *testing.T) map[string]goldenCase {
 	t.Helper()
@@ -63,16 +80,7 @@ func readGoldenCases(t *testing.T) map[string]goldenCase {
 	}
 	cases := make(map[string]goldenCase, len(paths))
 	for _, path := range paths {
-		content, err := os.ReadFile(path) // #nosec G304 -- un fichier de testdata.
-		if err != nil {
-			t.Fatal(err)
-		}
-		decoder := json.NewDecoder(bytes.NewReader(content))
-		decoder.DisallowUnknownFields()
-		var read goldenCase
-		if err := decoder.Decode(&read); err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
+		read := readStrictJSON[goldenCase](t, path)
 		cases[strings.TrimSuffix(filepath.Base(path), ".json")] = read
 	}
 	return cases
@@ -94,7 +102,7 @@ func TestR_D1_5_AUnitWithoutNewFieldRendersTodaysBytes(t *testing.T) {
 				t.Fatalf("data dirs %v, want %v", dataDirs, c.DataDirs)
 			}
 			// L'agent relit le doré et le rend à nouveau : il l'accepte tel quel.
-			if err := CheckCompose(string(compose), c.Project, c.ServiceID, c.DataDirs); err != nil {
+			if err := CheckCompose(string(compose), c.Project, c.ServiceID, c.DataDirs, nil); err != nil {
 				t.Fatalf("the agent refuses today's file: %v", err)
 			}
 		})
@@ -171,7 +179,7 @@ func TestR_D1_2_TheAgentRendersAgainAndComparesByteForByte(t *testing.T) {
 			if variant == compose {
 				continue
 			}
-			if err := CheckCompose(variant, c.Project, c.ServiceID, c.DataDirs); !errors.Is(err, ErrComposeNotOurs) {
+			if err := CheckCompose(variant, c.Project, c.ServiceID, c.DataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 				t.Errorf("%s, %s: accepted (%v)\n%s", name, variantName, err, variant)
 			}
 		}

@@ -39,7 +39,7 @@ func (b *revertBench) reportWithDigests(t *testing.T, runID string, state agentw
 // service a sa version 1, active.
 func (b *revertBench) deployedWith(t *testing.T, service directory.Service, digests agentwire.ImageDigests) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(operator(), service.ID, nil)
+	run, err := b.deployer.Deploy(operator(), service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func (b *revertBench) deployedWith(t *testing.T, service directory.Service, dige
 // redeployedWith : un « Redéployer » dont l'agent rapporte ce résultat.
 func (b *revertBench) redeployedWith(t *testing.T, service directory.Service, state agentwire.ActionState, reason string, digests agentwire.ImageDigests) action.Run {
 	t.Helper()
-	run, err := b.deployer.Redeploy(operator(), service.ID, nil)
+	run, err := b.deployer.Redeploy(operator(), service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

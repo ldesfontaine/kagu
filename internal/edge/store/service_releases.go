@@ -32,10 +32,10 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 		revertsNumber = &release.RevertsNumber
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO service_releases (id, service_id, number, state, snapshot, compose_sha256, judged_by, run_id,
+		INSERT INTO service_releases (id, service_id, number, label, state, snapshot, compose_sha256, judged_by, run_id,
 			actor_kind, actor_name, reverts_number, requested_at)
-		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, run.ServiceID, run.ServiceID, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
+		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, run.ServiceID, run.ServiceID, release.Label, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
 		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), nullableInt(revertsNumber),
 		run.RequestedAt.Unix())
 	if err != nil {
@@ -45,18 +45,23 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 }
 
 // dropOldReleases efface ce que deploy.ReleasesToDrop désigne : la règle de
-// ce qui reste vit là, pas en SQL.
+// ce qui reste vit là, pas en SQL. Les contenus que seules ces versions
+// citaient partent avec elles.
 func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 	releases, err := listReleases(ctx, tx, serviceID)
 	if err != nil {
 		return err
 	}
-	for _, number := range deploy.ReleasesToDrop(releases) {
+	dropped := deploy.ReleasesToDrop(releases)
+	for _, number := range dropped {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM service_releases WHERE service_id = ? AND number = ?`, serviceID, number); err != nil {
 			return fmt.Errorf("drop release: %w", err)
 		}
 	}
-	return nil
+	if len(dropped) == 0 {
+		return nil
+	}
+	return purgeFileContents(ctx, tx)
 }
 
 // settleRelease clôt la version pending de ce run, dans la transaction qui
@@ -137,6 +142,9 @@ func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string,
 	if err != nil {
 		return err
 	}
+	if err := fillFileContents(ctx, tx, definition); err != nil {
+		return err
+	}
 	current, err := getDeclaredService(ctx, tx, serviceID)
 	if err != nil {
 		return err
@@ -162,7 +170,14 @@ func revertDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, number
 	if err != nil {
 		return nil, err
 	}
-	reverted, err := deploy.RevertedService(current, target, at)
+	definition, err := deploy.DefinitionOf(target.Snapshot)
+	if err != nil {
+		return nil, err
+	}
+	if err := fillFileContents(ctx, tx, definition); err != nil {
+		return nil, err
+	}
+	reverted, err := deploy.RevertedService(current, definition, at)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +247,33 @@ func getRelease(ctx context.Context, q planQuerier, serviceID string, number int
 	return release, nil
 }
 
+// FillReleaseFiles rend leur texte aux fichiers d'un instantané, relu par
+// empreinte (fillFileContents).
+func (db *DB) FillReleaseFiles(ctx context.Context, definition directory.ServiceDefinition) error {
+	return db.inTx(ctx, "fill release files", func(tx *sql.Tx) error {
+		return fillFileContents(ctx, tx, definition)
+	})
+}
+
+// RenameServiceRelease change le nom de la version de ce rang de ce service,
+// visée par le service et le rang, jamais par son nom ;
+// deploy.ErrReleaseNotFound sinon.
+func (db *DB) RenameServiceRelease(ctx context.Context, serviceID string, number int, label string) error {
+	result, err := db.sql.ExecContext(ctx, `UPDATE service_releases SET label = ? WHERE service_id = ? AND number = ?`,
+		label, serviceID, number)
+	if err != nil {
+		return fmt.Errorf("rename release: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count renamed releases: %w", err)
+	}
+	if changed == 0 {
+		return deploy.ErrReleaseNotFound
+	}
+	return nil
+}
+
 func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Release, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT `+releaseColumns+` FROM service_releases WHERE service_id = ? ORDER BY number DESC`, serviceID)
@@ -242,7 +284,7 @@ func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Re
 }
 
 // releaseColumns : ce que scanRelease lit d'une version, dans son ordre.
-const releaseColumns = `service_id, number, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
+const releaseColumns = `service_id, number, label, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
 	actor_kind, actor_name, COALESCE(reverts_number, 0), requested_at, settled_at`
 
 func scanRelease(row scanner) (deploy.Release, error) {
@@ -251,7 +293,7 @@ func scanRelease(row scanner) (deploy.Release, error) {
 	var digests sql.NullString
 	var requestedAt int64
 	var settledAt sql.NullInt64
-	err := row.Scan(&release.ServiceID, &release.Number, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
+	err := row.Scan(&release.ServiceID, &release.Number, &release.Label, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
 		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &release.RevertsNumber, &requestedAt, &settledAt)
 	if err != nil {
 		return deploy.Release{}, err

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -109,7 +110,7 @@ func TestR_D2_3_ARevertRefusedByTheLockWritesNothing(t *testing.T) {
 	b.deployedWith(t, b.service, map[string]string{"app": revertDigest("a"), "db": revertDigest("d")})
 	b.changeUnits(t, b.service)
 	b.redeployedWith(t, b.service, agentwire.ActionSucceeded, "", map[string]string{"app": revertDigest("b"), "db": revertDigest("d"), "cache": revertDigest("c")})
-	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil); err != nil {
+	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	declared := revertDefinition(t, b.declaration(t, b.service.ID))
@@ -164,7 +165,7 @@ func TestR_D2_3_TheNewReleaseSaysItRevertsN(t *testing.T) {
 func TestR_VIE_2_RevertNeverTouchesData(t *testing.T) {
 	b := newRevertBench(t)
 	env := "DB_PASSWORD=premier\n" // gitleaks:allow
-	first, err := b.deployer.Deploy(operator(), b.service.ID, &env)
+	first, err := b.deployer.Deploy(operator(), b.service.ID, &env, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,4 +372,48 @@ func revertUpdatesBy(t *testing.T, b *revertBench, actor string) int {
 		}
 	}
 	return count
+}
+
+// R-D2-3, R-D4-2 : l'instantané ne porte que l'empreinte des fichiers
+// déclarés ; le retour relit leur texte, pour le rendu et l'ordre, et pour la
+// déclaration qu'il réécrit. Le fichier a changé depuis la 1 : c'est le texte
+// de la 1 qui revient.
+func TestR_D2_3_RevertPutsBackTheTextOfDeclaredFiles(t *testing.T) {
+	const textAtOne, textSince = "memory_limit = 128M\n", "memory_limit = 512M\n"
+	b := newRevertBench(t)
+	b.setAppFile(t, textAtOne)
+	b.deployedWith(t, b.service, map[string]string{"app": revertDigest("a"), "db": revertDigest("d")})
+	b.setAppFile(t, textSince)
+	b.redeployedWith(t, b.service, agentwire.ActionSucceeded, "", map[string]string{"app": revertDigest("b"), "db": revertDigest("d")})
+
+	run, err := b.revert(t, b.service.ID, 1)
+	if err != nil {
+		t.Fatalf("revert to 1: %v", err)
+	}
+
+	files := revertParamsOf(t, run).Files
+	if len(files) != 1 || string(files[0].Content) != textAtOne {
+		t.Errorf("the order carries %+v, want the text of 1", files)
+	}
+	var written string
+	for _, unit := range b.declaration(t, b.service.ID).Units {
+		for _, file := range unit.Files {
+			written = file.Content
+		}
+	}
+	if written != textAtOne {
+		t.Errorf("the declaration holds %q, want the text of 1", written)
+	}
+}
+
+// setAppFile déclare un fichier sur l'unité app, sans déployer.
+func (b *revertBench) setAppFile(t *testing.T, content string) {
+	t.Helper()
+	definition := b.declaration(t, b.service.ID).Definition()
+	for index := range definition.Units {
+		if definition.Units[index].Name == "app" {
+			definition.Units[index].Files = []directory.FileDefinition{{Name: "php.ini", Path: "/usr/local/etc/php/php.ini", Content: content}}
+		}
+	}
+	b.update(t, b.service.ID, definition)
 }
