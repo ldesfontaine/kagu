@@ -124,10 +124,20 @@ func DatabaseFileName(container, engine string) string {
 // son archive n'a pas de dernière ligne à lire.
 var exportEndMarkers = []string{"-- PostgreSQL database cluster dump complete", "-- Dump completed on "}
 
-// IsExportComplete dit si la dernière ligne d'un export SQL est celle que
-// l'outil écrit en finissant (R-E3-20).
-func IsExportComplete(lastLine string) bool {
-	return slices.ContainsFunc(exportEndMarkers, func(marker string) bool {
-		return strings.HasPrefix(strings.TrimSpace(lastLine), marker)
-	})
+// IsExportComplete dit si la fin d'un export SQL est celle que l'outil écrit
+// en finissant (R-E3-20). pg_dumpall clôt par des lignes « -- » vides après le
+// marqueur : elles ne comptent pas, la dernière ligne qui dit quelque chose
+// doit être le marqueur.
+func IsExportComplete(tail string) bool {
+	lines := strings.Split(strings.TrimSpace(tail), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "--" {
+			continue
+		}
+		return slices.ContainsFunc(exportEndMarkers, func(marker string) bool {
+			return strings.HasPrefix(line, marker)
+		})
+	}
+	return false
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
@@ -44,6 +45,9 @@ func readyRestoreServiceBench(t *testing.T) *restoreServiceBench {
 	}
 	order := nextOrder(t, bench.source)
 	bench.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(folderSnapshot)})
+	// Le dépôt est libéré derrière le rapport, quand le suivi du passage finit :
+	// sans cette attente, le premier geste d'un test peut prendre 409 sous charge.
+	bench.restic.WaitBackground()
 	return &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
 }
 
@@ -131,7 +135,7 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 	start := bench.source.next(t, agentwire.KindDockerStart)
 	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
 
-	bench.waitSteps(t, started.Subject, 4)
+	bench.waitSteps(t, started.Subject, 5)
 	got = callAPI(bench.Server, http.MethodGet, "/api/machines/"+resticSourceID+"/restic-backups/"+bench.backupID+"/restorations/"+started.Subject, nil)
 	var finished restoreStepsJSON
 	decodeAPI(t, got, &finished)
@@ -139,7 +143,7 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 		t.Fatalf("the chain did all its links, the screen must be told it is finished: %+v", finished)
 	}
 	steps := finished.Steps
-	want := []step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.RestoreStart}
+	want := []step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.RestoreStart, step.RestoreHealth}
 	for index, key := range want {
 		if steps[index].Key != string(key) || steps[index].State != string(step.StateDone) || steps[index].RunID == nil {
 			t.Fatalf("step %d: %+v, want %s done with its run", index, steps[index], key)
@@ -167,6 +171,42 @@ func TestR_E3_9_AFailedLinkStopsTheChainAndTheServiceStaysStopped(t *testing.T) 
 	steps := bench.steps(t, started.Subject)
 	if len(steps) != 2 || steps[0].State != string(step.StateDone) || steps[1].Key != string(step.RestoreSafety) || steps[1].State != string(step.StateFailed) {
 		t.Fatalf("steps %+v", steps)
+	}
+}
+
+// R-VIE-10 : l'ordre des maillons se lit dans gesture_steps (arrêter, sûreté,
+// données), et un échec des données arrête la chaîne : le service reste arrêté,
+// ni relance ni santé ne suivent, l'instantané de sûreté est gardé.
+func TestR_VIE_10_AFailedRestoreLeavesTheServiceStoppedWithoutRestartOrHealth(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
+	if got.Code != http.StatusAccepted {
+		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
+	}
+	var started restoreSubjectJSON
+	decodeAPI(t, got, &started)
+	stop := bench.source.next(t, agentwire.KindDockerStop)
+	bench.reportRun(t, agentwire.ActionResult{RunID: stop.RunID, State: agentwire.ActionSucceeded})
+	safety := bench.source.next(t, agentwire.KindResticBackup)
+	bench.reportRun(t, agentwire.ActionResult{RunID: safety.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(safetySnapshot)})
+	restore := bench.source.next(t, agentwire.KindResticRestore)
+	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRestoreFailed})
+
+	bench.waitSteps(t, started.Subject, 3)
+	bench.source.none(t, "a restart after a failed restore")
+	want := []struct {
+		key   step.Key
+		state step.State
+	}{{step.RestoreStop, step.StateDone}, {step.RestoreSafety, step.StateDone}, {step.RestoreData, step.StateFailed}}
+	steps := bench.steps(t, started.Subject)
+	for index, expected := range want {
+		if steps[index].Key != string(expected.key) || steps[index].State != string(expected.state) {
+			t.Fatalf("step %d: %+v, want %s %s", index, steps[index], expected.key, expected.state)
+		}
+	}
+	service, err := bench.db.ResticService(context.Background(), bench.serviceID)
+	if err != nil || service.Life != string(directory.LifeStopped) {
+		t.Fatalf("the service must stay stopped: %+v %v", service, err)
 	}
 }
 

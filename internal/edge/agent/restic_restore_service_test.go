@@ -15,7 +15,7 @@ import (
 const (
 	folderSnapshotID   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	databaseSnapshotID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	completeExport     = "CREATE TABLE a (b int);\n-- PostgreSQL database cluster dump complete\n"
+	completeExport     = "CREATE TABLE a (b int);\n-- PostgreSQL database cluster dump complete\n--\n\n"
 )
 
 // serviceRestoreBench : une source liée à une cible qui répond, la racine des

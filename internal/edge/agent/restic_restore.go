@@ -400,8 +400,7 @@ func exportVerdict(parent *os.Root, restored, exportPath string, size int64) (st
 	if _, err := file.ReadAt(tail, size-int64(len(tail))); err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	lines := strings.Split(strings.TrimRight(string(tail), "\n"), "\n")
-	if restic.IsExportComplete(lines[len(lines)-1]) {
+	if restic.IsExportComplete(string(tail)) {
 		return exportComplete, nil
 	}
 	return exportIncomplete, nil
