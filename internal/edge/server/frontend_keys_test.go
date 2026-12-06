@@ -27,6 +27,7 @@ var literalsNotKeys = map[string]string{
 	"proxmox.power":    "un droit d'agent (agentpolicy.CapabilityProxmoxPower), que le front envoie au serveur",
 	"proxmox.snapshot": "un droit d'agent (agentpolicy.CapabilityProxmoxSnapshot), que le front envoie au serveur",
 	"backup.receive":   "un droit d'agent (agentpolicy.CapabilityBackupReceive), que le front envoie au serveur",
+	"files.write":      "un droit d'agent (agentpolicy.CapabilityFilesWrite), que le front envoie au serveur ; la section files du catalogue (files.cites_secret) lui est venue après",
 	"probe.lan":        "un droit d'agent (agentpolicy.CapabilityProbeLAN), que le front envoie au serveur",
 	"observe.env":      "un droit d'agent (agentpolicy.CapabilityObserveEnv), que le front envoie au serveur",
 	"restic.target":    "un droit d'agent (agentpolicy.CapabilityResticTarget), que le front envoie au serveur",

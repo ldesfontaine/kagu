@@ -53,7 +53,7 @@ func (b *declareBench) levelRedefinitions() map[string]func(*testing.T) director
 // pour chaque redéfinition (forme proposée : P5 de PREP-T06-15.md).
 var shownFieldOf = map[string]string{
 	"repository": "units[app].image", "command": "units[app].command", "health.test": "units[app].health",
-	"declared file": "nginx.conf", "env value": "units[app].env", "join_proxy": "units[app].join_proxy",
+	"declared file": "units[app].files", "env value": "units[app].env", "join_proxy": "units[app].join_proxy",
 }
 
 // requireUnchanged vérifie que la déclaration de blog est celle d'avant.
@@ -160,20 +160,30 @@ func TestR_D1_15_TheConfirmedRequestIsReplayedUnderTheToken(t *testing.T) {
 	b.requireUnchanged(t, "revoked")
 }
 
-// R-GESTE-5 : aucun réglage de jeton ne lève le niveau 2. Tous les verbes,
-// sans échéance, une portée limitée à la machine : chaque redéfinition de
-// R-D1-15 reçoit le même 202, et l'annuaire ne change pas.
-func TestR_GESTE_5_NoTokenSettingLiftsLevel2(t *testing.T) {
-	b := newDeclareBench(t)
+// everyTokenSetting : les réglages les plus larges d'un jeton d'écriture, que
+// les tests de R-GESTE-5 essaient chacun : tous les verbes, sans échéance, une
+// portée limitée à la machine.
+func everyTokenSetting() map[string]apitoken.Request {
 	noExpiry := 0
 	settings := map[string]apitoken.Request{
 		"every verb":       {Verbs: allVerbIDs()},
 		"every verb, ever": {Verbs: allVerbIDs(), Days: &noExpiry},
 		"reach of machine": {Verbs: allVerbIDs(), Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 	}
-	bearers := map[string]string{}
 	for label, request := range settings {
 		request.Name, request.Scope = label, apitoken.ScopeWrite
+		settings[label] = request
+	}
+	return settings
+}
+
+// R-GESTE-5 : aucun réglage de jeton ne lève le niveau 2. Tous les verbes,
+// sans échéance, une portée limitée à la machine : chaque redéfinition de
+// R-D1-15 reçoit le même 202, et l'annuaire ne change pas.
+func TestR_GESTE_5_NoTokenSettingLiftsLevel2(t *testing.T) {
+	b := newDeclareBench(t)
+	bearers := map[string]string{}
+	for label, request := range everyTokenSetting() {
 		bearer, _, err := b.apiTokens.Create(context.Background(), request)
 		if err != nil {
 			t.Fatal(err)

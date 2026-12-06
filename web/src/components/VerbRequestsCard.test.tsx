@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
-import { addServiceAddress, setBaseDomain } from "../lib/verbRequests";
+import { addServiceAddress, declareService, setBaseDomain } from "../lib/verbRequests";
 import { VerbRequestsCard } from "./VerbRequestsCard";
 
 const addressRequest: VerbRequest = {
@@ -92,4 +92,28 @@ test("R-A4-7 : chaque verbe à confirmer cite chaque champ de son corps avec son
     }
     expect(confirmation.includes("machine.delete_name_label"), verb.id).toBe(verb.id === "machine.delete");
   }
+});
+
+test("la confirmation d'un fichier déclaré montre la différence ligne par ligne et le secret cité", () => {
+  const declaration = {
+    redefines: [],
+    safe: [],
+    files: [
+      { unit: "app", name: "nginx.conf", path: "/etc/nginx/nginx.conf", change: "changed" as const, before: "same\nold line\n", after: "same\nnew line {{kagu:DB_PASSWORD}}\n", refs: ["DB_PASSWORD"] },
+    ],
+  };
+  shown.requests = [{ ...addressRequest, verb: declareService, object: { id: "svc_1", name: "wiki" }, body: {}, declaration }];
+  shown.confirming = true;
+  const markup = renderToStaticMarkup(<VerbRequestsCard />);
+  expect(markup).toContain("verb_request.file_head(app|nginx.conf|verb_request.file_changed)");
+  expect(markup).toContain("files.cites_secret(DB_PASSWORD)");
+  expect(markup).toContain("  same");
+  expect(markup).toContain("- old line");
+  expect(markup).toContain("+ new line {{kagu:DB_PASSWORD}}");
+});
+
+test("sans fichier dans la demande, aucun bloc de fichiers", () => {
+  shown.requests = [{ ...addressRequest, verb: declareService, body: {}, declaration: { redefines: [], safe: [], files: [] } }];
+  shown.confirming = true;
+  expect(renderToStaticMarkup(<VerbRequestsCard />)).not.toContain("verb_request.declaration_files");
 });

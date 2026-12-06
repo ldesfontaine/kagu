@@ -3584,12 +3584,21 @@ declaration_safe = "Other changes"
 declaration_unread = "The body of this request does not read as a declaration: confirming it will be refused."
 declaration_change = "%s: %s → %s"
 declaration_empty = "(empty)"
+declaration_files = "Declared files"
+file_head = "%s · %s: %s"
+file_path = "Path in the container: %s"
+file_added = "added"
+file_changed = "changed"
+file_removed = "removed"
 by = "Requested by the token \"%s\""
 by_for = "Requested by the token \"%s\", for %s"
 expires_in = "expires in %s"
 expired_now = "expired"
 confirm = "Confirm…"
 reject = "Reject"
+
+[files]
+cites_secret = "This file cites a secret: %s"
 
 # The label of each field of a confirmable action's body, shown with its value.
 [verb_field]
