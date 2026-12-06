@@ -116,8 +116,10 @@ func (s *resticSource) dialSFTP(ctx context.Context, id string, repository *rest
 }
 
 // sftpNeighbourOutcome ouvre chaque dossier voisin avec le compte de la
-// source : un dossier qui s'ouvre quelque part, « listed » ; refusé ou inconnu
-// de son compte partout, « refused » (enfermé dans son dossier).
+// source : un dossier qui s'ouvre quelque part, « listed ». « refused » exige
+// la preuve que le compte est enfermé (Confined) : sans elle, un chemin
+// inconnu ne dit rien du vrai dossier de l'autre machine (comptes Unix
+// ordinaires, /home/a et /home/b), l'issue est « inconclusive ».
 func sftpNeighbourOutcome(client *sftpaccess.Client, paths []string) string {
 	statuses, err := client.OpenDir(paths)
 	if err != nil {
@@ -132,6 +134,12 @@ func sftpNeighbourOutcome(client *sftpaccess.Client, paths []string) string {
 		default:
 			outcome = agentwire.NeighbourInconclusive
 		}
+	}
+	if outcome != agentwire.NeighbourRefused {
+		return outcome
+	}
+	if confined, err := client.Confined(); err != nil || !confined {
+		return agentwire.NeighbourInconclusive
 	}
 	return outcome
 }

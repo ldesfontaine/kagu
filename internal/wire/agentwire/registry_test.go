@@ -25,6 +25,7 @@ func serverSamples(t *testing.T) map[Kind]any {
 	docker := DockerParams{
 		ServiceID: "svc_1", Project: "wiki", Compose: "services:\n  app:\n    image: \"a<b>&c\"\n",
 		DataDirs: []string{"app"}, EnvSent: true, Rollback: &ServiceRollback{HealthWindowSeconds: 300, StableSeconds: 120},
+		Files: []OrderFile{{Unit: "app", Name: "index.html", SHA256: strings.Repeat("cd", 32), Content: []byte("<b>é\u2028</b>\n"), Refs: []string{"DB_PASSWORD"}}},
 	}
 	guest := ProxmoxGuestParams{VMID: 101, Type: GuestQEMU, Snapshot: "kagu-1"}
 	return map[Kind]any{

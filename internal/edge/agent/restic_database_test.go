@@ -109,6 +109,29 @@ func TestR_SAUV_2_OnObserveAServiceBackupIsRefusedAndTheDatabaseOneIsNot(t *test
 	}
 }
 
+// R-E3-15, R-SAUV-2 : sous « Observer » avec restic.database seul (sans
+// restic.produce), le juge de l'agent accepte le témoin et l'essai du voisin
+// du dépôt externe ; le même banc refuse encore la sauvegarde de service.
+func TestR_E3_15_OnObserveWithTheDatabaseRightAloneTheWitnessAndTheNeighbourAreAccepted(t *testing.T) {
+	s3 := newFakeS3(t, ownPrefixOnly())
+	s3.versioning = true
+	s3.plant(neighbourPath + "/kagu-witness-0123456789abcdef")
+	b := newResticBench(t)
+	b.holdDatabaseRights(t)
+	params := externalParams()
+	params.Endpoint, params.Bucket = s3.endpoint(), s3.bucket
+	expectResult(t, b.play(t, externalOrder{kind: agentwire.KindResticExternalProvision, params: params, secret: externalSecret()}),
+		agentwire.ActionSucceeded, "")
+
+	expectResult(t, b.play(t, witnessOrder()), agentwire.ActionSucceeded, "")
+	expectResult(t, b.play(t, neighbourOrder(neighbourPath)), agentwire.ActionSucceeded, "")
+
+	service := externalOrder{kind: agentwire.KindResticBackup, params: agentwire.ResticBackupParams{
+		Target: agentwire.ExternalRepoFor(externalDestination), Scope: agentwire.ResticScopeService, Service: "ghost",
+	}}
+	expectResult(t, b.play(t, service), agentwire.ActionRefused, agentwire.RightMissing(agentpolicy.CapabilityResticProduce))
+}
+
 // R-SAUV-2 : sans restic.database ni restic.produce, rien ne part ; le refus
 // nomme le droit étroit.
 func TestR_SAUV_2_WithoutTheDatabaseRightTheFolderIsNotBackedUp(t *testing.T) {

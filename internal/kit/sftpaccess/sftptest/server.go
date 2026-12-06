@@ -24,12 +24,14 @@ import (
 
 // Les types de paquets SFTP (version 3) que le serveur lit et rend.
 const (
-	packetInit    = 1
-	packetVersion = 2
-	packetClose   = 4
-	packetOpenDir = 11
-	packetStatus  = 101
-	packetHandle  = 102
+	packetInit     = 1
+	packetVersion  = 2
+	packetClose    = 4
+	packetOpenDir  = 11
+	packetRealPath = 16
+	packetName     = 104
+	packetStatus   = 101
+	packetHandle   = 102
 
 	statusOK         = 0
 	statusNoSuchFile = 2
@@ -40,6 +42,9 @@ const (
 type account struct {
 	key  ssh.PublicKey
 	root string
+	// home non vide : compte non enfermé, REALPATH « . » rend ce dossier
+	// personnel (un compte Unix ordinaire) au lieu de « / ».
+	home string
 }
 
 // Server est un serveur SFTP qui écoute sur la boucle locale.
@@ -103,6 +108,20 @@ func (s *Server) AddAccount(t testing.TB, user, publicLine, root string) {
 	s.mu.Unlock()
 }
 
+// AddUnconfinedAccount ouvre un compte Unix ordinaire : sa racine est celle du
+// serveur, il a un dossier personnel (home, un chemin absolu comme /home/a) et
+// le serveur ne dit pas qu'il est enfermé. Les chemins relatifs se lisent
+// depuis root.
+func (s *Server) AddUnconfinedAccount(t testing.TB, user, publicLine, root, home string) {
+	t.Helper()
+	s.AddAccount(t, user, publicLine, root)
+	s.mu.Lock()
+	known := s.accounts[user]
+	known.home = home
+	s.accounts[user] = known
+	s.mu.Unlock()
+}
+
 func (s *Server) accept() {
 	for {
 		conn, err := s.listener.Accept()
@@ -126,7 +145,7 @@ func (s *Server) serve(conn net.Conn) {
 			if !found || string(known.key.Marshal()) != string(key.Marshal()) {
 				return nil, errors.New("key refused")
 			}
-			return &ssh.Permissions{Extensions: map[string]string{"root": known.root}}, nil
+			return &ssh.Permissions{Extensions: map[string]string{"root": known.root, "home": known.home}}, nil
 		},
 	}
 	config.AddHostKey(host)
@@ -145,11 +164,11 @@ func (s *Server) serve(conn net.Conn) {
 		if err != nil {
 			return
 		}
-		go serveSession(accepted, channelRequests, sshConn.Permissions.Extensions["root"])
+		go serveSession(accepted, channelRequests, sshConn.Permissions.Extensions["root"], sshConn.Permissions.Extensions["home"])
 	}
 }
 
-func serveSession(channel ssh.Channel, requests <-chan *ssh.Request, root string) {
+func serveSession(channel ssh.Channel, requests <-chan *ssh.Request, root, home string) {
 	defer channel.Close()
 	for request := range requests {
 		if request.Type != "subsystem" || !strings.HasSuffix(string(request.Payload), "sftp") {
@@ -157,12 +176,12 @@ func serveSession(channel ssh.Channel, requests <-chan *ssh.Request, root string
 			continue
 		}
 		_ = request.Reply(true, nil)
-		serveSFTP(channel, root)
+		serveSFTP(channel, root, home)
 		return
 	}
 }
 
-func serveSFTP(channel io.ReadWriter, root string) {
+func serveSFTP(channel io.ReadWriter, root, home string) {
 	jail, err := os.OpenRoot(root)
 	if err != nil {
 		return
@@ -188,6 +207,15 @@ func serveSFTP(channel io.ReadWriter, root string) {
 				continue
 			}
 			_ = writePacket(channel, packetHandle, appendString(binary.BigEndian.AppendUint32(nil, id), handle))
+		case packetRealPath:
+			id := binary.BigEndian.Uint32(payload)
+			resolved := "/"
+			if home != "" && stringAt(payload[4:]) == "." {
+				resolved = home
+			}
+			name := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, id), 1)
+			name = appendString(appendString(name, resolved), resolved)
+			_ = writePacket(channel, packetName, binary.BigEndian.AppendUint32(name, 0))
 		case packetClose:
 			_ = writeStatus(channel, binary.BigEndian.Uint32(payload), statusOK)
 		default:

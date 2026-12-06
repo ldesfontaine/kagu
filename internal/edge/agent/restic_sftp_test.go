@@ -64,13 +64,21 @@ func (r *sftpRig) stateFile(name string) string {
 // et la mise à disposition a réussi ; rend l'empreinte épinglée.
 func provisionedRig(t *testing.T, jailed bool) (*sftpRig, string) {
 	t.Helper()
+	return provisionedRigWith(t, func(rig *sftpRig, publicKey string) {
+		jail := rig.jailSource
+		if !jailed {
+			jail = filepath.Dir(rig.jailSource)
+		}
+		rig.server.AddAccount(t, sftpAccount, publicKey, jail)
+	})
+}
+
+// provisionedRigWith pose le compte comme addAccount le décide.
+func provisionedRigWith(t *testing.T, addAccount func(rig *sftpRig, publicKey string)) (*sftpRig, string) {
+	t.Helper()
 	rig := newSFTPRig(t)
 	first := expectResult(t, rig.play(t, rig.provisionOrder("")), agentwire.ActionFailed, agentwire.ReasonSFTPKeyRefused)
-	jail := rig.jailSource
-	if !jailed {
-		jail = filepath.Dir(rig.jailSource)
-	}
-	rig.server.AddAccount(t, sftpAccount, first.SFTP.PublicKey, jail)
+	addAccount(rig, first.SFTP.PublicKey)
 	expectResult(t, rig.play(t, rig.provisionOrder(first.SFTP.HostKeyFP)), agentwire.ActionSucceeded, "")
 	return rig, first.SFTP.HostKeyFP
 }
@@ -225,6 +233,19 @@ func TestR_E3_14_WithTheAccountOfOneMachineTheFolderOfAnotherIsOutOfReach(t *tes
 	result = expectResult(t, shared.play(t, neighbourOrder("nas/"+sftpNeighbourPath)), agentwire.ActionSucceeded, "")
 	if got := neighbourOutcomeOf(t, result); got != agentwire.NeighbourListed {
 		t.Errorf("compte non enfermé : issue %q, il faut listed", got)
+	}
+}
+
+// R-E3-14, R-SAUV-9 : échec fermé. Un compte Unix ordinaire (dossier personnel,
+// pas d'enfermement prouvé) ne voit pas le chemin de l'autre machine sous sa
+// racine : ce « inconnu » n'est pas un refus, l'issue est « inconclusive ».
+func TestR_E3_14_AnAccountNotProvenConfinedNeverConcludesThatTheNeighbourIsRefused(t *testing.T) {
+	rig, _ := provisionedRigWith(t, func(rig *sftpRig, publicKey string) {
+		rig.server.AddUnconfinedAccount(t, sftpAccount, publicKey, rig.jailSource, "/home/"+sftpAccount)
+	})
+	result := expectResult(t, rig.play(t, neighbourOrder(sftpNeighbourPath)), agentwire.ActionSucceeded, "")
+	if got := neighbourOutcomeOf(t, result); got != agentwire.NeighbourInconclusive {
+		t.Errorf("compte non enfermé : issue %q, il faut inconclusive", got)
 	}
 }
 

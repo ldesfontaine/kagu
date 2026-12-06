@@ -198,8 +198,8 @@ type ListStatus int
 const (
 	// ListAllowed : le dossier s'ouvre, le compte le voit.
 	ListAllowed ListStatus = iota
-	// ListMissing : le serveur ne connaît pas ce chemin pour ce compte (le
-	// dossier d'un autre est hors de sa racine).
+	// ListMissing : le serveur ne connaît pas ce chemin pour ce compte. Ce
+	// n'est un refus que si l'enfermement est prouvé (Confined).
 	ListMissing
 	// ListDenied : le serveur refuse le dossier à ce compte.
 	ListDenied
@@ -209,12 +209,14 @@ const (
 
 // Les types et les codes de paquets SFTP (version 3) dont on a besoin.
 const (
-	sftpInit    = 1
-	sftpVersion = 2
-	sftpClose   = 4
-	sftpOpenDir = 11
-	sftpStatus  = 101
-	sftpHandle  = 102
+	sftpInit     = 1
+	sftpVersion  = 2
+	sftpClose    = 4
+	sftpOpenDir  = 11
+	sftpRealPath = 16
+	sftpStatus   = 101
+	sftpHandle   = 102
+	sftpName     = 104
 
 	statusNoSuchFile       = 2
 	statusPermissionDenied = 3
@@ -222,31 +224,71 @@ const (
 	maxPacketBytes = 64 << 10
 )
 
+// startSFTP ouvre le sous-système SFTP et fait la poignée de version ; close
+// referme la session.
+func (c *Client) startSFTP() (in io.Writer, out io.Reader, closeSession func(), err error) {
+	session, err := c.ssh.NewSession()
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("open ssh session: %w", err)
+	}
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		_ = session.Close()
+		return nil, nil, nil, fmt.Errorf("sftp stdin: %w", err)
+	}
+	stdout, err := session.StdoutPipe()
+	if err != nil {
+		_ = session.Close()
+		return nil, nil, nil, fmt.Errorf("sftp stdout: %w", err)
+	}
+	if err := session.RequestSubsystem("sftp"); err != nil {
+		_ = session.Close()
+		return nil, nil, nil, fmt.Errorf("request sftp subsystem: %w", err)
+	}
+	if err := writePacket(stdin, sftpInit, binary.BigEndian.AppendUint32(nil, 3)); err != nil {
+		_ = session.Close()
+		return nil, nil, nil, err
+	}
+	if kind, _, err := readPacket(stdout); err != nil || kind != sftpVersion {
+		_ = session.Close()
+		return nil, nil, nil, errors.Join(ErrProtocol, err)
+	}
+	return stdin, stdout, func() { _ = session.Close() }, nil
+}
+
+// Confined dit si le compte est enfermé dans son dossier : le serveur rend
+// « / » pour « . » (SSH_FXP_REALPATH). Un compte Unix ordinaire rend son
+// dossier personnel : rien n'est prouvé, et un chemin « inconnu » de lui ne
+// dit pas qu'un autre dossier lui est refusé.
+func (c *Client) Confined() (bool, error) {
+	in, out, closeSession, err := c.startSFTP()
+	if err != nil {
+		return false, err
+	}
+	defer closeSession()
+	request := appendString(binary.BigEndian.AppendUint32(nil, 1), ".")
+	if err := writePacket(in, sftpRealPath, request); err != nil {
+		return false, err
+	}
+	kind, payload, err := readPacket(out)
+	if err != nil || len(payload) < 4 || binary.BigEndian.Uint32(payload) != 1 {
+		return false, errors.Join(ErrProtocol, err)
+	}
+	if kind != sftpName || len(payload) < 8 || binary.BigEndian.Uint32(payload[4:]) != 1 {
+		return false, nil
+	}
+	resolved, ok := readString(payload[8:])
+	return ok && resolved == "/", nil
+}
+
 // OpenDir ouvre chaque dossier pour dire si le compte le voit, sans rien lire
 // ni écrire : un statut par chemin, dans l'ordre.
 func (c *Client) OpenDir(paths []string) ([]ListStatus, error) {
-	session, err := c.ssh.NewSession()
+	in, out, closeSession, err := c.startSFTP()
 	if err != nil {
-		return nil, fmt.Errorf("open ssh session: %w", err)
-	}
-	defer session.Close()
-	in, err := session.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("sftp stdin: %w", err)
-	}
-	out, err := session.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("sftp stdout: %w", err)
-	}
-	if err := session.RequestSubsystem("sftp"); err != nil {
-		return nil, fmt.Errorf("request sftp subsystem: %w", err)
-	}
-	if err := writePacket(in, sftpInit, binary.BigEndian.AppendUint32(nil, 3)); err != nil {
 		return nil, err
 	}
-	if kind, _, err := readPacket(out); err != nil || kind != sftpVersion {
-		return nil, errors.Join(ErrProtocol, err)
-	}
+	defer closeSession()
 	statuses := make([]ListStatus, 0, len(paths))
 	for index, path := range paths {
 		status, err := openOne(in, out, uint32(index+1), path)

@@ -468,7 +468,7 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 	var units []Unit
 	known := []string{
 		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data",
-		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "updates",
+		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "files", "conf_dir", "updates",
 	}
 	// R-C1-9 : un fichier de version 1 écrit encore « data_path », un seul
 	// chemin ; il se lit comme le dossier que la migration 072 en a fait.
@@ -512,6 +512,10 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 				unit.Entrypoint = r.texts(value, key)
 			case "memory_limit_mb":
 				unit.MemoryLimitMB = r.integer(value, key)
+			case "files":
+				unit.Files = r.readFiles(value)
+			case "conf_dir":
+				unit.ConfDir = r.text(value, key)
 			case "updates":
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}
@@ -569,6 +573,27 @@ func (r *fileReader) readDataMounts(node *yaml.Node) []directory.DataMount {
 		mounts = append(mounts, mount)
 	}
 	return mounts
+}
+
+// readFiles lit « files » : une liste de blocs nom, chemin et contenu. Le
+// contenu se garde tel quel, octet pour octet ; l'empreinte n'est pas lue.
+func (r *fileReader) readFiles(node *yaml.Node) []directory.FileDefinition {
+	var files []directory.FileDefinition
+	for _, entry := range r.entries(node, "files") {
+		var file directory.FileDefinition
+		r.fields(entry, "files", []string{"name", "path", "content"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "name":
+				file.Name = r.text(value, key)
+			case "path":
+				file.Path = r.text(value, key)
+			case "content":
+				file.Content = r.text(value, key)
+			}
+		})
+		files = append(files, file)
+	}
+	return files
 }
 
 // readHealth lit « health » : le test, puis les durées en secondes entières.

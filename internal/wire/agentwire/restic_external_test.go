@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
 // Ce que le fil dit de la destination S3 : les ordres se lisent par leur nom
