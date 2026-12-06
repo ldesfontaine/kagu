@@ -196,7 +196,7 @@ func keepConfFiles(dir *os.Root) ([]string, error) {
 		if err := ensureDir(dir, path.Dir(path.Join(previousConfDir, key)), confDirMode); err != nil {
 			return nil, err
 		}
-		if err := copyRegular(dir, confPathOf(key), path.Join(previousConfDir, key), confFileMode); err != nil {
+		if err := copyRegular(dir, confPathOf(key), path.Join(previousConfDir, key), confFileMode, agentwire.MaxConfFileBytes); err != nil {
 			return nil, err
 		}
 		kept = append(kept, key)
@@ -258,5 +258,5 @@ func putBackConfFile(dir *os.Root, key string) error {
 	if err := judgeConfFile(dir, confPathOf(key)); err != nil {
 		return err
 	}
-	return copyRegular(dir, path.Join(previousConfDir, key), confPathOf(key), confFileMode)
+	return copyRegular(dir, path.Join(previousConfDir, key), confPathOf(key), confFileMode, agentwire.MaxConfFileBytes)
 }

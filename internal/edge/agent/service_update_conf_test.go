@@ -14,9 +14,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// PREP T06-32 : le retour automatique remet aussi conf/ (R-D4-6). Ces tests
-// posent conf/ à la main : ils ne dépendent pas du code de T06-31, seulement
-// de son format de liste (service_update_conf_prep_test.go).
+// Le retour automatique remet aussi conf/ (R-D4-6). Ces tests posent conf/ à
+// la main, avec le format de liste de T06-31 (service_update_conf_helpers_test.go).
 
 // confScene est un service déjà déployé avec des fichiers déclarés, un
 // fichier que l'agent n'a pas écrit et le dossier des routes de D5.
@@ -251,7 +250,7 @@ func TestR_D4_6_AMarkerWrittenBeforeTheConfRollbackLeavesConfAlone(t *testing.T)
 		}
 		return []dockerapi.Container{dockerState("app", "running", "healthy", since, 0, s.b.now)}
 	}
-	if err := copyRegular(mustOpen(t, s.service), composeFileName, previousComposeName, composeFileMode); err != nil {
+	if err := copyRegular(mustOpen(t, s.service), composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		t.Fatal(err)
 	}
 	writeConfFile(t, s.conf("app", "nginx.conf"), []byte("new\n"), 0o644)
@@ -289,7 +288,7 @@ func TestR_D4_6_ArmingKeepsTheListedFilesAndTheListOnly(t *testing.T) {
 
 func TestR_D4_6_ArmingAcceptsAFileOfExactlyTheDeclaredBound(t *testing.T) {
 	s := newConfScene(t)
-	exact := bytes.Repeat([]byte{'a'}, agentwire.MaxComposeBytes)
+	exact := bytes.Repeat([]byte{'a'}, agentwire.MaxConfFileBytes)
 	writeConfFile(t, s.conf("app", "nginx.conf"), exact, 0o644)
 	if _, err := s.b.tools.armRollback(mustOpen(t, s.service), s.b.upgradeJob()); err != nil {
 		t.Fatalf("a file of the bound must be kept: %v", err)
@@ -301,7 +300,7 @@ func TestR_D4_6_ArmingAcceptsAFileOfExactlyTheDeclaredBound(t *testing.T) {
 // conf.previous/ : un fichier trop gros refuse la montée (aucun marqueur), une
 // entrée forgée, un lien ou un dossier listé ne sont pas gardés, jamais suivis.
 func TestR_D4_6_ArmingRefusesWhatItCouldNotKeepFaithfully(t *testing.T) {
-	outside := b64outside
+	outside := outsideConf
 	cases := []struct {
 		name  string
 		setup func(t *testing.T, s *confScene)
@@ -313,7 +312,7 @@ func TestR_D4_6_ArmingRefusesWhatItCouldNotKeepFaithfully(t *testing.T) {
 			}
 		}},
 		{"a listed file over the bound", func(t *testing.T, s *confScene) {
-			writeConfFile(t, s.conf("app", "nginx.conf"), bytes.Repeat([]byte{'a'}, agentwire.MaxComposeBytes+1), 0o644)
+			writeConfFile(t, s.conf("app", "nginx.conf"), bytes.Repeat([]byte{'a'}, agentwire.MaxConfFileBytes+1), 0o644)
 		}},
 		{"a listed folder", func(t *testing.T, s *confScene) {
 			_ = os.Remove(s.conf("app", "nginx.conf"))
@@ -365,8 +364,8 @@ func TestR_D4_6_ArmingRefusesWhatItCouldNotKeepFaithfully(t *testing.T) {
 	}
 }
 
-// b64outside est un fichier du dossier du service, hors de conf/.
-func b64outside(s *confScene) string { return filepath.Join(s.service, "outside.txt") }
+// outsideConf est un fichier du dossier du service, hors de conf/.
+func outsideConf(s *confScene) string { return filepath.Join(s.service, "outside.txt") }
 
 // Le dossier des routes est à D5 : la liste ne le nomme pas, le retour n'y
 // touche pas, même une route écrite pendant la fenêtre.
@@ -390,13 +389,13 @@ func TestR_D4_6_AForgedNewListNeverRemovesOutsideConf(t *testing.T) {
 	s := newConfScene(t)
 	s.failsHealth()
 	writeConfFile(t, filepath.Join(s.service, "data", "precious.txt"), []byte("précieux\n"), 0o644)
-	writeConfFile(t, b64outside(s), []byte("dehors\n"), 0o644)
+	writeConfFile(t, outsideConf(s), []byte("dehors\n"), 0o644)
 	s.newVersionWrites(func() {
 		writeConfList(t, s.service, "app/nginx.conf", "../data/precious.txt", "../outside.txt", "../compose.yml", "/etc/hostname")
 	})
 	_ = s.upgrade(t)
 	mustHold(t, filepath.Join(s.service, "data", "precious.txt"), []byte("précieux\n"))
-	mustHold(t, b64outside(s), []byte("dehors\n"))
+	mustHold(t, outsideConf(s), []byte("dehors\n"))
 	if _, err := os.Lstat(filepath.Join(s.service, composeFileName)); err != nil {
 		t.Fatalf("compose.yml removed: %v", err)
 	}
@@ -408,15 +407,15 @@ func TestR_D4_6_TheReturnNeverWritesThroughALink(t *testing.T) {
 	t.Run("a link in place of a listed file", func(t *testing.T) {
 		s := newConfScene(t)
 		s.failsHealth()
-		writeConfFile(t, b64outside(s), []byte("dehors\n"), 0o644)
+		writeConfFile(t, outsideConf(s), []byte("dehors\n"), 0o644)
 		s.newVersionWrites(func() {
 			_ = os.Remove(s.conf("app", "nginx.conf"))
-			if err := os.Symlink(b64outside(s), s.conf("app", "nginx.conf")); err != nil {
+			if err := os.Symlink(outsideConf(s), s.conf("app", "nginx.conf")); err != nil {
 				t.Fatal(err)
 			}
 		})
 		_ = s.upgrade(t)
-		mustHold(t, b64outside(s), []byte("dehors\n"))
+		mustHold(t, outsideConf(s), []byte("dehors\n"))
 		// La remise de ce fichier est refusée : le lien reste, rien n'est écrit au travers.
 		if info, err := os.Lstat(s.conf("app", "nginx.conf")); err != nil || info.Mode()&os.ModeSymlink == 0 {
 			t.Fatalf("the link was replaced or followed: %v %v", info, err)

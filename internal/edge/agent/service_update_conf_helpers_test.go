@@ -20,7 +20,7 @@ var (
 	confPreviousDirName  = previousConfDir
 )
 
-// writeConfList écrit conf/.kagu-files comme l'agent de T06-31 le tiendra :
+// writeConfList écrit conf/.kagu-files comme l'agent de T06-31 le tient :
 // un tableau JSON de chemins relatifs à conf/, en 0600.
 func writeConfList(t *testing.T, serviceDir string, entries ...string) {
 	t.Helper()

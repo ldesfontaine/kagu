@@ -255,7 +255,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	if _, found, err := t.loadMarker(project); found || err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonBusy, fmt.Errorf("an update of %s is already being judged", project))
 	}
-	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode); err != nil {
+	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonNoPrevious, err)
 	}
 	marker := updateMarker{
@@ -266,7 +266,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	if job.hasEnv {
 		marker.Env = envRemove
 		if _, err := dir.Lstat(envFileName); err == nil {
-			if err := copyRegular(dir, envFileName, previousEnvName, envFileMode); err != nil {
+			if err := copyRegular(dir, envFileName, previousEnvName, envFileMode, agentwire.MaxComposeBytes); err != nil {
 				return updateMarker{}, refuseWith(agentwire.ReasonPathUnwritable, err)
 			}
 			marker.Env = envRestore
@@ -284,13 +284,13 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 }
 
 // copyRegular copie un fichier ordinaire du dossier du service ; un lien
-// symbolique n'est jamais suivi.
-func copyRegular(dir *os.Root, from, to string, mode os.FileMode) error {
+// symbolique n'est jamais suivi ; maxBytes est la borne de ce fichier.
+func copyRegular(dir *os.Root, from, to string, mode os.FileMode, maxBytes int64) error {
 	info, err := dir.Lstat(from)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > agentwire.MaxComposeBytes {
+	if !info.Mode().IsRegular() || info.Size() > maxBytes {
 		return fmt.Errorf("%s is not a regular file of a reasonable size", from)
 	}
 	content, err := dir.ReadFile(from)
@@ -303,7 +303,7 @@ func copyRegular(dir *os.Root, from, to string, mode os.FileMode) error {
 // restoreFiles remet le compose.yml, l'.env et les fichiers déclarés d'avant
 // la montée.
 func restoreFiles(dir *os.Root, marker updateMarker) error {
-	if err := copyRegular(dir, previousComposeName, composeFileName, composeFileMode); err != nil {
+	if err := copyRegular(dir, previousComposeName, composeFileName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return err
 	}
 	if marker.Conf {
@@ -313,7 +313,7 @@ func restoreFiles(dir *os.Root, marker updateMarker) error {
 	}
 	switch marker.Env {
 	case envRestore:
-		return copyRegular(dir, previousEnvName, envFileName, envFileMode)
+		return copyRegular(dir, previousEnvName, envFileName, envFileMode, agentwire.MaxComposeBytes)
 	case envRemove:
 		if err := dir.Remove(envFileName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
