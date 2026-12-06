@@ -3596,9 +3596,7 @@ expires_in = "expire dans %s"
 expired_now = "échue"
 confirm = "Confirmer…"
 reject = "Refuser"
-
-[files]
-cites_secret = "Ce fichier cite un secret : %s"
+files_cites_secret = "Ce fichier cite un secret : %s"
 
 # Le libellé de chaque champ du corps d'un verbe à confirmer, montré avec sa valeur.
 [verb_field]

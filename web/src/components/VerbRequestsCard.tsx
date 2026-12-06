@@ -181,7 +181,7 @@ function DeclarationFileDiff({ file }: { file: DeclarationFile }) {
     <div className="verb-request-file">
       <b>{t("verb_request.file_head", file.unit, file.name, t(`verb_request.file_${file.change}`))}</b>
       {file.path !== "" && <span className="secondary">{t("verb_request.file_path", file.path)}</span>}
-      {file.refs.length > 0 && <span>{t("files.cites_secret", file.refs.join(", "))}</span>}
+      {file.refs.length > 0 && <span>{t("verb_request.files_cites_secret", file.refs.join(", "))}</span>}
       <pre className="verb-request-file-lines">
         {diffLines(file.before, file.after).map((line, index) => (
           <span key={index} className={`verb-request-line-${line.kind}`}>

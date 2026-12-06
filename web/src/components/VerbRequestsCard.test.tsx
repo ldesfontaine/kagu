@@ -106,7 +106,7 @@ test("la confirmation d'un fichier déclaré montre la différence ligne par lig
   shown.confirming = true;
   const markup = renderToStaticMarkup(<VerbRequestsCard />);
   expect(markup).toContain("verb_request.file_head(app|nginx.conf|verb_request.file_changed)");
-  expect(markup).toContain("files.cites_secret(DB_PASSWORD)");
+  expect(markup).toContain("verb_request.files_cites_secret(DB_PASSWORD)");
   expect(markup).toContain("  same");
   expect(markup).toContain("- old line");
   expect(markup).toContain("+ new line {{kagu:DB_PASSWORD}}");
