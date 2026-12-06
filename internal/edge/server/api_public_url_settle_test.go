@@ -75,7 +75,7 @@ func TestR_D5_16_AServiceWithAnUnreadablePublicURLHasAWayOut(t *testing.T) {
 	}
 
 	// Un jeton, même complet, n'ouvre pas le geste : 403, rien n'est écrit.
-	token := b.issueAPIToken(t, "agent")
+	token := b.issueEveryVerbToken(t, "agent")
 	if recorder := b.settle(b.wiki, token); recorder.Code != http.StatusForbidden {
 		t.Fatalf("un jeton : %d, 403 attendu", recorder.Code)
 	}
