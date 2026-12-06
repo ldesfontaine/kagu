@@ -5580,6 +5580,28 @@ l'interface** (née de la `065`) n'est jamais retirée : `serve` lit l'hôte de
 `public_url` au démarrage et la liste « à traiter » la montre (`address_on_interface`)
 jusqu'au geste d'une personne.
 
+**Sortir de « Adresses de services à reprendre »** (ARB-84, FIX-ARB84-PUBURL).
+Un service dont la `public_url` n'est reprise par aucune adresse a un geste sur
+sa fiche (bloc sous les alertes de l'onglet Vue) : `service.public_url.settle`
+(`POST …/services/{id}/actions/settle-public-url`), **niveau 3**, fermé aux jetons
+(403), il efface une valeur que rien ne garde. Une seule fonction,
+`directory.SettlePublicURL` ; la liste « à traiter » dit s'il y a quelque chose à
+régler (`ListUnmigratedAddresses`, une seule définition), le juge d'adresse
+(`CheckAddress`) dit lequel des deux :
+
+| Résultat | Quand | Effet |
+| --- | --- | --- |
+| `take` | l'hôte de la `public_url` se lit (`AddressOfURL`), n'est pas celui de l'interface et personne d'autre ne le tient | une adresse `checked` (hôte et chemin) est ajoutée, puis la `public_url` s'efface |
+| `clear` | illisible (non ASCII), tenu par un autre service ou réservé à l'interface | la `public_url` s'efface seule |
+
+Rien à régler : `409 directory.public_url_settled`. La fiche rend
+`public_url_settlement` (`take`, `clear`, vide) : l'écran nomme le geste sans le
+recalculer. Le journal (`service.public_url_settle`) garde le résultat, l'hôte et
+le chemin quand ils se lisent, **jamais la valeur brute** (elle peut porter des
+identifiants). Le coût : la valeur d'avant les adresses est perdue pour de bon, et
+la déduction des routes (`DeduceRoutes`) ne la voit plus ; un nom accentué n'est
+pas converti en `xn--` par Kagu (il s'efface : on ajoute ensuite l'adresse en `xn--`).
+
 **`apply` et le champ `addresses`** (T07-13). Le fichier porte, par service,
 `addresses` : une liste de `host` et `path` (le chemin vide est `/`). La clé dit
 **toutes** les adresses du service (`addresses: []` les retire toutes) ; sans la
@@ -6307,7 +6329,7 @@ jetons lisent la même fonction.
 | `request_pending` | `verbrequest.Service.ListPending` : les demandes de verbe en attente | `verb_request`, nom de l'objet visé | le dépôt | `/` : la carte « Gestes à confirmer », seul lieu de la confirmation jusqu'à T11-17 |
 | `machine_offline` | `machine.Service.List`, `Status.IsOffline` : agent actif, flux fermé (la pastille « Hors ligne ») | `machine` | le dernier signe de vie, sinon l'enrôlement | `/machines/{id}` |
 | `address_bad` | `store.ListAddressFaults` : une adresse dont le dernier relevé a une ligne rouge (une ligne orange ou pas essayée n'en est pas une) | `address`, `hôte` + `chemin` | le relevé | `/services/annuaire/{service}/adresses` (l'onglet Adresses) |
-| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses : l'hôte est à un autre service (`065`, `070`) ou n'a pas de forme canonique (`070`, ARB-58). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}` (la fiche : le service n'a pas d'onglet Adresses) |
+| `address_unmigrated` | `store.ListUnmigratedAddresses` : un service dont la `public_url` n'est reprise par aucune de ses adresses : l'hôte est à un autre service (`065`, `070`) ou n'a pas de forme canonique (`070`, ARB-58). Un fait dérivé, aucune table ; la ligne s'éteint quand l'adresse existe ou par le geste `service.public_url.settle` | `service` | l'application de la migration `065` (`schema_migrations.applied_at`) | `/services/annuaire/{service}` (la fiche : le service n'a pas d'onglet Adresses) |
 | `address_on_interface` | `store.ListAddressesOnHost` : une adresse de service dont l'hôte, en forme canonique, est celui de `public_url` (lu par `serve` au démarrage ; vide sans `public_url`). Un fait dérivé : la ligne s'éteint quand l'adresse est retirée ; rien n'est retiré par `serve` | `address`, `hôte` + `chemin` | la création de l'adresse | `/services/annuaire/{service}/adresses` |
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
 | `deploy_failed` | `directory.ShownStates` : un service géré ou libre en échec (`life = failed`) | `service` | la dernière écriture du service (`updated_at`) : aucune date de changement d'état n'est gardée | `/services/annuaire/{id}` |
@@ -7176,6 +7198,7 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `job.resume` | `POST /api/jobs/{id}/actions/resume` | 1 | `job.pause` | — | `heartbeat.resume` |
 | `service.address.add` | `POST /api/directory/services/{id}/addresses` (corps `host`, `path`) | 1 par jeton sous le domaine de base de la machine, 2 sinon (borné), 201 `{id}` pour une personne | `service.address.remove` | — | `service.address_add` |
 | `service.address.remove` | `DELETE /api/directory/services/{id}/addresses/{address}` | 1 | `service.address.add` | — | `service.address_remove` |
+| `service.public_url.settle` | `POST /api/directory/services/{id}/actions/settle-public-url` | 3 (raison `api_token.verb_service_public_url_settle_reason`) | — | — | `service.public_url_settle` |
 | `agent.update` | `POST /api/machines/{id}/actions/update-agent` | 1 | `agent.rollback` | `agent.update` | `action.order` |
 | `agent.rollback` | `POST /api/machines/{id}/actions/rollback-agent` | 1 | `agent.update` | `agent.rollback` | `action.order` |
 | `link.declare` | `POST /api/directory/links` (corps `from_service_id`, `from_unit_id`, `to_service_id`, `to_unit_id`, `port`) | 1 | `link.remove` (avec `object_id`) | — | `link.create` |
