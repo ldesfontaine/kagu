@@ -245,7 +245,7 @@ const machine = shape<Machine>("Machine", machineFields);
 const machineSheet = shape<MachineSheet>("MachineSheet", {
   ...machineFields,
   arrival: shape<Step>("Step", { key: value, state: value, detail: optional(value), at: value }),
-  proxy_install: shape<ProxyInstall>("ProxyInstall", { offered: value, reason: value }),
+  proxy_install: shape<ProxyInstall>("ProxyInstall", { offered: value, reason: value, environment_id: value }),
 });
 
 const machineStorage = shape<MachineStorage>("MachineStorage", {

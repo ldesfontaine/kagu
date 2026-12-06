@@ -23,6 +23,13 @@ func (d ServiceDefinition) ProvidesTheProxy() bool {
 	return slices.Contains(d.Provides, CapabilityProxy)
 }
 
+// SeatsTheProxy dit si le service tient la place du proxy de sa machine : il
+// fournit le proxy et il est rangé dans le projet « socle » (R-D5-1, R-D5-15).
+// Le rendu ne pose l'adresse fixe que sur l'unité d'un tel service.
+func (s Service) SeatsTheProxy() bool {
+	return ServiceDefinition{Provides: s.Provides}.ProvidesTheProxy() && NamesTheBase(s.ProjectName)
+}
+
 // IsTheBase dit si le projet est le socle, celui dont les services tiennent
 // la porte : aucun jeton ne le vise (R-GESTE-6).
 func (p Project) IsTheBase() bool {
@@ -48,4 +55,17 @@ func EnvironmentOfTheBase(projects []Project, environmentID string) bool {
 			return environment.ID == environmentID
 		})
 	})
+}
+
+// BaseEnvironmentID rend le premier environnement du socle, vide quand le
+// socle n'existe pas ou n'en a aucun : c'est là que « Installer le proxy »
+// range le modèle, l'écran ne le cherche pas. projects est la liste de tous
+// les projets, avec leurs environnements.
+func BaseEnvironmentID(projects []Project) string {
+	for _, project := range projects {
+		if project.IsTheBase() && len(project.Environments) > 0 {
+			return project.Environments[0].ID
+		}
+	}
+	return ""
 }

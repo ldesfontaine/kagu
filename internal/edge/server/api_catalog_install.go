@@ -12,10 +12,13 @@ import (
 )
 
 // proxyInstallJSON : ce que la fiche d'une machine dit de « Installer le
-// proxy » ; reason est vide quand il est offert.
+// proxy » ; reason est vide quand il est offert. EnvironmentID est
+// l'environnement de « socle » où le geste range le modèle, vide quand il n'y
+// en a pas : le geste est alors refusé (catalog.environment_not_base).
 type proxyInstallJSON struct {
-	Offered bool   `json:"offered"`
-	Reason  string `json:"reason"`
+	Offered       bool   `json:"offered"`
+	Reason        string `json:"reason"`
+	EnvironmentID string `json:"environment_id"`
 }
 
 // proxyVerdictOf juge l'offre du proxy sur une machine : les services qu'elle
@@ -36,7 +39,14 @@ func (s *Server) proxyVerdictOf(ctx context.Context, machineID string) (proxymod
 
 func (s *Server) proxyInstallOf(ctx context.Context, machineID string) (proxyInstallJSON, error) {
 	verdict, err := s.proxyVerdictOf(ctx, machineID)
-	return proxyInstallJSON{Offered: verdict.Offered, Reason: string(verdict.Reason)}, err
+	if err != nil {
+		return proxyInstallJSON{}, err
+	}
+	projects, err := s.reader.ListProjects(ctx)
+	if err != nil {
+		return proxyInstallJSON{}, err
+	}
+	return proxyInstallJSON{Offered: verdict.Offered, Reason: string(verdict.Reason), EnvironmentID: directory.BaseEnvironmentID(projects)}, nil
 }
 
 type catalogInstallRequest struct {
