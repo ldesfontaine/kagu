@@ -3486,6 +3486,18 @@ refusé (`no_pending_update` : la fenêtre venait de se fermer) ne change rien ;
 la version n'est « jugée par les sondes » que si l'agent l'a pris
 (`succeeded`) et que la montée est revenue.
 
+**Une sonde dont la cible change avec la version** (ARB-85, #1138). Si la
+sonde qui tombe vise un port de l'hôte que la version active publie
+(`ServiceDefinition.DeclaredHostPorts`, relu des instantanés de `service_releases`)
+et que la version de la fenêtre ne publie plus, la panne vient de la version :
+`ProbeFailed` n'envoie **pas** de veto, il met la sonde en pause
+(`probe.Service.PauseForTargetChange`, acteur `rule`/`probes`). Sa page montre le motif
+`target_changed` ; l'audit `probe.pause` le porte (`reason`) ; l'alerte « Hors
+ligne » se résout comme pour toute pause. La reprise efface le motif. Coût : une
+sonde sur un port que la version abandonne n'est plus jugée pour ce service tant
+que la personne n'a pas changé sa cible. Hors portée : l'adresse (hôte, chemin)
+n'est pas dans l'instantané d'une version, elle n'est donc pas comparée.
+
 **La capacité.** L'agent redit à chaque ouverture du flux
 `Kagu-Agent-Service-Rollback: 1` (`agents.service_rollback_version`).
 Sans elle (un agent d'avant ce lot), **la montée de version est refusée**

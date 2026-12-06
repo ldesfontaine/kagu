@@ -89,6 +89,7 @@ type Service struct {
 	updates      UpdateStore
 	releases     Releases
 	sender       Sender
+	probes       ProbePauser
 	auditor      *audit.Recorder
 	logger       *slog.Logger
 	now          func() time.Time
@@ -98,6 +99,18 @@ type Service struct {
 
 func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
 	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
+}
+
+// ProbePauser met en pause la sonde qu'une version prive de sa cible : le
+// composant sonde.
+type ProbePauser interface {
+	PauseForTargetChange(ctx context.Context, id string) error
+}
+
+// SetProbes branche la pause des sondes dont la version change la cible
+// (ProbeFailed) ; nil est toléré, le veto part alors comme pour toute sonde.
+func (s *Service) SetProbes(probes ProbePauser) {
+	s.probes = probes
 }
 
 // SetAuditor branche le journal d'audit du renommage d'une version ; nil est

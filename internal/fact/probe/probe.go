@@ -95,6 +95,9 @@ const (
 	// l'assignation, sans l'essayer (Runner.Assign).
 	ReasonLAN          Reason = "lan"
 	ReasonAgentRefused Reason = "agent_refused"
+	// ReasonTargetChanged : la version déployée change la cible de la sonde ;
+	// le serveur l'a mise en pause au lieu de faire revenir cette version.
+	ReasonTargetChanged Reason = "target_changed"
 )
 
 // Reasons liste les motifs d'échec ; le motif vide, celui d'un succès,
@@ -103,7 +106,7 @@ func Reasons() []Reason {
 	return []Reason{
 		ReasonTimeout, ReasonRefused, ReasonDNS, ReasonUnreachable, ReasonAddress,
 		ReasonStatus, ReasonBody, ReasonRedirect, ReasonTLSUntrusted, ReasonTLSExpired, ReasonTLSHostname,
-		ReasonLAN, ReasonAgentRefused,
+		ReasonLAN, ReasonAgentRefused, ReasonTargetChanged,
 	}
 }
 
