@@ -171,7 +171,7 @@ func envelopeFor(protocol string, announced machine.OrderKinds, sealKey []byte, 
 		}
 		return agentwire.LegacyOrderVersion, nil
 	}
-	if !announced.Announces(string(spec.Kind), spec.Required) {
+	if !announced.Announces(string(spec.Kind), spec.Revision) {
 		return 0, ErrAgentOutdated
 	}
 	if !spec.CarriesSecret() {

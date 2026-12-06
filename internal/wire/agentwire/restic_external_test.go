@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
-	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
 // Ce que le fil dit de la destination S3 : les ordres se lisent par leur nom
@@ -355,19 +354,15 @@ func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
 	}
 }
 
-// R-B2-8 : un agent du numéro 1 ne reçoit pas d'ordre SFTP (le serveur le dit
-// avant l'envoi), mais reste servi pour S3 : seule la sorte sftp est nouvelle.
-func TestR_B2_8_OnlyAnSFTPProvisionNeedsTheWidenedRevision(t *testing.T) {
-	old := machine.OrderKinds{string(KindResticExternalProvision): 1}
-	if KnowsSFTPProvision(old) {
-		t.Error("un agent du numéro 1 passe pour savoir l'ordre SFTP")
-	}
-	if !KnowsSFTPProvision(AnnouncedKinds()) {
-		t.Error("l'agent d'aujourd'hui ne sait pas l'ordre SFTP")
-	}
+// R-B2-8 : restic.external.provision est annoncé au numéro 2 ; un agent du
+// numéro 1 ne reçoit aucune mise à disposition (le serveur le dit avant l'envoi).
+func TestR_B2_8_TheProvisionKindIsAnnouncedAtRevisionTwo(t *testing.T) {
 	spec, _ := SpecOf(KindResticExternalProvision)
-	if spec.Required != 1 {
-		t.Errorf("le genre exige le numéro %d de tout agent, S3 compris", spec.Required)
+	if spec.Revision != 2 {
+		t.Errorf("le genre est au numéro %d, il faut 2", spec.Revision)
+	}
+	if got := AnnouncedKinds()[string(KindResticExternalProvision)]; got != spec.Revision {
+		t.Errorf("annoncé au numéro %d, il faut %d", got, spec.Revision)
 	}
 }
 

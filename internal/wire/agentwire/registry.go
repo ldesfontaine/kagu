@@ -22,10 +22,6 @@ type Spec struct {
 	// genre qui s'élargit le monte, et le serveur ne l'envoie qu'à un agent
 	// qui annonce ce numéro ou un plus haut (R-B2-8).
 	Revision int
-	// Le numéro que le serveur exige pour envoyer le genre : Revision, sauf
-	// quand seule une forme de l'ordre est nouvelle (WidenedForOneForm) ; le
-	// serveur juge alors cette forme-là avant l'envoi.
-	Required int
 	// Un nom de droit d'agentpolicy, toujours par sa constante (R-A1-14) ;
 	// vide quand le genre calcule son droit (rightOf).
 	Right string
@@ -109,13 +105,6 @@ func AtRevision(revision int) Option {
 	return func(spec *Spec) { spec.Revision = revision }
 }
 
-// WidenedForOneForm pose le numéro d'un genre dont une seule forme est
-// nouvelle : l'agent l'annonce, mais les autres formes restent envoyées à un
-// agent du numéro 1. Le serveur juge la forme nouvelle avant l'envoi (R-B2-8).
-func WidenedForOneForm(revision int) Option {
-	return func(spec *Spec) { spec.Revision, spec.Required = revision, 1 }
-}
-
 // WithSecret dit que le genre porte un champ secret, du type S.
 func WithSecret[S any]() Option {
 	return func(spec *Spec) {
@@ -175,9 +164,6 @@ func newSpec(kind Kind, right string, decode func([]byte) (any, error), options 
 	for _, option := range options {
 		option(&spec)
 	}
-	if spec.Required == 0 {
-		spec.Required = spec.Revision
-	}
 	return spec
 }
 
@@ -215,10 +201,10 @@ var registry = []Spec{
 		Journal("target", "host", "port", "user"), WithSecret[ResticProvisionSecret](),
 		Anchored(anchor.ResticTargetCert, func(params ResticProvisionParams) string { return PEMFingerprint(params.Certificate) })),
 	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
-	// @2 : la sorte sftp ; une destination S3 reste servie à un agent du numéro 1.
+	// @2 : la sorte sftp ; un agent du numéro 1 ne reçoit aucune mise à disposition.
 	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticDatabase,
 		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path", "sftp_user"), WithSecret[ResticExternalProvisionSecret](),
-		WidenedForOneForm(ResticExternalSFTPRevision)),
+		AtRevision(ResticExternalSFTPRevision)),
 	// Les deux essais de « Tester » : sans secret, l'agent essaie avec les identifiants de sa mise à disposition.
 	Define[ResticExternalWitnessParams](KindResticExternalWitness, agentpolicy.CapabilityResticDatabase, Journal("destination_id")),
 	Define[ResticExternalNeighbourParams](KindResticExternalNeighbour, agentpolicy.CapabilityResticDatabase, Journal("destination_id", "neighbour_paths")),
