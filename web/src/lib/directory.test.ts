@@ -45,6 +45,8 @@ function nextcloud(): DeclaredService {
     environment_id: "env_1",
     project_id: "prj_1",
     state: "running",
+    mark: "",
+    adopting: false,
     created_at: "2026-10-18T09:00:00Z",
     updated_at: "2026-10-18T09:00:00Z",
   };

@@ -349,8 +349,20 @@ func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
 			t.Errorf("%s annoncé au numéro %d, il faut %d", kind, got, want)
 		}
 	}
-	if got := kinds[string(kindExternalProvision)]; got != 1 {
-		t.Errorf("%s annoncé au numéro %d", kindExternalProvision, got)
+	if got := kinds[string(kindExternalProvision)]; got != ResticExternalSFTPRevision {
+		t.Errorf("%s annoncé au numéro %d, il faut %d (la sorte sftp)", kindExternalProvision, got, ResticExternalSFTPRevision)
+	}
+}
+
+// R-B2-8 : restic.external.provision est annoncé au numéro 2 ; un agent du
+// numéro 1 ne reçoit aucune mise à disposition (le serveur le dit avant l'envoi).
+func TestR_B2_8_TheProvisionKindIsAnnouncedAtRevisionTwo(t *testing.T) {
+	spec, _ := SpecOf(KindResticExternalProvision)
+	if spec.Revision != 2 {
+		t.Errorf("le genre est au numéro %d, il faut 2", spec.Revision)
+	}
+	if got := AnnouncedKinds()[string(KindResticExternalProvision)]; got != spec.Revision {
+		t.Errorf("annoncé au numéro %d, il faut %d", got, spec.Revision)
 	}
 }
 
@@ -358,7 +370,7 @@ func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
 // dépôt a la forme d'un mot de passe restic de Kagu.
 func TestR_E3_5_TheProvisionSecretHasTheFormOfItsCredentials(t *testing.T) {
 	good := ResticExternalProvisionSecret{AccessKey: "AKIAWITNESS0T0906ACCESS", SecretKey: "secret-key-witness-77d2b3f01a9c4e55", RepoPassword: "repo-password-witness-a41b8c0d92e7f3"} // gitleaks:allow -- faux secrets de test
-	if err := good.Validate(); err != nil {
+	if err := good.ValidateFor(ExternalKindS3); err != nil {
 		t.Fatalf("le secret de référence est refusé : %v", err)
 	}
 	for name, bad := range map[string]ResticExternalProvisionSecret{
@@ -368,8 +380,129 @@ func TestR_E3_5_TheProvisionSecretHasTheFormOfItsCredentials(t *testing.T) {
 		"mot de passe du dépôt":      {AccessKey: good.AccessKey, SecretKey: good.SecretKey, RepoPassword: "pas un mot de passe restic !"},
 		"mot de passe du dépôt vide": {AccessKey: good.AccessKey, SecretKey: good.SecretKey},
 	} {
-		if err := bad.Validate(); err == nil {
+		if err := bad.ValidateFor(ExternalKindS3); err == nil {
 			t.Errorf("%s : accepté", name)
+		}
+	}
+}
+
+func sftpProvisionParams() ResticExternalProvisionParams {
+	return ResticExternalProvisionParams{
+		DestinationID: "0123456789abcdef", Kind: ExternalKindSFTP, Endpoint: "sftp.example.org:2222",
+		RepoPath: "kagu/vps-1-0a1b2c3d", SFTPUser: "compte-vps",
+		HostKeyFP: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+	}
+}
+
+// R-E3-14 : l'ordre de mise à disposition d'un compte SFTP porte le compte de
+// la machine, l'hôte, et l'empreinte épinglée (vide au premier test) ; rien de
+// S3, et une clé SSH nulle part.
+func TestR_E3_14_AnSFTPProvisionOrderCarriesAnAccountAndAHostAndNothingOfS3(t *testing.T) {
+	good := sftpProvisionParams()
+	if err := good.Validate(); err != nil {
+		t.Fatalf("l'ordre de référence est refusé : %v", err)
+	}
+	good.HostKeyFP = ""
+	if err := good.Validate(); err != nil {
+		t.Errorf("le premier test n'a pas d'empreinte épinglée : %v", err)
+	}
+	for name, mutate := range map[string]func(*ResticExternalProvisionParams){
+		"un seau":                   func(p *ResticExternalProvisionParams) { p.Bucket = "kagu-bucket" },
+		"une région":                func(p *ResticExternalProvisionParams) { p.Region = "eu-west-1" },
+		"sans compte":               func(p *ResticExternalProvisionParams) { p.SFTPUser = "" },
+		"un compte à tiret initial": func(p *ResticExternalProvisionParams) { p.SFTPUser = "-oProxyCommand=x" },
+		"un compte en majuscules":   func(p *ResticExternalProvisionParams) { p.SFTPUser = "Compte" },
+		"une adresse https":         func(p *ResticExternalProvisionParams) { p.Endpoint = "https://sftp.example.org" },
+		"une adresse à chemin":      func(p *ResticExternalProvisionParams) { p.Endpoint = "sftp.example.org/x" },
+		"une adresse à option":      func(p *ResticExternalProvisionParams) { p.Endpoint = "-oProxyCommand=x" },
+		"un port hors borne":        func(p *ResticExternalProvisionParams) { p.Endpoint = "sftp.example.org:99999" },
+		"une empreinte hors forme":  func(p *ResticExternalProvisionParams) { p.HostKeyFP = "MD5:aa:bb" },
+		"un chemin qui remonte":     func(p *ResticExternalProvisionParams) { p.RepoPath = "kagu/../autre" },
+	} {
+		params := sftpProvisionParams()
+		mutate(&params)
+		if params.Validate() == nil {
+			t.Errorf("%s : accepté", name)
+		}
+	}
+	s3 := externalS3Params()
+	s3.SFTPUser = "compte-vps"
+	if s3.Validate() == nil {
+		t.Error("un ordre S3 avec un compte SFTP : accepté")
+	}
+	s3 = externalS3Params()
+	s3.HostKeyFP = sftpProvisionParams().HostKeyFP
+	if s3.Validate() == nil {
+		t.Error("un ordre S3 avec une empreinte d'hôte : accepté")
+	}
+}
+
+func externalS3Params() ResticExternalProvisionParams {
+	return ResticExternalProvisionParams{
+		DestinationID: "0123456789abcdef", Kind: ExternalKindS3, Endpoint: "https://s3.example.org", Bucket: "kagu-bucket",
+		Region: "eu-west-1", RepoPath: "kagu/vps-1-0a1b2c3d",
+	}
+}
+
+// R-E3-14 : le secret d'un ordre SFTP ne porte que le mot de passe du dépôt ;
+// la clé SSH est tirée sur la machine, aucune clé n'arrive par l'ordre.
+func TestR_E3_14_AnSFTPProvisionSecretCarriesOnlyTheRepositoryPassword(t *testing.T) {
+	good := ResticExternalProvisionSecret{RepoPassword: externalWitnessPassword}
+	if err := good.ValidateFor(ExternalKindSFTP); err != nil {
+		t.Fatalf("le secret SFTP de référence est refusé : %v", err)
+	}
+	for name, bad := range map[string]ResticExternalProvisionSecret{
+		"une clé d'accès":          {AccessKey: externalWitnessAccess, RepoPassword: externalWitnessPassword},
+		"une clé secrète":          {SecretKey: externalWitnessSecret, RepoPassword: externalWitnessPassword},
+		"sans mot de passe":        {},
+		"un mot de passe invalide": {RepoPassword: "pas un mot de passe restic !"},
+	} {
+		if bad.ValidateFor(ExternalKindSFTP) == nil {
+			t.Errorf("%s : accepté", name)
+		}
+	}
+	if good.ValidateFor(ExternalKindS3) == nil {
+		t.Error("un secret sans clés S3 : accepté pour S3")
+	}
+	if good.ValidateFor("ftp") == nil {
+		t.Error("une sorte inconnue : acceptée")
+	}
+}
+
+// R-E3-14 : ce que la source rapporte de sa clé est la clé PUBLIQUE ed25519 et
+// l'empreinte de l'hôte, rien d'autre ; une clé privée ou une autre forme est refusée.
+func TestR_E3_14_TheSFTPReportCarriesAPublicKeyAndAFingerprintOnly(t *testing.T) {
+	const public = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHmq0q1YgUQjGaEcpD3oKJb5h1fzXxQf4e0a8nP7wZkV"
+	good := ExternalSFTPReport{PublicKey: public, HostKeyFP: sftpProvisionParams().HostKeyFP}
+	if err := good.Validate(); err != nil {
+		t.Fatalf("le rapport de référence est refusé : %v", err)
+	}
+	for name, bad := range map[string]ExternalSFTPReport{
+		"une clé privée":           {PublicKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----", HostKeyFP: good.HostKeyFP},
+		"une clé rsa":              {PublicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC", HostKeyFP: good.HostKeyFP},
+		"une clé avec commentaire": {PublicKey: public + " root@machine", HostKeyFP: good.HostKeyFP},
+		"deux lignes":              {PublicKey: public + "\n" + public, HostKeyFP: good.HostKeyFP},
+		"sans empreinte":           {PublicKey: public},
+		"une empreinte hors forme": {PublicKey: public, HostKeyFP: "SHA256:court"},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("%s : accepté", name)
+		}
+	}
+}
+
+func TestParseSFTPAddress(t *testing.T) {
+	for address, want := range map[string]struct {
+		host string
+		port int
+	}{"sftp.example.org": {"sftp.example.org", 22}, "sftp.example.org:2222": {"sftp.example.org", 2222}, "192.0.2.10:22": {"192.0.2.10", 22}} {
+		if host, port, err := ParseSFTPAddress(address); err != nil || host != want.host || port != want.port {
+			t.Errorf("%q : %q %d %v", address, host, port, err)
+		}
+	}
+	for _, address := range []string{"", ":22", "sftp.example.org:", "sftp.example.org:0", "sftp.example.org:65536", "sftp://sftp.example.org", "a:b:c", "sftp.example.org/x", "-oProxyCommand=x", strings.Repeat("a", 300)} {
+		if _, _, err := ParseSFTPAddress(address); err == nil {
+			t.Errorf("%q : accepté", address)
 		}
 	}
 }

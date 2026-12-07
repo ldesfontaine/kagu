@@ -65,6 +65,9 @@ type deployPlanJSON struct {
 	ActiveRelease *releaseJSON       `json:"active_release"`
 	LatestRelease *releaseJSON       `json:"latest_release"`
 	LatestChange  *versionChangeJSON `json:"latest_change"`
+	// Le nom que prend la prochaine version quand l'opérateur n'en donne pas :
+	// l'étiquette de l'unité principale (deploy.MainUnitTag).
+	DefaultLabel string `json:"default_label"`
 }
 
 // Une montée de version : l'unité, de quelle version à quelle autre.
@@ -76,9 +79,22 @@ type versionChangeJSON struct {
 
 // Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
 // service est déployé sans .env, et celui d'un déploiement précédent reste
-// celui de la machine.
+// celui de la machine. label est le nom de la version ; absent ou blanc,
+// celui de l'outil.
 type deployRequest struct {
-	Env *string `json:"env"`
+	Env   *string `json:"env"`
+	Label string  `json:"label"`
+}
+
+// Renommer une version : le nom seul. Le rang est dans le chemin, jamais
+// dans le corps.
+type releaseLabelRequest struct {
+	Label string `json:"label"`
+}
+
+// Revenir à une version : son rang, rien d'autre (ni son nom, ni .env).
+type revertRequest struct {
+	Number int `json:"number"`
 }
 
 // Passer une unité à la version que l'agent propose : le tag, rien d'autre.
@@ -86,11 +102,12 @@ type unitUpgradeRequest struct {
 	Version string `json:"version"`
 }
 
-func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
+func deployPlanToJSON(plan deploy.Plan, shown map[int]string) deployPlanJSON {
 	out := deployPlanJSON{
 		ServiceID: plan.Service.ID, MachineID: plan.Service.MachineID, MachineName: plan.MachineName,
 		RootDir: plan.RootDir, Path: plan.Path, Deployed: plan.Deployed, Right: string(plan.Right),
 		RightReason: plan.RightReason, Compose: plan.Compose, DataDirs: orEmpty(plan.DataDirs), SharedWith: orEmpty(plan.SharedWith),
+		DefaultLabel: deploy.MainUnitTag(plan.Service.Definition(), plan.AddressUnit),
 	}
 	out.RollbackCapable = plan.CanRollBack
 	out.Gestures = orEmpty(plan.Gestures)
@@ -99,11 +116,11 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 		out.LastRun = &converted
 	}
 	if plan.ActiveRelease != nil {
-		converted := releaseToJSON(*plan.ActiveRelease)
+		converted := releaseToJSON(*plan.ActiveRelease, shown[plan.ActiveRelease.Number])
 		out.ActiveRelease = &converted
 	}
 	if plan.LatestRelease != nil {
-		converted := releaseToJSON(*plan.LatestRelease)
+		converted := releaseToJSON(*plan.LatestRelease, shown[plan.LatestRelease.Number])
 		out.LatestRelease = &converted
 	}
 	if plan.LatestChange != nil {
@@ -119,24 +136,35 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 // sur un service déployé.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
-	Deploy(ctx context.Context, serviceID string, env *string) (action.Run, error)
-	Redeploy(ctx context.Context, serviceID string, env *string) (action.Run, error)
+	Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
+	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
+	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
+	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Remove(ctx context.Context, serviceID string) (action.Run, error)
 	Purge(ctx context.Context, serviceID string) (action.Run, error)
 	Releases(ctx context.Context, serviceID string) ([]deploy.Release, error)
-	Release(ctx context.Context, serviceID string, number int) (deploy.Release, error)
+	RenameRelease(ctx context.Context, serviceID string, number int, label string) error
 	ReleasePendingChanges(ctx context.Context, serviceID string, releases []deploy.Release) ([]directory.Field, error)
+	// ProposeAdoption ouvre la page « Prendre en main » (noms du .env lus par
+	// l'agent) ; Adopt la confirme et prépare le dossier (T06-14).
+	ProposeAdoption(ctx context.Context, serviceID string) (deploy.Adoption, error)
+	Adopt(ctx context.Context, serviceID string, to directory.Destination) (directory.Service, action.Run, error)
 	ReleaseFailureBand(ctx context.Context, serviceID string, releases []deploy.Release) (deploy.FailureBand, error)
 }
 
 // Une version d'un service (D2 §5). number est le rang : la seule façon de
-// la viser, jamais affiché (R-D2-12). run_id est null une fois le run purgé ;
-// image_digests est null si l'ordre n'a rapporté aucune empreinte.
+// la viser, jamais affiché (R-D2-12). label est le nom gardé, shown_label
+// celui que l'écran montre, tel quel (deploy.ShownLabels). run_id est null
+// une fois le run purgé ; image_digests est null si l'ordre n'a rapporté
+// aucune empreinte.
 type releaseJSON struct {
 	Number        int                    `json:"number"`
+	Label         string                 `json:"label"`
+	ShownLabel    string                 `json:"shown_label"`
 	State         string                 `json:"state"`
 	ImageDigests  agentwire.ImageDigests `json:"image_digests"`
 	JudgedBy      string                 `json:"judged_by"`
@@ -148,6 +176,13 @@ type releaseJSON struct {
 	Snapshot      json.RawMessage        `json:"snapshot"`
 	RequestedAt   time.Time              `json:"requested_at"`
 	SettledAt     *time.Time             `json:"settled_at"`
+	// Le rang de la version reprise, null si ce n'est pas un retour.
+	RevertsNumber *int `json:"reverts_number"`
+	// On peut y revenir (deploy.CheckRevertible) : l'écran ne le juge pas.
+	Revertible bool `json:"revertible"`
+	// La clé du refus que l'écran montre (deploy.RevertRefusalShown), vide si
+	// revertible ou si la ligne n'offre pas « Revenir » ; l'écran l'affiche tel quel.
+	RevertRefusal string `json:"revert_refusal"`
 }
 
 // Les versions d'un service, la plus récente d'abord, les champs de la
@@ -161,15 +196,20 @@ type releasesJSON struct {
 	FailureBand    *string       `json:"failure_band"`
 }
 
-func releaseToJSON(release deploy.Release) releaseJSON {
+func releaseToJSON(release deploy.Release, shown string) releaseJSON {
 	out := releaseJSON{
-		Number: release.Number, State: string(release.State), ImageDigests: release.ImageDigests, JudgedBy: release.JudgedBy, Reason: release.Reason,
+		Number: release.Number, Label: release.Label, ShownLabel: shown, State: string(release.State), ImageDigests: release.ImageDigests, JudgedBy: release.JudgedBy, Reason: release.Reason,
 		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256,
 		Snapshot: release.Snapshot, RequestedAt: release.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(release.SettledAt),
 	}
 	if release.RunID != "" {
 		out.RunID = &release.RunID
 	}
+	if release.RevertsNumber > 0 {
+		out.RevertsNumber = &release.RevertsNumber
+	}
+	out.Revertible = deploy.CheckRevertible(release) == nil
+	out.RevertRefusal = deploy.RevertRefusalShown(release)
 	return out
 }
 
@@ -188,13 +228,17 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
+	shown, err := s.shownReleaseLabels(r.Context(), releases)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	out := releasesJSON{Releases: make([]releaseJSON, 0, len(releases)), PendingChanges: make([]string, 0, len(pending))}
 	if band != deploy.FailureBandNone {
 		text := string(band)
 		out.FailureBand = &text
 	}
 	for _, release := range releases {
-		out.Releases = append(out.Releases, releaseToJSON(release))
+		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number]))
 	}
 	for _, field := range pending {
 		out.PendingChanges = append(out.PendingChanges, field.Name)
@@ -202,20 +246,73 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, out)
 }
 
-// getRelease rend une version par son rang. Un rang qui n'est pas écrit sous
-// sa forme décimale exacte (« 01 », « +1 », « 1.0 ») n'en vise aucune.
+// getRelease rend une version par son rang.
 func (s *Server) getRelease(w http.ResponseWriter, r *http.Request) {
-	text := r.PathValue("number")
-	number, err := strconv.Atoi(text)
-	if err != nil || number < 1 || strconv.Itoa(number) != text {
+	number, ok := releaseNumberOf(r)
+	if !ok {
 		s.apiNotFound(w)
 		return
 	}
-	release, err := s.deploy.Release(r.Context(), r.PathValue("id"), number)
+	s.writeRelease(w, r, r.PathValue("id"), number)
+}
+
+// writeRelease répond la version de ce rang, avec son nom montré : il dépend
+// des autres versions du service.
+func (s *Server) writeRelease(w http.ResponseWriter, r *http.Request, serviceID string, number int) {
+	releases, err := s.deploy.Releases(r.Context(), serviceID)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	release, err := deploy.ReleaseNumbered(releases, number)
 	if s.failed(w, r, err, deploy.ErrReleaseNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseToJSON(release))
+	shown, err := s.shownReleaseLabels(r.Context(), releases)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number]))
+}
+
+// renameRelease change le nom de la version de ce rang (service.release.label,
+// niveau 1) ; la réponse est la version, avec son nouveau nom montré.
+func (s *Server) renameRelease(w http.ResponseWriter, r *http.Request) {
+	number, ok := releaseNumberOf(r)
+	if !ok {
+		s.apiNotFound(w)
+		return
+	}
+	var request releaseLabelRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	serviceID := r.PathValue("id")
+	if err := s.deploy.RenameRelease(r.Context(), serviceID, number, request.Label); s.failed(w, r, err, deploy.ErrReleaseNotFound) {
+		return
+	}
+	s.writeRelease(w, r, serviceID, number)
+}
+
+// releaseNumberOf lit le rang du chemin. Un rang qui n'est pas écrit sous sa
+// forme décimale exacte (« 01 », « +1 », « 1.0 ») n'en vise aucun, ni un nom
+// de version : deux versions peuvent le porter.
+func releaseNumberOf(r *http.Request) (int, bool) {
+	text := r.PathValue("number")
+	number, err := strconv.Atoi(text)
+	if err != nil || number < 1 || strconv.Itoa(number) != text {
+		return 0, false
+	}
+	return number, true
+}
+
+// shownReleaseLabels rend le nom montré de chaque version, dans la langue de
+// l'interface, à l'heure de la machine Kagu.
+func (s *Server) shownReleaseLabels(ctx context.Context, releases []deploy.Release) (map[int]string, error) {
+	code, err := s.language(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return deploy.ShownLabels(releases, deploy.ReleaseWording{Catalog: s.catalogs.For(code), Location: time.Local}), nil
 }
 
 // getDeployPlan montre ce que le prochain déploiement ferait, sans rien
@@ -233,7 +330,15 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	written := deployPlanToJSON(plan)
+	releases, err := s.deploy.Releases(r.Context(), plan.Service.ID)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	shownLabels, err := s.shownReleaseLabels(r.Context(), releases)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	written := deployPlanToJSON(plan, shownLabels)
 	written.ServiceBusy = busy[plan.Service.ID]
 	if state := shown[plan.Service.ID]; state.Known {
 		written.State = string(state.State)
@@ -269,13 +374,32 @@ func (s *Server) upgradeUnit(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
 }
 
-func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string) (action.Run, error)) {
+// revertService revient à la version de ce rang (R-D2-3). Un rang qu'aucune
+// version du service ne porte n'en vise aucune : 404. Comme un
+// redéploiement, la réponse est l'ordre.
+func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
+	var request revertRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	run, err := s.deploy.Revert(r.Context(), r.PathValue("id"), request.Number)
+	if errors.Is(err, deploy.ErrReleaseNotFound) {
+		s.apiNotFound(w)
+		return
+	}
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+}
+
+func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string) (action.Run, error)) {
 	var request deployRequest
 	if !readBounded(w, r, &request, maxDeployBody) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return
 	}
-	run, err := send(r.Context(), r.PathValue("id"), request.Env)
+	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

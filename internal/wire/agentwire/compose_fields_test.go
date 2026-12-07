@@ -117,7 +117,7 @@ func TestRenderCompose_RendersTheFourFields(t *testing.T) {
 			}
 		}
 	}
-	if err := CheckCompose(string(compose), "blog", "svc_1", []string{"app"}); err != nil {
+	if err := CheckCompose(string(compose), "blog", "svc_1", []string{"app"}, nil); err != nil {
 		t.Fatalf("the agent refuses the rendered file: %v", err)
 	}
 }
@@ -250,7 +250,7 @@ func TestR_D1_2_TheAgentRereadsTheFourFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	compose := string(rendered)
-	if err := CheckCompose(compose, "blog", "svc_1", dataDirs); err != nil {
+	if err := CheckCompose(compose, "blog", "svc_1", dataDirs, nil); err != nil {
 		t.Fatalf("the rendered file is refused: %v", err)
 	}
 	variants := map[string][2]string{
@@ -273,7 +273,7 @@ func TestR_D1_2_TheAgentRereadsTheFourFields(t *testing.T) {
 			continue
 		}
 		variant := strings.Replace(compose, change[0], change[1], 1)
-		if err := CheckCompose(variant, "blog", "svc_1", dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+		if err := CheckCompose(variant, "blog", "svc_1", dataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 			t.Errorf("%s: accepted (%v)\n%s", name, err, variant)
 		}
 	}
@@ -289,14 +289,14 @@ func TestR_D1_3_TheAgentAcceptsTheRenderedAddressAndRefusesTheMarker(t *testing.
 	}
 	const project, serviceID = "nextcloud", "svc_00000000000000b1"
 	dataDirs := []string{"app"}
-	if err := CheckCompose(string(golden), project, serviceID, dataDirs); err != nil {
+	if err := CheckCompose(string(golden), project, serviceID, dataDirs, nil); err != nil {
 		t.Fatalf("the agent refuses the rendered file: %v", err)
 	}
 	left := strings.Replace(string(golden), "https://cloud.example.org/ou/cloud.example.org", "https://${address}/ou/${address}", 1)
 	if left == string(golden) {
 		t.Fatal("the golden file no longer carries the address")
 	}
-	if err := CheckCompose(left, project, serviceID, dataDirs); err == nil {
+	if err := CheckCompose(left, project, serviceID, dataDirs, nil); err == nil {
 		t.Fatal("the agent accepted a marker left in the file")
 	}
 }

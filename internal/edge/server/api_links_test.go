@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -91,5 +92,49 @@ func TestAPI_UnitUpdatePolicy_RefusesWithTheKey(t *testing.T) {
 	}
 	if got := callAPI(server.Server, http.MethodPut, "/api/directory/units/"+binaryUnit+"/update-policy", unitPolicyRequest{Policy: "watch"}); got.Code != http.StatusNoContent {
 		t.Fatalf("watch sur un binaire: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// Un service déployé a son dossier sur la machine : DELETE est refusé, avec
+// la clé qui renvoie vers Retirer et Purger et le plan ; la déclaration reste.
+// Retiré puis purgé, il part. Un service jamais déployé part comme avant.
+func TestR_D1_8_DeleteAServiceWithAFolderIsRefusedAndPointsToRemoveAndPurge(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	var project projectJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "client-a"}), &project)
+	request := nextcloudRequest(remoteID)
+	request.EnvironmentID = project.Environments[0].ID
+	var service declaredServiceJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", request), &service)
+	server.succeededDeploy(t, service.ID)
+
+	for _, query := range []string{"", "?ignore=true"} {
+		got := callAPI(server.Server, http.MethodDelete, "/api/directory/services/"+service.ID+query, nil)
+		if got.Code != http.StatusConflict || errorCode(t, got) != "directory.service_has_folder" {
+			t.Fatalf("DELETE%s: %d %s", query, got.Code, got.Body.String())
+		}
+		var refusal deletionRefusalJSON
+		decodeAPI(t, got, &refusal)
+		if !refusal.Plan.Blocked || len(refusal.Plan.Blockers) != 1 || refusal.Plan.Blockers[0].Kind != "folders" {
+			t.Fatalf("le refus doit porter le dossier: %+v", refusal)
+		}
+		if read := callAPI(server.Server, http.MethodGet, "/api/directory/services/"+service.ID, nil); read.Code != http.StatusOK {
+			t.Fatalf("la déclaration a disparu malgré le refus: %d", read.Code)
+		}
+	}
+	requireKeyInEveryCatalog(t, server, "directory.service_has_folder")
+
+	// Les corps de ce catalogue nomment Retirer et Purger.
+	if message := server.catalogs.For("fr").Get("directory.service_has_folder"); !strings.Contains(message, "retirez") || !strings.Contains(message, "purgez") {
+		t.Fatalf("le texte doit renvoyer vers Retirer et Purger: %q", message)
+	}
+
+	unfolded := nextcloudRequest(remoteID)
+	unfolded.Name, unfolded.ComposeProject = "libre", "libre"
+	var draft declaredServiceJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", unfolded), &draft)
+	if got := callAPI(server.Server, http.MethodDelete, "/api/directory/services/"+draft.ID, nil); got.Code != http.StatusNoContent {
+		t.Fatalf("sans dossier: %d %s", got.Code, got.Body.String())
 	}
 }

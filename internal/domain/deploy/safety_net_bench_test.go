@@ -90,6 +90,7 @@ func newNetBench(t *testing.T) *netBench {
 	b.actions.SetServiceLives(b.deployer)
 	b.probes = probe.New(b.db, logger)
 	b.probes.SetClock(clock)
+	b.probes.SetAuditor(journal)
 
 	project, err := b.directory.CreateProject(ctx, directory.ProjectDefinition{Name: "cloud"})
 	if err != nil {
@@ -116,13 +117,13 @@ func asLucas() context.Context {
 // report fait parler l'agent : le résultat d'un run, comme le signal le porte.
 func (b *netBench) report(t *testing.T, runID string, state agentwire.ActionState, reason string) {
 	t.Helper()
-	reportRun(t, b.actions, netMachineID, runID, state, reason)
+	reportRun(t, b.actions, netMachineID, runID, state, reason, nil)
 }
 
 // deployed : le premier « Déployer », réussi. Le service a sa version active.
 func (b *netBench) deployed(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil)
+	run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func (b *netBench) deployed(t *testing.T) action.Run {
 // est ouverte, aucun verdict n'est encore rapporté.
 func (b *netBench) redeploying(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil)
+	run, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,4 +280,33 @@ func netPendingChanges(t *testing.T, b *netBench) []directory.Field {
 func netWireVeto(t *testing.T, b *netBench) {
 	t.Helper()
 	b.probes.SetVetoer(b.deployer)
+	b.deployer.SetProbes(b.probes)
+}
+
+// tcpProbe crée une sonde TCP liée au service, sur la machine du service, vers
+// ce « hôte:port » ; un premier essai la met « En ligne ».
+func (b *netBench) tcpProbe(t *testing.T, name, target string) probe.Probe {
+	t.Helper()
+	created, err := b.probes.Create(context.Background(), probe.Definition{
+		Name: name, Kind: probe.KindTCP, Target: target, MachineID: netMachineID, ServiceID: b.service.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.probeSays(t, created.ID, probe.OutcomeUp, 1)
+	return created
+}
+
+// republishApp redéclare le port publié de app, sans déployer.
+func (b *netBench) republishApp(t *testing.T, ports ...string) {
+	t.Helper()
+	definition := b.declaration(t).Definition()
+	for index := range definition.Units {
+		if definition.Units[index].Name == "app" {
+			definition.Units[index].Ports = ports
+		}
+	}
+	if _, err := b.directory.UpdateService(asLucas(), b.service.ID, definition); err != nil {
+		t.Fatal(err)
+	}
 }

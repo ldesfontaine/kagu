@@ -107,6 +107,8 @@ type composeRunner interface {
 	// EraseAsRoot vide dir par un conteneur jetable (purgeImage) qui ne monte
 	// que lui.
 	EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error)
+	// CreateProxyNetwork crée kagu-proxy, le réseau du proxy seul (R-D5-15).
+	CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
 }
 
 // dockerTools est ce que le déploiement de l'agent touche hors du dossier du
@@ -167,8 +169,11 @@ type dockerJob struct {
 	env    string
 	hasEnv bool
 	update bool
-	root   string
-	runID  string
+	// claimsSeat : le compose réclame la place du proxy ; l'agent l'a jugée
+	// permise par la forme de l'ordre, la note de l'agent juge le reste.
+	claimsSeat bool
+	root       string
+	runID      string
 	// Les étapes et le rapport que l'exécution remplit, à rendre au serveur.
 	trail *deployTrail
 }
@@ -186,7 +191,16 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	if !update && params.Project != agentwire.ComposeProjectOf(params.Folder) {
 		return dockerJob{}, bad
 	}
-	job := dockerJob{params: params, update: update, root: root, runID: order.RunID, trail: &deployTrail{}}
+	claims, allowed := claimsProxySeat(params)
+	if !allowed {
+		return dockerJob{}, bad
+	}
+	job := dockerJob{params: params, update: update, claimsSeat: claims, root: root, runID: order.RunID, trail: &deployTrail{}}
+	// Préparer n'est que le premier déploiement d'un service pris en main,
+	// sans secret : le .env se pose à la main (D1 §3).
+	if params.Prepare && (update || params.EnvSent) {
+		return dockerJob{}, bad
+	}
 	// Le filet ne se pose que sur une montée, avec des bornes que l'agent juge.
 	if rollback := job.params.Rollback; rollback != nil && (!update || !rollback.IsValid()) {
 		return dockerJob{}, bad
@@ -198,7 +212,7 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 		return job, nil
 	}
 	secret, ok := order.Secret.(agentwire.DockerSecret)
-	if !ok || secret.Env == "" || !isEnvText(secret.Env) {
+	if !ok || secret.Env == "" || !agentwire.IsTextWithoutNul(secret.Env) {
 		return dockerJob{}, bad
 	}
 	job.env, job.hasEnv = secret.Env, true
@@ -209,12 +223,14 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 // l'agent les rejuge, avec le projet Compose ; le compose est du texte de la
 // taille d'un ordre, et exactement celui que le serveur rend de l'annuaire
 // (agentwire.CheckCompose) : un ordre signé ne fait pas monter autre chose
-// que ses dossiers sous data/.
+// que ses dossiers sous data/ et, en lecture seule, les fichiers déclarés de
+// sa liste, chacun d'un contenu dont l'empreinte est recalculée
+// (agentwire.CheckFiles).
 func isDeployable(params agentwire.DockerParams) bool {
 	if !agentwire.IsComposeProject(params.Project) || !agentwire.IsServiceFolder(params.Folder) {
 		return false
 	}
-	if params.Compose == "" || len(params.Compose) > agentwire.MaxComposeBytes || !isEnvText(params.Compose) {
+	if params.Compose == "" || len(params.Compose) > agentwire.MaxComposeBytes || !agentwire.IsTextWithoutNul(params.Compose) {
 		return false
 	}
 	if len(params.DataDirs) > agentwire.MaxDataDirs {
@@ -227,12 +243,10 @@ func isDeployable(params agentwire.DockerParams) bool {
 		}
 		seen[name] = true
 	}
-	return agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs) == nil
-}
-
-// isEnvText : du texte UTF-8 sans caractère nul.
-func isEnvText(text string) bool {
-	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+	if agentwire.CheckFiles(params.Files) != nil {
+		return false
+	}
+	return agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files) == nil
 }
 
 // deployService écrit le dossier du service sous la racine de l'agent, puis
@@ -257,7 +271,8 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 	if base != nil {
 		defer base.Close()
 	}
-	if err := judgeServiceDir(base, job); err != nil {
+	prepared, err := judgeServiceDir(base, job)
+	if err != nil {
 		return nil, nil, err
 	}
 	summary, err := t.checkPrerequisites(ctx, job.root)
@@ -273,8 +288,17 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 	if err := ensureWitness(base); err != nil {
 		return summary, nil, err
 	}
+	if job.claimsSeat {
+		created, err := t.holdProxySeat(ctx, job.params.ServiceID)
+		summary = append(summary, created...)
+		if err != nil {
+			return summary, nil, err
+		}
+	}
 	stages := sealStages
-	if !job.update {
+	// Un dossier préparé (prise en main) porte déjà les données copiées : un
+	// échec ne le retire jamais.
+	if !job.update && !prepared {
 		stages = createStages
 		// Un échec avant Compose retire le dossier du service, pour que le
 		// déploiement suivant ne se heurte pas à lui.
@@ -355,28 +379,48 @@ func createRoot(root string) (*os.Root, error) {
 	return base, nil
 }
 
-// judgeServiceDir : un déploiement veut un dossier neuf, un redéploiement le
+// judgeServiceDir : un déploiement veut un dossier neuf, ou le dossier que
+// l'agent a lui-même préparé (prepared, prise en main) ; un redéploiement le
 // dossier de son déploiement.
-func judgeServiceDir(base *os.Root, job dockerJob) error {
+func judgeServiceDir(base *os.Root, job dockerJob) (prepared bool, err error) {
 	folder := job.params.Folder
 	var dir *os.Root
 	if base != nil {
-		var err error
 		if dir, err = serviceDir(base, folder, openStages); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if dir == nil {
 		if job.update {
-			return failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", folder))
+			return false, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", folder))
 		}
-		return nil
+		return false, nil
 	}
 	defer dir.Close()
-	if !job.update {
-		return failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
+	if !job.update && !isPreparedByUs(dir, job.params.ServiceID) {
+		return false, failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
 	}
-	return judgeDataDirs(dir, job)
+	if err := judgeDataDirs(dir, job); err != nil {
+		return !job.update, err
+	}
+	return !job.update, judgeConfFiles(dir, job)
+}
+
+// isPreparedByUs : le dossier porte le témoin que l'agent pose en le
+// préparant (S-1, S-2), un fichier ordinaire à lui, jamais un lien, et dont
+// le contenu est l'identifiant du service de l'ordre : un dossier préparé
+// pour un autre service (rendu depuis par service.unadopt) ne s'ouvre pas.
+func isPreparedByUs(dir *os.Root, serviceID string) bool {
+	info, err := dir.Lstat(brand.PreparedMarker)
+	if err != nil || !info.Mode().IsRegular() || serviceID == "" || info.Size() != int64(len(serviceID)) {
+		return false
+	}
+	owner, err := ownerOf(info, brand.PreparedMarker)
+	if err != nil || owner != uint32(os.Geteuid()) { // #nosec G115 -- un uid Linux tient dans 32 bits.
+		return false
+	}
+	content, err := dir.ReadFile(brand.PreparedMarker)
+	return err == nil && string(content) == serviceID
 }
 
 // stageAction dit ce que serviceDir fait de chaque étage du dossier.
@@ -551,8 +595,15 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	if err != nil {
 		return summary, err
 	}
+	if job.params.Prepare {
+		return summary, markPrepared(dir, job.params.ServiceID)
+	}
 	env := envOf(dir, job)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
+	// Compose a tourné dans le dossier : il n'est plus « préparé », c'est le
+	// sien. Un témoin qui ne part pas laisserait un redéploiement le prendre
+	// pour un dossier neuf, rien de plus : l'échec ne compte pas.
+	_ = dir.Remove(brand.PreparedMarker)
 	t.noteUp(ctx, job.trail, job.params.Project, env, upErr)
 	// Compose cite parfois une ligne de l'.env (une erreur de syntaxe) : ses
 	// valeurs sont masquées avant de partir au serveur.
@@ -563,6 +614,16 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	}
 	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
 	return output, nil
+}
+
+// markPrepared pose le témoin d'un dossier préparé : rien n'est lancé, le
+// « Démarrer » du même service l'accepte (judgeServiceDir) : le témoin porte
+// l'identifiant du service.
+func markPrepared(dir *os.Root, serviceID string) error {
+	if err := fsx.WriteAtomic(dir, brand.PreparedMarker, []byte(serviceID), composeFileMode); err != nil {
+		return failWith(agentwire.ReasonPathUnwritable, err)
+	}
+	return nil
 }
 
 func isComposeFailure(err error) bool {
@@ -583,7 +644,8 @@ func ensureWitness(base *os.Root) error {
 }
 
 // writeServiceFiles écrit, dans le dossier du service, le compose.yml (0644),
-// l'.env s'il est venu (0600) et les dossiers de données (0755). Chaque
+// l'.env s'il est venu (0600), les dossiers de données (0755) et les
+// fichiers déclarés sous conf/ (writeConfFiles). Chaque
 // fichier est écrit à côté puis renommé : un lecteur voit l'ancien ou le
 // nouveau, jamais la moitié.
 func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
@@ -598,32 +660,40 @@ func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, err
 		}
 		written = append(written, stdout("written "+envFileName))
 	}
-	if len(job.params.DataDirs) == 0 {
-		return written, nil
-	}
-	if err := ensureDir(dir, dataDirName); err != nil {
-		return written, err
-	}
-	for _, name := range prefixed(dataDirName, job.params.DataDirs) {
-		if err := ensureDir(dir, name); err != nil {
+	if len(job.params.DataDirs) > 0 {
+		if err := ensureDir(dir, dataDirName, openDirMode); err != nil {
 			return written, err
 		}
+		for _, name := range prefixed(dataDirName, job.params.DataDirs) {
+			if err := ensureDir(dir, name, openDirMode); err != nil {
+				return written, err
+			}
+		}
+		written = append(written, stdout("data "+strings.Join(job.params.DataDirs, " ")))
 	}
-	return append(written, stdout("data "+strings.Join(job.params.DataDirs, " "))), nil
+	digests, err := writeConfFiles(dir, job.params.Files)
+	if err != nil {
+		return written, err
+	}
+	if len(job.params.Files) > 0 {
+		job.trail.Report.Files = digests
+		written = append(written, stdout("conf "+strconv.Itoa(len(job.params.Files))))
+	}
+	return written, nil
 }
 
-// ensureDir crée un dossier en 0755 s'il manque. Un dossier qui existe garde
+// ensureDir crée un dossier en mode s'il manque. Un dossier qui existe garde
 // son mode et son propriétaire (l'UID du conteneur le règle à la main) ; un
 // lien symbolique ou un fichier à sa place est refusé.
-func ensureDir(dir *os.Root, name string) error {
+func ensureDir(dir *os.Root, name string, mode fs.FileMode) error {
 	exists, err := judgeDirEntry(dir, name)
 	if exists || err != nil {
 		return err
 	}
-	if err := dir.Mkdir(name, openDirMode); err != nil {
+	if err := dir.Mkdir(name, mode); err != nil {
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
-	if err := dir.Chmod(name, openDirMode); err != nil {
+	if err := dir.Chmod(name, mode); err != nil {
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	return nil

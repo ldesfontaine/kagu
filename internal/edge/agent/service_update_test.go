@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -437,7 +441,7 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 			return []dockerapi.Container{dockerState("app", "running", "healthy", since, 0, b.now)}
 		}
 		// L'agent est tombé après avoir écrit la nouvelle version.
-		if err := copyRegular(mustOpen(t, b.path("nextcloud")), composeFileName, previousComposeName, composeFileMode); err != nil {
+		if err := copyRegular(mustOpen(t, b.path("nextcloud")), composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(b.path("nextcloud", composeFileName), []byte(newerCompose), 0o644); err != nil {
@@ -671,4 +675,78 @@ func (t dockerTools) deployAndJudge(ctx context.Context, job dockerJob) ([]agent
 		return output, err
 	}
 	return t.judgeWindow(ctx, window)
+}
+
+// confOrderFiles : des fichiers déclarés d'exemple, de l'unité web.
+func confOrderFiles(contents map[string]string) []agentwire.OrderFile {
+	var files []agentwire.OrderFile
+	for _, name := range slices.Sorted(maps.Keys(contents)) {
+		content := []byte(contents[name])
+		files = append(files, agentwire.OrderFile{Unit: "web", Name: name, SHA256: testkit.SHA256Hex(content), Content: content, Refs: []string{}})
+	}
+	return files
+}
+
+// Le filet garde aussi les fichiers déclarés : une montée qui change ou
+// retire un fichier puis échoue revient à son contenu d'avant (R-D4-2).
+func TestSafeUpdate_PutsTheDeclaredFilesBack(t *testing.T) {
+	cases := []struct {
+		name   string
+		fail   func(b *safetyBench)
+		reason string
+	}{
+		{"compose failed", func(b *safetyBench) {
+			b.engine.states = func(_ int, since time.Duration) []dockerapi.Container {
+				return []dockerapi.Container{dockerState("app", "running", "healthy", since, 0, b.now)}
+			}
+			b.compose.onUp = func(rank int) error {
+				b.upAt = b.now
+				if rank == 2 {
+					return errors.New("pull access denied")
+				}
+				return nil
+			}
+		}, agentwire.ReasonRolledBackVersion},
+		{"write failed", func(b *safetyBench) {
+			b.tools.writeFiles = func(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
+				_, _ = writeServiceFiles(dir, job)
+				return nil, failWith(agentwire.ReasonPathUnwritable, errors.New("disk error"))
+			}
+		}, agentwire.ReasonPathUnwritable},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newSafetyBench(t)
+			b.engine.states = func(int, time.Duration) []dockerapi.Container { return nil }
+			first := b.job(true)
+			first.params.Files = confOrderFiles(map[string]string{"nginx.conf": "version 1\n", "mime.types": "types 1\n"})
+			if _, err := b.tools.deployAndJudge(context.Background(), first); err != nil {
+				t.Fatal(err)
+			}
+			listBefore := b.read(t, filepath.FromSlash(confFileList))
+			c.fail(b)
+
+			// nginx.conf change, mime.types est retiré par la montée.
+			job := b.upgradeJob()
+			job.params.Files = confOrderFiles(map[string]string{"nginx.conf": "version 2\n", "extra.conf": "new\n"})
+			_, err := b.tools.deployAndJudge(context.Background(), job)
+			if got := updateReasonOf(t, err); got != c.reason {
+				t.Fatalf("reason %q (%v)", got, err)
+			}
+			for name, want := range map[string]string{"nginx.conf": "version 1\n", "mime.types": "types 1\n"} {
+				if got := b.read(t, "conf", "web", name); got != want {
+					t.Errorf("%s holds %q, want %q", name, got, want)
+				}
+				if got := mode(t, b.path("nextcloud", "conf", "web", name)); got != confFileMode {
+					t.Errorf("%s mode %v", name, got)
+				}
+			}
+			if _, err := os.Lstat(b.path("nextcloud", "conf", "web", "extra.conf")); !os.IsNotExist(err) {
+				t.Errorf("a file the failed update wrote is still there: %v", err)
+			}
+			if got := b.read(t, filepath.FromSlash(confFileList)); got != listBefore {
+				t.Errorf("the list holds %q, want %q", got, listBefore)
+			}
+		})
+	}
 }

@@ -66,7 +66,7 @@ func TestR_D1_5_AUnitWithoutNewFieldRendersTodaysBytes(t *testing.T) {
 	for name, order := range readGoldenOrders(t) {
 		t.Run(name, func(t *testing.T) {
 			compose := readGolden(t, name)
-			if err := agentwire.CheckCompose(compose, order.Project, order.ServiceID, order.DataDirs); err != nil {
+			if err := agentwire.CheckCompose(compose, order.Project, order.ServiceID, order.DataDirs, nil); err != nil {
 				t.Fatalf("the agent refuses today's file: %v", err)
 			}
 			judged, err := decodeOrder(longOrder(1, agentwire.KindDockerDeploy, goldenParams(order, compose)))

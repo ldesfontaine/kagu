@@ -34,7 +34,7 @@ function planOf(overrides: Partial<DeployPlan>): DeployPlan {
   return {
     service_id: "svc_1", machine_id: "m1", machine_name: "vps", root_dir: "/srv", path: "/srv/cloud/app", deployed: true, right: "ok",
     compose: "", data_dirs: [], shared_with: [], state: "", service_busy: false, last_run: null, rollback_capable: true, active_release: null, latest_release: null, latest_change: null, gestures: [],
-    ...overrides,
+    default_label: "29.0.4", ...overrides,
   };
 }
 

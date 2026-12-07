@@ -103,6 +103,9 @@ type Result struct {
 	// readDeploy : les empreintes et ce qui a jugé la santé, jamais les noms
 	// de l'.env. Nil sans section.
 	Deploy *agentwire.DeployReport
+	// Les noms de l'.env que docker.env_names a lus, bornés par readResult ;
+	// ils vont à la requête qui attend (SendAndAwait), jamais en base.
+	EnvNames []string
 }
 
 type Service struct {
@@ -131,6 +134,8 @@ type Service struct {
 
 	// Ce qui réveille Wait : voir wait.go.
 	changes changeSignal
+	// Les lectures qu'une requête attend : voir await.go.
+	awaited awaited
 }
 
 func New(store Store, machines Machines, logger *slog.Logger) *Service {
@@ -287,11 +292,17 @@ type ServiceOrder struct {
 
 // ReleaseDraft est la version d'un service qu'un ordre de déploiement écrit
 // avec son run : l'instantané de la déclaration envoyée et l'empreinte du
-// compose.yml, préparés par deploy. L'auteur est celui du run.
+// compose.yml, et son nom, jugé ou pris de l'outil, préparés par deploy.
+// L'auteur est celui du run.
 type ReleaseDraft struct {
 	Snapshot      json.RawMessage
 	ComposeSHA256 string
+	Label         string
 	Actor         audit.Actor
+	// Le rang de la version que l'ordre reprend (R-D2-3), 0 hors d'un
+	// retour : le magasin réécrit alors la déclaration depuis son instantané
+	// dans la transaction du run, et en prend l'instantané.
+	RevertsNumber int
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service

@@ -63,25 +63,26 @@ func TestR_D1_5_AUnitWithoutNewFieldRendersTodaysBytes(t *testing.T) {
 }
 
 // R-B2-13 : le serveur n'envoie un déploiement qu'à un agent qui annonce
-// docker.deploy@2. Sinon : deploy.agent_too_old avant l'envoi, aucun run.
-func TestR_B2_13_NoDeployToAnAgentWithoutDockerDeploy2(t *testing.T) {
+// docker.deploy@3 et docker.update@3. Sinon : deploy.agent_too_old avant l'envoi, aucun run.
+func TestR_B2_13_NoDeployToAnAgentWithoutDockerDeploy3(t *testing.T) {
 	ctx := context.Background()
 	old := map[string]machine.OrderKinds{
 		"rien d'annoncé (protocole 2)": nil,
 		"docker.deploy@1":              {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
-		"docker.update seul":           {string(agentwire.KindDockerUpdate): 2},
+		"docker.update seul":           {string(agentwire.KindDockerUpdate): agentwire.DockerDeployRevision},
+		"@2 des deux genres":           {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
 	}
 	for name, kinds := range old {
 		t.Run(name, func(t *testing.T) {
 			first := newBench("observe,docker.deploy,docker.update", fakeRuns{})
 			first.machines.status.Agent.OrderKinds = kinds
-			_, err := first.service.Deploy(ctx, serviceID, nil)
+			_, err := first.service.Deploy(ctx, serviceID, nil, "")
 			if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
 				t.Errorf("deploy: %v (key %q)", err, key)
 			}
 			redeploy := newBench("observe,docker.deploy,docker.update", fakeRuns{folder: succeededRun(), last: succeededRun()})
 			redeploy.machines.status.Agent.OrderKinds = kinds
-			if _, err := redeploy.service.Redeploy(ctx, serviceID, nil); !errors.Is(err, deploy.ErrAgentTooOld) {
+			if _, err := redeploy.service.Redeploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrAgentTooOld) {
 				t.Errorf("redeploy: %v", err)
 			}
 			if sent := len(first.sender.sent) + len(redeploy.sender.sent); sent != 0 {
@@ -89,15 +90,15 @@ func TestR_B2_13_NoDeployToAnAgentWithoutDockerDeploy2(t *testing.T) {
 			}
 		})
 	}
-	t.Run("docker.deploy@2", func(t *testing.T) {
+	t.Run("docker.deploy@3", func(t *testing.T) {
 		b := newBench("observe,docker.deploy,docker.update", fakeRuns{})
-		b.machines.status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2}
-		if _, err := b.service.Deploy(ctx, serviceID, nil); err != nil || len(b.sender.sent) != 1 {
-			t.Fatalf("deploy to an agent that announces docker.deploy@2: %v, sent %d", err, len(b.sender.sent))
+		b.machines.status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): agentwire.DockerDeployRevision, string(agentwire.KindDockerUpdate): agentwire.DockerDeployRevision}
+		if _, err := b.service.Deploy(ctx, serviceID, nil, ""); err != nil || len(b.sender.sent) != 1 {
+			t.Fatalf("deploy to an agent that announces docker.deploy@3: %v, sent %d", err, len(b.sender.sent))
 		}
 	})
 	// L'agent de ce binaire reçoit les déploiements de son serveur.
-	if !agentwire.AnnouncedKinds().Announces(string(agentwire.KindDockerDeploy), 2) {
+	if !agentwire.AnnouncedKinds().Announces(string(agentwire.KindDockerDeploy), agentwire.DockerDeployRevision) {
 		t.Errorf("this agent announces %s", agentwire.AnnouncedKinds().Format())
 	}
 }
@@ -205,7 +206,7 @@ func TestR_D1_3_ThePlanUsesTheFirstAddressAndWithoutOneNothingLeaves(t *testing.
 	if _, err := bare.Plan(ctx, serviceID); !errors.Is(err, deploy.ErrEnvMarkerUnknown) {
 		t.Fatalf("plan without address: %v", err)
 	}
-	if _, err := bare.Deploy(ctx, serviceID, nil); !errors.Is(err, deploy.ErrEnvMarkerUnknown) || len(sender.sent) != 0 {
+	if _, err := bare.Deploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrEnvMarkerUnknown) || len(sender.sent) != 0 {
 		t.Fatalf("deploy without address: %v, sent %d", err, len(sender.sent))
 	}
 }

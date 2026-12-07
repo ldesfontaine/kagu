@@ -55,6 +55,7 @@ var adminBodies = map[string]string{
 	"GET /control/admin/health":                     ``,
 	"POST /control/admin/backup/pre-upgrade":        `{}`,
 	"POST /control/admin/releases/import":           `{"folder":"/var/lib/kagu-import/v0.0.2"}`,
+	"POST /control/admin/catalog/import":            `{"archive":""}`,
 	"POST /control/admin/local-enrollment":          ``,
 	"POST /control/admin/local-enrollment/progress": `{"steps":[{"key":"step.enroll.system","state":"done","at":"2026-11-27T10:00:00Z"}]}`,
 	"GET /control/admin/local-agent":                ``,

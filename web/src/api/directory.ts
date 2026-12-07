@@ -13,7 +13,7 @@ import type { DeletionPlan } from "./deletion";
 // Les listes sont fermées côté serveur ; le front les traduit par leur mot.
 export type Nature = "application" | "infra";
 // Ce qu'est le service ; vide dans une requête : Kagu la déduit de l'image.
-export type Category = "web" | "sso" | "database" | "security" | "monitoring" | "application";
+export type Category = "web" | "sso" | "database" | "security" | "monitoring" | "application" | "files" | "tools";
 export type Origin = "compose" | "container" | "binary";
 export type Capability = "sso" | "proxy" | "tls" | "backup-target";
 type DeclaredBy = "operator";
@@ -123,9 +123,17 @@ export interface DeclaredService {
   // L'état que sa puce montre (directory.ServiceState) ; vide quand rien ne
   // le dit. L'écran le lit, il ne le recalcule pas.
   state: DeclaredServiceState;
+  // La marque de qui a écrit le Compose (directory.MarkOf, G-18) : lancé à
+  // la main, Compose à toi, ou rien pour un service que Kagu déploie.
+  mark: ServiceMark;
+  // Pris en main, pas encore démarré (directory.IsAdopted) : la fiche garde
+  // le chemin vers « Prendre en main ».
+  adopting: boolean;
   created_at: string;
   updated_at: string;
 }
+
+export type ServiceMark = "" | "unmanaged" | "free";
 
 // Les états d'un service (06 §2), les mêmes pour tous les services.
 type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "in_progress" | "";
@@ -198,6 +206,22 @@ export interface Address {
   // tant qu'elle n'a pas été vérifiée.
   tone: AddressLine["tone"];
   verdict: AddressVerdict | null;
+  // La route à coller dans le proxy en place, composée par le serveur ; nulle
+  // pour une adresse que Kagu route, et hors de la fiche du service.
+  route: AddressRoute | null;
+}
+
+// La route d'une adresse vérifiée seulement. reason : « port_unknown » (pas de
+// port interne) ou « unsafe » (un nom qu'un fichier de proxy ne porte pas sans
+// risque), alors forms est vide. Les notes sont des clés du catalogue.
+export interface AddressRoute {
+  proxy: "traefik" | "nginx" | "caddy" | "unknown";
+  host: string;
+  path: string;
+  target: string;
+  reason: "" | "port_unknown" | "unsafe";
+  forms: { form: "file" | "labels" | "server" | "site"; text: string }[];
+  notes: { key: string; args: Record<string, string> }[];
 }
 
 export interface AddressesResponse {
@@ -210,7 +234,12 @@ export interface DeclaredServiceDetail extends DeclaredService {
   addresses: Address[];
   // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
   proposed_address: string;
+  // Ce que « Régler l'adresse héritée » fera de la public_url : la reprendre en
+  // adresse (take) ou l'effacer (clear) ; vide quand rien n'est à régler.
+  public_url_settlement: PublicURLSettlement;
 }
+
+export type PublicURLSettlement = "take" | "clear" | "";
 
 export interface DeclaredServicesResponse {
   services: DeclaredService[];
@@ -574,6 +603,72 @@ export async function moveService(id: string, to: MoveDestination): Promise<Decl
   return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/move", { id }), to);
 }
 
+// « Prendre en main » (D1 §3) : ce que le serveur a lu et prérempli. Les
+// refus viennent clé par clé, subject est le chemin relevé sur la machine ;
+// les commandes restent vides tant que le service n'est pas pris en main.
+export interface Adoption {
+  service_id: string;
+  adopted: boolean;
+  compose_dir: string;
+  units: AdoptedUnit[];
+  mounts: AdoptedMount[];
+  refusals: AdoptRefusal[];
+  env_names: string[];
+  env_names_read: boolean;
+  commands: AdoptionCommands;
+}
+
+interface AdoptedUnit {
+  name: string;
+  image: string;
+  version: string;
+  ports: string[];
+}
+
+// Un montage repris : sa source sur la machine, son chemin dans le conteneur,
+// sa place sous data/<dir> ; volume : un volume nommé, sinon un dossier.
+interface AdoptedMount {
+  unit: string;
+  name: string;
+  path: string;
+  dir: string;
+  source: string;
+  volume: boolean;
+}
+
+interface AdoptRefusal {
+  key: string;
+  subject: string;
+}
+
+interface AdoptionCommands {
+  stop: string;
+  copies: string[];
+  env: string;
+}
+
+interface Adopted {
+  service: DeclaredService;
+  run: ActionRun;
+}
+
+// Une écriture, jamais une lecture : l'agent lit les noms du .env à cette
+// ouverture. La requête attend l'agent.
+export async function proposeAdoption(id: string): Promise<Adoption> {
+  return api.send<Adoption>(route("POST /api/directory/services/{id}/actions/propose-adoption", { id }), {});
+}
+
+// « Confirmer » : ranger (le même corps que « Ranger »), prendre en main et
+// préparer le dossier ; l'ancien tourne toujours.
+export async function adoptService(id: string, to: MoveDestination): Promise<Adopted> {
+  return api.send<Adopted>(route("POST /api/directory/services/{id}/actions/adopt", { id }), to);
+}
+
+// « Rendre la main » : refusé dès que le service a démarré dans son dossier.
+export async function unadoptService(id: string): Promise<DeclaredService> {
+  return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/unadopt", { id }), {});
+}
+
 // « Vérifier » : le serveur refait le verdict de chaque adresse du service et le
 // rend. Une lecture : rien n'est écrit sur une machine.
 export async function checkAddresses(id: string): Promise<AddressesResponse> {
@@ -595,6 +690,12 @@ export interface AddressCreated {
 
 export async function addAddress(serviceID: string, body: AddressRequest): Promise<AddressCreated> {
   return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
+}
+
+// Le geste de la personne connectée seule (service.public_url.settle) : le
+// serveur dit s'il a repris la public_url en adresse ou l'a effacée.
+export async function settlePublicURL(serviceID: string): Promise<{ outcome: "take" | "clear" }> {
+  return api.send(route("POST /api/directory/services/{id}/actions/settle-public-url", { id: serviceID }));
 }
 
 export async function removeAddress(serviceID: string, addressID: string): Promise<void> {
@@ -681,6 +782,9 @@ export interface DeployPlan {
   latest_release: ServiceRelease | null;
   // La montée de version que porte la dernière ; null : elle n'en est pas une.
   latest_change: VersionChange | null;
+  // Le nom de la prochaine version quand l'opérateur n'en donne pas :
+  // l'étiquette de l'unité principale, choisie par le serveur.
+  default_label: string;
   // Les gestes que la vie du service permet (deploy.Plan.Gestures) : la
   // carte montre leurs boutons, sans juger la vie elle-même.
   gestures: ServiceGesture[];
@@ -700,9 +804,13 @@ export interface VersionChange {
 export type ReleaseState = "pending" | "active" | "superseded" | "failed" | "awaiting_decision" | "refused";
 
 // Une version : une tentative de déploiement envoyée (D2). number est le rang,
-// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12).
+// qui vise la version dans l'API ; il ne s'affiche jamais (R-D2-12). label est
+// le nom gardé ; shown_label celui que l'écran montre, tel que le serveur le
+// rend (« 5.96 · réglages du 12 nov. »).
 export interface ServiceRelease {
   number: number;
+  label: string;
+  shown_label: string;
   state: ReleaseState;
   // L'empreinte tirée de l'image de chaque unité ; null si l'ordre n'en a
   // rapporté aucune.
@@ -718,6 +826,12 @@ export interface ServiceRelease {
   snapshot: Record<string, unknown>;
   requested_at: string;
   settled_at: string | null;
+  // Le rang de la version reprise ; null si ce n'est pas un retour.
+  reverts_number: number | null;
+  // On peut y revenir : le serveur le juge (R-D2-9).
+  revertible: boolean;
+  // La clé du refus du retour (deploy.release_unpinned…), vide si revertible.
+  revert_refusal: string;
 }
 
 // La bande d'un déploiement raté, jugée par le serveur (R-D2-11).
@@ -757,13 +871,27 @@ const gestureRoutes = {
   purge: (id: string) => route("POST /api/directory/services/{id}/actions/purge", { id }),
 } satisfies Record<ServiceGesture, (id: string) => WriteRoute>;
 
-// Le .env part dans ce corps et nulle part ailleurs ; null : aucun. L'ordre
+// Le .env part dans ce corps et nulle part ailleurs ; null : aucun. label est
+// le nom de la version ; vide, le serveur prend celui de l'outil. L'ordre
 // rendu avance ensuite par le direct.
-export async function deployService(id: string, redeploy: boolean, env: string | null): Promise<ActionRun> {
+export async function deployService(id: string, redeploy: boolean, env: string | null, label: string): Promise<ActionRun> {
   return api.send<ActionRun>(
     redeploy ? route("POST /api/directory/services/{id}/actions/redeploy", { id }) : route("POST /api/directory/services/{id}/actions/deploy", { id }),
-    { env },
+    { env, label },
   );
+}
+
+// Revient à la version de ce rang : la déclaration reprend son instantané,
+// l'ordre part. Seul le rang vise une version, jamais son nom ; ni .env ni
+// données dans le corps (R-D2-3).
+export async function revertService(id: string, number: number): Promise<ActionRun> {
+  return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
+}
+
+// Renomme une version, visée par son rang : deux versions peuvent porter le
+// même nom.
+export async function renameRelease(id: string, number: number, label: string): Promise<ServiceRelease> {
+  return api.send<ServiceRelease>(route("PUT /api/directory/services/{id}/releases/{number}/label", { id, number: String(number) }), { label });
 }
 
 // Change la version déclarée de l'unité, puis redéploie son service : un

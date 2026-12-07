@@ -542,7 +542,11 @@ func (s *Server) getMachine(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, machineSheetJSON{machineJSON: s.machineJSONOf(found, facts), Arrival: arrival})
+	install, err := s.proxyInstallOf(r.Context(), found.ID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, machineSheetJSON{machineJSON: s.machineJSONOf(found, facts), Arrival: arrival, ProxyInstall: install})
 }
 
 // machineSheetJSON est la fiche : la machine, et la frise de son arrivée,
@@ -551,6 +555,9 @@ func (s *Server) getMachine(w http.ResponseWriter, r *http.Request) {
 type machineSheetJSON struct {
 	machineJSON
 	Arrival []step.Step `json:"arrival"`
+	// ProxyInstall : « Installer le proxy sur cette machine » est-il offert, et
+	// sinon pourquoi (R-D5-13) ; l'écran l'affiche sans le recalculer.
+	ProxyInstall proxyInstallJSON `json:"proxy_install"`
 }
 
 type updateLastRequest struct {

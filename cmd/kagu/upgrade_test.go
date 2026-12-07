@@ -88,7 +88,7 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 		releasesPath: "/releases/download", latestPath: "/releases/latest",
 	}
 	b.paths = upgradePaths{
-		stateFile: filepath.Join(dir, "upgrade", "state.json"), lockFile: filepath.Join(dir, "upgrade.lock"),
+		stateFile: filepath.Join(dir, "upgrade", "state.json"), failedFile: filepath.Join(dir, "upgrade", "failed.json"), lockFile: filepath.Join(dir, "upgrade.lock"),
 		stagingDir: filepath.Join(dir, "upgrade"), setupStateFile: filepath.Join(dir, "etc", "setup.json"),
 		configFile: filepath.Join(dir, "etc", "config.toml"), binary: filepath.Join(dir, "bin", brand.Command),
 		previous: filepath.Join(dir, "lib", brand.Command+".previous"), unitDir: filepath.Join(dir, "units"),
@@ -395,6 +395,12 @@ type upgradeSystemFake struct {
 	// Le oui de root lu dans state.json au moment de la relance.
 	consentAtRelaunch bool
 	handOver          []string
+	// Le journal de la version fautive, tel que journalctl le rend.
+	journal string
+}
+
+func (s *upgradeSystemFake) Journal(unit string, since time.Time) (string, error) {
+	return s.journal, nil
 }
 
 func (s *upgradeSystemFake) Run(name string, args ...string) error {

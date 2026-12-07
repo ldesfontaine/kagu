@@ -98,6 +98,7 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2EProxmox(t, ts)
 	seedE2ELinks(t, ts)
 	seedE2ERestic(t, ts)
+	seedE2EProxyPorts(t, ts)
 	seedE2EAnchors(t, ts)
 	seedE2EZFSCache(t, ts)
 	seedE2EThresholds(t, ts)
@@ -530,6 +531,22 @@ func seedE2EHostConnections(t *testing.T, ts *testServer) {
 		t.Fatal(err)
 	}
 	ts.hostConns.SetClock(func() time.Time { return testNow })
+}
+
+// seedE2EProxyPorts fait rapporter les ports à l'écoute de deux machines : « pi »
+// n'en a aucun de pris sur 80 et 443 (« Installer le proxy » lui est offert),
+// « docker1 » a le 443 pris par un proxy déjà en place (rien n'est offert).
+func seedE2EProxyPorts(t *testing.T, ts *testServer) {
+	t.Helper()
+	ctx := context.Background()
+	for id, listening := range map[string][]hostconn.Listener{
+		e2ePiID:     {{Port: 22, Reach: hostconn.ReachAny}},
+		e2eDockerID: {{Port: 22, Reach: hostconn.ReachAny}, {Port: 443, Reach: hostconn.ReachAny}},
+	} {
+		if err := ts.hostConns.Record(ctx, id, hostconn.Report{Available: true, Listening: &listening}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // seedE2EEnvironment déclare « notes » et sa base « notes-db » (deux services

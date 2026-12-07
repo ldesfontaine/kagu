@@ -28,6 +28,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/firewall"
+	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/lifecycle"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -157,12 +158,23 @@ type ProbeService interface {
 	Record(ctx context.Context, machineID string, report probe.Report) error
 }
 
+// Ce que le serveur attend du composant hostconn pour offrir le proxy : le
+// dernier relevé des ports TCP en écoute d'une machine ; known est faux quand
+// l'agent n'a rien dit (R-D5-13).
+type ListeningService interface {
+	Listening(machineID string) (listeners []hostconn.Listener, known bool)
+}
+
 // Ce que le serveur attend de l'annuaire : l'API écrit les services que
 // l'opérateur déclare et leurs projets, et lit ce que l'annuaire dérive
 // (l'écart, une proposition, le rattachement d'une fiche). Les listes se
 // lisent par le Reader.
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
+	// InstallService déclare le service d'un modèle du catalogue, sans rien
+	// déployer, si admit l'accepte sous le verrou des installations ; l'audit
+	// garde le nom du modèle.
+	InstallService(ctx context.Context, definition directory.ServiceDefinition, model string, admit func(ctx context.Context) error) (directory.Service, error)
 	CreateServiceInNewEnvironment(ctx context.Context, definition directory.ServiceDefinition, target directory.NewEnvironment) (directory.Service, error)
 	CreateServiceInNewProject(ctx context.Context, definition directory.ServiceDefinition, target directory.ProjectDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
@@ -184,6 +196,9 @@ type DirectoryService interface {
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
+	// UnadoptService rend la main tant que le service n'a pas démarré
+	// (R-D1-1, T06-14).
+	UnadoptService(ctx context.Context, id string) (directory.Service, error)
 	// CheckAddresses refait et garde le verdict des adresses du service, et
 	// les rend ; directory.ErrNotFound si le service n'existe pas.
 	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
@@ -195,6 +210,11 @@ type DirectoryService interface {
 	// autre service.
 	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
 	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	// SettlePublicURL éteint la ligne « à traiter » d'une public_url héritée :
+	// elle devient une adresse ou s'efface (ARB-84) ; SettlementOfPublicURL dit
+	// d'avance lequel des deux.
+	SettlePublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
+	SettlementOfPublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
 	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
@@ -481,6 +501,7 @@ type Server struct {
 	containers ContainerTracker
 	probes     ProbeService
 	directory  DirectoryService
+	listening  ListeningService
 	manifest   ManifestService
 	updates    UpdateService
 	lifecycle  LifecycleService
@@ -504,6 +525,11 @@ type Server struct {
 	// montée (control_upgrade.go) ; releases est nil sans clé de version.
 	upgradeCopies UpgradeCopier
 	releases      *release.Library
+	// catalogSync relit la bibliothèque après un import (R-D6-4) ; nil sans
+	// clé de version.
+	catalogSync CatalogSyncer
+	// catalogImport range les modèles qu'une personne apporte (R-D6-4).
+	catalogImport CatalogImporter
 	restic        ResticService
 	deploy        Deployer
 	live          Live
@@ -590,6 +616,9 @@ type Options struct {
 	Systemd SystemdUnitsService
 	// HostConnections garde qui joint les ports de l'hôte ; le signal l'écrit.
 	HostConnections agentapi.HostConnectionsService
+	// Listening rend les ports en écoute que le dernier signal a dits ; le
+	// même composant que HostConnections, lu pour offrir le proxy.
+	Listening ListeningService
 	// Links garde les liens entre instances ; voir api_links.go.
 	Links LinkService
 	// Roles garde ce que l'agent reconnaît sur sa machine ; le signal l'écrit.
@@ -607,6 +636,10 @@ type Options struct {
 	// control_upgrade.go.
 	UpgradeCopies UpgradeCopier
 	Releases      *release.Library
+	// CatalogSync remplit le catalogue depuis la bibliothèque des versions.
+	CatalogSync CatalogSyncer
+	// CatalogImport range les modèles qu'une personne apporte.
+	CatalogImport CatalogImporter
 	// Restic rend l'aperçu de la page Sauvegardes et ses gestes restic ; voir
 	// api_restic.go. ResticAgent écrit la section restic du signal et les
 	// résultats des sauvegardes ; ResticRelay est le relais des sources qui ne
@@ -684,6 +717,7 @@ func New(opts Options) (*Server, error) {
 		containers:    opts.Containers,
 		probes:        opts.Probes,
 		directory:     opts.Directory,
+		listening:     opts.Listening,
 		manifest:      opts.Manifest,
 		updates:       opts.Updates,
 		lifecycle:     opts.Lifecycle,
@@ -703,6 +737,8 @@ func New(opts Options) (*Server, error) {
 		backups:       opts.Backups,
 		upgradeCopies: opts.UpgradeCopies,
 		releases:      opts.Releases,
+		catalogSync:   opts.CatalogSync,
+		catalogImport: opts.CatalogImport,
 		restic:        opts.Restic,
 		deploy:        opts.Deploy,
 		live:          opts.Live,

@@ -59,6 +59,10 @@ const (
 	MaxNameLength          = 255
 	MaxImageLength         = 512
 	MaxPathLength          = 4096
+	// Les montages, capacités ajoutées et périphériques d'un conteneur
+	// (R-MODE-5) ; au-delà, le reste est écarté.
+	MaxMountsPerContainer     = 64
+	MaxPrivilegesPerContainer = 64
 	// Les réseaux d'une machine et ceux qu'un conteneur joint ; les alias
 	// et les dépendances déclarées d'un conteneur.
 	MaxVolumesPerMachine    = 512
@@ -115,10 +119,13 @@ const (
 )
 
 // Les deux suffixes de label que Kagu lit, après le préfixe de la
-// marque. Des suffixes, jamais le nom du produit.
+// marque. Des suffixes, jamais le nom du produit. LabelConf, que le rendu
+// pose sur une unité à fichiers déclarés, ne se lit pas : il fait recréer le
+// conteneur quand un contenu change.
 const (
 	LabelService = "service"
 	LabelUnit    = "unit"
+	LabelConf    = "conf"
 	// LabelInvalid est la clé réservée que l'agent ajoute quand il a dû écarter
 	// des labels de la marque et qu'il ne reste pas la paire service et unité : le
 	// conteneur est étiqueté, mais mal. La valeur dit combien de clés sont
@@ -206,8 +213,15 @@ type Container struct {
 	// container:<id>, ou le nom du premier réseau joint.
 	NetworkMode string
 	Privileged  bool
-	Networks    []Attachment
-	DependsOn   []Dependency
+	// Ce que la prise en main lit (R-MODE-5) : les montages, les capacités
+	// ajoutées, les périphériques de l'hôte, une image construite sur la
+	// machine.
+	Mounts         []Mount
+	CapAdd         []string
+	Devices        []string
+	ImageBuiltHere bool
+	Networks       []Attachment
+	DependsOn      []Dependency
 	// Les labels que le conteneur porte et que Kagu lit. Ils désignent
 	// une unité ; ils ne déclarent rien.
 	Labels      Labels

@@ -22,6 +22,11 @@ type Spec struct {
 	// genre qui s'élargit le monte, et le serveur ne l'envoie qu'à un agent
 	// qui annonce ce numéro ou un plus haut (R-B2-8).
 	Revision int
+	// Announced : le numéro que l'agent annonce, plus haut que Revision quand
+	// le genre a gagné un champ facultatif (docker.deploy et prepare,
+	// ARB-77). Un ordre sans ce champ part toujours à Revision ; le geste qui
+	// l'envoie juge l'annonce avant l'envoi. Zéro : Revision.
+	Announced int
 	// Un nom de droit d'agentpolicy, toujours par sa constante (R-A1-14) ;
 	// vide quand le genre calcule son droit (rightOf).
 	Right string
@@ -105,6 +110,12 @@ func AtRevision(revision int) Option {
 	return func(spec *Spec) { spec.Revision = revision }
 }
 
+// AnnouncedAt pose le numéro qu'annonce l'agent d'un genre élargi d'un champ
+// facultatif : le plancher d'envoi reste Revision (Announced).
+func AnnouncedAt(revision int) Option {
+	return func(spec *Spec) { spec.Announced = revision }
+}
+
 // WithSecret dit que le genre porte un champ secret, du type S.
 func WithSecret[S any]() Option {
 	return func(spec *Spec) {
@@ -181,10 +192,12 @@ var registry = []Spec{
 		Journal("producer", "target", "prefix", "recipient", "parcel"),
 		Anchored(anchor.BackupRecipient, func(params BackupProduceParams) string { return params.Recipient }),
 		Anchored(anchor.BackupGuest, func(params BackupProduceParams) string { return params.Target })),
-	// @2 : l'ordre porte le dossier à part du projet Compose (R-D1-7, QA-33,
-	// ARB-40) ; envelopeFor refuse l'un comme l'autre à un agent d'avant.
-	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFolderRevision)),
-	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFolderRevision)),
+	// @2 : le dossier à part du projet (ARB-40) ; @3 : files (T06-31, ARB-97). Un
+	// agent qui annonce moins ne reçoit aucun déploiement, fichier ou non.
+	// @4 : seul l'agent qui sait préparer un dossier l'annonce (ARB-77).
+	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder", "prepare"), WithSecret[DockerSecret](), AtRevision(DockerDeployRevision), AnnouncedAt(DockerPrepareRevision)),
+	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployRevision)),
+	Define[DockerEnvNamesParams](KindDockerEnvNames, agentpolicy.CapabilityDockerDeploy, Journal("container_id")),
 	Define[DockerRollbackParams](KindDockerRollback, agentpolicy.CapabilityDockerUpdate, Journal("project")),
 	Define[ServiceParams](KindDockerStop, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ServiceParams](KindDockerStart, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
@@ -201,8 +214,10 @@ var registry = []Spec{
 		Journal("target", "host", "port", "user"), WithSecret[ResticProvisionSecret](),
 		Anchored(anchor.ResticTargetCert, func(params ResticProvisionParams) string { return PEMFingerprint(params.Certificate) })),
 	// restic.external.provision : le dépôt d'une destination S3, identifiants et mot de passe dans le secret.
+	// @2 : la sorte sftp ; un agent du numéro 1 ne reçoit aucune mise à disposition.
 	Define[ResticExternalProvisionParams](KindResticExternalProvision, agentpolicy.CapabilityResticDatabase,
-		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path"), WithSecret[ResticExternalProvisionSecret]()),
+		Journal("destination_id", "kind", "endpoint", "bucket", "region", "repo_path", "sftp_user"), WithSecret[ResticExternalProvisionSecret](),
+		AtRevision(ResticExternalSFTPRevision)),
 	// Les deux essais de « Tester » : sans secret, l'agent essaie avec les identifiants de sa mise à disposition.
 	Define[ResticExternalWitnessParams](KindResticExternalWitness, agentpolicy.CapabilityResticDatabase, Journal("destination_id")),
 	Define[ResticExternalNeighbourParams](KindResticExternalNeighbour, agentpolicy.CapabilityResticDatabase, Journal("destination_id", "neighbour_paths")),
@@ -248,7 +263,7 @@ func RightOfBackupScope(scope string) string {
 func AnnouncedKinds() machine.OrderKinds {
 	kinds := make(machine.OrderKinds, len(registry)+1)
 	for _, spec := range registry {
-		kinds[string(spec.Kind)] = spec.Revision
+		kinds[string(spec.Kind)] = max(spec.Revision, spec.Announced)
 	}
 	kinds[SealedSecretKind] = SealedSecretRevision
 	return kinds

@@ -1,0 +1,28 @@
+# Configuration statique du proxy. Les routes vivent dans routes/, un fichier
+# par service, relu à chaud : le proxy ne lit jamais la socket Docker.
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+    transport:
+      respondingTimeouts:
+        # Un envoi long d'agent est coupé à 60 s sans cela.
+        readTimeout: 1h
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      storage: /data/acme.json
+      httpChallenge:
+        entryPoint: web
+providers:
+  file:
+    directory: /etc/traefik/routes
+    watch: true
+api:
+  dashboard: false

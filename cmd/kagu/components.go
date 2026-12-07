@@ -7,10 +7,12 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
+	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/domain/settings"
 	"github.com/ldesfontaine/kagu/internal/edge/config"
@@ -62,7 +64,13 @@ type components struct {
 	relay     *restic.Broker
 	deployer  *deploy.Service
 	// releases est la bibliothèque des versions ; nil sans clé de version.
-	releases        *release.Library
+	releases *release.Library
+	// catalog remplit catalog_models depuis la bibliothèque des versions ; nil
+	// sans clé de version.
+	catalog *catalog.Service
+	// catalogImport range les modèles qu'une personne apporte : sans clé de
+	// version, il fonctionne aussi (rien n'y est signé).
+	catalogImport   *catalog.Importer
 	logger          *slog.Logger
 	preferences     *settings.Service
 	machines        *machine.Service
@@ -86,6 +94,9 @@ type components struct {
 
 // buildComponents construit les composants sur la base ouverte. Rien n'y
 // tourne encore : aucune boucle, aucune écriture.
+// embeddedReleaseKeys : les clés de version du binaire ; les tests y posent les leurs.
+var embeddedReleaseKeys = release.TrustedPublicKeys
+
 func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger *slog.Logger) (*components, error) {
 	// Les réglages de l'opérateur : relus dans la base à chaque usage.
 	preferences := settings.New(db, logger)
@@ -174,12 +185,15 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// développement), rien ne se vérifie, la fiche ne propose rien et l'import
 	// est refusé.
 	var releases *release.Library
-	if releaseKeys, keyErr := release.TrustedPublicKeys(); keyErr == nil {
+	var catalogModels *catalog.Service
+	if releaseKeys, keyErr := embeddedReleaseKeys(); keyErr == nil {
 		releases = release.NewLibrary(stateDir, releaseKeys)
 		actions.SetReleases(releases, version.Number())
+		catalogModels = catalog.New(releases, db, manifest.CatalogRules(), logger)
 	} else {
 		logger.Info("no release key embedded: agent updates are off")
 	}
+	catalogImport := catalog.NewImporter(db, manifest.CatalogRules(), journal, proxymodel.Name)
 	// Les clés SSH autorisées que les agents relèvent, en lecture seule.
 	sshKeys := sshkeys.New(db, logger)
 	// Les unités systemd que les agents relèvent, en lecture seule.
@@ -232,10 +246,13 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	relay := restic.NewBroker(machines, db, nil, logger)
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
 	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
+	deployer.SetAuditor(journal)
 	actions.SetServiceUpdates(deployer)
 	// Une sonde liée à un service qui tombe pendant la fenêtre de santé d'un
 	// redéploiement : le veto du serveur (R-VIE-3).
 	probes.SetVetoer(deployer)
+	// Celle que la version prive de sa cible est mise en pause, avec le motif.
+	deployer.SetProbes(probes)
 	// Après un déploiement réussi, l'annuaire refait le verdict des adresses
 	// du service ; le moteur est celui de production (R-ADR-4).
 	declared.SetAddressJudge(directory.NewAddressChecker())
@@ -259,14 +276,14 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		probes: probes, declared: declared, updates: updates, statusPage: statusPage,
 		alerts: alerts, clockWatch: clockWatch, releaseKeyWatch: releaseKeyWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
 		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
-		releases: releases,
+		releases: releases, catalog: catalogModels, catalogImport: catalogImport,
 	}, nil
 }
 
 // serverOptions rend les options communes du serveur. Le direct (Live,
 // PublicLive) et le secret du mandataire sont à la charge de l'appelant.
 func (c *components) serverOptions(cfg config.Config) server.Options {
-	return server.Options{
+	options := server.Options{
 		Logger:          c.logger,
 		Version:         version.Number(),
 		Commit:          version.Commit(),
@@ -292,6 +309,7 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		Systemd:         c.systemd,
 		Links:           c.links,
 		HostConnections: c.hostConns,
+		Listening:       c.hostConns,
 		Roles:           c.roles,
 		Host:            c.machines,
 		Proxmox:         c.proxmox,
@@ -310,4 +328,11 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		ForwardUsers:    cfg.ForwardUsers,
 		MCPURL:          cfg.MCPURL,
 	}
+	// Pas d'interface qui porte un pointeur nul : sans clé de version, rien
+	// ne se relit.
+	if c.catalog != nil {
+		options.CatalogSync = c.catalog
+	}
+	options.CatalogImport = c.catalogImport
+	return options
 }

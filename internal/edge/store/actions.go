@@ -28,14 +28,18 @@ func (db *DB) InsertRun(ctx context.Context, run action.Run) (action.Run, error)
 	return run, err
 }
 
+// openServiceRun est le prédicat du verrou par service : un run ouvert, hors
+// veto. Une seule définition, lue par ServicesWithOpenRun et par les gestes
+// qui refusent tant qu'un ordre du service n'est pas fini.
+const openServiceRun = `service_id IS NOT NULL AND state IN ('queued', 'sent', 'accepted') AND action <> 'docker.rollback'`
+
 // ServicesWithOpenRun rend les services dont le verrou est pris : ceux qui ont
 // un run ouvert, hors veto. C'est le prédicat de l'index action_runs_service_busy
 // (migration 066), lu au lieu d'être éprouvé par une écriture : la carte, la
 // page de statut, les puces et la fiche en tirent « en cours ».
 func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT service_id FROM action_runs
-		WHERE service_id IS NOT NULL AND state IN ('queued', 'sent', 'accepted') AND action <> 'docker.rollback'`)
+		SELECT service_id FROM action_runs WHERE `+openServiceRun)
 	if err != nil {
 		return nil, fmt.Errorf("list services with open run: %w", err)
 	}
@@ -56,11 +60,20 @@ func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) 
 
 // InsertServiceRun fait comme InsertRun et écrit la version pending que
 // l'ordre crée dans la même transaction, puis la purge à 50 (R-D2-2,
-// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre.
+// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre. Un retour
+// (release.RevertsNumber) y réécrit aussi la déclaration (R-D2-3) : un refus
+// de l'annuaire n'écrit rien non plus.
 func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release action.ReleaseDraft) (action.Run, error) {
 	err := db.inTx(ctx, "insert service run", func(tx *sql.Tx) error {
 		if err := insertActionRun(ctx, tx, &run); err != nil {
 			return err
+		}
+		if release.RevertsNumber > 0 {
+			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, run.RequestedAt)
+			if err != nil {
+				return err
+			}
+			release.Snapshot = snapshot
 		}
 		return insertPendingRelease(ctx, tx, run, release)
 	})

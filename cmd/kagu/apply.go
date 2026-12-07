@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -22,6 +21,7 @@ import (
 )
 
 const applyUsage = `Usage : {command} apply [-config chemin] [-prune] [-yes] [-dry-run] <fichier>
+        {command} apply [-config chemin] [-yes] [-dry-run] --model <dossier> --machine <nom> --name <nom>
 
   Lit un fichier YAML (celui que « {command} export » écrit), montre ce qu'il
   changerait dans l'annuaire, demande confirmation, puis l'écrit. Le serveur
@@ -32,6 +32,11 @@ const applyUsage = `Usage : {command} apply [-config chemin] [-prune] [-yes] [-d
   -yes       confirme sans poser la question (obligatoire sans terminal)
   -dry-run   montre le plan et s'arrête
   -config    chemin du fichier de configuration
+  --model    déclare le service d'un modèle (dossier avec model.yml) au lieu
+             d'un fichier ; il est lu ici, refusé ici, et le plan est celui du
+             serveur
+  --machine  la machine du service (avec --model)
+  --name     le nom du service (avec --model)
 
   Une application arrêtée au milieu se reprend en relançant la même
   commande : ce qui est écrit ressort « inchangé ».
@@ -152,17 +157,25 @@ func applyCommand(args []string, in io.Reader, out io.Writer, interactive, color
 	prune := flags.Bool("prune", false, "supprime ce que le fichier ne nomme pas")
 	yes := flags.Bool("yes", false, "confirme sans poser la question")
 	dryRun := flags.Bool("dry-run", false, "montre le plan et s'arrête")
+	source := modelSource{}
+	flags.StringVar(&source.dir, "model", "", "dossier d'un modèle à déclarer")
+	flags.StringVar(&source.machine, "machine", "", "machine du service du modèle")
+	flags.StringVar(&source.name, "name", "", "nom du service du modèle")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return &refusal{message: err.Error()}
 	}
-	if flags.NArg() != 1 {
+	if err := source.check(flags.NArg()); err != nil {
 		flags.Usage()
-		return &refusal{message: "un seul fichier à appliquer, après les options"}
+		return err
 	}
-	file, err := readManifestFile(flags.Arg(0))
+	catalogs, err := lang.Load()
+	if err != nil {
+		return err
+	}
+	file, fileName, err := source.read(flags.Arg(0), catalogs, out)
 	if err != nil {
 		return err
 	}
@@ -170,13 +183,9 @@ func applyCommand(args []string, in io.Reader, out io.Writer, interactive, color
 	if err != nil {
 		return err
 	}
-	catalogs, err := lang.Load()
-	if err != nil {
-		return err
-	}
 	run := &applyRun{
 		client: newControlClient(cfg.StateDir), catalogs: catalogs, out: out, in: bufio.NewReader(in),
-		file: file, name: filepath.Base(flags.Arg(0)), prune: *prune, yes: *yes, dryRun: *dryRun, interactive: interactive,
+		file: file, name: fileName, prune: *prune, yes: *yes, dryRun: *dryRun, interactive: interactive,
 		colored: colored, actor: currentAccount(),
 	}
 	return run.execute(context.Background())

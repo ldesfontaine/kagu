@@ -13,7 +13,8 @@ import (
 
 const declaredServiceColumns = `s.id, s.machine_id, m.name, s.name, s.title, s.nature, s.category, s.origin,
 	s.compose_project, s.public_url, s.declared_by, COALESCE(s.environment_id, ''), COALESCE(e.project_id, ''),
-	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder, s.created_at, s.updated_at`
+	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder,
+	COALESCE(s.former_compose_project, ''), COALESCE(s.former_compose_dir, ''), s.created_at, s.updated_at`
 
 const declaredServiceFrom = ` FROM declared_services s JOIN machines m ON m.id = s.machine_id
 	LEFT JOIN environments e ON e.id = s.environment_id LEFT JOIN projects p ON p.id = e.project_id`
@@ -67,6 +68,9 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 		if err := insertUnit(ctx, tx, unit, position); err != nil {
 			return err
 		}
+	}
+	if err := insertFiles(ctx, tx, service); err != nil {
+		return err
 	}
 	return writeProvides(ctx, tx, service)
 }
@@ -190,7 +194,7 @@ func scanDeclaredService(row scanner) (directory.Service, error) {
 	err := row.Scan(&service.ID, &service.MachineID, &service.MachineName, &service.Name, &service.Title,
 		&nature, &category, &origin, &service.ComposeProject, &service.PublicURL, &declaredBy,
 		&service.EnvironmentID, &service.ProjectID, &service.ProjectName, &service.EnvironmentName,
-		&mode, &life, &service.Folder, &createdAt, &updatedAt)
+		&mode, &life, &service.Folder, &service.FormerComposeProject, &service.FormerComposeDir, &createdAt, &updatedAt)
 	if err != nil {
 		return directory.Service{}, err
 	}
@@ -245,8 +249,9 @@ func (scope partsScope) where(column string) (string, []any) {
 	return ` WHERE ` + strings.Join(conditions, ` AND `), args
 }
 
-// attachServiceParts remplit les unités et les fournitures des services lus :
-// deux lectures pour la liste entière, jamais deux par ligne.
+// attachServiceParts remplit les unités, leurs fichiers et les fournitures
+// des services lus : trois lectures pour la liste entière, jamais une par
+// ligne.
 func attachServiceParts(ctx context.Context, q querier, services []directory.Service, scope partsScope) error {
 	position := make(map[string]int, len(services))
 	for index, service := range services {
@@ -261,6 +266,11 @@ func attachServiceParts(ctx context.Context, q querier, services []directory.Ser
 			services[index].Units = append(services[index].Units, unit)
 		}
 	}
+	files, err := listFiles(ctx, q, scope)
+	if err != nil {
+		return err
+	}
+	attachFiles(services, position, files)
 	provides, err := listProvides(ctx, q, scope)
 	if err != nil {
 		return err
@@ -330,7 +340,7 @@ func (db *DB) PurgeDeclaredService(ctx context.Context, id string) (int, error) 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
 		}
-		return nil
+		return purgeFileContents(ctx, tx)
 	})
 	return lastRelease, err
 }
@@ -360,6 +370,6 @@ func (db *DB) DeleteDeclaredService(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
 		}
-		return nil
+		return purgeFileContents(ctx, tx)
 	})
 }

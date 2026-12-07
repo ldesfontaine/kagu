@@ -47,7 +47,7 @@ func TestR_ADR_9_RenderJoinsTheServiceNetwork(t *testing.T) {
 	if len(read.Networks) != 1 || !read.Networks[own].External {
 		t.Errorf("file-level networks %v, want only %s external", read.Networks, own)
 	}
-	if err := agentwire.CheckCompose(string(compose), service.ComposeProject, service.ID, dataDirs); err != nil {
+	if err := agentwire.CheckCompose(string(compose), service.ComposeProject, service.ID, dataDirs, nil); err != nil {
 		t.Fatalf("the agent refuses the file: %v", err)
 	}
 }

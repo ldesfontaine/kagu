@@ -3,8 +3,12 @@
 package releasetest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,4 +91,52 @@ func write(t testing.TB, name string, content []byte) {
 	if err := os.WriteFile(name, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// CatalogArchive écrit catalog.tar.gz : un dossier par modèle, son model.yml
+// dedans (nom -> texte du modèle), dans l'ordre des noms.
+func CatalogArchive(t testing.TB, models map[string]string) []byte {
+	t.Helper()
+	folders := make(map[string]map[string][]byte, len(models))
+	for name, text := range models {
+		folders[name] = map[string][]byte{"model.yml": []byte(text)}
+	}
+	return CatalogArchiveOf(t, folders)
+}
+
+// CatalogArchiveOf écrit une archive de catalogue dont les dossiers portent
+// les fichiers donnés (nom du dossier -> nom du fichier -> contenu) : un
+// model.yml, et les images d'un import. Dossiers et fichiers y sont dans
+// l'ordre des noms.
+func CatalogArchiveOf(t testing.TB, folders map[string]map[string][]byte) []byte {
+	t.Helper()
+	var raw bytes.Buffer
+	writer := tar.NewWriter(&raw)
+	write := func(header tar.Header, content []byte) {
+		if err := writer.WriteHeader(&header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(folders)) {
+		write(tar.Header{Name: name + "/", Typeflag: tar.TypeDir, Mode: 0o755}, nil)
+		for _, file := range slices.Sorted(maps.Keys(folders[name])) {
+			content := folders[name][file]
+			write(tar.Header{Name: name + "/" + file, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content))}, content)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zipper := gzip.NewWriter(&out)
+	if _, err := zipper.Write(raw.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := zipper.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }

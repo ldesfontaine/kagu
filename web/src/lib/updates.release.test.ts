@@ -8,8 +8,8 @@ import { failedUpdate, upgradeBlocker } from "./updates";
 
 function release(state: ReleaseState, reason = ""): ServiceRelease {
   return {
-    number: 2, state, reason, image_digests: null, judged_by: "none", run_id: null, actor_kind: "operator", actor_name: "lucas",
-    compose_sha256: "", snapshot: {}, requested_at: "2026-09-22T12:00:00Z", settled_at: null,
+    number: 2, label: "29.0.4", shown_label: "29.0.4", state, reason, image_digests: null, judged_by: "none", run_id: null, actor_kind: "operator", actor_name: "lucas",
+    compose_sha256: "", snapshot: {}, requested_at: "2026-09-22T12:00:00Z", settled_at: null, reverts_number: null, revertible: false, revert_refusal: "",
   };
 }
 

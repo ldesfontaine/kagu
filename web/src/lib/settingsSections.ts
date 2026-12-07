@@ -5,6 +5,7 @@ export const settingsSections = [
   { id: "modules", titleKey: "settings.section_modules" },
   { id: "notifications", titleKey: "settings.section_notifications" },
   { id: "e-mails", titleKey: "settings.section_mail" },
+  { id: "catalogue", titleKey: "settings.section_catalog" },
   { id: "fin-de-support", titleKey: "settings.section_lifecycle" },
   { id: "agent-ia", titleKey: "settings.section_ai" },
   { id: "a-propos", titleKey: "settings.section_about" },

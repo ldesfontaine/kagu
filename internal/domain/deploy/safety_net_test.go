@@ -227,7 +227,7 @@ func TestR_D2_4_EveryRedeployWithAnActiveReleaseCarriesTheNet(t *testing.T) {
 	})
 	t.Run("redéployer après un premier déploiement raté", func(t *testing.T) {
 		b := newNetBench(t)
-		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil)
+		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,7 +374,7 @@ func TestR_VIE_3_OnlyALinkedProbeInItsWindowVetoes(t *testing.T) {
 	t.Run("premier déploiement", func(t *testing.T) {
 		b := newNetBench(t)
 		watching := b.linkedProbe(t, "site", b.service.ID)
-		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil)
+		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -477,7 +477,7 @@ func TestR_D2_4_AnAgentThatCannotGoBackIsRefusedTheRedeploy(t *testing.T) {
 	}
 	before := len(netReleases(t, b))
 
-	if _, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil); !errors.Is(err, deploy.ErrRollbackUnavailable) {
+	if _, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil, ""); !errors.Is(err, deploy.ErrRollbackUnavailable) {
 		t.Fatalf("redeploy: %v, want %v", err, deploy.ErrRollbackUnavailable)
 	}
 	if updates := b.runsOfKind(t, agentwire.KindDockerUpdate); len(updates) != 0 {
@@ -506,4 +506,132 @@ func assertVetoAuditNamesTheProbe(t *testing.T, b *netBench, runID string, faile
 		return
 	}
 	t.Error("no action.order line for the veto")
+}
+
+// R-D2-4 : la remise relit le texte de chaque fichier déclaré par son
+// empreinte (l'instantané ne le porte pas) : un fichier de la version active
+// revient avec son contenu, jamais vide.
+func TestR_D2_4_TheRestoredDeclarationKeepsTheTextOfItsFiles(t *testing.T) {
+	b := newNetBench(t)
+	withFile := b.declaration(t).Definition()
+	for index := range withFile.Units {
+		if withFile.Units[index].Name == "app" {
+			withFile.Units[index].Files = []directory.FileDefinition{{Name: "nginx.conf", Path: "/etc/nginx/nginx.conf", Content: "worker_processes 1;\n"}}
+		}
+	}
+	if _, err := b.directory.UpdateService(asLucas(), b.service.ID, withFile); err != nil {
+		t.Fatal(err)
+	}
+	b.deployed(t)
+	active := definitionText(t, b.declaration(t))
+	b.changeDeclaration(t)
+	b.redeploying(t)
+	b.report(t, b.lastUpdate(t).ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion)
+
+	got := b.declaration(t)
+	if text := definitionText(t, got); text != active {
+		t.Errorf("the declaration should be the active snapshot\n got %s\nwant %s", text, active)
+	}
+	for _, unit := range got.Units {
+		for _, file := range unit.Files {
+			if file.Content != "worker_processes 1;\n" || file.Size != len(file.Content) {
+				t.Errorf("%s holds %q (%d bytes)", file.Name, file.Content, file.Size)
+			}
+		}
+	}
+	if len(got.Units[0].Files)+len(got.Units[1].Files) != 1 {
+		t.Errorf("the restored declaration lost its file: %+v", got.Units)
+	}
+}
+
+// R-VIE-3, ARB-85 : une sonde qui vise un port que la version active publie et
+// que la nouvelle ne publie plus ne fait pas revenir cette version : elle est
+// mise en pause, avec le motif, par l'acteur « probes ».
+func TestR_VIE_3_AProbeOfAPortTheReleaseDropsIsPausedNotVetoed(t *testing.T) {
+	b := newNetBench(t)
+	watching := b.tcpProbe(t, "web", "192.0.2.10:8080")
+	b.deployed(t)
+	b.republishApp(t, "9090:80")
+	b.redeploying(t)
+	netWireVeto(t, b)
+
+	b.probeSays(t, watching.ID, probe.OutcomeDown, probe.DefaultFailureThreshold)
+	b.expectNoVeto(t)
+	found, err := b.db.GetProbe(context.Background(), watching.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.Status != probe.StatusPaused || found.LastReason != probe.ReasonTargetChanged {
+		t.Fatalf("the probe should be paused for target_changed: %q %q", found.Status, found.LastReason)
+	}
+	events, err := b.db.ListAuditEvents(context.Background(), audit.Query{ObjectID: watching.ID, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused := 0
+	for _, event := range events {
+		if event.Action == audit.ProbePause && event.Details["reason"] == string(probe.ReasonTargetChanged) && event.Actor == audit.Rule("probes") {
+			paused++
+		}
+	}
+	if paused != 1 {
+		t.Fatalf("one probe.pause by probes with the reason expected, got %d in %+v", paused, events)
+	}
+}
+
+// R-VIE-3, ARB-85, sécurité : seule la cible que la version abandonne se met en
+// pause. Un port que la nouvelle version publie encore, ou que l'ancienne ne
+// publiait pas, est une vraie panne : le veto part. Une sonde déjà en pause
+// ne repart pas, et la reprise efface le motif.
+func TestR_VIE_3_OnlyATargetTheReleaseDropsSkipsTheVeto(t *testing.T) {
+	cases := []struct {
+		name   string
+		target string
+		ports  []string
+	}{
+		{"port gardé par la version", "192.0.2.10:8080", []string{"8080:80", "8443:443"}},
+		{"port que l'ancienne version ne publiait pas", "192.0.2.10:5432", []string{"9090:80"}},
+		{"port nouveau de la version", "192.0.2.10:9090", []string{"9090:80"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newNetBench(t)
+			watching := b.tcpProbe(t, "web", c.target)
+			b.deployed(t)
+			b.republishApp(t, c.ports...)
+			b.redeploying(t)
+			netWireVeto(t, b)
+
+			b.probeSays(t, watching.ID, probe.OutcomeDown, probe.DefaultFailureThreshold)
+			if vetoes := b.runsOfKind(t, agentwire.KindDockerRollback); len(vetoes) != 1 {
+				t.Fatalf("docker.rollback sent %d times, want once", len(vetoes))
+			}
+			found, err := b.db.GetProbe(context.Background(), watching.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found.Status == probe.StatusPaused {
+				t.Fatal("a real failure must not pause the probe")
+			}
+		})
+	}
+	t.Run("reprise", func(t *testing.T) {
+		b := newNetBench(t)
+		watching := b.tcpProbe(t, "web", "192.0.2.10:8080")
+		b.deployed(t)
+		b.republishApp(t, "9090:80")
+		b.redeploying(t)
+		netWireVeto(t, b)
+		b.probeSays(t, watching.ID, probe.OutcomeDown, probe.DefaultFailureThreshold)
+		if err := b.probes.Resume(asLucas(), watching.ID); err != nil {
+			t.Fatal(err)
+		}
+		found, err := b.db.GetProbe(context.Background(), watching.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found.LastReason == probe.ReasonTargetChanged {
+			t.Fatal("resuming should clear the pause reason")
+		}
+	})
 }

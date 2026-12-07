@@ -12,7 +12,8 @@ import (
 // Render écrit le compose.yml d'un service déclaré, et rend ses dossiers de
 // données : l'agent crée data/<dir> pour chacun, le Dir que l'annuaire a
 // figé (R-VIE-7). Le fichier ne dit que ce que l'annuaire sait (l'image
-// épinglée, la commande, les ports, les dossiers de données, les variables,
+// épinglée, la commande, les ports, les dossiers de données, les fichiers
+// déclarés et leur empreinte, les variables,
 // les ports internes, les unités attendues, le contrôle de santé, la limite
 // de mémoire, le rattachement, le réseau du service avec le proxy) : ni
 // autre réseau, ni privilège, ni build. L'écriture est celle d'agentwire.RenderCompose, que
@@ -20,12 +21,15 @@ import (
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
 // fichier, octet pour octet. address est l'hôte de la première adresse du
 // service, vide s'il n'en a pas : c'est la valeur de ${address}. L'adresse
-// fixe du proxy n'est pas encore posée (D5).
+// fixe, kagu-proxy et host-gateway ne se posent que sur l'unité « proxy » du
+// service du socle qui fournit le proxy (R-D5-15) : la forme vient d'ici,
+// jamais d'une clé de l'apply.
 func Render(service directory.Service, address string) (compose []byte, dataDirs []string, err error) {
 	if err := check(service); err != nil {
 		return nil, nil, err
 	}
 	units := make([]agentwire.ComposeUnit, 0, len(service.Units))
+	seatsTheProxy := service.SeatsTheProxy()
 	for _, unit := range service.Units {
 		env, err := renderedEnv(unit.Env, address)
 		if err != nil {
@@ -35,7 +39,7 @@ func Render(service directory.Service, address string) (compose []byte, dataDirs
 			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataMounts: composeMountsOf(unit.DataMounts),
 			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
 			Env: env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health,
-			JoinProxy: unit.JoinProxy,
+			JoinProxy: unit.JoinProxy, ProxySeat: seatsTheProxy && unit.Name == agentwire.ProxySeatUnit, Files: composeFilesOf(unit.Files), ConfDir: unit.ConfDir,
 		})
 	}
 	compose, dataDirs, err = agentwire.RenderCompose(service.ComposeProject, service.ID, units)
@@ -55,13 +59,38 @@ func composeMountsOf(mounts []directory.DataMount) []agentwire.ComposeMount {
 	return composed
 }
 
+// composeFilesOf rend les fichiers déclarés tels que le fichier les monte :
+// nom, chemin et empreinte, jamais le contenu.
+func composeFilesOf(files []directory.File) []agentwire.ComposeFile {
+	var composed []agentwire.ComposeFile
+	for _, file := range files {
+		composed = append(composed, agentwire.ComposeFile{Name: file.Name, Path: file.Path, SHA256: file.SHA256})
+	}
+	return composed
+}
+
+// orderFilesOf rend les fichiers déclarés du service tels que l'ordre les
+// porte, contenus compris : l'agent les écrit sous conf/<unité>/. Un contenu
+// n'a pas de secret (R-D4-5) : il va dans les paramètres du run.
+func orderFilesOf(service directory.Service) []agentwire.OrderFile {
+	var files []agentwire.OrderFile
+	for _, unit := range service.Units {
+		for _, file := range unit.Files {
+			files = append(files, agentwire.OrderFile{
+				Unit: unit.Name, Name: file.Name, SHA256: file.SHA256, Content: []byte(file.Content), Refs: file.Refs,
+			})
+		}
+	}
+	return files
+}
+
 // refusalOf dit, avec la clé de l'annuaire, quelle valeur ne s'écrit pas
 // dans le fichier : l'opérateur la corrige dans la fiche du service.
 func refusalOf(err error) error {
 	switch {
 	case errors.Is(err, agentwire.ErrComposeProject):
 		return directory.ErrComposeProjectInvalid
-	case errors.Is(err, agentwire.ErrComposeUnits):
+	case errors.Is(err, agentwire.ErrComposeUnits), errors.Is(err, agentwire.ErrComposeProxySeat):
 		return directory.ErrUnitsInvalid
 	case errors.Is(err, agentwire.ErrComposeUnitName):
 		return directory.ErrUnitNameInvalid
@@ -85,6 +114,10 @@ func refusalOf(err error) error {
 		return directory.ErrDependsOnInvalid
 	case errors.Is(err, agentwire.ErrComposeHealth):
 		return directory.ErrHealthInvalid
+	case errors.Is(err, agentwire.ErrComposeConfFile):
+		return directory.ErrFileInvalid
+	case errors.Is(err, agentwire.ErrComposeConfDir):
+		return directory.ErrConfDirInvalid
 	case errors.Is(err, agentwire.ErrComposeTooLarge):
 		return ErrComposeTooLarge
 	}

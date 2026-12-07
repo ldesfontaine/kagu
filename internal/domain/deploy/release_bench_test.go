@@ -100,26 +100,34 @@ func newReleaseBench(t *testing.T, options releaseOptions) *releaseBench {
 	b.actions.SetServiceUpdates(b.deployer)
 	b.actions.SetServiceLives(b.deployer)
 
+	b.service = b.declare(t, "nextcloud", !options.unplaced)
+	return b
+}
+
+// declare crée un service de la machine du banc : app (un port, un dossier
+// de données) et db ; placed le range dans un projet à lui.
+func (b *releaseBench) declare(t *testing.T, name string, placed bool) directory.Service {
+	t.Helper()
 	definition := directory.ServiceDefinition{
-		MachineID: releaseMachineID, Name: "nextcloud", Nature: directory.NatureApplication,
-		Origin: directory.OriginCompose, ComposeProject: "nextcloud",
+		MachineID: releaseMachineID, Name: name, Nature: directory.NatureApplication,
+		Origin: directory.OriginCompose, ComposeProject: name,
 		Units: []directory.UnitDefinition{
-			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80"}},
+			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80"}, DataMounts: []directory.DataMount{{Name: "data", Path: "/var/www/html"}}},
 			{Name: "db", Image: "postgres", Version: "16.4"},
 		},
 	}
-	if !options.unplaced {
-		project, err := b.directory.CreateProject(ctx, directory.ProjectDefinition{Name: "cloud"})
+	if placed {
+		project, err := b.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "cloud-" + name})
 		if err != nil {
 			t.Fatal(err)
 		}
 		definition.EnvironmentID = project.Environments[0].ID
 	}
-	b.service, err = b.directory.CreateService(operator(), definition)
+	created, err := b.directory.CreateService(operator(), definition)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return b
+	return created
 }
 
 func operator() context.Context {
@@ -129,13 +137,13 @@ func operator() context.Context {
 // report fait parler l'agent : le résultat d'un run, comme le signal le porte.
 func (b *releaseBench) report(t *testing.T, runID string, state agentwire.ActionState, reason string) {
 	t.Helper()
-	reportRun(t, b.actions, releaseMachineID, runID, state, reason)
+	reportRun(t, b.actions, releaseMachineID, runID, state, reason, nil)
 }
 
 // deployed : le premier « Déployer », réussi.
 func (b *releaseBench) deployed(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(operator(), b.service.ID, nil)
+	run, err := b.deployer.Deploy(operator(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +154,7 @@ func (b *releaseBench) deployed(t *testing.T) action.Run {
 // redeploy : un « Redéployer », dont l'agent rapporte ce résultat.
 func (b *releaseBench) redeploy(t *testing.T, state agentwire.ActionState, reason string) action.Run {
 	t.Helper()
-	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil)
+	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

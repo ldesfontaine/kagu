@@ -39,6 +39,8 @@ Commandes :
   release   verify <fichier> : vérifie qu'un fichier appartient à une version signée ;
             import <dossier> : copie une version vérifiée, pour mettre à jour les agents (option -config) ;
             sign, keygen : pour publier une version
+  catalog   import <archive> : range dans le catalogue les modèles d'une archive apportée
+            à la main, en root, par le serveur qui tourne (option -config)
   backup    restore : restaure une sauvegarde chiffrée de la base, hors ligne
             (options -key -state ; phrase de passe sur l'entrée standard)
   version   affiche la version
@@ -87,6 +89,8 @@ func main() {
 		err = runSecrets(os.Args[2:])
 	case "release":
 		err = runRelease(os.Args[2:])
+	case "catalog":
+		err = runCatalog(os.Args[2:])
 	case "backup":
 		err = runBackup(os.Args[2:])
 	case "version":

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -42,6 +43,13 @@ type Store interface {
 	// rangé et le passe en « managed » ; ErrManagedUnplaced s'il n'est pas
 	// rangé, ErrFolderTaken si le dossier est pris sur sa machine.
 	ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error
+	// AdoptDeclaredService écrit « Confirmer » dans une transaction : le
+	// rangement, les dossiers relevés des unités, la prise en main ;
+	// ErrAdoptNotObserved si le service n'est plus observé.
+	AdoptDeclaredService(ctx context.Context, adopt Adopt) error
+	// UnadoptDeclaredService rend la main : ErrUnadoptStarted après le
+	// premier démarrage, ErrUnadoptNotAdopted sans avant à rendre.
+	UnadoptDeclaredService(ctx context.Context, id string, at time.Time) error
 	// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux
 	// pour un service observé ou absent, ou déjà dans cette vie.
 	SetDeclaredServiceLife(ctx context.Context, id string, life Life) (bool, error)
@@ -67,6 +75,7 @@ type Store interface {
 	InsertProject(ctx context.Context, project Project) error
 	UpdateProject(ctx context.Context, project Project) error
 	GetProject(ctx context.Context, id string) (Project, error)
+	ListProjects(ctx context.Context) ([]Project, error)
 	// DeleteProject relit le plan du projet et le retire dans la même
 	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error
@@ -98,6 +107,12 @@ type Store interface {
 	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
 	// vide si personne.
 	AddressHostHolder(ctx context.Context, host string) (string, error)
+	// ListUnmigratedAddresses rend les services dont la public_url n'est
+	// reprise par aucune de leurs adresses.
+	ListUnmigratedAddresses(ctx context.Context) ([]UnmigratedAddress, error)
+	// ClearPublicURL efface la public_url d'un service et date le service ;
+	// ErrNotFound s'il n'existe plus.
+	ClearPublicURL(ctx context.Context, id string, at time.Time) error
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
 	// MachineReach rend l'adresse par laquelle la machine se présente à serve
@@ -160,6 +175,10 @@ type Directory struct {
 	auditor  *audit.Recorder
 	logger   *slog.Logger
 	now      func() time.Time
+	// installing range les installations du catalogue l'une après l'autre :
+	// le jugement et l'écriture tiennent ensemble, sans quoi deux gestes
+	// simultanés déclarent deux proxys sur une machine (R-D5-1, ARB-91).
+	installing sync.Mutex
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
@@ -205,6 +224,26 @@ func (d *Directory) changed() {
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
 	return d.createService(ctx, definition, placement{})
+}
+
+// InstallService déclare le service d'un modèle du catalogue (catalog.install),
+// sans rien déployer. admit juge le modèle sur ce que la base tient, sous le
+// verrou des installations : son refus n'écrit rien. L'audit garde le modèle
+// d'où il vient, en plus de la création.
+func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string, admit func(ctx context.Context) error) (Service, error) {
+	d.installing.Lock()
+	defer d.installing.Unlock()
+	if err := admit(ctx); err != nil {
+		return Service{}, err
+	}
+	created, err := d.CreateService(ctx, definition)
+	if err != nil {
+		return Service{}, err
+	}
+	event := serviceEvent(audit.ServiceInstall, created)
+	event.Details["model"] = model
+	d.auditor.Record(ctx, event)
+	return created, nil
 }
 
 // NewEnvironment est l'environnement qu'une déclaration crée dans un projet
@@ -685,8 +724,23 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		DependsOn:     slices.Clone(definition.DependsOn),
 		Health:        definition.Health.Clone(),
 		JoinProxy:     definition.JoinProxy,
+		Files:         filesOf(definition.Files),
+		ConfDir:       definition.ConfDir,
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
+}
+
+// filesOf rend les fichiers d'une définition complétée, chacun avec sa
+// taille, les noms qu'il cite et sa place.
+func filesOf(definitions []FileDefinition) []File {
+	var files []File
+	for position, file := range definitions {
+		files = append(files, File{
+			Name: file.Name, Path: file.Path, Content: file.Content, SHA256: file.SHA256,
+			Size: len(file.Content), Refs: agentwire.FileRefs(file.Content), Position: position,
+		})
+	}
+	return files
 }
 
 // DeleteServicePlan dit ce que DeleteService ferait : les sondes et les

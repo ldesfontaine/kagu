@@ -271,12 +271,13 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 // d'action, chacune avec sa raison : elles écrivent un objet au lieu d'agir
 // sur lui, n'écrivent que dans la base et se défont par un verbe.
 var levelOneWrites = map[string]string{
-	"link.declare":           "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
-	"link.remove":            "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
-	"service.address.remove": "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
-	"project.create":         "un projet se crée comme un objet ; project.delete le retire",
-	"project.update":         "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
-
+	"link.declare":            "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
+	"link.remove":             "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
+	"service.address.remove":  "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
+	"catalog.install":         "déclare un modèle comme un objet, sans rien déployer ; service.discard le retire (D5, R-D5-14)",
+	"project.create":          "un projet se crée comme un objet ; project.delete le retire",
+	"project.update":          "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
+	"service.release.label":   "renommer une version n'écrit que son nom dans la base (R-D2-12) ; il se défait par lui-même",
 	"machine.public_name.set": "le nom public n'écrit que dans la base (D5 R-D5-22) ; il se défait par lui-même avec l'ancienne valeur",
 }
 
@@ -539,6 +540,19 @@ func registryWith(t *testing.T, base *verb.Registry, extra verb.Verb) *verb.Regi
 		t.Fatal(err)
 	}
 	return registry
+}
+
+// registryReplacing est registryWith pour un verbe qui prend la route d'un
+// verbe de base : celui-ci en sort, le témoin y entre à sa place.
+func registryReplacing(t *testing.T, base *verb.Registry, extra verb.Verb) *verb.Registry {
+	t.Helper()
+	kept := &verb.Registry{}
+	for _, offered := range base.All() {
+		if offered.Route != extra.Route {
+			kept.MustRegister(offered)
+		}
+	}
+	return registryWith(t, kept, extra)
 }
 
 // useRegistry remplace le registre par défaut le temps du test.

@@ -103,6 +103,10 @@ type updateMarker struct {
 	Deadline time.Time                 `json:"deadline"`
 	Safety   agentwire.ServiceRollback `json:"safety"`
 	Env      string                    `json:"env,omitempty"`
+	// Les clés des fichiers déclarés gardés sous conf.previous/ ; Conf dit que
+	// la montée les a gardés (un marqueur d'avant n'y touche pas).
+	Conf     bool     `json:"conf,omitempty"`
+	ConfKeys []string `json:"conf_keys,omitempty"`
 	// Les redémarrages déjà comptés par conteneur avant la montée : seuls
 	// ceux d'après sont un défaut.
 	Restarts map[string]int `json:"restarts,omitempty"`
@@ -251,7 +255,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	if _, found, err := t.loadMarker(project); found || err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonBusy, fmt.Errorf("an update of %s is already being judged", project))
 	}
-	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode); err != nil {
+	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonNoPrevious, err)
 	}
 	marker := updateMarker{
@@ -262,12 +266,23 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	if job.hasEnv {
 		marker.Env = envRemove
 		if _, err := dir.Lstat(envFileName); err == nil {
-			if err := copyRegular(dir, envFileName, previousEnvName, envFileMode); err != nil {
+			if err := copyRegular(dir, envFileName, previousEnvName, envFileMode, agentwire.MaxComposeBytes); err != nil {
 				return updateMarker{}, refuseWith(agentwire.ReasonPathUnwritable, err)
 			}
 			marker.Env = envRestore
 		}
 	}
+	kept, err := keepConfFiles(dir)
+	if err != nil {
+		// Un lien listé garde la raison de judgeConfFile (path_outside_right).
+		reason := agentwire.ReasonPathUnwritable
+		var judged *orderError
+		if errors.As(err, &judged) {
+			reason, err = judged.reason, judged.cause
+		}
+		return updateMarker{}, refuseWith(reason, err)
+	}
+	marker.Conf, marker.ConfKeys = true, kept
 	if err := t.saveMarker(marker); err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonStateUnwritable, err)
 	}
@@ -275,13 +290,13 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 }
 
 // copyRegular copie un fichier ordinaire du dossier du service ; un lien
-// symbolique n'est jamais suivi.
-func copyRegular(dir *os.Root, from, to string, mode os.FileMode) error {
+// symbolique n'est jamais suivi ; maxBytes est la borne de ce fichier.
+func copyRegular(dir *os.Root, from, to string, mode os.FileMode, maxBytes int64) error {
 	info, err := dir.Lstat(from)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > agentwire.MaxComposeBytes {
+	if !info.Mode().IsRegular() || info.Size() > maxBytes {
 		return fmt.Errorf("%s is not a regular file of a reasonable size", from)
 	}
 	content, err := dir.ReadFile(from)
@@ -291,14 +306,20 @@ func copyRegular(dir *os.Root, from, to string, mode os.FileMode) error {
 	return fsx.WriteAtomic(dir, to, content, mode)
 }
 
-// restoreFiles remet le compose.yml et l'.env d'avant la montée.
+// restoreFiles remet le compose.yml, l'.env et les fichiers déclarés d'avant
+// la montée.
 func restoreFiles(dir *os.Root, marker updateMarker) error {
-	if err := copyRegular(dir, previousComposeName, composeFileName, composeFileMode); err != nil {
+	if err := copyRegular(dir, previousComposeName, composeFileName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return err
+	}
+	if marker.Conf {
+		if err := restoreConfFiles(dir, marker.ConfKeys); err != nil {
+			return err
+		}
 	}
 	switch marker.Env {
 	case envRestore:
-		return copyRegular(dir, previousEnvName, envFileName, envFileMode)
+		return copyRegular(dir, previousEnvName, envFileName, envFileMode, agentwire.MaxComposeBytes)
 	case envRemove:
 		if err := dir.Remove(envFileName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err

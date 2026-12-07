@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -190,6 +191,11 @@ func TestDeployReport_RefusesASectionOutsideTheProtocol(t *testing.T) {
 		"one unit too many":             `{"image_digests":` + unitsJSON(agentwire.MaxComposeUnits+1) + `}`,
 		"a verdict of the server":       `{"image_digests":` + app + `,"judged_by":"probes"}`,
 		"a verdict outside the list":    `{"image_digests":` + app + `,"judged_by":"manual"}`,
+		"a file that climbs":            `{"files":{"web/../../.env":"` + strings.Repeat("ab", 32) + `"}}`,
+		"a file without unit":           `{"files":{"nginx.conf":"` + strings.Repeat("ab", 32) + `"}}`,
+		"a file digest prefixed":        `{"files":{"web/nginx.conf":"sha256:` + strings.Repeat("ab", 32) + `"}}`,
+		"a file digest in capitals":     `{"files":{"web/nginx.conf":"` + strings.Repeat("AB", 32) + `"}}`,
+		"one file too many":             `{"files":` + filesJSON(agentwire.MaxConfFiles+1) + `}`,
 	} {
 		err := b.service.Record(context.Background(), machineID, deployResult(t, run.ID, agentwire.ActionSucceeded, section))
 		if !errors.Is(err, action.ErrReportInvalid) {
@@ -209,6 +215,7 @@ func TestDeployReport_AcceptsASectionWithinTheProtocol(t *testing.T) {
 		"stable":                   `{"image_digests":{"app":"` + digestOf("b") + `"},"judged_by":"stable","env_names":["url","database__connection__password"]}`,
 		"not judged":               `{"image_digests":{"app":"` + digestOf("c") + `","db":"` + digestOf("d") + `"}}`,
 		"a unit with a dot":        `{"image_digests":{"app.v2":"` + digestOf("e") + `"}}`,
+		"the most files":           `{"files":` + filesJSON(agentwire.MaxConfFiles) + `}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBenchReporting(t, "docker.deploy,docker.update")
@@ -254,4 +261,14 @@ func TestR_D2_1_TheReleaseKeepsTheDigestsAndTheJudgeOfItsReport(t *testing.T) {
 	if _, judgedBy := releaseOfRun(t, unjudged, first); judgedBy != "none" {
 		t.Fatalf("an unjudged release reads %q, want none", judgedBy)
 	}
+}
+
+// filesJSON : la section files de count fichiers déclarés, une empreinte
+// chacun.
+func filesJSON(count int) string {
+	entries := make([]string, 0, count)
+	for index := range count {
+		entries = append(entries, `"web/f`+strconv.Itoa(index)+`.conf":"`+strings.Repeat("ab", 32)+`"`)
+	}
+	return "{" + strings.Join(entries, ",") + "}"
 }

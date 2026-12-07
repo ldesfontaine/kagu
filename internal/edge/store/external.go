@@ -32,7 +32,7 @@ func externalSourceScope(column, destinationID, machineID string) seal.Scope {
 }
 
 const externalDestinationColumns = `id, name, kind, endpoint, bucket, region, prefix, keep_daily, keep_weekly, keep_monthly,
-	database_included, created_at, tested_at, test_state, test_reason, scoped, locked, single_machine, unlocked_reason`
+	database_included, created_at, tested_at, test_state, test_reason, scoped, locked, single_machine, unlocked_reason, sftp_host_key_fp`
 
 func scanExternalDestination(row scanner) (restic.Destination, error) {
 	var destination restic.Destination
@@ -43,7 +43,7 @@ func scanExternalDestination(row scanner) (restic.Destination, error) {
 	err := row.Scan(&destination.ID, &destination.Name, &destination.Kind, &destination.Endpoint, &destination.Bucket,
 		&destination.Region, &destination.Prefix, &retention.Daily, &retention.Weekly, &retention.Monthly,
 		&destination.DatabaseIncluded, &createdAt, &testedAt, &destination.Test.State, &destination.Test.Reason,
-		&scoped, &locked, &singleMachine, &destination.Verdict.UnlockedReason)
+		&scoped, &locked, &singleMachine, &destination.Verdict.UnlockedReason, &destination.SFTPHostKeyFP)
 	destination.CreatedAt = time.Unix(createdAt, 0)
 	destination.Test.At = timeOf(testedAt)
 	destination.Verdict.Scoped, destination.Verdict.Locked, destination.Verdict.SingleMachine = boolOf(scoped), boolOf(locked), boolOf(singleMachine)
@@ -179,6 +179,29 @@ func (db *DB) NoteExternalVerdict(ctx context.Context, id string, verdict restic
 	return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
 }
 
+// NoteExternalSFTP garde la clé publique de la source et épingle l'empreinte
+// de l'hôte : une seule fois, la première posée reste. La comparaison se fait
+// ici, dans la transaction : un rapport d'une autre empreinte, arrivé en même
+// temps que le premier, ne garde rien (ErrHostKeyPinnedOther).
+func (db *DB) NoteExternalSFTP(ctx context.Context, destinationID, machineID, publicKey, hostKeyFP string) error {
+	return db.inTx(ctx, "noting an external sftp key", func(tx *sql.Tx) error {
+		pinned, err := tx.ExecContext(ctx, `UPDATE external_destinations SET sftp_host_key_fp = ? WHERE id = ? AND sftp_host_key_fp IN ('', ?)`,
+			hostKeyFP, destinationID, hostKeyFP)
+		if err != nil {
+			return fmt.Errorf("pin external sftp host key: %w", err)
+		}
+		if err := notFoundIfNoRow(pinned, restic.ErrHostKeyPinnedOther); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE external_sources SET sftp_public_key = ? WHERE destination_id = ? AND machine_id = ?`,
+			publicKey, destinationID, machineID)
+		if err != nil {
+			return fmt.Errorf("note external sftp public key: %w", err)
+		}
+		return notFoundIfNoRow(result, restic.ErrDestinationNotFound)
+	})
+}
+
 // ResetExternalTest efface le verdict et les essais des sources, d'un coup.
 func (db *DB) ResetExternalTest(ctx context.Context, id string) error {
 	return db.inTx(ctx, "resetting an external test", func(tx *sql.Tx) error {
@@ -284,7 +307,7 @@ const externalSourceColumns = `s.destination_id, s.machine_id, m.name, s.repo_pa
 	s.retain_at, s.retain_run_id, s.retain_state, s.retain_reason,
 	s.verify_at, s.verify_success_at, s.verify_run_id, s.verify_state, s.verify_reason, s.verify_snapshots, s.verify_files, s.verify_bytes,
 	s.witness_run_id, s.witness_state, s.witness_reason, s.witness_outcome,
-	s.neighbour_run_id, s.neighbour_state, s.neighbour_reason, s.neighbour_outcome`
+	s.neighbour_run_id, s.neighbour_state, s.neighbour_reason, s.neighbour_outcome, s.sftp_public_key`
 
 const externalSourceFrom = ` FROM external_sources s JOIN machines m ON m.id = s.machine_id`
 
@@ -298,7 +321,7 @@ func scanExternalSource(row scanner) (restic.ExternalSource, error) {
 		&verifyAt, &verifySuccessAt, &source.Verify.RunID, &source.Verify.State, &source.Verify.Reason,
 		&source.Verify.Snapshots, &source.Verify.Files, &source.Verify.Bytes,
 		&source.Witness.RunID, &source.Witness.State, &source.Witness.Reason, &source.Witness.Outcome,
-		&source.Neighbour.RunID, &source.Neighbour.State, &source.Neighbour.Reason, &source.Neighbour.Outcome)
+		&source.Neighbour.RunID, &source.Neighbour.State, &source.Neighbour.Reason, &source.Neighbour.Outcome, &source.SFTPPublicKey)
 	source.ProvisionedAt = timeOf(provisionedAt)
 	source.Retain.At = timeOf(retainAt)
 	source.Verify.At = timeOf(verifyAt)

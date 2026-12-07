@@ -185,7 +185,7 @@ func TestR_D1_4_ASignedOrderCannotTakeTheNameOfAnotherUnit(t *testing.T) {
 		t.Fatalf("the variant is not the one wanted:\n%s", clash)
 	}
 	params := agentwire.DockerParams{ServiceID: order.ServiceID, Project: order.Project, Folder: order.Project, Compose: clash, DataDirs: []string{"app", "db"}}
-	if err := agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs); err == nil {
+	if err := agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, nil); err == nil {
 		t.Fatal("CheckCompose accepted a folder on the name of another unit")
 	}
 	judged, err := decodeOrder(longOrder(1, agentwire.KindDockerDeploy, params))

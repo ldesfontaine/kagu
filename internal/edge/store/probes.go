@@ -181,10 +181,10 @@ func (db *DB) DeleteProbe(ctx context.Context, id string) error {
 
 // SetProbeStatus met l'état et remet les compteurs à zéro : après une
 // pause, ce que la sonde valait ne dit plus rien de la cible.
-func (db *DB) SetProbeStatus(ctx context.Context, id string, status probe.Status) error {
+func (db *DB) SetProbeStatus(ctx context.Context, id string, status probe.Status, reason probe.Reason) error {
 	result, err := db.sql.ExecContext(ctx,
-		`UPDATE probes SET status = ?, consecutive_failures = 0, consecutive_successes = 0 WHERE id = ?`,
-		string(status), id)
+		`UPDATE probes SET status = ?, last_reason = ?, consecutive_failures = 0, consecutive_successes = 0 WHERE id = ?`,
+		string(status), string(reason), id)
 	if err != nil {
 		return fmt.Errorf("set probe status: %w", err)
 	}

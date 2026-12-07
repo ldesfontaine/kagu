@@ -19,10 +19,12 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
+	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/domain/settings"
 	"github.com/ldesfontaine/kagu/internal/edge/server/servertest"
@@ -50,6 +52,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/live"
+	"github.com/ldesfontaine/kagu/internal/view/manifest"
 	"github.com/ldesfontaine/kagu/internal/view/status"
 )
 
@@ -330,6 +333,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	backups.SetWatcher(bus)
 	backups.SetAuditor(journal)
 	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
+	deployer.SetAuditor(journal)
 	actions.SetServiceUpdates(deployer)
 	actions.SetServiceLives(deployer)
 	sshKeys := sshkeys.New(db, logger)
@@ -401,6 +405,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		SSHKeys:         sshKeys,
 		Systemd:         systemd,
 		HostConnections: hostConns,
+		Listening:       hostConns,
 		Links:           links,
 		Roles:           roles,
 		Host:            machines,
@@ -408,6 +413,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		Firewalls:       firewalls,
 		Backups:         backups,
 		UpgradeCopies:   db,
+		CatalogImport:   catalog.NewImporter(db, manifest.CatalogRules(), journal, proxymodel.Name),
 		Restic:          resticBackups,
 		ResticAgent:     resticBackups,
 		ResticRelay:     relay,

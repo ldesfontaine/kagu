@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/mcpcheck"
@@ -23,6 +24,22 @@ import (
 func (ts *testServer) issueAPIToken(t *testing.T, name string) string {
 	t.Helper()
 	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cleartext
+}
+
+// issueEveryVerbToken tire un jeton en écriture à qui l'opérateur a coché
+// tous les verbes ouverts aux jetons : un refus 403 vient alors de la
+// fermeture du verbe, pas d'un jeton sans portée.
+func (ts *testServer) issueEveryVerbToken(t *testing.T, name string) string {
+	t.Helper()
+	var every []string
+	for _, offered := range verb.Default.OpenToTokens() {
+		every = append(every, offered.ID)
+	}
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: every})
 	if err != nil {
 		t.Fatal(err)
 	}

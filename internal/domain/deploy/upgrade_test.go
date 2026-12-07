@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
@@ -50,6 +52,12 @@ func (w *world) ListServiceReleases(context.Context, string) ([]deploy.Release, 
 func (w *world) GetServiceRelease(context.Context, string, int) (deploy.Release, error) {
 	return deploy.Release{}, deploy.ErrReleaseNotFound
 }
+
+func (w *world) RenameServiceRelease(context.Context, string, int, string) error {
+	return deploy.ErrReleaseNotFound
+}
+
+func (w *world) FillReleaseFiles(context.Context, directory.ServiceDefinition) error { return nil }
 
 // NoteLateReport fait ce que le store fait : la raison se pose une fois, sur
 // une version en échec close par le serveur.
@@ -107,6 +115,10 @@ func (w *world) ListDeclaredServices(context.Context, directory.Filter) ([]direc
 	return []directory.Service{w.current()}, nil
 }
 
+func (w *world) ListContainers(context.Context, string) ([]container.Container, error) {
+	return nil, nil
+}
+
 func (w *world) LatestSample(context.Context, string) (resource.Sample, error) {
 	return resource.Sample{}, resource.ErrNoSample
 }
@@ -151,6 +163,18 @@ func (w *world) AnnounceRestoreRefused(context.Context, string, string, string) 
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil
+}
+
+func (w *world) Adoption(context.Context, string, string) (directory.Adoption, error) {
+	return directory.Adoption{}, nil
+}
+
+func (w *world) AdoptService(context.Context, string, directory.Destination, string) (directory.Service, error) {
+	return directory.Service{}, nil
+}
+
+func (w *world) SendAndAwait(context.Context, action.ServiceOrder, time.Duration) (action.Result, error) {
+	return action.Result{}, action.ErrAwaitTimeout
 }
 
 func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {
@@ -254,7 +278,7 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	// Un redéploiement sans version active à retrouver n'a pas de filet
 	// (R-D2-4 : safety_net_test.go le juge avec une version active).
 	w.releases = nil
-	if _, err := service.Redeploy(context.Background(), serviceID, nil); err != nil {
+	if _, err := service.Redeploy(context.Background(), serviceID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	var plain agentwire.DockerParams
