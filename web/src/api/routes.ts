@@ -50,6 +50,7 @@ export const writes = [
   "POST /api/machines/{id}/proxmox/guests/{vmid}/actions/snapshot",
   "POST /api/machines/{id}/proxmox/guests/{vmid}/actions/snapshot-delete",
   "POST /api/catalog/install",
+  "POST /api/catalog/import",
   "POST /api/certificate/inspect",
   "POST /api/firewalls",
   "PUT /api/firewalls/{id}",

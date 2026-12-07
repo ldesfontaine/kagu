@@ -1,6 +1,8 @@
 package shape
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"path"
 	"regexp"
@@ -156,6 +158,13 @@ func Tag(text string) bool { return tagName.MatchString(text) }
 
 // Digest : une empreinte d'image, « sha256: » puis 64 hexadécimaux.
 func Digest(text string) bool { return digestText.MatchString(text) }
+
+// DigestOf : l'empreinte d'un contenu tel qu'on l'a reçu : « sha256: » et
+// l'hexadécimal, la forme que Digest reconnaît.
+func DigestOf(content []byte) string {
+	sum := sha256.Sum256(content)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 // Hex64 : 64 hexadécimaux en minuscules (empreinte, identifiant complet).
 func Hex64(text string) bool { return hex64Text.MatchString(text) }

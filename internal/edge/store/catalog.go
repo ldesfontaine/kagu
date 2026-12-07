@@ -44,3 +44,78 @@ func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release 
 	})
 	return outcome, err
 }
+
+var _ catalog.ImportStore = (*DB)(nil)
+
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// JudgeImported dit ce que l'import du modèle donnerait : le nom d'un modèle
+// officiel, d'une quelconque version, le ferme (R-D6-4) ; une version déjà
+// importée, du même fichier, ne change rien ; une autre ligne de ce nom et de
+// cette version reste telle qu'elle est.
+func (db *DB) JudgeImported(ctx context.Context, model catalog.Model) (catalog.Outcome, error) {
+	return judgeImported(ctx, db.sql, model)
+}
+
+func judgeImported(ctx context.Context, query rowQuerier, model catalog.Model) (catalog.Outcome, error) {
+	var official int
+	err := query.QueryRowContext(ctx, `SELECT 1 FROM catalog_models WHERE name = ? AND source = 'release' LIMIT 1`, model.Name).Scan(&official)
+	if err == nil {
+		return catalog.Official, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return catalog.Added, err
+	}
+	var digest string
+	err = query.QueryRowContext(ctx, `SELECT digest FROM catalog_models WHERE name = ? AND version = ?`, model.Name, model.Version).Scan(&digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return catalog.Added, nil
+	}
+	if err != nil {
+		return catalog.Added, err
+	}
+	if digest == model.Digest {
+		return catalog.Unchanged, nil
+	}
+	return catalog.Taken, nil
+}
+
+// AddImportedModel range une version d'un modèle apporté par une personne,
+// source « import », avec ses images : des PNG que la lecture de l'import a
+// jugés.
+func (db *DB) AddImportedModel(ctx context.Context, model catalog.Model, at time.Time) (catalog.Outcome, error) {
+	outcome := catalog.Added
+	err := db.inTx(ctx, "add imported catalog model", func(tx *sql.Tx) error {
+		var err error
+		outcome, err = judgeImported(ctx, tx, model)
+		if err != nil || outcome != catalog.Added {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO catalog_models
+			(name, version, source, source_ref, digest, title, summary, category, nature, needs_memory, needs_disk, fragment,
+			 icon, icon_type, cover, cover_type, imported_at)
+			VALUES (?, ?, 'import', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			model.Name, model.Version, model.Digest, model.Title, model.Summary, model.Category, model.Nature,
+			nullableString(model.NeedsMemory), nullableString(model.NeedsDisk), model.Fragment,
+			nullableImage(model.Icon), nullableImageType(model.Icon), nullableImage(model.Cover), nullableImageType(model.Cover), at.Unix())
+		return err
+	})
+	return outcome, err
+}
+
+// nullableImage : une image absente reste nulle en base.
+func nullableImage(image []byte) any {
+	if image == nil {
+		return nil
+	}
+	return image
+}
+
+func nullableImageType(image []byte) any {
+	if image == nil {
+		return nil
+	}
+	return catalog.ImagePNG
+}
