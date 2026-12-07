@@ -181,10 +181,10 @@ var registry = []Spec{
 		Journal("producer", "target", "prefix", "recipient", "parcel"),
 		Anchored(anchor.BackupRecipient, func(params BackupProduceParams) string { return params.Recipient }),
 		Anchored(anchor.BackupGuest, func(params BackupProduceParams) string { return params.Target })),
-	// @2 : l'ordre porte le dossier à part du projet Compose (R-D1-7, QA-33,
-	// ARB-40) ; envelopeFor refuse l'un comme l'autre à un agent d'avant.
-	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFolderRevision)),
-	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFolderRevision)),
+	// @2 : le dossier à part du projet (ARB-40) ; @3 : files (T06-31, ARB-97). Un
+	// agent qui annonce moins ne reçoit aucun déploiement, fichier ou non.
+	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployRevision)),
+	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployRevision)),
 	Define[DockerRollbackParams](KindDockerRollback, agentpolicy.CapabilityDockerUpdate, Journal("project")),
 	Define[ServiceParams](KindDockerStop, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ServiceParams](KindDockerStart, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
