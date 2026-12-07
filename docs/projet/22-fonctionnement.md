@@ -1260,7 +1260,7 @@ jeton ; un SVG d'un tiers ne s'importe pas du tout, même sain, parce qu'il
 serait servi depuis l'adresse de l'interface. Reste ouvert : un modèle
 officiel qui arrive dans une version **après** un modèle importé de même nom
 s'ajoute à côté (le magasin ne juge que le couple nom et version) ; la lecture
-du catalogue (T08-03) devra dire lequel elle montre, et Lucas le décide.
+du catalogue (T08-03) devra dire lequel elle montre, et ARB-103 renvoie à Lucas ; ticket #1173 (FIX-T0805-ORDRE).
 
 #### L'installation par setup
 

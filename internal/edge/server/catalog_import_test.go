@@ -365,5 +365,5 @@ func TestR_D6_13_NoRouteOpenToATokenReadsACatalogText(t *testing.T) {
 // marquée et la route de lecture n'existent pas encore : ce test se rejoue
 // avec T11-02.
 func TestR_D6_13_AnImportedSummaryReadByATokenIsMarkedModelText(t *testing.T) {
-	t.Skip("T11-02 : la forme marquée (source « model_text », sa raison) et ses sources naissent ensemble, et la lecture du catalogue par jeton vient avec T08-03 ; d'ici là, TestR_D6_13_NoRouteOpenToATokenReadsACatalogText tient qu'aucune route ne livre ces textes")
+	t.Skip("T11-02 : la forme marquée `source: \"model_text\"` et la première lecture du catalogue ouverte aux jetons ; d'ici là `TestR_D6_13_NoRouteOpenToATokenReadsACatalogText` tient qu'aucune route n'en livre les textes")
 }
