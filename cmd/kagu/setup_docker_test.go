@@ -202,14 +202,8 @@ func TestR_B1_4_DockerAndResticOnlyAfterAYesFromTheirPinnedSources(t *testing.T)
 		})
 	}
 
-	observe := freshMachine(t)
-	out, err := observe.run(fakeTerminal("o\n"), "", "--rights", "observe")
-	if err != nil || strings.Contains(out, "? ") || len(observe.system.installs()) != 0 {
-		t.Fatalf("observe asked or installed (%v):\n%s", err, out)
-	}
-
 	b := freshMachine(t)
-	out, err = b.run(fakeTerminal("\n"), "", "--rights", "manage")
+	out, err := b.run(fakeTerminal("\n"), "", "--rights", "manage")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -386,24 +380,61 @@ func TestR_B1_2_AnUnreachableDockerRepositoryNamesTheAddress(t *testing.T) {
 	}
 }
 
-// R-B1-1, négatif : --no-docker et --rights observe ne repassent pas par la
-// question après un premier --no-docker, et ne téléchargent rien.
-func TestR_B1_1_NoDockerAndRightsObserveDoNotAskAgain(t *testing.T) {
-	for name, args := range map[string][]string{
-		"--no-docker":      {"--no-docker"},
-		"--rights observe": {"--rights", "observe"},
+// R-B1-1, négatif : après un premier --no-docker, --no-docker ne repasse pas
+// par la question et ne télécharge rien.
+func TestR_B1_1_NoDockerDoesNotAskAgain(t *testing.T) {
+	b := freshMachine(t)
+	if out, err := b.run(noTerminal, "", "--rights", "manage", "--no-docker"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err := b.run(fakeTerminal("o\n"), "", "--no-docker")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "? ") || len(b.system.installs()) != 0 {
+		t.Fatalf("asked or installed:\n%s", out)
+	}
+}
+
+// R-B1-1 (ARB-69 §3.2) : sous « Observer », la question se pose pour restic
+// seul, défaut oui ; Docker ne se pose jamais ; un non, ou --no-docker, ne
+// télécharge rien et la ligne le dit.
+func TestR_B1_1_ObserveAsksTheResticQuestion(t *testing.T) {
+	for name, c := range map[string]struct {
+		terminal terminalOpener
+		args     []string
+		asked    bool
+		restic   bool
+	}{
+		"yes":         {fakeTerminal("o\n"), []string{"--rights", "observe"}, true, true},
+		"default yes": {fakeTerminal("\n"), []string{"--rights", "observe"}, true, true},
+		"no":          {fakeTerminal("n\n"), []string{"--rights", "observe"}, true, false},
+		"--no-docker": {fakeTerminal("o\n"), []string{"--rights", "observe", "--no-docker"}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := freshMachine(t)
-			if out, err := b.run(noTerminal, "", "--rights", "manage", "--no-docker"); err != nil {
-				t.Fatalf("%v\n%s", err, out)
-			}
-			out, err := b.run(fakeTerminal("o\n"), "", args...)
+			out, err := b.run(c.terminal, "", c.args...)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			if strings.Contains(out, "? Docker") || len(b.system.installs()) != 0 {
-				t.Fatalf("asked or installed:\n%s", out)
+			if strings.Contains(out, "? restic n'est pas installé") != c.asked || strings.Contains(out, "Docker et") {
+				t.Fatalf("the question:\n%s", out)
+			}
+			for _, call := range b.system.installs() {
+				if strings.HasPrefix(call, "apt-get ") || strings.Contains(call, "docker") {
+					t.Fatalf("Docker laid under Observe: %s", call)
+				}
+			}
+			downloaded := slices.Contains(b.system.installs(), "download "+resticURL)
+			resticLine := lineOf(t, out, "restic installé")
+			if downloaded != c.restic || strings.HasPrefix(resticLine, "  –") == c.restic {
+				t.Fatalf("restic downloaded %v, line %q", downloaded, resticLine)
+			}
+			if !c.restic && !strings.Contains(resticLine, "refusé") {
+				t.Fatalf("the line does not say why: %q", resticLine)
+			}
+			if line := lineOf(t, out, "Docker installé"); !strings.HasPrefix(line, "  –") {
+				t.Fatalf("Docker line: %q", line)
 			}
 		})
 	}
