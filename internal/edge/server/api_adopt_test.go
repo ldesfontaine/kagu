@@ -64,3 +64,26 @@ func TestR_MODE_5_TheSheetKnowsAnAdoptedServiceNotYetStarted(t *testing.T) {
 		}
 	}
 }
+
+// Une seule définition de « pris en main » : un service géré mais en échec
+// après « Démarrer » ne l'est plus, même avec son ancien projet Compose ; le
+// dossier Compose, venu d'un label, est nettoyé comme le chemin d'un refus.
+func TestR_GESTE_7_AdoptionPageUsesTheSingleDefinitionAndCleansComposeDir(t *testing.T) {
+	for _, life := range []directory.Life{directory.LifeRunning, directory.LifeFailed} {
+		adoption := deploy.Adoption{Adoption: directory.Adoption{
+			Service:    directory.Service{ID: "svc_1", Mode: directory.ModeManaged, Life: life, FormerComposeProject: "wiki"},
+			ComposeDir: "/opt/wiki\u202e\x1b[31m",
+		}}
+		written := adoptionToJSON(adoption)
+		if written.Adopted {
+			t.Errorf("life %v: adopted = true", life)
+		}
+		if strings.ContainsAny(written.ComposeDir, "\u202e\x1b") {
+			t.Errorf("compose_dir not cleaned: %q", written.ComposeDir)
+		}
+	}
+	declared := directory.Service{ID: "svc_1", Mode: directory.ModeManaged, Life: directory.LifeDeclared, FormerComposeProject: "wiki"}
+	if !adoptionToJSON(deploy.Adoption{Adoption: directory.Adoption{Service: declared}}).Adopted {
+		t.Error("declared adopted service: adopted = false")
+	}
+}
