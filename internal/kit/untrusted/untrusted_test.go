@@ -47,6 +47,16 @@ func TestStrip_ReplacesEachRefusedCharacter(t *testing.T) {
 	}
 }
 
+func TestStripLines_KeepsTheLayoutAndReplacesTheRest(t *testing.T) {
+	clean, changed := StripLines("a\r\n\tb\u202ec\x1b\nd\xff")
+	if !changed || clean != "a\r\n\tb\ufffdc\ufffd\nd\ufffd" {
+		t.Errorf("got %q, %v", clean, changed)
+	}
+	if clean, changed := StripLines("a\nb\n"); changed || clean != "a\nb\n" {
+		t.Errorf("clean text: got %q, %v", clean, changed)
+	}
+}
+
 func TestBound_NeverCutsACharacter(t *testing.T) {
 	text := strings.Repeat("é", 10) // deux octets par caractère
 	for limit := range len(text) + 3 {

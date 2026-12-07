@@ -31,6 +31,20 @@ export interface VerbRequest {
 export interface Declaration {
   redefines: DeclarationField[];
   safe: DeclarationField[];
+  files: DeclarationFile[];
+}
+
+// Un fichier que la demande ajoute, change ou retire, avec ses deux contenus
+// entiers (texte brut, venu du jeton ; vide du côté qui n'existe pas) et les
+// noms de secrets qu'il cite. La différence ligne à ligne se calcule ici.
+export interface DeclarationFile {
+  unit: string;
+  name: string;
+  path: string;
+  change: "added" | "changed" | "removed";
+  before: string;
+  after: string;
+  refs: string[];
 }
 
 // Un champ, nommé comme dans le corps (« units[web].image »), et ses deux
