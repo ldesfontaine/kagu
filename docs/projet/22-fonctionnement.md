@@ -4963,10 +4963,10 @@ le déclenche, calculée par `BuildPlan` sur l'état qu'il a lu
 | `manifest.warn_socle` | Un service du projet « socle » créé, modifié, supprimé, ou qui y entre ou en sort ; le socle se lit au nom du projet en base et à la place que le fichier donne | `socle` |
 | `directory.env_looks_secret` | Une clé d'`env` d'une unité d'un service créé ou modifié, ajoutée ou dont la valeur change, dont le nom porte `PASSWORD`, `PASSWD`, `SECRET`, `KEY` ou `TOKEN`, sans égard à la casse (`directory.EnvNameLooksSecret`, R-SEC-8). La déclaration est acceptée (ARB-62 §3.3) : l'instantané rend `env` aux jetons au niveau 0, une valeur secrète va dans le `.env`. Coût : un nom comme `POSTGRES_PASSWORD_FILE` (un chemin) sonne aussi ; rejouée telle quelle, elle ne sonne pas | Le nom de la variable, jamais sa valeur |
 
-Les signaux des commandes de D2 (`pre_deploy`, `first_start`) naissent avec
-leurs champs (QA-27). D'ici là, le fichier refuse ces clés
-(`manifest.unknown_key`) : rien ne passe sans signal, et un test croise les
-champs que la lecture connaît avec les signaux nés.
+Les commandes de D2 (`pre_deploy`, `first_start`) sont lues par le fichier et
+sonnent `manifest.warn_command` (T06-20, « Commandes d'avant, migration au
+démarrage et premier démarrage ») : rien ne passe sans signal, et un test
+croise les champs que la lecture connaît avec les signaux nés.
 
 L'**empreinte du plan** (`plan_hash`) est le sha256 du JSON de `--prune`, des
 changements avec leurs valeurs d'avant, leurs conséquences et ce qu'une
@@ -7748,8 +7748,9 @@ instant (la confirmation dira le refus). La carte l'ouvre dans
 `verb_request.service_revert` et les mots d'un redéploiement
 (`verb_request.revert_*`). La confirmation rejoue la route sous le jeton
 (`verbReplayOf`) : le niveau ne se rejuge pas, la cible si (`Revert`).
-`pre_deploy` et `first_start` viendront avec T06-20 et entreront d'office
-dans la seconde sorte (`TestClassify_EveryFieldIsJudged`).
+`pre_deploy`, `first_start` et `migrates_on_start` y sont : `directory.Classify`
+les range d'office dans la seconde sorte
+(`TestR_D1_15_CommandsAreNeverSafeByToken`, `TestClassify_EveryFieldIsJudged`).
 
 **Coût** : l'instantané visé est comparé entier, y compris ce que le retour
 ne réécrit pas (machine, nom, environnement, projet Compose,
