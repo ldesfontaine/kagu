@@ -98,6 +98,9 @@ type Machines interface {
 // finisse : le composant action.
 type Sender interface {
 	Send(ctx context.Context, machineID string, kind agentwire.Kind, params json.RawMessage) (action.Run, error)
+	// SendForService rattache le run au service qu'il vise : le verrou du
+	// service (R-D1-6) le tient.
+	SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error)
 	// SendWithSecret signe un secret avec l'ordre ; il n'entre ni dans le
 	// run, ni dans l'audit, ni dans un journal.
 	SendWithSecret(ctx context.Context, machineID string, kind agentwire.Kind, params, secret json.RawMessage, label string) (action.Run, error)

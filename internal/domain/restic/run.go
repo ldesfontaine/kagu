@@ -94,13 +94,14 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 // start juge la source, envoie restic.backup et note la tentative. Le dépôt
 // est réservé par l'appelant.
 func (s *Service) start(ctx context.Context, current Backup) (action.Run, error) {
-	return s.startContent(ctx, current, false)
+	return s.startContent(ctx, current, false, "")
 }
 
 // startContent est start, avec ou sans les bases du service : un export se fait
 // dans un conteneur qui tourne, et l'instantané de sûreté d'une restauration est
-// pris service arrêté.
-func (s *Service) startContent(ctx context.Context, current Backup, withoutDatabases bool) (action.Run, error) {
+// pris service arrêté. lockedService, s'il est donné, rattache le run à ce
+// service (le verrou de R-D1-6) ; vide pour la sauvegarde de nuit.
+func (s *Service) startContent(ctx context.Context, current Backup, withoutDatabases bool, lockedService string) (action.Run, error) {
 	source, err := s.machines.Get(ctx, current.SourceMachineID)
 	if err != nil {
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)
@@ -131,7 +132,12 @@ func (s *Service) startContent(ctx context.Context, current Backup, withoutDatab
 	if current.Scope == agentwire.ResticScopeVM {
 		rightRefusal = ErrSourceVMRightMissing
 	}
-	run, err := s.send(ctx, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
+	var run action.Run
+	if lockedService != "" {
+		run, err = s.sendForService(ctx, lockedService, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
+	} else {
+		run, err = s.send(ctx, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
+	}
 	if err != nil {
 		return action.Run{}, err
 	}

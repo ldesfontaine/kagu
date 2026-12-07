@@ -333,8 +333,10 @@ func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams
 	}
 	return append(links,
 		action.Link{
-			Key:  step.RestoreSafety,
-			Send: func(ctx context.Context) (action.Run, error) { return s.startContent(ctx, current, true) },
+			Key: step.RestoreSafety,
+			Send: func(ctx context.Context) (action.Run, error) {
+				return s.startContent(ctx, current, true, current.ServiceID)
+			},
 			Judge: func(run action.Run) error {
 				if isServerFinished(run) {
 					s.noteServerFinished(s.lifetime, current, run, run)
@@ -345,7 +347,7 @@ func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams
 		action.Link{
 			Key: step.RestoreData, Judge: succeeded,
 			Send: func(ctx context.Context) (action.Run, error) {
-				return s.send(ctx, current.SourceMachineID, agentwire.KindResticRestore, restoreParams, ErrSourceRestoreRightMissing)
+				return s.sendForService(ctx, current.ServiceID, current.SourceMachineID, agentwire.KindResticRestore, restoreParams, ErrSourceRestoreRightMissing)
 			},
 		},
 		action.Link{

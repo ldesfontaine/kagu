@@ -215,6 +215,13 @@ func (s *Service) send(ctx context.Context, machineID string, kind agentwire.Kin
 	return translateSend(run, err, kind, rightRefusal)
 }
 
+// sendForService fait comme send pour un ordre qui vise un service : le run
+// prend le verrou du service, comme les gestes de vie de la même chaîne.
+func (s *Service) sendForService(ctx context.Context, serviceID, machineID string, kind agentwire.Kind, params json.RawMessage, rightRefusal *refusal.Error) (action.Run, error) {
+	run, err := s.sender.SendForService(ctx, action.ServiceOrder{MachineID: machineID, ServiceID: serviceID, Kind: kind, Params: params})
+	return translateSend(run, err, kind, rightRefusal)
+}
+
 // sendSecret fait comme send avec un secret signé dans l'ordre. Le secret
 // part à l'agent de la machine et à lui seul : ni le run, ni l'audit, ni un
 // journal ne le gardent (action.SendWithSecret).

@@ -22,6 +22,10 @@ func (q *quickSender) Send(context.Context, string, agentwire.Kind, json.RawMess
 	return action.Run{}, nil
 }
 
+func (q *quickSender) SendForService(context.Context, action.ServiceOrder) (action.Run, error) {
+	return action.Run{}, nil
+}
+
 func (q *quickSender) SendWithSecret(_ context.Context, _ string, _ agentwire.Kind, _, _ json.RawMessage, _ string) (action.Run, error) {
 	go q.service.deliverBrowse("machine", agentwire.ActionResult{RunID: "run-1", State: agentwire.ActionSucceeded, Browse: &q.report})
 	return action.Run{ID: "run-1", State: action.StateSent}, nil

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
@@ -341,4 +342,53 @@ func TestR_E3_9_TheStepsOfAnotherBackupAreNotReadable(t *testing.T) {
 	if got.Code != http.StatusNotFound {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
 	}
+}
+
+// startRefused vérifie que le service, arrêté le temps d'une restauration en
+// place, ne se relance ni par l'opérateur ni par un jeton qui porte service.start.
+func (b *restoreServiceBench) startRefused(t *testing.T, token, when string) {
+	t.Helper()
+	path := "/api/directory/services/" + b.serviceID + "/actions/start"
+	calls := map[string]*httptest.ResponseRecorder{
+		"operator": callAPI(b.Server, http.MethodPost, path, map[string]any{}),
+		"token":    b.bearerCall(http.MethodPost, path, `{}`, token),
+	}
+	for who, got := range calls {
+		if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.service_busy" {
+			t.Fatalf("%s, %s: %d %s", who, when, got.Code, got.Body.String())
+		}
+	}
+	b.source.none(t, "a docker.start while "+when)
+}
+
+// R-VIE-5, R-D1-6 : un seul geste à la fois par service, la chaîne entière
+// comprise. Pendant l'instantané de sûreté et pendant la restauration, le
+// service est arrêté mais tenu : aucun geste ne le relance sous un dossier que
+// l'agent renomme puis efface (ARB-93).
+func TestR_VIE_5_NoGestureStartsTheServiceWhileItIsRestoredInPlace(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	token, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "relanceur", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StartService}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
+	if got.Code != http.StatusAccepted {
+		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
+	}
+	var started restoreSubjectJSON
+	decodeAPI(t, got, &started)
+	stop := bench.source.next(t, agentwire.KindDockerStop)
+	bench.reportRun(t, agentwire.ActionResult{RunID: stop.RunID, State: agentwire.ActionSucceeded})
+
+	safety := bench.source.next(t, agentwire.KindResticBackup)
+	bench.startRefused(t, token, "the safety snapshot is taken")
+	bench.reportRun(t, agentwire.ActionResult{RunID: safety.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(safetySnapshot)})
+
+	restore := bench.source.next(t, agentwire.KindResticRestore)
+	bench.startRefused(t, token, "the data is restored")
+	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionSucceeded})
+
+	start := bench.source.next(t, agentwire.KindDockerStart)
+	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
+	bench.waitSteps(t, started.Subject, 4)
 }
