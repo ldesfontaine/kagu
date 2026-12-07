@@ -43,8 +43,9 @@ type MachineFacts struct {
 	// ProxyServes dit qu'un proxy sert la machine ; sinon le service n'est
 	// joignable que par son port (R-ADR-3).
 	ProxyServes bool
-	// ProposedHost : l'adresse proposée, vide sans domaine de base.
-	ProposedHost string
+	// BaseDomain : le domaine de base de la machine, vide quand elle n'en a
+	// pas ; l'adresse s'en déduit avec le rangement que le plan donne.
+	BaseDomain string
 	// ProposedPort : le premier port libre à partir de 8081.
 	ProposedPort int
 }
@@ -211,7 +212,7 @@ func (m *Manifest) WhatItAdds(ctx context.Context, row catalog.Model, machineID 
 	if !plan.Applicable() {
 		adds.Refusal = plan.Problems[0].Key
 		if facts != nil {
-			adds.addMachineLines(row, *facts)
+			adds.addMachineLines(row, model, *facts)
 		}
 		return adds, nil
 	}
@@ -224,28 +225,32 @@ func (m *Manifest) WhatItAdds(ctx context.Context, row catalog.Model, machineID 
 		adds.Units = append(adds.Units, AddedUnit{Name: unit.Name, Image: unit.Image, Version: unit.Version})
 	}
 	if facts != nil {
-		adds.addMachineLines(row, *facts)
+		adds.addMachineLines(row, model, *facts)
 	}
 	return adds, nil
 }
 
-func (adds *Adds) addMachineLines(row catalog.Model, facts MachineFacts) {
+func (adds *Adds) addMachineLines(row catalog.Model, model Model, facts MachineFacts) {
 	neededMemory, _ := shape.ByteSize(row.NeedsMemory)
 	neededDisk, _ := shape.ByteSize(row.NeedsDisk)
 	judgment := Judge(neededMemory, facts)
 	adds.Memory = &MemoryLine{Needed: neededMemory, LowestFree: facts.LowestFree, Level: judgment.Memory}
 	adds.Disk = &DiskLine{Needed: neededDisk, Free: facts.FreeDisk, Blocked: judgment.Blocked, Reason: judgment.Reason}
-	adds.Address = addressOf(facts)
+	adds.Address = addressOf(model, facts)
 }
 
-func addressOf(facts MachineFacts) *AddressLine {
-	switch {
-	case !facts.ProxyServes:
+// addressOf donne l'adresse du service tel que le plan le range : le même
+// placement que WhatItAdds a passé à Declare, pas une seconde règle.
+func addressOf(model Model, facts MachineFacts) *AddressLine {
+	if !facts.ProxyServes {
 		return &AddressLine{Kind: AddressPort, Port: facts.ProposedPort}
-	case facts.ProposedHost == "":
+	}
+	project, environment := model.Placement()
+	host, proposed := directory.ProposeAddress(facts.BaseDomain, model.Name, project, environment, environment == directory.MainEnvironmentName)
+	if !proposed {
 		return &AddressLine{Kind: AddressNone}
 	}
-	return &AddressLine{Kind: AddressURL, Host: facts.ProposedHost}
+	return &AddressLine{Kind: AddressURL, Host: host}
 }
 
 // createdService rend la définition du service que le plan crée.

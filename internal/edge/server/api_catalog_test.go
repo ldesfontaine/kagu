@@ -1,11 +1,14 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 )
 
 // La forme de réponse, relue par les tests ; les types du serveur ont les leurs.
@@ -448,5 +451,36 @@ func TestCatalogDetailTheApplyPlanRefusalIsRendered(t *testing.T) {
 	}
 	if len(detail.Adds.Units) != 0 {
 		t.Fatalf("unités = %+v, want aucune : le plan refuse", detail.Adds.Units)
+	}
+}
+
+// Avec un proxy et un domaine de base, la fiche dit l'adresse que le service
+// recevra une fois rangé comme le plan l'range : un modèle d'application
+// <nom>.<base>, un outil d'infra (rangé au socle) socle-<nom>.<base>.
+func TestCatalogAddressWithAProxyIsTheOneTheShelvedServiceReceives(t *testing.T) {
+	server := newTestServer(t)
+	server.seedMachineForCatalog(t)
+	if got := callAPI(server.Server, http.MethodPut, machinePath(remoteID, baseDomainPath), map[string]any{"base_domain": "example.org"}); got.Code != http.StatusOK {
+		t.Fatalf("domaine de base : %d %s", got.Code, got.Body.String())
+	}
+	proxy := directory.ServiceDefinition{
+		MachineID: remoteID, Name: "caddy", Nature: directory.NatureInfra, Origin: directory.OriginBinary,
+		Provides: []directory.Capability{directory.CapabilityTLS, directory.CapabilityProxy},
+		Units:    []directory.UnitDefinition{{Name: "caddy", Version: "2.8.4", SystemdUnit: "caddy.service", Ports: []string{"80/tcp", "443"}}},
+	}
+	if _, err := server.directory.CreateService(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	application := modelNeeding("nextcloud", gibibyte, gibibyte)
+	infra := modelNeeding("authelia", gibibyte, gibibyte)
+	infra.Nature = "infra"
+	server.seedCatalogModel(t, application)
+	server.seedCatalogModel(t, infra)
+
+	for name, want := range map[string]string{"nextcloud": "nextcloud.example.org", "authelia": "socle-authelia.example.org"} {
+		adds := server.catalogDetail(t, name, remoteID).Adds
+		if adds.Address.Kind != "url" || adds.Address.URL != want {
+			t.Fatalf("%s : adresse = %+v, want l'adresse %s du service rangé", name, adds.Address, want)
+		}
 	}
 }

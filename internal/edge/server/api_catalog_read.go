@@ -156,10 +156,11 @@ func (s *Server) getCatalogModel(w http.ResponseWriter, r *http.Request) {
 	machineID := r.URL.Query().Get("machine")
 	var facts *manifest.MachineFacts
 	if machineID != "" {
-		if _, err := s.machines.Get(ctx, machineID); s.failed(w, r, err, machine.ErrNotFound) {
+		found, err := s.machines.Get(ctx, machineID)
+		if s.failed(w, r, err, machine.ErrNotFound) {
 			return
 		}
-		read, err := s.machineFactsFor(ctx, machineID, row.Name)
+		read, err := s.machineFactsFor(ctx, machineID, found.BaseDomain)
 		if s.failed(w, r, err, nil) {
 			return
 		}
@@ -179,7 +180,7 @@ func (s *Server) getCatalogModel(w http.ResponseWriter, r *http.Request) {
 // machineFactsFor lit ce que la machine dit d'elle : sa dernière mesure si
 // elle est fraîche, son plus bas libre sur 24 h, et par où un service y serait
 // joignable. Rien n'est écrit.
-func (s *Server) machineFactsFor(ctx context.Context, machineID, serviceName string) (manifest.MachineFacts, error) {
+func (s *Server) machineFactsFor(ctx context.Context, machineID, baseDomain string) (manifest.MachineFacts, error) {
 	var facts manifest.MachineFacts
 	current, err := s.resources.Current(ctx, machineID)
 	if err != nil {
@@ -200,9 +201,10 @@ func (s *Server) machineFactsFor(ctx context.Context, machineID, serviceName str
 	if facts.ProxyServes, err = s.directory.ProxyServes(ctx, machineID); err != nil {
 		return facts, err
 	}
-	if facts.ProposedPort, err = s.directory.ProposedHostPortOn(ctx, machineID); err != nil {
+	facts.ProposedPort, err = s.directory.ProposedHostPortOn(ctx, machineID)
+	if err != nil {
 		return facts, err
 	}
-	facts.ProposedHost, err = s.directory.ProposeAddressFor(ctx, machineID, "", "", serviceName)
-	return facts, err
+	facts.BaseDomain = baseDomain
+	return facts, nil
 }
