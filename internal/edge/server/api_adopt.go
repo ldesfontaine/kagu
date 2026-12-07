@@ -75,8 +75,7 @@ func adoptionToJSON(adoption deploy.Adoption) adoptionJSON {
 			return adoptedMountJSON{Unit: mount.Unit, Name: mount.Name, Path: mount.Path, Dir: mount.Dir, Source: mount.Source, Volume: mount.Volume}
 		}),
 		Refusals: httpx.ConvertAll(adoption.Refusals, func(refused directory.AdoptRefusal) adoptRefusalJSON {
-			subject, _ := untrusted.Strip(refused.Subject)
-			return adoptRefusalJSON{Key: refused.Key, Subject: untrusted.Bound(subject, maxRefusalSubject)}
+			return adoptRefusalJSON{Key: refused.Key, Subject: cleanAdoptText(refused.Subject)}
 		}),
 		Commands: adoptionCommandsJSON{Stop: adoption.Commands.Stop, Copies: orEmpty(adoption.Commands.Copies), Env: adoption.Commands.Env},
 	}
