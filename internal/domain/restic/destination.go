@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -46,14 +48,8 @@ func (d DestinationDefinition) Validate() error {
 	if !printableName.MatchString(d.Name) {
 		return ErrDestinationNameInvalid
 	}
-	if _, err := agentwire.ParseS3Endpoint(d.Endpoint); err != nil {
-		return ErrDestinationEndpointInvalid
-	}
-	if !agentwire.IsS3Bucket(d.Bucket) {
-		return ErrDestinationBucketInvalid
-	}
-	if !agentwire.IsS3Region(d.Region) {
-		return ErrDestinationRegionInvalid
+	if err := d.validateStorage(); err != nil {
+		return err
 	}
 	if !agentwire.IsExternalRepoPath(d.Prefix) {
 		return ErrDestinationPrefixInvalid
@@ -61,20 +57,68 @@ func (d DestinationDefinition) Validate() error {
 	if len(d.Sources) == 0 {
 		return ErrDestinationNoSource
 	}
-	seen := map[string]bool{}
+	seen, keys := map[string]bool{}, map[string]bool{}
 	for _, source := range d.Sources {
-		if !agentwire.IsS3Credential(source.AccessKey) || !agentwire.IsS3Credential(source.SecretKey) {
-			return ErrDestinationCredential
+		if err := source.validate(d.kind()); err != nil {
+			return err
 		}
 		if seen[source.MachineID] {
 			return ErrDestinationSourceTwice
 		}
-		seen[source.MachineID] = true
+		if keys[source.AccessKey] {
+			return ErrDestinationSameCredential
+		}
+		seen[source.MachineID], keys[source.AccessKey] = true, true
 	}
 	return nil
 }
 
-// CreateDestination déclare une destination S3 et ses sources. La clé de
+// kind rend la sorte de la destination : S3 quand la saisie ne dit rien.
+func (d DestinationDefinition) kind() string { return cmp.Or(d.Kind, DestinationKindS3) }
+
+// validateStorage juge l'adresse du stockage selon sa sorte : un seau S3, ou
+// un serveur SFTP.
+func (d DestinationDefinition) validateStorage() error {
+	switch d.kind() {
+	case DestinationKindS3:
+		if _, err := agentwire.ParseS3Endpoint(d.Endpoint); err != nil {
+			return ErrDestinationEndpointInvalid
+		}
+		if !agentwire.IsS3Bucket(d.Bucket) {
+			return ErrDestinationBucketInvalid
+		}
+		if !agentwire.IsS3Region(d.Region) {
+			return ErrDestinationRegionInvalid
+		}
+	case DestinationKindSFTP:
+		if _, _, err := agentwire.ParseSFTPAddress(d.Endpoint); err != nil {
+			return ErrDestinationSFTPAddress
+		}
+		if d.Bucket != "" || d.Region != "" {
+			return ErrDestinationSFTPFields
+		}
+	default:
+		return ErrDestinationKindInvalid
+	}
+	return nil
+}
+
+// validate juge les identifiants d'une source selon la sorte de sa destination.
+func (c SourceCredentials) validate(kind string) error {
+	if kind == DestinationKindSFTP {
+		// Un compte par machine (R-E3-14), de la forme d'un nom de compte portable.
+		if !agentpolicy.IsAccountName(c.AccessKey) || c.SecretKey != "" {
+			return ErrDestinationSFTPAccount
+		}
+		return nil
+	}
+	if !agentwire.IsS3Credential(c.AccessKey) || !agentwire.IsS3Credential(c.SecretKey) {
+		return ErrDestinationCredential
+	}
+	return nil
+}
+
+// CreateDestination déclare une destination S3 ou SFTP et ses sources. La clé de
 // secours de 256 bits est tirée ici, scellée en base, et rendue UNE fois à
 // l'appelant (R-E3-4) ; le mot de passe du dépôt de chaque machine en dérive.
 // Les identifiants saisis sont scellés en base. Rien de cela n'entre dans
@@ -92,36 +136,20 @@ func (s *Service) CreateDestination(ctx context.Context, definition DestinationD
 	if err != nil {
 		return CreatedDestination{}, fmt.Errorf("new recovery key: %w", err)
 	}
-	for _, credentials := range definition.Sources {
-		source, err := s.machines.Get(ctx, credentials.MachineID)
-		if errors.Is(err, machine.ErrNotFound) {
-			return CreatedDestination{}, ErrSourceUnknown
-		}
-		if err != nil {
-			return CreatedDestination{}, fmt.Errorf("get source machine: %w", err)
-		}
-		if err := judgeRepositoryRight(source, at); err != nil {
-			return CreatedDestination{}, err
-		}
-		password, err := key.Password(recovery.MachineLabel(source.ID))
-		if err != nil {
-			return CreatedDestination{}, err
-		}
-		sources = append(sources, ExternalSource{
-			MachineID: source.ID, MachineName: source.Name, RepoPath: repoPathOf(definition.Prefix, source.Name, source.ID),
-			Secrets: ExternalSecrets{AccessKey: credentials.AccessKey, SecretKey: credentials.SecretKey, RepoPassword: password},
-		})
-	}
 	id, err := ident.New()
 	if err != nil {
 		return CreatedDestination{}, fmt.Errorf("new destination id: %w", err)
 	}
-	destination := Destination{
-		ID: id, Name: definition.Name, Kind: DestinationKindS3, Endpoint: definition.Endpoint, Bucket: definition.Bucket,
-		Region: definition.Region, Prefix: definition.Prefix, Retention: ExternalRetention(), DatabaseIncluded: true, CreatedAt: s.now(),
+	for _, credentials := range definition.Sources {
+		source, err := s.newSource(ctx, id, definition.Prefix, key, credentials, at)
+		if err != nil {
+			return CreatedDestination{}, err
+		}
+		sources = append(sources, source)
 	}
-	for index := range sources {
-		sources[index].DestinationID = id
+	destination := Destination{
+		ID: id, Name: definition.Name, Kind: definition.kind(), Endpoint: definition.Endpoint, Bucket: definition.Bucket,
+		Region: definition.Region, Prefix: definition.Prefix, Retention: ExternalRetention(), DatabaseIncluded: true, CreatedAt: s.now(),
 	}
 	if err := s.store.InsertExternalDestination(ctx, destination, key, sources); err != nil {
 		return CreatedDestination{}, err
@@ -135,18 +163,95 @@ func (s *Service) CreateDestination(ctx context.Context, definition DestinationD
 	return CreatedDestination{Destination: destination, RecoveryKey: key}, nil
 }
 
+// newSource compose la source d'une machine : son dépôt sous le préfixe, ses
+// identifiants, le mot de passe de son dépôt dérivé de la clé de secours
+// (R-E3-4). La machine existe et son agent a restic.produce.
+func (s *Service) newSource(ctx context.Context, destinationID, prefix string, key recovery.Key, credentials SourceCredentials, at time.Time) (ExternalSource, error) {
+	source, err := s.machines.Get(ctx, credentials.MachineID)
+	if errors.Is(err, machine.ErrNotFound) {
+		return ExternalSource{}, ErrSourceUnknown
+	}
+	if err != nil {
+		return ExternalSource{}, fmt.Errorf("get source machine: %w", err)
+	}
+	if err := judgeRepositoryRight(source, at); err != nil {
+		return ExternalSource{}, err
+	}
+	password, err := key.Password(recovery.MachineLabel(source.ID))
+	if err != nil {
+		return ExternalSource{}, err
+	}
+	return ExternalSource{
+		DestinationID: destinationID, MachineID: source.ID, MachineName: source.Name, RepoPath: repoPathOf(prefix, source.Name, source.ID),
+		Secrets: ExternalSecrets{AccessKey: credentials.AccessKey, SecretKey: credentials.SecretKey, RepoPassword: password},
+	}, nil
+}
+
+// AddSource ajoute une machine source à une destination, avec SES
+// identifiants (R-E3-14) : jamais ceux d'une autre source. Une destination
+// jugée n'ouvrir qu'une machine la refuse (R-SAUV-9), jugé par le store dans
+// la transaction d'écriture. Le verdict s'efface : « Tester » doit éprouver
+// la nouvelle source.
+func (s *Service) AddSource(ctx context.Context, destinationID string, credentials SourceCredentials) error {
+	destination, err := s.store.GetExternalDestination(ctx, destinationID)
+	if err != nil {
+		return err
+	}
+	if err := credentials.validate(destination.Kind); err != nil {
+		return err
+	}
+	listed, err := s.store.ListExternalSources(ctx)
+	if err != nil {
+		return fmt.Errorf("list external sources: %w", err)
+	}
+	for _, other := range sourcesOfDestination(listed, destinationID) {
+		opened, err := s.store.GetExternalSource(ctx, destinationID, other.MachineID)
+		if err != nil {
+			return err
+		}
+		if opened.Secrets.AccessKey == credentials.AccessKey {
+			return ErrDestinationSameCredential
+		}
+	}
+	key, err := s.store.ExternalRecoveryKey(ctx, destinationID)
+	if err != nil {
+		return err
+	}
+	source, err := s.newSource(ctx, destinationID, destination.Prefix, key, credentials, action.OrderEnd(s.now()))
+	if err != nil {
+		return err
+	}
+	if err := s.store.AddExternalSource(ctx, source); err != nil {
+		return err
+	}
+	s.logger.Info("external source added", "destination_id", destinationID, "source", source.MachineID)
+	s.auditor.Record(ctx, audit.Event{
+		Action: audit.ResticDestinationSourceAdd, ObjectID: destination.ID, ObjectName: destination.Name,
+		Details: audit.Details{"source_machine_id": source.MachineID},
+	})
+	if err := s.SyncPlan(ctx); err != nil {
+		s.logger.Error("sync external plan", "error", err)
+	}
+	s.changed()
+	return nil
+}
+
 func destinationEvent(verb audit.Action, destination Destination, sources int) audit.Event {
 	return audit.Event{
 		Action: verb, ObjectID: destination.ID, ObjectName: destination.Name,
-		Details: audit.Details{"endpoint": destination.Endpoint, "bucket": destination.Bucket, "sources": fmt.Sprint(sources)},
+		Details: audit.Details{"kind": destination.Kind, "endpoint": destination.Endpoint, "bucket": destination.Bucket, "sources": fmt.Sprint(sources)},
 	}
 }
 
 // TestDestination joue « Tester » : chaque machine source reçoit l'ordre de
 // mettre son dépôt à disposition (restic init puis relecture), avec ses
-// identifiants et le mot de passe de son dépôt dans le secret signé de l'ordre.
-// Le verdict arrive par le signal de chaque source (RecordResults).
+// identifiants et le mot de passe de son dépôt dans le secret signé de
+// l'ordre ; puis, quand toutes l'ont fait, l'objet témoin et le voisin
+// (advanceTest). Le verdict d'avant s'efface. Une destination fermée
+// (R-SAUV-9) ne se teste plus : elle se supprime et se recrée.
 func (s *Service) TestDestination(ctx context.Context, id string) error {
+	s.testing.Lock()
+	defer s.testing.Unlock()
 	destination, err := s.store.GetExternalDestination(ctx, id)
 	if err != nil {
 		return err
@@ -155,9 +260,16 @@ func (s *Service) TestDestination(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("list external sources: %w", err)
 	}
+	sources := sourcesOfDestination(listed, id)
+	if err := destination.JudgeSources(len(sources)); err != nil {
+		return err
+	}
+	if err := s.store.ResetExternalTest(ctx, id); err != nil {
+		return err
+	}
 	var sent int
 	var firstRefusal error
-	for _, source := range sourcesOfDestination(listed, id) {
+	for _, source := range sources {
 		if err := s.sendProvision(ctx, destination, source); err != nil {
 			s.logger.Warn("external provision not sent", "destination_id", id, "source", source.MachineID, "error", err)
 			firstRefusal = cmp.Or(firstRefusal, err)
@@ -169,7 +281,7 @@ func (s *Service) TestDestination(ctx context.Context, id string) error {
 		return firstRefusal
 	}
 	s.auditor.Record(ctx, destinationEvent(audit.ResticDestinationTest, destination, sent))
-	return s.refreshTest(ctx, id)
+	return s.advanceTest(ctx, id)
 }
 
 // sendProvision envoie restic.external.provision à une source et suit son issue.
@@ -178,7 +290,7 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err != nil {
 		return err
 	}
-	if source.Secrets.isLost() {
+	if source.Secrets.isLost(destination.Kind) {
 		return ErrDestinationSecretLost
 	}
 	status, err := s.machines.Get(ctx, source.MachineID)
@@ -188,15 +300,12 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
 		return err
 	}
-	params, err := json.Marshal(agentwire.ResticExternalProvisionParams{
-		DestinationID: destination.ID, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
-		Region: destination.Region, RepoPath: source.RepoPath,
-	})
+	params, secret := provisionOrderOf(destination, source)
+	encoded, err := json.Marshal(params)
 	if err != nil {
 		return fmt.Errorf("encode external provision: %w", err)
 	}
-	secret := agentwire.ResticExternalProvisionSecret{AccessKey: source.Secrets.AccessKey, SecretKey: source.Secrets.SecretKey, RepoPassword: source.Secrets.RepoPassword}
-	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, params, secret, ErrSourceRightMissing)
+	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, encoded, secret, ErrSourceRightMissing)
 	if err != nil {
 		return err
 	}
@@ -210,6 +319,23 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 		s.followProvision(followCtx, source, run)
 	}()
 	return nil
+}
+
+// provisionOrderOf compose l'ordre de mise à disposition d'une source : chez S3,
+// ses deux clés ; chez SFTP, son compte et l'empreinte épinglée de l'hôte (vide
+// au premier test), jamais une clé SSH, que la machine tire elle-même.
+func provisionOrderOf(destination Destination, source ExternalSource) (agentwire.ResticExternalProvisionParams, agentwire.ResticExternalProvisionSecret) {
+	params := agentwire.ResticExternalProvisionParams{
+		DestinationID: destination.ID, Kind: destination.Kind, Endpoint: destination.Endpoint, RepoPath: source.RepoPath,
+	}
+	secret := agentwire.ResticExternalProvisionSecret{RepoPassword: source.Secrets.RepoPassword}
+	if destination.Kind == DestinationKindSFTP {
+		params.SFTPUser, params.HostKeyFP = source.Secrets.AccessKey, destination.SFTPHostKeyFP
+		return params, secret
+	}
+	params.Bucket, params.Region = destination.Bucket, destination.Region
+	secret.AccessKey, secret.SecretKey = source.Secrets.AccessKey, source.Secrets.SecretKey
+	return params, secret
 }
 
 // followProvision attend la fin de l'ordre. Le verdict de l'agent arrive par
@@ -241,7 +367,8 @@ func (s *Service) recordProvisionResult(ctx context.Context, machineID string, r
 	if state == StateRunning || source.Provision.State != StateSent {
 		return true
 	}
-	s.noteProvision(ctx, source, ProvisionOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason)})
+	outcome := ProvisionOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason)}
+	s.noteProvision(ctx, source, s.judgeSFTPReport(ctx, source, result.SFTP, outcome))
 	return true
 }
 
@@ -258,31 +385,11 @@ func (s *Service) noteProvision(ctx context.Context, source ExternalSource, outc
 	}
 }
 
-// refreshTest rend le verdict de « Tester » : celui de ses sources. Une
-// source qui n'a rien reçu ne compte pas encore ; une seule en cours fait
-// « en cours », un échec avant une réussite fait l'échec.
+// refreshTest fait avancer « Tester » après le rapport d'une source.
 func (s *Service) refreshTest(ctx context.Context, destinationID string) error {
-	listed, err := s.store.ListExternalSources(ctx)
-	if err != nil {
-		return fmt.Errorf("list external sources: %w", err)
-	}
-	outcome := TestOutcome{At: s.now()}
-	for _, source := range sourcesOfDestination(listed, destinationID) {
-		switch state := source.Provision.State; {
-		case state == "":
-		case state == StateSent || state == StateRunning:
-			outcome.State, outcome.Reason = StateSent, ""
-		case state != StateSucceeded && outcome.State != StateSent:
-			outcome.State, outcome.Reason = state, source.Provision.Reason
-		case outcome.State == "":
-			outcome.State = StateSucceeded
-		}
-	}
-	if err := s.store.NoteExternalTest(ctx, destinationID, outcome); err != nil {
-		return err
-	}
-	s.changed()
-	return nil
+	s.testing.Lock()
+	defer s.testing.Unlock()
+	return s.advanceTest(ctx, destinationID)
 }
 
 // DeletePlan dit ce que la suppression d'une destination ferait : les

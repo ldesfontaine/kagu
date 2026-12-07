@@ -6,6 +6,10 @@ import { formatRemaining } from "./time";
 // diff, pas celle d'une machine.
 export const declareService = "service.declare";
 
+// Le verbe qui revient à une version d'un service : sa demande montre le
+// même diff, de la version active à la visée.
+export const revertService = "service.revert";
+
 // Le verbe qui retire un projet : sa demande ouvre la confirmation avec le
 // plan du retrait.
 export const deleteProject = "project.delete";
@@ -40,10 +44,27 @@ export function requestPhrase(t: Translate, request: VerbRequest): string {
   if (request.verb === declareService) {
     return t(request.object.id === "" ? "verb_request.service_create" : "verb_request.service_declare", request.object.name);
   }
+  if (request.verb === revertService) {
+    return t("verb_request.service_revert", request.object.name);
+  }
   if (request.verb === addServiceAddress) {
     return t("verb_request.service_address_add", String(request.body["host"] ?? ""), String(request.body["path"] ?? "/"), request.object.name);
   }
   return `${request.verb} : ${request.object.name}${requestFieldsText(t, request)}`;
+}
+
+// La demande ouvre la confirmation avec le diff que le serveur a calculé :
+// une déclaration ou un retour (declaration).
+export function showsDeclaration(request: VerbRequest): boolean {
+  return request.verb === declareService || request.verb === revertService;
+}
+
+// Les mots de cette confirmation : un retour redéploie, une déclaration non.
+export function declarationWording(request: VerbRequest): { title: string; question: string; confirm: string } {
+  if (request.verb === revertService) {
+    return { title: "verb_request.revert_title", question: "verb_request.revert_question", confirm: "verb_request.revert_confirm" };
+  }
+  return { title: "verb_request.declaration_title", question: "verb_request.declaration_question", confirm: "verb_request.declaration_confirm" };
 }
 
 // Les champs du corps, chacun avec son libellé (« verb_field.<nom> ») et sa

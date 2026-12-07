@@ -109,7 +109,7 @@ func judgePrepareAgent(target machine.Status, at time.Time) error {
 		return machine.ErrNoAgent
 	case target.Agent.Fit(agentpolicy.CapabilityDockerDeploy, "", at).State == agentpolicy.FitMissing:
 		return refusal.Missing(ErrRightMissing, agentpolicy.CapabilityDockerDeploy, target.ID)
-	case !agentwire.KnowsServiceFolder(target.Agent.OrderKinds) || !agentwire.KnowsPrepare(target.Agent.OrderKinds):
+	case !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds) || !agentwire.KnowsPrepare(target.Agent.OrderKinds):
 		return ErrAgentTooOld
 	case !target.Online:
 		return action.ErrMachineOffline
@@ -134,7 +134,7 @@ func (s *Service) Prepare(ctx context.Context, serviceID string) (action.Run, er
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
-	if !plan.KnowsFolder || !plan.KnowsPrepare {
+	if !plan.KnowsDockerOrders || !plan.KnowsPrepare {
 		return action.Run{}, ErrAgentTooOld
 	}
 	params, err := jsonOf(agentwire.DockerParams{

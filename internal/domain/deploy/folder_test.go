@@ -33,6 +33,14 @@ func (f *fakeDeclarations) PurgeService(_ context.Context, serviceID string) err
 	return f.err
 }
 
+func (f *fakeDeclarations) AnnounceRestored(context.Context, string, directory.ServiceDefinition) error {
+	return nil
+}
+
+func (f *fakeDeclarations) AnnounceRestoreRefused(context.Context, string, string, string) error {
+	return nil
+}
+
 func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, life directory.Life) error {
 	f.lives = append(f.lives, serviceID+" "+string(life))
 	return nil
@@ -83,7 +91,7 @@ func TestDeploy_ANewServiceTakesItsFolderFromItsProject(t *testing.T) {
 		plan.Service.ComposeProject != "acme_wordpress-production" || plan.Deployed {
 		t.Fatalf("plan folder %q, path %q, compose project %q, deployed %v", plan.Folder, plan.Path, plan.Service.ComposeProject, plan.Deployed)
 	}
-	if _, err := service.Deploy(ctx, serviceID, nil); err != nil {
+	if _, err := service.Deploy(ctx, serviceID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(declarations.managed) != 1 || len(sender.sent) != 1 {
@@ -103,7 +111,7 @@ func TestDeploy_RefusesAnUnplacedService(t *testing.T) {
 	unplaced := wordpress()
 	unplaced.EnvironmentID, unplaced.ProjectName, unplaced.EnvironmentName = "", "", ""
 	service, declarations, sender := folderBench(unplaced, agentwire.AnnouncedKinds())
-	if _, err := service.Deploy(context.Background(), serviceID, nil); !errors.Is(err, deploy.ErrUnplaced) {
+	if _, err := service.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrUnplaced) {
 		t.Fatalf("deploy an unplaced service: %v", err)
 	}
 	if len(declarations.managed)+len(sender.sent) != 0 {
@@ -111,21 +119,22 @@ func TestDeploy_RefusesAnUnplacedService(t *testing.T) {
 	}
 }
 
-// QA-33 : un agent qui n'annonce pas docker.deploy@2 ne reçoit aucun
+// QA-33, ARB-97 : un agent qui n'annonce pas docker.deploy@3 ne reçoit aucun
 // déploiement, refusé avant l'envoi et avant que le dossier se fige.
-func TestDeploy_AnAgentWithoutDockerDeploy2IsTooOld(t *testing.T) {
+func TestDeploy_AnAgentWithoutDockerDeploy3IsTooOld(t *testing.T) {
 	ctx := context.Background()
 	for name, kinds := range map[string]machine.OrderKinds{
 		"docker.deploy@1": {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
-		"docker.update@1": {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 1},
+		"docker.update@1": {string(agentwire.KindDockerDeploy): agentwire.DockerDeployRevision, string(agentwire.KindDockerUpdate): 1},
+		"@2 des deux":     {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
 		"nothing":         nil,
 	} {
 		service, declarations, sender := folderBench(wordpress(), kinds)
-		if _, err := service.Deploy(ctx, serviceID, nil); !errors.Is(err, deploy.ErrAgentTooOld) {
+		if _, err := service.Deploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrAgentTooOld) {
 			t.Errorf("%s: deploy %v", name, err)
 		}
 		deployed, _, _ := folderBench(nextcloud(), kinds)
-		if _, err := deployed.Redeploy(ctx, serviceID, nil); err == nil {
+		if _, err := deployed.Redeploy(ctx, serviceID, nil, ""); err == nil {
 			t.Errorf("%s: redeploy went", name)
 		}
 		if len(declarations.managed)+len(sender.sent) != 0 {
@@ -135,7 +144,7 @@ func TestDeploy_AnAgentWithoutDockerDeploy2IsTooOld(t *testing.T) {
 	running := nextcloud()
 	running.Life = directory.LifeRunning
 	old, _, sender := folderBench(running, machine.OrderKinds{string(agentwire.KindDockerDeploy): 1})
-	if _, err := old.Redeploy(ctx, serviceID, nil); !errors.Is(err, deploy.ErrAgentTooOld) || len(sender.sent) != 0 {
+	if _, err := old.Redeploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrAgentTooOld) || len(sender.sent) != 0 {
 		t.Fatalf("redeploy to an old agent: %v, sent %d", err, len(sender.sent))
 	}
 }

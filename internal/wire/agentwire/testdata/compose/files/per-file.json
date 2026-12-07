@@ -1,0 +1,19 @@
+{
+  "project": "site",
+  "service_id": "svc_1",
+  "units": [
+    {
+      "name": "web",
+      "image": "nginx:1.27.2",
+      "ports": ["8080:80"],
+      "files": [
+        {"name": "nginx.conf", "path": "/etc/nginx/nginx.conf", "content": "events {}\nhttp {\n  server { listen 80; location / { return 200 'version 1'; } }\n}\n"},
+        {"name": "mime.types", "path": "/etc/nginx/mime.types", "content": "types { text/html html; }\n"}
+      ]
+    },
+    {
+      "name": "db",
+      "image": "postgres:16.4"
+    }
+  ]
+}

@@ -30,13 +30,7 @@ func (d *Directory) ProposedHostPortOn(ctx context.Context, machineID string) (i
 	}
 	var taken []int
 	for _, service := range declared {
-		for _, unit := range service.Units {
-			for _, port := range unit.Ports {
-				if hostPort, found := declaredHostPort(port, service.Origin); found {
-					taken = append(taken, hostPort)
-				}
-			}
-		}
+		taken = append(taken, service.Definition().DeclaredHostPorts()...)
 	}
 	if d.containers != nil {
 		living, err := d.containers.List(ctx, machineID)

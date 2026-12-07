@@ -24,6 +24,10 @@ const (
 	KeySecretInvalid      = "manifest.secret_invalid"
 	KeyIgnoredInvalid     = "manifest.ignored_invalid"
 	KeyZeroValue          = "manifest.zero_value"
+	// Un modèle (R-D6-5) : un champ de l'en-tête manque ; une unité n'a pas
+	// d'empreinte, que le modèle exige.
+	KeyModelFieldMissing  = "manifest.model_field_missing"
+	KeyModelDigestMissing = "manifest.model_digest_missing"
 )
 
 // Les clés des refus du plan : ce que le fichier demande n'a pas de sens
@@ -126,6 +130,8 @@ var problemArguments = map[string]arguments{
 	KeySecretInvalid:       lineOnly,
 	KeyIgnoredInvalid:      lineOnly,
 	KeyZeroValue:           lineAndValue,
+	KeyModelFieldMissing:   lineAndValue,
+	KeyModelDigestMissing:  lineAndValue,
 	KeyIDDuplicate:         lineAndValue,
 	KeyIDUnknown:           lineOnly,
 	KeyNameAmbiguous:       lineOnly,

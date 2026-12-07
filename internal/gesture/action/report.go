@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -147,7 +148,8 @@ func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, erro
 	if reported == nil {
 		return nil, nil
 	}
-	if len(reported.ImageDigests) > agentwire.MaxComposeUnits {
+	if len(reported.ImageDigests) > agentwire.MaxComposeUnits || len(reported.EnvNames) > agentwire.MaxEnvNames ||
+		len(reported.Files) > agentwire.MaxConfFiles {
 		return nil, fmt.Errorf("%w: deploy section too long", ErrReportInvalid)
 	}
 	for unit, digest := range reported.ImageDigests {
@@ -158,12 +160,17 @@ func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, erro
 	if _, err := readEnvNames(reported.EnvNames); err != nil {
 		return nil, err
 	}
+	for key, digest := range reported.Files {
+		if !agentwire.IsFileKey(key) || !agentpolicy.IsDigest(digest) {
+			return nil, fmt.Errorf("%w: file digest", ErrReportInvalid)
+		}
+	}
 	switch reported.JudgedBy {
 	case "", agentwire.JudgedByHealthcheck, agentwire.JudgedByStable:
 	default:
 		return nil, fmt.Errorf("%w: judged by", ErrReportInvalid)
 	}
-	return &agentwire.DeployReport{ImageDigests: reported.ImageDigests, JudgedBy: reported.JudgedBy}, nil
+	return &agentwire.DeployReport{ImageDigests: reported.ImageDigests, JudgedBy: reported.JudgedBy, Files: reported.Files}, nil
 }
 
 // readSteps juge les étapes d'un run : au plus ce que le protocole porte,

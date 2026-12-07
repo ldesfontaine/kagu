@@ -260,6 +260,11 @@ const (
 	// écrasé ni numéroté en silence) ; le chemin demandé n'est pas dans l'instantané.
 	ReasonPathExists        = "path_exists"
 	ReasonPathNotInSnapshot = "path_not_in_snapshot"
+	// Les raisons d'une destination SFTP : l'hôte présente une autre clé que
+	// celle épinglée ; il n'accepte pas la clé que la source a tirée (elle est
+	// à poser chez le fournisseur).
+	ReasonSFTPHostKeyChanged = "sftp_host_key_changed"
+	ReasonSFTPKeyRefused     = "sftp_key_refused"
 )
 
 // Les raisons d'un refus par ancre de confiance locale (internal/fact/anchor) :
@@ -349,6 +354,7 @@ func RefusalReasons() []string {
 		ReasonResticNotProvisioned, ReasonRetentionInvalid, ReasonRetentionBelowFloor,
 		ReasonContainerMissing, ReasonVolumeUnmounted, ReasonEngineUnsupported, ReasonDumpFailed,
 		ReasonCheckFailed, ReasonRestoreFailed, ReasonRepoEmpty, ReasonPathExists, ReasonPathNotInSnapshot,
+		ReasonSFTPHostKeyChanged, ReasonSFTPKeyRefused,
 	}
 }
 
@@ -388,6 +394,14 @@ type ActionResult struct {
 	// Ce qu'un parcours restic.browse a lu : des noms, jamais un contenu ;
 	// absent pour les autres ordres.
 	Browse *ResticBrowseReport `json:"browse,omitempty"`
+	// L'issue de l'objet témoin (restic.external.witness) et celle du voisin
+	// (restic.external.neighbour) ; absentes pour les autres ordres.
+	Witness   *ExternalWitnessReport   `json:"witness,omitempty"`
+	Neighbour *ExternalNeighbourReport `json:"neighbour,omitempty"`
+	// La clé publique tirée et l'empreinte de l'hôte vue par
+	// restic.external.provision chez un serveur SFTP, réussi ou non ; absentes
+	// pour les autres ordres.
+	SFTP *ExternalSFTPReport `json:"sftp,omitempty"`
 	// Les dernières lignes de journal des conteneurs en défaut d'une montée
 	// de version revenue en arrière, valeurs de l'.env masquées ; absent pour
 	// les autres ordres.
@@ -411,6 +425,9 @@ type DeployReport struct {
 	// Les noms des variables de l'.env que Compose lit, triés ; jamais une
 	// valeur ni une longueur (D3 §5).
 	EnvNames []string `json:"env_names,omitempty"`
+	// L'empreinte du contenu déclaré de chaque fichier écrit, par
+	// « <unité>/<nom> » ; jamais le contenu (D4 §5).
+	Files map[string]string `json:"files,omitempty"`
 }
 
 // ImageDigests : l'empreinte tirée de l'image de chaque unité,
@@ -420,7 +437,7 @@ type ImageDigests map[string]string
 
 // IsEmpty : rien à rapporter, la section ne part pas.
 func (r DeployReport) IsEmpty() bool {
-	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0
+	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0 && len(r.Files) == 0
 }
 
 // Ce qui juge la santé chez l'agent : le HEALTHCHECK de chaque conteneur, ou

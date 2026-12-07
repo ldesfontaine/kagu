@@ -59,7 +59,9 @@ const (
 // de machine ; un test les place sous son dossier.
 type upgradePaths struct {
 	stateFile string
-	lockFile  string
+	// Les versions qui ont échoué ici (R-B2-14), hors de state.json.
+	failedFile string
+	lockFile   string
 	// Le dossier de la version vérifiée, à côté de l'état.
 	stagingDir     string
 	setupStateFile string
@@ -73,7 +75,7 @@ type upgradePaths struct {
 
 func systemUpgradePaths() upgradePaths {
 	return upgradePaths{
-		stateFile: brand.UpgradeStateFile, lockFile: brand.UpgradeLockPath, stagingDir: brand.UpgradeStateDir,
+		stateFile: brand.UpgradeStateFile, failedFile: brand.UpgradeFailedFile, lockFile: brand.UpgradeLockPath, stagingDir: brand.UpgradeStateDir,
 		setupStateFile: brand.SetupStateFile, configFile: brand.ConfigPath, binary: brand.InstalledBinary,
 		previous: brand.PreviousBinary, unitDir: filepath.Dir(machine.ServerUnitFile), guardPath: brand.AgentGuardPath,
 		agentStateDir: brand.AgentStateDir,
@@ -108,6 +110,8 @@ type upgradeState struct {
 type upgradeSystem interface {
 	// Run lance une commande du système (systemctl) et attend sa fin.
 	Run(name string, args ...string) error
+	// Journal rend le journal de l'unité depuis since, un message par ligne.
+	Journal(unit string, since time.Time) (string, error)
 	// FreeBytes : la place libre sous path pour un compte qui n'est pas
 	// root (sans les blocs réservés à root).
 	FreeBytes(path string) (uint64, error)
@@ -155,6 +159,10 @@ type upgradeRun struct {
 	fromLibrary bool
 	// Le binaire de cette machine dans la version visée, tel que vérifié.
 	newBinary []byte
+	// Les versions qui ont échoué ici, et la plus haute que la recherche
+	// a passée sans --to (R-B2-14).
+	failed     failedVersions
+	passedOver passedOverVersion
 }
 
 func runUpgrade(args []string) error {
@@ -297,7 +305,13 @@ func (r *upgradeRun) start(ctx context.Context, policyConsent bool) (handOver bo
 	r.state = upgradeState{Running: r.running, PolicyConsent: policyConsent}
 	fmt.Fprintln(r.out, r.text.Format("upgrade.title", r.running))
 	fmt.Fprintln(r.out)
-	return r.runStepsOrRollBack(ctx, startSteps)
+	handOver, err = r.runStepsOrRollBack(ctx, startSteps)
+	if err == nil && !handOver && r.state.Target == "" {
+		if nothingLeft := r.nothingLeftText(); nothingLeft != "" {
+			fmt.Fprintln(r.out, nothingLeft)
+		}
+	}
+	return handOver, err
 }
 
 // takePolicyConsent retire de state.json le oui de root à la migration, et le
@@ -361,6 +375,9 @@ func (r *upgradeRun) finish(ctx context.Context) error {
 	}
 	if err := r.erasePreviousBelowFloor(); err != nil {
 		return err
+	}
+	if installed, err := release.ParseVersion(r.state.Target); err == nil {
+		r.forgetFailedVersions(installed)
 	}
 	r.state.Finished = true
 	if err := r.saveState(); err != nil {

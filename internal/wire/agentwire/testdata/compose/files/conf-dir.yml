@@ -1,0 +1,27 @@
+name: proxy
+services:
+  proxy:
+    image: traefik:3.1.2
+    restart: unless-stopped
+    cap_drop:
+      - NET_RAW
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 1024
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./conf/proxy:/etc/traefik:ro
+    env_file:
+      - path: .env
+        required: false
+    labels:
+      kagu.conf: sha256:d59fa9674648c32da621dceb5480aa59f491c5332fb53410046254fb90a56633
+      kagu.service: svc_2
+      kagu.unit: proxy

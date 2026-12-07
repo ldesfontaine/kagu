@@ -28,6 +28,7 @@ vi.stubGlobal("fetch", fetched);
 const good = { tone: "ok", reason: "", todo: null } as const;
 const address: Address = {
   id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", tone: "ok",
+  route: null,
   verdict: { checked_at: "2026-11-30T12:00:00Z", name: good, certificate: { ...good, not_after: "2027-03-01T00:00:00Z" }, answer: { ...good, code: 200, received: "" } },
 };
 
@@ -53,6 +54,7 @@ test("les sources de l'écran du verdict ne nomment ni l'inspecteur ni sa route"
 test("un contrôle bon n'a pas de phrase, un contrôle à faire dit la sienne, un contrôle pas essayé le dit", () => {
   const todo: Address = {
     ...address, tone: "warn",
+    route: null,
     verdict: {
       ...address.verdict!, name: { tone: "warn", reason: "elsewhere", todo: { key: "address.todo_elsewhere", args: { host: "wiki.example.org", ip: "198.51.100.4" } } },
     },

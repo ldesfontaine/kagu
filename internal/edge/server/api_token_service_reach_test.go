@@ -155,7 +155,7 @@ func TestVerbRequests_ARequestOnAServiceNamesTheService(t *testing.T) {
 		ID: "service.forget", Route: "DELETE /api/directory/services/{id}", Params: []string{"id"}, Body: []string{},
 		Target: verb.TargetService, Label: "l", Summary: "s", Level: 2, Token: true, Audit: audit.ServiceDelete,
 	}
-	useRegistry(t, registryWith(t, verb.Default, forget))
+	useRegistry(t, registryReplacing(t, verb.Default, forget))
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	server.seedContainers(t)

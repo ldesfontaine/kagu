@@ -130,8 +130,11 @@ const (
 	ProjectDelete Action = "project.delete"
 
 	ServiceCreate Action = "service.create"
-	ServiceUpdate Action = "service.update"
-	ServiceDelete Action = "service.delete"
+	// Un modèle du catalogue déclaré comme service (catalog.install) : le
+	// service est écrit par ServiceCreate, celle-ci dit d'où il vient.
+	ServiceInstall Action = "service.install"
+	ServiceUpdate  Action = "service.update"
+	ServiceDelete  Action = "service.delete"
 	// Le service rangé ailleurs, ou nulle part : rien ne bouge sur sa machine.
 	ServiceMove Action = "service.move"
 	// La prise en main (R-D1-1) : le dossier et le projet Compose se figent.
@@ -142,9 +145,18 @@ const (
 	// La purge (R-D1-8) : le dossier effacé sur la machine, puis la
 	// déclaration. La ligne garde le nom et la machine.
 	ServicePurge Action = "service.purge"
+	// La remise de la déclaration à l'instantané actif, refusée par l'annuaire
+	// quand un retour arrière a clos la version (R-D2-4) : la déclaration reste.
+	ServiceRestoreRefused Action = "service.restore_refused"
 	// Une adresse ajoutée à un service ou retirée (R-D5-16).
 	ServiceAddressAdd    Action = "service.address_add"
 	ServiceAddressRemove Action = "service.address_remove"
+	// Une version renommée : son rang et l'ancien nom dans les détails.
+	ServiceReleaseLabel Action = "service.release_label"
+	// La public_url héritée d'un service, effacée ou reprise en adresse par
+	// une personne (D5, ARB-84) : le résultat, et l'hôte et le chemin de
+	// l'ancienne valeur quand ils se lisent.
+	ServicePublicURLSettle Action = "service.public_url_settle"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -279,9 +291,11 @@ const (
 	ResticDestinationDelete  Action = "restic_destination.delete"
 	ResticDestinationExclude Action = "restic_destination.exclude"
 	ResticDestinationInclude Action = "restic_destination.include"
-	EnvironmentBackupSet     Action = "environment.backup_set"
+	// Une machine source ajoutée à une destination, avec ses identifiants.
+	ResticDestinationSourceAdd Action = "restic_destination.source_add"
 	// La case « base » d'une destination : cochée ou décochée (R-E3-2).
 	ResticDestinationDatabase Action = "restic_destination.database"
+	EnvironmentBackupSet      Action = "environment.backup_set"
 
 	// Un pare-feu déclaré, redéclaré ou retiré. Ni la clé ni le secret n'y
 	// figurent : seulement l'hôte de l'API et si l'empreinte est épinglée.
@@ -311,7 +325,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceAddressAdd, ServiceAddressRemove,
+		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,
@@ -333,8 +347,8 @@ func Actions() []Action {
 		FirewallCreate, FirewallUpdate, FirewallDelete,
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
-		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationDatabase, EnvironmentBackupSet,
-		ManifestApply,
+		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
+		EnvironmentBackupSet, ManifestApply,
 	}
 }
 

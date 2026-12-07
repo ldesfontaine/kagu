@@ -125,6 +125,9 @@ func (s *Service) sendExternalRetain(ctx context.Context, source ExternalSource,
 	if source.ProvisionedAt.IsZero() {
 		return action.Run{}, ErrDestinationNotTested
 	}
+	if err := s.judgeDestinationOpen(ctx, source.DestinationID); err != nil {
+		return action.Run{}, err
+	}
 	status, err := s.machines.Get(ctx, source.MachineID)
 	if err != nil {
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)

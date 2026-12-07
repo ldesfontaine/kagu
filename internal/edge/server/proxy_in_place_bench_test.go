@@ -1,0 +1,182 @@
+package server
+
+import (
+	"crypto/tls"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
+)
+
+// Le banc de la route collée : « la route en forme fichier, collée telle quelle
+// dans un Traefik en place, fait répondre le service ». Il ne tourne que si
+// l'image de Traefik et celle du service de réponse sont données, chacune par
+// son empreinte (KAGU_BANC_TRAEFIK_IMAGE, KAGU_BANC_WHOAMI_IMAGE :
+// nom@sha256:…, v3.5.3 éprouvée) et que podman est là.
+//
+// Deux limites, dites ici pour que personne ne les contourne :
+//   - seule la forme « fichier » est jouée ; les étiquettes, Caddy et nginx ne
+//     le sont pas ;
+//   - le certificat est celui par défaut de Traefik (le résolveur vise une
+//     adresse qui ne répond pas), pas celui de Let's Encrypt.
+//
+// Le verdict vert après collage n'est pas joué ici : il relève de E07-21 et
+// E07-02 (le verdict ne se connecte jamais à la boucle locale, R-D5-11).
+const (
+	benchTraefikImage = "KAGU_BANC_TRAEFIK_IMAGE"
+	benchWhoamiImage  = "KAGU_BANC_WHOAMI_IMAGE"
+)
+
+// traefikAnswer : ce que le Traefik du banc répond à une requête qui porte ce Host.
+type traefikAnswer struct {
+	Code int
+	Body string
+}
+
+// traefikStatic : la configuration statique de la fiche D5 §5 ; le résolveur
+// letsencrypt vise une adresse qui ne répond pas, pour que le banc n'appelle
+// personne : Traefik sert alors son certificat par défaut.
+const traefikStatic = `entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+providers:
+  file:
+    directory: /routes
+    watch: true
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: banc@example.org
+      storage: /tmp/acme.json
+      caServer: https://127.0.0.1:1/directory
+      tlsChallenge: {}
+`
+
+// podman lance une commande podman du banc et rend sa sortie.
+func podman(t *testing.T, arguments ...string) string {
+	t.Helper()
+	out, err := exec.Command("podman", arguments...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("podman %s : %v\n%s", strings.Join(arguments, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// traefikBench lance Traefik avec la configuration statique de la fiche D5 §5
+// (entrées web et websecure, résolveur nommé letsencrypt, fournisseur file sur un
+// dossier de routes), le service de réponse sur le même réseau sous le nom
+// wiki-app et le port 8080, et dépose `route` telle quelle dans le dossier des
+// routes. Il rend une fonction qui interroge l'entrée avec un Host donné.
+func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
+	t.Helper()
+	traefikImage, whoamiImage := os.Getenv(benchTraefikImage), os.Getenv(benchWhoamiImage)
+	if traefikImage == "" || whoamiImage == "" {
+		t.Skip("banc Traefik : " + benchTraefikImage + " et " + benchWhoamiImage + " absents")
+	}
+	for _, image := range []string{traefikImage, whoamiImage} {
+		if !strings.Contains(image, "@sha256:") {
+			t.Fatalf("banc Traefik : image %q sans empreinte (nom@sha256:…)", image)
+		}
+	}
+	t.Logf("images : traefik=%s whoami=%s", traefikImage, whoamiImage)
+	if _, err := exec.LookPath("podman"); err != nil {
+		t.Skip("banc Traefik : podman absent")
+	}
+	directory := t.TempDir()
+	routes := filepath.Join(directory, "routes")
+	if err := os.Mkdir(routes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "traefik.yml"), []byte(traefikStatic), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if route != "" {
+		if err := os.WriteFile(filepath.Join(routes, "wiki.yml"), []byte(route), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	network, proxy, wiki := "banc-net-"+suffix, "banc-traefik-"+suffix, "banc-wiki-"+suffix
+	podman(t, "network", "create", network)
+	t.Cleanup(func() {
+		_ = exec.Command("podman", "rm", "-f", proxy, wiki).Run()
+		_ = exec.Command("podman", "network", "rm", network).Run()
+	})
+	podman(t, "run", "-d", "--name", wiki, "--network", network, "--network-alias", "wiki-app", whoamiImage, "--port", "8080")
+	podman(t, "run", "-d", "--name", proxy, "--network", network, "-p", "127.0.0.1::443",
+		"-v", filepath.Join(directory, "traefik.yml")+":/etc/traefik/traefik.yml:ro,z",
+		"-v", routes+":/routes:ro,z", traefikImage)
+	address := podman(t, "port", proxy, "443/tcp")
+	hostPort := address[strings.LastIndex(address, ":")+1:]
+
+	client := &http.Client{
+		Timeout: 3 * time.Second,
+		// Le certificat du banc est celui par défaut de Traefik : le banc lit la
+		// réponse, il ne juge pas le certificat.
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, //nolint:gosec
+	}
+	return func(host string) traefikAnswer {
+		var answer traefikAnswer
+		// Le fournisseur file relit le dossier : on attend que Traefik réponde, et,
+		// quand une route est posée, qu'il l'ait prise.
+		waittest.Until(t, "Traefik répond pour "+host, func() bool {
+			var err error
+			answer, err = askTraefik(client, hostPort, host)
+			return err == nil && (route == "" || answer.Code == http.StatusOK)
+		})
+		return answer
+	}
+}
+
+func askTraefik(client *http.Client, hostPort, host string) (traefikAnswer, error) {
+	request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:"+hostPort+"/", nil)
+	if err != nil {
+		return traefikAnswer{}, err
+	}
+	request.Host = host
+	response, err := client.Do(request)
+	if err != nil {
+		return traefikAnswer{}, err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
+	return traefikAnswer{Code: response.StatusCode, Body: string(body)}, err
+}
+
+func TestR_ADR_6_ThePastedRouteIsServedByTraefik(t *testing.T) {
+	bench := newProxyBench(t, "traefik")
+	bench.holdPorts(t, 80, 443)
+	bench.addAddress(t, "wiki.example.org", "/", 8080)
+	file, found := bench.onlyRoute(t).text("file")
+	if !found {
+		t.Fatal("pas de forme « fichier »")
+	}
+
+	// Avant le collage : Traefik ne connaît pas le nom, il répond 404.
+	t.Logf("route collée :\n%s", file)
+	before := traefikBench(t, "")
+	answerBefore := before("wiki.example.org")
+	t.Logf("avant : %d", answerBefore.Code)
+	if answerBefore.Code != http.StatusNotFound {
+		t.Fatalf("avant la route : %d, 404 attendu", answerBefore.Code)
+	}
+	// Collée telle quelle, sans une retouche : le nom répond.
+	after := traefikBench(t, file)
+	answer := after("wiki.example.org")
+	if answer.Code != http.StatusOK {
+		t.Fatalf("après la route collée : %d %q, 200 attendu", answer.Code, answer.Body)
+	}
+	t.Logf("après : %d", answer.Code)
+	if !strings.Contains(answer.Body, "Hostname") {
+		t.Errorf("la réponse n'est pas celle du service : %q", answer.Body)
+	}
+}

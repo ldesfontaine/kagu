@@ -8,9 +8,9 @@ import (
 	"log/slog"
 	"path"
 	"slices"
-	"strings"
+	"strconv"
+	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -18,6 +18,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -59,6 +60,13 @@ type Declarations interface {
 	// PurgeService efface la déclaration d'un service retiré, son dossier
 	// effacé (R-D1-8).
 	PurgeService(ctx context.Context, serviceID string) error
+	// AnnounceRestored dit la déclaration remise à l'instantané d'une
+	// version (R-D2-4) par la transaction qui clôt la version ratée ; before
+	// est la déclaration remplacée.
+	AnnounceRestored(ctx context.Context, serviceID string, before directory.ServiceDefinition) error
+	// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key) : la
+	// version et le run sont clos, la déclaration est restée telle quelle.
+	AnnounceRestoreRefused(ctx context.Context, serviceID, key, runID string) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -82,8 +90,9 @@ type Sender interface {
 	SendAndAwait(ctx context.Context, order action.ServiceOrder, wait time.Duration) (action.Result, error)
 }
 
-// Service déploie. L'audit est celui de l'ordre (action.order) : il porte le
-// service, le genre, et « env: sent » quand un .env part.
+// Service déploie. L'audit d'un déploiement est celui de l'ordre
+// (action.order) : il porte le service, le genre, et « env: sent » quand un
+// .env part. Le renommage d'une version écrit le sien.
 type Service struct {
 	services     Services
 	declarations Declarations
@@ -92,12 +101,34 @@ type Service struct {
 	updates      UpdateStore
 	releases     Releases
 	sender       Sender
+	probes       ProbePauser
+	auditor      *audit.Recorder
 	logger       *slog.Logger
 	now          func() time.Time
+	// vetoing tient lire-puis-envoyer le veto d'un seul tenant (ProbeFailed).
+	vetoing sync.Mutex
 }
 
 func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
 	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
+}
+
+// ProbePauser met en pause la sonde qu'une version prive de sa cible : le
+// composant sonde.
+type ProbePauser interface {
+	PauseForTargetChange(ctx context.Context, id string) error
+}
+
+// SetProbes branche la pause des sondes dont la version change la cible
+// (ProbeFailed) ; nil est toléré, le veto part alors comme pour toute sonde.
+func (s *Service) SetProbes(probes ProbePauser) {
+	s.probes = probes
+}
+
+// SetAuditor branche le journal d'audit du renommage d'une version ; nil est
+// toléré.
+func (s *Service) SetAuditor(auditor *audit.Recorder) {
+	s.auditor = auditor
 }
 
 // DeploymentKinds : les ordres qui écrivent le dossier d'un service.
@@ -131,9 +162,9 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("list addresses: %w", err)
 	}
-	address := ""
+	address, addressUnit := "", ""
 	if len(addresses) > 0 {
-		address = addresses[0].Host
+		address, addressUnit = addresses[0].Host, addresses[0].UnitName
 	}
 	compose, dataDirs, err := Render(service, address)
 	if err != nil {
@@ -166,9 +197,9 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	}
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
-		Service: service, Address: address, MachineName: target.Name, RootDir: root, Folder: folder,
+		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
-		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
+		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsDockerOrders: agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds),
 		KnowsPrepare: agentwire.KnowsPrepare(target.Agent.OrderKinds),
 		Gestures:     gesturesFrom(service),
 	}
@@ -239,14 +270,15 @@ func (s *Service) servicesSharingProject(ctx context.Context, service directory.
 
 // Deploy est le premier geste : le dossier du service n'existe pas encore sur
 // la machine. env est le contenu de l'.env à écrire ; nil n'en écrit aucun.
-func (s *Service) Deploy(ctx context.Context, serviceID string, env *string) (action.Run, error) {
-	return s.send(ctx, serviceID, env, false, nil)
+// label est le nom de la version ; vide, celui de l'outil (ReleaseLabelOf).
+func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error) {
+	return s.send(ctx, serviceID, env, label, false, nil)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. env nil laisse l'.env de la machine où il est.
-func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string) (action.Run, error) {
-	return s.send(ctx, serviceID, env, true, nil)
+func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error) {
+	return s.send(ctx, serviceID, env, label, true, nil)
 }
 
 // Upgrade passe une unité d'un service déployé à la version que l'agent
@@ -278,14 +310,11 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
-	if !plan.KnowsFolder {
+	if !plan.KnowsDockerOrders {
 		return action.Run{}, ErrAgentTooOld
 	}
 	if !plan.MachineOnline {
 		return action.Run{}, action.ErrMachineOffline
-	}
-	if !plan.CanRollBack {
-		return action.Run{}, ErrRollbackUnavailable
 	}
 	if unit.Digest != "" {
 		return action.Run{}, ErrUnitPinnedDigest
@@ -306,11 +335,14 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
 	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
 	// version : c'est ce rendu qui part.
-	compose, _, err := Render(withVersion(plan.Service, unitID, version), plan.Address)
+	upgraded := withVersion(plan.Service, unitID, version)
+	compose, dataDirs, err := Render(upgraded, plan.Address)
 	if err != nil {
 		return action.Run{}, err
 	}
-	run, err := s.send(ctx, plan.Service.ID, nil, true, &unitUpgrade{unitID: unitID, version: version, compose: compose})
+	run, err := s.send(ctx, plan.Service.ID, nil, "", true, &replacement{
+		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
+	})
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -318,12 +350,79 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	return run, nil
 }
 
-// unitUpgrade est la montée qu'un redéploiement porte : le compose rendu à la
-// nouvelle version, et la version à écrire une fois le verrou pris.
+// Revert revient à la version de ce rang (R-D2-3, R-VIE-2) : la déclaration
+// est réécrite depuis son instantané (RevertedService) dans la transaction
+// qui écrit le run, puis docker.update part avec chaque image épinglée à
+// l'empreinte que la version a tirée, et le filet. L'.env de la machine
+// reste, avec ses valeurs d'aujourd'hui ; data/ n'est pas touché. Seule une
+// ancienne version, dont chaque unité a son empreinte, se vise (CheckRevertible). Tout se juge avant la
+// première écriture : un refus ne change rien. La déclaration réécrite se dit
+// ensuite comme une édition (directory.AnnounceRestored), sous l'acteur de la
+// demande.
+func (s *Service) Revert(ctx context.Context, serviceID string, number int) (action.Run, error) {
+	before, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, err
+	}
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, err
+	}
+	target, err := s.releases.GetServiceRelease(ctx, serviceID, number)
+	if err != nil {
+		return action.Run{}, err
+	}
+	if err := CheckRevertible(target); err != nil {
+		return action.Run{}, err
+	}
+	definition, err := DefinitionOf(target.Snapshot)
+	if err != nil {
+		return action.Run{}, err
+	}
+	if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
+		return action.Run{}, err
+	}
+	reverted, err := RevertedService(plan.Service, definition, s.now())
+	if err != nil {
+		return action.Run{}, err
+	}
+	pinned, err := pinnedTo(reverted, target.ImageDigests)
+	if err != nil {
+		return action.Run{}, err
+	}
+	compose, dataDirs, err := Render(pinned, plan.Address)
+	if err != nil {
+		return action.Run{}, err
+	}
+	run, err := s.send(ctx, serviceID, nil, target.Label, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number})
+	if err != nil {
+		return action.Run{}, err
+	}
+	// L'ordre est parti : un échec de l'annonce se dit au journal sans
+	// l'annuler.
+	if err := s.declarations.AnnounceRestored(ctx, serviceID, before.Definition()); err != nil {
+		s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
+	}
+	return run, nil
+}
+
+// replacement est un redéploiement qui n'envoie pas la déclaration
+// d'aujourd'hui : le compose déjà rendu, ses dossiers de données, le service
+// qu'il décrit, et ce que l'ordre écrit de plus : la version d'une montée
+// sous le verrou, ou le rang que reprend un retour. Il part toujours avec le
+// filet.
+type replacement struct {
+	compose       []byte
+	dataDirs      []string
+	sent          directory.Service
+	upgrade       *unitUpgrade
+	revertsNumber int
+}
+
+// unitUpgrade est la version qu'une montée écrit une fois le verrou pris.
 type unitUpgrade struct {
 	unitID  string
 	version string
-	compose []byte
 }
 
 // writeVersion écrit la version de la montée, sous le verrou du service. Un
@@ -349,14 +448,15 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 	return service
 }
 
-// send juge, puis envoie. upgrade porte une montée de version (son compose,
-// son filet, sa version écrite sous le verrou) ; nil : un (re)déploiement
-// sans filet. C'est le seul chemin de Deploy, Redeploy et Upgrade vers
-// l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run.
-// Ordre des contrôles : le plan, le rangement, le projet partagé, le droit,
-// l'agent, déjà déployé ou non, l'.env ; puis la prise en main d'un service
-// qui n'a pas encore de dossier.
-func (s *Service) send(ctx context.Context, serviceID string, env *string, redeploy bool, upgrade *unitUpgrade) (action.Run, error) {
+// send juge, puis envoie. replaced porte ce qui part à la place de la
+// déclaration (une montée, un retour) ; nil : un (re)déploiement de la
+// déclaration. C'est le seul chemin de Deploy, Redeploy, Upgrade et Revert
+// vers l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run, et son
+// filet (safetyNet). Ordre des contrôles : le plan, le rangement, le projet
+// partagé, le droit, l'agent, déjà déployé ou non, l'.env, le nom de la
+// version, le filet ; puis la prise en main d'un service qui n'a pas encore
+// de dossier.
+func (s *Service) send(ctx context.Context, serviceID string, env *string, label string, redeploy bool, replaced *replacement) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -370,7 +470,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
-	if !plan.KnowsFolder {
+	if !plan.KnowsDockerOrders {
 		return action.Run{}, ErrAgentTooOld
 	}
 	if redeploy && !plan.Deployed {
@@ -388,6 +488,18 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if err != nil {
 		return action.Run{}, err
 	}
+	sent := plan.Service
+	if replaced != nil {
+		sent = replaced.sent
+	}
+	named, err := ReleaseLabelOf(label, sent.Definition(), plan.AddressUnit)
+	if err != nil {
+		return action.Run{}, err
+	}
+	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil)
+	if err != nil {
+		return action.Run{}, err
+	}
 	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
 	// ligne, rien ne se fige pour elle.
 	if !plan.Service.HasFolder() {
@@ -398,20 +510,17 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 			return action.Run{}, err
 		}
 	}
-	compose, sent := plan.Compose, plan.Service
-	var safety *agentwire.ServiceRollback
-	if upgrade != nil {
-		net := agentwire.DefaultServiceRollback()
-		compose, safety = string(upgrade.compose), &net
-		sent = withVersion(plan.Service, upgrade.unitID, upgrade.version)
+	compose, dataDirs, revertsNumber := plan.Compose, plan.DataDirs, 0
+	if replaced != nil {
+		compose, dataDirs, revertsNumber = string(replaced.compose), replaced.dataDirs, replaced.revertsNumber
 	}
-	release, err := releaseDraft(sent, compose)
+	release, err := releaseDraft(sent, compose, named, revertsNumber)
 	if err != nil {
 		return action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
-		DataDirs: plan.DataDirs, EnvSent: secret != nil, Rollback: safety,
+		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: secret != nil, Rollback: safety,
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
@@ -425,8 +534,11 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	if secret != nil {
 		order.Secret, order.SecretLabel = secret, "env"
 	}
-	if upgrade != nil {
-		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, upgrade, run) }
+	if replaced != nil && replaced.upgrade != nil {
+		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
+	}
+	if revertsNumber > 0 {
+		order.AuditDetails = audit.Details{"reverts_number": strconv.Itoa(revertsNumber)}
 	}
 	run, err := s.sender.SendForService(ctx, order)
 	if err != nil {
@@ -436,6 +548,29 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, redep
 	return run, nil
 }
 
+// safetyNet rend le filet d'un ordre (R-D2-4, R-VIE-3) : une montée ou un
+// retour (replaces), et tout redéploiement d'un service qui a une version
+// active, sont jugés ; l'agent
+// revient seul à l'active si la santé est mauvaise. Un agent qui ne sait pas
+// revenir est refusé : la version deviendrait active sans jugement. nil : un
+// premier déploiement, ou aucune version active à retrouver.
+func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces bool) (*agentwire.ServiceRollback, error) {
+	if !redeploy {
+		return nil, nil
+	}
+	if !replaces {
+		_, hasActive, err := s.activeRelease(ctx, plan.Service.ID)
+		if err != nil || !hasActive {
+			return nil, err
+		}
+	}
+	if !plan.CanRollBack {
+		return nil, ErrRollbackUnavailable
+	}
+	net := agentwire.DefaultServiceRollback()
+	return &net, nil
+}
+
 // secretOf prépare le secret de l'ordre : le contenu de l'.env, jugé. nil
 // quand il n'y en a pas (absent ou vide). La limite est celle du secret signé
 // avec l'ordre, une fois écrit en JSON.
@@ -443,7 +578,7 @@ func secretOf(env *string) (json.RawMessage, error) {
 	if env == nil || *env == "" {
 		return nil, nil
 	}
-	if !utf8.ValidString(*env) || strings.ContainsRune(*env, 0) {
+	if !agentwire.IsTextWithoutNul(*env) {
 		return nil, ErrEnvInvalid
 	}
 	secret, err := json.Marshal(agentwire.DockerSecret{Env: *env})
@@ -458,10 +593,11 @@ func secretOf(env *string) (json.RawMessage, error) {
 
 // LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,
 // ARB-18). Un ordre qui écrit le dossier (DeploymentKinds) : le dossier écrit
-// et Compose lancé, running ; Compose en échec ou l'ordre coupé (le dossier a
-// pu être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini),
-// failed ; l'agent a regardé et le dossier manque, declared. Un geste
-// (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
+// et Compose lancé, running ; santé mauvaise et l'agent revenu à la version
+// d'avant, rolled_back ; Compose en échec, l'ordre coupé (le dossier a pu
+// être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini) ou le
+// retour lui-même en échec, failed ; l'agent a regardé et le dossier manque,
+// declared. Un geste (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
 // dit rien du dossier, la vie ne change pas.
 func LifeAfter(run action.Run) (directory.Life, bool) {
 	if life, settles, isGesture := lifeAfterGesture(run); isGesture {
@@ -476,7 +612,10 @@ func LifeAfter(run action.Run) (directory.Life, bool) {
 		return directory.LifeDeclared, run.State == action.StateSucceeded
 	case run.State == action.StateSucceeded:
 		return directory.LifeRunning, true
-	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout):
+	case run.State == action.StateFailed && run.Reason == agentwire.ReasonRolledBackVersion:
+		return directory.LifeRolledBack, true
+	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout ||
+		run.Reason == agentwire.ReasonRollbackFailed):
 		return directory.LifeFailed, true
 	case run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing:
 		return directory.LifeDeclared, true

@@ -129,3 +129,17 @@ func declaredHostPort(declared string, origin Origin) (int, bool) {
 	}
 	return port, true
 }
+
+// DeclaredHostPorts rend les ports de l'hôte que les unités de la définition
+// déclarent publier : ce qu'une version fige du port d'un service (R-D2-1).
+func (d ServiceDefinition) DeclaredHostPorts() []int {
+	var ports []int
+	for _, unit := range d.Units {
+		for _, declared := range unit.Ports {
+			if port, found := declaredHostPort(declared, d.Origin); found {
+				ports = append(ports, port)
+			}
+		}
+	}
+	return ports
+}

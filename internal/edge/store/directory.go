@@ -69,6 +69,9 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 			return err
 		}
 	}
+	if err := insertFiles(ctx, tx, service); err != nil {
+		return err
+	}
 	return writeProvides(ctx, tx, service)
 }
 
@@ -78,37 +81,43 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 // se réécrit pas ici.
 func (db *DB) UpdateDeclaredService(ctx context.Context, service directory.Service) error {
 	return db.inTx(ctx, "update declared service", func(tx *sql.Tx) error {
-		var found int
-		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM declared_services WHERE id = ?`, service.ID).Scan(&found)
-		if err != nil {
-			return fmt.Errorf("find declared service: %w", err)
-		}
-		if found == 0 {
-			return directory.ErrNotFound
-		}
-		if err := checkUnitsBelong(ctx, tx, service); err != nil {
-			return err
-		}
-		if err := checkServiceWrite(ctx, tx, service); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `
-		UPDATE declared_services SET machine_id = ?, name = ?, title = ?, nature = ?, category = ?, origin = ?,
-			compose_project = ?, public_url = ?, environment_id = ?, updated_at = ?
-		WHERE id = ?`,
-			service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
-			service.ComposeProject, service.PublicURL, nullableString(service.EnvironmentID), service.UpdatedAt.Unix(), service.ID)
-		if err != nil {
-			return fmt.Errorf("update declared service: %w", err)
-		}
-		if err := rewriteUnits(ctx, tx, service); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM service_provides WHERE service_id = ?`, service.ID); err != nil {
-			return fmt.Errorf("clear provides: %w", err)
-		}
-		return writeProvides(ctx, tx, service)
+		return updateDeclaredService(ctx, tx, service)
 	})
+}
+
+// updateDeclaredService est l'écriture de UpdateDeclaredService, dans la
+// transaction de l'appelant.
+func updateDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Service) error {
+	var found int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM declared_services WHERE id = ?`, service.ID).Scan(&found)
+	if err != nil {
+		return fmt.Errorf("find declared service: %w", err)
+	}
+	if found == 0 {
+		return directory.ErrNotFound
+	}
+	if err := checkUnitsBelong(ctx, tx, service); err != nil {
+		return err
+	}
+	if err := checkServiceWrite(ctx, tx, service); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+	UPDATE declared_services SET machine_id = ?, name = ?, title = ?, nature = ?, category = ?, origin = ?,
+		compose_project = ?, public_url = ?, environment_id = ?, updated_at = ?
+	WHERE id = ?`,
+		service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
+		service.ComposeProject, service.PublicURL, nullableString(service.EnvironmentID), service.UpdatedAt.Unix(), service.ID)
+	if err != nil {
+		return fmt.Errorf("update declared service: %w", err)
+	}
+	if err := rewriteUnits(ctx, tx, service); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM service_provides WHERE service_id = ?`, service.ID); err != nil {
+		return fmt.Errorf("clear provides: %w", err)
+	}
+	return writeProvides(ctx, tx, service)
 }
 
 func writeProvides(ctx context.Context, tx *sql.Tx, service directory.Service) error {
@@ -123,7 +132,13 @@ func writeProvides(ctx context.Context, tx *sql.Tx, service directory.Service) e
 }
 
 func (db *DB) GetDeclaredService(ctx context.Context, id string) (directory.Service, error) {
-	row := db.sql.QueryRowContext(ctx, `SELECT `+declaredServiceColumns+declaredServiceFrom+` WHERE s.id = ?`, id)
+	return getDeclaredService(ctx, db.sql, id)
+}
+
+// getDeclaredService lit un service et ses parties, seul ou dans une
+// transaction.
+func getDeclaredService(ctx context.Context, q planQuerier, id string) (directory.Service, error) {
+	row := q.QueryRowContext(ctx, `SELECT `+declaredServiceColumns+declaredServiceFrom+` WHERE s.id = ?`, id)
 	service, err := scanDeclaredService(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return directory.Service{}, directory.ErrNotFound
@@ -132,7 +147,7 @@ func (db *DB) GetDeclaredService(ctx context.Context, id string) (directory.Serv
 		return directory.Service{}, err
 	}
 	services := []directory.Service{service}
-	if err := db.attachServiceParts(ctx, services, partsScope{serviceID: id}); err != nil {
+	if err := attachServiceParts(ctx, q, services, partsScope{serviceID: id}); err != nil {
 		return directory.Service{}, err
 	}
 	return services[0], nil
@@ -166,7 +181,7 @@ func (db *DB) ListDeclaredServices(ctx context.Context, filter directory.Filter)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.attachServiceParts(ctx, services, partsScope{filter: filter}); err != nil {
+	if err := attachServiceParts(ctx, db.sql, services, partsScope{filter: filter}); err != nil {
 		return nil, err
 	}
 	return services, nil
@@ -234,14 +249,15 @@ func (scope partsScope) where(column string) (string, []any) {
 	return ` WHERE ` + strings.Join(conditions, ` AND `), args
 }
 
-// attachServiceParts remplit les unités et les fournitures des services lus :
-// deux lectures pour la liste entière, jamais deux par ligne.
-func (db *DB) attachServiceParts(ctx context.Context, services []directory.Service, scope partsScope) error {
+// attachServiceParts remplit les unités, leurs fichiers et les fournitures
+// des services lus : trois lectures pour la liste entière, jamais une par
+// ligne.
+func attachServiceParts(ctx context.Context, q querier, services []directory.Service, scope partsScope) error {
 	position := make(map[string]int, len(services))
 	for index, service := range services {
 		position[service.ID] = index
 	}
-	units, err := db.listUnits(ctx, scope)
+	units, err := listUnits(ctx, q, scope)
 	if err != nil {
 		return err
 	}
@@ -250,7 +266,12 @@ func (db *DB) attachServiceParts(ctx context.Context, services []directory.Servi
 			services[index].Units = append(services[index].Units, unit)
 		}
 	}
-	provides, err := db.listProvides(ctx, scope)
+	files, err := listFiles(ctx, q, scope)
+	if err != nil {
+		return err
+	}
+	attachFiles(services, position, files)
+	provides, err := listProvides(ctx, q, scope)
 	if err != nil {
 		return err
 	}
@@ -267,14 +288,14 @@ type serviceLink struct {
 	member string
 }
 
-func (db *DB) listProvides(ctx context.Context, scope partsScope) ([]serviceLink, error) {
+func listProvides(ctx context.Context, q querier, scope partsScope) ([]serviceLink, error) {
 	where, args := scope.where(`service_id`)
-	return db.listServiceLinks(ctx,
+	return listServiceLinks(ctx, q,
 		`SELECT service_id, capability FROM service_provides`+where+` ORDER BY service_id, capability`, args...)
 }
 
-func (db *DB) listServiceLinks(ctx context.Context, query string, args ...any) ([]serviceLink, error) {
-	rows, err := db.sql.QueryContext(ctx, query, args...)
+func listServiceLinks(ctx context.Context, q querier, query string, args ...any) ([]serviceLink, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list service links: %w", err)
 	}
@@ -319,7 +340,7 @@ func (db *DB) PurgeDeclaredService(ctx context.Context, id string) (int, error) 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
 		}
-		return nil
+		return purgeFileContents(ctx, tx)
 	})
 	return lastRelease, err
 }
@@ -349,6 +370,6 @@ func (db *DB) DeleteDeclaredService(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM declared_services WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete declared service: %w", err)
 		}
-		return nil
+		return purgeFileContents(ctx, tx)
 	})
 }

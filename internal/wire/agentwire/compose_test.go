@@ -145,7 +145,7 @@ func TestCheckCompose_AcceptsOnlyTheRenderedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	compose := string(rendered)
-	if err := CheckCompose(compose, "nextcloud", "svc_1", dataDirs); err != nil {
+	if err := CheckCompose(compose, "nextcloud", "svc_1", dataDirs, nil); err != nil {
 		t.Fatalf("the rendered file is refused: %v", err)
 	}
 	afterRestart := func(extra string) string {
@@ -184,17 +184,17 @@ func TestCheckCompose_AcceptsOnlyTheRenderedFile(t *testing.T) {
 		if variant == compose {
 			t.Fatalf("%s: the variant changes nothing", name)
 		}
-		if err := CheckCompose(variant, "nextcloud", "svc_1", dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+		if err := CheckCompose(variant, "nextcloud", "svc_1", dataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 			t.Errorf("%s: accepted (%v)\n%s", name, err, variant)
 		}
 	}
 	// Les dossiers de données que l'ordre annonce sont ceux du fichier.
 	for _, dirs := range [][]string{nil, {"db"}, {"app", "db"}} {
-		if err := CheckCompose(compose, "nextcloud", "svc_1", dirs); err == nil {
+		if err := CheckCompose(compose, "nextcloud", "svc_1", dirs, nil); err == nil {
 			t.Errorf("data dirs %v accepted", dirs)
 		}
 	}
-	if err := CheckCompose(compose, "autre", "svc_1", dataDirs); err == nil {
+	if err := CheckCompose(compose, "autre", "svc_1", dataDirs, nil); err == nil {
 		t.Error("another project accepted")
 	}
 }

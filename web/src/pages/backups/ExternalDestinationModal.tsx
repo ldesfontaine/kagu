@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { createExternalDestination, useBackupOverview, type BackupMachine, type ExternalSourceRequest } from "../../api/backups";
+import { createExternalDestination, useBackupOverview, type BackupMachine, type ExternalKind, type ExternalSourceRequest } from "../../api/backups";
 import { Button } from "../../components/Button";
 import { Note } from "../../components/Card";
 import { TokenBox } from "../../components/Copy";
@@ -9,6 +9,7 @@ import { Field, Input } from "../../components/Field";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { ModalForm } from "../../components/ModalForm";
+import { Select } from "../../components/Select";
 import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
 import { useT } from "../../i18n/context";
@@ -18,10 +19,12 @@ import { showsMachine } from "../../lib/hierarchy";
 import { isFormModified } from "../../lib/modal";
 
 // « Ajouter une destination » externe : la fenêtre de la page Sauvegardes, à
-// /sauvegardes/externes/nouvelle. Le stockage (adresse, seau, région,
-// préfixe), puis, par machine source, ses propres identifiants : des champs
-// masqués, vides à l'ouverture, que rien ne remplit ni ne relit. Une fois
-// créée, la fenêtre montre la clé de secours, une seule fois.
+// /sauvegardes/externes/nouvelle. Le stockage (S3 : adresse, seau, région,
+// préfixe ; SFTP : adresse du serveur et préfixe), puis, par machine source,
+// ses propres identifiants : des champs masqués, vides à l'ouverture, que rien
+// ne remplit ni ne relit ; chez SFTP, le seul compte de la machine, qui tire
+// elle-même sa clé SSH. Une fois créée, la fenêtre montre la clé de secours,
+// une seule fois.
 export function ExternalDestinationModal() {
   const overview = useBackupOverview();
   if (overview.data === null) {
@@ -30,18 +33,22 @@ export function ExternalDestinationModal() {
   return <ExternalDestinationDialog machines={overview.data.machines} />;
 }
 
-interface Credentials {
+export interface Credentials {
   access: string;
   secret: string;
 }
 
 const emptyForm = { name: "", endpoint: "", bucket: "", region: "", prefix: "" };
 
+const kinds: readonly ExternalKind[] = ["s3", "sftp"];
+
 function ExternalDestinationDialog({ machines }: { machines: readonly BackupMachine[] }) {
   const t = useT();
   const navigate = useNavigate();
   const form = useForm(emptyForm);
   const { values, change } = form;
+  const [kind, setKind] = useState<ExternalKind>("s3");
+  const isSFTP = kind === "sftp";
   const [credentials, setCredentials] = useState<Record<string, Credentials>>({});
   const action = useAction();
   // La clé de secours : dans l'état de la fenêtre seulement, jamais dans
@@ -54,13 +61,21 @@ function ExternalDestinationDialog({ machines }: { machines: readonly BackupMach
     return <RecoveryKeyDialog destinationName={values.name.trim()} recoveryKey={recoveryKey} onKept={close} />;
   }
 
-  const sources = chosenSources(machines, credentials);
+  const sources = chosenSources(machines, credentials, kind);
   const credentialOf = (machineID: string): Credentials => credentials[machineID] ?? { access: "", secret: "" };
   const changeCredential = (machineID: string, field: keyof Credentials, value: string) => {
     setCredentials({ ...credentials, [machineID]: { ...credentialOf(machineID), [field]: value } });
   };
   const create = () => {
-    const request = { name: values.name.trim(), endpoint: values.endpoint.trim(), bucket: values.bucket.trim(), region: values.region.trim(), prefix: values.prefix.trim(), sources };
+    const request = {
+      kind,
+      name: values.name.trim(),
+      endpoint: values.endpoint.trim(),
+      bucket: isSFTP ? "" : values.bucket.trim(),
+      region: isSFTP ? "" : values.region.trim(),
+      prefix: values.prefix.trim(),
+      sources,
+    };
     action.run(() => createExternalDestination(request), { topic: "backups", onDone: (created) => setRecoveryKey(created.recovery_key) });
   };
   const namesMachine = showsMachine(machines.length);
@@ -74,70 +89,124 @@ function ExternalDestinationDialog({ machines }: { machines: readonly BackupMach
       submitLabel={t("backup.external_create")}
       submitIcon="plus"
       busy={action.busy}
-      canSubmit={values.name.trim() !== "" && values.endpoint.trim() !== "" && values.bucket.trim() !== "" && sources.length > 0}
+      canSubmit={values.name.trim() !== "" && values.endpoint.trim() !== "" && (isSFTP || values.bucket.trim() !== "") && sources.length > 0}
       error={action.error}
     >
-      <Field label={t("backup.external_name")} htmlFor="external-name">
-        <Input id="external-name" type="text" autoComplete="off" maxLength={80} value={values.name} onChange={(event) => change("name", event.target.value)} autoFocus required />
-      </Field>
-      <Field label={t("backup.external_endpoint")} htmlFor="external-endpoint" help={t("backup.external_endpoint_help")}>
-        <Input id="external-endpoint" mono type="url" autoComplete="off" value={values.endpoint} onChange={(event) => change("endpoint", event.target.value)} required />
-      </Field>
-      <div className="backup-row2">
-        <Field label={t("backup.external_bucket")} htmlFor="external-bucket">
-          <Input id="external-bucket" mono type="text" autoComplete="off" value={values.bucket} onChange={(event) => change("bucket", event.target.value)} required />
-        </Field>
-        <Field label={t("backup.external_region")} htmlFor="external-region">
-          <Input id="external-region" mono type="text" autoComplete="off" value={values.region} onChange={(event) => change("region", event.target.value)} />
-        </Field>
-      </div>
-      <Field label={t("backup.external_prefix")} htmlFor="external-prefix" help={t("backup.external_prefix_help")}>
-        <Input id="external-prefix" mono type="text" autoComplete="off" value={values.prefix} onChange={(event) => change("prefix", event.target.value)} />
-      </Field>
-      <p className="secondary">{t("backup.external_credentials_help")}</p>
-      {machines.map((machine) => (
-        <div key={machine.machine_id} className="backup-row2">
-          <Field label={namesMachine ? t("backup.external_access_key_of", machine.machine_name) : t("backup.external_access_key")} htmlFor={`external-access-${machine.machine_id}`}>
-            <Input
-              id={`external-access-${machine.machine_id}`}
-              mono
-              type="password"
-              autoComplete="new-password"
-              value={credentialOf(machine.machine_id).access}
-              onChange={(event) => changeCredential(machine.machine_id, "access", event.target.value)}
-            />
-          </Field>
-          <Field label={namesMachine ? t("backup.external_secret_key_of", machine.machine_name) : t("backup.external_secret_key")} htmlFor={`external-secret-${machine.machine_id}`}>
-            <Input
-              id={`external-secret-${machine.machine_id}`}
-              mono
-              type="password"
-              autoComplete="new-password"
-              value={credentialOf(machine.machine_id).secret}
-              onChange={(event) => changeCredential(machine.machine_id, "secret", event.target.value)}
-            />
-          </Field>
-        </div>
-      ))}
       <Note tone="neutral">
         <span className="backup-note-line">
           <Icon name="lock" />
-          {t("backup.external_locked_note")}
+          {t(isSFTP ? "backup.external_sftp_provider_setup" : "backup.external_provider_setup")}
         </span>
       </Note>
+      <Field label={t("backup.external_kind")} htmlFor="external-kind">
+        <Select
+          id="external-kind"
+          value={kind}
+          options={kinds.map((option) => ({ value: option, label: t(`backup.external_kind_${option}`) }))}
+          onChange={(value) => setKind(value === "sftp" ? "sftp" : "s3")}
+        />
+      </Field>
+      <Field label={t("backup.external_name")} htmlFor="external-name">
+        <Input id="external-name" type="text" autoComplete="off" maxLength={80} value={values.name} onChange={(event) => change("name", event.target.value)} autoFocus required />
+      </Field>
+      <Field
+        label={t(isSFTP ? "backup.external_sftp_address" : "backup.external_endpoint")}
+        htmlFor="external-endpoint"
+        help={t(isSFTP ? "backup.external_sftp_address_help" : "backup.external_endpoint_help")}
+      >
+        <Input id="external-endpoint" mono type={isSFTP ? "text" : "url"} autoComplete="off" value={values.endpoint} onChange={(event) => change("endpoint", event.target.value)} required />
+      </Field>
+      {!isSFTP && (
+        <div className="backup-row2">
+          <Field label={t("backup.external_bucket")} htmlFor="external-bucket">
+            <Input id="external-bucket" mono type="text" autoComplete="off" value={values.bucket} onChange={(event) => change("bucket", event.target.value)} required />
+          </Field>
+          <Field label={t("backup.external_region")} htmlFor="external-region">
+            <Input id="external-region" mono type="text" autoComplete="off" value={values.region} onChange={(event) => change("region", event.target.value)} />
+          </Field>
+        </div>
+      )}
+      <Field label={t("backup.external_prefix")} htmlFor="external-prefix" help={t("backup.external_prefix_help")}>
+        <Input id="external-prefix" mono type="text" autoComplete="off" value={values.prefix} onChange={(event) => change("prefix", event.target.value)} />
+      </Field>
+      <p className="secondary">{t(isSFTP ? "backup.external_sftp_credentials_help" : "backup.external_credentials_help")}</p>
+      {machines.map((machine) => (
+        <SourceCredentials
+          key={machine.machine_id}
+          kind={kind}
+          idSuffix={machine.machine_id}
+          machineName={namesMachine ? machine.machine_name : null}
+          value={credentialOf(machine.machine_id)}
+          onChange={(field, value) => changeCredential(machine.machine_id, field, value)}
+        />
+      ))}
     </ModalForm>
   );
 }
 
-// Les machines dont les deux clés sont saisies : les sources de la
-// destination. Une machine laissée vide n'y sauvegarde pas.
-function chosenSources(machines: readonly BackupMachine[], credentials: Record<string, Credentials>): ExternalSourceRequest[] {
+// Ce que le fournisseur demande d'une machine : chez S3 sa paire de clés, chez
+// SFTP son seul compte (la clé SSH, la machine la tire elle-même).
+export function SourceCredentials({
+  kind,
+  idSuffix,
+  machineName,
+  value,
+  onChange,
+}: {
+  kind: ExternalKind;
+  idSuffix: string;
+  machineName: string | null;
+  value: Credentials;
+  onChange: (field: keyof Credentials, value: string) => void;
+}) {
+  const t = useT();
+  if (kind === "s3") {
+    return <CredentialPair idSuffix={idSuffix} machineName={machineName} value={value} onChange={onChange} />;
+  }
+  return (
+    <Field label={machineName === null ? t("backup.external_sftp_account") : t("backup.external_sftp_account_of", machineName)} htmlFor={`external-account-${idSuffix}`}>
+      <Input id={`external-account-${idSuffix}`} mono type="text" autoComplete="off" value={value.access} onChange={(event) => onChange("access", event.target.value)} />
+    </Field>
+  );
+}
+
+// La clé d'accès et la clé secrète d'une machine : des champs masqués,
+// vides à l'ouverture, que rien ne remplit ni ne relit. machineName : le nom
+// à dire dans le libellé, null quand une seule machine (R-OBJ-10).
+function CredentialPair({
+  idSuffix,
+  machineName,
+  value,
+  onChange,
+}: {
+  idSuffix: string;
+  machineName: string | null;
+  value: Credentials;
+  onChange: (field: keyof Credentials, value: string) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="backup-row2">
+      <Field label={machineName === null ? t("backup.external_access_key") : t("backup.external_access_key_of", machineName)} htmlFor={`external-access-${idSuffix}`}>
+        <Input id={`external-access-${idSuffix}`} mono type="password" autoComplete="new-password" value={value.access} onChange={(event) => onChange("access", event.target.value)} />
+      </Field>
+      <Field label={machineName === null ? t("backup.external_secret_key") : t("backup.external_secret_key_of", machineName)} htmlFor={`external-secret-${idSuffix}`}>
+        <Input id={`external-secret-${idSuffix}`} mono type="password" autoComplete="new-password" value={value.secret} onChange={(event) => onChange("secret", event.target.value)} />
+      </Field>
+    </div>
+  );
+}
+
+// Les machines dont les deux clés (SFTP : le compte) sont saisies : les
+// sources de la destination. Une machine laissée vide n'y sauvegarde pas.
+function chosenSources(machines: readonly BackupMachine[], credentials: Record<string, Credentials>, kind: ExternalKind): ExternalSourceRequest[] {
   return machines.flatMap((machine) => {
     const typed = credentials[machine.machine_id];
-    if (typed === undefined || typed.access === "" || typed.secret === "") {
+    const access = kind === "sftp" ? typed?.access.trim() : typed?.access;
+    if (typed === undefined || access === undefined || access === "" || (kind === "s3" && typed.secret === "")) {
       return [];
     }
-    return [{ machine_id: machine.machine_id, access_key: typed.access, secret_key: typed.secret }];
+    return [{ machine_id: machine.machine_id, access_key: access, secret_key: kind === "sftp" ? "" : typed.secret }];
   });
 }
 

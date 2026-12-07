@@ -98,6 +98,9 @@ type Run struct {
 	// Le service déclaré que l'ordre vise (un déploiement) ; vide pour un
 	// ordre qui vise la machine, et après la suppression du service.
 	ServiceID string
+	// La clé du refus de l'annuaire quand la transaction qui a fini ce run n'a
+	// pas pu remettre la déclaration à l'instantané actif ; vide sinon.
+	RestoreRefused string
 }
 
 // LogLine est une ligne de la sortie d'un run.

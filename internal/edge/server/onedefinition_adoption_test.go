@@ -14,6 +14,12 @@ import (
 // oublier path.Clean, et « /opt/../etc » passerait.
 const cleanPathJudge = "internal/kit/shape/name.go"
 
+// sftpFilesJudge : le fichier de clé et le known_hosts d'un dépôt SFTP entrent
+// dans les arguments de ssh que restic découpe comme un shell (T09-13) : on n'y
+// vérifie que l'absence d'espace et de guillemet, sans rien copier ni donner à
+// un droit. Seule exception au juge unique.
+const sftpFilesJudge = "internal/domain/restic/command.go"
+
 // rawDataPathCalls relève les appels à shape.DataPath d'un fichier, et ceux à
 // DataPath dans le paquet shape lui-même.
 func rawDataPathCalls(fileSet *token.FileSet, file *ast.File) []string {
@@ -45,6 +51,9 @@ func TestOneDefinition_AdoptionPathsAreJudgedOnce(t *testing.T) {
 	forEachGoFile(t, moduleRoot(), false, func(path string, fileSet *token.FileSet, file *ast.File) {
 		checked++
 		for _, position := range rawDataPathCalls(fileSet, file) {
+			if relativeToModule(path) == sftpFilesJudge {
+				continue
+			}
 			if relativeToModule(path) != cleanPathJudge {
 				t.Errorf("%s : un chemin se juge par shape.CleanDataPath (%s), jamais par le motif seul", position, cleanPathJudge)
 				continue

@@ -263,7 +263,7 @@ function Steps({ service, adoption }: { service: DeclaredServiceDetail; adoption
           <AgentGate machineIDs={[service.machine_id]}>
             {(offline) => (
               <span className="cluster">
-                <Button variant="primary" icon="box" onClick={() => action.run(() => deployService(service.id, false, null), { topic: "actions", onDone: backToSheet })} disabled={action.busy || offline}>
+                <Button variant="primary" icon="box" onClick={() => action.run(() => deployService(service.id, false, null, ""), { topic: "actions", onDone: backToSheet })} disabled={action.busy || offline}>
                   {t("adopt.start")}
                 </Button>
               </span>

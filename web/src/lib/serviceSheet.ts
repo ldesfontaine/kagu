@@ -1,6 +1,6 @@
 import type { Container } from "../api/containers";
 import type { BackupSource } from "../api/backups";
-import type { DeclaredServiceDetail, ServiceUnit } from "../api/directory";
+import type { DeclaredServiceDetail, ServiceRelease, ServiceReleasesResponse, ServiceUnit } from "../api/directory";
 import type { Translate } from "../i18n/context";
 import { sourceStatus } from "./backupOverview";
 import { servicePath } from "./hierarchy";
@@ -94,4 +94,31 @@ export function backupSourceOf(sources: readonly BackupSource[], serviceID: stri
 // Le libellé de la case Sauvegarde : « À jour », « Pas sauvegardé »…
 export function backupWord(t: Translate, source: BackupSource | undefined): string {
   return t(`backup.status_${sourceStatus(source ?? { protections: [], observed_unknown: false })}`);
+}
+
+// La bande d'un déploiement raté (R-D2-11) : son ton, sa phrase, et la
+// version ratée dont FailureExits dit pourquoi. Le serveur juge la sorte de
+// bande (failure_band) ; elle parle toujours de la dernière version.
+export interface FailureBand {
+  tone: "warn" | "danger";
+  // null : la phrase est la raison du run (le retour a échoué aussi).
+  key: string | null;
+  release: ServiceRelease;
+}
+
+// La sorte de bande rendue par le serveur, en ton et en phrase ; null sans
+// bande.
+export function failureBandOf(releases: Pick<ServiceReleasesResponse, "releases" | "failure_band">): FailureBand | null {
+  const latest = releases.releases[0];
+  if (releases.failure_band === null || latest === undefined) {
+    return null;
+  }
+  switch (releases.failure_band) {
+    case "rolled_back":
+      return { tone: "warn", key: "service.rolled_back", release: latest };
+    case "first_failed":
+      return { tone: "danger", key: "service.first_failed", release: latest };
+    case "failed":
+      return { tone: "danger", key: null, release: latest };
+  }
 }

@@ -60,11 +60,20 @@ func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) 
 
 // InsertServiceRun fait comme InsertRun et écrit la version pending que
 // l'ordre crée dans la même transaction, puis la purge à 50 (R-D2-2,
-// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre.
+// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre. Un retour
+// (release.RevertsNumber) y réécrit aussi la déclaration (R-D2-3) : un refus
+// de l'annuaire n'écrit rien non plus.
 func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release action.ReleaseDraft) (action.Run, error) {
 	err := db.inTx(ctx, "insert service run", func(tx *sql.Tx) error {
 		if err := insertActionRun(ctx, tx, &run); err != nil {
 			return err
+		}
+		if release.RevertsNumber > 0 {
+			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, run.RequestedAt)
+			if err != nil {
+				return err
+			}
+			release.Snapshot = snapshot
 		}
 		return insertPendingRelease(ctx, tx, run, release)
 	})
@@ -125,7 +134,8 @@ func (db *DB) SetRunState(ctx context.Context, id string, state action.State, re
 		if err := tx.QueryRowContext(ctx, `SELECT action FROM action_runs WHERE id = ?`, id).Scan(&kind); err != nil {
 			return fmt.Errorf("read run kind: %w", err)
 		}
-		return settleRelease(ctx, tx, action.Run{ID: id, Kind: agentwire.Kind(kind), State: state, Reason: reason}, nil, finishedAt)
+		_, err = settleRelease(ctx, tx, action.Run{ID: id, Kind: agentwire.Kind(kind), State: state, Reason: reason}, nil, finishedAt)
+		return err
 	})
 }
 
@@ -176,7 +186,8 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 		}
 		run.State, run.Reason, run.FinishedAt = result.State, result.Reason, finishedAt
 		changed = true
-		return settleRelease(ctx, tx, run, result.Deploy, finishedAt)
+		run.RestoreRefused, err = settleRelease(ctx, tx, run, result.Deploy, finishedAt)
+		return err
 	})
 	return run, changed, err
 }
@@ -233,7 +244,7 @@ func (db *DB) ExpireRuns(ctx context.Context, now time.Time) ([]string, error) {
 			if !slices.Contains(machines, run.MachineID) {
 				machines = append(machines, run.MachineID)
 			}
-			if err := settleRelease(ctx, tx, run, nil, now); err != nil {
+			if _, err := settleRelease(ctx, tx, run, nil, now); err != nil {
 				return err
 			}
 		}
@@ -270,7 +281,7 @@ func (db *DB) TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([
 			return fmt.Errorf("time out runs: %w", err)
 		}
 		for _, run := range runs {
-			if err := settleRelease(ctx, tx, run, nil, now); err != nil {
+			if _, err := settleRelease(ctx, tx, run, nil, now); err != nil {
 				return err
 			}
 		}

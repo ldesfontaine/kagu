@@ -16,7 +16,7 @@ import { PlanBody as DeletionPlanBody, useDeletionPlan } from "./DeletePlanDialo
 import { Fold } from "./Disclosure";
 import { Failure } from "./Failure";
 import { MissingRight } from "./MissingRight";
-import { Textarea, Field } from "./Field";
+import { Input, Textarea, Field } from "./Field";
 import { Modal, ModalCancel } from "./Modal";
 import { Pill } from "./Pill";
 import { ServiceUpdateNote } from "./ServiceUpdateNote";
@@ -179,16 +179,18 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
   );
 }
 
-// La confirmation : l'.env facultatif, puis l'ordre. La fenêtre est montée
-// pour un geste et démontée à sa fermeture : l'.env tapé ne survit pas à
-// l'ordre, il n'est jamais écrit dans le navigateur. Fermer avec une saisie
-// demande d'abord s'il faut l'abandonner.
+// La confirmation : l'.env facultatif, le nom de la version, replié, puis
+// l'ordre. La fenêtre est montée pour un geste et démontée à sa fermeture :
+// l'.env tapé ne survit pas à l'ordre, il n'est jamais écrit dans le
+// navigateur. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
+// Un nom laissé vide prend l'étiquette de l'image, que le serveur choisit.
 function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void }) {
   const t = useT();
   const action = useAction();
   const [env, setEnv] = useState("");
+  const [label, setLabel] = useState("");
   const send = () => {
-    action.run(() => deployService(plan.service_id, plan.deployed, env === "" ? null : env), {
+    action.run(() => deployService(plan.service_id, plan.deployed, env === "" ? null : env, label), {
       topic: "actions",
       onDone: onClose,
     });
@@ -197,7 +199,7 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
     <Modal
       title={t(plan.deployed ? "deploy.confirm_redeploy" : "deploy.confirm")}
       onClose={onClose}
-      dirty={env !== ""}
+      dirty={env !== "" || label !== ""}
       wide
       actions={
         <>
@@ -228,6 +230,11 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
           spellCheck={false}
         />
       </Field>
+      <Fold label={t("release.label")} initiallyOpen={false}>
+        <Field label={t("release.label")} htmlFor="deploy-label" help={t("release.label_hint", plan.default_label)}>
+          <Input id="deploy-label" mono type="text" maxLength={64} value={label} placeholder={plan.default_label} onChange={(event) => setLabel(event.target.value)} />
+        </Field>
+      </Fold>
     </Modal>
   );
 }

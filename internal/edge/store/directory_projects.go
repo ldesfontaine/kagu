@@ -232,7 +232,7 @@ func (db *DB) attachEnvironmentServices(ctx context.Context, environments []dire
 		query += ` WHERE e.project_id = ?`
 		args = append(args, projectID)
 	}
-	links, err := db.listServiceLinks(ctx, query+` ORDER BY s.environment_id, s.name, s.machine_id, s.id`, args...)
+	links, err := listServiceLinks(ctx, db.sql, query+` ORDER BY s.environment_id, s.name, s.machine_id, s.id`, args...)
 	if err != nil {
 		return err
 	}

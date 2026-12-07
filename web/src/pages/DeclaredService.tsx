@@ -11,6 +11,7 @@ import {
   useDeclaredService,
   useGaps,
   useProjects,
+  useDeployPlan,
   useServiceReleases,
   type DeclaredService,
   type DeclaredServiceDetail,
@@ -25,6 +26,8 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { AgentGate } from "../components/AgentGate";
 import { Button } from "../components/Button";
 import { Failure } from "../components/Failure";
+import { FailureExits } from "../components/FailureExits";
+import { reasonText } from "../components/ActionsCard";
 import { ModalForm } from "../components/ModalForm";
 import { Card, CardBody, CardHeader, Empty, KeyValue, Note, type StatFact } from "../components/Card";
 import { Choice } from "../components/Choice";
@@ -58,8 +61,9 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
+import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
+import { PublicURLSettle } from "./services/PublicURLSettle";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
 import { AlertRow } from "./alerts/AlertRow";
@@ -134,11 +138,12 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       />
       <ServiceFacts service={service} containers={containers} />
       <TabNav tabs={tabs} />
+      <ServiceFailure service={service} releases={releases ?? null} />
       <PendingChanges count={releases?.pending_changes.length ?? 0} />
       {onLogs ? (
         <ServiceLogs containers={containers} />
       ) : onVersions && releases !== undefined && releases !== null ? (
-        <ServiceReleases releases={releases} />
+        <ServiceReleases serviceID={service.id} releases={releases} />
       ) : onAddresses ? (
         <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
       ) : (
@@ -197,6 +202,25 @@ function versionFoot(t: Translate, versions: readonly string[]): string {
   return versions.length === 1 ? t("directory.fact_version_foot") : versions.join(" · ");
 }
 
+// Un déploiement raté (R-D2-11) : sa bande, puis ses sorties sous elle, sur
+// l'écran même. La sortie est celle du dernier ordre du service quand c'est
+// le run de la version ratée ; sinon la raison seule.
+function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail; releases: ServiceReleasesResponse | null }) {
+  const t = useT();
+  const lastRun = useDeployPlan(service.origin === "compose" ? service.id : null).data?.last_run ?? null;
+  const band = releases === null ? null : failureBandOf(releases);
+  if (band === null) {
+    return null;
+  }
+  const output = lastRun !== null && lastRun.id === band.release.run_id ? lastRun.output : [];
+  return (
+    <>
+      <Note tone={band.tone}>{band.key !== null ? t(band.key) : reasonText(t, band.release.reason)}</Note>
+      <FailureExits run={{ reason: band.release.reason, output }} />
+    </>
+  );
+}
+
 // Le bandeau « N modifications attendent le prochain déploiement » : le
 // serveur compare la déclaration à la version active, l'écran compte.
 function PendingChanges({ count }: { count: number }) {
@@ -211,15 +235,15 @@ function PendingChanges({ count }: { count: number }) {
   );
 }
 
-// L'onglet Versions, en lecture : chaque déploiement envoyé, la plus récente
-// en tête.
-function ServiceReleases({ releases }: { releases: ServiceReleasesResponse }) {
+// L'onglet Versions : chaque déploiement envoyé, la plus récente en tête,
+// chacune renommable, et « Revenir » sur une ancienne.
+function ServiceReleases({ serviceID, releases }: { serviceID: string; releases: ServiceReleasesResponse }) {
   const t = useT();
   const now = useNow(60_000);
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline releases={releases.releases} now={now} />
+      <ReleaseTimeline serviceID={serviceID} releases={releases.releases} now={now} />
     </Card>
   );
 }
@@ -263,6 +287,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
     <div className="service-columns">
       <div className="service-main">
         <Failure error={deployFailure} />
+        <PublicURLSettle serviceID={service.id} publicURL={service.public_url} settlement={service.public_url_settlement} />
         <AlertsCard serviceID={service.id} />
         <Card className="scroll-x">
           <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />

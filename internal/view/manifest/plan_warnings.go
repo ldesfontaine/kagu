@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -9,14 +10,14 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/egress"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Les signaux du plan (R-C1-11) : ce qu'un fichier venu d'un tiers change à
 // ce que les machines exécutent ou exposent. Ils passent en tête, avant le
 // diff : trois cents lignes ne se lisent pas, quelques signaux si. Chaque
 // texte prend l'objet puis la valeur : manifest.warn_<signal>. Les signaux
-// des commandes de D2 et des fichiers qui citent un secret (D4) naissent
-// avec leurs champs.
+// des commandes de D2 naissent avec leurs champs.
 const (
 	// KeyWarnNewRegistry : un dépôt d'image qu'aucun service de l'annuaire
 	// n'utilise aujourd'hui.
@@ -27,16 +28,27 @@ const (
 	// KeyWarnCommand : ce qu'une unité exécute, ajouté ou changé : command,
 	// entrypoint ou le test de santé.
 	KeyWarnCommand = "manifest.warn_command"
+	// KeyWarnFileSecret : un fichier déclaré, ajouté ou changé, qui cite un
+	// secret par {{kagu:NOM}} (D4).
+	KeyWarnFileSecret = "manifest.warn_file_secret"
+	// KeyWarnAddress : une adresse ajoutée hors du domaine de base de la
+	// machine du service. Le nom de l'interface et l'hôte d'un autre service
+	// sont des refus (R-ADR-8), pas des signaux.
+	KeyWarnAddress = "manifest.warn_address"
 	// KeyWarnProbePrivate : une sonde vers le réseau local ou la boucle
 	// locale.
 	KeyWarnProbePrivate = "manifest.warn_probe_private"
 	// KeyWarnSocle : un service du projet « socle », qui tient la porte.
 	KeyWarnSocle = "manifest.warn_socle"
+	// KeyWarnEnvSecret : une variable d'`env`, ajoutée ou changée, dont le nom
+	// sent le secret : l'instantané la rend au niveau 0, une valeur secrète
+	// va dans le .env (D1:100).
+	KeyWarnEnvSecret = "directory.env_looks_secret" // #nosec G101 -- une clé de catalogue, pas un secret.
 )
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnFileSecret, KeyWarnAddress, KeyWarnProbePrivate, KeyWarnSocle, KeyWarnEnvSecret}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -56,8 +68,11 @@ func (b *builder) warnings(steps []step) []Warning {
 	found = append(found, b.newRegistryWarnings(steps)...)
 	found = append(found, b.registryLocalWarnings(steps)...)
 	found = append(found, commandWarnings(steps)...)
+	found = append(found, fileSecretWarnings(steps)...)
+	found = append(found, b.addressWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
+	found = append(found, envSecretWarnings(steps)...)
 	slices.SortStableFunc(found, func(a, c Warning) int {
 		return cmp.Compare(slices.Index(WarningKeys(), a.Key), slices.Index(WarningKeys(), c.Key))
 	})
@@ -138,19 +153,23 @@ func (b *builder) registryLocalWarnings(steps []step) []Warning {
 func commandWarnings(steps []step) []Warning {
 	var found []Warning
 	for _, next := range writtenServices(steps) {
-		before := next.service.Before.Units
 		for _, unit := range next.service.Wanted.Units {
-			index := slices.IndexFunc(before, func(candidate directory.UnitDefinition) bool { return candidate.Name == unit.Name })
-			var kept directory.UnitDefinition
-			if index >= 0 {
-				kept = before[index]
-			}
+			kept := unitNamed(next.service.Before.Units, unit.Name)
 			if command, changed := changedCommand(kept, unit); changed {
 				found = append(found, warningOn(next.change, KeyWarnCommand, unit.Name+" : "+command))
 			}
 		}
 	}
 	return found
+}
+
+// unitNamed rend l'unité d'avant qui porte ce nom, vide si elle naît.
+func unitNamed(units []directory.UnitDefinition, name string) directory.UnitDefinition {
+	index := slices.IndexFunc(units, func(candidate directory.UnitDefinition) bool { return candidate.Name == name })
+	if index < 0 {
+		return directory.UnitDefinition{}
+	}
+	return units[index]
 }
 
 // changedCommand rend la première commande de after qui n'est pas celle de
@@ -171,6 +190,52 @@ func commandsOf(unit directory.UnitDefinition) [3][]string {
 		health = unit.Health.Test
 	}
 	return [3][]string{unit.Command, unit.Entrypoint, health}
+}
+
+// fileSecretWarnings signale chaque fichier d'un service écrit, ajouté ou
+// dont le contenu change, qui cite un secret ; rejoué tel quel, il ne dit
+// rien de neuf. La valeur est « <unité>/<nom> », jamais le contenu.
+func fileSecretWarnings(steps []step) []Warning {
+	var found []Warning
+	for _, next := range writtenServices(steps) {
+		for _, unit := range next.service.Wanted.Units {
+			kept := unitNamed(next.service.Before.Units, unit.Name)
+			for _, file := range unit.Files {
+				if len(agentwire.FileRefs(file.Content)) > 0 && !keepsContent(kept.Files, file) {
+					found = append(found, warningOn(next.change, KeyWarnFileSecret, agentwire.FileKey(unit.Name, file.Name)))
+				}
+			}
+		}
+	}
+	return found
+}
+
+// keepsContent dit si l'unité d'avant a déjà ce fichier, sous ce nom et avec
+// ce contenu.
+func keepsContent(before []directory.FileDefinition, file directory.FileDefinition) bool {
+	return slices.ContainsFunc(before, func(candidate directory.FileDefinition) bool {
+		return candidate.Name == file.Name && candidate.SHA256 == file.SHA256
+	})
+}
+
+// envSecretWarnings signale chaque variable d'`env` d'un service écrit, ajoutée
+// ou dont la valeur change, dont le nom sent le secret ; rejouée telle
+// quelle, elle ne dit rien de neuf. La valeur est le nom, jamais la valeur de
+// la variable. Le juge du nom est celui de la déclaration.
+func envSecretWarnings(steps []step) []Warning {
+	var found []Warning
+	for _, next := range writtenServices(steps) {
+		for _, unit := range next.service.Wanted.Units {
+			kept := unitNamed(next.service.Before.Units, unit.Name)
+			for _, name := range slices.Sorted(maps.Keys(unit.Env)) {
+				previous, had := kept.Env[name]
+				if directory.EnvNameLooksSecret(name) && (!had || previous != unit.Env[name]) {
+					found = append(found, warningOn(next.change, KeyWarnEnvSecret, name))
+				}
+			}
+		}
+	}
+	return found
 }
 
 // probePrivateWarnings signale une sonde créée, ou dont la cible change, vers

@@ -30,17 +30,35 @@ func HasControl(text string) bool {
 // Strip rend le texte sans ce que HasControl refuse : chaque caractère
 // refusé devient U+FFFD. Le booléen dit si quelque chose a été remplacé.
 func Strip(text string) (string, bool) {
-	if !HasControl(text) {
-		return text, false
-	}
+	return replaceRefused(text, isRefused)
+}
+
+// StripLines est Strip pour un texte de plusieurs lignes (le contenu d'un
+// fichier) : le saut de ligne, le retour chariot et la tabulation restent,
+// tout le reste que Strip remplace l'est aussi.
+func StripLines(text string) (string, bool) {
+	return replaceRefused(text, func(character rune, width int) bool {
+		return !isLayout(character) && isRefused(character, width)
+	})
+}
+
+func isLayout(character rune) bool {
+	return character == '\n' || character == '\r' || character == '\t'
+}
+
+func replaceRefused(text string, refused func(character rune, width int) bool) (string, bool) {
 	var clean strings.Builder
+	replaced := false
 	for offset := 0; offset < len(text); {
 		character, width := utf8.DecodeRuneInString(text[offset:])
-		if isRefused(character, width) {
-			character = replacement
+		if refused(character, width) {
+			character, replaced = replacement, true
 		}
 		clean.WriteRune(character)
 		offset += width
+	}
+	if !replaced {
+		return text, false
 	}
 	return clean.String(), true
 }

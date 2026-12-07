@@ -7,26 +7,29 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
-// DockerFolderRevision : le numéro de docker.deploy et de docker.update dont
-// l'ordre porte le dossier (QA-33, ARB-40). Un agent qui ne l'annonce pas ne
-// reçoit plus de déploiement : il écrirait le dossier à l'ancienne place.
-const DockerFolderRevision = 2
+// DockerDeployRevision : le numéro unique de docker.deploy et de docker.update.
+// @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
+// ARB-97). Un agent qui annonce moins ne reçoit aucun déploiement, fichier ou
+// non : il écrirait le dossier à l'ancienne place ou refuserait `files`
+// (lecture stricte).
+const DockerDeployRevision = 3
 
 // DockerPrepareRevision : le numéro de docker.deploy qui sait préparer un
-// dossier sans rien lancer (prepare, ARB-77). Seul l'ordre qui le porte
-// l'exige : un déploiement ordinaire part toujours à DockerFolderRevision.
-const DockerPrepareRevision = 3
+// dossier sans rien lancer (prepare, ARB-77), au-dessus des fichiers déclarés
+// (DockerDeployRevision). Seul l'ordre qui le porte l'exige : un déploiement
+// ordinaire part toujours à DockerDeployRevision.
+const DockerPrepareRevision = 4
 
 // KnowsPrepare dit si l'agent a annoncé docker.deploy à ce numéro.
 func KnowsPrepare(announced machine.OrderKinds) bool {
 	return announced.Announces(string(KindDockerDeploy), DockerPrepareRevision)
 }
 
-// KnowsServiceFolder dit si l'agent a annoncé docker.deploy et docker.update
-// à ce numéro.
-func KnowsServiceFolder(announced machine.OrderKinds) bool {
-	return announced.Announces(string(KindDockerDeploy), DockerFolderRevision) &&
-		announced.Announces(string(KindDockerUpdate), DockerFolderRevision)
+// AnnouncesCurrentDockerOrders dit si l'agent a annoncé docker.deploy et
+// docker.update à DockerDeployRevision.
+func AnnouncesCurrentDockerOrders(announced machine.OrderKinds) bool {
+	return announced.Announces(string(KindDockerDeploy), DockerDeployRevision) &&
+		announced.Announces(string(KindDockerUpdate), DockerDeployRevision)
 }
 
 // DockerParams sont les paramètres de docker.deploy et de docker.update.
@@ -44,6 +47,9 @@ type DockerParams struct {
 	// Les dossiers de données, sous data/ : l'agent crée data/<dir> pour
 	// chacun ; CheckCompose vérifie que ce sont ceux du fichier.
 	DataDirs []string `json:"data_dirs,omitempty"`
+	// Les fichiers déclarés, que l'agent écrit sous conf/<unité>/ ;
+	// CheckCompose vérifie que ce sont ceux que le fichier monte.
+	Files []OrderFile `json:"files,omitempty"`
 	// Vrai quand un .env part dans le secret de l'ordre : le run le dit, la
 	// valeur ne s'écrit nulle part.
 	EnvSent bool `json:"env_sent"`

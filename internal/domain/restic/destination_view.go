@@ -13,16 +13,25 @@ import (
 // les identifiants et les mots de passe n'y sont jamais : le serveur ne les
 // rend à aucune route.
 type DestinationView struct {
-	ID        string
-	Name      string
-	Kind      string
-	Endpoint  string
-	Bucket    string
-	Region    string
-	Prefix    string
-	Retention Retention
-	CreatedAt time.Time
-	Test      TestOutcome
+	ID       string
+	Name     string
+	Kind     string
+	Endpoint string
+	Bucket   string
+	Region   string
+	Prefix   string
+	// L'empreinte de la clé de l'hôte SFTP, épinglée au premier test ; vide
+	// avant, et pour S3.
+	SFTPHostKeyFP string
+	Retention     Retention
+	CreatedAt     time.Time
+	Test          TestOutcome
+	// Le verdict tel que « Tester » l'a établi, nil pour « non vérifié » :
+	// l'écran le dit, il ne le déduit pas.
+	Verdict Verdict
+	// Closed : la destination ouvre le dépôt des autres machines et en a
+	// plusieurs ; aucun ordre ne part plus vers ses sources (R-SAUV-9).
+	Closed bool
 	// La base de Kagu part chez cette destination (R-E3-2).
 	DatabaseIncluded bool
 	Sources          []DestinationSourceView
@@ -31,9 +40,11 @@ type DestinationView struct {
 
 // DestinationSourceView est le dépôt d'une machine source chez la destination.
 type DestinationSourceView struct {
-	MachineID     string
-	MachineName   string
-	RepoPath      string
+	MachineID   string
+	MachineName string
+	RepoPath    string
+	// La clé publique de la machine, à poser chez un fournisseur SFTP.
+	SFTPPublicKey string
 	ProvisionedAt time.Time
 	Provision     ProvisionOutcome
 	Retain        RetainOutcome
@@ -62,8 +73,8 @@ func destinationsOf(inputs overviewInputs, now time.Time) []DestinationView {
 	for _, destination := range inputs.destinations {
 		view := DestinationView{
 			ID: destination.ID, Name: destination.Name, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
-			Region: destination.Region, Prefix: destination.Prefix, Retention: destination.Retention, CreatedAt: destination.CreatedAt,
-			Test: destination.Test, DatabaseIncluded: destination.DatabaseIncluded, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
+			Region: destination.Region, Prefix: destination.Prefix, SFTPHostKeyFP: destination.SFTPHostKeyFP, Retention: destination.Retention, CreatedAt: destination.CreatedAt,
+			Test: destination.Test, Verdict: destination.shownVerdict(), DatabaseIncluded: destination.DatabaseIncluded, Sources: []DestinationSourceView{}, Services: []PlanServiceView{},
 		}
 		for key, external := range inputs.externals {
 			if key.destination != destination.ID {
@@ -75,11 +86,12 @@ func destinationsOf(inputs overviewInputs, now time.Time) []DestinationView {
 				since = destination.CreatedAt
 			}
 			view.Sources = append(view.Sources, DestinationSourceView{
-				MachineID: external.MachineID, MachineName: external.MachineName, RepoPath: external.RepoPath,
+				MachineID: external.MachineID, MachineName: external.MachineName, RepoPath: external.RepoPath, SFTPPublicKey: external.SFTPPublicKey,
 				ProvisionedAt: external.ProvisionedAt, Provision: external.Provision, Retain: external.Retain,
 				Verify: *verifyViewOf(external.Verify, right, since, now),
 			})
 		}
+		view.Closed = destination.JudgeSources(len(view.Sources)) != nil
 		slices.SortFunc(view.Sources, func(a, b DestinationSourceView) int { return strings.Compare(a.MachineName, b.MachineName) })
 		view.Services = planViewOf(inputs, destination.ID, excluded[destination.ID])
 		views = append(views, view)

@@ -220,10 +220,11 @@ kagu setup                  # ou : kagu setup --rights observe|manage|root [--no
 
 Deux questions au plus. Ce que Kagu peut faire sur cette machine (sans
 terminal, « Gérer ») ; sous « Gérer en root », avant le choix : qui entre dans
-l'interface devient root sur cette machine. Puis, si Docker ou restic manque et que le jeu n'est pas
-« Observer » : « Docker n'est pas installé. L'installer ? [O/n] » (la question
-nomme ce qui manque ; sans terminal, oui ; `--no-docker` vaut non). Un oui
-installe les deux, aux versions inscrites dans la version signée de Kagu,
+l'interface devient root sur cette machine. Puis, si Docker ou restic manque : « Docker n'est pas installé. L'installer ? [O/n] » (la question
+nomme ce qui manque ; sans terminal, oui ; `--no-docker` vaut non). Sous « Observer », Docker ne
+se pose jamais : la question ne porte que sur restic (« restic n'est pas installé.
+L'installer ? [O/n] », défaut oui) ; un non laisse la page Sauvegardes dire « restic absent », sans alerte, et ne vaut que pour ce
+passage. Un oui installe les deux, aux versions inscrites dans la version signée de Kagu,
 jamais « la dernière ». Un non, Docker absent, pose « Observer » à la place de
 « Gérer » ou « Gérer en root » : la ligne « Agent de cette machine » passe en
 jaune et donne la ligne de root qui posera le jeu demandé, à lancer une fois

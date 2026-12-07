@@ -119,3 +119,25 @@ func TestR_E3_4_KnownKeyGivesKnownRepositoryPasswords(t *testing.T) {
 		t.Errorf("étiquettes %q et %q", got, DatabaseLabel)
 	}
 }
+
+// R-E3-4 : la clé relue (pour dériver le dépôt d'une source ajoutée) dérive
+// les mêmes mots de passe ; une forme autre est refusée.
+func TestR_E3_4_AParsedKeyDerivesTheSamePasswords(t *testing.T) {
+	key, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := Parse(key.Shown())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := key.Password(MachineLabel("m1"))
+	if got, _ := parsed.Password(MachineLabel("m1")); got != want {
+		t.Error("la clé relue ne dérive pas le même mot de passe")
+	}
+	for _, shown := range []string{"", key.Shown()[:42], key.Shown() + "A", "!" + key.Shown()[1:]} {
+		if _, err := Parse(shown); err == nil {
+			t.Errorf("%q est relu comme une clé", shown)
+		}
+	}
+}

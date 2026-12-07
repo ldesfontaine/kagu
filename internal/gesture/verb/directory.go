@@ -10,7 +10,8 @@ import (
 // déployée. Elle est bornée (R-A4-13, R-D1-15) : le serveur calcule le
 // niveau de chaque requête d'un jeton par directory.Classify, liste blanche
 // que ce paquet ne peut pas lire ; une création, ou tout ce qui change ce que
-// le service exécute, dépose une demande. Une image d'un registre local est
+// le service exécute (un fichier déclaré, ajouté, changé ou retiré, compris),
+// dépose une demande. Une image d'un registre local est
 // refusée à tout jeton (R-D1-16). Son inverse est lui-même, avec la
 // déclaration d'avant ; celui d'une création, service.discard, vient avec
 // D6. Un service qui tient la porte (« socle », proxy, SSO) n'est visé par
@@ -93,6 +94,20 @@ func init() {
 	})
 }
 
+// Le nom d'une version (D2, R-D2-12). service.release.label renomme la
+// version d'un service visée par son rang, jamais par son nom : deux versions
+// peuvent le porter. Il n'écrit que dans la base et se défait par lui-même,
+// avec l'ancien nom. Fermé aux jetons jusqu'à ce qu'un nom écrit par un jeton
+// sorte marqué comme texte de tiers (R-GESTE-7, D8) : niveau 1 à l'écran.
+func init() {
+	Default.MustRegister(Verb{
+		ID: "service.release.label", Route: "PUT /api/directory/services/{id}/releases/{number}/label",
+		Params: []string{"id", "number"}, Body: []string{"label"}, Target: TargetService,
+		Label: "api_token.verb_service_release_label", Summary: "api_token.verb_service_release_label_text",
+		Reverse: "service.release.label", Level: 1, Audit: audit.ServiceReleaseLabel,
+	})
+}
+
 // Les gestes sur un service déployé (R-VIE-6). Arrêter et relancer se
 // défont l'un l'autre ; retirer garde les données mais pas les conteneurs :
 // un jeton dépose une demande. Purger efface le dossier du service puis sa
@@ -107,6 +122,17 @@ func init() {
 		ID: StartService, Route: "POST /api/directory/services/{id}/actions/start", Params: []string{"id"}, Body: []string{},
 		Target: TargetService, Label: "api_token.verb_service_start", Summary: "api_token.verb_service_start_text", Reverse: StopService,
 		Level: 1, Token: true, Order: agentwire.KindDockerStart, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
+	// Revenir à une version (D2, R-D2-3) : redéployer l'instantané d'une
+	// ancienne version, visée par son seul rang. Il se défait en revenant à
+	// la version quittée. Borné comme service.declare (R-D2-13, R-GESTE-5) :
+	// le serveur compare la version visée à l'active (deploy.RevertChangesOf)
+	// à chaque requête d'un jeton ; au-delà des versions et empreintes
+	// d'images, une demande. Niveau 1 à l'écran.
+	Default.MustRegister(Verb{
+		ID: RevertService, Route: "POST /api/directory/services/{id}/actions/revert", Params: []string{"id"}, Body: []string{"number"},
+		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: RevertService,
+		Level: 1, Token: true, Bounded: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	Default.MustRegister(Verb{
 		ID: "service.remove", Route: "POST /api/directory/services/{id}/actions/remove", Params: []string{"id"}, Body: []string{},

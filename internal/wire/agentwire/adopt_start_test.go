@@ -41,19 +41,19 @@ func TestDockerParams_PrepareIsCanonicalAndAbsentKeepsTodaysBytes(t *testing.T) 
 	}
 }
 
-// ARB-77 P4 : l'agent annonce docker.deploy@3, mais un déploiement ordinaire
-// part toujours vers un agent @2 ; seul le geste qui prépare exige @3.
-func TestDockerPrepare_OnlyThePrepareNeedsTheThirdRevision(t *testing.T) {
+// ARB-77 P4 : l'agent annonce docker.deploy@4, mais un déploiement ordinaire
+// part toujours vers un agent @3 ; seul le geste qui prépare exige @4.
+func TestDockerPrepare_OnlyThePrepareNeedsTheFourthRevision(t *testing.T) {
 	if got := AnnouncedKinds()[string(KindDockerDeploy)]; got != DockerPrepareRevision {
 		t.Errorf("the agent announces docker.deploy@%d, want @%d", got, DockerPrepareRevision)
 	}
 	spec, _ := SpecOf(KindDockerDeploy)
-	if spec.Revision != DockerFolderRevision {
-		t.Errorf("every docker.deploy needs @%d, want @%d", spec.Revision, DockerFolderRevision)
+	if spec.Revision != DockerDeployRevision {
+		t.Errorf("every docker.deploy needs @%d, want @%d", spec.Revision, DockerDeployRevision)
 	}
-	older := machine.OrderKinds{string(KindDockerDeploy): DockerFolderRevision, string(KindDockerUpdate): DockerFolderRevision}
-	if !KnowsServiceFolder(older) || KnowsPrepare(older) {
-		t.Errorf("an agent at @2: folder %v prepare %v", KnowsServiceFolder(older), KnowsPrepare(older))
+	older := machine.OrderKinds{string(KindDockerDeploy): DockerDeployRevision, string(KindDockerUpdate): DockerDeployRevision}
+	if !AnnouncesCurrentDockerOrders(older) || KnowsPrepare(older) {
+		t.Errorf("an agent at @3: orders %v prepare %v", AnnouncesCurrentDockerOrders(older), KnowsPrepare(older))
 	}
 	if !KnowsPrepare(AnnouncedKinds()) {
 		t.Error("this agent does not know prepare")
