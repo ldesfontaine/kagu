@@ -37,6 +37,9 @@ const (
 	UpgradeLockPath  = "/run/" + ID + "-upgrade.lock"
 	UpgradeStateDir  = "/var/lib/" + ID + "-upgrade"
 	UpgradeStateFile = UpgradeStateDir + "/state.json"
+	// Les versions qui ont échoué sur cette machine, notées par le retour
+	// arrière : state.json est remis à zéro à chaque montée, pas elles.
+	UpgradeFailedFile = UpgradeStateDir + "/failed.json"
 	PreviousBinary   = "/usr/local/lib/" + ID + "/" + Command + ".previous"
 	// Le compte système sous lequel tourne serve.
 	ServerAccount = ID
