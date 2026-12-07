@@ -79,15 +79,20 @@ func (s *Server) installCatalogModel(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, r, proxymodel.ErrNotTheBase, nil)
 		return
 	}
-	verdict, err := s.proxyVerdictOf(r.Context(), found.ID)
-	if s.failed(w, r, err, nil) || s.failed(w, r, verdict.Refusal(), nil) {
-		return
-	}
 	definition, err := manifest.ModelDefinition(proxymodel.Model(), found.ID, request.EnvironmentID)
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	created, err := s.directory.InstallService(r.Context(), definition, proxymodel.Name)
+	// Le verdict se rejuge sous le verrou de l'annuaire : deux gestes
+	// simultanés ne voient pas tous deux la machine sans proxy (R-D5-1).
+	admit := func(ctx context.Context) error {
+		verdict, err := s.proxyVerdictOf(ctx, found.ID)
+		if err != nil {
+			return err
+		}
+		return verdict.Refusal()
+	}
+	created, err := s.directory.InstallService(r.Context(), definition, proxymodel.Name, admit)
 	if s.failed(w, r, err, nil) {
 		return
 	}
