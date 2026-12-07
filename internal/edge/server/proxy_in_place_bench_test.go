@@ -88,6 +88,15 @@ func benchGap(traefikImage, whoamiImage string, podmanFound bool) string {
 	return ""
 }
 
+// benchGate arrête le test quand le banc ne peut pas tourner : un échec sous
+// CI, un saut sinon (testkit.SkipOutsideCI).
+func benchGate(t testing.TB, traefikImage, whoamiImage string, podmanFound bool) {
+	t.Helper()
+	if reason := benchGap(traefikImage, whoamiImage, podmanFound); reason != "" {
+		testkit.SkipOutsideCI(t, "banc Traefik : "+reason, "banc Traefik : "+reason)
+	}
+}
+
 // traefikBench lance Traefik avec la configuration statique de la fiche D5 §5
 // (entrées web et websecure, résolveur nommé letsencrypt, fournisseur file sur un
 // dossier de routes), le service de réponse sur le même réseau sous le nom
@@ -97,9 +106,7 @@ func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	t.Helper()
 	traefikImage, whoamiImage := os.Getenv(benchTraefikImage), os.Getenv(benchWhoamiImage)
 	_, podmanErr := exec.LookPath("podman")
-	if reason := benchGap(traefikImage, whoamiImage, podmanErr == nil); reason != "" {
-		testkit.SkipOutsideCI(t, "banc Traefik : "+reason, "banc Traefik : "+reason)
-	}
+	benchGate(t, traefikImage, whoamiImage, podmanErr == nil)
 	for _, image := range []string{traefikImage, whoamiImage} {
 		if !strings.Contains(image, "@sha256:") {
 			t.Fatalf("banc Traefik : image %q sans empreinte (nom@sha256:…)", image)
@@ -213,5 +220,44 @@ func TestR_ADR_6_TheBenchGapIsNamedWhenSomethingIsMissing(t *testing.T) {
 		if got := benchGap(c.traefik, c.whoami, c.podman); got != c.want {
 			t.Errorf("%s : benchGap = %q, attendu %q", c.name, got, c.want)
 		}
+	}
+}
+
+// gateTB note le sort que benchGate donne au test.
+type gateTB struct {
+	testing.TB
+	failed, skipped bool
+}
+
+func (g *gateTB) Helper()      {}
+func (g *gateTB) Fatal(...any) { g.failed = true }
+func (g *gateTB) Skip(...any)  { g.skipped = true }
+
+func TestR_ADR_6_TheBenchGapFailsInCISkipsElsewhere(t *testing.T) {
+	cases := []struct {
+		name, ci             string
+		wantFailed, wantSkip bool
+	}{
+		{"CI set", "true", true, false},
+		{"CI empty", "", false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("CI", c.ci)
+			fake := &gateTB{}
+			benchGate(fake, "", "whoami", true)
+			if fake.failed != c.wantFailed || fake.skipped != c.wantSkip {
+				t.Errorf("failed=%v skipped=%v, attendu %v et %v", fake.failed, fake.skipped, c.wantFailed, c.wantSkip)
+			}
+		})
+	}
+}
+
+func TestR_ADR_6_TheBenchRunsWhenNothingIsMissing(t *testing.T) {
+	t.Setenv("CI", "true")
+	fake := &gateTB{}
+	benchGate(fake, "traefik", "whoami", true)
+	if fake.failed || fake.skipped {
+		t.Errorf("failed=%v skipped=%v, attendu ni l'un ni l'autre", fake.failed, fake.skipped)
 	}
 }
