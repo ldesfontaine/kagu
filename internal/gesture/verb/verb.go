@@ -95,9 +95,14 @@ const (
 const AddServiceAddress = "service.address.add"
 
 // DeclareService crée et modifie la déclaration d'un service, sans la
-// déployer : le seul verbe borné, que le serveur juge par la déclaration
+// déployer : un verbe borné, que le serveur juge par la déclaration
 // (internal/domain/directory, Classify).
 const DeclareService = "service.declare"
+
+// RevertService revient à une version d'un service : borné, le serveur le
+// juge par la même différence, de la version active à la visée
+// (internal/domain/deploy, RevertChanges).
+const RevertService = "service.revert"
 
 // Routes rend le verbe tel que chacune de ses routes le voit : la première,
 // puis celles de Also, chacune avec ses segments et sa cible, nommée par {id}

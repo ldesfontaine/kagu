@@ -9,7 +9,6 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
-	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -194,28 +193,5 @@ func TestRevert_AnUnknownServiceIsNotFound(t *testing.T) {
 	}
 	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.") {
 		t.Fatalf("an order left: %s", runs.Body.String())
-	}
-}
-
-// R-D2-13 : tant que le registre ne juge pas ce que la version visée exécute
-// (T06-22), service.revert est fermé aux jetons. Un jeton qui porte tous les
-// verbes ouverts reçoit 403, et rien ne part.
-func TestRevert_IsClosedToTokensUntilTheRegistryJudgesTheTarget(t *testing.T) {
-	b := newRevertBench(t)
-	b.deployment(t, "/actions/deploy", agentwire.ActionSucceeded, "")
-	b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "")
-	before := b.updateRuns(t)
-	if _, _, err := b.server.apiTokens.Create(context.Background(), apitoken.Request{Name: "ia", Scope: apitoken.ScopeWrite, Verbs: []string{"service.revert"}}); err == nil {
-		t.Error("a token was issued with service.revert")
-	}
-	bearer, _ := b.server.issueWriteToken(t, "ia-tout", allVerbIDs()...)
-
-	got := callBearerWith(b.server.Server, http.MethodPost, "/api/directory/services/"+b.id+"/actions/revert", bearer, `{"number": 1}`)
-
-	if got.Code != http.StatusForbidden {
-		t.Errorf("a token reverts: %d %s", got.Code, got.Body.String())
-	}
-	if after := b.updateRuns(t); after != before {
-		t.Errorf("%d orders sent", after-before)
 	}
 }

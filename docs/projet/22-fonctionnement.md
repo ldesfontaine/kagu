@@ -3532,7 +3532,8 @@ un journal peut contenir un secret qu'il ne reconnaît pas.
 > fenêtre attend la restauration en place (T09-15).
 
 `POST /api/directory/services/{id}/actions/revert {"number": N}`, verbe
-`service.revert` (niveau 1, inverse lui-même : revenir à la version quittée).
+`service.revert` (niveau 1, inverse lui-même : revenir à la version quittée ;
+**borné** par jeton, « Un retour par jeton »).
 
 **L'écran le sait d'avance** : la liste des versions rend `revertible` et
 `revert_refusal` (la clé du refus), jugés par `deploy.CheckRevertible` (état
@@ -3552,9 +3553,8 @@ L'écran affiche ce refus tel quel, il ne juge pas l'état.
 égale à l'instantané de `N`, le redéploiement suivant reprend le tag, et
 monter une unité reste permis (`deploy.unit_pinned_digest` ne s'applique pas).
 
-**Fermé aux jetons** jusqu'à T06-22 : un retour peut remettre une image d'un
-autre dépôt (R-D2-13), que le registre ne juge pas encore. Un jeton reçoit
-`403`.
+**Par jeton**, le niveau se calcule sur ce que le retour exécute (R-D2-13) :
+« Un retour par jeton ».
 
 **À l'écran** : onglet Versions, « Revenir à cette version » sur une version
 dont l'API dit `revertible` ; la fenêtre (`PickList`) a deux choix,
@@ -7189,6 +7189,7 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `machine.base_domain.set` | `PUT /api/machines/{id}/base-domain` (corps `{"base_domain"}`, vide : retire) | 2 | — (l'audit garde l'ancienne valeur) | — | `machine.base_domain` |
 | `machine.public_name.set` | `PUT /api/machines/{id}/public-name` (corps `{"public_name"}`, vide : retire) | 1 | lui-même, avec l'ancienne valeur | — | `machine.public_name` |
 | `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
+| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | lui-même, avec la version quittée | `docker.update` | `action.order` |
 | `service.move` | `POST /api/directory/services/{id}/actions/move` (corps `{"environment_id"}`, vide : nulle part, ou `{"project_name"}` : un projet créé avec son principal) | 1 ; cible le service, range dans un environnement (`Verb.Into`) : refusé à tout jeton limité (QA-26) | lui-même | — | `service.move` (et `project.create` pour un projet créé) |
 | `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
@@ -7306,7 +7307,7 @@ de verbes écrite en dur :
 | `body` | Les champs JSON attendus (`["snapshot"]` pour `proxmox.vm.snapshot_delete`, `[]` sinon) |
 | `reverse` | Le verbe qui défait celui-ci ; vide pour un verbe à confirmation |
 | `confirm` | `true` : le verbe ne s'exécute pas, il dépose une demande (`202`) que l'opérateur confirme |
-| `bounded` | `true` : le niveau 1 ne vaut que pour ce qui se défait, le reste dépose une demande (`202`) selon la requête (« Une déclaration par jeton ») |
+| `bounded` | `true` : le niveau 1 ne vaut que pour ce qui se défait, le reste dépose une demande (`202`) selon la requête (« Une déclaration par jeton », « Un retour par jeton ») |
 | `also` | Les autres routes du verbe, `[{method, path, params}]` (`service.declare` modifie par `PUT` sur `{id}`) ; `[]` sinon |
 | `label`, `summary` | Les textes du catalogue ; la phrase dit ce que le verbe fait et ce qu'il ne fait jamais |
 
@@ -7561,6 +7562,48 @@ que retoucher un titre attend l'opérateur. Le classement relu à la lecture
 peut différer de celui de l'aller si la déclaration a bougé entre-temps :
 c'est le diff de ce qui sera fait qui est montré.
 
+### Un retour par jeton
+
+`service.revert` est borné comme `service.declare` (`Verb.Bounded`,
+R-D2-13, R-GESTE-5). Le serveur (`boundedRevert`,
+`internal/edge/server/api_token_revert.go`) juge chaque requête d'un jeton
+par `deploy.Service.RevertChangesOf` : la version visée d'abord, comme le
+geste la jugera (`deploy.CheckRevertible`), puis `deploy.RevertChanges`
+(`internal/domain/deploy/release.go`), qui classe l'instantané de la
+version **active** (avant) contre celui de la visée (après) par
+`directory.Classify`, la même liste blanche que la déclaration. Jamais la
+dernière version ni la déclaration d'aujourd'hui : après un retour
+automatique, la dernière est en échec, l'active tourne.
+
+| Requête du jeton | Réponse | Ce qui part |
+| --- | --- | --- |
+| Une version visée qui ne diffère de l'active que par des versions ou des empreintes d'images du même dépôt | `200`, réponse d'un verbe, `run_id` | Le `docker.update` du retour |
+| Une version visée qui diffère autrement : autre dépôt ou registre, commande, point d'entrée, fichier, dossier, port, unité ajoutée, retirée ou déplacée, titre, environnement… | `202` et une demande | Rien, la déclaration ne bouge pas |
+| Aucune version active (rien ne tourne) | `202` et une demande : la visée se classe contre une déclaration vide, comme une création | Rien |
+| Un corps illisible (champ inconnu, `number` pas un entier, pas du JSON) | `400 bad_json` | Rien |
+| Un rang inconnu, un service inconnu | `404` | Rien |
+| Une version qu'on ne peut reprendre | `409 deploy.release_failed`, `deploy.release_not_superseded`, `deploy.release_unpinned`, **aucune demande** | Rien |
+
+**La demande** porte dans `GET /api/verb-requests` le même
+`declaration: {redefines, safe}` qu'une déclaration, reclassé à la lecture
+contre l'active de l'instant ; `null` si le retour serait refusé à cet
+instant (la confirmation dira le refus). La carte l'ouvre dans
+`ConfirmGesture` en mode `request`, avec la phrase
+`verb_request.service_revert` et les mots d'un redéploiement
+(`verb_request.revert_*`). La confirmation rejoue la route sous le jeton
+(`verbReplayOf`) : le niveau ne se rejuge pas, la cible si (`Revert`).
+`pre_deploy` et `first_start` viendront avec T06-20 et entreront d'office
+dans la seconde sorte (`TestClassify_EveryFieldIsJudged`).
+
+**Coût** : l'instantané visé est comparé entier, y compris ce que le retour
+ne réécrit pas (machine, nom, environnement, projet Compose,
+`deploy.RevertedService`) : un service rangé ailleurs entre les deux
+versions fait de son retour une demande, alors que le retour ne le déplace
+pas. Le titre et l'adresse publique changés entre les deux versions aussi,
+comme pour la déclaration. En échange, une seule différence pour les deux
+verbes, et le doute ferme. Une lecture des versions de plus à chaque retour
+par jeton.
+
 ### Les verbes à confirmation
 
 Un geste qui ne se défait pas (supprimer une machine, un instantané) est
@@ -7584,7 +7627,7 @@ l'inverse comme garde-fou.
 | Un jeton qui ne tient plus | Avant de confirmer, le jeton est relu par `verb_requests.token_id` et la garde de l'aller est repassée (`admitVerbRights` : portée d'écriture, verbe porté, portée machine et invité par `admitReach` ; le débit n'est pas rejugé, c'est la personne qui confirme). Jeton échu, portée rétrécie ou verbe retiré du jeton : la demande est close `lapsed` (« caduque »), `409 verb_request.lapsed`, audit `verb.lapse` (acteur de l'opérateur), rien n'est rejoué. Un jeton révoqué emporte sa demande (cascade) : `404`. Le rejeu porte le jeton dans son contexte, l'acteur reste l'opérateur : les champs que seule la personne peut envoyer se jugent dans les handlers par `apiTokenFrom`. **Coût** : un refus de portée au rejeu s'écrit aussi comme un refus de verbe (`api_token.deny`) et compte dans la limite de trace du jeton |
 | Un verbe retiré depuis le dépôt | Le verbe n'est plus au registre (par exemple `restic.backup.create`, retiré par le ticket #374) : la confirmation **refuse** la demande (`409 verb_request.verb_removed`, « Ce geste n'existe plus »), la rejette (audit `verb.reject`) et ne rejoue rien. La demande n'attend pas l'échéance |
 | Le refus | `POST /api/verb-requests/{id}/actions/reject` : rien n'est exécuté, la demande passe à `rejected` |
-| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre, pour une suppression de machine, la même fenêtre que le geste d'écran (`DeleteMachineDialog`), avec le choix de l'historique **fixé** par le corps de la demande : l'opérateur le lit, ne le change pas, et sans historique tape le nom de la machine ; pour un `service.declare`, `ConfirmGesture` en mode `request`, avec le diff (« Une déclaration par jeton »). Tout autre verbe se confirme par `ConfirmGesture`, jamais par la fenêtre d'une machine, et sa phrase (`requestPhrase`) dit chaque champ du corps envoyé avec son libellé `verb_field.<nom>` (R-A4-7) : le nom de l'instantané ou de la sauvegarde se lit avant de confirmer. « Refuser » écrit le refus |
+| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre, pour une suppression de machine, la même fenêtre que le geste d'écran (`DeleteMachineDialog`), avec le choix de l'historique **fixé** par le corps de la demande : l'opérateur le lit, ne le change pas, et sans historique tape le nom de la machine ; pour un `service.declare` ou un `service.revert`, `ConfirmGesture` en mode `request`, avec le diff (« Une déclaration par jeton », « Un retour par jeton » ; `showsDeclaration`, les mots par `declarationWording`). Tout autre verbe se confirme par `ConfirmGesture`, jamais par la fenêtre d'une machine, et sa phrase (`requestPhrase`) dit chaque champ du corps envoyé avec son libellé `verb_field.<nom>` (R-A4-7) : le nom de l'instantané ou de la sauvegarde se lit avant de confirmer. « Refuser » écrit le refus |
 | Les états | `awaiting_confirmation`, `confirmed`, `rejected`, `expired` (`verbrequest.States()`, contrainte `CHECK` de la migration) |
 | Révoquer le jeton | Emporte ses demandes (`ON DELETE CASCADE`) : un jeton volé puis révoqué ne laisse rien à confirmer |
 

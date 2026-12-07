@@ -312,6 +312,62 @@ func PendingChanges(snapshot json.RawMessage, service directory.Service) ([]dire
 	return append(safe, redefines...), nil
 }
 
+// RevertChanges classe ce que revenir à la version de ce rang changerait à
+// ce qui tourne (R-D2-13) : l'instantané de la version active avant, celui
+// de la visée après, par la différence de service.declare
+// (directory.Classify). Jamais la dernière version : après un retour
+// automatique, elle est en échec et l'active tourne. Sans version active,
+// rien ne tourne : la visée se classe contre une déclaration vide, comme une
+// création. ErrReleaseNotFound pour un rang inconnu ; un instantané illisible
+// est une erreur.
+func RevertChanges(releases []Release, number int) (safe, redefines []directory.Field, err error) {
+	visited, err := ReleaseNumbered(releases, number)
+	if err != nil {
+		return nil, nil, err
+	}
+	target, err := DefinitionOf(visited.Snapshot)
+	if err != nil {
+		return nil, nil, err
+	}
+	var running directory.ServiceDefinition
+	if active, found := activeOf(releases); found {
+		if running, err = DefinitionOf(active.Snapshot); err != nil {
+			return nil, nil, err
+		}
+	}
+	safe, redefines = directory.Classify(running, target)
+	return safe, redefines, nil
+}
+
+// RevertChangesOf rend ce que revenir à la version de ce rang du service
+// changerait (RevertChanges), une fois la version visée jugée comme le
+// retour la jugera (CheckRevertible) : un retour refusé n'a pas de
+// différence. directory.ErrNotFound pour un service inconnu.
+func (s *Service) RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error) {
+	releases, err := s.Releases(ctx, serviceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	visited, err := ReleaseNumbered(releases, number)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := CheckRevertible(visited); err != nil {
+		return nil, nil, err
+	}
+	return RevertChanges(releases, number)
+}
+
+// ReleaseNumbered rend la version de ce rang d'une liste ;
+// ErrReleaseNotFound si aucune ne le porte.
+func ReleaseNumbered(releases []Release, number int) (Release, error) {
+	index := slices.IndexFunc(releases, func(release Release) bool { return release.Number == number })
+	if index < 0 {
+		return Release{}, ErrReleaseNotFound
+	}
+	return releases[index], nil
+}
+
 // Releases rend les versions d'un service, la plus récente d'abord ;
 // directory.ErrNotFound pour un service inconnu.
 func (s *Service) Releases(ctx context.Context, serviceID string) ([]Release, error) {
