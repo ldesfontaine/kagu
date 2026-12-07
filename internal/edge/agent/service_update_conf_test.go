@@ -350,8 +350,16 @@ func TestR_D4_6_ArmingRefusesWhatItCouldNotKeepFaithfully(t *testing.T) {
 			if c.name == "a listed file over the bound" && err == nil {
 				t.Fatal("the arming should refuse")
 			}
+			if c.name == "a listed file that is a link" {
+				if err == nil {
+					t.Fatal("a listed link must refuse the arming")
+				}
+				if got := updateReasonOf(t, err); got != agentwire.ReasonPathOutsideRight {
+					t.Fatalf("reason %q, want %q", got, agentwire.ReasonPathOutsideRight)
+				}
+			}
 			if err != nil {
-				if got := updateReasonOf(t, err); got != agentwire.ReasonNoPrevious && got != agentwire.ReasonPathUnwritable {
+				if got := updateReasonOf(t, err); got != agentwire.ReasonNoPrevious && got != agentwire.ReasonPathUnwritable && got != agentwire.ReasonPathOutsideRight {
 					t.Fatalf("reason %q (%v)", got, err)
 				}
 				if s.b.markerExists() {
