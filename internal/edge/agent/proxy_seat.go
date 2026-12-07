@@ -84,6 +84,10 @@ func (t dockerTools) seatIsFree(serviceID string) bool {
 // La note passe d'abord : un réseau déjà là sans note n'est pas à lui, la
 // création échoue et la note est retirée.
 func (t dockerTools) holdProxySeat(ctx context.Context, serviceID string) ([]agentwire.OutputLine, error) {
+	// Rejugée à l'écriture : deux ordres acceptés place libre ne se déploient pas tous deux.
+	if !t.seatIsFree(serviceID) {
+		return nil, refuseWith(agentwire.ReasonBadOrder, errors.New("proxy seat is held for another service"))
+	}
 	if _, held, err := t.loadProxySeat(); err != nil || held {
 		if err != nil {
 			return nil, refuseWith(agentwire.ReasonBadOrder, err)

@@ -8361,7 +8361,9 @@ ne choisit pas encore une autre plage. L'agent la juge deux fois, jamais sur le
 seul fichier : la forme de l'ordre (`claimsProxySeat` : une seule unité `proxy`,
 sous le dossier du socle, sinon `bad_order`), puis ce qu'il tient lui-même
 (`proxy-seat.json` dans son dossier d'état : le service pour lequel il a créé
-`kagu-proxy`, le réseau, l'adresse). Au premier déploiement du proxy il crée
+`kagu-proxy`, le réseau, l'adresse), jugé deux fois : à l'acceptation de
+l'ordre et au moment d'écrire la note (un second ordre accepté place libre est
+refusé `bad_order` quand il arrive à l'écriture). Au premier déploiement du proxy il crée
 `kagu-proxy` (`docker network create`, plage `172.31.255.0/24`, passerelle `.1`,
 `ip_range` `172.31.255.128/25` : aucun autre conteneur ne reçoit `.2`, même
 proxy arrêté), après avoir noté la place ; un réseau déjà là qu'il n'a pas créé

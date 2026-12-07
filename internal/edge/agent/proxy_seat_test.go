@@ -116,3 +116,30 @@ func TestR_D5_15_ANetworkTheAgentDidNotCreateIsNotItsSeat(t *testing.T) {
 		t.Fatalf("a failed creation left a note: held %v, err %v", held, err)
 	}
 }
+
+// R-D5-15 : la place est rejugée au moment d'écrire la note ; deux ordres
+// acceptés place libre ne créent qu'un réseau.
+func TestR_D5_15_TheSeatIsRejudgedWhenTheNoteIsWritten(t *testing.T) {
+	b := seatBench(t)
+	otherFolder := "socle/proxy-other"
+	for folder, serviceID := range map[string]string{seatFolder: "svc_proxy", otherFolder: "svc_other"} {
+		project := agentwire.ComposeProjectOf(folder)
+		if _, refused := seatOrder(t, folder, serviceID, seatCompose(t, project, serviceID)); refused != nil {
+			t.Fatalf("%s refused at acceptance: %+v", serviceID, refused)
+		}
+	}
+	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy"); err != nil {
+		t.Fatalf("first deploy: %v", err)
+	}
+	_, err := b.tools.holdProxySeat(context.Background(), "svc_other")
+	var refusal *orderError
+	if err == nil || !errors.As(err, &refusal) || refusal.reason != agentwire.ReasonBadOrder {
+		t.Fatalf("second deploy was not refused bad_order: %v", err)
+	}
+	if b.compose.networks != 1 {
+		t.Fatalf("networks created: %d", b.compose.networks)
+	}
+	if seat, held, err := b.tools.loadProxySeat(); err != nil || !held || seat.ServiceID != "svc_proxy" {
+		t.Fatalf("note: %+v held %v err %v", seat, held, err)
+	}
+}
