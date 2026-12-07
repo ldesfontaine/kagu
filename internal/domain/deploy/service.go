@@ -191,8 +191,9 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	plan := Plan{
 		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
-		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsDeclaredFiles(target.Agent.OrderKinds),
-		Gestures: gesturesFrom(service),
+		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsFolder: agentwire.KnowsServiceFolder(target.Agent.OrderKinds),
+		KnowsDeclaredFiles: agentwire.KnowsDeclaredFiles(target.Agent.OrderKinds),
+		Gestures:           gesturesFrom(service),
 	}
 	if placed {
 		plan.Path = path.Join(root, folder)
@@ -475,6 +476,11 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	sent := plan.Service
 	if replaced != nil {
 		sent = replaced.sent
+	}
+	// Seul un ordre qui porte des fichiers exige l'agent qui les lit : un
+	// service sans fichier part encore vers un agent d'avant.
+	if len(orderFilesOf(sent)) > 0 && !plan.KnowsDeclaredFiles {
+		return action.Run{}, ErrAgentTooOld
 	}
 	named, err := ReleaseLabelOf(label, sent.Definition(), plan.AddressUnit)
 	if err != nil {

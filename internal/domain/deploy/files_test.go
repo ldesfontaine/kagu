@@ -123,30 +123,41 @@ func TestR_D4_2_TheOrderCarriesTheFilesTheComposeMounts(t *testing.T) {
 	}
 }
 
-// FIX-ARB89-OLDAGENT : un ordre qui porte files ne part pas vers un agent
-// d'avant le train 106 (docker.deploy@2 : il le refuserait bad_order, lecture
-// stricte) ; le serveur refuse deploy.agent_too_old avant l'envoi.
-func TestR_D4_3_FilesNeverReachAnAgentThatCannotReadThem(t *testing.T) {
+// FIX-ARB89-OLDAGENT : un ordre qui porte files ne part pas vers un agent qui
+// ne lit pas files (docker.deploy@2 d'avant le train 106 : lecture stricte,
+// bad_order) ; le serveur refuse deploy.agent_too_old avant l'envoi et avant
+// que le dossier se fige.
+func TestDeploy_FilesNeverReachAnAgentBeforeFiles(t *testing.T) {
 	ctx := context.Background()
-	// Ce que l'agent d'avant le train 106 annonce : le dossier, pas les fichiers.
+	// Ce que l'agent d'avant annonce : le dossier, pas les fichiers.
 	beforeFiles := machine.OrderKinds{
-		string(agentwire.KindDockerDeploy): 2,
-		string(agentwire.KindDockerUpdate): 2,
+		string(agentwire.KindDockerDeploy): agentwire.DockerFolderRevision,
+		string(agentwire.KindDockerUpdate): agentwire.DockerFolderRevision,
 	}
-	service, declarations, sender := folderBench(site(t), beforeFiles)
-	_, err := service.Deploy(ctx, "svc_1", nil, "")
-	if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
-		t.Fatalf("deploy with files to an agent before files: %v (key %q)", err, key)
-	}
-	if len(sender.sent)+len(declarations.managed) != 0 {
-		t.Fatalf("sent %d, managed %v", len(sender.sent), declarations.managed)
-	}
-	current, _, sender := folderBench(site(t), agentwire.AnnouncedKinds())
-	if _, err := current.Deploy(ctx, "svc_1", nil, ""); err != nil || len(sender.sent) != 1 {
-		t.Fatalf("deploy with files to a current agent: %v, sent %d", err, len(sender.sent))
-	}
-	var params agentwire.DockerParams
-	if err := json.Unmarshal(sender.sent[0].Params, &params); err != nil || len(params.Files) != 2 {
-		t.Fatalf("the order carries %d files: %v", len(params.Files), err)
-	}
+	t.Run("with files to an agent before files", func(t *testing.T) {
+		service, declarations, sender := folderBench(site(t), beforeFiles)
+		_, err := service.Deploy(ctx, "svc_1", nil, "")
+		if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
+			t.Fatalf("deploy with files to an agent before files: %v (key %q)", err, key)
+		}
+		if len(sender.sent)+len(declarations.managed) != 0 {
+			t.Fatalf("sent %d, managed %v", len(sender.sent), declarations.managed)
+		}
+	})
+	t.Run("without file to the same agent", func(t *testing.T) {
+		service, _, sender := folderBench(wordpress(), beforeFiles)
+		if _, err := service.Deploy(ctx, serviceID, nil, ""); err != nil || len(sender.sent) != 1 {
+			t.Fatalf("deploy without file to an agent before files: %v, sent %d", err, len(sender.sent))
+		}
+	})
+	t.Run("with files to the current agent", func(t *testing.T) {
+		current, _, sender := folderBench(site(t), agentwire.AnnouncedKinds())
+		if _, err := current.Deploy(ctx, "svc_1", nil, ""); err != nil || len(sender.sent) != 1 {
+			t.Fatalf("deploy with files to a current agent: %v, sent %d", err, len(sender.sent))
+		}
+		var params agentwire.DockerParams
+		if err := json.Unmarshal(sender.sent[0].Params, &params); err != nil || len(params.Files) != 2 {
+			t.Fatalf("the order carries %d files: %v", len(params.Files), err)
+		}
+	})
 }
