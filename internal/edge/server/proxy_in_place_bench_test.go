@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 )
 
@@ -78,11 +79,11 @@ func podman(t *testing.T, arguments ...string) string {
 func benchGap(traefikImage, whoamiImage string, podmanFound bool) string {
 	switch {
 	case traefikImage == "":
-		return benchTraefikImage + " absent"
+		return benchTraefikImage + " absent : make test le passe"
 	case whoamiImage == "":
-		return benchWhoamiImage + " absent"
+		return benchWhoamiImage + " absent : make test le passe"
 	case !podmanFound:
-		return "podman absent"
+		return "podman absent : le coureur doit le fournir"
 	}
 	return ""
 }
@@ -97,10 +98,7 @@ func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	traefikImage, whoamiImage := os.Getenv(benchTraefikImage), os.Getenv(benchWhoamiImage)
 	_, podmanErr := exec.LookPath("podman")
 	if reason := benchGap(traefikImage, whoamiImage, podmanErr == nil); reason != "" {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("banc Traefik : %s : la CI doit les poser (make test)", reason)
-		}
-		t.Skip("banc Traefik : " + reason)
+		testkit.SkipOutsideCI(t, "banc Traefik : "+reason, "banc Traefik : "+reason)
 	}
 	for _, image := range []string{traefikImage, whoamiImage} {
 		if !strings.Contains(image, "@sha256:") {
@@ -207,9 +205,9 @@ func TestR_ADR_6_TheBenchGapIsNamedWhenSomethingIsMissing(t *testing.T) {
 		want            string
 	}{
 		{"complete", traefik, whoami, true, ""},
-		{"no traefik image", "", whoami, true, benchTraefikImage + " absent"},
-		{"no whoami image", traefik, "", true, benchWhoamiImage + " absent"},
-		{"no podman", traefik, whoami, false, "podman absent"},
+		{"no traefik image", "", whoami, true, benchTraefikImage + " absent : make test le passe"},
+		{"no whoami image", traefik, "", true, benchWhoamiImage + " absent : make test le passe"},
+		{"no podman", traefik, whoami, false, "podman absent : le coureur doit le fournir"},
 	}
 	for _, c := range cases {
 		if got := benchGap(c.traefik, c.whoami, c.podman); got != c.want {
