@@ -200,8 +200,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
 		Deployed: deployed, MachineOnline: target.Online, NeededRight: needed, Right: right.State, RightReason: right.Reason, Compose: string(compose), DataDirs: dataDirs,
 		SharedWith: sharedWith, CanRollBack: target.Agent.CanRollBackService(), KnowsDockerOrders: agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds),
-		KnowsPrepare: agentwire.KnowsPrepare(target.Agent.OrderKinds),
-		Gestures:     gesturesFrom(service),
+		Gestures: gesturesFrom(service),
 	}
 	if placed {
 		plan.Path = path.Join(root, folder)

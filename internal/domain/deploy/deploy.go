@@ -26,10 +26,11 @@ var (
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@3 et docker.update@3 (QA-33,
-	// ARB-40, ARB-97, R-D1-5) : il écrirait le dossier à l'ancienne place ou
-	// refuserait `files` (bad_order). Rien n'est envoyé, fichier ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@3 and docker.update@3: update the agent before deploying")
+	// L'agent n'annonce pas docker.deploy@5 et docker.update@5 (R-B2-13,
+	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
+	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
+	// commande ou non.
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@5 and docker.update@5: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose
@@ -109,14 +110,11 @@ type Plan struct {
 	// une purge en échec y dit sa raison. nil s'il n'y en a jamais eu (ou
 	// plus : la purge des runs l'a emporté).
 	LastRun *action.Run
-	// Vrai quand l'agent annonce docker.deploy@3 et docker.update@3 : l'ordre
-	// porte le dossier (QA-33) et les fichiers (ARB-97). Sans cela, aucun
-	// déploiement ne part (ErrAgentTooOld).
+	// Vrai quand l'agent annonce docker.deploy et docker.update au numéro
+	// courant (agentwire.DockerDeployRevision) : dossier, fichiers, prepare,
+	// commandes d'avant. Sans cela, aucun déploiement ne part, préparation
+	// comprise (ErrAgentTooOld, ARB-104).
 	KnowsDockerOrders bool
-	// Vrai quand l'agent annonce docker.deploy@4 : il sait préparer un dossier
-	// sans rien lancer (prise en main, ARB-77). Sans cela, « Confirmer » est
-	// refusé avant l'envoi (ErrAgentTooOld).
-	KnowsPrepare bool
 	// Vrai quand l'agent sait revenir seul à la version d'avant d'un service :
 	// sans cela, la montée de version est refusée.
 	CanRollBack bool

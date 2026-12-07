@@ -9,21 +9,11 @@ import (
 
 // DockerDeployRevision : le numéro unique de docker.deploy et de docker.update.
 // @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
-// ARB-97). Un agent qui annonce moins ne reçoit aucun déploiement, fichier ou
-// non : il écrirait le dossier à l'ancienne place ou refuserait `files`
-// (lecture stricte).
-const DockerDeployRevision = 3
-
-// DockerPrepareRevision : le numéro de docker.deploy qui sait préparer un
-// dossier sans rien lancer (prepare, ARB-77), au-dessus des fichiers déclarés
-// (DockerDeployRevision). Seul l'ordre qui le porte l'exige : un déploiement
-// ordinaire part toujours à DockerDeployRevision.
-const DockerPrepareRevision = 4
-
-// KnowsPrepare dit si l'agent a annoncé docker.deploy à ce numéro.
-func KnowsPrepare(announced machine.OrderKinds) bool {
-	return announced.Announces(string(KindDockerDeploy), DockerPrepareRevision)
-}
+// ARB-97) ; @4 : `prepare` (T06-14, ARB-77), annoncé seul par docker.deploy ;
+// @5 : `pre_deploy`, `migrates_on_start`, `first_start`, et le filet sur
+// docker.deploy (T06-20, ARB-104). docker.update n'a jamais eu @4. Un agent
+// qui annonce moins ne reçoit aucun déploiement, commande ou non.
+const DockerDeployRevision = 5
 
 // AnnouncesCurrentDockerOrders dit si l'agent a annoncé docker.deploy et
 // docker.update à DockerDeployRevision.
