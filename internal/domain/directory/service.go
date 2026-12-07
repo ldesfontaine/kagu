@@ -753,7 +753,11 @@ func (d *Directory) DeleteServicePlan(ctx context.Context, id string) (deletion.
 		return deletion.Plan{}, err
 	}
 	if found.IsRemoved() {
-		return d.store.DeclaredServicePurgePlan(ctx, id)
+		plan, err := d.store.DeclaredServicePurgePlan(ctx, id)
+		if err == nil && found.SeatsTheProxy() {
+			plan.Remove(deletion.KindProxySeat, 1)
+		}
+		return plan, err
 	}
 	return d.store.DeclaredServiceDeletionPlan(ctx, id)
 }

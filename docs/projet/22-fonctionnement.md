@@ -8656,6 +8656,17 @@ réclame la place est refusé `bad_order`. Coût : la plage est fixe tant que
 création) ; la note de l'agent n'est pas relue contre Docker (un réseau retiré à
 la main fait échouer `up`).
 
+**Rendre la place (R-D5-15, FIX-ARB91-PURGE).** `docker.purge` du service que
+nomme `proxy-seat.json` retire `kagu-proxy` (seulement s'il porte le label
+`kagu.proxy-seat=true`), puis la note, dans cet ordre (`releaseProxySeat`,
+avant l'effacement du dossier). Un réseau qui ne part pas laisse la note et le
+dossier : la purge échoue et se rejoue. La purge d'un autre service ne touche ni
+la note ni le réseau ; une note illisible reste, la place reste fermée. Un
+nouveau `catalog.install` et son déploiement obtiennent alors la place. Coût :
+les réseaux `kagu-proxy-<id>` des services exposés perdent leur proxy jusqu'au
+redéploiement ; le dialogue « Purger » du proxy le dit (ligne `proxy_seat` du
+plan, `Directory.DeleteServicePlan`).
+
 **Le bouton.** La fiche de la machine porte `proxy_install` (`offered`, `reason`,
 `environment_id`). `environment_id` est le premier environnement de « socle »
 (`directory.BaseEnvironmentID`), vide sans socle. Le bouton « Installer le proxy

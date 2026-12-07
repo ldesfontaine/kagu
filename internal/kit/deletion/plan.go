@@ -58,6 +58,10 @@ const (
 	KindAlerts         Kind = "alerts"
 	KindProjectLinks   Kind = "project_links"
 	KindIncidentLinks  Kind = "incident_links"
+	// La place du proxy sur sa machine : la purger la rend, et les réseaux de
+	// proxy des services exposés perdent leur proxy jusqu'au redéploiement
+	// (R-D5-15, R-D5-18).
+	KindProxySeat Kind = "proxy_seat"
 	// La page publique d'un projet, qui répond 404 une fois le projet supprimé.
 	KindPublications Kind = "publications"
 )
@@ -70,7 +74,7 @@ func Kinds() []Kind {
 		KindAgents, KindEnrollmentTokens, KindMachineSamples, KindMachineNetworks, KindMachineVolumes, KindContainers,
 		KindContainerEvents, KindImageChecks, KindSSHKeys, KindSystemdUnits, KindProxmoxHosts, KindProxmoxLinks, KindIgnoredKeys, KindSilences,
 		KindProbeResults, KindProbeDays, KindHeartbeatPings, KindHeartbeatRuns,
-		KindUnits, KindMembers, KindAlerts, KindProjectLinks, KindIncidentLinks, KindPublications,
+		KindUnits, KindMembers, KindAlerts, KindProjectLinks, KindIncidentLinks, KindProxySeat, KindPublications,
 	}
 }
 
