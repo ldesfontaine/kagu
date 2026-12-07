@@ -133,16 +133,23 @@ func TestR_D6_9_AHostileModelNameReadsNothing(t *testing.T) {
 	}
 }
 
-// Le niveau 0 : un jeton lit la liste et la fiche (R-A4-1 ; apiTokenRoutes).
-func TestR_D6_9_ATokenReadsTheCatalogAtLevelZero(t *testing.T) {
+// R-A4-15, R-D6-13 : la liste et la fiche livrent des textes de modèle sans la
+// marque `model_text` (T11-02) : un jeton reçoit 403, et la base ne change pas.
+func TestR_D6_9_ATokenIsRefusedTheCatalogAndNothingIsWritten(t *testing.T) {
 	server := newTestServer(t)
 	bearer := server.issueAPIToken(t, "mcp-maison")
-	list := callBearer(server.Server, "/api/catalog", bearer)
-	if list.Code != http.StatusOK {
-		t.Fatalf("jeton, GET /api/catalog : %d %s", list.Code, list.Body.String())
+	server.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
+	callBearer(server.Server, "/api/counts", bearer)
+
+	bench := &resticBench{testServer: server}
+	before := dumpDatabase(t, bench)
+	for _, path := range []string{"/api/catalog", "/api/catalog/nextcloud", "/api/catalog/nope"} {
+		if got := callBearer(server.Server, path, bearer); got.Code != http.StatusForbidden {
+			t.Fatalf("jeton, GET %s : %d %s, want 403", path, got.Code, got.Body.String())
+		}
 	}
-	if got := callBearer(server.Server, "/api/catalog/nope", bearer); got.Code != http.StatusNotFound {
-		t.Fatalf("jeton, GET /api/catalog/nope : %d %s, want 404 (une lecture, pas un refus d'accès)", got.Code, got.Body.String())
+	if after := dumpDatabase(t, bench); after != before {
+		t.Fatal("un refus de jeton sur le catalogue a changé la base")
 	}
 }
 
@@ -420,22 +427,6 @@ func TestCatalogDetailChangesNoTable(t *testing.T) {
 	}
 	if after := dumpDatabase(t, bench); after != before {
 		t.Fatal("une lecture du catalogue a changé la base (un jugement ne s'écrit pas)")
-	}
-}
-
-// Ni jeton, ni plan : la lecture sous un jeton n'écrit rien non plus.
-func TestCatalogDetailUnderATokenChangesNoTable(t *testing.T) {
-	server := newTestServer(t)
-	bearer := server.issueAPIToken(t, "mcp-maison")
-	server.seedMachineForCatalog(t)
-	server.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
-	callBearer(server.Server, "/api/counts", bearer)
-
-	bench := &resticBench{testServer: server}
-	before := dumpDatabase(t, bench)
-	callBearer(server.Server, "/api/catalog/nextcloud?machine="+remoteID, bearer)
-	if after := dumpDatabase(t, bench); after != before {
-		t.Fatal("une lecture du catalogue par un jeton a changé la base")
 	}
 }
 

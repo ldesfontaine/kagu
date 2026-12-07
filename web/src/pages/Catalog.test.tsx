@@ -58,6 +58,18 @@ test("le titre d'un modèle importé s'affiche en texte brut", () => {
   expect(page).toContain("&lt;img src=x onerror=alert(1)&gt;");
 });
 
+// Une carte importée : la pastille « importé », ses textes en brut, et rien
+// qui la fasse passer pour officielle.
+test("une carte importée porte la pastille importé et ses textes en brut", () => {
+  list = { categories: ["tools"], models: [model({ name: "mon-outil", source: "import", category: "tools", title: "Mon <i>outil</i>", summary: "Un <a href=\"x\">lien</a>" })] };
+  const page = render();
+  expect(page).toContain("catalog.source_import");
+  expect(page).not.toContain("catalog.source_release");
+  expect(page).not.toContain("<i>outil</i>");
+  expect(page).not.toContain("<a href");
+  expect(page).toContain("Mon &lt;i&gt;outil&lt;/i&gt;");
+});
+
 test("un catalogue vide dit d'où viennent les modèles", () => {
   list = { categories: ["files", "web", "tools", "security"], models: [] };
   expect(render()).toContain("catalog.empty");

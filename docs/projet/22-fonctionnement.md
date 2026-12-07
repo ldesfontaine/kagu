@@ -1239,8 +1239,9 @@ démarrage ou à la prochaine montée.
 
 `GET /api/catalog` (la dernière version de chaque modèle, par nom, avec les
 quatre catégories du filtre : `files`, `web`, `tools`, `security`) et
-`GET /api/catalog/{name}[?machine=<id>]` (la fiche) sont des lectures de niveau 0 :
-un jeton les lit. **Rien n'est écrit** : `TestCatalogDetailChangesNoTable`
+`GET /api/catalog/{name}[?machine=<id>]` (la fiche) sont des lectures de session :
+**fermées aux jetons** (403, R-A4-15, R-D6-13 : textes de modèle sans la marque
+`model_text` jusqu'à T11-02). **Rien n'est écrit** : `TestCatalogDetailChangesNoTable`
 compare la base entière avant et après.
 
 « Ce que ça ajoute » est calculé par `manifest.WhatItAdds`, qui demande le plan

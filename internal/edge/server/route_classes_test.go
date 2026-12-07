@@ -47,7 +47,9 @@ const (
 	// déclaration, fermée aux jetons : elle rend les ports de toute une machine,
 	// hors de toute portée (R-A4-17) ; même classe que l'adresse proposée
 	// d'ARB-49 point 3 ; décision écrite ARB-72 ; T11-01 l'inscrit au niveau 0.
-	readsClosedToTokensCeiling = 51
+	// +2 : le catalogue (liste et fiche), fermé aux jetons : R-A4-15, R-D6-13,
+	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
+	readsClosedToTokensCeiling = 53
 )
 
 var writesNotYetRegistered = routeClass{
@@ -179,6 +181,9 @@ var readsClosedToTokens = routeClass{
 		"GET /api/audit/forwarding",
 		"GET /api/agents/server-key",
 		"GET /api/backups",
+		// R-A4-15, R-D6-13 : textes de modèle sans la marque `model_text` jusqu'à T11-02.
+		"GET /api/catalog",
+		"GET /api/catalog/{name}",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
 	},
 }
