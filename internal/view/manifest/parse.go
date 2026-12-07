@@ -398,51 +398,61 @@ func (r *fileReader) readEnvironments(node *yaml.Node) []Environment {
 	return environments
 }
 
-// readServices lit des services ; seule la version 1 leur fait nommer leurs
-// projets.
-func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
-	var services []Service
+// fileServiceKeys sont les clés d'un service d'un fichier ; seule la version 1
+// leur fait nommer leurs projets.
+func fileServiceKeys(version int) []string {
 	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "units"}
 	if version == VersionOne {
 		known = append(known, "projects")
 	}
+	return known
+}
+
+// readServices lit des services.
+func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
+	var services []Service
 	for _, entry := range r.entries(node, "services") {
-		service := Service{Line: entry.Line}
-		r.fields(entry, "services", known, unsupportedService, func(key string, value *yaml.Node) {
-			switch key {
-			case "id":
-				service.ID = r.text(value, key)
-			case "machine":
-				service.Machine = r.text(value, key)
-			case "name":
-				service.Name = r.text(value, key)
-			case "title":
-				service.Title = r.text(value, key)
-			case "nature":
-				service.Nature = directory.Nature(r.text(value, key))
-			case "category":
-				service.Category = directory.Category(r.text(value, key))
-			case "origin":
-				service.Origin = directory.Origin(r.text(value, key))
-			case "compose_project":
-				service.ComposeProject = r.text(value, key)
-			case "public_url":
-				service.PublicURL = r.text(value, key)
-			case "addresses":
-				service.Addresses, service.AddressesGiven = r.readAddresses(value), true
-			case "provides":
-				for _, capability := range r.texts(value, key) {
-					service.Provides = append(service.Provides, directory.Capability(capability))
-				}
-			case "projects":
-				service.Projects = r.texts(value, key)
-			case "units":
-				service.Units = r.readUnits(value, version)
-			}
-		})
-		services = append(services, service)
+		services = append(services, r.readService(entry, fileServiceKeys(version), version))
 	}
 	return services
+}
+
+// readService lit un service ; known dit les clés que le bloc admet.
+func (r *fileReader) readService(entry *yaml.Node, known []string, version int) Service {
+	service := Service{Line: entry.Line}
+	r.fields(entry, "services", known, unsupportedService, func(key string, value *yaml.Node) {
+		switch key {
+		case "id":
+			service.ID = r.text(value, key)
+		case "machine":
+			service.Machine = r.text(value, key)
+		case "name":
+			service.Name = r.text(value, key)
+		case "title":
+			service.Title = r.text(value, key)
+		case "nature":
+			service.Nature = directory.Nature(r.text(value, key))
+		case "category":
+			service.Category = directory.Category(r.text(value, key))
+		case "origin":
+			service.Origin = directory.Origin(r.text(value, key))
+		case "compose_project":
+			service.ComposeProject = r.text(value, key)
+		case "public_url":
+			service.PublicURL = r.text(value, key)
+		case "addresses":
+			service.Addresses, service.AddressesGiven = r.readAddresses(value), true
+		case "provides":
+			for _, capability := range r.texts(value, key) {
+				service.Provides = append(service.Provides, directory.Capability(capability))
+			}
+		case "projects":
+			service.Projects = r.texts(value, key)
+		case "units":
+			service.Units = r.readUnits(value, version)
+		}
+	})
+	return service
 }
 
 // readAddresses lit « addresses » : une liste de blocs nom et chemin ; le
