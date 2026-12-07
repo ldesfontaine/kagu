@@ -16,8 +16,10 @@ import (
 // Gardes de T08-01 (PREP-T08-01.md §5). Elles lisent le source, comme les
 // TestOneDefinition_* ; une exception se déclare ici, avec sa raison.
 
-// applicationNames sont les dix modèles de D6 §5, plus Traefik que D5 livre :
-// le Go ne les connaît pas (R-D6-10, Q-T08-01-2).
+// applicationNames sont les dix modèles de D6 §5 ; Traefik y est parce que
+// c'est l'application du modèle `proxy` que D5 livre. Le catalogue ne branche
+// jamais sur elle : sa langue de route s'écrit à un seul endroit, proxyroute
+// (R-D6-10, Q-T08-01-2, ARB-99).
 var applicationNames = []string{
 	"vaultwarden", "forgejo", "nextcloud", "matomo", "wordpress",
 	"bentopdf", "n8n", "authelia", "immich", "traefik",
@@ -25,12 +27,14 @@ var applicationNames = []string{
 
 var applicationName = regexp.MustCompile(`(?i)(^|[^a-z0-9])(` + strings.Join(applicationNames, "|") + `)([^a-z0-9]|$)`)
 
-// Le Go hors test peut nommer une application à un seul endroit : la table
-// d'images (T06-02), qui dit la catégorie d'une image qu'elle reconnaît. Elle
-// ne branche rien sur un modèle. Le prix : deux noms d'application au code,
-// que la règle « aucun nom d'application dans le Go » ne tolère qu'ici.
+// Le Go hors test peut nommer une application à deux endroits : la table
+// d'images (T06-02), qui dit la catégorie d'une image qu'elle reconnaît, et
+// proxyroute, qui écrit la route d'un proxy reconnu. Aucun ne branche sur un
+// modèle. Le prix : des noms d'application au code, que la règle « aucun nom
+// d'application dans le Go » ne tolère qu'ici.
 var applicationNameExceptions = map[string]string{
-	filepath.Join("internal", "kit", "shape", "image.go"): "table image → catégorie (X-27) : reconnaître une image n'est pas lire un modèle",
+	filepath.Join("internal", "kit", "shape", "image.go"):            "table image → catégorie et proxy (X-27, T07-10) : reconnaître une image ou une unité n'est pas lire un modèle",
+	filepath.Join("internal", "fact", "proxyroute", "proxyroute.go"): "langue des proxys en place (R-ADR-6, ARB-99) : écrire la route d'un proxy reconnu n'est pas lire un modèle",
 }
 
 // namedApplicationsIn rend les noms d'application que le source Go écrit
