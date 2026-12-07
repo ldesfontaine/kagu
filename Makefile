@@ -94,6 +94,11 @@ MC_BIN               := $(BIN_DIR)/mc-$(MC_RELEASE)
 MC_URL               := https://github.com/minio/mc/releases/download/$(MC_RELEASE)/mc.linux-$(HOST_ARCH).$(MC_RELEASE)
 RESTIC_BIN           := $(BIN_DIR)/restic
 
+# Images du banc Traefik (internal/edge/server/proxy_in_place_bench_test.go) :
+# version + empreinte, tirées par podman au premier essai. Montées à la main.
+BENCH_TRAEFIK_IMAGE := docker.io/library/traefik:v3.5.3@sha256:c8bcb479c8057a29b05b1f3a5dcfb580fa67bc6adc41e48eabb168512c6a8c8b
+BENCH_WHOAMI_IMAGE  := docker.io/traefik/whoami:v1.11.0@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb
+
 test-tools: $(MINIO_BIN) $(MC_BIN) $(RESTIC_BIN)
 
 $(MINIO_BIN):
@@ -107,7 +112,8 @@ $(RESTIC_BIN): internal/kit/brand/brand.go
 	go run ./scripts/testtools restic $@
 
 test: front test-tools
-	KAGU_TEST_MINIO=$(CURDIR)/$(MINIO_BIN) KAGU_TEST_MC=$(CURDIR)/$(MC_BIN) KAGU_TEST_RESTIC=$(CURDIR)/$(RESTIC_BIN) go test ./...
+	KAGU_TEST_MINIO=$(CURDIR)/$(MINIO_BIN) KAGU_TEST_MC=$(CURDIR)/$(MC_BIN) KAGU_TEST_RESTIC=$(CURDIR)/$(RESTIC_BIN) \
+	KAGU_BANC_TRAEFIK_IMAGE=$(BENCH_TRAEFIK_IMAGE) KAGU_BANC_WHOAMI_IMAGE=$(BENCH_WHOAMI_IMAGE) go test ./...
 
 # make ci : deux files, jamais deux étapes lourdes en mémoire à la fois (un
 # processus de 2 Go tué par le noyau a fait tomber la VM de 8 Go, 30/11/2026).

@@ -193,6 +193,11 @@ version et les sommes de `brand` ; MinIO les siennes, dans le `Makefile`
 (binaires de la release GitHub de minio/minio : dl.min.io ne les sert plus).
 Ils se montent à la main : dependabot ne les suit pas. En CI, un binaire
 absent fait échouer le test ; sans `CI`, il saute.
+Le banc Traefik de la route collée (`proxy_in_place_bench_test.go`) suit la
+même règle : `make test` lui passe, par `KAGU_BANC_TRAEFIK_IMAGE` et
+`KAGU_BANC_WHOAMI_IMAGE`, les deux images épinglées dans le `Makefile` (version
++ empreinte). Il demande podman ; le tirage vient de `docker.io` (réseau,
+limite de tirage anonyme).
 En local, `make ci` joue ces cibles sur deux files, sans jamais deux étapes
 lourdes en mémoire à la fois : le `Makefile` dit lesquelles et leurs pics ;
 `scripts/ci-lourdes-test.sh` (dans `make scripts-test`) rougit si deux se
