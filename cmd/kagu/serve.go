@@ -167,6 +167,12 @@ func runServe(args []string) error {
 	parts.machines.SetServerHost(hostinfo.HostFingerprint(), hostname)
 	offerLocalEnrollment(ctx, logger, parts)
 
+	// Les modèles que les versions déjà importées portent, avant la première requête.
+	if parts.catalog != nil {
+		if _, err := parts.catalog.Sync(ctx); err != nil {
+			logger.Warn("catalog sync at startup", "error", err)
+		}
+	}
 	logInterfaceAccess(ctx, logger, parts.operator, cfg.Listen)
 	warnIfForwardUnproven(ctx, logger, parts.operator, cfg.TrustedPrefixes(), forwardSecret != "")
 	// Vingt boucles de fond, et le lanceur du verdict d'après un déploiement : les échéances, le rollup et la purge des

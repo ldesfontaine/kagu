@@ -7,6 +7,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
@@ -62,7 +63,10 @@ type components struct {
 	relay     *restic.Broker
 	deployer  *deploy.Service
 	// releases est la bibliothèque des versions ; nil sans clé de version.
-	releases        *release.Library
+	releases *release.Library
+	// catalog remplit catalog_models depuis la bibliothèque des versions ; nil
+	// sans clé de version.
+	catalog         *catalog.Service
 	logger          *slog.Logger
 	preferences     *settings.Service
 	machines        *machine.Service
@@ -174,9 +178,11 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// développement), rien ne se vérifie, la fiche ne propose rien et l'import
 	// est refusé.
 	var releases *release.Library
+	var catalogModels *catalog.Service
 	if releaseKeys, keyErr := release.TrustedPublicKeys(); keyErr == nil {
 		releases = release.NewLibrary(stateDir, releaseKeys)
 		actions.SetReleases(releases, version.Number())
+		catalogModels = catalog.New(releases, db, manifest.CatalogRules(), logger)
 	} else {
 		logger.Info("no release key embedded: agent updates are off")
 	}
@@ -262,14 +268,14 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		probes: probes, declared: declared, updates: updates, statusPage: statusPage,
 		alerts: alerts, clockWatch: clockWatch, releaseKeyWatch: releaseKeyWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
 		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
-		releases: releases,
+		releases: releases, catalog: catalogModels,
 	}, nil
 }
 
 // serverOptions rend les options communes du serveur. Le direct (Live,
 // PublicLive) et le secret du mandataire sont à la charge de l'appelant.
 func (c *components) serverOptions(cfg config.Config) server.Options {
-	return server.Options{
+	options := server.Options{
 		Logger:          c.logger,
 		Version:         version.Number(),
 		Commit:          version.Commit(),
@@ -314,4 +320,10 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		ForwardUsers:    cfg.ForwardUsers,
 		MCPURL:          cfg.MCPURL,
 	}
+	// Pas d'interface qui porte un pointeur nul : sans clé de version, rien
+	// ne se relit.
+	if c.catalog != nil {
+		options.CatalogSync = c.catalog
+	}
+	return options
 }

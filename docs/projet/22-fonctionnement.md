@@ -176,10 +176,10 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `/run/kagu` | `agent.sock` | La socket des agents locaux, créée par `serve` à son démarrage et retirée à son arrêt : aucune donnée, une porte locale vers `/agent/…` (« La socket des agents locaux ») | Mode 0660, groupe `kagu-agent` ; seul l'uid de ce compte passe. Elle n'est pas à sauvegarder |
 | Machine Kagu, `/etc/kagu` | `setup.json` | Ce que `kagu setup` retient : le jeu de droits choisi (`rights`), la réponse à la question Docker (`tools` : `yes` ou `no`) et chaque ligne cochée (`steps` : clé, état, détail, heure). Rien d'autre : ni jeton ni code | root, `0600`, écrit d'un coup après chaque ligne. Un setup relancé reprend le jeu (`--rights` le remplace) et un oui à Docker ; un non ne vaut que pour son passage : relancé sans `--no-docker`, setup repose la question tant que Docker ou restic manque. Docker refusé, `rights` garde le jeu demandé, pas « Observer ». `upgrade` le relit : présent, les unités sont celles de setup, et il les tient à jour |
 | Machine Kagu, `/run` | `kagu-setup.lock` | Le verrou de `setup` (`flock`) : aucune donnée | root, `0600` ; le verrou tombe avec le processus, le fichier avec le redémarrage |
-| Machine Kagu, `/var/lib/kagu-setup/release` | `SHA256SUMS`, `SHA256SUMS.minisig`, `kagu-linux-*` | La version qu'`install.sh` a vérifiée, que `setup` fait importer par `serve` dans la bibliothèque | root, dossier `0755`, fichiers `0644` : publics, lus par le compte du serveur. Récrits par le prochain `install.sh` ; rien ne les efface |
+| Machine Kagu, `/var/lib/kagu-setup/release` | `SHA256SUMS`, `SHA256SUMS.minisig`, `kagu-linux-*`, `catalog.tar.gz` | La version qu'`install.sh` a vérifiée, que `setup` fait importer par `serve` dans la bibliothèque | root, dossier `0755`, fichiers `0644` : publics, lus par le compte du serveur. Récrits par le prochain `install.sh` ; rien ne les efface |
 | Machine Kagu, `/var/lib/kagu-upgrade` (root, `0755`) | `state.json` | Ce que `kagu upgrade` retient de la dernière montée : la version d'avant (`running`) et la version visée (`target`), les chemins (binaire, ancien binaire, `state_dir`, version posée, copie de la base), chaque ligne cochée, `finished`, `rollback_started` (le retour arrière a commencé), `retired_key` (la version visée retire la clé courante de l'ancien binaire). Aucun secret | root, `0600`, écrit d'un coup après chaque ligne ; `upgrade --status` le relit, `upgrade --resume` repart de l'étape écrite. Une montée arrêtée après « Binaire remplacé », ni finie ni revenue, empêche d'en relancer une autre |
 | Machine Kagu, `/var/lib/kagu-upgrade` (root, `0755`) | `failed.json` | Les versions qui ont échoué sur cette machine, avec l'instant : écrit par le retour arrière (R-B2-14) ; si elle ne s'écrit pas, le retour se fait quand même et le dit. `state.json` est remis à zéro à chaque montée, pas lui. Aucun secret | root, `0600`, écrit d'un coup ; une version plus haute installée fait tomber la note, à la lecture et réécrite à la fin d'une montée confirmée. Jamais lue sur `echec-<version>.db`, que l'opérateur peut déplacer |
-| Machine Kagu, `/var/lib/kagu-upgrade` | `<version>/` | La version que `upgrade` installe, telle qu'il l'a vérifiée : `SHA256SUMS`, sa signature, les binaires. `serve` l'importe de là ; le nouveau binaire y reprend le lanceur stable | root, dossier `0755`, fichiers `0644` : des fichiers publics. Effacé quand la montée finit, ou quand sa pose ou son import rate |
+| Machine Kagu, `/var/lib/kagu-upgrade` | `<version>/` | La version que `upgrade` installe, telle qu'il l'a vérifiée : `SHA256SUMS`, sa signature, les binaires, le catalogue. `serve` l'importe de là ; le nouveau binaire y reprend le lanceur stable | root, dossier `0755`, fichiers `0644` : des fichiers publics. Effacé quand la montée finit, ou quand sa pose ou son import rate |
 | Machine Kagu, `/run` | `kagu-upgrade.lock` | Le verrou de `upgrade` (`flock`) : aucune donnée | Comme celui de `setup` |
 | Machine Kagu, `/usr/local/lib/kagu` | `kagu.previous` | Le binaire du serveur d'avant la dernière montée | root, `0755` ; remplacé à chaque montée ; effacé à la fin d'une montée confirmée quand il est sous le plancher de la version installée (remède ou `floor:`, R-B2-10, R-B2-11) |
 | Machine Kagu, `state_dir` | `control.sock` | La socket de commande, créée par `serve` à son démarrage et retirée à son arrêt : aucune donnée, une porte locale vers `/api/manifest/…` et, pour root seul, `/control/admin/…`. Une socket que personne n'écoute (arrêt brutal) est remplacée au démarrage suivant ; celle d'un `serve` vivant n'est jamais touchée | Mode 0600, et `state_dir` fermé au groupe et aux autres, sans quoi `serve` ne démarre pas. Elle n'est pas à sauvegarder |
@@ -1202,13 +1202,38 @@ temporaire avant la fin des vérifications.
 | Télécharger | `SHA256SUMS` et `SHA256SUMS.minisig` depuis `$KAGU_RELEASES/v<MIN_VERSION>` (`KAGU_RELEASES` : défaut `brand.ReleaseBaseURL`) |
 | Signature globale | La forme du `.minisig` (quatre lignes, préfixes, algorithme `ED`), la clé choisie par l'identifiant de la signature ; puis `minisign -V -Q` s'il est là, sinon `openssl` : Ed25519 sur le BLAKE2b-512 des sommes, puis Ed25519 sur la signature suivie du commentaire de confiance. Le même jugement que `release.VerifySums` (le test le compare) |
 | Version | `file:SHA256SUMS` et `version:vX.Y.Z` lus dans le commentaire de confiance, le seul texte signé ; plus ancienne que `MIN_VERSION`, refus. Un `floor:vX.Y.Z` (facultatif, R-B2-11) mal écrit ou au-dessus de la version : refus, comme `release.VerifySums` |
-| Binaires | Chaque nom de `SHA256SUMS` (`kagu-linux-<arch>` seulement) téléchargé, sa somme (`sha256sum` sans option : celui de BusyBox n'a pas `--strict`) comparée à la ligne signée |
-| Poser | `/var/lib/kagu-setup/release/` (`0755`, fichiers `0644` : `serve` les lit sous son compte) reçoit sommes, signature et binaires ; `/usr/local/bin/kagu` le binaire de `uname -m` ; puis `exec kagu setup --releases-url "$KAGU_RELEASES" "$@"`, sur `/dev/tty` (sous `curl \| sh`, l'entrée est le script), sur `/dev/null` sans terminal |
+| Binaires | Chaque nom de `SHA256SUMS` (`kagu-linux-<arch>`, ou exactement `catalog.tar.gz`) téléchargé, sa somme (`sha256sum` sans option : celui de BusyBox n'a pas `--strict`) comparée à la ligne signée |
+| Poser | `/var/lib/kagu-setup/release/` (`0755`, fichiers `0644` : `serve` les lit sous son compte) reçoit sommes, signature, binaires et catalogue ; `/usr/local/bin/kagu` le binaire de `uname -m` ; puis `exec kagu setup --releases-url "$KAGU_RELEASES" "$@"`, sur `/dev/tty` (sous `curl \| sh`, l'entrée est le script), sur `/dev/null` sans terminal |
 
 Tous les binaires sont téléchargés, pas seulement celui de la machine :
 `Library.Import` exige chaque binaire listé, et la bibliothèque sert alors
 aussi un agent d'une autre architecture (décision de Lucas, T04-10). Coût :
 un binaire de plus à télécharger.
+
+#### Le catalogue dans l'archive signée
+
+Chaque version porte `catalog.tar.gz` : un dossier `<modèle>/` par modèle du
+dossier `catalog/` du dépôt, chacun avec son `model.yml` (R-D6-4).
+
+| Étape | Ce qui se passe |
+| --- | --- |
+| Construire | `make release-binaries` appelle `make release-catalog`, sans Node : archive stable (`--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner`, `gzip -n`, `LC_ALL=C`), entrées nommées `<modèle>/…`. Sans modèle, une archive vide. Le job `rebuild` la refait et la compare octet par octet |
+| Signer | `SHA256SUMS` la liste : `ParseSums` admet le nom exact `catalog.tar.gz` à côté des binaires, rien d'autre ; la signature la couvre. `release.IsBinaryName` ne l'admet pas : un agent ne reçoit jamais l'ordre de l'installer |
+| Importer | `release import`, `upgrade` et `install.sh` la vérifient avec les binaires (`ReadVerified`, borne 32 Mio) : une somme fausse n'importe rien, ni binaire ni catalogue (`release.ErrCatalogDamaged`, « catalogue abîmé »). Rangée avant la signature, les sommes en dernier. Une version d'avant le catalogue ne la liste pas : elle s'importe comme avant. La route des versions ne la sert à aucune machine |
+| Lire | `serve` relit la bibliothèque au démarrage et après `POST /control/admin/releases/import` (`catalog.Service.Sync`) : `release import` n'ouvre pas la base. `Library.Catalog` revérifie signature et somme à chaque lecture ; `catalog.ReadArchive` lit l'archive en mémoire (rien n'est écrit sur le disque) |
+| Ranger | `catalog_models`, une ligne par `(nom, version)`, `source = 'release'`, `source_ref` = la version livrée, `digest` = SHA-256 de `model.yml`, `fragment` = `model.yml` tel qu'écrit. Une version d'un modèle ne se réécrit pas : redite avec un autre contenu, ou déjà prise par un import, elle est refusée et dite au journal |
+
+L'archive est refusée **entière** quand elle est hostile ou abîmée : une entrée
+qui n'est pas un dossier `<modèle>/` ou son `model.yml`, un lien, un chemin
+qui sort, un doublon, plus de 2 000 entrées, un `model.yml` de plus de 256 Kio,
+plus de 64 Mio une fois lue, un flux tronqué. Un modèle que la lecture refuse
+(nom différent de son dossier, ligne invalide) n'est refusé que lui : les
+autres entrent, la ligne fautive est au journal (`catalog model refused`).
+Une version sans catalogue laisse celui d'avant. Coût : l'archive est signée
+par nous, donc une entrée hostile est un défaut de construction qui coûte le
+catalogue de cette version, pas un modèle de moins ; un import fait à la main
+par `release import` sur un `serve` qui tourne n'est lu qu'au prochain
+démarrage ou à la prochaine montée.
 
 #### L'installation par setup
 

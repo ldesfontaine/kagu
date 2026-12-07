@@ -35,7 +35,20 @@ release-binaries:
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
 	GOARCH=amd64 go build -tags release -buildvcs=false -trimpath -ldflags '$(LDFLAGS)' -o $(RELEASE_DIR)/kagu-linux-amd64 ./cmd/kagu
 	GOARCH=arm64 go build -tags release -buildvcs=false -trimpath -ldflags '$(LDFLAGS)' -o $(RELEASE_DIR)/kagu-linux-arm64 ./cmd/kagu
-	cd $(RELEASE_DIR) && sha256sum kagu-linux-* > SHA256SUMS
+	$(MAKE) release-catalog
+	cd $(RELEASE_DIR) && sha256sum kagu-linux-* catalog.tar.gz > SHA256SUMS
+
+# Le catalogue des modèles : un dossier par modèle de $(CATALOG_DIR), dans une
+# archive stable (mêmes options que le paquet du front, release.yml) pour que
+# le job rebuild la refasse à l'octet près ; sans Node. Les entrées se nomment
+# <modèle>/…, jamais « ./ » ; seuls les dossiers y entrent. Sans modèle, c'est
+# une archive vide, que le lecteur lit comme « aucun modèle ».
+CATALOG_DIR ?= catalog
+release-catalog:
+	mkdir -p $(RELEASE_DIR)
+	find $(CATALOG_DIR) -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort | \
+		LC_ALL=C tar -C $(CATALOG_DIR) --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+		--mode='u=rwX,go=rX' -cf - -T - | gzip -n > $(RELEASE_DIR)/catalog.tar.gz
 
 # npm ci ne rejoue que si le verrou a changé ; le premier verrou se produit
 # avec npx npm@10 install si le npm de la machine (9.x) plante.

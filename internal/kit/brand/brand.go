@@ -164,6 +164,7 @@ const (
 	ReleaseBaseURL          = repositoryURL + "/releases/download"
 	ReleaseBinaryPrefix     = ID + "-linux-"
 	ReleaseSumsFile         = "SHA256SUMS"
+	ReleaseCatalogFile      = "catalog.tar.gz"
 	ReleaseSignatureFile    = ReleaseSumsFile + ".minisig"
 	ReleaseSignatureComment = "signature from " + ID + " release key"
 	// Le script publié avec chaque version, que les lignes d'installation et

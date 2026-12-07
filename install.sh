@@ -38,6 +38,7 @@ KAGU_RELEASES=${KAGU_RELEASES:-https://github.com/ldesfontaine/kagu/releases/dow
 # compare.
 BINARY_PREFIX="kagu-linux-"
 SUMS_FILE="SHA256SUMS"
+CATALOG_FILE="catalog.tar.gz"
 SIGNATURE_FILE="SHA256SUMS.minisig"
 INSTALLED_BINARY="/usr/local/bin/kagu"
 KEPT_DIR="/var/lib/kagu-setup/release"
@@ -261,9 +262,10 @@ check_sum() {
 }
 
 # check_sums_names : chaque ligne des sommes signées nomme un binaire de
-# version, et celui de cette machine y est.
+# version ou, exactement, le catalogue, et le binaire de cette machine y est.
 check_sums_names() {
-	! grep -Evx "[0-9a-f]{64}  $BINARY_PREFIX[a-z0-9]{2,16}" "$work/$SUMS_FILE" >/dev/null ||
+	catalog_pattern=$(printf '%s' "$CATALOG_FILE" | sed 's/\./\\./g')
+	! grep -Evx "[0-9a-f]{64}  ($BINARY_PREFIX[a-z0-9]{2,16}|$catalog_pattern)" "$work/$SUMS_FILE" >/dev/null ||
 		fail "$SUMS_FILE mal formé"
 	grep -q "  $BINARY_PREFIX$arch\$" "$work/$SUMS_FILE" ||
 		fail "la version ne contient pas de binaire pour $arch"
@@ -310,8 +312,8 @@ if printf '%s\n' "$trusted_comment" | tr '\t' '\n' | grep -q '^floor:'; then
 fi
 
 check_sums_names
-# setup garde tous les binaires pour la bibliothèque ; join ne prend que le
-# sien, et ne vérifie que sa somme.
+# setup garde tous les fichiers de la version (binaires et catalogue) pour la
+# bibliothèque ; join ne prend que son binaire, et ne vérifie que sa somme.
 if [ "$mode" = join ]; then
 	binaries="$BINARY_PREFIX$arch"
 else

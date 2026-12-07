@@ -423,6 +423,9 @@ func (r *upgradeRun) stagedFiles() map[string][]byte {
 	for _, name := range r.verified.BinaryNames() {
 		files[name] = r.verified.Binaries[name]
 	}
+	if r.verified.HasCatalog() {
+		files[brand.ReleaseCatalogFile] = r.verified.Catalog
+	}
 	return files
 }
 
