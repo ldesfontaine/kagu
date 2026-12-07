@@ -30,6 +30,9 @@ const (
 	// autre source ; elle n'est pas touchée (une version d'un modèle ne se
 	// réécrit pas, un modèle importé ne prend jamais la place d'un officiel).
 	Taken
+	// Official : le nom d'un modèle importé est celui d'un modèle officiel
+	// (R-D6-4) ; il n'entre pas, quelle que soit sa version.
+	Official
 )
 
 // Store est le catalogue en base.

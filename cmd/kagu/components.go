@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
+	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/domain/settings"
 	"github.com/ldesfontaine/kagu/internal/edge/config"
@@ -66,7 +67,10 @@ type components struct {
 	releases *release.Library
 	// catalog remplit catalog_models depuis la bibliothèque des versions ; nil
 	// sans clé de version.
-	catalog         *catalog.Service
+	catalog *catalog.Service
+	// catalogImport range les modèles qu'une personne apporte : sans clé de
+	// version, il fonctionne aussi (rien n'y est signé).
+	catalogImport   *catalog.Importer
 	logger          *slog.Logger
 	preferences     *settings.Service
 	machines        *machine.Service
@@ -189,6 +193,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	} else {
 		logger.Info("no release key embedded: agent updates are off")
 	}
+	catalogImport := catalog.NewImporter(db, manifest.CatalogRules(), journal, proxymodel.Name)
 	// Les clés SSH autorisées que les agents relèvent, en lecture seule.
 	sshKeys := sshkeys.New(db, logger)
 	// Les unités systemd que les agents relèvent, en lecture seule.
@@ -271,7 +276,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		probes: probes, declared: declared, updates: updates, statusPage: statusPage,
 		alerts: alerts, clockWatch: clockWatch, releaseKeyWatch: releaseKeyWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
 		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
-		releases: releases, catalog: catalogModels,
+		releases: releases, catalog: catalogModels, catalogImport: catalogImport,
 	}, nil
 }
 
@@ -328,5 +333,6 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 	if c.catalog != nil {
 		options.CatalogSync = c.catalog
 	}
+	options.CatalogImport = c.catalogImport
 	return options
 }
