@@ -225,7 +225,16 @@ func (r *upgradeRun) readTarget(ctx context.Context, keys release.Keys, running,
 		return verified, err
 	}
 	if wanted == (release.Version{}) {
-		if wanted, err = r.latestVersion(ctx); err != nil {
+		wanted, err = r.latestVersion(ctx)
+		if errors.Is(err, errNothingPublished) {
+			// Une version notée passée dans la bibliothèque : rien à monter,
+			// et le texte nomme --to.
+			if !r.passedOver.at.IsZero() {
+				return release.Verified{}, nil
+			}
+			return release.Verified{}, r.noReleasePublished()
+		}
+		if err != nil {
 			return release.Verified{}, err
 		}
 		if wanted.Compare(running) <= 0 {
@@ -318,14 +327,18 @@ func (r *upgradeRun) latestVersion(ctx context.Context) (release.Version, error)
 	}
 	location, err := response.Location()
 	if err != nil {
-		return release.Version{}, r.noReleasePublished()
+		return release.Version{}, errNothingPublished
 	}
 	latest, err := release.ParseVersion(filepath.Base(location.Path))
 	if err != nil {
-		return release.Version{}, r.noReleasePublished()
+		return release.Version{}, errNothingPublished
 	}
 	return latest, nil
 }
+
+// errNothingPublished : l'adresse des versions ne publie rien (à ne pas
+// confondre avec une panne, qui garde son message).
+var errNothingPublished = errors.New("no release published")
 
 func (r *upgradeRun) noReleasePublished() error {
 	return &stepFailure{reason: r.text.Format("upgrade.no_release", r.releaseBase), todo: r.text.Get("upgrade.no_release_todo")}

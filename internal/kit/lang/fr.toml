@@ -4866,6 +4866,7 @@ rolled_back_detail = "revenu en %s, base remise : ce que le serveur a écrit dan
 rolled_back_by_hand = "revenu en %s, à la main"
 faulty_kept = "Base fautive gardée : %s"
 rolled_back_todo = "La montée vers %s a échoué, {product} est revenu en %s. Lisez le journal de la version fautive (journalctl -u {server_unit} -n 100). Pour la rejouer : {command} upgrade --to %s ; {command} upgrade prendra la version suivante."
+failure_not_noted = "L'échec de %s n'a pas pu être noté (%s) : {command} upgrade sans --to pourrait la reprendre."
 found_failed_none = "%s a échoué sur cette machine le %s et aucune version plus récente n'est publiée : rien n'est fait. Pour la rejouer après avoir lu son journal : {command} upgrade --to %s."
 replayed_failed = "%s a déjà échoué ici le %s : rejouée parce que vous l'avez demandée."
 rollback_failed_todo = "Le retour arrière a échoué aussi : upgrade s'arrête et ne touche plus à rien. À la main, en root :\n  systemctl stop {server_unit}\n  install -m 0755 %s %s\n  install -o {server_account} -g {server_account} -m 0600 %s %s\nAvant la dernière, si %s ou ses fichiers -wal et -shm sont encore là, déplacez-les dans %s : SQLite rejouerait leur journal sur la copie. Puis systemctl start {server_unit} ; {command} upgrade --resume note le retour."

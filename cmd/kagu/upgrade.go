@@ -376,6 +376,9 @@ func (r *upgradeRun) finish(ctx context.Context) error {
 	if err := r.erasePreviousBelowFloor(); err != nil {
 		return err
 	}
+	if installed, err := release.ParseVersion(r.state.Target); err == nil {
+		r.forgetFailedVersions(installed)
+	}
 	r.state.Finished = true
 	if err := r.saveState(); err != nil {
 		return err

@@ -55,7 +55,8 @@ func (f failedVersions) Failure(version release.Version) (at time.Time, failed b
 }
 
 // noteFailedVersion écrit l'échec de target dans la note, sous le verrou de
-// la montée, en retirant ce que running a dépassé.
+// la montée, en retirant ce que running a dépassé. Une note illisible est
+// remplacée par une note neuve : le retour arrière ne dépend pas d'elle.
 func (r *upgradeRun) noteFailedVersion() error {
 	running, err := release.ParseVersion(r.state.Running)
 	if err != nil {
@@ -63,10 +64,31 @@ func (r *upgradeRun) noteFailedVersion() error {
 	}
 	failed, err := readFailedVersions(r.paths.failedFile)
 	if err != nil {
-		return err
+		failed = failedVersions{}
 	}
 	failed = failed.Above(running)
 	failed.Versions[r.state.Target] = time.Now().UTC()
+	return r.writeFailedVersions(failed)
+}
+
+// forgetFailedVersions réécrit la note sans les versions que installed
+// atteint ou dépasse, pour qu'une réinstallation plus ancienne ne la fasse pas
+// revenir. Au mieux : la lecture ignore déjà ces versions (Above), une note
+// illisible ou un disque plein ne bloquent pas la fin de la montée.
+func (r *upgradeRun) forgetFailedVersions(installed release.Version) {
+	failed, err := readFailedVersions(r.paths.failedFile)
+	if err != nil {
+		return
+	}
+	kept := failed.Above(installed)
+	if len(kept.Versions) == len(failed.Versions) {
+		return
+	}
+	_ = r.writeFailedVersions(kept)
+}
+
+// writeFailedVersions écrit la note d'un coup, en 0600.
+func (r *upgradeRun) writeFailedVersions(failed failedVersions) error {
 	dir, err := openUpgradeDir(filepath.Dir(r.paths.failedFile))
 	if err != nil {
 		return err

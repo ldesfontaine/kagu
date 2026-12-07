@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -554,5 +555,93 @@ func TestUpgrade_TheSilentLineQuotesTheLastFatalLogLine(t *testing.T) {
 				t.Fatalf("printed:\n%s", printed)
 			}
 		})
+	}
+}
+
+// R-B2-3 prime sur la note (R-B2-14) : quoi qu'il arrive à failed.json, le
+// retour se fait, et le texte dit que l'échec n'a pas pu être noté.
+func TestR_B2_3_TheRollbackIsDoneWhateverHappensToTheNote(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		spoil    func(t *testing.T, path string)
+		notNoted bool
+	}{
+		{"damaged", func(t *testing.T, path string) { writeBenchFile(t, path, `{"versions": {"v0.0.`) }, false},
+		{"unreadable and unwritable", func(t *testing.T, path string) {
+			if err := os.MkdirAll(filepath.Join(path, "inside"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b := failingUpgradeBench(t)
+			copied := b.afterStep
+			b.afterStep = func(key step.Key) error {
+				if key == step.UpgradeCopied {
+					test.spoil(t, b.paths.failedFile)
+				}
+				return copied(key)
+			}
+			err := b.upgrade("--" + inUnitFlag)
+			b.wantRolledBack(err)
+			said := strings.Contains(err.Error(), "n'a pas pu être noté") && strings.Contains(err.Error(), "upgrade sans --to")
+			if said != test.notNoted {
+				t.Errorf("the failure not noted is said %v, wanted %v: %s", said, test.notNoted, err)
+			}
+			if !test.notNoted {
+				// Une note neuve remplace l'abîmée.
+				if kept, err := readFailedVersions(b.paths.failedFile); err != nil || kept.Versions[upgradeTarget].IsZero() {
+					t.Errorf("fresh note %v: %v", kept.Versions, err)
+				}
+			}
+		})
+	}
+}
+
+// R-B2-14 : une version notée passée dans la bibliothèque, et rien de publié
+// à l'adresse des versions : rien à monter, le texte nomme --to ; une panne
+// garde son message.
+func TestR_B2_14_AFailedLibraryVersionWithNothingPublishedNamesTo(t *testing.T) {
+	b := failingUpgradeBench(t)
+	b.importIntoLibrary(upgradeTarget)
+	b.wantRolledBack(b.upgrade("--" + inUnitFlag))
+	b.answerLatest = func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }
+	tree := treeOf(t, b.stateDir)
+	b.terminal = &cutTerminal{}
+	b.system.calls = nil
+	b.wantStoppedNamingTo(b.upgrade("--"+inUnitFlag), tree)
+
+	b.answerLatest = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
+	b.terminal = &cutTerminal{}
+	err := b.upgrade("--" + inUnitFlag)
+	if err == nil || strings.Contains(b.terminal.String(), "--to") {
+		t.Fatalf("a failing address is not an empty one: %v\n%s", err, b.terminal)
+	}
+}
+
+// R-B2-14 : à la fin d'une montée confirmée, la note est réécrite sans les
+// versions que la version installée atteint ou dépasse.
+func TestR_B2_14_FinishDropsWhatTheInstalledVersionReached(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.publish(b.private)
+	at := time.Now().UTC()
+	noted := failedVersions{Versions: map[string]time.Time{upgradeTarget: at, "v0.0.1": at, "v9.0.0": at}}
+	content, err := json.Marshal(noted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(b.paths.failedFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeBenchFile(t, b.paths.failedFile, string(content))
+	if err := b.upgrade("--"+inUnitFlag, "--to", upgradeTarget); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+	}
+	kept, err := readFailedVersions(b.paths.failedFile)
+	if err != nil || len(kept.Versions) != 1 || kept.Versions["v9.0.0"].IsZero() {
+		t.Fatalf("kept %v: %v", kept.Versions, err)
+	}
+	if info, err := os.Stat(b.paths.failedFile); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("note %v: %v", info, err)
 	}
 }
