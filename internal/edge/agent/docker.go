@@ -397,7 +397,7 @@ func judgeServiceDir(base *os.Root, job dockerJob) (prepared bool, err error) {
 		return false, nil
 	}
 	defer dir.Close()
-	if !job.update && !isPreparedByUs(dir) {
+	if !job.update && !isPreparedByUs(dir, job.params.ServiceID) {
 		return false, failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
 	}
 	if err := judgeDataDirs(dir, job); err != nil {
@@ -407,14 +407,20 @@ func judgeServiceDir(base *os.Root, job dockerJob) (prepared bool, err error) {
 }
 
 // isPreparedByUs : le dossier porte le témoin que l'agent pose en le
-// préparant (S-1, S-2), un fichier ordinaire à lui, jamais un lien.
-func isPreparedByUs(dir *os.Root) bool {
+// préparant (S-1, S-2), un fichier ordinaire à lui, jamais un lien, et dont
+// le contenu est l'identifiant du service de l'ordre : un dossier préparé
+// pour un autre service (rendu depuis par service.unadopt) ne s'ouvre pas.
+func isPreparedByUs(dir *os.Root, serviceID string) bool {
 	info, err := dir.Lstat(brand.PreparedMarker)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || serviceID == "" || info.Size() != int64(len(serviceID)) {
 		return false
 	}
 	owner, err := ownerOf(info, brand.PreparedMarker)
-	return err == nil && owner == uint32(os.Geteuid()) // #nosec G115 -- un uid Linux tient dans 32 bits.
+	if err != nil || owner != uint32(os.Geteuid()) { // #nosec G115 -- un uid Linux tient dans 32 bits.
+		return false
+	}
+	content, err := dir.ReadFile(brand.PreparedMarker)
+	return err == nil && string(content) == serviceID
 }
 
 // stageAction dit ce que serviceDir fait de chaque étage du dossier.
@@ -590,7 +596,7 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 		return summary, err
 	}
 	if job.params.Prepare {
-		return summary, markPrepared(dir)
+		return summary, markPrepared(dir, job.params.ServiceID)
 	}
 	env := envOf(dir, job)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
@@ -611,9 +617,10 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 }
 
 // markPrepared pose le témoin d'un dossier préparé : rien n'est lancé, le
-// « Démarrer » qui suit l'accepte (judgeServiceDir).
-func markPrepared(dir *os.Root) error {
-	if err := fsx.WriteAtomic(dir, brand.PreparedMarker, nil, composeFileMode); err != nil {
+// « Démarrer » du même service l'accepte (judgeServiceDir) : le témoin porte
+// l'identifiant du service.
+func markPrepared(dir *os.Root, serviceID string) error {
+	if err := fsx.WriteAtomic(dir, brand.PreparedMarker, []byte(serviceID), composeFileMode); err != nil {
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	return nil

@@ -244,6 +244,47 @@ func TestR_MODE_5_ALinkedWitnessDoesNotOpenTheFolder(t *testing.T) {
 	}
 }
 
+// Sécurité (ARB-83) : un dossier préparé pour un service, puis rendu, garde
+// son témoin ; un autre service qui obtient le même dossier ne s'y déploie pas.
+func TestR_MODE_5_APreparedFolderOfAnotherServiceIsRefused(t *testing.T) {
+	b := newDockerBench(t)
+	prepared(t, b)
+	folder := b.path(filepath.FromSlash(nestedFolder))
+	if content, err := os.ReadFile(filepath.Join(folder, brand.PreparedMarker)); err != nil || string(content) != "svc_1" {
+		t.Fatalf("the witness holds %q (%v), want the service id", content, err)
+	}
+	compose, _, err := agentwire.RenderCompose(nestedProject, "svc_2", []agentwire.ComposeUnit{
+		{Name: "app", Image: "nextcloud:29.0.4", Ports: []string{"8080:80"}, DataMounts: []agentwire.ComposeMount{{Dir: "app", Path: "/var/www/html"}}},
+		{Name: "db", Image: "postgres:16.4"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := json.Marshal(agentwire.DockerParams{
+		ServiceID: "svc_2", Project: nestedProject, Folder: nestedFolder, Compose: string(compose), DataDirs: []string{"app"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.tools.deployAndJudge(context.Background(), deployJobOf(t, b, other))
+	if err == nil {
+		t.Fatal("another service was deployed into a folder prepared for svc_1")
+	}
+	if reason := deployReasonOf(t, err); reason != agentwire.ReasonServiceDirExists {
+		t.Errorf("reason %q, want %q", reason, agentwire.ReasonServiceDirExists)
+	}
+	if len(b.compose.upDirs) != 0 {
+		t.Errorf("compose up ran: %v", b.compose.upDirs)
+	}
+	// Un témoin vide (d'avant ce correctif) n'ouvre rien non plus.
+	if err := os.WriteFile(filepath.Join(folder, brand.PreparedMarker), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.tools.deployAndJudge(context.Background(), deployJobOf(t, b, prepareParams(t, true))); err == nil {
+		t.Fatal("an empty witness opened the folder")
+	}
+}
+
 // R-MODE-5, D1 §3 étape 3 : « Démarrer » lance Compose dans le dossier
 // préparé, avec les données copiées et le .env posé à la main, sans les
 // toucher (ARB-77, P5 : Démarrer est le docker.deploy ordinaire).
