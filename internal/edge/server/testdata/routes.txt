@@ -66,6 +66,7 @@ GET /api/directory/services
 GET /api/catalog
 GET /api/catalog/{name}
 POST /api/catalog/install
+POST /api/catalog/import
 POST /api/directory/services
 GET /api/directory/services/{id}
 PUT /api/directory/services/{id}

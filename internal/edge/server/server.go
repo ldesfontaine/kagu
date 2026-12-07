@@ -534,10 +534,12 @@ type Server struct {
 	// catalogSync relit la bibliothèque après un import (R-D6-4) ; nil sans
 	// clé de version.
 	catalogSync CatalogSyncer
-	restic      ResticService
-	deploy      Deployer
-	live        Live
-	logStreams  atomic.Int32
+	// catalogImport range les modèles qu'une personne apporte (R-D6-4).
+	catalogImport CatalogImporter
+	restic        ResticService
+	deploy        Deployer
+	live          Live
+	logStreams    atomic.Int32
 	// Le limiteur de la racine, par source : les connexions, les changements
 	// de mot de passe et les jetons d'API.
 	authLimit *ratelimit.BySource
@@ -642,6 +644,8 @@ type Options struct {
 	Releases      *release.Library
 	// CatalogSync remplit le catalogue depuis la bibliothèque des versions.
 	CatalogSync CatalogSyncer
+	// CatalogImport range les modèles qu'une personne apporte.
+	CatalogImport CatalogImporter
 	// Restic rend l'aperçu de la page Sauvegardes et ses gestes restic ; voir
 	// api_restic.go. ResticAgent écrit la section restic du signal et les
 	// résultats des sauvegardes ; ResticRelay est le relais des sources qui ne
@@ -740,6 +744,7 @@ func New(opts Options) (*Server, error) {
 		upgradeCopies: opts.UpgradeCopies,
 		releases:      opts.Releases,
 		catalogSync:   opts.CatalogSync,
+		catalogImport: opts.CatalogImport,
 		restic:        opts.Restic,
 		deploy:        opts.Deploy,
 		live:          opts.Live,

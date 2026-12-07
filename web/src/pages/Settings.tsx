@@ -13,6 +13,7 @@ import { currentSection, sectionOfHash, type SettingsSectionId } from "../lib/se
 import { AboutSection } from "./settings/AboutSection";
 import { AccessSection } from "./settings/AccessSection";
 import { AIAgentSection } from "./settings/AIAgentSection";
+import { CatalogSection } from "./settings/CatalogSection";
 import { LifecycleSection } from "./settings/LifecycleSection";
 import { MailSection } from "./settings/MailSection";
 import { ModulesSection } from "./settings/ModulesSection";
@@ -20,8 +21,8 @@ import { NotificationsSection } from "./settings/NotificationsSection";
 import { SettingsNav } from "./settings/SettingsNav";
 import "./Settings.scss";
 
-// Paramètres : sept sections ancrées (l'accès à l'interface, les modules, les
-// notifications, l'envoi d'e-mails, la fin de support, l'agent IA et ses jetons
+// Paramètres : huit sections ancrées (l'accès à l'interface, les modules, les
+// notifications, l'envoi d'e-mails, le catalogue, la fin de support, l'agent IA et ses jetons
 // d'API, la version), toutes dans la page, avec leur navigation. Chaque section lit la
 // sienne : l'une qui échoue ne retient pas les autres, et sort de la
 // navigation avec elle. Un jeton ne s'affiche qu'une fois, à sa création,
@@ -48,6 +49,7 @@ export function Settings() {
   if (mail.data !== null) {
     present.push("e-mails");
   }
+  present.push("catalogue");
   if (support.data !== null) {
     present.push("fin-de-support");
   }
@@ -70,6 +72,7 @@ export function Settings() {
           {counts.data !== null && <ModulesSection modules={counts.data.modules} />}
           <NotificationsSection thresholds={thresholds.data} reloadThresholds={thresholds.reload} reminder={reminder.data} reloadReminder={reminder.reload} />
           {mail.data !== null && <MailSection settings={mail.data} reload={mail.reload} />}
+          <CatalogSection />
           {support.data !== null && <LifecycleSection settings={support.data} reload={support.reload} />}
           {(aiAgent.data !== null || tokens.data !== null) && (
             <AIAgentSection check={aiAgent.data} reloadCheck={aiAgent.reload} tokens={tokens.data} reloadTokens={tokens.reload} />

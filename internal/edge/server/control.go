@@ -43,6 +43,7 @@ func (s *Server) adminRoutes() []controlRoute {
 		{"GET " + adminPrefix + "health", s.controlHealth},
 		{"POST " + adminPrefix + "backup/pre-upgrade", s.copyBeforeUpgrade},
 		{"POST " + adminPrefix + "releases/import", s.importRelease},
+		{"POST " + adminPrefix + "catalog/import", s.importCatalogAsRoot},
 		{"POST " + adminPrefix + "local-enrollment", s.offerLocalEnrollmentToRoot},
 		{"POST " + adminPrefix + "local-enrollment/progress", s.recordLocalProgress},
 		{"GET " + adminPrefix + "local-agent", s.readLocalAgent},

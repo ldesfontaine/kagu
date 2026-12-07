@@ -70,6 +70,8 @@ const (
 	// Un passage d'apply : le fichier de l'annuaire confirmé, nommé par son
 	// nom de fichier.
 	ObjectManifest ObjectKind = "manifest"
+	// Des modèles importés au catalogue.
+	ObjectCatalog ObjectKind = "catalog"
 )
 
 func ObjectKinds() []ObjectKind {
@@ -79,7 +81,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectChannel, ObjectMute, ObjectAlert, ObjectSettings, ObjectAuth,
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
-		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest,
+		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog,
 	}
 }
 
@@ -316,6 +318,10 @@ const (
 	// nombre de signaux. Jamais le fichier ni le plan, qui peuvent porter un
 	// secret.
 	ManifestApply Action = "manifest.apply"
+
+	// Une archive de modèles importée (R-D6-4) : son empreinte et les noms des
+	// modèles rangés, jamais leurs textes.
+	CatalogImport Action = "catalog.import"
 )
 
 func Actions() []Action {
@@ -348,7 +354,7 @@ func Actions() []Action {
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
-		EnvironmentBackupSet, ManifestApply,
+		EnvironmentBackupSet, ManifestApply, CatalogImport,
 	}
 }
 
