@@ -107,6 +107,8 @@ type composeRunner interface {
 	// EraseAsRoot vide dir par un conteneur jetable (purgeImage) qui ne monte
 	// que lui.
 	EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error)
+	// CreateProxyNetwork crée kagu-proxy, le réseau du proxy seul (R-D5-15).
+	CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
 }
 
 // dockerTools est ce que le déploiement de l'agent touche hors du dossier du
@@ -167,8 +169,11 @@ type dockerJob struct {
 	env    string
 	hasEnv bool
 	update bool
-	root   string
-	runID  string
+	// claimsSeat : le compose réclame la place du proxy ; l'agent l'a jugée
+	// permise par la forme de l'ordre, la note de l'agent juge le reste.
+	claimsSeat bool
+	root       string
+	runID      string
 	// Les étapes et le rapport que l'exécution remplit, à rendre au serveur.
 	trail *deployTrail
 }
@@ -186,7 +191,11 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	if !update && params.Project != agentwire.ComposeProjectOf(params.Folder) {
 		return dockerJob{}, bad
 	}
-	job := dockerJob{params: params, update: update, root: root, runID: order.RunID, trail: &deployTrail{}}
+	claims, allowed := claimsProxySeat(params)
+	if !allowed {
+		return dockerJob{}, bad
+	}
+	job := dockerJob{params: params, update: update, claimsSeat: claims, root: root, runID: order.RunID, trail: &deployTrail{}}
 	// Le filet ne se pose que sur une montée, avec des bornes que l'agent juge.
 	if rollback := job.params.Rollback; rollback != nil && (!update || !rollback.IsValid()) {
 		return dockerJob{}, bad
@@ -272,6 +281,13 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 	}
 	if err := ensureWitness(base); err != nil {
 		return summary, nil, err
+	}
+	if job.claimsSeat {
+		created, err := t.holdProxySeat(ctx, job.params.ServiceID)
+		summary = append(summary, created...)
+		if err != nil {
+			return summary, nil, err
+		}
 	}
 	stages := sealStages
 	if !job.update {

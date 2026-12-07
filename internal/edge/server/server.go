@@ -28,6 +28,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/firewall"
+	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/lifecycle"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -157,12 +158,22 @@ type ProbeService interface {
 	Record(ctx context.Context, machineID string, report probe.Report) error
 }
 
+// Ce que le serveur attend du composant hostconn pour offrir le proxy : le
+// dernier relevé des ports TCP en écoute d'une machine ; known est faux quand
+// l'agent n'a rien dit (R-D5-13).
+type ListeningService interface {
+	Listening(machineID string) (listeners []hostconn.Listener, known bool)
+}
+
 // Ce que le serveur attend de l'annuaire : l'API écrit les services que
 // l'opérateur déclare et leurs projets, et lit ce que l'annuaire dérive
 // (l'écart, une proposition, le rattachement d'une fiche). Les listes se
 // lisent par le Reader.
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
+	// InstallService déclare le service d'un modèle du catalogue, sans rien
+	// déployer ; l'audit garde le nom du modèle.
+	InstallService(ctx context.Context, definition directory.ServiceDefinition, model string) (directory.Service, error)
 	CreateServiceInNewEnvironment(ctx context.Context, definition directory.ServiceDefinition, target directory.NewEnvironment) (directory.Service, error)
 	CreateServiceInNewProject(ctx context.Context, definition directory.ServiceDefinition, target directory.ProjectDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
@@ -486,6 +497,7 @@ type Server struct {
 	containers ContainerTracker
 	probes     ProbeService
 	directory  DirectoryService
+	listening  ListeningService
 	manifest   ManifestService
 	updates    UpdateService
 	lifecycle  LifecycleService
@@ -595,6 +607,9 @@ type Options struct {
 	Systemd SystemdUnitsService
 	// HostConnections garde qui joint les ports de l'hôte ; le signal l'écrit.
 	HostConnections agentapi.HostConnectionsService
+	// Listening rend les ports en écoute que le dernier signal a dits ; le
+	// même composant que HostConnections, lu pour offrir le proxy.
+	Listening ListeningService
 	// Links garde les liens entre instances ; voir api_links.go.
 	Links LinkService
 	// Roles garde ce que l'agent reconnaît sur sa machine ; le signal l'écrit.
@@ -689,6 +704,7 @@ func New(opts Options) (*Server, error) {
 		containers:    opts.Containers,
 		probes:        opts.Probes,
 		directory:     opts.Directory,
+		listening:     opts.Listening,
 		manifest:      opts.Manifest,
 		updates:       opts.Updates,
 		lifecycle:     opts.Lifecycle,

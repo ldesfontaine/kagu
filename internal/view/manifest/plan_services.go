@@ -299,6 +299,13 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 	if entry.Machine != "" {
 		machineID, ok = b.machineID(entry.Machine, entry.Line, label)
 	}
+	definition = definitionOf(entry.Service, machineID, environmentID)
+	return definition, ok
+}
+
+// definitionOf traduit l'entrée du fichier en définition du domaine, complète,
+// sur la machine et dans l'environnement donnés.
+func definitionOf(entry Service, machineID, environmentID string) directory.ServiceDefinition {
 	units := make([]directory.UnitDefinition, 0, len(entry.Units))
 	for _, unit := range entry.Units {
 		units = append(units, directory.UnitDefinition{
@@ -310,12 +317,11 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 			Files: slices.Clone(unit.Files), ConfDir: unit.ConfDir,
 		})
 	}
-	definition = directory.ServiceDefinition{
+	return directory.ServiceDefinition{
 		MachineID: machineID, Name: entry.Name, Title: entry.Title, Nature: entry.Nature, Category: entry.Category, Origin: entry.Origin,
 		ComposeProject: entry.ComposeProject,
 		Provides:       slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
-	}
-	return definition.Complete(), ok
+	}.Complete()
 }
 
 func (b *builder) planService(entry fileService, found int, environmentID string, holders keyHolders) {
