@@ -8,16 +8,17 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 	"github.com/ldesfontaine/kagu/web"
 )
@@ -44,10 +45,9 @@ func RequireFront(t testing.TB) {
 	if err == nil {
 		return
 	}
-	if os.Getenv("CI") != "" {
-		t.Fatalf("front non construit (%v) : la CI doit lancer make front avant les tests", err)
-	}
-	t.Skip("front non construit : make front")
+	testkit.SkipOutsideCI(t,
+		fmt.Sprintf("front non construit (%v) : la CI doit lancer make front avant les tests", err),
+		"front non construit : make front")
 }
 
 // RemoteID est l'identifiant de la machine distante des tests, fixe pour des

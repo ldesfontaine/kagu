@@ -3,8 +3,12 @@
 package releasetest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,4 +91,39 @@ func write(t testing.TB, name string, content []byte) {
 	if err := os.WriteFile(name, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// CatalogArchive écrit catalog.tar.gz : un dossier par modèle, son model.yml
+// dedans (nom -> texte du modèle), dans l'ordre des noms.
+func CatalogArchive(t testing.TB, models map[string]string) []byte {
+	t.Helper()
+	var raw bytes.Buffer
+	writer := tar.NewWriter(&raw)
+	for _, name := range slices.Sorted(maps.Keys(models)) {
+		for _, header := range []tar.Header{
+			{Name: name + "/", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: name + "/model.yml", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(models[name]))},
+		} {
+			if err := writer.WriteHeader(&header); err != nil {
+				t.Fatal(err)
+			}
+			if header.Typeflag == tar.TypeReg {
+				if _, err := writer.Write([]byte(models[name])); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zipper := gzip.NewWriter(&out)
+	if _, err := zipper.Write(raw.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := zipper.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }

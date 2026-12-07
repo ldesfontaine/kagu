@@ -35,6 +35,9 @@ var (
 	// ErrSignatureMissing : la version n'a pas de signature à côté de ses
 	// sommes ; rien ne dit qui l'a faite.
 	ErrSignatureMissing = refusal.Invalid("release.signature_missing", "release: the version has no signature")
+	// ErrCatalogDamaged : le catalogue n'a pas la somme que la version signée
+	// lui donne ; il contient ErrDigestMismatch.
+	ErrCatalogDamaged = errors.New("release: the catalog does not match its signed sum")
 	// ErrNoSpace : le disque de l'état s'est rempli pendant l'import ; la même
 	// version passe une fois la place libérée.
 	ErrNoSpace = refusal.Conflict("release.no_space", "release: no space left to import the version")
@@ -46,10 +49,13 @@ const (
 	libraryFileMode = 0o640
 	// Un binaire tient en dizaines de Mio ; au-delà, ce n'est pas le nôtre.
 	maxBinarySize = 256 << 20
+	// Le catalogue est du texte et de petites images ; il se lit en mémoire
+	// comme un binaire, sous une borne plus basse.
+	maxCatalogSize = 32 << 20
 )
 
 // Library est l'ensemble des versions importées, sous <état>/releases/<version>/ :
-// SHA256SUMS, sa signature et les binaires. Le serveur n'y télécharge rien ;
+// SHA256SUMS, sa signature, les binaires et, s'il est listé, le catalogue. Le serveur n'y télécharge rien ;
 // c'est l'opérateur qui y dépose, par Import. Les clés de confiance sont celles
 // du binaire (TrustedPublicKeys, les tests en injectent), moins celles que la
 // note de l'état retire, relue à chaque vérification (WithoutRetired).
@@ -102,7 +108,7 @@ func versionDir(version Version) string {
 }
 
 // Import copie sous l'état la version que contient dir, un chemin absolu
-// (SHA256SUMS, sa signature et chaque binaire listé), après avoir tout
+// (SHA256SUMS, sa signature, chaque binaire listé et le catalogue s'il l'est), après avoir tout
 // vérifié (ReadVerified). Rien n'est écrit d'une version qui ne passe pas.
 // Signée par la clé de secours, elle retire la courante avant d'être rangée :
 // sans la note, rien n'est rangé (R-B2-10) ; retiredKey est ce que rend
@@ -150,16 +156,18 @@ func RootOpener(root *os.Root) Opener {
 }
 
 // Verified est une version lue en entier et vérifiée : ses sommes, leur
-// signature et chacun de ses binaires, tels qu'ils ont été vérifiés.
+// signature, chacun de ses binaires et son catalogue, tels qu'ils ont été
+// vérifiés. Catalog est vide pour une version sans catalogue.
 type Verified struct {
 	Release
 	SumsFile  []byte
 	Signature []byte
 	Binaries  map[string][]byte
+	Catalog   []byte
 }
 
 // ReadVerified lit SHA256SUMS et sa signature, les vérifie avec keys, puis lit
-// chaque binaire listé et vérifie sa somme. Les octets rendus sont ceux qui
+// chaque binaire listé, et le catalogue s'il l'est, et vérifie leurs sommes. Les octets rendus sont ceux qui
 // ont été vérifiés : celui qui les pose ne relit rien. Rien n'est rendu d'une
 // version qui ne passe pas.
 func ReadVerified(open Opener, keys Keys) (Verified, error) {
@@ -182,7 +190,11 @@ func ReadVerified(open Opener, keys Keys) (Verified, error) {
 	if err != nil {
 		return Verified{}, err
 	}
-	return Verified{Release: signed, SumsFile: sums, Signature: signature, Binaries: binaries}, nil
+	catalog, err := readCatalog(open, signed)
+	if err != nil {
+		return Verified{}, err
+	}
+	return Verified{Release: signed, SumsFile: sums, Signature: signature, Binaries: binaries, Catalog: catalog}, nil
 }
 
 // unreadable fait d'un fichier absent ou interdit du dossier importé le refus
@@ -194,14 +206,23 @@ func unreadable(err error) error {
 	return err
 }
 
-// BinaryNames rend, dans l'ordre, les binaires que la version liste.
+// BinaryNames rend, dans l'ordre, les binaires que la version liste : le
+// catalogue, listé lui aussi, n'en est pas un.
 func (release Release) BinaryNames() []string {
 	var names []string
 	for name := range release.Sums {
-		names = append(names, name)
+		if IsBinaryName(name) {
+			names = append(names, name)
+		}
 	}
 	slices.Sort(names)
 	return names
+}
+
+// HasCatalog dit si la version liste son catalogue.
+func (release Release) HasCatalog() bool {
+	_, listed := release.Sums[brand.ReleaseCatalogFile]
+	return listed
 }
 
 // readBinaries lit chaque binaire listé et vérifie sa somme ; tous sont
@@ -209,24 +230,47 @@ func (release Release) BinaryNames() []string {
 func readBinaries(open Opener, signed Release) (map[string][]byte, error) {
 	binaries := make(map[string][]byte, len(signed.Sums))
 	for _, name := range signed.BinaryNames() {
-		file, err := open(name)
+		content, err := readListed(open, signed, name, maxBinarySize)
 		if err != nil {
-			return nil, fmt.Errorf("open %s: %w", name, err)
-		}
-		content, err := fsx.ReadLimited(file, maxBinarySize)
-		_ = file.Close()
-		if errors.Is(err, fsx.ErrTooLarge) {
-			return nil, fmt.Errorf("%w: %s is too long", ErrMalformed, name)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
-		}
-		if err := signed.Check(name, bytes.NewReader(content)); err != nil {
 			return nil, err
 		}
 		binaries[name] = content
 	}
 	return binaries, nil
+}
+
+// readCatalog lit le catalogue que la version liste et vérifie sa somme ; une
+// version qui n'en liste pas n'en a pas (celles d'avant le catalogue).
+func readCatalog(open Opener, signed Release) ([]byte, error) {
+	if !signed.HasCatalog() {
+		return nil, nil
+	}
+	content, err := readListed(open, signed, brand.ReleaseCatalogFile, maxCatalogSize)
+	if errors.Is(err, ErrDigestMismatch) {
+		return nil, fmt.Errorf("%w: %w", ErrCatalogDamaged, err)
+	}
+	return content, err
+}
+
+// readListed lit un fichier que la version liste, sous la borne limit, et
+// vérifie sa somme.
+func readListed(open Opener, signed Release, name string, limit int64) ([]byte, error) {
+	file, err := open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", name, err)
+	}
+	content, err := fsx.ReadLimited(file, limit)
+	_ = file.Close()
+	if errors.Is(err, fsx.ErrTooLarge) {
+		return nil, fmt.Errorf("%w: %s is too long", ErrMalformed, name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	if err := signed.Check(name, bytes.NewReader(content)); err != nil {
+		return nil, err
+	}
+	return content, nil
 }
 
 // refuseOtherSums : une version déjà là avec d'autres sommes ne se remplace pas.
@@ -272,6 +316,11 @@ func (library *Library) writeVersion(dir string, verified Verified) error {
 	}
 	for _, name := range verified.BinaryNames() {
 		if err := library.write(path.Join(dir, name), verified.Binaries[name]); err != nil {
+			return err
+		}
+	}
+	if verified.HasCatalog() {
+		if err := library.write(path.Join(dir, brand.ReleaseCatalogFile), verified.Catalog); err != nil {
 			return err
 		}
 	}
@@ -353,6 +402,21 @@ func (library *Library) OpenServed(version Version, name string) (*os.File, erro
 		return nil, err
 	}
 	return library.root.Open(artifact.Path)
+}
+
+// Catalog rend le catalogue d'une version importée, relu et revérifié contre
+// les sommes signées comme Artifact le fait d'un binaire. ErrNoRelease si la
+// version, ou son catalogue, manque.
+func (library *Library) Catalog(version Version) ([]byte, error) {
+	signed, err := library.verifiedSums(version)
+	if err != nil {
+		return nil, err
+	}
+	if !signed.HasCatalog() {
+		return nil, fmt.Errorf("%w: %s has no %s", ErrNoRelease, version, brand.ReleaseCatalogFile)
+	}
+	folder := RootOpener(library.root)
+	return readCatalog(func(name string) (io.ReadCloser, error) { return folder(path.Join(versionDir(version), name)) }, signed)
 }
 
 // Signed rend une version importée telle que sa signature la dit (sommes,
