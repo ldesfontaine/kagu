@@ -298,8 +298,6 @@ type ReleaseDraft struct {
 	// retour : le magasin réécrit alors la déclaration depuis son instantané
 	// dans la transaction du run, et en prend l'instantané.
 	RevertsNumber int
-	// PreDeployRan : l'ordre lance des commandes d'avant (R-D2-5).
-	PreDeployRan bool
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service

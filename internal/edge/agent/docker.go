@@ -557,14 +557,20 @@ func isComposeNewEnough(version string) bool {
 	return true
 }
 
-// writeAndUp écrit le dossier du service, ouvert par deployService, et lance
-// Compose. Rien ne juge la santé : l'étape est sautée.
+// writeAndUp écrit le dossier du service, ouvert par deployService, lance
+// les commandes d'avant puis Compose. Rien ne juge la santé : l'étape est
+// sautée. Une commande ratée arrête avant up ; au premier déploiement,
+// deployService retire alors le dossier.
 func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	written, err := t.writeFiles(dir, job)
 	summary = append(summary, written...)
 	job.trail.tick(step.DeployFiles, stepStateOf(err), t.now())
 	if err != nil {
 		return summary, err
+	}
+	ran, err := t.runPreDeploy(ctx, dir, job)
+	if err != nil {
+		return withLastLines(summary, ran), err
 	}
 	env := envOf(dir, job)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)

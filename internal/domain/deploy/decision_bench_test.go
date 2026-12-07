@@ -120,12 +120,26 @@ func asDecisionOperator() context.Context {
 }
 
 // report fait parler l'agent : le résultat d'un run, avec l'empreinte de
-// chaque unité (une version se reprend par elles, R-D2-3).
+// chaque unité (une version se reprend par elles, R-D2-3). Comme l'agent, il
+// dit avoir lancé les commandes d'avant que l'ordre porte.
 func (b *decisionBench) report(t *testing.T, run action.Run, state agentwire.ActionState, reason string) {
 	t.Helper()
-	reportRun(t, b.actions, decisionMachineID, run.ID, state, reason, agentwire.ImageDigests{
-		"app": "sha256:" + strings.Repeat("a", 64), "db": "sha256:" + strings.Repeat("b", 64),
-	})
+	_, carried := orderField(t, run, "pre_deploy")
+	b.reportRan(t, run, state, reason, carried)
+}
+
+// reportRan fait comme report, en disant si les commandes d'avant ont été
+// lancées.
+func (b *decisionBench) reportRan(t *testing.T, run action.Run, state agentwire.ActionState, reason string, preDeployRan bool) {
+	t.Helper()
+	deployed := &agentwire.DeployReport{
+		ImageDigests: agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64), "db": "sha256:" + strings.Repeat("b", 64)},
+		PreDeployRan: preDeployRan,
+	}
+	result := agentwire.ActionResult{RunID: run.ID, State: state, Reason: reason, Deploy: deployed}
+	if err := b.actions.Record(context.Background(), decisionMachineID, agentwire.ActionReport{Results: []agentwire.ActionResult{result}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (b *decisionBench) revert(t *testing.T, serviceID string, number int) action.Run {

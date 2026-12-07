@@ -144,6 +144,34 @@ func TestR_D2_5_UnhealthyKeptAwaitsADecisionAndKeepsTheDeclaration(t *testing.T)
 	}
 }
 
+// R-D2-5 : pre_deploy_ran vient du rapport de l'agent, jamais de l'ordre.
+// Un premier déploiement qui porte pre_deploy mais s'arrête avant les
+// commandes (dossier non inscriptible) garde pre_deploy_ran faux ; celui
+// suivant, où l'agent les a lancées, le pose.
+func TestR_D2_5_PreDeployRanComesFromTheAgentReport(t *testing.T) {
+	b := newDecisionBench(t)
+	service := b.create(t, withUnit(b.nextcloudDefinition(t), "app", func(unit *directory.UnitDefinition) { unit.PreDeploy = [][]string{{"php", "occ", "upgrade"}} }))
+	first, err := b.deployer.Deploy(asDecisionOperator(), service.ID, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := orderField(t, first, "pre_deploy"); !found {
+		t.Fatal("the first deployment does not carry pre_deploy")
+	}
+	b.reportRan(t, first, agentwire.ActionFailed, agentwire.ReasonPathUnwritable, false)
+	if releases := b.releasesOf(t, service.ID); releases[0].PreDeployRan {
+		t.Fatalf("pre_deploy_ran set while no command ran (state %q, reason %q)", releases[0].State, releases[0].Reason)
+	}
+
+	again := b.deployed(t, service.ID, agentwire.ActionSucceeded, "")
+	if _, found := orderField(t, again, "pre_deploy"); !found {
+		t.Fatal("the second deployment does not carry pre_deploy")
+	}
+	if releases := b.releasesOf(t, service.ID); !releases[0].PreDeployRan {
+		t.Fatalf("pre_deploy_ran not set by the agent report (state %q)", releases[0].State)
+	}
+}
+
 // R-VIE-4 : rien ne tranche seul. Le rapport unhealthy_kept ne fait partir
 // aucun ordre (ni docker.rollback, ni docker.update).
 func TestR_VIE_4_NoOrderFollowsAnUnhealthyKeptReport(t *testing.T) {

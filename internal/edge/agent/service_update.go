@@ -774,11 +774,12 @@ func (t dockerTools) abandonBeforeUp(dir *os.Root, marker updateMarker, cause er
 // conteneur jetable de son unité, sur l'image du compose qui vient d'être
 // écrit : la nouvelle (R-D2-6). La première qui échoue arrête les suivantes,
 // et up ne part pas. La sortie est masquée comme celle de Compose ; seule
-// celle d'un échec revient.
+// celle d'un échec revient. Le rapport note qu'elles ont été lancées.
 func (t dockerTools) runPreDeploy(ctx context.Context, dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
 	if len(job.params.PreDeploy) == 0 {
 		return nil, nil
 	}
+	job.trail.Report.PreDeployRan = true
 	secrets := envSecrets(envOf(dir, job), t.logger)
 	for _, command := range job.params.PreDeploy {
 		lines, err := t.compose.Run(ctx, path.Join(job.root, job.params.Folder), job.params.Project, command.Unit, command.Command)

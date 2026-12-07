@@ -419,6 +419,9 @@ type DeployReport struct {
 	// L'empreinte du contenu déclaré de chaque fichier écrit, par
 	// « <unité>/<nom> » ; jamais le contenu (D4 §5).
 	Files map[string]string `json:"files,omitempty"`
+	// Les commandes d'avant ont été lancées, la dernière ratée comprise
+	// (R-D2-5) ; jamais sur leur seule présence dans l'ordre.
+	PreDeployRan bool `json:"pre_deploy_ran,omitempty"`
 }
 
 // ImageDigests : l'empreinte tirée de l'image de chaque unité,
@@ -428,7 +431,7 @@ type ImageDigests map[string]string
 
 // IsEmpty : rien à rapporter, la section ne part pas.
 func (r DeployReport) IsEmpty() bool {
-	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0 && len(r.Files) == 0
+	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0 && len(r.Files) == 0 && !r.PreDeployRan
 }
 
 // Ce qui juge la santé chez l'agent : le HEALTHCHECK de chaque conteneur, ou

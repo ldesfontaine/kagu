@@ -91,7 +91,7 @@ type Release struct {
 	// Le rang de la version que celle-ci reprend (R-D2-3) ; 0 si ce n'est
 	// pas un retour.
 	RevertsNumber int
-	// L'ordre a lancé des commandes d'avant (R-D2-5).
+	// L'agent a lancé les commandes d'avant, d'après son rapport (R-D2-5).
 	PreDeployRan bool
 	RequestedAt  time.Time
 	SettledAt    time.Time
@@ -505,8 +505,8 @@ func (s *Service) RenameRelease(ctx context.Context, serviceID string, number in
 // l'instantané de ce qui part, l'empreinte du compose.yml envoyé, son nom,
 // l'auteur. Un retour (revertsNumber) laisse l'instantané au magasin : c'est
 // la déclaration qu'il réécrit dans la transaction du run.
-func releaseDraft(service directory.Service, compose, label string, revertsNumber int, preDeployRan bool) (*action.ReleaseDraft, error) {
-	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber, PreDeployRan: preDeployRan}
+func releaseDraft(service directory.Service, compose, label string, revertsNumber int) (*action.ReleaseDraft, error) {
+	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber}
 	if revertsNumber > 0 {
 		return draft, nil
 	}

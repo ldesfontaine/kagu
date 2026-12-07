@@ -121,6 +121,76 @@ func TestR_D2_6_AFailedPreDeployStopsBeforeUp(t *testing.T) {
 	}
 }
 
+// firstDeployWithPreDeploy : l'ordre docker.deploy d'un premier déploiement
+// avec une commande d'avant, sans fenêtre (le serveur n'en met pas sans
+// first_start). L'agent l'accepte tel quel.
+func firstDeployWithPreDeploy(t *testing.T, b *safetyBench) dockerJob {
+	t.Helper()
+	job := b.job(false)
+	job.runID = "run_first"
+	job.params.DataDirs = []string{"app"}
+	job.params.PreDeploy = []agentwire.UnitCommand{unitCommand("app", "php", "occ", "upgrade")}
+	if _, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: job.runID, Kind: agentwire.KindDockerDeploy, Params: mustMarshal(t, job.params)}), "/srv/workspace", false); refused != nil {
+		t.Fatalf("the order was refused: %+v", refused)
+	}
+	return job
+}
+
+// R-D2-6 (relecture 1 de T06-20) : au premier déploiement, sans fenêtre,
+// la commande d'avant tourne aussi, avant up, et le rapport le dit.
+func TestR_D2_6_AFirstDeploymentRunsPreDeployBeforeUp(t *testing.T) {
+	b := newFirstStartBench(t)
+	commands := withCommands(b.dockerBench)
+	job := firstDeployWithPreDeploy(t, b)
+
+	if _, err := b.tools.deployAndJudge(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+
+	want := ranCommand{dir: b.path("nextcloud"), project: "nextcloud", unit: "app", command: []string{"php", "occ", "upgrade"}}
+	if len(commands.runs) != 1 || !sameCommand(commands.runs[0], want) || commands.runs[0].upsBefore != 0 {
+		t.Fatalf("commands %+v, want %+v before up", commands.runs, want)
+	}
+	if len(b.compose.upDirs) != 1 {
+		t.Fatalf("ups %d", len(b.compose.upDirs))
+	}
+	if !job.trail.Report.PreDeployRan {
+		t.Fatal("the report does not say the commands ran")
+	}
+}
+
+// R-D2-6 : au premier déploiement, une commande d'avant qui échoue arrête
+// avant up : pre_deploy_failed, sortie masquée, et le dossier du service est
+// retiré (22-fonctionnement.md, « Si ça échoue »).
+func TestR_D2_6_AFailedPreDeployOnAFirstDeploymentStopsBeforeUp(t *testing.T) {
+	b := newFirstStartBench(t)
+	commands := withCommands(b.dockerBench)
+	job := firstDeployWithPreDeploy(t, b)
+	job.hasEnv, job.env = true, "POSTGRES_PASSWORD="+preDeploySecret+"\n"
+	commands.onRun = func(int, ranCommand) ([]agentwire.OutputLine, error) {
+		return []agentwire.OutputLine{{Stream: "stderr", Line: "password " + preDeploySecret + " refused"}}, errors.New("exit status 1")
+	}
+
+	output, err := b.tools.deployAndJudge(context.Background(), job)
+
+	if got := updateReasonOf(t, err); got != agentwire.ReasonPreDeployFailed {
+		t.Fatalf("reason %q (%v)", got, err)
+	}
+	if len(commands.runs) != 1 || len(b.compose.upDirs) != 0 {
+		t.Fatalf("commands %d, ups %d", len(commands.runs), len(b.compose.upDirs))
+	}
+	if _, statErr := os.Stat(b.path("nextcloud")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("the service folder stayed: %v", statErr)
+	}
+	if text := lineTexts(output); strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+		t.Fatalf("output not masked:\n%s", text)
+	}
+	result := dockerResultOf(job.runID, output, *job.trail, err)
+	if result.State != agentwire.ActionFailed || result.Deploy == nil || !result.Deploy.PreDeployRan {
+		t.Fatalf("state %q, deploy %+v", result.State, result.Deploy)
+	}
+}
+
 // R-D2-6 : les commandes tournent dans l'ordre, chacune avant up ; la
 // première qui échoue arrête les suivantes.
 func TestR_D2_6_TheCommandsRunInOrderAndTheFirstFailureStops(t *testing.T) {

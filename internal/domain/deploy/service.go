@@ -491,7 +491,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if replaced != nil {
 		compose, dataDirs, revertsNumber = string(replaced.compose), replaced.dataDirs, replaced.revertsNumber
 	}
-	release, err := releaseDraft(sent, compose, named, revertsNumber, len(commands.PreDeploy) > 0)
+	release, err := releaseDraft(sent, compose, named, revertsNumber)
 	if err != nil {
 		return action.Run{}, err
 	}

@@ -38,11 +38,11 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO service_releases (id, service_id, number, label, state, snapshot, compose_sha256, judged_by, run_id,
-			actor_kind, actor_name, reverts_number, pre_deploy_ran, requested_at)
-		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			actor_kind, actor_name, reverts_number, requested_at)
+		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, run.ServiceID, run.ServiceID, release.Label, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
 		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), nullableInt(revertsNumber),
-		release.PreDeployRan, run.RequestedAt.Unix())
+		run.RequestedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert release: %w", err)
 	}
@@ -79,8 +79,9 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // Un run revenu en arrière remet aussi la déclaration, dans la même
 // transaction (restoreActiveDeclaration). Une version devenue active pose
 // first_start_done : le premier démarrage sain a eu lieu, la commande de
-// premier démarrage, si l'ordre la portait, a réussi (R-D2-15). Une version
-// refusée n'a lancé aucune commande d'avant. Un refus de l'annuaire à cette
+// premier démarrage, si l'ordre la portait, a réussi (R-D2-15). pre_deploy_ran
+// vient du rapport : les commandes d'avant ont été lancées, jamais leur seule
+// présence dans l'ordre. Un refus de l'annuaire à cette
 // remise ne refuse pas le rapport : la version et le run se closent, la
 // déclaration reste, et la clé du refus est rendue (action.Run.RestoreRefused).
 func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) (restoreRefused string, err error) {
@@ -119,8 +120,8 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by),
-			image_digests = ?, pre_deploy_ran = pre_deploy_ran AND ? != ? WHERE id = ?`,
-		string(state), run.Reason, at.Unix(), judgedBy, digests, string(state), string(deploy.ReleaseRefused), id); err != nil {
+			image_digests = ?, pre_deploy_ran = ? WHERE id = ?`,
+		string(state), run.Reason, at.Unix(), judgedBy, digests, report.PreDeployRan, id); err != nil {
 		return "", fmt.Errorf("settle release: %w", err)
 	}
 	if !deploy.WentBack(run) {
