@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les tests de T08-05 sur la lecture d'un import et sur l'importeur : le
@@ -138,7 +139,7 @@ func TestR_D6_4_ThePreviewWritesNothingAndTheConfirmationNeedsTheArchiveHash(t *
 	if err != nil || len(preview.Models) != 1 || len(store.added) != 0 || len(journal.events) != 0 {
 		t.Fatalf("preview %+v %v, stored %d, audit %d", preview, err, len(store.added), len(journal.events))
 	}
-	for _, hash := range []string{"", DigestOf([]byte("another")), "sha256:"} {
+	for _, hash := range []string{"", shape.DigestOf([]byte("another")), "sha256:"} {
 		if _, err := importer.ImportConfirmed(context.Background(), archive, hash); !errors.Is(err, ErrImportNotConfirmed) {
 			t.Errorf("hash %q: %v", hash, err)
 		}

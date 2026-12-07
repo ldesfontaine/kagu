@@ -18,6 +18,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
@@ -244,14 +245,14 @@ func TestR_D6_4_TheInterfaceDepositWritesNothingWithoutTheConfirmation(t *testin
 	preview := deposit("")
 	var shown catalogImportResponse
 	decodeAPI(t, preview, &shown)
-	if preview.Code != http.StatusOK || shown.Imported || len(shown.Models) != 1 || shown.Hash != catalog.DigestOf(archive) {
+	if preview.Code != http.StatusOK || shown.Imported || len(shown.Models) != 1 || shown.Hash != shape.DigestOf(archive) {
 		t.Fatalf("preview: %d %+v", preview.Code, shown)
 	}
 	if rows := catalogRows(t, b.rows); len(rows) != 0 {
 		t.Fatalf("the preview wrote %v", rows)
 	}
 
-	wrong := deposit(catalog.DigestOf([]byte("another archive")))
+	wrong := deposit(shape.DigestOf([]byte("another archive")))
 	if wrong.Code != http.StatusUnprocessableEntity || !strings.Contains(wrong.Body.String(), "catalog.import_not_confirmed") {
 		t.Fatalf("a hash of another archive: %d %s", wrong.Code, wrong.Body.String())
 	}
@@ -293,7 +294,7 @@ func TestR_D6_4_ImportWritesOneAuditLineWithoutTheTexts(t *testing.T) {
 		t.Fatalf("audit lines %d: %v", len(events), err)
 	}
 	event := events[0]
-	if event.Action != audit.CatalogImport || event.Details["archive"] != catalog.DigestOf(archive) || event.Details["models"] != "gamma" {
+	if event.Action != audit.CatalogImport || event.Details["archive"] != shape.DigestOf(archive) || event.Details["models"] != "gamma" {
 		t.Fatalf("event %+v", event)
 	}
 	for name, value := range event.Details {

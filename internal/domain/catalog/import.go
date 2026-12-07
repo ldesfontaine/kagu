@@ -8,6 +8,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // KeyNameOfficial : le nom du modèle importé est celui d'un modèle officiel.
@@ -90,7 +91,7 @@ func (i *Importer) Preview(ctx context.Context, archive []byte) (ImportReport, e
 // ImportConfirmed est Import pour le geste d'une personne : l'archive est celle
 // qu'elle a vue dans Preview, par son empreinte, et pas une autre.
 func (i *Importer) ImportConfirmed(ctx context.Context, archive []byte, confirmedHash string) (ImportReport, error) {
-	if confirmedHash == "" || confirmedHash != DigestOf(archive) {
+	if confirmedHash == "" || confirmedHash != shape.DigestOf(archive) {
 		return ImportReport{}, ErrImportNotConfirmed
 	}
 	return i.Import(ctx, archive)
@@ -132,7 +133,7 @@ func (i *Importer) judge(ctx context.Context, archive []byte) (ImportReport, map
 	if err != nil {
 		return ImportReport{}, nil, err
 	}
-	report := ImportReport{Hash: DigestOf(archive), Refusals: read.Refusals}
+	report := ImportReport{Hash: shape.DigestOf(archive), Refusals: read.Refusals}
 	models := map[string]Model{}
 	for _, model := range read.Models {
 		outcome, err := i.judgeModel(ctx, model)

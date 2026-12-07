@@ -6,8 +6,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -170,17 +168,10 @@ func readFolder(one *modelFolder, rules Rules) (Model, []Refusal) {
 	if model.Name != one.name {
 		return Model{}, []Refusal{{Model: one.name, Key: KeyModelNameDiffers}}
 	}
-	model.Digest = DigestOf(one.file)
+	model.Digest = shape.DigestOf(one.file)
 	model.Fragment = string(one.file)
 	model.Icon, model.Cover = one.icon, one.cover
 	return model, nil
-}
-
-// DigestOf est l'empreinte d'un contenu, « sha256: » et l'hexadécimal : celle
-// d'un model.yml, celle d'une archive que la personne a vue.
-func DigestOf(content []byte) string {
-	digest := sha256.Sum256(content)
-	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
 // judgeImages refuse le modèle dont une image n'est pas un PNG de la borne.
