@@ -64,8 +64,9 @@ func (r *setupRun) toolsMissing() (docker, restic bool) {
 	return docker, restic
 }
 
-// chooseTools pose la question Docker (R-B1-1), seulement si Docker ou
-// restic manque et que le jeu n'est pas Observer. Un oui vaut pour les deux ;
+// chooseTools pose la question Docker (R-B1-1) si Docker ou restic manque.
+// Sous « Observer », Docker ne se pose jamais : la question ne porte que sur
+// restic (R-B1-1, ARB-69). Un oui vaut pour ce qui est demandé ;
 // --no-docker vaut non ; sans terminal, la réponse par défaut, oui. Le oui
 // d'un setup d'avant vaut ; son non, non : relancé sans --no-docker, setup
 // repose la question (Lucas, E04-17). Docker refusé, un jeu qui le demande
@@ -73,16 +74,25 @@ func (r *setupRun) toolsMissing() (docker, restic bool) {
 // le jeu demandé, pour que la question revienne au setup suivant.
 func (r *setupRun) chooseTools(noDocker bool) error {
 	dockerMissing, resticMissing := r.toolsMissing()
-	if r.rights == agentpolicy.SetObserve || (!dockerMissing && !resticMissing) {
+	if r.rights == agentpolicy.SetObserve {
+		dockerMissing = false
+	}
+	if !dockerMissing && !resticMissing {
 		return nil
 	}
+	r.tools = r.state.Tools
 	switch {
 	case noDocker:
-		r.state.Tools = dockerAnswerNo
-	case r.state.Tools != dockerAnswerYes:
-		r.state.Tools = r.askTools(dockerMissing, resticMissing)
+		r.tools = dockerAnswerNo
+	case r.tools != dockerAnswerYes:
+		r.tools = r.askTools(dockerMissing, resticMissing)
 	}
-	if r.state.Tools == dockerAnswerNo && dockerMissing {
+	// Un oui sous « Observer » ne porte que sur restic : setup.json ne le
+	// garde pas, pour qu'un setup en Gérer repose la question de Docker.
+	if r.rights != agentpolicy.SetObserve {
+		r.state.Tools = r.tools
+	}
+	if r.tools == dockerAnswerNo && dockerMissing {
 		r.requested, r.rights = r.rights, agentpolicy.SetObserve
 	}
 	return nil
@@ -112,13 +122,19 @@ func (r *setupRun) askTools(dockerMissing, resticMissing bool) string {
 	return dockerAnswerNo
 }
 
-// toolsSkipped dit pourquoi Docker et restic ne se posent pas : Observer, ou
-// le non de l'opérateur ; vide s'ils se posent.
-func (r *setupRun) toolsSkipped() string {
-	switch {
-	case r.rights == agentpolicy.SetObserve && r.requested == "":
+// dockerSkipped dit pourquoi Docker ne se pose pas : Observer, ou le non de
+// l'opérateur ; vide s'il se pose.
+func (r *setupRun) dockerSkipped() string {
+	if r.rights == agentpolicy.SetObserve && r.requested == "" {
 		return r.text.Get("setup.tools_observe")
-	case r.state.Tools == dockerAnswerNo:
+	}
+	return r.resticSkipped()
+}
+
+// resticSkipped dit pourquoi restic ne se pose pas : le non de l'opérateur,
+// seul, car Observer l'installe aussi ; vide s'il se pose.
+func (r *setupRun) resticSkipped() string {
+	if r.tools == dockerAnswerNo {
 		return r.text.Get("setup.tools_declined")
 	}
 	return ""
@@ -132,7 +148,7 @@ func (r *setupRun) installDocker(context.Context) (step.State, string, error) {
 	if !dockerMissing {
 		return r.checkDaemonConfig()
 	}
-	if skipped := r.toolsSkipped(); skipped != "" {
+	if skipped := r.dockerSkipped(); skipped != "" {
 		return step.StateSkipped, skipped, nil
 	}
 	if _, err := r.writeDaemonConfig(); err != nil {
@@ -259,7 +275,7 @@ func (r *setupRun) installRestic(context.Context) (step.State, string, error) {
 	if _, resticMissing := r.toolsMissing(); !resticMissing {
 		return step.StateDone, r.text.Get("setup.already_done"), nil
 	}
-	if skipped := r.toolsSkipped(); skipped != "" {
+	if skipped := r.resticSkipped(); skipped != "" {
 		return step.StateSkipped, skipped, nil
 	}
 	sums := r.resticSums

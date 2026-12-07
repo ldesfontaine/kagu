@@ -210,7 +210,12 @@ export interface DeclaredServiceDetail extends DeclaredService {
   addresses: Address[];
   // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
   proposed_address: string;
+  // Ce que « Régler l'adresse héritée » fera de la public_url : la reprendre en
+  // adresse (take) ou l'effacer (clear) ; vide quand rien n'est à régler.
+  public_url_settlement: PublicURLSettlement;
 }
+
+export type PublicURLSettlement = "take" | "clear" | "";
 
 export interface DeclaredServicesResponse {
   services: DeclaredService[];
@@ -595,6 +600,12 @@ export interface AddressCreated {
 
 export async function addAddress(serviceID: string, body: AddressRequest): Promise<AddressCreated> {
   return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
+}
+
+// Le geste de la personne connectée seule (service.public_url.settle) : le
+// serveur dit s'il a repris la public_url en adresse ou l'a effacée.
+export async function settlePublicURL(serviceID: string): Promise<{ outcome: "take" | "clear" }> {
+  return api.send(route("POST /api/directory/services/{id}/actions/settle-public-url", { id: serviceID }));
 }
 
 export async function removeAddress(serviceID: string, addressID: string): Promise<void> {

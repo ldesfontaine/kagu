@@ -1,6 +1,10 @@
 package directory
 
-import "testing"
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+)
 
 // T06-15 : les champs que T06-10, T06-11, T06-24 et T06-31 ajoutent à la
 // déclaration n'existent pas encore. Chaque pont pose le champ quand il
@@ -31,8 +35,7 @@ func levelJoinProxy(t *testing.T, unit UnitDefinition) UnitDefinition {
 // contenu.
 func levelDeclaredFile(t *testing.T, unit UnitDefinition, path, content string) UnitDefinition {
 	t.Helper()
-	_, _ = path, content
-	t.Skip("PREP T06-15 : en attente du code (les fichiers déclarés viennent de T06-31)")
+	unit.Files = append(slices.Clone(unit.Files), FileDefinition{Name: filepath.Base(path), Path: path, Content: content})
 	return unit
 }
 

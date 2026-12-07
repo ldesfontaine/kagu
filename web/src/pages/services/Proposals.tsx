@@ -58,7 +58,7 @@ export function Proposals({ groups }: { groups: UndeclaredGroup[] }) {
       {actions.all !== null && <AcceptAllNote result={actions.all} />}
       {actions.question.current !== null && (
         <div className="card-b cluster">
-          <span className="mono">{actions.question.current.name}</span>
+          <span>{actions.question.current.name}</span>
           <ConfirmInline
             key={actions.question.current.key}
             asking

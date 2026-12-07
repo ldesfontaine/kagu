@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // La plus longue valeur qu'un champ du diff d'une déclaration montre : une
@@ -53,8 +54,7 @@ func (s *Server) boundedVerb(offered verb.Verb, next http.HandlerFunc) http.Hand
 		if s.failed(w, r, publicURLRefusal(request, before), nil) {
 			return
 		}
-		declared := declaredServiceDefinition(request).Complete()
-		declared = keepingFiles(before, declared)
+		declared := keepingFiles(before, declaredServiceDefinition(request)).Complete()
 		if s.failed(w, r, s.checkRegistries(r, before, declared, false), nil) {
 			return
 		}
@@ -105,8 +105,9 @@ func declarantOf(r *http.Request, confirmed bool) directory.Declarant {
 }
 
 // keepingFiles : une déclaration reçue par l'API garde les fichiers des
-// unités gardées de before (directory.KeepingFilesOf) ; rien pour une
-// création.
+// unités gardées de before quand elle n'en dit rien (directory.KeepingFilesOf) ;
+// rien pour une création. À poser avant Complete, qui efface la différence
+// entre une clé absente et une liste vide.
 func keepingFiles(before *directory.Service, declared directory.ServiceDefinition) directory.ServiceDefinition {
 	if before == nil {
 		return declared
@@ -298,6 +299,22 @@ type declarationFieldJSON struct {
 type declarationJSON struct {
 	Redefines []declarationFieldJSON `json:"redefines"`
 	Safe      []declarationFieldJSON `json:"safe"`
+	Files     []declarationFileJSON  `json:"files"`
+}
+
+// declarationFileJSON est un fichier que la demande ajoute, change ou retire :
+// ses deux contenus entiers, nettoyés ligne à ligne (untrusted.StripLines) et
+// bornés par la taille d'un fichier déclaré, et les noms qu'il cite (Refs,
+// ceux du contenu qui reste : celui d'avant pour un fichier retiré). La
+// différence ligne à ligne se calcule à l'écran.
+type declarationFileJSON struct {
+	Unit   string   `json:"unit"`
+	Name   string   `json:"name"`
+	Path   string   `json:"path"`
+	Change string   `json:"change"`
+	Before string   `json:"before"`
+	After  string   `json:"after"`
+	Refs   []string `json:"refs"`
 }
 
 // declarationChanges rend ce que la confirmation d'une demande changerait
@@ -318,7 +335,7 @@ func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Req
 // confirmation remplacerait : celle de la base à l'instant de la lecture, ou
 // aucune pour une création.
 func (s *Server) declaredChanges(ctx context.Context, request verbrequest.Request) (*declarationJSON, error) {
-	declared, readable := declarationIn(request.Body)
+	asked, readable := declaredRequestIn(request.Body)
 	if !readable {
 		return nil, nil
 	}
@@ -326,11 +343,33 @@ func (s *Server) declaredChanges(ctx context.Context, request verbrequest.Reques
 	if err != nil {
 		return nil, err
 	}
-	return changesJSON(directory.Classify(definitionOf(before), keepingFiles(before, declared))), nil
+	declared := keepingFiles(before, declaredServiceDefinition(asked)).Complete()
+	safe, redefines := directory.Classify(definitionOf(before), declared)
+	return &declarationJSON{
+		Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe),
+		Files: declarationFilesJSON(directory.FileChanges(definitionOf(before), declared)),
+	}, nil
 }
 
 func changesJSON(safe, redefines []directory.Field) *declarationJSON {
 	return &declarationJSON{Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe)}
+}
+
+func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON {
+	shown := make([]declarationFileJSON, 0, len(changes))
+	for _, change := range changes {
+		kept := change.After
+		if change.Kind == directory.FileRemoved {
+			kept = change.Before
+		}
+		before, _ := untrusted.StripLines(untrusted.Bound(change.Before, agentwire.MaxConfFileBytes))
+		after, _ := untrusted.StripLines(untrusted.Bound(change.After, agentwire.MaxConfFileBytes))
+		shown = append(shown, declarationFileJSON{
+			Unit: shownValue(change.Unit), Name: shownValue(change.Name), Path: shownValue(change.Path), Change: string(change.Kind),
+			Before: before, After: after, Refs: agentwire.FileRefs(kept),
+		})
+	}
+	return shown
 }
 
 func declarationFieldsJSON(fields []directory.Field) []declarationFieldJSON {

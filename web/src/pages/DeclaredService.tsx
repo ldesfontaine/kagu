@@ -63,6 +63,7 @@ import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
 import { addressesSlug, addressFactOf, backupSourceOf, backupWord, distinctVersions, failureBandOf, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
+import { PublicURLSettle } from "./services/PublicURLSettle";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
 import { AlertRow } from "./alerts/AlertRow";
@@ -284,6 +285,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
     <div className="service-columns">
       <div className="service-main">
         <Failure error={deployFailure} />
+        <PublicURLSettle serviceID={service.id} publicURL={service.public_url} settlement={service.public_url_settlement} />
         <AlertsCard serviceID={service.id} />
         <Card className="scroll-x">
           <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />

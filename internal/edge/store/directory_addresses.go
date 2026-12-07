@@ -325,3 +325,20 @@ func (db *DB) ListAddressesOnHost(ctx context.Context, host string) ([]directory
 		return shape.CanonicalHost(found.Host) != host
 	}), nil
 }
+
+// ClearPublicURL efface la public_url d'un service (D5, ARB-84) : le geste
+// d'une personne qui éteint la ligne « à traiter », jamais une édition.
+func (db *DB) ClearPublicURL(ctx context.Context, id string, at time.Time) error {
+	done, err := db.sql.ExecContext(ctx, `UPDATE declared_services SET public_url = '', updated_at = ? WHERE id = ?`, at.Unix(), id)
+	if err != nil {
+		return fmt.Errorf("clear public url: %w", err)
+	}
+	changed, err := done.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("clear public url: %w", err)
+	}
+	if changed == 0 {
+		return directory.ErrNotFound
+	}
+	return nil
+}

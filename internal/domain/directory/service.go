@@ -98,6 +98,12 @@ type Store interface {
 	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
 	// vide si personne.
 	AddressHostHolder(ctx context.Context, host string) (string, error)
+	// ListUnmigratedAddresses rend les services dont la public_url n'est
+	// reprise par aucune de leurs adresses.
+	ListUnmigratedAddresses(ctx context.Context) ([]UnmigratedAddress, error)
+	// ClearPublicURL efface la public_url d'un service et date le service ;
+	// ErrNotFound s'il n'existe plus.
+	ClearPublicURL(ctx context.Context, id string, at time.Time) error
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
 	// MachineReach rend l'adresse par laquelle la machine se présente à serve
@@ -205,6 +211,20 @@ func (d *Directory) changed() {
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
 	return d.createService(ctx, definition, placement{})
+}
+
+// InstallService déclare le service d'un modèle du catalogue (catalog.install),
+// sans rien déployer. L'audit garde le modèle d'où il vient, en plus de la
+// création.
+func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string) (Service, error) {
+	created, err := d.CreateService(ctx, definition)
+	if err != nil {
+		return Service{}, err
+	}
+	event := serviceEvent(audit.ServiceInstall, created)
+	event.Details["model"] = model
+	d.auditor.Record(ctx, event)
+	return created, nil
 }
 
 // NewEnvironment est l'environnement qu'une déclaration crée dans un projet

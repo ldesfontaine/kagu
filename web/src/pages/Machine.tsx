@@ -3,9 +3,10 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useParams, useSearchP
 
 import { useMachineContainers } from "../api/containers";
 import type { Lifecycle } from "../api/lifecycle";
-import { deleteMachine, useMachineSheet, useMachines, type Agent, type Machine } from "../api/machines";
+import { deleteMachine, installProxy, useMachineSheet, useMachines, type Agent, type Machine } from "../api/machines";
 import { useMachineProbes } from "../api/probes";
 import { useMachineResources } from "../api/resources";
+import { ActionButton } from "../components/ActionButton";
 import { ActionsCard } from "../components/ActionsCard";
 import { AgentAnchors } from "../components/AgentAnchors";
 import { AgentUpdate } from "../components/AgentUpdate";
@@ -39,6 +40,7 @@ import { ContainerFilter, ContainerTable } from "../components/ContainerTable";
 import { SupportDetails } from "../components/SupportBlock";
 import { ContainerPill } from "../components/Pill";
 import { Subject, Table } from "../components/Table";
+import { useAction } from "../hooks/useAction";
 import { useAgentHint } from "../hooks/useAgentHint";
 import { useNow } from "../hooks/useNow";
 import { useScrollToHash } from "../hooks/useScrollToHash";
@@ -105,6 +107,7 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
           {tab === "" ? (
             <>
               <MachineTodoCard machine={current} all={all} />
+              <ProxyInstallCard machineID={current.id} />
               <ResourceHistory machineID={current.id} />
               <MachineStorage machine={current} current={resources.data} />
               <MachineThresholds machineID={current.id} current={resources.data} />
@@ -250,6 +253,33 @@ function ArrivalCard({ machineID }: { machineID: string }) {
       <CardHeader title={t("machine.arrival_title")} />
       <CardBody>
         <StepTrail steps={arrival} />
+      </CardBody>
+    </Card>
+  );
+}
+
+// « Installer le proxy sur cette machine » : offert seulement quand le serveur
+// le juge (80 et 443 libres, aucun proxy déjà déclaré) ; absent sinon, sans
+// motif affiché. Le geste déclare le modèle dans l'environnement de « socle »
+// que le serveur indique ; sans socle, c'est lui qui refuse, et le refus
+// s'affiche comme tout refus.
+function ProxyInstallCard({ machineID }: { machineID: string }) {
+  const t = useT();
+  const sheet = useMachineSheet(machineID);
+  const action = useAction();
+  const install = sheet.data?.proxy_install;
+  if (install === undefined || !install.offered) {
+    return null;
+  }
+  return (
+    <Card>
+      <CardBody gap={10}>
+        <Failure error={action.error} />
+        <div>
+          <ActionButton route="POST /api/catalog/install" icon="plus" disabled={action.busy} onClick={() => action.run(() => installProxy(machineID, install.environment_id), { topic: "all" })}>
+            {t("machine.install_proxy")}
+          </ActionButton>
+        </div>
       </CardBody>
     </Card>
   );

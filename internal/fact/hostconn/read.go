@@ -78,10 +78,16 @@ func Read(source Source) Report {
 		rows = append(rows, table...)
 	}
 	connections := summarize(rows, source)
-	report := Report{Available: true, Connections: connections}
+	listening := listenersOf(rows)
+	report := Report{Available: true, Connections: connections, Listening: &listening}
 	if len(connections) > MaxConnections {
 		report.Truncated = true
 		report.Connections = connections[:MaxConnections]
+	}
+	if len(listening) > MaxConnections {
+		// Une clé tronquée dirait « libre » d'un port qu'elle a coupé : la
+		// clé n'est pas écrite, le serveur ne sait pas.
+		report.Listening = nil
 	}
 	return report
 }
@@ -138,6 +144,34 @@ func summarize(rows []row, source Source) []Connection {
 	}
 	Sort(connections)
 	return connections
+}
+
+// listenersOf rend les ports en écoute, une ligne par port et par portée : le
+// port 80 d'IPv4 et celui d'IPv6 n'en font qu'une.
+func listenersOf(rows []row) []Listener {
+	found := map[Listener]bool{}
+	for _, item := range rows {
+		if item.state == stateListen {
+			found[Listener{Port: int(item.local.Port()), Reach: reachOf(item.local.Addr())}] = true
+		}
+	}
+	listeners := make([]Listener, 0, len(found))
+	for listener := range found {
+		listeners = append(listeners, listener)
+	}
+	SortListeners(listeners)
+	return listeners
+}
+
+func reachOf(address netip.Addr) Reach {
+	switch {
+	case address.IsLoopback():
+		return ReachLoopback
+	case address.IsUnspecified():
+		return ReachAny
+	default:
+		return ReachAddress
+	}
 }
 
 func originOf(address netip.Addr) Origin {

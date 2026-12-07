@@ -504,6 +504,9 @@ func (r *orderRunner) acceptDockerUpdate(order judgedOrder) (agentwire.ActionRes
 
 func (r *orderRunner) acceptDocker(order judgedOrder, update bool) (agentwire.ActionResult, func(ctx context.Context)) {
 	job, refused := readDockerOrder(order, r.servicesRoot(), update)
+	if refused == nil && job.claimsSeat && !r.docker.seatIsFree(job.params.ServiceID) {
+		refused = &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonBadOrder}
+	}
 	if refused != nil {
 		r.journal.notAccepted(order, refused.Reason)
 		return *refused, nil

@@ -305,10 +305,23 @@ export interface Arrival {
   steps: Step[];
 }
 
+// « Installer le proxy sur cette machine » : offert ou non, et pourquoi pas.
+// Le serveur le juge (R-D5-13) ; l'écran l'affiche sans le recalculer.
+type ProxyInstallReason = "" | "present" | "ports_unknown" | "ports_taken";
+
+export interface ProxyInstall {
+  offered: boolean;
+  reason: ProxyInstallReason;
+  // L'environnement de « socle » où le geste range le modèle ; vide sans
+  // socle, le serveur refuse alors.
+  environment_id: string;
+}
+
 // La fiche : la machine, et la frise de son arrivée, vide si son jeton est
 // purgé.
 export interface MachineSheet extends Machine {
   arrival: Step[];
+  proxy_install: ProxyInstall;
 }
 
 const machinesPath = "/api/machines";
@@ -397,4 +410,10 @@ export async function fetchMachineDeletePlan(id: string): Promise<DeletionPlan> 
 // la demande est partie.
 export async function checkMachineUpdates(id: string): Promise<void> {
   return api.send(route("POST /api/machines/{id}/actions/check-updates", { id }));
+}
+
+// Déclarer le modèle du proxy dans « socle » : rien n'est déployé. Le serveur
+// juge les ports, le proxy déjà là et l'environnement ; il refuse sinon.
+export async function installProxy(machineID: string, environmentID: string): Promise<void> {
+  return api.send(route("POST /api/catalog/install"), { model: "proxy", machine_id: machineID, environment_id: environmentID });
 }
