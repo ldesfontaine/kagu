@@ -141,7 +141,7 @@ func (m updateMarker) validate() error {
 		return errors.New("safety")
 	case m.Env != envUntouched && m.Env != envRestore && m.Env != envRemove:
 		return fmt.Errorf("env %q", m.Env)
-	case m.First && !m.Keep:
+	case m.First && m.Phase == phaseRestoring:
 		return errors.New("a first deployment has nothing to go back to")
 	case m.FirstStart != nil && (!shape.UnitName(m.FirstStart.Unit) || !agentwire.IsUnitCommand(m.FirstStart.Command)):
 		return errors.New("first start")
@@ -524,7 +524,7 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 			window.trail.tick(step.DeployHealth, step.StateFailed, t.now())
 		}
 		journal = t.journalOf(ctx, marker.Project, judged, dir)
-		if marker.Keep {
+		if marker.Keep || marker.First {
 			return t.keepUnhealthy(window, output, journal, outcome, composeFailed)
 		}
 		output = append(output, stdout(unhealthyLine(outcome, composeFailed)))
@@ -554,22 +554,31 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 // R-VIE-4) : la base a pu migrer, une personne tranche entre garder et
 // revenir. Le veto d'une sonde ne fait pas revenir non plus. Rien n'est
 // remis, aucun second up ; le journal des conteneurs en défaut est rapporté.
-// Un premier déploiement dont Compose a échoué le dit comme avant.
+// Un premier déploiement dont Compose a échoué le dit comme avant. Un
+// premier déploiement sans « ne pas revenir » (first_start seul) n'a rien où
+// revenir ni rien à trancher : first_deploy_unhealthy.
 func (t dockerTools) keepUnhealthy(window *healthWindow, output []agentwire.OutputLine, journal []string, outcome watchOutcome, composeFailed bool) ([]agentwire.OutputLine, error) {
 	marker := window.marker
-	output = append(output, stdout(keptLine(outcome, composeFailed)))
+	output = append(output, stdout(keptLine(marker, outcome, composeFailed)))
 	if err := t.finishMarker(marker.Project); err != nil {
 		return output, err
 	}
 	reason := agentwire.ReasonUnhealthyKept
-	if composeFailed && marker.First {
+	switch {
+	case composeFailed && marker.First:
 		reason = agentwire.ReasonComposeFailed
+	case !marker.Keep:
+		reason = agentwire.ReasonFirstDeployUnhealthy
 	}
-	return output, &orderError{reason: reason, cause: errors.New("the new version did not become healthy, kept for a person to decide"), journal: journal}
+	return output, &orderError{reason: reason, cause: errors.New("the new version did not become healthy, not going back"), journal: journal}
 }
 
-func keptLine(outcome watchOutcome, composeFailed bool) string {
+func keptLine(marker updateMarker, outcome watchOutcome, composeFailed bool) string {
 	switch {
+	case !marker.Keep && composeFailed:
+		return "compose failed: first deployment, nothing to go back to"
+	case !marker.Keep:
+		return "not healthy in time: first deployment, nothing to go back to"
 	case composeFailed:
 		return "compose failed: not going back, the data may have changed"
 	case outcome == watchVetoed:

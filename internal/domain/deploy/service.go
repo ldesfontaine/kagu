@@ -616,7 +616,7 @@ func secretOf(env *string) (json.RawMessage, error) {
 // (unhealthy_kept, R-VIE-4), awaiting_decision ; Compose en échec, l'ordre
 // coupé (le dossier a pu être écrit, l'agent ne retire pas un dossier qu'il
 // n'a pas fini), le retour lui-même en échec, un premier déploiement
-// malsain gardé ou la commande de premier démarrage en échec, failed ; une
+// malsain (gardé ou non) ou la commande de premier démarrage en échec, failed ; une
 // commande d'avant ratée ne change rien (rien n'a été lancé, R-D2-6) ; l'agent a regardé et le dossier manque,
 // declared. Un geste (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
 // dit rien du dossier, la vie ne change pas.
@@ -634,7 +634,8 @@ func LifeAfter(run action.Run) (directory.Life, bool) {
 	case run.State == action.StateFailed && run.Reason == agentwire.ReasonUnhealthyKept && run.Kind == agentwire.KindDockerUpdate:
 		return directory.LifeAwaitingDecision, true
 	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout ||
-		run.Reason == agentwire.ReasonRollbackFailed || run.Reason == agentwire.ReasonUnhealthyKept || run.Reason == agentwire.ReasonFirstStartFailed):
+		run.Reason == agentwire.ReasonRollbackFailed || run.Reason == agentwire.ReasonUnhealthyKept || run.Reason == agentwire.ReasonFirstStartFailed ||
+		run.Reason == agentwire.ReasonFirstDeployUnhealthy):
 		return directory.LifeFailed, true
 	case run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing:
 		return directory.LifeDeclared, true

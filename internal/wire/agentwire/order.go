@@ -229,10 +229,13 @@ const (
 	// up n'a pas été lancé (pre_deploy_failed) ; la santé est mauvaise après
 	// des commandes d'avant ou avec une unité qui migre au démarrage, et
 	// l'agent n'est pas revenu (unhealthy_kept) ; la commande de premier
-	// démarrage a échoué sur un service sain (first_start_failed).
-	ReasonPreDeployFailed  = "pre_deploy_failed"
-	ReasonUnhealthyKept    = "unhealthy_kept"
-	ReasonFirstStartFailed = "first_start_failed"
+	// démarrage a échoué sur un service sain (first_start_failed) ; un
+	// premier déploiement jugé sans commande d'avant ni migration n'est pas
+	// devenu sain, il n'a rien où revenir (first_deploy_unhealthy).
+	ReasonPreDeployFailed      = "pre_deploy_failed"
+	ReasonUnhealthyKept        = "unhealthy_kept"
+	ReasonFirstStartFailed     = "first_start_failed"
+	ReasonFirstDeployUnhealthy = "first_deploy_unhealthy"
 	// Les raisons des droits et des ordres restic : rest-server ou restic
 	// manque sur la machine (ni dans le PATH, ni au chemin déclaré) ; restic
 	// a échoué, rejeu compris (sa sortie d'erreur filtrée est dans le
@@ -347,7 +350,7 @@ func RefusalReasons() []string {
 		ReasonRolledBackTimeout, ReasonRolledBackCrash, ReasonRollbackFailed,
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
 		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonRolledBackVersion, ReasonNoPendingUpdate,
-		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed,
+		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy,
 		ReasonPathDenied, ReasonDockerDenied,
 		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
 		ReasonProducerUnknown, ReasonProducerFailed, ReasonUploadFailed,

@@ -1,6 +1,7 @@
 package deploy_test
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -94,6 +95,38 @@ func TestR_D2_15_AFailedFirstStartIsReplayedByRetry(t *testing.T) {
 	}
 	if !b.service(t, service.ID).FirstStartDone {
 		t.Fatal("first_start_done not set by the retry")
+	}
+}
+
+// R-D2-5, R-D2-15 : la commande de premier démarrage seule ne déclare
+// aucune migration. Un premier déploiement jamais sain est « en échec »,
+// sans décision ; « Réessayer » (docker.update sans version active) part
+// sans « ne pas revenir », et son échec ordinaire n'attend personne.
+func TestR_D2_15_AFirstStartAloneNeverAwaitsADecision(t *testing.T) {
+	b := newDecisionBench(t)
+	service := b.create(t, withFirstStart(b.nextcloudDefinition(t), "app", install...))
+
+	b.deployed(t, service.ID, agentwire.ActionFailed, agentwire.ReasonFirstDeployUnhealthy)
+	if life := b.service(t, service.ID).Life; life != directory.LifeFailed {
+		t.Fatalf("life %q after an unhealthy first deployment, want failed", life)
+	}
+	if release := b.releasesOf(t, service.ID)[0]; release.State != deploy.ReleaseFailed {
+		t.Fatalf("first release %q, want failed", release.State)
+	}
+
+	retry := b.redeployed(t, service.ID, agentwire.ActionFailed, agentwire.ReasonRollbackFailed)
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(retry.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if retry.Kind != agentwire.KindDockerUpdate || params.FirstStart == nil || params.KeepsOnFailure() {
+		t.Fatalf("« Réessayer » %s, first_start %v, keeps on failure %v", retry.Kind, params.FirstStart, params.KeepsOnFailure())
+	}
+	if life := b.service(t, service.ID).Life; life == directory.LifeAwaitingDecision {
+		t.Fatal("« Réessayer » of a first_start alone awaits a decision")
+	}
+	if release := b.releasesOf(t, service.ID)[0]; release.State == deploy.ReleaseAwaitingDecision {
+		t.Fatal("the retried release awaits a decision")
 	}
 }
 
@@ -260,6 +293,7 @@ func TestLifeAfter_ADecisionAwaitsAPerson(t *testing.T) {
 		{agentwire.KindDockerUpdate, agentwire.ReasonUnhealthyKept, directory.LifeAwaitingDecision, true},
 		{agentwire.KindDockerDeploy, agentwire.ReasonFirstStartFailed, directory.LifeFailed, true},
 		{agentwire.KindDockerUpdate, agentwire.ReasonFirstStartFailed, directory.LifeFailed, true},
+		{agentwire.KindDockerDeploy, agentwire.ReasonFirstDeployUnhealthy, directory.LifeFailed, true},
 		{agentwire.KindDockerUpdate, "pre_deploy_failed", "", false},
 	}
 	for _, c := range cases {

@@ -492,8 +492,8 @@ func TestMarker_JudgesWhatItReads(t *testing.T) {
 		"unknown phase":  {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: "x", Safety: agentwire.DefaultServiceRollback()},
 		"window too big": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.ServiceRollback{HealthWindowSeconds: 7200, StableSeconds: 120}},
 		"unknown env":    {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Env: "rm -rf"},
-		// Un premier déploiement n'a rien où revenir : il garde toujours.
-		"first, going back": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), First: true},
+		// Un premier déploiement n'a rien où revenir : jamais en retour.
+		"first, going back": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseRestoring, Safety: agentwire.DefaultServiceRollback(), First: true},
 		"first start unit is an option": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Keep: true,
 			FirstStart: &agentwire.UnitCommand{Unit: "--volume=/:/host", Command: []string{"true"}}},
 		"first start empty": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Keep: true,

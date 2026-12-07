@@ -569,7 +569,7 @@ func mustMarshal(t *testing.T, value any) []byte {
 
 // R-D2-15, vu de l'agent : la commande de premier démarrage tourne une fois,
 // après que le service est jugé sain, jamais avant ; si la santé ne vient
-// pas, elle ne tourne pas ; si elle échoue, la raison est first_start_failed
+// pas, elle ne tourne pas (first_deploy_unhealthy) ; si elle échoue, la raison est first_start_failed
 // et le dossier reste (les conteneurs tournent, leur journal se lit). Un
 // redéploiement sans first_start dans l'ordre n'en lance aucune.
 func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
@@ -617,7 +617,7 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 		commands := withCommands(b.dockerBench)
 		b.engine.states = healthyAfter(b, 24*time.Hour)
 		_, err := b.tools.deployAndJudge(context.Background(), firstJob(t, b))
-		if got := updateReasonOf(t, err); got != agentwire.ReasonUnhealthyKept {
+		if got := updateReasonOf(t, err); got != agentwire.ReasonFirstDeployUnhealthy {
 			t.Fatalf("reason %q (%v)", got, err)
 		}
 		if len(commands.runs) != 0 {
@@ -654,6 +654,39 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 
 // newFirstStartBench : le banc du filet, sans service encore déployé (la
 // racine et son témoin restent).
+// R-D2-5, R-D2-15 : la commande de premier démarrage seule ne garde pas
+// « ne pas revenir » : aucune migration n'est déclarée, personne n'a rien à
+// trancher. Un premier déploiement jamais sain finit en échec ordinaire,
+// sans second up, sans la lancer, et sans marqueur laissé.
+func TestR_D2_15_AFirstStartAloneAwaitsNoDecision(t *testing.T) {
+	b := newFirstStartBench(t)
+	commands := withCommands(b.dockerBench)
+	b.engine.states = func(_ int, since time.Duration) []dockerapi.Container {
+		return []dockerapi.Container{dockerState("app", "running", "starting", since, 0, b.now)}
+	}
+	job := b.job(false)
+	first, safety := unitCommand("app", "php", "occ", "maintenance:install"), agentwire.DefaultServiceRollback()
+	job.params.FirstStart, job.params.Rollback = &first, &safety
+	if job.params.KeepsOnFailure() {
+		t.Fatal("an order with first_start alone keeps an unhealthy version for a decision")
+	}
+
+	_, err := b.tools.deployAndJudge(context.Background(), job)
+	got := updateReasonOf(t, err)
+	if got == agentwire.ReasonUnhealthyKept || got != agentwire.ReasonFirstDeployUnhealthy {
+		t.Fatalf("reason %q (%v), want %q", got, err, agentwire.ReasonFirstDeployUnhealthy)
+	}
+	if len(commands.runs) != 0 {
+		t.Fatalf("first_start ran on an unhealthy service: %+v", commands.runs)
+	}
+	if len(b.compose.upDirs) != 1 {
+		t.Fatalf("%d ups, want 1: a first deployment has nothing to go back to", len(b.compose.upDirs))
+	}
+	if _, found, markerErr := b.tools.loadMarker(job.params.Project); found || markerErr != nil {
+		t.Fatalf("marker left behind (found %v, %v)", found, markerErr)
+	}
+}
+
 func newFirstStartBench(t *testing.T) *safetyBench {
 	t.Helper()
 	b := newSafetyBench(t)
@@ -730,7 +763,7 @@ func TestR_D2_15_AnAgentRestartBeforeTheFirstStartResumesIt(t *testing.T) {
 		t.Fatalf("the agent did not stop in the window: %v", err)
 	}
 	marker, found, err := b.tools.loadMarker("nextcloud")
-	if err != nil || !found || !marker.First || !marker.Keep || marker.FirstStart == nil {
+	if err != nil || !found || !marker.First || marker.Keep || marker.FirstStart == nil {
 		t.Fatalf("marker %+v %v %v", marker, found, err)
 	}
 	if len(commands.runs) != 0 {

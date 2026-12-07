@@ -80,8 +80,8 @@ func CheckOrderCommands(params DockerParams) error {
 // KeepsOnFailure dit qu'une santé mauvaise ne fait pas revenir l'agent :
 // l'ordre lance des commandes d'avant, ou une unité migre sa base au
 // démarrage (R-D2-5, R-VIE-4) : la base a pu changer, une personne tranche.
-// Ou il porte la commande de premier démarrage : le service n'a encore
-// jamais tenu, il n'y a pas de version saine où revenir.
+// La commande de premier démarrage seule n'en est pas : elle ne tourne
+// qu'après la santé, la base n'a pas bougé, le jugement reste ordinaire.
 func (p DockerParams) KeepsOnFailure() bool {
-	return len(p.PreDeploy) > 0 || len(p.MigratesOnStart) > 0 || p.FirstStart != nil
+	return len(p.PreDeploy) > 0 || len(p.MigratesOnStart) > 0
 }
