@@ -25,8 +25,8 @@ type whatRunsRelease struct {
 	Snapshot []byte
 }
 
-// whatRunsChanges compare la version visée (number) à la version active,
-// par deploy.RevertChanges.
+// whatRunsChanges compare la version visée (number) à la version active
+// (deploy.RevertDefinitions), par directory.Classify.
 func whatRunsChanges(t *testing.T, posed []whatRunsRelease, number int) (safe, redefines []directory.Field, err error) {
 	t.Helper()
 	releases := make([]deploy.Release, 0, len(posed))
@@ -41,7 +41,12 @@ func whatRunsChanges(t *testing.T, posed []whatRunsRelease, number int) (safe, r
 			ServiceID: "svc", Number: release.Number, State: deploy.ReleaseState(release.State), Snapshot: snapshot,
 		})
 	}
-	return deploy.RevertChanges(releases, number)
+	running, target, err := deploy.RevertDefinitions(releases, number)
+	if err != nil {
+		return nil, nil, err
+	}
+	safe, redefines = directory.Classify(running, target)
+	return safe, redefines, nil
 }
 
 // whatRunsWithField pose sur l'unité app un champ qui change ce qu'elle

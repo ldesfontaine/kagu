@@ -101,7 +101,7 @@ const DeclareService = "service.declare"
 
 // RevertService revient à une version d'un service : borné, le serveur le
 // juge par la même différence, de la version active à la visée
-// (internal/domain/deploy, RevertChanges).
+// (internal/domain/deploy, RevertChangesOf).
 const RevertService = "service.revert"
 
 // Routes rend le verbe tel que chacune de ses routes le voit : la première,

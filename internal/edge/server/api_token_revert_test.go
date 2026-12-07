@@ -397,3 +397,70 @@ func TestR_D2_13_ARevertThatWouldBeRefusedFilesNoRequest(t *testing.T) {
 		t.Fatalf("%d orders left", got-before)
 	}
 }
+
+// fileOnApp pose ce fichier sur l'unité app, comme apply le fait : par
+// l'annuaire ; le prochain déploiement le porte dans sa version.
+func (b *tokenRevertBench) fileOnApp(t *testing.T, file directory.FileDefinition) {
+	t.Helper()
+	declared := b.declared(t)
+	for index := range declared.Units {
+		if declared.Units[index].Name == "app" {
+			declared.Units[index].Files = []directory.FileDefinition{file}
+		}
+	}
+	if _, err := b.server.directory.UpdateService(context.Background(), b.id, declared); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R-D4-8 : un retour qui ramène un ancien fichier en change un ; sa demande
+// montre la différence du fichier, deux contenus entiers, comme une
+// déclaration. Un retour qui ne touche aucun fichier rend une liste vide.
+func TestR_D4_8_ARevertRequestShowsTheFileDifference(t *testing.T) {
+	older := "server {\n  listen 80;\n}\n"
+	newer := "server {\n  listen 8080;\n}\n"
+	t.Run("the target brings back an older file", func(t *testing.T) {
+		b := newTokenRevertBench(t)
+		b.fileOnApp(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: older})
+		b.first(t) // 1
+		b.fileOnApp(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: newer})
+		b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "") // 2 : active
+		bearer, _ := b.bearer(t)
+
+		reply := b.requireRevertRequest(t, "revert to 1", b.revertBy(bearer, 1))
+
+		shown := b.changesOf(t, reply.RequestID).Files
+		want := declarationFileJSON{Unit: "app", Name: "nginx.conf", Path: nginxPath, Change: "changed", Before: newer, After: older, Refs: []string{}}
+		if len(shown) != 1 || !shownFileEqual(shown[0], want) {
+			t.Fatalf("the request shows %+v, want %+v", shown, want)
+		}
+	})
+	t.Run("the target had no file", func(t *testing.T) {
+		b := newTokenRevertBench(t)
+		b.first(t) // 1
+		b.fileOnApp(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: newer})
+		b.deployment(t, "/actions/redeploy", agentwire.ActionSucceeded, "") // 2 : active
+		bearer, _ := b.bearer(t)
+
+		reply := b.requireRevertRequest(t, "revert to 1", b.revertBy(bearer, 1))
+
+		shown := b.changesOf(t, reply.RequestID).Files
+		want := declarationFileJSON{Unit: "app", Name: "nginx.conf", Path: nginxPath, Change: "removed", Before: newer, Refs: []string{}}
+		if len(shown) != 1 || !shownFileEqual(shown[0], want) {
+			t.Fatalf("the request shows %+v, want %+v", shown, want)
+		}
+	})
+	t.Run("no file changes", func(t *testing.T) {
+		b := newTokenRevertBench(t)
+		b.fileOnApp(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: older})
+		b.first(t)                                                                    // 1
+		b.shipped(t, agentwire.ActionSucceeded, withAppImage("ghcr.io/x/cloud", "1")) // 2 : active
+		bearer, _ := b.bearer(t)
+
+		reply := b.requireRevertRequest(t, "revert to 1", b.revertBy(bearer, 1))
+
+		if shown := b.changesOf(t, reply.RequestID).Files; shown == nil || len(shown) != 0 {
+			t.Fatalf("the request shows files %#v, want an empty list", shown)
+		}
+	})
+}

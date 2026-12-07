@@ -312,50 +312,83 @@ func PendingChanges(snapshot json.RawMessage, service directory.Service) ([]dire
 	return append(safe, redefines...), nil
 }
 
-// RevertChanges classe ce que revenir à la version de ce rang changerait à
-// ce qui tourne (R-D2-13) : l'instantané de la version active avant, celui
-// de la visée après, par la différence de service.declare
-// (directory.Classify). Jamais la dernière version : après un retour
+// RevertDefinitions rend les deux déclarations qu'un retour à la version de
+// ce rang compare (R-D2-13) : l'instantané de la version active, ce qui
+// tourne, et celui de la visée. Jamais la dernière version : après un retour
 // automatique, elle est en échec et l'active tourne. Sans version active,
-// rien ne tourne : la visée se classe contre une déclaration vide, comme une
-// création. ErrReleaseNotFound pour un rang inconnu ; un instantané illisible
-// est une erreur.
-func RevertChanges(releases []Release, number int) (safe, redefines []directory.Field, err error) {
+// rien ne tourne : la visée se compare à une déclaration vide, comme une
+// création. Un instantané ne garde que l'empreinte de ses fichiers : la
+// comparaison exige leur texte (Service.revertDefinitionsOf).
+// ErrReleaseNotFound pour un rang inconnu ; un instantané illisible est une
+// erreur.
+func RevertDefinitions(releases []Release, number int) (running, target directory.ServiceDefinition, err error) {
 	visited, err := ReleaseNumbered(releases, number)
 	if err != nil {
-		return nil, nil, err
+		return running, target, err
 	}
-	target, err := DefinitionOf(visited.Snapshot)
-	if err != nil {
-		return nil, nil, err
+	if target, err = DefinitionOf(visited.Snapshot); err != nil {
+		return running, target, err
 	}
-	var running directory.ServiceDefinition
 	if active, found := activeOf(releases); found {
 		if running, err = DefinitionOf(active.Snapshot); err != nil {
-			return nil, nil, err
+			return running, target, err
 		}
+	}
+	return running, target, nil
+}
+
+// RevertChangesOf classe ce que revenir à la version de ce rang du service
+// changerait à ce qui tourne, par la différence de service.declare
+// (directory.Classify), une fois la version visée jugée comme le retour la
+// jugera (CheckRevertible) : un retour refusé n'a pas de différence.
+// directory.ErrNotFound pour un service inconnu.
+func (s *Service) RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error) {
+	running, target, err := s.revertDefinitionsOf(ctx, serviceID, number)
+	if err != nil {
+		return nil, nil, err
 	}
 	safe, redefines = directory.Classify(running, target)
 	return safe, redefines, nil
 }
 
-// RevertChangesOf rend ce que revenir à la version de ce rang du service
-// changerait (RevertChanges), une fois la version visée jugée comme le
-// retour la jugera (CheckRevertible) : un retour refusé n'a pas de
-// différence. directory.ErrNotFound pour un service inconnu.
-func (s *Service) RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error) {
+// RevertFileChangesOf rend les fichiers que revenir à la version de ce rang
+// ajouterait, changerait ou retirerait à ce qui tourne (R-D4-8), avec leurs
+// deux contenus : la différence de service.declare (directory.FileChanges)
+// entre les mêmes déclarations que RevertChangesOf, mêmes refus.
+func (s *Service) RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error) {
+	running, target, err := s.revertDefinitionsOf(ctx, serviceID, number)
+	if err != nil {
+		return nil, err
+	}
+	return directory.FileChanges(running, target), nil
+}
+
+// revertDefinitionsOf rend les deux déclarations d'un retour
+// (RevertDefinitions), la visée jugée d'abord (CheckRevertible), leurs
+// fichiers relus par empreinte : sans leur texte, Complete recalculerait
+// l'empreinte d'un fichier vide, et deux contenus différents se
+// classeraient pareils.
+func (s *Service) revertDefinitionsOf(ctx context.Context, serviceID string, number int) (running, target directory.ServiceDefinition, err error) {
 	releases, err := s.Releases(ctx, serviceID)
 	if err != nil {
-		return nil, nil, err
+		return running, target, err
 	}
 	visited, err := ReleaseNumbered(releases, number)
 	if err != nil {
-		return nil, nil, err
+		return running, target, err
 	}
 	if err := CheckRevertible(visited); err != nil {
-		return nil, nil, err
+		return running, target, err
 	}
-	return RevertChanges(releases, number)
+	if running, target, err = RevertDefinitions(releases, number); err != nil {
+		return running, target, err
+	}
+	for _, definition := range []directory.ServiceDefinition{running, target} {
+		if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
+			return running, target, err
+		}
+	}
+	return running, target, nil
 }
 
 // ReleaseNumbered rend la version de ce rang d'une liste ;

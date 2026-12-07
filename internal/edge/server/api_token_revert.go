@@ -15,7 +15,7 @@ import (
 // boundedRevert calcule à chaque requête d'un jeton le niveau de
 // service.revert (R-D2-13, R-GESTE-5) : un retour qui ne change que des
 // versions et des empreintes d'images, contre la version active
-// (deploy.RevertChanges), part et répond comme tout verbe de niveau 1 ; un
+// (deploy.RevertChangesOf), part et répond comme tout verbe de niveau 1 ; un
 // autre dépose la demande, comme au niveau 2. Rien du jeton ne lève la
 // borne. Le retour se juge d'abord comme le geste le jugera : un corps
 // illisible, un rang inconnu ou une version qu'on ne peut reprendre a sa
@@ -50,7 +50,8 @@ func (s *Server) boundedRevert(offered verb.Verb, next http.HandlerFunc) http.Ha
 }
 
 // revertChanges classe ce qu'un retour demandé changerait, contre la
-// version active à l'instant de la lecture (deploy.RevertChanges). nil pour
+// version active à l'instant de la lecture (deploy.RevertChangesOf), fichiers
+// compris avec leurs deux contenus, comme une déclaration (R-D4-8). nil pour
 // un corps illisible, un service ou une version qui n'est plus là, ou un
 // retour que la confirmation refuserait : l'écran montre alors le corps
 // brut, et la confirmation dira le refus.
@@ -60,11 +61,27 @@ func (s *Server) revertChanges(ctx context.Context, request verbrequest.Request)
 		return nil, nil
 	}
 	safe, redefines, err := s.deploy.RevertChangesOf(ctx, request.ObjectID(), revert.Number)
-	if _, refused := refusal.KeyOf(err); refused || errors.Is(err, deploy.ErrReleaseNotFound) || errors.Is(err, directory.ErrNotFound) {
+	if revertGone(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return changesJSON(safe, redefines), nil
+	files, err := s.deploy.RevertFileChangesOf(ctx, request.ObjectID(), revert.Number)
+	if revertGone(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	changes := changesJSON(safe, redefines)
+	changes.Files = declarationFilesJSON(files)
+	return changes, nil
+}
+
+// revertGone : le retour demandé n'a plus de différence à montrer (refusé,
+// version ou service qui n'est plus là).
+func revertGone(err error) bool {
+	_, refused := refusal.KeyOf(err)
+	return refused || errors.Is(err, deploy.ErrReleaseNotFound) || errors.Is(err, directory.ErrNotFound)
 }

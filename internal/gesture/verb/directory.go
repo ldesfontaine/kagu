@@ -100,7 +100,7 @@ func init() {
 	// Revenir à une version (D2, R-D2-3) : redéployer l'instantané d'une
 	// ancienne version, visée par son seul rang. Il se défait en revenant à
 	// la version quittée. Borné comme service.declare (R-D2-13, R-GESTE-5) :
-	// le serveur compare la version visée à l'active (deploy.RevertChanges)
+	// le serveur compare la version visée à l'active (deploy.RevertChangesOf)
 	// à chaque requête d'un jeton ; au-delà des versions et empreintes
 	// d'images, une demande. Niveau 1 à l'écran.
 	Default.MustRegister(Verb{

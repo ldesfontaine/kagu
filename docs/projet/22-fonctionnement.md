@@ -7647,10 +7647,12 @@ c'est le diff de ce qui sera fait qui est montré.
 R-D2-13, R-GESTE-5). Le serveur (`boundedRevert`,
 `internal/edge/server/api_token_revert.go`) juge chaque requête d'un jeton
 par `deploy.Service.RevertChangesOf` : la version visée d'abord, comme le
-geste la jugera (`deploy.CheckRevertible`), puis `deploy.RevertChanges`
-(`internal/domain/deploy/release.go`), qui classe l'instantané de la
-version **active** (avant) contre celui de la visée (après) par
-`directory.Classify`, la même liste blanche que la déclaration. Jamais la
+geste la jugera (`deploy.CheckRevertible`), puis `deploy.RevertDefinitions`
+(`internal/domain/deploy/release.go`) lit l'instantané de la version
+**active** (avant) et celui de la visée (après) ; leurs fichiers reprennent
+leur texte par empreinte (`FillReleaseFiles`), sans quoi deux contenus
+différents se classeraient pareils ; `directory.Classify` les classe, la
+même liste blanche que la déclaration. Jamais la
 dernière version ni la déclaration d'aujourd'hui : après un retour
 automatique, la dernière est en échec, l'active tourne.
 
@@ -7664,8 +7666,11 @@ automatique, la dernière est en échec, l'active tourne.
 | Une version qu'on ne peut reprendre | `409 deploy.release_failed`, `deploy.release_not_superseded`, `deploy.release_unpinned`, **aucune demande** | Rien |
 
 **La demande** porte dans `GET /api/verb-requests` le même
-`declaration: {redefines, safe}` qu'une déclaration, reclassé à la lecture
-contre l'active de l'instant ; `null` si le retour serait refusé à cet
+`declaration: {redefines, safe, files}` qu'une déclaration, reclassé à la
+lecture contre l'active de l'instant ; `files` vient de
+`deploy.Service.RevertFileChangesOf`, le même `directory.FileChanges` sur les
+mêmes deux déclarations, avec les deux contenus (R-D4-8 : un retour qui
+ramène un ancien fichier en change un) ; `null` si le retour serait refusé à cet
 instant (la confirmation dira le refus). La carte l'ouvre dans
 `ConfirmGesture` en mode `request`, avec la phrase
 `verb_request.service_revert` et les mots d'un redéploiement
@@ -7680,8 +7685,9 @@ ne réécrit pas (machine, nom, environnement, projet Compose,
 versions fait de son retour une demande, alors que le retour ne le déplace
 pas. Le titre et l'adresse publique changés entre les deux versions aussi,
 comme pour la déclaration. En échange, une seule différence pour les deux
-verbes, et le doute ferme. Une lecture des versions de plus à chaque retour
-par jeton.
+verbes, et le doute ferme. Une lecture des versions et des contenus de
+fichiers de plus à chaque retour par jeton, deux à chaque lecture d'une
+demande de retour.
 
 ### Les verbes à confirmation
 

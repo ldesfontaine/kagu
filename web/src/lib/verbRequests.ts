@@ -4,11 +4,11 @@ import { formatRemaining } from "./time";
 
 // Le verbe qui déclare un service : sa demande ouvre la confirmation avec le
 // diff, pas celle d'une machine.
-const declareService = "service.declare";
+export const declareService = "service.declare";
 
 // Le verbe qui revient à une version d'un service : sa demande montre le
 // même diff, de la version active à la visée.
-const revertService = "service.revert";
+export const revertService = "service.revert";
 
 // Le verbe qui retire un projet : sa demande ouvre la confirmation avec le
 // plan du retrait.

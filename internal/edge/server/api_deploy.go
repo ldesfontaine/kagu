@@ -134,6 +134,7 @@ type Deployer interface {
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
+	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Remove(ctx context.Context, serviceID string) (action.Run, error)
