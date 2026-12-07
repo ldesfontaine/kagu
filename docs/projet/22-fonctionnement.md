@@ -1215,12 +1215,16 @@ un binaire de plus à télécharger.
 (fiche B1, T04-08, T04-09). Deux questions au plus, lues sur `/dev/tty`. Le
 jeu de l'agent de cette machine ; sans terminal, « Gérer ». Sous l'option
 « Gérer en root », en retrait, la phrase de sens (`agent.policy_root_on_server`),
-avant qu'on choisisse ; le choix vaut accord, sans `[o/N]` (R-DROIT-5). Puis, seulement si
+avant qu'on choisisse ; le choix vaut accord, sans `[o/N]` (R-DROIT-5). Puis, si
 Docker (`/usr/bin/docker`) ou restic (`/usr/local/bin/restic`,
-`/usr/bin/restic`) manque et que le jeu n'est pas « Observer » : « Docker n'est
+`/usr/bin/restic`) manque : « Docker n'est
 pas installé. L'installer ? [O/n] » (« Docker et restic ne sont pas
 installés. Les installer ? » si les deux manquent, la question de restic s'il
-manque seul). Un oui vaut pour les deux ; Entrée et l'absence de terminal
+manque seul). Sous « Observer », Docker ne se pose jamais : seule la
+question de restic se pose (`setup.restic_question`, défaut oui, ARB-69 §3.2) ;
+son oui n'entre pas dans `setup.json` et ne vaut donc pas pour Docker, que
+« Gérer » redemande ; un non, ou `--no-docker`, laisse la ligne « restic installé » en
+`–` (« refusé ») et la page Sauvegardes dit « restic absent », sans alerte. Un oui vaut pour ce qui manque ; Entrée et l'absence de terminal
 valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
 `setup.json` (`tools`) ; un non ne revaut pas : le setup suivant, sans
 `--no-docker`, repose la question (Lucas, E04-17). `grant --set manage` ne pose pas Docker et le redit : sur une machine posée par `setup` (`setup.json` présent), il nomme `setup --rights manage` ; sur une machine arrivée par `join`, qui ne pose pas Docker, il dit d'installer Docker puis de relancer la même commande. `apt-get` en échec dit ce qui a échoué en clair, sans l'erreur brute. Docker refusé alors qu'il manque, sous « Gérer » ou
