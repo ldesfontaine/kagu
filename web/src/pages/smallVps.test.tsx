@@ -65,6 +65,7 @@ const ghost: DeclaredServiceDetail = {
   links: { probes: [], components: [] },
   addresses: [],
   proposed_address: "",
+  public_url_settlement: "",
 };
 
 shown.service = ghost;

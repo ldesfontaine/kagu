@@ -63,6 +63,7 @@ GET /api/containers/{id}/transitions
 GET /api/containers/{id}/logs
 GET /api/containers/{id}/logs/stream
 GET /api/directory/services
+POST /api/catalog/install
 POST /api/directory/services
 GET /api/directory/services/{id}
 PUT /api/directory/services/{id}
@@ -75,12 +76,14 @@ GET /api/directory/services/{id}/releases/{number}
 PUT /api/directory/services/{id}/releases/{number}/label
 POST /api/directory/services/{id}/actions/deploy
 POST /api/directory/services/{id}/actions/redeploy
+POST /api/directory/services/{id}/actions/revert
 POST /api/directory/services/{id}/actions/move
 POST /api/directory/services/{id}/actions/stop
 POST /api/directory/services/{id}/actions/start
 POST /api/directory/services/{id}/actions/remove
 POST /api/directory/services/{id}/actions/purge
 POST /api/directory/services/{id}/addresses
+POST /api/directory/services/{id}/actions/settle-public-url
 DELETE /api/directory/services/{id}/addresses/{address}
 POST /api/directory/services/{id}/addresses/actions/check
 PUT /api/directory/units/{id}/update-policy

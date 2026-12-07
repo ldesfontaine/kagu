@@ -28,11 +28,11 @@ func RestoreSnapshot(binary string, repository Repository, snapshotID, targetDir
 	if !filepath.IsAbs(targetDir) || includePath == "/" || !agentwire.IsBrowsePath(includePath) {
 		return Command{}, errRestorePath
 	}
-	env, err := repository.environment()
+	env, options, err := repository.access()
 	if err != nil {
 		return Command{}, err
 	}
-	args := []string{"restore", "--no-lock"}
+	args := append(options, "restore", "--no-lock")
 	if repository.CacheDir != "" {
 		args = append(args, "--cache-dir", repository.CacheDir)
 	} else {

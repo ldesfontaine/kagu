@@ -59,6 +59,9 @@ type fakeCompose struct {
 	// onUp est appelé à chaque Up, avec son rang (de 1 à N) ; son erreur fait
 	// échouer ce Up.
 	onUp func(rank int) error
+	// networks compte les créations de kagu-proxy.
+	networks   int
+	networkErr error
 }
 
 func (f *fakeCompose) Version(context.Context) (string, error) { return f.version, f.versionErr }
@@ -85,6 +88,11 @@ func (f *fakeCompose) Down(context.Context, string, string) ([]agentwire.OutputL
 }
 func (f *fakeCompose) EraseAsRoot(context.Context, string) ([]agentwire.OutputLine, error) {
 	return nil, nil
+}
+
+func (f *fakeCompose) CreateProxyNetwork(context.Context) ([]agentwire.OutputLine, error) {
+	f.networks++
+	return nil, f.networkErr
 }
 
 // dockerBench : des outils sans Docker, sur une racine temporaire qui

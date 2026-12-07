@@ -207,6 +207,10 @@ var (
 	// ErrServiceLinked : des sondes ou des composants de statut visent le
 	// service. Le refus porte le plan (deletion.RefusedError), avec la liste.
 	ErrServiceLinked = refusal.Conflict("directory.service_linked", "declared service is still watched or shown")
+	// ErrServiceHasFolder : le service a son dossier sur la machine, que la
+	// suppression de la déclaration laisserait sans maître. Retirer puis
+	// Purger l'efface (R-D1-8).
+	ErrServiceHasFolder = refusal.Conflict("directory.service_has_folder", "declared service has a folder on its machine: remove it, then purge it")
 )
 
 // Service est un service tel que l'opérateur l'a déclaré, avec ses unités.
@@ -460,9 +464,11 @@ type Links struct {
 }
 
 // RefuseServiceDeletion rend le refus de supprimer un service que le plan
-// retient, nil sinon : sondes et composants donnent le même refus.
+// retient, nil sinon : sondes et composants donnent le même refus. Le dossier
+// est lu en premier dans le plan : sa clé passe avant les autres.
 func RefuseServiceDeletion(plan deletion.Plan) error {
 	return deletion.Refuse(plan, map[deletion.Kind]error{
+		deletion.KindFolders:    ErrServiceHasFolder,
 		deletion.KindProbes:     ErrServiceLinked,
 		deletion.KindComponents: ErrServiceLinked,
 	})

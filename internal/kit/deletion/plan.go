@@ -28,6 +28,9 @@ const (
 	// Les services d'un projet qui, non rangés, porteraient le nom d'un autre
 	// service de leur machine (R-C1-3).
 	KindNameClashes Kind = "name_clashes"
+	// Le dossier d'un service géré ou libre sur sa machine : la déclaration
+	// ne part pas sans lui, c'est Retirer puis Purger qui l'efface.
+	KindFolders Kind = "folders"
 
 	// Ce qui part avec l'objet, ou s'en détache : des lignes comptées.
 	KindAgents           Kind = "agents"
@@ -63,7 +66,7 @@ const (
 func Kinds() []Kind {
 	return []Kind{
 		KindDeclaredServices, KindProbes, KindHeartbeats, KindComponents, KindBackupDestinations, KindBackupPlans,
-		KindExternalBackups, KindExternalRepositories, KindDeployedServices, KindNameClashes,
+		KindExternalBackups, KindExternalRepositories, KindDeployedServices, KindNameClashes, KindFolders,
 		KindAgents, KindEnrollmentTokens, KindMachineSamples, KindMachineNetworks, KindMachineVolumes, KindContainers,
 		KindContainerEvents, KindImageChecks, KindSSHKeys, KindSystemdUnits, KindProxmoxHosts, KindProxmoxLinks, KindIgnoredKeys, KindSilences,
 		KindProbeResults, KindProbeDays, KindHeartbeatPings, KindHeartbeatRuns,

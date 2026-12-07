@@ -36,7 +36,7 @@ var notAGesture = routeClass{
 // Les listes d'attente : une dette de R-A4-1 que la garde met au jour, pas une
 // exception. Le plafond est figé ; le ticket T11-01 les vide.
 const (
-	writesNotYetRegisteredCeiling = 69
+	writesNotYetRegisteredCeiling = 68
 	// +1 : service.address.check, lecture par POST que le registre ne prend pas
 	// avant T11-01 (ARB-28). +1 : la vérification du domaine de base, même
 	// classe (ARB-49, point 2). +1 : l'adresse proposée d'un service en
@@ -73,7 +73,6 @@ var writesNotYetRegistered = routeClass{
 		"POST /api/firewalls",
 		"PUT /api/firewalls/{id}",
 		"DELETE /api/firewalls/{id}",
-		"DELETE /api/directory/services/{id}",
 		"POST /api/directory/services/{id}/actions/deploy",
 		"POST /api/directory/services/{id}/actions/redeploy",
 		"PUT /api/directory/units/{id}/update-policy",

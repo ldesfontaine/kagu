@@ -217,7 +217,7 @@ func TestR_VIE_10_AFailedRestoreLeavesTheServiceStoppedWithoutRestart(t *testing
 // rien ne part.
 func TestR_SAUV_4_NoTokenRestoresInPlace(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
-	token := bench.hostileToken(t)
+	token := bench.issueEveryVerbToken(t, "hostile")
 	inPlace, found := verb.Default.Lookup("restic.backup.restore_in_place")
 	if !found || inPlace.Level != 3 || inPlace.Token || inPlace.Reason == "" {
 		t.Fatalf("restic.backup.restore_in_place : %+v (trouvé : %v)", inPlace, found)
@@ -240,7 +240,7 @@ func TestR_SAUV_4_NoTokenRestoresInPlace(t *testing.T) {
 // compte pas, et readVerbBody est le seul chemin d'admission.
 func TestR_SAUV_4_ARequestCarryingInPlaceIsRefusedAtFiling(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
-	token := bench.hostileToken(t)
+	token := bench.issueEveryVerbToken(t, "hostile")
 	path := "/api/machines/" + resticSourceID + "/restic-backups/" + bench.backupID + "/actions/restore"
 	for _, body := range []string{`{"in_place":true,"name":"cloud"}`, `{"trial":true,"in_place":true}`} {
 		got := bench.bearerCall(http.MethodPost, path, body, token)
@@ -258,7 +258,7 @@ func TestR_SAUV_4_ARequestCarryingInPlaceIsRefusedAtFiling(t *testing.T) {
 // (niveau 2 : une demande), jamais l'écrasement.
 func TestR_SAUV_4_ATokenMayAskForTheTrialButTheOperatorConfirmsIt(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
-	token := bench.hostileToken(t)
+	token := bench.issueEveryVerbToken(t, "hostile")
 	base := "/api/machines/" + resticSourceID + "/restic-backups/" + bench.backupID + "/actions/restore"
 	got := bench.bearerCall(http.MethodPost, base, `{"trial":true}`, token)
 	if got.Code != http.StatusAccepted {

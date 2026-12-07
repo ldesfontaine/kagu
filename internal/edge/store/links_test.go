@@ -179,3 +179,43 @@ func TestSetUnitUpdatePolicy_UnknownUnit(t *testing.T) {
 		t.Fatalf("unité = %+v, %v", unit, err)
 	}
 }
+
+// Un service géré ou libre a son dossier sur la machine : la déclaration ne
+// part pas sans lui. Le refus porte le plan (le dossier) et rien ne bouge ;
+// un service observé, sans dossier, part comme avant.
+func TestR_D1_8_DeleteDeclaredServiceIsRefusedWhileItHasAFolder(t *testing.T) {
+	for _, mode := range []directory.Mode{directory.ModeManaged, directory.ModeFree} {
+		t.Run(string(mode), func(t *testing.T) {
+			db := openTestDB(t)
+			ctx := context.Background()
+			declared := declaredOnLocal(t, db)
+			exec(t, db, `INSERT INTO projects (id, name, created_at, updated_at) VALUES ('prj_a', 'a', 1, 1)`)
+			exec(t, db, `INSERT INTO environments (id, project_id, name, main, created_at, updated_at) VALUES ('env_a', 'prj_a', 'production', 1, 1, 1)`)
+			exec(t, db, `UPDATE declared_services SET mode = ?, folder = 'whoami', environment_id = 'env_a' WHERE id = ?`, string(mode), declared.ID)
+
+			err := db.DeleteDeclaredService(ctx, declared.ID)
+
+			var refused *deletion.RefusedError
+			if !errors.As(err, &refused) || !errors.Is(err, directory.ErrServiceHasFolder) {
+				t.Fatalf("attendu le refus du dossier avec son plan, obtenu %v", err)
+			}
+			wantBlockers := []deletion.Blocker{{Kind: deletion.KindFolders, Objects: []deletion.Object{{ID: declared.ID, Name: "whoami"}}}}
+			if !reflect.DeepEqual(refused.Plan.Blockers, wantBlockers) {
+				t.Fatalf("bloqueurs = %+v", refused.Plan.Blockers)
+			}
+			kept, err := db.GetDeclaredService(ctx, declared.ID)
+			if err != nil || kept.Folder != "whoami" || len(kept.Units) != 1 {
+				t.Fatalf("la déclaration doit rester entière: %+v, %v", kept, err)
+			}
+		})
+	}
+}
+
+// Sans dossier, la suppression est inchangée.
+func TestR_D1_8_DeleteDeclaredServiceWithoutFolderIsUnchanged(t *testing.T) {
+	db := openTestDB(t)
+	declared := declaredOnLocal(t, db)
+	if err := db.DeleteDeclaredService(context.Background(), declared.ID); err != nil {
+		t.Fatalf("un service observé doit partir: %v", err)
+	}
+}
