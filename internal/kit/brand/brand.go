@@ -40,7 +40,7 @@ const (
 	// Les versions qui ont échoué sur cette machine, notées par le retour
 	// arrière : state.json est remis à zéro à chaque montée, pas elles.
 	UpgradeFailedFile = UpgradeStateDir + "/failed.json"
-	PreviousBinary   = "/usr/local/lib/" + ID + "/" + Command + ".previous"
+	PreviousBinary    = "/usr/local/lib/" + ID + "/" + Command + ".previous"
 	// Le compte système sous lequel tourne serve.
 	ServerAccount = ID
 	// Le binaire installé, que l'unité du serveur lance et dont setup copie
