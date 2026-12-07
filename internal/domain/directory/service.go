@@ -223,8 +223,8 @@ func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinit
 // verrou des installations : son refus n'écrit rien. L'audit garde le modèle
 // d'où il vient, en plus de la création.
 func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string, admit func(ctx context.Context) error) (Service, error) {
-d.installing.Lock()
-defer d.installing.Unlock()
+	d.installing.Lock()
+	defer d.installing.Unlock()
 	if err := admit(ctx); err != nil {
 		return Service{}, err
 	}
