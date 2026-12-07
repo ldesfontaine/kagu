@@ -3,7 +3,6 @@ package agentwire
 import (
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -145,14 +144,6 @@ func (p ResticRestoreParams) validateService() error {
 		seen[part.Kind+"/"+part.Name] = true
 	}
 	return nil
-}
-
-// IsInPlace : l'ordre écrase ce qui est sur la machine.
-func (p ResticRestoreParams) IsInPlace() bool { return p.Mode == RestoreModeInPlace }
-
-// HasFolderPart : l'ordre restaure le dossier du service.
-func (p ResticRestoreParams) HasFolderPart() bool {
-	return slices.ContainsFunc(p.Parts, func(part RestorePart) bool { return part.Kind == ResticPartFolder })
 }
 
 // RestoreDestination : le chemin de la copie restaurée, à côté de l'original.
