@@ -56,11 +56,20 @@ func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) 
 
 // InsertServiceRun fait comme InsertRun et écrit la version pending que
 // l'ordre crée dans la même transaction, puis la purge à 50 (R-D2-2,
-// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre.
+// R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre. Un retour
+// (release.RevertsNumber) y réécrit aussi la déclaration (R-D2-3) : un refus
+// de l'annuaire n'écrit rien non plus.
 func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release action.ReleaseDraft) (action.Run, error) {
 	err := db.inTx(ctx, "insert service run", func(tx *sql.Tx) error {
 		if err := insertActionRun(ctx, tx, &run); err != nil {
 			return err
+		}
+		if release.RevertsNumber > 0 {
+			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, run.RequestedAt)
+			if err != nil {
+				return err
+			}
+			release.Snapshot = snapshot
 		}
 		return insertPendingRelease(ctx, tx, run, release)
 	})

@@ -52,7 +52,7 @@ import type { SSHMatrixResponse, SSHReport } from "./sshkeys";
 import type { SystemdReport } from "./systemd";
 import type { Current, HistoryResponse, ResourcesResponse } from "./resources";
 import type { Session } from "./session";
-import type { Declaration, DeclarationField, VerbRequest, VerbRequestsResponse } from "./verbRequests";
+import type { Declaration, DeclarationField, DeclarationFile, VerbRequest, VerbRequestsResponse } from "./verbRequests";
 import type { Incident, IncidentsResponse, PublicStatus, StatusComponent, StatusComponentsResponse } from "./status";
 import type { Step } from "../lib/steps";
 
@@ -134,6 +134,15 @@ const lifecycle = shape<NonNullable<Machine["lifecycle"]>>("Lifecycle", {
 });
 
 const capability = shape<Capability>("Capability", { name: value, paths: value });
+const declarationFile = shape<DeclarationFile>("DeclarationFile", {
+  unit: value,
+  name: value,
+  path: value,
+  change: value,
+  before: value,
+  after: value,
+  refs: value,
+});
 const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value });
 const reportedCapability = shape<ReportedCapability>("ReportedCapability", { name: value, paths: value, unavailable: value, until: value });
 const refusalFix = shape<RefusalFix>("RefusalFix", { right: optional(value), machine: optional(value), command: optional(value), exact: optional(value) });
@@ -816,6 +825,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     }),
   }),
   proposed_address: value,
+  public_url_settlement: value,
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {
@@ -1155,6 +1165,9 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     snapshot: dictionaryOf(value),
     requested_at: value,
     settled_at: value,
+    reverts_number: value,
+    revertible: value,
+    revert_refusal: value,
   }),
   pending_changes: value,
   failure_band: value,
@@ -1317,6 +1330,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     bucket: value,
     region: value,
     prefix: value,
+    sftp_host_key_fp: value,
     retention: backupRetention,
     created_at: value,
     test: shape<ExternalTest>("ExternalTest", { state: value, reason: value, at: value }),
@@ -1327,6 +1341,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
       machine_id: value,
       machine_name: value,
       repo_path: value,
+      sftp_public_key: value,
       provisioned_at: value,
       provision_state: value,
       provision_reason: value,
@@ -1569,6 +1584,7 @@ const contract: Record<string, Shape<unknown>> = {
       declaration: shape<Declaration>("Declaration", {
         redefines: declarationField,
         safe: declarationField,
+        files: declarationFile,
       }),
       created_at: value,
       expires_at: value,

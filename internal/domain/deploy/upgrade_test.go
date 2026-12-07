@@ -56,6 +56,8 @@ func (w *world) RenameServiceRelease(context.Context, string, int, string) error
 	return deploy.ErrReleaseNotFound
 }
 
+func (w *world) FillReleaseFiles(context.Context, directory.ServiceDefinition) error { return nil }
+
 func (w *world) InsertServiceUpdate(_ context.Context, update deploy.ServiceUpdate) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()

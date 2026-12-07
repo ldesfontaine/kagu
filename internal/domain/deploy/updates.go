@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -215,6 +217,14 @@ func (s *Service) ProbeFailed(ctx context.Context, failed probe.Probe) {
 		s.logOnVetoError(err, failed)
 		return
 	}
+	moved, err := s.releaseMovesTarget(ctx, update, failed)
+	if err != nil {
+		s.logOnVetoError(err, failed)
+	}
+	if moved && s.probes != nil {
+		s.pauseMovedProbe(ctx, failed, update)
+		return
+	}
 	cause := audit.Details{"probe_id": failed.ID, "probe_machine_id": failed.MachineID}
 	run, err := s.rollBackFor(audit.WithActor(ctx, audit.Rule("probes")), failed.ServiceID, cause)
 	if err != nil {
@@ -222,6 +232,56 @@ func (s *Service) ProbeFailed(ctx context.Context, failed probe.Probe) {
 		return
 	}
 	s.logger.Info("probe veto sent", "probe_id", failed.ID, "service_id", failed.ServiceID, "run_id", run.ID, "update_run_id", update.ID)
+}
+
+// releaseMovesTarget dit si la version de la fenêtre change la cible de la
+// sonde : elle vise un port que la version active publie et que la nouvelle ne
+// publie plus. Sa panne vient alors de la version, pas du service (ARB-85).
+// Faux sans version active (un premier déploiement) ou si la cible ne se lit pas.
+func (s *Service) releaseMovesTarget(ctx context.Context, update action.Run, failed probe.Probe) (bool, error) {
+	address, err := probe.ParseTarget(failed.Kind, failed.Target)
+	if err != nil {
+		return false, nil
+	}
+	port, err := strconv.Atoi(address.Port)
+	if err != nil {
+		return false, nil
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, failed.ServiceID)
+	if err != nil {
+		return false, err
+	}
+	var active, pending *Release
+	for index := range releases {
+		switch {
+		case releases[index].RunID == update.ID:
+			pending = &releases[index]
+		case releases[index].State == ReleaseActive:
+			active = &releases[index]
+		}
+	}
+	if active == nil || pending == nil {
+		return false, nil
+	}
+	before, err := DefinitionOf(active.Snapshot)
+	if err != nil {
+		return false, err
+	}
+	after, err := DefinitionOf(pending.Snapshot)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(before.DeclaredHostPorts(), port) && !slices.Contains(after.DeclaredHostPorts(), port), nil
+}
+
+// pauseMovedProbe met la sonde en pause sous l'acteur « probes » ; une erreur
+// se dit au journal.
+func (s *Service) pauseMovedProbe(ctx context.Context, failed probe.Probe, update action.Run) {
+	if err := s.probes.PauseForTargetChange(audit.WithActor(ctx, audit.Rule("probes")), failed.ID); err != nil {
+		s.logOnVetoError(err, failed)
+		return
+	}
+	s.logger.Info("probe paused, the release changes its target", "probe_id", failed.ID, "service_id", failed.ServiceID, "update_run_id", update.ID)
 }
 
 // openWindow rend le docker.update du service dont l'agent juge peut-être

@@ -238,6 +238,7 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 			DataMounts: httpx.ConvertAll(unit.DataMounts, dataMountRequestOf), UpdatePolicy: string(unit.UpdatePolicy),
 			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
 			Env: unit.Env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health.Clone(),
+			Files: fileRequestsOf(unit.Files), ConfDir: unit.ConfDir,
 		})
 	}
 	return declaredServiceRequest{
@@ -245,6 +246,18 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 		Origin: string(definition.Origin), ComposeProject: definition.ComposeProject,
 		Provides: provides, Units: units, EnvironmentID: definition.EnvironmentID,
 	}
+}
+
+// fileRequestsOf : la clé files d'une unité qui a des fichiers ; absente sinon,
+// ce qui garde les fichiers d'une unité gardée, aucun ici.
+func fileRequestsOf(files []directory.FileDefinition) *[]fileRequest {
+	if len(files) == 0 {
+		return nil
+	}
+	requests := httpx.ConvertAll(files, func(file directory.FileDefinition) fileRequest {
+		return fileRequest{Name: file.Name, Path: file.Path, Content: file.Content}
+	})
+	return &requests
 }
 
 func dataMountRequestOf(mount directory.DataMount) dataMountRequest {

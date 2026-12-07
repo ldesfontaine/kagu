@@ -102,6 +102,7 @@ test("une acceptation refusée pour le registre local pose la question, avec le 
   const markup = render([group("app"), group("traefik")], { key: 1, name: "app" });
   const question = markup.slice(markup.indexOf("directory.registry_local_question") - 200, markup.indexOf("<table"));
   expect(question).toContain(">app<");
+  expect(question).not.toMatch(/class="mono[^"]*">app</);
   expect(markup).toContain("confirm.yes");
   expect(markup).toContain("confirm.cancel");
   expect(render([group("app"), group("traefik")])).not.toContain("directory.registry_local_question");

@@ -206,6 +206,11 @@ type DirectoryService interface {
 	// autre service.
 	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
 	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	// SettlePublicURL éteint la ligne « à traiter » d'une public_url héritée :
+	// elle devient une adresse ou s'efface (ARB-84) ; SettlementOfPublicURL dit
+	// d'avance lequel des deux.
+	SettlePublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
+	SettlementOfPublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
 	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est

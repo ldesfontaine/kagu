@@ -88,8 +88,11 @@ type Release struct {
 	RunID        string
 	ActorKind    string
 	ActorName    string
-	RequestedAt  time.Time
-	SettledAt    time.Time
+	// Le rang de la version que celle-ci reprend (R-D2-3) ; 0 si ce n'est
+	// pas un retour.
+	RevertsNumber int
+	RequestedAt   time.Time
+	SettledAt     time.Time
 }
 
 // Releases est ce que le composant lit des versions.
@@ -103,6 +106,10 @@ type Releases interface {
 	// RenameServiceRelease change le nom de la version de ce rang de ce
 	// service, rien d'autre ; ErrReleaseNotFound s'il n'a pas ce rang.
 	RenameServiceRelease(ctx context.Context, serviceID string, number int, label string) error
+	// FillReleaseFiles rend à chaque fichier d'un instantané son texte :
+	// l'instantané ne le porte pas (R-D2-1). directory.ErrFileContentMissing
+	// si un texte n'est plus là.
+	FillReleaseFiles(ctx context.Context, definition directory.ServiceDefinition) error
 }
 
 // ReleaseStateOf est la seule table de traduction run -> version (R-D2-9) :
@@ -215,6 +222,81 @@ func DefinitionOf(snapshot json.RawMessage) (directory.ServiceDefinition, error)
 		return directory.ServiceDefinition{}, fmt.Errorf("decode release snapshot: %w", err)
 	}
 	return definition, nil
+}
+
+// CheckRevertTarget dit si on peut revenir à cette version (R-D2-9) : une
+// ancienne (superseded) seulement. Une version en échec ou refusée n'a jamais
+// tenu ; l'active tourne déjà ; une version en cours n'est pas jugée.
+func CheckRevertTarget(release Release) error {
+	switch release.State {
+	case ReleaseSuperseded:
+		return nil
+	case ReleaseFailed, ReleaseRefused:
+		return ErrReleaseFailed
+	}
+	return ErrReleaseNotSuperseded
+}
+
+// CheckRevertible dit si on peut revenir à cette version : son état
+// (CheckRevertTarget) puis l'empreinte de chaque unité de son instantané
+// (R-D2-3). Revert et l'API la jugent d'ici : l'écran sait d'avance ce que
+// le retour refusera.
+func CheckRevertible(release Release) error {
+	if err := CheckRevertTarget(release); err != nil {
+		return err
+	}
+	definition, err := DefinitionOf(release.Snapshot)
+	if err != nil {
+		return err
+	}
+	for _, unit := range definition.Units {
+		if _, found := release.ImageDigests[unit.Name]; !found {
+			return ErrReleaseUnpinned
+		}
+	}
+	return nil
+}
+
+// RevertRefusalShown rend la clé du refus que l'écran montre à côté d'une
+// version, vide s'il n'en montre aucun : on peut y revenir, ou ce n'est pas
+// une ancienne version (l'active, une en cours, une en échec n'offrent pas
+// « Revenir »). Seule une ancienne version qu'on ne peut reprendre dit
+// pourquoi (R-D2-9, G-9). L'écran l'affiche tel quel, sans juger l'état.
+func RevertRefusalShown(release Release) string {
+	if release.State != ReleaseSuperseded {
+		return ""
+	}
+	key, _ := refusal.KeyOf(CheckRevertible(release))
+	return key
+}
+
+// RevertedService rend la déclaration que revenir à une version écrit
+// (R-D2-3) : son instantané, entier, sauf ce qui range le service (machine,
+// nom, environnement, projet Compose), qui n'est pas à la version. La remise
+// se juge comme celle d'un retour de l'agent (directory.RestoredService).
+// definition est l'instantané lu (DefinitionOf), ses fichiers déjà remplis de
+// leur texte. Le composant l'appelle pour rendre ce qui part ; le magasin,
+// pour l'écrire dans la transaction du run.
+func RevertedService(current directory.Service, definition directory.ServiceDefinition, at time.Time) (directory.Service, error) {
+	definition.MachineID, definition.Name = current.MachineID, current.Name
+	definition.EnvironmentID, definition.ComposeProject = current.EnvironmentID, current.ComposeProject
+	return directory.RestoredService(current, definition, at)
+}
+
+// pinnedTo rend le service dont chaque unité porte l'empreinte tirée par la
+// version (R-D2-3) : un tag déplacé depuis ne rend pas une autre image. Seul
+// le rendu la porte, jamais la déclaration. Une unité sans empreinte (version
+// d'avant T06-17) est refusée. L'original n'est pas touché.
+func pinnedTo(service directory.Service, digests agentwire.ImageDigests) (directory.Service, error) {
+	service.Units = slices.Clone(service.Units)
+	for index, unit := range service.Units {
+		digest, found := digests[unit.Name]
+		if !found {
+			return directory.Service{}, ErrReleaseUnpinned
+		}
+		service.Units[index].Digest = digest
+	}
+	return service, nil
 }
 
 // PendingChanges rend les champs de la déclaration d'aujourd'hui qui
@@ -378,13 +460,19 @@ func (s *Service) RenameRelease(ctx context.Context, serviceID string, number in
 
 // releaseDraft prépare la version que l'ordre écrit avec son run :
 // l'instantané de ce qui part, l'empreinte du compose.yml envoyé, son nom,
-// l'auteur.
-func releaseDraft(service directory.Service, compose, label string) (*action.ReleaseDraft, error) {
+// l'auteur. Un retour (revertsNumber) laisse l'instantané au magasin : c'est
+// la déclaration qu'il réécrit dans la transaction du run.
+func releaseDraft(service directory.Service, compose, label string, revertsNumber int) (*action.ReleaseDraft, error) {
+	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber}
+	if revertsNumber > 0 {
+		return draft, nil
+	}
 	snapshot, err := SnapshotOf(service.Definition())
 	if err != nil {
 		return nil, err
 	}
-	return &action.ReleaseDraft{Snapshot: snapshot, ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label}, nil
+	draft.Snapshot = snapshot
+	return draft, nil
 }
 
 // MainUnitTag rend l'étiquette de l'unité principale d'une déclaration :

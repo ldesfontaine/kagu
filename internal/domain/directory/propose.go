@@ -259,15 +259,23 @@ func FileDefinitionsOf(files []File) []FileDefinition {
 }
 
 // KeepingFilesOf rend la déclaration où chaque unité gardée (même
-// identifiant) reprend les fichiers et le conf_dir qu'elle a dans before.
-// L'écran et l'API ne portent pas les fichiers, posés par apply seul : une
-// déclaration reçue par eux ne les efface pas.
+// identifiant) qui ne dit rien de ses fichiers (Files nil, la clé absente du
+// corps) reprend les fichiers et le conf_dir qu'elle a dans before. Une
+// liste présente, vide comprise, remplace : un conf_dir seul remplace le
+// dossier et garde les fichiers. Un conf_dir vide avec Files nil n'est pas
+// dit : pour le retirer, la liste des fichiers s'envoie.
 func (d ServiceDefinition) KeepingFilesOf(before Service) ServiceDefinition {
 	units := slices.Clone(d.Units)
 	for index, unit := range units {
 		for _, kept := range before.Units {
-			if unit.ID != "" && unit.ID == kept.ID {
-				units[index].Files, units[index].ConfDir = FileDefinitionsOf(kept.Files), kept.ConfDir
+			if unit.ID == "" || unit.ID != kept.ID {
+				continue
+			}
+			if unit.Files == nil {
+				units[index].Files = FileDefinitionsOf(kept.Files)
+				if unit.ConfDir == "" {
+					units[index].ConfDir = kept.ConfDir
+				}
 			}
 		}
 	}
