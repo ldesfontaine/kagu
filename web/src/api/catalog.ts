@@ -8,7 +8,7 @@ import type { Category } from "./directory";
 // l'état de la sauvegarde viennent de l'API (R-D6-9).
 
 // D'où vient un modèle : la livraison signée d'une version, ou un import.
-export type ModelSource = "release" | "import";
+type ModelSource = "release" | "import";
 
 export interface CatalogModel {
   name: string;
@@ -29,20 +29,20 @@ export interface CatalogList {
 // Où en est une ressource demandée par rapport à ce que la machine a.
 export type AddsLevel = "none" | "fits" | "tight" | "over" | "unknown";
 
-export interface AddedUnit {
+interface AddedUnit {
   name: string;
   image: string;
   version: string;
 }
 
-export interface AddedMemory {
+interface AddedMemory {
   needed: number;
   // Absent quand la machine ne mesure plus.
   lowest_free: number | null;
   level: AddsLevel;
 }
 
-export interface AddedDisk {
+interface AddedDisk {
   needed: number;
   free: number | null;
   // Seul le disque bloque ; reason est la raison de l'agent.
@@ -50,22 +50,22 @@ export interface AddedDisk {
   reason: string;
 }
 
-export interface AddedPort {
+interface AddedPort {
   published: number;
   target: number;
 }
 
 // url : l'adresse proposée ; port : sans proxy ; none : un proxy sert la
 // machine mais elle n'a pas de domaine de base.
-export type AddressKind = "url" | "port" | "none";
+type AddressKind = "url" | "port" | "none";
 
-export interface AddedAddress {
+interface AddedAddress {
   kind: AddressKind;
   url: string;
   port: number;
 }
 
-export type BackupState = "none" | "planned";
+type BackupState = "none" | "planned";
 
 // memory, disk et address ne sont là qu'avec une machine.
 export interface ModelAdds {
@@ -76,13 +76,17 @@ export interface ModelAdds {
   ports: AddedPort[];
   address?: AddedAddress;
   backup: { state: BackupState };
+  // Tirées et à saisir : vides tant que le modèle n'a pas de `variables:`.
+  variables: { drawn: string[]; asked: string[] };
+  // La clé du refus du plan d'apply, vide sinon.
+  refusal: string;
 }
 
 export interface CatalogModelSheet extends CatalogModel {
   adds: ModelAdds;
 }
 
-export const catalogPath = "/api/catalog";
+const catalogPath = "/api/catalog";
 
 export function useCatalog(): Resource<CatalogList> {
   return useResource<CatalogList>(catalogPath);

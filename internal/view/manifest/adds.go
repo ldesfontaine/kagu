@@ -145,24 +145,29 @@ const (
 	BackupPlanned Backup = "planned"
 )
 
-// Adds est « Ce que ça ajoute » : ce que le plan d'apply écrirait pour ce
-// modèle sur cette machine. Memory, Disk et Address ne sont là qu'avec une
-// machine.
-type Adds struct {
-	Units   []AddedUnit
-	Folders []string
-	Ports   []directory.PublishedPort
-	Memory  *MemoryLine
-	Disk    *DiskLine
-	Address *AddressLine
-	Backup  Backup
+// VariablesLine : les variables que le modèle fait tirer (secrets générés) et
+// celles que l'opérateur saisit. Le modèle n'a pas encore de `variables:` : les
+// deux listes sont vides, et la fiche le dit.
+type VariablesLine struct {
+	Drawn []string
+	Asked []string
 }
 
-// PlanRefusedError : le plan d'apply refuserait ce modèle sur cette machine
-// (un port pris, un nom pris) ; Key est le premier refus du plan.
-type PlanRefusedError struct{ Key string }
-
-func (e *PlanRefusedError) Error() string { return "the apply plan refuses the model: " + e.Key }
+// Adds est « Ce que ça ajoute » : ce que le plan d'apply écrirait pour ce
+// modèle sur cette machine. Memory, Disk et Address ne sont là qu'avec une
+// machine. Refusal est la clé du premier refus du plan (un port pris, un nom
+// pris) : la fiche reste rendue, ses lignes de plan sont alors vides.
+type Adds struct {
+	Units     []AddedUnit
+	Folders   []string
+	Ports     []directory.PublishedPort
+	Variables VariablesLine
+	Memory    *MemoryLine
+	Disk      *DiskLine
+	Address   *AddressLine
+	Backup    Backup
+	Refusal   string
+}
 
 // WhatItAdds demande au plan d'apply ce que le modèle déclarerait sur la
 // machine (la machine Kagu quand elle est vide), sans rien écrire, et y joint
@@ -193,17 +198,22 @@ func (m *Manifest) WhatItAdds(ctx context.Context, row catalog.Model, machineID 
 	if err != nil {
 		return Adds{}, err
 	}
+	adds := Adds{Backup: BackupNone}
+	if destinations > 0 {
+		adds.Backup = BackupPlanned
+	}
 	if !plan.Applicable() {
-		return Adds{}, &PlanRefusedError{Key: plan.Problems[0].Key}
+		adds.Refusal = plan.Problems[0].Key
+		if facts != nil {
+			adds.addMachineLines(row, *facts)
+		}
+		return adds, nil
 	}
 	wanted, found := plan.createdService()
 	if !found {
 		return Adds{}, errors.New("the apply plan creates no service for the model")
 	}
-	adds := Adds{Folders: wanted.FreshDataDirs(), Ports: wanted.PublishedPorts(), Backup: BackupNone}
-	if destinations > 0 {
-		adds.Backup = BackupPlanned
-	}
+	adds.Folders, adds.Ports = wanted.FreshDataDirs(), wanted.PublishedPorts()
 	for _, unit := range wanted.Units {
 		adds.Units = append(adds.Units, AddedUnit{Name: unit.Name, Image: unit.Image, Version: unit.Version})
 	}

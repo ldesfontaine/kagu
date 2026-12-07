@@ -1256,11 +1256,13 @@ puis y joint ce que la machine dit :
 | Sauvegarde | `none` (« sans sauvegarde », R-SAUV-5) tant qu'aucune destination externe n'existe, `planned` ensuite | Rendue |
 
 Coûts : le plan est calculé sur l'état d'aujourd'hui, un modèle que le plan
-refuserait (nom ou port pris) rend ce refus, pas une fiche ; le serveur ne sait
+refuserait (nom ou port pris) garde sa fiche (200) et porte ce refus dans
+`adds.refusal` ; le serveur ne sait
 pas quel volume porte la racine des services de l'agent, il lit « / » ; une
-`needs` qui n'est pas lisible compte comme « ne dit rien ». Les variables
-(tirées, à saisir) viendront avec leur format (D3) : le plan d'`apply` d'aujourd'hui
-n'en connaît aucune.
+`needs` qui n'est pas lisible compte comme « ne dit rien ». La ligne des
+variables (tirées, à saisir ; `adds.variables`) est rendue : vide, avec
+« Aucune variable à tirer ni à saisir », tant que le modèle n'a pas de
+`variables:`.
 
 #### L'installation par setup
 

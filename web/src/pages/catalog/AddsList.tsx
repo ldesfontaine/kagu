@@ -15,6 +15,7 @@ export function AddsList({ adds }: { adds: ModelAdds }) {
   const { memory, disk, address } = adds;
   return (
     <>
+      {adds.refusal !== "" && <Note tone="danger">{t(adds.refusal)}</Note>}
       <KeyValue
         label={t("catalog.adds_units")}
         value={
@@ -63,6 +64,7 @@ export function AddsList({ adds }: { adds: ModelAdds }) {
         label={t("catalog.adds_ports")}
         value={adds.ports.length === 0 ? t("catalog.adds_no_port") : <span className="mono">{adds.ports.map((port) => t("catalog.adds_port_line", port.published, port.target)).join(", ")}</span>}
       />
+      <KeyValue label={t("catalog.adds_variables")} value={<VariablesText variables={adds.variables} t={t} />} />
       {address !== undefined && (
         <KeyValue
           label={t("catalog.adds_address")}
@@ -79,4 +81,16 @@ function diskText(disk: NonNullable<ModelAdds["disk"]>, bytes: (count: number) =
     return t("catalog.disk_unknown_text", bytes(disk.needed));
   }
   return disk.needed === 0 ? t("catalog.disk_free_text", bytes(disk.free)) : t("catalog.disk_text", bytes(disk.needed), bytes(disk.free));
+}
+
+function VariablesText({ variables, t }: { variables: ModelAdds["variables"]; t: Translate }) {
+  if (variables.drawn.length === 0 && variables.asked.length === 0) {
+    return <>{t("catalog.adds_no_variable")}</>;
+  }
+  return (
+    <span className="stack gap-8">
+      {variables.drawn.length > 0 && <span className="mono">{t("catalog.adds_variables_drawn", variables.drawn.join(", "))}</span>}
+      {variables.asked.length > 0 && <span className="mono">{t("catalog.adds_variables_asked", variables.asked.join(", "))}</span>}
+    </span>
+  );
 }

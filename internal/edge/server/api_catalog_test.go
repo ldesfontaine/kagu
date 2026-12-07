@@ -61,6 +61,11 @@ type wantCatalogAdd struct {
 	Backup struct {
 		State string `json:"state"` // none | planned
 	} `json:"backup"`
+	Variables *struct {
+		Drawn []string `json:"drawn"`
+		Asked []string `json:"asked"`
+	} `json:"variables"`
+	Refusal string `json:"refusal"`
 }
 
 func (ts *testServer) catalogDetail(t *testing.T, name, machineID string) wantCatalogDetail {
@@ -360,6 +365,12 @@ func TestCatalogDetailListsUnitsFoldersPortsAndVariablesWithoutAMachine(t *testi
 	if adds.Memory != nil || adds.Disk != nil {
 		t.Fatalf("sans machine, ni mémoire ni disque : %+v %+v", adds.Memory, adds.Disk)
 	}
+	// Le modèle n'a pas de `variables:` : la ligne est là, vide et explicite
+	// (deux listes présentes, pas absentes).
+	if adds.Variables == nil || adds.Variables.Drawn == nil || adds.Variables.Asked == nil ||
+		len(adds.Variables.Drawn) != 0 || len(adds.Variables.Asked) != 0 {
+		t.Fatalf("variables = %+v, want les listes tirées et à saisir présentes et vides", adds.Variables)
+	}
 }
 
 // Une machine inconnue est un 404, pas une fiche sans ses lignes.
@@ -436,8 +447,15 @@ func TestCatalogDetailTheApplyPlanRefusalIsRendered(t *testing.T) {
 	server.seedMachineForCatalog(t)
 	server.seedDirectory(t)
 	server.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
-	got := callAPI(server.Server, http.MethodGet, "/api/catalog/nextcloud?machine="+remoteID, nil)
-	if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "directory.compose_service_taken" {
-		t.Fatalf("%d %s, want 422 directory.compose_service_taken (le plan d'apply refuse le nom)", got.Code, got.Body.String())
+	// La fiche reste rendue (200, titre, résumé) ; le refus du plan est dans adds.
+	detail := server.catalogDetail(t, "nextcloud", remoteID)
+	if detail.Title == "" || detail.Name != "nextcloud" {
+		t.Fatalf("fiche = %+v, want la carte du modèle rendue malgré le refus", detail.wantCatalogEntry)
+	}
+	if detail.Adds.Refusal != "directory.compose_service_taken" {
+		t.Fatalf("refus = %q, want directory.compose_service_taken (le plan d'apply refuse le nom)", detail.Adds.Refusal)
+	}
+	if len(detail.Adds.Units) != 0 {
+		t.Fatalf("unités = %+v, want aucune : le plan refuse", detail.Adds.Units)
 	}
 }

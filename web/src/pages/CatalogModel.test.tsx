@@ -30,6 +30,8 @@ function adds(over: Partial<ModelAdds>): ModelAdds {
     folders: ["data/app"],
     ports: [{ published: 2222, target: 22 }],
     backup: { state: "none" },
+    variables: { drawn: [], asked: [] },
+    refusal: "",
     ...over,
   };
 }
@@ -100,6 +102,19 @@ test("la sauvegarde dit l'état rendu par l'API", () => {
 
 test("l'adresse : le port quand il n'y a pas de proxy, l'adresse sinon", () => {
   expect(render({ address: { kind: "port", url: "", port: 8081 } })).toContain("catalog.address_port(8081)");
-  expect(render({ address: { kind: "url", url: "nextcloud.exemple.fr", port: 0 } })).toContain("nextcloud.exemple.fr");
+  expect(render({ address: { kind: "url", url: "nextcloud.example.org", port: 0 } })).toContain("nextcloud.example.org");
   expect(render({ address: { kind: "none", url: "", port: 0 } })).toContain("catalog.address_none");
+});
+
+// Le modèle n'a pas de variables : la ligne le dit, elle n'est pas muette.
+test("la ligne des variables dit qu'il n'y en a aucune", () => {
+  expect(render({})).toContain("catalog.adds_no_variable");
+  expect(render({ variables: { drawn: ["DB_PASSWORD"], asked: ["ADMIN_EMAIL"] } })).toContain("catalog.adds_variables_asked(ADMIN_EMAIL)");
+});
+
+// Le plan refuse : la fiche reste là, le refus est dit avec sa clé.
+test("le refus du plan est porté par la fiche", () => {
+  const page = render({ refusal: "directory.compose_service_taken" });
+  expect(page).toContain("directory.compose_service_taken");
+  expect(page).toContain("Nextcloud");
 });

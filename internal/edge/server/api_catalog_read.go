@@ -98,6 +98,15 @@ type catalogAddsJSON struct {
 	Ports   []catalogPortJSON   `json:"ports"`
 	Address *catalogAddressJSON `json:"address,omitempty"`
 	Backup  catalogBackupJSON   `json:"backup"`
+	// Variables : tirées et à saisir ; vides tant que le modèle n'en déclare pas.
+	Variables catalogVariablesJSON `json:"variables"`
+	// Refusal : la clé du refus du plan d'apply, vide sinon.
+	Refusal string `json:"refusal"`
+}
+
+type catalogVariablesJSON struct {
+	Drawn []string `json:"drawn"`
+	Asked []string `json:"asked"`
 }
 
 type catalogDetailJSON struct {
@@ -112,7 +121,12 @@ func catalogAddsOf(adds manifest.Adds) catalogAddsJSON {
 		Ports: httpx.ConvertAll(adds.Ports, func(port directory.PublishedPort) catalogPortJSON {
 			return catalogPortJSON{Published: port.Host, Target: port.Target}
 		}),
-		Backup: catalogBackupJSON{State: string(adds.Backup)},
+		Backup:  catalogBackupJSON{State: string(adds.Backup)},
+		Refusal: adds.Refusal,
+		Variables: catalogVariablesJSON{
+			Drawn: append([]string{}, adds.Variables.Drawn...),
+			Asked: append([]string{}, adds.Variables.Asked...),
+		},
 	}
 	if adds.Memory != nil {
 		shown.Memory = &catalogMemoryJSON{Needed: adds.Memory.Needed, LowestFree: adds.Memory.LowestFree, Level: string(adds.Memory.Level)}
@@ -156,11 +170,6 @@ func (s *Server) getCatalogModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adds, err := s.manifest.WhatItAdds(ctx, row, machineID, facts, destinations)
-	var refused *manifest.PlanRefusedError
-	if errors.As(err, &refused) {
-		s.apiRefuse(w, http.StatusUnprocessableEntity, refused.Key)
-		return
-	}
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}
