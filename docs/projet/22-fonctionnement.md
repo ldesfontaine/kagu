@@ -4215,6 +4215,10 @@ le rapprochement des deux est dit dans la section suivante.
   **409** : c'est un état, la même demande passerait ailleurs. `DELETE
   /api/directory/services/{id}?ignore=true` supprime le service puis ignore ce
   que ses conteneurs laissent (voir « Les propositions »).
+  Un service qui a un dossier sur sa machine (géré ou libre) ne se supprime
+  pas par là : **409** `directory.service_has_folder`, avec le plan (`folders`),
+  déclaration et dossier intacts ; on le retire, puis on le purge (R-D1-8).
+  Même refus pour `?ignore=true` et pour `apply --prune`.
 - **L'interface** : la recherche à plat (`/services`) et la liste Projets
   (« Comment on se repère »), la fiche d'un service et l'assistant (déclaration et édition, « Les fenêtres
   d'une saisie »). **Il n'y a plus d'onglet Conteneurs** : la liste des
