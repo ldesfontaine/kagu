@@ -285,6 +285,7 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		manifest.KeyWarnAddress:       {"service.addresses"},
 		manifest.KeyWarnProbePrivate:  {"probe.target"},
 		manifest.KeyWarnSocle:         {"project.name"},
+		manifest.KeyWarnEnvSecret:     {"unit.env"},
 	}
 	pending := map[string][]string{
 		// Né avec command et entrypoint (T06-10) et health (T06-36) ; D2 y ajoute ses champs.
