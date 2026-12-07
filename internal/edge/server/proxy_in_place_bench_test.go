@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -13,21 +12,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 )
 
-// Le banc du critère de la rubrique 8 : « la route collée telle quelle dans un
-// Traefik en place, le verdict passe au vert ». Il ne tourne que si l'image de
-// Traefik et celle du service de réponse sont données (KAGU_BANC_TRAEFIK_IMAGE,
-// KAGU_BANC_WHOAMI_IMAGE : version et empreinte épinglées, v3.5.3 éprouvée) et
-// que podman est là : le bac à sable de la préparation n'a ni l'un ni l'autre.
+// Le banc de la route collée : « la route en forme fichier, collée telle quelle
+// dans un Traefik en place, fait répondre le service ». Il ne tourne que si
+// l'image de Traefik et celle du service de réponse sont données, chacune par
+// son empreinte (KAGU_BANC_TRAEFIK_IMAGE, KAGU_BANC_WHOAMI_IMAGE :
+// nom@sha256:…, v3.5.3 éprouvée) et que podman est là.
 //
 // Deux limites, dites ici pour que personne ne les contourne :
-//   - le verdict ne se connecte jamais à la boucle locale ni à un pont (R-D5-11,
-//     T07-04) : sur un banc, Traefik est joint par HTTP sur la boucle locale
-//     par la ligne « réponse » du banc, pas par le moteur du verdict ;
-//   - le certificat du banc est celui d'une autorité de test, pas Let's Encrypt.
+//   - seule la forme « fichier » est jouée ; les étiquettes, Caddy et nginx ne
+//     le sont pas ;
+//   - le certificat est celui par défaut de Traefik (le résolveur vise une
+//     adresse qui ne répond pas), pas celui de Let's Encrypt.
+//
+// Le verdict vert après collage n'est pas joué ici : il relève de E07-21 et
+// E07-02 (le verdict ne se connecte jamais à la boucle locale, R-D5-11).
 const (
 	benchTraefikImage = "KAGU_BANC_TRAEFIK_IMAGE"
 	benchWhoamiImage  = "KAGU_BANC_WHOAMI_IMAGE"
@@ -81,6 +82,12 @@ func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	if traefikImage == "" || whoamiImage == "" {
 		t.Skip("banc Traefik : " + benchTraefikImage + " et " + benchWhoamiImage + " absents")
 	}
+	for _, image := range []string{traefikImage, whoamiImage} {
+		if !strings.Contains(image, "@sha256:") {
+			t.Fatalf("banc Traefik : image %q sans empreinte (nom@sha256:…)", image)
+		}
+	}
+	t.Logf("images : traefik=%s whoami=%s", traefikImage, whoamiImage)
 	if _, err := exec.LookPath("podman"); err != nil {
 		t.Skip("banc Traefik : podman absent")
 	}
@@ -145,7 +152,7 @@ func askTraefik(client *http.Client, hostPort, host string) (traefikAnswer, erro
 	return traefikAnswer{Code: response.StatusCode, Body: string(body)}, err
 }
 
-func TestR_ADR_6_ThePastedRouteMakesTheVerdictGreen(t *testing.T) {
+func TestR_ADR_6_ThePastedRouteIsServedByTraefik(t *testing.T) {
 	bench := newProxyBench(t, "traefik")
 	bench.holdPorts(t, 80, 443)
 	bench.addAddress(t, "wiki.example.org", "/", 8080)
@@ -155,9 +162,12 @@ func TestR_ADR_6_ThePastedRouteMakesTheVerdictGreen(t *testing.T) {
 	}
 
 	// Avant le collage : Traefik ne connaît pas le nom, il répond 404.
+	t.Logf("route collée :\n%s", file)
 	before := traefikBench(t, "")
-	if answer := before("wiki.example.org"); answer.Code != http.StatusNotFound {
-		t.Fatalf("avant la route : %d, 404 attendu", answer.Code)
+	answerBefore := before("wiki.example.org")
+	t.Logf("avant : %d", answerBefore.Code)
+	if answerBefore.Code != http.StatusNotFound {
+		t.Fatalf("avant la route : %d, 404 attendu", answerBefore.Code)
 	}
 	// Collée telle quelle, sans une retouche : le nom répond.
 	after := traefikBench(t, file)
@@ -165,19 +175,8 @@ func TestR_ADR_6_ThePastedRouteMakesTheVerdictGreen(t *testing.T) {
 	if answer.Code != http.StatusOK {
 		t.Fatalf("après la route collée : %d %q, 200 attendu", answer.Code, answer.Body)
 	}
+	t.Logf("après : %d", answer.Code)
 	if !strings.Contains(answer.Body, "Hostname") {
 		t.Errorf("la réponse n'est pas celle du service : %q", answer.Body)
-	}
-
-	// Le verdict : la ligne « réponse » du banc est ce que Traefik vient de
-	// répondre ; le moteur du verdict est celui de T07-04 (seams du banc).
-	judge := &stubJudge{verdicts: map[string]directory.Verdict{"wiki.example.org": goodStub.verdict(time.Now())}}
-	bench.directory.SetAddressJudge(judge)
-	addresses, err := bench.directory.CheckAddresses(context.Background(), bench.serviceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(addresses) != 1 || addresses[0].Verdict == nil || addresses[0].Verdict.Tone() != directory.ToneOK {
-		t.Errorf("verdict %+v, vert attendu", addresses)
 	}
 }
