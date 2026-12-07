@@ -1,7 +1,7 @@
 import type { Counts } from "../api/counts";
 import type { Machine } from "../api/machines";
 import type { IconName } from "../components/Icon";
-import { projectsPath } from "./hierarchy";
+import { catalogPagePath, projectsPath } from "./hierarchy";
 
 // Le registre des modules : seul lieu qui sait qu'un module a une entrée de
 // menu, un onglet de fiche ou un premier geste de configuration. Le serveur
@@ -99,6 +99,7 @@ const fixedEntries: { key: string; label: string; href: string; icon: IconName; 
     rank: 30,
     counter: (counts) => (counts.machines.total > 0 ? { value: counts.machines.total, hot: counts.machines.online < counts.machines.total } : null),
   },
+  { key: "catalog", label: "nav.catalog", href: catalogPagePath, icon: "grid", rank: 35 },
 ];
 
 // Paramètres n'est pas un module : il est en bas du menu, au-dessus de la langue

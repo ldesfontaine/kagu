@@ -25,6 +25,12 @@ func KnowsPrepare(announced machine.OrderKinds) bool {
 	return announced.Announces(string(KindDockerDeploy), DockerPrepareRevision)
 }
 
+// MinFreeDiskBytes est la place libre sous la racine des services en dessous de
+// laquelle l'agent n'écrit rien (disk_full) : une image qui se tire et se
+// décompresse prend de la place. Le serveur la lit aussi, pour bloquer avant
+// ce que l'agent refuserait (R-D6-9).
+const MinFreeDiskBytes = 2 << 30
+
 // AnnouncesCurrentDockerOrders dit si l'agent a annoncé docker.deploy et
 // docker.update à DockerDeployRevision.
 func AnnouncesCurrentDockerOrders(announced machine.OrderKinds) bool {

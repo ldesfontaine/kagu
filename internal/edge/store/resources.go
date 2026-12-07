@@ -94,6 +94,22 @@ func (db *DB) LatestSample(ctx context.Context, machineID string) (resource.Samp
 	return sample, err
 }
 
+// LowestFreeMemory rend le plus bas libre d'une machine depuis `since`, lu
+// dans le brut : les étages horaire et journalier ne gardent que des
+// moyennes, un creux d'une minute n'y est plus.
+func (db *DB) LowestFreeMemory(ctx context.Context, machineID string, since time.Time) (int64, error) {
+	var lowest sql.NullInt64
+	err := db.sql.QueryRowContext(ctx, `SELECT MIN(mem_total - mem_used) FROM machine_samples
+		WHERE machine_id = ? AND sampled_at >= ?`, machineID, since.Unix()).Scan(&lowest)
+	if err != nil {
+		return 0, fmt.Errorf("read lowest free memory: %w", err)
+	}
+	if !lowest.Valid {
+		return 0, resource.ErrNoSample
+	}
+	return lowest.Int64, nil
+}
+
 // LatestSamples rend le dernier échantillon de chaque machine qui en a un,
 // avec ses volumes.
 func (db *DB) LatestSamples(ctx context.Context) ([]resource.Sample, error) {

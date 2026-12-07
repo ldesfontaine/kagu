@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
@@ -43,4 +44,38 @@ func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release 
 		return err
 	})
 	return outcome, err
+}
+
+const catalogModelColumns = `name, version, source, digest, title, summary, category, nature,
+	COALESCE(needs_memory, ''), COALESCE(needs_disk, ''), fragment`
+
+// La dernière version de chaque nom : une version d'un modèle ne se réécrit
+// pas, la plus haute est celle qu'on montre.
+const newestCatalogModels = `SELECT ` + catalogModelColumns + ` FROM catalog_models AS model
+	WHERE version = (SELECT MAX(version) FROM catalog_models WHERE name = model.name)`
+
+func scanCatalogModel(row scanner) (catalog.Model, error) {
+	var model catalog.Model
+	err := row.Scan(&model.Name, &model.Version, &model.Source, &model.Digest, &model.Title, &model.Summary,
+		&model.Category, &model.Nature, &model.NeedsMemory, &model.NeedsDisk, &model.Fragment)
+	return model, err
+}
+
+// ListCatalogModels rend la dernière version de chaque modèle, par nom.
+func (db *DB) ListCatalogModels(ctx context.Context) ([]catalog.Model, error) {
+	rows, err := db.sql.QueryContext(ctx, newestCatalogModels+` ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list catalog models: %w", err)
+	}
+	return collect(rows, scanCatalogModel)
+}
+
+// GetCatalogModel rend la dernière version d'un modèle ; catalog.ErrNotFound
+// si le nom n'y est pas.
+func (db *DB) GetCatalogModel(ctx context.Context, name string) (catalog.Model, error) {
+	model, err := scanCatalogModel(db.sql.QueryRowContext(ctx, newestCatalogModels+` AND name = ?`, name))
+	if errors.Is(err, sql.ErrNoRows) {
+		return catalog.Model{}, catalog.ErrNotFound
+	}
+	return model, err
 }

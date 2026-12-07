@@ -41,13 +41,9 @@ const (
 	// l'ordre échoue (le serveur lui laisse une heure).
 	composeUpTimeout = 10 * time.Minute
 	versionTimeout   = 20 * time.Second
-	// Une image qui se tire et se décompresse prend de la place : en dessous
-	// de ce libre, rien ne s'écrit.
-	minFreeBytes = 2 << 30
-
-	composeFileName = "compose.yml"
-	envFileName     = ".env"
-	dataDirName     = "data"
+	composeFileName  = "compose.yml"
+	envFileName      = ".env"
+	dataDirName      = "data"
 	// Le dossier d'un service n'est traversé que par le compte de l'agent
 	// (R-D1-14) : une image root dans son conteneur peut poser un setuid dans
 	// data/, qu'un autre compte de la machine ne doit pas pouvoir atteindre.
@@ -557,7 +553,7 @@ func (t dockerTools) checkPrerequisites(ctx context.Context, root string) ([]age
 	if err != nil {
 		return summary, failWith(agentwire.ReasonPathUnwritable, err)
 	}
-	if free < minFreeBytes {
+	if free < agentwire.MinFreeDiskBytes {
 		return summary, failWith(agentwire.ReasonDiskFull, fmt.Errorf("%d bytes free under %s", free, root))
 	}
 	return summary, nil

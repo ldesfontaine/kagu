@@ -47,6 +47,9 @@ type Model struct {
 	Nature      string
 	NeedsMemory string
 	NeedsDisk   string
+	// Source est d'où le modèle vient (SourceRelease, SourceImport) ; seule la
+	// lecture du catalogue en base la pose.
+	Source string
 	// Digest est « sha256: » et l'empreinte de model.yml.
 	Digest string
 	// Fragment est model.yml tel qu'écrit : la déclaration d'un service en
