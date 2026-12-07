@@ -26,7 +26,7 @@ internal/edge/server/httpx/        # les gestes de réponse que la racine et ses
 internal/edge/server/servertest/   # ce que les tests de server et de ses sous-paquets partagent
 internal/kit/wait/waittest/        # attendre une condition dans un test (borne de 30 s)
 internal/kit/goldentest/           # comparer une sortie à son fichier de référence, drapeau -update
-internal/kit/testkit/              # les petits gestes de test partagés : racine vide, port fermé, empreinte, JSON
+internal/kit/testkit/              # les petits gestes de test partagés : racine vide, port fermé, empreinte, JSON, saute hors CI et échoue sous CI (`SkipOutsideCI`)
 web/                               # le front React : src/, public/, dist/ embarqué par web/embed.go
 migrations/                        # SQL numéroté, embarqué ; 001_schema.sql est le schéma lisible
 scripts/familles.tsv               # la table ancien chemin → nouveau chemin du rangement par famille

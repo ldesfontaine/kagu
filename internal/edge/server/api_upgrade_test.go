@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -249,6 +250,10 @@ func TestUpgrade_AHostileTagIsNeverOfferedNorWritten(t *testing.T) {
 // avant : rien n'est écrit.
 type failingSender struct {
 	afterLock bool
+}
+
+func (f failingSender) SendAndAwait(context.Context, action.ServiceOrder, time.Duration) (action.Result, error) {
+	return action.Result{}, action.ErrMachineOffline
 }
 
 func (f failingSender) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {

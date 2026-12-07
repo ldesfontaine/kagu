@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 )
 
@@ -19,7 +20,9 @@ import (
 // dans un Traefik en place, fait répondre le service ». Il ne tourne que si
 // l'image de Traefik et celle du service de réponse sont données, chacune par
 // son empreinte (KAGU_BANC_TRAEFIK_IMAGE, KAGU_BANC_WHOAMI_IMAGE :
-// nom@sha256:…, v3.5.3 éprouvée) et que podman est là.
+// nom@sha256:…, v3.5.3 éprouvée) et que podman est là. `make test` les pose
+// (épinglées dans le Makefile). Sans CI le banc saute s'il manque quelque
+// chose ; avec CI il échoue.
 //
 // Deux limites, dites ici pour que personne ne les contourne :
 //   - seule la forme « fichier » est jouée ; les étiquettes, Caddy et nginx ne
@@ -71,6 +74,29 @@ func podman(t *testing.T, arguments ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// benchGap dit ce qui manque au banc, vide si rien. Sans CI le banc saute sur
+// ce manque ; avec CI il échoue (comme le banc MinIO).
+func benchGap(traefikImage, whoamiImage string, podmanFound bool) string {
+	switch {
+	case traefikImage == "":
+		return benchTraefikImage + " absent : make test le passe"
+	case whoamiImage == "":
+		return benchWhoamiImage + " absent : make test le passe"
+	case !podmanFound:
+		return "podman absent : le coureur doit le fournir"
+	}
+	return ""
+}
+
+// benchGate arrête le test quand le banc ne peut pas tourner : un échec sous
+// CI, un saut sinon (testkit.SkipOutsideCI).
+func benchGate(t testing.TB, traefikImage, whoamiImage string, podmanFound bool) {
+	t.Helper()
+	if reason := benchGap(traefikImage, whoamiImage, podmanFound); reason != "" {
+		testkit.SkipOutsideCI(t, "banc Traefik : "+reason, "banc Traefik : "+reason)
+	}
+}
+
 // traefikBench lance Traefik avec la configuration statique de la fiche D5 §5
 // (entrées web et websecure, résolveur nommé letsencrypt, fournisseur file sur un
 // dossier de routes), le service de réponse sur le même réseau sous le nom
@@ -79,18 +105,14 @@ func podman(t *testing.T, arguments ...string) string {
 func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	t.Helper()
 	traefikImage, whoamiImage := os.Getenv(benchTraefikImage), os.Getenv(benchWhoamiImage)
-	if traefikImage == "" || whoamiImage == "" {
-		t.Skip("banc Traefik : " + benchTraefikImage + " et " + benchWhoamiImage + " absents")
-	}
+	_, podmanErr := exec.LookPath("podman")
+	benchGate(t, traefikImage, whoamiImage, podmanErr == nil)
 	for _, image := range []string{traefikImage, whoamiImage} {
 		if !strings.Contains(image, "@sha256:") {
 			t.Fatalf("banc Traefik : image %q sans empreinte (nom@sha256:…)", image)
 		}
 	}
 	t.Logf("images : traefik=%s whoami=%s", traefikImage, whoamiImage)
-	if _, err := exec.LookPath("podman"); err != nil {
-		t.Skip("banc Traefik : podman absent")
-	}
 	directory := t.TempDir()
 	routes := filepath.Join(directory, "routes")
 	if err := os.Mkdir(routes, 0o755); err != nil {
@@ -178,5 +200,64 @@ func TestR_ADR_6_ThePastedRouteIsServedByTraefik(t *testing.T) {
 	t.Logf("après : %d", answer.Code)
 	if !strings.Contains(answer.Body, "Hostname") {
 		t.Errorf("la réponse n'est pas celle du service : %q", answer.Body)
+	}
+}
+
+func TestR_ADR_6_TheBenchGapIsNamedWhenSomethingIsMissing(t *testing.T) {
+	const traefik, whoami = "t@sha256:a", "w@sha256:b"
+	cases := []struct {
+		name            string
+		traefik, whoami string
+		podman          bool
+		want            string
+	}{
+		{"complete", traefik, whoami, true, ""},
+		{"no traefik image", "", whoami, true, benchTraefikImage + " absent : make test le passe"},
+		{"no whoami image", traefik, "", true, benchWhoamiImage + " absent : make test le passe"},
+		{"no podman", traefik, whoami, false, "podman absent : le coureur doit le fournir"},
+	}
+	for _, c := range cases {
+		if got := benchGap(c.traefik, c.whoami, c.podman); got != c.want {
+			t.Errorf("%s : benchGap = %q, attendu %q", c.name, got, c.want)
+		}
+	}
+}
+
+// gateTB note le sort que benchGate donne au test.
+type gateTB struct {
+	testing.TB
+	failed, skipped bool
+}
+
+func (g *gateTB) Helper()      {}
+func (g *gateTB) Fatal(...any) { g.failed = true }
+func (g *gateTB) Skip(...any)  { g.skipped = true }
+
+func TestR_ADR_6_TheBenchGapFailsInCISkipsElsewhere(t *testing.T) {
+	cases := []struct {
+		name, ci             string
+		wantFailed, wantSkip bool
+	}{
+		{"CI set", "true", true, false},
+		{"CI empty", "", false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("CI", c.ci)
+			fake := &gateTB{}
+			benchGate(fake, "", "whoami", true)
+			if fake.failed != c.wantFailed || fake.skipped != c.wantSkip {
+				t.Errorf("failed=%v skipped=%v, attendu %v et %v", fake.failed, fake.skipped, c.wantFailed, c.wantSkip)
+			}
+		})
+	}
+}
+
+func TestR_ADR_6_TheBenchRunsWhenNothingIsMissing(t *testing.T) {
+	t.Setenv("CI", "true")
+	fake := &gateTB{}
+	benchGate(fake, "traefik", "whoami", true)
+	if fake.failed || fake.skipped {
+		t.Errorf("failed=%v skipped=%v, attendu ni l'un ni l'autre", fake.failed, fake.skipped)
 	}
 }

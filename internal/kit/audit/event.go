@@ -139,6 +139,9 @@ const (
 	ServiceMove Action = "service.move"
 	// La prise en main (R-D1-1) : le dossier et le projet Compose se figent.
 	ServiceManage Action = "service.manage"
+	// « Rendre la main » (R-D1-1) : un service pris en main et pas encore
+	// démarré redevient observé ; rien ne bouge sur sa machine.
+	ServiceUnadopt Action = "service.unadopt"
 	// La purge (R-D1-8) : le dossier effacé sur la machine, puis la
 	// déclaration. La ligne garde le nom et la machine.
 	ServicePurge Action = "service.purge"
@@ -325,7 +328,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
+		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

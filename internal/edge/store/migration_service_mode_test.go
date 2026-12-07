@@ -206,6 +206,8 @@ func TestR_D1_1_ModeIsObservedManagedOrFree(t *testing.T) {
 // seconde (R-OBJ-7) ; un service observé n'a pas de dossier à lui.
 func TestDeclaredServicesFolder_RefusesASecondServiceOnTheSameFolder(t *testing.T) {
 	db := migrateBeforeServiceMode(t, time.Now())
+	// Le code d'aujourd'hui lit la base, migrations suivantes jouées.
+	applyMigrationsAfter(t, db, 62)
 	ctx := context.Background()
 	exec(t, db, `UPDATE declared_services SET folder = 'twin' WHERE id IN ('svc_twin_a', 'svc_twin_b')`)
 	exec(t, db, `UPDATE declared_services SET mode = 'managed', environment_id = 'env_blog' WHERE id = 'svc_twin_a'`)
@@ -229,6 +231,8 @@ func TestDeclaredServicesFolder_RefusesASecondServiceOnTheSameFolder(t *testing.
 // projet y partagent son dossier.
 func TestR_D1_7_AProjectFolderIsNeverAServiceFolder(t *testing.T) {
 	db := migrateBeforeServiceMode(t, time.Now())
+	// Le code d'aujourd'hui lit la base, migrations suivantes jouées.
+	applyMigrationsAfter(t, db, 62)
 	ctx := context.Background()
 	if got := modeOf(t, db, "svc_wiki"); got != "managed/running/wiki" {
 		t.Fatalf("svc_wiki is %q", got)
@@ -291,6 +295,8 @@ func TestDeclaration_RefusesTheComposeProjectOfAManagedService(t *testing.T) {
 // tire son état de ses conteneurs (R-D1-1).
 func TestSetDeclaredServiceLife_TouchesOnlyAServiceWithItsFolder(t *testing.T) {
 	db := migrateBeforeServiceMode(t, time.Now())
+	// Le code d'aujourd'hui lit la base, migrations suivantes jouées.
+	applyMigrationsAfter(t, db, 62)
 	ctx := context.Background()
 	for service, want := range map[string]bool{"svc_blog": true, "svc_side": false, "svc_absent": false} {
 		changed, err := db.SetDeclaredServiceLife(ctx, service, directory.LifeFailed)

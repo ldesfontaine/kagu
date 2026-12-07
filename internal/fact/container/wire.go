@@ -94,14 +94,22 @@ type Observed struct {
 	State          State  `json:"state"`
 	ExitCode       int    `json:"exit_code"`
 	// Tué par le noyau faute de mémoire ; un agent plus vieux ne le dit pas.
-	OOMKilled    bool         `json:"oom_killed,omitempty"`
-	Health       Health       `json:"health,omitempty"`
-	RestartCount int          `json:"restart_count"`
-	Ports        []Port       `json:"ports,omitempty"`
-	NetworkMode  string       `json:"network_mode,omitempty"`
-	Privileged   bool         `json:"privileged,omitempty"`
-	Networks     []Attachment `json:"networks,omitempty"`
-	DependsOn    []Dependency `json:"depends_on,omitempty"`
+	OOMKilled    bool   `json:"oom_killed,omitempty"`
+	Health       Health `json:"health,omitempty"`
+	RestartCount int    `json:"restart_count"`
+	Ports        []Port `json:"ports,omitempty"`
+	NetworkMode  string `json:"network_mode,omitempty"`
+	Privileged   bool   `json:"privileged,omitempty"`
+	// Ce que la prise en main lit (R-MODE-5) : chaque montage, sa source sur
+	// la machine et son chemin dans le conteneur ; les capacités ajoutées et
+	// les périphériques de l'hôte ; une image construite sur la machine (sans
+	// empreinte tirée). Absents chez un agent plus vieux.
+	Mounts         []Mount      `json:"mounts,omitempty"`
+	CapAdd         []string     `json:"cap_add,omitempty"`
+	Devices        []string     `json:"devices,omitempty"`
+	ImageBuiltHere bool         `json:"image_built_here,omitempty"`
+	Networks       []Attachment `json:"networks,omitempty"`
+	DependsOn      []Dependency `json:"depends_on,omitempty"`
 	// Les instances que l'environnement du conteneur désigne ; absent sans le
 	// droit observe.env, et le serveur le retire d'un agent qui ne l'a pas.
 	EnvTargets []EnvTarget `json:"env_targets,omitempty"`
@@ -113,6 +121,34 @@ type Observed struct {
 	StartedAt  *time.Time        `json:"started_at,omitempty"`
 	FinishedAt *time.Time        `json:"finished_at,omitempty"`
 }
+
+// Mount est un montage d'un conteneur : un volume nommé (MountVolume, Name
+// porte son nom) ou un chemin de l'hôte (MountBind). Source est le chemin
+// sur la machine, Destination celui dans le conteneur. Nature dit, pour un
+// MountBind, si la source est un dossier ou un fichier (relevée par l'agent,
+// sans lire le contenu) ; vide quand l'agent n'a pas pu la lire, ou chez un
+// agent plus vieux.
+type Mount struct {
+	Type        string `json:"type"`
+	Name        string `json:"name,omitempty"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	Nature      string `json:"nature,omitempty"`
+}
+
+// Les montages que le relevé garde : ceux qui portent des données. Un tmpfs
+// n'en porte pas.
+const (
+	MountBind   = "bind"
+	MountVolume = "volume"
+)
+
+// La nature de la source d'un MountBind. Tout ce qui n'est pas un dossier
+// (fichier, lien, socket) est un fichier : rien ne s'y copie comme un dossier.
+const (
+	MountDir  = "dir"
+	MountFile = "file"
+)
 
 // Event est un événement Docker traduit par l'agent : l'action, l'état et
 // la santé qu'elle implique (vides si elle n'en change pas), et le

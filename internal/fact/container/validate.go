@@ -3,6 +3,7 @@ package container
 import (
 	"math"
 	"net/netip"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -134,6 +135,9 @@ func validateContainer(container Observed, now time.Time) (Observed, []discard, 
 	var targetDiscards []discard
 	container.EnvTargets, targetDiscards = keepEnvTargets(container)
 	discards = append(discards, targetDiscards...)
+	var hostDiscards []discard
+	container.Mounts, container.CapAdd, container.Devices, hostDiscards = keepHostAccess(container)
+	discards = append(discards, hostDiscards...)
 	return container, discards, checkContainer(container, now)
 }
 
@@ -330,4 +334,67 @@ func isHealth(health Health) bool {
 
 func isTooLate(at, now time.Time) bool {
 	return at.After(now.Add(maxFutureSkew))
+}
+
+// keepHostAccess garde, un par un, les montages, les capacités ajoutées et les
+// périphériques dans leurs bornes : un chemin absolu, propre, sans caractère
+// de contrôle, MaxPathLength au plus. Un élément hors bornes est écarté seul,
+// le conteneur reste.
+func keepHostAccess(container Observed) ([]Mount, []string, []string, []discard) {
+	var mounts []Mount
+	var discards []discard
+	for _, mount := range container.Mounts {
+		if len(mounts) >= MaxMountsPerContainer || !isHostMount(mount) {
+			discards = append(discards, discard{"mount of container " + container.Name, "type, nom ou chemin illisible, ou trop de montages"})
+			continue
+		}
+		mounts = append(mounts, mount)
+	}
+	capAdd, capDiscards := keepWithin(container.CapAdd, isCapability, "capability of container "+container.Name)
+	devices, deviceDiscards := keepWithin(container.Devices, isHostPath, "device of container "+container.Name)
+	return mounts, capAdd, devices, slices.Concat(discards, capDiscards, deviceDiscards)
+}
+
+func keepWithin(values []string, valid func(string) bool, subject string) ([]string, []discard) {
+	var kept []string
+	var discards []discard
+	for _, value := range values {
+		if len(kept) >= MaxPrivilegesPerContainer || !valid(value) {
+			discards = append(discards, discard{subject, "valeur illisible ou trop de valeurs"})
+			continue
+		}
+		kept = append(kept, value)
+	}
+	return kept, discards
+}
+
+func isHostMount(mount Mount) bool {
+	switch mount.Type {
+	case MountBind:
+		if mount.Name != "" {
+			return false
+		}
+	case MountVolume:
+		if mount.Name == "" || len(mount.Name) > MaxNameLength || untrusted.HasControl(mount.Name) || mount.Nature != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	if mount.Nature != "" && mount.Nature != MountDir && mount.Nature != MountFile {
+		return false
+	}
+	return isHostPath(mount.Source) && isHostPath(mount.Destination)
+}
+
+// isHostPath : un chemin absolu et propre, tel que Docker le rend.
+func isHostPath(candidate string) bool {
+	return candidate != "" && len(candidate) <= MaxPathLength && path.IsAbs(candidate) &&
+		path.Clean(candidate) == candidate && !untrusted.HasControl(candidate)
+}
+
+// isCapability : le nom d'une capacité Linux, tel que Docker le rend
+// (« NET_ADMIN », « CAP_SYS_ADMIN »).
+func isCapability(name string) bool {
+	return name != "" && len(name) <= MaxLabelKeyLength && shape.PrintableASCII(name)
 }

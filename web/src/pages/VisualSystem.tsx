@@ -41,6 +41,7 @@ import { SearchBox } from "../components/SearchBox";
 import { SectionHead } from "../components/SectionHead";
 import { Select } from "../components/Select";
 import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
+import { ServiceMark } from "../components/ServiceMark";
 import { StatusPill } from "../components/StatusPill";
 import { StepTrail } from "../components/StepTrail";
 import { List, RowLink, RowText, RowWhen, Table } from "../components/Table";
@@ -358,6 +359,8 @@ export function VisualSystem() {
               <RightPill state="unknown" />
               <StatusPill word={t("state.online")} tone="ok" />
               <StatusPill word={t("visual.states.unknown_tone")} tone="degraded" />
+              <ServiceMark mark="unmanaged" />
+              <ServiceMark mark="free" />
               <Pill tone="neutral" dot={false}>
                 {version}
               </Pill>

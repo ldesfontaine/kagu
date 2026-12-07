@@ -118,6 +118,11 @@ func indexUnits(declared []Service) unitIndex {
 			switch declaredService.Origin {
 			case OriginCompose:
 				keepFirst(index.byCompose, composeKey(declaredService.MachineID, declaredService.ComposeProject, unit.Name), unit.ID)
+				// Pris en main, pas encore démarré : l'ancien conteneur, lancé
+				// sous l'ancien projet, reste le sien (ARB-77, P10).
+				if declaredService.Life == LifeDeclared && declaredService.FormerComposeProject != "" {
+					keepFirst(index.byCompose, composeKey(declaredService.MachineID, declaredService.FormerComposeProject, unit.Name), unit.ID)
+				}
 			case OriginContainer:
 				keepFirst(index.byName, nameKey(declaredService.MachineID, unit.ContainerName), unit.ID)
 			case OriginBinary:

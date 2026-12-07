@@ -14,7 +14,8 @@ import (
 
 const containerColumns = `id, machine_id, name, group_name, container_id, image, image_id, state, exit_code,
 	health, restart_count, ports, network_mode, privileged, depends_on, created_at, started_at, finished_at, first_seen_at, last_seen_at, archived_at,
-	compose_service, compose_dir, compose_file, oom_killed, killed, stop_requested, label_service, label_unit, label_invalid`
+	compose_service, compose_dir, compose_file, oom_killed, killed, stop_requested, label_service, label_unit, label_invalid,
+	mounts, cap_add, devices, image_built_here`
 
 // Le rattachement à l'annuaire se lit avec la fiche. Il ne s'écrit pas
 // comme le reste, l'unité est vérifiée à l'écriture : voir upsertContainer.
@@ -198,12 +199,24 @@ func upsertContainer(ctx context.Context, tx *sql.Tx, item container.Container) 
 	if err != nil {
 		return fmt.Errorf("encode dependencies: %w", err)
 	}
+	mounts, err := encodeList(item.Mounts)
+	if err != nil {
+		return fmt.Errorf("encode mounts: %w", err)
+	}
+	capAdd, err := encodeList(item.CapAdd)
+	if err != nil {
+		return fmt.Errorf("encode cap_add: %w", err)
+	}
+	devices, err := encodeList(item.Devices)
+	if err != nil {
+		return fmt.Errorf("encode devices: %w", err)
+	}
 	// L'unité se lit en sous-requête : si l'annuaire l'a supprimée depuis
 	// que le rapprochement l'a nommée, la fiche s'écrit « non déclarée »
 	// plutôt que de faire échouer la clé étrangère et perdre le rapport.
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO containers (`+containerColumns+`, unit_id, match_level)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			(SELECT id FROM service_units WHERE id = ?),
 			CASE WHEN EXISTS (SELECT 1 FROM service_units WHERE id = ?) THEN ? ELSE '' END)
 		ON CONFLICT (id) DO UPDATE SET
@@ -215,6 +228,7 @@ func upsertContainer(ctx context.Context, tx *sql.Tx, item container.Container) 
 			last_seen_at = excluded.last_seen_at, archived_at = excluded.archived_at,
 			compose_service = excluded.compose_service, compose_dir = excluded.compose_dir, compose_file = excluded.compose_file,
 			label_service = excluded.label_service, label_unit = excluded.label_unit, label_invalid = excluded.label_invalid,
+			mounts = excluded.mounts, cap_add = excluded.cap_add, devices = excluded.devices, image_built_here = excluded.image_built_here,
 			unit_id = excluded.unit_id, match_level = excluded.match_level`,
 		item.ID, item.MachineID, item.Name, item.Group, item.ContainerID, item.Image, item.ImageID,
 		string(item.State), item.ExitCode, string(item.Health), item.RestartCount, ports,
@@ -223,6 +237,7 @@ func upsertContainer(ctx context.Context, tx *sql.Tx, item container.Container) 
 		item.FirstSeenAt.Unix(), item.LastSeenAt.Unix(), nullableTime(item.ArchivedAt),
 		item.ComposeService, item.ComposeDir, item.ComposeFile, boolToInt(item.OOMKilled), boolToInt(item.Killed), boolToInt(item.StopRequested),
 		item.Labels.Service, item.Labels.Unit, boolToInt(item.Labels.Invalid),
+		mounts, capAdd, devices, boolToInt(item.ImageBuiltHere),
 		item.UnitID, item.UnitID, string(item.MatchLevel))
 	if err != nil {
 		return fmt.Errorf("upsert container %s: %w", item.ID, err)
@@ -561,15 +576,16 @@ func (db *DB) PurgeContainers(ctx context.Context, transitionsBefore, archivedBe
 
 func scanContainer(row scanner) (container.Container, error) {
 	var item container.Container
-	var state, health, ports, dependsOn, matchLevel, policy string
+	var state, health, ports, dependsOn, mounts, capAdd, devices, matchLevel, policy string
 	var unitID sql.NullString
-	var privileged, oomKilled, killed, stopRequested, labelInvalid int
+	var privileged, oomKilled, killed, stopRequested, labelInvalid, builtHere int
 	var createdAt, firstSeen, lastSeen int64
 	var startedAt, finishedAt, archivedAt sql.NullInt64
 	err := row.Scan(&item.ID, &item.MachineID, &item.Name, &item.Group, &item.ContainerID, &item.Image, &item.ImageID,
 		&state, &item.ExitCode, &health, &item.RestartCount, &ports, &item.NetworkMode, &privileged, &dependsOn,
 		&createdAt, &startedAt, &finishedAt, &firstSeen, &lastSeen, &archivedAt,
 		&item.ComposeService, &item.ComposeDir, &item.ComposeFile, &oomKilled, &killed, &stopRequested, &item.Labels.Service, &item.Labels.Unit, &labelInvalid,
+		&mounts, &capAdd, &devices, &builtHere,
 		&unitID, &matchLevel, &policy, &item.DeclaredServiceID)
 	if err != nil {
 		return container.Container{}, err
@@ -587,11 +603,21 @@ func scanContainer(row scanner) (container.Container, error) {
 	item.Kind, item.State, item.Health = container.KindContainer, container.State(state), container.Health(health)
 	item.UpdatePolicy = container.UpdatePolicy(policy)
 	item.Privileged = privileged != 0
+	item.ImageBuiltHere = builtHere != 0
 	if err := json.Unmarshal([]byte(ports), &item.Ports); err != nil {
 		return container.Container{}, fmt.Errorf("decode ports of %s: %w", item.ID, err)
 	}
 	if err := json.Unmarshal([]byte(dependsOn), &item.DependsOn); err != nil {
 		return container.Container{}, fmt.Errorf("decode dependencies of %s: %w", item.ID, err)
+	}
+	if err := json.Unmarshal([]byte(mounts), &item.Mounts); err != nil {
+		return container.Container{}, fmt.Errorf("decode mounts of %s: %w", item.ID, err)
+	}
+	if err := json.Unmarshal([]byte(capAdd), &item.CapAdd); err != nil {
+		return container.Container{}, fmt.Errorf("decode cap_add of %s: %w", item.ID, err)
+	}
+	if err := json.Unmarshal([]byte(devices), &item.Devices); err != nil {
+		return container.Container{}, fmt.Errorf("decode devices of %s: %w", item.ID, err)
 	}
 	item.CreatedAt = time.Unix(createdAt, 0).UTC()
 	item.FirstSeenAt = time.Unix(firstSeen, 0).UTC()

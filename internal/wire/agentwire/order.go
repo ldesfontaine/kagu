@@ -219,6 +219,10 @@ const (
 	ReasonComposeTooOld     = "compose_too_old"
 	ReasonDiskFull          = "disk_full"
 	ReasonComposeFailed     = "compose_failed"
+	// docker.env_names n'a pas lu le .env d'un conteneur : pas de Compose, un
+	// dossier hors de la forme d'un chemin simple, un .env absent, qui n'est
+	// pas un fichier ordinaire, trop grand ou que dotenv refuse.
+	ReasonEnvUnread = "env_unread"
 	// Une montée de version qui n'a pas tenu : l'agent est revenu à la
 	// version d'avant et elle va bien (rolled_back_version) ; docker.rollback
 	// demandé hors d'une fenêtre de santé ouverte (no_pending_update). Quand
@@ -349,7 +353,7 @@ func RefusalReasons() []string {
 		ReasonNoPrevious, ReasonPreviousIdentical, ReasonGuardMissing, ReasonBelowFloor,
 		ReasonRolledBackTimeout, ReasonRolledBackCrash, ReasonRollbackFailed,
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
-		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonRolledBackVersion, ReasonNoPendingUpdate,
+		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonEnvUnread, ReasonRolledBackVersion, ReasonNoPendingUpdate,
 		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy,
 		ReasonPathDenied, ReasonDockerDenied,
 		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
@@ -418,6 +422,10 @@ type ActionResult struct {
 	// qui a tourné ; absent pour les autres ordres, et pour un ordre refusé
 	// avant toute écriture.
 	Deploy *DeployReport `json:"deploy,omitempty"`
+	// Les noms des variables du .env lus par docker.env_names, triés, la forme
+	// de DeployReport.EnvNames ; jamais une valeur. Absent pour les autres
+	// ordres.
+	EnvNames []string `json:"env_names,omitempty"`
 }
 
 // DeployReport est la section deploy d'un résultat (R-D2-1).

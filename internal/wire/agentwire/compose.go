@@ -187,7 +187,7 @@ func IsComposePort(port string) bool {
 // IsComposeDataPath : un chemin absolu dans le conteneur, déjà propre, jamais
 // « / » ; sans « : », il ne peut pas ajouter d'option au montage.
 func IsComposeDataPath(target string) bool {
-	return shape.DataPath(target) && path.Clean(target) == target
+	return shape.CleanDataPath(target)
 }
 
 // IsComposeEnvKey : le nom d'une variable, que Compose et le shell lisent
@@ -758,6 +758,12 @@ func dataVolumePrefix(dir string) string {
 }
 
 const composeDataPrefix = "./" + composeDataRoot + "/"
+
+// DataDirPath rend le chemin d'un dossier de données dans le dossier du
+// service, data/<dir> : celui que Compose monte.
+func DataDirPath(dir string) string {
+	return path.Join(composeDataRoot, dir)
+}
 
 // CheckCompose dit si un compose.yml reçu dans un ordre est exactement celui
 // que RenderCompose écrirait pour ce projet, ce service, ces dossiers de

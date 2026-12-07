@@ -196,6 +196,9 @@ type DirectoryService interface {
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
+	// UnadoptService rend la main tant que le service n'a pas démarré
+	// (R-D1-1, T06-14).
+	UnadoptService(ctx context.Context, id string) (directory.Service, error)
 	// CheckAddresses refait et garde le verdict des adresses du service, et
 	// les rend ; directory.ErrNotFound si le service n'existe pas.
 	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
@@ -522,10 +525,13 @@ type Server struct {
 	// montée (control_upgrade.go) ; releases est nil sans clé de version.
 	upgradeCopies UpgradeCopier
 	releases      *release.Library
-	restic        ResticService
-	deploy        Deployer
-	live          Live
-	logStreams    atomic.Int32
+	// catalogSync relit la bibliothèque après un import (R-D6-4) ; nil sans
+	// clé de version.
+	catalogSync CatalogSyncer
+	restic      ResticService
+	deploy      Deployer
+	live        Live
+	logStreams  atomic.Int32
 	// Le limiteur de la racine, par source : les connexions, les changements
 	// de mot de passe et les jetons d'API.
 	authLimit *ratelimit.BySource
@@ -628,6 +634,8 @@ type Options struct {
 	// control_upgrade.go.
 	UpgradeCopies UpgradeCopier
 	Releases      *release.Library
+	// CatalogSync remplit le catalogue depuis la bibliothèque des versions.
+	CatalogSync CatalogSyncer
 	// Restic rend l'aperçu de la page Sauvegardes et ses gestes restic ; voir
 	// api_restic.go. ResticAgent écrit la section restic du signal et les
 	// résultats des sauvegardes ; ResticRelay est le relais des sources qui ne
@@ -725,6 +733,7 @@ func New(opts Options) (*Server, error) {
 		backups:       opts.Backups,
 		upgradeCopies: opts.UpgradeCopies,
 		releases:      opts.Releases,
+		catalogSync:   opts.CatalogSync,
 		restic:        opts.Restic,
 		deploy:        opts.Deploy,
 		live:          opts.Live,
