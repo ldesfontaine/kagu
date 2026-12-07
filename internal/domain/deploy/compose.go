@@ -21,12 +21,15 @@ import (
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
 // fichier, octet pour octet. address est l'hôte de la première adresse du
 // service, vide s'il n'en a pas : c'est la valeur de ${address}. L'adresse
-// fixe du proxy n'est pas encore posée (D5).
+// fixe, kagu-proxy et host-gateway ne se posent que sur l'unité « proxy » du
+// service du socle qui fournit le proxy (R-D5-15) : la forme vient d'ici,
+// jamais d'une clé de l'apply.
 func Render(service directory.Service, address string) (compose []byte, dataDirs []string, err error) {
 	if err := check(service); err != nil {
 		return nil, nil, err
 	}
 	units := make([]agentwire.ComposeUnit, 0, len(service.Units))
+	seatsTheProxy := service.SeatsTheProxy()
 	for _, unit := range service.Units {
 		env, err := renderedEnv(unit.Env, address)
 		if err != nil {
@@ -36,7 +39,7 @@ func Render(service directory.Service, address string) (compose []byte, dataDirs
 			Name: unit.Name, Image: imageOf(unit), Ports: unit.Ports, DataMounts: composeMountsOf(unit.DataMounts),
 			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
 			Env: env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health,
-			JoinProxy: unit.JoinProxy, Files: composeFilesOf(unit.Files), ConfDir: unit.ConfDir,
+			JoinProxy: unit.JoinProxy, ProxySeat: seatsTheProxy && unit.Name == agentwire.ProxySeatUnit, Files: composeFilesOf(unit.Files), ConfDir: unit.ConfDir,
 		})
 	}
 	compose, dataDirs, err = agentwire.RenderCompose(service.ComposeProject, service.ID, units)
@@ -87,7 +90,7 @@ func refusalOf(err error) error {
 	switch {
 	case errors.Is(err, agentwire.ErrComposeProject):
 		return directory.ErrComposeProjectInvalid
-	case errors.Is(err, agentwire.ErrComposeUnits):
+	case errors.Is(err, agentwire.ErrComposeUnits), errors.Is(err, agentwire.ErrComposeProxySeat):
 		return directory.ErrUnitsInvalid
 	case errors.Is(err, agentwire.ErrComposeUnitName):
 		return directory.ErrUnitNameInvalid

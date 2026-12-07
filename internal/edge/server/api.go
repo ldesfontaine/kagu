@@ -40,7 +40,13 @@ const (
 )
 
 func (s *Server) readAPI(w http.ResponseWriter, r *http.Request, into any) bool {
-	if !readBounded(w, r, into, maxAPIBody) {
+	return s.readAPIWithin(w, r, into, maxAPIBody)
+}
+
+// readAPIWithin lit comme readAPI sous une autre borne : celle d'un corps qui
+// porte des fichiers déclarés (bodyLimitOf).
+func (s *Server) readAPIWithin(w http.ResponseWriter, r *http.Request, into any, limit int64) bool {
+	if !readBounded(w, r, into, limit) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return false
 	}

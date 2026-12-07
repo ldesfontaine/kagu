@@ -55,6 +55,11 @@ type ComposeUnit struct {
 	// JoinProxy : l'unité rejoint le réseau que son service, et lui seul,
 	// partage avec le proxy (R-ADR-9).
 	JoinProxy bool
+	// ProxySeat : l'unité est le proxy de la machine, seule sur kagu-proxy, à
+	// l'adresse fixe, avec host-gateway (R-D5-15). Le serveur ne la pose que
+	// sur l'unité « proxy » du service du socle qui fournit le proxy ; l'agent
+	// la rejuge sur ce qu'il tient lui-même.
+	ProxySeat bool
 	// Files : les fichiers déclarés, dans l'ordre de l'annuaire, montés en
 	// lecture seule après les données ; avec ConfDir, conf/<unité> entier
 	// s'y monte (D4).
@@ -91,6 +96,9 @@ var (
 	ErrComposeDataPath  = errors.New("data path is not a clean absolute path, or is mounted twice")
 	ErrComposeDataDir   = errors.New("data dir is not one folder under data, or lands on another one")
 	ErrComposeTooLarge  = errors.New("compose file is larger than an order carries")
+	// ErrComposeProxySeat : la place du proxy sur une autre unité que
+	// « proxy », deux fois, ou avec le réseau d'un service.
+	ErrComposeProxySeat = errors.New("proxy seat is held by the proxy unit alone, once")
 	// ErrComposeNotOurs : le texte reçu n'est pas celui que RenderCompose
 	// écrirait.
 	ErrComposeNotOurs = errors.New("compose file is not the one the server renders")
@@ -320,6 +328,21 @@ func ProxyNetworkOf(serviceID string) string {
 	return brand.ProxyNetwork + "-" + serviceID
 }
 
+// La place du proxy (R-D5-15, R-D5-18) : kagu-proxy est le réseau du proxy
+// seul. Plage fixe, passerelle en .1, proxy en .2 ; la plage dynamique
+// (ip_range) n'atteint pas .2, aucun autre conteneur ne peut le recevoir,
+// même proxy arrêté.
+const (
+	ProxySeatUnit    = "proxy"
+	ProxySeatSubnet  = "172.31.255.0/24"
+	ProxySeatGateway = "172.31.255.1"
+	ProxySeatAddress = "172.31.255.2"
+	ProxySeatRange   = "172.31.255.128/25"
+	// host-gateway fait pointer ce nom sur docker0, quel que soit le réseau
+	// du conteneur : c'est par lui que le proxy joint serve.
+	proxySeatHost = "host.docker.internal:host-gateway"
+)
+
 // La forme du fichier. Rien d'autre ne s'y écrit. Les réseaux du proxy sont
 // créés par l'agent, jamais par Compose : external.
 type composeFile struct {
@@ -351,6 +374,7 @@ type composeService struct {
 	Environment map[string]quotedText `yaml:"environment,omitempty"`
 	DependsOn   map[string]dependency `yaml:"depends_on,omitempty"`
 	Healthcheck *healthcheck          `yaml:"healthcheck,omitempty"`
+	ExtraHosts  []quotedText          `yaml:"extra_hosts,omitempty"`
 	Networks    *unitNetworks         `yaml:"networks,omitempty"`
 	MemLimit    string                `yaml:"mem_limit,omitempty"`
 	Labels      map[string]string     `yaml:"labels"`
@@ -369,12 +393,21 @@ type loggingOptions struct {
 }
 
 // unitNetworks : le réseau du proxy qu'une unité rejoint, écrit comme la
-// liste [default, ce réseau].
+// liste [default, ce réseau] ; la place du proxy s'écrit en carte, avec son
+// adresse fixe, et sans default : kagu-proxy est sa seule route.
 type unitNetworks struct {
 	proxyNetwork string
+	seat         bool
+}
+
+type seatNetwork struct {
+	Address string `yaml:"ipv4_address"`
 }
 
 func (n unitNetworks) MarshalYAML() (any, error) {
+	if n.seat {
+		return map[string]seatNetwork{n.proxyNetwork: {Address: ProxySeatAddress}}, nil
+	}
 	return []string{defaultNetwork, n.proxyNetwork}, nil
 }
 
@@ -461,6 +494,9 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	if err != nil {
 		return nil, nil, err
 	}
+	if !holdsOneProxySeat(units) {
+		return nil, nil, ErrComposeProxySeat
+	}
 	file := composeFile{Name: project}
 	for _, unit := range units {
 		entry, err := composeServiceOf(serviceID, unit, healthy)
@@ -542,10 +578,31 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 	return entry, nil
 }
 
-// addProxyNetwork place l'unité sur le réseau de son service (R-ADR-9). La
-// forme de l'unité du proxy vient avec T07-01.
+// holdsOneProxySeat : au plus une unité du fichier tient la place du proxy,
+// l'unité « proxy », qui ne rejoint aussi aucun réseau de service.
+func holdsOneProxySeat(units []ComposeUnit) bool {
+	seats := 0
+	for _, unit := range units {
+		if !unit.ProxySeat {
+			continue
+		}
+		seats++
+		if unit.Name != ProxySeatUnit || unit.JoinProxy {
+			return false
+		}
+	}
+	return seats <= 1
+}
+
+// addProxyNetwork place l'unité sur le réseau de son service (R-ADR-9), ou,
+// pour le proxy, sur kagu-proxy à l'adresse fixe, avec host-gateway
+// (R-D5-15).
 func (entry *composeService) addProxyNetwork(serviceID string, unit ComposeUnit) {
-	if unit.JoinProxy {
+	switch {
+	case unit.ProxySeat:
+		entry.Networks = &unitNetworks{proxyNetwork: brand.ProxyNetwork, seat: true}
+		entry.ExtraHosts = []quotedText{proxySeatHost}
+	case unit.JoinProxy:
 		entry.Networks = &unitNetworks{proxyNetwork: ProxyNetworkOf(serviceID)}
 	}
 }
@@ -711,10 +768,11 @@ const composeDataPrefix = "./" + composeDataRoot + "/"
 // commentaire, une clé de plus (privileged, network_mode, cap_add, pid,
 // volumes vers l'hôte…) ou un « $ » que Compose interpolerait le font refuser.
 func CheckCompose(compose, project, serviceID string, dataDirs []string, files []OrderFile) error {
-	if len(compose) > MaxComposeBytes || strings.ContainsRune(compose, '$') {
-		return ErrComposeNotOurs
+	services, err := readComposeServices(compose)
+	if err != nil {
+		return err
 	}
-	units, err := readComposeUnits(compose)
+	units, err := composeUnitsOf(services)
 	if err != nil {
 		return err
 	}
@@ -728,15 +786,24 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string, files [
 	return nil
 }
 
-// readComposeUnits relit les unités d'un compose, dans l'ordre du fichier.
-func readComposeUnits(compose string) ([]ComposeUnit, error) {
+// readComposeServices lit les services d'un compose.yml reçu, sous les
+// mêmes bornes que CheckCompose.
+func readComposeServices(compose string) (yaml.Node, error) {
 	var read struct {
 		Services yaml.Node `yaml:"services"`
 	}
-	if err := yaml.Unmarshal([]byte(compose), &read); err != nil || read.Services.Kind != yaml.MappingNode {
-		return nil, ErrComposeNotOurs
+	if len(compose) > MaxComposeBytes || strings.ContainsRune(compose, '$') {
+		return yaml.Node{}, ErrComposeNotOurs
 	}
-	pairs := read.Services.Content
+	if err := yaml.Unmarshal([]byte(compose), &read); err != nil || read.Services.Kind != yaml.MappingNode {
+		return yaml.Node{}, ErrComposeNotOurs
+	}
+	return read.Services, nil
+}
+
+// composeUnitsOf relit chaque unité du nœud « services ».
+func composeUnitsOf(services yaml.Node) ([]ComposeUnit, error) {
+	pairs := services.Content
 	units := make([]ComposeUnit, 0, len(pairs)/2)
 	for index := 0; index+1 < len(pairs); index += 2 {
 		unit, err := composeUnitOf(pairs[index], pairs[index+1])
@@ -746,6 +813,27 @@ func readComposeUnits(compose string) ([]ComposeUnit, error) {
 		units = append(units, unit)
 	}
 	return units, nil
+}
+
+// ProxySeatUnits rend les unités d'un compose.yml reçu qui réclament la place
+// du proxy (la carte kagu-proxy). Le fichier le dit, il ne l'accorde pas :
+// l'agent juge la place sur ce qu'il tient lui-même (R-D5-15).
+func ProxySeatUnits(compose string) ([]string, error) {
+	services, err := readComposeServices(compose)
+	if err != nil {
+		return nil, err
+	}
+	units, err := composeUnitsOf(services)
+	if err != nil {
+		return nil, err
+	}
+	var claimants []string
+	for _, unit := range units {
+		if unit.ProxySeat {
+			claimants = append(claimants, unit.Name)
+		}
+	}
+	return claimants, nil
 }
 
 // composeUnitOf relit une unité : l'image, la commande, les ports, les
@@ -806,13 +894,19 @@ func composeUnitOf(key, value *yaml.Node) (ComposeUnit, error) {
 }
 
 // readProxyNetwork relit les réseaux d'une unité : une liste de deux noms qui
-// commence par default la fait rejoindre le réseau de son service. Les noms
+// commence par default la fait rejoindre le réseau de son service ; la carte
+// de kagu-proxy réclame la place du proxy. Les noms
 // ne sont pas relus : le rendu les écrit depuis le service de l'ordre, la
-// comparaison juge. Une carte est refusée.
+// comparaison juge. Toute autre carte est refusée.
 func (unit *ComposeUnit) readProxyNetwork(networks yaml.Node) bool {
 	switch networks.Kind {
 	case 0:
 		return true
+	case yaml.MappingNode:
+		// La carte de la place du proxy : l'adresse et extra_hosts ne sont pas
+		// relus, le rendu les écrit, la comparaison juge.
+		unit.ProxySeat = len(networks.Content) == 2 && networks.Content[0].Value == brand.ProxyNetwork
+		return unit.ProxySeat
 	case yaml.SequenceNode:
 		var joined []string
 		if networks.Decode(&joined) != nil || len(joined) != 2 || joined[0] != defaultNetwork {

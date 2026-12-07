@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // La plus longue valeur qu'un champ du diff d'une déclaration montre : une
@@ -53,8 +54,7 @@ func (s *Server) boundedVerb(offered verb.Verb, next http.HandlerFunc) http.Hand
 		if s.failed(w, r, publicURLRefusal(request, before), nil) {
 			return
 		}
-		declared := declaredServiceDefinition(request).Complete()
-		declared = keepingApplyFields(before, declared)
+		declared := keepingApplyFields(before, declaredServiceDefinition(request)).Complete()
 		if s.failed(w, r, s.checkRegistries(r, before, declared, false), nil) {
 			return
 		}
@@ -104,8 +104,10 @@ func declarantOf(r *http.Request, confirmed bool) directory.Declarant {
 	return directory.DeclaredByPerson
 }
 
-// keepingApplyFields : une déclaration reçue par l'API garde ce que seul
-// apply pose (directory.KeepingApplyFieldsOf) ; rien pour une création.
+// keepingApplyFields : une déclaration reçue par l'API garde les fichiers des
+// unités gardées de before quand elle n'en dit rien (directory.KeepingFilesOf),
+// et ce que seul apply pose (directory.KeepingApplyFieldsOf) ; rien pour une création. À poser avant Complete, qui efface la différence
+// entre une clé absente et une liste vide.
 func keepingApplyFields(before *directory.Service, declared directory.ServiceDefinition) directory.ServiceDefinition {
 	if before == nil {
 		return declared
@@ -290,24 +292,50 @@ type declarationFieldJSON struct {
 	After  string `json:"after"`
 }
 
-// declarationJSON est ce qu'une demande service.declare changerait si elle
-// était confirmée maintenant, contre la déclaration en base : Redefines, ce
+// declarationJSON est ce qu'une demande service.declare ou service.revert
+// changerait si elle était confirmée maintenant : Redefines, ce
 // qui change ce que le service exécute, l'écran le montre en tête et en
 // rouge ; Safe, le reste.
 type declarationJSON struct {
 	Redefines []declarationFieldJSON `json:"redefines"`
 	Safe      []declarationFieldJSON `json:"safe"`
+	Files     []declarationFileJSON  `json:"files"`
 }
 
-// declarationChanges classe la déclaration d'une demande contre celle que la
-// confirmation remplacerait : celle de la base à l'instant de la lecture, ou
-// aucune pour une création. nil pour une demande d'un autre verbe, ou dont le
+// declarationFileJSON est un fichier que la demande ajoute, change ou retire :
+// ses deux contenus entiers, nettoyés ligne à ligne (untrusted.StripLines) et
+// bornés par la taille d'un fichier déclaré, et les noms qu'il cite (Refs,
+// ceux du contenu qui reste : celui d'avant pour un fichier retiré). La
+// différence ligne à ligne se calcule à l'écran.
+type declarationFileJSON struct {
+	Unit   string   `json:"unit"`
+	Name   string   `json:"name"`
+	Path   string   `json:"path"`
+	Change string   `json:"change"`
+	Before string   `json:"before"`
+	After  string   `json:"after"`
+	Refs   []string `json:"refs"`
+}
+
+// declarationChanges rend ce que la confirmation d'une demande changerait
+// à ce que le service exécute : une déclaration (declaredChanges) ou un
+// retour (revertChanges). nil pour une demande d'un autre verbe, ou dont le
 // corps ne se lit pas : l'écran montre alors le corps brut.
 func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Request) (*declarationJSON, error) {
-	if request.Verb != verb.DeclareService {
-		return nil, nil
+	switch request.Verb {
+	case verb.DeclareService:
+		return s.declaredChanges(ctx, request)
+	case verb.RevertService:
+		return s.revertChanges(ctx, request)
 	}
-	declared, readable := declarationIn(request.Body)
+	return nil, nil
+}
+
+// declaredChanges classe la déclaration d'une demande contre celle que la
+// confirmation remplacerait : celle de la base à l'instant de la lecture, ou
+// aucune pour une création.
+func (s *Server) declaredChanges(ctx context.Context, request verbrequest.Request) (*declarationJSON, error) {
+	asked, readable := declaredRequestIn(request.Body)
 	if !readable {
 		return nil, nil
 	}
@@ -315,8 +343,33 @@ func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Req
 	if err != nil {
 		return nil, err
 	}
-	safe, redefines := directory.Classify(definitionOf(before), keepingApplyFields(before, declared))
-	return &declarationJSON{Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe)}, nil
+	declared := keepingApplyFields(before, declaredServiceDefinition(asked)).Complete()
+	safe, redefines := directory.Classify(definitionOf(before), declared)
+	return &declarationJSON{
+		Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe),
+		Files: declarationFilesJSON(directory.FileChanges(definitionOf(before), declared)),
+	}, nil
+}
+
+func changesJSON(safe, redefines []directory.Field) *declarationJSON {
+	return &declarationJSON{Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe)}
+}
+
+func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON {
+	shown := make([]declarationFileJSON, 0, len(changes))
+	for _, change := range changes {
+		kept := change.After
+		if change.Kind == directory.FileRemoved {
+			kept = change.Before
+		}
+		before, _ := untrusted.StripLines(untrusted.Bound(change.Before, agentwire.MaxConfFileBytes))
+		after, _ := untrusted.StripLines(untrusted.Bound(change.After, agentwire.MaxConfFileBytes))
+		shown = append(shown, declarationFileJSON{
+			Unit: shownValue(change.Unit), Name: shownValue(change.Name), Path: shownValue(change.Path), Change: string(change.Kind),
+			Before: before, After: after, Refs: agentwire.FileRefs(kept),
+		})
+	}
+	return shown
 }
 
 func declarationFieldsJSON(fields []directory.Field) []declarationFieldJSON {

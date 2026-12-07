@@ -13,7 +13,7 @@ import type { DeletionPlan } from "./deletion";
 // Les listes sont fermées côté serveur ; le front les traduit par leur mot.
 export type Nature = "application" | "infra";
 // Ce qu'est le service ; vide dans une requête : Kagu la déduit de l'image.
-export type Category = "web" | "sso" | "database" | "security" | "monitoring" | "application";
+export type Category = "web" | "sso" | "database" | "security" | "monitoring" | "application" | "files" | "tools";
 export type Origin = "compose" | "container" | "binary";
 export type Capability = "sso" | "proxy" | "tls" | "backup-target";
 type DeclaredBy = "operator";
@@ -198,6 +198,22 @@ export interface Address {
   // tant qu'elle n'a pas été vérifiée.
   tone: AddressLine["tone"];
   verdict: AddressVerdict | null;
+  // La route à coller dans le proxy en place, composée par le serveur ; nulle
+  // pour une adresse que Kagu route, et hors de la fiche du service.
+  route: AddressRoute | null;
+}
+
+// La route d'une adresse vérifiée seulement. reason : « port_unknown » (pas de
+// port interne) ou « unsafe » (un nom qu'un fichier de proxy ne porte pas sans
+// risque), alors forms est vide. Les notes sont des clés du catalogue.
+export interface AddressRoute {
+  proxy: "traefik" | "nginx" | "caddy" | "unknown";
+  host: string;
+  path: string;
+  target: string;
+  reason: "" | "port_unknown" | "unsafe";
+  forms: { form: "file" | "labels" | "server" | "site"; text: string }[];
+  notes: { key: string; args: Record<string, string> }[];
 }
 
 export interface AddressesResponse {
@@ -210,7 +226,12 @@ export interface DeclaredServiceDetail extends DeclaredService {
   addresses: Address[];
   // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
   proposed_address: string;
+  // Ce que « Régler l'adresse héritée » fera de la public_url : la reprendre en
+  // adresse (take) ou l'effacer (clear) ; vide quand rien n'est à régler.
+  public_url_settlement: PublicURLSettlement;
 }
+
+export type PublicURLSettlement = "take" | "clear" | "";
 
 export interface DeclaredServicesResponse {
   services: DeclaredService[];
@@ -595,6 +616,12 @@ export interface AddressCreated {
 
 export async function addAddress(serviceID: string, body: AddressRequest): Promise<AddressCreated> {
   return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
+}
+
+// Le geste de la personne connectée seule (service.public_url.settle) : le
+// serveur dit s'il a repris la public_url en adresse ou l'a effacée.
+export async function settlePublicURL(serviceID: string): Promise<{ outcome: "take" | "clear" }> {
+  return api.send(route("POST /api/directory/services/{id}/actions/settle-public-url", { id: serviceID }));
 }
 
 export async function removeAddress(serviceID: string, addressID: string): Promise<void> {

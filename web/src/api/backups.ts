@@ -347,6 +347,9 @@ export interface ExternalSource {
   machine_id: string;
   machine_name: string;
   repo_path: string;
+  // La clé publique que la machine a tirée pour un serveur SFTP, à poser chez
+  // le fournisseur ; vide avant sa mise à disposition, et chez S3. Jamais la privée.
+  sftp_public_key: string;
   // null tant que la source n'a pas créé son dépôt (« Tester »).
   provisioned_at: string | null;
   provision_state: "" | "sent" | "succeeded" | "failed" | "refused";
@@ -376,19 +379,23 @@ export interface ExternalVerdict {
   locked: boolean | null;
   scoped: boolean | null;
   single_machine: boolean | null;
-  unlocked_reason: "" | "version_deletable" | "versions_off" | "versions_unreadable" | "inconclusive";
+  unlocked_reason: "" | "version_deletable" | "versions_off" | "versions_unreadable" | "inconclusive" | "sftp";
 }
 
-// Une destination externe : un stockage S3 loué, un dépôt par machine
-// source. Jamais d'identifiant ni de clé de secours.
+// Une destination externe : un stockage S3 ou SFTP loué, un dépôt par machine
+// source. Jamais d'identifiant ni de clé de secours. Chez SFTP, endpoint est
+// « hôte[:port] », bucket et region sont vides, et le verdict n'est jamais
+// verrouillé.
 export interface ExternalDestination {
   id: string;
   name: string;
-  kind: "s3";
+  kind: ExternalKind;
   endpoint: string;
   bucket: string;
   region: string;
   prefix: string;
+  // L'empreinte du serveur SFTP, épinglée au premier test ; vide avant, et chez S3.
+  sftp_host_key_fp: string;
   retention: BackupRetention;
   created_at: string;
   test: ExternalTest;
@@ -562,9 +569,12 @@ export async function restoreResticBackup(machineID: string, backupID: string, s
   return api.send<ActionRun>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore", { id: machineID, backup: backupID }), { snapshot, path, stamp });
 }
 
+export type ExternalKind = "s3" | "sftp";
+
 // Une machine source et ses identifiants chez le fournisseur, bornés à son
 // dossier. Ils partent ici, une fois ; le serveur les scelle et ne les rend
-// jamais.
+// jamais. Chez SFTP, access_key est le compte de la machine et secret_key reste
+// vide : la machine tire sa clé SSH elle-même.
 export interface ExternalSourceRequest {
   machine_id: string;
   access_key: string;
@@ -572,6 +582,7 @@ export interface ExternalSourceRequest {
 }
 
 export interface ExternalDestinationRequest {
+  kind: ExternalKind;
   name: string;
   endpoint: string;
   bucket: string;

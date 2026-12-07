@@ -237,6 +237,8 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// Une sonde liée à un service qui tombe pendant la fenêtre de santé d'un
 	// redéploiement : le veto du serveur (R-VIE-3).
 	probes.SetVetoer(deployer)
+	// Celle que la version prive de sa cible est mise en pause, avec le motif.
+	deployer.SetProbes(probes)
 	// Après un déploiement réussi, l'annuaire refait le verdict des adresses
 	// du service ; le moteur est celui de production (R-ADR-4).
 	declared.SetAddressJudge(directory.NewAddressChecker())
@@ -293,6 +295,7 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		Systemd:         c.systemd,
 		Links:           c.links,
 		HostConnections: c.hostConns,
+		Listening:       c.hostConns,
 		Roles:           c.roles,
 		Host:            c.machines,
 		Proxmox:         c.proxmox,

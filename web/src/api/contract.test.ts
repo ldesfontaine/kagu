@@ -40,7 +40,7 @@ import type { Firewall, FirewallCounts, FirewallDetail, FirewallFlowsResponse, F
 import type { DeletionCount, DeletionPlan } from "./deletion";
 import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceRelease, ServiceReleasesResponse, ServiceUpdate } from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
-import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
+import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ProxyInstall, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
 import type { AppliesResponse, Apply } from "./manifest";
 import type { MCPCheck } from "./mcpCheck";
@@ -52,7 +52,7 @@ import type { SSHMatrixResponse, SSHReport } from "./sshkeys";
 import type { SystemdReport } from "./systemd";
 import type { Current, HistoryResponse, ResourcesResponse } from "./resources";
 import type { Session } from "./session";
-import type { Declaration, DeclarationField, VerbRequest, VerbRequestsResponse } from "./verbRequests";
+import type { Declaration, DeclarationField, DeclarationFile, VerbRequest, VerbRequestsResponse } from "./verbRequests";
 import type { Incident, IncidentsResponse, PublicStatus, StatusComponent, StatusComponentsResponse } from "./status";
 import type { Step } from "../lib/steps";
 
@@ -134,6 +134,15 @@ const lifecycle = shape<NonNullable<Machine["lifecycle"]>>("Lifecycle", {
 });
 
 const capability = shape<Capability>("Capability", { name: value, paths: value });
+const declarationFile = shape<DeclarationFile>("DeclarationFile", {
+  unit: value,
+  name: value,
+  path: value,
+  change: value,
+  before: value,
+  after: value,
+  refs: value,
+});
 const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value });
 const reportedCapability = shape<ReportedCapability>("ReportedCapability", { name: value, paths: value, unavailable: value, until: value });
 const refusalFix = shape<RefusalFix>("RefusalFix", { right: optional(value), machine: optional(value), command: optional(value), exact: optional(value) });
@@ -245,6 +254,7 @@ const machine = shape<Machine>("Machine", machineFields);
 const machineSheet = shape<MachineSheet>("MachineSheet", {
   ...machineFields,
   arrival: shape<Step>("Step", { key: value, state: value, detail: optional(value), at: value }),
+  proxy_install: shape<ProxyInstall>("ProxyInstall", { offered: value, reason: value, environment_id: value }),
 });
 
 const machineStorage = shape<MachineStorage>("MachineStorage", {
@@ -807,6 +817,15 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     path: value,
     kind: value,
     tone: value,
+    route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
+      proxy: value,
+      host: value,
+      path: value,
+      target: value,
+      reason: value,
+      forms: shape("AddressRouteForm", { form: value, text: value }),
+      notes: shape("AddressRouteNote", { key: value, args: dictionaryOf(value) }),
+    }),
     verdict: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["verdict"]>>("AddressVerdict", {
       checked_at: value,
       name: shape("AddressNameLine", addressLine),
@@ -815,6 +834,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     }),
   }),
   proposed_address: value,
+  public_url_settlement: value,
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {
@@ -1320,6 +1340,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
     bucket: value,
     region: value,
     prefix: value,
+    sftp_host_key_fp: value,
     retention: backupRetention,
     created_at: value,
     test: shape<ExternalTest>("ExternalTest", { state: value, reason: value, at: value }),
@@ -1330,6 +1351,7 @@ const backupOverview = shape<BackupOverview>("BackupOverview", {
       machine_id: value,
       machine_name: value,
       repo_path: value,
+      sftp_public_key: value,
       provisioned_at: value,
       provision_state: value,
       provision_reason: value,
@@ -1572,6 +1594,7 @@ const contract: Record<string, Shape<unknown>> = {
       declaration: shape<Declaration>("Declaration", {
         redefines: declarationField,
         safe: declarationField,
+        files: declarationFile,
       }),
       created_at: value,
       expires_at: value,

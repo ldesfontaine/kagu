@@ -7,16 +7,18 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
-// DockerFolderRevision : le numéro de docker.deploy et de docker.update dont
-// l'ordre porte le dossier (QA-33, ARB-40). Un agent qui ne l'annonce pas ne
-// reçoit plus de déploiement : il écrirait le dossier à l'ancienne place.
-const DockerFolderRevision = 2
+// DockerDeployRevision : le numéro unique de docker.deploy et de docker.update.
+// @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
+// ARB-97). Un agent qui annonce moins ne reçoit aucun déploiement, fichier ou
+// non : il écrirait le dossier à l'ancienne place ou refuserait `files`
+// (lecture stricte).
+const DockerDeployRevision = 3
 
-// KnowsServiceFolder dit si l'agent a annoncé docker.deploy et docker.update
-// à ce numéro.
-func KnowsServiceFolder(announced machine.OrderKinds) bool {
-	return announced.Announces(string(KindDockerDeploy), DockerFolderRevision) &&
-		announced.Announces(string(KindDockerUpdate), DockerFolderRevision)
+// AnnouncesCurrentDockerOrders dit si l'agent a annoncé docker.deploy et
+// docker.update à DockerDeployRevision.
+func AnnouncesCurrentDockerOrders(announced machine.OrderKinds) bool {
+	return announced.Announces(string(KindDockerDeploy), DockerDeployRevision) &&
+		announced.Announces(string(KindDockerUpdate), DockerDeployRevision)
 }
 
 // DockerParams sont les paramètres de docker.deploy et de docker.update.

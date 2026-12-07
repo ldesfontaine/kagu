@@ -264,6 +264,11 @@ const (
 	// écrasé ni numéroté en silence) ; le chemin demandé n'est pas dans l'instantané.
 	ReasonPathExists        = "path_exists"
 	ReasonPathNotInSnapshot = "path_not_in_snapshot"
+	// Les raisons d'une destination SFTP : l'hôte présente une autre clé que
+	// celle épinglée ; il n'accepte pas la clé que la source a tirée (elle est
+	// à poser chez le fournisseur).
+	ReasonSFTPHostKeyChanged = "sftp_host_key_changed"
+	ReasonSFTPKeyRefused     = "sftp_key_refused"
 )
 
 // Les raisons d'un refus par ancre de confiance locale (internal/fact/anchor) :
@@ -354,6 +359,7 @@ func RefusalReasons() []string {
 		ReasonResticNotProvisioned, ReasonRetentionInvalid, ReasonRetentionBelowFloor,
 		ReasonContainerMissing, ReasonVolumeUnmounted, ReasonEngineUnsupported, ReasonDumpFailed,
 		ReasonCheckFailed, ReasonRestoreFailed, ReasonRepoEmpty, ReasonPathExists, ReasonPathNotInSnapshot,
+		ReasonSFTPHostKeyChanged, ReasonSFTPKeyRefused,
 	}
 }
 
@@ -397,6 +403,10 @@ type ActionResult struct {
 	// (restic.external.neighbour) ; absentes pour les autres ordres.
 	Witness   *ExternalWitnessReport   `json:"witness,omitempty"`
 	Neighbour *ExternalNeighbourReport `json:"neighbour,omitempty"`
+	// La clé publique tirée et l'empreinte de l'hôte vue par
+	// restic.external.provision chez un serveur SFTP, réussi ou non ; absentes
+	// pour les autres ordres.
+	SFTP *ExternalSFTPReport `json:"sftp,omitempty"`
 	// Les dernières lignes de journal des conteneurs en défaut d'une montée
 	// de version revenue en arrière, valeurs de l'.env masquées ; absent pour
 	// les autres ordres.

@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -39,11 +40,15 @@ const (
 	KeyWarnProbePrivate = "manifest.warn_probe_private"
 	// KeyWarnSocle : un service du projet « socle », qui tient la porte.
 	KeyWarnSocle = "manifest.warn_socle"
+	// KeyWarnEnvSecret : une variable d'`env`, ajoutée ou changée, dont le nom
+	// sent le secret : l'instantané la rend au niveau 0, une valeur secrète
+	// va dans le .env (D1:100).
+	KeyWarnEnvSecret = "directory.env_looks_secret" // #nosec G101 -- une clé de catalogue, pas un secret.
 )
 
 // WarningKeys est l'ordre des signaux en tête du plan.
 func WarningKeys() []string {
-	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnFileSecret, KeyWarnAddress, KeyWarnProbePrivate, KeyWarnSocle}
+	return []string{KeyWarnNewRegistry, KeyWarnRegistryLocal, KeyWarnCommand, KeyWarnFileSecret, KeyWarnAddress, KeyWarnProbePrivate, KeyWarnSocle, KeyWarnEnvSecret}
 }
 
 // Warning est un signal : l'objet du plan qu'il touche, et la valeur qui le
@@ -67,6 +72,7 @@ func (b *builder) warnings(steps []step) []Warning {
 	found = append(found, b.addressWarnings(steps)...)
 	found = append(found, probePrivateWarnings(steps)...)
 	found = append(found, b.socleWarnings(steps)...)
+	found = append(found, envSecretWarnings(steps)...)
 	slices.SortStableFunc(found, func(a, c Warning) int {
 		return cmp.Compare(slices.Index(WarningKeys(), a.Key), slices.Index(WarningKeys(), c.Key))
 	})
@@ -231,6 +237,26 @@ func keepsContent(before []directory.FileDefinition, file directory.FileDefiniti
 	return slices.ContainsFunc(before, func(candidate directory.FileDefinition) bool {
 		return candidate.Name == file.Name && candidate.SHA256 == file.SHA256
 	})
+}
+
+// envSecretWarnings signale chaque variable d'`env` d'un service écrit, ajoutée
+// ou dont la valeur change, dont le nom sent le secret ; rejouée telle
+// quelle, elle ne dit rien de neuf. La valeur est le nom, jamais la valeur de
+// la variable. Le juge du nom est celui de la déclaration.
+func envSecretWarnings(steps []step) []Warning {
+	var found []Warning
+	for _, next := range writtenServices(steps) {
+		for _, unit := range next.service.Wanted.Units {
+			kept := unitNamed(next.service.Before.Units, unit.Name)
+			for _, name := range slices.Sorted(maps.Keys(unit.Env)) {
+				previous, had := kept.Env[name]
+				if directory.EnvNameLooksSecret(name) && (!had || previous != unit.Env[name]) {
+					found = append(found, warningOn(next.change, KeyWarnEnvSecret, name))
+				}
+			}
+		}
+	}
+	return found
 }
 
 // probePrivateWarnings signale une sonde créée, ou dont la cible change, vers

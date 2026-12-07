@@ -282,6 +282,17 @@ func validEnv(env map[string]string) bool {
 	return agentwire.IsComposeEnv(rendered)
 }
 
+// secretNameParts sont les morceaux de nom qui disent un secret (R-SEC-8).
+var secretNameParts = []string{"PASSWORD", "PASSWD", "SECRET", "KEY", "TOKEN"}
+
+// EnvNameLooksSecret dit si le nom d'une variable sent le secret : il porte
+// l'un des morceaux de secretNameParts, sans égard à la casse. Un nom n'est
+// qu'un indice : la déclaration est acceptée, le plan signale.
+func EnvNameLooksSecret(name string) bool {
+	upper := strings.ToUpper(name)
+	return slices.ContainsFunc(secretNameParts, func(part string) bool { return strings.Contains(upper, part) })
+}
+
 // Un binaire n'a pas d'image à interroger : sa seule politique est celle par
 // défaut.
 func (u UnitDefinition) validateUpdatePolicy(origin Origin) error {

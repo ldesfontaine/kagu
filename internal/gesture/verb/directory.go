@@ -10,7 +10,8 @@ import (
 // déployée. Elle est bornée (R-A4-13, R-D1-15) : le serveur calcule le
 // niveau de chaque requête d'un jeton par directory.Classify, liste blanche
 // que ce paquet ne peut pas lire ; une création, ou tout ce qui change ce que
-// le service exécute, dépose une demande. Une image d'un registre local est
+// le service exécute (un fichier déclaré, ajouté, changé ou retiré, compris),
+// dépose une demande. Une image d'un registre local est
 // refusée à tout jeton (R-D1-16). Son inverse est lui-même, avec la
 // déclaration d'avant ; celui d'une création, service.discard, vient avec
 // D6. Un service qui tient la porte (« socle », proxy, SSO) n'est visé par
@@ -98,12 +99,14 @@ func init() {
 	})
 	// Revenir à une version (D2, R-D2-3) : redéployer l'instantané d'une
 	// ancienne version, visée par son seul rang. Il se défait en revenant à
-	// la version quittée. Fermé aux jetons jusqu'à ce que le registre juge ce
-	// que la version visée exécute (R-D2-13, T06-22) : niveau 1 à l'écran.
+	// la version quittée. Borné comme service.declare (R-D2-13, R-GESTE-5) :
+	// le serveur compare la version visée à l'active (deploy.RevertChangesOf)
+	// à chaque requête d'un jeton ; au-delà des versions et empreintes
+	// d'images, une demande. Niveau 1 à l'écran.
 	Default.MustRegister(Verb{
-		ID: "service.revert", Route: "POST /api/directory/services/{id}/actions/revert", Params: []string{"id"}, Body: []string{"number"},
-		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: "service.revert",
-		Level: 1, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+		ID: RevertService, Route: "POST /api/directory/services/{id}/actions/revert", Params: []string{"id"}, Body: []string{"number"},
+		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: RevertService,
+		Level: 1, Token: true, Bounded: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	// Garder une version qui attend une décision (R-VIE-4, R-A4-12) : elle
 	// devient l'active ; rien ne part, elle tourne déjà. Un agent IA ne

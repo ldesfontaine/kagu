@@ -22,7 +22,7 @@ type Proposal struct {
 
 // Propose lit un conteneur non déclaré et en tire une définition que
 // l'opérateur n'a plus qu'à relire : un service Compose est un service
-// (traefik, authelia, crowdsec d'un même projet sont trois propositions), un
+// (le proxy, le SSO et l'IPS d'un même projet sont trois propositions), un
 // conteneur seul est un service. Des répliques d'un service Compose ne font
 // qu'une unité. Le projet Compose reste le groupe d'exécution, jamais un
 // service de plus.
@@ -260,17 +260,42 @@ func FileDefinitionsOf(files []File) []FileDefinition {
 	return definitions
 }
 
-// KeepingApplyFieldsOf rend la déclaration où chaque unité gardée (même
-// identifiant) reprend les fichiers, le conf_dir, les commandes d'avant et
-// migrates_on_start qu'elle a dans before, et le service sa commande de
-// premier démarrage. L'écran et l'API ne portent pas ces champs, posés par
-// apply seul : une déclaration reçue par eux ne les efface pas.
+// KeepingFilesOf rend la déclaration où chaque unité gardée (même
+// identifiant) qui ne dit rien de ses fichiers (Files nil, la clé absente du
+// corps) reprend les fichiers et le conf_dir qu'elle a dans before. Une
+// liste présente, vide comprise, remplace : un conf_dir seul remplace le
+// dossier et garde les fichiers. Un conf_dir vide avec Files nil n'est pas
+// dit : pour le retirer, la liste des fichiers s'envoie.
+func (d ServiceDefinition) KeepingFilesOf(before Service) ServiceDefinition {
+	units := slices.Clone(d.Units)
+	for index, unit := range units {
+		for _, kept := range before.Units {
+			if unit.ID == "" || unit.ID != kept.ID {
+				continue
+			}
+			if unit.Files == nil {
+				units[index].Files = FileDefinitionsOf(kept.Files)
+				if unit.ConfDir == "" {
+					units[index].ConfDir = kept.ConfDir
+				}
+			}
+		}
+	}
+	d.Units = units
+	return d
+}
+
+// KeepingApplyFieldsOf rend la déclaration où chaque unité gardée garde ses
+// fichiers (KeepingFilesOf), ses commandes d'avant et migrates_on_start, et
+// le service sa commande de premier démarrage. L'écran et l'API ne portent
+// pas les trois derniers, posés par apply seul : une déclaration reçue par
+// eux ne les efface pas.
 func (d ServiceDefinition) KeepingApplyFieldsOf(before Service) ServiceDefinition {
+	d = d.KeepingFilesOf(before)
 	units := slices.Clone(d.Units)
 	for index, unit := range units {
 		for _, kept := range before.Units {
 			if unit.ID != "" && unit.ID == kept.ID {
-				units[index].Files, units[index].ConfDir = FileDefinitionsOf(kept.Files), kept.ConfDir
 				units[index].PreDeploy, units[index].MigratesOnStart = cloneCommands(kept.PreDeploy), kept.MigratesOnStart
 			}
 		}

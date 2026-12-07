@@ -270,6 +270,7 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 		manifest.KeyWarnAddress:       {"service.addresses"},
 		manifest.KeyWarnProbePrivate:  {"probe.target"},
 		manifest.KeyWarnSocle:         {"project.name"},
+		manifest.KeyWarnEnvSecret:     {"unit.env"},
 	}
 	// Aucun signal n'attend plus son champ : les commandes de D2 sont lues
 	// (T06-20).

@@ -29,14 +29,14 @@ func verifyCommand(binary string, place Place, passwordFile string, tail ...stri
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
-	location, placeEnv, err := place.resolve()
+	location, placeEnv, options, err := place.resolve()
 	if err != nil {
 		return Command{}, err
 	}
 	if !filepath.IsAbs(passwordFile) {
 		return Command{}, errCommandRepository
 	}
-	args := append([]string{"-r", location, "--no-cache"}, tail...)
+	args := append(append(options, "-r", location, "--no-cache"), tail...)
 	env := append([]string{commandPath, commandLocale, envPasswordFile + "=" + passwordFile}, placeEnv...)
 	return Command{Binary: binary, Args: args, Env: env}, nil
 }

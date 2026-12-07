@@ -11,7 +11,7 @@ import (
 
 // La table des connexions de l'hôte se relit toutes les quinze secondes : un
 // instantané manque ce qui dure moins que sa période, et un client qui revient
-// toutes les minutes doit y tomber. Lecture seule de /proc/net/tcp, aucun
+// toutes les minutes doit y tomber. Lecture seule, par hostconn, aucun
 // droit demandé : tout compte la lit.
 const connectionsPeriod = 15 * time.Second
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"maps"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 // champ de la déclaration ; le réécrire quand le corps le porte (poser le
 // champ, retirer le t.Skip), sans toucher aux tests qui l'appellent.
 // declaredServiceRequestOf (api_directory_gaps.go) doit alors porter le
-// champ jusqu'au corps. Restent en saut : join_proxy et les fichiers déclarés.
+// champ jusqu'au corps. Reste en saut : join_proxy.
 
 // withFirstUnit rend une copie de la déclaration dont la première unité est
 // éditée ; la déclaration reçue et ses tranches ne bougent pas.
@@ -61,7 +62,7 @@ func declareWithJoinProxy(t *testing.T, definition directory.ServiceDefinition) 
 
 func declareWithFile(t *testing.T, definition directory.ServiceDefinition, path, content string) directory.ServiceDefinition {
 	t.Helper()
-	_, _ = path, content
-	t.Skip("PREP T06-15 : en attente du code (les fichiers déclarés viennent de T06-31)")
-	return definition
+	return withFirstUnit(definition, func(unit *directory.UnitDefinition) {
+		unit.Files = append(slices.Clone(unit.Files), directory.FileDefinition{Name: filepath.Base(path), Path: path, Content: content})
+	})
 }

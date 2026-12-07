@@ -29,10 +29,13 @@ type Watcher interface {
 // lien », étude §3.2). Un redémarrage du serveur efface la mémoire, et chaque
 // agent redit son rapport à l'ouverture de son flux.
 type Service struct {
-	mu      sync.Mutex
-	seen    map[string]map[key]*link.Sighting
-	watcher Watcher
-	now     func() time.Time
+	mu   sync.Mutex
+	seen map[string]map[key]*link.Sighting
+	// listening : la dernière clé « listening » de chaque machine ; une machine
+	// dont le dernier rapport ne la porte pas n'y est pas (« on ne sait pas »).
+	listening map[string][]Listener
+	watcher   Watcher
+	now       func() time.Time
 }
 
 type key struct {
@@ -41,7 +44,7 @@ type key struct {
 }
 
 func New() *Service {
-	return &Service{seen: map[string]map[key]*link.Sighting{}, now: time.Now}
+	return &Service{seen: map[string]map[key]*link.Sighting{}, listening: map[string][]Listener{}, now: time.Now}
 }
 
 func (s *Service) SetClock(now func() time.Time) {
@@ -70,6 +73,10 @@ func (s *Service) update(machineID string, report Report) (appeared bool) {
 	now := s.now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.listening, machineID)
+	if report.Listening != nil {
+		s.listening[machineID] = slices.Clone(*report.Listening)
+	}
 	sightings := s.seen[machineID]
 	if sightings == nil {
 		sightings = map[key]*link.Sighting{}
@@ -122,6 +129,16 @@ func (s *Service) Seen(machineID string) []link.Sighting {
 		return strings.Compare(a.Source, b.Source)
 	})
 	return found
+}
+
+// Listening rend les ports TCP en écoute que le dernier rapport de la machine
+// a dits ; known est faux quand il ne dit rien (aucun rapport, agent d'avant,
+// table illisible) : « libre » s'établit, il ne se suppose pas.
+func (s *Service) Listening(machineID string) (listeners []Listener, known bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	listeners, known = s.listening[machineID]
+	return slices.Clone(listeners), known
 }
 
 // sourceKey rend la clé d'instance de la source d'une connexion.

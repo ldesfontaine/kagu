@@ -294,7 +294,13 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	}
 	kept, err := keepConfFiles(dir)
 	if err != nil {
-		return updateMarker{}, refuseWith(agentwire.ReasonPathUnwritable, err)
+		// Un lien listé garde la raison de judgeConfFile (path_outside_right).
+		reason := agentwire.ReasonPathUnwritable
+		var judged *orderError
+		if errors.As(err, &judged) {
+			reason, err = judged.reason, judged.cause
+		}
+		return updateMarker{}, refuseWith(reason, err)
 	}
 	marker.Conf, marker.ConfKeys = true, kept
 	if err := t.saveMarker(marker); err != nil {

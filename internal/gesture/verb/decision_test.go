@@ -29,17 +29,15 @@ func TestServiceKeep_IsInTheRegistryAtLevelTwo(t *testing.T) {
 	}
 }
 
-// R-A4-12 (registre) : depuis une décision en attente, service.revert ne
-// tranche jamais par jeton. Il est fermé aux jetons tant que le registre ne
-// juge pas ce que la version visée exécute (ARB-86, T06-22) : plus strict
-// que le niveau 2, il le reste ici. Quand T06-22 l'ouvre, il doit porter le
-// niveau 2 depuis une décision (R-A4-12) : ce test changera avec lui.
+// R-A4-12 (registre) : service.revert est ouvert aux jetons et borné : le
+// serveur juge à chaque requête s'il agit ou dépose une demande, et depuis
+// une décision en attente il dépose toujours (deploy.RevertAsksPerson).
 func TestR_A4_12_RevertNeverDecidesByToken(t *testing.T) {
 	revert, found := Default.Lookup("service.revert")
 	if !found {
 		t.Fatal("service.revert is not in the registry")
 	}
-	if revert.Token {
-		t.Errorf("service.revert is open to tokens: R-A4-12 must be judged per request first")
+	if !revert.Token || !revert.Bounded {
+		t.Errorf("service.revert: token %v, bounded %v, want both: R-A4-12 is judged per request", revert.Token, revert.Bounded)
 	}
 }

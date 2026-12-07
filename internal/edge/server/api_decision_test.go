@@ -21,6 +21,7 @@ import (
 const (
 	decisionReasonUnhealthyKept = agentwire.ReasonUnhealthyKept
 	decisionKeepVerb            = "service.keep"
+	decisionRevertVerb          = "service.revert"
 )
 
 // decisionBench : le service déployable de deploySetupSession et de quoi
@@ -48,10 +49,29 @@ func (b *decisionBench) deployment(t *testing.T, path string, state agentwire.Ac
 	}
 	var run actionRunJSON
 	decodeAPI(t, sent, &run)
-	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: state, Reason: reason}}}
+	result := agentwire.ActionResult{RunID: run.ID, State: state, Reason: reason}
+	if state == agentwire.ActionSucceeded {
+		result.Deploy = &agentwire.DeployReport{ImageDigests: b.pinnedImages(t)}
+	}
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{result}}
 	if got := b.server.agentPost(b.session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
 		t.Fatalf("report: %d %s", got.Code, got.Body.String())
 	}
+}
+
+// pinnedImages : une empreinte par unité, pour qu'une version réussie se
+// reprenne (sans elle, le retour est refusé : deploy.release_unpinned).
+func (b *decisionBench) pinnedImages(t *testing.T) agentwire.ImageDigests {
+	t.Helper()
+	found, err := b.server.reader.GetDeclaredService(context.Background(), b.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digests := agentwire.ImageDigests{}
+	for _, unit := range found.Units {
+		digests[unit.Name] = imageDigest("a")
+	}
+	return digests
 }
 
 // awaitingDecision : une version 1 active, puis un redéploiement dont la
@@ -95,14 +115,15 @@ func (b *decisionBench) revertBy(bearer string) *httptest.ResponseRecorder {
 	return callBearerBody(b.server.Server, http.MethodPost, "/api/directory/services/"+b.id+"/actions/revert", bearer, `{"number":1}`)
 }
 
-// decisionToken : un jeton qui porte service.keep ; service.revert est
-// fermé aux jetons (ARB-86), aucun jeton ne le porte.
+// decisionToken : un jeton qui porte service.keep et service.revert.
 func (b *decisionBench) decisionToken(t *testing.T) string {
 	t.Helper()
-	if _, found := verb.Default.Lookup(decisionKeepVerb); !found {
-		t.Fatalf("%s is not in the registry", decisionKeepVerb)
+	for _, id := range []string{decisionKeepVerb, decisionRevertVerb} {
+		if _, found := verb.Default.Lookup(id); !found {
+			t.Fatalf("%s is not in the registry", id)
+		}
 	}
-	bearer, _ := b.server.issueWriteToken(t, "agent", decisionKeepVerb)
+	bearer, _ := b.server.issueWriteToken(t, "agent", decisionKeepVerb, decisionRevertVerb)
 	return bearer
 }
 
@@ -131,8 +152,7 @@ func (b *decisionBench) requireDecisionRequest(t *testing.T, label, verbID strin
 
 // R-A4-12 (ferme le ticket) : un jeton qui appelle service.keep sur un
 // service qui attend une décision reçoit 202 et une demande ; service.revert
-// lui est fermé (ARB-86 : 403, plus strict que la demande, jusqu'à T06-22).
-// Rien ne part, la vie reste « attend ta décision » tant qu'une personne n'a
+// aussi, quel que soit le diff de la version visée (T06-22, ARB-94). Rien ne part, la vie reste « attend ta décision » tant qu'une personne n'a
 // pas confirmé (critère de D2 §8, E11-11).
 func TestR_A4_12_KeepAndRevertFromAwaitingDecisionAreLevelTwo(t *testing.T) {
 	b := newDecisionBench(t)
@@ -141,12 +161,10 @@ func TestR_A4_12_KeepAndRevertFromAwaitingDecisionAreLevelTwo(t *testing.T) {
 	before := b.runCount(t)
 
 	b.requireDecisionRequest(t, "keep", decisionKeepVerb, b.keepBy(bearer))
-	if got := b.revertBy(bearer); got.Code != http.StatusForbidden {
-		t.Fatalf("revert by a token: %d %s, want 403", got.Code, got.Body.String())
-	}
+	b.requireDecisionRequest(t, "revert", decisionRevertVerb, b.revertBy(bearer))
 	pending, err := b.server.requests.ListPending(context.Background())
-	if err != nil || len(pending) != 1 {
-		t.Fatalf("%d pending requests (%v), want only the keep", len(pending), err)
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("%d pending requests (%v), want the keep and the revert", len(pending), err)
 	}
 
 	if got := b.runCount(t); got != before {
@@ -155,6 +173,19 @@ func TestR_A4_12_KeepAndRevertFromAwaitingDecisionAreLevelTwo(t *testing.T) {
 	if got := b.life(t); got != directory.LifeAwaitingDecision {
 		t.Fatalf("life %q, want %q", got, directory.LifeAwaitingDecision)
 	}
+}
+
+// R-A4-12 : la visée est la version active, sans aucune différence avec ce
+// qui tourne ; une décision attend, le retour par jeton dépose quand même une
+// demande, et sans décision le même retour agit.
+func TestR_A4_12_AnIdenticalRevertFromAwaitingDecisionStillAsks(t *testing.T) {
+	b := newDecisionBench(t)
+	b.awaitingDecision(t)
+	_, redefines, err := b.server.deploy.RevertChangesOf(context.Background(), b.id, 1)
+	if err != nil || len(redefines) != 0 {
+		t.Fatalf("the target must not redefine anything: %v %v", redefines, err)
+	}
+	b.requireDecisionRequest(t, "revert to the active release", decisionRevertVerb, b.revertBy(b.decisionToken(t)))
 }
 
 // R-A4-12 : sans décision en attente, service.revert reste de niveau 1 :
