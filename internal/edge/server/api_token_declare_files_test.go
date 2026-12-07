@@ -261,8 +261,13 @@ func TestR_D4_8_TheDeclareBodyIsReadWithTheBoundOfApply(t *testing.T) {
 		t.Fatalf("a body past the bound of apply: %d, want 400", got.Code)
 	}
 
-	// Les autres verbes gardent la borne d'un formulaire.
-	if got := callBearerBody(b.Server, http.MethodPost, "/api/directory/services", b.bearer, `{"title":"`+strings.Repeat("a", maxAPIBody)+`"}`); got.Code == http.StatusAccepted {
-		t.Fatalf("an oversized body was read: %d", got.Code)
+	// Les autres verbes gardent la borne d'un formulaire. Ce verbe de niveau 2
+	// dépose une demande sans que son handler relise le corps : seule la porte
+	// peut refuser celui-ci, plus grand que maxAPIBody.
+	proxmox := proxmoxTokenBench(t)
+	snapshots, _ := proxmox.issueWriteToken(t, "agent", "proxmox.vm.snapshot_delete")
+	formTooBig := `{"snapshot":"` + strings.Repeat("a", maxAPIBody) + `"}`
+	if got := postGuestVerb(proxmox, snapshots, stoppedVMID, "snapshot-delete", formTooBig); got.Code != http.StatusBadRequest || errorCode(t, got) != codeBadJSON {
+		t.Fatalf("another verb past the form bound: %d %s, want 400 %s", got.Code, got.Body.String(), codeBadJSON)
 	}
 }
