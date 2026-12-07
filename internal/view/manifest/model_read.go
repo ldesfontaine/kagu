@@ -82,17 +82,9 @@ func ReadModel(dir string) (Model, []Problem, error) {
 // ParseModel lit le texte d'un modèle comme Parse lit celui d'un fichier :
 // chaque refus porte sa ligne, rien n'est rendu s'il y en a un.
 func ParseModel(data []byte) (Model, []Problem) {
-	if len(data) > MaxFileBytes {
-		return Model{}, []Problem{{Key: KeyFileTooLarge, Value: fileTooLargeText}}
-	}
-	root, problem := decodeSingleDocument(data)
-	if problem != nil {
-		return Model{}, []Problem{*problem}
-	}
-	read := &fileReader{}
-	read.refuseAliases(root)
-	if len(read.problems) > 0 {
-		return Model{}, read.problems
+	root, read, problems := openDocument(data)
+	if problems != nil {
+		return Model{}, problems
 	}
 	model := read.readModel(root)
 	if len(read.problems) > 0 {

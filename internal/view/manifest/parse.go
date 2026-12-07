@@ -40,23 +40,33 @@ var yamlLine = regexp.MustCompile(`^yaml: (?:line (\d+): )?`)
 // refusée et une section pas encore prise en charge aussi. Le fichier rendu
 // ne vaut que s'il n'y a aucun refus.
 func Parse(data []byte) (File, []Problem) {
-	if len(data) > MaxFileBytes {
-		return File{}, []Problem{{Key: KeyFileTooLarge, Value: fileTooLargeText}}
-	}
-	root, problem := decodeSingleDocument(data)
-	if problem != nil {
-		return File{}, []Problem{*problem}
-	}
-	read := &fileReader{}
-	read.refuseAliases(root)
-	if len(read.problems) > 0 {
-		return File{}, read.problems
+	root, read, problems := openDocument(data)
+	if problems != nil {
+		return File{}, problems
 	}
 	file := read.readRoot(root)
 	if len(read.problems) > 0 {
 		return File{}, read.problems
 	}
 	return file, nil
+}
+
+// openDocument fait ce que Parse et ParseModel font avant de lire : la borne,
+// un seul document, aucun alias. Des refus rendus, la lecture s'arrête.
+func openDocument(data []byte) (*yaml.Node, *fileReader, []Problem) {
+	if len(data) > MaxFileBytes {
+		return nil, nil, []Problem{{Key: KeyFileTooLarge, Value: fileTooLargeText}}
+	}
+	root, problem := decodeSingleDocument(data)
+	if problem != nil {
+		return nil, nil, []Problem{*problem}
+	}
+	read := &fileReader{}
+	read.refuseAliases(root)
+	if len(read.problems) > 0 {
+		return nil, nil, read.problems
+	}
+	return root, read, nil
 }
 
 // decodeSingleDocument refuse un fichier vide de sens, illisible, ou qui
