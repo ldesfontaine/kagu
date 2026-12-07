@@ -73,6 +73,31 @@ func TestR_D6_9_HugeNumbersDoNotOverflowIntoGreen(t *testing.T) {
 	}
 }
 
+// Une demande négative ou nulle ne demande rien ; un libre négatif ou nul
+// ne contient aucune demande : jamais de conversion d'un négatif en uint64.
+func TestR_D6_9_NegativeOrZeroBytesAreJudgedBeforeAnyConversion(t *testing.T) {
+	cases := []struct {
+		name   string
+		needed int64
+		free   int64
+		want   addsLevel
+	}{
+		{"negative ask", -1, 1000, levelNone},
+		{"minimal ask", math.MinInt64, 1000, levelNone},
+		{"zero free", 1, 0, levelOver},
+		{"negative free", 1, -1000, levelOver},
+		{"negative ask on negative free", -5, -1000, levelNone},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := judgeBridge(t, c.needed, 0, freshMachine(c.free))
+			if got.Memory != c.want {
+				t.Fatalf("mémoire %d sur %d libres : %q, want %q", c.needed, c.free, got.Memory, c.want)
+			}
+		})
+	}
+}
+
 // « inconnu » si la machine ne mesure plus : sans échantillon frais, ni
 // vert ni rouge, et rien de bloqué ; jamais le dernier libre connu.
 func TestR_D6_9_AMachineThatNoLongerMeasuresIsUnknownAndNeverBlocked(t *testing.T) {

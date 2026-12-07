@@ -89,6 +89,12 @@ func judgeMemory(needed int64, facts MachineFacts) Level {
 // exceedsSevenTenths dit si needed dépasse 70 % de free, sans débordement :
 // needed*10 > free*7, comparé sur 128 bits.
 func exceedsSevenTenths(needed, free int64) bool {
+	if needed <= 0 {
+		return false
+	}
+	if free <= 0 {
+		return true
+	}
 	neededHigh, neededLow := bits.Mul64(uint64(needed), 10)
 	freeHigh, freeLow := bits.Mul64(uint64(free), 7)
 	return neededHigh > freeHigh || neededHigh == freeHigh && neededLow > freeLow
