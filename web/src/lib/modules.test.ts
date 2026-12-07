@@ -25,12 +25,12 @@ function machineWith(name: string, modules: ModuleID[], declared = false): Machi
 
 const labels = (entries: ReturnType<typeof menuEntries>) => entries.map((entry) => entry.key);
 
-const barKeys = ["home", "projects", "machines", "catalog", "backups"];
+const barKeys = ["home", "projects", "machines", "backups"];
 
 // 06 §1.1 : l'accueil, les deux portes, puis les outils dont l'écran existe
 // (QA-30). Disponibilité, Pare-feu, Tâches, Alertes et Journal vivent à leur
 // place v2 et sous Paramètres ; « Services » n'est plus une entrée.
-test("la barre : l'accueil, Projets et Machines en tête, puis le Catalogue et Sauvegardes", () => {
+test("la barre : l'accueil, Projets et Machines en tête, puis Sauvegardes", () => {
   expect(labels(menuEntries(null))).toEqual(barKeys);
   expect(menuEntries(null).every((entry) => entry.counter === null)).toBe(true);
 });
