@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
 
 const sha256HexSize = 64
@@ -12,7 +14,7 @@ const sha256HexSize = 64
 // 64 hexadécimaux minuscules, deux espaces, nom » (le mode texte de sha256sum ;
 // le mode binaire, avec étoile, est refusé : install.sh ne le lit pas).
 // Le nom est celui d'un binaire de version (préfixe de la marque, puis
-// l'architecture), une fois. Rend somme par nom ; tout autre
+// l'architecture) ou, exactement, celui du catalogue, une fois. Rend somme par nom ; tout autre
 // écart est refusé, y compris un fichier vide.
 func ParseSums(content []byte) (map[string]string, error) {
 	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
@@ -44,8 +46,8 @@ func parseSumsLine(line string) (digest, name string, err error) {
 		return "", "", errors.New("digest and name not separated by two spaces")
 	}
 	name = line[sha256HexSize+2:]
-	if !IsBinaryName(name) {
-		return "", "", errors.New("name is not a release binary name")
+	if !IsBinaryName(name) && name != brand.ReleaseCatalogFile {
+		return "", "", errors.New("name is neither a release binary name nor the catalog")
 	}
 	return digest, name, nil
 }
