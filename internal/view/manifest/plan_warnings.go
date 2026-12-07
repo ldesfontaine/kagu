@@ -43,7 +43,7 @@ const (
 	// KeyWarnEnvSecret : une variable d'`env`, ajoutée ou changée, dont le nom
 	// sent le secret : l'instantané la rend au niveau 0, une valeur secrète
 	// va dans le .env (D1:100).
-	KeyWarnEnvSecret = "directory.env_looks_secret"
+	KeyWarnEnvSecret = "directory.env_looks_secret" // #nosec G101 -- une clé de catalogue, pas un secret.
 )
 
 // WarningKeys est l'ordre des signaux en tête du plan.
