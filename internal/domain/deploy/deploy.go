@@ -27,10 +27,10 @@ var (
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@2 et docker.update@2 (QA-33,
+	// L'agent n'annonce pas docker.deploy@3 et docker.update@3 (QA-33,
 	// ARB-40, R-D1-5) : il écrirait le dossier à l'ancienne place. Rien n'est
 	// envoyé.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@2 and docker.update@2: update the agent before deploying")
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@3 and docker.update@3: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	ErrNotDeployed     = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
@@ -97,7 +97,7 @@ type Plan struct {
 	// une purge en échec y dit sa raison. nil s'il n'y en a jamais eu (ou
 	// plus : la purge des runs l'a emporté).
 	LastRun *action.Run
-	// Vrai quand l'agent annonce docker.deploy@2 et docker.update@2 : l'ordre
+	// Vrai quand l'agent annonce docker.deploy@3 et docker.update@3 : l'ordre
 	// porte le dossier (QA-33). Sans cela, aucun déploiement ne part
 	// (ErrAgentTooOld).
 	KnowsFolder bool

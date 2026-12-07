@@ -117,7 +117,7 @@ func TestDeploy_AnAgentWithoutDockerDeploy2IsTooOld(t *testing.T) {
 	ctx := context.Background()
 	for name, kinds := range map[string]machine.OrderKinds{
 		"docker.deploy@1": {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
-		"docker.update@1": {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 1},
+		"docker.update@1": {string(agentwire.KindDockerDeploy): agentwire.DockerFilesRevision, string(agentwire.KindDockerUpdate): 1},
 		"nothing":         nil,
 	} {
 		service, declarations, sender := folderBench(wordpress(), kinds)

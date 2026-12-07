@@ -3,6 +3,8 @@ package deploy_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"reflect"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -116,5 +120,33 @@ func TestR_D4_2_TheOrderCarriesTheFilesTheComposeMounts(t *testing.T) {
 	}
 	if err := agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files); err != nil {
 		t.Fatalf("the agent refuses the order: %v\n%s", err, params.Compose)
+	}
+}
+
+// FIX-ARB89-OLDAGENT : un ordre qui porte files ne part pas vers un agent
+// d'avant le train 106 (docker.deploy@2 : il le refuserait bad_order, lecture
+// stricte) ; le serveur refuse deploy.agent_too_old avant l'envoi.
+func TestR_D4_3_FilesNeverReachAnAgentThatCannotReadThem(t *testing.T) {
+	ctx := context.Background()
+	// Ce que l'agent d'avant le train 106 annonce : le dossier, pas les fichiers.
+	beforeFiles := machine.OrderKinds{
+		string(agentwire.KindDockerDeploy): 2,
+		string(agentwire.KindDockerUpdate): 2,
+	}
+	service, declarations, sender := folderBench(site(t), beforeFiles)
+	_, err := service.Deploy(ctx, "svc_1", nil, "")
+	if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
+		t.Fatalf("deploy with files to an agent before files: %v (key %q)", err, key)
+	}
+	if len(sender.sent)+len(declarations.managed) != 0 {
+		t.Fatalf("sent %d, managed %v", len(sender.sent), declarations.managed)
+	}
+	current, _, sender := folderBench(site(t), agentwire.AnnouncedKinds())
+	if _, err := current.Deploy(ctx, "svc_1", nil, ""); err != nil || len(sender.sent) != 1 {
+		t.Fatalf("deploy with files to a current agent: %v, sent %d", err, len(sender.sent))
+	}
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(sender.sent[0].Params, &params); err != nil || len(params.Files) != 2 {
+		t.Fatalf("the order carries %d files: %v", len(params.Files), err)
 	}
 }
