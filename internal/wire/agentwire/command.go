@@ -45,6 +45,10 @@ const (
 	// suivants (il existe).
 	KindDockerDeploy Kind = "docker.deploy"
 	KindDockerUpdate Kind = "docker.update"
+	// Lit les noms des variables du .env posé à côté du Compose d'un conteneur
+	// observé, jamais leurs valeurs : à la demande, pour la prise en main
+	// (DockerEnvNamesParams, ARB-77 ; le tiret du nom proposé n'entre pas dans la forme d'un genre).
+	KindDockerEnvNames Kind = "docker.env_names"
 	// Demande à l'agent de revenir tout de suite à la version d'avant d'un
 	// service dont la montée est dans sa fenêtre de santé (le veto du serveur).
 	// Refusé hors fenêtre.

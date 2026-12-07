@@ -796,6 +796,8 @@ const declaredServiceFields = {
   environment_id: value,
   project_id: value,
   state: value,
+  mark: value,
+  adopting: value,
   created_at: value,
   updated_at: value,
 } as const;
@@ -817,6 +819,15 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     path: value,
     kind: value,
     tone: value,
+    route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
+      proxy: value,
+      host: value,
+      path: value,
+      target: value,
+      reason: value,
+      forms: shape("AddressRouteForm", { form: value, text: value }),
+      notes: shape("AddressRouteNote", { key: value, args: dictionaryOf(value) }),
+    }),
     verdict: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["verdict"]>>("AddressVerdict", {
       checked_at: value,
       name: shape("AddressNameLine", addressLine),

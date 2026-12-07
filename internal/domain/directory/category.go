@@ -20,10 +20,14 @@ const (
 	CategoryDatabase    Category = shape.CategoryDatabase
 	CategorySecurity    Category = shape.CategorySecurity
 	CategoryMonitoring  Category = shape.CategoryMonitoring
+	// Files et Tools sont des catégories de modèle : l'image ne les dit jamais,
+	// la table de shape ne les connaît pas.
+	CategoryFiles Category = "files"
+	CategoryTools Category = "tools"
 )
 
 func Categories() []Category {
-	return []Category{CategoryWeb, CategorySSO, CategoryDatabase, CategorySecurity, CategoryMonitoring, CategoryApplication}
+	return []Category{CategoryWeb, CategorySSO, CategoryDatabase, CategorySecurity, CategoryMonitoring, CategoryApplication, CategoryFiles, CategoryTools}
 }
 
 // CategoryOfImage rend la catégorie d'une image connue ; faux si elle ne

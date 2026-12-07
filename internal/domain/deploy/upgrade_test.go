@@ -13,6 +13,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
@@ -111,6 +112,10 @@ func (w *world) ListDeclaredServices(context.Context, directory.Filter) ([]direc
 	return []directory.Service{w.current()}, nil
 }
 
+func (w *world) ListContainers(context.Context, string) ([]container.Container, error) {
+	return nil, nil
+}
+
 func (w *world) LatestSample(context.Context, string) (resource.Sample, error) {
 	return resource.Sample{}, resource.ErrNoSample
 }
@@ -155,6 +160,18 @@ func (w *world) AnnounceRestoreRefused(context.Context, string, string, string) 
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil
+}
+
+func (w *world) Adoption(context.Context, string, string) (directory.Adoption, error) {
+	return directory.Adoption{}, nil
+}
+
+func (w *world) AdoptService(context.Context, string, directory.Destination, string) (directory.Service, error) {
+	return directory.Service{}, nil
+}
+
+func (w *world) SendAndAwait(context.Context, action.ServiceOrder, time.Duration) (action.Result, error) {
+	return action.Result{}, action.ErrAwaitTimeout
 }
 
 func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {

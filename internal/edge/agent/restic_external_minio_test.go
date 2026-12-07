@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -50,10 +52,9 @@ func lookTool(t *testing.T, variable, name string) string {
 	}
 	path, err := exec.LookPath(name)
 	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("%s absent (%s, PATH) : la CI doit poser les outils de test (make test-tools) avant les tests", name, variable)
-		}
-		t.Skipf("%s absent du PATH (ou %s) : make test-tools le pose, le critère 1 d'E3 ne se joue qu'avec lui", name, variable)
+		testkit.SkipOutsideCI(t,
+			fmt.Sprintf("%s absent (%s, PATH) : la CI doit poser les outils de test (make test-tools) avant les tests", name, variable),
+			fmt.Sprintf("%s absent du PATH (ou %s) : make test-tools le pose, le critère 1 d'E3 ne se joue qu'avec lui", name, variable))
 	}
 	return path
 }

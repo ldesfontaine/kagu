@@ -87,6 +87,11 @@ const (
 	// Arrêter et relancer un service déployé, inverses l'un de l'autre.
 	StopService  = "service.stop"
 	StartService = "service.start"
+	// Prendre en main un service lancé à la main (T06-14) : ouvrir la page,
+	// confirmer, rendre la main.
+	ProposeAdoption = "service.adopt.propose"
+	AdoptService    = "service.adopt"
+	UnadoptService  = "service.unadopt"
 )
 
 // AddServiceAddress ajoute une adresse à un service : le serveur la juge
@@ -100,9 +105,14 @@ const AddServiceAddress = "service.address.add"
 const RestoreResticBackup = "restic.backup.restore"
 
 // DeclareService crée et modifie la déclaration d'un service, sans la
-// déployer : le seul verbe borné, que le serveur juge par la déclaration
+// déployer : un verbe borné, que le serveur juge par la déclaration
 // (internal/domain/directory, Classify).
 const DeclareService = "service.declare"
+
+// RevertService revient à une version d'un service : borné, le serveur le
+// juge par la même différence, de la version active à la visée
+// (internal/domain/deploy, RevertChangesOf).
+const RevertService = "service.revert"
 
 // Routes rend le verbe tel que chacune de ses routes le voit : la première,
 // puis celles de Also, chacune avec ses segments et sa cible, nommée par {id}

@@ -172,8 +172,9 @@ type ListeningService interface {
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
 	// InstallService déclare le service d'un modèle du catalogue, sans rien
-	// déployer ; l'audit garde le nom du modèle.
-	InstallService(ctx context.Context, definition directory.ServiceDefinition, model string) (directory.Service, error)
+	// déployer, si admit l'accepte sous le verrou des installations ; l'audit
+	// garde le nom du modèle.
+	InstallService(ctx context.Context, definition directory.ServiceDefinition, model string, admit func(ctx context.Context) error) (directory.Service, error)
 	CreateServiceInNewEnvironment(ctx context.Context, definition directory.ServiceDefinition, target directory.NewEnvironment) (directory.Service, error)
 	CreateServiceInNewProject(ctx context.Context, definition directory.ServiceDefinition, target directory.ProjectDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)
@@ -195,6 +196,9 @@ type DirectoryService interface {
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
+	// UnadoptService rend la main tant que le service n'a pas démarré
+	// (R-D1-1, T06-14).
+	UnadoptService(ctx context.Context, id string) (directory.Service, error)
 	// CheckAddresses refait et garde le verdict des adresses du service, et
 	// les rend ; directory.ErrNotFound si le service n'existe pas.
 	CheckAddresses(ctx context.Context, serviceID string) ([]directory.Address, error)
@@ -524,6 +528,11 @@ type Server struct {
 	// montée (control_upgrade.go) ; releases est nil sans clé de version.
 	upgradeCopies UpgradeCopier
 	releases      *release.Library
+	// catalogSync relit la bibliothèque après un import (R-D6-4) ; nil sans
+	// clé de version.
+	catalogSync CatalogSyncer
+	// catalogImport range les modèles qu'une personne apporte (R-D6-4).
+	catalogImport CatalogImporter
 	restic        ResticService
 	deploy        Deployer
 	live          Live
@@ -630,6 +639,10 @@ type Options struct {
 	// control_upgrade.go.
 	UpgradeCopies UpgradeCopier
 	Releases      *release.Library
+	// CatalogSync remplit le catalogue depuis la bibliothèque des versions.
+	CatalogSync CatalogSyncer
+	// CatalogImport range les modèles qu'une personne apporte.
+	CatalogImport CatalogImporter
 	// Restic rend l'aperçu de la page Sauvegardes et ses gestes restic ; voir
 	// api_restic.go. ResticAgent écrit la section restic du signal et les
 	// résultats des sauvegardes ; ResticRelay est le relais des sources qui ne
@@ -727,6 +740,8 @@ func New(opts Options) (*Server, error) {
 		backups:       opts.Backups,
 		upgradeCopies: opts.UpgradeCopies,
 		releases:      opts.Releases,
+		catalogSync:   opts.CatalogSync,
+		catalogImport: opts.CatalogImport,
 		restic:        opts.Restic,
 		deploy:        opts.Deploy,
 		live:          opts.Live,

@@ -292,8 +292,8 @@ type declarationFieldJSON struct {
 	After  string `json:"after"`
 }
 
-// declarationJSON est ce qu'une demande service.declare changerait si elle
-// était confirmée maintenant, contre la déclaration en base : Redefines, ce
+// declarationJSON est ce qu'une demande service.declare ou service.revert
+// changerait si elle était confirmée maintenant : Redefines, ce
 // qui change ce que le service exécute, l'écran le montre en tête et en
 // rouge ; Safe, le reste.
 type declarationJSON struct {
@@ -317,14 +317,24 @@ type declarationFileJSON struct {
 	Refs   []string `json:"refs"`
 }
 
-// declarationChanges classe la déclaration d'une demande contre celle que la
-// confirmation remplacerait : celle de la base à l'instant de la lecture, ou
-// aucune pour une création. nil pour une demande d'un autre verbe, ou dont le
+// declarationChanges rend ce que la confirmation d'une demande changerait
+// à ce que le service exécute : une déclaration (declaredChanges) ou un
+// retour (revertChanges). nil pour une demande d'un autre verbe, ou dont le
 // corps ne se lit pas : l'écran montre alors le corps brut.
 func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Request) (*declarationJSON, error) {
-	if request.Verb != verb.DeclareService {
-		return nil, nil
+	switch request.Verb {
+	case verb.DeclareService:
+		return s.declaredChanges(ctx, request)
+	case verb.RevertService:
+		return s.revertChanges(ctx, request)
 	}
+	return nil, nil
+}
+
+// declaredChanges classe la déclaration d'une demande contre celle que la
+// confirmation remplacerait : celle de la base à l'instant de la lecture, ou
+// aucune pour une création.
+func (s *Server) declaredChanges(ctx context.Context, request verbrequest.Request) (*declarationJSON, error) {
 	asked, readable := declaredRequestIn(request.Body)
 	if !readable {
 		return nil, nil
@@ -339,6 +349,10 @@ func (s *Server) declarationChanges(ctx context.Context, request verbrequest.Req
 		Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe),
 		Files: declarationFilesJSON(directory.FileChanges(definitionOf(before), declared)),
 	}, nil
+}
+
+func changesJSON(safe, redefines []directory.Field) *declarationJSON {
+	return &declarationJSON{Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe)}
 }
 
 func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON {

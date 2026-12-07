@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -42,6 +43,13 @@ type Store interface {
 	// rangé et le passe en « managed » ; ErrManagedUnplaced s'il n'est pas
 	// rangé, ErrFolderTaken si le dossier est pris sur sa machine.
 	ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error
+	// AdoptDeclaredService écrit « Confirmer » dans une transaction : le
+	// rangement, les dossiers relevés des unités, la prise en main ;
+	// ErrAdoptNotObserved si le service n'est plus observé.
+	AdoptDeclaredService(ctx context.Context, adopt Adopt) error
+	// UnadoptDeclaredService rend la main : ErrUnadoptStarted après le
+	// premier démarrage, ErrUnadoptNotAdopted sans avant à rendre.
+	UnadoptDeclaredService(ctx context.Context, id string, at time.Time) error
 	// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux
 	// pour un service observé ou absent, ou déjà dans cette vie.
 	SetDeclaredServiceLife(ctx context.Context, id string, life Life) (bool, error)
@@ -67,6 +75,7 @@ type Store interface {
 	InsertProject(ctx context.Context, project Project) error
 	UpdateProject(ctx context.Context, project Project) error
 	GetProject(ctx context.Context, id string) (Project, error)
+	ListProjects(ctx context.Context) ([]Project, error)
 	// DeleteProject relit le plan du projet et le retire dans la même
 	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error
@@ -166,6 +175,10 @@ type Directory struct {
 	auditor  *audit.Recorder
 	logger   *slog.Logger
 	now      func() time.Time
+	// installing range les installations du catalogue l'une après l'autre :
+	// le jugement et l'écriture tiennent ensemble, sans quoi deux gestes
+	// simultanés déclarent deux proxys sur une machine (R-D5-1, ARB-91).
+	installing sync.Mutex
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
@@ -214,9 +227,15 @@ func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinit
 }
 
 // InstallService déclare le service d'un modèle du catalogue (catalog.install),
-// sans rien déployer. L'audit garde le modèle d'où il vient, en plus de la
-// création.
-func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string) (Service, error) {
+// sans rien déployer. admit juge le modèle sur ce que la base tient, sous le
+// verrou des installations : son refus n'écrit rien. L'audit garde le modèle
+// d'où il vient, en plus de la création.
+func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string, admit func(ctx context.Context) error) (Service, error) {
+	d.installing.Lock()
+	defer d.installing.Unlock()
+	if err := admit(ctx); err != nil {
+		return Service{}, err
+	}
 	created, err := d.CreateService(ctx, definition)
 	if err != nil {
 		return Service{}, err

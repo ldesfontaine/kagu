@@ -208,7 +208,7 @@ func refuseImport(err error, dir string) error {
 	case errors.Is(err, fs.ErrPermission):
 		return &refusal{message: fmt.Sprintf("droits insuffisants (%v) : lancez la commande avec le compte qui lance le serveur, qui possède state_dir", err)}
 	case errors.Is(err, fs.ErrNotExist):
-		return &refusal{message: fmt.Sprintf("fichier introuvable (%v) : %s doit contenir %s, %s et chaque binaire que les sommes listent",
+		return &refusal{message: fmt.Sprintf("fichier introuvable (%v) : %s doit contenir %s, %s et chaque fichier que les sommes listent",
 			err, dir, brand.ReleaseSumsFile, brand.ReleaseSignatureFile)}
 	case errors.Is(err, release.ErrWrongKey):
 		return &refusal{message: untrustedKeyMessage + " : n'importez pas cette version"}
@@ -216,6 +216,8 @@ func refuseImport(err error, dir string) error {
 		return retiredKeysUnreadable(err)
 	case errors.Is(err, release.ErrBadSignature):
 		return &refusal{message: fmt.Sprintf("la signature de %s est fausse : le fichier a été modifié ou ne vient pas du projet, n'importez pas cette version", brand.ReleaseSumsFile)}
+	case errors.Is(err, release.ErrCatalogDamaged):
+		return &refusal{message: fmt.Sprintf("catalogue abîmé : %s n'a pas la somme de la version signée (%v), il est abîmé ou modifié, n'importez pas cette version", brand.ReleaseCatalogFile, err)}
 	case errors.Is(err, release.ErrDigestMismatch):
 		return &refusal{message: fmt.Sprintf("un binaire n'a pas la somme de la version signée (%v) : il est abîmé ou modifié, n'importez pas cette version", err)}
 	case errors.Is(err, release.ErrVersionConflict):

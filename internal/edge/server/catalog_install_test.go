@@ -8,10 +8,14 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/servertest"
+	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -286,6 +290,89 @@ func TestR_D5_1_AMachineHasAtMostOneProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.requireRefused(t, "a proxy declared by hand", other.install(other.installBody("proxy")), http.StatusConflict, refusalProxyPresent)
+}
+
+// meetingListening fait attendre à chaque lecture des ports que l'autre geste
+// la fasse aussi, une demi-seconde au plus : sans verrou, les deux jugent la
+// machine sans proxy avant que l'un n'écrive ; avec, le second attend le
+// premier et l'attente tombe d'elle-même.
+type meetingListening struct {
+	ListeningService
+	arrivals atomic.Int32
+	both     chan struct{}
+}
+
+func (m *meetingListening) Listening(machineID string) ([]hostconn.Listener, bool) {
+	if m.arrivals.Add(1) == 2 {
+		close(m.both)
+	}
+	select {
+	case <-m.both:
+	case <-time.After(500 * time.Millisecond):
+	}
+	return m.ListeningService.Listening(machineID)
+}
+
+// R-D5-1 (ARB-91) : deux installations simultanées sur une machine, vers deux
+// environnements de « socle », n'écrivent qu'un proxy ; l'autre est refusée.
+// Le jugement et l'écriture tiennent ensemble sous le verrou de l'annuaire.
+func TestR_D5_1_TwoConcurrentInstallsDeclareOneProxy(t *testing.T) {
+	b := newInstallBench(t)
+	b.listening(t)
+	sideEnv := b.socleEnvironment(t, "secours")
+	b.Server.listening = &meetingListening{ListeningService: b.Server.listening, both: make(chan struct{})}
+	count := b.serviceCount(t)
+
+	answers := make([]*httptest.ResponseRecorder, 2)
+	var group sync.WaitGroup
+	for index, environmentID := range []string{b.socleEnv, sideEnv} {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			body := b.installBody("proxy")
+			body["environment_id"] = environmentID
+			answers[index] = b.install(body)
+		}()
+	}
+	group.Wait()
+
+	codes := []int{answers[0].Code, answers[1].Code}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{http.StatusCreated, http.StatusConflict}) {
+		t.Fatalf("answers: %d %s / %d %s, want one 201 and one 409", answers[0].Code, answers[0].Body.String(), answers[1].Code, answers[1].Body.String())
+	}
+	for _, answer := range answers {
+		if answer.Code == http.StatusConflict && errorCode(t, answer) != refusalProxyPresent {
+			t.Errorf("refusal: %s, want %s", answer.Body.String(), refusalProxyPresent)
+		}
+	}
+	if got := b.serviceCount(t); got != count+1 {
+		t.Errorf("services: %d, want %d (one proxy)", got, count+1)
+	}
+}
+
+// socleEnvironment ajoute un environnement à « socle », par la déclaration
+// d'un service ordinaire qui le crée : l'annuaire n'en crée pas autrement.
+func (b *installBench) socleEnvironment(t *testing.T, name string) string {
+	t.Helper()
+	projects, err := b.reader.ListProjects(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var socleID string
+	for _, project := range projects {
+		if project.IsTheBase() {
+			socleID = project.ID
+		}
+	}
+	created, err := b.directory.CreateServiceInNewEnvironment(context.Background(), directory.ServiceDefinition{
+		MachineID: b.machineID, Name: "whoami", Nature: directory.NatureInfra, Origin: directory.OriginCompose, ComposeProject: "whoami",
+		Units: []directory.UnitDefinition{{Name: "whoami", Image: "traefik/whoami", Version: "1.10"}},
+	}, directory.NewEnvironment{ProjectID: socleID, Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created.EnvironmentID
 }
 
 // R-D5-1 : une machine a son proxy ; celui d'une autre machine ne compte pas.

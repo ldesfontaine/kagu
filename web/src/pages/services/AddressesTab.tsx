@@ -9,13 +9,15 @@ import { Failure } from "../../components/Failure";
 import { Field, Input } from "../../components/Field";
 import { FormActions, FormBody } from "../../components/FormBody";
 import { ProposedAddress } from "../../components/ProposedAddress";
+import { RouteToPaste } from "../../components/RouteToPaste";
 import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
 
 // L'onglet « Adresses » d'un service : chaque adresse avec son verdict
 // (AddressVerdict), de quoi en ajouter et en retirer. « Vérifier » refait le
 // verdict sur le serveur ; ajouter et retirer n'écrivent que dans la base,
-// aucune route n'est écrite sur une machine. Le serveur juge le nom : celui de
+// aucune route n'est écrite sur une machine : une adresse vérifiée seulement
+// montre la route à coller dans le proxy en place (RouteToPaste). Le serveur juge le nom : celui de
 // l'interface et celui d'un autre service sont refusés (l'erreur se lit sous
 // le formulaire).
 export function AddressesTab({ serviceID, machineID, proposedAddress, addresses }: { serviceID: string; machineID: string; proposedAddress: string; addresses: Address[] }) {
@@ -39,6 +41,7 @@ export function AddressesTab({ serviceID, machineID, proposedAddress, addresses 
         {addresses.map((address) => (
           <div key={address.id} className="stack">
             <AddressVerdict address={address} />
+            {address.route !== null && <RouteToPaste route={address.route} />}
             <RemoveAddress serviceID={serviceID} address={address} />
           </div>
         ))}

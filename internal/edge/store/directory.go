@@ -13,7 +13,8 @@ import (
 
 const declaredServiceColumns = `s.id, s.machine_id, m.name, s.name, s.title, s.nature, s.category, s.origin,
 	s.compose_project, s.public_url, s.declared_by, COALESCE(s.environment_id, ''), COALESCE(e.project_id, ''),
-	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder, s.created_at, s.updated_at`
+	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder,
+	COALESCE(s.former_compose_project, ''), COALESCE(s.former_compose_dir, ''), s.created_at, s.updated_at`
 
 const declaredServiceFrom = ` FROM declared_services s JOIN machines m ON m.id = s.machine_id
 	LEFT JOIN environments e ON e.id = s.environment_id LEFT JOIN projects p ON p.id = e.project_id`
@@ -193,7 +194,7 @@ func scanDeclaredService(row scanner) (directory.Service, error) {
 	err := row.Scan(&service.ID, &service.MachineID, &service.MachineName, &service.Name, &service.Title,
 		&nature, &category, &origin, &service.ComposeProject, &service.PublicURL, &declaredBy,
 		&service.EnvironmentID, &service.ProjectID, &service.ProjectName, &service.EnvironmentName,
-		&mode, &life, &service.Folder, &createdAt, &updatedAt)
+		&mode, &life, &service.Folder, &service.FormerComposeProject, &service.FormerComposeDir, &createdAt, &updatedAt)
 	if err != nil {
 		return directory.Service{}, err
 	}

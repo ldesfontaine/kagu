@@ -13,6 +13,12 @@ import { servicePath } from "./hierarchy";
 export const logsSlug = "journaux";
 export const versionsSlug = "versions";
 export const addressesSlug = "adresses";
+// La page « Prendre en main » (D1 §3) : une page à elle, pas un onglet.
+export const adoptSlug = "prendre-en-main";
+
+export function adoptPath(serviceID: string): string {
+  return `${servicePath(serviceID)}/${adoptSlug}`;
+}
 
 interface ServiceTab {
   to: string;

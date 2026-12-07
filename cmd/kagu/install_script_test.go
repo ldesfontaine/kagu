@@ -85,6 +85,7 @@ func TestInstallScriptNamesAreTheBrands(t *testing.T) {
 	for name, want := range map[string]string{
 		"BINARY_PREFIX":    brand.ReleaseBinaryPrefix,
 		"SUMS_FILE":        brand.ReleaseSumsFile,
+		"CATALOG_FILE":     brand.ReleaseCatalogFile,
 		"SIGNATURE_FILE":   brand.ReleaseSignatureFile,
 		"INSTALLED_BINARY": brand.InstalledBinary,
 		"KEPT_DIR":         brand.SetupReleaseDir,

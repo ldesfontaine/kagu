@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
-import { addServiceAddress, declareService, setBaseDomain } from "../lib/verbRequests";
+import { addServiceAddress, declareService, revertService, setBaseDomain } from "../lib/verbRequests";
 import { VerbRequestsCard } from "./VerbRequestsCard";
 
 const addressRequest: VerbRequest = {
@@ -110,6 +110,22 @@ test("la confirmation d'un fichier déclaré montre la différence ligne par lig
   expect(markup).toContain("  same");
   expect(markup).toContain("- old line");
   expect(markup).toContain("+ new line {{kagu:DB_PASSWORD}}");
+});
+
+test("R-D4-8 : la confirmation d'un retour montre la différence du fichier qu'il ramène, comme une déclaration", () => {
+  const declaration = {
+    redefines: [],
+    safe: [],
+    files: [{ unit: "app", name: "nginx.conf", path: "/etc/nginx/nginx.conf", change: "changed" as const, before: "listen 8080;\n", after: "listen 80;\n", refs: [] }],
+  };
+  shown.requests = [{ ...addressRequest, verb: revertService, object: { id: "svc_1", name: "wiki" }, body: { number: 1 }, declaration }];
+  shown.confirming = true;
+  const markup = renderToStaticMarkup(<VerbRequestsCard />);
+  expect(markup).toContain("verb_request.revert_title");
+  expect(markup).toContain("verb_request.declaration_files");
+  expect(markup).toContain("verb_request.file_head(app|nginx.conf|verb_request.file_changed)");
+  expect(markup).toContain("- listen 8080;");
+  expect(markup).toContain("+ listen 80;");
 });
 
 test("sans fichier dans la demande, aucun bloc de fichiers", () => {

@@ -21,6 +21,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
 	"github.com/ldesfontaine/kagu/internal/view/status"
 )
@@ -762,7 +763,7 @@ func TestApply_JournalKeepsWhoWhatAndHowItEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Actor != testActor || stored.FileName != "kagu.yaml" || stored.FileHash != manifest.HashBytes([]byte(data)) ||
+	if stored.Actor != testActor || stored.FileName != "kagu.yaml" || stored.FileHash != shape.DigestOf([]byte(data)) ||
 		stored.PlanHash != plan.Hash || stored.State != manifest.ApplyApplied || stored.Updated != 5 || stored.Done != 5 ||
 		stored.Unchanged != plan.Unchanged || len(stored.Changes) != 5 || !strings.HasPrefix(stored.ID, manifest.ApplyPrefix) {
 		t.Fatalf("stored: %+v", stored)

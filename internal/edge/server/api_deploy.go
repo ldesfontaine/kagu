@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"time"
 
@@ -134,6 +133,8 @@ type Deployer interface {
 	Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
+	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
+	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Remove(ctx context.Context, serviceID string) (action.Run, error)
@@ -141,6 +142,10 @@ type Deployer interface {
 	Releases(ctx context.Context, serviceID string) ([]deploy.Release, error)
 	RenameRelease(ctx context.Context, serviceID string, number int, label string) error
 	ReleasePendingChanges(ctx context.Context, serviceID string, releases []deploy.Release) ([]directory.Field, error)
+	// ProposeAdoption ouvre la page « Prendre en main » (noms du .env lus par
+	// l'agent) ; Adopt la confirme et prépare le dossier (T06-14).
+	ProposeAdoption(ctx context.Context, serviceID string) (deploy.Adoption, error)
+	Adopt(ctx context.Context, serviceID string, to directory.Destination) (directory.Service, action.Run, error)
 	ReleaseFailureBand(ctx context.Context, serviceID string, releases []deploy.Release) (deploy.FailureBand, error)
 }
 
@@ -251,16 +256,15 @@ func (s *Server) writeRelease(w http.ResponseWriter, r *http.Request, serviceID 
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	index := slices.IndexFunc(releases, func(release deploy.Release) bool { return release.Number == number })
-	if index < 0 {
-		s.failed(w, r, deploy.ErrReleaseNotFound, deploy.ErrReleaseNotFound)
+	release, err := deploy.ReleaseNumbered(releases, number)
+	if s.failed(w, r, err, deploy.ErrReleaseNotFound) {
 		return
 	}
 	shown, err := s.shownReleaseLabels(r.Context(), releases)
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseToJSON(releases[index], shown[number]))
+	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number]))
 }
 
 // renameRelease change le nom de la version de ce rang (service.release.label,

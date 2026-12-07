@@ -138,7 +138,7 @@ func ConfDigest(files []ComposeFile) string {
 	for _, file := range files {
 		listed.WriteString(file.Name + "\x00" + file.SHA256 + "\n")
 	}
-	return "sha256:" + agentpolicy.Digest([]byte(listed.String()))
+	return shape.DigestOf([]byte(listed.String()))
 }
 
 // CheckFiles juge la liste d'un ordre (R-D4-3) : 16 fichiers et 256 Kio au

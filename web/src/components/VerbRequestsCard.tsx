@@ -6,7 +6,7 @@ import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
 import { diffLines } from "../lib/lineDiff";
-import { declarationLine, declareService, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "../lib/verbRequests";
+import { declarationLine, declarationWording, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
@@ -68,20 +68,21 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
   );
 }
 
-// La confirmation d'une demande : une déclaration montre son diff dans la
-// fenêtre commune (mode « request ») ; un retrait de projet montre son plan
+// La confirmation d'une demande : une déclaration ou un retour montre son
+// diff dans la fenêtre commune (mode « request ») ; un retrait de projet montre son plan
 // (ce qui le retient, les services qui deviennent non rangés) ; une
 // suppression de machine garde la sienne, qui dit ce qui part ; tout autre
 // verbe se confirme par une question simple, jamais par la fenêtre d'une machine.
 function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
   const t = useT();
-  if (request.verb === declareService) {
+  if (showsDeclaration(request)) {
+    const wording = declarationWording(request);
     return (
       <ConfirmGesture
         confirm={{ mode: "request" }}
-        title={t("verb_request.declaration_title")}
-        question={`${requestPhrase(t, request)}. ${t("verb_request.declaration_question")}`}
-        confirmLabel={t("verb_request.declaration_confirm")}
+        title={t(wording.title)}
+        question={`${requestPhrase(t, request)}. ${t(wording.question)}`}
+        confirmLabel={t(wording.confirm)}
         perform={() => confirmVerbRequest(request.id)}
         onDone={onClose}
         onClose={onClose}

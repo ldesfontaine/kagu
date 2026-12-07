@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -21,6 +22,60 @@ type addressJSON struct {
 	Tone string `json:"tone"`
 	// verdict nul : l'adresse n'a pas encore été vérifiée.
 	Verdict *verdictJSON `json:"verdict"`
+	// route : ce que la personne colle dans le proxy en place ; nul pour une
+	// adresse que Kagu route, et nul hors de la fiche du service.
+	Route *routeJSON `json:"route"`
+}
+
+// routeJSON : le texte exact à coller, composé par directory.RoutesOf ; l'écran
+// le montre sans le recalculer. reason est vide, « port_unknown » ou
+// « unsafe » ; alors forms est vide. Les notes sont des clés de phrase.
+type routeJSON struct {
+	Proxy  string          `json:"proxy"`
+	Host   string          `json:"host"`
+	Path   string          `json:"path"`
+	Target string          `json:"target"`
+	Reason string          `json:"reason"`
+	Forms  []routeFormJSON `json:"forms"`
+	Notes  []routeNoteJSON `json:"notes"`
+}
+
+type routeFormJSON struct {
+	Form string `json:"form"`
+	Text string `json:"text"`
+}
+
+type routeNoteJSON struct {
+	Key  string            `json:"key"`
+	Args map[string]string `json:"args"`
+}
+
+// addressesWithRoutes écrit les adresses d'un service avec leur route à coller.
+func (s *Server) addressesWithRoutes(ctx context.Context, service directory.Service, addresses []directory.Address) ([]addressJSON, error) {
+	machineServices, err := s.reader.ListDeclaredServices(ctx, directory.Filter{MachineID: service.MachineID})
+	if err != nil {
+		return nil, err
+	}
+	routes := directory.RoutesOf(service, addresses, directory.ProxyProductOf(machineServices))
+	written := httpx.ConvertAll(addresses, addressToJSON)
+	for index, route := range routes {
+		if route != nil {
+			written[index].Route = routeToJSON(*route)
+		}
+	}
+	return written, nil
+}
+
+func routeToJSON(route directory.AddressRoute) *routeJSON {
+	return &routeJSON{
+		Proxy: route.Proxy, Host: route.Host, Path: route.Path, Target: route.Target, Reason: string(route.Reason),
+		Forms: httpx.ConvertAll(route.Forms, func(form directory.RouteText) routeFormJSON {
+			return routeFormJSON{Form: form.Form, Text: form.Text}
+		}),
+		Notes: httpx.ConvertAll(route.Notes, func(note directory.RouteNote) routeNoteJSON {
+			return routeNoteJSON{Key: note.Key, Args: orEmptyMap(note.Args)}
+		}),
+	}
 }
 
 type verdictJSON struct {
