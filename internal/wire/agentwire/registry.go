@@ -22,10 +22,6 @@ type Spec struct {
 	// genre qui s'élargit le monte, et le serveur ne l'envoie qu'à un agent
 	// qui annonce ce numéro ou un plus haut (R-B2-8).
 	Revision int
-	// Le plus bas numéro auquel le serveur envoie encore ce genre quand
-	// l'ordre n'emploie pas ce que Revision a ajouté ; 0 : Revision. Le
-	// domaine refuse lui-même l'ordre qui l'emploie (FIX-ARB89-OLDAGENT).
-	SentFrom int
 	// Un nom de droit d'agentpolicy, toujours par sa constante (R-A1-14) ;
 	// vide quand le genre calcule son droit (rightOf).
 	Right string
@@ -109,22 +105,6 @@ func AtRevision(revision int) Option {
 	return func(spec *Spec) { spec.Revision = revision }
 }
 
-// SentFromRevision abaisse le numéro à partir duquel le serveur envoie le
-// genre : un ordre qui n'emploie pas le champ ajouté part encore vers un
-// agent d'avant. Au domaine de refuser l'ordre qui l'emploie.
-func SentFromRevision(revision int) Option {
-	return func(spec *Spec) { spec.SentFrom = revision }
-}
-
-// MinimumRevision rend le numéro qu'un agent doit annoncer pour recevoir ce
-// genre sans emploi du champ ajouté.
-func (spec Spec) MinimumRevision() int {
-	if spec.SentFrom != 0 {
-		return spec.SentFrom
-	}
-	return spec.Revision
-}
-
 // WithSecret dit que le genre porte un champ secret, du type S.
 func WithSecret[S any]() Option {
 	return func(spec *Spec) {
@@ -201,11 +181,10 @@ var registry = []Spec{
 		Journal("producer", "target", "prefix", "recipient", "parcel"),
 		Anchored(anchor.BackupRecipient, func(params BackupProduceParams) string { return params.Recipient }),
 		Anchored(anchor.BackupGuest, func(params BackupProduceParams) string { return params.Target })),
-	// @3 : l'ordre porte `files` (T06-31, FIX-ARB89-OLDAGENT) en plus du dossier
-	// à part du projet Compose, @2 (R-D1-7, QA-33, ARB-40). Sans fichier, l'ordre
-	// part dès @2 ; avec, le domaine exige @3 avant l'envoi.
-	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFilesRevision), SentFromRevision(DockerFolderRevision)),
-	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerFilesRevision), SentFromRevision(DockerFolderRevision)),
+	// @2 : le dossier à part du projet (ARB-40) ; @3 : files (T06-31, ARB-97). Un
+	// agent qui annonce moins ne reçoit aucun déploiement, fichier ou non.
+	Define[DockerParams](KindDockerDeploy, agentpolicy.CapabilityDockerDeploy, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployRevision)),
+	Define[DockerParams](KindDockerUpdate, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder"), WithSecret[DockerSecret](), AtRevision(DockerDeployRevision)),
 	Define[DockerRollbackParams](KindDockerRollback, agentpolicy.CapabilityDockerUpdate, Journal("project")),
 	Define[ServiceParams](KindDockerStop, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ServiceParams](KindDockerStart, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),

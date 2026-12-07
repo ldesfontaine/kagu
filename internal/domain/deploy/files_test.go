@@ -123,16 +123,14 @@ func TestR_D4_2_TheOrderCarriesTheFilesTheComposeMounts(t *testing.T) {
 	}
 }
 
-// FIX-ARB89-OLDAGENT : un ordre qui porte files ne part pas vers un agent qui
-// ne lit pas files (docker.deploy@2 d'avant le train 106 : lecture stricte,
-// bad_order) ; le serveur refuse deploy.agent_too_old avant l'envoi et avant
-// que le dossier se fige.
+// FIX-ARB89-OLDAGENT, ARB-97 : un agent qui annonce @2 ne reçoit aucun
+// déploiement (il lit files sans l'annoncer) : deploy.agent_too_old avant
+// l'envoi et avant que le dossier se fige, avec ou sans fichier.
 func TestDeploy_FilesNeverReachAnAgentBeforeFiles(t *testing.T) {
 	ctx := context.Background()
-	// Ce que l'agent d'avant annonce : le dossier, pas les fichiers.
 	beforeFiles := machine.OrderKinds{
-		string(agentwire.KindDockerDeploy): agentwire.DockerFolderRevision,
-		string(agentwire.KindDockerUpdate): agentwire.DockerFolderRevision,
+		string(agentwire.KindDockerDeploy): 2,
+		string(agentwire.KindDockerUpdate): 2,
 	}
 	t.Run("with files to an agent before files", func(t *testing.T) {
 		service, declarations, sender := folderBench(site(t), beforeFiles)
@@ -145,9 +143,13 @@ func TestDeploy_FilesNeverReachAnAgentBeforeFiles(t *testing.T) {
 		}
 	})
 	t.Run("without file to the same agent", func(t *testing.T) {
-		service, _, sender := folderBench(wordpress(), beforeFiles)
-		if _, err := service.Deploy(ctx, serviceID, nil, ""); err != nil || len(sender.sent) != 1 {
-			t.Fatalf("deploy without file to an agent before files: %v, sent %d", err, len(sender.sent))
+		service, declarations, sender := folderBench(wordpress(), beforeFiles)
+		_, err := service.Deploy(ctx, serviceID, nil, "")
+		if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
+			t.Fatalf("deploy without file to an agent before files: %v (key %q)", err, key)
+		}
+		if len(sender.sent)+len(declarations.managed) != 0 {
+			t.Fatalf("sent %d, managed %v", len(sender.sent), declarations.managed)
 		}
 	})
 	t.Run("with files to the current agent", func(t *testing.T) {

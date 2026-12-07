@@ -3,6 +3,9 @@ package action_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
@@ -38,6 +41,13 @@ func TestR_B2_8_AnOrderOfAKindNotAnnouncedIsRefusedBeforeSending(t *testing.T) {
 			refused:   []agentwire.Kind{agentwire.KindDockerUpdate},
 			sent:      []agentwire.Kind{agentwire.KindAgentPing},
 		},
+		// ARB-97 : un seul numéro par genre ; @2 des deux genres, c'est le
+		// dossier sans `files` : aucun déploiement, fichier ou non.
+		"docker.deploy and docker.update at 2": {
+			announced: "agent.ping@1,docker.deploy@2,docker.update@2,sealed_secret@1",
+			refused:   []agentwire.Kind{agentwire.KindDockerDeploy, agentwire.KindDockerUpdate},
+			sent:      []agentwire.Kind{agentwire.KindAgentPing},
+		},
 		"nothing announced": {
 			refused: agentwire.OrderKinds(),
 		},
@@ -62,6 +72,46 @@ func TestR_B2_8_AnOrderOfAKindNotAnnouncedIsRefusedBeforeSending(t *testing.T) {
 				if run, err := b.service.Send(operator(), machineID, kind, nil); err != nil || run.State != action.StateSent {
 					t.Errorf("%s, announced: %+v, %v", kind, run, err)
 				}
+			}
+		})
+	}
+}
+
+// R-B2-8 : tout genre élargi (Revision > 1) est refusé avant l'envoi à un agent
+// qui l'annonce au numéro d'avant, et l'agent de ce binaire l'annonce à son
+// numéro exact. Un genre à venir n'a pas à y penser : le registre est parcouru.
+func TestR_B2_8_EveryWidenedKindIsRefusedBelowItsRevision(t *testing.T) {
+	current := agentwire.AnnouncedKinds()
+	for _, kind := range agentwire.OrderKinds() {
+		spec, ok := agentwire.SpecOf(kind)
+		if !ok {
+			t.Fatalf("%s is not in the registry", kind)
+		}
+		if spec.Revision <= 1 {
+			continue
+		}
+		t.Run(string(kind), func(t *testing.T) {
+			if current[string(kind)] != spec.Revision {
+				t.Fatalf("the agent announces %s@%d, the registry says @%d", kind, current[string(kind)], spec.Revision)
+			}
+			announced := make([]string, 0, len(current))
+			for name, revision := range current {
+				if name == string(kind) {
+					revision--
+				}
+				announced = append(announced, fmt.Sprintf("%s@%d", name, revision))
+			}
+			sort.Strings(announced)
+			b := newBench(t)
+			if err := b.machines.NoteOrderKinds(context.Background(), b.agentID, strings.Join(announced, ",")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := b.service.Send(operator(), machineID, kind, readableParams(t, kind))
+			if key, _ := refusal.KeyOf(err); !errors.Is(err, action.ErrAgentOutdated) || key != "action.agent_outdated" {
+				t.Fatalf("%s@%d: %v (key %q)", kind, spec.Revision-1, err, key)
+			}
+			if runs := b.runs(t); len(runs) != 0 || len(b.pusher.sent) != 0 {
+				t.Fatalf("a refused order left a trace: %d runs, %d sent", len(runs), len(b.pusher.sent))
 			}
 		})
 	}

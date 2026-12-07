@@ -111,13 +111,14 @@ func TestDeploy_RefusesAnUnplacedService(t *testing.T) {
 	}
 }
 
-// QA-33 : un agent qui n'annonce pas docker.deploy@2 ne reçoit aucun
+// QA-33, ARB-97 : un agent qui n'annonce pas docker.deploy@3 ne reçoit aucun
 // déploiement, refusé avant l'envoi et avant que le dossier se fige.
-func TestDeploy_AnAgentWithoutDockerDeploy2IsTooOld(t *testing.T) {
+func TestDeploy_AnAgentWithoutDockerDeploy3IsTooOld(t *testing.T) {
 	ctx := context.Background()
 	for name, kinds := range map[string]machine.OrderKinds{
 		"docker.deploy@1": {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
-		"docker.update@1": {string(agentwire.KindDockerDeploy): agentwire.DockerFolderRevision, string(agentwire.KindDockerUpdate): 1},
+		"docker.update@1": {string(agentwire.KindDockerDeploy): agentwire.DockerDeployRevision, string(agentwire.KindDockerUpdate): 1},
+		"@2 des deux":     {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
 		"nothing":         nil,
 	} {
 		service, declarations, sender := folderBench(wordpress(), kinds)
