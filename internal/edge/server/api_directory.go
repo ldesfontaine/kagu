@@ -93,6 +93,10 @@ type declaredServiceDetailJSON struct {
 	// proposed_address : l'adresse que le domaine de base de sa machine lui
 	// propose (R-D5-6) ; vide sans domaine de base.
 	ProposedAddress string `json:"proposed_address"`
+	// public_url_settlement : ce que le geste « Régler l'adresse héritée » fera
+	// de la public_url (take, clear) ; vide quand la ligne « à traiter » ne
+	// cite pas le service.
+	PublicURLSettlement string `json:"public_url_settlement"`
 }
 
 type linksJSON struct {
@@ -539,9 +543,13 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	settlement, err := s.directory.SettlementOfPublicURL(r.Context(), found.ID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
 		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
-		ProposedAddress: proposed,
+		ProposedAddress: proposed, PublicURLSettlement: string(settlement),
 	})
 }
 

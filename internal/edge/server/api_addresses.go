@@ -115,6 +115,23 @@ func (s *Server) addServiceAddress(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusCreated, addressCreatedJSON{ID: created.ID})
 }
 
+// publicURLSettledJSON : ce que le geste a fait de la public_url, « take » ou
+// « clear » (directory.PublicURLSettlement).
+type publicURLSettledJSON struct {
+	Outcome string `json:"outcome"`
+}
+
+// settlePublicURL éteint la ligne « à traiter » d'une public_url héritée
+// (service.public_url.settle, niveau 3) : 409 directory.public_url_settled
+// quand il n'y a rien à régler.
+func (s *Server) settlePublicURL(w http.ResponseWriter, r *http.Request) {
+	outcome, err := s.directory.SettlePublicURL(r.Context(), r.PathValue("id"))
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, publicURLSettledJSON{Outcome: string(outcome)})
+}
+
 // removeServiceAddress retire une adresse du service (service.address.remove) ;
 // 404 si elle n'est pas la sienne.
 func (s *Server) removeServiceAddress(w http.ResponseWriter, r *http.Request) {

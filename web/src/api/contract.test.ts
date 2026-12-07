@@ -815,6 +815,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     }),
   }),
   proposed_address: value,
+  public_url_settlement: value,
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {

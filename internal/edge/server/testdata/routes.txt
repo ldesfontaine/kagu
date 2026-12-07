@@ -82,6 +82,7 @@ POST /api/directory/services/{id}/actions/start
 POST /api/directory/services/{id}/actions/remove
 POST /api/directory/services/{id}/actions/purge
 POST /api/directory/services/{id}/addresses
+POST /api/directory/services/{id}/actions/settle-public-url
 DELETE /api/directory/services/{id}/addresses/{address}
 POST /api/directory/services/{id}/addresses/actions/check
 PUT /api/directory/units/{id}/update-policy
