@@ -259,8 +259,9 @@ function ArrivalCard({ machineID }: { machineID: string }) {
 }
 
 // « Installer le proxy sur cette machine » : offert seulement quand le serveur
-// le juge (80 et 443 libres, aucun proxy déjà déclaré) ; absent sinon, sans
-// motif affiché. Le geste déclare le modèle dans l'environnement de « socle »
+// le juge (80 et 443 libres, aucun proxy déjà déclaré) ; absent sinon. Quand
+// les ports sont pris, la fiche dit « Proxy déjà en place » : les routes se
+// collent depuis la fiche de chaque service. Le geste déclare le modèle dans l'environnement de « socle »
 // que le serveur indique ; sans socle, c'est lui qui refuse, et le refus
 // s'affiche comme tout refus.
 function ProxyInstallCard({ machineID }: { machineID: string }) {
@@ -268,6 +269,18 @@ function ProxyInstallCard({ machineID }: { machineID: string }) {
   const sheet = useMachineSheet(machineID);
   const action = useAction();
   const install = sheet.data?.proxy_install;
+  if (install?.reason === "ports_taken") {
+    return (
+      <Card>
+        <CardHeader title={t("machine.proxy_title")} />
+        <CardBody gap={10}>
+          <Note tone="neutral">
+            <strong>{t("machine.proxy_in_place")}</strong> {t("machine.proxy_in_place_text")}
+          </Note>
+        </CardBody>
+      </Card>
+    );
+  }
   if (install === undefined || !install.offered) {
     return null;
   }

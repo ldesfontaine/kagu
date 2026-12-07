@@ -8574,6 +8574,44 @@ sur cette machine » n'est affiché que si `offered` ; il appelle
 (`catalog.environment_not_base`) et l'écran affiche le refus comme tout refus ;
 aucun geste ne crée le projet.
 
+**Un proxy déjà en place (T07-10, R-ADR-6, R-D5-13).** Quand le port 80 ou 443
+est pris (`ports_taken`), rien n'est installé et la fiche de la machine dit
+« Proxy déjà en place » à la place du bouton. **Rien de plus n'est stocké** : la
+note est la raison du jugement de `proxymodel.Judge`, relue à chaque lecture
+(donc perdue au redémarrage de `serve` tant que l'agent n'a pas redit ses ports).
+Toute adresse ajoutée à un service est `checked` (`directory.AddAddress`) : Kagu
+la vérifie, il n'écrit aucune route. La fiche du service rend, pour chaque
+adresse `checked`, la route à coller (`addresses[].route`, fiche seulement :
+fermée aux jetons avec elle, absente de la liste) :
+
+| Proxy de la machine | Forme(s) rendue(s) | Cible |
+| --- | --- | --- |
+| Traefik | `file` (fichier du fournisseur `file`) et `labels` (étiquettes Compose) | `<conteneur>:<port>` : un réseau commun avec Traefik |
+| nginx | `server` | `127.0.0.1:<port>` publié par le service |
+| Caddy | `site` | `127.0.0.1:<port>` publié par le service |
+| Inconnu | aucune : la cible et le nom seuls | `127.0.0.1:<port>` |
+
+Le texte est écrit par `proxyroute.Render`, seul lieu où une route se compose
+(garde `TestOneDefinition_ARouteTextIsWrittenInTheRouteFamilyOnly`) ; `Render`
+refuse tout nom, chemin, conteneur ou port qui sortirait de sa ligne, de son bloc
+ou de son gabarit (`unsafe` : la fiche ne recopie alors rien). Un port inconnu
+(adresse reprise d'une `public_url`) donne `port_unknown`. Le **produit** se lit
+de ce que l'annuaire sait : le seul service de la machine qui fournit `proxy`,
+reconnu à son image (`shape.ImageFacts.Proxy`) ou à son unité systemd ; sans
+service déclaré, ou avec deux produits, il est inconnu. Le gabarit « fichier » est
+`docs/installation/traefik-kagu.yml` (vérifié sur Traefik v3.5.3) ; l'entrée
+`websecure` et le résolveur `letsencrypt` en sont repris et la fiche dit de les
+changer si le Traefik en place les nomme autrement. Le coût : nginx et Caddy
+visent un port publié sur `127.0.0.1`, que Kagu ne publie pas à la place de la
+personne ; nginx n'écoute que le port 80 (le certificat reste le sien) ; les
+formes nginx et Caddy n'ont pas été lues par leur produit.
+
+La table produit → formes, cible et notes vit dans `proxyroute.ProductOf` ; le
+reste du Go ne nomme aucun proxy. La garde `TestR_D6_10_*` (aucun nom
+d'application dans le Go hors tests) a deux exceptions : `shape/image.go` (la
+table image → catégorie et proxy) et `proxyroute.go` (la langue des proxys,
+R-ADR-6, ARB-99).
+
 **Ce qui est gardé : rien en base.** La liste fermée des signaux de `links` est un
 `CHECK` ; y ajouter `host_connection` demanderait une migration, et l'étude ne
 l'attribue pas à L6 (« aucune »). `hostconn.Service` garde donc les vues **en

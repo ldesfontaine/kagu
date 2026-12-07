@@ -573,8 +573,12 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	shownAddresses, err := s.addressesWithRoutes(r.Context(), found, addresses)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
-		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
+		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: shownAddresses,
 		ProposedAddress: proposed, PublicURLSettlement: string(settlement),
 	})
 }

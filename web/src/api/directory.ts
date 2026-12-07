@@ -198,6 +198,22 @@ export interface Address {
   // tant qu'elle n'a pas été vérifiée.
   tone: AddressLine["tone"];
   verdict: AddressVerdict | null;
+  // La route à coller dans le proxy en place, composée par le serveur ; nulle
+  // pour une adresse que Kagu route, et hors de la fiche du service.
+  route: AddressRoute | null;
+}
+
+// La route d'une adresse vérifiée seulement. reason : « port_unknown » (pas de
+// port interne) ou « unsafe » (un nom qu'un fichier de proxy ne porte pas sans
+// risque), alors forms est vide. Les notes sont des clés du catalogue.
+export interface AddressRoute {
+  proxy: "traefik" | "nginx" | "caddy" | "unknown";
+  host: string;
+  path: string;
+  target: string;
+  reason: "" | "port_unknown" | "unsafe";
+  forms: { form: "file" | "labels" | "server" | "site"; text: string }[];
+  notes: { key: string; args: Record<string, string> }[];
 }
 
 export interface AddressesResponse {
