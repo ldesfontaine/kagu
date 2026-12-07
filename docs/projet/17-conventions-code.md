@@ -387,6 +387,7 @@ Une dette qu'une garde nouvelle met au jour n'est pas une exception : elle se ra
 | Un identifiant (hexadécimaux en minuscules) | `ident.New` (16), `ident.NewSized` (autre taille) | aucun `rand.Read` suivi de `hex.EncodeToString` hors `ident` ; un secret (jeton, mot de passe) garde son tirage et sa raison dans `secretDrawExceptions` |
 | Un texte venu d'ailleurs (pair, API, matériel) : refus et coupe | `untrusted.HasControl` (UTF-8 invalide, contrôle, bidi), `untrusted.Bound` (coupe sur une frontière de caractère), `untrusted.Strip` | aucun `unicode.IsControl` hors `untrusted` ; une fonction qui juge autrement (nettoie, remplace, rogne) se déclare dans `controlCheckExceptions`, avec sa raison |
 | La liste des ordres de l'agent | `agentwire.OrderKinds` | `22-fonctionnement.md` ne les compte pas |
+| Empreinte d'un contenu reçu (`sha256:` + hexadécimal) | `shape.DigestOf` | aucun `"sha256:" + hex.EncodeToString(…)` ni `"sha256:" + agentpolicy.Digest(…)` hors `shape` |
 
 Chaque lot de factorisation ajoute ses lignes au tableau avec sa garde : un
 fait de machine (hors ligne, inconnue) vivra dans `machine`, une forme (nom
