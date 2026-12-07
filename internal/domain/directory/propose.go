@@ -22,7 +22,7 @@ type Proposal struct {
 
 // Propose lit un conteneur non déclaré et en tire une définition que
 // l'opérateur n'a plus qu'à relire : un service Compose est un service
-// (traefik, authelia, crowdsec d'un même projet sont trois propositions), un
+// (le proxy, le SSO et l'IPS d'un même projet sont trois propositions), un
 // conteneur seul est un service. Des répliques d'un service Compose ne font
 // qu'une unité. Le projet Compose reste le groupe d'exécution, jamais un
 // service de plus.

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Form est la langue d'une route : celle d'un proxy, ou une des deux de Traefik.
@@ -174,4 +176,72 @@ func (r Route) caddy() string {
 		matcher = r.Path + "* "
 	}
 	return fmt.Sprintf("%s {\n\treverse_proxy %s%s\n}\n", r.Host, matcher, LoopbackTarget(r.Port))
+}
+
+// Les formes d'une route à coller, telles que la fiche les nomme.
+const (
+	FormNameFile   = "file"
+	FormNameLabels = "labels"
+	FormNameServer = "server"
+	FormNameSite   = "site"
+)
+
+// Les clés de phrase d'une note de route ; l'écran les traduit.
+const (
+	NoteLoopback         = "address.route_note_loopback"
+	NoteNetwork          = "address.route_note_network"
+	NoteNamesTraefik     = "address.route_note_names_traefik"
+	NoteCertificateNginx = "address.route_note_certificate_nginx"
+	NoteCertificateCaddy = "address.route_note_certificate_caddy"
+)
+
+// ShownForm est une forme d'un produit : son nom montré à l'API et sa langue.
+type ShownForm struct {
+	Name string
+	Form Form
+}
+
+// Product est la langue d'un proxy : ses formes dans l'ordre d'affichage, ce
+// qu'il vise, et ses notes. TargetNote porte la cible en argument ; Notes
+// suivent, sans argument.
+type Product struct {
+	Forms      []ShownForm
+	Target     func(container string, port int) string
+	TargetNote string
+	Notes      []string
+}
+
+// ProductOf décrit un proxy reconnu (shape.Proxy*). Un produit inconnu n'a
+// aucune forme : la cible de la boucle locale et son nom seuls.
+func ProductOf(product string) Product {
+	switch product {
+	case shape.ProxyTraefik:
+		return Product{
+			Forms:      []ShownForm{{FormNameFile, TraefikFile}, {FormNameLabels, TraefikLabels}},
+			Target:     NetworkTarget,
+			TargetNote: NoteNetwork,
+			Notes:      []string{NoteNamesTraefik},
+		}
+	case shape.ProxyNginx:
+		return Product{
+			Forms:      []ShownForm{{FormNameServer, Nginx}},
+			Target:     loopbackOf,
+			TargetNote: NoteLoopback,
+			Notes:      []string{NoteCertificateNginx},
+		}
+	case shape.ProxyCaddy:
+		return Product{
+			Forms:      []ShownForm{{FormNameSite, Caddy}},
+			Target:     loopbackOf,
+			TargetNote: NoteLoopback,
+			Notes:      []string{NoteCertificateCaddy},
+		}
+	}
+	return Product{Target: loopbackOf, TargetNote: NoteLoopback}
+}
+
+// loopbackOf donne à LoopbackTarget la signature de Product.Target : la
+// boucle locale ne dépend pas du conteneur.
+func loopbackOf(_ string, port int) string {
+	return LoopbackTarget(port)
 }

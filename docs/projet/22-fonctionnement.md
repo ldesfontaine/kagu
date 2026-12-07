@@ -8606,6 +8606,12 @@ visent un port publié sur `127.0.0.1`, que Kagu ne publie pas à la place de la
 personne ; nginx n'écoute que le port 80 (le certificat reste le sien) ; les
 formes nginx et Caddy n'ont pas été lues par leur produit.
 
+La table produit → formes, cible et notes vit dans `proxyroute.ProductOf` ; le
+reste du Go ne nomme aucun proxy. La garde `TestR_D6_10_*` (aucun nom
+d'application dans le Go hors tests) a deux exceptions : `shape/image.go` (la
+table image → catégorie et proxy) et `proxyroute.go` (la langue des proxys,
+R-ADR-6, ARB-99).
+
 **Ce qui est gardé : rien en base.** La liste fermée des signaux de `links` est un
 `CHECK` ; y ajouter `host_connection` demanderait une migration, et l'étude ne
 l'attribue pas à L6 (« aucune »). `hostconn.Service` garde donc les vues **en

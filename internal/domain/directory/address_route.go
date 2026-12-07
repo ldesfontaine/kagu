@@ -18,23 +18,6 @@ const (
 	RouteReasonUnsafe      RouteReason = "unsafe"
 )
 
-// Les formes d'une route à coller, telles que la fiche les nomme.
-const (
-	RouteFormFile   = "file"
-	RouteFormLabels = "labels"
-	RouteFormServer = "server"
-	RouteFormSite   = "site"
-)
-
-// Les clés de phrase d'une note de route ; l'écran les traduit.
-const (
-	RouteNoteLoopback         = "address.route_note_loopback"
-	RouteNoteNetwork          = "address.route_note_network"
-	RouteNoteNamesTraefik     = "address.route_note_names_traefik"
-	RouteNoteCertificateNginx = "address.route_note_certificate_nginx"
-	RouteNoteCertificateCaddy = "address.route_note_certificate_caddy"
-)
-
 const (
 	routeNoteTarget     = "target"
 	routerNameFallback  = "service"
@@ -127,35 +110,20 @@ func routeOf(service Service, address Address, name, product string) AddressRout
 		return route
 	}
 	input := proxyroute.Route{Name: name, Host: address.Host, Path: address.Path, Container: container, Port: address.Port}
-	route.Target = proxyroute.LoopbackTarget(address.Port)
-	var forms []formOfRoute
-	switch product {
-	case shape.ProxyTraefik:
-		route.Target = proxyroute.NetworkTarget(container, address.Port)
-		forms = []formOfRoute{{RouteFormFile, proxyroute.TraefikFile}, {RouteFormLabels, proxyroute.TraefikLabels}}
-		route.Notes = []RouteNote{targetNote(RouteNoteNetwork, route.Target), {Key: RouteNoteNamesTraefik}}
-	case shape.ProxyNginx:
-		forms = []formOfRoute{{RouteFormServer, proxyroute.Nginx}}
-		route.Notes = []RouteNote{targetNote(RouteNoteLoopback, route.Target), {Key: RouteNoteCertificateNginx}}
-	case shape.ProxyCaddy:
-		forms = []formOfRoute{{RouteFormSite, proxyroute.Caddy}}
-		route.Notes = []RouteNote{targetNote(RouteNoteLoopback, route.Target), {Key: RouteNoteCertificateCaddy}}
-	default:
-		route.Notes = []RouteNote{targetNote(RouteNoteLoopback, route.Target)}
+	language := proxyroute.ProductOf(product)
+	route.Target = language.Target(container, address.Port)
+	route.Notes = []RouteNote{targetNote(language.TargetNote, route.Target)}
+	for _, key := range language.Notes {
+		route.Notes = append(route.Notes, RouteNote{Key: key})
 	}
-	for _, wanted := range forms {
-		text, err := proxyroute.Render(input, wanted.form)
+	for _, shown := range language.Forms {
+		text, err := proxyroute.Render(input, shown.Form)
 		if err != nil {
 			return AddressRoute{Proxy: product, Reason: RouteReasonUnsafe}
 		}
-		route.Forms = append(route.Forms, RouteText{Form: wanted.name, Text: text})
+		route.Forms = append(route.Forms, RouteText{Form: shown.Name, Text: text})
 	}
 	return route
-}
-
-type formOfRoute struct {
-	name string
-	form proxyroute.Form
 }
 
 func targetNote(key, target string) RouteNote {
