@@ -1217,7 +1217,7 @@ dossier `catalog/` du dépôt, chacun avec son `model.yml` (R-D6-4).
 
 | Étape | Ce qui se passe |
 | --- | --- |
-| Construire | `make release-binaries` appelle `make release-catalog`, sans Node : archive stable (`--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner`, `gzip -n`, `LC_ALL=C`), entrées nommées `<modèle>/…`. Sans modèle, une archive vide. Le job `rebuild` la refait et la compare octet par octet |
+| Construire | `make release-binaries` appelle `make release-catalog`, sans Node : archive stable (`--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner`, `gzip -n`, `LC_ALL=C`), entrées nommées `<modèle>/…`, seuls `<modèle>/` et `<modèle>/model.yml` entrent. Sans modèle, une archive vide. Le job `rebuild` la refait et la compare octet par octet |
 | Signer | `SHA256SUMS` la liste : `ParseSums` admet le nom exact `catalog.tar.gz` à côté des binaires, rien d'autre ; la signature la couvre. `release.IsBinaryName` ne l'admet pas : un agent ne reçoit jamais l'ordre de l'installer |
 | Importer | `release import`, `upgrade` et `install.sh` la vérifient avec les binaires (`ReadVerified`, borne 32 Mio) : une somme fausse n'importe rien, ni binaire ni catalogue (`release.ErrCatalogDamaged`, « catalogue abîmé »). Rangée avant la signature, les sommes en dernier. Une version d'avant le catalogue ne la liste pas : elle s'importe comme avant. La route des versions ne la sert à aucune machine |
 | Lire | `serve` relit la bibliothèque au démarrage et après `POST /control/admin/releases/import` (`catalog.Service.Sync`) : `release import` n'ouvre pas la base. `Library.Catalog` revérifie signature et somme à chaque lecture ; `catalog.ReadArchive` lit l'archive en mémoire (rien n'est écrit sur le disque) |
