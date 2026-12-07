@@ -84,6 +84,7 @@ func proposedService(definition directory.ServiceDefinition, machine string) Ser
 		Nature:         definition.Nature,
 		Origin:         definition.Origin,
 		ComposeProject: definition.ComposeProject,
+		FirstStart:     definition.FirstStart,
 		Proposed:       true,
 	}
 	for _, unit := range definition.Units {
@@ -96,24 +97,26 @@ func proposedService(definition directory.ServiceDefinition, machine string) Ser
 // la proposition ne laisse pas le défaut à deviner.
 func proposedUnit(definition directory.UnitDefinition) Unit {
 	unit := Unit{
-		Name:          definition.Name,
-		Image:         definition.Image,
-		Version:       definition.Version,
-		Digest:        definition.Digest,
-		ContainerName: definition.ContainerName,
-		SystemdUnit:   definition.SystemdUnit,
-		Ports:         definition.Ports,
-		DataMounts:    slices.Clone(definition.DataMounts),
-		Command:       definition.Command,
-		Entrypoint:    definition.Entrypoint,
-		MemoryLimitMB: definition.MemoryLimitMB,
-		Updates:       definition.UpdatePolicy,
-		Env:           definition.Env,
-		Expose:        definition.Expose,
-		DependsOn:     definition.DependsOn,
-		Health:        definition.Health.Clone(),
-		Files:         definition.Files,
-		ConfDir:       definition.ConfDir,
+		Name:            definition.Name,
+		Image:           definition.Image,
+		Version:         definition.Version,
+		Digest:          definition.Digest,
+		ContainerName:   definition.ContainerName,
+		SystemdUnit:     definition.SystemdUnit,
+		Ports:           definition.Ports,
+		DataMounts:      slices.Clone(definition.DataMounts),
+		Command:         definition.Command,
+		Entrypoint:      definition.Entrypoint,
+		MemoryLimitMB:   definition.MemoryLimitMB,
+		Updates:         definition.UpdatePolicy,
+		Env:             definition.Env,
+		Expose:          definition.Expose,
+		DependsOn:       definition.DependsOn,
+		Health:          definition.Health.Clone(),
+		Files:           definition.Files,
+		ConfDir:         definition.ConfDir,
+		PreDeploy:       definition.PreDeploy,
+		MigratesOnStart: definition.MigratesOnStart,
 	}
 	if unit.Updates == "" {
 		unit.Updates = container.PolicyWatch
@@ -260,6 +263,7 @@ func serviceOf(item directory.Service, addresses []Address) Service {
 		ComposeProject: item.ComposeProject,
 		PublicURL:      item.PublicURL,
 		Addresses:      addresses,
+		FirstStart:     item.FirstStart,
 	}
 	// Dans l'ordre de Capabilities() : celui des fournitures dans l'interface.
 	for _, capability := range directory.Capabilities() {
@@ -276,23 +280,25 @@ func serviceOf(item directory.Service, addresses []Address) Service {
 
 func unitOf(item directory.Unit) Unit {
 	unit := Unit{
-		Name:          item.Name,
-		Image:         item.Image,
-		Version:       item.Version,
-		Digest:        item.Digest,
-		ContainerName: item.ContainerName,
-		SystemdUnit:   item.SystemdUnit,
-		Ports:         item.Ports,
-		DataMounts:    slices.Clone(item.DataMounts),
-		Env:           item.Env,
-		Expose:        item.Expose,
-		DependsOn:     item.DependsOn,
-		Health:        item.Health.Clone(),
-		Command:       item.Command,
-		Entrypoint:    item.Entrypoint,
-		MemoryLimitMB: item.MemoryLimitMB,
-		Files:         directory.FileDefinitionsOf(item.Files),
-		ConfDir:       item.ConfDir,
+		Name:            item.Name,
+		Image:           item.Image,
+		Version:         item.Version,
+		Digest:          item.Digest,
+		ContainerName:   item.ContainerName,
+		SystemdUnit:     item.SystemdUnit,
+		Ports:           item.Ports,
+		DataMounts:      slices.Clone(item.DataMounts),
+		Env:             item.Env,
+		Expose:          item.Expose,
+		DependsOn:       item.DependsOn,
+		Health:          item.Health.Clone(),
+		Command:         item.Command,
+		Entrypoint:      item.Entrypoint,
+		MemoryLimitMB:   item.MemoryLimitMB,
+		Files:           directory.FileDefinitionsOf(item.Files),
+		ConfDir:         item.ConfDir,
+		PreDeploy:       item.PreDeploy,
+		MigratesOnStart: item.MigratesOnStart,
 	}
 	// Un binaire n'a que « watch » : il ne l'écrit pas.
 	if item.Kind == directory.UnitContainer {

@@ -40,12 +40,15 @@ var (
 
 // Les étapes d'un déploiement de service (D2 §5), dans l'ordre où l'agent les
 // coche : écrire le dossier, tirer les images, démarrer les conteneurs, juger
-// la santé. Les noms sont ceux de l'interface (06 §8).
+// la santé, puis, la première fois, la commande de premier démarrage
+// (R-D2-15), avant que l'adresse soit mise en ligne (QA-36). Les noms sont
+// ceux de l'interface (06 §8).
 var (
-	DeployFiles   = Define("step.files")
-	DeployImages  = Define("step.images")
-	DeployStarted = Define("step.started")
-	DeployHealth  = Define("step.health")
+	DeployFiles      = Define("step.files")
+	DeployImages     = Define("step.images")
+	DeployStarted    = Define("step.started")
+	DeployHealth     = Define("step.health")
+	DeployFirstStart = Define("step.first_start")
 )
 
 // Les maillons de la nuit de la base (R-E3-2) : l'archive reçue par l'agent de

@@ -346,6 +346,7 @@ func editedService(before Service, definition ServiceDefinition, at time.Time) (
 	// L'adresse publique n'est plus écrite : la valeur d'avant la 065 reste.
 	updated.PublicURL = before.PublicURL
 	updated.DeclaredBy = before.DeclaredBy
+	updated.FirstStartDone = before.FirstStartDone
 	updated.CreatedAt = before.CreatedAt
 	updated.UpdatedAt = at
 	return updated, nil
@@ -570,6 +571,7 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 		Provides:       slices.Clone(definition.Provides),
 		Units:          units,
 		EnvironmentID:  definition.EnvironmentID,
+		FirstStart:     cloneUnitCommand(definition.FirstStart),
 	}
 }
 
@@ -666,28 +668,30 @@ func checkDataDirs(units []Unit) error {
 // kept sont les dossiers de l'unité gardée, aucun pour une nouvelle.
 func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, isNewUnit bool) Unit {
 	return Unit{
-		ID:            id,
-		ServiceID:     serviceID,
-		Name:          definition.Name,
-		Kind:          definition.Kind,
-		Image:         definition.Image,
-		Version:       definition.Version,
-		Digest:        definition.Digest,
-		ContainerName: definition.ContainerName,
-		SystemdUnit:   definition.SystemdUnit,
-		Ports:         slices.Clone(definition.Ports),
-		DataMounts:    frozenDataMounts(definition.Name, definition.DataMounts, kept, isNewUnit),
-		Command:       slices.Clone(definition.Command),
-		Entrypoint:    slices.Clone(definition.Entrypoint),
-		MemoryLimitMB: definition.MemoryLimitMB,
-		Env:           maps.Clone(definition.Env),
-		Expose:        slices.Clone(definition.Expose),
-		DependsOn:     slices.Clone(definition.DependsOn),
-		Health:        definition.Health.Clone(),
-		JoinProxy:     definition.JoinProxy,
-		Files:         filesOf(definition.Files),
-		ConfDir:       definition.ConfDir,
-		UpdatePolicy:  definition.UpdatePolicy,
+		ID:              id,
+		ServiceID:       serviceID,
+		Name:            definition.Name,
+		Kind:            definition.Kind,
+		Image:           definition.Image,
+		Version:         definition.Version,
+		Digest:          definition.Digest,
+		ContainerName:   definition.ContainerName,
+		SystemdUnit:     definition.SystemdUnit,
+		Ports:           slices.Clone(definition.Ports),
+		DataMounts:      frozenDataMounts(definition.Name, definition.DataMounts, kept, isNewUnit),
+		Command:         slices.Clone(definition.Command),
+		Entrypoint:      slices.Clone(definition.Entrypoint),
+		MemoryLimitMB:   definition.MemoryLimitMB,
+		Env:             maps.Clone(definition.Env),
+		Expose:          slices.Clone(definition.Expose),
+		DependsOn:       slices.Clone(definition.DependsOn),
+		Health:          definition.Health.Clone(),
+		JoinProxy:       definition.JoinProxy,
+		Files:           filesOf(definition.Files),
+		ConfDir:         definition.ConfDir,
+		UpdatePolicy:    definition.UpdatePolicy,
+		PreDeploy:       cloneCommands(definition.PreDeploy),
+		MigratesOnStart: definition.MigratesOnStart,
 	}
 }
 

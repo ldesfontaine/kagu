@@ -20,11 +20,16 @@ var _ deploy.Releases = (*DB)(nil)
 
 // insertPendingRelease écrit la version qu'un ordre crée, au rang suivant du
 // service, dans la transaction de son run ; puis la purge à 50 (R-D2-7). Le
-// rang ne se réutilise pas : il suit le plus haut, même effacé.
+// rang ne se réutilise pas : il suit le plus haut, même effacé. Une version
+// qui attendait une décision est close d'abord : failed, abandoned (D2 §5).
 func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, release action.ReleaseDraft) error {
 	id, err := ident.New()
 	if err != nil {
 		return fmt.Errorf("generate release id: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ?, reason = ?, settled_at = ? WHERE service_id = ? AND state = ?`,
+		string(deploy.ReleaseFailed), deploy.ReasonAbandoned, run.RequestedAt.Unix(), run.ServiceID, string(deploy.ReleaseAwaitingDecision)); err != nil {
+		return fmt.Errorf("abandon awaiting release: %w", err)
 	}
 	// reverts_number est nul hors d'un retour.
 	var revertsNumber *int
@@ -33,11 +38,11 @@ func insertPendingRelease(ctx context.Context, tx *sql.Tx, run action.Run, relea
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO service_releases (id, service_id, number, label, state, snapshot, compose_sha256, judged_by, run_id,
-			actor_kind, actor_name, reverts_number, requested_at)
-		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			actor_kind, actor_name, reverts_number, pre_deploy_ran, requested_at)
+		VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM service_releases WHERE service_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, run.ServiceID, run.ServiceID, release.Label, string(deploy.ReleasePending), string(release.Snapshot), release.ComposeSHA256,
 		deploy.JudgedByNone, run.ID, string(release.Actor.Kind), release.Actor.WrittenName(), nullableInt(revertsNumber),
-		run.RequestedAt.Unix())
+		release.PreDeployRan, run.RequestedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert release: %w", err)
 	}
@@ -72,7 +77,10 @@ func dropOldReleases(ctx context.Context, tx *sql.Tx, serviceID string) error {
 // empreintes et ce qui a jugé la santé. Sans empreinte, image_digests reste
 // nul ; sans verdict, judged_by garde ce qu'il porte (deploy.JudgedByNone).
 // Un run revenu en arrière remet aussi la déclaration, dans la même
-// transaction (restoreActiveDeclaration). Un refus de l'annuaire à cette
+// transaction (restoreActiveDeclaration). Une version devenue active pose
+// first_start_done : le premier démarrage sain a eu lieu, la commande de
+// premier démarrage, si l'ordre la portait, a réussi (R-D2-15). Une version
+// refusée n'a lancé aucune commande d'avant. Un refus de l'annuaire à cette
 // remise ne refuse pas le rapport : la version et le run se closent, la
 // déclaration reste, et la clé du refus est rendue (action.Run.RestoreRefused).
 func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agentwire.DeployReport, at time.Time) (restoreRefused string, err error) {
@@ -94,6 +102,9 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 			string(deploy.ReleaseSuperseded), serviceID, string(deploy.ReleaseActive)); err != nil {
 			return "", fmt.Errorf("supersede active release: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE declared_services SET first_start_done = 1 WHERE id = ?`, serviceID); err != nil {
+			return "", fmt.Errorf("note first start done: %w", err)
+		}
 	}
 	if report == nil {
 		report = &agentwire.DeployReport{}
@@ -108,8 +119,8 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE service_releases SET state = ?, reason = ?, settled_at = ?, judged_by = COALESCE(NULLIF(?, ''), judged_by),
-			image_digests = ? WHERE id = ?`,
-		string(state), run.Reason, at.Unix(), judgedBy, digests, id); err != nil {
+			image_digests = ?, pre_deploy_ran = pre_deploy_ran AND ? != ? WHERE id = ?`,
+		string(state), run.Reason, at.Unix(), judgedBy, digests, string(state), string(deploy.ReleaseRefused), id); err != nil {
 		return "", fmt.Errorf("settle release: %w", err)
 	}
 	if !deploy.WentBack(run) {
@@ -223,6 +234,34 @@ func imageDigestsText(digests agentwire.ImageDigests) (sql.NullString, error) {
 	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
+// KeepAwaitingRelease garde la dernière version du service si elle attend
+// une décision (R-VIE-4) : elle devient l'active, l'active d'avant passe
+// superseded, d'un tenant. Rend son rang ; deploy.ErrNoDecisionAwaits si
+// la dernière version n'attend rien.
+func (db *DB) KeepAwaitingRelease(ctx context.Context, serviceID string, at time.Time) (int, error) {
+	var number int
+	err := db.inTx(ctx, "keep awaiting release", func(tx *sql.Tx) error {
+		releases, err := listReleases(ctx, tx, serviceID)
+		if err != nil {
+			return err
+		}
+		if !deploy.DecisionAwaits(releases) {
+			return deploy.ErrNoDecisionAwaits
+		}
+		number = releases[0].Number
+		if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ? WHERE service_id = ? AND state = ?`,
+			string(deploy.ReleaseSuperseded), serviceID, string(deploy.ReleaseActive)); err != nil {
+			return fmt.Errorf("supersede active release: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE service_releases SET state = ?, settled_at = ? WHERE service_id = ? AND number = ?`,
+			string(deploy.ReleaseActive), at.Unix(), serviceID, number); err != nil {
+			return fmt.Errorf("keep release: %w", err)
+		}
+		return nil
+	})
+	return number, err
+}
+
 // ListServiceReleases rend les versions du service, du rang le plus haut au
 // plus bas.
 func (db *DB) ListServiceReleases(ctx context.Context, serviceID string) ([]deploy.Release, error) {
@@ -285,7 +324,7 @@ func listReleases(ctx context.Context, q querier, serviceID string) ([]deploy.Re
 
 // releaseColumns : ce que scanRelease lit d'une version, dans son ordre.
 const releaseColumns = `service_id, number, label, state, snapshot, compose_sha256, image_digests, judged_by, reason, COALESCE(run_id, ''),
-	actor_kind, actor_name, COALESCE(reverts_number, 0), requested_at, settled_at`
+	actor_kind, actor_name, COALESCE(reverts_number, 0), pre_deploy_ran, requested_at, settled_at`
 
 func scanRelease(row scanner) (deploy.Release, error) {
 	var release deploy.Release
@@ -294,7 +333,7 @@ func scanRelease(row scanner) (deploy.Release, error) {
 	var requestedAt int64
 	var settledAt sql.NullInt64
 	err := row.Scan(&release.ServiceID, &release.Number, &release.Label, &state, &snapshot, &release.ComposeSHA256, &digests, &release.JudgedBy,
-		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &release.RevertsNumber, &requestedAt, &settledAt)
+		&release.Reason, &release.RunID, &release.ActorKind, &release.ActorName, &release.RevertsNumber, &release.PreDeployRan, &requestedAt, &settledAt)
 	if err != nil {
 		return deploy.Release{}, err
 	}

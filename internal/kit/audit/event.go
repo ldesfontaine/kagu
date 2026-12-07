@@ -147,6 +147,9 @@ const (
 	ServiceAddressRemove Action = "service.address_remove"
 	// Une version renommée : son rang et l'ancien nom dans les détails.
 	ServiceReleaseLabel Action = "service.release_label"
+	// Une version qui attendait une décision, gardée par une personne : elle
+	// devient l'active (R-VIE-4). Son rang dans les détails.
+	ServiceKeep Action = "service.keep"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -315,7 +318,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel, ServiceKeep,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

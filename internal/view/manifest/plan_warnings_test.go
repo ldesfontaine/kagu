@@ -14,9 +14,7 @@ import (
 // Les cas de W-M8 dont le champ existe (QA-27), ajoutés à l'export : un
 // service d'un dépôt nouveau dont l'adresse est hors du domaine de base de
 // sa machine, une sonde vers l'API Docker de la boucle locale, un service du
-// socle. pre_deploy (D2) et un fichier qui cite {{kagu:DB_PASSWORD}} (D4)
-// n'ont pas encore de champ : la lecture les refuse (voir
-// TestR_C1_11_FieldsNotReadYetAreRefusedNotSilent).
+// socle.
 const (
 	socleProject = `  - name: socle
     environments:
@@ -102,19 +100,6 @@ func TestR_C1_11_AnUntouchedDirectoryRaisesNoSignal(t *testing.T) {
 	b, exported := seeded(t)
 	if plan := b.plan(t, exported, false); len(plan.Warnings) != 0 {
 		t.Fatalf("warnings on a round trip: %v", warningLines(plan))
-	}
-}
-
-// Les champs que les commandes de D2 ajouteront ne
-// passent pas sans signal : tant que leur signal n'est pas né, la lecture
-// les refuse et rien ne s'écrit.
-func TestR_C1_11_FieldsNotReadYetAreRefusedNotSilent(t *testing.T) {
-	b, exported := seeded(t)
-	for _, field := range []string{
-		`pre_deploy: [["node", "migrate.js"]]`,
-	} {
-		text := replaceOnce(t, exported, "                container_name: traefik\n", "                container_name: traefik\n                "+field+"\n")
-		b.requireRefused(t, text, false, manifest.KeyUnknownKey)
 	}
 }
 
@@ -280,16 +265,15 @@ func TestR_C1_11_SignalsFollowTheFieldsTheFileReads(t *testing.T) {
 	born := map[string][]string{
 		manifest.KeyWarnNewRegistry:   {"unit.image"},
 		manifest.KeyWarnRegistryLocal: {"unit.image"},
-		manifest.KeyWarnCommand:       {"unit.command", "unit.entrypoint", "unit.health"},
+		manifest.KeyWarnCommand:       {"unit.command", "unit.entrypoint", "unit.health", "unit.pre_deploy", "service.first_start"},
 		manifest.KeyWarnFileSecret:    {"unit.files"},
 		manifest.KeyWarnAddress:       {"service.addresses"},
 		manifest.KeyWarnProbePrivate:  {"probe.target"},
 		manifest.KeyWarnSocle:         {"project.name"},
 	}
-	pending := map[string][]string{
-		// Né avec command et entrypoint (T06-10) et health (T06-36) ; D2 y ajoute ses champs.
-		"manifest.warn_command": {"unit.pre_deploy", "unit.first_start"},
-	}
+	// Aucun signal n'attend plus son champ : les commandes de D2 sont lues
+	// (T06-20).
+	pending := map[string][]string{}
 	keys := make([]string, 0, len(born))
 	for key := range born {
 		keys = append(keys, key)

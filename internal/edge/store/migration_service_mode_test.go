@@ -266,6 +266,8 @@ func TestR_D1_7_AProjectFolderIsNeverAServiceFolder(t *testing.T) {
 // la machine ; sur une autre machine, il est libre.
 func TestDeclaration_RefusesTheComposeProjectOfAManagedService(t *testing.T) {
 	db := migrateBeforeServiceMode(t, time.Now())
+	// L'écriture est celle du code d'aujourd'hui : elle veut le schéma entier.
+	applyMigrationsAfter(t, db, 62)
 	ctx := context.Background()
 	copycat := directory.Service{
 		ID: "svc_copy", MachineID: "m1", Name: "copy", Nature: directory.NatureApplication, Origin: directory.OriginCompose,

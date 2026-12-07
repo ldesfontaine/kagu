@@ -225,6 +225,14 @@ const (
 	// la version d'avant ne va pas non plus : rollback_failed.
 	ReasonRolledBackVersion = "rolled_back_version"
 	ReasonNoPendingUpdate   = "no_pending_update"
+	// Les commandes d'un déploiement (D2 §5) : une commande d'avant a échoué,
+	// up n'a pas été lancé (pre_deploy_failed) ; la santé est mauvaise après
+	// des commandes d'avant ou avec une unité qui migre au démarrage, et
+	// l'agent n'est pas revenu (unhealthy_kept) ; la commande de premier
+	// démarrage a échoué sur un service sain (first_start_failed).
+	ReasonPreDeployFailed  = "pre_deploy_failed"
+	ReasonUnhealthyKept    = "unhealthy_kept"
+	ReasonFirstStartFailed = "first_start_failed"
 	// Les raisons des droits et des ordres restic : rest-server ou restic
 	// manque sur la machine (ni dans le PATH, ni au chemin déclaré) ; restic
 	// a échoué, rejeu compris (sa sortie d'erreur filtrée est dans le
@@ -334,6 +342,7 @@ func RefusalReasons() []string {
 		ReasonRolledBackTimeout, ReasonRolledBackCrash, ReasonRollbackFailed,
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
 		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonRolledBackVersion, ReasonNoPendingUpdate,
+		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed,
 		ReasonPathDenied, ReasonDockerDenied,
 		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
 		ReasonProducerUnknown, ReasonProducerFailed, ReasonUploadFailed,

@@ -15,8 +15,7 @@ import (
 // Les signaux du plan (R-C1-11) : ce qu'un fichier venu d'un tiers change à
 // ce que les machines exécutent ou exposent. Ils passent en tête, avant le
 // diff : trois cents lignes ne se lisent pas, quelques signaux si. Chaque
-// texte prend l'objet puis la valeur : manifest.warn_<signal>. Les signaux
-// des commandes de D2 naissent avec leurs champs.
+// texte prend l'objet puis la valeur : manifest.warn_<signal>.
 const (
 	// KeyWarnNewRegistry : un dépôt d'image qu'aucun service de l'annuaire
 	// n'utilise aujourd'hui.
@@ -25,7 +24,8 @@ const (
 	// son réseau, que la déclaration refuse à un jeton (R-D1-16).
 	KeyWarnRegistryLocal = "manifest.warn_registry_local"
 	// KeyWarnCommand : ce qu'une unité exécute, ajouté ou changé : command,
-	// entrypoint ou le test de santé.
+	// entrypoint, le test de santé, une commande d'avant (pre_deploy) ou celle
+	// de premier démarrage (first_start).
 	KeyWarnCommand = "manifest.warn_command"
 	// KeyWarnFileSecret : un fichier déclaré, ajouté ou changé, qui cite un
 	// secret par {{kagu:NOM}} (D4).
@@ -141,9 +141,10 @@ func (b *builder) registryLocalWarnings(steps []step) []Warning {
 	return found
 }
 
-// commandWarnings signale chaque unité d'un service écrit dont une
-// commande apparaît ou change ; en retirer une n'exécute rien de neuf. La
-// valeur est l'unité, puis la commande.
+// commandWarnings signale ce qu'un service écrit exécute de neuf : chaque
+// unité dont une commande apparaît ou change, puis la commande de premier
+// démarrage. En retirer une n'exécute rien de neuf. La valeur est l'unité,
+// puis la commande.
 func commandWarnings(steps []step) []Warning {
 	var found []Warning
 	for _, next := range writtenServices(steps) {
@@ -152,6 +153,9 @@ func commandWarnings(steps []step) []Warning {
 			if command, changed := changedCommand(kept, unit); changed {
 				found = append(found, warningOn(next.change, KeyWarnCommand, unit.Name+" : "+command))
 			}
+		}
+		if first, changed := changedFirstStart(next.service.Before.FirstStart, next.service.Wanted.FirstStart); changed {
+			found = append(found, warningOn(next.change, KeyWarnCommand, first.Unit+" : "+strings.Join(first.Command, " ")))
 		}
 	}
 	return found
@@ -167,11 +171,18 @@ func unitNamed(units []directory.UnitDefinition, name string) directory.UnitDefi
 }
 
 // changedCommand rend la première commande de after qui n'est pas celle de
-// before : command, entrypoint, puis le test de santé.
+// before : command, entrypoint, le test de santé, puis une commande d'avant
+// que before n'avait pas. Une commande d'avant déplacée ou retirée n'exécute
+// rien de neuf.
 func changedCommand(before, after directory.UnitDefinition) (string, bool) {
 	previous := commandsOf(before)
 	for index, command := range commandsOf(after) {
 		if len(command) > 0 && !slices.Equal(command, previous[index]) {
+			return strings.Join(command, " "), true
+		}
+	}
+	for _, command := range after.PreDeploy {
+		if !slices.ContainsFunc(before.PreDeploy, func(candidate []string) bool { return slices.Equal(candidate, command) }) {
 			return strings.Join(command, " "), true
 		}
 	}
@@ -184,6 +195,16 @@ func commandsOf(unit directory.UnitDefinition) [3][]string {
 		health = unit.Health.Test
 	}
 	return [3][]string{unit.Command, unit.Entrypoint, health}
+}
+
+// changedFirstStart rend la commande de premier démarrage de after quand
+// elle apparaît, ou change d'unité ou d'arguments.
+func changedFirstStart(before, after *agentwire.UnitCommand) (*agentwire.UnitCommand, bool) {
+	if after == nil {
+		return nil, false
+	}
+	same := before != nil && before.Unit == after.Unit && slices.Equal(before.Command, after.Command)
+	return after, !same
 }
 
 // fileSecretWarnings signale chaque fichier d'un service écrit, ajouté ou

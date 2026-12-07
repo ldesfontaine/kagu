@@ -134,6 +134,7 @@ type Deployer interface {
 	Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
+	Keep(ctx context.Context, serviceID string) error
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Remove(ctx context.Context, serviceID string) (action.Run, error)
@@ -166,7 +167,10 @@ type releaseJSON struct {
 	SettledAt     *time.Time             `json:"settled_at"`
 	// Le rang de la version reprise, null si ce n'est pas un retour.
 	RevertsNumber *int `json:"reverts_number"`
+	// L'ordre a lancé des commandes d'avant (R-D2-5).
+	PreDeployRan bool `json:"pre_deploy_ran"`
 	// On peut y revenir (deploy.CheckRevertible) : l'écran ne le juge pas.
+	// Quand la dernière version attend une décision, l'active l'est aussi.
 	Revertible bool `json:"revertible"`
 	// La clé du refus que l'écran montre (deploy.RevertRefusalShown), vide si
 	// revertible ou si la ligne n'offre pas « Revenir » ; l'écran l'affiche tel quel.
@@ -184,10 +188,12 @@ type releasesJSON struct {
 	FailureBand    *string       `json:"failure_band"`
 }
 
-func releaseToJSON(release deploy.Release, shown string) releaseJSON {
+// releaseToJSON rend une version ; decisionAwaits dit que la dernière du
+// service attend une décision (deploy.DecisionAwaits).
+func releaseToJSON(release deploy.Release, shown string, decisionAwaits bool) releaseJSON {
 	out := releaseJSON{
 		Number: release.Number, Label: release.Label, ShownLabel: shown, State: string(release.State), ImageDigests: release.ImageDigests, JudgedBy: release.JudgedBy, Reason: release.Reason,
-		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256,
+		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256, PreDeployRan: release.PreDeployRan,
 		Snapshot: release.Snapshot, RequestedAt: release.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(release.SettledAt),
 	}
 	if release.RunID != "" {
@@ -196,7 +202,7 @@ func releaseToJSON(release deploy.Release, shown string) releaseJSON {
 	if release.RevertsNumber > 0 {
 		out.RevertsNumber = &release.RevertsNumber
 	}
-	out.Revertible = deploy.CheckRevertible(release) == nil
+	out.Revertible = deploy.CheckRevertible(release, decisionAwaits) == nil
 	out.RevertRefusal = deploy.RevertRefusalShown(release)
 	return out
 }
@@ -226,7 +232,7 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 		out.FailureBand = &text
 	}
 	for _, release := range releases {
-		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number]))
+		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases)))
 	}
 	for _, field := range pending {
 		out.PendingChanges = append(out.PendingChanges, field.Name)
@@ -260,7 +266,7 @@ func (s *Server) writeRelease(w http.ResponseWriter, r *http.Request, serviceID 
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseToJSON(releases[index], shown[number]))
+	s.writeAPI(w, http.StatusOK, releaseToJSON(releases[index], shown[number], deploy.DecisionAwaits(releases)))
 }
 
 // renameRelease change le nom de la version de ce rang (service.release.label,
@@ -372,6 +378,16 @@ func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+}
+
+// keepService garde la version qui attend une décision (service.keep, niveau
+// 2, R-VIE-4) : elle devient l'active, rien ne part vers la machine. La
+// réponse est la liste des versions.
+func (s *Server) keepService(w http.ResponseWriter, r *http.Request) {
+	if err := s.deploy.Keep(r.Context(), r.PathValue("id")); s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.listReleases(w, r)
 }
 
 func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string) (action.Run, error)) {

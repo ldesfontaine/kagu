@@ -54,7 +54,14 @@ var (
 	ErrReleaseFailed        = refusal.Conflict("deploy.release_failed", "the release failed or was refused: it never ran, there is nothing to go back to")
 	ErrReleaseNotSuperseded = refusal.Conflict("deploy.release_not_superseded", "only a superseded release can be reverted to: this one is running or in progress")
 	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
+	// Garder (R-VIE-4) : seule la dernière version, quand elle attend une
+	// décision, se garde.
+	ErrNoDecisionAwaits = refusal.Conflict("deploy.no_decision_awaits", "no release of this service awaits a decision: there is nothing to keep")
 )
+
+// ReasonAbandoned : une version qui attendait une décision et qu'un nouveau
+// déploiement a close (D2 §5). Elle s'écrit sur la version, pas sur un run.
+const ReasonAbandoned = "abandoned"
 
 // Plan est ce que l'opérateur lit avant de déployer : où le service ira, ce
 // qu'il y aura, et où il en est.

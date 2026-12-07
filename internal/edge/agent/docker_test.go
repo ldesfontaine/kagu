@@ -86,6 +86,9 @@ func (f *fakeCompose) Down(context.Context, string, string) ([]agentwire.OutputL
 func (f *fakeCompose) EraseAsRoot(context.Context, string) ([]agentwire.OutputLine, error) {
 	return nil, nil
 }
+func (f *fakeCompose) Run(context.Context, string, string, string, []string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
 
 // dockerBench : des outils sans Docker, sur une racine temporaire qui
 // n'existe pas encore.

@@ -348,7 +348,11 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 	if err != nil {
 		return action.Run{}, err
 	}
-	if err := CheckRevertible(target); err != nil {
+	releases, err := s.releases.ListServiceReleases(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, fmt.Errorf("read releases: %w", err)
+	}
+	if err := CheckRevertible(target, DecisionAwaits(releases)); err != nil {
 		return action.Run{}, err
 	}
 	definition, err := DefinitionOf(target.Snapshot)
@@ -467,7 +471,9 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if err != nil {
 		return action.Run{}, err
 	}
-	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil)
+	reverts := replaced != nil && replaced.revertsNumber > 0
+	commands := commandsOf(sent, reverts)
+	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil, commands.FirstStart != nil)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -485,13 +491,14 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if replaced != nil {
 		compose, dataDirs, revertsNumber = string(replaced.compose), replaced.dataDirs, replaced.revertsNumber
 	}
-	release, err := releaseDraft(sent, compose, named, revertsNumber)
+	release, err := releaseDraft(sent, compose, named, revertsNumber, len(commands.PreDeploy) > 0)
 	if err != nil {
 		return action.Run{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
 		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: secret != nil, Rollback: safety,
+		PreDeploy: commands.PreDeploy, MigratesOnStart: commands.MigratesOnStart, FirstStart: commands.FirstStart,
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
@@ -523,13 +530,15 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 // retour (replaces), et tout redéploiement d'un service qui a une version
 // active, sont jugés ; l'agent
 // revient seul à l'active si la santé est mauvaise. Un agent qui ne sait pas
-// revenir est refusé : la version deviendrait active sans jugement. nil : un
-// premier déploiement, ou aucune version active à retrouver.
-func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces bool) (*agentwire.ServiceRollback, error) {
-	if !redeploy {
+// revenir est refusé : la version deviendrait active sans jugement. Un ordre
+// qui porte la commande de premier démarrage (firstStart) est toujours jugé,
+// premier déploiement compris : elle ne tourne qu'après la santé (R-D2-15).
+// nil : un premier déploiement, ou aucune version active à retrouver.
+func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces, firstStart bool) (*agentwire.ServiceRollback, error) {
+	if !redeploy && !firstStart {
 		return nil, nil
 	}
-	if !replaces {
+	if !replaces && !firstStart {
 		_, hasActive, err := s.activeRelease(ctx, plan.Service.ID)
 		if err != nil || !hasActive {
 			return nil, err
@@ -540,6 +549,31 @@ func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces b
 	}
 	net := agentwire.DefaultServiceRollback()
 	return &net, nil
+}
+
+// commandsOf rend les commandes que l'ordre porte (D2 §5) : les commandes
+// d'avant de chaque unité, dans l'ordre des unités, et les unités qui
+// migrent au démarrage ; la commande de premier démarrage tant que le
+// premier démarrage sain n'a pas eu lieu (R-D2-15). Un retour ne lance ni
+// l'une ni l'autre (R-D2-3) ; ses unités qui migrent au démarrage restent
+// dites : la base a pu changer, l'agent ne revient pas seul.
+func commandsOf(service directory.Service, reverts bool) agentwire.DockerParams {
+	var commands agentwire.DockerParams
+	for _, unit := range service.Units {
+		if unit.MigratesOnStart {
+			commands.MigratesOnStart = append(commands.MigratesOnStart, unit.Name)
+		}
+		if reverts {
+			continue
+		}
+		for _, command := range unit.PreDeploy {
+			commands.PreDeploy = append(commands.PreDeploy, agentwire.UnitCommand{Unit: unit.Name, Command: slices.Clone(command)})
+		}
+	}
+	if !reverts && !service.FirstStartDone && service.FirstStart != nil {
+		commands.FirstStart = &agentwire.UnitCommand{Unit: service.FirstStart.Unit, Command: slices.Clone(service.FirstStart.Command)}
+	}
+	return commands
 }
 
 // secretOf prépare le secret de l'ordre : le contenu de l'.env, jugé. nil
@@ -565,9 +599,12 @@ func secretOf(env *string) (json.RawMessage, error) {
 // LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,
 // ARB-18). Un ordre qui écrit le dossier (DeploymentKinds) : le dossier écrit
 // et Compose lancé, running ; santé mauvaise et l'agent revenu à la version
-// d'avant, rolled_back ; Compose en échec, l'ordre coupé (le dossier a pu
-// être écrit, l'agent ne retire pas un dossier qu'il n'a pas fini) ou le
-// retour lui-même en échec, failed ; l'agent a regardé et le dossier manque,
+// d'avant, rolled_back ; santé mauvaise sans retour sur un redéploiement
+// (unhealthy_kept, R-VIE-4), awaiting_decision ; Compose en échec, l'ordre
+// coupé (le dossier a pu être écrit, l'agent ne retire pas un dossier qu'il
+// n'a pas fini), le retour lui-même en échec, un premier déploiement
+// malsain gardé ou la commande de premier démarrage en échec, failed ; une
+// commande d'avant ratée ne change rien (rien n'a été lancé, R-D2-6) ; l'agent a regardé et le dossier manque,
 // declared. Un geste (lifeGestures) : la vie qu'il pose, s'il a réussi. Faux : le résultat ne
 // dit rien du dossier, la vie ne change pas.
 func LifeAfter(run action.Run) (directory.Life, bool) {
@@ -581,8 +618,10 @@ func LifeAfter(run action.Run) (directory.Life, bool) {
 		return directory.LifeRunning, true
 	case run.State == action.StateFailed && run.Reason == agentwire.ReasonRolledBackVersion:
 		return directory.LifeRolledBack, true
+	case run.State == action.StateFailed && run.Reason == agentwire.ReasonUnhealthyKept && run.Kind == agentwire.KindDockerUpdate:
+		return directory.LifeAwaitingDecision, true
 	case run.State == action.StateFailed && (run.Reason == agentwire.ReasonComposeFailed || run.Reason == action.ReasonTimeout ||
-		run.Reason == agentwire.ReasonRollbackFailed):
+		run.Reason == agentwire.ReasonRollbackFailed || run.Reason == agentwire.ReasonUnhealthyKept || run.Reason == agentwire.ReasonFirstStartFailed):
 		return directory.LifeFailed, true
 	case run.State == action.StateRefused && run.Reason == agentwire.ReasonServiceDirMissing:
 		return directory.LifeDeclared, true

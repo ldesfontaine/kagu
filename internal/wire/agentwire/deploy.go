@@ -40,10 +40,20 @@ type DockerParams struct {
 	// Vrai quand un .env part dans le secret de l'ordre : le run le dit, la
 	// valeur ne s'écrit nulle part.
 	EnvSent bool `json:"env_sent"`
-	// Présent seulement sur docker.update d'une montée de version : l'agent
-	// juge la santé du service et revient seul à la version d'avant si elle
-	// ne vient pas. Absent : le redéploiement d'avant, sans filet.
+	// Sur docker.update qui a une version d'avant : l'agent juge la santé du
+	// service et revient seul à la version d'avant si elle ne vient pas. Sur
+	// docker.deploy, seulement avec FirstStart : la santé se juge, sans
+	// version d'avant où revenir. Absent : rien ne juge la santé.
 	Rollback *ServiceRollback `json:"rollback,omitempty"`
+	// Les commandes d'avant, dans l'ordre des unités puis de chaque unité,
+	// lancées avant up dans le conteneur de la nouvelle image (R-D2-6) ; les
+	// unités qui migrent leur base au démarrage (R-D1-12) ; la commande de
+	// premier démarrage, tant qu'elle n'a pas réussi (R-D2-15). Un agent qui
+	// ne les connaît pas refuse l'ordre (StrictDecode) : il ne reviendrait
+	// pas seul sur une base migrée sans le savoir.
+	PreDeploy       []UnitCommand `json:"pre_deploy,omitempty"`
+	MigratesOnStart []string      `json:"migrates_on_start,omitempty"`
+	FirstStart      *UnitCommand  `json:"first_start,omitempty"`
 }
 
 // ServiceRollback règle le filet d'une montée de version, en secondes.

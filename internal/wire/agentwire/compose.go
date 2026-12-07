@@ -192,7 +192,13 @@ func IsComposeEnvKey(key string) bool {
 // santé. Ni retour, ni caractère de contrôle, ni « $ » que Compose
 // interpolerait ; 256 octets au plus.
 func IsComposeText(text string) bool {
-	if len(text) > MaxComposeText || !utf8.ValidString(text) || strings.ContainsRune(text, '$') {
+	return isArgumentText(text) && !strings.ContainsRune(text, '$')
+}
+
+// isArgumentText : 256 octets au plus d'UTF-8, sans retour ni caractère de
+// contrôle (l'octet nul compris).
+func isArgumentText(text string) bool {
+	if len(text) > MaxComposeText || !utf8.ValidString(text) {
 		return false
 	}
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < 0x20 || r == 0x7f })
@@ -708,20 +714,9 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string, files [
 	if len(compose) > MaxComposeBytes || strings.ContainsRune(compose, '$') {
 		return ErrComposeNotOurs
 	}
-	var read struct {
-		Services yaml.Node `yaml:"services"`
-	}
-	if err := yaml.Unmarshal([]byte(compose), &read); err != nil || read.Services.Kind != yaml.MappingNode {
-		return ErrComposeNotOurs
-	}
-	pairs := read.Services.Content
-	units := make([]ComposeUnit, 0, len(pairs)/2)
-	for index := 0; index+1 < len(pairs); index += 2 {
-		unit, err := composeUnitOf(pairs[index], pairs[index+1])
-		if err != nil {
-			return err
-		}
-		units = append(units, unit)
+	units, err := readComposeUnits(compose)
+	if err != nil {
+		return err
 	}
 	if !fillConfDigests(units, files) {
 		return ErrComposeNotOurs
@@ -731,6 +726,26 @@ func CheckCompose(compose, project, serviceID string, dataDirs []string, files [
 		return ErrComposeNotOurs
 	}
 	return nil
+}
+
+// readComposeUnits relit les unités d'un compose, dans l'ordre du fichier.
+func readComposeUnits(compose string) ([]ComposeUnit, error) {
+	var read struct {
+		Services yaml.Node `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(compose), &read); err != nil || read.Services.Kind != yaml.MappingNode {
+		return nil, ErrComposeNotOurs
+	}
+	pairs := read.Services.Content
+	units := make([]ComposeUnit, 0, len(pairs)/2)
+	for index := 0; index+1 < len(pairs); index += 2 {
+		unit, err := composeUnitOf(pairs[index], pairs[index+1])
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, unit)
+	}
+	return units, nil
 }
 
 // composeUnitOf relit une unité : l'image, la commande, les ports, les

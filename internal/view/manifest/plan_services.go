@@ -308,12 +308,13 @@ func (b *builder) wantedService(entry fileService, environmentID, label string) 
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB, UpdatePolicy: unit.Updates,
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
 			Files: slices.Clone(unit.Files), ConfDir: unit.ConfDir,
+			PreDeploy: slices.Clone(unit.PreDeploy), MigratesOnStart: unit.MigratesOnStart,
 		})
 	}
 	definition = directory.ServiceDefinition{
 		MachineID: machineID, Name: entry.Name, Title: entry.Title, Nature: entry.Nature, Category: entry.Category, Origin: entry.Origin,
-		ComposeProject: entry.ComposeProject,
-		Provides:       slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
+		ComposeProject: entry.ComposeProject, FirstStart: entry.FirstStart,
+		Provides: slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
 	}
 	return definition.Complete(), ok
 }

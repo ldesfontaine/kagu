@@ -58,6 +58,10 @@ func (w *world) RenameServiceRelease(context.Context, string, int, string) error
 
 func (w *world) FillReleaseFiles(context.Context, directory.ServiceDefinition) error { return nil }
 
+func (w *world) KeepAwaitingRelease(context.Context, string, time.Time) (int, error) {
+	return 0, deploy.ErrNoDecisionAwaits
+}
+
 func (w *world) InsertServiceUpdate(_ context.Context, update deploy.ServiceUpdate) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()

@@ -91,8 +91,10 @@ type Release struct {
 	// Le rang de la version que celle-ci reprend (R-D2-3) ; 0 si ce n'est
 	// pas un retour.
 	RevertsNumber int
-	RequestedAt   time.Time
-	SettledAt     time.Time
+	// L'ordre a lancé des commandes d'avant (R-D2-5).
+	PreDeployRan bool
+	RequestedAt  time.Time
+	SettledAt    time.Time
 }
 
 // Releases est ce que le composant lit des versions.
@@ -106,6 +108,10 @@ type Releases interface {
 	// RenameServiceRelease change le nom de la version de ce rang de ce
 	// service, rien d'autre ; ErrReleaseNotFound s'il n'a pas ce rang.
 	RenameServiceRelease(ctx context.Context, serviceID string, number int, label string) error
+	// KeepAwaitingRelease passe la dernière version, si elle attend une
+	// décision, à l'active, l'active d'avant en superseded, et rend son rang ;
+	// ErrNoDecisionAwaits sinon.
+	KeepAwaitingRelease(ctx context.Context, serviceID string, at time.Time) (int, error)
 	// FillReleaseFiles rend à chaque fichier d'un instantané son texte :
 	// l'instantané ne le porte pas (R-D2-1). directory.ErrFileContentMissing
 	// si un texte n'est plus là.
@@ -123,9 +129,14 @@ func ReleaseStateOf(run action.Run) (ReleaseState, bool) {
 	switch run.State {
 	case action.StateSucceeded:
 		return ReleaseActive, true
+	case action.StateFailed:
+		if run.Kind == agentwire.KindDockerUpdate && run.Reason == agentwire.ReasonUnhealthyKept {
+			return ReleaseAwaitingDecision, true
+		}
+		return ReleaseFailed, true
 	case action.StateRefused:
 		return ReleaseRefused, true
-	case action.StateFailed, action.StateExpired:
+	case action.StateExpired:
 		return ReleaseFailed, true
 	}
 	return "", false
@@ -225,12 +236,18 @@ func DefinitionOf(snapshot json.RawMessage) (directory.ServiceDefinition, error)
 }
 
 // CheckRevertTarget dit si on peut revenir à cette version (R-D2-9) : une
-// ancienne (superseded) seulement. Une version en échec ou refusée n'a jamais
-// tenu ; l'active tourne déjà ; une version en cours n'est pas jugée.
-func CheckRevertTarget(release Release) error {
+// ancienne (superseded), ou l'active quand la dernière attend une décision
+// (R-VIE-4 : « Revenir à » l'active, ce qui tourne n'étant plus elle). Une
+// version en échec ou refusée n'a jamais tenu ; l'active tourne déjà
+// sinon ; une version en cours n'est pas jugée.
+func CheckRevertTarget(release Release, decisionAwaits bool) error {
 	switch release.State {
 	case ReleaseSuperseded:
 		return nil
+	case ReleaseActive:
+		if decisionAwaits {
+			return nil
+		}
 	case ReleaseFailed, ReleaseRefused:
 		return ErrReleaseFailed
 	}
@@ -241,8 +258,8 @@ func CheckRevertTarget(release Release) error {
 // (CheckRevertTarget) puis l'empreinte de chaque unité de son instantané
 // (R-D2-3). Revert et l'API la jugent d'ici : l'écran sait d'avance ce que
 // le retour refusera.
-func CheckRevertible(release Release) error {
-	if err := CheckRevertTarget(release); err != nil {
+func CheckRevertible(release Release, decisionAwaits bool) error {
+	if err := CheckRevertTarget(release, decisionAwaits); err != nil {
 		return err
 	}
 	definition, err := DefinitionOf(release.Snapshot)
@@ -266,8 +283,34 @@ func RevertRefusalShown(release Release) string {
 	if release.State != ReleaseSuperseded {
 		return ""
 	}
-	key, _ := refusal.KeyOf(CheckRevertible(release))
+	key, _ := refusal.KeyOf(CheckRevertible(release, false))
 	return key
+}
+
+// DecisionAwaits dit que la dernière version d'un service attend une
+// décision (R-VIE-4) : « Garder » ou « Revenir à » l'active. releases est
+// la liste du rang le plus haut au plus bas.
+func DecisionAwaits(releases []Release) bool {
+	return len(releases) > 0 && releases[0].State == ReleaseAwaitingDecision
+}
+
+// Keep garde la version qui attend une décision (service.keep, R-VIE-4) :
+// elle devient l'active, l'ancienne active passe superseded, le service est
+// en marche. Rien ne part vers la machine : la version tourne déjà.
+// ErrNoDecisionAwaits si la dernière version n'attend rien.
+func (s *Service) Keep(ctx context.Context, serviceID string) error {
+	if _, err := s.services.GetDeclaredService(ctx, serviceID); err != nil {
+		return err
+	}
+	number, err := s.releases.KeepAwaitingRelease(ctx, serviceID, s.now())
+	if err != nil {
+		return err
+	}
+	if err := s.declarations.SetServiceLife(ctx, serviceID, directory.LifeRunning); err != nil {
+		return err
+	}
+	s.auditor.Record(ctx, audit.Event{Action: audit.ServiceKeep, ObjectID: serviceID, Details: audit.Details{"number": strconv.Itoa(number)}})
+	return nil
 }
 
 // RevertedService rend la déclaration que revenir à une version écrit
@@ -462,8 +505,8 @@ func (s *Service) RenameRelease(ctx context.Context, serviceID string, number in
 // l'instantané de ce qui part, l'empreinte du compose.yml envoyé, son nom,
 // l'auteur. Un retour (revertsNumber) laisse l'instantané au magasin : c'est
 // la déclaration qu'il réécrit dans la transaction du run.
-func releaseDraft(service directory.Service, compose, label string, revertsNumber int) (*action.ReleaseDraft, error) {
-	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber}
+func releaseDraft(service directory.Service, compose, label string, revertsNumber int, preDeployRan bool) (*action.ReleaseDraft, error) {
+	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber, PreDeployRan: preDeployRan}
 	if revertsNumber > 0 {
 		return draft, nil
 	}

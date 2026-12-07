@@ -96,6 +96,7 @@ func (service Service) Definition() ServiceDefinition {
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
 			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), JoinProxy: unit.JoinProxy,
 			Files: FileDefinitionsOf(unit.Files), ConfDir: unit.ConfDir, UpdatePolicy: unit.UpdatePolicy,
+			PreDeploy: cloneCommands(unit.PreDeploy), MigratesOnStart: unit.MigratesOnStart,
 		})
 	}
 	return ServiceDefinition{
@@ -109,6 +110,7 @@ func (service Service) Definition() ServiceDefinition {
 		Provides:       slices.Clone(service.Provides),
 		Units:          units,
 		EnvironmentID:  service.EnvironmentID,
+		FirstStart:     cloneUnitCommand(service.FirstStart),
 	}
 }
 
@@ -258,19 +260,22 @@ func FileDefinitionsOf(files []File) []FileDefinition {
 	return definitions
 }
 
-// KeepingFilesOf rend la déclaration où chaque unité gardée (même
-// identifiant) reprend les fichiers et le conf_dir qu'elle a dans before.
-// L'écran et l'API ne portent pas les fichiers, posés par apply seul : une
-// déclaration reçue par eux ne les efface pas.
-func (d ServiceDefinition) KeepingFilesOf(before Service) ServiceDefinition {
+// KeepingApplyFieldsOf rend la déclaration où chaque unité gardée (même
+// identifiant) reprend les fichiers, le conf_dir, les commandes d'avant et
+// migrates_on_start qu'elle a dans before, et le service sa commande de
+// premier démarrage. L'écran et l'API ne portent pas ces champs, posés par
+// apply seul : une déclaration reçue par eux ne les efface pas.
+func (d ServiceDefinition) KeepingApplyFieldsOf(before Service) ServiceDefinition {
 	units := slices.Clone(d.Units)
 	for index, unit := range units {
 		for _, kept := range before.Units {
 			if unit.ID != "" && unit.ID == kept.ID {
 				units[index].Files, units[index].ConfDir = FileDefinitionsOf(kept.Files), kept.ConfDir
+				units[index].PreDeploy, units[index].MigratesOnStart = cloneCommands(kept.PreDeploy), kept.MigratesOnStart
 			}
 		}
 	}
 	d.Units = units
+	d.FirstStart = cloneUnitCommand(before.FirstStart)
 	return d
 }
