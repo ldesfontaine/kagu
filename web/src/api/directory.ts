@@ -210,7 +210,12 @@ export interface DeclaredServiceDetail extends DeclaredService {
   addresses: Address[];
   // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
   proposed_address: string;
+  // Ce que « Régler l'adresse héritée » fera de la public_url : la reprendre en
+  // adresse (take) ou l'effacer (clear) ; vide quand rien n'est à régler.
+  public_url_settlement: PublicURLSettlement;
 }
+
+export type PublicURLSettlement = "take" | "clear" | "";
 
 export interface DeclaredServicesResponse {
   services: DeclaredService[];
@@ -597,6 +602,12 @@ export async function addAddress(serviceID: string, body: AddressRequest): Promi
   return api.send<AddressCreated>(route("POST /api/directory/services/{id}/addresses", { id: serviceID }), body);
 }
 
+// Le geste de la personne connectée seule (service.public_url.settle) : le
+// serveur dit s'il a repris la public_url en adresse ou l'a effacée.
+export async function settlePublicURL(serviceID: string): Promise<{ outcome: "take" | "clear" }> {
+  return api.send(route("POST /api/directory/services/{id}/actions/settle-public-url", { id: serviceID }));
+}
+
 export async function removeAddress(serviceID: string, addressID: string): Promise<void> {
   return api.send(route("DELETE /api/directory/services/{id}/addresses/{address}", { id: serviceID, address: addressID }));
 }
@@ -724,6 +735,12 @@ export interface ServiceRelease {
   snapshot: Record<string, unknown>;
   requested_at: string;
   settled_at: string | null;
+  // Le rang de la version reprise ; null si ce n'est pas un retour.
+  reverts_number: number | null;
+  // On peut y revenir : le serveur le juge (R-D2-9).
+  revertible: boolean;
+  // La clé du refus du retour (deploy.release_unpinned…), vide si revertible.
+  revert_refusal: string;
 }
 
 // La bande d'un déploiement raté, jugée par le serveur (R-D2-11).
@@ -771,6 +788,13 @@ export async function deployService(id: string, redeploy: boolean, env: string |
     redeploy ? route("POST /api/directory/services/{id}/actions/redeploy", { id }) : route("POST /api/directory/services/{id}/actions/deploy", { id }),
     { env, label },
   );
+}
+
+// Revient à la version de ce rang : la déclaration reprend son instantané,
+// l'ordre part. Seul le rang vise une version, jamais son nom ; ni .env ni
+// données dans le corps (R-D2-3).
+export async function revertService(id: string, number: number): Promise<ActionRun> {
+  return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
 }
 
 // Renomme une version, visée par son rang : deux versions peuvent porter le

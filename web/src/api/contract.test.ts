@@ -824,6 +824,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     }),
   }),
   proposed_address: value,
+  public_url_settlement: value,
 });
 
 const projects = shape<ProjectsResponse>("ProjectsResponse", {
@@ -1163,6 +1164,9 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     snapshot: dictionaryOf(value),
     requested_at: value,
     settled_at: value,
+    reverts_number: value,
+    revertible: value,
+    revert_refusal: value,
   }),
   pending_changes: value,
   failure_band: value,

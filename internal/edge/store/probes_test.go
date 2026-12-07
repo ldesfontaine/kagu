@@ -112,7 +112,7 @@ func TestUpdateProbe_ResetKeepsAPausedProbePaused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetProbeStatus(ctx, "p1", probe.StatusPaused); err != nil {
+	if err := db.SetProbeStatus(ctx, "p1", probe.StatusPaused, probe.ReasonNone); err != nil {
 		t.Fatal(err)
 	}
 

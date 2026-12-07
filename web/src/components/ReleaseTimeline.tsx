@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { renameRelease, type ReleaseState, type ServiceRelease } from "../api/directory";
+import { renameRelease, revertService, type ReleaseState, type ServiceRelease } from "../api/directory";
 import { useAction } from "../hooks/useAction";
 import { useT } from "../i18n/context";
 import type { SegmentTone, StateTone } from "../lib/tone";
@@ -9,6 +9,7 @@ import { reasonText } from "./ActionsCard";
 import { Button } from "./Button";
 import { Field, Input } from "./Field";
 import { ModalForm } from "./ModalForm";
+import { PickList, type PickOption } from "./PickList";
 import { Dot, Pill } from "./Pill";
 import { List, RowText, RowWhen } from "./Table";
 import "./UptimeBar.scss";
@@ -34,10 +35,12 @@ function dotTone(state: ReleaseState): StateTone | "neutral" {
 // une à une, la plus récente en tête. Aucun rang ne s'affiche (R-D2-12,
 // R-VIE-9) : une version se dit par son nom, celui que le serveur rend
 // (shown_label), son état, sa date et son auteur. Le rang ne sert qu'à la
-// viser, pour la renommer.
+// viser, pour la renommer ou y revenir. « Revenir à cette version » sur
+// celles que le serveur dit reprenables (R-D2-9).
 export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: string; releases: readonly ServiceRelease[]; now: number }) {
   const t = useT();
   const [renaming, setRenaming] = useState<ServiceRelease | null>(null);
+  const [reverting, setReverting] = useState<ServiceRelease | null>(null);
   const oldestFirst = [...releases].reverse();
   return (
     <>
@@ -52,17 +55,23 @@ export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: strin
       </div>
       <List>
         {releases.map((release) => (
-          <ReleaseRow key={release.number} release={release} now={now} onRename={() => setRenaming(release)} />
+          <ReleaseRow key={release.number} release={release} now={now} onRename={() => setRenaming(release)} onRevert={() => setReverting(release)} />
         ))}
       </List>
       {renaming !== null && <RenameDialog serviceID={serviceID} release={renaming} onClose={() => setRenaming(null)} />}
+      {reverting !== null && (
+        <RevertWindow serviceID={serviceID} number={reverting.number} name={reverting.shown_label} onClose={() => setReverting(null)} />
+      )}
     </>
   );
 }
 
-function ReleaseRow({ release, now, onRename }: { release: ServiceRelease; now: number; onRename: () => void }) {
+function ReleaseRow({ release, now, onRename, onRevert }: { release: ServiceRelease; now: number; onRename: () => void; onRevert: () => void }) {
   const t = useT();
   const author = release.actor_name !== "" ? release.actor_name : t(`audit.actor_${release.actor_kind}`);
+  // Une version que le serveur ne reprendra pas, et qu'il dit : grisé avec sa
+  // raison (G-9). Sans raison rendue (une version en échec), pas de bouton.
+  const lockedRevert = !release.revertible && release.revert_refusal !== "";
   return (
     <div className="row">
       <Dot tone={dotTone(release.state)} />
@@ -83,12 +92,59 @@ function ReleaseRow({ release, now, onRename }: { release: ServiceRelease; now: 
             {reasonText(t, release.reason)}
           </>
         )}
+        {lockedRevert && (
+          <>
+            {" · "}
+            {t(release.revert_refusal)}
+          </>
+        )}
       </RowText>
       <RowWhen>{ago(t, release.requested_at, now)}</RowWhen>
       <Button small variant="link" onClick={onRename}>
         {t("release.rename")}
       </Button>
+      {release.revertible && (
+        <Button small variant="link" onClick={onRevert}>
+          {t("service.revert")}
+        </Button>
+      )}
+      {lockedRevert && (
+        <Button small variant="link" disabled title={t(release.revert_refusal)}>
+          {t("service.revert")}
+        </Button>
+      )}
     </div>
+  );
+}
+
+// « Revenir » (service.revert, R-D2-14) : la version revient, les données
+// d'aujourd'hui restent (R-VIE-2). Revenir aussi aux données d'avant est
+// grisé, avec sa raison, tant que la restauration en place n'existe pas
+// (T09-15). name est le nom affiché de la version ; number la vise.
+export function RevertWindow({ serviceID, number, name, onClose }: { serviceID: string; number: number; name: string; onClose: () => void }) {
+  const t = useT();
+  const action = useAction();
+  const [data, setData] = useState("keep");
+  const options: PickOption[] = [
+    { value: "keep", icon: "database", name: t("service.revert_keep_data"), detail: t("service.revert_data") },
+    { value: "with_data", icon: "archive", name: t("service.revert_with_data"), detail: null, unfit: { reason: t("service.revert_with_data_later") } },
+  ];
+  const submit = () => {
+    action.run(() => revertService(serviceID, number), { topic: "directory", onDone: onClose });
+  };
+  return (
+    <ModalForm
+      title={t("service.revert_title", name)}
+      onClose={onClose}
+      dirty={false}
+      onSubmit={submit}
+      submitLabel={t("service.revert_to", name)}
+      submitIcon="refresh"
+      busy={action.busy}
+      error={action.error}
+    >
+      <PickList name="revert-data" label={t("service.revert_title", name)} options={options} value={data} onChange={setData} />
+    </ModalForm>
   );
 }
 

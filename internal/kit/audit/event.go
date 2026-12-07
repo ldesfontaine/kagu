@@ -147,6 +147,10 @@ const (
 	ServiceAddressRemove Action = "service.address_remove"
 	// Une version renommée : son rang et l'ancien nom dans les détails.
 	ServiceReleaseLabel Action = "service.release_label"
+	// La public_url héritée d'un service, effacée ou reprise en adresse par
+	// une personne (D5, ARB-84) : le résultat, et l'hôte et le chemin de
+	// l'ancienne valeur quand ils se lisent.
+	ServicePublicURLSettle Action = "service.public_url_settle"
 
 	UnitUpdatePolicy Action = "unit.update_policy"
 
@@ -315,7 +319,7 @@ func Actions() []Action {
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
 		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel,
+		ServiceCreate, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,

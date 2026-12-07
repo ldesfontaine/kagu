@@ -294,6 +294,10 @@ type ReleaseDraft struct {
 	ComposeSHA256 string
 	Label         string
 	Actor         audit.Actor
+	// Le rang de la version que l'ordre reprend (R-D2-3), 0 hors d'un
+	// retour : le magasin réécrit alors la déclaration depuis son instantané
+	// dans la transaction du run, et en prend l'instantané.
+	RevertsNumber int
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service

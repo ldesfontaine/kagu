@@ -26,7 +26,7 @@ import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
 import { ProposedAddress } from "../components/ProposedAddress";
-import { ReleaseTimeline } from "../components/ReleaseTimeline";
+import { ReleaseTimeline, RevertWindow } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
@@ -681,25 +681,33 @@ const sampleFailure: Step[] = [
 // sorties de l'échec (FailureExits).
 function ReleasesSample() {
   const { t } = useI18n();
+  const [reverting, setReverting] = useState(false);
   const now = Date.now();
-  const release = (number: number, label: string, shown: string, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
+  const release = (
+    number: number, label: string, state: ServiceRelease["state"], hoursAgo: number, reason = "", revertible = false,
+  ): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
-      number, label, shown_label: shown, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
+      number, label, shown_label: label, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, revertible, revert_refusal: "",
     };
   };
   const releases = [
-    release(4, "5.97", "5.97", "failed", 2, "compose_failed"),
-    release(3, "5.96", "5.96", "active", 26),
-    release(2, "5.95", "5.95", "superseded", 24 * 8),
-    release(1, "5.94", "5.94", "superseded", 24 * 30),
+    release(4, "5.97", "failed", 2, "compose_failed"),
+    release(3, "5.96", "active", 26),
+    release(2, "5.95", "superseded", 24 * 8, "", true),
+    release(1, "5.94", "superseded", 24 * 30, "", true),
   ];
+  const firstName = releases[releases.length - 1]?.shown_label ?? "";
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline serviceID="svc_sample" releases={releases} now={now} />
+      <ReleaseTimeline serviceID="svc_vitrine" releases={releases} now={now} />
       <CardBody>
+        <Button icon="refresh" onClick={() => setReverting(true)}>
+          {t("service.revert_to", firstName)}
+        </Button>
+        {reverting && <RevertWindow serviceID="svc_vitrine" number={1} name={firstName} onClose={() => setReverting(false)} />}
         <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
       </CardBody>
     </Card>

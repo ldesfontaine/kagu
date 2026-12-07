@@ -98,6 +98,12 @@ type Store interface {
 	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
 	// vide si personne.
 	AddressHostHolder(ctx context.Context, host string) (string, error)
+	// ListUnmigratedAddresses rend les services dont la public_url n'est
+	// reprise par aucune de leurs adresses.
+	ListUnmigratedAddresses(ctx context.Context) ([]UnmigratedAddress, error)
+	// ClearPublicURL efface la public_url d'un service et date le service ;
+	// ErrNotFound s'il n'existe plus.
+	ClearPublicURL(ctx context.Context, id string, at time.Time) error
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
 	// MachineReach rend l'adresse par laquelle la machine se présente à serve
