@@ -8532,7 +8532,13 @@ juge, lu par la route `POST /api/catalog/install` et par `proxy_install` de la
 fiche de la machine : un proxy déjà déclaré (`present`), des ports inconnus
 (`ports_unknown`), le port 80 ou 443 pris, quelle que soit la portée
 (`ports_taken`, « proxy déjà en place », rien n'est écrit). L'audit écrit
-`service.create` puis `service.install` (le modèle dans `details`). Le modèle ne
+`service.create` puis `service.install` (le modèle dans `details`). La route
+rejuge le verdict sous le verrou des installations de l'annuaire
+(`Directory.InstallService`) : deux gestes simultanés vers deux environnements
+de « socle » d'une machine écrivent un proxy, l'autre est refusé
+`catalog.proxy_present` (R-D5-1, ARB-91). Coût : le verrou est en mémoire,
+pour toutes les machines à la fois ; aucun index ne le tient en base, et
+`service.declare` ou une édition qui pose `proxy` n'y passe pas. Le modèle ne
 dit ni réseau `kagu-proxy`, ni `extra_hosts` : l'apply n'a pas de clé pour cela
 (ARB-63) ; la forme vient du rendu.
 
