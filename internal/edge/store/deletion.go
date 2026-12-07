@@ -87,6 +87,7 @@ func (db *DB) DeclaredServiceDeletionPlan(ctx context.Context, id string) (delet
 func declaredServiceDeletionPlan(ctx context.Context, db planQuerier, id string) (deletion.Plan, error) {
 	return readPlan(ctx, db, id,
 		[]planQuery{
+			{deletion.KindFolders, `SELECT id, name FROM declared_services WHERE id = ? AND ` + managedCondition},
 			{deletion.KindProbes, probesWatchingService},
 			{deletion.KindComponents, componentsShowing("service_id")},
 		},

@@ -93,6 +93,11 @@ type releaseLabelRequest struct {
 	Label string `json:"label"`
 }
 
+// Revenir à une version : son rang, rien d'autre (ni son nom, ni .env).
+type revertRequest struct {
+	Number int `json:"number"`
+}
+
 // Passer une unité à la version que l'agent propose : le tag, rien d'autre.
 type unitUpgradeRequest struct {
 	Version string `json:"version"`
@@ -128,6 +133,7 @@ type Deployer interface {
 	Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
 	Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
+	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Remove(ctx context.Context, serviceID string) (action.Run, error)
@@ -158,6 +164,13 @@ type releaseJSON struct {
 	Snapshot      json.RawMessage        `json:"snapshot"`
 	RequestedAt   time.Time              `json:"requested_at"`
 	SettledAt     *time.Time             `json:"settled_at"`
+	// Le rang de la version reprise, null si ce n'est pas un retour.
+	RevertsNumber *int `json:"reverts_number"`
+	// On peut y revenir (deploy.CheckRevertible) : l'écran ne le juge pas.
+	Revertible bool `json:"revertible"`
+	// La clé du refus que l'écran montre (deploy.RevertRefusalShown), vide si
+	// revertible ou si la ligne n'offre pas « Revenir » ; l'écran l'affiche tel quel.
+	RevertRefusal string `json:"revert_refusal"`
 }
 
 // Les versions d'un service, la plus récente d'abord, les champs de la
@@ -180,6 +193,11 @@ func releaseToJSON(release deploy.Release, shown string) releaseJSON {
 	if release.RunID != "" {
 		out.RunID = &release.RunID
 	}
+	if release.RevertsNumber > 0 {
+		out.RevertsNumber = &release.RevertsNumber
+	}
+	out.Revertible = deploy.CheckRevertible(release) == nil
+	out.RevertRefusal = deploy.RevertRefusalShown(release)
 	return out
 }
 
@@ -329,6 +347,25 @@ func (s *Server) upgradeUnit(w http.ResponseWriter, r *http.Request) {
 	run, err := s.deploy.Upgrade(r.Context(), r.PathValue("id"), request.Version)
 	if errors.Is(err, directory.ErrUnitNotFound) {
 		s.apiRefuse(w, http.StatusNotFound, "directory.unit_not_found")
+		return
+	}
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+}
+
+// revertService revient à la version de ce rang (R-D2-3). Un rang qu'aucune
+// version du service ne porte n'en vise aucune : 404. Comme un
+// redéploiement, la réponse est l'ordre.
+func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
+	var request revertRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	run, err := s.deploy.Revert(r.Context(), r.PathValue("id"), request.Number)
+	if errors.Is(err, deploy.ErrReleaseNotFound) {
+		s.apiNotFound(w)
 		return
 	}
 	if s.failed(w, r, err, directory.ErrNotFound) {

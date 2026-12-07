@@ -233,7 +233,7 @@ function PendingChanges({ count }: { count: number }) {
 }
 
 // L'onglet Versions : chaque déploiement envoyé, la plus récente en tête,
-// chacune renommable.
+// chacune renommable, et « Revenir » sur une ancienne.
 function ServiceReleases({ serviceID, releases }: { serviceID: string; releases: ServiceReleasesResponse }) {
   const t = useT();
   const now = useNow(60_000);

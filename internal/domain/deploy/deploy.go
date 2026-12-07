@@ -48,6 +48,12 @@ var (
 	// ou l'unité garde une empreinte qui appartient à l'ancien tag.
 	ErrVersionNotOffered = refusal.Conflict("deploy.version_not_offered", "the version is not the newer tag the agent found for this unit")
 	ErrUnitPinnedDigest  = refusal.Conflict("deploy.unit_pinned_digest", "the unit pins an image digest of its current tag: remove it before changing version")
+
+	// Revenir à une version (R-D2-9, R-D2-3) : seule une ancienne se vise, et
+	// chacune de ses images part épinglée à l'empreinte qu'elle a tirée.
+	ErrReleaseFailed        = refusal.Conflict("deploy.release_failed", "the release failed or was refused: it never ran, there is nothing to go back to")
+	ErrReleaseNotSuperseded = refusal.Conflict("deploy.release_not_superseded", "only a superseded release can be reverted to: this one is running or in progress")
+	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
 )
 
 // Plan est ce que l'opérateur lit avant de déployer : où le service ira, ce

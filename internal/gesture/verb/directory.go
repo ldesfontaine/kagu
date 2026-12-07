@@ -96,6 +96,15 @@ func init() {
 		Target: TargetService, Label: "api_token.verb_service_start", Summary: "api_token.verb_service_start_text", Reverse: StopService,
 		Level: 1, Token: true, Order: agentwire.KindDockerStart, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
+	// Revenir à une version (D2, R-D2-3) : redéployer l'instantané d'une
+	// ancienne version, visée par son seul rang. Il se défait en revenant à
+	// la version quittée. Fermé aux jetons jusqu'à ce que le registre juge ce
+	// que la version visée exécute (R-D2-13, T06-22) : niveau 1 à l'écran.
+	Default.MustRegister(Verb{
+		ID: "service.revert", Route: "POST /api/directory/services/{id}/actions/revert", Params: []string{"id"}, Body: []string{"number"},
+		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: "service.revert",
+		Level: 1, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
 	Default.MustRegister(Verb{
 		ID: "service.remove", Route: "POST /api/directory/services/{id}/actions/remove", Params: []string{"id"}, Body: []string{},
 		Target: TargetService, Label: "api_token.verb_service_remove", Summary: "api_token.verb_service_remove_text",
