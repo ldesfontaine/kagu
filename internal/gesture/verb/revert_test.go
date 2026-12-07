@@ -11,10 +11,10 @@ import (
 // (AGENTS.md, « un geste a son niveau avant d'avoir une route »). Niveau 1 :
 // il agit et se défait (D2 §6, « Verbes ») ; il vise le service de {id} par
 // le seul rang de la version (number), envoie un docker.update sous son
-// droit. Son inverse est inscrit : revenir à la version quittée. Fermé aux
-// jetons jusqu'à T06-22 (R-D2-13).
+// droit. Son inverse est inscrit : revenir à la version quittée. Ouvert aux
+// jetons et borné (R-D2-13, TestR_GESTE_5_ARevertToAnotherImageRepositoryIsARequest).
 func TestServiceRevert_IsInTheRegistryAtLevelOne(t *testing.T) {
-	revert, found := Default.Lookup("service.revert")
+	revert, found := Default.Lookup(RevertService)
 	if !found {
 		t.Fatal("service.revert is not in the registry")
 	}
@@ -25,7 +25,7 @@ func TestServiceRevert_IsInTheRegistryAtLevelOne(t *testing.T) {
 	if !slices.Equal(revert.Body, []string{"number"}) {
 		t.Errorf("body %v, want [number]", revert.Body)
 	}
-	if revert.Level != 1 || revert.Order != agentwire.KindDockerUpdate || revert.Bounded || revert.Token {
+	if revert.Level != 1 || revert.Order != agentwire.KindDockerUpdate || !revert.Bounded || !revert.Token {
 		t.Errorf("level %d, order %q, bounded %v, token %v", revert.Level, revert.Order, revert.Bounded, revert.Token)
 	}
 	if _, found := Default.Lookup(revert.Reverse); revert.Reverse == "" || !found {

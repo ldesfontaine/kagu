@@ -248,8 +248,8 @@ type verbRequestJSON struct {
 	// Les champs que le jeton a envoyés, tels que la confirmation les
 	// rejouera : l'opérateur voit ce qu'il confirme (keep_history).
 	Body json.RawMessage `json:"body"`
-	// Declaration : pour service.declare, ce que la confirmation changerait
-	// (declarationChanges) ; null sinon.
+	// Declaration : pour service.declare et service.revert, ce que la
+	// confirmation changerait (declarationChanges) ; null sinon.
 	Declaration *declarationJSON `json:"declaration"`
 	CreatedAt   time.Time        `json:"created_at"`
 	ExpiresAt   time.Time        `json:"expires_at"`
