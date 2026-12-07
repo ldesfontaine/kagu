@@ -68,6 +68,12 @@ func (r *upgradeRun) findVersion(ctx context.Context) (step.State, string, error
 	if err != nil {
 		return "", "", err
 	}
+	if r.failed, err = r.readFailedAbove(running); err != nil {
+		return "", "", err
+	}
+	if at, failed := r.failed.Failure(wanted); failed {
+		fmt.Fprintln(r.out, r.replayedText(wanted, at))
+	}
 	verified, err := r.readTarget(ctx, keys, running, wanted)
 	if err != nil {
 		return "", "", r.explainVerification(err)
@@ -219,11 +225,24 @@ func (r *upgradeRun) readTarget(ctx context.Context, keys release.Keys, running,
 		return verified, err
 	}
 	if wanted == (release.Version{}) {
-		if wanted, err = r.latestVersion(ctx); err != nil {
+		wanted, err = r.latestVersion(ctx)
+		if errors.Is(err, errNothingPublished) {
+			// Une version notée passée dans la bibliothèque : rien à monter,
+			// et le texte nomme --to.
+			if !r.passedOver.at.IsZero() {
+				return release.Verified{}, nil
+			}
+			return release.Verified{}, r.noReleasePublished()
+		}
+		if err != nil {
 			return release.Verified{}, err
 		}
 		if wanted.Compare(running) <= 0 {
 			return release.Verified{Release: release.Release{Version: wanted}}, nil
+		}
+		if at, failed := r.failed.Failure(wanted); failed {
+			r.passOver(wanted, at)
+			return release.Verified{}, nil
 		}
 	}
 	return r.download(ctx, keys, wanted)
@@ -263,9 +282,14 @@ func (r *upgradeRun) readLibrary(keys release.Keys, running, wanted release.Vers
 	}
 	var chosen release.Version
 	for _, imported := range versions {
-		if imported.Compare(running) > 0 && (wanted == (release.Version{}) || imported == wanted) {
-			chosen = imported
+		if imported.Compare(running) <= 0 || (wanted != (release.Version{}) && imported != wanted) {
+			continue
 		}
+		if at, failed := r.failed.Failure(imported); failed && wanted == (release.Version{}) {
+			r.passOver(imported, at)
+			continue
+		}
+		chosen = imported
 	}
 	if chosen == (release.Version{}) {
 		return release.Verified{}, false, nil
@@ -303,14 +327,18 @@ func (r *upgradeRun) latestVersion(ctx context.Context) (release.Version, error)
 	}
 	location, err := response.Location()
 	if err != nil {
-		return release.Version{}, r.noReleasePublished()
+		return release.Version{}, errNothingPublished
 	}
 	latest, err := release.ParseVersion(filepath.Base(location.Path))
 	if err != nil {
-		return release.Version{}, r.noReleasePublished()
+		return release.Version{}, errNothingPublished
 	}
 	return latest, nil
 }
+
+// errNothingPublished : l'adresse des versions ne publie rien (à ne pas
+// confondre avec une panne, qui garde son message).
+var errNothingPublished = errors.New("no release published")
 
 func (r *upgradeRun) noReleasePublished() error {
 	return &stepFailure{reason: r.text.Format("upgrade.no_release", r.releaseBase), todo: r.text.Get("upgrade.no_release_todo")}
@@ -550,18 +578,35 @@ func (r *upgradeRun) restartServer(context.Context) (step.State, string, error) 
 
 // awaitServer attend que health rende la version visée.
 func (r *upgradeRun) awaitServer(ctx context.Context) (step.State, string, error) {
-	if err := r.awaitVersion(ctx, r.state.Target); err != nil {
+	restarted, _ := r.doneStep(step.UpgradeRestarted)
+	answered, err := r.waitForVersion(ctx, r.state.Target)
+	if err != nil {
 		return "", "", err
+	}
+	if !answered {
+		return "", "", r.silentFailure(r.lastFatalLine(restarted.At))
 	}
 	return step.StateDone, r.state.Target, nil
 }
 
 // awaitVersion attend, au plus r.wait, que health rende wanted.
 func (r *upgradeRun) awaitVersion(ctx context.Context, wanted string) error {
+	answered, err := r.waitForVersion(ctx, wanted)
+	if err != nil {
+		return err
+	}
+	if !answered {
+		return r.silentFailure("")
+	}
+	return nil
+}
+
+// waitForVersion dit si health a rendu wanted avant la fin de l'attente.
+func (r *upgradeRun) waitForVersion(ctx context.Context, wanted string) (answered bool, err error) {
 	if r.control == nil {
 		r.control = newControlClient(r.state.StateDir)
 	}
-	answered, err := waitUntil(ctx, r.wait, r.poll, func(ctx context.Context) (bool, error) {
+	return waitUntil(ctx, r.wait, r.poll, func(ctx context.Context) (bool, error) {
 		body, err := r.control.get(ctx, controlHealthPath)
 		if err != nil {
 			return false, nil
@@ -571,13 +616,16 @@ func (r *upgradeRun) awaitVersion(ctx context.Context, wanted string) error {
 		}
 		return json.Unmarshal(body, &health) == nil && health.Version == wanted, nil
 	})
-	if err != nil {
-		return err
+}
+
+// silentFailure : la version n'a pas répondu ; cause est la dernière ligne
+// fatale de son journal, quand il y en a une.
+func (r *upgradeRun) silentFailure(cause string) *stepFailure {
+	reason := r.text.Format("upgrade.silent", int(r.wait.Seconds()))
+	if cause != "" {
+		reason = r.text.Format("upgrade.silent_cause", int(r.wait.Seconds()), cause)
 	}
-	if !answered {
-		return &stepFailure{reason: r.text.Format("upgrade.silent", int(r.wait.Seconds())), todo: r.text.Get("upgrade.silent_todo")}
-	}
-	return nil
+	return &stepFailure{reason: reason, todo: r.text.Get("upgrade.silent_todo")}
 }
 
 // updateUnits compare les unités que setup a posées à celles de ce binaire,
