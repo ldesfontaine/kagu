@@ -107,6 +107,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/containers/{id}/logs/stream", s.streamContainerLogs},
 		{"GET", "/api/directory/services", s.listDeclaredServices},
 		{"POST", "/api/catalog/install", s.installCatalogModel},
+		{"POST", "/api/catalog/import", s.importCatalogByPerson},
 		{"POST", "/api/directory/services", s.createDeclaredService},
 		{"GET", "/api/directory/services/{id}", s.getDeclaredService},
 		{"PUT", "/api/directory/services/{id}", s.updateDeclaredService},

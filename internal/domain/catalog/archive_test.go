@@ -47,7 +47,12 @@ type tarEntry struct {
 }
 
 func file(name, content string) tarEntry {
-	return tarEntry{header: tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content))}, content: []byte(content)}
+	return tarEntry{header: tarHeader(name, len(content)), content: []byte(content)}
+}
+
+// tarHeader est l'en-tête d'un fichier ordinaire de size octets.
+func tarHeader(name string, size int) tar.Header {
+	return tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(size)}
 }
 
 func folder(name string) tarEntry {

@@ -15,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 const (
@@ -67,7 +68,7 @@ func (m *Manifest) Plan(ctx context.Context, request Request) (Plan, error) {
 		}
 	}
 	plan := BuildPlan(file, problems, current, request.Prune)
-	plan.FileHash = HashBytes(request.File)
+	plan.FileHash = shape.DigestOf(request.File)
 	if err := m.describeDeletions(ctx, &plan); err != nil {
 		return Plan{}, err
 	}

@@ -64,6 +64,7 @@ GET /api/containers/{id}/logs
 GET /api/containers/{id}/logs/stream
 GET /api/directory/services
 POST /api/catalog/install
+POST /api/catalog/import
 POST /api/directory/services
 GET /api/directory/services/{id}
 PUT /api/directory/services/{id}

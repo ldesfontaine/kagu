@@ -2,8 +2,6 @@ package registry
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/egress"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 var (
@@ -152,8 +151,7 @@ func (c *Client) Digest(ctx context.Context, ref Reference) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: read manifest: %w", ErrUnreachable, err)
 	}
-	sum := sha256.Sum256(body)
-	return "sha256:" + hex.EncodeToString(sum[:]), nil
+	return shape.DigestOf(body), nil
 }
 
 // do joue la requête, s'authentifie si le registre le demande, et

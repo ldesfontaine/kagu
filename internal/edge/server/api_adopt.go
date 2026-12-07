@@ -56,11 +56,18 @@ type adoptionCommandsJSON struct {
 // maxRefusalSubject borne ce que l'écran montre d'un chemin fautif.
 const maxRefusalSubject = 512
 
+// cleanAdoptText : un texte relevé sur la machine (chemin, label Compose),
+// nettoyé puis borné avant l'écran.
+func cleanAdoptText(text string) string {
+	cleaned, _ := untrusted.Strip(text)
+	return untrusted.Bound(cleaned, maxRefusalSubject)
+}
+
 func adoptionToJSON(adoption deploy.Adoption) adoptionJSON {
 	service := adoption.Service
 	written := adoptionJSON{
-		ServiceID: service.ID, ComposeDir: adoption.ComposeDir, EnvNames: orEmpty(adoption.EnvNames), EnvNamesRead: adoption.EnvNamesRead,
-		Adopted: service.Mode == directory.ModeManaged && service.FormerComposeProject != "",
+		ServiceID: service.ID, ComposeDir: cleanAdoptText(adoption.ComposeDir), EnvNames: orEmpty(adoption.EnvNames), EnvNamesRead: adoption.EnvNamesRead,
+		Adopted: directory.IsAdopted(service),
 		Units: httpx.ConvertAll(adoption.Definition.Units, func(unit directory.UnitDefinition) adoptedUnitJSON {
 			return adoptedUnitJSON{Name: unit.Name, Image: unit.Image, Version: unit.Version, Ports: orEmpty(unit.Ports)}
 		}),
@@ -68,8 +75,7 @@ func adoptionToJSON(adoption deploy.Adoption) adoptionJSON {
 			return adoptedMountJSON{Unit: mount.Unit, Name: mount.Name, Path: mount.Path, Dir: mount.Dir, Source: mount.Source, Volume: mount.Volume}
 		}),
 		Refusals: httpx.ConvertAll(adoption.Refusals, func(refused directory.AdoptRefusal) adoptRefusalJSON {
-			subject, _ := untrusted.Strip(refused.Subject)
-			return adoptRefusalJSON{Key: refused.Key, Subject: untrusted.Bound(subject, maxRefusalSubject)}
+			return adoptRefusalJSON{Key: refused.Key, Subject: cleanAdoptText(refused.Subject)}
 		}),
 		Commands: adoptionCommandsJSON{Stop: adoption.Commands.Stop, Copies: orEmpty(adoption.Commands.Copies), Env: adoption.Commands.Env},
 	}

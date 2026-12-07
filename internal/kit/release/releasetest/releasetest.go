@@ -97,21 +97,34 @@ func write(t testing.TB, name string, content []byte) {
 // dedans (nom -> texte du modèle), dans l'ordre des noms.
 func CatalogArchive(t testing.TB, models map[string]string) []byte {
 	t.Helper()
+	folders := make(map[string]map[string][]byte, len(models))
+	for name, text := range models {
+		folders[name] = map[string][]byte{"model.yml": []byte(text)}
+	}
+	return CatalogArchiveOf(t, folders)
+}
+
+// CatalogArchiveOf écrit une archive de catalogue dont les dossiers portent
+// les fichiers donnés (nom du dossier -> nom du fichier -> contenu) : un
+// model.yml, et les images d'un import. Dossiers et fichiers y sont dans
+// l'ordre des noms.
+func CatalogArchiveOf(t testing.TB, folders map[string]map[string][]byte) []byte {
+	t.Helper()
 	var raw bytes.Buffer
 	writer := tar.NewWriter(&raw)
-	for _, name := range slices.Sorted(maps.Keys(models)) {
-		for _, header := range []tar.Header{
-			{Name: name + "/", Typeflag: tar.TypeDir, Mode: 0o755},
-			{Name: name + "/model.yml", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(models[name]))},
-		} {
-			if err := writer.WriteHeader(&header); err != nil {
-				t.Fatal(err)
-			}
-			if header.Typeflag == tar.TypeReg {
-				if _, err := writer.Write([]byte(models[name])); err != nil {
-					t.Fatal(err)
-				}
-			}
+	write := func(header tar.Header, content []byte) {
+		if err := writer.WriteHeader(&header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(folders)) {
+		write(tar.Header{Name: name + "/", Typeflag: tar.TypeDir, Mode: 0o755}, nil)
+		for _, file := range slices.Sorted(maps.Keys(folders[name])) {
+			content := folders[name][file]
+			write(tar.Header{Name: name + "/" + file, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content))}, content)
 		}
 	}
 	if err := writer.Close(); err != nil {

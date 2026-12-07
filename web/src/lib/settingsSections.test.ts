@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { currentSection, sectionOfHash, settingsSections } from "./settingsSections";
 
-const order = ["acces", "modules", "notifications", "e-mails", "fin-de-support", "agent-ia", "a-propos"];
+const order = ["acces", "modules", "notifications", "e-mails", "catalogue", "fin-de-support", "agent-ia", "a-propos"];
 
 test("les ancres sont sans accent ni espace, et propres à chaque section", () => {
   const ids = settingsSections.map((section) => section.id);
