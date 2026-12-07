@@ -90,6 +90,9 @@ type components struct {
 
 // buildComponents construit les composants sur la base ouverte. Rien n'y
 // tourne encore : aucune boucle, aucune écriture.
+// embeddedReleaseKeys : les clés de version du binaire ; les tests y posent les leurs.
+var embeddedReleaseKeys = release.TrustedPublicKeys
+
 func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger *slog.Logger) (*components, error) {
 	// Les réglages de l'opérateur : relus dans la base à chaque usage.
 	preferences := settings.New(db, logger)
@@ -179,7 +182,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// est refusé.
 	var releases *release.Library
 	var catalogModels *catalog.Service
-	if releaseKeys, keyErr := release.TrustedPublicKeys(); keyErr == nil {
+	if releaseKeys, keyErr := embeddedReleaseKeys(); keyErr == nil {
 		releases = release.NewLibrary(stateDir, releaseKeys)
 		actions.SetReleases(releases, version.Number())
 		catalogModels = catalog.New(releases, db, manifest.CatalogRules(), logger)

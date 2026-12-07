@@ -1,6 +1,9 @@
 package server
 
 import (
+	"database/sql"
+	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,9 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
+	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
 // Les tests de T08-02 sur la relecture de la bibliothèque par serve
@@ -226,5 +232,46 @@ func TestR_D6_4_AModelVersionIsNotRewrittenByALaterRelease(t *testing.T) {
 	}
 	if len(report.Refusals) != 1 || report.Refusals[0].Model != "alpha" {
 		t.Fatalf("the rewrite is not said: %+v", report.Refusals)
+	}
+}
+
+// Q-T08-02-1 (a) : après POST /control/admin/releases/import, serve remplit
+// catalog_models de lui-même ; sans lui, la version entrée n'apporterait
+// ses modèles qu'au prochain démarrage.
+func TestR_D6_4_TheImportRouteFillsCatalogModels(t *testing.T) {
+	ts := newTestServer(t)
+	public, private, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.trustReleasesSignedBy(t, public)
+	ts.catalogSync = catalog.New(ts.releases, ts.db, manifest.CatalogRules(), slog.New(slog.DiscardHandler))
+	raw, err := sql.Open("sqlite", filepath.Join(ts.state.Name(), brand.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	db := &catalogDB{DB: ts.db, raw: raw}
+	if rows := catalogRows(t, db); len(rows) != 0 {
+		t.Fatalf("rows before the import: %v", rows)
+	}
+
+	files := releasetest.Binaries("v0.0.2", "amd64")
+	files["catalog.tar.gz"] = releasetest.CatalogArchive(t, map[string]string{
+		"alpha": syncModel("alpha", "1", "1.0.0"), "beta": syncModel("beta", "1", "3.1.4"),
+	})
+	folder := releasetest.Write(t, private, "v0.0.2", files)
+	got := callControl(ts, http.MethodPost, "/control/admin/releases/import", importBody(t, folder), rootUID)
+	if got.Code != http.StatusOK {
+		t.Fatalf("import: %d %s", got.Code, got.Body.String())
+	}
+	rows := catalogRows(t, db)
+	if !slices.Equal(rowNames(rows), []string{"alpha", "beta"}) {
+		t.Fatalf("rows after the import: %v", rows)
+	}
+	for _, row := range rows {
+		if row.Source != "release" || row.SourceRef != "v0.0.2" {
+			t.Errorf("row %+v", row)
+		}
 	}
 }
