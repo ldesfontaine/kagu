@@ -26,6 +26,9 @@ type ranCommand struct {
 	project string
 	unit    string
 	command []string
+	// startDependencies : Compose démarre les dépendances de l'unité (sans
+	// --no-deps).
+	startDependencies bool
 	// upsBefore : les Up déjà faits quand la commande part.
 	upsBefore int
 }
@@ -39,8 +42,8 @@ type commandCompose struct {
 	onRun func(rank int, ran ranCommand) ([]agentwire.OutputLine, error)
 }
 
-func (c *commandCompose) Run(_ context.Context, dir, project, unit string, command []string) ([]agentwire.OutputLine, error) {
-	ran := ranCommand{dir: dir, project: project, unit: unit, command: slices.Clone(command), upsBefore: len(c.upDirs)}
+func (c *commandCompose) Run(_ context.Context, dir, project, unit string, startDependencies bool, command []string) ([]agentwire.OutputLine, error) {
+	ran := ranCommand{dir: dir, project: project, unit: unit, command: slices.Clone(command), startDependencies: startDependencies, upsBefore: len(c.upDirs)}
 	c.runs = append(c.runs, ran)
 	if c.onRun == nil {
 		return nil, nil
@@ -257,39 +260,84 @@ func TestR_D2_6_ACommandIsAListOfArgumentsNeverAShell(t *testing.T) {
 	}
 }
 
-// Le vrai Compose : « docker compose … -p <projet> run --rm <unité>
-// <arguments> », sous le même environnement remplacé qu'up ; l'unité est
-// suivie de la commande, rien ne s'intercale, et aucun « sh -c » n'est
+// Le vrai Compose : « docker compose … -p <projet> run --rm -T [--no-deps]
+// <unité> <arguments> », sous le même environnement remplacé qu'up ; l'unité
+// est suivie de la commande, rien ne s'intercale, et aucun « sh -c » n'est
 // ajouté. Une option en tête de la commande est un argument du conteneur,
-// pas de Compose.
+// pas de Compose. --no-deps sur une montée seulement (ARB-102).
 func TestExecCompose_RunPassesTheCommandAsArguments(t *testing.T) {
 	t.Setenv("KAGU_TEST_SECRET", "ne-doit-pas-passer")
-	program := fakeDocker(t, "echo MIGRATION\n")
-	runner := execCompose{path: program, environment: composeEnvironment("/home/kagu", "")}
 	command := []string{"--entrypoint=sh", "-c", "id; echo $HOME"}
-	output, err := runner.Run(context.Background(), "/srv/workspace/nextcloud", "nextcloud", "app", command)
-	if err != nil {
-		t.Fatal(err)
+	for name, run := range map[string]struct {
+		startDependencies bool
+		want              []string
+	}{
+		"first deployment": {true, slices.Concat([]string{"run", "--rm", "-T", "app"}, command)},
+		"update":           {false, slices.Concat([]string{"run", "--rm", "-T", "--no-deps", "app"}, command)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			program := fakeDocker(t, "echo MIGRATION\n")
+			runner := execCompose{path: program, environment: composeEnvironment("/home/kagu", "")}
+			output, err := runner.Run(context.Background(), "/srv/workspace/nextcloud", "nextcloud", "app", run.startDependencies, command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Split(strings.TrimSuffix(readNote(t, program, "args"), "\n"), "\n")
+			if len(args) == 0 || args[0] != "compose" {
+				t.Fatalf("arguments %q", args)
+			}
+			project := slices.Index(args, "-p")
+			if project < 0 || project+1 >= len(args) || args[project+1] != "nextcloud" {
+				t.Fatalf("project not fixed: %q", args)
+			}
+			if after := args[project+2:]; !slices.Equal(after, run.want) {
+				t.Fatalf("after -p nextcloud %q, want exactly %q", after, run.want)
+			}
+			assertComposeEnvironment(t, readNote(t, program, "env"), "HOME=/home/kagu")
+			if !strings.Contains(lineTexts(output), "MIGRATION") {
+				t.Fatalf("output %q", lineTexts(output))
+			}
+		})
 	}
-	args := strings.Split(strings.TrimSuffix(readNote(t, program, "args"), "\n"), "\n")
-	if len(args) == 0 || args[0] != "compose" {
-		t.Fatalf("arguments %q", args)
-	}
-	project := slices.Index(args, "-p")
-	run := slices.Index(args, "run")
-	if project < 0 || project+1 >= len(args) || args[project+1] != "nextcloud" || run < project {
-		t.Fatalf("project not fixed before run: %q", args)
-	}
-	unit := slices.Index(args, "app")
-	if unit < run || !slices.Contains(args[run:unit], "--rm") {
-		t.Fatalf("not « run --rm … app »: %q", args)
-	}
-	if !slices.Equal(args[unit+1:], command) {
-		t.Fatalf("after the unit %q, want exactly %q", args[unit+1:], command)
-	}
-	assertComposeEnvironment(t, readNote(t, program, "env"), "HOME=/home/kagu")
-	if !strings.Contains(lineTexts(output), "MIGRATION") {
-		t.Fatalf("output %q", lineTexts(output))
+}
+
+// R-D2-6 (ARB-102) : un ordre docker.update, une version d'avant tourne, lance
+// ses commandes d'avant sans toucher aux dépendances (--no-deps) : la base de
+// la version qui tourne n'est ni recréée ni changée d'image si la commande
+// échoue. Un ordre docker.deploy (premier déploiement) les démarre.
+func TestR_D2_6_AnUpdateRunsPreDeployWithoutTouchingTheDependencies(t *testing.T) {
+	for _, order := range []struct {
+		kind              agentwire.Kind
+		startDependencies bool
+	}{
+		{agentwire.KindDockerUpdate, false},
+		{agentwire.KindDockerDeploy, true},
+	} {
+		t.Run(string(order.kind), func(t *testing.T) {
+			update := order.kind == agentwire.KindDockerUpdate
+			b := newSafetyBench(t)
+			params := b.upgradeJob().params
+			if !update {
+				b = newFirstStartBench(t)
+				params = b.job(false).params
+			}
+			params.DataDirs = []string{"app"}
+			commands := withCommands(b.dockerBench)
+			b.engine.states = alwaysHealthy(b)
+			params.PreDeploy = []agentwire.UnitCommand{unitCommand("app", "php", "occ", "upgrade")}
+			job, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_order", Kind: order.kind, Params: mustMarshal(t, params)}), b.root, update)
+			if refused != nil {
+				t.Fatalf("the order was refused: %+v", refused)
+			}
+
+			if _, err := b.tools.deployAndJudge(context.Background(), job); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(commands.runs) != 1 || commands.runs[0].startDependencies != order.startDependencies {
+				t.Fatalf("commands %+v, want startDependencies %v", commands.runs, order.startDependencies)
+			}
+		})
 	}
 }
 

@@ -585,7 +585,7 @@ func keptLine(outcome watchOutcome, composeFailed bool) string {
 func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *healthWindow, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	marker := window.marker
 	window.trail.tick(step.DeployFirstStart, step.StateRunning, t.now())
-	lines, err := t.compose.Run(ctx, path.Join(window.root, marker.Folder), marker.Project, marker.FirstStart.Unit, marker.FirstStart.Command)
+	lines, err := t.compose.Run(ctx, path.Join(window.root, marker.Folder), marker.Project, marker.FirstStart.Unit, true, marker.FirstStart.Command)
 	if isAgentStopping(err) {
 		// Pas de verdict : le marqueur reste, la reprise rejuge et relance.
 		return output, err
@@ -779,8 +779,11 @@ func (t dockerTools) abandonBeforeUp(dir *os.Root, marker updateMarker, cause er
 // runPreDeploy lance les commandes d'avant, dans l'ordre, chacune dans un
 // conteneur jetable de son unité, sur l'image du compose qui vient d'être
 // écrit : la nouvelle (R-D2-6). La première qui échoue arrête les suivantes,
-// et up ne part pas. La sortie est masquée comme celle de Compose ; seule
-// celle d'un échec revient. Le rapport note qu'elles ont été lancées.
+// et up ne part pas. Sur une montée, les dépendances qui tournent servent la
+// commande telles quelles (--no-deps) : un échec laisse l'ancienne version
+// entière ; au premier déploiement, Compose les démarre. La sortie est
+// masquée comme celle de Compose ; seule celle d'un échec revient. Le
+// rapport note qu'elles ont été lancées.
 func (t dockerTools) runPreDeploy(ctx context.Context, dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
 	if len(job.params.PreDeploy) == 0 {
 		return nil, nil
@@ -788,7 +791,7 @@ func (t dockerTools) runPreDeploy(ctx context.Context, dir *os.Root, job dockerJ
 	job.trail.Report.PreDeployRan = true
 	secrets := envSecrets(envOf(dir, job), t.logger)
 	for _, command := range job.params.PreDeploy {
-		lines, err := t.compose.Run(ctx, path.Join(job.root, job.params.Folder), job.params.Project, command.Unit, command.Command)
+		lines, err := t.compose.Run(ctx, path.Join(job.root, job.params.Folder), job.params.Project, command.Unit, !job.update, command.Command)
 		if err != nil {
 			return redactLines(lines, secrets, redactedText), failWith(agentwire.ReasonPreDeployFailed, err)
 		}

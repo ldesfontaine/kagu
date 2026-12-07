@@ -109,7 +109,9 @@ type composeRunner interface {
 	EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error)
 	// Run lance une commande dans un conteneur jetable d'une unité du projet,
 	// sur l'image que le compose du dossier décrit (R-D2-6, R-D2-15).
-	Run(ctx context.Context, dir, project, unit string, command []string) ([]agentwire.OutputLine, error)
+	// startDependencies faux : les dépendances de l'unité ne sont ni
+	// démarrées ni recréées (--no-deps).
+	Run(ctx context.Context, dir, project, unit string, startDependencies bool, command []string) ([]agentwire.OutputLine, error)
 	// CreateProxyNetwork crée kagu-proxy, le réseau du proxy seul (R-D5-15).
 	CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
 }
@@ -893,14 +895,20 @@ func (c execCompose) Start(ctx context.Context, dir, project string) ([]agentwir
 	return c.project(ctx, dir, project, "start")
 }
 
-// Run lance « docker compose run --rm -T <unité> <arguments> » : après
-// l'unité, Compose ne lit plus d'option (tout est la commande du conteneur),
-// et rien n'est interprété par un shell de l'hôte. Le conteneur jetable porte
-// le label « oneoff » : le jugement de la santé ne le voit pas
+// Run lance « docker compose run --rm -T [--no-deps] <unité> <arguments> » :
+// après l'unité, Compose ne lit plus d'option (tout est la commande du
+// conteneur), et rien n'est interprété par un shell de l'hôte. Sans
+// --no-deps, Compose recrée une dépendance dont l'image a changé avant la
+// commande, et elle le reste si la commande échoue (ARB-102). Le conteneur
+// jetable porte le label « oneoff » : le jugement de la santé ne le voit pas
 // (projectContainers). bounded: l'unité est une unité du compose
 // (CheckOrderCommands), la commande une liste jugée (IsUnitCommand).
-func (c execCompose) Run(ctx context.Context, dir, project, unit string, command []string) ([]agentwire.OutputLine, error) {
-	return c.project(ctx, dir, project, slices.Concat([]string{"run", "--rm", "-T", unit}, command)...)
+func (c execCompose) Run(ctx context.Context, dir, project, unit string, startDependencies bool, command []string) ([]agentwire.OutputLine, error) {
+	gesture := []string{"run", "--rm", "-T"}
+	if !startDependencies {
+		gesture = append(gesture, "--no-deps")
+	}
+	return c.project(ctx, dir, project, slices.Concat(gesture, []string{unit}, command)...)
 }
 
 // Down sans -v ni --rmi : les volumes nommés et les images restent, comme
