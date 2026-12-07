@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
@@ -29,8 +30,11 @@ const (
 	externalAccessKeyFile    = "access-key"
 	externalSecretKeyFile    = "secret-key" // #nosec G101 -- un nom de fichier, pas une valeur.
 	externalRepoPasswordFile = "repo-password"
+	externalSSHKeyFile       = "ssh-key"
+	externalKnownHostsFile   = "known_hosts"
 	externalCacheDir         = "cache"
 	maxExternalStateBytes    = 4 << 10
+	maxExternalSSHKeyBytes   = 4 << 10
 	// Provision, rétention et vérification tiennent sous MaxRunDuration (une heure).
 	resticProvisionTimeout = 10 * time.Minute
 
@@ -45,20 +49,40 @@ const (
 type externalState struct {
 	Kind     string `json:"kind"`
 	Endpoint string `json:"endpoint"`
-	Bucket   string `json:"bucket"`
-	Region   string `json:"region"`
+	Bucket   string `json:"bucket,omitempty"`
+	Region   string `json:"region,omitempty"`
 	RepoPath string `json:"repo_path"`
+	// SFTP : le compte de cette machine et l'empreinte de l'hôte épinglé.
+	User      string `json:"user,omitempty"`
+	HostKeyFP string `json:"host_key_fp,omitempty"`
 }
 
 // externalRepository est ce qu'une commande restic lit d'une destination :
-// l'adresse avec les identifiants, et les chemins des fichiers qu'elle lit
-// elle-même.
+// l'adresse avec les identifiants (S3) ou la clé et l'hôte épinglé (SFTP), et
+// les chemins des fichiers qu'elle lit elle-même. Un seul des deux est posé.
 type externalRepository struct {
-	s3           restic.S3Repository
+	s3           *restic.S3Repository
+	sftp         *restic.SFTPRepository
 	passwordFile string
 	cacheDir     string
-	// secrets sont les trois valeurs à masquer dans toute sortie.
+	// secrets sont les valeurs à masquer dans toute sortie.
 	secrets []string
+}
+
+// place rend le dépôt d'une commande d'entretien.
+func (r externalRepository) place() restic.Place {
+	if r.sftp != nil {
+		return restic.SFTPPlace(*r.sftp)
+	}
+	return restic.S3Place(*r.s3)
+}
+
+// repoPath rend le chemin du dépôt de la source chez sa destination.
+func (r externalRepository) repoPath() string {
+	if r.sftp != nil {
+		return r.sftp.Path
+	}
+	return r.s3.Path
 }
 
 // openExternalDir ouvre (et crée) external/<id>/ ; l'identifiant est jugé par
@@ -94,14 +118,6 @@ func (s *resticSource) loadExternal(id string) (externalRepository, error) {
 	if err := json.Unmarshal(content, &state); err != nil {
 		return externalRepository{}, fmt.Errorf("parse external state: %w", err)
 	}
-	accessKey, err := readExternalSecret(dir, externalAccessKeyFile, agentwire.IsS3Credential)
-	if err != nil {
-		return externalRepository{}, err
-	}
-	secretKey, err := readExternalSecret(dir, externalSecretKeyFile, agentwire.IsS3Credential)
-	if err != nil {
-		return externalRepository{}, err
-	}
 	repoPassword, err := readExternalSecret(dir, externalRepoPasswordFile, agentwire.IsResticPassword)
 	if err != nil {
 		return externalRepository{}, err
@@ -111,18 +127,48 @@ func (s *resticSource) loadExternal(id string) (externalRepository, error) {
 		return externalRepository{}, err
 	}
 	repository := externalRepository{
-		s3: restic.S3Repository{
-			Endpoint: state.Endpoint, Bucket: state.Bucket, Region: state.Region, Path: state.RepoPath,
-			AccessKey: accessKey, SecretKey: secretKey,
-		},
 		passwordFile: filepath.Join(base, externalRepoPasswordFile),
 		cacheDir:     filepath.Join(base, externalCacheDir),
-		secrets:      []string{accessKey, secretKey, repoPassword},
+		secrets:      []string{repoPassword},
+	}
+	if state.Kind == agentwire.ExternalKindSFTP {
+		if err := checkSFTPFiles(dir); err != nil {
+			return externalRepository{}, err
+		}
+		repository.sftp = &restic.SFTPRepository{
+			Address: state.Endpoint, User: state.User, Path: state.RepoPath,
+			KeyFile: filepath.Join(base, externalSSHKeyFile), KnownHostsFile: filepath.Join(base, externalKnownHostsFile),
+		}
+	} else {
+		accessKey, err := readExternalSecret(dir, externalAccessKeyFile, agentwire.IsS3Credential)
+		if err != nil {
+			return externalRepository{}, err
+		}
+		secretKey, err := readExternalSecret(dir, externalSecretKeyFile, agentwire.IsS3Credential)
+		if err != nil {
+			return externalRepository{}, err
+		}
+		repository.s3 = &restic.S3Repository{
+			Endpoint: state.Endpoint, Bucket: state.Bucket, Region: state.Region, Path: state.RepoPath,
+			AccessKey: accessKey, SecretKey: secretKey,
+		}
+		repository.secrets = append(repository.secrets, accessKey, secretKey)
 	}
 	if err := dir.Mkdir(externalCacheDir, resticDirMode); err != nil && !errors.Is(err, fs.ErrExist) {
 		return externalRepository{}, fmt.Errorf("create cache dir: %w", err)
 	}
 	return repository, nil
+}
+
+// checkSFTPFiles refuse une destination SFTP dont la clé ou l'hôte épinglé
+// manque, ou dont un fichier est lisible d'autres comptes.
+func checkSFTPFiles(dir *os.Root) error {
+	for _, name := range []string{externalSSHKeyFile, externalKnownHostsFile} {
+		if _, err := fsx.ReadPrivate(dir, name, maxExternalSSHKeyBytes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readExternalSecret(dir *os.Root, name string, isWellFormed func(string) bool) (string, error) {
@@ -158,28 +204,30 @@ func (s *resticSource) releaseExternal(id string) {
 // fichiers privés, puis restic lit le dépôt ; absent, il le crée (init) et le
 // relit. Réussi, l'état s'écrit en dernier. L'agent n'efface jamais rien du
 // dépôt ici.
-func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.ResticExternalProvisionParams, secret agentwire.ResticExternalProvisionSecret, binary string) ([]agentwire.OutputLine, error) {
+func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.ResticExternalProvisionParams, secret agentwire.ResticExternalProvisionSecret, binary string) ([]agentwire.OutputLine, *agentwire.ExternalSFTPReport, error) {
 	if !s.claimExternal(params.DestinationID) {
-		return nil, refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
+		return nil, nil, refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
 	}
 	defer s.releaseExternal(params.DestinationID)
 	ctx, cancel := context.WithTimeout(ctx, resticProvisionTimeout)
 	defer cancel()
 	dir, err := s.openExternalDir(params.DestinationID)
 	if err != nil {
-		return nil, failWith(agentwire.ReasonPathUnwritable, err)
+		return nil, nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	defer dir.Close()
-	for name, value := range map[string]string{
-		externalAccessKeyFile: secret.AccessKey, externalSecretKeyFile: secret.SecretKey, externalRepoPasswordFile: secret.RepoPassword,
-	} {
+	files := map[string]string{externalRepoPasswordFile: secret.RepoPassword}
+	if params.Kind == agentwire.ExternalKindS3 {
+		files[externalAccessKeyFile], files[externalSecretKeyFile] = secret.AccessKey, secret.SecretKey
+	}
+	for name, value := range files {
 		if err := fsx.WriteAtomic(dir, name, []byte(value), resticFileMode); err != nil {
-			return nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("write %s: %w", name, err))
+			return nil, nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("write %s: %w", name, err))
 		}
 	}
 	base, err := absoluteStatePath(s.stateDir, resticDir, externalDir, params.DestinationID)
 	if err != nil {
-		return nil, failWith(agentwire.ReasonPathUnwritable, err)
+		return nil, nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	repository := restic.Repository{
 		Path: restic.PathS3, PasswordFile: filepath.Join(base, externalRepoPasswordFile),
@@ -188,19 +236,33 @@ func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.R
 			AccessKey: secret.AccessKey, SecretKey: secret.SecretKey,
 		},
 	}
+	state := externalState{Kind: params.Kind, Endpoint: params.Endpoint, Bucket: params.Bucket, Region: params.Region, RepoPath: params.RepoPath}
+	var report *agentwire.ExternalSFTPReport
+	var output []agentwire.OutputLine
+	if params.Kind == agentwire.ExternalKindSFTP {
+		if report, err = s.prepareSFTP(ctx, dir, params); err != nil {
+			return nil, report, err
+		}
+		repository.Path, repository.S3 = restic.PathSFTP, nil
+		repository.SFTP = &restic.SFTPRepository{
+			Address: params.Endpoint, User: params.SFTPUser, Path: params.RepoPath,
+			KeyFile: filepath.Join(base, externalSSHKeyFile), KnownHostsFile: filepath.Join(base, externalKnownHostsFile),
+		}
+		state = externalState{Kind: params.Kind, Endpoint: params.Endpoint, RepoPath: params.RepoPath, User: params.SFTPUser, HostKeyFP: report.HostKeyFP}
+	}
 	secrets := []string{secret.AccessKey, secret.SecretKey, secret.RepoPassword}
-	output, err := s.initAndRead(ctx, binary, repository, secrets)
+	output, err = s.initAndRead(ctx, binary, repository, slices.DeleteFunc(secrets, func(value string) bool { return value == "" }))
 	if err != nil {
-		return output, err
+		return output, report, err
 	}
-	state, err := json.Marshal(externalState{Kind: params.Kind, Endpoint: params.Endpoint, Bucket: params.Bucket, Region: params.Region, RepoPath: params.RepoPath})
+	encoded, err := json.Marshal(state)
 	if err != nil {
-		return output, fmt.Errorf("encode external state: %w", err)
+		return output, report, fmt.Errorf("encode external state: %w", err)
 	}
-	if err := fsx.WriteAtomic(dir, externalStateFile, state, resticFileMode); err != nil {
-		return output, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("write %s: %w", externalStateFile, err))
+	if err := fsx.WriteAtomic(dir, externalStateFile, encoded, resticFileMode); err != nil {
+		return output, report, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("write %s: %w", externalStateFile, err))
 	}
-	return output, nil
+	return output, report, nil
 }
 
 // initAndRead est « Tester » : créer le dépôt, puis le relire. restic init
@@ -250,7 +312,7 @@ func (r *orderRunner) acceptResticExternalProvision(order judgedOrder) (agentwir
 		return refused(agentwire.ActionFailed, agentwire.ReasonBadOrder)
 	}
 	secret, ok := order.Secret.(agentwire.ResticExternalProvisionSecret)
-	if !ok || secret.Validate() != nil {
+	if !ok || secret.ValidateFor(params.Kind) != nil {
 		return refused(agentwire.ActionFailed, agentwire.ReasonBadOrder)
 	}
 	binary, err := r.checks.findRestic()
@@ -258,8 +320,10 @@ func (r *orderRunner) acceptResticExternalProvision(order judgedOrder) (agentwir
 		return refused(agentwire.ActionRefused, agentwire.ReasonResticMissing)
 	}
 	return accepted(order), func(ctx context.Context) {
-		output, err := r.restic.source.provisionExternal(ctx, params, secret, binary)
-		r.results.push(r.finishRestic(order, output, err))
+		output, report, err := r.restic.source.provisionExternal(ctx, params, secret, binary)
+		result := r.finishRestic(order, output, err)
+		result.SFTP = report
+		r.results.push(result)
 	}
 }
 
@@ -290,7 +354,7 @@ func (s *resticSource) judgeExternalRetain(order judgedOrder, checks hostChecks)
 		return resticRetainJob{}, refused(agentwire.ActionRefused, agentwire.ReasonResticNotProvisioned)
 	}
 	params.KeepLast = max(params.KeepLast, externalKeepLastFloor)
-	return resticRetainJob{params: params, label: params.Repo, binary: binary, place: restic.S3Place(repository.s3)}, nil
+	return resticRetainJob{params: params, label: params.Repo, binary: binary, place: repository.place()}, nil
 }
 
 // forgetExternal lance restic forget --prune sur le dépôt de la source, avec
@@ -330,7 +394,7 @@ func (s *resticSource) judgeExternalVerify(order judgedOrder, checks hostChecks)
 	if err != nil {
 		return resticVerifyJob{}, refused(agentwire.ActionRefused, agentwire.ReasonResticNotProvisioned)
 	}
-	return resticVerifyJob{label: params.Repo, binary: binary, place: restic.S3Place(repository.s3)}, nil
+	return resticVerifyJob{label: params.Repo, binary: binary, place: repository.place()}, nil
 }
 
 // verifyExternal vérifie le dépôt de la source chez sa destination, avec ses

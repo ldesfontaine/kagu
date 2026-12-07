@@ -12,7 +12,8 @@ import (
 )
 
 // « Tester » avance par étapes, chacune quand toutes les sources ont fini la
-// précédente : la mise à disposition, l'objet témoin (R-E3-15), puis, avec
+// précédente : la mise à disposition, l'objet témoin (R-E3-15, jamais chez
+// SFTP, qui n'est jamais verrouillé), puis, avec
 // deux sources ou plus, le voisin (R-E3-14) ; enfin le jugement. Les deux
 // essais ne portent aucun secret : chaque source les joue avec SES
 // identifiants, ceux de sa mise à disposition.
@@ -73,9 +74,11 @@ func (s *Service) nextTestStep(ctx context.Context, destination Destination, sou
 	if provision.state != StateSucceeded {
 		return TestOutcome{State: provision.state, Reason: provision.reason}
 	}
-	witnesses, stage := s.probeStep(ctx, destination, sources, TestProbeWitness)
-	if stage.state != StateSucceeded {
-		return TestOutcome{State: stage.state, Reason: stage.reason}
+	witnesses, stage := map[string]string{}, probeStage{}
+	if destination.Kind != DestinationKindSFTP {
+		if witnesses, stage = s.probeStep(ctx, destination, sources, TestProbeWitness); stage.state != StateSucceeded {
+			return TestOutcome{State: stage.state, Reason: stage.reason}
+		}
 	}
 	neighbours := map[string]string{}
 	if len(sources) >= 2 {
@@ -83,7 +86,7 @@ func (s *Service) nextTestStep(ctx context.Context, destination Destination, sou
 			return TestOutcome{State: stage.state, Reason: stage.reason}
 		}
 	}
-	verdict, err := judgeVerdict(witnesses, neighbours)
+	verdict, err := judgeVerdict(destination.Kind, witnesses, neighbours)
 	if err != nil {
 		return TestOutcome{State: StateFailed, Reason: refusalKey(err)}
 	}

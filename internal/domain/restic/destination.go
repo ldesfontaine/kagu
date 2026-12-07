@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
@@ -47,14 +48,8 @@ func (d DestinationDefinition) Validate() error {
 	if !printableName.MatchString(d.Name) {
 		return ErrDestinationNameInvalid
 	}
-	if _, err := agentwire.ParseS3Endpoint(d.Endpoint); err != nil {
-		return ErrDestinationEndpointInvalid
-	}
-	if !agentwire.IsS3Bucket(d.Bucket) {
-		return ErrDestinationBucketInvalid
-	}
-	if !agentwire.IsS3Region(d.Region) {
-		return ErrDestinationRegionInvalid
+	if err := d.validateStorage(); err != nil {
+		return err
 	}
 	if !agentwire.IsExternalRepoPath(d.Prefix) {
 		return ErrDestinationPrefixInvalid
@@ -64,7 +59,7 @@ func (d DestinationDefinition) Validate() error {
 	}
 	seen, keys := map[string]bool{}, map[string]bool{}
 	for _, source := range d.Sources {
-		if err := source.validate(); err != nil {
+		if err := source.validate(d.kind()); err != nil {
 			return err
 		}
 		if seen[source.MachineID] {
@@ -78,14 +73,52 @@ func (d DestinationDefinition) Validate() error {
 	return nil
 }
 
-func (c SourceCredentials) validate() error {
+// kind rend la sorte de la destination : S3 quand la saisie ne dit rien.
+func (d DestinationDefinition) kind() string { return cmp.Or(d.Kind, DestinationKindS3) }
+
+// validateStorage juge l'adresse du stockage selon sa sorte : un seau S3, ou
+// un serveur SFTP.
+func (d DestinationDefinition) validateStorage() error {
+	switch d.kind() {
+	case DestinationKindS3:
+		if _, err := agentwire.ParseS3Endpoint(d.Endpoint); err != nil {
+			return ErrDestinationEndpointInvalid
+		}
+		if !agentwire.IsS3Bucket(d.Bucket) {
+			return ErrDestinationBucketInvalid
+		}
+		if !agentwire.IsS3Region(d.Region) {
+			return ErrDestinationRegionInvalid
+		}
+	case DestinationKindSFTP:
+		if _, _, err := agentwire.ParseSFTPAddress(d.Endpoint); err != nil {
+			return ErrDestinationSFTPAddress
+		}
+		if d.Bucket != "" || d.Region != "" {
+			return ErrDestinationSFTPFields
+		}
+	default:
+		return ErrDestinationKindInvalid
+	}
+	return nil
+}
+
+// validate juge les identifiants d'une source selon la sorte de sa destination.
+func (c SourceCredentials) validate(kind string) error {
+	if kind == DestinationKindSFTP {
+		// Un compte par machine (R-E3-14), de la forme d'un nom de compte portable.
+		if !agentpolicy.IsAccountName(c.AccessKey) || c.SecretKey != "" {
+			return ErrDestinationSFTPAccount
+		}
+		return nil
+	}
 	if !agentwire.IsS3Credential(c.AccessKey) || !agentwire.IsS3Credential(c.SecretKey) {
 		return ErrDestinationCredential
 	}
 	return nil
 }
 
-// CreateDestination déclare une destination S3 et ses sources. La clé de
+// CreateDestination déclare une destination S3 ou SFTP et ses sources. La clé de
 // secours de 256 bits est tirée ici, scellée en base, et rendue UNE fois à
 // l'appelant (R-E3-4) ; le mot de passe du dépôt de chaque machine en dérive.
 // Les identifiants saisis sont scellés en base. Rien de cela n'entre dans
@@ -115,7 +148,7 @@ func (s *Service) CreateDestination(ctx context.Context, definition DestinationD
 		sources = append(sources, source)
 	}
 	destination := Destination{
-		ID: id, Name: definition.Name, Kind: DestinationKindS3, Endpoint: definition.Endpoint, Bucket: definition.Bucket,
+		ID: id, Name: definition.Name, Kind: definition.kind(), Endpoint: definition.Endpoint, Bucket: definition.Bucket,
 		Region: definition.Region, Prefix: definition.Prefix, Retention: ExternalRetention(), DatabaseIncluded: true, CreatedAt: s.now(),
 	}
 	if err := s.store.InsertExternalDestination(ctx, destination, key, sources); err != nil {
@@ -160,11 +193,11 @@ func (s *Service) newSource(ctx context.Context, destinationID, prefix string, k
 // la transaction d'écriture. Le verdict s'efface : « Tester » doit éprouver
 // la nouvelle source.
 func (s *Service) AddSource(ctx context.Context, destinationID string, credentials SourceCredentials) error {
-	if err := credentials.validate(); err != nil {
-		return err
-	}
 	destination, err := s.store.GetExternalDestination(ctx, destinationID)
 	if err != nil {
+		return err
+	}
+	if err := credentials.validate(destination.Kind); err != nil {
 		return err
 	}
 	listed, err := s.store.ListExternalSources(ctx)
@@ -206,7 +239,7 @@ func (s *Service) AddSource(ctx context.Context, destinationID string, credentia
 func destinationEvent(verb audit.Action, destination Destination, sources int) audit.Event {
 	return audit.Event{
 		Action: verb, ObjectID: destination.ID, ObjectName: destination.Name,
-		Details: audit.Details{"endpoint": destination.Endpoint, "bucket": destination.Bucket, "sources": fmt.Sprint(sources)},
+		Details: audit.Details{"kind": destination.Kind, "endpoint": destination.Endpoint, "bucket": destination.Bucket, "sources": fmt.Sprint(sources)},
 	}
 }
 
@@ -257,7 +290,7 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err != nil {
 		return err
 	}
-	if source.Secrets.isLost() {
+	if source.Secrets.isLost(destination.Kind) {
 		return ErrDestinationSecretLost
 	}
 	status, err := s.machines.Get(ctx, source.MachineID)
@@ -267,15 +300,12 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
 		return err
 	}
-	params, err := json.Marshal(agentwire.ResticExternalProvisionParams{
-		DestinationID: destination.ID, Kind: destination.Kind, Endpoint: destination.Endpoint, Bucket: destination.Bucket,
-		Region: destination.Region, RepoPath: source.RepoPath,
-	})
+	params, secret := provisionOrderOf(destination, source)
+	encoded, err := json.Marshal(params)
 	if err != nil {
 		return fmt.Errorf("encode external provision: %w", err)
 	}
-	secret := agentwire.ResticExternalProvisionSecret{AccessKey: source.Secrets.AccessKey, SecretKey: source.Secrets.SecretKey, RepoPassword: source.Secrets.RepoPassword}
-	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, params, secret, ErrSourceRightMissing)
+	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, encoded, secret, ErrSourceRightMissing)
 	if err != nil {
 		return err
 	}
@@ -289,6 +319,23 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 		s.followProvision(followCtx, source, run)
 	}()
 	return nil
+}
+
+// provisionOrderOf compose l'ordre de mise à disposition d'une source : chez S3,
+// ses deux clés ; chez SFTP, son compte et l'empreinte épinglée de l'hôte (vide
+// au premier test), jamais une clé SSH, que la machine tire elle-même.
+func provisionOrderOf(destination Destination, source ExternalSource) (agentwire.ResticExternalProvisionParams, agentwire.ResticExternalProvisionSecret) {
+	params := agentwire.ResticExternalProvisionParams{
+		DestinationID: destination.ID, Kind: destination.Kind, Endpoint: destination.Endpoint, RepoPath: source.RepoPath,
+	}
+	secret := agentwire.ResticExternalProvisionSecret{RepoPassword: source.Secrets.RepoPassword}
+	if destination.Kind == DestinationKindSFTP {
+		params.SFTPUser, params.HostKeyFP = source.Secrets.AccessKey, destination.SFTPHostKeyFP
+		return params, secret
+	}
+	params.Bucket, params.Region = destination.Bucket, destination.Region
+	secret.AccessKey, secret.SecretKey = source.Secrets.AccessKey, source.Secrets.SecretKey
+	return params, secret
 }
 
 // followProvision attend la fin de l'ordre. Le verdict de l'agent arrive par
@@ -320,7 +367,8 @@ func (s *Service) recordProvisionResult(ctx context.Context, machineID string, r
 	if state == StateRunning || source.Provision.State != StateSent {
 		return true
 	}
-	s.noteProvision(ctx, source, ProvisionOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason)})
+	outcome := ProvisionOutcome{RunID: result.RunID, State: state, Reason: agentReason(result.Reason)}
+	s.noteProvision(ctx, source, s.judgeSFTPReport(ctx, source, result.SFTP, outcome))
 	return true
 }
 

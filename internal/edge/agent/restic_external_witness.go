@@ -10,6 +10,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/s3probe"
+	"github.com/ldesfontaine/kagu/internal/kit/sftpaccess"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -39,7 +40,7 @@ func (r *orderRunner) acceptResticExternalWitness(order judgedOrder) (agentwire.
 		return agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionRefused, Reason: agentwire.ReasonResticNotProvisioned}, nil
 	}
 	return accepted(order), func(ctx context.Context) {
-		outcome, err := r.restic.source.probeExternal(ctx, params.DestinationID, witnessOutcome)
+		outcome, err := r.restic.source.probeExternal(ctx, params.DestinationID, externalProbe{s3: witnessOutcome})
 		result := r.finishRestic(order, nil, err)
 		if err == nil {
 			result.Witness = &agentwire.ExternalWitnessReport{Outcome: outcome}
@@ -63,12 +64,15 @@ func (r *orderRunner) acceptResticExternalNeighbour(order judgedOrder) (agentwir
 	if err != nil {
 		return refused(agentwire.ActionRefused, agentwire.ReasonResticNotProvisioned)
 	}
-	if slices.Contains(params.NeighbourPaths, repository.s3.Path) {
+	if slices.Contains(params.NeighbourPaths, repository.repoPath()) {
 		return refused(agentwire.ActionFailed, agentwire.ReasonBadOrder)
 	}
 	return accepted(order), func(ctx context.Context) {
-		outcome, err := r.restic.source.probeExternal(ctx, params.DestinationID, func(ctx context.Context, client s3probe.Client, _ string) string {
-			return neighbourOutcome(ctx, client, params.NeighbourPaths)
+		outcome, err := r.restic.source.probeExternal(ctx, params.DestinationID, externalProbe{
+			s3: func(ctx context.Context, client s3probe.Client, _ string) string {
+				return neighbourOutcome(ctx, client, params.NeighbourPaths)
+			},
+			sftp: func(client *sftpaccess.Client) string { return sftpNeighbourOutcome(client, params.NeighbourPaths) },
 		})
 		result := r.finishRestic(order, nil, err)
 		if err == nil {
@@ -78,9 +82,18 @@ func (r *orderRunner) acceptResticExternalNeighbour(order judgedOrder) (agentwir
 	}
 }
 
+// externalProbe est un essai de « Tester », selon la sorte de la destination :
+// chez S3 il parle au seau avec les clés de la source, chez SFTP il se
+// connecte avec sa clé. Une sorte que l'essai ne connaît pas (le témoin chez
+// SFTP, qui n'est jamais verrouillé) refuse l'ordre.
+type externalProbe struct {
+	s3   func(ctx context.Context, client s3probe.Client, repoPath string) string
+	sftp func(client *sftpaccess.Client) string
+}
+
 // probeExternal réserve le dépôt de la destination (R-E3-8 : jamais un essai
 // pendant une sauvegarde), relit ses identifiants et joue l'essai avec eux.
-func (s *resticSource) probeExternal(ctx context.Context, id string, probe func(context.Context, s3probe.Client, string) string) (string, error) {
+func (s *resticSource) probeExternal(ctx context.Context, id string, probe externalProbe) (string, error) {
 	if !s.claimExternal(id) {
 		return "", refuseWith(agentwire.ReasonBusy, errors.New("the repository is busy"))
 	}
@@ -89,14 +102,25 @@ func (s *resticSource) probeExternal(ctx context.Context, id string, probe func(
 	if err != nil {
 		return "", refuseWith(agentwire.ReasonResticNotProvisioned, err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, resticWitnessTimeout)
+	defer cancel()
+	if repository.sftp != nil {
+		if probe.sftp == nil {
+			return "", refuseWith(agentwire.ReasonBadOrder, errors.New("this probe does not apply to an sftp destination"))
+		}
+		client, err := s.dialSFTP(ctx, id, repository.sftp)
+		if err != nil {
+			return "", err
+		}
+		defer client.Close()
+		return probe.sftp(client), nil
+	}
 	endpoint, err := agentwire.ParseS3Endpoint(repository.s3.Endpoint)
 	if err != nil {
 		return "", failWith(agentwire.ReasonBadOrder, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, resticWitnessTimeout)
-	defer cancel()
 	client := s3probe.New(endpoint, repository.s3.Bucket, repository.s3.Region, repository.s3.AccessKey, repository.s3.SecretKey)
-	return probe(ctx, client, repository.s3.Path), nil
+	return probe.s3(ctx, client, repository.s3.Path), nil
 }
 
 // witnessOutcome écrit le témoin, l'efface, cherche la version qui demeure,

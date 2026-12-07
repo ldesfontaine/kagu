@@ -200,3 +200,113 @@ func TestForgetRepository_PassesOnlyTheRequestedCountsAndAFile(t *testing.T) {
 		}
 	}
 }
+
+func sftpRepository() Repository {
+	return Repository{
+		Path:         PathSFTP,
+		PasswordFile: "/var/lib/agent/restic/external/0123456789abcdef/repo-password",
+		SFTP: &SFTPRepository{
+			Address: "sftp.example.org:2222", User: "compte-vps", Path: "kagu/vps-0a1b2c3d",
+			KeyFile: "/var/lib/agent/restic/external/0123456789abcdef/ssh-key", KnownHostsFile: "/var/lib/agent/restic/external/0123456789abcdef/known_hosts",
+		},
+	}
+}
+
+// R-E3-14 : un dépôt SFTP se joint par la clé de la machine et l'hôte épinglé
+// seuls ; rien de secret ne passe par un argument ou l'environnement, seulement
+// des chemins de fichiers.
+func TestR_E3_14_AnSFTPRepositoryNamesFilesNeverSecrets(t *testing.T) {
+	command, err := InitRepository("/usr/bin/restic", sftpRepository())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOptions := "sftp.args=-F /dev/null -i /var/lib/agent/restic/external/0123456789abcdef/ssh-key -o IdentitiesOnly=yes -o BatchMode=yes" +
+		" -o UserKnownHostsFile=/var/lib/agent/restic/external/0123456789abcdef/known_hosts -o GlobalKnownHostsFile=/dev/null" +
+		" -o StrictHostKeyChecking=yes -o PasswordAuthentication=no"
+	if want := []string{"-o", wantOptions, "init", "--json", "--quiet"}; !slices.Equal(command.Args, want) {
+		t.Errorf("args %q, il faut %q", command.Args, want)
+	}
+	wantEnv := []string{
+		"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C",
+		"RESTIC_PASSWORD_FILE=/var/lib/agent/restic/external/0123456789abcdef/repo-password",
+		"RESTIC_REPOSITORY=sftp://compte-vps@sftp.example.org:2222/kagu/vps-0a1b2c3d",
+	}
+	if !slices.Equal(command.Env, wantEnv) {
+		t.Errorf("env %q", command.Env)
+	}
+	read, err := ReadRepositoryConfig("/usr/bin/restic", sftpRepository())
+	if err != nil || read.Args[0] != "-o" || !slices.Contains(read.Args, "cat") {
+		t.Errorf("relecture %v %v", read.Args, err)
+	}
+	backup, err := BackupDirectory("/usr/bin/restic", sftpRepository(), "/srv/services/wiki")
+	if err != nil || backup.Args[0] != "-o" || !slices.Contains(backup.Args, "backup") {
+		t.Errorf("sauvegarde %v %v", backup.Args, err)
+	}
+}
+
+// Le port 22 se dit sans port dans l'adresse du dépôt comme dans la forme de
+// l'agent : « hôte » vaut « hôte:22 ».
+func TestSFTPRepositoryWithoutAPortUsesPort22(t *testing.T) {
+	repository := sftpRepository()
+	repository.SFTP.Address = "sftp.example.org"
+	command, err := InitRepository("/usr/bin/restic", repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(command.Env, "RESTIC_REPOSITORY=sftp://compte-vps@sftp.example.org:22/kagu/vps-0a1b2c3d") {
+		t.Errorf("env %q", command.Env)
+	}
+}
+
+// refusedBeforeSSH dit qu'un dépôt SFTP changé par `mutate` n'ouvre aucune commande.
+func refusedBeforeSSH(t *testing.T, what string, mutate func(*Repository)) {
+	t.Helper()
+	repository := sftpRepository()
+	mutate(&repository)
+	if _, err := InitRepository("/usr/bin/restic", repository); err == nil {
+		t.Errorf("%s : accepté", what)
+	}
+}
+
+// R-E3-14, tests négatifs : ce qui n'est pas un compte, un hôte, un chemin de
+// dépôt ou un fichier absolu sans espace ni guillemet est refusé avant de
+// devenir un argument de ssh.
+func TestSFTPRepositoryRefusesWhatCouldBecomeAnSSHArgument(t *testing.T) {
+	for _, user := range []string{"-oProxyCommand=x", "", "Compte"} {
+		refusedBeforeSSH(t, "le compte "+user, func(r *Repository) { r.SFTP.User = user })
+	}
+	for _, address := range []string{"sftp.example.org/x", "-oProxyCommand=x", "sftp.example.org:70000"} {
+		refusedBeforeSSH(t, "l'adresse "+address, func(r *Repository) { r.SFTP.Address = address })
+	}
+	for _, path := range []string{"kagu/../autre", "/kagu/vps"} {
+		refusedBeforeSSH(t, "le chemin "+path, func(r *Repository) { r.SFTP.Path = path })
+	}
+	for _, file := range []string{"ssh-key", "/var/lib/agent/a b/ssh-key", "/var/lib/agent/a\"b/ssh-key"} {
+		refusedBeforeSSH(t, "la clé "+file, func(r *Repository) { r.SFTP.KeyFile = file })
+	}
+	refusedBeforeSSH(t, "des hôtes connus avec un saut", func(r *Repository) { r.SFTP.KnownHostsFile = "/var/lib/agent/known\nhosts" })
+	refusedBeforeSSH(t, "sans dépôt SFTP", func(r *Repository) { r.SFTP = nil })
+	refusedBeforeSSH(t, "avec un dépôt S3", func(r *Repository) { r.S3 = &S3Repository{} })
+	refusedBeforeSSH(t, "avec un mandataire", func(r *Repository) { r.ProxyURL = "rest:http://127.0.0.1:1/" })
+}
+
+// La rétention et la vérification d'un dépôt SFTP passent par la même place
+// que celles d'un dépôt S3 : -o avant -r, rien d'autre.
+func TestSFTPPlaceCarriesItsOptionsBeforeTheRepository(t *testing.T) {
+	place := SFTPPlace(*sftpRepository().SFTP)
+	forget, err := ForgetRepository("/usr/bin/restic", place, "/var/lib/agent/restic/external/0123456789abcdef/repo-password",
+		agentwire.ResticRetainParams{KeepLast: 3, KeepDaily: 7, Repo: "external:0123456789abcdef"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forget.Args[0] != "-o" || forget.Args[2] != "-r" || forget.Args[3] != "sftp://compte-vps@sftp.example.org:2222/kagu/vps-0a1b2c3d" {
+		t.Errorf("forget %q", forget.Args)
+	}
+	check, err := CheckRepository("/usr/bin/restic", place, "/var/lib/agent/restic/external/0123456789abcdef/repo-password")
+	if err != nil || check.Args[0] != "-o" || !slices.Contains(check.Args, "check") {
+		t.Errorf("check %q %v", check.Args, err)
+	}
+	if _, err := ForgetRepository("/usr/bin/restic", Place{Dir: "/srv/x", SFTP: place.SFTP}, "/p", agentwire.ResticRetainParams{KeepLast: 3}); err == nil {
+		t.Error("un dossier et un dépôt SFTP à la fois : accepté")
+	}
+}
