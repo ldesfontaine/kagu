@@ -19,12 +19,23 @@ const (
 	EngineMongo    = "mongo"
 )
 
+// Les proxys dont Kagu sait écrire la route (proxyroute) ; ProxyUnknown dit
+// que le proxy en place n'en est aucun.
+const (
+	ProxyTraefik = "traefik"
+	ProxyNginx   = "nginx"
+	ProxyCaddy   = "caddy"
+	ProxyUnknown = "unknown"
+)
+
 // ImageFacts est ce qu'une image connue dit d'elle : la catégorie de son
-// service, et le moteur dont la sauvegarde exporte la base. Engine vide :
-// rien à exporter, même pour une base.
+// service, le moteur dont la sauvegarde exporte la base, et le proxy qu'elle
+// est. Engine vide : rien à exporter, même pour une base ; Proxy vide : pas
+// un proxy dont on écrit la route.
 type ImageFacts struct {
 	Category string
 	Engine   string
+	Proxy    string
 }
 
 // knownImages est la seule réponse à « cette image est-elle une base, et
@@ -32,7 +43,7 @@ type ImageFacts struct {
 // (registry.Reference.ShortName : « authelia/authelia » est « authelia ») ; une clé à deux segments vise un
 // dépôt dont le nom court ne dirait rien (« goauthentik/server »).
 var knownImages = map[string]ImageFacts{
-	"traefik": {Category: CategoryWeb}, "nginx": {Category: CategoryWeb}, "caddy": {Category: CategoryWeb},
+	"traefik": {Category: CategoryWeb, Proxy: ProxyTraefik}, "nginx": {Category: CategoryWeb, Proxy: ProxyNginx}, "caddy": {Category: CategoryWeb, Proxy: ProxyCaddy},
 	"haproxy": {Category: CategoryWeb}, "httpd": {Category: CategoryWeb}, "nginx-proxy-manager": {Category: CategoryWeb},
 	"envoy": {Category: CategoryWeb},
 
@@ -70,4 +81,15 @@ func FactsOfImage(repository, shortName string) (ImageFacts, bool) {
 	}
 	facts, known := knownImages[shortName]
 	return facts, known
+}
+
+// proxyUnits : l'unité systemd d'un proxy installé en binaire, sans image.
+var proxyUnits = map[string]string{
+	"traefik.service": ProxyTraefik, "nginx.service": ProxyNginx, "caddy.service": ProxyCaddy,
+}
+
+// ProxyOfSystemdUnit rend le proxy que dit une unité systemd (« nginx.service »),
+// vide si elle n'est celle d'aucun.
+func ProxyOfSystemdUnit(unit string) string {
+	return proxyUnits[unit]
 }

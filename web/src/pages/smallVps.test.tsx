@@ -124,7 +124,7 @@ describe("R-C1-10", () => {
 });
 
 describe("D5 : la fiche lit les Adresses", () => {
-  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked" as const, tone: "ok" as const, verdict: null };
+  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked" as const, tone: "ok" as const, verdict: null, route: null };
   const sheet = () => renderAt("/services/annuaire/svc_ghost", <DeclaredServicePage />, "/services/annuaire/:id");
 
   test("une adresse et une public_url vide : la bande montre l'hôte de l'Adresse, et l'onglet Adresses est là", () => {
