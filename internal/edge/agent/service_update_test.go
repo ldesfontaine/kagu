@@ -441,7 +441,7 @@ func TestResume_FinishesAnInterruptedWindowAndDropsAnUnreadableMarker(t *testing
 			return []dockerapi.Container{dockerState("app", "running", "healthy", since, 0, b.now)}
 		}
 		// L'agent est tombé après avoir écrit la nouvelle version.
-		if err := copyRegular(mustOpen(t, b.path("nextcloud")), composeFileName, previousComposeName, composeFileMode); err != nil {
+		if err := copyRegular(mustOpen(t, b.path("nextcloud")), composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(b.path("nextcloud", composeFileName), []byte(newerCompose), 0o644); err != nil {

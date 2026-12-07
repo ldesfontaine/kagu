@@ -174,9 +174,14 @@ func removeConfFile(dir *os.Root, key string) {
 const previousConfDir = "conf.previous"
 
 // keepConfFiles copie sous conf.previous/ les fichiers que la liste nomme et
-// qui sont encore des fichiers ordinaires, et rend leurs clés. Un lien, ou un
+// qui sont encore des fichiers ordinaires, et rend leurs clés (le marqueur les
+// garde : c'est la liste d'avant, remise au retour). Un lien, ou un
 // dossier remplacé par un lien, n'est jamais suivi : la clé n'est pas gardée.
 func keepConfFiles(dir *os.Root) ([]string, error) {
+	// Ce que garde une montée plus ancienne ne revient jamais, et ne grossit pas.
+	if err := dir.RemoveAll(previousConfDir); err != nil {
+		return nil, err
+	}
 	var kept []string
 	for _, key := range listedConfFiles(dir) {
 		if !confParentsAreDirs(dir, key) {
@@ -191,7 +196,7 @@ func keepConfFiles(dir *os.Root) ([]string, error) {
 		if err := ensureDir(dir, path.Dir(path.Join(previousConfDir, key)), confDirMode); err != nil {
 			return nil, err
 		}
-		if err := copyRegular(dir, confPathOf(key), path.Join(previousConfDir, key), confFileMode); err != nil {
+		if err := copyRegular(dir, confPathOf(key), path.Join(previousConfDir, key), confFileMode, agentwire.MaxConfFileBytes); err != nil {
 			return nil, err
 		}
 		kept = append(kept, key)
@@ -226,7 +231,7 @@ func restoreConfFiles(dir *os.Root, kept []string) error {
 		}
 	}
 	var errs []error
-	var restored []string
+	restored := []string{}
 	for _, key := range kept {
 		if err := putBackConfFile(dir, key); err != nil {
 			errs = append(errs, err)
@@ -234,7 +239,7 @@ func restoreConfFiles(dir *os.Root, kept []string) error {
 		}
 		restored = append(restored, key)
 	}
-	list, err := json.Marshal(slices.Sorted(slices.Values(restored)))
+	list, err := json.Marshal(restored)
 	if err != nil {
 		return fmt.Errorf("encode conf list: %w", err)
 	}
@@ -253,5 +258,5 @@ func putBackConfFile(dir *os.Root, key string) error {
 	if err := judgeConfFile(dir, confPathOf(key)); err != nil {
 		return err
 	}
-	return copyRegular(dir, path.Join(previousConfDir, key), confPathOf(key), confFileMode)
+	return copyRegular(dir, path.Join(previousConfDir, key), confPathOf(key), confFileMode, agentwire.MaxConfFileBytes)
 }
