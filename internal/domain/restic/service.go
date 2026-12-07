@@ -142,6 +142,9 @@ type Service struct {
 	passing sync.Mutex
 	// planning ne laisse accorder qu'un plan à la fois avec les sauvegardes.
 	planning sync.Mutex
+	// testing ne laisse avancer qu'un « Tester » à la fois : deux rapports
+	// simultanés n'envoient pas deux fois le même essai.
+	testing sync.Mutex
 	// browses attend les résultats des parcours en cours (l'explorateur).
 	browseMu sync.Mutex
 	browses  map[string]*browseSlot

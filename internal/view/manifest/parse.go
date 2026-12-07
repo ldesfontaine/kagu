@@ -40,23 +40,33 @@ var yamlLine = regexp.MustCompile(`^yaml: (?:line (\d+): )?`)
 // refusée et une section pas encore prise en charge aussi. Le fichier rendu
 // ne vaut que s'il n'y a aucun refus.
 func Parse(data []byte) (File, []Problem) {
-	if len(data) > MaxFileBytes {
-		return File{}, []Problem{{Key: KeyFileTooLarge, Value: fileTooLargeText}}
-	}
-	root, problem := decodeSingleDocument(data)
-	if problem != nil {
-		return File{}, []Problem{*problem}
-	}
-	read := &fileReader{}
-	read.refuseAliases(root)
-	if len(read.problems) > 0 {
-		return File{}, read.problems
+	root, read, problems := openDocument(data)
+	if problems != nil {
+		return File{}, problems
 	}
 	file := read.readRoot(root)
 	if len(read.problems) > 0 {
 		return File{}, read.problems
 	}
 	return file, nil
+}
+
+// openDocument fait ce que Parse et ParseModel font avant de lire : la borne,
+// un seul document, aucun alias. Des refus rendus, la lecture s'arrête.
+func openDocument(data []byte) (*yaml.Node, *fileReader, []Problem) {
+	if len(data) > MaxFileBytes {
+		return nil, nil, []Problem{{Key: KeyFileTooLarge, Value: fileTooLargeText}}
+	}
+	root, problem := decodeSingleDocument(data)
+	if problem != nil {
+		return nil, nil, []Problem{*problem}
+	}
+	read := &fileReader{}
+	read.refuseAliases(root)
+	if len(read.problems) > 0 {
+		return nil, nil, read.problems
+	}
+	return root, read, nil
 }
 
 // decodeSingleDocument refuse un fichier vide de sens, illisible, ou qui
@@ -398,58 +408,89 @@ func (r *fileReader) readEnvironments(node *yaml.Node) []Environment {
 	return environments
 }
 
-// readServices lit des services ; seule la version 1 leur fait nommer leurs
-// projets.
-func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
-	var services []Service
-	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "provides", "variables", "units"}
+// fileServiceKeys sont les clés d'un service d'un fichier ; seule la version 1
+// leur fait nommer leurs projets.
+func fileServiceKeys(version int) []string {
+	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "variables", "units"}
 	if version == VersionOne {
 		known = append(known, "projects")
 	}
+	return known
+}
+
+// readServices lit des services.
+func (r *fileReader) readServices(node *yaml.Node, version int) []Service {
+	var services []Service
 	for _, entry := range r.entries(node, "services") {
-		service := Service{Line: entry.Line}
-		r.fields(entry, "services", known, unsupportedService, func(key string, value *yaml.Node) {
-			switch key {
-			case "id":
-				service.ID = r.text(value, key)
-			case "machine":
-				service.Machine = r.text(value, key)
-			case "name":
-				service.Name = r.text(value, key)
-			case "title":
-				service.Title = r.text(value, key)
-			case "nature":
-				service.Nature = directory.Nature(r.text(value, key))
-			case "category":
-				service.Category = directory.Category(r.text(value, key))
-			case "origin":
-				service.Origin = directory.Origin(r.text(value, key))
-			case "compose_project":
-				service.ComposeProject = r.text(value, key)
-			case "public_url":
-				service.PublicURL = r.text(value, key)
-			case "provides":
-				for _, capability := range r.texts(value, key) {
-					service.Provides = append(service.Provides, directory.Capability(capability))
-				}
-			case "projects":
-				service.Projects = r.texts(value, key)
-			case "variables":
-				service.Variables = r.readVariables(value)
-			case "units":
-				service.Units = r.readUnits(value, version)
-			}
-		})
-		services = append(services, service)
+		services = append(services, r.readService(entry, fileServiceKeys(version), version))
 	}
 	return services
+}
+
+// readService lit un service ; known dit les clés que le bloc admet.
+func (r *fileReader) readService(entry *yaml.Node, known []string, version int) Service {
+	service := Service{Line: entry.Line}
+	r.fields(entry, "services", known, unsupportedService, func(key string, value *yaml.Node) {
+		switch key {
+		case "id":
+			service.ID = r.text(value, key)
+		case "machine":
+			service.Machine = r.text(value, key)
+		case "name":
+			service.Name = r.text(value, key)
+		case "title":
+			service.Title = r.text(value, key)
+		case "nature":
+			service.Nature = directory.Nature(r.text(value, key))
+		case "category":
+			service.Category = directory.Category(r.text(value, key))
+		case "origin":
+			service.Origin = directory.Origin(r.text(value, key))
+		case "compose_project":
+			service.ComposeProject = r.text(value, key)
+		case "public_url":
+			service.PublicURL = r.text(value, key)
+		case "addresses":
+			service.Addresses, service.AddressesGiven = r.readAddresses(value), true
+		case "provides":
+			for _, capability := range r.texts(value, key) {
+				service.Provides = append(service.Provides, directory.Capability(capability))
+			}
+		case "projects":
+			service.Projects = r.texts(value, key)
+		case "variables":
+			service.Variables = r.readVariables(value)
+		case "units":
+			service.Units = r.readUnits(value, version)
+		}
+	})
+	return service
+}
+
+// readAddresses lit « addresses » : une liste de blocs nom et chemin ; le
+// chemin vide est « / » (directory.JudgeAddress).
+func (r *fileReader) readAddresses(node *yaml.Node) []Address {
+	var addresses []Address
+	for _, entry := range r.entries(node, "addresses") {
+		address := Address{Line: entry.Line}
+		r.fields(entry, "addresses", []string{"host", "path"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "host":
+				address.Host = r.text(value, key)
+			case "path":
+				address.Path = r.text(value, key)
+			}
+		})
+		addresses = append(addresses, address)
+	}
+	return addresses
 }
 
 func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 	var units []Unit
 	known := []string{
 		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data",
-		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "updates",
+		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "files", "conf_dir", "updates",
 	}
 	// R-C1-9 : un fichier de version 1 écrit encore « data_path », un seul
 	// chemin ; il se lit comme le dossier que la migration 072 en a fait.
@@ -493,6 +534,10 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 				unit.Entrypoint = r.texts(value, key)
 			case "memory_limit_mb":
 				unit.MemoryLimitMB = r.integer(value, key)
+			case "files":
+				unit.Files = r.readFiles(value)
+			case "conf_dir":
+				unit.ConfDir = r.text(value, key)
 			case "updates":
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}
@@ -581,6 +626,27 @@ func (r *fileReader) readVariables(node *yaml.Node) []directory.Variable {
 		variables = append(variables, variable)
 	}
 	return variables
+}
+
+// readFiles lit « files » : une liste de blocs nom, chemin et contenu. Le
+// contenu se garde tel quel, octet pour octet ; l'empreinte n'est pas lue.
+func (r *fileReader) readFiles(node *yaml.Node) []directory.FileDefinition {
+	var files []directory.FileDefinition
+	for _, entry := range r.entries(node, "files") {
+		var file directory.FileDefinition
+		r.fields(entry, "files", []string{"name", "path", "content"}, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "name":
+				file.Name = r.text(value, key)
+			case "path":
+				file.Path = r.text(value, key)
+			case "content":
+				file.Content = r.text(value, key)
+			}
+		})
+		files = append(files, file)
+	}
+	return files
 }
 
 // readHealth lit « health » : le test, puis les durées en secondes entières.

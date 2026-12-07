@@ -102,6 +102,7 @@ const (
 	UnitPrefix        = "unit_"
 	ProjectPrefix     = "prj_"
 	EnvironmentPrefix = "env_"
+	FilePrefix        = "file_"
 
 	// MainEnvironmentName : le nom du principal quand personne n'en a tapé
 	// d'autre (R-C1-1).
@@ -123,7 +124,7 @@ var (
 	ErrNameInvalid           = refusal.Invalid("directory.name_invalid", "declared service name must be a short name: lowercase letters, digits and dashes, starting and ending with a letter or a digit, 21 characters at most")
 	ErrTitleInvalid          = refusal.Invalid("directory.title_invalid", "declared service title must be at most 80 characters")
 	ErrNatureInvalid         = refusal.Invalid("directory.nature_invalid", "declared service nature must be application or infra")
-	ErrCategoryInvalid       = refusal.Invalid("directory.category_invalid", "declared service category must be web, sso, database, security, monitoring or application, or empty")
+	ErrCategoryInvalid       = refusal.Invalid("directory.category_invalid", "declared service category must be web, sso, database, security, monitoring, application, files or tools, or empty")
 	ErrOriginInvalid         = refusal.Invalid("directory.origin_invalid", "declared service origin must be compose, container or binary")
 	ErrComposeProjectInvalid = refusal.Invalid("directory.compose_project_invalid", "compose project is required for a compose service, and only for it")
 	ErrProvidesInvalid       = refusal.Invalid("directory.provides_invalid", "a service can only provide sso, proxy, tls or backup-target")
@@ -156,6 +157,14 @@ var (
 	ErrDataDirClash       = refusal.Invalid("directory.data_dir_clash", "this data folder would land on the folder of another unit of the service")
 	ErrCommandInvalid     = refusal.Invalid("directory.command_invalid", "unit command and entrypoint hold at most 16 arguments of 256 bytes, without line break or $, and only for a container")
 	ErrMemoryLimitInvalid = refusal.Invalid("directory.memory_limit_invalid", "unit memory limit must be from 16 MiB to the memory of the machine, 1 TiB at most, and only for a container")
+	// R-D4-3 : les fichiers déclarés d'une unité Compose, leurs bornes.
+	ErrFileInvalid  = refusal.Invalid("directory.file_invalid", "a declared file has a short name, a clean path inside the container (none under conf_dir), UTF-8 text without nul, once, never on a data folder, and only for a Compose service")
+	ErrFileTooLarge = refusal.Invalid("directory.file_too_large", "a declared file holds 64 KiB at most")
+	// Une remise à l'instantané relit chaque contenu par son empreinte ; un
+	// contenu absent refuse la remise, jamais un fichier vide.
+	ErrFileContentMissing = refusal.Conflict("directory.file_content_missing", "a declared file of the version put back has lost its text: the declaration is left as it is")
+	ErrFilesTooMany       = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
+	ErrConfDirInvalid     = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
@@ -201,6 +210,10 @@ var (
 	// ErrServiceLinked : des sondes ou des composants de statut visent le
 	// service. Le refus porte le plan (deletion.RefusedError), avec la liste.
 	ErrServiceLinked = refusal.Conflict("directory.service_linked", "declared service is still watched or shown")
+	// ErrServiceHasFolder : le service a son dossier sur la machine, que la
+	// suppression de la déclaration laisserait sans maître. Retirer puis
+	// Purger l'efface (R-D1-8).
+	ErrServiceHasFolder = refusal.Conflict("directory.service_has_folder", "declared service has a folder on its machine: remove it, then purge it")
 )
 
 // Service est un service tel que l'opérateur l'a déclaré, avec ses unités.
@@ -237,9 +250,14 @@ type Service struct {
 	Life Life
 	// Folder : le dossier relatif à la racine de l'agent, figé à la prise en
 	// main (R-OBJ-7) ; vide pour un service observé.
-	Folder    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Folder string
+	// Le projet Compose et le dossier d'avant la prise en main (ARB-77,
+	// P10) : l'ancien conteneur s'y rattache tant que le service n'a pas
+	// démarré dans son dossier. Vides hors de cet entre-deux.
+	FormerComposeProject string
+	FormerComposeDir     string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 // HasFolder : un service géré ou libre a son dossier sur la machine, et
@@ -283,9 +301,36 @@ type Unit struct {
 	// JoinProxy : l'unité rejoint le réseau de son service avec le proxy ;
 	// posé par D5 sur l'unité qui porte une adresse.
 	JoinProxy bool
+	// Les fichiers déclarés, par position, et le dossier du conteneur où
+	// monter conf/<unité> entier ; vide, chaque fichier se monte seul (D4).
+	Files   []File
+	ConfDir string
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
+}
+
+// File est un fichier déclaré lu de l'annuaire : sa définition, sa taille en
+// octets, les noms qu'il cite (agentwire.FileRefs) et sa place dans l'unité.
+type File struct {
+	Name     string
+	Path     string
+	Content  string
+	SHA256   string
+	Size     int
+	Refs     []string
+	Position int
+}
+
+// FileDefinition est un fichier déclaré (R-D4-1) : un nom sous
+// conf/<unité>/, le chemin du conteneur où il se monte seul (vide sous
+// ConfDir) et son texte. SHA256 se pose par Complete ; une version ne garde
+// que lui (R-D2-1), le contenu vit une fois dans file_contents.
+type FileDefinition struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Content string `json:"-"`
+	SHA256  string `json:"sha256"`
 }
 
 // DataMount est un dossier de données : son nom, le chemin du conteneur où
@@ -392,6 +437,8 @@ type UnitDefinition struct {
 	DependsOn     []string                 `json:"depends_on"`
 	Health        *agentwire.ComposeHealth `json:"health"`
 	JoinProxy     bool                     `json:"join_proxy"`
+	Files         []FileDefinition         `json:"files,omitempty"`
+	ConfDir       string                   `json:"conf_dir,omitempty"`
 	// Vide : Complete la pose à watch.
 	UpdatePolicy container.UpdatePolicy `json:"update_policy"`
 }
@@ -431,9 +478,11 @@ type Links struct {
 }
 
 // RefuseServiceDeletion rend le refus de supprimer un service que le plan
-// retient, nil sinon : sondes et composants donnent le même refus.
+// retient, nil sinon : sondes et composants donnent le même refus. Le dossier
+// est lu en premier dans le plan : sa clé passe avant les autres.
 func RefuseServiceDeletion(plan deletion.Plan) error {
 	return deletion.Refuse(plan, map[deletion.Kind]error{
+		deletion.KindFolders:    ErrServiceHasFolder,
 		deletion.KindProbes:     ErrServiceLinked,
 		deletion.KindComponents: ErrServiceLinked,
 	})

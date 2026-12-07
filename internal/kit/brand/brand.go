@@ -37,7 +37,10 @@ const (
 	UpgradeLockPath  = "/run/" + ID + "-upgrade.lock"
 	UpgradeStateDir  = "/var/lib/" + ID + "-upgrade"
 	UpgradeStateFile = UpgradeStateDir + "/state.json"
-	PreviousBinary   = "/usr/local/lib/" + ID + "/" + Command + ".previous"
+	// Les versions qui ont échoué sur cette machine, notées par le retour
+	// arrière : state.json est remis à zéro à chaque montée, pas elles.
+	UpgradeFailedFile = UpgradeStateDir + "/failed.json"
+	PreviousBinary    = "/usr/local/lib/" + ID + "/" + Command + ".previous"
 	// Le compte système sous lequel tourne serve.
 	ServerAccount = ID
 	// Le binaire installé, que l'unité du serveur lance et dont setup copie
@@ -161,6 +164,7 @@ const (
 	ReleaseBaseURL          = repositoryURL + "/releases/download"
 	ReleaseBinaryPrefix     = ID + "-linux-"
 	ReleaseSumsFile         = "SHA256SUMS"
+	ReleaseCatalogFile      = "catalog.tar.gz"
 	ReleaseSignatureFile    = ReleaseSumsFile + ".minisig"
 	ReleaseSignatureComment = "signature from " + ID + " release key"
 	// Le script publié avec chaque version, que les lignes d'installation et
@@ -229,6 +233,11 @@ const ServerUnit = ID + ".service"
 // racine des services : une racine qui existe, n'est pas vide et n'en porte
 // pas n'est pas à Kagu, l'agent n'y écrit rien.
 const WorkspaceMarker = "." + ID
+
+// PreparedMarker est le témoin que l'agent pose dans le dossier d'un service
+// qu'il a préparé sans rien lancer (prise en main, ARB-77) : le « Démarrer »
+// qui suit accepte ce dossier qui existe déjà, et le retire.
+const PreparedMarker = "." + ID + "-prepared"
 
 // Command est le nom du binaire : le Makefile le construit sous ce nom
 // (-o bin/…), qu'il faut changer avec ID.

@@ -1,0 +1,14 @@
+http:
+  routers:
+    wiki:
+      rule: "Host(`wiki.example.org`)"
+      entryPoints: ["websecure"]
+      service: wiki
+      tls:
+        certResolver: letsencrypt
+  services:
+    wiki:
+      loadBalancer:
+        servers:
+          - url: "http://wiki-app:8080"
+        passHostHeader: true

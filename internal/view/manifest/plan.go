@@ -1,13 +1,12 @@
 package manifest
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Action est ce qu'un changement fait à son objet.
@@ -228,8 +227,7 @@ func hashChanges(prune bool, changes []Change, warnings []Warning) string {
 		// Des chaînes et des booléens : l'encodage ne peut pas échouer.
 		panic(fmt.Sprintf("hash plan: %v", err))
 	}
-	sum := sha256.Sum256(encoded)
-	return "sha256:" + hex.EncodeToString(sum[:])
+	return shape.DigestOf(encoded)
 }
 
 func nonNilFields(fields []FieldChange) []FieldChange {
@@ -244,12 +242,6 @@ func nonNilNotes(notes []Note) []Note {
 		return []Note{}
 	}
 	return notes
-}
-
-// HashBytes est l'empreinte d'un fichier tel qu'on l'a reçu.
-func HashBytes(data []byte) string {
-	sum := sha256.Sum256(data)
-	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // joinLabels écrit des noms séparés par une virgule, pour un champ ou une

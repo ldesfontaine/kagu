@@ -6,7 +6,7 @@ import type { Translate } from "../i18n/context";
 // vérifie que chaque valeur a son libellé dans les deux langues.
 export const natures: readonly Nature[] = ["application", "infra"];
 // Dans l'ordre du menu : « Application » ne vient qu'en dernier, quand rien ne dit mieux.
-export const categories: readonly Category[] = ["web", "sso", "database", "security", "monitoring", "application"];
+export const categories: readonly Category[] = ["web", "sso", "database", "security", "monitoring", "application", "files", "tools"];
 export const origins: readonly Origin[] = ["compose", "container", "binary"];
 export const capabilities: readonly Capability[] = ["sso", "proxy", "tls", "backup-target"];
 export const updatePolicies: readonly UpdatePolicy[] = ["watch", "hold", "ignore"];

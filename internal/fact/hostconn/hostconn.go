@@ -45,6 +45,30 @@ func Reasons() []Reason {
 	return []Reason{ReasonUnreadable}
 }
 
+// Reach dit jusqu'où un port en écoute est offert. Trois mots, une liste
+// fermée : ni l'adresse ni le processus ne quittent la machine.
+type Reach string
+
+const (
+	// ReachLoopback : 127.0.0.0/8 ou ::1, la machine seule.
+	ReachLoopback Reach = "loopback"
+	// ReachAny : 0.0.0.0 ou ::, toutes les adresses de la machine.
+	ReachAny Reach = "any"
+	// ReachAddress : une adresse précise de la machine.
+	ReachAddress Reach = "address"
+)
+
+func Reaches() []Reach {
+	return []Reach{ReachLoopback, ReachAny, ReachAddress}
+}
+
+// Listener : un port TCP en écoute sur l'hôte. Une ligne par port et par
+// portée, quel que soit le nombre d'adresses.
+type Listener struct {
+	Port  int   `json:"port"`
+	Reach Reach `json:"reach"`
+}
+
 // Connection : quelqu'un joint ce port de l'hôte. Une ligne par port et par
 // source, quel que soit le nombre de connexions.
 type Connection struct {
@@ -62,6 +86,10 @@ type Report struct {
 	// des ports) n'y sont pas.
 	Truncated   bool         `json:"truncated,omitempty"`
 	Connections []Connection `json:"connections"`
+	// Listening : les ports TCP en écoute (état 0A). Absente, l'agent ne sait
+	// pas (agent d'avant, table illisible) ; vide, rien n'écoute : seul le
+	// second cas autorise d'installer un proxy (R-D5-13), d'où le pointeur.
+	Listening *[]Listener `json:"listening,omitempty"`
 }
 
 // accountPattern est celui d'un nom de compte Unix portable (useradd), sans
@@ -91,7 +119,7 @@ func IsLAN(address netip.Addr) bool {
 // Validate refuse en bloc un rapport hors de ce qu'un agent peut avoir relevé.
 func (r Report) Validate() error {
 	if !r.Available {
-		if !slices.Contains(Reasons(), r.Reason) || len(r.Connections) > 0 || r.Truncated {
+		if !slices.Contains(Reasons(), r.Reason) || len(r.Connections) > 0 || r.Truncated || r.Listening != nil {
 			return ErrReportInvalid
 		}
 		return nil
@@ -105,6 +133,23 @@ func (r Report) Validate() error {
 			return ErrReportInvalid
 		}
 		seen[connection] = true
+	}
+	return r.validateListening()
+}
+
+func (r Report) validateListening() error {
+	if r.Listening == nil {
+		return nil
+	}
+	if len(*r.Listening) > MaxConnections {
+		return ErrReportInvalid
+	}
+	seen := make(map[Listener]bool, len(*r.Listening))
+	for _, listener := range *r.Listening {
+		if seen[listener] || listener.Port < 1 || listener.Port > 65535 || !slices.Contains(Reaches(), listener.Reach) {
+			return ErrReportInvalid
+		}
+		seen[listener] = true
 	}
 	return nil
 }
@@ -126,6 +171,16 @@ func (c Connection) valid() bool {
 	default:
 		return false
 	}
+}
+
+// SortListeners range les lignes par port, puis par portée.
+func SortListeners(listeners []Listener) {
+	slices.SortFunc(listeners, func(a, b Listener) int {
+		if a.Port != b.Port {
+			return a.Port - b.Port
+		}
+		return strings.Compare(string(a.Reach), string(b.Reach))
+	})
 }
 
 // Sort range les lignes par port, puis par source : le même état donne le

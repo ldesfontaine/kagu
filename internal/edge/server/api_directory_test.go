@@ -18,7 +18,7 @@ import (
 func nextcloudRequest(machineID string) declaredServiceRequest {
 	return declaredServiceRequest{
 		MachineID: machineID, Name: "nextcloud", Title: "Nextcloud", Nature: "application", Origin: "compose",
-		ComposeProject: "nextcloud", PublicURL: "https://cloud.exemple.fr",
+		ComposeProject: "nextcloud",
 		Units: []unitRequest{
 			{Name: "app", Image: "nextcloud", Version: "29.0.4", Ports: []string{"8080:80"}},
 			{Name: "db", Image: "postgres", Version: "16.4"},
@@ -340,5 +340,44 @@ func TestAPI_UpdateProject_RenamesKeepsServicesAndRefuses(t *testing.T) {
 	decodeAPI(t, callAPI(server.Server, http.MethodGet, path, nil), &reread)
 	if reread.Name != "client-renomme" || reread.Title != "" {
 		t.Fatalf("un refus a touché la base : %+v", reread)
+	}
+}
+
+// P11 de T06-31 : l'écran et l'API ne portent pas les fichiers déclarés, posés
+// par apply seul. Une édition par l'API garde ceux de chaque unité gardée ;
+// une unité nouvelle n'en a pas.
+func TestAPI_UpdateDeclaredService_KeepsTheDeclaredFiles(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	var created declaredServiceJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", nextcloudRequest(remoteID)), &created)
+	ctx := context.Background()
+	read, err := server.Server.reader.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byApply := read.Definition()
+	byApply.Units[0].Files = []directory.FileDefinition{{Name: "php.ini", Path: "/usr/local/etc/php/php.ini", Content: "memory_limit = 512M\n"}}
+	if _, err := server.Server.directory.UpdateService(ctx, created.ID, byApply); err != nil {
+		t.Fatal(err)
+	}
+
+	request := nextcloudRequest(remoteID)
+	request.Units = []unitRequest{{ID: created.Units[0].ID, Name: "app", Image: "nextcloud", Version: "29.0.6"}, {Name: "redis", Image: "redis", Version: "7.4"}}
+	if got := callAPI(server.Server, http.MethodPut, "/api/directory/services/"+created.ID, request); got.Code != http.StatusOK {
+		t.Fatalf("édition: %d %s", got.Code, got.Body.String())
+	}
+	after, err := server.Server.reader.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Units) != 2 || after.Units[0].Version != "29.0.6" {
+		t.Fatalf("unités %+v", after.Units)
+	}
+	if files := after.Units[0].Files; len(files) != 1 || files[0].Name != "php.ini" || files[0].Content != "memory_limit = 512M\n" {
+		t.Fatalf("les fichiers de l'unité gardée : %+v", files)
+	}
+	if len(after.Units[1].Files) != 0 {
+		t.Fatalf("une unité nouvelle a des fichiers : %+v", after.Units[1].Files)
 	}
 }

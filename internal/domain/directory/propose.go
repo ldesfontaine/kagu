@@ -22,7 +22,7 @@ type Proposal struct {
 
 // Propose lit un conteneur non déclaré et en tire une définition que
 // l'opérateur n'a plus qu'à relire : un service Compose est un service
-// (traefik, authelia, crowdsec d'un même projet sont trois propositions), un
+// (le proxy, le SSO et l'IPS d'un même projet sont trois propositions), un
 // conteneur seul est un service. Des répliques d'un service Compose ne font
 // qu'une unité. Le projet Compose reste le groupe d'exécution, jamais un
 // service de plus.
@@ -95,7 +95,7 @@ func (service Service) Definition() ServiceDefinition {
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB,
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
 			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), JoinProxy: unit.JoinProxy,
-			UpdatePolicy: unit.UpdatePolicy,
+			Files: FileDefinitionsOf(unit.Files), ConfDir: unit.ConfDir, UpdatePolicy: unit.UpdatePolicy,
 		})
 	}
 	return ServiceDefinition{
@@ -246,4 +246,40 @@ func freeName(base, machineID string, declared []Service) string {
 		name = shape.Suffixed(base, strconv.Itoa(suffix), shape.MaxServiceName)
 	}
 	return name
+}
+
+// FileDefinitionsOf redonne les fichiers lus d'une unité sous leur forme
+// déclarée, contenu compris : l'édition et le fichier de l'annuaire les
+// relisent ainsi.
+func FileDefinitionsOf(files []File) []FileDefinition {
+	var definitions []FileDefinition
+	for _, file := range files {
+		definitions = append(definitions, FileDefinition{Name: file.Name, Path: file.Path, Content: file.Content, SHA256: file.SHA256})
+	}
+	return definitions
+}
+
+// KeepingFilesOf rend la déclaration où chaque unité gardée (même
+// identifiant) qui ne dit rien de ses fichiers (Files nil, la clé absente du
+// corps) reprend les fichiers et le conf_dir qu'elle a dans before. Une
+// liste présente, vide comprise, remplace : un conf_dir seul remplace le
+// dossier et garde les fichiers. Un conf_dir vide avec Files nil n'est pas
+// dit : pour le retirer, la liste des fichiers s'envoie.
+func (d ServiceDefinition) KeepingFilesOf(before Service) ServiceDefinition {
+	units := slices.Clone(d.Units)
+	for index, unit := range units {
+		for _, kept := range before.Units {
+			if unit.ID == "" || unit.ID != kept.ID {
+				continue
+			}
+			if unit.Files == nil {
+				units[index].Files = FileDefinitionsOf(kept.Files)
+				if unit.ConfDir == "" {
+					units[index].ConfDir = kept.ConfDir
+				}
+			}
+		}
+	}
+	d.Units = units
+	return d
 }

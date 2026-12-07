@@ -13,7 +13,7 @@ import (
 )
 
 const unitColumns = `id, service_id, name, kind, image, version, digest, container_name, systemd_unit, ports, data_mounts,
-	command, entrypoint, memory_limit_mb, env, expose, depends_on, health, join_proxy, update_policy`
+	command, entrypoint, memory_limit_mb, env, expose, depends_on, health, join_proxy, conf_dir, update_policy`
 
 // rewriteUnits garde les unités dont l'identifiant est donné, supprime les
 // autres, crée les nouvelles. Le nom d'une unité est unique dans son
@@ -59,7 +59,7 @@ func rewriteUnits(ctx context.Context, tx *sql.Tx, service directory.Service) er
 			return err
 		}
 	}
-	return nil
+	return rewriteFiles(ctx, tx, service)
 }
 
 func unitIDsOf(ctx context.Context, tx *sql.Tx, serviceID string) (map[string]bool, error) {
@@ -146,11 +146,11 @@ func insertUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position i
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO service_units (id, service_id, name, kind, image, version, digest,
 			container_name, systemd_unit, ports, data_mounts, command, entrypoint, memory_limit_mb,
-			env, expose, depends_on, health, join_proxy, update_policy, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			env, expose, depends_on, health, join_proxy, conf_dir, update_policy, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		unit.ID, unit.ServiceID, unit.Name, string(unit.Kind), unit.Image, unit.Version, unit.Digest,
 		unit.ContainerName, unit.SystemdUnit, texts.ports, texts.dataMounts, texts.command, texts.entrypoint, unit.MemoryLimitMB,
-		texts.env, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, string(unit.UpdatePolicy), position)
+		texts.env, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, unit.ConfDir, string(unit.UpdatePolicy), position)
 	if err != nil {
 		return fmt.Errorf("insert unit: %w", err)
 	}
@@ -165,21 +165,23 @@ func updateUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position i
 	_, err = tx.ExecContext(ctx, `
 		UPDATE service_units SET name = ?, kind = ?, image = ?, version = ?, digest = ?,
 			container_name = ?, systemd_unit = ?, ports = ?, data_mounts = ?, command = ?, entrypoint = ?,
-			memory_limit_mb = ?, env = ?, expose = ?, depends_on = ?, health = ?, join_proxy = ?, update_policy = ?, position = ?
+			memory_limit_mb = ?, env = ?, expose = ?, depends_on = ?, health = ?, join_proxy = ?, conf_dir = ?, update_policy = ?,
+			position = ?
 		WHERE id = ?`,
 		unit.Name, string(unit.Kind), unit.Image, unit.Version, unit.Digest,
 		unit.ContainerName, unit.SystemdUnit, texts.ports, texts.dataMounts, texts.command, texts.entrypoint,
-		unit.MemoryLimitMB, texts.env, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, string(unit.UpdatePolicy), position, unit.ID)
+		unit.MemoryLimitMB, texts.env, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, unit.ConfDir, string(unit.UpdatePolicy),
+		position, unit.ID)
 	if err != nil {
 		return fmt.Errorf("update unit: %w", err)
 	}
 	return nil
 }
 
-func (db *DB) listUnits(ctx context.Context, scope partsScope) ([]directory.Unit, error) {
+func listUnits(ctx context.Context, q querier, scope partsScope) ([]directory.Unit, error) {
 	where, args := scope.where(`service_id`)
 	query := `SELECT ` + unitColumns + ` FROM service_units` + where + ` ORDER BY service_id, position, id` // #nosec G202 -- des conditions fixes, les valeurs sont liées.
-	rows, err := db.sql.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list units: %w", err)
 	}
@@ -192,7 +194,7 @@ func scanUnit(row scanner) (directory.Unit, error) {
 	var texts unitTexts
 	err := row.Scan(&unit.ID, &unit.ServiceID, &unit.Name, &kind, &unit.Image, &unit.Version, &unit.Digest,
 		&unit.ContainerName, &unit.SystemdUnit, &texts.ports, &texts.dataMounts, &texts.command, &texts.entrypoint,
-		&unit.MemoryLimitMB, &texts.env, &texts.expose, &texts.dependsOn, &texts.health, &unit.JoinProxy, &policy)
+		&unit.MemoryLimitMB, &texts.env, &texts.expose, &texts.dependsOn, &texts.health, &unit.JoinProxy, &unit.ConfDir, &policy)
 	if err != nil {
 		return directory.Unit{}, err
 	}

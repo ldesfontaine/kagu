@@ -9,6 +9,18 @@ import (
 	"testing"
 )
 
+// SkipOutsideCI arrête le test faute d'un prérequis : un échec quand la
+// variable CI est posée (un saut y masquerait un prérequis que la CI ne pose
+// plus), un saut sinon.
+func SkipOutsideCI(t testing.TB, reasonInCI, reasonLocal string) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatal(reasonInCI)
+		return
+	}
+	t.Skip(reasonLocal)
+}
+
 // EmptyRoot ouvre une racine sur un dossier neuf, fermée en fin de test.
 func EmptyRoot(t testing.TB) *os.Root {
 	t.Helper()

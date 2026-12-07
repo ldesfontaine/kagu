@@ -94,6 +94,12 @@ func envNamesOf(env string) []string {
 	if err != nil {
 		return nil
 	}
+	return envNamesFrom(entries)
+}
+
+// envNamesFrom rend les noms d'un .env déjà lu (envEntries), triés,
+// MaxEnvNames au plus, chacun de la forme d'une variable.
+func envNamesFrom(entries map[string]string) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		if agentwire.IsComposeEnvKey(name) && len(names) < agentwire.MaxEnvNames {

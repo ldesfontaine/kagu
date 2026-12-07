@@ -170,6 +170,18 @@ type verbBody struct {
 
 type verbBodyKey struct{}
 
+// bodyLimitOf : la borne du corps d'un verbe de jeton. La déclaration d'un
+// service porte des fichiers de 64 Kio chacun (R-D4-3) : elle se lit avec la
+// borne d'apply (maxManifestRequest), comme createDeclaredService et
+// updateDeclaredService, que le rejeu d'une demande appelle. Les autres
+// verbes gardent celle d'un formulaire.
+func bodyLimitOf(offered verb.Verb) int64 {
+	if offered.ID == verb.DeclareService {
+		return maxManifestRequest
+	}
+	return maxAPIBody
+}
+
 // readVerbBody lit, une fois par requête, le corps que le jeton envoie :
 // vide, ou un objet JSON dont chaque clé est exactement un champ que le verbe
 // déclare (une autre casse est une autre clé : 400). Il est rendu sous une
@@ -178,7 +190,7 @@ type verbBodyKey struct{}
 // la porte, la portée, la demande et le handler lisent ces octets-là, jamais
 // ceux du client (S-1).
 func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered verb.Verb) (*http.Request, bool) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimitOf(offered)))
 	if err != nil {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return r, false
@@ -236,8 +248,8 @@ type verbRequestJSON struct {
 	// Les champs que le jeton a envoyés, tels que la confirmation les
 	// rejouera : l'opérateur voit ce qu'il confirme (keep_history).
 	Body json.RawMessage `json:"body"`
-	// Declaration : pour service.declare, ce que la confirmation changerait
-	// (declarationChanges) ; null sinon.
+	// Declaration : pour service.declare et service.revert, ce que la
+	// confirmation changerait (declarationChanges) ; null sinon.
 	Declaration *declarationJSON `json:"declaration"`
 	CreatedAt   time.Time        `json:"created_at"`
 	ExpiresAt   time.Time        `json:"expires_at"`

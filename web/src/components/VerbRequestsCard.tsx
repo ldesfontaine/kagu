@@ -1,11 +1,12 @@
 import { useState } from "react";
 
 import { fetchProjectDeletePlan } from "../api/directory";
-import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type Declaration, type DeclarationField, type VerbRequest } from "../api/verbRequests";
+import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type Declaration, type DeclarationField, type DeclarationFile, type VerbRequest } from "../api/verbRequests";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
-import { declarationLine, declareService, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase } from "../lib/verbRequests";
+import { diffLines } from "../lib/lineDiff";
+import { declarationLine, declarationWording, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
@@ -67,20 +68,21 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
   );
 }
 
-// La confirmation d'une demande : une déclaration montre son diff dans la
-// fenêtre commune (mode « request ») ; un retrait de projet montre son plan
+// La confirmation d'une demande : une déclaration ou un retour montre son
+// diff dans la fenêtre commune (mode « request ») ; un retrait de projet montre son plan
 // (ce qui le retient, les services qui deviennent non rangés) ; une
 // suppression de machine garde la sienne, qui dit ce qui part ; tout autre
 // verbe se confirme par une question simple, jamais par la fenêtre d'une machine.
 function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
   const t = useT();
-  if (request.verb === declareService) {
+  if (showsDeclaration(request)) {
+    const wording = declarationWording(request);
     return (
       <ConfirmGesture
         confirm={{ mode: "request" }}
-        title={t("verb_request.declaration_title")}
-        question={`${requestPhrase(t, request)}. ${t("verb_request.declaration_question")}`}
-        confirmLabel={t("verb_request.declaration_confirm")}
+        title={t(wording.title)}
+        question={`${requestPhrase(t, request)}. ${t(wording.question)}`}
+        confirmLabel={t(wording.confirm)}
         perform={() => confirmVerbRequest(request.id)}
         onDone={onClose}
         onClose={onClose}
@@ -148,6 +150,14 @@ function DeclarationDiff({ declaration }: { declaration: Declaration | null }) {
           <DeclarationLines fields={declaration.safe} />
         </Note>
       )}
+      {declaration.files.length > 0 && (
+        <Note tone="danger">
+          <b>{t("verb_request.declaration_files")}</b>
+          {declaration.files.map((file, index) => (
+            <DeclarationFileDiff key={`${file.unit}-${file.name}-${index}`} file={file} />
+          ))}
+        </Note>
+      )}
     </>
   );
 }
@@ -162,3 +172,26 @@ function DeclarationLines({ fields }: { fields: DeclarationField[] }) {
     </ul>
   );
 }
+
+// Un fichier déclaré demandé : son état, le signal d'un secret cité, puis ses
+// lignes, celles qui partent et celles qui arrivent. Le contenu vient du
+// jeton : texte brut, jamais interprété.
+function DeclarationFileDiff({ file }: { file: DeclarationFile }) {
+  const t = useT();
+  return (
+    <div className="verb-request-file">
+      <b>{t("verb_request.file_head", file.unit, file.name, t(`verb_request.file_${file.change}`))}</b>
+      {file.path !== "" && <span className="secondary">{t("verb_request.file_path", file.path)}</span>}
+      {file.refs.length > 0 && <span>{t("verb_request.files_cites_secret", file.refs.join(", "))}</span>}
+      <pre className="verb-request-file-lines">
+        {diffLines(file.before, file.after).map((line, index) => (
+          <span key={index} className={`verb-request-line-${line.kind}`}>
+            {`${linePrefix[line.kind]} ${line.text}`}
+          </span>
+        ))}
+      </pre>
+    </div>
+  );
+}
+
+const linePrefix = { same: " ", added: "+", removed: "-" } as const;

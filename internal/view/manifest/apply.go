@@ -15,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 const (
@@ -67,7 +68,7 @@ func (m *Manifest) Plan(ctx context.Context, request Request) (Plan, error) {
 		}
 	}
 	plan := BuildPlan(file, problems, current, request.Prune)
-	plan.FileHash = HashBytes(request.File)
+	plan.FileHash = shape.DigestOf(request.File)
 	if err := m.describeDeletions(ctx, &plan); err != nil {
 		return Plan{}, err
 	}
@@ -110,6 +111,14 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	if err != nil {
 		return Current{}, fmt.Errorf("read placement choices: %w", err)
 	}
+	addresses, err := m.deps.Reader.ListAddresses(ctx, "")
+	if err != nil {
+		return Current{}, fmt.Errorf("read addresses: %w", err)
+	}
+	addressesOf := map[string][]directory.Address{}
+	for _, address := range addresses {
+		addressesOf[address.ServiceID] = append(addressesOf[address.ServiceID], address)
+	}
 	choiceOf := make(map[string]directory.PlacementChoice, len(choices))
 	for _, choice := range choices {
 		choiceOf[choice.ServiceID] = choice
@@ -117,7 +126,9 @@ func (m *Manifest) readCurrent(ctx context.Context) (Current, error) {
 	return Current{
 		Machines: names, LocalMachineID: machine.LocalID,
 		Projects: projects, Services: services, Probes: probes, Heartbeats: heartbeats, Ignored: ignored,
-		Deployed: deployed, Choices: choiceOf,
+		Deployed: deployed, Choices: choiceOf, Addresses: addressesOf,
+		JudgeClaim:      m.deps.Directory.JudgeClaim,
+		UnderBaseDomain: func(machineID, host string) bool { return m.underBaseDomain(ctx, machineID, host) },
 		RegistryIsLocal: func(host string) bool { return m.deps.Directory.RegistryIsLocal(ctx, host) },
 	}, nil
 }
@@ -520,18 +531,26 @@ func (e *execution) writeService(ctx context.Context, next step) error {
 	definition.EnvironmentID = environmentID
 	if next.change.Action == ActionCreate {
 		created, err := directoryService.CreateService(ctx, definition)
-		if err == nil {
-			e.services[next.service.Pending] = created.ID
+		if err != nil {
+			return err
 		}
-		return err
+		e.services[next.service.Pending] = created.ID
+		return e.syncAddresses(ctx, created.ID, next.service.Addresses)
 	}
 	existing, err := e.guardedService(ctx, next)
 	if err != nil {
 		return err
 	}
-	definition.Units = withKnownUnitIDs(definition.Units, existing.Units)
-	_, err = directoryService.UpdateService(ctx, next.change.ID, definition)
-	return err
+	if err := e.guardAddresses(ctx, next.change.ID, next.service.Addresses); err != nil {
+		return err
+	}
+	if next.service.DefinitionChanged {
+		definition.Units = withKnownUnitIDs(definition.Units, existing.Units)
+		if _, err := directoryService.UpdateService(ctx, next.change.ID, definition); err != nil {
+			return err
+		}
+	}
+	return e.syncAddresses(ctx, next.change.ID, next.service.Addresses)
 }
 
 // sameService dit que le service relu est celui que le plan a vu : aucun champ

@@ -298,37 +298,139 @@ func checkEnvironmentExists(ctx context.Context, tx *sql.Tx, service directory.S
 // checkProjectFolderFree, un projet dont le dossier est celui d'un service.
 func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error {
 	return db.inTx(ctx, "manage declared service", func(tx *sql.Tx) error {
-		var machineID string
-		var placed, managed bool
-		err := tx.QueryRowContext(ctx, `
-			SELECT machine_id, environment_id IS NOT NULL, `+managedCondition+` FROM declared_services WHERE id = ?`, id).
-			Scan(&machineID, &placed, &managed)
+		return manageInTx(ctx, tx, directory.Manage{ServiceID: id, Folder: folder, ComposeProject: composeProject, At: at})
+	})
+}
+
+// manageInTx est le corps de la prise en main, dans la transaction de
+// l'appelant. Le projet Compose relevé d'avant se garde (former_compose_project)
+// quand un conteneur vu sur la machine s'y rattache : il y reste rattaché tant
+// que le service n'a pas démarré (ARB-77, P10). Un service déclaré sans
+// conteneur vu n'a pas d'avant à rendre.
+func manageInTx(ctx context.Context, tx *sql.Tx, manage directory.Manage) error {
+	var machineID, formerProject string
+	var placed, managed bool
+	err := tx.QueryRowContext(ctx, `
+		SELECT machine_id, compose_project, environment_id IS NOT NULL, `+managedCondition+` FROM declared_services WHERE id = ?`, manage.ServiceID).
+		Scan(&machineID, &formerProject, &placed, &managed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return directory.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read declared service: %w", err)
+	}
+	if managed {
+		return nil
+	}
+	if !placed {
+		return directory.ErrManagedUnplaced
+	}
+	// Le projet d'avant n'est « relevé » que si un conteneur de la machine s'y
+	// rattache : un service que l'opérateur a déclaré, sans conteneur vu, n'a
+	// pas d'avant à rendre.
+	var seen bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM containers c JOIN service_units u ON u.id = c.unit_id
+			WHERE u.service_id = ? AND c.archived_at IS NULL)`, manage.ServiceID).Scan(&seen); err != nil {
+		return fmt.Errorf("read seen containers: %w", err)
+	}
+	if !seen {
+		formerProject = ""
+	}
+	if err := checkComposeProjectFree(ctx, tx, manage.ServiceID, machineID, manage.ComposeProject); err != nil {
+		return err
+	}
+	if err := checkProjectFolderFree(ctx, tx, machineID, manage.Folder); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		UPDATE declared_services SET mode = ?, life = ?, folder = ?, compose_project = ?,
+			former_compose_project = ?, former_compose_dir = ?, updated_at = ? WHERE id = ?`,
+		string(directory.ModeManaged), string(directory.LifeDeclared), manage.Folder, manage.ComposeProject,
+		nullableString(formerProject), nullableString(manage.FormerComposeDir), manage.At.Unix(), manage.ServiceID)
+	if isUniqueViolation(err) {
+		return directory.ErrFolderTaken
+	}
+	if err != nil {
+		return fmt.Errorf("manage declared service: %w", err)
+	}
+	return nil
+}
+
+// AdoptDeclaredService écrit « Confirmer » (R-D1-9) dans une transaction : le
+// rangement (le projet neuf s'il y en a un), les dossiers de données relevés
+// de chaque unité, puis la prise en main. Un service qui n'est plus observé
+// est refusé (directory.ErrAdoptNotObserved) ; un refus n'écrit rien.
+func (db *DB) AdoptDeclaredService(ctx context.Context, adopt directory.Adopt) error {
+	return db.inTx(ctx, "adopt declared service", func(tx *sql.Tx) error {
+		var mode string
+		err := tx.QueryRowContext(ctx, `SELECT mode FROM declared_services WHERE id = ?`, adopt.Manage.ServiceID).Scan(&mode)
 		if errors.Is(err, sql.ErrNoRows) {
 			return directory.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("read declared service: %w", err)
 		}
-		if managed {
-			return nil
+		if directory.Mode(mode) != directory.ModeObserved {
+			return directory.ErrAdoptNotObserved
 		}
-		if !placed {
-			return directory.ErrManagedUnplaced
-		}
-		if err := checkComposeProjectFree(ctx, tx, id, machineID, composeProject); err != nil {
+		if err := moveInTx(ctx, tx, adopt.Move); err != nil {
 			return err
 		}
-		if err := checkProjectFolderFree(ctx, tx, machineID, folder); err != nil {
-			return err
+		for unitID, mounts := range adopt.DataMounts {
+			encoded, err := jsonText(mounts)
+			if err != nil {
+				return fmt.Errorf("encode data mounts: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE service_units SET data_mounts = ? WHERE id = ? AND service_id = ?`,
+				encoded, unitID, adopt.Manage.ServiceID); err != nil {
+				return fmt.Errorf("write data mounts: %w", err)
+			}
 		}
-		_, err = tx.ExecContext(ctx, `
-			UPDATE declared_services SET mode = ?, life = ?, folder = ?, compose_project = ?, updated_at = ? WHERE id = ?`,
-			string(directory.ModeManaged), string(directory.LifeDeclared), folder, composeProject, at.Unix(), id)
-		if isUniqueViolation(err) {
-			return directory.ErrFolderTaken
+		return manageInTx(ctx, tx, adopt.Manage)
+	})
+}
+
+// UnadoptDeclaredService rend la main (R-D1-1) : le service pris en main et
+// pas encore démarré redevient observé, son projet Compose d'avant rendu, son
+// dossier vidé ; il reste rangé. directory.ErrUnadoptStarted une fois qu'il a
+// démarré, directory.ErrUnadoptStarting pendant que « Démarrer » est en vol, directory.ErrUnadoptNotAdopted s'il n'a pas d'avant à rendre.
+func (db *DB) UnadoptDeclaredService(ctx context.Context, id string, at time.Time) error {
+	return db.inTx(ctx, "unadopt declared service", func(tx *sql.Tx) error {
+		var mode, life string
+		var formerProject sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT mode, life, former_compose_project FROM declared_services WHERE id = ?`, id).
+			Scan(&mode, &life, &formerProject)
+		if errors.Is(err, sql.ErrNoRows) {
+			return directory.ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("manage declared service: %w", err)
+			return fmt.Errorf("read declared service: %w", err)
+		}
+		if directory.Mode(mode) != directory.ModeObserved && directory.Life(life) != directory.LifeDeclared {
+			return directory.ErrUnadoptStarted
+		}
+		if directory.Mode(mode) != directory.ModeManaged || !formerProject.Valid {
+			return directory.ErrUnadoptNotAdopted
+		}
+		// « Démarrer » en vol : la vie reste declared jusqu'au résultat, rendre
+		// la main ferait oublier à la base le dossier où Compose tourne. Le
+		// run qui prépare le dossier ne démarre rien : il ne ferme pas.
+		var starting bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM action_runs WHERE service_id = ? AND `+openServiceRun+`
+				AND NOT (action = 'docker.deploy' AND COALESCE(json_extract(params, '$.prepare'), 0) = 1))`, id).Scan(&starting); err != nil {
+			return fmt.Errorf("read open run: %w", err)
+		}
+		if starting {
+			return directory.ErrUnadoptStarting
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE declared_services SET mode = ?, life = ?, folder = '', compose_project = former_compose_project,
+				former_compose_project = NULL, former_compose_dir = NULL, updated_at = ? WHERE id = ?`,
+			string(directory.ModeObserved), string(directory.LifeDeclared), at.Unix(), id)
+		if err != nil {
+			return fmt.Errorf("unadopt declared service: %w", err)
 		}
 		return nil
 	})
@@ -337,8 +439,13 @@ func (db *DB) ManageDeclaredService(ctx context.Context, id, folder, composeProj
 // SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux pour
 // un service observé ou absent, ou déjà dans cette vie.
 func (db *DB) SetDeclaredServiceLife(ctx context.Context, id string, life directory.Life) (bool, error) {
+	// Le premier « Démarrer » réussi efface l'avant de la prise en main
+	// (ARB-77, P10) : le dossier est désormais celui du service.
 	result, err := db.sql.ExecContext(ctx, `
-		UPDATE declared_services SET life = ? WHERE id = ? AND life != ? AND `+managedCondition, string(life), id, string(life))
+		UPDATE declared_services SET life = ?,
+			former_compose_project = CASE WHEN ? = 'running' THEN NULL ELSE former_compose_project END,
+			former_compose_dir = CASE WHEN ? = 'running' THEN NULL ELSE former_compose_dir END
+		WHERE id = ? AND life != ? AND `+managedCondition, string(life), string(life), string(life), id, string(life))
 	if err != nil {
 		return false, fmt.Errorf("set declared service life: %w", err)
 	}

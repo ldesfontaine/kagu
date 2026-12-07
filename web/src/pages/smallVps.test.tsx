@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import { label } from "../../e2e/support/catalog";
 import type { DeclaredServiceDetail, Project, ShownProject } from "../api/directory";
+import { adoptPath } from "../lib/serviceSheet";
 import { DeclaredServicePage } from "./DeclaredService";
 import { Projects } from "./Projects";
 
@@ -60,12 +61,15 @@ const ghost: DeclaredServiceDetail = {
   environment_id: "env_prj_blog",
   project_id: "prj_blog",
   state: "running",
+  mark: "",
+  adopting: false,
   created_at: "2026-11-01T00:00:00Z",
   updated_at: "2026-11-01T00:00:00Z",
   variables: [],
   links: { probes: [], components: [] },
   addresses: [],
   proposed_address: "",
+  public_url_settlement: "",
 };
 
 shown.service = ghost;
@@ -124,7 +128,7 @@ describe("R-C1-10", () => {
 });
 
 describe("D5 : la fiche lit les Adresses", () => {
-  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked" as const, tone: "ok" as const, verdict: null };
+  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked" as const, tone: "ok" as const, verdict: null, route: null };
   const sheet = () => renderAt("/services/annuaire/svc_ghost", <DeclaredServicePage />, "/services/annuaire/:id");
 
   test("une adresse et une public_url vide : la bande montre l'hôte de l'Adresse, et l'onglet Adresses est là", () => {
@@ -141,5 +145,26 @@ describe("D5 : la fiche lit les Adresses", () => {
     expect(text).not.toContain(label("address.tab"));
     shown.service = { ...ghost, public_url: "", addresses: [] };
     expect(sheet()).toContain(label("directory.fact_address_none"));
+  });
+});
+
+describe("R-MODE-5 : la fiche garde « Prendre en main » tant que le service n'a pas démarré", () => {
+  const sheet = () =>
+    renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/services/annuaire/svc_ghost"]}>
+        <Routes>
+          <Route path="/services/annuaire/:id" element={<DeclaredServicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+  test("pris en main, pas encore démarré (adopting) : le lien vers la page est là, sans marque", () => {
+    shown.service = { ...ghost, origin: "compose", mark: "", adopting: true };
+    expect(sheet()).toContain(`href="${adoptPath("svc_ghost")}"`);
+  });
+
+  test("géré et démarré : plus de lien", () => {
+    shown.service = { ...ghost, origin: "compose", mark: "", adopting: false };
+    expect(sheet()).not.toContain(`href="${adoptPath("svc_ghost")}"`);
   });
 });

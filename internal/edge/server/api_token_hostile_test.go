@@ -24,19 +24,6 @@ import (
 // verbes du registre. Les verbes restic sont les quatre du ticket.
 var hostileAllowedResticVerbs = []string{"restic.backup.run", "restic.backup.verify", "restic.backup.restore", "restic.backup.browse"}
 
-func (b *resticBench) hostileToken(t *testing.T) string {
-	t.Helper()
-	var every []string
-	for _, offered := range verb.Default.OpenToTokens() {
-		every = append(every, offered.ID)
-	}
-	cleartext, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{Name: "hostile", Scope: apitoken.ScopeWrite, Verbs: every})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cleartext
-}
-
 func (b *resticBench) bearerCall(method, path, body, bearer string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Authorization", "Bearer "+bearer)
@@ -50,7 +37,7 @@ func (b *resticBench) bearerCall(method, path, body, bearer string) *httptest.Re
 func TestHostileToken_EveryWriteRouteExceptTheVerbsIsRefusedAndNothingChanges(t *testing.T) {
 	bench := readyResticBench(t)
 	backupID := bench.createServiceBackup(t)
-	token := bench.hostileToken(t)
+	token := bench.issueEveryVerbToken(t, "hostile")
 	source, target := tapOrders(t, bench.source), tapOrders(t, bench.target)
 	before := callAPI(bench.Server, http.MethodGet, "/api/backups/overview", nil).Body.String()
 
@@ -140,7 +127,7 @@ func TestHostileToken_AReadTokenWritesNothingAtAll(t *testing.T) {
 func TestHostileToken_NoPasswordOfTheLinkLeaksOnAnyOutput(t *testing.T) {
 	bench := readyResticBench(t)
 	backupID := bench.createServiceBackup(t)
-	token := bench.hostileToken(t)
+	token := bench.issueEveryVerbToken(t, "hostile")
 	base := "/api/machines/" + resticSourceID + "/restic-backups/" + backupID + "/actions/"
 	replies := []string{
 		bench.bearerCall(http.MethodPost, base+"run", "{}", token).Body.String(),

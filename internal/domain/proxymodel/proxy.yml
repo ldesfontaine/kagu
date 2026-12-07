@@ -1,0 +1,57 @@
+# Modèle du proxy (D5, R-D5-14), livré avec le binaire. Il se lit par le
+# lecteur d'apply ; « Installer le proxy sur cette machine » le déclare dans
+# « socle » sans le déployer. Le contenu de traefik.yml est celui du fichier
+# voisin : un test les compare.
+version: 2
+machines:
+  - name: this-machine
+services:
+  - machine: this-machine
+    name: proxy
+    title: Proxy
+    nature: infra
+    category: web
+    origin: compose
+    compose_project: proxy
+    provides: [proxy, tls]
+    units:
+      - name: proxy
+        image: docker.io/library/traefik
+        version: v3.5.3
+        digest: sha256:d6be8725d21b45bdd84b93ea01438256e0e3c94aa8fa51834fe87f37cd5d4af8
+        ports: ["80:80", "443:443"]
+        data:
+          - name: acme
+            path: /data
+        conf_dir: /etc/traefik
+        files:
+          - name: traefik.yml
+            content: |
+              # Configuration statique du proxy. Les routes vivent dans routes/, un fichier
+              # par service, relu à chaud : le proxy ne lit jamais la socket Docker.
+              entryPoints:
+                web:
+                  address: ":80"
+                  http:
+                    redirections:
+                      entryPoint:
+                        to: websecure
+                        scheme: https
+                websecure:
+                  address: ":443"
+                  transport:
+                    respondingTimeouts:
+                      # Un envoi long d'agent est coupé à 60 s sans cela.
+                      readTimeout: 1h
+              certificatesResolvers:
+                letsencrypt:
+                  acme:
+                    storage: /data/acme.json
+                    httpChallenge:
+                      entryPoint: web
+              providers:
+                file:
+                  directory: /etc/traefik/routes
+                  watch: true
+              api:
+                dashboard: false

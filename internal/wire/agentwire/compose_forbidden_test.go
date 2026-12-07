@@ -59,13 +59,13 @@ func TestR_D1_3_EachForbiddenKeyIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckCompose(string(golden), nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs); err != nil {
+	if err := CheckCompose(string(golden), nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs, nil); err != nil {
 		t.Fatalf("the golden file itself is refused: %v", err)
 	}
 	for _, variant := range readForbiddenVariants(t) {
 		t.Run(variant.Name, func(t *testing.T) {
 			compose := variant.apply(t, string(golden))
-			if err := CheckCompose(compose, nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs); !errors.Is(err, ErrComposeNotOurs) {
+			if err := CheckCompose(compose, nextcloud.Project, nextcloud.ServiceID, nextcloud.DataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 				t.Fatalf("accepted (%v):\n%s", err, compose)
 			}
 		})

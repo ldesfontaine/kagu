@@ -94,6 +94,9 @@ func (r *upgradeRun) noteRollbackByHand(ctx context.Context) error {
 // où est la base fautive. Le retour est écrit commencé avant le premier
 // geste : une coupure au milieu ne le fait pas rejouer.
 func (r *upgradeRun) rollBack(ctx context.Context) error {
+	// Revenir (R-B2-3) prime sur la note : si elle ne s'écrit pas, le retour
+	// se fait et le dit à la fin.
+	noteErr := r.noteFailedVersion()
 	r.state.RollbackStarted = true
 	r.state.PolicyConsent = false
 	if err := r.saveState(); err != nil {
@@ -113,7 +116,11 @@ func (r *upgradeRun) rollBack(ctx context.Context) error {
 	if err := r.saveState(); err != nil {
 		return err
 	}
-	return &refusal{message: r.text.Format("upgrade.rolled_back_todo", r.state.Target, r.state.Running)}
+	message := r.text.Format("upgrade.rolled_back_todo", r.state.Target, r.state.Running, r.state.Target)
+	if noteErr != nil {
+		message += "\n" + r.text.Format("upgrade.failure_not_noted", r.state.Target, noteErr)
+	}
+	return &refusal{message: message}
 }
 
 // restorePrevious : serve arrêté, l'ancien binaire remis, la base échangée

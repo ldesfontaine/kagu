@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 )
 
@@ -70,5 +72,23 @@ func (s *Server) importRelease(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	s.syncCatalog(r.Context())
 	s.writeAPI(w, http.StatusOK, releaseImportResponse{Version: signed.Version.String(), Binaries: signed.BinaryNames(), RetiredKey: retiredKey})
+}
+
+// CatalogSyncer relit la bibliothèque des versions et en range les modèles.
+type CatalogSyncer interface {
+	Sync(ctx context.Context) (catalog.Report, error)
+}
+
+// syncCatalog : le catalogue de la version qui vient d'entrer. L'import est
+// fait ; un catalogue qui ne se lit pas ne le défait pas, serve le dit au
+// journal et le prochain démarrage relit.
+func (s *Server) syncCatalog(ctx context.Context) {
+	if s.catalogSync == nil {
+		return
+	}
+	if _, err := s.catalogSync.Sync(ctx); err != nil {
+		s.logger.Warn("catalog sync after a release import", "error", err)
+	}
 }

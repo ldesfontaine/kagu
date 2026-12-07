@@ -862,6 +862,35 @@ func TestOneDefinition_DailyHourLivesInSchedule(t *testing.T) {
 		"une heure du jour réglée passe par schedule.Daily ; une autre forme se déclare dans oneDefinitionExceptions")
 }
 
+// digestsWrittenByHand relève chaque `"sha256:" + hex.EncodeToString(…)` et
+// chaque `"sha256:" + agentpolicy.Digest(…)` : l'empreinte d'un contenu
+// recomposée à la main.
+func digestsWrittenByHand(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		sum, ok := node.(*ast.BinaryExpr)
+		if !ok || sum.Op != token.ADD || !isStringLiteral(sum.X, "sha256:") {
+			return true
+		}
+		_, encoded := isSelectorCall(sum.Y, "hex", "EncodeToString")
+		_, plain := isSelectorCall(sum.Y, "agentpolicy", "Digest")
+		if encoded || plain {
+			found = append(found, fileSet.Position(sum.Pos()).String())
+		}
+		return true
+	})
+	return found
+}
+
+// L'empreinte d'un contenu reçu s'écrit par shape.DigestOf, à côté de
+// shape.Digest qui la reconnaît : le catalogue, le manifeste, le registre et
+// les fichiers déclarés en avaient chacun une copie. Les tests en sont
+// libres : ils écrivent leurs empreintes.
+func TestOneDefinition_DigestIsWrittenOnce(t *testing.T) {
+	requireNoneOutside(t, shapeDir, digestsWrittenByHand,
+		"l'empreinte d'un contenu reçu s'écrit par shape.DigestOf ; une autre forme se déclare dans oneDefinitionExceptions")
+}
+
 // requireNoneOutside échoue pour chaque geste que find relève dans le code du
 // module hors de home, le dossier de la définition unique, et hors des
 // exceptions déclarées ; il échoue aussi s'il ne voit aucun fichier source.
@@ -1096,6 +1125,15 @@ func lastThreshold(now time.Time) time.Time {
 	_ = midnight
 	return time.Date(now.Year(), now.Month(), now.Day(), dailyAtHour, 0, 0, 0, now.Location())
 }
+
+func digestByHand(content []byte) string {
+	sum := sha256.Sum256(content)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func digestOfTheHexForm(content []byte) string {
+	return "sha256:" + agentpolicy.Digest(content)
+}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "faulty_test.go", faulty, parser.SkipObjectResolution)
@@ -1136,6 +1174,9 @@ func lastThreshold(now time.Time) time.Time {
 	}
 	if got := hourOfDayDates(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-written daily hour not caught: %v", got)
+	}
+	if got := digestsWrittenByHand(fileSet, file); len(got) != 2 {
+		t.Errorf("hand-written digest (hex.EncodeToString, agentpolicy.Digest) not caught: %v", got)
 	}
 	if got := handBuiltTransports(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-built transport not caught: %v", got)

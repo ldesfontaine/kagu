@@ -1,0 +1,277 @@
+package server
+
+import (
+	"database/sql"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/release"
+	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
+	"github.com/ldesfontaine/kagu/internal/view/manifest"
+)
+
+// Les tests de T08-02 sur la relecture de la bibliothèque par serve
+// (PREP-T08-02.md §5, Q-T08-02-1 (a)) : ce que `catalog_models` reçoit d'une
+// version, et ce qu'elle ne reçoit jamais.
+
+const syncDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func syncModel(name, version, imageVersion string) string {
+	return `model: 1
+name: ` + name + `
+version: ` + version + `
+title: ` + strings.ToUpper(name[:1]) + name[1:] + `
+summary: Un modèle d'essai.
+category: security
+nature: application
+needs: { memory: 128M, disk: 1G }
+service:
+  units:
+    - name: app
+      image: docker.io/example/` + name + `
+      version: "` + imageVersion + `"
+      digest: ` + syncDigest + `
+      updates: watch
+`
+}
+
+// syncBench est une bibliothèque vide, sa clé, et une base neuve.
+type syncBench struct {
+	library *release.Library
+	private release.PrivateKey
+	state   *os.Root
+	// stateDir : le dossier de l'état, pour modifier un fichier de la bibliothèque.
+	stateDir string
+}
+
+func newSyncBench(t *testing.T) *syncBench {
+	t.Helper()
+	public, private, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := testkit.EmptyRoot(t)
+	return &syncBench{library: release.NewLibrary(state, release.Keys{Current: public}), private: private, state: state, stateDir: state.Name()}
+}
+
+// importRelease signe et importe une version qui porte (ou non) un catalogue.
+func (b *syncBench) importRelease(t *testing.T, version string, catalog []byte) {
+	t.Helper()
+	files := releasetest.Binaries(version, "amd64")
+	if catalog != nil {
+		files["catalog.tar.gz"] = catalog
+	}
+	if _, _, err := b.library.Import(releasetest.Write(t, b.private, version, files)); err != nil {
+		t.Fatalf("import %s: %v", version, err)
+	}
+}
+
+func rowNames(rows []catalogRow) []string {
+	var names []string
+	for _, row := range rows {
+		names = append(names, row.Name)
+	}
+	return names
+}
+
+// Le test qui ferme R-D6-4 : une version valide -> catalog_models rempli, source « release ».
+func TestR_D6_4_AValidReleaseFillsCatalogModelsWithSourceRelease(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{
+		"alpha": syncModel("alpha", "2", "1.0.0"), "beta": syncModel("beta", "1", "3.1.4"),
+	}))
+	report, err := syncCatalog(t, db, bench.library)
+	if err != nil || len(report.Refusals) != 0 {
+		t.Fatalf("sync: %+v %v", report, err)
+	}
+	rows := catalogRows(t, db)
+	if !slices.Equal(rowNames(rows), []string{"alpha", "beta"}) {
+		t.Fatalf("rows %v", rows)
+	}
+	digest := regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	for _, row := range rows {
+		if row.Source != "release" || row.SourceRef != "v0.0.2" || !digest.MatchString(row.Digest) ||
+			row.Category != "security" || row.Nature != "application" || row.Fragment == "" {
+			t.Errorf("row %+v", row)
+		}
+	}
+	if rows[0].Version != 2 || rows[1].Version != 1 {
+		t.Fatalf("the version of a row is the model's own: %+v", rows)
+	}
+}
+
+// Relire deux fois ne change rien : serve relit à chaque import et au démarrage.
+func TestR_D6_4_ReadingTheLibraryTwiceChangesNothing(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
+	if _, err := syncCatalog(t, db, bench.library); err != nil {
+		t.Fatal(err)
+	}
+	first := catalogRows(t, db)
+	if _, err := syncCatalog(t, db, bench.library); err != nil {
+		t.Fatal(err)
+	}
+	if second := catalogRows(t, db); !slices.Equal(first, second) {
+		t.Fatalf("rows changed by a second reading: %+v -> %+v", first, second)
+	}
+}
+
+// Critère D6 §6 : une archive sans catalogue laisse le catalogue précédent.
+func TestR_D6_4_AReleaseWithoutCatalogLeavesThePreviousOne(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
+	bench.importRelease(t, "v0.0.3", nil)
+	report, err := syncCatalog(t, db, bench.library)
+	if err != nil || len(report.Refusals) != 0 {
+		t.Fatalf("sync: %+v %v", report, err)
+	}
+	if rows := catalogRows(t, db); !slices.Equal(rowNames(rows), []string{"alpha"}) || rows[0].SourceRef != "v0.0.2" {
+		t.Fatalf("the previous catalog was lost: %+v", rows)
+	}
+}
+
+// Critère D6 §6 : un modèle invalide est refusé avec sa ligne, les autres entrent.
+func TestR_D6_4_AnInvalidModelIsRefusedWithItsLineTheOthersEnter(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	broken := syncModel("beta", "1", "latest")
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{
+		"alpha": syncModel("alpha", "2", "1.0.0"), "beta": broken, "gamma": syncModel("gamma", "1", "2.0.0"),
+	}))
+	report, err := syncCatalog(t, db, bench.library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := catalogRows(t, db); !slices.Equal(rowNames(rows), []string{"alpha", "gamma"}) {
+		t.Fatalf("rows %v", rowNames(rows))
+	}
+	if len(report.Refusals) != 1 || report.Refusals[0].Model != "beta" || report.Refusals[0].Release != "v0.0.2" || report.Refusals[0].Line == 0 {
+		t.Fatalf("refusals %+v: the refused model must say its release, its name and its line", report.Refusals)
+	}
+}
+
+// Un octet de différence dans la bibliothèque, après l'import : la relecture
+// revérifie la signature et la somme (Library.Read) et n'en tire rien.
+func TestR_D6_4_ACatalogChangedInTheLibraryFillsNothing(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
+	altered := releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "9.9.9")})
+	if err := os.WriteFile(filepath.Join(bench.stateDir, "releases", "v0.0.2", "catalog.tar.gz"), altered, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = syncCatalog(t, db, bench.library)
+	if rows := catalogRows(t, db); len(rows) != 0 {
+		t.Fatalf("a catalog that no longer matches its signed sum filled rows: %+v", rows)
+	}
+}
+
+// Deux versions : les lignes d'avant restent (une montée de modèle se calcule
+// sur « la dernière version de catalog_models »), la nouvelle s'ajoute.
+func TestR_D6_4_ANewerReleaseAddsToTheOlderRows(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "1", "1.0.0")}))
+	bench.importRelease(t, "v0.0.3", releasetest.CatalogArchive(t, map[string]string{
+		"alpha": syncModel("alpha", "2", "1.1.0"), "beta": syncModel("beta", "1", "3.1.4"),
+	}))
+	if _, err := syncCatalog(t, db, bench.library); err != nil {
+		t.Fatal(err)
+	}
+	rows := catalogRows(t, db)
+	if len(rows) != 3 || rows[0].Name != "alpha" || rows[0].Version != 1 || rows[1].Name != "alpha" || rows[1].Version != 2 || rows[2].Name != "beta" {
+		t.Fatalf("rows %+v", rows)
+	}
+}
+
+// R-D6-4, sécurité : une version livrée ne prend pas la place d'un modèle
+// importé, et ne l'efface pas. Un modèle importé ne passe jamais pour officiel.
+func TestR_D6_4_AReleaseNeverOverwritesAnImportedModel(t *testing.T) {
+	db := openCatalogDB(t)
+	importedRow(t, db, "alpha", 2, "mon-archive.tar.gz")
+	before := catalogRows(t, db)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
+	_, _ = syncCatalog(t, db, bench.library)
+	after := catalogRows(t, db)
+	if len(after) != 1 || after[0] != before[0] || after[0].Source != "import" {
+		t.Fatalf("the imported row changed: %+v -> %+v", before, after)
+	}
+}
+
+// Une version du modèle déjà là d'une livraison, redite par une autre livraison
+// avec un autre contenu (même nom, même version, autre empreinte) : la ligne
+// d'avant reste et le refus est dit (P6). Une version d'un modèle ne se réécrit pas.
+func TestR_D6_4_AModelVersionIsNotRewrittenByALaterRelease(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
+	if _, err := syncCatalog(t, db, bench.library); err != nil {
+		t.Fatal(err)
+	}
+	first := catalogRows(t, db)
+	bench.importRelease(t, "v0.0.3", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "6.6.6")}))
+	report, err := syncCatalog(t, db, bench.library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := catalogRows(t, db); !slices.Equal(first, after) {
+		t.Fatalf("a model version was rewritten: %+v -> %+v", first, after)
+	}
+	if len(report.Refusals) != 1 || report.Refusals[0].Model != "alpha" {
+		t.Fatalf("the rewrite is not said: %+v", report.Refusals)
+	}
+}
+
+// Q-T08-02-1 (a) : après POST /control/admin/releases/import, serve remplit
+// catalog_models de lui-même ; sans lui, la version entrée n'apporterait
+// ses modèles qu'au prochain démarrage.
+func TestR_D6_4_TheImportRouteFillsCatalogModels(t *testing.T) {
+	ts := newTestServer(t)
+	public, private, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.trustReleasesSignedBy(t, public)
+	ts.catalogSync = catalog.New(ts.releases, ts.db, manifest.CatalogRules(), slog.New(slog.DiscardHandler))
+	raw, err := sql.Open("sqlite", filepath.Join(ts.state.Name(), brand.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	db := &catalogDB{DB: ts.db, raw: raw}
+	if rows := catalogRows(t, db); len(rows) != 0 {
+		t.Fatalf("rows before the import: %v", rows)
+	}
+
+	files := releasetest.Binaries("v0.0.2", "amd64")
+	files["catalog.tar.gz"] = releasetest.CatalogArchive(t, map[string]string{
+		"alpha": syncModel("alpha", "1", "1.0.0"), "beta": syncModel("beta", "1", "3.1.4"),
+	})
+	folder := releasetest.Write(t, private, "v0.0.2", files)
+	got := callControl(ts, http.MethodPost, "/control/admin/releases/import", importBody(t, folder), rootUID)
+	if got.Code != http.StatusOK {
+		t.Fatalf("import: %d %s", got.Code, got.Body.String())
+	}
+	rows := catalogRows(t, db)
+	if !slices.Equal(rowNames(rows), []string{"alpha", "beta"}) {
+		t.Fatalf("rows after the import: %v", rows)
+	}
+	for _, row := range rows {
+		if row.Source != "release" || row.SourceRef != "v0.0.2" {
+			t.Errorf("row %+v", row)
+		}
+	}
+}

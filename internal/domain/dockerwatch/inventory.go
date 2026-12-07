@@ -108,6 +108,7 @@ func (w *Watcher) inventory(ctx context.Context) ([]container.Observed, map[stri
 	inventory := make([]container.Observed, 0, len(list))
 	environments := make([]dockerapi.EnvHosts, 0, len(list))
 	mounts := map[string][]string{}
+	builtHere := map[string]bool{}
 	for _, summary := range list {
 		if summary.IsOneOff() {
 			continue
@@ -120,6 +121,7 @@ func (w *Watcher) inventory(ctx context.Context) ([]container.Observed, map[stri
 			return nil, nil, err
 		}
 		observed := toContainer(inspected)
+		observed.ImageBuiltHere = w.isBuiltHere(ctx, inspected.Image, builtHere)
 		inventory = append(inventory, observed)
 		environments = append(environments, w.readEnvironment(ctx, inspected.ID, readEnvironment))
 		for _, name := range mountedVolumes(inspected) {
@@ -128,6 +130,28 @@ func (w *Watcher) inventory(ctx context.Context) ([]container.Observed, map[stri
 	}
 	w.resolveEnvironments(inventory, environments, readEnvironment)
 	return inventory, mounts, nil
+}
+
+// isBuiltHere dit si l'image d'un conteneur a été construite sur la machine :
+// sans empreinte tirée, elle ne se retrouve chez aucun registre (R-MODE-5).
+// Une image se lit une fois par passage (seen) ; une image qui ne se lit pas
+// n'est pas dite construite.
+func (w *Watcher) isBuiltHere(ctx context.Context, imageID string, seen map[string]bool) bool {
+	if imageID == "" {
+		return false
+	}
+	if builtHere, found := seen[imageID]; found {
+		return builtHere
+	}
+	image, err := w.client.InspectImage(ctx, imageID)
+	builtHere := err == nil && len(image.RepoDigests) == 0
+	if err != nil && !errors.Is(err, dockerapi.ErrNotFound) {
+		w.logger.Warn("docker image", "image", imageID, "error", err)
+	}
+	if seen != nil {
+		seen[imageID] = builtHere
+	}
+	return builtHere
 }
 
 // readEnvironment lit l'environnement d'un conteneur, et seulement avec le

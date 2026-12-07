@@ -119,6 +119,8 @@ type setupRun struct {
 	// requested : le jeu demandé quand Docker refusé l'a ramené à Observer ;
 	// vide sinon.
 	requested agentpolicy.Set
+	// tools : la réponse de ce passage à la question Docker et restic.
+	tools string
 	// L'adresse des versions qu'install.sh passe (--releases-url) ; vide :
 	// celle par défaut.
 	releasesURL string

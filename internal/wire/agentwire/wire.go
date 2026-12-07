@@ -101,7 +101,7 @@ const (
 const RollbackVersion = 1
 
 // ServiceRollbackVersion est celle du retour arrière d'un service.
-const ServiceRollbackVersion = 1
+const ServiceRollbackVersion = 2
 
 // ProtocolVersion est celle que cet agent parle. Le 1 avait un défi émis par
 // le serveur (/agent/challenge) ; le 2 le retire ; le 3 lit l'enveloppe v2 des

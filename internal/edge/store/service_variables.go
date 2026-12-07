@@ -83,10 +83,10 @@ type ownedVariable struct {
 	directory.ServiceVariable
 }
 
-func (db *DB) listVariables(ctx context.Context, scope partsScope) ([]ownedVariable, error) {
+func listVariables(ctx context.Context, q querier, scope partsScope) ([]ownedVariable, error) {
 	where, args := scope.where(`service_id`)
 	query := `SELECT ` + variableColumns + ` FROM service_variables` + where + ` ORDER BY service_id, declared DESC, name` // #nosec G202 -- des conditions fixes, les valeurs sont liées.
-	rows, err := db.sql.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list service variables: %w", err)
 	}

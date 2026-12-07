@@ -44,7 +44,13 @@ type declaredServiceJSON struct {
 	Variables []variableJSON `json:"variables"`
 	// state : l'état que sa puce montre (directory.ServiceState) ; vide quand
 	// rien ne le dit (machine muette, aucun conteneur qui compte).
-	State     string    `json:"state"`
+	State string `json:"state"`
+	// mark : la marque de la carte (R-MODE-7, G-18) : « unmanaged » (lancé à
+	// la main : « Prendre en main »), « free », ou vide (directory.MarkOf).
+	Mark string `json:"mark"`
+	// adopting : pris en main, pas encore démarré (directory.IsAdopted) ; la
+	// fiche garde alors le chemin vers « Prendre en main ».
+	Adopting  bool      `json:"adopting"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -124,6 +130,10 @@ type declaredServiceDetailJSON struct {
 	// proposed_address : l'adresse que le domaine de base de sa machine lui
 	// propose (R-D5-6) ; vide sans domaine de base.
 	ProposedAddress string `json:"proposed_address"`
+	// public_url_settlement : ce que le geste « Régler l'adresse héritée » fera
+	// de la public_url (take, clear) ; vide quand la ligne « à traiter » ne
+	// cite pas le service.
+	PublicURLSettlement string `json:"public_url_settlement"`
 }
 
 type linksJSON struct {
@@ -208,12 +218,14 @@ type declaredServiceRequest struct {
 	Title     string `json:"title"`
 	Nature    string `json:"nature"`
 	// Vide : la catégorie se déduit de l'image.
-	Category       string        `json:"category"`
-	Origin         string        `json:"origin"`
-	ComposeProject string        `json:"compose_project"`
-	PublicURL      string        `json:"public_url"`
-	Provides       []string      `json:"provides"`
-	Units          []unitRequest `json:"units"`
+	Category       string `json:"category"`
+	Origin         string `json:"origin"`
+	ComposeProject string `json:"compose_project"`
+	// Refusée si elle n'est pas vide ni celle que la base garde : l'adresse
+	// d'un service est une Adresse (directory.CheckPublicURLNotWritten).
+	PublicURL string        `json:"public_url"`
+	Provides  []string      `json:"provides"`
+	Units     []unitRequest `json:"units"`
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
 	// Absentes : aucune variable secrète ; une édition les remplace toutes.
@@ -259,6 +271,18 @@ type unitRequest struct {
 	Expose        []string                 `json:"expose,omitempty"`
 	DependsOn     []string                 `json:"depends_on,omitempty"`
 	Health        *agentwire.ComposeHealth `json:"health,omitempty"`
+	// Contrairement aux champs ci-dessus, une clé absente garde ce que
+	// l'unité gardée avait (directory.KeepingFilesOf) ; présente, elle
+	// remplace, liste vide comprise. Le sha256 n'est pas lu : le serveur le
+	// recalcule.
+	Files   *[]fileRequest `json:"files,omitempty"`
+	ConfDir string         `json:"conf_dir,omitempty"`
+}
+
+type fileRequest struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Content string `json:"content"`
 }
 
 // dataMountRequest : le dir est reçu pour qu'un corps lu de la fiche se
@@ -310,6 +334,7 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 		EnvironmentID:   found.EnvironmentID,
 		ProjectID:       found.ProjectID,
 		Variables:       httpx.ConvertAll(directory.DeclaredVariables(found.Variables), variableToJSON),
+		Adopting:        directory.IsAdopted(found),
 		CreatedAt:       found.CreatedAt.UTC(),
 		UpdatedAt:       found.UpdatedAt.UTC(),
 	}
@@ -333,9 +358,11 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 	}
 	written := httpx.ConvertAll(services, declaredServiceToJSON)
 	for index := range written {
-		if state := shown[written[index].ID]; state.Known {
+		state := shown[written[index].ID]
+		if state.Known {
 			written[index].State = string(state.State)
 		}
+		written[index].Mark = string(state.Mark)
 		for position := range written[index].Units {
 			if observation, ok := observed[written[index].Units[position].ID]; ok {
 				written[index].Units[position].Observed = observedUnitOf(observation)
@@ -461,6 +488,17 @@ func projectDefinitionOf(request projectRequest) directory.ProjectDefinition {
 	return definition
 }
 
+// publicURLRefusal juge la public_url du corps contre celle que la base garde
+// (before nil : une création) : la règle est celle du domaine, pour une
+// personne, un jeton et une demande rejouée.
+func publicURLRefusal(request declaredServiceRequest, before *directory.Service) error {
+	kept := ""
+	if before != nil {
+		kept = before.PublicURL
+	}
+	return directory.CheckPublicURLNotWritten(request.PublicURL, kept)
+}
+
 func declaredServiceDefinition(request declaredServiceRequest) directory.ServiceDefinition {
 	provides := httpx.ConvertAll(request.Provides, func(capability string) directory.Capability { return directory.Capability(capability) })
 	units := make([]directory.UnitDefinition, 0, len(request.Units))
@@ -483,6 +521,8 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			Expose:        unit.Expose,
 			DependsOn:     unit.DependsOn,
 			Health:        unit.Health,
+			Files:         declaredFilesOf(unit.Files),
+			ConfDir:       unit.ConfDir,
 		})
 	}
 	return directory.ServiceDefinition{
@@ -498,6 +538,18 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 		EnvironmentID:  request.EnvironmentID,
 		Variables:      httpx.ConvertAll(request.Variables, variableOf),
 	}
+}
+
+// declaredFilesOf : nil pour une clé absente, une liste vide pour [].
+func declaredFilesOf(requests *[]fileRequest) []directory.FileDefinition {
+	if requests == nil {
+		return nil
+	}
+	files := make([]directory.FileDefinition, 0, len(*requests))
+	for _, request := range *requests {
+		files = append(files, directory.FileDefinition{Name: request.Name, Path: request.Path, Content: request.Content})
+	}
+	return files
 }
 
 type proposedPortResponse struct {
@@ -561,9 +613,17 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	settlement, err := s.directory.SettlementOfPublicURL(r.Context(), found.ID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	shownAddresses, err := s.addressesWithRoutes(r.Context(), found, addresses)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
-		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: httpx.ConvertAll(addresses, addressToJSON),
-		ProposedAddress: proposed,
+		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: shownAddresses,
+		ProposedAddress: proposed, PublicURLSettlement: string(settlement),
 	})
 }
 
@@ -587,7 +647,10 @@ func (s *Server) createDeclared(ctx context.Context, request declaredServiceRequ
 // composant valide et répond par la clé du refus.
 func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 	var request declaredServiceRequest
-	if !s.readAPI(w, r, &request) {
+	if !s.readAPIWithin(w, r, &request, maxManifestRequest) {
+		return
+	}
+	if s.failed(w, r, publicURLRefusal(request, nil), nil) {
 		return
 	}
 	definition := declaredServiceDefinition(request)
@@ -609,7 +672,7 @@ func (s *Server) createDeclaredService(w http.ResponseWriter, r *http.Request) {
 // redonne l'identifiant restent, celles qu'il omet sont supprimées.
 func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 	var request declaredServiceRequest
-	if !s.readAPI(w, r, &request) {
+	if !s.readAPIWithin(w, r, &request, maxManifestRequest) {
 		return
 	}
 	before, found, err := s.declaredBefore(r.Context(), r.PathValue("id"))
@@ -620,7 +683,10 @@ func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 		s.apiNotFound(w)
 		return
 	}
-	definition := declaredServiceDefinition(request)
+	if s.failed(w, r, publicURLRefusal(request, before), nil) {
+		return
+	}
+	definition := keepingFiles(before, declaredServiceDefinition(request))
 	if s.failed(w, r, s.checkRegistries(r, before, definition, request.LocalRegistry), nil) {
 		return
 	}

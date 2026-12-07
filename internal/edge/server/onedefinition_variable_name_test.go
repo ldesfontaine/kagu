@@ -12,9 +12,9 @@ import (
 // D3 §5) : les clés d'env d'une unité, les noms de service_variables et
 // les noms du rapport de déploiement le partagent (T06-08, T06-17, T06-24).
 // Il s'écrit une fois ; les autres l'appellent. Seul un nom de variable
-// commence par une lettre ou un souligné, majuscule ou minuscule : un
-// littéral qui s'ouvre ainsi en est une copie.
-const variableNamePatternStart = "^[A-Za-z_]"
+// s'écrit « lettre ou souligné, puis 63 caractères de mot » : un littéral qui
+// porte ce corps, ancré ou non, en est une copie.
+const variableNamePatternBody = "[A-Za-z_][A-Za-z0-9_]{0,63}"
 
 // variableNamePatterns relève les littéraux qui ouvrent un motif de nom de
 // variable.
@@ -26,7 +26,7 @@ func variableNamePatterns(fileSet *token.FileSet, file *ast.File) []string {
 			return true
 		}
 		value, err := strconv.Unquote(literal.Value)
-		if err == nil && strings.HasPrefix(value, variableNamePatternStart) {
+		if err == nil && strings.Contains(value, variableNamePatternBody) {
 			found = append(found, fileSet.Position(literal.Pos()).String())
 		}
 		return true

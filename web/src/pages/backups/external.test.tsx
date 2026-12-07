@@ -68,6 +68,7 @@ const repository = (machine: string, overrides: Partial<ExternalSource> = {}): E
   machine_id: `${machine}-id`,
   machine_name: machine,
   repo_path: `depots/${machine}`,
+  sftp_public_key: "",
   provisioned_at: daysAgo(10),
   provision_state: "succeeded",
   provision_reason: "",
@@ -99,9 +100,12 @@ const destination = (overrides: Partial<ExternalDestination> = {}): ExternalDest
     bucket: "sauvegardes",
     region: "eu-west-1",
     prefix: "",
+    sftp_host_key_fp: "",
     retention,
     created_at: daysAgo(20),
     test: { state: "succeeded", reason: "", at: daysAgo(1) },
+    verdict: { locked: true, scoped: null, single_machine: false, unlocked_reason: "" },
+    closed: false,
     database_included: true,
     sources: [repository("vps")],
     services: [planned("nextcloud")],
@@ -230,7 +234,7 @@ describe("Sauvegardes : destination S3 (T09-06)", () => {
       expect(input).toContain('value=""');
       expect(input).toContain('autoComplete="new-password"');
     }
-    expect(markup).toContain("backup.external_locked_note");
+    expect(markup).toContain("backup.external_provider_setup");
   });
 
   it("R-E3-4 : la fenêtre ne se ferme qu'après « Je l'ai gardée »", () => {

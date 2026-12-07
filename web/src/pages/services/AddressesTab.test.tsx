@@ -19,7 +19,7 @@ const idle: AddressLine = { tone: "idle", reason: "", todo: null };
 
 // Le ton de l'adresse vient du serveur : le banc le donne, l'écran ne le déduit pas.
 function address(verdict: Address["verdict"], tone: Address["tone"] = "ok"): Address {
-  return { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", tone, verdict };
+  return { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", tone, verdict, route: null };
 }
 
 function render(addresses: Address[]): string {

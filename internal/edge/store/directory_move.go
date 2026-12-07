@@ -17,34 +17,39 @@ import (
 // retiré. Rien d'autre ne change : ni nom, ni machine, ni unités (R-C1-4).
 func (db *DB) MoveDeclaredService(ctx context.Context, move directory.Move) error {
 	return db.inTx(ctx, "move declared service", func(tx *sql.Tx) error {
-		var service directory.Service
-		err := tx.QueryRowContext(ctx, `SELECT id, machine_id, name FROM declared_services WHERE id = ?`, move.ServiceID).
-			Scan(&service.ID, &service.MachineID, &service.Name)
-		if errors.Is(err, sql.ErrNoRows) {
-			return directory.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("find declared service: %w", err)
-		}
-		if move.NewProject != nil {
-			if err := insertProject(ctx, tx, *move.NewProject); err != nil {
-				return err
-			}
-		}
-		service.EnvironmentID = move.EnvironmentID
-		if err := checkPlacement(ctx, tx, service); err != nil {
+		return moveInTx(ctx, tx, move)
+	})
+}
+
+// moveInTx est le corps du déplacement, dans la transaction de l'appelant.
+func moveInTx(ctx context.Context, tx *sql.Tx, move directory.Move) error {
+	var service directory.Service
+	err := tx.QueryRowContext(ctx, `SELECT id, machine_id, name FROM declared_services WHERE id = ?`, move.ServiceID).
+		Scan(&service.ID, &service.MachineID, &service.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return directory.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("find declared service: %w", err)
+	}
+	if move.NewProject != nil {
+		if err := insertProject(ctx, tx, *move.NewProject); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE declared_services SET environment_id = ?, updated_at = ? WHERE id = ?`,
-			nullableString(move.EnvironmentID), move.UpdatedAt.Unix(), move.ServiceID)
-		if err != nil {
-			return fmt.Errorf("move declared service: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM placement_choices WHERE service_id = ?`, move.ServiceID); err != nil {
-			return fmt.Errorf("clear placement choice: %w", err)
-		}
-		return nil
-	})
+	}
+	service.EnvironmentID = move.EnvironmentID
+	if err := checkPlacement(ctx, tx, service); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE declared_services SET environment_id = ?, updated_at = ? WHERE id = ?`,
+		nullableString(move.EnvironmentID), move.UpdatedAt.Unix(), move.ServiceID)
+	if err != nil {
+		return fmt.Errorf("move declared service: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM placement_choices WHERE service_id = ?`, move.ServiceID); err != nil {
+		return fmt.Errorf("clear placement choice: %w", err)
+	}
+	return nil
 }
 
 // ListPlacementChoices rend les choix d'après la migration, par nom de

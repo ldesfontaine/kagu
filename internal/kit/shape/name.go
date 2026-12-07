@@ -1,7 +1,10 @@
 package shape
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -156,12 +159,26 @@ func Tag(text string) bool { return tagName.MatchString(text) }
 // Digest : une empreinte d'image, « sha256: » puis 64 hexadécimaux.
 func Digest(text string) bool { return digestText.MatchString(text) }
 
+// DigestOf : l'empreinte d'un contenu tel qu'on l'a reçu : « sha256: » et
+// l'hexadécimal, la forme que Digest reconnaît.
+func DigestOf(content []byte) string {
+	sum := sha256.Sum256(content)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
 // Hex64 : 64 hexadécimaux en minuscules (empreinte, identifiant complet).
 func Hex64(text string) bool { return hex64Text.MatchString(text) }
 
 // DataPath : un chemin absolu fait de lettres, chiffres et « ._/- ». Il
 // n'est pas forcément propre : l'appelant ajoute path.Clean s'il l'exige.
 func DataPath(text string) bool { return dataPathText.MatchString(text) }
+
+// CleanDataPath : un chemin de DataPath déjà propre, jamais la racine. Le
+// seul juge d'un chemin qui entre dans un droit (agentpolicy) ou dans une
+// commande à copier (la prise en main, S-8).
+func CleanDataPath(text string) bool {
+	return DataPath(text) && path.Clean(text) == text
+}
 
 // SystemdUnit : le nom d'une unité de service systemd, sans échappement.
 func SystemdUnit(name string) bool { return serviceUnit.MatchString(name) }

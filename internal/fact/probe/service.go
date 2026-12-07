@@ -43,8 +43,9 @@ type Store interface {
 	DeleteProbe(ctx context.Context, id string) error
 	ProbeDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
 	// SetProbeStatus met l'état et remet les compteurs à zéro : après une
-	// pause, ce que la sonde valait ne vaut plus rien.
-	SetProbeStatus(ctx context.Context, id string, status Status) error
+	// pause, ce que la sonde valait ne vaut plus rien. reason est le motif
+	// que la page de la sonde montre.
+	SetProbeStatus(ctx context.Context, id string, status Status, reason Reason) error
 	// ApplyProbeResults écrit les essais et l'état des sondes touchées, en une
 	// transaction ; un essai déjà en base, rejoué, est ignoré. Rend les
 	// sondes dont l'état a été écrit : une sonde révisée entre-temps n'y est pas.
@@ -92,10 +93,18 @@ type Alerter interface {
 	ProbeCredentialsRemoved(ctx context.Context, probe Probe)
 }
 
+// Vetoer reçoit chaque sonde liée à un service (ServiceID) qui vient de
+// passer « Hors ligne » : le déploiement s'y branche, pour le veto d'une
+// version dans sa fenêtre de santé (R-VIE-3). nil est toléré.
+type Vetoer interface {
+	ProbeFailed(ctx context.Context, probe Probe)
+}
+
 type Service struct {
 	store   Store
 	watcher Watcher
 	alerter Alerter
+	vetoer  Vetoer
 	auditor *audit.Recorder
 	logger  *slog.Logger
 	now     func() time.Time
@@ -123,6 +132,10 @@ func (s *Service) SetWatcher(watcher Watcher) {
 
 func (s *Service) SetAlerter(alerter Alerter) {
 	s.alerter = alerter
+}
+
+func (s *Service) SetVetoer(vetoer Vetoer) {
+	s.vetoer = vetoer
 }
 
 func (s *Service) SetCommander(commander Commander) {
@@ -404,11 +417,35 @@ func (s *Service) setStatus(ctx context.Context, id string, status Status, wasPa
 	if wasPaused && targetHasCredentials(found.Kind, found.Target) {
 		return ErrTargetCredentials
 	}
-	if err := s.store.SetProbeStatus(ctx, id, status); err != nil {
+	reason := found.LastReason
+	if wasPaused && reason == ReasonTargetChanged {
+		// Reprise : le motif de la pause ne vaut plus.
+		reason = ReasonNone
+	}
+	return s.writeStatus(ctx, found, status, wasPaused, reason)
+}
+
+// PauseForTargetChange met en pause une sonde que la version déployée prive de
+// sa cible : une panne de la sonde, pas du service. Le motif reste sur la
+// page de la sonde, l'audit le nomme.
+func (s *Service) PauseForTargetChange(ctx context.Context, id string) error {
+	found, err := s.store.GetProbe(ctx, id)
+	if err != nil {
 		return err
 	}
-	s.logger.Info("probe status set", "probe_id", id, "status", string(status))
-	s.auditor.Record(ctx, probeEvent(pauseAction(wasPaused), found))
+	return s.writeStatus(ctx, found, StatusPaused, false, ReasonTargetChanged)
+}
+
+func (s *Service) writeStatus(ctx context.Context, found Probe, status Status, wasPaused bool, reason Reason) error {
+	if err := s.store.SetProbeStatus(ctx, found.ID, status, reason); err != nil {
+		return err
+	}
+	s.logger.Info("probe status set", "probe_id", found.ID, "status", string(status), "reason", string(reason))
+	event := probeEvent(pauseAction(wasPaused), found)
+	if reason == ReasonTargetChanged {
+		event.Details["reason"] = string(reason)
+	}
+	s.auditor.Record(ctx, event)
 	if s.alerter != nil {
 		found.Status = status
 		s.alerter.ProbeChanged(ctx, found)
@@ -569,8 +606,27 @@ func (s *Service) Record(ctx context.Context, machineID string, report Report) e
 			s.alerter.ProbeChanged(ctx, touched)
 		}
 	}
+	s.vetoFailures(ctx, carried, written)
 	s.changed(machineID)
 	return nil
+}
+
+// vetoFailures passe au crochet du déploiement chaque sonde liée à un
+// service qui vient de passer « Hors ligne » : la transition seule, une
+// sonde déjà tombée avant ne rejuge pas une fenêtre ouverte après.
+func (s *Service) vetoFailures(ctx context.Context, before, written []Probe) {
+	if s.vetoer == nil {
+		return
+	}
+	wasDown := make(map[string]bool, len(before))
+	for _, found := range before {
+		wasDown[found.ID] = found.Status == StatusDown
+	}
+	for _, touched := range written {
+		if touched.ServiceID != "" && touched.Status == StatusDown && !wasDown[touched.ID] {
+			s.vetoer.ProbeFailed(ctx, touched)
+		}
+	}
 }
 
 // ReviewCertificates redonne au moteur des alertes chaque sonde active qui

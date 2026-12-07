@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
@@ -42,6 +43,13 @@ type Store interface {
 	// rangé et le passe en « managed » ; ErrManagedUnplaced s'il n'est pas
 	// rangé, ErrFolderTaken si le dossier est pris sur sa machine.
 	ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error
+	// AdoptDeclaredService écrit « Confirmer » dans une transaction : le
+	// rangement, les dossiers relevés des unités, la prise en main ;
+	// ErrAdoptNotObserved si le service n'est plus observé.
+	AdoptDeclaredService(ctx context.Context, adopt Adopt) error
+	// UnadoptDeclaredService rend la main : ErrUnadoptStarted après le
+	// premier démarrage, ErrUnadoptNotAdopted sans avant à rendre.
+	UnadoptDeclaredService(ctx context.Context, id string, at time.Time) error
 	// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux
 	// pour un service observé ou absent, ou déjà dans cette vie.
 	SetDeclaredServiceLife(ctx context.Context, id string, life Life) (bool, error)
@@ -67,6 +75,7 @@ type Store interface {
 	InsertProject(ctx context.Context, project Project) error
 	UpdateProject(ctx context.Context, project Project) error
 	GetProject(ctx context.Context, id string) (Project, error)
+	ListProjects(ctx context.Context) ([]Project, error)
 	// DeleteProject relit le plan du projet et le retire dans la même
 	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error
@@ -98,6 +107,12 @@ type Store interface {
 	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
 	// vide si personne.
 	AddressHostHolder(ctx context.Context, host string) (string, error)
+	// ListUnmigratedAddresses rend les services dont la public_url n'est
+	// reprise par aucune de leurs adresses.
+	ListUnmigratedAddresses(ctx context.Context) ([]UnmigratedAddress, error)
+	// ClearPublicURL efface la public_url d'un service et date le service ;
+	// ErrNotFound s'il n'existe plus.
+	ClearPublicURL(ctx context.Context, id string, at time.Time) error
 	// SaveAddressVerdict garde le relevé d'une adresse et écrase le précédent.
 	SaveAddressVerdict(ctx context.Context, addressID string, verdict Verdict) error
 	// MachineReach rend l'adresse par laquelle la machine se présente à serve
@@ -160,6 +175,10 @@ type Directory struct {
 	auditor  *audit.Recorder
 	logger   *slog.Logger
 	now      func() time.Time
+	// installing range les installations du catalogue l'une après l'autre :
+	// le jugement et l'écriture tiennent ensemble, sans quoi deux gestes
+	// simultanés déclarent deux proxys sur une machine (R-D5-1, ARB-91).
+	installing sync.Mutex
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
@@ -205,6 +224,26 @@ func (d *Directory) changed() {
 // service existe, il est ignoré.
 func (d *Directory) CreateService(ctx context.Context, definition ServiceDefinition) (Service, error) {
 	return d.createService(ctx, definition, placement{})
+}
+
+// InstallService déclare le service d'un modèle du catalogue (catalog.install),
+// sans rien déployer. admit juge le modèle sur ce que la base tient, sous le
+// verrou des installations : son refus n'écrit rien. L'audit garde le modèle
+// d'où il vient, en plus de la création.
+func (d *Directory) InstallService(ctx context.Context, definition ServiceDefinition, model string, admit func(ctx context.Context) error) (Service, error) {
+	d.installing.Lock()
+	defer d.installing.Unlock()
+	if err := admit(ctx); err != nil {
+		return Service{}, err
+	}
+	created, err := d.CreateService(ctx, definition)
+	if err != nil {
+		return Service{}, err
+	}
+	event := serviceEvent(audit.ServiceInstall, created)
+	event.Details["model"] = model
+	d.auditor.Record(ctx, event)
+	return created, nil
 }
 
 // NewEnvironment est l'environnement qu'une déclaration crée dans un projet
@@ -319,28 +358,88 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 	if err != nil {
 		return Service{}, err
 	}
+	updated, err := editedService(before, definition, d.now())
+	if err != nil {
+		return Service{}, err
+	}
+	if err := d.store.UpdateDeclaredService(ctx, updated); err != nil {
+		return Service{}, err
+	}
+	d.noteUpdated(ctx, updated, before.Definition())
+	return d.store.GetDeclaredService(ctx, id)
+}
+
+// editedService juge la définition qui remplace celle de before et rend le
+// service à écrire : l'identifiant, la provenance et la date de création
+// restent.
+func editedService(before Service, definition ServiceDefinition, at time.Time) (Service, error) {
 	definition = definition.Complete()
 	if err := CheckDeclaration(definition, before.Name); err != nil {
 		return Service{}, err
 	}
-	units, err := keptUnits(id, definition, before.Units)
+	units, err := keptUnits(before.ID, definition, before.Units)
 	if err != nil {
 		return Service{}, err
 	}
-	updated := serviceOf(id, definition, units)
+	updated := serviceOf(before.ID, definition, units)
 	// L'adresse publique n'est plus écrite : la valeur d'avant la 065 reste.
 	updated.PublicURL = before.PublicURL
 	updated.DeclaredBy = before.DeclaredBy
 	updated.CreatedAt = before.CreatedAt
-	updated.UpdatedAt = d.now()
-	if err := d.store.UpdateDeclaredService(ctx, updated); err != nil {
-		return Service{}, err
-	}
-	d.logger.Info("declared service updated", "service_id", id, "name", updated.Name, "machine_id", updated.MachineID)
-	d.auditor.Record(ctx, declarationEvent(audit.ServiceUpdate, updated, before.Definition()))
+	updated.UpdatedAt = at
+	return updated, nil
+}
+
+// noteUpdated dit une édition écrite : journal, audit (la différence avec
+// before), rapprochement des machines quittée et rejointe.
+func (d *Directory) noteUpdated(ctx context.Context, updated Service, before ServiceDefinition) {
+	d.logger.Info("declared service updated", "service_id", updated.ID, "name", updated.Name, "machine_id", updated.MachineID)
+	d.auditor.Record(ctx, declarationEvent(audit.ServiceUpdate, updated, before))
 	d.settle(ctx, before.MachineID, updated.MachineID)
 	d.changed()
-	return d.store.GetDeclaredService(ctx, id)
+}
+
+// RestoredService juge la remise de current à l'instantané d'une version
+// (R-D2-4), comme l'édition, et rend le service à écrire. Une unité de
+// l'instantané retirée depuis revient comme une unité nouvelle : son
+// identifiant n'existe plus. Le magasin l'écrit dans la transaction qui clôt
+// la version ratée.
+func RestoredService(current Service, snapshot ServiceDefinition, at time.Time) (Service, error) {
+	snapshot.Units = slices.Clone(snapshot.Units)
+	for index, unit := range snapshot.Units {
+		if !slices.ContainsFunc(current.Units, func(kept Unit) bool { return kept.ID == unit.ID }) {
+			snapshot.Units[index].ID = ""
+		}
+	}
+	return editedService(current, snapshot, at)
+}
+
+// AnnounceRestored dit la remise déjà écrite par le magasin (RestoredService)
+// comme une édition : journal, audit service.update sous l'acteur du
+// contexte, rapprochement. before est la déclaration remplacée.
+func (d *Directory) AnnounceRestored(ctx context.Context, id string, before ServiceDefinition) error {
+	restored, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.noteUpdated(ctx, restored, before)
+	return nil
+}
+
+// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key est la clé
+// du refus) quand le run runID a clos sa version : la déclaration est restée
+// telle quelle. Journal Error et audit, sous l'acteur du contexte.
+func (d *Directory) AnnounceRestoreRefused(ctx context.Context, id, key, runID string) error {
+	service, err := d.store.GetDeclaredService(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.logger.Error("restore of the active declaration refused", "service_id", id, "run_id", runID, "key", key)
+	d.auditor.Record(ctx, audit.Event{
+		Action: audit.ServiceRestoreRefused, ObjectID: service.ID, ObjectName: service.Name,
+		Details: audit.Details{"key": key, "service_id": service.ID, "run_id": runID},
+	})
+	return nil
 }
 
 // CheckDeclaration juge une déclaration complétée comme la création et
@@ -626,8 +725,23 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		DependsOn:     slices.Clone(definition.DependsOn),
 		Health:        definition.Health.Clone(),
 		JoinProxy:     definition.JoinProxy,
+		Files:         filesOf(definition.Files),
+		ConfDir:       definition.ConfDir,
 		UpdatePolicy:  definition.UpdatePolicy,
 	}
+}
+
+// filesOf rend les fichiers d'une définition complétée, chacun avec sa
+// taille, les noms qu'il cite et sa place.
+func filesOf(definitions []FileDefinition) []File {
+	var files []File
+	for position, file := range definitions {
+		files = append(files, File{
+			Name: file.Name, Path: file.Path, Content: file.Content, SHA256: file.SHA256,
+			Size: len(file.Content), Refs: agentwire.FileRefs(file.Content), Position: position,
+		})
+	}
+	return files
 }
 
 // DeleteServicePlan dit ce que DeleteService ferait : les sondes et les

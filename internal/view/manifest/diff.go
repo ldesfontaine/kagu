@@ -220,6 +220,8 @@ func diffUnit(diff *fieldDiff, before, after directory.UnitDefinition) {
 	diff.list(prefix+"command", before.Command, after.Command)
 	diff.list(prefix+"entrypoint", before.Entrypoint, after.Entrypoint)
 	diff.number(prefix+"memory_limit_mb", before.MemoryLimitMB, after.MemoryLimitMB)
+	diff.text(prefix+"files", directory.FilesSummary(before.Files), directory.FilesSummary(after.Files))
+	diff.text(prefix+"conf_dir", before.ConfDir, after.ConfDir)
 	diff.text(prefix+"updates", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 

@@ -4,10 +4,11 @@
 // catalogue.
 import { useState } from "react";
 
-import type { Address } from "../api/directory";
+import type { Address, AddressRoute } from "../api/directory";
 
 import { ActionButton } from "../components/ActionButton";
 import { AddressVerdict } from "../components/AddressVerdict";
+import { RouteToPaste } from "../components/RouteToPaste";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { Button } from "../components/Button";
 import { CheckResult } from "../components/CertificateCheck";
@@ -21,11 +22,12 @@ import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
+import { FailureExits } from "../components/FailureExits";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
 import { ProposedAddress } from "../components/ProposedAddress";
-import { ReleaseTimeline } from "../components/ReleaseTimeline";
+import { ReleaseTimeline, RevertWindow } from "../components/ReleaseTimeline";
 import { RequestRight } from "../components/RequestRight";
 import { RootCommand } from "../components/RootCommand";
 import { Modal, ModalCancel } from "../components/Modal";
@@ -39,6 +41,7 @@ import { SearchBox } from "../components/SearchBox";
 import { SectionHead } from "../components/SectionHead";
 import { Select } from "../components/Select";
 import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
+import { ServiceMark } from "../components/ServiceMark";
 import { StatusPill } from "../components/StatusPill";
 import { StepTrail } from "../components/StepTrail";
 import { List, RowLink, RowText, RowWhen, Table } from "../components/Table";
@@ -99,10 +102,12 @@ const idleLine = { tone: "idle", reason: "", todo: null } as const;
 const addressSamples: Address[] = [
   {
     id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", tone: "ok",
+    route: null,
     verdict: { checked_at: checkedAt, name: okLine, certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" }, answer: { ...okLine, code: 200, received: "" } },
   },
   {
     id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", tone: "warn",
+    route: null,
     verdict: {
       checked_at: checkedAt,
       name: { tone: "warn", reason: "elsewhere", todo: { key: "address.todo_elsewhere", args: { host: "blog.example.org", ip: "198.51.100.4" } } },
@@ -112,6 +117,7 @@ const addressSamples: Address[] = [
   },
   {
     id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", tone: "danger",
+    route: null,
     verdict: {
       checked_at: checkedAt,
       name: { tone: "danger", reason: "unresolved", todo: { key: "address.todo_a_record", args: { host: "app.example.org", ip: "203.0.113.7" } } },
@@ -120,6 +126,13 @@ const addressSamples: Address[] = [
     },
   },
 ];
+
+// La route à coller dans un proxy en place, telle que le serveur la rend.
+const routeSample: AddressRoute = {
+  proxy: "caddy", host: "wiki.example.org", path: "/", target: "127.0.0.1:8080", reason: "",
+  forms: [{ form: "site", text: "wiki.example.org {\n\treverse_proxy 127.0.0.1:8080\n}\n" }],
+  notes: [{ key: "address.route_note_loopback", args: { target: "127.0.0.1:8080" } }],
+};
 
 const sampleFilters = ["all", "active", "stopped"] as const;
 type SampleFilter = (typeof sampleFilters)[number];
@@ -346,6 +359,8 @@ export function VisualSystem() {
               <RightPill state="unknown" />
               <StatusPill word={t("state.online")} tone="ok" />
               <StatusPill word={t("visual.states.unknown_tone")} tone="degraded" />
+              <ServiceMark mark="unmanaged" />
+              <ServiceMark mark="free" />
               <Pill tone="neutral" dot={false}>
                 {version}
               </Pill>
@@ -462,6 +477,7 @@ export function VisualSystem() {
                 {addressSamples.map((address) => (
                   <AddressVerdict key={address.id} address={address} />
                 ))}
+                <RouteToPaste route={routeSample} />
                 <CheckResult tone="ok">Bon</CheckResult>
                 <CheckResult tone="warn">À faire</CheckResult>
                 <CheckResult tone="danger">Mauvais</CheckResult>
@@ -676,27 +692,39 @@ const sampleFailure: Step[] = [
 // confirmation d'un geste qui ne se défait pas, la redemande d'un geste de
 // niveau 4 (ConfirmGesture), et le bouton d'action avec ou sans la puce « MCP ».
 // Les versions d'un service : une montée revenue en échec, l'active, deux
-// anciennes ; la plus récente d'abord, comme l'API les rend.
+// anciennes ; la plus récente d'abord, comme l'API les rend. Sous elles, les
+// sorties de l'échec (FailureExits).
 function ReleasesSample() {
   const { t } = useI18n();
+  const [reverting, setReverting] = useState(false);
   const now = Date.now();
-  const release = (number: number, state: ServiceRelease["state"], hoursAgo: number, reason = ""): ServiceRelease => {
+  const release = (
+    number: number, label: string, state: ServiceRelease["state"], hoursAgo: number, reason = "", revertible = false,
+  ): ServiceRelease => {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
-      number, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at,
+      number, label, shown_label: label, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, revertible, revert_refusal: "",
     };
   };
   const releases = [
-    release(4, "failed", 2, "compose_failed"),
-    release(3, "active", 26),
-    release(2, "superseded", 24 * 8),
-    release(1, "superseded", 24 * 30),
+    release(4, "5.97", "failed", 2, "compose_failed"),
+    release(3, "5.96", "active", 26),
+    release(2, "5.95", "superseded", 24 * 8, "", true),
+    release(1, "5.94", "superseded", 24 * 30, "", true),
   ];
+  const firstName = releases[releases.length - 1]?.shown_label ?? "";
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline releases={releases} now={now} />
+      <ReleaseTimeline serviceID="svc_vitrine" releases={releases} now={now} />
+      <CardBody>
+        <Button icon="refresh" onClick={() => setReverting(true)}>
+          {t("service.revert_to", firstName)}
+        </Button>
+        {reverting && <RevertWindow serviceID="svc_vitrine" number={1} name={firstName} onClose={() => setReverting(false)} />}
+        <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
+      </CardBody>
     </Card>
   );
 }

@@ -41,7 +41,13 @@ type externalBench struct {
 
 func newExternalBench(t *testing.T) *externalBench {
 	t.Helper()
-	bench := &externalBench{resticBench: newResticBench(t, "observe,restic.produce", "observe")}
+	return newExternalBenchWith(t, "observe")
+}
+
+// newExternalBenchWith : le même banc, la seconde machine aux droits donnés.
+func newExternalBenchWith(t *testing.T, targetRights string) *externalBench {
+	t.Helper()
+	bench := &externalBench{resticBench: newResticBench(t, "observe,restic.produce", targetRights)}
 	project, err := bench.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "jiffy", Title: "Jiffy"})
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +112,10 @@ func (b *externalBench) testDestination(t *testing.T, destination externalDestin
 	order := b.source.next(t, agentwire.KindResticExternalProvision)
 	b.sourceNoted(t, order, provisionRun)
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded})
+	// Puis l'objet témoin (T09-07) : une seule source, pas de voisin.
+	witness := b.source.next(t, agentwire.KindResticExternalWitness)
+	b.sourceNoted(t, witness, witnessRun)
+	b.reportRun(t, reportedResult(t, witness.RunID, "witness", agentwire.WitnessVersionProtected))
 	return order
 }
 
@@ -144,7 +154,7 @@ func (b *externalBench) noted(t *testing.T, order agentwire.OrderBody) {
 
 // sourceNoted attend que le serveur ait noté l'ordre sur la source de la
 // destination (mise à disposition, vérification) : même raison que noted.
-func (b *externalBench) sourceNoted(t *testing.T, order agentwire.OrderBody, runOf func(restic.ExternalSource) string) {
+func (b *resticBench) sourceNoted(t *testing.T, order agentwire.OrderBody, runOf func(restic.ExternalSource) string) {
 	t.Helper()
 	waittest.Until(t, "the source to carry the run "+order.RunID, func() bool {
 		sources, err := b.db.ListExternalSources(context.Background())
@@ -158,6 +168,10 @@ func (b *externalBench) sourceNoted(t *testing.T, order agentwire.OrderBody, run
 func provisionRun(source restic.ExternalSource) string { return source.Provision.RunID }
 
 func verifyRun(source restic.ExternalSource) string { return source.Verify.RunID }
+
+func witnessRun(source restic.ExternalSource) string { return source.Witness.RunID }
+
+func neighbourRun(source restic.ExternalSource) string { return source.Neighbour.RunID }
 
 // succeed rapporte la réussite de l'ordre de sauvegarde donné.
 func (b *externalBench) succeed(t *testing.T, order agentwire.OrderBody) {

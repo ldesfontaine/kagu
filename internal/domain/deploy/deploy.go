@@ -17,7 +17,6 @@ var (
 	// Le dossier d'un service neuf est <projet>/<service>-<environnement>
 	// (R-D1-7) : sans projet, il n'en a pas.
 	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
-	ErrProjectShared   = refusal.Invalid("deploy.project_shared", "another declared service uses this compose project: its folder cannot be written for this service alone")
 	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
 	// ${address} n'a pas de valeur tant que le service n'a pas d'adresse, et
 	// ${proxy_subnet} tant que son réseau avec le proxy n'existe pas (D5).
@@ -27,13 +26,19 @@ var (
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@2 et docker.update@2 (QA-33,
-	// ARB-40, R-D1-5) : il écrirait le dossier à l'ancienne place. Rien n'est
-	// envoyé.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@2 and docker.update@2: update the agent before deploying")
+	// L'agent n'annonce pas docker.deploy@3 et docker.update@3 (QA-33,
+	// ARB-40, ARB-97, R-D1-5) : il écrirait le dossier à l'ancienne place ou
+	// refuserait `files` (bad_order). Rien n'est envoyé, fichier ou non.
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@3 and docker.update@3: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
-	ErrNotDeployed     = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
+	// Un conteneur rattaché au service tourne sous un autre projet Compose
+	// (R-D1-1, ARB-18) : il tient les ports, ses données changeraient après
+	// la copie. Il s'arrête d'abord.
+	ErrForeignProjectRunning = refusal.Conflict("deploy.foreign_project_running", "a container of this service runs under another compose project: stop it before the first start")
+	// Préparer ne vaut que pour un service pris en main et pas encore démarré.
+	ErrPrepareRefused = refusal.Conflict("deploy.prepare_refused", "only a service taken in hand and not yet started has its folder prepared")
+	ErrNotDeployed    = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
 	// Les gestes sur un service déployé, hors de la vie qu'ils exigent
 	// (lifeGestures).
 	ErrNotRunning     = refusal.Conflict("deploy.not_running", "the service is not running: there is nothing to stop")
@@ -48,6 +53,12 @@ var (
 	// ou l'unité garde une empreinte qui appartient à l'ancien tag.
 	ErrVersionNotOffered = refusal.Conflict("deploy.version_not_offered", "the version is not the newer tag the agent found for this unit")
 	ErrUnitPinnedDigest  = refusal.Conflict("deploy.unit_pinned_digest", "the unit pins an image digest of its current tag: remove it before changing version")
+
+	// Revenir à une version (R-D2-9, R-D2-3) : seule une ancienne se vise, et
+	// chacune de ses images part épinglée à l'empreinte qu'elle a tirée.
+	ErrReleaseFailed        = refusal.Conflict("deploy.release_failed", "the release failed or was refused: it never ran, there is nothing to go back to")
+	ErrReleaseNotSuperseded = refusal.Conflict("deploy.release_not_superseded", "only a superseded release can be reverted to: this one is running or in progress")
+	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
 )
 
 // Plan est ce que l'opérateur lit avant de déployer : où le service ira, ce
@@ -58,6 +69,9 @@ type Plan struct {
 	// L'hôte de la première adresse du service, la valeur de ${address} ;
 	// vide s'il n'a pas d'adresse.
 	Address string
+	// L'unité que vise cette adresse : l'unité principale, dont l'étiquette
+	// nomme une version (MainUnitTag) ; vide sans adresse ou sans cible.
+	AddressUnit string
 	// La racine que l'agent a dite, le dossier du service relatif à elle
 	// (directory.Service.PlannedFolder) et son chemin ; ces deux-là sont vides
 	// pour un service non rangé : sans projet, pas de dossier.
@@ -82,16 +96,20 @@ type Plan struct {
 	Compose  string
 	DataDirs []string
 	// Les autres services déclarés de la machine qui ont le même projet
-	// Compose : tant qu'il y en a, aucun geste ne part (ErrProjectShared).
+	// Compose : tant qu'il y en a, aucun geste ne part (directory.ErrProjectShared).
 	SharedWith []string
 	// Le dernier ordre du service (ServiceKinds), quel que soit son état :
 	// une purge en échec y dit sa raison. nil s'il n'y en a jamais eu (ou
 	// plus : la purge des runs l'a emporté).
 	LastRun *action.Run
-	// Vrai quand l'agent annonce docker.deploy@2 et docker.update@2 : l'ordre
-	// porte le dossier (QA-33). Sans cela, aucun déploiement ne part
-	// (ErrAgentTooOld).
-	KnowsFolder bool
+	// Vrai quand l'agent annonce docker.deploy@3 et docker.update@3 : l'ordre
+	// porte le dossier (QA-33) et les fichiers (ARB-97). Sans cela, aucun
+	// déploiement ne part (ErrAgentTooOld).
+	KnowsDockerOrders bool
+	// Vrai quand l'agent annonce docker.deploy@4 : il sait préparer un dossier
+	// sans rien lancer (prise en main, ARB-77). Sans cela, « Confirmer » est
+	// refusé avant l'envoi (ErrAgentTooOld).
+	KnowsPrepare bool
 	// Vrai quand l'agent sait revenir seul à la version d'avant d'un service :
 	// sans cela, la montée de version est refusée.
 	CanRollBack bool

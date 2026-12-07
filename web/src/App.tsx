@@ -4,10 +4,12 @@ import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { Layout } from "./components/Layout";
 import { renamedAlertLocation } from "./lib/alerts";
 import { renamedProbePath } from "./lib/probes";
+import { adoptSlug } from "./lib/serviceSheet";
 import { AlertPage } from "./pages/Alert";
 import { Alerts } from "./pages/Alerts";
 import { ApplyDetail } from "./pages/ApplyDetail";
 import { Applies } from "./pages/Applies";
+import { AdoptServicePage } from "./pages/services/AdoptService";
 import { Audit } from "./pages/Audit";
 import { Availability } from "./pages/Availability";
 import { ComponentModal } from "./pages/availability/ComponentModal";
@@ -129,6 +131,8 @@ export function App() {
         {/* Le journal des fichiers appliqués : des segments fixes, avant l'identifiant d'un service. */}
         <Route path="services/annuaire/journal" element={<Applies />} />
         <Route path="services/annuaire/journal/:id" element={<ApplyDetail />} />
+        {/* « Prendre en main » : une page, pas une fenêtre (06 §4). */}
+        <Route path={`services/annuaire/:id/${adoptSlug}`} element={<AdoptServicePage />} />
         <Route path="services/annuaire/:id" element={<DeclaredServicePage />}>
           <Route path="modifier" element={<ServiceWizard />} />
           <Route path="liens/nouveau" element={<LinkModal />} />

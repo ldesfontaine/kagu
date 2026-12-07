@@ -43,7 +43,7 @@ describe("serviceTabsOf : Variables", () => {
 });
 
 describe("addressFactOf", () => {
-  const address = (host: string, path: string) => ({ id: "adr_1", host, path, kind: "checked" as const, tone: "ok" as const, verdict: null });
+  const address = (host: string, path: string) => ({ id: "adr_1", host, path, kind: "checked" as const, tone: "ok" as const, verdict: null, route: null });
   it("lit la première Adresse, le chemin seulement s'il n'est pas « / »", () => {
     expect(addressFactOf({ addresses: [address("wiki.example.org", "/")], public_url: "" })).toEqual({ value: "wiki.example.org", footKey: "address.object" });
     expect(addressFactOf({ addresses: [address("wiki.example.org", "/blog")], public_url: "https://old.example.org" }).value).toBe("wiki.example.org/blog");

@@ -22,4 +22,13 @@ func init() {
 		Label: "api_token.verb_service_address_remove", Summary: "api_token.verb_service_address_remove_text", Reverse: AddServiceAddress,
 		Level: 1, Token: true, Audit: audit.ServiceAddressRemove,
 	})
+	// La public_url héritée d'un service que la liste « à traiter » cite : la
+	// personne connectée l'efface, ou la reprend en adresse quand elle se lit
+	// (ARB-84). Niveau 3 : il efface une valeur que rien ne garde, aucun jeton.
+	Default.MustRegister(Verb{
+		ID: "service.public_url.settle", Route: "POST /api/directory/services/{id}/actions/settle-public-url", Params: []string{"id"},
+		Body: []string{}, Target: TargetService,
+		Label: "api_token.verb_service_public_url_settle", Summary: "api_token.verb_service_public_url_settle_text",
+		Level: 3, Reason: "api_token.verb_service_public_url_settle_reason", Audit: audit.ServicePublicURLSettle,
+	})
 }

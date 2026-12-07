@@ -30,7 +30,7 @@ function blog(): DeclaredService {
     id: "svc_1", machine_id: "m1", machine_name: "vps", name: "blog", title: "Blog", nature: "application", category: "",
     category_deduced: "application", category_shown: "application", origin: "compose", compose_project: "blog", public_url: "",
     declared_by: "operator", provides: [], units: [unit("app", fields), unit("db", { env: {}, expose: [], depends_on: [], ...dbHealth })],
-    environment_id: "env_1", project_id: "prj_1", variables: [], state: "running", created_at: "2026-10-18T09:00:00Z", updated_at: "2026-10-18T09:00:00Z",
+    environment_id: "env_1", project_id: "prj_1", variables: [], state: "running", mark: "", adopting: false, created_at: "2026-10-18T09:00:00Z", updated_at: "2026-10-18T09:00:00Z",
   } as DeclaredService;
 }
 

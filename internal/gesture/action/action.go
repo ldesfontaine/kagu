@@ -98,6 +98,9 @@ type Run struct {
 	// Le service déclaré que l'ordre vise (un déploiement) ; vide pour un
 	// ordre qui vise la machine, et après la suppression du service.
 	ServiceID string
+	// La clé du refus de l'annuaire quand la transaction qui a fini ce run n'a
+	// pas pu remettre la déclaration à l'instantané actif ; vide sinon.
+	RestoreRefused string
 }
 
 // LogLine est une ligne de la sortie d'un run.
@@ -199,6 +202,9 @@ var (
 	// ErrAgentOutdated : l'agent n'a pas annoncé le genre de l'ordre, ou parle
 	// encore le protocole 2 et ne reçoit qu'agent.update. Rien n'est écrit.
 	ErrAgentOutdated = refusal.Conflict("action.agent_outdated", "the agent does not know this kind of order: update the agent")
+	// ErrAwaitTimeout : l'agent n'a pas rendu sa lecture à temps ; l'ordre
+	// expire seul.
+	ErrAwaitTimeout = refusal.Conflict("action.await_timeout", "the agent did not answer in time")
 	// ErrAgentUnsealed : l'agent annonce sealed_secret@1 mais le serveur n'a pas
 	// sa clé de scellement (il a été enrôlé avant R-B1-18). Rien n'est écrit.
 	ErrAgentUnsealed = refusal.Conflict("action.agent_unsealed", "the agent was enrolled before the sealing key: re-enroll the machine")

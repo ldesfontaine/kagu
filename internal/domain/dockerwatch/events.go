@@ -129,6 +129,7 @@ func (w *Watcher) handleEvent(ctx context.Context, raw dockerapi.Event) {
 	var observed container.Observed
 	if err == nil {
 		observed = toContainer(inspected)
+		observed.ImageBuiltHere = w.isBuiltHere(ctx, inspected.Image, nil)
 		event.Container = &observed
 		w.remember(event.ContainerID)
 	} else if isGone {

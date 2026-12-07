@@ -63,6 +63,17 @@ func manageEvent(managed Service, trigger ManageTrigger) audit.Event {
 	}
 }
 
+// unadoptEvent dit « Rendre la main » : le dossier qui ne sera pas le sien, le
+// projet Compose rendu.
+func unadoptEvent(before, after Service) audit.Event {
+	return audit.Event{
+		Action: audit.ServiceUnadopt, ObjectID: after.ID, ObjectName: after.Name,
+		Details: audit.Details{
+			"machine_id": after.MachineID, "folder": before.Folder, "compose_project": after.ComposeProject,
+		},
+	}
+}
+
 func projectEvent(action audit.Action, written Project) audit.Event {
 	return audit.Event{
 		Action: action, ObjectID: written.ID, ObjectName: written.Name,

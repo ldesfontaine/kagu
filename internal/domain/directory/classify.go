@@ -128,6 +128,8 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"depends_on", strings.Join(before.DependsOn, ", "), strings.Join(after.DependsOn, ", "))
 	c.redefine(prefix+"health", HealthSummary(before.Health), HealthSummary(after.Health))
 	c.redefine(prefix+"join_proxy", strconv.FormatBool(before.JoinProxy), strconv.FormatBool(after.JoinProxy))
+	c.redefine(prefix+"files", FilesSummary(before.Files), FilesSummary(after.Files))
+	c.redefine(prefix+"conf_dir", before.ConfDir, after.ConfDir)
 	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 
@@ -187,6 +189,16 @@ func DataMountsSummary(mounts []DataMount) string {
 		pairs = append(pairs, mount.Name+":"+mount.Path)
 	}
 	return strings.Join(pairs, ", ")
+}
+
+// FilesSummary dit les fichiers déclarés d'une unité en une valeur : chacun
+// par son nom, son chemin et l'empreinte de son contenu, jamais le contenu.
+func FilesSummary(files []FileDefinition) string {
+	entries := make([]string, 0, len(files))
+	for _, file := range files {
+		entries = append(entries, file.Name+":"+file.Path+"@"+file.SHA256)
+	}
+	return strings.Join(entries, ", ")
 }
 
 // memorySummary : vide pour aucune limite.

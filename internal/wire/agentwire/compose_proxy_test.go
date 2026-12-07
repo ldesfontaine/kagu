@@ -116,7 +116,7 @@ func TestR_ADR_9_EachExposedServiceJoinsItsOwnProxyNetwork(t *testing.T) {
 	}
 
 	goldentest.Compare(t, filepath.Join(proxyGoldenDir, "joined.yml"), compose)
-	if err := CheckCompose(compose, "blog", exposedServiceID, dataDirs); err != nil {
+	if err := CheckCompose(compose, "blog", exposedServiceID, dataDirs, nil); err != nil {
 		t.Fatalf("the agent refuses the file the server renders: %v", err)
 	}
 }
@@ -211,7 +211,7 @@ func TestR_ADR_9_ExtraHostsIsRefusedOnEveryUnit(t *testing.T) {
 				hostile := editCompose(t, compose, func(root *yaml.Node) {
 					addKey(t, unitNode(root, unit), "extra_hosts", []string{host})
 				})
-				if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+				if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 					t.Errorf("%v, want ErrComposeNotOurs", err)
 				}
 			})
@@ -227,7 +227,7 @@ func TestR_ADR_9_ExtraHostsIsRefusedOnEveryUnit(t *testing.T) {
 			*valueOf(app, "networks") = seat
 			addKey(t, app, "extra_hosts", []string{wantExtraHost})
 		})
-		if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+		if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 			t.Errorf("%v, want ErrComposeNotOurs", err)
 		}
 	})
@@ -276,7 +276,7 @@ func TestR_ADR_9_AFileThatJoinsAnotherNetworkIsRefused(t *testing.T) {
 			if hostile == compose {
 				t.Fatal("the variant changes nothing: the rendered file moved, rewrite the variant")
 			}
-			if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+			if err := CheckCompose(hostile, "blog", exposedServiceID, dataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 				t.Errorf("%v, want ErrComposeNotOurs", err)
 			}
 		})
@@ -287,7 +287,7 @@ func TestR_ADR_9_AFileThatJoinsAnotherNetworkIsRefused(t *testing.T) {
 // le nom du réseau suit le serviceID de l'ordre.
 func TestR_ADR_9_TheNetworkFollowsTheServiceOfTheOrder(t *testing.T) {
 	compose, dataDirs := renderProxyCase(t, "blog", exposedServiceID, exposedUnits(t))
-	if err := CheckCompose(compose, "blog", "svc_wiki", dataDirs); !errors.Is(err, ErrComposeNotOurs) {
+	if err := CheckCompose(compose, "blog", "svc_wiki", dataDirs, nil); !errors.Is(err, ErrComposeNotOurs) {
 		t.Errorf("a file rendered for %s accepted for svc_wiki: %v", exposedServiceID, err)
 	}
 }

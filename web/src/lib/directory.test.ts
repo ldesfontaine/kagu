@@ -46,6 +46,8 @@ function nextcloud(): DeclaredService {
     project_id: "prj_1",
     variables: [{ name: "SMTP_PASSWORD", required: true, birth: "typed", source: "operator" }],
     state: "running",
+    mark: "",
+    adopting: false,
     created_at: "2026-10-18T09:00:00Z",
     updated_at: "2026-10-18T09:00:00Z",
   };

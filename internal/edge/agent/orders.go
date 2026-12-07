@@ -320,6 +320,7 @@ var executors = map[agentwire.Kind]executor{
 	agentwire.KindProxmoxSnapshotDelete:   (*orderRunner).acceptProxmox,
 	agentwire.KindDockerDeploy:            (*orderRunner).acceptDockerDeploy,
 	agentwire.KindDockerUpdate:            (*orderRunner).acceptDockerUpdate,
+	agentwire.KindDockerEnvNames:          (*orderRunner).acceptDockerEnvNames,
 	agentwire.KindDockerRollback:          immediate((*orderRunner).requestServiceRollback),
 	agentwire.KindDockerStop:              (*orderRunner).acceptServiceGesture,
 	agentwire.KindDockerStart:             (*orderRunner).acceptServiceGesture,
@@ -330,6 +331,8 @@ var executors = map[agentwire.Kind]executor{
 	agentwire.KindResticUserRemove:        immediate((*orderRunner).resticUser),
 	agentwire.KindResticProvision:         immediate((*orderRunner).resticProvision),
 	agentwire.KindResticExternalProvision: (*orderRunner).acceptResticExternalProvision,
+	agentwire.KindResticExternalWitness:   (*orderRunner).acceptResticExternalWitness,
+	agentwire.KindResticExternalNeighbour: (*orderRunner).acceptResticExternalNeighbour,
 	agentwire.KindResticBackup:            (*orderRunner).acceptResticBackup,
 	agentwire.KindResticRetain:            (*orderRunner).acceptResticRetain,
 	agentwire.KindResticVerify:            (*orderRunner).acceptResticVerify,
@@ -502,6 +505,9 @@ func (r *orderRunner) acceptDockerUpdate(order judgedOrder) (agentwire.ActionRes
 
 func (r *orderRunner) acceptDocker(order judgedOrder, update bool) (agentwire.ActionResult, func(ctx context.Context)) {
 	job, refused := readDockerOrder(order, r.servicesRoot(), update)
+	if refused == nil && job.claimsSeat && !r.docker.seatIsFree(job.params.ServiceID) {
+		refused = &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonBadOrder}
+	}
 	if refused != nil {
 		r.journal.notAccepted(order, refused.Reason)
 		return *refused, nil

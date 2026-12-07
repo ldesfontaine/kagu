@@ -5,7 +5,8 @@ import (
 	"testing"
 )
 
-// openBeforeDatabaseIncluded joue toutes les migrations présentes sauf la 075.
+// openBeforeDatabaseIncluded joue toutes les migrations présentes sauf la 075 et
+// la 082, qui refait la table que la 075 étend.
 func openBeforeDatabaseIncluded(t *testing.T) *DB {
 	t.Helper()
 	db := openEmpty(t)
@@ -14,7 +15,7 @@ func openBeforeDatabaseIncluded(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if version := migrationVersion(name); version != databaseIncludedVersion {
+		if version := migrationVersion(name); version != databaseIncludedVersion && version != externalSFTPVersion {
 			if err := db.apply(context.Background(), name, version); err != nil {
 				t.Fatal(err)
 			}
