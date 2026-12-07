@@ -4891,6 +4891,7 @@ le déclenche, calculée par `BuildPlan` sur l'état qu'il a lu
 | `manifest.warn_registry_local` | Une unité créée, ou dont le registre change, tire d'un registre local : même juge que la déclaration (`directory.NewRegistries`, `Directory.RegistryIsLocal`, R-D1-16). Coût : une résolution DNS par registre nouveau à chaque plan | Le registre |
 | `manifest.warn_probe_private` | Une sonde créée, ou dont la cible change, vers le réseau local ou la boucle locale : `egress.Private` sur une adresse littérale, et `localhost` ; un autre nom n'est pas résolu au plan | `hôte:port`, jamais d'identifiant |
 | `manifest.warn_socle` | Un service du projet « socle » créé, modifié, supprimé, ou qui y entre ou en sort ; le socle se lit au nom du projet en base et à la place que le fichier donne | `socle` |
+| `directory.env_looks_secret` | Une clé d'`env` d'une unité d'un service créé ou modifié, ajoutée ou dont la valeur change, dont le nom porte `PASSWORD`, `PASSWD`, `SECRET`, `KEY` ou `TOKEN`, sans égard à la casse (`directory.EnvNameLooksSecret`, R-SEC-8). La déclaration est acceptée (ARB-62 §3.3) : l'instantané rend `env` aux jetons au niveau 0, une valeur secrète va dans le `.env`. Coût : un nom comme `POSTGRES_PASSWORD_FILE` (un chemin) sonne aussi ; rejouée telle quelle, elle ne sonne pas | Le nom de la variable, jamais sa valeur |
 
 Les signaux des commandes de D2 (`pre_deploy`, `first_start`) naissent avec
 leurs champs (QA-27). D'ici là, le fichier refuse ces clés

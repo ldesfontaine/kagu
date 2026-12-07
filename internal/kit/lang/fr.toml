@@ -1765,6 +1765,7 @@ systemd_unit_invalid = "Un binaire donne son unité systemd, qui finit par .serv
 ports_invalid = "Un port s'écrit 80, 8081:80, 127.0.0.1:8081:80 ou 53/udp, entre 1 et 65535 ; 64 au plus par conteneur."
 data_path_invalid = "Le dossier de données : un chemin absolu, propre, jamais « / », et seulement pour un conteneur."
 env_invalid = "Les variables : 64 au plus, un nom fait de lettres, chiffres et « _ » (pas de chiffre en tête), une valeur de 256 octets au plus sur une ligne ; un « $ » seulement pour citer l'adresse du service ou la plage de son réseau avec le proxy. Une valeur secrète va dans le .env."
+env_looks_secret = "%s : la variable « %s » a un nom de secret ; une valeur secrète va dans le .env."
 expose_invalid = "Un port interne s'écrit 9000 ou 53/udp, sans port de la machine, entre 1 et 65535 ; 64 au plus par conteneur."
 depends_on_invalid = "Un conteneur n'attend que d'autres conteneurs de ce service, chacun une fois."
 health_invalid = "Le contrôle de santé : une commande et ses arguments (jamais une ligne pour le shell), toutes les 5 à 300 s, réponse en 1 à 60 s, 1 à 20 essais, 0 à 600 s laissées au démarrage."

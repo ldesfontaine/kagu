@@ -1765,6 +1765,7 @@ systemd_unit_invalid = "A binary gives its systemd unit, ending in .service, and
 ports_invalid = "A port is written 80, 8081:80, 127.0.0.1:8081:80 or 53/udp, between 1 and 65535; 64 at most per container."
 data_path_invalid = "Data folder: an absolute, clean path, never “/”, and only for a container."
 env_invalid = "Variables: 64 at most, a name of letters, digits and “_” (no leading digit), a value of 256 bytes at most on one line; a “$” only to quote the address of the service or the range of its network with the proxy. A secret value goes in the .env."
+env_looks_secret = "%s: the variable “%s” has a secret-like name; a secret value goes in the .env."
 expose_invalid = "An internal port is written 9000 or 53/udp, without a machine port, between 1 and 65535; 64 at most per container."
 depends_on_invalid = "A container only waits for other containers of this service, each once."
 health_invalid = "Health check: a command and its arguments (never a line for the shell), every 5 to 300 s, answered in 1 to 60 s, 1 to 20 retries, 0 to 600 s left for startup."
