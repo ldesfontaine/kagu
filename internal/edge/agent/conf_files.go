@@ -174,10 +174,11 @@ func removeConfFile(dir *os.Root, key string) {
 const previousConfDir = "conf.previous"
 
 // keepConfFiles copie sous conf.previous/ les fichiers que la liste nomme et
-// qui sont encore des fichiers ordinaires, et rend leurs clés (le marqueur les
-// garde : c'est la liste d'avant, remise au retour). Un lien n'est jamais
-// suivi : le fichier listé qui en est un refuse l'armement (judgeConfFile) ;
-// un dossier remplacé par un lien n'est pas gardé.
+// qui existent, et rend leurs clés (le marqueur les garde : c'est la liste
+// d'avant, remise au retour). Un lien n'est jamais suivi : le fichier listé qui
+// en est un refuse l'armement (path_outside_right), un dossier à sa place
+// aussi (path_unwritable), comme l'écriture d'un déploiement (judgeConfFile) ;
+// un fichier absent n'est pas gardé.
 func keepConfFiles(dir *os.Root) ([]string, error) {
 	// Ce que garde une montée plus ancienne ne revient jamais, et ne grossit pas.
 	if err := dir.RemoveAll(previousConfDir); err != nil {
@@ -191,7 +192,7 @@ func keepConfFiles(dir *os.Root) ([]string, error) {
 		if err := judgeConfFile(dir, confPathOf(key)); err != nil {
 			return nil, err
 		}
-		if info, err := dir.Lstat(confPathOf(key)); err != nil || !info.Mode().IsRegular() {
+		if _, err := dir.Lstat(confPathOf(key)); err != nil {
 			continue
 		}
 		if err := ensureDir(dir, previousConfDir, confDirMode); err != nil {

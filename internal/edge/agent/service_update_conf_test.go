@@ -298,7 +298,8 @@ func TestR_D4_6_ArmingAcceptsAFileOfExactlyTheDeclaredBound(t *testing.T) {
 
 // Ce que l'armement ne peut pas garder fidèlement n'écrit rien hors de
 // conf.previous/ : un fichier trop gros refuse la montée (aucun marqueur), une
-// entrée forgée, un lien ou un dossier listé ne sont pas gardés, jamais suivis.
+// entrée forgée n'est pas gardée, un lien listé (path_outside_right) ou un dossier
+// listé (path_unwritable) refuse l'armement, jamais suivi.
 func TestR_D4_6_ArmingRefusesWhatItCouldNotKeepFaithfully(t *testing.T) {
 	outside := outsideConf
 	cases := []struct {
@@ -356,6 +357,14 @@ func TestR_D4_6_ArmingRefusesWhatItCouldNotKeepFaithfully(t *testing.T) {
 				}
 				if got := updateReasonOf(t, err); got != agentwire.ReasonPathOutsideRight {
 					t.Fatalf("reason %q, want %q", got, agentwire.ReasonPathOutsideRight)
+				}
+			}
+			if c.name == "a listed folder" {
+				if err == nil {
+					t.Fatal("a listed folder must refuse the arming")
+				}
+				if got := updateReasonOf(t, err); got != agentwire.ReasonPathUnwritable {
+					t.Fatalf("reason %q, want %q", got, agentwire.ReasonPathUnwritable)
 				}
 			}
 			if err != nil {
