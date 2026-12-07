@@ -147,7 +147,7 @@ func (s *Service) sendGesture(ctx context.Context, serviceID string, name Gestur
 		return action.Run{}, err
 	}
 	if len(sharedWith) > 0 {
-		return action.Run{}, ErrProjectShared
+		return action.Run{}, directory.ErrProjectShared
 	}
 	params, err := jsonOf(agentwire.ServiceParams{ServiceID: service.ID, Project: service.ComposeProject, Folder: service.Folder})
 	if err != nil {

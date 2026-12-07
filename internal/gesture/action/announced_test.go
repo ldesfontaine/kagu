@@ -91,13 +91,15 @@ func TestR_B2_8_EveryWidenedKindIsRefusedBelowItsRevision(t *testing.T) {
 			continue
 		}
 		t.Run(string(kind), func(t *testing.T) {
-			if current[string(kind)] != spec.Revision {
-				t.Fatalf("the agent announces %s@%d, the registry says @%d", kind, current[string(kind)], spec.Revision)
+			// Un genre à champ facultatif (prepare) s'annonce au-dessus de son
+			// plancher d'envoi.
+			if current[string(kind)] != max(spec.Revision, spec.Announced) {
+				t.Fatalf("the agent announces %s@%d, the registry says @%d", kind, current[string(kind)], max(spec.Revision, spec.Announced))
 			}
 			announced := make([]string, 0, len(current))
 			for name, revision := range current {
 				if name == string(kind) {
-					revision--
+					revision = spec.Revision - 1
 				}
 				announced = append(announced, fmt.Sprintf("%s@%d", name, revision))
 			}

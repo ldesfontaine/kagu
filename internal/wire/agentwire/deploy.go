@@ -14,6 +14,17 @@ import (
 // (lecture stricte).
 const DockerDeployRevision = 3
 
+// DockerPrepareRevision : le numéro de docker.deploy qui sait préparer un
+// dossier sans rien lancer (prepare, ARB-77), au-dessus des fichiers déclarés
+// (DockerDeployRevision). Seul l'ordre qui le porte l'exige : un déploiement
+// ordinaire part toujours à DockerDeployRevision.
+const DockerPrepareRevision = 4
+
+// KnowsPrepare dit si l'agent a annoncé docker.deploy à ce numéro.
+func KnowsPrepare(announced machine.OrderKinds) bool {
+	return announced.Announces(string(KindDockerDeploy), DockerPrepareRevision)
+}
+
 // AnnouncesCurrentDockerOrders dit si l'agent a annoncé docker.deploy et
 // docker.update à DockerDeployRevision.
 func AnnouncesCurrentDockerOrders(announced machine.OrderKinds) bool {
@@ -42,6 +53,10 @@ type DockerParams struct {
 	// Vrai quand un .env part dans le secret de l'ordre : le run le dit, la
 	// valeur ne s'écrit nulle part.
 	EnvSent bool `json:"env_sent"`
+	// Vrai sur le docker.deploy de « Confirmer » (prise en main, D1 §3) :
+	// l'agent écrit le dossier, y pose son témoin, et ne lance rien. Faux,
+	// absent : l'ordre d'aujourd'hui, aux mêmes octets.
+	Prepare bool `json:"prepare,omitempty"`
 	// Présent seulement sur docker.update d'une montée de version : l'agent
 	// juge la santé du service et revient seul à la version d'avant si elle
 	// ne vient pas. Absent : le redéploiement d'avant, sans filet.
@@ -80,6 +95,19 @@ func (r ServiceRollback) IsValid() bool {
 	return r.HealthWindowSeconds >= MinHealthWindowSeconds && r.HealthWindowSeconds <= MaxHealthWindowSeconds &&
 		r.StableSeconds >= MinStableSeconds && r.StableSeconds <= MaxStableSeconds &&
 		r.StableSeconds < r.HealthWindowSeconds
+}
+
+// DockerEnvNamesParams sont les paramètres de docker.env_names : le
+// conteneur, rien d'autre. L'agent relit lui-même chez Docker le dossier de
+// son Compose et le juge (S-2) ; l'ordre ne nomme aucun chemin.
+type DockerEnvNamesParams struct {
+	ContainerID string `json:"container_id"`
+}
+
+// IsContainerID : l'identifiant complet d'un conteneur, 64 caractères
+// hexadécimaux.
+func IsContainerID(id string) bool {
+	return shape.Hex64(id)
 }
 
 // DockerRollbackParams sont les paramètres de docker.rollback : le projet,

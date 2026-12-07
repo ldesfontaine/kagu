@@ -43,6 +43,13 @@ type Store interface {
 	// rangé et le passe en « managed » ; ErrManagedUnplaced s'il n'est pas
 	// rangé, ErrFolderTaken si le dossier est pris sur sa machine.
 	ManageDeclaredService(ctx context.Context, id, folder, composeProject string, at time.Time) error
+	// AdoptDeclaredService écrit « Confirmer » dans une transaction : le
+	// rangement, les dossiers relevés des unités, la prise en main ;
+	// ErrAdoptNotObserved si le service n'est plus observé.
+	AdoptDeclaredService(ctx context.Context, adopt Adopt) error
+	// UnadoptDeclaredService rend la main : ErrUnadoptStarted après le
+	// premier démarrage, ErrUnadoptNotAdopted sans avant à rendre.
+	UnadoptDeclaredService(ctx context.Context, id string, at time.Time) error
 	// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux
 	// pour un service observé ou absent, ou déjà dans cette vie.
 	SetDeclaredServiceLife(ctx context.Context, id string, life Life) (bool, error)
@@ -68,6 +75,7 @@ type Store interface {
 	InsertProject(ctx context.Context, project Project) error
 	UpdateProject(ctx context.Context, project Project) error
 	GetProject(ctx context.Context, id string) (Project, error)
+	ListProjects(ctx context.Context) ([]Project, error)
 	// DeleteProject relit le plan du projet et le retire dans la même
 	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error

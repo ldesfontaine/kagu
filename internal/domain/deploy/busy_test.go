@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -22,6 +23,10 @@ type lockingSender struct {
 	mutex sync.Mutex
 	open  map[string]bool
 	sent  []action.ServiceOrder
+}
+
+func (l *lockingSender) SendAndAwait(context.Context, action.ServiceOrder, time.Duration) (action.Result, error) {
+	return action.Result{}, action.ErrAwaitTimeout
 }
 
 func (l *lockingSender) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {

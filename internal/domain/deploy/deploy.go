@@ -17,7 +17,6 @@ var (
 	// Le dossier d'un service neuf est <projet>/<service>-<environnement>
 	// (R-D1-7) : sans projet, il n'en a pas.
 	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
-	ErrProjectShared   = refusal.Invalid("deploy.project_shared", "another declared service uses this compose project: its folder cannot be written for this service alone")
 	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
 	// ${address} n'a pas de valeur tant que le service n'a pas d'adresse, et
 	// ${proxy_subnet} tant que son réseau avec le proxy n'existe pas (D5).
@@ -33,7 +32,13 @@ var (
 	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@3 and docker.update@3: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
-	ErrNotDeployed     = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
+	// Un conteneur rattaché au service tourne sous un autre projet Compose
+	// (R-D1-1, ARB-18) : il tient les ports, ses données changeraient après
+	// la copie. Il s'arrête d'abord.
+	ErrForeignProjectRunning = refusal.Conflict("deploy.foreign_project_running", "a container of this service runs under another compose project: stop it before the first start")
+	// Préparer ne vaut que pour un service pris en main et pas encore démarré.
+	ErrPrepareRefused = refusal.Conflict("deploy.prepare_refused", "only a service taken in hand and not yet started has its folder prepared")
+	ErrNotDeployed    = refusal.Conflict("deploy.not_deployed", "the service has never been deployed: deploy it first")
 	// Les gestes sur un service déployé, hors de la vie qu'ils exigent
 	// (lifeGestures).
 	ErrNotRunning     = refusal.Conflict("deploy.not_running", "the service is not running: there is nothing to stop")
@@ -91,7 +96,7 @@ type Plan struct {
 	Compose  string
 	DataDirs []string
 	// Les autres services déclarés de la machine qui ont le même projet
-	// Compose : tant qu'il y en a, aucun geste ne part (ErrProjectShared).
+	// Compose : tant qu'il y en a, aucun geste ne part (directory.ErrProjectShared).
 	SharedWith []string
 	// Le dernier ordre du service (ServiceKinds), quel que soit son état :
 	// une purge en échec y dit sa raison. nil s'il n'y en a jamais eu (ou
@@ -101,6 +106,10 @@ type Plan struct {
 	// porte le dossier (QA-33) et les fichiers (ARB-97). Sans cela, aucun
 	// déploiement ne part (ErrAgentTooOld).
 	KnowsDockerOrders bool
+	// Vrai quand l'agent annonce docker.deploy@4 : il sait préparer un dossier
+	// sans rien lancer (prise en main, ARB-77). Sans cela, « Confirmer » est
+	// refusé avant l'envoi (ErrAgentTooOld).
+	KnowsPrepare bool
 	// Vrai quand l'agent sait revenir seul à la version d'avant d'un service :
 	// sans cela, la montée de version est refusée.
 	CanRollBack bool

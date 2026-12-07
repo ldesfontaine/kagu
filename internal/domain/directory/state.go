@@ -146,6 +146,32 @@ func gravity(state State) int {
 type Shown struct {
 	State State
 	Known bool
+	// La marque de la carte (R-MODE-7, G-18), calculée ici et nulle part
+	// ailleurs : l'écran ne la recalcule pas.
+	Mark Mark
+}
+
+// Mark est la marque d'un service (G-18) : « non géré », un service observé
+// dont des conteneurs tournent (lancé à la main : « Prendre en main ») ;
+// « libre », un service libre ; vide sinon (géré, ou déclaré sans rien qui
+// tourne : « Déployer »).
+type Mark string
+
+const (
+	MarkNone      Mark = ""
+	MarkUnmanaged Mark = "unmanaged"
+	MarkFree      Mark = "free"
+)
+
+// MarkOf rend la marque d'un service, avec ses conteneurs vivants rattachés.
+func MarkOf(service Service, attached []container.Container) Mark {
+	switch {
+	case service.Mode == ModeFree:
+		return MarkFree
+	case service.Mode == ModeObserved && len(attached) > 0:
+		return MarkUnmanaged
+	}
+	return MarkNone
 }
 
 // ShownStates rend l'état de chaque service d'une liste, avec les conteneurs
@@ -167,7 +193,7 @@ func ShownStates(services []Service, containers []container.Container, machines 
 	shown := make(map[string]Shown, len(services))
 	for _, service := range services {
 		state, known := ServiceState(service, attached[service.ID], observed[service.MachineID], busy[service.ID])
-		shown[service.ID] = Shown{State: state, Known: known}
+		shown[service.ID] = Shown{State: state, Known: known, Mark: MarkOf(service, attached[service.ID])}
 	}
 	return shown
 }

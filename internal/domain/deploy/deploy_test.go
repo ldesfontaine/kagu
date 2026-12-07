@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
@@ -190,6 +191,11 @@ func (f fakeServices) GetDeclaredService(_ context.Context, id string) (director
 
 // LatestSample : une machine qui n'a encore rien relevé, sauf si le banc
 // pose sa mémoire.
+// ListContainers : aucun conteneur relevé, aucun ancien projet qui tourne.
+func (f fakeServices) ListContainers(context.Context, string) ([]container.Container, error) {
+	return nil, nil
+}
+
 func (f fakeServices) LatestSample(context.Context, string) (resource.Sample, error) {
 	if f.memTotal == 0 {
 		return resource.Sample{}, resource.ErrNoSample
@@ -233,6 +239,12 @@ func (f *fakeSender) SendForService(_ context.Context, order action.ServiceOrder
 	}
 	f.sent = append(f.sent, order)
 	return action.Run{ID: "run1", Kind: order.Kind, ServiceID: order.ServiceID, MachineID: order.MachineID}, nil
+}
+
+// SendAndAwait : une lecture que personne ne rend, comme un agent muet.
+func (f *fakeSender) SendAndAwait(_ context.Context, order action.ServiceOrder, _ time.Duration) (action.Result, error) {
+	f.sent = append(f.sent, order)
+	return action.Result{}, action.ErrAwaitTimeout
 }
 
 func activeMachine(rights string) machine.Status {
@@ -379,11 +391,11 @@ func TestPlan_SaysAProjectAnotherServiceSharesAndTheGesturesRefuseIt(t *testing.
 	if err != nil || len(plan.SharedWith) != 1 || plan.SharedWith[0] != "authelia" {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
-	if _, err := b.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrProjectShared) {
-		t.Fatalf("deploy: got %v, want %v", err, deploy.ErrProjectShared)
+	if _, err := b.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, directory.ErrProjectShared) {
+		t.Fatalf("deploy: got %v, want %v", err, directory.ErrProjectShared)
 	}
-	if _, err := b.Redeploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrProjectShared) {
-		t.Fatalf("redeploy: got %v, want %v", err, deploy.ErrProjectShared)
+	if _, err := b.Redeploy(context.Background(), serviceID, nil, ""); !errors.Is(err, directory.ErrProjectShared) {
+		t.Fatalf("redeploy: got %v, want %v", err, directory.ErrProjectShared)
 	}
 }
 

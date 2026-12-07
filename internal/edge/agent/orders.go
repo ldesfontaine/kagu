@@ -320,6 +320,7 @@ var executors = map[agentwire.Kind]executor{
 	agentwire.KindProxmoxSnapshotDelete:   (*orderRunner).acceptProxmox,
 	agentwire.KindDockerDeploy:            (*orderRunner).acceptDockerDeploy,
 	agentwire.KindDockerUpdate:            (*orderRunner).acceptDockerUpdate,
+	agentwire.KindDockerEnvNames:          (*orderRunner).acceptDockerEnvNames,
 	agentwire.KindDockerRollback:          immediate((*orderRunner).requestServiceRollback),
 	agentwire.KindDockerStop:              (*orderRunner).acceptServiceGesture,
 	agentwire.KindDockerStart:             (*orderRunner).acceptServiceGesture,

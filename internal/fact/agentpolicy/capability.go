@@ -1,7 +1,6 @@
 package agentpolicy
 
 import (
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -151,7 +150,7 @@ func normalizePeers(given []string) ([]string, error) {
 // ValidCapabilityPath : un chemin absolu, déjà propre, jamais la racine :
 // « / » voudrait dire toute la machine.
 func ValidCapabilityPath(candidate string) bool {
-	return shape.DataPath(candidate) && path.Clean(candidate) == candidate
+	return shape.CleanDataPath(candidate)
 }
 
 // CoversPath dit si un droit borné couvre ce chemin : le chemin du droit, ou

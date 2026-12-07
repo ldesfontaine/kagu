@@ -123,9 +123,17 @@ export interface DeclaredService {
   // L'état que sa puce montre (directory.ServiceState) ; vide quand rien ne
   // le dit. L'écran le lit, il ne le recalcule pas.
   state: DeclaredServiceState;
+  // La marque de qui a écrit le Compose (directory.MarkOf, G-18) : lancé à
+  // la main, Compose à toi, ou rien pour un service que Kagu déploie.
+  mark: ServiceMark;
+  // Pris en main, pas encore démarré (directory.IsAdopted) : la fiche garde
+  // le chemin vers « Prendre en main ».
+  adopting: boolean;
   created_at: string;
   updated_at: string;
 }
+
+export type ServiceMark = "" | "unmanaged" | "free";
 
 // Les états d'un service (06 §2), les mêmes pour tous les services.
 type DeclaredServiceState = "declared" | "running" | "rolled_back" | "failed" | "awaiting_decision" | "stopped" | "removed" | "in_progress" | "";
@@ -593,6 +601,72 @@ export type MoveDestination = { environment_id: string } | { project_name: strin
 // la migration, s'il en avait un, est fait.
 export async function moveService(id: string, to: MoveDestination): Promise<DeclaredService> {
   return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/move", { id }), to);
+}
+
+// « Prendre en main » (D1 §3) : ce que le serveur a lu et prérempli. Les
+// refus viennent clé par clé, subject est le chemin relevé sur la machine ;
+// les commandes restent vides tant que le service n'est pas pris en main.
+export interface Adoption {
+  service_id: string;
+  adopted: boolean;
+  compose_dir: string;
+  units: AdoptedUnit[];
+  mounts: AdoptedMount[];
+  refusals: AdoptRefusal[];
+  env_names: string[];
+  env_names_read: boolean;
+  commands: AdoptionCommands;
+}
+
+interface AdoptedUnit {
+  name: string;
+  image: string;
+  version: string;
+  ports: string[];
+}
+
+// Un montage repris : sa source sur la machine, son chemin dans le conteneur,
+// sa place sous data/<dir> ; volume : un volume nommé, sinon un dossier.
+interface AdoptedMount {
+  unit: string;
+  name: string;
+  path: string;
+  dir: string;
+  source: string;
+  volume: boolean;
+}
+
+interface AdoptRefusal {
+  key: string;
+  subject: string;
+}
+
+interface AdoptionCommands {
+  stop: string;
+  copies: string[];
+  env: string;
+}
+
+interface Adopted {
+  service: DeclaredService;
+  run: ActionRun;
+}
+
+// Une écriture, jamais une lecture : l'agent lit les noms du .env à cette
+// ouverture. La requête attend l'agent.
+export async function proposeAdoption(id: string): Promise<Adoption> {
+  return api.send<Adoption>(route("POST /api/directory/services/{id}/actions/propose-adoption", { id }), {});
+}
+
+// « Confirmer » : ranger (le même corps que « Ranger »), prendre en main et
+// préparer le dossier ; l'ancien tourne toujours.
+export async function adoptService(id: string, to: MoveDestination): Promise<Adopted> {
+  return api.send<Adopted>(route("POST /api/directory/services/{id}/actions/adopt", { id }), to);
+}
+
+// « Rendre la main » : refusé dès que le service a démarré dans son dossier.
+export async function unadoptService(id: string): Promise<DeclaredService> {
+  return api.send<DeclaredService>(route("POST /api/directory/services/{id}/actions/unadopt", { id }), {});
 }
 
 // « Vérifier » : le serveur refait le verdict de chaque adresse du service et le

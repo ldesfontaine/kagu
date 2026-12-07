@@ -46,6 +46,14 @@ func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, l
 	return nil
 }
 
+func (f *fakeDeclarations) Adoption(context.Context, string, string) (directory.Adoption, error) {
+	return directory.Adoption{}, nil
+}
+
+func (f *fakeDeclarations) AdoptService(context.Context, string, directory.Destination, string) (directory.Service, error) {
+	return directory.Service{}, nil
+}
+
 func (f *fakeDeclarations) ManageService(_ context.Context, serviceID string, _ directory.ManageTrigger) (directory.Service, error) {
 	if f.err != nil {
 		return directory.Service{}, f.err

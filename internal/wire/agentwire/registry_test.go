@@ -39,6 +39,7 @@ func serverSamples(t *testing.T) map[Kind]any {
 		},
 		KindDockerDeploy:          docker,
 		KindDockerUpdate:          DockerParams{ServiceID: "svc_1", Project: "wiki", Compose: "x y"},
+		KindDockerEnvNames:        DockerEnvNamesParams{ContainerID: strings.Repeat("c", 64)},
 		KindDockerRollback:        DockerRollbackParams{Project: "wiki"},
 		KindDockerStop:            ServiceParams{ServiceID: "svc_1", Project: "wiki", Folder: "wiki"},
 		KindDockerStart:           ServiceParams{ServiceID: "svc_1", Project: "jiffy_wiki-é", Folder: "jiffy/wiki-é"},

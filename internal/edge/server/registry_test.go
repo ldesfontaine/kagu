@@ -123,7 +123,9 @@ func TestRegistry_ThreeListsAgree_SeesEachFault(t *testing.T) {
 		},
 		"right without an order": func(l *gestureLists) { l.verbRights["probe.pause"] = agentpolicy.CapabilityObserve },
 		"unknown right": func(l *gestureLists) {
-			l.rights[agentwire.KindDockerDeploy] = "docker.deploi"
+			// docker.rollback : un genre qu'aucun verbe n'envoie, la faute n'est
+			// dite qu'une fois.
+			l.rights[agentwire.KindDockerRollback] = "docker.deploi"
 		},
 		"unknown right on a verb of a computed kind": func(l *gestureLists) {
 			l.verbRights["restic.backup.verify"] = "restic.verifi"

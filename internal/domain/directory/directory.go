@@ -244,9 +244,14 @@ type Service struct {
 	Life Life
 	// Folder : le dossier relatif à la racine de l'agent, figé à la prise en
 	// main (R-OBJ-7) ; vide pour un service observé.
-	Folder    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Folder string
+	// Le projet Compose et le dossier d'avant la prise en main (ARB-77,
+	// P10) : l'ancien conteneur s'y rattache tant que le service n'a pas
+	// démarré dans son dossier. Vides hors de cet entre-deux.
+	FormerComposeProject string
+	FormerComposeDir     string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 // HasFolder : un service géré ou libre a son dossier sur la machine, et

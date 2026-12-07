@@ -87,6 +87,11 @@ const (
 	// Arrêter et relancer un service déployé, inverses l'un de l'autre.
 	StopService  = "service.stop"
 	StartService = "service.start"
+	// Prendre en main un service lancé à la main (T06-14) : ouvrir la page,
+	// confirmer, rendre la main.
+	ProposeAdoption = "service.adopt.propose"
+	AdoptService    = "service.adopt"
+	UnadoptService  = "service.unadopt"
 )
 
 // AddServiceAddress ajoute une adresse à un service : le serveur la juge
