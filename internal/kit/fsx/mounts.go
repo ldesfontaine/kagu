@@ -47,26 +47,27 @@ func ReadMounts(table io.Reader) ([]Mount, error) {
 		if len(fields) < 5 || len(filesystem) < 1 {
 			continue
 		}
-		mounts = append(mounts, Mount{Point: unescapeMountPoint(fields[4]), FilesystemType: filesystem[0]})
+		mounts = append(mounts, Mount{Point: UnescapeMountField(fields[4]), FilesystemType: filesystem[0]})
 	}
 	return mounts, scanner.Err()
 }
 
-// unescapeMountPoint défait l'échappement octal du noyau (\040 pour une espace).
-func unescapeMountPoint(point string) string {
-	if !strings.Contains(point, `\`) {
-		return point
+// UnescapeMountField défait l'échappement octal du noyau (\040 pour une espace)
+// d'un champ de /proc/mounts ou de mountinfo.
+func UnescapeMountField(field string) string {
+	if !strings.Contains(field, `\`) {
+		return field
 	}
 	var out strings.Builder
-	for i := 0; i < len(point); i++ {
-		if point[i] == '\\' && i+4 <= len(point) {
-			if code, err := strconv.ParseUint(point[i+1:i+4], 8, 8); err == nil {
+	for i := 0; i < len(field); i++ {
+		if field[i] == '\\' && i+4 <= len(field) {
+			if code, err := strconv.ParseUint(field[i+1:i+4], 8, 8); err == nil {
 				out.WriteByte(byte(code))
 				i += 3
 				continue
 			}
 		}
-		out.WriteByte(point[i])
+		out.WriteByte(field[i])
 	}
 	return out.String()
 }
