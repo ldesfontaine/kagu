@@ -392,3 +392,30 @@ func TestR_VIE_5_NoGestureStartsTheServiceWhileItIsRestoredInPlace(t *testing.T)
 	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
 	bench.waitSteps(t, started.Subject, 4)
 }
+
+// R-B2-8 : une source dont l'agent n'annonce pas restic.restore@2 est refusée
+// avant la chaîne : ni arrêt ni instantané de sûreté, le service tourne encore.
+// L'essai passe par le même juge.
+func TestR_B2_8_AnOldSourceIsRefusedBeforeTheServiceIsStopped(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	ctx := context.Background()
+	kinds := agentwire.AnnouncedKinds()
+	kinds[string(agentwire.KindResticRestore)] = agentwire.ResticRestoreRevision - 1
+	if err := bench.machines.NoteOrderKinds(ctx, bench.resticBench.source.AgentID, kinds.Format()); err != nil {
+		t.Fatal(err)
+	}
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
+	if got.Code != http.StatusConflict || errorCode(t, got) != "action.agent_outdated" {
+		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
+	}
+	bench.source.none(t, "a restore in place on an agent that does not know restic.restore@2")
+	service, err := bench.db.ResticService(ctx, bench.serviceID)
+	if err != nil || service.Life != string(directory.LifeRunning) {
+		t.Fatalf("the service must still run: %+v %v", service, err)
+	}
+	trial := bench.post(map[string]any{"trial": true})
+	if trial.Code != http.StatusConflict || errorCode(t, trial) != "action.agent_outdated" {
+		t.Fatalf("trial: %d %s", trial.Code, trial.Body.String())
+	}
+	bench.source.none(t, "a trial on an agent that does not know restic.restore@2")
+}

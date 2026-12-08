@@ -186,6 +186,10 @@ func (s *Service) restorableService(ctx context.Context, sourceID, id string) (B
 	if _, err := judgeRestoreRight(source, action.OrderEnd(s.now())); err != nil {
 		return Backup{}, ServiceRef{}, err
 	}
+	// R-B2-8 : jugé avant la chaîne, pas au maillon qui l'emploie — le service serait déjà arrêté.
+	if !source.Agent.OrderKinds.Announces(string(agentwire.KindResticRestore), agentwire.ResticRestoreRevision) {
+		return Backup{}, ServiceRef{}, action.ErrAgentOutdated
+	}
 	return current, service, nil
 }
 

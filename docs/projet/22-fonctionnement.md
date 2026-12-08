@@ -3100,7 +3100,9 @@ celui-là.
 L'ordre de la chaîne est celui de R-VIE-10 **pour la restauration seule** :
 jamais des données restaurées sous un service qui tourne. Un maillon en échec
 **arrête la chaîne** : le service reste arrêté, l'instantané de sûreté est gardé,
-l'écran montre l'étape en échec. « Revenir aussi aux données d'avant »
+l'écran montre l'étape en échec. Un agent qui n'annonce pas `restic.restore@2`
+est refusé avant que le service soit arrêté (409 `action.agent_outdated`,
+R-B2-8), à l'essai comme en place. « Revenir aussi aux données d'avant »
 (R-D2-14) n'en fait pas partie : c'est T09-15.
 
 | Ce que ça coûte | Ce que ça rapporte |
