@@ -36,7 +36,7 @@ const (
 	// La fiche de la machine Kagu, où se pose le domaine de base.
 	baseDomainScreen = "/machines/" + machine.LocalID
 	backupScreen     = "/sauvegardes/destinations/nouvelle"
-	deployScreen     = "/services/annuaire/nouveau"
+	deployScreen     = "/catalogue"
 	totpScreen       = "/parametres#acces"
 )
 
