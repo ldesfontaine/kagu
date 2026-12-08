@@ -296,7 +296,7 @@ func TestR_D6_4_NothingReferencesAReplacedImportedRow(t *testing.T) {
 // ces fonctions-là. Une lecture nouvelle le fait rougir, et doit écarter le
 // masque par « NOT (importSetAside) » avant d'y être ajoutée.
 func TestR_D6_4_NoCatalogReadOffersAnImportSetAside(t *testing.T) {
-	known := []string{"catalog.go:AddImportedModel", "catalog.go:AddReleaseModel", "catalog.go:ImportsSetAside", "catalog.go:importSetAside", "catalog.go:judgeImported"}
+	known := []string{"catalog.go:AddImportedModel", "catalog.go:AddReleaseModel", "catalog.go:ImportsSetAside", "catalog.go:importSetAside", "catalog.go:judgeImported", "catalog.go:newestCatalogModels"}
 	var readers []string
 	forEachGoFile(t, moduleRoot(), false, func(path string, _ *token.FileSet, file *ast.File) {
 		readers = append(readers, catalogReadersIn(path, file)...)

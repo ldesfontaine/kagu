@@ -1235,6 +1235,37 @@ catalogue de cette version, pas un modèle de moins ; un import fait à la main
 par `release import` sur un `serve` qui tourne n'est lu qu'au prochain
 démarrage ou à la prochaine montée.
 
+#### Le catalogue en lecture : ce que ça ajoute
+
+`GET /api/catalog` (la dernière version de chaque modèle, par nom, avec les
+quatre catégories du filtre : `files`, `web`, `tools`, `security`) et
+`GET /api/catalog/{name}[?machine=<id>]` (la fiche) sont des lectures de session :
+**fermées aux jetons** (403, R-A4-15, R-D6-13 : textes de modèle sans la marque
+`model_text` jusqu'à T11-02). **Rien n'est écrit** : `TestCatalogDetailChangesNoTable`
+compare la base entière avant et après. La grille et la fiche écartent les
+imports masqués (`importSetAside`) avant de prendre la plus haute version.
+
+« Ce que ça ajoute » est calculé par `manifest.WhatItAdds`, qui demande le plan
+d'`apply` du modèle déclaré sur la machine (la machine Kagu sans `?machine=`),
+puis y joint ce que la machine dit :
+
+| Ligne | D'où elle vient | Sans machine choisie |
+| --- | --- | --- |
+| Unités, images, dossiers `data/…`, ports publiés | La définition que le plan crée (`directory.ServiceDefinition`) | Rendues (plan sur la machine Kagu) |
+| Mémoire | Demande du modèle (`needs.memory`, K/M/G binaires) contre le **plus bas libre sur 24 h**, lu dans le brut `machine_samples` (`MIN(mem_total - mem_used)`) : les étages horaire et journalier ne gardent que des moyennes. Orange au-delà de 70 % du libre, rouge au-delà du libre, « inconnue » sans échantillon de moins de 90 s ; **n'empêche jamais** | Absente |
+| Disque | Libre du volume « / » du dernier échantillon frais (la somme des volumes s'il n'est pas listé). **Bloque** sous `agentwire.MinFreeDiskBytes` (2 Gio), avec la raison `disk_full` de l'agent ; sans échantillon frais, ne bloque pas (l'agent jugera) | Absent |
+| Adresse | `url` si un proxy sert la machine et qu'elle a un domaine de base ; `port` (premier libre à partir de 8081, jamais 8080) sans proxy ; `none` sinon | Absente |
+| Sauvegarde | `none` (« sans sauvegarde », R-SAUV-5) tant qu'aucune destination externe n'existe, `planned` ensuite | Rendue |
+
+Coûts : le plan est calculé sur l'état d'aujourd'hui, un modèle que le plan
+refuserait (nom ou port pris) garde sa fiche (200) et porte ce refus dans
+`adds.refusal` ; le serveur ne sait
+pas quel volume porte la racine des services de l'agent, il lit « / » ; une
+`needs` qui n'est pas lisible compte comme « ne dit rien ». La ligne des
+variables (tirées, à saisir ; `adds.variables`) est rendue : vide, avec
+« Aucune variable à tirer ni à saisir », tant que le modèle n'a pas de
+`variables:`.
+
 #### Les modèles importés à la main
 
 Un modèle peut aussi entrer **sans signature**, par une personne (R-D6-4). Un
@@ -1427,8 +1458,8 @@ module a une entrée de menu, un onglet ou un premier geste) :
   deux portes **Projets** et **Machines**, Sauvegardes ; en bas, Paramètres,
   la langue et le thème. Le chiffre de Projets est `projects` de `GET
   /api/counts`, compté sur la même lecture que la liste Projets, jamais en
-  rouge ; celui de Machines rougit dès qu'une ne répond pas. Catalogue et Agents IA y entreront avec leur écran
-  (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
+  rouge ; celui de Machines rougit dès qu'une ne répond pas. Catalogue y est entré avec son écran
+  (T08-03) ; Agents IA y entrera avec le sien (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
   Disponibilité, Pare-feu, Tâches planifiées, Alertes et Journal gardent leur
   adresse et s'ouvrent sous Paramètres › Modules ; un pare-feu réglé a aussi
   sa tuile dans Machines. Un module qu'on n'utilise pas ne réclame rien : plus

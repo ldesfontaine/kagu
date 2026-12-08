@@ -22,6 +22,9 @@ type Store interface {
 	InsertSamples(ctx context.Context, machineID string, readings []sampler.Reading) error
 	LatestSample(ctx context.Context, machineID string) (Sample, error)
 	LatestSamples(ctx context.Context) ([]Sample, error)
+	// LowestFreeMemory rend le plus bas de mem_total - mem_used parmi les
+	// échantillons bruts depuis `since` ; ErrNoSample s'il n'y en a aucun.
+	LowestFreeMemory(ctx context.Context, machineID string, since time.Time) (int64, error)
 	ListSamples(ctx context.Context, machineID string, from, to time.Time, step time.Duration) ([]sampler.Reading, error)
 	// ListRollups rend les seaux agrégés d'une granularité, du plus ancien au
 	// plus récent.
@@ -109,6 +112,12 @@ func (s *Service) Current(ctx context.Context, machineID string) (Current, error
 		return Current{}, err
 	}
 	return s.current(sample), nil
+}
+
+// LowestFreeMemory rend le plus bas libre de la machine sur LowestFreeWindow,
+// lu dans le brut ; ErrNoSample quand elle n'a rien mesuré dans la fenêtre.
+func (s *Service) LowestFreeMemory(ctx context.Context, machineID string) (int64, error) {
+	return s.store.LowestFreeMemory(ctx, machineID, s.now().Add(-LowestFreeWindow))
 }
 
 // CurrentAll rend la valeur courante de chaque machine qui a déjà mesuré.
