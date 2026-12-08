@@ -262,9 +262,10 @@ var informalFrench = regexp.MustCompile(`(?i)(^|[^\p{L}'’])(ton|ta|tes|tu|toi|
 // finit en -ez, sauf « faites » et « dites ».
 var imperativeWithPronoun = regexp.MustCompile(`(\p{L}+)-(le|la|les|lui|en|y|moi)($|[^\p{L}])`)
 
-// Impératif nu après « : », « ; », « , » ou « ou ». Liste fermée, et seule la place
-// distingue l'impératif : en tête de texte, le verbe décrit (« Retire un lien… »).
-var informalImperative = regexp.MustCompile(`(?i)([:;,] | ou )(vérifie|corrige|regarde|renouvelle|donne|pose|ajoute|choisis|ouvre|colle|copie|lance|relance|retire|attends|mets|prends|fais|lis)($|[^\p{L}])`)
+// Impératif nu après « : », « ; », « , » ou « ou », ou derrière « Ne » en tête
+// de phrase (« Ne continue pas »). Liste fermée, et seule la place distingue
+// l'impératif : en tête de texte, le verbe décrit (« Retire un lien… »).
+var informalImperative = regexp.MustCompile(`(?i)([:;,] | ou |(^|[.!?] )ne )(vérifie|corrige|regarde|renouvelle|donne|pose|ajoute|choisis|ouvre|colle|copie|lance|relance|retire|attends|mets|prends|fais|lis|continue)($|[^\p{L}])`)
 
 func politeImperative(verb string) bool {
 	return strings.HasSuffix(verb, "ez") || verb == "faites" || verb == "dites"
@@ -283,6 +284,7 @@ var notAnImperative = map[string]string{
 	"machine.agent_update_confirm":                "l'agent télécharge…, vérifie sa signature",
 	"machine.agent_migration_text":                "le bloc télécharge…, vérifie sa somme",
 	"api_token.verb_machine_public_name_set_text": "le verbe pose, change ou retire",
+	"api_token.verb_link_remove_text":             "le verbe ne retire jamais un lien tiré",
 }
 
 // Le catalogue français vouvoie partout : aucune forme du tutoiement ne revient.
