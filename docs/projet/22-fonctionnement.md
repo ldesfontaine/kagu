@@ -1444,8 +1444,8 @@ module a une entrée de menu, un onglet ou un premier geste) :
   deux portes **Projets** et **Machines**, Sauvegardes ; en bas, Paramètres,
   la langue et le thème. Le chiffre de Projets est `projects` de `GET
   /api/counts`, compté sur la même lecture que la liste Projets, jamais en
-  rouge ; celui de Machines rougit dès qu'une ne répond pas. Catalogue et Agents IA y entreront avec leur écran
-  (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
+  rouge ; celui de Machines rougit dès qu'une ne répond pas. Catalogue y est entré avec son écran
+  (T08-03) ; Agents IA y entrera avec le sien (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
   Disponibilité, Pare-feu, Tâches planifiées, Alertes et Journal gardent leur
   adresse et s'ouvrent sous Paramètres › Modules ; un pare-feu réglé a aussi
   sa tuile dans Machines. Un module qu'on n'utilise pas ne réclame rien : plus

@@ -14,7 +14,7 @@ import { useAction } from "../hooks/useAction";
 import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useT } from "../i18n/context";
 import { counted } from "../lib/counted";
-import { catalogPagePath, newServicePath, projectsPath, unfiledPath } from "../lib/hierarchy";
+import { newServicePath, projectsPath, unfiledPath } from "../lib/hierarchy";
 import { placementDestination, validatePlacements } from "../lib/projects";
 import { ProjectTile } from "./projects/ProjectTile";
 
@@ -37,14 +37,9 @@ export function Projects() {
         title={t("nav.projects")}
         subtitle={t("project.intro")}
         actions={
-          <>
-            <Button icon="grid" to={catalogPagePath}>
-              {t("project.open_catalog")}
-            </Button>
-            <ActionButton route="POST /api/directory/services" icon="plus" to={newServicePath}>
-              {t("project.new_service")}
-            </ActionButton>
-          </>
+          <ActionButton route="POST /api/directory/services" icon="plus" to={newServicePath}>
+            {t("project.new_service")}
+          </ActionButton>
         }
       />
       <PlacementChoices />
