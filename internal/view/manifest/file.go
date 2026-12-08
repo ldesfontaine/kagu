@@ -93,7 +93,10 @@ type Service struct {
 	// Projects : les noms des projets du service, en version 1 seulement ;
 	// en version 2, l'environnement qui porte le service le range.
 	Projects []string
-	Units    []Unit
+	// FirstStart : la commande de premier démarrage, une unité du service
+	// et ses arguments (R-D2-15).
+	FirstStart *agentwire.UnitCommand
+	Units      []Unit
 	// Proposé par l'export depuis des conteneurs non déclarés, pas encore
 	// déclaré.
 	Proposed bool
@@ -134,6 +137,10 @@ type Unit struct {
 	// n'a pas de chemin.
 	Files   []directory.FileDefinition
 	ConfDir string
+	// Les commandes d'avant déploiement, chacune une liste d'arguments
+	// (R-D2-6), et l'unité qui migre sa base au démarrage (R-D1-12).
+	PreDeploy       [][]string
+	MigratesOnStart bool
 	// Vide pour un binaire, qui n'a que « watch ».
 	Updates container.UpdatePolicy
 	Line    int

@@ -14,8 +14,8 @@ func TestR_D1_16_TheLocalRegistryRefusalIsTranslated(t *testing.T) {
 		t.Fatal(err)
 	}
 	wants := map[string]string{
-		"directory.registry_local":          "Cette image vient d'un registre sur ta machine ou ton réseau",
-		"directory.registry_local_question": "Ce registre est sur ta machine ou ton réseau ?",
+		"directory.registry_local":          "Cette image vient d'un registre sur votre machine ou votre réseau",
+		"directory.registry_local_question": "Ce registre est sur votre machine ou votre réseau ?",
 	}
 	for _, code := range Codes() {
 		for key, want := range wants {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 func nextcloudRequest(machineID string) declaredServiceRequest {
@@ -379,5 +381,43 @@ func TestAPI_UpdateDeclaredService_KeepsTheDeclaredFiles(t *testing.T) {
 	}
 	if len(after.Units[1].Files) != 0 {
 		t.Fatalf("une unité nouvelle a des fichiers : %+v", after.Units[1].Files)
+	}
+}
+
+// T06-20 : l'écran et l'API ne portent pas les commandes (pre_deploy,
+// migrates_on_start, first_start), posées par apply seul. Une édition par
+// l'API les garde : elle n'effacerait pas une migration sans le dire.
+func TestAPI_UpdateDeclaredService_KeepsTheCommands(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	var created declaredServiceJSON
+	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/services", nextcloudRequest(remoteID)), &created)
+	ctx := context.Background()
+	read, err := server.Server.reader.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byApply := read.Definition()
+	byApply.Units[0].PreDeploy, byApply.Units[0].MigratesOnStart = [][]string{{"php", "occ", "upgrade"}}, true
+	byApply.FirstStart = &agentwire.UnitCommand{Unit: "app", Command: []string{"php", "occ", "maintenance:install"}}
+	if _, err := server.Server.directory.UpdateService(ctx, created.ID, byApply); err != nil {
+		t.Fatal(err)
+	}
+
+	request := nextcloudRequest(remoteID)
+	request.Units = []unitRequest{{ID: created.Units[0].ID, Name: "app", Image: "nextcloud", Version: "29.0.6"}}
+	if got := callAPI(server.Server, http.MethodPut, "/api/directory/services/"+created.ID, request); got.Code != http.StatusOK {
+		t.Fatalf("édition: %d %s", got.Code, got.Body.String())
+	}
+	after, err := server.Server.reader.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := after.Units[0]
+	if app.Version != "29.0.6" || !slices.Equal(app.PreDeploy[0], []string{"php", "occ", "upgrade"}) || !app.MigratesOnStart {
+		t.Fatalf("l'unité gardée : %+v", app)
+	}
+	if after.FirstStart == nil || after.FirstStart.Unit != "app" {
+		t.Fatalf("first_start : %+v", after.FirstStart)
 	}
 }

@@ -15,8 +15,9 @@ import (
 // boundedRevert calcule à chaque requête d'un jeton le niveau de
 // service.revert (R-D2-13, R-GESTE-5) : un retour qui ne change que des
 // versions et des empreintes d'images, contre la version active
-// (deploy.RevertChangesOf), part et répond comme tout verbe de niveau 1 ; un
-// autre dépose la demande, comme au niveau 2. Rien du jeton ne lève la
+// (deploy.RevertAsksPerson), part et répond comme tout verbe de niveau 1 ; un
+// autre, ou tout retour quand une décision attend (R-A4-12), dépose la
+// demande, comme au niveau 2. Rien du jeton ne lève la
 // borne. Le retour se juge d'abord comme le geste le jugera : un corps
 // illisible, un rang inconnu ou une version qu'on ne peut reprendre a sa
 // réponse, jamais une demande. L'opérateur passe par le handler tel quel.
@@ -33,7 +34,7 @@ func (s *Server) boundedRevert(offered verb.Verb, next http.HandlerFunc) http.Ha
 			s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 			return
 		}
-		_, redefines, err := s.deploy.RevertChangesOf(r.Context(), r.PathValue("id"), request.Number)
+		asked, err := s.deploy.RevertAsksPerson(r.Context(), r.PathValue("id"), request.Number)
 		if errors.Is(err, deploy.ErrReleaseNotFound) {
 			s.apiNotFound(w)
 			return
@@ -41,11 +42,11 @@ func (s *Server) boundedRevert(offered verb.Verb, next http.HandlerFunc) http.Ha
 		if s.failed(w, r, err, directory.ErrNotFound) {
 			return
 		}
-		if len(redefines) == 0 {
-			acts(w, r)
+		if asked {
+			asks(w, r)
 			return
 		}
-		asks(w, r)
+		acts(w, r)
 	}
 }
 

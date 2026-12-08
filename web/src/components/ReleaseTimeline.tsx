@@ -1,12 +1,14 @@
 import { useState } from "react";
 
-import { renameRelease, revertService, type ReleaseState, type ServiceRelease } from "../api/directory";
+import { keepService, renameRelease, revertService, type ReleaseState, type ServiceRelease } from "../api/directory";
 import { useAction } from "../hooks/useAction";
 import { useT } from "../i18n/context";
 import type { SegmentTone, StateTone } from "../lib/tone";
 import { ago, formatClock } from "../lib/time";
 import { reasonText } from "./ActionsCard";
 import { Button } from "./Button";
+import { Note } from "./Card";
+import { Failure } from "./Failure";
 import { Field, Input } from "./Field";
 import { ModalForm } from "./ModalForm";
 import { PickList, type PickOption } from "./PickList";
@@ -36,7 +38,8 @@ function dotTone(state: ReleaseState): StateTone | "neutral" {
 // R-VIE-9) : une version se dit par son nom, celui que le serveur rend
 // (shown_label), son état, sa date et son auteur. Le rang ne sert qu'à la
 // viser, pour la renommer ou y revenir. « Revenir à cette version » sur
-// celles que le serveur dit reprenables (R-D2-9).
+// celles que le serveur dit reprenables (R-D2-9). Quand la dernière attend
+// une décision, la décision vient en tête (R-VIE-4).
 export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: string; releases: readonly ServiceRelease[]; now: number }) {
   const t = useT();
   const [renaming, setRenaming] = useState<ServiceRelease | null>(null);
@@ -44,6 +47,7 @@ export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: strin
   const oldestFirst = [...releases].reverse();
   return (
     <>
+      <Decision serviceID={serviceID} releases={releases} onRevert={setReverting} />
       <div className="ubar ubar-runs" role="img" aria-label={t("directory.releases_strip", releases.length)}>
         {oldestFirst.map((release) => (
           <span
@@ -63,6 +67,36 @@ export function ReleaseTimeline({ serviceID, releases, now }: { serviceID: strin
         <RevertWindow serviceID={serviceID} number={reverting.number} name={reverting.shown_label} onClose={() => setReverting(null)} />
       )}
     </>
+  );
+}
+
+// La décision d'une version qui attend (R-VIE-4, D2 §3) : l'outil ne revient
+// pas seul, la base ne reviendra pas avec lui ; « Garder cette version » ou
+// « Revenir à » l'active, que le serveur dit reprenable. Rien d'autre : ni
+// lien, ni autre geste.
+function Decision({ serviceID, releases, onRevert }: { serviceID: string; releases: readonly ServiceRelease[]; onRevert: (release: ServiceRelease) => void }) {
+  const t = useT();
+  const action = useAction();
+  if (releases[0]?.state !== "awaiting_decision") {
+    return null;
+  }
+  const back = releases.find((release) => release.state === "active" && release.revertible);
+  return (
+    <Note tone="warn">
+      <p>{t("service.no_auto_rollback", releases[0].shown_label)}</p>
+      <p>{t("service.decision_data")}</p>
+      <span className="cluster">
+        <Button small variant="primary" disabled={action.busy} onClick={() => action.run(() => keepService(serviceID), { topic: "directory" })}>
+          {t("release.keep")}
+        </Button>
+        {back !== undefined && (
+          <Button small variant="secondary" onClick={() => onRevert(back)}>
+            {t("service.revert_to", back.shown_label)}
+          </Button>
+        )}
+      </span>
+      <Failure error={action.error} />
+    </Note>
   );
 }
 

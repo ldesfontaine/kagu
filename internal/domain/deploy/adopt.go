@@ -102,14 +102,15 @@ func (s *Service) Adopt(ctx context.Context, serviceID string, to directory.Dest
 }
 
 // judgePrepareAgent : l'agent est actif, en ligne, tient docker.deploy et
-// annonce docker.deploy@3 (ARB-40 : refusé avant l'envoi, jamais par l'agent).
+// annonce les deux genres au numéro courant (ARB-104 : refusé avant l'envoi,
+// jamais par l'agent).
 func judgePrepareAgent(target machine.Status, at time.Time) error {
 	switch {
 	case !target.Agent.IsActive():
 		return machine.ErrNoAgent
 	case target.Agent.Fit(agentpolicy.CapabilityDockerDeploy, "", at).State == agentpolicy.FitMissing:
 		return refusal.Missing(ErrRightMissing, agentpolicy.CapabilityDockerDeploy, target.ID)
-	case !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds) || !agentwire.KnowsPrepare(target.Agent.OrderKinds):
+	case !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds):
 		return ErrAgentTooOld
 	case !target.Online:
 		return action.ErrMachineOffline
@@ -134,7 +135,7 @@ func (s *Service) Prepare(ctx context.Context, serviceID string) (action.Run, er
 	if plan.Right == agentpolicy.FitMissing {
 		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
-	if !plan.KnowsDockerOrders || !plan.KnowsPrepare {
+	if !plan.KnowsDockerOrders {
 		return action.Run{}, ErrAgentTooOld
 	}
 	params, err := jsonOf(agentwire.DockerParams{

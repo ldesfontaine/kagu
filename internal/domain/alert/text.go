@@ -92,6 +92,8 @@ func describe(catalog lang.Catalog, alert Alert, now time.Time, escape func(stri
 		return text(catalog, "clock_unsynced", nil, []any{formatAge(catalog, now.Sub(details.Since))})
 	case KindReleaseKeyRetired:
 		return text(catalog, "release_key_retired", nil, []any{details.Target, alert.OpenedAt.Local().Format("2006-01-02")})
+	case KindCatalogImportSetAside:
+		return text(catalog, "catalog_import_set_aside", nil, []any{details.Target})
 	case KindAgentRolledBack:
 		return text(catalog, "agent_rolled_back", nil, []any{machine, details.Target, catalog.Get("alert.rollback_cause_" + rollbackCauseOf(details))})
 	case KindServiceRolledBack:

@@ -170,7 +170,7 @@ func readDeploy(reported *agentwire.DeployReport) (*agentwire.DeployReport, erro
 	default:
 		return nil, fmt.Errorf("%w: judged by", ErrReportInvalid)
 	}
-	return &agentwire.DeployReport{ImageDigests: reported.ImageDigests, JudgedBy: reported.JudgedBy, Files: reported.Files}, nil
+	return &agentwire.DeployReport{ImageDigests: reported.ImageDigests, JudgedBy: reported.JudgedBy, Files: reported.Files, PreDeployRan: reported.PreDeployRan}, nil
 }
 
 // readSteps juge les étapes d'un run : au plus ce que le protocole porte,

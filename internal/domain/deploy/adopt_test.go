@@ -227,6 +227,35 @@ func TestR_MODE_5_PrepareSendsDeployWithPrepareAndLeavesTheLifeDeclared(t *testi
 	}
 }
 
+// ARB-104 : prepare n'a plus de numéro à lui ; un agent des trains 124 à 126
+// (docker.deploy@4, docker.update@3) n'est pas au numéro courant. « Confirmer »
+// est refusé par judgePrepareAgent avant que l'annuaire prenne en main, et
+// « Préparer » avant l'envoi.
+func TestR_B2_13_PrepareToAnAgentAtFourIsRefused(t *testing.T) {
+	b := newAdoptBench(t)
+	ctx := context.Background()
+	status := activeMachine("observe,docker.deploy,docker.update")
+	status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3}
+	b.deploy = deploy.New(b.db, b.directory, fakeMachines{status: status}, b.db, nil, nil, b.sender, slog.New(slog.DiscardHandler))
+
+	_, _, err := b.deploy.Adopt(ctx, b.service.ID, directory.Destination{EnvironmentID: b.service.EnvironmentID})
+	if !errors.Is(err, deploy.ErrAgentTooOld) || adoptKeyOf(err) != "deploy.agent_too_old" {
+		t.Fatalf("adopt with an agent at @4: %v", err)
+	}
+	if read, _ := b.db.GetDeclaredService(ctx, b.service.ID); read.Mode != directory.ModeObserved {
+		t.Errorf("a refused adoption took the service in hand: mode %q", read.Mode)
+	}
+	if _, err := b.directory.ManageService(ctx, b.service.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.deploy.Prepare(ctx, b.service.ID); !errors.Is(err, deploy.ErrAgentTooOld) {
+		t.Errorf("prepare to an agent at @4: %v", err)
+	}
+	if len(b.sender.sent) != 0 {
+		t.Errorf("an order left: %+v", b.sender.sent)
+	}
+}
+
 // Sécurité : on ne prépare que le dossier d'un service pris en main et pas
 // encore démarré. Un service non géré, ou déjà démarré, est refusé avec une
 // clé, et rien ne part.
