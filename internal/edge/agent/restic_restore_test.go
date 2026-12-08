@@ -286,7 +286,7 @@ func TestR_A1_10_ALinkPlacedBetweenAcceptanceAndWritingIsRefused(t *testing.T) {
 	accept := func() resticRestoreJob {
 		order := judgedOrder{RunID: "run-r-a1-10", Order: agentwire.Order{Kind: agentwire.KindResticRestore,
 			Params: agentwire.ResticRestoreParams{Target: resticTargetID, Snapshot: testSnapshotID, Path: original, Stamp: restoreStamp}}}
-		job, refused := judgeRestore(order, b.runner.identity.Capabilities(), b.runner.checks, b.runner.restic.source.isProvisioned)
+		job, refused := judgeRestore(order, b.runner.identity.Capabilities(), b.runner.servicesRoot(), b.runner.checks, b.runner.restic.source.isProvisioned)
 		if refused != nil {
 			t.Fatalf("the order was refused at acceptance: %+v", refused)
 		}

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"syscall"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
@@ -220,15 +219,4 @@ func (o *Outbox) writeUpload(dir, name string, content io.Reader, size int64, su
 		return parcelEntry{}, fmt.Errorf("publish uploaded file: %w", err)
 	}
 	return parcelEntry{path: finalPath, size: size, sum: sum}, nil
-}
-
-// freeBytesUnder rend l'espace qu'un compte sans privilège peut écrire sous ce
-// dossier (Bavail, pas Bfree : la réserve de root n'en est pas).
-func freeBytesUnder(dir string) (uint64, error) {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(dir, &stat); err != nil {
-		return 0, fmt.Errorf("statfs state dir: %w", err)
-	}
-	blockSize := uint64(stat.Bsize) // #nosec G115 -- une taille de bloc, toujours positive.
-	return stat.Bavail * blockSize, nil
 }

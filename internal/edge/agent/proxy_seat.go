@@ -31,6 +31,9 @@ type proxySeat struct {
 	ServiceID string `json:"service_id"`
 	Network   string `json:"network"`
 	Address   string `json:"address"`
+	// Folder : le dossier du proxy, où l'agent a créé routes/ (R-D5-12).
+	// Absent d'une note d'avant T07-07 : noté au déploiement suivant.
+	Folder string `json:"folder,omitempty"`
 }
 
 // claimsProxySeat dit si l'ordre réclame la place du proxy, et si sa forme la
@@ -80,27 +83,28 @@ func (t dockerTools) seatIsFree(serviceID string) bool {
 }
 
 // holdProxySeat crée kagu-proxy, avec sa plage et son ip_range, au premier
-// déploiement du proxy, puis le note avec le service pour lequel il l'a créé.
-// La note passe d'abord : un réseau déjà là sans note n'est pas à lui, la
-// création échoue et la note est retirée.
-func (t dockerTools) holdProxySeat(ctx context.Context, serviceID string) ([]agentwire.OutputLine, error) {
+// déploiement du proxy, puis le note avec le service pour lequel il l'a créé
+// et son dossier. La note passe d'abord : un réseau déjà là sans note n'est
+// pas à lui, la création échoue et la note est retirée. Une place déjà tenue
+// garde son réseau ; seul son dossier se note s'il manque.
+func (t dockerTools) holdProxySeat(ctx context.Context, serviceID, folder string) ([]agentwire.OutputLine, error) {
 	// Rejugée à l'écriture : deux ordres acceptés place libre ne se déploient pas tous deux.
 	if !t.seatIsFree(serviceID) {
 		return nil, refuseWith(agentwire.ReasonBadOrder, errors.New("proxy seat is held for another service"))
 	}
-	if _, held, err := t.loadProxySeat(); err != nil || held {
-		if err != nil {
-			return nil, refuseWith(agentwire.ReasonBadOrder, err)
-		}
+	seat, held, err := t.loadProxySeat()
+	if err != nil {
+		return nil, refuseWith(agentwire.ReasonBadOrder, err)
+	}
+	if held && seat.Folder == folder {
 		return nil, nil
 	}
-	seat := proxySeat{ServiceID: serviceID, Network: brand.ProxyNetwork, Address: agentwire.ProxySeatAddress}
-	content, err := json.Marshal(seat)
-	if err != nil {
-		return nil, fmt.Errorf("encode proxy seat: %w", err)
+	seat = proxySeat{ServiceID: serviceID, Network: brand.ProxyNetwork, Address: agentwire.ProxySeatAddress, Folder: folder}
+	if err := t.saveProxySeat(seat); err != nil {
+		return nil, err
 	}
-	if err := fsx.WriteAtomic(t.stateDir, proxySeatName, content, seatFileMode); err != nil {
-		return nil, failWith(agentwire.ReasonPathUnwritable, err)
+	if held {
+		return nil, nil
 	}
 	lines, err := t.compose.CreateProxyNetwork(ctx)
 	if err != nil {
@@ -110,6 +114,17 @@ func (t dockerTools) holdProxySeat(ctx context.Context, serviceID string) ([]age
 		return lines, refuseWith(agentwire.ReasonComposeFailed, err)
 	}
 	return lines, nil
+}
+
+func (t dockerTools) saveProxySeat(seat proxySeat) error {
+	content, err := json.Marshal(seat)
+	if err != nil {
+		return fmt.Errorf("encode proxy seat: %w", err)
+	}
+	if err := fsx.WriteAtomic(t.stateDir, proxySeatName, content, seatFileMode); err != nil {
+		return failWith(agentwire.ReasonPathUnwritable, err)
+	}
+	return nil
 }
 
 // releaseProxySeat rend la place quand le service purgé est celui pour lequel

@@ -183,9 +183,9 @@ func TestResticBackup_ServiceSavesEachPartAsItsOwnSnapshot(t *testing.T) {
 	}
 	report := result.Restic
 	want := []agentwire.ResticPartReport{
-		{Kind: agentwire.ResticPartFolder, State: agentwire.ResticPartOK, BytesAdded: 4096},
-		{Kind: agentwire.ResticPartVolume, Name: "app_data", State: agentwire.ResticPartOK, BytesAdded: 4096},
-		{Kind: agentwire.ResticPartDatabase, Name: "db-1", State: agentwire.ResticPartOK, BytesAdded: 4096},
+		{Kind: agentwire.ResticPartFolder, State: agentwire.ResticPartOK, BytesAdded: 4096, SnapshotID: testSnapshotID},
+		{Kind: agentwire.ResticPartVolume, Name: "app_data", State: agentwire.ResticPartOK, BytesAdded: 4096, SnapshotID: testSnapshotID},
+		{Kind: agentwire.ResticPartDatabase, Name: "db-1", State: agentwire.ResticPartOK, BytesAdded: 4096, SnapshotID: testSnapshotID},
 	}
 	if report == nil || !slices.Equal(report.Parts, want) || report.BytesAdded != 3*4096 || report.SnapshotID != testSnapshotID {
 		t.Fatalf("report %+v", report)
@@ -212,7 +212,7 @@ func TestResticBackup_DockerPartsNeedResticDocker(t *testing.T) {
 		t.Fatal("a refused order ran restic or read docker")
 	}
 	result := expectResult(t, b.run(t, agentwire.KindResticBackup, serviceBackup("nextcloud")), agentwire.ActionSucceeded, "")
-	want := []agentwire.ResticPartReport{{Kind: agentwire.ResticPartFolder, State: agentwire.ResticPartOK, BytesAdded: 4096}}
+	want := []agentwire.ResticPartReport{{Kind: agentwire.ResticPartFolder, State: agentwire.ResticPartOK, BytesAdded: 4096, SnapshotID: testSnapshotID}}
 	if !slices.Equal(result.Restic.Parts, want) || daemon.count() != 0 || len(backupCalls(b.restic)) != 1 {
 		t.Fatalf("folder only: %+v, %d docker requests", result.Restic, daemon.count())
 	}
@@ -236,7 +236,7 @@ func TestResticBackup_SkipsWhatTheMachineDoesNotHave(t *testing.T) {
 	params := dockerBackup("nextcloud", []string{"orphan", "ghost"}, []string{"gone-db", "cache-1"})
 	result := expectResult(t, b.run(t, agentwire.KindResticBackup, params), agentwire.ActionSucceeded, "")
 	want := []agentwire.ResticPartReport{
-		{Kind: agentwire.ResticPartFolder, State: agentwire.ResticPartOK, BytesAdded: 4096},
+		{Kind: agentwire.ResticPartFolder, State: agentwire.ResticPartOK, BytesAdded: 4096, SnapshotID: testSnapshotID},
 		{Kind: agentwire.ResticPartVolume, Name: "orphan", State: agentwire.ResticPartSkipped, Reason: agentwire.ReasonVolumeUnmounted},
 		{Kind: agentwire.ResticPartVolume, Name: "ghost", State: agentwire.ResticPartSkipped, Reason: agentwire.ReasonContainerMissing},
 		{Kind: agentwire.ResticPartDatabase, Name: "gone-db", State: agentwire.ResticPartSkipped, Reason: agentwire.ReasonContainerMissing},

@@ -407,14 +407,14 @@ func (db *DB) ResticGuest(ctx context.Context, hostID string, vmid int) (proxmox
 // (Project vide sans Compose).
 const resticServiceColumns = `s.id, s.name, s.machine_id, m.name,
 	CASE WHEN s.folder != '' THEN s.folder WHEN s.origin = ? THEN s.compose_project ELSE '' END,
-	s.mode = 'managed', COALESCE(s.environment_id, ''), COALESCE(e.backup, 1)
+	s.mode = 'managed', COALESCE(s.environment_id, ''), COALESCE(e.backup, 1), s.life
 	FROM declared_services s JOIN machines m ON m.id = s.machine_id
 	LEFT JOIN environments e ON e.id = s.environment_id`
 
 func scanResticService(row scanner) (restic.ServiceRef, error) {
 	var service restic.ServiceRef
 	err := row.Scan(&service.ID, &service.Name, &service.MachineID, &service.MachineName, &service.Project,
-		&service.Managed, &service.EnvironmentID, &service.EnvironmentBackup)
+		&service.Managed, &service.EnvironmentID, &service.EnvironmentBackup, &service.Life)
 	return service, err
 }
 

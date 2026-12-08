@@ -61,7 +61,7 @@ func TestR_D4_2_TheServerRendersTheSharedGolden(t *testing.T) {
 // contenu ; le contenu est dans file_contents, une fois.
 func TestR_D2_1_AReleaseCitesItsFilesByDigest(t *testing.T) {
 	service := site(t)
-	snapshot, err := deploy.SnapshotOf(service.Definition())
+	snapshot, err := deploy.SnapshotOf(service.Definition(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

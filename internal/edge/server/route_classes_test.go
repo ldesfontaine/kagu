@@ -47,9 +47,12 @@ const (
 	// déclaration, fermée aux jetons : elle rend les ports de toute une machine,
 	// hors de toute portée (R-A4-17) ; même classe que l'adresse proposée
 	// d'ARB-49 point 3 ; décision écrite ARB-72 ; T11-01 l'inscrit au niveau 0.
+	// +1 : les étapes d'une restauration en place, lecture de session : la
+	// restauration en place est de niveau 3, aucun jeton n'en suit la marche
+	// (R-SAUV-4, T09-10 ; décision écrite ARB-90).
 	// +2 : le catalogue (liste et fiche), fermé aux jetons : R-A4-15, R-D6-13,
 	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
-	readsClosedToTokensCeiling = 53
+	readsClosedToTokensCeiling = 54
 )
 
 var writesNotYetRegistered = routeClass{
@@ -185,6 +188,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/catalog",
 		"GET /api/catalog/{name}",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
+		"GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}",
 	},
 }
 

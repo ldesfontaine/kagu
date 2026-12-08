@@ -11,9 +11,10 @@ import (
 // @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
 // ARB-97) ; @4 : `prepare` (T06-14, ARB-77), annoncé seul par docker.deploy ;
 // @5 : `pre_deploy`, `migrates_on_start`, `first_start`, et le filet sur
-// docker.deploy (T06-20, ARB-104). docker.update n'a jamais eu @4. Un agent
-// qui annonce moins ne reçoit aucun déploiement, commande ou non.
-const DockerDeployRevision = 5
+// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07).
+// docker.update n'a jamais eu @4. Un agent qui annonce moins ne reçoit aucun
+// déploiement, commande ou non.
+const DockerDeployRevision = 6
 
 // MinFreeDiskBytes est la place libre sous la racine des services en dessous de
 // laquelle l'agent n'écrit rien (disk_full) : une image qui se tire et se
@@ -67,6 +68,12 @@ type DockerParams struct {
 	PreDeploy       []UnitCommand `json:"pre_deploy,omitempty"`
 	MigratesOnStart []string      `json:"migrates_on_start,omitempty"`
 	FirstStart      *UnitCommand  `json:"first_start,omitempty"`
+	// Les adresses routed du service, et la route que le serveur en a
+	// rendue (RenderRoute) : l'agent la rend à nouveau, compare les octets
+	// (CheckOrderRoute) et l'écrit après la santé bonne (R-D5-4, R-D5-5).
+	// Absentes : la route du service est retirée après la santé.
+	Addresses []RouteAddress `json:"addresses,omitempty"`
+	Route     string         `json:"route,omitempty"`
 }
 
 // ServiceRollback règle le filet d'une montée de version, en secondes.

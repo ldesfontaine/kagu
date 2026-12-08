@@ -98,7 +98,7 @@ type coveringPath func(path string) (string, bool)
 type writableCheck func(path string) string
 
 // freeSpace rend l'espace qu'un compte sans privilège peut écrire sous un
-// chemin (freeBytesUnder).
+// chemin (fsx.FreeBytesUnder).
 type freeSpace func(path string) (uint64, error)
 
 // readBackupReceive lit les paramètres de backup.receive et refuse ce que le

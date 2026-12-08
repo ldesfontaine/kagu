@@ -226,6 +226,8 @@ POST /api/machines/{id}/restic-backups/{backup}/actions/run
 POST /api/machines/{id}/restic-backups/{backup}/actions/verify
 POST /api/machines/{id}/restic-backups/{backup}/actions/browse
 POST /api/machines/{id}/restic-backups/{backup}/actions/restore
+POST /api/machines/{id}/restic-backups/{backup}/actions/restore-in-place
+GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}
 * /api/
 GET /releases/{version}/{name}
 POST /agent/enroll

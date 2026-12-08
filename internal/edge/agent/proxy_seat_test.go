@@ -92,10 +92,10 @@ func TestR_D5_15_TheAgentJudgesTheSeatOnWhatItHolds(t *testing.T) {
 	if !b.tools.seatIsFree("svc_proxy") {
 		t.Fatal("a fresh machine refuses the first proxy")
 	}
-	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy"); err != nil || b.compose.networks != 1 {
+	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy", seatFolder); err != nil || b.compose.networks != 1 {
 		t.Fatalf("first deploy: err %v, networks created %d", err, b.compose.networks)
 	}
-	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy"); err != nil || b.compose.networks != 1 {
+	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy", seatFolder); err != nil || b.compose.networks != 1 {
 		t.Fatalf("second deploy created it again: err %v, networks created %d", err, b.compose.networks)
 	}
 	if !b.tools.seatIsFree("svc_proxy") {
@@ -111,7 +111,7 @@ func TestR_D5_15_TheAgentJudgesTheSeatOnWhatItHolds(t *testing.T) {
 func TestR_D5_15_ANetworkTheAgentDidNotCreateIsNotItsSeat(t *testing.T) {
 	b := seatBench(t)
 	b.compose.networkErr = errors.New("network with name kagu-proxy already exists")
-	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy"); err == nil {
+	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy", seatFolder); err == nil {
 		t.Fatal("the seat was held on a network the agent did not create")
 	}
 	if _, held, err := b.tools.loadProxySeat(); err != nil || held {
@@ -130,10 +130,10 @@ func TestR_D5_15_TheSeatIsRejudgedWhenTheNoteIsWritten(t *testing.T) {
 			t.Fatalf("%s refused at acceptance: %+v", serviceID, refused)
 		}
 	}
-	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy"); err != nil {
+	if _, err := b.tools.holdProxySeat(context.Background(), "svc_proxy", seatFolder); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
-	_, err := b.tools.holdProxySeat(context.Background(), "svc_other")
+	_, err := b.tools.holdProxySeat(context.Background(), "svc_other", seatFolder)
 	var refusal *orderError
 	if err == nil || !errors.As(err, &refusal) || refusal.reason != agentwire.ReasonBadOrder {
 		t.Fatalf("second deploy was not refused bad_order: %v", err)
@@ -195,7 +195,7 @@ func TestR_D5_15_PurgingTheProxyReleasesItsSeat(t *testing.T) {
 	if !f.runner.docker.seatIsFree("svc_new") {
 		t.Fatal("a new proxy does not get the seat")
 	}
-	if _, err := f.runner.docker.holdProxySeat(context.Background(), "svc_new"); err != nil {
+	if _, err := f.runner.docker.holdProxySeat(context.Background(), "svc_new", seatFolder); err != nil {
 		t.Fatalf("a new proxy was not given the seat: %v", err)
 	}
 }

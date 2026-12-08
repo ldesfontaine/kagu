@@ -1,0 +1,401 @@
+package restic
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
+
+var (
+	ErrRestoreNotService   = refusal.Invalid("restic.restore_not_service", "only the backup of a service restores in place or on trial")
+	ErrRestoreNameMismatch = refusal.Invalid("restic.restore_name_mismatch", "restoring in place asks for the exact name of the service")
+	ErrRestoreNotDeployed  = refusal.Conflict("restic.restore_not_deployed", "the service is not deployed on the machine: there is no folder to restore into")
+	// Un passage sans identifiant de partie ne se restaure pas : « le dernier »
+	// instantané serait celui de sûreté, pris juste avant.
+	ErrRestoreNoSnapshot = refusal.Conflict("restic.restore_no_snapshot", "the last successful pass did not report the snapshot of each part: run a backup, then try again")
+	ErrRestoreNoChain    = errors.New("restic restore in place: no chain configured")
+)
+
+// Lives est ce que la chaîne demande au service déployé : s'arrêter et repartir
+// (le composant deploy, T06-12).
+type Lives interface {
+	Stop(ctx context.Context, serviceID string) (action.Run, error)
+	Start(ctx context.Context, serviceID string) (action.Run, error)
+}
+
+// SetLives branche les gestes du service déployé que la restauration en place
+// mène (arrêter, relancer) ; l'enchaînement vient de SetChain. Sans eux, la
+// restauration en place ne peut pas partir.
+func (s *Service) SetLives(lives Lives) { s.lives = lives }
+
+// Le sujet d'une restauration en place dans gesture_steps : « restore:<sauvegarde>:
+// <identifiant frais> ». Un sujet vit une seule exécution : l'enchaînement
+// rappelé sous un sujet fini n'envoie rien.
+const restoreSubjectPrefix = "restore:"
+
+// RestoreInPlace restaure le dernier passage réussi d'un service par-dessus ce
+// qui est sur sa machine (R-E3-9, niveau 3 : le nom du service tapé). Dans
+// l'ordre de R-VIE-10 pour la restauration seule : arrêter le service,
+// l'instantané de sûreté de l'état présent, restaurer, relancer. Chaque
+// maillon est une étape cochée ; un maillon en échec arrête la chaîne, le
+// service reste arrêté et l'instantané de sûreté est gardé. Rend le sujet des
+// étapes ; la chaîne se mène derrière la requête.
+func (s *Service) RestoreInPlace(ctx context.Context, sourceID, id, typedName string) (string, error) {
+	current, service, err := s.restorableService(ctx, sourceID, id)
+	if err != nil {
+		return "", err
+	}
+	if typedName != service.Name {
+		return "", ErrRestoreNameMismatch
+	}
+	if s.chain == nil || s.lives == nil {
+		return "", ErrRestoreNoChain
+	}
+	params, err := s.restoreParams(ctx, current, service, agentwire.RestoreModeInPlace)
+	if err != nil {
+		return "", err
+	}
+	stop, err := stopLink(service)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return "", fmt.Errorf("encode restore: %w", err)
+	}
+	if !s.claimRepo(current.repo()) {
+		return "", ErrBackupRunning
+	}
+	subject, err := s.freshRestoreSubject(current)
+	if err != nil {
+		s.releaseRepo(current.repo())
+		return "", err
+	}
+	s.auditRestore(ctx, current, params, "", subject)
+	links := s.restoreLinks(current, service, encoded, stop)
+	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		defer s.releaseRepo(current.repo())
+		if err := s.chain.Chain(followCtx, subject, links); err != nil {
+			s.logger.Warn("restore in place stopped", "backup_id", current.ID, "subject", subject, "error", err)
+		} else {
+			s.logger.Info("restore in place done", "backup_id", current.ID, "subject", subject)
+		}
+		s.changed()
+	}()
+	return subject, nil
+}
+
+// RestoreTrial restaure à côté le dernier passage réussi d'un service, dit ce
+// qui a été retrouvé (dossiers, tailles, et si chaque export de base est
+// complet), puis efface la copie (R-E3-20). Il ne touche ni au service ni à ses
+// données ; la source le refuse, avec la raison, si la place libre ne suffit pas.
+func (s *Service) RestoreTrial(ctx context.Context, sourceID, id string) (action.Run, error) {
+	current, service, err := s.restorableService(ctx, sourceID, id)
+	if err != nil {
+		return action.Run{}, err
+	}
+	params, err := s.restoreParams(ctx, current, service, agentwire.RestoreModeBeside)
+	if err != nil {
+		return action.Run{}, err
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return action.Run{}, fmt.Errorf("encode restore: %w", err)
+	}
+	// Un seul passage restic à la fois par dépôt (R-E3-8).
+	if !s.claimRepo(current.repo()) {
+		return action.Run{}, ErrBackupRunning
+	}
+	run, err := s.send(ctx, current.SourceMachineID, agentwire.KindResticRestore, encoded, ErrSourceRestoreRightMissing)
+	if err != nil {
+		s.releaseRepo(current.repo())
+		return action.Run{}, err
+	}
+	s.auditRestore(ctx, current, params, run.ID, "")
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		defer s.releaseRepo(current.repo())
+		if _, err := s.sender.Wait(s.lifetime, run.ID); err != nil && s.lifetime.Err() == nil {
+			s.logger.Warn("restore trial not followed", "backup_id", current.ID, "run_id", run.ID, "error", err)
+		}
+	}()
+	return run, nil
+}
+
+// RestoreSteps rend les étapes cochées d'une restauration en place de cette
+// sauvegarde ; ErrBackupNotFound pour un sujet qui n'est pas le sien.
+func (s *Service) RestoreSteps(ctx context.Context, sourceID, id, subject string) ([]action.LinkStep, error) {
+	if _, err := s.OwnedBackup(ctx, sourceID, id); err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(subject, restoreSubjectPrefix+id+":") {
+		return nil, ErrBackupNotFound
+	}
+	steps, err := s.store.ChainSteps(ctx, subject)
+	if err != nil {
+		return nil, fmt.Errorf("read restore steps: %w", err)
+	}
+	return steps, nil
+}
+
+// RestoreFinished dit si la chaîne n'ira pas plus loin : un maillon a échoué,
+// ou le dernier est fait. L'écran cesse alors de relire ses étapes.
+func RestoreFinished(steps []action.LinkStep) bool {
+	if slices.ContainsFunc(steps, func(link action.LinkStep) bool { return link.State == step.StateFailed }) {
+		return true
+	}
+	return len(steps) > 0 && steps[len(steps)-1].Key == step.RestoreStart && steps[len(steps)-1].State == step.StateDone
+}
+
+// restorableService rend la sauvegarde d'un service de cette source, le
+// service, et juge que la source tient restic.restore.
+func (s *Service) restorableService(ctx context.Context, sourceID, id string) (Backup, ServiceRef, error) {
+	current, err := s.OwnedBackup(ctx, sourceID, id)
+	if err != nil {
+		return Backup{}, ServiceRef{}, err
+	}
+	if current.Scope != agentwire.ResticScopeService {
+		return Backup{}, ServiceRef{}, ErrRestoreNotService
+	}
+	service, err := s.store.ResticService(ctx, current.ServiceID)
+	if errors.Is(err, ErrServiceNotFound) {
+		return Backup{}, ServiceRef{}, ErrServiceUnknown
+	}
+	if err != nil {
+		return Backup{}, ServiceRef{}, fmt.Errorf("get declared service: %w", err)
+	}
+	source, err := s.machines.Get(ctx, current.SourceMachineID)
+	if err != nil {
+		return Backup{}, ServiceRef{}, fmt.Errorf("get source machine: %w", err)
+	}
+	if _, err := judgeRestoreRight(source, action.OrderEnd(s.now())); err != nil {
+		return Backup{}, ServiceRef{}, err
+	}
+	// R-B2-8 : jugé avant la chaîne, pas au maillon qui l'emploie — le service serait déjà arrêté.
+	if !source.Agent.OrderKinds.Announces(string(agentwire.KindResticRestore), agentwire.ResticRestoreRevision) {
+		return Backup{}, ServiceRef{}, action.ErrAgentOutdated
+	}
+	return current, service, nil
+}
+
+// restoreParams compose l'ordre d'un service : chaque partie du dernier passage
+// réussi, par l'identifiant complet de son instantané.
+func (s *Service) restoreParams(ctx context.Context, current Backup, service ServiceRef, mode string) (agentwire.ResticRestoreParams, error) {
+	target, err := repoTarget(current)
+	if err != nil {
+		return agentwire.ResticRestoreParams{}, err
+	}
+	if !isServiceFolder(service.Project) {
+		return agentwire.ResticRestoreParams{}, ErrRestoreNotDeployed
+	}
+	parts, err := s.restorableParts(ctx, current, service, mode)
+	if err != nil {
+		return agentwire.ResticRestoreParams{}, err
+	}
+	params := agentwire.ResticRestoreParams{Target: target, Mode: mode, Trial: mode == agentwire.RestoreModeBeside, Service: service.Project, Parts: parts}
+	if params.Validate() != nil {
+		return agentwire.ResticRestoreParams{}, ErrRestoreRequest
+	}
+	return params, nil
+}
+
+// restorableParts lit, dans le dernier passage réussi, ce qui se restaure : le
+// dossier, puis les exports des bases (qu'on dépose en place) et, à l'essai,
+// les volumes. Une partie réussie sans identifiant (un passage d'avant ce
+// champ) refuse tout : on ne restaure pas à moitié.
+func (s *Service) restorableParts(ctx context.Context, current Backup, service ServiceRef, mode string) ([]agentwire.RestorePart, error) {
+	history, err := s.store.ListRecentResticRuns(ctx, recentRuns)
+	if err != nil {
+		return nil, fmt.Errorf("list restic runs: %w", err)
+	}
+	record, err := lastRestorablePass(history[current.ID])
+	if err != nil {
+		return nil, err
+	}
+	content, err := s.serviceContent(ctx, service)
+	if err != nil {
+		return nil, err
+	}
+	var parts []agentwire.RestorePart
+	for _, kind := range []string{agentwire.ResticPartFolder, agentwire.ResticPartDatabase, agentwire.ResticPartVolume} {
+		for _, done := range record.Parts {
+			if done.Kind != kind || done.State != agentwire.ResticPartOK {
+				continue
+			}
+			part, wanted := restorePartOf(done, content, mode)
+			if !wanted {
+				continue
+			}
+			parts = append(parts, part)
+		}
+	}
+	if len(parts) == 0 || parts[0].Kind != agentwire.ResticPartFolder {
+		return nil, ErrRestoreNoSnapshot
+	}
+	return parts, nil
+}
+
+// lastRestorablePass rend le dernier passage réussi (le plus récent d'abord) à
+// condition que chacune de ses parties réussies dise son instantané, et que le
+// dossier en soit : un passage d'avant ce champ ne se restaure pas à moitié, et
+// « le dernier » instantané serait celui de sûreté, pris juste avant.
+func lastRestorablePass(records []RunRecord) (RunRecord, error) {
+	last := slices.IndexFunc(records, func(record RunRecord) bool { return record.State == StateSucceeded })
+	if last < 0 {
+		return RunRecord{}, ErrRestoreNoSnapshot
+	}
+	hasFolder := false
+	for _, done := range records[last].Parts {
+		if done.State != agentwire.ResticPartOK {
+			continue
+		}
+		if done.SnapshotID == "" {
+			return RunRecord{}, ErrRestoreNoSnapshot
+		}
+		hasFolder = hasFolder || done.Kind == agentwire.ResticPartFolder
+	}
+	if !hasFolder {
+		return RunRecord{}, ErrRestoreNoSnapshot
+	}
+	return records[last], nil
+}
+
+// restoreBlockers dit ce qui ferme, pour ce service, l'essai et la
+// restauration en place : la clé du refus, vide si rien. C'est ce que l'écran
+// affiche à la place du geste grisé ; le serveur refuse de même, par les mêmes
+// juges.
+func restoreBlockers(records []RunRecord, service ServiceRef) (trial, inPlace string) {
+	if _, err := lastRestorablePass(records); err != nil {
+		key, _ := refusal.KeyOf(err)
+		return key, key
+	}
+	if _, err := stopLink(service); err != nil {
+		inPlace, _ = refusal.KeyOf(err)
+	}
+	return "", inPlace
+}
+
+// restorePartOf nomme la partie à restaurer : l'export d'une base porte le
+// nom que son moteur lui donne dans l'instantané. Un volume ne se restaure pas
+// en place ; une base dont le conteneur n'est plus là n'a plus de moteur connu.
+func restorePartOf(done PartResult, content ServiceContent, mode string) (agentwire.RestorePart, bool) {
+	part := agentwire.RestorePart{Kind: done.Kind, Name: done.Name, Snapshot: done.SnapshotID}
+	switch done.Kind {
+	case agentwire.ResticPartFolder:
+		return part, true
+	case agentwire.ResticPartVolume:
+		part.Path = "/" + VolumeFileName(done.Name)
+		return part, mode == agentwire.RestoreModeBeside
+	}
+	index := slices.IndexFunc(content.Databases, func(database Database) bool { return database.Container == done.Name })
+	if index < 0 {
+		return part, false
+	}
+	part.Path = "/" + DatabaseFileName(done.Name, content.Databases[index].Engine)
+	return part, true
+}
+
+// stopLink rend le maillon qui arrête le service, nil s'il l'est déjà ; un
+// service qui n'est pas déployé n'a rien où restaurer.
+func stopLink(service ServiceRef) (*directory.Life, error) {
+	life := directory.Life(service.Life)
+	switch life {
+	case directory.LifeRunning, directory.LifeFailed, directory.LifeRolledBack, directory.LifeAwaitingDecision:
+		return &life, nil
+	case directory.LifeStopped:
+		return nil, nil
+	}
+	return nil, ErrRestoreNotDeployed
+}
+
+// restoreLinks : arrêter (si le service tourne), l'instantané de sûreté,
+// restaurer, relancer. L'instantané est pris service arrêté, sans l'export des
+// bases (un export se fait dans un conteneur qui tourne) : leurs fichiers de
+// données sont dans le dossier du service.
+func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams json.RawMessage, stop *directory.Life) []action.Link {
+	var links []action.Link
+	if stop != nil {
+		links = append(links, action.Link{
+			Key: step.RestoreStop, Judge: succeeded,
+			Send: func(ctx context.Context) (action.Run, error) { return s.lives.Stop(ctx, service.ID) },
+		})
+	}
+	return append(links,
+		action.Link{
+			Key: step.RestoreSafety,
+			Send: func(ctx context.Context) (action.Run, error) {
+				return s.startContent(ctx, current, true, current.ServiceID)
+			},
+			Judge: func(run action.Run) error {
+				if isServerFinished(run) {
+					s.noteServerFinished(s.lifetime, current, run, run)
+				}
+				return succeeded(run)
+			},
+		},
+		action.Link{
+			Key: step.RestoreData, Judge: succeeded,
+			Send: func(ctx context.Context) (action.Run, error) {
+				return s.sendForService(ctx, current.ServiceID, current.SourceMachineID, agentwire.KindResticRestore, restoreParams, ErrSourceRestoreRightMissing)
+			},
+		},
+		action.Link{
+			Key: step.RestoreStart, Judge: succeeded,
+			Send: func(ctx context.Context) (action.Run, error) { return s.lives.Start(ctx, service.ID) },
+		},
+	)
+}
+
+// succeeded juge l'issue d'un maillon : l'ordre a réussi, sinon la chaîne s'arrête.
+func succeeded(run action.Run) error {
+	if run.State == action.StateSucceeded {
+		return nil
+	}
+	return fmt.Errorf("%w: %s %s", action.ErrLinkFailed, run.State, run.Reason)
+}
+
+func (s *Service) freshRestoreSubject(current Backup) (string, error) {
+	fresh, err := ident.New()
+	if err != nil {
+		return "", fmt.Errorf("draw restore subject: %w", err)
+	}
+	return restoreSubjectPrefix + current.ID + ":" + fresh, nil
+}
+
+// auditRestore garde qui, quoi, quel mode et les instantanés exacts restaurés.
+func (s *Service) auditRestore(ctx context.Context, current Backup, params agentwire.ResticRestoreParams, runID, subject string) {
+	snapshots := make([]string, 0, len(params.Parts))
+	for _, part := range params.Parts {
+		snapshots = append(snapshots, part.Kind+":"+part.Snapshot)
+	}
+	mode := params.Mode
+	if params.Trial {
+		mode = "trial"
+	}
+	details := audit.Details{
+		"source_machine_id": current.SourceMachineID, "service_id": current.ServiceID,
+		"mode": mode, "snapshots": strings.Join(snapshots, ","),
+	}
+	if runID != "" {
+		details["run_id"] = runID
+	}
+	if subject != "" {
+		details["subject"] = subject
+	}
+	s.auditor.Record(ctx, audit.Event{Action: audit.ResticBackupRestore, ObjectID: current.ID, ObjectName: current.Name, Details: details})
+}
