@@ -3499,7 +3499,7 @@ version déclarée de l'unité puis redéploie son service.
 
 Un service lancé à la main porte la marque « non géré » (`mark =
 "unmanaged"` dans l'API : mode `observed` et des conteneurs rattachés,
-`directory.MarkOf` ; `free` : « Compose à toi ») ; son bouton principal est
+`directory.MarkOf` ; `free` : « Compose à vous ») ; son bouton principal est
 « Prendre en main » (R-MODE-5, R-MODE-7, D1 §3, T06-14, ARB-77). Trois gestes,
 des commandes à copier, aucune à écrire.
 
@@ -6474,7 +6474,7 @@ jetons lisent la même fonction.
 | `alert_open` | `alert.Engine.List(open)` : **toute** alerte ouverte, `probe_password_removed` comprise (C-8) ; un genre d'alerte nouveau n'a rien à déclarer ici | le type de l'objet de l'alerte (`probe`, `container`…) | l'ouverture | `/alertes/alerte/{id}` (`alert.ScreenPath`) |
 | `deploy_failed` | `directory.ShownStates` : un service géré ou libre en échec (`life = failed`) | `service` | la dernière écriture du service (`updated_at`) : aucune date de changement d'état n'est gardée | `/services/annuaire/{id}` |
 | `rolled_back` | idem : revenu à la version d'avant | `service` | idem | idem |
-| `awaiting_decision` | idem : une version attend ta décision | `service` | idem | idem |
+| `awaiting_decision` | idem : une version attend votre décision | `service` | idem | idem |
 | `stopped_by_error` | idem : un service lancé à la main en échec (un conteneur sorti en erreur, mort, qui redémarre ou dont la santé est mauvaise) | `service` | idem | idem |
 
 - **Une ligne par sujet** (QA-32) : `alert_open` exclut les alertes dont le
@@ -6508,7 +6508,7 @@ jetons lisent la même fonction.
   groupes reçus tels quels, sans tri, regroupement, filtre ni ajout. Un pli
   fermé par groupe, son titre et son compte ; un clic le déplie sur ses
   lignes. Une alerte se lit par son titre (`alert.kind_<alert_kind>`) puis son
-  objet ; une demande ou une machine, par son nom. Vide : « Rien ne t'attend. ». Elle remplace la
+  objet ; une demande ou une machine, par son nom. Vide : « Rien ne vous attend. ». Elle remplace la
   carte « À configurer ». La tuile Alertes ne choisit plus de « plus
   urgente » (T05-20) : elle compte.
 
@@ -6521,7 +6521,7 @@ navigateur : chaque bloc rend une lecture du serveur.
 | --- | --- | --- |
 | Bande de chiffres | `GET /api/counts` (machines, conteneurs, sondes et certificats, tâches, alertes) ; `GET /api/backups/overview` pour Sauvegardes | Dès qu'une machine existe |
 | Premiers pas | `GET /api/first-steps` | Tant qu'une ligne n'est pas faite |
-| À traiter | `GET /api/attention` (« Comment la liste « à traiter » se lit ») | Toujours ; vide : « Rien ne t'attend. » |
+| À traiter | `GET /api/attention` (« Comment la liste « à traiter » se lit ») | Toujours ; vide : « Rien ne vous attend. » |
 | Gestes à confirmer | `GET /api/verb-requests` | Tant qu'une demande attend ; seul lieu de la confirmation jusqu'à T11-17 |
 | Ce qui tourne | `GET /api/machines`, `GET /api/projects`, `GET /api/directory/services`, ressources | Dès qu'une machine existe |
 
@@ -7662,7 +7662,7 @@ déclarées.
 
 | Qui déclare | Réponse |
 | --- | --- |
-| Une personne, sans accord | `422 directory.registry_local` : l'écran pose la question `directory.registry_local_question` (« Ce registre est sur ta machine ou ton réseau ? ») ; « Confirmer » renvoie le même corps avec `local_registry: true` (`withLocalRegistry`, seul lieu qui pose la clé), « Annuler » n'écrit rien. Une file unique, `useLocalRegistryQuestions`, sert l'assistant (`ServiceWizard`), « Accepter » une proposition (liste `Proposals`, fiche d'un conteneur `DirectoryCard`) et « Tout accepter » |
+| Une personne, sans accord | `422 directory.registry_local` : l'écran pose la question `directory.registry_local_question` (« Ce registre est sur votre machine ou votre réseau ? ») ; « Confirmer » renvoie le même corps avec `local_registry: true` (`withLocalRegistry`, seul lieu qui pose la clé), « Annuler » n'écrit rien. Une file unique, `useLocalRegistryQuestions`, sert l'assistant (`ServiceWizard`), « Accepter » une proposition (liste `Proposals`, fiche d'un conteneur `DirectoryCard`) et « Tout accepter » |
 | « Tout accepter » | Chaque proposition part l'une après l'autre ; celles qui passent restent acceptées, les autres refus sont nommés dans la note. Chaque proposition refusée faute d'accord reçoit ensuite la question, une à la fois, avec son nom ; « Confirmer » renvoie le corps déjà envoyé, sans relire la proposition |
 | Une personne, avec `local_registry: true` dans le corps | Écrit |
 | Une personne, nom non résolu | Écrit, sans question : le serveur ne résout pas comme la machine qui tire |

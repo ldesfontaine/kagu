@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -250,6 +251,35 @@ func TestR_G1_11_JobsHelpNeverPresentsABackupAsAJob(t *testing.T) {
 			if strings.Contains(text, "sauvegarde") || strings.Contains(text, "backup") {
 				t.Errorf("%s: %s presents a backup: %q", code, key, text)
 			}
+		}
+	}
+}
+
+// Pronoms et possessifs du tutoiement, mots entiers ; les verbes à l'impératif
+// ne se détectent pas sans faux positifs (« Pose » décrit aussi un verbe à la 3e personne).
+var informalFrench = regexp.MustCompile(`(?i)(^|[^\p{L}'’])(ton|ta|tes|tu|toi|te)($|[^\p{L}])|(^|[^\p{L}])t['’]`)
+
+// Ces mots ne sont pas des pronoms : « ton » est la teinte d'une couleur,
+// « tu » le participe de « se taire ».
+var notAPronoun = map[string]string{
+	"visual.states.unknown_tone": "ton = teinte",
+	"visual.tone.title":          "ton = teinte",
+	"alert.delivery_muted":       "tu = participe de taire",
+}
+
+// Le catalogue français vouvoie partout : aucune forme du tutoiement ne revient.
+func TestR_FIX_ARB104_PERSONNE_FrenchCatalogAddressesOnlyInThePolite(t *testing.T) {
+	catalogs, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := catalogs["fr"]
+	for _, key := range catalog.Keys() {
+		if _, ok := notAPronoun[key]; ok {
+			continue
+		}
+		if match := informalFrench.FindString(catalog.Get(key)); match != "" {
+			t.Errorf("fr: %s uses the informal person (%q)", key, match)
 		}
 	}
 }
