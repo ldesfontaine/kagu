@@ -63,14 +63,17 @@ func TestR_D1_5_AUnitWithoutNewFieldRendersTodaysBytes(t *testing.T) {
 }
 
 // R-B2-13 : le serveur n'envoie un déploiement qu'à un agent qui annonce
-// docker.deploy@3 et docker.update@3. Sinon : deploy.agent_too_old avant l'envoi, aucun run.
-func TestR_B2_13_NoDeployToAnAgentWithoutDockerDeploy3(t *testing.T) {
+// docker.deploy et docker.update au numéro courant (ARB-104). Sinon :
+// deploy.agent_too_old avant l'envoi, aucun run.
+func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 	ctx := context.Background()
 	old := map[string]machine.OrderKinds{
-		"rien d'annoncé (protocole 2)": nil,
-		"docker.deploy@1":              {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
-		"docker.update seul":           {string(agentwire.KindDockerUpdate): agentwire.DockerDeployRevision},
-		"@2 des deux genres":           {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
+		"rien d'annoncé (protocole 2)":    nil,
+		"docker.deploy@1":                 {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
+		"docker.update seul":              {string(agentwire.KindDockerUpdate): agentwire.DockerDeployRevision},
+		"@2 des deux genres":              {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
+		"docker.deploy@3,docker.update@3": {string(agentwire.KindDockerDeploy): 3, string(agentwire.KindDockerUpdate): 3},
+		"docker.deploy@4,docker.update@3": {string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3},
 	}
 	for name, kinds := range old {
 		t.Run(name, func(t *testing.T) {
@@ -90,11 +93,11 @@ func TestR_B2_13_NoDeployToAnAgentWithoutDockerDeploy3(t *testing.T) {
 			}
 		})
 	}
-	t.Run("docker.deploy@3", func(t *testing.T) {
+	t.Run("au numéro courant", func(t *testing.T) {
 		b := newBench("observe,docker.deploy,docker.update", fakeRuns{})
 		b.machines.status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): agentwire.DockerDeployRevision, string(agentwire.KindDockerUpdate): agentwire.DockerDeployRevision}
 		if _, err := b.service.Deploy(ctx, serviceID, nil, ""); err != nil || len(b.sender.sent) != 1 {
-			t.Fatalf("deploy to an agent that announces docker.deploy@3: %v, sent %d", err, len(b.sender.sent))
+			t.Fatalf("deploy to an agent at the current revision: %v, sent %d", err, len(b.sender.sent))
 		}
 	})
 	// L'agent de ce binaire reçoit les déploiements de son serveur.

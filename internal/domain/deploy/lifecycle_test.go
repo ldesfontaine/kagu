@@ -275,6 +275,39 @@ func planNames(plan deletion.Plan, kind deletion.Kind) bool {
 	return false
 }
 
+// R-D5-15 : le dialogue de purge du proxy dit sa contrepartie, la place du
+// proxy qui se rend ; celui d'un service ordinaire ne la nomme pas.
+func TestR_D5_15_ThePurgePlanOfTheProxyNamesItsSeat(t *testing.T) {
+	b := newPurgeBench(t)
+	ctx := context.Background()
+	plan, err := b.directory.DeleteServicePlan(ctx, b.service.ID)
+	if err != nil || planNames(plan, deletion.KindProxySeat) {
+		t.Fatalf("an ordinary service names the proxy seat: %+v %v", plan, err)
+	}
+	base, err := b.directory.CreateProject(ctx, directory.ProjectDefinition{Name: directory.BaseProjectName, Title: "Socle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, _ := base.Main()
+	proxy, err := b.directory.CreateService(ctx, directory.ServiceDefinition{
+		MachineID: purgeMachineID, Name: "proxy", Title: "Proxy", Nature: directory.NatureInfra, Provides: []directory.Capability{directory.CapabilityProxy},
+		Origin: directory.OriginCompose, ComposeProject: "socle_proxy", EnvironmentID: main.ID,
+		Units: []directory.UnitDefinition{{Name: "proxy", Image: "traefik", Version: "v3.5.3"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.directory.ManageService(ctx, proxy.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.directory.SetServiceLife(ctx, proxy.ID, directory.LifeRemoved); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := b.directory.DeleteServicePlan(ctx, proxy.ID); err != nil || !planNames(plan, deletion.KindProxySeat) {
+		t.Fatalf("the proxy purge plan does not name its seat: %+v %v", plan, err)
+	}
+}
+
 // Le dialogue « Purger » liste, avant qu'on tape le nom, la sonde qui se
 // détache et le membre de page de statut qui part avec le service (D1
 // « Purger, dans l'ordre ») ; rien ne retient la purge d'un service retiré.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -112,6 +113,12 @@ type updateMarker struct {
 	Restarts map[string]int `json:"restarts,omitempty"`
 	// Les étapes et le rapport de la montée, notés quand la fenêtre s'ouvre.
 	Trail deployTrail `json:"trail"`
+	// Keep : une santé mauvaise ne fait pas revenir (R-D2-5, R-VIE-4) ;
+	// First : un premier déploiement, sans version d'avant gardée ;
+	// FirstStart : la commande à lancer une fois la santé bonne (R-D2-15).
+	Keep       bool                   `json:"keep,omitempty"`
+	First      bool                   `json:"first,omitempty"`
+	FirstStart *agentwire.UnitCommand `json:"first_start,omitempty"`
 }
 
 var errMarkerCorrupt = errors.New("service update marker unreadable")
@@ -134,6 +141,10 @@ func (m updateMarker) validate() error {
 		return errors.New("safety")
 	case m.Env != envUntouched && m.Env != envRestore && m.Env != envRemove:
 		return fmt.Errorf("env %q", m.Env)
+	case m.First && m.Phase == phaseRestoring:
+		return errors.New("a first deployment has nothing to go back to")
+	case m.FirstStart != nil && (!shape.UnitName(m.FirstStart.Unit) || !agentwire.IsUnitCommand(m.FirstStart.Command)):
+		return errors.New("first start")
 	}
 	if _, ok := step.CleanAll(m.Trail.Steps, agentwire.MaxActionSteps); !ok {
 		return errors.New("steps")
@@ -247,6 +258,8 @@ func (w *updateWatches) veto(project string) bool {
 
 // armRollback garde la version d'avant et écrit le marqueur, avant toute
 // écriture du service. Ce qu'il refuse ne laisse rien de plus que des copies.
+// Un premier déploiement n'a rien à garder : le marqueur seul rouvre la
+// fenêtre après un redémarrage de l'agent.
 func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, error) {
 	project := job.params.Project
 	if t.stateDir == nil {
@@ -255,13 +268,20 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	if _, found, err := t.loadMarker(project); found || err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonBusy, fmt.Errorf("an update of %s is already being judged", project))
 	}
-	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
-		return updateMarker{}, refuseWith(agentwire.ReasonNoPrevious, err)
-	}
 	marker := updateMarker{
 		RunID: job.runID, Project: project, Folder: job.params.Folder, Phase: phaseWatching, Safety: *job.params.Rollback,
 		Deadline: t.now().Add(time.Duration(job.params.Rollback.HealthWindowSeconds) * time.Second),
 		Restarts: t.restartCounts(context.Background(), project),
+		Keep:     job.params.KeepsOnFailure(), First: !job.update, FirstStart: job.params.FirstStart,
+	}
+	if marker.First {
+		if err := t.saveMarker(marker); err != nil {
+			return updateMarker{}, refuseWith(agentwire.ReasonStateUnwritable, err)
+		}
+		return marker, nil
+	}
+	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
+		return updateMarker{}, refuseWith(agentwire.ReasonNoPrevious, err)
 	}
 	if job.hasEnv {
 		marker.Env = envRemove
@@ -495,13 +515,19 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 			window.trail.tick(step.DeployHealth, step.StateDone, t.now())
 			window.trail.Report.JudgedBy = judgedByOf(judged)
 			output = append(output, stdout("healthy"))
+			if marker.FirstStart != nil {
+				return t.runFirstStart(ctx, dir, window, output)
+			}
 			return output, t.finishMarker(marker.Project)
 		}
 		if !composeFailed {
 			window.trail.tick(step.DeployHealth, step.StateFailed, t.now())
 		}
-		output = append(output, stdout(unhealthyLine(outcome, composeFailed)))
 		journal = t.journalOf(ctx, marker.Project, judged, dir)
+		if marker.Keep || marker.First {
+			return t.keepUnhealthy(window, output, journal, outcome, composeFailed)
+		}
+		output = append(output, stdout(unhealthyLine(outcome, composeFailed)))
 		marker.Phase = phaseRestoring
 		marker.Trail = *window.trail
 		marker.Deadline = t.now().Add(time.Duration(marker.Safety.HealthWindowSeconds) * time.Second)
@@ -522,6 +548,73 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 	}
 	output = append(output, stdout("restored previous version"))
 	return output, &orderError{reason: agentwire.ReasonRolledBackVersion, cause: errors.New("the new version did not become healthy"), journal: journal}
+}
+
+// keepUnhealthy clôt une montée qui ne tient pas sans revenir (R-D2-5,
+// R-VIE-4) : la base a pu migrer, une personne tranche entre garder et
+// revenir. Le veto d'une sonde ne fait pas revenir non plus. Rien n'est
+// remis, aucun second up ; le journal des conteneurs en défaut est rapporté.
+// Un premier déploiement dont Compose a échoué le dit comme avant. Un
+// premier déploiement sans « ne pas revenir » (first_start seul) n'a rien où
+// revenir ni rien à trancher : first_deploy_unhealthy.
+func (t dockerTools) keepUnhealthy(window *healthWindow, output []agentwire.OutputLine, journal []string, outcome watchOutcome, composeFailed bool) ([]agentwire.OutputLine, error) {
+	marker := window.marker
+	output = append(output, stdout(keptLine(marker, outcome, composeFailed)))
+	if err := t.finishMarker(marker.Project); err != nil {
+		return output, err
+	}
+	reason := agentwire.ReasonUnhealthyKept
+	switch {
+	case composeFailed && marker.First:
+		reason = agentwire.ReasonComposeFailed
+	case !marker.Keep:
+		reason = agentwire.ReasonFirstDeployUnhealthy
+	}
+	return output, &orderError{reason: reason, cause: errors.New("the new version did not become healthy, not going back"), journal: journal}
+}
+
+func keptLine(marker updateMarker, outcome watchOutcome, composeFailed bool) string {
+	switch {
+	case !marker.Keep && composeFailed:
+		return "compose failed: first deployment, nothing to go back to"
+	case !marker.Keep:
+		return "not healthy in time: first deployment, nothing to go back to"
+	case composeFailed:
+		return "compose failed: not going back, the data may have changed"
+	case outcome == watchVetoed:
+		return "rollback requested by the server: not going back, the data may have changed"
+	}
+	return "not healthy in time: not going back, the data may have changed"
+}
+
+// runFirstStart lance la commande de premier démarrage, une fois la santé
+// bonne (R-D2-15), dans un conteneur jetable de son unité. Sa sortie est
+// masquée comme celle de Compose. Si elle échoue, le service reste tel quel
+// (ses conteneurs tournent, leur journal se lit) : first_start_failed.
+func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *healthWindow, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
+	marker := window.marker
+	window.trail.tick(step.DeployFirstStart, step.StateRunning, t.now())
+	lines, err := t.compose.Run(ctx, path.Join(window.root, marker.Folder), marker.Project, marker.FirstStart.Unit, true, marker.FirstStart.Command)
+	if isAgentStopping(err) {
+		// Pas de verdict : le marqueur reste, la reprise rejuge et relance.
+		return output, err
+	}
+	window.trail.tick(step.DeployFirstStart, stepStateOf(err), t.now())
+	output = withLastLines(output, redactLines(lines, envSecrets(envOf(dir, dockerJob{}), t.logger), redactedText))
+	if finishErr := t.finishMarker(marker.Project); finishErr != nil {
+		return output, finishErr
+	}
+	if err != nil {
+		return output, failWith(agentwire.ReasonFirstStartFailed, err)
+	}
+	return output, nil
+}
+
+// withLastLines ajoute des lignes à une sortie, puis garde ses dernières
+// lignes : un résultat en porte au plus MaxOutputLines.
+func withLastLines(output, lines []agentwire.OutputLine) []agentwire.OutputLine {
+	output = append(output, lines...)
+	return output[max(len(output)-agentwire.MaxOutputLines, 0):]
 }
 
 func unhealthyLine(outcome watchOutcome, composeFailed bool) string {
@@ -655,11 +748,11 @@ func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob
 	summary = append(summary, written...)
 	job.trail.tick(step.DeployFiles, stepStateOf(err), t.now())
 	if err != nil {
-		// Rien n'a encore tourné : la version d'avant est remise telle quelle.
-		if restoreErr := restoreFiles(dir, marker); restoreErr != nil {
-			return summary, nil, t.rollbackFailed(marker.Project, nil, errors.Join(err, restoreErr))
-		}
-		return summary, nil, errors.Join(err, t.removeMarker(marker.Project))
+		return summary, nil, t.abandonBeforeUp(dir, marker, err)
+	}
+	ran, err := t.runPreDeploy(ctx, dir, job)
+	if err != nil {
+		return withLastLines(summary, ran), nil, t.abandonBeforeUp(dir, marker, err)
 	}
 	env := envOf(dir, job)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
@@ -678,6 +771,41 @@ func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob
 		t.logger.Warn("service update marker not updated with its steps", "project", marker.Project, "error", err)
 	}
 	return output, t.openWindow(job.root, marker, output, job.trail), nil
+}
+
+// abandonBeforeUp clôt une montée arrêtée avant up : rien n'a tourné, la
+// version d'avant est remise telle quelle. Un premier déploiement n'en a
+// pas : deployService retire le dossier.
+func (t dockerTools) abandonBeforeUp(dir *os.Root, marker updateMarker, cause error) error {
+	if !marker.First {
+		if restoreErr := restoreFiles(dir, marker); restoreErr != nil {
+			return t.rollbackFailed(marker.Project, nil, errors.Join(cause, restoreErr))
+		}
+	}
+	return errors.Join(cause, t.removeMarker(marker.Project))
+}
+
+// runPreDeploy lance les commandes d'avant, dans l'ordre, chacune dans un
+// conteneur jetable de son unité, sur l'image du compose qui vient d'être
+// écrit : la nouvelle (R-D2-6). La première qui échoue arrête les suivantes,
+// et up ne part pas. Sur une montée, les dépendances qui tournent servent la
+// commande telles quelles (--no-deps) : un échec laisse l'ancienne version
+// entière ; au premier déploiement, Compose les démarre. La sortie est
+// masquée comme celle de Compose ; seule celle d'un échec revient. Le
+// rapport note qu'elles ont été lancées.
+func (t dockerTools) runPreDeploy(ctx context.Context, dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
+	if len(job.params.PreDeploy) == 0 {
+		return nil, nil
+	}
+	job.trail.Report.PreDeployRan = true
+	secrets := envSecrets(envOf(dir, job), t.logger)
+	for _, command := range job.params.PreDeploy {
+		lines, err := t.compose.Run(ctx, path.Join(job.root, job.params.Folder), job.params.Project, command.Unit, !job.update, command.Command)
+		if err != nil {
+			return redactLines(lines, secrets, redactedText), failWith(agentwire.ReasonPreDeployFailed, err)
+		}
+	}
+	return nil, nil
 }
 
 // resumeUpdates reprend les montées qu'un redémarrage de l'agent a coupées

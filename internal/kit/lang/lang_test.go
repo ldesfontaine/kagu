@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -249,6 +250,63 @@ func TestR_G1_11_JobsHelpNeverPresentsABackupAsAJob(t *testing.T) {
 			}
 			if strings.Contains(text, "sauvegarde") || strings.Contains(text, "backup") {
 				t.Errorf("%s: %s presents a backup: %q", code, key, text)
+			}
+		}
+	}
+}
+
+// Pronoms et possessifs du tutoiement, mots entiers.
+var informalFrench = regexp.MustCompile(`(?i)(^|[^\p{L}'’])(ton|ta|tes|tu|toi|te)($|[^\p{L}])|(^|[^\p{L}])t['’]`)
+
+// Impératif suivi d'un pronom (« renouvelle-le ») : au vouvoiement, le verbe
+// finit en -ez, sauf « faites » et « dites ».
+var imperativeWithPronoun = regexp.MustCompile(`(\p{L}+)-(le|la|les|lui|en|y|moi)($|[^\p{L}])`)
+
+// Impératif nu après « : », « ; », « , » ou « ou », ou derrière « Ne » en tête
+// de phrase (« Ne continue pas »). Liste fermée, et seule la place distingue
+// l'impératif : en tête de texte, le verbe décrit (« Retire un lien… »).
+var informalImperative = regexp.MustCompile(`(?i)([:;,] | ou |(^|[.!?] )ne )(vérifie|corrige|regarde|renouvelle|donne|pose|ajoute|choisis|ouvre|colle|copie|lance|relance|retire|attends|mets|prends|fais|lis|continue)($|[^\p{L}])`)
+
+func politeImperative(verb string) bool {
+	return strings.HasSuffix(verb, "ez") || verb == "faites" || verb == "dites"
+}
+
+// Ces mots ne sont pas des pronoms : « ton » est la teinte d'une couleur,
+// « tu » le participe de « se taire ».
+var notAPronoun = map[string]string{
+	"visual.states.unknown_tone": "ton = teinte",
+	"visual.tone.title":          "ton = teinte",
+	"alert.delivery_muted":       "tu = participe de taire",
+}
+
+// Ces textes décrivent ce que fait l'agent ou le verbe, à la 3e personne.
+var notAnImperative = map[string]string{
+	"machine.agent_update_confirm":                "l'agent télécharge…, vérifie sa signature",
+	"machine.agent_migration_text":                "le bloc télécharge…, vérifie sa somme",
+	"api_token.verb_machine_public_name_set_text": "le verbe pose, change ou retire",
+	"api_token.verb_link_remove_text":             "le verbe ne retire jamais un lien tiré",
+}
+
+// Le catalogue français vouvoie partout : aucune forme du tutoiement ne revient.
+func TestR_FIX_ARB104_PERSONNE_FrenchCatalogAddressesOnlyInThePolite(t *testing.T) {
+	catalogs, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := catalogs["fr"]
+	for _, key := range catalog.Keys() {
+		text := catalog.Get(key)
+		_, exempt := notAPronoun[key]
+		if match := informalFrench.FindString(text); match != "" && !exempt {
+			t.Errorf("fr: %s uses the informal person (%q)", key, match)
+		}
+		_, describes := notAnImperative[key]
+		if match := informalImperative.FindString(text); match != "" && !describes {
+			t.Errorf("fr: %s uses the informal imperative (%q)", key, match)
+		}
+		for _, groups := range imperativeWithPronoun.FindAllStringSubmatch(text, -1) {
+			if !politeImperative(strings.ToLower(groups[1])) {
+				t.Errorf("fr: %s uses the informal imperative (%q)", key, groups[0])
 			}
 		}
 	}

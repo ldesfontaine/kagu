@@ -195,9 +195,11 @@ func TestR_D2_7_TheFiftyFirstDropsTheOldestNeverTheActive(t *testing.T) {
 }
 
 // La purge s'arrête à ce qu'elle a le droit d'effacer : la plus vieille qui
-// n'est pas à garder part, même si trois plus vieilles restent. Une
-// awaiting_decision n'existe pas avant T06-20, qui la clôt (abandoned) dans la
-// transaction du déploiement suivant : ce cas se relit alors.
+// n'est pas à garder part. Une awaiting_decision est close (abandoned) par
+// le déploiement suivant dans sa transaction, avant la purge (T06-20) : elle
+// n'est plus à garder et part la première ; l'active et celle vers laquelle
+// elle reviendrait restent. La règle pure (jamais une awaiting_decision) est
+// tenue par deploy.ReleasesToDrop.
 func TestR_D2_7_NothingThatMustStayIsDropped(t *testing.T) {
 	db := releasesBench(t)
 	mustInsertRelease(t, db, "svc_a", 1, "awaiting_decision")
@@ -211,8 +213,8 @@ func TestR_D2_7_NothingThatMustStayIsDropped(t *testing.T) {
 
 	kept := strings.Split(text(t, db, `SELECT group_concat(number || ':' || state) FROM (
 		SELECT number, state FROM service_releases WHERE service_id = 'svc_a' AND number <= 4 ORDER BY number)`), ",")
-	if strings.Join(kept, ",") != "1:awaiting_decision,2:superseded,3:active" {
-		t.Fatalf("kept %v: release 4 (failed) goes, the three others stay", kept)
+	if strings.Join(kept, ",") != "2:superseded,3:active,4:failed" {
+		t.Fatalf("kept %v: release 1, abandoned by the new deployment, goes first", kept)
 	}
 }
 

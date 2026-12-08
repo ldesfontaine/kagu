@@ -190,6 +190,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		releases = release.NewLibrary(stateDir, releaseKeys)
 		actions.SetReleases(releases, version.Number())
 		catalogModels = catalog.New(releases, db, manifest.CatalogRules(), logger)
+		catalogModels.SetAlerter(alerts)
 	} else {
 		logger.Info("no release key embedded: agent updates are off")
 	}

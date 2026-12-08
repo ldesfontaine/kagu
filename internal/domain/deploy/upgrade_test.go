@@ -59,6 +59,10 @@ func (w *world) RenameServiceRelease(context.Context, string, int, string) error
 
 func (w *world) FillReleaseFiles(context.Context, directory.ServiceDefinition) error { return nil }
 
+func (w *world) KeepAwaitingRelease(context.Context, string, time.Time) (int, error) {
+	return 0, deploy.ErrNoDecisionAwaits
+}
+
 // NoteLateReport fait ce que le store fait : la raison se pose une fois, sur
 // une version en échec close par le serveur.
 func (w *world) NoteLateReport(_ context.Context, runID, reason string) (bool, error) {

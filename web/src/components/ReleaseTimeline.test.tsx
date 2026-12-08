@@ -77,6 +77,7 @@ function release(number: number, shown: string, over: Partial<ServiceRelease> = 
     label: "5.96",
     shown_label: shown,
     reverts_number: null,
+    pre_deploy_ran: false,
     revertible: false,
     revert_refusal: "",
     ...over,
