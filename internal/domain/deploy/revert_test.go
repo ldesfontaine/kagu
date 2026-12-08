@@ -110,7 +110,7 @@ func TestR_D2_3_ARevertRefusedByTheLockWritesNothing(t *testing.T) {
 	b.deployedWith(t, b.service, map[string]string{"app": revertDigest("a"), "db": revertDigest("d")})
 	b.changeUnits(t, b.service)
 	b.redeployedWith(t, b.service, agentwire.ActionSucceeded, "", map[string]string{"app": revertDigest("b"), "db": revertDigest("d"), "cache": revertDigest("c")})
-	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, ""); err != nil {
+	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	declared := revertDefinition(t, b.declaration(t, b.service.ID))
@@ -165,7 +165,7 @@ func TestR_D2_3_TheNewReleaseSaysItRevertsN(t *testing.T) {
 func TestR_VIE_2_RevertNeverTouchesData(t *testing.T) {
 	b := newRevertBench(t)
 	env := "DB_PASSWORD=premier\n" // gitleaks:allow
-	first, err := b.deployer.Deploy(operator(), b.service.ID, &env, "")
+	first, err := b.deployer.Deploy(operator(), b.service.ID, &env, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

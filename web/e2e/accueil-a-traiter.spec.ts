@@ -169,7 +169,7 @@ test("« À traiter » : un clic déplie un genre, chaque lien mène à l'écran
   expect(findings.unknown()).toEqual([]);
 });
 
-test("« À traiter » vide : « Rien ne t'attend. »", async ({ page, findings }) => {
+test("« À traiter » vide : « Rien ne vous attend. »", async ({ page, findings }) => {
   findings.where = "/ (À traiter vide)";
   await page.route("**/api/attention", (route) => route.fulfill({ json: { groups: [] } }));
   await page.goto("/");
@@ -180,7 +180,7 @@ test("« À traiter » vide : « Rien ne t'attend. »", async ({ page, findings 
 });
 
 // La lecture qui échoue est voulue : le parcours sans registre d'anomalies.
-plain("« À traiter » en échec : l'erreur, jamais « Rien ne t'attend. »", async ({ page }) => {
+plain("« À traiter » en échec : l'erreur, jamais « Rien ne vous attend. »", async ({ page }) => {
   await page.route("**/api/attention", (route) => route.fulfill({ status: 500, json: { error: "internal" } }));
   await page.goto("/");
   const card = attentionCard(page);

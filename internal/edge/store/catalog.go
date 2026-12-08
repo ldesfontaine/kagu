@@ -13,24 +13,32 @@ import (
 var _ catalog.Store = (*DB)(nil)
 
 // AddReleaseModel range une version d'un modèle venue de l'archive signée de
-// la version release. Une version d'un modèle ne se réécrit pas : la même
-// version déjà là, du même contenu et de la même source, ne change rien ;
-// toute autre ligne de ce nom et de cette version reste telle qu'elle est
-// (catalog.Taken), qu'elle vienne d'une autre livraison ou d'un import.
+// la version release. Une version d'un modèle de livraison ne se réécrit pas :
+// la même version déjà là, du même contenu, ne change rien ; avec un autre
+// contenu, elle reste telle qu'elle est (catalog.Taken). Un modèle officiel
+// entre toujours face à un import (R-D6-4) : il prend la place de l'import de
+// même nom et de même version (catalog.Replaced) ; les autres versions
+// importées de ce nom restent en base, écartées par ImportsSetAside.
 func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release string, at time.Time) (catalog.Outcome, error) {
 	outcome := catalog.Added
 	err := db.inTx(ctx, "add catalog model", func(tx *sql.Tx) error {
 		var source, digest string
 		err := tx.QueryRowContext(ctx, `SELECT source, digest FROM catalog_models WHERE name = ? AND version = ?`,
 			model.Name, model.Version).Scan(&source, &digest)
-		if err == nil {
+		switch {
+		case err == nil && source == "release":
 			outcome = catalog.Taken
-			if source == "release" && digest == model.Digest {
+			if digest == model.Digest {
 				outcome = catalog.Unchanged
 			}
 			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		case err == nil:
+			outcome = catalog.Replaced
+			if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_models WHERE name = ? AND version = ? AND source = 'import'`,
+				model.Name, model.Version); err != nil {
+				return err
+			}
+		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
 		// icon, icon_type, cover et cover_type restent nuls : l'icône et
@@ -44,6 +52,37 @@ func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release 
 		return err
 	})
 	return outcome, err
+}
+
+// importSetAside est la seule définition du masque (R-D6-4, ARB-103) : une
+// version importée dont le nom est devenu celui d'un modèle officiel. Elle
+// reste en base, mais ne se liste ni ne s'installe : toute lecture du
+// catalogue qui propose un modèle (T08-03, T08-04) l'écarte par
+// « NOT (importSetAside) ». Le masque se dérive des lignes, sans colonne :
+// un import n'entre jamais sous un nom officiel (judgeImported), donc un nom
+// officiel suffit à dire qu'il est écarté. La garde
+// TestR_D6_4_NoCatalogReadOffersAnImportSetAside nomme toute fonction ou
+// constante qui cite catalog_models : une lecture nouvelle y entre après avoir
+// posé « NOT (importSetAside) ».
+const importSetAside = `source = 'import' AND name IN (SELECT name FROM catalog_models WHERE source = 'release')`
+
+// ImportsSetAside dit les versions importées écartées par le masque.
+func (db *DB) ImportsSetAside(ctx context.Context) ([]catalog.ModelRef, error) {
+	rows, err := db.sql.QueryContext(ctx, `SELECT name, version FROM catalog_models WHERE `+importSetAside+`
+		ORDER BY name, version`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var setAside []catalog.ModelRef
+	for rows.Next() {
+		var ref catalog.ModelRef
+		if err := rows.Scan(&ref.Name, &ref.Version); err != nil {
+			return nil, err
+		}
+		setAside = append(setAside, ref)
+	}
+	return setAside, rows.Err()
 }
 
 const catalogModelColumns = `name, version, source, digest, title, summary, category, nature,

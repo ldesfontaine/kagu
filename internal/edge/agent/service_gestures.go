@@ -72,6 +72,12 @@ func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGestu
 	if err != nil {
 		return nil, err
 	}
+	var released []agentwire.OutputLine
+	if gesture.kind == agentwire.KindDockerPurge {
+		if released, err = t.releaseProxySeat(ctx, gesture.params.ServiceID); err != nil {
+			return released, err
+		}
+	}
 	var dir *os.Root
 	if base != nil {
 		defer base.Close()
@@ -81,7 +87,7 @@ func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGestu
 	}
 	if dir == nil {
 		if gesture.kind == agentwire.KindDockerPurge {
-			return []agentwire.OutputLine{stdout(gesture.params.Folder + " already erased")}, nil
+			return append(released, stdout(gesture.params.Folder+" already erased")), nil
 		}
 		return nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", gesture.params.Folder))
 	}
@@ -95,7 +101,8 @@ func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGestu
 	case agentwire.KindDockerRemove:
 		return composeResult(t.compose.Down(ctx, dirPath, project))
 	case agentwire.KindDockerPurge:
-		return t.purgeServiceDir(ctx, base, gesture)
+		output, err := t.purgeServiceDir(ctx, base, gesture)
+		return append(released, output...), err
 	}
 	return nil, failWith(agentwire.ReasonBadOrder, fmt.Errorf("%s is not a service gesture", gesture.kind))
 }

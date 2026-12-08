@@ -204,6 +204,8 @@ func changeField(t *testing.T, value reflect.Value, name string) {
 		value.SetBool(!value.Bool())
 	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.String:
 		value.Set(reflect.Append(value, reflect.ValueOf("x").Convert(value.Type().Elem())))
+	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Slice:
+		value.Set(reflect.Append(value, reflect.ValueOf([]string{"x"})))
 	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Struct:
 		value.Set(reflect.Append(value, reflect.New(value.Type().Elem()).Elem()))
 	case value.Kind() == reflect.Int:

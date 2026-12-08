@@ -103,6 +103,15 @@ describe("Sauvegardes : verdict de « Tester » (T09-07)", () => {
     expect(band).not.toContain("backup.external_unchecked");
   });
 
+  // R-E3-12 : une destination non verrouillée porte la bande orange sur sa
+  // tuile, dans la page Sauvegardes ; une verrouillée n'en porte aucune.
+  it("TestR_E3_12_AnUnlockedDestinationCarriesTheOrangeBand : locked = 0 porte la bande, locked = 1 non", () => {
+    const unlocked = renderSection(destination({ locked: false, unlocked_reason: "version_deletable" }));
+    expect(bandOf(unlocked)).toContain("backup.external_unlocked");
+    expect(bandOf(unlocked)).toContain("backup.external_unlocked_version_deletable");
+    expect(bandOf(renderSection(destination({ locked: true })))).toBe("");
+  });
+
   it("R-SAUV-8 : locked = false sans raison : la bande seule, sans phrase vide", () => {
     const band = bandOf(renderSection(destination({ locked: false })));
     expect(band).toContain("backup.external_unlocked");

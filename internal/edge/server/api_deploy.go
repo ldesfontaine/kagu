@@ -64,6 +64,13 @@ type deployPlanJSON struct {
 	// Le nom que prend la prochaine version quand l'opérateur n'en donne pas :
 	// l'étiquette de l'unité principale (deploy.MainUnitTag).
 	DefaultLabel string `json:"default_label"`
+	// La sauvegarde d'avant (R-SAUV-7, restic.BeforeDeploy) : « backup »
+	// (elle part d'abord), « no_destination » (l'écran prévient), vide : rien.
+	BackupBefore string `json:"backup_before"`
+	// La dernière sauvegarde d'avant, ratée, quand aucun ordre du dossier
+	// n'est parti depuis : l'écran dit sa raison et offre « Déployer sans
+	// sauvegarde » ; null sinon.
+	BackupBeforeFailed *actionRunJSON `json:"backup_before_failed"`
 }
 
 // Une montée de version : de quelle version à quelle autre, et ce qu'elle est
@@ -80,10 +87,12 @@ type serviceUpdateJSON struct {
 // Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
 // service est déployé sans .env, et celui d'un déploiement précédent reste
 // celui de la machine. label est le nom de la version ; absent ou blanc,
-// celui de l'outil.
+// celui de l'outil. without_backup : « Déployer sans sauvegarde », la
+// sauvegarde d'avant ne part pas (R-SAUV-7).
 type deployRequest struct {
-	Env   *string `json:"env"`
-	Label string  `json:"label"`
+	Env           *string `json:"env"`
+	Label         string  `json:"label"`
+	WithoutBackup bool    `json:"without_backup"`
 }
 
 // Renommer une version : le nom seul. Le rang est dans le chemin, jamais
@@ -115,6 +124,11 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 		converted := actionRunToJSON(*plan.LastRun)
 		out.LastRun = &converted
 	}
+	out.BackupBefore = plan.BackupBefore.Plan
+	if plan.BackupBeforeFailed != nil {
+		converted := actionRunToJSON(*plan.BackupBeforeFailed)
+		out.BackupBeforeFailed = &converted
+	}
 	if plan.LastUpdate != nil {
 		out.LastUpdate = &serviceUpdateJSON{
 			UnitName: plan.LastUpdate.UnitName, FromVersion: plan.LastUpdate.FromVersion, ToVersion: plan.LastUpdate.ToVersion,
@@ -129,10 +143,12 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 // sur un service déployé.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
-	Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
-	Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
+	Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
+	Keep(ctx context.Context, serviceID string) error
+	RevertAsksPerson(ctx context.Context, serviceID string, number int) (bool, error)
 	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
 	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
@@ -171,7 +187,10 @@ type releaseJSON struct {
 	SettledAt     *time.Time             `json:"settled_at"`
 	// Le rang de la version reprise, null si ce n'est pas un retour.
 	RevertsNumber *int `json:"reverts_number"`
+	// L'ordre a lancé des commandes d'avant (R-D2-5).
+	PreDeployRan bool `json:"pre_deploy_ran"`
 	// On peut y revenir (deploy.CheckRevertible) : l'écran ne le juge pas.
+	// Quand la dernière version attend une décision, l'active l'est aussi.
 	Revertible bool `json:"revertible"`
 	// La clé du refus que l'écran montre (deploy.RevertRefusalShown), vide si
 	// revertible ou si la ligne n'offre pas « Revenir » ; l'écran l'affiche tel quel.
@@ -189,10 +208,12 @@ type releasesJSON struct {
 	FailureBand    *string       `json:"failure_band"`
 }
 
-func releaseToJSON(release deploy.Release, shown string) releaseJSON {
+// releaseToJSON rend une version ; decisionAwaits dit que la dernière du
+// service attend une décision (deploy.DecisionAwaits).
+func releaseToJSON(release deploy.Release, shown string, decisionAwaits bool) releaseJSON {
 	out := releaseJSON{
 		Number: release.Number, Label: release.Label, ShownLabel: shown, State: string(release.State), ImageDigests: release.ImageDigests, JudgedBy: release.JudgedBy, Reason: release.Reason,
-		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256,
+		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256, PreDeployRan: release.PreDeployRan,
 		Snapshot: release.Snapshot, RequestedAt: release.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(release.SettledAt),
 	}
 	if release.RunID != "" {
@@ -201,7 +222,7 @@ func releaseToJSON(release deploy.Release, shown string) releaseJSON {
 	if release.RevertsNumber > 0 {
 		out.RevertsNumber = &release.RevertsNumber
 	}
-	out.Revertible = deploy.CheckRevertible(release) == nil
+	out.Revertible = deploy.CheckRevertible(release, decisionAwaits) == nil
 	out.RevertRefusal = deploy.RevertRefusalShown(release)
 	return out
 }
@@ -231,7 +252,7 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 		out.FailureBand = &text
 	}
 	for _, release := range releases {
-		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number]))
+		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases)))
 	}
 	for _, field := range pending {
 		out.PendingChanges = append(out.PendingChanges, field.Name)
@@ -264,7 +285,7 @@ func (s *Server) writeRelease(w http.ResponseWriter, r *http.Request, serviceID 
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number]))
+	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number], deploy.DecisionAwaits(releases)))
 }
 
 // renameRelease change le nom de la version de ce rang (service.release.label,
@@ -332,7 +353,8 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // deployService envoie docker.deploy ; redeployService, docker.update. La
-// réponse est l'ordre, dont l'état avance ensuite par le direct.
+// réponse est l'ordre, dont l'état avance ensuite par le direct ; quand la
+// sauvegarde d'avant part d'abord (R-SAUV-7), c'est elle.
 func (s *Server) deployService(w http.ResponseWriter, r *http.Request) {
 	s.sendDeployment(w, r, s.deploy.Deploy)
 }
@@ -378,13 +400,23 @@ func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
 }
 
-func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string) (action.Run, error)) {
+// keepService garde la version qui attend une décision (service.keep, niveau
+// 2, R-VIE-4) : elle devient l'active, rien ne part vers la machine. La
+// réponse est la liste des versions.
+func (s *Server) keepService(w http.ResponseWriter, r *http.Request) {
+	if err := s.deploy.Keep(r.Context(), r.PathValue("id")); s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.listReleases(w, r)
+}
+
+func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string, bool) (action.Run, error)) {
 	var request deployRequest
 	if !readBounded(w, r, &request, maxDeployBody) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return
 	}
-	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label)
+	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label, request.WithoutBackup)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

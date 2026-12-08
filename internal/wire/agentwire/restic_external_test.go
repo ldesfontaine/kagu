@@ -342,7 +342,7 @@ func TestR_E3_19_TheRightOfAnOrderIsComputedOnItsParameters(t *testing.T) {
 // R-B2-8 : restic.retain et restic.verify ne sont envoyés qu'à un agent qui
 // annonce leur numéro 2, restic.backup le 3 (la portée « database ») ; l'ordre
 // de mise à disposition naît à 1.
-func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
+func TestR_B2_8_TheWidenedResticKindsAreAnnouncedWithTheirRevision(t *testing.T) {
 	kinds := AnnouncedKinds()
 	for kind, want := range map[Kind]int{KindResticBackup: ResticDatabaseRevision, KindResticRetain: ResticExternalRevision, KindResticVerify: ResticExternalRevision} {
 		if got := kinds[string(kind)]; got != want {
@@ -356,7 +356,7 @@ func TestR_B2_8_TheWidenedResticKindsAreAnnouncedAtTheirRevision(t *testing.T) {
 
 // R-B2-8 : restic.external.provision est annoncé au numéro 2 ; un agent du
 // numéro 1 ne reçoit aucune mise à disposition (le serveur le dit avant l'envoi).
-func TestR_B2_8_TheProvisionKindIsAnnouncedAtRevisionTwo(t *testing.T) {
+func TestR_B2_8_TheProvisionKindIsAnnouncedWithRevisionTwo(t *testing.T) {
 	spec, _ := SpecOf(KindResticExternalProvision)
 	if spec.Revision != 2 {
 		t.Errorf("le genre est au numéro %d, il faut 2", spec.Revision)

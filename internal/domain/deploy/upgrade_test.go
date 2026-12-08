@@ -59,6 +59,10 @@ func (w *world) RenameServiceRelease(context.Context, string, int, string) error
 
 func (w *world) FillReleaseFiles(context.Context, directory.ServiceDefinition) error { return nil }
 
+func (w *world) KeepAwaitingRelease(context.Context, string, time.Time) (int, error) {
+	return 0, deploy.ErrNoDecisionAwaits
+}
+
 func (w *world) InsertServiceUpdate(_ context.Context, update deploy.ServiceUpdate) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
@@ -265,7 +269,7 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	// Un redéploiement sans version active à retrouver n'a pas de filet
 	// (R-D2-4 : safety_net_test.go le juge avec une version active).
 	w.releases = nil
-	if _, err := service.Redeploy(context.Background(), serviceID, nil, ""); err != nil {
+	if _, err := service.Redeploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	var plain agentwire.DockerParams
