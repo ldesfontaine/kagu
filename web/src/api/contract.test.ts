@@ -1187,6 +1187,8 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   }),
   default_label: value,
   gestures: value,
+  backup_before: value,
+  backup_before_failed: actionRun,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
@@ -1206,6 +1208,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     requested_at: value,
     settled_at: value,
     reverts_number: value,
+    pre_deploy_ran: value,
     revertible: value,
     revert_refusal: value,
   }),

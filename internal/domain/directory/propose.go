@@ -96,6 +96,7 @@ func (service Service) Definition() ServiceDefinition {
 			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
 			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), JoinProxy: unit.JoinProxy,
 			Files: FileDefinitionsOf(unit.Files), ConfDir: unit.ConfDir, UpdatePolicy: unit.UpdatePolicy,
+			PreDeploy: cloneCommands(unit.PreDeploy), MigratesOnStart: unit.MigratesOnStart,
 		})
 	}
 	return ServiceDefinition{
@@ -110,6 +111,7 @@ func (service Service) Definition() ServiceDefinition {
 		Units:          units,
 		EnvironmentID:  service.EnvironmentID,
 		Variables:      DeclaredVariables(service.Variables),
+		FirstStart:     cloneUnitCommand(service.FirstStart),
 	}
 }
 
@@ -281,5 +283,25 @@ func (d ServiceDefinition) KeepingFilesOf(before Service) ServiceDefinition {
 		}
 	}
 	d.Units = units
+	return d
+}
+
+// KeepingApplyFieldsOf rend la déclaration où chaque unité gardée garde ses
+// fichiers (KeepingFilesOf), ses commandes d'avant et migrates_on_start, et
+// le service sa commande de premier démarrage. L'écran et l'API ne portent
+// pas les trois derniers, posés par apply seul : une déclaration reçue par
+// eux ne les efface pas.
+func (d ServiceDefinition) KeepingApplyFieldsOf(before Service) ServiceDefinition {
+	d = d.KeepingFilesOf(before)
+	units := slices.Clone(d.Units)
+	for index, unit := range units {
+		for _, kept := range before.Units {
+			if unit.ID != "" && unit.ID == kept.ID {
+				units[index].PreDeploy, units[index].MigratesOnStart = cloneCommands(kept.PreDeploy), kept.MigratesOnStart
+			}
+		}
+	}
+	d.Units = units
+	d.FirstStart = cloneUnitCommand(before.FirstStart)
 	return d
 }

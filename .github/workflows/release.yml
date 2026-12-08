@@ -172,7 +172,7 @@ jobs:
       - name: les binaires sont ceux de build, octet par octet
         id: compare
         run: |
-          for fichier in kagu-linux-amd64 kagu-linux-arm64 SHA256SUMS; do
+          for fichier in kagu-linux-amd64 kagu-linux-arm64 catalog.tar.gz SHA256SUMS; do
             cmp "$RUNNER_TEMP/dist-build/$fichier" "$RUNNER_TEMP/dist-rebuild/$fichier"
           done
           sommes=$(sha256sum "$RUNNER_TEMP/dist-rebuild/SHA256SUMS" | cut -d' ' -f1)
@@ -205,14 +205,14 @@ jobs:
           sha256sum --strict -c SHA256SUMS
           # LC_ALL=C : l'ordre du tri ne dépend pas de la langue du runner
           liste=$(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')
-          if [ "$liste" != "SHA256SUMS kagu-linux-amd64 kagu-linux-arm64 " ]; then
+          if [ "$liste" != "SHA256SUMS catalog.tar.gz kagu-linux-amd64 kagu-linux-arm64 " ]; then
             echo "le dossier reçu ne contient pas exactement les fichiers du build : $liste"
             exit 1
           fi
-          # SHA256SUMS est ce qui est signé : il ne liste que les deux binaires
+          # SHA256SUMS est ce qui est signé : il ne liste que les deux binaires et le catalogue
           noms=$(sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS | LC_ALL=C sort | tr '\n' ' ')
-          if [ "$noms" != "kagu-linux-amd64 kagu-linux-arm64 " ]; then
-            echo "SHA256SUMS ne liste pas exactement les deux binaires : $noms"
+          if [ "$noms" != "catalog.tar.gz kagu-linux-amd64 kagu-linux-arm64 " ]; then
+            echo "SHA256SUMS ne liste pas exactement les deux binaires et le catalogue : $noms"
             exit 1
           fi
 
@@ -305,7 +305,7 @@ jobs:
         run: |
           notes="Binaires statiques Linux, signés. Vérifier : kagu release verify <binaire>, ou minisign -Vm SHA256SUMS -P <clé de docs/installation.md>, puis sha256sum -c --ignore-missing SHA256SUMS. Installation : docs/installation.md."
           # La liste exacte, pas dist-release/* : rien d'autre ne se publie.
-          fichiers=(dist-release/SHA256SUMS dist-release/SHA256SUMS.minisig dist-release/kagu-linux-amd64 dist-release/kagu-linux-arm64)
+          fichiers=(dist-release/SHA256SUMS dist-release/SHA256SUMS.minisig dist-release/kagu-linux-amd64 dist-release/kagu-linux-arm64 dist-release/catalog.tar.gz)
           if [ "${TAG#v0.}" != "$TAG" ]; then
             gh release create "$TAG" "${fichiers[@]}" --verify-tag --title "$TAG" --prerelease --notes "$notes"
           else

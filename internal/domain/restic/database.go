@@ -158,7 +158,7 @@ func (s *Service) runDatabaseRow(ctx context.Context, current Backup, archive *n
 	}, {
 		Key: step.BackupDatabaseFolder,
 		Send: func(ctx context.Context) (action.Run, error) {
-			run, err := s.start(ctx, current)
+			run, err := s.start(ctx, current, "")
 			resticCause = err
 			return run, err
 		},

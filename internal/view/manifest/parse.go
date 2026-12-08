@@ -411,7 +411,7 @@ func (r *fileReader) readEnvironments(node *yaml.Node) []Environment {
 // fileServiceKeys sont les clés d'un service d'un fichier ; seule la version 1
 // leur fait nommer leurs projets.
 func fileServiceKeys(version int) []string {
-	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "variables", "units"}
+	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "variables", "first_start", "units"}
 	if version == VersionOne {
 		known = append(known, "projects")
 	}
@@ -460,6 +460,8 @@ func (r *fileReader) readService(entry *yaml.Node, known []string, version int) 
 			service.Projects = r.texts(value, key)
 		case "variables":
 			service.Variables = r.readVariables(value)
+		case "first_start":
+			service.FirstStart = r.readFirstStart(value)
 		case "units":
 			service.Units = r.readUnits(value, version)
 		}
@@ -491,6 +493,7 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 	known := []string{
 		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data",
 		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "files", "conf_dir", "updates",
+		"pre_deploy", "migrates_on_start",
 	}
 	// R-C1-9 : un fichier de version 1 écrit encore « data_path », un seul
 	// chemin ; il se lit comme le dossier que la migration 072 en a fait.
@@ -538,6 +541,10 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 				unit.Files = r.readFiles(value)
 			case "conf_dir":
 				unit.ConfDir = r.text(value, key)
+			case "pre_deploy":
+				unit.PreDeploy = r.readCommands(value, key)
+			case "migrates_on_start":
+				unit.MigratesOnStart = r.boolean(value, key)
 			case "updates":
 				unit.Updates = container.UpdatePolicy(r.text(value, key))
 			}
@@ -647,6 +654,38 @@ func (r *fileReader) readFiles(node *yaml.Node) []directory.FileDefinition {
 		files = append(files, file)
 	}
 	return files
+}
+
+// readCommands lit une liste de commandes, chacune une liste de textes :
+// [[php, occ, upgrade], [php, occ, db:add-missing-indices]].
+func (r *fileReader) readCommands(node *yaml.Node, name string) [][]string {
+	var commands [][]string
+	for _, entry := range r.entries(node, name) {
+		commands = append(commands, r.texts(entry, name))
+	}
+	return commands
+}
+
+// readFirstStart lit « first_start » : l'unité et sa commande. Sans unité,
+// la commande ne vise rien : la forme est refusée à la lecture.
+func (r *fileReader) readFirstStart(node *yaml.Node) *agentwire.UnitCommand {
+	if isNull(node) {
+		return nil
+	}
+	first := &agentwire.UnitCommand{}
+	before := len(r.problems)
+	r.fields(node, "first_start", []string{"unit", "command"}, nil, func(key string, value *yaml.Node) {
+		switch key {
+		case "unit":
+			first.Unit = r.text(value, key)
+		case "command":
+			first.Command = r.texts(value, key)
+		}
+	})
+	if len(r.problems) == before && first.Unit == "" {
+		r.add(KeyTypeInvalid, node, "first_start")
+	}
+	return first
 }
 
 // readHealth lit « health » : le test, puis les durées en secondes entières.

@@ -43,6 +43,7 @@ func Classify(before, after ServiceDefinition) (safe, redefines []Field) {
 	sorted.redefine("compose_project", before.ComposeProject, after.ComposeProject)
 	sorted.redefine("provides", providedNames(before.Provides), providedNames(after.Provides))
 	sorted.redefine("environment_id", before.EnvironmentID, after.EnvironmentID)
+	sorted.redefine("first_start", FirstStartSummary(before.FirstStart), FirstStartSummary(after.FirstStart))
 	sorted.units(before.Units, after.Units)
 	sorted.variables(before.Variables, after.Variables)
 	return sorted.safe, sorted.redefines
@@ -131,6 +132,8 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"files", FilesSummary(before.Files), FilesSummary(after.Files))
 	c.redefine(prefix+"conf_dir", before.ConfDir, after.ConfDir)
 	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
+	c.redefine(prefix+"pre_deploy", CommandsSummary(before.PreDeploy), CommandsSummary(after.PreDeploy))
+	c.redefine(prefix+"migrates_on_start", strconv.FormatBool(before.MigratesOnStart), strconv.FormatBool(after.MigratesOnStart))
 }
 
 // variables classe les variables secrètes : leurs noms et ce qu'on sait

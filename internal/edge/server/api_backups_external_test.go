@@ -47,7 +47,13 @@ func newExternalBench(t *testing.T) *externalBench {
 // newExternalBenchWith : le même banc, la seconde machine aux droits donnés.
 func newExternalBenchWith(t *testing.T, targetRights string) *externalBench {
 	t.Helper()
-	bench := &externalBench{resticBench: newResticBench(t, "observe,restic.produce", targetRights)}
+	return newExternalBenchRights(t, "observe,restic.produce", targetRights)
+}
+
+// newExternalBenchRights : le même banc, chaque machine aux droits donnés.
+func newExternalBenchRights(t *testing.T, sourceRights, targetRights string) *externalBench {
+	t.Helper()
+	bench := &externalBench{resticBench: newResticBench(t, sourceRights, targetRights)}
 	project, err := bench.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "jiffy", Title: "Jiffy"})
 	if err != nil {
 		t.Fatal(err)

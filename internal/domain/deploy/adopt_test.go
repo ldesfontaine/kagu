@@ -128,7 +128,7 @@ func TestR_D1_1_AFirstDeployIsRefusedWhileAForeignProjectRuns(t *testing.T) {
 	b := newAdoptBench(t)
 	ctx := context.Background()
 
-	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "")
+	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false)
 	if got := adoptKeyOf(err); got != foreignProjectRunning {
 		t.Fatalf("deploy: %v (key %q), want %s", err, got, foreignProjectRunning)
 	}
@@ -144,7 +144,7 @@ func TestR_D1_1_AFirstDeployIsRefusedWhileAForeignProjectRuns(t *testing.T) {
 	}
 
 	b.formerRuns(t, container.StateExited)
-	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("deploy once the former is stopped: %v", err)
 	}
 	if len(b.sender.sent) != 1 || b.sender.sent[0].Kind != agentwire.KindDockerDeploy {
@@ -165,7 +165,7 @@ func TestR_MODE_5_StartIsRefusedWhileTheFormerProjectRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "")
+	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false)
 	if got := adoptKeyOf(err); got != foreignProjectRunning {
 		t.Fatalf("start: %v (key %q), want %s", err, got, foreignProjectRunning)
 	}
@@ -174,7 +174,7 @@ func TestR_MODE_5_StartIsRefusedWhileTheFormerProjectRuns(t *testing.T) {
 	}
 
 	b.formerRuns(t, container.StateExited)
-	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("start once the former is stopped: %v", err)
 	}
 	if len(b.sender.sent) != 1 {
@@ -224,6 +224,35 @@ func TestR_MODE_5_PrepareSendsDeployWithPrepareAndLeavesTheLifeDeclared(t *testi
 	}
 	if read, _ := b.db.GetDeclaredService(ctx, b.service.ID); read.Life != directory.LifeDeclared {
 		t.Errorf("a prepared folder set the life to %q", read.Life)
+	}
+}
+
+// ARB-104 : prepare n'a plus de numéro à lui ; un agent des trains 124 à 126
+// (docker.deploy@4, docker.update@3) n'est pas au numéro courant. « Confirmer »
+// est refusé par judgePrepareAgent avant que l'annuaire prenne en main, et
+// « Préparer » avant l'envoi.
+func TestR_B2_13_PrepareToAnAgentAtFourIsRefused(t *testing.T) {
+	b := newAdoptBench(t)
+	ctx := context.Background()
+	status := activeMachine("observe,docker.deploy,docker.update")
+	status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3}
+	b.deploy = deploy.New(b.db, b.directory, fakeMachines{status: status}, b.db, nil, nil, b.sender, slog.New(slog.DiscardHandler))
+
+	_, _, err := b.deploy.Adopt(ctx, b.service.ID, directory.Destination{EnvironmentID: b.service.EnvironmentID})
+	if !errors.Is(err, deploy.ErrAgentTooOld) || adoptKeyOf(err) != "deploy.agent_too_old" {
+		t.Fatalf("adopt with an agent at @4: %v", err)
+	}
+	if read, _ := b.db.GetDeclaredService(ctx, b.service.ID); read.Mode != directory.ModeObserved {
+		t.Errorf("a refused adoption took the service in hand: mode %q", read.Mode)
+	}
+	if _, err := b.directory.ManageService(ctx, b.service.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.deploy.Prepare(ctx, b.service.ID); !errors.Is(err, deploy.ErrAgentTooOld) {
+		t.Errorf("prepare to an agent at @4: %v", err)
+	}
+	if len(b.sender.sent) != 0 {
+		t.Errorf("an order left: %+v", b.sender.sent)
 	}
 }
 
@@ -277,7 +306,7 @@ func TestR_D1_1_UnadoptIsRefusedWhileAStartIsInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.formerRuns(t, container.StateExited)
-	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	run := b.recordSentRun(t)
@@ -340,7 +369,7 @@ func TestR_D1_1_AFirstDeployRefusedByTheAgentKeepsNoFormerProject(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.deploy.Deploy(ctx, created.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, created.ID, nil, "", false); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
 	run := b.recordSentRun(t)

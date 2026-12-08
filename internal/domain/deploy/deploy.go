@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -26,10 +27,11 @@ var (
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@3 et docker.update@3 (QA-33,
-	// ARB-40, ARB-97, R-D1-5) : il écrirait le dossier à l'ancienne place ou
-	// refuserait `files` (bad_order). Rien n'est envoyé, fichier ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@3 and docker.update@3: update the agent before deploying")
+	// L'agent n'annonce pas docker.deploy@5 et docker.update@5 (R-B2-13,
+	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
+	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
+	// commande ou non.
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@5 and docker.update@5: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose
@@ -59,7 +61,14 @@ var (
 	ErrReleaseFailed        = refusal.Conflict("deploy.release_failed", "the release failed or was refused: it never ran, there is nothing to go back to")
 	ErrReleaseNotSuperseded = refusal.Conflict("deploy.release_not_superseded", "only a superseded release can be reverted to: this one is running or in progress")
 	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
+	// Garder (R-VIE-4) : seule la dernière version, quand elle attend une
+	// décision, se garde.
+	ErrNoDecisionAwaits = refusal.Conflict("deploy.no_decision_awaits", "no release of this service awaits a decision: there is nothing to keep")
 )
+
+// ReasonAbandoned : une version qui attendait une décision et qu'un nouveau
+// déploiement a close (D2 §5). Elle s'écrit sur la version, pas sur un run.
+const ReasonAbandoned = "abandoned"
 
 // Plan est ce que l'opérateur lit avant de déployer : où le service ira, ce
 // qu'il y aura, et où il en est.
@@ -102,14 +111,11 @@ type Plan struct {
 	// une purge en échec y dit sa raison. nil s'il n'y en a jamais eu (ou
 	// plus : la purge des runs l'a emporté).
 	LastRun *action.Run
-	// Vrai quand l'agent annonce docker.deploy@3 et docker.update@3 : l'ordre
-	// porte le dossier (QA-33) et les fichiers (ARB-97). Sans cela, aucun
-	// déploiement ne part (ErrAgentTooOld).
+	// Vrai quand l'agent annonce docker.deploy et docker.update au numéro
+	// courant (agentwire.DockerDeployRevision) : dossier, fichiers, prepare,
+	// commandes d'avant. Sans cela, aucun déploiement ne part, préparation
+	// comprise (ErrAgentTooOld, ARB-104).
 	KnowsDockerOrders bool
-	// Vrai quand l'agent annonce docker.deploy@4 : il sait préparer un dossier
-	// sans rien lancer (prise en main, ARB-77). Sans cela, « Confirmer » est
-	// refusé avant l'envoi (ErrAgentTooOld).
-	KnowsPrepare bool
 	// Vrai quand l'agent sait revenir seul à la version d'avant d'un service :
 	// sans cela, la montée de version est refusée.
 	CanRollBack bool
@@ -118,4 +124,10 @@ type Plan struct {
 	LastUpdate *ServiceUpdate
 	// Les gestes que la vie du service permet (lifeGestures).
 	Gestures []Gesture
+	// Ce que la sauvegarde d'avant fera (R-SAUV-7, restic.BeforeDeploy) ;
+	// zéro sans sauvegarde branchée.
+	BackupBefore restic.BeforeDeploy
+	// La dernière sauvegarde d'avant, ratée, quand aucun ordre du dossier
+	// n'est parti depuis ; nil sinon.
+	BackupBeforeFailed *action.Run
 }

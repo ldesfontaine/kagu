@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -142,4 +144,103 @@ func TestR_D5_15_TheSeatIsRejudgedWhenTheNoteIsWritten(t *testing.T) {
 	if seat, held, err := b.tools.loadProxySeat(); err != nil || !held || seat.ServiceID != "svc_proxy" {
 		t.Fatalf("note: %+v held %v err %v", seat, held, err)
 	}
+}
+
+// purgeSeatFlow : un flux d'ordres où l'agent tient la place du proxy pour
+// svc_1, avec un faux Docker qui note ses appels ; script décide de ses
+// réponses.
+func purgeSeatFlow(t *testing.T, script string) *lifecycleFlow {
+	t.Helper()
+	f := newLifecycleFlow(t, script, "docker.deploy", "docker.update")
+	state, err := os.OpenRoot(cleanTempDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = state.Close() })
+	f.runner.docker.stateDir = state
+	if err := fsx.WriteAtomic(state, proxySeatName, []byte(`{"service_id":"svc_1","network":"kagu-proxy","address":"`+agentwire.ProxySeatAddress+`"}`), seatFileMode); err != nil {
+		t.Fatal(err)
+	}
+	f.placeService(t, nestedFolder)
+	return f
+}
+
+// networkCalls rend les appels qui touchent aux réseaux, dans l'ordre.
+func networkCalls(t *testing.T, f *lifecycleFlow) []string {
+	t.Helper()
+	var found []string
+	for _, call := range f.calls(t) {
+		if strings.HasPrefix(call, "network ") {
+			found = append(found, strings.Fields(call)[1])
+		}
+	}
+	return found
+}
+
+const labelledNetworkScript = `case " $* " in *" network ls "*) echo abc123;; esac`
+
+// R-D5-15 : purger le service dont l'agent tient la place retire kagu-proxy
+// puis la note, dans cet ordre ; un nouveau proxy reçoit alors la place.
+func TestR_D5_15_PurgingTheProxyReleasesItsSeat(t *testing.T) {
+	f := purgeSeatFlow(t, labelledNetworkScript)
+	if result := f.last(t, 1, agentwire.KindDockerPurge, nestedLifecycleParams()); result.State != agentwire.ActionSucceeded {
+		t.Fatalf("purge: %+v", result)
+	}
+	if calls := networkCalls(t, f); !slices.Equal(calls, []string{"ls", "rm"}) {
+		t.Fatalf("network calls %v, want ls then rm", calls)
+	}
+	if _, held, err := f.runner.docker.loadProxySeat(); err != nil || held {
+		t.Fatalf("the note stayed: held %v, err %v", held, err)
+	}
+	if !f.runner.docker.seatIsFree("svc_new") {
+		t.Fatal("a new proxy does not get the seat")
+	}
+	if _, err := f.runner.docker.holdProxySeat(context.Background(), "svc_new"); err != nil {
+		t.Fatalf("a new proxy was not given the seat: %v", err)
+	}
+}
+
+// Purger un autre service laisse la note et le réseau.
+func TestR_D5_15_PurgingAnotherServiceKeepsTheSeat(t *testing.T) {
+	f := purgeSeatFlow(t, labelledNetworkScript)
+	other := nestedLifecycleParams()
+	other.ServiceID = "svc_other"
+	if result := f.last(t, 1, agentwire.KindDockerPurge, other); result.State != agentwire.ActionSucceeded {
+		t.Fatalf("purge: %+v", result)
+	}
+	if calls := networkCalls(t, f); len(calls) != 0 {
+		t.Fatalf("network calls %v", calls)
+	}
+	if seat, held, err := f.runner.docker.loadProxySeat(); err != nil || !held || seat.ServiceID != "svc_1" {
+		t.Fatalf("note: %+v held %v err %v", seat, held, err)
+	}
+}
+
+// Un kagu-proxy sans le label n'est pas à l'agent : il reste ; la note, elle,
+// se rend.
+func TestR_D5_15_PurgingTheProxyKeepsANetworkItDidNotCreate(t *testing.T) {
+	f := purgeSeatFlow(t, "")
+	if result := f.last(t, 1, agentwire.KindDockerPurge, nestedLifecycleParams()); result.State != agentwire.ActionSucceeded {
+		t.Fatalf("purge: %+v", result)
+	}
+	if calls := networkCalls(t, f); !slices.Equal(calls, []string{"ls"}) {
+		t.Fatalf("network calls %v, want ls alone", calls)
+	}
+	if _, held, _ := f.runner.docker.loadProxySeat(); held {
+		t.Fatal("the note stayed")
+	}
+}
+
+// Un réseau qui ne part pas laisse la note et le dossier : la purge échoue,
+// elle se rejoue.
+func TestR_D5_15_ARefusedNetworkRemovalKeepsTheNoteAndTheFolder(t *testing.T) {
+	f := purgeSeatFlow(t, labelledNetworkScript+"\n"+`case " $* " in *" network rm "*) echo busy >&2; exit 1;; esac`)
+	result := f.last(t, 1, agentwire.KindDockerPurge, nestedLifecycleParams())
+	if result.State != agentwire.ActionFailed || result.Reason != agentwire.ReasonComposeFailed {
+		t.Fatalf("purge: %+v", result)
+	}
+	if _, held, _ := f.runner.docker.loadProxySeat(); !held {
+		t.Fatal("the note left with a network that stayed")
+	}
+	mustExist(t, f.path("jiffy", "nextcloud-production"))
 }

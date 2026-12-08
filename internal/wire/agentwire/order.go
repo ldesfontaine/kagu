@@ -229,6 +229,17 @@ const (
 	// la version d'avant ne va pas non plus : rollback_failed.
 	ReasonRolledBackVersion = "rolled_back_version"
 	ReasonNoPendingUpdate   = "no_pending_update"
+	// Les commandes d'un déploiement (D2 §5) : une commande d'avant a échoué,
+	// up n'a pas été lancé (pre_deploy_failed) ; la santé est mauvaise après
+	// des commandes d'avant ou avec une unité qui migre au démarrage, et
+	// l'agent n'est pas revenu (unhealthy_kept) ; la commande de premier
+	// démarrage a échoué sur un service sain (first_start_failed) ; un
+	// premier déploiement jugé sans commande d'avant ni migration n'est pas
+	// devenu sain, il n'a rien où revenir (first_deploy_unhealthy).
+	ReasonPreDeployFailed      = "pre_deploy_failed"
+	ReasonUnhealthyKept        = "unhealthy_kept"
+	ReasonFirstStartFailed     = "first_start_failed"
+	ReasonFirstDeployUnhealthy = "first_deploy_unhealthy"
 	// Les raisons des droits et des ordres restic : rest-server ou restic
 	// manque sur la machine (ni dans le PATH, ni au chemin déclaré) ; restic
 	// a échoué, rejeu compris (sa sortie d'erreur filtrée est dans le
@@ -343,6 +354,7 @@ func RefusalReasons() []string {
 		ReasonRolledBackTimeout, ReasonRolledBackCrash, ReasonRollbackFailed,
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
 		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonEnvUnread, ReasonRolledBackVersion, ReasonNoPendingUpdate,
+		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy,
 		ReasonPathDenied, ReasonDockerDenied,
 		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
 		ReasonProducerUnknown, ReasonProducerFailed, ReasonUploadFailed,
@@ -428,6 +440,9 @@ type DeployReport struct {
 	// L'empreinte du contenu déclaré de chaque fichier écrit, par
 	// « <unité>/<nom> » ; jamais le contenu (D4 §5).
 	Files map[string]string `json:"files,omitempty"`
+	// Les commandes d'avant ont été lancées, la dernière ratée comprise
+	// (R-D2-5) ; jamais sur leur seule présence dans l'ordre.
+	PreDeployRan bool `json:"pre_deploy_ran,omitempty"`
 }
 
 // ImageDigests : l'empreinte tirée de l'image de chaque unité,
@@ -437,7 +452,7 @@ type ImageDigests map[string]string
 
 // IsEmpty : rien à rapporter, la section ne part pas.
 func (r DeployReport) IsEmpty() bool {
-	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0 && len(r.Files) == 0
+	return len(r.ImageDigests) == 0 && r.JudgedBy == "" && len(r.EnvNames) == 0 && len(r.Files) == 0 && !r.PreDeployRan
 }
 
 // Ce qui juge la santé chez l'agent : le HEALTHCHECK de chaque conteneur, ou

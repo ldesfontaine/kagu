@@ -160,6 +160,7 @@ func diffService(before, after directory.ServiceDefinition, names labels) servic
 	diff.text("variables", directory.VariablesSummary(before.Variables), directory.VariablesSummary(after.Variables))
 	diff.text("variables.aliases", directory.VariableAliasesSummary(before.Variables), directory.VariableAliasesSummary(after.Variables))
 	diff.text("environment", names.environment(before.EnvironmentID), names.environment(after.EnvironmentID))
+	diff.text("first_start", directory.FirstStartSummary(before.FirstStart), directory.FirstStartSummary(after.FirstStart))
 	notes = append(notes, diffUnits(&diff, before.Units, after.Units)...)
 	return serviceDiff{Fields: diff.fields, Notes: notes}
 }
@@ -223,6 +224,8 @@ func diffUnit(diff *fieldDiff, before, after directory.UnitDefinition) {
 	diff.number(prefix+"memory_limit_mb", before.MemoryLimitMB, after.MemoryLimitMB)
 	diff.text(prefix+"files", directory.FilesSummary(before.Files), directory.FilesSummary(after.Files))
 	diff.text(prefix+"conf_dir", before.ConfDir, after.ConfDir)
+	diff.text(prefix+"pre_deploy", directory.CommandsSummary(before.PreDeploy), directory.CommandsSummary(after.PreDeploy))
+	diff.flag(prefix+"migrates_on_start", before.MigratesOnStart, after.MigratesOnStart)
 	diff.text(prefix+"updates", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 

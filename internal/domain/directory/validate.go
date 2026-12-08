@@ -26,6 +26,7 @@ func (d ServiceDefinition) Complete() ServiceDefinition {
 	d.ComposeProject = strings.TrimSpace(d.ComposeProject)
 	d.Provides = withoutDuplicates(d.Provides)
 	d.EnvironmentID = strings.TrimSpace(d.EnvironmentID)
+	d.FirstStart = completeFirstStart(d.FirstStart)
 	units := make([]UnitDefinition, 0, len(d.Units))
 	for _, unit := range d.Units {
 		units = append(units, unit.complete(unitKindOf(d.Origin)))
@@ -189,6 +190,9 @@ func (d ServiceDefinition) validateUnits() error {
 	if err := d.validateFileTotals(); err != nil {
 		return err
 	}
+	if err := d.validateFirstStart(names); err != nil {
+		return err
+	}
 	dependencies := make(map[string][]string, len(d.Units))
 	for _, unit := range d.Units {
 		dependencies[unit.Name] = unit.DependsOn
@@ -227,6 +231,9 @@ func (u UnitDefinition) validate(origin Origin, units []string) error {
 		return err
 	}
 	if err := u.validateFiles(origin); err != nil {
+		return err
+	}
+	if err := u.validateCommands(origin); err != nil {
 		return err
 	}
 	return u.validateUpdatePolicy(origin)

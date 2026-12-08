@@ -134,6 +134,15 @@ func init() {
 		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: RevertService,
 		Level: 1, Token: true, Bounded: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
+	// Garder une version qui attend une décision (R-VIE-4, R-A4-12) : elle
+	// devient l'active ; rien ne part, elle tourne déjà. Un agent IA ne
+	// tranche pas seul entre garder une migration ratée et la défaire : un
+	// jeton dépose une demande. Pas d'inverse : revenir est l'autre choix.
+	Default.MustRegister(Verb{
+		ID: "service.keep", Route: "POST /api/directory/services/{id}/actions/keep", Params: []string{"id"}, Body: []string{},
+		Target: TargetService, Label: "api_token.verb_service_keep", Summary: "api_token.verb_service_keep_text",
+		Level: 2, Token: true, Audit: audit.ServiceKeep,
+	})
 	Default.MustRegister(Verb{
 		ID: "service.remove", Route: "POST /api/directory/services/{id}/actions/remove", Params: []string{"id"}, Body: []string{},
 		Target: TargetService, Label: "api_token.verb_service_remove", Summary: "api_token.verb_service_remove_text",

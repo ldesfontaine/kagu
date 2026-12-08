@@ -686,7 +686,7 @@ func (s *Server) updateDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, publicURLRefusal(request, before), nil) {
 		return
 	}
-	definition := keepingFiles(before, declaredServiceDefinition(request))
+	definition := keepingApplyFields(before, declaredServiceDefinition(request))
 	if s.failed(w, r, s.checkRegistries(r, before, definition, request.LocalRegistry), nil) {
 		return
 	}

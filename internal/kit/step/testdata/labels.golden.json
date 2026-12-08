@@ -2,6 +2,7 @@
   "en": {
     "step.backup.database_archive": "Database archive received",
     "step.backup.database_folder": "Database folder sent",
+    "step.backup_before": "Backup before",
     "step.enroll.account": "Account kagu-agent created",
     "step.enroll.docker": "Docker installed",
     "step.enroll.enrolled": "Agent enrolled",
@@ -12,6 +13,7 @@
     "step.enroll.unit": "Agent started",
     "step.enroll.workspace": "Services folder",
     "step.files": "Files written",
+    "step.first_start": "First start",
     "step.health": "Health",
     "step.images": "Images pulled",
     "step.setup.account": "Account kagu created",
@@ -31,6 +33,7 @@
   "fr": {
     "step.backup.database_archive": "Archive de la base reçue",
     "step.backup.database_folder": "Dossier de la base envoyé",
+    "step.backup_before": "Sauvegarde d'avant",
     "step.enroll.account": "Compte kagu-agent créé",
     "step.enroll.docker": "Docker installé",
     "step.enroll.enrolled": "Agent enrôlé",
@@ -41,6 +44,7 @@
     "step.enroll.unit": "Agent démarré",
     "step.enroll.workspace": "Dossier des services",
     "step.files": "Fichiers écrits",
+    "step.first_start": "Premier démarrage",
     "step.health": "Santé",
     "step.images": "Images téléchargées",
     "step.setup.account": "Compte kagu créé",

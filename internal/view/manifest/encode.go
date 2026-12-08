@@ -213,6 +213,9 @@ func serviceNodes(services []Service, annotations Annotations) []*yaml.Node {
 		if len(item.Variables) > 0 {
 			entry.add("variables", sequence(variableNodes(item.Variables)))
 		}
+		if item.FirstStart != nil {
+			entry.add("first_start", firstStartNode(*item.FirstStart))
+		}
 		if len(item.Units) > 0 {
 			entry.add("units", sequence(unitNodes(item.Units, annotations)))
 		}
@@ -275,10 +278,34 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 			entry.add("files", sequence(fileNodes(item.Files)))
 		}
 		entry.addText("conf_dir", item.ConfDir)
+		if len(item.PreDeploy) > 0 {
+			entry.add("pre_deploy", sequence(commandNodes(item.PreDeploy)))
+		}
+		if item.MigratesOnStart {
+			entry.add("migrates_on_start", yamlBool(true))
+		}
 		entry.addText("updates", string(item.Updates))
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes
+}
+
+// commandNodes écrit une commande par ligne, ses arguments en liste courte.
+func commandNodes(commands [][]string) []*yaml.Node {
+	nodes := make([]*yaml.Node, 0, len(commands))
+	for _, command := range commands {
+		nodes = append(nodes, shortList(command, quoted))
+	}
+	return nodes
+}
+
+// firstStartNode écrit {unit: app, command: [...]} sur une ligne.
+func firstStartNode(first agentwire.UnitCommand) *yaml.Node {
+	entry := block()
+	entry.Style = yaml.FlowStyle
+	entry.add("unit", text(first.Unit))
+	entry.add("command", shortList(first.Command, quoted))
+	return entry.Node
 }
 
 func dataMountNodes(mounts []directory.DataMount) []*yaml.Node {

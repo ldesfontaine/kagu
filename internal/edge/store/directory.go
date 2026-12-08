@@ -3,17 +3,19 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 const declaredServiceColumns = `s.id, s.machine_id, m.name, s.name, s.title, s.nature, s.category, s.origin,
 	s.compose_project, s.public_url, s.declared_by, COALESCE(s.environment_id, ''), COALESCE(e.project_id, ''),
-	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder,
+	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder, s.first_start, s.first_start_done,
 	COALESCE(s.former_compose_project, ''), COALESCE(s.former_compose_dir, ''), s.created_at, s.updated_at`
 
 const declaredServiceFrom = ` FROM declared_services s JOIN machines m ON m.id = s.machine_id
@@ -54,12 +56,16 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 	if err := checkServiceWrite(ctx, tx, service); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `
+	firstStart, err := firstStartText(service.FirstStart)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
 	INSERT INTO declared_services (id, machine_id, name, title, nature, category, origin, compose_project,
-		public_url, declared_by, environment_id, created_at, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		public_url, declared_by, environment_id, first_start, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		service.ID, service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
-		service.ComposeProject, service.PublicURL, string(service.DeclaredBy), nullableString(service.EnvironmentID),
+		service.ComposeProject, service.PublicURL, string(service.DeclaredBy), nullableString(service.EnvironmentID), firstStart,
 		service.CreatedAt.Unix(), service.UpdatedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert declared service: %w", err)
@@ -108,12 +114,18 @@ func updateDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 	if err := checkServiceWrite(ctx, tx, service); err != nil {
 		return err
 	}
+	firstStart, err := firstStartText(service.FirstStart)
+	if err != nil {
+		return err
+	}
+	// first_start_done ne s'écrit pas ici : seule la fin d'un déploiement
+	// réussi le pose (settleRelease).
 	_, err = tx.ExecContext(ctx, `
 	UPDATE declared_services SET machine_id = ?, name = ?, title = ?, nature = ?, category = ?, origin = ?,
-		compose_project = ?, public_url = ?, environment_id = ?, updated_at = ?
+		compose_project = ?, public_url = ?, environment_id = ?, first_start = ?, updated_at = ?
 	WHERE id = ?`,
 		service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
-		service.ComposeProject, service.PublicURL, nullableString(service.EnvironmentID), service.UpdatedAt.Unix(), service.ID)
+		service.ComposeProject, service.PublicURL, nullableString(service.EnvironmentID), firstStart, service.UpdatedAt.Unix(), service.ID)
 	if err != nil {
 		return fmt.Errorf("update declared service: %w", err)
 	}
@@ -127,6 +139,19 @@ func updateDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 		return fmt.Errorf("clear provides: %w", err)
 	}
 	return writeProvides(ctx, tx, service)
+}
+
+// firstStartText écrit la commande de premier démarrage en JSON ; vide s'il
+// n'y en a pas.
+func firstStartText(command *agentwire.UnitCommand) (string, error) {
+	if command == nil {
+		return "", nil
+	}
+	encoded, err := json.Marshal(command)
+	if err != nil {
+		return "", fmt.Errorf("encode first_start: %w", err)
+	}
+	return string(encoded), nil
 }
 
 func writeProvides(ctx context.Context, tx *sql.Tx, service directory.Service) error {
@@ -198,14 +223,21 @@ func (db *DB) ListDeclaredServices(ctx context.Context, filter directory.Filter)
 
 func scanDeclaredService(row scanner) (directory.Service, error) {
 	var service directory.Service
-	var nature, category, origin, declaredBy, mode, life string
+	var nature, category, origin, declaredBy, mode, life, firstStart string
 	var createdAt, updatedAt int64
 	err := row.Scan(&service.ID, &service.MachineID, &service.MachineName, &service.Name, &service.Title,
 		&nature, &category, &origin, &service.ComposeProject, &service.PublicURL, &declaredBy,
 		&service.EnvironmentID, &service.ProjectID, &service.ProjectName, &service.EnvironmentName,
-		&mode, &life, &service.Folder, &service.FormerComposeProject, &service.FormerComposeDir, &createdAt, &updatedAt)
+		&mode, &life, &service.Folder, &firstStart, &service.FirstStartDone,
+		&service.FormerComposeProject, &service.FormerComposeDir, &createdAt, &updatedAt)
 	if err != nil {
 		return directory.Service{}, err
+	}
+	if firstStart != "" {
+		service.FirstStart = &agentwire.UnitCommand{}
+		if err := json.Unmarshal([]byte(firstStart), service.FirstStart); err != nil {
+			return directory.Service{}, fmt.Errorf("decode first_start: %w", err)
+		}
 	}
 	service.Nature = directory.Nature(nature)
 	service.Category = directory.Category(category)

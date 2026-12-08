@@ -405,7 +405,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
 }
 
 // « Déployer » : un service Compose que Kagu déploie. Lancé à la main, son
-// bouton est « Prendre en main » ; « Compose à toi » n'a pas cette carte.
+// bouton est « Prendre en main » ; « Compose à vous » n'a pas cette carte.
 function showsDeploy(service: DeclaredService): boolean {
   return service.mark === "" && service.origin === "compose";
 }

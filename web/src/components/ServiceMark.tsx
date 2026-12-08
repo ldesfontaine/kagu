@@ -8,7 +8,7 @@ const markWords: Record<Exclude<Mark, "">, string> = {
 };
 
 // Qui a écrit le Compose (G-18), à côté de la puce d'état : « non géré » ou
-// « Compose à toi ». Le serveur rend la marque ; un service que Kagu déploie
+// « Compose à vous ». Le serveur rend la marque ; un service que Kagu déploie
 // n'en porte pas.
 export function ServiceMark({ mark }: { mark: Mark }) {
   const t = useT();

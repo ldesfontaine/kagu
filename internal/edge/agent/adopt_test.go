@@ -220,6 +220,17 @@ func TestR_MODE_5_PrepareIsOnlyAFirstDeployWithoutSecret(t *testing.T) {
 	if _, refused := readDockerOrder(judged, b.root, false); refused == nil || refused.Reason != agentwire.ReasonBadOrder {
 		t.Errorf("prepare with a .env: %+v", refused)
 	}
+	// Rien ne démarre sur un dossier préparé : ni commande d'avant, ni
+	// premier démarrage (R-D2-6, R-D2-15).
+	withCommand := bytes.Replace(prepareParams(t, false), []byte(`"prepare":true`),
+		[]byte(`"prepare":true,"pre_deploy":[{"unit":"app","command":["migrate"]}]`), 1)
+	judged, err = decodeOrder(agentwire.OrderBody{RunID: "run3", Kind: agentwire.KindDockerDeploy, Params: withCommand})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, refused := readDockerOrder(judged, b.root, false); refused == nil || refused.Reason != agentwire.ReasonBadOrder {
+		t.Errorf("prepare with a command: %+v", refused)
+	}
 }
 
 // Sécurité : le témoin d'un dossier préparé est un fichier ordinaire ; un
