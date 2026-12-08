@@ -469,6 +469,9 @@ type ResticService interface {
 	VerifyNow(ctx context.Context, sourceID, id string) (action.Run, error)
 	Browse(ctx context.Context, sourceID, id string, request restic.BrowseRequest) (agentwire.ResticBrowseReport, error)
 	Restore(ctx context.Context, sourceID, id string, request restic.RestoreRequest) (action.Run, error)
+	RestoreInPlace(ctx context.Context, sourceID, id, typedName string) (string, error)
+	RestoreTrial(ctx context.Context, sourceID, id string) (action.Run, error)
+	RestoreSteps(ctx context.Context, sourceID, id, subject string) ([]action.LinkStep, error)
 	// Les destinations externes (E3) : créer rend la clé de secours, une fois.
 	CreateDestination(ctx context.Context, definition restic.DestinationDefinition) (restic.CreatedDestination, error)
 	TestDestination(ctx context.Context, id string) error

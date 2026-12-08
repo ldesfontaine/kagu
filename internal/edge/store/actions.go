@@ -69,7 +69,7 @@ func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release acti
 			return err
 		}
 		if release.RevertsNumber > 0 {
-			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, run.RequestedAt)
+			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, release.Addresses, run.RequestedAt)
 			if err != nil {
 				return err
 			}

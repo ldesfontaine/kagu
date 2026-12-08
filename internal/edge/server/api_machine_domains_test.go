@@ -2,12 +2,17 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // T07-06 : le domaine de base et le nom public d'une machine, par l'API
@@ -324,8 +329,112 @@ func TestR_D5_23_ATokenWithoutTheVerbCannotSetADomain(t *testing.T) {
 
 // Critère de la rubrique 8 de D5 : deux adresses d'un même domaine, l'une sur
 // vps-1, l'autre sur vps-2, ont chacune leur route sur le seul proxy de leur
-// machine. Il éprouve R-D5-3/R-D5-12 et va à T07-07 (ARB-49) : la route n'est
-// écrite qu'après la santé, absente de dev.
-func TestR_D5_23_TwoAddressesOfOneDomainHaveTheirRouteOnTheirOwnMachineProxy(t *testing.T) {
-	t.Skip("T07-07 : la route d'une adresse s'écrit sur le proxy de sa machine après la santé (D5 PR 5), absente de dev ; critère déplacé par ARB-49")
+// machine. Il éprouve R-D5-3/R-D5-12 (ARB-49, ARB-117) : l'ordre de chaque
+// service porte la route de ses seules adresses, vers sa seule machine. Les
+// adresses routed sont posées par le magasin : aucun geste ne les crée encore.
+func TestR_D5_12_TwoAddressesOfOneDomainHaveTheirRouteOnTheirOwnMachineProxy(t *testing.T) {
+	server := newTestServer(t)
+	first := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	second := connectDeployMachine(t, server, "vps-2", secondRemoteID, "192.0.2.22")
+	third := connectDeployMachine(t, server, "vps-3", thirdRemoteID, "192.0.2.23")
+	wiki := routedService(t, server, remoteID, "wiki", "wiki.example.org")
+	docs := routedService(t, server, secondRemoteID, "docs", "docs.example.org")
+
+	for _, serviceID := range []string{wiki, docs} {
+		sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/deploy", map[string]any{})
+		if sent.Code != http.StatusCreated {
+			t.Fatalf("deploy %s : %d %s", serviceID, sent.Code, sent.Body.String())
+		}
+	}
+	checkRouteOf(t, nextOrder(t, first), wiki, "wiki.example.org", docs, "docs.example.org")
+	checkRouteOf(t, nextOrder(t, second), docs, "docs.example.org", wiki, "wiki.example.org")
+	noOrderTo(t, third)
+}
+
+const thirdRemoteID = "33333333-4444-4555-8666-777777777777"
+
+// connectDeployMachine enrôle et met en ligne une machine qui sait déployer
+// et revenir seule (une route exige le filet, R-D5-4).
+func connectDeployMachine(t *testing.T, server *testServer, name, id, address string) *machine.Session {
+	t.Helper()
+	ctx := context.Background()
+	enrolled, _ := server.enroll(t, name, id)
+	session, err := server.machines.Connect(ctx, enrolled, address, "v0.0.1", "observe,docker.deploy,docker.update", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.AnnounceKinds(t, server.machines, enrolled.Agent.ID)
+	if err := server.machines.NoteRootDir(ctx, session.AgentID, "/srv/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.machines.NoteServiceRollbackVersion(ctx, session.AgentID, "1"); err != nil {
+		t.Fatal(err)
+	}
+	return session
+}
+
+// routedService déclare un service Compose rangé sur la machine, avec une
+// adresse routed vers son unité app.
+func routedService(t *testing.T, server *testServer, machineID, name, host string) string {
+	t.Helper()
+	ctx := context.Background()
+	project, err := server.directory.CreateProject(ctx, directory.ProjectDefinition{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := nextcloudRequest(machineID)
+	request.Name, request.ComposeProject, request.EnvironmentID = name, name, project.Environments[0].ID
+	created := callAPI(server.Server, http.MethodPost, "/api/directory/services", request)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("service %s : %d %s", name, created.Code, created.Body.String())
+	}
+	var service declaredServiceJSON
+	decodeAPI(t, created, &service)
+	address := directory.Address{
+		ID: directory.AddressPrefix + name, ServiceID: service.ID, Host: host, Path: "/", UnitName: "app", Port: 80,
+		Kind: directory.AddressRouted, CreatedAt: time.Unix(1, 0),
+	}
+	if err := server.db.InsertAddress(ctx, address); err != nil {
+		t.Fatal(err)
+	}
+	return service.ID
+}
+
+// checkRouteOf : l'ordre déploie le service, sa route porte son hôte et aucun
+// octet de l'autre service (ni son hôte, ni son identifiant).
+func checkRouteOf(t *testing.T, order agentwire.OrderBody, serviceID, host, otherID, otherHost string) {
+	t.Helper()
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(order.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if order.Kind != agentwire.KindDockerDeploy || params.ServiceID != serviceID {
+		t.Fatalf("ordre %s pour %s, docker.deploy de %s attendu", order.Kind, params.ServiceID, serviceID)
+	}
+	if len(params.Addresses) != 1 || params.Addresses[0].Host != host {
+		t.Errorf("adresses %+v, %s seule attendue", params.Addresses, host)
+	}
+	if !strings.Contains(params.Route, "Host(`"+host+"`)") {
+		t.Errorf("la route ne porte pas %s :\n%s", host, params.Route)
+	}
+	if strings.Contains(params.Route, otherHost) || strings.Contains(params.Route, otherID) {
+		t.Errorf("la route de %s porte l'autre service :\n%s", serviceID, params.Route)
+	}
+}
+
+// noOrderTo : la machine qui ne porte aucun des deux services ne reçoit rien.
+func noOrderTo(t *testing.T, session *machine.Session) {
+	t.Helper()
+	quiet := time.NewTimer(500 * time.Millisecond)
+	defer quiet.Stop()
+	for {
+		select {
+		case event := <-session.Events():
+			if event.Name == agentwire.EventOrder {
+				t.Fatalf("un ordre est parti vers une troisième machine : %s", event.Data)
+			}
+		case <-quiet.C:
+			return
+		}
+	}
 }

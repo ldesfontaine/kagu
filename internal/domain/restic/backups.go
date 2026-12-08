@@ -113,6 +113,9 @@ type ServiceRef struct {
 	// environnement » (R-E3-18) ; vraie pour un service non rangé.
 	EnvironmentID     string
 	EnvironmentBackup bool
+	// Sa vie (directory.Life) : restaurer en place l'arrête d'abord s'il
+	// tourne.
+	Life string
 }
 
 var (

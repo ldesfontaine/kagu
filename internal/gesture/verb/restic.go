@@ -40,11 +40,23 @@ func init() {
 	// effacer : il n'y a pourtant pas de verbe qui défasse cette copie. Un geste
 	// sans retour par verbe est de niveau 2 : le jeton dépose une demande que
 	// l'opérateur confirme dans l'interface, avec le chemin exact de la copie.
+	// L'essai d'un service (trial) passe par la même route : la copie est
+	// contrôlée puis effacée.
 	Default.MustRegister(Verb{
-		ID: "restic.backup.restore", Route: "POST /api/machines/{id}/restic-backups/{backup}/actions/restore",
-		Params: []string{"id", "backup"}, Body: []string{"snapshot", "path", "stamp"}, Target: TargetMachine,
+		ID: RestoreResticBackup, Route: "POST /api/machines/{id}/restic-backups/{backup}/actions/restore",
+		Params: []string{"id", "backup"}, Body: []string{"snapshot", "path", "stamp", "trial"}, Target: TargetMachine,
 		Label: "api_token.verb_restic_backup_restore", Summary: "api_token.verb_restic_backup_restore_text",
 		Level: 2, Token: true, Order: agentwire.KindResticRestore, Right: agentpolicy.CapabilityResticRestore, Audit: audit.ResticBackupRestore,
+	})
+	// Restaurer EN PLACE remplace le dossier du service : niveau 3, interface
+	// seule, en tapant le nom du service (R-SAUV-4). Verbe à part, sur sa route,
+	// pour que la fermeture aux jetons se lise ici et non dans un handler.
+	Default.MustRegister(Verb{
+		ID: "restic.backup.restore_in_place", Route: "POST /api/machines/{id}/restic-backups/{backup}/actions/restore-in-place",
+		Params: []string{"id", "backup"}, Body: []string{"name"}, Target: TargetMachine,
+		Label: "api_token.verb_restic_backup_restore_in_place", Summary: "api_token.verb_restic_backup_restore_in_place_text",
+		Level: 3, Reason: "api_token.verb_restic_backup_restore_in_place_reason",
+		Order: agentwire.KindResticRestore, Right: agentpolicy.CapabilityResticRestore, Audit: audit.ResticBackupRestore,
 	})
 	// Parcourir un dépôt n'écrit ni n'efface rien : il est son propre inverse.
 	Default.MustRegister(Verb{

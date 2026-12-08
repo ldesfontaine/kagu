@@ -41,9 +41,9 @@ func (s *Service) Restore(ctx context.Context, sourceID, id string, request Rest
 	if err != nil {
 		return action.Run{}, err
 	}
-	target, err := agentwire.ResticUserFor(current.TargetMachineID)
+	target, err := repoTarget(current)
 	if err != nil {
-		return action.Run{}, ErrTargetUnknown
+		return action.Run{}, err
 	}
 	params := agentwire.ResticRestoreParams{Target: target, Snapshot: request.Snapshot, Path: request.Path, Stamp: request.Stamp}
 	if params.Validate() != nil {
@@ -79,17 +79,27 @@ func (s *Service) Restore(ctx context.Context, sourceID, id string, request Rest
 // judgeRestore : la source tient restic.restore jusqu'à at et sait
 // l'exercer, et files.write couvre la destination.
 func judgeRestore(source machine.Status, destination string, at time.Time) error {
-	switch source.Agent.Fit(agentpolicy.CapabilityResticRestore, "", at).State {
-	case agentpolicy.FitOK:
-	case agentpolicy.FitUnknown:
-		return nil
-	case agentpolicy.FitUnavailable:
-		return ErrSourceRestoreUnavailable
-	default:
-		return refusal.Missing(ErrSourceRestoreRightMissing, agentpolicy.CapabilityResticRestore, source.ID)
+	fit, err := judgeRestoreRight(source, at)
+	if err != nil || !fit {
+		return err
 	}
 	if !agentpolicy.CoversPath(source.Agent.Capabilities, agentpolicy.CapabilityFilesWrite, destination) {
 		return refusal.Missing(ErrRestoreOutsideRight, agentpolicy.CapabilityFilesWrite, source.ID)
 	}
 	return nil
+}
+
+// judgeRestoreRight : la source tient restic.restore jusqu'à at et sait
+// l'exercer. Faux sans erreur : l'agent ne l'a pas encore dit, l'ordre part et
+// c'est lui qui juge.
+func judgeRestoreRight(source machine.Status, at time.Time) (fit bool, err error) {
+	switch source.Agent.Fit(agentpolicy.CapabilityResticRestore, "", at).State {
+	case agentpolicy.FitOK:
+		return true, nil
+	case agentpolicy.FitUnknown:
+		return false, nil
+	case agentpolicy.FitUnavailable:
+		return false, ErrSourceRestoreUnavailable
+	}
+	return false, refusal.Missing(ErrSourceRestoreRightMissing, agentpolicy.CapabilityResticRestore, source.ID)
 }

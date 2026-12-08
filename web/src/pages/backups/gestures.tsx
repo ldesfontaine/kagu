@@ -7,14 +7,16 @@ import { type MenuAction } from "../../components/MoreMenu";
 import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
 import { browsePath, editPlanPath, editResticPath, keyringPath, newDestinationPath } from "../../lib/backups";
+import { useServiceRestore } from "./ServiceRestore";
 
 // Les gestes d'une protection, écrits une fois : la carte les met dans son
 // menu « … », l'inspecteur les met en boutons. Une écriture à la fois ; le
 // refus d'un droit nomme la machine qui le manque (fix) ; les confirmations sont des fenêtres que l'appelant place où il veut.
-export function useProtectionGestures(source: BackupSource, protection: BackupProtection): { menu: MenuAction[]; error: ReturnType<typeof useAction>["error"]; dialogs: ReactNode } {
+export function useProtectionGestures(source: BackupSource, protection: BackupProtection): { menu: MenuAction[]; error: ReturnType<typeof useAction>["error"]; dialogs: ReactNode; results: ReactNode } {
   const t = useT();
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
+  const restore = useServiceRestore(source, protection);
   const planTitle = protection.name === "" ? source.name : protection.name;
   // Un plan d'archives a besoin de sa destination, et de la machine qui produit : hors ligne,
   // le geste reste au menu, grisé, avec sa raison (jamais caché).
@@ -34,6 +36,7 @@ export function useProtectionGestures(source: BackupSource, protection: BackupPr
     const runAndVerify: MenuAction[] = [
       { label: t("backup.run_now"), onSelect: () => action.run(() => runResticBackup(source.machine_id, protection.id), { topic: "backups" }) },
       { label: t("backup.verify_now"), onSelect: () => action.run(() => verifyResticBackup(source.machine_id, protection.id), { topic: "backups" }) },
+      ...restore.menu,
     ];
     // Vers une destination externe, le plan de la destination la porte : on en
     // sort le service, on ne la modifie ni ne la supprime ; la source vérifie
@@ -71,5 +74,10 @@ export function useProtectionGestures(source: BackupSource, protection: BackupPr
       />
     )
   ) : null;
-  return { menu, error: action.error, dialogs };
+  return { menu, error: action.error ?? restore.error, dialogs: (
+      <>
+        {dialogs}
+        {restore.dialogs}
+      </>
+    ), results: restore.results };
 }

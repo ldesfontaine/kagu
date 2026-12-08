@@ -15,6 +15,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -222,12 +223,15 @@ func (s *resticSource) runPart(ctx context.Context, job resticBackupJob, choice 
 	part.lines = outcome.lines
 	if err != nil {
 		part.report.State, part.report.Reason = agentwire.ResticPartFailed, failureReason(*part)
-		part.report.BytesAdded, part.snapshotID = 0, ""
+		part.report.BytesAdded, part.report.SnapshotID, part.snapshotID = 0, "", ""
 		s.logger.Warn("restic part failed", "kind", part.report.Kind, "name", part.report.Name, "reason", part.report.Reason, "error", err)
 		return
 	}
 	part.report.State, part.report.Reason = agentwire.ResticPartOK, ""
 	part.report.BytesAdded, part.snapshotID = max(outcome.summary.DataAdded, 0), outcome.summary.SnapshotID
+	if shape.Hex64(part.snapshotID) {
+		part.report.SnapshotID = part.snapshotID
+	}
 	s.logger.Info("restic part saved", "kind", part.report.Kind, "name", part.report.Name)
 }
 
@@ -260,10 +264,16 @@ func guestFileName(params agentwire.ResticBackupParams) string {
 // destination externe, il n'y a rien à sonder, la source parle seule au
 // stockage et le rapport dit « direct ».
 func (s *resticSource) choosePath(ctx context.Context, params agentwire.ResticBackupParams) restic.Choice {
-	if _, isExternal := agentwire.ExternalDestinationOf(params.Target); isExternal {
+	return s.choosePathOf(ctx, params.Target, params.ForceRelay)
+}
+
+// choosePathOf est choosePath pour tout ordre qui vise un dépôt : la
+// sauvegarde et la restauration.
+func (s *resticSource) choosePathOf(ctx context.Context, target string, forceRelay bool) restic.Choice {
+	if _, isExternal := agentwire.ExternalDestinationOf(target); isExternal {
 		return restic.Choice{Path: agentwire.ResticPathDirect, Reason: agentwire.ResticReachable}
 	}
-	return restic.Choose(ctx, s.dialer, s.loadTarget(params.Target), params.ForceRelay)
+	return restic.Choose(ctx, s.dialer, s.loadTarget(target), forceRelay)
 }
 
 // prepareRepository rend les fichiers du dépôt visé et ses secrets, à masquer

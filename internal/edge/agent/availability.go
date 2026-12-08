@@ -19,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -73,7 +74,7 @@ func newHostChecks(socket string, updater *selfUpdater) hostChecks {
 	return hostChecks{
 		docker:      func(ctx context.Context) string { return dockerReason(ctx, dockerBinary, socket) },
 		writable:    writableOrCreatable,
-		freeBytes:   freeBytesUnder,
+		freeBytes:   fsx.FreeBytesUnder,
 		agentUpdate: func() string { return updater.unavailableReason(writableOrCreatable) },
 		lookPath:    exec.LookPath,
 		vzdumpGate:  func() string { return vzdumpGateReason(brand.VzdumpGateSocket) },

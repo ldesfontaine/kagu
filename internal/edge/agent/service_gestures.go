@@ -87,7 +87,7 @@ func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGestu
 	}
 	if dir == nil {
 		if gesture.kind == agentwire.KindDockerPurge {
-			return append(released, stdout(gesture.params.Folder+" already erased")), nil
+			return t.withoutRoute(gesture, append(released, stdout(gesture.params.Folder+" already erased")), nil)
 		}
 		return nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", gesture.params.Folder))
 	}
@@ -99,12 +99,23 @@ func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGestu
 	case agentwire.KindDockerStart:
 		return composeResult(t.compose.Start(ctx, dirPath, project))
 	case agentwire.KindDockerRemove:
-		return composeResult(t.compose.Down(ctx, dirPath, project))
+		output, err := composeResult(t.compose.Down(ctx, dirPath, project))
+		return t.withoutRoute(gesture, output, err)
 	case agentwire.KindDockerPurge:
 		output, err := t.purgeServiceDir(ctx, base, gesture)
-		return append(released, output...), err
+		return t.withoutRoute(gesture, append(released, output...), err)
 	}
 	return nil, failWith(agentwire.ReasonBadOrder, fmt.Errorf("%s is not a service gesture", gesture.kind))
+}
+
+// withoutRoute retire la route d'un service retiré ou purgé (R-D5-12), une
+// fois le geste réussi : Traefik ne sert plus une adresse vers rien. Un
+// geste en échec laisse le service, et sa route, tels quels.
+func (t dockerTools) withoutRoute(gesture serviceGesture, output []agentwire.OutputLine, err error) ([]agentwire.OutputLine, error) {
+	if err != nil {
+		return output, err
+	}
+	return append(output, t.settleRoute(gesture.root, gesture.params.ServiceID, nil, "")...), nil
 }
 
 // composeResult rend la sortie d'un geste de Compose, et son échec en

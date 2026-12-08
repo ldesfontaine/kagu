@@ -98,13 +98,14 @@ function ProtectionActions({ source, protection }: { source: BackupSource; prote
             {action.label}
           </Button>
         ) : (
-          <Button key={action.label} variant={action.danger === true ? "danger" : "secondary"} onClick={action.onSelect}>
+          <Button key={action.label} variant={action.danger === true ? "danger" : "secondary"} onClick={action.onSelect} disabled={action.disabled === true} title={action.hint}>
             {action.label}
           </Button>
         ),
       )}
       <Failure error={gestures.error} gesture={{ machineID: source.machine_id }} />
       {gestures.dialogs}
+      {gestures.results}
       <p className="secondary">{t(`backup.inspector_back_${protection.origin}`, protection.target_machine_name)}</p>
     </>
   );
