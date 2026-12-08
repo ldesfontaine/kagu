@@ -114,6 +114,8 @@ type composeRunner interface {
 	Run(ctx context.Context, dir, project, unit string, startDependencies bool, command []string) ([]agentwire.OutputLine, error)
 	// CreateProxyNetwork crée kagu-proxy, le réseau du proxy seul (R-D5-15).
 	CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
+	// RemoveProxyNetwork le retire, s'il est celui que l'agent a créé.
+	RemoveProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
 }
 
 // dockerTools est ce que le déploiement de l'agent touche hors du dossier du

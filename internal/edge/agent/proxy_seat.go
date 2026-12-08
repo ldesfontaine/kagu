@@ -127,6 +127,29 @@ func (t dockerTools) saveProxySeat(seat proxySeat) error {
 	return nil
 }
 
+// releaseProxySeat rend la place quand le service purgé est celui pour lequel
+// l'agent l'a notée (R-D5-15) : kagu-proxy part d'abord, la note ensuite. Un
+// réseau qui ne part pas laisse la note : la place reste tenue, la purge
+// échoue et se rejoue. Une note d'un autre service ne bouge pas ; une note
+// illisible non plus (l'agent ne devine pas, la place reste fermée).
+func (t dockerTools) releaseProxySeat(ctx context.Context, serviceID string) ([]agentwire.OutputLine, error) {
+	seat, held, err := t.loadProxySeat()
+	if err != nil {
+		return []agentwire.OutputLine{stdout("proxy seat note unreadable, left as it is")}, nil
+	}
+	if !held || seat.ServiceID != serviceID {
+		return nil, nil
+	}
+	lines, err := t.compose.RemoveProxyNetwork(ctx)
+	if err != nil {
+		return lines, failWith(agentwire.ReasonComposeFailed, err)
+	}
+	if err := t.stateDir.Remove(proxySeatName); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return lines, failWith(agentwire.ReasonPathUnwritable, err)
+	}
+	return lines, nil
+}
+
 // CreateProxyNetwork lance la création de kagu-proxy : pont, plage fixe,
 // passerelle en .1, plage dynamique qui n'atteint pas l'adresse du proxy.
 func (c execCompose) CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error) {
@@ -135,4 +158,17 @@ func (c execCompose) CreateProxyNetwork(ctx context.Context) ([]agentwire.Output
 		"--subnet", agentwire.ProxySeatSubnet, "--gateway", agentwire.ProxySeatGateway, "--ip-range", agentwire.ProxySeatRange,
 		"--label", brand.LabelPrefix + proxySeatLabel + "=true", brand.ProxyNetwork}
 	return c.run(ctx, "docker network create "+brand.ProxyNetwork, arguments)
+}
+
+// RemoveProxyNetwork retire kagu-proxy s'il porte le label que l'agent pose à
+// sa création : un réseau du même nom créé par un autre n'est pas à lui.
+func (c execCompose) RemoveProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error) {
+	// bounded: nom et label sont des constantes de l'agent ; aucun argument ne
+	// vient de l'ordre.
+	found, err := c.run(ctx, "docker network ls "+brand.ProxyNetwork, []string{"network", "ls", "--quiet",
+		"--filter", "name=^" + brand.ProxyNetwork + "$", "--filter", "label=" + brand.LabelPrefix + proxySeatLabel + "=true"})
+	if err != nil || !slices.ContainsFunc(found, func(line agentwire.OutputLine) bool { return line.Stream == "stdout" && line.Line != "" }) {
+		return nil, err
+	}
+	return c.run(ctx, "docker network rm "+brand.ProxyNetwork, []string{"network", "rm", brand.ProxyNetwork})
 }

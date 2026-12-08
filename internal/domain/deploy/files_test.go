@@ -104,7 +104,7 @@ func TestR_D4_2_TheOrderCarriesTheFilesTheComposeMounts(t *testing.T) {
 	sender := &fakeSender{}
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	b := deploy.New(fakeServices{service: service}, nil, machines, &fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
-	if _, err := b.Deploy(context.Background(), serviceID, nil, ""); err != nil {
+	if _, err := b.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	var params agentwire.DockerParams
@@ -134,7 +134,7 @@ func TestDeploy_FilesNeverReachAnAgentBeforeFiles(t *testing.T) {
 	}
 	t.Run("with files to an agent before files", func(t *testing.T) {
 		service, declarations, sender := folderBench(site(t), beforeFiles)
-		_, err := service.Deploy(ctx, "svc_1", nil, "")
+		_, err := service.Deploy(ctx, "svc_1", nil, "", false)
 		if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
 			t.Fatalf("deploy with files to an agent before files: %v (key %q)", err, key)
 		}
@@ -144,7 +144,7 @@ func TestDeploy_FilesNeverReachAnAgentBeforeFiles(t *testing.T) {
 	})
 	t.Run("without file to the same agent", func(t *testing.T) {
 		service, declarations, sender := folderBench(wordpress(), beforeFiles)
-		_, err := service.Deploy(ctx, serviceID, nil, "")
+		_, err := service.Deploy(ctx, serviceID, nil, "", false)
 		if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
 			t.Fatalf("deploy without file to an agent before files: %v (key %q)", err, key)
 		}
@@ -154,7 +154,7 @@ func TestDeploy_FilesNeverReachAnAgentBeforeFiles(t *testing.T) {
 	})
 	t.Run("with files to the current agent", func(t *testing.T) {
 		current, _, sender := folderBench(site(t), agentwire.AnnouncedKinds())
-		if _, err := current.Deploy(ctx, "svc_1", nil, ""); err != nil || len(sender.sent) != 1 {
+		if _, err := current.Deploy(ctx, "svc_1", nil, "", false); err != nil || len(sender.sent) != 1 {
 			t.Fatalf("deploy with files to a current agent: %v, sent %d", err, len(sender.sent))
 		}
 		var params agentwire.DockerParams

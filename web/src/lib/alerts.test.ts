@@ -93,6 +93,19 @@ describe("describeAlert", () => {
     expect(objectPath(retired.object, "")).toBeNull();
     expect(mutePathOf(retired)).toContain("target_kind=&target_id=");
   });
+  it("R-D6-4 : nomme le modèle importé écarté par un officiel, sans lien ni silence ciblé", () => {
+    const setAside = alert({
+      kind: "catalog_import_set_aside",
+      severity: "attention",
+      object: { kind: "server", id: "catalog-model:alpha", name: "alpha" },
+      machine_id: "",
+      machine_name: "",
+      details: { target: "alpha" },
+    });
+    expect(describeAlert(t, setAside, now, disks).cause).toBe("alert.cause_catalog_import_set_aside alpha");
+    expect(objectPath(setAside.object, "")).toBeNull();
+    expect(mutePathOf(setAside)).toContain("target_kind=&target_id=");
+  });
   it("cite le seuil noté par la dernière lecture plutôt que celui de la session", () => {
     const text = describeAlert(t, alert({ details: { mount_point: "/data", percent: 72, threshold: 70 } }), now, disks);
     expect(text.cause).toBe("alert.cause_disk_full /data vps-lyon-2 70");

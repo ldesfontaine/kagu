@@ -128,7 +128,7 @@ func TestR_D1_1_AFirstDeployIsRefusedWhileAForeignProjectRuns(t *testing.T) {
 	b := newAdoptBench(t)
 	ctx := context.Background()
 
-	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "")
+	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false)
 	if got := adoptKeyOf(err); got != foreignProjectRunning {
 		t.Fatalf("deploy: %v (key %q), want %s", err, got, foreignProjectRunning)
 	}
@@ -144,7 +144,7 @@ func TestR_D1_1_AFirstDeployIsRefusedWhileAForeignProjectRuns(t *testing.T) {
 	}
 
 	b.formerRuns(t, container.StateExited)
-	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("deploy once the former is stopped: %v", err)
 	}
 	if len(b.sender.sent) != 1 || b.sender.sent[0].Kind != agentwire.KindDockerDeploy {
@@ -165,7 +165,7 @@ func TestR_MODE_5_StartIsRefusedWhileTheFormerProjectRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "")
+	_, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false)
 	if got := adoptKeyOf(err); got != foreignProjectRunning {
 		t.Fatalf("start: %v (key %q), want %s", err, got, foreignProjectRunning)
 	}
@@ -174,7 +174,7 @@ func TestR_MODE_5_StartIsRefusedWhileTheFormerProjectRuns(t *testing.T) {
 	}
 
 	b.formerRuns(t, container.StateExited)
-	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("start once the former is stopped: %v", err)
 	}
 	if len(b.sender.sent) != 1 {
@@ -306,7 +306,7 @@ func TestR_D1_1_UnadoptIsRefusedWhileAStartIsInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.formerRuns(t, container.StateExited)
-	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	run := b.recordSentRun(t)
@@ -369,7 +369,7 @@ func TestR_D1_1_AFirstDeployRefusedByTheAgentKeepsNoFormerProject(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.deploy.Deploy(ctx, created.ID, nil, ""); err != nil {
+	if _, err := b.deploy.Deploy(ctx, created.ID, nil, "", false); err != nil {
 		t.Fatalf("first deploy: %v", err)
 	}
 	run := b.recordSentRun(t)

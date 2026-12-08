@@ -83,6 +83,9 @@ const (
 	// Une version de secours a retiré une clé de signature des versions
 	// (R-B2-10) : l'opérateur doit savoir laquelle, et quand.
 	KindReleaseKeyRetired Kind = "release_key_retired"
+	// Un modèle officiel a pris le nom d'un modèle importé (R-D6-4, ARB-103) :
+	// les versions importées de ce nom sont écartées, jamais effacées.
+	KindCatalogImportSetAside Kind = "catalog_import_set_aside"
 )
 
 // Kinds liste le catalogue, dans l'ordre des écrans.
@@ -92,7 +95,7 @@ func Kinds() []Kind {
 		KindJobLate, KindJobFailed, KindProbeDown, KindProbePasswordRemoved,
 		KindCertExpiring, KindCertExpired, KindCertUntrusted, KindDiskFull, KindCPUHigh, KindMemoryHigh, KindAgentRolledBack, KindServiceRolledBack,
 		KindBackupStale, KindBackupFailed, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable,
-		KindTOTPLocked, KindClockUnsynced, KindReleaseKeyRetired,
+		KindTOTPLocked, KindClockUnsynced, KindReleaseKeyRetired, KindCatalogImportSetAside,
 	}
 }
 
@@ -134,8 +137,8 @@ const (
 	// Le compte de l'opérateur : l'objet de l'alerte d'un code suspendu. Il
 	// n'a pas de clé étrangère, l'alerte ne devient jamais orpheline.
 	ObjectAccount ObjectKind = "account"
-	// La machine Kagu elle-même : l'objet de l'alerte de son horloge et de celle
-	// d'une clé de version retirée. Comme le
+	// La machine Kagu elle-même : l'objet de l'alerte de son horloge, de celle
+	// d'une clé de version retirée et de celle d'un modèle importé écarté. Comme le
 	// compte, elle n'a pas de clé étrangère.
 	ObjectServer ObjectKind = "server"
 )

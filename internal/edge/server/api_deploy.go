@@ -64,6 +64,13 @@ type deployPlanJSON struct {
 	// Le nom que prend la prochaine version quand l'opérateur n'en donne pas :
 	// l'étiquette de l'unité principale (deploy.MainUnitTag).
 	DefaultLabel string `json:"default_label"`
+	// La sauvegarde d'avant (R-SAUV-7, restic.BeforeDeploy) : « backup »
+	// (elle part d'abord), « no_destination » (l'écran prévient), vide : rien.
+	BackupBefore string `json:"backup_before"`
+	// La dernière sauvegarde d'avant, ratée, quand aucun ordre du dossier
+	// n'est parti depuis : l'écran dit sa raison et offre « Déployer sans
+	// sauvegarde » ; null sinon.
+	BackupBeforeFailed *actionRunJSON `json:"backup_before_failed"`
 }
 
 // Une montée de version : de quelle version à quelle autre, et ce qu'elle est
@@ -80,10 +87,12 @@ type serviceUpdateJSON struct {
 // Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
 // service est déployé sans .env, et celui d'un déploiement précédent reste
 // celui de la machine. label est le nom de la version ; absent ou blanc,
-// celui de l'outil.
+// celui de l'outil. without_backup : « Déployer sans sauvegarde », la
+// sauvegarde d'avant ne part pas (R-SAUV-7).
 type deployRequest struct {
-	Env   *string `json:"env"`
-	Label string  `json:"label"`
+	Env           *string `json:"env"`
+	Label         string  `json:"label"`
+	WithoutBackup bool    `json:"without_backup"`
 }
 
 // Renommer une version : le nom seul. Le rang est dans le chemin, jamais
@@ -115,6 +124,11 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 		converted := actionRunToJSON(*plan.LastRun)
 		out.LastRun = &converted
 	}
+	out.BackupBefore = plan.BackupBefore.Plan
+	if plan.BackupBeforeFailed != nil {
+		converted := actionRunToJSON(*plan.BackupBeforeFailed)
+		out.BackupBeforeFailed = &converted
+	}
 	if plan.LastUpdate != nil {
 		out.LastUpdate = &serviceUpdateJSON{
 			UnitName: plan.LastUpdate.UnitName, FromVersion: plan.LastUpdate.FromVersion, ToVersion: plan.LastUpdate.ToVersion,
@@ -129,8 +143,8 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 // sur un service déployé.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
-	Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
-	Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error)
+	Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Keep(ctx context.Context, serviceID string) error
@@ -339,7 +353,8 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // deployService envoie docker.deploy ; redeployService, docker.update. La
-// réponse est l'ordre, dont l'état avance ensuite par le direct.
+// réponse est l'ordre, dont l'état avance ensuite par le direct ; quand la
+// sauvegarde d'avant part d'abord (R-SAUV-7), c'est elle.
 func (s *Server) deployService(w http.ResponseWriter, r *http.Request) {
 	s.sendDeployment(w, r, s.deploy.Deploy)
 }
@@ -395,13 +410,13 @@ func (s *Server) keepService(w http.ResponseWriter, r *http.Request) {
 	s.listReleases(w, r)
 }
 
-func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string) (action.Run, error)) {
+func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string, bool) (action.Run, error)) {
 	var request deployRequest
 	if !readBounded(w, r, &request, maxDeployBody) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return
 	}
-	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label)
+	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label, request.WithoutBackup)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

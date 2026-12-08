@@ -61,7 +61,7 @@ func TestR_D5_5_TheOrderCarriesTheRoutedAddressesTypedAndTheirRoute(t *testing.T
 		routed("cloud.example.fr", "/admin", "app", 8080),
 		checkedAddress("ancien.example.fr"),
 	}, fakeRuns{})
-	if _, err := service.Deploy(context.Background(), serviceID, nil, ""); err != nil {
+	if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	params := sentParams(t, sender)
@@ -97,7 +97,7 @@ func TestR_D5_5_TheOrderCarriesTheRoutedAddressesTypedAndTheirRoute(t *testing.T
 		routed("cloud.example.fr", "/admin", "app", 8080),
 		routed("cloud.example.fr", "/", "app", 80),
 	}, fakeRuns{})
-	if _, err := reversed.Deploy(context.Background(), serviceID, nil, ""); err != nil {
+	if _, err := reversed.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if string(sentParamsBytes(t, again)) != string(sentParamsBytes(t, sender)) {
@@ -123,9 +123,9 @@ func TestR_D5_4_AnOrderWithoutRoutedAddressCarriesNoRouteKey(t *testing.T) {
 			service, sender := routeBench([]directory.Address{checkedAddress("ancien.example.fr")}, runs)
 			var err error
 			if name == "déploiement" {
-				_, err = service.Deploy(context.Background(), serviceID, nil, "")
+				_, err = service.Deploy(context.Background(), serviceID, nil, "", false)
 			} else {
-				_, err = service.Redeploy(context.Background(), serviceID, nil, "")
+				_, err = service.Redeploy(context.Background(), serviceID, nil, "", false)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -160,7 +160,7 @@ func TestR_D5_5_ABadAddressIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	for name, address := range bad {
 		t.Run(name, func(t *testing.T) {
 			service, sender := routeBench([]directory.Address{address}, fakeRuns{})
-			if _, err := service.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrAddressUnroutable) {
+			if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, deploy.ErrAddressUnroutable) {
 				t.Fatalf("err %v, want %v", err, deploy.ErrAddressUnroutable)
 			}
 			if len(sender.sent) != 0 {
@@ -170,7 +170,7 @@ func TestR_D5_5_ABadAddressIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	}
 	t.Run("deux fois le même couple", func(t *testing.T) {
 		service, sender := routeBench([]directory.Address{routed("cloud.example.fr", "/", "app", 80), routed("cloud.example.fr", "/", "db", 5432)}, fakeRuns{})
-		if _, err := service.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrAddressUnroutable) || len(sender.sent) != 0 {
+		if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, deploy.ErrAddressUnroutable) || len(sender.sent) != 0 {
 			t.Fatalf("err %v, sent %d", err, len(sender.sent))
 		}
 	})
@@ -189,7 +189,7 @@ func TestR_D5_5_AnAgentWithoutDockerDeploy2NeverReceivesAnAddress(t *testing.T) 
 	status := activeMachine("observe,docker.deploy,docker.update")
 	status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 5, string(agentwire.KindDockerUpdate): 5}
 	service := deploy.New(services, nil, fakeMachines{status: status}, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
-	if _, err := service.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrAgentTooOld) || len(sender.sent) != 0 {
+	if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, deploy.ErrAgentTooOld) || len(sender.sent) != 0 {
 		t.Fatalf("err %v, sent %d", err, len(sender.sent))
 	}
 }
@@ -203,7 +203,7 @@ func TestR_D5_4_AFirstDeploymentWithARouteCarriesTheHealthWindow(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			service, sender := routeBench(addresses, fakeRuns{})
-			if _, err := service.Deploy(context.Background(), serviceID, nil, ""); err != nil {
+			if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 				t.Fatal(err)
 			}
 			_, judged := sentParams(t, sender)["rollback"]

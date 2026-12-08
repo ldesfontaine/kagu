@@ -48,7 +48,7 @@ func labelsOf(t *testing.T, b *releaseBench, serviceID string) []labeledLine {
 // réussi. Rend l'erreur du geste sans la juger.
 func deployNamed(t *testing.T, b *releaseBench, label string) (action.Run, error) {
 	t.Helper()
-	run, err := b.deployer.Deploy(operator(), b.service.ID, nil, label)
+	run, err := b.deployer.Deploy(operator(), b.service.ID, nil, label, false)
 	if err == nil {
 		b.report(t, run.ID, agentwire.ActionSucceeded, "")
 	}
@@ -59,7 +59,7 @@ func deployNamed(t *testing.T, b *releaseBench, label string) (action.Run, error
 // dont l'agent rapporte state s'il est parti. Rend l'erreur du geste.
 func redeployNamed(t *testing.T, b *releaseBench, label string, state agentwire.ActionState, reason string) (action.Run, error) {
 	t.Helper()
-	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, label)
+	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, label, false)
 	if err == nil {
 		b.report(t, run.ID, state, reason)
 	}
