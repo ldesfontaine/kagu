@@ -247,6 +247,9 @@ type restoreSubjectJSON struct {
 type restoreStepsJSON struct {
 	Steps    []restoreStepJSON `json:"steps"`
 	Finished bool              `json:"finished"`
+	// Note : la clé de langue de ce que l'écran dit en plus quand la chaîne
+	// s'est arrêtée sur la santé ; vide sinon.
+	Note string `json:"note"`
 }
 
 type restoreStepJSON struct {
@@ -267,5 +270,15 @@ func (s *Server) resticRestoreSteps(w http.ResponseWriter, r *http.Request) {
 			return restoreStepJSON{Key: string(link.Key), State: string(link.State), RunID: stringOrNil(link.RunID), At: link.At.UTC()}
 		}),
 		Finished: restic.RestoreFinished(steps),
+		Note:     restoreNoteOf(steps),
 	})
+}
+
+// restoreNoteOf rend la clé de la phrase de l'écran quand le service est
+// reparti sans être sain.
+func restoreNoteOf(steps []action.LinkStep) string {
+	if restic.RestoreUnhealthy(steps) {
+		return "backup.restore_in_place_unhealthy"
+	}
+	return ""
 }

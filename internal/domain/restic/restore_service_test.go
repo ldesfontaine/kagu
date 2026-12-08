@@ -96,7 +96,10 @@ func TestRestoreFinished_AFailedLinkOrTheLastOneDoneEndsTheChain(t *testing.T) {
 		"safety failed":  {[]action.LinkStep{link(step.RestoreStop, step.StateDone), link(step.RestoreSafety, step.StateFailed)}, true},
 		"start running":  {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateRunning)}, false},
 		"restart failed": {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateFailed)}, true},
-		"restarted":      {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateDone)}, true},
+		"restarted":      {[]action.LinkStep{link(step.RestoreData, step.StateDone), link(step.RestoreStart, step.StateDone)}, false},
+		"health running": {[]action.LinkStep{link(step.RestoreStart, step.StateDone), link(step.RestoreHealth, step.StateRunning)}, false},
+		"unhealthy":      {[]action.LinkStep{link(step.RestoreStart, step.StateDone), link(step.RestoreHealth, step.StateFailed)}, true},
+		"healthy":        {[]action.LinkStep{link(step.RestoreStart, step.StateDone), link(step.RestoreHealth, step.StateDone)}, true},
 	} {
 		if got := RestoreFinished(c.steps); got != c.want {
 			t.Errorf("%s: %v", name, got)

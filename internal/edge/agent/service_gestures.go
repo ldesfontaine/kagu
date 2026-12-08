@@ -22,7 +22,7 @@ const (
 )
 
 // serviceGesture est un ordre jugé sur le dossier d'un service déployé :
-// arrêter, relancer, retirer ou purger. La racine vient du fichier de
+// arrêter, relancer, retirer, purger, ou juger sa santé. La racine vient du fichier de
 // l'agent, jamais de l'ordre.
 type serviceGesture struct {
 	kind   agentwire.Kind
@@ -90,6 +90,10 @@ func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGestu
 			return append(released, stdout(gesture.params.Folder+" already erased")), nil
 		}
 		return nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", gesture.params.Folder))
+	}
+	if gesture.kind == agentwire.KindDockerHealth {
+		defer dir.Close()
+		return t.judgeServiceHealth(ctx, dir, gesture.params.Project)
 	}
 	_ = dir.Close()
 	dirPath, project := path.Join(gesture.root, gesture.params.Folder), gesture.params.Project

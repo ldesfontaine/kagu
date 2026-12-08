@@ -591,6 +591,8 @@ export async function restoreResticInPlace(machineID: string, backupID: string, 
 export interface RestorationSteps {
   steps: { key: string; state: "running" | "done" | "failed" | "skipped"; run_id: string | null; at: string }[];
   finished: boolean;
+  // La clé de la phrase à dire en plus (la santé a arrêté la chaîne) ; vide sinon.
+  note: string;
 }
 
 export function restorationPath(machineID: string, backupID: string, subject: string): string {

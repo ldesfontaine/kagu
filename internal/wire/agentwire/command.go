@@ -60,6 +60,10 @@ const (
 	KindDockerStart  Kind = "docker.start"
 	KindDockerRemove Kind = "docker.remove"
 	KindDockerPurge  Kind = "docker.purge"
+	// Juge la santé d'un service relancé (ServiceParams) : la règle de la
+	// fenêtre d'une montée, sans rien changer au service. Ne renvoie qu'un
+	// verdict : service_unhealthy, ou rien.
+	KindDockerHealth Kind = "docker.health"
 	// Les gestes réversibles sur un invité Proxmox (ProxmoxGuestParams), faits
 	// par l'agent de l'hôte avec son jeton local : démarrer, arrêter par ACPI,
 	// prendre un instantané, supprimer un instantané créé par ce produit. Ni

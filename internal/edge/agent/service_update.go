@@ -488,6 +488,30 @@ func (t dockerTools) watchHealth(ctx context.Context, marker updateMarker, vetoe
 	}
 }
 
+// judgeServiceHealth juge un service relancé (docker.health) par la fenêtre
+// d'une montée : watchHealth, donc judgeContainers, avec le filet par défaut.
+// Rien n'est touché : un service qui ne devient pas sain reste tel quel, et
+// l'échec porte le journal des conteneurs en défaut.
+func (t dockerTools) judgeServiceHealth(ctx context.Context, dir *os.Root, project string) ([]agentwire.OutputLine, error) {
+	safety := agentwire.DefaultServiceRollback()
+	marker := updateMarker{
+		Project: project, Safety: safety, Restarts: t.restartCounts(ctx, project),
+		Deadline: t.now().Add(time.Duration(safety.HealthWindowSeconds) * time.Second),
+	}
+	outcome, judged, err := t.watchHealth(ctx, marker, nil)
+	if err != nil {
+		return nil, err
+	}
+	if outcome == watchHealthy {
+		return []agentwire.OutputLine{stdout("healthy")}, nil
+	}
+	output := []agentwire.OutputLine{stdout("not healthy in time: leaving the service as it is")}
+	return output, &orderError{
+		reason: agentwire.ReasonServiceUnhealthy, cause: errors.New("the service did not become healthy"),
+		journal: t.journalOf(ctx, project, judged, dir),
+	}
+}
+
 // settleUpdate juge la montée puis, si elle ne tient pas, revient à la
 // version d'avant, une seule fois. Il sert à la fenêtre ouverte par l'ordre et
 // à celle que la reprise rouvre après un redémarrage de l'agent ; le marqueur

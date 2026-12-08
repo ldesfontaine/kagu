@@ -2105,7 +2105,7 @@ fermée et vit dans le protocole (`agentwire.Kind`) : jamais une chaîne shell.
 
 | | Commandes d'observation | Ordres |
 | --- | --- | --- |
-| Genres | `logs`, `logs_stop`, `probes`, `image_checks` (noms figés par les agents installés) | `agent.ping` : il ne change rien et prouve le chemin ; `backup.receive` et `backup.prune`, les ordres longs de la sauvegarde (« Comment une sauvegarde se fait »). `agent.update`, l'ordre long qui change le binaire de l'agent (« Comment un agent se met à jour »). `docker.deploy` et `docker.update`, les ordres longs du déploiement, et `docker.stop`, `docker.start`, `docker.remove`, `docker.purge`, ceux d'un service déployé (« Comment un service se déploie »). `backup.produce`, l'ordre long qui fait produire une sauvegarde par la machine elle-même (voir plus bas). Les autres gestes (`files.write`…) viendront avec #153 étape 5 |
+| Genres | `logs`, `logs_stop`, `probes`, `image_checks` (noms figés par les agents installés) | `agent.ping` : il ne change rien et prouve le chemin ; `backup.receive` et `backup.prune`, les ordres longs de la sauvegarde (« Comment une sauvegarde se fait »). `agent.update`, l'ordre long qui change le binaire de l'agent (« Comment un agent se met à jour »). `docker.deploy` et `docker.update`, les ordres longs du déploiement, et `docker.stop`, `docker.start`, `docker.remove`, `docker.purge`, `docker.health` (T09-16), ceux d'un service déployé (« Comment un service se déploie »). `backup.produce`, l'ordre long qui fait produire une sauvegarde par la machine elle-même (voir plus bas). Les autres gestes (`files.write`…) viendront avec #153 étape 5 |
 | Sur le fil | un événement SSE à leur nom, au contenu typé (`agentwire.Command`) | l'événement `order` : le corps JSON tel qu'il a été signé, sa signature, l'empreinte de la clé |
 | Signées | **non** : elles ne font que lire, et ne partent que du serveur qui tient le flux | **oui**, Ed25519, par `server.key` |
 | Écrites avant l'envoi | non | oui : le run dans `action_runs`, l'événement `action.order` au journal d'audit |
@@ -2271,7 +2271,7 @@ encore.
 | --- | --- | --- |
 | `queued` | le serveur, à l'écriture | non |
 | `sent` | le serveur, juste avant de pousser | non |
-| `accepted` | l'agent, quand un ordre dure (`backup.receive`, `backup.prune`, `backup.produce`, `docker.deploy`, `docker.update`, `docker.stop`, `docker.start`, `docker.remove`, `docker.purge`) | non |
+| `accepted` | l'agent, quand un ordre dure (`backup.receive`, `backup.prune`, `backup.produce`, `docker.deploy`, `docker.update`, `docker.stop`, `docker.start`, `docker.remove`, `docker.purge`, `docker.health`) | non |
 | `refused` | l'agent, avec sa raison ; aussi après `accepted` pour un déploiement ou une production que le worker arrête avant d'écrire (dossier, racine, prérequis, producteur indisponible, moins de 1 Gio libre) : rien n'a changé sur la machine | oui |
 | `succeeded`, `failed` | l'agent ; `failed` aussi par le serveur (`undelivered`, `timeout`) | oui |
 | `expired` | la boucle des ordres, après `not_after` | oui |
@@ -3104,7 +3104,7 @@ celui-là.
 | --- | --- | --- |
 | Niveau | 2 : un jeton dépose une demande, la personne la confirme | **3** : la personne seule, en **tapant le nom du service** |
 | Route | `POST …/restic-backups/{backup}/actions/restore`, corps `{trial: true}` (verbe `restic.backup.restore`) | Sa propre route `POST …/restic-backups/{backup}/actions/restore-in-place`, corps `{name}` : verbe `restic.backup.restore_in_place` du registre, niveau 3, `Token: false` avec sa raison ; **403 à tout jeton**, rendu par la liste blanche avant le handler, et une demande de `restic.backup.restore` qui porterait `in_place` est refusée au dépôt comme champ inconnu ; sans le nom exact, 422 `restic.restore_name_mismatch`, rien ne part |
-| Ce qui part | Un seul ordre `restic.restore@2` : mode `beside`, `trial`, une partie par instantané | Une **chaîne** (`action.Chain`, sujet `restore:<sauvegarde>:<id>`) : arrêter le service (s'il tourne), **instantané de sûreté**, restaurer, relancer (la chaîne finit à « Service relancé » ; la santé viendra avec T09-16, avec le même juge que celle d'un déploiement). Chaque maillon est une étape cochée de `gesture_steps` ; `GET …/restorations/{subject}` les rend, avec `finished` |
+| Ce qui part | Un seul ordre `restic.restore@2` : mode `beside`, `trial`, une partie par instantané | Une **chaîne** (`action.Chain`, sujet `restore:<sauvegarde>:<id>`) : arrêter le service (s'il tourne), **instantané de sûreté**, restaurer, relancer, **juger la santé** (`step.restore.health`, T09-16). Chaque maillon est une étape cochée de `gesture_steps` ; `GET …/restorations/{subject}` les rend, avec `finished` et `note` (la clé de la phrase que l'écran ajoute quand la santé a arrêté la chaîne, vide sinon) |
 | Ce que l'agent fait | Restaure chaque partie dans un dossier temporaire voisin, **mesure** (fichiers, octets), lit **la fin de chaque export SQL** (le marqueur de l'outil, `pg_dumpall` ou `mariadb-dump`, en dernière ligne qui dit quelque chose : les lignes `--` vides de clôture de `pg_dumpall` ne comptent pas ; complet, coupé, ou « non vérifiable » pour une archive mongo), puis **efface la copie**. Un export coupé fait échouer l'essai (`dump_failed`) | Remplace le dossier du service par celui de l'instantané (l'ancien est déplacé, effacé seulement quand le nouveau est en place) et dépose les exports des bases **dans** ce dossier |
 | Place libre | `restic stats --mode restore-size` contre `fsx.FreeBytesUnder` : sans la place, **refusé** avec `disk_full`, avant de restaurer | Pareil : le dossier d'avant reste |
 | Où | La destination vient **du service** (l'agent déduit son dossier sous la racine des services), jamais d'un chemin de l'ordre : l'écrasement d'un chemin libre n'existe pas. Il faut `files.write` sur la racine des services (on écrit dans le parent du dossier) | |
@@ -3112,10 +3112,30 @@ celui-là.
 
 L'ordre de la chaîne est celui de R-VIE-10 **pour la restauration seule** :
 jamais des données restaurées sous un service qui tourne. Un maillon en échec
-**arrête la chaîne** : le service reste arrêté, l'instantané de sûreté est gardé,
-l'écran montre l'étape en échec. Un agent qui n'annonce pas `restic.restore@2`
-est refusé avant que le service soit arrêté (409 `action.agent_outdated`,
-R-B2-8), à l'essai comme en place. « Revenir aussi aux données d'avant »
+**arrête la chaîne** : le service reste arrêté (ou, si c'est la santé, **tel
+quel**, relancé), l'instantané de sûreté est gardé, l'écran montre l'étape en
+échec. Un agent qui n'annonce pas `restic.restore@2` est refusé avant que le
+service soit arrêté (409 `action.agent_outdated`, R-B2-8), à l'essai comme en
+place ; en place, il l'est aussi sans `docker.health`.
+
+**La santé** (R-E3-9, T09-16). Dernier maillon : l'ordre `docker.health`
+(`deploy.Service.Health`, droit `docker.update`, `ServiceParams`, porte
+l'identifiant du service : le verrou de R-D1-6 tient la chaîne jusqu'au bout).
+L'agent le juge par `watchHealth` et `judgeContainers`, **la règle de la fenêtre
+d'une montée** (une seule définition) : avec le filet par défaut, 5 minutes pour
+que chaque conteneur soit sain (`healthy`) ou, sans `HEALTHCHECK`, tienne en
+marche 2 minutes sans redémarrer. Sain : étape cochée, chaîne finie. Pas sain à
+temps : `service_unhealthy`, étape rouge, **rien n'est relancé, remis ni
+retiré** (pas de retour en arrière : il n'y a pas de version d'avant à
+reprendre), le journal des conteneurs en défaut part avec l'échec (valeurs de
+l'`.env` masquées), et l'écran dit que le service est laissé tel quel et que
+l'instantané de sûreté est gardé. L'ordre ne change pas la vie du service. T09-15
+réemploie ce maillon.
+
+| Ce que ça coûte | Ce que ça rapporte |
+| --- | --- |
+| Un maillon de plus : jusqu'à 5 minutes de service tenu par le verrou (aucun geste ne passe) | La restauration ne finit pas « réussie » sur un service qui boucle |
+| Pas de reprise automatique : un service malsain reste malsain | L'état restauré est gardé tel quel pour qu'on le regarde ; l'instantané de sûreté reste là | « Revenir aussi aux données d'avant »
 (R-D2-14) n'en fait pas partie : c'est T09-15.
 
 | Ce que ça coûte | Ce que ça rapporte |
@@ -3126,7 +3146,7 @@ R-B2-8), à l'essai comme en place. « Revenir aussi aux données d'avant »
 | Sur un stockage non verrouillé, le serveur peut oublier l'instantané de sûreté puis le purger | Sur un stockage verrouillé, il se restaure depuis sa version (R-E3-15, essai E09-06) |
 
 Bancs : `agent/restic_restore_service_test.go` (remplacement, essai, export
-coupé, place, partie en échec, `files.write`), `server/api_restic_restore_service_test.go`
+coupé, place, partie en échec, `files.write`), `agent/service_health_test.go` (`TestR_E3_9_*` : sain, en défaut, jamais sain, agent qui s'arrête), `server/api_restic_restore_service_test.go`
 (nom exact, instantané de sûreté **avant** l'écrasement, chaîne arrêtée, `TestR_VIE_10` (échec des données : service resté arrêté), jeton
 refusé, rejeu refusé au dépôt (400, `in_place` est un champ inconnu), passage sans instantanés de parties).
 
