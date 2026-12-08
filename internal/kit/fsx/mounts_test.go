@@ -1,6 +1,7 @@
 package fsx
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -31,5 +32,23 @@ func TestMountPointsAtOrBelow(t *testing.T) {
 		if err != nil || !slices.Equal(got, test.want) {
 			t.Errorf("%s: got %v (%v), want %v", name, got, err, test.want)
 		}
+	}
+}
+
+func TestReadMounts_RefusesATableOverTheBound(t *testing.T) {
+	lastLine := "40 29 8:17 / /srv/services/nextcloud/data rw - ext4 /dev/sdb1 rw\n"
+	// Des lignes courtes : la coupe tombe au milieu de la table, pas sur une
+	// ligne trop longue.
+	fillerSize := maxMountBytes + 1 - len(lastLine)
+	shortLine := "not a mount line\n"
+	filler := strings.Repeat(shortLine, fillerSize/len(shortLine)-1)
+	filler += strings.Repeat("x", fillerSize-len(filler)-1) + "\n"
+	table := filler + lastLine
+	if len(table) != maxMountBytes+1 {
+		t.Fatalf("table of %d bytes, want %d", len(table), maxMountBytes+1)
+	}
+	points, err := MountPointsAtOrBelow(strings.NewReader(table), "/srv/services/nextcloud")
+	if !errors.Is(err, ErrTooLarge) || points != nil {
+		t.Errorf("got %v (%v), want no point and ErrTooLarge", points, err)
 	}
 }

@@ -2,6 +2,7 @@ package fsx
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,7 +30,11 @@ type Mount struct {
 // ReadMounts lit une table au format de mountinfo. Une ligne mal formée est
 // sautée : elle ne désigne aucun montage.
 func ReadMounts(table io.Reader) ([]Mount, error) {
-	scanner := bufio.NewScanner(io.LimitReader(table, maxMountBytes))
+	content, err := ReadLimited(table, maxMountBytes)
+	if err != nil {
+		return nil, err
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(content))
 	scanner.Buffer(make([]byte, 0, 64<<10), maxMountLine)
 	var mounts []Mount
 	for scanner.Scan() {
