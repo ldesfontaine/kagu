@@ -16,6 +16,13 @@ export interface Crumb {
 
 export const projectsPath = "/projets";
 
+// Le catalogue, et la fiche d'un de ses modèles.
+export const catalogPagePath = "/catalogue";
+
+export function modelPagePath(name: string): string {
+  return `${catalogPagePath}/${encodeURIComponent(name)}`;
+}
+
 // « Nouveau service › Une image » : la porte de tout nouveau service.
 export const newServicePath = "/services/nouveau";
 

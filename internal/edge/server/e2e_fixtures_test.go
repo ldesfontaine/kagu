@@ -88,6 +88,7 @@ func seedE2E(t *testing.T, ts *testServer) {
 	ts.seedActions(t)
 	ts.seedAudit(t)
 	ts.signaledAt(t, remoteID, testNow)
+	ts.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
 	seedE2EBackups(t, ts)
 	seedE2EFirewall(t, ts)
 	seedE2EApply(t, ts)
