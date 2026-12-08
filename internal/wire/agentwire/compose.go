@@ -174,6 +174,12 @@ const (
 	defaultNetwork = "default"
 )
 
+// IsServiceID : l'identifiant d'un service tel qu'un ordre le porte ; il
+// nomme aussi un fichier (la route du service), sans point ni barre.
+func IsServiceID(id string) bool {
+	return serviceIDPattern.MatchString(id)
+}
+
 // IsComposeImage : une référence épinglée que Compose lit telle quelle.
 func IsComposeImage(reference string) bool {
 	return composeImagePattern.MatchString(reference)
@@ -471,7 +477,7 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	if !IsComposeProject(project) {
 		return nil, nil, ErrComposeProject
 	}
-	if !serviceIDPattern.MatchString(serviceID) {
+	if !IsServiceID(serviceID) {
 		return nil, nil, ErrComposeServiceID
 	}
 	if len(units) == 0 || len(units) > MaxComposeUnits {
@@ -819,6 +825,24 @@ func composeUnitsOf(services yaml.Node) ([]ComposeUnit, error) {
 		units = append(units, unit)
 	}
 	return units, nil
+}
+
+// composeUnitNames rend les noms des unités d'un compose.yml reçu, dans
+// l'ordre du fichier.
+func composeUnitNames(compose string) ([]string, error) {
+	services, err := readComposeServices(compose)
+	if err != nil {
+		return nil, err
+	}
+	units, err := composeUnitsOf(services)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(units))
+	for _, unit := range units {
+		names = append(names, unit.Name)
+	}
+	return names, nil
 }
 
 // ProxySeatUnits rend les unités d'un compose.yml reçu qui réclament la place

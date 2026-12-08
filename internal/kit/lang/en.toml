@@ -663,7 +663,8 @@ reason_no_pending_update = "No version change is being judged for this service: 
 reason_pre_deploy_failed = "A pre-deployment command failed: nothing was started, the previous version still runs. Its output is below, the .env values masked."
 reason_unhealthy_kept = "The new version is not healthy, and the database may have migrated: {product} did not go back by itself. Keep this version or go back to the previous one."
 reason_first_start_failed = "The first-start command failed on a healthy service: it stays failed. Its output is below; “Retry” runs it again."
-reason_first_deploy_unhealthy = "The first version of the service did not become healthy: there is no previous version to go back to, and the first-start command was not run. “Retry” deploys again."
+reason_first_deploy_unhealthy = "The first version of the service did not become healthy: there is no previous version to go back to; neither the first-start command nor the address was set. “Retry” deploys again."
+reason_route_host_reserved = "An address of the service carries the host of the {product} interface: the machine refuses to write its route, nothing was changed. Give the service another address."
 reason_abandoned = "This version awaited a decision: a later deployment closed it."
 reason_service_dir_exists = "The service folder already exists on the machine and {product} does not know it wrote it: remove or rename it by hand, then deploy. A folder {product} wrote is redeployed."
 reason_service_dir_missing = "The service folder does not exist on the machine: deploy first."
@@ -4383,6 +4384,7 @@ already_removed = "The service is already removed: redeploy it or purge it."
 not_removed = "Only a removed service can be purged: remove it first."
 foreign_project_running = "A container of this service still runs under its former Compose project: it holds its ports, and its data would change after the copy. Stop the former one, then start."
 prepare_refused = "Only a service taken in hand and not yet started has its folder prepared."
+address_unroutable = "An address of the service does not aim at one of its containers and its port, or cannot be written in a route: check its addresses, nothing was sent."
 
 [ssh]
 machine_title = "Authorized SSH keys"

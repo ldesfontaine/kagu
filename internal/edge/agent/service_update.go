@@ -30,8 +30,9 @@ const (
 	previousEnvName     = ".env.previous"
 	markerPrefix        = "service-update-"
 	markerSuffix        = ".json"
-	maxMarkerBytes      = 16 << 10
-	markerMode          = 0o600
+	// Le marqueur porte aussi la route et ses adresses, échappées en JSON.
+	maxMarkerBytes = 16<<10 + 3*agentwire.MaxRouteBytes
+	markerMode     = 0o600
 	// Le rythme auquel la santé se relit pendant la fenêtre.
 	healthPollInterval = 5 * time.Second
 	// Les lignes lues au journal de chaque conteneur en défaut, avant de
@@ -119,6 +120,12 @@ type updateMarker struct {
 	Keep       bool                   `json:"keep,omitempty"`
 	First      bool                   `json:"first,omitempty"`
 	FirstStart *agentwire.UnitCommand `json:"first_start,omitempty"`
+	// La route à poser une fois la santé bonne, ou à retirer (Route vide),
+	// et ses adresses (R-D5-4) : la reprise la pose comme l'ordre l'aurait
+	// fait. ServiceID vide : un marqueur d'avant T07-07, la route reste.
+	ServiceID string                   `json:"service_id,omitempty"`
+	Addresses []agentwire.RouteAddress `json:"addresses,omitempty"`
+	Route     string                   `json:"route,omitempty"`
 }
 
 var errMarkerCorrupt = errors.New("service update marker unreadable")
@@ -145,6 +152,10 @@ func (m updateMarker) validate() error {
 		return errors.New("a first deployment has nothing to go back to")
 	case m.FirstStart != nil && (!shape.UnitName(m.FirstStart.Unit) || !agentwire.IsUnitCommand(m.FirstStart.Command)):
 		return errors.New("first start")
+	case m.ServiceID == "" && (m.Route != "" || len(m.Addresses) > 0):
+		return errors.New("route without service")
+	case m.ServiceID != "" && agentwire.CheckRoute(m.Route, m.ServiceID, m.Addresses) != nil:
+		return errors.New("route")
 	}
 	if _, ok := step.CleanAll(m.Trail.Steps, agentwire.MaxActionSteps); !ok {
 		return errors.New("steps")
@@ -273,6 +284,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 		Deadline: t.now().Add(time.Duration(job.params.Rollback.HealthWindowSeconds) * time.Second),
 		Restarts: t.restartCounts(context.Background(), project),
 		Keep:     job.params.KeepsOnFailure(), First: !job.update, FirstStart: job.params.FirstStart,
+		ServiceID: job.params.ServiceID, Addresses: job.params.Addresses, Route: job.params.Route,
 	}
 	if marker.First {
 		if err := t.saveMarker(marker); err != nil {
@@ -518,7 +530,7 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 			if marker.FirstStart != nil {
 				return t.runFirstStart(ctx, dir, window, output)
 			}
-			return output, t.finishMarker(marker.Project)
+			return t.routeThenFinish(window, output)
 		}
 		if !composeFailed {
 			window.trail.tick(step.DeployHealth, step.StateFailed, t.now())
@@ -601,13 +613,26 @@ func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *he
 	}
 	window.trail.tick(step.DeployFirstStart, stepStateOf(err), t.now())
 	output = withLastLines(output, redactLines(lines, envSecrets(envOf(dir, dockerJob{}), t.logger), redactedText))
-	if finishErr := t.finishMarker(marker.Project); finishErr != nil {
-		return output, finishErr
-	}
 	if err != nil {
+		// Aucune route : santé, premier démarrage, puis adresse (QA-36).
+		if finishErr := t.finishMarker(marker.Project); finishErr != nil {
+			return output, finishErr
+		}
 		return output, failWith(agentwire.ReasonFirstStartFailed, err)
 	}
-	return output, nil
+	return t.routeThenFinish(window, output)
+}
+
+// routeThenFinish pose ou retire la route du service, une fois la santé
+// bonne (et le premier démarrage fait), seul point où elle s'écrit
+// (R-D5-4), puis retire le marqueur. Un arrêt de l'agent entre les deux
+// laisse le marqueur : la reprise rejuge la santé et repose la même route.
+func (t dockerTools) routeThenFinish(window *healthWindow, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
+	marker := window.marker
+	if marker.ServiceID != "" {
+		output = withLastLines(output, t.settleRoute(window.root, marker.ServiceID, marker.Addresses, marker.Route))
+	}
+	return output, t.finishMarker(marker.Project)
 }
 
 // withLastLines ajoute des lignes à une sortie, puis garde ses dernières
