@@ -1257,10 +1257,15 @@ qu'un jeton lit ne les livre aujourd'hui**, et un test le tient ; la lecture du
 catalogue par jeton naît avec la marque `source: "model_text"` (T08-03,
 T11-02). Coût : tant que la marque n'existe pas, le catalogue ne se lit pas par
 jeton ; un SVG d'un tiers ne s'importe pas du tout, même sain, parce qu'il
-serait servi depuis l'adresse de l'interface. Reste ouvert : un modèle
+serait servi depuis l'adresse de l'interface. Un modèle
 officiel qui arrive dans une version **après** un modèle importé de même nom
-s'ajoute à côté (le magasin ne juge que le couple nom et version) ; la lecture
-du catalogue (T08-03) devra dire lequel elle montre, et ARB-103 renvoie à Lucas ; ticket #1173 (FIX-T0805-ORDRE).
+entre toujours (R-D6-4, ARB-103, #1173) : il remplace l'import de même version ;
+les autres versions importées de ce nom restent en base, écartées (ni listées ni
+installables, jamais supprimées), et chacune est nommée au journal. Le masque se
+dérive des lignes (un import dont le nom est officiel), sans colonne. Coût : la
+personne ré-importe sous un autre nom ; un service installé depuis l'import se
+compare désormais à l'officiel. Reste à faire : le filtre dans les lectures
+(T08-03) et la ligne « à traiter » qui le dit à la personne.
 
 #### L'installation par setup
 

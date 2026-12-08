@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
 	"log/slog"
 	"net/http"
@@ -196,18 +198,57 @@ func TestR_D6_4_ANewerReleaseAddsToTheOlderRows(t *testing.T) {
 	}
 }
 
-// R-D6-4, sécurité : une version livrée ne prend pas la place d'un modèle
-// importé, et ne l'efface pas. Un modèle importé ne passe jamais pour officiel.
-func TestR_D6_4_AReleaseNeverOverwritesAnImportedModel(t *testing.T) {
+// R-D6-4 (ARB-103) : un officiel qui arrive après un import du même nom entre
+// toujours. Il remplace l'import de même version ; les autres versions
+// importées restent en base, écartées, et le journal nomme chacune.
+func TestR_D6_4_AnOfficialArrivingAfterAnImportOfTheSameNameIsNeverRefused(t *testing.T) {
 	db := openCatalogDB(t)
 	importedRow(t, db, "alpha", 2, "mon-archive.tar.gz")
-	before := catalogRows(t, db)
+	importedRow(t, db, "alpha", 3, "mon-archive.tar.gz")
+	importedRow(t, db, "beta", 1, "mon-archive.tar.gz")
 	bench := newSyncBench(t)
 	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
-	_, _ = syncCatalog(t, db, bench.library)
-	after := catalogRows(t, db)
-	if len(after) != 1 || after[0] != before[0] || after[0].Source != "import" {
-		t.Fatalf("the imported row changed: %+v -> %+v", before, after)
+
+	var journal bytes.Buffer
+	service := catalog.New(bench.library, db.DB, manifest.CatalogRules(), slog.New(slog.NewTextHandler(&journal, nil)))
+	report, err := service.Sync(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Refusals) != 0 {
+		t.Fatalf("the official was refused: %+v", report.Refusals)
+	}
+	rows := catalogRows(t, db)
+	if len(rows) != 3 || rows[0].Source != "release" || rows[0].Version != 2 || rows[1].Source != "import" || rows[1].Version != 3 || rows[2].Name != "beta" {
+		t.Fatalf("rows %+v: alpha 2 official, alpha 3 and beta 1 kept as imported", rows)
+	}
+	want := []catalog.SetAside{
+		{Model: catalog.ModelRef{Name: "alpha", Version: 2}, Replaced: true},
+		{Model: catalog.ModelRef{Name: "alpha", Version: 3}},
+	}
+	if !slices.Equal(report.SetAside, want) {
+		t.Fatalf("set aside %+v, want %+v", report.SetAside, want)
+	}
+	for _, line := range []string{"model=alpha version=2 replaced=true", "model=alpha version=3 replaced=false"} {
+		if !strings.Contains(journal.String(), line) {
+			t.Fatalf("the journal does not say %q:\n%s", line, journal.String())
+		}
+	}
+	if strings.Contains(journal.String(), "model=beta") {
+		t.Fatalf("beta is not set aside:\n%s", journal.String())
+	}
+}
+
+// Un officiel qui se redit d'une livraison à l'autre avec un autre contenu
+// reste refusé : seule la ligne importée cède.
+func TestR_D6_4_AnOfficialDoesNotReplaceAnotherOfficial(t *testing.T) {
+	db := openCatalogDB(t)
+	bench := newSyncBench(t)
+	bench.importRelease(t, "v0.0.2", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "1.0.0")}))
+	bench.importRelease(t, "v0.0.3", releasetest.CatalogArchive(t, map[string]string{"alpha": syncModel("alpha", "2", "6.6.6")}))
+	report, err := syncCatalog(t, db, bench.library)
+	if err != nil || len(report.Refusals) != 1 || len(report.SetAside) != 0 {
+		t.Fatalf("report %+v, err %v", report, err)
 	}
 }
 
