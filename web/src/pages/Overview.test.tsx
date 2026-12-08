@@ -175,7 +175,7 @@ describe("Overview", () => {
     expect(markup).not.toContain('<details class="fold" open');
   });
 
-  it("une liste vide le dit : « Rien ne t'attend. »", () => {
+  it("une liste vide le dit : « Rien ne vous attend. »", () => {
     const markup = render();
     expect(markup).toContain("attention.empty");
     expect(markup).not.toContain("attention.kind_");

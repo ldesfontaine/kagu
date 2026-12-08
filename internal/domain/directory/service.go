@@ -464,7 +464,7 @@ const (
 	// DeclaredByPerson : une personne connectée qui n'a pas confirmé.
 	DeclaredByPerson
 	// ConfirmedByPerson : une personne qui a répondu oui à la question « Ce
-	// registre est sur ta machine ou ton réseau ? ».
+	// registre est sur votre machine ou votre réseau ? ».
 	ConfirmedByPerson
 )
 
