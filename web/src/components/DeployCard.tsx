@@ -7,6 +7,7 @@ import { useNow } from "../hooks/useNow";
 import { useI18n, useT } from "../i18n/context";
 import { stateTones } from "../lib/actions";
 import { orderKindLabel } from "../lib/agentUpdate";
+import { newExternalDestinationPath } from "../lib/backups";
 import { formatWhen } from "../lib/time";
 import { AgentGate } from "./AgentGate";
 import { Button } from "./Button";
@@ -138,6 +139,7 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
         </MissingRight>
       )}
       {plan.right === "unavailable" && <Note tone="warn">{t("deploy.right_unavailable", reasonText(t, plan.right_reason ?? ""))}</Note>}
+      <BackupBeforeNote plan={plan} />
       <KeyValue label={t("deploy.plan_path")} value={plan.path} mono />
       <KeyValue
         label={t("deploy.plan_units")}
@@ -184,17 +186,20 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
 // l'.env tapé ne survit pas à l'ordre, il n'est jamais écrit dans le
 // navigateur. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
 // Un nom laissé vide prend l'étiquette de l'image, que le serveur choisit.
+// La sauvegarde d'avant (R-SAUV-7) se dit avant l'ordre ; ratée, « Déployer
+// sans sauvegarde » est un second bouton, qui dit ce qu'il coûte.
 function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void }) {
   const t = useT();
   const action = useAction();
   const [env, setEnv] = useState("");
   const [label, setLabel] = useState("");
-  const send = () => {
-    action.run(() => deployService(plan.service_id, plan.deployed, env === "" ? null : env, label), {
+  const send = (withoutBackup: boolean) => {
+    action.run(() => deployService(plan.service_id, plan.deployed, env === "" ? null : env, label, withoutBackup), {
       topic: "actions",
       onDone: onClose,
     });
   };
+  const offersWithoutBackup = plan.backup_before === "backup" && (plan.backup_before_failed !== null || action.error !== null);
   return (
     <Modal
       title={t(plan.deployed ? "deploy.confirm_redeploy" : "deploy.confirm")}
@@ -206,9 +211,16 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
           <ModalCancel />
           <AgentGate machineIDs={[plan.machine_id]}>
             {(offline) => (
-              <Button variant="primary" icon="box" onClick={send} disabled={action.busy || offline}>
-                {t(plan.deployed ? "deploy.redeploy" : "deploy.deploy")}
-              </Button>
+              <>
+                {offersWithoutBackup && (
+                  <Button variant="secondary" onClick={() => send(true)} disabled={action.busy || offline}>
+                    {t("deploy.without_backup")}
+                  </Button>
+                )}
+                <Button variant="primary" icon="box" onClick={() => send(false)} disabled={action.busy || offline}>
+                  {t(plan.deployed ? "deploy.redeploy" : "deploy.deploy")}
+                </Button>
+              </>
             )}
           </AgentGate>
         </>
@@ -218,6 +230,7 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
         {plan.machine_name} · {plan.path}
       </p>
       <Failure error={action.error} gesture={{ machineID: plan.machine_id }} />
+      {offersWithoutBackup && <Note tone="warn">{t("deploy.without_backup_hint")}</Note>}
       <Field label={t("deploy.env_label")} htmlFor="deploy-env" help={t("deploy.env_help")}>
         <Textarea
           id="deploy-env"
@@ -237,4 +250,29 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
       </Fold>
     </Modal>
   );
+}
+
+// La sauvegarde d'avant (R-SAUV-7), telle que le serveur la juge : ratée, sa
+// raison (rien n'est parti) ; sinon elle part d'abord, ou, sans destination,
+// l'écran prévient et propose d'en ajouter une.
+function BackupBeforeNote({ plan }: { plan: DeployPlan }) {
+  const t = useT();
+  const failed = plan.backup_before_failed;
+  if (failed !== null) {
+    return <Note tone="warn">{t("deploy.backup_before_failed", reasonText(t, failed.reason, failed.fix))}</Note>;
+  }
+  if (plan.backup_before === "no_destination") {
+    return (
+      <Note tone="warn">
+        <p>{t("service.no_backup_warning")}</p>
+        <Button small icon="plus" to={newExternalDestinationPath}>
+          {t("backup.external_add")}
+        </Button>
+      </Note>
+    );
+  }
+  if (plan.backup_before === "backup") {
+    return <Note tone="neutral">{t("deploy.backup_before")}</Note>;
+  }
+  return null;
 }

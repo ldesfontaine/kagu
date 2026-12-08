@@ -79,13 +79,13 @@ func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			first := newBench("observe,docker.deploy,docker.update", fakeRuns{})
 			first.machines.status.Agent.OrderKinds = kinds
-			_, err := first.service.Deploy(ctx, serviceID, nil, "")
+			_, err := first.service.Deploy(ctx, serviceID, nil, "", false)
 			if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
 				t.Errorf("deploy: %v (key %q)", err, key)
 			}
 			redeploy := newBench("observe,docker.deploy,docker.update", fakeRuns{folder: succeededRun(), last: succeededRun()})
 			redeploy.machines.status.Agent.OrderKinds = kinds
-			if _, err := redeploy.service.Redeploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrAgentTooOld) {
+			if _, err := redeploy.service.Redeploy(ctx, serviceID, nil, "", false); !errors.Is(err, deploy.ErrAgentTooOld) {
 				t.Errorf("redeploy: %v", err)
 			}
 			if sent := len(first.sender.sent) + len(redeploy.sender.sent); sent != 0 {
@@ -96,7 +96,7 @@ func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 	t.Run("au numéro courant", func(t *testing.T) {
 		b := newBench("observe,docker.deploy,docker.update", fakeRuns{})
 		b.machines.status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): agentwire.DockerDeployRevision, string(agentwire.KindDockerUpdate): agentwire.DockerDeployRevision}
-		if _, err := b.service.Deploy(ctx, serviceID, nil, ""); err != nil || len(b.sender.sent) != 1 {
+		if _, err := b.service.Deploy(ctx, serviceID, nil, "", false); err != nil || len(b.sender.sent) != 1 {
 			t.Fatalf("deploy to an agent at the current revision: %v, sent %d", err, len(b.sender.sent))
 		}
 	})
@@ -209,7 +209,7 @@ func TestR_D1_3_ThePlanUsesTheFirstAddressAndWithoutOneNothingLeaves(t *testing.
 	if _, err := bare.Plan(ctx, serviceID); !errors.Is(err, deploy.ErrEnvMarkerUnknown) {
 		t.Fatalf("plan without address: %v", err)
 	}
-	if _, err := bare.Deploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrEnvMarkerUnknown) || len(sender.sent) != 0 {
+	if _, err := bare.Deploy(ctx, serviceID, nil, "", false); !errors.Is(err, deploy.ErrEnvMarkerUnknown) || len(sender.sent) != 0 {
 		t.Fatalf("deploy without address: %v, sent %d", err, len(sender.sent))
 	}
 }

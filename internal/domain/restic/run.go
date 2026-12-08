@@ -72,10 +72,16 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 	if current.Scope == agentwire.ResticScopeDatabase {
 		return s.startDatabaseRows(ctx, []Backup{current})
 	}
+	return s.runNow(ctx, current, "")
+}
+
+// runNow réserve le dépôt, envoie la sauvegarde et la suit derrière la
+// requête. lockedService, s'il est donné, rattache le run à ce service.
+func (s *Service) runNow(ctx context.Context, current Backup, lockedService string) (action.Run, error) {
 	if !s.claimRepo(current.repo()) {
 		return action.Run{}, ErrBackupRunning
 	}
-	run, err := s.start(ctx, current)
+	run, err := s.start(ctx, current, lockedService)
 	if err != nil {
 		s.releaseRepo(current.repo())
 		return action.Run{}, err
@@ -92,8 +98,9 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 }
 
 // start juge la source, envoie restic.backup et note la tentative. Le dépôt
-// est réservé par l'appelant.
-func (s *Service) start(ctx context.Context, current Backup) (action.Run, error) {
+// est réservé par l'appelant. lockedService, s'il est donné, rattache le run à
+// ce service (le verrou de R-D1-6) ; vide pour la nuit.
+func (s *Service) start(ctx context.Context, current Backup, lockedService string) (action.Run, error) {
 	source, err := s.machines.Get(ctx, current.SourceMachineID)
 	if err != nil {
 		return action.Run{}, fmt.Errorf("get source machine: %w", err)
@@ -121,7 +128,12 @@ func (s *Service) start(ctx context.Context, current Backup) (action.Run, error)
 	if current.Scope == agentwire.ResticScopeVM {
 		rightRefusal = ErrSourceVMRightMissing
 	}
-	run, err := s.send(ctx, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
+	var run action.Run
+	if lockedService != "" {
+		run, err = s.sendForService(ctx, lockedService, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
+	} else {
+		run, err = s.send(ctx, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
+	}
 	if err != nil {
 		return action.Run{}, err
 	}
