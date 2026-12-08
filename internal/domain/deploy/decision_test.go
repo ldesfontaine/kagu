@@ -375,3 +375,38 @@ func TestRevert_FromADecisionGoesBackToTheActive(t *testing.T) {
 		t.Fatalf("the declaration was not taken back: %s", got)
 	}
 }
+
+// R-VIE-4 dans le plan : tant que la dernière version attend « Garder » ou
+// « Revenir », le plan le dit (DecisionAwaits) et l'active redevient une
+// cible du retour ; la version qui attend n'en est pas une. L'API lit ce
+// champ pour « revertible » (deployPlanToJSON).
+func TestR_VIE_4_ThePlanSaysADecisionAwaits(t *testing.T) {
+	b := newDecisionBench(t)
+	service := b.create(t, withUnit(b.nextcloudDefinition(t), "app", func(unit *directory.UnitDefinition) {
+		unit.PreDeploy = [][]string{{"php", "occ", "upgrade"}}
+	}))
+	b.deployed(t, service.ID, agentwire.ActionSucceeded, "")
+	before, err := b.deployer.Plan(asDecisionOperator(), service.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.DecisionAwaits || deploy.CheckRevertible(*before.ActiveRelease, before.DecisionAwaits) == nil {
+		t.Fatalf("no decision awaits, yet the plan offers a revert to the active (awaits %v)", before.DecisionAwaits)
+	}
+
+	b.setAppVersion(t, service.ID, "30.0.1")
+	b.redeployed(t, service.ID, agentwire.ActionFailed, agentwire.ReasonUnhealthyKept)
+	plan, err := b.deployer.Plan(asDecisionOperator(), service.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.DecisionAwaits {
+		t.Fatal("the latest release awaits a decision, the plan does not say it")
+	}
+	if err := deploy.CheckRevertible(*plan.ActiveRelease, plan.DecisionAwaits); err != nil {
+		t.Fatalf("the active is not offered as « Revenir à » while a decision awaits: %v", err)
+	}
+	if deploy.CheckRevertible(*plan.LatestRelease, plan.DecisionAwaits) == nil {
+		t.Fatal("the release that awaits is offered as a revert target")
+	}
+}
