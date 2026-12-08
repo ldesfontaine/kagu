@@ -25,9 +25,9 @@ type Field struct {
 // l'empreinte d'une image dont le dépôt ne change pas, et l'écriture d'une
 // image qui nomme le même dépôt (« nginx », « docker.io/library/nginx ») ;
 // tout le reste change ce que le service exécute, une unité ajoutée, retirée
-// ou déplacée comprise. Les variables secrètes sont sûres : elles ne portent
-// que des noms (R-D3-11, déclarer ou retirer un nom est de niveau 1). Les
-// liens, sûrs eux aussi, n'ont pas encore de champ dans la déclaration. Une création se classe
+// ou déplacée comprise. Les variables secrètes sont sûres par leur nom et ce
+// qu'on sait d'elles ; un alias ajouté ou changé redéfinit (R-D3-11, Lucas
+// 6 déc., ARB-82). Les liens, sûrs eux aussi, n'ont pas encore de champ dans la déclaration. Une création se classe
 // contre une déclaration vide : tout y est de la seconde sorte. Chaque champ
 // de ServiceDefinition et d'UnitDefinition est comparé ici ; un champ
 // ajouté sans l'être fait rougir TestClassify_EveryFieldIsJudged.
@@ -44,7 +44,7 @@ func Classify(before, after ServiceDefinition) (safe, redefines []Field) {
 	sorted.redefine("provides", providedNames(before.Provides), providedNames(after.Provides))
 	sorted.redefine("environment_id", before.EnvironmentID, after.EnvironmentID)
 	sorted.units(before.Units, after.Units)
-	sorted.keep("variables", VariablesSummary(before.Variables), VariablesSummary(after.Variables))
+	sorted.variables(before.Variables, after.Variables)
 	return sorted.safe, sorted.redefines
 }
 
@@ -133,6 +133,21 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"update_policy", string(before.UpdatePolicy), string(after.UpdatePolicy))
 }
 
+// variables classe les variables secrètes : leurs noms et ce qu'on sait
+// d'elles sont sûrs, un alias ajouté ou changé redéfinit, puisqu'il fait
+// écrire la valeur sous un autre nom. Une variable retirée emporte ses alias
+// sans rien redéfinir : retirer un nom est sûr (R-D3-11).
+func (c *classification) variables(before, after []Variable) {
+	c.keep("variables", VariablesSummary(before), VariablesSummary(after))
+	beforeByName := make(map[string]Variable, len(before))
+	for _, variable := range before {
+		beforeByName[variable.Name] = variable
+	}
+	for _, variable := range after {
+		c.redefine("variables["+variable.Name+"].aliases", aliasesOf(beforeByName[variable.Name]), aliasesOf(variable))
+	}
+}
+
 // unitSummary dit une unité ajoutée ou retirée en une valeur : son image et
 // sa version, ou son unité systemd.
 func unitSummary(unit UnitDefinition) string {
@@ -166,9 +181,6 @@ func VariablesSummary(variables []Variable) string {
 		if variable.Required {
 			facts = append(facts, "required")
 		}
-		if len(variable.Aliases) > 0 {
-			facts = append(facts, "aliases "+strings.Join(variable.Aliases, " "))
-		}
 		if variable.Source != SourceOperator {
 			facts = append(facts, string(variable.Source))
 		}
@@ -178,6 +190,22 @@ func VariablesSummary(variables []Variable) string {
 		described = append(described, variable.Name+" ("+strings.Join(facts, ", ")+")")
 	}
 	return strings.Join(described, ", ")
+}
+
+// VariableAliasesSummary dit les alias des variables secrètes, « NOM: alias
+// alias », pour celles qui en ont : VariablesSummary ne les dit pas.
+func VariableAliasesSummary(variables []Variable) string {
+	described := []string{}
+	for _, variable := range variables {
+		if len(variable.Aliases) > 0 {
+			described = append(described, variable.Name+": "+aliasesOf(variable))
+		}
+	}
+	return strings.Join(described, ", ")
+}
+
+func aliasesOf(variable Variable) string {
+	return strings.Join(variable.Aliases, " ")
 }
 
 // DataMountsSummary dit les dossiers, « nom:chemin » ; le Dir, que

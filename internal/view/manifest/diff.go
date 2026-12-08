@@ -158,6 +158,7 @@ func diffService(before, after directory.ServiceDefinition, names labels) servic
 	diff.text("compose_project", before.ComposeProject, after.ComposeProject)
 	diff.list("provides", capabilityNames(before.Provides), capabilityNames(after.Provides))
 	diff.text("variables", directory.VariablesSummary(before.Variables), directory.VariablesSummary(after.Variables))
+	diff.text("variables.aliases", directory.VariableAliasesSummary(before.Variables), directory.VariableAliasesSummary(after.Variables))
 	diff.text("environment", names.environment(before.EnvironmentID), names.environment(after.EnvironmentID))
 	notes = append(notes, diffUnits(&diff, before.Units, after.Units)...)
 	return serviceDiff{Fields: diff.fields, Notes: notes}

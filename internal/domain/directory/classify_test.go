@@ -277,3 +277,40 @@ func TestTheBase_ByTheNameTheDirectoryWrites(t *testing.T) {
 		t.Error("a renamed socle still holds the door")
 	}
 }
+
+// R-D3-11 (Lucas 6 déc., ARB-82) : un alias ajouté ou changé redéfinit, il
+// fait écrire la valeur sous un autre nom ; un nom ajouté sans alias, ou
+// retiré avec les siens, reste sûr.
+func TestR_D3_11_AnAliasAddedOrChangedRedefines(t *testing.T) {
+	withVariables := func(variables ...directory.Variable) directory.ServiceDefinition {
+		definition := declared()
+		definition.Variables = variables
+		return definition
+	}
+	plain := directory.Variable{Name: "DB_PASSWORD", Required: true}
+	aliased := func(alias string) directory.Variable {
+		variable := plain
+		variable.Aliases = []string{alias}
+		return variable
+	}
+	cases := map[string]struct {
+		before, after directory.ServiceDefinition
+		safe          []string
+		redefines     []string
+	}{
+		"alias added":           {withVariables(plain), withVariables(aliased("POSTGRES_PASSWORD")), []string{}, []string{"variables[DB_PASSWORD].aliases"}},
+		"alias changed":         {withVariables(aliased("POSTGRES_PASSWORD")), withVariables(aliased("MYSQL_PASSWORD")), []string{}, []string{"variables[DB_PASSWORD].aliases"}},
+		"name added":            {withVariables(), withVariables(plain), []string{"variables"}, []string{}},
+		"name removed, aliased": {withVariables(aliased("POSTGRES_PASSWORD")), withVariables(), []string{"variables"}, []string{}},
+	}
+	for label, c := range cases {
+		safe, redefines := directory.Classify(c.before, c.after)
+		if !slices.Equal(fieldNames(safe), c.safe) || !slices.Equal(fieldNames(redefines), c.redefines) {
+			t.Errorf("%s: safe %v, redefines %v, want %v, %v", label, fieldNames(safe), fieldNames(redefines), c.safe, c.redefines)
+		}
+	}
+	safe, redefines := directory.Classify(withVariables(plain), withVariables(aliased("POSTGRES_PASSWORD")))
+	if len(safe) != 0 || len(redefines) != 1 || redefines[0] != (directory.Field{Name: "variables[DB_PASSWORD].aliases", Before: "", After: "POSTGRES_PASSWORD"}) {
+		t.Fatalf("alias added: safe %+v, redefines %+v", safe, redefines)
+	}
+}
