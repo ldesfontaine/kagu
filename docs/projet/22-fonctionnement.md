@@ -1268,7 +1268,7 @@ même nom entre toujours (R-D6-4, ARB-103, #1173) :
 | Autres versions importées de ce nom | Écartées, jamais effacées. Le masque a une seule définition, `importSetAside` (`internal/edge/store/catalog.go`) : un import dont le nom est celui d'un officiel. Il se dérive des lignes, sans colonne : un import n'entre jamais sous un nom officiel, donc le nom suffit |
 | Journal de `serve` | Une ligne par version remplacée ou écartée, nom et version, à chaque relecture |
 | « À traiter » | L'alerte `catalog_import_set_aside`, une par nom |
-| Lectures | Aucune lecture ne propose encore un modèle (T08-03, T08-04). Un garde (`TestR_D6_4_NoCatalogReadOffersAnImportSetAside`) rougit à toute lecture nouvelle de `catalog_models` : elle doit écarter le masque avant d'y être ajoutée |
+| Lectures | Aucune lecture ne propose encore un modèle (T08-03, T08-04). Un garde (`TestR_D6_4_NoCatalogReadOffersAnImportSetAside`) rougit à toute fonction ou constante nouvelle qui cite `catalog_models` : elle doit écarter le masque avant d'y être ajoutée |
 
 Coût : la personne ré-importe sous un autre nom ; l'import de même version est
 perdu (son contenu n'est plus en base) ; la ligne de journal se répète à chaque

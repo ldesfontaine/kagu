@@ -59,7 +59,10 @@ func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release 
 // catalogue qui propose un modèle (T08-03, T08-04) l'écarte par
 // « NOT (importSetAside) ». Le masque se dérive des lignes, sans colonne :
 // un import n'entre jamais sous un nom officiel (judgeImported), donc un nom
-// officiel suffit à dire qu'il est écarté.
+// officiel suffit à dire qu'il est écarté. La garde
+// TestR_D6_4_NoCatalogReadOffersAnImportSetAside nomme toute fonction ou
+// constante qui cite catalog_models : une lecture nouvelle y entre après avoir
+// posé « NOT (importSetAside) ».
 const importSetAside = `source = 'import' AND name IN (SELECT name FROM catalog_models WHERE source = 'release')`
 
 // ImportsSetAside dit les versions importées écartées par le masque.

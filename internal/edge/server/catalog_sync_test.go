@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"log/slog"
 	"net/http"
@@ -295,39 +296,74 @@ func TestR_D6_4_NothingReferencesAReplacedImportedRow(t *testing.T) {
 // ces fonctions-là. Une lecture nouvelle le fait rougir, et doit écarter le
 // masque par « NOT (importSetAside) » avant d'y être ajoutée.
 func TestR_D6_4_NoCatalogReadOffersAnImportSetAside(t *testing.T) {
-	known := []string{"catalog.go:AddImportedModel", "catalog.go:AddReleaseModel", "catalog.go:ImportsSetAside", "catalog.go:judgeImported"}
+	known := []string{"catalog.go:AddImportedModel", "catalog.go:AddReleaseModel", "catalog.go:ImportsSetAside", "catalog.go:importSetAside", "catalog.go:judgeImported"}
 	var readers []string
 	forEachGoFile(t, moduleRoot(), false, func(path string, _ *token.FileSet, file *ast.File) {
 		readers = append(readers, catalogReadersIn(path, file)...)
 	})
 	slices.Sort(readers)
 	if !slices.Equal(readers, known) {
-		t.Fatalf("functions that read catalog_models: %v, want %v", readers, known)
+		t.Fatalf("functions and constants that cite catalog_models: %v, want %v", readers, known)
 	}
 }
 
-// catalogReadersIn nomme les fonctions du fichier dont une chaîne cite
-// catalog_models.
+// La garde voit une requête posée en constante de paquet, lue par une
+// fonction sans littéral dans son corps.
+func TestR_D6_4_TheCatalogReadGuardSeesPackageLevelSQL(t *testing.T) {
+	const faulty = `package store
+
+const listModels = "SELECT name FROM catalog_models"
+
+func (db *DB) ListModels() {}
+`
+	file, err := parser.ParseFile(token.NewFileSet(), "x.go", faulty, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readers := catalogReadersIn("x.go", file); !slices.Equal(readers, []string{"x.go:listModels"}) {
+		t.Fatalf("readers %v, want [x.go:listModels]", readers)
+	}
+}
+
+// catalogReadersIn nomme les fonctions et les valeurs de paquet du fichier
+// dont une chaîne cite catalog_models.
 func catalogReadersIn(path string, file *ast.File) []string {
 	var readers []string
 	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Body == nil {
-			continue
-		}
-		cites := false
-		ast.Inspect(function.Body, func(node ast.Node) bool {
-			literal, ok := node.(*ast.BasicLit)
-			if ok && literal.Kind == token.STRING && strings.Contains(literal.Value, "catalog_models") {
-				cites = true
+		switch declared := declaration.(type) {
+		case *ast.FuncDecl:
+			if declared.Body != nil && citesCatalogModels(declared.Body) {
+				readers = append(readers, filepath.Base(path)+":"+declared.Name.Name)
 			}
-			return !cites
-		})
-		if cites {
-			readers = append(readers, filepath.Base(path)+":"+function.Name.Name)
+		case *ast.GenDecl:
+			for _, spec := range declared.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for index, expression := range value.Values {
+					if index < len(value.Names) && citesCatalogModels(expression) {
+						readers = append(readers, filepath.Base(path)+":"+value.Names[index].Name)
+					}
+				}
+			}
 		}
 	}
 	return readers
+}
+
+// citesCatalogModels : une chaîne du nœud, concaténation comprise, cite
+// catalog_models.
+func citesCatalogModels(node ast.Node) bool {
+	cites := false
+	ast.Inspect(node, func(child ast.Node) bool {
+		literal, ok := child.(*ast.BasicLit)
+		if ok && literal.Kind == token.STRING && strings.Contains(literal.Value, "catalog_models") {
+			cites = true
+		}
+		return !cites
+	})
+	return cites
 }
 
 // Un officiel qui se redit d'une livraison à l'autre avec un autre contenu
