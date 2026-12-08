@@ -109,6 +109,7 @@ path_invalid = "Le chemin commence par « / » et ne contient ni espace, ni « ?
 host_reserved = "Ce nom est celui de l'interface de {product}."
 host_taken = "Ce nom appartient à un autre service."
 taken = "Cette adresse existe déjà."
+proxy_range_full = "La plage réservée aux réseaux des services de cette machine n'a pas de place libre pour le réseau de ce service avec le proxy (pleine, ou pas encore réglée). Rien n'est parti."
 empty = "Ce service n'a pas d'adresse."
 settle_title = "Adresse d'avant les adresses, pas reprise"
 settle_take_text = "L'ancienne adresse publique de ce service n'est reprise par aucune adresse. Son nom se lit et personne d'autre ne le tient : elle devient une adresse du service, puis l'ancienne valeur s'efface."

@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -87,5 +88,20 @@ func (d *Directory) SetServiceLife(ctx context.Context, id string, life Life) er
 	}
 	d.logger.Info("declared service life", "service_id", id, "life", string(life))
 	d.changed()
+	return nil
+}
+
+// HoldProxySubnet garde la /28 que le déploiement a tirée pour le réseau du
+// service avec le proxy (R-D5-15), avant que l'ordre parte : le fichier
+// rendu la cite (${proxy_subnet}), l'agent crée le réseau sur elle. Un état
+// tiré par le serveur, pas un geste : pas d'audit.
+func (d *Directory) HoldProxySubnet(ctx context.Context, id, subnet string) error {
+	if !agentwire.IsProxySubnet(subnet) {
+		return fmt.Errorf("hold proxy subnet: %q is not a /28 of a service network", subnet)
+	}
+	if err := d.store.HoldDeclaredServiceProxySubnet(ctx, id, subnet); err != nil {
+		return err
+	}
+	d.logger.Info("proxy subnet held", "service_id", id, "proxy_subnet", subnet)
 	return nil
 }

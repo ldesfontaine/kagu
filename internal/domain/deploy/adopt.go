@@ -138,9 +138,12 @@ func (s *Service) Prepare(ctx context.Context, serviceID string) (action.Run, er
 	if !plan.KnowsDockerOrders {
 		return action.Run{}, ErrAgentTooOld
 	}
+	if err := s.holdProxySubnet(ctx, plan.Service); err != nil {
+		return action.Run{}, err
+	}
 	params, err := jsonOf(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: plan.Compose,
-		DataDirs: plan.DataDirs, Prepare: true,
+		DataDirs: plan.DataDirs, Prepare: true, ProxySubnet: proxySubnetOf(plan.Service),
 	})
 	if err != nil {
 		return action.Run{}, err

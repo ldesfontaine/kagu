@@ -329,7 +329,8 @@ func (h ComposeHealth) IsValid() bool {
 }
 
 // ProxyNetworkOf : le réseau que ce service, et lui seul, partage avec le
-// proxy (R-ADR-9). L'agent le crée sous ce nom (T07-08).
+// proxy (R-ADR-9). L'agent le crée sous ce nom, interne, sur la plage que
+// l'ordre porte (ProxySubnet).
 func ProxyNetworkOf(serviceID string) string {
 	return brand.ProxyNetwork + "-" + serviceID
 }
@@ -827,14 +828,20 @@ func composeUnitsOf(services yaml.Node) ([]ComposeUnit, error) {
 	return units, nil
 }
 
-// composeUnitNames rend les noms des unités d'un compose.yml reçu, dans
-// l'ordre du fichier.
-func composeUnitNames(compose string) ([]string, error) {
+// composeUnitsIn relit les unités d'un compose.yml reçu, dans l'ordre du
+// fichier.
+func composeUnitsIn(compose string) ([]ComposeUnit, error) {
 	services, err := readComposeServices(compose)
 	if err != nil {
 		return nil, err
 	}
-	units, err := composeUnitsOf(services)
+	return composeUnitsOf(services)
+}
+
+// composeUnitNames rend les noms des unités d'un compose.yml reçu, dans
+// l'ordre du fichier.
+func composeUnitNames(compose string) ([]string, error) {
+	units, err := composeUnitsIn(compose)
 	if err != nil {
 		return nil, err
 	}
@@ -849,11 +856,7 @@ func composeUnitNames(compose string) ([]string, error) {
 // du proxy (la carte kagu-proxy). Le fichier le dit, il ne l'accorde pas :
 // l'agent juge la place sur ce qu'il tient lui-même (R-D5-15).
 func ProxySeatUnits(compose string) ([]string, error) {
-	services, err := readComposeServices(compose)
-	if err != nil {
-		return nil, err
-	}
-	units, err := composeUnitsOf(services)
+	units, err := composeUnitsIn(compose)
 	if err != nil {
 		return nil, err
 	}

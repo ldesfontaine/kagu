@@ -20,7 +20,8 @@ import (
 // l'agent refait pour vérifier le fichier avant de l'écrire ; chaque valeur
 // y est rejugée, même si l'annuaire l'a déjà fait. Même annuaire, même
 // fichier, octet pour octet. address est l'hôte de la première adresse du
-// service, vide s'il n'en a pas : c'est la valeur de ${address}. L'adresse
+// service, vide s'il n'en a pas : c'est la valeur de ${address} ; celle de
+// ${proxy_subnet} est la /28 du service (proxySubnetOf). L'adresse
 // fixe, kagu-proxy et host-gateway ne se posent que sur l'unité « proxy » du
 // service du socle qui fournit le proxy (R-D5-15) : la forme vient d'ici,
 // jamais d'une clé de l'apply.
@@ -30,8 +31,9 @@ func Render(service directory.Service, address string) (compose []byte, dataDirs
 	}
 	units := make([]agentwire.ComposeUnit, 0, len(service.Units))
 	seatsTheProxy := service.SeatsTheProxy()
+	subnet := proxySubnetOf(service)
 	for _, unit := range service.Units {
-		env, err := renderedEnv(unit.Env, address)
+		env, err := renderedEnv(unit.Env, address, subnet)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -125,25 +127,27 @@ func refusalOf(err error) error {
 }
 
 // renderedEnv rend les variables telles que le fichier les porte : le
-// serveur remplace ${address} par l'hôte de la première adresse du service
-// (D1 §5, D5), ici et nulle part ailleurs : l'agent refuse tout « $ ». Une
-// valeur dont le marqueur n'a pas de valeur (pas d'adresse ; le réseau avec
-// le proxy n'existe pas encore) est refusée, jamais écrite avec le marqueur
-// ou sans lui. Tout autre « $ » est refusé par RenderCompose.
-func renderedEnv(env map[string]string, address string) (map[string]string, error) {
+// serveur remplace ${address} par l'hôte de la première adresse du service et
+// ${proxy_subnet} par la /28 de son réseau avec le proxy (D1 §5, D5), ici et
+// nulle part ailleurs : l'agent refuse tout « $ ». Une valeur dont le
+// marqueur n'a pas de valeur (pas d'adresse ; aucune unité ne rejoint le
+// réseau du proxy) est refusée, jamais écrite avec le marqueur ou sans lui.
+// Tout autre « $ » est refusé par RenderCompose.
+func renderedEnv(env map[string]string, address, proxySubnet string) (map[string]string, error) {
 	if len(env) == 0 {
 		return env, nil
 	}
+	markers := map[string]string{directory.MarkerAddress: address, directory.MarkerProxySubnet: proxySubnet}
 	rendered := make(map[string]string, len(env))
 	for key, value := range env {
-		if strings.Contains(value, directory.MarkerProxySubnet) {
-			return nil, ErrEnvMarkerUnknown
-		}
-		if strings.Contains(value, directory.MarkerAddress) {
-			if address == "" {
+		for marker, replacement := range markers {
+			if !strings.Contains(value, marker) {
+				continue
+			}
+			if replacement == "" {
 				return nil, ErrEnvMarkerUnknown
 			}
-			value = strings.ReplaceAll(value, directory.MarkerAddress, address)
+			value = strings.ReplaceAll(value, marker, replacement)
 		}
 		rendered[key] = value
 	}

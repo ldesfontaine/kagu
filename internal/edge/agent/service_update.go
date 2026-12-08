@@ -530,7 +530,7 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 			if marker.FirstStart != nil {
 				return t.runFirstStart(ctx, dir, window, output)
 			}
-			return t.routeThenFinish(window, output)
+			return t.routeThenFinish(ctx, window, output)
 		}
 		if !composeFailed {
 			window.trail.tick(step.DeployHealth, step.StateFailed, t.now())
@@ -620,17 +620,17 @@ func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *he
 		}
 		return output, failWith(agentwire.ReasonFirstStartFailed, err)
 	}
-	return t.routeThenFinish(window, output)
+	return t.routeThenFinish(ctx, window, output)
 }
 
 // routeThenFinish pose ou retire la route du service, une fois la santé
 // bonne (et le premier démarrage fait), seul point où elle s'écrit
 // (R-D5-4), puis retire le marqueur. Un arrêt de l'agent entre les deux
 // laisse le marqueur : la reprise rejuge la santé et repose la même route.
-func (t dockerTools) routeThenFinish(window *healthWindow, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
+func (t dockerTools) routeThenFinish(ctx context.Context, window *healthWindow, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	marker := window.marker
 	if marker.ServiceID != "" {
-		output = withLastLines(output, t.settleRoute(window.root, marker.ServiceID, marker.Addresses, marker.Route))
+		output = withLastLines(output, t.settleRoute(ctx, window.root, marker.ServiceID, marker.Addresses, marker.Route))
 	}
 	return output, t.finishMarker(marker.Project)
 }
