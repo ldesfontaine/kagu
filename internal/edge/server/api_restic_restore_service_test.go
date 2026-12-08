@@ -2,15 +2,18 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -172,6 +175,45 @@ func TestR_E3_9_AFailedLinkStopsTheChainAndTheServiceStaysStopped(t *testing.T) 
 	steps := bench.steps(t, started.Subject)
 	if len(steps) != 2 || steps[0].State != string(step.StateDone) || steps[1].Key != string(step.RestoreSafety) || steps[1].State != string(step.StateFailed) {
 		t.Fatalf("steps %+v", steps)
+	}
+}
+
+// laterThanTheOtherRuns : l'horloge du banc est figée, tous les ordres y ont
+// la même seconde ; en marche, l'instantané de sûreté suit l'arrêt.
+func (b *restoreServiceBench) laterThanTheOtherRuns(t *testing.T, runID string) {
+	t.Helper()
+	writer, err := sql.Open("sqlite", "file:"+filepath.Join(b.state.Name(), brand.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.Exec(`UPDATE action_runs SET requested_at = requested_at + 60 WHERE id = ?`, runID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R-D2-10 : l'instantané de sûreté d'une restauration en place est aussi un
+// restic.backup du service ; raté, il n'est pas la sauvegarde d'avant d'un
+// déploiement : le plan ne la rend pas.
+func TestR_D2_10_AFailedSafetySnapshotIsNotTheBackupBefore(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
+	if got.Code != http.StatusAccepted {
+		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
+	}
+	var started restoreSubjectJSON
+	decodeAPI(t, got, &started)
+	stop := bench.source.next(t, agentwire.KindDockerStop)
+	bench.reportRun(t, agentwire.ActionResult{RunID: stop.RunID, State: agentwire.ActionSucceeded})
+	safety := bench.source.next(t, agentwire.KindResticBackup)
+	bench.reportRun(t, agentwire.ActionResult{RunID: safety.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
+	bench.waitSteps(t, started.Subject, 2)
+	bench.laterThanTheOtherRuns(t, safety.RunID)
+
+	var plan deployPlanJSON
+	decodeAPI(t, callAPI(bench.Server, http.MethodGet, "/api/directory/services/"+bench.serviceID+"/deploy-plan", nil), &plan)
+	if plan.BackupBeforeFailed != nil {
+		t.Errorf("l'instantané de sûreté raté n'est pas la sauvegarde d'avant : %+v", plan.BackupBeforeFailed)
 	}
 }
 
