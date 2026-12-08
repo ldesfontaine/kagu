@@ -1257,10 +1257,23 @@ qu'un jeton lit ne les livre aujourd'hui**, et un test le tient ; la lecture du
 catalogue par jeton naît avec la marque `source: "model_text"` (T08-03,
 T11-02). Coût : tant que la marque n'existe pas, le catalogue ne se lit pas par
 jeton ; un SVG d'un tiers ne s'importe pas du tout, même sain, parce qu'il
-serait servi depuis l'adresse de l'interface. Reste ouvert : un modèle
-officiel qui arrive dans une version **après** un modèle importé de même nom
-s'ajoute à côté (le magasin ne juge que le couple nom et version) ; la lecture
-du catalogue (T08-03) devra dire lequel elle montre, et ARB-103 renvoie à Lucas ; ticket #1173 (FIX-T0805-ORDRE).
+serait servi depuis l'adresse de l'interface.
+
+Un modèle officiel qui arrive dans une version **après** un modèle importé de
+même nom entre toujours (R-D6-4, ARB-103, #1173) :
+
+| Cas | Ce qui se passe |
+| --- | --- |
+| Import de même nom et de même version | L'officiel prend sa place (la ligne importée est effacée : la clé est le couple nom, version). Aucune table ne la référence, un test le tient |
+| Autres versions importées de ce nom | Écartées, jamais effacées. Le masque a une seule définition, `importSetAside` (`internal/edge/store/catalog.go`) : un import dont le nom est celui d'un officiel. Il se dérive des lignes, sans colonne : un import n'entre jamais sous un nom officiel, donc le nom suffit |
+| Journal de `serve` | Une ligne par version remplacée ou écartée, nom et version, à chaque relecture |
+| « À traiter » | L'alerte `catalog_import_set_aside`, une par nom |
+| Lectures | Aucune lecture ne propose encore un modèle (T08-03, T08-04). Un garde (`TestR_D6_4_NoCatalogReadOffersAnImportSetAside`) rougit à toute fonction ou constante nouvelle qui cite `catalog_models` : elle doit écarter le masque avant d'y être ajoutée |
+
+Coût : la personne ré-importe sous un autre nom ; l'import de même version est
+perdu (son contenu n'est plus en base) ; la ligne de journal se répète à chaque
+relecture ; un service installé depuis l'import (T08-04, pas encore) se
+comparera à l'officiel.
 
 #### L'installation par setup
 
@@ -6315,7 +6328,7 @@ liste vit dans `internal/domain/alert`.
    | `jobs` | `job_late`, `job_failed` |
    | `probes` | `probe_down`, `probe_password_removed`, `cert_expiring`, `cert_expired`, `cert_untrusted` |
    | `backups` | `backup_stale`, `restore_test_stale`, `source_unprotected`, `target_full`, `target_unreachable` |
-   | `updates` | `agent_rolled_back`, `service_rolled_back`, `release_key_retired` |
+   | `updates` | `agent_rolled_back`, `service_rolled_back`, `release_key_retired`, `catalog_import_set_aside` |
    | `access` | `totp_locked` |
 
 | Alerte | Source | S'ouvre quand | Se résout quand | Gravité |
@@ -6335,6 +6348,7 @@ liste vit dans `internal/domain/alert`.
 | Processeur très chargé | `resource`, à chaque lecture | la **moyenne** des lectures de la fenêtre (**15 min** par défaut) atteint **95 %** ; aggravée à **99 %**. Réglable, globalement et par machine | la moyenne repasse sous le seuil d'attention **moins 5 points** (90 %) | attention → danger |
 | Horloge du serveur non synchronisée | `serve` (`alert.ClockWatch`), au démarrage puis chaque minute | l'horloge de la machine Kagu n'est pas synchronisée depuis **15 min** (`ClockUnsyncedDelay`) ; objet « serveur » (`server`), sans machine ni lien ; l'alerte dit depuis quand et quoi faire (`timedatectl status`, `timedatectl set-ntp true`, ou chrony) | une lecture synchronisée | attention |
 | Clé de signature des versions retirée | `serve` (`alert.ReleaseKeyWatch`), au démarrage puis chaque minute | la note `release-keys-retired` de `state_dir` porte une clé de plus (une version de secours l'a retirée, R-B2-10) ; une alerte **par clé**, objet « serveur » (`server`) nommé par l'identifiant court de la clé (16 chiffres hexadécimaux, comme `minisign` l'affiche) ; la cause dit la clé et le jour de l'ouverture | **jamais** : la note ne se vide pas ; la lire (acquittement) la sort du compteur rouge, elle reste ouverte et dans « À traiter » (décision de Lucas, 30/11/2026) | attention |
+| Modèle importé écarté par un officiel | `catalog.Service.Sync` (`alert.Engine.CatalogImportSetAside`), au démarrage de `serve` et après chaque import de version | un modèle officiel porte le nom d'un modèle importé (R-D6-4, ARB-103) : une alerte **par nom**, objet « serveur » (`server`) nommé par le modèle ; la cause dit le nom | **jamais** : l'officiel ne repart pas ; la lire (acquittement) la sort du compteur, elle reste ouverte et dans « À traiter » | attention |
 | Code à six chiffres suspendu | `auth`, au code faux qui atteint le seuil (5 d'affilée par défaut) | la suspension commence ; un nouvel échec pendant elle ne rouvre rien ; l'alerte nomme la source du dernier code faux et l'heure de la fin | `admin unlock`, un code juste ou le retrait du code (pas l'échéance seule) | danger |
 | Mémoire presque pleine | `resource`, à chaque lecture | la moyenne de la fenêtre (**15 min**) atteint **90 %** ; aggravée à **95 %**. Réglable, globalement et par machine | idem, sous 85 % par défaut | attention → danger |
 | Agent revenu à la version précédente | `action`, au rapport de l'agent | la mise à jour n'a pas été confirmée à temps (`timeout`) ou a planté (`crash`) : l'agent est revenu seul à la précédente ; la remise en état qui échoue à son tour (`failed`) | une mise à jour ou un retour arrière confirmé sur cette machine | attention, danger si la remise en état a échoué |
