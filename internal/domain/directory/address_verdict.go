@@ -67,6 +67,22 @@ type Todo struct {
 	Args map[string]string `json:"args"`
 }
 
+// todoArgumentOrder : l'ordre où les catalogues placent les arguments d'une
+// phrase (%s, %s). L'écran lit le même (web/src/lib/addresses.ts,
+// todoArguments) ; setup l'imprime par Arguments.
+var todoArgumentOrder = []string{"host", "ip", "target", "days", "code"}
+
+// Arguments rend les arguments de la phrase dans l'ordre du catalogue.
+func (t Todo) Arguments() []any {
+	arguments := []any{}
+	for _, name := range todoArgumentOrder {
+		if argument, given := t.Args[name]; given {
+			arguments = append(arguments, argument)
+		}
+	}
+	return arguments
+}
+
 // VerdictLine est une ligne du verdict. Todo est nul quand la ligne est bonne.
 type VerdictLine struct {
 	Tone   Tone
@@ -175,15 +191,20 @@ func (c AddressChecker) Judge(ctx context.Context, address Address, machine Mach
 		Certificate: CertificateLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
 		Answer:      AnswerLine{VerdictLine: VerdictLine{Tone: ToneIdle}},
 	}
-	resolved := resolve(ctx, c.resolver, address.Host)
-	public := publicAddresses(machine.Addresses)
-	verdict.Name = c.judgeName(ctx, address.Host, resolved, public, machine.PublicName)
+	verdict.Name = c.JudgeName(ctx, address.Host, machine)
 	if verdict.Name.Tone == ToneDanger {
 		return verdict
 	}
 	verdict.Certificate = c.judgeCertificate(ctx, address.Host, now)
 	verdict.Answer = c.judgeAnswer(ctx, address, now)
 	return verdict
+}
+
+// JudgeName écrit la ligne « Nom » seule, sans rien joindre : setup la lit
+// avant que le proxy ne demande un certificat (limites de Let's Encrypt).
+func (c AddressChecker) JudgeName(ctx context.Context, host string, machine MachineReach) VerdictLine {
+	resolved := resolve(ctx, c.resolver, host)
+	return c.judgeName(ctx, host, resolved, publicAddresses(machine.Addresses), machine.PublicName)
 }
 
 // resolve rend les adresses d'un hôte sans port : une adresse écrite est la

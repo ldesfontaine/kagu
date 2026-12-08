@@ -59,6 +59,9 @@ var adminBodies = map[string]string{
 	"POST /control/admin/local-enrollment":          ``,
 	"POST /control/admin/local-enrollment/progress": `{"steps":[{"key":"step.enroll.system","state":"done","at":"2026-11-27T10:00:00Z"}]}`,
 	"GET /control/admin/local-agent":                ``,
+	"POST /control/admin/local-proxy":               `{}`,
+	"GET /control/admin/local-proxy":                ``,
+	"POST /control/admin/interface-verdict":         `{"name_only":true}`,
 }
 
 // R-A2-11 : un pair d'uid non nul reçoit 403 sur chaque route

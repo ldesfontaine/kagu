@@ -42,9 +42,14 @@ func mustRenderRoute(t *testing.T, addresses []agentwire.RouteAddress) string {
 }
 
 // fixedRoute est routes/kagu.yml : la route fixe vers serve, dont l'agent
-// lit l'hôte (R-D5-16). Le contenu est celui d'un modèle de proxy, à l'hôte près.
+// lit l'hôte (R-D5-16), telle que le serveur la rend pour le proxy de la
+// machine Kagu (agentwire.RenderFixedRoute, ARB-117) : jamais une copie.
 func fixedRoute(host string) string {
-	return "http:\n  routers:\n    kagu:\n      rule: \"Host(`" + host + "`)\"\n      priority: 2147483647\n      entryPoints:\n        - websecure\n      service: kagu\n      tls:\n        certResolver: letsencrypt\n  services:\n    kagu:\n      loadBalancer:\n        servers:\n          - url: \"http://host.docker.internal:8080\"\n"
+	route, err := agentwire.RenderFixedRoute([]string{host}, 8080, nil)
+	if err != nil {
+		panic(err)
+	}
+	return route
 }
 
 // routesDir est le dossier des routes du proxy, tel que l'agent l'a créé au
@@ -871,5 +876,28 @@ func TestR_D5_4_TheRouteWaitsForTheFirstStart(t *testing.T) {
 				t.Fatalf("a first start that held wrote %q (%v)", got, err)
 			}
 		})
+	}
+}
+
+// La route fixe en SSO a deux routeurs par hôte (l'interface, les chemins
+// ouverts) : l'agent y lit le même hôte réservé.
+func TestR_D5_16_TheAgentReadsTheHostOfTheFixedRouteInSSOMode(t *testing.T) {
+	sso := &agentwire.FixedRouteSSO{ForwardAuth: "http://authelia:9091/api/authz/forward-auth", OpenPaths: []string{"/agent/", "/ping/", "/statut"}}
+	route, err := agentwire.RenderFixedRoute([]string{routeFixedHost}, 8080, sso)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, routeFixedFile), []byte(route), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer routes.Close()
+	hosts, err := reservedHosts(routes)
+	if err != nil || len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool { return host != routeFixedHost }) {
+		t.Fatalf("hosts %v, %v", hosts, err)
 	}
 }
