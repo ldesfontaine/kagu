@@ -269,7 +269,7 @@ func TestUpgrade_SendsTheSafetyNetAndKeepsTheChange(t *testing.T) {
 	// Un redéploiement sans version active à retrouver n'a pas de filet
 	// (R-D2-4 : safety_net_test.go le juge avec une version active).
 	w.releases = nil
-	if _, err := service.Redeploy(context.Background(), serviceID, nil, ""); err != nil {
+	if _, err := service.Redeploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	var plain agentwire.DockerParams

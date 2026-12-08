@@ -53,12 +53,16 @@ var (
 // la santé, puis, la première fois, la commande de premier démarrage
 // (R-D2-15), avant que l'adresse soit mise en ligne (QA-36). Les noms sont
 // ceux de l'interface (06 §8).
+//
+// Quand le service a une base et qu'une destination le sauvegarde, la
+// sauvegarde d'avant (R-SAUV-7) est la première étape du geste, avant l'ordre.
 var (
-	DeployFiles      = Define("step.files")
-	DeployImages     = Define("step.images")
-	DeployStarted    = Define("step.started")
-	DeployHealth     = Define("step.health")
-	DeployFirstStart = Define("step.first_start")
+	DeployBackupBefore = Define("step.backup_before")
+	DeployFiles        = Define("step.files")
+	DeployImages       = Define("step.images")
+	DeployStarted      = Define("step.started")
+	DeployHealth       = Define("step.health")
+	DeployFirstStart   = Define("step.first_start")
 )
 
 // Les maillons de la nuit de la base (R-E3-2) : l'archive reçue par l'agent de

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -20,7 +21,9 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -90,6 +93,20 @@ type Sender interface {
 	SendAndAwait(ctx context.Context, order action.ServiceOrder, wait time.Duration) (action.Result, error)
 }
 
+// Backups est ce que le composant demande à la sauvegarde : ce qui précède le
+// déploiement d'un service, et lancer sa sauvegarde d'avant (R-SAUV-7). Le
+// composant restic.
+type Backups interface {
+	BeforeDeploy(ctx context.Context, serviceID string) (restic.BeforeDeploy, error)
+	RunBeforeDeploy(ctx context.Context, backupID string) (action.Run, error)
+}
+
+// Chainer mène des ordres l'un après l'autre, chacun attendu et jugé (B-2) :
+// le composant action.
+type Chainer interface {
+	Chain(ctx context.Context, subject string, links []action.Link) error
+}
+
 // Service déploie. L'audit d'un déploiement est celui de l'ordre
 // (action.order) : il porte le service, le genre, et « env: sent » quand un
 // .env part. Le renommage d'une version écrit le sien.
@@ -102,6 +119,10 @@ type Service struct {
 	releases     Releases
 	sender       Sender
 	probes       ProbePauser
+	backups      Backups
+	chain        Chainer
+	lifetime     context.Context
+	background   sync.WaitGroup
 	auditor      *audit.Recorder
 	logger       *slog.Logger
 	now          func() time.Time
@@ -123,6 +144,18 @@ type ProbePauser interface {
 // (ProbeFailed) ; nil est toléré, le veto part alors comme pour toute sonde.
 func (s *Service) SetProbes(probes ProbePauser) {
 	s.probes = probes
+}
+
+// SetBackupBefore branche la sauvegarde d'avant un déploiement (R-SAUV-7) et
+// l'enchaînement qui la mène avant l'ordre, derrière la requête, pour la vie
+// de serve (lifetime). Sans eux, aucun déploiement ne sauvegarde d'abord.
+func (s *Service) SetBackupBefore(backups Backups, chain Chainer, lifetime context.Context) {
+	s.backups, s.chain, s.lifetime = backups, chain, lifetime
+}
+
+// WaitBackground attend la fin des déploiements menés derrière leur requête.
+func (s *Service) WaitBackground() {
+	s.background.Wait()
 }
 
 // SetAuditor branche le journal d'audit du renommage d'une version ; nil est
@@ -208,6 +241,9 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if hasLast {
 		plan.LastRun = &last
 	}
+	if err := s.planBackupBefore(ctx, &plan); err != nil {
+		return Plan{}, err
+	}
 	if s.updates != nil {
 		update, found, err := s.updates.LatestServiceUpdate(ctx, serviceID)
 		if err != nil {
@@ -224,6 +260,30 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// planBackupBefore dit au plan ce que la sauvegarde d'avant fera
+// (restic.BeforeDeploy), et la dernière sauvegarde d'avant ratée quand aucun
+// ordre du dossier n'est parti depuis : le déploiement qu'elle précédait n'est
+// pas parti, l'écran dit sa raison et offre de déployer sans elle.
+func (s *Service) planBackupBefore(ctx context.Context, plan *Plan) error {
+	if s.backups == nil {
+		return nil
+	}
+	before, err := s.backups.BeforeDeploy(ctx, plan.Service.ID)
+	if err != nil {
+		return fmt.Errorf("read backup before deploy: %w", err)
+	}
+	plan.BackupBefore = before
+	backup, found, err := s.runs.LastServiceRun(ctx, plan.Service.ID, []agentwire.Kind{agentwire.KindResticBackup})
+	if err != nil {
+		return fmt.Errorf("read last backup before deploy: %w", err)
+	}
+	isLater := plan.LastRun == nil || backup.RequestedAt.After(plan.LastRun.RequestedAt)
+	if found && isLater && backup.State.IsFinished() && backup.State != action.StateSucceeded {
+		plan.BackupBeforeFailed = &backup
+	}
+	return nil
 }
 
 // rootOf rend la racine des services de l'agent d'une machine ; celle par
@@ -270,14 +330,16 @@ func (s *Service) servicesSharingProject(ctx context.Context, service directory.
 // Deploy est le premier geste : le dossier du service n'existe pas encore sur
 // la machine. env est le contenu de l'.env à écrire ; nil n'en écrit aucun.
 // label est le nom de la version ; vide, celui de l'outil (ReleaseLabelOf).
-func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error) {
-	return s.send(ctx, serviceID, env, label, false, nil)
+// withoutBackup : « Déployer sans sauvegarde », la sauvegarde d'avant ne part
+// pas (R-SAUV-7).
+func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
+	return s.send(ctx, serviceID, env, label, false, withoutBackup, nil)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. env nil laisse l'.env de la machine où il est.
-func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string) (action.Run, error) {
-	return s.send(ctx, serviceID, env, label, true, nil)
+func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
+	return s.send(ctx, serviceID, env, label, true, withoutBackup, nil)
 }
 
 // Upgrade passe une unité d'un service déployé à la version que l'agent
@@ -339,14 +401,10 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if err != nil {
 		return action.Run{}, err
 	}
-	run, err := s.send(ctx, plan.Service.ID, nil, "", true, &replacement{
+	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
+		afterSent: func(ctx context.Context, run action.Run) { s.recordUpdate(ctx, run, unit, unit.Version, version) },
 	})
-	if err != nil {
-		return action.Run{}, err
-	}
-	s.recordUpdate(ctx, run, unit, unit.Version, version)
-	return run, nil
 }
 
 // Revert revient à la version de ce rang (R-D2-3, R-VIE-2) : la déclaration
@@ -397,16 +455,14 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 	if err != nil {
 		return action.Run{}, err
 	}
-	run, err := s.send(ctx, serviceID, nil, target.Label, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number})
-	if err != nil {
-		return action.Run{}, err
-	}
 	// L'ordre est parti : un échec de l'annonce se dit au journal sans
 	// l'annuler.
-	if err := s.declarations.AnnounceRestored(ctx, serviceID, before.Definition()); err != nil {
-		s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
+	announce := func(ctx context.Context, run action.Run) {
+		if err := s.declarations.AnnounceRestored(ctx, serviceID, before.Definition()); err != nil {
+			s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
+		}
 	}
-	return run, nil
+	return s.send(ctx, serviceID, nil, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, afterSent: announce})
 }
 
 // replacement est un redéploiement qui n'envoie pas la déclaration
@@ -420,6 +476,9 @@ type replacement struct {
 	sent          directory.Service
 	upgrade       *unitUpgrade
 	revertsNumber int
+	// afterSent est ce que le geste écrit une fois l'ordre parti (la montée,
+	// la déclaration remise), après la sauvegarde d'avant s'il y en a une.
+	afterSent func(ctx context.Context, run action.Run)
 }
 
 // unitUpgrade est la version qu'une montée écrit une fois le verrou pris.
@@ -458,8 +517,10 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 // filet (safetyNet). Ordre des contrôles : le plan, le rangement, le projet
 // partagé, le droit, l'agent, déjà déployé ou non, l'.env, le nom de la
 // version, le filet ; puis la prise en main d'un service qui n'a pas encore
-// de dossier.
-func (s *Service) send(ctx context.Context, serviceID string, env *string, label string, redeploy bool, replaced *replacement) (action.Run, error) {
+// de dossier. Tout est jugé avant la sauvegarde d'avant (R-SAUV-7) : quand
+// elle s'impose, le geste est une chaîne qui la mène avant l'ordre
+// (chainAfterBackup) ; withoutBackup la saute.
+func (s *Service) send(ctx context.Context, serviceID string, env *string, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -543,15 +604,113 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if replaced != nil && replaced.upgrade != nil {
 		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
 	}
+	order.AuditDetails = audit.Details{}
 	if revertsNumber > 0 {
-		order.AuditDetails = audit.Details{"reverts_number": strconv.Itoa(revertsNumber)}
+		order.AuditDetails["reverts_number"] = strconv.Itoa(revertsNumber)
 	}
+	var afterSent func(context.Context, action.Run)
+	if replaced != nil {
+		afterSent = replaced.afterSent
+	}
+	if plan.BackupBefore.Plan != restic.BeforeDeployBackup {
+		return s.sendOrder(ctx, order, afterSent)
+	}
+	if withoutBackup {
+		// « Déployer sans sauvegarde » : l'audit de l'ordre garde ce choix.
+		order.AuditDetails["backup_before"] = "skipped"
+		return s.sendOrder(ctx, order, afterSent)
+	}
+	return s.chainAfterBackup(ctx, plan.BackupBefore.BackupID, order, afterSent)
+}
+
+// sendOrder envoie l'ordre du déploiement, puis ce que le geste écrit une fois
+// l'ordre parti (afterSent, nil : rien).
+func (s *Service) sendOrder(ctx context.Context, order action.ServiceOrder, afterSent func(context.Context, action.Run)) (action.Run, error) {
 	run, err := s.sender.SendForService(ctx, order)
 	if err != nil {
 		return action.Run{}, err
 	}
-	s.logger.Info("deployment sent", "service_id", serviceID, "run_id", run.ID, "kind", string(run.Kind), "env_sent", secret != nil)
+	s.logger.Info("deployment sent", "service_id", order.ServiceID, "run_id", run.ID, "kind", string(run.Kind), "env_sent", order.Secret != nil)
+	if afterSent != nil {
+		afterSent(ctx, run)
+	}
 	return run, nil
+}
+
+// deploymentChainPrefix : le sujet d'un geste de déploiement qui commence par
+// sa sauvegarde d'avant, suivi du service et d'un identifiant frais (une
+// exécution, jamais un objet stable : ARB-21).
+const deploymentChainPrefix = "deploy:"
+
+// linkStart est ce que l'envoi du premier maillon a rendu : la requête
+// l'attend, la chaîne continue derrière elle.
+type linkStart struct {
+	run action.Run
+	err error
+}
+
+// chainAfterBackup mène le geste de déploiement qui commence par la sauvegarde
+// d'avant (R-SAUV-7, R-E3-13, brique B-2), écrit ici une fois : le premier
+// maillon lance restic.backup du service et attend son issue, le second
+// envoie l'ordre ; une sauvegarde qui n'a pas réussi arrête la chaîne avant
+// tout ordre. Les deux runs portent le service : son verrou tient la chaîne
+// (ARB-93). La chaîne suit la vie de serve derrière la requête, qui rend le
+// run de la sauvegarde, ou le refus de son envoi.
+func (s *Service) chainAfterBackup(ctx context.Context, backupID string, order action.ServiceOrder, afterSent func(context.Context, action.Run)) (action.Run, error) {
+	id, err := ident.New()
+	if err != nil {
+		return action.Run{}, fmt.Errorf("new deployment chain id: %w", err)
+	}
+	subject := deploymentChainPrefix + order.ServiceID + ":" + id
+	started := make(chan linkStart, 1)
+	links := s.deploymentLinks(backupID, order, afterSent, started)
+	// La requête finie, son contexte l'est aussi : la chaîne garde l'acteur.
+	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		err := s.chain.Chain(followCtx, subject, links)
+		if err != nil {
+			s.logger.Warn("deployment chain stopped", "service_id", order.ServiceID, "subject", subject, "error", err)
+		}
+		// Une chaîne arrêtée avant l'envoi de la sauvegarde le dit à la
+		// requête ; après, la requête a déjà sa réponse.
+		select {
+		case started <- linkStart{err: err}:
+		default:
+		}
+	}()
+	first := <-started
+	return first.run, first.err
+}
+
+// deploymentLinks : la sauvegarde d'avant, puis l'ordre. Le maillon de l'ordre
+// porte la première étape de l'ordre (« Fichiers écrits ») : la frise du geste
+// se lit sans clé de plus. started reçoit l'envoi de la sauvegarde, une fois.
+func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, afterSent func(context.Context, action.Run), started chan<- linkStart) []action.Link {
+	return []action.Link{{
+		Key: step.DeployBackupBefore,
+		Send: func(ctx context.Context) (action.Run, error) {
+			run, err := s.backups.RunBeforeDeploy(ctx, backupID)
+			started <- linkStart{run: run, err: err}
+			return run, err
+		},
+		Judge: succeededLink,
+	}, {
+		Key: step.DeployFiles,
+		Send: func(ctx context.Context) (action.Run, error) {
+			return s.sendOrder(ctx, order, afterSent)
+		},
+		Judge: succeededLink,
+	}}
+}
+
+// succeededLink : un maillon passe quand son ordre a réussi.
+func succeededLink(run action.Run) error {
+	if run.State == action.StateSucceeded {
+		return nil
+	}
+	return fmt.Errorf("%s %s: %s", run.Kind, run.State, run.Reason)
 }
 
 // safetyNet rend le filet d'un ordre (R-D2-4, R-VIE-3) : une montée ou un

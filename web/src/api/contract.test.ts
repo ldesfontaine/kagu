@@ -1158,6 +1158,8 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   }),
   default_label: value,
   gestures: value,
+  backup_before: value,
+  backup_before_failed: actionRun,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {

@@ -72,10 +72,16 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 	if current.Scope == agentwire.ResticScopeDatabase {
 		return s.startDatabaseRows(ctx, []Backup{current})
 	}
+	return s.runNow(ctx, current, "")
+}
+
+// runNow réserve le dépôt, envoie la sauvegarde et la suit derrière la
+// requête. lockedService, s'il est donné, rattache le run à ce service.
+func (s *Service) runNow(ctx context.Context, current Backup, lockedService string) (action.Run, error) {
 	if !s.claimRepo(current.repo()) {
 		return action.Run{}, ErrBackupRunning
 	}
-	run, err := s.start(ctx, current)
+	run, err := s.start(ctx, current, lockedService)
 	if err != nil {
 		s.releaseRepo(current.repo())
 		return action.Run{}, err
@@ -92,15 +98,15 @@ func (s *Service) RunNow(ctx context.Context, sourceID, id string) (action.Run, 
 }
 
 // start juge la source, envoie restic.backup et note la tentative. Le dépôt
-// est réservé par l'appelant.
-func (s *Service) start(ctx context.Context, current Backup) (action.Run, error) {
-	return s.startContent(ctx, current, false, "")
+// est réservé par l'appelant. lockedService, s'il est donné, rattache le run à
+// ce service (le verrou de R-D1-6) ; vide pour la nuit.
+func (s *Service) start(ctx context.Context, current Backup, lockedService string) (action.Run, error) {
+	return s.startContent(ctx, current, false, lockedService)
 }
 
 // startContent est start, avec ou sans les bases du service : un export se fait
 // dans un conteneur qui tourne, et l'instantané de sûreté d'une restauration est
-// pris service arrêté. lockedService, s'il est donné, rattache le run à ce
-// service (le verrou de R-D1-6) ; vide pour la sauvegarde de nuit.
+// pris service arrêté.
 func (s *Service) startContent(ctx context.Context, current Backup, withoutDatabases bool, lockedService string) (action.Run, error) {
 	source, err := s.machines.Get(ctx, current.SourceMachineID)
 	if err != nil {
