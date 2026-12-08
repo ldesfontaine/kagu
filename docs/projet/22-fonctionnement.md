@@ -1242,7 +1242,8 @@ quatre catégories du filtre : `files`, `web`, `tools`, `security`) et
 `GET /api/catalog/{name}[?machine=<id>]` (la fiche) sont des lectures de session :
 **fermées aux jetons** (403, R-A4-15, R-D6-13 : textes de modèle sans la marque
 `model_text` jusqu'à T11-02). **Rien n'est écrit** : `TestCatalogDetailChangesNoTable`
-compare la base entière avant et après.
+compare la base entière avant et après. La grille et la fiche écartent les
+imports masqués (`importSetAside`) avant de prendre la plus haute version.
 
 « Ce que ça ajoute » est calculé par `manifest.WhatItAdds`, qui demande le plan
 d'`apply` du modèle déclaré sur la machine (la machine Kagu sans `?machine=`),

@@ -158,6 +158,37 @@ func TestR_D6_9_ATokenIsRefusedTheCatalogAndNothingIsWritten(t *testing.T) {
 
 // --- La grille ---
 
+// Un import alpha@5 posé avant l'officiel alpha@2 reste en base, écarté :
+// la grille et la fiche montrent l'officiel, jamais l'import (R-D6-4).
+func TestR_D6_4_AnImportSetAsideIsNeitherListedNorShown(t *testing.T) {
+	server := newTestServer(t)
+	imported := modelNeeding("alpha", 128<<20, gibibyte)
+	imported.Version, imported.Source = 5, "import"
+	official := modelNeeding("alpha", 128<<20, gibibyte)
+	official.Version = 2
+	for _, row := range []seededModel{imported, official} {
+		server.seedCatalogModel(t, row)
+	}
+
+	got := callAPI(server.Server, http.MethodGet, "/api/catalog", nil)
+	if got.Code != http.StatusOK {
+		t.Fatalf("%d %s", got.Code, got.Body.String())
+	}
+	var list wantCatalogList
+	decodeAPI(t, got, &list)
+	if len(list.Models) != 1 {
+		t.Fatalf("cartes = %+v, want une seule carte alpha", list.Models)
+	}
+	if card := list.Models[0]; card.Name != "alpha" || card.Version != 2 || card.Source != "release" {
+		t.Errorf("carte = %s@%d (%s), want alpha@2 (release)", card.Name, card.Version, card.Source)
+	}
+
+	detail := server.catalogDetail(t, "alpha", "")
+	if detail.Version != 2 || detail.Source != "release" {
+		t.Errorf("fiche = alpha@%d (%s), want alpha@2 (release)", detail.Version, detail.Source)
+	}
+}
+
 func TestCatalogGridShowsTheNewestVersionOfEachModelOfficialOrImported(t *testing.T) {
 	server := newTestServer(t)
 	older := modelNeeding("nextcloud", gibibyte, gibibyte)

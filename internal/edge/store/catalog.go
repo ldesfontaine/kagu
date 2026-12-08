@@ -88,10 +88,11 @@ func (db *DB) ImportsSetAside(ctx context.Context) ([]catalog.ModelRef, error) {
 const catalogModelColumns = `name, version, source, digest, title, summary, category, nature,
 	COALESCE(needs_memory, ''), COALESCE(needs_disk, ''), fragment`
 
-// La dernière version de chaque nom : une version d'un modèle ne se réécrit
-// pas, la plus haute est celle qu'on montre.
+// La dernière version montrée de chaque nom, les imports écartés mis de côté
+// avant de prendre la plus haute (R-D6-4) : une version ne se réécrit pas.
 const newestCatalogModels = `SELECT ` + catalogModelColumns + ` FROM catalog_models AS model
-	WHERE version = (SELECT MAX(version) FROM catalog_models WHERE name = model.name)`
+	WHERE NOT (` + importSetAside + `)
+	AND version = (SELECT MAX(version) FROM catalog_models WHERE name = model.name AND NOT (` + importSetAside + `))`
 
 func scanCatalogModel(row scanner) (catalog.Model, error) {
 	var model catalog.Model
