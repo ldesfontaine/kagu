@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -123,4 +124,10 @@ type Plan struct {
 	LastUpdate *ServiceUpdate
 	// Les gestes que la vie du service permet (lifeGestures).
 	Gestures []Gesture
+	// Ce que la sauvegarde d'avant fera (R-SAUV-7, restic.BeforeDeploy) ;
+	// zéro sans sauvegarde branchée.
+	BackupBefore restic.BeforeDeploy
+	// La dernière sauvegarde d'avant, ratée, quand aucun ordre du dossier
+	// n'est parti depuis ; nil sinon.
+	BackupBeforeFailed *action.Run
 }

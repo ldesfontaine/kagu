@@ -227,7 +227,7 @@ func TestR_D2_4_EveryRedeployWithAnActiveReleaseCarriesTheNet(t *testing.T) {
 	})
 	t.Run("redéployer après un premier déploiement raté", func(t *testing.T) {
 		b := newNetBench(t)
-		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "")
+		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,7 +374,7 @@ func TestR_VIE_3_OnlyALinkedProbeInItsWindowVetoes(t *testing.T) {
 	t.Run("premier déploiement", func(t *testing.T) {
 		b := newNetBench(t)
 		watching := b.linkedProbe(t, "site", b.service.ID)
-		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "")
+		run, err := b.deployer.Deploy(asLucas(), b.service.ID, nil, "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -477,7 +477,7 @@ func TestR_D2_4_AnAgentThatCannotGoBackIsRefusedTheRedeploy(t *testing.T) {
 	}
 	before := len(netReleases(t, b))
 
-	if _, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil, ""); !errors.Is(err, deploy.ErrRollbackUnavailable) {
+	if _, err := b.deployer.Redeploy(asLucas(), b.service.ID, nil, "", false); !errors.Is(err, deploy.ErrRollbackUnavailable) {
 		t.Fatalf("redeploy: %v, want %v", err, deploy.ErrRollbackUnavailable)
 	}
 	if updates := b.runsOfKind(t, agentwire.KindDockerUpdate); len(updates) != 0 {

@@ -184,7 +184,7 @@ func TestR_D2_5_UnhealthyKeptAwaitsADecisionAndKeepsTheDeclaration(t *testing.T)
 func TestR_D2_5_PreDeployRanComesFromTheAgentReport(t *testing.T) {
 	b := newDecisionBench(t)
 	service := b.create(t, withUnit(b.nextcloudDefinition(t), "app", func(unit *directory.UnitDefinition) { unit.PreDeploy = [][]string{{"php", "occ", "upgrade"}} }))
-	first, err := b.deployer.Deploy(asDecisionOperator(), service.ID, nil, "")
+	first, err := b.deployer.Deploy(asDecisionOperator(), service.ID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestR_VIE_4_NoOrderFollowsAnUnhealthyKeptReport(t *testing.T) {
 	b := newDecisionBench(t)
 	service := b.create(t, withUnit(b.nextcloudDefinition(t), "app", migrating))
 	b.deployed(t, service.ID, agentwire.ActionSucceeded, "")
-	run, err := b.deployer.Redeploy(asDecisionOperator(), service.ID, nil, "")
+	run, err := b.deployer.Redeploy(asDecisionOperator(), service.ID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestR_D2_5_ANewDeploymentAbandonsTheDecision(t *testing.T) {
 	b.deployed(t, service.ID, agentwire.ActionSucceeded, "")
 	b.redeployed(t, service.ID, agentwire.ActionFailed, agentwire.ReasonUnhealthyKept)
 
-	if _, err := b.deployer.Redeploy(asDecisionOperator(), service.ID, nil, ""); err != nil {
+	if _, err := b.deployer.Redeploy(asDecisionOperator(), service.ID, nil, "", false); err != nil {
 		t.Fatalf("a redeployment over a pending decision was refused: %v", err)
 	}
 	releases := b.releasesOf(t, service.ID)

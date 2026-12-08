@@ -784,6 +784,12 @@ export interface DeployPlan {
   // Les gestes que la vie du service permet (deploy.Plan.Gestures) : la
   // carte montre leurs boutons, sans juger la vie elle-même.
   gestures: ServiceGesture[];
+  // La sauvegarde d'avant (R-SAUV-7), jugée par le serveur : « backup », elle
+  // part d'abord ; « no_destination », l'écran prévient ; vide : rien.
+  backup_before: "" | "backup" | "no_destination";
+  // La dernière sauvegarde d'avant, ratée, quand rien n'est parti depuis :
+  // l'écran dit sa raison et offre « Déployer sans sauvegarde ».
+  backup_before_failed: ActionRun | null;
 }
 
 export type ServiceGesture = "stop" | "start" | "remove" | "purge";
@@ -875,11 +881,12 @@ const gestureRoutes = {
 
 // Le .env part dans ce corps et nulle part ailleurs ; null : aucun. label est
 // le nom de la version ; vide, le serveur prend celui de l'outil. L'ordre
-// rendu avance ensuite par le direct.
-export async function deployService(id: string, redeploy: boolean, env: string | null, label: string): Promise<ActionRun> {
+// rendu avance ensuite par le direct ; quand la sauvegarde d'avant part
+// d'abord, c'est elle. withoutBackup : « Déployer sans sauvegarde ».
+export async function deployService(id: string, redeploy: boolean, env: string | null, label: string, withoutBackup = false): Promise<ActionRun> {
   return api.send<ActionRun>(
     redeploy ? route("POST /api/directory/services/{id}/actions/redeploy", { id }) : route("POST /api/directory/services/{id}/actions/deploy", { id }),
-    { env, label },
+    { env, label, without_backup: withoutBackup },
   );
 }
 

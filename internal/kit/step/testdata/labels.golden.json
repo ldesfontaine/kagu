@@ -2,6 +2,7 @@
   "en": {
     "step.backup.database_archive": "Database archive received",
     "step.backup.database_folder": "Database folder sent",
+    "step.backup_before": "Backup before",
     "step.enroll.account": "Account kagu-agent created",
     "step.enroll.docker": "Docker installed",
     "step.enroll.enrolled": "Agent enrolled",
@@ -32,6 +33,7 @@
   "fr": {
     "step.backup.database_archive": "Archive de la base reçue",
     "step.backup.database_folder": "Dossier de la base envoyé",
+    "step.backup_before": "Sauvegarde d'avant",
     "step.enroll.account": "Compte kagu-agent créé",
     "step.enroll.docker": "Docker installé",
     "step.enroll.enrolled": "Agent enrôlé",
