@@ -27,11 +27,11 @@ var (
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@5 et docker.update@5 (R-B2-13,
+	// L'agent n'annonce pas docker.deploy@6 et docker.update@6 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@5 and docker.update@5: update the agent before deploying")
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@6 and docker.update@6: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose

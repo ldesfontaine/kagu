@@ -243,6 +243,9 @@ const (
 	// docker.health : un service relancé qui n'est pas devenu sain dans la
 	// fenêtre. Rien n'est touché : le service reste tel quel.
 	ReasonServiceUnhealthy = "service_unhealthy"
+	// Une adresse de l'ordre porte l'hôte de la route fixe de l'interface
+	// (R-D5-16) : l'agent refuse avant toute écriture, quoi que dise l'ordre.
+	ReasonRouteHostReserved = "route_host_reserved"
 	// Les raisons des droits et des ordres restic : rest-server ou restic
 	// manque sur la machine (ni dans le PATH, ni au chemin déclaré) ; restic
 	// a échoué, rejeu compris (sa sortie d'erreur filtrée est dans le
@@ -358,6 +361,7 @@ func RefusalReasons() []string {
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
 		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonEnvUnread, ReasonRolledBackVersion, ReasonNoPendingUpdate,
 		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy, ReasonServiceUnhealthy,
+		ReasonRouteHostReserved,
 		ReasonPathDenied, ReasonDockerDenied,
 		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
 		ReasonProducerUnknown, ReasonProducerFailed, ReasonUploadFailed,

@@ -28,7 +28,7 @@ func openActiveReleases(ctx context.Context, tx *sql.Tx) error {
 	}
 	now := time.Now().Unix()
 	for _, managed := range definitions {
-		snapshot, err := deploy.SnapshotOf(managed.definition)
+		snapshot, err := deploy.SnapshotOf(managed.definition, nil)
 		if err != nil {
 			return err
 		}
