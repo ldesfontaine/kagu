@@ -571,7 +571,8 @@ func mustMarshal(t *testing.T, value any) []byte {
 // après que le service est jugé sain, jamais avant ; si la santé ne vient
 // pas, elle ne tourne pas (first_deploy_unhealthy) ; si elle échoue, la raison est first_start_failed
 // et le dossier reste (les conteneurs tournent, leur journal se lit). Un
-// redéploiement sans first_start dans l'ordre n'en lance aucune.
+// redéploiement sans first_start dans l'ordre n'en lance aucune. R-D3-9 : sa
+// sortie, réussie ou non, est masquée par l'.env écrit dans le dossier.
 func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 	install := []string{"php", "occ", "maintenance:install"}
 	firstJob := func(t *testing.T, b *safetyBench) dockerJob {
@@ -579,6 +580,7 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 		job.runID = "run_first"
 		first, safety := unitCommand("app", install...), agentwire.DefaultServiceRollback()
 		job.params.FirstStart, job.params.Rollback = &first, &safety
+		job.hasEnv, job.env = true, "POSTGRES_PASSWORD="+preDeploySecret+"\n"
 		return job
 	}
 	healthyAfter := func(b *safetyBench, delay time.Duration) func(int, time.Duration) []dockerapi.Container {
@@ -598,7 +600,10 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 			if ran.upsBefore != 1 || b.now.Sub(b.upAt) < 20*time.Second {
 				t.Errorf("first_start ran before the service was healthy (ups %d, %s after up)", ran.upsBefore, b.now.Sub(b.upAt))
 			}
-			return []agentwire.OutputLine{{Stream: "stdout", Line: "Nextcloud was successfully installed"}}, nil
+			return []agentwire.OutputLine{
+				{Stream: "stdout", Line: "Nextcloud was successfully installed"},
+				{Stream: "stdout", Line: "admin password " + preDeploySecret},
+			}, nil
 		}
 		output, err := b.tools.deployAndJudge(context.Background(), firstJob(t, b))
 		if err != nil {
@@ -608,8 +613,9 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 		if len(commands.runs) != 1 || !sameCommand(commands.runs[0], want) {
 			t.Fatalf("commands %+v", commands.runs)
 		}
-		if !strings.Contains(lineTexts(output), "successfully installed") {
-			t.Fatalf("output %q", lineTexts(output))
+		text := lineTexts(output)
+		if !strings.Contains(text, "successfully installed") || strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+			t.Fatalf("output not kept or not masked:\n%s", text)
 		}
 	})
 	t.Run("never healthy: never run", func(t *testing.T) {
@@ -629,11 +635,14 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 		commands := withCommands(b.dockerBench)
 		b.engine.states = healthyAfter(b, 0)
 		commands.onRun = func(int, ranCommand) ([]agentwire.OutputLine, error) {
-			return []agentwire.OutputLine{{Stream: "stderr", Line: "database not ready"}}, errors.New("exit status 1")
+			return []agentwire.OutputLine{{Stream: "stderr", Line: "password " + preDeploySecret + " refused"}}, errors.New("exit status 1")
 		}
-		_, err := b.tools.deployAndJudge(context.Background(), firstJob(t, b))
+		output, err := b.tools.deployAndJudge(context.Background(), firstJob(t, b))
 		if got := updateReasonOf(t, err); got != agentwire.ReasonFirstStartFailed {
 			t.Fatalf("reason %q (%v)", got, err)
+		}
+		if text := lineTexts(output); strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+			t.Fatalf("output not masked:\n%s", text)
 		}
 		if _, statErr := os.Stat(b.path("nextcloud", composeFileName)); statErr != nil {
 			t.Fatalf("the service folder was removed: %v", statErr)
