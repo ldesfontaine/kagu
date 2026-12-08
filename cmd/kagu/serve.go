@@ -155,6 +155,9 @@ func runServe(args []string) error {
 	// Une sauvegarde restic lancée à la main est suivie derrière la requête.
 	parts.restic.SetLifetime(ctx)
 	parts.restic.SetWatcher(bus)
+	// La sauvegarde d'avant un déploiement (R-SAUV-7) et l'ordre qui la suit
+	// se mènent derrière la requête, enchaînés par action.
+	parts.deployer.SetBackupBefore(parts.restic, parts.actions, ctx)
 	// Le suivi d'un geste sur un invité Proxmox (relire l'hôte quand il a
 	// réussi) vit avec serve.
 	parts.proxmox.SetLifetime(ctx)

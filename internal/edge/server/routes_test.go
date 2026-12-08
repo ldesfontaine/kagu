@@ -354,6 +354,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	// Restic, branché comme dans serve : l'aperçu lit aussi ce que backup sait,
 	// le relais vérifie la preuve de la source et pousse par le serveur.
 	resticBackups := restic.New(db, machines, logger)
+	resticBackups.SetLives(deployer)
 	resticBackups.SetClock(func() time.Time { return testNow })
 	resticBackups.SetSender(actions)
 	resticBackups.SetInventory(backups)
@@ -365,12 +366,14 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	resticBackups.SetDatabaseArchiver(backups)
 	resticBackups.SetChain(actions)
 	backups.SetDatabaseCarrier(resticBackups)
+	deployer.SetBackupBefore(resticBackups, actions, lifetime)
 	relay := restic.NewBroker(machines, db, nil, logger)
 	t.Cleanup(func() {
 		stopServer()
 		backups.WaitBackground()
 		hypervisors.WaitBackground()
 		resticBackups.WaitBackground()
+		deployer.WaitBackground()
 	})
 	hypervisors.SetWatcher(bus)
 	hypervisors.SetAuditor(journal)

@@ -89,7 +89,7 @@ func TestR_VIE_1_AnUndeliveredOrderIsAFailedRelease(t *testing.T) {
 	b.deployed(t)
 	b.pusher.refuse = errors.New("stream closed")
 
-	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
+	run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false)
 	if err != nil {
 		t.Fatalf("an undelivered order is a run, not a refusal: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestR_VIE_1_AnUndeliveredOrderIsAFailedRelease(t *testing.T) {
 		t.Fatalf("run %+v", run)
 	}
 	b.pusher.refuse = nil
-	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, ""); err != nil {
+	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false); err != nil {
 		t.Fatalf("the next gesture is refused: %v", err)
 	}
 
@@ -121,7 +121,7 @@ func TestR_VIE_1_EveryEndOfARunSettlesItsRelease(t *testing.T) {
 	t.Run("expired before the agent took it", func(t *testing.T) {
 		b := newReleaseBench(t, releaseOptions{})
 		b.deployed(t)
-		if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, ""); err != nil {
+		if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false); err != nil {
 			t.Fatal(err)
 		}
 		b.now = b.now.Add(action.OrderLifetime + time.Minute)
@@ -136,7 +136,7 @@ func TestR_VIE_1_EveryEndOfARunSettlesItsRelease(t *testing.T) {
 	t.Run("cut after the agent accepted it", func(t *testing.T) {
 		b := newReleaseBench(t, releaseOptions{})
 		b.deployed(t)
-		run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
+		run, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestR_D2_2_AnOfflineMachineWritesNoRelease(t *testing.T) {
 	t.Run("first deploy", func(t *testing.T) {
 		b := newReleaseBench(t, releaseOptions{})
 		b.offline()
-		_, err := b.deployer.Deploy(operator(), b.service.ID, nil, "")
+		_, err := b.deployer.Deploy(operator(), b.service.ID, nil, "", false)
 		if !errors.Is(err, action.ErrMachineOffline) || !refusal.IsConflict(err) {
 			t.Fatalf("got %v, want the 409 %v", err, action.ErrMachineOffline)
 		}
@@ -183,7 +183,7 @@ func TestR_D2_2_AnOfflineMachineWritesNoRelease(t *testing.T) {
 		b := newReleaseBench(t, releaseOptions{})
 		b.deployed(t)
 		b.offline()
-		_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
+		_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false)
 		if !errors.Is(err, action.ErrMachineOffline) || !refusal.IsConflict(err) {
 			t.Fatalf("got %v, want the 409 %v", err, action.ErrMachineOffline)
 		}
@@ -207,12 +207,12 @@ func TestR_D2_2_ARefusalBeforeSendingWritesNoRelease(t *testing.T) {
 		{"right missing", releaseOptions{rights: "observe"}, deployOnce, deploy.ErrRightMissing},
 		{"unplaced service", releaseOptions{unplaced: true}, deployOnce, deploy.ErrUnplaced},
 		{"redeploy before any deploy", releaseOptions{}, func(b *releaseBench) error {
-			_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
+			_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false)
 			return err
 		}, deploy.ErrNotDeployed},
 		{"env not text", releaseOptions{}, func(b *releaseBench) error {
 			env := "A=\x00"
-			_, err := b.deployer.Deploy(operator(), b.service.ID, &env, "")
+			_, err := b.deployer.Deploy(operator(), b.service.ID, &env, "", false)
 			return err
 		}, deploy.ErrEnvInvalid},
 	}
@@ -230,7 +230,7 @@ func TestR_D2_2_ARefusalBeforeSendingWritesNoRelease(t *testing.T) {
 }
 
 func deployOnce(b *releaseBench) error {
-	_, err := b.deployer.Deploy(operator(), b.service.ID, nil, "")
+	_, err := b.deployer.Deploy(operator(), b.service.ID, nil, "", false)
 	return err
 }
 
@@ -240,11 +240,11 @@ func deployOnce(b *releaseBench) error {
 func TestR_D2_2_ABusyServiceWritesNoSecondRelease(t *testing.T) {
 	b := newReleaseBench(t, releaseOptions{})
 	b.deployed(t)
-	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, ""); err != nil {
+	if _, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "")
+	_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false)
 
 	if !errors.Is(err, deploy.ErrServiceBusy) {
 		t.Fatalf("got %v, want %v", err, deploy.ErrServiceBusy)
@@ -263,7 +263,7 @@ func TestR_D2_2_ABusyServiceWritesNoSecondRelease(t *testing.T) {
 // une autre laisse son instantané octet pour octet.
 func TestR_D2_1_AReleaseFreezesTheDeclarationAndIsNeverRewritten(t *testing.T) {
 	b := newReleaseBench(t, releaseOptions{})
-	if _, err := b.deployer.Deploy(operator(), b.service.ID, nil, ""); err != nil {
+	if _, err := b.deployer.Deploy(operator(), b.service.ID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
 	b.setVersion(t, "app", "29.0.5")
@@ -295,7 +295,7 @@ func TestR_D2_1_NoSecretValueEntersARelease(t *testing.T) {
 	const secretValue = "cle-de-test-release-0001" // gitleaks:allow
 	b := newReleaseBench(t, releaseOptions{})
 	env := "POSTGRES_PASSWORD=" + secretValue
-	if _, err := b.deployer.Deploy(operator(), b.service.ID, &env, ""); err != nil {
+	if _, err := b.deployer.Deploy(operator(), b.service.ID, &env, "", false); err != nil {
 		t.Fatal(err)
 	}
 	encoded, err := json.Marshal(releasesOf(t, b, b.service.ID))
@@ -336,7 +336,7 @@ func TestR_D2_8_TheActiveReleaseOutlivesTheRunPurge(t *testing.T) {
 // fois.
 func TestR_VIE_1_OnlyTheMachineOfTheRunSettlesItsRelease(t *testing.T) {
 	b := newReleaseBench(t, releaseOptions{})
-	run, err := b.deployer.Deploy(operator(), b.service.ID, nil, "")
+	run, err := b.deployer.Deploy(operator(), b.service.ID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3086,6 +3086,50 @@ cas d'échec ; lien posé entre l'acceptation et l'écriture, R-A1-10) et `serve
 la réponse, l'audit, le journal, la base ; droit absent ; audit de la
 destination).
 
+### Restaurer un service : l'essai et la restauration en place
+
+Deux gestes du menu « … » de la carte d'une sauvegarde restic **de portée
+service** (R-E3-9, R-SAUV-4, R-E3-20). Par défaut on restaure **à côté**
+(« Comment on restaure ») ; ici, ce sont les **dernières parties réussies** du
+service, chacune par **l'identifiant complet de son instantané**, jamais
+`latest` : avec l'instantané de sûreté pris juste avant, « le dernier » serait
+celui-là.
+
+| Ce que la source rapporte | Où ça vit |
+| --- | --- |
+| `snapshot_id` de chaque partie réussie (`ResticPartReport`) | Dans le JSON des parties de `restic_runs.parts` et `restic_backups.last_parts` : aucune colonne, aucune migration |
+| Un passage d'avant ce champ, ou sans l'instantané du dossier | **Ne se restaure ni en place ni à l'essai** : le geste est grisé, avec sa raison (`restic.restore_no_snapshot`). La vue la lit (`trial_blocked`, `in_place_blocked`), l'écran ne la recalcule pas |
+
+| | Essayer la restauration | Restaurer en place |
+| --- | --- | --- |
+| Niveau | 2 : un jeton dépose une demande, la personne la confirme | **3** : la personne seule, en **tapant le nom du service** |
+| Route | `POST …/restic-backups/{backup}/actions/restore`, corps `{trial: true}` (verbe `restic.backup.restore`) | Sa propre route `POST …/restic-backups/{backup}/actions/restore-in-place`, corps `{name}` : verbe `restic.backup.restore_in_place` du registre, niveau 3, `Token: false` avec sa raison ; **403 à tout jeton**, rendu par la liste blanche avant le handler, et une demande de `restic.backup.restore` qui porterait `in_place` est refusée au dépôt comme champ inconnu ; sans le nom exact, 422 `restic.restore_name_mismatch`, rien ne part |
+| Ce qui part | Un seul ordre `restic.restore@2` : mode `beside`, `trial`, une partie par instantané | Une **chaîne** (`action.Chain`, sujet `restore:<sauvegarde>:<id>`) : arrêter le service (s'il tourne), **instantané de sûreté**, restaurer, relancer (la chaîne finit à « Service relancé » ; la santé viendra avec T09-16, avec le même juge que celle d'un déploiement). Chaque maillon est une étape cochée de `gesture_steps` ; `GET …/restorations/{subject}` les rend, avec `finished` |
+| Ce que l'agent fait | Restaure chaque partie dans un dossier temporaire voisin, **mesure** (fichiers, octets), lit **la fin de chaque export SQL** (le marqueur de l'outil, `pg_dumpall` ou `mariadb-dump`, en dernière ligne qui dit quelque chose : les lignes `--` vides de clôture de `pg_dumpall` ne comptent pas ; complet, coupé, ou « non vérifiable » pour une archive mongo), puis **efface la copie**. Un export coupé fait échouer l'essai (`dump_failed`) | Remplace le dossier du service par celui de l'instantané (l'ancien est déplacé, effacé seulement quand le nouveau est en place) et dépose les exports des bases **dans** ce dossier |
+| Place libre | `restic stats --mode restore-size` contre `fsx.FreeBytesUnder` : sans la place, **refusé** avec `disk_full`, avant de restaurer | Pareil : le dossier d'avant reste |
+| Où | La destination vient **du service** (l'agent déduit son dossier sous la racine des services), jamais d'un chemin de l'ordre : l'écrasement d'un chemin libre n'existe pas. Il faut `files.write` sur la racine des services (on écrit dans le parent du dossier) | |
+| Audit | `restic_backup.restore` avec `mode` (`trial` ou `in_place`), les instantanés `genre:identifiant`, le sujet ou l'ordre | |
+
+L'ordre de la chaîne est celui de R-VIE-10 **pour la restauration seule** :
+jamais des données restaurées sous un service qui tourne. Un maillon en échec
+**arrête la chaîne** : le service reste arrêté, l'instantané de sûreté est gardé,
+l'écran montre l'étape en échec. Un agent qui n'annonce pas `restic.restore@2`
+est refusé avant que le service soit arrêté (409 `action.agent_outdated`,
+R-B2-8), à l'essai comme en place. « Revenir aussi aux données d'avant »
+(R-D2-14) n'en fait pas partie : c'est T09-15.
+
+| Ce que ça coûte | Ce que ça rapporte |
+| --- | --- |
+| Le service est **arrêté** le temps de la restauration | Jamais des données restaurées sous un service qui tourne |
+| L'instantané de sûreté est pris service arrêté : **sans l'export des bases** (un export se fait dans un conteneur qui tourne) ; les fichiers de la base sont dans le dossier du service s'il les y a | Il existe avant l'écrasement : un échec du maillon arrête tout avant d'écraser |
+| Les exports de bases sont **déposés** dans le dossier, **pas importés** (l'agent ne sait pas importer dans un conteneur) ; les **volumes nommés** ne sont pas restaurés en place | On ne casse pas une base en marche ; l'essai les contrôle quand même |
+| Sur un stockage non verrouillé, le serveur peut oublier l'instantané de sûreté puis le purger | Sur un stockage verrouillé, il se restaure depuis sa version (R-E3-15, essai E09-06) |
+
+Bancs : `agent/restic_restore_service_test.go` (remplacement, essai, export
+coupé, place, partie en échec, `files.write`), `server/api_restic_restore_service_test.go`
+(nom exact, instantané de sûreté **avant** l'écrasement, chaîne arrêtée, `TestR_VIE_10` (échec des données : service resté arrêté), jeton
+refusé, rejeu refusé au dépôt (400, `in_place` est un champ inconnu), passage sans instantanés de parties).
+
 ### La supervision des sauvegardes
 
 Décision de Lucas du 01/11/2026 : **elle vit dans ce module**, pas dans
@@ -3281,7 +3325,7 @@ son ancien projet Compose.
 | La migration `062` | Passe en `managed`, `running`, dossier = projet Compose, un service Compose déployé : par ses runs (`deploy.Deployed` sur le dernier ordre qui a parlé du dossier), ou par un conteneur à son label lancé de `<racine de l'agent>/<projet>`. Deux services qui tomberaient dans le même dossier d'une machine restent `observed`. Un service passé en `managed` sans environnement est rangé dans la même transaction, comme au pas 3 de la `061` ; un choix qui l'attendait est appliqué. Elle échoue si un `managed` reste non rangé (R-D1-9) |
 | « Déployé » | Se lit dans le mode et la vie : `managed` ou `free`, et `life` autre que `declared`. `life` est posé par le résultat de chaque `docker.deploy` et `docker.update` (`deploy.LifeAfter`, appelé par `action.Record` et par la boucle qui coupe les ordres) : `running` au succès, `rolled_back` sur `rolled_back_version`, `awaiting_decision` sur `unhealthy_kept` d'un `docker.update`, `failed` sur `compose_failed`, `timeout`, `rollback_failed`, `unhealthy_kept` d'un premier déploiement, `first_deploy_unhealthy` ou `first_start_failed`, `declared` sur `service_dir_missing`, inchangé sinon (`pre_deploy_failed` compris) ; et par le succès d'un geste (`stopped`, `running`, `removed`, ci-dessous) ; jamais relu dans les runs (R-D1-1, ARB-18). Les runs partent à 90 jours : un service migré qui a tourné il y a 100 jours reste déployé. Un service `observed` ne l'est jamais. R-C1-2 (un service déployé reste rangé) se lit aussi dans le mode |
 | Le projet Compose | Un projet Compose d'un service `managed` ou `free` n'est qu'à lui sur sa machine : une déclaration qui le reprend est refusée (`directory.compose_project_taken`, 409) ; un dossier déjà pris à la prise en main, `directory.folder_taken` (409). Le dossier d'un projet n'est jamais celui d'un service : la prise en main est refusée quand le premier étage du dossier est le dossier à un étage d'un service `managed` ou `free` de la machine, un service d'avant la `062` (`directory.project_folder_taken`, 409 ; renommer le projet). Sur une autre machine, le même nom est libre (FIX-T0604-DOSSIER) |
-| L'agent | Annonce `docker.deploy@5` et `docker.update@5` : @2 a ajouté `folder` (QA-33, ARB-40), @3 `files` (T06-31, ARB-97), @4 `prepare` sur `docker.deploy` seul (T06-14, ARB-77), @5 les commandes d'avant, `migrates_on_start`, `first_start` et le filet du premier déploiement (T06-20, ARB-104). Le serveur n'envoie **aucun** déploiement, préparation, redéploiement, montée ni retour à un agent qui annonce moins (`deploy.agent_too_old`, 409, avant l'envoi et avant que le dossier se fige ; à défaut `action.agent_outdated`), **commande ou non**. Coût dit franchement : après la montée du serveur, tout agent des trains 106 à 126 ne déploie plus rien jusqu'à « Mettre à jour l'agent » (R-B2-13) |
+| L'agent | Annonce `docker.deploy@6` et `docker.update@6` : @2 a ajouté `folder` (QA-33, ARB-40), @3 `files` (T06-31, ARB-97), @4 `prepare` sur `docker.deploy` seul (T06-14, ARB-77), @5 les commandes d'avant, `migrates_on_start`, `first_start` et le filet du premier déploiement (T06-20, ARB-104), @6 `addresses` et `route` (T07-07, « La route d'un service »). Le serveur n'envoie **aucun** déploiement, préparation, redéploiement, montée ni retour à un agent qui annonce moins (`deploy.agent_too_old`, 409, avant l'envoi et avant que le dossier se fige ; à défaut `action.agent_outdated`), **commande ou non**. Coût dit franchement : après la montée du serveur, tout agent des trains 106 à 126 ne déploie plus rien jusqu'à « Mettre à jour l'agent » (R-B2-13) |
 
 | | |
 | --- | --- |
@@ -3374,7 +3418,7 @@ concaténée : aucune ne peut ajouter une clé ni être interpolée par Compose.
 
 **Ce que le serveur refuse avant d'envoyer**, sans run : un service non rangé
 (422, `deploy.unplaced` : son dossier porte le nom de son projet), un agent
-qui n'annonce pas `docker.deploy@5` et `docker.update@5` (409, `deploy.agent_too_old` ;
+qui n'annonce pas `docker.deploy@6` et `docker.update@6` (409, `deploy.agent_too_old` ;
 à défaut, l'enveloppe refuse `action.agent_outdated`), un service
 qui n'est pas d'origine Compose, sans projet, sans unité, avec une unité binaire ou sans
 version épinglée (422, `deploy.*`) ; un `.env` illisible ou trop gros (422,
@@ -3400,6 +3444,25 @@ Routes : `GET /api/directory/services/{id}/deploy-plan`, `POST
 `service_id` des ordres (`GET /api/actions`) nomme le service visé. Le corps
 d'un déploiement a sa propre borne (256 Kio) : un `.env` de 64 Kio écrit en
 JSON dépasse celle d'un formulaire.
+
+**La sauvegarde d'avant** (R-SAUV-7, R-E3-13, R-D2-10). Avant d'envoyer
+l'ordre d'un service qui a une base, `send` (le seul chemin de Déployer,
+Redéployer, Passer à et Revenir) demande à restic ce qui précède
+(`restic.BeforeDeploy`, une seule définition) :
+
+| Cas | Ce qui se passe |
+| --- | --- |
+| Une base (`databasesOf`), une destination externe, et son plan d'office le sauvegarde (`planStateOf` : géré, environnement coché, pas sorti du plan) | Le plan rend `backup_before: "backup"`. Tout est jugé d'abord ; puis le geste est une chaîne `action.Chain` sous `chain:deploy:<service>:<id>` : `step.backup_before` lance `restic.backup` de la sauvegarde d'office (la première destination qui le porte), puis `step.files` envoie l'ordre. La requête rend le run de la sauvegarde (ou le refus de son envoi) ; la chaîne continue derrière elle, pour la vie de `serve` |
+| La sauvegarde ne réussit pas | La chaîne s'arrête : **aucun ordre de déploiement**. Le plan rend `backup_before_failed` (le run, sa raison) tant qu'aucun ordre du dossier n'est parti depuis ; la boîte offre « Déployer sans sauvegarde » (`without_backup: true` dans le corps), qui dit ce qu'il coûte ; l'audit de l'ordre porte alors `backup_before: skipped` |
+| Une base, aucune destination | Le plan rend `no_destination` : l'ordre part seul, la boîte affiche `service.no_backup_warning` et « Ajouter une destination » |
+| Pas de base, environnement décoché, sorti du plan | Rien : l'ordre part seul |
+
+Le run de la sauvegarde porte le service (`service_id`) : le verrou du
+service tient pendant la sauvegarde (ARB-93). Aucune colonne ne note la
+sauvegarde d'avant : elle a son run, `restic_backups` son dernier passage.
+**Coût** : `serve` arrêté entre les deux maillons, rien n'est renvoyé, mais
+rien ne reprend le geste au démarrage (le `.env` tapé n'est gardé nulle
+part) : l'opérateur relance « Redéployer », qui refait une sauvegarde.
 
 **Arrêter, relancer, retirer, purger** (R-VIE-6, R-D1-8) : quatre ordres sur
 le dossier d'un service déployé, chacun avec `service_id`, `project` et
@@ -3519,7 +3582,7 @@ des commandes à copier, aucune à écrire.
 | Temps | Ce qui se passe |
 | --- | --- |
 | Ouvrir | `POST …/actions/propose-adoption` (`service.adopt.propose`, niveau 1, jamais un `GET`). L'annuaire lit, sans rien écrire, les conteneurs rattachés et leur relevé (`directory.ProposeAdoption`) : les unités, un dossier de données par montage copiable (le premier à `data/<unité>`, les autres à `data/<unité>.<nom>`), les refus clé par clé avec le chemin fautif. Puis l'agent lit **une fois** les noms du `.env` du dossier Compose : ordre `docker.env_names` (paramètre : l'identifiant du conteneur, droit `docker.deploy`) ; l'agent relit lui-même le label chez Docker, juge le chemin (`shape.CleanDataPath`), ouvre le `.env` sans suivre de lien ni bloquer sur un tube, 128 Kio au plus, et rend les noms par la lecture du rapport de déploiement (`envEntries`, `envNamesFrom`). Les noms vont à la page par `action.SendAndAwait` (20 s au plus), **jamais en base** ; sans réponse, la page dit « noms non lus » et laisse confirmer |
-| Confirmer | `POST …/actions/adopt` (`service.adopt`, niveau 1). Refusé avant toute écriture si l'agent n'annonce pas `docker.deploy@5` et `docker.update@5` (`deploy.agent_too_old`), n'a pas le droit, ou si la proposition porte un refus. Puis, dans **une** transaction (`store.AdoptDeclaredService`) : le rangement (le projet neuf s'il y en a un), les dossiers de données relevés, la prise en main (`mode = managed`, `life = declared`, dossier `<projet>/<service>-<environnement>`, projet Compose qui s'en déduit) ; l'ancien projet Compose et l'ancien dossier se gardent dans `former_compose_project`, `former_compose_dir`. Audit `service.manage` (déclencheur `adopt`). Ensuite l'ordre `docker.deploy` avec `prepare` (sans secret, sans version) : l'agent écrit le dossier et `data/`, y pose le témoin `.kagu-prepared` (fichier ordinaire à lui, qui contient l'identifiant du service : un autre service ne s'y déploie pas) et ne lance rien. L'ancien service tourne toujours |
+| Confirmer | `POST …/actions/adopt` (`service.adopt`, niveau 1). Refusé avant toute écriture si l'agent n'annonce pas `docker.deploy@6` et `docker.update@6` (`deploy.agent_too_old`), n'a pas le droit, ou si la proposition porte un refus. Puis, dans **une** transaction (`store.AdoptDeclaredService`) : le rangement (le projet neuf s'il y en a un), les dossiers de données relevés, la prise en main (`mode = managed`, `life = declared`, dossier `<projet>/<service>-<environnement>`, projet Compose qui s'en déduit) ; l'ancien projet Compose et l'ancien dossier se gardent dans `former_compose_project`, `former_compose_dir`. Audit `service.manage` (déclencheur `adopt`). Ensuite l'ordre `docker.deploy` avec `prepare` (sans secret, sans version) : l'agent écrit le dossier et `data/`, y pose le témoin `.kagu-prepared` (fichier ordinaire à lui, qui contient l'identifiant du service : un autre service ne s'y déploie pas) et ne lance rien. L'ancien service tourne toujours |
 | Les commandes | Rendues par l'API, une fois le service pris en main : `docker compose -p <ancien projet> down` (le projet relevé, `former_compose_project`, jugé par la forme d'un nom de projet ; vide sinon) ; `sudo cp -a <source>/. <racine>/<dossier>/data/<dir>/` par montage ; `sudo install -m 600 -o kagu-agent <ancien dossier>/.env <racine>/<dossier>/.env`. Un chemin n'y entre que s'il passe `shape.CleanDataPath` (lettres, chiffres, « . _ / - », 254 au plus, propre) ; aucune citation shell |
 | Revenir à la page | Pris en main, pas encore démarré (`directory.IsAdopted` : géré, `life = declared`, `former_compose_project` posé), le service n'a plus de marque ; l'API rend `adopting: true` et la fiche garde le bouton « Prendre en main » vers la page (Rendre la main, les commandes) |
 | Démarrer | Le `docker.deploy` ordinaire (`…/actions/deploy`). Refusé tant qu'un conteneur rattaché au service tourne sous un autre projet Compose (`deploy.foreign_project_running`, lu au dernier relevé) : l'ancien conteneur reste rattaché par `former_compose_project` tant que `life = declared`. L'agent accepte ce dossier qui existe déjà **seulement** s'il porte son témoin, rejuge `data/`, ne retire jamais ce dossier sur un échec, et ôte le témoin après `docker compose up`. Le premier « Démarrer » réussi (`life = running`) efface `former_*` |
@@ -5775,9 +5838,9 @@ n'en a plus le droit, et ce qu'elle a vu ne dit plus rien de la cible.
 Une adresse est un **hôte et un chemin**, uniques sur toute l'installation
 (R-D5-2 : `UNIQUE(host, path)` en base en est le seul juge). À l'écran l'objet
 s'appelle **Adresse** (R-D5-10), onglet « Adresses » de la fiche du service.
-`kind` : `routed` (Kagu écrit la route, T07-05 et suivants) ou `checked` (la
-route est tenue ailleurs, Kagu la vérifie seulement). **Rien n'est écrit sur
-une machine** : le verdict est une lecture.
+`kind` : `routed` (Kagu écrit la route : « La route d'un service ») ou `checked`
+(la route est tenue ailleurs, Kagu la vérifie seulement). Le verdict est une
+lecture : il n'écrit rien sur une machine.
 
 **La migration `065`** donne une adresse `checked` à chaque `public_url` non vide
 (hôte en minuscules sans son port, chemin repris, `/` s'il manque). Un hôte et un
@@ -5802,7 +5865,7 @@ le champ `public_url` (le formulaire envoie `""`).
 | **Forme d'un hôte** | `shape.CanonicalHost` (`internal/kit/shape/host.go`), la seule | port et crochets retirés, minuscules, un point final retiré, labels RFC 1123, 253 octets, **ASCII seul** ; `""` pour ce qui n'est pas un hôte. `host.go` du serveur (`knownHost`), `machine.IsHostname`, `directory.AddressOfURL` et la configuration s'y fondent ; `TestOneDefinition_HostForm` refuse une autre écriture |
 | **Juge d'une adresse** | `directory.JudgeAddress`, le seul | forme (`address.host_invalid`, `address.path_invalid`), puis **hôte de `public_url`, quel que soit le chemin** (`address.host_reserved`, 409). Une personne, un jeton et, plus tard, `apply` passent par lui |
 | **Hôte tenu par un autre service** | `address_hosts.host`, clé primaire | `address.host_taken`, 409. La base juge, jamais un `SELECT` avant l'écriture : deux ajouts du même nom n'ont qu'un gagnant. `CheckAddress` le lit d'avance, pour qu'un jeton ne dépose pas une demande qui échouera |
-| **Verbes** | `service.address.add` (`POST …/services/{id}/addresses`, corps `host`, `path`), `service.address.remove` (`DELETE …/addresses/{address}`) | écriture en base seule : l'adresse est `checked`, aucune route n'est écrite (T07-07). `add` est **borné** (R-D5-16) : par jeton, de **niveau 1** pour un hôte strictement sous le domaine de base de la machine du service (labels entiers : `evilapps.example.org` n'est pas sous `apps.example.org`, le domaine lui-même non plus), de **niveau 2** sinon ou sans domaine de base ; le niveau se juge avant la demande (`shape.IsBelow`) ; le refus de nom vient **avant** la demande |
+| **Verbes** | `service.address.add` (`POST …/services/{id}/addresses`, corps `host`, `path`), `service.address.remove` (`DELETE …/addresses/{address}`) | écriture en base seule : l'adresse est `checked` ; aucun geste ne crée encore une adresse `routed` (son unité et son port), seule à partir avec l'ordre (« La route d'un service »). `add` est **borné** (R-D5-16) : par jeton, de **niveau 1** pour un hôte strictement sous le domaine de base de la machine du service (labels entiers : `evilapps.example.org` n'est pas sous `apps.example.org`, le domaine lui-même non plus), de **niveau 2** sinon ou sans domaine de base ; le niveau se juge avant la demande (`shape.IsBelow`) ; le refus de nom vient **avant** la demande |
 | **Nom accentué** | — | refusé : il s'écrit en `xn--` (le proxy reçoit le `Host` du navigateur en punycode). Une `public_url` non ASCII ou avec `user@` est refusée au chargement de la configuration |
 
 Le coût : un nom accentué se saisit en `xn--`. Brancher `idna` plus tard
@@ -5858,8 +5921,8 @@ clé, elles restent telles quelles. L'export l'écrit, l'hôte puis le chemin.
 Un refus d'adresse refuse tout le fichier : rien ne s'écrit. **Coût** : un hôte que
 le fichier retire à un service ne passe pas à un autre dans le même fichier (le plan
 juge contre la base) ; il faut deux passages. La route fixe de l'interface
-(`priority`, T07-11) et le refus `route_host_reserved` de l'agent (T07-07) ne sont
-pas ici.
+(`priority`, T07-11) et le refus `route_host_reserved` de l'agent (« La route
+d'un service ») ne sont pas ici.
 
 **Le verdict**, trois lignes (R-ADR-4), chacune avec son ton (`ok`, `warn`,
 `danger`, `idle` : pas essayée) et, quand elle n'est pas bonne, la phrase de ce
@@ -8769,6 +8832,33 @@ nouveau `catalog.install` et son déploiement obtiennent alors la place. Coût :
 les réseaux `kagu-proxy-<id>` des services exposés perdent leur proxy jusqu'au
 redéploiement ; le dialogue « Purger » du proxy le dit (ligne `proxy_seat` du
 plan, `Directory.DeleteServicePlan`).
+
+**La route d'un service (T07-07, R-D5-4, R-D5-5, R-D5-12, R-D5-16).** Une adresse
+`routed` voyage typée dans l'ordre de déploiement de son service, jamais en texte
+libre ; l'agent écrit la route dans le dossier du proxy de sa machine, après la
+santé bonne. Aucun droit nouveau : `docker.deploy` et `docker.update` le couvrent.
+
+| Quoi | Où | Dit |
+| --- | --- | --- |
+| Le fichier | `conf/proxy/routes/svc-<id du service>.yml` (`agentwire.RouteFileName`), sous le dossier du proxy | un routeur et un service Traefik par adresse, nommés `<id>-<rang>` ; règle `Host(…)`, `&& PathPrefix(…)` hors de `/` ; entrée `websecure`, résolveur `letsencrypt` ; cible `http://<unité>:<port>` (le réseau `kagu-proxy-<id>`, T07-08) ; **jamais `priority`**, **jamais `{{`** (Traefik lit ses fichiers comme des gabarits Go). `0644`, écrit à côté puis renommé |
+| Le rendu | `agentwire.RenderRoute`, qui compose par `proxyroute.RoutesFileOf` (le seul lieu du texte d'une route, R-ADR-6) | chaque valeur jugée avant d'être écrite (`proxyroute`) : hôte sous sa forme canonique, chemin fait de segments ni vides ni `.`/`..`, 200 octets, unité au nom d'unité, port 1-65535 ; 32 adresses et 16 Kio au plus ; un couple (hôte, chemin) une fois |
+| L'ordre | `DockerParams.addresses` (`host`, `path`, `unit`, `port`) et `route` (le fichier du serveur) | le serveur lit les adresses `routed` au moment d'envoyer (`deploy.RouteAddressesOf`, triées par hôte puis chemin), refuse une unité qui n'est pas du service ou une valeur que l'agent refuserait (`deploy.address_unroutable`, 400, rien ne part) ; sans adresse, ni l'une ni l'autre clé : l'ordre d'avant, aux mêmes octets |
+| La comparaison | `agentwire.CheckOrderRoute`, dans `isDeployable` | l'agent rend à nouveau de `addresses` et compare **octet par octet** à `route` ; chaque `unit` est une unité du `compose.yml` reçu. Route sans adresse ou adresse sans route : `bad_order` |
+| La santé avant la route | `routeThenFinish`, seul point d'écriture | un ordre qui porte une route porte le filet, premier déploiement compris (`deploy.safetyNet`, l'agent le refuse sinon) ; la route s'écrit à la ligne « sain » de `settleUpdate`, après `first_start` réussi s'il y en a un (QA-36). Santé mauvaise (retour, `unhealthy_kept`, `first_deploy_unhealthy`) ou `first_start` en échec : rien n'est écrit, l'ancienne route reste octet pour octet. Le marqueur de la montée garde l'identifiant, les adresses et la route (rejugés à la lecture) : l'agent redémarré dans la fenêtre rejuge la santé et écrit la même route |
+| Retirer | ordre sans adresse, `docker.remove`, `docker.purge` | après la santé (ou après `up` quand l'ordre n'a pas de filet), ou après le geste réussi : `svc-<id>.yml` part, rien d'autre du dossier ; un retrait en échec garde la route |
+| Le dossier | `ensureRoutesDir`, `openRoutes` | au déploiement du proxy (l'ordre qui réclame sa place), l'agent crée `conf/proxy/routes/` (`0750`) et le marqueur `.kagu-routes`, et note le dossier dans `proxy-seat.json` (`folder`). Il n'écrit que là : dossier ouvert étage par étage sans suivre de lien, marqueur fichier ordinaire. Un `routes/` déjà là sans marqueur n'est pas à lui : il ne le marque pas. Le redéploiement du proxy ne touche à aucune route de service |
+| L'hôte réservé | `reservedHosts`, `refuseReservedHost` | l'agent lit les `Host(…)` de `routes/kagu.yml` (la route fixe, T07-11) ; une adresse sur l'un d'eux : `route_host_reserved`, refusé avant toute écriture, Compose ne tourne pas, quoi que dise l'ordre. Rejugé à l'écriture. Fichier absent : rien de réservé (l'interface n'est pas derrière ce proxy) ; là mais illisible, sans hôte ou en lien : aucune route ne s'écrit |
+| La version | `deploy.SnapshotOf` (clé `addresses`), `deploy.VersionAddresses` | l'instantané d'une version garde les adresses qu'elle routait. « Revenir à » envoie celles de la version **que le service tient encore** (hôte et chemin) : une version sans adresse retire la route ; une adresse retirée depuis, ou un hôte passé à un autre service, ne revient pas |
+
+Une route qui ne s'écrit pas (pas de proxy géré, dossier non marqué, route fixe
+illisible, disque) ne fait pas échouer l'ordre : le service tourne, la sortie dit
+`route not written` et le verdict de l'adresse la montre. **Coûts** : aucun geste
+ne crée encore une adresse `routed` (son unité et son port) ; un retour ne réécrit
+pas les adresses en base, le redéploiement suivant renvoie celles d'aujourd'hui ;
+une machine dont le proxy a été déployé avant T07-07 n'a pas de dossier marqué
+jusqu'à son redéploiement ; le proxy n'est relié au réseau du service qu'avec
+T07-08 ; tout agent d'avant @6 ne déploie plus rien jusqu'à « Mettre à jour
+l'agent ».
 
 **Le bouton.** La fiche de la machine porte `proxy_install` (`offered`, `reason`,
 `environment_id`). `environment_id` est le premier environnement de « socle »

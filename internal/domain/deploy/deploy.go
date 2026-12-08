@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -26,11 +27,11 @@ var (
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@5 et docker.update@5 (R-B2-13,
+	// L'agent n'annonce pas docker.deploy@6 et docker.update@6 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@5 and docker.update@5: update the agent before deploying")
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@6 and docker.update@6: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose
@@ -126,8 +127,15 @@ type Plan struct {
 	LatestRelease *Release
 	LatestChange  *VersionChange
 	// La dernière version attend « Garder » ou « Revenir » (DecisionAwaits) :
-	// aucune version du plan n'offre alors le retour.
+	// l'active redevient alors la cible du retour, la version qui attend n'en
+	// est pas une (CheckRevertTarget, R-VIE-4).
 	DecisionAwaits bool
 	// Les gestes que la vie du service permet (lifeGestures).
 	Gestures []Gesture
+	// Ce que la sauvegarde d'avant fera (R-SAUV-7, restic.BeforeDeploy) ;
+	// zéro sans sauvegarde branchée.
+	BackupBefore restic.BeforeDeploy
+	// La dernière sauvegarde d'avant, ratée, quand aucun ordre du dossier
+	// n'est parti depuis ; nil sinon.
+	BackupBeforeFailed *action.Run
 }

@@ -105,6 +105,8 @@ type PartResult struct {
 	State      string
 	Reason     string
 	BytesAdded int64
+	// L'instantané de la partie ; vide pour un passage d'avant ce champ.
+	SnapshotID string
 }
 
 // Protection est une façon dont la source est sauvegardée.
@@ -152,6 +154,10 @@ type Protection struct {
 	Verify *VerifyView
 	// Restic : ce qui lève le refus de droit que porte Reason ; nil sinon.
 	Fix *refusal.Fix
+	// Restic, portée service : la clé du refus qui ferme l'essai de
+	// restauration, et la restauration en place ; vide quand elle s'ouvre
+	// (restoreBlockers).
+	TrialBlocked, InPlaceBlocked string
 }
 
 // VerifyView est la vérification du dépôt d'une sauvegarde restic : la
@@ -568,6 +574,9 @@ func resticProtections(inputs overviewInputs, now time.Time, used map[string]boo
 		}
 		used[candidate.ID] = true
 		protection := resticProtection(candidate, inputs.runs[candidate.ID], inputs.night, now)
+		if candidate.Scope == agentwire.ResticScopeService {
+			protection.TrialBlocked, protection.InPlaceBlocked = restoreBlockers(inputs.runs[candidate.ID], inputs.serviceOf(candidate.ServiceID))
+		}
 		protection.Fix = refusedRightFix(protection.Reason, candidate, inputs)
 		retain, verify, right, hasRepo := inputs.repoState(candidate)
 		if hasRepo && retain.State != "" {
@@ -632,6 +641,16 @@ func refusedRightFix(reason string, current Backup, inputs overviewInputs) *refu
 	return &fix
 }
 
+// serviceOf rend le service que la vue connaît ; vide pour un service qu'elle
+// ne connaît plus (sa vie est alors « declared » : rien à restaurer dedans).
+func (inputs overviewInputs) serviceOf(serviceID string) ServiceRef {
+	index := slices.IndexFunc(inputs.services, func(service ServiceRef) bool { return service.ID == serviceID })
+	if index < 0 {
+		return ServiceRef{}
+	}
+	return inputs.services[index]
+}
+
 // overviewContent : le contenu d'un service tel que la vue le dérive ; vide
 // pour un service qu'elle ne connaît plus.
 func overviewContent(serviceID string, inputs overviewInputs) ServiceContent {
@@ -677,6 +696,7 @@ func PartResults(reports []agentwire.ResticPartReport) []PartResult {
 	for _, report := range reports {
 		results = append(results, PartResult{
 			Kind: report.Kind, Name: report.Name, State: report.State, Reason: report.Reason, BytesAdded: report.BytesAdded,
+			SnapshotID: report.SnapshotID,
 		})
 	}
 	return results

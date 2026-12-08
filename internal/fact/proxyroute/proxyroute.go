@@ -47,6 +47,7 @@ const rootPath = "/"
 const (
 	maxHostLength = 253
 	maxNameLength = 63
+	maxPathLength = 200
 )
 
 // LoopbackTarget est la cible de nginx et de Caddy : le port que le service
@@ -69,7 +70,7 @@ func Render(route Route, form Form) (string, error) {
 	}
 	switch form {
 	case TraefikFile:
-		return route.traefikFile(), nil
+		return RoutesFileOf([]Route{route})
 	case TraefikLabels:
 		return route.traefikLabels(), nil
 	case Nginx:
@@ -82,8 +83,8 @@ func Render(route Route, form Form) (string, error) {
 
 func (r Route) validate() error {
 	switch {
-	case r.Host == "" || len(r.Host) > maxHostLength || !onlyOf(r.Host, isHostByte):
-	case !strings.HasPrefix(r.Path, rootPath) || !onlyOf(r.Path, isPathByte):
+	case r.Host == "" || len(r.Host) > maxHostLength || !onlyOf(r.Host, isHostByte) || shape.CanonicalHost(r.Host) != r.Host:
+	case !isCleanPath(r.Path):
 	case r.Name == "" || len(r.Name) > maxNameLength || !onlyOf(r.Name, isNameByte):
 	case r.Container == "" || !onlyOf(r.Container, isContainerByte):
 	case r.Port < 1 || r.Port > 65535:
@@ -91,6 +92,24 @@ func (r Route) validate() error {
 		return nil
 	}
 	return ErrUnsafe
+}
+
+// isCleanPath : « / », ou des segments non vides séparés par une barre, une
+// barre finale admise ; ni « . » ni « .. », que le proxy et le service ne
+// liraient pas pareil.
+func isCleanPath(text string) bool {
+	if len(text) > maxPathLength || !strings.HasPrefix(text, rootPath) || !onlyOf(text, isPathByte) {
+		return false
+	}
+	if text == rootPath {
+		return true
+	}
+	for _, segment := range strings.Split(strings.TrimSuffix(text[1:], rootPath), rootPath) {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func onlyOf(text string, allowed func(byte) bool) bool {
@@ -105,7 +124,7 @@ func onlyOf(text string, allowed func(byte) bool) bool {
 func isLowerOrDigit(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' }
 
 func isHostByte(b byte) bool      { return isLowerOrDigit(b) || b == '.' || b == '-' }
-func isNameByte(b byte) bool      { return isLowerOrDigit(b) || b == '-' }
+func isNameByte(b byte) bool      { return isLowerOrDigit(b) || b == '-' || b == '_' }
 func isContainerByte(b byte) bool { return isLowerOrDigit(b) || b == '.' || b == '_' || b == '-' }
 func isPathByte(b byte) bool {
 	return isLowerOrDigit(b) || b >= 'A' && b <= 'Z' || strings.IndexByte("/._~-", b) >= 0
@@ -121,22 +140,43 @@ func (r Route) traefikRule() string {
 	return rule
 }
 
-func (r Route) traefikFile() string {
-	return fmt.Sprintf(`http:
-  routers:
-    %[1]s:
+// RoutesFileOf rend un fichier du fournisseur file de Traefik : un routeur
+// et un service par route, dans l'ordre reçu. Deux routes du même nom
+// s'écraseraient : refusé, comme une entrée refusée par Render.
+func RoutesFileOf(routes []Route) (string, error) {
+	var routers, services strings.Builder
+	seen := make(map[string]bool, len(routes))
+	for _, route := range routes {
+		if err := route.validate(); err != nil || seen[route.Name] {
+			return "", ErrUnsafe
+		}
+		seen[route.Name] = true
+		routers.WriteString(route.traefikRouter())
+		services.WriteString(route.traefikService())
+	}
+	if len(routes) == 0 {
+		return "", ErrUnsafe
+	}
+	return "http:\n  routers:\n" + routers.String() + "  services:\n" + services.String(), nil
+}
+
+func (r Route) traefikRouter() string {
+	return fmt.Sprintf(`    %[1]s:
       rule: "%[2]s"
       entryPoints: ["%[3]s"]
       service: %[1]s
       tls:
         certResolver: %[4]s
-  services:
-    %[1]s:
+`, r.Name, r.traefikRule(), entryPoint, certResolver)
+}
+
+func (r Route) traefikService() string {
+	return fmt.Sprintf(`    %[1]s:
       loadBalancer:
         servers:
-          - url: "http://%[5]s"
+          - url: "http://%[2]s"
         passHostHeader: true
-`, r.Name, r.traefikRule(), entryPoint, certResolver, NetworkTarget(r.Container, r.Port))
+`, r.Name, NetworkTarget(r.Container, r.Port))
 }
 
 func (r Route) traefikLabels() string {

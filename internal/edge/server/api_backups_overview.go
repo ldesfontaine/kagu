@@ -105,6 +105,10 @@ type overviewProtectionJSON struct {
 	Parts []overviewPartResultJSON `json:"parts"`
 	// restic : la vérification du dépôt par sa cible ; null pour les autres.
 	Verify *overviewVerifyJSON `json:"verify"`
+	// restic, portée service : la clé du refus qui ferme « Essayer la
+	// restauration » et « Restaurer en place » ; vide quand le geste s'ouvre.
+	TrialBlocked   string `json:"trial_blocked"`
+	InPlaceBlocked string `json:"in_place_blocked"`
 	// Ce qui lève le refus que reason porte : le droit qui manque (restic), ou
 	// la commande d'une ancre de confiance locale de la machine source.
 	Fix *fixJSON `json:"fix,omitempty"`
@@ -324,8 +328,9 @@ func overviewProtectionToJSON(protection restic.Protection, source restic.Source
 			Known: retention.Known, Applied: retention.Applied, KeepAll: retention.KeepAll, KeepLast: retention.Last,
 			KeepDaily: retention.Daily, KeepWeekly: retention.Weekly, KeepMonthly: retention.Monthly, KeepYearly: retention.Yearly,
 		},
-		Runs:  httpx.ConvertAll(protection.Runs, resticRunToJSON),
-		Parts: httpx.ConvertAll(protection.Parts, partResultToJSON),
+		Runs:         httpx.ConvertAll(protection.Runs, resticRunToJSON),
+		Parts:        httpx.ConvertAll(protection.Parts, partResultToJSON),
+		TrialBlocked: protection.TrialBlocked, InPlaceBlocked: protection.InPlaceBlocked,
 	}
 	if forget := retention.LastForget; forget != nil {
 		out.Retention.LastForget = &lastForgetJSON{At: httpx.TimeOrNil(forget.At), State: forget.State, Reason: forget.Reason}

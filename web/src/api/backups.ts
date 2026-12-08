@@ -233,6 +233,10 @@ export interface BackupProtection {
   runs: ResticRun[];
   // restic : la vérification du dépôt ; null pour les autres origines.
   verify: BackupVerify | null;
+  // restic, portée service : la clé du refus qui ferme « Essayer la
+  // restauration » et « Restaurer en place » ; vide quand le geste s'ouvre.
+  trial_blocked: string;
+  in_place_blocked: string;
 }
 
 export interface BackupSource {
@@ -567,6 +571,30 @@ export async function browseResticBackup(machineID: string, backupID: string, sn
 // Rend l'ordre : son état et sa raison arrivent par le signal de la source.
 export async function restoreResticBackup(machineID: string, backupID: string, snapshot: string, path: string, stamp: string): Promise<ActionRun> {
   return api.send<ActionRun>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore", { id: machineID, backup: backupID }), { snapshot, path, stamp });
+}
+
+// L'essai de restauration d'un service (R-E3-20) : la source restaure son
+// dernier passage à côté, dit ce qu'elle a retrouvé, puis efface la copie.
+// Rend l'ordre : ce qu'il a retrouvé arrive dans sa sortie.
+export async function tryResticRestore(machineID: string, backupID: string): Promise<ActionRun> {
+  return api.send<ActionRun>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore", { id: machineID, backup: backupID }), { trial: true });
+}
+
+// Restaurer un service en place (R-E3-9, niveau 3) : le nom du service,
+// retapé, accompagne la demande. Rend le sujet dont se lisent les étapes.
+export async function restoreResticInPlace(machineID: string, backupID: string, name: string): Promise<{ subject: string }> {
+  return api.send<{ subject: string }>(route("POST /api/machines/{id}/restic-backups/{backup}/actions/restore-in-place", { id: machineID, backup: backupID }), { name });
+}
+
+// Les étapes cochées d'une restauration en place, et si la chaîne est finie
+// (un maillon a échoué, ou le dernier est fait).
+export interface RestorationSteps {
+  steps: { key: string; state: "running" | "done" | "failed" | "skipped"; run_id: string | null; at: string }[];
+  finished: boolean;
+}
+
+export function restorationPath(machineID: string, backupID: string, subject: string): string {
+  return `/api/machines/${segment(machineID)}/restic-backups/${segment(backupID)}/restorations/${segment(subject)}`;
 }
 
 export type ExternalKind = "s3" | "sftp";

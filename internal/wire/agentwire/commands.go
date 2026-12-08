@@ -47,17 +47,9 @@ func CheckOrderCommands(params DockerParams) error {
 	if len(params.PreDeploy) == 0 && len(params.MigratesOnStart) == 0 && params.FirstStart == nil {
 		return nil
 	}
-	services, err := readComposeServices(params.Compose)
+	names, err := composeUnitNames(params.Compose)
 	if err != nil {
 		return err
-	}
-	units, err := composeUnitsOf(services)
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(units))
-	for _, unit := range units {
-		names = append(names, unit.Name)
 	}
 	perUnit := map[string]int{}
 	for _, command := range params.PreDeploy {

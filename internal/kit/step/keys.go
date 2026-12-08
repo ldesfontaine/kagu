@@ -38,17 +38,31 @@ var (
 	UpgradeRolledBack = Define("step.upgrade.rolled_back")
 )
 
+// Les coches de « Restaurer en place » (R-E3-9, R-VIE-10), dans l'ordre : le
+// service s'arrête, l'état présent est gardé, les données reviennent, le
+// service repart.
+var (
+	RestoreStop   = Define("step.restore.stop")
+	RestoreSafety = Define("step.restore.safety")
+	RestoreData   = Define("step.restore.data")
+	RestoreStart  = Define("step.restore.start")
+)
+
 // Les étapes d'un déploiement de service (D2 §5), dans l'ordre où l'agent les
 // coche : écrire le dossier, tirer les images, démarrer les conteneurs, juger
 // la santé, puis, la première fois, la commande de premier démarrage
 // (R-D2-15), avant que l'adresse soit mise en ligne (QA-36). Les noms sont
 // ceux de l'interface (06 §8).
+//
+// Quand le service a une base et qu'une destination le sauvegarde, la
+// sauvegarde d'avant (R-SAUV-7) est la première étape du geste, avant l'ordre.
 var (
-	DeployFiles      = Define("step.files")
-	DeployImages     = Define("step.images")
-	DeployStarted    = Define("step.started")
-	DeployHealth     = Define("step.health")
-	DeployFirstStart = Define("step.first_start")
+	DeployBackupBefore = Define("step.backup_before")
+	DeployFiles        = Define("step.files")
+	DeployImages       = Define("step.images")
+	DeployStarted      = Define("step.started")
+	DeployHealth       = Define("step.health")
+	DeployFirstStart   = Define("step.first_start")
 )
 
 // Les maillons de la nuit de la base (R-E3-2) : l'archive reçue par l'agent de

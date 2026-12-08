@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -151,7 +150,7 @@ func init() { logrus.SetOutput(io.Discard) }
 func newDockerTools(checks hostChecks, stateDir *os.Root, dockerSocket string, logger *slog.Logger) dockerTools {
 	return dockerTools{logger: logger,
 		compose: execCompose{path: dockerBinary, environment: composeEnvironment(homeDir(), os.Getenv("DOCKER_CONFIG"))},
-		checks:  checks, freeBytes: freeBytesUnder, writeFiles: writeServiceFiles,
+		checks:  checks, freeBytes: fsx.FreeBytesUnder, writeFiles: writeServiceFiles,
 		engine: engineClient{dockerapi.New(dockerSocket)}, stateDir: stateDir, watches: &updateWatches{}, now: time.Now, pause: sleepContext,
 	}
 }
@@ -205,18 +204,20 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	job := dockerJob{params: params, update: update, claimsSeat: claims, root: root, runID: order.RunID, trail: &deployTrail{}}
 	// Préparer n'est que le premier déploiement d'un service pris en main,
 	// sans secret : le .env se pose à la main (D1 §3). Rien n'y démarre :
-	// ni commande, ni filet.
-	if params.Prepare && (update || params.EnvSent || len(params.PreDeploy) > 0 || params.FirstStart != nil) {
+	// ni commande, ni filet, ni route.
+	if params.Prepare && (update || params.EnvSent || len(params.PreDeploy) > 0 || params.FirstStart != nil || params.Route != "") {
 		return dockerJob{}, bad
 	}
 	// Le filet se pose sur une montée, avec des bornes que l'agent juge ; sur
 	// un premier déploiement, seulement pour juger la santé avant la commande
-	// de premier démarrage, qui l'exige (R-D2-15).
+	// de premier démarrage (R-D2-15) ou avant la route (R-D5-4), qui
+	// l'exigent.
 	rollback := job.params.Rollback
-	if rollback != nil && (!rollback.IsValid() || (!update && params.FirstStart == nil)) {
+	judgedFirst := params.FirstStart != nil || params.Route != ""
+	if rollback != nil && (!rollback.IsValid() || (!update && !judgedFirst)) {
 		return dockerJob{}, bad
 	}
-	if params.FirstStart != nil && rollback == nil {
+	if judgedFirst && rollback == nil {
 		return dockerJob{}, bad
 	}
 	if !job.params.EnvSent {
@@ -239,7 +240,8 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 // (agentwire.CheckCompose) : un ordre signé ne fait pas monter autre chose
 // que ses dossiers sous data/ et, en lecture seule, les fichiers déclarés de
 // sa liste, chacun d'un contenu dont l'empreinte est recalculée
-// (agentwire.CheckFiles).
+// (agentwire.CheckFiles). Sa route est celle que ses adresses rendent
+// (agentwire.CheckOrderRoute).
 func isDeployable(params agentwire.DockerParams) bool {
 	if !agentwire.IsComposeProject(params.Project) || !agentwire.IsServiceFolder(params.Folder) {
 		return false
@@ -263,7 +265,7 @@ func isDeployable(params agentwire.DockerParams) bool {
 	if agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files) != nil {
 		return false
 	}
-	return agentwire.CheckOrderCommands(params) == nil
+	return agentwire.CheckOrderCommands(params) == nil && agentwire.CheckOrderRoute(params) == nil
 }
 
 // deployService écrit le dossier du service sous la racine de l'agent, puis
@@ -292,6 +294,9 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := t.refuseReservedHost(job); err != nil {
+		return nil, nil, err
+	}
 	summary, err := t.checkPrerequisites(ctx, job.root)
 	if err != nil {
 		return summary, nil, err
@@ -306,7 +311,7 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 		return summary, nil, err
 	}
 	if job.claimsSeat {
-		created, err := t.holdProxySeat(ctx, job.params.ServiceID)
+		created, err := t.holdProxySeat(ctx, job.params.ServiceID, job.params.Folder)
 		summary = append(summary, created...)
 		if err != nil {
 			return summary, nil, err
@@ -636,7 +641,9 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 		return output, failWith(agentwire.ReasonComposeFailed, upErr)
 	}
 	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
-	return output, nil
+	// Sans filet, l'ordre n'a pas de route (readDockerOrder) : celle d'une
+	// version d'avant se retire, il n'y a pas de santé à attendre pour cela.
+	return withLastLines(output, t.settleRoute(job.root, job.params.ServiceID, nil, "")), nil
 }
 
 // markPrepared pose le témoin d'un dossier préparé : rien n'est lancé, le
@@ -667,8 +674,9 @@ func ensureWitness(base *os.Root) error {
 }
 
 // writeServiceFiles écrit, dans le dossier du service, le compose.yml (0644),
-// l'.env s'il est venu (0600), les dossiers de données (0755) et les
-// fichiers déclarés sous conf/ (writeConfFiles). Chaque
+// l'.env s'il est venu (0600), les dossiers de données (0755), le dossier
+// des routes du proxy (ensureRoutesDir) et les fichiers déclarés sous conf/
+// (writeConfFiles). Chaque
 // fichier est écrit à côté puis renommé : un lecteur voit l'ancien ou le
 // nouveau, jamais la moitié.
 func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) {
@@ -693,6 +701,11 @@ func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, err
 			}
 		}
 		written = append(written, stdout("data "+strings.Join(job.params.DataDirs, " ")))
+	}
+	if job.claimsSeat {
+		if err := ensureRoutesDir(dir); err != nil {
+			return written, err
+		}
 	}
 	digests, err := writeConfFiles(dir, job.params.Files)
 	if err != nil {
@@ -1102,22 +1115,4 @@ func cleanLine(line string) string {
 		cut--
 	}
 	return line[:cut]
-}
-
-// freeBytesUnder rend l'espace qu'un compte sans privilège peut écrire sous ce
-// chemin (Bavail, pas Bfree : la réserve de root n'en est pas), ou sous son plus
-// proche dossier existant s'il n'existe pas encore.
-func freeBytesUnder(target string) (uint64, error) {
-	for {
-		var stat syscall.Statfs_t
-		err := syscall.Statfs(target, &stat)
-		if err == nil {
-			blockSize := uint64(stat.Bsize) // #nosec G115 -- une taille de bloc, toujours positive.
-			return stat.Bavail * blockSize, nil
-		}
-		if !errors.Is(err, syscall.ENOENT) || target == "/" {
-			return 0, err
-		}
-		target = path.Dir(target)
-	}
 }

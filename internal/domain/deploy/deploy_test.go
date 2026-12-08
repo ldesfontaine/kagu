@@ -336,7 +336,7 @@ func TestPlan_ARedeployThatFoundNoFolderOffersDeployAgain(t *testing.T) {
 	if err != nil || plan.Deployed || plan.Right != agentpolicy.FitOK {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
-	if _, err := b.service.Deploy(context.Background(), serviceID, nil, ""); err != nil {
+	if _, err := b.service.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatalf("deploy again: %v", err)
 	}
 }
@@ -391,10 +391,10 @@ func TestPlan_SaysAProjectAnotherServiceSharesAndTheGesturesRefuseIt(t *testing.
 	if err != nil || len(plan.SharedWith) != 1 || plan.SharedWith[0] != "authelia" {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
-	if _, err := b.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, directory.ErrProjectShared) {
+	if _, err := b.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, directory.ErrProjectShared) {
 		t.Fatalf("deploy: got %v, want %v", err, directory.ErrProjectShared)
 	}
-	if _, err := b.Redeploy(context.Background(), serviceID, nil, ""); !errors.Is(err, directory.ErrProjectShared) {
+	if _, err := b.Redeploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, directory.ErrProjectShared) {
 		t.Fatalf("redeploy: got %v, want %v", err, directory.ErrProjectShared)
 	}
 }
@@ -402,7 +402,7 @@ func TestPlan_SaysAProjectAnotherServiceSharesAndTheGesturesRefuseIt(t *testing.
 func TestDeploy_SendsTheEnvAsASecretOnly(t *testing.T) {
 	b := newBench("observe,docker.deploy,docker.update", fakeRuns{})
 	const env = "DB_PASSWORD=une valeur de test qui ne sort pas\nAUTRE=1\n" // gitleaks:allow
-	run, err := b.service.Deploy(context.Background(), serviceID, new(env), "")
+	run, err := b.service.Deploy(context.Background(), serviceID, new(env), "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestDeploy_SendsTheEnvAsASecretOnly(t *testing.T) {
 func TestDeploy_WithoutEnvSendsNoSecret(t *testing.T) {
 	for name, env := range map[string]*string{"absent": nil, "vide": new("")} {
 		b := newBench("observe,docker.deploy", fakeRuns{})
-		if _, err := b.service.Deploy(context.Background(), serviceID, env, ""); err != nil {
+		if _, err := b.service.Deploy(context.Background(), serviceID, env, "", false); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		order := b.sender.sent[0]
@@ -459,7 +459,7 @@ func TestDeploy_RefusesABadEnv(t *testing.T) {
 		{"pas de l'UTF-8", "A=\xff\xfe", deploy.ErrEnvInvalid},
 	} {
 		b := newBench("observe,docker.deploy", fakeRuns{})
-		if _, err := b.service.Deploy(context.Background(), serviceID, new(c.env), ""); !errors.Is(err, c.want) {
+		if _, err := b.service.Deploy(context.Background(), serviceID, new(c.env), "", false); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		if len(b.sender.sent) != 0 {
@@ -471,17 +471,17 @@ func TestDeploy_RefusesABadEnv(t *testing.T) {
 func TestDeploy_RefusesASecondDeploy_AndRedeployBeforeTheFirst(t *testing.T) {
 	ctx := context.Background()
 	fresh := newBench("observe,docker.deploy,docker.update", fakeRuns{})
-	if _, err := fresh.service.Redeploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrNotDeployed) {
+	if _, err := fresh.service.Redeploy(ctx, serviceID, nil, "", false); !errors.Is(err, deploy.ErrNotDeployed) {
 		t.Fatalf("redeploy before the first deploy: %v", err)
 	}
 	done := newBench("observe,docker.deploy,docker.update", fakeRuns{folder: succeededRun()})
-	if _, err := done.service.Deploy(ctx, serviceID, nil, ""); !errors.Is(err, deploy.ErrAlreadyDeployed) {
+	if _, err := done.service.Deploy(ctx, serviceID, nil, "", false); !errors.Is(err, deploy.ErrAlreadyDeployed) {
 		t.Fatalf("second deploy: %v", err)
 	}
 	if len(fresh.sender.sent)+len(done.sender.sent) != 0 {
 		t.Fatal("a refused gesture sent an order")
 	}
-	run, err := done.service.Redeploy(ctx, serviceID, nil, "")
+	run, err := done.service.Redeploy(ctx, serviceID, nil, "", false)
 	if err != nil || run.Kind != agentwire.KindDockerUpdate || done.sender.sent[0].Kind != agentwire.KindDockerUpdate {
 		t.Fatalf("redeploy: %+v %v", run, err)
 	}
@@ -489,12 +489,12 @@ func TestDeploy_RefusesASecondDeploy_AndRedeployBeforeTheFirst(t *testing.T) {
 
 func TestDeploy_RefusesWhenTheAgentLacksTheRight(t *testing.T) {
 	b := newBench("observe", fakeRuns{})
-	if _, err := b.service.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrRightMissing) {
+	if _, err := b.service.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, deploy.ErrRightMissing) {
 		t.Fatalf("got %v", err)
 	}
 	// Redéployer exige docker.update, pas docker.deploy.
 	b = newBench("observe,docker.deploy", fakeRuns{folder: succeededRun()})
-	if _, err := b.service.Redeploy(context.Background(), serviceID, nil, ""); !errors.Is(err, deploy.ErrRightMissing) {
+	if _, err := b.service.Redeploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, deploy.ErrRightMissing) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -511,7 +511,7 @@ func TestPlan_SaysARightCannotBeExercisedAndTheOrderStillGoes(t *testing.T) {
 	if err != nil || plan.Right != agentpolicy.FitUnavailable || plan.RightReason != agentwire.ReasonDockerDenied {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
-	run, err := b.service.Deploy(ctx, serviceID, nil, "")
+	run, err := b.service.Deploy(ctx, serviceID, nil, "", false)
 	if err != nil || len(b.sender.sent) != 1 || run.ID == "" {
 		t.Fatalf("an unavailable right must not stop the order: %v %+v", err, b.sender.sent)
 	}
@@ -526,7 +526,7 @@ func TestPlan_SaysARightCannotBeExercisedAndTheOrderStillGoes(t *testing.T) {
 	if plan, err = redeploy.service.Plan(ctx, serviceID); err != nil || plan.Right != agentpolicy.FitUnavailable || plan.RightReason != agentwire.ReasonPathDenied {
 		t.Fatalf("plan %+v %v", plan, err)
 	}
-	if _, err := redeploy.service.Redeploy(ctx, serviceID, nil, ""); err != nil || len(redeploy.sender.sent) != 1 {
+	if _, err := redeploy.service.Redeploy(ctx, serviceID, nil, "", false); err != nil || len(redeploy.sender.sent) != 1 {
 		t.Fatalf("redeploy with an unavailable right: %v", err)
 	}
 
@@ -541,7 +541,7 @@ func TestPlan_SaysARightCannotBeExercisedAndTheOrderStillGoes(t *testing.T) {
 func TestDeploy_PassesTheSenderRefusalsOn(t *testing.T) {
 	b := newBench("observe,docker.deploy", fakeRuns{})
 	b.sender.err = action.ErrMachineOffline
-	if _, err := b.service.Deploy(context.Background(), serviceID, nil, ""); !errors.Is(err, action.ErrMachineOffline) {
+	if _, err := b.service.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, action.ErrMachineOffline) {
 		t.Fatalf("got %v", err)
 	}
 }

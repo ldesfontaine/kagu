@@ -163,7 +163,7 @@ func (b *decisionBench) releasesOf(t *testing.T, serviceID string) []deploy.Rele
 
 func (b *decisionBench) deployed(t *testing.T, serviceID string, state agentwire.ActionState, reason string) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(asDecisionOperator(), serviceID, nil, "")
+	run, err := b.deployer.Deploy(asDecisionOperator(), serviceID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func (b *decisionBench) deployed(t *testing.T, serviceID string, state agentwire
 
 func (b *decisionBench) redeployed(t *testing.T, serviceID string, state agentwire.ActionState, reason string) action.Run {
 	t.Helper()
-	run, err := b.deployer.Redeploy(asDecisionOperator(), serviceID, nil, "")
+	run, err := b.deployer.Redeploy(asDecisionOperator(), serviceID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

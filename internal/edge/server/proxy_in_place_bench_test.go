@@ -104,6 +104,24 @@ func benchGate(t testing.TB, traefikImage, whoamiImage string, podmanFound bool)
 // routes. Il rend une fonction qui interroge l'entrée avec un Host donné.
 func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	t.Helper()
+	routes, ask := startTraefikBench(t)
+	if route != "" {
+		if err := os.WriteFile(filepath.Join(routes, "wiki.yml"), []byte(route), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := 0
+	if route != "" {
+		want = http.StatusOK
+	}
+	return func(host string) traefikAnswer { return ask(host, want) }
+}
+
+// startTraefikBench lance le banc avec un dossier de routes vide, et rend ce
+// dossier, que Traefik relit à chaud, et la fonction qui l'interroge ; want,
+// s'il n'est pas nul, est le code à attendre (la route prise, ou partie).
+func startTraefikBench(t *testing.T) (string, func(host string, want int) traefikAnswer) {
+	t.Helper()
 	traefikImage, whoamiImage := os.Getenv(benchTraefikImage), os.Getenv(benchWhoamiImage)
 	_, podmanErr := exec.LookPath("podman")
 	benchGate(t, traefikImage, whoamiImage, podmanErr == nil)
@@ -120,11 +138,6 @@ func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	}
 	if err := os.WriteFile(filepath.Join(directory, "traefik.yml"), []byte(traefikStatic), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	if route != "" {
-		if err := os.WriteFile(filepath.Join(routes, "wiki.yml"), []byte(route), 0o644); err != nil {
-			t.Fatal(err)
-		}
 	}
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	network, proxy, wiki := "banc-net-"+suffix, "banc-traefik-"+suffix, "banc-wiki-"+suffix
@@ -146,21 +159,24 @@ func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 		// réponse, il ne juge pas le certificat.
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, //nolint:gosec
 	}
-	return func(host string) traefikAnswer {
+	return routes, func(host string, want int) traefikAnswer {
 		var answer traefikAnswer
 		// Le fournisseur file relit le dossier : on attend que Traefik réponde, et,
 		// quand une route est posée, qu'il l'ait prise.
 		waittest.Until(t, "Traefik répond pour "+host, func() bool {
 			var err error
 			answer, err = askTraefik(client, hostPort, host)
-			return err == nil && (route == "" || answer.Code == http.StatusOK)
+			return err == nil && (want == 0 || answer.Code == want)
 		})
 		return answer
 	}
 }
 
+// askTraefik interroge l'entrée avec ce Host ; host peut porter un chemin
+// (docs.example.org/guide), demandé tel quel.
 func askTraefik(client *http.Client, hostPort, host string) (traefikAnswer, error) {
-	request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:"+hostPort+"/", nil)
+	host, path, _ := strings.Cut(host, "/")
+	request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:"+hostPort+"/"+path, nil)
 	if err != nil {
 		return traefikAnswer{}, err
 	}

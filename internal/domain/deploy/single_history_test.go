@@ -262,7 +262,7 @@ func TestR_D2_8_AFailedPlainRedeployIsNotAnUpgradeThatWentBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run, err := b.deployer.Redeploy(asRaph(), b.service.ID, nil, "")
+	run, err := b.deployer.Redeploy(asRaph(), b.service.ID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

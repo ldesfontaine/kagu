@@ -171,7 +171,7 @@ func (b *histBench) report(t *testing.T, runID string, state agentwire.ActionSta
 // deployed : le premier « Déployer », réussi.
 func (b *histBench) deployed(t *testing.T) action.Run {
 	t.Helper()
-	run, err := b.deployer.Deploy(asRaph(), b.service.ID, nil, "")
+	run, err := b.deployer.Deploy(asRaph(), b.service.ID, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

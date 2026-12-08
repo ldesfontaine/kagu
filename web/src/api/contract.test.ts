@@ -1174,6 +1174,8 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   latest_change: shape<VersionChange>("VersionChange", { unit_name: value, from_version: value, to_version: value }),
   default_label: value,
   gestures: value,
+  backup_before: value,
+  backup_before_failed: actionRun,
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
@@ -1276,6 +1278,8 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
     duration_seconds: value,
     parts: shape<BackupPartResult>("BackupPartResult", { kind: value, name: value, state: value, reason: value, bytes_added: value }),
   }),
+  trial_blocked: value,
+  in_place_blocked: value,
   verify: backupVerify,
 });
 

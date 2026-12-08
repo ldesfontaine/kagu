@@ -57,3 +57,88 @@ func TestRestoreDestination_IsNeverTheOriginal(t *testing.T) {
 		}
 	}
 }
+
+func serviceRestore(mode string, trial bool, parts ...RestorePart) ResticRestoreParams {
+	return ResticRestoreParams{Target: "11111111-2222-4333-8444-555555555555", Mode: mode, Trial: trial, Service: "nextcloud", Parts: parts}
+}
+
+func partOf(kind, name, snapshot, path string) RestorePart {
+	return RestorePart{Kind: kind, Name: name, Snapshot: snapshot, Path: path}
+}
+
+// R-E3-9 : l'ordre d'un service restaure par l'identifiant COMPLET de chaque
+// instantané, jamais « latest » ; la destination vient du service, jamais
+// d'un chemin de l'ordre ; en place, jamais un volume.
+func TestResticRestoreParams_AServiceOrderNamesEachSnapshotAndNoFreePath(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	folder := partOf(ResticPartFolder, "", id, "")
+	database := partOf(ResticPartDatabase, "db-1", id, "/database-db-1.sql")
+	volume := partOf(ResticPartVolume, "app_data", id, "/volume-app_data.tar")
+	for _, good := range []ResticRestoreParams{
+		serviceRestore(RestoreModeInPlace, false, folder),
+		serviceRestore(RestoreModeInPlace, false, folder, database),
+		serviceRestore(RestoreModeBeside, true, folder, volume, database),
+		serviceRestore(RestoreModeBeside, true, partOf(ResticPartDatabase, "mongo-1", id, "/database-mongo-1.archive")),
+	} {
+		if err := good.Validate(); err != nil {
+			t.Errorf("%+v : %v", good, err)
+		}
+	}
+	external := serviceRestore(RestoreModeInPlace, false, folder)
+	external.Target = ExternalRepoFor("0123456789abcdef")
+	if err := external.Validate(); err != nil {
+		t.Errorf("a destination externe : %v", err)
+	}
+	for name, bad := range map[string]ResticRestoreParams{
+		"latest":                    serviceRestore(RestoreModeInPlace, false, partOf(ResticPartFolder, "", "latest", "")),
+		"short snapshot":            serviceRestore(RestoreModeInPlace, false, partOf(ResticPartFolder, "", "abcdef", "")),
+		"in place on a volume":      serviceRestore(RestoreModeInPlace, false, folder, volume),
+		"a path for the folder":     serviceRestore(RestoreModeInPlace, false, partOf(ResticPartFolder, "", id, "/etc")),
+		"a free path as export":     serviceRestore(RestoreModeInPlace, false, folder, partOf(ResticPartDatabase, "db-1", id, "/etc/shadow")),
+		"an export of another name": serviceRestore(RestoreModeInPlace, false, folder, partOf(ResticPartDatabase, "db-1", id, "/database-db-2.sql")),
+		"the same part twice":       serviceRestore(RestoreModeInPlace, false, folder, folder),
+		"no part":                   serviceRestore(RestoreModeInPlace, false),
+		"in place and trial":        serviceRestore(RestoreModeInPlace, true, folder),
+		"beside without trial":      serviceRestore(RestoreModeBeside, false, folder),
+		"no mode":                   serviceRestore("", false, folder),
+		"an unknown mode":           serviceRestore("overwrite", false, folder),
+		"a service with a slash":    {Target: external.Target, Mode: RestoreModeInPlace, Service: "../etc", Parts: []RestorePart{folder}},
+		"a path with the service":   {Target: external.Target, Mode: RestoreModeInPlace, Service: "nextcloud", Path: "/etc", Parts: []RestorePart{folder}},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("%s was accepted: %+v", name, bad)
+		}
+	}
+	// L'ordre classique ne porte ni mode d'écrasement ni essai : « en place »
+	// ne s'ouvre pas sur un chemin libre.
+	classic := ResticRestoreParams{Target: "11111111-2222-4333-8444-555555555555", Snapshot: id, Path: "/srv/a", Stamp: "20260912-140000"}
+	for _, mutate := range []func(*ResticRestoreParams){
+		func(p *ResticRestoreParams) { p.Mode = RestoreModeInPlace },
+		func(p *ResticRestoreParams) { p.Trial = true },
+		func(p *ResticRestoreParams) { p.Mode = "overwrite" },
+	} {
+		bad := classic
+		mutate(&bad)
+		if bad.Validate() == nil {
+			t.Errorf("a free path restores in place or on trial: %+v", bad)
+		}
+	}
+}
+
+// Un rapport de partie ne dit un instantané que de la forme d'un identifiant.
+func TestResticPartReport_SnapshotIDIsAFullIdentifierOrNothing(t *testing.T) {
+	part := ResticPartReport{Kind: ResticPartFolder, State: ResticPartOK}
+	if part.Validate() != nil {
+		t.Fatal("a part without a snapshot (a pass from before the field) is valid")
+	}
+	part.SnapshotID = strings.Repeat("b", 64)
+	if part.Validate() != nil {
+		t.Fatal("a full identifier is valid")
+	}
+	for _, bad := range []string{"latest", strings.Repeat("b", 63), strings.Repeat("B", 64), strings.Repeat("b", 64) + "\n"} {
+		part.SnapshotID = bad
+		if part.Validate() == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

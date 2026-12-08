@@ -83,7 +83,7 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 			go func() {
 				defer done.Done()
 				start.Wait()
-				_, errs[index] = service.Redeploy(context.Background(), serviceID, nil, "")
+				_, errs[index] = service.Redeploy(context.Background(), serviceID, nil, "", false)
 			}()
 		}
 		start.Done()
@@ -106,10 +106,10 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 		sender := &lockingSender{}
 		service := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
 
-		if _, err := service.Deploy(context.Background(), serviceID, nil, ""); err != nil {
+		if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 			t.Fatal(err)
 		}
-		run, err := service.Deploy(context.Background(), serviceID, nil, "")
+		run, err := service.Deploy(context.Background(), serviceID, nil, "", false)
 		if !errors.Is(err, deploy.ErrServiceBusy) || run.ID != "" {
 			t.Fatalf("second deploy: %+v %v", run, err)
 		}
@@ -123,7 +123,7 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 	t.Run("the veto is never held", func(t *testing.T) {
 		sender := &lockingSender{}
 		service := deployedBench(nextcloud(), sender)
-		if _, err := service.Redeploy(context.Background(), serviceID, nil, ""); err != nil {
+		if _, err := service.Redeploy(context.Background(), serviceID, nil, "", false); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := service.RollBack(context.Background(), serviceID); err != nil {
@@ -145,10 +145,10 @@ func TestR_VIE_5_TwoServicesOfOneMachineMoveTogether(t *testing.T) {
 		}
 		first, second := deployedBench(nextcloud(), sender), deployedBench(other, sender)
 
-		if _, err := first.Redeploy(context.Background(), serviceID, nil, ""); err != nil {
+		if _, err := first.Redeploy(context.Background(), serviceID, nil, "", false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := second.Redeploy(context.Background(), other.ID, nil, ""); err != nil {
+		if _, err := second.Redeploy(context.Background(), other.ID, nil, "", false); err != nil {
 			t.Fatalf("the second service waits for the first: %v", err)
 		}
 		if len(sender.sent) != 2 {

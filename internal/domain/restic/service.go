@@ -50,6 +50,8 @@ type Store interface {
 	// ligne d'historique et purge au-delà de la borne.
 	RecordResticOutcome(ctx context.Context, id string, outcome Outcome) error
 	ListRecentResticRuns(ctx context.Context, perBackup int) (map[string][]RunRecord, error)
+	// ChainSteps rend les étapes d'un enchaînement d'ordres (action.Chain).
+	ChainSteps(ctx context.Context, subject string) ([]action.LinkStep, error)
 
 	// EnsureResticLink pose le lien s'il n'existe pas, ses mots de passe
 	// scellés, et rend celui qui est en base, ouvert ; vrai s'il vient d'être
@@ -96,6 +98,9 @@ type Machines interface {
 // finisse : le composant action.
 type Sender interface {
 	Send(ctx context.Context, machineID string, kind agentwire.Kind, params json.RawMessage) (action.Run, error)
+	// SendForService rattache le run au service qu'il vise : le verrou du
+	// service (R-D1-6) le tient.
+	SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error)
 	// SendWithSecret signe un secret avec l'ordre ; il n'entre ni dans le
 	// run, ni dans l'audit, ni dans un journal.
 	SendWithSecret(ctx context.Context, machineID string, kind agentwire.Kind, params, secret json.RawMessage, label string) (action.Run, error)
@@ -124,11 +129,12 @@ type Service struct {
 	store     Store
 	machines  Machines
 	sender    Sender
+	chain     Chainer
+	lives     Lives
 	inventory Inventory
 	watcher   Watcher
 	alerter   Alerter
 	archiver  DatabaseArchiver
-	chain     Chainer
 	auditor   *audit.Recorder
 	logger    *slog.Logger
 	now       func() time.Time

@@ -29,3 +29,35 @@ export function restoreSourcePath(folder: string, names: readonly string[]): str
   }
   return folder === "/" ? null : folder;
 }
+
+// Ce que l'essai de restauration (R-E3-20) a retrouvé d'une partie du service :
+// un dossier (fichiers, octets), un volume (octets), un export de base
+// (octets, et s'il est complet : sa dernière ligne est celle que l'outil écrit
+// en finissant ; « unchecked » pour une archive sans texte à lire). La source
+// l'écrit en une ligne de sortie par partie (edge/agent, examine) ; cette
+// fonction est le seul endroit qui les relit.
+export type TrialFinding =
+  | { kind: "folder"; files: number; bytes: number }
+  | { kind: "volume"; name: string; bytes: number }
+  | { kind: "database"; name: string; bytes: number; complete: "yes" | "no" | "unchecked" };
+
+const folderLine = /^trial folder files=(\d+) bytes=(\d+)$/;
+const volumeLine = /^trial volume (\S+) bytes=(\d+)$/;
+const databaseLine = /^trial database (\S+) bytes=(\d+) complete=(yes|no|unchecked)$/;
+
+export function trialFindings(lines: readonly { line: string }[]): TrialFinding[] {
+  const findings: TrialFinding[] = [];
+  for (const { line } of lines) {
+    const folder = folderLine.exec(line);
+    const volume = volumeLine.exec(line);
+    const database = databaseLine.exec(line);
+    if (folder !== null) {
+      findings.push({ kind: "folder", files: Number(folder[1]), bytes: Number(folder[2]) });
+    } else if (volume !== null) {
+      findings.push({ kind: "volume", name: volume[1] ?? "", bytes: Number(volume[2]) });
+    } else if (database !== null) {
+      findings.push({ kind: "database", name: database[1] ?? "", bytes: Number(database[2]), complete: database[3] as "yes" | "no" | "unchecked" });
+    }
+  }
+  return findings;
+}

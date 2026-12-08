@@ -2,8 +2,11 @@ package server
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
+	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -179,21 +182,90 @@ func browseReportToJSON(report agentwire.ResticBrowseReport) map[string]any {
 	return map[string]any{"snapshots": snapshots, "entries": entries, "truncated": report.Truncated}
 }
 
-// restoreResticBackup envoie à la source l'ordre de restaurer un chemin d'un
-// instantané à côté de l'original. Le résultat arrive par le signal de la
-// source : l'écran suit l'ordre rendu.
+// restoreRequest est le corps de la restauration. Soit un chemin d'un
+// instantané, à côté de l'original (snapshot, path, stamp) ; soit le dernier
+// passage d'un service, à l'essai (trial).
+type restoreRequest struct {
+	Snapshot string `json:"snapshot"`
+	Path     string `json:"path"`
+	Stamp    string `json:"stamp"`
+	Trial    bool   `json:"trial"`
+}
+
+// restoreInPlaceRequest : le nom du service, retapé par la personne (R-SAUV-4).
+type restoreInPlaceRequest struct {
+	Name string `json:"name"`
+}
+
+// restoreResticBackup envoie à la source l'ordre de restaurer : un chemin
+// d'un instantané à côté de l'original, ou l'essai d'un service (R-E3-20). Le
+// résultat arrive par le signal de la source : l'écran suit l'ordre rendu.
 func (s *Server) restoreResticBackup(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Snapshot string `json:"snapshot"`
-		Path     string `json:"path"`
-		Stamp    string `json:"stamp"`
-	}
+	var request restoreRequest
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	run, err := s.restic.Restore(r.Context(), r.PathValue("id"), r.PathValue("backup"), restic.RestoreRequest{Snapshot: request.Snapshot, Path: request.Path, Stamp: request.Stamp})
+	sourceID, backupID := r.PathValue("id"), r.PathValue("backup")
+	switch {
+	case request.Trial:
+		run, err := s.restic.RestoreTrial(r.Context(), sourceID, backupID)
+		if s.failed(w, r, err, restic.ErrBackupNotFound) {
+			return
+		}
+		s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	default:
+		run, err := s.restic.Restore(r.Context(), sourceID, backupID, restic.RestoreRequest{Snapshot: request.Snapshot, Path: request.Path, Stamp: request.Stamp})
+		if s.failed(w, r, err, restic.ErrBackupNotFound) {
+			return
+		}
+		s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	}
+}
+
+// restoreResticBackupInPlace restaure en place le dernier passage d'un
+// service (R-E3-9) : geste de niveau 3, fermé aux jetons par le registre.
+// L'écran suit les étapes de la chaîne rendue.
+func (s *Server) restoreResticBackupInPlace(w http.ResponseWriter, r *http.Request) {
+	var request restoreInPlaceRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	subject, err := s.restic.RestoreInPlace(r.Context(), r.PathValue("id"), r.PathValue("backup"), request.Name)
 	if s.failed(w, r, err, restic.ErrBackupNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusAccepted, restoreSubjectJSON{Subject: subject})
+}
+
+// restoreSubjectJSON : ce que l'écran suit d'une restauration en place.
+type restoreSubjectJSON struct {
+	Subject string `json:"subject"`
+}
+
+// restoreStepsJSON : les étapes cochées, et si la chaîne est finie (échec ou
+// dernier maillon fait) : l'écran ne le recalcule pas.
+type restoreStepsJSON struct {
+	Steps    []restoreStepJSON `json:"steps"`
+	Finished bool              `json:"finished"`
+}
+
+type restoreStepJSON struct {
+	Key   string    `json:"key"`
+	State string    `json:"state"`
+	RunID *string   `json:"run_id"`
+	At    time.Time `json:"at"`
+}
+
+// resticRestoreSteps rend les étapes cochées d'une restauration en place.
+func (s *Server) resticRestoreSteps(w http.ResponseWriter, r *http.Request) {
+	steps, err := s.restic.RestoreSteps(r.Context(), r.PathValue("id"), r.PathValue("backup"), r.PathValue("subject"))
+	if s.failed(w, r, err, restic.ErrBackupNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, restoreStepsJSON{
+		Steps: httpx.ConvertAll(steps, func(link action.LinkStep) restoreStepJSON {
+			return restoreStepJSON{Key: string(link.Key), State: string(link.State), RunID: stringOrNil(link.RunID), At: link.At.UTC()}
+		}),
+		Finished: restic.RestoreFinished(steps),
+	})
 }
