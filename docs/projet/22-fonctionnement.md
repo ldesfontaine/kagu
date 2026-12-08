@@ -6747,7 +6747,7 @@ quelles, la faite cochée et grisée, les autres avec un lien vers leur geste.
 | --- | --- | --- | --- |
 | `followed` « Cette machine est suivie » | La machine Kagu (`machine.LocalID`) a un agent actif (pas révoqué) | `machine.Service.Get` | `/machines` |
 | `backup` « Envoyer les sauvegardes ailleurs » | Une cible restic ou une destination de Kagu existe ; un stockage Proxmox, sur l'hôte même, ne compte pas | `restic.Service.Overview` (ses `Targets`) | `/sauvegardes/destinations/nouvelle` |
-| `deploy` « Déployer un premier service » | Un service déclaré est déployé | `reader.DeployedServiceIDs` (QA-24 : un ordre `docker.deploy` ou `docker.update` a écrit son dossier, ou un conteneur porte son label) | `/services/annuaire/nouveau` |
+| `deploy` « Déployer un premier service » | Un service déclaré est déployé | `reader.DeployedServiceIDs` (QA-24 : un ordre `docker.deploy` ou `docker.update` a écrit son dossier, ou un conteneur porte son label) | `/catalogue` (le catalogue, D6 §5) |
 | `totp` « Protéger le compte par un code » | Le code à six chiffres est actif ; **absente en SSO** (`forward`) | `auth.Service.TOTPActive` | `/parametres#acces` |
 
 - **Route** : `GET /api/first-steps` → `{"steps": [{step, done, screen}]}`,
