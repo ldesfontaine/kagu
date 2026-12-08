@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -98,4 +99,32 @@ func TestR_E3_9_AStoppingAgentGivesNoHealthVerdict(t *testing.T) {
 	if err == nil || errors.As(err, &failed) {
 		t.Fatalf("err %v: a stopped agent gives no verdict", err)
 	}
+}
+
+// R-D1-6 : la santé d'un service relancé se juge hors de la file des ordres
+// longs ; la sauvegarde d'un autre service passe pendant qu'elle est tenue.
+func TestR_D1_6_TheHealthOrderDoesNotHoldTheQueue(t *testing.T) {
+	w := newWindowBench(t)
+	if err := os.Mkdir(filepath.Join(w.safety.root, "forgejo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	healthRun := w.send(t, agentwire.KindDockerHealth, agentwire.ServiceParams{
+		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud",
+	})
+	if !w.gate.waitEntered() {
+		t.Fatal("the health was never judged")
+	}
+
+	backupRun := w.send(t, agentwire.KindResticBackup, serviceBackup("forgejo"))
+	results, done := w.book.await(backupRun, windowWait)
+	if !done {
+		t.Fatalf("the backup waited behind the health order: %+v", results)
+	}
+	w.expectFinal(t, backupRun, agentwire.ActionSucceeded, "")
+	if final, finished := w.book.final(healthRun); finished {
+		t.Fatalf("the health was settled before the verdict: %+v", final)
+	}
+
+	w.gate.release()
+	w.expectFinal(t, healthRun, agentwire.ActionSucceeded, "")
 }

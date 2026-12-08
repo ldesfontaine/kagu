@@ -3134,7 +3134,7 @@ réemploie ce maillon.
 
 | Ce que ça coûte | Ce que ça rapporte |
 | --- | --- |
-| Un maillon de plus : jusqu'à 5 minutes de service tenu par le verrou (aucun geste ne passe) | La restauration ne finit pas « réussie » sur un service qui boucle |
+| Un maillon de plus : jusqu'à 5 minutes de service tenu par le verrou (aucun geste ne passe) ; la file des ordres longs de la machine n'attend pas (R-D1-6), comme pour la fenêtre d'une montée | La restauration ne finit pas « réussie » sur un service qui boucle |
 | Pas de reprise automatique : un service malsain reste malsain | L'état restauré est gardé tel quel pour qu'on le regarde ; l'instantané de sûreté reste là | « Revenir aussi aux données d'avant »
 (R-D2-14) n'en fait pas partie : c'est T09-15.
 
