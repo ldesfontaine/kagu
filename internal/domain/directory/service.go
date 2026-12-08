@@ -681,6 +681,19 @@ func frozenDataMounts(unitName string, wanted, kept []DataMount, isNewUnit bool)
 	return mounts
 }
 
+// FreshDataDirs rend les dossiers, sous data/, qu'une déclaration neuve crée :
+// ceux que frozenDataMounts figerait, dans l'ordre des unités puis de leurs
+// dossiers.
+func (d ServiceDefinition) FreshDataDirs() []string {
+	var dirs []string
+	for _, unit := range d.Units {
+		for _, mount := range frozenDataMounts(unit.Name, unit.DataMounts, nil, true) {
+			dirs = append(dirs, "data/"+mount.Dir)
+		}
+	}
+	return dirs
+}
+
 // checkDataDirs juge les dossiers figés d'un service (R-D1-4) : chacun un
 // nom sous data/, qui ne tombe ni sur un autre dossier du service, ni sur
 // le dossier qu'aurait une autre unité. Le juge est celui du rendu.

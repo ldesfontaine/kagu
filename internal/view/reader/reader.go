@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
@@ -61,6 +62,13 @@ type Reader interface {
 	CountHeartbeats(ctx context.Context) (total, attention int, err error)
 	ListPings(ctx context.Context, heartbeatID string, limit int) ([]heartbeat.Ping, error)
 	ListRuns(ctx context.Context, heartbeatID string, limit int) ([]heartbeat.Run, error)
+
+	// ListCatalogModels rend la dernière version de chaque modèle du catalogue,
+	// par nom ; GetCatalogModel celle d'un nom (catalog.ErrNotFound).
+	ListCatalogModels(ctx context.Context) ([]catalog.Model, error)
+	GetCatalogModel(ctx context.Context, name string) (catalog.Model, error)
+	// CountExternalDestinations compte les destinations de sauvegarde.
+	CountExternalDestinations(ctx context.Context) (int, error)
 
 	ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
 	GetDeclaredService(ctx context.Context, id string) (directory.Service, error)

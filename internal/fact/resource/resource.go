@@ -29,12 +29,33 @@ const (
 	RawRetention    = 48 * time.Hour
 	HourlyRetention = 90 * 24 * time.Hour
 	DailyRetention  = 365 * 24 * time.Hour
+
+	// LowestFreeWindow est la fenêtre du plus bas libre : les moyennes des
+	// étages horaire et journalier cachent un creux, seul le brut le garde, et
+	// il garde RawRetention, plus que cette fenêtre.
+	LowestFreeWindow = 24 * time.Hour
 )
 
 // Sample est un échantillon en base : une lecture et sa machine.
 type Sample struct {
 	MachineID string
 	sampler.Reading
+}
+
+// rootMountPoint est le volume qui porte, sur une machine, ce qu'un service
+// écrit par défaut.
+const rootMountPoint = "/"
+
+// FreeDiskBytes est la place libre que l'échantillon dit : celle du volume « / »
+// quand il le liste, sinon celle de la somme des volumes. Le serveur ne sait
+// pas quel volume porte la racine des services de l'agent.
+func (s Sample) FreeDiskBytes() int64 {
+	for _, disk := range s.Disks {
+		if disk.MountPoint == rootMountPoint {
+			return disk.Total - disk.Used
+		}
+	}
+	return s.DiskTotal - s.DiskUsed
 }
 
 // Current est la valeur courante d'une machine : le dernier échantillon,
