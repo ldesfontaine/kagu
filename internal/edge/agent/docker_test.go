@@ -89,6 +89,9 @@ func (f *fakeCompose) Down(context.Context, string, string) ([]agentwire.OutputL
 func (f *fakeCompose) EraseAsRoot(context.Context, string) ([]agentwire.OutputLine, error) {
 	return nil, nil
 }
+func (f *fakeCompose) Run(context.Context, string, string, string, bool, []string) ([]agentwire.OutputLine, error) {
+	return nil, nil
+}
 
 func (f *fakeCompose) CreateProxyNetwork(context.Context) ([]agentwire.OutputLine, error) {
 	f.networks++

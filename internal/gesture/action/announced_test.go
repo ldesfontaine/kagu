@@ -48,6 +48,14 @@ func TestR_B2_8_AnOrderOfAKindNotAnnouncedIsRefusedBeforeSending(t *testing.T) {
 			refused:   []agentwire.Kind{agentwire.KindDockerDeploy, agentwire.KindDockerUpdate},
 			sent:      []agentwire.Kind{agentwire.KindAgentPing},
 		},
+		// ARB-104 : @4 est brûlé, les agents des trains 124 à 126 l'annoncent
+		// pour un docker.deploy qui ne lit pas les commandes d'avant ; un
+		// numéro annoncé ne se réemploie pas, @4 des deux genres ne reçoit rien.
+		"docker.deploy and docker.update at 4": {
+			announced: "agent.ping@1,docker.deploy@4,docker.update@4,sealed_secret@1",
+			refused:   []agentwire.Kind{agentwire.KindDockerDeploy, agentwire.KindDockerUpdate},
+			sent:      []agentwire.Kind{agentwire.KindAgentPing},
+		},
 		"nothing announced": {
 			refused: agentwire.OrderKinds(),
 		},
@@ -91,10 +99,8 @@ func TestR_B2_8_EveryWidenedKindIsRefusedBelowItsRevision(t *testing.T) {
 			continue
 		}
 		t.Run(string(kind), func(t *testing.T) {
-			// Un genre à champ facultatif (prepare) s'annonce au-dessus de son
-			// plancher d'envoi.
-			if current[string(kind)] != max(spec.Revision, spec.Announced) {
-				t.Fatalf("the agent announces %s@%d, the registry says @%d", kind, current[string(kind)], max(spec.Revision, spec.Announced))
+			if current[string(kind)] != spec.Revision {
+				t.Fatalf("the agent announces %s@%d, the registry says @%d", kind, current[string(kind)], spec.Revision)
 			}
 			announced := make([]string, 0, len(current))
 			for name, revision := range current {

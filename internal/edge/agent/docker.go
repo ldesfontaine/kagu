@@ -107,6 +107,11 @@ type composeRunner interface {
 	// EraseAsRoot vide dir par un conteneur jetable (purgeImage) qui ne monte
 	// que lui.
 	EraseAsRoot(ctx context.Context, dir string) ([]agentwire.OutputLine, error)
+	// Run lance une commande dans un conteneur jetable d'une unité du projet,
+	// sur l'image que le compose du dossier décrit (R-D2-6, R-D2-15).
+	// startDependencies faux : les dépendances de l'unité ne sont ni
+	// démarrées ni recréées (--no-deps).
+	Run(ctx context.Context, dir, project, unit string, startDependencies bool, command []string) ([]agentwire.OutputLine, error)
 	// CreateProxyNetwork crée kagu-proxy, le réseau du proxy seul (R-D5-15).
 	CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
 }
@@ -197,12 +202,19 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	}
 	job := dockerJob{params: params, update: update, claimsSeat: claims, root: root, runID: order.RunID, trail: &deployTrail{}}
 	// Préparer n'est que le premier déploiement d'un service pris en main,
-	// sans secret : le .env se pose à la main (D1 §3).
-	if params.Prepare && (update || params.EnvSent) {
+	// sans secret : le .env se pose à la main (D1 §3). Rien n'y démarre :
+	// ni commande, ni filet.
+	if params.Prepare && (update || params.EnvSent || len(params.PreDeploy) > 0 || params.FirstStart != nil) {
 		return dockerJob{}, bad
 	}
-	// Le filet ne se pose que sur une montée, avec des bornes que l'agent juge.
-	if rollback := job.params.Rollback; rollback != nil && (!update || !rollback.IsValid()) {
+	// Le filet se pose sur une montée, avec des bornes que l'agent juge ; sur
+	// un premier déploiement, seulement pour juger la santé avant la commande
+	// de premier démarrage, qui l'exige (R-D2-15).
+	rollback := job.params.Rollback
+	if rollback != nil && (!rollback.IsValid() || (!update && params.FirstStart == nil)) {
+		return dockerJob{}, bad
+	}
+	if params.FirstStart != nil && rollback == nil {
 		return dockerJob{}, bad
 	}
 	if !job.params.EnvSent {
@@ -246,7 +258,10 @@ func isDeployable(params agentwire.DockerParams) bool {
 	if agentwire.CheckFiles(params.Files) != nil {
 		return false
 	}
-	return agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files) == nil
+	if agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files) != nil {
+		return false
+	}
+	return agentwire.CheckOrderCommands(params) == nil
 }
 
 // deployService écrit le dossier du service sous la racine de l'agent, puis
@@ -316,7 +331,7 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 		return summary, nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s vanished", job.params.Folder))
 	}
 	defer dir.Close()
-	if job.update && job.params.Rollback != nil {
+	if job.params.Rollback != nil {
 		return t.safeUpdate(ctx, dir, job, summary)
 	}
 	output, err = t.writeAndUp(ctx, dir, job, summary)
@@ -586,8 +601,10 @@ func isComposeNewEnough(version string) bool {
 	return true
 }
 
-// writeAndUp écrit le dossier du service, ouvert par deployService, et lance
-// Compose. Rien ne juge la santé : l'étape est sautée.
+// writeAndUp écrit le dossier du service, ouvert par deployService, lance
+// les commandes d'avant puis Compose. Rien ne juge la santé : l'étape est
+// sautée. Une commande ratée arrête avant up ; au premier déploiement,
+// deployService retire alors le dossier.
 func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob, summary []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	written, err := t.writeFiles(dir, job)
 	summary = append(summary, written...)
@@ -597,6 +614,10 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	}
 	if job.params.Prepare {
 		return summary, markPrepared(dir, job.params.ServiceID)
+	}
+	ran, err := t.runPreDeploy(ctx, dir, job)
+	if err != nil {
+		return withLastLines(summary, ran), err
 	}
 	env := envOf(dir, job)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
@@ -915,6 +936,22 @@ func (c execCompose) Stop(ctx context.Context, dir, project string) ([]agentwire
 
 func (c execCompose) Start(ctx context.Context, dir, project string) ([]agentwire.OutputLine, error) {
 	return c.project(ctx, dir, project, "start")
+}
+
+// Run lance « docker compose run --rm -T [--no-deps] <unité> <arguments> » :
+// après l'unité, Compose ne lit plus d'option (tout est la commande du
+// conteneur), et rien n'est interprété par un shell de l'hôte. Sans
+// --no-deps, Compose recrée une dépendance dont l'image a changé avant la
+// commande, et elle le reste si la commande échoue (ARB-102). Le conteneur
+// jetable porte le label « oneoff » : le jugement de la santé ne le voit pas
+// (projectContainers). bounded: l'unité est une unité du compose
+// (CheckOrderCommands), la commande une liste jugée (IsUnitCommand).
+func (c execCompose) Run(ctx context.Context, dir, project, unit string, startDependencies bool, command []string) ([]agentwire.OutputLine, error) {
+	gesture := []string{"run", "--rm", "-T"}
+	if !startDependencies {
+		gesture = append(gesture, "--no-deps")
+	}
+	return c.project(ctx, dir, project, slices.Concat(gesture, []string{unit}, command)...)
 }
 
 // Down sans -v ni --rmi : les volumes nommés et les images restent, comme

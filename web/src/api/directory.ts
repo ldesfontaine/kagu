@@ -827,7 +827,10 @@ export interface ServiceRelease {
   settled_at: string | null;
   // Le rang de la version reprise ; null si ce n'est pas un retour.
   reverts_number: number | null;
-  // On peut y revenir : le serveur le juge (R-D2-9).
+  // L'ordre a lancé des commandes d'avant (R-D2-5).
+  pre_deploy_ran: boolean;
+  // On peut y revenir : le serveur le juge (R-D2-9). Quand la dernière
+  // version attend une décision, l'active l'est aussi.
   revertible: boolean;
   // La clé du refus du retour (deploy.release_unpinned…), vide si revertible.
   revert_refusal: string;
@@ -885,6 +888,12 @@ export async function deployService(id: string, redeploy: boolean, env: string |
 // données dans le corps (R-D2-3).
 export async function revertService(id: string, number: number): Promise<ActionRun> {
   return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
+}
+
+// Garde la version qui attend une décision (R-VIE-4) : elle devient
+// l'active, rien ne part vers la machine. Un jeton dépose une demande.
+export async function keepService(id: string): Promise<ServiceReleasesResponse> {
+  return api.send<ServiceReleasesResponse>(route("POST /api/directory/services/{id}/actions/keep", { id }), {});
 }
 
 // Renomme une version, visée par son rang : deux versions peuvent porter le

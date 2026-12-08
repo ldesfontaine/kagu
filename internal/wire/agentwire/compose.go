@@ -200,7 +200,13 @@ func IsComposeEnvKey(key string) bool {
 // santé. Ni retour, ni caractère de contrôle, ni « $ » que Compose
 // interpolerait ; 256 octets au plus.
 func IsComposeText(text string) bool {
-	if len(text) > MaxComposeText || !utf8.ValidString(text) || strings.ContainsRune(text, '$') {
+	return isArgumentText(text) && !strings.ContainsRune(text, '$')
+}
+
+// isArgumentText : 256 octets au plus d'UTF-8, sans retour ni caractère de
+// contrôle (l'octet nul compris).
+func isArgumentText(text string) bool {
+	if len(text) > MaxComposeText || !utf8.ValidString(text) {
 		return false
 	}
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < 0x20 || r == 0x7f })

@@ -1177,6 +1177,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
     requested_at: value,
     settled_at: value,
     reverts_number: value,
+    pre_deploy_ran: value,
     revertible: value,
     revert_refusal: value,
   }),

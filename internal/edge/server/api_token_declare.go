@@ -54,7 +54,7 @@ func (s *Server) boundedVerb(offered verb.Verb, next http.HandlerFunc) http.Hand
 		if s.failed(w, r, publicURLRefusal(request, before), nil) {
 			return
 		}
-		declared := keepingFiles(before, declaredServiceDefinition(request)).Complete()
+		declared := keepingApplyFields(before, declaredServiceDefinition(request)).Complete()
 		if s.failed(w, r, s.checkRegistries(r, before, declared, false), nil) {
 			return
 		}
@@ -104,15 +104,15 @@ func declarantOf(r *http.Request, confirmed bool) directory.Declarant {
 	return directory.DeclaredByPerson
 }
 
-// keepingFiles : une déclaration reçue par l'API garde les fichiers des
-// unités gardées de before quand elle n'en dit rien (directory.KeepingFilesOf) ;
-// rien pour une création. À poser avant Complete, qui efface la différence
+// keepingApplyFields : une déclaration reçue par l'API garde les fichiers des
+// unités gardées de before quand elle n'en dit rien (directory.KeepingFilesOf),
+// et ce que seul apply pose (directory.KeepingApplyFieldsOf) ; rien pour une création. À poser avant Complete, qui efface la différence
 // entre une clé absente et une liste vide.
-func keepingFiles(before *directory.Service, declared directory.ServiceDefinition) directory.ServiceDefinition {
+func keepingApplyFields(before *directory.Service, declared directory.ServiceDefinition) directory.ServiceDefinition {
 	if before == nil {
 		return declared
 	}
-	return declared.KeepingFilesOf(*before)
+	return declared.KeepingApplyFieldsOf(*before)
 }
 
 // definitionOf rend la déclaration d'un service lu par declaredBefore ;
@@ -343,7 +343,7 @@ func (s *Server) declaredChanges(ctx context.Context, request verbrequest.Reques
 	if err != nil {
 		return nil, err
 	}
-	declared := keepingFiles(before, declaredServiceDefinition(asked)).Complete()
+	declared := keepingApplyFields(before, declaredServiceDefinition(asked)).Complete()
 	safe, redefines := directory.Classify(definitionOf(before), declared)
 	return &declarationJSON{
 		Redefines: declarationFieldsJSON(redefines), Safe: declarationFieldsJSON(safe),

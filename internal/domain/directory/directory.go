@@ -162,6 +162,10 @@ var (
 	ErrFileContentMissing = refusal.Conflict("directory.file_content_missing", "a declared file of the version put back has lost its text: the declaration is left as it is")
 	ErrFilesTooMany       = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
 	ErrConfDirInvalid     = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
+	// D2 §5, R-D2-15 : les commandes d'un service géré, bornées comme celles
+	// que l'agent rejuge (agentwire.IsUnitCommand).
+	ErrPreDeployInvalid  = refusal.Invalid("directory.pre_deploy_invalid", "pre_deploy holds 4 commands at most, each 1 to 16 non-empty arguments of 256 bytes at most; pre_deploy and migrates_on_start are only for a Compose service")
+	ErrFirstStartInvalid = refusal.Invalid("directory.first_start_invalid", "first_start names a unit of the service and a command of 1 to 16 non-empty arguments of 256 bytes at most, only for a Compose service")
 	// R-C1-2, R-D1-9 : un service géré ou libre ne redevient pas non rangé,
 	// et ne le devient qu'une fois rangé.
 	ErrManagedUnplaced     = refusal.Conflict("directory.managed_unplaced", "a deployed service cannot be left without environment")
@@ -245,6 +249,12 @@ type Service struct {
 	// Folder : le dossier relatif à la racine de l'agent, figé à la prise en
 	// main (R-OBJ-7) ; vide pour un service observé.
 	Folder string
+	// La commande de premier démarrage (R-D2-15), nil s'il n'y en a pas ;
+	// FirstStartDone : le premier démarrage sain a eu lieu, elle ne part
+	// plus. Seule la fin d'un déploiement réussi le pose, jamais une
+	// déclaration.
+	FirstStart     *agentwire.UnitCommand
+	FirstStartDone bool
 	// Le projet Compose et le dossier d'avant la prise en main (ARB-77,
 	// P10) : l'ancien conteneur s'y rattache tant que le service n'a pas
 	// démarré dans son dossier. Vides hors de cet entre-deux.
@@ -302,6 +312,11 @@ type Unit struct {
 	// Ce que l'opérateur veut des mises à jour de l'image ; elle vaut pour
 	// tous les conteneurs de l'unité, recréés compris.
 	UpdatePolicy container.UpdatePolicy
+	// Les commandes d'avant déploiement, chacune une liste d'arguments
+	// (R-D2-6) ; MigratesOnStart : l'unité migre sa base au démarrage
+	// (R-D1-12). L'un ou l'autre interdit le retour seul (R-D2-5).
+	PreDeploy       [][]string
+	MigratesOnStart bool
 }
 
 // File est un fichier déclaré lu de l'annuaire : sa définition, sa taille en
@@ -401,6 +416,8 @@ type ServiceDefinition struct {
 	Units          []UnitDefinition `json:"units"`
 	// EnvironmentID : vide, le service n'est rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
+	// FirstStart : une unité, une commande en liste (R-D2-15).
+	FirstStart *agentwire.UnitCommand `json:"first_start,omitempty"`
 }
 
 // UnitDefinition décrit une unité. Un ID vide est une unité nouvelle ; à
@@ -431,7 +448,9 @@ type UnitDefinition struct {
 	Files         []FileDefinition         `json:"files,omitempty"`
 	ConfDir       string                   `json:"conf_dir,omitempty"`
 	// Vide : Complete la pose à watch.
-	UpdatePolicy container.UpdatePolicy `json:"update_policy"`
+	UpdatePolicy    container.UpdatePolicy `json:"update_policy"`
+	PreDeploy       [][]string             `json:"pre_deploy,omitempty"`
+	MigratesOnStart bool                   `json:"migrates_on_start,omitempty"`
 }
 
 // ProjectDefinition est ce que l'opérateur règle d'un projet, sa publication
