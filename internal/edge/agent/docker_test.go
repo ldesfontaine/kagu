@@ -62,6 +62,8 @@ type fakeCompose struct {
 	// networks compte les créations de kagu-proxy.
 	networks   int
 	networkErr error
+	// downErr fait échouer Down (docker.remove).
+	downErr error
 }
 
 func (f *fakeCompose) Version(context.Context) (string, error) { return f.version, f.versionErr }
@@ -84,7 +86,7 @@ func (f *fakeCompose) Start(context.Context, string, string) ([]agentwire.Output
 	return nil, nil
 }
 func (f *fakeCompose) Down(context.Context, string, string) ([]agentwire.OutputLine, error) {
-	return nil, nil
+	return nil, f.downErr
 }
 func (f *fakeCompose) EraseAsRoot(context.Context, string) ([]agentwire.OutputLine, error) {
 	return nil, nil

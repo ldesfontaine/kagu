@@ -171,9 +171,10 @@ func restoreActiveDeclaration(ctx context.Context, tx *sql.Tx, serviceID string,
 // revertDeclaration réécrit la déclaration du service depuis l'instantané de
 // sa version de ce rang (deploy.RevertedService), dans la transaction qui
 // écrit le run du retour, et rend l'instantané de la déclaration écrite :
-// celui de la nouvelle version, avec les identifiants des unités revenues. La
+// celui de la nouvelle version, avec les identifiants des unités revenues et
+// les adresses que le retour route. La
 // version visée a été jugée avant l'envoi ; un refus remonte tel quel.
-func revertDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, number int, at time.Time) (json.RawMessage, error) {
+func revertDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, number int, addresses []agentwire.RouteAddress, at time.Time) (json.RawMessage, error) {
 	target, err := getRelease(ctx, tx, serviceID, number)
 	if err != nil {
 		return nil, err
@@ -200,7 +201,7 @@ func revertDeclaration(ctx context.Context, tx *sql.Tx, serviceID string, number
 	if err != nil {
 		return nil, err
 	}
-	return deploy.SnapshotOf(written.Definition())
+	return deploy.SnapshotOf(written.Definition(), addresses)
 }
 
 // releaseJudgedBy lit ce que deploy.JudgedByOf juge : le run entier (sa

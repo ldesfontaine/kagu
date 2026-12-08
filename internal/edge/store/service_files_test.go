@@ -185,7 +185,7 @@ func writeReleaseCitingFiles(t *testing.T, db *DB, serviceID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := deploy.SnapshotOf(service.Definition())
+	snapshot, err := deploy.SnapshotOf(service.Definition(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

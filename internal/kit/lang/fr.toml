@@ -663,7 +663,8 @@ reason_no_pending_update = "Aucune montée de version n'est en cours de jugement
 reason_pre_deploy_failed = "Une commande d'avant déploiement a échoué : rien n'a été lancé, l'ancienne version tourne toujours. Sa sortie est ci-dessous, les valeurs du .env masquées."
 reason_unhealthy_kept = "La nouvelle version n'est pas saine, et la base a pu migrer : {product} n'est pas revenu seul. Gardez cette version ou revenez à la précédente."
 reason_first_start_failed = "La commande de premier démarrage a échoué sur un service sain : il reste en échec. Sa sortie est ci-dessous ; « Réessayer » la rejoue."
-reason_first_deploy_unhealthy = "La première version du service n'est pas devenue saine : il n'y a pas de version précédente où revenir, la commande de premier démarrage n'a pas été lancée. « Réessayer » redéploie."
+reason_first_deploy_unhealthy = "La première version du service n'est pas devenue saine : il n'y a pas de version précédente où revenir ; ni la commande de premier démarrage ni l'adresse n'ont été posées. « Réessayer » redéploie."
+reason_route_host_reserved = "Une adresse du service porte l'hôte de l'interface de {product} : la machine refuse d'écrire sa route, rien n'a été changé. Donnez une autre adresse au service."
 reason_abandoned = "Cette version attendait une décision : un déploiement suivant l'a close."
 reason_service_dir_exists = "Le dossier du service existe déjà sur la machine et {product} ne sait pas l'avoir écrit : retirez-le ou renommez-le à la main, puis déployez. Un dossier que {product} a écrit se redéploie."
 reason_service_dir_missing = "Le dossier du service n'existe pas sur la machine : déployez d'abord."
@@ -4357,6 +4358,7 @@ already_removed = "Le service est déjà retiré : redéployez-le ou purgez-le."
 not_removed = "Seul un service retiré se purge : retirez-le d'abord."
 foreign_project_running = "Un conteneur de ce service tourne encore sous son ancien projet Compose : il tient ses ports, et ses données changeraient après la copie. Arrêtez l'ancien, puis démarrez."
 prepare_refused = "Seul un service pris en main et pas encore démarré a son dossier préparé."
+address_unroutable = "Une adresse du service ne vise pas un de ses conteneurs et son port, ou ne s'écrit pas dans une route : relisez ses adresses, rien n'a été envoyé."
 
 [ssh]
 machine_title = "Clés SSH autorisées"

@@ -303,6 +303,9 @@ type ReleaseDraft struct {
 	// retour : le magasin réécrit alors la déclaration depuis son instantané
 	// dans la transaction du run, et en prend l'instantané.
 	RevertsNumber int
+	// Les adresses que l'ordre route : l'instantané d'un retour les garde
+	// (R-D5-12).
+	Addresses []agentwire.RouteAddress
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service
