@@ -115,7 +115,7 @@ func (t dockerTools) withoutRoute(gesture serviceGesture, output []agentwire.Out
 	if err != nil {
 		return output, err
 	}
-	return append(output, t.settleRoute(gesture.root, gesture.params.ServiceID, nil, "")...), nil
+	return append(output, t.settleRoute(gesture.root, gesture.params.ServiceID, nil, "", nil)...), nil
 }
 
 // composeResult rend la sortie d'un geste de Compose, et son échec en

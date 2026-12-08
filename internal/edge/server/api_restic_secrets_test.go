@@ -119,7 +119,7 @@ func (tap *orderTap) text() string {
 
 // dumpDatabase relit chaque table de la base, chaque valeur en texte : ce
 // qu'un « sqlite3 .dump » montrerait.
-func dumpDatabase(t *testing.T, bench *resticBench) string {
+func dumpDatabase(t *testing.T, bench *testServer) string {
 	t.Helper()
 	path := filepath.Join(bench.state.Name(), brand.DatabaseFile)
 	reader, err := sql.Open("sqlite", "file:"+path+"?"+url.Values{"mode": {"ro"}}.Encode())
@@ -239,7 +239,7 @@ func TestRestic_TheLinkPasswordsLeaveOnlyInTheirOrders(t *testing.T) {
 	}
 	places := map[string]string{
 		"journal":         bench.logs.String(),
-		"database dump":   dumpDatabase(t, bench),
+		"database dump":   dumpDatabase(t, bench.testServer),
 		"stranger stream": third.text(),
 	}
 	for _, path := range []string{
@@ -324,7 +324,7 @@ func TestRestic_AHostilePartReportLeavesNoTrace(t *testing.T) {
 	if err != nil || stored.Last.State != "failed" || stored.Last.Reason != agentwire.ReasonDumpFailed || stored.Last.Report.Path != "" || len(stored.Last.Report.Parts) != 0 {
 		t.Fatalf("stored %+v %v", stored.Last, err)
 	}
-	places := map[string]string{"journal": bench.logs.String(), "database dump": dumpDatabase(t, bench)}
+	places := map[string]string{"journal": bench.logs.String(), "database dump": dumpDatabase(t, bench.testServer)}
 	for _, path := range []string{"/api/backups/overview", "/api/backups/runs", "/api/actions", "/api/audit?limit=500", "/api/machines/" + resticSourceID} {
 		places[path] = callAPI(bench.Server, http.MethodGet, path, nil).Body.String()
 	}

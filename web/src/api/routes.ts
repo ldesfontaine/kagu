@@ -60,6 +60,8 @@ export const writes = [
   "DELETE /api/directory/services/{id}",
   "POST /api/directory/services/{id}/addresses",
   "DELETE /api/directory/services/{id}/addresses/{address}",
+  "PUT /api/directory/services/{id}/addresses/{address}",
+  "PUT /api/directory/services/{id}/addresses/{address}/protection",
   "POST /api/directory/links",
   "DELETE /api/directory/links/{id}",
   "POST /api/directory/links/{id}/actions/confirm",

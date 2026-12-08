@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/htpasswd"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -177,8 +178,9 @@ func (t dockerTools) refuseReservedHost(job dockerJob) error {
 // settleRoute pose la route du service une fois sa santé bonne, ou la
 // retire quand l'ordre n'en porte pas (route vide). Le service tourne déjà :
 // une route qui ne s'écrit pas se dit dans la sortie, sans faire échouer
-// l'ordre ; le verdict de l'adresse le montrera.
-func (t dockerTools) settleRoute(root, serviceID string, addresses []agentwire.RouteAddress, route string) []agentwire.OutputLine {
+// l'ordre ; le verdict de l'adresse le montrera. Le fichier d'utilisateurs
+// s'écrit avant la route qui le nomme (R-D5-21).
+func (t dockerTools) settleRoute(root, serviceID string, addresses []agentwire.RouteAddress, route string, hashes map[string]string) []agentwire.OutputLine {
 	if !agentwire.IsServiceID(serviceID) {
 		return nil
 	}
@@ -192,18 +194,95 @@ func (t dockerTools) settleRoute(root, serviceID string, addresses []agentwire.R
 	}
 	defer routes.Close()
 	if route == "" {
-		return removeRoute(routes, name)
+		return append(removeRoute(routes, name), removeRoute(routes, agentwire.UsersFileName(serviceID))...)
 	}
 	if err := judgeRouteHosts(routes, addresses); err != nil {
 		return []agentwire.OutputLine{stdout("route not written: " + err.Error())}
 	}
-	if err := fsx.WriteAtomic(routes, name, []byte(route), confFileMode); err != nil {
-		return []agentwire.OutputLine{stdout("route not written: " + err.Error())}
+	output, err := settleUsers(routes, serviceID, addresses, hashes)
+	if err != nil {
+		return append(output, stdout("route not written: "+err.Error()))
 	}
-	return []agentwire.OutputLine{stdout("route written " + name)}
+	if err := fsx.WriteAtomic(routes, name, []byte(route), confFileMode); err != nil {
+		return append(output, stdout("route not written: "+err.Error()))
+	}
+	return append(output, stdout("route written "+name))
 }
 
-// removeRoute retire la route du service, lien compris, jamais un dossier.
+// settleUsers tient le fichier d'utilisateurs du service : une ligne par
+// utilisateur que les adresses demandent, l'empreinte reçue si l'ordre en
+// porte une, sinon celle déjà écrite. Sans utilisateur, le fichier se
+// retire. Un utilisateur sans empreinte se dit : le proxy refuse alors tout
+// le monde, jamais il n'ouvre.
+func settleUsers(routes *os.Root, serviceID string, addresses []agentwire.RouteAddress, hashes map[string]string) ([]agentwire.OutputLine, error) {
+	name := agentwire.UsersFileName(serviceID)
+	users := agentwire.BasicUsersOf(addresses)
+	if len(users) == 0 {
+		return removeRoute(routes, name), nil
+	}
+	written, err := htpasswd.Read(routes, name)
+	if err != nil {
+		return nil, err
+	}
+	var kept []htpasswd.Entry
+	var output []agentwire.OutputLine
+	for _, user := range users {
+		entry, found := htpasswd.Entry{User: user, Hash: hashes[user]}, hashes[user] != ""
+		if !found {
+			entry, found = entryOf(written, user)
+		}
+		if !found {
+			output = append(output, stdout("password missing for "+user))
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	if err := htpasswd.Write(routes, name, kept); err != nil {
+		return output, err
+	}
+	return append(output, stdout("users written "+name)), nil
+}
+
+func entryOf(entries []htpasswd.Entry, user string) (htpasswd.Entry, bool) {
+	for _, entry := range entries {
+		if entry.User == user {
+			return entry, true
+		}
+	}
+	return htpasswd.Entry{}, false
+}
+
+// userHashesOf calcule l'empreinte de chaque mot de passe reçu ; nil sans
+// mot de passe.
+func userHashesOf(passwords []agentwire.AddressPassword) (map[string]string, error) {
+	if len(passwords) == 0 {
+		return nil, nil
+	}
+	hashes := make(map[string]string, len(passwords))
+	for _, sent := range passwords {
+		hash, err := htpasswd.HashPassword([]byte(sent.Password))
+		if err != nil {
+			return nil, err
+		}
+		hashes[sent.User] = hash
+	}
+	return hashes, nil
+}
+
+// areUserHashesOf : chaque empreinte d'un marqueur est celle d'un
+// utilisateur de ses adresses, de la forme bcrypt.
+func areUserHashesOf(hashes map[string]string, addresses []agentwire.RouteAddress) bool {
+	users := agentwire.BasicUsersOf(addresses)
+	for user, hash := range hashes {
+		if !slices.Contains(users, user) || !htpasswd.IsBcryptHash(hash) {
+			return false
+		}
+	}
+	return true
+}
+
+// removeRoute retire un fichier du service (sa route, son fichier
+// d'utilisateurs), lien compris, jamais un dossier.
 func removeRoute(routes *os.Root, name string) []agentwire.OutputLine {
 	info, err := routes.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {

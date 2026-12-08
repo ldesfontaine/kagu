@@ -49,7 +49,12 @@ func (d *Directory) judgeAddresses(ctx context.Context, service Service, address
 	if err != nil {
 		return nil, err
 	}
+	inMain, err := d.InMainEnvironment(ctx, service)
+	if err != nil {
+		return nil, err
+	}
 	for index := range addresses {
+		addresses[index].InMain = inMain
 		verdict := d.judge.Judge(ctx, addresses[index], machine)
 		if err := d.store.SaveAddressVerdict(ctx, addresses[index].ID, verdict); err != nil {
 			return nil, err

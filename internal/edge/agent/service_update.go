@@ -126,6 +126,10 @@ type updateMarker struct {
 	ServiceID string                   `json:"service_id,omitempty"`
 	Addresses []agentwire.RouteAddress `json:"addresses,omitempty"`
 	Route     string                   `json:"route,omitempty"`
+	// UserHashes : l'empreinte de chaque mot de passe que l'ordre a porté,
+	// par utilisateur, à écrire avec la route (R-D5-21) ; jamais le mot de
+	// passe, que l'agent ne garde pas.
+	UserHashes map[string]string `json:"user_hashes,omitempty"`
 }
 
 var errMarkerCorrupt = errors.New("service update marker unreadable")
@@ -156,6 +160,8 @@ func (m updateMarker) validate() error {
 		return errors.New("route without service")
 	case m.ServiceID != "" && agentwire.CheckRoute(m.Route, m.ServiceID, m.Addresses) != nil:
 		return errors.New("route")
+	case !areUserHashesOf(m.UserHashes, m.Addresses):
+		return errors.New("user hashes")
 	}
 	if _, ok := step.CleanAll(m.Trail.Steps, agentwire.MaxActionSteps); !ok {
 		return errors.New("steps")
@@ -286,6 +292,11 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 		Keep:     job.params.KeepsOnFailure(), First: !job.update, FirstStart: job.params.FirstStart,
 		ServiceID: job.params.ServiceID, Addresses: job.params.Addresses, Route: job.params.Route,
 	}
+	hashes, err := userHashesOf(job.passwords)
+	if err != nil {
+		return updateMarker{}, refuseWith(agentwire.ReasonBadOrder, err)
+	}
+	marker.UserHashes = hashes
 	if marker.First {
 		if err := t.saveMarker(marker); err != nil {
 			return updateMarker{}, refuseWith(agentwire.ReasonStateUnwritable, err)
@@ -630,7 +641,7 @@ func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *he
 func (t dockerTools) routeThenFinish(window *healthWindow, output []agentwire.OutputLine) ([]agentwire.OutputLine, error) {
 	marker := window.marker
 	if marker.ServiceID != "" {
-		output = withLastLines(output, t.settleRoute(window.root, marker.ServiceID, marker.Addresses, marker.Route))
+		output = withLastLines(output, t.settleRoute(window.root, marker.ServiceID, marker.Addresses, marker.Route, marker.UserHashes))
 	}
 	return output, t.finishMarker(marker.Project)
 }

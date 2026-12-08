@@ -174,7 +174,10 @@ type dockerJob struct {
 	params agentwire.DockerParams
 	env    string
 	hasEnv bool
-	update bool
+	// passwords : les mots de passe des adresses, par utilisateur ; ils ne
+	// vivent que le temps de l'ordre, seule leur empreinte s'écrit.
+	passwords []agentwire.AddressPassword
+	update    bool
 	// claimsSeat : le compose réclame la place du proxy ; l'agent l'a jugée
 	// permise par la forme de l'ordre, la note de l'agent juge le reste.
 	claimsSeat bool
@@ -220,18 +223,33 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	if judgedFirst && rollback == nil {
 		return dockerJob{}, bad
 	}
-	if !job.params.EnvSent {
+	if !job.params.EnvSent && !job.params.PasswordsSent {
 		if order.Secret != nil {
 			return dockerJob{}, bad
 		}
 		return job, nil
 	}
 	secret, ok := order.Secret.(agentwire.DockerSecret)
-	if !ok || secret.Env == "" || !agentwire.IsTextWithoutNul(secret.Env) {
+	if !ok || !isDockerSecretOf(job.params, secret) {
 		return dockerJob{}, bad
 	}
-	job.env, job.hasEnv = secret.Env, true
+	job.env, job.hasEnv = secret.Env, job.params.EnvSent
+	job.passwords = secret.Passwords
 	return job, nil
+}
+
+// isDockerSecretOf : le secret porte ce que l'ordre annonce, rien de plus.
+// Un .env, s'il est annoncé, non vide et sans NUL ; des mots de passe, s'ils
+// sont annoncés, pour les utilisateurs des adresses d'un ordre qui porte une
+// route (agentwire.CheckPasswords).
+func isDockerSecretOf(params agentwire.DockerParams, secret agentwire.DockerSecret) bool {
+	if params.EnvSent != (secret.Env != "") || !agentwire.IsTextWithoutNul(secret.Env) {
+		return false
+	}
+	if !params.PasswordsSent {
+		return len(secret.Passwords) == 0
+	}
+	return params.Route != "" && agentwire.CheckPasswords(secret.Passwords, params.Addresses) == nil
 }
 
 // isDeployable : le dossier et les noms d'unité servent de noms de dossier,
@@ -643,7 +661,7 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
 	// Sans filet, l'ordre n'a pas de route (readDockerOrder) : celle d'une
 	// version d'avant se retire, il n'y a pas de santé à attendre pour cela.
-	return withLastLines(output, t.settleRoute(job.root, job.params.ServiceID, nil, "")), nil
+	return withLastLines(output, t.settleRoute(job.root, job.params.ServiceID, nil, "", nil)), nil
 }
 
 // markPrepared pose le témoin d'un dossier préparé : rien n'est lancé, le

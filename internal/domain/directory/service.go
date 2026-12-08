@@ -104,6 +104,9 @@ type Store interface {
 	// DeleteAddress retire l'adresse ; son hôte se libère avec la dernière
 	// adresse de son service sur cet hôte.
 	DeleteAddress(ctx context.Context, address Address) error
+	// UpdateAddressProtection écrit le SSO, la case « Ne pas indexer » et
+	// l'utilisateur de l'adresse ; ErrAddressNotFound si elle n'existe plus.
+	UpdateAddressProtection(ctx context.Context, address Address) error
 	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
 	// vide si personne.
 	AddressHostHolder(ctx context.Context, host string) (string, error)

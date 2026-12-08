@@ -818,6 +818,9 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     host: value,
     path: value,
     kind: value,
+    sso: value,
+    noindex: value,
+    basic_user: value,
     tone: value,
     route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
       proxy: value,
@@ -835,6 +838,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
       answer: shape("AddressAnswerLine", { ...addressLine, code: value, received: value }),
     }),
   }),
+  address_protection: shape("ProtectionOffer", { sso: value, password: value }),
   proposed_address: value,
   public_url_settlement: value,
 });

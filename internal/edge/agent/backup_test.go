@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -748,7 +749,7 @@ func TestJudge_KeepsTheSecretAndNeverLogsIt(t *testing.T) {
 	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: value})
 
 	judged, reason := b.runner.judge(b.signedOrder(t, body))
-	if reason != "" || judged.Secret != (agentwire.DockerSecret{Env: value}) {
+	if reason != "" || !reflect.DeepEqual(judged.Secret, agentwire.DockerSecret{Env: value}) {
 		t.Fatalf("judged %+v %q", judged, reason)
 	}
 	b.runner.receive(b.signed(t, order(2)))

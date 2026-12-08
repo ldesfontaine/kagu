@@ -42,6 +42,10 @@ func (f *fakeDeclarations) AnnounceRestoreRefused(context.Context, string, strin
 	return nil
 }
 
+func (f *fakeDeclarations) ProtectAddress(context.Context, string, string, directory.AddressProtection, string) (directory.Address, error) {
+	return directory.Address{}, nil
+}
+
 func (f *fakeDeclarations) SetServiceLife(_ context.Context, serviceID string, life directory.Life) error {
 	f.lives = append(f.lives, serviceID+" "+string(life))
 	return nil

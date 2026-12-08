@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/proxyroute"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
@@ -16,12 +17,27 @@ import (
 // compose.yml. Le texte se compose dans proxyroute, seul lieu d'une route.
 
 // RouteAddress est une adresse routed dans l'ordre : un hôte, un chemin,
-// l'unité visée et son port interne (R-D5-2). Jamais de texte libre.
+// l'unité visée et son port interne (R-D5-2), et ce qu'elle demande devant
+// le service (R-D5-20, R-D5-21) : ne pas être indexée, passer par le SSO de
+// la machine, un mot de passe pour BasicUser. Jamais de texte libre, jamais
+// de secret : le mot de passe part dans le secret de l'ordre
+// (DockerSecret.Passwords).
 type RouteAddress struct {
-	Host string `json:"host"`
-	Path string `json:"path"`
-	Unit string `json:"unit"`
-	Port int    `json:"port"`
+	Host      string    `json:"host"`
+	Path      string    `json:"path"`
+	Unit      string    `json:"unit"`
+	Port      int       `json:"port"`
+	NoIndex   bool      `json:"noindex,omitempty"`
+	SSO       *RouteSSO `json:"sso,omitempty"`
+	BasicUser string    `json:"basic_user,omitempty"`
+}
+
+// RouteSSO est le SSO qui garde une adresse : son produit, d'une liste
+// fermée (shape.SSO*), et le conteneur que le proxy joint ; le port et le
+// chemin de vérification sont ceux du produit (proxyroute.ForwardAuthOf).
+type RouteSSO struct {
+	Product   string `json:"product"`
+	Container string `json:"container"`
 }
 
 // MaxRouteAddresses borne les adresses d'un ordre ; MaxRouteBytes, la route
@@ -32,7 +48,7 @@ const (
 )
 
 // Le dossier des routes du proxy, sous conf/<unité du proxy>/ : Traefik le
-// lit (le modèle du proxy, directory: /etc/traefik/routes). L'agent le crée
+// lit (le modèle du proxy, providers.file.directory). L'agent le crée
 // et le marque au déploiement du proxy ; il n'écrit dans aucun autre.
 const (
 	RoutesDirName   = "routes"
@@ -62,6 +78,13 @@ func RouteFileName(serviceID string) string {
 	return routeFilePrefix + serviceID + routeFileSuffix
 }
 
+// UsersFileName : le fichier d'utilisateurs d'un service (R-D5-21), à côté
+// de sa route ; l'agent seul l'écrit, en 0600, et seulement l'empreinte de
+// chaque mot de passe.
+func UsersFileName(serviceID string) string {
+	return routeFilePrefix + serviceID + proxyroute.UsersFileSuffix
+}
+
 // RenderRoute rend la route d'un service ; "" sans adresse, rien à écrire.
 // Chaque valeur est jugée avant d'être écrite (proxyroute) : ni règle, ni
 // gabarit « {{ », ni priorité ne s'y glissent. Un routeur porte l'identifiant
@@ -79,10 +102,22 @@ func RenderRoute(serviceID string, addresses []RouteAddress) (string, error) {
 		if !shape.UnitName(address.Unit) || slices.ContainsFunc(addresses[:index], address.samePlace) {
 			return "", ErrRouteInvalid
 		}
-		routes = append(routes, proxyroute.Route{
+		route := proxyroute.Route{
 			Name: serviceID + routerSeparator + strconv.Itoa(index+1),
 			Host: address.Host, Path: address.Path, Container: address.Unit, Port: address.Port,
-		})
+			NoIndex: address.NoIndex, BasicUser: address.BasicUser,
+		}
+		if address.BasicUser != "" {
+			route.UsersFile = proxyroute.RoutesDirInProxy + "/" + UsersFileName(serviceID)
+		}
+		if address.SSO != nil {
+			forwardAuth, known := proxyroute.ForwardAuthOf(address.SSO.Product, address.SSO.Container)
+			if !known {
+				return "", ErrRouteInvalid
+			}
+			route.ForwardAuth = &forwardAuth
+		}
+		routes = append(routes, route)
 	}
 	route, err := proxyroute.RoutesFileOf(routes)
 	if err != nil || len(route) > MaxRouteBytes {
@@ -93,6 +128,56 @@ func RenderRoute(serviceID string, addresses []RouteAddress) (string, error) {
 
 func (a RouteAddress) samePlace(other RouteAddress) bool {
 	return a.Host == other.Host && a.Path == other.Path
+}
+
+// BasicUsersOf rend les utilisateurs que les adresses demandent, sans
+// doublon, dans l'ordre : ceux du fichier d'utilisateurs du service.
+func BasicUsersOf(addresses []RouteAddress) []string {
+	var users []string
+	for _, address := range addresses {
+		if address.BasicUser != "" && !slices.Contains(users, address.BasicUser) {
+			users = append(users, address.BasicUser)
+		}
+	}
+	return users
+}
+
+// MaxBasicPasswordBytes : bcrypt ne lit pas au-delà de 72 octets ; un mot
+// de passe plus long serait tronqué sans le dire, il est refusé.
+const MaxBasicPasswordBytes = 72
+
+// ErrPasswordsNotOurs : les mots de passe du secret ne sont pas ceux des
+// utilisateurs de l'ordre, ou l'un n'a pas la forme d'un mot de passe.
+var ErrPasswordsNotOurs = errors.New("order passwords do not match the basic users of its addresses")
+
+// AddressPassword est le mot de passe d'un utilisateur d'adresse, dans le
+// secret de l'ordre seulement.
+type AddressPassword struct {
+	User     string `json:"user"`
+	Password string `json:"password"` // #nosec G117 -- le secret signé de l'ordre, jamais gardé.
+}
+
+// CheckPasswords juge les mots de passe d'un ordre : au moins un, chacun
+// pour un utilisateur d'une adresse de l'ordre, une seule fois, d'un texte
+// sans NUL ni retour à la ligne, de MaxBasicPasswordBytes octets au plus.
+func CheckPasswords(passwords []AddressPassword, addresses []RouteAddress) error {
+	if len(passwords) == 0 {
+		return ErrPasswordsNotOurs
+	}
+	users := BasicUsersOf(addresses)
+	for index, sent := range passwords {
+		twice := slices.ContainsFunc(passwords[:index], func(other AddressPassword) bool { return other.User == sent.User })
+		if twice || !slices.Contains(users, sent.User) || !IsBasicPassword(sent.Password) {
+			return ErrPasswordsNotOurs
+		}
+	}
+	return nil
+}
+
+// IsBasicPassword : la forme d'un mot de passe d'adresse, telle que le
+// serveur et l'agent la jugent.
+func IsBasicPassword(password string) bool {
+	return password != "" && len(password) <= MaxBasicPasswordBytes && IsTextWithoutNul(password) && !strings.ContainsAny(password, "\r\n")
 }
 
 // CheckRoute relit une route reçue : la rend à nouveau de ses adresses et

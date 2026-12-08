@@ -96,6 +96,9 @@ type declaredServiceDetailJSON struct {
 	declaredServiceJSON
 	Links     linksJSON     `json:"links"`
 	Addresses []addressJSON `json:"addresses"`
+	// address_protection : ce que la fiche offre devant ses adresses, le SSO
+	// ou le mot de passe (R-D5-21).
+	AddressProtection protectionOfferJSON `json:"address_protection"`
 	// proposed_address : l'adresse que le domaine de base de sa machine lui
 	// propose (R-D5-6) ; vide sans domaine de base.
 	ProposedAddress string `json:"proposed_address"`
@@ -582,13 +585,13 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	shownAddresses, err := s.addressesWithRoutes(r.Context(), found, addresses)
+	shownAddresses, offer, err := s.addressesWithRoutes(r.Context(), found, addresses)
 	if s.failed(w, r, err, nil) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
 		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: shownAddresses,
-		ProposedAddress: proposed, PublicURLSettlement: string(settlement),
+		AddressProtection: offer, ProposedAddress: proposed, PublicURLSettlement: string(settlement),
 	})
 }
 

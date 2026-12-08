@@ -70,6 +70,9 @@ type Declarations interface {
 	// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key) : la
 	// version et le run sont clos, la déclaration est restée telle quelle.
 	AnnounceRestoreRefused(ctx context.Context, serviceID, key, runID string) error
+	// ProtectAddress juge et écrit le SSO ou l'utilisateur d'une adresse ;
+	// le mot de passe n'y est que jugé.
+	ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (directory.Address, error)
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -333,13 +336,44 @@ func (s *Service) servicesSharingProject(ctx context.Context, service directory.
 // withoutBackup : « Déployer sans sauvegarde », la sauvegarde d'avant ne part
 // pas (R-SAUV-7).
 func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
-	return s.send(ctx, serviceID, env, label, false, withoutBackup, nil)
+	return s.send(ctx, serviceID, orderSecret{env: env}, label, false, withoutBackup, nil)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. env nil laisse l'.env de la machine où il est.
 func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
-	return s.send(ctx, serviceID, env, label, true, withoutBackup, nil)
+	return s.send(ctx, serviceID, orderSecret{env: env}, label, true, withoutBackup, nil)
+}
+
+// ProtectAddress pose le SSO ou l'utilisateur d'une adresse (R-D5-21,
+// niveau 3), jugé et écrit par l'annuaire. Un mot de passe n'est jamais
+// écrit au serveur : il part aussitôt dans le secret d'un redéploiement du
+// service, et l'agent n'en écrit que l'empreinte, avec la route, une fois la
+// santé bonne. Le service doit déjà tourner (deploy.not_deployed), jugé
+// avant toute écriture. Sans mot de passe, rien ne part : la route suit au
+// prochain déploiement. run est nil quand rien n'est envoyé.
+func (s *Service) ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (*action.Run, error) {
+	if password != "" {
+		plan, err := s.Plan(ctx, serviceID)
+		if err != nil {
+			return nil, err
+		}
+		if !plan.Deployed {
+			return nil, ErrNotDeployed
+		}
+	}
+	if _, err := s.declarations.ProtectAddress(ctx, serviceID, addressID, protection, password); err != nil {
+		return nil, err
+	}
+	if password == "" {
+		return nil, nil
+	}
+	sending := orderSecret{passwords: []agentwire.AddressPassword{{User: protection.BasicUser, Password: password}}}
+	run, err := s.send(ctx, serviceID, sending, "", true, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &run, nil
 }
 
 // Upgrade passe une unité d'un service déployé à la version que l'agent
@@ -401,7 +435,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if err != nil {
 		return action.Run{}, err
 	}
-	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
+	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
 		afterSent: func(ctx context.Context, run action.Run) { s.recordUpdate(ctx, run, unit, unit.Version, version) },
 	})
@@ -463,7 +497,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 			s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
 		}
 	}
-	return s.send(ctx, serviceID, nil, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
+	return s.send(ctx, serviceID, orderSecret{}, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
 }
 
 // replacement est un redéploiement qui n'envoie pas la déclaration
@@ -524,7 +558,7 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 // de dossier. Tout est jugé avant la sauvegarde d'avant (R-SAUV-7) : quand
 // elle s'impose, le geste est une chaîne qui la mène avant l'ordre
 // (chainAfterBackup) ; withoutBackup la saute.
-func (s *Service) send(ctx context.Context, serviceID string, env *string, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
+func (s *Service) send(ctx context.Context, serviceID string, sending orderSecret, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -552,7 +586,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 			return action.Run{}, err
 		}
 	}
-	secret, err := secretOf(env)
+	secret, err := secretOf(sending)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -566,7 +600,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	}
 	reverts := replaced != nil && replaced.revertsNumber > 0
 	commands := commandsOf(sent, reverts)
-	addresses, err := s.sentAddresses(ctx, serviceID, replaced)
+	addresses, err := s.sentAddresses(ctx, plan.Service, replaced)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -600,9 +634,9 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
-		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: secret != nil, Rollback: safety,
+		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: sending.hasEnv(), Rollback: safety,
 		PreDeploy: commands.PreDeploy, MigratesOnStart: commands.MigratesOnStart, FirstStart: commands.FirstStart,
-		Addresses: addresses, Route: route,
+		Addresses: addresses, Route: route, PasswordsSent: len(sending.passwords) > 0,
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
@@ -614,7 +648,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 		order.Kind = agentwire.KindDockerUpdate
 	}
 	if secret != nil {
-		order.Secret, order.SecretLabel = secret, "env"
+		order.Secret, order.SecretLabel = secret, sending.label()
 	}
 	if replaced != nil && replaced.upgrade != nil {
 		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
@@ -653,14 +687,22 @@ func (s *Service) sendOrder(ctx context.Context, order action.ServiceOrder, afte
 }
 
 // sentAddresses rend les adresses que l'ordre route : celles que le service
-// tient en base, lues au moment d'envoyer ; pour un retour, celles de la
-// version visée qu'il tient encore (VersionAddresses).
-func (s *Service) sentAddresses(ctx context.Context, serviceID string, replaced *replacement) ([]agentwire.RouteAddress, error) {
-	listed, err := s.services.ListAddresses(ctx, serviceID)
+// tient en base, lues au moment d'envoyer, avec le SSO de sa machine ; pour
+// un retour, celles de la version visée qu'il tient encore
+// (VersionAddresses).
+func (s *Service) sentAddresses(ctx context.Context, service directory.Service, replaced *replacement) ([]agentwire.RouteAddress, error) {
+	listed, err := s.services.ListAddresses(ctx, service.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list addresses: %w", err)
 	}
-	held := RouteAddressesOf(listed)
+	machineServices, err := s.services.ListDeclaredServices(ctx, directory.Filter{MachineID: service.MachineID})
+	if err != nil {
+		return nil, fmt.Errorf("list machine services: %w", err)
+	}
+	held, err := RouteAddressesOf(listed, directory.SSOOf(machineServices))
+	if err != nil {
+		return nil, err
+	}
 	if replaced == nil || replaced.revertsNumber == 0 {
 		return held, nil
 	}
@@ -794,17 +836,44 @@ func commandsOf(service directory.Service, reverts bool) agentwire.DockerParams 
 	return commands
 }
 
-// secretOf prépare le secret de l'ordre : le contenu de l'.env, jugé. nil
-// quand il n'y en a pas (absent ou vide). La limite est celle du secret signé
-// avec l'ordre, une fois écrit en JSON.
-func secretOf(env *string) (json.RawMessage, error) {
-	if env == nil || *env == "" {
+// orderSecret est ce que le secret d'un ordre de déploiement porte : le
+// contenu de l'.env (nil : l'.env en place reste), les mots de passe des
+// adresses par utilisateur (R-D5-21).
+type orderSecret struct {
+	env       *string
+	passwords []agentwire.AddressPassword
+}
+
+func (o orderSecret) hasEnv() bool {
+	return o.env != nil && *o.env != ""
+}
+
+// label nomme le secret dans le run : ce qu'il porte, jamais sa valeur.
+func (o orderSecret) label() string {
+	switch {
+	case o.hasEnv() && len(o.passwords) > 0:
+		return "env+passwords"
+	case len(o.passwords) > 0:
+		return "passwords"
+	}
+	return "env"
+}
+
+// secretOf prépare le secret de l'ordre : le contenu de l'.env, jugé, et
+// les mots de passe. nil quand il n'y a ni l'un ni les autres. La limite est
+// celle du secret signé avec l'ordre, une fois écrit en JSON.
+func secretOf(sending orderSecret) (json.RawMessage, error) {
+	if !sending.hasEnv() && len(sending.passwords) == 0 {
 		return nil, nil
 	}
-	if !agentwire.IsTextWithoutNul(*env) {
-		return nil, ErrEnvInvalid
+	written := agentwire.DockerSecret{Passwords: sending.passwords}
+	if sending.hasEnv() {
+		if !agentwire.IsTextWithoutNul(*sending.env) {
+			return nil, ErrEnvInvalid
+		}
+		written.Env = *sending.env
 	}
-	secret, err := json.Marshal(agentwire.DockerSecret{Env: *env})
+	secret, err := json.Marshal(written)
 	if err != nil {
 		return nil, fmt.Errorf("encode secret: %w", err)
 	}

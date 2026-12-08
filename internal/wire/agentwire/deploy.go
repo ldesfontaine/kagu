@@ -11,10 +11,11 @@ import (
 // @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
 // ARB-97) ; @4 : `prepare` (T06-14, ARB-77), annoncé seul par docker.deploy ;
 // @5 : `pre_deploy`, `migrates_on_start`, `first_start`, et le filet sur
-// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07).
-// docker.update n'a jamais eu @4. Un agent qui annonce moins ne reçoit aucun
-// déploiement, commande ou non.
-const DockerDeployRevision = 6
+// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07) ;
+// @7 : `noindex`, `sso`, `basic_user` d'une adresse, `passwords_sent` et les
+// mots de passe du secret (T07-09). docker.update n'a jamais eu @4. Un
+// agent qui annonce moins ne reçoit aucun déploiement, commande ou non.
+const DockerDeployRevision = 7
 
 // AnnouncesCurrentDockerOrders dit si l'agent a annoncé docker.deploy et
 // docker.update à DockerDeployRevision.
@@ -68,6 +69,11 @@ type DockerParams struct {
 	// Absentes : la route du service est retirée après la santé.
 	Addresses []RouteAddress `json:"addresses,omitempty"`
 	Route     string         `json:"route,omitempty"`
+	// Vrai quand des mots de passe d'adresse partent dans le secret de
+	// l'ordre (R-D5-21) : l'agent n'en écrit que l'empreinte, dans le
+	// fichier d'utilisateurs du service (UsersFileName). Absent : le
+	// fichier qui est là reste, pour les utilisateurs que l'ordre garde.
+	PasswordsSent bool `json:"passwords_sent,omitempty"`
 }
 
 // ServiceRollback règle le filet d'une montée de version, en secondes.
@@ -135,9 +141,11 @@ type ServiceParams struct {
 }
 
 // DockerSecret est le secret de docker.deploy et de docker.update, signé avec
-// l'ordre et jamais gardé : le contenu du .env.
+// l'ordre et jamais gardé : le contenu du .env, et les mots de passe des
+// adresses par utilisateur (CheckPasswords).
 type DockerSecret struct {
-	Env string `json:"env"`
+	Env       string            `json:"env"`
+	Passwords []AddressPassword `json:"passwords,omitempty"`
 }
 
 // MaxComposeBytes borne le compose.yml généré : il tient dans un ordre.
