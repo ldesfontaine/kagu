@@ -272,6 +272,8 @@ func (s *Server) routes() []route {
 		{"POST", "/api/machines/{id}/restic-backups/{backup}/actions/verify", s.verifyResticBackup},
 		{"POST", "/api/machines/{id}/restic-backups/{backup}/actions/browse", s.browseResticBackup},
 		{"POST", "/api/machines/{id}/restic-backups/{backup}/actions/restore", s.restoreResticBackup},
+		{"POST", "/api/machines/{id}/restic-backups/{backup}/actions/restore-in-place", s.restoreResticBackupInPlace},
+		{"GET", "/api/machines/{id}/restic-backups/{backup}/restorations/{subject}", s.resticRestoreSteps},
 		{anyMethod, "/api/", s.apiUnknown},
 		{"GET", releaseFilesPattern, s.serveReleaseFile},
 	}

@@ -47,7 +47,10 @@ const (
 	// déclaration, fermée aux jetons : elle rend les ports de toute une machine,
 	// hors de toute portée (R-A4-17) ; même classe que l'adresse proposée
 	// d'ARB-49 point 3 ; décision écrite ARB-72 ; T11-01 l'inscrit au niveau 0.
-	readsClosedToTokensCeiling = 51
+	// +1 : les étapes d'une restauration en place, lecture de session : la
+	// restauration en place est de niveau 3, aucun jeton n'en suit la marche
+	// (R-SAUV-4, T09-10 ; décision écrite ARB-90).
+	readsClosedToTokensCeiling = 52
 )
 
 var writesNotYetRegistered = routeClass{
@@ -180,6 +183,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/agents/server-key",
 		"GET /api/backups",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
+		"GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}",
 	},
 }
 

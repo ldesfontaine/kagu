@@ -66,6 +66,10 @@ type ResticPartReport struct {
 	State      string `json:"state"`
 	Reason     string `json:"reason,omitempty"`
 	BytesAdded int64  `json:"bytes_added"`
+	// L'instantané de cette partie, rapporté pour qu'on la restaure sans
+	// chercher « le dernier » ; vide pour un passage d'avant ce champ, ou une
+	// partie qui n'a pas réussi.
+	SnapshotID string `json:"snapshot_id,omitempty"`
 }
 
 func (p ResticPartReport) Validate() error {
@@ -87,6 +91,9 @@ func (p ResticPartReport) Validate() error {
 	}
 	if p.BytesAdded < 0 {
 		return errResticNegative
+	}
+	if p.SnapshotID != "" && !shape.Hex64(p.SnapshotID) {
+		return errResticSnapshot
 	}
 	return nil
 }

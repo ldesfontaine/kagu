@@ -1281,6 +1281,8 @@ const backupProtection = shape<BackupProtection>("BackupProtection", {
     duration_seconds: value,
     parts: shape<BackupPartResult>("BackupPartResult", { kind: value, name: value, state: value, reason: value, bytes_added: value }),
   }),
+  trial_blocked: value,
+  in_place_blocked: value,
   verify: backupVerify,
 });
 

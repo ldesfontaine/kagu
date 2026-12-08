@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -118,7 +119,7 @@ func NewOutbox(stateDir *os.Root) (*Outbox, error) {
 	if err := stateDir.Mkdir(brand.OutgoingDir, parcelDirMode); err != nil {
 		return nil, fmt.Errorf("create outgoing: %w", err)
 	}
-	return &Outbox{root: stateDir, now: time.Now, freeBytes: freeBytesUnder, parcels: map[string]*parcel{}}, nil
+	return &Outbox{root: stateDir, now: time.Now, freeBytes: fsx.FreeBytesUnder, parcels: map[string]*parcel{}}, nil
 }
 
 func (o *Outbox) SetClock(now func() time.Time) {

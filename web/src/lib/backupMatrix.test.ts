@@ -31,6 +31,8 @@ const protection = (overrides: Partial<BackupProtection> = {}): BackupProtection
   parts: [],
   runs: [],
   verify: null,
+  trial_blocked: "",
+  in_place_blocked: "",
   ...overrides,
 });
 

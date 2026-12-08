@@ -99,6 +99,11 @@ const (
 // jeton.
 const AddServiceAddress = "service.address.add"
 
+// RestoreResticBackup restaure à côté de l'original, ou à l'essai (trial) :
+// niveau 2. La restauration en place est un autre verbe
+// (restic.backup.restore_in_place, niveau 3).
+const RestoreResticBackup = "restic.backup.restore"
+
 // DeclareService crée et modifie la déclaration d'un service, sans la
 // déployer : un verbe borné, que le serveur juge par la déclaration
 // (internal/domain/directory, Classify).

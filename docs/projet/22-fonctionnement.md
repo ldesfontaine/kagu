@@ -3086,6 +3086,50 @@ cas d'échec ; lien posé entre l'acceptation et l'écriture, R-A1-10) et `serve
 la réponse, l'audit, le journal, la base ; droit absent ; audit de la
 destination).
 
+### Restaurer un service : l'essai et la restauration en place
+
+Deux gestes du menu « … » de la carte d'une sauvegarde restic **de portée
+service** (R-E3-9, R-SAUV-4, R-E3-20). Par défaut on restaure **à côté**
+(« Comment on restaure ») ; ici, ce sont les **dernières parties réussies** du
+service, chacune par **l'identifiant complet de son instantané**, jamais
+`latest` : avec l'instantané de sûreté pris juste avant, « le dernier » serait
+celui-là.
+
+| Ce que la source rapporte | Où ça vit |
+| --- | --- |
+| `snapshot_id` de chaque partie réussie (`ResticPartReport`) | Dans le JSON des parties de `restic_runs.parts` et `restic_backups.last_parts` : aucune colonne, aucune migration |
+| Un passage d'avant ce champ, ou sans l'instantané du dossier | **Ne se restaure ni en place ni à l'essai** : le geste est grisé, avec sa raison (`restic.restore_no_snapshot`). La vue la lit (`trial_blocked`, `in_place_blocked`), l'écran ne la recalcule pas |
+
+| | Essayer la restauration | Restaurer en place |
+| --- | --- | --- |
+| Niveau | 2 : un jeton dépose une demande, la personne la confirme | **3** : la personne seule, en **tapant le nom du service** |
+| Route | `POST …/restic-backups/{backup}/actions/restore`, corps `{trial: true}` (verbe `restic.backup.restore`) | Sa propre route `POST …/restic-backups/{backup}/actions/restore-in-place`, corps `{name}` : verbe `restic.backup.restore_in_place` du registre, niveau 3, `Token: false` avec sa raison ; **403 à tout jeton**, rendu par la liste blanche avant le handler, et une demande de `restic.backup.restore` qui porterait `in_place` est refusée au dépôt comme champ inconnu ; sans le nom exact, 422 `restic.restore_name_mismatch`, rien ne part |
+| Ce qui part | Un seul ordre `restic.restore@2` : mode `beside`, `trial`, une partie par instantané | Une **chaîne** (`action.Chain`, sujet `restore:<sauvegarde>:<id>`) : arrêter le service (s'il tourne), **instantané de sûreté**, restaurer, relancer (la chaîne finit à « Service relancé » ; la santé viendra avec T09-16, avec le même juge que celle d'un déploiement). Chaque maillon est une étape cochée de `gesture_steps` ; `GET …/restorations/{subject}` les rend, avec `finished` |
+| Ce que l'agent fait | Restaure chaque partie dans un dossier temporaire voisin, **mesure** (fichiers, octets), lit **la fin de chaque export SQL** (le marqueur de l'outil, `pg_dumpall` ou `mariadb-dump`, en dernière ligne qui dit quelque chose : les lignes `--` vides de clôture de `pg_dumpall` ne comptent pas ; complet, coupé, ou « non vérifiable » pour une archive mongo), puis **efface la copie**. Un export coupé fait échouer l'essai (`dump_failed`) | Remplace le dossier du service par celui de l'instantané (l'ancien est déplacé, effacé seulement quand le nouveau est en place) et dépose les exports des bases **dans** ce dossier |
+| Place libre | `restic stats --mode restore-size` contre `fsx.FreeBytesUnder` : sans la place, **refusé** avec `disk_full`, avant de restaurer | Pareil : le dossier d'avant reste |
+| Où | La destination vient **du service** (l'agent déduit son dossier sous la racine des services), jamais d'un chemin de l'ordre : l'écrasement d'un chemin libre n'existe pas. Il faut `files.write` sur la racine des services (on écrit dans le parent du dossier) | |
+| Audit | `restic_backup.restore` avec `mode` (`trial` ou `in_place`), les instantanés `genre:identifiant`, le sujet ou l'ordre | |
+
+L'ordre de la chaîne est celui de R-VIE-10 **pour la restauration seule** :
+jamais des données restaurées sous un service qui tourne. Un maillon en échec
+**arrête la chaîne** : le service reste arrêté, l'instantané de sûreté est gardé,
+l'écran montre l'étape en échec. Un agent qui n'annonce pas `restic.restore@2`
+est refusé avant que le service soit arrêté (409 `action.agent_outdated`,
+R-B2-8), à l'essai comme en place. « Revenir aussi aux données d'avant »
+(R-D2-14) n'en fait pas partie : c'est T09-15.
+
+| Ce que ça coûte | Ce que ça rapporte |
+| --- | --- |
+| Le service est **arrêté** le temps de la restauration | Jamais des données restaurées sous un service qui tourne |
+| L'instantané de sûreté est pris service arrêté : **sans l'export des bases** (un export se fait dans un conteneur qui tourne) ; les fichiers de la base sont dans le dossier du service s'il les y a | Il existe avant l'écrasement : un échec du maillon arrête tout avant d'écraser |
+| Les exports de bases sont **déposés** dans le dossier, **pas importés** (l'agent ne sait pas importer dans un conteneur) ; les **volumes nommés** ne sont pas restaurés en place | On ne casse pas une base en marche ; l'essai les contrôle quand même |
+| Sur un stockage non verrouillé, le serveur peut oublier l'instantané de sûreté puis le purger | Sur un stockage verrouillé, il se restaure depuis sa version (R-E3-15, essai E09-06) |
+
+Bancs : `agent/restic_restore_service_test.go` (remplacement, essai, export
+coupé, place, partie en échec, `files.write`), `server/api_restic_restore_service_test.go`
+(nom exact, instantané de sûreté **avant** l'écrasement, chaîne arrêtée, `TestR_VIE_10` (échec des données : service resté arrêté), jeton
+refusé, rejeu refusé au dépôt (400, `in_place` est un champ inconnu), passage sans instantanés de parties).
+
 ### La supervision des sauvegardes
 
 Décision de Lucas du 01/11/2026 : **elle vit dans ce module**, pas dans

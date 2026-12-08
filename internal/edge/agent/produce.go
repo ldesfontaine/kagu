@@ -85,7 +85,7 @@ func newProduceTools(stateDir *os.Root) produceTools {
 	return produceTools{
 		stateDir:   stateDir,
 		producers:  map[string]producer{agentpolicy.ProducerProxmoxVzdump: newVzdumpProducer()},
-		freeBytes:  freeBytesUnder,
+		freeBytes:  fsx.FreeBytesUnder,
 		retryDelay: uploadRetryDelay,
 	}
 }

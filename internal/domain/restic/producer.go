@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -116,4 +117,27 @@ func DatabaseFileName(container, engine string) string {
 		return "database-" + container + ".archive"
 	}
 	return "database-" + container + ".sql"
+}
+
+// Les lignes que l'outil d'export écrit en finissant : un export qui ne se
+// termine pas par l'une d'elles est coupé. mongodump n'écrit pas de texte :
+// son archive n'a pas de dernière ligne à lire.
+var exportEndMarkers = []string{"-- PostgreSQL database cluster dump complete", "-- Dump completed on "}
+
+// IsExportComplete dit si la fin d'un export SQL est celle que l'outil écrit
+// en finissant (R-E3-20). pg_dumpall clôt par des lignes « -- » vides après le
+// marqueur : elles ne comptent pas, la dernière ligne qui dit quelque chose
+// doit être le marqueur.
+func IsExportComplete(tail string) bool {
+	lines := strings.Split(strings.TrimSpace(tail), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "--" {
+			continue
+		}
+		return slices.ContainsFunc(exportEndMarkers, func(marker string) bool {
+			return strings.HasPrefix(line, marker)
+		})
+	}
+	return false
 }
