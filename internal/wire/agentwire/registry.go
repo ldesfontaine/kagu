@@ -191,6 +191,7 @@ var registry = []Spec{
 	Define[ServiceParams](KindDockerStart, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ServiceParams](KindDockerRemove, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ServiceParams](KindDockerPurge, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
+	Define[ServiceParams](KindDockerHealth, agentpolicy.CapabilityDockerUpdate, Journal("service_id", "project", "folder")),
 	Define[ProxmoxGuestParams](KindProxmoxStart, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
 	Define[ProxmoxGuestParams](KindProxmoxShutdown, agentpolicy.CapabilityProxmoxPower, Journal("vmid", "type")),
 	Define[ProxmoxGuestParams](KindProxmoxSnapshot, agentpolicy.CapabilityProxmoxSnapshot, Journal("vmid", "type", "snapshot")),
