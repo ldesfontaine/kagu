@@ -53,12 +53,18 @@ func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release 
 	return outcome, err
 }
 
-// ImportsSetAside dit les versions importées dont le nom est devenu celui
-// d'un modèle officiel : elles restent en base, mais ne se listent ni ne
-// s'installent plus. Le masque se dérive des lignes, il n'a pas de colonne.
+// importSetAside est la seule définition du masque (R-D6-4, ARB-103) : une
+// version importée dont le nom est devenu celui d'un modèle officiel. Elle
+// reste en base, mais ne se liste ni ne s'installe : toute lecture du
+// catalogue qui propose un modèle (T08-03, T08-04) l'écarte par
+// « NOT (importSetAside) ». Le masque se dérive des lignes, sans colonne :
+// un import n'entre jamais sous un nom officiel (judgeImported), donc un nom
+// officiel suffit à dire qu'il est écarté.
+const importSetAside = `source = 'import' AND name IN (SELECT name FROM catalog_models WHERE source = 'release')`
+
+// ImportsSetAside dit les versions importées écartées par le masque.
 func (db *DB) ImportsSetAside(ctx context.Context) ([]catalog.ModelRef, error) {
-	rows, err := db.sql.QueryContext(ctx, `SELECT name, version FROM catalog_models
-		WHERE source = 'import' AND name IN (SELECT name FROM catalog_models WHERE source = 'release')
+	rows, err := db.sql.QueryContext(ctx, `SELECT name, version FROM catalog_models WHERE `+importSetAside+`
 		ORDER BY name, version`)
 	if err != nil {
 		return nil, err

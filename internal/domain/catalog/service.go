@@ -68,6 +68,12 @@ type SetAside struct {
 	Replaced bool
 }
 
+// Alerter dit à la personne, dans « À traiter », qu'un modèle officiel a
+// écarté ses versions importées d'un nom (R-D6-4, ARB-103).
+type Alerter interface {
+	CatalogImportSetAside(ctx context.Context, name string)
+}
+
 // Service remplit le catalogue de serve depuis la bibliothèque des versions
 // (R-D6-4). release import n'ouvre pas la base : c'est serve qui relit.
 type Service struct {
@@ -75,12 +81,18 @@ type Service struct {
 	store   Store
 	rules   Rules
 	logger  *slog.Logger
+	// alerter : nil, aucune alerte (bancs sans moteur d'alertes).
+	alerter Alerter
 	// mu : le démarrage et la route d'import peuvent relire en même temps.
 	mu sync.Mutex
 }
 
 func New(library Library, store Store, rules Rules, logger *slog.Logger) *Service {
 	return &Service{library: library, store: store, rules: rules, logger: logger}
+}
+
+func (service *Service) SetAlerter(alerter Alerter) {
+	service.alerter = alerter
 }
 
 // Sync relit chaque version importée, de la plus ancienne à la plus récente,
@@ -108,6 +120,9 @@ func (service *Service) Sync(ctx context.Context) (Report, error) {
 	}
 	for _, aside := range report.SetAside {
 		service.logger.Warn("imported catalog model set aside by an official one", "model", aside.Model.Name, "version", aside.Model.Version, "replaced", aside.Replaced)
+		if service.alerter != nil {
+			service.alerter.CatalogImportSetAside(ctx, aside.Model.Name)
+		}
 	}
 	for _, refusal := range report.Refusals {
 		service.logger.Warn("catalog model refused", "release", refusal.Release, "model", refusal.Model, "line", refusal.Line, "key", refusal.Key)

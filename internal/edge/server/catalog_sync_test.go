@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
+	"go/ast"
+	"go/token"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
@@ -211,6 +215,8 @@ func TestR_D6_4_AnOfficialArrivingAfterAnImportOfTheSameNameIsNeverRefused(t *te
 
 	var journal bytes.Buffer
 	service := catalog.New(bench.library, db.DB, manifest.CatalogRules(), slog.New(slog.NewTextHandler(&journal, nil)))
+	alerts := alert.New(db.DB, slog.New(slog.DiscardHandler))
+	service.SetAlerter(alerts)
 	report, err := service.Sync(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +243,91 @@ func TestR_D6_4_AnOfficialArrivingAfterAnImportOfTheSameNameIsNeverRefused(t *te
 	if strings.Contains(journal.String(), "model=beta") {
 		t.Fatalf("beta is not set aside:\n%s", journal.String())
 	}
+	// La ligne « à traiter » : une alerte ouverte par nom écarté, aucune pour
+	// beta, et une relecture n'en ouvre pas une seconde.
+	if _, err := service.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	open, err := alerts.List(context.Background(), alert.StatusOpen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Kind != alert.KindCatalogImportSetAside || open[0].Object.Name != "alpha" || open[0].Details.Target != "alpha" {
+		t.Fatalf("open alerts %+v, want one catalog_import_set_aside for alpha", open)
+	}
+}
+
+// R-D6-4 : la ligne importée que l'officiel remplace n'est la cible d'aucune
+// clé étrangère. Le jour où une table la référence (un service installé
+// depuis le catalogue, T08-04), ce test rougit : le remplacement devra dire
+// ce que devient ce qui la cite.
+func TestR_D6_4_NothingReferencesAReplacedImportedRow(t *testing.T) {
+	db := openCatalogDB(t)
+	tables, err := db.raw.Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tables.Next() {
+		var name string
+		if err := tables.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := errors.Join(tables.Err(), tables.Close()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		var referencing int
+		if err := db.raw.QueryRow(`SELECT COUNT(*) FROM pragma_foreign_key_list(?) WHERE "table" = 'catalog_models'`, name).Scan(&referencing); err != nil {
+			t.Fatal(err)
+		}
+		if referencing != 0 {
+			t.Errorf("table %s references catalog_models: replacing an imported row must say what becomes of it", name)
+		}
+	}
+}
+
+// R-D6-4 : une version importée écartée ne se liste ni ne s'installe. Aucune
+// lecture du catalogue ne propose encore de modèle (T08-03, T08-04) ; ce
+// garde tient la porte : seul le magasin du catalogue lit catalog_models, par
+// ces fonctions-là. Une lecture nouvelle le fait rougir, et doit écarter le
+// masque par « NOT (importSetAside) » avant d'y être ajoutée.
+func TestR_D6_4_NoCatalogReadOffersAnImportSetAside(t *testing.T) {
+	known := []string{"catalog.go:AddImportedModel", "catalog.go:AddReleaseModel", "catalog.go:ImportsSetAside", "catalog.go:judgeImported"}
+	var readers []string
+	forEachGoFile(t, moduleRoot(), false, func(path string, _ *token.FileSet, file *ast.File) {
+		readers = append(readers, catalogReadersIn(path, file)...)
+	})
+	slices.Sort(readers)
+	if !slices.Equal(readers, known) {
+		t.Fatalf("functions that read catalog_models: %v, want %v", readers, known)
+	}
+}
+
+// catalogReadersIn nomme les fonctions du fichier dont une chaîne cite
+// catalog_models.
+func catalogReadersIn(path string, file *ast.File) []string {
+	var readers []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Body == nil {
+			continue
+		}
+		cites := false
+		ast.Inspect(function.Body, func(node ast.Node) bool {
+			literal, ok := node.(*ast.BasicLit)
+			if ok && literal.Kind == token.STRING && strings.Contains(literal.Value, "catalog_models") {
+				cites = true
+			}
+			return !cites
+		})
+		if cites {
+			readers = append(readers, filepath.Base(path)+":"+function.Name.Name)
+		}
+	}
+	return readers
 }
 
 // Un officiel qui se redit d'une livraison à l'autre avec un autre contenu

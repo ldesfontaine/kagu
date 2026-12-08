@@ -128,6 +128,8 @@ export function describeAlert(t: Translate, alert: Alert, now: number, threshold
       return lines(t, alert.kind, [], [formatDuration(t, details.since ? since(details.since, now) : 0)]);
     case "release_key_retired":
       return lines(t, alert.kind, [], [details.target ?? "", formatDay(alert.opened_at)]);
+    case "catalog_import_set_aside":
+      return lines(t, alert.kind, [], [details.target ?? ""]);
     case "totp_locked":
       return lines(t, alert.kind, [], [details.until ? formatWhen(details.until, now) : "", details.target ?? ""]);
     case "target_unreachable":
