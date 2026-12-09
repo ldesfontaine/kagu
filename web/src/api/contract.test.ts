@@ -49,8 +49,8 @@ import type {
   SecretVariable,
   ServiceRelease,
   ServiceReleasesResponse,
-  ServiceUpdate,
   ServiceVariablesResponse,
+  VersionChange,
 } from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
 import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ProxyInstall, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
@@ -1161,6 +1161,28 @@ const agentUpdateOffer = shape<AgentUpdateOffer>("AgentUpdateOffer", {
   reason: value,
 });
 
+const serviceRelease = shape<ServiceRelease>("ServiceRelease", {
+  number: value,
+  label: value,
+  shown_label: value,
+  state: value,
+  image_digests: dictionaryOf(value),
+  judged_by: value,
+  reason: value,
+  run_id: value,
+  actor_kind: value,
+  actor_name: value,
+  compose_sha256: value,
+  snapshot: dictionaryOf(value),
+  requested_at: value,
+  settled_at: value,
+  reverts_number: value,
+  pre_deploy_ran: value,
+  revertible: value,
+  revert_refusal: value,
+  revert_data_refusal: value,
+});
+
 const deployPlan = shape<DeployPlan>("DeployPlan", {
   service_id: value,
   machine_id: value,
@@ -1177,14 +1199,9 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   service_busy: value,
   last_run: actionRun,
   rollback_capable: value,
-  last_update: shape<ServiceUpdate>("ServiceUpdate", {
-    unit_name: value,
-    from_version: value,
-    to_version: value,
-    state: value,
-    requested_at: value,
-    settled_at: value,
-  }),
+  active_release: serviceRelease,
+  latest_release: serviceRelease,
+  latest_change: shape<VersionChange>("VersionChange", { unit_name: value, from_version: value, to_version: value }),
   default_label: value,
   gestures: value,
   backup_before: value,
@@ -1192,27 +1209,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
 });
 
 const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse", {
-  releases: shape<ServiceRelease>("ServiceRelease", {
-    number: value,
-    label: value,
-    shown_label: value,
-    state: value,
-    image_digests: dictionaryOf(value),
-    judged_by: value,
-    reason: value,
-    run_id: value,
-    actor_kind: value,
-    actor_name: value,
-    compose_sha256: value,
-    snapshot: dictionaryOf(value),
-    requested_at: value,
-    settled_at: value,
-    reverts_number: value,
-    pre_deploy_ran: value,
-    revertible: value,
-    revert_refusal: value,
-    revert_data_refusal: value,
-  }),
+  releases: serviceRelease,
   pending_changes: value,
   failure_band: value,
 });

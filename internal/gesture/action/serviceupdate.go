@@ -31,9 +31,9 @@ type UpdateEnd struct {
 // pas une montée en attente.
 type ServiceUpdates interface {
 	SettleUpdate(ctx context.Context, run Run) (UpdateEnd, bool, error)
-	// SettleLateUpdate ferme la montée dont le rapport arrive après
-	// l'expiration du run : l'annuaire n'est pas touché.
-	SettleLateUpdate(ctx context.Context, runID, reason string) (UpdateEnd, bool, error)
+	// SettleLateUpdate ferme la montée dont le rapport arrive après la
+	// coupure du run, avec la raison rapportée : l'annuaire n'est pas touché.
+	SettleLateUpdate(ctx context.Context, run Run, reason string) (UpdateEnd, bool, error)
 }
 
 // ServiceLives est ce que le composant attend de celui qui tient la vie d'un
@@ -112,7 +112,7 @@ func (s *Service) settleLateServiceReport(ctx context.Context, machineID string,
 	if err != nil || run.MachineID != machineID || run.Kind != agentwire.KindDockerUpdate {
 		return
 	}
-	end, found, err := s.updates.SettleLateUpdate(ctx, run.ID, result.Reason)
+	end, found, err := s.updates.SettleLateUpdate(ctx, run, result.Reason)
 	if err != nil {
 		s.logger.Warn("settle late service update", "run_id", run.ID, "error", err)
 		return

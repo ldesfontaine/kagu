@@ -59,8 +59,12 @@ type deployPlanJSON struct {
 	// Vrai quand l'agent sait revenir seul à la version d'avant ; faux, la
 	// montée de version est refusée (deploy.rollback_unavailable).
 	RollbackCapable bool `json:"rollback_capable"`
-	// La dernière montée de version du service, null s'il n'y en a pas.
-	LastUpdate *serviceUpdateJSON `json:"last_update"`
+	// La version active du service et la dernière, quel que soit son état,
+	// null sans version (R-D2-8) ; latest_change, la montée que porte la
+	// dernière (deploy.VersionChangeOf), null si elle n'en est pas une.
+	ActiveRelease *releaseJSON       `json:"active_release"`
+	LatestRelease *releaseJSON       `json:"latest_release"`
+	LatestChange  *versionChangeJSON `json:"latest_change"`
 	// Le nom que prend la prochaine version quand l'opérateur n'en donne pas :
 	// l'étiquette de l'unité principale (deploy.MainUnitTag).
 	DefaultLabel string `json:"default_label"`
@@ -73,15 +77,11 @@ type deployPlanJSON struct {
 	BackupBeforeFailed *actionRunJSON `json:"backup_before_failed"`
 }
 
-// Une montée de version : de quelle version à quelle autre, et ce qu'elle est
-// devenue (pending, confirmed, rolled_back, failed ou refused).
-type serviceUpdateJSON struct {
-	UnitName    string     `json:"unit_name"`
-	FromVersion string     `json:"from_version"`
-	ToVersion   string     `json:"to_version"`
-	State       string     `json:"state"`
-	RequestedAt time.Time  `json:"requested_at"`
-	SettledAt   *time.Time `json:"settled_at"`
+// Une montée de version : l'unité, de quelle version à quelle autre.
+type versionChangeJSON struct {
+	UnitName    string `json:"unit_name"`
+	FromVersion string `json:"from_version"`
+	ToVersion   string `json:"to_version"`
 }
 
 // Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
@@ -118,7 +118,7 @@ type unitUpgradeRequest struct {
 	Version string `json:"version"`
 }
 
-func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
+func deployPlanToJSON(plan deploy.Plan, shown map[int]string, dataRefusals map[int]string) deployPlanJSON {
 	out := deployPlanJSON{
 		ServiceID: plan.Service.ID, MachineID: plan.Service.MachineID, MachineName: plan.MachineName,
 		RootDir: plan.RootDir, Path: plan.Path, Deployed: plan.Deployed, Right: string(plan.Right),
@@ -136,10 +136,17 @@ func deployPlanToJSON(plan deploy.Plan) deployPlanJSON {
 		converted := actionRunToJSON(*plan.BackupBeforeFailed)
 		out.BackupBeforeFailed = &converted
 	}
-	if plan.LastUpdate != nil {
-		out.LastUpdate = &serviceUpdateJSON{
-			UnitName: plan.LastUpdate.UnitName, FromVersion: plan.LastUpdate.FromVersion, ToVersion: plan.LastUpdate.ToVersion,
-			State: string(plan.LastUpdate.State), RequestedAt: plan.LastUpdate.RequestedAt.UTC(), SettledAt: httpx.TimeOrNil(plan.LastUpdate.SettledAt),
+	if plan.ActiveRelease != nil {
+		converted := releaseToJSON(*plan.ActiveRelease, shown[plan.ActiveRelease.Number], plan.DecisionAwaits, dataRefusals[plan.ActiveRelease.Number])
+		out.ActiveRelease = &converted
+	}
+	if plan.LatestRelease != nil {
+		converted := releaseToJSON(*plan.LatestRelease, shown[plan.LatestRelease.Number], plan.DecisionAwaits, dataRefusals[plan.LatestRelease.Number])
+		out.LatestRelease = &converted
+	}
+	if plan.LatestChange != nil {
+		out.LatestChange = &versionChangeJSON{
+			UnitName: plan.LatestChange.UnitName, FromVersion: plan.LatestChange.FromVersion, ToVersion: plan.LatestChange.ToVersion,
 		}
 	}
 	return out
@@ -376,7 +383,26 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	written := deployPlanToJSON(plan)
+	releases, err := s.deploy.Releases(r.Context(), plan.Service.ID)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	shownLabels, err := s.shownReleaseLabels(r.Context(), releases)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	dataRefusals := map[int]string{}
+	for _, release := range []*deploy.Release{plan.ActiveRelease, plan.LatestRelease} {
+		if release == nil {
+			continue
+		}
+		refusal, err := s.revertDataRefusal(r.Context(), plan.Service.ID, releases, *release)
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		dataRefusals[release.Number] = refusal
+	}
+	written := deployPlanToJSON(plan, shownLabels, dataRefusals)
 	written.ServiceBusy = busy[plan.Service.ID]
 	if state := shown[plan.Service.ID]; state.Known {
 		written.State = string(state.State)
