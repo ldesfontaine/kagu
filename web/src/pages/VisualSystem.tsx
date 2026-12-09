@@ -665,7 +665,7 @@ export function VisualSystem() {
                 <div className="stack gap-10">
                   <StepTrail steps={sampleSteps} />
                   <StepTrail steps={sampleFailure} />
-                  <ChainTrail chain={{ steps: sampleFailure.map((one) => ({ ...one, run_id: null })), finished: true, note: "service.revert_with_data_safety_kept" }} />
+                  <ChainTrail chain={{ steps: sampleFailure.map((one) => ({ ...one, run_id: null })), finished: true, note: "backup.restore_in_place_safety_kept" }} />
                 </div>
               </CardBody>
             </Card>

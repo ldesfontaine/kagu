@@ -81,7 +81,6 @@ POST /api/directory/services/{id}/actions/deploy
 POST /api/directory/services/{id}/actions/redeploy
 POST /api/directory/services/{id}/actions/revert
 POST /api/directory/services/{id}/actions/revert-with-data
-GET /api/directory/services/{id}/reverts/{subject}
 POST /api/directory/services/{id}/actions/keep
 POST /api/directory/services/{id}/actions/move
 POST /api/directory/services/{id}/actions/propose-adoption

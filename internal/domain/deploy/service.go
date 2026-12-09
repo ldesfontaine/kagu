@@ -83,8 +83,9 @@ type Runs interface {
 	// LastServiceRun rend le dernier ordre de ces genres, quel que soit son
 	// état.
 	LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
-	// ChainSteps rend les étapes d'un enchaînement d'ordres (action.Chain).
-	ChainSteps(ctx context.Context, subject string) ([]action.LinkStep, error)
+	// ChainStepsOfRun rend les étapes de l'enchaînement d'ordres
+	// (action.Chain) dont ce run est un maillon ; vide s'il n'est d'aucun.
+	ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkStep, error)
 }
 
 // Sender envoie un ordre signé à l'agent d'une machine : le composant action.
@@ -101,11 +102,12 @@ type Sender interface {
 type Backups interface {
 	BeforeDeploy(ctx context.Context, serviceID string) (restic.BeforeDeploy, error)
 	RunBeforeDeploy(ctx context.Context, backupID string) (action.Run, error)
-	// RestorePointBefore rend la dernière sauvegarde réussie du service finie
-	// avant cet instant, PrepareRestoreInPlace juge qu'elle se restaure en
-	// place et rend les maillons qui la remettent (R-VIE-10).
-	RestorePointBefore(ctx context.Context, serviceID string, before time.Time) (restic.RestorePoint, error)
-	PrepareRestoreInPlace(ctx context.Context, point restic.RestorePoint, subject string) (restic.InPlaceRestore, error)
+	// RestorePointBefore rend la sauvegarde du service d'avant un déploiement
+	// (son run de sauvegarde d'avant, sinon finie avant cet instant),
+	// PrepareRestoreInPlace juge qu'elle se restaure en place et rend les
+	// maillons qui la remettent (R-VIE-10).
+	RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (restic.RestorePoint, error)
+	PrepareRestoreInPlace(ctx context.Context, point restic.RestorePoint) (restic.InPlaceRestore, error)
 }
 
 // Chainer mène des ordres l'un après l'autre, chacun attendu et jugé (B-2) :

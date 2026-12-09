@@ -265,27 +265,11 @@ func (s *Server) resticRestoreSteps(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, restic.ErrBackupNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, restoreStepsOf(steps, restoreNoteOf(steps)))
-}
-
-// restoreStepsOf rend les étapes d'une chaîne qui remet des données (une
-// restauration en place, un retour aux données d'avant) : si elle est finie,
-// l'écran ne le recalcule pas.
-func restoreStepsOf(steps []action.LinkStep, note string) restoreStepsJSON {
-	return restoreStepsJSON{
+	s.writeAPI(w, http.StatusOK, restoreStepsJSON{
 		Steps: httpx.ConvertAll(steps, func(link action.LinkStep) restoreStepJSON {
 			return restoreStepJSON{Key: string(link.Key), State: string(link.State), RunID: stringOrNil(link.RunID), At: link.At.UTC()}
 		}),
 		Finished: restic.RestoreFinished(steps),
-		Note:     note,
-	}
-}
-
-// restoreNoteOf rend la clé de la phrase de l'écran quand le service est
-// reparti sans être sain.
-func restoreNoteOf(steps []action.LinkStep) string {
-	if restic.RestoreUnhealthy(steps) {
-		return restic.RestoreUnhealthyNote
-	}
-	return ""
+		Note:     restic.RestoreNoteOf(steps),
+	})
 }

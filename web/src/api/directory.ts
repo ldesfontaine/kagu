@@ -900,17 +900,19 @@ export async function revertService(id: string, number: number): Promise<ActionR
   return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
 }
 
-// Revient à la version de ce rang et aux données d'avant son remplacement
-// (R-VIE-10, niveau 3) : le nom du service, retapé, accompagne la demande. Rend
-// le sujet dont se lisent les étapes (revertStepsPath).
-export async function revertServiceWithData(id: string, number: number, name: string): Promise<{ subject: string }> {
-  return api.send<{ subject: string }>(route("POST /api/directory/services/{id}/actions/revert-with-data", { id }), { number, name });
+// Un retour aux données d'avant est une restauration en place de cette
+// sauvegarde, suivie de la version : ses étapes se lisent comme les siennes
+// (restorationPath).
+export interface RevertStarted {
+  machine_id: string;
+  backup_id: string;
+  subject: string;
 }
 
-// Les étapes cochées d'un retour aux données d'avant : celles d'une restauration
-// en place, plus la phrase que l'écran dit quand la chaîne s'est arrêtée.
-export function revertStepsPath(id: string, subject: string): string {
-  return `/api/directory/services/${segment(id)}/reverts/${segment(subject)}`;
+// Revient à la version de ce rang et aux données d'avant son remplacement
+// (R-VIE-10, niveau 3) : le nom du service, retapé, accompagne la demande.
+export async function revertServiceWithData(id: string, number: number, name: string): Promise<RevertStarted> {
+  return api.send<RevertStarted>(route("POST /api/directory/services/{id}/actions/revert-with-data", { id }), { number, name });
 }
 
 // Garde la version qui attend une décision (R-VIE-4) : elle devient

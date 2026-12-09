@@ -52,10 +52,7 @@ const (
 	// (R-SAUV-4, T09-10 ; décision écrite ARB-90).
 	// +2 : le catalogue (liste et fiche), fermé aux jetons : R-A4-15, R-D6-13,
 	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
-	// +1 : les étapes d'un retour aux données d'avant, lecture de session, pour la
-	// même raison : le geste est de niveau 3, aucun jeton n'en suit la marche
-	// (R-VIE-10, T09-15 ; décision écrite à demander à Lucas, comme ARB-90).
-	readsClosedToTokensCeiling = 55
+	readsClosedToTokensCeiling = 54
 )
 
 var writesNotYetRegistered = routeClass{
@@ -192,7 +189,6 @@ var readsClosedToTokens = routeClass{
 		"GET /api/catalog/{name}",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
 		"GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}",
-		"GET /api/directory/services/{id}/reverts/{subject}",
 	},
 }
 

@@ -131,27 +131,37 @@ func (b *restoreServiceBench) revertWithData(body map[string]any) (code int, tex
 	return got.Code, got.Body.String()
 }
 
-// startRevertWithData lance le retour aux données d'avant et rend le sujet de ses étapes.
+// startRevertWithData lance le retour aux données d'avant et rend le sujet de ses
+// étapes, celui d'une restauration en place de la sauvegarde du banc.
 func (b *restoreServiceBench) startRevertWithData(t *testing.T) string {
 	t.Helper()
 	got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+b.serviceID+"/actions/revert-with-data", map[string]any{"number": 1, "name": "cloud"})
 	if got.Code != http.StatusAccepted {
 		t.Fatalf("revert with data: %d %s", got.Code, got.Body.String())
 	}
-	var started restoreSubjectJSON
+	var started revertStartedJSON
 	decodeAPI(t, got, &started)
+	if started.MachineID != resticSourceID || started.BackupID != b.backupID {
+		t.Fatalf("the revert is an in-place restore of the backup of the bench: %+v", started)
+	}
 	return started.Subject
 }
 
 func (b *restoreServiceBench) revertSteps(t *testing.T, subject string) restoreStepsJSON {
 	t.Helper()
-	got := callAPI(b.Server, http.MethodGet, "/api/directory/services/"+b.serviceID+"/reverts/"+subject, nil)
+	got := callAPI(b.Server, http.MethodGet, b.restorationsPath(subject), nil)
 	if got.Code != http.StatusOK {
 		t.Fatalf("revert steps: %d %s", got.Code, got.Body.String())
 	}
 	var steps restoreStepsJSON
 	decodeAPI(t, got, &steps)
 	return steps
+}
+
+// restorationsPath : les étapes d'un retour se lisent comme celles d'une
+// restauration en place, par la route des restaurations de sa sauvegarde.
+func (b *restoreServiceBench) restorationsPath(subject string) string {
+	return "/api/machines/" + resticSourceID + "/restic-backups/" + b.backupID + "/restorations/" + subject
 }
 
 func (b *restoreServiceBench) waitRevertSteps(t *testing.T, subject string, count int) {
@@ -293,8 +303,8 @@ func TestR_VIE_10_NoTokenRevertsWithTheDataOfBefore(t *testing.T) {
 	if pending := callAPI(bench.Server, http.MethodGet, "/api/verb-requests", nil).Body.String(); strings.Contains(pending, "revert") {
 		t.Fatalf("a request was filed: %s", pending)
 	}
-	// La lecture des étapes n'est pas non plus ouverte aux jetons.
-	if got := bench.bearerCall(http.MethodGet, "/api/directory/services/"+bench.serviceID+"/reverts/revert:x:1", "", token); got.Code != http.StatusForbidden {
+	// La lecture des étapes (celle des restaurations) n'est pas non plus ouverte aux jetons.
+	if got := bench.bearerCall(http.MethodGet, bench.restorationsPath("restore:"+bench.backupID+":1"), "", token); got.Code != http.StatusForbidden {
 		t.Fatalf("a token reads the steps: %d %s", got.Code, got.Body.String())
 	}
 	// Le premier choix reste ouvert au jeton : revenir à la version seule.
@@ -326,7 +336,7 @@ func TestR_VIE_10_AFailedRestoreLeavesTheServiceStoppedAndTheSafetySnapshotKept(
 			t.Fatalf("step %d: %+v, want %s %s", index, steps.Steps[index], expected.key, expected.state)
 		}
 	}
-	if !steps.Finished || steps.Note != "service.revert_with_data_safety_kept" {
+	if !steps.Finished || steps.Note != "backup.restore_in_place_safety_kept" {
 		t.Fatalf("the screen must be told the chain is over, the service stopped and the snapshot kept: %+v", steps)
 	}
 	service, err := bench.db.ResticService(context.Background(), bench.serviceID)
@@ -365,15 +375,53 @@ func TestR_B2_8_ARevertWithDataOnAnOldSourceStopsNothing(t *testing.T) {
 	}
 }
 
-// R-VIE-10 : les étapes d'un retour ne se lisent que par le service qui l'a
-// mené ; le sujet d'un autre service, ou celui d'une restauration en place,
-// n'est pas le sien.
-func TestR_VIE_10_TheStepsOfAnotherSubjectAreNotThisServices(t *testing.T) {
+// R-VIE-10 : les étapes d'un retour ne se lisent que par la sauvegarde qu'il
+// restaure ; le sujet d'une autre sauvegarde, ou celui d'un déploiement, n'est
+// pas le sien.
+func TestR_VIE_10_TheStepsOfAnotherSubjectAreNotThisBackups(t *testing.T) {
 	bench := readyRevertDataBench(t)
-	for _, subject := range []string{"revert:svc_other:1", "restore:" + bench.backupID + ":1", "deploy:" + bench.serviceID + ":1"} {
-		got := callAPI(bench.Server, http.MethodGet, "/api/directory/services/"+bench.serviceID+"/reverts/"+subject, nil)
+	for _, subject := range []string{"restore:rb_other:1", "revert:" + bench.serviceID + ":1", "deploy:" + bench.serviceID + ":1"} {
+		got := callAPI(bench.Server, http.MethodGet, bench.restorationsPath(subject), nil)
 		if got.Code != http.StatusNotFound {
 			t.Errorf("%s: %d %s", subject, got.Code, got.Body.String())
 		}
 	}
+}
+
+// R-SAUV-7, critère de T09-15 : quand le déploiement qui a remplacé la version
+// a commencé par sa sauvegarde d'avant (T09-11), les données d'avant sont
+// celles de ce passage, trouvé par le run du premier maillon de sa chaîne,
+// même si l'horloge de l'agent a daté sa fin après la demande ; pas une
+// sauvegarde plus ancienne trouvée par le temps.
+func TestR_SAUV_7_TheDataOfBeforeAreThoseOfTheBackupBeforeTheDeployment(t *testing.T) {
+	bench := readyRevertDataBench(t)
+	bench.backUpService(t, bench.backupID, laterSnapshot, func() agentwire.OrderBody { return bench.source.next(t, agentwire.KindResticBackup) })
+	bench.execute(t, `UPDATE restic_runs SET finished_at = finished_at - 3600 WHERE id = (SELECT MIN(id) FROM restic_runs)`)
+	bench.execute(t, `UPDATE restic_runs SET finished_at = finished_at + 3600 WHERE id = (SELECT MAX(id) FROM restic_runs)`)
+	// La chaîne du déploiement de la version 2 : la sauvegarde d'avant (le
+	// dernier passage), puis l'ordre de la version.
+	bench.execute(t, `
+		INSERT INTO gesture_steps (subject, position, key, state, detail, at, source_addr, run_id)
+		SELECT 'chain:deploy:' || ? || ':1', 0, ?, 'done', '', 0, NULL, run_id FROM restic_runs WHERE id = (SELECT MAX(id) FROM restic_runs)`,
+		bench.serviceID, string(step.DeployBackupBefore))
+	bench.execute(t, `
+		INSERT INTO gesture_steps (subject, position, key, state, detail, at, source_addr, run_id)
+		SELECT 'chain:deploy:' || ? || ':1', 1, ?, 'done', '', 0, NULL, run_id FROM service_releases WHERE service_id = ? AND number = 2`,
+		bench.serviceID, string(step.DeployFiles), bench.serviceID)
+	if key := bench.dataRefusalOf(t); key != "" {
+		t.Fatalf("the backup before the replacing deployment opens the second choice, not %q", key)
+	}
+
+	bench.startRevertWithData(t)
+	stop := bench.source.next(t, agentwire.KindDockerStop)
+	bench.reportRun(t, agentwire.ActionResult{RunID: stop.RunID, State: agentwire.ActionSucceeded})
+	safety := bench.source.next(t, agentwire.KindResticBackup)
+	bench.reportRun(t, agentwire.ActionResult{RunID: safety.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(safetySnapshot)})
+	restore := bench.source.next(t, agentwire.KindResticRestore)
+	var params agentwire.ResticRestoreParams
+	if json.Unmarshal(restore.Params, &params) != nil || len(params.Parts) != 1 || params.Parts[0].Snapshot != laterSnapshot {
+		t.Fatalf("the data of before are those of the backup before the deployment: %s", restore.Params)
+	}
+	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRestoreFailed})
+	bench.restic.WaitBackground()
 }

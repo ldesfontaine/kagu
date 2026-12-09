@@ -155,9 +155,8 @@ type Deployer interface {
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Keep(ctx context.Context, serviceID string) error
-	RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (string, error)
+	RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (deploy.RevertStarted, error)
 	RevertWithDataRefusal(ctx context.Context, serviceID string, releases []deploy.Release, number int) (string, error)
-	RevertSteps(ctx context.Context, serviceID, subject string) ([]action.LinkStep, error)
 	RevertAsksPerson(ctx context.Context, serviceID string, number int) (bool, error)
 	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
 	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
@@ -435,13 +434,14 @@ func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
 
 // revertServiceWithData revient à la version de ce rang et aux données d'avant
 // son remplacement (R-VIE-10, niveau 3 : interface seule, le nom du service
-// retapé). Rend le sujet de la chaîne, dont revertSteps lit les étapes.
+// retapé). Rend la restauration en place que la chaîne mène : ses étapes se
+// lisent comme les siennes (resticRestoreSteps).
 func (s *Server) revertServiceWithData(w http.ResponseWriter, r *http.Request) {
 	var request revertWithDataRequest
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	subject, err := s.deploy.RevertWithData(r.Context(), r.PathValue("id"), request.Number, request.Name)
+	started, err := s.deploy.RevertWithData(r.Context(), r.PathValue("id"), request.Number, request.Name)
 	if errors.Is(err, deploy.ErrReleaseNotFound) {
 		s.apiNotFound(w)
 		return
@@ -449,16 +449,15 @@ func (s *Server) revertServiceWithData(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusAccepted, restoreSubjectJSON{Subject: subject})
+	s.writeAPI(w, http.StatusAccepted, revertStartedJSON{MachineID: started.MachineID, BackupID: started.BackupID, Subject: started.Subject})
 }
 
-// revertSteps rend les étapes cochées d'un retour aux données d'avant.
-func (s *Server) revertSteps(w http.ResponseWriter, r *http.Request) {
-	steps, err := s.deploy.RevertSteps(r.Context(), r.PathValue("id"), r.PathValue("subject"))
-	if s.failed(w, r, err, directory.ErrNotFound) {
-		return
-	}
-	s.writeAPI(w, http.StatusOK, restoreStepsOf(steps, deploy.RevertNoteOf(steps)))
+// revertStartedJSON : ce que l'écran suit d'un retour aux données d'avant, la
+// restauration en place qu'il mène.
+type revertStartedJSON struct {
+	MachineID string `json:"machine_id"`
+	BackupID  string `json:"backup_id"`
+	Subject   string `json:"subject"`
 }
 
 // keepService garde la version qui attend une décision (service.keep, niveau

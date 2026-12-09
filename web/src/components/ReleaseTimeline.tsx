@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import { keepService, renameRelease, revertService, revertServiceWithData, revertStepsPath, type ReleaseState, type ServiceRelease } from "../api/directory";
+import { restorationPath } from "../api/backups";
+import { keepService, renameRelease, revertService, revertServiceWithData, type ReleaseState, type RevertStarted, type ServiceRelease } from "../api/directory";
 import { useAction } from "../hooks/useAction";
 import { useChainSteps } from "../hooks/useChainSteps";
 import { useT } from "../i18n/context";
@@ -48,7 +49,7 @@ export function ReleaseTimeline({ serviceID, serviceName, releases, now }: { ser
   const [renaming, setRenaming] = useState<ServiceRelease | null>(null);
   const [reverting, setReverting] = useState<ServiceRelease | null>(null);
   // Les retours aux données d'avant lancés depuis cet écran, le plus récent en tête.
-  const [returns, setReturns] = useState<string[]>([]);
+  const [returns, setReturns] = useState<RevertStarted[]>([]);
   const oldestFirst = [...releases].reverse();
   return (
     <>
@@ -68,15 +69,15 @@ export function ReleaseTimeline({ serviceID, serviceName, releases, now }: { ser
         ))}
       </List>
       {renaming !== null && <RenameDialog serviceID={serviceID} release={renaming} onClose={() => setRenaming(null)} />}
-      {returns.map((subject) => (
-        <RevertTrail key={subject} serviceID={serviceID} subject={subject} />
+      {returns.map((started) => (
+        <RevertTrail key={started.subject} started={started} />
       ))}
       {reverting !== null && (
         <RevertWindow
           serviceID={serviceID}
           serviceName={serviceName}
           release={reverting}
-          onStarted={(subject) => setReturns((before) => [subject, ...before])}
+          onStarted={(started) => setReturns((before) => [started, ...before])}
           onClose={() => setReverting(null)}
         />
       )}
@@ -167,8 +168,9 @@ function ReleaseRow({ release, now, onRename, onRevert }: { release: ServiceRele
 
 // Les étapes d'un retour aux données d'avant : arrêter, instantané de sûreté,
 // données, version, santé ; le serveur dit ce qui reste d'un maillon en échec.
-function RevertTrail({ serviceID, subject }: { serviceID: string; subject: string }) {
-  const chain = useChainSteps(revertStepsPath(serviceID, subject));
+// Elles se lisent comme celles de la restauration en place qu'il mène.
+function RevertTrail({ started }: { started: RevertStarted }) {
+  const chain = useChainSteps(restorationPath(started.machine_id, started.backup_id, started.subject));
   return chain === null ? null : <ChainTrail chain={chain} />;
 }
 
@@ -177,7 +179,8 @@ function RevertTrail({ serviceID, subject }: { serviceID: string; subject: strin
 // déploiement qui l'a remplacée (R-VIE-10, niveau 3 : on retape le nom du
 // service). Ce second choix est grisé avec la raison que le serveur rend
 // (revert_data_refusal) ; l'écran ne la recalcule pas. release est la version
-// visée ; onStarted reçoit le sujet des étapes du retour aux données.
+// visée ; onStarted reçoit la restauration en place que le retour aux données
+// mène, dont se lisent les étapes.
 export function RevertWindow({
   serviceID,
   serviceName,
@@ -188,7 +191,7 @@ export function RevertWindow({
   serviceID: string;
   serviceName: string;
   release: ServiceRelease;
-  onStarted: (subject: string) => void;
+  onStarted: (started: RevertStarted) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -212,7 +215,7 @@ export function RevertWindow({
       action.run(() => revertServiceWithData(serviceID, release.number, typed), {
         topic: "directory",
         onDone: (started) => {
-          onStarted(started.subject);
+          onStarted(started);
           onClose();
         },
       });

@@ -5,9 +5,6 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
-	"github.com/ldesfontaine/kagu/internal/domain/restic"
-	"github.com/ldesfontaine/kagu/internal/gesture/action"
-	"github.com/ldesfontaine/kagu/internal/kit/step"
 )
 
 // R-VIE-10 : la version qui a remplacé une autre est la première, plus
@@ -51,40 +48,6 @@ func TestR_VIE_10_OnlyARunningServiceIsStoppedBeforeTheRestore(t *testing.T) {
 	for _, life := range []directory.Life{directory.LifeDeclared, directory.LifeRemoved} {
 		if _, err := stopsBeforeRestore(life); !errors.Is(err, ErrNotRunning) {
 			t.Errorf("%s : %v, il faut le refus de l'arrêt", life, err)
-		}
-	}
-}
-
-// L'écran dit ce que le maillon en échec a laissé : rien changé si l'arrêt a
-// échoué, le service arrêté sans instantané si la sûreté a échoué, l'instantané
-// gardé pour les données ou la version, la phrase de la restauration en place
-// pour la santé. Une chaîne qui va, ou finie, ne dit rien.
-func TestR_VIE_10_TheScreenSaysWhatTheFailedLinkLeftBehind(t *testing.T) {
-	done := func(keys ...step.Key) []action.LinkStep {
-		var steps []action.LinkStep
-		for _, key := range keys {
-			steps = append(steps, action.LinkStep{Key: key, State: step.StateDone})
-		}
-		return steps
-	}
-	failedAt := func(before []step.Key, failed step.Key) []action.LinkStep {
-		return append(done(before...), action.LinkStep{Key: failed, State: step.StateFailed})
-	}
-	for name, test := range map[string]struct {
-		steps []action.LinkStep
-		want  string
-	}{
-		"going":           {done(step.RestoreStop, step.RestoreSafety), ""},
-		"finished":        {done(step.RestoreStop, step.RestoreSafety, step.RestoreData, step.DeployFiles, step.RestoreHealth), ""},
-		"stop":            {failedAt(nil, step.RestoreStop), RevertNoteNothingChanged},
-		"safety":          {failedAt([]step.Key{step.RestoreStop}, step.RestoreSafety), RevertNoteStopped},
-		"data":            {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety}, step.RestoreData), RevertNoteSafetyKept},
-		"version":         {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData}, step.DeployFiles), RevertNoteSafetyKept},
-		"health":          {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.DeployFiles}, step.RestoreHealth), restic.RestoreUnhealthyNote},
-		"already stopped": {failedAt(nil, step.RestoreSafety), RevertNoteStopped},
-	} {
-		if got := RevertNoteOf(test.steps); got != test.want {
-			t.Errorf("%s : %q, il faut %q", name, got, test.want)
 		}
 	}
 }

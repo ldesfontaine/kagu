@@ -5,13 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
-	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 )
@@ -20,11 +18,6 @@ var (
 	ErrRevertNameMismatch = refusal.Invalid("deploy.revert_name_mismatch", "reverting to the data of before asks for the exact name of the service")
 	ErrRevertNoChain      = errors.New("deploy: revert with the data of before: no backup or chain configured")
 )
-
-// revertDataSubjectPrefix : le sujet d'un retour aux données d'avant, suivi du
-// service et d'un identifiant frais (une exécution, jamais un objet stable :
-// ARB-21).
-const revertDataSubjectPrefix = "revert:"
 
 // ReplacedBy rend la version qui a remplacé celle de ce rang (R-VIE-10) : la
 // première, plus récente, qui a pris sa place. Une version en échec ou
@@ -41,15 +34,38 @@ func ReplacedBy(releases []Release, number int) (Release, bool) {
 }
 
 // restorePointOf rend la sauvegarde où le retour aux données d'avant reprend
-// (R-VIE-10, R-SAUV-7) : la dernière sauvegarde réussie du service qui a fini
-// avant la demande du déploiement qui a remplacé la version visée. Dérivée des
-// versions et de l'historique des sauvegardes, sans colonne (ARB-78).
+// (R-VIE-10, R-SAUV-7) : celle d'avant le déploiement qui a remplacé la
+// version visée, par le run du premier maillon de ce déploiement (T09-11),
+// sinon la dernière sauvegarde réussie du service qui a fini avant sa demande.
+// Dérivée des versions, des maillons et de l'historique des sauvegardes, sans
+// colonne (ARB-78).
 func (s *Service) restorePointOf(ctx context.Context, serviceID string, releases []Release, number int) (restic.RestorePoint, error) {
 	replacing, found := ReplacedBy(releases, number)
 	if s.backups == nil || !found {
 		return restic.RestorePoint{}, restic.ErrRestoreNoPoint
 	}
-	return s.backups.RestorePointBefore(ctx, serviceID, replacing.RequestedAt)
+	backupRunID, err := s.backupBeforeRunOf(ctx, replacing)
+	if err != nil {
+		return restic.RestorePoint{}, err
+	}
+	return s.backups.RestorePointBefore(ctx, serviceID, replacing.RequestedAt, backupRunID)
+}
+
+// backupBeforeRunOf rend le run de la sauvegarde d'avant le déploiement de
+// cette version : le premier maillon de sa chaîne (chainAfterBackup) ; vide
+// si ce déploiement n'en a pas eu.
+func (s *Service) backupBeforeRunOf(ctx context.Context, release Release) (string, error) {
+	if release.RunID == "" {
+		return "", nil
+	}
+	links, err := s.runs.ChainStepsOfRun(ctx, release.RunID)
+	if err != nil {
+		return "", fmt.Errorf("read deployment chain: %w", err)
+	}
+	if len(links) == 0 || links[0].Key != step.DeployBackupBefore {
+		return "", nil
+	}
+	return links[0].RunID, nil
 }
 
 // RevertWithDataRefusal rend la clé du refus qui grise « Revenir aussi aux
@@ -72,48 +88,44 @@ func (s *Service) RevertWithDataRefusal(ctx context.Context, serviceID string, r
 // version soit déployée. Un maillon en échec arrête la chaîne : le service reste
 // tel que le maillon l'a laissé, et l'instantané de sûreté est gardé. Tout se
 // juge avant le premier maillon (R-B2-8) : un refus ne laisse pas un service
-// arrêté. Rend le sujet dont se lisent les étapes ; la chaîne se mène derrière
-// la requête.
-func (s *Service) RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (string, error) {
+// arrêté. Rend la restauration en place que la chaîne mène, dont se lisent
+// les étapes ; la chaîne se mène derrière la requête.
+func (s *Service) RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (RevertStarted, error) {
 	if s.backups == nil || s.chain == nil {
-		return "", ErrRevertNoChain
+		return RevertStarted{}, ErrRevertNoChain
 	}
 	service, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
-		return "", err
+		return RevertStarted{}, err
 	}
 	if typedName != service.Name {
-		return "", ErrRevertNameMismatch
+		return RevertStarted{}, ErrRevertNameMismatch
 	}
 	stops, err := stopsBeforeRestore(service.Life)
 	if err != nil {
-		return "", err
+		return RevertStarted{}, err
 	}
 	releases, err := s.Releases(ctx, serviceID)
 	if err != nil {
-		return "", err
+		return RevertStarted{}, err
 	}
 	if _, err := ReleaseNumbered(releases, number); err != nil {
-		return "", err
+		return RevertStarted{}, err
 	}
 	point, err := s.restorePointOf(ctx, serviceID, releases, number)
 	if err != nil {
-		return "", err
+		return RevertStarted{}, err
 	}
 	prepared, err := s.prepareRevert(ctx, serviceID, number)
 	if err != nil {
-		return "", err
+		return RevertStarted{}, err
 	}
 	skipBackupBefore(&prepared.order)
-	fresh, err := ident.New()
+	restored, err := s.backups.PrepareRestoreInPlace(ctx, point)
 	if err != nil {
-		return "", fmt.Errorf("draw revert subject: %w", err)
+		return RevertStarted{}, err
 	}
-	subject := revertDataSubjectPrefix + serviceID + ":" + fresh
-	restored, err := s.backups.PrepareRestoreInPlace(ctx, point, subject)
-	if err != nil {
-		return "", err
-	}
+	subject := restored.Subject
 	links := s.revertDataLinks(serviceID, stops, restored, prepared)
 	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
 	s.background.Add(1)
@@ -126,7 +138,17 @@ func (s *Service) RevertWithData(ctx context.Context, serviceID string, number i
 		}
 		s.logger.Info("revert with data done", "service_id", serviceID, "subject", subject)
 	}()
-	return subject, nil
+	return RevertStarted{MachineID: point.Backup.SourceMachineID, BackupID: point.Backup.ID, Subject: subject}, nil
+}
+
+// RevertStarted : un retour aux données d'avant est une restauration en place
+// de cette sauvegarde, suivie de la version ; ses étapes se lisent comme les
+// siennes (restic.RestoreSteps), par la machine source, la sauvegarde et le
+// sujet de la chaîne.
+type RevertStarted struct {
+	MachineID string
+	BackupID  string
+	Subject   string
 }
 
 // stopsBeforeRestore dit s'il faut arrêter le service avant de restaurer : ce
@@ -167,48 +189,4 @@ func (s *Service) revertDataLinks(serviceID string, stops bool, restored restic.
 			Send: func(ctx context.Context) (action.Run, error) { return s.Health(ctx, serviceID) },
 		},
 	)
-}
-
-// RevertSteps rend les étapes cochées d'un retour aux données d'avant de ce
-// service ; directory.ErrNotFound pour un sujet qui n'est pas le sien.
-func (s *Service) RevertSteps(ctx context.Context, serviceID, subject string) ([]action.LinkStep, error) {
-	if _, err := s.services.GetDeclaredService(ctx, serviceID); err != nil {
-		return nil, err
-	}
-	if !strings.HasPrefix(subject, revertDataSubjectPrefix+serviceID+":") {
-		return nil, directory.ErrNotFound
-	}
-	steps, err := s.runs.ChainSteps(ctx, subject)
-	if err != nil {
-		return nil, fmt.Errorf("read revert steps: %w", err)
-	}
-	return steps, nil
-}
-
-// Ce que l'écran dit d'un retour arrêté, selon le maillon qui a échoué : une
-// clé de catalogue. Le service reste tel que ce maillon l'a laissé.
-const (
-	RevertNoteNothingChanged = "service.revert_with_data_nothing_changed"
-	RevertNoteStopped        = "service.revert_with_data_stopped"
-	RevertNoteSafetyKept     = "service.revert_with_data_safety_kept"
-)
-
-// RevertNoteOf rend la clé de la phrase que l'écran dit quand la chaîne s'est
-// arrêtée ; vide tant qu'elle va ou qu'elle est finie. Une santé mauvaise a la
-// phrase de la restauration en place : le service est reparti, l'instantané
-// de sûreté gardé.
-func RevertNoteOf(steps []action.LinkStep) string {
-	failed := slices.IndexFunc(steps, func(link action.LinkStep) bool { return link.State == step.StateFailed })
-	if failed < 0 {
-		return ""
-	}
-	switch steps[failed].Key {
-	case step.RestoreStop:
-		return RevertNoteNothingChanged
-	case step.RestoreSafety:
-		return RevertNoteStopped
-	case step.RestoreHealth:
-		return restic.RestoreUnhealthyNote
-	}
-	return RevertNoteSafetyKept
 }

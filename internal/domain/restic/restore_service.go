@@ -153,7 +153,8 @@ func (s *Service) RestoreTrial(ctx context.Context, sourceID, id string) (action
 }
 
 // RestoreSteps rend les étapes cochées d'une restauration en place de cette
-// sauvegarde ; ErrBackupNotFound pour un sujet qui n'est pas le sien.
+// sauvegarde, seule ou dans un retour aux données d'avant (PrepareRestoreInPlace) ;
+// ErrBackupNotFound pour un sujet qui n'est pas le sien.
 func (s *Service) RestoreSteps(ctx context.Context, sourceID, id, subject string) ([]action.LinkStep, error) {
 	if _, err := s.OwnedBackup(ctx, sourceID, id); err != nil {
 		return nil, err
@@ -168,17 +169,34 @@ func (s *Service) RestoreSteps(ctx context.Context, sourceID, id, subject string
 	return steps, nil
 }
 
-// RestoreUnhealthyNote : la phrase que l'écran dit quand la chaîne s'est
-// arrêtée sur la santé (RestoreUnhealthy).
-const RestoreUnhealthyNote = "backup.restore_in_place_unhealthy"
+// Ce que l'écran dit d'une restauration en place arrêtée (seule, ou dans un
+// retour aux données d'avant), selon le maillon qui a échoué : une clé de
+// catalogue. Le service reste tel que ce maillon l'a laissé.
+const (
+	RestoreNoteNothingChanged = "backup.restore_in_place_nothing_changed"
+	RestoreNoteStopped        = "backup.restore_in_place_stopped"
+	RestoreNoteSafetyKept     = "backup.restore_in_place_safety_kept"
+	RestoreNoteUnhealthy      = "backup.restore_in_place_unhealthy"
+)
 
-// RestoreUnhealthy dit si la chaîne s'est arrêtée sur la santé : le service est
-// reparti mais n'est pas sain, l'écran le dit (le service est laissé tel quel,
-// l'instantané de sûreté gardé).
-func RestoreUnhealthy(steps []action.LinkStep) bool {
-	return slices.ContainsFunc(steps, func(link action.LinkStep) bool {
-		return link.Key == step.RestoreHealth && link.State == step.StateFailed
-	})
+// RestoreNoteOf rend la clé de la phrase que l'écran dit quand la chaîne s'est
+// arrêtée ; vide tant qu'elle va ou qu'elle est finie. Une santé mauvaise :
+// le service est reparti mais n'est pas sain, laissé tel quel, l'instantané
+// de sûreté gardé.
+func RestoreNoteOf(steps []action.LinkStep) string {
+	failed := slices.IndexFunc(steps, func(link action.LinkStep) bool { return link.State == step.StateFailed })
+	if failed < 0 {
+		return ""
+	}
+	switch steps[failed].Key {
+	case step.RestoreStop:
+		return RestoreNoteNothingChanged
+	case step.RestoreSafety:
+		return RestoreNoteStopped
+	case step.RestoreHealth:
+		return RestoreNoteUnhealthy
+	}
+	return RestoreNoteSafetyKept
 }
 
 // RestoreFinished dit si la chaîne n'ira pas plus loin : un maillon a échoué,
@@ -469,13 +487,16 @@ type RestorePoint struct {
 	Pass   RunRecord
 }
 
-// RestorePointBefore rend la dernière sauvegarde réussie d'un service qui a
-// fini au plus tard à cet instant (la demande du déploiement qui a remplacé
-// une version, R-SAUV-7), parmi toutes les lignes du service. Un passage
-// qui ne se restaure pas (lastRestorablePass) refuse avec sa raison plutôt
-// que de céder la place à un plus ancien : il ferait perdre plus de données
-// sans le dire. ErrRestoreNoPoint si aucun passage n'a fini avant.
-func (s *Service) RestorePointBefore(ctx context.Context, serviceID string, before time.Time) (RestorePoint, error) {
+// RestorePointBefore rend la sauvegarde d'un service où reprendre les données
+// d'avant un déploiement (R-SAUV-7), parmi toutes les lignes du service : le
+// passage de la sauvegarde d'avant ce déploiement quand son run est connu
+// (backupRunID, le premier maillon de sa chaîne, T09-11), sinon le dernier
+// passage réussi qui a fini au plus tard à cet instant (la demande du
+// déploiement). Un passage qui ne se restaure pas (lastRestorablePass)
+// refuse avec sa raison plutôt que de céder la place à un plus ancien : il
+// ferait perdre plus de données sans le dire. ErrRestoreNoPoint si aucun
+// passage n'a fini avant.
+func (s *Service) RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (RestorePoint, error) {
 	backups, err := s.store.ListResticBackups(ctx)
 	if err != nil {
 		return RestorePoint{}, fmt.Errorf("list restic backups: %w", err)
@@ -489,6 +510,12 @@ func (s *Service) RestorePointBefore(ctx context.Context, serviceID string, befo
 	for _, backup := range backups {
 		if backup.ServiceID != serviceID || backup.Scope != agentwire.ResticScopeService {
 			continue
+		}
+		// Le passage de la sauvegarde d'avant : celui-là, et lui seul. Il ne
+		// dépend pas de l'horloge de l'agent qui a daté sa fin.
+		if at := slices.IndexFunc(history[backup.ID], func(record RunRecord) bool { return backupRunID != "" && record.RunID == backupRunID }); at >= 0 {
+			pass, err := lastRestorablePass(history[backup.ID][at : at+1])
+			return RestorePoint{Backup: backup, Pass: pass}, err
 		}
 		earlier := slices.DeleteFunc(slices.Clone(history[backup.ID]), func(record RunRecord) bool {
 			return record.FinishedAt.After(before) || record.State != StateSucceeded
@@ -515,6 +542,9 @@ func (s *Service) RestorePointBefore(ctx context.Context, serviceID string, befo
 // l'instantané de sûreté, puis les données. Release rend le dépôt, une fois
 // la chaîne finie, quelle qu'en soit l'issue.
 type InPlaceRestore struct {
+	// Subject : le sujet de la chaîne, celui d'une restauration en place de
+	// cette sauvegarde ; ses étapes se lisent par RestoreSteps.
+	Subject string
 	Safety  action.Link
 	Data    action.Link
 	Release func()
@@ -522,10 +552,10 @@ type InPlaceRestore struct {
 
 // PrepareRestoreInPlace juge qu'un passage se restaure en place (la source
 // tient restic.restore et la santé, le service est déployé), réserve le dépôt
-// (R-E3-8), garde l'audit des instantanés restaurés sous le sujet de la
-// chaîne, et rend les deux maillons. Tout se juge avant le premier maillon de
-// l'appelant : un refus ne laisse pas un service arrêté (R-B2-8).
-func (s *Service) PrepareRestoreInPlace(ctx context.Context, point RestorePoint, subject string) (InPlaceRestore, error) {
+// (R-E3-8), tire le sujet de la chaîne, garde sous lui l'audit des instantanés
+// restaurés, et rend les deux maillons. Tout se juge avant le premier maillon
+// de l'appelant : un refus ne laisse pas un service arrêté (R-B2-8).
+func (s *Service) PrepareRestoreInPlace(ctx context.Context, point RestorePoint) (InPlaceRestore, error) {
 	service, err := s.judgeRestorable(ctx, point.Backup, true)
 	if err != nil {
 		return InPlaceRestore{}, err
@@ -538,11 +568,16 @@ func (s *Service) PrepareRestoreInPlace(ctx context.Context, point RestorePoint,
 	if err != nil {
 		return InPlaceRestore{}, fmt.Errorf("encode restore: %w", err)
 	}
+	subject, err := s.freshRestoreSubject(point.Backup)
+	if err != nil {
+		return InPlaceRestore{}, err
+	}
 	if !s.claimRepo(point.Backup.repo()) {
 		return InPlaceRestore{}, ErrBackupRunning
 	}
 	s.auditRestore(ctx, point.Backup, params, "", subject)
 	return InPlaceRestore{
+		Subject: subject,
 		Safety:  s.safetyLink(point.Backup),
 		Data:    s.dataLink(point.Backup, encoded),
 		Release: func() { s.releaseRepo(point.Backup.repo()) },
