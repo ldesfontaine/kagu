@@ -228,6 +228,8 @@ func (f fakeRuns) LastServiceRun(context.Context, string, []agentwire.Kind) (act
 	return *f.last, true, nil
 }
 
+func (fakeRuns) ChainSteps(context.Context, string) ([]action.LinkStep, error) { return nil, nil }
+
 type fakeSender struct {
 	sent []action.ServiceOrder
 	err  error

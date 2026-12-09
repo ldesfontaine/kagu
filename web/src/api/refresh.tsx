@@ -119,6 +119,11 @@ export function topicsOf(path: string): readonly Topic[] {
   if (/^\/api\/machines\/[^/?]+\/restic-backups\/[^/?]+\/restorations\//.test(path)) {
     return ["backups", "actions"];
   }
+  // Les étapes d'un retour aux données d'avant avancent avec les ordres de sa
+  // chaîne, et la vie du service avec eux.
+  if (/^\/api\/directory\/services\/[^/?]+\/reverts\//.test(path)) {
+    return ["directory", "actions", "backups"];
+  }
   // La liste « à traiter » lit les demandes, les machines, les alertes et
   // l'état des services : l'annuaire, leurs conteneurs et les ordres qui
   // posent leur vie.

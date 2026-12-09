@@ -1,14 +1,14 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { restorationPath, restoreResticInPlace, tryResticRestore, type BackupProtection, type BackupSource, type RestorationSteps } from "../../api/backups";
+import { restorationPath, restoreResticInPlace, tryResticRestore, type BackupProtection, type BackupSource } from "../../api/backups";
 import { useMachineActions, type ActionRun } from "../../api/actions";
 import { reasonText } from "../../components/ActionsCard";
 import { ConfirmGesture } from "../../components/ConfirmGesture";
 import type { MenuAction } from "../../components/MoreMenu";
 import { Pill } from "../../components/Pill";
-import { StepTrail } from "../../components/StepTrail";
+import { ChainTrail } from "../../components/ChainTrail";
 import { useAction } from "../../hooks/useAction";
-import { useResource } from "../../hooks/useResource";
+import { useChainSteps } from "../../hooks/useChainSteps";
 import { useI18n, type Translate } from "../../i18n/context";
 import { stateTones } from "../../lib/actions";
 import { trialFindings, type TrialFinding } from "../../lib/restore";
@@ -73,29 +73,10 @@ export function useServiceRestore(
   return { menu, error: action.error, dialogs, results };
 }
 
-// Les étapes cochées d'une restauration en place, relues tant que la chaîne
-// n'est pas finie : un maillon fait ne pousse pas toujours un signal de plus.
+// Les étapes cochées d'une restauration en place.
 function RestorationTrail({ machineID, backupID, subject }: { machineID: string; backupID: string; subject: string }) {
-  const { t } = useI18n();
-  const steps = useResource<RestorationSteps>(() => restorationPath(machineID, backupID, subject));
-  const finished = steps.data?.finished ?? false;
-  const { reload } = steps;
-  useEffect(() => {
-    if (finished) {
-      return;
-    }
-    const timer = setInterval(reload, 2000);
-    return () => clearInterval(timer);
-  }, [finished, reload]);
-  if (steps.data === null || steps.data.steps.length === 0) {
-    return null;
-  }
-  return (
-    <>
-      <StepTrail steps={steps.data.steps.map((one) => ({ key: one.key, state: one.state, at: one.at }))} />
-      {steps.data.note !== "" && <p className="secondary">{t(steps.data.note)}</p>}
-    </>
-  );
+  const chain = useChainSteps(restorationPath(machineID, backupID, subject));
+  return chain === null ? null : <ChainTrail chain={chain} />;
 }
 
 // Ce que chaque essai a retrouvé, à mesure que la source le rapporte : l'état
