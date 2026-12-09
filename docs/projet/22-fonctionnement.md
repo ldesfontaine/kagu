@@ -8896,7 +8896,7 @@ un réseau de service non interne lui en donnerait trois ; vingt conteneurs sur
 `kagu-proxy`, proxy absent, n'ont jamais `.2`. **Coûts** : `setup` ne choisit pas encore une plage libre, et une plage déjà prise sur la
 machine ne se voit qu'à la création (le moteur la refuse, l'ordre échoue) ; le
 point (0) de D5 (`serve` voit arriver `172.31.255.2`, Docker 27, 28 et 29) n'est
-éprouvé par E07-15 (étape 7) ; le serveur ne pose pas encore `join_proxy` (ARB-65).
+pas encore éprouvé : c'est l'essai E07-15 (étape 7, hors CI) qui le fait ; le serveur ne pose pas encore `join_proxy` (ARB-65).
 
 **Le bouton.** La fiche de la machine porte `proxy_install` (`offered`, `reason`,
 `environment_id`). `environment_id` est le premier environnement de « socle »
