@@ -147,7 +147,7 @@ func (b *externalBench) night(t *testing.T) func() {
 // noted attend que le serveur ait noté l'ordre sur sa sauvegarde : il l'écrit
 // après l'envoi, et une issue rapportée avant lui ne retrouverait pas sa ligne.
 // Un agent réel n'est jamais si prompt ; le banc, si.
-func (b *externalBench) noted(t *testing.T, order agentwire.OrderBody) {
+func (b *resticBench) noted(t *testing.T, order agentwire.OrderBody) {
 	t.Helper()
 	waittest.Until(t, "the backup to carry the run "+order.RunID, func() bool {
 		backups, err := b.db.ListResticBackups(context.Background())
