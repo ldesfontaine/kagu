@@ -22,7 +22,11 @@ var (
 	ErrAddressHostReserved = refusal.Conflict("address.host_reserved", "address host is the host of the interface, whatever the path")
 	ErrAddressHostTaken    = refusal.Conflict("address.host_taken", "address host belongs to another service")
 	ErrAddressTaken        = refusal.Conflict("address.taken", "address already exists")
-	ErrAddressNotFound     = fmt.Errorf("address not found: %w", ErrNotFound)
+	// La plage réservée de la machine n'a pas de /28 libre pour le réseau
+	// d'un service avec le proxy (R-D5-15), ou n'est pas réglée : rien ne
+	// part.
+	ErrProxyRangeFull  = refusal.Conflict("address.proxy_range_full", "the services range of the machine has no free /28 for the network of this service with the proxy, or is not set")
+	ErrAddressNotFound = fmt.Errorf("address not found: %w", ErrNotFound)
 )
 
 // MaxAddressPathLength borne le chemin d'une adresse.

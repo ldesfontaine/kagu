@@ -20,9 +20,10 @@ var (
 	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
 	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
 	// ${address} n'a pas de valeur tant que le service n'a pas d'adresse, et
-	// ${proxy_subnet} tant que son réseau avec le proxy n'existe pas (D5).
+	// ${proxy_subnet} tant qu'aucune de ses unités ne rejoint son réseau avec
+	// le proxy (D5).
 	// Le fichier ne s'écrit pas avec un marqueur laissé ou effacé.
-	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} and the service has no address, or ${proxy_subnet} and it has no network with the proxy yet")
+	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} and the service has no address, or ${proxy_subnet} and no unit of it joins its network with the proxy")
 	ErrComposeTooLarge  = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
 	// Une valeur saisie ou un nom de variable que l'agent ne peut pas écrire
 	// dans l'.env (agentwire.CheckEnvChange) ; des valeurs qui ne tiennent pas
@@ -33,7 +34,7 @@ var (
 	// ce geste (R-D3-8) : rien n'est envoyé.
 	ErrVariableMissing = refusal.Conflict("deploy.variable_missing", "a required secret variable has no value and is not drawn at deploy: set it")
 
-	// L'agent n'annonce pas docker.deploy@7 et docker.update@7 (R-B2-13,
+	// L'agent n'annonce pas docker.deploy@8 et docker.update@8 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.

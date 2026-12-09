@@ -171,7 +171,21 @@ type fakeServices struct {
 	addresses []directory.Address
 	// La mémoire du dernier relevé de la machine ; 0 : aucun relevé.
 	memTotal int64
+	// La plage réservée de la machine (vide : celle du banc) et les /28 que
+	// ses services y tiennent.
+	servicesRange string
+	takenSubnets  []string
 }
+
+func (f fakeServices) MachineProxySubnets(context.Context, string) (string, []string, error) {
+	if f.servicesRange == "" {
+		return testServicesRange, f.takenSubnets, nil
+	}
+	return f.servicesRange, f.takenSubnets, nil
+}
+
+// testServicesRange : la plage réservée d'une machine du banc.
+const testServicesRange = deploy.DefaultServicesRange
 
 func (f fakeServices) ListAddresses(context.Context, string) ([]directory.Address, error) {
 	return f.addresses, nil

@@ -4,7 +4,12 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 )
+
+// ErrInterfaceHostMissing : public_url ne nomme pas d'hôte à juger.
+var ErrInterfaceHostMissing = refusal.Conflict("directory.interface_host_missing", "public_url names no host to check")
 
 // AddressCheckPeriod : le verdict de chaque adresse se refait à ce rythme, en
 // plus de chaque déploiement réussi et de « Vérifier ».
@@ -17,6 +22,7 @@ const addressCheckTimeout = 2 * time.Minute
 // AddressJudge relève une adresse ; AddressChecker en est l'unique moteur.
 type AddressJudge interface {
 	Judge(ctx context.Context, address Address, machine MachineReach) Verdict
+	JudgeName(ctx context.Context, host string, machine MachineReach) VerdictLine
 	CheckBaseDomain(ctx context.Context, machine MachineReach) BaseDomainVerdict
 }
 
@@ -58,6 +64,30 @@ func (d *Directory) judgeAddresses(ctx context.Context, service Service, address
 	}
 	d.changed()
 	return addresses, nil
+}
+
+// JudgeInterface relève l'adresse de l'interface (l'hôte de public_url) sur
+// la machine qui la sert : la ligne « Nom » seule quand nameOnly, les trois
+// sinon. Rien n'est gardé : l'interface n'est pas une adresse en base. Sans
+// moteur, le relevé n'est pas fait (idle).
+func (d *Directory) JudgeInterface(ctx context.Context, machineID string, nameOnly bool) (Verdict, error) {
+	if d.interfaceHost == "" {
+		return Verdict{}, ErrInterfaceHostMissing
+	}
+	idle := VerdictLine{Tone: ToneIdle}
+	verdict := Verdict{Name: idle, Certificate: CertificateLine{VerdictLine: idle}, Answer: AnswerLine{VerdictLine: idle}}
+	if d.judge == nil {
+		return verdict, nil
+	}
+	machine, err := d.store.MachineReach(ctx, machineID)
+	if err != nil {
+		return Verdict{}, err
+	}
+	if nameOnly {
+		verdict.Name = d.judge.JudgeName(ctx, d.interfaceHost, machine)
+		return verdict, nil
+	}
+	return d.judge.Judge(ctx, Address{Host: d.interfaceHost, Path: DefaultAddressPath}, machine), nil
 }
 
 // SetSpawner donne à l'annuaire qui lance le verdict d'après un déploiement :

@@ -66,12 +66,20 @@ type fakeCompose struct {
 	removalErr      error
 	// downErr fait échouer Down (docker.remove).
 	downErr error
+	// Les réseaux de service créés (« id subnet ») et retirés, les liens du
+	// proxy (« connect réseau projet », « disconnect … ») dans l'ordre, et
+	// les Up qui les suivent (« up projet »).
+	serviceNetworks       []string
+	serviceNetworkErr     error
+	serviceNetworkRemoved []string
+	proxyLinks            []string
 }
 
 func (f *fakeCompose) Version(context.Context) (string, error) { return f.version, f.versionErr }
 
 func (f *fakeCompose) Up(_ context.Context, dir, project string) ([]agentwire.OutputLine, error) {
 	f.upDirs = append(f.upDirs, dir)
+	f.proxyLinks = append(f.proxyLinks, "up "+project)
 	f.projects = append(f.projects, project)
 	if f.onUp != nil {
 		if err := f.onUp(len(f.upDirs)); err != nil {
@@ -100,6 +108,28 @@ func (f *fakeCompose) Run(context.Context, string, string, string, bool, []strin
 func (f *fakeCompose) RemoveProxyNetwork(context.Context) ([]agentwire.OutputLine, error) {
 	f.networkRemovals++
 	return nil, f.removalErr
+}
+
+func (f *fakeCompose) CreateServiceNetwork(_ context.Context, serviceID, subnet string) ([]agentwire.OutputLine, error) {
+	f.serviceNetworks = append(f.serviceNetworks, serviceID+" "+subnet)
+	f.proxyLinks = append(f.proxyLinks, "create "+agentwire.ProxyNetworkOf(serviceID))
+	return nil, f.serviceNetworkErr
+}
+
+func (f *fakeCompose) RemoveServiceNetwork(_ context.Context, serviceID string) ([]agentwire.OutputLine, error) {
+	f.serviceNetworkRemoved = append(f.serviceNetworkRemoved, serviceID)
+	f.proxyLinks = append(f.proxyLinks, "rm "+agentwire.ProxyNetworkOf(serviceID))
+	return nil, nil
+}
+
+func (f *fakeCompose) LinkProxy(_ context.Context, network, proxyProject string) ([]agentwire.OutputLine, error) {
+	f.proxyLinks = append(f.proxyLinks, "connect "+network+" "+proxyProject)
+	return nil, nil
+}
+
+func (f *fakeCompose) UnlinkProxy(_ context.Context, network, proxyProject string) ([]agentwire.OutputLine, error) {
+	f.proxyLinks = append(f.proxyLinks, "disconnect "+network+" "+proxyProject)
+	return nil, nil
 }
 
 func (f *fakeCompose) CreateProxyNetwork(context.Context) ([]agentwire.OutputLine, error) {

@@ -53,6 +53,9 @@ type Store interface {
 	// SetDeclaredServiceLife pose la vie d'un service géré ou libre ; faux
 	// pour un service observé ou absent, ou déjà dans cette vie.
 	SetDeclaredServiceLife(ctx context.Context, id string, life Life) (bool, error)
+	// HoldDeclaredServiceProxySubnet garde la /28 du réseau du service avec
+	// le proxy ; une plage déjà gardée ne change pas.
+	HoldDeclaredServiceProxySubnet(ctx context.Context, id, subnet string) error
 	ListDeclaredServices(ctx context.Context, filter Filter) ([]Service, error)
 	// DeleteDeclaredService relit le plan du service et le supprime dans la
 	// même transaction : si des sondes ou des composants le visent encore,

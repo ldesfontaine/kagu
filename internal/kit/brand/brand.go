@@ -23,6 +23,10 @@ const (
 	// Ce que setup retient d'une installation : ses réponses et ses étapes
 	// faites (root, 0600, aucun secret) ; la montée de version le relit.
 	SetupStateFile = ConfigDir + "/setup.json"
+	// Le secret du mode SSO que setup --sso tire (root:<compte du serveur>,
+	// 0640) : serve le lit par forward_secret_file ; l'.env du proxy le porte
+	// aussi (R-D5-9).
+	ForwardSecretFile = ConfigDir + "/forward.secret"
 	// Les fichiers de la version qu'install.sh a vérifiée (sommes, signature,
 	// binaires) : setup les fait importer par serve dans la bibliothèque.
 	SetupReleaseDir = "/var/lib/" + ID + "-setup/release"
