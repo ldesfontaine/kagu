@@ -34,21 +34,31 @@ func ReplacedBy(releases []Release, number int) (Release, bool) {
 }
 
 // restorePointOf rend la sauvegarde où le retour aux données d'avant reprend
-// (R-VIE-10, R-SAUV-7) : celle d'avant le déploiement qui a remplacé la
-// version visée, par le run du premier maillon de ce déploiement (T09-11),
-// sinon la dernière sauvegarde réussie du service qui a fini avant sa demande.
-// Dérivée des versions, des maillons et de l'historique des sauvegardes, sans
-// colonne (ARB-78).
+// (R-VIE-10, R-SAUV-7), pour une version : la demande de restoreQueryOf.
 func (s *Service) restorePointOf(ctx context.Context, serviceID string, releases []Release, number int) (restic.RestorePoint, error) {
-	replacing, found := ReplacedBy(releases, number)
-	if s.backups == nil || !found {
-		return restic.RestorePoint{}, restic.ErrRestoreNoPoint
-	}
-	backupRunID, err := s.backupBeforeRunOf(ctx, replacing)
+	query, err := s.restoreQueryOf(ctx, releases, number)
 	if err != nil {
 		return restic.RestorePoint{}, err
 	}
-	return s.backups.RestorePointBefore(ctx, serviceID, replacing.RequestedAt, backupRunID)
+	return s.backups.RestorePointBefore(ctx, serviceID, query.Before, query.BackupRunID)
+}
+
+// restoreQueryOf rend la demande qui situe le retour aux données d'avant de la
+// version de ce rang : celle d'avant le déploiement qui l'a remplacée, par le
+// run du premier maillon de ce déploiement (T09-11), sinon la dernière
+// sauvegarde réussie du service qui a fini avant sa demande. Dérivée des
+// versions, des maillons et de l'historique des sauvegardes, sans colonne
+// (ARB-78). Sans version remplaçante ni sauvegardes, restic.ErrRestoreNoPoint.
+func (s *Service) restoreQueryOf(ctx context.Context, releases []Release, number int) (restic.RestoreQuery, error) {
+	replacing, found := ReplacedBy(releases, number)
+	if s.backups == nil || !found {
+		return restic.RestoreQuery{}, restic.ErrRestoreNoPoint
+	}
+	backupRunID, err := s.backupBeforeRunOf(ctx, replacing)
+	if err != nil {
+		return restic.RestoreQuery{}, err
+	}
+	return restic.RestoreQuery{Before: replacing.RequestedAt, BackupRunID: backupRunID}, nil
 }
 
 // backupBeforeRunOf rend le run de la sauvegarde d'avant le déploiement de
@@ -78,17 +88,16 @@ func (s *Service) RevertDataRefusals(ctx context.Context, serviceID string, rele
 	var asked []int
 	var queries []restic.RestoreQuery
 	for _, number := range numbers {
-		replacing, found := ReplacedBy(releases, number)
-		if s.backups == nil || !found {
+		query, err := s.restoreQueryOf(ctx, releases, number)
+		if errors.Is(err, restic.ErrRestoreNoPoint) {
 			refusals[number] = noPoint
 			continue
 		}
-		backupRunID, err := s.backupBeforeRunOf(ctx, replacing)
 		if err != nil {
 			return nil, err
 		}
 		asked = append(asked, number)
-		queries = append(queries, restic.RestoreQuery{Before: replacing.RequestedAt, BackupRunID: backupRunID})
+		queries = append(queries, query)
 	}
 	if len(queries) == 0 {
 		return refusals, nil
