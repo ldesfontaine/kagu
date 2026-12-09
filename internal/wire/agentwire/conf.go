@@ -72,6 +72,12 @@ const (
 // d'autre ne cite : ni $host, ni ${VAR}, ni une forme approchée.
 var fileRefPattern = regexp.MustCompile(`\{\{` + brand.ID + `:(` + envKeyText + `)\}\}`)
 
+// FileRef : la référence d'un contenu déclaré à la variable name, la forme
+// que fileRefPattern lit.
+func FileRef(name string) string {
+	return "{{" + brand.ID + ":" + name + "}}"
+}
+
 // IsConfFileName : un nom de fichier déclaré, un ou deux étages au motif d'un
 // nom d'unité ; jamais « .. », jamais un nom caché (la liste de l'agent).
 func IsConfFileName(name string) bool {

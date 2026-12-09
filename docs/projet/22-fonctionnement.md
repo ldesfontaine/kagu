@@ -1308,8 +1308,8 @@ comparera à l'officiel.
 
 #### L'installation par setup
 
-`sudo kagu setup [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu
-(fiche B1, T04-08, T04-09). Deux questions au plus, lues sur `/dev/tty`. Le
+`sudo kagu setup [--domain nom] [--proxy managed|existing] [--sso https://…] [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu
+(fiche B1, T04-08, T04-09, T07-11). Trois questions au plus : le domaine d'abord (Entrée : accès local) puis ce qui suit, lues sur `/dev/tty`. Le
 jeu de l'agent de cette machine ; sans terminal, « Gérer ». Sous l'option
 « Gérer en root », en retrait, la phrase de sens (`agent.policy_root_on_server`),
 avant qu'on choisisse ; le choix vaut accord, sans `[o/N]` (R-DROIT-5). Puis, si
@@ -1326,9 +1326,30 @@ valent oui ; `--no-docker` vaut non (R-B1-4). La réponse est gardée dans
 `setup.json` (`tools`) ; un non ne revaut pas : le setup suivant, sans
 `--no-docker`, repose la question (Lucas, E04-17). `grant --set manage` ne pose pas Docker et le redit : sur une machine posée par `setup` (`setup.json` présent), il nomme `setup --rights manage` ; sur une machine arrivée par `join`, qui ne pose pas Docker, il dit d'installer Docker puis de relancer la même commande. `apt-get` en échec dit ce qui a échoué en clair, sans l'erreur brute. Docker refusé alors qu'il manque, sous « Gérer » ou
 « Gérer en root » : le jeu posé est « Observer », et la ligne de l'agent le dit
-(ci-dessous). `--domain` et `--proxy` sont
-refusés tant que le proxy géré n'existe pas : l'interface n'écoute que la
-boucle locale. Chaque ligne se coche par `step.Print`, avec les clés et les
+(ci-dessous). Sans domaine, l'interface n'écoute que la
+boucle locale ; avec un domaine (T07-11), `listen` vaut l'adresse de `docker0`
+(lue par la socket de Docker, jamais une adresse publique), `public_url` passe
+en HTTPS et `trusted_proxies` ne croit que le proxy de Kagu. Les ports 80 et
+443 sont lus par `hostconn` (le compte qui les tient, pas le processus) :
+libres, l'agent de cette machine déploie le proxy de Kagu et la route fixe
+`routes/kagu.yml` vise `http://host.docker.internal:8080` ; pris, rien n'est
+installé, `setup` affiche la route à coller et note `proxy = existing`. Le nom
+se vérifie avant toute demande de certificat. `--sso` tire
+`/etc/kagu/forward.secret` et l'écrit aussi dans l'`.env` du proxy ; le secret
+n'est ni dans la route ni dans la base (R-D5-9), la route le cite par
+`{{kagu:KAGU_FORWARD_SECRET}}`. En SSO, la route fixe a deux routeurs par
+hôte, tous deux à la priorité maximale (R-D5-16), aux règles complémentaires :
+les chemins ouverts sans SSO ni secret (`/agent/`, `/ping/`, `/statut`,
+`/releases/` qu'`install.sh` télécharge (R-B1-12), et `/assets/`, `/theme.js`,
+`/favicon.svg` que charge la page de statut, déjà servis sans session),
+l'interface sur `Host(…) && !PathPrefix(…)…`. Coût : la règle de l'interface
+n'est pas `Host(…)` seule, ce que la lettre d'ARB-117 décrit ; `reservedHosts`
+y lit le même hôte. **Écart** : l'agent ne remplace pas encore la référence
+(T06-33, absent de « Dépend de ») ; le proxy de Kagu en SSO envoie donc la
+référence et `serve` refuse chaque requête de l'interface (échec fermé)
+jusqu'à T06-33 ; l'`.env` n'est écrit qu'après le premier déploiement.
+Un nom sous `sslip.io` ou
+`nip.io` est refusé (R-B1-17). Chaque ligne se coche par `step.Print`, avec les clés et les
 libellés de l'écran, et regarde d'abord l'état réel : relancé, setup coche
 « déjà fait » ce qui l'est, sans rien refaire (R-B1-3). Une ligne en échec
 s'écrit avec sa raison, le refus dit quoi faire, et setup s'arrête là
@@ -3505,12 +3526,18 @@ Redéployer, Passer à et Revenir) demande à restic ce qui précède
 | Cas | Ce qui se passe |
 | --- | --- |
 | Une base (`databasesOf`), une destination externe, et son plan d'office le sauvegarde (`planStateOf` : géré, environnement coché, pas sorti du plan) | Le plan rend `backup_before: "backup"`. Tout est jugé d'abord ; puis le geste est une chaîne `action.Chain` sous `chain:deploy:<service>:<id>` : `step.backup_before` lance `restic.backup` de la sauvegarde d'office (la première destination qui le porte), puis `step.files` envoie l'ordre. La requête rend le run de la sauvegarde (ou le refus de son envoi) ; la chaîne continue derrière elle, pour la vie de `serve` |
-| La sauvegarde ne réussit pas | La chaîne s'arrête : **aucun ordre de déploiement**. Le plan rend `backup_before_failed` (le run, sa raison) tant qu'aucun ordre du dossier n'est parti depuis ; la boîte offre « Déployer sans sauvegarde » (`without_backup: true` dans le corps), qui dit ce qu'il coûte ; l'audit de l'ordre porte alors `backup_before: skipped` |
+| La sauvegarde ne réussit pas | La chaîne s'arrête : **aucun ordre de déploiement**. Le plan rend `backup_before_failed` (le run, sa raison) tant qu'aucun ordre du dossier n'est parti depuis, et seulement pour un `restic.backup` qui porte une base (`deploy.carriesDatabase`) ; la boîte offre « Déployer sans sauvegarde » (`without_backup: true` dans le corps), qui dit ce qu'il coûte ; l'audit de l'ordre porte alors `backup_before: skipped` |
 | Une base, aucune destination | Le plan rend `no_destination` : l'ordre part seul, la boîte affiche `service.no_backup_warning` et « Ajouter une destination » |
 | Pas de base, environnement décoché, sorti du plan | Rien : l'ordre part seul |
 
 Le run de la sauvegarde porte le service (`service_id`) : le verrou du
-service tient pendant la sauvegarde (ARB-93). Aucune colonne ne note la
+service tient pendant la sauvegarde (ARB-93).
+**Après une restauration en place ratée** (R-D2-10) : l'instantané de sûreté
+est aussi un `restic.backup` du service, mais sans base. Raté, il n'est **pas**
+la sauvegarde d'avant : le plan ne rend pas `backup_before_failed`, la boîte ne
+dit pas « La sauvegarde d'avant a échoué » et n'offre pas « Déployer sans
+sauvegarde ». L'échec se lit sur la frise de la restauration
+(`step.restore.safety`). Aucune colonne ne note la
 sauvegarde d'avant : elle a son run, `restic_backups` son dernier passage.
 **Coût** : `serve` arrêté entre les deux maillons, rien n'est renvoyé, mais
 rien ne reprend le geste au démarrage (le `.env` tapé n'est gardé nulle

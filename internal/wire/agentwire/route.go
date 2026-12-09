@@ -2,6 +2,7 @@ package agentwire
 
 import (
 	"errors"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,6 +65,45 @@ var (
 	// l'agent lit l'hôte réservé.
 	FixedRouteName = brand.ID + routeFileSuffix
 )
+
+// La route fixe vers l'interface (R-ADR-5, R-D5-9) : un fichier déclaré du
+// proxy de la machine Kagu, que le serveur rend depuis public_url. Le proxy
+// joint serve par host-gateway (proxySeatHost).
+var (
+	// FixedRouteFile : la route fixe parmi les fichiers déclarés du proxy,
+	// dans le dossier routes/ de son conf_dir.
+	FixedRouteFile = path.Join(RoutesDirName, FixedRouteName)
+	// ForwardSecretKey : la variable de l'.env du proxy qui porte le secret
+	// du mode SSO ; la route fixe la cite, l'agent la remplit (R-D5-9).
+	ForwardSecretKey = strings.ToUpper(brand.ID) + "_FORWARD_SECRET"
+)
+
+// FixedRouteSSO : le SSO devant l'interface : l'adresse de son forwardAuth,
+// et les chemins qui ont leur propre preuve et ne passent pas par lui.
+type FixedRouteSSO struct {
+	ForwardAuth string
+	OpenPaths   []string
+}
+
+// RenderFixedRoute rend la route fixe vers serve, qui écoute servePort sur
+// docker0 (R-B1-8). Avec un SSO, l'en-tête du secret cite ForwardSecretKey :
+// aucun secret n'est écrit dans la route (R-D5-9).
+func RenderFixedRoute(hosts []string, servePort int, sso *FixedRouteSSO) (string, error) {
+	route := proxyroute.FixedRoute{
+		Name: brand.ID, Hosts: hosts, Target: "http://" + ProxySeatHostName + ":" + strconv.Itoa(servePort),
+	}
+	if sso != nil {
+		route.SSO = &proxyroute.FixedSSO{
+			ForwardAuth: sso.ForwardAuth, SecretHeader: brand.ProxySecretHeader,
+			SecretValue: FileRef(ForwardSecretKey), OpenPaths: sso.OpenPaths,
+		}
+	}
+	rendered, err := proxyroute.FixedRoutesFileOf(route)
+	if err != nil || len(rendered) > MaxRouteBytes {
+		return "", ErrRouteInvalid
+	}
+	return rendered, nil
+}
 
 var (
 	// ErrRouteInvalid : une adresse que la route ne peut pas porter.

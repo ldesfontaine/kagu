@@ -237,3 +237,21 @@ func TestR_D5_13_RealListenerIsSeen(t *testing.T) {
 		t.Fatalf("the listener on %d is not in %+v", port, lines)
 	}
 }
+
+// Q-T07-11-1 : setup dit qui tient 80 et 443 par le même lecteur que la clé,
+// et ne nomme que le compte : root tient 80 en IPv4 et en IPv6, 443 en IPv6
+// (un compte, une fois) ; le port 8080 (uid 990) n'est pas demandé.
+func TestHoldersOf_NamesTheAccountsThatListenOnThePorts(t *testing.T) {
+	source := fake(writeProc(t, listeningTCP, listeningTCP6))
+	holders, err := HoldersOf(source, []int{80, 443})
+	if err != nil || !slices.Equal(holders, []string{"root"}) {
+		t.Fatalf("holders %v, %v", holders, err)
+	}
+	free, err := HoldersOf(source, []int{81})
+	if err != nil || len(free) != 0 {
+		t.Fatalf("a free port has holders %v, %v", free, err)
+	}
+	if _, err := HoldersOf(Source{ProcNet: t.TempDir() + "/absent"}, []int{80}); err == nil {
+		t.Fatal("an unreadable table says the ports are free")
+	}
+}

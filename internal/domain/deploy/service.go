@@ -268,7 +268,10 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 // planBackupBefore dit au plan ce que la sauvegarde d'avant fera
 // (restic.BeforeDeploy), et la dernière sauvegarde d'avant ratée quand aucun
 // ordre du dossier n'est parti depuis : le déploiement qu'elle précédait n'est
-// pas parti, l'écran dit sa raison et offre de déployer sans elle.
+// pas parti, l'écran dit sa raison et offre de déployer sans elle. Seule une
+// sauvegarde qui porte une base compte : celle d'avant n'existe que pour un
+// service qui en a une (BeforeDeploy), alors que l'instantané de sûreté d'une
+// restauration en place, aussi un restic.backup du service, n'en a pas (R-D2-10).
 func (s *Service) planBackupBefore(ctx context.Context, plan *Plan) error {
 	if s.backups == nil {
 		return nil
@@ -283,10 +286,20 @@ func (s *Service) planBackupBefore(ctx context.Context, plan *Plan) error {
 		return fmt.Errorf("read last backup before deploy: %w", err)
 	}
 	isLater := plan.LastRun == nil || backup.RequestedAt.After(plan.LastRun.RequestedAt)
-	if found && isLater && backup.State.IsFinished() && backup.State != action.StateSucceeded {
+	if found && isLater && carriesDatabase(backup) && backup.State.IsFinished() && backup.State != action.StateSucceeded {
 		plan.BackupBeforeFailed = &backup
 	}
 	return nil
+}
+
+// carriesDatabase dit si l'ordre de sauvegarde envoyé porte une base ; un
+// ordre illisible ne compte pas comme la sauvegarde d'avant.
+func carriesDatabase(backup action.Run) bool {
+	var params agentwire.ResticBackupParams
+	if err := json.Unmarshal(backup.Params, &params); err != nil {
+		return false
+	}
+	return len(params.Databases) > 0
 }
 
 // rootOf rend la racine des services de l'agent d'une machine ; celle par
