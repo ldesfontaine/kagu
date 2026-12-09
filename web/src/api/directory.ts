@@ -47,6 +47,8 @@ export interface UnitComposeFields {
   // 0 : aucune limite.
   memory_limit_mb: number;
   env: Record<string, string>;
+  // L'aide de chaque réglage de env qui en a une, tirée des commentaires d'un .env collé.
+  env_help: Record<string, string>;
   expose: string[];
   depends_on: string[];
   health: UnitHealth | null;

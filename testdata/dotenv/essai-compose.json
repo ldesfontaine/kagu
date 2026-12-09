@@ -1,0 +1,65 @@
+{
+  "refused": false,
+  "variables": [
+    {
+      "name": "A",
+      "value": "valeur-secrete"
+    },
+    {
+      "name": "B",
+      "value": "valeur-secrete é/+"
+    },
+    {
+      "name": "C",
+      "value": "ab#cdefgh"
+    },
+    {
+      "name": "D",
+      "value": "ab # cdef"
+    },
+    {
+      "name": "E",
+      "value": "tabsecret1\t# commentaire apres tab"
+    },
+    {
+      "name": "F",
+      "value": "simple # entre quotes"
+    },
+    {
+      "name": "G",
+      "value": "espaces-autour"
+    },
+    {
+      "name": "H",
+      "value": "multi\nligne-secrete"
+    },
+    {
+      "name": "I",
+      "value": "valeur#collee"
+    },
+    {
+      "name": "J",
+      "value": "quote\"dedans\"valeur"
+    },
+    {
+      "name": "K",
+      "value": "echap \" guillemet"
+    },
+    {
+      "name": "L",
+      "value": "dollar $PAS_INTERPOLE"
+    },
+    {
+      "name": "M",
+      "value": "prevaleur-secretepost"
+    },
+    {
+      "name": "N",
+      "value": "valeur-exportee"
+    },
+    {
+      "name": "O",
+      "value": "valeur-sans-commentaire"
+    }
+  ]
+}

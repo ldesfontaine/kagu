@@ -129,6 +129,7 @@ type Unit struct {
 	// Le vocabulaire Compose d'une unité gérée (D1 §5). Health : secondes
 	// entières, comme la forme JSON d'agentwire.ComposeHealth.
 	Env           map[string]string
+	EnvHelp       map[string]string
 	Expose        []string
 	DependsOn     []string
 	Health        *agentwire.ComposeHealth

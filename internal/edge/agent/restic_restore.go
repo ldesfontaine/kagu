@@ -35,7 +35,9 @@ import (
 //     exports de ses bases déposés dedans. Le serveur a arrêté le service et
 //     pris l'instantané de sûreté avant d'envoyer l'ordre ; la destination
 //     vient du service, jamais d'un chemin de l'ordre ;
-//   - à l'essai (R-E3-20) : la copie est faite à côté, contrôlée, effacée.
+//   - à l'essai (R-E3-20) : la copie est faite à côté, contrôlée, effacée ;
+//   - à la place d'une machine perdue (R-E3-11) : le dossier du service, absent
+//     de cette machine, est posé ; présent, l'ordre est refusé sans rien écrire.
 const (
 	resticRestoreTimeout = 55 * time.Minute
 	restoreTempPrefix    = ".restaure-tmp-"
@@ -91,14 +93,22 @@ func judgeRestore(order judgedOrder, capabilities []agentpolicy.Capability, root
 		return resticRestoreJob{}, refused(agentwire.ActionRefused, agentwire.ReasonResticNotProvisioned)
 	}
 	destination := agentwire.RestoreDestination(params.Path, params.Stamp)
+	replacing := params.Mode == agentwire.RestoreModeReplace
 	if params.Service != "" {
 		folder, reason := serviceDirectory(root, params.Service)
+		if replacing {
+			folder, reason = absentServiceDirectory(root, params.Service)
+		}
 		if reason != "" {
 			return resticRestoreJob{}, refused(agentwire.ActionRefused, reason)
 		}
 		destination = folder
 	}
-	if reason := restoreDestinationReason(capabilities, destination, params.Service != ""); reason != "" {
+	reason := restoreDestinationReason(capabilities, destination, params.Service != "")
+	if replacing {
+		reason = replaceDestinationReason(capabilities, destination)
+	}
+	if reason != "" {
 		return resticRestoreJob{}, refused(agentwire.ActionRefused, reason)
 	}
 	if params.Mode == agentwire.RestoreModeInPlace {
@@ -144,6 +154,16 @@ func restoreDestinationReason(capabilities []agentpolicy.Capability, destination
 		return agentwire.ReasonPathExists
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return agentwire.ReasonPathUnwritable
+	}
+	return ""
+}
+
+// replaceDestinationReason : vide si files.write couvre le dossier du projet du
+// service. Il peut manquer encore : il se crée sous le droit, un lien refusé à
+// chaque étage (openDestination) ; les étages présents sont déjà jugés.
+func replaceDestinationReason(capabilities []agentpolicy.Capability, destination string) string {
+	if !agentpolicy.CoversPath(capabilities, agentpolicy.CapabilityFilesWrite, filepath.Dir(destination)) {
+		return agentwire.ReasonPathOutsideRight
 	}
 	return ""
 }
@@ -198,7 +218,7 @@ func (s *resticSource) restore(ctx context.Context, job resticRestoreJob) ([]age
 		}
 		return nil, refuseWith(agentwire.ReasonPathUnwritable, err)
 	}
-	parent, err := openDestination(job.granted, filepath.Dir(job.destination), false)
+	parent, err := openDestination(job.granted, filepath.Dir(job.destination), job.params.Mode == agentwire.RestoreModeReplace)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +289,7 @@ func (rs restoreSession) restorePart(ctx context.Context, job resticRestoreJob, 
 		found, err := examine(parent, restored, part)
 		return append(lines, found...), err
 	}
-	placed, err := place(parent, restored, job.destination, part)
+	placed, err := place(parent, restored, job.destination, part, job.params.Mode)
 	return append(lines, placed...), err
 }
 
@@ -341,9 +361,12 @@ func (rs restoreSession) fetch(ctx context.Context, parent *os.Root, snapshot, i
 // l'ancien (déplacé d'abord, effacé seulement quand le nouveau est en place :
 // l'instantané de sûreté du serveur couvre le reste) ; l'export d'une base est
 // déposé dans ce dossier.
-func place(parent *os.Root, restored, folder string, part agentwire.RestorePart) ([]agentwire.OutputLine, error) {
+func place(parent *os.Root, restored, folder string, part agentwire.RestorePart, mode string) ([]agentwire.OutputLine, error) {
 	name := filepath.Base(folder)
 	info, err := parent.Lstat(name)
+	if mode == agentwire.RestoreModeReplace && part.Kind == agentwire.ResticPartFolder {
+		return placeAbsent(parent, restored, name, err)
+	}
 	if err != nil || !info.IsDir() {
 		return nil, failWith(agentwire.ReasonServiceDirMissing, errors.New("the service folder is not a folder"))
 	}
@@ -370,6 +393,22 @@ func place(parent *os.Root, restored, folder string, part agentwire.RestorePart)
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	_ = parent.RemoveAll(old)
+	return []agentwire.OutputLine{stdout("restored folder " + name)}, nil
+}
+
+// placeAbsent pose le dossier d'un service venu d'une machine perdue : rien ne
+// doit être là (lstat de name en échec « absent ») ; sinon refusé, sans rien
+// écrire, c'est la première partie.
+func placeAbsent(parent *os.Root, restored, name string, lstat error) ([]agentwire.OutputLine, error) {
+	if lstat == nil {
+		return nil, refuseWith(agentwire.ReasonPathExists, errors.New("the service folder is already on this machine"))
+	}
+	if !errors.Is(lstat, fs.ErrNotExist) {
+		return nil, refuseWith(agentwire.ReasonPathUnwritable, lstat)
+	}
+	if err := parent.Rename(restored, name); err != nil {
+		return nil, failWith(agentwire.ReasonPathUnwritable, err)
+	}
 	return []agentwire.OutputLine{stdout("restored folder " + name)}, nil
 }
 

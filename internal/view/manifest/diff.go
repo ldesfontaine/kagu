@@ -85,6 +85,12 @@ func (d *fieldDiff) environment(field string, before, after map[string]string) {
 	}
 }
 
+func (d *fieldDiff) help(field string, before, after map[string]string) {
+	if !maps.Equal(before, after) {
+		d.fields = append(d.fields, FieldChange{Field: field, Before: directory.HelpSummary(before), After: directory.HelpSummary(after)})
+	}
+}
+
 func (d *fieldDiff) health(field string, before, after *agentwire.ComposeHealth) {
 	if !sameHealth(before, after) {
 		d.fields = append(d.fields, FieldChange{Field: field, Before: directory.HealthSummary(before), After: directory.HealthSummary(after)})
@@ -216,6 +222,7 @@ func diffUnit(diff *fieldDiff, before, after directory.UnitDefinition) {
 	diff.list(prefix+"ports", before.Ports, after.Ports)
 	diff.text(prefix+"data", directory.DataMountsSummary(before.DataMounts), directory.DataMountsSummary(after.DataMounts))
 	diff.environment(prefix+"env", before.Env, after.Env)
+	diff.help(prefix+"env_help", before.EnvHelp, after.EnvHelp)
 	diff.list(prefix+"expose", before.Expose, after.Expose)
 	diff.list(prefix+"depends_on", before.DependsOn, after.DependsOn)
 	diff.health(prefix+"health", before.Health, after.Health)

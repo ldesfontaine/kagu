@@ -106,27 +106,54 @@ func databaseDirectory(capabilities []agentpolicy.Capability, stateRoot string) 
 // est résolue d'abord. Les volumes nommés de Docker n'y sont pas : ce sont
 // des parties à part.
 func serviceDirectory(root, folder string) (string, string) {
+	directory, exists, reason := lookServiceDirectory(root, folder)
+	if reason == "" && !exists {
+		reason = agentwire.ReasonServiceDirMissing
+	}
+	if reason != "" {
+		return "", reason
+	}
+	return directory, ""
+}
+
+// absentServiceDirectory rend le chemin du dossier d'un service qui n'est pas
+// encore sur cette machine (R-E3-11) : présent, il est refusé ; les étages qui
+// existent se jugent comme ceux de serviceDirectory.
+func absentServiceDirectory(root, folder string) (string, string) {
+	directory, exists, reason := lookServiceDirectory(root, folder)
+	if reason == "" && exists {
+		reason = agentwire.ReasonPathExists
+	}
+	if reason != "" {
+		return "", reason
+	}
+	return directory, ""
+}
+
+// lookServiceDirectory juge le dossier d'un service sous la racine résolue,
+// étage par étage, et dit s'il existe.
+func lookServiceDirectory(root, folder string) (directory string, exists bool, reason string) {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return "", agentwire.ReasonServiceDirMissing
+		return "", false, agentwire.ReasonServiceDirMissing
 	}
 	base, err := os.OpenRoot(resolvedRoot)
 	if err != nil {
-		return "", agentwire.ReasonServiceDirMissing
+		return "", false, agentwire.ReasonServiceDirMissing
 	}
 	defer base.Close()
 	dir, err := serviceDir(base, folder, openStages)
 	var failed *orderError
 	switch {
 	case errors.As(err, &failed):
-		return "", failed.reason
+		return "", false, failed.reason
 	case err != nil:
-		return "", agentwire.ReasonPathUnwritable
-	case dir == nil:
-		return "", agentwire.ReasonServiceDirMissing
+		return "", false, agentwire.ReasonPathUnwritable
+	case dir != nil:
+		_ = dir.Close()
+		exists = true
 	}
-	_ = dir.Close()
-	return filepath.Join(resolvedRoot, filepath.FromSlash(folder)), ""
+	return filepath.Join(resolvedRoot, filepath.FromSlash(folder)), exists, ""
 }
 
 // linkFiles sont les chemins absolus d'un lien que restic lit lui-même. s3 est

@@ -159,7 +159,7 @@ func TestSetUnitUpdatePolicy_TellsTheMachine(t *testing.T) {
 }
 
 // Modifier le service redit la politique de chacune de ses unités, et prévient
-// la machine : l'ancienne comme la nouvelle quand il en change.
+// sa machine ; remplacer la machine prévient l'ancienne comme la nouvelle.
 func TestUpdateService_WritesThePolicyAndTellsBothMachines(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
@@ -167,11 +167,10 @@ func TestUpdateService_WritesThePolicyAndTellsBothMachines(t *testing.T) {
 	b.directory.SetAssigner(assigner)
 	created := mustCreate(t, b, composeDefinition(remoteID))
 
-	definition := composeDefinition(machine.LocalID)
+	definition := composeDefinition(remoteID)
 	definition.Units[0].ID = created.Units[0].ID
 	definition.Units[0].UpdatePolicy = container.PolicyIgnore
 	definition.Units[1].ID = created.Units[1].ID
-	before := len(assigner.told())
 
 	updated, err := b.directory.UpdateService(ctx, created.ID, definition)
 
@@ -180,6 +179,10 @@ func TestUpdateService_WritesThePolicyAndTellsBothMachines(t *testing.T) {
 	}
 	if updated.Units[0].UpdatePolicy != container.PolicyIgnore || updated.Units[1].UpdatePolicy != container.PolicyWatch {
 		t.Fatalf("unités = %+v", updated.Units)
+	}
+	before := len(assigner.told())
+	if _, err := b.directory.ReplaceMachine(ctx, remoteID, machine.LocalID); err != nil {
+		t.Fatal(err)
 	}
 	told := assigner.told()[before:]
 	if !slices.Contains(told, remoteID) || !slices.Contains(told, machine.LocalID) {

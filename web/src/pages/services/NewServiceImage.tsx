@@ -8,6 +8,7 @@ import { Fold } from "../../components/Disclosure";
 import { Failure } from "../../components/Failure";
 import { Field, Input, Textarea } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
+import { PasteEnvModal } from "../../components/PasteEnvModal";
 import { ModalForm } from "../../components/ModalForm";
 import { useAction } from "../../hooks/useAction";
 import { useT } from "../../i18n/context";
@@ -27,6 +28,7 @@ import {
   splitImage,
   type DeclaredAndDeployed,
 } from "../../lib/newServiceImage";
+import type { PasteChanges } from "../../lib/dotenv";
 import { mainEnvironmentOf } from "../../lib/projects";
 
 // « Nouveau service › Une image » : quatre champs (image, port, projet,
@@ -195,6 +197,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
             spellCheck={false}
           />
         </Field>
+        <PastedVariables unitName={name} pasted={more.pasted} onPaste={(pasted) => setMore({ ...more, pasted })} />
         <Field label={t("service.health_label")} htmlFor="new-service-health" help={t("service.health_help")}>
           <Input
             id="new-service-health"
@@ -240,6 +243,32 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
         </Button>
       </Fold>
     </ModalForm>
+  );
+}
+
+// « Coller un .env » sous Variables : l'aperçu de la fenêtre remplit le
+// formulaire (R-D3-12). Rien ne part avant « Déployer » : les valeurs de secret
+// collées ne sont pas gardées, la page n'a nulle part où les poser.
+function PastedVariables({ unitName, pasted, onPaste }: { unitName: string; pasted: PasteChanges | null; onPaste: (pasted: PasteChanges) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <Button onClick={() => setOpen(true)}>{t("variables.paste")}</Button>
+      {pasted !== null && <p className="secondary">{t("variables.paste_applied", Object.keys(pasted.settings).length, pasted.secrets.length)}</p>}
+      {open && (
+        <PasteEnvModal
+          units={[{ name: unitName, env: {} }]}
+          variables={[]}
+          busy={false}
+          onApply={(changes) => {
+            onPaste(changes);
+            setOpen(false);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
   );
 }
 

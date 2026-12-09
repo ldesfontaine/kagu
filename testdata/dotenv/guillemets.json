@@ -1,0 +1,49 @@
+{
+  "refused": false,
+  "variables": [
+    {
+      "name": "NEWLINE_DOUBLE",
+      "value": "a\nb"
+    },
+    {
+      "name": "NEWLINE_SINGLE",
+      "value": "a\\nb"
+    },
+    {
+      "name": "TAB_DOUBLE",
+      "value": "tab\tici"
+    },
+    {
+      "name": "DOLLAR_ESCAPED",
+      "value": "a$b"
+    },
+    {
+      "name": "DOLLAR_DOUBLED",
+      "value": "$double"
+    },
+    {
+      "name": "BACKSLASH_BARE",
+      "value": "a\\\\b"
+    },
+    {
+      "name": "BACKSLASH_DOUBLE",
+      "value": "a\\b"
+    },
+    {
+      "name": "EMPTY_DOUBLE",
+      "value": ""
+    },
+    {
+      "name": "EMPTY_SINGLE",
+      "value": ""
+    },
+    {
+      "name": "SPACED_QUOTES",
+      "value": "x"
+    },
+    {
+      "name": "GLUED_COMMENT",
+      "value": "y"
+    }
+  ]
+}

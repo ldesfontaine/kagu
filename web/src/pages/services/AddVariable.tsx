@@ -4,31 +4,34 @@ import { Checkbox, Field, Input } from "../../components/Field";
 import { Choice } from "../../components/Choice";
 import { ModalForm } from "../../components/ModalForm";
 import { Select } from "../../components/Select";
+import type { NewVariableKind } from "../../components/VariableTable";
 import { useT } from "../../i18n/context";
 import type { UnitSettings } from "../../lib/variables";
 import type { ApiError } from "../../api/client";
 
 export type NewVariable = { kind: "setting"; unitName: string; name: string; value: string } | { kind: "secret"; name: string; required: boolean };
 
-const kinds = ["setting", "secret"] as const;
+const kinds = ["setting", "secret"] as const satisfies readonly NewVariableKind[];
 
 // « Ajouter… » : un réglage (sa valeur se voit) ou un secret (son nom seul ;
 // la valeur se pose sur la machine). Le serveur juge le nom.
 export function AddVariable({
   units,
+  initialKind,
   busy,
   error,
   onAdd,
   onClose,
 }: {
   units: readonly UnitSettings[];
+  initialKind: NewVariableKind;
   busy: boolean;
   error: ApiError | null;
   onAdd: (variable: NewVariable) => void;
   onClose: () => void;
 }) {
   const t = useT();
-  const [kind, setKind] = useState<(typeof kinds)[number]>("setting");
+  const [kind, setKind] = useState<NewVariableKind>(initialKind);
   const [unitName, setUnitName] = useState(units[0]?.name ?? "");
   const [name, setName] = useState("");
   const [value, setValue] = useState("");

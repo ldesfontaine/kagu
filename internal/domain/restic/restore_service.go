@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
-	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -31,12 +31,18 @@ var (
 	ErrRestoreNoPoint = refusal.Conflict("restic.restore_no_point", "no successful backup of this service finished before that moment")
 )
 
-// Lives est ce que la chaîne demande au service déployé : s'arrêter, repartir
-// et dire s'il est sain (le composant deploy, T06-12 et T09-16).
+// Lives est ce que la chaîne demande au service déployé : s'arrêter et repartir
+// (le composant deploy, T06-12) ; dire s'il est sain (T09-16) ; être redéployé,
+// sans .env envoyé (env nil : celui que la restauration a posé reste) ni
+// sauvegarde d'avant, à la place d'une machine perdue (R-E3-11) ; et dire
+// d'avance si la machine qui prend la place pourra le redéployer (la règle du
+// droit reste à deploy).
 type Lives interface {
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Health(ctx context.Context, serviceID string) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
+	JudgeRedeployOn(ctx context.Context, serviceID string, target machine.Status) error
 }
 
 // SetLives branche les gestes du service déployé que la restauration en place
@@ -455,11 +461,7 @@ func succeeded(run action.Run) error {
 }
 
 func (s *Service) freshRestoreSubject(current Backup) (string, error) {
-	fresh, err := ident.New()
-	if err != nil {
-		return "", fmt.Errorf("draw restore subject: %w", err)
-	}
-	return restoreSubjectPrefix + current.ID + ":" + fresh, nil
+	return freshSubject(restoreSubjectPrefix + current.ID)
 }
 
 // auditRestore garde qui, quoi, quel mode et les instantanés exacts restaurés.

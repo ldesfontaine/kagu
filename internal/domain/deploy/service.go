@@ -242,11 +242,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
 	}
 	root := rootOf(target)
-	// Le droit du prochain geste.
-	needed := agentpolicy.CapabilityDockerDeploy
-	if deployed {
-		needed = agentpolicy.CapabilityDockerUpdate
-	}
+	needed := neededRight(deployed)
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
 		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
@@ -360,6 +356,34 @@ func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, lab
 // changé. env nil laisse l'.env de la machine où il est.
 func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
 	return s.send(ctx, serviceID, env, label, true, withoutBackup, nil)
+}
+
+// neededRight est le droit du prochain geste : docker.update pour un service
+// déployé, docker.deploy sinon.
+func neededRight(deployed bool) string {
+	if deployed {
+		return agentpolicy.CapabilityDockerUpdate
+	}
+	return agentpolicy.CapabilityDockerDeploy
+}
+
+// JudgeRedeployOn refuse d'avance ce que le redéploiement du service par
+// target refuserait : le droit du prochain geste et les genres docker du jour.
+// « Remplacer par cette machine » l'appelle avant que le service change de
+// machine (R-B2-8) : une chaîne refuse avant son premier maillon.
+func (s *Service) JudgeRedeployOn(ctx context.Context, serviceID string, target machine.Status) error {
+	declared, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	needed := neededRight(isDeployed(declared))
+	if target.Agent.Fit(needed, "", action.OrderEnd(s.now())).State == agentpolicy.FitMissing {
+		return refusal.Missing(ErrRightMissing, needed, target.ID)
+	}
+	if !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds) {
+		return ErrAgentTooOld
+	}
+	return nil
 }
 
 // Upgrade passe une unité d'un service déployé à la version que l'agent

@@ -1,6 +1,6 @@
 // Package s3probe parle à un stockage S3 juste assez pour éprouver ce que des
 // identifiants permettent : écrire, effacer, relire et effacer une version
-// d'un objet, lister les versions ou les objets sous un préfixe. Chaque
+// d'un objet, lister les versions, les objets ou les dossiers sous un préfixe. Chaque
 // requête est signée en AWS Signature V4, en chemin (« /<seau>/<clé> »). Le
 // client ne rend que le statut HTTP : le corps d'une réponse est un texte du
 // fournisseur, non fiable, qui n'entre dans aucun verdict. Rien n'est
@@ -80,25 +80,40 @@ type Version struct {
 // ListVersions rend les versions des objets sous le préfixe, et le statut.
 // Une réponse 200 qui ne se lit pas rend une erreur.
 func (c Client) ListVersions(ctx context.Context, prefix string) ([]Version, int, error) {
-	response, err := c.do(ctx, http.MethodGet, "", url.Values{"versions": {""}, "prefix": {prefix}}, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, response.StatusCode, nil
-	}
-	content, err := fsx.ReadLimited(response.Body, maxListingBytes)
-	if err != nil {
-		return nil, response.StatusCode, err
-	}
 	var listing struct {
 		Versions []Version `xml:"Version"`
 	}
-	if err := xml.Unmarshal(content, &listing); err != nil {
-		return nil, response.StatusCode, err
+	status, err := c.list(ctx, url.Values{"versions": {""}, "prefix": {prefix}}, &listing)
+	return listing.Versions, status, err
+}
+
+// ListFolders rend les « dossiers » juste sous le préfixe (qui finit par
+// « / »), chacun avec sa barre finale, et le statut : les dépôts d'une
+// destination, un par machine. Au plus une page : une destination n'a pas
+// mille machines.
+func (c Client) ListFolders(ctx context.Context, prefix string) ([]string, int, error) {
+	var listing struct {
+		Folders []string `xml:"CommonPrefixes>Prefix"`
 	}
-	return listing.Versions, response.StatusCode, nil
+	status, err := c.list(ctx, url.Values{"list-type": {"2"}, "prefix": {prefix}, "delimiter": {"/"}}, &listing)
+	return listing.Folders, status, err
+}
+
+// list joue une liste du seau et lit sa réponse XML, bornée, dans listing.
+func (c Client) list(ctx context.Context, query url.Values, listing any) (int, error) {
+	response, err := c.do(ctx, http.MethodGet, "", query, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return response.StatusCode, nil
+	}
+	content, err := fsx.ReadLimited(response.Body, maxListingBytes)
+	if err != nil {
+		return response.StatusCode, err
+	}
+	return response.StatusCode, xml.Unmarshal(content, listing)
 }
 
 func versionQuery(versionID string) url.Values {

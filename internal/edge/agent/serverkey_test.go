@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,6 +131,37 @@ func TestR_A3_14_TrustSetReplacesTheKey(t *testing.T) {
 	}
 	if accepted := b.runner.currentPolicy().AcceptedServerKey(); !newPublic.Equal(ed25519.PublicKey(accepted)) {
 		t.Fatalf("the agent reports %x", accepted)
+	}
+}
+
+// R-E3-3, critères 4 et 15 d'E3 : après setup --restore, le serveur signe
+// d'une clé neuve. Une autre machine refuse ses ordres (bad_signature) tant que
+// root n'a pas collé la ligne que l'accueil lui donne ; collée, la ligne est un
+// « trust set » qui pose la neuve seule : ses ordres passent, et ceux que
+// signerait l'ancienne clé, peut-être volée avec la sauvegarde, sont refusés.
+func TestR_E3_3_AnotherMachineTakesTheRestoredServerKeyOnlyByTheTrustSetLine(t *testing.T) {
+	b := migrate(t, newOrderBench(t))
+	if result := b.pingAt(t, 1, b.private); result.State != agentwire.ActionSucceeded {
+		t.Fatalf("the key of the lost server signed: %+v", result)
+	}
+	newPublic, newPrivate := newServerKey(t)
+	if result := b.pingAt(t, 2, newPrivate); result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonBadSignature {
+		t.Fatalf("an order of the restored server before trust set: %+v", result)
+	}
+	fields := strings.Fields(agentpolicy.ServerKeyLine(newPublic))
+	if len(fields) < 4 || !slices.Equal(fields[len(fields)-4:len(fields)-1], []string{"trust", "set", agentpolicy.TrustServerKey}) {
+		t.Fatalf("the line is not « trust set server-key <key> »: %v", fields)
+	}
+	pasted, err := base64.StdEncoding.DecodeString(fields[len(fields)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.trustKey(t, TrustSet, pasted, 0)
+	if result := b.pingAt(t, 3, newPrivate); result.State != agentwire.ActionSucceeded {
+		t.Fatalf("an order of the restored server after trust set: %+v", result)
+	}
+	if result := b.pingAt(t, 4, b.private); result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonBadSignature {
+		t.Fatalf("an order signed by the old key after trust set: %+v", result)
 	}
 }
 
