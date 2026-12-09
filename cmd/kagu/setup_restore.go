@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -107,7 +108,9 @@ func (r *setupRun) restoreDatabase(ctx context.Context) (step.State, string, err
 	if err != nil {
 		return "", "", err
 	}
-	work, err := os.MkdirTemp("", brand.ID+"-restore-")
+	// Sous le dossier d'état, pas sous /tmp : tmpfs sur Debian 13, trop petit
+	// pour une archive, et même système de fichiers que la cible.
+	work, err := os.MkdirTemp(r.paths.stateDir, ".restore-")
 	if err != nil {
 		return "", "", err
 	}
@@ -265,21 +268,40 @@ func latestDatabaseArchive(folder string) (fetchedArchive, error) {
 	if err != nil {
 		return fetchedArchive{}, err
 	}
-	var found fetchedArchive
+	var names []string
 	for _, entry := range entries {
-		name := entry.Name()
-		switch {
-		case !entry.Type().IsRegular():
-		case agentwire.IsBackupFileOf(name, brand.ID) && name > filepath.Base(found.path):
-			found.path = filepath.Join(folder, name)
-		case agentwire.IsBackupKeyFile(name):
-			found.keys = append(found.keys, filepath.Join(folder, name))
+		if entry.Type().IsRegular() {
+			names = append(names, entry.Name())
 		}
 	}
-	if found.path == "" || len(found.keys) == 0 {
-		return fetchedArchive{}, errNoDatabaseArchive
+	archive, keys, err := pickDatabaseFiles(names)
+	if err != nil {
+		return fetchedArchive{}, err
+	}
+	found := fetchedArchive{path: filepath.Join(folder, archive)}
+	for _, key := range keys {
+		found.keys = append(found.keys, filepath.Join(folder, key))
 	}
 	return found, nil
+}
+
+// pickDatabaseFiles choisit, parmi des noms de fichiers, la plus récente
+// archive de la base et les clés scellées : seuls ceux-là se ramènent du dépôt.
+func pickDatabaseFiles(names []string) (string, []string, error) {
+	var archive string
+	var keys []string
+	for _, name := range names {
+		switch {
+		case agentwire.IsBackupFileOf(name, brand.ID) && name > archive:
+			archive = name
+		case agentwire.IsBackupKeyFile(name):
+			keys = append(keys, name)
+		}
+	}
+	if archive == "" || len(keys) == 0 {
+		return "", nil, errNoDatabaseArchive
+	}
+	return archive, keys, nil
 }
 
 // extractDatabase ouvre une clé scellée par la phrase de la base, celle que
@@ -440,13 +462,47 @@ func (f resticFetcher) FetchDatabaseFolder(ctx context.Context, storage restoreS
 	if len(snapshots) == 0 {
 		return errNoDatabaseSnapshot
 	}
+	listing, err := restic.ListSnapshot(f.binary, restic.S3Place(repository), passwordFile, snapshots[0].ID)
+	if err != nil {
+		return err
+	}
+	output, err = runRestic(ctx, listing)
+	if err != nil {
+		return err
+	}
+	wanted, err := databaseFilesIn(output)
+	if err != nil {
+		return err
+	}
 	restore, err := restic.RestoreSnapshot(f.binary, restic.Repository{Path: restic.PathS3, S3: &repository, PasswordFile: passwordFile},
-		snapshots[0].ID, target, brand.AgentDatabaseBackupsDir)
+		snapshots[0].ID, target, wanted...)
 	if err != nil {
 		return err
 	}
 	_, err = runRestic(ctx, restore)
 	return err
+}
+
+// databaseFilesIn lit la liste d'un instantané (restic ls --json) et rend les
+// chemins de la dernière archive de la base et des clés scellées, seuls à
+// ramener : le dossier peut porter des archives de 64 Gio chacune.
+func databaseFilesIn(listing []byte) ([]string, error) {
+	var names []string
+	for _, line := range bytes.Split(listing, []byte("\n")) {
+		node, isFile := restic.ParseNode(line)
+		if isFile && filepath.Dir(node.Path) == brand.AgentDatabaseBackupsDir {
+			names = append(names, filepath.Base(node.Path))
+		}
+	}
+	archive, keys, err := pickDatabaseFiles(names)
+	if err != nil {
+		return nil, err
+	}
+	wanted := []string{filepath.Join(brand.AgentDatabaseBackupsDir, archive)}
+	for _, key := range keys {
+		wanted = append(wanted, filepath.Join(brand.AgentDatabaseBackupsDir, key))
+	}
+	return wanted, nil
 }
 
 // runRestic lance la commande telle que restic la compose, sans shell, et

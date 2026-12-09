@@ -36,6 +36,9 @@ type fakeStorage struct {
 	// Ce que setup a demandé : le dépôt, le mot de passe du fichier.
 	fetched  []string
 	password string
+	// Où setup a demandé de ramener, et le mode de ce dossier à ce moment.
+	targets    []string
+	targetMode os.FileMode
 }
 
 func (s *fakeStorage) Repositories(context.Context, restoreStorage) ([]string, error) {
@@ -44,6 +47,10 @@ func (s *fakeStorage) Repositories(context.Context, restoreStorage) ([]string, e
 
 func (s *fakeStorage) FetchDatabaseFolder(_ context.Context, _ restoreStorage, repoPath, passwordFile, target string) error {
 	s.fetched = append(s.fetched, repoPath)
+	s.targets = append(s.targets, target)
+	if info, err := os.Stat(filepath.Dir(target)); err == nil {
+		s.targetMode = info.Mode().Perm()
+	}
 	password, err := os.ReadFile(passwordFile) // #nosec G304 -- le fichier que setup a écrit dans son dossier de travail.
 	if err != nil {
 		return err
@@ -272,4 +279,62 @@ func readSetupJSON(t *testing.T, b *setupBench) string {
 		t.Fatal(err)
 	}
 	return string(content)
+}
+
+// R-ARB136-1 : le dossier de travail est sous le dossier d'état (même système
+// de fichiers que la cible, jamais /tmp en tmpfs), en 0700, et effacé en fin
+// d'étape.
+func TestR_ARB136_1_RestoreWorkDirIsUnderTheStateDir(t *testing.T) {
+	lost := newLostServer(t, "")
+	fresh, out, err := lost.restoreOn(t, "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(lost.storage.targets) != 1 {
+		t.Fatalf("un seul dossier demandé : %v", lost.storage.targets)
+	}
+	work := filepath.Dir(lost.storage.targets[0])
+	if filepath.Dir(work) != fresh.paths.stateDir {
+		t.Errorf("le dossier de travail %q est hors du dossier d'état %q", work, fresh.paths.stateDir)
+	}
+	if lost.storage.targetMode != 0o700 {
+		t.Errorf("mode du dossier de travail : %o, attendu 700", lost.storage.targetMode)
+	}
+	if _, err := os.Stat(work); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("le dossier de travail reste après l'étape : %v", err)
+	}
+}
+
+// R-ARB136-2 : de l'instantané, setup ne ramène que la plus récente archive et
+// les clés scellées, jamais les archives plus anciennes ni un autre fichier.
+func TestR_ARB136_2_RestoreFetchesOnlyTheLatestArchiveAndTheKeys(t *testing.T) {
+	dir := brand.AgentDatabaseBackupsDir
+	night := time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC)
+	oldest := agentwire.BackupFileName(agentwire.DatabaseSubject, night.Add(-48*time.Hour))
+	older := agentwire.BackupFileName(agentwire.DatabaseSubject, night.Add(-24*time.Hour))
+	latest := agentwire.BackupFileName(agentwire.DatabaseSubject, night)
+	keyA, keyB := agentwire.BackupKeyFileName("0123456789abcdef"), agentwire.BackupKeyFileName("fedcba9876543210")
+	var listing strings.Builder
+	listing.WriteString(`{"struct_type":"snapshot","id":"x"}` + "\n")
+	for _, name := range []string{oldest, latest, older, keyA, "notes.txt", keyB} {
+		listing.WriteString(`{"struct_type":"node","type":"file","path":"` + dir + "/" + name + `","size":1}` + "\n")
+	}
+	listing.WriteString(`{"struct_type":"node","type":"file","path":"` + dir + `/sub/` + agentwire.BackupFileName(agentwire.DatabaseSubject, night.Add(time.Hour)) + `","size":1}` + "\n")
+	wanted, err := databaseFilesIn([]byte(listing.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{dir + "/" + latest, dir + "/" + keyA, dir + "/" + keyB}
+	if strings.Join(wanted, " ") != strings.Join(want, " ") {
+		t.Errorf("à ramener : %v, attendu %v", wanted, want)
+	}
+}
+
+func TestR_ARB136_2_RestoreRefusesASnapshotWithoutArchiveOrKey(t *testing.T) {
+	dir := brand.AgentDatabaseBackupsDir
+	name := agentwire.BackupFileName(agentwire.DatabaseSubject, time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC))
+	listing := `{"struct_type":"node","type":"file","path":"` + dir + "/" + name + `","size":1}` + "\n"
+	if _, err := databaseFilesIn([]byte(listing)); !errors.Is(err, errNoDatabaseArchive) {
+		t.Errorf("sans clé : %v", err)
+	}
 }

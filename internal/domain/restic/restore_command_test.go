@@ -49,3 +49,28 @@ func TestRestoreSnapshot_RefusesAFormOutsideItsBounds(t *testing.T) {
 		}
 	}
 }
+
+// Plusieurs chemins : un --include chacun, rien d'autre n'est ramené.
+func TestRestoreSnapshot_IncludesEachPathOnce(t *testing.T) {
+	repository := Repository{Path: "direct", RepositoryFile: "/s/repository", CACertFile: "/s/ca.crt", PasswordFile: "/s/repo-password"}
+	id := strings.Repeat("a", 64)
+	command, err := RestoreSnapshot("/usr/bin/restic", repository, id, "/t", "/d/one", "/d/two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var includes []string
+	for i, arg := range command.Args {
+		if arg == "--include" {
+			includes = append(includes, command.Args[i+1])
+		}
+	}
+	if strings.Join(includes, " ") != "/d/one /d/two" {
+		t.Errorf("includes : %v", includes)
+	}
+	if _, err := RestoreSnapshot("/usr/bin/restic", repository, id, "/t"); err == nil {
+		t.Error("sans chemin, tout l'instantané serait ramené")
+	}
+	if _, err := RestoreSnapshot("/usr/bin/restic", repository, id, "/t", "/d/one", "/"); err == nil {
+		t.Error("la racine a été acceptée")
+	}
+}

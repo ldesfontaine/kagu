@@ -270,10 +270,11 @@ kagu setup --domain kagu.example.org [--proxy managed|existing] [--sso <adresse>
 
 **Limite du jour, mode `--sso` avec le proxy de Kagu** : la route fixe cite
 le secret par `{{kagu:KAGU_FORWARD_SECRET}}`, que l'agent ne remplace pas
-encore (T06-33). Traefik envoie la référence telle quelle, `serve` ne
-reconnaît pas le secret et refuse chaque requête de l'interface (échec
-fermé, rien ne s'ouvre). Jusque-là, `--proxy existing` avec la route
-affichée et le secret collé à la main.
+encore (T06-33). Traefik lit ses fichiers dynamiques comme des gabarits Go et
+**ne charge pas** un fichier de routes qui porte un `{{` (D5:112) : l'interface
+ne s'ouvre pas. `setup --sso` sans `--proxy existing` est donc refusé avant tout
+geste (`setup.sso_needs_file_refs`) ; le refus s'enlève avec T06-33. Jusque-là,
+`--proxy existing` avec la route affichée et le secret collé à la main.
 
 Le nom est vérifié **avant** toute demande de certificat (Let's Encrypt limite
 les échecs de validation) ; puis les lignes « certificat » et « réponse »

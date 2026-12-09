@@ -134,6 +134,18 @@ func init() {
 		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: RevertService,
 		Level: 1, Token: true, Bounded: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
+	// Revenir aussi aux données d'avant (R-VIE-10, R-D2-14) : le service
+	// s'arrête, l'état présent est gardé, la dernière sauvegarde d'avant le
+	// déploiement qui a remplacé la version revient par-dessus, puis la version
+	// repart. Tout ce qui a été écrit depuis est perdu : niveau 3, interface
+	// seule, en tapant le nom du service. Verbe à part, sur sa route : sa
+	// fermeture aux jetons se lit ici (ARB-79).
+	Default.MustRegister(Verb{
+		ID: "service.revert_with_data", Route: "POST /api/directory/services/{id}/actions/revert-with-data", Params: []string{"id"}, Body: []string{"number", "name"},
+		Target: TargetService, Label: "api_token.verb_service_revert_with_data", Summary: "api_token.verb_service_revert_with_data_text",
+		Level: 3, Reason: "api_token.verb_service_revert_with_data_reason",
+		Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
 	// Garder une version qui attend une décision (R-VIE-4, R-A4-12) : elle
 	// devient l'active ; rien ne part, elle tourne déjà. Un agent IA ne
 	// tranche pas seul entre garder une migration ratée et la défaire : un

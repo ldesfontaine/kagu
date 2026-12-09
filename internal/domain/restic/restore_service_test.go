@@ -163,3 +163,39 @@ func TestRestoreSizeSnapshot_ReadsOnlyAndParsesTheTotal(t *testing.T) {
 		t.Error("a garbled output was accepted")
 	}
 }
+
+// L'écran dit ce que le maillon en échec d'une restauration en place (seule,
+// ou dans un retour aux données d'avant) a laissé : rien changé si l'arrêt a
+// échoué, le service arrêté sans instantané si la sûreté a échoué, l'instantané
+// gardé pour les données, la relance ou la version, la santé mauvaise pour la
+// santé. Une chaîne qui va, ou finie, ne dit rien.
+func TestR_VIE_10_TheScreenSaysWhatTheFailedLinkLeftBehind(t *testing.T) {
+	done := func(keys ...step.Key) []action.LinkStep {
+		var steps []action.LinkStep
+		for _, key := range keys {
+			steps = append(steps, action.LinkStep{Key: key, State: step.StateDone})
+		}
+		return steps
+	}
+	failedAt := func(before []step.Key, failed step.Key) []action.LinkStep {
+		return append(done(before...), action.LinkStep{Key: failed, State: step.StateFailed})
+	}
+	for name, test := range map[string]struct {
+		steps []action.LinkStep
+		want  string
+	}{
+		"going":           {done(step.RestoreStop, step.RestoreSafety), ""},
+		"finished":        {done(step.RestoreStop, step.RestoreSafety, step.RestoreData, step.DeployFiles, step.RestoreHealth), ""},
+		"stop":            {failedAt(nil, step.RestoreStop), RestoreNoteNothingChanged},
+		"safety":          {failedAt([]step.Key{step.RestoreStop}, step.RestoreSafety), RestoreNoteStopped},
+		"data":            {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety}, step.RestoreData), RestoreNoteSafetyKept},
+		"start":           {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData}, step.RestoreStart), RestoreNoteSafetyKept},
+		"version":         {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData}, step.DeployFiles), RestoreNoteVersionFailed},
+		"health":          {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.DeployFiles}, step.RestoreHealth), RestoreNoteUnhealthy},
+		"already stopped": {failedAt(nil, step.RestoreSafety), RestoreNoteStopped},
+	} {
+		if got := RestoreNoteOf(test.steps); got != test.want {
+			t.Errorf("%s : %q, il faut %q", name, got, test.want)
+		}
+	}
+}

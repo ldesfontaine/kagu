@@ -124,6 +124,19 @@ func (db *DB) ChainSteps(ctx context.Context, subject string) ([]action.LinkStep
 	return collect(rows, scanLinkStep)
 }
 
+// ChainStepsOfRun rend les maillons de l'enchaînement dont ce run est un
+// maillon, dans l'ordre où ils sont partis ; vide s'il n'est d'aucun.
+func (db *DB) ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkStep, error) {
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT key, state, run_id, at FROM gesture_steps
+		WHERE subject = (SELECT subject FROM gesture_steps WHERE run_id = ? AND substr(subject, 1, ?) = ? LIMIT 1)
+		ORDER BY position`, runID, len(chainSubjectPrefix), chainSubjectPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("list chain steps of run: %w", err)
+	}
+	return collect(rows, scanLinkStep)
+}
+
 func scanLinkStep(row scanner) (action.LinkStep, error) {
 	var link action.LinkStep
 	var runID sql.NullString

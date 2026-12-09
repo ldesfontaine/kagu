@@ -874,6 +874,9 @@ export interface ServiceRelease {
   revertible: boolean;
   // La clé du refus du retour (deploy.release_unpinned…), vide si revertible.
   revert_refusal: string;
+  // La clé du refus qui grise « Revenir aussi aux données d'avant », vide si ce
+  // choix est ouvert (ou si la version n'offre pas « Revenir »).
+  revert_data_refusal: string;
 }
 
 // La bande d'un déploiement raté, jugée par le serveur (R-D2-11).
@@ -936,6 +939,21 @@ export async function deployService(id: string, redeploy: boolean, variables: Re
 // données dans le corps (R-D2-3).
 export async function revertService(id: string, number: number): Promise<ActionRun> {
   return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
+}
+
+// Un retour aux données d'avant est une restauration en place de cette
+// sauvegarde, suivie de la version : ses étapes se lisent comme les siennes
+// (restorationPath).
+export interface RevertStarted {
+  machine_id: string;
+  backup_id: string;
+  subject: string;
+}
+
+// Revient à la version de ce rang et aux données d'avant son remplacement
+// (R-VIE-10, niveau 3) : le nom du service, retapé, accompagne la demande.
+export async function revertServiceWithData(id: string, number: number, name: string): Promise<RevertStarted> {
+  return api.send<RevertStarted>(route("POST /api/directory/services/{id}/actions/revert-with-data", { id }), { number, name });
 }
 
 // Garde la version qui attend une décision (R-VIE-4) : elle devient

@@ -120,7 +120,8 @@ export function topicsOf(path: string): readonly Topic[] {
   if (path.startsWith("/api/backups")) {
     return ["backups", "actions"];
   }
-  // Les étapes d'une restauration en place avancent avec les ordres de sa chaîne.
+  // Les étapes d'une restauration en place, seule ou dans un retour aux données
+  // d'avant, avancent avec les ordres de sa chaîne.
   if (/^\/api\/machines\/[^/?]+\/restic-backups\/[^/?]+\/restorations\//.test(path)) {
     return ["backups", "actions"];
   }

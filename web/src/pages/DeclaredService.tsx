@@ -149,7 +149,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       {onLogs ? (
         <ServiceLogs containers={containers} />
       ) : onVersions && releases !== undefined && releases !== null ? (
-        <ServiceReleases serviceID={service.id} releases={releases} />
+        <ServiceReleases serviceID={service.id} serviceName={service.name} releases={releases} />
       ) : onAddresses ? (
         <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
       ) : onVariables ? (
@@ -245,13 +245,13 @@ function PendingChanges({ count }: { count: number }) {
 
 // L'onglet Versions : chaque déploiement envoyé, la plus récente en tête,
 // chacune renommable, et « Revenir » sur une ancienne.
-function ServiceReleases({ serviceID, releases }: { serviceID: string; releases: ServiceReleasesResponse }) {
+function ServiceReleases({ serviceID, serviceName, releases }: { serviceID: string; serviceName: string; releases: ServiceReleasesResponse }) {
   const t = useT();
   const now = useNow(60_000);
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline serviceID={serviceID} releases={releases.releases} now={now} />
+      <ReleaseTimeline serviceID={serviceID} serviceName={serviceName} releases={releases.releases} now={now} />
     </Card>
   );
 }
