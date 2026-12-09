@@ -104,9 +104,10 @@ test("« À traiter » : les groupes du serveur, leur compte et leurs lignes, da
   expect(byName("vps-neuve")?.last_seen_at ?? null).toBeNull();
   expect(byName("relais-sud")?.online).toBe(true);
   // Un groupe par genre, dans l'ordre des genres, chaque ligne sous le sien ;
+  // rolled_back : agora, dont la montée vers 1.5 est revenue à 1.4 ;
   // variable_missing : un service dont le relevé de l'agent lui dit une variable manquante (T06-24) ;
   // address_unmigrated : wiki, dont la public_url n'a pas d'adresse (la sienne est ailleurs).
-  expect(groups.map((group) => group.kind)).toEqual(["request_pending", "machine_offline", "alert_open", "stopped_by_error", "variable_missing", "address_unmigrated"]);
+  expect(groups.map((group) => group.kind)).toEqual(["request_pending", "machine_offline", "alert_open", "rolled_back", "stopped_by_error", "variable_missing", "address_unmigrated"]);
   for (const group of groups) {
     expect(group.lines.every((line) => line.kind === group.kind)).toBe(true);
   }
@@ -114,6 +115,7 @@ test("« À traiter » : les groupes du serveur, leur compte et leurs lignes, da
   expect(subjects).toContain("request_pending vps-neuve");
   expect(subjects).toContain("machine_offline vps-neuve");
   expect(subjects).toContain("machine_offline vps-paris-1");
+  expect(subjects).toContain("rolled_back agora");
   expect(subjects).toContain("stopped_by_error cloud-db");
   expect(lines.filter((line) => line.kind === "stopped_by_error").every((line) => line.object.type === "service" && line.screen.startsWith("/services/annuaire/svc_"))).toBe(true);
   const missing = lines.filter((line) => line.kind === "variable_missing");

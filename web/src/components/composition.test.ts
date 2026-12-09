@@ -172,6 +172,7 @@ const absentFromShowcase: string[] = [
   "components/PlanView.tsx : PlanWarnings",
   "components/ProbeTable.tsx : ProbeTable",
   "components/PublicUrlNote.tsx : PublicUrlNote",
+  "components/ReplaceMachineDialog.tsx : ReplaceMachineDialog",
   "components/Resources.tsx : DiskVolumes",
   "components/Resources.tsx : MachineMeters",
   "components/Resources.tsx : ResourceHistory",

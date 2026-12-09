@@ -78,3 +78,30 @@ func TestClient_SendsOnlyTheSignatureAndFollowsNoRedirect(t *testing.T) {
 		}
 	}
 }
+
+// ListFolders demande la liste par dossiers (delimiter=/) sous le préfixe et
+// rend chacun tel que le seau le nomme ; un refus rend son statut, sans liste.
+func TestClient_ListFoldersReadsTheCommonPrefixes(t *testing.T) {
+	var query string
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`<ListBucketResult><CommonPrefixes><Prefix>kagu/kagu-local/</Prefix></CommonPrefixes>` +
+			`<CommonPrefixes><Prefix>kagu/nas-22222222/</Prefix></CommonPrefixes></ListBucketResult>`))
+	}))
+	defer server.Close()
+	endpoint, _ := url.Parse(server.URL)
+	client := New(endpoint, "kagu-bucket", "eu-west-1", "AKIAPROBE0T0912", "probe-secret-0t0912-xyz")
+	folders, got, err := client.ListFolders(context.Background(), "kagu/")
+	if err != nil || got != http.StatusOK || strings.Join(folders, " ") != "kagu/kagu-local/ kagu/nas-22222222/" {
+		t.Fatalf("%v %d %v", folders, got, err)
+	}
+	if query != "delimiter=%2F&list-type=2&prefix=kagu%2F" {
+		t.Errorf("requête %q", query)
+	}
+	status = http.StatusForbidden
+	if folders, got, err := client.ListFolders(context.Background(), "kagu/"); err != nil || got != http.StatusForbidden || len(folders) != 0 {
+		t.Fatalf("refus : %v %d %v", folders, got, err)
+	}
+}

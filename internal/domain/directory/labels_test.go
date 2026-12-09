@@ -186,10 +186,7 @@ func TestMatchUnits_LabelOfAMovedServiceBecomesOrphan(t *testing.T) {
 		t.Fatalf("avant le déménagement : %+v", found)
 	}
 
-	definition := containerDefinition(machine.LocalID, "whoami", "whoami")
-	definition.Units[0].ID = created.Units[0].ID
-	definition.EnvironmentID = placed.EnvironmentID
-	if _, err := b.directory.UpdateService(ctx, created.ID, definition); err != nil {
+	if _, err := b.directory.ReplaceMachine(ctx, remoteID, machine.LocalID); err != nil {
 		t.Fatal(err)
 	}
 

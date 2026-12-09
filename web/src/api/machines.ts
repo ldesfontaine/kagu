@@ -395,6 +395,21 @@ export async function reenrollMachine(id: string, set: RightsSet): Promise<Token
   return api.send<TokenResponse>(route("POST /api/machines/{id}/actions/reenroll", { id }), { set });
 }
 
+// Ce que « Remplacer par cette machine » a lancé : le sujet des étapes de
+// chaque service restauré, les services passés sans sauvegarde, et la ligne
+// que root colle sur chaque machine qui n'a pas la clé du serveur.
+export interface Replacement {
+  subjects: Record<string, string>;
+  not_restored: string[];
+  trust_lines: { machine_id: string; machine_name: string; line: string }[];
+}
+
+// Les services de la machine perdue passent sur `by`, dans le même dossier ;
+// `name` est le nom de la machine perdue, tapé.
+export async function replaceMachine(id: string, by: string, name: string): Promise<Replacement> {
+  return api.send<Replacement>(route("POST /api/machines/{id}/actions/replace", { id }), { by, name });
+}
+
 // Supprimer la machine : effacée avec son historique, ou, avec keepHistory,
 // archivée (l'agent est refusé et s'arrête, rien n'est effacé).
 export async function deleteMachine(id: string, keepHistory: boolean): Promise<void> {

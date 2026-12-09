@@ -95,7 +95,7 @@ func newSealedBench(t *testing.T) *sealedBench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
+	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
 	actions.SetServiceUpdates(deployer)
 	actions.SetServiceLives(deployer)
 	return &sealedBench{service: deployer, serviceID: created.ID, db: db, orders: orders, logs: logs}
@@ -297,7 +297,7 @@ func TestR_D3_8_AMissingRequiredVariableThatIsNotDrawnIsRefusedBeforeSending(t *
 				t.Skip("PREP T06-25 : en attente des variables déclarées de T06-24 (Service.Variables)")
 			}
 			sender := &fakeSender{}
-			s := deploy.New(fakeServices{service: service}, nil, &fakeMachines{status: activeMachine("observe,docker.deploy")}, &fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
+			s := deploy.New(fakeServices{service: service}, nil, &fakeMachines{status: activeMachine("observe,docker.deploy")}, &fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
 			_, err := sendVariables(context.Background(), s, serviceID, c.variables, false)
 			if !c.refused {
 				if err != nil || len(sender.sent) != 1 {

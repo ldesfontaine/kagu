@@ -246,7 +246,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	backups.SetDatabaseCarrier(resticBackups)
 	relay := restic.NewBroker(machines, db, nil, logger)
 	// Le déploiement des services déclarés part par les mêmes ordres signés.
-	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
+	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
 	deployer.SetAuditor(journal)
 	actions.SetServiceUpdates(deployer)
 	// Une sonde liée à un service qui tombe pendant la fenêtre de santé d'un
@@ -260,6 +260,9 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	actions.SetDeployed(declared)
 	actions.SetServiceLives(deployer)
 	resticBackups.SetLives(deployer)
+	// « Remplacer par cette machine » : l'annuaire seul change la machine des
+	// services (R-OBJ-12), restic restaure puis redéploie (R-E3-11).
+	resticBackups.SetReplacer(declared)
 	// La fin de support : activée tant que l'opérateur ne la coupe pas sous
 	// Paramètres. La machine Kagu lit endoflife.date une fois par jour,
 	// deux au plus, pour les produits des images présentes et les systèmes

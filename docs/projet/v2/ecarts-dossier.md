@@ -178,6 +178,14 @@ Lignes sur `3e79bb1`. Tests lus, pas lancés.
 | 03:53 (§2, A5) | Règle `sudo` à `docs/installation.md:1105-111` | Désormais `docs/installation.md:1138-1170` | TU-03, TU-05 (renvoi) |
 | 03:63 (§3) | Version vérifiée à `internal/agent/update.go:312-334` | `verifyDownload`, `internal/agent/update.go:377` | TU-02 (renvoi) |
 
+## T09-12 (remplacer une machine perdue)
+
+| Dossier | Code | Recommandation |
+| --- | --- | --- |
+| E3 §3 : `setup --restore` demande « l'adresse du stockage, les identifiants » | S3 seulement ; une destination SFTP est refusée par la forme de l'adresse : la clé SSH de la machine perdue était dans son agent | Lucas : accepter, ou un ticket qui fait saisir la clé SSH |
+| E3 §3, B1 : les lignes `trust` « à l'accueil » | Imprimées par `setup --restore`, rendues par la route du geste (fenêtre de la fiche) ; la carte « Ordres » de chaque fiche porte déjà la ligne (`api_actions.go`, `TrustLine`). Pas de genre « À traiter » | Lucas : accepter, ou un ticket de genre « À traiter » |
+| R-E3-4 : la phrase de la base dérivée de la clé de secours (`kagu/database`) | Aucun code ne pose cette phrase ; `setup --restore` l'essaie d'abord, puis demande la phrase choisie à la main | Ticket : poser la phrase dérivée à la création d'une destination quand la base n'en a pas |
+
 ## Non vérifié
 
 - Aucun test lancé : « le test tient le correctif » est jugé à la lecture.

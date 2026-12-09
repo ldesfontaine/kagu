@@ -516,3 +516,19 @@ func TestR_C1_9_AVersionOneDataPathIsReadAsTheFirstFolder(t *testing.T) {
 		t.Fatalf("data_path in a version 2 file: %v", problemKeys(plan))
 	}
 }
+
+// R-OBJ-12 (Q-T09-12-1) : un fichier qui change la machine d'un service est
+// refusé avant toute écriture ; « Remplacer par cette machine » seul le déplace.
+func TestR_OBJ_12_APlanDoesNotMoveAService(t *testing.T) {
+	b := newBench(t)
+	b.seed(t, false)
+	exported := string(b.export(t))
+	moved := replaceOnce(t, exported, "          - id: svc_00000000000000b1\n            machine: app-1\n",
+		"          - id: svc_00000000000000b1\n            machine: kagu\n")
+	plan := b.requireRefused(t, moved, false, "directory.machine_fixed")
+	for _, problem := range plan.Problems {
+		if problem.Key == "directory.machine_fixed" && problem.Line == 0 {
+			t.Errorf("the refusal must point at the entry: %+v", problem)
+		}
+	}
+}

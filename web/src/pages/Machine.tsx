@@ -17,6 +17,7 @@ import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note, type Stat
 import { CertificateList } from "../components/Certificate";
 import { TokenBox } from "../components/Copy";
 import { DeleteMachineDialog } from "../components/DeleteMachineDialog";
+import { ReplaceMachineDialog } from "../components/ReplaceMachineDialog";
 import { FactStrip } from "../components/FactStrip";
 import { Failure } from "../components/Failure";
 import { MachineHead, Tabs } from "../components/MachineHead";
@@ -486,6 +487,7 @@ function Actions({ machine }: { machine: Machine }) {
   const agentHint = useAgentHint();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const archived = isArchived(machine);
 
   return (
@@ -493,9 +495,15 @@ function Actions({ machine }: { machine: Machine }) {
       <Button icon="refresh" to={`/machines/${machine.id}/reenroller`}>
         {t("machine.reenroll")}
       </Button>
+      {machine.presence === "offline" && (
+        <Button icon="refresh" onClick={() => setReplacing(true)}>
+          {t("machine.replace")}
+        </Button>
+      )}
       <Button variant="danger" icon="x" title={agentHint("DELETE /api/machines/{id}")} onClick={() => setDeleting(true)}>
         {t("machine.delete")}
       </Button>
+      {replacing && <ReplaceMachineDialog machine={machine} onClose={() => setReplacing(false)} />}
       {deleting && (
         <DeleteMachineDialog
           machine={machine}

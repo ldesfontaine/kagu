@@ -73,7 +73,7 @@ func exposed() directory.Service {
 func subnetBench(services fakeServices) (*deploy.Service, *fakeDeclarations, *fakeSender) {
 	declarations, sender := &fakeDeclarations{}, &fakeSender{}
 	machines := fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
-	return deploy.New(services, declarations, machines, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler)), declarations, sender
+	return deploy.New(services, declarations, machines, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler)), declarations, sender
 }
 
 func sentDockerParams(t *testing.T, sender *fakeSender) agentwire.DockerParams {

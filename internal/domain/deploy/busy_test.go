@@ -56,7 +56,7 @@ func deployedBench(service directory.Service, sender *lockingSender) *deploy.Ser
 	service.Life = directory.LifeRunning
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	machines.status.Agent.ServiceRollbackVersion = 1
-	return deploy.New(fakeServices{service: service}, &fakeDeclarations{}, machines, &fakeRuns{last: succeededRun()}, &world{}, nil, sender, slog.New(slog.DiscardHandler))
+	return deploy.New(fakeServices{service: service}, &fakeDeclarations{}, machines, &fakeRuns{last: succeededRun()}, nil, sender, slog.New(slog.DiscardHandler))
 }
 
 // R-D1-6 : un seul geste à la fois par service, tenu par la base. Le
@@ -104,7 +104,7 @@ func TestR_D1_6_OneGestureAtATimePerServiceHeldByTheDatabase(t *testing.T) {
 
 	t.Run("a deploy while the first is in progress is refused", func(t *testing.T) {
 		sender := &lockingSender{}
-		service := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
+		service := deploy.New(fakeServices{service: wordpress()}, &fakeDeclarations{}, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
 
 		if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 			t.Fatal(err)
@@ -156,15 +156,4 @@ func TestR_VIE_5_TwoServicesOfOneMachineMoveTogether(t *testing.T) {
 		}
 	})
 
-	t.Run("an update judged on another service does not hold this one", func(t *testing.T) {
-		service, _ := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) {
-			w.updates = map[string]deploy.ServiceUpdate{"run0": {RunID: "run0", ServiceID: "svc_00000000000000b2", MachineID: "m1", State: deploy.UpdatePending}}
-		})
-
-		run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
-
-		if err != nil || run.Kind != agentwire.KindDockerUpdate {
-			t.Fatalf("got %+v %v: the machine lock still holds an agent that announces docker.deploy@2", run, err)
-		}
-	})
 }
