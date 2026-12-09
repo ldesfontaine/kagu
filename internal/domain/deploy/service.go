@@ -469,7 +469,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 }
 
 // prepareRevert juge un retour de bout en bout et rend l'ordre prêt à partir,
-// sans rien écrire : Revert l'envoie, RevertWithData le mène derrière ses
+// sans rien écrire que la /28 gardée : Revert l'envoie, RevertWithData le mène derrière ses
 // maillons.
 func (s *Service) prepareRevert(ctx context.Context, serviceID string, number int) (preparedOrder, error) {
 	before, err := s.services.GetDeclaredService(ctx, serviceID)
