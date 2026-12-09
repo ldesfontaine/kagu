@@ -252,26 +252,38 @@ func TestAuthAPI_EnableForwardOnALoopbackProxyWorksWithTheSecret(t *testing.T) {
 	}
 }
 
-// Une installation qui tourne déjà en forward sur la boucle locale, sans
-// secret : l'accès est gardé, la page des réglages le dit.
+// Une installation qui tourne déjà en forward sans secret, derrière la boucle
+// locale ou un pair /32 : l'accès est gardé, la page des réglages le dit.
 func TestAuthAPI_ForwardAlreadyActiveWithoutASecretKeepsAccessAndSaysItIsInsecure(t *testing.T) {
-	server := newFirstSetupServer(t)
-	server.enableForwardOnLoopback(t, "")
+	onLoopback := newFirstSetupServer(t)
+	onLoopback.enableForwardOnLoopback(t, "")
+	onPeer := newFirstSetupServer(t)
+	onPeer.enableForward(t)
+	onPeer.trustedProxies = parsePrefixes(t, trustedPeer+"/32")
 
-	if got := callProxied(server.Server, http.MethodGet, "/api/counts", loopbackPeer, testUsername); got.Code != http.StatusOK {
-		t.Fatalf("access must be kept: %d", got.Code)
-	}
-	read := callProxied(server.Server, http.MethodGet, "/api/auth", loopbackPeer, testUsername)
-	if read.Code != http.StatusOK {
-		t.Fatalf("read auth: %d", read.Code)
-	}
-	var state struct {
-		Mode            string `json:"mode"`
-		ForwardInsecure bool   `json:"forward_insecure"`
-	}
-	decodeAPI(t, read, &state)
-	if state.Mode != "forward" || !state.ForwardInsecure {
-		t.Fatalf("want forward_insecure, got %+v (%s)", state, read.Body.String())
+	for _, installed := range []struct {
+		name   string
+		server *testServer
+		peer   string
+	}{
+		{"loopback", onLoopback, loopbackPeer},
+		{"peer /32", onPeer, trustedPeer},
+	} {
+		if got := callProxied(installed.server.Server, http.MethodGet, "/api/counts", installed.peer, testUsername); got.Code != http.StatusOK {
+			t.Fatalf("%s: access must be kept: %d", installed.name, got.Code)
+		}
+		read := callProxied(installed.server.Server, http.MethodGet, "/api/auth", installed.peer, testUsername)
+		if read.Code != http.StatusOK {
+			t.Fatalf("%s: read auth: %d", installed.name, read.Code)
+		}
+		var state struct {
+			Mode            string `json:"mode"`
+			ForwardInsecure bool   `json:"forward_insecure"`
+		}
+		decodeAPI(t, read, &state)
+		if state.Mode != "forward" || !state.ForwardInsecure {
+			t.Fatalf("%s: want forward_insecure, got %+v (%s)", installed.name, state, read.Body.String())
+		}
 	}
 }
 
