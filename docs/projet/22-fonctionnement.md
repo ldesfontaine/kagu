@@ -3885,7 +3885,8 @@ Bancs : `server/api_revert_data_test.go` (`TestR_VIE_10_*`, `TestR_D2_14_*`,
 `TestR_B2_8_ARevertWithDataOnAnOldSourceStopsNothing`), `deploy/revert_data_test.go`,
 `restic/restore_service_test.go` (`TestR_VIE_10_TheScreenSaysWhatTheFailedLinkLeftBehind`).
 Essai réel : E09-23 se joue sur le banc (M-NU `kagu-svc`, S3-VERROU, WordPress) ;
-il n'a pas été joué par le ticket, fait sans accès au homelab : à la campagne d'essais.
+Raph le joue à la campagne de l'étape, une fois ses tickets fusionnés (`14-essais.md`
+§1 du dossier v2, « Quand » et « Qui ») ; le ticket, fait sans accès au homelab, ne l'a pas joué.
 
 ### Commandes d'avant, migration au démarrage et premier démarrage
 
