@@ -440,7 +440,8 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // ancienne version, dont chaque unité a son empreinte, se vise (CheckRevertible). Tout se juge avant la
 // première écriture : un refus ne change rien. La déclaration réécrite se dit
 // ensuite comme une édition (directory.AnnounceRestored), sous l'acteur de la
-// demande.
+// demande. Une variable que la version attend et que l'.env n'a plus
+// (MissingVariablesOf) refuse avant l'envoi, avec son nom.
 func (s *Service) Revert(ctx context.Context, serviceID string, number int) (action.Run, error) {
 	before, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
@@ -464,6 +465,9 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 	definition, err := DefinitionOf(target.Snapshot)
 	if err != nil {
 		return action.Run{}, err
+	}
+	if missing := MissingVariablesOf(definition, before.Variables); len(missing) > 0 {
+		return action.Run{}, &MissingVariablesError{Names: missing}
 	}
 	if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
 		return action.Run{}, err

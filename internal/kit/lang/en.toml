@@ -4412,6 +4412,7 @@ unit_pinned_digest = "The container pins a digest that belongs to its current ta
 release_failed = "This version failed: it never ran, it cannot be gone back to."
 release_not_superseded = "Only an earlier version can be taken back: this one is running, or not finished."
 release_unpinned = "A container of this version has no image digest: its tag may name another image today, it cannot be taken back."
+variable_missing = "A variable this version expects is no longer in the machine .env: set it, then revert to this version."
 no_decision_awaits = "No version of this service awaits a decision: there is nothing to keep."
 rollback_unavailable = "This machine's agent cannot return to a service's previous version by itself: update it before changing version."
 service_busy = "A gesture is in progress on this service: wait for it to end."

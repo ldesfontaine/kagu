@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -416,4 +417,34 @@ func (b *revertBench) setAppFile(t *testing.T, content string) {
 		}
 	}
 	b.update(t, b.service.ID, definition)
+}
+
+// R-D2-3 : seule une variable obligatoire et saisie dont le nom n'a pas été
+// vu posé manque ; un alias ne vaut pas le nom ; sans relevé, tout manque.
+func TestMissingVariablesOf(t *testing.T) {
+	definition := directory.ServiceDefinition{Variables: []directory.Variable{
+		{Name: "A", Required: true, Birth: directory.BirthTyped},
+		{Name: "B", Required: true, Birth: directory.BirthTyped, Aliases: []string{"B_ALIAS"}},
+		{Name: "C", Required: false, Birth: directory.BirthTyped},
+		{Name: "D", Required: true, Birth: directory.BirthGenerated},
+	}}
+	seen := func(name string, present bool) directory.ServiceVariable {
+		return directory.ServiceVariable{Variable: directory.Variable{Name: name}, Seen: true, Present: present}
+	}
+	cases := []struct {
+		name string
+		rows []directory.ServiceVariable
+		want []string
+	}{
+		{"nothing seen", nil, []string{"A", "B"}},
+		{"env without them", []directory.ServiceVariable{seen("OTHER", true)}, []string{"A", "B"}},
+		{"alias is not the name", []directory.ServiceVariable{seen("B_ALIAS", true)}, []string{"A", "B"}},
+		{"all set", []directory.ServiceVariable{seen("A", true), seen("B", true)}, nil},
+		{"seen absent", []directory.ServiceVariable{seen("A", false), seen("B", true)}, []string{"A"}},
+	}
+	for _, c := range cases {
+		if got := deploy.MissingVariablesOf(definition, c.rows); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
 }
