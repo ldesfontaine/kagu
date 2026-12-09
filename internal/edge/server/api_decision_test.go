@@ -248,3 +248,24 @@ func TestKeep_APersonKeepsWhatAwaitsAndNothingIsSent(t *testing.T) {
 		t.Fatalf("unknown service: %d %s", unknown.Code, unknown.Body.String())
 	}
 }
+
+// R-VIE-4 dans le plan de l'API : après un redéploiement unhealthy_kept, le
+// plan rend l'active comme cible du retour et la version qui attend comme
+// non-cible (le domaine est tenu par deploy, ici c'est le passage au JSON).
+func TestR_VIE_4_PlanJSONCarriesTheDecisionToRevertible(t *testing.T) {
+	b := newDecisionBench(t)
+	b.awaitingDecision(t)
+
+	var plan deployPlanJSON
+	decodeAPI(t, callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+"/deploy-plan", nil), &plan)
+
+	if plan.ActiveRelease == nil || plan.LatestRelease == nil {
+		t.Fatalf("plan releases: active %v, latest %v", plan.ActiveRelease, plan.LatestRelease)
+	}
+	if !plan.ActiveRelease.Revertible {
+		t.Error("the active release is not revertible while a decision awaits")
+	}
+	if plan.LatestRelease.Revertible {
+		t.Error("the release that awaits a decision is revertible")
+	}
+}
