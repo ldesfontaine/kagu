@@ -814,11 +814,16 @@ func envSecrets(env string, logger *slog.Logger) []string {
 
 // envEntries lit un .env comme Compose le lit, avec sa bibliothèque dotenv :
 // la seule lecture d'un .env de l'agent. Le masque (envSecrets) en prend les
-// valeurs, le rapport d'un déploiement les noms (envNamesOf).
+// valeurs, le rapport d'un déploiement les noms (envNamesOf), la fusion d'un
+// changement (envStatements) le découpage.
 func envEntries(env string) (map[string]string, error) {
 	// L'agent n'a pas l'environnement de l'opérateur : rien n'en sort.
 	noEnvironment := func(string) (string, bool) { return "", false }
-	return dotenv.UnmarshalBytesWithLookup([]byte(env), noEnvironment)
+	return readDotenv(env, noEnvironment)
+}
+
+func readDotenv(env string, lookup dotenv.LookupFn) (map[string]string, error) {
+	return dotenv.UnmarshalBytesWithLookup([]byte(env), lookup)
 }
 
 // quotedWithoutQuotes rend la valeur comme Compose la cite dans ses erreurs

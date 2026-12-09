@@ -627,7 +627,8 @@ func (s *Service) send(ctx context.Context, serviceID string, variables map[stri
 	}
 	order.AuditDetails = audit.Details{}
 	if change != nil {
-		// Les noms posés, jamais une valeur : l'écran dit « NOM posée ».
+		// Les noms posés, jamais une valeur : le journal dit « NOM posée »
+		// (actionLabel, web/src/lib/audit.ts).
 		order.AuditDetails["env_set"] = strings.Join(change.Set, ",")
 	}
 	if revertsNumber > 0 {

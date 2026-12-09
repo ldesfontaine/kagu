@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -292,6 +293,49 @@ func TestR_D3_2_TheMergeKeepsTheLinesItDoesNotKnow(t *testing.T) {
 	}
 }
 
+// La fusion découpe le .env comme dotenv le lit, sans lecteur à côté : une
+// ligne d'une valeur entre guillemets qui ressemble à une affectation n'est
+// pas remplacée, « export NOM=… » et « NOM: … » le sont, une interpolation
+// qui exige une variable d'avant ne bloque pas le découpage.
+func TestMergeEnv_SplitsTheFileAsDotenvReadsIt(t *testing.T) {
+	set := map[string]string{"SMTP_PASSWORD": "neuve"}
+	for _, test := range []struct{ name, before, after string }{
+		{
+			"continuation",
+			"CERT=\"debut\nSMTP_PASSWORD=dans-la-valeur\nfin\"\nSMTP_PASSWORD=ancienne\n",
+			"CERT=\"debut\nSMTP_PASSWORD=dans-la-valeur\nfin\"\nSMTP_PASSWORD='neuve'\n",
+		},
+		{"export", "export SMTP_PASSWORD=ancienne\nA=1\n", "SMTP_PASSWORD='neuve'\nA=1\n"},
+		{"yaml", "SMTP_PASSWORD: ancienne\n", "SMTP_PASSWORD='neuve'\n"},
+		{"doublons", "SMTP_PASSWORD=a\nB=2\nSMTP_PASSWORD=b", "SMTP_PASSWORD='neuve'\nB=2\n"},
+		{"interpolation", "HOTE=exemple\nURL=${HOTE:?manque}/x\nSMTP_PASSWORD=a\n", "HOTE=exemple\nURL=${HOTE:?manque}/x\nSMTP_PASSWORD='neuve'\n"},
+		{"héritée", "SMTP_PASSWORD\nA=1\n", "SMTP_PASSWORD='neuve'\nA=1\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			merged, err := mergeEnv(test.before, set)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if merged != test.after {
+				t.Errorf("merged:\n%s\nwant:\n%s", merged, test.after)
+			}
+		})
+	}
+}
+
+// Une ligne qui affecte un nom posé avec un autre (valeur entre guillemets
+// suivie d'une affectation) ne peut être ni gardée ni remplacée : refusée.
+func TestMergeEnv_ALineWithASetNameAndAnotherIsRefused(t *testing.T) {
+	_, err := mergeEnv("SMTP_PASSWORD='ancienne' AUTRE=x\n", map[string]string{"SMTP_PASSWORD": "neuve"})
+	if err == nil {
+		t.Fatal("the line is merged")
+	}
+	merged, err := mergeEnv("A='a' AUTRE=x\n", map[string]string{"SMTP_PASSWORD": "neuve"})
+	if err != nil || merged != "A='a' AUTRE=x\nSMTP_PASSWORD='neuve'\n" {
+		t.Errorf("a line without a set name: %q, %v", merged, err)
+	}
+}
+
 // Un premier déploiement n'a pas de .env : la fusion l'écrit, en 0600, avec
 // les seules lignes du changement.
 func TestR_D3_2_AFirstDeployWritesTheEnvFromTheChange(t *testing.T) {
@@ -440,8 +484,11 @@ func TestEnvLine_SingleQuotesKeepEveryCharacterForCompose(t *testing.T) {
 }
 
 // Le test qui tranche « les règles du .env de Compose 2.24 » (12-tickets §6)
-// sur le vrai Compose : docker compose config lit le .env fusionné par
-// env_file et rend les valeurs attendues. Banc Docker : sauté sans docker.
+// sur le vrai Compose : docker compose config relit le .env fusionné et rend
+// les valeurs attendues. Deux lectures : par --env-file (la même dotenv, dès
+// 2.24) et par l'env_file du compose.yml de l'agent, que config ne résout
+// qu'après 2.24 (2.24.7 rend env_file tel quel). Banc Docker : sauté sans
+// docker.
 func TestEnvChange_ComposeConfigReadsTheMergedValues(t *testing.T) {
 	docker, err := exec.LookPath("docker")
 	if err != nil {
@@ -461,7 +508,34 @@ func TestEnvChange_ComposeConfigReadsTheMergedValues(t *testing.T) {
 	if _, _, err := b.tools.deployService(context.Background(), changeJob(t, b, true, values)); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(docker, "compose", "--project-directory", b.path("nextcloud"), "-f", b.path("nextcloud", "compose.yml"), "config", "--format", "json")
+	values["GARDEE"] = "valeur gardée"
+	envFile := b.path("nextcloud", ".env")
+
+	probe := "services:\n  probe:\n    image: probe\n    environment:\n"
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		probe += "      " + name + ": ${" + name + "}\n"
+	}
+	probeFile := filepath.Join(t.TempDir(), "probe.yml")
+	if err := os.WriteFile(probeFile, []byte(probe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	interpolated := composeConfigEnvironment(t, docker, "probe", "-f", probeFile, "--env-file", envFile)
+	checkComposeReads(t, "--env-file", interpolated, values)
+
+	fromEnvFile := composeConfigEnvironment(t, docker, "app", "--project-directory", b.path("nextcloud"), "-f", b.path("nextcloud", "compose.yml"))
+	if fromEnvFile == nil {
+		t.Log("ce Compose ne résout pas env_file dans config (2.24) : seule la lecture par --env-file est jugée")
+		return
+	}
+	checkComposeReads(t, "env_file", fromEnvFile, values)
+}
+
+// composeConfigEnvironment lance docker compose config et rend l'environment
+// du service, nil s'il n'en a pas. config rend un fichier Compose, où un « $ »
+// s'écrit « $$ » : la valeur est rendue telle que le conteneur la reçoit.
+func composeConfigEnvironment(t *testing.T, docker, service string, args ...string) map[string]string {
+	t.Helper()
+	command := exec.Command(docker, append(append([]string{"compose"}, args...), "config", "--format", "json")...)
 	// L'environnement de l'agent, pas celui du test : une variable du shell
 	// passerait devant le .env.
 	command.Env = composeEnvironment(os.Getenv("HOME"), "")
@@ -477,11 +551,25 @@ func TestEnvChange_ComposeConfigReadsTheMergedValues(t *testing.T) {
 	if err := json.Unmarshal(output, &config); err != nil {
 		t.Fatal(err)
 	}
-	values["GARDEE"] = "valeur gardée"
-	for name, want := range values {
-		got := config.Services["app"].Environment[name]
-		if got == nil || *got != want {
-			t.Errorf("%s: Compose reads %v, want %q", name, got, want)
+	environment := config.Services[service].Environment
+	if environment == nil {
+		return nil
+	}
+	values := map[string]string{}
+	for name, value := range environment {
+		if value != nil {
+			values[name] = strings.ReplaceAll(*value, "$$", "$")
+		}
+	}
+	return values
+}
+
+func checkComposeReads(t *testing.T, reading string, got, want map[string]string) {
+	t.Helper()
+	for name, value := range want {
+		read, found := got[name]
+		if !found || read != value {
+			t.Errorf("%s: Compose reads %s as %q (found %v), want %q", reading, name, read, found, value)
 		}
 	}
 }
