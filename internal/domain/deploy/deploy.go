@@ -20,18 +20,19 @@ var (
 	ErrUnplaced        = refusal.Invalid("deploy.unplaced", "the service is in no project: place it in an environment before deploying, its folder depends on it")
 	ErrVersionUnpinned = refusal.Invalid("deploy.version_unpinned", "every unit must carry a pinned version")
 	// ${address} n'a pas de valeur tant que le service n'a pas d'adresse, et
-	// ${proxy_subnet} tant que son réseau avec le proxy n'existe pas (D5).
+	// ${proxy_subnet} tant qu'aucune de ses unités ne rejoint son réseau avec
+	// le proxy (D5).
 	// Le fichier ne s'écrit pas avec un marqueur laissé ou effacé.
-	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} and the service has no address, or ${proxy_subnet} and it has no network with the proxy yet")
+	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} and the service has no address, or ${proxy_subnet} and no unit of it joins its network with the proxy")
 	ErrComposeTooLarge  = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
 	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
 	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
 
-	// L'agent n'annonce pas docker.deploy@6 et docker.update@6 (R-B2-13,
+	// L'agent n'annonce pas docker.deploy@8 et docker.update@8 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@6 and docker.update@6: update the agent before deploying")
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@8 and docker.update@8: update the agent before deploying")
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose

@@ -149,7 +149,7 @@ func TestR_D5_21_RemovingTheRouteRemovesTheUsersFile(t *testing.T) {
 	b := newSafetyBench(t)
 	b.installProxy(t, routeFixedHost)
 	b.deployHealthy(t, b.protectedUpgrade(t, protectedAddresses, []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}))
-	output := b.tools.settleRoute(b.root, "svc_1", nil, "", nil)
+	output := b.tools.settleRoute(context.Background(), b.root, "svc_1", nil, "", nil)
 	if _, err := os.Lstat(b.usersFile()); !os.IsNotExist(err) {
 		t.Fatalf("users file kept after the route was removed (%v): %v", err, output)
 	}

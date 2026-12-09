@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -58,32 +59,32 @@ func ensureRoutesDir(dir *os.Root) error {
 
 // openRoutes ouvre le dossier routes/ du proxy noté avec sa place, étage par
 // étage sans suivre de lien, et vérifie son marqueur : un fichier ordinaire.
-// errNoRoutesDir s'il n'y en a pas.
-func (t dockerTools) openRoutes(root string) (*os.Root, error) {
+// Rend aussi la place notée. errNoRoutesDir s'il n'y en a pas.
+func (t dockerTools) openRoutes(root string) (*os.Root, proxySeat, error) {
 	seat, held, err := t.loadProxySeat()
 	if err != nil {
-		return nil, err
+		return nil, proxySeat{}, err
 	}
 	if !held || seat.Folder == "" || !agentwire.IsServiceFolder(seat.Folder) {
-		return nil, errNoRoutesDir
+		return nil, proxySeat{}, errNoRoutesDir
 	}
 	base, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, err
+		return nil, proxySeat{}, err
 	}
 	defer base.Close()
 	routes, err := serviceDir(base, path.Join(seat.Folder, routesDirOfProxy), openStages)
 	if err != nil {
-		return nil, err
+		return nil, proxySeat{}, err
 	}
 	if routes == nil {
-		return nil, errNoRoutesDir
+		return nil, proxySeat{}, errNoRoutesDir
 	}
 	if info, err := routes.Lstat(agentwire.RoutesMarker); err != nil || !info.Mode().IsRegular() {
 		_ = routes.Close()
-		return nil, fmt.Errorf("%w: %s is not marked", errNoRoutesDir, routesDirOfProxy)
+		return nil, proxySeat{}, fmt.Errorf("%w: %s is not marked", errNoRoutesDir, routesDirOfProxy)
 	}
-	return routes, nil
+	return routes, seat, nil
 }
 
 // reservedHosts lit les hôtes de la route fixe de l'interface (R-D5-16).
@@ -164,7 +165,7 @@ func (t dockerTools) refuseReservedHost(job dockerJob) error {
 	if len(job.params.Addresses) == 0 {
 		return nil
 	}
-	routes, err := t.openRoutes(job.root)
+	routes, _, err := t.openRoutes(job.root)
 	if err != nil {
 		return nil
 	}
@@ -176,16 +177,17 @@ func (t dockerTools) refuseReservedHost(job dockerJob) error {
 }
 
 // settleRoute pose la route du service une fois sa santé bonne, ou la
-// retire quand l'ordre n'en porte pas (route vide). Le service tourne déjà :
-// une route qui ne s'écrit pas se dit dans la sortie, sans faire échouer
+// retire quand l'ordre n'en porte pas (route vide) ; le proxy suit la route
+// sur le réseau du service (settleProxyLink). Le service tourne déjà : une
+// route qui ne s'écrit pas se dit dans la sortie, sans faire échouer
 // l'ordre ; le verdict de l'adresse le montrera. Le fichier d'utilisateurs
 // s'écrit avant la route qui le nomme (R-D5-21).
-func (t dockerTools) settleRoute(root, serviceID string, addresses []agentwire.RouteAddress, route string, hashes map[string]string) []agentwire.OutputLine {
+func (t dockerTools) settleRoute(ctx context.Context, root, serviceID string, addresses []agentwire.RouteAddress, route string, hashes map[string]string) []agentwire.OutputLine {
 	if !agentwire.IsServiceID(serviceID) {
 		return nil
 	}
 	name := agentwire.RouteFileName(serviceID)
-	routes, err := t.openRoutes(root)
+	routes, seat, err := t.openRoutes(root)
 	if err != nil {
 		if route == "" {
 			return nil
@@ -194,7 +196,8 @@ func (t dockerTools) settleRoute(root, serviceID string, addresses []agentwire.R
 	}
 	defer routes.Close()
 	if route == "" {
-		return append(removeRoute(routes, name), removeRoute(routes, agentwire.UsersFileName(serviceID))...)
+		output := append(removeRoute(routes, name), removeRoute(routes, agentwire.UsersFileName(serviceID))...)
+		return append(output, t.settleProxyLink(ctx, routes, seat, serviceID, false)...)
 	}
 	if err := judgeRouteHosts(routes, addresses); err != nil {
 		return []agentwire.OutputLine{stdout("route not written: " + err.Error())}
@@ -206,7 +209,8 @@ func (t dockerTools) settleRoute(root, serviceID string, addresses []agentwire.R
 	if err := fsx.WriteAtomic(routes, name, []byte(route), confFileMode); err != nil {
 		return append(output, stdout("route not written: "+err.Error()))
 	}
-	return append(output, stdout("route written "+name))
+	output = append(output, stdout("route written "+name))
+	return append(output, t.settleProxyLink(ctx, routes, seat, serviceID, true)...)
 }
 
 // settleUsers tient le fichier d'utilisateurs du service : une ligne par

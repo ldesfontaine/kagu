@@ -165,6 +165,12 @@ func (w *world) ProtectAddress(context.Context, string, string, directory.Addres
 	return directory.Address{}, nil
 }
 
+func (w *world) HoldProxySubnet(context.Context, string, string) error { return nil }
+
+func (w *world) MachineProxySubnets(context.Context, string) (string, []string, error) {
+	return testServicesRange, nil, nil
+}
+
 func (w *world) ManageService(context.Context, string, directory.ManageTrigger) (directory.Service, error) {
 	w.calls = append(w.calls, "manage")
 	return w.service, nil

@@ -1,5 +1,6 @@
 import { errorKey, failureOf, type ApiError } from "../api/client";
-import type { Project, ServiceRequest, UnitComposeFields } from "../api/directory";
+import type { Project, SecretVariable, ServiceRequest, UnitComposeFields } from "../api/directory";
+import { declaredSecret } from "./variables";
 
 // « Nouveau service › Une image » : ce que le serveur ne rend pas, l'écran le
 // juge avant l'envoi. Le serveur garde ses refus (directory.version_latest,
@@ -103,19 +104,30 @@ export interface MoreSettings {
 
 export const noMoreSettings: MoreSettings = { variables: "", health: "", memory: "", command: "" };
 
-// Une variable par ligne, « NOM=valeur » ; une ligne vide ou « # » est passée.
-// Une ligne sans « = » est une variable sans valeur : le serveur juge le nom.
-export function variablesOf(text: string): Record<string, string> {
-  const variables: Record<string, string> = {};
+// Une variable par ligne ; une ligne vide ou « # » est passée. « NOM=valeur »
+// est un réglage (l'env de l'unité, D3 §3) ; « NOM » seul est un secret : le
+// service le déclare, sa valeur se pose sur la machine. Le serveur juge les noms.
+export function variablesOf(text: string): { settings: Record<string, string>; secrets: string[] } {
+  const settings: Record<string, string> = {};
+  const secrets: string[] = [];
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#")) {
       continue;
     }
     const cut = trimmed.indexOf("=");
-    variables[cut < 0 ? trimmed : trimmed.slice(0, cut).trim()] = cut < 0 ? "" : trimmed.slice(cut + 1);
+    if (cut < 0) {
+      secrets.push(trimmed);
+    } else {
+      settings[trimmed.slice(0, cut).trim()] = trimmed.slice(cut + 1);
+    }
   }
-  return variables;
+  return { settings, secrets };
+}
+
+// Les secrets que la saisie nomme : saisis, facultatifs (declaredSecret).
+export function secretsOfSettings(settings: MoreSettings): SecretVariable[] {
+  return variablesOf(settings.variables).secrets.map((name) => declaredSecret(name, false));
 }
 
 // Une commande s'écrit en arguments séparés par des blancs : jamais passée au
@@ -139,7 +151,7 @@ export function composeFieldsOfSettings(settings: MoreSettings): Pick<UnitCompos
   return {
     command: argumentsOf(settings.command),
     memory_limit_mb: memoryFieldError(settings.memory) === null ? Number(settings.memory.trim() || "0") : 0,
-    env: variablesOf(settings.variables),
+    env: variablesOf(settings.variables).settings,
     health: health.length === 0 ? null : { test: health, ...defaultHealth },
   };
 }

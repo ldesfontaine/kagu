@@ -23,6 +23,7 @@ import {
   memoryFieldError,
   noMoreSettings,
   placementOf,
+  secretsOfSettings,
   splitImage,
   type DeclaredAndDeployed,
 } from "../../lib/newServiceImage";
@@ -99,6 +100,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
         compose: { ...unit.compose, ...composeFieldsOfSettings(more) },
       },
     ];
+    form.variables = secretsOfSettings(more);
     return saveDeclaredService(undefined, { ...serviceRequestOf(form), ...placement });
   }
 

@@ -165,10 +165,27 @@ func (c execCompose) CreateProxyNetwork(ctx context.Context) ([]agentwire.Output
 func (c execCompose) RemoveProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error) {
 	// bounded: nom et label sont des constantes de l'agent ; aucun argument ne
 	// vient de l'ordre.
-	found, err := c.run(ctx, "docker network ls "+brand.ProxyNetwork, []string{"network", "ls", "--quiet",
-		"--filter", "name=^" + brand.ProxyNetwork + "$", "--filter", "label=" + brand.LabelPrefix + proxySeatLabel + "=true"})
-	if err != nil || !slices.ContainsFunc(found, func(line agentwire.OutputLine) bool { return line.Stream == "stdout" && line.Line != "" }) {
+	return c.removeOwnNetwork(ctx, brand.ProxyNetwork, brand.LabelPrefix+proxySeatLabel+"=true")
+}
+
+// removeOwnNetwork retire le réseau name s'il porte label, celui que l'agent
+// a posé à sa création.
+func (c execCompose) removeOwnNetwork(ctx context.Context, name, label string) ([]agentwire.OutputLine, error) {
+	found, err := c.hasOwnNetwork(ctx, name, label)
+	if err != nil || !found {
 		return nil, err
 	}
-	return c.run(ctx, "docker network rm "+brand.ProxyNetwork, []string{"network", "rm", brand.ProxyNetwork})
+	return c.run(ctx, "docker network rm "+name, []string{"network", "rm", name})
+}
+
+// hasOwnNetwork dit si le réseau name existe et porte label.
+func (c execCompose) hasOwnNetwork(ctx context.Context, name, label string) (bool, error) {
+	found, err := c.run(ctx, "docker network ls "+name, []string{"network", "ls", "--quiet",
+		"--filter", "name=^" + name + "$", "--filter", "label=" + label})
+	return hasStdout(found), err
+}
+
+// hasStdout dit si une sortie porte une ligne non vide sur stdout.
+func hasStdout(lines []agentwire.OutputLine) bool {
+	return slices.ContainsFunc(lines, func(line agentwire.OutputLine) bool { return line.Stream == "stdout" && line.Line != "" })
 }

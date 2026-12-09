@@ -1,5 +1,3 @@
--- Numéro provisoire (T07-09) : 085 et 086 sont pris par T06-24 et T07-08
--- en vol ; le train le confirme à la fusion.
 -- Ce qu'une adresse demande devant son service (D5 R-D5-20, R-D5-21,
 -- R-ADR-10). sso : le proxy fait passer chaque requête par le SSO de la
 -- machine (forwardAuth). noindex : le proxy pose X-Robots-Tag: noindex,

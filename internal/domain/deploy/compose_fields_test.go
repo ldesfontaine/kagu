@@ -74,6 +74,7 @@ func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 		"@2 des deux genres":              {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
 		"docker.deploy@3,docker.update@3": {string(agentwire.KindDockerDeploy): 3, string(agentwire.KindDockerUpdate): 3},
 		"docker.deploy@4,docker.update@3": {string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3},
+		"docker.deploy@7,docker.update@7": {string(agentwire.KindDockerDeploy): 7, string(agentwire.KindDockerUpdate): 7},
 	}
 	for name, kinds := range old {
 		t.Run(name, func(t *testing.T) {
@@ -165,8 +166,9 @@ func TestR_D1_3_RenderLeavesTheDeclarationAlone(t *testing.T) {
 }
 
 // Sans adresse, ${address} n'a pas de valeur : refus avec sa clé, aucun
-// fichier, jamais le marqueur ni une valeur vide. ${proxy_subnet} n'a pas
-// encore de valeur non plus (T06-11), même quand le service a une adresse.
+// fichier, jamais le marqueur ni une valeur vide. ${proxy_subnet} n'en a pas
+// tant qu'aucune unité ne rejoint le réseau du proxy, même quand le service a
+// une adresse (sa valeur : TestR_D5_15_TheDrawn28IsRenderedHeldAndCarriedByTheOrder).
 func TestR_D1_3_RefusesAMarkerWithoutValue(t *testing.T) {
 	cases := []struct{ name, value, address string }{
 		{"adresse absente", "https://${address}/", ""},
