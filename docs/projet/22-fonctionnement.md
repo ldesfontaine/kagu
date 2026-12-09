@@ -7137,19 +7137,20 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   ARB-19), **en plus** du pair
   de confiance ;
   sinon `401`, et un `WARN` qui ne cite pas la valeur reçue. L'en-tête est
-  retiré de la requête avant les gestionnaires. Sans secret configuré :
-  - si un préfixe de `trusted_proxies` couvre la boucle locale (`127.0.0.0/8`
-    ou `::1`, `TrustsLoopback`), l'activation du mode `forward` est refusée
-    (`422 auth.forward_secret_required`) ;
+  retiré de la requête avant les gestionnaires. Sans secret configuré
+  (R-CNX-1, `TestR_CNX_1_ForwardModeRefusesWithoutTheProxySecret`) :
+  - l'activation du mode `forward`, par l'interface comme par
+    `kagu admin auth-mode forward`, est refusée
+    (`422 auth.forward_secret_required`), boucle locale ou non ;
   - si le mode `forward` est **déjà** actif dans la base (installation
     d'avant), l'accès est gardé, mais `serve` écrit un `WARN` à chaque
     démarrage (la configuration seule ne connaît pas le mode, il est dans la
     base : l'avertissement est dans `runServe`, pas dans `wideProxyWarnings`)
     et `GET /api/auth` ajoute `forward_insecure: true`, que la carte
     la section Accès de Paramètres montre en avertissement ;
-  - un pair qui n'est pas la boucle locale (Traefik en conteneur, en `/32`)
-    garde le comportement d'avant : cru sur son adresse. Le secret reste
-    recommandé.
+  - coût : une installation manuelle d'avant qui croit un `/32` sans secret
+    garde son accès, mais doit poser un secret pour réactiver le mode ou
+    en changer.
   Le secret protège de ce qui joint le port sans passer par le mandataire ;
   il ne protège pas d'un compte qui lit `forward_secret_file` ou la
   configuration de Traefik.
@@ -7318,7 +7319,7 @@ boucle locale en attendant. Pour les pings, une tâche reçoit `429` et réessai
 
 L'API : `GET /api/auth` (mode, identifiant — en `forward`, l'identité de
 la requête —, en-tête en `forward`, `forward_insecure` quand le mode
-`forward` n'a pas de secret sur une boucle locale de confiance,
+`forward` n'a pas de secret,
 `allowed_users` — la liste de `forward_users`, triée, en `forward` seulement ;
 `null` quand elle est vide et dans les autres modes —, date d'activation,
 longueur minimale ; jamais l'empreinte), `POST /api/auth/actions/enable`
@@ -7343,8 +7344,7 @@ auth.forward_header_missing`) si la requête qui active ne porte pas déjà
 l'en-tête, non vide et présent une seule fois (la même lecture que
 chaque requête, R-A2-17), depuis un pair de confiance, et le secret s'il est
 configuré ; on ne peut donc pas s'enfermer dehors depuis l'interface. Elle
-l'est aussi (`422 auth.forward_secret_required`) tant que le secret manque
-et que la boucle locale est de confiance, et (`422
+l'est aussi (`422 auth.forward_secret_required`) tant que le secret manque, et (`422
 auth.forward_user_not_listed`) si l'identité qui active n'est pas dans une
 liste `forward_users` non vide. Mot de passe perdu ou SSO en
 panne : le canal local de root, ci-dessous. `kagu auth status` (sous

@@ -727,11 +727,11 @@ voisin sur un réseau Docker, avec Traefik en conteneur et son IP en `/32`,
 n'a rien. Mais avec Traefik en mode host, `trusted_proxies` vaut `127.0.0.1/32`,
 l'adresse de **tous les processus de la machine** : l'un d'eux qui joint
 `127.0.0.1:8080` en direct écrit `Remote-User: x` et devient l'opérateur.
-Le secret partagé ferme ce cas, et il est recommandé dans tous les autres.
+Le secret partagé ferme ces cas, et il est exigé dans tous.
 
 | Prérequis | Pourquoi |
 | --- | --- |
-| **Un secret partagé** (`forward_secret_file`), que le mandataire pose dans l'en-tête `X-Kagu-Proxy-Secret` | Il prouve que la requête est passée par le mandataire. **Obligatoire** si `trusted_proxies` couvre la boucle locale : Kagu refuse alors d'activer le mode `forward` (`auth.forward_secret_required`). Sans lui, tout processus local est l'opérateur |
+| **Un secret partagé** (`forward_secret_file`), que le mandataire pose dans l'en-tête `X-Kagu-Proxy-Secret` | Il prouve que la requête est passée par le mandataire. **Obligatoire** en mode `forward` : Kagu refuse d'activer le mode `forward`, par l'interface comme par `kagu admin auth-mode forward` (`auth.forward_secret_required`). Sans lui, tout processus local est l'opérateur |
 | `trusted_proxies` = l'adresse du mandataire **seul**, en `/32` (par exemple `["172.31.0.2/32"]`), pas le sous-réseau | Tout pair de cette liste est cru sur parole : avec un `/24`, un voisin du réseau écrirait l'en-tête lui-même |
 | Le mandataire **écrase** l'en-tête envoyé par le client | Sinon un visiteur envoie `Remote-User: admin`. Traefik `forwardAuth` avec `authResponseHeaders: ["Remote-User"]` remplace la valeur du client par celle d'Authelia |
 | Deux Traefik en chaîne : `trusted_proxies` vise celui qui joint Kagu, l'en-tête est nettoyé par celui qui appelle Authelia | Le second ne doit être joignable que par le premier : sinon on le contourne, en-tête forgé compris |
@@ -798,8 +798,7 @@ jetons d'API.
 
 **Installation déjà en `forward` sans secret** : Kagu ne coupe pas
 l'accès, mais écrit un `WARN` à chaque démarrage et la page Paramètres →
-Accès affiche un avertissement tant que `trusted_proxies`
-couvre la boucle locale. Posez le secret, redémarrez : l'avertissement
+Accès affiche un avertissement tant que le secret manque. Posez le secret, redémarrez : l'avertissement
 disparaît.
 
 #### Qui peut entrer

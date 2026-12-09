@@ -256,9 +256,9 @@ func (s *Server) enableForward(w http.ResponseWriter, r *http.Request, setupCode
 	if s.failed(w, r, err, nil) {
 		return auth.State{}, "", false
 	}
-	// Avant l'identité : sans secret, aucun en-tête reçu de la boucle locale
-	// ne prouve rien, et l'opérateur doit savoir quoi poser, pas seulement
-	// que l'en-tête manque.
+	// Avant l'identité : sans secret, aucun en-tête reçu d'un pair ne prouve
+	// rien, et l'opérateur doit savoir quoi poser, pas seulement que
+	// l'en-tête manque.
 	if s.forwardSecretRequired() {
 		s.apiRefuse(w, http.StatusUnprocessableEntity, "auth.forward_secret_required")
 		return auth.State{}, "", false
@@ -699,6 +699,10 @@ type authModeResponse struct {
 func (s *Server) setAuthMode(w http.ResponseWriter, r *http.Request) {
 	var request authModeRequest
 	if !s.readAPI(w, r, &request) {
+		return
+	}
+	if auth.Mode(request.Mode) == auth.ModeForward && s.forwardSecretRequired() {
+		s.apiRefuse(w, http.StatusUnprocessableEntity, "auth.forward_secret_required")
 		return
 	}
 	state, closed, err := s.auth.SetMode(r.Context(), auth.ModeChange{

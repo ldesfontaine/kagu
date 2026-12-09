@@ -264,6 +264,7 @@ func TestAdminRoutes_RefusalsCarryTheirKey(t *testing.T) {
 	requireRefusal(t, callControl(ts, http.MethodPost, "/control/admin/auth-mode", `{"mode":"native","username":"lucas","password":"a passphrase from root"}`, rootUID), http.StatusConflict, "auth.same_mode")
 	requireRefusal(t, callControl(ts, http.MethodPost, "/control/admin/setup-code", `{}`, rootUID), http.StatusConflict, "auth.already_enabled")
 
+	ts.forwardSecret = proxySecret // R-CNX-1 : le mode forward exige le secret
 	if got := callControl(ts, http.MethodPost, "/control/admin/auth-mode", `{"mode":"forward","header":"X-Forwarded-User"}`, rootUID); got.Code != http.StatusOK {
 		t.Fatalf("to forward: %d %s", got.Code, got.Body.String())
 	}
