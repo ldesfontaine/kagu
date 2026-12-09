@@ -101,6 +101,11 @@ func judgeRestore(order judgedOrder, capabilities []agentpolicy.Capability, root
 	if reason := restoreDestinationReason(capabilities, destination, params.Service != ""); reason != "" {
 		return resticRestoreJob{}, refused(agentwire.ActionRefused, reason)
 	}
+	if params.Mode == agentwire.RestoreModeInPlace {
+		if reason := mountedReason(checks, destination); reason != "" {
+			return resticRestoreJob{}, refused(agentwire.ActionRefused, reason)
+		}
+	}
 	granted, _ := agentpolicy.CoveringPath(capabilities, agentpolicy.CapabilityFilesWrite, filepath.Dir(destination))
 	return resticRestoreJob{params: params, binary: binary, granted: granted, destination: destination}, nil
 }
@@ -139,6 +144,27 @@ func restoreDestinationReason(capabilities []agentpolicy.Capability, destination
 		return agentwire.ReasonPathExists
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return agentwire.ReasonPathUnwritable
+	}
+	return ""
+}
+
+// mountedReason refuse de remplacer un dossier qui est, ou contient, un point
+// de montage : l'ancien dossier serait effacé à travers le montage (l'autre
+// disque vidé), et au démarrage suivant le montage recouvrirait la copie. Le
+// dossier est résolu avant la lecture de la table, qui ne connaît que les
+// chemins réels. Une table illisible refuse aussi : sans elle, rien ne dit que
+// le dossier est sûr. L'essai restaure à côté et ne passe pas ici.
+func mountedReason(checks hostChecks, destination string) string {
+	resolved, err := filepath.EvalSymlinks(destination)
+	if err != nil {
+		return agentwire.ReasonPathUnwritable
+	}
+	points, err := checks.mountPointsAtOrBelow(resolved)
+	if err != nil {
+		return agentwire.ReasonPathUnwritable
+	}
+	if len(points) > 0 {
+		return agentwire.ReasonPathMounted
 	}
 	return ""
 }

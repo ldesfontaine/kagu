@@ -713,6 +713,7 @@ reason_restore_failed = "A file of the repository could not be read back in full
 reason_repo_empty = "The repository has no snapshot to read back yet."
 reason_path_exists = "The destination already exists: nothing was overwritten or numbered. Move or rename the existing copy, then retry."
 reason_path_not_in_snapshot = "This path is not in the chosen snapshot."
+reason_path_mounted = "A mount point is inside the service folder: replacing it would empty the other disk, then the mount would cover the copy. Nothing was written. The trial is still allowed; to restore, unmount, restore by hand, then mount again."
 reason_sftp_host_key_changed = "The SFTP server presents another host key than the pinned one: nothing was sent. If the server really changed, delete the destination and create it again."
 reason_sftp_key_refused = "The SFTP server refuses this machine's key: add its public key at the provider, then test again."
 reason_timeout = "The agent accepted the order but did not answer within the hour."
