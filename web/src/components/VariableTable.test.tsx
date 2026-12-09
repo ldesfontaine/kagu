@@ -56,7 +56,7 @@ function render(units: UnitSettings[], variables: ServiceVariable[]): string {
 const smtpWitness = "temoin-smtp-t0629";
 const witnessLength = 73;
 const n8nUnits: UnitSettings[] = [
-  { name: "n8n", env: { WEBHOOK_URL: "https://n8n.exemple.fr/", GENERIC_TIMEZONE: "Europe/Paris" } },
+  { name: "n8n", env: { WEBHOOK_URL: "https://n8n.example.org/", GENERIC_TIMEZONE: "Europe/Paris" } },
   { name: "postgres", env: { POSTGRES_USER: "n8n" } },
 ];
 const n8nVariables = [
@@ -87,7 +87,7 @@ describe.skipIf(VariableTable === undefined)("VariableTable", () => {
     expect(settings).toBeLessThan(secrets);
 
     for (const [name, value] of [
-      ["WEBHOOK_URL", "https://n8n.exemple.fr/"],
+      ["WEBHOOK_URL", "https://n8n.example.org/"],
       ["GENERIC_TIMEZONE", "Europe/Paris"],
     ] as const) {
       expect(position(markup, name)).toBeGreaterThan(settings);
@@ -118,7 +118,7 @@ describe.skipIf(VariableTable === undefined)("VariableTable", () => {
     expect(position(markup, "POSTGRES_USER")).toBeLessThan(secrets);
   });
 
-  // Piège du ticket : un nom vu sur la machine et non déclaré, openCloud ne
+  // Piège du ticket : un nom vu sur la machine et non déclaré, le produit ne
   // sait pas s'il est secret ; il va sous Secrets, sans valeur, avec
   // « Déclarer » (clé proposée, P3).
   test("un nom vu sur la machine et non déclaré va sous Secrets, avec Déclarer", () => {
@@ -142,7 +142,7 @@ describe.skipIf(VariableTable === undefined)("VariableTable", () => {
 
   // 06 §4.6, Ghost : des noms en minuscules, montrés tels quels.
   test("les noms en minuscules de Ghost se montrent tels qu'écrits", () => {
-    const units = [{ name: "app", env: { url: "https://blog.exemple.fr", mail__transport: "SMTP" } }];
+    const units = [{ name: "app", env: { url: "https://blog.example.org", mail__transport: "SMTP" } }];
     const variables: ServiceVariable[] = [
       { name: "database__connection__password", state: "set", declared: true, required: true, birth: "generated" },
       { name: "mail__options__auth__pass", state: "missing", declared: true, required: true, birth: "typed" },
@@ -150,7 +150,7 @@ describe.skipIf(VariableTable === undefined)("VariableTable", () => {
     const markup = render(units, variables);
     const secrets = position(markup, "[variables.secrets]");
     expect(position(markup, "mail__transport")).toBeLessThan(secrets);
-    expect(position(markup, "https://blog.exemple.fr")).toBeLessThan(secrets);
+    expect(position(markup, "https://blog.example.org")).toBeLessThan(secrets);
     expect(position(markup, "database__connection__password")).toBeGreaterThan(secrets);
     expect(markup).not.toContain("MAIL__TRANSPORT");
   });

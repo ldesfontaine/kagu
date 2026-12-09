@@ -26,7 +26,7 @@ func ghostDefinition() directory.ServiceDefinition {
 }
 
 func ghostSettings() map[string]string {
-	return map[string]string{"url": "https://blog.exemple.fr", "mail__transport": "SMTP"}
+	return map[string]string{"url": "https://blog.example.org", "mail__transport": "SMTP"}
 }
 
 // R-D3-11, D3 §9 ligne 7 (« motif de nom élargi aux minuscules ») : un

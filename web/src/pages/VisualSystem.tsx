@@ -642,7 +642,7 @@ export function VisualSystem() {
             <Card>
               <CardBody>
                 <VariableTable
-                  units={[{ name: "n8n", env: { WEBHOOK_URL: "https://n8n.exemple.fr/", GENERIC_TIMEZONE: "Europe/Paris" } }]}
+                  units={[{ name: "n8n", env: { WEBHOOK_URL: "https://n8n.example.org/", GENERIC_TIMEZONE: "Europe/Paris" } }]}
                   variables={[
                     { name: "DB_POSTGRESDB_PASSWORD", state: "set", required: true, birth: "generated" },
                     { name: "N8N_SMTP_PASS", state: "missing", required: true, birth: "typed" },
