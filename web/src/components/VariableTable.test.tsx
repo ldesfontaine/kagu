@@ -216,3 +216,29 @@ describe("R-D3-11 : les libellés de l'onglet Variables", () => {
     });
   }
 });
+
+// Échec fermé : tant que le plan du serveur n'a pas dit si le service est
+// déployé (save null), « Enregistrer et déployer » reste grisé.
+describe("Enregistrer et déployer", () => {
+  const units = [{ name: "app", env: { TZ: "UTC" } }];
+  const noop = () => {};
+  const renderWith = (save: (() => void) | null) => {
+    const Table = VariableTable as unknown as ComponentType<Record<string, unknown>>;
+    const actions = { edit: noop, add: noop, declare: noop, undeclare: noop, save, busy: false };
+    const markup = renderToStaticMarkup(
+      <MemoryRouter>
+        <Table units={units} variables={[]} changes={1} actions={actions} />
+      </MemoryRouter>,
+    );
+    const at = markup.indexOf("[variables.save_deploy]");
+    return markup.slice(markup.lastIndexOf("<button", at), at);
+  };
+
+  test("grisé tant que le plan manque", () => {
+    expect(renderWith(null)).toContain("disabled");
+  });
+
+  test("actif une fois le plan lu", () => {
+    expect(renderWith(noop)).not.toContain("disabled");
+  });
+});

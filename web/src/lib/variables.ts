@@ -56,6 +56,18 @@ export function withoutSecret(form: ServiceFormValues, name: string): ServiceFor
   return { ...form, variables: form.variables.filter((variable) => variable.name !== name) };
 }
 
+// Enregistrer puis déployer : le geste suit ce que le plan du serveur dit
+// (déployé : redéployer), jamais une valeur en dur ; un enregistrement refusé
+// n'envoie rien.
+export async function saveThenDeploy<Service extends { id: string }>(
+  deployed: boolean,
+  save: () => Promise<Service>,
+  deploy: (serviceID: string, redeploy: boolean) => Promise<unknown>,
+) {
+  const saved = await save();
+  return deploy(saved.id, deployed);
+}
+
 // La ligne qui efface à la main une variable retirée de la déclaration : le
 // .env de la machine la garde. Le nom est jugé par le serveur (lettres,
 // chiffres, « _ »), donc sans caractère que sed lirait autrement.

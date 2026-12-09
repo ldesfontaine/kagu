@@ -13,7 +13,9 @@ export interface VariableActions {
   add: () => void;
   declare: (name: string) => void;
   undeclare: (name: string) => void;
-  save: () => void;
+  // null tant que le serveur n'a pas dit si le service est déployé : le
+  // bouton reste grisé.
+  save: (() => void) | null;
   busy: boolean;
 }
 
@@ -51,7 +53,7 @@ export function VariableTable({
         <div className="stack">
           <p>{t("variables.pending", changes)}</p>
           <div>
-            <Button variant="primary" onClick={actions?.save} disabled={actions === undefined || busy}>
+            <Button variant="primary" onClick={actions?.save ?? undefined} disabled={actions === undefined || actions.save === null || busy}>
               {t("variables.save_deploy")}
             </Button>
           </div>
