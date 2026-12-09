@@ -12,21 +12,27 @@ import (
 
 var errRestorePath = errors.New("restic restore: path invalid")
 
-// RestoreSnapshot : restic restore d'UN chemin d'un instantané, dans un dossier
-// temporaire que l'agent a créé ; il le déplace ensuite à côté de l'original.
+// RestoreSnapshot : restic restore d'un ou plusieurs chemins d'un instantané,
+// dans un dossier temporaire que l'appelant a créé ; l'agent le déplace ensuite
+// à côté de l'original, setup --restore n'y prend que les fichiers qu'il nomme.
 // --no-lock : restic ne pose aucun verrou, donc n'écrit rien dans le dépôt et
 // n'envoie aucun DELETE (la règle du dépôt ne les laisse passer que sur les
 // verrous). Le chemin est un motif pour restic : ses caractères spéciaux sont
 // protégés, un nom comme « a*b » ne restaure pas ses voisins.
-func RestoreSnapshot(binary string, repository Repository, snapshotID, targetDir, includePath string) (Command, error) {
+func RestoreSnapshot(binary string, repository Repository, snapshotID, targetDir string, includePaths ...string) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, errCommandBinary
 	}
 	if !snapshotIDPattern(snapshotID) {
 		return Command{}, errVerifySnapshot
 	}
-	if !filepath.IsAbs(targetDir) || includePath == "/" || !agentwire.IsBrowsePath(includePath) {
+	if !filepath.IsAbs(targetDir) || len(includePaths) == 0 {
 		return Command{}, errRestorePath
+	}
+	for _, includePath := range includePaths {
+		if includePath == "/" || !agentwire.IsBrowsePath(includePath) {
+			return Command{}, errRestorePath
+		}
 	}
 	env, options, err := repository.access()
 	if err != nil {
@@ -38,7 +44,11 @@ func RestoreSnapshot(binary string, repository Repository, snapshotID, targetDir
 	} else {
 		args = append(args, "--no-cache")
 	}
-	args = append(args, "--target", targetDir, "--include", escapePattern(includePath), "--", snapshotID)
+	args = append(args, "--target", targetDir)
+	for _, includePath := range includePaths {
+		args = append(args, "--include", escapePattern(includePath))
+	}
+	args = append(args, "--", snapshotID)
 	return Command{Binary: binary, Args: args, Env: env}, nil
 }
 

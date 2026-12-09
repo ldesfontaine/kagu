@@ -1345,9 +1345,11 @@ les chemins ouverts sans SSO ni secret (`/agent/`, `/ping/`, `/statut`,
 l'interface sur `Host(…) && !PathPrefix(…)…`. Coût : la règle de l'interface
 n'est pas `Host(…)` seule, ce que la lettre d'ARB-117 décrit ; `reservedHosts`
 y lit le même hôte. **Écart** : l'agent ne remplace pas encore la référence
-(T06-33, absent de « Dépend de ») ; le proxy de Kagu en SSO envoie donc la
-référence et `serve` refuse chaque requête de l'interface (échec fermé)
-jusqu'à T06-33 ; l'`.env` n'est écrit qu'après le premier déploiement.
+(T06-33). Traefik lit ses fichiers dynamiques comme des gabarits Go et ne
+charge pas un fichier de routes qui porte un `{{` (D5:112) ; `setup --sso` sans
+`--proxy existing` est donc refusé avant tout geste (`setup.sso_needs_file_refs`),
+jusqu'à T06-33 qui enlève le refus. À constater à l'essai E07 sur la version
+épinglée de Traefik. L'`.env` n'est écrit qu'après le premier déploiement.
 Un nom sous `sslip.io` ou
 `nip.io` est refusé (R-B1-17). Chaque ligne se coche par `step.Print`, avec les clés et les
 libellés de l'écran, et regarde d'abord l'état réel : relancé, setup coche
