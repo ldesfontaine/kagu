@@ -56,6 +56,28 @@ test("écran /services/annuaire/:id/versions", async ({ page, findings }) => {
   await exerciseScreen(page, new URL(page.url()).pathname, findings);
 });
 
+// De même pour l'onglet Adresses (G-19) : la première fiche peut être celle
+// d'un service sans adresse (agora, revenue en arrière, ouvre « À traiter ») ;
+// il se cherche sur le premier service qui en a une.
+test("écran /services/annuaire/:id/adresses", async ({ page, findings }) => {
+  test.setTimeout(Number(process.env.E2E_TEST_TIMEOUT ?? 20 * 60_000));
+  trackVisits(page);
+  const answer = (await (await page.request.get("/api/directory/services")).json()) as { services: { id: string }[] };
+  let withAddress: string | undefined;
+  for (const service of answer.services) {
+    const detail = (await (await page.request.get(`/api/directory/services/${service.id}`)).json()) as { addresses: unknown[] };
+    if (detail.addresses.length > 0) {
+      withAddress = service.id;
+      break;
+    }
+  }
+  expect(withAddress, "un service des données fictives avec une adresse").toBeDefined();
+  await page.goto(`/services/annuaire/${withAddress}`);
+  await page.locator("nav.tabs").getByRole("link", { name: label("address.tab"), exact: true }).click();
+  await expect(page).toHaveURL(/\/services\/annuaire\/[^/]+\/adresses$/);
+  await exerciseScreen(page, new URL(page.url()).pathname, findings);
+});
+
 test("chaque route du routeur a été visitée", () => {
   const missing = declaredRoutes().filter((route) => !(route in unreachedRoutes) && !recordedVisits().some((path) => matchesRoute(route, path)));
   expect(missing, "routes que ni un lien ni un bouton n'a menées").toEqual([]);
