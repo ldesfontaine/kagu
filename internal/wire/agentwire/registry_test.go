@@ -45,6 +45,7 @@ func serverSamples(t *testing.T) map[Kind]any {
 		KindDockerStart:           ServiceParams{ServiceID: "svc_1", Project: "jiffy_wiki-é", Folder: "jiffy/wiki-é"},
 		KindDockerRemove:          ServiceParams{ServiceID: "svc_1", Project: "jiffy_wiki-production", Folder: "jiffy/wiki-production"},
 		KindDockerPurge:           ServiceParams{ServiceID: "svc_<1>", Project: "wiki", Folder: "wiki"},
+		KindDockerHealth:          ServiceParams{ServiceID: "svc_1", Project: "wiki", Folder: "wiki"},
 		KindProxmoxStart:          ProxmoxGuestParams{VMID: 101, Type: GuestLXC},
 		KindProxmoxShutdown:       ProxmoxGuestParams{VMID: 999999999, Type: GuestQEMU},
 		KindProxmoxSnapshot:       ProxmoxGuestParams{VMID: 101, Type: GuestQEMU},

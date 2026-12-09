@@ -87,6 +87,7 @@ func seedE2E(t *testing.T, ts *testServer) {
 	ts.seedActions(t)
 	ts.seedAudit(t)
 	ts.signaledAt(t, remoteID, testNow)
+	ts.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
 	seedE2EBackups(t, ts)
 	seedE2EFirewall(t, ts)
 	seedE2EApply(t, ts)
@@ -1307,7 +1308,7 @@ func seedE2EServiceRollback(t *testing.T, ts *testServer) {
 	if err := ts.machines.NoteServiceRollbackVersion(ctx, web.AgentID, "1"); err != nil {
 		t.Fatal(err)
 	}
-	agora := e2eDeployedService(t, ts, web, e2eWebID, "agora", "1.4")
+	agora := e2eDeployedService(t, ts, web, e2eWebID, "agora", "1.4", directory.Variable{Name: "AGORA_SECRET_KEY", Required: true, Birth: directory.BirthTyped, Aliases: []string{}, Source: directory.SourceOperator})
 	e2eDeployedService(t, ts, web, e2eWebID, "lexique", "2.0")
 	e2eReportUpgradable(t, ts, web, []e2eUpgradable{{"agora", "1.4", "1.5", "a"}, {"lexique", "2.0", "2.1", "b"}})
 
@@ -1351,7 +1352,7 @@ func e2eDeployMachine(t *testing.T, ts *testServer, name, id string) *machine.Se
 // e2eDeployedService déclare un service Compose d'une unité « app », rangé
 // dans un projet à son nom, puis le déploie par un ordre signé que la machine
 // dit réussi : son dossier est <nom>/<nom>-production (R-D1-7).
-func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, machineID, name, version string) string {
+func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, machineID, name, version string, variables ...directory.Variable) string {
 	t.Helper()
 	project, err := ts.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: name})
 	if err != nil {
@@ -1361,6 +1362,7 @@ func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, 
 		MachineID: machineID, Name: name, Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: name,
 		Units:         []directory.UnitDefinition{{Name: "app", Image: name, Version: version}},
 		EnvironmentID: project.Environments[0].ID,
+		Variables:     variables,
 	})
 	if err != nil {
 		t.Fatal(err)

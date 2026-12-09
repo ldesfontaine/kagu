@@ -120,12 +120,28 @@ func (s *Service) Purge(ctx context.Context, serviceID string) (action.Run, erro
 	return s.sendGesture(ctx, serviceID, GesturePurge)
 }
 
+// Health juge la santé d'un service déployé (docker.health) : la règle de la
+// fenêtre d'une montée, rendue par l'agent. Il ne change ni le service ni sa
+// vie ; la chaîne de la restauration en place l'envoie après « Service
+// relancé » (T09-16), et le retour aux données d'avant le réemploie (T09-15).
+func (s *Service) Health(ctx context.Context, serviceID string) (action.Run, error) {
+	return s.sendServiceOrder(ctx, serviceID, agentwire.KindDockerHealth, nil, nil)
+}
+
 // sendGesture juge, puis envoie. Ordre des contrôles : le service, son
 // dossier, sa vie, son projet partagé ; l'agent, son droit et sa présence se jugent à
 // l'envoi (action), le verrou du service à l'écriture du run (R-D1-6). La
 // déclaration ne change pas ici : la vie suit le rapport de l'agent.
 func (s *Service) sendGesture(ctx context.Context, serviceID string, name Gesture) (action.Run, error) {
 	gesture := lifeGestureNamed(name)
+	return s.sendServiceOrder(ctx, serviceID, gesture.kind, gesture.from, gesture.refused)
+}
+
+// sendServiceOrder envoie l'ordre d'un genre de ServiceParams à la machine du
+// service. Sans « from », la vie n'est pas jugée : l'ordre ne la change pas, et
+// elle peut ne pas être posée encore quand la chaîne l'envoie juste après un
+// geste (le run fini réveille l'attente avant que SettleServiceLife passe).
+func (s *Service) sendServiceOrder(ctx context.Context, serviceID string, kind agentwire.Kind, from []directory.Life, refused error) (action.Run, error) {
 	service, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
@@ -135,8 +151,11 @@ func (s *Service) sendGesture(ctx context.Context, serviceID string, name Gestur
 	}
 	// « declared » n'est dans aucune table : un service jamais déployé est
 	// refusé par le geste lui-même.
-	if !slices.Contains(gesture.from, service.Life) {
-		return action.Run{}, gesture.refused
+	if from != nil && !slices.Contains(from, service.Life) {
+		return action.Run{}, refused
+	}
+	if from == nil && !isDeployed(service) {
+		return action.Run{}, ErrNotDeployed
 	}
 	// Le projet est celui qui se déduit du dossier (R-D1-7), le seul que
 	// l'agent accepte. Partagé, compose down retirerait les conteneurs d'un
@@ -154,7 +173,7 @@ func (s *Service) sendGesture(ctx context.Context, serviceID string, name Gestur
 		return action.Run{}, err
 	}
 	run, err := s.sender.SendForService(ctx, action.ServiceOrder{
-		MachineID: service.MachineID, ServiceID: service.ID, Kind: gesture.kind, Params: params,
+		MachineID: service.MachineID, ServiceID: service.ID, Kind: kind, Params: params,
 	})
 	if err != nil {
 		return action.Run{}, err

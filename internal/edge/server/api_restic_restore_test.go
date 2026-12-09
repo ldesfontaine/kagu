@@ -89,7 +89,7 @@ func TestRestic_RestoreSendsOneOrderWithoutSecretAndAuditsTheDestination(t *test
 		"response":      got.Body.String(),
 		"order":         string(order.Params),
 		"journal":       bench.logs.String(),
-		"database dump": dumpDatabase(t, bench),
+		"database dump": dumpDatabase(t, bench.testServer),
 		"overview":      callAPI(bench.Server, http.MethodGet, "/api/backups/overview", nil).Body.String(),
 		"actions":       callAPI(bench.Server, http.MethodGet, "/api/actions", nil).Body.String(),
 		"audit":         callAPI(bench.Server, http.MethodGet, "/api/audit?limit=500", nil).Body.String(),

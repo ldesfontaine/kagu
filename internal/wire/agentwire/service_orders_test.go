@@ -9,8 +9,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 )
 
-// Les quatre genres qui visent un service déployé (D1 § « Ordres »).
-var serviceOrderKinds = []Kind{KindDockerStop, KindDockerStart, KindDockerRemove, KindDockerPurge}
+// Les genres qui visent un service déployé (D1 § « Ordres »).
+var serviceOrderKinds = []Kind{KindDockerStop, KindDockerStart, KindDockerRemove, KindDockerPurge, KindDockerHealth}
 
 // serviceOrderSample est ce que le serveur signe pour ces genres (R-D1-7) :
 // le service, son projet Compose et son dossier, dans cet ordre. Le type réel

@@ -155,10 +155,20 @@ func TestList_Backup(t *testing.T) {
 	}
 }
 
+// D6 §5 : « Premiers pas » mène au catalogue, non à la déclaration à la main.
+func TestR_D6_5_TheDeployLineLeadsToTheCatalogue(t *testing.T) {
+	for _, deployed := range []bool{false, true} {
+		in := install{mode: auth.ModeNative, deployed: deployed}
+		if got := list(t, in)[firststeps.StepDeploy]; got.Screen != "/catalogue" {
+			t.Fatalf("deploy screen %q, want /catalogue", got.Screen)
+		}
+	}
+}
+
 func TestList_Deploy(t *testing.T) {
 	for _, deployed := range []bool{false, true} {
 		in := install{mode: auth.ModeNative, deployed: deployed}
-		if got := list(t, in)[firststeps.StepDeploy]; got.Done != deployed || got.Screen != "/services/annuaire/nouveau" {
+		if got := list(t, in)[firststeps.StepDeploy]; got.Done != deployed {
 			t.Fatalf("deploy %+v, want done %v", got, deployed)
 		}
 	}
