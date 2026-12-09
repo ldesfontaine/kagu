@@ -206,7 +206,7 @@ func TestAuthAPI_EnableForwardRefusedOnAnyProxyWithoutASecret(t *testing.T) {
 		{"0.0.0.0/0"},
 		{"::/0"},
 		{"192.0.2.0/24"},
-		{"172.18.0.2/32"},
+		{"192.0.2.7/32"},
 	} {
 		server := newFirstSetupServer(t)
 		server.trustedProxies = parsePrefixes(t, trusted...)
@@ -301,9 +301,9 @@ func TestAuthAPI_ForwardInsecureIsAbsentWhenSomethingProvesTheProxy(t *testing.T
 
 // R-CNX-1 : en mode forward, le secret du mandataire est toujours exigé,
 // boucle locale ou non ; sans lui, ni l'activation ni le canal local de root
-// n'ouvrent le mode (un /32 de conteneur ne prouve pas le passage).
+// n'ouvrent le mode (un pair /32 ne prouve pas le passage).
 func TestR_CNX_1_ForwardModeRefusesWithoutTheProxySecret(t *testing.T) {
-	for _, trusted := range []string{"172.18.0.2/32", "192.0.2.0/24", "127.0.0.1/32"} {
+	for _, trusted := range []string{"192.0.2.7/32", "192.0.2.0/24", "127.0.0.1/32"} {
 		server := newFirstSetupServer(t)
 		server.enableNative(t)
 		server.trustedProxies = parsePrefixes(t, trusted)
