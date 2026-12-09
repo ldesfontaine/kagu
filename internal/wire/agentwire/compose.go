@@ -140,7 +140,6 @@ const (
 	composeLogDriver         = "local"
 	composeLogMaxSize        = "10m"
 	composeLogMaxFile        = "3"
-	composeEnvFile           = ".env"
 	composeDataRoot          = "data"
 	maxComposePorts          = 64
 	// MaxComposeUnits : les unités d'un service (directory.MaxUnits), et
@@ -173,6 +172,12 @@ const (
 	// Le réseau du projet, que toute unité garde à côté de celui du proxy.
 	defaultNetwork = "default"
 )
+
+// IsServiceID : l'identifiant d'un service tel qu'un ordre le porte ; il
+// nomme aussi un fichier (la route du service), sans point ni barre.
+func IsServiceID(id string) bool {
+	return serviceIDPattern.MatchString(id)
+}
 
 // IsComposeImage : une référence épinglée que Compose lit telle quelle.
 func IsComposeImage(reference string) bool {
@@ -322,6 +327,10 @@ func (h ComposeHealth) IsValid() bool {
 		h.StartPeriodSeconds >= 0 && h.StartPeriodSeconds <= maxHealthStartPeriod
 }
 
+// EnvFileName : l'.env d'un service, dans son dossier : Compose le lit,
+// l'agent l'écrit depuis le secret d'un ordre.
+const EnvFileName = ".env"
+
 // ProxyNetworkOf : le réseau que ce service, et lui seul, partage avec le
 // proxy (R-ADR-9). L'agent le crée sous ce nom (T07-08).
 func ProxyNetworkOf(serviceID string) string {
@@ -340,7 +349,8 @@ const (
 	ProxySeatRange   = "172.31.255.128/25"
 	// host-gateway fait pointer ce nom sur docker0, quel que soit le réseau
 	// du conteneur : c'est par lui que le proxy joint serve.
-	proxySeatHost = "host.docker.internal:host-gateway"
+	ProxySeatHostName = "host.docker.internal"
+	proxySeatHost     = ProxySeatHostName + ":host-gateway"
 )
 
 // La forme du fichier. Rien d'autre ne s'y écrit. Les réseaux du proxy sont
@@ -471,7 +481,7 @@ func RenderCompose(project, serviceID string, units []ComposeUnit) (compose []by
 	if !IsComposeProject(project) {
 		return nil, nil, ErrComposeProject
 	}
-	if !serviceIDPattern.MatchString(serviceID) {
+	if !IsServiceID(serviceID) {
 		return nil, nil, ErrComposeServiceID
 	}
 	if len(units) == 0 || len(units) > MaxComposeUnits {
@@ -545,7 +555,7 @@ func composeServiceOf(serviceID string, unit ComposeUnit, healthy map[string]boo
 			Driver:  composeLogDriver,
 			Options: loggingOptions{MaxSize: composeLogMaxSize, MaxFile: composeLogMaxFile},
 		},
-		EnvFile: []envFile{{Path: composeEnvFile, Required: false}},
+		EnvFile: []envFile{{Path: EnvFileName, Required: false}},
 		Labels: map[string]string{
 			brand.LabelPrefix + container.LabelService: serviceID,
 			brand.LabelPrefix + container.LabelUnit:    unit.Name,
@@ -819,6 +829,24 @@ func composeUnitsOf(services yaml.Node) ([]ComposeUnit, error) {
 		units = append(units, unit)
 	}
 	return units, nil
+}
+
+// composeUnitNames rend les noms des unités d'un compose.yml reçu, dans
+// l'ordre du fichier.
+func composeUnitNames(compose string) ([]string, error) {
+	services, err := readComposeServices(compose)
+	if err != nil {
+		return nil, err
+	}
+	units, err := composeUnitsOf(services)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(units))
+	for _, unit := range units {
+		names = append(names, unit.Name)
+	}
+	return names, nil
 }
 
 // ProxySeatUnits rend les unités d'un compose.yml reçu qui réclament la place

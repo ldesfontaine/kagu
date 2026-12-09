@@ -28,13 +28,15 @@ var (
 )
 
 // Lives est ce que la chaîne demande au service déployé : s'arrêter et repartir
-// (le composant deploy, T06-12) ; être redéployé, sans .env envoyé (env nil :
-// celui que la restauration a posé reste) ni sauvegarde d'avant, à la place
-// d'une machine perdue (R-E3-11) ; et dire d'avance si la machine qui prend
-// la place pourra le redéployer (la règle du droit reste à deploy).
+// (le composant deploy, T06-12) ; dire s'il est sain (T09-16) ; être redéployé,
+// sans .env envoyé (env nil : celui que la restauration a posé reste) ni
+// sauvegarde d'avant, à la place d'une machine perdue (R-E3-11) ; et dire
+// d'avance si la machine qui prend la place pourra le redéployer (la règle du
+// droit reste à deploy).
 type Lives interface {
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
+	Health(ctx context.Context, serviceID string) (action.Run, error)
 	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
 	JudgeRedeployOn(ctx context.Context, serviceID string, target machine.Status) error
 }
@@ -52,12 +54,14 @@ const restoreSubjectPrefix = "restore:"
 // RestoreInPlace restaure le dernier passage réussi d'un service par-dessus ce
 // qui est sur sa machine (R-E3-9, niveau 3 : le nom du service tapé). Dans
 // l'ordre de R-VIE-10 pour la restauration seule : arrêter le service,
-// l'instantané de sûreté de l'état présent, restaurer, relancer. Chaque
-// maillon est une étape cochée ; un maillon en échec arrête la chaîne, le
-// service reste arrêté et l'instantané de sûreté est gardé. Rend le sujet des
-// étapes ; la chaîne se mène derrière la requête.
+// l'instantané de sûreté de l'état présent, restaurer, relancer, juger sa
+// santé. Chaque maillon est une étape cochée ; un maillon en échec arrête la
+// chaîne et l'instantané de sûreté est gardé. Le service reste arrêté si le
+// maillon échoué précède « Service relancé », tel quel (relancé, malsain) si
+// c'est la santé. Rend le sujet des étapes ; la chaîne se mène derrière la
+// requête.
 func (s *Service) RestoreInPlace(ctx context.Context, sourceID, id, typedName string) (string, error) {
-	current, service, err := s.restorableService(ctx, sourceID, id)
+	current, service, err := s.restorableService(ctx, sourceID, id, true)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +113,7 @@ func (s *Service) RestoreInPlace(ctx context.Context, sourceID, id, typedName st
 // complet), puis efface la copie (R-E3-20). Il ne touche ni au service ni à ses
 // données ; la source le refuse, avec la raison, si la place libre ne suffit pas.
 func (s *Service) RestoreTrial(ctx context.Context, sourceID, id string) (action.Run, error) {
-	current, service, err := s.restorableService(ctx, sourceID, id)
+	current, service, err := s.restorableService(ctx, sourceID, id, false)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -158,18 +162,28 @@ func (s *Service) RestoreSteps(ctx context.Context, sourceID, id, subject string
 	return steps, nil
 }
 
+// RestoreUnhealthy dit si la chaîne s'est arrêtée sur la santé : le service est
+// reparti mais n'est pas sain, l'écran le dit (le service est laissé tel quel,
+// l'instantané de sûreté gardé).
+func RestoreUnhealthy(steps []action.LinkStep) bool {
+	return slices.ContainsFunc(steps, func(link action.LinkStep) bool {
+		return link.Key == step.RestoreHealth && link.State == step.StateFailed
+	})
+}
+
 // RestoreFinished dit si la chaîne n'ira pas plus loin : un maillon a échoué,
 // ou le dernier est fait. L'écran cesse alors de relire ses étapes.
 func RestoreFinished(steps []action.LinkStep) bool {
 	if slices.ContainsFunc(steps, func(link action.LinkStep) bool { return link.State == step.StateFailed }) {
 		return true
 	}
-	return len(steps) > 0 && steps[len(steps)-1].Key == step.RestoreStart && steps[len(steps)-1].State == step.StateDone
+	return len(steps) > 0 && steps[len(steps)-1].Key == step.RestoreHealth && steps[len(steps)-1].State == step.StateDone
 }
 
 // restorableService rend la sauvegarde d'un service de cette source, le
-// service, et juge que la source tient restic.restore.
-func (s *Service) restorableService(ctx context.Context, sourceID, id string) (Backup, ServiceRef, error) {
+// service, et juge que la source tient restic.restore ; pour la restauration
+// en place (inPlace), que son agent sait aussi juger la santé du service.
+func (s *Service) restorableService(ctx context.Context, sourceID, id string, inPlace bool) (Backup, ServiceRef, error) {
 	current, err := s.OwnedBackup(ctx, sourceID, id)
 	if err != nil {
 		return Backup{}, ServiceRef{}, err
@@ -193,6 +207,10 @@ func (s *Service) restorableService(ctx context.Context, sourceID, id string) (B
 	}
 	// R-B2-8 : jugé avant la chaîne, pas au maillon qui l'emploie — le service serait déjà arrêté.
 	if !source.Agent.OrderKinds.Announces(string(agentwire.KindResticRestore), agentwire.ResticRestoreRevision) {
+		return Backup{}, ServiceRef{}, action.ErrAgentOutdated
+	}
+	// Pas d'arrêt du service pour découvrir au dernier maillon que l'agent ne juge pas sa santé.
+	if inPlace && !source.Agent.OrderKinds.Announces(string(agentwire.KindDockerHealth), 1) {
 		return Backup{}, ServiceRef{}, action.ErrAgentOutdated
 	}
 	return current, service, nil
@@ -329,7 +347,8 @@ func stopLink(service ServiceRef) (*directory.Life, error) {
 }
 
 // restoreLinks : arrêter (si le service tourne), l'instantané de sûreté,
-// restaurer, relancer. L'instantané est pris service arrêté, sans l'export des
+// restaurer, relancer, juger la santé (le juge de la fenêtre d'une montée,
+// côté agent : docker.health). L'instantané est pris service arrêté, sans l'export des
 // bases (un export se fait dans un conteneur qui tourne) : leurs fichiers de
 // données sont dans le dossier du service.
 func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams json.RawMessage, stop *directory.Life) []action.Link {
@@ -362,6 +381,10 @@ func (s *Service) restoreLinks(current Backup, service ServiceRef, restoreParams
 		action.Link{
 			Key: step.RestoreStart, Judge: succeeded,
 			Send: func(ctx context.Context) (action.Run, error) { return s.lives.Start(ctx, service.ID) },
+		},
+		action.Link{
+			Key: step.RestoreHealth, Judge: succeeded,
+			Send: func(ctx context.Context) (action.Run, error) { return s.lives.Health(ctx, service.ID) },
 		},
 	)
 }

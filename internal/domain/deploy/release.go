@@ -216,14 +216,22 @@ func keptReleases(releases []Release) map[int]bool {
 }
 
 // SnapshotOf fige la déclaration d'un service (R-D2-1) : sa définition
-// entière, telle que l'édition la remplace. Aucune valeur de secret n'y est :
-// la déclaration n'en porte pas.
-func SnapshotOf(definition directory.ServiceDefinition) (json.RawMessage, error) {
-	snapshot, err := json.Marshal(definition)
+// entière, telle que l'édition la remplace, et les adresses que la version
+// route (R-D5-12), sous « addresses », absent sans adresse. Aucune valeur de
+// secret n'y est : ni la déclaration ni une adresse n'en portent.
+func SnapshotOf(definition directory.ServiceDefinition, addresses []agentwire.RouteAddress) (json.RawMessage, error) {
+	snapshot, err := json.Marshal(releaseSnapshot{ServiceDefinition: definition, Addresses: addresses})
 	if err != nil {
 		return nil, fmt.Errorf("encode release snapshot: %w", err)
 	}
 	return snapshot, nil
+}
+
+// releaseSnapshot est la forme de l'instantané : la déclaration à plat, puis
+// les adresses.
+type releaseSnapshot struct {
+	directory.ServiceDefinition
+	Addresses []agentwire.RouteAddress `json:"addresses,omitempty"`
 }
 
 // DefinitionOf relit la déclaration figée par SnapshotOf.
@@ -617,15 +625,16 @@ func (s *Service) RenameRelease(ctx context.Context, serviceID string, number in
 }
 
 // releaseDraft prépare la version que l'ordre écrit avec son run :
-// l'instantané de ce qui part, l'empreinte du compose.yml envoyé, son nom,
-// l'auteur. Un retour (revertsNumber) laisse l'instantané au magasin : c'est
-// la déclaration qu'il réécrit dans la transaction du run.
-func releaseDraft(service directory.Service, compose, label string, revertsNumber int) (*action.ReleaseDraft, error) {
-	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber}
+// l'instantané de ce qui part, adresses comprises, l'empreinte du compose.yml
+// envoyé, son nom, l'auteur. Un retour (revertsNumber) laisse l'instantané au
+// magasin : c'est la déclaration qu'il réécrit dans la transaction du run,
+// avec les adresses envoyées.
+func releaseDraft(service directory.Service, compose, label string, revertsNumber int, addresses []agentwire.RouteAddress) (*action.ReleaseDraft, error) {
+	draft := &action.ReleaseDraft{ComposeSHA256: agentpolicy.Digest([]byte(compose)), Label: label, RevertsNumber: revertsNumber, Addresses: addresses}
 	if revertsNumber > 0 {
 		return draft, nil
 	}
-	snapshot, err := SnapshotOf(service.Definition())
+	snapshot, err := SnapshotOf(service.Definition(), addresses)
 	if err != nil {
 		return nil, err
 	}

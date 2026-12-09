@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -83,6 +84,10 @@ type setupSystem interface {
 	Download(url string, limit int64) ([]byte, error)
 	// InstallPackages pose ces paquets par APT.
 	InstallPackages(packages []string) error
+	// BridgeGateway rend l'adresse de docker0 (R-B1-8).
+	BridgeGateway() (netip.Addr, error)
+	// PortHolders rend les comptes qui tiennent ces ports en écoute.
+	PortHolders(ports []int) ([]string, error)
 }
 
 // checkSystem : un système connu, mené par systemd, avec de la place.
@@ -140,11 +145,20 @@ func (r *setupRun) prepareAccounts(context.Context) (step.State, string, error) 
 		}
 		changed = changed || made
 	}
-	written, err := r.writeServerConfig(config.DefaultListen, fsx.Owner{UID: root.UID, GID: server.GID})
+	wanted, err := r.serverConfig()
 	if err != nil {
 		return "", "", err
 	}
-	changed = changed || written
+	serverOwned := fsx.Owner{UID: root.UID, GID: server.GID}
+	written, err := r.writeServerConfig(wanted, serverOwned)
+	if err != nil {
+		return "", "", err
+	}
+	drawn, err := r.ensureForwardSecret(serverOwned)
+	if err != nil {
+		return "", "", err
+	}
+	changed = changed || written || drawn
 	for _, folder := range []struct {
 		path  string
 		owner fsx.Owner
@@ -229,11 +243,11 @@ func ownedByUID(info fs.FileInfo, uid int) bool {
 	return ok && int(stat.Uid) == uid
 }
 
-// writeServerConfig écrit config.toml s'il manque : listen, state_dir, et
-// rien d'autre tant qu'il n'y a pas de domaine. Un fichier présent n'est pas
-// réécrit, mais setup refuse d'aller plus loin s'il sert l'interface en clair
-// hors de la machine (R-CNX-5), comme serve refuserait de démarrer.
-func (r *setupRun) writeServerConfig(listen string, owner fsx.Owner) (bool, error) {
+// writeServerConfig écrit config.toml s'il manque (serverConfig). Un
+// fichier présent n'est pas réécrit : setup refuse d'aller plus loin s'il
+// sert l'interface en clair hors de la machine (R-CNX-5), comme serve
+// refuserait de démarrer, ou s'il ne sert pas le domaine demandé.
+func (r *setupRun) writeServerConfig(wanted config.SetupFile, owner fsx.Owner) (bool, error) {
 	dir, err := os.OpenRoot(filepath.Dir(r.paths.configFile))
 	if err != nil {
 		return false, err
@@ -249,6 +263,12 @@ func (r *setupRun) writeServerConfig(listen string, owner fsx.Owner) (bool, erro
 		if cfg.ServesClearHTTPBeyondLoopback() {
 			return false, refuseClearListen(cfg.Listen)
 		}
+		if r.domain != "" && !keepsServerConfig(cfg, wanted) {
+			return false, &stepFailure{
+				reason: r.text.Format("setup.config_differs", r.paths.configFile),
+				todo:   r.text.Format("setup.config_differs_todo", r.paths.configFile, wanted.Listen, wanted.PublicURL, wanted.TrustedProxies[0]),
+			}
+		}
 		// Le state_dir du fichier est celui où serve ouvrira sa socket.
 		r.listen, r.paths.stateDir = cfg.Listen, cfg.StateDir
 		return false, nil
@@ -256,9 +276,9 @@ func (r *setupRun) writeServerConfig(listen string, owner fsx.Owner) (bool, erro
 	if !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
-	content, err := config.RenderForSetup(listen, "", r.paths.stateDir, r.releasesURL)
+	content, err := config.RenderForSetup(wanted)
 	if errors.Is(err, config.ErrServesClearHTTP) {
-		return false, refuseClearListen(listen)
+		return false, refuseClearListen(wanted.Listen)
 	}
 	if err != nil {
 		return false, err
@@ -266,7 +286,7 @@ func (r *setupRun) writeServerConfig(listen string, owner fsx.Owner) (bool, erro
 	if err := fsx.WriteAtomicOwned(dir, name, content, configFileMode, owner); err != nil {
 		return false, err
 	}
-	r.listen = listen
+	r.listen = wanted.Listen
 	return true, nil
 }
 

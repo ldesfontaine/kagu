@@ -31,12 +31,13 @@ import (
 )
 
 // kagu setup : installe Kagu sur la machine où il tourne, en root (fiche
-// B1). Une seule question, le jeu de droits de l'agent de cette machine ;
-// puis chaque étape regarde l'état réel, fait ce qui manque, et se coche par
-// step.Print avec les clés de l'écran. Relancé, setup reprend : ce qui est
-// fait se coche « déjà fait ». Le code de première configuration vient en
-// dernier. Le domaine et le proxy viendront avec le proxy géré : d'ici là,
-// l'interface n'écoute que la boucle locale, jointe par le tunnel SSH.
+// B1). Trois questions au plus : le domaine, le jeu de droits de l'agent de
+// cette machine, Docker ; puis chaque étape regarde l'état réel, fait ce qui
+// manque, et se coche par step.Print avec les clés de l'écran. Relancé, setup
+// reprend : ce qui est fait se coche « déjà fait ». Le code de première
+// configuration vient en dernier. Sans domaine, l'interface n'écoute que la
+// boucle locale, jointe par le tunnel SSH ; avec, elle passe par un proxy
+// (setup_domain.go).
 
 const (
 	// Ce que setup attend du serveur, puis du premier rapport de l'agent.
@@ -62,6 +63,10 @@ type setupPaths struct {
 	binary        string
 	guardPath     string
 	agentSocket   string
+	// Le secret du mode SSO, et la racine des services où le proxy a son
+	// dossier.
+	forwardSecret string
+	workspace     string
 	// Les fichiers de la version qu'install.sh a vérifiée.
 	releaseDir string
 	// Docker et restic : le plafond des journaux, la clé et la source APT du
@@ -78,6 +83,7 @@ func systemSetupPaths() setupPaths {
 		stateDir: brand.StateDir, agentStateDir: brand.AgentStateDir, policyDir: brand.AgentPolicyDir,
 		unitDir: filepath.Dir(machine.ServerUnitFile), binary: brand.InstalledBinary,
 		guardPath: brand.AgentGuardPath, agentSocket: brand.AgentSocketPath, releaseDir: brand.SetupReleaseDir,
+		forwardSecret: brand.ForwardSecretFile, workspace: brand.WorkspaceRoot,
 		dockerConfig: "/etc/docker/daemon.json", dockerKeyring: "/etc/apt/keyrings/docker.asc",
 		dockerSource: "/etc/apt/sources.list.d/docker.list", resticBinary: "/usr/local/bin/restic",
 	}
@@ -86,9 +92,15 @@ func systemSetupPaths() setupPaths {
 // setupState est setup.json : les réponses aux questions et les étapes
 // cochées, rien d'autre. Jamais un jeton ni un code : B2 le relit.
 type setupState struct {
+	// Domain : le domaine de l'interface ; vide, l'accès local seul.
+	Domain string          `json:"domain,omitempty"`
 	Rights agentpolicy.Set `json:"rights,omitempty"`
 	// Tools : la réponse à la question Docker, « yes » ou « no ».
-	Tools string      `json:"tools,omitempty"`
+	Tools string `json:"tools,omitempty"`
+	// Proxy : « managed », celui de Kagu, ou « existing », un proxy déjà en
+	// place (R-ADR-6). SSO : l'adresse du forwardAuth devant l'interface.
+	Proxy string      `json:"proxy,omitempty"`
+	SSO   string      `json:"sso,omitempty"`
 	Steps []step.Step `json:"steps"`
 }
 
@@ -135,13 +147,22 @@ type setupRun struct {
 	restoring  bool
 	openSecret terminalOpener
 	fetcher    databaseFetcher
+	// L'interface (setup_domain.go) : le domaine, le proxy choisi, l'adresse
+	// du SSO, les comptes qui tiennent 80 et 443, le secret du mode SSO.
+	domain        string
+	proxy         string
+	sso           string
+	holders       []string
+	forwardSecret string
+	// Ce que setup attend du proxy, puis du certificat.
+	proxyWait, certificateWait time.Duration
 }
 
 func runSetup(args []string) error {
 	run := setupRun{
 		out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), system: hostSetupSystem{},
 		paths: systemSetupPaths(), place: agent.SystemPolicyPlace, audit: auditToSystemJournal, wait: setupWait, poll: setupPoll,
-		openSecret: openSilentTerminal,
+		openSecret: openSilentTerminal, proxyWait: proxyWait, certificateWait: certificateWait,
 	}
 	run.fetcher = resticFetcher{binary: run.paths.resticBinary}
 	return run.command(context.Background(), args)
@@ -160,15 +181,14 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	noDocker := flags.Bool("no-docker", false, "")
 	flags.StringVar(&r.releasesURL, "releases-url", "", "")
 	flags.BoolVar(&r.restoring, "restore", false, "")
-	flags.String("domain", "", "")
-	flags.String("proxy", "", "")
+	domain := flags.String("domain", "", "")
+	proxy := flags.String("proxy", "", "")
+	sso := flags.String("sso", "", "")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
 		return &refusal{message: r.text.Get("setup.usage")}
 	}
-	// Sans proxy géré, setup ne sait ni vérifier un domaine ni poser un
-	// proxy : il refuse plutôt que d'écouter ailleurs que sur la boucle.
-	if flagIsSet(flags, "domain") || flagIsSet(flags, "proxy") {
-		return &refusal{message: r.text.Get("setup.domain_later")}
+	if err := r.checkAccessFlags(*domain, flagIsSet(flags, "domain"), *proxy); err != nil {
+		return err
 	}
 	if r.euid != 0 {
 		return rootOnlyRefusal(r.text)
@@ -186,6 +206,15 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(r.out, r.text.Format("setup.title", version.Number()))
 	fmt.Fprintln(r.out)
+	if err := r.chooseDomain(flagIsSet(flags, "domain")); err != nil {
+		return err
+	}
+	if err := r.chooseAccess(*proxy, *sso); err != nil {
+		return err
+	}
+	if err := r.judgePorts(); err != nil {
+		return err
+	}
 	if r.rights, err = r.chooseRights(*rights); err != nil {
 		return err
 	}
@@ -198,7 +227,7 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	if r.restoring {
 		steps = r.restoreSteps()
 	}
-	if err := r.runSteps(ctx, steps); err != nil {
+	if err := r.runSteps(ctx, append(steps, r.domainSteps()...)); err != nil {
 		return err
 	}
 	return r.finish(ctx)
@@ -426,20 +455,25 @@ func waitUntil(ctx context.Context, limit, poll time.Duration, check func(contex
 	}
 }
 
-// finish donne le tunnel, l'adresse à ouvrir, puis le code de première
-// configuration, en dernier (R-B1-9) : un setup relancé en tire un neuf, qui
-// annule l'ancien. Le compte déjà créé, il n'y a plus de code à donner.
+// finish donne l'adresse à ouvrir, et sans domaine le tunnel, puis le code
+// de première configuration, en dernier (R-B1-9) : un setup relancé en tire
+// un neuf, qui annule l'ancien. Le compte déjà créé, il n'y a plus de code à
+// donner.
 func (r *setupRun) finish(ctx context.Context) error {
-	_, port, err := net.SplitHostPort(r.listen)
-	if err != nil {
-		return err
+	fmt.Fprintln(r.out)
+	if r.domain != "" {
+		fmt.Fprintln(r.out, r.openLine())
+	} else {
+		_, port, err := net.SplitHostPort(r.listen)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(r.out, r.text.Format("setup.tunnel", port+":"+r.listen, r.system.Address()))
+		fmt.Fprintln(r.out, r.text.Format("setup.open", "http://localhost:"+port))
 	}
 	fmt.Fprintln(r.out)
-	fmt.Fprintln(r.out, r.text.Format("setup.tunnel", port+":"+r.listen, r.system.Address()))
-	fmt.Fprintln(r.out, r.text.Format("setup.open", "http://localhost:"+port))
-	fmt.Fprintln(r.out)
 	admin := adminRun{client: r.control, text: r.text, out: r.out}
-	err = admin.issueSetupCode(ctx)
+	err := admin.issueSetupCode(ctx)
 	var refused *refusal
 	if errors.As(err, &refused) && refused.message == r.text.Get("admin.setup_already_done") {
 		fmt.Fprintln(r.out, refused.message)

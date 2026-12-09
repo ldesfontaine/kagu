@@ -434,7 +434,8 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // Revert revient à la version de ce rang (R-D2-3, R-VIE-2) : la déclaration
 // est réécrite depuis son instantané (RevertedService) dans la transaction
 // qui écrit le run, puis docker.update part avec chaque image épinglée à
-// l'empreinte que la version a tirée, et le filet. L'.env de la machine
+// l'empreinte que la version a tirée, ses adresses (VersionAddresses), et le
+// filet. L'.env de la machine
 // reste, avec ses valeurs d'aujourd'hui ; data/ n'est pas touché. Seule une
 // ancienne version, dont chaque unité a son empreinte, se vise (CheckRevertible). Tout se juge avant la
 // première écriture : un refus ne change rien. La déclaration réécrite se dit
@@ -486,7 +487,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 			s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
 		}
 	}
-	return s.send(ctx, serviceID, nil, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, afterSent: announce})
+	return s.send(ctx, serviceID, nil, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
 }
 
 // replacement est un redéploiement qui n'envoie pas la déclaration
@@ -500,6 +501,9 @@ type replacement struct {
 	sent          directory.Service
 	upgrade       *unitUpgrade
 	revertsNumber int
+	// snapshot : l'instantané de la version que reprend un retour ; ses
+	// adresses partent avec lui (sentAddresses).
+	snapshot json.RawMessage
 	// afterSent est ce que le geste écrit une fois l'ordre parti (la montée,
 	// la déclaration remise), après la sauvegarde d'avant s'il y en a une.
 	afterSent func(ctx context.Context, run action.Run)
@@ -586,7 +590,17 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	}
 	reverts := replaced != nil && replaced.revertsNumber > 0
 	commands := commandsOf(sent, reverts)
-	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil, commands.FirstStart != nil)
+	addresses, err := s.sentAddresses(ctx, serviceID, replaced)
+	if err != nil {
+		return action.Run{}, err
+	}
+	route, err := routeOf(sent, addresses)
+	if err != nil {
+		return action.Run{}, err
+	}
+	// Une route n'est posée qu'après la santé (R-D5-4) : l'ordre qui en porte
+	// une est jugé, premier déploiement compris.
+	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil, commands.FirstStart != nil || route != "")
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -604,7 +618,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if replaced != nil {
 		compose, dataDirs, revertsNumber = string(replaced.compose), replaced.dataDirs, replaced.revertsNumber
 	}
-	release, err := releaseDraft(sent, compose, named, revertsNumber)
+	release, err := releaseDraft(sent, compose, named, revertsNumber, addresses)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -612,6 +626,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
 		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: secret != nil, Rollback: safety,
 		PreDeploy: commands.PreDeploy, MigratesOnStart: commands.MigratesOnStart, FirstStart: commands.FirstStart,
+		Addresses: addresses, Route: route,
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)
@@ -659,6 +674,21 @@ func (s *Service) sendOrder(ctx context.Context, order action.ServiceOrder, afte
 		afterSent(ctx, run)
 	}
 	return run, nil
+}
+
+// sentAddresses rend les adresses que l'ordre route : celles que le service
+// tient en base, lues au moment d'envoyer ; pour un retour, celles de la
+// version visée qu'il tient encore (VersionAddresses).
+func (s *Service) sentAddresses(ctx context.Context, serviceID string, replaced *replacement) ([]agentwire.RouteAddress, error) {
+	listed, err := s.services.ListAddresses(ctx, serviceID)
+	if err != nil {
+		return nil, fmt.Errorf("list addresses: %w", err)
+	}
+	held := RouteAddressesOf(listed)
+	if replaced == nil || replaced.revertsNumber == 0 {
+		return held, nil
+	}
+	return VersionAddresses(replaced.snapshot, held)
 }
 
 // deploymentChainPrefix : le sujet d'un geste de déploiement qui commence par
@@ -742,14 +772,15 @@ func succeededLink(run action.Run) error {
 // active, sont jugés ; l'agent
 // revient seul à l'active si la santé est mauvaise. Un agent qui ne sait pas
 // revenir est refusé : la version deviendrait active sans jugement. Un ordre
-// qui porte la commande de premier démarrage (firstStart) est toujours jugé,
-// premier déploiement compris : elle ne tourne qu'après la santé (R-D2-15).
+// qui porte la commande de premier démarrage ou une route (judged) est
+// toujours jugé, premier déploiement compris : elles n'arrivent qu'après la
+// santé (R-D2-15, R-D5-4).
 // nil : un premier déploiement, ou aucune version active à retrouver.
-func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces, firstStart bool) (*agentwire.ServiceRollback, error) {
-	if !redeploy && !firstStart {
+func (s *Service) safetyNet(ctx context.Context, plan Plan, redeploy, replaces, judged bool) (*agentwire.ServiceRollback, error) {
+	if !redeploy && !judged {
 		return nil, nil
 	}
-	if !replaces && !firstStart {
+	if !replaces && !judged {
 		_, hasActive, err := s.activeRelease(ctx, plan.Service.ID)
 		if err != nil || !hasActive {
 			return nil, err

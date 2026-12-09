@@ -252,3 +252,49 @@ func TestR_E3_11_ReplaceNeverWritesOverAPresentFolder(t *testing.T) {
 		t.Fatalf("restic restored %v", calls)
 	}
 }
+
+// Un dossier de service dont une partie est montée d'un autre disque ne se
+// remplace pas en place : l'effacer viderait l'autre disque, et le montage
+// recouvrirait la copie. Refusé avant toute écriture, sans lancer restic, le
+// service intact.
+func TestR_E3_21_InPlaceIsRefusedWhenAMountPointIsInsideTheServiceFolder(t *testing.T) {
+	b := serviceRestoreBenchFor(t)
+	var asked string
+	b.runner.checks.mountPointsAtOrBelow = func(folder string) ([]string, error) {
+		asked = folder
+		return []string{filepath.Join(folder, "data")}, nil
+	}
+	expectResult(t, b.run(t, agentwire.KindResticRestore, b.params(agentwire.RestoreModeInPlace, false)), agentwire.ActionRefused, agentwire.ReasonPathMounted)
+	if asked != b.folder {
+		t.Fatalf("the table was asked about %q, want the resolved service folder %q", asked, b.folder)
+	}
+	if len(b.restic.callsMade()) != 0 {
+		t.Fatal("restic ran although the folder holds a mount point")
+	}
+	if readText(t, filepath.Join(b.folder, "present")) != "l'état d'aujourd'hui" {
+		t.Fatal("the folder changed")
+	}
+	b.noLeftover(t)
+}
+
+// Sans table lisible, rien ne dit que le dossier est sûr : refusé aussi.
+func TestR_E3_21_InPlaceIsRefusedWhenTheMountTableCannotBeRead(t *testing.T) {
+	b := serviceRestoreBenchFor(t)
+	b.runner.checks.mountPointsAtOrBelow = func(string) ([]string, error) { return nil, os.ErrPermission }
+	expectResult(t, b.run(t, agentwire.KindResticRestore, b.params(agentwire.RestoreModeInPlace, false)), agentwire.ActionRefused, agentwire.ReasonPathUnwritable)
+	if len(b.restic.callsMade()) != 0 {
+		t.Fatal("restic ran")
+	}
+}
+
+// L'essai restaure à côté et efface sa copie : il reste permis sur un dossier
+// monté, et ne lit même pas la table.
+func TestR_E3_21_TheTrialStaysAllowedOnAMountedServiceFolder(t *testing.T) {
+	b := serviceRestoreBenchFor(t)
+	b.runner.checks.mountPointsAtOrBelow = func(folder string) ([]string, error) {
+		t.Error("the trial read the mount table")
+		return []string{folder}, nil
+	}
+	expectResult(t, b.run(t, agentwire.KindResticRestore, b.params(agentwire.RestoreModeBeside, true)), agentwire.ActionSucceeded, "")
+	b.noLeftover(t)
+}

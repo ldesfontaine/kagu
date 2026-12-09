@@ -260,6 +260,27 @@ func TestListNetworks_ReadsDriverAndInternal(t *testing.T) {
 	}
 }
 
+// La passerelle de bridge est docker0 : setup y fait écouter serve quand
+// l'interface a un domaine (R-B1-8).
+func TestBridgeGateway_ReadsTheIPv4GatewayOfTheBridgeNetwork(t *testing.T) {
+	client := fakeDaemon(t, fixtureMux(t))
+	gateway, err := client.BridgeGateway(context.Background())
+	if err != nil || gateway.String() != "172.17.0.1" {
+		t.Fatalf("gateway %v, %v", gateway, err)
+	}
+}
+
+func TestBridgeGateway_WithoutABridgeSaysSo(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1.41/networks", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"Name":"host","Driver":"host","IPAM":{"Config":[]}}]`))
+	})
+	client := fakeDaemon(t, mux)
+	if _, err := client.BridgeGateway(context.Background()); !errors.Is(err, ErrNoBridgeGateway) {
+		t.Fatalf("err %v", err)
+	}
+}
+
 // Les événements de réseau : l'acteur est le réseau, « container » dit qui
 // se connecte ; un « create » de réseau n'a pas de conteneur.
 func TestEvents_NetworkEventsNameTheContainer(t *testing.T) {

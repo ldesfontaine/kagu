@@ -60,6 +60,11 @@ func (judge *stubJudge) Judge(_ context.Context, address directory.Address, _ di
 	return judge.verdicts[address.Host]
 }
 
+// JudgeName rend la ligne « Nom » du verdict imposé à l'hôte.
+func (judge *stubJudge) JudgeName(ctx context.Context, host string, machine directory.MachineReach) directory.VerdictLine {
+	return judge.Judge(ctx, directory.Address{Host: host}, machine).Name
+}
+
 // CheckBaseDomain rend le verdict imposé à l'enregistrement générique ;
 // sans, le générique est bon.
 func (judge *stubJudge) CheckBaseDomain(_ context.Context, reach directory.MachineReach) directory.BaseDomainVerdict {

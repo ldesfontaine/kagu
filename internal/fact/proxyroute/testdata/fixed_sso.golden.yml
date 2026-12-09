@@ -1,0 +1,38 @@
+http:
+  routers:
+    product-admin_example_org:
+      rule: "Host(`admin.example.org`) && !PathPrefix(`/agent/`) && !PathPrefix(`/ping/`) && !PathPrefix(`/statut`) && !PathPrefix(`/releases/`) && !PathPrefix(`/assets/`) && !PathPrefix(`/theme.js`) && !PathPrefix(`/favicon.svg`)"
+      priority: 2147483647
+      entryPoints: ["websecure"]
+      middlewares: ["product-sso", "product-secret", "product-headers"]
+      service: product
+      tls:
+        certResolver: letsencrypt
+    product-admin_example_org-open:
+      rule: "Host(`admin.example.org`) && (PathPrefix(`/agent/`) || PathPrefix(`/ping/`) || PathPrefix(`/statut`) || PathPrefix(`/releases/`) || PathPrefix(`/assets/`) || PathPrefix(`/theme.js`) || PathPrefix(`/favicon.svg`))"
+      priority: 2147483647
+      entryPoints: ["websecure"]
+      middlewares: ["product-headers"]
+      service: product
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    product-headers:
+      headers:
+        stsSeconds: 31536000
+        customResponseHeaders:
+          Cross-Origin-Opener-Policy: "same-origin"
+    product-sso:
+      forwardAuth:
+        address: "http://authelia:9091/api/authz/forward-auth"
+        authResponseHeaders: ["Remote-User", "Remote-Groups", "Remote-Email", "Remote-Name"]
+    product-secret:
+      headers:
+        customRequestHeaders:
+          X-Product-Proxy-Secret: "{{product:PRODUCT_FORWARD_SECRET}}"
+  services:
+    product:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8080"
+        passHostHeader: true

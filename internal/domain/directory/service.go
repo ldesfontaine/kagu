@@ -620,6 +620,7 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 		ComposeProject: definition.ComposeProject,
 		Provides:       slices.Clone(definition.Provides),
 		Units:          units,
+		Variables:      declaredRows(definition.Variables),
 		EnvironmentID:  definition.EnvironmentID,
 		FirstStart:     cloneUnitCommand(definition.FirstStart),
 	}
@@ -689,6 +690,19 @@ func frozenDataMounts(unitName string, wanted, kept []DataMount, isNewUnit bool)
 		mounts = append(mounts, mount)
 	}
 	return mounts
+}
+
+// FreshDataDirs rend les dossiers, sous data/, qu'une déclaration neuve crée :
+// ceux que frozenDataMounts figerait, dans l'ordre des unités puis de leurs
+// dossiers.
+func (d ServiceDefinition) FreshDataDirs() []string {
+	var dirs []string
+	for _, unit := range d.Units {
+		for _, mount := range frozenDataMounts(unit.Name, unit.DataMounts, nil, true) {
+			dirs = append(dirs, "data/"+mount.Dir)
+		}
+	}
+	return dirs
 }
 
 // checkDataDirs juge les dossiers figés d'un service (R-D1-4) : chacun un

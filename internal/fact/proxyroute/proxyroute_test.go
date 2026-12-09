@@ -255,3 +255,52 @@ func TestOneDefinition_ARouteTextIsWrittenInTheRouteFamilyOnly(t *testing.T) {
 		}
 	}
 }
+
+// Le fichier d'un service routé par Kagu (T07-07) porte plusieurs routeurs :
+// le fichier d'une route seule est le doré, deux routes du même nom
+// s'écraseraient et sont refusées, comme un fichier sans route.
+func TestR_D5_5_TheRoutesFileOfSeveralRoutesKeepsEachRouterApart(t *testing.T) {
+	one, err := RoutesFileOf([]Route{wiki})
+	if err != nil || one != golden(t, goldens[TraefikFile]) {
+		t.Fatalf("one route: %v\n%s", err, one)
+	}
+	docs := wiki
+	docs.Name, docs.Host, docs.Path = "docs", "docs.example.org", "/guide"
+	two, err := RoutesFileOf([]Route{wiki, docs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		HTTP struct {
+			Routers  map[string]any `yaml:"routers"`
+			Services map[string]any `yaml:"services"`
+		} `yaml:"http"`
+	}
+	if err := yaml.Unmarshal([]byte(two), &file); err != nil || len(file.HTTP.Routers) != 2 || len(file.HTTP.Services) != 2 {
+		t.Fatalf("two routes: %v\n%s", err, two)
+	}
+	for name, routes := range map[string][]Route{"aucune": nil, "même nom": {wiki, wiki}} {
+		if text, err := RoutesFileOf(routes); err == nil {
+			t.Errorf("%s: rendered\n%s", name, text)
+		}
+	}
+}
+
+// Un chemin que le proxy et le service liraient autrement n'est jamais écrit :
+// segment vide, « . », « .. ».
+func TestR_D5_5_APathWithAnEmptyOrDotSegmentIsUnsafe(t *testing.T) {
+	for _, path := range []string{"//a", "/a//b", "/./a", "/a/..", "/a/../b", "/" + strings.Repeat("a", 200)} {
+		route := wiki
+		route.Path = path
+		if text, err := Render(route, TraefikFile); err == nil {
+			t.Errorf("path %q rendered\n%s", path, text)
+		}
+	}
+	for _, path := range []string{"/", "/a", "/a/", "/a/b.c", "/a-b/_c~"} {
+		route := wiki
+		route.Path = path
+		if _, err := Render(route, TraefikFile); err != nil {
+			t.Errorf("path %q refused: %v", path, err)
+		}
+	}
+}

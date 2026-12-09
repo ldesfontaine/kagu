@@ -21,7 +21,7 @@ func init() {
 		ID: DeclareService, Route: "POST /api/directory/services", Params: []string{},
 		Body: []string{
 			"machine_id", "name", "title", "nature", "category", "origin", "compose_project", "public_url",
-			"provides", "units", "environment_id",
+			"provides", "units", "environment_id", "variables",
 		},
 		Target: TargetEnvironment, TargetField: "environment_id",
 		Label: "api_token.verb_service_declare", Summary: "api_token.verb_service_declare_text", Reverse: DeclareService,

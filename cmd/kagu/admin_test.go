@@ -269,7 +269,17 @@ func realServer(t *testing.T, stateDir string) (*store.DB, *components, *server.
 // pose ce que la machine de test n'a pas (des clés de version de test).
 func realServerLogging(t *testing.T, stateDir string, logger *slog.Logger, adjust ...func(*components)) (*store.DB, *components, *server.Server) {
 	t.Helper()
-	root, err := openStateDir(stateDir)
+	cfg := config.Default()
+	cfg.StateDir = stateDir
+	return realServerConfigured(t, cfg, logger, nil, adjust...)
+}
+
+// realServerConfigured est realServerLogging sur cette configuration ;
+// adjustOptions, s'il n'est pas nil, change les options du serveur avant sa
+// construction (un déploiement simulé, des ports lus).
+func realServerConfigured(t *testing.T, cfg config.Config, logger *slog.Logger, adjustOptions func(*server.Options), adjust ...func(*components)) (*store.DB, *components, *server.Server) {
+	t.Helper()
+	root, err := openStateDir(cfg.StateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,8 +289,6 @@ func realServerLogging(t *testing.T, stateDir string, logger *slog.Logger, adjus
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	cfg := config.Default()
-	cfg.StateDir = stateDir
 	parts, err := buildComponents(cfg, root, db, logger)
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +300,9 @@ func realServerLogging(t *testing.T, stateDir string, logger *slog.Logger, adjus
 	options := parts.serverOptions(cfg)
 	options.Live = live.New()
 	options.PublicLive = live.New()
+	if adjustOptions != nil {
+		adjustOptions(&options)
+	}
 	srv, err := server.New(options)
 	if err != nil {
 		t.Fatal(err)

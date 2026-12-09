@@ -218,7 +218,7 @@ install -m 0755 kagu /usr/local/bin/kagu
 kagu setup                  # ou : kagu setup --rights observe|manage|root [--no-docker]
 ```
 
-Deux questions au plus. Ce que Kagu peut faire sur cette machine (sans
+Trois questions au plus : le domaine de l'interface (Entrée : accès local seulement), puis ce que Kagu peut faire sur cette machine (sans
 terminal, « Gérer ») ; sous « Gérer en root », avant le choix : qui entre dans
 l'interface devient root sur cette machine. Puis, si Docker ou restic manque : « Docker n'est pas installé. L'installer ? [O/n] » (la question
 nomme ce qui manque ; sans terminal, oui ; `--no-docker` vaut non). Sous « Observer », Docker ne
@@ -252,9 +252,33 @@ Le détail de chaque étape : [Fonctionnement](projet/22-fonctionnement.md),
 source est vérifiée). **Un `/etc/docker/daemon.json` déjà là n'est jamais
 réécrit** : s'il ne plafonne pas les journaux des conteneurs, la ligne « Docker
 installé » passe en jaune et donne la ligne à y ajouter ; ajoutez-la, puis
-redémarrez Docker vous-même. Ce que `setup` ne fait pas encore : le domaine et
-le proxy (`--domain` et `--proxy` sont refusés). L'état de `setup` est dans
+redémarrez Docker vous-même. L'état de `setup` est dans
 `/etc/kagu/setup.json` (root, `0600`, aucun secret).
+
+#### Avec un domaine : `setup --domain`
+
+```sh
+kagu setup --domain kagu.example.org [--proxy managed|existing] [--sso <adresse>]
+```
+
+| Choix | Effet |
+|---|---|
+| `listen` | l'adresse de `docker0`, port 8080 (jamais une adresse publique) ; `trusted_proxies = ["172.31.255.2/32"]` ; `public_url = "https://<domaine>"` |
+| Ports 80 et 443 libres | le proxy de Kagu est posé par l'agent de cette machine ; la route fixe `conf/proxy/routes/kagu.yml` vise `http://host.docker.internal:8080`, avec HSTS et COOP |
+| Ports pris (ou `--proxy existing`) | rien n'est installé ; `setup` dit le compte qui tient le port, affiche la route à coller dans votre proxy et note `proxy = existing` dans `setup.json` |
+| `--sso` | tire `/etc/kagu/forward.secret`, l'écrit aussi dans l'`.env` du proxy ; la route fixe porte le `forwardAuth` et l'en-tête du secret, et laisse passer `/agent/`, `/ping/`, `/statut`, `/releases/` (le binaire qu'`install.sh` télécharge, R-B1-12), et ce que charge la page de statut : `/assets/`, `/theme.js`, `/favicon.svg` |
+
+**Limite du jour, mode `--sso` avec le proxy de Kagu** : la route fixe cite
+le secret par `{{kagu:KAGU_FORWARD_SECRET}}`, que l'agent ne remplace pas
+encore (T06-33). Traefik envoie la référence telle quelle, `serve` ne
+reconnaît pas le secret et refuse chaque requête de l'interface (échec
+fermé, rien ne s'ouvre). Jusque-là, `--proxy existing` avec la route
+affichée et le secret collé à la main.
+
+Le nom est vérifié **avant** toute demande de certificat (Let's Encrypt limite
+les échecs de validation) ; puis les lignes « certificat » et « réponse »
+attendent 120 s. Refusés : `--sso` ou `--proxy` sans domaine (le tunnel SSH ne
+passe ni par un proxy ni par un SSO) ; un nom sous `sslip.io` ou `nip.io`.
 
 ### À la main
 
@@ -581,6 +605,7 @@ préférez-la. Si vous mettez malgré tout un middleware `basicAuth` devant,
 | --- | --- | --- |
 | `/agent/…` | L'agent de chaque machine | Sa clé Ed25519 |
 | `/ping/…` | Vos tâches planifiées | Le jeton dans l'URL |
+| `/releases/…` | `install.sh` d'une machine qui s'ajoute (R-B1-12) | La signature, vérifiée par `install.sh` |
 | `/statut`, `/statut/…` | Le public : chaque page de statut vit sous ce préfixe, à `/statut/<adresse>` | Aucune, par conception |
 
 Routez le **préfixe** `/statut` entier vers Kagu, pas une page : chaque

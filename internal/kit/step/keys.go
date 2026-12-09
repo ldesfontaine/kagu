@@ -26,6 +26,12 @@ var (
 	// machine Kagu remplacée après l'agent.
 	SetupRestore = Define("step.setup.restore")
 	SetupReplace = Define("step.setup.replace")
+	// Avec un domaine (B1 §5) : le nom, avant tout certificat ; le proxy de
+	// Kagu, ou celui déjà en place ; le certificat et la réponse.
+	SetupName         = Define("step.setup.name")
+	SetupProxy        = Define("step.setup.proxy")
+	SetupProxyInPlace = Define("step.setup.proxy_in_place")
+	SetupCertificate  = Define("step.setup.certificate")
 )
 
 // Les coches de la montée du serveur (upgrade), dans l'ordre de B2 §5.
@@ -44,12 +50,13 @@ var (
 
 // Les coches de « Restaurer en place » (R-E3-9, R-VIE-10), dans l'ordre : le
 // service s'arrête, l'état présent est gardé, les données reviennent, le
-// service repart.
+// service repart, sa santé est jugée.
 var (
 	RestoreStop   = Define("step.restore.stop")
 	RestoreSafety = Define("step.restore.safety")
 	RestoreData   = Define("step.restore.data")
 	RestoreStart  = Define("step.restore.start")
+	RestoreHealth = Define("step.restore.health")
 )
 
 // Les coches de « Remplacer par cette machine » pour un service (R-E3-11),

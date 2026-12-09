@@ -326,6 +326,7 @@ var executors = map[agentwire.Kind]executor{
 	agentwire.KindDockerStart:             (*orderRunner).acceptServiceGesture,
 	agentwire.KindDockerRemove:            (*orderRunner).acceptServiceGesture,
 	agentwire.KindDockerPurge:             (*orderRunner).acceptServiceGesture,
+	agentwire.KindDockerHealth:            (*orderRunner).acceptServiceGesture,
 	agentwire.KindResticTargetSetup:       immediate((*orderRunner).resticTargetSetup),
 	agentwire.KindResticUserAdd:           immediate((*orderRunner).resticUser),
 	agentwire.KindResticUserRemove:        immediate((*orderRunner).resticUser),

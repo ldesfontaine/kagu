@@ -126,7 +126,7 @@ func TestMigrationServiceReleases_TheFrozenReadIsTheDeclarationAt69(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := deploy.SnapshotOf(service.Definition())
+		want, err := deploy.SnapshotOf(service.Definition(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

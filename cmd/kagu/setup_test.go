@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +28,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
@@ -279,7 +282,20 @@ type setupSystemFake struct {
 	downloads map[string][]byte
 	// installError : apt-get échoue avec cette erreur.
 	installError error
+	// bridge : l'adresse de docker0 ; invalide, Docker ne la dit pas.
+	// holders : les comptes qui tiennent 80 et 443.
+	bridge  netip.Addr
+	holders []string
 }
+
+func (s *setupSystemFake) BridgeGateway() (netip.Addr, error) {
+	if !s.bridge.IsValid() {
+		return netip.Addr{}, dockerapi.ErrNoBridgeGateway
+	}
+	return s.bridge, nil
+}
+
+func (s *setupSystemFake) PortHolders([]int) ([]string, error) { return s.holders, nil }
 
 func (s *setupSystemFake) Exists(path string) bool { return s.files[path] }
 
@@ -531,8 +547,8 @@ func TestR_B1_3_SecondSetupStopsOnTheLock(t *testing.T) {
 	}
 }
 
-// R-B1-1 : une seule question, le jeu ; sans terminal, le jeu par défaut
-// vaut sans rien demander. --domain et --proxy sont refusés avant tout.
+// R-B1-1 : deux questions, le domaine et le jeu ; sans terminal, le jeu par défaut
+// vaut sans rien demander. --proxy et --sso sans domaine sont refusés avant tout.
 func TestR_B1_1_SetupAsksOnlyTheRightsAndDefaultsWithoutATerminal(t *testing.T) {
 	silent := newSetupBench(t)
 	out, err := silent.run(noTerminal, "")
@@ -547,25 +563,25 @@ func TestR_B1_1_SetupAsksOnlyTheRightsAndDefaultsWithoutATerminal(t *testing.T) 
 	}
 
 	asked := newSetupBench(t)
-	out, err = asked.run(fakeTerminal("1\n"), "")
+	out, err = asked.run(setupTerminal("1\n"), "")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if questions := strings.Count(out, "? "); questions != 1 {
-		t.Fatalf("%d questions, want 1:\n%s", questions, out)
+	if questions := strings.Count(out, "? "); questions != 2 {
+		t.Fatalf("%d questions, want 2 (the domain, the rights):\n%s", questions, out)
 	}
 	if state := savedSetupState(t, asked); state.Rights != agentpolicy.SetObserve {
 		t.Fatalf("rights %q, want observe", state.Rights)
 	}
 
-	for _, option := range [][]string{{"--domain", "kagu.exemple.fr"}, {"--domain="}, {"--proxy", "existing"}} {
+	for _, option := range [][]string{{"--proxy", "existing"}, {"--sso", "https://sso.example.org/api/authz/forward-auth"}, {"--domain=", "--proxy", "managed"}} {
 		b := newSetupBench(t)
 		out, err := b.run(noTerminal, "", option...)
 		var refused *refusal
-		if !errors.As(err, &refused) || !strings.Contains(refused.message, "--domain et --proxy") {
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "demande --domain") {
 			t.Fatalf("%v: got %v", option, err)
 		}
-		if out != "" || len(b.system.calls) != 0 {
+		if len(b.system.calls) != 0 {
 			t.Fatalf("%v: setup did something: %q %v", option, out, b.system.calls)
 		}
 	}
@@ -662,7 +678,7 @@ func TestR_B1_6_SetupWritesTheRightsSetInThePolicy(t *testing.T) {
 
 	t.Run("asked", func(t *testing.T) {
 		b := newSetupBench(t)
-		out, err := b.run(fakeTerminal("3\n"), "")
+		out, err := b.run(setupTerminal("3\n"), "")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -683,7 +699,7 @@ func TestR_B1_6_SetupWritesTheRightsSetInThePolicy(t *testing.T) {
 
 	t.Run("resumed", func(t *testing.T) {
 		b := newSetupBench(t)
-		first, err := b.run(fakeTerminal("3\n"), step.SetupServer)
+		first, err := b.run(setupTerminal("3\n"), step.SetupServer)
 		if !errors.Is(err, errSetupCut) {
 			t.Fatalf("cut: %v\n%s", err, first)
 		}
@@ -771,7 +787,7 @@ func TestR_CNX_5_SetupRefusesAPublicListenWithoutHTTPS(t *testing.T) {
 	}
 	run := setupRun{text: b.text(t), paths: b.paths}
 	for _, listen := range []string{"203.0.113.7:8080", "0.0.0.0:8080", "[2001:db8::1]:8080"} {
-		_, err := run.writeServerConfig(listen, fsx.Owner{UID: os.Getuid(), GID: os.Getgid()})
+		_, err := run.writeServerConfig(config.SetupFile{Listen: listen, StateDir: b.paths.stateDir}, fsx.Owner{UID: os.Getuid(), GID: os.Getgid()})
 		var refused *refusal
 		if !errors.As(err, &refused) || !strings.Contains(refused.message, listen) {
 			t.Fatalf("%s: got %v", listen, err)
@@ -928,5 +944,65 @@ func TestSetup_StopsOnAReleaseServeRefuses(t *testing.T) {
 	}
 	if strings.Contains(out, "Agent de cette machine") {
 		t.Fatalf("setup went on:\n%s", out)
+	}
+}
+
+// R-B1-8 : avec un domaine, listen vaut l'adresse de docker0 et le proxy de
+// Kagu est le seul cru ; jamais une adresse publique.
+func TestR_B1_8_ListenIsTheBridgeAddressWithADomain(t *testing.T) {
+	b := newSetupBench(t)
+	b.system.bridge = netip.MustParseAddr("172.17.0.1")
+	run := setupRun{text: b.text(t), paths: b.paths, system: b.system, domain: "kagu.example.org"}
+	file, err := run.serverConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.Listen != "172.17.0.1:8080" || file.PublicURL != "https://kagu.example.org" || len(file.TrustedProxies) != 1 || file.TrustedProxies[0] != config.ManagedProxyPeer() {
+		t.Fatalf("config %+v", file)
+	}
+	if file.ForwardSecretFile != "" {
+		t.Fatalf("a secret file without --sso: %+v", file)
+	}
+
+	// Négatifs : une adresse publique n'est jamais écoutée, et sans docker0
+	// setup s'arrête sur une étape en échec.
+	for _, gateway := range []string{"203.0.113.7", "0.0.0.0"} {
+		b.system.bridge = netip.MustParseAddr(gateway)
+		if file, err := run.serverConfig(); err == nil {
+			t.Fatalf("%s accepted as listen: %+v", gateway, file)
+		}
+	}
+	b.system.bridge = netip.Addr{}
+	if _, err := run.serverConfig(); err == nil {
+		t.Fatal("no docker0 accepted")
+	}
+}
+
+// R-B1-17 : un nom sous sslip.io ou nip.io n'est pas un domaine pour
+// l'interface ; setup refuse avant tout geste.
+func TestR_B1_17_SetupRefusesAGenericDNSName(t *testing.T) {
+	for _, name := range []string{"kagu.203-0-113-7.sslip.io", "kagu.203.0.113.7.nip.io", "sslip.io"} {
+		b := newSetupBench(t)
+		out, err := b.run(noTerminal, "", "--domain", name)
+		var refused *refusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "adresse d'office") {
+			t.Fatalf("%s: got %v", name, err)
+		}
+		if out != "" || len(b.system.calls) != 0 {
+			t.Fatalf("%s: setup did something: %q %v", name, out, b.system.calls)
+		}
+	}
+}
+
+// setupTerminal répond Entrée à la question du domaine (accès local), qui
+// vient la première, puis donne à chaque question suivante sa réponse.
+func setupTerminal(answers string) terminalOpener {
+	opened := 0
+	return func() (io.ReadCloser, error) {
+		opened++
+		if opened == 1 {
+			return fakeTerminal("\n")()
+		}
+		return fakeTerminal(answers)()
 	}
 }

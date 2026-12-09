@@ -69,7 +69,7 @@ func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release acti
 			return err
 		}
 		if release.RevertsNumber > 0 {
-			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, run.RequestedAt)
+			snapshot, err := revertDeclaration(ctx, tx, run.ServiceID, release.RevertsNumber, release.Addresses, run.RequestedAt)
 			if err != nil {
 				return err
 			}
@@ -186,6 +186,14 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 		}
 		run.State, run.Reason, run.FinishedAt = result.State, result.Reason, finishedAt
 		changed = true
+		// Les noms de l'.env que l'agent a lus : le seul endroit d'où le
+		// serveur sait qu'une variable est posée (D3 §5). Sans section, un
+		// agent d'avant ou un ordre qui n'a pas lancé Compose : rien ne bouge.
+		if result.Deploy != nil && run.ServiceID != "" {
+			if err := recordSeenVariables(ctx, tx, run.ServiceID, result.Deploy.EnvNames, at); err != nil {
+				return err
+			}
+		}
 		run.RestoreRefused, err = settleRelease(ctx, tx, run, result.Deploy, finishedAt)
 		return err
 	})
