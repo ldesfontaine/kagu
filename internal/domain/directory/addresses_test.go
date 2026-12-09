@@ -2,6 +2,7 @@ package directory_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +25,10 @@ func (j *recordingJudge) Judge(_ context.Context, address directory.Address, mac
 	j.hosts = append(j.hosts, address.Host)
 	j.machines = append(j.machines, machine.Addresses)
 	return directory.Verdict{CheckedAt: testNow, Name: directory.VerdictLine{Tone: directory.ToneOK}}
+}
+
+func (j *recordingJudge) JudgeName(_ context.Context, host string, machine directory.MachineReach) directory.VerdictLine {
+	return j.Judge(context.Background(), directory.Address{Host: host}, machine).Name
 }
 
 func (j *recordingJudge) CheckBaseDomain(context.Context, directory.MachineReach) directory.BaseDomainVerdict {
@@ -168,5 +173,27 @@ func TestAddressVerdict_WithoutASpawnerNothingFollowsADeploy(t *testing.T) {
 
 	if judge.count() != 0 {
 		t.Errorf("%d verdict(s) sans lanceur", judge.count())
+	}
+}
+
+// setup lit la ligne « Nom » de l'interface seule, avant que le proxy ne
+// demande un certificat (Let's Encrypt limite les échecs par nom), puis les
+// trois. Rien n'est gardé : l'interface n'est pas une adresse en base.
+func TestJudgeInterface_ReadsTheNameAloneThenTheThreeLines(t *testing.T) {
+	b, judge, _, _ := benchWithAddress(t)
+	ctx := context.Background()
+	if _, err := b.directory.JudgeInterface(ctx, remoteID, true); !errors.Is(err, directory.ErrInterfaceHostMissing) {
+		t.Fatalf("without public_url: %v", err)
+	}
+	b.directory.SetInterfaceURL("https://admin.example.org")
+	named, err := b.directory.JudgeInterface(ctx, remoteID, true)
+	if err != nil || named.Name.Tone != directory.ToneOK || named.Certificate.Tone != directory.ToneIdle || named.Answer.Tone != directory.ToneIdle {
+		t.Fatalf("name only %+v, %v", named, err)
+	}
+	if _, err := b.directory.JudgeInterface(ctx, remoteID, false); err != nil {
+		t.Fatal(err)
+	}
+	if judge.count() != 2 || judge.hosts[1] != "admin.example.org" {
+		t.Fatalf("judged %v", judge.hosts)
 	}
 }
