@@ -4694,8 +4694,9 @@ des lectures.
 | Environnement | le principal du projet, sinon `main_environment_name` (« production ») | le serveur ; créé s'il n'existe pas |
 
 La machine ne se demande que s'il y en a plusieurs (R-OBJ-10). Sous « Plus de
-réglages » : le nom, le dossier de données, les variables (une `NOM=valeur` par
-ligne → `env`), le contrôle de santé (une commande et ses arguments → `health`,
+réglages » : le nom, le dossier de données, les variables (une par ligne :
+`NOM=valeur` → `env` de l'unité, un réglage ; `NOM` seul → une variable du
+service, un secret saisi et facultatif, sans valeur), le contrôle de santé (une commande et ses arguments → `health`,
 durées de Compose : 30 s, 10 s, 3 essais, 0 s de démarrage), la mémoire (en Mio
 → `memory_limit_mb`), la commande (→ `command`), et le lien vers les
 conteneurs déjà présents. L'écran coupe le texte en listes ; le serveur juge
@@ -4704,8 +4705,7 @@ conteneurs déjà présents. L'écran coupe le texte en listes ; le serveur juge
 
 **Écart** : l'écran n'a pas d'entrée pour les fichiers déclarés (D4), l'API en a une
 (`files`, `conf_dir`) ; l'onglet vient avec T06-34, et la fiche, qui n'envoie pas
-`files`, n'efface rien. Un jeu de variables propre au service (onglet
-Variables, D3) non plus : « Variables » écrit ici les `env` de l'unité.
+`files`, n'efface rien.
 
 **Déployer** : la déclaration d'abord, puis le déploiement. Si le déploiement
 échoue, l'écran ouvre la fiche du service avec le refus au-dessus de la carte
@@ -4775,7 +4775,7 @@ Sous l'en-tête, une **bande de faits** de quatre cases, puis des **onglets**.
 | Onglet Vue | Les tuiles à gauche (alertes, conteneurs déclarés, écart, liens, déploiement), les faits du service à droite (280 px) ; sur un téléphone, les faits passent après | `ServiceOverview` |
 | Onglet Journaux | Il ne se montre que si le service a un conteneur (G-19). Un choix de conteneur quand il y en a plusieurs, puis le même flux que la fiche du conteneur (`/api/containers/{id}/logs/stream`, quatre suivis au plus par agent, quinze minutes chacun) ; machine hors ligne, la carte le dit au lieu d'ouvrir un flux. Il a son adresse, `/services/annuaire/{id}/journaux` | `serviceTabsOf`, `LogsCard` |
 | Onglet Adresses | Il se montre dès que le service a au moins une Adresse (G-19), après Journaux ; avant, la fiche n'a pas cet onglet. Chaque Adresse avec son verdict en trois lignes et ses phrases (« Comment l'adresse d'un service se vérifie »), et « Vérifier ». Il a son adresse, `/services/annuaire/{id}/adresses` ; la ligne « à traiter » d'une adresse en défaut y mène | `serviceTabsOf`, `AddressesTab`, `AddressVerdict` |
-| Onglet Variables | Il se montre dès qu'une variable existe, déclarée ou vue sur la machine (G-19), après Adresses. En lecture : chaque nom et son état, traduit de `variables.<état>` (« posée », « manquante », « naîtra au déploiement », « vue sur la machine, non déclarée ») ; jamais une valeur. Il a son adresse, `/services/annuaire/{id}/variables` ; la ligne « à traiter » `variable_missing` y mène. Une lecture de plus par ouverture de la fiche (`…/variables`) pour savoir si l'onglet existe | `serviceTabsOf`, `VariablesTab`, `useServiceVariables` |
+| Onglet Variables | Il se montre dès qu'une variable existe : un réglage (`env` d'une unité), un secret déclaré ou un nom vu sur la machine (G-19), après Adresses. C'est le `.env` du service en une table (`VariableTable`, composée sur `Table`), deux groupes. **Réglages** : par unité, les paires de `env`, valeur visible et modifiable ; une valeur changée attend le prochain déploiement (barre « N changements à déployer », « Enregistrer et déployer » : le `PUT` de la déclaration, puis le déploiement). **Secrets** : le nom, son état traduit de `variables.<état>` (« posée », « manquante », « naîtra au déploiement », « vue sur la machine, non déclarée »), saisi ou tiré sur la machine, obligatoire ; **jamais la valeur ni sa longueur** (R-D3-11), aucun masque. Un nom vu et non déclaré va sous Secrets (on ne sait pas s'il l'est), avec « Déclarer » (secret saisi, facultatif). « Retirer de la déclaration » n'écrit que la déclaration : sa ligne reste dans le `.env`, l'écran donne la ligne `sed` pour l'effacer à la main (il ne connaît pas le dossier : à lancer dedans). Un seul « Ajouter… » (un réglage ou un secret ; un secret n'écrit que la déclaration). L'état vient de la route, l'écran ne le recalcule pas. Pas encore : « Poser… », « Tirer à nouveau » (routes de T06-25 et T06-26), « Coller un .env » (T06-30). Il a son adresse, `/services/annuaire/{id}/variables` ; la ligne « à traiter » `variable_missing` y mène. Une lecture de plus par ouverture de la fiche (`…/variables`) pour savoir si l'onglet existe | `serviceTabsOf`, `VariablesTab`, `VariableTable`, `useServiceVariables` |
 
 Les onglets de la maquette qui attendent leur étape (Sauvegarde,
 Fichiers, Terminal) ne se montrent pas : un onglet sans
