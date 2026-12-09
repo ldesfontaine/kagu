@@ -432,9 +432,11 @@ type verdictLine struct {
 
 func (r *setupRun) interfaceVerdict(ctx context.Context, nameOnly bool) (interfaceVerdict, error) {
 	var verdict interfaceVerdict
-	status, body, err := r.control.post(ctx, controlInterfaceVerdictPath, struct {
-		NameOnly bool `json:"name_only"`
-	}{nameOnly}, controlTimeout)
+	path := controlInterfaceVerdictPath
+	if nameOnly {
+		path += "?name_only=true"
+	}
+	status, body, err := r.control.do(ctx, http.MethodGet, path, nil, controlTimeout)
 	if err != nil {
 		return verdict, err
 	}

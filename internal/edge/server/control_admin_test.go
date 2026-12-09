@@ -61,7 +61,7 @@ var adminBodies = map[string]string{
 	"GET /control/admin/local-agent":                ``,
 	"POST /control/admin/local-proxy":               `{}`,
 	"GET /control/admin/local-proxy":                ``,
-	"POST /control/admin/interface-verdict":         `{"name_only":true}`,
+	"GET /control/admin/interface-verdict":          ``,
 }
 
 // R-A2-11 : un pair d'uid non nul reçoit 403 sur chaque route

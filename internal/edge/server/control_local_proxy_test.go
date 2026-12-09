@@ -168,12 +168,12 @@ func TestR_D5_9_TheSSORouteCitesTheSecretAndOpensTheStatusPage(t *testing.T) {
 // rien n'est à juger.
 func TestControlInterfaceVerdict_ReadsTheNameAlone(t *testing.T) {
 	ts, _ := newLocalProxyServer(t)
-	got := callControl(ts, http.MethodPost, "/control/admin/interface-verdict", `{"name_only":true}`, rootUID)
+	got := callControl(ts, http.MethodGet, "/control/admin/interface-verdict?name_only=true", ``, rootUID)
 	var verdict verdictJSON
 	decodeAPI(t, got, &verdict)
 	if verdict.Certificate.Tone != string(directory.ToneIdle) || verdict.Answer.Tone != string(directory.ToneIdle) {
 		t.Fatalf("verdict %+v", verdict)
 	}
 	bare := newTestServer(t)
-	requireRefusal(t, callControl(bare, http.MethodPost, "/control/admin/interface-verdict", `{}`, rootUID), http.StatusConflict, "directory.interface_host_missing")
+	requireRefusal(t, callControl(bare, http.MethodGet, "/control/admin/interface-verdict", ``, rootUID), http.StatusConflict, "directory.interface_host_missing")
 }

@@ -252,19 +252,13 @@ func (s *Server) fixedRoute(forwardAuth string) (string, error) {
 // ErrForwardAuthInvalid : l'adresse du SSO ne s'écrit pas dans une route.
 var ErrForwardAuthInvalid = refusal.Invalid("setup.forward_auth_invalid", "the SSO address is not an http(s) address that a route can carry")
 
-// interfaceVerdictRequest : la ligne « Nom » seule, ou les trois.
-type interfaceVerdictRequest struct {
-	NameOnly bool `json:"name_only"`
-}
-
 // judgeInterface relève l'adresse de l'interface sur la machine Kagu
-// (directory.JudgeInterface) ; setup l'affiche sans la recalculer.
+// (directory.JudgeInterface) ; setup l'affiche sans la recalculer. Une
+// lecture, qui n'écrit rien : GET, la ligne « Nom » seule avec
+// ?name_only=true, les trois sinon.
 func (s *Server) judgeInterface(w http.ResponseWriter, r *http.Request) {
-	var request interfaceVerdictRequest
-	if !s.readAPI(w, r, &request) {
-		return
-	}
-	verdict, err := s.directory.JudgeInterface(r.Context(), machine.LocalID, request.NameOnly)
+	nameOnly := r.URL.Query().Get("name_only") == "true"
+	verdict, err := s.directory.JudgeInterface(r.Context(), machine.LocalID, nameOnly)
 	if s.failed(w, r, err, nil) {
 		return
 	}

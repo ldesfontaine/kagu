@@ -49,7 +49,7 @@ func (s *Server) adminRoutes() []controlRoute {
 		{"GET " + adminPrefix + "local-agent", s.readLocalAgent},
 		{"POST " + adminPrefix + "local-proxy", s.installLocalProxy},
 		{"GET " + adminPrefix + "local-proxy", s.readLocalProxy},
-		{"POST " + adminPrefix + "interface-verdict", s.judgeInterface},
+		{"GET " + adminPrefix + "interface-verdict", s.judgeInterface},
 	}
 }
 
