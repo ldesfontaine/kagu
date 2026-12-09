@@ -20,10 +20,17 @@ const (
 	// qu'un 404 dans les journaux. Le type dit SVG, et c'est lui qui compte.
 	legacyFavicon = "favicon.ico"
 	brandFavicon  = "favicon.svg"
+	// Le thème, lu avant le premier rendu, page de statut comprise.
+	themeScript = "theme.js"
 	// La page de statut compilée par Vite, à côté d'index.html, sans une
 	// ligne de l'administration ; le paquet public la sert.
 	statusIndexFile = "statut.html"
 )
+
+// statusPageFiles : ce que la page de statut charge en plus d'elle-même. Un
+// SSO devant l'interface les laisse passer avec elle (fixedRoute) ; serve les
+// sert déjà sans session (openCompiledAssets).
+var statusPageFiles = []string{assetsPrefix, "/" + themeScript, "/" + brandFavicon}
 
 // serveApp sert un fichier de dist s'il existe, sinon index.html : le
 // routeur du navigateur prend la main sur le chemin. Un fichier demandé qui

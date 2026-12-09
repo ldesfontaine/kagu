@@ -225,6 +225,7 @@ type DirectoryService interface {
 	SetInterfaceURL(publicURL string)
 	InterfaceHost() string
 	CheckBaseDomain(ctx context.Context, machineID string) (directory.BaseDomainVerdict, error)
+	JudgeInterface(ctx context.Context, machineID string, nameOnly bool) (directory.Verdict, error)
 	ProposedAddress(ctx context.Context, service directory.Service) (string, error)
 	ProposeAddressFor(ctx context.Context, machineID, projectID, environmentID, name string) (string, error)
 	// L'écart entre ce qui est déclaré et ce que les machines montrent, et

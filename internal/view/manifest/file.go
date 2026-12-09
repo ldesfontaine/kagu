@@ -93,6 +93,9 @@ type Service struct {
 	// Projects : les noms des projets du service, en version 1 seulement ;
 	// en version 2, l'environnement qui porte le service le range.
 	Projects []string
+	// Variables : les variables secrètes, leurs noms seulement (D3 §5) ;
+	// Source ne s'écrit pas et ne se lit pas.
+	Variables []directory.Variable
 	// FirstStart : la commande de premier démarrage, une unité du service
 	// et ses arguments (R-D2-15).
 	FirstStart *agentwire.UnitCommand

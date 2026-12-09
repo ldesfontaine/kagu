@@ -1,0 +1,22 @@
+http:
+  routers:
+    product-admin_example_org:
+      rule: "Host(`admin.example.org`)"
+      priority: 2147483647
+      entryPoints: ["websecure"]
+      middlewares: ["product-headers"]
+      service: product
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    product-headers:
+      headers:
+        stsSeconds: 31536000
+        customResponseHeaders:
+          Cross-Origin-Opener-Policy: "same-origin"
+  services:
+    product:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8080"
+        passHostHeader: true

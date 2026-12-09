@@ -18,6 +18,7 @@ export type AttentionKind =
   | "rolled_back"
   | "awaiting_decision"
   | "stopped_by_error"
+  | "variable_missing"
   | "address_bad"
   | "address_unmigrated"
   | "address_on_interface";

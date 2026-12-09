@@ -277,6 +277,10 @@ const (
 	// écrasé ni numéroté en silence) ; le chemin demandé n'est pas dans l'instantané.
 	ReasonPathExists        = "path_exists"
 	ReasonPathNotInSnapshot = "path_not_in_snapshot"
+	// Restaurer en place refuse un dossier de service qui est, ou contient, un
+	// point de montage : l'effacer le viderait, et le montage recouvrirait la
+	// copie au démarrage suivant.
+	ReasonPathMounted = "path_mounted"
 	// Les raisons d'une destination SFTP : l'hôte présente une autre clé que
 	// celle épinglée ; il n'accepte pas la clé que la source a tirée (elle est
 	// à poser chez le fournisseur).
@@ -372,7 +376,7 @@ func RefusalReasons() []string {
 		ReasonRestServerMissing, ReasonResticMissing, ReasonResticFailed,
 		ReasonResticNotProvisioned, ReasonRetentionInvalid, ReasonRetentionBelowFloor,
 		ReasonContainerMissing, ReasonVolumeUnmounted, ReasonEngineUnsupported, ReasonDumpFailed,
-		ReasonCheckFailed, ReasonRestoreFailed, ReasonRepoEmpty, ReasonPathExists, ReasonPathNotInSnapshot,
+		ReasonCheckFailed, ReasonRestoreFailed, ReasonRepoEmpty, ReasonPathExists, ReasonPathNotInSnapshot, ReasonPathMounted,
 		ReasonSFTPHostKeyChanged, ReasonSFTPKeyRefused,
 	}
 }

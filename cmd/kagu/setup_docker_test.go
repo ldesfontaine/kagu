@@ -170,9 +170,9 @@ func TestR_B1_5_DockerComesBeforeTheAgentAccount(t *testing.T) {
 // archive qui n'a pas l'empreinte inscrite n'installe rien.
 func TestR_B1_4_DockerAndResticOnlyAfterAYesFromTheirPinnedSources(t *testing.T) {
 	for name, run := range map[string]func(b *setupBench) (string, error){
-		"answered no": func(b *setupBench) (string, error) { return b.run(fakeTerminal("n\n"), "", "--rights", "manage") },
+		"answered no": func(b *setupBench) (string, error) { return b.run(setupTerminal("n\n"), "", "--rights", "manage") },
 		"--no-docker": func(b *setupBench) (string, error) {
-			return b.run(fakeTerminal("o\n"), "", "--rights", "manage", "--no-docker")
+			return b.run(setupTerminal("o\n"), "", "--rights", "manage", "--no-docker")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestR_B1_4_DockerAndResticOnlyAfterAYesFromTheirPinnedSources(t *testing.T)
 	}
 
 	b := freshMachine(t)
-	out, err := b.run(fakeTerminal("\n"), "", "--rights", "manage")
+	out, err := b.run(setupTerminal("\n"), "", "--rights", "manage")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -239,7 +239,7 @@ func TestR_B1_4_DockerAndResticOnlyAfterAYesFromTheirPinnedSources(t *testing.T)
 	// Seul restic manque : la question le dit.
 	onlyRestic := freshMachine(t)
 	onlyRestic.system.files[machine.DockerBinary] = true
-	out, _ = onlyRestic.run(fakeTerminal("n\n"), "", "--rights", "manage")
+	out, _ = onlyRestic.run(setupTerminal("n\n"), "", "--rights", "manage")
 	if !strings.Contains(out, "? restic n'est pas installé") || strings.Contains(out, "? Docker") {
 		t.Fatalf("the question:\n%s", out)
 	}
@@ -313,12 +313,12 @@ func TestR_B1_1_ANoFromAnEarlierSetupIsAskedAgain(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := freshMachine(t)
-			if out, err := b.run(fakeTerminal("n\n"), "", first...); err != nil {
+			if out, err := b.run(setupTerminal("n\n"), "", first...); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			// Un second non : la question revient, rien ne se pose, le jeu
 			// demandé reste dans setup.json, jamais « Observer ».
-			out, err := b.run(fakeTerminal("n\n"), "")
+			out, err := b.run(setupTerminal("n\n"), "")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -331,7 +331,7 @@ func TestR_B1_1_ANoFromAnEarlierSetupIsAskedAgain(t *testing.T) {
 			if state := savedSetupState(t, b); state.Rights != agentpolicy.SetManage || state.Tools != "no" {
 				t.Fatalf("setup.json keeps rights %q, tools %q", state.Rights, state.Tools)
 			}
-			out, err = b.run(fakeTerminal("\n"), "")
+			out, err = b.run(setupTerminal("\n"), "")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -387,11 +387,12 @@ func TestR_B1_1_NoDockerDoesNotAskAgain(t *testing.T) {
 	if out, err := b.run(noTerminal, "", "--rights", "manage", "--no-docker"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	out, err := b.run(fakeTerminal("o\n"), "", "--no-docker")
+	out, err := b.run(setupTerminal("o\n"), "", "--no-docker")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if strings.Contains(out, "? ") || len(b.system.installs()) != 0 {
+	// Seule la question du domaine se pose.
+	if strings.Count(out, "? ") != 1 || len(b.system.installs()) != 0 {
 		t.Fatalf("asked or installed:\n%s", out)
 	}
 }
@@ -406,10 +407,10 @@ func TestR_B1_1_ObserveAsksTheResticQuestion(t *testing.T) {
 		asked    bool
 		restic   bool
 	}{
-		"yes":         {fakeTerminal("o\n"), []string{"--rights", "observe"}, true, true},
-		"default yes": {fakeTerminal("\n"), []string{"--rights", "observe"}, true, true},
-		"no":          {fakeTerminal("n\n"), []string{"--rights", "observe"}, true, false},
-		"--no-docker": {fakeTerminal("o\n"), []string{"--rights", "observe", "--no-docker"}, false, false},
+		"yes":         {setupTerminal("o\n"), []string{"--rights", "observe"}, true, true},
+		"default yes": {setupTerminal("\n"), []string{"--rights", "observe"}, true, true},
+		"no":          {setupTerminal("n\n"), []string{"--rights", "observe"}, true, false},
+		"--no-docker": {setupTerminal("o\n"), []string{"--rights", "observe", "--no-docker"}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := freshMachine(t)
@@ -447,7 +448,7 @@ func TestR_B1_1_RightsManageAfterObserveAsksTheDockerQuestion(t *testing.T) {
 	if out, err := b.run(noTerminal, "", "--rights", "observe"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	out, err := b.run(fakeTerminal("o\n"), step.SetupAgent, "--rights", "manage")
+	out, err := b.run(setupTerminal("o\n"), step.SetupAgent, "--rights", "manage")
 	if !errors.Is(err, errSetupCut) {
 		t.Fatalf("%v\n%s", err, out)
 	}

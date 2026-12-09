@@ -146,6 +146,8 @@ export function App() {
           <Route path="journaux" element={null} />
           {/* L'onglet Adresses, de même, dès que le service a une adresse. */}
           <Route path="adresses" element={null} />
+          {/* L'onglet Variables, dès qu'une variable existe. */}
+          <Route path="variables" element={null} />
         </Route>
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />

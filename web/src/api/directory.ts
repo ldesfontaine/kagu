@@ -97,6 +97,34 @@ export interface ServiceBindings {
   components: BoundObject[];
 }
 
+// Une variable secrète déclarée (D3 §5) : un nom et comment il naît, jamais
+// une valeur. Le formulaire la renvoie telle quelle.
+export interface SecretVariable {
+  name: string;
+  required: boolean;
+  birth: "typed" | "generated";
+  generator?: "password" | "hex" | "base64url";
+  length?: number;
+  aliases?: string[];
+  source?: "operator" | "model";
+  help?: string;
+}
+
+// L'état d'une variable, que le serveur dit (directory.VariableState) et que
+// l'écran traduit par variables.<état>.
+type VariableState = "set" | "missing" | "generated_at_deploy" | "undeclared";
+
+export interface ServiceVariable {
+  name: string;
+  state: VariableState;
+  required: boolean;
+  birth: SecretVariable["birth"];
+}
+
+export interface ServiceVariablesResponse {
+  variables: ServiceVariable[];
+}
+
 export interface DeclaredService {
   id: string;
   machine_id: string;
@@ -120,6 +148,7 @@ export interface DeclaredService {
   // le projet de son environnement.
   environment_id: string;
   project_id: string;
+  variables: SecretVariable[];
   // L'état que sa puce montre (directory.ServiceState) ; vide quand rien ne
   // le dit. L'écran le lit, il ne le recalcule pas.
   state: DeclaredServiceState;
@@ -386,6 +415,8 @@ export interface ServiceRequest {
   units: ServiceUnitRequest[];
   // Vide : rangé nulle part.
   environment_id: string;
+  // Une édition les remplace toutes : absentes, aucune.
+  variables?: SecretVariable[];
   // L'environnement d'un projet qui existe, ou un projet neuf et son
   // principal, créés avec le service ; un seul des trois champs de rangement.
   new_environment?: { project_id: string; name: string };
@@ -401,7 +432,7 @@ type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitCompose
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
 export interface ProposalResponse {
-  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment" | "new_project"> & { units: ProposedUnit[] };
+  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment" | "new_project" | "variables"> & { units: ProposedUnit[] };
 }
 
 // publication nul : le projet n'est pas publié. environment : le nom du
@@ -861,6 +892,12 @@ export interface ServiceReleasesResponse {
 // id nul : rien à lire.
 export function useServiceReleases(id: string | null): Resource<ServiceReleasesResponse> {
   return useResource<ServiceReleasesResponse>(id === null ? null : () => `${servicePath(id)}/releases`);
+}
+
+// Les variables d'un service et leur état : le rapport d'un déploiement dit
+// lesquelles sont posées (topicsOf).
+export function useServiceVariables(id: string | null): Resource<ServiceVariablesResponse> {
+  return useResource<ServiceVariablesResponse>(id === null ? null : () => `${servicePath(id)}/variables`);
 }
 
 // id nul : rien à lire. Le plan suit l'annuaire, les ordres et les machines

@@ -76,6 +76,11 @@ export function topicsOf(path: string): readonly Topic[] {
   if (/^\/api\/directory\/services\/[^/?]+\/releases(\?.*)?$/.test(path)) {
     return ["directory", "actions"];
   }
+  // Les variables d'un service : la déclaration les nomme, le rapport d'un
+  // ordre dit lesquelles sont posées.
+  if (/^\/api\/directory\/services\/[^/?]+\/variables(\?.*)?$/.test(path)) {
+    return ["directory", "actions"];
+  }
   // Un service porte son état (directory.ServiceState) : il suit aussi ses
   // conteneurs, sa machine et les ordres qui posent sa vie.
   if (/^\/api\/directory\/services(\/[^/?]+)?(\?.*)?$/.test(path)) {

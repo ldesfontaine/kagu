@@ -141,7 +141,7 @@ func TestHostileToken_NoPasswordOfTheLinkLeaksOnAnyOutput(t *testing.T) {
 	places := map[string]string{
 		"replies":       strings.Join(replies, "\n"),
 		"journal":       bench.logs.String(),
-		"database dump": dumpDatabase(t, bench),
+		"database dump": dumpDatabase(t, bench.testServer),
 		"operator view": callAPI(bench.Server, http.MethodGet, "/api/backups/overview", nil).Body.String() +
 			callAPI(bench.Server, http.MethodGet, "/api/audit?limit=500", nil).Body.String() +
 			callAPI(bench.Server, http.MethodGet, "/api/verb-requests", nil).Body.String(),
