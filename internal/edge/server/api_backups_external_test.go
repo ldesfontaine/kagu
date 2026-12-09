@@ -301,7 +301,7 @@ func TestR_E3_5_NothingSensibleIsFoundAnywhereAfterTheScenario(t *testing.T) {
 	}
 
 	places := map[string]string{
-		"journal": bench.logs.String(), "base": dumpDatabase(t, bench.testServer),
+		"journal": bench.logs.String(), "base": dumpDatabase(t, bench.resticBench),
 		"flux de la source": bench.source.streamText(),
 	}
 	for _, path := range []string{"/api/backups/overview", "/api/backups/runs", "/api/actions", "/api/audit?limit=500", "/api/machines/" + resticSourceID} {
@@ -366,7 +366,7 @@ func TestR_E3_5_ADestinationIsNeverReachedByATokenAndRefusesWhatIsNotAnAddress(t
 	if got := callAPI(bench.Server, http.MethodDelete, "/api/backups/external-destinations/"+destination.ID, map[string]string{"confirm_name": "coffre"}); got.Code != http.StatusNoContent {
 		t.Errorf("supprimer en retapant le nom : %d %s", got.Code, got.Body.String())
 	}
-	if got := dumpDatabase(t, bench.testServer); strings.Contains(got, "restic_backups") && strings.Contains(got, externalSecretKey) {
+	if got := dumpDatabase(t, bench.resticBench); strings.Contains(got, "restic_backups") && strings.Contains(got, externalSecretKey) {
 		t.Error("une identifiant reste en base après la suppression")
 	}
 }
@@ -604,7 +604,7 @@ func TestR_E3_4_TheRecoveryKeyIsInTheCreationAnswerAloneAndNeverCached(t *testin
 	if again.Code != http.StatusConflict || strings.Contains(again.Body.String(), shown.RecoveryKey) || strings.Contains(again.Body.String(), "recovery_key") {
 		t.Errorf("un nom pris : %d %s", again.Code, again.Body.String())
 	}
-	if got := dumpDatabase(t, bench.testServer); strings.Contains(got, shown.RecoveryKey) {
+	if got := dumpDatabase(t, bench.resticBench); strings.Contains(got, shown.RecoveryKey) {
 		t.Error("la clé de secours est en clair en base")
 	}
 }
