@@ -243,7 +243,7 @@ func TestUpgrade_WritesTheVersionThenRedeploys(t *testing.T) {
 	if err := json.Unmarshal(w.sentJSON[0], &params); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(params.Compose, "image: postgres:16.5\n") || strings.Contains(params.Compose, "postgres:16.4") || params.EnvSent {
+	if !strings.Contains(params.Compose, "image: postgres:16.5\n") || strings.Contains(params.Compose, "postgres:16.4") || params.EnvChange != nil {
 		t.Fatalf("compose of the order:\n%s", params.Compose)
 	}
 }

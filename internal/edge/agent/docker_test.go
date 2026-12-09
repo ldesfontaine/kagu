@@ -197,8 +197,7 @@ func deployReasonOf(t *testing.T, err error) string {
 func TestDeployService_WritesComposeAndEnvThenRunsUp(t *testing.T) {
 	b := newDockerBench(t)
 	job := b.job(false)
-	job.env, job.hasEnv = "CLE=une valeur de test\n", true // gitleaks:allow
-	job.params.EnvSent = true
+	setEnv(&job, map[string]string{"CLE": "une valeur de test"}) // gitleaks:allow
 
 	output, err := b.tools.deployAndJudge(context.Background(), job)
 	if err != nil {
@@ -218,7 +217,7 @@ func TestDeployService_WritesComposeAndEnvThenRunsUp(t *testing.T) {
 	if content, err := os.ReadFile(b.path("nextcloud", "compose.yml")); err != nil || string(content) != testCompose || mode(t, b.path("nextcloud", "compose.yml")) != 0o644 {
 		t.Errorf("compose.yml %q %v", content, err)
 	}
-	if content, err := os.ReadFile(b.path("nextcloud", ".env")); err != nil || string(content) != job.env || mode(t, b.path("nextcloud", ".env")) != 0o600 {
+	if content, err := os.ReadFile(b.path("nextcloud", ".env")); err != nil || string(content) != "CLE='une valeur de test'\n" || mode(t, b.path("nextcloud", ".env")) != 0o600 {
 		t.Errorf(".env %q %v", content, err)
 	}
 	for _, name := range []string{"data", "data/app", "data/db"} {
@@ -302,8 +301,7 @@ func TestUpdateService_RefusesAMissingDirectory(t *testing.T) {
 func TestUpdateService_KeepsTheEnvWithoutSecret(t *testing.T) {
 	b := newDockerBench(t)
 	first := b.job(false)
-	first.env, first.hasEnv = "CLE=ancienne\n", true // gitleaks:allow
-	first.params.EnvSent = true
+	setEnv(&first, map[string]string{"CLE": "ancienne"}) // gitleaks:allow
 	if _, err := b.tools.deployAndJudge(context.Background(), first); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +318,7 @@ func TestUpdateService_KeepsTheEnvWithoutSecret(t *testing.T) {
 	if content, _ := os.ReadFile(b.path("nextcloud", "compose.yml")); !strings.Contains(string(content), "30.0.0") {
 		t.Errorf("compose.yml not replaced: %s", content)
 	}
-	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "CLE=ancienne\n" {
+	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "CLE='ancienne'\n" {
 		t.Errorf(".env changed: %q", content)
 	}
 	if got := mode(t, b.path("nextcloud", "data", "db")); got != 0o700 {
@@ -335,12 +333,11 @@ func TestUpdateService_KeepsTheEnvWithoutSecret(t *testing.T) {
 
 	// Un .env neuf remplace l'ancien.
 	third := b.job(true)
-	third.env, third.hasEnv = "CLE=neuve\n", true // gitleaks:allow
-	third.params.EnvSent = true
+	setEnv(&third, map[string]string{"CLE": "neuve"}) // gitleaks:allow
 	if _, err := b.tools.deployAndJudge(context.Background(), third); err != nil {
 		t.Fatal(err)
 	}
-	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "CLE=neuve\n" || mode(t, b.path("nextcloud", ".env")) != 0o600 {
+	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "CLE='neuve'\n" || mode(t, b.path("nextcloud", ".env")) != 0o600 {
 		t.Errorf(".env %q", content)
 	}
 }
@@ -570,7 +567,7 @@ func TestReadDockerOrder_JudgesWhatTheOrderCarries(t *testing.T) {
 		return data
 	}
 	withEnv := good
-	withEnv.EnvSent = true
+	withEnv.EnvChange = &agentwire.EnvChange{Set: []string{"A"}}
 	cases := []struct {
 		name   string
 		params json.RawMessage
@@ -578,7 +575,7 @@ func TestReadDockerOrder_JudgesWhatTheOrderCarries(t *testing.T) {
 		ok     bool
 	}{
 		{"valide", encode(good), "", true},
-		{"valide avec .env", encode(withEnv), `{"env":"A=1\n"}`, true},
+		{"valide avec .env", encode(withEnv), `{"set":{"A":"1"}}`, true},
 		{"illisible", json.RawMessage(`{`), "", false},
 		{"projet qui remonte", encode(agentwire.DockerParams{Project: "../etc", Compose: testCompose}), "", false},
 		{"projet en majuscules", encode(agentwire.DockerParams{Project: "Next", Compose: testCompose}), "", false},
@@ -594,10 +591,11 @@ func TestReadDockerOrder_JudgesWhatTheOrderCarries(t *testing.T) {
 		{"dossier de données avec barre", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"a/b"}}), "", false},
 		{"dossier de données en double", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"a", "a"}}), "", false},
 		{"trop de dossiers de données", encode(agentwire.DockerParams{Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: manyNames(agentwire.MaxDataDirs + 1)}), "", false},
-		{"un secret que les paramètres ne disent pas", encode(good), `{"env":"A=1"}`, false},
-		{".env annoncé mais absent", encode(withEnv), "", false},
-		{".env annoncé mais vide", encode(withEnv), `{"env":""}`, false},
-		{".env à octet nul", encode(withEnv), `{"env":"A=\u0000"}`, false},
+		{"un secret que les paramètres ne disent pas", encode(good), `{"set":{"A":"1"}}`, false},
+		{"changement annoncé mais secret absent", encode(withEnv), "", false},
+		{"changement annoncé mais secret vide", encode(withEnv), `{"set":{}}`, false},
+		{"valeur à octet nul", encode(withEnv), `{"set":{"A":"a\u0000b"}}`, false},
+		{"l'ancien secret, le .env entier", encode(withEnv), `{"env":"A=1\n"}`, false},
 		// Le compose est rejugé par l'agent : signé ou non, un fichier qui
 		// n'est pas celui que le serveur rend est refusé.
 		{"compose écrit à la main", encode(agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: "name: nextcloud\nservices:\n  app:\n    image: nextcloud:29.0.4\n", DataDirs: []string{"app"}}), "", false},
@@ -689,11 +687,11 @@ func newDockerFlow(t *testing.T, rights ...string) *dockerFlow {
 // retrouve ni dans les résultats, ni dans le journal, ni dans l'identité.
 func TestDockerDeploy_IsAcceptedThenDoneAndTheEnvStaysOnDisk(t *testing.T) {
 	f := newDockerFlow(t, "docker.deploy", "docker.update")
-	const env = "MOT_DE_PASSE=une valeur de test qui ne sort pas\n" // gitleaks:allow
+	const env = "MOT_DE_PASSE='une valeur de test qui ne sort pas'\n" // gitleaks:allow
 	body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{
-		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
+		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvChange: &agentwire.EnvChange{Set: []string{"MOT_DE_PASSE"}},
 	})
-	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: env})
+	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Set: map[string]string{"MOT_DE_PASSE": "une valeur de test qui ne sort pas"}})
 	f.runner.receive(f.signed(t, body))
 
 	results := f.until(t, body.RunID)
@@ -791,8 +789,7 @@ func TestDeployService_MasksTheEnvInComposeOutput(t *testing.T) {
 	}
 	b.compose.upErr = errors.New("exit status 1")
 	job := b.job(false)
-	job.env, job.hasEnv = "PORT=8080\nMOT DE PASSE="+secret+"\nAUTRE=\"entre guillemets\"\n", true
-	job.params.EnvSent = true
+	setEnv(&job, map[string]string{"MOT_DE_PASSE": secret, "AUTRE": "entre guillemets"})
 	output, err := b.tools.deployAndJudge(context.Background(), job)
 	if deployReasonOf(t, err) != agentwire.ReasonComposeFailed {
 		t.Fatalf("got %v", err)

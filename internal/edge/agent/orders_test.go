@@ -375,12 +375,13 @@ func TestR_A1_4_TheEnvelopeAndTheSecretAreReadStrictly(t *testing.T) {
 	}
 
 	b := newOrderBenchWithRights(t, []string{"observe", "docker.deploy"})
-	deploy := agentwire.DockerParams{ServiceID: "svc_1", Project: "wiki", Compose: "x", EnvSent: true}
+	deploy := agentwire.DockerParams{ServiceID: "svc_1", Project: "wiki", Compose: "x", EnvChange: &agentwire.EnvChange{Set: []string{"A"}}}
 	secrets := map[string]json.RawMessage{
-		"env of another case":            json.RawMessage(`{"Env":"A=1"}`),
-		"env repeated":                   json.RawMessage(`{"env":"A=1","env":"B=2"}`),
-		"an unknown field in the secret": json.RawMessage(`{"env":"A=1","rest_password":"x"}`),
-		"a space in the secret":          json.RawMessage(`{"env": "A=1"}`),
+		"set of another case":            json.RawMessage(`{"Set":{"A":"1"}}`),
+		"set repeated":                   json.RawMessage(`{"set":{"A":"1"},"set":{"A":"2"}}`),
+		"an unknown field in the secret": json.RawMessage(`{"set":{"A":"1"},"rest_password":"x"}`),
+		"a space in the secret":          json.RawMessage(`{"set": {"A":"1"}}`),
+		"the whole .env, as before":      json.RawMessage(`{"env":"A=1"}`),
 	}
 	// Le secret est posé à sa place dans le corps signé, puis réécrit tel quel :
 	// json.Marshal compacterait les espaces.
@@ -393,7 +394,7 @@ func TestR_A1_4_TheEnvelopeAndTheSecretAreReadStrictly(t *testing.T) {
 	}
 	// Le témoin : le même corps, avec le secret tel que le serveur l'écrit, passe le juge.
 	var good agentwire.OrderBody
-	if err := json.Unmarshal(signedWith(1, `{"env":"A=1"}`), &good); err != nil {
+	if err := json.Unmarshal(signedWith(1, `{"set":{"A":"1"}}`), &good); err != nil {
 		t.Fatal(err)
 	}
 	if _, reason := b.runner.judge(b.signedOrder(t, good)); reason != "" {
@@ -408,7 +409,7 @@ func TestR_A1_4_TheEnvelopeAndTheSecretAreReadStrictly(t *testing.T) {
 	}
 	seq++
 	ping := order(seq)
-	ping.Secret = json.RawMessage(`{"env":"A=1"}`)
+	ping.Secret = json.RawMessage(`{"set":{"A":"1"}}`)
 	if result := b.send(t, ping, b.private); result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonBadOrder {
 		t.Errorf("a secret on a kind that carries none: %+v", result)
 	}

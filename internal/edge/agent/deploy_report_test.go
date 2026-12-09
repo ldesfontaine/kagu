@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -197,12 +198,27 @@ func newReportBench(t *testing.T) *reportBench {
 	return b
 }
 
-// jobWithEnv : le premier déploiement, l'.env dans le secret de l'ordre.
-func (b *reportBench) jobWithEnv(env string) dockerJob {
+// firstJobWithEnv : le premier déploiement, une variable dans l'ordre.
+func (b *reportBench) firstJobWithEnv() dockerJob {
 	job := b.job(false)
 	job.runID = "run_deploy"
-	job.params.EnvSent = true
-	job.env, job.hasEnv = env, true
+	setEnv(&job, map[string]string{"DB_PASSWORD": "s3cr3t-tres-long"})
+	return job
+}
+
+// jobWithEnv : un redéploiement d'un service qui a déjà son dossier, avec
+// l'.env que la machine garde (posé à la main, ou d'une prise en main) : le
+// rapport en lit les noms, le masque les valeurs.
+func (b *reportBench) jobWithEnv(t *testing.T, env string) dockerJob {
+	t.Helper()
+	if _, _, err := b.tools.deployService(context.Background(), b.job(false)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.path("nextcloud", ".env"), []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job := b.job(true)
+	job.runID = "run_deploy"
 	return job
 }
 
@@ -210,7 +226,7 @@ func (b *reportBench) jobWithEnv(env string) dockerJob {
 // tirée de chaque unité, les noms de l'.env, et aucune valeur.
 func TestR_D2_1_TheReportCarriesTheImageDigestOfEachUnit(t *testing.T) {
 	b := newReportBench(t)
-	result := deployReportOf(b.dockerBench, b.jobWithEnv(reportEnv))
+	result := deployReportOf(b.dockerBench, b.jobWithEnv(t, reportEnv))
 	if result.State != agentwire.ActionSucceeded {
 		t.Fatalf("deploy %+v", result)
 	}
@@ -234,7 +250,7 @@ func TestR_D2_1_TheReportCarriesTheImageDigestOfEachUnit(t *testing.T) {
 // le rapport en dit les noms, par la même lecture.
 func TestR_D2_1_ARedeploymentNamesTheEnvTheMachineKeeps(t *testing.T) {
 	b := newReportBench(t)
-	if first := deployReportOf(b.dockerBench, b.jobWithEnv(reportEnv)); first.State != agentwire.ActionSucceeded {
+	if first := deployReportOf(b.dockerBench, b.jobWithEnv(t, reportEnv)); first.State != agentwire.ActionSucceeded {
 		t.Fatalf("first deploy %+v", first)
 	}
 	again := b.job(true)
@@ -253,7 +269,7 @@ func TestR_D2_1_ARedeploymentNamesTheEnvTheMachineKeeps(t *testing.T) {
 func TestR_D2_1_ALocallyBuiltImageHasNoPulledDigest(t *testing.T) {
 	b := newReportBench(t)
 	pulledImage(b.engine.images, "nextcloud:29.0.4", appImageID, "nextcloud", "")
-	section := mustDeploySection(t, deployReportOf(b.dockerBench, b.jobWithEnv(reportEnv)))
+	section := mustDeploySection(t, deployReportOf(b.dockerBench, b.jobWithEnv(t, reportEnv)))
 	if digest := section.ImageDigests["app"]; digest != "" {
 		t.Errorf("app was built on the machine, the report says %q", digest)
 	}
@@ -285,7 +301,7 @@ func TestR_D2_1_AnImageOfAnotherRegistryIsReadUnderItsFullName(t *testing.T) {
 	}
 	// L'ordre et le conteneur nomment la même image : le test ne choisit pas
 	// où l'agent lit le dépôt (PREP-T06-17.md, P11).
-	job := b.jobWithEnv(reportEnv)
+	job := b.jobWithEnv(t, reportEnv)
 	compose, _, err := agentwire.RenderCompose("nextcloud", "svc_1", []agentwire.ComposeUnit{
 		{Name: "app", Image: "ghcr.io/acme/nextcloud:29.0.4", Ports: []string{"8080:80"}, DataMounts: []agentwire.ComposeMount{{Dir: "app", Path: "/var/www/html"}}},
 		{Name: "db", Image: "postgres:16.4"},
@@ -308,7 +324,7 @@ func TestDeployReport_NamesAtMostTheBoundOfTheEnv(t *testing.T) {
 	for index := range 200 {
 		fmt.Fprintf(&env, "VARIABLE_%03d=valeur-numero-%03d\n", index, index)
 	}
-	section := mustDeploySection(t, deployReportOf(b.dockerBench, b.jobWithEnv(env.String())))
+	section := mustDeploySection(t, deployReportOf(b.dockerBench, b.jobWithEnv(t, env.String())))
 	if len(section.EnvNames) == 0 || len(section.EnvNames) > agentwire.MaxEnvNames {
 		t.Fatalf("%d env names, want between 1 and %d", len(section.EnvNames), agentwire.MaxEnvNames)
 	}
@@ -323,7 +339,7 @@ func TestDeployReport_NamesAtMostTheBoundOfTheEnv(t *testing.T) {
 // forme que le masquage connaît, nulle part dans le résultat.
 func TestDeployReport_NoEnvValueLeavesTheMachine(t *testing.T) {
 	b := newReportBench(t)
-	result := deployReportOf(b.dockerBench, b.jobWithEnv(reportEnv))
+	result := deployReportOf(b.dockerBench, b.jobWithEnv(t, reportEnv))
 	section := mustDeploySection(t, result)
 	for _, name := range section.EnvNames {
 		if !envNameShape.MatchString(name) {
@@ -338,7 +354,7 @@ func TestDeployReport_NoEnvValueLeavesTheMachine(t *testing.T) {
 func TestDeployReport_ARefusedEnvGivesNoValue(t *testing.T) {
 	b := newReportBench(t)
 	broken := "DB_PASSWORD=\"s3cr3t-tres-long\nAPP_URL=https://cloud.example.org\n"
-	result := deployReportOf(b.dockerBench, b.jobWithEnv(broken))
+	result := deployReportOf(b.dockerBench, b.jobWithEnv(t, broken))
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +378,7 @@ func TestDeployReport_ARefusedEnvGivesNoValue(t *testing.T) {
 func TestDeployReport_ARefusedOrderReportsNoDigest(t *testing.T) {
 	b := newReportBench(t)
 	b.free = 1 << 20
-	result := deployReportOf(b.dockerBench, b.jobWithEnv(reportEnv))
+	result := deployReportOf(b.dockerBench, b.firstJobWithEnv())
 	if result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonDiskFull {
 		t.Fatalf("result %+v", result)
 	}
@@ -452,7 +468,7 @@ func TestR_GESTE_4_AFailedUpStopsTheSteps(t *testing.T) {
 	keys := deploymentStepKeys
 	b := newReportBench(t)
 	b.compose.upErr = errors.New("pull access denied")
-	result := deployReportOf(b.dockerBench, b.jobWithEnv(reportEnv))
+	result := deployReportOf(b.dockerBench, b.firstJobWithEnv())
 	states := map[step.Key]step.State{}
 	for _, reported := range result.Steps {
 		states[reported.Key] = reported.State

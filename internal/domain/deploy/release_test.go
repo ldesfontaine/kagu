@@ -210,11 +210,10 @@ func TestR_D2_2_ARefusalBeforeSendingWritesNoRelease(t *testing.T) {
 			_, err := b.deployer.Redeploy(operator(), b.service.ID, nil, "", false)
 			return err
 		}, deploy.ErrNotDeployed},
-		{"env not text", releaseOptions{}, func(b *releaseBench) error {
-			env := "A=\x00"
-			_, err := b.deployer.Deploy(operator(), b.service.ID, &env, "", false)
+		{"variable not writable", releaseOptions{}, func(b *releaseBench) error {
+			_, err := b.deployer.Deploy(operator(), b.service.ID, map[string]string{"A": "a\x00b"}, "", false)
 			return err
-		}, deploy.ErrEnvInvalid},
+		}, deploy.ErrVariableInvalid},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -288,14 +287,14 @@ func TestR_D2_1_AReleaseFreezesTheDeclarationAndIsNeverRewritten(t *testing.T) {
 	}
 }
 
-// R-D2-1, D2 §7 : aucune valeur de secret n'entre dans une version. L'.env
-// part scellé avec l'ordre ; la version n'en garde rien, pas même dans sa
+// R-D2-1, D2 §7 : aucune valeur de secret n'entre dans une version. Les valeurs
+// partent scellées avec l'ordre ; la version n'en garde rien, pas même dans sa
 // raison ou son instantané.
 func TestR_D2_1_NoSecretValueEntersARelease(t *testing.T) {
 	const secretValue = "cle-de-test-release-0001" // gitleaks:allow
 	b := newReleaseBench(t, releaseOptions{})
-	env := "POSTGRES_PASSWORD=" + secretValue
-	if _, err := b.deployer.Deploy(operator(), b.service.ID, &env, "", false); err != nil {
+	variables := map[string]string{"POSTGRES_PASSWORD": secretValue}
+	if _, err := b.deployer.Deploy(operator(), b.service.ID, variables, "", false); err != nil {
 		t.Fatal(err)
 	}
 	encoded, err := json.Marshal(releasesOf(t, b, b.service.ID))

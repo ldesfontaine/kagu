@@ -169,7 +169,7 @@ func TestR_D2_6_AFailedPreDeployOnAFirstDeploymentStopsBeforeUp(t *testing.T) {
 	b := newFirstStartBench(t)
 	commands := withCommands(b.dockerBench)
 	job := firstDeployWithPreDeploy(t, b)
-	job.hasEnv, job.env = true, "POSTGRES_PASSWORD="+preDeploySecret+"\n"
+	setEnv(&job, map[string]string{"POSTGRES_PASSWORD": preDeploySecret})
 	commands.onRun = func(int, ranCommand) ([]agentwire.OutputLine, error) {
 		return []agentwire.OutputLine{{Stream: "stderr", Line: "password " + preDeploySecret + " refused"}}, errors.New("exit status 1")
 	}
@@ -580,7 +580,7 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 		job.runID = "run_first"
 		first, safety := unitCommand("app", install...), agentwire.DefaultServiceRollback()
 		job.params.FirstStart, job.params.Rollback = &first, &safety
-		job.hasEnv, job.env = true, "POSTGRES_PASSWORD="+preDeploySecret+"\n"
+		setEnv(&job, map[string]string{"POSTGRES_PASSWORD": preDeploySecret})
 		return job
 	}
 	healthyAfter := func(b *safetyBench, delay time.Duration) func(int, time.Duration) []dockerapi.Container {

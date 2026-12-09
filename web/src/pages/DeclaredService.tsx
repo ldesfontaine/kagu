@@ -151,7 +151,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       ) : onAddresses ? (
         <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
       ) : onVariables ? (
-        <VariablesTab variables={variables} />
+        <VariablesTab serviceID={service.id} variables={variables} />
       ) : (
         <ServiceOverview service={service} projects={projects} gap={gap} />
       )}

@@ -110,8 +110,8 @@ func TestUpgrade_ChangesTheVersionAndRedeploysInOneGesture(t *testing.T) {
 	if run.Kind != string(agentwire.KindDockerUpdate) || run.ServiceID == nil || *run.ServiceID != serviceID {
 		t.Fatalf("run %+v", run)
 	}
-	if !strings.Contains(sent.Body.String(), "image: postgres:16.5") || strings.Contains(sent.Body.String(), "postgres:16.4") || strings.Contains(sent.Body.String(), `"env_sent":true`) {
-		t.Fatalf("the order must carry the new compose and no .env: %s", sent.Body.String())
+	if !strings.Contains(sent.Body.String(), "image: postgres:16.5") || strings.Contains(sent.Body.String(), "postgres:16.4") || strings.Contains(sent.Body.String(), `"env_change"`) {
+		t.Fatalf("the order must carry the new compose and no variable: %s", sent.Body.String())
 	}
 	goldentest.Compare(t, filepath.Join("testdata", "deploy_upgrade.golden.json"), normalize(sent.Body.String()))
 	if got := server.versionOf(t, unitID); got != "16.5" {

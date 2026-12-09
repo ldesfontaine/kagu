@@ -168,8 +168,9 @@ func sleepContext(ctx context.Context, duration time.Duration) error {
 // porte que le dossier relatif à elle.
 type dockerJob struct {
 	params agentwire.DockerParams
-	env    string
-	hasEnv bool
+	// set : les variables que l'ordre pose dans l'.env (le secret), vide si
+	// l'ordre ne change pas l'.env de la machine.
+	set    map[string]string
 	update bool
 	// claimsSeat : le compose réclame la place du proxy ; l'agent l'a jugée
 	// permise par la forme de l'ordre, la note de l'agent juge le reste.
@@ -181,7 +182,7 @@ type dockerJob struct {
 }
 
 // readDockerOrder juge l'ordre avant de l'accepter : un ordre mal formé est
-// refusé tout de suite. Le secret, s'il y en a un, est le contenu de l'.env.
+// refusé tout de suite. Le secret, s'il y en a un, porte les valeurs de env_change.set.
 func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *agentwire.ActionResult) {
 	bad := &agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonBadOrder}
 	params, ok := order.Params.(agentwire.DockerParams)
@@ -201,7 +202,7 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	// Préparer n'est que le premier déploiement d'un service pris en main,
 	// sans secret : le .env se pose à la main (D1 §3). Rien n'y démarre :
 	// ni commande, ni filet, ni route.
-	if params.Prepare && (update || params.EnvSent || len(params.PreDeploy) > 0 || params.FirstStart != nil || params.Route != "") {
+	if params.Prepare && (update || params.EnvChange != nil || len(params.PreDeploy) > 0 || params.FirstStart != nil || params.Route != "") {
 		return dockerJob{}, bad
 	}
 	// Le filet se pose sur une montée, avec des bornes que l'agent juge ; sur
@@ -216,17 +217,22 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 	if judgedFirst && rollback == nil {
 		return dockerJob{}, bad
 	}
-	if !job.params.EnvSent {
-		if order.Secret != nil {
+	// Les clés du secret sont exactement env_change.set (R-SEC-2) ; chaque nom
+	// et chaque valeur est rejugé, l'ordre fût-il signé.
+	var secret *agentwire.DockerSecret
+	if order.Secret != nil {
+		typed, ok := order.Secret.(agentwire.DockerSecret)
+		if !ok {
 			return dockerJob{}, bad
 		}
-		return job, nil
+		secret = &typed
 	}
-	secret, ok := order.Secret.(agentwire.DockerSecret)
-	if !ok || secret.Env == "" || !agentwire.IsTextWithoutNul(secret.Env) {
+	if !agentwire.CheckEnvChange(params.EnvChange, secret) {
 		return dockerJob{}, bad
 	}
-	job.env, job.hasEnv = secret.Env, true
+	if secret != nil {
+		job.set = secret.Set
+	}
 	return job, nil
 }
 
@@ -622,7 +628,7 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	if err != nil {
 		return withLastLines(summary, ran), err
 	}
-	env := envOf(dir, job)
+	env := envOf(dir)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
 	// Compose a tourné dans le dossier : il n'est plus « préparé », c'est le
 	// sien. Un témoin qui ne part pas laisserait un redéploiement le prendre
@@ -670,7 +676,7 @@ func ensureWitness(base *os.Root) error {
 }
 
 // writeServiceFiles écrit, dans le dossier du service, le compose.yml (0644),
-// l'.env s'il est venu (0600), les dossiers de données (0755), le dossier
+// l'.env fusionné s'il change (0600), les dossiers de données (0755), le dossier
 // des routes du proxy (ensureRoutesDir) et les fichiers déclarés sous conf/
 // (writeConfFiles). Chaque
 // fichier est écrit à côté puis renommé : un lecteur voit l'ancien ou le
@@ -681,9 +687,9 @@ func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, err
 		return written, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	written = append(written, stdout("written "+composeFileName))
-	if job.hasEnv {
-		if err := fsx.WriteAtomic(dir, envFileName, []byte(job.env), envFileMode); err != nil {
-			return written, failWith(agentwire.ReasonPathUnwritable, err)
+	if len(job.set) > 0 {
+		if err := mergeEnvFile(dir, job.set); err != nil {
+			return written, err
 		}
 		written = append(written, stdout("written "+envFileName))
 	}
@@ -742,13 +748,10 @@ const (
 	maxEnvReadBytes = 2 * agentwire.MaxSecretBytes
 )
 
-// envOf rend l'.env que Compose lit : celui de l'ordre, ou celui que la
-// machine garde d'un déploiement précédent. Vide s'il n'y en a pas, ou s'il
-// ne se lit pas comme un fichier ordinaire de taille raisonnable.
-func envOf(dir *os.Root, job dockerJob) string {
-	if job.hasEnv {
-		return job.env
-	}
+// envOf rend l'.env que Compose lit : celui de la machine, fusionné par
+// l'ordre s'il en change. Vide s'il n'y en a pas, ou s'il ne se lit pas comme
+// un fichier ordinaire de taille raisonnable.
+func envOf(dir *os.Root) string {
 	info, err := dir.Lstat(envFileName)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxEnvReadBytes {
 		return ""

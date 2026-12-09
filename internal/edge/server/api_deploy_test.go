@@ -19,7 +19,7 @@ import (
 )
 
 // Un mot de passe de test, pas un secret.
-const deployEnvLine = "POSTGRES_PASSWORD=cle-de-test-0001" // gitleaks:allow
+const deployVariableValue = "cle-de-test-0001" // gitleaks:allow
 
 // deploySetup déclare l'application Compose de la machine distante dont
 // l'agent a rapporté ses droits et sa racine, et rend l'identifiant du service.
@@ -81,7 +81,7 @@ func TestDeploy_PlanThenOrderMatchGoldenFiles(t *testing.T) {
 	}
 	goldentest.Compare(t, filepath.Join("testdata", "deploy_plan.golden.json"), normalize(plan.Body.String()))
 
-	sent := callAPI(server.Server, http.MethodPost, base+"/actions/deploy", map[string]any{"env": deployEnvLine + "\n"})
+	sent := callAPI(server.Server, http.MethodPost, base+"/actions/deploy", map[string]any{"variables": map[string]string{"POSTGRES_PASSWORD": deployVariableValue}})
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("deploy: %d %s", sent.Code, sent.Body.String())
 	}
@@ -92,8 +92,8 @@ func TestDeploy_PlanThenOrderMatchGoldenFiles(t *testing.T) {
 	}
 	after := callAPI(server.Server, http.MethodGet, path, nil)
 	runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil)
-	if !strings.Contains(runs.Body.String(), `"env_sent":true`) {
-		t.Fatalf("the run does not say an .env left: %s", runs.Body.String())
+	if !strings.Contains(runs.Body.String(), `"env_change":{"set":["POSTGRES_PASSWORD"]}`) {
+		t.Fatalf("the run does not name the variable set: %s", runs.Body.String())
 	}
 	for _, body := range []string{sent.Body.String(), after.Body.String(), runs.Body.String()} {
 		if strings.Contains(body, "cle-de-test-0001") {
@@ -134,7 +134,7 @@ func TestDeploy_MapsEachRefusalToItsKey(t *testing.T) {
 	call(http.MethodPost, base+id+"/actions/deploy", map[string]any{"unknown": true}, http.StatusBadRequest, "bad_json")
 }
 
-// Avec le droit : un .env illisible est refusé avant tout ordre, un
+// Avec le droit : une valeur que l'agent n'écrirait pas est refusée avant tout ordre, un
 // redéploiement attend un premier déploiement, et celui-ci ne se fait qu'une
 // fois tant que le dossier n'a pas été effacé.
 func TestDeploy_RefusesWhatTheStateForbids(t *testing.T) {
@@ -149,8 +149,8 @@ func TestDeploy_RefusesWhatTheStateForbids(t *testing.T) {
 		}
 	}
 	call("/actions/redeploy", map[string]any{}, http.StatusConflict, "deploy.not_deployed")
-	call("/actions/deploy", map[string]any{"env": "A=\x00"}, http.StatusUnprocessableEntity, "deploy.env_invalid")
-	call("/actions/deploy", map[string]any{"env": strings.Repeat("A", 70<<10)}, http.StatusUnprocessableEntity, "deploy.env_too_large")
+	call("/actions/deploy", map[string]any{"variables": map[string]string{"A": "a\x00b"}}, http.StatusUnprocessableEntity, "deploy.variable_invalid")
+	call("/actions/deploy", map[string]any{"variables": map[string]string{"A": "l'apostrophe"}}, http.StatusUnprocessableEntity, "deploy.variable_invalid")
 	// Rien n'est parti pour ces refus.
 	if runs := callAPI(server.Server, http.MethodGet, "/api/actions", nil); strings.Contains(runs.Body.String(), "docker.") {
 		t.Fatalf("an order left: %s", runs.Body.String())

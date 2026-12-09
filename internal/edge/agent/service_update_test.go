@@ -307,7 +307,7 @@ func TestSafeUpdate_CarriesTheJournalWithoutTheEnvValues(t *testing.T) {
 	b.engine.tails["db"] = []string{"healthy db line must not appear"}
 
 	job := b.upgradeJob()
-	job.params.EnvSent, job.hasEnv, job.env = true, true, "DB_PASSWORD=s3cr3t-value-123\n"
+	setEnv(&job, map[string]string{"DB_PASSWORD": "s3cr3t-value-123"})
 	_, err := b.tools.deployAndJudge(context.Background(), job)
 	var failed *orderError
 	if !errors.As(err, &failed) || failed.reason != agentwire.ReasonRolledBackVersion {
@@ -345,7 +345,7 @@ func TestSafeUpdate_PutsTheEnvBackOrRemovesTheOneItCreated(t *testing.T) {
 			t.Fatal(err)
 		}
 		job := b.upgradeJob()
-		job.params.EnvSent, job.hasEnv, job.env = true, true, "NEW=new-value-2\n"
+		setEnv(&job, map[string]string{"NEW": "new-value-2"})
 		_, _ = b.tools.deployAndJudge(context.Background(), job)
 		if got := b.read(t, ".env"); got != "OLD=old-value-1\n" {
 			t.Fatalf(".env %q", got)
@@ -355,7 +355,7 @@ func TestSafeUpdate_PutsTheEnvBackOrRemovesTheOneItCreated(t *testing.T) {
 		b := newSafetyBench(t)
 		failing(b)
 		job := b.upgradeJob()
-		job.params.EnvSent, job.hasEnv, job.env = true, true, "NEW=new-value-2\n"
+		setEnv(&job, map[string]string{"NEW": "new-value-2"})
 		_, _ = b.tools.deployAndJudge(context.Background(), job)
 		if _, err := os.Lstat(b.path("nextcloud", ".env")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("the new .env stayed: %v", err)

@@ -916,14 +916,15 @@ const gestureRoutes = {
   purge: (id: string) => route("POST /api/directory/services/{id}/actions/purge", { id }),
 } satisfies Record<ServiceGesture, (id: string) => WriteRoute>;
 
-// Le .env part dans ce corps et nulle part ailleurs ; null : aucun. label est
-// le nom de la version ; vide, le serveur prend celui de l'outil. L'ordre
-// rendu avance ensuite par le direct ; quand la sauvegarde d'avant part
-// d'abord, c'est elle. withoutBackup : « Déployer sans sauvegarde ».
-export async function deployService(id: string, redeploy: boolean, env: string | null, label: string, withoutBackup = false): Promise<ActionRun> {
+// Les valeurs saisies partent dans ce corps et nulle part ailleurs (nom →
+// valeur) ; null : aucune, l'.env de la machine reste. label est le nom de la
+// version ; vide, le serveur prend celui de l'outil. L'ordre rendu avance
+// ensuite par le direct ; quand la sauvegarde d'avant part d'abord, c'est
+// elle. withoutBackup : « Déployer sans sauvegarde ».
+export async function deployService(id: string, redeploy: boolean, variables: Record<string, string> | null, label: string, withoutBackup = false): Promise<ActionRun> {
   return api.send<ActionRun>(
     redeploy ? route("POST /api/directory/services/{id}/actions/redeploy", { id }) : route("POST /api/directory/services/{id}/actions/deploy", { id }),
-    { env, label, without_backup: withoutBackup },
+    { variables, label, without_backup: withoutBackup },
   );
 }
 

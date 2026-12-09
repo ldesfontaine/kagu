@@ -2,7 +2,6 @@ package deploy_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -396,75 +395,6 @@ func TestPlan_SaysAProjectAnotherServiceSharesAndTheGesturesRefuseIt(t *testing.
 	}
 	if _, err := b.Redeploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, directory.ErrProjectShared) {
 		t.Fatalf("redeploy: got %v, want %v", err, directory.ErrProjectShared)
-	}
-}
-
-func TestDeploy_SendsTheEnvAsASecretOnly(t *testing.T) {
-	b := newBench("observe,docker.deploy,docker.update", fakeRuns{})
-	const env = "DB_PASSWORD=une valeur de test qui ne sort pas\nAUTRE=1\n" // gitleaks:allow
-	run, err := b.service.Deploy(context.Background(), serviceID, new(env), "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Kind != agentwire.KindDockerDeploy || len(b.sender.sent) != 1 {
-		t.Fatalf("run %+v, sent %+v", run, b.sender.sent)
-	}
-	order := b.sender.sent[0]
-	if order.ServiceID != serviceID || order.MachineID != "m1" || order.SecretLabel != "env" {
-		t.Fatalf("order %+v", order)
-	}
-	var secret agentwire.DockerSecret
-	if err := json.Unmarshal(order.Secret, &secret); err != nil || secret.Env != env {
-		t.Fatalf("secret %s %v", order.Secret, err)
-	}
-	if strings.Contains(string(order.Params), "DB_PASSWORD") || strings.Contains(string(order.Params), "valeur") {
-		t.Fatalf("the .env reached the params: %s", order.Params)
-	}
-	var params agentwire.DockerParams
-	if err := json.Unmarshal(order.Params, &params); err != nil {
-		t.Fatal(err)
-	}
-	if !params.EnvSent || params.Project != "nextcloud" || params.ServiceID != serviceID || params.Compose != readNextcloudGolden(t) ||
-		len(params.DataDirs) != 1 || params.DataDirs[0] != "app" {
-		t.Fatalf("params %+v", params)
-	}
-}
-
-func TestDeploy_WithoutEnvSendsNoSecret(t *testing.T) {
-	for name, env := range map[string]*string{"absent": nil, "vide": new("")} {
-		b := newBench("observe,docker.deploy", fakeRuns{})
-		if _, err := b.service.Deploy(context.Background(), serviceID, env, "", false); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		order := b.sender.sent[0]
-		var params agentwire.DockerParams
-		if err := json.Unmarshal(order.Params, &params); err != nil {
-			t.Fatal(err)
-		}
-		if order.Secret != nil || order.SecretLabel != "" || params.EnvSent {
-			t.Fatalf("%s: a secret left without a .env: %+v %+v", name, order, params)
-		}
-	}
-}
-
-func TestDeploy_RefusesABadEnv(t *testing.T) {
-	huge := strings.Repeat("A=1\n", agentwire.MaxSecretBytes/4)
-	for _, c := range []struct {
-		name string
-		env  string
-		want *refusal.Error
-	}{
-		{"trop gros", huge, deploy.ErrEnvTooLarge},
-		{"octet nul", "A=1\x00B=2", deploy.ErrEnvInvalid},
-		{"pas de l'UTF-8", "A=\xff\xfe", deploy.ErrEnvInvalid},
-	} {
-		b := newBench("observe,docker.deploy", fakeRuns{})
-		if _, err := b.service.Deploy(context.Background(), serviceID, new(c.env), "", false); !errors.Is(err, c.want) {
-			t.Errorf("%s: %v", c.name, err)
-		}
-		if len(b.sender.sent) != 0 {
-			t.Errorf("%s: an order left", c.name)
-		}
 	}
 }
 

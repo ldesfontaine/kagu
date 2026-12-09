@@ -11,10 +11,11 @@ import (
 // @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
 // ARB-97) ; @4 : `prepare` (T06-14, ARB-77), annoncé seul par docker.deploy ;
 // @5 : `pre_deploy`, `migrates_on_start`, `first_start`, et le filet sur
-// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07).
-// docker.update n'a jamais eu @4. Un agent qui annonce moins ne reçoit aucun
-// déploiement, commande ou non.
-const DockerDeployRevision = 6
+// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07) ;
+// @7 : `env_change` et le secret `{"set": …}` à la place du .env entier
+// (T06-25). docker.update n'a jamais eu @4. Un agent qui annonce moins ne
+// reçoit aucun déploiement, commande ou non.
+const DockerDeployRevision = 7
 
 // MinFreeDiskBytes est la place libre sous la racine des services en dessous de
 // laquelle l'agent n'écrit rien (disk_full) : une image qui se tire et se
@@ -47,9 +48,10 @@ type DockerParams struct {
 	// Les fichiers déclarés, que l'agent écrit sous conf/<unité>/ ;
 	// CheckCompose vérifie que ce sont ceux que le fichier monte.
 	Files []OrderFile `json:"files,omitempty"`
-	// Vrai quand un .env part dans le secret de l'ordre : le run le dit, la
-	// valeur ne s'écrit nulle part.
-	EnvSent bool `json:"env_sent"`
+	// Les noms que l'ordre pose dans l'.env de la machine ; les valeurs sont
+	// dans le secret (DockerSecret), jamais ici : le run et le journal les
+	// gardent 90 jours. Absent : l'.env de la machine reste tel quel.
+	EnvChange *EnvChange `json:"env_change,omitempty"`
 	// Vrai sur le docker.deploy de « Confirmer » (prise en main, D1 §3) :
 	// l'agent écrit le dossier, y pose son témoin, et ne lance rien. Faux,
 	// absent : l'ordre d'aujourd'hui, aux mêmes octets.
@@ -140,10 +142,50 @@ type ServiceParams struct {
 	Folder    string `json:"folder"`
 }
 
+// EnvChange dit quelles variables l'ordre pose dans l'.env : des noms, sans
+// valeur. Les clés du secret en sont exactement la liste (CheckEnvChange).
+type EnvChange struct {
+	Set []string `json:"set"`
+}
+
 // DockerSecret est le secret de docker.deploy et de docker.update, signé avec
-// l'ordre et jamais gardé : le contenu du .env.
+// l'ordre et jamais gardé : la valeur de chaque nom de EnvChange.Set.
 type DockerSecret struct {
-	Env string `json:"env"`
+	Set map[string]string `json:"set"`
+}
+
+// MaxSettableValueBytes borne une valeur saisie : D3 §5.
+const MaxSettableValueBytes = 4 << 10
+
+// IsSettableValue : une valeur que l'agent écrit NOM='valeur' dans l'.env :
+// du texte UTF-8 de 4 Kio au plus, sans retour à la ligne, sans « ' » (elle
+// fermerait le guillemet) ni caractère nul. La seule définition : le serveur
+// refuse à la saisie, l'agent rejuge.
+func IsSettableValue(value string) bool {
+	return len(value) <= MaxSettableValueBytes && IsTextWithoutNul(value) &&
+		!strings.ContainsAny(value, "\n\r'")
+}
+
+// CheckEnvChange juge le changement d'.env d'un ordre avec son secret : un
+// changement porte des noms au motif d'une clé d'env, sans doublon ; le
+// secret en a exactement les clés, chacune d'une valeur posable. Sans
+// changement, pas de secret (R-SEC-2).
+func CheckEnvChange(change *EnvChange, secret *DockerSecret) bool {
+	if change == nil {
+		return secret == nil
+	}
+	if secret == nil || len(change.Set) == 0 || len(change.Set) != len(secret.Set) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, name := range change.Set {
+		value, found := secret.Set[name]
+		if !found || seen[name] || !IsComposeEnvKey(name) || !IsSettableValue(value) {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }
 
 // MaxComposeBytes borne le compose.yml généré : il tient dans un ordre.

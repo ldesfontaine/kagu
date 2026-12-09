@@ -17,7 +17,7 @@ import { PlanBody as DeletionPlanBody, useDeletionPlan } from "./DeletePlanDialo
 import { Fold } from "./Disclosure";
 import { Failure } from "./Failure";
 import { MissingRight } from "./MissingRight";
-import { Input, Textarea, Field } from "./Field";
+import { Input, Field } from "./Field";
 import { Modal, ModalCancel } from "./Modal";
 import { Pill } from "./Pill";
 import { ServiceUpdateNote } from "./ServiceUpdateNote";
@@ -25,8 +25,8 @@ import "./DeployCard.scss";
 
 // Déployer un service d'origine Compose : le plan (où, quoi), le dernier
 // ordre et son état, et les gestes. Le compose.yml est celui que le serveur
-// génère de l'annuaire, montré tel qu'il sera écrit ; l'.env se tape à la
-// confirmation, part dans l'ordre signé et ne se relit nulle part. Une montée
+// génère de l'annuaire, montré tel qu'il sera écrit ; une valeur secrète se
+// pose depuis l'onglet Variables. Une montée
 // de version revenue en arrière se dit sous le dernier ordre. Arrêter,
 // relancer, retirer et purger sont ceux que le serveur rend (gestures).
 export function DeployCard({ serviceID, serviceName }: { serviceID: string; serviceName: string }) {
@@ -181,20 +181,18 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
   );
 }
 
-// La confirmation : l'.env facultatif, le nom de la version, replié, puis
-// l'ordre. La fenêtre est montée pour un geste et démontée à sa fermeture :
-// l'.env tapé ne survit pas à l'ordre, il n'est jamais écrit dans le
-// navigateur. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
+// La confirmation : le nom de la version, replié, puis l'ordre. Aucune valeur
+// ne se pose ici : « Poser… » de l'onglet Variables en porte une avec son
+// déploiement. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
 // Un nom laissé vide prend l'étiquette de l'image, que le serveur choisit.
 // La sauvegarde d'avant (R-SAUV-7) se dit avant l'ordre ; ratée, « Déployer
 // sans sauvegarde » est un second bouton, qui dit ce qu'il coûte.
 function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void }) {
   const t = useT();
   const action = useAction();
-  const [env, setEnv] = useState("");
   const [label, setLabel] = useState("");
   const send = (withoutBackup: boolean) => {
-    action.run(() => deployService(plan.service_id, plan.deployed, env === "" ? null : env, label, withoutBackup), {
+    action.run(() => deployService(plan.service_id, plan.deployed, null, label, withoutBackup), {
       topic: "actions",
       onDone: onClose,
     });
@@ -204,7 +202,7 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
     <Modal
       title={t(plan.deployed ? "deploy.confirm_redeploy" : "deploy.confirm")}
       onClose={onClose}
-      dirty={env !== "" || label !== ""}
+      dirty={label !== ""}
       wide
       actions={
         <>
@@ -231,18 +229,6 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
       </p>
       <Failure error={action.error} gesture={{ machineID: plan.machine_id }} />
       {offersWithoutBackup && <Note tone="warn">{t("deploy.without_backup_hint")}</Note>}
-      <Field label={t("deploy.env_label")} htmlFor="deploy-env" help={t("deploy.env_help")}>
-        <Textarea
-          id="deploy-env"
-          mono
-          rows={6}
-          value={env}
-          onChange={(event) => setEnv(event.target.value)}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-        />
-      </Field>
       <Fold label={t("release.label")} initiallyOpen={false}>
         <Field label={t("release.label")} htmlFor="deploy-label" help={t("release.label_hint", plan.default_label)}>
           <Input id="deploy-label" mono type="text" maxLength={64} value={label} placeholder={plan.default_label} onChange={(event) => setLabel(event.target.value)} />

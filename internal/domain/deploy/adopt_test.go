@@ -283,13 +283,13 @@ func TestR_MODE_5_PrepareOnlyAnAdoptedServiceNotYetStarted(t *testing.T) {
 // prepare a écrit le dossier sans rien lancer ; le service reste
 // « déclaré », sans quoi « Rendre la main » se fermerait avant « Démarrer ».
 func TestLifeAfter_APreparedFolderStaysDeclared(t *testing.T) {
-	params := json.RawMessage(`{"service_id":"svc_1","project":"cloud_wiki-production","folder":"cloud/wiki-production","compose":"x","env_sent":false,"prepare":true}`)
+	params := json.RawMessage(`{"service_id":"svc_1","project":"cloud_wiki-production","folder":"cloud/wiki-production","compose":"x","prepare":true}`)
 	run := action.Run{Kind: agentwire.KindDockerDeploy, State: action.StateSucceeded, Params: params}
 	if life, settles := deploy.LifeAfter(run); settles && life != directory.LifeDeclared {
 		t.Errorf("a prepared folder gives life %q", life)
 	}
 	// Garde : un déploiement ordinaire réussi reste « en marche ».
-	run.Params = json.RawMessage(`{"service_id":"svc_1","project":"cloud_wiki-production","folder":"cloud/wiki-production","compose":"x","env_sent":false}`)
+	run.Params = json.RawMessage(`{"service_id":"svc_1","project":"cloud_wiki-production","folder":"cloud/wiki-production","compose":"x"}`)
 	if life, settles := deploy.LifeAfter(run); !settles || life != directory.LifeRunning {
 		t.Errorf("a deploy gives life %q (%v)", life, settles)
 	}
