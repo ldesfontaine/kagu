@@ -3783,6 +3783,7 @@ restore_in_place_unhealthy = "The service restarted but is not healthy. It is le
 restore_in_place_nothing_changed = "The service could not be stopped: nothing has changed."
 restore_in_place_stopped = "The service stays stopped: the present state could not be kept, nothing was restored."
 restore_in_place_safety_kept = "The service stays stopped. The safety snapshot taken before the restore is kept: it holds the state from before."
+restore_in_place_version_failed = "The version could not start again on the data from before. The service is in the state this deployment left it in (back to the version it left, awaiting a decision, or failed): its page says which. The safety snapshot taken before the restore is kept: it holds the state from before."
 restore_in_place_limits = "Database exports are dropped in the service folder, not imported; named volumes are not restored."
 view_label = "View"
 view_cards = "Cards"

@@ -3783,6 +3783,7 @@ restore_in_place_unhealthy = "Le service est reparti mais n'est pas sain. Il est
 restore_in_place_nothing_changed = "Le service n'a pas pu être arrêté : rien n'a changé."
 restore_in_place_stopped = "Le service reste arrêté : l'état présent n'a pas pu être gardé, rien n'a été restauré."
 restore_in_place_safety_kept = "Le service reste arrêté. L'instantané de sûreté pris avant la restauration est gardé : il porte l'état d'avant."
+restore_in_place_version_failed = "La version n'a pas pu repartir sur les données d'avant. Le service est dans l'état que ce déploiement a laissé (revenu à la version quittée, en attente d'une décision, ou en échec) : sa fiche le dit. L'instantané de sûreté pris avant la restauration est gardé : il porte l'état d'avant."
 restore_in_place_limits = "Les exports de bases sont déposés dans le dossier du service, pas importés ; les volumes nommés ne sont pas restaurés."
 view_label = "Vue"
 view_cards = "Cartes"

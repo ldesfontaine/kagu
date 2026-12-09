@@ -177,6 +177,7 @@ const (
 	RestoreNoteStopped        = "backup.restore_in_place_stopped"
 	RestoreNoteSafetyKept     = "backup.restore_in_place_safety_kept"
 	RestoreNoteUnhealthy      = "backup.restore_in_place_unhealthy"
+	RestoreNoteVersionFailed  = "backup.restore_in_place_version_failed"
 )
 
 // RestoreNoteOf rend la clé de la phrase que l'écran dit quand la chaîne s'est
@@ -195,6 +196,10 @@ func RestoreNoteOf(steps []action.LinkStep) string {
 		return RestoreNoteStopped
 	case step.RestoreHealth:
 		return RestoreNoteUnhealthy
+	case step.DeployFiles:
+		// La version a échoué : le service est tel que le filet de toute montée
+		// l'a laissé, pas forcément arrêté.
+		return RestoreNoteVersionFailed
 	}
 	return RestoreNoteSafetyKept
 }

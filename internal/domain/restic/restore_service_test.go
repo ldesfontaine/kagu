@@ -190,7 +190,7 @@ func TestR_VIE_10_TheScreenSaysWhatTheFailedLinkLeftBehind(t *testing.T) {
 		"safety":          {failedAt([]step.Key{step.RestoreStop}, step.RestoreSafety), RestoreNoteStopped},
 		"data":            {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety}, step.RestoreData), RestoreNoteSafetyKept},
 		"start":           {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData}, step.RestoreStart), RestoreNoteSafetyKept},
-		"version":         {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData}, step.DeployFiles), RestoreNoteSafetyKept},
+		"version":         {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData}, step.DeployFiles), RestoreNoteVersionFailed},
 		"health":          {failedAt([]step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.DeployFiles}, step.RestoreHealth), RestoreNoteUnhealthy},
 		"already stopped": {failedAt(nil, step.RestoreSafety), RestoreNoteStopped},
 	} {

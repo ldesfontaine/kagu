@@ -354,6 +354,41 @@ func TestR_VIE_10_AFailedRestoreLeavesTheServiceStoppedAndTheSafetySnapshotKept(
 	}
 }
 
+// R-VIE-10, R-VIE-3 : la version a échoué sur les données d'avant. Le filet de
+// toute montée l'a ramenée à la version quittée : le service tourne, l'écran ne
+// dit pas qu'il reste arrêté, l'instantané de sûreté est gardé.
+func TestR_VIE_10_AFailedVersionSaysWhatTheDeploymentLeft(t *testing.T) {
+	bench := readyRevertDataBench(t)
+	subject := bench.startRevertWithData(t)
+	stop := bench.source.next(t, agentwire.KindDockerStop)
+	bench.reportRun(t, agentwire.ActionResult{RunID: stop.RunID, State: agentwire.ActionSucceeded})
+	safety := bench.source.next(t, agentwire.KindResticBackup)
+	bench.reportRun(t, agentwire.ActionResult{RunID: safety.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(safetySnapshot)})
+	restore := bench.source.next(t, agentwire.KindResticRestore)
+	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionSucceeded})
+	update := bench.source.next(t, agentwire.KindDockerUpdate)
+	bench.reportRun(t, agentwire.ActionResult{RunID: update.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion})
+
+	bench.waitRevertSteps(t, subject, 4)
+	bench.source.none(t, "a health check after a version that did not start")
+	steps := bench.revertSteps(t, subject)
+	if !steps.Finished || steps.Note != "backup.restore_in_place_version_failed" {
+		t.Fatalf("the screen must say the service is as the deployment left it, not stopped: %+v", steps)
+	}
+	service, err := bench.db.ResticService(context.Background(), bench.serviceID)
+	if err != nil || service.Life != string(directory.LifeRolledBack) {
+		t.Fatalf("the safety net took the service back to the version it left: %+v %v", service, err)
+	}
+	if kept := bench.countRuns(t, "%"+safetySnapshot+"%"); kept != 1 {
+		t.Fatalf("the safety snapshot is kept in the history of the backup: %d", kept)
+	}
+	bench.restic.WaitBackground()
+	run := callAPI(bench.Server, http.MethodPost, "/api/machines/"+resticSourceID+"/restic-backups/"+bench.backupID+"/actions/run", map[string]any{})
+	if run.Code != http.StatusCreated {
+		t.Fatalf("the repository must be free after the chain: %d %s", run.Code, run.Body.String())
+	}
+}
+
 // R-B2-8 (ARB-107) : une source qui n'annonce pas restic.restore au numéro
 // courant est refusée avant le premier maillon : le service n'est pas arrêté.
 func TestR_B2_8_ARevertWithDataOnAnOldSourceStopsNothing(t *testing.T) {
