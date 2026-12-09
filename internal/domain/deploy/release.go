@@ -97,7 +97,8 @@ type Release struct {
 	SettledAt    time.Time
 }
 
-// Releases est ce que le composant lit des versions.
+// Releases est ce que le composant lit des versions, et le rapport tardif
+// qu'il y note.
 type Releases interface {
 	// ListServiceReleases rend les versions du service, du rang le plus haut
 	// au plus bas.
@@ -105,6 +106,11 @@ type Releases interface {
 	// GetServiceRelease rend une version ; ErrReleaseNotFound si ce service
 	// n'a pas ce rang.
 	GetServiceRelease(ctx context.Context, serviceID string, number int) (Release, error)
+	// NoteLateReport pose la raison d'un rapport arrivé après la coupure du
+	// run sur sa version, déjà en échec : seulement si le serveur l'a close
+	// lui-même (expirée, ou action.ReasonTimeout). Faux sinon : un rapport
+	// rejoué, ou une version que l'agent a close à temps, ne change rien.
+	NoteLateReport(ctx context.Context, runID, reason string) (bool, error)
 	// RenameServiceRelease change le nom de la version de ce rang de ce
 	// service, rien d'autre ; ErrReleaseNotFound s'il n'a pas ce rang.
 	RenameServiceRelease(ctx context.Context, serviceID string, number int, label string) error
@@ -396,6 +402,77 @@ func PendingChanges(snapshot json.RawMessage, service directory.Service) ([]dire
 	return append(safe, redefines...), nil
 }
 
+// VersionChange est une montée de version : l'unité dont l'image change de
+// version, de quelle version à quelle autre.
+type VersionChange struct {
+	UnitID      string
+	UnitName    string
+	FromVersion string
+	ToVersion   string
+}
+
+// VersionChangeOf rend la montée qu'une version porte par rapport à celle
+// qui tournait avant elle : la seule unité, présente dans les deux
+// instantanés, dont la version diffère. Faux si aucune ne diffère, ou
+// plusieurs : un redéploiement, pas une montée (R-D2-8, aucun autre
+// historique ne le dit).
+func VersionChangeOf(tried, before Release) (VersionChange, bool, error) {
+	triedDefinition, err := DefinitionOf(tried.Snapshot)
+	if err != nil {
+		return VersionChange{}, false, err
+	}
+	beforeDefinition, err := DefinitionOf(before.Snapshot)
+	if err != nil {
+		return VersionChange{}, false, err
+	}
+	var changes []VersionChange
+	for _, unit := range triedDefinition.Units {
+		index := slices.IndexFunc(beforeDefinition.Units, func(old directory.UnitDefinition) bool { return old.Name == unit.Name })
+		if index >= 0 && beforeDefinition.Units[index].Version != unit.Version {
+			changes = append(changes, VersionChange{
+				UnitID: unit.ID, UnitName: unit.Name, FromVersion: beforeDefinition.Units[index].Version, ToVersion: unit.Version,
+			})
+		}
+	}
+	if len(changes) != 1 {
+		return VersionChange{}, false, nil
+	}
+	return changes[0], true, nil
+}
+
+// ranBefore rend la version qui tournait quand celle-ci est partie : la plus
+// haute active ou superseded en dessous d'elle. Sans aucune (le premier
+// déploiement a raté), la plus haute en dessous d'elle : la déclaration
+// d'où la montée est partie. Faux s'il n'y a rien en dessous.
+func ranBefore(releases []Release, tried Release) (Release, bool) {
+	var before, below Release
+	for _, release := range releases {
+		if release.Number >= tried.Number {
+			continue
+		}
+		if release.Number > below.Number {
+			below = release
+		}
+		if (release.State == ReleaseActive || release.State == ReleaseSuperseded) && release.Number > before.Number {
+			before = release
+		}
+	}
+	if before.Number > 0 {
+		return before, true
+	}
+	return below, below.Number > 0
+}
+
+// changeOfRelease rend la montée que porte cette version du service
+// (VersionChangeOf contre ranBefore) ; faux si elle n'en est pas une.
+func changeOfRelease(releases []Release, tried Release) (VersionChange, bool, error) {
+	before, found := ranBefore(releases, tried)
+	if !found {
+		return VersionChange{}, false, nil
+	}
+	return VersionChangeOf(tried, before)
+}
+
 // RevertDefinitions rend les deux déclarations qu'un retour à la version de
 // ce rang compare (R-D2-13) : l'instantané de la version active, ce qui
 // tourne, et celui de la visée. Jamais la dernière version : après un retour
@@ -599,6 +676,36 @@ func (s *Service) activeRelease(ctx context.Context, serviceID string) (Release,
 	}
 	active, found := activeOf(releases)
 	return active, found, nil
+}
+
+// planReleases pose dans le plan la version active, la dernière et la montée
+// qu'elle porte : un service sans run depuis 100 jours garde sa version
+// active (D2 §8). Sans lecteur de versions, rien.
+func (s *Service) planReleases(ctx context.Context, plan *Plan) error {
+	if s.releases == nil {
+		return nil
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, plan.Service.ID)
+	if err != nil {
+		return fmt.Errorf("read releases: %w", err)
+	}
+	if active, found := activeOf(releases); found {
+		plan.ActiveRelease = &active
+	}
+	if len(releases) == 0 {
+		return nil
+	}
+	latest := releases[0]
+	plan.LatestRelease = &latest
+	plan.DecisionAwaits = DecisionAwaits(releases)
+	change, isUpgrade, err := changeOfRelease(releases, latest)
+	if err != nil {
+		return err
+	}
+	if isUpgrade {
+		plan.LatestChange = &change
+	}
+	return nil
 }
 
 // announceRestoredDeclaration dit la déclaration que la transaction du run

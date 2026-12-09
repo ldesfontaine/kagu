@@ -27,6 +27,9 @@ func migrateBeforeProxySubnet(t *testing.T) *DB {
 	if err := db.apply(context.Background(), target, targetVersion); err != nil {
 		t.Fatalf("the migration fails on a base with services: %v", err)
 	}
+	// Les lectures du code d'aujourd'hui veulent les colonnes des migrations
+	// suivantes.
+	applyMigrationsAfter(t, db, targetVersion)
 	return db
 }
 

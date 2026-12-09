@@ -131,7 +131,7 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 		t.Errorf("%d tables, 95 attendues (94 et schema_migrations)", tables)
 	}
 	versions, err := fresh.AppliedVersions(context.Background())
-	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80, 81, 82, 83, 84, 85, 86}) {
+	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80, 81, 82, 83, 84, 85, 86, 88}) {
 		t.Fatalf("versions notées : %v %v", versions, err)
 	}
 }
@@ -187,6 +187,18 @@ func TestSchema_ForeignKeysPointAtKeys(t *testing.T) {
 // écrit la table (TestSchema_WaitingTablesAreStillUntouched le dit).
 var waitingTables = map[string]string{}
 
+// readOnlyTables sont des tables que le store lit encore et n'écrit plus :
+// une version d'avant les a écrites, elles restent lisibles une version
+// avant leur retrait. Une entrée porte sa raison, datée ;
+// TestSchema_ReadOnlyTablesAreReadNeverWritten la tient.
+//
+// 04/12/2026, décision de Raph : exception admise pour service_updates, car
+// T06-23 l'impose (R-D2-8 : la table reste lisible une version). La version
+// qui supprime la table retire cette entrée.
+var readOnlyTables = map[string]string{
+	"service_updates": "R-D2-8, D2 §5, X-14 (T06-23, 03/12/2026) : un seul historique écrit, service_releases ; lisible une version, retirée par un ticket à part",
+}
+
 // storeTouches dit si le Go du store lit la table et s'il l'écrit : la
 // lecture que fait la garde du schéma mort, et son verdict inverse pour
 // waitingTables.
@@ -211,6 +223,18 @@ func TestSchema_WaitingTablesAreStillUntouched(t *testing.T) {
 	}
 }
 
+// Une table en lecture seule est lue, et jamais écrite : écrite de nouveau,
+// elle sort de readOnlyTables ; plus lue, elle part avec sa migration.
+func TestSchema_ReadOnlyTablesAreReadNeverWritten(t *testing.T) {
+	sources := storeSources(t)
+	for table := range readOnlyTables {
+		read, written := storeTouches(sources, table)
+		if !read || written {
+			t.Errorf("table %s : lecture %t, écriture %t ; une table de readOnlyTables est lue et jamais écrite", table, read, written)
+		}
+	}
+}
+
 // Le garde-fou contre le schéma mort : chaque table est lue et écrite par le
 // store, et chaque colonne y est nommée, dans un fichier qui nomme sa table.
 // Une table ou une colonne que plus rien ne touche se retire, ou ce test le
@@ -226,7 +250,7 @@ func TestSchema_EveryTableAndColumnIsUsedByTheStore(t *testing.T) {
 		if !read {
 			t.Errorf("table %s : aucune lecture dans le store", table)
 		}
-		if !written {
+		if !written && readOnlyTables[table] == "" {
 			t.Errorf("table %s : aucune écriture dans le store", table)
 		}
 		var naming []string

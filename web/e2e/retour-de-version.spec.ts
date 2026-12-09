@@ -69,6 +69,17 @@ function upgradeButton(card: Locator, version: string): Locator {
   return card.getByRole("button", { name: filled("update.upgrade_to", version), exact: true });
 }
 
+// Le parcours a pu laisser un ordre ouvert sur web-1 (agora ouvre « À
+// traiter », sa fiche est la première parcourue) : le service occupé grise
+// « Passer à ». La scène le fait expirer.
+test.beforeAll(async ({ playwright, baseURL }) => {
+  expect(baseURL).toBeDefined();
+  const context = await playwright.request.newContext({ baseURL: baseURL ?? "" });
+  const answer = await context.post("/__e2e/rollback-scene", { data: { scene: "settle" } });
+  expect(answer.status(), "scène settle").toBe(204);
+  await context.dispose();
+});
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.addInitScript(() => localStorage.setItem("theme", "light"));

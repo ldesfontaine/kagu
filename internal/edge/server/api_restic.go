@@ -270,15 +270,6 @@ func (s *Server) resticRestoreSteps(w http.ResponseWriter, r *http.Request) {
 			return restoreStepJSON{Key: string(link.Key), State: string(link.State), RunID: stringOrNil(link.RunID), At: link.At.UTC()}
 		}),
 		Finished: restic.RestoreFinished(steps),
-		Note:     restoreNoteOf(steps),
+		Note:     restic.RestoreNoteOf(steps),
 	})
-}
-
-// restoreNoteOf rend la clé de la phrase de l'écran quand le service est
-// reparti sans être sain.
-func restoreNoteOf(steps []action.LinkStep) string {
-	if restic.RestoreUnhealthy(steps) {
-		return "backup.restore_in_place_unhealthy"
-	}
-	return ""
 }

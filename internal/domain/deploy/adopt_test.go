@@ -71,7 +71,7 @@ func newAdoptBench(t *testing.T) *adoptBench {
 	sender := &fakeSender{}
 	b := &adoptBench{
 		db: db, directory: declared, containers: tracker, sender: sender, service: created,
-		deploy: deploy.New(db, declared, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, db, nil, nil, sender, logger),
+		deploy: deploy.New(db, declared, fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}, db, nil, sender, logger),
 	}
 	b.formerRuns(t, container.StateRunning)
 	return b
@@ -236,7 +236,7 @@ func TestR_B2_13_PrepareToAnAgentAtFourIsRefused(t *testing.T) {
 	ctx := context.Background()
 	status := activeMachine("observe,docker.deploy,docker.update")
 	status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3}
-	b.deploy = deploy.New(b.db, b.directory, fakeMachines{status: status}, b.db, nil, nil, b.sender, slog.New(slog.DiscardHandler))
+	b.deploy = deploy.New(b.db, b.directory, fakeMachines{status: status}, b.db, nil, b.sender, slog.New(slog.DiscardHandler))
 
 	_, _, err := b.deploy.Adopt(ctx, b.service.ID, directory.Destination{EnvironmentID: b.service.EnvironmentID})
 	if !errors.Is(err, deploy.ErrAgentTooOld) || adoptKeyOf(err) != "deploy.agent_too_old" {

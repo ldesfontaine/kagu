@@ -27,8 +27,8 @@ func (f *fakeUpdates) SettleUpdate(_ context.Context, run action.Run) (action.Up
 	return f.end, f.found, nil
 }
 
-func (f *fakeUpdates) SettleLateUpdate(_ context.Context, runID, reason string) (action.UpdateEnd, bool, error) {
-	f.late = append(f.late, runID+":"+reason)
+func (f *fakeUpdates) SettleLateUpdate(_ context.Context, run action.Run, reason string) (action.UpdateEnd, bool, error) {
+	f.late = append(f.late, run.ID+":"+reason)
 	end := f.end
 	end.Late = true
 	return end, f.found, nil

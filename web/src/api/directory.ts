@@ -47,6 +47,8 @@ export interface UnitComposeFields {
   // 0 : aucune limite.
   memory_limit_mb: number;
   env: Record<string, string>;
+  // L'aide de chaque réglage de env qui en a une, tirée des commentaires d'un .env collé.
+  env_help: Record<string, string>;
   expose: string[];
   depends_on: string[];
   health: UnitHealth | null;
@@ -807,8 +809,12 @@ export interface DeployPlan {
   // L'agent sait revenir seul à la version d'avant ; faux, le serveur refuse
   // la montée de version (deploy.rollback_unavailable).
   rollback_capable: boolean;
-  // La dernière montée de version du service ; null : aucune.
-  last_update: ServiceUpdate | null;
+  // La version active du service et la dernière, quel que soit son état ;
+  // null : aucune (R-D2-8, lues dans les versions, jamais dans les runs).
+  active_release: ServiceRelease | null;
+  latest_release: ServiceRelease | null;
+  // La montée de version que porte la dernière ; null : elle n'en est pas une.
+  latest_change: VersionChange | null;
   // Le nom de la prochaine version quand l'opérateur n'en donne pas :
   // l'étiquette de l'unité principale, choisie par le serveur.
   default_label: string;
@@ -825,15 +831,12 @@ export interface DeployPlan {
 
 export type ServiceGesture = "stop" | "start" | "remove" | "purge";
 
-type ServiceUpdateState = "pending" | "confirmed" | "rolled_back" | "failed" | "refused";
-
-export interface ServiceUpdate {
+// Une montée de version : l'unité, de quelle version à quelle autre
+// (deploy.VersionChangeOf).
+export interface VersionChange {
   unit_name: string;
   from_version: string;
   to_version: string;
-  state: ServiceUpdateState;
-  requested_at: string;
-  settled_at: string | null;
 }
 
 // Les états d'une version (R-D2-9) : la liste de deploy.ReleaseStates.
@@ -871,6 +874,9 @@ export interface ServiceRelease {
   revertible: boolean;
   // La clé du refus du retour (deploy.release_unpinned…), vide si revertible.
   revert_refusal: string;
+  // La clé du refus qui grise « Revenir aussi aux données d'avant », vide si ce
+  // choix est ouvert (ou si la version n'offre pas « Revenir »).
+  revert_data_refusal: string;
 }
 
 // La bande d'un déploiement raté, jugée par le serveur (R-D2-11).
@@ -932,6 +938,21 @@ export async function deployService(id: string, redeploy: boolean, env: string |
 // données dans le corps (R-D2-3).
 export async function revertService(id: string, number: number): Promise<ActionRun> {
   return api.send<ActionRun>(route("POST /api/directory/services/{id}/actions/revert", { id }), { number });
+}
+
+// Un retour aux données d'avant est une restauration en place de cette
+// sauvegarde, suivie de la version : ses étapes se lisent comme les siennes
+// (restorationPath).
+export interface RevertStarted {
+  machine_id: string;
+  backup_id: string;
+  subject: string;
+}
+
+// Revient à la version de ce rang et aux données d'avant son remplacement
+// (R-VIE-10, niveau 3) : le nom du service, retapé, accompagne la demande.
+export async function revertServiceWithData(id: string, number: number, name: string): Promise<RevertStarted> {
+  return api.send<RevertStarted>(route("POST /api/directory/services/{id}/actions/revert-with-data", { id }), { number, name });
 }
 
 // Garde la version qui attend une décision (R-VIE-4) : elle devient

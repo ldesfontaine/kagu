@@ -47,6 +47,10 @@ func (o Outcome) IsFinished() bool {
 	return o.State == StateSucceeded || o.State == StateFailed || o.State == StateRefused
 }
 
+// RunsKept borne l'historique gardé d'une sauvegarde : la base purge au-delà,
+// et un retour aux données d'avant ne retrouve rien de plus ancien.
+const RunsKept = 60
+
 // RunRecord est une ligne de l'historique d'une sauvegarde.
 type RunRecord struct {
 	RunID           string

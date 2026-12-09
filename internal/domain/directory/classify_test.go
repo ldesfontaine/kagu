@@ -157,7 +157,7 @@ func TestClassify_ProvidesAreASet(t *testing.T) {
 // elle.
 func TestClassify_EveryFieldIsJudged(t *testing.T) {
 	safeServiceFields := []string{"Variables"}
-	safeUnitFields := []string{"Version", "Digest"}
+	safeUnitFields := []string{"Version", "Digest", "EnvHelp"}
 	derivedUnitFields := []string{"Kind"}
 	serviceType := reflect.TypeFor[directory.ServiceDefinition]()
 	for index := range serviceType.NumField() {

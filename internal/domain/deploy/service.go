@@ -89,6 +89,9 @@ type Runs interface {
 	// LastServiceRun rend le dernier ordre de ces genres, quel que soit son
 	// état.
 	LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
+	// ChainStepsOfRun rend les étapes de l'enchaînement d'ordres
+	// (action.Chain) dont ce run est un maillon ; vide s'il n'est d'aucun.
+	ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkStep, error)
 }
 
 // Sender envoie un ordre signé à l'agent d'une machine : le composant action.
@@ -105,6 +108,12 @@ type Sender interface {
 type Backups interface {
 	BeforeDeploy(ctx context.Context, serviceID string) (restic.BeforeDeploy, error)
 	RunBeforeDeploy(ctx context.Context, backupID string) (action.Run, error)
+	// RestorePointBefore rend la sauvegarde du service d'avant un déploiement
+	// (son run de sauvegarde d'avant, sinon finie avant cet instant),
+	// PrepareRestoreInPlace juge qu'elle se restaure en place et rend les
+	// maillons qui la remettent (R-VIE-10).
+	RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (restic.RestorePoint, error)
+	PrepareRestoreInPlace(ctx context.Context, point restic.RestorePoint) (restic.InPlaceRestore, error)
 }
 
 // Chainer mène des ordres l'un après l'autre, chacun attendu et jugé (B-2) :
@@ -121,7 +130,6 @@ type Service struct {
 	declarations Declarations
 	machines     Machines
 	runs         Runs
-	updates      UpdateStore
 	releases     Releases
 	sender       Sender
 	probes       ProbePauser
@@ -136,8 +144,8 @@ type Service struct {
 	vetoing sync.Mutex
 }
 
-func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, releases Releases, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, releases: releases, sender: sender, logger: logger, now: time.Now}
 }
 
 // ProbePauser met en pause la sonde qu'une version prive de sa cible : le
@@ -234,11 +242,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
 	}
 	root := rootOf(target)
-	// Le droit du prochain geste.
-	needed := agentpolicy.CapabilityDockerDeploy
-	if deployed {
-		needed = agentpolicy.CapabilityDockerUpdate
-	}
+	needed := neededRight(deployed)
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
 		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
@@ -255,20 +259,8 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if err := s.planBackupBefore(ctx, &plan); err != nil {
 		return Plan{}, err
 	}
-	if s.updates != nil {
-		update, found, err := s.updates.LatestServiceUpdate(ctx, serviceID)
-		if err != nil {
-			return Plan{}, fmt.Errorf("read last version change: %w", err)
-		}
-		if found {
-			plan.LastUpdate = &update
-			// Une montée dont l'agent n'a rien rapporté en une heure n'est plus
-			// jugée : l'écran ne la dit pas « en cours » pour toujours.
-			if update.State == UpdatePending && update.RequestedAt.Before(s.now().Add(-updateInFlightWindow)) {
-				plan.LastUpdate.State = UpdateFailed
-				plan.LastUpdate.Reason = "timeout"
-			}
-		}
+	if err := s.planReleases(ctx, &plan); err != nil {
+		return Plan{}, err
 	}
 	return plan, nil
 }
@@ -366,6 +358,34 @@ func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, l
 	return s.send(ctx, serviceID, env, label, true, withoutBackup, nil)
 }
 
+// neededRight est le droit du prochain geste : docker.update pour un service
+// déployé, docker.deploy sinon.
+func neededRight(deployed bool) string {
+	if deployed {
+		return agentpolicy.CapabilityDockerUpdate
+	}
+	return agentpolicy.CapabilityDockerDeploy
+}
+
+// JudgeRedeployOn refuse d'avance ce que le redéploiement du service par
+// target refuserait : le droit du prochain geste et les genres docker du jour.
+// « Remplacer par cette machine » l'appelle avant que le service change de
+// machine (R-B2-8) : une chaîne refuse avant son premier maillon.
+func (s *Service) JudgeRedeployOn(ctx context.Context, serviceID string, target machine.Status) error {
+	declared, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	needed := neededRight(isDeployed(declared))
+	if target.Agent.Fit(needed, "", action.OrderEnd(s.now())).State == agentpolicy.FitMissing {
+		return refusal.Missing(ErrRightMissing, needed, target.ID)
+	}
+	if !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds) {
+		return ErrAgentTooOld
+	}
+	return nil
+}
+
 // Upgrade passe une unité d'un service déployé à la version que l'agent
 // propose, en un geste : la version déclarée change dans l'annuaire, puis le
 // service est redéployé (l'.env de la machine reste). Tout se juge avant la
@@ -427,7 +447,6 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	}
 	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
-		afterSent: func(ctx context.Context, run action.Run) { s.recordUpdate(ctx, run, unit, unit.Version, version) },
 	})
 }
 
@@ -443,51 +462,62 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // demande. Une variable que la version attend et que l'.env n'a plus
 // (MissingVariablesOf) refuse avant l'envoi, avec son nom.
 func (s *Service) Revert(ctx context.Context, serviceID string, number int) (action.Run, error) {
-	before, err := s.services.GetDeclaredService(ctx, serviceID)
+	prepared, err := s.prepareRevert(ctx, serviceID, number)
 	if err != nil {
 		return action.Run{}, err
+	}
+	return s.dispatch(ctx, prepared, false)
+}
+
+// prepareRevert juge un retour de bout en bout et rend l'ordre prêt à partir,
+// sans rien écrire : Revert l'envoie, RevertWithData le mène derrière ses
+// maillons.
+func (s *Service) prepareRevert(ctx context.Context, serviceID string, number int) (preparedOrder, error) {
+	before, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return preparedOrder{}, err
 	}
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	target, err := s.releases.GetServiceRelease(ctx, serviceID, number)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	releases, err := s.releases.ListServiceReleases(ctx, serviceID)
 	if err != nil {
-		return action.Run{}, fmt.Errorf("read releases: %w", err)
+		return preparedOrder{}, fmt.Errorf("read releases: %w", err)
 	}
 	if err := CheckRevertible(target, DecisionAwaits(releases)); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	definition, err := DefinitionOf(target.Snapshot)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	if missing := MissingVariablesOf(definition, before.Variables); len(missing) > 0 {
-		return action.Run{}, &MissingVariablesError{Names: missing}
+		return preparedOrder{}, &MissingVariablesError{Names: missing}
 	}
 	if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	reverted, err := RevertedService(plan.Service, definition, s.now())
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// La version reprise peut rejoindre le réseau du proxy quand la
 	// déclaration d'aujourd'hui ne le fait plus.
 	if err := s.drawProxySubnet(ctx, &reverted); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	pinned, err := pinnedTo(reverted, target.ImageDigests)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	compose, dataDirs, err := Render(pinned, plan.Address)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// L'ordre est parti : un échec de l'annonce se dit au journal sans
 	// l'annuler.
@@ -496,7 +526,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 			s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
 		}
 	}
-	return s.send(ctx, serviceID, nil, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
+	return s.prepareOrder(ctx, serviceID, nil, target.Label, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
 }
 
 // replacement est un redéploiement qui n'envoie pas la déclaration
@@ -558,36 +588,54 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 // elle s'impose, le geste est une chaîne qui la mène avant l'ordre
 // (chainAfterBackup) ; withoutBackup la saute.
 func (s *Service) send(ctx context.Context, serviceID string, env *string, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
-	plan, err := s.Plan(ctx, serviceID)
+	prepared, err := s.prepareOrder(ctx, serviceID, env, label, redeploy, replaced)
 	if err != nil {
 		return action.Run{}, err
 	}
+	return s.dispatch(ctx, prepared, withoutBackup)
+}
+
+// preparedOrder est l'ordre d'un déploiement jugé de bout en bout, prêt à
+// partir : l'ordre, ce que le geste écrit une fois parti (afterSent, nil :
+// rien), et ce que la sauvegarde d'avant fera.
+type preparedOrder struct {
+	order        action.ServiceOrder
+	afterSent    func(context.Context, action.Run)
+	backupBefore restic.BeforeDeploy
+}
+
+// prepareOrder juge, sans rien envoyer ; dispatch envoie.
+func (s *Service) prepareOrder(ctx context.Context, serviceID string, env *string, label string, redeploy bool, replaced *replacement) (preparedOrder, error) {
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return preparedOrder{}, err
+	}
 	if plan.Folder == "" {
-		return action.Run{}, ErrUnplaced
+		return preparedOrder{}, ErrUnplaced
 	}
 	if len(plan.SharedWith) > 0 {
-		return action.Run{}, directory.ErrProjectShared
+		return preparedOrder{}, directory.ErrProjectShared
 	}
 	if plan.Right == agentpolicy.FitMissing {
-		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
+		return preparedOrder{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
 	if !plan.KnowsDockerOrders {
-		return action.Run{}, ErrAgentTooOld
+		return preparedOrder{}, ErrAgentTooOld
 	}
 	if redeploy && !plan.Deployed {
-		return action.Run{}, ErrNotDeployed
+		return preparedOrder{}, ErrNotDeployed
 	}
 	if !redeploy && plan.Deployed {
-		return action.Run{}, ErrAlreadyDeployed
+		return preparedOrder{}, ErrAlreadyDeployed
 	}
 	if !redeploy {
 		if err := s.checkFormerStopped(ctx, plan.Service); err != nil {
-			return action.Run{}, err
+			return preparedOrder{}, err
 		}
 	}
 	secret, err := secretOf(env)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	sent := plan.Service
 	if replaced != nil {
@@ -595,35 +643,35 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	}
 	named, err := ReleaseLabelOf(label, sent.Definition(), plan.AddressUnit)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	reverts := replaced != nil && replaced.revertsNumber > 0
 	commands := commandsOf(sent, reverts)
 	addresses, err := s.sentAddresses(ctx, serviceID, replaced)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	route, err := routeOf(sent, addresses)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// Une route n'est posée qu'après la santé (R-D5-4) : l'ordre qui en porte
 	// une est jugé, premier déploiement compris.
 	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil, commands.FirstStart != nil || route != "")
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	if err := s.holdProxySubnet(ctx, sent); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
 	// ligne, rien ne se fige pour elle.
 	if !plan.Service.HasFolder() {
 		if !plan.MachineOnline {
-			return action.Run{}, action.ErrMachineOffline
+			return preparedOrder{}, action.ErrMachineOffline
 		}
 		if _, err := s.declarations.ManageService(ctx, serviceID, directory.ManagedByDeploy); err != nil {
-			return action.Run{}, err
+			return preparedOrder{}, err
 		}
 	}
 	compose, dataDirs, revertsNumber := plan.Compose, plan.DataDirs, 0
@@ -632,7 +680,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	}
 	release, err := releaseDraft(sent, compose, named, revertsNumber, addresses)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
@@ -641,7 +689,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 		Addresses: addresses, Route: route, ProxySubnet: proxySubnetOf(sent),
 	})
 	if err != nil {
-		return action.Run{}, fmt.Errorf("encode params: %w", err)
+		return preparedOrder{}, fmt.Errorf("encode params: %w", err)
 	}
 	order := action.ServiceOrder{
 		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params, Release: release,
@@ -663,15 +711,28 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if replaced != nil {
 		afterSent = replaced.afterSent
 	}
-	if plan.BackupBefore.Plan != restic.BeforeDeployBackup {
-		return s.sendOrder(ctx, order, afterSent)
+	return preparedOrder{order: order, afterSent: afterSent, backupBefore: plan.BackupBefore}, nil
+}
+
+// dispatch envoie un ordre jugé. Quand la sauvegarde d'avant s'impose, le
+// geste est une chaîne qui la mène avant l'ordre (chainAfterBackup) ;
+// withoutBackup la saute.
+func (s *Service) dispatch(ctx context.Context, prepared preparedOrder, withoutBackup bool) (action.Run, error) {
+	if prepared.backupBefore.Plan != restic.BeforeDeployBackup {
+		return s.sendOrder(ctx, prepared.order, prepared.afterSent)
 	}
 	if withoutBackup {
-		// « Déployer sans sauvegarde » : l'audit de l'ordre garde ce choix.
-		order.AuditDetails["backup_before"] = "skipped"
-		return s.sendOrder(ctx, order, afterSent)
+		skipBackupBefore(&prepared.order)
+		return s.sendOrder(ctx, prepared.order, prepared.afterSent)
 	}
-	return s.chainAfterBackup(ctx, plan.BackupBefore.BackupID, order, afterSent)
+	return s.chainAfterBackup(ctx, prepared.backupBefore.BackupID, prepared.order, prepared.afterSent)
+}
+
+// skipBackupBefore : l'audit de l'ordre garde que la sauvegarde d'avant ne
+// part pas (« Déployer sans sauvegarde », ou un retour aux données d'avant
+// qui a son instantané de sûreté).
+func skipBackupBefore(order *action.ServiceOrder) {
+	order.AuditDetails["backup_before"] = "skipped"
 }
 
 // sendOrder envoie l'ordre du déploiement, puis ce que le geste écrit une fois

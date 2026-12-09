@@ -332,7 +332,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	backups.SetGuests(db)
 	backups.SetWatcher(bus)
 	backups.SetAuditor(journal)
-	deployer := deploy.New(db, declared, machines, db, db, db, actions, logger)
+	deployer := deploy.New(db, declared, machines, db, db, actions, logger)
 	deployer.SetAuditor(journal)
 	actions.SetServiceUpdates(deployer)
 	actions.SetServiceLives(deployer)
@@ -355,6 +355,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	// le relais vérifie la preuve de la source et pousse par le serveur.
 	resticBackups := restic.New(db, machines, logger)
 	resticBackups.SetLives(deployer)
+	resticBackups.SetReplacer(declared)
 	resticBackups.SetClock(func() time.Time { return testNow })
 	resticBackups.SetSender(actions)
 	resticBackups.SetInventory(backups)

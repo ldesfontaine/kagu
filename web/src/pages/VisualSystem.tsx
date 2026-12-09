@@ -23,6 +23,8 @@ import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { FailureExits } from "../components/FailureExits";
+import { readDotenv, type PasteLine } from "../lib/dotenv";
+import { PasteEnvModal } from "../components/PasteEnvModal";
 import { VariableTable } from "../components/VariableTable";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
@@ -44,6 +46,7 @@ import { Select } from "../components/Select";
 import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
 import { ServiceMark } from "../components/ServiceMark";
 import { StatusPill } from "../components/StatusPill";
+import { ChainTrail } from "../components/ChainTrail";
 import { StepTrail } from "../components/StepTrail";
 import { List, RowLink, RowText, RowWhen, Table } from "../components/Table";
 import { Tile, TileGrid } from "../components/Tile";
@@ -135,6 +138,12 @@ const routeSample: AddressRoute = {
   notes: [{ key: "address.route_note_loopback", args: { target: "127.0.0.1:8080" } }],
 };
 
+// Le .env.example de D3 §3, lu comme le fait la fenêtre « Coller un .env ».
+function sampleEnvLines(): PasteLine[] {
+  const reading = readDotenv("# Adresse publique du site\nAPP_URL=https://monsite.exemple.fr\nMAIL_FROM=site@exemple.fr\n# Mot de passe de la base\nDB_PASSWORD=\nSTRIPE_SECRET_KEY=sk_test_xxx\n");
+  return reading.ok ? reading.entries.map((entry) => ({ ...entry, birth: "typed" as const })) : [];
+}
+
 const sampleFilters = ["all", "active", "stopped"] as const;
 type SampleFilter = (typeof sampleFilters)[number];
 
@@ -167,6 +176,7 @@ export function VisualSystem() {
   const [machine, setMachine] = useState("vps-paris-1");
   const [manyMachine, setManyMachine] = useState("vps-lyon-2");
   const [filter, setFilter] = useState<SampleFilter>("all");
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [renewOn, setRenewOn] = useState(true);
   const [renewOff, setRenewOff] = useState(false);
   const [searchQuery, setSearchQuery] = useState("gh");
@@ -649,6 +659,13 @@ export function VisualSystem() {
                     { name: "LEGACY_TOKEN", state: "undeclared", required: false, birth: "typed" },
                   ]}
                 />
+                <VariableTable
+                  units={[]}
+                  variables={[]}
+                  preview={{ lines: sampleEnvLines(), onMove: () => undefined, onBirth: () => undefined }}
+                />
+                <Button onClick={() => setPasteOpen(true)}>{t("variables.paste")}</Button>
+                {pasteOpen && <PasteEnvModal units={[{ name: "app", env: {} }]} variables={[]} busy={false} onApply={() => setPasteOpen(false)} onClose={() => setPasteOpen(false)} />}
               </CardBody>
             </Card>
           </section>
@@ -681,6 +698,7 @@ export function VisualSystem() {
                 <div className="stack gap-10">
                   <StepTrail steps={sampleSteps} />
                   <StepTrail steps={sampleFailure} />
+                  <ChainTrail chain={{ steps: sampleFailure.map((one) => ({ ...one, run_id: null })), finished: true, note: "backup.restore_in_place_safety_kept" }} />
                 </div>
               </CardBody>
             </Card>
@@ -721,7 +739,7 @@ function ReleasesSample() {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
       number, label, shown_label: label, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, pre_deploy_ran: false, revertible, revert_refusal: "",
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, pre_deploy_ran: false, revertible, revert_refusal: "", revert_data_refusal: "",
     };
   };
   const releases = [
@@ -730,16 +748,19 @@ function ReleasesSample() {
     release(2, "5.95", "superseded", 24 * 8, "", true),
     release(1, "5.94", "superseded", 24 * 30, "", true),
   ];
-  const firstName = releases[releases.length - 1]?.shown_label ?? "";
+  const firstRelease = releases[releases.length - 1];
+  const firstName = firstRelease?.shown_label ?? "";
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline serviceID="svc_vitrine" releases={releases} now={now} />
+      <ReleaseTimeline serviceID="svc_vitrine" serviceName="vitrine" releases={releases} now={now} />
       <CardBody>
         <Button icon="refresh" onClick={() => setReverting(true)}>
           {t("service.revert_to", firstName)}
         </Button>
-        {reverting && <RevertWindow serviceID="svc_vitrine" number={1} name={firstName} onClose={() => setReverting(false)} />}
+        {reverting && firstRelease !== undefined && (
+          <RevertWindow serviceID="svc_vitrine" serviceName="vitrine" release={firstRelease} onStarted={() => undefined} onClose={() => setReverting(false)} />
+        )}
         <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
       </CardBody>
     </Card>
