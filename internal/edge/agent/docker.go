@@ -111,6 +111,14 @@ type composeRunner interface {
 	CreateProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
 	// RemoveProxyNetwork le retire, s'il est celui que l'agent a créé.
 	RemoveProxyNetwork(ctx context.Context) ([]agentwire.OutputLine, error)
+	// CreateServiceNetwork crée le réseau d'un service avec le proxy,
+	// interne, sur sa /28 (R-D5-15) ; RemoveServiceNetwork le retire.
+	CreateServiceNetwork(ctx context.Context, serviceID, subnet string) ([]agentwire.OutputLine, error)
+	RemoveServiceNetwork(ctx context.Context, serviceID string) ([]agentwire.OutputLine, error)
+	// LinkProxy et UnlinkProxy relient ou délient le conteneur du proxy
+	// (l'unité « proxy » de proxyProject) à un réseau de service.
+	LinkProxy(ctx context.Context, network, proxyProject string) ([]agentwire.OutputLine, error)
+	UnlinkProxy(ctx context.Context, network, proxyProject string) ([]agentwire.OutputLine, error)
 }
 
 // dockerTools est ce que le déploiement de l'agent touche hors du dossier du
@@ -261,7 +269,8 @@ func isDeployable(params agentwire.DockerParams) bool {
 	if agentwire.CheckCompose(params.Compose, params.Project, params.ServiceID, params.DataDirs, params.Files) != nil {
 		return false
 	}
-	return agentwire.CheckOrderCommands(params) == nil && agentwire.CheckOrderRoute(params) == nil
+	return agentwire.CheckOrderCommands(params) == nil && agentwire.CheckOrderRoute(params) == nil &&
+		agentwire.CheckOrderProxySubnet(params) == nil
 }
 
 // deployService écrit le dossier du service sous la racine de l'agent, puis
@@ -311,6 +320,15 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 		summary = append(summary, created...)
 		if err != nil {
 			return summary, nil, err
+		}
+	}
+	// Le réseau du service avec le proxy existe avant up, qui le rejoint
+	// (external). Un dossier préparé ne lance rien : le déploiement qui le suit crée le réseau.
+	if job.params.ProxySubnet != "" && !job.params.Prepare {
+		created, err := t.compose.CreateServiceNetwork(ctx, job.params.ServiceID, job.params.ProxySubnet)
+		summary = append(summary, created...)
+		if err != nil {
+			return summary, nil, refuseWith(agentwire.ReasonComposeFailed, err)
 		}
 	}
 	stages := sealStages
@@ -639,7 +657,7 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
 	// Sans filet, l'ordre n'a pas de route (readDockerOrder) : celle d'une
 	// version d'avant se retire, il n'y a pas de santé à attendre pour cela.
-	return withLastLines(output, t.settleRoute(job.root, job.params.ServiceID, nil, "")), nil
+	return withLastLines(output, t.settleRoute(ctx, job.root, job.params.ServiceID, nil, "")), nil
 }
 
 // markPrepared pose le témoin d'un dossier préparé : rien n'est lancé, le

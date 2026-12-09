@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -165,12 +166,14 @@ func purgeSeatFlow(t *testing.T, script string) *lifecycleFlow {
 	return f
 }
 
-// networkCalls rend les appels qui touchent aux réseaux, dans l'ordre.
+// networkCalls rend les appels qui touchent à kagu-proxy, dans l'ordre ; le
+// réseau du service purgé (kagu-proxy-<id>) a les siens.
 func networkCalls(t *testing.T, f *lifecycleFlow) []string {
 	t.Helper()
 	var found []string
 	for _, call := range f.calls(t) {
-		if strings.HasPrefix(call, "network ") {
+		call = strings.TrimSpace(call)
+		if strings.HasPrefix(call, "network ") && (strings.HasSuffix(call, " "+brand.ProxyNetwork) || strings.Contains(call, "name=^"+brand.ProxyNetwork+"$")) {
 			found = append(found, strings.Fields(call)[1])
 		}
 	}

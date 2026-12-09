@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError } from "../api/client";
 import type { Project } from "../api/directory";
-import { afterDeploy, argumentsOf, canDeployImage, composeFieldsOfSettings, declareThenDeploy, deployFailureOf, imageFieldError, memoryFieldError, placementOf, splitImage, variablesOf } from "./newServiceImage";
+import { afterDeploy, argumentsOf, canDeployImage, composeFieldsOfSettings, declareThenDeploy, deployFailureOf, imageFieldError, memoryFieldError, placementOf, secretsOfSettings, splitImage, variablesOf } from "./newServiceImage";
 
 describe("newServiceImage", () => {
   test("l'image se coupe au dernier deux-points du dernier segment", () => {
@@ -75,7 +75,8 @@ describe("newServiceImage", () => {
   });
 
   test("« Plus de réglages » : variables, commande, santé et mémoire se coupent en texte, le serveur juge", () => {
-    expect(variablesOf("TZ=Europe/Paris\n\n# note\nURL=http://a=b\nVIDE")).toEqual({ TZ: "Europe/Paris", URL: "http://a=b", VIDE: "" });
+    expect(variablesOf("TZ=Europe/Paris\n\n# note\nURL=http://a=b\nSMTP_PASS")).toEqual({ settings: { TZ: "Europe/Paris", URL: "http://a=b" }, secrets: ["SMTP_PASS"] });
+    expect(secretsOfSettings({ variables: "A=1\nSMTP_PASS", health: "", memory: "", command: "" })).toEqual([{ name: "SMTP_PASS", required: false, birth: "typed", source: "operator" }]);
     expect(argumentsOf("  serve  --port 80 ")).toEqual(["serve", "--port", "80"]);
     expect(memoryFieldError("512")).toBeNull();
     expect(memoryFieldError("")).toBeNull();

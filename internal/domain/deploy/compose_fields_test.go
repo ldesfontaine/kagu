@@ -165,8 +165,9 @@ func TestR_D1_3_RenderLeavesTheDeclarationAlone(t *testing.T) {
 }
 
 // Sans adresse, ${address} n'a pas de valeur : refus avec sa clé, aucun
-// fichier, jamais le marqueur ni une valeur vide. ${proxy_subnet} n'a pas
-// encore de valeur non plus (T06-11), même quand le service a une adresse.
+// fichier, jamais le marqueur ni une valeur vide. ${proxy_subnet} n'en a pas
+// tant qu'aucune unité ne rejoint le réseau du proxy, même quand le service a
+// une adresse (sa valeur : TestR_D5_15_TheDrawn28IsRenderedHeldAndCarriedByTheOrder).
 func TestR_D1_3_RefusesAMarkerWithoutValue(t *testing.T) {
 	cases := []struct{ name, value, address string }{
 		{"adresse absente", "https://${address}/", ""},
