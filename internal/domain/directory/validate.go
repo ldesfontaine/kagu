@@ -262,6 +262,9 @@ func (u UnitDefinition) validateComposeFields(origin Origin, units []string) err
 	if (isBinary && len(u.Env) > 0) || !validEnv(u.Env) {
 		return ErrEnvInvalid
 	}
+	if !validEnvHelp(u.EnvHelp, u.Env) {
+		return ErrEnvHelpInvalid
+	}
 	if (isBinary && len(u.Expose) > 0) || len(u.Expose) > MaxPorts {
 		return ErrExposeInvalid
 	}
@@ -290,6 +293,17 @@ func validEnv(env map[string]string) bool {
 		rendered[key] = envMarkers.Replace(value)
 	}
 	return agentwire.IsComposeEnv(rendered)
+}
+
+// validEnvHelp : une aide n'existe que pour un réglage de la même unité, et
+// se juge comme celle d'une variable secrète (isValidHelp).
+func validEnvHelp(help, env map[string]string) bool {
+	for name, text := range help {
+		if _, declared := env[name]; !declared || text == "" || !isValidHelp(text) {
+			return false
+		}
+	}
+	return true
 }
 
 // secretNameParts sont les morceaux de nom qui disent un secret (R-SEC-8).

@@ -125,6 +125,7 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"entrypoint", strings.Join(before.Entrypoint, " "), strings.Join(after.Entrypoint, " "))
 	c.redefine(prefix+"memory_limit_mb", memorySummary(before.MemoryLimitMB), memorySummary(after.MemoryLimitMB))
 	c.redefine(prefix+"env", EnvSummary(before.Env), EnvSummary(after.Env))
+	c.keep(prefix+"env_help", HelpSummary(before.EnvHelp), HelpSummary(after.EnvHelp))
 	c.redefine(prefix+"expose", strings.Join(before.Expose, ", "), strings.Join(after.Expose, ", "))
 	c.redefine(prefix+"depends_on", strings.Join(before.DependsOn, ", "), strings.Join(after.DependsOn, ", "))
 	c.redefine(prefix+"health", HealthSummary(before.Health), HealthSummary(after.Health))
@@ -170,6 +171,15 @@ func EnvSummary(env map[string]string) string {
 		pairs = append(pairs, key+"="+env[key])
 	}
 	return strings.Join(pairs, ", ")
+}
+
+// HelpSummary dit les aides triées, « NOM: aide ».
+func HelpSummary(help map[string]string) string {
+	lines := make([]string, 0, len(help))
+	for _, key := range slices.Sorted(maps.Keys(help)) {
+		lines = append(lines, key+": "+help[key])
+	}
+	return strings.Join(lines, ", ")
 }
 
 // VariablesSummary dit les variables secrètes, chacune par son nom puis ce

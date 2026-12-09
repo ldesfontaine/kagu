@@ -15,7 +15,8 @@ export type MenuAction = { label: string; danger?: boolean; disabled?: boolean; 
 // la carte. Le menu se pose en position fixe, contre le bouton : il sort du
 // cadre qui défile d'un tableau au lieu d'y être coupé. Au clavier, les
 // flèches passent d'un choix à l'autre, Échap referme et rend le focus.
-export function MoreMenu({ actions, label }: { actions: MenuAction[]; label?: string }) {
+// text : un bouton qui dit son nom (« Ajouter… ») au lieu des trois points.
+export function MoreMenu({ actions, label, text }: { actions: MenuAction[]; label?: string; text?: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -118,15 +119,17 @@ export function MoreMenu({ actions, label }: { actions: MenuAction[]; label?: st
   return (
     <span className={open ? "more-menu open" : "more-menu"} ref={root}>
       <Button
-        variant="ghost"
-        small
-        icon="more"
-        aria-label={label ?? t("action.more")}
+        variant={text === undefined ? "ghost" : "secondary"}
+        small={text === undefined}
+        icon={text === undefined ? "more" : "plus"}
+        aria-label={text === undefined ? (label ?? t("action.more")) : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={() => setOpen(!open)}
-      />
+      >
+        {text}
+      </Button>
       {open && (
         <div className="more-list" role="menu" id={listId} aria-label={label ?? t("action.more")} ref={list} onKeyDown={onKeyDown}>
           {actions.map((action) => {

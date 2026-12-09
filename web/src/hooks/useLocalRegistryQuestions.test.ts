@@ -15,7 +15,7 @@ function body(name: string): ServiceRequest {
     compose_project: "essai",
     public_url: "",
     provides: [],
-    units: [{ id: "", name, image: "127.0.0.1:5000/essai/app", version: "1.0", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null }],
+    units: [{ id: "", name, image: "127.0.0.1:5000/essai/app", version: "1.0", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, env_help: {}, expose: [], depends_on: [], health: null }],
     environment_id: "",
   };
 }

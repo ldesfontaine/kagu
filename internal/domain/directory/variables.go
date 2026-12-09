@@ -281,6 +281,13 @@ func (d ServiceDefinition) validateVariables() error {
 	return nil
 }
 
+// isValidHelp : une aide tient sur une ligne, sans caractère de contrôle, dans
+// MaxVariableHelpLength caractères. Celle d'une variable secrète et celle d'un
+// réglage (env_help) se jugent par elle.
+func isValidHelp(help string) bool {
+	return utf8.RuneCountInString(help) <= MaxVariableHelpLength && !untrusted.HasControl(help)
+}
+
 func (v Variable) isValid() bool {
 	if !agentwire.IsComposeEnvKey(v.Name) || len(v.Aliases) > MaxVariableAliases {
 		return false
@@ -293,7 +300,7 @@ func (v Variable) isValid() bool {
 	if v.Source != SourceOperator && v.Source != SourceModel {
 		return false
 	}
-	if utf8.RuneCountInString(v.Help) > MaxVariableHelpLength || untrusted.HasControl(v.Help) {
+	if !isValidHelp(v.Help) {
 		return false
 	}
 	switch v.Birth {
