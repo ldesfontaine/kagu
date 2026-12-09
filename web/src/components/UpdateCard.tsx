@@ -116,7 +116,7 @@ export function UpdateCard({ container, directory, reload }: { container: Contai
           </MissingRight>
         )}
         <Failure error={plan.error} />
-        {plan.data !== null && offer !== null && <ServiceUpdateNote update={plan.data.last_update} />}
+        {plan.data !== null && offer !== null && <ServiceUpdateNote release={plan.data.latest_release} change={plan.data.latest_change} />}
         {upgrade !== null && confirming && (
           <div className="update-confirm" role="group" aria-label={t("update.upgrade_to", upgrade.version)}>
             <Failure error={upgrading.error} gesture={{ machineID: container.machine_id }} />

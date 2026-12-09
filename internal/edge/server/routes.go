@@ -47,6 +47,7 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/machines/{id}", s.removeMachine},
 		{"GET", "/api/machines/{id}/delete-plan", s.getMachineDeletePlan},
 		{"POST", "/api/machines/{id}/actions/reenroll", s.grantsAuthority(s.reenrollMachine)},
+		{"POST", "/api/machines/{id}/actions/replace", s.replaceMachine},
 		{"POST", "/api/machines/{id}/actions/ping", s.pingAgent},
 		{"POST", "/api/machines/{id}/actions/request-right", s.requestRight},
 		{"GET", "/api/machines/{id}/agent-update", s.getAgentUpdate},

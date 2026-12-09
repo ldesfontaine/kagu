@@ -1,0 +1,61 @@
+{
+  "refused": false,
+  "variables": [
+    {
+      "name": "A",
+      "value": "1"
+    },
+    {
+      "name": "B",
+      "value": "2"
+    },
+    {
+      "name": "C",
+      "value": "3"
+    },
+    {
+      "name": "SPACE_THEN_HASH",
+      "value": "# rien"
+    },
+    {
+      "name": "HASH_FIRST",
+      "value": "#debut"
+    },
+    {
+      "name": "TWO_SPACES",
+      "value": "x"
+    },
+    {
+      "name": "BLANK",
+      "value": ""
+    },
+    {
+      "name": "PADDED",
+      "value": "espaces"
+    },
+    {
+      "name": "TAB_INSIDE",
+      "value": "a\tb"
+    },
+    {
+      "name": "EQUALS",
+      "value": "a=b"
+    },
+    {
+      "name": "COLON",
+      "value": "deux-points"
+    },
+    {
+      "name": "CRLF",
+      "value": "fin"
+    },
+    {
+      "name": "TWICE",
+      "value": "2"
+    },
+    {
+      "name": "AFTER_TWICE",
+      "value": "2"
+    }
+  ]
+}

@@ -77,6 +77,7 @@ func TestResticRestoreParams_AServiceOrderNamesEachSnapshotAndNoFreePath(t *test
 	for _, good := range []ResticRestoreParams{
 		serviceRestore(RestoreModeInPlace, false, folder),
 		serviceRestore(RestoreModeInPlace, false, folder, database),
+		serviceRestore(RestoreModeReplace, false, folder, database),
 		serviceRestore(RestoreModeBeside, true, folder, volume, database),
 		serviceRestore(RestoreModeBeside, true, partOf(ResticPartDatabase, "mongo-1", id, "/database-mongo-1.archive")),
 	} {
@@ -93,6 +94,8 @@ func TestResticRestoreParams_AServiceOrderNamesEachSnapshotAndNoFreePath(t *test
 		"latest":                    serviceRestore(RestoreModeInPlace, false, partOf(ResticPartFolder, "", "latest", "")),
 		"short snapshot":            serviceRestore(RestoreModeInPlace, false, partOf(ResticPartFolder, "", "abcdef", "")),
 		"in place on a volume":      serviceRestore(RestoreModeInPlace, false, folder, volume),
+		"replace on a volume":       serviceRestore(RestoreModeReplace, false, folder, volume),
+		"replace and trial":         serviceRestore(RestoreModeReplace, true, folder),
 		"a path for the folder":     serviceRestore(RestoreModeInPlace, false, partOf(ResticPartFolder, "", id, "/etc")),
 		"a free path as export":     serviceRestore(RestoreModeInPlace, false, folder, partOf(ResticPartDatabase, "db-1", id, "/etc/shadow")),
 		"an export of another name": serviceRestore(RestoreModeInPlace, false, folder, partOf(ResticPartDatabase, "db-1", id, "/database-db-2.sql")),

@@ -87,6 +87,10 @@ func writeArchive(w io.Writer, recipient age.Recipient, files []archiveFile) err
 // Recipient est le destinataire d'une archive : le seul nom d'age qui sort de ce paquet.
 type Recipient = age.Recipient
 
+// Identity est la clé privée qui ouvre une archive (OpenIdentity) : le
+// second nom d'age qui sort de ce paquet.
+type Identity = age.Identity
+
 // ParseRecipient lit la clé publique age d'un trousseau (age1…) : l'agent qui
 // produit une archive la chiffre pour elle, sans jamais détenir la privée.
 func ParseRecipient(text string) (Recipient, error) {

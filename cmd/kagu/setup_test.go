@@ -31,11 +31,13 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
+	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/version"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // setupAgentUID est l'uid que le banc donne au compte de l'agent : la socket
@@ -81,6 +83,9 @@ type setupBench struct {
 	// agentStarted : ce que fait le démarrage de l'agent quand serve est
 	// ailleurs (join) ; nil : rien.
 	agentStarted func()
+	// setup --restore : le terminal sans écho et la destination externe.
+	secrets terminalOpener
+	storage databaseFetcher
 }
 
 func newSetupBench(t *testing.T) *setupBench {
@@ -127,7 +132,7 @@ func (b *setupBench) run(terminal terminalOpener, cut step.Key, args ...string) 
 	run := setupRun{
 		out: &out, openTerminal: terminal, euid: 0, system: b.system, paths: b.paths,
 		place: func(*os.Root) (agent.PolicyPlace, error) { return b.place, nil }, wait: 5 * time.Second, poll: 10 * time.Millisecond,
-		resticSums: b.resticSums,
+		resticSums: b.resticSums, openSecret: b.secrets, fetcher: b.storage,
 	}
 	if cut != "" {
 		run.afterStep = func(key step.Key) error {
@@ -235,8 +240,26 @@ func (b *setupBench) reportAgent() {
 		t.Fatalf("the agent starts without being the agent of the server machine: %v", err)
 	}
 	rights := storedPolicy(t, b.place).Rights
-	if _, err := b.parts.machines.Connect(ctx, local.Machine, "127.0.0.1", version.Number(), agentpolicy.FormatCapabilities(rights), "",
-		machine.FormatUnavailable(b.system.unavailable), "3"); err != nil {
+	session, err := b.parts.machines.Connect(ctx, local.Machine, "127.0.0.1", version.Number(), agentpolicy.FormatCapabilities(rights), "",
+		machine.FormatUnavailable(b.system.unavailable), "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Comme l'en-tête du flux : l'empreinte de la clé que l'agent a épinglée.
+	root, err := os.OpenRoot(b.paths.agentStateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	identity, err := agent.LoadIdentity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.parts.machines.NoteServerKey(ctx, session.AgentID, ident.KeyFingerprint(identity.ServerKey)); err != nil {
+		t.Fatal(err)
+	}
+	// Et les genres d'ordres qu'il annonce, ceux du binaire.
+	if err := b.parts.machines.NoteOrderKinds(ctx, session.AgentID, agentwire.AnnouncedKinds().Format()); err != nil {
 		t.Fatal(err)
 	}
 }

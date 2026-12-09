@@ -142,6 +142,11 @@ type setupRun struct {
 	resticSums map[string]string
 	listen     string
 	control    *controlClient
+	// --restore : la base vient de la destination externe (setup_restore.go).
+	// openSecret lit les clés sans écho ; fetcher joint la destination.
+	restoring  bool
+	openSecret terminalOpener
+	fetcher    databaseFetcher
 	// L'interface (setup_domain.go) : le domaine, le proxy choisi, l'adresse
 	// du SSO, les comptes qui tiennent 80 et 443, le secret du mode SSO.
 	domain        string
@@ -157,8 +162,9 @@ func runSetup(args []string) error {
 	run := setupRun{
 		out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), system: hostSetupSystem{},
 		paths: systemSetupPaths(), place: agent.SystemPolicyPlace, audit: auditToSystemJournal, wait: setupWait, poll: setupPoll,
-		proxyWait: proxyWait, certificateWait: certificateWait,
+		openSecret: openSilentTerminal, proxyWait: proxyWait, certificateWait: certificateWait,
 	}
+	run.fetcher = resticFetcher{binary: run.paths.resticBinary}
 	return run.command(context.Background(), args)
 }
 
@@ -174,6 +180,7 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	rights := flags.String("rights", "", "")
 	noDocker := flags.Bool("no-docker", false, "")
 	flags.StringVar(&r.releasesURL, "releases-url", "", "")
+	flags.BoolVar(&r.restoring, "restore", false, "")
 	domain := flags.String("domain", "", "")
 	proxy := flags.String("proxy", "", "")
 	sso := flags.String("sso", "", "")
@@ -216,7 +223,11 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	if err := r.chooseTools(*noDocker); err != nil {
 		return err
 	}
-	if err := r.runSteps(ctx, append(r.steps(), r.domainSteps()...)); err != nil {
+	steps := r.steps()
+	if r.restoring {
+		steps = r.restoreSteps()
+	}
+	if err := r.runSteps(ctx, append(steps, r.domainSteps()...)); err != nil {
 		return err
 	}
 	return r.finish(ctx)

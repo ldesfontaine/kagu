@@ -113,8 +113,8 @@ func paramsOf(t *testing.T, order agentwire.OrderBody) agentwire.DockerParams {
 	return params
 }
 
-// auditText écrit les événements d'audit écrits après before.
-func auditText(t *testing.T, server *testServer, before int64) (string, []audit.Event) {
+// auditTextSince écrit les événements d'audit écrits après before.
+func auditTextSince(t *testing.T, server *testServer, before int64) (string, []audit.Event) {
 	t.Helper()
 	events := server.auditSince(t, before)
 	return fmt.Sprintf("%+v", events), events
@@ -177,7 +177,7 @@ func TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret(t *testing.T) {
 	}
 	succeed(t, server, session, order.RunID)
 
-	journal, events := auditText(t, server, before)
+	journal, events := auditTextSince(t, server, before)
 	protected := false
 	for _, event := range events {
 		protected = protected || event.Action == audit.ServiceAddressProtect

@@ -79,6 +79,7 @@ type MachineService interface {
 	CreateToken(ctx context.Context, name string, role machine.Role, capabilities []agentpolicy.Capability) (string, machine.Token, error)
 	CreateReenrollToken(ctx context.Context, machineID string, capabilities []agentpolicy.Capability) (string, machine.Token, error)
 	OfferLocalEnrollment(ctx context.Context) (string, machine.Token, error)
+	OfferLocalReplacement(ctx context.Context) (string, machine.Token, error)
 	PendingTokens(ctx context.Context) ([]machine.Token, error)
 	CancelToken(ctx context.Context, id string) error
 	// L'arrivée d'une machine (R-B1-11) : join l'écrit sur son jeton, setup
@@ -479,6 +480,7 @@ type ResticService interface {
 	Browse(ctx context.Context, sourceID, id string, request restic.BrowseRequest) (agentwire.ResticBrowseReport, error)
 	Restore(ctx context.Context, sourceID, id string, request restic.RestoreRequest) (action.Run, error)
 	RestoreInPlace(ctx context.Context, sourceID, id, typedName string) (string, error)
+	ReplaceMachine(ctx context.Context, lostID, byID, typedName string) (restic.Replacement, error)
 	RestoreTrial(ctx context.Context, sourceID, id string) (action.Run, error)
 	RestoreSteps(ctx context.Context, sourceID, id, subject string) ([]action.LinkStep, error)
 	// Les destinations externes (E3) : créer rend la clé de secours, une fois.

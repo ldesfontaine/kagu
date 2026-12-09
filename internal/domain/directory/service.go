@@ -38,6 +38,10 @@ type Store interface {
 	// fournitures et environnement. Une unité qui garde son identifiant reste la
 	// même ; celles qui manquent sont supprimées.
 	UpdateDeclaredService(ctx context.Context, service Service) error
+	// ReplaceMachine passe les services de lost, et leurs sauvegardes
+	// externes, sur by, en une transaction ; ErrReplaceByTaken si by en a
+	// déjà. Rend le nombre de services passés.
+	ReplaceMachine(ctx context.Context, lostID, byID string, at time.Time) (int, error)
 	GetDeclaredService(ctx context.Context, id string) (Service, error)
 	// ManageDeclaredService fige le dossier et le projet Compose d'un service
 	// rangé et le passe en « managed » ; ErrManagedUnplaced s'il n'est pas
@@ -357,8 +361,9 @@ func (d *Directory) createService(ctx context.Context, definition ServiceDefinit
 }
 
 // UpdateService remplace la définition, sur place : l'identifiant, la
-// provenance et la date de création restent. Changer de machine est permis ;
-// une unité absente de la définition est supprimée.
+// provenance, la machine et la date de création restent : une définition qui
+// nomme une autre machine est refusée (R-OBJ-12). Une unité absente de la
+// définition est supprimée.
 func (d *Directory) UpdateService(ctx context.Context, id string, definition ServiceDefinition) (Service, error) {
 	before, err := d.store.GetDeclaredService(ctx, id)
 	if err != nil {
@@ -380,6 +385,9 @@ func (d *Directory) UpdateService(ctx context.Context, id string, definition Ser
 // restent.
 func editedService(before Service, definition ServiceDefinition, at time.Time) (Service, error) {
 	definition = definition.Complete()
+	if definition.MachineID != before.MachineID {
+		return Service{}, ErrMachineFixed
+	}
 	if err := CheckDeclaration(definition, before.Name); err != nil {
 		return Service{}, err
 	}
@@ -398,11 +406,11 @@ func editedService(before Service, definition ServiceDefinition, at time.Time) (
 }
 
 // noteUpdated dit une édition écrite : journal, audit (la différence avec
-// before), rapprochement des machines quittée et rejointe.
+// before), rapprochement de sa machine.
 func (d *Directory) noteUpdated(ctx context.Context, updated Service, before ServiceDefinition) {
 	d.logger.Info("declared service updated", "service_id", updated.ID, "name", updated.Name, "machine_id", updated.MachineID)
 	d.auditor.Record(ctx, declarationEvent(audit.ServiceUpdate, updated, before))
-	d.settle(ctx, before.MachineID, updated.MachineID)
+	d.settle(ctx, updated.MachineID)
 	d.changed()
 }
 
@@ -412,6 +420,9 @@ func (d *Directory) noteUpdated(ctx context.Context, updated Service, before Ser
 // identifiant n'existe plus. Le magasin l'écrit dans la transaction qui clôt
 // la version ratée.
 func RestoredService(current Service, snapshot ServiceDefinition, at time.Time) (Service, error) {
+	// Une version d'avant « Remplacer par cette machine » nomme l'ancienne :
+	// revenir à elle ne déplace pas le service.
+	snapshot.MachineID = current.MachineID
 	snapshot.Units = slices.Clone(snapshot.Units)
 	for index, unit := range snapshot.Units {
 		if !slices.ContainsFunc(current.Units, func(kept Unit) bool { return kept.ID == unit.ID }) {
@@ -742,6 +753,7 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		Entrypoint:      slices.Clone(definition.Entrypoint),
 		MemoryLimitMB:   definition.MemoryLimitMB,
 		Env:             maps.Clone(definition.Env),
+		EnvHelp:         maps.Clone(definition.EnvHelp),
 		Expose:          slices.Clone(definition.Expose),
 		DependsOn:       slices.Clone(definition.DependsOn),
 		Health:          definition.Health.Clone(),

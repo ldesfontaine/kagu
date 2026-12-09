@@ -124,7 +124,6 @@ type Service struct {
 	declarations Declarations
 	machines     Machines
 	runs         Runs
-	updates      UpdateStore
 	releases     Releases
 	sender       Sender
 	probes       ProbePauser
@@ -139,8 +138,8 @@ type Service struct {
 	vetoing sync.Mutex
 }
 
-func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, releases Releases, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, releases: releases, sender: sender, logger: logger, now: time.Now}
 }
 
 // ProbePauser met en pause la sonde qu'une version prive de sa cible : le
@@ -237,11 +236,7 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 		return Plan{}, fmt.Errorf("read last deployment: %w", err)
 	}
 	root := rootOf(target)
-	// Le droit du prochain geste.
-	needed := agentpolicy.CapabilityDockerDeploy
-	if deployed {
-		needed = agentpolicy.CapabilityDockerUpdate
-	}
+	needed := neededRight(deployed)
 	right := target.Agent.Fit(needed, "", action.OrderEnd(s.now()))
 	plan := Plan{
 		Service: service, Address: address, AddressUnit: addressUnit, MachineName: target.Name, RootDir: root, Folder: folder,
@@ -258,20 +253,8 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if err := s.planBackupBefore(ctx, &plan); err != nil {
 		return Plan{}, err
 	}
-	if s.updates != nil {
-		update, found, err := s.updates.LatestServiceUpdate(ctx, serviceID)
-		if err != nil {
-			return Plan{}, fmt.Errorf("read last version change: %w", err)
-		}
-		if found {
-			plan.LastUpdate = &update
-			// Une montée dont l'agent n'a rien rapporté en une heure n'est plus
-			// jugée : l'écran ne la dit pas « en cours » pour toujours.
-			if update.State == UpdatePending && update.RequestedAt.Before(s.now().Add(-updateInFlightWindow)) {
-				plan.LastUpdate.State = UpdateFailed
-				plan.LastUpdate.Reason = "timeout"
-			}
-		}
+	if err := s.planReleases(ctx, &plan); err != nil {
+		return Plan{}, err
 	}
 	return plan, nil
 }
@@ -400,6 +383,34 @@ func (s *Service) ProtectAddress(ctx context.Context, serviceID, addressID strin
 	return &run, nil
 }
 
+// neededRight est le droit du prochain geste : docker.update pour un service
+// déployé, docker.deploy sinon.
+func neededRight(deployed bool) string {
+	if deployed {
+		return agentpolicy.CapabilityDockerUpdate
+	}
+	return agentpolicy.CapabilityDockerDeploy
+}
+
+// JudgeRedeployOn refuse d'avance ce que le redéploiement du service par
+// target refuserait : le droit du prochain geste et les genres docker du jour.
+// « Remplacer par cette machine » l'appelle avant que le service change de
+// machine (R-B2-8) : une chaîne refuse avant son premier maillon.
+func (s *Service) JudgeRedeployOn(ctx context.Context, serviceID string, target machine.Status) error {
+	declared, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	needed := neededRight(isDeployed(declared))
+	if target.Agent.Fit(needed, "", action.OrderEnd(s.now())).State == agentpolicy.FitMissing {
+		return refusal.Missing(ErrRightMissing, needed, target.ID)
+	}
+	if !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds) {
+		return ErrAgentTooOld
+	}
+	return nil
+}
+
 // Upgrade passe une unité d'un service déployé à la version que l'agent
 // propose, en un geste : la version déclarée change dans l'annuaire, puis le
 // service est redéployé (l'.env de la machine reste). Tout se juge avant la
@@ -461,7 +472,6 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	}
 	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
-		afterSent: func(ctx context.Context, run action.Run) { s.recordUpdate(ctx, run, unit, unit.Version, version) },
 	})
 }
 

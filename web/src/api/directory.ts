@@ -47,6 +47,8 @@ export interface UnitComposeFields {
   // 0 : aucune limite.
   memory_limit_mb: number;
   env: Record<string, string>;
+  // L'aide de chaque réglage de env qui en a une, tirée des commentaires d'un .env collé.
+  env_help: Record<string, string>;
   expose: string[];
   depends_on: string[];
   health: UnitHealth | null;
@@ -839,8 +841,12 @@ export interface DeployPlan {
   // L'agent sait revenir seul à la version d'avant ; faux, le serveur refuse
   // la montée de version (deploy.rollback_unavailable).
   rollback_capable: boolean;
-  // La dernière montée de version du service ; null : aucune.
-  last_update: ServiceUpdate | null;
+  // La version active du service et la dernière, quel que soit son état ;
+  // null : aucune (R-D2-8, lues dans les versions, jamais dans les runs).
+  active_release: ServiceRelease | null;
+  latest_release: ServiceRelease | null;
+  // La montée de version que porte la dernière ; null : elle n'en est pas une.
+  latest_change: VersionChange | null;
   // Le nom de la prochaine version quand l'opérateur n'en donne pas :
   // l'étiquette de l'unité principale, choisie par le serveur.
   default_label: string;
@@ -857,15 +863,12 @@ export interface DeployPlan {
 
 export type ServiceGesture = "stop" | "start" | "remove" | "purge";
 
-type ServiceUpdateState = "pending" | "confirmed" | "rolled_back" | "failed" | "refused";
-
-export interface ServiceUpdate {
+// Une montée de version : l'unité, de quelle version à quelle autre
+// (deploy.VersionChangeOf).
+export interface VersionChange {
   unit_name: string;
   from_version: string;
   to_version: string;
-  state: ServiceUpdateState;
-  requested_at: string;
-  settled_at: string | null;
 }
 
 // Les états d'une version (R-D2-9) : la liste de deploy.ReleaseStates.

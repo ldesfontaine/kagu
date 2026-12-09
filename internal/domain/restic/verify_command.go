@@ -52,6 +52,16 @@ func LatestSnapshots(binary string, place Place, passwordFile string) (Command, 
 	return verifyCommand(binary, place, passwordFile, "snapshots", "--json", "--latest", "1")
 }
 
+// LatestSnapshotsOf : le plus récent instantané d'un seul chemin, en JSON :
+// le dossier des sauvegardes de la base dans le dépôt de la machine Kagu, que
+// setup --restore relit sans base.
+func LatestSnapshotsOf(binary string, place Place, passwordFile, path string) (Command, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return Command{}, errCommandDirectory
+	}
+	return verifyCommand(binary, place, passwordFile, "snapshots", "--json", "--latest", "1", "--path", path)
+}
+
 // ListSnapshot : les nœuds d'un instantané, en lignes JSON.
 func ListSnapshot(binary string, place Place, passwordFile, snapshotID string) (Command, error) {
 	if !snapshotIDPattern(snapshotID) {

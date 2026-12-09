@@ -76,17 +76,18 @@ describe("newServiceImage", () => {
 
   test("« Plus de réglages » : variables, commande, santé et mémoire se coupent en texte, le serveur juge", () => {
     expect(variablesOf("TZ=Europe/Paris\n\n# note\nURL=http://a=b\nSMTP_PASS")).toEqual({ settings: { TZ: "Europe/Paris", URL: "http://a=b" }, secrets: ["SMTP_PASS"] });
-    expect(secretsOfSettings({ variables: "A=1\nSMTP_PASS", health: "", memory: "", command: "" })).toEqual([{ name: "SMTP_PASS", required: false, birth: "typed", source: "operator" }]);
+    expect(secretsOfSettings({ variables: "A=1\nSMTP_PASS", pasted: null, health: "", memory: "", command: "" })).toEqual([{ name: "SMTP_PASS", required: false, birth: "typed", source: "operator" }]);
     expect(argumentsOf("  serve  --port 80 ")).toEqual(["serve", "--port", "80"]);
     expect(memoryFieldError("512")).toBeNull();
     expect(memoryFieldError("")).toBeNull();
     expect(memoryFieldError("beaucoup")).toBe("directory.memory_limit_invalid");
-    expect(composeFieldsOfSettings({ variables: "A=1", health: "curl -f http://localhost/", memory: "512", command: "serve" })).toEqual({
+    expect(composeFieldsOfSettings({ variables: "A=1", pasted: null, health: "curl -f http://localhost/", memory: "512", command: "serve" })).toEqual({
       command: ["serve"],
       memory_limit_mb: 512,
       env: { A: "1" },
+      env_help: {},
       health: { test: ["curl", "-f", "http://localhost/"], interval: 30, timeout: 10, retries: 3, start_period: 0 },
     });
-    expect(composeFieldsOfSettings({ variables: "", health: "", memory: "", command: "" })).toEqual({ command: [], memory_limit_mb: 0, env: {}, health: null });
+    expect(composeFieldsOfSettings({ variables: "", pasted: null, health: "", memory: "", command: "" })).toEqual({ command: [], memory_limit_mb: 0, env: {}, env_help: {}, health: null });
   });
 });

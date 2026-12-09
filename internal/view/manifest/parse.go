@@ -492,7 +492,7 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 	var units []Unit
 	known := []string{
 		"name", "image", "version", "digest", "container_name", "systemd_unit", "ports", "data",
-		"command", "entrypoint", "memory_limit_mb", "env", "expose", "depends_on", "health", "files", "conf_dir", "updates",
+		"command", "entrypoint", "memory_limit_mb", "env", "env_help", "expose", "depends_on", "health", "files", "conf_dir", "updates",
 		"pre_deploy", "migrates_on_start",
 	}
 	// R-C1-9 : un fichier de version 1 écrit encore « data_path », un seul
@@ -525,6 +525,8 @@ func (r *fileReader) readUnits(node *yaml.Node, version int) []Unit {
 				legacyPath = r.text(value, key)
 			case "env":
 				unit.Env = r.environment(value, key)
+			case "env_help":
+				unit.EnvHelp = r.environment(value, key)
 			case "expose":
 				unit.Expose = r.texts(value, key)
 			case "depends_on":

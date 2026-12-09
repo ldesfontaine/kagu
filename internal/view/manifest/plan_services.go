@@ -313,7 +313,7 @@ func definitionOf(entry Service, machineID, environmentID string) directory.Serv
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
 			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB, UpdatePolicy: unit.Updates,
-			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
+			Env: maps.Clone(unit.Env), EnvHelp: maps.Clone(unit.EnvHelp), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
 			Files: slices.Clone(unit.Files), ConfDir: unit.ConfDir,
 			PreDeploy: slices.Clone(unit.PreDeploy), MigratesOnStart: unit.MigratesOnStart,
 		})
@@ -365,6 +365,12 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 	// R-C1-2 : la base le refuserait à l'écriture ; le plan le dit avant.
 	if wanted.EnvironmentID == "" && b.current.Deployed[existing.ID] {
 		b.refuse(KeyManagedUnplaced, entry.Line, label, label)
+		return
+	}
+	// R-OBJ-12 (Q-T09-12-1) : l'édition le refuserait ; le plan le dit avant
+	// toute écriture. « Remplacer par cette machine » seul déplace un service.
+	if wanted.MachineID != existing.MachineID {
+		b.refuseError(directory.ErrMachineFixed, entry.Line, label)
 		return
 	}
 	// Une unité existante garde son nom (celui d'avant T06-10 peut être pointé) :

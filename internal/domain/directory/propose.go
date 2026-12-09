@@ -93,7 +93,7 @@ func (service Service) Definition() ServiceDefinition {
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
 			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB,
-			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose),
+			Env: maps.Clone(unit.Env), EnvHelp: maps.Clone(unit.EnvHelp), Expose: slices.Clone(unit.Expose),
 			DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(), JoinProxy: unit.JoinProxy,
 			Files: FileDefinitionsOf(unit.Files), ConfDir: unit.ConfDir, UpdatePolicy: unit.UpdatePolicy,
 			PreDeploy: cloneCommands(unit.PreDeploy), MigratesOnStart: unit.MigratesOnStart,

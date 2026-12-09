@@ -100,7 +100,7 @@ func TestDeploy_PlanThenOrderMatchGoldenFiles(t *testing.T) {
 			t.Fatalf("the .env leaks: %s", body)
 		}
 	}
-	goldentest.Compare(t, filepath.Join("testdata", "deploy_plan_sent.golden.json"), normalize(after.Body.String()))
+	goldentest.Compare(t, filepath.Join("testdata", "deploy_plan_sent.golden.json"), normalizeReleases(after.Body.String()))
 
 	events, err := server.db.ListAuditEvents(context.Background(), audit.Query{Limit: 100})
 	if err != nil {

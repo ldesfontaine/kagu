@@ -182,6 +182,9 @@ var (
 	// La machine Kagu a, ou a eu, un agent : sa ligne d'installation ne
 	// s'offre plus d'elle-même.
 	ErrLocalEnrolled = refusal.Conflict("machine.local_enrolled", "the server machine already has, or had, an agent")
+	// setup --restore ne remplace pas un agent de la machine Kagu qui répond
+	// encore : ce n'est pas une machine perdue.
+	ErrLocalStillOnline = refusal.Conflict("machine.local_still_online", "the agent of the server machine still answers: setup --restore only replaces an agent that no longer answers")
 )
 
 // Ce qui retient le retrait d'une machine : ce qui y est déclaré ou la vise
