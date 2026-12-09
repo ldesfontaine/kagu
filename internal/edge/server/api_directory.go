@@ -110,6 +110,7 @@ type unitJSON struct {
 	Entrypoint    []string                 `json:"entrypoint"`
 	MemoryLimitMB int                      `json:"memory_limit_mb"`
 	Env           map[string]string        `json:"env"`
+	EnvHelp       map[string]string        `json:"env_help"`
 	Expose        []string                 `json:"expose"`
 	DependsOn     []string                 `json:"depends_on"`
 	Health        *agentwire.ComposeHealth `json:"health"`
@@ -268,6 +269,7 @@ type unitRequest struct {
 	Entrypoint    []string                 `json:"entrypoint,omitempty"`
 	MemoryLimitMB int                      `json:"memory_limit_mb,omitempty"`
 	Env           map[string]string        `json:"env,omitempty"`
+	EnvHelp       map[string]string        `json:"env_help,omitempty"`
 	Expose        []string                 `json:"expose,omitempty"`
 	DependsOn     []string                 `json:"depends_on,omitempty"`
 	Health        *agentwire.ComposeHealth `json:"health,omitempty"`
@@ -403,6 +405,7 @@ func unitToJSON(unit directory.Unit) unitJSON {
 		MemoryLimitMB: unit.MemoryLimitMB,
 		UpdatePolicy:  string(unit.UpdatePolicy),
 		Env:           orEmptyMap(unit.Env),
+		EnvHelp:       orEmptyMap(unit.EnvHelp),
 		Expose:        orEmpty(unit.Expose),
 		DependsOn:     orEmpty(unit.DependsOn),
 		Health:        unit.Health.Clone(),
@@ -518,6 +521,7 @@ func declaredServiceDefinition(request declaredServiceRequest) directory.Service
 			MemoryLimitMB: unit.MemoryLimitMB,
 			UpdatePolicy:  container.UpdatePolicy(unit.UpdatePolicy),
 			Env:           unit.Env,
+			EnvHelp:       unit.EnvHelp,
 			Expose:        unit.Expose,
 			DependsOn:     unit.DependsOn,
 			Health:        unit.Health,

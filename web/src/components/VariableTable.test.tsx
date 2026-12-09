@@ -141,14 +141,13 @@ describe.skipIf(VariableTable === undefined)("VariableTable", () => {
     expect(put).toBeLessThan(position(markup, "LEGACY_TOKEN"));
   });
 
-  // 06 §4.6 : en tête, la phrase et un seul bouton « Ajouter… » ; « Coller
-  // un .env » vient avec T06-30.
+  // 06 §4.6 : en tête, la phrase et un seul bouton « Ajouter… » ; ses choix
+  // (un réglage, un secret, coller un .env) ne se montrent qu'ouverts.
   test("en tête, variables.intro et un seul bouton Ajouter", () => {
     const markup = render(n8nUnits, n8nVariables);
     expect(occurrences(markup, "[variables.intro]")).toBe(1);
     expect(occurrences(markup, "[variables.add]")).toBe(1);
-    // T06-30 pose « Coller un .env » : pas encore de clé. Le nom est coupé pour la garde des clés du front.
-    expect(markup).not.toContain(["variables", "paste"].join("."));
+    expect(markup).not.toContain("role=\"menuitem\"");
   });
 
   // 06 §4.6, Ghost : des noms en minuscules, montrés tels quels.
@@ -235,7 +234,7 @@ describe("Enregistrer et déployer", () => {
   const noop = () => {};
   const renderWith = (save: (() => void) | null) => {
     const Table = VariableTable as unknown as ComponentType<Record<string, unknown>>;
-    const actions = { edit: noop, add: noop, declare: noop, undeclare: noop, save, busy: false };
+    const actions = { edit: noop, add: noop, paste: noop, declare: noop, undeclare: noop, save, busy: false };
     const markup = renderToStaticMarkup(
       <MemoryRouter>
         <Table units={units} variables={[]} changes={1} actions={actions} />

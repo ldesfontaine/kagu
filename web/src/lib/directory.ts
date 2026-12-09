@@ -80,7 +80,7 @@ export function hasBlankFirstFolder(mounts: readonly DataMount[]): boolean {
 }
 
 function emptyComposeFields(): UnitComposeFields {
-  return { command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null };
+  return { command: [], entrypoint: [], memory_limit_mb: 0, env: {}, env_help: {}, expose: [], depends_on: [], health: null };
 }
 
 // Une copie : le formulaire ne partage rien avec la réponse du serveur.
@@ -90,6 +90,7 @@ function composeFieldsOf(unit: Partial<UnitComposeFields>): UnitComposeFields {
     entrypoint: [...(unit.entrypoint ?? [])],
     memory_limit_mb: unit.memory_limit_mb ?? 0,
     env: { ...unit.env },
+    env_help: { ...unit.env_help },
     expose: [...(unit.expose ?? [])],
     depends_on: [...(unit.depends_on ?? [])],
     health: unit.health === undefined || unit.health === null ? null : { ...unit.health, test: [...unit.health.test] },

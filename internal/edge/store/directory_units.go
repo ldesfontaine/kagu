@@ -13,7 +13,7 @@ import (
 )
 
 const unitColumns = `id, service_id, name, kind, image, version, digest, container_name, systemd_unit, ports, data_mounts,
-	command, entrypoint, memory_limit_mb, env, expose, depends_on, health, join_proxy, conf_dir, update_policy, pre_deploy, migrates_on_start`
+	command, entrypoint, memory_limit_mb, env, env_help, expose, depends_on, health, join_proxy, conf_dir, update_policy, pre_deploy, migrates_on_start`
 
 // rewriteUnits garde les unités dont l'identifiant est donné, supprime les
 // autres, crée les nouvelles. Le nom d'une unité est unique dans son
@@ -83,7 +83,7 @@ func unitIDsOf(ctx context.Context, tx *sql.Tx, serviceID string) (map[string]bo
 // s'écrit [] ou {}, un contrôle de santé absent s'écrit vide : la base ne
 // porte jamais NULL.
 type unitTexts struct {
-	ports, dataMounts, command, entrypoint, env, expose, dependsOn, health, preDeploy string
+	ports, dataMounts, command, entrypoint, env, envHelp, expose, dependsOn, health, preDeploy string
 }
 
 func textsOf(unit directory.Unit) (unitTexts, error) {
@@ -111,6 +111,13 @@ func textsOf(unit directory.Unit) (unitTexts, error) {
 	}
 	if texts.env, err = jsonText(env); err != nil {
 		return unitTexts{}, fmt.Errorf("encode unit env: %w", err)
+	}
+	envHelp := unit.EnvHelp
+	if envHelp == nil {
+		envHelp = map[string]string{}
+	}
+	if texts.envHelp, err = jsonText(envHelp); err != nil {
+		return unitTexts{}, fmt.Errorf("encode unit env_help: %w", err)
 	}
 	if texts.expose, err = jsonText(nonNil(unit.Expose)); err != nil {
 		return unitTexts{}, fmt.Errorf("encode unit expose: %w", err)
@@ -153,11 +160,11 @@ func insertUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position i
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO service_units (id, service_id, name, kind, image, version, digest,
 			container_name, systemd_unit, ports, data_mounts, command, entrypoint, memory_limit_mb,
-			env, expose, depends_on, health, join_proxy, conf_dir, update_policy, pre_deploy, migrates_on_start, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			env, env_help, expose, depends_on, health, join_proxy, conf_dir, update_policy, pre_deploy, migrates_on_start, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		unit.ID, unit.ServiceID, unit.Name, string(unit.Kind), unit.Image, unit.Version, unit.Digest,
 		unit.ContainerName, unit.SystemdUnit, texts.ports, texts.dataMounts, texts.command, texts.entrypoint, unit.MemoryLimitMB,
-		texts.env, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, unit.ConfDir, string(unit.UpdatePolicy),
+		texts.env, texts.envHelp, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, unit.ConfDir, string(unit.UpdatePolicy),
 		texts.preDeploy, unit.MigratesOnStart, position)
 	if err != nil {
 		return fmt.Errorf("insert unit: %w", err)
@@ -173,12 +180,12 @@ func updateUnit(ctx context.Context, tx *sql.Tx, unit directory.Unit, position i
 	_, err = tx.ExecContext(ctx, `
 		UPDATE service_units SET name = ?, kind = ?, image = ?, version = ?, digest = ?,
 			container_name = ?, systemd_unit = ?, ports = ?, data_mounts = ?, command = ?, entrypoint = ?,
-			memory_limit_mb = ?, env = ?, expose = ?, depends_on = ?, health = ?, join_proxy = ?, conf_dir = ?, update_policy = ?,
+			memory_limit_mb = ?, env = ?, env_help = ?, expose = ?, depends_on = ?, health = ?, join_proxy = ?, conf_dir = ?, update_policy = ?,
 			pre_deploy = ?, migrates_on_start = ?, position = ?
 		WHERE id = ?`,
 		unit.Name, string(unit.Kind), unit.Image, unit.Version, unit.Digest,
 		unit.ContainerName, unit.SystemdUnit, texts.ports, texts.dataMounts, texts.command, texts.entrypoint,
-		unit.MemoryLimitMB, texts.env, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, unit.ConfDir, string(unit.UpdatePolicy),
+		unit.MemoryLimitMB, texts.env, texts.envHelp, texts.expose, texts.dependsOn, texts.health, unit.JoinProxy, unit.ConfDir, string(unit.UpdatePolicy),
 		texts.preDeploy, unit.MigratesOnStart, position, unit.ID)
 	if err != nil {
 		return fmt.Errorf("update unit: %w", err)
@@ -202,7 +209,7 @@ func scanUnit(row scanner) (directory.Unit, error) {
 	var texts unitTexts
 	err := row.Scan(&unit.ID, &unit.ServiceID, &unit.Name, &kind, &unit.Image, &unit.Version, &unit.Digest,
 		&unit.ContainerName, &unit.SystemdUnit, &texts.ports, &texts.dataMounts, &texts.command, &texts.entrypoint,
-		&unit.MemoryLimitMB, &texts.env, &texts.expose, &texts.dependsOn, &texts.health, &unit.JoinProxy, &unit.ConfDir, &policy,
+		&unit.MemoryLimitMB, &texts.env, &texts.envHelp, &texts.expose, &texts.dependsOn, &texts.health, &unit.JoinProxy, &unit.ConfDir, &policy,
 		&texts.preDeploy, &unit.MigratesOnStart)
 	if err != nil {
 		return directory.Unit{}, err
@@ -252,6 +259,12 @@ func (texts unitTexts) decodeInto(unit *directory.Unit) error {
 	}
 	if len(unit.Env) == 0 {
 		unit.Env = nil
+	}
+	if err := json.Unmarshal([]byte(texts.envHelp), &unit.EnvHelp); err != nil {
+		return fmt.Errorf("decode unit env_help: %w", err)
+	}
+	if len(unit.EnvHelp) == 0 {
+		unit.EnvHelp = nil
 	}
 	if err := json.Unmarshal([]byte(texts.preDeploy), &unit.PreDeploy); err != nil {
 		return fmt.Errorf("decode unit pre_deploy: %w", err)

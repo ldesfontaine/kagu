@@ -237,7 +237,7 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: orEmpty(unit.Ports),
 			DataMounts: httpx.ConvertAll(unit.DataMounts, dataMountRequestOf), UpdatePolicy: string(unit.UpdatePolicy),
 			Command: unit.Command, Entrypoint: unit.Entrypoint, MemoryLimitMB: unit.MemoryLimitMB,
-			Env: unit.Env, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health.Clone(),
+			Env: unit.Env, EnvHelp: unit.EnvHelp, Expose: unit.Expose, DependsOn: unit.DependsOn, Health: unit.Health.Clone(),
 			Files: fileRequestsOf(unit.Files), ConfDir: unit.ConfDir,
 		})
 	}

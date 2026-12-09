@@ -1,0 +1,41 @@
+{
+  "refused": false,
+  "variables": [
+    {
+      "name": "url",
+      "value": "https://blog.exemple.fr"
+    },
+    {
+      "name": "mail__transport",
+      "value": "SMTP"
+    },
+    {
+      "name": "_LEADING",
+      "value": "1"
+    },
+    {
+      "name": "A.B",
+      "value": "point",
+      "browser": "refused"
+    },
+    {
+      "name": "a-b",
+      "value": "tiret",
+      "browser": "refused"
+    },
+    {
+      "name": "1A",
+      "value": "chiffre",
+      "browser": "refused"
+    },
+    {
+      "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+      "value": "borne"
+    },
+    {
+      "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+      "value": "au-dela",
+      "browser": "refused"
+    }
+  ]
+}

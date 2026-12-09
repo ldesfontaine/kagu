@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -927,21 +928,8 @@ func TestR_D3_9(t *testing.T) {
 // Les 15 lignes de l'essai, avec la lecture réelle de « docker compose config »
 // (Compose v5.8.0) : une ligne, la valeur que Compose lit.
 func TestEnvSecrets_ReadsLikeCompose(t *testing.T) {
-	env := "A=valeur-secrete # c\n" +
-		"B=\"valeur-secrete é/+\" # c\n" +
-		"C=ab#cdefgh # c\n" +
-		"D=\"ab # cdef\" #c\n" +
-		"E=tabsecret1\t# commentaire apres tab\n" +
-		"F='simple # entre quotes' # c\n" +
-		"G=   espaces-autour   # c\n" +
-		"H=\"multi\nligne-secrete\"\n" +
-		"I=valeur#collee\n" +
-		"J=quote\"dedans\"valeur\n" +
-		"K=\"echap \\\" guillemet\" # c\n" +
-		"L='dollar $PAS_INTERPOLE'\n" +
-		"M=pre${A}post\n" +
-		"export N=valeur-exportee\n" +
-		"O=valeur-sans-commentaire\n"
+	// Les 15 lignes sont le premier cas doré, lu aussi par le navigateur.
+	env := readDotenvGoldens(t)["essai-compose"].env
 	secrets := envSecrets(env, discardLogger)
 	for line, want := range map[string]string{
 		"A": "valeur-secrete",
@@ -1298,5 +1286,186 @@ func TestR_D1_8_PurgeEraseDoesNotCrossAMount(t *testing.T) {
 	}
 	if !slices.Contains(arguments, "type=bind,source="+dir+",target="+purgeMount) {
 		t.Errorf("the only mount is not the service folder: %q", arguments)
+	}
+}
+
+// Les cas dorés de testdata/dotenv/ (R-SEC-8, C-13) : un .env et ce que la
+// bibliothèque dotenv de Compose en lit, nom et valeur. Le navigateur
+// (web/src/lib/dotenv.ts) les lit aussi : les deux lectures disent la même
+// chose, ou le cas dit la ligne refusée par le navigateur (browser:
+// "refused", un nom hors du motif de D1). La référence est la bibliothèque,
+// jamais envSecrets ni la fiche.
+const dotenvGoldenDir = "../../../testdata/dotenv"
+
+type dotenvGoldenVariable struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	// Browser : vide, le navigateur lit la ligne comme Compose ; "refused",
+	// il la montre refusée dans l'aperçu.
+	Browser string `json:"browser,omitempty"`
+}
+
+type dotenvGolden struct {
+	Refused   bool                   `json:"refused"`
+	Variables []dotenvGoldenVariable `json:"variables"`
+}
+
+type dotenvGoldenCase struct {
+	env  string
+	want dotenvGolden
+}
+
+// readDotenvGoldens lit chaque paire <cas>.env / <cas>.json du dossier.
+func readDotenvGoldens(t *testing.T) map[string]dotenvGoldenCase {
+	t.Helper()
+	envFiles, err := filepath.Glob(filepath.Join(dotenvGoldenDir, "*.env"))
+	if err != nil || len(envFiles) == 0 {
+		t.Fatalf("no golden .env in %s: %v", dotenvGoldenDir, err)
+	}
+	cases := map[string]dotenvGoldenCase{}
+	for _, envFile := range envFiles {
+		name := strings.TrimSuffix(filepath.Base(envFile), ".env")
+		env, err := os.ReadFile(envFile) // #nosec G304 -- un cas doré du dépôt.
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(strings.TrimSuffix(envFile, ".env") + ".json") // #nosec G304 -- son pendant.
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		var want dotenvGolden
+		if err := decoder.Decode(&want); err != nil {
+			t.Fatalf("%s.json: %v", name, err)
+		}
+		cases[name] = dotenvGoldenCase{env: string(env), want: want}
+	}
+	return cases
+}
+
+func (golden dotenvGolden) values() map[string]string {
+	values := map[string]string{}
+	for _, variable := range golden.Variables {
+		values[variable.Name] = variable.Value
+	}
+	return values
+}
+
+// R-SEC-8 : la lecture de l'agent (envEntries, la seule lecture dotenv) donne, pour chaque cas, les noms et les valeurs
+// du fichier doré ; un cas refusé est refusé. Le test n'écrit pas de second
+// découpeur : il appelle la lecture de l'agent.
+func TestR_SEC_8_TheBrowserReaderAgreesWithComposeOnTheGoldenCases(t *testing.T) {
+	for name, golden := range readDotenvGoldens(t) {
+		got, err := envEntries(golden.env)
+		if golden.want.Refused {
+			if err == nil {
+				t.Errorf("%s: Compose refuses this file, the agent read %q", name, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: refused by the agent: %v", name, err)
+			continue
+		}
+		if want := golden.want.values(); !maps.Equal(got, want) {
+			t.Errorf("%s: the agent reads %q, the golden case says %q", name, got, want)
+		}
+	}
+}
+
+// Une ligne que le navigateur refuse est un nom que le serveur refuse : le
+// motif de D1 (agentwire.IsComposeEnvKey), un seul. Le cas doré ne le recopie pas, il
+// le dit ligne par ligne.
+func TestR_SEC_8_TheBrowserRefusesExactlyTheNamesTheServerRefuses(t *testing.T) {
+	allowed := agentwire.IsComposeEnvKey
+	refusedSeen := 0
+	for name, golden := range readDotenvGoldens(t) {
+		for _, variable := range golden.want.Variables {
+			refused := variable.Browser == "refused"
+			if refused {
+				refusedSeen++
+			}
+			if refused == allowed(variable.Name) {
+				t.Errorf("%s: %q browser %q, the server allows it: %v", name, variable.Name, variable.Browser, allowed(variable.Name))
+			}
+		}
+	}
+	if refusedSeen == 0 {
+		t.Fatal("no name refused by the browser: the test proves nothing")
+	}
+}
+
+// Les cas dorés se tiennent : chaque .env a son .json et l'inverse, un nom
+// n'y paraît qu'une fois, un cas refusé n'a aucune variable, browser ne
+// prend que "refused". Les 15 lignes de TestEnvSecrets_ReadsLikeCompose sont
+// le premier cas (le ticket les y range).
+func TestDotenvGoldens_EveryCaseHoldsItsShape(t *testing.T) {
+	cases := readDotenvGoldens(t)
+	jsonFiles, err := filepath.Glob(filepath.Join(dotenvGoldenDir, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, jsonFile := range jsonFiles {
+		if _, paired := cases[strings.TrimSuffix(filepath.Base(jsonFile), ".json")]; !paired {
+			t.Errorf("%s has no .env", jsonFile)
+		}
+	}
+	refusedCases, browserRefused := 0, 0
+	for name, golden := range cases {
+		if golden.want.Refused {
+			refusedCases++
+			if len(golden.want.Variables) != 0 {
+				t.Errorf("%s: a refused file gives no variable", name)
+			}
+		}
+		seen := map[string]bool{}
+		for _, variable := range golden.want.Variables {
+			if seen[variable.Name] {
+				t.Errorf("%s: %q twice", name, variable.Name)
+			}
+			seen[variable.Name] = true
+			switch variable.Browser {
+			case "":
+			case "refused":
+				browserRefused++
+			default:
+				t.Errorf("%s: %q browser %q", name, variable.Name, variable.Browser)
+			}
+		}
+	}
+	if refusedCases == 0 || browserRefused == 0 {
+		t.Fatalf("%d refused files, %d names refused by the browser: both are needed", refusedCases, browserRefused)
+	}
+	essai, found := cases["essai-compose"]
+	if !found {
+		t.Fatal("essai-compose: the 15 lines of the Compose trial are the first case")
+	}
+	names := slices.Sorted(maps.Keys(essai.want.values()))
+	if want := strings.Split("A B C D E F G H I J K L M N O", " "); !slices.Equal(names, want) {
+		t.Fatalf("essai-compose names %q, want %q", names, want)
+	}
+}
+
+// Ce qui tourne déjà : chaque valeur dorée d'au moins minSecretBytes est
+// une valeur qu'envSecrets masque. C'est la
+// preuve que les cas ont été écrits d'après la bibliothèque et non à la main.
+func TestDotenvGoldens_EnvSecretsMasksEveryGoldenValue(t *testing.T) {
+	for name, golden := range readDotenvGoldens(t) {
+		if golden.want.Refused {
+			continue
+		}
+		secrets := envSecrets(golden.env, discardLogger)
+		for _, variable := range golden.want.Variables {
+			if len(variable.Value) >= minSecretBytes && !slices.Contains(secrets, variable.Value) {
+				t.Errorf("%s: %s=%q is not what envSecrets reads (%q)", name, variable.Name, variable.Value, secrets)
+			}
+		}
+	}
+	// Négatif : Compose garde le commentaire après une tabulation ; le cas
+	// doré ne le coupe pas.
+	essai := readDotenvGoldens(t)["essai-compose"].want.values()
+	if essai["E"] != "tabsecret1\t# commentaire apres tab" {
+		t.Fatalf("E = %q: the tab comment belongs to the value", essai["E"])
 	}
 }

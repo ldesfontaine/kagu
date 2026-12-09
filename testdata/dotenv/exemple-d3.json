@@ -1,0 +1,21 @@
+{
+  "refused": false,
+  "variables": [
+    {
+      "name": "APP_URL",
+      "value": "https://monsite.exemple.fr"
+    },
+    {
+      "name": "MAIL_FROM",
+      "value": "site@exemple.fr"
+    },
+    {
+      "name": "DB_PASSWORD",
+      "value": ""
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "value": "sk_test_xxx"
+    }
+  ]
+}

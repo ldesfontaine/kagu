@@ -1,6 +1,7 @@
 import { errorKey, failureOf, type ApiError } from "../api/client";
 import type { Project, SecretVariable, ServiceRequest, UnitComposeFields } from "../api/directory";
-import { declaredSecret } from "./variables";
+import type { PasteChanges } from "./dotenv";
+import { declaredSecret, pastedSecret } from "./variables";
 
 // « Nouveau service › Une image » : ce que le serveur ne rend pas, l'écran le
 // juge avant l'envoi. Le serveur garde ses refus (directory.version_latest,
@@ -97,12 +98,14 @@ export function deployFailureOf(state: unknown): string | null {
 // memory_limit_invalid) ; ici seulement la forme : où couper le texte.
 export interface MoreSettings {
   variables: string;
+  // Ce qu'un .env collé a donné (R-D3-12) ; null : rien n'a été collé.
+  pasted: PasteChanges | null;
   health: string;
   memory: string;
   command: string;
 }
 
-export const noMoreSettings: MoreSettings = { variables: "", health: "", memory: "", command: "" };
+export const noMoreSettings: MoreSettings = { variables: "", pasted: null, health: "", memory: "", command: "" };
 
 // Une variable par ligne ; une ligne vide ou « # » est passée. « NOM=valeur »
 // est un réglage (l'env de l'unité, D3 §3) ; « NOM » seul est un secret : le
@@ -125,9 +128,12 @@ export function variablesOf(text: string): { settings: Record<string, string>; s
   return { settings, secrets };
 }
 
-// Les secrets que la saisie nomme : saisis, facultatifs (declaredSecret).
+// Les secrets que la saisie nomme, saisis et facultatifs (declaredSecret), puis
+// ceux d'un .env collé : un nom dit des deux côtés vaut ce que le collage dit.
 export function secretsOfSettings(settings: MoreSettings): SecretVariable[] {
-  return variablesOf(settings.variables).secrets.map((name) => declaredSecret(name, false));
+  const typed = variablesOf(settings.variables).secrets.map((name) => declaredSecret(name, false));
+  const pasted = (settings.pasted?.secrets ?? []).map((secret) => pastedSecret(secret, typed));
+  return [...typed.filter((secret) => !pasted.some((other) => other.name === secret.name)), ...pasted];
 }
 
 // Une commande s'écrit en arguments séparés par des blancs : jamais passée au
@@ -146,12 +152,13 @@ export function memoryFieldError(text: string): string | null {
   return text.trim() === "" || /^\d+$/.test(text.trim()) ? null : "directory.memory_limit_invalid";
 }
 
-export function composeFieldsOfSettings(settings: MoreSettings): Pick<UnitComposeFields, "command" | "memory_limit_mb" | "env" | "health"> {
+export function composeFieldsOfSettings(settings: MoreSettings): Pick<UnitComposeFields, "command" | "memory_limit_mb" | "env" | "env_help" | "health"> {
   const health = argumentsOf(settings.health);
   return {
     command: argumentsOf(settings.command),
     memory_limit_mb: memoryFieldError(settings.memory) === null ? Number(settings.memory.trim() || "0") : 0,
-    env: variablesOf(settings.variables).settings,
+    env: { ...variablesOf(settings.variables).settings, ...settings.pasted?.settings },
+    env_help: { ...settings.pasted?.settingHelp },
     health: health.length === 0 ? null : { test: health, ...defaultHealth },
   };
 }
