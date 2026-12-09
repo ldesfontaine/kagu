@@ -5171,6 +5171,7 @@ usage = "Usage: {command} setup [--domain name] [--proxy managed|existing] [--ss
 domain_question = "? Domain name for the interface (empty: local access only)  : "
 domain_generic = "This name is a default address (sslip.io, nip.io): the interface needs a domain of your own."
 option_needs_domain = "%s needs --domain: the SSH tunnel goes through neither a proxy nor an SSO."
+sso_needs_file_refs = "--sso needs --proxy existing: the {product} proxy route cites the SSO secret, which the agent does not fill in yet (T06-33). Nothing was done; rerun with --proxy existing and paste the route shown."
 proxy_unknown = "--proxy is managed (the {product} proxy) or existing (the proxy already in place)."
 proxy_ports_taken = "--proxy managed: port 80 or 443 is already taken (account %s); nothing is installed. Run it again with --proxy existing, or free them."
 bridge_missing = "the docker0 address cannot be read: %s"

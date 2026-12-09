@@ -1006,3 +1006,34 @@ func setupTerminal(answers string) terminalOpener {
 		return fakeTerminal(answers)()
 	}
 }
+
+// R-B1-1 : --sso sans --proxy existing est refusé avant tout geste, avec le
+// refus qui nomme --proxy existing et T06-33 ; setup.json reste ce qu'il était.
+func TestR_B1_1_SSOWithTheManagedProxyIsRefusedUntilFileRefs(t *testing.T) {
+	const sso = "https://sso.example.org/api/authz/forward-auth"
+	for _, args := range [][]string{
+		{"--domain", "kagu.example.org", "--sso", sso},
+		{"--domain", "kagu.example.org", "--proxy", "managed", "--sso", sso},
+	} {
+		b := newSetupBench(t)
+		out, err := b.run(noTerminal, "", args...)
+		var refused *refusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "--proxy existing") || !strings.Contains(refused.message, "T06-33") {
+			t.Fatalf("%v: got %v", args, err)
+		}
+		if len(b.system.calls) != 0 {
+			t.Fatalf("%v: setup did something: %q %v", args, out, b.system.calls)
+		}
+		if _, statErr := os.Stat(b.paths.stateFile); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Fatalf("%v: setup.json written: %v", args, statErr)
+		}
+	}
+
+	// Avec --proxy existing, le refus ne joue pas.
+	b := newSetupBench(t)
+	_, err := b.run(noTerminal, "", "--domain", "kagu.example.org", "--proxy", "existing", "--sso", sso)
+	var refused *refusal
+	if errors.As(err, &refused) && strings.Contains(refused.message, "T06-33") {
+		t.Fatalf("--proxy existing refused: %v", err)
+	}
+}
