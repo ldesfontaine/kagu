@@ -23,6 +23,7 @@ import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { FailureExits } from "../components/FailureExits";
+import { VariableTable } from "../components/VariableTable";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
 import { MachineDomains } from "../components/MachineDomains";
@@ -634,6 +635,22 @@ export function VisualSystem() {
           <section>
             <h2 className="side-label section-label">{t("directory.tab_versions")}</h2>
             <ReleasesSample />
+          </section>
+
+          <section>
+            <h2 className="side-label section-label">{t("variables.tab")}</h2>
+            <Card>
+              <CardBody>
+                <VariableTable
+                  units={[{ name: "n8n", env: { WEBHOOK_URL: "https://n8n.exemple.fr/", GENERIC_TIMEZONE: "Europe/Paris" } }]}
+                  variables={[
+                    { name: "DB_POSTGRESDB_PASSWORD", state: "set", required: true, birth: "generated" },
+                    { name: "N8N_SMTP_PASS", state: "missing", required: true, birth: "typed" },
+                    { name: "LEGACY_TOKEN", state: "undeclared", required: false, birth: "typed" },
+                  ]}
+                />
+              </CardBody>
+            </Card>
           </section>
 
           <section>

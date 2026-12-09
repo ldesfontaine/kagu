@@ -103,11 +103,13 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
   const releases = useServiceReleases(service.id).data;
   const releaseCount = releases?.releases.length ?? 0;
   const variables = useServiceVariables(service.id).data?.variables ?? [];
-  const tabs = serviceTabsOf(service.id, containers.length, releaseCount, service.addresses.length, variables.length);
+  // Un service sans secret a des réglages à montrer, et un « Ajouter… » à offrir.
+  const settingsCount = service.units.reduce((count, unit) => count + Object.keys(unit.env).length, 0);
+  const tabs = serviceTabsOf(service.id, containers.length, releaseCount, service.addresses.length, variables.length + settingsCount);
   const onLogs = useMatch(`/services/annuaire/:id/${logsSlug}`) !== null && containers.length > 0;
   const onVersions = useMatch(`/services/annuaire/:id/${versionsSlug}`) !== null && releaseCount > 0;
   const onAddresses = useMatch(`/services/annuaire/:id/${addressesSlug}`) !== null && service.addresses.length > 0;
-  const onVariables = useMatch(`/services/annuaire/:id/${variablesSlug}`) !== null && variables.length > 0;
+  const onVariables = useMatch(`/services/annuaire/:id/${variablesSlug}`) !== null && variables.length + settingsCount > 0;
   const machineLine = showMachine ? <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link> : null;
   return (
     <div className="service-page">
@@ -151,7 +153,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       ) : onAddresses ? (
         <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
       ) : onVariables ? (
-        <VariablesTab variables={variables} />
+        <VariablesTab service={service} variables={variables} />
       ) : (
         <ServiceOverview service={service} projects={projects} gap={gap} />
       )}

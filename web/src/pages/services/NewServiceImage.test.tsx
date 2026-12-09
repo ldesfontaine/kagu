@@ -125,6 +125,12 @@ describe("Nouveau service › Une image", () => {
     }
   });
 
+  test("« Plus de réglages » : l'entrée Variables dit ce qui est réglage et ce qui est secret (variables du service, D3)", () => {
+    const markup = render(1);
+    const fold = /<details[\s\S]*<\/details>/.exec(markup)?.[0] ?? "";
+    expect(fold).toContain("service.variables_help");
+  });
+
   test("une erreur de lecture du port s'affiche comme une erreur, pas comme « aucun port »", () => {
     proposalRead = "failed";
     const failed = shown(render(1));
