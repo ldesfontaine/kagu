@@ -739,6 +739,7 @@ func unitOf(id, serviceID string, definition UnitDefinition, kept []DataMount, i
 		Entrypoint:      slices.Clone(definition.Entrypoint),
 		MemoryLimitMB:   definition.MemoryLimitMB,
 		Env:             maps.Clone(definition.Env),
+		EnvHelp:         maps.Clone(definition.EnvHelp),
 		Expose:          slices.Clone(definition.Expose),
 		DependsOn:       slices.Clone(definition.DependsOn),
 		Health:          definition.Health.Clone(),

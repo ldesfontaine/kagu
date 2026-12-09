@@ -313,7 +313,7 @@ func definitionOf(entry Service, machineID, environmentID string) directory.Serv
 			ContainerName: unit.ContainerName, SystemdUnit: unit.SystemdUnit, Ports: slices.Clone(unit.Ports),
 			DataMounts: slices.Clone(unit.DataMounts), Command: slices.Clone(unit.Command),
 			Entrypoint: slices.Clone(unit.Entrypoint), MemoryLimitMB: unit.MemoryLimitMB, UpdatePolicy: unit.Updates,
-			Env: maps.Clone(unit.Env), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
+			Env: maps.Clone(unit.Env), EnvHelp: maps.Clone(unit.EnvHelp), Expose: slices.Clone(unit.Expose), DependsOn: slices.Clone(unit.DependsOn), Health: unit.Health.Clone(),
 			Files: slices.Clone(unit.Files), ConfDir: unit.ConfDir,
 			PreDeploy: slices.Clone(unit.PreDeploy), MigratesOnStart: unit.MigratesOnStart,
 		})

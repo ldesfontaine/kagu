@@ -1,0 +1,69 @@
+{
+  "refused": false,
+  "variables": [
+    {
+      "name": "BASE",
+      "value": "un"
+    },
+    {
+      "name": "BRACED",
+      "value": "un"
+    },
+    {
+      "name": "BARE",
+      "value": "un"
+    },
+    {
+      "name": "INSIDE",
+      "value": "xuny"
+    },
+    {
+      "name": "SINGLE",
+      "value": "x${BASE}y"
+    },
+    {
+      "name": "DEFAULT_SET",
+      "value": "un"
+    },
+    {
+      "name": "DEFAULT_UNSET",
+      "value": "defaut"
+    },
+    {
+      "name": "DASH_UNSET",
+      "value": "d"
+    },
+    {
+      "name": "PLUS_SET",
+      "value": "alt"
+    },
+    {
+      "name": "PLUS_UNSET",
+      "value": ""
+    },
+    {
+      "name": "UNSET_EMPTY",
+      "value": ""
+    },
+    {
+      "name": "LATER",
+      "value": ""
+    },
+    {
+      "name": "DEFINED_AFTER",
+      "value": "tard"
+    },
+    {
+      "name": "MULTI",
+      "value": "sur\ndeux un"
+    },
+    {
+      "name": "CHAINED",
+      "value": "unun"
+    },
+    {
+      "name": "REQUIRED_SET",
+      "value": "un"
+    }
+  ]
+}

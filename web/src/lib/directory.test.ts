@@ -39,8 +39,8 @@ function nextcloud(): DeclaredService {
     declared_by: "operator",
     provides: [],
     units: [
-      { id: "unit_1", name: "app", kind: "container", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [{ name: "data", path: "/var/www/html", dir: "app" }], ports: ["8080:80", "443/tcp"], update_policy: "hold", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null, observed: null },
-      { id: "unit_2", name: "db", kind: "container", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null, observed: null },
+      { id: "unit_1", name: "app", kind: "container", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [{ name: "data", path: "/var/www/html", dir: "app" }], ports: ["8080:80", "443/tcp"], update_policy: "hold", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, env_help: {}, expose: [], depends_on: [], health: null, observed: null },
+      { id: "unit_2", name: "db", kind: "container", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, env_help: {}, expose: [], depends_on: [], health: null, observed: null },
     ],
     environment_id: "env_1",
     project_id: "prj_1",
@@ -103,8 +103,8 @@ describe("serviceRequestOf", () => {
       public_url: "",
       provides: [],
       units: [
-        { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [{ name: "data", path: "/var/www/html" }], ports: ["8080:80", "443/tcp"], update_policy: "hold", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null },
-        { id: "unit_2", name: "db", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, expose: [], depends_on: [], health: null },
+        { id: "unit_1", name: "app", image: "nextcloud", version: "29.0.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [{ name: "data", path: "/var/www/html" }], ports: ["8080:80", "443/tcp"], update_policy: "hold", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, env_help: {}, expose: [], depends_on: [], health: null },
+        { id: "unit_2", name: "db", image: "postgres", version: "16.4", digest: "", container_name: "", systemd_unit: "", data_mounts: [], ports: [], update_policy: "watch", command: [], entrypoint: [], memory_limit_mb: 0, env: {}, env_help: {}, expose: [], depends_on: [], health: null },
       ],
       environment_id: "env_1",
       // Une édition remplace la déclaration entière : sans elles, elle les effacerait.

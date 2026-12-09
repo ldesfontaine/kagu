@@ -256,6 +256,9 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 		if len(item.Env) > 0 {
 			entry.add("env", environmentNode(item.Env))
 		}
+		if len(item.EnvHelp) > 0 {
+			entry.add("env_help", environmentNode(item.EnvHelp))
+		}
 		if len(item.Expose) > 0 {
 			entry.add("expose", shortList(item.Expose, quoted))
 		}
