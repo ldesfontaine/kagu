@@ -43,16 +43,24 @@ func readyRestoreServiceBench(t *testing.T) *restoreServiceBench {
 	}
 	bench.serviceID = e2eDeployedService(t, bench.testServer, bench.source, resticSourceID, "cloud", "29.0.4")
 	backupID := bench.createServiceBackup(t)
-	run := callAPI(bench.Server, http.MethodPost, "/api/machines/"+resticSourceID+"/restic-backups/"+backupID+"/actions/run", map[string]any{})
+	bench.backUpService(t, backupID, folderSnapshot, func() agentwire.OrderBody { return nextOrder(t, bench.source) })
+	return &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
+}
+
+// backUpService lance la sauvegarde et fait rapporter à la source qu'elle a
+// réussi, avec l'instantané de son dossier ; nextOrder lit l'ordre qui lui
+// part (le flux de la source, ou son robinet).
+func (b *resticBench) backUpService(t *testing.T, backupID, snapshot string, nextOrder func() agentwire.OrderBody) {
+	t.Helper()
+	run := callAPI(b.Server, http.MethodPost, "/api/machines/"+resticSourceID+"/restic-backups/"+backupID+"/actions/run", map[string]any{})
 	if run.Code != http.StatusCreated {
 		t.Fatalf("run: %d %s", run.Code, run.Body.String())
 	}
-	order := nextOrder(t, bench.source)
-	bench.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(folderSnapshot)})
+	order := nextOrder()
+	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(snapshot)})
 	// Le dépôt est libéré derrière le rapport, quand le suivi du passage finit :
 	// sans cette attente, le premier geste d'un test peut prendre 409 sous charge.
-	bench.restic.WaitBackground()
-	return &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
+	b.restic.WaitBackground()
 }
 
 // backupReport : ce que la source rapporte d'une sauvegarde de service réussie,

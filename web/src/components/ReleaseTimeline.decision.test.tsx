@@ -40,6 +40,7 @@ function release(number: number, state: ReleaseState, over: Partial<ServiceRelea
     pre_deploy_ran: false,
     revertible: false,
     revert_refusal: "",
+    revert_data_refusal: "",
     ...over,
   };
 }
@@ -47,7 +48,7 @@ function release(number: number, state: ReleaseState, over: Partial<ServiceRelea
 function render(releases: ServiceRelease[]): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <ReleaseTimeline serviceID="svc_1" releases={releases} now={Date.parse(at)} />
+      <ReleaseTimeline serviceID="svc_1" serviceName="blog" releases={releases} now={Date.parse(at)} />
     </MemoryRouter>,
   );
 }

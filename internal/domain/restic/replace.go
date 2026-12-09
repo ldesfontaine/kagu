@@ -199,7 +199,7 @@ func (s *Service) replacedServices(ctx context.Context, lostID string) ([]replac
 		if err != nil {
 			return nil, fmt.Errorf("get declared service: %w", err)
 		}
-		params, err := s.restoreParams(ctx, current, service, agentwire.RestoreModeReplace)
+		params, err := s.restoreParams(ctx, current, service, agentwire.RestoreModeReplace, pass)
 		if errors.Is(err, ErrRestoreNotDeployed) || errors.Is(err, ErrRestoreNoSnapshot) {
 			continue
 		}

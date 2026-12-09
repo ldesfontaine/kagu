@@ -3156,7 +3156,7 @@ celui-là.
 | --- | --- | --- |
 | Niveau | 2 : un jeton dépose une demande, la personne la confirme | **3** : la personne seule, en **tapant le nom du service** |
 | Route | `POST …/restic-backups/{backup}/actions/restore`, corps `{trial: true}` (verbe `restic.backup.restore`) | Sa propre route `POST …/restic-backups/{backup}/actions/restore-in-place`, corps `{name}` : verbe `restic.backup.restore_in_place` du registre, niveau 3, `Token: false` avec sa raison ; **403 à tout jeton**, rendu par la liste blanche avant le handler, et une demande de `restic.backup.restore` qui porterait `in_place` est refusée au dépôt comme champ inconnu ; sans le nom exact, 422 `restic.restore_name_mismatch`, rien ne part |
-| Ce qui part | Un seul ordre `restic.restore@2` : mode `beside`, `trial`, une partie par instantané | Une **chaîne** (`action.Chain`, sujet `restore:<sauvegarde>:<id>`) : arrêter le service (s'il tourne), **instantané de sûreté**, restaurer, relancer, **juger la santé** (`step.restore.health`, T09-16). Chaque maillon est une étape cochée de `gesture_steps` ; `GET …/restorations/{subject}` les rend, avec `finished` et `note` (la clé de la phrase que l'écran ajoute quand la santé a arrêté la chaîne, vide sinon) |
+| Ce qui part | Un seul ordre `restic.restore@2` : mode `beside`, `trial`, une partie par instantané | Une **chaîne** (`action.Chain`, sujet `restore:<sauvegarde>:<id>`) : arrêter le service (s'il tourne), **instantané de sûreté**, restaurer, relancer, **juger la santé** (`step.restore.health`, T09-16). Chaque maillon est une étape cochée de `gesture_steps` ; `GET …/restorations/{subject}` les rend, avec `finished` et `note` (`restic.RestoreNoteOf` : la clé de la phrase que l'écran ajoute selon le maillon qui a arrêté la chaîne, `backup.restore_in_place_nothing_changed` pour l'arrêt, `_stopped` pour la sûreté, `_unhealthy` pour la santé, `_safety_kept` pour les autres ; vide tant qu'elle va ou si elle a fini) |
 | Ce que l'agent fait | Restaure chaque partie dans un dossier temporaire voisin, **mesure** (fichiers, octets), lit **la fin de chaque export SQL** (le marqueur de l'outil, `pg_dumpall` ou `mariadb-dump`, en dernière ligne qui dit quelque chose : les lignes `--` vides de clôture de `pg_dumpall` ne comptent pas ; complet, coupé, ou « non vérifiable » pour une archive mongo), puis **efface la copie**. Un export coupé fait échouer l'essai (`dump_failed`) | Remplace le dossier du service par celui de l'instantané (l'ancien est déplacé, effacé seulement quand le nouveau est en place) et dépose les exports des bases **dans** ce dossier |
 | Place libre | `restic stats --mode restore-size` contre `fsx.FreeBytesUnder` : sans la place, **refusé** avec `disk_full`, avant de restaurer | Pareil : le dossier d'avant reste |
 | Où | La destination vient **du service** (l'agent déduit son dossier sous la racine des services), jamais d'un chemin de l'ordre : l'écrasement d'un chemin libre n'existe pas. Il faut `files.write` sur la racine des services (on écrit dans le parent du dossier) | |
@@ -3181,14 +3181,17 @@ temps : `service_unhealthy`, étape rouge, **rien n'est relancé, remis ni
 retiré** (pas de retour en arrière : il n'y a pas de version d'avant à
 reprendre), le journal des conteneurs en défaut part avec l'échec (valeurs de
 l'`.env` masquées), et l'écran dit que le service est laissé tel quel et que
-l'instantané de sûreté est gardé. L'ordre ne change pas la vie du service. T09-15
-réemploie ce maillon.
+l'instantané de sûreté est gardé. L'ordre ne change pas la vie du service. Le
+retour aux données d'avant (« Revenir à une version choisie ») réemploie ce
+maillon.
 
 | Ce que ça coûte | Ce que ça rapporte |
 | --- | --- |
 | Un maillon de plus : jusqu'à 5 minutes de service tenu par le verrou (aucun geste ne passe) ; la file des ordres longs de la machine n'attend pas (R-D1-6), comme pour la fenêtre d'une montée | La restauration ne finit pas « réussie » sur un service qui boucle |
-| Pas de reprise automatique : un service malsain reste malsain | L'état restauré est gardé tel quel pour qu'on le regarde ; l'instantané de sûreté reste là | « Revenir aussi aux données d'avant »
-(R-D2-14) n'en fait pas partie : c'est T09-15.
+| Pas de reprise automatique : un service malsain reste malsain | L'état restauré est gardé tel quel pour qu'on le regarde ; l'instantané de sûreté reste là |
+
+« Revenir aussi aux données d'avant » (R-D2-14) n'en fait pas partie : c'est
+« Revenir aussi aux données d'avant » plus bas, sous « Revenir à une version choisie ».
 
 | Ce que ça coûte | Ce que ça rapporte |
 | --- | --- |
@@ -3856,8 +3859,8 @@ un journal peut contenir un secret qu'il ne reconnaît pas.
 ### Revenir à une version choisie
 
 > T06-19. Une personne choisit la version ; l'agent ne revient seul qu'à
-> l'active (ci-dessus). Les données ne reviennent pas : le second choix de la
-> fenêtre attend la restauration en place (T09-15).
+> l'active (ci-dessus). Les données ne reviennent pas, sauf au second choix de
+> la fenêtre (T09-15, « Revenir aussi aux données d'avant » plus bas).
 
 `POST /api/directory/services/{id}/actions/revert {"number": N}`, verbe
 `service.revert` (niveau 1, inverse lui-même : revenir à la version quittée ;
@@ -3887,7 +3890,8 @@ monter une unité reste permis (`deploy.unit_pinned_digest` ne s'applique pas).
 **À l'écran** : onglet Versions, « Revenir à cette version » sur une version
 dont l'API dit `revertible` ; la fenêtre (`PickList`) a deux choix,
 « Garder les données d'aujourd'hui » coché, « Revenir aussi aux données
-d'avant » grisé avec sa raison. La fenêtre nomme la version par son nom
+d'avant » grisé avec sa raison quand l'API la rend (`revert_data_refusal`).
+La fenêtre nomme la version par son nom
 montré (`shown_label`, T06-21) ; le rang ne sert qu'à la viser. La nouvelle
 version porte le nom de celle qu'elle reprend.
 
@@ -3901,6 +3905,51 @@ aussi le rapprochement et le direct de l'annuaire.
 | Une version d'avant T06-17 (sans empreinte) ne se reprend pas | Un tag déplacé ne rend jamais une autre image |
 | La transaction du run écrit l'annuaire (store → `deploy.RevertedService`) | Un retour refusé ne laisse pas une déclaration réécrite sans version |
 | La déclaration rendue est calculée deux fois (avant l'envoi, puis dans la transaction) | Le rendu est jugé avant toute écriture ; une édition entre les deux écrit la déclaration du moment, rendue un instant plus tôt |
+
+### Revenir aussi aux données d'avant
+
+> T09-15. Second choix de « Revenir » (R-VIE-10, R-D2-14) : la version revient
+> **et** les données reviennent à celles d'avant le déploiement qui l'a
+> remplacée. Jamais d'office ; tout ce qui a été écrit depuis est perdu, et
+> l'écran le dit avant de confirmer.
+
+| Ce qui | Comment |
+| --- | --- |
+| Le geste | `POST /api/directory/services/{id}/actions/revert-with-data`, corps `{number, name}` : verbe `service.revert_with_data`, **niveau 3**, fermé aux jetons (403, avant le handler). `name` est le nom du service, retapé (`422 deploy.revert_name_mismatch`). Réponse `202 {machine_id, backup_id, subject}` : la restauration en place que la chaîne mène |
+| Les étapes | Celles de la restauration en place qu'il mène : `GET /api/machines/{machine_id}/restic-backups/{backup_id}/restorations/{subject}`, `{steps, finished, note}`. **Aucune route de plus** : la lecture reste dans `readsClosedToTokens` sans relever son plafond (54). Lecture de session, fermée aux jetons. Un sujet d'une autre sauvegarde, ou qui n'est pas une restauration : 404 |
+| Quand il s'ouvre | `deploy.Service.RevertWithDataRefusal`, rendu par la liste des versions (`revert_data_refusal`, vide si ouvert). Il s'ouvre quand une sauvegarde **réussie** du service a fini **avant la demande du déploiement qui a remplacé** la version visée. Ce déploiement est `deploy.ReplacedBy` : la première version plus récente qui n'est ni en échec ni refusée (elle n'a rien remplacé : la précédente tournait encore). La sauvegarde est `restic.RestorePointBefore`, parmi les lignes du service : si ce déploiement a commencé par sa sauvegarde d'avant (T09-11), le passage dont le `run_id` est celui du **premier maillon** de sa chaîne `deploy:` (`deploy.backupBeforeRunOf`, lu par `store.ChainStepsOfRun` depuis le `run_id` de la version) ; sinon le dernier passage réussi dont `finished_at` ≤ `requested_at` de cette version. Le `run_id` ne dépend pas de l'horloge de l'agent qui date la fin du passage. **Aucune colonne** : `restic_runs`, `service_releases` et `gesture_steps` suffisent (ARB-78). Sans passage de cette époque : `restic.restore_no_point` ; passage sans l'instantané de chaque partie : `restic.restore_no_snapshot`, on ne saute pas à un plus ancien |
+| La chaîne | `deploy.Service.RevertWithData`, `action.Chain` sous le sujet que `restic.PrepareRestoreInPlace` tire, celui d'une restauration en place (`restore:<sauvegarde>:<id>`), dans cet ordre lu dans `gesture_steps` : arrêter le service s'il tourne (`step.restore.stop`), instantané de sûreté (`step.restore.safety`), `restic.restore` **en place** avec l'identifiant de chaque partie du passage choisi (`step.restore.data`), `docker.update` vers la version, épinglée par ses empreintes, sans la sauvegarde d'avant déploiement (`step.files`, audit `backup_before: skipped` : l'état présent est déjà gardé), santé (`step.restore.health`, le maillon de la restauration en place) |
+| Qui écrit quoi | La chaîne est écrite dans `deploy` ; ses maillons « sûreté » et « données » sont ceux de `restic` (`PrepareRestoreInPlace` : `InPlaceRestore{Subject, Safety, Data, Release}`, les mêmes que ceux de `RestoreInPlace`), qui juge aussi le droit, l'agent et réserve le dépôt. Le **déploiement de la version** est `deploy.prepareRevert` + `sendOrder`, ce que `Revert` envoie |
+| Tout se juge avant le premier maillon (R-B2-8) | Nom, point de restauration, droit `restic.restore`, agent qui annonce `restic.restore@2` et `docker.health`, retour jugé comme `Revert` (`prepareRevert` : version, empreintes, rendu, filet). Un refus ne laisse **aucun service arrêté** |
+| Un maillon en échec | La chaîne s'arrête. Le service reste **tel que le maillon l'a laissé** : arrêté si les données ont échoué ; si c'est la version, le service est dans l'état que le filet de toute montée a laissé (R-VIE-3, R-VIE-4 : revenu à la version quittée, ou en attente d'une décision), sur les données d'avant. L'**instantané de sûreté** est gardé (il est dans l'historique de la sauvegarde). `note` dit lequel, comme pour la restauration en place (`restic.RestoreNoteOf`) ; la version en échec a sa note, `backup.restore_in_place_version_failed` |
+| Audit | `restic_backup.restore` (mode `in_place`, instantanés `genre:identifiant`, sujet) puis `action.order` du `docker.update` |
+
+L'ordre est celui de R-VIE-10 : **restaurer, puis déployer**, jamais l'inverse
+(restaurer des fichiers de base sous une base qui tourne la corrompt).
+L'identifiant d'instantané est celui de **chaque partie** du passage, jamais
+`latest` : l'instantané de sûreté, pris juste avant, serait « le dernier ».
+Le dépôt reste réservé (`ErrBackupRunning` pour une sauvegarde qui voudrait
+partir) jusqu'à la fin de la chaîne, quelle qu'en soit l'issue.
+
+**À l'écran** : le second choix, choisi, demande le nom du service retapé ; les
+étapes (`ChainTrail`) s'affichent sous la liste des versions et sont relues tant
+que `finished` est faux.
+
+| Ce que ça coûte | Ce que ça rapporte |
+| --- | --- |
+| Tout ce qui a été écrit depuis le déploiement est perdu pour le service (l'instantané de sûreté le garde, sur un stockage verrouillé) | Une version et des données qui se correspondent : une migration ratée se défait |
+| Le service est arrêté le temps de la chaîne, plus la fenêtre de santé de la version (jusqu'à 5 minutes) | Jamais des données restaurées sous un service qui tourne |
+| Si la santé de `docker.update` est mauvaise, l'agent revient seul à la version qui tournait (R-VIE-3) : sur les données restaurées | Le filet de toute montée ne change pas ; le service n'est pas laissé cassé. L'instantané de sûreté reste là |
+| Un jeton ne peut pas : il ne revient qu'à la version | Le geste qui perd des données est celui d'une personne qui tape le nom |
+| Les exports de bases sont déposés dans le dossier, pas importés ; les volumes ne reviennent pas (comme la restauration en place) | On ne casse pas une base en marche |
+
+Bancs : `server/api_revert_data_test.go` (`TestR_VIE_10_*`, `TestR_D2_14_*`,
+`TestR_SAUV_7_TheDataOfBeforeAreThoseOfTheBackupBeforeTheDeployment`,
+`TestR_B2_8_ARevertWithDataOnAnOldSourceStopsNothing`), `deploy/revert_data_test.go`,
+`restic/restore_service_test.go` (`TestR_VIE_10_TheScreenSaysWhatTheFailedLinkLeftBehind`).
+Essai réel : E09-23 se joue sur le banc (M-NU `kagu-svc`, S3-VERROU, WordPress) ;
+Raph le joue à la campagne de l'étape, une fois ses tickets fusionnés (`14-essais.md`
+§1 du dossier v2, « Quand » et « Qui ») ; le ticket, fait sans accès au homelab, ne l'a pas joué.
 
 ### Commandes d'avant, migration au démarrage et premier démarrage
 

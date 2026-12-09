@@ -46,6 +46,7 @@ import { Select } from "../components/Select";
 import { DangerZone, SettingFoot, SettingRow } from "../components/SettingRow";
 import { ServiceMark } from "../components/ServiceMark";
 import { StatusPill } from "../components/StatusPill";
+import { ChainTrail } from "../components/ChainTrail";
 import { StepTrail } from "../components/StepTrail";
 import { List, RowLink, RowText, RowWhen, Table } from "../components/Table";
 import { Tile, TileGrid } from "../components/Tile";
@@ -697,6 +698,7 @@ export function VisualSystem() {
                 <div className="stack gap-10">
                   <StepTrail steps={sampleSteps} />
                   <StepTrail steps={sampleFailure} />
+                  <ChainTrail chain={{ steps: sampleFailure.map((one) => ({ ...one, run_id: null })), finished: true, note: "backup.restore_in_place_safety_kept" }} />
                 </div>
               </CardBody>
             </Card>
@@ -737,7 +739,7 @@ function ReleasesSample() {
     const at = new Date(now - hoursAgo * 3600_000).toISOString();
     return {
       number, label, shown_label: label, state, image_digests: null, judged_by: "none", reason, run_id: null, actor_kind: "operator", actor_name: "lucas",
-      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, pre_deploy_ran: false, revertible, revert_refusal: "",
+      compose_sha256: "", snapshot: {}, requested_at: at, settled_at: at, reverts_number: null, pre_deploy_ran: false, revertible, revert_refusal: "", revert_data_refusal: "",
     };
   };
   const releases = [
@@ -746,16 +748,19 @@ function ReleasesSample() {
     release(2, "5.95", "superseded", 24 * 8, "", true),
     release(1, "5.94", "superseded", 24 * 30, "", true),
   ];
-  const firstName = releases[releases.length - 1]?.shown_label ?? "";
+  const firstRelease = releases[releases.length - 1];
+  const firstName = firstRelease?.shown_label ?? "";
   return (
     <Card>
       <CardHeader title={t("directory.tab_versions")} aside={t("directory.releases_text")} />
-      <ReleaseTimeline serviceID="svc_vitrine" releases={releases} now={now} />
+      <ReleaseTimeline serviceID="svc_vitrine" serviceName="vitrine" releases={releases} now={now} />
       <CardBody>
         <Button icon="refresh" onClick={() => setReverting(true)}>
           {t("service.revert_to", firstName)}
         </Button>
-        {reverting && <RevertWindow serviceID="svc_vitrine" number={1} name={firstName} onClose={() => setReverting(false)} />}
+        {reverting && firstRelease !== undefined && (
+          <RevertWindow serviceID="svc_vitrine" serviceName="vitrine" release={firstRelease} onStarted={() => undefined} onClose={() => setReverting(false)} />
+        )}
         <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
       </CardBody>
     </Card>

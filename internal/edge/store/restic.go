@@ -20,7 +20,7 @@ var (
 )
 
 // MaxResticRunsPerBackup borne l'historique d'une sauvegarde restic.
-const MaxResticRunsPerBackup = 60
+const MaxResticRunsPerBackup = restic.RunsKept
 
 const resticTargetColumns = `t.machine_id, m.name, t.requested_host, t.requested_port, t.requested_dir, t.requested_at,
 	t.setup_run_id, t.state, t.reason, t.version, t.host, t.port, t.certificate, t.fingerprint, t.repo_bytes,
