@@ -229,6 +229,41 @@ func TestR_A4_13_ARepositoryChangeOrANewUnitByTokenBecomesARequest(t *testing.T)
 	}
 }
 
+// R-D3-11 (Lucas 6 déc., ARB-82) : par jeton, un alias ajouté fait écrire la
+// valeur sous un autre nom : 202 et une demande qui nomme le champ, l'annuaire
+// inchangé. La même déclaration qui n'ajoute que le nom agit, 200.
+func TestR_D3_11_AnAliasByTokenBecomesARequest(t *testing.T) {
+	b := newDeclareBench(t)
+	password := directory.Variable{Name: "DB_PASSWORD", Required: true, Birth: directory.BirthTyped}
+
+	aliased := b.blogDeclare
+	aliasedPassword := password
+	aliasedPassword.Aliases = []string{"POSTGRES_PASSWORD"}
+	aliased.Variables = []directory.Variable{aliasedPassword}
+	reply := requireRequest(t, "alias", b.update(b.bearer, b.blog, bodyOf(t, aliased)))
+	if now := b.declaration(t, b.blog); len(now.Variables) != 0 {
+		t.Fatalf("the directory changed: %+v", now.Variables)
+	}
+	pending := b.pendingRequests(t)
+	index := slices.IndexFunc(pending, func(request verbRequestJSON) bool { return request.ID == reply.RequestID })
+	if index < 0 || pending[index].Declaration == nil {
+		t.Fatalf("the request carries no diff: %+v", pending)
+	}
+	redefines := pending[index].Declaration.Redefines
+	if len(redefines) != 1 || redefines[0] != (declarationFieldJSON{Field: "variables[DB_PASSWORD].aliases", Before: "", After: "POSTGRES_PASSWORD"}) {
+		t.Fatalf("redefines %+v", redefines)
+	}
+
+	named := b.blogDeclare
+	named.Variables = []directory.Variable{password}
+	if acted := b.update(b.bearer, b.blog, bodyOf(t, named)); acted.Code != http.StatusOK {
+		t.Fatalf("name only: %d %s, want 200", acted.Code, acted.Body.String())
+	}
+	if now := b.declaration(t, b.blog); len(now.Variables) != 1 || now.Variables[0].Name != "DB_PASSWORD" {
+		t.Fatalf("the name was not declared: %+v", now.Variables)
+	}
+}
+
 // R-C1-12 : seule une version (et l'empreinte) d'une image du même dépôt agit
 // au niveau 1 ; le dépôt se juge par registry.Parse, une autre écriture du
 // même dépôt reste le même. L'opérateur, lui, déclare sans demande.

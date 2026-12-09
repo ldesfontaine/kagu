@@ -488,3 +488,13 @@ func (db *DB) ListResticEnvironments(ctx context.Context) ([]restic.EnvironmentR
 		return environment, err
 	})
 }
+
+// CountExternalDestinations compte les destinations de sauvegarde : le
+// catalogue dit « sans sauvegarde » tant qu'il n'y en a aucune (R-SAUV-5).
+func (db *DB) CountExternalDestinations(ctx context.Context) (int, error) {
+	var count int
+	if err := db.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_destinations`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count external destinations: %w", err)
+	}
+	return count, nil
+}

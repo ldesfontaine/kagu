@@ -56,6 +56,20 @@ test("écran /services/annuaire/:id/versions", async ({ page, findings }) => {
   await exerciseScreen(page, new URL(page.url()).pathname, findings);
 });
 
+// L'onglet Variables n'existe qu'à partir d'une variable déclarée : agora, des
+// données fictives, en déclare une ; la visite passe par un clic sur l'onglet.
+test("écran /services/annuaire/:id/variables", async ({ page, findings }) => {
+  test.setTimeout(Number(process.env.E2E_TEST_TIMEOUT ?? 20 * 60_000));
+  trackVisits(page);
+  const answer = (await (await page.request.get("/api/directory/services")).json()) as { services: { id: string; name: string }[] };
+  const agora = answer.services.find((candidate) => candidate.name === "agora");
+  expect(agora, "le service agora des données fictives").toBeDefined();
+  await page.goto(`/services/annuaire/${agora?.id}`);
+  await page.locator("nav.tabs").getByRole("link", { name: label("variables.tab"), exact: true }).click();
+  await expect(page).toHaveURL(/\/services\/annuaire\/[^/]+\/variables$/);
+  await exerciseScreen(page, new URL(page.url()).pathname, findings);
+});
+
 test("chaque route du routeur a été visitée", () => {
   const missing = declaredRoutes().filter((route) => !(route in unreachedRoutes) && !recordedVisits().some((path) => matchesRoute(route, path)));
   expect(missing, "routes que ni un lien ni un bouton n'a menées").toEqual([]);

@@ -21,7 +21,7 @@ import (
 
 const (
 	protectedHost = "wiki.example.org"
-	ssoSecret     = "temoin-secret-sso-0b7e5a" // gitleaks:allow
+	ssoSecret     = "temoin-secret-sso-0b7e5a"         // gitleaks:allow
 	addressSecret = "temoin-mot-de-passe-adresse-3f81" // gitleaks:allow
 )
 

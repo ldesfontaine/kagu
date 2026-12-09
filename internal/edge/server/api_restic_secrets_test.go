@@ -119,9 +119,9 @@ func (tap *orderTap) text() string {
 
 // dumpDatabase relit chaque table de la base, chaque valeur en texte : ce
 // qu'un « sqlite3 .dump » montrerait.
-func dumpDatabase(t *testing.T, bench *testServer) string {
+func dumpDatabase(t *testing.T, ts *testServer) string {
 	t.Helper()
-	path := filepath.Join(bench.state.Name(), brand.DatabaseFile)
+	path := filepath.Join(ts.state.Name(), brand.DatabaseFile)
 	reader, err := sql.Open("sqlite", "file:"+path+"?"+url.Values{"mode": {"ro"}}.Encode())
 	if err != nil {
 		t.Fatal(err)

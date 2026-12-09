@@ -262,6 +262,7 @@ func serviceOf(item directory.Service, addresses []Address) Service {
 		Origin:         item.Origin,
 		ComposeProject: item.ComposeProject,
 		PublicURL:      item.PublicURL,
+		Variables:      directory.DeclaredVariables(item.Variables),
 		Addresses:      addresses,
 		FirstStart:     item.FirstStart,
 	}

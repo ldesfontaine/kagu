@@ -26,6 +26,8 @@ import { PlanWizard } from "./pages/backups/PlanWizard";
 import { ResticEditModal } from "./pages/backups/ResticEditModal";
 import { ResticWizard } from "./pages/backups/ResticWizard";
 import { TargetModal } from "./pages/backups/TargetModal";
+import { CatalogPage } from "./pages/Catalog";
+import { ModelSheet } from "./pages/CatalogModel";
 import { ContainerPage } from "./pages/Container";
 import { DeclaredServicePage } from "./pages/DeclaredService";
 import { FirewallPage } from "./pages/Firewall";
@@ -121,6 +123,9 @@ export function App() {
         </Route>
         <Route path="projets/:id" element={<ProjectPage />} />
         {/* La recherche à plat : « Services » n'est plus une entrée de la barre. */}
+        <Route path="catalogue" element={<CatalogPage />} />
+        <Route path="catalogue/:name" element={<ModelSheet />} />
+
         <Route path="services" element={<Services />}>
           <Route path="nouveau" element={<NewServiceImage />} />
           <Route path="annuaire/nouveau" element={<ServiceWizard />} />
@@ -141,6 +146,8 @@ export function App() {
           <Route path="journaux" element={null} />
           {/* L'onglet Adresses, de même, dès que le service a une adresse. */}
           <Route path="adresses" element={null} />
+          {/* L'onglet Variables, dès qu'une variable existe. */}
+          <Route path="variables" element={null} />
         </Route>
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />

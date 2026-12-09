@@ -63,6 +63,8 @@ GET /api/containers/{id}/transitions
 GET /api/containers/{id}/logs
 GET /api/containers/{id}/logs/stream
 GET /api/directory/services
+GET /api/catalog
+GET /api/catalog/{name}
 POST /api/catalog/install
 POST /api/catalog/import
 POST /api/directory/services
@@ -72,6 +74,7 @@ DELETE /api/directory/services/{id}
 GET /api/directory/services/{id}/delete-plan
 GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
+GET /api/directory/services/{id}/variables
 GET /api/directory/services/{id}/releases
 GET /api/directory/services/{id}/releases/{number}
 PUT /api/directory/services/{id}/releases/{number}/label

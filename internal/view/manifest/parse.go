@@ -411,7 +411,7 @@ func (r *fileReader) readEnvironments(node *yaml.Node) []Environment {
 // fileServiceKeys sont les clés d'un service d'un fichier ; seule la version 1
 // leur fait nommer leurs projets.
 func fileServiceKeys(version int) []string {
-	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "first_start", "units"}
+	known := []string{"id", "machine", "name", "title", "nature", "category", "origin", "compose_project", "public_url", "addresses", "provides", "variables", "first_start", "units"}
 	if version == VersionOne {
 		known = append(known, "projects")
 	}
@@ -458,6 +458,8 @@ func (r *fileReader) readService(entry *yaml.Node, known []string, version int) 
 			}
 		case "projects":
 			service.Projects = r.texts(value, key)
+		case "variables":
+			service.Variables = r.readVariables(value)
 		case "first_start":
 			service.FirstStart = r.readFirstStart(value)
 		case "units":
@@ -600,6 +602,37 @@ func (r *fileReader) readDataMounts(node *yaml.Node) []directory.DataMount {
 		mounts = append(mounts, mount)
 	}
 	return mounts
+}
+
+// readVariables lit « variables » : des noms et ce qu'on sait d'eux. Le
+// fichier n'a ni valeur ni source : « value » y est une clé inconnue, et la
+// source part vide (Complete pose operator).
+func (r *fileReader) readVariables(node *yaml.Node) []directory.Variable {
+	var variables []directory.Variable
+	known := []string{"name", "birth", "generator", "length", "aliases", "required", "help"}
+	for _, entry := range r.entries(node, "variables") {
+		var variable directory.Variable
+		r.fields(entry, "variables", known, nil, func(key string, value *yaml.Node) {
+			switch key {
+			case "name":
+				variable.Name = r.text(value, key)
+			case "birth":
+				variable.Birth = directory.Birth(r.text(value, key))
+			case "generator":
+				variable.Generator = directory.Generator(r.text(value, key))
+			case "length":
+				variable.Length = r.integer(value, key)
+			case "aliases":
+				variable.Aliases = r.texts(value, key)
+			case "required":
+				variable.Required = r.boolean(value, key)
+			case "help":
+				variable.Help = r.text(value, key)
+			}
+		})
+		variables = append(variables, variable)
+	}
+	return variables
 }
 
 // readFiles lit « files » : une liste de blocs nom, chemin et contenu. Le

@@ -76,6 +76,7 @@ export function useServiceRestore(
 // Les étapes cochées d'une restauration en place, relues tant que la chaîne
 // n'est pas finie : un maillon fait ne pousse pas toujours un signal de plus.
 function RestorationTrail({ machineID, backupID, subject }: { machineID: string; backupID: string; subject: string }) {
+  const { t } = useI18n();
   const steps = useResource<RestorationSteps>(() => restorationPath(machineID, backupID, subject));
   const finished = steps.data?.finished ?? false;
   const { reload } = steps;
@@ -89,7 +90,12 @@ function RestorationTrail({ machineID, backupID, subject }: { machineID: string;
   if (steps.data === null || steps.data.steps.length === 0) {
     return null;
   }
-  return <StepTrail steps={steps.data.steps.map((one) => ({ key: one.key, state: one.state, at: one.at }))} />;
+  return (
+    <>
+      <StepTrail steps={steps.data.steps.map((one) => ({ key: one.key, state: one.state, at: one.at }))} />
+      {steps.data.note !== "" && <p className="secondary">{t(steps.data.note)}</p>}
+    </>
+  );
 }
 
 // Ce que chaque essai a retrouvé, à mesure que la source le rapporte : l'état

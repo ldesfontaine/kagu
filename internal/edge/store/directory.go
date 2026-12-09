@@ -78,6 +78,12 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 	if err := insertFiles(ctx, tx, service); err != nil {
 		return err
 	}
+	// Un service neuf n'a encore aucune ligne à garder.
+	if len(service.Variables) > 0 {
+		if err := rewriteVariables(ctx, tx, service); err != nil {
+			return err
+		}
+	}
 	return writeProvides(ctx, tx, service)
 }
 
@@ -124,6 +130,9 @@ func updateDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 		return fmt.Errorf("update declared service: %w", err)
 	}
 	if err := rewriteUnits(ctx, tx, service); err != nil {
+		return err
+	}
+	if err := rewriteVariables(ctx, tx, service); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM service_provides WHERE service_id = ?`, service.ID); err != nil {
@@ -240,6 +249,7 @@ func scanDeclaredService(row scanner) (directory.Service, error) {
 	service.UpdatedAt = time.Unix(updatedAt, 0)
 	service.Provides = []directory.Capability{}
 	service.Units = []directory.Unit{}
+	service.Variables = []directory.ServiceVariable{}
 	return service, nil
 }
 
@@ -281,9 +291,9 @@ func (scope partsScope) where(column string) (string, []any) {
 	return ` WHERE ` + strings.Join(conditions, ` AND `), args
 }
 
-// attachServiceParts remplit les unités, leurs fichiers et les fournitures
-// des services lus : trois lectures pour la liste entière, jamais une par
-// ligne.
+// attachServiceParts remplit les unités, leurs fichiers, les fournitures et
+// les variables des services lus : quatre lectures pour la liste entière,
+// jamais une par ligne.
 func attachServiceParts(ctx context.Context, q querier, services []directory.Service, scope partsScope) error {
 	position := make(map[string]int, len(services))
 	for index, service := range services {
@@ -310,6 +320,15 @@ func attachServiceParts(ctx context.Context, q querier, services []directory.Ser
 	for _, link := range provides {
 		if index, ok := position[link.owner]; ok {
 			services[index].Provides = append(services[index].Provides, directory.Capability(link.member))
+		}
+	}
+	variables, err := listVariables(ctx, q, scope)
+	if err != nil {
+		return err
+	}
+	for _, variable := range variables {
+		if index, ok := position[variable.serviceID]; ok {
+			services[index].Variables = append(services[index].Variables, variable.ServiceVariable)
 		}
 	}
 	return nil

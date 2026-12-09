@@ -43,7 +43,7 @@ test("au premier lancement, la barre ne réclame aucun module ; Paramètres › 
   await firstLaunch(page);
   await page.goto("/");
   const side = page.locator("#side");
-  await expect(side.locator("a.nav-item span:first-of-type")).toHaveText([label("nav.home"), label("nav.projects"), label("nav.machines"), label("module.backups"), label("nav.settings")]);
+  await expect(side.locator("a.nav-item span:first-of-type")).toHaveText([label("nav.home"), label("nav.projects"), label("nav.machines"), label("nav.catalog"), label("module.backups"), label("nav.settings")]);
   for (const name of ["Pare-feu", "Disponibilité", "Tâches planifiées", "Services"]) {
     await expect(side.locator("a.nav-item", { hasText: name })).toHaveCount(0);
   }

@@ -38,7 +38,20 @@ import type { ContainerResponse, ContainersResponse } from "./containers";
 import type { Counts } from "./counts";
 import type { Firewall, FirewallCounts, FirewallDetail, FirewallFlowsResponse, FirewallInterfacesResponse, FirewallLeasesResponse, FirewallRulesResponse, FirewallsResponse, FlowEndpoint, FlowRule } from "./firewalls";
 import type { DeletionCount, DeletionPlan } from "./deletion";
-import type { AddressLine, DeclaredServiceDetail, DeclaredServicesResponse, DeployPlan, GapsResponse, ProjectsResponse, ProposalResponse, ServiceRelease, ServiceReleasesResponse, ServiceUpdate } from "./directory";
+import type {
+  AddressLine,
+  DeclaredServiceDetail,
+  DeclaredServicesResponse,
+  DeployPlan,
+  GapsResponse,
+  ProjectsResponse,
+  ProposalResponse,
+  SecretVariable,
+  ServiceRelease,
+  ServiceReleasesResponse,
+  ServiceUpdate,
+  ServiceVariablesResponse,
+} from "./directory";
 import type { JobResponse, JobsResponse } from "./jobs";
 import type { Account, Agent, AgentAnchors, AgentRights, AnchorKind, Capability, GroupRight, JoinGroup, JoinOffer, JoinSet, Machine, MachineHost, MachineSheet, MachineRole, MachinesResponse, PolicyRefusal, ProxyInstall, ReportedCapability, RightFit, RightsGroup, SetLine } from "./machines";
 import type { MachineStorage, PhysicalDisk, StoragePool } from "./storage";
@@ -777,6 +790,21 @@ const serviceUnit = shape<DeclaredServiceJSON["units"][number]>("ServiceUnit", {
   observed: shape("ObservedUnit", { presence: value, load: value, active: value, sub: value, reported_at: value }),
 });
 
+const secretVariable = shape<SecretVariable>("SecretVariable", {
+  name: value,
+  required: value,
+  birth: value,
+  generator: optional(value),
+  length: optional(value),
+  aliases: optional(value),
+  source: optional(value),
+  help: optional(value),
+});
+
+const serviceVariables = shape<ServiceVariablesResponse>("ServiceVariablesResponse", {
+  variables: shape("ServiceVariable", { name: value, state: value, required: value, birth: value }),
+});
+
 const declaredServiceFields = {
   id: value,
   machine_id: value,
@@ -795,6 +823,7 @@ const declaredServiceFields = {
   units: serviceUnit,
   environment_id: value,
   project_id: value,
+  variables: secretVariable,
   state: value,
   mark: value,
   adopting: value,
@@ -1544,6 +1573,7 @@ const contract: Record<string, Shape<unknown>> = {
   "deploy_upgrade.golden.json": actionRun,
   "directory_gaps.golden.json": gaps,
   "directory_proposal.golden.json": proposal,
+  "service_variables.golden.json": serviceVariables,
   "firewall.golden.json": firewallDetail,
   "firewall_interfaces.golden.json": firewallInterfaces,
   "firewall_flows.golden.json": firewallFlows,

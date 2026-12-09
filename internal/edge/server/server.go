@@ -17,6 +17,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
+	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
@@ -134,6 +135,8 @@ type ContainerTracker interface {
 type ResourceService interface {
 	Record(ctx context.Context, machineID string, readings []sampler.Reading) error
 	Current(ctx context.Context, machineID string) (resource.Current, error)
+	// LowestFreeMemory : le plus bas libre sur 24 h, lu dans le brut.
+	LowestFreeMemory(ctx context.Context, machineID string) (int64, error)
 	CurrentAll(ctx context.Context) ([]resource.Current, error)
 	History(ctx context.Context, machineID, window string) (resource.Window, []sampler.Reading, error)
 }
@@ -274,6 +277,9 @@ type ManifestService interface {
 	Export(ctx context.Context, annotations manifest.Annotations, options manifest.ExportOptions) ([]byte, error)
 	// Plan dit ce que le fichier changerait, sans rien écrire.
 	Plan(ctx context.Context, request manifest.Request) (manifest.Plan, error)
+	// WhatItAdds est « Ce que ça ajoute » d'un modèle : le plan d'apply, sans
+	// rien écrire, et ce que la machine a.
+	WhatItAdds(ctx context.Context, row catalog.Model, machineID string, facts *manifest.MachineFacts, destinations int) (manifest.Adds, error)
 	// Apply écrit ce que le fichier demande si le plan est celui que
 	// l'opérateur a confirmé (request.PlanHash). Sur ErrPlanChanged et
 	// ErrNotApplicable, le plan rendu est celui d'aujourd'hui.

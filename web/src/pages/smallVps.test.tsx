@@ -65,6 +65,7 @@ const ghost: DeclaredServiceDetail = {
   adopting: false,
   created_at: "2026-11-01T00:00:00Z",
   updated_at: "2026-11-01T00:00:00Z",
+  variables: [],
   links: { probes: [], components: [] },
   addresses: [],
   proposed_address: "",

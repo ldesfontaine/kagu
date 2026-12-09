@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
@@ -79,28 +79,10 @@ func parseMount(line string) (mount, bool) {
 		return mount{}, false
 	}
 	return mount{
-		device:     unescapeMount(fields[0]),
-		mountPoint: unescapeMount(fields[1]),
+		device:     fsx.UnescapeMountField(fields[0]),
+		mountPoint: fsx.UnescapeMountField(fields[1]),
 		fstype:     fields[2],
 	}, true
-}
-
-func unescapeMount(field string) string {
-	if !strings.Contains(field, `\`) {
-		return field
-	}
-	var out strings.Builder
-	for i := 0; i < len(field); i++ {
-		if field[i] == '\\' && i+3 < len(field) {
-			if code, err := strconv.ParseUint(field[i+1:i+4], 8, 8); err == nil {
-				out.WriteByte(byte(code))
-				i += 3
-				continue
-			}
-		}
-		out.WriteByte(field[i])
-	}
-	return out.String()
 }
 
 func isDiskMount(entry mount) bool {

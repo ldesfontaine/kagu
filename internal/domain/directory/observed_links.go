@@ -112,22 +112,53 @@ func setIfFree(ports map[int]string, port int, key string) {
 // pas publié, l'hôte n'y voit rien. Pour un binaire, le port seul est celui
 // qu'il écoute sur l'hôte. Un port UDP n'est pas dans la table lue.
 func declaredHostPort(declared string, origin Origin) (int, bool) {
+	published, _, found := publishedPort(declared, origin)
+	return published, found
+}
+
+// publishedPort lit un port déclaré : le port de l'hôte, celui du conteneur
+// (0 pour un binaire, qui n'a que le sien).
+func publishedPort(declared string, origin Origin) (published, target int, found bool) {
 	text, protocol, _ := strings.Cut(strings.TrimPrefix(declared, shape.LoopbackPort), "/")
 	if protocol == "udp" {
-		return 0, false
+		return 0, 0, false
 	}
-	published, _, mapped := strings.Cut(text, ":")
+	hostText, targetText, mapped := strings.Cut(text, ":")
 	if !mapped {
 		if origin != OriginBinary {
-			return 0, false
+			return 0, 0, false
 		}
-		published = text
+		hostText = text
 	}
-	port, err := strconv.Atoi(published)
-	if err != nil || port < 1 || port > 65535 {
-		return 0, false
+	published, err := strconv.Atoi(hostText)
+	if err != nil || published < 1 || published > 65535 {
+		return 0, 0, false
 	}
-	return port, true
+	if mapped {
+		target, _ = strconv.Atoi(targetText)
+	}
+	return published, target, true
+}
+
+// PublishedPort est un port qu'un service publie : celui de l'hôte, et celui
+// du conteneur qui le reçoit.
+type PublishedPort struct {
+	Host   int
+	Target int
+}
+
+// PublishedPorts rend les ports que les unités publient, avec le port du
+// conteneur ; DeclaredHostPorts n'en garde que le côté de l'hôte.
+func (d ServiceDefinition) PublishedPorts() []PublishedPort {
+	var ports []PublishedPort
+	for _, unit := range d.Units {
+		for _, declared := range unit.Ports {
+			if host, target, found := publishedPort(declared, d.Origin); found {
+				ports = append(ports, PublishedPort{Host: host, Target: target})
+			}
+		}
+	}
+	return ports
 }
 
 // DeclaredHostPorts rend les ports de l'hôte que les unités de la définition
