@@ -131,6 +131,7 @@ type Service struct {
 	sender    Sender
 	chain     Chainer
 	lives     Lives
+	replacer  Replacer
 	inventory Inventory
 	watcher   Watcher
 	alerter   Alerter

@@ -22,6 +22,10 @@ var (
 	SetupAccount = Define("step.setup.account")
 	SetupServer  = Define("step.setup.server")
 	SetupAgent   = Define("step.setup.agent")
+	// setup --restore (B1, E3) : la base restaurée avant le serveur, la
+	// machine Kagu remplacée après l'agent.
+	SetupRestore = Define("step.setup.restore")
+	SetupReplace = Define("step.setup.replace")
 )
 
 // Les coches de la montée du serveur (upgrade), dans l'ordre de B2 §5.
@@ -46,6 +50,15 @@ var (
 	RestoreSafety = Define("step.restore.safety")
 	RestoreData   = Define("step.restore.data")
 	RestoreStart  = Define("step.restore.start")
+)
+
+// Les coches de « Remplacer par cette machine » pour un service (R-E3-11),
+// dans l'ordre : le dépôt de la machine perdue ouvert à la nouvelle, data/ et
+// .env restaurés, puis le service redéployé sans tirer aucun secret.
+var (
+	ReplaceRepository = Define("step.replace.repository")
+	ReplaceData       = Define("step.replace.data")
+	ReplaceDeploy     = Define("step.replace.deploy")
 )
 
 // Les étapes d'un déploiement de service (D2 §5), dans l'ordre où l'agent les

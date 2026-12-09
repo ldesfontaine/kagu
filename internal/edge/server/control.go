@@ -46,6 +46,8 @@ func (s *Server) adminRoutes() []controlRoute {
 		{"POST " + adminPrefix + "catalog/import", s.importCatalogAsRoot},
 		{"POST " + adminPrefix + "local-enrollment", s.offerLocalEnrollmentToRoot},
 		{"POST " + adminPrefix + "local-enrollment/progress", s.recordLocalProgress},
+		{"POST " + adminPrefix + "local-enrollment/replacement", s.offerLocalReplacementToRoot},
+		{"POST " + adminPrefix + "local-machine/replace", s.replaceLocalMachine},
 		{"GET " + adminPrefix + "local-agent", s.readLocalAgent},
 	}
 }

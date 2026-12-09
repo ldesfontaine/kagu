@@ -213,3 +213,42 @@ func TestResticRestore_InPlaceNeedsFilesWriteOverTheServicesRoot(t *testing.T) {
 		t.Fatal("restic ran")
 	}
 }
+
+// R-E3-11 : à la place d'une machine perdue, le dossier du service, absent ici,
+// est posé tel que l'instantané le rend (data/ et .env), le dossier du projet
+// créé sous le droit, et l'export de la base déposé dedans.
+func TestR_E3_11_ReplacePlacesTheFolderOfAServiceAbsentHere(t *testing.T) {
+	b := serviceRestoreBenchFor(t)
+	params := b.params(agentwire.RestoreModeReplace, false)
+	params.Service = "docs/wiki-production"
+	folder := filepath.Join(b.root, "docs", "wiki-production")
+
+	result := expectResult(t, b.run(t, agentwire.KindResticRestore, params), agentwire.ActionSucceeded, "")
+
+	if readText(t, filepath.Join(folder, "data")) != "l'état de la sauvegarde" || readText(t, filepath.Join(folder, ".env")) != "A=1\n" {
+		t.Fatal("the folder of the snapshot is not in place")
+	}
+	if readText(t, filepath.Join(folder, "database-db-1.sql")) != completeExport {
+		t.Fatal("the export of the database was not dropped in the folder")
+	}
+	entries, err := os.ReadDir(filepath.Join(b.root, "docs"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the project folder holds %v (%v)", entries, err)
+	}
+	if !hasLine(result.Output, "restored folder wiki-production") {
+		t.Fatalf("output %+v", result.Output)
+	}
+}
+
+// R-E3-11 : le dossier d'un service déjà présent n'est jamais écrasé par un
+// remplacement : refusé avant restic, ce qui était là reste.
+func TestR_E3_11_ReplaceNeverWritesOverAPresentFolder(t *testing.T) {
+	b := serviceRestoreBenchFor(t)
+	expectResult(t, b.run(t, agentwire.KindResticRestore, b.params(agentwire.RestoreModeReplace, false)), agentwire.ActionRefused, agentwire.ReasonPathExists)
+	if readText(t, filepath.Join(b.folder, "present")) != "l'état d'aujourd'hui" {
+		t.Fatal("what was there was touched")
+	}
+	if calls := b.restoreCalls(); len(calls) != 0 {
+		t.Fatalf("restic restored %v", calls)
+	}
+}

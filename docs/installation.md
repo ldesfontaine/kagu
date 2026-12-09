@@ -2633,6 +2633,46 @@ Les agents gardent leur identité : ceux que la copie connaît se
 reconnectent seuls. Une machine enrôlée après la sauvegarde est refusée
 (« Kagu ne reconnaît plus cette machine ») : ré-enrôlez-la.
 
+### Remplacer une machine perdue
+
+Sur la fiche d'une machine **hors ligne**, « Remplacer par une autre machine »
+(niveau 3 : le nom de la machine perdue se tape). Les services passent sur la
+machine choisie, dans le même dossier ; chacun retrouve `data/` et `.env` depuis
+le dépôt de l'ancienne machine, puis est redéployé **sans tirer aucun secret**.
+
+| Règle | Détail |
+|---|---|
+| Machine qui prend la place | Elle n'a ni service ni sauvegarde externe : sinon refusé. |
+| Machine perdue | Elle ne répond plus : sinon refusé. |
+| Dossier du service | Absent de la nouvelle machine : sinon refusé, rien n'est écrit. |
+| Autre chemin | Une modification (`PUT`, `apply`) ne change plus la machine d'un service. |
+| Clé du serveur | Chaque machine dont l'agent n'a pas la clé reçoit sa ligne `agent trust set server-key` (jamais `add`). |
+
+### Restaurer la machine Kagu sur une machine neuve
+
+La machine Kagu elle-même se remplace sur la machine neuve, en root :
+`curl … | sudo sh -s -- --restore`, ou `sudo kagu setup --restore`. Il faut une
+destination externe S3 qui porte la base (case « la base » cochée).
+
+| Question | Réponse |
+|---|---|
+| Adresse du stockage | `https://hôte/seau`, suivie de `/préfixe` s'il a été changé. |
+| Région, clé d'accès, clé secrète | Celles de la machine Kagu chez cette destination. |
+| Clé de secours | Celle montrée une fois à la création de la destination. |
+| Phrase de la base | Demandée seulement si elle a été choisie à la main. |
+
+`setup` liste les dépôts, prend celui de la machine Kagu (son nom finit par
+`-local`), pose la base et `secret.key` de la dernière archive, démarre `serve`
+(qui tire une `server.key` **neuve**), enrôle l'agent local et pose la clé neuve
+dans sa politique (`trust set`), puis remplace la machine Kagu : ses services
+retrouvent `data/` et `.env`, puis repartent sans secret tiré.
+
+| Cas | Ce qu'il reste à faire |
+|---|---|
+| Une seule machine | Rien : aucune ligne `trust`. |
+| D'autres machines | `setup` imprime, par machine, `sudo kagu agent trust set server-key <clé>`. Collée, elle montre l'empreinte : comparez-la à `sudo kagu secrets server-key` lancé **sur la machine Kagu**, jamais à un écran. |
+| Destination SFTP | Non prise en charge par `setup --restore` : restaurez la base à la main (ci-dessous). |
+
 ### Restaurer une sauvegarde chiffrée
 
 Hors ligne, `serve` arrêté, sur n'importe quelle machine qui a le binaire et

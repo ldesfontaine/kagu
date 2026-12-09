@@ -3130,6 +3130,23 @@ coupé, place, partie en échec, `files.write`), `server/api_restic_restore_serv
 (nom exact, instantané de sûreté **avant** l'écrasement, chaîne arrêtée, `TestR_VIE_10` (échec des données : service resté arrêté), jeton
 refusé, rejeu refusé au dépôt (400, `in_place` est un champ inconnu), passage sans instantanés de parties).
 
+### Remplacer une machine perdue
+
+| Étape | Ce qui se passe |
+|---|---|
+| Geste | `POST /api/machines/{id}/actions/replace`, niveau 3, nom de la machine perdue tapé ; fermé aux jetons. |
+| Refus | Machine encore en ligne ; machine neuve qui a déjà des services ou une sauvegarde externe ; machine Kagu (elle se remplace par `setup --restore`). |
+| Annuaire | Seul geste qui change `machine_id` d'un service (R-OBJ-12) : `PUT` et `apply` le refusent (`directory.machine_fixed`). |
+| Par service | Dépôt de l'ancienne machine ouvert, `data/` et `.env` restaurés dans le dossier absent (`restic.restore` en place), puis `docker.update` sans `.env` envoyé : aucun secret tiré (R-E3-11). |
+| Clé du serveur | Une ligne `agent trust set server-key` par machine qui ne l'a pas ; jamais `add` (R-A3-14). |
+
+| Machine Kagu | `setup --restore` (S3 seulement) : base et `secret.key` de la dernière archive du dépôt `…-local`, ouvert par le mot de passe que la clé de secours dérive ; `server.key` neuve tirée par `serve` ; agent local ré-enrôlé sur `local` (`local-enrollment/replacement`, l'ancien révoqué) ; puis le geste sur `local` lui-même (`local-machine/replace`), qui ne déplace rien. |
+| Secrets des dépôts | Les identifiants et le mot de passe du dépôt de la machine perdue sont rescellés pour la ligne de la nouvelle, dans la transaction. |
+
+Coût : une destination SFTP ne se relit pas par `setup --restore` (la clé SSH
+de la machine perdue est partie avec elle) ; la base se restaure alors à la
+main (`backup restore`).
+
 ### La supervision des sauvegardes
 
 Décision de Lucas du 01/11/2026 : **elle vit dans ce module**, pas dans

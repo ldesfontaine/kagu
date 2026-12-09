@@ -178,6 +178,9 @@ var (
 	// R-OBJ-7 : deux services gérés ou libres n'ont pas le même dossier sur
 	// une machine ; l'index declared_services_folder le tient.
 	ErrFolderTaken = refusal.Conflict("directory.folder_taken", "another service already has this folder on this machine")
+	// R-OBJ-12 : une édition (PUT, apply, retour à une version) ne change pas
+	// la machine d'un service ; « Remplacer par cette machine » seul la change.
+	ErrMachineFixed = refusal.Conflict("directory.machine_fixed", "a service does not change machine by an edit: only replacing its machine moves it")
 	// R-D1-7, ARB-40 : le dossier d'un projet n'est jamais celui d'un
 	// service ; un service d'avant la règle au dossier à un étage du nom du
 	// projet ferme ce projet sur sa machine. Le remède : renommer le projet.

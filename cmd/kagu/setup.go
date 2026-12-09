@@ -130,13 +130,20 @@ type setupRun struct {
 	resticSums map[string]string
 	listen     string
 	control    *controlClient
+	// --restore : la base vient de la destination externe (setup_restore.go).
+	// openSecret lit les clés sans écho ; fetcher joint la destination.
+	restoring  bool
+	openSecret terminalOpener
+	fetcher    databaseFetcher
 }
 
 func runSetup(args []string) error {
 	run := setupRun{
 		out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), system: hostSetupSystem{},
 		paths: systemSetupPaths(), place: agent.SystemPolicyPlace, audit: auditToSystemJournal, wait: setupWait, poll: setupPoll,
+		openSecret: openSilentTerminal,
 	}
+	run.fetcher = resticFetcher{binary: run.paths.resticBinary}
 	return run.command(context.Background(), args)
 }
 
@@ -152,6 +159,7 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	rights := flags.String("rights", "", "")
 	noDocker := flags.Bool("no-docker", false, "")
 	flags.StringVar(&r.releasesURL, "releases-url", "", "")
+	flags.BoolVar(&r.restoring, "restore", false, "")
 	flags.String("domain", "", "")
 	flags.String("proxy", "", "")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
@@ -186,7 +194,11 @@ func (r *setupRun) command(ctx context.Context, args []string) error {
 	if err := r.chooseTools(*noDocker); err != nil {
 		return err
 	}
-	if err := r.runSteps(ctx, r.steps()); err != nil {
+	steps := r.steps()
+	if r.restoring {
+		steps = r.restoreSteps()
+	}
+	if err := r.runSteps(ctx, steps); err != nil {
 		return err
 	}
 	return r.finish(ctx)

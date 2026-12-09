@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -95,6 +96,14 @@ func (a Agent) Exists() bool {
 
 func (a Agent) IsRevoked() bool {
 	return !a.RevokedAt.IsZero()
+}
+
+// TrustsServerKey dit si l'agent a épinglé l'une des clés que le serveur
+// accepte de signer (la sienne et, le temps d'une rotation, la précédente).
+// Faux : ses ordres sont refusés bad_signature tant que root n'a pas posé la
+// clé par « agent trust set server-key » (R-E3-3, R-A3-14).
+func (a Agent) TrustsServerKey(accepted ...string) bool {
+	return a.ServerKeyFingerprint != "" && slices.Contains(accepted, a.ServerKeyFingerprint)
 }
 
 // IsActive : un agent installé et pas révoqué, le seul qui peut se

@@ -270,7 +270,7 @@ func (s *Service) TestDestination(ctx context.Context, id string) error {
 	var sent int
 	var firstRefusal error
 	for _, source := range sources {
-		if err := s.sendProvision(ctx, destination, source); err != nil {
+		if _, err := s.sendProvision(ctx, destination, source); err != nil {
 			s.logger.Warn("external provision not sent", "destination_id", id, "source", source.MachineID, "error", err)
 			firstRefusal = cmp.Or(firstRefusal, err)
 			continue
@@ -284,33 +284,34 @@ func (s *Service) TestDestination(ctx context.Context, id string) error {
 	return s.advanceTest(ctx, id)
 }
 
-// sendProvision envoie restic.external.provision à une source et suit son issue.
-func (s *Service) sendProvision(ctx context.Context, destination Destination, listed ExternalSource) error {
+// sendProvision envoie restic.external.provision à une source et suit son
+// issue ; rend le run, qu'un maillon de « Remplacer par cette machine » attend.
+func (s *Service) sendProvision(ctx context.Context, destination Destination, listed ExternalSource) (action.Run, error) {
 	source, err := s.store.GetExternalSource(ctx, destination.ID, listed.MachineID)
 	if err != nil {
-		return err
+		return action.Run{}, err
 	}
 	if source.Secrets.isLost(destination.Kind) {
-		return ErrDestinationSecretLost
+		return action.Run{}, ErrDestinationSecretLost
 	}
 	status, err := s.machines.Get(ctx, source.MachineID)
 	if err != nil {
-		return fmt.Errorf("get source machine: %w", err)
+		return action.Run{}, fmt.Errorf("get source machine: %w", err)
 	}
 	if err := judgeRepositoryRight(status, action.OrderEnd(s.now())); err != nil {
-		return err
+		return action.Run{}, err
 	}
 	params, secret := provisionOrderOf(destination, source)
 	encoded, err := json.Marshal(params)
 	if err != nil {
-		return fmt.Errorf("encode external provision: %w", err)
+		return action.Run{}, fmt.Errorf("encode external provision: %w", err)
 	}
 	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, encoded, secret, ErrSourceRightMissing)
 	if err != nil {
-		return err
+		return action.Run{}, err
 	}
 	if err := s.store.NoteExternalProvision(ctx, destination.ID, source.MachineID, ProvisionOutcome{RunID: run.ID, State: StateSent}, s.now()); err != nil {
-		return fmt.Errorf("note external provision: %w", err)
+		return action.Run{}, fmt.Errorf("note external provision: %w", err)
 	}
 	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
 	s.background.Add(1)
@@ -318,7 +319,7 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 		defer s.background.Done()
 		s.followProvision(followCtx, source, run)
 	}()
-	return nil
+	return run, nil
 }
 
 // provisionOrderOf compose l'ordre de mise à disposition d'une source : chez S3,
