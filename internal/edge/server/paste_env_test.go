@@ -59,12 +59,12 @@ func auditText(t *testing.T, server *testServer) string {
 	return text.String()
 }
 
-// R-D3-12 (critère D3 §8) : après « Appliquer et déployer » avec une valeur
-// témoin collée pour STRIPE_SECRET_KEY, la valeur n'est dans aucune table,
-// ni dans l'audit, ni dans le corps de service.declare ; elle est dans le
-// .env de la machine. Le texte collé, lui, ne part jamais : seuls les noms,
-// les réglages, les aides, puis la valeur dans le corps du déploiement.
-func TestR_D3_12_APastedEnvIsReadInTheBrowserAndNoSecretValueReachesTheBase(t *testing.T) {
+// R-D3-12, moitié « Appliquer » : la déclaration du .env.example collé porte
+// les réglages, leurs aides et les noms de secrets ; la valeur témoin de
+// STRIPE_SECRET_KEY n'est ni dans la réponse, ni dans l'audit, ni en base.
+// La moitié « Appliquer et déployer » ferme le ticket et attend T06-25 et
+// T06-28 : elle n'est pas écrite ici.
+func TestR_D3_12_ApplyCarriesNoPastedSecretValue(t *testing.T) {
 	server := newTestServer(t)
 	serviceID := deploySetup(t, server, "observe,docker.deploy,docker.update")
 	base := "/api/directory/services/" + serviceID
@@ -101,12 +101,6 @@ func TestR_D3_12_APastedEnvIsReadInTheBrowserAndNoSecretValueReachesTheBase(t *t
 			t.Errorf("%s holds the pasted value", place)
 		}
 	}
-
-	// La moitié « Appliquer et déployer » : les valeurs de secret collées
-	// partent dans `variables` du déploiement (T06-25) et la valeur arrive au
-	// .env de la machine par le banc de T06-28. Ni l'un ni l'autre n'est sur
-	// dev : le test ne code pas à leur place, il saute ici.
-	t.Skip("en attente de T06-25 (variables du déploiement) et de T06-28 (banc de la valeur témoin) : « Appliquer et déployer » n'a pas encore où poser les valeurs")
 }
 
 // Négatif (R-SEC-1, R-D3-12) : une déclaration qui porterait la valeur
