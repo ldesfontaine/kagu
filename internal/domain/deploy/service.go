@@ -121,7 +121,6 @@ type Service struct {
 	declarations Declarations
 	machines     Machines
 	runs         Runs
-	updates      UpdateStore
 	releases     Releases
 	sender       Sender
 	probes       ProbePauser
@@ -136,8 +135,8 @@ type Service struct {
 	vetoing sync.Mutex
 }
 
-func New(services Services, declarations Declarations, machines Machines, runs Runs, updates UpdateStore, releases Releases, sender Sender, logger *slog.Logger) *Service {
-	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, updates: updates, releases: releases, sender: sender, logger: logger, now: time.Now}
+func New(services Services, declarations Declarations, machines Machines, runs Runs, releases Releases, sender Sender, logger *slog.Logger) *Service {
+	return &Service{services: services, declarations: declarations, machines: machines, runs: runs, releases: releases, sender: sender, logger: logger, now: time.Now}
 }
 
 // ProbePauser met en pause la sonde qu'une version prive de sa cible : le
@@ -255,20 +254,8 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if err := s.planBackupBefore(ctx, &plan); err != nil {
 		return Plan{}, err
 	}
-	if s.updates != nil {
-		update, found, err := s.updates.LatestServiceUpdate(ctx, serviceID)
-		if err != nil {
-			return Plan{}, fmt.Errorf("read last version change: %w", err)
-		}
-		if found {
-			plan.LastUpdate = &update
-			// Une montée dont l'agent n'a rien rapporté en une heure n'est plus
-			// jugée : l'écran ne la dit pas « en cours » pour toujours.
-			if update.State == UpdatePending && update.RequestedAt.Before(s.now().Add(-updateInFlightWindow)) {
-				plan.LastUpdate.State = UpdateFailed
-				plan.LastUpdate.Reason = "timeout"
-			}
-		}
+	if err := s.planReleases(ctx, &plan); err != nil {
+		return Plan{}, err
 	}
 	return plan, nil
 }
@@ -427,7 +414,6 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	}
 	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
-		afterSent: func(ctx context.Context, run action.Run) { s.recordUpdate(ctx, run, unit, unit.Version, version) },
 	})
 }
 

@@ -103,7 +103,7 @@ func TestR_D4_2_TheOrderCarriesTheFilesTheComposeMounts(t *testing.T) {
 	withUnitFiles(&service.Units[0], directory.FileDefinition{Name: "php.ini", Path: "/usr/local/etc/php/php.ini", Content: "memory_limit = 512M\n"})
 	sender := &fakeSender{}
 	machines := &fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
-	b := deploy.New(fakeServices{service: service}, nil, machines, &fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
+	b := deploy.New(fakeServices{service: service}, nil, machines, &fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
 	if _, err := b.Deploy(context.Background(), serviceID, nil, "", false); err != nil {
 		t.Fatal(err)
 	}

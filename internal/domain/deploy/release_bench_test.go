@@ -96,7 +96,7 @@ func newReleaseBench(t *testing.T, options releaseOptions) *releaseBench {
 	b.actions.SetAuditor(journal)
 	b.actions.SetKey(action.GenerateKey())
 	b.actions.SetCommander(b.pusher)
-	b.deployer = deploy.New(b.db, b.directory, b.machines, b.db, b.db, b.db, b.actions, logger)
+	b.deployer = deploy.New(b.db, b.directory, b.machines, b.db, b.db, b.actions, logger)
 	b.actions.SetServiceUpdates(b.deployer)
 	b.actions.SetServiceLives(b.deployer)
 

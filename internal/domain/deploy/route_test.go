@@ -35,7 +35,7 @@ func routeBench(addresses []directory.Address, runs fakeRuns) (*deploy.Service, 
 	machines := fakeMachines{status: activeMachine("observe,docker.deploy,docker.update")}
 	// Un agent d'aujourd'hui sait juger la santé : la route attend le filet.
 	machines.status.Agent.ServiceRollbackVersion = 1
-	return deploy.New(services, nil, machines, runs, nil, nil, sender, slog.New(slog.DiscardHandler)), sender
+	return deploy.New(services, nil, machines, runs, nil, sender, slog.New(slog.DiscardHandler)), sender
 }
 
 // sentParams relit les paramètres du dernier ordre comme une liste de clés :
@@ -188,7 +188,7 @@ func TestR_D5_5_AnAgentWithoutDockerDeploy2NeverReceivesAnAddress(t *testing.T) 
 	services := fakeServices{service: nextcloud(), addresses: []directory.Address{routed("cloud.example.fr", "/", "app", 80)}}
 	status := activeMachine("observe,docker.deploy,docker.update")
 	status.Agent.OrderKinds = machine.OrderKinds{string(agentwire.KindDockerDeploy): 5, string(agentwire.KindDockerUpdate): 5}
-	service := deploy.New(services, nil, fakeMachines{status: status}, fakeRuns{}, nil, nil, sender, slog.New(slog.DiscardHandler))
+	service := deploy.New(services, nil, fakeMachines{status: status}, fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
 	if _, err := service.Deploy(context.Background(), serviceID, nil, "", false); !errors.Is(err, deploy.ErrAgentTooOld) || len(sender.sent) != 0 {
 		t.Fatalf("err %v, sent %d", err, len(sender.sent))
 	}
