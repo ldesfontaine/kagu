@@ -245,6 +245,7 @@ func declaredServiceRequestOf(definition directory.ServiceDefinition) declaredSe
 		MachineID: definition.MachineID, Name: definition.Name, Title: definition.Title, Nature: string(definition.Nature), Category: string(definition.Category),
 		Origin: string(definition.Origin), ComposeProject: definition.ComposeProject,
 		Provides: provides, Units: units, EnvironmentID: definition.EnvironmentID,
+		Variables: httpx.ConvertAll(definition.Variables, variableToJSON),
 	}
 }
 

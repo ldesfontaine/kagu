@@ -1,6 +1,6 @@
 // Package attention est la liste « à traiter » (G1 R-G1-11) : ce qui a
 // cassé ou attend une personne. Il ne garde rien : List lit les demandes,
-// les machines, les alertes et l'état des services au moment de la lecture. C'est la seule
+// les machines, les alertes, l'état des services et leurs variables au moment de la lecture. C'est la seule
 // source : l'accueil et, à l'étape 11, les jetons lisent la même fonction ;
 // aucun écran ni aucune route ne refait le calcul.
 package attention
@@ -65,6 +65,12 @@ var (
 	KindAwaitingDecision = Define("awaiting_decision")
 	KindStoppedByError   = Define("stopped_by_error")
 )
+
+// variable_missing : un service déployé par Kagu dont une variable
+// obligatoire manque à son .env et ne se tire pas (D3), selon le dernier
+// rapport de son agent ; une ligne par service. Après les genres de service
+// (fiche G1:133-134).
+var KindVariableMissing = Define("variable_missing")
 
 // address_bad : une adresse dont le verdict a une ligne rouge (objet : l'adresse).
 // address_unmigrated : un service dont la public_url n'a pas pris d'adresse
@@ -133,6 +139,7 @@ const (
 	// public_url n'a pas d'adresse reste sur la fiche.
 	serviceScreen        = "/services/annuaire/"
 	serviceAddressesPart = "/adresses"
+	serviceVariablesPart = "/variables"
 )
 
 // Ce que List lit, chacun chez son composant.
@@ -194,7 +201,12 @@ func List(ctx context.Context, sources Sources) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	services, err := troubledServices(ctx, sources)
+	declared, err := sources.Services.ListDeclaredServices(ctx, directory.Filter{})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(declared, func(a, b directory.Service) int { return strings.Compare(a.Name, b.Name) })
+	services, err := troubledServices(ctx, sources, declared)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +225,7 @@ func List(ctx context.Context, sources Sources) ([]Group, error) {
 			groups = append(groups, Group{Kind: kind, Lines: lines})
 		}
 	}
-	for _, lines := range [][]Line{faults, unmigrated, onInterface} {
+	for _, lines := range [][]Line{missingVariables(declared), faults, unmigrated, onInterface} {
 		if len(lines) > 0 {
 			groups = append(groups, Group{Kind: lines[0].Kind, Lines: lines})
 		}
@@ -292,11 +304,7 @@ func openAlerts(ctx context.Context, source Alerts) ([]Line, error) {
 // personne ; un service dont rien ne dit l'état n'en a pas (sa machine
 // muette a sa ligne machine_offline). Since est la dernière écriture du
 // service : aucune date de changement d'état n'est gardée.
-func troubledServices(ctx context.Context, sources Sources) (map[Kind][]Line, error) {
-	services, err := sources.Services.ListDeclaredServices(ctx, directory.Filter{})
-	if err != nil {
-		return nil, err
-	}
+func troubledServices(ctx context.Context, sources Sources, services []directory.Service) (map[Kind][]Line, error) {
 	containers, err := sources.Containers.List(ctx, "")
 	if err != nil {
 		return nil, err
@@ -310,7 +318,6 @@ func troubledServices(ctx context.Context, sources Sources) (map[Kind][]Line, er
 		return nil, err
 	}
 	shown := directory.ShownStates(services, containers, machines, sources.Now, busy)
-	slices.SortFunc(services, func(a, b directory.Service) int { return strings.Compare(a.Name, b.Name) })
 	lines := map[Kind][]Line{}
 	for _, service := range services {
 		kind, troubled := kindOf(service, shown[service.ID])
@@ -345,6 +352,35 @@ func kindOf(service directory.Service, shown directory.Shown) (Kind, bool) {
 		return KindAwaitingDecision, true
 	}
 	return "", false
+}
+
+// missingVariables : une ligne par service qui a son dossier sur la machine
+// et une variable obligatoire qui manque (directory.ServiceVariable). Un
+// service observé n'a pas de .env que Kagu écrive : aucun rapport ne la
+// dirait jamais posée. Since est le dernier rapport qui l'a dite manquante,
+// sinon la dernière écriture du service.
+func missingVariables(services []directory.Service) []Line {
+	var lines []Line
+	for _, service := range services {
+		if !service.HasFolder() {
+			continue
+		}
+		index := slices.IndexFunc(service.Variables, directory.ServiceVariable.IsMissingRequired)
+		if index < 0 {
+			continue
+		}
+		since := service.UpdatedAt
+		if seen := service.Variables[index]; seen.Seen {
+			since = seen.SeenAt
+		}
+		lines = append(lines, Line{
+			Kind:   KindVariableMissing,
+			Object: Object{Type: ObjectService, ID: service.ID, Name: service.Name},
+			Since:  since,
+			Screen: serviceScreen + service.ID + serviceVariablesPart,
+		})
+	}
+	return lines
 }
 
 // addressLines : une ligne par adresse au verdict rouge, une par service dont la

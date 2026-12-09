@@ -1,0 +1,1 @@
+{"variables":[{"name":"API_KEY","state":"missing","required":true,"birth":"typed"},{"name":"DB_PASSWORD","state":"generated_at_deploy","required":true,"birth":"generated"},{"name":"SMTP_PASSWORD","state":"set","required":true,"birth":"typed"},{"name":"LEGACY_TOKEN","state":"undeclared","required":false,"birth":"typed"}]}
