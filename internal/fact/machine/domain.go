@@ -11,6 +11,9 @@ import (
 var (
 	ErrBaseDomainInvalid = refusal.Invalid("machine.base_domain_invalid", "the base domain must be a lowercase ASCII domain name, without scheme, port, path or wildcard")
 	ErrPublicNameInvalid = refusal.Invalid("machine.public_name_invalid", "the public name must be a lowercase ASCII domain name, without scheme, port, path or wildcard")
+	// ErrInterfaceDomainInvalid : le domaine de l'interface que setup reçoit
+	// (--domain) n'est pas un nom de domaine.
+	ErrInterfaceDomainInvalid = refusal.Invalid("machine.interface_domain_invalid", "the interface domain must be an ASCII domain name, without scheme, port, path or wildcard")
 	// ErrBaseDomainTaken : un domaine de base n'appartient qu'à une machine
 	// (R-D5-23) ; l'index de la base le juge.
 	ErrBaseDomainTaken = refusal.Conflict("machine.base_domain_taken", "another machine already has this base domain")
@@ -33,6 +36,14 @@ func ParseBaseDomain(raw string) (string, error) {
 // dépendrait de ce tiers (ARB-49).
 func ParsePublicName(raw string) (string, error) {
 	return parseDomainName(raw, ErrPublicNameInvalid)
+}
+
+// ParseInterfaceDomain rend le domaine de l'interface que setup pose
+// (--domain), ou vide sans domaine. Un nom sous un DNS générique est refusé
+// (R-B1-17) : l'adresse d'office n'est pas un domaine à soi, et les passkeys
+// liées à l'interface suivraient un nom qui dépend d'un tiers.
+func ParseInterfaceDomain(raw string) (string, error) {
+	return parseDomainName(raw, ErrInterfaceDomainInvalid)
 }
 
 // parseDomainName met le nom sous la forme d'un hôte, shape.CanonicalHost :

@@ -3,6 +3,7 @@ package hostconn
 import (
 	"bufio"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -65,17 +67,9 @@ func accountName(uid int) string {
 
 // Read relève la table de l'hôte.
 func Read(source Source) Report {
-	var rows []row
-	for _, name := range []string{"tcp", "tcp6"} {
-		table, err := readTable(filepath.Join(source.ProcNet, name))
-		if err != nil {
-			// tcp6 manque quand IPv6 est coupé ; tcp manquant, c'est la table.
-			if name == "tcp" {
-				return Report{Reason: ReasonUnreadable, Connections: []Connection{}}
-			}
-			continue
-		}
-		rows = append(rows, table...)
+	rows, err := readRows(source)
+	if err != nil {
+		return Report{Reason: ReasonUnreadable, Connections: []Connection{}}
 	}
 	connections := summarize(rows, source)
 	listening := listenersOf(rows)
@@ -90,6 +84,48 @@ func Read(source Source) Report {
 		report.Listening = nil
 	}
 	return report
+}
+
+// errUnreadable : /proc/net/tcp manque ou ne se lit pas.
+var errUnreadable = errors.New("tcp table unreadable")
+
+// readRows lit les tables tcp et tcp6, le seul lecteur des ports de l'hôte.
+func readRows(source Source) ([]row, error) {
+	var rows []row
+	for _, name := range []string{"tcp", "tcp6"} {
+		table, err := readTable(filepath.Join(source.ProcNet, name))
+		if err != nil {
+			// tcp6 manque quand IPv6 est coupé ; tcp manquant, c'est la table.
+			if name == "tcp" {
+				return nil, fmt.Errorf("%w: %w", errUnreadable, err)
+			}
+			continue
+		}
+		rows = append(rows, table...)
+	}
+	return rows, nil
+}
+
+// HoldersOf rend les comptes qui tiennent un de ces ports en écoute, chacun
+// une fois, triés ; aucun quand ils sont libres. Le compte, jamais le
+// processus (Q-T07-11-1) : setup le lit en root pour dire qui tient 80 et
+// 443 ; le rapport de l'agent ne le porte pas (Listener).
+func HoldersOf(source Source, ports []int) ([]string, error) {
+	rows, err := readRows(source)
+	if err != nil {
+		return nil, err
+	}
+	var holders []string
+	for _, item := range rows {
+		if item.state != stateListen || !slices.Contains(ports, int(item.local.Port())) {
+			continue
+		}
+		if holder := accountOf(item.uid, source); !slices.Contains(holders, holder) {
+			holders = append(holders, holder)
+		}
+	}
+	slices.Sort(holders)
+	return holders, nil
 }
 
 // row est une ligne de la table : les deux bouts, l'état, le compte du socket.

@@ -612,6 +612,7 @@ func serviceOf(id string, definition ServiceDefinition, units []Unit) Service {
 		ComposeProject: definition.ComposeProject,
 		Provides:       slices.Clone(definition.Provides),
 		Units:          units,
+		Variables:      declaredRows(definition.Variables),
 		EnvironmentID:  definition.EnvironmentID,
 		FirstStart:     cloneUnitCommand(definition.FirstStart),
 	}

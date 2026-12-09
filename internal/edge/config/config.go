@@ -25,13 +25,16 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server/ping"
 	"github.com/ldesfontaine/kagu/internal/fact/auth"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 const (
 	DefaultPath = brand.ConfigPath
+	// ServePort : le port de serve, sur la boucle locale comme sur docker0.
+	ServePort = "8080"
 	// DefaultListen : la boucle locale, jointe par le tunnel SSH ; setup
 	// l'écrit quand il n'y a pas de domaine (R-B1-8).
-	DefaultListen   = "127.0.0.1:8080"
+	DefaultListen   = "127.0.0.1:" + ServePort
 	defaultStateDir = brand.StateDir
 	// R-A2-18 : de quoi servir les agents derrière une même adresse, pas de
 	// quoi en tenir mille ouvertes depuis une seule.
@@ -190,21 +193,23 @@ func (c Config) declaresHTTPSProxy() bool {
 // hors de la machine (R-CNX-5, ServesClearHTTPBeyondLoopback).
 var ErrServesClearHTTP = errors.New("listen is not on loopback and no HTTPS proxy is declared")
 
-// setupFile est ce que setup écrit dans le fichier de configuration ; le
+// SetupFile est ce que setup écrit dans le fichier de configuration ; le
 // reste garde ses valeurs par défaut, que l'opérateur change à la main.
-type setupFile struct {
-	Listen      string `toml:"listen"`
-	PublicURL   string `toml:"public_url,omitempty"`
-	StateDir    string `toml:"state_dir"`
-	ReleasesURL string `toml:"releases_url,omitempty"`
+type SetupFile struct {
+	Listen    string `toml:"listen"`
+	PublicURL string `toml:"public_url,omitempty"`
+	StateDir  string `toml:"state_dir"`
+	// Vide : le défaut vaut.
+	ReleasesURL       string   `toml:"releases_url,omitempty"`
+	TrustedProxies    []string `toml:"trusted_proxies,omitempty"`
+	ForwardSecretFile string   `toml:"forward_secret_file,omitempty"`
 }
 
 // RenderForSetup écrit le fichier de configuration que setup pose, et le
 // relit comme serve le relira. Il refuse ce que serve refuserait, et une
-// adresse publique servie sans HTTPS (R-CNX-5) : rien ne s'écrit. Une
-// adresse des versions vide n'est pas écrite : le défaut vaut.
-func RenderForSetup(listen, publicURL, stateDir, releasesURL string) ([]byte, error) {
-	content, err := toml.Marshal(setupFile{Listen: listen, PublicURL: publicURL, StateDir: stateDir, ReleasesURL: releasesURL})
+// adresse publique servie sans HTTPS (R-CNX-5) : rien ne s'écrit.
+func RenderForSetup(file SetupFile) ([]byte, error) {
+	content, err := toml.Marshal(file)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +221,28 @@ func RenderForSetup(listen, publicURL, stateDir, releasesURL string) ([]byte, er
 		return nil, ErrServesClearHTTP
 	}
 	return content, nil
+}
+
+// ErrBridgeNotPrivate : l'adresse lue pour docker0 n'est pas une IPv4
+// privée ; serve n'y écoutera pas (R-B1-8).
+var ErrBridgeNotPrivate = errors.New("the docker0 address is not a private IPv4 address")
+
+// BridgeListen rend listen quand l'interface a un domaine (R-B1-8) :
+// l'adresse de docker0, que le proxy joint par host-gateway, au port de
+// serve. Jamais une adresse publique : une passerelle qui n'est pas une IPv4
+// privée est refusée.
+func BridgeListen(gateway netip.Addr) (string, error) {
+	gateway = gateway.Unmap()
+	if !gateway.Is4() || !gateway.IsPrivate() {
+		return "", fmt.Errorf("%w: %s", ErrBridgeNotPrivate, gateway)
+	}
+	return net.JoinHostPort(gateway.String(), ServePort), nil
+}
+
+// ManagedProxyPeer : l'adresse d'où le proxy géré joint serve, sa place fixe
+// sur kagu-proxy, seule (R-D5-15) ; setup l'écrit dans trusted_proxies.
+func ManagedProxyPeer() string {
+	return netip.PrefixFrom(netip.MustParseAddr(agentwire.ProxySeatAddress), 32).String()
 }
 
 // Lit le fichier, le valide, et renvoie les clés inconnues en avertissements.

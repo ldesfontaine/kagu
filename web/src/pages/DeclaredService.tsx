@@ -13,6 +13,7 @@ import {
   useProjects,
   useDeployPlan,
   useServiceReleases,
+  useServiceVariables,
   type DeclaredService,
   type DeclaredServiceDetail,
   type BoundObject,
@@ -61,9 +62,10 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, logsSlug, memoryOf, serviceTabsOf, versionsSlug } from "../lib/serviceSheet";
+import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, logsSlug, memoryOf, serviceTabsOf, variablesSlug, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
 import { PublicURLSettle } from "./services/PublicURLSettle";
+import { VariablesTab } from "./services/VariablesTab";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
 import { AlertRow } from "./alerts/AlertRow";
@@ -100,10 +102,12 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
   const containers = containersByService(useContainers().data?.containers ?? []).get(service.id) ?? [];
   const releases = useServiceReleases(service.id).data;
   const releaseCount = releases?.releases.length ?? 0;
-  const tabs = serviceTabsOf(service.id, containers.length, releaseCount, service.addresses.length);
+  const variables = useServiceVariables(service.id).data?.variables ?? [];
+  const tabs = serviceTabsOf(service.id, containers.length, releaseCount, service.addresses.length, variables.length);
   const onLogs = useMatch(`/services/annuaire/:id/${logsSlug}`) !== null && containers.length > 0;
   const onVersions = useMatch(`/services/annuaire/:id/${versionsSlug}`) !== null && releaseCount > 0;
   const onAddresses = useMatch(`/services/annuaire/:id/${addressesSlug}`) !== null && service.addresses.length > 0;
+  const onVariables = useMatch(`/services/annuaire/:id/${variablesSlug}`) !== null && variables.length > 0;
   const machineLine = showMachine ? <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link> : null;
   return (
     <div className="service-page">
@@ -146,6 +150,8 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
         <ServiceReleases serviceID={service.id} releases={releases} />
       ) : onAddresses ? (
         <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
+      ) : onVariables ? (
+        <VariablesTab variables={variables} />
       ) : (
         <ServiceOverview service={service} projects={projects} gap={gap} />
       )}

@@ -322,6 +322,7 @@ func definitionOf(entry Service, machineID, environmentID string) directory.Serv
 		MachineID: machineID, Name: entry.Name, Title: entry.Title, Nature: entry.Nature, Category: entry.Category, Origin: entry.Origin,
 		ComposeProject: entry.ComposeProject, FirstStart: entry.FirstStart,
 		Provides: slices.Clone(entry.Provides), Units: units, EnvironmentID: environmentID,
+		Variables: slices.Clone(entry.Variables),
 	}.Complete()
 }
 
@@ -351,6 +352,8 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 		return
 	}
 	before := existing.Definition().Complete()
+	// Le fichier ne porte pas la source : un nom gardé garde la sienne.
+	wanted.Variables = directory.KeepingSourcesOf(before.Variables, wanted.Variables)
 	diff := diffService(before, wanted, b.names)
 	holder := keyHolder{label: label, line: entry.Line, fromFile: true}
 	if len(diff.Fields) == 0 && !addresses.changes() {

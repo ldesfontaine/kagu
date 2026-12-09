@@ -47,6 +47,9 @@ func (s *Server) adminRoutes() []controlRoute {
 		{"POST " + adminPrefix + "local-enrollment", s.offerLocalEnrollmentToRoot},
 		{"POST " + adminPrefix + "local-enrollment/progress", s.recordLocalProgress},
 		{"GET " + adminPrefix + "local-agent", s.readLocalAgent},
+		{"POST " + adminPrefix + "local-proxy", s.installLocalProxy},
+		{"GET " + adminPrefix + "local-proxy", s.readLocalProxy},
+		{"GET " + adminPrefix + "interface-verdict", s.judgeInterface},
 	}
 }
 
