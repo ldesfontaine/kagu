@@ -266,8 +266,13 @@ type Service struct {
 	// démarré dans son dossier. Vides hors de cet entre-deux.
 	FormerComposeProject string
 	FormerComposeDir     string
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	// ProxySubnet : la /28 du réseau du service avec le proxy (R-D5-15),
+	// tirée par le déploiement dans la plage réservée de la machine et gardée
+	// ensuite ; vide tant qu'aucune unité ne rejoint ce réseau. Jamais par
+	// une déclaration.
+	ProxySubnet string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // HasFolder : un service géré ou libre a son dossier sur la machine, et

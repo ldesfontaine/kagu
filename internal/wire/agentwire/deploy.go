@@ -11,10 +11,10 @@ import (
 // @2 : le dossier à part du projet (QA-33, ARB-40) ; @3 : `files` (T06-31,
 // ARB-97) ; @4 : `prepare` (T06-14, ARB-77), annoncé seul par docker.deploy ;
 // @5 : `pre_deploy`, `migrates_on_start`, `first_start`, et le filet sur
-// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07).
-// docker.update n'a jamais eu @4. Un agent qui annonce moins ne reçoit aucun
+// docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07) ;
+// @7 : `proxy_subnet` (T07-08). docker.update n'a jamais eu @4. Un agent qui annonce moins ne reçoit aucun
 // déploiement, commande ou non.
-const DockerDeployRevision = 6
+const DockerDeployRevision = 7
 
 // MinFreeDiskBytes est la place libre sous la racine des services en dessous de
 // laquelle l'agent n'écrit rien (disk_full) : une image qui se tire et se
@@ -74,6 +74,11 @@ type DockerParams struct {
 	// Absentes : la route du service est retirée après la santé.
 	Addresses []RouteAddress `json:"addresses,omitempty"`
 	Route     string         `json:"route,omitempty"`
+	// La /28 du réseau du service avec le proxy, tirée par le serveur
+	// (R-D5-15) : l'agent crée ProxyNetworkOf(ServiceID), interne, sur elle,
+	// avant up. Présente si et seulement si une unité rejoint ce réseau
+	// (CheckOrderProxySubnet).
+	ProxySubnet string `json:"proxy_subnet,omitempty"`
 }
 
 // ServiceRollback règle le filet d'une montée de version, en secondes.
