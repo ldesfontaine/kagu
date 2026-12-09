@@ -144,6 +144,11 @@ func (r *setupRun) chooseAccess(proxy, sso string) error {
 	if r.proxy == "" {
 		r.proxy = r.state.Proxy
 	}
+	// Le proxy géré en SSO écrit une route qui cite le secret, que seul T06-33
+	// remplit : refusé avant tout geste, le refus s'enlève avec T06-33.
+	if sso != "" && r.proxy != proxyExisting {
+		return &refusal{message: r.text.Get("setup.sso_needs_file_refs")}
+	}
 	return nil
 }
 
