@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -305,6 +306,11 @@ func TestMergeEnv_SplitsTheFileAsDotenvReadsIt(t *testing.T) {
 			"CERT=\"debut\nSMTP_PASSWORD=dans-la-valeur\nfin\"\nSMTP_PASSWORD=ancienne\n",
 			"CERT=\"debut\nSMTP_PASSWORD=dans-la-valeur\nfin\"\nSMTP_PASSWORD='neuve'\n",
 		},
+		{
+			"lignes sans guillemet sautées",
+			"CERT=\"a\n\n\nB='y'\"\nSMTP_PASSWORD=ancienne\n",
+			"CERT=\"a\n\n\nB='y'\"\nSMTP_PASSWORD='neuve'\n",
+		},
 		{"export", "export SMTP_PASSWORD=ancienne\nA=1\n", "SMTP_PASSWORD='neuve'\nA=1\n"},
 		{"yaml", "SMTP_PASSWORD: ancienne\n", "SMTP_PASSWORD='neuve'\n"},
 		{"doublons", "SMTP_PASSWORD=a\nB=2\nSMTP_PASSWORD=b", "SMTP_PASSWORD='neuve'\nB=2\n"},
@@ -320,6 +326,24 @@ func TestMergeEnv_SplitsTheFileAsDotenvReadsIt(t *testing.T) {
 				t.Errorf("merged:\n%s\nwant:\n%s", merged, test.after)
 			}
 		})
+	}
+}
+
+// Le pire .env lu : 128 Kio de retours à la ligne dans une seule valeur (32
+// octets de marge : la fusion allonge la ligne SMTP et reste sous la borne). Le
+// découpage ne relit pas l'instruction à chaque ligne (ARB-151, aide §4).
+func TestMergeEnv_ALongQuotedValueIsSplitWithoutRereadingEachLine(t *testing.T) {
+	current := "K=\"" + strings.Repeat("\n", maxEnvReadBytes-32) + "\"\nSMTP=v\n"
+	start := time.Now()
+	merged, err := mergeEnv(current, map[string]string{"SMTP": "neuf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(merged, "\"\nSMTP='neuf'\n") {
+		t.Fatalf("merged ends with %q", merged[len(merged)-24:])
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("split took %v", elapsed)
 	}
 }
 

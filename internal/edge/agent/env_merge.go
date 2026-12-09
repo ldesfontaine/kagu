@@ -139,6 +139,7 @@ func envStatements(text string) ([]envStatement, error) {
 		end = lineEnd(text, end)
 		names, err := readDotenv(text[start:end], everyNameDefined)
 		if err != nil && end < len(text) {
+			end = nextQuoteLine(text, end)
 			continue
 		}
 		if err != nil {
@@ -148,6 +149,17 @@ func envStatements(text string) ([]envStatement, error) {
 		start = end
 	}
 	return statements, nil
+}
+
+// nextQuoteLine saute les lignes sans guillemet qui suivent end, sauf la
+// dernière : une valeur ouverte ne se ferme que sur une ligne qui en porte
+// un. dotenv ne relit plus l'instruction depuis son début à chaque ligne
+// (quadratique pour une longue valeur sur plusieurs lignes).
+func nextQuoteLine(text string, end int) int {
+	for next := lineEnd(text, end); next < len(text) && !strings.ContainsAny(text[end:next], `"'`); next = lineEnd(text, end) {
+		end = next
+	}
+	return end
 }
 
 // lineEnd rend l'index qui suit le retour à la ligne de la ligne qui commence

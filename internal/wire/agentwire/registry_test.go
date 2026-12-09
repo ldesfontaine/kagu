@@ -373,7 +373,7 @@ func looseFields(typ reflect.Type, path string, seen map[reflect.Type]bool) []st
 	case reflect.Float32, reflect.Float64:
 		return []string{path + " is a float"}
 	case reflect.Map:
-		return []string{path + " is a map"}
+		return append([]string{path + " is a map"}, looseFields(typ.Elem(), path+"[]", seen)...)
 	case reflect.Interface:
 		return []string{path + " is an interface"}
 	case reflect.Pointer, reflect.Slice, reflect.Array:
@@ -395,10 +395,12 @@ func looseFields(typ reflect.Type, path string, seen map[reflect.Type]bool) []st
 
 // namedValues est la seule carte admise : le secret de docker.deploy|update
 // porte une valeur par nom de variable que l'opérateur choisit (T06-25, D3 §5,
-// {"set": {"NOM": "valeur"}}). Les noms sont ceux d'env_change.set, rejugés un
-// à un (CheckEnvChange) ; la lecture stricte réécrit le secret et compare les
-// octets : une clé répétée ou hors de l'ordre trié est refusée
-// (TestDockerSecret_ASetIsReadOnlyInItsCanonicalForm).
+// {"set": {"NOM": "valeur"}} ; exception acceptée, ARB-151). Les noms sont
+// ceux d'env_change.set, rejugés un à un (CheckEnvChange) ; la lecture stricte
+// réécrit le secret et compare les octets : une clé répétée ou hors de l'ordre
+// trié est refusée (TestDockerSecret_ASetIsReadOnlyInItsCanonicalForm).
+// L'exception n'absorbe que la carte : le type de ses valeurs est jugé à part
+// (looseFields descend dans une carte).
 const namedValues = "DockerSecret.Set is a map"
 
 func TestR_A1_8_NoParamTypeHasAFloatARawMessageOrAFreeMap(t *testing.T) {
