@@ -87,6 +87,30 @@ func (s *Service) OfferLocalEnrollment(ctx context.Context) (string, Token, erro
 	return cleartext, token, nil
 }
 
+// OfferLocalReplacement rend le jeton de l'agent de la machine Kagu restaurée
+// sur une machine neuve (setup --restore, R-E3-11) : la base restaurée porte
+// l'agent de l'ancienne, qui ne répond plus. Le jeton ré-enrôle LocalID : le
+// nouvel agent garde l'identifiant, l'historique et les services de la machine
+// Kagu, et l'agent d'avant est révoqué à son enrôlement. Sans agent d'avant,
+// c'est OfferLocalEnrollment ; tant qu'il répond, ErrLocalStillOnline.
+func (s *Service) OfferLocalReplacement(ctx context.Context) (string, Token, error) {
+	existing, err := s.Get(ctx, LocalID)
+	if errors.Is(err, ErrNotFound) || err == nil && !existing.Agent.Exists() {
+		return s.OfferLocalEnrollment(ctx)
+	}
+	if err != nil {
+		return "", Token{}, err
+	}
+	if existing.Online && !existing.Agent.IsRevoked() {
+		return "", Token{}, ErrLocalStillOnline
+	}
+	rights, err := agentpolicy.NormalizePolicyRights(existing.Agent.Requested)
+	if err != nil {
+		return "", Token{}, err
+	}
+	return s.issueToken(ctx, existing.Name, LocalID, existing.Role, rights)
+}
+
 // isPending dit si le jeton attend encore son agent : ni servi, ni annulé,
 // ni expiré.
 func (s *Service) isPending(ctx context.Context, token Token) (bool, error) {

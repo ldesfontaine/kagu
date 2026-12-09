@@ -367,6 +367,12 @@ func (b *builder) planService(entry fileService, found int, environmentID string
 		b.refuse(KeyManagedUnplaced, entry.Line, label, label)
 		return
 	}
+	// R-OBJ-12 (Q-T09-12-1) : l'édition le refuserait ; le plan le dit avant
+	// toute écriture. « Remplacer par cette machine » seul déplace un service.
+	if wanted.MachineID != existing.MachineID {
+		b.refuseError(directory.ErrMachineFixed, entry.Line, label)
+		return
+	}
 	// Une unité existante garde son nom (celui d'avant T06-10 peut être pointé) :
 	// le fichier n'écrit pas d'identifiant, on reporte celui du service.
 	checked := wanted

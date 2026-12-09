@@ -24,14 +24,22 @@ const KindResticRestore Kind = "restic.restore"
 // (R-B2-8) : il ne lirait pas Mode et restaurerait à côté sans le dire.
 const ResticRestoreRevision = 2
 
+// ResticRestoreReplaceRevision : le numéro qui porte le mode « replace ». Un
+// agent d'avant le refuserait au premier maillon de « Remplacer par cette
+// machine » ; le serveur le refuse avant (R-B2-8).
+const ResticRestoreReplaceRevision = 3
+
 // Le suffixe que prend la destination, avant l'horodatage.
 const RestoreSuffix = ".restaure-"
 
 // Les modes d'un ordre de service. En place remplace ce qui est là : le
-// dossier du service et les exports des bases, pas un chemin libre.
+// dossier du service et les exports des bases, pas un chemin libre. Replace
+// pose le dossier d'un service venu d'une machine perdue (R-E3-11) : il est
+// absent, et l'agent refuse s'il ne l'est pas ; jamais par-dessus.
 const (
 	RestoreModeBeside  = "beside"
 	RestoreModeInPlace = "in_place"
+	RestoreModeReplace = "replace"
 )
 
 var (
@@ -132,13 +140,14 @@ func (p ResticRestoreParams) validateService() error {
 	}
 	switch {
 	case p.Mode == RestoreModeInPlace && !p.Trial:
+	case p.Mode == RestoreModeReplace && !p.Trial:
 	case p.Mode == RestoreModeBeside && p.Trial:
 	default:
 		return errResticRestore
 	}
 	seen := map[string]bool{}
 	for _, part := range p.Parts {
-		if part.validate() != nil || seen[part.Kind+"/"+part.Name] || p.Mode == RestoreModeInPlace && part.Kind == ResticPartVolume {
+		if part.validate() != nil || seen[part.Kind+"/"+part.Name] || p.Mode != RestoreModeBeside && part.Kind == ResticPartVolume {
 			return errResticRestore
 		}
 		seen[part.Kind+"/"+part.Name] = true

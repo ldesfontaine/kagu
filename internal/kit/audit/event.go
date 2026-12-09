@@ -100,6 +100,9 @@ type Action string
 const (
 	MachineReenroll Action = "machine.reenroll"
 	MachineDelete   Action = "machine.delete"
+	// « Remplacer par cette machine » (R-E3-11) : la machine perdue, celle qui
+	// prend sa place, les services passés de l'une à l'autre.
+	MachineReplace Action = "machine.replace"
 	// L'hôte Proxmox déclaré sur une machine, ou retiré d'elle. Le secret du
 	// jeton n'y figure pas : seulement son identifiant.
 	MachineProxmoxSet   Action = "machine.proxmox_set"
@@ -329,7 +332,7 @@ const (
 
 func Actions() []Action {
 	return []Action{
-		MachineReenroll, MachineDelete, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineRole, MachinePlacement,
+		MachineReenroll, MachineDelete, MachineReplace, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineRole, MachinePlacement,
 		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,

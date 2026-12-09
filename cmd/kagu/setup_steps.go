@@ -561,13 +561,22 @@ func (r *setupRun) enrollLocalAgent(ctx context.Context, account fsx.Owner) erro
 // localEnrollmentToken rend le jeton que serve offre à l'agent de la machine
 // Kagu : celui qui attend encore, sinon un neuf. Il ne vit qu'en mémoire.
 func (r *setupRun) localEnrollmentToken(ctx context.Context) (string, error) {
-	status, body, err := r.control.post(ctx, controlLocalEnrollmentPath, struct{}{}, controlTimeout)
+	// Restaurée, la base porte l'agent de l'ancienne machine : le jeton le
+	// remplace (machine.OfferLocalReplacement).
+	path := controlLocalEnrollmentPath
+	if r.restoring {
+		path = controlLocalReplacementPath
+	}
+	status, body, err := r.control.post(ctx, path, struct{}{}, controlTimeout)
 	if err != nil {
 		return "", err
 	}
 	if status != http.StatusCreated {
 		if isRefusal(body, machine.ErrLocalEnrolled) {
 			return "", &stepFailure{reason: r.text.Get("setup.local_enrolled"), todo: r.text.Get("setup.local_enrolled_todo")}
+		}
+		if isRefusal(body, machine.ErrLocalStillOnline) {
+			return "", &stepFailure{reason: r.text.Get("machine.local_still_online"), todo: r.text.Get("setup.failed_todo")}
 		}
 		return "", serverRefusal(status, body)
 	}

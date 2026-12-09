@@ -40,18 +40,46 @@ func newRestoreBench(t *testing.T, entries ...string) *restoreBench {
 	if len(entries) == 0 {
 		entries = []string{brand.DatabaseFile, brand.SecretKeyFile}
 	}
+	contents := make([]archiveEntry, 0, len(entries))
+	for _, name := range entries {
+		contents = append(contents, archiveEntry{name, []byte(b.files[name])})
+	}
+	packed := packArchive(t, identity, contents)
+	sealed := sealIdentity(t, identity, restorePassphrase)
+
+	dir := t.TempDir()
+	b.archive = filepath.Join(dir, "sauvegarde.tar.age")
+	b.key = filepath.Join(dir, "cle.age")
+	if err := os.WriteFile(b.archive, packed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.key, sealed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// archiveEntry est un fichier d'une archive de la base.
+type archiveEntry struct {
+	name    string
+	content []byte
+}
+
+// packArchive emballe les fichiers dans un tar chiffré pour identity, comme
+// la nuit l'envoie.
+func packArchive(t *testing.T, identity *age.X25519Identity, entries []archiveEntry) []byte {
+	t.Helper()
 	var packed bytes.Buffer
 	encrypter, err := age.Encrypt(&packed, identity.Recipient())
 	if err != nil {
 		t.Fatal(err)
 	}
 	archive := tar.NewWriter(encrypter)
-	for _, name := range entries {
-		content := b.files[name]
-		if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+	for _, entry := range entries {
+		if err := archive.WriteHeader(&tar.Header{Name: entry.name, Mode: 0o600, Size: int64(len(entry.content)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := archive.Write([]byte(content)); err != nil {
+		if _, err := archive.Write(entry.content); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,9 +89,14 @@ func newRestoreBench(t *testing.T, entries ...string) *restoreBench {
 	if err := encrypter.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return packed.Bytes()
+}
 
+// sealIdentity scelle la clé privée par la phrase, au plus petit coût.
+func sealIdentity(t *testing.T, identity *age.X25519Identity, passphrase string) []byte {
+	t.Helper()
 	var sealed bytes.Buffer
-	scrypt, err := age.NewScryptRecipient(restorePassphrase)
+	scrypt, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,17 +111,7 @@ func newRestoreBench(t *testing.T, entries ...string) *restoreBench {
 	if err := sealer.Close(); err != nil {
 		t.Fatal(err)
 	}
-
-	dir := t.TempDir()
-	b.archive = filepath.Join(dir, "sauvegarde.tar.age")
-	b.key = filepath.Join(dir, "cle.age")
-	if err := os.WriteFile(b.archive, packed.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(b.key, sealed.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return b
+	return sealed.Bytes()
 }
 
 func (b *restoreBench) restore(state, phrase string) (string, string, error) {

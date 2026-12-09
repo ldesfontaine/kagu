@@ -377,45 +377,6 @@ func TestUpdateService_ChangingOrigin_KeepsIDsAndFollowsKind(t *testing.T) {
 	}
 }
 
-// Déplacer un service vers une machine, c'est y déclarer son nom, son projet
-// Compose et ses clés : chacun peut y être déjà pris.
-func TestUpdateService_MovingToAMachineWhereItsKeysAreTaken_Refused(t *testing.T) {
-	b := newBench(t)
-	ctx := context.Background()
-	mustCreate(t, b, composeDefinition(machine.LocalID))
-	mustCreate(t, b, containerDefinition(machine.LocalID, "whoami", "whoami"))
-
-	sameName := mustCreate(t, b, containerDefinition(remoteID, "whoami", "whoami-remote"))
-	composeRemote := composeDefinition(remoteID)
-	composeRemote.Name = "cloud-distant"
-	sameProject := mustCreate(t, b, composeRemote)
-	sameContainer := mustCreate(t, b, containerDefinition(remoteID, "autre", "whoami"))
-
-	cases := []struct {
-		name    string
-		service directory.Service
-		moved   directory.ServiceDefinition
-		want    error
-	}{
-		{"nom", sameName, containerDefinition(machine.LocalID, "whoami", "whoami-remote"), directory.ErrNameTaken},
-		{"service Compose", sameProject, func() directory.ServiceDefinition {
-			d := composeDefinition(machine.LocalID)
-			d.Name = "cloud-distant"
-			return d
-		}(), directory.ErrComposeServiceTaken},
-		{"nom de conteneur", sameContainer, containerDefinition(machine.LocalID, "autre", "whoami"), directory.ErrMatchKeyTaken},
-	}
-	for _, testCase := range cases {
-		if _, err := b.directory.UpdateService(ctx, testCase.service.ID, testCase.moved); !errors.Is(err, testCase.want) {
-			t.Errorf("%s: got %v, want %v", testCase.name, err, testCase.want)
-		}
-		kept, err := b.db.GetDeclaredService(ctx, testCase.service.ID)
-		if err != nil || kept.MachineID != remoteID {
-			t.Errorf("%s: le refus a déplacé le service: %+v, %v", testCase.name, kept, err)
-		}
-	}
-}
-
 func TestUpdateService_UnitsSwapContainerNames_Accepted(t *testing.T) {
 	b := newBench(t)
 	definition := containerDefinition(remoteID, "paire", "un")
@@ -435,18 +396,6 @@ func TestUpdateService_UnitsSwapContainerNames_Accepted(t *testing.T) {
 	}
 	if updated.Units[0].ContainerName != "deux" || updated.Units[1].ContainerName != "un" {
 		t.Fatalf("unités %+v", updated.Units)
-	}
-}
-
-func TestUpdateService_CanMoveToAnotherMachine(t *testing.T) {
-	b := newBench(t)
-	created := mustCreate(t, b, composeDefinition(remoteID))
-	moved, err := b.directory.UpdateService(context.Background(), created.ID, composeDefinition(machine.LocalID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if moved.MachineID != machine.LocalID || moved.ID != created.ID {
-		t.Fatalf("service %+v", moved)
 	}
 }
 
@@ -719,10 +668,9 @@ func TestWrites_RematchTheMachines(t *testing.T) {
 		t.Fatalf("édition sur place: %v", spy.machines)
 	}
 
-	// Changer de machine : celle qu'on quitte perd ses rattachements, l'autre en gagne.
+	// Remplacer la machine : celle qu'on quitte perd ses rattachements, l'autre en gagne.
 	spy.machines = nil
-	moved := composeDefinition(machine.LocalID)
-	if _, err := b.directory.UpdateService(ctx, created.ID, moved); err != nil {
+	if _, err := b.directory.ReplaceMachine(ctx, remoteID, machine.LocalID); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(spy.machines, []string{remoteID, machine.LocalID}) {
