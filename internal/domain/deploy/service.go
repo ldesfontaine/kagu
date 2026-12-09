@@ -495,7 +495,7 @@ func (s *Service) prepareRevert(ctx context.Context, serviceID string, number in
 	// La version reprise peut rejoindre le réseau du proxy quand la
 	// déclaration d'aujourd'hui ne le fait plus.
 	if err := s.drawProxySubnet(ctx, &reverted); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	pinned, err := pinnedTo(reverted, target.ImageDigests)
 	if err != nil {
@@ -648,7 +648,7 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, env *strin
 		return preparedOrder{}, err
 	}
 	if err := s.holdProxySubnet(ctx, sent); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
 	// ligne, rien ne se fige pour elle.
