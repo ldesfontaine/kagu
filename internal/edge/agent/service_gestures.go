@@ -22,7 +22,7 @@ const (
 )
 
 // serviceGesture est un ordre jugé sur le dossier d'un service déployé :
-// arrêter, relancer, retirer ou purger. La racine vient du fichier de
+// arrêter, relancer, retirer, purger, ou juger sa santé. La racine vient du fichier de
 // l'agent, jamais de l'ordre.
 type serviceGesture struct {
 	kind   agentwire.Kind
@@ -50,6 +50,10 @@ func (r *orderRunner) acceptServiceGesture(order judgedOrder) (agentwire.ActionR
 		return *refused, nil
 	}
 	return accepted(order), func(ctx context.Context) {
+		if gesture.kind == agentwire.KindDockerHealth {
+			r.judgeHealthInBackground(ctx, order, gesture)
+			return
+		}
 		output, err := r.docker.runServiceGesture(ctx, gesture)
 		// Un geste sur un service n'est pas un déploiement : ni étapes, ni
 		// section deploy.
@@ -57,39 +61,75 @@ func (r *orderRunner) acceptServiceGesture(order judgedOrder) (agentwire.ActionR
 	}
 }
 
-// runServiceGesture ouvre le dossier du service étage par étage, sans suivre
-// de lien (serviceDir), avant tout appel à Docker ; puis fait le geste.
-// Un dossier absent : rien à arrêter, relancer ni retirer (refusé) ; rien à
-// purger (réussi, la déclaration peut partir).
-func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGesture) ([]agentwire.OutputLine, error) {
+// judgeHealthInBackground fait dans la file les contrôles rapides de
+// docker.health (openServiceDir), puis juge la santé dans une goroutine qui
+// vit avec l'agent (ctx), comme la fenêtre d'une montée : la file des ordres
+// longs n'attend pas le verdict (R-D1-6). Un arrêt de l'agent n'est pas un
+// verdict : rien n'est rapporté.
+func (r *orderRunner) judgeHealthInBackground(ctx context.Context, order judgedOrder, gesture serviceGesture) {
+	base, dir, _, err := r.docker.openServiceDir(ctx, gesture)
+	if base != nil {
+		_ = base.Close()
+	}
+	if err != nil {
+		r.finishDocker(order, nil, deployTrail{}, err)
+		return
+	}
+	go func() {
+		defer dir.Close()
+		output, err := r.docker.judgeServiceHealth(ctx, dir, gesture.params.Project)
+		if isAgentStopping(err) {
+			r.logger.Warn("agent stopping during a service health check", "run_id", order.RunID)
+			return
+		}
+		r.finishDocker(order, output, deployTrail{}, err)
+	}()
+}
+
+// openServiceDir fait les contrôles rapides d'un geste : racine propre,
+// compte de l'agent, dossier du service ouvert étage par étage, sans suivre
+// de lien (serviceDir), avant tout appel à Docker. Un dossier absent est
+// refusé, sauf pour une purge : dir reste nil, rien à purger. La purge libère
+// d'abord la place du proxy (released). base, s'il est ouvert, est à fermer.
+func (t dockerTools) openServiceDir(ctx context.Context, gesture serviceGesture) (base, dir *os.Root, released []agentwire.OutputLine, err error) {
 	if !agentpolicy.ValidCapabilityPath(gesture.root) {
-		return nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("services root %q is not a clean absolute path", gesture.root))
+		return nil, nil, nil, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("services root %q is not a clean absolute path", gesture.root))
 	}
 	if err := t.checkAccount(ctx, gesture.root); err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	base, err := judgeRoot(gesture.root)
-	if err != nil {
-		return nil, err
+	if base, err = judgeRoot(gesture.root); err != nil {
+		return nil, nil, nil, err
 	}
-	var released []agentwire.OutputLine
 	if gesture.kind == agentwire.KindDockerPurge {
 		if released, err = t.releaseProxySeat(ctx, gesture.params.ServiceID); err != nil {
-			return released, err
+			return base, nil, released, err
 		}
 	}
-	var dir *os.Root
+	if base != nil {
+		if dir, err = serviceDir(base, gesture.params.Folder, openStages); err != nil {
+			return base, nil, released, err
+		}
+	}
+	if dir == nil && gesture.kind != agentwire.KindDockerPurge {
+		return base, nil, released, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", gesture.params.Folder))
+	}
+	return base, dir, released, nil
+}
+
+// runServiceGesture fait le geste une fois le dossier du service ouvert
+// (openServiceDir). Un dossier absent : rien à arrêter, relancer ni retirer
+// (refusé) ; rien à purger (réussi, la déclaration peut partir).
+func (t dockerTools) runServiceGesture(ctx context.Context, gesture serviceGesture) ([]agentwire.OutputLine, error) {
+	base, dir, released, err := t.openServiceDir(ctx, gesture)
 	if base != nil {
 		defer base.Close()
-		if dir, err = serviceDir(base, gesture.params.Folder, openStages); err != nil {
-			return nil, err
-		}
+	}
+	if err != nil {
+		return released, err
 	}
 	if dir == nil {
-		if gesture.kind == agentwire.KindDockerPurge {
-			return t.withoutRoute(ctx, gesture, append(released, stdout(gesture.params.Folder+" already erased")), nil)
-		}
-		return nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", gesture.params.Folder))
+		return t.withoutRoute(ctx, gesture, append(released, stdout(gesture.params.Folder+" already erased")), nil)
 	}
 	_ = dir.Close()
 	dirPath, project := path.Join(gesture.root, gesture.params.Folder), gesture.params.Project

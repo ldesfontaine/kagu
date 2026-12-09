@@ -199,7 +199,7 @@ describe("Overview", () => {
     steps = [
       { step: "followed", done: true, screen: "/machines" },
       { step: "backup", done: false, screen: "/sauvegardes/destinations/nouvelle" },
-      { step: "deploy", done: false, screen: "/services/annuaire/nouveau" },
+      { step: "deploy", done: false, screen: "/catalogue" },
       { step: "totp", done: false, screen: "/parametres#acces" },
     ];
     const markup = render();
@@ -207,7 +207,7 @@ describe("Overview", () => {
     expect(shownSteps(markup)).toEqual([
       "home.step_followed | faite grisée | ",
       "home.step_backup | à faire | /sauvegardes/destinations/nouvelle",
-      "home.step_deploy | à faire | /services/annuaire/nouveau",
+      "home.step_deploy | à faire | /catalogue",
       "home.step_totp | à faire | /parametres#acces",
     ]);
   });
@@ -217,7 +217,7 @@ describe("Overview", () => {
     steps = [
       { step: "followed", done: true, screen: "/machines" },
       { step: "backup", done: false, screen: "/sauvegardes/destinations/nouvelle" },
-      { step: "deploy", done: true, screen: "/services/annuaire/nouveau" },
+      { step: "deploy", done: true, screen: "/catalogue" },
     ];
     const markup = render();
     expect(shownSteps(markup)).toHaveLength(3);

@@ -240,6 +240,9 @@ const (
 	ReasonUnhealthyKept        = "unhealthy_kept"
 	ReasonFirstStartFailed     = "first_start_failed"
 	ReasonFirstDeployUnhealthy = "first_deploy_unhealthy"
+	// docker.health : un service relancé qui n'est pas devenu sain dans la
+	// fenêtre. Rien n'est touché : le service reste tel quel.
+	ReasonServiceUnhealthy = "service_unhealthy"
 	// Une adresse de l'ordre porte l'hôte de la route fixe de l'interface
 	// (R-D5-16) : l'agent refuse avant toute écriture, quoi que dise l'ordre.
 	ReasonRouteHostReserved = "route_host_reserved"
@@ -274,6 +277,10 @@ const (
 	// écrasé ni numéroté en silence) ; le chemin demandé n'est pas dans l'instantané.
 	ReasonPathExists        = "path_exists"
 	ReasonPathNotInSnapshot = "path_not_in_snapshot"
+	// Restaurer en place refuse un dossier de service qui est, ou contient, un
+	// point de montage : l'effacer le viderait, et le montage recouvrirait la
+	// copie au démarrage suivant.
+	ReasonPathMounted = "path_mounted"
 	// Les raisons d'une destination SFTP : l'hôte présente une autre clé que
 	// celle épinglée ; il n'accepte pas la clé que la source a tirée (elle est
 	// à poser chez le fournisseur).
@@ -357,7 +364,7 @@ func RefusalReasons() []string {
 		ReasonRolledBackTimeout, ReasonRolledBackCrash, ReasonRollbackFailed,
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
 		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonEnvUnread, ReasonRolledBackVersion, ReasonNoPendingUpdate,
-		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy,
+		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy, ReasonServiceUnhealthy,
 		ReasonRouteHostReserved,
 		ReasonPathDenied, ReasonDockerDenied,
 		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
@@ -369,7 +376,7 @@ func RefusalReasons() []string {
 		ReasonRestServerMissing, ReasonResticMissing, ReasonResticFailed,
 		ReasonResticNotProvisioned, ReasonRetentionInvalid, ReasonRetentionBelowFloor,
 		ReasonContainerMissing, ReasonVolumeUnmounted, ReasonEngineUnsupported, ReasonDumpFailed,
-		ReasonCheckFailed, ReasonRestoreFailed, ReasonRepoEmpty, ReasonPathExists, ReasonPathNotInSnapshot,
+		ReasonCheckFailed, ReasonRestoreFailed, ReasonRepoEmpty, ReasonPathExists, ReasonPathNotInSnapshot, ReasonPathMounted,
 		ReasonSFTPHostKeyChanged, ReasonSFTPKeyRefused,
 	}
 }

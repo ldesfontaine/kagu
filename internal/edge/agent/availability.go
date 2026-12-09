@@ -67,6 +67,9 @@ type hostChecks struct {
 	// dockerMember : le processus est dans le groupe docker (ses groupes
 	// supplémentaires, lus au démarrage de l'unité).
 	dockerMember func() bool
+	// mountPointsAtOrBelow : les points de montage qui sont ce dossier ou
+	// dessous (table du noyau, liens déjà résolus).
+	mountPointsAtOrBelow func(folder string) ([]string, error)
 }
 
 // newHostChecks branche les vérifications sur la vraie machine.
@@ -83,6 +86,8 @@ func newHostChecks(socket string, updater *selfUpdater) hostChecks {
 		findRestic:     func() (string, error) { return findBinary("", resticProgram, exec.LookPath) },
 		findRestServer: func() (string, error) { return findBinary("", restServerProgram, exec.LookPath) },
 		dockerMember:   inDockerGroup,
+
+		mountPointsAtOrBelow: fsx.CurrentMountPointsAtOrBelow,
 	}
 }
 
@@ -100,6 +105,8 @@ func allowAll() hostChecks {
 		findRestic:     func() (string, error) { return "/usr/bin/" + resticProgram, nil },
 		findRestServer: func() (string, error) { return "/usr/bin/" + restServerProgram, nil },
 		dockerMember:   func() bool { return false },
+
+		mountPointsAtOrBelow: func(string) ([]string, error) { return nil, nil },
 	}
 }
 

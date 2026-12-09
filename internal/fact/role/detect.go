@@ -5,6 +5,8 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 )
 
 // Les signes d'un hôte Proxmox VE. Les deux se lisent sans droit et ne se
@@ -27,7 +29,6 @@ const (
 	// Un status de dpkg pèse quelques Mio ; au-delà de la borne, il est
 	// jugé illisible plutôt que lu en entier.
 	maxStatusBytes = 64 << 20
-	maxMountBytes  = 4 << 20
 	maxLineBytes   = 1 << 20
 )
 
@@ -98,28 +99,19 @@ func readInstalledVersion(root fs.FS, packageName string) (string, bool) {
 	return "", false
 }
 
-// hasProxmoxMount cherche /etc/pve parmi les montages, de type fuse. Le
-// point de montage est échappé dans mountinfo (\040 pour une espace) : celui
-// qu'on cherche n'en porte aucune.
+// hasProxmoxMount cherche /etc/pve parmi les montages, de type fuse.
 func hasProxmoxMount(root fs.FS) bool {
 	file, err := root.Open(mountInfoPath)
 	if err != nil {
 		return false
 	}
 	defer file.Close()
-	scanner := bufio.NewScanner(io.LimitReader(file, maxMountBytes))
-	scanner.Buffer(make([]byte, 0, 64<<10), maxLineBytes)
-	for scanner.Scan() {
-		before, after, found := strings.Cut(scanner.Text(), " - ")
-		if !found {
-			continue
-		}
-		fields := strings.Fields(before)
-		filesystem := strings.Fields(after)
-		if len(fields) < 5 || len(filesystem) < 1 {
-			continue
-		}
-		if fields[4] == proxmoxMount && strings.HasPrefix(filesystem[0], "fuse") {
+	mounts, err := fsx.ReadMounts(file)
+	if err != nil {
+		return false
+	}
+	for _, mount := range mounts {
+		if mount.Point == proxmoxMount && strings.HasPrefix(mount.FilesystemType, "fuse") {
 			return true
 		}
 	}

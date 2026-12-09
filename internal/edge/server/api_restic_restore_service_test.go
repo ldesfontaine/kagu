@@ -135,8 +135,10 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionSucceeded})
 	start := bench.source.next(t, agentwire.KindDockerStart)
 	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
+	health := bench.source.next(t, agentwire.KindDockerHealth)
+	bench.reportRun(t, agentwire.ActionResult{RunID: health.RunID, State: agentwire.ActionSucceeded})
 
-	bench.waitSteps(t, started.Subject, 4)
+	bench.waitSteps(t, started.Subject, 5)
 	got = callAPI(bench.Server, http.MethodGet, "/api/machines/"+resticSourceID+"/restic-backups/"+bench.backupID+"/restorations/"+started.Subject, nil)
 	var finished restoreStepsJSON
 	decodeAPI(t, got, &finished)
@@ -144,11 +146,57 @@ func TestR_E3_9_TheSafetySnapshotIsTakenBeforeAnythingIsOverwritten(t *testing.T
 		t.Fatalf("the chain did all its links, the screen must be told it is finished: %+v", finished)
 	}
 	steps := finished.Steps
-	want := []step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.RestoreStart}
+	want := []step.Key{step.RestoreStop, step.RestoreSafety, step.RestoreData, step.RestoreStart, step.RestoreHealth}
 	for index, key := range want {
 		if steps[index].Key != string(key) || steps[index].State != string(step.StateDone) || steps[index].RunID == nil {
 			t.Fatalf("step %d: %+v, want %s done with its run", index, steps[index], key)
 		}
+	}
+}
+
+// R-E3-9 (T09-16) : la santé est jugée après « Service relancé », par l'ordre
+// docker.health sur le service (donc sous le verrou du service, R-D1-6). Mauvaise :
+// la chaîne s'arrête, l'étape est rouge, rien ne suit (le service n'est ni
+// arrêté ni relancé de nouveau), l'écran le dit.
+func TestR_E3_9_AnUnhealthyServiceStopsTheChainAndIsLeftAsItIs(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
+	if got.Code != http.StatusAccepted {
+		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
+	}
+	var started restoreSubjectJSON
+	decodeAPI(t, got, &started)
+	stop := bench.source.next(t, agentwire.KindDockerStop)
+	bench.reportRun(t, agentwire.ActionResult{RunID: stop.RunID, State: agentwire.ActionSucceeded})
+	safety := bench.source.next(t, agentwire.KindResticBackup)
+	bench.reportRun(t, agentwire.ActionResult{RunID: safety.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(safetySnapshot)})
+	restore := bench.source.next(t, agentwire.KindResticRestore)
+	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionSucceeded})
+	start := bench.source.next(t, agentwire.KindDockerStart)
+	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
+	health := bench.source.next(t, agentwire.KindDockerHealth)
+	var healthParams agentwire.ServiceParams
+	if json.Unmarshal(health.Params, &healthParams) != nil || healthParams.ServiceID != bench.serviceID {
+		t.Fatalf("the health order must carry the service, or the lock lets another gesture in: %s", health.Params)
+	}
+	bench.reportRun(t, agentwire.ActionResult{RunID: health.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonServiceUnhealthy})
+
+	bench.waitSteps(t, started.Subject, 5)
+	bench.source.none(t, "an order after an unhealthy service")
+	steps := bench.steps(t, started.Subject)
+	last := steps[len(steps)-1]
+	if last.Key != string(step.RestoreHealth) || last.State != string(step.StateFailed) {
+		t.Fatalf("steps %+v: the health step must be red", steps)
+	}
+	got = callAPI(bench.Server, http.MethodGet, "/api/machines/"+resticSourceID+"/restic-backups/"+bench.backupID+"/restorations/"+started.Subject, nil)
+	var finished restoreStepsJSON
+	decodeAPI(t, got, &finished)
+	if !finished.Finished || finished.Note != "backup.restore_in_place_unhealthy" {
+		t.Fatalf("the screen must be told the chain is over and why: %+v", finished)
+	}
+	service, err := bench.db.ResticService(context.Background(), bench.serviceID)
+	if err != nil || service.Life != string(directory.LifeRunning) {
+		t.Fatalf("the service is left as it is, running: %+v %v", service, err)
 	}
 }
 
@@ -390,7 +438,41 @@ func TestR_VIE_5_NoGestureStartsTheServiceWhileItIsRestoredInPlace(t *testing.T)
 
 	start := bench.source.next(t, agentwire.KindDockerStart)
 	bench.reportRun(t, agentwire.ActionResult{RunID: start.RunID, State: agentwire.ActionSucceeded})
-	bench.waitSteps(t, started.Subject, 4)
+
+	health := bench.source.next(t, agentwire.KindDockerHealth)
+	// Relancé, le service tourne : c'est « arrêter » que le verrou doit refuser.
+	stopped := callAPI(bench.Server, http.MethodPost, "/api/directory/services/"+bench.serviceID+"/actions/stop", map[string]any{})
+	if stopped.Code != http.StatusConflict || errorCode(t, stopped) != "deploy.service_busy" {
+		t.Fatalf("a stop while the health is judged: %d %s", stopped.Code, stopped.Body.String())
+	}
+	bench.source.none(t, "a docker.stop while the health is judged")
+	bench.reportRun(t, agentwire.ActionResult{RunID: health.RunID, State: agentwire.ActionSucceeded})
+	bench.waitSteps(t, started.Subject, 5)
+}
+
+// R-B2-8 (T09-16) : un agent qui n'annonce pas docker.health est refusé avant
+// la chaîne : le service ne serait pas arrêté pour apprendre au dernier maillon
+// que sa santé ne se juge pas. L'essai, qui ne juge pas la santé, passe.
+func TestR_B2_8_AnAgentWithoutHealthIsRefusedBeforeTheServiceIsStopped(t *testing.T) {
+	bench := readyRestoreServiceBench(t)
+	ctx := context.Background()
+	kinds := agentwire.AnnouncedKinds()
+	delete(kinds, string(agentwire.KindDockerHealth))
+	if err := bench.machines.NoteOrderKinds(ctx, bench.resticBench.source.AgentID, kinds.Format()); err != nil {
+		t.Fatal(err)
+	}
+	got := bench.postInPlace(map[string]any{"name": "cloud"})
+	if got.Code != http.StatusConflict || errorCode(t, got) != "action.agent_outdated" {
+		t.Fatalf("restore in place: %d %s", got.Code, got.Body.String())
+	}
+	bench.source.none(t, "a stop on an agent that cannot judge the health afterwards")
+	service, err := bench.db.ResticService(ctx, bench.serviceID)
+	if err != nil || service.Life != string(directory.LifeRunning) {
+		t.Fatalf("the service must still run: %+v %v", service, err)
+	}
+	if trial := bench.post(map[string]any{"trial": true}); trial.Code != http.StatusCreated {
+		t.Fatalf("trial: %d %s", trial.Code, trial.Body.String())
+	}
 }
 
 // R-B2-8 : une source dont l'agent n'annonce pas restic.restore@2 est refusée

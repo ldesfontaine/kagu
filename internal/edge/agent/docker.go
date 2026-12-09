@@ -323,7 +323,7 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 		}
 	}
 	// Le réseau du service avec le proxy existe avant up, qui le rejoint
-	// (external). Un dossier préparé ne lance rien : son « Démarrer » le crée.
+	// (external). Un dossier préparé ne lance rien : le déploiement qui le suit crée le réseau.
 	if job.params.ProxySubnet != "" && !job.params.Prepare {
 		created, err := t.compose.CreateServiceNetwork(ctx, job.params.ServiceID, job.params.ProxySubnet)
 		summary = append(summary, created...)
