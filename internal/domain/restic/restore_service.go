@@ -494,24 +494,60 @@ type RestorePoint struct {
 	Pass   RunRecord
 }
 
+// RestoreQuery demande la sauvegarde d'avant un déploiement : l'instant de sa
+// demande et, si elle est connue, le run de sa sauvegarde d'avant.
+type RestoreQuery struct {
+	Before      time.Time
+	BackupRunID string
+}
+
+// RestoreOutcome est la réponse à une RestoreQuery : le point, ou le refus
+// qui dit pourquoi il n'y en a pas.
+type RestoreOutcome struct {
+	Point RestorePoint
+	Err   error
+}
+
 // RestorePointBefore rend la sauvegarde d'un service où reprendre les données
-// d'avant un déploiement (R-SAUV-7), parmi toutes les lignes du service : le
-// passage de la sauvegarde d'avant ce déploiement quand son run est connu
-// (backupRunID, le premier maillon de sa chaîne, T09-11), sinon le dernier
-// passage réussi qui a fini au plus tard à cet instant (la demande du
-// déploiement). Un passage qui ne se restaure pas (lastRestorablePass)
-// refuse avec sa raison plutôt que de céder la place à un plus ancien : il
-// ferait perdre plus de données sans le dire. ErrRestoreNoPoint si aucun
-// passage n'a fini avant.
+// d'avant un déploiement : RestorePointsBefore pour une seule demande.
 func (s *Service) RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (RestorePoint, error) {
+	outcomes, err := s.RestorePointsBefore(ctx, serviceID, []RestoreQuery{{Before: before, BackupRunID: backupRunID}})
+	if err != nil {
+		return RestorePoint{}, err
+	}
+	return outcomes[0].Point, outcomes[0].Err
+}
+
+// RestorePointsBefore rend, pour chaque demande, la sauvegarde d'un service où
+// reprendre les données d'avant un déploiement (R-SAUV-7), parmi toutes les
+// lignes du service : le passage de la sauvegarde d'avant ce déploiement quand
+// son run est connu (BackupRunID, le premier maillon de sa chaîne, T09-11),
+// sinon le dernier passage réussi qui a fini au plus tard à cet instant (la
+// demande du déploiement). Un passage qui ne se restaure pas
+// (lastRestorablePass) refuse avec sa raison plutôt que de céder la place à
+// un plus ancien : il ferait perdre plus de données sans le dire.
+// ErrRestoreNoPoint si aucun passage n'a fini avant. Les sauvegardes et leur
+// historique sont lus une fois pour toutes les demandes ; une erreur de
+// lecture est celle de l'appel, un refus est celui d'une demande.
+func (s *Service) RestorePointsBefore(ctx context.Context, serviceID string, queries []RestoreQuery) ([]RestoreOutcome, error) {
 	backups, err := s.store.ListResticBackups(ctx)
 	if err != nil {
-		return RestorePoint{}, fmt.Errorf("list restic backups: %w", err)
+		return nil, fmt.Errorf("list restic backups: %w", err)
 	}
 	history, err := s.store.ListRecentResticRuns(ctx, RunsKept)
 	if err != nil {
-		return RestorePoint{}, fmt.Errorf("list restic runs: %w", err)
+		return nil, fmt.Errorf("list restic runs: %w", err)
 	}
+	outcomes := make([]RestoreOutcome, 0, len(queries))
+	for _, query := range queries {
+		point, err := restorePointIn(backups, history, serviceID, query)
+		outcomes = append(outcomes, RestoreOutcome{Point: point, Err: err})
+	}
+	return outcomes, nil
+}
+
+// restorePointIn juge une demande sur les sauvegardes et l'historique déjà lus.
+func restorePointIn(backups []Backup, history map[string][]RunRecord, serviceID string, query RestoreQuery) (RestorePoint, error) {
 	var found RestorePoint
 	var refused error
 	for _, backup := range backups {
@@ -520,12 +556,12 @@ func (s *Service) RestorePointBefore(ctx context.Context, serviceID string, befo
 		}
 		// Le passage de la sauvegarde d'avant : celui-là, et lui seul. Il ne
 		// dépend pas de l'horloge de l'agent qui a daté sa fin.
-		if at := slices.IndexFunc(history[backup.ID], func(record RunRecord) bool { return backupRunID != "" && record.RunID == backupRunID }); at >= 0 {
+		if at := slices.IndexFunc(history[backup.ID], func(record RunRecord) bool { return query.BackupRunID != "" && record.RunID == query.BackupRunID }); at >= 0 {
 			pass, err := lastRestorablePass(history[backup.ID][at : at+1])
 			return RestorePoint{Backup: backup, Pass: pass}, err
 		}
 		earlier := slices.DeleteFunc(slices.Clone(history[backup.ID]), func(record RunRecord) bool {
-			return record.FinishedAt.After(before) || record.State != StateSucceeded
+			return record.FinishedAt.After(query.Before) || record.State != StateSucceeded
 		})
 		if len(earlier) == 0 {
 			continue

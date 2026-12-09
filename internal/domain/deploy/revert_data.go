@@ -68,15 +68,43 @@ func (s *Service) backupBeforeRunOf(ctx context.Context, release Release) (strin
 	return links[0].RunID, nil
 }
 
-// RevertWithDataRefusal rend la clé du refus qui grise « Revenir aussi aux
-// données d'avant » pour la version de ce rang, vide si le choix est ouvert :
-// l'écran l'affiche tel quel, il ne le recalcule pas.
-func (s *Service) RevertWithDataRefusal(ctx context.Context, serviceID string, releases []Release, number int) (string, error) {
-	_, err := s.restorePointOf(ctx, serviceID, releases, number)
-	if key, refused := refusal.KeyOf(err); refused {
-		return key, nil
+// RevertDataRefusals rend, pour chaque rang demandé, la clé du refus qui
+// grise « Revenir aussi aux données d'avant », vide si le choix est ouvert :
+// l'écran l'affiche tel quel, il ne le recalcule pas. L'historique des
+// sauvegardes est lu une fois pour tous les rangs.
+func (s *Service) RevertDataRefusals(ctx context.Context, serviceID string, releases []Release, numbers []int) (map[int]string, error) {
+	noPoint, _ := refusal.KeyOf(restic.ErrRestoreNoPoint)
+	refusals := make(map[int]string, len(numbers))
+	var asked []int
+	var queries []restic.RestoreQuery
+	for _, number := range numbers {
+		replacing, found := ReplacedBy(releases, number)
+		if s.backups == nil || !found {
+			refusals[number] = noPoint
+			continue
+		}
+		backupRunID, err := s.backupBeforeRunOf(ctx, replacing)
+		if err != nil {
+			return nil, err
+		}
+		asked = append(asked, number)
+		queries = append(queries, restic.RestoreQuery{Before: replacing.RequestedAt, BackupRunID: backupRunID})
 	}
-	return "", err
+	if len(queries) == 0 {
+		return refusals, nil
+	}
+	outcomes, err := s.backups.RestorePointsBefore(ctx, serviceID, queries)
+	if err != nil {
+		return nil, err
+	}
+	for at, outcome := range outcomes {
+		key, refused := refusal.KeyOf(outcome.Err)
+		if !refused && outcome.Err != nil {
+			return nil, outcome.Err
+		}
+		refusals[asked[at]] = key
+	}
+	return refusals, nil
 }
 
 // RevertWithData revient à la version de ce rang et aux données d'avant son

@@ -113,6 +113,8 @@ type Backups interface {
 	// PrepareRestoreInPlace juge qu'elle se restaure en place et rend les
 	// maillons qui la remettent (R-VIE-10).
 	RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (restic.RestorePoint, error)
+	// RestorePointsBefore : plusieurs demandes d'un service, l'historique lu une fois.
+	RestorePointsBefore(ctx context.Context, serviceID string, queries []restic.RestoreQuery) ([]restic.RestoreOutcome, error)
 	PrepareRestoreInPlace(ctx context.Context, point restic.RestorePoint) (restic.InPlaceRestore, error)
 }
 
