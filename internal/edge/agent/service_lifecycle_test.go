@@ -327,7 +327,9 @@ func TestR_D1_8_PurgeImageIsPinnedByDigest(t *testing.T) {
 
 // Un dossier absent : rien à arrêter, relancer ni retirer (refusé, rien
 // n'est appelé) ; rien à purger, la purge réussit et la déclaration peut
-// partir.
+// partir. Elle ne demande à Docker que le réseau du service avec le proxy,
+// qui peut rester d'une purge d'avant (R-D5-15) : il n'est pas là, rien ne
+// part.
 func TestServiceOrders_AMissingFolder(t *testing.T) {
 	for _, kind := range lifecycleKinds {
 		t.Run(string(kind), func(t *testing.T) {
@@ -341,7 +343,13 @@ func TestServiceOrders_AMissingFolder(t *testing.T) {
 			if result.State != want.State || result.Reason != want.Reason {
 				t.Errorf("%+v, want %s %q", result, want.State, want.Reason)
 			}
-			if calls := f.calls(t); len(calls) != 0 {
+			calls := f.calls(t)
+			if kind == agentwire.KindDockerPurge {
+				calls = slices.DeleteFunc(calls, func(call string) bool {
+					return strings.TrimSpace(call) == "network ls --quiet --filter name=^kagu-proxy-svc_1$ --filter label=kagu.proxy-network=svc_1"
+				})
+			}
+			if len(calls) != 0 {
 				t.Errorf("a missing folder reached Docker: %q", calls)
 			}
 			mustExist(t, f.path("jiffy", "wiki-production", "data", "app", "db.sqlite"))

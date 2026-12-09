@@ -44,6 +44,9 @@ type Services interface {
 	// ListContainers : les fiches des conteneurs d'une machine, archivées
 	// comprises, chacune avec le service déclaré qui la porte.
 	ListContainers(ctx context.Context, machineID string) ([]container.Container, error)
+	// MachineProxySubnets : la plage réservée de la machine et les /28 que
+	// ses services y tiennent (R-D5-15).
+	MachineProxySubnets(ctx context.Context, machineID string) (servicesRange string, taken []string, err error)
 }
 
 // Declarations est ce que le composant demande à l'annuaire, et qui passe par
@@ -70,6 +73,9 @@ type Declarations interface {
 	// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key) : la
 	// version et le run sont clos, la déclaration est restée telle quelle.
 	AnnounceRestoreRefused(ctx context.Context, serviceID, key, runID string) error
+	// HoldProxySubnet garde la /28 tirée pour le réseau du service avec le
+	// proxy (R-D5-15), avant que l'ordre parte.
+	HoldProxySubnet(ctx context.Context, serviceID, subnet string) error
 }
 
 // Machines est ce que le composant lit des machines : leur agent, ses droits
@@ -198,6 +204,11 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 	if len(addresses) > 0 {
 		address, addressUnit = addresses[0].Host, addresses[0].UnitName
 	}
+	// La /28 se tire avant le rendu, qui la cite : rien ne part sans elle
+	// (address.proxy_range_full).
+	if err := s.drawProxySubnet(ctx, &service); err != nil {
+		return Plan{}, err
+	}
 	compose, dataDirs, err := Render(service, address)
 	if err != nil {
 		return Plan{}, err
@@ -252,7 +263,10 @@ func (s *Service) Plan(ctx context.Context, serviceID string) (Plan, error) {
 // planBackupBefore dit au plan ce que la sauvegarde d'avant fera
 // (restic.BeforeDeploy), et la dernière sauvegarde d'avant ratée quand aucun
 // ordre du dossier n'est parti depuis : le déploiement qu'elle précédait n'est
-// pas parti, l'écran dit sa raison et offre de déployer sans elle.
+// pas parti, l'écran dit sa raison et offre de déployer sans elle. Seule une
+// sauvegarde qui porte une base compte : celle d'avant n'existe que pour un
+// service qui en a une (BeforeDeploy), alors que l'instantané de sûreté d'une
+// restauration en place, aussi un restic.backup du service, n'en a pas (R-D2-10).
 func (s *Service) planBackupBefore(ctx context.Context, plan *Plan) error {
 	if s.backups == nil {
 		return nil
@@ -267,10 +281,20 @@ func (s *Service) planBackupBefore(ctx context.Context, plan *Plan) error {
 		return fmt.Errorf("read last backup before deploy: %w", err)
 	}
 	isLater := plan.LastRun == nil || backup.RequestedAt.After(plan.LastRun.RequestedAt)
-	if found && isLater && backup.State.IsFinished() && backup.State != action.StateSucceeded {
+	if found && isLater && carriesDatabase(backup) && backup.State.IsFinished() && backup.State != action.StateSucceeded {
 		plan.BackupBeforeFailed = &backup
 	}
 	return nil
+}
+
+// carriesDatabase dit si l'ordre de sauvegarde envoyé porte une base ; un
+// ordre illisible ne compte pas comme la sauvegarde d'avant.
+func carriesDatabase(backup action.Run) bool {
+	var params agentwire.ResticBackupParams
+	if err := json.Unmarshal(backup.Params, &params); err != nil {
+		return false
+	}
+	return len(params.Databases) > 0
 }
 
 // rootOf rend la racine des services de l'agent d'une machine ; celle par
@@ -434,6 +458,11 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 	if err != nil {
 		return action.Run{}, err
 	}
+	// La version reprise peut rejoindre le réseau du proxy quand la
+	// déclaration d'aujourd'hui ne le fait plus.
+	if err := s.drawProxySubnet(ctx, &reverted); err != nil {
+		return action.Run{}, err
+	}
 	pinned, err := pinnedTo(reverted, target.ImageDigests)
 	if err != nil {
 		return action.Run{}, err
@@ -566,6 +595,9 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 	if err != nil {
 		return action.Run{}, err
 	}
+	if err := s.holdProxySubnet(ctx, sent); err != nil {
+		return action.Run{}, err
+	}
 	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
 	// ligne, rien ne se fige pour elle.
 	if !plan.Service.HasFolder() {
@@ -588,7 +620,7 @@ func (s *Service) send(ctx context.Context, serviceID string, env *string, label
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
 		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: secret != nil, Rollback: safety,
 		PreDeploy: commands.PreDeploy, MigratesOnStart: commands.MigratesOnStart, FirstStart: commands.FirstStart,
-		Addresses: addresses, Route: route,
+		Addresses: addresses, Route: route, ProxySubnet: proxySubnetOf(sent),
 	})
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode params: %w", err)

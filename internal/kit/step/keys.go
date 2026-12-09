@@ -22,6 +22,12 @@ var (
 	SetupAccount = Define("step.setup.account")
 	SetupServer  = Define("step.setup.server")
 	SetupAgent   = Define("step.setup.agent")
+	// Avec un domaine (B1 §5) : le nom, avant tout certificat ; le proxy de
+	// Kagu, ou celui déjà en place ; le certificat et la réponse.
+	SetupName         = Define("step.setup.name")
+	SetupProxy        = Define("step.setup.proxy")
+	SetupProxyInPlace = Define("step.setup.proxy_in_place")
+	SetupCertificate  = Define("step.setup.certificate")
 )
 
 // Les coches de la montée du serveur (upgrade), dans l'ordre de B2 §5.

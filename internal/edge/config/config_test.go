@@ -3,8 +3,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -383,7 +385,7 @@ func TestParse_NightHour_DefaultCustomAndBad(t *testing.T) {
 // Le fichier que setup écrit se relit tel quel ; une adresse publique sans
 // HTTPS ne s'écrit pas (R-CNX-5), une adresse que serve refuserait non plus.
 func TestRenderForSetup_WritesWhatServeReadsAndRefusesAClearPublicListen(t *testing.T) {
-	content, err := RenderForSetup(DefaultListen, "", "/var/lib/kagu-test", "")
+	content, err := RenderForSetup(SetupFile{Listen: DefaultListen, StateDir: "/var/lib/kagu-test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,11 +397,11 @@ func TestRenderForSetup_WritesWhatServeReadsAndRefusesAClearPublicListen(t *test
 		t.Fatalf("without an address, the default is not written: %q\n%s", cfg.ReleasesURL, content)
 	}
 	for _, listen := range []string{"203.0.113.7:8080", "0.0.0.0:8080", "[::]:8080"} {
-		if content, err := RenderForSetup(listen, "https://kagu.example.org", "/var/lib/kagu-test", ""); !errors.Is(err, ErrServesClearHTTP) || content != nil {
+		if content, err := RenderForSetup(SetupFile{Listen: listen, PublicURL: "https://kagu.example.org", StateDir: "/var/lib/kagu-test"}); !errors.Is(err, ErrServesClearHTTP) || content != nil {
 			t.Fatalf("%s: %v %q", listen, err, content)
 		}
 	}
-	if _, err := RenderForSetup("127.0.0.1:no-port", "", "/var/lib/kagu-test", ""); err == nil {
+	if _, err := RenderForSetup(SetupFile{Listen: "127.0.0.1:no-port", StateDir: "/var/lib/kagu-test"}); err == nil {
 		t.Fatal("a listen serve refuses was written")
 	}
 }
@@ -409,7 +411,7 @@ func TestRenderForSetup_WritesWhatServeReadsAndRefusesAClearPublicListen(t *test
 // d'un agent ne vérifient que la somme.
 func TestRenderForSetup_WritesTheReleasesAddressInHTTPSOnly(t *testing.T) {
 	const mirror = "https://mirror.example.org/kagu/releases"
-	content, err := RenderForSetup(DefaultListen, "", "/var/lib/kagu-test", mirror)
+	content, err := RenderForSetup(SetupFile{Listen: DefaultListen, StateDir: "/var/lib/kagu-test", ReleasesURL: mirror})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +420,7 @@ func TestRenderForSetup_WritesTheReleasesAddressInHTTPSOnly(t *testing.T) {
 		t.Fatalf("read back %q %v:\n%s", cfg.ReleasesURL, err, content)
 	}
 	for _, refused := range []string{"http://mirror.example.org/kagu", "file:///srv/releases", "mirror.example.org", "https://"} {
-		if content, err := RenderForSetup(DefaultListen, "", "/var/lib/kagu-test", refused); err == nil {
+		if content, err := RenderForSetup(SetupFile{Listen: DefaultListen, StateDir: "/var/lib/kagu-test", ReleasesURL: refused}); err == nil {
 			t.Errorf("%q was written:\n%s", refused, content)
 		}
 	}
@@ -440,5 +442,34 @@ func TestR_ADR_8_PublicURLWithoutACanonicalHostIsRefused(t *testing.T) {
 		if _, _, err := Parse([]byte("public_url = \"" + publicURL + "\"\n")); err != nil {
 			t.Errorf("public_url %q refused: %v", publicURL, err)
 		}
+	}
+}
+
+// R-B1-8 : avec un domaine, serve écoute l'adresse de docker0, au port de
+// la boucle ; jamais une adresse publique, même quand le démon la donnerait.
+// Le fichier rendu derrière le proxy géré se relit : HTTPS déclaré, le proxy
+// seul cru.
+func TestR_B1_8_WithADomainListenIsTheBridgeAndNeverAPublicAddress(t *testing.T) {
+	listen, err := BridgeListen(netip.MustParseAddr("172.17.0.1"))
+	if err != nil || listen != "172.17.0.1:8080" {
+		t.Fatalf("listen %q, %v", listen, err)
+	}
+	for _, refused := range []string{"203.0.113.7", "0.0.0.0", "127.0.0.1", "fd00::1", "169.254.0.1"} {
+		if listen, err := BridgeListen(netip.MustParseAddr(refused)); !errors.Is(err, ErrBridgeNotPrivate) || listen != "" {
+			t.Errorf("%s: %q, %v", refused, listen, err)
+		}
+	}
+	content, err := RenderForSetup(SetupFile{
+		Listen: listen, PublicURL: "https://kagu.example.org", StateDir: "/var/lib/kagu-test", TrustedProxies: []string{ManagedProxyPeer()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, warnings, err := Parse(content)
+	if err != nil || len(warnings) != 0 || cfg.Listen != "172.17.0.1:8080" || !slices.Equal(cfg.TrustedProxies, []string{"172.31.255.2/32"}) {
+		t.Fatalf("read back %+v %v %v:\n%s", cfg, warnings, err, content)
+	}
+	if DefaultListen != "127.0.0.1:8080" {
+		t.Fatalf("without a domain, listen is %q", DefaultListen)
 	}
 }

@@ -21,6 +21,8 @@ type fakeDeclarations struct {
 	lives   []string
 	purged  []string
 	err     error
+	// heldSubnets : les /28 gardées, « service plage ».
+	heldSubnets []string
 }
 
 func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, bool, error) {
@@ -39,6 +41,11 @@ func (f *fakeDeclarations) AnnounceRestored(context.Context, string, directory.S
 }
 
 func (f *fakeDeclarations) AnnounceRestoreRefused(context.Context, string, string, string) error {
+	return nil
+}
+
+func (f *fakeDeclarations) HoldProxySubnet(_ context.Context, serviceID, subnet string) error {
+	f.heldSubnets = append(f.heldSubnets, serviceID+" "+subnet)
 	return nil
 }
 
