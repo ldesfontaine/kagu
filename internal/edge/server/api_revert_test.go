@@ -291,7 +291,7 @@ func TestR_D2_3_ARevertToAVersionWithoutTheMissingVariablePasses(t *testing.T) {
 	deploy("/actions/deploy", map[string]any{}) // 1 : aucune variable attendue
 	b.declareVariables(t, service.ID, typedSecret("SMTP_PASSWORD", true))
 	// 2 : attend SMTP_PASSWORD, que l'agent ne rapporte jamais vue.
-	deploy("/actions/redeploy", map[string]any{"env": "SMTP_PASSWORD=x\n"})
+	deploy("/actions/redeploy", map[string]any{"variables": map[string]string{"SMTP_PASSWORD": "valeur-exemple"}})
 
 	if got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{}); errorCode(t, got) != "deploy.variable_missing" {
 		t.Fatalf("redeploy: %d %s, want the variable missing", got.Code, got.Body.String())

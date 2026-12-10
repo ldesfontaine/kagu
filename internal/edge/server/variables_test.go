@@ -314,7 +314,7 @@ func TestR_D3_8_ADeployThatLacksATypedRequiredVariableIsRefusedBeforeSending(t *
 		t.Errorf("the refusal carries a value: %s", refused.Body.String())
 	}
 
-	// Posée par le .env joint (le seul moyen avant T06-25), vue par l'agent :
+	// Posée puis vue par l'agent (reportEnvNames) :
 	// un redéploiement sans .env passe, l'état connu du serveur fait foi.
 	b.reportEnvNames(t, service.ID, "SMTP_PASSWORD")
 	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{})
