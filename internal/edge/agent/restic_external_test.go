@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -478,4 +479,54 @@ func TestR_E3_6_TheFloorNeverLowersWhatTheServerAsksToKeep(t *testing.T) {
 	order := externalRetainOrder(t, 3, 7)
 	order.secret = agentwire.ResticRetainSecret{RepoPassword: witnessRepoSecret}
 	expectResult(t, b.play(t, order), agentwire.ActionFailed, agentwire.ReasonBadOrder)
+}
+
+// R-E3-5 : restic.external.provision refuse un stockage en http, même vers la
+// boucle locale, tant que l'indicateur de banc n'est pas posé : la production
+// n'envoie jamais ses identifiants en clair.
+func TestR_E3_5_ProvisionRefusesPlainHTTPWithoutTheBenchFlag(t *testing.T) {
+	t.Setenv(brand.TestPlainS3Env, "")
+	b := newResticBench(t, "restic.produce")
+	order := externalProvisionOrder(t)
+	params := order.params.(agentwire.ResticExternalProvisionParams)
+	params.Endpoint = "http://127.0.0.1:9000"
+	order.params = params
+	expectResult(t, b.play(t, order), agentwire.ActionFailed, agentwire.ReasonBadOrder)
+	if calls := b.restic.callsMade(); len(calls) != 0 {
+		t.Errorf("restic lancé %d fois pour un stockage en clair", len(calls))
+	}
+	if _, err := os.Stat(filepath.Join(b.runner.restic.source.stateDir.Name(), resticDir, externalDir, externalDestination)); err == nil {
+		t.Error("un dossier de destination a été posé pour un stockage en clair")
+	}
+
+	t.Setenv(brand.TestPlainS3Env, "1")
+	expectResult(t, b.play(t, order), agentwire.ActionSucceeded, "")
+}
+
+// R-E3-5 : une destination déjà posée qui change d'adresse ou de chemin laisse
+// une ligne Warn ; la même destination rejouée n'en laisse aucune.
+func TestR_E3_5_ReplacingAProvisionedDestinationLeavesAWarning(t *testing.T) {
+	b := newResticBench(t, "restic.produce")
+	expectResult(t, b.play(t, externalProvisionOrder(t)), agentwire.ActionSucceeded, "")
+	expectResult(t, b.play(t, externalProvisionOrder(t)), agentwire.ActionSucceeded, "")
+	if strings.Contains(b.logs.String(), "destination replaced") {
+		t.Fatalf("une destination inchangée est signalée : %s", b.logs.String())
+	}
+
+	moved := externalProvisionOrder(t)
+	params := moved.params.(agentwire.ResticExternalProvisionParams)
+	params.Endpoint = "https://autre.example.org"
+	moved.params = params
+	expectResult(t, b.play(t, moved), agentwire.ActionSucceeded, "")
+	logged := b.logs.String()
+	for _, want := range []string{"level=WARN", "destination replaced", "s3.example.org", "autre.example.org"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("le journal ne porte pas %q : %s", want, logged)
+		}
+	}
+	for _, witness := range witnesses() {
+		if strings.Contains(logged, witness) {
+			t.Errorf("un secret est dans la ligne Warn : %s", witness)
+		}
+	}
 }

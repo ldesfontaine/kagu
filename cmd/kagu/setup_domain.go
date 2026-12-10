@@ -90,13 +90,13 @@ func (r *setupRun) parseDomain(raw string) (string, error) {
 
 // chooseDomain rend le domaine de l'interface : --domain (déjà lu par
 // checkAccessFlags), sinon la réponse d'un setup d'avant, sinon la question,
-// posée sur le terminal ; sans terminal, aucun (R-B1-1). Avec --restore, le
-// terminal est pris par les questions de la destination : pas de question de
-// domaine, accès local ; --domain reste permis.
+// posée sur le terminal ; sans terminal, aucun (R-B1-1). Avec --restore, la
+// question est la même : elle précède celles de la destination, et le domaine
+// d'une machine perdue n'est lu nulle part dans la base restaurée.
 func (r *setupRun) chooseDomain(given bool) error {
 	if !given {
 		domain := r.state.Domain
-		if domain == "" && !r.restoring {
+		if domain == "" {
 			parsed, err := r.parseDomain(r.askDomain())
 			if err != nil {
 				return err
