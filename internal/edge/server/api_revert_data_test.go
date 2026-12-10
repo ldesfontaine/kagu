@@ -40,7 +40,7 @@ func readyRevertDataBench(t *testing.T, variables ...directory.Variable) *restor
 	backupID := bench.createServiceBackup(t)
 	bench.backUpService(t, backupID, folderSnapshot, func() agentwire.OrderBody { return nextOrder(t, bench.source) })
 	ready := &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
-	ready.replaceVersion(t)
+	ready.replaceVersion(t, variables)
 	return ready
 }
 
@@ -63,10 +63,11 @@ func deployedRevertDataBench(t *testing.T, variables ...directory.Variable) *res
 }
 
 // replaceVersion déploie la version 2 par-dessus la 1 et fait rapporter son
-// empreinte : la 1 devient une ancienne version.
-func (b *restoreServiceBench) replaceVersion(t *testing.T) {
+// empreinte : la 1 devient une ancienne version. Les variables saisies
+// obligatoires sont posées par le geste, comme au premier déploiement.
+func (b *restoreServiceBench) replaceVersion(t *testing.T, variables []directory.Variable) {
 	t.Helper()
-	got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+b.serviceID+"/actions/redeploy", map[string]any{})
+	got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+b.serviceID+"/actions/redeploy", deployBodyPosing(variables))
 	if got.Code != http.StatusCreated {
 		t.Fatalf("redeploy: %d %s", got.Code, got.Body.String())
 	}
