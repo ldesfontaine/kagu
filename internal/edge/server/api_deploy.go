@@ -15,9 +15,10 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// Le .env tient jusqu'à 64 KiB de texte ; écrit en JSON (retours à la ligne,
-// guillemets) il peut presque doubler. Le corps d'un déploiement a donc sa
-// propre borne, plus large que celle d'un formulaire.
+// Les valeurs d'un déploiement tiennent dans le secret d'un ordre (64 KiB) ;
+// écrites en JSON (guillemets, antislash) elles peuvent presque doubler. Le
+// corps d'un déploiement a donc sa propre borne, plus large que celle d'un
+// formulaire.
 const maxDeployBody = 256 << 10
 
 // Ce que l'opérateur lit avant de déployer ; voir deploy.Plan.
@@ -84,15 +85,15 @@ type versionChangeJSON struct {
 	ToVersion   string `json:"to_version"`
 }
 
-// Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
-// service est déployé sans .env, et celui d'un déploiement précédent reste
-// celui de la machine. label est le nom de la version ; absent ou blanc,
+// Les valeurs saisies partent dans ce corps et nulle part ailleurs : le
+// serveur ne les garde que le temps de signer l'ordre (variables, nom →
+// valeur). Absentes ou vides, l'.env de la machine reste tel quel. label est le nom de la version ; absent ou blanc,
 // celui de l'outil. without_backup : « Déployer sans sauvegarde », la
 // sauvegarde d'avant ne part pas (R-SAUV-7).
 type deployRequest struct {
-	Env           *string `json:"env"`
-	Label         string  `json:"label"`
-	WithoutBackup bool    `json:"without_backup"`
+	Variables     map[string]string `json:"variables"`
+	Label         string            `json:"label"`
+	WithoutBackup bool              `json:"without_backup"`
 }
 
 // Renommer une version : le nom seul. Le rang est dans le chemin, jamais
@@ -106,12 +107,19 @@ type revertRequest struct {
 	Number int `json:"number"`
 }
 
+// Revenir à une version et aux données d'avant (niveau 3) : son rang, et le
+// nom du service retapé.
+type revertWithDataRequest struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+}
+
 // Passer une unité à la version que l'agent propose : le tag, rien d'autre.
 type unitUpgradeRequest struct {
 	Version string `json:"version"`
 }
 
-func deployPlanToJSON(plan deploy.Plan, shown map[int]string) deployPlanJSON {
+func deployPlanToJSON(plan deploy.Plan, shown map[int]string, dataRefusals map[int]string) deployPlanJSON {
 	out := deployPlanJSON{
 		ServiceID: plan.Service.ID, MachineID: plan.Service.MachineID, MachineName: plan.MachineName,
 		RootDir: plan.RootDir, Path: plan.Path, Deployed: plan.Deployed, Right: string(plan.Right),
@@ -130,11 +138,11 @@ func deployPlanToJSON(plan deploy.Plan, shown map[int]string) deployPlanJSON {
 		out.BackupBeforeFailed = &converted
 	}
 	if plan.ActiveRelease != nil {
-		converted := releaseToJSON(*plan.ActiveRelease, shown[plan.ActiveRelease.Number], plan.DecisionAwaits)
+		converted := releaseToJSON(*plan.ActiveRelease, shown[plan.ActiveRelease.Number], plan.DecisionAwaits, dataRefusals[plan.ActiveRelease.Number])
 		out.ActiveRelease = &converted
 	}
 	if plan.LatestRelease != nil {
-		converted := releaseToJSON(*plan.LatestRelease, shown[plan.LatestRelease.Number], plan.DecisionAwaits)
+		converted := releaseToJSON(*plan.LatestRelease, shown[plan.LatestRelease.Number], plan.DecisionAwaits, dataRefusals[plan.LatestRelease.Number])
 		out.LatestRelease = &converted
 	}
 	if plan.LatestChange != nil {
@@ -150,14 +158,16 @@ func deployPlanToJSON(plan deploy.Plan, shown map[int]string) deployPlanJSON {
 // sur un service déployé.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
-	Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
-	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
+	Deploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error)
 	// ProtectAddress pose le SSO ou le mot de passe d'une adresse ; un mot de
 	// passe part dans le secret d'un redéploiement (run non nul).
 	ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (*action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Keep(ctx context.Context, serviceID string) error
+	RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (deploy.RevertStarted, error)
+	RevertDataRefusals(ctx context.Context, serviceID string, releases []deploy.Release, numbers []int) (map[int]string, error)
 	RevertAsksPerson(ctx context.Context, serviceID string, number int) (bool, error)
 	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
 	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
@@ -205,6 +215,10 @@ type releaseJSON struct {
 	// La clé du refus que l'écran montre (deploy.RevertRefusalShown), vide si
 	// revertible ou si la ligne n'offre pas « Revenir » ; l'écran l'affiche tel quel.
 	RevertRefusal string `json:"revert_refusal"`
+	// La clé du refus qui grise « Revenir aussi aux données d'avant »
+	// (deploy.RevertDataRefusals), vide si ce choix est ouvert ou si la
+	// version n'offre pas « Revenir ».
+	RevertDataRefusal string `json:"revert_data_refusal"`
 }
 
 // Les versions d'un service, la plus récente d'abord, les champs de la
@@ -220,7 +234,7 @@ type releasesJSON struct {
 
 // releaseToJSON rend une version ; decisionAwaits dit que la dernière du
 // service attend une décision (deploy.DecisionAwaits).
-func releaseToJSON(release deploy.Release, shown string, decisionAwaits bool) releaseJSON {
+func releaseToJSON(release deploy.Release, shown string, decisionAwaits bool, dataRefusal string) releaseJSON {
 	out := releaseJSON{
 		Number: release.Number, Label: release.Label, ShownLabel: shown, State: string(release.State), ImageDigests: release.ImageDigests, JudgedBy: release.JudgedBy, Reason: release.Reason,
 		ActorKind: release.ActorKind, ActorName: release.ActorName, ComposeSHA256: release.ComposeSHA256, PreDeployRan: release.PreDeployRan,
@@ -234,7 +248,22 @@ func releaseToJSON(release deploy.Release, shown string, decisionAwaits bool) re
 	}
 	out.Revertible = deploy.CheckRevertible(release, decisionAwaits) == nil
 	out.RevertRefusal = deploy.RevertRefusalShown(release)
+	out.RevertDataRefusal = dataRefusal
 	return out
+}
+
+// revertDataRefusals rend, par rang, la clé qui grise « Revenir aussi aux
+// données d'avant » pour ces versions, l'historique lu une fois ; vide si le
+// choix est ouvert, ou si la version n'offre pas « Revenir » (rien à dire).
+func (s *Server) revertDataRefusals(ctx context.Context, serviceID string, releases []deploy.Release, asked []deploy.Release) (map[int]string, error) {
+	awaits := deploy.DecisionAwaits(releases)
+	var numbers []int
+	for _, release := range asked {
+		if deploy.CheckRevertible(release, awaits) == nil {
+			numbers = append(numbers, release.Number)
+		}
+	}
+	return s.deploy.RevertDataRefusals(ctx, serviceID, releases, numbers)
 }
 
 // listReleases rend les versions d'un service (lecture, niveau 0).
@@ -261,8 +290,12 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 		text := string(band)
 		out.FailureBand = &text
 	}
+	refusals, err := s.revertDataRefusals(r.Context(), serviceID, releases, releases)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
 	for _, release := range releases {
-		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases)))
+		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases), refusals[release.Number]))
 	}
 	for _, field := range pending {
 		out.PendingChanges = append(out.PendingChanges, field.Name)
@@ -295,7 +328,11 @@ func (s *Server) writeRelease(w http.ResponseWriter, r *http.Request, serviceID 
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number], deploy.DecisionAwaits(releases)))
+	refusals, err := s.revertDataRefusals(r.Context(), serviceID, releases, []deploy.Release{release})
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number], deploy.DecisionAwaits(releases), refusals[number]))
 }
 
 // renameRelease change le nom de la version de ce rang (service.release.label,
@@ -362,7 +399,17 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	written := deployPlanToJSON(plan, shownLabels)
+	var shownReleases []deploy.Release
+	for _, release := range []*deploy.Release{plan.ActiveRelease, plan.LatestRelease} {
+		if release != nil {
+			shownReleases = append(shownReleases, *release)
+		}
+	}
+	dataRefusals, err := s.revertDataRefusals(r.Context(), plan.Service.ID, releases, shownReleases)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	written := deployPlanToJSON(plan, shownLabels, dataRefusals)
 	written.ServiceBusy = busy[plan.Service.ID]
 	if state := shown[plan.Service.ID]; state.Known {
 		written.State = string(state.State)
@@ -418,6 +465,34 @@ func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
 }
 
+// revertServiceWithData revient à la version de ce rang et aux données d'avant
+// son remplacement (R-VIE-10, niveau 3 : interface seule, le nom du service
+// retapé). Rend la restauration en place que la chaîne mène : ses étapes se
+// lisent comme les siennes (resticRestoreSteps).
+func (s *Server) revertServiceWithData(w http.ResponseWriter, r *http.Request) {
+	var request revertWithDataRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	started, err := s.deploy.RevertWithData(r.Context(), r.PathValue("id"), request.Number, request.Name)
+	if errors.Is(err, deploy.ErrReleaseNotFound) {
+		s.apiNotFound(w)
+		return
+	}
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusAccepted, revertStartedJSON{MachineID: started.MachineID, BackupID: started.BackupID, Subject: started.Subject})
+}
+
+// revertStartedJSON : ce que l'écran suit d'un retour aux données d'avant, la
+// restauration en place qu'il mène.
+type revertStartedJSON struct {
+	MachineID string `json:"machine_id"`
+	BackupID  string `json:"backup_id"`
+	Subject   string `json:"subject"`
+}
+
 // keepService garde la version qui attend une décision (service.keep, niveau
 // 2, R-VIE-4) : elle devient l'active, rien ne part vers la machine. La
 // réponse est la liste des versions.
@@ -428,13 +503,13 @@ func (s *Server) keepService(w http.ResponseWriter, r *http.Request) {
 	s.listReleases(w, r)
 }
 
-func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string, bool) (action.Run, error)) {
+func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, map[string]string, string, bool) (action.Run, error)) {
 	var request deployRequest
 	if !readBounded(w, r, &request, maxDeployBody) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return
 	}
-	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label, request.WithoutBackup)
+	run, err := send(r.Context(), r.PathValue("id"), request.Variables, request.Label, request.WithoutBackup)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

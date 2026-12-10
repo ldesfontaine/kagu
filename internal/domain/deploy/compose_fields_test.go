@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -74,7 +75,9 @@ func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 		"@2 des deux genres":              {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
 		"docker.deploy@3,docker.update@3": {string(agentwire.KindDockerDeploy): 3, string(agentwire.KindDockerUpdate): 3},
 		"docker.deploy@4,docker.update@3": {string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3},
+		"docker.deploy@6,docker.update@6": {string(agentwire.KindDockerDeploy): 6, string(agentwire.KindDockerUpdate): 6},
 		"docker.deploy@7,docker.update@7": {string(agentwire.KindDockerDeploy): 7, string(agentwire.KindDockerUpdate): 7},
+		"docker.deploy@8,docker.update@8": {string(agentwire.KindDockerDeploy): 8, string(agentwire.KindDockerUpdate): 8},
 	}
 	for name, kinds := range old {
 		t.Run(name, func(t *testing.T) {
@@ -83,6 +86,9 @@ func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 			_, err := first.service.Deploy(ctx, serviceID, nil, "", false)
 			if key, _ := refusal.KeyOf(err); !errors.Is(err, deploy.ErrAgentTooOld) || key != "deploy.agent_too_old" {
 				t.Errorf("deploy: %v (key %q)", err, key)
+			}
+			if want := fmt.Sprintf("docker.deploy@%d", agentwire.DockerDeployRevision); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("the refusal does not name %s: %v", want, err)
 			}
 			redeploy := newBench("observe,docker.deploy,docker.update", fakeRuns{folder: succeededRun(), last: succeededRun()})
 			redeploy.machines.status.Agent.OrderKinds = kinds

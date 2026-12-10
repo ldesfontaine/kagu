@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/agent"
 	"github.com/ldesfontaine/kagu/internal/edge/config"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -86,6 +87,10 @@ type setupBench struct {
 	// setup --restore : le terminal sans écho et la destination externe.
 	secrets terminalOpener
 	storage databaseFetcher
+	// publicURL et judge : serve sert un domaine, dont le verdict est celui
+	// du banc (sans réseau) ; vides : l'accès local.
+	publicURL string
+	judge     directory.AddressJudge
 }
 
 func newSetupBench(t *testing.T) *setupBench {
@@ -169,7 +174,9 @@ func (b *setupBench) started(unit string) {
 func (b *setupBench) startServe() {
 	t := b.t
 	logger := slog.New(slog.NewTextHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	_, parts, srv := realServerLogging(t, b.paths.stateDir, logger, b.trustReleaseKeys)
+	cfg := config.Default()
+	cfg.StateDir, cfg.PublicURL = b.paths.stateDir, b.publicURL
+	_, parts, srv := realServerConfigured(t, cfg, logger, nil, b.trustReleaseKeys, b.useJudge)
 	parts.actions.SetKey(action.GenerateKey())
 	hostname, _ := os.Hostname()
 	parts.machines.SetServerHost(hostinfo.HostFingerprint(), hostname)
@@ -184,6 +191,13 @@ func (b *setupBench) startServe() {
 		t.Fatal("the agent socket did not open")
 	}
 	t.Cleanup(func() { _ = agents.Close() })
+}
+
+// useJudge branche le verdict du banc, quand il en porte un.
+func (b *setupBench) useJudge(parts *components) {
+	if b.judge != nil {
+		parts.declared.SetAddressJudge(b.judge)
+	}
 }
 
 // trustReleaseKeys donne à la bibliothèque de serve les clés de test du banc.
@@ -997,12 +1011,49 @@ func TestR_B1_17_SetupRefusesAGenericDNSName(t *testing.T) {
 // setupTerminal répond Entrée à la question du domaine (accès local), qui
 // vient la première, puis donne à chaque question suivante sa réponse.
 func setupTerminal(answers string) terminalOpener {
+	return domainThen("", answers)
+}
+
+// domainThen répond domain à la question du domaine, première ouverture du
+// terminal, puis answers aux ouvertures suivantes.
+func domainThen(domain, answers string) terminalOpener {
 	opened := 0
 	return func() (io.ReadCloser, error) {
 		opened++
 		if opened == 1 {
-			return fakeTerminal("\n")()
+			return fakeTerminal(domain + "\n")()
 		}
 		return fakeTerminal(answers)()
+	}
+}
+
+// R-B1-1 : --sso sans --proxy existing est refusé avant tout geste, avec le
+// refus qui nomme --proxy existing et T06-33 ; setup.json reste ce qu'il était.
+func TestR_B1_1_SSOWithTheManagedProxyIsRefusedUntilFileRefs(t *testing.T) {
+	const sso = "https://sso.example.org/api/authz/forward-auth"
+	for _, args := range [][]string{
+		{"--domain", "kagu.example.org", "--sso", sso},
+		{"--domain", "kagu.example.org", "--proxy", "managed", "--sso", sso},
+	} {
+		b := newSetupBench(t)
+		out, err := b.run(noTerminal, "", args...)
+		var refused *refusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "--proxy existing") || !strings.Contains(refused.message, "T06-33") {
+			t.Fatalf("%v: got %v", args, err)
+		}
+		if len(b.system.calls) != 0 {
+			t.Fatalf("%v: setup did something: %q %v", args, out, b.system.calls)
+		}
+		if _, statErr := os.Stat(b.paths.stateFile); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Fatalf("%v: setup.json written: %v", args, statErr)
+		}
+	}
+
+	// Avec --proxy existing, le refus ne joue pas.
+	b := newSetupBench(t)
+	_, err := b.run(noTerminal, "", "--domain", "kagu.example.org", "--proxy", "existing", "--sso", sso)
+	var refused *refusal
+	if errors.As(err, &refused) && strings.Contains(refused.message, "T06-33") {
+		t.Fatalf("--proxy existing refused: %v", err)
 	}
 }

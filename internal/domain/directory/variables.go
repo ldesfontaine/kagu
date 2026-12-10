@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/kit/secretdraw"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -27,9 +28,9 @@ const (
 type Generator string
 
 const (
-	GeneratorPassword  Generator = "password"
-	GeneratorHex       Generator = "hex"
-	GeneratorBase64URL Generator = "base64url"
+	GeneratorPassword  Generator = agentwire.GeneratorPassword
+	GeneratorHex       Generator = agentwire.GeneratorHex
+	GeneratorBase64URL Generator = agentwire.GeneratorBase64URL
 )
 
 // VariableSource : qui a déclaré la variable, une personne ou un modèle (D6).
@@ -42,10 +43,7 @@ const (
 
 const (
 	MaxVariables          = 64
-	MaxVariableAliases    = 4
 	MaxVariableHelpLength = 200
-	MinGeneratedLength    = 16
-	MaxGeneratedLength    = 128
 )
 
 // Variable est une variable secrète déclarée : un nom, sans valeur. Les
@@ -289,7 +287,7 @@ func isValidHelp(help string) bool {
 }
 
 func (v Variable) isValid() bool {
-	if !agentwire.IsComposeEnvKey(v.Name) || len(v.Aliases) > MaxVariableAliases {
+	if !agentwire.IsComposeEnvKey(v.Name) || len(v.Aliases) > agentwire.MaxGeneratedAliases {
 		return false
 	}
 	for _, alias := range v.Aliases {
@@ -307,8 +305,7 @@ func (v Variable) isValid() bool {
 	case BirthTyped:
 		return v.Generator == "" && v.Length == 0
 	case BirthGenerated:
-		return slices.Contains([]Generator{GeneratorPassword, GeneratorHex, GeneratorBase64URL}, v.Generator) &&
-			v.Length >= MinGeneratedLength && v.Length <= MaxGeneratedLength
+		return secretdraw.IsGenerator(string(v.Generator)) && secretdraw.IsLength(v.Length)
 	}
 	return false
 }

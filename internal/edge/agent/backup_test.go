@@ -744,12 +744,12 @@ func TestJudge_KeepsTheSecretAndNeverLogsIt(t *testing.T) {
 	var logs bytes.Buffer
 	b := newOrderBenchWithRights(t, []string{"observe", "docker.deploy"})
 	b.runner.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	const value = "PHRASE=une valeur de test qui ne doit jamais sortir" // gitleaks:allow
-	body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{ServiceID: "svc_1", Project: "wiki", Compose: "x", EnvSent: true})
-	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: value})
+	const value = "une valeur de test qui ne doit jamais sortir" // gitleaks:allow
+	body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{ServiceID: "svc_1", Project: "wiki", Compose: "x", EnvChange: &agentwire.EnvChange{Set: []string{"PHRASE"}}})
+	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Set: map[string]string{"PHRASE": value}})
 
 	judged, reason := b.runner.judge(b.signedOrder(t, body))
-	if reason != "" || !reflect.DeepEqual(judged.Secret, agentwire.DockerSecret{Env: value}) {
+	if reason != "" || !reflect.DeepEqual(judged.Secret, agentwire.DockerSecret{Set: map[string]string{"PHRASE": value}}) {
 		t.Fatalf("judged %+v %q", judged, reason)
 	}
 	b.runner.receive(b.signed(t, order(2)))

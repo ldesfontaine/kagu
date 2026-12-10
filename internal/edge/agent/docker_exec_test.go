@@ -218,8 +218,7 @@ func TestDeployService_ItsOutputFitsAReport(t *testing.T) {
 		b.compose.lines = append(b.compose.lines, agentwire.OutputLine{Stream: "stderr", Line: fmt.Sprintf("ligne %d", index)})
 	}
 	job := b.job(false)
-	job.env, job.hasEnv = "A=1\n", true
-	job.params.EnvSent = true
+	setEnv(&job, map[string]string{"A": "1"})
 	output, err := b.tools.deployAndJudge(context.Background(), job)
 	if err != nil {
 		t.Fatal(err)

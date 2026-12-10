@@ -1186,6 +1186,7 @@ const serviceRelease = shape<ServiceRelease>("ServiceRelease", {
   pre_deploy_ran: value,
   revertible: value,
   revert_refusal: value,
+  revert_data_refusal: value,
 });
 
 const deployPlan = shape<DeployPlan>("DeployPlan", {

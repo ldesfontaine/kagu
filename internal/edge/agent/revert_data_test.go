@@ -19,8 +19,7 @@ import (
 func TestR_VIE_2_AnUpdatePinnedToDigestsKeepsDataAndEnv(t *testing.T) {
 	b := newDockerBench(t)
 	first := b.job(false)
-	first.env, first.hasEnv = "DB_PASSWORD=aujourdhui\n", true // gitleaks:allow
-	first.params.EnvSent = true
+	setEnv(&first, map[string]string{"DB_PASSWORD": "aujourdhui"}) // gitleaks:allow
 	if _, _, err := b.tools.deployService(context.Background(), first); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +47,7 @@ func TestR_VIE_2_AnUpdatePinnedToDigestsKeepsDataAndEnv(t *testing.T) {
 	if content, err := os.ReadFile(witness); err != nil || string(content) != "écrit après la version 1\n" {
 		t.Errorf("the witness of data/ changed: %q, %v", content, err)
 	}
-	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "DB_PASSWORD=aujourdhui\n" {
+	if content, _ := os.ReadFile(b.path("nextcloud", ".env")); string(content) != "DB_PASSWORD='aujourdhui'\n" {
 		t.Errorf("the .env changed: %q", content)
 	}
 }

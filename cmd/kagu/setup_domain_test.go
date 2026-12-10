@@ -33,7 +33,7 @@ type runningProxyDeployer struct {
 	workspace string
 }
 
-func (d *runningProxyDeployer) Deploy(ctx context.Context, serviceID string, _ *string, _ string, _ bool) (action.Run, error) {
+func (d *runningProxyDeployer) Deploy(ctx context.Context, serviceID string, _ map[string]string, _ string, _ bool) (action.Run, error) {
 	managed, err := d.directory.ManageService(ctx, serviceID, directory.ManagedByDeploy)
 	if err != nil {
 		return action.Run{}, err

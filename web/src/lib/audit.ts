@@ -16,6 +16,13 @@ export function actionLabel(t: Translate, event: Pick<AuditEvent, "action" | "de
     const revoked = event.details.api_tokens ?? "0";
     return revoked === "0" ? t("audit.verb_revoke_none") : t("audit.verb_revoke_all", revoked);
   }
+  // Un déploiement qui pose des variables les nomme (D3 §5) : le serveur n'a
+  // gardé que les noms (env_set), jamais une valeur.
+  const setNames = event.details.env_set;
+  if (event.action === "action.order" && setNames !== undefined && setNames !== "") {
+    const names = setNames.split(",");
+    return t(names.length === 1 ? "audit.verb_order_env_set_one" : "audit.verb_order_env_set_many", names.join(", "));
+  }
   return t(`audit.verb_${verbOf(event.action)}`);
 }
 

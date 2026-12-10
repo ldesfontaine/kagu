@@ -71,6 +71,7 @@ export const writes = [
   "POST /api/directory/services/{id}/actions/deploy",
   "POST /api/directory/services/{id}/actions/redeploy",
   "POST /api/directory/services/{id}/actions/revert",
+  "POST /api/directory/services/{id}/actions/revert-with-data",
   "POST /api/directory/services/{id}/actions/keep",
   "PUT /api/directory/services/{id}/releases/{number}/label",
   "POST /api/directory/services/{id}/actions/move",

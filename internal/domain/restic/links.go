@@ -2,8 +2,6 @@ package restic
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,12 +12,13 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/secretdraw"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// passwordBytes : 32 octets de crypto/rand, 43 caractères en base64url sans
-// remplissage (agentwire.IsResticPassword).
-const passwordBytes = 32
+// passwordLength : 43 caractères en base64url sans remplissage, 256 bits
+// (agentwire.IsResticPassword).
+const passwordLength = 43
 
 // secretLabel dit, dans l'audit de l'ordre, qu'un secret est parti.
 const secretLabel = "passwords"
@@ -110,11 +109,15 @@ func drawSecrets() LinkSecrets {
 	return LinkSecrets{REST: drawPassword(), Repo: drawPassword()}
 }
 
-// drawPassword : crypto/rand.Read ne rend plus d'erreur depuis Go 1.24.
+// drawPassword : le tireur de secret, sous sa forme base64url ; la longueur
+// est dans ses bornes : une erreur serait un bogue, jamais un mot de passe
+// faible posé en silence (crypto/rand ne rend plus d'erreur depuis Go 1.24).
 func drawPassword() string {
-	raw := make([]byte, passwordBytes)
-	_, _ = rand.Read(raw)
-	return base64.RawURLEncoding.EncodeToString(raw)
+	password, err := secretdraw.Draw(secretdraw.Base64URL, passwordLength)
+	if err != nil {
+		panic(err)
+	}
+	return password
 }
 
 // D'où vient le lien qu'une déclaration ouvre : ce qu'il faut défaire si

@@ -171,6 +171,11 @@ func TestR_D5_21_AnOrderWhosePasswordsDoNotMatchItsAddressesIsRefused(t *testing
 	if !judge(good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}) {
 		t.Fatal("the server's own order is refused")
 	}
+	withVariables := good
+	withVariables.EnvChange = &agentwire.EnvChange{Set: []string{"A"}}
+	if !judge(withVariables, agentwire.DockerSecret{Set: map[string]string{"A": "1"}, Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}) {
+		t.Fatal("variables and passwords in one secret are refused")
+	}
 	unannounced := good
 	unannounced.PasswordsSent = false
 	noRoute := withRoute(good, nil, "")
@@ -179,15 +184,15 @@ func TestR_D5_21_AnOrderWhosePasswordsDoNotMatchItsAddressesIsRefused(t *testing
 		params agentwire.DockerParams
 		secret any
 	}{
-		"utilisateur inconnu":         {good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeOtherUser, Password: routePassword}}}},
-		"annoncé, absent":             {good, nil},
-		"deux fois le même":           {good, agentwire.DockerSecret{Passwords: twice}},
-		"annoncé, vide":               {good, agentwire.DockerSecret{}},
-		"non annoncé":                 {unannounced, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}},
-		"sans route":                  {noRoute, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}},
-		"retour à la ligne":           {good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: "a\nrelecteur:x"}}}},
-		"plus long que bcrypt ne lit": {good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: strings.Repeat("a", agentwire.MaxBasicPasswordBytes+1)}}}},
-		"un .env non annoncé en plus": {good, agentwire.DockerSecret{Env: "A=1\n", Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}},
+		"utilisateur inconnu":                 {good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeOtherUser, Password: routePassword}}}},
+		"annoncé, absent":                     {good, nil},
+		"deux fois le même":                   {good, agentwire.DockerSecret{Passwords: twice}},
+		"annoncé, vide":                       {good, agentwire.DockerSecret{}},
+		"non annoncé":                         {unannounced, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}},
+		"sans route":                          {noRoute, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}},
+		"retour à la ligne":                   {good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: "a\nrelecteur:x"}}}},
+		"plus long que bcrypt ne lit":         {good, agentwire.DockerSecret{Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: strings.Repeat("a", agentwire.MaxBasicPasswordBytes+1)}}}},
+		"des variables non annoncées en plus": {good, agentwire.DockerSecret{Set: map[string]string{"A": "1"}, Passwords: []agentwire.AddressPassword{{User: routeBasicUser, Password: routePassword}}}},
 	}
 	for name, c := range cases {
 		if judge(c.params, c.secret) {
@@ -204,7 +209,8 @@ func TestR_D5_9_AnSSOAddressRouteFileHoldsNoEnvValue(t *testing.T) {
 	guarded := []agentwire.RouteAddress{{Host: "pp.example.org", Path: "/", Unit: "app", Port: 80, SSO: &agentwire.RouteSSO{Product: shape.SSOAuthelia, Container: "auth-app"}}}
 	job := b.routedUpgrade(t, guarded)
 	const witness = "temoin-secret-sso-a41c07"
-	job.env, job.hasEnv, job.params.EnvSent = "AUTHELIA_SESSION_SECRET="+witness+"\n", true, true
+	job.set = map[string]string{"AUTHELIA_SESSION_SECRET": witness}
+	job.params.EnvChange = &agentwire.EnvChange{Set: []string{"AUTHELIA_SESSION_SECRET"}}
 	b.deployHealthy(t, job)
 	route, found := b.routeBytes(t)
 	if !found || !strings.Contains(route, "forwardAuth:") {

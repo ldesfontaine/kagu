@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
 
 // Un S3 minimal, joué sans MinIO, pour ce que l'agent fait de l'objet témoin
@@ -63,6 +65,7 @@ type fakeS3 struct {
 
 func newFakeS3(t *testing.T, users map[string]string) *fakeS3 {
 	t.Helper()
+	t.Setenv(brand.TestPlainS3Env, "1")
 	fake := &fakeS3{bucket: "kagu-bucket", users: users, objects: map[string][]s3Version{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(fake.server.Close)

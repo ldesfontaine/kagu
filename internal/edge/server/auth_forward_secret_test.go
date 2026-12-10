@@ -196,7 +196,7 @@ func TestAuthForwardSecret_AConfiguredSecretIsRequiredFromAnyTrustedProxy(t *tes
 	}
 }
 
-func TestAuthAPI_EnableForwardRefusedOnALoopbackProxyWithoutASecret(t *testing.T) {
+func TestAuthAPI_EnableForwardRefusedOnAnyProxyWithoutASecret(t *testing.T) {
 	const enable = "/api/auth/setup"
 	for _, trusted := range [][]string{
 		{"127.0.0.1/32"},
@@ -205,6 +205,8 @@ func TestAuthAPI_EnableForwardRefusedOnALoopbackProxyWithoutASecret(t *testing.T
 		{"10.0.0.0/8", "127.0.0.1/32"},
 		{"0.0.0.0/0"},
 		{"::/0"},
+		{"192.0.2.0/24"},
+		{"192.0.2.7/32"},
 	} {
 		server := newFirstSetupServer(t)
 		server.trustedProxies = parsePrefixes(t, trusted...)
@@ -250,26 +252,38 @@ func TestAuthAPI_EnableForwardOnALoopbackProxyWorksWithTheSecret(t *testing.T) {
 	}
 }
 
-// Une installation qui tourne déjà en forward sur la boucle locale, sans
-// secret : l'accès est gardé, la page des réglages le dit.
+// Une installation qui tourne déjà en forward sans secret, derrière la boucle
+// locale ou un pair /32 : l'accès est gardé, la page des réglages le dit.
 func TestAuthAPI_ForwardAlreadyActiveWithoutASecretKeepsAccessAndSaysItIsInsecure(t *testing.T) {
-	server := newFirstSetupServer(t)
-	server.enableForwardOnLoopback(t, "")
+	onLoopback := newFirstSetupServer(t)
+	onLoopback.enableForwardOnLoopback(t, "")
+	onPeer := newFirstSetupServer(t)
+	onPeer.enableForward(t)
+	onPeer.trustedProxies = parsePrefixes(t, trustedPeer+"/32")
 
-	if got := callProxied(server.Server, http.MethodGet, "/api/counts", loopbackPeer, testUsername); got.Code != http.StatusOK {
-		t.Fatalf("access must be kept: %d", got.Code)
-	}
-	read := callProxied(server.Server, http.MethodGet, "/api/auth", loopbackPeer, testUsername)
-	if read.Code != http.StatusOK {
-		t.Fatalf("read auth: %d", read.Code)
-	}
-	var state struct {
-		Mode            string `json:"mode"`
-		ForwardInsecure bool   `json:"forward_insecure"`
-	}
-	decodeAPI(t, read, &state)
-	if state.Mode != "forward" || !state.ForwardInsecure {
-		t.Fatalf("want forward_insecure, got %+v (%s)", state, read.Body.String())
+	for _, installed := range []struct {
+		name   string
+		server *testServer
+		peer   string
+	}{
+		{"loopback", onLoopback, loopbackPeer},
+		{"peer /32", onPeer, trustedPeer},
+	} {
+		if got := callProxied(installed.server.Server, http.MethodGet, "/api/counts", installed.peer, testUsername); got.Code != http.StatusOK {
+			t.Fatalf("%s: access must be kept: %d", installed.name, got.Code)
+		}
+		read := callProxied(installed.server.Server, http.MethodGet, "/api/auth", installed.peer, testUsername)
+		if read.Code != http.StatusOK {
+			t.Fatalf("%s: read auth: %d", installed.name, read.Code)
+		}
+		var state struct {
+			Mode            string `json:"mode"`
+			ForwardInsecure bool   `json:"forward_insecure"`
+		}
+		decodeAPI(t, read, &state)
+		if state.Mode != "forward" || !state.ForwardInsecure {
+			t.Fatalf("%s: want forward_insecure, got %+v (%s)", installed.name, state, read.Body.String())
+		}
 	}
 }
 
@@ -278,13 +292,14 @@ func TestAuthAPI_ForwardInsecureIsAbsentWhenSomethingProvesTheProxy(t *testing.T
 	withSecret.enableForwardOnLoopback(t, proxySecret)
 	container := newFirstSetupServer(t)
 	container.enableForward(t)
+	container.forwardSecret = proxySecret
 	native := newFirstSetupServer(t)
 	native.enableNative(t)
 
 	for name, read := range map[string]*httptest.ResponseRecorder{
-		"loopback with a secret":     callProxied(withSecret.Server, http.MethodGet, "/api/auth", loopbackPeer, testUsername, proxySecret),
-		"container proxy, no secret": callForwarded(container.Server, http.MethodGet, "/api/auth", trustedPeer, testUsername),
-		"native mode":                callAs(native.Server, http.MethodGet, "/api/auth", testUsername, testPassword),
+		"loopback with a secret":        callProxied(withSecret.Server, http.MethodGet, "/api/auth", loopbackPeer, testUsername, proxySecret),
+		"container proxy with a secret": callProxied(container.Server, http.MethodGet, "/api/auth", trustedPeer, testUsername, proxySecret),
+		"native mode":                   callAs(native.Server, http.MethodGet, "/api/auth", testUsername, testPassword),
 	} {
 		if read.Code != http.StatusOK {
 			t.Errorf("%s: %d %s", name, read.Code, read.Body.String())
@@ -296,33 +311,31 @@ func TestAuthAPI_ForwardInsecureIsAbsentWhenSomethingProvesTheProxy(t *testing.T
 	}
 }
 
-func TestTrustsLoopback(t *testing.T) {
-	for cidr, want := range map[string]bool{
-		"127.0.0.1/32":  true,
-		"127.0.0.0/8":   true,
-		"::1/128":       true,
-		"0.0.0.0/0":     true,
-		"::/0":          true,
-		"64.0.0.0/2":    true,
-		"10.0.0.0/8":    false,
-		"172.18.0.2/32": false,
-		"192.0.2.0/24":  false,
-		"126.0.0.0/8":   false,
-		"128.0.0.0/1":   false,
-		"fd00::/8":      false,
-		"::2/128":       false,
-		// Le pair est démappé avant la comparaison : ce préfixe ne couvre
-		// aucun pair, il n'y a rien à prouver.
-		"::ffff:127.0.0.1/128": false,
-	} {
-		if got := TrustsLoopback(parsePrefixes(t, cidr)); got != want {
-			t.Errorf("%s: %v, want %v", cidr, got, want)
+// R-CNX-1 : en mode forward, le secret du mandataire est toujours exigé,
+// boucle locale ou non ; sans lui, ni l'activation ni le canal local de root
+// n'ouvrent le mode (un pair /32 ne prouve pas le passage).
+func TestR_CNX_1_ForwardModeRefusesWithoutTheProxySecret(t *testing.T) {
+	for _, trusted := range []string{"192.0.2.7/32", "192.0.2.0/24", "127.0.0.1/32"} {
+		server := newFirstSetupServer(t)
+		server.enableNative(t)
+		server.trustedProxies = parsePrefixes(t, trusted)
+
+		// Mode forward demandé par root sans secret : refusé, rien ne change.
+		got := callControl(server, http.MethodPost, "/control/admin/auth-mode", `{"mode":"forward","header":"X-Forwarded-User"}`, rootUID)
+		requireRefusal(t, got, http.StatusUnprocessableEntity, "auth.forward_secret_required")
+		state, err := server.operator.State(context.Background())
+		if err != nil || state.Mode != auth.ModeNative {
+			t.Fatalf("%s: the mode must stay native, got %q (%v)", trusted, state.Mode, err)
 		}
-	}
-	if TrustsLoopback(nil) {
-		t.Error("no proxy at all trusts no loopback")
-	}
-	if !TrustsLoopback(parsePrefixes(t, "10.0.0.0/8", "127.0.0.1/32")) {
-		t.Error("one loopback prefix among others must be seen")
+
+		// Même demande avec un secret configuré : acceptée.
+		server.forwardSecret = proxySecret
+		got = callControl(server, http.MethodPost, "/control/admin/auth-mode", `{"mode":"forward","header":"X-Forwarded-User"}`, rootUID)
+		if got.Code != http.StatusOK {
+			t.Fatalf("%s: with a secret: %d %s", trusted, got.Code, got.Body.String())
+		}
+		if strings.Contains(got.Body.String(), proxySecret) {
+			t.Fatalf("%s: the response holds the secret", trusted)
+		}
 	}
 }

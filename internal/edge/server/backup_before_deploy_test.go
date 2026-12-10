@@ -161,7 +161,6 @@ func TestR_D2_10_AFailedBackupBeforeSendsNoOrderAndSaysWhy(t *testing.T) {
 
 	bench.redeploy(t, false)
 	backup := bench.source.next(t, agentwire.KindResticBackup)
-	bench.noted(t, backup)
 	bench.reportRun(t, agentwire.ActionResult{RunID: backup.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
 	bench.waitSteps(t, "step.backup_before=failed")
 	bench.source.none(t, "la sauvegarde d'avant a échoué : aucun ordre de déploiement")
@@ -247,10 +246,8 @@ func TestR_E3_12_AnUnlockedDestinationIsSaidUnlockedWithItsReason(t *testing.T) 
 		t.Fatalf("tester la destination : %d %s", got.Code, got.Body.String())
 	}
 	provision := bench.source.next(t, agentwire.KindResticExternalProvision)
-	bench.sourceNoted(t, provision, provisionRun)
 	bench.reportRun(t, agentwire.ActionResult{RunID: provision.RunID, State: agentwire.ActionSucceeded})
 	witness := bench.source.next(t, agentwire.KindResticExternalWitness)
-	bench.sourceNoted(t, witness, witnessRun)
 	bench.reportRun(t, reportedResult(t, witness.RunID, "witness", agentwire.WitnessVersionDeletable))
 
 	waittest.Until(t, "the verdict", func() bool {

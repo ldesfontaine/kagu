@@ -11,10 +11,10 @@ vi.mock("../i18n/context", () => ({
 vi.mock("../api/refresh", () => ({ useRefresh: () => ({ refresh: () => undefined }) }));
 vi.mock("../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
 
-function renderWindow(name: string): string {
+function renderWindow(name: string, over: Partial<ServiceRelease> = {}): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <RevertWindow serviceID="svc_1" number={1} name={name} onClose={() => undefined} />
+      <RevertWindow serviceID="svc_1" serviceName="blog" release={release(1, name, { revertible: true, ...over })} onStarted={() => undefined} onClose={() => undefined} />
     </MemoryRouter>,
   );
 }
@@ -25,12 +25,12 @@ function radios(markup: string): string[] {
 }
 
 describe("RevertWindow", () => {
-  // R-D2-14 (étape 6) : « Revenir à la 5.94 ? » offre deux choix par
-  // PickList. « Garder les données d'aujourd'hui » est coché ; « Revenir
-  // aussi aux données d'avant » est grisé, avec sa raison, jusqu'à T09-15.
-  // Ni lien ni droit à poser : rien ne le lève aujourd'hui.
-  test("TestR_D2_14_RevertOffersTwoChoicesTheSecondGreyedUntilStepNine : « Revenir » offre deux choix, le second grisé jusqu'à l'étape 9", () => {
-    const markup = renderWindow("5.94");
+  // R-D2-14 : « Revenir à la 5.94 ? » offre deux choix par PickList.
+  // « Garder les données d'aujourd'hui » est coché ; « Revenir aussi aux
+  // données d'avant » est grisé avec la raison que le serveur rend, sans que
+  // l'écran la recalcule.
+  test("TestR_D2_14_RevertOffersTwoChoicesTheSecondGreyedWithTheServerReason : le second choix est grisé avec la raison du serveur", () => {
+    const markup = renderWindow("5.94", { revert_data_refusal: "restic.restore_no_point" });
     expect(markup).toContain("service.revert_title(5.94)");
     // PickList, pas une copie : son groupe de boutons radio.
     expect(markup).toContain('role="radiogroup"');
@@ -43,11 +43,26 @@ describe("RevertWindow", () => {
     expect(markup).toContain("service.revert_keep_data");
     expect(markup).toContain("service.revert_with_data");
     // La raison du grisé, à la place du détail (PickOption.unfit.reason).
-    expect(markup).toContain("service.revert_with_data_later");
+    expect(markup).toContain("restic.restore_no_point");
+    expect(markup).not.toContain("service.revert_with_data_detail");
     // Ce qui reste : les données et les valeurs des secrets d'aujourd'hui.
     expect(markup).toContain("service.revert_data");
     expect(markup).toContain("service.revert_to(5.94)");
     expect(markup).not.toContain("href=");
+  });
+
+  // R-VIE-10 : le second choix s'ouvre quand le serveur ne rend aucun refus ;
+  // il dit ce qu'il perd, mais n'est jamais coché d'office, et ne montre pas le
+  // nom à retaper tant qu'il n'est pas choisi.
+  test("TestR_VIE_10_TheSecondChoiceOpensWhenTheServerGivesNoRefusal : le second choix s'ouvre sans refus, jamais coché d'office", () => {
+    const markup = renderWindow("5.94");
+    const [keep, withData, ...others] = radios(markup);
+    expect(others).toEqual([]);
+    expect(keep).toContain('checked=""');
+    expect(withData).not.toContain("disabled");
+    expect(withData).not.toContain("checked");
+    expect(markup).toContain("service.revert_with_data_detail");
+    expect(markup).not.toContain("service.revert_with_data_type");
   });
 
   // Sécurité : le nom d'une version peut venir d'une CI (T06-21, R-GESTE-7) :
@@ -80,6 +95,7 @@ function release(number: number, shown: string, over: Partial<ServiceRelease> = 
     pre_deploy_ran: false,
     revertible: false,
     revert_refusal: "",
+    revert_data_refusal: "",
     ...over,
   };
 }
@@ -87,7 +103,7 @@ function release(number: number, shown: string, over: Partial<ServiceRelease> = 
 function render(releases: ServiceRelease[]): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <ReleaseTimeline serviceID="svc_blog" releases={releases} now={Date.parse("2026-11-13T10:00:00Z")} />
+      <ReleaseTimeline serviceID="svc_blog" serviceName="blog" releases={releases} now={Date.parse("2026-11-13T10:00:00Z")} />
     </MemoryRouter>,
   );
 }

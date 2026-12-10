@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -92,6 +94,9 @@ type Runs interface {
 	// LastServiceRun rend le dernier ordre de ces genres, quel que soit son
 	// état.
 	LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
+	// ChainStepsOfRun rend les étapes de l'enchaînement d'ordres
+	// (action.Chain) dont ce run est un maillon ; vide s'il n'est d'aucun.
+	ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkStep, error)
 }
 
 // Sender envoie un ordre signé à l'agent d'une machine : le composant action.
@@ -108,6 +113,14 @@ type Sender interface {
 type Backups interface {
 	BeforeDeploy(ctx context.Context, serviceID string) (restic.BeforeDeploy, error)
 	RunBeforeDeploy(ctx context.Context, backupID string) (action.Run, error)
+	// RestorePointBefore rend la sauvegarde du service d'avant un déploiement
+	// (son run de sauvegarde d'avant, sinon finie avant cet instant),
+	// PrepareRestoreInPlace juge qu'elle se restaure en place et rend les
+	// maillons qui la remettent (R-VIE-10).
+	RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (restic.RestorePoint, error)
+	// RestorePointsBefore : plusieurs demandes d'un service, l'historique lu une fois.
+	RestorePointsBefore(ctx context.Context, serviceID string, queries []restic.RestoreQuery) ([]restic.RestoreOutcome, error)
+	PrepareRestoreInPlace(ctx context.Context, point restic.RestorePoint) (restic.InPlaceRestore, error)
 }
 
 // Chainer mène des ordres l'un après l'autre, chacun attendu et jugé (B-2) :
@@ -117,8 +130,8 @@ type Chainer interface {
 }
 
 // Service déploie. L'audit d'un déploiement est celui de l'ordre
-// (action.order) : il porte le service, le genre, et « env: sent » quand un
-// .env part. Le renommage d'une version écrit le sien.
+// (action.order) : il porte le service, le genre, et les noms posés dans l'.env
+// (env_set) quand un .env change. Le renommage d'une version écrit le sien.
 type Service struct {
 	services     Services
 	declarations Declarations
@@ -338,18 +351,19 @@ func (s *Service) servicesSharingProject(ctx context.Context, service directory.
 }
 
 // Deploy est le premier geste : le dossier du service n'existe pas encore sur
-// la machine. env est le contenu de l'.env à écrire ; nil n'en écrit aucun.
+// la machine. variables sont les valeurs saisies que l'ordre pose dans l'.env
+// de la machine (secretOf) ; aucune, l'.env de la machine reste tel quel.
 // label est le nom de la version ; vide, celui de l'outil (ReleaseLabelOf).
 // withoutBackup : « Déployer sans sauvegarde », la sauvegarde d'avant ne part
 // pas (R-SAUV-7).
-func (s *Service) Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
-	return s.send(ctx, serviceID, orderSecret{env: env}, label, false, withoutBackup, nil)
+func (s *Service) Deploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error) {
+	return s.send(ctx, serviceID, orderSecret{variables: variables}, label, false, withoutBackup, nil)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
-// changé. env nil laisse l'.env de la machine où il est.
-func (s *Service) Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error) {
-	return s.send(ctx, serviceID, orderSecret{env: env}, label, true, withoutBackup, nil)
+// changé. Sans variables, l'.env de la machine reste où il est.
+func (s *Service) Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error) {
+	return s.send(ctx, serviceID, orderSecret{variables: variables}, label, true, withoutBackup, nil)
 }
 
 // ProtectAddress pose le SSO ou l'utilisateur d'une adresse (R-D5-21,
@@ -484,50 +498,65 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // ancienne version, dont chaque unité a son empreinte, se vise (CheckRevertible). Tout se juge avant la
 // première écriture : un refus ne change rien. La déclaration réécrite se dit
 // ensuite comme une édition (directory.AnnounceRestored), sous l'acteur de la
-// demande.
+// demande. Une variable que la version attend et que l'.env n'a plus
+// (MissingVariablesOf) refuse avant l'envoi, avec son nom.
 func (s *Service) Revert(ctx context.Context, serviceID string, number int) (action.Run, error) {
-	before, err := s.services.GetDeclaredService(ctx, serviceID)
+	prepared, err := s.prepareRevert(ctx, serviceID, number)
 	if err != nil {
 		return action.Run{}, err
+	}
+	return s.dispatch(ctx, prepared, false)
+}
+
+// prepareRevert juge un retour de bout en bout et rend l'ordre prêt à partir,
+// sans rien écrire que la /28 gardée : Revert l'envoie, RevertWithData le mène derrière ses
+// maillons.
+func (s *Service) prepareRevert(ctx context.Context, serviceID string, number int) (preparedOrder, error) {
+	before, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return preparedOrder{}, err
 	}
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	target, err := s.releases.GetServiceRelease(ctx, serviceID, number)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	releases, err := s.releases.ListServiceReleases(ctx, serviceID)
 	if err != nil {
-		return action.Run{}, fmt.Errorf("read releases: %w", err)
+		return preparedOrder{}, fmt.Errorf("read releases: %w", err)
 	}
 	if err := CheckRevertible(target, DecisionAwaits(releases)); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	definition, err := DefinitionOf(target.Snapshot)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
+	}
+	if missing := MissingVariablesOf(definition, before.Variables, nil); len(missing) > 0 {
+		return preparedOrder{}, &MissingVariablesError{Names: missing}
 	}
 	if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	reverted, err := RevertedService(plan.Service, definition, s.now())
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// La version reprise peut rejoindre le réseau du proxy quand la
 	// déclaration d'aujourd'hui ne le fait plus.
 	if err := s.drawProxySubnet(ctx, &reverted); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	pinned, err := pinnedTo(reverted, target.ImageDigests)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	compose, dataDirs, err := Render(pinned, plan.Address)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// L'ordre est parti : un échec de l'annonce se dit au journal sans
 	// l'annuler.
@@ -536,7 +565,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 			s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
 		}
 	}
-	return s.send(ctx, serviceID, orderSecret{}, target.Label, true, false, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
+	return s.prepareOrder(ctx, serviceID, orderSecret{}, target.Label, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
 }
 
 // replacement est un redéploiement qui n'envoie pas la déclaration
@@ -598,72 +627,96 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 // elle s'impose, le geste est une chaîne qui la mène avant l'ordre
 // (chainAfterBackup) ; withoutBackup la saute.
 func (s *Service) send(ctx context.Context, serviceID string, sending orderSecret, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
-	plan, err := s.Plan(ctx, serviceID)
+	prepared, err := s.prepareOrder(ctx, serviceID, sending, label, redeploy, replaced)
 	if err != nil {
 		return action.Run{}, err
 	}
+	return s.dispatch(ctx, prepared, withoutBackup)
+}
+
+// preparedOrder est l'ordre d'un déploiement jugé de bout en bout, prêt à
+// partir : l'ordre, ce que le geste écrit une fois parti (afterSent, nil :
+// rien), et ce que la sauvegarde d'avant fera.
+type preparedOrder struct {
+	order        action.ServiceOrder
+	afterSent    func(context.Context, action.Run)
+	backupBefore restic.BeforeDeploy
+}
+
+// prepareOrder juge, sans rien envoyer ; dispatch envoie.
+func (s *Service) prepareOrder(ctx context.Context, serviceID string, sending orderSecret, label string, redeploy bool, replaced *replacement) (preparedOrder, error) {
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return preparedOrder{}, err
+	}
 	if plan.Folder == "" {
-		return action.Run{}, ErrUnplaced
+		return preparedOrder{}, ErrUnplaced
 	}
 	if len(plan.SharedWith) > 0 {
-		return action.Run{}, directory.ErrProjectShared
+		return preparedOrder{}, directory.ErrProjectShared
 	}
 	if plan.Right == agentpolicy.FitMissing {
-		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
+		return preparedOrder{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
 	}
 	if !plan.KnowsDockerOrders {
-		return action.Run{}, ErrAgentTooOld
+		return preparedOrder{}, ErrAgentTooOld
 	}
 	if redeploy && !plan.Deployed {
-		return action.Run{}, ErrNotDeployed
+		return preparedOrder{}, ErrNotDeployed
 	}
 	if !redeploy && plan.Deployed {
-		return action.Run{}, ErrAlreadyDeployed
+		return preparedOrder{}, ErrAlreadyDeployed
 	}
 	if !redeploy {
 		if err := s.checkFormerStopped(ctx, plan.Service); err != nil {
-			return action.Run{}, err
+			return preparedOrder{}, err
 		}
-	}
-	secret, err := secretOf(sending)
-	if err != nil {
-		return action.Run{}, err
 	}
 	sent := plan.Service
 	if replaced != nil {
 		sent = replaced.sent
 	}
+	change, secret, err := secretOf(sending, generateOf(sent.Definition().Variables))
+	if err != nil {
+		return preparedOrder{}, err
+	}
+	if replaced == nil {
+		missing := MissingVariablesOf(plan.Service.Definition(), plan.Service.Variables, slices.Sorted(maps.Keys(sending.variables)))
+		if len(missing) > 0 {
+			return preparedOrder{}, &MissingVariablesError{Names: missing}
+		}
+	}
 	named, err := ReleaseLabelOf(label, sent.Definition(), plan.AddressUnit)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	reverts := replaced != nil && replaced.revertsNumber > 0
 	commands := commandsOf(sent, reverts)
 	addresses, err := s.sentAddresses(ctx, plan.Service, replaced)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	route, err := routeOf(sent, addresses)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// Une route n'est posée qu'après la santé (R-D5-4) : l'ordre qui en porte
 	// une est jugé, premier déploiement compris.
 	safety, err := s.safetyNet(ctx, plan, redeploy, replaced != nil, commands.FirstStart != nil || route != "")
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	if err := s.holdProxySubnet(ctx, sent); err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	// Le dossier se fige avant l'envoi : rien ne part vers une machine hors
 	// ligne, rien ne se fige pour elle.
 	if !plan.Service.HasFolder() {
 		if !plan.MachineOnline {
-			return action.Run{}, action.ErrMachineOffline
+			return preparedOrder{}, action.ErrMachineOffline
 		}
 		if _, err := s.declarations.ManageService(ctx, serviceID, directory.ManagedByDeploy); err != nil {
-			return action.Run{}, err
+			return preparedOrder{}, err
 		}
 	}
 	compose, dataDirs, revertsNumber := plan.Compose, plan.DataDirs, 0
@@ -672,17 +725,17 @@ func (s *Service) send(ctx context.Context, serviceID string, sending orderSecre
 	}
 	release, err := releaseDraft(sent, compose, named, revertsNumber, addresses)
 	if err != nil {
-		return action.Run{}, err
+		return preparedOrder{}, err
 	}
 	params, err := json.Marshal(agentwire.DockerParams{
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
-		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvSent: sending.hasEnv(), Rollback: safety,
+		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvChange: change, Rollback: safety,
 		PreDeploy: commands.PreDeploy, MigratesOnStart: commands.MigratesOnStart, FirstStart: commands.FirstStart,
 		Addresses: addresses, Route: route, PasswordsSent: len(sending.passwords) > 0,
 		ProxySubnet: proxySubnetOf(sent),
 	})
 	if err != nil {
-		return action.Run{}, fmt.Errorf("encode params: %w", err)
+		return preparedOrder{}, fmt.Errorf("encode params: %w", err)
 	}
 	order := action.ServiceOrder{
 		MachineID: plan.Service.MachineID, ServiceID: serviceID, Kind: agentwire.KindDockerDeploy, Params: params, Release: release,
@@ -690,13 +743,16 @@ func (s *Service) send(ctx context.Context, serviceID string, sending orderSecre
 	if redeploy {
 		order.Kind = agentwire.KindDockerUpdate
 	}
-	if secret != nil {
-		order.Secret, order.SecretLabel = secret, sending.label()
-	}
+	order.Secret, order.SecretLabel = secret, sending.label()
 	if replaced != nil && replaced.upgrade != nil {
 		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
 	}
 	order.AuditDetails = audit.Details{}
+	if change != nil && len(change.Set) > 0 {
+		// Les noms posés, jamais une valeur : le journal dit « NOM posée »
+		// (actionLabel, web/src/lib/audit.ts).
+		order.AuditDetails["env_set"] = strings.Join(change.Set, ",")
+	}
 	if revertsNumber > 0 {
 		order.AuditDetails["reverts_number"] = strconv.Itoa(revertsNumber)
 	}
@@ -704,15 +760,28 @@ func (s *Service) send(ctx context.Context, serviceID string, sending orderSecre
 	if replaced != nil {
 		afterSent = replaced.afterSent
 	}
-	if plan.BackupBefore.Plan != restic.BeforeDeployBackup {
-		return s.sendOrder(ctx, order, afterSent)
+	return preparedOrder{order: order, afterSent: afterSent, backupBefore: plan.BackupBefore}, nil
+}
+
+// dispatch envoie un ordre jugé. Quand la sauvegarde d'avant s'impose, le
+// geste est une chaîne qui la mène avant l'ordre (chainAfterBackup) ;
+// withoutBackup la saute.
+func (s *Service) dispatch(ctx context.Context, prepared preparedOrder, withoutBackup bool) (action.Run, error) {
+	if prepared.backupBefore.Plan != restic.BeforeDeployBackup {
+		return s.sendOrder(ctx, prepared.order, prepared.afterSent)
 	}
 	if withoutBackup {
-		// « Déployer sans sauvegarde » : l'audit de l'ordre garde ce choix.
-		order.AuditDetails["backup_before"] = "skipped"
-		return s.sendOrder(ctx, order, afterSent)
+		skipBackupBefore(&prepared.order)
+		return s.sendOrder(ctx, prepared.order, prepared.afterSent)
 	}
-	return s.chainAfterBackup(ctx, plan.BackupBefore.BackupID, order, afterSent)
+	return s.chainAfterBackup(ctx, prepared.backupBefore.BackupID, prepared.order, prepared.afterSent)
+}
+
+// skipBackupBefore : l'audit de l'ordre garde que la sauvegarde d'avant ne
+// part pas (« Déployer sans sauvegarde », ou un retour aux données d'avant
+// qui a son instantané de sûreté).
+func skipBackupBefore(order *action.ServiceOrder) {
+	order.AuditDetails["backup_before"] = "skipped"
 }
 
 // sendOrder envoie l'ordre du déploiement, puis ce que le geste écrit une fois
@@ -722,7 +791,7 @@ func (s *Service) sendOrder(ctx context.Context, order action.ServiceOrder, afte
 	if err != nil {
 		return action.Run{}, err
 	}
-	s.logger.Info("deployment sent", "service_id", order.ServiceID, "run_id", run.ID, "kind", string(run.Kind), "env_sent", order.Secret != nil)
+	s.logger.Info("deployment sent", "service_id", order.ServiceID, "run_id", run.ID, "kind", string(run.Kind), "secret_sent", order.Secret != nil)
 	if afterSent != nil {
 		afterSent(ctx, run)
 	}
@@ -879,51 +948,68 @@ func commandsOf(service directory.Service, reverts bool) agentwire.DockerParams 
 	return commands
 }
 
-// orderSecret est ce que le secret d'un ordre de déploiement porte : le
-// contenu de l'.env (nil : l'.env en place reste), les mots de passe des
-// adresses par utilisateur (R-D5-21).
+// orderSecret est ce que le secret d'un ordre de déploiement porte : les
+// variables saisies que l'ordre pose dans l'.env de la machine (aucune :
+// l'.env en place reste), les mots de passe des adresses par utilisateur
+// (R-D5-21).
 type orderSecret struct {
-	env       *string
+	variables map[string]string
 	passwords []agentwire.AddressPassword
 }
 
-func (o orderSecret) hasEnv() bool {
-	return o.env != nil && *o.env != ""
-}
-
-// label nomme le secret dans le run : ce qu'il porte, jamais sa valeur.
+// label nomme dans l'audit les mots de passe envoyés, jamais leur valeur.
 func (o orderSecret) label() string {
-	switch {
-	case o.hasEnv() && len(o.passwords) > 0:
-		return "env+passwords"
-	case len(o.passwords) > 0:
+	if len(o.passwords) > 0 {
 		return "passwords"
 	}
-	return "env"
+	return ""
 }
 
-// secretOf prépare le secret de l'ordre : le contenu de l'.env, jugé, et
-// les mots de passe. nil quand il n'y a ni l'un ni les autres. La limite est
-// celle du secret signé avec l'ordre, une fois écrit en JSON.
-func secretOf(sending orderSecret) (json.RawMessage, error) {
-	if !sending.hasEnv() && len(sending.passwords) == 0 {
-		return nil, nil
+// secretOf prépare le changement d'.env de l'ordre et son secret : les noms
+// posés (les paramètres, journalisables) triés, les secrets que l'agent tire
+// (generate, sans valeur : R-D3-3), et le secret qui porte les valeurs posées
+// et les mots de passe des adresses. Rien quand il n'y a rien à poser, à
+// tirer ni à envoyer. Chaque nom et chaque valeur est jugé ici, à la saisie,
+// par la même règle que l'agent rejuge ; un refus ne répète jamais la valeur.
+// La limite est celle du secret signé avec l'ordre, une fois écrit en JSON.
+func secretOf(sending orderSecret, generate []agentwire.GeneratedVariable) (*agentwire.EnvChange, json.RawMessage, error) {
+	var change *agentwire.EnvChange
+	var values *agentwire.DockerSecret
+	if len(sending.variables) > 0 || len(generate) > 0 {
+		change = &agentwire.EnvChange{Set: slices.Sorted(maps.Keys(sending.variables)), Generate: generate}
 	}
-	written := agentwire.DockerSecret{Passwords: sending.passwords}
-	if sending.hasEnv() {
-		if !agentwire.IsTextWithoutNul(*sending.env) {
-			return nil, ErrEnvInvalid
-		}
-		written.Env = *sending.env
+	if len(sending.variables) > 0 {
+		values = &agentwire.DockerSecret{Set: sending.variables}
 	}
-	secret, err := json.Marshal(written)
+	if !agentwire.CheckEnvChange(change, values) {
+		return nil, nil, ErrVariableInvalid
+	}
+	if values == nil && len(sending.passwords) == 0 {
+		return change, nil, nil
+	}
+	encoded, err := json.Marshal(agentwire.DockerSecret{Set: sending.variables, Passwords: sending.passwords})
 	if err != nil {
-		return nil, fmt.Errorf("encode secret: %w", err)
+		return nil, nil, fmt.Errorf("encode secret: %w", err)
 	}
-	if len(secret) > agentwire.MaxSecretBytes {
-		return nil, ErrEnvTooLarge
+	if len(encoded) > agentwire.MaxSecretBytes {
+		return nil, nil, ErrVariablesTooLarge
 	}
-	return secret, nil
+	return change, encoded, nil
+}
+
+// generateOf rend les secrets que l'agent tire : chaque variable déclarée
+// « tirée sur la machine », triée par nom. Nil quand il n'y en a aucune.
+func generateOf(declared []directory.Variable) []agentwire.GeneratedVariable {
+	var generate []agentwire.GeneratedVariable
+	for _, variable := range declared {
+		if variable.Birth == directory.BirthGenerated {
+			generate = append(generate, agentwire.GeneratedVariable{
+				Name: variable.Name, Aliases: slices.Clone(variable.Aliases), Generator: string(variable.Generator), Length: variable.Length,
+			})
+		}
+	}
+	slices.SortFunc(generate, func(a, b agentwire.GeneratedVariable) int { return strings.Compare(a.Name, b.Name) })
+	return generate
 }
 
 // LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,

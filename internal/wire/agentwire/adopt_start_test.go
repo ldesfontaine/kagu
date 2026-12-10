@@ -10,7 +10,7 @@ import (
 
 // T06-14 : « Confirmer » prépare le dossier sans rien lancer, par
 // docker.deploy avec prepare vrai (D1 §3, ARB-77 P4) : un booléen simple,
-// après env_sent, absent quand il est faux. Un ordre d'aujourd'hui ne change
+// après env_change, absent quand il est faux. Un ordre d'aujourd'hui ne change
 // pas d'un octet.
 func TestDockerParams_PrepareIsCanonicalAndAbsentKeepsTodaysBytes(t *testing.T) {
 	today := DockerParams{ServiceID: "svc_1", Project: "wiki_wiki-production", Folder: "wiki/wiki-production", Compose: "x", DataDirs: []string{"app"}}
@@ -54,6 +54,10 @@ func TestDockerPrepare_IsAtTheSingleRevisionOfBothKinds(t *testing.T) {
 	older := machine.OrderKinds{string(KindDockerDeploy): 4, string(KindDockerUpdate): 3}
 	if AnnouncesCurrentDockerOrders(older) {
 		t.Error("an agent at docker.deploy@4, docker.update@3 is taken as current")
+	}
+	// Un agent de T06-25 sans T07-09 n'a pas les mots de passe d'adresse.
+	if AnnouncesCurrentDockerOrders(machine.OrderKinds{string(KindDockerDeploy): 8, string(KindDockerUpdate): 8}) {
+		t.Error("an agent at docker.deploy@8, docker.update@8 is taken as current")
 	}
 	if !AnnouncesCurrentDockerOrders(AnnouncedKinds()) {
 		t.Error("this agent is not at the current revision")

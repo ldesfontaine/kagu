@@ -81,7 +81,6 @@ func TestR_E3_1_AnSFTPRepositoryIsNamedAfterItsMachineAndItsIdAndIsNeverLocked(t
 	published := map[string]string{}
 	for machineID, who := range taps {
 		order := who.tap.next(t, agentwire.KindResticExternalProvision)
-		bench.sourceNoted(t, order, provisionRun)
 		var params agentwire.ResticExternalProvisionParams
 		decodeOrderParams(t, order, &params)
 		if err := params.Validate(); err != nil {
@@ -101,7 +100,6 @@ func TestR_E3_1_AnSFTPRepositoryIsNamedAfterItsMachineAndItsIdAndIsNeverLocked(t
 	}
 	for machineID, who := range taps {
 		order := who.tap.next(t, agentwire.KindResticExternalNeighbour)
-		bench.sourceNoted(t, order, neighbourRun)
 		bench.reportAs(t, who.token, reportedResult(t, order.RunID, "neighbour", agentwire.NeighbourRefused))
 		_ = machineID
 	}
@@ -140,7 +138,6 @@ func TestR_E3_14_TheSFTPHostKeyIsPinnedAtTheFirstTestAndCheckedAfter(t *testing.
 			t.Fatalf("tester la destination : %d %s", got.Code, got.Body.String())
 		}
 		order := bench.source.next(t, agentwire.KindResticExternalProvision)
-		bench.sourceNoted(t, order, provisionRun)
 		return order
 	}
 

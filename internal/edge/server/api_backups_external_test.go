@@ -8,14 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
-	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -116,11 +116,9 @@ func (b *externalBench) testDestination(t *testing.T, destination externalDestin
 		t.Fatalf("tester la destination : %d %s", got.Code, got.Body.String())
 	}
 	order := b.source.next(t, agentwire.KindResticExternalProvision)
-	b.sourceNoted(t, order, provisionRun)
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded})
 	// Puis l'objet témoin (T09-07) : une seule source, pas de voisin.
 	witness := b.source.next(t, agentwire.KindResticExternalWitness)
-	b.sourceNoted(t, witness, witnessRun)
 	b.reportRun(t, reportedResult(t, witness.RunID, "witness", agentwire.WitnessVersionProtected))
 	return order
 }
@@ -144,45 +142,9 @@ func (b *externalBench) night(t *testing.T) func() {
 	}
 }
 
-// noted attend que le serveur ait noté l'ordre sur sa sauvegarde : il l'écrit
-// après l'envoi, et une issue rapportée avant lui ne retrouverait pas sa ligne.
-// Un agent réel n'est jamais si prompt ; le banc, si.
-func (b *externalBench) noted(t *testing.T, order agentwire.OrderBody) {
-	t.Helper()
-	waittest.Until(t, "the backup to carry the run "+order.RunID, func() bool {
-		backups, err := b.db.ListResticBackups(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.ContainsFunc(backups, func(backup restic.Backup) bool { return backup.LastRunID == order.RunID })
-	})
-}
-
-// sourceNoted attend que le serveur ait noté l'ordre sur la source de la
-// destination (mise à disposition, vérification) : même raison que noted.
-func (b *resticBench) sourceNoted(t *testing.T, order agentwire.OrderBody, runOf func(restic.ExternalSource) string) {
-	t.Helper()
-	waittest.Until(t, "the source to carry the run "+order.RunID, func() bool {
-		sources, err := b.db.ListExternalSources(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.ContainsFunc(sources, func(source restic.ExternalSource) bool { return runOf(source) == order.RunID })
-	})
-}
-
-func provisionRun(source restic.ExternalSource) string { return source.Provision.RunID }
-
-func verifyRun(source restic.ExternalSource) string { return source.Verify.RunID }
-
-func witnessRun(source restic.ExternalSource) string { return source.Witness.RunID }
-
-func neighbourRun(source restic.ExternalSource) string { return source.Neighbour.RunID }
-
 // succeed rapporte la réussite de l'ordre de sauvegarde donné.
 func (b *externalBench) succeed(t *testing.T, order agentwire.OrderBody) {
 	t.Helper()
-	b.noted(t, order)
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: &agentwire.ResticRunReport{
 		Path: agentwire.ResticPathDirect, Reason: agentwire.ResticReachable, SnapshotID: strings.Repeat("a", 64), BytesAdded: 1,
 	}})
@@ -193,7 +155,6 @@ func (b *externalBench) succeed(t *testing.T, order agentwire.OrderBody) {
 func (b *externalBench) verified(t *testing.T) {
 	t.Helper()
 	verify := b.source.next(t, agentwire.KindResticVerify)
-	b.sourceNoted(t, verify, verifyRun)
 	b.reportRun(t, agentwire.ActionResult{RunID: verify.RunID, State: agentwire.ActionSucceeded, Verify: &agentwire.ResticVerifyReport{Snapshots: 1, Files: 1, Bytes: 1}})
 }
 
@@ -501,7 +462,6 @@ func TestR_E3_19_TheSourceVerifiesItsOwnRepositoryEveryWeekAndTheAlertHasTwoBoun
 	if !strings.Contains(string(verify.Params), "external:"+destination.ID) || len(verify.Secret) != 0 {
 		t.Errorf("restic.verify doit viser external:%s et ne porter aucun secret (l'agent a les siens) : %s / %d octets de secret", destination.ID, verify.Params, len(verify.Secret))
 	}
-	bench.sourceNoted(t, verify, verifyRun)
 	bench.reportRun(t, agentwire.ActionResult{RunID: verify.RunID, State: agentwire.ActionSucceeded, Verify: &agentwire.ResticVerifyReport{Snapshots: 1, Files: 2, Bytes: 10}})
 	passed()
 	if at := bench.verifiedAt(t, destination); at.IsZero() {
@@ -571,7 +531,6 @@ func TestR_E3_7_AFailedExternalBackupOpensBackupFailed(t *testing.T) {
 
 	passed := bench.night(t)
 	order := bench.source.next(t, agentwire.KindResticBackup)
-	bench.noted(t, order)
 	bench.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
 	// La nuit vérifie ensuite le dépôt, jamais vérifié.
 	bench.verified(t)
@@ -606,5 +565,73 @@ func TestR_E3_4_TheRecoveryKeyIsInTheCreationAnswerAloneAndNeverCached(t *testin
 	}
 	if got := dumpDatabase(t, bench.testServer); strings.Contains(got, shown.RecoveryKey) {
 		t.Error("la clé de secours est en clair en base")
+	}
+}
+
+// notingSender joue l'agent le plus prompt : au moment où le run est écrit
+// (Locked), la ligne que son rapport cherche doit déjà porter ce run. Un ordre
+// qui part sans Locked, ou que Locked ne note pas, laisse la fenêtre ouverte :
+// un rapport reçu avant la note serait jeté.
+type notingSender struct {
+	restic.Sender
+	bench *externalBench
+	mu    sync.Mutex
+	noted map[agentwire.Kind]bool
+}
+
+func (n *notingSender) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {
+	locked := order.Locked
+	order.Locked = func(ctx context.Context, run action.Run) {
+		if locked != nil {
+			locked(ctx, run)
+		}
+		found := n.carriesRun(ctx, order.MachineID, run.ID)
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.noted[order.Kind] = found
+	}
+	return n.Sender.SendForService(ctx, order)
+}
+
+// carriesRun dit si une ligne que RecordResults lit porte déjà le run.
+func (n *notingSender) carriesRun(ctx context.Context, machineID, runID string) bool {
+	db := n.bench.db
+	if _, err := db.FindResticBackupByRun(ctx, machineID, runID); err == nil {
+		return true
+	}
+	if _, err := db.FindExternalSourceByProvisionRun(ctx, machineID, runID); err == nil {
+		return true
+	}
+	if _, err := db.FindExternalSourceByVerifyRun(ctx, machineID, runID); err == nil {
+		return true
+	}
+	_, err := db.FindExternalSourceByProbeRun(ctx, restic.TestProbeWitness, machineID, runID)
+	return err == nil
+}
+
+// R-SAUV-x : chaque ordre dont le rapport se rattache par son run (mise à
+// disposition, objet témoin, sauvegarde de la nuit, vérification) est noté
+// avant de partir. Le banc ne fait plus attendre la note.
+func TestR_SAUV_x_EveryReportedOrderIsNotedBeforeItLeaves(t *testing.T) {
+	bench := newExternalBench(t)
+	sender := &notingSender{Sender: bench.actions, bench: bench, noted: map[agentwire.Kind]bool{}}
+	bench.restic.SetSender(sender)
+	destination := bench.createDestination(t)
+	bench.testDestination(t, destination)
+	passed := bench.night(t)
+	bench.succeed(t, bench.source.next(t, agentwire.KindResticBackup))
+	retain := bench.source.next(t, agentwire.KindResticRetain)
+	bench.reportRun(t, agentwire.ActionResult{RunID: retain.RunID, State: agentwire.ActionSucceeded})
+	bench.verified(t)
+	passed()
+
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	for _, kind := range []agentwire.Kind{
+		agentwire.KindResticExternalProvision, agentwire.KindResticExternalWitness, agentwire.KindResticBackup, agentwire.KindResticVerify,
+	} {
+		if !sender.noted[kind] {
+			t.Errorf("%s leaves before its row carries the run", kind)
+		}
 	}
 }

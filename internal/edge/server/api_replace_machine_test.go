@@ -51,7 +51,6 @@ func newReplaceBenchRights(t *testing.T, targetRights string) *replaceBench {
 	bench.readyDestination(t)
 	passed := bench.night(t)
 	backup := bench.source.next(t, agentwire.KindResticBackup)
-	bench.noted(t, backup)
 	bench.reportRun(t, agentwire.ActionResult{RunID: backup.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(folderSnapshot)})
 	retain := bench.source.next(t, agentwire.KindResticRetain)
 	bench.reportRun(t, agentwire.ActionResult{RunID: retain.RunID, State: agentwire.ActionSucceeded})
@@ -109,7 +108,7 @@ func TestR_E3_11_ReplaceRestoresTheDataThenUpdatesWithoutASecret(t *testing.T) {
 
 	update := bench.target.next(t, agentwire.KindDockerUpdate)
 	var docker agentwire.DockerParams
-	if json.Unmarshal(update.Params, &docker) != nil || docker.EnvSent || len(update.Secret) != 0 {
+	if json.Unmarshal(update.Params, &docker) != nil || docker.EnvChange != nil || len(update.Secret) != 0 {
 		t.Fatalf("docker.update porte un .env ou un secret : %s (secret %d octets)", update.Params, len(update.Secret))
 	}
 	if strings.Contains(string(update.Params), "secret_would_orphan_data") {
@@ -306,4 +305,24 @@ func (b *replaceBench) countRows(t *testing.T, query string) int {
 		t.Fatal(err)
 	}
 	return count
+}
+
+// R-OBJ-12 : un maillon en échec arrête la chaîne, et le service, passé sur la
+// cible, ne tourne nulle part : sa vie ne dit plus « running » (elle dit
+// « failed », à traiter sur sa fiche).
+func TestR_OBJ_12_AFailedLinkLeavesTheServiceNotRunning(t *testing.T) {
+	bench := newReplaceBench(t)
+	bench.replace(t, "vps")
+	bench.provisioned(t)
+	restore := bench.target.next(t, agentwire.KindResticRestore)
+	bench.reportTargetRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonPathExists})
+	bench.restic.WaitBackground()
+
+	service, err := bench.db.GetDeclaredService(context.Background(), bench.serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.Life == directory.LifeRunning || service.Life != directory.LifeFailed {
+		t.Fatalf("après un maillon en échec, la vie du service est %q, attendu %q", service.Life, directory.LifeFailed)
+	}
 }

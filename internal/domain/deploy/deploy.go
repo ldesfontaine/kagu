@@ -1,11 +1,14 @@
 package deploy
 
 import (
+	"fmt"
+
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Les refus d'un déploiement. Les premiers disent ce que le service doit
@@ -25,14 +28,17 @@ var (
 	// Le fichier ne s'écrit pas avec un marqueur laissé ou effacé.
 	ErrEnvMarkerUnknown = refusal.Conflict("deploy.env_marker_unknown", "a unit env value uses ${address} and the service has no address, or ${proxy_subnet} and no unit of it joins its network with the proxy")
 	ErrComposeTooLarge  = refusal.Invalid("deploy.compose_too_large", "the generated compose file is larger than an order carries")
-	ErrEnvTooLarge      = refusal.Invalid("deploy.env_too_large", "the .env exceeds 64 KiB")
-	ErrEnvInvalid       = refusal.Invalid("deploy.env_invalid", "the .env must be UTF-8 text without a null character")
+	// Une valeur saisie ou un nom de variable que l'agent ne peut pas écrire
+	// dans l'.env (agentwire.CheckEnvChange) ; des valeurs qui ne tiennent pas
+	// ensemble dans le secret d'un ordre. Aucun message ne répète une valeur.
+	ErrVariableInvalid   = refusal.Invalid("deploy.variable_invalid", "a variable name must be an env key and its value at most 4 KiB of UTF-8 without line break, single quote or null character")
+	ErrVariablesTooLarge = refusal.Invalid("deploy.variables_too_large", "the values to set do not fit in the secret of an order")
 
-	// L'agent n'annonce pas docker.deploy@8 et docker.update@8 (R-B2-13,
+	// L'agent n'annonce pas docker.deploy@9 et docker.update@9 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", "the agent of this machine does not announce docker.deploy@8 and docker.update@8: update the agent before deploying")
+	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", fmt.Sprintf("the agent of this machine does not announce docker.deploy@%d and docker.update@%d: update the agent before deploying", agentwire.DockerDeployRevision, agentwire.DockerDeployRevision))
 	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose
@@ -62,6 +68,9 @@ var (
 	ErrReleaseFailed        = refusal.Conflict("deploy.release_failed", "the release failed or was refused: it never ran, there is nothing to go back to")
 	ErrReleaseNotSuperseded = refusal.Conflict("deploy.release_not_superseded", "only a superseded release can be reverted to: this one is running or in progress")
 	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
+	// Une variable que la version attend et que l'.env n'a plus (D2 §5) : le
+	// nom part avec le refus (MissingVariablesError).
+	ErrVariableMissing = refusal.Conflict("deploy.variable_missing", "a required variable has no value in the machine .env and is not drawn: set it first")
 	// Garder (R-VIE-4) : seule la dernière version, quand elle attend une
 	// décision, se garde.
 	ErrNoDecisionAwaits = refusal.Conflict("deploy.no_decision_awaits", "no release of this service awaits a decision: there is nothing to keep")

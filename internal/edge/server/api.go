@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
@@ -28,6 +29,8 @@ type apiError struct {
 	// La fin de la suspension du code, pour auth.totp_locked : la page de
 	// connexion dit « Code suspendu jusqu'à 14:32 ».
 	Until time.Time `json:"until,omitzero"`
+	// Les noms que le refus nomme (deploy.variable_missing) ; jamais une valeur.
+	Variables []string `json:"variables,omitempty"`
 }
 
 const (
@@ -114,7 +117,12 @@ func (s *Server) failed(w http.ResponseWriter, r *http.Request, err, notFound er
 			s.writeAPI(w, refusalStatus(err), deletionRefusalJSON{Error: key, Plan: deletionPlanToJSON(refused.Plan)})
 			return true
 		}
-		s.writeAPI(w, refusalStatus(err), apiError{Error: key, Fix: fixOf(err)})
+		reply := apiError{Error: key, Fix: fixOf(err)}
+		var missing *deploy.MissingVariablesError
+		if errors.As(err, &missing) {
+			reply.Variables = missing.Names
+		}
+		s.writeAPI(w, refusalStatus(err), reply)
 		return true
 	}
 	s.apiInternalError(w, r, err)

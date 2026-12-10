@@ -77,6 +77,12 @@ test("la révocation de tous les jetons se dit en entier, avec ou sans jeton", (
   expect(actionLabel(t, { action: "api_token.revoke", details: {} })).toBe("audit.verb_revoke");
 });
 
+test("un ordre qui pose des variables les nomme, sans valeur", () => {
+  expect(actionLabel(t, { action: "action.order", details: { env_set: "SMTP_PASSWORD" } })).toBe("audit.verb_order_env_set_one:SMTP_PASSWORD");
+  expect(actionLabel(t, { action: "action.order", details: { env_set: "SMTP_PASSWORD,SMTP_USER" } })).toBe("audit.verb_order_env_set_many:SMTP_PASSWORD, SMTP_USER");
+  expect(actionLabel(t, { action: "action.order", details: {} })).toBe("audit.verb_order");
+});
+
 test("l'accès à l'interface n'a qu'une instance : sa sorte suffit", () => {
   expect(isSingletonKind("auth")).toBe(true);
   expect(isSingletonKind("probe")).toBe(false);

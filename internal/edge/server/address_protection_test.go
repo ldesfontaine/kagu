@@ -26,21 +26,20 @@ const (
 )
 
 // deployedRoutedService déclare un service à adresse routed et le déploie
-// par un ordre que la machine dit réussi ; env, non vide, part dans son
-// secret.
-func deployedRoutedService(t *testing.T, server *testServer, session *machine.Session, name, host, env string) (string, agentwire.OrderBody) {
+// par un ordre que la machine dit réussi.
+func deployedRoutedService(t *testing.T, server *testServer, session *machine.Session, name, host string) (string, agentwire.OrderBody) {
 	t.Helper()
 	id := routedService(t, server, remoteID, name, host)
-	return id, deployWithEnv(t, server, session, id, env)
+	return id, deployWithVariables(t, server, session, id, nil)
 }
 
-// deployWithEnv déploie un service déclaré et fait dire la réussite par
-// la machine ; rend l'ordre ouvert.
-func deployWithEnv(t *testing.T, server *testServer, session *machine.Session, id, env string) agentwire.OrderBody {
+// deployWithVariables déploie un service déclaré, en posant variables dans
+// son .env, et fait dire la réussite par la machine ; rend l'ordre ouvert.
+func deployWithVariables(t *testing.T, server *testServer, session *machine.Session, id string, variables map[string]string) agentwire.OrderBody {
 	t.Helper()
 	body := map[string]any{}
-	if env != "" {
-		body["env"] = env
+	if len(variables) > 0 {
+		body["variables"] = variables
 	}
 	sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+id+"/actions/deploy", body)
 	if sent.Code != http.StatusCreated {
@@ -76,7 +75,7 @@ func ssoService(t *testing.T, server *testServer, session *machine.Session) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := deployWithEnv(t, server, session, created.ID, "AUTHELIA_SESSION_SECRET="+ssoSecret+"\n")
+	order := deployWithVariables(t, server, session, created.ID, map[string]string{"AUTHELIA_SESSION_SECRET": ssoSecret})
 	if !strings.Contains(string(order.Secret), ssoSecret) {
 		t.Fatalf("the SSO secret did not leave in its own order: %s", order.Secret)
 	}
@@ -128,7 +127,7 @@ func TestR_D5_9_TheSSOSecretReachesNeitherTheRouteNorTheDatabase(t *testing.T) {
 	server := newTestServer(t)
 	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
 	ssoService(t, server, session)
-	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost, "")
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
 
 	if sent := protect(t, server, wiki, map[string]any{"sso": true}); sent.Run != nil {
 		t.Fatalf("SSO sends no order: %+v", sent.Run)
@@ -156,7 +155,7 @@ func TestR_D5_9_TheSSOSecretReachesNeitherTheRouteNorTheDatabase(t *testing.T) {
 func TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret(t *testing.T) {
 	server := newTestServer(t)
 	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
-	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost, "")
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
 	before := server.latestAuditID(t)
 
 	sent := protect(t, server, wiki, map[string]any{"basic_user": "client", "password": addressSecret})
@@ -168,12 +167,12 @@ func TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret(t *testing.T) {
 	if err := json.Unmarshal(order.Secret, &secret); err != nil {
 		t.Fatal(err)
 	}
-	if len(secret.Passwords) != 1 || secret.Passwords[0] != (agentwire.AddressPassword{User: "client", Password: addressSecret}) || secret.Env != "" {
+	if len(secret.Passwords) != 1 || secret.Passwords[0] != (agentwire.AddressPassword{User: "client", Password: addressSecret}) || secret.Set != nil {
 		t.Fatalf("order secret %+v: the password of client alone", secret)
 	}
 	params := paramsOf(t, order)
-	if !params.PasswordsSent || params.EnvSent || !strings.Contains(params.Route, "basicAuth:") {
-		t.Fatalf("params: passwords %v, env %v, route:\n%s", params.PasswordsSent, params.EnvSent, params.Route)
+	if !params.PasswordsSent || params.EnvChange != nil || !strings.Contains(params.Route, "basicAuth:") {
+		t.Fatalf("params: passwords %v, env %v, route:\n%s", params.PasswordsSent, params.EnvChange, params.Route)
 	}
 	succeed(t, server, session, order.RunID)
 

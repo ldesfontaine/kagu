@@ -211,12 +211,17 @@ func TestR_MODE_5_PrepareIsOnlyAFirstDeployWithoutSecret(t *testing.T) {
 	if _, refused := readDockerOrder(judged, b.root, true); refused == nil || refused.Reason != agentwire.ReasonBadOrder {
 		t.Errorf("prepare on docker.update: %+v", refused)
 	}
-	withEnv := bytes.Replace(prepareParams(t, false), []byte(`"env_sent":false`), []byte(`"env_sent":true`), 1)
+	var changing agentwire.DockerParams
+	if err := json.Unmarshal(prepareParams(t, false), &changing); err != nil {
+		t.Fatal(err)
+	}
+	changing.EnvChange = &agentwire.EnvChange{Set: []string{"A"}}
+	withEnv, _ := json.Marshal(changing)
 	judged, err = decodeOrder(agentwire.OrderBody{RunID: "run2", Kind: agentwire.KindDockerDeploy, Params: withEnv})
 	if err != nil {
 		t.Fatal(err)
 	}
-	judged.Secret = agentwire.DockerSecret{Env: "A=1\n"}
+	judged.Secret = agentwire.DockerSecret{Set: map[string]string{"A": "1"}}
 	if _, refused := readDockerOrder(judged, b.root, false); refused == nil || refused.Reason != agentwire.ReasonBadOrder {
 		t.Errorf("prepare with a .env: %+v", refused)
 	}

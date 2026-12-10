@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,9 +13,13 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/recovery"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/view/manifest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -36,6 +41,9 @@ type fakeStorage struct {
 	// Ce que setup a demandé : le dépôt, le mot de passe du fichier.
 	fetched  []string
 	password string
+	// Où setup a demandé de ramener, et le mode de ce dossier à ce moment.
+	targets    []string
+	targetMode os.FileMode
 }
 
 func (s *fakeStorage) Repositories(context.Context, restoreStorage) ([]string, error) {
@@ -44,6 +52,10 @@ func (s *fakeStorage) Repositories(context.Context, restoreStorage) ([]string, e
 
 func (s *fakeStorage) FetchDatabaseFolder(_ context.Context, _ restoreStorage, repoPath, passwordFile, target string) error {
 	s.fetched = append(s.fetched, repoPath)
+	s.targets = append(s.targets, target)
+	if info, err := os.Stat(filepath.Dir(target)); err == nil {
+		s.targetMode = info.Mode().Perm()
+	}
 	password, err := os.ReadFile(passwordFile) // #nosec G304 -- le fichier que setup a écrit dans son dossier de travail.
 	if err != nil {
 		return err
@@ -78,10 +90,18 @@ type lostServer struct {
 // la clé de secours dérive, R-E3-4).
 func newLostServer(t *testing.T, passphrase string) *lostServer {
 	t.Helper()
+	return newLostServerWith(t, passphrase, func(*setupBench) {})
+}
+
+// newLostServerWith joue prepare sur la machine installée avant la nuit de
+// sa base : ce qu'elle portait de plus que setup.
+func newLostServerWith(t *testing.T, passphrase string, prepare func(*setupBench)) *lostServer {
+	t.Helper()
 	old := newSetupBench(t)
 	if out, err := old.run(noTerminal, ""); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	prepare(old)
 	ctx := context.Background()
 	local, err := old.parts.machines.Get(ctx, machine.LocalID)
 	if err != nil {
@@ -143,9 +163,12 @@ func (l *lostServer) restoreOn(t *testing.T, secrets string) (*setupBench, strin
 	fresh := newSetupBench(t)
 	fresh.storage = l.storage
 	fresh.secrets = fakeTerminal(restoreSecretKey + "\n" + l.recovery.Shown() + "\n" + secrets)
-	out, err := fresh.run(fakeTerminal("https://s3.example.org/kagu-bucket\neu-west-1\n"+restoreAccessKey+"\n"), "", "--restore", "--rights", "manage")
+	out, err := fresh.run(domainThen("", restoreQuestions), "", "--restore", "--rights", "manage")
 	return fresh, out, err
 }
+
+// restoreQuestions : l'adresse, la région et la clé d'accès du stockage.
+const restoreQuestions = "https://s3.example.org/kagu-bucket\neu-west-1\n" + restoreAccessKey + "\n"
 
 // R-E3-11, critère 9 et B1 : une seule machine. setup --restore prend le dépôt
 // de la machine Kagu, l'ouvre par le mot de passe que la clé de secours dérive,
@@ -247,7 +270,7 @@ func TestSetupRestore_RefusesALiveDatabaseAndAStorageWithoutTheServerRepository(
 	live := lost.bench
 	live.storage = lost.storage
 	live.secrets = fakeTerminal(restoreSecretKey + "\n" + lost.recovery.Shown() + "\n")
-	out, err := live.run(fakeTerminal("https://s3.example.org/kagu-bucket\neu-west-1\n"+restoreAccessKey+"\n"), "", "--restore")
+	out, err := live.run(domainThen("", restoreQuestions), "", "--restore")
 	if err == nil || !strings.Contains(out, live.text(t).Format("setup.restore_database_present", live.paths.stateDir)) {
 		t.Fatalf("setup --restore sur une machine installée doit être refusé : %v\n%s", err, out)
 	}
@@ -272,4 +295,149 @@ func readSetupJSON(t *testing.T, b *setupBench) string {
 		t.Fatal(err)
 	}
 	return string(content)
+}
+
+// R-ARB136-1 : le dossier de travail est sous le dossier d'état (même système
+// de fichiers que la cible, jamais /tmp en tmpfs), en 0700, et effacé en fin
+// d'étape.
+func TestR_ARB136_1_RestoreWorkDirIsUnderTheStateDir(t *testing.T) {
+	lost := newLostServer(t, "")
+	fresh, out, err := lost.restoreOn(t, "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(lost.storage.targets) != 1 {
+		t.Fatalf("un seul dossier demandé : %v", lost.storage.targets)
+	}
+	work := filepath.Dir(lost.storage.targets[0])
+	if filepath.Dir(work) != fresh.paths.stateDir {
+		t.Errorf("le dossier de travail %q est hors du dossier d'état %q", work, fresh.paths.stateDir)
+	}
+	if lost.storage.targetMode != 0o700 {
+		t.Errorf("mode du dossier de travail : %o, attendu 700", lost.storage.targetMode)
+	}
+	if _, err := os.Stat(work); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("le dossier de travail reste après l'étape : %v", err)
+	}
+}
+
+// R-ARB136-2 : de l'instantané, setup ne ramène que la plus récente archive et
+// les clés scellées, jamais les archives plus anciennes ni un autre fichier.
+func TestR_ARB136_2_RestoreFetchesOnlyTheLatestArchiveAndTheKeys(t *testing.T) {
+	dir := brand.AgentDatabaseBackupsDir
+	night := time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC)
+	oldest := agentwire.BackupFileName(agentwire.DatabaseSubject, night.Add(-48*time.Hour))
+	older := agentwire.BackupFileName(agentwire.DatabaseSubject, night.Add(-24*time.Hour))
+	latest := agentwire.BackupFileName(agentwire.DatabaseSubject, night)
+	keyA, keyB := agentwire.BackupKeyFileName("0123456789abcdef"), agentwire.BackupKeyFileName("fedcba9876543210")
+	var listing strings.Builder
+	listing.WriteString(`{"struct_type":"snapshot","id":"x"}` + "\n")
+	for _, name := range []string{oldest, latest, older, keyA, "notes.txt", keyB} {
+		listing.WriteString(`{"struct_type":"node","type":"file","path":"` + dir + "/" + name + `","size":1}` + "\n")
+	}
+	listing.WriteString(`{"struct_type":"node","type":"file","path":"` + dir + `/sub/` + agentwire.BackupFileName(agentwire.DatabaseSubject, night.Add(time.Hour)) + `","size":1}` + "\n")
+	wanted, err := databaseFilesIn([]byte(listing.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{dir + "/" + latest, dir + "/" + keyA, dir + "/" + keyB}
+	if strings.Join(wanted, " ") != strings.Join(want, " ") {
+		t.Errorf("à ramener : %v, attendu %v", wanted, want)
+	}
+}
+
+func TestR_ARB136_2_RestoreRefusesASnapshotWithoutArchiveOrKey(t *testing.T) {
+	dir := brand.AgentDatabaseBackupsDir
+	name := agentwire.BackupFileName(agentwire.DatabaseSubject, time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC))
+	listing := `{"struct_type":"node","type":"file","path":"` + dir + "/" + name + `","size":1}` + "\n"
+	if _, err := databaseFilesIn([]byte(listing)); !errors.Is(err, errNoDatabaseArchive) {
+		t.Errorf("sans clé : %v", err)
+	}
+}
+
+// declareRunningProxy donne à la machine installée le proxy de Kagu, pris en
+// main et en marche : ce que la base d'une machine à domaine porte.
+func declareRunningProxy(t *testing.T, b *setupBench) {
+	t.Helper()
+	ctx := context.Background()
+	project, err := b.parts.declared.CreateProject(ctx, directory.ProjectDefinition{Name: directory.BaseProjectName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, err := manifest.ModelDefinition(proxymodel.Model(), machine.LocalID, directory.BaseEnvironmentID([]directory.Project{project}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := b.parts.declared.InstallService(ctx, definition, proxymodel.Name, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.parts.declared.ManageService(ctx, proxy.ID, directory.ManagedByDeploy); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.parts.declared.SetServiceLife(ctx, proxy.ID, directory.LifeRunning); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// okJudge : le nom pointe sur la machine Kagu, sans réseau.
+type okJudge struct{}
+
+func (okJudge) Judge(context.Context, directory.Address, directory.MachineReach) directory.Verdict {
+	return directory.Verdict{Name: directory.VerdictLine{Tone: directory.ToneOK}}
+}
+
+func (okJudge) JudgeName(context.Context, string, directory.MachineReach) directory.VerdictLine {
+	return directory.VerdictLine{Tone: directory.ToneOK}
+}
+
+func (okJudge) CheckBaseDomain(context.Context, directory.MachineReach) directory.BaseDomainVerdict {
+	return directory.BaseDomainVerdict{VerdictLine: directory.VerdictLine{Tone: directory.ToneOK}}
+}
+
+// R-B1-1, ARB-156 : setup --restore pose la question du domaine comme un
+// setup neuf. La réponse mène l'installation jusqu'au proxy, que la base
+// restaurée porte déjà : il est gardé, pas redéclaré.
+func TestR_B1_1_SetupRestoreAsksTheDomainAndReachesTheProxy(t *testing.T) {
+	lost := newLostServerWith(t, "", func(old *setupBench) { declareRunningProxy(t, old) })
+	fresh := newSetupBench(t)
+	fresh.storage, fresh.publicURL, fresh.judge = lost.storage, "https://kagu.example.org", okJudge{}
+	fresh.system.bridge = netip.MustParseAddr("172.17.0.1")
+	fresh.secrets = fakeTerminal(restoreSecretKey + "\n" + lost.recovery.Shown() + "\n")
+	out, err := fresh.run(domainThen("kagu.example.org", restoreQuestions), step.SetupProxy, "--restore", "--rights", "manage")
+	if !errors.Is(err, errSetupCut) {
+		t.Fatalf("setup devait aller jusqu'à l'étape du proxy : %v\n%s", err, out)
+	}
+	text := fresh.text(t)
+	if !strings.Contains(out, text.Get("setup.domain_question")) {
+		t.Fatalf("la question du domaine n'est pas posée\n%s", out)
+	}
+	lineOf(t, out, text.Get(string(step.SetupProxy)))
+	if state := savedSetupState(t, fresh); state.Domain != "kagu.example.org" || state.Proxy != proxyManaged {
+		t.Fatalf("setup.json : %+v", state)
+	}
+	proxy, found, err := proxyOf(t, fresh.parts.db)
+	if err != nil || !found || proxy.Life != directory.LifeRunning {
+		t.Fatalf("le proxy de la base restaurée est gardé : %+v %v %v", proxy, found, err)
+	}
+}
+
+// R-B1-17 : un domaine refusé l'est avant que la destination soit lue ou que
+// la base soit posée.
+func TestR_B1_17_SetupRestoreRefusesABadDomainBeforeReadingTheStorage(t *testing.T) {
+	lost := newLostServer(t, "")
+	fresh := newSetupBench(t)
+	fresh.storage = lost.storage
+	fresh.secrets = fakeTerminal(restoreSecretKey + "\n" + lost.recovery.Shown() + "\n")
+	out, err := fresh.run(domainThen("203-0-113-7.sslip.io", restoreQuestions), "", "--restore", "--rights", "manage")
+	var refused *refusal
+	if !errors.As(err, &refused) || refused.message != fresh.text(t).Get("setup.domain_generic") {
+		t.Fatalf("un nom sous un DNS générique doit être refusé : %v\n%s", err, out)
+	}
+	if len(lost.storage.fetched) != 0 {
+		t.Fatalf("la destination a été lue : %v", lost.storage.fetched)
+	}
+	if _, err := os.Stat(filepath.Join(fresh.paths.stateDir, brand.DatabaseFile)); err == nil {
+		t.Fatal("une base posée malgré le refus")
+	}
 }

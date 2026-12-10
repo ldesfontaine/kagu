@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"slices"
@@ -172,7 +171,7 @@ func runServe(args []string) error {
 
 	syncCatalogAtStartup(ctx, logger, parts)
 	logInterfaceAccess(ctx, logger, parts.operator, cfg.Listen)
-	warnIfForwardUnproven(ctx, logger, parts.operator, cfg.TrustedPrefixes(), forwardSecret != "")
+	warnIfForwardUnproven(ctx, logger, parts.operator, forwardSecret != "")
 	// Vingt boucles de fond, et le lanceur du verdict d'après un déploiement : les échéances, le rollup et la purge des
 	// mesures, la purge des conteneurs, le rollup et la purge des sondes, la
 	// purge des constats d'images, la page de statut, les machines perdues,
@@ -291,20 +290,20 @@ func logInterfaceAccess(ctx context.Context, logger *slog.Logger, operator *auth
 }
 
 // warnIfForwardUnproven prévient quand le mode forward est actif sans que rien
-// prouve le passage par le mandataire : pas de secret, et un préfixe de
-// confiance couvre la boucle locale, donc tous les processus de la machine.
+// prouve le passage par le mandataire : pas de secret, donc l'adresse du pair
+// de confiance est la seule preuve (R-CNX-1).
 // La config seule ne peut pas le dire, le mode est dans la base ; c'est ici
 // que les deux sont connus. L'accès n'est pas coupé : ce serait enfermer
 // l'opérateur d'une installation existante.
-func warnIfForwardUnproven(ctx context.Context, logger *slog.Logger, operator *auth.Service, trusted []netip.Prefix, hasSecret bool) {
-	if hasSecret || !server.TrustsLoopback(trusted) {
+func warnIfForwardUnproven(ctx context.Context, logger *slog.Logger, operator *auth.Service, hasSecret bool) {
+	if hasSecret {
 		return
 	}
 	state, err := operator.State(ctx)
 	if err != nil || state.Mode != auth.ModeForward {
 		return
 	}
-	logger.Warn("forward authentication has no proof of the proxy: a loopback trusted proxy covers every process of this machine, any of them can send the identity header and be the operator; set forward_secret_file and have the proxy send the secret",
+	logger.Warn("forward authentication has no proof of the proxy: the proxy address alone proves nothing, anything that reaches the listener through it, or from a loopback proxy any local process, can send the identity header and be the operator; set forward_secret_file and have the proxy send the secret",
 		"header", state.Header, "secret_header", brand.ProxySecretHeader)
 }
 

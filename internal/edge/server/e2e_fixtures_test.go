@@ -1354,6 +1354,13 @@ func e2eDeployMachine(t *testing.T, ts *testServer, name, id string) *machine.Se
 // dit réussi : son dossier est <nom>/<nom>-production (R-D1-7).
 func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, machineID, name, version string, variables ...directory.Variable) string {
 	t.Helper()
+	return e2eDeployedServiceWith(t, ts, session, machineID, name, version, nil, variables...)
+}
+
+// e2eDeployedServiceWith : comme e2eDeployedService, l'agent rapportant ces
+// empreintes d'images (nil : aucune, une version d'avant T06-17 qu'on ne reprend pas).
+func e2eDeployedServiceWith(t *testing.T, ts *testServer, session *machine.Session, machineID, name, version string, digests agentwire.ImageDigests, variables ...directory.Variable) string {
+	t.Helper()
 	project, err := ts.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: name})
 	if err != nil {
 		t.Fatal(err)
@@ -1367,16 +1374,36 @@ func e2eDeployedService(t *testing.T, ts *testServer, session *machine.Session, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/services/"+created.ID+"/actions/deploy", map[string]any{})
+	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/services/"+created.ID+"/actions/deploy", deployBodyPosing(variables))
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("deploy %s: %d %s", name, sent.Code, sent.Body.String())
 	}
 	order := nextOrder(t, session)
-	done := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: order.RunID, State: agentwire.ActionSucceeded}}}
+	result := agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded}
+	if digests != nil {
+		result.Deploy = &agentwire.DeployReport{ImageDigests: digests}
+	}
+	done := agentwire.ActionReport{Results: []agentwire.ActionResult{result}}
 	if got := signalAnnouncingSections(ts, session.Token, agentwire.SignalRequest{Actions: &done}); got.Code != http.StatusNoContent {
 		t.Fatalf("deploy result %s: %d %s", name, got.Code, got.Body.String())
 	}
 	return created.ID
+}
+
+// deployBodyPosing : le corps d'un déploiement qui pose, par le geste, chaque
+// variable saisie obligatoire (R-D3-8 refuserait sinon avant l'envoi). Le
+// relevé des noms reste vide : l'agent du banc n'en rapporte aucun.
+func deployBodyPosing(variables []directory.Variable) map[string]any {
+	posed := map[string]string{}
+	for _, variable := range variables {
+		if variable.Required && variable.Birth == directory.BirthTyped {
+			posed[variable.Name] = "valeur-exemple"
+		}
+	}
+	if len(posed) == 0 {
+		return map[string]any{}
+	}
+	return map[string]any{"variables": posed}
 }
 
 // Un conteneur « app » d'un service déployé, et le tag plus récent que le

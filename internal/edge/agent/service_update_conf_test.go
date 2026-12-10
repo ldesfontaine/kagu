@@ -165,7 +165,7 @@ func TestR_D4_6_TheEnvAndTheConfComeBackTogether(t *testing.T) {
 		writeConfFile(t, filepath.Join(s.service, ".env"), []byte("NEW=new-value-2\n"), 0o600)
 	})
 	job := s.b.upgradeJob()
-	job.params.EnvSent, job.hasEnv, job.env = true, true, "NEW=new-value-2\n"
+	setEnv(&job, map[string]string{"NEW": "new-value-2"})
 	_, _ = s.b.tools.deployAndJudge(context.Background(), job)
 	mustHold(t, s.conf("app", "nginx.conf"), oldNginx)
 	mustHold(t, filepath.Join(s.service, ".env"), []byte("OLD=old-value-1\n"))
