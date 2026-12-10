@@ -157,7 +157,10 @@ func fileSecretWarnings(plan manifest.Plan) []manifest.Warning {
 // service qui le porte. Le même fichier rejoué sans changement ne crie pas.
 // Le signal nomme le fichier, jamais son contenu.
 func TestR_C1_11_AFileThatCitesASecretRaisesItsSignal(t *testing.T) {
-	b, exported := seeded(t)
+	b, _ := seeded(t)
+	// Un fichier ne cite qu'une variable secrète déclarée (R-D4-5).
+	b.withVariables(t)
+	exported := string(b.export(t))
 	content := "password: '{{kagu:DB_PASSWORD}}'\nhost: db\n"
 	text, plan := withWikiAppLines(t, b, exported, "files: ["+flowFile("config.yml", "/app/config.yml", content)+"]")
 	found := fileSecretWarnings(plan)

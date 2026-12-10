@@ -251,7 +251,7 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
       update_policy: isBinary ? "watch" : unit.updatePolicy,
     })),
     environment_id: values.environmentID,
-    variables: values.variables,
+    secret_variables: values.variables,
   };
 }
 

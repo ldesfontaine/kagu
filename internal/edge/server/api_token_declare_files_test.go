@@ -39,6 +39,20 @@ func (b *declareBench) seedFiles(t *testing.T, files ...directory.FileDefinition
 	b.blogDeclare = b.declaration(t, b.blog)
 }
 
+// seedSecret déclare la variable secrète DB_PASSWORD de blog, que
+// nginxContent cite (R-D4-5), et relit la déclaration.
+func (b *declareBench) seedSecret(t *testing.T) {
+	t.Helper()
+	seeded := b.blogDeclare
+	seeded.Variables = append(slices.Clone(seeded.Variables), directory.Variable{
+		Name: "DB_PASSWORD", Birth: directory.BirthTyped, Aliases: []string{}, Source: directory.SourceOperator,
+	})
+	if _, err := b.directory.UpdateService(context.Background(), b.blog, seeded); err != nil {
+		t.Fatal(err)
+	}
+	b.blogDeclare = b.declaration(t, b.blog)
+}
+
 func (b *declareBench) declaredFiles(t *testing.T) []directory.FileDefinition {
 	t.Helper()
 	return b.declaration(t, b.blog).Units[0].Files
@@ -67,6 +81,7 @@ func nginxFile(content string) []map[string]string {
 // deux contenus entiers et les noms cités ; confirmée, le fichier entre.
 func TestR_D4_8_ATokenFileChangeIsARequestShowingTheDiff(t *testing.T) {
 	b := newDeclareBench(t)
+	b.seedSecret(t)
 
 	reply := requireRequest(t, "added", b.update(b.bearer, b.blog, withFiles(t, b.blogDeclare, nginxFile(nginxContent))))
 	if files := b.declaredFiles(t); len(files) != 0 {
@@ -151,6 +166,7 @@ func TestR_GESTE_5_ADeclaredFileIsLevelTwoForEveryToken(t *testing.T) {
 // (niveau 1) n'a pas à les renvoyer, et n'en demande pas la confirmation.
 func TestR_D4_8_ATokenThatOmitsFilesKeepsThem(t *testing.T) {
 	b := newDeclareBench(t)
+	b.seedSecret(t)
 	b.seedFiles(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: nginxContent})
 
 	body := withUnitKeys(t, b.blogDeclare, 0, map[string]any{"version": "5.81"})

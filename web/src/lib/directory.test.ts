@@ -108,7 +108,7 @@ describe("serviceRequestOf", () => {
       ],
       environment_id: "env_1",
       // Une édition remplace la déclaration entière : sans elles, elle les effacerait.
-      variables: [{ name: "SMTP_PASSWORD", required: true, birth: "typed", source: "operator", aliases: [] }],
+      secret_variables: [{ name: "SMTP_PASSWORD", required: true, birth: "typed", source: "operator", aliases: [] }],
     });
   });
 

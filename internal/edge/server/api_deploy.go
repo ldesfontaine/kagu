@@ -16,10 +16,14 @@ import (
 )
 
 // Les valeurs d'un déploiement tiennent dans le secret d'un ordre (64 KiB) ;
-// écrites en JSON (guillemets, antislash) elles peuvent presque doubler. Le
-// corps d'un déploiement a donc sa propre borne, plus large que celle d'un
-// formulaire.
-const maxDeployBody = 256 << 10
+// le corps d'un déploiement a sa propre borne, plus large que celle d'un
+// formulaire : ce secret, et la marge du nom de la version.
+const maxDeployBody = agentwire.MaxSecretBytes + 1<<10
+
+// Un jeton ne pose aucune valeur (R-D3-4) : variables, direct ou rejoué après
+// confirmation, est refusé 403 avant tout envoi. Clé de catalogue, pas un
+// secret.
+const codeVariablesFromToken = "deploy.variables_from_token" // #nosec G101
 
 // Ce que l'opérateur lit avant de déployer ; voir deploy.Plan.
 type deployPlanJSON struct {
@@ -91,9 +95,21 @@ type versionChangeJSON struct {
 // celui de l'outil. without_backup : « Déployer sans sauvegarde », la
 // sauvegarde d'avant ne part pas (R-SAUV-7).
 type deployRequest struct {
-	Variables     map[string]string `json:"variables"`
-	Label         string            `json:"label"`
-	WithoutBackup bool              `json:"without_backup"`
+	Variables     deployVariables `json:"variables"`
+	Label         string          `json:"label"`
+	WithoutBackup bool            `json:"without_backup"`
+}
+
+// deployVariables garde ce que variables porte et dit si le champ était là,
+// même nul ou vide : pour un jeton, sa seule présence est refusée.
+type deployVariables struct {
+	sent   bool
+	values map[string]string
+}
+
+func (variables *deployVariables) UnmarshalJSON(raw []byte) error {
+	variables.sent = true
+	return json.Unmarshal(raw, &variables.values)
 }
 
 // Renommer une version : le nom seul. Le rang est dans le chemin, jamais
@@ -500,13 +516,25 @@ func (s *Server) keepService(w http.ResponseWriter, r *http.Request) {
 	s.listReleases(w, r)
 }
 
+// refuseVariablesFromToken est le refus, une fois : la porte des jetons
+// (readVerbBody) et le handler le répondent par lui. Il ne répète rien.
+func (s *Server) refuseVariablesFromToken(w http.ResponseWriter) {
+	s.apiRefuse(w, http.StatusForbidden, codeVariablesFromToken)
+}
+
 func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, map[string]string, string, bool) (action.Run, error)) {
 	var request deployRequest
 	if !readBounded(w, r, &request, maxDeployBody) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return
 	}
-	run, err := send(r.Context(), r.PathValue("id"), request.Variables, request.Label, request.WithoutBackup)
+	// Le jeton se juge sur apiTokenFrom, jamais sur l'acteur : au rejeu,
+	// l'acteur est la personne qui confirme.
+	if _, byToken := apiTokenFrom(r.Context()); byToken && request.Variables.sent {
+		s.refuseVariablesFromToken(w)
+		return
+	}
+	run, err := send(r.Context(), r.PathValue("id"), request.Variables.values, request.Label, request.WithoutBackup)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
