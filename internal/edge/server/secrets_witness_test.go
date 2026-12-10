@@ -6,13 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,41 +19,10 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
-
-// witnessMarker est le texte que l'agent met à la place d'une valeur
-// (`redactedText`, internal/edge/agent/docker.go).
-const witnessMarker = "[.env]"
-
-// maskAsTheAgent redit les six formes d'`envSecrets` et le remplacement de
-// `redactText` (internal/edge/agent/docker.go) : elles sont non exportées dans
-// edge/agent, et en sortir une fonction du code de production dépasse ce
-// ticket. Le test de l'agent tient le masque ; ce banc tient où va la valeur.
-func maskAsTheAgent(line string, values ...string) string {
-	var forms []string
-	for _, value := range values {
-		quoted := strconv.Quote(value)
-		for _, form := range []string{
-			value,
-			url.QueryEscape(value),
-			url.PathEscape(value),
-			base64.StdEncoding.EncodeToString([]byte(value)),
-			base64.URLEncoding.EncodeToString([]byte(value)),
-			quoted[1 : len(quoted)-1],
-		} {
-			if !slices.Contains(forms, form) {
-				forms = append(forms, form)
-			}
-		}
-	}
-	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
-	for _, form := range forms {
-		line = strings.ReplaceAll(line, form, witnessMarker)
-	}
-	return line
-}
 
 // La valeur témoin : posée par l'interface (« Poser et déployer »), jamais
 // dans la déclaration. Elle porte « / », « + », « & », « = » et une espace :
@@ -66,53 +32,6 @@ const (
 	witnessValue = "d3t/Zq+9&Wx=mR 4vK" // gitleaks:allow
 )
 
-// witnessForms rend ce que la recherche cherche : la forme en clair, pour une
-// URL (requête et chemin), citée comme Compose la cite (%q), et en base64
-// (standard et URL, trois alignements : la valeur citée au milieu d'un texte
-// ne tombe pas toujours sur une frontière de trois octets). Le masque de
-// l'agent n'en connaît que certaines (R-D3-9) ; la recherche en sait plus :
-// elle cherche partout, le masque n'a que la sortie de Compose à tenir.
-func witnessForms(value string) []string {
-	quoted := strconv.Quote(value)
-	forms := []string{value, url.QueryEscape(value), url.PathEscape(value), quoted[1 : len(quoted)-1], jsonText(value)}
-	for offset := range 3 {
-		for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
-			forms = append(forms, base64Core(encoding, offset, value))
-		}
-	}
-	slices.Sort(forms)
-	return slices.Compact(forms)
-}
-
-// jsonText est la valeur telle que l'API l'écrit dans un corps JSON : « & »
-// y devient \u0026, et la forme en clair d'une réponse n'y serait pas vue.
-func jsonText(value string) string {
-	encoded, _ := json.Marshal(value)
-	return string(encoded[1 : len(encoded)-1])
-}
-
-// base64Core rend les caractères base64 de la valeur que le texte autour ne
-// change pas : sans ceux qui mêlent ses bits à ceux d'un octet voisin.
-func base64Core(encoding *base64.Encoding, offset int, value string) string {
-	encoded := strings.TrimRight(encoding.EncodeToString([]byte(strings.Repeat("x", offset)+value)), "=")
-	skipped := (offset*8 + 5) / 6
-	return encoded[skipped : len(encoded)-1]
-}
-
-// findWitness dit où la valeur sort, sous quelle forme : « lieu (forme) ».
-func findWitness(places map[string]string, value string) []string {
-	var found []string
-	for place, content := range places {
-		for _, form := range witnessForms(value) {
-			if strings.Contains(content, form) {
-				found = append(found, fmt.Sprintf("%s (%q)", place, form))
-			}
-		}
-	}
-	sort.Strings(found)
-	return found
-}
-
 // La recherche voit chaque forme, dans un texte qui la cite au milieu de
 // n'importe quel octet voisin ; elle ne voit pas ce qui n'est pas la valeur.
 func TestR_D3_7_TheSearchSeesEveryForm(t *testing.T) {
@@ -121,7 +40,7 @@ func TestR_D3_7_TheSearchSeesEveryForm(t *testing.T) {
 		"query":      "postgres://app:" + url.QueryEscape(witnessValue) + "@db/app",
 		"path":       "https://h/" + url.PathEscape(witnessValue) + "/x",
 		"compose %q": "invalid line " + strconv.Quote(witnessValue),
-		"json":       `{"line":"` + jsonText(witnessValue) + `"}`,
+		"json":       string(testkit.MustJSON(t, map[string]string{"line": witnessValue})),
 	}
 	for before := range 3 {
 		for after := range 3 {
@@ -132,12 +51,12 @@ func TestR_D3_7_TheSearchSeesEveryForm(t *testing.T) {
 		}
 	}
 	for name, text := range cited {
-		if found := findWitness(map[string]string{name: text}, witnessValue); len(found) == 0 {
+		if found := testkit.FindWitness(map[string]string{name: text}, witnessValue); len(found) == 0 {
 			t.Errorf("the search does not see the value cited as %s: %q", name, text)
 		}
 	}
 	innocent := map[string]string{"text": "Container nextcloud-app-1 Started " + base64.StdEncoding.EncodeToString([]byte("autre chose"))}
-	if found := findWitness(innocent, witnessValue); len(found) != 0 {
+	if found := testkit.FindWitness(innocent, witnessValue); len(found) != 0 {
 		t.Errorf("the search sees a value in a text that has none: %v", found)
 	}
 }
@@ -182,13 +101,13 @@ func tableIsEmpty(t *testing.T, db *sql.DB, table string) bool {
 // witnessAgent est l'agent de test : il lit le flux de la machine comme un
 // agent, ouvre le secret scellé (storetest.OpenedOrder), tient le .env de la
 // machine en mémoire, fait « citer » la valeur à un faux Compose, masque sa
-// sortie comme l'agent et la rapporte par /agent/signal.
+// sortie par le masque de l'agent (internal/kit/redact) et la rapporte par
+// /agent/signal. Il n'a pas de journal : celui de l'agent est tenu, avec son
+// vrai worker et son slog, par TestR_D3_7_TheAgentJournalHoldsNoFormOfTheValue
+// (internal/edge/agent) ; ce banc tient où va la valeur côté serveur.
 type witnessAgent struct {
 	server  *testServer
 	session *machine.Session
-	// logs est le journal de l'agent de test : il note chaque ordre reçu, comme
-	// l'agent réel (aucune valeur : P2 de PREP-T06-28.md).
-	logs logBuffer
 
 	mu sync.Mutex
 	// wire est le texte de chaque événement tel qu'il voyage : le secret y est
@@ -203,7 +122,6 @@ type witnessAgent struct {
 func startWitnessAgent(t *testing.T, server *testServer, session *machine.Session) *witnessAgent {
 	t.Helper()
 	agent := &witnessAgent{server: server, session: session, env: map[string]string{}, answered: make(chan string, 8)}
-	logger := slog.New(slog.NewTextHandler(&agent.logs, nil))
 	ctx := t.Context()
 	go func() {
 		for {
@@ -211,14 +129,14 @@ func startWitnessAgent(t *testing.T, server *testServer, session *machine.Sessio
 			case <-ctx.Done():
 				return
 			case event := <-session.Events():
-				agent.receive(t, logger, event)
+				agent.receive(t, event)
 			}
 		}
 	}()
 	return agent
 }
 
-func (a *witnessAgent) receive(t *testing.T, logger *slog.Logger, event machine.StreamEvent) {
+func (a *witnessAgent) receive(t *testing.T, event machine.StreamEvent) {
 	a.mu.Lock()
 	a.wire = append(a.wire, event.Name+" "+string(event.Data))
 	a.mu.Unlock()
@@ -241,7 +159,6 @@ func (a *witnessAgent) receive(t *testing.T, logger *slog.Logger, event machine.
 		t.Errorf("the agent of the bench cannot open the secret: %v", err)
 		return
 	}
-	logger.Info("order received", "kind", opened.Kind, "run_id", opened.RunID)
 	a.applySecret(t, opened.Secret)
 	a.reportCompose(t, opened)
 }
@@ -279,6 +196,7 @@ func (a *witnessAgent) reportCompose(t *testing.T, order agentwire.OrderBody) {
 	}
 	value := a.env[witnessName]
 	a.mu.Unlock()
+	secrets := redact.Secrets(values)
 	var lines []string
 	if value != "" {
 		lines = []string{
@@ -291,7 +209,7 @@ func (a *witnessAgent) reportCompose(t *testing.T, order agentwire.OrderBody) {
 	lines = append(lines, "Container nextcloud-app-1  Started")
 	var output []agentwire.OutputLine
 	for _, line := range lines {
-		output = append(output, agentwire.OutputLine{Stream: "stderr", Line: maskAsTheAgent(line, values...)})
+		output = append(output, agentwire.OutputLine{Stream: "stderr", Line: redact.Text(line, secrets, redact.EnvMarker)})
 	}
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: order.RunID, State: agentwire.ActionSucceeded, Output: output}}}
 	if got := a.server.agentPost(a.session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
@@ -385,7 +303,6 @@ func (b *valueWitnessBench) places(t *testing.T, responses ...string) map[string
 	places := map[string]string{
 		"database dump":  testkit.DumpDatabase(t, b.state.Name()),
 		"server journal": b.logs.String(),
-		"agent journal":  b.agent.logs.String(),
 		"stream":         b.agent.wireText(),
 	}
 	for index, response := range responses {
@@ -415,19 +332,20 @@ func (b *valueWitnessBench) places(t *testing.T, responses ...string) map[string
 // R-D3-7 (ferme T06-28) : la valeur posée par l'interface n'est que dans le
 // .env de la machine. Posée par « Poser et déployer », citée par la sortie de
 // Compose, elle n'est ni dans une table (sqlite_master parcouru, action_runs.params
-// et verb_requests compris), ni dans l'audit, ni dans le journal du serveur ou de
-// l'agent, ni dans l'export, ni dans la sortie du run, ni sur le flux en clair :
-// sous aucune des formes que le masque connaît (clair, URL, base64).
+// et verb_requests compris), ni dans l'audit, ni dans le journal du serveur, ni
+// dans l'export, ni dans la sortie du run, ni sur le flux en clair : sous aucune
+// des formes que le masque connaît (clair, URL, base64). Le journal de l'agent :
+// TestR_D3_7_TheAgentJournalHoldsNoFormOfTheValue (internal/edge/agent).
 func TestR_D3_7_AWitnessValueIsNowhereButTheMachineEnv(t *testing.T) {
 	bench := newValueWitnessBench(t)
 	responses := bench.deployAndRedeploy(t)
 	bench.requireTheMachineHoldsTheValue(t)
 
 	runs := callAPI(bench.Server, http.MethodGet, "/api/actions", nil).Body.String()
-	if !strings.Contains(runs, witnessMarker) {
+	if !strings.Contains(runs, redact.EnvMarker) {
 		t.Fatalf("the output of the run does not show the masked citation: the bench cites nothing\n%s", runs)
 	}
-	for _, found := range findWitness(bench.places(t, responses...), witnessValue) {
+	for _, found := range testkit.FindWitness(bench.places(t, responses...), witnessValue) {
 		t.Errorf("the witness value is outside the .env of the machine: %s", found)
 	}
 }
@@ -451,7 +369,7 @@ func TestR_SEC_6_NoServiceSecretInBaseAuditOrGestureJournal(t *testing.T) {
 		t.Fatalf("the audit shows no deployment: %s", audit)
 	}
 	for place, content := range map[string]string{"database dump": dump, "audit": audit, "journal": bench.logs.String()} {
-		for _, found := range findWitness(map[string]string{place: content}, witnessValue) {
+		for _, found := range testkit.FindWitness(map[string]string{place: content}, witnessValue) {
 			t.Errorf("a service secret is in %s", found)
 		}
 	}
@@ -459,7 +377,7 @@ func TestR_SEC_6_NoServiceSecretInBaseAuditOrGestureJournal(t *testing.T) {
 	// sqlite_master ne dit pas.
 	for place, content := range bench.places(t) {
 		if strings.HasPrefix(place, "state:") {
-			for _, found := range findWitness(map[string]string{place: content}, witnessValue) {
+			for _, found := range testkit.FindWitness(map[string]string{place: content}, witnessValue) {
 				t.Errorf("a service secret is in %s", found)
 			}
 		}
@@ -481,7 +399,7 @@ func TestR_D3_7_ARefusedWitnessLeavesNoTrace(t *testing.T) {
 		t.Fatalf("an order left for a refused value: %s", runs.Body.String())
 	}
 	places := bench.places(t, got.Body.String())
-	for _, found := range findWitness(places, refused) {
+	for _, found := range testkit.FindWitness(places, refused) {
 		t.Errorf("a refused value left a trace: %s", found)
 	}
 	if len(bench.agent.machineEnv()) != 0 {
