@@ -133,11 +133,12 @@ func (s *Server) pingAgent(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
 }
 
-// Le droit que « Demander ce droit à la machine » demande, et sa valeur
-// quand c'est un producteur (agentpolicy.CheckRequested).
+// Le droit que « Demander ce droit à la machine » demande, et son
+// producteur quand il en prend un (agentpolicy.CheckRequested). Pas de champ
+// value : aucun verbe n'en porte (R-SEC-4).
 type rightRequestJSON struct {
-	Right string `json:"right"`
-	Value string `json:"value"`
+	Right    string `json:"right"`
+	Producer string `json:"producer"`
 }
 
 // requestRight envoie right.request (ARB-1) : geste de niveau 3, que le
@@ -147,7 +148,7 @@ func (s *Server) requestRight(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	run, err := s.actions.RequestRight(r.Context(), r.PathValue("id"), request.Right, request.Value)
+	run, err := s.actions.RequestRight(r.Context(), r.PathValue("id"), request.Right, request.Producer)
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}

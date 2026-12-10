@@ -38,7 +38,7 @@ func pasteDeclaration(t *testing.T, server *testServer, serviceID string) map[st
 	app := units[0].(map[string]any)
 	app["env"] = map[string]string{"APP_URL": "https://monsite.exemple.fr", "MAIL_FROM": "site@exemple.fr"}
 	app["env_help"] = map[string]string{"APP_URL": "Adresse publique du site"}
-	body["variables"] = []map[string]any{
+	body["secret_variables"] = []map[string]any{
 		{"name": "DB_PASSWORD", "required": false, "birth": "typed", "help": "Mot de passe de la base, partagé avec le conteneur db"},
 		{"name": "STRIPE_SECRET_KEY", "required": false, "birth": "typed"},
 	}
@@ -112,7 +112,7 @@ func TestR_D3_12_ADeclarationNeverCarriesASecretValue(t *testing.T) {
 	base := "/api/directory/services/" + serviceID
 
 	withValue := pasteDeclaration(t, server, serviceID)
-	withValue["variables"] = []map[string]any{{"name": "STRIPE_SECRET_KEY", "birth": "typed", "value": pastedSecretWitness}}
+	withValue["secret_variables"] = []map[string]any{{"name": "STRIPE_SECRET_KEY", "birth": "typed", "value": pastedSecretWitness}}
 	got := callAPI(server.Server, http.MethodPut, base, withValue)
 	if got.Code != http.StatusBadRequest {
 		t.Errorf("a value beside a secret name: %d %s, want 400", got.Code, got.Body.String())
