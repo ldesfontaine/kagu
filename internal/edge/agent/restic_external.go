@@ -9,10 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -216,6 +219,7 @@ func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.R
 		return nil, nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	defer dir.Close()
+	s.noteReplacedDestination(dir, params)
 	files := map[string]string{externalRepoPasswordFile: secret.RepoPassword}
 	if params.Kind == agentwire.ExternalKindS3 {
 		files[externalAccessKeyFile], files[externalSecretKeyFile] = secret.AccessKey, secret.SecretKey
@@ -240,6 +244,11 @@ func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.R
 	var report *agentwire.ExternalSFTPReport
 	var output []agentwire.OutputLine
 	if params.Kind == agentwire.ExternalKindSFTP {
+		// ssh reçoit ces chemins dans sftp.args, découpé aux espaces : un
+		// dossier d'état qui en contient un est refusé avant toute clé tirée.
+		if !shape.CleanDataPath(base) {
+			return nil, nil, failWith(agentwire.ReasonPathUnwritable, errors.New("state dir path has characters ssh arguments cannot carry"))
+		}
 		if report, err = s.prepareSFTP(ctx, dir, params); err != nil {
 			return nil, report, err
 		}
@@ -263,6 +272,34 @@ func (s *resticSource) provisionExternal(ctx context.Context, params agentwire.R
 		return output, report, failWith(agentwire.ReasonPathUnwritable, fmt.Errorf("write %s: %w", externalStateFile, err))
 	}
 	return output, report, nil
+}
+
+// noteReplacedDestination laisse une trace quand une destination déjà posée
+// change d'adresse ou de chemin : l'état de la source est alors remplacé.
+func (s *resticSource) noteReplacedDestination(dir *os.Root, params agentwire.ResticExternalProvisionParams) {
+	content, err := fsx.ReadPrivate(dir, externalStateFile, maxExternalStateBytes)
+	if err != nil {
+		return
+	}
+	var previous externalState
+	if json.Unmarshal(content, &previous) != nil {
+		return
+	}
+	if previous.Endpoint != params.Endpoint || previous.RepoPath != params.RepoPath {
+		s.logger.Warn("restic external destination replaced", "destination", params.DestinationID,
+			"previous_endpoint", previous.Endpoint, "endpoint", params.Endpoint,
+			"previous_repo_path", previous.RepoPath, "repo_path", params.RepoPath)
+	}
+}
+
+// refusesPlainHTTP dit si l'ordre vise un stockage en http sans l'indicateur
+// de banc : ParseS3Endpoint admet la boucle locale pour les essais, la
+// production n'envoie jamais d'identifiants en clair.
+func refusesPlainHTTP(params agentwire.ResticExternalProvisionParams) bool {
+	if params.Kind != agentwire.ExternalKindS3 || os.Getenv(brand.TestPlainS3Env) != "" {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(params.Endpoint), "http://")
 }
 
 // initAndRead est « Tester » : créer le dépôt, puis le relire. restic init
@@ -308,7 +345,7 @@ func (r *orderRunner) acceptResticExternalProvision(order judgedOrder) (agentwir
 		return agentwire.ActionResult{RunID: order.RunID, State: state, Reason: reason}, nil
 	}
 	params, ok := order.Params.(agentwire.ResticExternalProvisionParams)
-	if !ok || params.Validate() != nil {
+	if !ok || params.Validate() != nil || refusesPlainHTTP(params) {
 		return refused(agentwire.ActionFailed, agentwire.ReasonBadOrder)
 	}
 	secret, ok := order.Secret.(agentwire.ResticExternalProvisionSecret)

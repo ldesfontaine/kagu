@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -62,6 +63,7 @@ func lookTool(t *testing.T, variable, name string) string {
 func startMinIO(t *testing.T) minioFixture {
 	t.Helper()
 	binary := lookTool(t, "KAGU_TEST_MINIO", "minio")
+	t.Setenv(brand.TestPlainS3Env, "1")
 	port, console := freeLoopbackPort(t), freeLoopbackPort(t)
 	command := exec.CommandContext(t.Context(), binary, "server", t.TempDir(),
 		"--address", "127.0.0.1:"+strconv.Itoa(port), "--console-address", "127.0.0.1:"+strconv.Itoa(console), "--quiet")

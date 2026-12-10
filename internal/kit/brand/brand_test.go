@@ -70,6 +70,7 @@ func TestValues_AreFrozen(t *testing.T) {
 		"AgentGuardDir":              {AgentGuardDir, "/usr/local/lib/kagu-agent"},
 		"AgentGuardPath":             {AgentGuardPath, "/usr/local/lib/kagu-agent/kagu-guard"},
 		"AgentGuardEnv":              {AgentGuardEnv, "KAGU_AGENT_GUARD"},
+		"TestPlainS3Env":             {TestPlainS3Env, "KAGU_TEST_PLAIN_S3"},
 		"AgentPolicyDir":             {AgentPolicyDir, "/etc/kagu-agent"},
 		"AgentBinaryPrefix":          {AgentBinaryPrefix, "kagu-"},
 		"ReleaseBinaryPrefix":        {ReleaseBinaryPrefix, "kagu-linux-"},
