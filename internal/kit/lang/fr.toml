@@ -4448,6 +4448,7 @@ unit_pinned_digest = "Le conteneur épingle une empreinte propre à son tag actu
 release_failed = "Cette version est en échec : elle n'a jamais tourné, on ne peut pas y revenir."
 release_not_superseded = "Seule une ancienne version se reprend : celle-ci tourne, ou n'est pas finie."
 release_unpinned = "Un conteneur de cette version n'a pas d'empreinte d'image : son tag peut désigner une autre image aujourd'hui, elle ne se reprend pas."
+variable_missing = "Une variable que cette version attend n'est plus dans le .env de la machine : posez-la, puis revenez à cette version."
 no_decision_awaits = "Aucune version de ce service n'attend de décision : il n'y a rien à garder."
 rollback_unavailable = "L'agent de cette machine ne sait pas revenir seul à la version précédente d'un service : mettez-le à jour avant de changer de version."
 service_busy = "Un geste est en cours sur ce service : attendez sa fin."
