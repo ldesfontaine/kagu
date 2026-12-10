@@ -92,9 +92,9 @@ export async function pingAgent(machineID: string): Promise<ActionRun> {
 
 // « Demander ce droit à la machine » (ARB-1) : l'ordre right.request part
 // sans jugement d'avance ; l'agent le refuse et le note pour « grant
-// --pending ». value : un producteur, seulement pour backup.produce.
-export async function requestRight(machineID: string, right: string, value = ""): Promise<ActionRun> {
-  return api.send<ActionRun>(route("POST /api/machines/{id}/actions/request-right", { id: machineID }), { right, value });
+// --pending ». producer : seulement pour backup.produce.
+export async function requestRight(machineID: string, right: string, producer = ""): Promise<ActionRun> {
+  return api.send<ActionRun>(route("POST /api/machines/{id}/actions/request-right", { id: machineID }), { right, producer });
 }
 
 // Ce que la fiche d'une machine propose à son agent : la version du serveur,
