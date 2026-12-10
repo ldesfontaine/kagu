@@ -42,8 +42,8 @@ type OrderFile struct {
 	Name    string `json:"name"`
 	SHA256  string `json:"sha256"`
 	Content []byte `json:"content"`
-	// Refs : les noms que le contenu cite (FileRefs) ; l'agent ne les juge
-	// pas encore (T06-33).
+	// Refs : les noms que le contenu cite (FileRefs) ; l'agent exige qu'ils
+	// soient exactement ceux de son contenu (isOrderFile).
 	Refs []string `json:"refs"`
 }
 
@@ -135,6 +135,26 @@ func FileRefs(content string) []string {
 	return refs
 }
 
+// FillFileRefs remplace chaque référence d'un contenu par la valeur de son
+// nom, en un passage : une valeur n'est jamais relue. Un nom cité que values
+// n'a pas est rendu dans missing, et rien n'est rempli (filled vide) : une
+// référence n'est jamais remplie de vide.
+func FillFileRefs(content string, values map[string]string) (filled, missing string) {
+	var absent string
+	filled = fileRefPattern.ReplaceAllStringFunc(content, func(reference string) string {
+		name := fileRefPattern.FindStringSubmatch(reference)[1]
+		value, found := values[name]
+		if !found && absent == "" {
+			absent = name
+		}
+		return value
+	})
+	if absent != "" {
+		return "", absent
+	}
+	return filled, ""
+}
+
 // ConfDigest : la valeur du label <préfixe>.conf, l'empreinte des noms et des
 // contenus des fichiers d'une unité dans leur ordre. Un contenu changé change
 // le compose.yml : up recrée le conteneur, qui sinon garderait l'ancien
@@ -172,15 +192,10 @@ func isOrderFile(file OrderFile) bool {
 	if !IsDataDirName(file.Unit) || !IsConfFileName(file.Name) || !IsConfFileText(string(file.Content)) {
 		return false
 	}
-	if file.SHA256 != FileDigest(file.Content) || len(file.Refs) > MaxComposeEnv {
+	if file.SHA256 != FileDigest(file.Content) {
 		return false
 	}
-	for _, ref := range file.Refs {
-		if !IsComposeEnvKey(ref) {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(file.Refs, FileRefs(string(file.Content)))
 }
 
 // CheckUnitFiles juge les fichiers d'une unité avant leur rendu : 16 au

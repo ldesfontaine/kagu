@@ -423,7 +423,8 @@ func createRoot(root string) (*os.Root, error) {
 
 // judgeServiceDir : un déploiement veut un dossier neuf, ou le dossier que
 // l'agent a lui-même préparé (prepared, prise en main) ; un redéploiement le
-// dossier de son déploiement. Il juge aussi les secrets à tirer (judgeSecrets) :
+// dossier de son déploiement. Il juge aussi les secrets à tirer (judgeSecrets)
+// et les noms que les fichiers citent (judgeFileRefs) :
 // ce qu'ils disent de refus part dans refused, rien n'est écrit.
 func judgeServiceDir(base *os.Root, job *dockerJob) (prepared bool, refused []agentwire.OutputLine, err error) {
 	folder := job.params.Folder
@@ -437,7 +438,10 @@ func judgeServiceDir(base *os.Root, job *dockerJob) (prepared bool, refused []ag
 		if job.update {
 			return false, nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", folder))
 		}
-		refused, err = judgeSecrets(nil, job, false)
+		if refused, err = judgeSecrets(nil, job, false); err != nil {
+			return false, refused, err
+		}
+		refused, err = judgeFileRefs(nil, *job)
 		return false, refused, err
 	}
 	defer dir.Close()
@@ -449,6 +453,9 @@ func judgeServiceDir(base *os.Root, job *dockerJob) (prepared bool, refused []ag
 		return !job.update, nil, err
 	}
 	if refused, err = judgeSecrets(dir, job, dataFull); err != nil {
+		return !job.update, refused, err
+	}
+	if refused, err = judgeFileRefs(dir, *job); err != nil {
 		return !job.update, refused, err
 	}
 	return !job.update, nil, judgeConfFiles(dir, *job)
@@ -757,7 +764,12 @@ func writeServiceFiles(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, err
 			return written, err
 		}
 	}
-	digests, err := writeConfFiles(dir, job.params.Files)
+	// Après la fusion : les valeurs sont celles que Compose va lire.
+	files, err := filledFiles(dir, job.params.Files)
+	if err != nil {
+		return written, err
+	}
+	digests, err := writeConfFiles(dir, files)
 	if err != nil {
 		return written, err
 	}
@@ -956,7 +968,7 @@ func isRefusedBeforeWriting(reason string) bool {
 	switch reason {
 	case agentwire.ReasonServiceDirExists, agentwire.ReasonServiceDirMissing, agentwire.ReasonRootNotOurs,
 		agentwire.ReasonDockerMissing, agentwire.ReasonComposeTooOld, agentwire.ReasonDiskFull,
-		agentwire.ReasonPathOutsideRight, agentwire.ReasonSecretWouldOrphanData:
+		agentwire.ReasonPathOutsideRight, agentwire.ReasonSecretWouldOrphanData, agentwire.ReasonVariableMissing:
 		return true
 	}
 	return false

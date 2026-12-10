@@ -165,7 +165,9 @@ var (
 	// contenu absent refuse la remise, jamais un fichier vide.
 	ErrFileContentMissing = refusal.Conflict("directory.file_content_missing", "a declared file of the version put back has lost its text: the declaration is left as it is")
 	ErrFilesTooMany       = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
-	ErrConfDirInvalid     = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
+	// R-D4-5 : un fichier ne cite qu'une variable secrète déclarée du service.
+	ErrFileRefUnknown = refusal.Invalid("directory.file_ref_unknown", "a declared file cites a name that is not a secret variable of the service")
+	ErrConfDirInvalid = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
 	// D2 §5, R-D2-15 : les commandes d'un service géré, bornées comme celles
 	// que l'agent rejuge (agentwire.IsUnitCommand).
 	ErrPreDeployInvalid  = refusal.Invalid("directory.pre_deploy_invalid", "pre_deploy holds 4 commands at most, each 1 to 16 non-empty arguments of 256 bytes at most; pre_deploy and migrates_on_start are only for a Compose service")

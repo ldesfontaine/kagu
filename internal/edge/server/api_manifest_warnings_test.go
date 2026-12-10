@@ -91,6 +91,7 @@ func TestR_A4_21_ApplyAndPlanAreLevelThreeForEveryToken(t *testing.T) {
 func TestR_C1_11_AFileThatCitesASecretIsSignaledInPlanAndJournal(t *testing.T) {
 	server := newTestServer(t)
 	server.seedManifest(t)
+	server.declareSecretOf(t, "nextcloud", "DB_PASSWORD")
 	cited := `password: {{` + brand.ID + `:DB_PASSWORD}}`
 	file := replaceFirst(t, server.exportedFile(t), "                ports: [\"8080:80\"]\n",
 		"                ports: [\"8080:80\"]\n                files: [{name: config.yml, path: /app/config.yml, content: \""+cited+"\\nhost: db\\n\"}]\n")
