@@ -141,6 +141,8 @@ func TestR_D4_1_AFileIsKeptWithItsUnitAndPlace(t *testing.T) {
 		{Name: "smtp.conf", Path: "/etc/app/smtp.conf", Content: "password = {{kagu:SMTP_PASSWORD}}\nuser = {{kagu:smtp_user}}\nhost = $host\nnot = {{ kagu:X }}\n"},
 	}
 	withDeclaredFiles(&definition.Units[0], "", files...)
+	// Les noms cités sont des variables secrètes déclarées (R-D4-5).
+	withCitedSecrets(&definition, citedSecret{Name: "SMTP_PASSWORD", Birth: directory.BirthTyped}, citedSecret{Name: "smtp_user", Birth: directory.BirthTyped})
 	created := mustCreate(t, b, definition)
 
 	read, err := b.db.GetDeclaredService(ctx, created.ID)

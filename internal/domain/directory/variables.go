@@ -276,6 +276,27 @@ func (d ServiceDefinition) validateVariables() error {
 			}
 		}
 	}
+	return d.CheckFileRefs()
+}
+
+// CheckFileRefs juge les noms que les fichiers déclarés citent (D4 §5), à
+// l'enregistrement et avant chaque envoi : chacun est une variable secrète
+// déclarée du service, par son nom (un alias n'est pas déclaré). Une variable
+// qu'un fichier cite ne se retire donc pas sans lui.
+func (d ServiceDefinition) CheckFileRefs() error {
+	declared := make([]string, 0, len(d.Variables))
+	for _, variable := range d.Variables {
+		declared = append(declared, variable.Name)
+	}
+	for _, unit := range d.Units {
+		for _, file := range unit.Files {
+			for _, name := range agentwire.FileRefs(file.Content) {
+				if !slices.Contains(declared, name) {
+					return ErrFileRefUnknown
+				}
+			}
+		}
+	}
 	return nil
 }
 
