@@ -720,10 +720,10 @@ func TestAuthAPI_EnableForwardRequiresTheIdentityFromATrustedProxy(t *testing.T)
 	if change.Code != http.StatusConflict || errorCode(t, change) != "auth.no_password" {
 		t.Fatalf("change password in forward mode: %d %s", change.Code, change.Body.String())
 	}
-	// Le garde du mode a déjà ôté le secret de la requête : le handler ne
-	// retrouve plus l'identité prouvée et refuse, sans rien changer.
+	// Déjà activé : le refus vient avant la relecture de l'identité, que le
+	// garde du mode a déjà prouvée puis ôtée de la requête.
 	again := callForwardedJSON(server.Server, http.MethodPost, enable, `{"mode":"forward"}`, trustedPeer, remoteUser, testUsername)
-	if again.Code != http.StatusUnprocessableEntity || errorCode(t, again) != "auth.forward_header_missing" {
+	if again.Code != http.StatusConflict || errorCode(t, again) != "auth.already_enabled" {
 		t.Fatalf("enable twice: %d %s", again.Code, again.Body.String())
 	}
 }
@@ -802,4 +802,26 @@ func callSignedInJSON(server *Server, method, path, body, password string) *http
 	recorder := httptest.NewRecorder()
 	server.ServeHTTP(recorder, request)
 	return recorder
+}
+
+// ARB-178 §3.3 : en mode forward, la requête du mandataire est déjà
+// authentifiée ; réactiver répond « déjà activé », jamais « en-tête manquant »
+// (le garde a ôté le secret). Sans passer par le mandataire : refus du garde.
+func TestR_A2_EnableForwardTwice_AnswersAlreadyEnabled(t *testing.T) {
+	server := newFirstSetupServer(t)
+	server.trustedProxies = parsePrefixes(t, "192.0.2.0/24")
+	server.forwardSecret = proxySecret // R-CNX-1
+	const enable = "/api/auth/setup"
+	forwardWithCode := `{"mode":"forward","setup_code":"` + authtest.SetupCode(t, server.operator) + `"}`
+	if got := callForwardedJSON(server.Server, http.MethodPost, enable, forwardWithCode, trustedPeer, auth.DefaultForwardHeader, testUsername); got.Code != http.StatusOK {
+		t.Fatalf("enable: %d %s", got.Code, got.Body.String())
+	}
+	again := callForwardedJSON(server.Server, http.MethodPost, enable, `{"mode":"forward"}`, trustedPeer, auth.DefaultForwardHeader, testUsername)
+	if again.Code != http.StatusConflict || errorCode(t, again) != "auth.already_enabled" {
+		t.Fatalf("enable twice: %d %s", again.Code, again.Body.String())
+	}
+	forged := callForwardedJSON(server.Server, http.MethodPost, enable, `{"mode":"forward"}`, untrustedPeer, auth.DefaultForwardHeader, testUsername)
+	if forged.Code != http.StatusUnauthorized {
+		t.Fatalf("enable twice from an untrusted peer: %d %s", forged.Code, forged.Body.String())
+	}
 }
