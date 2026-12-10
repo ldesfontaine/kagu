@@ -33,6 +33,18 @@ const (
 // remplace. Les deux demandes ont l'heure du banc.
 func readyRevertDataBench(t *testing.T) *restoreServiceBench {
 	t.Helper()
+	bench := deployedRevertDataBench(t)
+	backupID := bench.createServiceBackup(t)
+	bench.backUpService(t, backupID, folderSnapshot, func() agentwire.OrderBody { return nextOrder(t, bench.source) })
+	ready := &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
+	ready.replaceVersion(t)
+	return ready
+}
+
+// deployedRevertDataBench : la version 1 de « cloud » tourne, sans aucune
+// sauvegarde de son dossier.
+func deployedRevertDataBench(t *testing.T) *resticBench {
+	t.Helper()
 	ctx := context.Background()
 	bench := readyResticBench(t)
 	bench.reconnectSource(t, restoreRights)
@@ -44,11 +56,7 @@ func readyRevertDataBench(t *testing.T) *restoreServiceBench {
 		t.Fatal(err)
 	}
 	bench.serviceID = e2eDeployedServiceWith(t, bench.testServer, bench.source, resticSourceID, "cloud", "29.0.4", agentwire.ImageDigests{"app": oldDigest})
-	backupID := bench.createServiceBackup(t)
-	bench.backUpService(t, backupID, folderSnapshot, func() agentwire.OrderBody { return nextOrder(t, bench.source) })
-	ready := &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
-	ready.replaceVersion(t)
-	return ready
+	return bench
 }
 
 // replaceVersion déploie la version 2 par-dessus la 1 et fait rapporter son
@@ -461,4 +469,34 @@ func TestR_SAUV_7_TheDataOfBeforeAreThoseOfTheBackupBeforeTheDeployment(t *testi
 	}
 	bench.reportRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRestoreFailed})
 	bench.restic.WaitBackground()
+}
+
+// R-VIE-10 : le plan de déploiement porte la raison qui grise « Revenir aussi
+// aux données » pour la version active, la même que la liste des versions.
+func TestR_VIE_10_ThePlanCarriesTheDataRefusalOfTheActive(t *testing.T) {
+	bench := &restoreServiceBench{resticBench: deployedRevertDataBench(t)}
+	bench.source = tapOrders(t, bench.resticBench.source)
+	got := callAPI(bench.Server, http.MethodPost, "/api/directory/services/"+bench.serviceID+"/actions/redeploy", map[string]any{})
+	if got.Code != http.StatusCreated {
+		t.Fatalf("redeploy: %d %s", got.Code, got.Body.String())
+	}
+	update := bench.source.next(t, agentwire.KindDockerUpdate)
+	bench.reportRun(t, agentwire.ActionResult{RunID: update.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonUnhealthyKept})
+
+	plan := callAPI(bench.Server, http.MethodGet, "/api/directory/services/"+bench.serviceID+"/deploy-plan", nil)
+	if plan.Code != http.StatusOK {
+		t.Fatalf("deploy-plan: %d %s", plan.Code, plan.Body.String())
+	}
+	var planned deployPlanJSON
+	decodeAPI(t, plan, &planned)
+	active := planned.ActiveRelease
+	if active == nil || active.Number != 1 || !active.Revertible {
+		t.Fatalf("the first release must stay active and revertible: %+v", active)
+	}
+	if active.RevertDataRefusal != "restic.restore_no_point" {
+		t.Fatalf("plan refusal = %q, want restic.restore_no_point", active.RevertDataRefusal)
+	}
+	if listed := bench.dataRefusalOf(t); active.RevertDataRefusal != listed {
+		t.Fatalf("plan refusal %q differs from the list's %q", active.RevertDataRefusal, listed)
+	}
 }
