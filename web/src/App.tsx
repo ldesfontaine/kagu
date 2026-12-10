@@ -148,6 +148,8 @@ export function App() {
           <Route path="adresses" element={null} />
           {/* L'onglet Variables, dès qu'une variable existe. */}
           <Route path="variables" element={null} />
+          {/* L'onglet Fichiers, dès qu'un fichier de configuration existe. */}
+          <Route path="fichiers" element={null} />
         </Route>
         {/* Les projets étaient un onglet de Services : les liens enregistrés suivent. */}
         <Route path="services/projets" element={<Navigate to="/projets" replace />} />

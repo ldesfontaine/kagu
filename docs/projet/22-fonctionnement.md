@@ -4850,6 +4850,34 @@ rapport. Un `.env` changé à la main entre deux déploiements ne se voit pas
 avant le suivant. Après un retour automatique, le relevé est celui du `.env`
 déployé, pas de `.env.previous` remis par l'agent.
 
+## Comment un fichier déclaré se lit et se modifie
+
+L'onglet Fichiers (T06-34, D4, maquette 06 §4.6) lit et écrit **la
+déclaration**, jamais la machine (R-D4-4). Il ne montre que les fichiers que le
+service déclare : ni explorateur du disque, ni fichier rempli (R-D4-5).
+
+| Pièce | Ce qu'elle fait | Où |
+| --- | --- | --- |
+| La lecture | `GET /api/directory/services/{id}/files` → `{"files": [{unit, name, path, mount, size, sha256, refs, content, pending}]}`, par unité puis position ; `GET …/files/{unit}/{name…}` rend un seul fichier (le nom garde ses `/`, un `%2F` est refusé `400 bad_path`). `content` est le texte **déclaré**, avec ses `{{kagu:NOM}}` ; `mount` est l'endroit où le conteneur le voit (`path`, ou `conf_dir` + nom) ; `sha256` est l'empreinte que la modification renverra | `edge/server/api_service_files.go` |
+| Qui lit | La session seule. **Aucun jeton** : le texte d'un fichier est un texte que Kagu n'a pas écrit, et sa forme marquée non fiable naît avec T11-02 (R-GESTE-7). Les deux routes sont dans `readsClosedToTokens`, plafond 54 → 56, comme le catalogue | `route_classes_test.go` |
+| « Attend le prochain déploiement » | `pending` : le fichier est ajouté ou change contre l'instantané de la version active (`deploy.ReleasePendingFiles`, par `directory.FileChanges`, texte relu par empreinte) ; sans version active, tous les fichiers attendent | `domain/deploy/release.go` |
+| L'écriture | Un `PUT /api/directory/services/{id}` (`service.declare`) dont l'unité porte `files` : la liste **remplace** tous les fichiers de l'unité. Chaque fichier peut porter `read_sha256`, l'empreinte du texte lu. L'écran envoie les fichiers de l'unité avec chacun son empreinte ; un fichier neuf porte `""` | `fileRequest`, `lib/serviceFiles.ts` (`withFiles`) |
+| L'empreinte lue (R-D4-7) | `ServiceDefinition.CheckFilesRead(before)`, jugée dans `editedService` : une empreinte différente de celle que l'annuaire garde (vide pour un fichier absent) refuse `directory.file_changed` (409), rien n'est écrit. Sans `read_sha256`, rien n'est jugé (`apply`, jeton). L'empreinte lue n'est **jamais gardée** (`json:"-"`) : ni base, ni version, ni export. `UpdateService` tient un verrou (`editing`) de la lecture d'avant à l'écriture : deux modifications simultanées, une seule passe | `directory/file_changes.go`, `directory/service.go` |
+| Enregistrer, déployer | « Enregistrer » est ce `PUT` : aucun ordre part, le fichier attend. « Enregistrer et déployer » fait ensuite le déploiement que le plan du serveur dit (`deploy` ou `redeploy`), un fichier enregistré déployé fait une version (D2). `TestR_D4_4_TheEditorChangesTheDeclarationNeverTheMachine` le tient | `pages/services/useSaveFiles.ts` |
+| Le premier fichier | L'onglet n'existe qu'avec un fichier (G-19). Le premier s'ajoute par « Ajouter un fichier de configuration » dans le menu « ··· » de la fiche, ou dans « Nouveau service › Une image › Plus de réglages ». Le nom se tire du chemin (dernier segment, jugé par le serveur) ; l'unité n'est demandée que s'il y en a plusieurs | `DeclaredService.tsx`, `AddFile.tsx`, `NewServiceImage.tsx` |
+| Une ligne qui ressemble à un secret | L'éditeur marque le numéro de la ligne (`password`, `passwd`, `secret`, `token` ou `key` dans le nom, puis `=` ou `:` et une valeur qui n'est pas déjà une référence) et propose « Remplacer par une variable » : la valeur s'efface du texte, `{{kagu:NOM}}` la remplace (le gabarit vient du serveur, `file_reference` de `/api/session`, `agentwire.FileRef`), et la variable secrète se déclare **du même enregistrement** (sans quoi `directory.file_ref_unknown`). Sa valeur se pose ensuite dans l'onglet Variables | `lib/serviceFiles.ts` |
+
+**Coût.** Le contrôle d'empreinte joue sur **tous** les fichiers de l'unité
+envoyés ensemble : modifier `a.conf` pendant qu'un autre change `b.conf` de la
+même unité refuse la seconde modification (`file_changed`), alors que les deux
+fichiers diffèrent. Plus sûr qu'un écrasement silencieux ; la personne rouvre et
+recommence. Retirer un fichier ne porte pas d'empreinte : un retrait peut
+supprimer un fichier qu'un autre vient de changer. L'éditeur marque une ligne
+par son nom de clé : il ne voit pas un secret nommé autrement, et il marque à
+tort une valeur qui n'en est pas une ; c'est un garde-fou, pas une garantie. Le
+verrou `editing` ne vaut que dans un processus `serve` (il n'y en a qu'un par
+base).
+
 ## Comment la fiche d'un service se lit
 
 La fiche d'un service (`/services/annuaire/{id}`, maquette 06 §4.6, FIX-E0511)

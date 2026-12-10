@@ -11,6 +11,7 @@ import { NewServiceImage } from "./NewServiceImage";
 
 vi.mock("../../i18n/context", () => ({
   useT: () => (key: string, ...args: (string | number)[]) => (args.length === 0 ? key : `${key}(${args.join("|")})`),
+  useFileReference: () => "{{kagu:%s}}",
 }));
 
 vi.mock("../../hooks/useAction", () => ({
@@ -146,5 +147,14 @@ describe("Nouveau service › Une image", () => {
     proposalRead = "answered";
     expect(pending).not.toContain("service.port_only");
     expect(pending).not.toContain("service.port_none_free");
+  });
+
+  // L'entrée « Fichiers » (D4) : un chemin sous « Plus de réglages », jamais en vue ; l'éditeur
+  // n'y vient qu'avec un chemin tapé.
+  test("« Plus de réglages » porte l'entrée Fichiers, repliée, et son éditeur ne vient qu'avec un chemin", () => {
+    const markup = render(1);
+    expect(input(markup, "new-service-file-path")).not.toBe("");
+    expect(shown(markup)).not.toContain("new-service-file-path");
+    expect(markup).not.toContain("file-editor");
   });
 });

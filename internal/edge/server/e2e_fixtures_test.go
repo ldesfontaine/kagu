@@ -1309,7 +1309,8 @@ func seedE2EServiceRollback(t *testing.T, ts *testServer) {
 		t.Fatal(err)
 	}
 	agora := e2eDeployedService(t, ts, web, e2eWebID, "agora", "1.4", directory.Variable{Name: "AGORA_SECRET_KEY", Required: true, Birth: directory.BirthTyped, Aliases: []string{}, Source: directory.SourceOperator})
-	e2eDeployedService(t, ts, web, e2eWebID, "lexique", "2.0")
+	lexique := e2eDeployedService(t, ts, web, e2eWebID, "lexique", "2.0")
+	e2eDeclareFile(t, ts, lexique, directory.FileDefinition{Name: "lexique.conf", Path: "/etc/lexique/lexique.conf", Content: "language = fr\nlisten = 8080\n"})
 	e2eReportUpgradable(t, ts, web, []e2eUpgradable{{"agora", "1.4", "1.5", "a"}, {"lexique", "2.0", "2.1", "b"}})
 
 	old := e2eDeployMachine(t, ts, "web-ancien", e2eWebOldID)
@@ -1388,6 +1389,21 @@ func e2eDeployedServiceWith(t *testing.T, ts *testServer, session *machine.Sessi
 		t.Fatalf("deploy result %s: %d %s", name, got.Code, got.Body.String())
 	}
 	return created.ID
+}
+
+// e2eDeclareFile déclare un fichier de configuration sur la première unité du
+// service, sans le déployer : l'onglet Fichiers le dit « en attente » (D4).
+func e2eDeclareFile(t *testing.T, ts *testServer, serviceID string, file directory.FileDefinition) {
+	t.Helper()
+	read, err := ts.db.GetDeclaredService(context.Background(), serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := read.Definition()
+	definition.Units[0].Files = append(definition.Units[0].Files, file)
+	if _, err := ts.directory.UpdateService(context.Background(), serviceID, definition); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // deployBodyPosing : le corps d'un déploiement qui pose, par le geste, chaque

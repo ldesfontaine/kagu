@@ -617,6 +617,28 @@ func (s *Service) ReleasePendingChanges(ctx context.Context, serviceID string, r
 	return PendingChanges(active.Snapshot, service)
 }
 
+// ReleasePendingFiles rend les fichiers déclarés que le prochain déploiement
+// ajoutera ou changera : la déclaration comparée à l'instantané de la version
+// active (directory.FileChanges). Sans version active, tout fichier attend :
+// rien n'a encore été posé sur la machine.
+func (s *Service) ReleasePendingFiles(ctx context.Context, serviceID string, releases []Release) ([]directory.FileChange, error) {
+	service, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	var deployed directory.ServiceDefinition
+	if active, found := activeOf(releases); found {
+		if deployed, err = DefinitionOf(active.Snapshot); err != nil {
+			return nil, err
+		}
+		// Sans leur texte, Complete recalculerait l'empreinte d'un fichier vide.
+		if err := s.releases.FillReleaseFiles(ctx, deployed); err != nil {
+			return nil, err
+		}
+	}
+	return directory.FileChanges(deployed, service.Definition()), nil
+}
+
 // FailureBand est la bande d'un déploiement raté sur la fiche du service
 // (R-D2-11) ; vide : pas de bande. Elle parle toujours de la dernière
 // version.

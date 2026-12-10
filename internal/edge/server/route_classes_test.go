@@ -52,7 +52,10 @@ const (
 	// (R-SAUV-4, T09-10 ; décision écrite ARB-90).
 	// +2 : le catalogue (liste et fiche), fermé aux jetons : R-A4-15, R-D6-13,
 	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
-	readsClosedToTokensCeiling = 54
+	// +2 : les fichiers déclarés d'un service (liste et un fichier), fermés aux
+	// jetons : R-A4-15, R-GESTE-7, le texte d'un fichier sans la marque non
+	// fiable jusqu'à T11-02 (ticket T06-34, à confirmer par Lucas).
+	readsClosedToTokensCeiling = 56
 )
 
 var writesNotYetRegistered = routeClass{
@@ -187,6 +190,9 @@ var readsClosedToTokens = routeClass{
 		// R-A4-15, R-D6-13 : textes de modèle sans la marque `model_text` jusqu'à T11-02.
 		"GET /api/catalog",
 		"GET /api/catalog/{name}",
+		// R-A4-15, R-D4-8 : le texte d'un fichier déclaré, sans la marque non fiable jusqu'à T11-02.
+		"GET /api/directory/services/{id}/files",
+		"GET /api/directory/services/{id}/files/{unit}/{name...}",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
 		"GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}",
 	},
