@@ -327,6 +327,39 @@ func (s *Service) Keep(ctx context.Context, serviceID string) error {
 	return nil
 }
 
+// MissingVariablesError est le refus ErrVariableMissing avec les noms qui
+// manquent : errors.Is le reconnaît, l'API les rend avec la clé.
+type MissingVariablesError struct {
+	Names []string
+}
+
+func (e *MissingVariablesError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrVariableMissing.Error(), strings.Join(e.Names, ", "))
+}
+
+func (e *MissingVariablesError) Unwrap() error { return ErrVariableMissing }
+
+// MissingVariablesOf rend les noms des variables que la version attend et
+// que l'.env de la machine n'a plus (D2 §5, D3 §5) : obligatoires, saisies,
+// dont le nom n'est pas parmi ceux que l'agent a vus posés
+// (directory.ServiceVariable.IsMissingRequired).
+func MissingVariablesOf(definition directory.ServiceDefinition, rows []directory.ServiceVariable) []string {
+	known := map[string]bool{}
+	for _, row := range rows {
+		if row.Present {
+			known[row.Name] = true
+		}
+	}
+	var missing []string
+	for _, variable := range definition.Variables {
+		row := directory.ServiceVariable{Variable: variable, Declared: true, Seen: true, Present: known[variable.Name]}
+		if row.IsMissingRequired() {
+			missing = append(missing, variable.Name)
+		}
+	}
+	return missing
+}
+
 // RevertedService rend la déclaration que revenir à une version écrit
 // (R-D2-3) : son instantané, entier, sauf ce qui range le service (machine,
 // nom, environnement, projet Compose), qui n'est pas à la version. La remise

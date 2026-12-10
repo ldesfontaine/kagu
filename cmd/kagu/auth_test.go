@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,7 +150,7 @@ func TestLogInterfaceAccess_WarnsAndNamesTheSetupCodeCommandWhileAwaitingSetup(t
 	}
 }
 
-func TestWarnIfForwardUnproven_SpeaksOnlyForForwardWithLoopbackAndNoSecret(t *testing.T) {
+func TestWarnIfForwardUnproven_SpeaksOnlyForForwardWithNoSecret(t *testing.T) {
 	_, stateDir := writeConfig(t)
 	root, err := openStateDir(stateDir)
 	if err != nil {
@@ -166,31 +165,26 @@ func TestWarnIfForwardUnproven_SpeaksOnlyForForwardWithLoopbackAndNoSecret(t *te
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	service := auth.New(db, logger)
-	loopback := []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
-	container := []netip.Prefix{netip.MustParsePrefix("172.18.0.2/32")}
-	speaks := func(trusted []netip.Prefix, hasSecret bool) bool {
+	speaks := func(hasSecret bool) bool {
 		logs.Reset()
-		warnIfForwardUnproven(context.Background(), logger, service, trusted, hasSecret)
+		warnIfForwardUnproven(context.Background(), logger, service, hasSecret)
 		return strings.Contains(logs.String(), "level=WARN")
 	}
 
-	if speaks(loopback, false) {
+	if speaks(false) {
 		t.Fatal("no forward mode yet: nothing to warn about")
 	}
 	if _, err := service.EnableForward(context.Background(), auth.State{Mode: auth.ModeNone}, authtest.SetupCode(t, service), auth.DefaultForwardHeader); err != nil {
 		t.Fatal(err)
 	}
-	if !speaks(loopback, false) {
-		t.Fatal("forward mode, loopback trusted, no secret: must warn")
+	if !speaks(false) {
+		t.Fatal("forward mode, no secret: must warn")
 	}
 	if !strings.Contains(logs.String(), "forward_secret_file") {
 		t.Fatalf("the warning must name the key to set: %q", logs.String())
 	}
-	if speaks(loopback, true) {
+	if speaks(true) {
 		t.Fatal("with a secret there is nothing to warn about")
-	}
-	if speaks(container, false) {
-		t.Fatal("a non-loopback proxy keeps its previous behavior")
 	}
 }
 

@@ -71,6 +71,9 @@ var (
 	ErrReleaseFailed        = refusal.Conflict("deploy.release_failed", "the release failed or was refused: it never ran, there is nothing to go back to")
 	ErrReleaseNotSuperseded = refusal.Conflict("deploy.release_not_superseded", "only a superseded release can be reverted to: this one is running or in progress")
 	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
+	// Une variable que la version attend et que l'.env n'a plus (D2 §5) : le
+	// nom part avec le refus (MissingVariablesError).
+	ErrVariableMissing = refusal.Conflict("deploy.variable_missing", "a variable this release expects is no longer in the .env: set it before reverting")
 	// Garder (R-VIE-4) : seule la dernière version, quand elle attend une
 	// décision, se garde.
 	ErrNoDecisionAwaits = refusal.Conflict("deploy.no_decision_awaits", "no release of this service awaits a decision: there is nothing to keep")

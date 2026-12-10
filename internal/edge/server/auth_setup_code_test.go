@@ -178,6 +178,7 @@ func TestR_A2_5(t *testing.T) {
 	t.Run("forward needs the code too", func(t *testing.T) {
 		ts := newServer(t)
 		ts.trustedProxies = parsePrefixes(t, "192.0.2.0/24")
+		ts.forwardSecret = proxySecret // R-CNX-1
 		issued := issueOnSocket(t, ts)
 		body := `{"mode":"forward"}`
 		requireRefusal(t, callForwardedJSON(ts.Server, http.MethodPost, enablePath, body, trustedPeer, auth.DefaultForwardHeader, testUsername),

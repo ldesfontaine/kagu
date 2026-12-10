@@ -115,6 +115,8 @@ type Backups interface {
 	// PrepareRestoreInPlace juge qu'elle se restaure en place et rend les
 	// maillons qui la remettent (R-VIE-10).
 	RestorePointBefore(ctx context.Context, serviceID string, before time.Time, backupRunID string) (restic.RestorePoint, error)
+	// RestorePointsBefore : plusieurs demandes d'un service, l'historique lu une fois.
+	RestorePointsBefore(ctx context.Context, serviceID string, queries []restic.RestoreQuery) ([]restic.RestoreOutcome, error)
 	PrepareRestoreInPlace(ctx context.Context, point restic.RestorePoint) (restic.InPlaceRestore, error)
 }
 
@@ -462,7 +464,8 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // ancienne version, dont chaque unité a son empreinte, se vise (CheckRevertible). Tout se juge avant la
 // première écriture : un refus ne change rien. La déclaration réécrite se dit
 // ensuite comme une édition (directory.AnnounceRestored), sous l'acteur de la
-// demande.
+// demande. Une variable que la version attend et que l'.env n'a plus
+// (MissingVariablesOf) refuse avant l'envoi, avec son nom.
 func (s *Service) Revert(ctx context.Context, serviceID string, number int) (action.Run, error) {
 	prepared, err := s.prepareRevert(ctx, serviceID, number)
 	if err != nil {
@@ -472,7 +475,7 @@ func (s *Service) Revert(ctx context.Context, serviceID string, number int) (act
 }
 
 // prepareRevert juge un retour de bout en bout et rend l'ordre prêt à partir,
-// sans rien écrire : Revert l'envoie, RevertWithData le mène derrière ses
+// sans rien écrire que la /28 gardée : Revert l'envoie, RevertWithData le mène derrière ses
 // maillons.
 func (s *Service) prepareRevert(ctx context.Context, serviceID string, number int) (preparedOrder, error) {
 	before, err := s.services.GetDeclaredService(ctx, serviceID)
@@ -497,6 +500,9 @@ func (s *Service) prepareRevert(ctx context.Context, serviceID string, number in
 	definition, err := DefinitionOf(target.Snapshot)
 	if err != nil {
 		return preparedOrder{}, err
+	}
+	if missing := MissingVariablesOf(definition, before.Variables); len(missing) > 0 {
+		return preparedOrder{}, &MissingVariablesError{Names: missing}
 	}
 	if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
 		return preparedOrder{}, err

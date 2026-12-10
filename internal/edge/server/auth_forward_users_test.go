@@ -429,6 +429,7 @@ func TestForwardUsers_EnablingFromAnUnlistedIdentityIsRefused(t *testing.T) {
 	const enable = "/api/auth/setup"
 	server := newFirstSetupServer(t)
 	server.trustedProxies = parsePrefixes(t, "192.0.2.0/24")
+	server.forwardSecret = proxySecret // R-CNX-1
 	server.forwardUsers = forwardUserSet([]string{"lucas"})
 
 	for _, identity := range []string{"autre", "Lucas"} {
@@ -467,6 +468,7 @@ func TestForwardUsers_EnablingFromAnUnlistedIdentityIsRefused(t *testing.T) {
 func TestForwardUsers_NoListNeverBlocksTheActivation(t *testing.T) {
 	server := newFirstSetupServer(t)
 	server.trustedProxies = parsePrefixes(t, "192.0.2.0/24")
+	server.forwardSecret = proxySecret // R-CNX-1
 	got := callForwardedJSON(server.Server, http.MethodPost, "/api/auth/setup", `{"mode":"forward","setup_code":"`+authtest.SetupCode(t, server.operator)+`"}`, trustedPeer, auth.DefaultForwardHeader, "autre")
 	if got.Code != http.StatusOK {
 		t.Fatalf("%d %s", got.Code, got.Body.String())

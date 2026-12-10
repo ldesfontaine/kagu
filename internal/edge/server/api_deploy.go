@@ -164,7 +164,7 @@ type Deployer interface {
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Keep(ctx context.Context, serviceID string) error
 	RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (deploy.RevertStarted, error)
-	RevertWithDataRefusal(ctx context.Context, serviceID string, releases []deploy.Release, number int) (string, error)
+	RevertDataRefusals(ctx context.Context, serviceID string, releases []deploy.Release, numbers []int) (map[int]string, error)
 	RevertAsksPerson(ctx context.Context, serviceID string, number int) (bool, error)
 	RevertChangesOf(ctx context.Context, serviceID string, number int) (safe, redefines []directory.Field, err error)
 	RevertFileChangesOf(ctx context.Context, serviceID string, number int) ([]directory.FileChange, error)
@@ -213,7 +213,7 @@ type releaseJSON struct {
 	// revertible ou si la ligne n'offre pas « Revenir » ; l'écran l'affiche tel quel.
 	RevertRefusal string `json:"revert_refusal"`
 	// La clé du refus qui grise « Revenir aussi aux données d'avant »
-	// (deploy.RevertWithDataRefusal), vide si ce choix est ouvert ou si la
+	// (deploy.RevertDataRefusals), vide si ce choix est ouvert ou si la
 	// version n'offre pas « Revenir ».
 	RevertDataRefusal string `json:"revert_data_refusal"`
 }
@@ -249,14 +249,18 @@ func releaseToJSON(release deploy.Release, shown string, decisionAwaits bool, da
 	return out
 }
 
-// revertDataRefusal rend la clé qui grise « Revenir aussi aux données d'avant »
-// pour une version qu'on peut reprendre ; vide si le choix est ouvert, ou si la
-// version n'offre pas « Revenir » (rien à dire).
-func (s *Server) revertDataRefusal(ctx context.Context, serviceID string, releases []deploy.Release, release deploy.Release) (string, error) {
-	if deploy.CheckRevertible(release, deploy.DecisionAwaits(releases)) != nil {
-		return "", nil
+// revertDataRefusals rend, par rang, la clé qui grise « Revenir aussi aux
+// données d'avant » pour ces versions, l'historique lu une fois ; vide si le
+// choix est ouvert, ou si la version n'offre pas « Revenir » (rien à dire).
+func (s *Server) revertDataRefusals(ctx context.Context, serviceID string, releases []deploy.Release, asked []deploy.Release) (map[int]string, error) {
+	awaits := deploy.DecisionAwaits(releases)
+	var numbers []int
+	for _, release := range asked {
+		if deploy.CheckRevertible(release, awaits) == nil {
+			numbers = append(numbers, release.Number)
+		}
 	}
-	return s.deploy.RevertWithDataRefusal(ctx, serviceID, releases, release.Number)
+	return s.deploy.RevertDataRefusals(ctx, serviceID, releases, numbers)
 }
 
 // listReleases rend les versions d'un service (lecture, niveau 0).
@@ -283,12 +287,12 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 		text := string(band)
 		out.FailureBand = &text
 	}
+	refusals, err := s.revertDataRefusals(r.Context(), serviceID, releases, releases)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
 	for _, release := range releases {
-		refusal, err := s.revertDataRefusal(r.Context(), serviceID, releases, release)
-		if s.failed(w, r, err, directory.ErrNotFound) {
-			return
-		}
-		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases), refusal))
+		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases), refusals[release.Number]))
 	}
 	for _, field := range pending {
 		out.PendingChanges = append(out.PendingChanges, field.Name)
@@ -321,11 +325,11 @@ func (s *Server) writeRelease(w http.ResponseWriter, r *http.Request, serviceID 
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	refusal, err := s.revertDataRefusal(r.Context(), serviceID, releases, release)
+	refusals, err := s.revertDataRefusals(r.Context(), serviceID, releases, []deploy.Release{release})
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number], deploy.DecisionAwaits(releases), refusal))
+	s.writeAPI(w, http.StatusOK, releaseToJSON(release, shown[number], deploy.DecisionAwaits(releases), refusals[number]))
 }
 
 // renameRelease change le nom de la version de ce rang (service.release.label,
@@ -392,16 +396,15 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	dataRefusals := map[int]string{}
+	var shownReleases []deploy.Release
 	for _, release := range []*deploy.Release{plan.ActiveRelease, plan.LatestRelease} {
-		if release == nil {
-			continue
+		if release != nil {
+			shownReleases = append(shownReleases, *release)
 		}
-		refusal, err := s.revertDataRefusal(r.Context(), plan.Service.ID, releases, *release)
-		if s.failed(w, r, err, directory.ErrNotFound) {
-			return
-		}
-		dataRefusals[release.Number] = refusal
+	}
+	dataRefusals, err := s.revertDataRefusals(r.Context(), plan.Service.ID, releases, shownReleases)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
 	}
 	written := deployPlanToJSON(plan, shownLabels, dataRefusals)
 	written.ServiceBusy = busy[plan.Service.ID]
