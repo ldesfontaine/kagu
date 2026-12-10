@@ -66,7 +66,21 @@ func deployedRevertDataBench(t *testing.T, variables ...directory.Variable) *res
 // empreinte : la 1 devient une ancienne version.
 func (b *restoreServiceBench) replaceVersion(t *testing.T) {
 	t.Helper()
-	got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+b.serviceID+"/actions/redeploy", map[string]any{})
+	service, err := b.db.GetDeclaredService(context.Background(), b.serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Comme e2eDeployedServiceWith : le .env joint pose les variables
+	// déclarées (R-D3-8), l'agent n'en rapporte pas les noms.
+	body := map[string]any{}
+	if len(service.Variables) > 0 {
+		env := ""
+		for _, variable := range service.Variables {
+			env += variable.Name + "=x\n"
+		}
+		body["env"] = env
+	}
+	got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+b.serviceID+"/actions/redeploy", body)
 	if got.Code != http.StatusCreated {
 		t.Fatalf("redeploy: %d %s", got.Code, got.Body.String())
 	}
