@@ -3216,6 +3216,7 @@ refusé, rejeu refusé au dépôt (400, `in_place` est un champ inconnu), passag
 | Refus | Machine encore en ligne ; machine neuve qui a déjà des services ou une sauvegarde externe ; machine Kagu (elle se remplace par `setup --restore`). |
 | Annuaire | Seul geste qui change `machine_id` d'un service (R-OBJ-12) : `PUT` et `apply` le refusent (`directory.machine_fixed`). |
 | Par service | Dépôt de l'ancienne machine ouvert, `data/` et `.env` restaurés dans le dossier absent (`restic.restore` en place), puis `docker.update` sans `.env` envoyé : aucun secret tiré (R-E3-11). |
+| Maillon en échec | La chaîne s'arrête ; le service, passé sur la nouvelle machine avec sa vie d'avant (`running`), ne tourne nulle part : sa vie passe à `failed` (fiche en rouge, à traiter), sauf si le redéploiement en a déjà posé une autre (R-OBJ-12). |
 | Clé du serveur | Une ligne `agent trust set server-key` par machine qui ne l'a pas ; jamais `add` (R-A3-14). |
 
 | Machine Kagu | `setup --restore` (S3 seulement) : la question du domaine d'abord, comme `setup` (vide : accès local), puis base et `secret.key` de la dernière archive du dépôt `…-local`, ouvert par le mot de passe que la clé de secours dérive ; `server.key` neuve tirée par `serve` ; agent local ré-enrôlé sur `local` (`local-enrollment/replacement`, l'ancien révoqué) ; puis le geste sur `local` lui-même (`local-machine/replace`), qui ne déplace rien. |
