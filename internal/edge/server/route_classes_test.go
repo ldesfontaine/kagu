@@ -52,7 +52,9 @@ const (
 	// (R-SAUV-4, T09-10 ; décision écrite ARB-90).
 	// +2 : le catalogue (liste et fiche), fermé aux jetons : R-A4-15, R-D6-13,
 	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
-	readsClosedToTokensCeiling = 54
+	// +2 : le formulaire d'installation d'un modèle et son icône, lectures de
+	// l'opérateur (T08-04) : les textes de modèle y sont sans la marque `model_text`.
+	readsClosedToTokensCeiling = 56
 )
 
 var writesNotYetRegistered = routeClass{
@@ -187,6 +189,9 @@ var readsClosedToTokens = routeClass{
 		// R-A4-15, R-D6-13 : textes de modèle sans la marque `model_text` jusqu'à T11-02.
 		"GET /api/catalog",
 		"GET /api/catalog/{name}",
+		// T08-04 : le formulaire d'installation de l'opérateur et l'icône d'un modèle, servie seule.
+		"GET /api/catalog/{name}/assistant",
+		"GET /api/catalog/{name}/icon",
 		"GET /api/backups/external-destinations/{id}/delete-plan",
 		"GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}",
 	},

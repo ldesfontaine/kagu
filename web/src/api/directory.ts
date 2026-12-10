@@ -160,6 +160,12 @@ export interface DeclaredService {
   // Pris en main, pas encore démarré (directory.IsAdopted) : la fiche garde
   // le chemin vers « Prendre en main ».
   adopting: boolean;
+  // D'où vient un service installé du catalogue (R-D6-2) ; null pour un
+  // service écrit à la main.
+  model: { name: string; version: number; digest: string } | null;
+  // R-D6-14 (b) : l'application n'est pas née installée, le premier venu peut
+  // y créer le compte ; null sinon. L'écran le dit, il ne le déduit pas.
+  first_account: { warning: boolean } | null;
   created_at: string;
   updated_at: string;
 }

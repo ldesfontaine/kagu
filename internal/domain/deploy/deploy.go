@@ -38,9 +38,12 @@ var (
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.
-	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", fmt.Sprintf("the agent of this machine does not announce docker.deploy@%d and docker.update@%d: update the agent before deploying", agentwire.DockerDeployRevision, agentwire.DockerDeployRevision))
-	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
-	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
+	ErrAgentTooOld = refusal.Conflict("deploy.agent_too_old", fmt.Sprintf("the agent of this machine does not announce docker.deploy@%d and docker.update@%d: update the agent before deploying", agentwire.DockerDeployRevision, agentwire.DockerDeployRevision))
+	// Docker n'est pas utilisable sur la machine (absent, ou sa socket est
+	// fermée à l'agent) : l'agent rapporte la raison, le déploiement la dira.
+	ErrDockerUnavailable = refusal.Conflict("deploy.docker_unavailable", "Docker cannot be used by the agent of this machine")
+	ErrRightMissing      = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
+	ErrAlreadyDeployed   = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose
 	// (R-D1-1, ARB-18) : il tient les ports, ses données changeraient après
 	// la copie. Il s'arrête d'abord.

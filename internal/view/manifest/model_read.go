@@ -35,6 +35,10 @@ type Model struct {
 	Category directory.Category
 	Nature   directory.Nature
 	Needs    Needs
+	// FirstAccountOpen : fraîchement déployée, l'application offre à qui ouvre
+	// son adresse de créer le premier compte (R-D6-14 b) ; l'écran de fin et
+	// la tuile le disent. Faux : elle naît installée, ou n'a pas de compte.
+	FirstAccountOpen bool
 	// Service ne porte ni machine, ni nom, ni origine : Declare les pose.
 	Service Service
 }
@@ -44,6 +48,10 @@ type Needs struct {
 	Memory string
 	Disk   string
 }
+
+// firstAccountOpen est la seule valeur de la clé « first_account » de
+// l'en-tête ; sans la clé, le modèle naît installé (R-D6-14 a).
+const firstAccountOpen = "open"
 
 // modelRequired sont les clés de l'en-tête sans lesquelles le modèle n'est pas
 // un modèle ; needs seule est facultative.
@@ -96,7 +104,7 @@ func ParseModel(data []byte) (Model, []Problem) {
 func (r *fileReader) readModel(root *yaml.Node) Model {
 	var model Model
 	given := map[string]bool{}
-	r.fields(root, "", append([]string{"needs"}, modelRequired...), nil, func(key string, value *yaml.Node) {
+	r.fields(root, "", append([]string{"needs", "first_account"}, modelRequired...), nil, func(key string, value *yaml.Node) {
 		given[key] = true
 		switch key {
 		case "model":
@@ -132,6 +140,11 @@ func (r *fileReader) readModel(root *yaml.Node) Model {
 			}
 		case "needs":
 			model.Needs = r.readNeeds(value)
+		case "first_account":
+			model.FirstAccountOpen = r.text(value, key) == firstAccountOpen
+			if !model.FirstAccountOpen {
+				r.add(KeyTypeInvalid, value, key)
+			}
 		case "service":
 			model.Service = r.readService(value, modelServiceKeys(), Version)
 			r.judgeModelService(model, value)

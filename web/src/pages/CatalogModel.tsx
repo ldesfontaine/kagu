@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router";
+import { Outlet, useParams } from "react-router";
 
 import { useCatalogModel } from "../api/catalog";
 import { useMachines } from "../api/machines";
@@ -10,8 +10,9 @@ import { MachineSelect } from "../components/MachineSelect";
 import { ObjectHead } from "../components/ObjectHead";
 import { Pill } from "../components/Pill";
 import { useT } from "../i18n/context";
-import { catalogPagePath } from "../lib/hierarchy";
-import { AddsList } from "./catalog/AddsList";
+import { Button } from "../components/Button";
+import { catalogPagePath, modelInstallPath } from "../lib/hierarchy";
+import { AddsList } from "../components/AddsList";
 
 // La fiche d'un modèle (06 §4.7) : son en-tête, puis ce que le modèle ajoute pour
 // la machine qu'on choisit. Sans machine, ni mémoire ni disque ni adresse.
@@ -50,8 +51,14 @@ export function ModelSheet() {
               {machineID === "" && <span className="secondary">{t("catalog.machine_hint")}</span>}
               <AddsList adds={model.adds} />
               <span className="secondary">{t("catalog.sheet_nothing_written")}</span>
+              <span className="cluster">
+                <Button variant="primary" icon="plus" to={modelInstallPath(model.name)}>
+                  {t("catalog.install")}
+                </Button>
+              </span>
             </CardBody>
           </Card>
+          <Outlet />
         </>
       )}
     </Loaded>

@@ -1277,7 +1277,7 @@ fermé à tout jeton, et le modèle porte la marque « importé » (`source =
 | --- | --- |
 | Geste | `sudo kagu catalog import <archive>` (root, par `POST /control/admin/catalog/import`, `{"archive": <base64>}` ; lancer la commande est la confirmation), ou le dépôt de Paramètres › Catalogue (`POST /api/catalog/import`, session seule, verbe `catalog.import`, niveau 3) |
 | Confirmer | Le dépôt se fait en deux temps, sur la même route : sans `confirm_hash`, la réponse dit ce qui entrerait et ce qui est refusé, et n'écrit rien ; avec `confirm_hash` = l'empreinte (`sha256:`) de l'archive vue, les modèles sont rangés. Une autre empreinte : `422 catalog.import_not_confirmed`, rien d'écrit |
-| Lire | `catalog.ReadImport` : la lecture d'une version (`ReadArchive`), et les images d'un dossier (`icon.png`, `icon.svg`, `cover`). La lecture d'une version, elle, n'en admet toujours aucune |
+| Lire | `catalog.ReadImport` : la lecture d'une version (`ReadArchive`), mais une image qui n'est pas un PNG de la borne refuse le modèle. La lecture d'une version admet de plus l'icône (`icon.png` ou `icon.svg`) et l'aperçu (`cover`) d'un modèle officiel, signés avec elle |
 | Refuser | Un modèle seul : sa ligne (`model.yml`) ou sa clé ; les autres entrent. Une icône SVG, une icône de plus de 64 Kio, un aperçu de plus de 512 Kio, une image dont les octets ne sont pas ceux d'un PNG (R-D6-15). Un nom qui est celui d'un modèle officiel, quelle que soit sa version, ou celui du modèle que le binaire porte (le proxy) ; une version déjà importée avec un autre contenu. L'archive entière, si elle n'est pas lisible ou passe 16 Mio (`catalog.archive_refused`, `catalog.import_too_large`) |
 | Ranger | `catalog_models`, `source = 'import'`, `source_ref` nul, `icon` et `cover` en PNG (`icon_type`, `cover_type` : `image/png`), dans une transaction qui rejuge le nom. Importer deux fois la même archive ne change rien |
 | Journal | Une ligne `catalog.import` : l'empreinte de l'archive et les noms des modèles rangés, jamais leurs textes. Rien n'est écrit si aucun modèle n'entre |
@@ -1303,8 +1303,29 @@ même nom entre toujours (R-D6-4, ARB-103, #1173) :
 
 Coût : la personne ré-importe sous un autre nom ; l'import de même version est
 perdu (son contenu n'est plus en base) ; la ligne de journal se répète à chaque
-relecture ; un service installé depuis l'import (T08-04, pas encore) se
+relecture ; un service installé depuis l'import se
 comparera à l'officiel.
+
+#### Installer un modèle du catalogue
+
+`catalog.install` (`POST /api/catalog/install`) déclare le service d'un modèle,
+sans rien déployer : « Déployer » vient ensuite. Un écran, quatre champs que le
+serveur préremplit (`GET /api/catalog/{nom}/assistant` : projet, environnement,
+adresse, secrets « tirés sur la machine »), et sous « Plus de réglages » le nom
+du service et la machine.
+
+| Étape | Ce qui se passe |
+| --- | --- |
+| Niveau | 1 pour une personne ; **2 pour tout jeton** (R-D6-11) : le jeton dépose une demande dont le corps est « Ce que ça ajoute », figée avec l'empreinte du modèle vu. Un jeton ne porte aucun secret, ne crée aucun projet et n'atteint pas « socle » ; un outil d'infra ne s'installe que dans « socle » |
+| Rangement | Le projet se nomme ou se choisit. Neuf, il naît avec son environnement principal au nom tapé (« production » sinon) ; existant, il garde le sien. Dossier `<projet>/<service>-<environnement>`, projet Compose déduit du dossier : deux projets ont chacun leur `wordpress` sur une machine. Le nom pris prend `-2` (R-OBJ-6) |
+| Écrire | `directory.InstallService` : projet si neuf, environnement, service, unités, noms des variables, adresse, `model_name`/`model_version`/`model_digest` (migration `089`), **dans une seule transaction** ; le rangement se rejuge sous le verrou des installations. Une coupure ne laisse pas de projet vide |
+| Défaire | `service.discard` (niveau 2), tant que le service n'a jamais été déployé |
+| Icône | `GET /api/catalog/{nom}/icon`, type exact, `nosniff` et `Content-Security-Policy: default-src 'none'; sandbox` ; l'écran l'affiche par `<img>` seul. Sources et licences : `catalog/NOTICE.md` |
+| Avertissement | Un modèle qui ne naît pas installé garde le premier compte au premier venu (R-D6-14 b) : la fiche et la tuile du projet le disent, tant que la marque est ouverte |
+
+Coût : le mot de passe d'un secret `typed` requis se tape dans l'écran et ne
+part qu'avec l'installation ; un jeton ne peut donc pas installer un modèle qui
+en demande un.
 
 #### L'installation par setup
 

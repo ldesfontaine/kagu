@@ -175,13 +175,9 @@ func (d *Directory) AddAddress(ctx context.Context, serviceID string, request Ad
 	if err != nil {
 		return Address{}, err
 	}
-	suffix, err := ident.New()
+	address, err := d.newCheckedAddress(serviceID, judged)
 	if err != nil {
 		return Address{}, err
-	}
-	address := Address{
-		ID: AddressPrefix + suffix, ServiceID: serviceID, Host: judged.Host, Path: judged.Path,
-		Kind: AddressChecked, CreatedAt: d.now(),
 	}
 	if err := d.store.InsertAddress(ctx, address); err != nil {
 		return Address{}, err
@@ -189,6 +185,19 @@ func (d *Directory) AddAddress(ctx context.Context, serviceID string, request Ad
 	d.auditor.Record(ctx, addressEvent(audit.ServiceAddressAdd, service, address))
 	d.changed()
 	return address, nil
+}
+
+// newCheckedAddress est l'adresse d'un service, vérifiée seulement, telle que
+// JudgeAddress l'a mise en forme.
+func (d *Directory) newCheckedAddress(serviceID string, judged AddressRequest) (Address, error) {
+	suffix, err := ident.New()
+	if err != nil {
+		return Address{}, err
+	}
+	return Address{
+		ID: AddressPrefix + suffix, ServiceID: serviceID, Host: judged.Host, Path: judged.Path,
+		Kind: AddressChecked, CreatedAt: d.now(),
+	}, nil
 }
 
 // RemoveAddress retire une adresse d'un service ; ErrAddressNotFound si elle

@@ -180,7 +180,15 @@ func (s *Server) declareLocalProxy(ctx context.Context, forwardAuth string) (dir
 	if err != nil {
 		return directory.Service{}, err
 	}
-	definition, err := manifest.ModelDefinition(proxymodel.Model(), machine.LocalID, environmentID)
+	definition, err := manifest.ModelDefinition(proxymodel.Model(), machine.LocalID, "")
+	if err != nil {
+		return directory.Service{}, err
+	}
+	projects, err := s.reader.ListProjects(ctx)
+	if err != nil {
+		return directory.Service{}, err
+	}
+	place, err := directory.PlacementOfEnvironment(projects, environmentID)
 	if err != nil {
 		return directory.Service{}, err
 	}
@@ -200,7 +208,10 @@ func (s *Server) declareLocalProxy(ctx context.Context, forwardAuth string) (dir
 		}
 		return verdict.Refusal()
 	}
-	return s.directory.InstallService(ctx, definition, proxymodel.Name, admit)
+	installed, err := s.directory.InstallService(ctx, directory.Installation{
+		Definition: definition, Model: proxymodel.Ref(), Place: place, Admit: admit,
+	})
+	return installed.Service, err
 }
 
 // baseEnvironment rend l'environnement du socle, et crée le socle sur une

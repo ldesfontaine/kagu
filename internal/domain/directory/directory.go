@@ -275,8 +275,24 @@ type Service struct {
 	// ensuite ; vide tant qu'aucune unité ne rejoint ce réseau. Jamais par
 	// une déclaration.
 	ProxySubnet string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// Model : le modèle du catalogue d'où le service vient (R-D6-2) ; vide
+	// pour un service écrit à la main. Seule l'installation le pose.
+	Model     ModelRef
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// ModelRef dit d'où vient un service installé : « nextcloud@4 », avec
+// l'empreinte du modèle vue à l'installation. Les trois valeurs vont ensemble.
+type ModelRef struct {
+	Name    string
+	Version int
+	Digest  string
+}
+
+// IsSet : le service vient d'un modèle.
+func (m ModelRef) IsSet() bool {
+	return m.Name != ""
 }
 
 // HasFolder : un service géré ou libre a son dossier sur la machine, et
