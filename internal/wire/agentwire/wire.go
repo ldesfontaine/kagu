@@ -240,6 +240,10 @@ type SignalRequest struct {
 	// rapport, envoyé quand il change et à chaque ouverture du flux, par un
 	// agent qui porte restic.target ou restic.produce.
 	Restic *ResticReport `json:"restic,omitempty"`
+	// Les captures de journal prises hors d'un ordre (une unité sortie ou
+	// relancée en boucle), masquées par l'agent : celles qui n'ont pas encore
+	// été envoyées.
+	LogCaptures []LogCaptureOf `json:"log_captures,omitempty"`
 }
 
 // Les sections du signal, dans l'ordre où le serveur les écrit, et la clé
@@ -257,11 +261,12 @@ const (
 	SectionSystemd         = "systemd_units"
 	SectionHostConnections = "host_connections"
 	SectionRestic          = "restic"
+	SectionLogCaptures     = "log_captures"
 )
 
 // SignalSections rend les sections dans l'ordre où le serveur les écrit.
 func SignalSections() []string {
-	return []string{SectionReadings, SectionServices, SectionProbes, SectionImages, SectionActions, SectionSSHKeys, SectionRoles, SectionHost, SectionSystemd, SectionHostConnections, SectionRestic}
+	return []string{SectionReadings, SectionServices, SectionProbes, SectionImages, SectionActions, SectionSSHKeys, SectionRoles, SectionHost, SectionSystemd, SectionHostConnections, SectionRestic, SectionLogCaptures}
 }
 
 // SectionRefusal rend la clé d'erreur d'une section refusée.

@@ -493,7 +493,19 @@ func (h *Handler) recordSignal(r *http.Request, machineID string, request agentw
 	if request.Restic != nil {
 		keep(agentwire.SectionRestic, h.recordRestic(ctx, machineID, *request.Restic), agentwire.ErrResticReportInvalid)
 	}
+	if len(request.LogCaptures) > 0 {
+		keep(agentwire.SectionLogCaptures, h.recordLogCaptures(ctx, machineID, request.LogCaptures), action.ErrReportInvalid)
+	}
 	return rejected, failed
+}
+
+// recordLogCaptures écrit les captures de journal du signal ; sans composant
+// action, la section est refusée.
+func (h *Handler) recordLogCaptures(ctx context.Context, machineID string, captures []agentwire.LogCaptureOf) error {
+	if h.actions == nil {
+		return action.ErrReportInvalid
+	}
+	return h.actions.RecordCaptures(ctx, machineID, captures)
 }
 
 // recordHostConnections garde qui joint les ports de l'hôte ; sans composant,

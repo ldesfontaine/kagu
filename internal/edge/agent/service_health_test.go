@@ -79,8 +79,8 @@ func TestR_E3_9_UnhealthyServiceFailsAndIsLeftAsItIs(t *testing.T) {
 			if len(b.compose.upDirs) != 0 {
 				t.Fatalf("compose up ran %d times: the service must be left as it is", len(b.compose.upDirs))
 			}
-			if joined := strings.Join(failed.journal, "\n"); strings.Contains(joined, "s3cr3t-value-123") {
-				t.Fatalf("the .env value is in the journal:\n%s", joined)
+			if joined := captureText(failed.captures); strings.Contains(joined, "s3cr3t-value-123") {
+				t.Fatalf("the .env value is in the capture:\n%s", joined)
 			}
 		})
 	}

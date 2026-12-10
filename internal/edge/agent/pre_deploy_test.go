@@ -381,8 +381,8 @@ func TestR_D2_5_PreDeployOrMigratesOnStartNeverGoesBackAlone(t *testing.T) {
 				t.Fatalf("ups %d, marker %v", len(b.compose.upDirs), b.markerExists())
 			}
 			result := dockerResultOf("run_up", output, deployTrail{}, err)
-			if result.State != agentwire.ActionFailed || !strings.Contains(strings.Join(result.Journal, "\n"), "migration 42 applied") {
-				t.Fatalf("state %q, journal %q", result.State, result.Journal)
+			if result.State != agentwire.ActionFailed || !strings.Contains(captureText(result.LogCaptures), "migration 42 applied") {
+				t.Fatalf("state %q, captures %+v", result.State, result.LogCaptures)
 			}
 		})
 	}

@@ -161,7 +161,11 @@ func asRaph() context.Context {
 // report fait parler l'agent : le résultat d'un run, comme le signal le porte.
 func (b *histBench) report(t *testing.T, runID string, state agentwire.ActionState, reason string, journal ...string) {
 	t.Helper()
-	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: state, Reason: reason, Journal: journal}}}
+	var captures []agentwire.LogCapture
+	if len(journal) > 0 {
+		captures = []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: journal, Masking: agentwire.CaptureMaskingEnv}}
+	}
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: state, Reason: reason, LogCaptures: captures}}}
 	agentCtx := audit.WithActor(context.Background(), audit.Agent(histMachineID))
 	if err := b.actions.Record(agentCtx, histMachineID, report); err != nil {
 		t.Fatal(err)

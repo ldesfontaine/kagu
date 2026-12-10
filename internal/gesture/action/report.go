@@ -3,11 +3,11 @@ package action
 import (
 	"context"
 	"fmt"
-	"unicode/utf8"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -109,7 +109,7 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	journal, err := readJournal(reported.Journal)
+	captures, err := readCaptures(reported.LogCaptures)
 	if err != nil {
 		return Result{}, err
 	}
@@ -121,7 +121,7 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, Deploy: deploy, EnvNames: envNames}, nil
+	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, LogCaptures: captures, Deploy: deploy, EnvNames: envNames}, nil
 }
 
 // readEnvNames juge les noms qu'a lus docker.env_names : MaxEnvNames au plus,
@@ -183,32 +183,73 @@ func readSteps(reported []step.Step) ([]step.Step, error) {
 	return steps, nil
 }
 
-// readJournal juge les lignes de journal d'une montée revenue en arrière : au
-// plus ce que le protocole porte, de l'UTF-8 sans caractère de contrôle.
-func readJournal(reported []string) ([]string, error) {
-	if len(reported) > agentwire.MaxJournalLines {
-		return nil, fmt.Errorf("%w: %d journal lines", ErrReportInvalid, len(reported))
+// readCaptures juge les captures qu'un agent rapporte : au plus ce que le
+// protocole porte, et le texte venu d'ailleurs nettoyé (untrusted.Strip). Les
+// valeurs de l'.env ont été masquées par l'agent ; le serveur n'en sait rien.
+func readCaptures(reported []agentwire.LogCapture) ([]agentwire.LogCapture, error) {
+	if len(reported) > agentwire.MaxCapturesPerReport {
+		return nil, fmt.Errorf("%w: %d captures", ErrReportInvalid, len(reported))
 	}
-	total := 0
-	for _, line := range reported {
-		total += len(line)
-		if total > agentwire.MaxJournalBytes || len(line) > agentwire.MaxOutputLineBytes || !isPrintable(line) {
-			return nil, fmt.Errorf("%w: journal line", ErrReportInvalid)
+	captures := make([]agentwire.LogCapture, 0, len(reported))
+	for _, capture := range reported {
+		if capture.Unit == "" || len(capture.Unit) > agentwire.MaxCaptureUnitBytes || untrusted.HasControl(capture.Unit) ||
+			!agentwire.IsCaptureReason(capture.Reason) || capture.CapturedAt <= 0 ||
+			(capture.Masking != agentwire.CaptureMaskingEnv && capture.Masking != agentwire.CaptureMaskingPartial) ||
+			len(capture.Lines) == 0 || len(capture.Lines) > agentwire.MaxCaptureLines {
+			return nil, fmt.Errorf("%w: capture", ErrReportInvalid)
 		}
+		lines := make([]string, 0, len(capture.Lines))
+		total := 0
+		for _, line := range capture.Lines {
+			total += len(line) + 1
+			if total > agentwire.MaxCaptureBytes || len(line) > agentwire.MaxOutputLineBytes {
+				return nil, fmt.Errorf("%w: capture line", ErrReportInvalid)
+			}
+			clean, _ := untrusted.Strip(line)
+			lines = append(lines, clean)
+		}
+		capture.Lines = lines
+		captures = append(captures, capture)
 	}
-	return reported, nil
+	return captures, nil
 }
 
-func isPrintable(text string) bool {
-	if !utf8.ValidString(text) {
-		return false
-	}
-	for _, character := range text {
-		if character < ' ' && character != '\t' || character == 0x7f {
-			return false
+// excerptOf rend ce que l'alerte d'un retour arrière garde des captures : les
+// dernières lignes, « unité | ligne », vingt au plus et deux Kio.
+func excerptOf(captures []agentwire.LogCapture) []string {
+	var lines []string
+	for _, capture := range captures {
+		for _, line := range capture.Lines {
+			lines = append(lines, capture.Unit+" | "+line)
 		}
 	}
-	return true
+	lines = lines[max(len(lines)-agentwire.MaxAlertExcerptLines, 0):]
+	total := 0
+	for index := len(lines) - 1; index >= 0; index-- {
+		total += len(lines[index]) + 1
+		if total > agentwire.MaxAlertExcerptBytes {
+			return lines[index+1:]
+		}
+	}
+	return lines
+}
+
+// RecordCaptures écrit les captures que le signal d'une machine apporte hors
+// de tout ordre. Un rapport hors des bornes est refusé en entier.
+func (s *Service) RecordCaptures(ctx context.Context, machineID string, reported []agentwire.LogCaptureOf) error {
+	captures := make([]agentwire.LogCapture, len(reported))
+	for index, capture := range reported {
+		captures[index] = capture.LogCapture
+	}
+	checked, err := readCaptures(captures)
+	if err != nil {
+		return err
+	}
+	kept := make([]agentwire.LogCaptureOf, len(reported))
+	for index, capture := range reported {
+		kept[index] = agentwire.LogCaptureOf{ServiceID: capture.ServiceID, LogCapture: checked[index]}
+	}
+	return s.store.InsertLogCaptures(ctx, machineID, kept)
 }
 
 // agentState : seuls ces quatre états viennent d'un agent.
