@@ -157,6 +157,11 @@ var EnvPrefix = strings.ToUpper(ID) + "_"
 // qu'il est là.
 var AgentGuardEnv = EnvPrefix + "AGENT_GUARD"
 
+// TestPlainS3Env est l'indicateur de banc par lequel l'agent admet un stockage
+// S3 en http vers la boucle locale (le MinIO des essais). Jamais posé en
+// production.
+var TestPlainS3Env = EnvPrefix + "TEST_PLAIN_S3"
+
 // repositoryURL est le dépôt publié, qui porte le nom du produit.
 const repositoryURL = "https://github.com/ldesfontaine/" + ID
 
