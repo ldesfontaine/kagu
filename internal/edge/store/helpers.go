@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
 // scanner est satisfait par *sql.Row et *sql.Rows.
@@ -154,4 +156,60 @@ func (db *DB) pairs(ctx context.Context, what, query string) (map[string]string,
 		values[key] = value
 	}
 	return values, rows.Err()
+}
+
+// readMachineSnapshot rend le relevé d'une machine par la lecture read de son
+// relevé ; machine.ErrNotFound si la machine n'existe pas.
+func readMachineSnapshot[S any](ctx context.Context, db *DB, machineID string, read func(ctx context.Context, where string, args ...any) ([]S, error)) (S, error) {
+	var none S
+	var exists int
+	err := db.sql.QueryRowContext(ctx, `SELECT 1 FROM machines WHERE id = ?`, machineID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return none, machine.ErrNotFound
+	}
+	if err != nil {
+		return none, fmt.Errorf("get machine %s: %w", machineID, err)
+	}
+	snapshots, err := read(ctx, `WHERE m.id = ?`, machineID)
+	if err != nil {
+		return none, err
+	}
+	return snapshots[0], nil
+}
+
+// readSnapshots lit les machines choisies par where (une clause constante de
+// ce fichier) avec leur dernier relevé : head est le SELECT du relevé, écrit en
+// clair par son fichier. readParts lit ensuite les parties du relevé de ces
+// machines, que setParts pose sur chaque relevé. label nomme le relevé dans
+// les erreurs.
+func readSnapshots[S, P any](ctx context.Context, db *DB, label, head, table, where string, args []any,
+	scan func(scanner) (S, error),
+	readParts func(ctx context.Context, where string, args ...any) (map[string][]P, error),
+	setParts func(*S, map[string][]P)) ([]S, error) {
+	query := head + ` FROM machines m LEFT JOIN ` + table + ` r ON r.machine_id = m.id ` + where + ` ORDER BY m.name, m.id` // #nosec G202 -- where et table sont des constantes du store.
+	rows, err := db.sql.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list %s reports: %w", label, err)
+	}
+	snapshots, err := collect(rows, scan)
+	if err != nil {
+		return nil, fmt.Errorf("scan %s reports: %w", label, err)
+	}
+	byMachine, err := readParts(ctx, where, args...)
+	if err != nil {
+		return nil, err
+	}
+	for index := range snapshots {
+		setParts(&snapshots[index], byMachine)
+	}
+	return snapshots, nil
+}
+
+// partsOf rend les parties d'une machine ; jamais nil, une machine sans partie
+// en rend une liste vide.
+func partsOf[P any](byMachine map[string][]P, machineID string) []P {
+	if parts := byMachine[machineID]; parts != nil {
+		return parts
+	}
+	return []P{}
 }
