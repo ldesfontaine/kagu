@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/fact/report"
 )
 
 // Snapshot est le dernier relevé d'une machine. ReportedAt est nul tant que
@@ -31,48 +33,24 @@ type Watcher interface {
 	SystemdUnitsChanged(machineID string)
 }
 
+// Service est la forme commune des relevés par machine (report.Service) ;
+// sa lecture de toutes les machines s'appelle All.
 type Service struct {
-	store   Store
-	watcher Watcher
-	logger  *slog.Logger
-	now     func() time.Time
+	*report.Service[Report, Snapshot]
 }
 
 func New(store Store, logger *slog.Logger) *Service {
-	return &Service{store: store, logger: logger, now: time.Now}
+	return &Service{report.New(report.Ports[Report, Snapshot]{
+		Replace: store.ReplaceSystemdUnits,
+		Machine: store.MachineSystemdUnits,
+		All:     store.SystemdUnitsOfMachines,
+	})}
 }
 
 func (s *Service) SetWatcher(watcher Watcher) {
-	s.watcher = watcher
-}
-
-func (s *Service) SetClock(now func() time.Time) {
-	s.now = now
-}
-
-// Record garde le relevé d'une machine à la place du précédent. Un rapport
-// hors bornes est refusé en entier. Rien n'est journalisé à l'audit : c'est
-// une lecture de l'agent, comme ses mesures.
-func (s *Service) Record(ctx context.Context, machineID string, report Report) error {
-	if err := report.Validate(); err != nil {
-		return err
+	if watcher == nil {
+		s.OnChange(nil)
+		return
 	}
-	if err := s.store.ReplaceSystemdUnits(ctx, machineID, report, s.now()); err != nil {
-		return err
-	}
-	if s.watcher != nil {
-		s.watcher.SystemdUnitsChanged(machineID)
-	}
-	return nil
-}
-
-// Machine rend ce que l'agent d'une machine a relevé.
-func (s *Service) Machine(ctx context.Context, machineID string) (Snapshot, error) {
-	return s.store.MachineSystemdUnits(ctx, machineID)
-}
-
-// All rend le relevé de toutes les machines : l'annuaire en tire l'état des
-// unités binaires déclarées.
-func (s *Service) All(ctx context.Context) ([]Snapshot, error) {
-	return s.store.SystemdUnitsOfMachines(ctx)
+	s.OnChange(watcher.SystemdUnitsChanged)
 }
