@@ -425,3 +425,57 @@ func readConfRefOrder(t *testing.T, params json.RawMessage) *agentwire.ActionRes
 	_, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: agentwire.KindDockerUpdate, Params: params}), "/srv/workspace", true)
 	return refused
 }
+
+// R-D4-3 s'applique aussi au fichier rempli : l'armement du retour le garde
+// sous la même borne. Un fichier qui la dépasse une fois rempli est refusé
+// avant toute écriture ; à la borne exacte, il s'écrit et la montée suivante
+// peut l'armer.
+func TestR_D4_3_AFilledFileOutOfBoundsIsRefusedBeforeAnyWrite(t *testing.T) {
+	const valueSize = 4096
+	value := strings.Repeat("v", valueSize)
+	env := "SMTP_PASSWORD=" + value + "\n"
+	sized := func(filledSize int) refFile {
+		reference := "{{kagu:SMTP_PASSWORD}}"
+		padding := strings.Repeat("#", filledSize-valueSize)
+		return refFile{Unit: "app", Name: "msmtprc", Path: "/etc/msmtprc", Content: reference + padding}
+	}
+
+	t.Run("one byte over is refused", func(t *testing.T) {
+		b := newDockerBench(t)
+		deployedRefService(t, b, env)
+		before := treeOf(t, b.root)
+		file := sized(agentwire.MaxConfFileBytes + 1)
+		result := deployRefs(t, b, refJob(t, b, true, []refFile{file}, nil))
+		if result.State != agentwire.ActionRefused || result.Reason != agentwire.ReasonFileFilledTooLarge {
+			t.Fatalf("result %+v, want refused %s", result, agentwire.ReasonFileFilledTooLarge)
+		}
+		if !resultSays(result, "app/msmtprc") {
+			t.Fatalf("the refusal does not name the file: %+v", result)
+		}
+		assertSameTree(t, before, treeOf(t, b.root))
+		if len(b.compose.upDirs) != 1 {
+			t.Fatalf("compose ran after the refusal: %v", b.compose.upDirs)
+		}
+		if resultSays(result, value) {
+			t.Fatal("the value is in the result")
+		}
+	})
+
+	t.Run("the exact bound is written and the next upgrade arms", func(t *testing.T) {
+		b := newSafetyBench(t)
+		writeRefEnv(t, b.dockerBench, env)
+		file := sized(agentwire.MaxConfFileBytes)
+		result := deployRefs(t, b.dockerBench, refJob(t, b.dockerBench, true, []refFile{file}, nil))
+		if result.State != agentwire.ActionSucceeded {
+			t.Fatalf("result %+v", result)
+		}
+		service := b.path("nextcloud")
+		if _, err := b.tools.armRollback(mustOpen(t, service), b.upgradeJob()); err != nil {
+			t.Fatalf("the next upgrade cannot arm: %v", err)
+		}
+		kept := readRefFile(t, filepath.Join(service, "conf.previous", "app", "msmtprc"))
+		if kept != value+strings.Repeat("#", agentwire.MaxConfFileBytes-valueSize) {
+			t.Fatalf("conf.previous holds %d bytes, not the filled file", len(kept))
+		}
+	})
+}

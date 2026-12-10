@@ -233,6 +233,9 @@ const (
 	// (D4 §5). Ce n'est pas le genre « variable_missing » de la liste « à
 	// traiter » : une autre liste fermée.
 	ReasonVariableMissing = "variable_missing"
+	// Un fichier déclaré rempli de ses valeurs dépasse la borne de R-D4-3 :
+	// l'agent refuse avant d'écrire, la clé <unité>/<nom> est dans sa sortie.
+	ReasonFileFilledTooLarge = "file_filled_too_large"
 	// Une montée de version qui n'a pas tenu : l'agent est revenu à la
 	// version d'avant et elle va bien (rolled_back_version) ; docker.rollback
 	// demandé hors d'une fenêtre de santé ouverte (no_pending_update). Quand
@@ -373,7 +376,7 @@ func RefusalReasons() []string {
 		ReasonNoPrevious, ReasonPreviousIdentical, ReasonGuardMissing, ReasonBelowFloor,
 		ReasonRolledBackTimeout, ReasonRolledBackCrash, ReasonRollbackFailed,
 		ReasonServiceDirExists, ReasonServiceDirMissing, ReasonRootNotOurs, ReasonDockerMissing,
-		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonEnvUnread, ReasonSecretWouldOrphanData, ReasonVariableMissing, ReasonRolledBackVersion, ReasonNoPendingUpdate,
+		ReasonComposeTooOld, ReasonDiskFull, ReasonComposeFailed, ReasonEnvUnread, ReasonSecretWouldOrphanData, ReasonVariableMissing, ReasonFileFilledTooLarge, ReasonRolledBackVersion, ReasonNoPendingUpdate,
 		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy, ReasonServiceUnhealthy,
 		ReasonRouteHostReserved,
 		ReasonPathDenied, ReasonDockerDenied,

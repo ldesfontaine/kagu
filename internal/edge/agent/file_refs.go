@@ -33,9 +33,17 @@ func judgeFileRefs(dir *os.Root, job dockerJob) ([]agentwire.OutputLine, error) 
 	}
 	maps.Copy(merged, job.set)
 	for _, file := range job.params.Files {
-		if _, missing := agentwire.FillFileRefs(string(file.Content), merged); missing != "" {
+		filled, missing := agentwire.FillFileRefs(string(file.Content), merged)
+		if missing != "" {
 			return []agentwire.OutputLine{stdout(agentwire.ReasonVariableMissing + " " + missing)},
 				refuseWith(agentwire.ReasonVariableMissing, fmt.Errorf("%s is not in the .env", missing))
+		}
+		// Le fichier rempli est celui que l'armement du retour garde : il tient
+		// la même borne que le déclaré (R-D4-3).
+		if !agentwire.IsConfFileText(filled) {
+			key := agentwire.FileKey(file.Unit, file.Name)
+			return []agentwire.OutputLine{stdout(agentwire.ReasonFileFilledTooLarge + " " + key)},
+				refuseWith(agentwire.ReasonFileFilledTooLarge, fmt.Errorf("%s filled is out of the bounds of a declared file", key))
 		}
 	}
 	return nil, nil

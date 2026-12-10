@@ -968,7 +968,7 @@ func isRefusedBeforeWriting(reason string) bool {
 	switch reason {
 	case agentwire.ReasonServiceDirExists, agentwire.ReasonServiceDirMissing, agentwire.ReasonRootNotOurs,
 		agentwire.ReasonDockerMissing, agentwire.ReasonComposeTooOld, agentwire.ReasonDiskFull,
-		agentwire.ReasonPathOutsideRight, agentwire.ReasonSecretWouldOrphanData, agentwire.ReasonVariableMissing:
+		agentwire.ReasonPathOutsideRight, agentwire.ReasonSecretWouldOrphanData, agentwire.ReasonVariableMissing, agentwire.ReasonFileFilledTooLarge:
 		return true
 	}
 	return false
