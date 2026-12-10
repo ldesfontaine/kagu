@@ -62,6 +62,11 @@ func init() {
 			Reason: access, Audit: audit.APITokenRevoke,
 		},
 		{
+			ID: "verb_request.confirm", Route: "POST /api/verb-requests/{id}/actions/confirm", Body: []string{},
+			Label: "api_token.verb_verb_request_confirm", Summary: "api_token.verb_verb_request_confirm_text",
+			Reason: access, Audit: audit.VerbConfirm,
+		},
+		{
 			ID: "verb_request.reject", Route: "POST /api/verb-requests/{id}/actions/reject", Body: []string{},
 			Label: "api_token.verb_verb_request_reject", Summary: "api_token.verb_verb_request_reject_text",
 			Reason: access, Audit: audit.VerbReject,
@@ -93,6 +98,12 @@ func init() {
 			ID: "machine.threshold.clear", Route: "DELETE /api/machines/{id}/thresholds/{resource}", Body: []string{},
 			Label: "api_token.verb_machine_threshold_clear", Summary: "api_token.verb_machine_threshold_clear_text",
 			Reason: unopened, Audit: audit.SettingsUpdate,
+		},
+		{
+			// La fiche A4 le met au niveau 1 : fermé jusqu'au ticket qui l'ouvre.
+			ID: "images.updates.check", Route: "POST /api/machines/{id}/actions/check-updates", Body: []string{},
+			Label: "api_token.verb_images_updates_check", Summary: "api_token.verb_images_updates_check_text",
+			Reason: unopened, Audit: audit.MachineUpdatesCheck,
 		},
 		{
 			ID: "machine.proxmox.set", Route: "PUT /api/machines/{id}/proxmox", Body: []string{"api_url", "token_id", "token_secret", "pin"},

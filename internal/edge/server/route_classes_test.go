@@ -34,26 +34,7 @@ var notAGesture = routeClass{
 	},
 }
 
-// La liste d'attente : deux gestes que le registre ne sait pas encore
-// inscrire. Tout verbe nomme l'action d'audit sous laquelle il s'écrit
-// (TestRegistry_ThreeListsAgree), et ces deux-là n'en écrivent aucune : la
-// confirmation d'une demande s'écrit sous l'action du geste rejoué (verb.lapse
-// si le jeton ne tient plus), la vérification des images envoie une commande
-// sans ligne d'audit. La fiche A4 en fait des gestes (images.updates.check au
-// niveau 1, confirmer une demande au niveau 3) : leur ligne d'audit est à
-// décider par Lucas, pas ici. Le plafond est figé.
-const writesWithoutAnAuditLineCeiling = 2
-
-var writesWithoutAnAuditLine = routeClass{
-	name:   "writesWithoutAnAuditLine",
-	reason: "geste sans ligne d'audit à lui : le registre exige une action d'audit ; écart soumis à Lucas (T11-01)",
-	routes: []string{
-		"POST /api/machines/{id}/actions/check-updates",
-		"POST /api/verb-requests/{id}/actions/confirm",
-	},
-}
-
-var routeClasses = []routeClass{notAGesture, writesWithoutAnAuditLine}
+var routeClasses = []routeClass{notAGesture}
 
 // unclassedRoutes rend les routes /api/ qui n'ont aucun foyer, ou plusieurs.
 func unclassedRoutes(routes []route) []string {
@@ -166,15 +147,6 @@ func classesOf(key string) []string {
 	return homes
 }
 
-// Une dette ne grandit pas : une route nouvelle entre au registre, une route
-// inscrite sort de la liste et abaisse le plafond.
-func TestR_A4_1_WaitingListNeverGrows(t *testing.T) {
-	if len(writesWithoutAnAuditLine.routes) != writesWithoutAnAuditLineCeiling {
-		t.Errorf("%s : %d routes, plafond %d : une route nouvelle entre au registre ; une route inscrite sort de la liste et abaisse le plafond",
-			writesWithoutAnAuditLine.name, len(writesWithoutAnAuditLine.routes), writesWithoutAnAuditLineCeiling)
-	}
-}
-
 // La garde se prouve sur ses fautes : une route inconnue n'a aucun foyer, et
 // chacun des foyers est vu.
 func TestR_A4_1_GuardCatchesItsFault(t *testing.T) {
@@ -182,10 +154,9 @@ func TestR_A4_1_GuardCatchesItsFault(t *testing.T) {
 		t.Errorf("route inconnue classée : %v", homes)
 	}
 	for key, home := range map[string]string{
-		"GET /api/session":                             "lecture",
-		"GET /api/attention":                           "lecture",
-		"POST /api/auth/login":                         "notAGesture",
-		"POST /api/verb-requests/{id}/actions/confirm": "writesWithoutAnAuditLine",
+		"GET /api/session":     "lecture",
+		"GET /api/attention":   "lecture",
+		"POST /api/auth/login": "notAGesture",
 	} {
 		if homes := classesOf(key); !slices.Equal(homes, []string{home}) {
 			t.Errorf("%s : foyers %v, attendu %s", key, homes, home)
