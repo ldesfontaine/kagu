@@ -39,6 +39,7 @@ var (
 // place : l'annuaire, seul à changer leur machine (R-OBJ-12).
 type Replacer interface {
 	ReplaceMachine(ctx context.Context, lostID, byID string) ([]directory.Service, error)
+	SetServiceLife(ctx context.Context, id string, life directory.Life) error
 }
 
 // SetReplacer branche l'annuaire ; sans lui, « Remplacer par cette machine » ne
@@ -230,7 +231,8 @@ func isLater(pass RunRecord, other []RunRecord) bool {
 // replaceChain rend la chaîne d'un service : le dépôt ouvert à by, la
 // restauration, le redéploiement. Un maillon en échec l'arrête ; le service
 // reste sur by, sans rien d'écrasé (le mode « replace » ne pose qu'un dossier
-// absent).
+// absent). La vie du service, copiée de la machine perdue, dit « running » : un
+// service que la chaîne n'a pas remis en marche passe en échec (R-OBJ-12).
 func (s *Service) replaceChain(subject, byID string, replaced replacedService) func(context.Context) {
 	links := []action.Link{
 		{
@@ -260,14 +262,33 @@ func (s *Service) replaceChain(subject, byID string, replaced replacedService) f
 		key := repoKey{source: byID, destination: replaced.backup.DestinationID}
 		if !s.claimRepo(key) {
 			s.logger.Warn("replace machine: repository busy", "service_id", replaced.service.ID, "subject", subject)
+			s.failReplaced(ctx, replaced.service.ID)
 			return
 		}
 		defer s.releaseRepo(key)
 		if err := s.chain.Chain(ctx, subject, links); err != nil {
 			s.logger.Warn("replace machine: service stopped", "service_id", replaced.service.ID, "subject", subject, "error", err)
+			s.failReplaced(ctx, replaced.service.ID)
 			return
 		}
 		s.logger.Info("replace machine: service restored", "service_id", replaced.service.ID, "subject", subject)
+	}
+}
+
+// failReplaced met en échec un service que la chaîne a laissé « running » : il
+// ne tourne nulle part. Une vie que le redéploiement a déjà posée (retour fait,
+// décision attendue) reste. Écrit même si serve s'arrête : l'état est vrai.
+func (s *Service) failReplaced(ctx context.Context, serviceID string) {
+	ctx = context.WithoutCancel(ctx)
+	service, err := s.store.ResticService(ctx, serviceID)
+	if err != nil || service.Life != string(directory.LifeRunning) {
+		if err != nil {
+			s.logger.Warn("replace machine: read service life", "service_id", serviceID, "error", err)
+		}
+		return
+	}
+	if err := s.replacer.SetServiceLife(ctx, serviceID, directory.LifeFailed); err != nil {
+		s.logger.Warn("replace machine: set service life", "service_id", serviceID, "error", err)
 	}
 }
 

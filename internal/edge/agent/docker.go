@@ -301,9 +301,9 @@ func (t dockerTools) deployService(ctx context.Context, job dockerJob) (output [
 	if base != nil {
 		defer base.Close()
 	}
-	prepared, err := judgeServiceDir(base, job)
+	prepared, refused, err := judgeServiceDir(base, &job)
 	if err != nil {
-		return nil, nil, err
+		return refused, nil, err
 	}
 	if err := t.refuseReservedHost(job); err != nil {
 		return nil, nil, err
@@ -423,29 +423,35 @@ func createRoot(root string) (*os.Root, error) {
 
 // judgeServiceDir : un déploiement veut un dossier neuf, ou le dossier que
 // l'agent a lui-même préparé (prepared, prise en main) ; un redéploiement le
-// dossier de son déploiement.
-func judgeServiceDir(base *os.Root, job dockerJob) (prepared bool, err error) {
+// dossier de son déploiement. Il juge aussi les secrets à tirer (judgeSecrets) :
+// ce qu'ils disent de refus part dans refused, rien n'est écrit.
+func judgeServiceDir(base *os.Root, job *dockerJob) (prepared bool, refused []agentwire.OutputLine, err error) {
 	folder := job.params.Folder
 	var dir *os.Root
 	if base != nil {
 		if dir, err = serviceDir(base, folder, openStages); err != nil {
-			return false, err
+			return false, nil, err
 		}
 	}
 	if dir == nil {
 		if job.update {
-			return false, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", folder))
+			return false, nil, failWith(agentwire.ReasonServiceDirMissing, fmt.Errorf("%s does not exist", folder))
 		}
-		return false, nil
+		refused, err = judgeSecrets(nil, job, false)
+		return false, refused, err
 	}
 	defer dir.Close()
 	if !job.update && !isPreparedByUs(dir, job.params.ServiceID) {
-		return false, failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
+		return false, nil, failWith(agentwire.ReasonServiceDirExists, fmt.Errorf("%s already exists", folder))
 	}
-	if err := judgeDataDirs(dir, job); err != nil {
-		return !job.update, err
+	dataFull, err := judgeDataDirs(dir, *job)
+	if err != nil {
+		return !job.update, nil, err
 	}
-	return !job.update, judgeConfFiles(dir, job)
+	if refused, err = judgeSecrets(dir, job, dataFull); err != nil {
+		return !job.update, refused, err
+	}
+	return !job.update, nil, judgeConfFiles(dir, *job)
 }
 
 // isPreparedByUs : le dossier porte le témoin que l'agent pose en le
@@ -562,17 +568,41 @@ func judgeDirEntry(dir *os.Root, name string) (exists bool, err error) {
 
 // judgeDataDirs lit, avant toute écriture, les dossiers de données d'un
 // service déjà déployé : un lien symbolique à leur place refuse le
-// redéploiement, plutôt que de le voir échouer à moitié.
-func judgeDataDirs(dir *os.Root, job dockerJob) error {
+// redéploiement, plutôt que de le voir échouer à moitié. full dit si l'un des
+// dossiers de l'ordre (data/<unité>) a déjà une entrée : la base y garde ce
+// qu'on lui a donné (R-D3-5).
+func judgeDataDirs(dir *os.Root, job dockerJob) (full bool, err error) {
 	if len(job.params.DataDirs) == 0 {
-		return nil
+		return false, nil
 	}
 	for _, name := range append([]string{dataDirName}, prefixed(dataDirName, job.params.DataDirs)...) {
-		if _, err := judgeDirEntry(dir, name); err != nil {
-			return err
+		exists, err := judgeDirEntry(dir, name)
+		if err != nil {
+			return false, err
+		}
+		if exists && name != dataDirName {
+			filled, err := hasEntry(dir, name)
+			if err != nil {
+				return false, failWith(agentwire.ReasonPathUnwritable, err)
+			}
+			full = full || filled
 		}
 	}
-	return nil
+	return full, nil
+}
+
+// hasEntry dit si le dossier name de dir a au moins une entrée.
+func hasEntry(dir *os.Root, name string) (bool, error) {
+	folder, err := dir.Open(name)
+	if err != nil {
+		return false, err
+	}
+	defer folder.Close()
+	entries, err := folder.ReadDir(1)
+	if errors.Is(err, io.EOF) {
+		return false, nil
+	}
+	return len(entries) > 0, err
 }
 
 func prefixed(dir string, names []string) []string {
@@ -926,7 +956,7 @@ func isRefusedBeforeWriting(reason string) bool {
 	switch reason {
 	case agentwire.ReasonServiceDirExists, agentwire.ReasonServiceDirMissing, agentwire.ReasonRootNotOurs,
 		agentwire.ReasonDockerMissing, agentwire.ReasonComposeTooOld, agentwire.ReasonDiskFull,
-		agentwire.ReasonPathOutsideRight:
+		agentwire.ReasonPathOutsideRight, agentwire.ReasonSecretWouldOrphanData:
 		return true
 	}
 	return false

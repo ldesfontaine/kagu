@@ -6,6 +6,9 @@ import (
 )
 
 func TestCheckEnvChange(t *testing.T) {
+	drawn := func(name string) []GeneratedVariable {
+		return []GeneratedVariable{{Name: name, Generator: GeneratorPassword, Length: 32}}
+	}
 	secret := func(pairs ...string) *DockerSecret {
 		values := map[string]string{}
 		for index := 0; index < len(pairs); index += 2 {
@@ -31,6 +34,21 @@ func TestCheckEnvChange(t *testing.T) {
 		{"un nom hors motif", &EnvChange{Set: []string{"1A"}}, secret("1A", "1"), false},
 		{"une valeur avec guillemet simple", &EnvChange{Set: []string{"A"}}, secret("A", "l'a"), false},
 		{"une valeur vide", &EnvChange{Set: []string{"A"}}, secret("A", ""), true},
+		{"un tirage seul, sans secret", &EnvChange{Generate: drawn("A")}, nil, true},
+		{"un tirage et une valeur posée", &EnvChange{Set: []string{"B"}, Generate: drawn("A")}, secret("B", "1"), true},
+		{"la valeur posée vise le nom tiré", &EnvChange{Set: []string{"A"}, Generate: drawn("A")}, secret("A", "1"), true},
+		{"un tirage seul avec un secret", &EnvChange{Generate: drawn("A")}, secret("A", "1"), false},
+		{"un tirage et un secret d'une autre clé", &EnvChange{Set: []string{"B"}, Generate: drawn("A")}, secret("B", "1", "A", "2"), false},
+		{"un tirage présent et vide", &EnvChange{Set: []string{"B"}, Generate: []GeneratedVariable{}}, secret("B", "1"), false},
+		{"un tirage sans nom ni alias valide", &EnvChange{Generate: drawn("1A")}, nil, false},
+		{"un tireur inconnu", &EnvChange{Generate: []GeneratedVariable{{Name: "A", Generator: "uuid", Length: 32}}}, nil, false},
+		{"une longueur trop courte", &EnvChange{Generate: []GeneratedVariable{{Name: "A", Generator: GeneratorHex, Length: MinGeneratedLength - 1}}}, nil, false},
+		{"une longueur trop longue", &EnvChange{Generate: []GeneratedVariable{{Name: "A", Generator: GeneratorHex, Length: MaxGeneratedLength + 1}}}, nil, false},
+		{"quatre alias", &EnvChange{Generate: []GeneratedVariable{{Name: "A", Aliases: []string{"B", "C", "D", "E"}, Generator: GeneratorHex, Length: 32}}}, nil, true},
+		{"cinq alias", &EnvChange{Generate: []GeneratedVariable{{Name: "A", Aliases: []string{"B", "C", "D", "E", "F"}, Generator: GeneratorHex, Length: 32}}}, nil, false},
+		{"un nom tiré deux fois", &EnvChange{Generate: append(drawn("A"), drawn("A")...)}, nil, false},
+		{"un alias qui est un autre nom tiré", &EnvChange{Generate: []GeneratedVariable{
+			{Name: "A", Aliases: []string{"B"}, Generator: GeneratorHex, Length: 32}, {Name: "B", Generator: GeneratorHex, Length: 32}}}, nil, false},
 	}
 	for _, c := range cases {
 		if got := CheckEnvChange(c.change, c.secret); got != c.ok {
