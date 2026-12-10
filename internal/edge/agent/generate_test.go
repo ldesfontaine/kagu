@@ -17,7 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -114,20 +113,6 @@ func writeMachineEnv(t *testing.T, b *dockerBench, content string) {
 	}
 }
 
-// envValuesOnDisk lit le .env de la machine comme Compose le lit.
-func envValuesOnDisk(t *testing.T, name string) map[string]string {
-	t.Helper()
-	content, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	values, err := dotenv.UnmarshalBytesWithLookup(content, func(string) (string, bool) { return "", false })
-	if err != nil {
-		t.Fatalf("Compose would refuse the .env: %v\n%s", err, content)
-	}
-	return values
-}
-
 // treeOf relève un dossier, octet pour octet : chemin relatif → mode et
 // contenu (ou cible d'un lien).
 func treeOf(t *testing.T, root string) map[string]string {
@@ -201,7 +186,7 @@ func TestR_D3_3_AGeneratedSecretIsDrawnOnTheMachineUnderItsNameAndAliases(t *tes
 	}
 
 	envPath := f.path("nextcloud", ".env")
-	values := envValuesOnDisk(t, envPath)
+	values := readEnvAsCompose(t, envPath)
 	drawn := values["DB_PASSWORD"]
 	if len(drawn) != 32 || !generatorAlphabets["password"].MatchString(drawn) {
 		t.Fatalf("DB_PASSWORD = %q, want 32 letters and digits", drawn)
@@ -243,7 +228,7 @@ func TestR_D3_3_EachGeneratorDrawsItsShapeAtTheAskedLength(t *testing.T) {
 	if _, _, err := b.tools.deployService(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
-	values := envValuesOnDisk(t, b.path("nextcloud", ".env"))
+	values := readEnvAsCompose(t, b.path("nextcloud", ".env"))
 	for _, variable := range generate {
 		value := values[variable.Name]
 		if len(value) != variable.Length || !generatorAlphabets[variable.Generator].MatchString(value) {
@@ -298,7 +283,7 @@ func TestR_D3_3_TheDrawGoesInTheSameMergeAsTheSetValues(t *testing.T) {
 	if _, _, err := b.tools.deployService(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
-	got := envValuesOnDisk(t, b.path("nextcloud", ".env"))
+	got := readEnvAsCompose(t, b.path("nextcloud", ".env"))
 	if got["GARDEE"] != "valeur gardée" || got["SMTP_PASSWORD"] != drawnSetWitness || len(got["DB_PASSWORD"]) != 32 || got["POSTGRES_PASSWORD"] != got["DB_PASSWORD"] {
 		t.Fatalf(".env %q", got)
 	}
@@ -381,7 +366,7 @@ func TestR_D3_5_AnEmptyDataDirLetsTheSecretBeDrawn(t *testing.T) {
 	if last := results[len(results)-1]; last.State != agentwire.ActionSucceeded {
 		t.Fatalf("results %+v", results)
 	}
-	if values := envValuesOnDisk(t, f.path("nextcloud", ".env")); len(values["DB_PASSWORD"]) != 32 {
+	if values := readEnvAsCompose(t, f.path("nextcloud", ".env")); len(values["DB_PASSWORD"]) != 32 {
 		t.Fatalf(".env %q", values)
 	}
 }
@@ -468,7 +453,7 @@ func TestR_SEC_5_NoOrderRemovesAValue(t *testing.T) {
 			t.Errorf("the line %q was dropped:\n%s", line, content)
 		}
 	}
-	values := envValuesOnDisk(t, b.path("nextcloud", ".env"))
+	values := readEnvAsCompose(t, b.path("nextcloud", ".env"))
 	if values["ANCIEN_TIRE"] != "retire-de-la-declaration" || values["GARDEE"] != "valeur gardée" || values["AUTRE"] != "x y" {
 		t.Errorf(".env %q", values)
 	}
@@ -482,7 +467,7 @@ func TestR_SEC_3_AGeneratedValueNeverLeavesTheMachine(t *testing.T) {
 	f := newDockerFlow(t, "docker.deploy")
 	var drawn string
 	f.compose.onUp = func(int) error {
-		drawn = envValuesOnDisk(t, f.path("nextcloud", ".env"))["DB_PASSWORD"]
+		drawn = readEnvAsCompose(t, f.path("nextcloud", ".env"))["DB_PASSWORD"]
 		f.compose.lines = []agentwire.OutputLine{
 			{Stream: "stderr", Line: "db  | FATAL: password authentication failed: " + drawn},
 			{Stream: "stderr", Line: "app | dsn=postgres://u:" + url.QueryEscape(drawn) + "@db"},
