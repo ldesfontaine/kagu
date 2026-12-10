@@ -763,7 +763,7 @@ function ReleasesSample() {
           <RevertWindow serviceID="svc_vitrine" serviceName="vitrine" release={firstRelease} onStarted={() => undefined} onClose={() => setReverting(false)} />
         )}
         <ExposureFindings findings={[{ kind: "privileged", level: "warn" }, { kind: "port_public", level: "info", port: 8080, protocol: "tcp" }]} showNone />
-        <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
+        <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated", stripped: false }] }} />
       </CardBody>
     </Card>
   );

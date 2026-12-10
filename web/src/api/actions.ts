@@ -15,6 +15,8 @@ export interface RunLine {
   at: string;
   stream: string;
   line: string;
+  // Le serveur a remplacé au moins un caractère de la ligne reçue (R-G1-4).
+  stripped: boolean;
 }
 
 export interface ActionRun {

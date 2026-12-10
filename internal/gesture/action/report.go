@@ -105,9 +105,11 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 			return Result{}, fmt.Errorf("%w: output line", ErrReportInvalid)
 		}
 		// L'agent peut être pris : le serveur nettoie lui-même, chaque
-		// caractère retiré devient U+FFFD et la perte se voit.
-		clean, _ := untrusted.Strip(line.Line)
-		output = append(output, LogLine{Stream: line.Stream, Line: clean})
+		// caractère retiré devient U+FFFD et la perte se voit. U+FFFD pèse
+		// jusqu'à trois fois l'octet remplacé : la ligne écrite se reborne.
+		clean, stripped := untrusted.Strip(line.Line)
+		clean = untrusted.Bound(clean, agentwire.MaxOutputLineBytes)
+		output = append(output, LogLine{Stream: line.Stream, Line: clean, Stripped: stripped})
 	}
 	steps, err := readSteps(reported.Steps)
 	if err != nil {

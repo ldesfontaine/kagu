@@ -1149,7 +1149,7 @@ const actionRun = shape<ActionRun>("ActionRun", {
   requested_at: value,
   not_after: value,
   finished_at: value,
-  output: shape<RunLine>("RunLine", { at: value, stream: value, line: value }),
+  output: shape<RunLine>("RunLine", { at: value, stream: value, line: value, stripped: value }),
   fix: optional(refusalFix),
 });
 

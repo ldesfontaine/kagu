@@ -388,7 +388,8 @@ func TestAgentStream_ConfirmsAPendingAgentUpdate(t *testing.T) {
 
 // R-G1-4 (part « filtré ») : une séquence de terminal, un lien OSC 8, un
 // caractère bidi ou un C1 dans la sortie d'un ordre n'arrive ni en base ni
-// à l'écran ; le rapport reste accepté.
+// à l'écran ; le rapport reste accepté, le marqueur de filtrage est posé, et
+// la ligne filtrée tient encore dans sa borne.
 func TestR_G1_4_OrderOutputIsStrippedOfControlCharacters(t *testing.T) {
 	server := newTestServer(t)
 	enrolled, private := server.enroll(t, "vps-paris-1", remoteID)
@@ -404,29 +405,45 @@ func TestR_G1_4_OrderOutputIsStrippedOfControlCharacters(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &sent); err != nil {
 		t.Fatal(err)
 	}
-	hostile := "a\x1b[2Jb\x1b]8;;http://evil\x07c\u202ed\u009be"
+	hostile := "a\x1b[2Jb\x1b]8;;https://example.org\x07c\u202ed\u009be"
+	swollen := strings.Repeat("\x1b", agentwire.MaxOutputLineBytes)
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{
-		RunID: sent.ID, State: agentwire.ActionSucceeded, Output: []agentwire.OutputLine{{Stream: "stdout", Line: hostile}, {Stream: "stderr", Line: "clean"}},
+		RunID: sent.ID, State: agentwire.ActionSucceeded, Output: []agentwire.OutputLine{
+			{Stream: "stdout", Line: hostile}, {Stream: "stderr", Line: "clean"}, {Stream: "stdout", Line: swollen},
+		},
 	}}}
 	if got := server.agentPost(session, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
 		t.Fatalf("signal: %d %s", got.Code, got.Body.String())
 	}
 
 	runs, err := server.db.ListActionRuns(context.Background(), action.Query{Limit: 10})
-	if err != nil || len(runs) != 1 || len(runs[0].Output) != 2 {
+	if err != nil || len(runs) != 1 || len(runs[0].Output) != 3 {
 		t.Fatalf("runs %+v %v", runs, err)
 	}
-	for _, body := range []string{runs[0].Output[0].Line, callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String()} {
-		for _, forbidden := range []string{"\x1b", "\x07", "\u202e", "\u009b", `\u001b`, `\u202e`, `\u009b`} {
+	stored := runs[0].Output
+	listed := callAPI(server.Server, http.MethodGet, "/api/actions", nil)
+	for _, body := range []string{stored[0].Line, stored[2].Line, listed.Body.String()} {
+		for _, forbidden := range []string{"\x1b", "\x07", "\u202e", "\u009b", `\u001b`, `\u0007`, `\u202e`, `\u009b`} {
 			if strings.Contains(body, forbidden) {
-				t.Errorf("%q survived in %q", forbidden, body)
+				t.Errorf("%q survived in %.80q", forbidden, body)
 			}
 		}
 	}
-	if want := "a�[2Jb�]8;;http://evil�c�d�e"; runs[0].Output[0].Line != want {
-		t.Errorf("line %q, want %q", runs[0].Output[0].Line, want)
+	if want := "a�[2Jb�]8;;https://example.org�c�d�e"; stored[0].Line != want || !stored[0].Stripped {
+		t.Errorf("line %q stripped %v, want %q marked", stored[0].Line, stored[0].Stripped, want)
 	}
-	if runs[0].Output[1].Line != "clean" {
-		t.Errorf("a clean line was touched: %q", runs[0].Output[1].Line)
+	if stored[1].Line != "clean" || stored[1].Stripped {
+		t.Errorf("a clean line was touched: %+v", stored[1])
+	}
+	if len(stored[2].Line) > agentwire.MaxOutputLineBytes || !stored[2].Stripped {
+		t.Errorf("stripped line of %d bytes over %d, marked %v", len(stored[2].Line), agentwire.MaxOutputLineBytes, stored[2].Stripped)
+	}
+
+	var list actionsResponse
+	if err := json.Unmarshal(listed.Body.Bytes(), &list); err != nil || len(list.Runs) != 1 {
+		t.Fatalf("list %s %v", listed.Body.String(), err)
+	}
+	if lines := list.Runs[0].Output; lines[0].Line != stored[0].Line || !lines[0].Stripped || lines[1].Stripped {
+		t.Errorf("api lines %+v", lines)
 	}
 }
