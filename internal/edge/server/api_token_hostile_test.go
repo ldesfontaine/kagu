@@ -10,6 +10,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 )
 
 // Les tests hostiles de la non-suppression, couche 1 : un jeton à qui
@@ -141,7 +142,7 @@ func TestHostileToken_NoPasswordOfTheLinkLeaksOnAnyOutput(t *testing.T) {
 	places := map[string]string{
 		"replies":       strings.Join(replies, "\n"),
 		"journal":       bench.logs.String(),
-		"database dump": dumpDatabase(t, bench.testServer),
+		"database dump": testkit.DumpDatabase(t, bench.state.Name()),
 		"operator view": callAPI(bench.Server, http.MethodGet, "/api/backups/overview", nil).Body.String() +
 			callAPI(bench.Server, http.MethodGet, "/api/audit?limit=500", nil).Body.String() +
 			callAPI(bench.Server, http.MethodGet, "/api/verb-requests", nil).Body.String(),

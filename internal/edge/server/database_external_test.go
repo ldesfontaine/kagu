@@ -16,6 +16,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -378,7 +379,7 @@ func TestR_E3_5_TheDatabaseNightLeaksNoSecret(t *testing.T) {
 	} {
 		for place, content := range map[string]string{
 			"paramètres de backup.receive": string(receive.Params), "paramètres de restic.backup": string(folder.Params),
-			"journal": bench.logs.String(), "base": dumpDatabase(t, bench.testServer),
+			"journal": bench.logs.String(), "base": testkit.DumpDatabase(t, bench.state.Name()),
 			"audit": callAPI(bench.Server, http.MethodGet, "/api/audit?limit=500", nil).Body.String(),
 		} {
 			if strings.Contains(content, witness) {

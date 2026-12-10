@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -257,7 +258,7 @@ func TestR_SEC_1_TheServerKnowsOnlyTheNames(t *testing.T) {
 	if refused.Code != http.StatusBadRequest {
 		t.Fatalf("a declaration with a value: %d %s, want 400", refused.Code, refused.Body.String())
 	}
-	if strings.Contains(dumpDatabase(t, server.testServer), variableWitness) {
+	if strings.Contains(testkit.DumpDatabase(t, server.state.Name()), variableWitness) {
 		t.Fatal("the value is kept in the database")
 	}
 

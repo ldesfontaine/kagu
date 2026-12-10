@@ -2,11 +2,19 @@ package testkit
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
+	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	_ "modernc.org/sqlite"
 )
 
 // SkipOutsideCI arrête le test faute d'un prérequis : un échec quand la
@@ -80,4 +88,56 @@ func MustJSON(t testing.TB, value any) []byte {
 		t.Fatal(err)
 	}
 	return encoded
+}
+
+// DumpDatabase relit chaque table de la base du dossier d'état, chaque valeur
+// en texte : ce qu'un « sqlite3 .dump » montrerait. La liste des tables vient
+// de sqlite_master, une table ajoutée demain est lue sans retoucher le test.
+func DumpDatabase(t testing.TB, stateDir string) string {
+	t.Helper()
+	path := filepath.Join(stateDir, brand.DatabaseFile)
+	reader, err := sql.Open("sqlite", "file:"+path+"?"+url.Values{"mode": {"ro"}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	tables, err := reader.Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tables.Next() {
+		var name string
+		if err := tables.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	_ = tables.Close()
+	var dump strings.Builder
+	for _, name := range names {
+		rows, err := reader.Query(`SELECT * FROM "` + name + `"`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns, _ := rows.Columns()
+		for rows.Next() {
+			values := make([]any, len(columns))
+			pointers := make([]any, len(columns))
+			for index := range values {
+				pointers[index] = &values[index]
+			}
+			if err := rows.Scan(pointers...); err != nil {
+				t.Fatal(err)
+			}
+			for _, value := range values {
+				if raw, isBytes := value.([]byte); isBytes {
+					value = string(raw)
+				}
+				fmt.Fprintf(&dump, "%s: %v\n", name, value)
+			}
+		}
+		_ = rows.Close()
+	}
+	return dump.String()
 }
