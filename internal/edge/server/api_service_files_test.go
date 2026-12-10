@@ -173,15 +173,20 @@ func TestServiceFiles_ListAndGetOne(t *testing.T) {
 	}
 }
 
-// R-A4-15, R-GESTE-7 : le texte d'un fichier n'a pas encore sa forme marquée
-// (T11-02) ; aucun jeton ne le lit, quelle que soit sa portée.
-func TestServiceFiles_NoTokenReadsTheText(t *testing.T) {
+// R-GESTE-7 : un jeton lit les fichiers (niveau 0), jamais leur texte tant
+// qu'il n'a pas sa forme marquée (T11-02) ; la personne, elle, le lit.
+func TestServiceFiles_ATokenReadsTheFilesNeverTheText(t *testing.T) {
 	b := newDeclareBench(t)
 	b.seedFiles(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: "events {}\n"})
+	// Témoin : la session lit le texte ; sans lui, le test ne prouve rien.
+	if files := b.readFiles(t); len(files) != 1 || files[0].Content != "events {}\n" {
+		t.Fatalf("the operator does not read the text: %+v", files)
+	}
 	for _, path := range []string{b.filesPath(), b.filesPath() + "/app/nginx.conf"} {
 		got := callBearerWith(b.Server, http.MethodGet, path, b.bearer, "")
-		if got.Code != http.StatusForbidden || strings.Contains(got.Body.String(), "events") {
-			t.Errorf("%s: %d %s, want 403 without the text", path, got.Code, got.Body.String())
+		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "nginx.conf") ||
+			strings.Contains(got.Body.String(), "events") {
+			t.Errorf("%s: %d %s, want 200 with the name, without the text", path, got.Code, got.Body.String())
 		}
 	}
 }

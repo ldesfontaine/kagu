@@ -47,9 +47,9 @@ function render(files: ServiceFile[]): string {
 }
 
 describe("L'onglet Fichiers", () => {
-  test("files.intro en tête ; par fichier : nom, chemin, unité, taille", () => {
+  test("par fichier : nom, chemin, unité, taille ; files.intro attend l'éditeur", () => {
     const markup = render([file("nginx.conf", {})]);
-    expect(markup).toContain("files.intro");
+    expect(markup).not.toContain("files.intro");
     for (const text of ["nginx.conf", "/etc/nginx.conf", ">web<", "12 o"]) {
       expect(markup, text).toContain(text);
     }

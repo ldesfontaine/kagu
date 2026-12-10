@@ -13,8 +13,11 @@ function render(value: string): string {
 }
 
 describe("ServiceFileEditor", () => {
-  test("un numéro par ligne, le texte tel quel, la phrase du montage en lecture seule", () => {
+  test("files.intro en tête, un numéro par ligne, le texte tel quel, la phrase du montage dessous", () => {
     const markup = render("a\nb\nc");
+    expect(markup.indexOf("files.intro")).toBeGreaterThan(-1);
+    expect(markup.indexOf("files.intro")).toBeLessThan(markup.indexOf("<textarea"));
+    expect(markup.indexOf("files.mount")).toBeGreaterThan(markup.indexOf("</textarea>"));
     expect(markup.match(/<span class="line">/g)).toHaveLength(3);
     expect(markup).toContain("files.mount");
     expect(markup).toContain('aria-label="nginx.conf"');

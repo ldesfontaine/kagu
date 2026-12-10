@@ -7,8 +7,8 @@ import { Note } from "./Card";
 import { Textarea } from "./Field";
 import "./ServiceFileEditor.scss";
 
-// L'éditeur d'un fichier de configuration (D4, 06 §4.6) : une zone de texte et,
-// à sa gauche, les numéros de ligne. Il montre le fichier déclaré, avec ses
+// L'éditeur d'un fichier de configuration (D4, 06 §4.6) : files.intro en tête,
+// une zone de texte et, à sa gauche, les numéros de ligne ; files.mount dessous. Il montre le fichier déclaré, avec ses
 // {{…}} : le fichier rempli n'existe que sur la machine. Une ligne qui
 // ressemble à un secret a son numéro marqué et sa phrase sous l'éditeur, avec
 // « Remplacer par une variable » ; la variable se crée à l'enregistrement.
@@ -33,6 +33,7 @@ export function ServiceFileEditor({
   const lines = value.split("\n").map((_, index) => index + 1);
   return (
     <div className="file-editor">
+      <p className="secondary">{t("files.intro")}</p>
       <div className="file-editor-box">
         <div className="file-editor-margin" ref={margin} aria-hidden="true">
           {lines.map((line) => (

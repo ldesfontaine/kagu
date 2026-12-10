@@ -36,9 +36,6 @@ export function FilesTab({ service, files }: { service: DeclaredService; files: 
     <>
       <Card>
         <CardHeader title={t("files.tab")} aside={<Button small icon="plus" onClick={() => setAdding(true)}>{t("service.add_file")}</Button>} />
-        <CardBody>
-          <p className="secondary">{t("files.intro")}</p>
-        </CardBody>
         <Table>
           <thead>
             <tr>

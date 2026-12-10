@@ -14,9 +14,10 @@ import (
 // (PUT du service) : un fichier relu porte son empreinte, read_sha256 dans le
 // corps, et une modification partie d'une autre est refusée (R-D4-7).
 //
-// Ces routes ne sont pas ouvertes aux jetons : le contenu est un texte que
-// Kagu n'a pas écrit, et la forme marquée qui le rend à un jeton naît avec
-// T11-02 (R-GESTE-7), comme celle de la réponse d'une sonde.
+// Ces routes sont ouvertes aux jetons (niveau 0) : un jeton lit les noms,
+// chemins, tailles, empreintes et références, jamais le contenu. Le contenu
+// est un texte que Kagu n'a pas écrit ; la forme marquée qui le rend à un
+// jeton naît avec T11-02 (R-GESTE-7), comme celle de la réponse d'une sonde.
 
 type serviceFileJSON struct {
 	Unit string `json:"unit"`
@@ -93,7 +94,19 @@ func (s *Server) readServiceFiles(w http.ResponseWriter, r *http.Request) ([]ser
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return nil, false
 	}
-	return serviceFilesOf(service, pending), true
+	files := serviceFilesOf(service, pending)
+	if _, byToken := apiTokenFrom(r.Context()); byToken {
+		withoutContent(files)
+	}
+	return files, true
+}
+
+// withoutContent retire le contenu des fichiers rendus à un jeton : sans la
+// marque non fiable (T11-02), le texte ne sort pas (R-GESTE-7).
+func withoutContent(files []serviceFileJSON) {
+	for index := range files {
+		files[index].Content = ""
+	}
 }
 
 // listServiceFiles rend les fichiers déclarés d'un service.
