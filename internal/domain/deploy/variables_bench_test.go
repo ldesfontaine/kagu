@@ -27,7 +27,7 @@ type declaredVariable struct {
 }
 
 // withVariables pose les variables déclarées sur le service.
-func withVariables(service directory.Service, variables ...declaredVariable) (directory.Service, bool) {
+func withVariables(service directory.Service, variables ...declaredVariable) directory.Service {
 	for _, variable := range variables {
 		birth := directory.BirthTyped
 		if variable.generated {
@@ -38,5 +38,5 @@ func withVariables(service directory.Service, variables ...declaredVariable) (di
 			Declared: true, Present: variable.present != nil && *variable.present,
 		})
 	}
-	return service, true
+	return service
 }

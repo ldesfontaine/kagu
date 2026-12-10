@@ -287,16 +287,14 @@ func TestR_D3_8_AMissingRequiredVariableThatIsNotDrawnIsRefusedBeforeSending(t *
 	}{
 		{"obligatoire saisie, manque", declaredVariable{name: "SMTP_PASSWORD", required: true, present: missing}, nil, true},
 		{"obligatoire saisie, posée par ce geste", declaredVariable{name: "SMTP_PASSWORD", required: true, present: missing}, map[string]string{"SMTP_PASSWORD": "valeur"}, false},
+		{"obligatoire saisie, un autre nom posé", declaredVariable{name: "SMTP_PASSWORD", required: true, present: missing}, map[string]string{"SMTP_HINT": "x"}, true},
 		{"obligatoire saisie, vue sur la machine", declaredVariable{name: "SMTP_PASSWORD", required: true, present: seen}, nil, false},
 		{"obligatoire tirée, manque", declaredVariable{name: "DB_PASSWORD", required: true, generated: true, present: missing}, nil, false},
 		{"facultative saisie, manque", declaredVariable{name: "SMTP_PASSWORD", present: missing}, nil, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			service, ok := withVariables(nextcloud(), c.variable)
-			if !ok {
-				t.Skip("PREP T06-25 : en attente des variables déclarées de T06-24 (Service.Variables)")
-			}
+			service := withVariables(nextcloud(), c.variable)
 			sender := &fakeSender{}
 			s := deploy.New(fakeServices{service: service}, nil, &fakeMachines{status: activeMachine("observe,docker.deploy")}, &fakeRuns{}, nil, sender, slog.New(slog.DiscardHandler))
 			_, err := sendVariables(context.Background(), s, serviceID, c.variables, false)
