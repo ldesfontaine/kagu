@@ -183,7 +183,7 @@ func TestAPI_HostConnections_SeededValuesAreInNoOutput(t *testing.T) {
 		}
 		outputs[path] = got.Body.String()
 	}
-	for _, route := range readRouteKeys() {
+	for _, route := range openReadRouteKeys() {
 		if strings.Contains(route, "{id}") {
 			continue
 		}

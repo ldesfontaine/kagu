@@ -82,18 +82,21 @@ func callBearerWith(server *Server, method, path, bearer, peer string, headers .
 	return recorder
 }
 
-// readRouteKeys rend la route de chaque lecture du registre, « GET /api/... ».
-func readRouteKeys() []string {
+// openReadRouteKeys rend la route de chaque lecture du registre ouverte aux
+// jetons, « GET /api/... ».
+func openReadRouteKeys() []string {
 	var keys []string
 	for _, reading := range verb.Default.Readings() {
-		keys = append(keys, reading.Route)
+		if reading.Token {
+			keys = append(keys, reading.Route)
+		}
 	}
 	return keys
 }
 
-func isRegisteredRead(method, pattern string) bool {
-	_, found := verb.Default.ReadByRoute(method + " " + pattern)
-	return found
+func isOpenRead(method, pattern string) bool {
+	found, registered := verb.Default.ReadByRoute(method + " " + pattern)
+	return registered && found.Token
 }
 
 // Chaque lecture de la liste fermée répond à un jeton : 200, ou 404 pour un
@@ -105,7 +108,7 @@ func TestAPIToken_ReadsEveryAllowlistedRoute(t *testing.T) {
 		boxes = append(boxes, reading.ID)
 	}
 	bearer := server.issueReadToken(t, "mcp-maison", boxes...)
-	for _, entry := range readRouteKeys() {
+	for _, entry := range openReadRouteKeys() {
 		method, pattern, _ := strings.Cut(entry, " ")
 		path := concretePath(pattern)
 		got := callBearerWith(server.Server, method, path, bearer, "")
@@ -122,7 +125,7 @@ func TestAPIToken_RefusesEveryOtherRoute(t *testing.T) {
 	bearer := server.issueAPIToken(t, "mcp-maison")
 	checked := 0
 	for _, route := range server.routes() {
-		if route.method == anyMethod || !strings.HasPrefix(route.pattern, "/api/") || isRegisteredRead(route.method, route.pattern) {
+		if route.method == anyMethod || !strings.HasPrefix(route.pattern, "/api/") || isOpenRead(route.method, route.pattern) {
 			continue
 		}
 		checked++
@@ -147,7 +150,7 @@ func TestAPIToken_AllowlistNamesRealRoutes(t *testing.T) {
 	for _, route := range server.routes() {
 		real[route.method+" "+route.pattern] = true
 	}
-	for _, entry := range readRouteKeys() {
+	for _, entry := range openReadRouteKeys() {
 		if !real[entry] {
 			t.Errorf("%q is not a route of the server", entry)
 		}

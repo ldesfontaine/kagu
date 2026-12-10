@@ -7,9 +7,12 @@ import (
 	"strings"
 )
 
-// Reading est une lecture de niveau 0 (R-A4-2) : une route lisible par jeton,
-// nommée au registre sans être un verbe. Un jeton la lit s'il a la lecture ;
-// on ne la coche pas. Route est « GET /api/... ».
+// Reading est une lecture de niveau 0 (R-A4-2) : une route nommée au
+// registre sans être un verbe. Ouverte aux jetons (Token), un jeton la lit
+// s'il a la lecture ; on ne la coche pas. Fermée, elle reste à l'écran, et
+// Reason dit pourquoi (une clé de catalogue), comme pour un verbe. Route est
+// « GET /api/... », ou « POST /api/... » pour une lecture à corps qui
+// n'écrit rien (R-A4-2).
 //
 // Une lecture qui livre ce que des tiers ont écrit (les journaux d'un
 // conteneur) a sa case à part : Box est vrai, ID est la case que l'opérateur
@@ -18,6 +21,8 @@ import (
 type Reading struct {
 	ID      string
 	Route   string
+	Token   bool
+	Reason  string
 	Box     bool
 	Label   string
 	Summary string
@@ -27,8 +32,10 @@ type Reading struct {
 const LogsRead = "logs.read"
 
 var (
-	ErrReadRouteInvalid = errors.New("verb: a reading is a GET on /api/")
+	ErrReadRouteInvalid = errors.New("verb: a reading is a GET or a POST on /api/")
 	ErrReadBoxCatalog   = errors.New("verb: a reading with its own box has label and summary keys, and one without has none")
+	ErrReadReason       = errors.New("verb: a reading closed to tokens says why, an open one does not")
+	ErrReadBoxClosed    = errors.New("verb: a reading with its own box is open to tokens")
 )
 
 // RegisterRead ajoute une lecture. Son nom et sa route ne sont ceux d'aucun
@@ -38,8 +45,14 @@ func (r *Registry) RegisterRead(reading Reading) error {
 	if !idPattern.MatchString(reading.ID) {
 		return fmt.Errorf("%w: %q", ErrIDInvalid, reading.ID)
 	}
-	if !strings.HasPrefix(reading.Route, "GET /api/") {
+	if !strings.HasPrefix(reading.Route, "GET /api/") && !strings.HasPrefix(reading.Route, "POST /api/") {
 		return fmt.Errorf("%w: %q", ErrReadRouteInvalid, reading.Route)
+	}
+	if reading.Token == (reading.Reason != "") {
+		return fmt.Errorf("%w: %s", ErrReadReason, reading.ID)
+	}
+	if reading.Box && !reading.Token {
+		return fmt.Errorf("%w: %s", ErrReadBoxClosed, reading.ID)
 	}
 	hasCatalog := reading.Label != "" && reading.Summary != ""
 	hasNone := reading.Label == "" && reading.Summary == ""
@@ -72,7 +85,7 @@ func (r *Registry) LookupRead(id string) (Reading, bool) {
 	return r.readings[index], true
 }
 
-// ReadByRoute rend la lecture que cette route ouvre aux jetons.
+// ReadByRoute rend la lecture de cette route, ouverte aux jetons ou non.
 func (r *Registry) ReadByRoute(route string) (Reading, bool) {
 	index := slices.IndexFunc(r.readings, func(reading Reading) bool { return reading.Route == route })
 	if index < 0 {

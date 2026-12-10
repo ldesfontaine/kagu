@@ -3922,7 +3922,7 @@ aussi le rapprochement et le direct de l'annuaire.
 | Ce qui | Comment |
 | --- | --- |
 | Le geste | `POST /api/directory/services/{id}/actions/revert-with-data`, corps `{number, name}` : verbe `service.revert_with_data`, **niveau 3**, fermé aux jetons (403, avant le handler). `name` est le nom du service, retapé (`422 deploy.revert_name_mismatch`). Réponse `202 {machine_id, backup_id, subject}` : la restauration en place que la chaîne mène |
-| Les étapes | Celles de la restauration en place qu'il mène : `GET /api/machines/{machine_id}/restic-backups/{backup_id}/restorations/{subject}`, `{steps, finished, note}`. **Aucune route de plus** : la lecture reste dans `readsClosedToTokens` sans relever son plafond (54). Lecture de session, fermée aux jetons. Un sujet d'une autre sauvegarde, ou qui n'est pas une restauration : 404 |
+| Les étapes | Celles de la restauration en place qu'il mène : `GET /api/machines/{machine_id}/restic-backups/{backup_id}/restorations/{subject}`, `{steps, finished, note}`. **Aucune route de plus** : lecture de niveau 0 du registre (`restic.restoration.steps.read`), fermée aux jetons : elle ne sert qu'un geste de niveau 3. Un sujet d'une autre sauvegarde, ou qui n'est pas une restauration : 404 |
 | Quand il s'ouvre | `deploy.Service.RevertDataRefusals`, rendu par la liste des versions (`revert_data_refusal`, vide si ouvert) ; l'historique des sauvegardes est lu **une fois par liste**, pas par version. Il s'ouvre quand une sauvegarde **réussie** du service a fini **avant la demande du déploiement qui a remplacé** la version visée. Ce déploiement est `deploy.ReplacedBy` : la première version plus récente qui n'est ni en échec ni refusée (elle n'a rien remplacé : la précédente tournait encore). La sauvegarde est `restic.RestorePointsBefore` (`RestorePointBefore` pour une seule), parmi les lignes du service : si ce déploiement a commencé par sa sauvegarde d'avant (T09-11), le passage dont le `run_id` est celui du **premier maillon** de sa chaîne `deploy:` (`deploy.backupBeforeRunOf`, lu par `store.ChainStepsOfRun` depuis le `run_id` de la version) ; sinon le dernier passage réussi dont `finished_at` ≤ `requested_at` de cette version. Le `run_id` ne dépend pas de l'horloge de l'agent qui date la fin du passage. **Aucune colonne** : `restic_runs`, `service_releases` et `gesture_steps` suffisent (ARB-78). Sans passage de cette époque : `restic.restore_no_point` ; passage sans l'instantané de chaque partie : `restic.restore_no_snapshot`, on ne saute pas à un plus ancien |
 | La chaîne | `deploy.Service.RevertWithData`, `action.Chain` sous le sujet que `restic.PrepareRestoreInPlace` tire, celui d'une restauration en place (`restore:<sauvegarde>:<id>`), dans cet ordre lu dans `gesture_steps` : arrêter le service s'il tourne (`step.restore.stop`), instantané de sûreté (`step.restore.safety`), `restic.restore` **en place** avec l'identifiant de chaque partie du passage choisi (`step.restore.data`), `docker.update` vers la version, épinglée par ses empreintes, sans la sauvegarde d'avant déploiement (`step.files`, audit `backup_before: skipped` : l'état présent est déjà gardé), santé (`step.restore.health`, le maillon de la restauration en place) |
 | Qui écrit quoi | La chaîne est écrite dans `deploy` ; ses maillons « sûreté » et « données » sont ceux de `restic` (`PrepareRestoreInPlace` : `InPlaceRestore{Subject, Safety, Data, Release}`, les mêmes que ceux de `RestoreInPlace`), qui juge aussi le droit, l'agent et réserve le dépôt. Le **déploiement de la version** est `deploy.prepareRevert` + `sendOrder`, ce que `Revert` envoie |
@@ -6134,8 +6134,8 @@ front écrit) :
   des services, que les jetons lisent, ne les porte pas.
   `POST /api/directory/services/{id}/addresses/actions/check` refait le verdict et
   le rend. **Session seule**, hors du registre des verbes : une lecture par POST
-  (`service.address.check`), fermée aux jetons dans `readsClosedToTokens` (49
-  lectures, ARB-28, ARB-49) jusqu'à T11-01, qui l'inscrit au niveau 0.
+  (`service.address.check`), inscrite au niveau 0 et fermée aux jetons tant que
+  le texte reçu de la sonde n'est pas marqué (R-A4-15, ARB-28).
 - **L'état d'une adresse** a une seule définition : `Verdict.Tone`, le ton de sa
   pire ligne (`idle` si rien n'a été essayé) ; `Verdict.IsBad` (rouge) en tire
   « en défaut ». L'API rend `tone` sur chaque adresse, la liste « à traiter »
@@ -6157,8 +6157,8 @@ dit l'enregistrement à poser et vérifie.
 | Forme | `machine.ParseBaseDomain`, `machine.ParsePublicName` : un nom de domaine ASCII, mis en forme par `shape.CanonicalHost` (majuscules et point final : le même domaine), au moins deux labels, ni adresse IP, ni joker, ni schéma, port ou chemin : sinon `machine.base_domain_invalid` / `machine.public_name_invalid` (422). Un nom accentué s'écrit en `xn--`. Deux écritures du même nom sont le même domaine : `machine.base_domain_taken` (ARB-49, point 6) |
 | DNS générique public | Un nom sous `sslip.io` ou `nip.io` (liste fermée de D9, jugée par label entier : `mysslip.io` passe) est l'adresse d'office, niveau 3 : refusé `base_domain.generic_needs_interface` (422), pour le domaine de base **et** le nom public (ARB-49, point 4) |
 | Un domaine, une machine | L'index `machines_base_domain` (unique sur la valeur non vide) est le seul juge : le store traduit sa violation en `machine.base_domain_taken` (409), rien n'est écrit (R-D5-23). Le nom public n'est pas unique |
-| Adresse proposée | `directory.ProposeAddress` : `<service>.<base>` dans l'environnement principal (`main = 1`) ou pour un service non rangé, `<service>-<env>.<base>` ailleurs, `<projet>-<service>` quand le projet porte un autre nom (R-D5-6) ; rien sans domaine de base. Elle ne compare rien : un hôte pris se refuse à l'écriture (`address.host_taken`, T07-05). Rendue par la fiche d'un service (`proposed_address`) et, pour un service en déclaration, par `GET /api/directory/address-proposal?machine_id=&project_id=&environment_id=&name=` (session seule, `readsClosedToTokens`) |
-| Vérifier | `POST /api/machines/{id}/actions/check-base-domain` (session seule, `readsClosedToTokens`) : **une** résolution d'un nom tiré au hasard, `kagu-<ident.New>.<base>`, auquel seul l'enregistrement générique répond ; aucune connexion, rien d'écrit. Valide quand il ne pointe que vers une adresse publique de la machine ; vers ailleurs : `warn` (derrière une box, c'est normal) ; vers `egress.Forbidden`/`egress.Private` : `danger` ; sans réponse : la phrase du générique à poser, CNAME `*.<base>` vers le nom public, sinon A vers l'adresse de la machine. Le domaine se pose d'abord, « Vérifier » lit : l'écran enchaîne les deux en un geste |
+| Adresse proposée | `directory.ProposeAddress` : `<service>.<base>` dans l'environnement principal (`main = 1`) ou pour un service non rangé, `<service>-<env>.<base>` ailleurs, `<projet>-<service>` quand le projet porte un autre nom (R-D5-6) ; rien sans domaine de base. Elle ne compare rien : un hôte pris se refuse à l'écriture (`address.host_taken`, T07-05). Rendue par la fiche d'un service (`proposed_address`) et, pour un service en déclaration, par `GET /api/directory/address-proposal?machine_id=&project_id=&environment_id=&name=` (session seule : lecture du registre `directory.address_proposal.read`, fermée aux jetons) |
+| Vérifier | `POST /api/machines/{id}/actions/check-base-domain` (session seule : lecture du registre `machine.base_domain.check`, fermée aux jetons) : **une** résolution d'un nom tiré au hasard, `kagu-<ident.New>.<base>`, auquel seul l'enregistrement générique répond ; aucune connexion, rien d'écrit. Valide quand il ne pointe que vers une adresse publique de la machine ; vers ailleurs : `warn` (derrière une box, c'est normal) ; vers `egress.Forbidden`/`egress.Private` : `danger` ; sans réponse : la phrase du générique à poser, CNAME `*.<base>` vers le nom public, sinon A vers l'adresse de la machine. Le domaine se pose d'abord, « Vérifier » lit : l'écran enchaîne les deux en un geste |
 | Phrase d'une adresse qui ne résout pas | Avec un nom public : un **CNAME** vers lui, sauf pour un domaine nu, qui n'en admet pas ; sinon un **A** vers l'adresse publique de la machine, ou la phrase de la box sans adresse publique (jamais une adresse privée). « Domaine nu » = le nom porte des NS (`LookupNS` de la bibliothèque standard : `client.example.org`, `client.shop.example.org`, un sous-domaine délégué) ; le DNS muet donne un A, qui vaut partout. Une requête NS de plus, sur le seul nom déjà résolu |
 | Écran | La fiche de la machine (bloc « Domaine de base », fenêtre `/machines/{id}/domaine`) ; « Premiers pas » (`base_domain`, faite dès qu'une machine en a un, mène à la fiche de la machine Kagu) ; « Nouveau service » (l'adresse qui sera donnée, ou « Donner un domaine de base ») |
 
@@ -6835,7 +6835,7 @@ jetons lisent la même fonction.
   les plus graves puis les plus récentes, services par nom).
 - **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
   object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
-  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors des lectures du registre, un
+  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : lecture du registre fermée aux jetons, un
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
@@ -6893,7 +6893,7 @@ quelles, la faite cochée et grisée, les autres avec un lien vers leur geste.
 
 - **Route** : `GET /api/first-steps` → `{"steps": [{step, done, screen}]}`,
   dans l'ordre de `firststeps.Steps`. **Vide quand tout est fait** : la carte
-  disparaît. Session seulement : hors des lectures du registre, un jeton reçoit 403.
+  disparaît. Session seulement : lecture du registre fermée aux jetons, un jeton reçoit 403.
   Sujets du direct : `machines`, `backups`, `actions`, `directory` ; le code
   n'a pas de sujet, la page le relit à son ouverture.
 - **« Donner un domaine de base »** n'existe pas encore : le domaine de base
@@ -7621,13 +7621,33 @@ toute requête `/api/…` : mcp-maison joint Kagu par l'IP de `listen`
 en `403 bad_host`.
 
 **Les lectures de niveau 0** (`verb.Default.Readings()`, `internal/gesture/verb/reads.go`) :
-42 lectures, toutes en `GET`, **nommées au registre** à côté des verbes (`Reading` : un
-nom, une route ; ce n'est pas un verbe, on ne la coche pas, R-A4-2). Il n'y a plus
-de seconde liste : `tokenAccessOf` lit le registre. Un test (`TestR_GESTE_1_*`,
+chaque lecture de l'API est **nommée au registre** à côté des verbes (`Reading` : un
+nom, une route ; ce n'est pas un verbe, on ne la coche pas, R-A4-2). 42 sont ouvertes
+aux jetons (`Token`), toutes en `GET` ; les autres sont fermées et disent pourquoi
+(`Reason`) : champs venus d'ailleurs pas encore marqués (R-A4-15), accès, plan d'un
+geste qu'aucun jeton ne porte, ou plus large qu'une portée. Deux lectures se font
+par `POST` (`service.address.check`, `machine.base_domain.check`), fermées. Il n'y a
+plus de seconde liste : `tokenAccessOf` lit le registre. Un test (`TestR_GESTE_1_*`,
 `TestAPIToken_*`) vérifie que chaque entrée est une vraie route et que **toute
 autre route de l'API, y compris `POST /api/settings/api-tokens`, répond 403 à un
 jeton `read`**. C'est une liste blanche : une route ajoutée plus tard est fermée
 aux jetons par défaut. Le doré `verbs.golden.json` porte les lectures (clé `reads`).
+
+**Toute route `/api/` est classée** (R-A4-1, `TestR_A4_1_EveryAPIRouteIsClassed`,
+`internal/edge/server/route_classes_test.go`) : un verbe ou une lecture du
+registre, ou la courte liste « pas un geste » (session, catalogue de langue, flux
+d'événements, fourre-tout 404). Les écritures de la personne connectée qu'aucune
+fiche n'ouvre aux jetons sont au registre au **niveau 3**, fermées, avec leur
+raison (`internal/gesture/verb/operator.go`) ; le niveau 3 ne change rien à
+l'écran, seul le niveau 4 redemande le mot de passe. Une route ajoutée sans
+classement fait échouer le test. Reste une liste d'attente de **deux** gestes
+sans ligne d'audit à eux, que le registre ne sait pas inscrire (tout verbe nomme
+son action d'audit) : `POST /api/machines/{id}/actions/check-updates`
+(`images.updates.check` de la fiche A4) et
+`POST /api/verb-requests/{id}/actions/confirm` ; leur ligne est à décider par
+Lucas. Coût : le doré du registre passe de quelques dizaines à plus de cent
+entrées, et chaque geste fermé porte deux textes par langue que rien n'affiche
+encore.
 
 **La case « lire les journaux »** (`logs.read`, R-A4-2) : `GET /api/containers/{id}/logs`
 livre ce que des tiers ont écrit ; c'est la seule lecture qui a sa case
@@ -8163,7 +8183,7 @@ l'inverse comme garde-fou.
 
 **L'audit** garde les deux acteurs. `verb.request` (acteur `api`, le jeton, `on_behalf_of`) quand la demande est déposée ; `verb.reject` (acteur de l'opérateur) au refus ; `verb.expire` (acteur `rule:verb_requests`) à l'échéance ; `verb.lapse` (acteur de l'opérateur) quand le jeton ne tient plus à la confirmation. Le geste confirmé s'écrit sous l'**opérateur** par son composant (`machine.delete`), avec `details.request_id` (posé par le `Recorder` depuis le contexte, jamais par le geste) et `details.on_behalf_of` de la demande. La confirmation n'a pas de ligne à elle : `request_id` relie le geste à sa demande, et la demande au jeton. Les détails des lignes `verb.*` : `verb` et `object_id`, jamais le corps.
 
-Coût : un agent qui demande ne sait pas, par la réponse `202`, si l'opérateur a confirmé ; il ne peut pas non plus relire sa demande (`GET /api/verb-requests` est une route d'opérateur, absente des lectures du registre). L'opérateur qui ne regarde pas la vue d'ensemble laisse la demande échoir. Les demandes survivent à un redémarrage (elles sont en base) mais pas à la révocation du jeton.
+Coût : un agent qui demande ne sait pas, par la réponse `202`, si l'opérateur a confirmé ; il ne peut pas non plus relire sa demande (`GET /api/verb-requests` est une lecture du registre fermée aux jetons). L'opérateur qui ne regarde pas la vue d'ensemble laisse la demande échoir. Les demandes survivent à un redémarrage (elles sont en base) mais pas à la révocation du jeton.
 
 ### Ce qu'un jeton ne voit pas
 
@@ -8747,7 +8767,7 @@ formes de l'API, rien n'a été relu côté mcp-maison).
 | `edges[].source` (`compose`, `link`) **disparaît** | `GET /api/machines/{id}/network` (jeton ouvert), `GET /api/network` | Lire `edges[].signal` (`depends_on`, `container_link`, `operator`) ; un client qui lisait `source` ne trouve plus rien |
 | `edges[]` d'une dépendance gagne `link_id`, `nature`, `proof`, `stale` | idem | Afficher la preuve et « ancien » ; champs absents d'une arête publique |
 | `GET /api/network` gagne `links[]` | route d'opérateur seul | *Remplacé par R1 : voir « La carte Réseau de la vue d'ensemble »* |
-| `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut une lecture au registre (`verb/reads.go`) |
+| `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut ouvrir sa lecture du registre (`service.links.read`, `verb/reads.go`) |
 | `POST /api/directory/links`, `DELETE /api/directory/links/{id}` | verbes `link.declare`, `link.remove` (niveau 1, l'un inverse de l'autre, T05-17) | La réponse du verbe porte `object_id`, l'identifiant du lien, à passer au retrait ; la route de l'opérateur répond `201` `{"id": …}` au lieu de `204` |
 | `links` du détail d'un service (sondes, composants de statut) | inchangé | Rien : même nom, autre sens que la carte Liens ; l'écran l'appelle « Ce qui le lie » |
 | Audit : objet `link`, actions `link.create`, `link.delete` | `GET /api/audit` | Les connaître dans les filtres et les libellés |

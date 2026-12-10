@@ -9,7 +9,7 @@ import (
 )
 
 // tokenAccess dit ce qu'un jeton d'API peut faire d'une route : la lire (une
-// lecture de niveau 0 du registre, internal/gesture/verb), ou la déclencher
+// lecture de niveau 0 du registre ouverte aux jetons, internal/gesture/verb), ou la déclencher
 // par un verbe du registre ouvert aux jetons, tel que cette route le voit. Une
 // route qui n'est ni l'un ni l'autre lui est fermée, quelle que soit sa
 // portée : c'est la liste blanche, une route ajoutée plus tard l'est par
@@ -30,7 +30,7 @@ func (access tokenAccess) isVerb() bool {
 
 func tokenAccessOf(method, pattern string) tokenAccess {
 	var access tokenAccess
-	if found, ok := verb.Default.ReadByRoute(method + " " + pattern); ok {
+	if found, ok := verb.Default.ReadByRoute(method + " " + pattern); ok && found.Token {
 		access.reading = found
 	}
 	if found, ok := verb.Default.ByRoute(method + " " + pattern); ok && found.Token {

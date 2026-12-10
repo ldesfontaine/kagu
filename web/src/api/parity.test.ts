@@ -32,6 +32,7 @@ interface Reading {
   id: string;
   route: string;
   level: number;
+  token: boolean;
   box: boolean;
 }
 
@@ -60,7 +61,9 @@ test("chaque lecture de niveau 0 du registre est une lecture servie, sans autre 
   expect(registry.reads.length).toBeGreaterThan(0);
   const unserved = registry.reads.filter((reading) => !serverRoutes.includes(reading.route)).map((reading) => reading.id);
   expect(unserved).toEqual([]);
-  expect(registry.reads.filter((reading) => reading.level !== 0 || !reading.route.startsWith("GET /api/"))).toEqual([]);
+  expect(registry.reads.filter((reading) => reading.level !== 0 || !/^(GET|POST) \/api\//.test(reading.route))).toEqual([]);
+  // Un jeton ne lit que par un GET ; une lecture par POST reste fermée.
+  expect(registry.reads.filter((reading) => reading.token && !reading.route.startsWith("GET /api/"))).toEqual([]);
   // Un jeton porte ses verbes et ses cases dans une seule liste : un nom ne sert qu'une fois.
   const verbNames = new Set(verbs.map((verb) => verb.id));
   const readNames = registry.reads.map((reading) => reading.id);
