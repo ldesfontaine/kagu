@@ -216,7 +216,20 @@ var (
 var (
 	ErrFormsAmbiguous = errors.New("verb: two routes of a verb have the same params")
 	ErrBoundedLevel   = errors.New("verb: only a verb of level 1 open to tokens is bounded")
+	ErrValueField     = errors.New("verb: a body never has a field for a value")
 )
+
+// Aucun agent IA ne pose une valeur (R-SEC-4, R-D3-4) ; aucun verbe n'a donc
+// de champ pour elle, une demande à confirmer non plus (son corps est celui
+// du verbe). Les noms se comparent sans la casse : encoding/json lit
+// « Variables » dans le champ variables.
+var valueFields = []string{"variables", "env", "value"}
+
+// IsValueField dit si un champ de corps porterait une valeur : le registre
+// n'en déclare aucun, la porte des jetons le refuse par son nom.
+func IsValueField(name string) bool {
+	return slices.ContainsFunc(valueFields, func(reserved string) bool { return strings.EqualFold(name, reserved) })
+}
 
 // Registry est la liste des verbes. L'ordre d'enregistrement est celui de
 // l'interface.
@@ -240,6 +253,9 @@ func (r *Registry) Register(v Verb) error {
 	}
 	if v.Into != "" && !slices.Contains(targetsWithAnObject, v.Into) {
 		return fmt.Errorf("%w: %s", ErrTargetInvalid, v.ID)
+	}
+	if slices.ContainsFunc(v.Body, IsValueField) {
+		return fmt.Errorf("%w: %s", ErrValueField, v.ID)
 	}
 	if v.Label == "" || v.Summary == "" {
 		return fmt.Errorf("%w: %s", ErrCatalogMissing, v.ID)
