@@ -188,7 +188,8 @@ func TestR_SEC_2_TheSecretKeysAreExactlyEnvChangeSet(t *testing.T) {
 // L'agent rejuge chaque nom et chaque valeur, même signés : le serveur les
 // refuse à la saisie (domain/deploy), un serveur compromis ne fait pas écrire
 // une ligne que Compose lirait autrement. Nom au motif de D3 §5 ; valeur de
-// 4 Kio au plus, sans retour à la ligne, sans ' ni caractère nul (D3 §5).
+// 4 Kio au plus, sans retour à la ligne, sans ' ni caractère nul, ni antislash
+// final impair (D3 §5).
 func TestR_SEC_2_TheAgentRejudgesEachNameAndValue(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -207,6 +208,7 @@ func TestR_SEC_2_TheAgentRejudgesEachNameAndValue(t *testing.T) {
 		{"valeur à caractère nul", map[string]string{"A": "a\x00b"}},
 		{"valeur de 4 Kio et un octet", map[string]string{"A": strings.Repeat("v", 4<<10+1)}},
 		{"valeur qui n'est pas de l'UTF-8", map[string]string{"A": "\xff\xfe"}},
+		{"valeur qui finit par un antislash impair", map[string]string{"A": `x\`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -222,7 +224,7 @@ func TestR_SEC_2_TheAgentRejudgesEachNameAndValue(t *testing.T) {
 
 	// Le témoin : la plus grande valeur admise, avec ce que Compose lirait
 	// autrement sans guillemets simples, passe.
-	edge := map[string]string{"a_minuscule": strings.Repeat("v", 4<<10-len(" #$\"\\")) + " #$\"\\"}
+	edge := map[string]string{"a_minuscule": strings.Repeat("v", 4<<10-len(" #$\\\"")) + " #$\\\""}
 	judged, err := decodeOrder(changeOrder(1, agentwire.KindDockerDeploy, namesOf(edge), edge))
 	if err != nil {
 		t.Fatalf("a valid change does not decode: %v", err)
@@ -491,6 +493,7 @@ func TestEnvLine_SingleQuotesKeepEveryCharacterForCompose(t *testing.T) {
 		"$HOME ${X} $$",
 		`"guillemets doubles"`,
 		`anti\slash \n`,
+		`fin\\`,
 		"\ttabulation",
 		"é€ hors ASCII",
 	} {
@@ -499,7 +502,7 @@ func TestEnvLine_SingleQuotesKeepEveryCharacterForCompose(t *testing.T) {
 			t.Errorf("%q read as %q (%v)", value, parsed["A"], err)
 		}
 	}
-	for _, value := range []string{"l'apostrophe", "fin'"} {
+	for _, value := range []string{"l'apostrophe", "fin'", `fin\`} {
 		parsed, err := dotenv.UnmarshalBytesWithLookup([]byte("A='"+value+"'\n"), noEnvironment)
 		if err == nil && parsed["A"] == value {
 			t.Errorf("%q would be writable between single quotes: the refusal is not needed", value)

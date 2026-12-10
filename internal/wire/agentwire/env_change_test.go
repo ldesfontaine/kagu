@@ -59,7 +59,9 @@ func TestCheckEnvChange(t *testing.T) {
 
 func TestIsSettableValue(t *testing.T) {
 	cases := map[string]bool{
-		"un espace # $HOME \"doubles\" \\":           true,
+		"un espace # $HOME \"doubles\" \\":           false,
+		`finit par deux antislashs\\`:                true,
+		`finit par un antislash\`:                    false,
 		strings.Repeat("v", MaxSettableValueBytes):   true,
 		strings.Repeat("v", MaxSettableValueBytes+1): false,
 		"a\nb":         false,
