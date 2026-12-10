@@ -3218,7 +3218,7 @@ refusé, rejeu refusé au dépôt (400, `in_place` est un champ inconnu), passag
 | Par service | Dépôt de l'ancienne machine ouvert, `data/` et `.env` restaurés dans le dossier absent (`restic.restore` en place), puis `docker.update` sans `.env` envoyé : aucun secret tiré (R-E3-11). |
 | Clé du serveur | Une ligne `agent trust set server-key` par machine qui ne l'a pas ; jamais `add` (R-A3-14). |
 
-| Machine Kagu | `setup --restore` (S3 seulement) : base et `secret.key` de la dernière archive du dépôt `…-local`, ouvert par le mot de passe que la clé de secours dérive ; `server.key` neuve tirée par `serve` ; agent local ré-enrôlé sur `local` (`local-enrollment/replacement`, l'ancien révoqué) ; puis le geste sur `local` lui-même (`local-machine/replace`), qui ne déplace rien. |
+| Machine Kagu | `setup --restore` (S3 seulement) : la question du domaine d'abord, comme `setup` (vide : accès local), puis base et `secret.key` de la dernière archive du dépôt `…-local`, ouvert par le mot de passe que la clé de secours dérive ; `server.key` neuve tirée par `serve` ; agent local ré-enrôlé sur `local` (`local-enrollment/replacement`, l'ancien révoqué) ; puis le geste sur `local` lui-même (`local-machine/replace`), qui ne déplace rien. |
 | Secrets des dépôts | Les identifiants et le mot de passe du dépôt de la machine perdue sont rescellés pour la ligne de la nouvelle, dans la transaction. |
 
 Coût : une destination SFTP ne se relit pas par `setup --restore` (la clé SSH

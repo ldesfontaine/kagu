@@ -184,6 +184,7 @@ Lignes sur `3e79bb1`. Tests lus, pas lancés.
 | --- | --- | --- |
 | E3 §3 : `setup --restore` demande « l'adresse du stockage, les identifiants » | S3 seulement ; une destination SFTP est refusée par la forme de l'adresse : la clé SSH de la machine perdue était dans son agent | Lucas : accepter, ou un ticket qui fait saisir la clé SSH |
 | E3 §3, B1 : les lignes `trust` « à l'accueil » | Imprimées par `setup --restore`, rendues par la route du geste (fenêtre de la fiche) ; la carte « Ordres » de chaque fiche porte déjà la ligne (`api_actions.go`, `TrustLine`). Pas de genre « À traiter » | Lucas : accepter, ou un ticket de genre « À traiter » |
+| B1:165, E3:48 et E09-13 ne disent rien du domaine de l'interface | `setup --restore` pose la question du domaine comme un `setup` neuf (R-B1-1, réponse vide = accès local), avant celles de la destination ; le domaine n'est lu nulle part dans la base restaurée. Choix (a) d'ARB-156 | Lucas : accepter ; B1:165 et E09-13 sont à réécrire dans le dossier (lecture seule ici). Coût : le domaine se retape, il ne se relit pas du proxy restauré (choix b) |
 | R-E3-4 : la phrase de la base dérivée de la clé de secours (`kagu/database`) | Aucun code ne pose cette phrase ; `setup --restore` l'essaie d'abord, puis demande la phrase choisie à la main | Ticket : poser la phrase dérivée à la création d'une destination quand la base n'en a pas |
 
 ## Non vérifié

@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/agent"
 	"github.com/ldesfontaine/kagu/internal/edge/config"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -86,6 +87,10 @@ type setupBench struct {
 	// setup --restore : le terminal sans écho et la destination externe.
 	secrets terminalOpener
 	storage databaseFetcher
+	// publicURL et judge : serve sert un domaine, dont le verdict est celui
+	// du banc (sans réseau) ; vides : l'accès local.
+	publicURL string
+	judge     directory.AddressJudge
 }
 
 func newSetupBench(t *testing.T) *setupBench {
@@ -169,7 +174,9 @@ func (b *setupBench) started(unit string) {
 func (b *setupBench) startServe() {
 	t := b.t
 	logger := slog.New(slog.NewTextHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	_, parts, srv := realServerLogging(t, b.paths.stateDir, logger, b.trustReleaseKeys)
+	cfg := config.Default()
+	cfg.StateDir, cfg.PublicURL = b.paths.stateDir, b.publicURL
+	_, parts, srv := realServerConfigured(t, cfg, logger, nil, b.trustReleaseKeys, b.useJudge)
 	parts.actions.SetKey(action.GenerateKey())
 	hostname, _ := os.Hostname()
 	parts.machines.SetServerHost(hostinfo.HostFingerprint(), hostname)
@@ -184,6 +191,13 @@ func (b *setupBench) startServe() {
 		t.Fatal("the agent socket did not open")
 	}
 	t.Cleanup(func() { _ = agents.Close() })
+}
+
+// useJudge branche le verdict du banc, quand il en porte un.
+func (b *setupBench) useJudge(parts *components) {
+	if b.judge != nil {
+		parts.declared.SetAddressJudge(b.judge)
+	}
 }
 
 // trustReleaseKeys donne à la bibliothèque de serve les clés de test du banc.
@@ -997,11 +1011,17 @@ func TestR_B1_17_SetupRefusesAGenericDNSName(t *testing.T) {
 // setupTerminal répond Entrée à la question du domaine (accès local), qui
 // vient la première, puis donne à chaque question suivante sa réponse.
 func setupTerminal(answers string) terminalOpener {
+	return domainThen("", answers)
+}
+
+// domainThen répond domain à la question du domaine, première ouverture du
+// terminal, puis answers aux ouvertures suivantes.
+func domainThen(domain, answers string) terminalOpener {
 	opened := 0
 	return func() (io.ReadCloser, error) {
 		opened++
 		if opened == 1 {
-			return fakeTerminal("\n")()
+			return fakeTerminal(domain + "\n")()
 		}
 		return fakeTerminal(answers)()
 	}
