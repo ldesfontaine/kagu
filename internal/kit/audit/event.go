@@ -72,6 +72,8 @@ const (
 	ObjectManifest ObjectKind = "manifest"
 	// Des modèles importés au catalogue.
 	ObjectCatalog ObjectKind = "catalog"
+	// Le journal lui-même : sa purge.
+	ObjectAudit ObjectKind = "audit"
 )
 
 func ObjectKinds() []ObjectKind {
@@ -81,7 +83,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectChannel, ObjectMute, ObjectAlert, ObjectSettings, ObjectAuth,
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
-		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog,
+		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog, ObjectAudit,
 	}
 }
 
@@ -328,6 +330,11 @@ const (
 	// Une archive de modèles importée (R-D6-4) : son empreinte et les noms des
 	// modèles rangés, jamais leurs textes.
 	CatalogImport Action = "catalog.import"
+
+	// Des lignes du journal purgées, écrite avant l'effacement : l'empreinte
+	// de la dernière ligne effacée (last_deleted_hash) et leur nombre, pour
+	// que la chaîne reste vérifiable.
+	AuditPurge Action = "audit.purge"
 )
 
 func Actions() []Action {
@@ -360,7 +367,7 @@ func Actions() []Action {
 		VerbRequest, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
-		EnvironmentBackupSet, ManifestApply, CatalogImport,
+		EnvironmentBackupSet, ManifestApply, CatalogImport, AuditPurge,
 	}
 }
 

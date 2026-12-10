@@ -3231,7 +3231,7 @@ server_time = "Heure du serveur : %s. Si votre téléphone ne dit pas la même, 
 
 # La commande « admin » : les gestes de root par la socket du serveur.
 [admin]
-usage = "Usage : {command} admin <geste> [-config chemin], en root sur la machine {product}. Le serveur doit tourner : la commande lui parle par la socket de state_dir.\n\n  setup-code                               tire le code de première configuration : 8 chiffres, 30 minutes, un seul usage\n  reset-password                           refait le mot de passe du compte (demandé deux fois) et ferme toutes les sessions\n  reset-totp                               retire le code à six chiffres (téléphone perdu)\n  unlock                                   remet à zéro les échecs du compte : lève la suspension du code et le ralentissement\n  auth-mode native -username <nom>         passe à la connexion par compte (mot de passe demandé deux fois)\n  auth-mode forward [-header Remote-User]  passe derrière un SSO qui pose cet en-tête\n  sessions close-all                       ferme toutes les sessions de l'interface\n  tokens revoke-all                        révoque tous les jetons d'API"
+usage = "Usage : {command} admin <geste> [-config chemin], en root sur la machine {product}. Le serveur doit tourner : la commande lui parle par la socket de state_dir.\n\n  setup-code                               tire le code de première configuration : 8 chiffres, 30 minutes, un seul usage\n  reset-password                           refait le mot de passe du compte (demandé deux fois) et ferme toutes les sessions\n  reset-totp                               retire le code à six chiffres (téléphone perdu)\n  unlock                                   remet à zéro les échecs du compte : lève la suspension du code et le ralentissement\n  auth-mode native -username <nom>         passe à la connexion par compte (mot de passe demandé deux fois)\n  auth-mode forward [-header Remote-User]  passe derrière un SSO qui pose cet en-tête\n  sessions close-all                       ferme toutes les sessions de l'interface\n  tokens revoke-all                        révoque tous les jetons d'API\n  audit verify                             relit la chaîne du journal d'audit (sans le serveur) et nomme la ligne rompue"
 missing = "Geste manquant."
 unknown = "Geste inconnu : %s."
 root_only = "Réservé à root : relancez la commande avec sudo."
@@ -3251,6 +3251,11 @@ mode_native_done = "Connexion par compte, identifiant « %s ». Sessions fermée
 mode_forward_done = "Derrière un SSO, en-tête d'identité %s. Sessions fermées : %d. Si le SSO ne pose pas cet en-tête, l'interface refuse tout le monde : sudo {command} admin auth-mode native ramène un compte."
 sessions_closed = "Sessions fermées : %d."
 tokens_revoked = "Jetons d'API révoqués : %d."
+audit_verify_done = "Journal d'audit : chaîne intacte, %d lignes vérifiées."
+audit_verify_broken = "Journal d'audit : chaîne rompue à la ligne %d : %s"
+audit_break_altered = "la ligne ne correspond plus à son empreinte, elle a été modifiée."
+audit_break_missing = "la ligne qui la précède a été effacée sans purge."
+audit_break_unchained = "cette ligne n'a pas d'empreinte alors que la chaîne a commencé."
 state_dir_open = "state_dir %s est ouvert au groupe ou aux autres (droits %s) : la base et le canal local de root y seraient à leur portée. Le serveur ne démarre pas. Fermez-le : chmod 700 %s"
 listen_without_https = "listen = \"%s\" n'est pas une adresse de boucle locale, et aucun mandataire HTTPS n'est déclaré : sans HTTPS, l'interface n'écoute que sur la machine elle-même. Le serveur ne démarre pas. Écrivez listen = \"127.0.0.1:8080\" et passez par le tunnel SSH, ou, derrière un mandataire HTTPS, public_url = \"https://<domaine>\" et trusted_proxies = [\"<adresse du mandataire>/32\"]"
 
@@ -3673,6 +3678,7 @@ object_restic_destination = "Destination externe"
 object_environment = "Environnement"
 object_manifest = "Fichier de l'annuaire"
 object_catalog = "Catalogue"
+object_audit = "Journal d'audit"
 verb_enroll = "Enrôlement"
 verb_reenroll = "Ré-enrôlement"
 verb_delete = "Suppression"
