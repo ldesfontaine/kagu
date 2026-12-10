@@ -33,7 +33,7 @@ var (
 
 // Lives est ce que la chaîne demande au service déployé : s'arrêter et repartir
 // (le composant deploy, T06-12) ; dire s'il est sain (T09-16) ; être redéployé,
-// sans .env envoyé (env nil : celui que la restauration a posé reste) ni
+// sans variable posée (variables nil : celui que la restauration a posé reste) ni
 // sauvegarde d'avant, à la place d'une machine perdue (R-E3-11) ; et dire
 // d'avance si la machine qui prend la place pourra le redéployer (la règle du
 // droit reste à deploy).
@@ -41,7 +41,7 @@ type Lives interface {
 	Stop(ctx context.Context, serviceID string) (action.Run, error)
 	Start(ctx context.Context, serviceID string) (action.Run, error)
 	Health(ctx context.Context, serviceID string) (action.Run, error)
-	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error)
 	JudgeRedeployOn(ctx context.Context, serviceID string, target machine.Status) error
 }
 

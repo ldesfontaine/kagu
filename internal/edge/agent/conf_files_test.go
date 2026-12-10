@@ -337,14 +337,14 @@ func TestConfFiles_TheListNeverRemovesOutsideConf(t *testing.T) {
 	b := newDockerBench(t)
 	c := readConfCase(t, "per-file")
 	job := b.confJob(t, c, false)
-	job.env, job.hasEnv, job.params.EnvSent = "CLE=valeur\n", true, true // gitleaks:allow
+	setEnv(&job, map[string]string{"CLE": "valeur"}) // gitleaks:allow
 	if _, _, err := b.tools.deployService(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(cleanTempDir(t), "keep")
 	writeConfText(t, outside, "garder\n")
 	keep := map[string]string{
-		b.path("site", ".env"):                  "CLE=valeur\n", // gitleaks:allow
+		b.path("site", ".env"):                  "CLE='valeur'\n", // gitleaks:allow
 		b.path("site", "data-keep"):             "garder\n",
 		b.path("site", "conf", "web", "a.conf"): "garder\n",
 		outside:                                 "garder\n",

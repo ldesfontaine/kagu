@@ -135,6 +135,7 @@ func TestDeploy_AnAgentBelowTheCurrentRevisionIsTooOld(t *testing.T) {
 		"docker.deploy@1": {string(agentwire.KindDockerDeploy): 1, string(agentwire.KindDockerUpdate): 1},
 		"docker.update@1": {string(agentwire.KindDockerDeploy): agentwire.DockerDeployRevision, string(agentwire.KindDockerUpdate): 1},
 		"@2 des deux":     {string(agentwire.KindDockerDeploy): 2, string(agentwire.KindDockerUpdate): 2},
+		"@7 des deux":     {string(agentwire.KindDockerDeploy): 7, string(agentwire.KindDockerUpdate): 7},
 		"nothing":         nil,
 	} {
 		service, declarations, sender := folderBench(wordpress(), kinds)

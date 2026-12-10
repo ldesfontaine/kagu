@@ -221,7 +221,8 @@ const (
 	ReasonComposeFailed     = "compose_failed"
 	// docker.env_names n'a pas lu le .env d'un conteneur : pas de Compose, un
 	// dossier hors de la forme d'un chemin simple, un .env absent, qui n'est
-	// pas un fichier ordinaire, trop grand ou que dotenv refuse.
+	// pas un fichier ordinaire, trop grand ou que dotenv refuse. Le même refus
+	// pour docker.deploy|update qui ne peut pas fusionner le .env de la machine.
 	ReasonEnvUnread = "env_unread"
 	// Une montée de version qui n'a pas tenu : l'agent est revenu à la
 	// version d'avant et elle va bien (rolled_back_version) ; docker.rollback

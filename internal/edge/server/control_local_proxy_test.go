@@ -27,7 +27,7 @@ type recordingDeployer struct {
 	deployed  []string
 }
 
-func (d *recordingDeployer) Deploy(ctx context.Context, serviceID string, _ *string, _ string, _ bool) (action.Run, error) {
+func (d *recordingDeployer) Deploy(ctx context.Context, serviceID string, _ map[string]string, _ string, _ bool) (action.Run, error) {
 	d.mu.Lock()
 	d.deployed = append(d.deployed, serviceID)
 	d.mu.Unlock()

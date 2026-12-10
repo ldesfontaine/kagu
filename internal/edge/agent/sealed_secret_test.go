@@ -150,11 +150,11 @@ func TestR_D3_10_AReenrolledAgentCannotOpenAnOlderField(t *testing.T) {
 // dans un fichier de son état.
 func TestR_SEC_2_TheWitnessIsOnlyInTheEnvOfTheMachine(t *testing.T) {
 	f := newDockerFlow(t, "docker.deploy")
-	const witness = "TEMOIN_SEC_2=valeur-temoin-qui-ne-vit-que-dans-le-env\n" // gitleaks:allow
+	const witness = "valeur-temoin-qui-ne-vit-que-dans-le-env" // gitleaks:allow
 	body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{
-		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
+		ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvChange: &agentwire.EnvChange{Set: []string{"TEMOIN_SEC_2"}},
 	})
-	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: witness})
+	body.Secret, _ = json.Marshal(agentwire.DockerSecret{Set: map[string]string{"TEMOIN_SEC_2": witness}})
 	f.runner.receive(f.signed(t, body))
 	results := f.until(t, body.RunID)
 	if last := results[len(results)-1]; last.State != agentwire.ActionSucceeded {

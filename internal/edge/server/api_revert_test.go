@@ -207,12 +207,13 @@ func TestR_D2_3_ARevertThatNeedsAMissingVariableIsRefusedBeforeSending(t *testin
 	digests := agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64)}
 	deploy := func(path string, names ...string) {
 		t.Helper()
-		// Le .env joint porte les noms : le serveur ne juge pas ce qu'il ne lit pas.
-		env := "UNRELATED=1\n"
-		for _, name := range names {
-			env += name + "=x\n"
+		// Un nom posé par le geste voyage avec lui (R-D3-8) : sans lui, le
+		// déploiement serait refusé avant l'envoi.
+		body := map[string]any{}
+		if len(names) > 0 {
+			body["variables"] = map[string]string{names[0]: "valeur-exemple"}
 		}
-		sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+path, map[string]any{"env": env})
+		sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+path, body)
 		if sent.Code != http.StatusCreated {
 			t.Fatalf("%s: %d %s", path, sent.Code, sent.Body.String())
 		}
@@ -290,7 +291,7 @@ func TestR_D2_3_ARevertToAVersionWithoutTheMissingVariablePasses(t *testing.T) {
 	deploy("/actions/deploy", map[string]any{}) // 1 : aucune variable attendue
 	b.declareVariables(t, service.ID, typedSecret("SMTP_PASSWORD", true))
 	// 2 : attend SMTP_PASSWORD, que l'agent ne rapporte jamais vue.
-	deploy("/actions/redeploy", map[string]any{"env": "SMTP_PASSWORD=x\n"})
+	deploy("/actions/redeploy", map[string]any{"variables": map[string]string{"SMTP_PASSWORD": "valeur-exemple"}})
 
 	if got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{}); errorCode(t, got) != "deploy.variable_missing" {
 		t.Fatalf("redeploy: %d %s, want the variable missing", got.Code, got.Body.String())

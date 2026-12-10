@@ -82,7 +82,8 @@ func (b *variablesBench) declareVariables(t *testing.T, serviceID string, variab
 }
 
 // reportEnvNames joue un déploiement du service par la route (un
-// redéploiement une fois le premier fait), puis le rapport de son agent dont
+// redéploiement une fois le premier fait, avec les variables qui manquent),
+// puis le rapport de son agent dont
 // l'.env porte ces noms (la section deploy de T06-17).
 func (b *variablesBench) reportEnvNames(t *testing.T, serviceID string, names ...string) {
 	t.Helper()
@@ -94,12 +95,15 @@ func (b *variablesBench) reportEnvNames(t *testing.T, serviceID string, names ..
 	if service.HasFolder() {
 		gesture = "/actions/redeploy"
 	}
-	// Le .env joint porte les noms : le serveur ne juge pas ce qu'il ne lit pas.
-	env := "UNRELATED=1\n"
-	for _, name := range names {
-		env += name + "=x\n"
+	// Une obligatoire qui manque et ne se tire pas bloque l'envoi (R-D3-8) :
+	// le geste la pose, le rapport dit ce que l'agent a vu.
+	posed := map[string]string{}
+	for _, row := range service.Variables {
+		if row.IsMissingRequired() {
+			posed[row.Name] = "valeur-de-test"
+		}
 	}
-	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+serviceID+gesture, map[string]any{"env": env})
+	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+serviceID+gesture, map[string]any{"variables": posed})
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("deploy: %d %s", sent.Code, sent.Body.String())
 	}
@@ -310,7 +314,7 @@ func TestR_D3_8_ADeployThatLacksATypedRequiredVariableIsRefusedBeforeSending(t *
 		t.Errorf("the refusal carries a value: %s", refused.Body.String())
 	}
 
-	// Posée par le .env joint (le seul moyen avant T06-25), vue par l'agent :
+	// Posée puis vue par l'agent (reportEnvNames) :
 	// un redéploiement sans .env passe, l'état connu du serveur fait foi.
 	b.reportEnvNames(t, service.ID, "SMTP_PASSWORD")
 	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{})

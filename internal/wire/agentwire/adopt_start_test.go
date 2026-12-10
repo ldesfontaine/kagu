@@ -10,7 +10,7 @@ import (
 
 // T06-14 : « Confirmer » prépare le dossier sans rien lancer, par
 // docker.deploy avec prepare vrai (D1 §3, ARB-77 P4) : un booléen simple,
-// après env_sent, absent quand il est faux. Un ordre d'aujourd'hui ne change
+// après env_change, absent quand il est faux. Un ordre d'aujourd'hui ne change
 // pas d'un octet.
 func TestDockerParams_PrepareIsCanonicalAndAbsentKeepsTodaysBytes(t *testing.T) {
 	today := DockerParams{ServiceID: "svc_1", Project: "wiki_wiki-production", Folder: "wiki/wiki-production", Compose: "x", DataDirs: []string{"app"}}

@@ -471,7 +471,7 @@ func TestR_D5_9_NoEnvValueReachesTheRouteFile(t *testing.T) {
 	b.installProxy(t, routeFixedHost)
 	job := b.routedUpgrade(t, routeAddresses)
 	const witness = "temoin-secret-d8f3a1c2"
-	job.env, job.hasEnv, job.params.EnvSent = "DB_PASSWORD="+witness+"\n", true, true
+	setEnv(&job, map[string]string{"DB_PASSWORD": witness})
 	b.healthyAfter()
 	if _, err := b.tools.deployAndJudge(context.Background(), job); err != nil {
 		t.Fatal(err)

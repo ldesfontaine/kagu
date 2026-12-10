@@ -108,7 +108,7 @@ func TestR_E3_11_ReplaceRestoresTheDataThenUpdatesWithoutASecret(t *testing.T) {
 
 	update := bench.target.next(t, agentwire.KindDockerUpdate)
 	var docker agentwire.DockerParams
-	if json.Unmarshal(update.Params, &docker) != nil || docker.EnvSent || len(update.Secret) != 0 {
+	if json.Unmarshal(update.Params, &docker) != nil || docker.EnvChange != nil || len(update.Secret) != 0 {
 		t.Fatalf("docker.update porte un .env ou un secret : %s (secret %d octets)", update.Params, len(update.Secret))
 	}
 	if strings.Contains(string(update.Params), "secret_would_orphan_data") {

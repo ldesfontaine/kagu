@@ -131,9 +131,9 @@ func TestDockerDeploy_ARefusalByTheAccountIsReportedAndWritesNothing(t *testing.
 			f := newDockerFlow(t, "docker.deploy")
 			c.checks(f)
 			body := longOrder(1, agentwire.KindDockerDeploy, agentwire.DockerParams{
-				ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvSent: true,
+				ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, EnvChange: &agentwire.EnvChange{Set: []string{"A"}},
 			})
-			body.Secret, _ = json.Marshal(agentwire.DockerSecret{Env: "A=1\n"})
+			body.Secret, _ = json.Marshal(agentwire.DockerSecret{Set: map[string]string{"A": "1"}})
 			f.runner.receive(f.signed(t, body))
 			results := f.until(t, body.RunID)
 			last := results[len(results)-1]

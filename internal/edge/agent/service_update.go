@@ -295,7 +295,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 	if err := copyRegular(dir, composeFileName, previousComposeName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return updateMarker{}, refuseWith(agentwire.ReasonNoPrevious, err)
 	}
-	if job.hasEnv {
+	if len(job.set) > 0 {
 		marker.Env = envRemove
 		if _, err := dir.Lstat(envFileName); err == nil {
 			if err := copyRegular(dir, envFileName, previousEnvName, envFileMode, agentwire.MaxComposeBytes); err != nil {
@@ -636,7 +636,7 @@ func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *he
 		return output, err
 	}
 	window.trail.tick(step.DeployFirstStart, stepStateOf(err), t.now())
-	output = withLastLines(output, redactLines(lines, envSecrets(envOf(dir, dockerJob{}), t.logger), redactedText))
+	output = withLastLines(output, redactLines(lines, envSecrets(envOf(dir), t.logger), redactedText))
 	if err != nil {
 		// Aucune route : santé, premier démarrage, puis adresse (QA-36).
 		if finishErr := t.finishMarker(marker.Project); finishErr != nil {
@@ -682,7 +682,7 @@ func (t dockerTools) restoreAndUp(ctx context.Context, dir *os.Root, root string
 	if err := restoreFiles(dir, marker); err != nil {
 		return nil, err
 	}
-	secrets := envSecrets(envOf(dir, dockerJob{}), t.logger)
+	secrets := envSecrets(envOf(dir), t.logger)
 	lines, err := t.compose.Up(ctx, path.Join(root, marker.Folder), marker.Project)
 	tail := redactLines(lines[max(len(lines)-agentSummaryLines*2, 0):], secrets, redactedText)
 	if err != nil {
@@ -730,7 +730,7 @@ func (t dockerTools) journalOf(ctx context.Context, project string, faulty []doc
 	for _, container := range faulty {
 		lines = append(lines, t.containerJournal(ctx, container)...)
 	}
-	secrets := envSecrets(envOf(dir, dockerJob{}), t.logger)
+	secrets := envSecrets(envOf(dir), t.logger)
 	redacted := make([]string, 0, len(lines))
 	for _, line := range lines {
 		redacted = append(redacted, redactText(line, secrets, redactedText))
@@ -803,7 +803,7 @@ func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob
 	if err != nil {
 		return withLastLines(summary, ran), nil, t.abandonBeforeUp(dir, marker, err)
 	}
-	env := envOf(dir, job)
+	env := envOf(dir)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
 	t.noteUp(ctx, job.trail, job.params.Project, env, upErr)
 	lines = redactLines(lines, envSecrets(env, t.logger), redactedText)
@@ -847,7 +847,7 @@ func (t dockerTools) runPreDeploy(ctx context.Context, dir *os.Root, job dockerJ
 		return nil, nil
 	}
 	job.trail.Report.PreDeployRan = true
-	secrets := envSecrets(envOf(dir, job), t.logger)
+	secrets := envSecrets(envOf(dir), t.logger)
 	for _, command := range job.params.PreDeploy {
 		lines, err := t.compose.Run(ctx, path.Join(job.root, job.params.Folder), job.params.Project, command.Unit, !job.update, command.Command)
 		if err != nil {

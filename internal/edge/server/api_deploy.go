@@ -15,9 +15,10 @@ import (
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
-// Le .env tient jusqu'à 64 KiB de texte ; écrit en JSON (retours à la ligne,
-// guillemets) il peut presque doubler. Le corps d'un déploiement a donc sa
-// propre borne, plus large que celle d'un formulaire.
+// Les valeurs d'un déploiement tiennent dans le secret d'un ordre (64 KiB) ;
+// écrites en JSON (guillemets, antislash) elles peuvent presque doubler. Le
+// corps d'un déploiement a donc sa propre borne, plus large que celle d'un
+// formulaire.
 const maxDeployBody = 256 << 10
 
 // Ce que l'opérateur lit avant de déployer ; voir deploy.Plan.
@@ -84,15 +85,15 @@ type versionChangeJSON struct {
 	ToVersion   string `json:"to_version"`
 }
 
-// Le .env part dans ce corps et nulle part ailleurs : absent ou vide, le
-// service est déployé sans .env, et celui d'un déploiement précédent reste
-// celui de la machine. label est le nom de la version ; absent ou blanc,
+// Les valeurs saisies partent dans ce corps et nulle part ailleurs : le
+// serveur ne les garde que le temps de signer l'ordre (variables, nom →
+// valeur). Absentes ou vides, l'.env de la machine reste tel quel. label est le nom de la version ; absent ou blanc,
 // celui de l'outil. without_backup : « Déployer sans sauvegarde », la
 // sauvegarde d'avant ne part pas (R-SAUV-7).
 type deployRequest struct {
-	Env           *string `json:"env"`
-	Label         string  `json:"label"`
-	WithoutBackup bool    `json:"without_backup"`
+	Variables     map[string]string `json:"variables"`
+	Label         string            `json:"label"`
+	WithoutBackup bool              `json:"without_backup"`
 }
 
 // Renommer une version : le nom seul. Le rang est dans le chemin, jamais
@@ -157,8 +158,8 @@ func deployPlanToJSON(plan deploy.Plan, shown map[int]string, dataRefusals map[i
 // sur un service déployé.
 type Deployer interface {
 	Plan(ctx context.Context, serviceID string) (deploy.Plan, error)
-	Deploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
-	Redeploy(ctx context.Context, serviceID string, env *string, label string, withoutBackup bool) (action.Run, error)
+	Deploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error)
+	Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Keep(ctx context.Context, serviceID string) error
@@ -499,13 +500,13 @@ func (s *Server) keepService(w http.ResponseWriter, r *http.Request) {
 	s.listReleases(w, r)
 }
 
-func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, *string, string, bool) (action.Run, error)) {
+func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send func(context.Context, string, map[string]string, string, bool) (action.Run, error)) {
 	var request deployRequest
 	if !readBounded(w, r, &request, maxDeployBody) {
 		s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 		return
 	}
-	run, err := send(r.Context(), r.PathValue("id"), request.Env, request.Label, request.WithoutBackup)
+	run, err := send(r.Context(), r.PathValue("id"), request.Variables, request.Label, request.WithoutBackup)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}

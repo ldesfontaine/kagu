@@ -20,6 +20,8 @@ export interface VariableActions {
   paste: () => void;
   declare: (name: string) => void;
   undeclare: (name: string) => void;
+  // « Poser… » sur un secret saisi : la valeur part avec un déploiement.
+  put: (name: string) => void;
   // null tant que le serveur n'a pas dit si le service est déployé : le
   // bouton reste grisé.
   save: (() => void) | null;
@@ -80,7 +82,11 @@ export function VariableTable({
         <div className="stack">
           <p>{t("variables.pending", changes)}</p>
           <div>
-            <Button variant="primary" onClick={actions?.save ?? undefined} disabled={actions === undefined || actions.save === null || busy}>
+            <Button
+              variant="primary"
+              onClick={actions?.save ?? undefined}
+              disabled={actions === undefined || actions.save === null || busy}
+            >
               {t("variables.save_deploy")}
             </Button>
           </div>
@@ -92,26 +98,44 @@ export function VariableTable({
             <td colSpan={3}>{t("variables.settings")}</td>
           </tr>
           {units.map((unit) => (
-            <UnitSettingsRows key={unit.name} unit={unit} named={units.length > 1} actions={actions} />
+            <UnitSettingsRows
+              key={unit.name}
+              unit={unit}
+              named={units.length > 1}
+              actions={actions}
+            />
           ))}
           <tr className="row-section">
             <td colSpan={3}>{t("variables.secrets")}</td>
           </tr>
           {variables.map((variable) => (
-            <SecretRow key={variable.name} variable={variable} actions={actions} />
+            <SecretRow
+              key={variable.name}
+              variable={variable}
+              actions={actions}
+            />
           ))}
         </tbody>
       </Table>
       {erasing !== null && (
         <p className="secondary">
-          {t("variables.erase_by_hand", erasing)} <code>{eraseLineOf(erasing)}</code>
+          {t("variables.erase_by_hand", erasing)}{" "}
+          <code>{eraseLineOf(erasing)}</code>
         </p>
       )}
     </div>
   );
 }
 
-function UnitSettingsRows({ unit, named, actions }: { unit: UnitSettings; named: boolean; actions: VariableActions | undefined }) {
+function UnitSettingsRows({
+  unit,
+  named,
+  actions,
+}: {
+  unit: UnitSettings;
+  named: boolean;
+  actions: VariableActions | undefined;
+}) {
   return (
     <>
       {named && (
@@ -130,7 +154,9 @@ function UnitSettingsRows({ unit, named, actions }: { unit: UnitSettings; named:
               type="text"
               value={value}
               readOnly={actions === undefined}
-              onChange={(event) => actions?.edit(unit.name, name, event.target.value)}
+              onChange={(event) =>
+                actions?.edit(unit.name, name, event.target.value)
+              }
               aria-label={name}
               autoComplete="off"
               spellCheck={false}
@@ -144,7 +170,13 @@ function UnitSettingsRows({ unit, named, actions }: { unit: UnitSettings; named:
 
 // Le nom, ce que le serveur dit de lui, d'où il vient, s'il est obligatoire.
 // Aucune valeur : ni elle, ni un masque qui en dirait la longueur.
-function SecretRow({ variable, actions }: { variable: ServiceVariable; actions: VariableActions | undefined }) {
+function SecretRow({
+  variable,
+  actions,
+}: {
+  variable: ServiceVariable;
+  actions: VariableActions | undefined;
+}) {
   const t = useT();
   const busy = actions?.busy ?? false;
   const undeclared = variable.state === "undeclared";
@@ -163,13 +195,34 @@ function SecretRow({ variable, actions }: { variable: ServiceVariable; actions: 
       </td>
       <td>
         {undeclared ? (
-          <Button small onClick={() => actions?.declare(variable.name)} disabled={actions === undefined || busy}>
+          <Button
+            small
+            onClick={() => actions?.declare(variable.name)}
+            disabled={actions === undefined || busy}
+          >
             {t("variables.declare")}
           </Button>
         ) : (
-          <ConfirmInline small question={t("variables.undeclare_confirm", variable.name)} onConfirm={() => actions?.undeclare(variable.name)} disabled={actions === undefined || busy}>
-            {t("variables.undeclare")}
-          </ConfirmInline>
+          <>
+            {variable.birth === "typed" && (
+              <Button
+                small
+                variant="secondary"
+                onClick={() => actions?.put(variable.name)}
+                disabled={actions === undefined || busy}
+              >
+                {t("variables.put")}
+              </Button>
+            )}{" "}
+            <ConfirmInline
+              small
+              question={t("variables.undeclare_confirm", variable.name)}
+              onConfirm={() => actions?.undeclare(variable.name)}
+              disabled={actions === undefined || busy}
+            >
+              {t("variables.undeclare")}
+            </ConfirmInline>
+          </>
         )}
       </td>
     </tr>

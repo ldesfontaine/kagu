@@ -130,6 +130,17 @@ describe.skipIf(VariableTable === undefined)("VariableTable", () => {
     expect(markup).not.toContain("temoin-legacy-t0629");
   });
 
+  // T06-25 : « Poser… » n'est que sur un secret saisi et déclaré ; un secret
+  // tiré sur la machine ou un nom non déclaré n'a pas de valeur à saisir.
+  test("Poser… sur un secret saisi déclaré, et lui seul", () => {
+    const seen = { name: "LEGACY_TOKEN", state: "undeclared", declared: false, required: false, birth: "typed" } as unknown as ServiceVariable;
+    const markup = render(n8nUnits, [...n8nVariables, seen]);
+    expect(occurrences(markup, "[variables.put]")).toBe(1);
+    const put = position(markup, "[variables.put]");
+    expect(put).toBeGreaterThan(position(markup, "N8N_SMTP_PASS"));
+    expect(put).toBeLessThan(position(markup, "LEGACY_TOKEN"));
+  });
+
   // 06 §4.6 : en tête, la phrase et un seul bouton « Ajouter… » ; ses choix
   // (un réglage, un secret, coller un .env) ne se montrent qu'ouverts.
   test("en tête, variables.intro et un seul bouton Ajouter", () => {

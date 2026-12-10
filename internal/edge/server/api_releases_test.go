@@ -208,8 +208,8 @@ func TestReleases_AServiceReadsOnlyItsOwn(t *testing.T) {
 // liste ni dans la lecture d'une seule.
 func TestReleases_NoSecretValueIsRead(t *testing.T) {
 	b := newReleaseBench(t)
-	b.send(t, "/actions/deploy", map[string]any{"env": deployEnvLine}, agentwire.ActionSucceeded, "")
-	_, secret, _ := strings.Cut(deployEnvLine, "=")
+	b.send(t, "/actions/deploy", map[string]any{"variables": map[string]string{"POSTGRES_PASSWORD": deployVariableValue}}, agentwire.ActionSucceeded, "")
+	secret := deployVariableValue
 	for _, path := range []string{"/releases", "/releases/1"} {
 		got := callAPI(b.server.Server, http.MethodGet, "/api/directory/services/"+b.id+path, nil)
 		if got.Code != http.StatusOK || strings.Contains(got.Body.String(), secret) {

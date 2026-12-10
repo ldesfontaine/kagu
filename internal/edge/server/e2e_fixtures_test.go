@@ -1374,17 +1374,7 @@ func e2eDeployedServiceWith(t *testing.T, ts *testServer, session *machine.Sessi
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Le .env joint pose les variables déclarées (R-D3-8) ; l'agent ne
-	// rapporte pas leurs noms : elles restent jamais vues.
-	body := map[string]any{}
-	if len(variables) > 0 {
-		env := ""
-		for _, variable := range variables {
-			env += variable.Name + "=x\n"
-		}
-		body["env"] = env
-	}
-	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/services/"+created.ID+"/actions/deploy", body)
+	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/services/"+created.ID+"/actions/deploy", deployBodyPosing(variables))
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("deploy %s: %d %s", name, sent.Code, sent.Body.String())
 	}
@@ -1398,6 +1388,22 @@ func e2eDeployedServiceWith(t *testing.T, ts *testServer, session *machine.Sessi
 		t.Fatalf("deploy result %s: %d %s", name, got.Code, got.Body.String())
 	}
 	return created.ID
+}
+
+// deployBodyPosing : le corps d'un déploiement qui pose, par le geste, chaque
+// variable saisie obligatoire (R-D3-8 refuserait sinon avant l'envoi). Le
+// relevé des noms reste vide : l'agent du banc n'en rapporte aucun.
+func deployBodyPosing(variables []directory.Variable) map[string]any {
+	posed := map[string]string{}
+	for _, variable := range variables {
+		if variable.Required && variable.Birth == directory.BirthTyped {
+			posed[variable.Name] = "valeur-exemple"
+		}
+	}
+	if len(posed) == 0 {
+		return map[string]any{}
+	}
+	return map[string]any{"variables": posed}
 }
 
 // Un conteneur « app » d'un service déployé, et le tag plus récent que le

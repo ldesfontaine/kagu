@@ -165,8 +165,8 @@ func TestR_D2_3_TheNewReleaseSaysItRevertsN(t *testing.T) {
 // TestR_VIE_2_AnUpdatePinnedToDigestsKeepsDataAndEnv (internal/edge/agent).
 func TestR_VIE_2_RevertNeverTouchesData(t *testing.T) {
 	b := newRevertBench(t)
-	env := "DB_PASSWORD=premier\n" // gitleaks:allow
-	first, err := b.deployer.Deploy(operator(), b.service.ID, &env, "", false)
+	variables := map[string]string{"DB_PASSWORD": "premier"} // gitleaks:allow
+	first, err := b.deployer.Deploy(operator(), b.service.ID, variables, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestR_VIE_2_RevertNeverTouchesData(t *testing.T) {
 	}
 
 	params := revertParamsOf(t, run)
-	if params.EnvSent || b.lastOrderCarriesASecret(t) {
+	if params.EnvChange != nil || b.lastOrderCarriesASecret(t) {
 		t.Error("the revert sends an .env: the values of today must stay on the machine")
 	}
 	firstParams := revertParamsOf(t, first)
@@ -443,7 +443,7 @@ func TestMissingVariablesOf(t *testing.T) {
 		{"seen absent", []directory.ServiceVariable{seen("A", false), seen("B", true)}, []string{"A"}},
 	}
 	for _, c := range cases {
-		if got := deploy.MissingVariablesOf(definition, c.rows); !slices.Equal(got, c.want) {
+		if got := deploy.MissingVariablesOf(definition, c.rows, nil); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
