@@ -55,7 +55,7 @@ func TestARB1_AClickSendsARightRequestAndNothingElse(t *testing.T) {
 	if unknown := callAPI(server.Server, http.MethodPost, path, map[string]any{"right": "shell.exec"}); unknown.Code != http.StatusUnprocessableEntity || errorCode(t, unknown) != "machine.capability_unknown" {
 		t.Fatalf("unknown right: %d %s", unknown.Code, unknown.Body.String())
 	}
-	if pathValue := callAPI(server.Server, http.MethodPost, path, map[string]any{"right": "files.write", "value": "/etc"}); pathValue.Code != http.StatusUnprocessableEntity {
+	if pathValue := callAPI(server.Server, http.MethodPost, path, map[string]any{"right": "files.write", "producer": "/etc"}); pathValue.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a path asked for: %d %s", pathValue.Code, pathValue.Body.String())
 	}
 

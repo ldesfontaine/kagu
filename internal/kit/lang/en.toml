@@ -4476,6 +4476,7 @@ env_marker_unknown = "A variable quotes the address of the service or the range 
 compose_too_large = "The generated compose.yml exceeds what an order carries (64 KiB): lighten the service."
 variable_invalid = "A variable name is made of letters, digits and “_” (no leading digit, 64 at most). A value is 4 KiB at most, UTF-8, without line break, without “'” and without a null character."
 variables_too_large = "These values do not fit together in one order: set fewer at a time."
+variables_from_token = "A token sets no value: ask a person to enter it in the interface."
 right_missing = "This machine's agent may not deploy."
 agent_too_old = "The agent of this machine is too old to deploy: update the agent, then deploy."
 right_unavailable = "Right ticked, but not exercisable on the machine: %s"

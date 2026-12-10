@@ -250,8 +250,8 @@ func TestR_SEC_1_TheServerKnowsOnlyTheNames(t *testing.T) {
 
 	request := map[string]any{
 		"machine_id": machine.LocalID, "name": "relay", "nature": "application", "origin": "compose", "compose_project": "relay",
-		"units":     []map[string]any{{"name": "app", "image": "ghcr.io/exemple/relay", "version": "1.0.0"}},
-		"variables": []map[string]any{{"name": "SMTP_PASSWORD", "birth": "typed", "required": true, "value": variableWitness}},
+		"units":            []map[string]any{{"name": "app", "image": "ghcr.io/exemple/relay", "version": "1.0.0"}},
+		"secret_variables": []map[string]any{{"name": "SMTP_PASSWORD", "birth": "typed", "required": true, "value": variableWitness}},
 	}
 	refused := callAPI(server.Server, http.MethodPost, "/api/directory/services", request)
 	if refused.Code != http.StatusBadRequest {

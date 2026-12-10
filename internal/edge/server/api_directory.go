@@ -233,7 +233,9 @@ type declaredServiceRequest struct {
 	// Vide : rangé nulle part.
 	EnvironmentID string `json:"environment_id"`
 	// Absentes : aucune variable secrète ; une édition les remplace toutes.
-	Variables []variableJSON `json:"variables,omitempty"`
+	// secret_variables, pas variables : un jeton qui envoie variables reçoit
+	// 403 (R-D3-4) et aucun verbe ne porte ce champ (R-SEC-4).
+	Variables []variableJSON `json:"secret_variables,omitempty"`
 	// NewEnvironment : l'environnement du projet, créé avec le service s'il
 	// n'y est pas ; NewProject : le projet et son principal, créés avec lui.
 	// Un seul des trois : environment_id, new_environment, new_project.
