@@ -119,7 +119,10 @@ func DumpDatabase(t testing.TB, stateDir string) string {
 	_ = tables.Close()
 	var dump strings.Builder
 	for _, name := range names {
-		rows, err := reader.Query(`SELECT * FROM "` + name + `"`)
+		// Un nom de table ne se passe pas en paramètre : il se cite, guillemets
+		// doublés.
+		quoted := `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+		rows, err := reader.Query(`SELECT * FROM ` + quoted) // #nosec G202 -- le nom vient de sqlite_master, cité.
 		if err != nil {
 			t.Fatal(err)
 		}
