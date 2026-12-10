@@ -246,10 +246,8 @@ func TestR_E3_12_AnUnlockedDestinationIsSaidUnlockedWithItsReason(t *testing.T) 
 		t.Fatalf("tester la destination : %d %s", got.Code, got.Body.String())
 	}
 	provision := bench.source.next(t, agentwire.KindResticExternalProvision)
-	bench.sourceNoted(t, provision, provisionRun)
 	bench.reportRun(t, agentwire.ActionResult{RunID: provision.RunID, State: agentwire.ActionSucceeded})
 	witness := bench.source.next(t, agentwire.KindResticExternalWitness)
-	bench.sourceNoted(t, witness, witnessRun)
 	bench.reportRun(t, reportedResult(t, witness.RunID, "witness", agentwire.WitnessVersionDeletable))
 
 	waittest.Until(t, "the verdict", func() bool {

@@ -101,9 +101,10 @@ func (s *Service) runNow(ctx context.Context, current Backup, lockedService stri
 	return run, nil
 }
 
-// start juge la source, envoie restic.backup ; la tentative est notée avec l'ordre (sendBackup). Le dépôt
-// est réservé par l'appelant. lockedService, s'il est donné, rattache le run à
-// ce service (le verrou de R-D1-6) ; vide pour la nuit.
+// start juge la source et envoie restic.backup, la tentative notée avec
+// l'ordre (sendBackup). Le dépôt est réservé par l'appelant. lockedService,
+// s'il est donné, rattache le run à ce service (le verrou de R-D1-6) ; vide
+// pour la nuit.
 func (s *Service) start(ctx context.Context, current Backup, lockedService string) (action.Run, error) {
 	return s.startContent(ctx, current, false, lockedService)
 }

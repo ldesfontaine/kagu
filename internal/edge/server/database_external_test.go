@@ -136,7 +136,6 @@ func (b *externalBench) settleNight(t *testing.T, passed <-chan struct{}) (seen 
 		case order := <-b.source.orders:
 			seen = append(seen, order.Kind)
 			if order.Kind == agentwire.KindResticVerify {
-				b.sourceNoted(t, order, verifyRun)
 				b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Verify: &agentwire.ResticVerifyReport{Snapshots: 1, Files: 1, Bytes: 1}})
 				continue
 			}

@@ -58,6 +58,9 @@ func (b *resticBench) backUpService(t *testing.T, backupID, snapshot string, nex
 	}
 	order := nextOrder()
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(snapshot)})
+	// Le dépôt est libéré derrière le rapport, quand le suivi du passage finit :
+	// sans cette attente, le premier geste d'un test peut prendre 409 sous charge.
+	b.restic.WaitBackground()
 }
 
 // backupReport : ce que la source rapporte d'une sauvegarde de service réussie,
