@@ -119,17 +119,18 @@ func (s *Service) probeStep(ctx context.Context, destination Destination, source
 	}))
 }
 
-// sendProbe envoie l'essai à une source, le note, et suit sa fin. Le voisin
-// porte les dépôts de TOUTES les autres sources (ARB-67 : toutes les paires).
-// Un refus d'envoi se note sur la source : l'étape échoue avec lui.
+// sendProbe envoie l'essai à une source, noté avec l'ordre (sendNoted), et
+// suit sa fin. Le voisin porte les dépôts de TOUTES les autres sources (ARB-67 :
+// toutes les paires). Un refus d'envoi se note sur la source : l'étape échoue
+// avec lui.
 func (s *Service) sendProbe(ctx context.Context, destination Destination, sources []ExternalSource, source ExternalSource, probe TestProbe) ExternalSource {
 	run, err := s.sendProbeOrder(ctx, destination, sources, source, probe)
 	outcome := ProbeOutcome{RunID: run.ID, State: StateSent}
 	if err != nil {
 		s.logger.Warn("external probe not sent", "destination_id", destination.ID, "source", source.MachineID, "probe", probe, "error", err)
 		outcome = ProbeOutcome{State: StateRefused, Reason: refusalKey(err)}
+		s.noteProbe(ctx, probe, source, outcome)
 	}
-	s.noteProbe(ctx, probe, source, outcome)
 	setProbe(&source, probe, outcome)
 	if err == nil {
 		followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
@@ -160,7 +161,13 @@ func (s *Service) sendProbeOrder(ctx context.Context, destination Destination, s
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode %s: %w", kind, err)
 	}
-	return s.send(ctx, source.MachineID, kind, encoded, ErrSourceRightMissing)
+	order := action.ServiceOrder{MachineID: source.MachineID, Kind: kind, Params: encoded}
+	// Un ordre noté mais pas parti se dit par le refus que sendProbe note.
+	return s.sendNoted(ctx, order, ErrSourceRightMissing, orderNote{
+		sent: func(ctx context.Context, run action.Run) error {
+			return s.store.NoteExternalProbe(ctx, probe, destination.ID, source.MachineID, ProbeOutcome{RunID: run.ID, State: StateSent})
+		},
+	})
 }
 
 // neighbourPathsOf rend les dépôts que la source essaie : ceux de TOUTES les

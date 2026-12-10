@@ -51,7 +51,6 @@ func newReplaceBenchRights(t *testing.T, targetRights string) *replaceBench {
 	bench.readyDestination(t)
 	passed := bench.night(t)
 	backup := bench.source.next(t, agentwire.KindResticBackup)
-	bench.noted(t, backup)
 	bench.reportRun(t, agentwire.ActionResult{RunID: backup.RunID, State: agentwire.ActionSucceeded, Restic: backupReport(folderSnapshot)})
 	retain := bench.source.next(t, agentwire.KindResticRetain)
 	bench.reportRun(t, agentwire.ActionResult{RunID: retain.RunID, State: agentwire.ActionSucceeded})

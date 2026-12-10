@@ -306,12 +306,25 @@ func (s *Service) sendProvision(ctx context.Context, destination Destination, li
 	if err != nil {
 		return action.Run{}, fmt.Errorf("encode external provision: %w", err)
 	}
-	run, err := s.sendSecret(ctx, source.MachineID, agentwire.KindResticExternalProvision, encoded, secret, ErrSourceRightMissing)
+	order, err := secretOrder(source.MachineID, agentwire.KindResticExternalProvision, encoded, secret)
 	if err != nil {
 		return action.Run{}, err
 	}
-	if err := s.store.NoteExternalProvision(ctx, destination.ID, source.MachineID, ProvisionOutcome{RunID: run.ID, State: StateSent}, s.now()); err != nil {
-		return action.Run{}, fmt.Errorf("note external provision: %w", err)
+	run, err := s.sendNoted(ctx, order, ErrSourceRightMissing, orderNote{
+		sent: func(ctx context.Context, run action.Run) error {
+			return s.store.NoteExternalProvision(ctx, destination.ID, source.MachineID, ProvisionOutcome{RunID: run.ID, State: StateSent}, s.now())
+		},
+		// Pas par noteProvision : l'appelant de « Tester » tient s.testing et
+		// fait avancer l'essai lui-même.
+		lost: func(ctx context.Context, run action.Run) {
+			lost := ProvisionOutcome{RunID: run.ID, State: StateFailed, Reason: runReason(run.State, run.Reason)}
+			if err := s.store.NoteExternalProvision(ctx, destination.ID, source.MachineID, lost, s.now()); err != nil {
+				s.logger.Error("note external provision", "destination_id", destination.ID, "error", err)
+			}
+		},
+	})
+	if err != nil {
+		return action.Run{}, err
 	}
 	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
 	s.background.Add(1)

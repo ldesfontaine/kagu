@@ -73,20 +73,17 @@ func (b *witnessBench) testToTheEnd(t *testing.T, destination externalDestinatio
 	}{resticSourceID: {b.vps, b.resticBench.source.Token}, resticTargetID: {b.nas, b.resticBench.target.Token}}
 	for _, who := range taps {
 		provision := who.tap.next(t, agentwire.KindResticExternalProvision)
-		b.sourceNoted(t, provision, provisionRun)
 		b.reportAs(t, who.token, agentwire.ActionResult{RunID: provision.RunID, State: agentwire.ActionSucceeded})
 	}
 	witnessOrders, neighbourOrders = map[string]agentwire.OrderBody{}, map[string]agentwire.OrderBody{}
 	for machine, who := range taps {
 		order := who.tap.next(t, agentwire.KindResticExternalWitness)
 		witnessOrders[machine] = order
-		b.sourceNoted(t, order, witnessRun)
 		b.reportAs(t, who.token, reportedResult(t, order.RunID, "witness", witness[machine]))
 	}
 	for machine, who := range taps {
 		order := who.tap.next(t, agentwire.KindResticExternalNeighbour)
 		neighbourOrders[machine] = order
-		b.sourceNoted(t, order, neighbourRun)
 		b.reportAs(t, who.token, reportedResult(t, order.RunID, "neighbour", neighbour[machine]))
 	}
 	return witnessOrders, neighbourOrders

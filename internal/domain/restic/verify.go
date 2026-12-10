@@ -150,15 +150,24 @@ func (s *Service) startVerify(ctx context.Context, key repoKey) (Link, action.Ru
 	if err != nil {
 		return link, action.Run{}, fmt.Errorf("encode verify: %w", err)
 	}
-	secret := agentwire.ResticVerifySecret{RepoPassword: link.Secrets.Repo}
-	run, err := s.sendSecret(ctx, link.TargetMachineID, agentwire.KindResticVerify, params, secret, ErrTargetVerifyRightMissing)
+	order, err := secretOrder(link.TargetMachineID, agentwire.KindResticVerify, params, agentwire.ResticVerifySecret{RepoPassword: link.Secrets.Repo})
 	if err != nil {
 		return link, action.Run{}, err
 	}
-	link.Verify = VerifyOutcome{RunID: run.ID, State: StateSent, At: s.now(), SuccessAt: link.Verify.SuccessAt}
-	if err := s.store.NoteResticVerify(ctx, link.ID, link.Verify); err != nil {
-		return link, action.Run{}, fmt.Errorf("note restic verify: %w", err)
+	sent := link.Verify
+	run, err := s.sendNoted(ctx, order, ErrTargetVerifyRightMissing, orderNote{
+		sent: func(ctx context.Context, run action.Run) error {
+			sent = VerifyOutcome{RunID: run.ID, State: StateSent, At: s.now(), SuccessAt: link.Verify.SuccessAt}
+			return s.store.NoteResticVerify(ctx, link.ID, sent)
+		},
+		lost: func(ctx context.Context, run action.Run) {
+			s.noteVerifyUnanswered(ctx, link.TargetMachineID, run, s.linkVerifyOwner)
+		},
+	})
+	if err != nil {
+		return link, action.Run{}, err
 	}
+	link.Verify = sent
 	s.logger.Info("restic verification sent", "run_id", run.ID, "source", link.SourceMachineID, "target", link.TargetMachineID)
 	s.changed()
 	return link, run, nil
@@ -210,15 +219,20 @@ func (s *Service) followVerify(ctx context.Context, machineID string, run action
 		}
 		return
 	}
-	if !isServerFinished(finished) {
-		return
+	if isServerFinished(finished) {
+		s.noteVerifyUnanswered(ctx, machineID, finished, owner)
 	}
-	previous, note, err := owner(ctx, machineID, run.ID)
+}
+
+// noteVerifyUnanswered note l'échec d'une vérification que le serveur a finie
+// sans réponse de l'agent (expirée, non livrée, délai dépassé).
+func (s *Service) noteVerifyUnanswered(ctx context.Context, machineID string, finished action.Run, owner verifyOwner) {
+	previous, note, err := owner(ctx, machineID, finished.ID)
 	if err != nil || previous.State != StateSent {
 		return
 	}
 	note(VerifyOutcome{
-		RunID: run.ID, State: StateFailed, Reason: runReason(finished.State, finished.Reason), At: s.now(), SuccessAt: previous.SuccessAt,
+		RunID: finished.ID, State: StateFailed, Reason: runReason(finished.State, finished.Reason), At: s.now(), SuccessAt: previous.SuccessAt,
 	})
 }
 
@@ -350,14 +364,21 @@ func (s *Service) startExternalVerify(ctx context.Context, key repoKey) (Externa
 	if err != nil {
 		return source, action.Run{}, fmt.Errorf("encode verify: %w", err)
 	}
-	run, err := s.send(ctx, source.MachineID, agentwire.KindResticVerify, params, ErrSourceRightMissing)
+	order := action.ServiceOrder{MachineID: source.MachineID, Kind: agentwire.KindResticVerify, Params: params}
+	sent := source.Verify
+	run, err := s.sendNoted(ctx, order, ErrSourceRightMissing, orderNote{
+		sent: func(ctx context.Context, run action.Run) error {
+			sent = VerifyOutcome{RunID: run.ID, State: StateSent, At: s.now(), SuccessAt: source.Verify.SuccessAt}
+			return s.store.NoteExternalVerify(ctx, source.DestinationID, source.MachineID, sent)
+		},
+		lost: func(ctx context.Context, run action.Run) {
+			s.noteVerifyUnanswered(ctx, source.MachineID, run, s.externalVerifyOwner)
+		},
+	})
 	if err != nil {
 		return source, action.Run{}, err
 	}
-	source.Verify = VerifyOutcome{RunID: run.ID, State: StateSent, At: s.now(), SuccessAt: source.Verify.SuccessAt}
-	if err := s.store.NoteExternalVerify(ctx, source.DestinationID, source.MachineID, source.Verify); err != nil {
-		return source, action.Run{}, fmt.Errorf("note external verify: %w", err)
-	}
+	source.Verify = sent
 	s.logger.Info("external verification sent", "run_id", run.ID, "destination_id", source.DestinationID, "source", source.MachineID)
 	s.changed()
 	return source, run, nil
