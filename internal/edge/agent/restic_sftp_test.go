@@ -277,3 +277,27 @@ func TestR_E3_14_AnSFTPProvisionOrderRefusesS3Fields(t *testing.T) {
 		t.Errorf("restic lancé %d fois pour un ordre refusé", len(calls))
 	}
 }
+
+// R-E3-14 : restic joint les arguments de ssh par des espaces ; un dossier
+// d'état qui en contient un est refusé avant que la clé soit tirée.
+func TestR_E3_14_SFTPProvisionRefusesAStateDirWithASpace(t *testing.T) {
+	rig := newSFTPRig(t)
+	spaced := filepath.Join(t.TempDir(), "etat avec espace")
+	if err := os.MkdirAll(filepath.Join(spaced, resticDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(spaced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	rig.runner.restic.source.stateDir = root
+
+	expectResult(t, rig.play(t, rig.provisionOrder("")), agentwire.ActionFailed, agentwire.ReasonPathUnwritable)
+	if _, err := os.Stat(rig.stateFile(externalSSHKeyFile)); err == nil {
+		t.Error("une clé SSH a été tirée dans un dossier que ssh ne saurait pas lire")
+	}
+	if calls := rig.restic.callsMade(); len(calls) != 0 {
+		t.Errorf("restic lancé %d fois", len(calls))
+	}
+}

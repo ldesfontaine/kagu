@@ -25,6 +25,12 @@
   lisibles dans l'historique.
 - **Rebase sur `dev` avant la PR** si la branche a vieilli, plutôt que des
   commits de fusion dans la branche.
+- **Aucun commit de travail au moment du train** : un `wip:` ou un commit de
+  réponse à la relecture se fond dans le commit de la fonctionnalité, sur la
+  branche, avant la fusion ; le train refuse une branche qui en porte un
+  (`git log --format=%s origin/dev..HEAD | grep -c '^wip'` = 0). Contrepartie :
+  cela réécrit la branche de fonctionnalité, ce que la consigne de l'agent qui
+  code interdit ; c'est Raph qui fond les `wip`.
 - **Après un déplacement de fichiers**, `.git-blame-ignore-revs` liste le
   commit à sauter ; chaque clone le déclare une fois :
   `git config blame.ignoreRevsFile .git-blame-ignore-revs`. `git blame` ne

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
@@ -30,10 +32,11 @@ const (
 
 // readyRevertDataBench : la version 1 tourne, sa sauvegarde a réussi (la
 // partie « dossier », l'instantané folderSnapshot), puis la version 2 la
-// remplace. Les deux demandes ont l'heure du banc.
-func readyRevertDataBench(t *testing.T) *restoreServiceBench {
+// remplace. Les deux demandes ont l'heure du banc. Les variables déclarées
+// entrent dans l'instantané de la version 1.
+func readyRevertDataBench(t *testing.T, variables ...directory.Variable) *restoreServiceBench {
 	t.Helper()
-	bench := deployedRevertDataBench(t)
+	bench := deployedRevertDataBench(t, variables...)
 	backupID := bench.createServiceBackup(t)
 	bench.backUpService(t, backupID, folderSnapshot, func() agentwire.OrderBody { return nextOrder(t, bench.source) })
 	ready := &restoreServiceBench{resticBench: bench, backupID: backupID, source: tapOrders(t, bench.source)}
@@ -43,7 +46,7 @@ func readyRevertDataBench(t *testing.T) *restoreServiceBench {
 
 // deployedRevertDataBench : la version 1 de « cloud » tourne, sans aucune
 // sauvegarde de son dossier.
-func deployedRevertDataBench(t *testing.T) *resticBench {
+func deployedRevertDataBench(t *testing.T, variables ...directory.Variable) *resticBench {
 	t.Helper()
 	ctx := context.Background()
 	bench := readyResticBench(t)
@@ -55,7 +58,7 @@ func deployedRevertDataBench(t *testing.T) *resticBench {
 	if err := bench.machines.NoteServiceRollbackVersion(ctx, bench.source.AgentID, "1"); err != nil {
 		t.Fatal(err)
 	}
-	bench.serviceID = e2eDeployedServiceWith(t, bench.testServer, bench.source, resticSourceID, "cloud", "29.0.4", agentwire.ImageDigests{"app": oldDigest})
+	bench.serviceID = e2eDeployedServiceWith(t, bench.testServer, bench.source, resticSourceID, "cloud", "29.0.4", agentwire.ImageDigests{"app": oldDigest}, variables...)
 	return bench
 }
 
@@ -417,6 +420,53 @@ func TestR_B2_8_ARevertWithDataOnAnOldSourceStopsNothing(t *testing.T) {
 	service, err := bench.db.ResticService(ctx, bench.serviceID)
 	if err != nil || service.Life != string(directory.LifeRunning) {
 		t.Fatalf("the service must still run: %+v %v", service, err)
+	}
+}
+
+// R-VIE-10 (ARB-177) : revenir aux données d'avant vers une version dont
+// l'instantané nomme une variable obligatoire absente du relevé est refusé
+// avant le premier maillon, avec le seul nom de la variable : aucun run
+// (docker.stop, restic.restore, docker.update), aucune restauration en place
+// ouverte, le service tourne toujours.
+func TestR_VIE_10_ARevertWithDataThatNeedsAMissingVariableIsRefusedBeforeRestoring(t *testing.T) {
+	bench := readyRevertDataBench(t, typedSecret("SMTP_PASSWORD", true))
+	ctx := context.Background()
+	runsBefore, err := bench.db.ListActionRuns(ctx, action.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restorationsBefore := bench.countRuns(t, "%")
+
+	refused := callAPI(bench.Server, http.MethodPost, "/api/directory/services/"+bench.serviceID+"/actions/revert-with-data", map[string]any{"number": 1, "name": "cloud"})
+	if refused.Code != http.StatusConflict || errorCode(t, refused) != "deploy.variable_missing" {
+		t.Fatalf("revert with data: %d %s, want 409 deploy.variable_missing", refused.Code, refused.Body.String())
+	}
+	var body struct {
+		Variables []string `json:"variables"`
+	}
+	decodeAPI(t, refused, &body)
+	if !slices.Equal(body.Variables, []string{"SMTP_PASSWORD"}) {
+		t.Errorf("named variables %v, want only the required one", body.Variables)
+	}
+	runsAfter, err := bench.db.ListActionRuns(ctx, action.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runsAfter) != len(runsBefore) {
+		t.Errorf("a refused revert wrote %d runs", len(runsAfter)-len(runsBefore))
+	}
+	bench.source.none(t, "a revert with data that needs a missing variable")
+	if got := bench.countRuns(t, "%"); got != restorationsBefore {
+		t.Errorf("an in-place restoration was opened: %d runs of backups, %d before", got, restorationsBefore)
+	}
+	service, err := bench.db.ResticService(ctx, bench.serviceID)
+	if err != nil || service.Life != string(directory.LifeRunning) {
+		t.Fatalf("the service must still run: %+v %v", service, err)
+	}
+	// Le dépôt est libre : aucune restauration en place ne le tient.
+	run := callAPI(bench.Server, http.MethodPost, "/api/machines/"+resticSourceID+"/restic-backups/"+bench.backupID+"/actions/run", map[string]any{})
+	if run.Code != http.StatusCreated {
+		t.Fatalf("the repository must be free: %d %s", run.Code, run.Body.String())
 	}
 }
 

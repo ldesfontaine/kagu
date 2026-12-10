@@ -284,6 +284,7 @@ func TestSFTPRepositoryRefusesWhatCouldBecomeAnSSHArgument(t *testing.T) {
 	for _, file := range []string{"ssh-key", "/var/lib/agent/a b/ssh-key", "/var/lib/agent/a\"b/ssh-key"} {
 		refusedBeforeSSH(t, "la clé "+file, func(r *Repository) { r.SFTP.KeyFile = file })
 	}
+	refusedBeforeSSH(t, "des hôtes connus avec un espace", func(r *Repository) { r.SFTP.KnownHostsFile = "/var/lib/agent/a b/known_hosts" })
 	refusedBeforeSSH(t, "des hôtes connus avec un saut", func(r *Repository) { r.SFTP.KnownHostsFile = "/var/lib/agent/known\nhosts" })
 	refusedBeforeSSH(t, "sans dépôt SFTP", func(r *Repository) { r.SFTP = nil })
 	refusedBeforeSSH(t, "avec un dépôt S3", func(r *Repository) { r.S3 = &S3Repository{} })
