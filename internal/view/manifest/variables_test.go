@@ -264,3 +264,31 @@ func TestApply_AKeptVariableKeepsItsRecordedSource(t *testing.T) {
 		t.Fatalf("a new name is not the operator's: %v", sources)
 	}
 }
+
+// Un alias ajouté, changé ou retiré dans le fichier se lit dans le plan, sous
+// « variables.aliases » : l'agent écrira le secret tiré sous un autre nom
+// (R-D3-3), l'opérateur doit le voir avant d'appliquer (ARB-115).
+func TestApply_AnAliasChangeShowsInThePlan(t *testing.T) {
+	b := newBench(t)
+	b.seed(t, false)
+	b.withVariables(t)
+	exported := string(b.export(t))
+	const alias = "aliases: [POSTGRES_PASSWORD]"
+	if strings.Count(exported, alias) != 1 {
+		t.Fatalf("the alias must appear once in the export:\n%s", exported)
+	}
+	for name, replacement := range map[string]string{
+		"changé": "aliases: [PG_PASSWORD]", "ajouté": "aliases: [POSTGRES_PASSWORD, PG_PASSWORD]", "retiré": "aliases: []",
+	} {
+		plan := b.plan(t, strings.Replace(exported, alias, replacement, 1), false)
+		named := false
+		for _, change := range plan.Changes {
+			for _, field := range change.Fields {
+				named = named || field.Field == "variables.aliases"
+			}
+		}
+		if len(plan.Problems) > 0 || !named {
+			t.Errorf("alias %s: problems %+v, changes %v", name, plan.Problems, changeLabels(plan))
+		}
+	}
+}

@@ -638,7 +638,11 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 			return preparedOrder{}, err
 		}
 	}
-	change, secret, err := changeOf(variables)
+	sent := plan.Service
+	if replaced != nil {
+		sent = replaced.sent
+	}
+	change, secret, err := changeOf(variables, generateOf(sent.Definition().Variables))
 	if err != nil {
 		return preparedOrder{}, err
 	}
@@ -647,10 +651,6 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 		if len(missing) > 0 {
 			return preparedOrder{}, &MissingVariablesError{Names: missing}
 		}
-	}
-	sent := plan.Service
-	if replaced != nil {
-		sent = replaced.sent
 	}
 	named, err := ReleaseLabelOf(label, sent.Definition(), plan.AddressUnit)
 	if err != nil {
@@ -713,7 +713,7 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
 	}
 	order.AuditDetails = audit.Details{}
-	if change != nil {
+	if change != nil && len(change.Set) > 0 {
 		// Les noms posés, jamais une valeur : le journal dit « NOM posée »
 		// (actionLabel, web/src/lib/audit.ts).
 		order.AuditDetails["env_set"] = strings.Join(change.Set, ",")
@@ -905,17 +905,24 @@ func commandsOf(service directory.Service, reverts bool) agentwire.DockerParams 
 	return commands
 }
 
-// changeOf prépare le changement d'.env de l'ordre : les noms (les
-// paramètres, journalisables) triés, et le secret qui porte les valeurs. Rien
-// quand il n'y a rien à poser. Chaque nom et chaque valeur est jugé ici, à la
+// changeOf prépare le changement d'.env de l'ordre : les noms posés (les
+// paramètres, journalisables) triés, le secret qui porte leurs valeurs, et les
+// secrets que l'agent tire (generate, sans valeur : R-D3-3). Rien quand il n'y
+// a rien à poser ni à tirer. Chaque nom et chaque valeur est jugé ici, à la
 // saisie, par la même règle que l'agent rejuge ; un refus ne répète jamais la
 // valeur. La limite est celle du secret signé avec l'ordre, une fois écrit en
 // JSON.
-func changeOf(variables map[string]string) (*agentwire.EnvChange, json.RawMessage, error) {
-	if len(variables) == 0 {
+func changeOf(variables map[string]string, generate []agentwire.GeneratedVariable) (*agentwire.EnvChange, json.RawMessage, error) {
+	if len(variables) == 0 && len(generate) == 0 {
 		return nil, nil, nil
 	}
-	change := agentwire.EnvChange{Set: slices.Sorted(maps.Keys(variables))}
+	change := agentwire.EnvChange{Set: slices.Sorted(maps.Keys(variables)), Generate: generate}
+	if len(variables) == 0 {
+		if !agentwire.CheckEnvChange(&change, nil) {
+			return nil, nil, ErrVariableInvalid
+		}
+		return &change, nil, nil
+	}
 	secret := agentwire.DockerSecret{Set: variables}
 	if !agentwire.CheckEnvChange(&change, &secret) {
 		return nil, nil, ErrVariableInvalid
@@ -928,6 +935,21 @@ func changeOf(variables map[string]string) (*agentwire.EnvChange, json.RawMessag
 		return nil, nil, ErrVariablesTooLarge
 	}
 	return &change, encoded, nil
+}
+
+// generateOf rend les secrets que l'agent tire : chaque variable déclarée
+// « tirée sur la machine », triée par nom. Nil quand il n'y en a aucune.
+func generateOf(declared []directory.Variable) []agentwire.GeneratedVariable {
+	var generate []agentwire.GeneratedVariable
+	for _, variable := range declared {
+		if variable.Birth == directory.BirthGenerated {
+			generate = append(generate, agentwire.GeneratedVariable{
+				Name: variable.Name, Aliases: slices.Clone(variable.Aliases), Generator: string(variable.Generator), Length: variable.Length,
+			})
+		}
+	}
+	slices.SortFunc(generate, func(a, b agentwire.GeneratedVariable) int { return strings.Compare(a.Name, b.Name) })
+	return generate
 }
 
 // LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,

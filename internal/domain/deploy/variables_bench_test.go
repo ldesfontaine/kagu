@@ -29,12 +29,12 @@ type declaredVariable struct {
 // withVariables pose les variables déclarées sur le service.
 func withVariables(service directory.Service, variables ...declaredVariable) directory.Service {
 	for _, variable := range variables {
-		birth := directory.BirthTyped
+		declared := directory.Variable{Name: variable.name, Required: variable.required, Birth: directory.BirthTyped}
 		if variable.generated {
-			birth = directory.BirthGenerated
+			declared.Birth, declared.Generator, declared.Length = directory.BirthGenerated, directory.GeneratorPassword, 32
 		}
 		service.Variables = append(service.Variables, directory.ServiceVariable{
-			Variable: directory.Variable{Name: variable.name, Required: variable.required, Birth: birth},
+			Variable: declared,
 			Declared: true, Present: variable.present != nil && *variable.present,
 		})
 	}
