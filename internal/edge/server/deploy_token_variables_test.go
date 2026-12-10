@@ -257,3 +257,18 @@ func TestR_D3_4_TheWholeEnvRefusalsAreGone(t *testing.T) {
 		}
 	})
 }
+
+// R-D3-4 : la porte des jetons refuse par son nom tout champ de valeur du
+// premier niveau (verb.IsValueField), pas seulement variables : 403, rien ne
+// part, la valeur n'est pas répétée.
+func TestR_D3_4_ATokenThatSendsAnyValueFieldIsRefused(t *testing.T) {
+	useRegistry(t, registryWith(t, verb.Default, serviceDeployStandIn()))
+	server := newTestServer(t)
+	id := deploySetup(t, server, "observe,docker.deploy,docker.update")
+	bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")
+	for _, field := range []string{"env", "ENV", "value", "Value"} {
+		got := callBearerBody(server.Server, http.MethodPost, "/api/directory/services/"+id+"/actions/deploy", bearer, tokenVariablesBody(field))
+		requireVariablesFromToken(t, field, got)
+	}
+	requireNoDeployment(t, server)
+}

@@ -676,6 +676,11 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, sending or
 	if replaced != nil {
 		sent = replaced.sent
 	}
+	// Une variable retirée après l'enregistrement d'un fichier qui la cite :
+	// rien ne part, et la montée n'a pas encore écrit sa version (D3 §5).
+	if err := sent.Definition().CheckFileRefs(); err != nil {
+		return preparedOrder{}, err
+	}
 	change, secret, err := secretOf(sending, generateOf(sent.Definition().Variables))
 	if err != nil {
 		return preparedOrder{}, err

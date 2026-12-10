@@ -206,7 +206,7 @@ func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered ve
 				// Un jeton ne pose aucune valeur : le champ est refusé par son nom,
 				// avant d'être un champ inconnu (encoding/json lit « Variables »
 				// dans variables), et jamais gardé dans une demande.
-				if strings.EqualFold(name, "variables") {
+				if verb.IsValueField(name) {
 					s.refuseVariablesFromToken(w)
 					return r, false
 				}
