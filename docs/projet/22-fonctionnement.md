@@ -7188,19 +7188,20 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   ARB-19), **en plus** du pair
   de confiance ;
   sinon `401`, et un `WARN` qui ne cite pas la valeur reçue. L'en-tête est
-  retiré de la requête avant les gestionnaires. Sans secret configuré :
-  - si un préfixe de `trusted_proxies` couvre la boucle locale (`127.0.0.0/8`
-    ou `::1`, `TrustsLoopback`), l'activation du mode `forward` est refusée
-    (`422 auth.forward_secret_required`) ;
+  retiré de la requête avant les gestionnaires. Sans secret configuré
+  (R-CNX-1, `TestR_CNX_1_ForwardModeRefusesWithoutTheProxySecret`) :
+  - l'activation du mode `forward`, par l'interface comme par
+    `kagu admin auth-mode forward`, est refusée
+    (`422 auth.forward_secret_required`), boucle locale ou non ;
   - si le mode `forward` est **déjà** actif dans la base (installation
     d'avant), l'accès est gardé, mais `serve` écrit un `WARN` à chaque
     démarrage (la configuration seule ne connaît pas le mode, il est dans la
     base : l'avertissement est dans `runServe`, pas dans `wideProxyWarnings`)
     et `GET /api/auth` ajoute `forward_insecure: true`, que la carte
     la section Accès de Paramètres montre en avertissement ;
-  - un pair qui n'est pas la boucle locale (Traefik en conteneur, en `/32`)
-    garde le comportement d'avant : cru sur son adresse. Le secret reste
-    recommandé.
+  - coût : une installation manuelle d'avant qui croit un `/32` sans secret
+    garde son accès, mais doit poser un secret pour réactiver le mode ou
+    en changer.
   Le secret protège de ce qui joint le port sans passer par le mandataire ;
   il ne protège pas d'un compte qui lit `forward_secret_file` ou la
   configuration de Traefik.
@@ -7369,7 +7370,7 @@ boucle locale en attendant. Pour les pings, une tâche reçoit `429` et réessai
 
 L'API : `GET /api/auth` (mode, identifiant — en `forward`, l'identité de
 la requête —, en-tête en `forward`, `forward_insecure` quand le mode
-`forward` n'a pas de secret sur une boucle locale de confiance,
+`forward` n'a pas de secret,
 `allowed_users` — la liste de `forward_users`, triée, en `forward` seulement ;
 `null` quand elle est vide et dans les autres modes —, date d'activation,
 longueur minimale ; jamais l'empreinte), `POST /api/auth/actions/enable`
@@ -7394,8 +7395,7 @@ auth.forward_header_missing`) si la requête qui active ne porte pas déjà
 l'en-tête, non vide et présent une seule fois (la même lecture que
 chaque requête, R-A2-17), depuis un pair de confiance, et le secret s'il est
 configuré ; on ne peut donc pas s'enfermer dehors depuis l'interface. Elle
-l'est aussi (`422 auth.forward_secret_required`) tant que le secret manque
-et que la boucle locale est de confiance, et (`422
+l'est aussi (`422 auth.forward_secret_required`) tant que le secret manque, et (`422
 auth.forward_user_not_listed`) si l'identité qui active n'est pas dans une
 liste `forward_users` non vide. Mot de passe perdu ou SSO en
 panne : le canal local de root, ci-dessous. `kagu auth status` (sous
@@ -10132,7 +10132,7 @@ d'équivalence (`internal/edge/store/testdata/legacy_migrations/`).
 | 12 · mises à jour | Les paquets `internal/kit/registry` et `internal/fact/update`, la lecture des labels Compose et de `RepoDigests` par l'agent, la commande `image_checks` sur `/agent/stream`, la section `images` du signal, la table `image_checks` et les colonnes `compose_*` et `update_policy` de `containers` (ex-`services`), la purge, la route `POST /api/machines/{id}/actions/check-updates` (`PUT /api/services/{id}/update-policy` a été remplacée par `PUT /api/directory/units/{id}/update-policy`), le champ `image_check` des conteneurs et `containers.updates` de `/api/counts`, la pastille de la colonne Image, la carte de la fiche, la ligne de la vue d'ensemble |
 | 10 · page de statut | Le paquet `internal/view/status`, les tables `status_components`, `status_component_members`, `incidents`, `incident_components`, `incident_updates`, les réglages `status_title`, `status_announcement`, `status_language`, les routes publiques `/statut…` limitées en débit, le second bus du direct et le sujet `status`, la boucle des fenêtres de maintenance et la purge, les routes `/api/status…`, l'entrée Statut et la seconde entrée Vite `statut.html`, le relâchement de `frame-ancestors` sur la seule page publique |
 | 14 · MCP (retiré le 21 octobre 2026, voir « Sortie du MCP ») | Le paquet `internal/mcp` et la migration `011_mcp.sql` (`mcp_clients`, `mcp_codes`, `mcp_tokens`), le serveur MCP et ses 25 outils dans `internal/edge/server` (`mcp.go`, `mcp_tools_read.go`, `mcp_tools_write.go`), les routes `/mcp`, `/oauth/authorize`, `/oauth/token`, les deux `/.well-known/oauth-*`, l'API `/api/mcp…`, la purge toutes les 15 minutes, la sous-commande `kagu mcp`, la page Paramètres (activer, secret montré une fois, adresses de retour, jetons d'API, sessions, commande du client local), la dépendance `github.com/modelcontextprotocol/go-sdk`, les goldens `mcp_*.golden.json` |
-| Authentification de l'interface | Le paquet `internal/fact/auth` et la migration `012_auth.sql` (`auth_settings`), le middleware (aujourd'hui `internal/edge/server/auth_middleware.go`, les handlers dans `api_auth.go`), l'API `/api/auth…`, la sous-commande `kagu auth status` et `disable`, l'avertissement au démarrage, la carte « Accès à l'interface » de Paramètres, la bannière et la ligne d'accès de la barre latérale, le golden `auth.golden.json`. Puis le mode `forward` : la migration `018_auth_forward.sql` (`forward_header`), `EnableForward` et `ValidateHeader`, `checkForward` et l'identité dans le contexte de la requête, le garde-fou d'activation, le choix du mode dans la carte de Paramètres. Puis la preuve du mandataire : le paquet `internal/kit/proxysecret` et la clé `forward_secret_file`, `brand.ProxySecretHeader`, `TrustsLoopback`, `forward_insecure` dans `GET /api/auth` et l'avertissement de la carte. Puis la première configuration : `none` ne sert plus que la création du compte (`firstSetupRoutes`, `auth.setup_required`), l'écran `web/src/pages/FirstSetup.tsx` à la place de l'interface, la bannière et l'activation de Paramètres retirées, la ligne de démarrage `INFO`/`WARN` « awaiting first setup » |
+| Authentification de l'interface | Le paquet `internal/fact/auth` et la migration `012_auth.sql` (`auth_settings`), le middleware (aujourd'hui `internal/edge/server/auth_middleware.go`, les handlers dans `api_auth.go`), l'API `/api/auth…`, la sous-commande `kagu auth status` et `disable`, l'avertissement au démarrage, la carte « Accès à l'interface » de Paramètres, la bannière et la ligne d'accès de la barre latérale, le golden `auth.golden.json`. Puis le mode `forward` : la migration `018_auth_forward.sql` (`forward_header`), `EnableForward` et `ValidateHeader`, `checkForward` et l'identité dans le contexte de la requête, le garde-fou d'activation, le choix du mode dans la carte de Paramètres. Puis la preuve du mandataire : le paquet `internal/kit/proxysecret` et la clé `forward_secret_file`, `brand.ProxySecretHeader`, `forward_insecure` dans `GET /api/auth` et l'avertissement de la carte. Puis la première configuration : `none` ne sert plus que la création du compte (`firstSetupRoutes`, `auth.setup_required`), l'écran `web/src/pages/FirstSetup.tsx` à la place de l'interface, la bannière et l'activation de Paramètres retirées, la ligne de démarrage `INFO`/`WARN` « awaiting first setup » |
 | Canal e-mail | Le paquet `internal/kit/mail` (relais, message RFC 5322, dialogue SMTP par `net/smtp`, faux relais `internal/kit/mail/smtptest`), le format `email` et la colonne `destination` par la migration `015_alert_channels.sql` (qui sort aussi le format du `CHECK`), les motifs `mail_not_configured` et `smtp_*`, les clés `mail_*` de `settings.toml` (aujourd'hui la table `settings`), l'API `/api/settings/mail` et son essai, la carte « Envoi d'e-mails » des Paramètres |
 | Canal Matrix | Le format `matrix` (`internal/domain/alert/matrix.go`), la colonne `destination` par la migration `015_alert_channels.sql` (qui sort aussi le format du `CHECK`), l'envoi par `PUT` avec identifiant de transaction stable, les champs serveur d'accueil, salon et jeton du formulaire de canal |
 | Fin de support | Le paquet `internal/fact/lifecycle` (source endoflife.date, correspondance dépôt → produit et tag → branche, cache `lifecycle.json`), la quinzième boucle de fond, la clé `lifecycle_disabled` de `settings.toml` (aujourd'hui la table `settings`), l'API `/api/settings/lifecycle`, le champ `lifecycle` de la fiche d'un service et d'une machine, le bloc « Support de la version » de la carte Mise à jour et « Support du système » du résumé d'une machine, la table système → produit, l'en-tête `Kagu-Agent-OS` qui tient le système à jour, la carte « Fin de support » des Paramètres |

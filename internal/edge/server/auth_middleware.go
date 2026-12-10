@@ -529,11 +529,11 @@ func (s *Server) trustedIdentity(r *http.Request, header string) string {
 }
 
 // forwardSecretRequired dit si le mode forward manque de preuve : aucun
-// secret n'est configuré alors qu'un préfixe de confiance couvre la boucle
-// locale. Un pair non loopback (Traefik en conteneur, en /32) reste cru sur
-// son adresse, comme avant.
+// secret n'est configuré. Le pair, boucle locale ou /32 d'un conteneur, ne
+// prouve pas le passage par le mandataire : un proxy qui laisse passer l'en-tête
+// du client ouvrirait l'interface à qui le forge (R-CNX-1).
 func (s *Server) forwardSecretRequired() bool {
-	return s.forwardSecret == "" && TrustsLoopback(s.trustedProxies)
+	return s.forwardSecret == ""
 }
 
 // hasProxySecret dit si la requête porte exactement une fois le secret du
