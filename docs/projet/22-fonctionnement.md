@@ -8940,14 +8940,17 @@ forme mappée, une adresse donnée à `internet`, un doublon, un port hors borne
 plus de 512 lignes.
 
 **Les ports en écoute : la clé `listening` (T07-01, R-D5-13).** Le même relevé,
-dans la même section, dit aussi quels ports TCP **écoutent** (état `0A`). Seul
+dans la même section, dit aussi quels ports **écoutent** : TCP à l'état `0A`, UDP
+lié sans pair (`udp`, `udp6`, état `07`, T10-07, R-E2-1). Seul
 `hostconn` lit `/proc/net` (garde `TestOneDefinition_PortsAreReadByHostconnOnly`) ;
 `setup` lit `hostconn`, jamais `ss -ltnp`.
 
 | Champ | Valeurs | Règle |
 | --- | --- | --- |
-| `listening[].port` | 1 à 65 535 | un port TCP en écoute sur l'hôte |
+| `listening[].port` | 1 à 65 535 | un port en écoute sur l'hôte |
 | `listening[].reach` | `loopback`, `any`, `address` | la portée, jamais l'adresse ni le processus ; IPv4 et IPv6 d'un même port font une ligne |
+| `listening[].protocol` | `tcp`, `udp` | absent chez un agent d'avant : TCP. Seul le TCP ferme l'offre du proxy |
+| `listening[].account` | nom de compte, ou `uid-N` | le compte propriétaire de la socket, jamais le processus ; absent chez un agent d'avant |
 
 Clé **absente** : l'agent ne sait pas (agent d'avant, table illisible). Clé
 **vide** : rien n'écoute. Le serveur n'installe un proxy que sur le second cas :
