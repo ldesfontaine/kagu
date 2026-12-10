@@ -306,3 +306,23 @@ func (b *replaceBench) countRows(t *testing.T, query string) int {
 	}
 	return count
 }
+
+// R-OBJ-12 : un maillon en échec arrête la chaîne, et le service, passé sur la
+// cible, ne tourne nulle part : sa vie ne dit plus « running » (elle dit
+// « failed », à traiter sur sa fiche).
+func TestR_OBJ_12_AFailedLinkLeavesTheServiceNotRunning(t *testing.T) {
+	bench := newReplaceBench(t)
+	bench.replace(t, "vps")
+	bench.provisioned(t)
+	restore := bench.target.next(t, agentwire.KindResticRestore)
+	bench.reportTargetRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonPathExists})
+	bench.restic.WaitBackground()
+
+	service, err := bench.db.GetDeclaredService(context.Background(), bench.serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.Life == directory.LifeRunning || service.Life != directory.LifeFailed {
+		t.Fatalf("après un maillon en échec, la vie du service est %q, attendu %q", service.Life, directory.LifeFailed)
+	}
+}
