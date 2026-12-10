@@ -249,6 +249,13 @@ func (s *Server) setupNative(w http.ResponseWriter, r *http.Request, request aut
 // l'identité d'un mandataire de confiance : sitôt le mode posé, tout le
 // reste répond 401, et l'opérateur se serait fermé la porte.
 func (s *Server) enableForward(w http.ResponseWriter, r *http.Request, setupCode, header string) (auth.State, string, bool) {
+	// Le garde du mode a déjà authentifié la requête et ôté le secret : relire
+	// l'identité ici répondrait à tort « en-tête manquant » (ARB-178 §3.3).
+	authorizing, _ := authorizingStateFrom(r.Context())
+	if authorizing.Mode != "" && authorizing.Mode != auth.ModeNone {
+		s.failed(w, r, auth.ErrAlreadyEnabled, nil)
+		return auth.State{}, "", false
+	}
 	if header == "" {
 		header = auth.DefaultForwardHeader
 	}
@@ -274,7 +281,6 @@ func (s *Server) enableForward(w http.ResponseWriter, r *http.Request, setupCode
 		s.apiRefuse(w, http.StatusUnprocessableEntity, "auth.forward_user_not_listed")
 		return auth.State{}, "", false
 	}
-	authorizing, _ := authorizingStateFrom(r.Context())
 	state, err := s.auth.EnableForward(r.Context(), authorizing, setupCode, header)
 	if s.failed(w, r, err, nil) {
 		return auth.State{}, "", false
