@@ -194,10 +194,15 @@ func Run(ctx context.Context, opts Options) error {
 	go orders.watchPolicy(ctx, opts.Hangups, policyRereadInterval)
 	// Le veilleur Docker aussi ; ses rapports attendent dans le leur.
 	observed := &reports{}
+	// Une unité qui tombe hors d'un ordre : sa capture, masquée, attend aussi.
+	failures := newFailureCaptures()
+	go failures.run(ctx, func(ctx context.Context, failed failedUnit) []agentwire.LogCapture {
+		return orders.docker.captureFailure(ctx, orders.servicesRoot(), failed)
+	})
 	docker := dockerapi.New(opts.DockerSocket)
 	// L'environnement des conteneurs ne se lit que par observe.env, demandé à
 	// la politique à chaque lecture, comme probe.lan.
-	watcher := dockerwatch.New(docker, observed, dockerwatch.Options{Logger: opts.Logger, ReadEnvironment: orders.allows(agentpolicy.CapabilityObserveEnv)})
+	watcher := dockerwatch.New(docker, watchedContainers{reports: observed, failures: failures}, dockerwatch.Options{Logger: opts.Logger, ReadEnvironment: orders.allows(agentpolicy.CapabilityObserveEnv)})
 	go watcher.Run(ctx)
 	// Les images de la machine se vérifient contre leur registre, avec le
 	// trousseau Docker de la machine ; les constats attendent aussi.
@@ -282,7 +287,7 @@ func Run(ctx context.Context, opts Options) error {
 	resticReported := &resticReports{}
 	go resticLoop(ctx, orders, resticReported, resticPeriod, opts.Logger)
 	err = keepConnected(ctx, client, identity, &pending{
-		readings: readings, reports: observed, results: checked, images: constated, actions: actions, sshKeys: sshReported, roles: roleReported, host: hostReported, units: unitsReported, connections: connectionsReported, restic: resticReported,
+		readings: readings, reports: observed, results: checked, images: constated, actions: actions, sshKeys: sshReported, roles: roleReported, host: hostReported, units: unitsReported, connections: connectionsReported, restic: resticReported, captures: failures,
 		logs: watcher, probes: prober, updates: updater, orders: orders, outcome: outcome,
 	}, catalogs.For(identity.Language), opts)
 	if updated.Load() {
@@ -307,10 +312,12 @@ type pending struct {
 	// connections : qui joint les ports de l'hôte.
 	connections *connectionReports
 	restic      *resticReports
-	logs        container.LogSource
-	probes      probe.Assignable
-	updates     update.Assignable
-	orders      *orderRunner
+	// captures : les chutes d'unités prises hors d'un ordre.
+	captures *failureCaptures
+	logs     container.LogSource
+	probes   probe.Assignable
+	updates  update.Assignable
+	orders   *orderRunner
 	// La mise à jour en attente de confirmation et ce que le lanceur a fait ;
 	// nil tolérée.
 	outcome *updateOutcome
@@ -583,6 +590,7 @@ func signal(ctx context.Context, client *Client, session string, pending *pendin
 			units:       pending.units.take(),
 			connections: pending.connections.take(),
 			restic:      pending.restic.take(),
+			captures:    pending.captures.take(),
 		}
 		rejected, err := client.Signal(ctx, session, sent.request())
 		var refused *ServerError
@@ -628,10 +636,11 @@ type signalBatch struct {
 	units       *systemdunits.Report
 	connections *hostconn.Report
 	restic      *agentwire.ResticReport
+	captures    []agentwire.LogCaptureOf
 }
 
 func (b signalBatch) request() agentwire.SignalRequest {
-	return agentwire.SignalRequest{Readings: b.readings, Services: b.containers, Probes: b.probes, Images: b.images, Actions: b.actions, SSHKeys: b.sshKeys, Roles: b.roles, Host: b.host, SystemdUnits: b.units, HostConnections: b.connections, Restic: b.restic}
+	return agentwire.SignalRequest{Readings: b.readings, Services: b.containers, Probes: b.probes, Images: b.images, Actions: b.actions, SSHKeys: b.sshKeys, Roles: b.roles, Host: b.host, SystemdUnits: b.units, HostConnections: b.connections, Restic: b.restic, LogCaptures: b.captures}
 }
 
 // restoreAfter remet dans le tampon les sections qui suivent celle
@@ -676,6 +685,8 @@ func (b signalBatch) restore(pending *pending, section string) {
 		pending.connections.restore(b.connections)
 	case agentwire.SectionRestic:
 		pending.restic.restore(b.restic)
+	case agentwire.SectionLogCaptures:
+		pending.captures.restore(b.captures)
 	}
 }
 

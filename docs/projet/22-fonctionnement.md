@@ -2914,9 +2914,18 @@ touché), les nettoie, les masque par `envSecrets` (le seul masque d'un `.env` :
 `TestOneDefinition_TheEnvMaskIsEnvSecrets`), et les joint au résultat de
 l'ordre (`log_captures`). Le serveur les écrit dans `service_log_captures` avec
 le run, dans la même transaction, et en tire l'extrait de l'alerte
-`service_rolled_back`. La section `log_captures` du signal porte les captures
-qu'aucun ordre n'a demandées ; **l'agent ne l'envoie pas encore** (unité sortie
-ou relancée en boucle), le serveur l'accepte déjà. Raisons : `deploy_failed`,
+`service_rolled_back`. Hors d'un ordre, l'agent relève les chutes dans les
+événements de son veilleur Docker, pour un conteneur qui porte le label
+`service` : `die` à code non propre (même juge que l'alerte d'arrêt,
+`IsCleanStop`) → `exited`, ou `restarting` quand Docker le relance ;
+`health_status: unhealthy` → `unhealthy`. Il prend la capture par le même
+chemin (`captureOf`), l'`.env` lu dans le dossier du service où Compose a
+tourné, jugé sous la racine des services ; **hors de cette racine, ou pendant
+la fenêtre d'une montée** (son ordre capture), **rien n'est pris** : sans
+`.env`, rien ne se masquerait. Une capture par conteneur et par raison toutes
+les 10 minutes au plus (une boucle de relances en donne une, pas une par tour),
+16 chutes en file au plus ; elles partent par la section `log_captures` du
+signal (64 au plus), avec le service. Raisons : `deploy_failed`,
 `rolled_back`, `unhealthy`, `exited`, `restarting`.
 
 **Les volumes dans l'agent.** Le rapport de l'agent (section `services` du signal)
