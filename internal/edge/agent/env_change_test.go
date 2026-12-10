@@ -222,7 +222,7 @@ func TestR_SEC_2_TheAgentRejudgesEachNameAndValue(t *testing.T) {
 
 	// Le témoin : la plus grande valeur admise, avec ce que Compose lirait
 	// autrement sans guillemets simples, passe.
-	edge := map[string]string{"a_minuscule": strings.Repeat("v", 4<<10-len(" #$\"\\")) + " #$\"\\"}
+	edge := map[string]string{"a_minuscule": strings.Repeat("v", 4<<10-len(" #$\\\"")) + " #$\\\""}
 	judged, err := decodeOrder(changeOrder(1, agentwire.KindDockerDeploy, namesOf(edge), edge))
 	if err != nil {
 		t.Fatalf("a valid change does not decode: %v", err)
@@ -491,6 +491,7 @@ func TestEnvLine_SingleQuotesKeepEveryCharacterForCompose(t *testing.T) {
 		"$HOME ${X} $$",
 		`"guillemets doubles"`,
 		`anti\slash \n`,
+		`fin\\`,
 		"\ttabulation",
 		"é€ hors ASCII",
 	} {
@@ -499,7 +500,7 @@ func TestEnvLine_SingleQuotesKeepEveryCharacterForCompose(t *testing.T) {
 			t.Errorf("%q read as %q (%v)", value, parsed["A"], err)
 		}
 	}
-	for _, value := range []string{"l'apostrophe", "fin'"} {
+	for _, value := range []string{"l'apostrophe", "fin'", `fin\`} {
 		parsed, err := dotenv.UnmarshalBytesWithLookup([]byte("A='"+value+"'\n"), noEnvironment)
 		if err == nil && parsed["A"] == value {
 			t.Errorf("%q would be writable between single quotes: the refusal is not needed", value)

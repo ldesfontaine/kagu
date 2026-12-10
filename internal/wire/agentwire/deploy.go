@@ -164,11 +164,20 @@ const MaxSettableValueBytes = 4 << 10
 
 // IsSettableValue : une valeur que l'agent écrit NOM='valeur' dans l'.env :
 // du texte UTF-8 de 4 Kio au plus, sans retour à la ligne, sans « ' » (elle
-// fermerait le guillemet) ni caractère nul. La seule définition : le serveur
-// refuse à la saisie, l'agent rejuge.
+// fermerait le guillemet) ni caractère nul, sans suite finale impaire
+// d'antislashs (la dotenv de Compose l'y lit comme échappant le guillemet
+// fermant). La seule définition : le serveur refuse à la saisie, l'agent
+// rejuge.
 func IsSettableValue(value string) bool {
 	return len(value) <= MaxSettableValueBytes && IsTextWithoutNul(value) &&
-		!strings.ContainsAny(value, "\n\r'")
+		!strings.ContainsAny(value, "\n\r'") && !endsWithOddBackslashes(value)
+}
+
+// endsWithOddBackslashes : un antislash impair devant le guillemet fermant
+// l'échappe ; une paire s'annule.
+func endsWithOddBackslashes(value string) bool {
+	trailing := len(value) - len(strings.TrimRight(value, `\`))
+	return trailing%2 == 1
 }
 
 // CheckEnvChange juge le changement d'.env d'un ordre avec son secret : un
