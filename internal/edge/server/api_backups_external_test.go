@@ -144,22 +144,10 @@ func (b *externalBench) night(t *testing.T) func() {
 	}
 }
 
-// noted attend que le serveur ait noté l'ordre sur sa sauvegarde : il l'écrit
-// après l'envoi, et une issue rapportée avant lui ne retrouverait pas sa ligne.
-// Un agent réel n'est jamais si prompt ; le banc, si.
-func (b *resticBench) noted(t *testing.T, order agentwire.OrderBody) {
-	t.Helper()
-	waittest.Until(t, "the backup to carry the run "+order.RunID, func() bool {
-		backups, err := b.db.ListResticBackups(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.ContainsFunc(backups, func(backup restic.Backup) bool { return backup.LastRunID == order.RunID })
-	})
-}
-
 // sourceNoted attend que le serveur ait noté l'ordre sur la source de la
-// destination (mise à disposition, vérification) : même raison que noted.
+// destination (mise à disposition, vérification) : il l'écrit après l'envoi, et une issue
+// rapportée avant lui ne retrouverait pas sa ligne. Un agent réel n'est jamais
+// si prompt ; le banc, si.
 func (b *resticBench) sourceNoted(t *testing.T, order agentwire.OrderBody, runOf func(restic.ExternalSource) string) {
 	t.Helper()
 	waittest.Until(t, "the source to carry the run "+order.RunID, func() bool {
@@ -182,7 +170,6 @@ func neighbourRun(source restic.ExternalSource) string { return source.Neighbour
 // succeed rapporte la réussite de l'ordre de sauvegarde donné.
 func (b *externalBench) succeed(t *testing.T, order agentwire.OrderBody) {
 	t.Helper()
-	b.noted(t, order)
 	b.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionSucceeded, Restic: &agentwire.ResticRunReport{
 		Path: agentwire.ResticPathDirect, Reason: agentwire.ResticReachable, SnapshotID: strings.Repeat("a", 64), BytesAdded: 1,
 	}})
@@ -571,7 +558,6 @@ func TestR_E3_7_AFailedExternalBackupOpensBackupFailed(t *testing.T) {
 
 	passed := bench.night(t)
 	order := bench.source.next(t, agentwire.KindResticBackup)
-	bench.noted(t, order)
 	bench.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
 	// La nuit vérifie ensuite le dépôt, jamais vérifié.
 	bench.verified(t)

@@ -161,7 +161,6 @@ func TestR_D2_10_AFailedBackupBeforeSendsNoOrderAndSaysWhy(t *testing.T) {
 
 	bench.redeploy(t, false)
 	backup := bench.source.next(t, agentwire.KindResticBackup)
-	bench.noted(t, backup)
 	bench.reportRun(t, agentwire.ActionResult{RunID: backup.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
 	bench.waitSteps(t, "step.backup_before=failed")
 	bench.source.none(t, "la sauvegarde d'avant a échoué : aucun ordre de déploiement")

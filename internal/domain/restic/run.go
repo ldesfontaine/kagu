@@ -101,7 +101,7 @@ func (s *Service) runNow(ctx context.Context, current Backup, lockedService stri
 	return run, nil
 }
 
-// start juge la source, envoie restic.backup et note la tentative. Le dépôt
+// start juge la source, envoie restic.backup ; la tentative est notée avec l'ordre (sendBackup). Le dépôt
 // est réservé par l'appelant. lockedService, s'il est donné, rattache le run à
 // ce service (le verrou de R-D1-6) ; vide pour la nuit.
 func (s *Service) start(ctx context.Context, current Backup, lockedService string) (action.Run, error) {
@@ -142,17 +142,9 @@ func (s *Service) startContent(ctx context.Context, current Backup, withoutDatab
 	if current.Scope == agentwire.ResticScopeVM {
 		rightRefusal = ErrSourceVMRightMissing
 	}
-	var run action.Run
-	if lockedService != "" {
-		run, err = s.sendForService(ctx, lockedService, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
-	} else {
-		run, err = s.send(ctx, current.SourceMachineID, agentwire.KindResticBackup, params, rightRefusal)
-	}
+	run, err := s.sendBackup(ctx, current, lockedService, params, rightRefusal)
 	if err != nil {
 		return action.Run{}, err
-	}
-	if err := s.store.NoteResticRunSent(ctx, current.ID, run.ID, s.now()); err != nil {
-		return action.Run{}, fmt.Errorf("note restic run: %w", err)
 	}
 	s.logger.Info("restic backup sent", "backup_id", current.ID, "run_id", run.ID, "source", current.SourceMachineID)
 	s.auditor.Record(ctx, audit.Event{
@@ -300,6 +292,7 @@ func (s *Service) RecordResults(ctx context.Context, machineID string, results [
 		}
 		current, err := s.store.FindResticBackupByRun(ctx, machineID, result.RunID)
 		if err != nil {
+			s.logUnmatchedResult(machineID, result, err)
 			continue
 		}
 		outcome := outcomeOf(result, s.now())
@@ -317,6 +310,19 @@ func (s *Service) RecordResults(ctx context.Context, machineID string, results [
 		s.changed()
 	}
 	return nil
+}
+
+// logUnmatchedResult dit qu'un rapport de sauvegarde ne se rattache à aucune
+// sauvegarde (S-9) : il est jeté, mais pas en silence. Les résultats des
+// autres ordres ne sont pas de ce composant.
+func (s *Service) logUnmatchedResult(machineID string, result agentwire.ActionResult, cause error) {
+	if !errors.Is(cause, ErrBackupNotFound) {
+		s.logger.Error("find restic backup by run", "run_id", result.RunID, "source", machineID, "error", cause)
+		return
+	}
+	if result.Restic != nil {
+		s.logger.Warn("restic backup result matches no backup", "run_id", result.RunID, "source", machineID, "state", result.State)
+	}
 }
 
 // outcomeOf traduit un résultat d'agent. Une raison hors de la liste fermée

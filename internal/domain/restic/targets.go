@@ -223,6 +223,22 @@ func (s *Service) sendForService(ctx context.Context, serviceID, machineID strin
 	return translateSend(run, err, kind, rightRefusal)
 }
 
+// sendBackup envoie restic.backup et note l'ordre sur la sauvegarde dans le
+// crochet Locked : le run est écrit, l'agent n'a encore rien reçu. Un rapport
+// qui arrive aussitôt trouve sa sauvegarde (FindResticBackupByRun) et n'est
+// pas écrasé par « envoyé ». serviceID vide pour la nuit : aucun verrou.
+func (s *Service) sendBackup(ctx context.Context, current Backup, serviceID string, params json.RawMessage, rightRefusal *refusal.Error) (action.Run, error) {
+	run, err := s.sender.SendForService(ctx, action.ServiceOrder{
+		MachineID: current.SourceMachineID, ServiceID: serviceID, Kind: agentwire.KindResticBackup, Params: params,
+		Locked: func(ctx context.Context, run action.Run) {
+			if err := s.store.NoteResticRunSent(ctx, current.ID, run.ID, s.now()); err != nil {
+				s.logger.Error("note restic run", "backup_id", current.ID, "run_id", run.ID, "error", err)
+			}
+		},
+	})
+	return translateSend(run, err, agentwire.KindResticBackup, rightRefusal)
+}
+
 // sendSecret fait comme send avec un secret signé dans l'ordre. Le secret
 // part à l'agent de la machine et à lui seul : ni le run, ni l'audit, ni un
 // journal ne le gardent (action.SendWithSecret).

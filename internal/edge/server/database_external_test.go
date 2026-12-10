@@ -302,7 +302,6 @@ func TestR_E3_7_AFailedFolderBackupOpensBackupFailedAndTheNextSuccessResolvesIt(
 	receive, _ := bench.receiveOf(t)
 	bench.reportRun(t, agentwire.ActionResult{RunID: receive.RunID, State: agentwire.ActionSucceeded})
 	order := bench.folderBackupOf(t, destination)
-	bench.noted(t, order)
 	bench.reportRun(t, agentwire.ActionResult{RunID: order.RunID, State: agentwire.ActionFailed, Reason: agentwire.ReasonResticFailed})
 	bench.settleNight(t, passed)
 	if body := bench.openAlertKinds(t); !strings.Contains(body, "backup_failed") {
