@@ -184,7 +184,36 @@ Lignes sur `3e79bb1`. Tests lus, pas lancés.
 | --- | --- | --- |
 | E3 §3 : `setup --restore` demande « l'adresse du stockage, les identifiants » | S3 seulement ; une destination SFTP est refusée par la forme de l'adresse : la clé SSH de la machine perdue était dans son agent | Lucas : accepter, ou un ticket qui fait saisir la clé SSH |
 | E3 §3, B1 : les lignes `trust` « à l'accueil » | Imprimées par `setup --restore`, rendues par la route du geste (fenêtre de la fiche) ; la carte « Ordres » de chaque fiche porte déjà la ligne (`api_actions.go`, `TrustLine`). Pas de genre « À traiter » | Lucas : accepter, ou un ticket de genre « À traiter » |
+| B1:165, E3:48 et E09-13 ne disent rien du domaine de l'interface | `setup --restore` pose la question du domaine comme un `setup` neuf (R-B1-1, réponse vide = accès local), avant celles de la destination ; le domaine n'est lu nulle part dans la base restaurée. Choix (a) d'ARB-156 | Lucas : accepter ; B1:165 et E09-13 se réécrivent par le texte de « T09-12 : textes du dossier » ci-dessous (dossier en lecture seule ici). Coût : le domaine se retape, il ne se relit pas du proxy restauré (choix b) |
 | R-E3-4 : la phrase de la base dérivée de la clé de secours (`kagu/database`) | Aucun code ne pose cette phrase ; `setup --restore` l'essaie d'abord, puis demande la phrase choisie à la main | Ticket : poser la phrase dérivée à la création d'une destination quand la base n'en a pas |
+
+### T09-12 : textes du dossier (FIX-T0912-DOMAINE)
+
+Le dossier `kagu-v2` est en lecture seule pour les agents. Texte qui
+remplace, à coller tel quel.
+
+**B1:165**, première phrase de « **`setup --restore`** (étape 9, avec E3) » :
+
+> `setup` pose d'abord la question du domaine, comme un `setup` neuf
+> (R-B1-1 ; Entrée = accès local seulement ; `--domain` la remplace), puis
+> demande l'adresse du stockage, les identifiants et la clé de secours (et la
+> phrase de la base si elle a été choisie à la main). Le domaine ne se relit
+> pas de la base restaurée : il n'y est pas.
+
+La suite du paragraphe (« Il restaure l'archive de la base… ») ne change pas.
+
+**E09-13**, geste 1 :
+
+> 1. Chronomètre. `curl -fsSL … | sudo … sh -s -- --restore` ; domaine
+>    `kagu.essai.exemple.fr` ; adresse du stockage, identifiants, clé de
+>    secours.
+
+Et dans « On doit voir », en tête : « la question du domaine posée avant
+celles du stockage ; » ; dans « Raté si » : « ou l'interface injoignable sur
+`kagu.essai.exemple.fr` ».
+
+Preuve côté code : `TestR_B1_1_SetupRestoreAsksTheDomainAndReachesTheProxy`
+(`cmd/kagu/setup_restore_test.go`).
 
 ## Non vérifié
 
