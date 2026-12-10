@@ -33,9 +33,6 @@ var (
 	// ensemble dans le secret d'un ordre. Aucun message ne répète une valeur.
 	ErrVariableInvalid   = refusal.Invalid("deploy.variable_invalid", "a variable name must be an env key and its value at most 4 KiB of UTF-8 without line break, single quote or null character")
 	ErrVariablesTooLarge = refusal.Invalid("deploy.variables_too_large", "the values to set do not fit in the secret of an order")
-	// Une variable obligatoire manque, ne se tire pas et n'est pas posée par
-	// ce geste (R-D3-8) : rien n'est envoyé.
-	ErrVariableMissing = refusal.Conflict("deploy.variable_missing", "a required secret variable has no value and is not drawn at deploy: set it")
 
 	// L'agent n'annonce pas docker.deploy@8 et docker.update@8 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
@@ -73,7 +70,7 @@ var (
 	ErrReleaseUnpinned      = refusal.Conflict("deploy.release_unpinned", "a unit of the release has no image digest: its tag may now name another image")
 	// Une variable que la version attend et que l'.env n'a plus (D2 §5) : le
 	// nom part avec le refus (MissingVariablesError).
-	ErrVariableMissing = refusal.Conflict("deploy.variable_missing", "a variable this release expects is no longer in the .env: set it before reverting")
+	ErrVariableMissing = refusal.Conflict("deploy.variable_missing", "a required variable has no value in the machine .env and is not drawn: set it first")
 	// Garder (R-VIE-4) : seule la dernière version, quand elle attend une
 	// décision, se garde.
 	ErrNoDecisionAwaits = refusal.Conflict("deploy.no_decision_awaits", "no release of this service awaits a decision: there is nothing to keep")

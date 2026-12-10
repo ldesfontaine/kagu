@@ -501,7 +501,7 @@ func (s *Service) prepareRevert(ctx context.Context, serviceID string, number in
 	if err != nil {
 		return preparedOrder{}, err
 	}
-	if missing := MissingVariablesOf(definition, before.Variables); len(missing) > 0 {
+	if missing := MissingVariablesOf(definition, before.Variables, nil); len(missing) > 0 {
 		return preparedOrder{}, &MissingVariablesError{Names: missing}
 	}
 	if err := s.releases.FillReleaseFiles(ctx, definition); err != nil {
@@ -643,8 +643,9 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 		return preparedOrder{}, err
 	}
 	if replaced == nil {
-		if err := missingVariable(plan.Service, variables); err != nil {
-			return preparedOrder{}, err
+		missing := MissingVariablesOf(plan.Service.Definition(), plan.Service.Variables, slices.Sorted(maps.Keys(variables)))
+		if len(missing) > 0 {
+			return preparedOrder{}, &MissingVariablesError{Names: missing}
 		}
 	}
 	sent := plan.Service
@@ -927,23 +928,6 @@ func changeOf(variables map[string]string) (*agentwire.EnvChange, json.RawMessag
 		return nil, nil, ErrVariablesTooLarge
 	}
 	return &change, encoded, nil
-}
-
-// missingVariable refuse l'envoi quand une variable obligatoire manque, ne se
-// tire pas et n'est pas posée par ce geste (R-D3-8) : le service ne
-// démarrerait pas. Le refus nomme la première, par ordre de nom.
-func missingVariable(service directory.Service, variables map[string]string) error {
-	var missing []string
-	for _, row := range service.Variables {
-		if _, isSet := variables[row.Name]; row.IsMissingRequired() && !isSet {
-			missing = append(missing, row.Name)
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	slices.Sort(missing)
-	return fmt.Errorf("%w: %s", ErrVariableMissing, missing[0])
 }
 
 // LifeAfter rend la vie que le résultat d'un ordre donne au service (R-D1-1,

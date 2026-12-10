@@ -207,7 +207,13 @@ func TestR_D2_3_ARevertThatNeedsAMissingVariableIsRefusedBeforeSending(t *testin
 	digests := agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64)}
 	deploy := func(path string, names ...string) {
 		t.Helper()
-		sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+path, map[string]any{})
+		// Un nom posé par le geste voyage avec lui (R-D3-8) : sans lui, le
+		// déploiement serait refusé avant l'envoi.
+		body := map[string]any{}
+		if len(names) > 0 {
+			body["variables"] = map[string]string{names[0]: "valeur-exemple"}
+		}
+		sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+path, body)
 		if sent.Code != http.StatusCreated {
 			t.Fatalf("%s: %d %s", path, sent.Code, sent.Body.String())
 		}

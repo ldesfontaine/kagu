@@ -443,7 +443,7 @@ func TestMissingVariablesOf(t *testing.T) {
 		{"seen absent", []directory.ServiceVariable{seen("A", false), seen("B", true)}, []string{"A"}},
 	}
 	for _, c := range cases {
-		if got := deploy.MissingVariablesOf(definition, c.rows); !slices.Equal(got, c.want) {
+		if got := deploy.MissingVariablesOf(definition, c.rows, nil); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}

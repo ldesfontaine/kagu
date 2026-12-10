@@ -342,9 +342,13 @@ func (e *MissingVariablesError) Unwrap() error { return ErrVariableMissing }
 // MissingVariablesOf rend les noms des variables que la version attend et
 // que l'.env de la machine n'a plus (D2 §5, D3 §5) : obligatoires, saisies,
 // dont le nom n'est pas parmi ceux que l'agent a vus posés
-// (directory.ServiceVariable.IsMissingRequired).
-func MissingVariablesOf(definition directory.ServiceDefinition, rows []directory.ServiceVariable) []string {
+// (directory.ServiceVariable.IsMissingRequired). set : les noms que le geste
+// pose lui-même (R-D3-8), comptés comme présents. Les noms rendus sont triés.
+func MissingVariablesOf(definition directory.ServiceDefinition, rows []directory.ServiceVariable, set []string) []string {
 	known := map[string]bool{}
+	for _, name := range set {
+		known[name] = true
+	}
 	for _, row := range rows {
 		if row.Present {
 			known[row.Name] = true
@@ -357,6 +361,7 @@ func MissingVariablesOf(definition directory.ServiceDefinition, rows []directory
 			missing = append(missing, variable.Name)
 		}
 	}
+	slices.Sort(missing)
 	return missing
 }
 

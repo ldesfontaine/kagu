@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -308,8 +309,9 @@ func TestR_D3_8_AMissingRequiredVariableThatIsNotDrawnIsRefusedBeforeSending(t *
 			if key, ok := refusal.KeyOf(err); !ok || key != "deploy.variable_missing" {
 				t.Fatalf("got %v, want deploy.variable_missing", err)
 			}
-			if !strings.Contains(err.Error(), c.variable.name) {
-				t.Errorf("the refusal does not name the variable: %v", err)
+			var names *deploy.MissingVariablesError
+			if !errors.As(err, &names) || !slices.Equal(names.Names, []string{c.variable.name}) {
+				t.Errorf("the refusal does not carry the name %s: %v", c.variable.name, err)
 			}
 			if len(sender.sent) != 0 {
 				t.Fatal("an order left")
