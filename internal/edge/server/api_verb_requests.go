@@ -203,6 +203,13 @@ func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered ve
 		}
 		for name := range body.fields {
 			if !slices.Contains(offered.Body, name) {
+				// Un jeton ne pose aucune valeur : le champ est refusé par son nom,
+				// avant d'être un champ inconnu (encoding/json lit « Variables »
+				// dans variables), et jamais gardé dans une demande.
+				if strings.EqualFold(name, "variables") {
+					s.refuseVariablesFromToken(w)
+					return r, false
+				}
 				s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 				return r, false
 			}
@@ -343,7 +350,13 @@ func (s *Server) prepareReplay(r *http.Request, request verbrequest.Request) (re
 	if err != nil {
 		return nil, nil, false, err
 	}
-	replay, holding = s.admitVerbRights(&capturedReply{header: http.Header{}}, replay, token, offered)
+	refused := &capturedReply{header: http.Header{}}
+	replay, holding = s.admitVerbRights(refused, replay, token, offered)
+	if !holding && refused.status == http.StatusForbidden && strings.Contains(refused.body.String(), codeVariablesFromToken) {
+		// Le corps garde une valeur qu'un jeton ne pose pas : la confirmation
+		// rend ce refus, comme le rend un geste qui échoue ; rien ne part.
+		return replay, func(w http.ResponseWriter, _ *http.Request) { refused.replayTo(w) }, true, nil
+	}
 	return replay, handler, holding, nil
 }
 
