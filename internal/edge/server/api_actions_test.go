@@ -385,3 +385,48 @@ func TestAgentStream_ConfirmsAPendingAgentUpdate(t *testing.T) {
 		t.Fatalf("states %v", states)
 	}
 }
+
+// R-G1-4 (part « filtré ») : une séquence de terminal, un lien OSC 8, un
+// caractère bidi ou un C1 dans la sortie d'un ordre n'arrive ni en base ni
+// à l'écran ; le rapport reste accepté.
+func TestR_G1_4_OrderOutputIsStrippedOfControlCharacters(t *testing.T) {
+	server := newTestServer(t)
+	enrolled, private := server.enroll(t, "vps-paris-1", remoteID)
+	resp, session, _, cancel := openStream(t, server, enrolled.ID, private)
+	defer resp.Body.Close()
+	defer cancel()
+
+	got := callAPI(server.Server, http.MethodPost, "/api/machines/"+remoteID+"/actions/ping", map[string]any{})
+	if got.Code != http.StatusCreated {
+		t.Fatalf("ping: %d %s", got.Code, got.Body.String())
+	}
+	var sent actionRunJSON
+	if err := json.Unmarshal(got.Body.Bytes(), &sent); err != nil {
+		t.Fatal(err)
+	}
+	hostile := "a\x1b[2Jb\x1b]8;;http://evil\x07c\u202ed\u009be"
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{
+		RunID: sent.ID, State: agentwire.ActionSucceeded, Output: []agentwire.OutputLine{{Stream: "stdout", Line: hostile}, {Stream: "stderr", Line: "clean"}},
+	}}}
+	if got := server.agentPost(session, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
+		t.Fatalf("signal: %d %s", got.Code, got.Body.String())
+	}
+
+	runs, err := server.db.ListActionRuns(context.Background(), action.Query{Limit: 10})
+	if err != nil || len(runs) != 1 || len(runs[0].Output) != 2 {
+		t.Fatalf("runs %+v %v", runs, err)
+	}
+	for _, body := range []string{runs[0].Output[0].Line, callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String()} {
+		for _, forbidden := range []string{"\x1b", "\x07", "\u202e", "\u009b", `\u001b`, `\u202e`, `\u009b`} {
+			if strings.Contains(body, forbidden) {
+				t.Errorf("%q survived in %q", forbidden, body)
+			}
+		}
+	}
+	if want := "a�[2Jb�]8;;http://evil�c�d�e"; runs[0].Output[0].Line != want {
+		t.Errorf("line %q, want %q", runs[0].Output[0].Line, want)
+	}
+	if runs[0].Output[1].Line != "clean" {
+		t.Errorf("a clean line was touched: %q", runs[0].Output[1].Line)
+	}
+}
