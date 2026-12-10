@@ -572,29 +572,23 @@ func TestR_A4_16(t *testing.T) {
 	})
 	t.Run("the replayed handler sees the token that filed the request", func(t *testing.T) {
 		server := newTestServer(t)
+		serviceID := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		token := apitoken.Token{ID: "tok-1", Name: "agent", Scope: apitoken.ScopeWrite}
-		request := verbrequest.Request{ID: "req-1", Verb: "machine.delete", Params: map[string]string{"id": remoteID}, Body: `{"variables":{"A":"b"}}`, OnBehalfOf: "alice-sub"}
+		request := verbrequest.Request{ID: "req-1", Verb: "service.deploy", Params: map[string]string{"id": serviceID}, Body: `{"variables":{"A":"b"}}`, OnBehalfOf: "alice-sub"}
 		person := httptest.NewRequest(http.MethodPost, "/api/verb-requests/req-1/actions/confirm", nil)
 		person = person.WithContext(audit.WithActor(person.Context(), audit.Operator("lucas")))
 
-		replay, err := verbReplayOf(person.Context(), request, token, http.MethodDelete, "/api/machines/{id}")
+		replay, err := verbReplayOf(person.Context(), request, token, http.MethodPost, "/api/directory/services/{id}/actions/deploy")
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		// Un champ réservé à la personne se juge dans le handler par apiTokenFrom :
-		// sans le jeton dans le contexte, il passerait.
-		reserved := func(w http.ResponseWriter, r *http.Request) {
-			if _, byToken := apiTokenFrom(r.Context()); byToken {
-				server.apiRefuse(w, http.StatusForbidden, "deploy.variables_from_token")
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-		}
+		// Un champ réservé à la personne se juge dans le vrai handler par
+		// apiTokenFrom : l'acteur est la personne, il laisserait passer.
 		got := httptest.NewRecorder()
-		reserved(got, replay)
-		if got.Code != http.StatusForbidden {
-			t.Fatalf("replay: %d, the token was not in the context", got.Code)
+		server.deployService(got, replay)
+		if got.Code != http.StatusForbidden || errorCode(t, got) != codeVariablesFromToken {
+			t.Fatalf("replay: %d %s, the token was not in the context", got.Code, got.Body.String())
 		}
 		if seen, _ := apiTokenFrom(replay.Context()); seen.ID != token.ID {
 			t.Fatalf("token %+v", seen)
@@ -602,7 +596,7 @@ func TestR_A4_16(t *testing.T) {
 		if actor := audit.ActorFrom(replay.Context()); actor.Kind != audit.ActorOperator || actor.Name != "lucas" || actor.OnBehalfOf != "alice-sub" {
 			t.Fatalf("actor %+v", actor)
 		}
-		if replay.PathValue("id") != remoteID || replay.URL.Path != "/api/machines/"+remoteID {
+		if replay.PathValue("id") != serviceID || replay.URL.Path != "/api/directory/services/"+serviceID+"/actions/deploy" {
 			t.Fatalf("replay %s %q", replay.URL.Path, replay.PathValue("id"))
 		}
 	})

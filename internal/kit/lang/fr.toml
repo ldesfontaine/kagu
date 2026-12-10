@@ -4443,6 +4443,7 @@ env_marker_unknown = "Une variable cite l'adresse du service ou la plage de son 
 compose_too_large = "Le compose.yml généré dépasse ce qu'un ordre porte (64 Kio) : allégez le service."
 variable_invalid = "Un nom de variable fait des lettres, chiffres et « _ » (pas de chiffre en tête, 64 au plus). Une valeur fait 4 Kio au plus, en UTF-8, sans retour à la ligne, sans « ' » et sans caractère nul."
 variables_too_large = "Ces valeurs ne tiennent pas ensemble dans un ordre : posez-en moins à la fois."
+variables_from_token = "Un jeton ne pose aucune valeur : demandez à une personne de la saisir dans l'interface."
 right_missing = "L'agent de cette machine n'a pas le droit de déployer."
 agent_too_old = "L'agent de cette machine est trop ancien pour déployer : mettez à jour l'agent, puis déployez."
 right_unavailable = "Droit coché, mais pas exerçable sur la machine : %s"

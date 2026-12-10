@@ -417,8 +417,9 @@ export interface ServiceRequest {
   units: ServiceUnitRequest[];
   // Vide : rangé nulle part.
   environment_id: string;
-  // Une édition les remplace toutes : absentes, aucune.
-  variables?: SecretVariable[];
+  // Une édition les remplace toutes : absentes, aucune. secret_variables,
+  // pas variables : aucun verbe ne porte ce champ (R-SEC-4).
+  secret_variables?: SecretVariable[];
   // L'environnement d'un projet qui existe, ou un projet neuf et son
   // principal, créés avec le service ; un seul des trois champs de rangement.
   new_environment?: { project_id: string; name: string };
@@ -434,7 +435,7 @@ type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitCompose
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
 export interface ProposalResponse {
-  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment" | "new_project" | "variables"> & { units: ProposedUnit[] };
+  definition: Omit<ServiceRequest, "units" | "local_registry" | "new_environment" | "new_project" | "secret_variables"> & { units: ProposedUnit[] };
 }
 
 // publication nul : le projet n'est pas publié. environment : le nom du
