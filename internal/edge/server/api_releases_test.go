@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -224,8 +225,8 @@ func TestReleases_NoSecretValueIsRead(t *testing.T) {
 // l'instantané.
 func TestReleases_ATokenReadsThemAtLevelZero(t *testing.T) {
 	for _, route := range []string{releasesRoute, releaseRoute} {
-		if !slices.Contains(apiTokenRoutes, route) {
-			t.Errorf("%s is not in apiTokenRoutes", route)
+		if _, found := verb.Default.ReadByRoute(route); !found {
+			t.Errorf("%s is not a reading of the registry", route)
 		}
 	}
 	server := newTestServer(t)

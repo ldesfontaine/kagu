@@ -354,7 +354,7 @@ func TestR_D6_15_AReleaseArchiveStillRefusesImages(t *testing.T) {
 // échoue d'abord.
 func TestR_D6_13_NoRouteOpenToATokenReadsACatalogText(t *testing.T) {
 	for _, route := range newTestServer(t).routes() {
-		if isAPITokenRoute(route.method, route.pattern) && strings.Contains(route.pattern, "catalog") {
+		if _, open := verb.Default.ReadByRoute(route.method + " " + route.pattern); open && strings.Contains(route.pattern, "catalog") {
 			t.Errorf("%s %s est ouverte aux jetons : le titre, le résumé et l'aide d'un modèle importé y sortiraient sans la marque source « model_text » (R-D6-13, T11-02)", route.method, route.pattern)
 		}
 	}

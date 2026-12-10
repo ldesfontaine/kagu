@@ -90,7 +90,7 @@ func TestAPI_Environment_SeededSecretsAreInNoOutput(t *testing.T) {
 		outputs[path] = got.Body.String()
 	}
 	// Les lectures du MCP : les mêmes routes, par un jeton d'API (liste fermée).
-	for _, route := range apiTokenRoutes {
+	for _, route := range readRouteKeys() {
 		if strings.Contains(route, "{id}") {
 			continue
 		}

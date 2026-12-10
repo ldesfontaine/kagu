@@ -4842,7 +4842,7 @@ R-D3-1, R-SEC-1). Les réglages visibles restent dans `env` d'une unité.
 | La déclaration | `ServiceDefinition.Variables` (corps `secret_variables` de `POST`/`PUT /api/directory/services`, fichier d'`apply`, instantané d'une version). Le nom suit le motif d'`env`, une seule définition (`agentwire.IsComposeEnvKey`) ; 64 par service ; un alias n'est pas le nom d'une autre variable (`directory.variables_invalid`). Un même nom dans `env` d'une unité et parmi les variables ou leurs alias est refusé (`directory.variable_name_clash`, R-D3-6). Un champ `value` refuse le corps entier (400, champ inconnu). Déclarer ou retirer une variable est sûr pour `Classify` (champ `variables`, niveau 1 par jeton, R-D3-11) | `directory.validateVariables`, `Classify` |
 | Le relevé | Au rapport d'un `docker.deploy` ou `docker.update` qui porte sa section `deploy`, dans la transaction d'`ApplyRunResult` : chaque déclarée devient posée ou non (`present`, `seen_at`) ; un nom vu et non déclaré entre avec `declared = 0` ; un nom non déclaré qui n'est plus vu s'efface. Un alias vu n'entre pas. Les déclarées passent avant, puis les vues par nom, 64 lignes au plus. Sans section (agent d'avant), rien ne bouge. Une variable retirée de la déclaration mais encore vue reste, non déclarée : sa valeur est toujours dans le `.env` | `directory.RowsAfterReport`, `RowsAfterDeclaration` |
 | L'état | `set` (posée), `missing` (manquante), `generated_at_deploy` (tirée, naîtra au déploiement), `undeclared` (vue sur la machine, non déclarée). Une seule fonction le dit ; la route, la liste « à traiter » et l'écran la lisent | `directory.ServiceVariable.State` |
-| La route | `GET /api/directory/services/{id}/variables` → `{"variables": [{name, state, required, birth}]}`, les déclarées puis les vues. Niveau 0, ouverte aux jetons (`apiTokenRoutes`) : un agent IA lit les noms et leur état, ni valeur ni longueur. La lecture d'un service (`variables` déclarées) porte `length` d'une tirée, réglage que l'édition renvoie sous `secret_variables` | `api_variables.go` |
+| La route | `GET /api/directory/services/{id}/variables` → `{"variables": [{name, state, required, birth}]}`, les déclarées puis les vues. Niveau 0, ouverte aux jetons (lecture du registre) : un agent IA lit les noms et leur état, ni valeur ni longueur. La lecture d'un service (`variables` déclarées) porte `length` d'une tirée, réglage que l'édition renvoie sous `secret_variables` | `api_variables.go` |
 
 **Coût.** Une variable saisie n'est « posée » qu'après un déploiement : le
 serveur ne voit jamais le `.env`, il ne sait que ce que l'agent a lu au dernier
@@ -6835,7 +6835,7 @@ jetons lisent la même fonction.
   les plus graves puis les plus récentes, services par nom).
 - **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
   object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
-  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors de `apiTokenRoutes`, un
+  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors des lectures du registre, un
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
@@ -6893,7 +6893,7 @@ quelles, la faite cochée et grisée, les autres avec un lien vers leur geste.
 
 - **Route** : `GET /api/first-steps` → `{"steps": [{step, done, screen}]}`,
   dans l'ordre de `firststeps.Steps`. **Vide quand tout est fait** : la carte
-  disparaît. Session seulement : hors de `apiTokenRoutes`, un jeton reçoit 403.
+  disparaît. Session seulement : hors des lectures du registre, un jeton reçoit 403.
   Sujets du direct : `machines`, `backups`, `actions`, `directory` ; le code
   n'a pas de sujet, la page le relit à son ouverture.
 - **« Donner un domaine de base »** n'existe pas encore : le domaine de base
@@ -7603,9 +7603,10 @@ configuration seule est servie.
 
 | Cas | Réponse |
 | --- | --- |
-| La route n'est ni dans la liste ci-dessous ni un verbe du registre | `403 api_token.route_forbidden`, sans même regarder le jeton |
+| La route n'est ni une lecture ni un verbe du registre | `403 api_token.route_forbidden`, sans même regarder le jeton |
 | Jeton inconnu, révoqué ou échu | `401 api_token.invalid`, `WWW-Authenticate: Bearer`. Les échecs comptent dans le limiteur des échecs de connexion (rafale de 10, puis un essai toutes les 6 s par adresse ; `429` au-delà) ; le journal du processus dit la source et le chemin, jamais le jeton |
-| Jeton valide, route de la liste | La requête passe, avec le jeton dans son contexte ; l'acteur d'audit est `api:<identifiant du jeton>` |
+| Jeton valide, lecture du registre | La requête passe, avec le jeton dans son contexte ; l'acteur d'audit est `api:<identifiant du jeton>` |
+| Jeton valide, lecture à case (`logs.read`) dont il n'a pas la case | `403 api_token.read_forbidden`, journalisé (`api_token.deny`) ; la case se coche à la création, sur toute portée (R-A4-2) |
 | Jeton `read`, route d'un verbe (un `POST`) | `403 api_token.route_forbidden` |
 | Jeton `write` qui ne porte pas le verbe de la route | `403 api_token.verb_forbidden`, journalisé (`api_token.deny`) |
 | Jeton `write` qui porte le verbe, trop vite | `429` avec `Retry-After` (« Le débit d'un jeton ») |
@@ -7619,17 +7620,28 @@ toute requête `/api/…` : mcp-maison joint Kagu par l'IP de `listen`
 (`KAGU_URL`), un hôte reconnu ; un nom que `public_url` ignore est refusé
 en `403 bad_host`.
 
-**La liste fermée des lectures** (`apiTokenRoutes`, `internal/edge/server/route_access.go`) :
-32 lectures, toutes en `GET`, figées par un test qui vérifie que chaque entrée
-est une vraie route et que **toute autre route de l'API, y compris
-`POST /api/settings/api-tokens`, répond 403 à un jeton `read`**. C'est une
-liste blanche : une route ajoutée plus tard est fermée aux jetons par défaut.
+**Les lectures de niveau 0** (`verb.Default.Readings()`, `internal/gesture/verb/reads.go`) :
+42 lectures, toutes en `GET`, **nommées au registre** à côté des verbes (`Reading` : un
+nom, une route ; ce n'est pas un verbe, on ne la coche pas, R-A4-2). Il n'y a plus
+de seconde liste : `tokenAccessOf` lit le registre. Un test (`TestR_GESTE_1_*`,
+`TestAPIToken_*`) vérifie que chaque entrée est une vraie route et que **toute
+autre route de l'API, y compris `POST /api/settings/api-tokens`, répond 403 à un
+jeton `read`**. C'est une liste blanche : une route ajoutée plus tard est fermée
+aux jetons par défaut. Le doré `verbs.golden.json` porte les lectures (clé `reads`).
+
+**La case « lire les journaux »** (`logs.read`, R-A4-2) : `GET /api/containers/{id}/logs`
+livre ce que des tiers ont écrit ; c'est la seule lecture qui a sa case
+(`Reading.Box`). Un jeton la porte si l'opérateur l'a cochée à la création : elle
+se range avec les verbes (`api_token_verbs`, sans migration), vaut sur une portée
+`read` comme `write`, et « la lecture » ne la donne pas. Un jeton qui existait
+avant n'a pas la case : il reçoit `403 api_token.read_forbidden` jusqu'à ce qu'on
+en crée un autre. Coût : un agent doit être rebranché pour relire les journaux.
 
 | Domaine | Routes |
 | --- | --- |
 | Session, compteurs | `/api/session`, `/api/counts` |
 | Machines | `/api/machines`, `/api/machines/{id}`, `…/network`, `…/resources`, `…/proxmox` |
-| Conteneurs | `/api/containers`, `/api/containers/{id}`, `…/logs` |
+| Conteneurs | `/api/containers`, `/api/containers/{id}`, `…/logs` (sa case) |
 | Annuaire | `/api/directory/services`, `/api/directory/gaps`, `/api/manifest/export` |
 | Tâches, sondes | `/api/jobs`, `/api/jobs/{id}`, `/api/probes`, `/api/probes/{id}` |
 | Disponibilité publique | `/api/directory/projects`, `/api/directory/projects/{id}` (la publication y est lue), `/api/status/components`, `/api/status/incidents` |
@@ -8151,7 +8163,7 @@ l'inverse comme garde-fou.
 
 **L'audit** garde les deux acteurs. `verb.request` (acteur `api`, le jeton, `on_behalf_of`) quand la demande est déposée ; `verb.reject` (acteur de l'opérateur) au refus ; `verb.expire` (acteur `rule:verb_requests`) à l'échéance ; `verb.lapse` (acteur de l'opérateur) quand le jeton ne tient plus à la confirmation. Le geste confirmé s'écrit sous l'**opérateur** par son composant (`machine.delete`), avec `details.request_id` (posé par le `Recorder` depuis le contexte, jamais par le geste) et `details.on_behalf_of` de la demande. La confirmation n'a pas de ligne à elle : `request_id` relie le geste à sa demande, et la demande au jeton. Les détails des lignes `verb.*` : `verb` et `object_id`, jamais le corps.
 
-Coût : un agent qui demande ne sait pas, par la réponse `202`, si l'opérateur a confirmé ; il ne peut pas non plus relire sa demande (`GET /api/verb-requests` est une route d'opérateur, absente de `apiTokenRoutes`). L'opérateur qui ne regarde pas la vue d'ensemble laisse la demande échoir. Les demandes survivent à un redémarrage (elles sont en base) mais pas à la révocation du jeton.
+Coût : un agent qui demande ne sait pas, par la réponse `202`, si l'opérateur a confirmé ; il ne peut pas non plus relire sa demande (`GET /api/verb-requests` est une route d'opérateur, absente des lectures du registre). L'opérateur qui ne regarde pas la vue d'ensemble laisse la demande échoir. Les demandes survivent à un redémarrage (elles sont en base) mais pas à la révocation du jeton.
 
 ### Ce qu'un jeton ne voit pas
 
@@ -8735,7 +8747,7 @@ formes de l'API, rien n'a été relu côté mcp-maison).
 | `edges[].source` (`compose`, `link`) **disparaît** | `GET /api/machines/{id}/network` (jeton ouvert), `GET /api/network` | Lire `edges[].signal` (`depends_on`, `container_link`, `operator`) ; un client qui lisait `source` ne trouve plus rien |
 | `edges[]` d'une dépendance gagne `link_id`, `nature`, `proof`, `stale` | idem | Afficher la preuve et « ancien » ; champs absents d'une arête publique |
 | `GET /api/network` gagne `links[]` | route d'opérateur seul | *Remplacé par R1 : voir « La carte Réseau de la vue d'ensemble »* |
-| `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut une entrée dans `apiTokenRoutes` |
+| `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut une lecture au registre (`verb/reads.go`) |
 | `POST /api/directory/links`, `DELETE /api/directory/links/{id}` | verbes `link.declare`, `link.remove` (niveau 1, l'un inverse de l'autre, T05-17) | La réponse du verbe porte `object_id`, l'identifiant du lien, à passer au retrait ; la route de l'opérateur répond `201` `{"id": …}` au lieu de `204` |
 | `links` du détail d'un service (sondes, composants de statut) | inchangé | Rien : même nom, autre sens que la carte Liens ; l'écran l'appelle « Ce qui le lie » |
 | Audit : objet `link`, actions `link.create`, `link.delete` | `GET /api/audit` | Les connaître dans les filtres et les libellés |

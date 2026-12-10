@@ -257,7 +257,7 @@ func TestR_D5_7_WhatTheProbeReceivedReachesNoTokenRoute(t *testing.T) {
 		t.Fatalf("la fiche ne porte pas le texte reçu : %s", sheet.Body.String())
 	}
 
-	for _, route := range apiTokenRoutes {
+	for _, route := range readRouteKeys() {
 		method, pattern, _ := strings.Cut(route, " ")
 		if strings.Contains(pattern, "{") {
 			continue
