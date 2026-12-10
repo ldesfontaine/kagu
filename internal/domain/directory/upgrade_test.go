@@ -116,10 +116,10 @@ func TestOfferedVersion_TheFreshestCheckWins(t *testing.T) {
 	}
 }
 
-// Changer la version écrit l'unité et date le service, tient l'audit avec les
+// Changer l'image écrit l'unité et date le service, tient l'audit avec les
 // deux versions, prévient le direct et la machine ; une version illisible, un
 // binaire ou une unité disparue sont refusés sans rien écrire.
-func TestSetUnitVersion_WritesAuditsAndTellsTheMachine(t *testing.T) {
+func TestSetUnitImage_WritesAuditsAndTellsTheMachine(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
 	assigner := &recordingAssigner{}
@@ -136,7 +136,7 @@ func TestSetUnitVersion_WritesAuditsAndTellsTheMachine(t *testing.T) {
 
 	later := testNow.Add(time.Hour)
 	b.directory.SetClock(func() time.Time { return later })
-	if err := b.directory.SetUnitVersion(ctx, app, "29.0.5"); err != nil {
+	if err := b.directory.SetUnitImage(ctx, app, "29.0.5", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,25 +167,44 @@ func TestSetUnitVersion_WritesAuditsAndTellsTheMachine(t *testing.T) {
 	}
 
 	for _, refused := range []struct {
-		unit, version string
-		want          error
+		unit, version, digest string
+		want                  error
 	}{
-		{app, "", directory.ErrVersionInvalid},
-		{app, "29 0 5", directory.ErrVersionInvalid},
-		{app, "29.0.5$x", directory.ErrVersionInvalid},
-		{app, "29.0.5:x", directory.ErrVersionInvalid},
-		{app, "evil.example/x", directory.ErrVersionInvalid},
-		{app, "latest", directory.ErrVersionLatest},
-		{binary.Units[0].ID, "2.0", directory.ErrUnitNotContainer},
-		{"unit_inconnue", "2.0", directory.ErrUnitNotFound},
+		{app, "", "", directory.ErrVersionInvalid},
+		{app, "29 0 5", "", directory.ErrVersionInvalid},
+		{app, "29.0.5$x", "", directory.ErrVersionInvalid},
+		{app, "29.0.5:x", "", directory.ErrVersionInvalid},
+		{app, "evil.example/x", "", directory.ErrVersionInvalid},
+		{app, "latest", "", directory.ErrVersionLatest},
+		{binary.Units[0].ID, "2.0", "", directory.ErrUnitNotContainer},
+		{"unit_inconnue", "2.0", "", directory.ErrUnitNotFound},
+		{app, "29.0.6", "sha256:abc", directory.ErrDigestInvalid},
 	} {
-		if err := b.directory.SetUnitVersion(ctx, refused.unit, refused.version); !errors.Is(err, refused.want) {
+		if err := b.directory.SetUnitImage(ctx, refused.unit, refused.version, refused.digest); !errors.Is(err, refused.want) {
 			t.Fatalf("%q sur %s: %v, attendu %v", refused.version, refused.unit, err, refused.want)
 		}
 	}
 	read, _ = b.db.GetDeclaredService(ctx, created.ID)
-	if read.Units[0].Version != "29.0.5" {
+	if read.Units[0].Version != "29.0.5" || read.Units[0].Digest != "" {
 		t.Fatalf("un refus a écrit: %+v", read.Units)
+	}
+
+	// La version et l'empreinte s'écrivent ensemble ; une empreinte vide
+	// retire l'épingle.
+	digest := "sha256:" + strings.Repeat("a", 64)
+	if err := b.directory.SetUnitImage(ctx, app, "29.0.6", digest); err != nil {
+		t.Fatal(err)
+	}
+	read, _ = b.db.GetDeclaredService(ctx, created.ID)
+	if read.Units[0].Version != "29.0.6" || read.Units[0].Digest != digest {
+		t.Fatalf("image écrite: %+v", read.Units[0])
+	}
+	if err := b.directory.SetUnitImage(ctx, app, "29.0.7", ""); err != nil {
+		t.Fatal(err)
+	}
+	read, _ = b.db.GetDeclaredService(ctx, created.ID)
+	if read.Units[0].Version != "29.0.7" || read.Units[0].Digest != "" {
+		t.Fatalf("épingle retirée: %+v", read.Units[0])
 	}
 }
 
