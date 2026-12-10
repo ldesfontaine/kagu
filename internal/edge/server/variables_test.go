@@ -12,6 +12,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -93,7 +94,12 @@ func (b *variablesBench) reportEnvNames(t *testing.T, serviceID string, names ..
 	if service.HasFolder() {
 		gesture = "/actions/redeploy"
 	}
-	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+serviceID+gesture, map[string]any{})
+	// Le .env joint porte les noms : le serveur ne juge pas ce qu'il ne lit pas.
+	env := "UNRELATED=1\n"
+	for _, name := range names {
+		env += name + "=x\n"
+	}
+	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+serviceID+gesture, map[string]any{"env": env})
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("deploy: %d %s", sent.Code, sent.Body.String())
 	}
@@ -259,5 +265,73 @@ func TestR_SEC_1_TheServerKnowsOnlyTheNames(t *testing.T) {
 				t.Errorf("variable %v carries the field %q", variable["name"], field)
 			}
 		}
+	}
+}
+
+// R-D3-8, D3 §5 : un déploiement qui manque d'une variable obligatoire
+// saisie, non posée, est refusé avant l'envoi, avec son nom ; aucun ordre.
+// La variable tirée et la facultative ne bloquent pas. Posée puis vue
+// absente au relevé suivant, elle manque de nouveau. Un .env joint est lu par
+// l'agent seul : le serveur ne le juge pas.
+func TestR_D3_8_ADeployThatLacksATypedRequiredVariableIsRefusedBeforeSending(t *testing.T) {
+	b := newVariablesBench(t)
+	service := b.createMailService(t, "mail-deploy")
+	b.declareVariables(t, service.ID, typedSecret("SMTP_PASSWORD", true), typedSecret("SMTP_HINT", false), generatedSecret("SESSION_KEY"))
+	orders := func() int {
+		runs, err := b.db.ListActionRuns(context.Background(), action.Query{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, run := range runs {
+			if run.ServiceID == service.ID {
+				count++
+			}
+		}
+		return count
+	}
+	before := orders()
+
+	refused := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/deploy", map[string]any{})
+	if refused.Code != http.StatusConflict || errorCode(t, refused) != "deploy.variable_missing" {
+		t.Fatalf("deploy: %d %s, want 409 deploy.variable_missing", refused.Code, refused.Body.String())
+	}
+	var body struct {
+		Variables []string `json:"variables"`
+	}
+	decodeAPI(t, refused, &body)
+	if !slices.Equal(body.Variables, []string{"SMTP_PASSWORD"}) {
+		t.Errorf("named variables %v, want only the required typed one", body.Variables)
+	}
+	if got := orders(); got != before {
+		t.Errorf("a refused deploy sent %d orders", got-before)
+	}
+	if strings.Contains(refused.Body.String(), "SMTP_PASSWORD=") {
+		t.Errorf("the refusal carries a value: %s", refused.Body.String())
+	}
+
+	// Posée par le .env joint (le seul moyen avant T06-25), vue par l'agent :
+	// un redéploiement sans .env passe, l'état connu du serveur fait foi.
+	b.reportEnvNames(t, service.ID, "SMTP_PASSWORD")
+	sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("redeploy once set: %d %s", sent.Code, sent.Body.String())
+	}
+
+	// Vue absente au rapport de ce redéploiement : de nouveau refusée, sans ordre.
+	var run actionRunJSON
+	decodeAPI(t, sent, &run)
+	section := &agentwire.DeployReport{JudgedBy: agentwire.JudgedByStable, EnvNames: []string{"UNRELATED"}}
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionSucceeded, Deploy: section}}}
+	if got := b.agentPost(b.session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
+		t.Fatalf("report: %d %s", got.Code, got.Body.String())
+	}
+	before = orders()
+	again := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{})
+	if again.Code != http.StatusConflict || errorCode(t, again) != "deploy.variable_missing" {
+		t.Fatalf("redeploy once gone: %d %s, want 409 deploy.variable_missing", again.Code, again.Body.String())
+	}
+	if got := orders(); got != before {
+		t.Errorf("a refused redeploy sent %d orders", got-before)
 	}
 }

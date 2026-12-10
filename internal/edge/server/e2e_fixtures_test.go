@@ -1374,7 +1374,17 @@ func e2eDeployedServiceWith(t *testing.T, ts *testServer, session *machine.Sessi
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/services/"+created.ID+"/actions/deploy", map[string]any{})
+	// Le .env joint pose les variables déclarées (R-D3-8) ; l'agent ne
+	// rapporte pas leurs noms : elles restent jamais vues.
+	body := map[string]any{}
+	if len(variables) > 0 {
+		env := ""
+		for _, variable := range variables {
+			env += variable.Name + "=x\n"
+		}
+		body["env"] = env
+	}
+	sent := callAPI(ts.Server, http.MethodPost, "/api/directory/services/"+created.ID+"/actions/deploy", body)
 	if sent.Code != http.StatusCreated {
 		t.Fatalf("deploy %s: %d %s", name, sent.Code, sent.Body.String())
 	}

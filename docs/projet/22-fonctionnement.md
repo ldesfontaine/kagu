@@ -3522,7 +3522,7 @@ droits sans celui du geste (409 `deploy.right_missing`) ; « Déployer » sur un
 service déjà déployé (409 `deploy.already_deployed`) et « Redéployer » sur un
 service qui ne l'est pas (409 `deploy.not_deployed`) ; une machine sans agent
 actif (409 `machine.no_agent`) ; un service qui a déjà un geste en cours (409
-`deploy.service_busy`, jugé par la base à l'écriture du run). Tant que l'agent n'a pas rapporté ses droits,
+`deploy.service_busy`, jugé par la base à l'écriture du run) ; sans `.env` joint, une variable obligatoire saisie que l'agent n'a pas vue posée (409 `deploy.variable_missing`, la réponse porte `variables` : les noms, R-D3-8, `deploy.MissingVariablesOf`, la même fonction que le retour) ; un `.env` joint n'est pas jugé par le serveur, seul l'agent lit un `.env` (écart : les `variables` du corps sont à T06-25). Tant que l'agent n'a pas rapporté ses droits,
 l'ordre part et l'agent juge. Un droit coché que le compte de
 l'agent ne peut pas exercer n'est pas refusé d'avance non plus : le plan dit
 `unavailable` et sa raison (`right_reason`), l'ordre part, et l'agent le refuse
