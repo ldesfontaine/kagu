@@ -397,6 +397,8 @@ func editedService(before Service, definition ServiceDefinition, at time.Time) (
 	updated.PublicURL = before.PublicURL
 	updated.DeclaredBy = before.DeclaredBy
 	updated.FirstStartDone = before.FirstStartDone
+	// La /28 est au service, pas à la version : un retour la garde.
+	updated.ProxySubnet = before.ProxySubnet
 	updated.CreatedAt = before.CreatedAt
 	updated.UpdatedAt = at
 	return updated, nil
