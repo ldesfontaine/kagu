@@ -641,8 +641,8 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, env *strin
 	}
 	// Un .env envoyé ne se lit pas ici (seul l'agent lit un .env, T06-25 y
 	// portera les variables du corps) : sans .env envoyé, ce que l'agent a vu
-	// posé fait foi (R-D3-8).
-	if secret == nil {
+	// posé fait foi (R-D3-8). Un retour a jugé sa version visée (Revert).
+	if secret == nil && replaced == nil {
 		if missing := MissingVariablesOf(plan.Service.Definition(), plan.Service.Variables); len(missing) > 0 {
 			return preparedOrder{}, &MissingVariablesError{Names: missing}
 		}

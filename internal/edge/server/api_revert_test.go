@@ -265,3 +265,37 @@ func TestR_D2_3_ARevertThatNeedsAMissingVariableIsRefusedBeforeSending(t *testin
 		t.Errorf("revert once set: %d %s", got.Code, got.Body.String())
 	}
 }
+
+// R-D2-3 et R-D3-8 : un retour se juge sur la version visée, pas sur la
+// déclaration qu'il quitte. Revenir à une version qui n'attend pas la
+// variable obligatoire manquante passe.
+func TestR_D2_3_ARevertToAVersionWithoutTheMissingVariablePasses(t *testing.T) {
+	b := newVariablesBench(t)
+	service := b.createMailService(t, "mail-revert-away")
+	digests := agentwire.ImageDigests{"app": "sha256:" + strings.Repeat("a", 64)}
+	deploy := func(path string, body map[string]any) {
+		t.Helper()
+		sent := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+path, body)
+		if sent.Code != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, sent.Code, sent.Body.String())
+		}
+		var run actionRunJSON
+		decodeAPI(t, sent, &run)
+		section := &agentwire.DeployReport{JudgedBy: agentwire.JudgedByStable, ImageDigests: digests}
+		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionSucceeded, Deploy: section}}}
+		if got := b.agentPost(b.session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
+			t.Fatalf("report: %d %s", got.Code, got.Body.String())
+		}
+	}
+	deploy("/actions/deploy", map[string]any{}) // 1 : aucune variable attendue
+	b.declareVariables(t, service.ID, typedSecret("SMTP_PASSWORD", true))
+	// 2 : attend SMTP_PASSWORD, que l'agent ne rapporte jamais vue.
+	deploy("/actions/redeploy", map[string]any{"env": "SMTP_PASSWORD=x\n"})
+
+	if got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/redeploy", map[string]any{}); errorCode(t, got) != "deploy.variable_missing" {
+		t.Fatalf("redeploy: %d %s, want the variable missing", got.Code, got.Body.String())
+	}
+	if got := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/revert", map[string]any{"number": 1}); got.Code != http.StatusCreated {
+		t.Errorf("revert to a version without the variable: %d %s", got.Code, got.Body.String())
+	}
+}
