@@ -219,24 +219,8 @@ func TestExec_ReplacesTheEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(output) != "LC_ALL=C\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\n" {
+	if string(output) != "LC_ALL=C\nSYSTEMD_COLORS=0\nPATH=/usr/bin:/bin:/usr/sbin:/sbin\n" {
 		t.Errorf("environnement : %q", output)
-	}
-}
-
-func TestExec_StopsAtItsTimeoutAndBoundsItsOutput(t *testing.T) {
-	started := time.Now()
-	if _, err := execBounded(context.Background(), 100*time.Millisecond, "/usr/bin/sleep", "30"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("sleep : %v", err)
-	}
-	if time.Since(started) > 10*time.Second {
-		t.Error("la borne ne coupe pas la commande")
-	}
-	if _, err := execBounded(context.Background(), 30*time.Second, "/usr/bin/yes"); !errors.Is(err, errTooLarge) {
-		t.Errorf("yes : %v", err)
-	}
-	if _, err := execBounded(context.Background(), time.Second, "/nonexistent/apt-get"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("programme absent : %v", err)
 	}
 }
 

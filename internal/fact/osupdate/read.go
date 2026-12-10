@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/systemdunits"
-	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
@@ -23,8 +22,6 @@ const (
 	// La simulation d'apt se borne à deux minutes : sur un Pi lent elle prend
 	// du temps, et l'agent ne l'attend pas plus.
 	readTimeout = 120 * time.Second
-	// Plus de sortie que cela n'est pas la simulation d'un système.
-	maxOutputBytes = 4 << 20
 	// aptGetPath est le seul programme lancé : un chemin constant.
 	aptGetPath = "/usr/bin/apt-get"
 )
@@ -34,8 +31,6 @@ const (
 // sous-compte (R-E1-2). -s n'installe rien ; sans verrou, elle tourne même
 // sous le compte sans droit de l'agent et pendant un unattended-upgrades.
 var simulateArgs = []string{"-s", "-o", "Debug::NoLocking=1", "dist-upgrade"}
-
-var errTooLarge = errors.New("apt output is too large")
 
 // Paths : où Read regarde la machine. Un test les pose dans un dossier
 // temporaire.
@@ -59,42 +54,10 @@ func SystemPaths() Paths {
 	}
 }
 
-// Exec lance une commande avec un environnement remplacé : un PATH fixe et
-// LC_ALL=C, rien de ce que l'agent porte en variables n'arrive à apt. La
-// sortie est bornée et la commande s'arrête à readTimeout.
+// Exec lance une commande par systemdunits.ExecWithin (environnement
+// remplacé : PATH fixe et LC_ALL=C, sortie bornée), arrêtée à readTimeout.
 func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return execBounded(ctx, readTimeout, name, args...)
-}
-
-func execBounded(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	command := exec.CommandContext(ctx, name, args...) // #nosec G204 -- la commande et ses arguments sont des constantes de ce paquet.
-	command.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
-	command.WaitDelay = 5 * time.Second
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := command.Start(); err != nil {
-		return nil, err
-	}
-	output, readErr := fsx.ReadLimited(stdout, maxOutputBytes)
-	if errors.Is(readErr, fsx.ErrTooLarge) {
-		cancel()
-		_ = command.Wait()
-		return nil, errTooLarge
-	}
-	waitErr := command.Wait()
-	switch {
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	case readErr != nil:
-		return nil, readErr
-	case waitErr != nil:
-		return nil, waitErr
-	}
-	return output, nil
+	return systemdunits.ExecWithin(ctx, readTimeout, name, args...)
 }
 
 // Read relève les mises à jour de la machine. Un échec n'est pas une erreur :

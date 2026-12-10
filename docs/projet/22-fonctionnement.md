@@ -4261,7 +4261,7 @@ Le serveur ne lance jamais `apt` : la lecture est décidée par l'agent.
 | Fait | Décidé par | Où |
 | --- | --- | --- |
 | Quand | Au démarrage de l'agent, puis toutes les 6 heures, dans sa propre goroutine, à part du flux | `edge/agent/osupdates.go` |
-| La commande | `/usr/bin/apt-get -s -o Debug::NoLocking=1 dist-upgrade`, environnement remplacé (`PATH` fixe, `LC_ALL=C`), 120 s au plus, sortie bornée à 4 Mio. **`dist-upgrade`, jamais `upgrade`** : `upgrade` garde en arrière noyau et paquets Proxmox et sous-compte (R-E1-2) | `fact/osupdate/read.go` |
+| La commande | `/usr/bin/apt-get -s -o Debug::NoLocking=1 dist-upgrade`, environnement remplacé (`PATH` fixe, `LC_ALL=C`), 120 s au plus, sortie refusée au-delà de 4 Mio (`systemdunits.ExecWithin`). **`dist-upgrade`, jamais `upgrade`** : `upgrade` garde en arrière noyau et paquets Proxmox et sous-compte (R-E1-2) | `fact/osupdate/read.go` |
 | Le compte | Une ligne `Inst` = une mise à jour (une dépendance neuve aussi) ; « de sécurité » si un de ses dépôts finit par `-security` (R-E1-3) | `osupdate.Parse` |
 | La liste | 200 paquets au plus, sécurité en tête ; seuls un nom et des versions de la forme Debian y entrent, mais **tout paquet est compté** | `kit/shape/debian.go` |
 | L'âge des listes | La date la plus récente des `*Release` de `/var/lib/apt/lists/` : apt y pose la date du dépôt, pas celle du rafraîchissement ; un dépôt de sécurité, mis à jour chaque jour, la tient fraîche | `osupdate.Read` |
@@ -4272,7 +4272,13 @@ Le serveur ne lance jamais `apt` : la lecture est décidée par l'agent.
 
 Rien n'est stocké : le serveur ignore encore la section (la table, la route et
 l'écran viennent avec la PR suivante d'E1). L'agent la lit sous son compte sans
-droit : la simulation n'écrit rien, elle passe sous `ProtectSystem=strict`.
+droit : la simulation n'écrit rien. Essayé dans un conteneur podman
+`debian:12` et `ubuntu:24.04` à racine en lecture seule, sous `nobody`, `/tmp`
+privé, listes rafraîchies d'avance (10/12/2026) : code 0, 16 et 12 lignes
+`Inst`, 1,4 s et 2,3 s. C'est une approximation de `ProtectSystem=strict`, pas
+l'unité systemd sur une vraie machine. **Non mesuré : la durée sur un Pi 4**
+(E1 §11 : au-delà de 30 s, la période passerait à 24 heures sur cette
+machine) ; rien de tel n'est codé, la décision reste à Lucas.
 
 Le coût : une lecture d'`apt` toutes les 6 heures, de quelques secondes sur un
 serveur et plus sur un petit matériel (bornée à 120 s). Une faille publiée le

@@ -29,36 +29,63 @@ var listArgs = []string{"list-units", "--type=service", "--all", "--plain", "--n
 // Exec lance une commande avec un environnement vide : rien de ce que l'agent
 // porte en mémoire ou en variables n'arrive à systemctl, ni ne revient.
 func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	return ExecWithin(ctx, readTimeout, name, args...)
+}
+
+// ExecWithin est Exec borné à timeout : une lecture plus lente que systemctl
+// (la simulation d'apt, osupdate) le reprend avec sa propre borne. Une sortie
+// au-delà de maxOutputBytes est refusée plutôt que tronquée : tronquée, elle
+// se lirait comme une liste plus courte.
+func ExecWithin(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, name, args...) // #nosec G204 -- la commande et ses arguments sont des constantes de ce paquet.
+	command := exec.CommandContext(ctx, name, args...) // #nosec G204 -- la commande et ses arguments sont des constantes de l'appelant.
 	command.Env = []string{"LC_ALL=C", "SYSTEMD_COLORS=0", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+	// Un descendant qui garde la sortie ouverte ne retient pas la lecture
+	// au-delà de sa borne.
+	command.WaitDelay = 5 * time.Second
 	var stdout, stderr limitedBuffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
-	if err := command.Run(); err != nil {
-		if bytes.Contains(stderr.Bytes(), []byte(notBootedText)) {
-			return nil, errNotBooted
-		}
-		return nil, err
+	err := command.Run()
+	switch {
+	case stdout.overflowed || stderr.overflowed:
+		return nil, ErrOutputTooLarge
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case err == nil:
+		return stdout.Bytes(), nil
+	case bytes.Contains(stderr.Bytes(), []byte(notBootedText)):
+		return nil, errNotBooted
 	}
-	return stdout.Bytes(), nil
+	return nil, err
 }
 
-var errNotBooted = errors.New("systemd is not the init system")
+var (
+	errNotBooted = errors.New("systemd is not the init system")
+	// ErrOutputTooLarge : la commande a écrit plus que maxOutputBytes.
+	ErrOutputTooLarge = errors.New("command output is too large")
+)
 
-// limitedBuffer garde au plus maxOutputBytes octets et jette le reste : une
-// sortie démesurée n'enfle pas la mémoire de l'agent.
+// limitedBuffer garde au plus maxOutputBytes octets ; au-delà, il refuse
+// l'écriture, la commande perd sa sortie et s'arrête : une sortie démesurée
+// n'enfle pas la mémoire de l'agent. Le tampon n'est pas embarqué : son
+// ReadFrom, promu, laisserait io.Copy écrire sans passer par Write.
 type limitedBuffer struct {
-	bytes.Buffer
+	buffer     bytes.Buffer
+	overflowed bool
 }
 
 func (b *limitedBuffer) Write(chunk []byte) (int, error) {
-	room := maxOutputBytes - b.Len()
-	if room > 0 {
-		b.Buffer.Write(chunk[:min(room, len(chunk))])
+	if b.buffer.Len()+len(chunk) > maxOutputBytes {
+		b.overflowed = true
+		return 0, ErrOutputTooLarge
 	}
-	return len(chunk), nil
+	return b.buffer.Write(chunk)
+}
+
+func (b *limitedBuffer) Bytes() []byte {
+	return b.buffer.Bytes()
 }
 
 // Read relève les unités de service de la machine. Un échec n'est pas une

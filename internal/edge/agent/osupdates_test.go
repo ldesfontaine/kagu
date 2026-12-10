@@ -78,10 +78,15 @@ func TestOSUpdatesLoop_AnAgentWithoutAptSendsAnEmptyPackageManager(t *testing.T)
 		osUpdatesLoop(ctx, read, reports, time.Hour, slog.New(slog.DiscardHandler))
 		close(done)
 	}()
-	waittest.Until(t, "un relevé", func() bool { return reports.latest != nil })
+	// take, sous le verrou du rapport : la boucle l'écrit pendant l'attente.
+	var sent *osupdate.Report
+	waittest.Until(t, "un relevé", func() bool {
+		sent = reports.take()
+		return sent != nil
+	})
 	cancel()
 	<-done
-	if sent := reports.take(); sent == nil || sent.PackageManager != "" {
+	if sent.PackageManager != "" {
 		t.Fatalf("relevé %+v", sent)
 	}
 }
