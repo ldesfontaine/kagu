@@ -284,8 +284,12 @@ type bench struct {
 }
 
 func newBench(rights string, runs fakeRuns) *bench {
+	return newBenchFor(nextcloud(), rights, runs)
+}
+
+// newBenchFor est newBench pour un autre service que nextcloud().
+func newBenchFor(service directory.Service, rights string, runs fakeRuns) *bench {
 	b := &bench{sender: &fakeSender{}, machines: &fakeMachines{status: activeMachine(rights)}, runs: &runs}
-	service := nextcloud()
 	if runs.folder != nil {
 		if life, settles := deploy.LifeAfter(*runs.folder); settles {
 			service.Life = life

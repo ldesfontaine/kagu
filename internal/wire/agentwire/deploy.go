@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/secretdraw"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
@@ -148,9 +149,37 @@ type ServiceParams struct {
 }
 
 // EnvChange dit quelles variables l'ordre pose dans l'.env : des noms, sans
-// valeur. Les clés du secret en sont exactement la liste (CheckEnvChange).
+// valeur. Les clés du secret sont exactement Set (CheckEnvChange) ; Generate
+// ne porte aucune valeur : l'agent tire sur la machine ce qui manque.
 type EnvChange struct {
-	Set []string `json:"set"`
+	Set      []string            `json:"set,omitempty"`
+	Generate []GeneratedVariable `json:"generate,omitempty"`
+}
+
+// Les tireurs d'un secret et leurs bornes : celles du tireur (secretdraw),
+// que l'annuaire reprend (directory.Variable).
+const (
+	GeneratorPassword   = secretdraw.Password
+	GeneratorHex        = secretdraw.Hex
+	GeneratorBase64URL  = secretdraw.Base64URL
+	MinGeneratedLength  = secretdraw.MinLength
+	MaxGeneratedLength  = secretdraw.MaxLength
+	MaxGeneratedAliases = 4
+)
+
+// GeneratedVariable est un secret que l'agent tire sur la machine (R-D3-3) :
+// son nom, les alias sous lesquels la même valeur s'écrit (DB_PASSWORD et
+// POSTGRES_PASSWORD), le tireur et la longueur en caractères.
+type GeneratedVariable struct {
+	Name      string   `json:"name"`
+	Aliases   []string `json:"aliases,omitempty"`
+	Generator string   `json:"generator"`
+	Length    int      `json:"length"`
+}
+
+// Names rend le nom puis les alias.
+func (g GeneratedVariable) Names() []string {
+	return append([]string{g.Name}, g.Aliases...)
 }
 
 // DockerSecret est le secret de docker.deploy et de docker.update, signé avec
@@ -181,14 +210,24 @@ func endsWithOddBackslashes(value string) bool {
 }
 
 // CheckEnvChange juge le changement d'.env d'un ordre avec son secret : un
-// changement porte des noms au motif d'une clé d'env, sans doublon ; le
-// secret en a exactement les clés, chacune d'une valeur posable. Sans
-// changement, pas de secret (R-SEC-2).
+// changement porte des noms à poser et/ou des secrets à tirer. Les noms posés
+// suivent le motif d'une clé d'env, sans doublon ; le secret en a exactement
+// les clés, chacune d'une valeur posable. Un changement qui ne pose rien n'a
+// pas de secret. Sans changement, pas de secret (R-SEC-2).
 func CheckEnvChange(change *EnvChange, secret *DockerSecret) bool {
 	if change == nil {
 		return secret == nil
 	}
-	if secret == nil || len(change.Set) == 0 || len(change.Set) != len(secret.Set) {
+	if len(change.Set) == 0 && len(change.Generate) == 0 {
+		return false
+	}
+	if !checkGenerated(change.Generate) {
+		return false
+	}
+	if len(change.Set) == 0 {
+		return secret == nil
+	}
+	if secret == nil || len(change.Set) != len(secret.Set) {
 		return false
 	}
 	seen := map[string]bool{}
@@ -198,6 +237,30 @@ func CheckEnvChange(change *EnvChange, secret *DockerSecret) bool {
 			return false
 		}
 		seen[name] = true
+	}
+	return true
+}
+
+// checkGenerated juge les secrets à tirer : un tireur et une longueur connus,
+// quatre alias au plus, et aucun nom (ni alias) deux fois dans l'ordre, sinon
+// deux secrets se disputeraient une ligne de l'.env. Un tableau présent et
+// vide est refusé.
+func checkGenerated(generate []GeneratedVariable) bool {
+	if generate != nil && len(generate) == 0 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, variable := range generate {
+		if !secretdraw.IsGenerator(variable.Generator) || !secretdraw.IsLength(variable.Length) ||
+			len(variable.Aliases) > MaxGeneratedAliases {
+			return false
+		}
+		for _, name := range variable.Names() {
+			if !IsComposeEnvKey(name) || seen[name] {
+				return false
+			}
+			seen[name] = true
+		}
 	}
 	return true
 }
