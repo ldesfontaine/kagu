@@ -21,6 +21,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
@@ -93,6 +94,9 @@ type Options struct {
 	readHost    func(ctx context.Context) hostinfo.Report
 	// readUnits relève les unités systemd ; nil vaut la vraie machine.
 	readUnits func(ctx context.Context) systemdunits.Report
+	// readOSUpdates relève les mises à jour du système ; nil vaut la vraie
+	// machine.
+	readOSUpdates func(ctx context.Context) osupdate.Report
 	// readConnections lit la table des connexions de l'hôte ; nil vaut la vraie
 	// machine.
 	readConnections func() hostconn.Report
@@ -271,6 +275,14 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	unitsReported := &unitReports{}
 	go unitsLoop(ctx, readMachineUnits, unitsReported, unitsPeriod, opts.Logger)
+	// Les mises à jour du système : simulées par apt, lues de même, à part du
+	// flux.
+	readMachineOSUpdates := opts.readOSUpdates
+	if readMachineOSUpdates == nil {
+		readMachineOSUpdates = readOSUpdates
+	}
+	osUpdatesReported := &osUpdateReports{}
+	go osUpdatesLoop(ctx, readMachineOSUpdates, osUpdatesReported, osUpdatesPeriod, opts.Logger)
 	// Qui joint les ports de l'hôte : la table des connexions, lue de même.
 	readHostConnections := opts.readConnections
 	if readHostConnections == nil {
@@ -282,7 +294,7 @@ func Run(ctx context.Context, opts Options) error {
 	resticReported := &resticReports{}
 	go resticLoop(ctx, orders, resticReported, resticPeriod, opts.Logger)
 	err = keepConnected(ctx, client, identity, &pending{
-		readings: readings, reports: observed, results: checked, images: constated, actions: actions, sshKeys: sshReported, roles: roleReported, host: hostReported, units: unitsReported, connections: connectionsReported, restic: resticReported,
+		readings: readings, reports: observed, results: checked, images: constated, actions: actions, sshKeys: sshReported, roles: roleReported, host: hostReported, units: unitsReported, connections: connectionsReported, restic: resticReported, osUpdates: osUpdatesReported,
 		logs: watcher, probes: prober, updates: updater, orders: orders, outcome: outcome,
 	}, catalogs.For(identity.Language), opts)
 	if updated.Load() {
@@ -307,6 +319,7 @@ type pending struct {
 	// connections : qui joint les ports de l'hôte.
 	connections *connectionReports
 	restic      *resticReports
+	osUpdates   *osUpdateReports
 	logs        container.LogSource
 	probes      probe.Assignable
 	updates     update.Assignable
@@ -530,6 +543,7 @@ func connectOnce(ctx context.Context, client *Client, identity Identity, pending
 	pending.units.markReplayed()
 	pending.connections.markReplayed()
 	pending.restic.markReplayed()
+	pending.osUpdates.markReplayed()
 
 	commands := newCommandRunner(streamCtx, client, stream.Session, pending.logs, pending.probes, pending.updates, pending.orders, opts.Logger)
 	lost := make(chan error, 1)
@@ -583,6 +597,7 @@ func signal(ctx context.Context, client *Client, session string, pending *pendin
 			units:       pending.units.take(),
 			connections: pending.connections.take(),
 			restic:      pending.restic.take(),
+			osUpdates:   pending.osUpdates.take(),
 		}
 		rejected, err := client.Signal(ctx, session, sent.request())
 		var refused *ServerError
@@ -628,10 +643,11 @@ type signalBatch struct {
 	units       *systemdunits.Report
 	connections *hostconn.Report
 	restic      *agentwire.ResticReport
+	osUpdates   *osupdate.Report
 }
 
 func (b signalBatch) request() agentwire.SignalRequest {
-	return agentwire.SignalRequest{Readings: b.readings, Services: b.containers, Probes: b.probes, Images: b.images, Actions: b.actions, SSHKeys: b.sshKeys, Roles: b.roles, Host: b.host, SystemdUnits: b.units, HostConnections: b.connections, Restic: b.restic}
+	return agentwire.SignalRequest{Readings: b.readings, Services: b.containers, Probes: b.probes, Images: b.images, Actions: b.actions, SSHKeys: b.sshKeys, Roles: b.roles, Host: b.host, SystemdUnits: b.units, HostConnections: b.connections, Restic: b.restic, OSUpdates: b.osUpdates}
 }
 
 // restoreAfter remet dans le tampon les sections qui suivent celle
@@ -676,6 +692,8 @@ func (b signalBatch) restore(pending *pending, section string) {
 		pending.connections.restore(b.connections)
 	case agentwire.SectionRestic:
 		pending.restic.restore(b.restic)
+	case agentwire.SectionOSUpdates:
+		pending.osUpdates.restore(b.osUpdates)
 	}
 }
 

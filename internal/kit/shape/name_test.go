@@ -154,3 +154,31 @@ func TestNameForms_RefuseWhatTheyDoNotName(t *testing.T) {
 		}
 	}
 }
+
+func TestDebianForms(t *testing.T) {
+	cases := []struct {
+		name  string
+		check func(string) bool
+		input string
+		want  bool
+	}{
+		{"paquet usuel", DebianPackage, "libc6", true},
+		{"paquet avec plus et point", DebianPackage, "g++-12.dev", true},
+		{"paquet d'un signe", DebianPackage, "a", false},
+		{"paquet en majuscules", DebianPackage, "Openssl", false},
+		{"paquet avec espace", DebianPackage, "open ssl", false},
+		{"paquet avec contrôle", DebianPackage, "openssl\x1b[0m", false},
+		{"paquet trop long", DebianPackage, strings.Repeat("a", MaxDebianPackageName+1), false},
+		{"version avec époque", DebianVersion, "1:2.38.1-5+deb12u4", true},
+		{"version avec tilde", DebianVersion, "3.0.14-1~deb12u2", true},
+		{"noyau Proxmox", DebianVersion, "6.8.12-4-pve", true},
+		{"version vide", DebianVersion, "", false},
+		{"version avec espace", DebianVersion, "1.0 2.0", false},
+		{"version trop longue", DebianVersion, "1" + strings.Repeat("0", MaxDebianVersion), false},
+	}
+	for _, c := range cases {
+		if got := c.check(c.input); got != c.want {
+			t.Errorf("%s : %q → %v, attendu %v", c.name, c.input, got, c.want)
+		}
+	}
+}
