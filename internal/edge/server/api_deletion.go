@@ -87,6 +87,11 @@ func (s *Server) getProjectDeletePlan(w http.ResponseWriter, r *http.Request) {
 	s.writeDeletionPlan(w, r, plan, err, directory.ErrProjectNotFound)
 }
 
+func (s *Server) getEnvironmentDeletePlan(w http.ResponseWriter, r *http.Request) {
+	plan, err := s.directory.DeleteEnvironmentPlan(r.Context(), r.PathValue("id"))
+	s.writeDeletionPlan(w, r, plan, err, directory.ErrEnvironmentNotFound)
+}
+
 func (s *Server) getProbeDeletePlan(w http.ResponseWriter, r *http.Request) {
 	plan, err := s.probes.DeletePlan(r.Context(), r.PathValue("id"))
 	s.writeDeletionPlan(w, r, plan, err, probe.ErrNotFound)

@@ -87,6 +87,16 @@ type Store interface {
 	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error
 	ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
+	// InsertEnvironment écrit un environnement neuf dans son projet :
+	// ErrProjectNotFound s'il n'existe plus, ErrEnvironmentNameTaken si le
+	// nom y est déjà.
+	InsertEnvironment(ctx context.Context, environment Environment) error
+	// DeleteEnvironment relit le plan de l'environnement et le retire, avec
+	// ses déclarations, dans la même transaction ; un plan retenu est un
+	// *deletion.RefusedError. ErrEnvironmentNotFound s'il n'existe plus. Il
+	// rend les machines des déclarations parties.
+	DeleteEnvironment(ctx context.Context, id string) (machineIDs []string, err error)
+	EnvironmentDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
 	// MoveDeclaredService écrit le déplacement : refus lus avant d'écrire,
 	// comme pour une déclaration (environnement, R-C1-2, R-C1-3).
 	MoveDeclaredService(ctx context.Context, move Move) error
