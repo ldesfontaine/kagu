@@ -5,6 +5,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
 	"github.com/ldesfontaine/kagu/internal/fact/sshkeys"
@@ -240,6 +241,11 @@ type SignalRequest struct {
 	// rapport, envoyé quand il change et à chaque ouverture du flux, par un
 	// agent qui porte restic.target ou restic.produce.
 	Restic *ResticReport `json:"restic,omitempty"`
+	// Les mises à jour du système en attente (apt, lecture seule : rien n'est
+	// appliqué), le noyau et l'âge des listes : le dernier relevé, envoyé quand
+	// il change et à chaque ouverture du flux. Un agent plus vieux ne l'envoie
+	// pas : l'entretien de la machine n'est pas observé.
+	OSUpdates *osupdate.Report `json:"os_updates,omitempty"`
 }
 
 // Les sections du signal, dans l'ordre où le serveur les écrit, et la clé
@@ -257,11 +263,12 @@ const (
 	SectionSystemd         = "systemd_units"
 	SectionHostConnections = "host_connections"
 	SectionRestic          = "restic"
+	SectionOSUpdates       = "os_updates"
 )
 
 // SignalSections rend les sections dans l'ordre où le serveur les écrit.
 func SignalSections() []string {
-	return []string{SectionReadings, SectionServices, SectionProbes, SectionImages, SectionActions, SectionSSHKeys, SectionRoles, SectionHost, SectionSystemd, SectionHostConnections, SectionRestic}
+	return []string{SectionReadings, SectionServices, SectionProbes, SectionImages, SectionActions, SectionSSHKeys, SectionRoles, SectionHost, SectionSystemd, SectionHostConnections, SectionRestic, SectionOSUpdates}
 }
 
 // SectionRefusal rend la clé d'erreur d'une section refusée.

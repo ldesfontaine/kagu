@@ -138,3 +138,65 @@ func TestR_D3_12_ADeclarationNeverCarriesASecretValue(t *testing.T) {
 		}
 	}
 }
+
+// R-D3-12 (ferme T06-37), moitié « Appliquer et déployer » : le navigateur
+// déclare le .env.example collé (aucune valeur de secret dans le corps), puis
+// déploie avec la valeur de STRIPE_SECRET_KEY dans `variables` du déploiement.
+// La valeur témoin est dans le .env de la machine (le témoin positif) et nulle
+// part ailleurs : ni dans une table (action_runs.params compris), ni dans
+// l'audit, ni dans le corps de la déclaration, ni dans les réponses.
+func TestR_D3_12_APastedSecretValueReachesOnlyTheMachineEnv(t *testing.T) {
+	bench := newValueWitnessBench(t)
+
+	declaration := pasteDeclaration(t, bench.testServer, bench.serviceID)
+	sentDeclaration, err := json.Marshal(declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied := callAPI(bench.Server, http.MethodPut, bench.path(""), declaration)
+	if applied.Code != http.StatusOK {
+		t.Fatalf("Appliquer: %d %s", applied.Code, applied.Body.String())
+	}
+	deployed := bench.putAndDeploy(t, "STRIPE_SECRET_KEY", pastedSecretWitness)
+	if deployed.Code != http.StatusCreated {
+		t.Fatalf("Appliquer et déployer: %d %s", deployed.Code, deployed.Body.String())
+	}
+	bench.agent.wait(t)
+
+	if got := bench.agent.machineEnv()["STRIPE_SECRET_KEY"]; got != pastedSecretWitness {
+		t.Fatalf("the .env of the machine holds %q, want the pasted value: the order did not carry it", got)
+	}
+	places := bench.places(t, applied.Body.String(), deployed.Body.String())
+	places["declaration body"] = string(sentDeclaration)
+	places["variables route"] = callAPI(bench.Server, http.MethodGet, bench.path("/variables"), nil).Body.String()
+	dump := places["database dump"]
+	for _, row := range []string{"action_runs: ", "audit_events: ", "docker.deploy", "STRIPE_SECRET_KEY"} {
+		if !strings.Contains(dump, row) {
+			t.Fatalf("the dump of the database does not hold %q: nothing it could be searched in", row)
+		}
+	}
+	for _, found := range testkit.FindWitness(places, pastedSecretWitness) {
+		t.Errorf("the pasted value is outside the .env of the machine: %s", found)
+	}
+}
+
+// Négatif (R-D3-12, R-SEC-2) : une valeur collée que le serveur refuse (un
+// « ' » ne s'écrit pas dans un .env de Compose) n'envoie aucun ordre, n'arrive
+// pas à la machine et n'est répétée nulle part.
+func TestR_D3_12_ARefusedPastedValueLeavesNoTrace(t *testing.T) {
+	bench := newValueWitnessBench(t)
+	const refused = "TEMOIN-t0637-refus'collee" // gitleaks:allow
+	if got := callAPI(bench.Server, http.MethodPut, bench.path(""), pasteDeclaration(t, bench.testServer, bench.serviceID)); got.Code != http.StatusOK {
+		t.Fatalf("Appliquer: %d %s", got.Code, got.Body.String())
+	}
+	got := bench.putAndDeploy(t, "STRIPE_SECRET_KEY", refused)
+	if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "deploy.variable_invalid" {
+		t.Fatalf("a pasted value with a quote: %d %s, want 422 deploy.variable_invalid", got.Code, got.Body.String())
+	}
+	if len(bench.agent.machineEnv()) != 0 {
+		t.Fatalf("the machine received a value from a refused gesture: %v", bench.agent.machineEnv())
+	}
+	for _, found := range testkit.FindWitness(bench.places(t, got.Body.String()), refused) {
+		t.Errorf("a refused pasted value left a trace: %s", found)
+	}
+}

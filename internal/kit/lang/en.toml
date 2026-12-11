@@ -136,7 +136,7 @@ paste_to_settings = "Move to Settings"
 paste_to_secrets = "Move to Secrets"
 paste_name_refused = "Name refused: letters, digits and “_”, no leading digit, 64 at most. This line is not applied."
 paste_clash = "This name is already in the other group of the service."
-paste_value_kept = "pasted value, kept in this page until the deployment"
+paste_value_kept = "pasted value, kept in this window until the deployment"
 paste_applied = "%d settings and %d secrets pasted, applied at deployment."
 
 [files]
