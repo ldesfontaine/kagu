@@ -1,0 +1,198 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
+
+// L'adresse protégée par le geste entier (T07-09) : la requête de la
+// personne, le run, l'audit, la base, l'ordre signé et sa route. Valeurs
+// témoins ; chaque recherche porte sur ce qu'un « sqlite3 .dump », le
+// journal d'audit et le corps de l'ordre montreraient.
+
+const (
+	protectedHost = "wiki.example.org"
+	ssoSecret     = "temoin-secret-sso-0b7e5a"         // gitleaks:allow
+	addressSecret = "temoin-mot-de-passe-adresse-3f81" // gitleaks:allow
+)
+
+// deployedRoutedService déclare un service à adresse routed et le déploie
+// par un ordre que la machine dit réussi.
+func deployedRoutedService(t *testing.T, server *testServer, session *machine.Session, name, host string) (string, agentwire.OrderBody) {
+	t.Helper()
+	id := routedService(t, server, remoteID, name, host)
+	return id, deployWithVariables(t, server, session, id, nil)
+}
+
+// deployWithVariables déploie un service déclaré, en posant variables dans
+// son .env, et fait dire la réussite par la machine ; rend l'ordre ouvert.
+func deployWithVariables(t *testing.T, server *testServer, session *machine.Session, id string, variables map[string]string) agentwire.OrderBody {
+	t.Helper()
+	body := map[string]any{}
+	if len(variables) > 0 {
+		body["variables"] = variables
+	}
+	sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+id+"/actions/deploy", body)
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("deploy %s: %d %s", id, sent.Code, sent.Body.String())
+	}
+	order := nextOrder(t, session)
+	succeed(t, server, session, order.RunID)
+	return order
+}
+
+func succeed(t *testing.T, server *testServer, session *machine.Session, runID string) {
+	t.Helper()
+	done := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: agentwire.ActionSucceeded}}}
+	if got := signalAnnouncingSections(server, session.Token, agentwire.SignalRequest{Actions: &done}); got.Code != http.StatusNoContent {
+		t.Fatalf("report %s: %d %s", runID, got.Code, got.Body.String())
+	}
+}
+
+// ssoService déclare et déploie Authelia sur la machine (provides: sso),
+// avec son secret dans l'.env de l'ordre, comme le guide d'installation.
+func ssoService(t *testing.T, server *testServer, session *machine.Session) {
+	t.Helper()
+	project, err := server.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: "auth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := server.directory.CreateService(context.Background(), directory.ServiceDefinition{
+		MachineID: remoteID, Name: "auth", Nature: directory.NatureInfra, Origin: directory.OriginCompose, ComposeProject: "auth",
+		Provides:      []directory.Capability{directory.CapabilitySSO},
+		Units:         []directory.UnitDefinition{{Name: "app", Image: "authelia/authelia", Version: "4.38.17"}},
+		EnvironmentID: project.Environments[0].ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := deployWithVariables(t, server, session, created.ID, map[string]string{"AUTHELIA_SESSION_SECRET": ssoSecret})
+	if !strings.Contains(string(order.Secret), ssoSecret) {
+		t.Fatalf("the SSO secret did not leave in its own order: %s", order.Secret)
+	}
+}
+
+// protect pose la protection de la seule adresse du service par la route
+// de la personne.
+func protect(t *testing.T, server *testServer, serviceID string, request map[string]any) addressProtectedJSON {
+	t.Helper()
+	addresses, err := server.db.ListAddresses(context.Background(), serviceID)
+	if err != nil || len(addresses) != 1 {
+		t.Fatalf("addresses %+v, %v", addresses, err)
+	}
+	path := "/api/directory/services/" + serviceID + "/addresses/" + addresses[0].ID + "/protection"
+	got := callAPI(server.Server, http.MethodPut, path, request)
+	if got.Code != http.StatusOK {
+		t.Fatalf("protect: %d %s", got.Code, got.Body.String())
+	}
+	if strings.Contains(got.Body.String(), addressSecret) {
+		t.Fatalf("the answer carries the password: %s", got.Body.String())
+	}
+	var written addressProtectedJSON
+	decodeAPI(t, got, &written)
+	return written
+}
+
+// paramsOf lit les paramètres d'un ordre de déploiement.
+func paramsOf(t *testing.T, order agentwire.OrderBody) agentwire.DockerParams {
+	t.Helper()
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(order.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	return params
+}
+
+// auditTextSince écrit les événements d'audit écrits après before.
+func auditTextSince(t *testing.T, server *testServer, before int64) (string, []audit.Event) {
+	t.Helper()
+	events := server.auditSince(t, before)
+	return fmt.Sprintf("%+v", events), events
+}
+
+// R-D5-9 : le forwardAuth vers le SSO de la machine est rendu sans son
+// secret : la valeur témoin de l'.env d'Authelia, partie dans le secret de
+// son propre ordre, n'est ni dans la route du service protégé, ni dans ses
+// paramètres, ni dans la base.
+func TestR_D5_9_TheSSOSecretReachesNeitherTheRouteNorTheDatabase(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	ssoService(t, server, session)
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+
+	if sent := protect(t, server, wiki, map[string]any{"sso": true}); sent.Run != nil {
+		t.Fatalf("SSO sends no order: %+v", sent.Run)
+	}
+	redeployed := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+wiki+"/actions/redeploy", map[string]any{})
+	if redeployed.Code != http.StatusCreated {
+		t.Fatalf("redeploy: %d %s", redeployed.Code, redeployed.Body.String())
+	}
+	order := nextOrder(t, session)
+	params := paramsOf(t, order)
+	if !strings.Contains(params.Route, "forwardAuth:") || !strings.Contains(params.Route, "/api/authz/forward-auth") {
+		t.Fatalf("the route does not go through the SSO:\n%s", params.Route)
+	}
+	places := map[string]string{"route": params.Route, "params": string(order.Params), "secret": string(order.Secret), "base": testkit.DumpDatabase(t, server.state.Name())}
+	for place, text := range places {
+		if strings.Contains(text, ssoSecret) {
+			t.Errorf("the SSO secret is in the %s", place)
+		}
+	}
+}
+
+// R-D5-21 : le mot de passe saisi au niveau 3 ne part que dans le secret
+// de l'ordre ; ni la réponse, ni le run, ni l'audit, ni la base, ni la route,
+// ni les paramètres de l'ordre ne le portent ; la base garde l'utilisateur.
+func TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+	before := server.latestAuditID(t)
+
+	sent := protect(t, server, wiki, map[string]any{"basic_user": "client", "password": addressSecret})
+	if sent.Run == nil {
+		t.Fatal("a password sends no order")
+	}
+	order := nextOrder(t, session)
+	var secret agentwire.DockerSecret
+	if err := json.Unmarshal(order.Secret, &secret); err != nil {
+		t.Fatal(err)
+	}
+	if len(secret.Passwords) != 1 || secret.Passwords[0] != (agentwire.AddressPassword{User: "client", Password: addressSecret}) || secret.Set != nil {
+		t.Fatalf("order secret %+v: the password of client alone", secret)
+	}
+	params := paramsOf(t, order)
+	if !params.PasswordsSent || params.EnvChange != nil || !strings.Contains(params.Route, "basicAuth:") {
+		t.Fatalf("params: passwords %v, env %v, route:\n%s", params.PasswordsSent, params.EnvChange, params.Route)
+	}
+	succeed(t, server, session, order.RunID)
+
+	journal, events := auditTextSince(t, server, before)
+	protected := false
+	for _, event := range events {
+		protected = protected || event.Action == audit.ServiceAddressProtect
+	}
+	if !protected {
+		t.Errorf("no %s in the audit: %s", audit.ServiceAddressProtect, journal)
+	}
+	dump := testkit.DumpDatabase(t, server.state.Name())
+	if !strings.Contains(dump, "service_addresses: client") {
+		t.Error("the user is not in the database")
+	}
+	places := map[string]string{"route": params.Route, "params": string(order.Params), "audit": journal, "base": dump}
+	for place, text := range places {
+		if strings.Contains(text, addressSecret) || strings.Contains(text, "$2y$") {
+			t.Errorf("the password or a hash is in the %s", place)
+		}
+	}
+}

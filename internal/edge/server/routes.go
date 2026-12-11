@@ -141,6 +141,8 @@ func (s *Server) routes() []route {
 		{"POST", "/api/directory/services/{id}/addresses", s.addServiceAddress},
 		{"POST", "/api/directory/services/{id}/actions/settle-public-url", s.settlePublicURL},
 		{"DELETE", "/api/directory/services/{id}/addresses/{address}", s.removeServiceAddress},
+		{"PUT", "/api/directory/services/{id}/addresses/{address}", s.updateServiceAddress},
+		{"PUT", "/api/directory/services/{id}/addresses/{address}/protection", s.protectServiceAddress},
 		{"POST", "/api/directory/services/{id}/addresses/actions/check", s.checkServiceAddresses},
 		{"PUT", "/api/directory/units/{id}/update-policy", s.setUnitUpdatePolicy},
 		{"POST", "/api/directory/units/{id}/actions/upgrade", s.upgradeUnit},

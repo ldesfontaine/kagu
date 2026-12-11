@@ -27,8 +27,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/htpasswd"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -327,13 +327,13 @@ func TestResticTarget_UsersAreWrittenThenReloadedBySighup(t *testing.T) {
 	if got := receive(t, hup, "SIGHUP after the user was added"); got != "hup" {
 		t.Fatalf("fifo %q", got)
 	}
-	htpasswd := filepath.Join(b.stateDir.Name(), resticDir, htpasswdFile)
-	content, err := os.ReadFile(htpasswd)
+	usersFile := filepath.Join(b.stateDir.Name(), resticDir, htpasswdFile)
+	content, err := os.ReadFile(usersFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	user, hash, _ := strings.Cut(strings.TrimSpace(string(content)), ":")
-	if user != resticUser || !agentwire.IsBcryptHash(hash) || !restic.PasswordMatches(hash, []byte(seededRESTPassword)) {
+	if user != resticUser || !htpasswd.IsBcryptHash(hash) || !htpasswd.PasswordMatches(hash, []byte(seededRESTPassword)) {
 		t.Fatalf("htpasswd %q", content)
 	}
 	kept := filepath.Join(b.stateDir.Name(), resticDir, relayPasswordsDir, resticUser)
@@ -355,14 +355,14 @@ func TestResticTarget_UsersAreWrittenThenReloadedBySighup(t *testing.T) {
 	hup = readFifo(b.hup)
 	b.addUser(t, seededRESTPassword)
 	receive(t, hup, "SIGHUP after the same user was sent again")
-	if again, _ := os.ReadFile(htpasswd); string(again) != string(content) {
+	if again, _ := os.ReadFile(usersFile); string(again) != string(content) {
 		t.Fatal("the same password rewrote the line")
 	}
 
 	hup = readFifo(b.hup)
 	expectResult(t, b.run(t, agentwire.KindResticUserRemove, agentwire.ResticUserRemoveParams{User: resticUser}), agentwire.ActionSucceeded, "")
 	receive(t, hup, "SIGHUP after the user was removed")
-	if content, _ := os.ReadFile(htpasswd); len(content) != 0 {
+	if content, _ := os.ReadFile(usersFile); len(content) != 0 {
 		t.Fatalf("htpasswd %q", content)
 	}
 	if _, err := os.Stat(kept); !os.IsNotExist(err) {
