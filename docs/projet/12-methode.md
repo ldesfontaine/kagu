@@ -212,7 +212,7 @@ chevauchent. Mesures et pistes : `etudes/duree-make-ci.md`.
 partagée). `make ci` exige **GNU make 4.4 ou plus** (`.WAIT`, `.NOTPARALLEL`
 à prérequis) ; un make plus ancien refuse la cible `.WAIT`.
 Dans `go.mod`, `go 1.26` dit ce qu'il faut pour lire le module ; la ligne
-`toolchain go1.26.11` fixe le correctif que la CI et les builds utilisent.
+`toolchain go1.26.12` fixe le correctif que la CI et les builds utilisent.
 
 `.github/workflows/release.yml` publie une version : les binaires Linux
 amd64 et arm64 (`make release`), leurs sommes, la signature minisign des

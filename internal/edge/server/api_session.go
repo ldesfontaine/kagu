@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/module"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Ce que le front lit au démarrage : la version, la langue réglée et les
@@ -46,6 +47,10 @@ type sessionResponse struct {
 	// (agentpolicy.PendingLine) : un écran qui sait le droit d'un geste fermé
 	// la montre sans l'écrire.
 	PendingLine string `json:"pending_line"`
+	// Le gabarit d'une référence à une variable secrète dans un fichier
+	// déclaré, « %s » à la place du nom (agentwire.FileRef) : l'éditeur le
+	// remplit, il ne compose pas la forme.
+	FileReference string `json:"file_reference"`
 }
 
 type sessionRole struct {
@@ -168,8 +173,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 				Capabilities: httpx.ConvertAll(machine.RolePreset(offered), func(right agentpolicy.Capability) string { return right.Name }),
 			}
 		}),
-		Rights:      agentpolicy.CapabilityNames(),
-		PendingLine: agentpolicy.PendingLine(),
+		Rights:        agentpolicy.CapabilityNames(),
+		PendingLine:   agentpolicy.PendingLine(),
+		FileReference: agentwire.FileRef("%s"),
 	})
 }
 

@@ -48,6 +48,10 @@ describe("topicsOf", () => {
     expect(topicsOf("/api/directory/services/svc_1/deploy-plan")).toEqual(["directory", "actions", "machines"]);
   });
 
+  it("rereads the files of a service when the declaration changes or an order settles one", () => {
+    expect(topicsOf("/api/directory/services/svc_1/files")).toEqual(["directory", "actions"]);
+  });
+
   it("rereads the releases of a service when an order settles one or the declaration changes", () => {
     expect(topicsOf("/api/directory/services/svc_1/releases")).toEqual(["directory", "actions"]);
   });

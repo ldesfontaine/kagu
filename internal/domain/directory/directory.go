@@ -164,7 +164,10 @@ var (
 	// Une remise à l'instantané relit chaque contenu par son empreinte ; un
 	// contenu absent refuse la remise, jamais un fichier vide.
 	ErrFileContentMissing = refusal.Conflict("directory.file_content_missing", "a declared file of the version put back has lost its text: the declaration is left as it is")
-	ErrFilesTooMany       = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
+	// R-D4-7 : une modification part de l'empreinte du contenu qu'elle a lu ;
+	// la déclaration en a un autre depuis.
+	ErrFileChanged  = refusal.Conflict("directory.file_changed", "a declared file changed since the edit read it: read it again before saving")
+	ErrFilesTooMany = refusal.Invalid("directory.files_too_many", "a service declares 16 files and 256 KiB at most")
 	// R-D4-5 : un fichier ne cite qu'une variable secrète déclarée du service.
 	ErrFileRefUnknown = refusal.Invalid("directory.file_ref_unknown", "a declared file cites a name that is not a secret variable of the service")
 	ErrConfDirInvalid = refusal.Invalid("directory.conf_dir_invalid", "conf_dir is a clean absolute path inside the container, never /, never on a data folder, and only with declared files")
@@ -359,6 +362,10 @@ type FileDefinition struct {
 	Path    string `json:"path"`
 	Content string `json:"-"`
 	SHA256  string `json:"sha256"`
+	// ReadSHA256 : l'empreinte du contenu que l'éditeur a lu (R-D4-7), vide
+	// pour un fichier qu'il n'a pas lu (nouveau). Nul, la modification ne
+	// juge rien : apply et les jetons ne la portent pas. Jamais gardé.
+	ReadSHA256 *string `json:"-"`
 }
 
 // DataMount est un dossier de données : son nom, le chemin du conteneur où

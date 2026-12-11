@@ -1048,6 +1048,7 @@ const session = shape<Session>("Session", {
   roles: shape("SessionRole", { id: value, capabilities: value }),
   rights: value,
   pending_line: value,
+  file_reference: value,
 });
 
 type IncidentUpdateJSON = Incident["updates"][number];
