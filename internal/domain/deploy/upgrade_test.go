@@ -186,6 +186,10 @@ func (w *world) AnnounceRestored(context.Context, string, directory.ServiceDefin
 
 func (w *world) AnnounceRestoreRefused(context.Context, string, string, string) error { return nil }
 
+func (w *world) ProtectAddress(context.Context, string, string, directory.AddressProtection, string) (directory.Address, error) {
+	return directory.Address{}, nil
+}
+
 func (w *world) HoldProxySubnet(context.Context, string, string) error { return nil }
 
 func (w *world) MachineProxySubnets(context.Context, string) (string, []string, error) {
