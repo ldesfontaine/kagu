@@ -15,7 +15,7 @@ import (
 )
 
 const addressColumns = `
-	a.id, a.service_id, a.host, a.path, a.unit_name, a.port, a.kind, a.created_at,
+	a.id, a.service_id, a.host, a.path, a.unit_name, a.port, a.kind, a.sso, a.noindex, a.basic_user, a.created_at,
 	v.checked_at,
 	v.name_tone, v.name_reason, v.name_todo,
 	v.certificate_tone, v.certificate_reason, v.certificate_todo, v.certificate_not_after,
@@ -44,7 +44,8 @@ func scanAddress(row scanner) (directory.Address, error) {
 		certificateTone, certificateReason, certificateTodo  sql.NullString
 		answerTone, answerReason, answerTodo, answerReceived sql.NullString
 	)
-	err := row.Scan(&address.ID, &address.ServiceID, &address.Host, &address.Path, &address.UnitName, &address.Port, &address.Kind, &createdAt,
+	err := row.Scan(&address.ID, &address.ServiceID, &address.Host, &address.Path, &address.UnitName, &address.Port, &address.Kind,
+		&address.SSO, &address.NoIndex, &address.BasicUser, &createdAt,
 		&checkedAt,
 		&nameTone, &nameReason, &nameTodo,
 		&certificateTone, &certificateReason, &certificateTodo, &notAfter,
@@ -258,9 +259,10 @@ func (db *DB) InsertAddress(ctx context.Context, address directory.Address) erro
 			return directory.ErrAddressHostTaken
 		}
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO service_addresses (id, service_id, host, path, unit_name, port, kind, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			address.ID, address.ServiceID, address.Host, path, address.UnitName, address.Port, address.Kind, address.CreatedAt.Unix())
+			INSERT INTO service_addresses (id, service_id, host, path, unit_name, port, kind, sso, noindex, basic_user, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			address.ID, address.ServiceID, address.Host, path, address.UnitName, address.Port, address.Kind,
+			address.SSO, address.NoIndex, address.BasicUser, address.CreatedAt.Unix())
 		if isUniqueViolation(err) {
 			return directory.ErrAddressTaken
 		}
@@ -281,6 +283,25 @@ func (db *DB) DeleteAddress(ctx context.Context, address directory.Address) erro
 			address.Host, address.ServiceID, address.Host, address.ServiceID)
 		return err
 	})
+}
+
+// UpdateAddressProtection écrit le SSO, la case « Ne pas indexer » et
+// l'utilisateur d'une adresse (R-D5-20, R-D5-21) ; le mot de passe n'a pas de
+// colonne.
+func (db *DB) UpdateAddressProtection(ctx context.Context, address directory.Address) error {
+	done, err := db.sql.ExecContext(ctx, `UPDATE service_addresses SET sso = ?, noindex = ?, basic_user = ? WHERE id = ?`,
+		address.SSO, address.NoIndex, address.BasicUser, address.ID)
+	if err != nil {
+		return fmt.Errorf("update address protection: %w", err)
+	}
+	changed, err := done.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update address protection: %w", err)
+	}
+	if changed == 0 {
+		return directory.ErrAddressNotFound
+	}
+	return nil
 }
 
 // AddressHostHolder rend le service qui tient l'hôte ; vide si personne.

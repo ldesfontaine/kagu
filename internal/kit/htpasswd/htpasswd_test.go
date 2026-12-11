@@ -1,4 +1,4 @@
-package restic
+package htpasswd
 
 import (
 	"os"
@@ -38,14 +38,14 @@ func TestHtpasswd_SetRemoveAndWriteAtomically(t *testing.T) {
 	defer root.Close()
 	hashA, hashB := sampleHash("a"), sampleHash("b")
 
-	entries, err := ReadHtpasswd(root, "htpasswd")
+	entries, err := Read(root, "htpasswd")
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("missing file: %v %v", entries, err)
 	}
-	entries, _ = SetHtpasswdUser(entries, HtpasswdEntry{User: "vps", Hash: hashB})
-	entries, _ = SetHtpasswdUser(entries, HtpasswdEntry{User: "nas", Hash: hashA})
-	entries, _ = SetHtpasswdUser(entries, HtpasswdEntry{User: "vps", Hash: hashA})
-	if err := WriteHtpasswd(root, "htpasswd", entries); err != nil {
+	entries, _ = SetUser(entries, Entry{User: "vps", Hash: hashB})
+	entries, _ = SetUser(entries, Entry{User: "nas", Hash: hashA})
+	entries, _ = SetUser(entries, Entry{User: "vps", Hash: hashA})
+	if err := Write(root, "htpasswd", entries); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,11 +57,11 @@ func TestHtpasswd_SetRemoveAndWriteAtomically(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", info.Mode())
 	}
-	reread, err := ReadHtpasswd(root, "htpasswd")
+	reread, err := Read(root, "htpasswd")
 	if err != nil || len(reread) != 2 {
 		t.Fatalf("reread %v %v", reread, err)
 	}
-	if left := RemoveHtpasswdUser(reread, "vps"); len(left) != 1 || left[0].User != "nas" || len(reread) != 2 {
+	if left := RemoveUser(reread, "vps"); len(left) != 1 || left[0].User != "nas" || len(reread) != 2 {
 		t.Errorf("remove %v from %v", left, reread)
 	}
 }
@@ -70,7 +70,7 @@ func TestHtpasswd_SetRemoveAndWriteAtomically(t *testing.T) {
 // n'entre pas dans le fichier.
 func TestHtpasswd_RefusesHostileUsersAndHashes(t *testing.T) {
 	hash := sampleHash("a")
-	hostile := []HtpasswdEntry{
+	hostile := []Entry{
 		{User: "", Hash: hash},
 		{User: "../etc", Hash: hash},
 		{User: "nas:x", Hash: hash},
@@ -83,11 +83,11 @@ func TestHtpasswd_RefusesHostileUsersAndHashes(t *testing.T) {
 		{User: "nas", Hash: "{SHA}abc"},
 	}
 	for _, entry := range hostile {
-		if _, err := SetHtpasswdUser(nil, entry); err == nil {
+		if _, err := SetUser(nil, entry); err == nil {
 			t.Errorf("%q passed", entry.User+":"+entry.Hash)
 		}
 	}
-	if _, err := ParseHtpasswd([]byte("nas:" + hash + "\nbroken\n")); err == nil {
+	if _, err := Parse([]byte("nas:" + hash + "\nbroken\n")); err == nil {
 		t.Error("a broken line passed")
 	}
 }

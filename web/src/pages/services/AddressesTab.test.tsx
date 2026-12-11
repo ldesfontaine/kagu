@@ -19,11 +19,11 @@ const idle: AddressLine = { tone: "idle", reason: "", todo: null };
 
 // Le ton de l'adresse vient du serveur : le banc le donne, l'écran ne le déduit pas.
 function address(verdict: Address["verdict"], tone: Address["tone"] = "ok"): Address {
-  return { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", tone, verdict, route: null };
+  return { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone, verdict, route: null };
 }
 
 function render(addresses: Address[]): string {
-  return renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={addresses} /></MemoryRouter>);
+  return renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={addresses} protection={{ sso: false, password: true }} /></MemoryRouter>);
 }
 
 test("un service sans adresse le dit, sans bouton Vérifier", () => {
@@ -88,13 +88,13 @@ test("l'onglet offre d'ajouter une adresse, même sans adresse, et de retirer ch
 });
 
 test("sans domaine de base, « Ajouter » montre le geste qui le pose, vers la machine du service", () => {
-  const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[]} /></MemoryRouter>);
+  const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[]} protection={{ sso: false, password: true }} /></MemoryRouter>);
   expect(markup).toContain("Donner un domaine de base");
   expect(markup).toContain('href="/machines/m_1/domaine"');
 });
 
 test("avec un domaine de base, « Ajouter » montre l'adresse que le serveur propose", () => {
-  const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="wiki.apps.example.org" addresses={[]} /></MemoryRouter>);
+  const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="wiki.apps.example.org" addresses={[]} protection={{ sso: false, password: true }} /></MemoryRouter>);
   expect(markup).toContain("wiki.apps.example.org");
   expect(markup).not.toContain("Donner un domaine de base");
 });

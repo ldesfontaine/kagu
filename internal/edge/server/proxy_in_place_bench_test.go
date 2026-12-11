@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/fact/proxyroute"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 )
@@ -39,13 +40,22 @@ const (
 
 // traefikAnswer : ce que le Traefik du banc répond à une requête qui porte ce Host.
 type traefikAnswer struct {
-	Code int
-	Body string
+	Code   int
+	Body   string
+	Header http.Header
+}
+
+// traefikLogin : les identifiants d'une requête du banc ; vide, aucun.
+type traefikLogin struct {
+	User     string
+	Password string
 }
 
 // traefikStatic : la configuration statique de la fiche D5 §5 ; le résolveur
 // letsencrypt vise une adresse qui ne répond pas, pour que le banc n'appelle
-// personne : Traefik sert alors son certificat par défaut.
+// personne : Traefik sert alors son certificat par défaut. Le dossier des
+// routes est celui du modèle du proxy (proxyroute.RoutesDirInProxy), où
+// la route d'un service nomme son fichier d'utilisateurs.
 const traefikStatic = `entryPoints:
   web:
     address: ":80"
@@ -53,7 +63,7 @@ const traefikStatic = `entryPoints:
     address: ":443"
 providers:
   file:
-    directory: /routes
+    directory: ` + proxyroute.RoutesDirInProxy + `
     watch: true
 certificatesResolvers:
   letsencrypt:
@@ -114,13 +124,14 @@ func traefikBench(t *testing.T, route string) func(host string) traefikAnswer {
 	if route != "" {
 		want = http.StatusOK
 	}
-	return func(host string) traefikAnswer { return ask(host, want) }
+	return func(host string) traefikAnswer { return ask(host, want, traefikLogin{}) }
 }
 
 // startTraefikBench lance le banc avec un dossier de routes vide, et rend ce
 // dossier, que Traefik relit à chaud, et la fonction qui l'interroge ; want,
-// s'il n'est pas nul, est le code à attendre (la route prise, ou partie).
-func startTraefikBench(t *testing.T) (string, func(host string, want int) traefikAnswer) {
+// s'il n'est pas nul, est le code à attendre (la route prise, ou partie) ;
+// login, s'il n'est pas vide, part en authentification HTTP simple.
+func startTraefikBench(t *testing.T) (string, func(host string, want int, login traefikLogin) traefikAnswer) {
 	t.Helper()
 	traefikImage, whoamiImage := os.Getenv(benchTraefikImage), os.Getenv(benchWhoamiImage)
 	_, podmanErr := exec.LookPath("podman")
@@ -149,7 +160,7 @@ func startTraefikBench(t *testing.T) (string, func(host string, want int) traefi
 	podman(t, "run", "-d", "--name", wiki, "--network", network, "--network-alias", "wiki-app", whoamiImage, "--port", "8080")
 	podman(t, "run", "-d", "--name", proxy, "--network", network, "-p", "127.0.0.1::443",
 		"-v", filepath.Join(directory, "traefik.yml")+":/etc/traefik/traefik.yml:ro,z",
-		"-v", routes+":/routes:ro,z", traefikImage)
+		"-v", routes+":"+proxyroute.RoutesDirInProxy+":ro,z", traefikImage)
 	address := podman(t, "port", proxy, "443/tcp")
 	hostPort := address[strings.LastIndex(address, ":")+1:]
 
@@ -159,13 +170,13 @@ func startTraefikBench(t *testing.T) (string, func(host string, want int) traefi
 		// réponse, il ne juge pas le certificat.
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, //nolint:gosec
 	}
-	return routes, func(host string, want int) traefikAnswer {
+	return routes, func(host string, want int, login traefikLogin) traefikAnswer {
 		var answer traefikAnswer
 		// Le fournisseur file relit le dossier : on attend que Traefik réponde, et,
 		// quand une route est posée, qu'il l'ait prise.
 		waittest.Until(t, "Traefik répond pour "+host, func() bool {
 			var err error
-			answer, err = askTraefik(client, hostPort, host)
+			answer, err = askTraefik(client, hostPort, host, login)
 			return err == nil && (want == 0 || answer.Code == want)
 		})
 		return answer
@@ -174,20 +185,23 @@ func startTraefikBench(t *testing.T) (string, func(host string, want int) traefi
 
 // askTraefik interroge l'entrée avec ce Host ; host peut porter un chemin
 // (docs.example.org/guide), demandé tel quel.
-func askTraefik(client *http.Client, hostPort, host string) (traefikAnswer, error) {
+func askTraefik(client *http.Client, hostPort, host string, login traefikLogin) (traefikAnswer, error) {
 	host, path, _ := strings.Cut(host, "/")
 	request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:"+hostPort+"/"+path, nil)
 	if err != nil {
 		return traefikAnswer{}, err
 	}
 	request.Host = host
+	if login.User != "" {
+		request.SetBasicAuth(login.User, login.Password)
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return traefikAnswer{}, err
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
-	return traefikAnswer{Code: response.StatusCode, Body: string(body)}, err
+	return traefikAnswer{Code: response.StatusCode, Body: string(body), Header: response.Header}, err
 }
 
 func TestR_ADR_6_ThePastedRouteIsServedByTraefik(t *testing.T) {
