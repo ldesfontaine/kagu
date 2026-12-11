@@ -272,6 +272,18 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
      (`POST /agent/join/progress`, voir « L'arrivée d'une machine ») ; un
      refus de cet envoi ne coupe pas join.
 
+   **Le bloc cloud-init** (R-E6-1, R-E6-2). Pour une VM neuve, Ajouter une
+   machine › onglet « cloud-init » rend un `#cloud-config` depuis la même
+   commande que la ligne `join` (`machine.CloudInit`, sans `sudo` : cloud-init
+   tourne en root). `write_files` pose le jeton dans `/run/kagu-join.token`
+   (`0600`, `brand.JoinTokenPath`) ; `runcmd` lance `join … --token-file …
+   --yes`, qui lit le fichier puis l'efface. Le jeu et l'empreinte de la clé
+   du serveur sont en clair, le jeton jamais dans `runcmd`. C'est le jeton
+   ordinaire d'une heure : aucune colonne, aucune migration. Coût : le bloc
+   porte le jeton ; qui lit le `user-data` pendant cette heure peut
+   enrôler. Un conteneur LXC n'a pas de cloud-init : l'onglet le dit et
+   montre la ligne `join`.
+
    **L'arrivée d'une machine** (R-B1-11, R-GESTE-4). Tant qu'elle n'est pas
    enrôlée, son avancement vit sur son jeton : `gesture_steps`, sujet
    `enrollment:<id du jeton>`, et nulle part ailleurs ; aucune migration.
