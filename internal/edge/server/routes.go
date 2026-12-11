@@ -75,6 +75,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/machines/{id}/ssh-keys", s.getMachineSSHKeys},
 		{"GET", "/api/machines/{id}/exposure", s.getMachineExposure},
 		{"GET", "/api/machines/{id}/systemd-units", s.getMachineSystemdUnits},
+		{"GET", "/api/machines/{id}/maintenance", s.getMachineMaintenance},
 		{"GET", "/api/machines/{id}/proxmox", s.getMachineProxmox},
 		{"PUT", "/api/machines/{id}/proxmox", s.setMachineProxmox},
 		// Un retrait en action et non en DELETE /api/machines/{id}/proxmox : ce
@@ -155,6 +156,9 @@ func (s *Server) routes() []route {
 		{"GET", "/api/directory/projects/{id}", s.getProject},
 		{"PUT", "/api/directory/projects/{id}", s.updateProject},
 		{"DELETE", "/api/directory/projects/{id}", s.deleteProject},
+		{"POST", "/api/directory/projects/{id}/environments", s.createEnvironment},
+		{"DELETE", "/api/environments/{id}", s.deleteEnvironment},
+		{"GET", "/api/environments/{id}/delete-plan", s.getEnvironmentDeletePlan},
 		{"GET", "/api/directory/projects/{id}/delete-plan", s.getProjectDeletePlan},
 		{"GET", "/api/directory/placement-choices", s.listPlacementChoices},
 		{"GET", "/api/directory/proposed-port", s.getProposedPort},

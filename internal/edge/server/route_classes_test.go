@@ -54,7 +54,10 @@ const (
 	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
 	// +2 : le formulaire d'installation d'un modèle et son icône, lectures de
 	// l'opérateur (T08-04) : les textes de modèle y sont sans la marque `model_text`.
-	readsClosedToTokensCeiling = 56
+	// +1 : plan de retrait d'un environnement (T12-06), lecture de session comme
+	// les sept autres `delete-plan`, fermée aux jetons jusqu'à T11-01 ; décision
+	// à confirmer par Lucas (écrite dans le message du commit).
+	readsClosedToTokensCeiling = 57
 )
 
 var writesNotYetRegistered = routeClass{
@@ -159,6 +162,7 @@ var readsClosedToTokens = routeClass{
 		"POST /api/machines/{id}/actions/check-base-domain",
 		"GET /api/directory/address-proposal",
 		"GET /api/directory/projects/{id}/delete-plan",
+		"GET /api/environments/{id}/delete-plan",
 		"GET /api/directory/placement-choices",
 		"GET /api/directory/proposed-port",
 		"GET /api/directory/proposal",
