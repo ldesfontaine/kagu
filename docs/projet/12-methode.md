@@ -23,6 +23,12 @@
 - **Une pull request vers `dev`.** CI verte, relecture, puis **fusion par
   `merge`**, jamais par `squash` : les commits par fonctionnalité restent
   lisibles dans l'historique.
+- **Un ticket passe par l'arbitre** si son diff touche un fichier de la liste
+  de sécurité, ou si le relecteur le marque « SENSIBLE : oui » ; l'un des deux
+  suffit. L'arbitre ne relit que les passages qui touchent la liste, plus la
+  section « Réutilise / Étend / Nouveau », et relit toute l'étape à sa fin.
+  `python3 -I scripts/securite-fichiers.py --base origin/dev --list /home/orca/etudes/securite-fichiers.txt`
+  dit si la PR est relue par l'arbitre ; sortie 3 = oui.
 - **Rebase sur `dev` avant la PR** si la branche a vieilli, plutôt que des
   commits de fusion dans la branche.
 - **Aucun commit de travail au moment du train** : un `wip:` ou un commit de

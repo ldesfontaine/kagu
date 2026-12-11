@@ -145,15 +145,6 @@ func ResticUserFor(machineID string) (string, error) {
 	return user, nil
 }
 
-// bcryptPattern : la forme qu'écrit htpasswd -B ($2y$) et celles que
-// rest-server lit aussi ($2a$, $2b$). Rien d'autre n'entre dans le fichier.
-var bcryptPattern = regexp.MustCompile(`^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$`)
-
-// IsBcryptHash dit si une valeur a la forme d'une empreinte bcrypt.
-func IsBcryptHash(hash string) bool {
-	return bcryptPattern.MatchString(hash)
-}
-
 // resticPasswordPattern : la forme d'un mot de passe tiré par le serveur,
 // 32 octets de crypto/rand en base64url sans remplissage (43 caractères).
 // L'agent admet 32 à 128 caractères de cet alphabet : rien qui demande un

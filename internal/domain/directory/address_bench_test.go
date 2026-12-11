@@ -24,6 +24,9 @@ type verdictBench struct {
 	// Certificate et Answer : ce que les moteurs rendent, par hôte.
 	Certificate map[string]tlsinspect.Report
 	Answer      map[string]probe.Result
+	// AnswerFor, s'il porte le motif attendu de la tâche, remplace Answer :
+	// ce que la sonde rendrait de la même réponse jugée contre ce motif.
+	AnswerFor map[string]probe.Result
 
 	// Calls est rempli par run : chaque appel d'un moteur, dans l'ordre.
 	Calls []engineCall
@@ -35,6 +38,8 @@ type engineCall struct {
 	Engine       string // « inspect » ou « check »
 	Host         string
 	AllowPrivate bool
+	// ExpectedStatus : le motif de la tâche envoyée à la sonde (check).
+	ExpectedStatus string
 }
 
 // verdictLine : une ligne du verdict vue par les tests.
@@ -79,12 +84,21 @@ func (p benchProber) Check(_ context.Context, task probe.Task, _ time.Time) prob
 	if err != nil {
 		return probe.Result{Outcome: probe.OutcomeDown, Reason: probe.ReasonAddress}
 	}
-	p.bench.Calls = append(p.bench.Calls, engineCall{Engine: "check", Host: address.Host})
+	p.bench.Calls = append(p.bench.Calls, engineCall{Engine: "check", Host: address.Host, ExpectedStatus: task.ExpectedStatus})
+	if judged, found := p.bench.AnswerFor[task.ExpectedStatus]; found {
+		return judged
+	}
 	return p.bench.Answer[address.Host]
 }
 
 // run joue le verdict d'une adresse https://host/ dans le monde du banc.
 func (b *verdictBench) run(t *testing.T, host string, now time.Time) verdictLines {
+	t.Helper()
+	return b.runAddress(t, Address{Host: host, Path: DefaultAddressPath}, now)
+}
+
+// runAddress juge une adresse entière (ses cases comprises).
+func (b *verdictBench) runAddress(t *testing.T, address Address, now time.Time) verdictLines {
 	t.Helper()
 	checker := AddressChecker{
 		resolver: benchResolver{b},
@@ -100,7 +114,7 @@ func (b *verdictBench) run(t *testing.T, host string, now time.Time) verdictLine
 		prober: benchProber{b},
 		now:    func() time.Time { return now },
 	}
-	verdict := checker.Judge(context.Background(), Address{Host: host, Path: DefaultAddressPath}, MachineReach{Addresses: b.MachineCarries})
+	verdict := checker.Judge(context.Background(), address, MachineReach{Addresses: b.MachineCarries})
 	return verdictLines{
 		Name:        linesOf(verdict.Name),
 		Certificate: linesOf(verdict.Certificate.VerdictLine),

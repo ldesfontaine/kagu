@@ -32,14 +32,14 @@ const fileText = "http:\n  routers:\n    wiki:\n      rule: \"Host(`wiki.example
 const labelsText = "labels:\n  - \"traefik.http.routers.wiki.rule=Host(`wiki.example.org`)\"\n";
 
 function withRoute(route: Route | null): Address {
-  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", tone: "idle", verdict: null, route };
+  const address = { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "idle", verdict: null, route };
   return address as unknown as Address;
 }
 
 function render(route: Route | null): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[withRoute(route)]} />
+      <AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[withRoute(route)]} protection={{ sso: false, password: true }} />
     </MemoryRouter>,
   );
 }
