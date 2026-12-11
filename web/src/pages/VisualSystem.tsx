@@ -23,6 +23,7 @@ import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
 import { FailureExits } from "../components/FailureExits";
+import { ExposureFindings } from "../components/ExposureFindings";
 import { readDotenv, type PasteLine } from "../lib/dotenv";
 import { PasteEnvModal } from "../components/PasteEnvModal";
 import { VariableTable } from "../components/VariableTable";
@@ -761,6 +762,7 @@ function ReleasesSample() {
         {reverting && firstRelease !== undefined && (
           <RevertWindow serviceID="svc_vitrine" serviceName="vitrine" release={firstRelease} onStarted={() => undefined} onClose={() => setReverting(false)} />
         )}
+        <ExposureFindings findings={[{ kind: "privileged", level: "warn" }, { kind: "port_public", level: "info", port: 8080, protocol: "tcp" }]} showNone />
         <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated" }] }} />
       </CardBody>
     </Card>

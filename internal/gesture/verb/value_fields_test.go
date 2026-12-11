@@ -1,28 +1,9 @@
 package verb
 
 import (
-	"strings"
+	"errors"
 	"testing"
 )
-
-// Aucun agent IA ne pose une valeur (R-SEC-4, R-D3-4) ; aucun verbe n'a donc
-// de champ pour elle, une demande à confirmer non plus (son corps est celui
-// du verbe). Les noms se comparent sans la casse : encoding/json lit
-// « Variables » dans le champ variables.
-var valueFields = []string{"variables", "env", "value"}
-
-// valueFieldsOf rend les champs du corps du verbe qui porteraient une valeur.
-func valueFieldsOf(v Verb) []string {
-	var found []string
-	for _, field := range v.Body {
-		for _, reserved := range valueFields {
-			if strings.EqualFold(field, reserved) {
-				found = append(found, field)
-			}
-		}
-	}
-	return found
-}
 
 // R-SEC-4 : aucun verbe du registre, quel que soit son niveau, ne déclare un
 // champ de valeur.
@@ -32,25 +13,41 @@ func TestR_SEC_4_NoVerbHasAFieldForAValue(t *testing.T) {
 		t.Fatal("empty registry")
 	}
 	for _, v := range verbs {
-		if found := valueFieldsOf(v); len(found) > 0 {
-			t.Errorf("%s (level %d) declares %v in its body", v.ID, v.Level, found)
+		for _, field := range v.Body {
+			if IsValueField(field) {
+				t.Errorf("%s (level %d) declares %q in its body", v.ID, v.Level, field)
+			}
 		}
 	}
 }
 
-// La garde mord : un verbe à champ de valeur, même dans une autre casse, est
-// vu.
+// La garde mord : un nom de valeur, même dans une autre casse, est vu.
 func TestR_SEC_4_TheGuardSeesAValueField(t *testing.T) {
-	for _, field := range []string{"variables", "Variables", "ENV", "value"} {
-		v := valid()
-		v.Body = []string{"label", field}
-		if len(valueFieldsOf(v)) != 1 {
+	for _, field := range []string{"variables", "Variables", "ENV", "value", "VALUE"} {
+		if !IsValueField(field) {
 			t.Errorf("%q is not seen", field)
 		}
 	}
+	for _, field := range []string{"label", "environment_id", "units", "env_help", ""} {
+		if IsValueField(field) {
+			t.Errorf("%q carries no value but is seen", field)
+		}
+	}
+}
+
+// Register ferme la porte : un verbe à champ de valeur n'entre pas au
+// registre, quelle que soit la casse.
+func TestRegister_RefusesAFieldForAValue(t *testing.T) {
+	for _, field := range []string{"variables", "Variables", "ENV", "value"} {
+		v := valid()
+		v.Body = []string{"label", field}
+		if err := (&Registry{}).Register(v); !errors.Is(err, ErrValueField) {
+			t.Errorf("%q: got %v, want ErrValueField", field, err)
+		}
+	}
 	v := valid()
-	v.Body = []string{"label", "environment_id", "units", "env_help"}
-	if found := valueFieldsOf(v); len(found) != 0 {
-		t.Errorf("fields that carry no value are seen: %v", found)
+	v.Body = []string{"label", "env_help"}
+	if err := (&Registry{}).Register(v); err != nil {
+		t.Errorf("fields that carry no value are refused: %v", err)
 	}
 }

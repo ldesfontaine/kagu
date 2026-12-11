@@ -2,9 +2,10 @@ import { Link, useParams } from "react-router";
 
 import { useContainer, type Container, type ContainerResponse, type Transition } from "../api/containers";
 import { Button } from "../components/Button";
-import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note } from "../components/Card";
+import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue } from "../components/Card";
 import { DirectoryCard } from "../components/DirectoryCard";
 import { Fold } from "../components/Disclosure";
+import { ExposureFindings } from "../components/ExposureFindings";
 import { Loaded } from "../components/Loaded";
 import { LogsCard } from "./containers/LogsCard";
 import { PageHead } from "../components/PageHead";
@@ -13,7 +14,7 @@ import { List, RowText, RowWhen } from "../components/Table";
 import { UpdateCard } from "../components/UpdateCard";
 import { useNow } from "../hooks/useNow";
 import { useI18n } from "../i18n/context";
-import { findingText, formatBindings, containerPill, isCleanExit, lastStateText, transitionPassage } from "../lib/containers";
+import { formatBindings, containerPill, isCleanExit, lastStateText, transitionPassage } from "../lib/containers";
 import { modeText } from "../lib/network";
 import { newProbePath } from "../lib/probes";
 import { ago, formatClock, formatDuration, since } from "../lib/time";
@@ -147,17 +148,7 @@ function ContainerDetails({ container, now }: { container: Container; now: numbe
             <KeyValue label={t("network.field_depends")} value={container.depends_on.map((dependency) => dependency.name).join(", ")} mono />
           )}
         </div>
-        {container.exposure.map((finding) =>
-          finding.level === "warn" ? (
-            <Note tone="warn" key={finding.kind + String(finding.port)}>
-              {findingText(t, finding)}
-            </Note>
-          ) : (
-            <span className="secondary" key={finding.kind + String(finding.port)}>
-              {findingText(t, finding)}
-            </span>
-          ),
-        )}
+        <ExposureFindings findings={container.exposure} />
       </CardBody>
     </Card>
   );

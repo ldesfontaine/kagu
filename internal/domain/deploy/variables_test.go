@@ -224,6 +224,7 @@ func TestR_D3_2_AValueIsJudgedBeforeAnyOrder(t *testing.T) {
 		{"guillemet simple", map[string]string{"SMTP_PASSWORD": "l'apostrophe" + tail}},
 		{"caractère nul", map[string]string{"SMTP_PASSWORD": "a\x00b" + tail}},
 		{"pas de l'UTF-8", map[string]string{"SMTP_PASSWORD": "\xff\xfe" + tail}},
+		{"antislash final impair", map[string]string{"SMTP_PASSWORD": "fin" + tail + `\`}},
 		{"4 Kio et un octet", map[string]string{"SMTP_PASSWORD": strings.Repeat("v", 4<<10+1-len(tail)) + tail}},
 		{"nom hors motif", map[string]string{"1SMTP": "valeur" + tail}},
 		{"nom avec un égal", map[string]string{"A=B": "valeur" + tail}},

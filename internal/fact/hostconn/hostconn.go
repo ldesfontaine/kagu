@@ -62,11 +62,40 @@ func Reaches() []Reach {
 	return []Reach{ReachLoopback, ReachAny, ReachAddress}
 }
 
-// Listener : un port TCP en écoute sur l'hôte. Une ligne par port et par
-// portée, quel que soit le nombre d'adresses.
+// Protocol dit de quelle table vient un port. Deux mots, une liste fermée.
+type Protocol string
+
+const (
+	ProtocolTCP Protocol = "tcp"
+	ProtocolUDP Protocol = "udp"
+)
+
+func Protocols() []Protocol {
+	return []Protocol{ProtocolTCP, ProtocolUDP}
+}
+
+// Listener : un port en écoute sur l'hôte (TCP à l'écoute, UDP lié sans pair).
+// Une ligne par port, protocole, portée et compte, quel que soit le nombre
+// d'adresses.
 type Listener struct {
 	Port  int   `json:"port"`
 	Reach Reach `json:"reach"`
+	// Protocol : absent chez un agent d'avant, qui ne relevait que TCP.
+	Protocol Protocol `json:"protocol,omitempty"`
+	// Account : le compte propriétaire de la socket, jamais le processus.
+	Account string `json:"account,omitempty"`
+}
+
+// OverTCP dit si la ligne est un port TCP : un agent d'avant, sans protocole,
+// ne relevait que TCP.
+func (l Listener) OverTCP() bool {
+	return l.Protocol != ProtocolUDP
+}
+
+func (l Listener) valid() bool {
+	return l.Port >= 1 && l.Port <= 65535 && slices.Contains(Reaches(), l.Reach) &&
+		(l.Protocol == "" || slices.Contains(Protocols(), l.Protocol)) &&
+		(l.Account == "" || IsAccountName(l.Account))
 }
 
 // Connection : quelqu'un joint ce port de l'hôte. Une ligne par port et par
@@ -86,7 +115,8 @@ type Report struct {
 	// des ports) n'y sont pas.
 	Truncated   bool         `json:"truncated,omitempty"`
 	Connections []Connection `json:"connections"`
-	// Listening : les ports TCP en écoute (état 0A). Absente, l'agent ne sait
+	// Listening : les ports TCP en écoute (état 0A) et les ports UDP liés sans
+	// pair, chacun avec son compte. Absente, l'agent ne sait
 	// pas (agent d'avant, table illisible) ; vide, rien n'écoute : seul le
 	// second cas autorise d'installer un proxy (R-D5-13), d'où le pointeur.
 	Listening *[]Listener `json:"listening,omitempty"`
@@ -146,7 +176,7 @@ func (r Report) validateListening() error {
 	}
 	seen := make(map[Listener]bool, len(*r.Listening))
 	for _, listener := range *r.Listening {
-		if seen[listener] || listener.Port < 1 || listener.Port > 65535 || !slices.Contains(Reaches(), listener.Reach) {
+		if seen[listener] || !listener.valid() {
 			return ErrReportInvalid
 		}
 		seen[listener] = true
@@ -173,13 +203,19 @@ func (c Connection) valid() bool {
 	}
 }
 
-// SortListeners range les lignes par port, puis par portée.
+// SortListeners range les lignes par port, portée, protocole, puis compte.
 func SortListeners(listeners []Listener) {
 	slices.SortFunc(listeners, func(a, b Listener) int {
 		if a.Port != b.Port {
 			return a.Port - b.Port
 		}
-		return strings.Compare(string(a.Reach), string(b.Reach))
+		if a.Reach != b.Reach {
+			return strings.Compare(string(a.Reach), string(b.Reach))
+		}
+		if a.Protocol != b.Protocol {
+			return strings.Compare(string(a.Protocol), string(b.Protocol))
+		}
+		return strings.Compare(a.Account, b.Account)
 	})
 }
 

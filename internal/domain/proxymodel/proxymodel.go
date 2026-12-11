@@ -67,7 +67,9 @@ func Judge(services []directory.Service, listening []hostconn.Listener, known bo
 		return Verdict{Reason: ReasonPresent}
 	case !known:
 		return Verdict{Reason: ReasonPortsUnknown}
-	case slices.ContainsFunc(listening, func(listener hostconn.Listener) bool { return slices.Contains(Ports, listener.Port) }):
+	case slices.ContainsFunc(listening, func(listener hostconn.Listener) bool {
+		return listener.OverTCP() && slices.Contains(Ports, listener.Port)
+	}):
 		return Verdict{Reason: ReasonPortsTaken}
 	}
 	return Verdict{Offered: true}

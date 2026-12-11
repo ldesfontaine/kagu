@@ -193,6 +193,14 @@ func (s *Server) declareLocalProxy(ctx context.Context, forwardAuth string) (dir
 			definition.Units[index].Files = append(definition.Units[index].Files, directory.FileDefinition{Name: agentwire.FixedRouteFile, Content: route})
 		}
 	}
+	// Le secret du SSO que la route cite est une variable secrète du proxy :
+	// une référence ne cite qu'un nom déclaré (R-D4-5). Sa valeur est dans
+	// l'.env du proxy, que setup écrit ; elle n'est pas exigée au déploiement.
+	if forwardAuth != "" {
+		definition.Variables = append(definition.Variables, directory.Variable{
+			Name: agentwire.ForwardSecretKey, Birth: directory.BirthTyped, Aliases: []string{}, Source: directory.SourceOperator,
+		})
+	}
 	admit := func(ctx context.Context) error {
 		verdict, err := s.proxyVerdictOf(ctx, machine.LocalID)
 		if err != nil {

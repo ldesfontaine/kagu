@@ -3,11 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/systemdunits"
 )
 
@@ -41,19 +39,7 @@ func (db *DB) ReplaceSystemdUnits(ctx context.Context, machineID string, report 
 // MachineSystemdUnits rend le relevé d'une machine, vide et sans date tant que
 // son agent n'en a envoyé aucun.
 func (db *DB) MachineSystemdUnits(ctx context.Context, machineID string) (systemdunits.Snapshot, error) {
-	var exists int
-	err := db.sql.QueryRowContext(ctx, `SELECT 1 FROM machines WHERE id = ?`, machineID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		return systemdunits.Snapshot{}, machine.ErrNotFound
-	}
-	if err != nil {
-		return systemdunits.Snapshot{}, fmt.Errorf("get machine %s: %w", machineID, err)
-	}
-	snapshots, err := db.readSystemdSnapshots(ctx, `WHERE m.id = ?`, machineID)
-	if err != nil {
-		return systemdunits.Snapshot{}, err
-	}
-	return snapshots[0], nil
+	return readMachineSnapshot(ctx, db, machineID, db.readSystemdSnapshots)
 }
 
 // SystemdUnitsOfMachines rend le relevé de chaque machine, par nom.
@@ -61,31 +47,15 @@ func (db *DB) SystemdUnitsOfMachines(ctx context.Context) ([]systemdunits.Snapsh
 	return db.readSystemdSnapshots(ctx, ``)
 }
 
-// readSystemdSnapshots lit les machines choisies par where (une clause
-// constante de ce fichier) avec leur rapport et leurs unités : une requête par
-// niveau, regroupées en Go.
+// readSystemdSnapshots lit les machines choisies par where avec leur rapport et
+// leurs unités : une requête par niveau, regroupées en Go.
 func (db *DB) readSystemdSnapshots(ctx context.Context, where string, args ...any) ([]systemdunits.Snapshot, error) {
-	rows, err := db.sql.QueryContext(ctx, `
-		SELECT m.id, m.name, r.reported_at, COALESCE(r.available, 0), COALESCE(r.reason, ''), COALESCE(r.truncated, 0)
-		FROM machines m LEFT JOIN systemd_reports r ON r.machine_id = m.id `+where+` ORDER BY m.name, m.id`, args...) // #nosec G202 -- where est une constante de ce fichier.
-	if err != nil {
-		return nil, fmt.Errorf("list systemd reports: %w", err)
-	}
-	snapshots, err := collect(rows, scanSystemdSnapshot)
-	if err != nil {
-		return nil, fmt.Errorf("scan systemd reports: %w", err)
-	}
-	units, err := db.readSystemdUnits(ctx, where, args...)
-	if err != nil {
-		return nil, err
-	}
-	for index := range snapshots {
-		snapshots[index].Units = units[snapshots[index].MachineID]
-		if snapshots[index].Units == nil {
-			snapshots[index].Units = []systemdunits.Unit{}
-		}
-	}
-	return snapshots, nil
+	return readSnapshots(ctx, db, "systemd", `SELECT m.id, m.name, r.reported_at, COALESCE(r.available, 0), COALESCE(r.reason, ''), COALESCE(r.truncated, 0)`, "systemd_reports", where, args,
+		scanSystemdSnapshot, db.readSystemdUnits, setSystemdUnits)
+}
+
+func setSystemdUnits(snapshot *systemdunits.Snapshot, byMachine map[string][]systemdunits.Unit) {
+	snapshot.Units = partsOf(byMachine, snapshot.MachineID)
 }
 
 func scanSystemdSnapshot(row scanner) (systemdunits.Snapshot, error) {
