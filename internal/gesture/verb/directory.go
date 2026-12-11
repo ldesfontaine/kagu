@@ -68,6 +68,29 @@ func init() {
 	})
 }
 
+// Les environnements d'un projet (C2). environment.create ajoute un
+// environnement vide, jamais le principal, que seul project.create pose ; son
+// inverse, environment.delete, est à confirmer : ses déclarations partent
+// avec lui et le recréer ne les rend pas (R-A4-4). Il ne se retire que tant
+// qu'aucun de ses services n'a quitté « declared » (R-C2-10), et jamais le
+// principal (R-C1-1). Ni l'un ni l'autre n'est dans une portée limitée : un
+// environnement n'est porté par aucune machine, tout jeton limité est
+// refusé jusqu'à la portée par environnement (QA-26).
+func init() {
+	Default.MustRegister(Verb{
+		ID: CreateEnvironment, Route: "POST /api/directory/projects/{id}/environments", Params: []string{"id"},
+		Body: []string{"name"}, Target: TargetProject,
+		Label: "api_token.verb_environment_create", Summary: "api_token.verb_environment_create_text", Reverse: DeleteEnvironment,
+		Level: 1, Token: true, Audit: audit.EnvironmentCreate,
+	})
+	Default.MustRegister(Verb{
+		ID: DeleteEnvironment, Route: "DELETE /api/environments/{id}", Params: []string{"id"},
+		Body: []string{}, Target: TargetEnvironment,
+		Label: "api_token.verb_environment_delete", Summary: "api_token.verb_environment_delete_text",
+		Level: 2, Token: true, Audit: audit.EnvironmentDelete,
+	})
+}
+
 // La prise en main d'un service lancé à la main (D1 §3, T06-14). Ouvrir la
 // page fait lire à l'agent les noms du .env (docker.env_names, sous le droit
 // de docker.deploy, ARB-77 P1) : un geste, pas une lecture de l'écran, qui

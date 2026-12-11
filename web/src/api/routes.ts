@@ -87,6 +87,8 @@ export const writes = [
   "POST /api/directory/projects",
   "PUT /api/directory/projects/{id}",
   "DELETE /api/directory/projects/{id}",
+  "POST /api/directory/projects/{id}/environments",
+  "DELETE /api/environments/{id}",
   "POST /api/directory/ignored",
   "DELETE /api/directory/ignored",
   "POST /api/probes",

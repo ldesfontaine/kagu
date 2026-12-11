@@ -25,6 +25,10 @@ const (
 	// Les services déployés d'un projet : non rangés, ils perdraient leur
 	// chez-lui (R-C1-2).
 	KindDeployedServices Kind = "deployed_services"
+	// Les services d'un environnement qui ont quitté « declared » : un
+	// déploiement les a écrits sur une machine, leur déclaration ne part pas
+	// avec l'environnement (R-C2-10).
+	KindStartedServices Kind = "started_services"
 	// Les services d'un projet qui, non rangés, porteraient le nom d'un autre
 	// service de leur machine (R-C1-3).
 	KindNameClashes Kind = "name_clashes"
@@ -70,7 +74,7 @@ const (
 func Kinds() []Kind {
 	return []Kind{
 		KindDeclaredServices, KindProbes, KindHeartbeats, KindComponents, KindBackupDestinations, KindBackupPlans,
-		KindExternalBackups, KindExternalRepositories, KindDeployedServices, KindNameClashes, KindFolders,
+		KindExternalBackups, KindExternalRepositories, KindDeployedServices, KindStartedServices, KindNameClashes, KindFolders,
 		KindAgents, KindEnrollmentTokens, KindMachineSamples, KindMachineNetworks, KindMachineVolumes, KindContainers,
 		KindContainerEvents, KindImageChecks, KindSSHKeys, KindSystemdUnits, KindProxmoxHosts, KindProxmoxLinks, KindIgnoredKeys, KindSilences,
 		KindProbeResults, KindProbeDays, KindHeartbeatPings, KindHeartbeatRuns,

@@ -276,6 +276,7 @@ var levelOneWrites = map[string]string{
 	"service.address.remove":  "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
 	"catalog.install":         "déclare un modèle comme un objet, sans rien déployer ; service.discard le retire (D5, R-D5-14)",
 	"project.create":          "un projet se crée comme un objet ; project.delete le retire",
+	"environment.create":      "un environnement vide se crée comme un objet ; environment.delete le retire (C2)",
 	"project.update":          "renommer n'écrit que dans la base (R-C1-4) ; il se défait par lui-même",
 	"service.release.label":   "renommer une version n'écrit que son nom dans la base (R-D2-12) ; il se défait par lui-même",
 	"machine.public_name.set": "le nom public n'écrit que dans la base (D5 R-D5-22) ; il se défait par lui-même avec l'ancienne valeur",

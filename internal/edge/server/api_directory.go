@@ -847,3 +847,27 @@ func (s *Server) writeProject(w http.ResponseWriter, r *http.Request, code int, 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	s.finishAPIAction(w, r, s.directory.DeleteProject(r.Context(), r.PathValue("id")), directory.ErrProjectNotFound)
 }
+
+type environmentRequest struct {
+	Name string `json:"name"`
+}
+
+// Ajouter un environnement vide : jamais le principal, que seule la création
+// du projet pose.
+func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
+	var request environmentRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	created, err := s.directory.CreateEnvironment(r.Context(), r.PathValue("id"), request.Name)
+	if s.failed(w, r, err, directory.ErrProjectNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusCreated, environmentToJSON(created))
+}
+
+// Retirer un environnement emporte les déclarations de ses services, tant
+// qu'aucun n'a quitté « declared » ; le principal ne se retire pas.
+func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
+	s.finishAPIAction(w, r, s.directory.DeleteEnvironment(r.Context(), r.PathValue("id")), directory.ErrEnvironmentNotFound)
+}
