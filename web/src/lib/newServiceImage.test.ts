@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { ApiError } from "../api/client";
 import type { Project } from "../api/directory";
-import { afterDeploy, argumentsOf, canDeployImage, composeFieldsOfSettings, declareThenDeploy, deployFailureOf, imageFieldError, memoryFieldError, placementOf, secretsOfSettings, splitImage, variablesOf } from "./newServiceImage";
+import { afterDeploy, argumentsOf, canDeployImage, composeFieldsOfSettings, declareThenDeploy, deployFailureOf, filesOfSettings, imageFieldError, memoryFieldError, noMoreSettings, placementOf, secretsOfSettings, splitImage, variablesOf } from "./newServiceImage";
 
 describe("newServiceImage", () => {
   test("l'image se coupe au dernier deux-points du dernier segment", () => {
@@ -76,18 +76,28 @@ describe("newServiceImage", () => {
 
   test("« Plus de réglages » : variables, commande, santé et mémoire se coupent en texte, le serveur juge", () => {
     expect(variablesOf("TZ=Europe/Paris\n\n# note\nURL=http://a=b\nSMTP_PASS")).toEqual({ settings: { TZ: "Europe/Paris", URL: "http://a=b" }, secrets: ["SMTP_PASS"] });
-    expect(secretsOfSettings({ variables: "A=1\nSMTP_PASS", pasted: null, health: "", memory: "", command: "" })).toEqual([{ name: "SMTP_PASS", required: false, birth: "typed", source: "operator" }]);
+    expect(secretsOfSettings({ variables: "A=1\nSMTP_PASS", pasted: null, health: "", memory: "", command: "", file: noMoreSettings.file })).toEqual([{ name: "SMTP_PASS", required: false, birth: "typed", source: "operator" }]);
     expect(argumentsOf("  serve  --port 80 ")).toEqual(["serve", "--port", "80"]);
     expect(memoryFieldError("512")).toBeNull();
     expect(memoryFieldError("")).toBeNull();
     expect(memoryFieldError("beaucoup")).toBe("directory.memory_limit_invalid");
-    expect(composeFieldsOfSettings({ variables: "A=1", pasted: null, health: "curl -f http://localhost/", memory: "512", command: "serve" })).toEqual({
+    expect(composeFieldsOfSettings({ variables: "A=1", pasted: null, health: "curl -f http://localhost/", memory: "512", command: "serve", file: noMoreSettings.file })).toEqual({
       command: ["serve"],
       memory_limit_mb: 512,
       env: { A: "1" },
       env_help: {},
       health: { test: ["curl", "-f", "http://localhost/"], interval: 30, timeout: 10, retries: 3, start_period: 0 },
     });
-    expect(composeFieldsOfSettings({ variables: "", pasted: null, health: "", memory: "", command: "" })).toEqual({ command: [], memory_limit_mb: 0, env: {}, env_help: {}, health: null });
+    expect(composeFieldsOfSettings({ variables: "", pasted: null, health: "", memory: "", command: "", file: noMoreSettings.file })).toEqual({ command: [], memory_limit_mb: 0, env: {}, env_help: {}, health: null });
+  });
+
+  test("« Plus de réglages › Fichiers » : le nom se tire du chemin, seules les variables encore citées se déclarent", () => {
+    const reference = "{{kagu:%s}}";
+    const typed = { ...noMoreSettings, file: { path: " /etc/nginx/nginx.conf ", content: "password = {{kagu:PASSWORD}}\n", secrets: ["PASSWORD", "OLD"] } };
+    expect(filesOfSettings(typed, reference)).toEqual({
+      files: [{ name: "nginx.conf", path: "/etc/nginx/nginx.conf", content: "password = {{kagu:PASSWORD}}\n" }],
+      secrets: [{ name: "PASSWORD", required: false, birth: "typed", source: "operator" }],
+    });
+    expect(filesOfSettings(noMoreSettings, reference)).toEqual({ files: [], secrets: [] });
   });
 });

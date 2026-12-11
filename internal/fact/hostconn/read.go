@@ -20,6 +20,8 @@ import (
 const (
 	stateEstablished = 0x01
 	stateListen      = 0x0A
+	// stateUnconnected : une socket UDP sans pair (TCP_CLOSE).
+	stateUnconnected = 0x07
 )
 
 // Source est ce que la lecture a besoin de savoir de la machine : où est la
@@ -72,7 +74,7 @@ func Read(source Source) Report {
 		return Report{Reason: ReasonUnreadable, Connections: []Connection{}}
 	}
 	connections := summarize(rows, source)
-	listening := listenersOf(rows)
+	listening := listenersOf(rows, source)
 	report := Report{Available: true, Connections: connections, Listening: &listening}
 	if len(connections) > MaxConnections {
 		report.Truncated = true
@@ -89,14 +91,27 @@ func Read(source Source) Report {
 // errUnreadable : /proc/net/tcp manque ou ne se lit pas.
 var errUnreadable = errors.New("tcp table unreadable")
 
-// readRows lit les tables tcp et tcp6, le seul lecteur des ports de l'hôte.
+// portTables sont les tables lues : tcp d'abord, seule à être indispensable.
+var portTables = []struct {
+	name     string
+	protocol Protocol
+}{
+	{"tcp", ProtocolTCP},
+	{"tcp6", ProtocolTCP},
+	{"udp", ProtocolUDP},
+	{"udp6", ProtocolUDP},
+}
+
+// readRows lit les tables tcp, tcp6, udp et udp6, le seul lecteur des ports
+// de l'hôte.
 func readRows(source Source) ([]row, error) {
 	var rows []row
-	for _, name := range []string{"tcp", "tcp6"} {
-		table, err := readTable(filepath.Join(source.ProcNet, name))
+	for _, item := range portTables {
+		table, err := readTable(filepath.Join(source.ProcNet, item.name), item.protocol)
 		if err != nil {
-			// tcp6 manque quand IPv6 est coupé ; tcp manquant, c'est la table.
-			if name == "tcp" {
+			// Les autres manquent quand IPv6 ou UDP est coupé ; tcp manquant,
+			// c'est la table.
+			if item.name == "tcp" {
 				return nil, fmt.Errorf("%w: %w", errUnreadable, err)
 			}
 			continue
@@ -117,7 +132,7 @@ func HoldersOf(source Source, ports []int) ([]string, error) {
 	}
 	var holders []string
 	for _, item := range rows {
-		if item.state != stateListen || !slices.Contains(ports, int(item.local.Port())) {
+		if item.protocol != ProtocolTCP || item.state != stateListen || !slices.Contains(ports, int(item.local.Port())) {
 			continue
 		}
 		if holder := accountOf(item.uid, source); !slices.Contains(holders, holder) {
@@ -128,8 +143,10 @@ func HoldersOf(source Source, ports []int) ([]string, error) {
 	return holders, nil
 }
 
-// row est une ligne de la table : les deux bouts, l'état, le compte du socket.
+// row est une ligne de la table : le protocole, les deux bouts, l'état, le
+// compte du socket.
 type row struct {
+	protocol      Protocol
 	local, remote netip.AddrPort
 	state         int
 	uid           int
@@ -149,7 +166,7 @@ type row struct {
 func summarize(rows []row, source Source) []Connection {
 	listening := map[uint16]bool{}
 	for _, item := range rows {
-		if item.state == stateListen {
+		if item.protocol == ProtocolTCP && item.state == stateListen {
 			listening[item.local.Port()] = true
 		}
 	}
@@ -161,7 +178,7 @@ func summarize(rows []row, source Source) []Connection {
 
 	found := map[Connection]bool{}
 	for _, item := range rows {
-		if item.state != stateEstablished {
+		if item.protocol != ProtocolTCP || item.state != stateEstablished {
 			continue
 		}
 		switch {
@@ -182,14 +199,20 @@ func summarize(rows []row, source Source) []Connection {
 	return connections
 }
 
-// listenersOf rend les ports en écoute, une ligne par port et par portée : le
-// port 80 d'IPv4 et celui d'IPv6 n'en font qu'une.
-func listenersOf(rows []row) []Listener {
+// listenersOf rend les ports à l'écoute, une ligne par port, protocole,
+// portée et compte : le port 80 d'IPv4 et celui d'IPv6 n'en font qu'une.
+func listenersOf(rows []row, source Source) []Listener {
 	found := map[Listener]bool{}
 	for _, item := range rows {
-		if item.state == stateListen {
-			found[Listener{Port: int(item.local.Port()), Reach: reachOf(item.local.Addr())}] = true
+		if !isListening(item) {
+			continue
 		}
+		found[Listener{
+			Port:     int(item.local.Port()),
+			Reach:    reachOf(item.local.Addr()),
+			Protocol: item.protocol,
+			Account:  accountOf(item.uid, source),
+		}] = true
 	}
 	listeners := make([]Listener, 0, len(found))
 	for listener := range found {
@@ -197,6 +220,15 @@ func listenersOf(rows []row) []Listener {
 	}
 	SortListeners(listeners)
 	return listeners
+}
+
+// isListening : un port TCP à l'état 0A, ou une socket UDP liée sans pair
+// (état 07, rien au bout distant) ; une socket UDP connectée n'écoute pas.
+func isListening(item row) bool {
+	if item.protocol == ProtocolUDP {
+		return item.state == stateUnconnected && item.remote.Port() == 0
+	}
+	return item.state == stateListen
 }
 
 func reachOf(address netip.Addr) Reach {
@@ -237,24 +269,24 @@ func accountOf(uid int, source Source) string {
 	return fmt.Sprintf("uid-%d", uid)
 }
 
-func readTable(path string) ([]row, error) {
-	file, err := os.Open(path) // #nosec G304 -- /proc/net/tcp{,6}, ou le dossier d'un test.
+func readTable(path string, protocol Protocol) ([]row, error) {
+	file, err := os.Open(path) // #nosec G304 -- /proc/net/{tcp,udp}{,6}, ou le dossier d'un test.
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	return parseTable(file)
+	return parseTable(file, protocol)
 }
 
 // parseTable lit la table du noyau. Une ligne qu'on ne comprend pas est
 // sautée : le noyau est la source, mais une colonne en plus ne doit rien casser.
-func parseTable(table io.Reader) ([]row, error) {
+func parseTable(table io.Reader, protocol Protocol) ([]row, error) {
 	var rows []row
 	scanner := bufio.NewScanner(table)
 	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	scanner.Scan() // l'en-tête
 	for scanner.Scan() {
-		if parsed, ok := parseRow(scanner.Text()); ok {
+		if parsed, ok := parseRow(scanner.Text(), protocol); ok {
 			rows = append(rows, parsed)
 		}
 	}
@@ -263,7 +295,7 @@ func parseTable(table io.Reader) ([]row, error) {
 
 // parseRow lit « sl local rem st tx:rx tr:when retrnsmt uid … » ; seuls les
 // quatre champs utiles sont gardés, jamais l'inode ni les files.
-func parseRow(line string) (row, bool) {
+func parseRow(line string, protocol Protocol) (row, bool) {
 	fields := strings.Fields(line)
 	if len(fields) < 8 {
 		return row{}, false
@@ -275,7 +307,7 @@ func parseRow(line string) (row, bool) {
 	if !localOK || !remoteOK || stateErr != nil || uidErr != nil {
 		return row{}, false
 	}
-	return row{local: local, remote: remote, state: int(state), uid: uid}, true
+	return row{protocol: protocol, local: local, remote: remote, state: int(state), uid: uid}, true
 }
 
 // parseEndpoint lit « 0100007F:1F90 » : l'adresse en mots de 32 bits écrits

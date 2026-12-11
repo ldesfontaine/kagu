@@ -35,6 +35,8 @@ func init() {
 		{ID: "service.releases.list", Route: "GET /api/directory/services/{id}/releases", Token: true},
 		{ID: "service.release.read", Route: "GET /api/directory/services/{id}/releases/{number}", Token: true},
 		{ID: "service.variables.read", Route: "GET /api/directory/services/{id}/variables", Token: true},
+		{ID: "service.files.list", Route: "GET /api/directory/services/{id}/files", Token: true},
+		{ID: "service.file.read", Route: "GET /api/directory/services/{id}/files/{unit}/{name...}", Token: true},
 		{ID: "job.list", Route: "GET /api/jobs", Token: true},
 		{ID: "job.read", Route: "GET /api/jobs/{id}", Token: true},
 		{ID: "probe.list", Route: "GET /api/probes", Token: true},
