@@ -11,7 +11,13 @@ Format de la liste : une expression régulière Python par ligne, comparée au
 chemin entier (re.fullmatch) ; « # » commente. Un test (*_test.go,
 *.test.ts, *.test.tsx) compte comme le fichier qu'il teste.
 
-Une ligne qui n'attrape aucun fichier de `git ls-tree -r HEAD` est signalée :
+Une ligne peut s'écrire `<motif de chemin> :: <motif de contenu>` : le fichier
+n'est attrapé que si son chemin passe re.fullmatch ET si re.search du second
+motif trouve dans son contenu (`git show HEAD:<chemin>` ; pour un fichier
+supprimé, la version de --base). Un test est lu avec le fichier qu'il teste.
+Contenu illisible : le doute ferme, le fichier est attrapé.
+
+Une ligne dont le motif de chemin n'attrape aucun fichier de `git ls-tree -r HEAD` est signalée :
 après un renommage, elle laisserait passer sans bruit. Le signalement ne
 change pas la sortie.
 """
@@ -24,6 +30,8 @@ import sys
 EXIT_NO = 0
 EXIT_USAGE = 2
 EXIT_YES = 3
+
+CONTENT_SEPARATOR = " :: "
 
 TEST_SUFFIXES = (
     ("_test.go", ".go"),
@@ -41,6 +49,15 @@ def run_git(*args):
     return [line for line in result.stdout.split("\n") if line]
 
 
+def read_text(*args):
+    result = subprocess.run(
+        ["git", *args], capture_output=True, text=True, errors="replace", check=False
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
 def read_patterns(list_path):
     patterns = []
     with open(list_path, encoding="utf-8") as handle:
@@ -48,8 +65,11 @@ def read_patterns(list_path):
             text = line.strip()
             if not text or text.startswith("#"):
                 continue
+            path_text, separator, content_text = text.partition(CONTENT_SEPARATOR)
             try:
-                patterns.append((number, text, re.compile(text)))
+                path_pattern = re.compile(path_text.strip())
+                content_pattern = re.compile(content_text.strip()) if separator else None
+                patterns.append((number, text, path_pattern, content_pattern))
             except re.error as error:
                 raise ValueError("%s:%d : motif invalide (%s)" % (list_path, number, error))
     return patterns
@@ -63,17 +83,37 @@ def tested_file(path):
     return path
 
 
-def catching_pattern(path, patterns):
+def version_of(path, base):
+    # Fichier supprimé : HEAD ne l'a plus, la version de la base fait foi.
+    text = read_text("show", "HEAD:" + path)
+    if text is None:
+        text = read_text("show", base + ":" + path)
+    return text
+
+
+def content_matches(path, content_pattern, base):
+    # Un test est lu avec le fichier qu'il teste.
+    candidates = {path, tested_file(path)}
+    texts = [version_of(candidate, base) for candidate in sorted(candidates)]
+    readable = [text for text in texts if text is not None]
+    if not readable:
+        return True  # le doute ferme
+    return any(content_pattern.search(text) for text in readable)
+
+
+def catching_pattern(path, patterns, base):
     target = tested_file(path)
-    for _, text, compiled in patterns:
-        if compiled.fullmatch(target):
+    for _, text, path_pattern, content_pattern in patterns:
+        if not path_pattern.fullmatch(target):
+            continue
+        if content_pattern is None or content_matches(path, content_pattern, base):
             return text
     return None
 
 
 def dead_lines(patterns, tree_paths):
     dead = []
-    for number, text, compiled in patterns:
+    for number, text, compiled, _ in patterns:
         if not any(compiled.fullmatch(path) for path in tree_paths):
             dead.append((number, text))
     return dead
@@ -99,7 +139,7 @@ def main():
 
     caught = 0
     for path in sorted(touched):
-        pattern = catching_pattern(path, patterns)
+        pattern = catching_pattern(path, patterns, args.base)
         if pattern is not None:
             caught += 1
             print("%s  <-  %s" % (path, pattern))
