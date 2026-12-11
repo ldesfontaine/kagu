@@ -22,15 +22,18 @@ type Watcher interface {
 
 // Service garde ce que les agents ont vu joindre les ports de leur hôte.
 //
-// Rien n'est écrit en base (aucune migration : la liste des signaux de la
-// table des liens est fermée, et un lien observé n'est qu'une vue). Chaque
+// Les vues de connexions ne sont pas écrites en base (la liste des signaux de
+// la table des liens est fermée, et un lien observé n'est qu'une vue). Chaque
 // rapport avance la dernière vue de ce qu'il porte ; ce qu'il ne porte plus
 // vieillit sans disparaître (« l'absence d'observation n'est pas l'absence de
 // lien », étude §3.2). Un redémarrage du serveur efface la mémoire, et chaque
-// agent redit son rapport à l'ouverture de son flux.
+// agent redit son rapport à l'ouverture de son flux. Les ports à l'écoute, eux,
+// passent aussi en base (ListeningStore) : le nombre de relevés de suite qui
+// les ont portés (R-E2-3) survit au redémarrage.
 type Service struct {
-	mu   sync.Mutex
-	seen map[string]map[key]*link.Sighting
+	store ListeningStore
+	mu    sync.Mutex
+	seen  map[string]map[key]*link.Sighting
 	// listening : la dernière clé « listening » de chaque machine ; une machine
 	// dont le dernier rapport ne la porte pas n'y est pas (« on ne sait pas »).
 	listening map[string][]Listener
@@ -47,6 +50,21 @@ func New() *Service {
 	return &Service{seen: map[string]map[key]*link.Sighting{}, listening: map[string][]Listener{}, now: time.Now}
 }
 
+// ListeningStore garde les ports à l'écoute de chaque machine ; le paquet store
+// le fournit.
+type ListeningStore interface {
+	// ReplaceListening remplace, en une transaction, les ports de la machine
+	// par ceux du relevé : un port déjà là avance son compte de relevés, un
+	// port qui n'y est plus part. nil efface tout (« on ne sait pas »).
+	ReplaceListening(ctx context.Context, machineID string, listeners []Listener, at time.Time) error
+}
+
+// SetStore branche la base des ports à l'écoute ; sans elle, ils ne vivent
+// qu'en mémoire.
+func (s *Service) SetStore(store ListeningStore) {
+	s.store = store
+}
+
 func (s *Service) SetClock(now func() time.Time) {
 	s.now = now
 }
@@ -58,14 +76,31 @@ func (s *Service) SetWatcher(watcher Watcher) {
 // Record garde le rapport d'une machine. Un rapport hors bornes est refusé en
 // entier. Rien n'est journalisé à l'audit : c'est une lecture de l'agent, comme
 // ses mesures.
-func (s *Service) Record(_ context.Context, machineID string, report Report) error {
+func (s *Service) Record(ctx context.Context, machineID string, report Report) error {
 	if err := report.Validate(); err != nil {
+		return err
+	}
+	if err := s.storeListening(ctx, machineID, report); err != nil {
 		return err
 	}
 	if s.update(machineID, report) && s.watcher != nil {
 		s.watcher.DirectoryChanged()
 	}
 	return nil
+}
+
+func (s *Service) storeListening(ctx context.Context, machineID string, report Report) error {
+	if s.store == nil {
+		return nil
+	}
+	var listeners []Listener
+	if report.Listening != nil {
+		listeners = slices.Clone(*report.Listening)
+		if listeners == nil {
+			listeners = []Listener{}
+		}
+	}
+	return s.store.ReplaceListening(ctx, machineID, listeners, s.now().UTC())
 }
 
 // update avance les vues et dit si une source est apparue.

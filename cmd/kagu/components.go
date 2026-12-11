@@ -10,6 +10,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/exposure"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
 	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
@@ -56,6 +57,7 @@ type components struct {
 	systemd   *systemdunits.Service
 	links     *link.Service
 	hostConns *hostconn.Service
+	exposure  *exposure.Service
 	roles     *role.Service
 	proxmox   *proxmox.Service
 	firewalls *firewall.Service
@@ -125,7 +127,13 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	// Qui joint les ports de l'hôte : les agents le relèvent, l'annuaire le
 	// rapproche des instances qui publient ces ports.
 	hostConns := hostconn.New()
+	hostConns.SetStore(db)
 	declared.SetObserver(hostConns)
+	var listener exposure.Interface
+	if port, reach, ok := cfg.InterfaceListener(); ok {
+		listener = exposure.Interface{Port: port, Reach: reach}
+	}
+	exposures := exposure.New(db, db, db, listener)
 	statusPage := status.New(db, db, machines, logger)
 	// Les alertes : chaque composant lui donne ses faits, le notifieur livre
 	// aux canaux dans la langue de l'interface.
@@ -280,7 +288,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		machines: machines, heartbeats: heartbeats, resources: resources, containers: containers,
 		probes: probes, declared: declared, updates: updates, statusPage: statusPage,
 		alerts: alerts, clockWatch: clockWatch, releaseKeyWatch: releaseKeyWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
-		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
+		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, exposure: exposures, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
 		releases: releases, catalog: catalogModels, catalogImport: catalogImport,
 	}, nil
 }
@@ -315,6 +323,7 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		Links:           c.links,
 		HostConnections: c.hostConns,
 		Listening:       c.hostConns,
+		Exposure:        c.exposure,
 		Roles:           c.roles,
 		Host:            c.machines,
 		Proxmox:         c.proxmox,
