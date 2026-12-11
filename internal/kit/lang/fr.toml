@@ -136,7 +136,7 @@ paste_to_settings = "Vers Réglages"
 paste_to_secrets = "Vers Secrets"
 paste_name_refused = "Nom refusé : lettres, chiffres et « _ », sans chiffre en tête, 64 au plus. Cette ligne n'est pas appliquée."
 paste_clash = "Ce nom est déjà dans l'autre groupe du service."
-paste_value_kept = "valeur collée, gardée dans cette page jusqu'au déploiement"
+paste_value_kept = "valeur collée, gardée dans cette fenêtre jusqu'au déploiement"
 paste_applied = "%d réglages et %d secrets collés, appliqués au déploiement."
 
 [files]

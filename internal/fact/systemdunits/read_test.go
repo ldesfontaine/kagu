@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 const listing = `  ssh.service                       loaded    active   running OpenBSD Secure Shell server
@@ -159,6 +161,22 @@ func TestExec_PassesNoEnvironmentOfTheAgent(t *testing.T) {
 	}
 	if strings.Contains(string(output), secret) || strings.Contains(string(output), "KAGU_TEST_SECRET") {
 		t.Errorf("l'environnement de l'agent est passé à la commande : %s", output)
+	}
+}
+
+func TestExecWithin_StopsAtItsTimeoutAndRefusesAnOversizedOutput(t *testing.T) {
+	started := time.Now()
+	if _, err := ExecWithin(context.Background(), 100*time.Millisecond, "/usr/bin/sleep", "30"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("sleep : %v", err)
+	}
+	if time.Since(started) > 10*time.Second {
+		t.Error("la borne ne coupe pas la commande")
+	}
+	if _, err := ExecWithin(context.Background(), 30*time.Second, "/usr/bin/yes"); !errors.Is(err, ErrOutputTooLarge) {
+		t.Errorf("yes : %v", err)
+	}
+	if _, err := ExecWithin(context.Background(), time.Second, "/nonexistent/apt-get"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("programme absent : %v", err)
 	}
 }
 
