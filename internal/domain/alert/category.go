@@ -56,6 +56,8 @@ var categoryOfKind = map[Kind]Category{
 	KindClockUnsynced:         CategoryMachines,
 	KindReleaseKeyRetired:     CategoryUpdates,
 	KindCatalogImportSetAside: CategoryUpdates,
+	KindPortUnexplained:       CategoryMachines,
+	KindSSHKeyUnknown:         CategoryMachines,
 }
 
 // CategoryOf rend la catégorie d'un type d'alerte ; un type inconnu n'en a

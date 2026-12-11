@@ -130,6 +130,10 @@ export function describeAlert(t: Translate, alert: Alert, now: number, threshold
       return lines(t, alert.kind, [], [details.target ?? "", formatDay(alert.opened_at)]);
     case "catalog_import_set_aside":
       return lines(t, alert.kind, [], [details.target ?? ""]);
+    case "port_unexplained":
+      return lines(t, alert.kind, [], [machine, details.target ?? ""]);
+    case "ssh_key_unknown":
+      return lines(t, alert.kind, [], [machine, details.count ?? 0, details.target ?? ""]);
     case "totp_locked":
       return lines(t, alert.kind, [], [details.until ? formatWhen(details.until, now) : "", details.target ?? ""]);
     case "target_unreachable":

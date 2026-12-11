@@ -394,6 +394,9 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	firewalls.SetConnector(firewall.KindOPNsense, opnsense.New)
 	firewalls.SetTranslator(firewall.KindOPNsense, opnsense.Policy)
 	backups.SetFirewalls(firewalls)
+	exposures := exposure.New(db, db, db, sshKeys, testInterface)
+	exposures.SetAlerter(alerts)
+	exposures.SetAuditor(journal)
 	opts := Options{
 		Logger:          logger,
 		Version:         "v0.0.1",
@@ -420,7 +423,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		OSUpdates:       osUpdates,
 		HostConnections: hostConns,
 		Listening:       hostConns,
-		Exposure:        exposure.New(db, db, db, testInterface),
+		Exposure:        exposures,
 		Links:           links,
 		Roles:           roles,
 		Host:            machines,

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { api, ApiError, errorKey, failureOf, onReauthRequired, onSessionLost, segment } from "./client";
+import { api, ApiError, errorKey, failureOf, fingerprintPattern, onReauthRequired, onSessionLost, segment } from "./client";
 import { route } from "./routes";
 
 afterEach(() => {
@@ -155,4 +155,17 @@ test("un geste refusé faute de redemande se rejoue après elle, une fois", asyn
   onReauthRequired(() => Promise.resolve(false));
   await expect(api.send(route("DELETE /api/jobs/{id}", { id: "x" }))).rejects.toMatchObject({ status: 403, code: "auth.reauth_required" });
   expect(sent).toHaveLength(3);
+});
+
+test("une empreinte de clé, avec « + » et « / », entre dans un seul segment du chemin", () => {
+  const fingerprint = `SHA256:a+/${"b".repeat(40)}`;
+  const path = `/api/ssh-keys/known/${segment(fingerprint, fingerprintPattern)}`;
+  expect(new URL(path, "http://Kagu.test").pathname.split("/")).toHaveLength(5);
+  expect(decodeURIComponent(path.split("/")[4] ?? "")).toBe(fingerprint);
+});
+
+test("ce qui n'est pas une empreinte lève la même erreur qu'un 404", () => {
+  for (const forged of ["", "SHA256:court", "SHA256:../../../../../../../../../../../../../../../../", "MD5:ab+c/dEfGhIjKlMnOpQrStUvWxYz0123456789+/AB", `SHA256:${"a".repeat(44)}`]) {
+    expect(() => segment(forged, fingerprintPattern), JSON.stringify(forged)).toThrow(ApiError);
+  }
 });

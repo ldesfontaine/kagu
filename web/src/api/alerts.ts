@@ -32,7 +32,9 @@ export type AlertKind =
   | "totp_locked"
   | "clock_unsynced"
   | "release_key_retired"
-  | "catalog_import_set_aside";
+  | "catalog_import_set_aside"
+  | "port_unexplained"
+  | "ssh_key_unknown";
 
 // Le catalogue fermé, dans l'ordre des écrans.
 export const alertKinds: readonly AlertKind[] = [
@@ -62,6 +64,8 @@ export const alertKinds: readonly AlertKind[] = [
   "clock_unsynced",
   "release_key_retired",
   "catalog_import_set_aside",
+  "port_unexplained",
+  "ssh_key_unknown",
 ];
 
 export type AlertSeverity = "attention" | "danger";

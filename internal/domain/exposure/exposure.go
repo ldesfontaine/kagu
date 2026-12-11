@@ -3,12 +3,14 @@ package exposure
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 )
 
 // VerdictListening : ce que Kagu sait d'un port, jamais plus. Il écoute ; qu'il soit
@@ -26,6 +28,8 @@ const (
 	ByDocker Kind = "docker"
 	// ByProduct : le port est celui de Kagu sur cette machine.
 	ByProduct Kind = "product"
+	// ByExpected : l'opérateur l'a marqué « attendu » (R-E2-1).
+	ByExpected Kind = "expected"
 	// Unexplained : rien ne l'explique.
 	Unexplained Kind = "unexplained"
 )
@@ -35,6 +39,8 @@ type Explanation struct {
 	Kind        Kind
 	ServiceID   string
 	ServiceName string
+	// Note : celle de l'opérateur, pour un port attendu.
+	Note string
 }
 
 // Port est un port à l'écoute, avec son explication.
@@ -54,6 +60,8 @@ type Facts struct {
 	// Interface : le port et la portée d'écoute de l'interface de Kagu ;
 	// port 0, inconnu.
 	Interface Interface
+	// Expected : les ports que l'opérateur a marqués attendus sur la machine.
+	Expected []Expected
 }
 
 // Interface est l'écoute de l'interface de Kagu : port et portée.
@@ -63,7 +71,8 @@ type Interface struct {
 }
 
 // Explain rend l'explication d'un port, dans l'ordre : un service déclaré le
-// publie, Docker le publie, c'est un port de Kagu ; sinon, non expliqué.
+// publie, Docker le publie, c'est un port de Kagu, l'opérateur l'a marqué
+// attendu ; sinon, non expliqué.
 func Explain(listener hostconn.Listener, facts Facts) Explanation {
 	if service, found := publishingService(listener, facts); found {
 		return Explanation{Kind: ByService, ServiceID: service.ID, ServiceName: service.Name}
@@ -73,6 +82,9 @@ func Explain(listener hostconn.Listener, facts Facts) Explanation {
 	}
 	if isProductPort(listener, facts) {
 		return Explanation{Kind: ByProduct}
+	}
+	if mark, found := markedExpected(listener, facts.Expected); found {
+		return Explanation{Kind: ByExpected, Note: mark.Note}
 	}
 	return Explanation{Kind: Unexplained}
 }
@@ -92,6 +104,16 @@ func publishingService(listener hostconn.Listener, facts Facts) (directory.Servi
 		}
 	}
 	return directory.Service{}, false
+}
+
+func markedExpected(listener hostconn.Listener, marks []Expected) (Expected, bool) {
+	index := slices.IndexFunc(marks, func(mark Expected) bool {
+		return mark.Port == listener.Port && mark.Protocol == listener.Over()
+	})
+	if index < 0 {
+		return Expected{}, false
+	}
+	return marks[index], true
 }
 
 func publishedByDocker(listener hostconn.Listener, containers []container.Container) bool {
@@ -128,6 +150,7 @@ func isProductPort(listener hostconn.Listener, facts Facts) bool {
 type (
 	Store interface {
 		MachineListening(ctx context.Context, machineID string) ([]hostconn.Held, error)
+		Marks
 	}
 	Services interface {
 		ListDeclaredServices(ctx context.Context, filter directory.Filter) ([]directory.Service, error)
@@ -137,18 +160,23 @@ type (
 	}
 )
 
-// Service lit l'exposition d'une machine.
+// Service lit l'exposition d'une machine, et porte ce que l'opérateur en dit :
+// les ports attendus et les clés reconnues (marks.go).
 type Service struct {
 	store      Store
 	services   Services
 	containers Containers
+	keys       Keys
 	listener   Interface
+	alerter    Alerter
+	auditor    *audit.Recorder
+	now        func() time.Time
 }
 
 // New : listener est l'écoute de l'interface de Kagu (port 0 : on ne la sait
 // pas).
-func New(store Store, services Services, containers Containers, listener Interface) *Service {
-	return &Service{store: store, services: services, containers: containers, listener: listener}
+func New(store Store, services Services, containers Containers, keys Keys, listener Interface) *Service {
+	return &Service{store: store, services: services, containers: containers, keys: keys, listener: listener, now: time.Now}
 }
 
 // Machine rend les ports à l'écoute de la machine, chacun avec son
@@ -166,7 +194,11 @@ func (s *Service) Machine(ctx context.Context, machineID string) ([]Port, error)
 	if err != nil {
 		return nil, err
 	}
-	facts := Facts{Services: services, Containers: containers, IsServerMachine: machineID == machine.LocalID, Interface: s.listener}
+	expected, err := s.store.ExpectedPorts(ctx, machineID)
+	if err != nil {
+		return nil, err
+	}
+	facts := Facts{Services: services, Containers: containers, IsServerMachine: machineID == machine.LocalID, Interface: s.listener, Expected: expected}
 	ports := make([]Port, 0, len(held))
 	for _, port := range held {
 		ports = append(ports, Port{Held: port, Explanation: Explain(port.Listener, facts)})
