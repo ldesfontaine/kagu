@@ -3660,7 +3660,9 @@ version déclarée de l'unité puis redéploie son service.
   `compose.yml` de la nouvelle version **se rend** (un tag que le rendu refuse,
   `directory.image_invalid`, n'est jamais écrit).
 - **Puis, en un seul geste** : `DeployImages` (`deploy.Service`, T11-10), que
-  `Upgrade` appelle une fois l'offre jugée. Une unité épinglée par empreinte
+  `Upgrade` appelle une fois l'offre jugée, avec pour origine l'acteur de la
+  demande ; l'origine devient l'acteur du geste : auteur de la version
+  (`actor_kind`, `actor_name`) et nom au journal. Une unité épinglée par empreinte
   prend celle que l'agent a lue au registre pour le tag offert
   (`update.Check.NewerDigest`, rendue par `Directory.OfferedVersion`) ; sans
   elle, refus `deploy.unit_pinned_digest`. Un droit manquant porte, dans

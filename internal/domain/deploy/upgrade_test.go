@@ -17,6 +17,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -221,7 +222,12 @@ func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (
 	w.sentJSON = append(w.sentJSON, order.Params)
 	if order.Release != nil {
 		// La version pending que la transaction du run écrit, au rang suivant.
-		next := deploy.Release{ServiceID: order.ServiceID, State: deploy.ReleasePending, Snapshot: order.Release.Snapshot, RunID: run.ID, Number: 1}
+		// L'auteur est l'acteur du contexte, comme action.insertRun le recopie.
+		author := audit.ActorFrom(ctx)
+		next := deploy.Release{
+			ServiceID: order.ServiceID, State: deploy.ReleasePending, Snapshot: order.Release.Snapshot, RunID: run.ID, Number: 1,
+			ActorKind: string(author.Kind), ActorName: author.WrittenName(),
+		}
 		if len(w.releases) > 0 {
 			next.Number = w.releases[0].Number + 1
 		}
@@ -675,7 +681,7 @@ func TestDeployImages_APinnedUnitMovesWithItsNewDigest(t *testing.T) {
 
 	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{
 		appUnitID: {Version: "29.0.5", Digest: newDigest}, dbUnitID: {Version: "16.5"},
-	})
+	}, operatorOrigin)
 
 	if err != nil || run.Kind != agentwire.KindDockerUpdate {
 		t.Fatalf("run %+v, err %v", run, err)
@@ -717,6 +723,24 @@ func TestUpgrade_APinnedUnitTakesTheOfferedDigest(t *testing.T) {
 	}
 }
 
+// operatorOrigin est l'origine des gestes de ces tests : l'acteur d'operator.
+var operatorOrigin = audit.ActorFrom(operator())
+
+// L'origine passée à DeployImages est l'auteur de la version, quel que soit
+// l'acteur du contexte appelant : un jeton de CI se nommera ainsi (T11-11).
+func TestDeployImages_TheOriginIsTheAuthorOfTheRelease(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	ci := audit.API("tok_ci", "ci-wiki", "")
+
+	if _, err := service.DeployImages(operator(), serviceID,
+		map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, ci); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.releases[0]; got.ActorKind != string(audit.ActorAPI) || got.ActorName != ci.WrittenName() {
+		t.Fatalf("author %q %q, want the origin %+v", got.ActorKind, got.ActorName, ci)
+	}
+}
+
 // R-D8-5 : rejouer les mêmes versions et les mêmes empreintes pendant que la
 // version est en cours, ou une fois active, rend le même run, sans second
 // ordre ; une autre empreinte est un autre appel.
@@ -724,7 +748,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 	var runs *fakeRuns
 	service, w := upgradeBench(t, func(_ *world, _ *fakeMachines, found *fakeRuns) { runs = found })
 	images := map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}
-	first, err := service.DeployImages(context.Background(), serviceID, images)
+	first, err := service.DeployImages(context.Background(), serviceID, images, operatorOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -738,7 +762,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 		},
 	} {
 		settle()
-		again, err := service.DeployImages(context.Background(), serviceID, images)
+		again, err := service.DeployImages(context.Background(), serviceID, images, operatorOrigin)
 		if err != nil || again.ID != first.ID {
 			t.Fatalf("%s: run %q, err %v, want %q", name, again.ID, err, first.ID)
 		}
@@ -750,7 +774,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 	// Une autre empreinte n'est pas le même appel : le service est libre, un
 	// second ordre part.
 	other := map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: "sha256:" + strings.Repeat("1", 64)}}
-	if again, err := service.DeployImages(context.Background(), serviceID, other); err != nil || again.ID == "" || len(w.releases) != 3 {
+	if again, err := service.DeployImages(context.Background(), serviceID, other, operatorOrigin); err != nil || again.ID == "" || len(w.releases) != 3 {
 		t.Fatalf("another digest: %+v %v, releases %d", again, err, len(w.releases))
 	}
 }
@@ -760,7 +784,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 func TestR_D2_2_AnOfflineMachineWritesNothing(t *testing.T) {
 	service, w := upgradeBench(t, func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Online = false })
 
-	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{dbUnitID: {Version: "16.5"}})
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, operatorOrigin)
 
 	if !errors.Is(err, action.ErrMachineOffline) || !refusal.IsConflict(err) {
 		t.Fatalf("got %v", err)
@@ -793,7 +817,7 @@ func TestDeployImages_RefusesAHostileOrUnknownImageWithoutWriting(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			service, w := upgradeBench(t, nil)
 
-			run, err := service.DeployImages(context.Background(), serviceID, c.images)
+			run, err := service.DeployImages(context.Background(), serviceID, c.images, operatorOrigin)
 
 			if !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
@@ -811,7 +835,7 @@ func TestDeployImages_AnUndeliveredOrderPutsThePinsBack(t *testing.T) {
 	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.undelivered = true })
 	oldDigest := nextcloud().Units[0].Digest
 
-	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}})
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, operatorOrigin)
 
 	if err != nil || run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
 		t.Fatalf("run %+v, err %v", run, err)

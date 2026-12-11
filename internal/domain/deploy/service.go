@@ -433,7 +433,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 		}
 		image.Digest = offeredDigest
 	}
-	return s.DeployImages(ctx, unit.ServiceID, map[string]Image{unitID: image})
+	return s.DeployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, audit.ActorFrom(ctx))
 }
 
 // DeployImages fait prendre à des unités d'un service déployé une version et
@@ -445,8 +445,11 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // transaction, sous le verrou du service (R-D1-6) ; un ordre qui n'arrive
 // jamais finit sa version en échec et remet les images d'avant. Rejouer les
 // mêmes images pendant que la version est en cours ou active rend son run
-// (R-D8-5) : le nom de la version n'y compte pas.
-func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image) (action.Run, error) {
+// (R-D8-5) : le nom de la version n'y compte pas. origin est qui demande
+// (l'opérateur, un jeton) : il devient l'acteur du geste, que la version
+// recopie comme auteur et que le journal nomme.
+func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor) (action.Run, error) {
+	ctx = audit.WithActor(ctx, origin)
 	plan, err := s.judgeImagesDeploy(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
