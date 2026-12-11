@@ -19,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/exposure"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
@@ -411,6 +412,12 @@ type SSHKeysService interface {
 	Matrix(ctx context.Context) ([]sshkeys.Snapshot, error)
 }
 
+// Ce que le serveur attend du composant exposure : les ports à l'écoute d'une
+// machine, chacun avec son explication du jour.
+type ExposureService interface {
+	Machine(ctx context.Context, machineID string) ([]exposure.Port, error)
+}
+
 // Ce que le serveur attend du composant systemdunits : le relevé d'une machine
 // et celui de toutes, pour l'état des unités déclarées. Le signal de l'agent
 // l'écrit (agentapi).
@@ -531,6 +538,7 @@ type Server struct {
 	auth         AuthService
 	actions      ActionService
 	sshKeys      SSHKeysService
+	exposure     ExposureService
 	systemd      SystemdUnitsService
 	links        LinkService
 	proxmox      ProxmoxService
@@ -627,6 +635,9 @@ type Options struct {
 	Actions ActionService
 	// SSHKeys garde le relevé des clés SSH autorisées ; voir api_sshkeys.go.
 	SSHKeys SSHKeysService
+	// Exposure dit ce qui écoute sur une machine et pourquoi ; voir
+	// api_exposure.go.
+	Exposure ExposureService
 	// Systemd garde le relevé des unités systemd ; voir api_systemd.go.
 	Systemd SystemdUnitsService
 	// HostConnections garde qui joint les ports de l'hôte ; le signal l'écrit.
@@ -745,6 +756,7 @@ func New(opts Options) (*Server, error) {
 		auth:          opts.Auth,
 		actions:       opts.Actions,
 		sshKeys:       opts.SSHKeys,
+		exposure:      opts.Exposure,
 		systemd:       opts.Systemd,
 		links:         opts.Links,
 		proxmox:       opts.Proxmox,

@@ -55,6 +55,9 @@ type tokenResponse struct {
 	Token   string `json:"token"`
 	Set     string `json:"set"`
 	Command string `json:"command"`
+	// Le bloc #cloud-config d'une VM neuve, qui porte le jeton dans son
+	// fichier (R-E6-1).
+	CloudInit string `json:"cloud_init"`
 	// Ré-enrôler : les deux commandes qui arrêtent l'agent en place et
 	// retirent son identité, à jouer avant, l'une après l'autre ; vide pour
 	// un ajout.
@@ -149,7 +152,12 @@ func (s *Server) writeToken(w http.ResponseWriter, r *http.Request, token machin
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	command, err := machine.JoinLine(s.releasesURL, version.Number(), strings.TrimRight(s.publicURL, "/"), fingerprint, set)
+	serverURL := strings.TrimRight(s.publicURL, "/")
+	command, err := machine.JoinLine(s.releasesURL, version.Number(), serverURL, fingerprint, set)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	cloudInit, err := machine.CloudInit(s.releasesURL, version.Number(), serverURL, fingerprint, set, cleartext)
 	if s.failed(w, r, err, nil) {
 		return
 	}
@@ -159,6 +167,7 @@ func (s *Server) writeToken(w http.ResponseWriter, r *http.Request, token machin
 		Token:         cleartext,
 		Set:           string(set),
 		Command:       command,
+		CloudInit:     cloudInit,
 		ReenrollLines: reenrollLines,
 		ExpiresAt:     token.ExpiresAt.UTC(),
 	})

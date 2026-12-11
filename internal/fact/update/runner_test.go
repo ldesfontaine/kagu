@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,13 +15,22 @@ import (
 )
 
 type fakeDocker struct {
+	mu         sync.Mutex // le runner liste les conteneurs pendant que le test les change
 	containers []dockerapi.Summary
 	images     map[string]dockerapi.Image
 	err        error
 }
 
+func (f *fakeDocker) setContainers(containers []dockerapi.Summary) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.containers = containers
+}
+
 func (f *fakeDocker) ListContainers(context.Context) ([]dockerapi.Summary, error) {
-	return f.containers, f.err
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.containers), f.err
 }
 
 func (f *fakeDocker) InspectImage(_ context.Context, reference string) (dockerapi.Image, error) {
@@ -166,10 +176,10 @@ func waitReport(t *testing.T, sink *collector) {
 
 func TestRunner_ChecksDistinctImagesOnce_ThenNewOnes(t *testing.T) {
 	checker, docker, _ := newChecker()
-	docker.containers = []dockerapi.Summary{
+	docker.setContainers([]dockerapi.Summary{
 		{Image: "alpine:3.20"}, {Image: "alpine:3.20"}, {Image: "portfolio:latest"},
 		{Image: "postgres:16", Labels: map[string]string{dockerapi.LabelComposeOneOff: "True"}},
-	}
+	})
 	runner, sink := newRunner(t, docker, checker)
 	runner.Assign(Assignment{Excluded: []string{"portfolio:latest"}})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -182,7 +192,7 @@ func TestRunner_ChecksDistinctImagesOnce_ThenNewOnes(t *testing.T) {
 	}
 	// Un conteneur de plus : son image est vérifiée au tour suivant, les
 	// autres attendent leur jour.
-	docker.containers = append(docker.containers, dockerapi.Summary{Image: "keinos/sqlite3:latest"})
+	docker.setContainers(append(slices.Clone(docker.containers), dockerapi.Summary{Image: "keinos/sqlite3:latest"}))
 	waitReport(t, sink)
 	results = sink.results()
 	if len(results) != 2 || results[1].Image != "keinos/sqlite3:latest" {

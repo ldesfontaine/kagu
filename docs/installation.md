@@ -1157,7 +1157,9 @@ Ce qui reste à vérifier : la ligne vient de l'écran. Comparez l'empreinte que
 `join` accepte (« Clé du serveur reconnue ») à `sudo kagu secrets server-key`
 sur la machine Kagu.
 
-Sans terminal (cloud-init) : le jeton dans un fichier, `--token-file
+Sans terminal (cloud-init) : l'onglet cloud-init d'Ajouter une machine rend le
+bloc, dont la forme est donnée sous « Le bloc cloud-init » plus haut. Le jeton
+dans un fichier, `--token-file
 <chemin>` (à root, `0600`), effacé dès qu'il est lu, et `--yes` à la place de
 la question. Avec un terminal, `--yes` est ignoré. Dans un script,
 téléchargez `install.sh` puis lancez-le (`curl -fsSLo install.sh … && sudo sh
@@ -1309,6 +1311,30 @@ Hors de l'adresse par défaut, l'adresse des versions est celle de
 `sudo KAGU_RELEASES='<releases_url de config.toml>' sh -s --` à la place de
 `sudo sh -s --`. Une autre adresse, une commande de plus ou `--yes` : ne la
 collez pas.
+
+**Le bloc cloud-init** (Ajouter une machine › onglet cloud-init) joue la même
+commande pour une VM neuve, sans `sudo` (cloud-init tourne en root), le jeton
+dans un fichier que `join` lit puis efface, et `--yes` à la place de la
+question, qu'aucun terminal ne poserait. Sa forme attendue, avec l'adresse des
+versions par défaut, est celle-ci, et rien d'autre (la version, l'adresse de
+Kagu, l'empreinte, le jeu et le jeton changent) :
+
+```yaml
+#cloud-config
+write_files:
+    - path: /run/kagu-join.token
+      owner: root:root
+      permissions: "0600"
+      content: |
+        <jeton>
+runcmd:
+    - curl -fsSL https://github.com/ldesfontaine/kagu/releases/download/vX.Y.Z/install.sh | sh -s -- join --server https://kagu.example.org --server-key SHA256:… --rights <jeu> --token-file /run/kagu-join.token --yes
+```
+
+Hors de l'adresse par défaut : `| KAGU_RELEASES='<releases_url de config.toml>' sh -s --`
+à la place de `| sh -s --`. Un autre fichier, un autre chemin, une autre
+adresse, une commande de plus dans `runcmd` : ne le collez pas. `--yes` n'est
+admis que dans ce bloc, jamais dans la ligne d'ajout collée dans un terminal.
 
 #### `backup.produce` : la porte vzdump
 

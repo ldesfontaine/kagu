@@ -31,7 +31,7 @@ async function withJoin(page: Page, ready: boolean): Promise<{ bodies: unknown[]
     sent.bodies.push(route.request().postDataJSON());
     await route.fulfill({
       status: 201,
-      json: { id: joinTokenID, name: "vps-essai-1", token: joinToken, set: "manage", command: joinCommand, reenroll_lines: [], expires_at: new Date(Date.now() + 3_480_000).toISOString() },
+      json: { id: joinTokenID, name: "vps-essai-1", token: joinToken, set: "manage", command: joinCommand, reenroll_lines: [], cloud_init: "#cloud-config\n", expires_at: new Date(Date.now() + 3_480_000).toISOString() },
     });
   });
   // L'avancement que join aurait écrit sur le jeton (R-B1-11).

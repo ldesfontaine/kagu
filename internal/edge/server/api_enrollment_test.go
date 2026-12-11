@@ -33,6 +33,9 @@ func TestAPI_CreateMachineToken_ShowsTheTokenOnceAndListsItAsPending(t *testing.
 	if !tokenValue.MatchString(response.Token) || response.Command != want || response.Set != "manage" || len(response.ReenrollLines) != 0 {
 		t.Fatalf("token response %+v\nwant command %q", response, want)
 	}
+	if !strings.HasPrefix(response.CloudInit, "#cloud-config\n") || strings.Count(response.CloudInit, response.Token) != 1 || !strings.Contains(response.CloudInit, "--server-key "+fingerprint) {
+		t.Fatalf("cloud-init block: %q", response.CloudInit)
+	}
 	pending, err := server.machines.PendingTokens(context.Background())
 	if err != nil || len(pending) != 1 || pending[0].Name != "vps-paris-1" {
 		t.Fatalf("pending %+v %v", pending, err)

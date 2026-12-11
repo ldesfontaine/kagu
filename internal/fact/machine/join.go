@@ -15,16 +15,23 @@ import (
 // seconde ligne. Hors de l'adresse par défaut, le script reçoit celle de la
 // configuration par sa variable.
 func JoinLine(releasesURL, number, serverURL, serverKey string, set agentpolicy.Set) (string, error) {
+	return joinCommand(releasesURL, number, serverURL, serverKey, set, "sudo ", "")
+}
+
+// joinCommand écrit la commande une fois pour la ligne collée et pour
+// cloud-init : root est « sudo » pour la première, vide pour la seconde, qui
+// tourne déjà en root ; extra : les options de plus, avec leur espace de tête.
+func joinCommand(releasesURL, number, serverURL, serverKey string, set agentpolicy.Set, root, extra string) (string, error) {
 	if !JoinReady(serverURL) {
 		return "", ErrJoinNeedsDomain
 	}
 	base := strings.TrimRight(releasesURL, "/")
-	runner := "sudo sh -s --"
+	runner := root + "sh -s --"
 	if base != brand.ReleaseBaseURL {
-		runner = "sudo " + brand.EnvPrefix + "RELEASES=" + shell.Quote(base) + " sh -s --"
+		runner = root + brand.EnvPrefix + "RELEASES=" + shell.Quote(base) + " sh -s --"
 	}
 	return "curl -fsSL " + shell.Quote(base+"/"+number+"/"+brand.ReleaseInstallScript) + " | " + runner +
-		" join --server " + shell.Quote(serverURL) + " --server-key " + serverKey + " --rights " + string(set), nil
+		" join --server " + shell.Quote(serverURL) + " --server-key " + serverKey + " --rights " + string(set) + extra, nil
 }
 
 // JoinReady dit si le serveur a une adresse où une machine peut s'ajouter :

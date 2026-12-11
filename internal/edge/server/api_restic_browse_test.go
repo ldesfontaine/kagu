@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -79,7 +80,7 @@ func TestRestic_BrowseReturnsNamesToTheAskerAndKeepsNothing(t *testing.T) {
 
 	places := map[string]string{
 		"journal":       bench.logs.String(),
-		"database dump": dumpDatabase(t, bench.testServer),
+		"database dump": testkit.DumpDatabase(t, bench.state.Name()),
 		"overview":      callAPI(bench.Server, http.MethodGet, "/api/backups/overview", nil).Body.String(),
 		"actions":       callAPI(bench.Server, http.MethodGet, "/api/actions", nil).Body.String(),
 		"audit":         callAPI(bench.Server, http.MethodGet, "/api/audit?limit=500", nil).Body.String(),

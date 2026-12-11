@@ -22,6 +22,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/exposure"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
 	"github.com/ldesfontaine/kagu/internal/domain/proxymodel"
@@ -58,6 +59,10 @@ import (
 
 // L'horloge figée des tests : « vu il y a » se calcule depuis elle.
 var testNow = servertest.Now()
+
+// testInterface : l'écoute par défaut de l'interface (config.DefaultListen,
+// 127.0.0.1:8080), écrite ici parce que config importe server.
+var testInterface = exposure.Interface{Port: 8080, Reach: hostconn.ReachLoopback}
 
 type testServer struct {
 	*Server
@@ -345,6 +350,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	hostConns := hostconn.New()
 	hostConns.SetClock(func() time.Time { return testNow })
 	hostConns.SetWatcher(bus)
+	hostConns.SetStore(db)
 	declared.SetObserver(hostConns)
 	roles := role.New(db, logger)
 	roles.SetWatcher(bus)
@@ -410,6 +416,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		Systemd:         systemd,
 		HostConnections: hostConns,
 		Listening:       hostConns,
+		Exposure:        exposure.New(db, db, db, testInterface),
 		Links:           links,
 		Roles:           roles,
 		Host:            machines,

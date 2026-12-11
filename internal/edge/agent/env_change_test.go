@@ -2,19 +2,25 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/compose-spec/compose-go/v2/dotenv"
+
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -453,7 +459,7 @@ func TestR_D3_2_TheSetValueIsMaskedInTheComposeOutput(t *testing.T) {
 	if strings.Contains(text, changeWitness) || strings.Contains(text, kept) {
 		t.Fatalf("a value reached the output:\n%s", text)
 	}
-	if !strings.Contains(text, redactedText) {
+	if !strings.Contains(text, redact.EnvMarker) {
 		t.Fatalf("nothing was masked:\n%s", text)
 	}
 }
@@ -477,6 +483,41 @@ func TestR_D3_2_TheWitnessLeavesNoTraceButTheEnv(t *testing.T) {
 	}
 	if content, _ := os.ReadFile(f.path("nextcloud", ".env")); !strings.Contains(string(content), changeWitness) {
 		t.Fatalf("the value is not in the .env: %q", content)
+	}
+}
+
+// R-D3-7 : le journal de l'agent, celui de son vrai worker et de ses outils
+// Docker, ne porte la valeur posée sous aucune forme, même quand la sortie de
+// Compose la cite en clair, en URL, en base64 et par %q ; le rapport non plus.
+// Le banc du serveur (TestR_D3_7_AWitnessValueIsNowhereButTheMachineEnv) tient
+// le reste.
+func TestR_D3_7_TheAgentJournalHoldsNoFormOfTheValue(t *testing.T) {
+	const witness = "d3t/Zq+9&Wx=mR 4vK-agent" // gitleaks:allow
+	f := newDockerFlow(t, "docker.deploy")
+	// Les outils Docker écrivent au journal de l'agent, comme newDockerTools.
+	f.runner.docker.logger = f.runner.logger
+	f.compose.lines = []agentwire.OutputLine{
+		{Stream: "stderr", Line: "error: password authentication failed for " + witness},
+		{Stream: "stderr", Line: "postgres://app:" + url.QueryEscape(witness) + "@db:5432/app"},
+		{Stream: "stderr", Line: "Authorization: " + base64.StdEncoding.EncodeToString([]byte(witness))},
+		{Stream: "stderr", Line: "invalid line: " + strconv.Quote(witness)},
+	}
+	body := changeOrder(1, agentwire.KindDockerDeploy, []string{"SMTP_PASSWORD"}, map[string]string{"SMTP_PASSWORD": witness})
+	f.runner.receive(f.signed(t, body))
+	results := f.until(t, body.RunID)
+	if last := results[len(results)-1]; last.State != agentwire.ActionSucceeded {
+		t.Fatalf("results %+v", results)
+	}
+	reported := string(testkit.MustJSON(t, results))
+	// Le témoin positif : la valeur est arrivée, et Compose l'a citée.
+	if content, _ := os.ReadFile(f.path("nextcloud", ".env")); !strings.Contains(string(content), witness) {
+		t.Fatalf("the value is not in the .env: %q", content)
+	}
+	if strings.Count(reported, redact.EnvMarker) < 4 || f.logs.Len() == 0 {
+		t.Fatalf("the bench saw neither the citations nor a journal:\n%s\n%s", reported, f.logs.String())
+	}
+	for _, found := range testkit.FindWitness(map[string]string{"agent journal": f.logs.String(), "report": reported}, witness) {
+		t.Errorf("the value left the .env: %s", found)
 	}
 }
 

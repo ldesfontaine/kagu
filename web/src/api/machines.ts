@@ -291,6 +291,7 @@ export interface TokenResponse {
   token: string;
   set: RightsSet;
   command: string;
+  cloud_init: string;
   reenroll_lines: string[];
   expires_at: string;
 }
