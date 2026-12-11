@@ -139,6 +139,14 @@ const (
 // sur le conteneur : un conteneur recréé retrouve celle de son unité.
 type UpdatePolicy string
 
+// UnitImage est l'image qu'une unité déclarée prend : sa version et son
+// empreinte, écrites ensemble. Une empreinte vide dit une unité sans épingle.
+type UnitImage struct {
+	UnitID  string
+	Version string
+	Digest  string
+}
+
 const (
 	PolicyWatch  UpdatePolicy = "watch"
 	PolicyHold   UpdatePolicy = "hold"

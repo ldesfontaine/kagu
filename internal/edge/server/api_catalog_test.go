@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 )
 
 // La forme de réponse, relue par les tests ; les types du serveur ont les leurs.
@@ -144,13 +145,13 @@ func TestR_D6_9_ATokenIsRefusedTheCatalogAndNothingIsWritten(t *testing.T) {
 	server.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
 	callBearer(server.Server, "/api/counts", bearer)
 
-	before := dumpDatabase(t, server)
+	before := testkit.DumpDatabase(t, server.state.Name())
 	for _, path := range []string{"/api/catalog", "/api/catalog/nextcloud", "/api/catalog/nope"} {
 		if got := callBearer(server.Server, path, bearer); got.Code != http.StatusForbidden {
 			t.Fatalf("jeton, GET %s : %d %s, want 403", path, got.Code, got.Body.String())
 		}
 	}
-	if after := dumpDatabase(t, server); after != before {
+	if after := testkit.DumpDatabase(t, server.state.Name()); after != before {
 		t.Fatal("un refus de jeton sur le catalogue a changé la base")
 	}
 }
@@ -453,11 +454,11 @@ func TestCatalogDetailChangesNoTable(t *testing.T) {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
 	}
 
-	before := dumpDatabase(t, server)
+	before := testkit.DumpDatabase(t, server.state.Name())
 	for _, path := range []string{"/api/catalog", "/api/catalog/nextcloud", "/api/catalog/nextcloud?machine=" + remoteID, "/api/catalog/nope"} {
 		callAPI(server.Server, http.MethodGet, path, nil)
 	}
-	if after := dumpDatabase(t, server); after != before {
+	if after := testkit.DumpDatabase(t, server.state.Name()); after != before {
 		t.Fatal("une lecture du catalogue a changé la base (un jugement ne s'écrit pas)")
 	}
 }

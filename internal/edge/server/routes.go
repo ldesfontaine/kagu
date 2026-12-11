@@ -73,6 +73,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/machines/{id}/network", s.getMachineNetwork},
 		{"GET", "/api/machines/{id}/probes", s.listMachineProbes},
 		{"GET", "/api/machines/{id}/ssh-keys", s.getMachineSSHKeys},
+		{"GET", "/api/machines/{id}/exposure", s.getMachineExposure},
 		{"GET", "/api/machines/{id}/systemd-units", s.getMachineSystemdUnits},
 		{"GET", "/api/machines/{id}/proxmox", s.getMachineProxmox},
 		{"PUT", "/api/machines/{id}/proxmox", s.setMachineProxmox},

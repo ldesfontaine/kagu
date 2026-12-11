@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 )
@@ -60,6 +62,47 @@ func TestR_B1_12_DocsCarryTheJoinLineForm(t *testing.T) {
 	_, runner, _ := strings.Cut(mirrored, " | ")
 	runner, _, _ = strings.Cut(runner, " join ")
 	for _, want := range []string{form, runner} {
+		if strings.Count(guide, want) != 1 || !strings.Contains(section, want) {
+			t.Errorf("docs/installation.md must carry %q once, in the section", want)
+		}
+	}
+}
+
+// R-B1-12 (ARB-216) : la doc d'installation porte aussi la forme du bloc
+// cloud-init, dans la même section : la ligne de runcmd que CloudInit écrit
+// avec l'adresse des versions par défaut, le fichier du jeton, et le lanceur
+// hors de cette adresse.
+func TestR_B1_12_DocsCarryTheCloudInitForm(t *testing.T) {
+	content, err := os.ReadFile("../../../docs/installation.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := string(content)
+	heading := strings.Index(guide, "#### Coller une ligne de Kagu en root")
+	if heading < 0 {
+		t.Fatal("docs/installation.md has no « Coller une ligne de Kagu en root » section")
+	}
+	section := guide[heading:]
+	if end := strings.Index(section[1:], "\n#### "); end > 0 {
+		section = section[:end+1]
+	}
+	block, err := CloudInit(brand.ReleaseBaseURL, "vX.Y.Z", "https://kagu.example.org", "SHA256:…", agentpolicy.Set("<jeu>"), "<jeton>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct {
+		RunCmd []string `yaml:"runcmd"`
+	}
+	if err := yaml.Unmarshal([]byte(block), &parsed); err != nil || len(parsed.RunCmd) != 1 {
+		t.Fatalf("block: %v %q", err, block)
+	}
+	mirrored, err := CloudInit("<releases_url de config.toml>", "vX.Y.Z", "https://kagu.example.org", "SHA256:…", agentpolicy.SetObserve, "<jeton>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, runner, _ := strings.Cut(mirrored, " | ")
+	runner, _, _ = strings.Cut(runner, " join ")
+	for _, want := range []string{parsed.RunCmd[0], "path: " + brand.JoinTokenPath, "| " + runner} {
 		if strings.Count(guide, want) != 1 || !strings.Contains(section, want) {
 			t.Errorf("docs/installation.md must carry %q once, in the section", want)
 		}
