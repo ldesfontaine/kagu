@@ -273,6 +273,7 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 var levelOneWrites = map[string]string{
 	"link.declare":            "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
 	"link.remove":             "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
+	"service.address.update":  "« Ne pas indexer » n'écrit que dans la base (D5 R-D5-20) ; le même geste la remet",
 	"service.address.remove":  "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
 	"catalog.install":         "déclare un modèle comme un objet, sans rien déployer ; service.discard le retire (D5, R-D5-14)",
 	"project.create":          "un projet se crée comme un objet ; project.delete le retire",

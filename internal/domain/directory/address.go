@@ -33,6 +33,16 @@ type Address struct {
 	UnitName  string
 	Port      int
 	Kind      AddressKind
+	// Ce que l'adresse demande devant son service (R-D5-20, R-D5-21) : le
+	// SSO de la machine, ne pas être indexée, un utilisateur (vide : pas de
+	// mot de passe ; le mot de passe n'est jamais en base).
+	SSO       bool
+	NoIndex   bool
+	BasicUser string
+	// InMain : le service est dans l'environnement principal
+	// (InMainEnvironment) ; posé par l'annuaire avant le verdict, jamais
+	// écrit en base.
+	InMain    bool
 	CreatedAt time.Time
 	// Verdict : le dernier relevé ; nil tant que l'adresse n'a pas été vérifiée.
 	Verdict *Verdict

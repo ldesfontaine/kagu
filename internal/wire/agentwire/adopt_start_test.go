@@ -55,6 +55,10 @@ func TestDockerPrepare_IsAtTheSingleRevisionOfBothKinds(t *testing.T) {
 	if AnnouncesCurrentDockerOrders(older) {
 		t.Error("an agent at docker.deploy@4, docker.update@3 is taken as current")
 	}
+	// Un agent de T06-25 sans T07-09 n'a pas les mots de passe d'adresse.
+	if AnnouncesCurrentDockerOrders(machine.OrderKinds{string(KindDockerDeploy): 8, string(KindDockerUpdate): 8}) {
+		t.Error("an agent at docker.deploy@8, docker.update@8 is taken as current")
+	}
 	if !AnnouncesCurrentDockerOrders(AnnouncedKinds()) {
 		t.Error("this agent is not at the current revision")
 	}

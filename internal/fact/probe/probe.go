@@ -335,6 +335,9 @@ type Result struct {
 	Code        *int         `json:"code,omitempty"`
 	Reason      Reason       `json:"reason,omitempty"`
 	Certificate *Certificate `json:"certificate,omitempty"`
+	// RobotsTag : l'en-tête X-Robots-Tag de la réponse, que le verdict d'une
+	// adresse lit (R-D5-20) ; il ne voyage ni ne s'écrit.
+	RobotsTag string `json:"-"`
 	// Replayed marque ce qui a attendu une reconnexion : écrit dans
 	// l'histoire, mais pas de quoi bouger l'état ni les compteurs.
 	Replayed bool `json:"replayed,omitempty"`
