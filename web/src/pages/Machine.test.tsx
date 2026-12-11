@@ -148,6 +148,7 @@ describe("Machine", () => {
       "tab.network → /machines/vps-1/reseau",
       "module.ssh_keys → /machines/vps-1/ssh",
       "module.systemd_units → /machines/vps-1/systemd",
+      "tab.exposure → /machines/vps-1/exposition",
       "module.hypervisor → /machines/vps-1/hyperviseur",
       "tab.logs → /machines/vps-1/journaux",
       "tab.rights → /machines/vps-1/droits",
