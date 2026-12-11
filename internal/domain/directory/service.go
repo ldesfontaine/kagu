@@ -196,6 +196,10 @@ type Directory struct {
 	// le jugement et l'écriture tiennent ensemble, sans quoi deux gestes
 	// simultanés déclarent deux proxys sur une machine (R-D5-1, ARB-91).
 	installing sync.Mutex
+	// editing range les éditions : la lecture d'avant, le jugement
+	// (R-D4-7 compris) et l'écriture tiennent ensemble, sans quoi deux
+	// modifications parties de la même empreinte passeraient toutes deux.
+	editing sync.Mutex
 }
 
 func New(store Store, logger *slog.Logger) *Directory {
@@ -372,6 +376,8 @@ func (d *Directory) createService(ctx context.Context, definition ServiceDefinit
 // nomme une autre machine est refusée (R-OBJ-12). Une unité absente de la
 // définition est supprimée.
 func (d *Directory) UpdateService(ctx context.Context, id string, definition ServiceDefinition) (Service, error) {
+	d.editing.Lock()
+	defer d.editing.Unlock()
 	before, err := d.store.GetDeclaredService(ctx, id)
 	if err != nil {
 		return Service{}, err
@@ -394,6 +400,9 @@ func editedService(before Service, definition ServiceDefinition, at time.Time) (
 	definition = definition.Complete()
 	if definition.MachineID != before.MachineID {
 		return Service{}, ErrMachineFixed
+	}
+	if err := definition.CheckFilesRead(before); err != nil {
+		return Service{}, err
 	}
 	if err := CheckDeclaration(definition, before.Name); err != nil {
 		return Service{}, err

@@ -43,6 +43,9 @@ export interface Session {
   // La ligne qu'un écran donne pour un droit manquant, la même pour tous :
   // elle ne nomme aucun droit (R-DROIT-8).
   pending_line: string;
+  // Le gabarit d'une référence à une variable secrète dans un fichier
+  // déclaré, « %s » à la place du nom : le serveur le compose.
+  file_reference: string;
 }
 
 export interface SessionRole {

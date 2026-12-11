@@ -76,6 +76,8 @@ GET /api/directory/services/{id}/delete-plan
 GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
 GET /api/directory/services/{id}/variables
+GET /api/directory/services/{id}/files
+GET /api/directory/services/{id}/files/{unit}/{name...}
 GET /api/directory/services/{id}/releases
 GET /api/directory/services/{id}/releases/{number}
 PUT /api/directory/services/{id}/releases/{number}/label

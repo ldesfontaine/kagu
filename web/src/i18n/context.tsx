@@ -24,6 +24,8 @@ interface I18n {
   rights: readonly string[];
   // La ligne constante d'un droit manquant, telle que le serveur l'écrit.
   pendingLine: string;
+  // Le gabarit d'une référence à un secret dans un fichier déclaré.
+  fileReference: string;
   t: Translate;
   setLanguage: (code: string) => Promise<void>;
   // Relit la session : après un réglage de seuil, les jauges suivent sans
@@ -84,6 +86,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       roles: session.roles,
       rights: session.rights,
       pendingLine: session.pending_line,
+      fileReference: session.file_reference,
       t,
       setLanguage,
       reloadSession: load,
@@ -142,6 +145,12 @@ export function useRightNames(): readonly string[] {
 // que le serveur l'écrit (R-DROIT-8).
 export function usePendingLine(): string {
   return useI18n().pendingLine;
+}
+
+// Le gabarit d'une référence à une variable secrète dans un fichier déclaré,
+// « %s » à la place du nom, tel que le serveur l'écrit.
+export function useFileReference(): string {
+  return useI18n().fileReference;
 }
 
 // Dit si une écriture est aussi un verbe d'API que les jetons peuvent porter.

@@ -53,7 +53,7 @@ documentation is in French.
 
 ## Quick start
 
-Needs Go 1.26.11+, Node.js 20.19+, `make` and `git`. Linux only.
+Needs Go 1.26.12+, Node.js 20.19+, `make` and `git`. Linux only.
 
 ```sh
 git clone https://github.com/ldesfontaine/kagu.git

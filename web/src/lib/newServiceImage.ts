@@ -1,6 +1,7 @@
 import { errorKey, failureOf, type ApiError } from "../api/client";
-import type { Project, SecretVariable, ServiceRequest, UnitComposeFields } from "../api/directory";
+import type { FileRequest, Project, SecretVariable, ServiceRequest, UnitComposeFields } from "../api/directory";
 import type { PasteChanges } from "./dotenv";
+import { fileNameOf } from "./serviceFiles";
 import { declaredSecret, pastedSecret } from "./variables";
 
 // « Nouveau service › Une image » : ce que le serveur ne rend pas, l'écran le
@@ -103,9 +104,25 @@ export interface MoreSettings {
   health: string;
   memory: string;
   command: string;
+  // Un fichier de configuration (D4) : son chemin dans le conteneur, son
+  // contenu, et les variables secrètes que « Remplacer par une variable » y a
+  // citées.
+  file: { path: string; content: string; secrets: string[] };
 }
 
-export const noMoreSettings: MoreSettings = { variables: "", pasted: null, health: "", memory: "", command: "" };
+export const noMoreSettings: MoreSettings = { variables: "", pasted: null, health: "", memory: "", command: "", file: { path: "", content: "", secrets: [] } };
+
+// Le fichier que la création déclare : sans chemin, aucun ; le nom se tire du
+// chemin et le serveur le juge. Ses variables secrètes sont celles que le
+// contenu cite encore (reference : le gabarit du serveur, « %s » : le nom).
+export function filesOfSettings(settings: MoreSettings, reference: string): { files: FileRequest[]; secrets: SecretVariable[] } {
+  const path = settings.file.path.trim();
+  if (path === "") {
+    return { files: [], secrets: [] };
+  }
+  const cited = settings.file.secrets.filter((name) => settings.file.content.includes(reference.replace("%s", name)));
+  return { files: [{ name: fileNameOf(path), path, content: settings.file.content }], secrets: cited.map((name) => declaredSecret(name, false)) };
+}
 
 // Une variable par ligne ; une ligne vide ou « # » est passée. « NOM=valeur »
 // est un réglage (l'env de l'unité, D3 §3) ; « NOM » seul est un secret : le
