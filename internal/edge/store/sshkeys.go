@@ -3,12 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/sshkeys"
 )
 
@@ -65,19 +63,7 @@ func insertSSHAccount(ctx context.Context, tx *sql.Tx, machineID string, account
 // MachineSSHKeys rend le relevé d'une machine, vide et sans date tant que son
 // agent n'en a envoyé aucun.
 func (db *DB) MachineSSHKeys(ctx context.Context, machineID string) (sshkeys.Snapshot, error) {
-	snapshot := sshkeys.Snapshot{MachineID: machineID}
-	err := db.sql.QueryRowContext(ctx, `SELECT name FROM machines WHERE id = ?`, machineID).Scan(&snapshot.MachineName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sshkeys.Snapshot{}, machine.ErrNotFound
-	}
-	if err != nil {
-		return sshkeys.Snapshot{}, fmt.Errorf("get machine %s: %w", machineID, err)
-	}
-	snapshots, err := db.readSSHSnapshots(ctx, `WHERE m.id = ?`, machineID)
-	if err != nil {
-		return sshkeys.Snapshot{}, err
-	}
-	return snapshots[0], nil
+	return readMachineSnapshot(ctx, db, machineID, db.readSSHSnapshots)
 }
 
 // SSHKeyMatrix rend le relevé de chaque machine, par nom.
@@ -85,31 +71,16 @@ func (db *DB) SSHKeyMatrix(ctx context.Context) ([]sshkeys.Snapshot, error) {
 	return db.readSSHSnapshots(ctx, ``)
 }
 
-// readSSHSnapshots lit les machines choisies par where (une clause constante
-// de ce fichier) avec leur rapport, leurs comptes et leurs clés : une requête
-// par niveau pour toute la liste, regroupées en Go.
+// readSSHSnapshots lit les machines choisies par where avec leur rapport, leurs
+// comptes et leurs clés : une requête par niveau pour toute la liste,
+// regroupées en Go.
 func (db *DB) readSSHSnapshots(ctx context.Context, where string, args ...any) ([]sshkeys.Snapshot, error) {
-	rows, err := db.sql.QueryContext(ctx, `
-		SELECT m.id, m.name, r.reported_at, COALESCE(r.truncated, 0)
-		FROM machines m LEFT JOIN ssh_reports r ON r.machine_id = m.id `+where+` ORDER BY m.name, m.id`, args...) // #nosec G202 -- where est une constante de ce fichier.
-	if err != nil {
-		return nil, fmt.Errorf("list ssh reports: %w", err)
-	}
-	snapshots, err := collect(rows, scanSSHSnapshot)
-	if err != nil {
-		return nil, fmt.Errorf("scan ssh reports: %w", err)
-	}
-	accounts, err := db.readSSHAccounts(ctx, where, args...)
-	if err != nil {
-		return nil, err
-	}
-	for index := range snapshots {
-		snapshots[index].Accounts = accounts[snapshots[index].MachineID]
-		if snapshots[index].Accounts == nil {
-			snapshots[index].Accounts = []sshkeys.Account{}
-		}
-	}
-	return snapshots, nil
+	return readSnapshots(ctx, db, "ssh", `SELECT m.id, m.name, r.reported_at, COALESCE(r.truncated, 0)`, "ssh_reports", where, args,
+		scanSSHSnapshot, db.readSSHAccounts, setSSHAccounts)
+}
+
+func setSSHAccounts(snapshot *sshkeys.Snapshot, byMachine map[string][]sshkeys.Account) {
+	snapshot.Accounts = partsOf(byMachine, snapshot.MachineID)
 }
 
 func scanSSHSnapshot(row scanner) (sshkeys.Snapshot, error) {
