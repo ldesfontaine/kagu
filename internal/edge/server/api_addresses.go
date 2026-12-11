@@ -17,6 +17,11 @@ type addressJSON struct {
 	Host string `json:"host"`
 	Path string `json:"path"`
 	Kind string `json:"kind"`
+	// Ce que l'adresse demande devant son service (R-D5-20, R-D5-21) ;
+	// basic_user vide : pas de mot de passe. Le mot de passe ne sort jamais.
+	SSO       bool   `json:"sso"`
+	NoIndex   bool   `json:"noindex"`
+	BasicUser string `json:"basic_user"`
 	// tone : l'état de l'adresse, celui de sa pire ligne (Verdict.Tone) ; idle
 	// tant qu'elle n'a pas été vérifiée. L'écran l'affiche sans le recalculer.
 	Tone string `json:"tone"`
@@ -50,20 +55,29 @@ type routeNoteJSON struct {
 	Args map[string]string `json:"args"`
 }
 
-// addressesWithRoutes écrit les adresses d'un service avec leur route à coller.
-func (s *Server) addressesWithRoutes(ctx context.Context, service directory.Service, addresses []directory.Address) ([]addressJSON, error) {
+// protectionOfferJSON : ce que la fiche offre devant une adresse, d'après la
+// machine (directory.ProtectionOfferOf) ; l'écran ne le recalcule pas.
+type protectionOfferJSON struct {
+	SSO      bool `json:"sso"`
+	Password bool `json:"password"`
+}
+
+// addressesWithRoutes écrit les adresses d'un service avec leur route à
+// coller, et ce que la fiche offre devant elles.
+func (s *Server) addressesWithRoutes(ctx context.Context, service directory.Service, addresses []directory.Address) ([]addressJSON, protectionOfferJSON, error) {
 	machineServices, err := s.reader.ListDeclaredServices(ctx, directory.Filter{MachineID: service.MachineID})
 	if err != nil {
-		return nil, err
+		return nil, protectionOfferJSON{}, err
 	}
-	routes := directory.RoutesOf(service, addresses, directory.ProxyProductOf(machineServices))
+	routes := directory.RoutesOf(service, addresses, directory.ProxyProductOf(machineServices), directory.SSOOf(machineServices))
 	written := httpx.ConvertAll(addresses, addressToJSON)
 	for index, route := range routes {
 		if route != nil {
 			written[index].Route = routeToJSON(*route)
 		}
 	}
-	return written, nil
+	offer := directory.ProtectionOfferOf(machineServices)
+	return written, protectionOfferJSON{SSO: offer.SSO, Password: offer.Password}, nil
 }
 
 func routeToJSON(route directory.AddressRoute) *routeJSON {
@@ -110,7 +124,10 @@ type addressesResponse struct {
 }
 
 func addressToJSON(address directory.Address) addressJSON {
-	written := addressJSON{ID: address.ID, Host: address.Host, Path: address.Path, Kind: string(address.Kind), Tone: string(directory.ToneIdle)}
+	written := addressJSON{
+		ID: address.ID, Host: address.Host, Path: address.Path, Kind: string(address.Kind),
+		SSO: address.SSO, NoIndex: address.NoIndex, BasicUser: address.BasicUser, Tone: string(directory.ToneIdle),
+	}
 	if address.Verdict != nil {
 		written.Verdict = verdictToJSON(*address.Verdict)
 		written.Tone = string(address.Verdict.Tone())
@@ -185,6 +202,59 @@ func (s *Server) settlePublicURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, publicURLSettledJSON{Outcome: string(outcome)})
+}
+
+type addressUpdateRequest struct {
+	NoIndex bool `json:"noindex"`
+}
+
+// updateServiceAddress coche ou décoche « Ne pas indexer »
+// (service.address.update, R-D5-20) ; 404 si l'adresse n'est pas la sienne.
+// Rien n'est écrit sur une machine : la route suit au prochain déploiement.
+func (s *Server) updateServiceAddress(w http.ResponseWriter, r *http.Request) {
+	var request addressUpdateRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	_, err := s.directory.SetAddressNoIndex(r.Context(), r.PathValue("id"), r.PathValue("address"), request.NoIndex)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// addressProtectionRequest : le mot de passe n'est lu que pour partir dans
+// le secret de l'ordre ; il n'est ni écrit, ni journalisé, ni rendu.
+type addressProtectionRequest struct {
+	SSO       bool   `json:"sso"`
+	BasicUser string `json:"basic_user"`
+	Password  string `json:"password"` // #nosec G117 -- saisi par la personne, part dans le secret signé de l'ordre.
+}
+
+// addressProtectedJSON : l'ordre qui porte le mot de passe ; nul quand rien
+// n'est parti (SSO, retrait, adresse d'un proxy déjà en place).
+type addressProtectedJSON struct {
+	Run *actionRunJSON `json:"run"`
+}
+
+// protectServiceAddress pose le SSO ou le mot de passe d'une adresse
+// (service.address.protect, niveau 3, R-D5-21).
+func (s *Server) protectServiceAddress(w http.ResponseWriter, r *http.Request) {
+	var request addressProtectionRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	protection := directory.AddressProtection{SSO: request.SSO, BasicUser: request.BasicUser}
+	run, err := s.deploy.ProtectAddress(r.Context(), r.PathValue("id"), r.PathValue("address"), protection, request.Password)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	written := addressProtectedJSON{}
+	if run != nil {
+		sent := actionRunToJSON(*run)
+		written.Run = &sent
+	}
+	s.writeAPI(w, http.StatusOK, written)
 }
 
 // removeServiceAddress retire une adresse du service (service.address.remove) ;

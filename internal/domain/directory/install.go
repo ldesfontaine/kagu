@@ -217,7 +217,7 @@ func (d *Directory) InstallService(ctx context.Context, in Installation) (Instal
 		if err != nil {
 			return Installed{}, err
 		}
-		address, err := d.newCheckedAddress("", judged)
+		address, err := d.newCheckedAddress("", judged, place.NoIndexByDefault())
 		if err != nil {
 			return Installed{}, err
 		}

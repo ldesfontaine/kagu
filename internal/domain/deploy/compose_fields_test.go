@@ -77,6 +77,7 @@ func TestR_B2_13_NoDeployToAnAgentBelowTheCurrentRevision(t *testing.T) {
 		"docker.deploy@4,docker.update@3": {string(agentwire.KindDockerDeploy): 4, string(agentwire.KindDockerUpdate): 3},
 		"docker.deploy@6,docker.update@6": {string(agentwire.KindDockerDeploy): 6, string(agentwire.KindDockerUpdate): 6},
 		"docker.deploy@7,docker.update@7": {string(agentwire.KindDockerDeploy): 7, string(agentwire.KindDockerUpdate): 7},
+		"docker.deploy@8,docker.update@8": {string(agentwire.KindDockerDeploy): 8, string(agentwire.KindDockerUpdate): 8},
 	}
 	for name, kinds := range old {
 		t.Run(name, func(t *testing.T) {

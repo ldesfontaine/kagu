@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -165,7 +166,8 @@ func (d *Directory) HostUnderBaseDomainOf(ctx context.Context, machineID, host s
 // AddAddress ajoute une adresse à un service. Avant T07-07, Kagu n'écrit
 // aucune route : l'adresse est « checked ». L'hôte pris par un autre service
 // se refuse par la clé primaire d'address_hosts, jamais par une lecture
-// avant : deux ajouts du même nom n'ont qu'un gagnant.
+// avant : deux ajouts du même nom n'ont qu'un gagnant. Elle naît avec la
+// case « Ne pas indexer » de son environnement (NoIndexAtBirth).
 func (d *Directory) AddAddress(ctx context.Context, serviceID string, request AddressRequest) (Address, error) {
 	service, err := d.store.GetDeclaredService(ctx, serviceID)
 	if err != nil {
@@ -175,7 +177,11 @@ func (d *Directory) AddAddress(ctx context.Context, serviceID string, request Ad
 	if err != nil {
 		return Address{}, err
 	}
-	address, err := d.newCheckedAddress(serviceID, judged)
+	inMain, err := d.InMainEnvironment(ctx, service)
+	if err != nil {
+		return Address{}, err
+	}
+	address, err := d.newCheckedAddress(serviceID, judged, NoIndexAtBirth(inMain))
 	if err != nil {
 		return Address{}, err
 	}
@@ -189,41 +195,28 @@ func (d *Directory) AddAddress(ctx context.Context, serviceID string, request Ad
 
 // newCheckedAddress est l'adresse d'un service, vérifiée seulement, telle que
 // JudgeAddress l'a mise en forme.
-func (d *Directory) newCheckedAddress(serviceID string, judged AddressRequest) (Address, error) {
+func (d *Directory) newCheckedAddress(serviceID string, judged AddressRequest, noIndex bool) (Address, error) {
 	suffix, err := ident.New()
 	if err != nil {
 		return Address{}, err
 	}
 	return Address{
 		ID: AddressPrefix + suffix, ServiceID: serviceID, Host: judged.Host, Path: judged.Path,
-		Kind: AddressChecked, CreatedAt: d.now(),
+		Kind: AddressChecked, NoIndex: noIndex, CreatedAt: d.now(),
 	}, nil
 }
 
 // RemoveAddress retire une adresse d'un service ; ErrAddressNotFound si elle
 // n'est pas la sienne. L'hôte se libère avec sa dernière adresse.
 func (d *Directory) RemoveAddress(ctx context.Context, serviceID, addressID string) error {
-	service, err := d.store.GetDeclaredService(ctx, serviceID)
+	service, found, err := d.serviceAddress(ctx, serviceID, addressID)
 	if err != nil {
 		return err
 	}
-	addresses, err := d.store.ListAddresses(ctx, serviceID)
-	if err != nil {
+	if err := d.store.DeleteAddress(ctx, found); err != nil {
 		return err
 	}
-	var found *Address
-	for index := range addresses {
-		if addresses[index].ID == addressID {
-			found = &addresses[index]
-		}
-	}
-	if found == nil {
-		return ErrAddressNotFound
-	}
-	if err := d.store.DeleteAddress(ctx, *found); err != nil {
-		return err
-	}
-	d.auditor.Record(ctx, addressEvent(audit.ServiceAddressRemove, service, *found))
+	d.auditor.Record(ctx, addressEvent(audit.ServiceAddressRemove, service, found))
 	d.changed()
 	return nil
 }
@@ -231,7 +224,10 @@ func (d *Directory) RemoveAddress(ctx context.Context, serviceID, addressID stri
 func addressEvent(action audit.Action, service Service, address Address) audit.Event {
 	return audit.Event{
 		Action: action, ObjectID: service.ID, ObjectName: service.Name,
-		Details: audit.Details{"address_id": address.ID, "host": address.Host, "path": address.Path, "kind": string(address.Kind)},
+		Details: audit.Details{
+			"address_id": address.ID, "host": address.Host, "path": address.Path, "kind": string(address.Kind),
+			"noindex": strconv.FormatBool(address.NoIndex),
+		},
 	}
 }
 
