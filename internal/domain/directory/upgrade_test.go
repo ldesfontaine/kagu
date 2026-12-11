@@ -42,20 +42,21 @@ func TestOfferedVersion_IsTheNewerTagOfTheAttachedContainer(t *testing.T) {
 	created := mustCreate(t, b, composeDefinition(remoteID))
 	app := created.Units[0].ID
 
-	if version, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok || version != "" {
+	if version, _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok || version != "" {
 		t.Fatalf("sans conteneur: %q %v %v", version, ok, err)
 	}
-	reportApp(t, b, update.Check{CheckedAt: testNow, NewerTag: "29.0.5", Kind: update.KindPatch})
-	if version, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || !ok || version != "29.0.5" {
-		t.Fatalf("avec un tag plus récent: %q %v %v", version, ok, err)
+	newer := "sha256:" + strings.Repeat("e", 64)
+	reportApp(t, b, update.Check{CheckedAt: testNow, NewerTag: "29.0.5", NewerDigest: newer, Kind: update.KindPatch})
+	if version, digest, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || !ok || version != "29.0.5" || digest != newer {
+		t.Fatalf("avec un tag plus récent: %q %q %v %v", version, digest, ok, err)
 	}
 
 	reportApp(t, b, update.Check{CheckedAt: testNow, Kind: update.KindDigest})
-	if version, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok || version != "" {
+	if version, _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok || version != "" {
 		t.Fatalf("empreinte changée: %q %v %v", version, ok, err)
 	}
 	reportApp(t, b, update.Check{CheckedAt: testNow})
-	if _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok {
+	if _, _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok {
 		t.Fatalf("à jour: %v %v", ok, err)
 	}
 
@@ -63,7 +64,7 @@ func TestOfferedVersion_IsTheNewerTagOfTheAttachedContainer(t *testing.T) {
 	if _, err := b.directory.SetUnitUpdatePolicy(ctx, app, container.PolicyHold); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok {
+	if _, _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok {
 		t.Fatalf("unité épinglée: %v %v", ok, err)
 	}
 }
@@ -81,13 +82,13 @@ func TestOfferedVersion_ReadsOnlyItsOwnUnit(t *testing.T) {
 	reportApp(t, b, update.Check{CheckedAt: testNow, NewerTag: "29.0.5", Kind: update.KindPatch})
 
 	db := created.Units[1].ID
-	if _, ok, err := b.directory.OfferedVersion(ctx, db); err != nil || ok {
+	if _, _, ok, err := b.directory.OfferedVersion(ctx, db); err != nil || ok {
 		t.Fatalf("la base n'a pas de conteneur: %v %v", ok, err)
 	}
-	if _, _, err := b.directory.OfferedVersion(ctx, binary.Units[0].ID); !errors.Is(err, directory.ErrUnitNotContainer) {
+	if _, _, _, err := b.directory.OfferedVersion(ctx, binary.Units[0].ID); !errors.Is(err, directory.ErrUnitNotContainer) {
 		t.Fatalf("binaire: %v", err)
 	}
-	if _, _, err := b.directory.OfferedVersion(ctx, "unit_inconnue"); !errors.Is(err, directory.ErrUnitNotFound) {
+	if _, _, _, err := b.directory.OfferedVersion(ctx, "unit_inconnue"); !errors.Is(err, directory.ErrUnitNotFound) {
 		t.Fatalf("inconnue: %v", err)
 	}
 }
@@ -111,7 +112,7 @@ func TestOfferedVersion_TheFreshestCheckWins(t *testing.T) {
 	if err := b.db.ApplyImageChecks(ctx, checks); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || ok {
+	if _, _, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || ok {
 		t.Fatalf("le plus récent est à jour: %v %v", ok, err)
 	}
 }
@@ -222,7 +223,7 @@ func TestOfferedVersion_NeverOffersAHostileTag(t *testing.T) {
 		"29.0.5@sha256:" + strings.Repeat("0", 64), "latest", "-29.0.5", strings.Repeat("9", 129),
 	} {
 		reportApp(t, b, update.Check{CheckedAt: testNow, NewerTag: hostile, Kind: update.KindPatch})
-		if version, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok || version != "" {
+		if version, _, ok, err := b.directory.OfferedVersion(ctx, app); err != nil || ok || version != "" {
 			t.Fatalf("%q offert: %q %v %v", hostile, version, ok, err)
 		}
 	}
@@ -244,13 +245,13 @@ func TestOfferedVersion_OnlyFromTheDeclaredImage(t *testing.T) {
 	if err := b.db.ApplyImageChecks(ctx, []update.Check{check}); err != nil {
 		t.Fatal(err)
 	}
-	if version, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || ok {
+	if version, _, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || ok {
 		t.Fatalf("offre d'une autre image: %q %v %v", version, ok, err)
 	}
 	// Le même conteneur, sur l'image déclarée : l'offre revient (le refus
 	// d'avant tenait bien à l'image, pas au rattachement).
 	reportApp(t, b, update.Check{CheckedAt: testNow, NewerTag: "29.0.5", Kind: update.KindPatch})
-	if version, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || !ok || version != "29.0.5" {
+	if version, _, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || !ok || version != "29.0.5" {
 		t.Fatalf("image déclarée: %q %v %v", version, ok, err)
 	}
 }

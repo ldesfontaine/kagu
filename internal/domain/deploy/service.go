@@ -57,7 +57,7 @@ type Services interface {
 // unité (la version que l'agent propose, puis l'écriture de son image), et prendre un
 // service en main avant son premier déploiement (son dossier se fige).
 type Declarations interface {
-	OfferedVersion(ctx context.Context, unitID string) (string, bool, error)
+	OfferedVersion(ctx context.Context, unitID string) (version, digest string, offered bool, err error)
 	SetUnitImage(ctx context.Context, unitID, version, digest string) error
 	// AnnounceImages dit les images qu'un ordre a écrites avec son run : la
 	// déclaration d'avant est before.
@@ -406,10 +406,10 @@ type Image struct {
 }
 
 // Upgrade passe une unité d'un service déployé à la version que l'agent
-// propose : seule l'offre se passe ici (égalité stricte), le geste est celui
-// de DeployImages, jugé dans le même ordre. Une unité épinglée par empreinte
-// est refusée : l'offre ne dit pas l'empreinte de sa nouvelle version,
-// DeployImages l'exige de qui la connaît.
+// propose (égalité stricte) : c'est le geste de DeployImages, appelé avec
+// l'offre. Une unité épinglée par empreinte prend l'empreinte que l'agent a
+// lue au registre pour ce tag ; sans elle, elle est refusée : l'épingle d'un
+// tag ne se pose pas sur un autre.
 func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.Run, error) {
 	unit, err := s.services.GetUnit(ctx, unitID)
 	if err != nil {
@@ -418,14 +418,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if unit.Kind != directory.UnitContainer {
 		return action.Run{}, directory.ErrUnitNotContainer
 	}
-	plan, err := s.judgeImagesDeploy(ctx, unit.ServiceID)
-	if err != nil {
-		return action.Run{}, err
-	}
-	if unit.Digest != "" {
-		return action.Run{}, ErrUnitPinnedDigest
-	}
-	offered, isOffered, err := s.declarations.OfferedVersion(ctx, unitID)
+	offered, offeredDigest, isOffered, err := s.declarations.OfferedVersion(ctx, unitID)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -433,7 +426,14 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if !isOffered || version != offered {
 		return action.Run{}, ErrVersionNotOffered
 	}
-	return s.deployImages(ctx, plan, map[string]Image{unitID: {Version: version}})
+	image := Image{Version: version}
+	if unit.Digest != "" {
+		if offeredDigest == "" {
+			return action.Run{}, ErrUnitPinnedDigest
+		}
+		image.Digest = offeredDigest
+	}
+	return s.DeployImages(ctx, unit.ServiceID, map[string]Image{unitID: image})
 }
 
 // DeployImages fait prendre à des unités d'un service déployé une version et
@@ -451,32 +451,6 @@ func (s *Service) DeployImages(ctx context.Context, serviceID string, images map
 	if err != nil {
 		return action.Run{}, err
 	}
-	return s.deployImages(ctx, plan, images)
-}
-
-// judgeImagesDeploy rend le plan d'un service dont on peut changer les
-// images : déployé, seul de son projet, que l'agent peut redéployer.
-func (s *Service) judgeImagesDeploy(ctx context.Context, serviceID string) (Plan, error) {
-	plan, err := s.Plan(ctx, serviceID)
-	if err != nil {
-		return Plan{}, err
-	}
-	if len(plan.SharedWith) > 0 {
-		return Plan{}, directory.ErrProjectShared
-	}
-	if !plan.Deployed {
-		return Plan{}, ErrNotDeployed
-	}
-	if plan.Right == agentpolicy.FitMissing {
-		return Plan{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
-	}
-	if !plan.KnowsDockerOrders {
-		return Plan{}, ErrAgentTooOld
-	}
-	return plan, nil
-}
-
-func (s *Service) deployImages(ctx context.Context, plan Plan, images map[string]Image) (action.Run, error) {
 	pins, err := imagePinsOf(plan.Service, images)
 	if err != nil {
 		return action.Run{}, err
@@ -499,6 +473,28 @@ func (s *Service) deployImages(ctx context.Context, plan Plan, images map[string
 	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, pins),
 	})
+}
+
+// judgeImagesDeploy rend le plan d'un service dont on peut changer les
+// images : déployé, seul de son projet, que l'agent peut redéployer.
+func (s *Service) judgeImagesDeploy(ctx context.Context, serviceID string) (Plan, error) {
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return Plan{}, err
+	}
+	if len(plan.SharedWith) > 0 {
+		return Plan{}, directory.ErrProjectShared
+	}
+	if !plan.Deployed {
+		return Plan{}, ErrNotDeployed
+	}
+	if plan.Right == agentpolicy.FitMissing {
+		return Plan{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
+	}
+	if !plan.KnowsDockerOrders {
+		return Plan{}, ErrAgentTooOld
+	}
+	return plan, nil
 }
 
 // imagePinsOf juge les images demandées et les rend dans l'ordre des unités

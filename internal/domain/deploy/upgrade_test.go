@@ -31,6 +31,8 @@ type world struct {
 	mutex   sync.Mutex
 	service directory.Service
 	offered string
+	// L'empreinte que l'agent a lue pour la version offerte.
+	offeredDigest string
 	// La version offerte par unité, quand elle diffère d'une unité à l'autre.
 	offeredByUnit map[string]string
 	calls         []string
@@ -138,12 +140,12 @@ func (w *world) GetUnit(_ context.Context, id string) (directory.Unit, error) {
 	return fakeServices{service: w.current()}.GetUnit(context.Background(), id)
 }
 
-func (w *world) OfferedVersion(_ context.Context, unitID string) (string, bool, error) {
+func (w *world) OfferedVersion(_ context.Context, unitID string) (string, string, bool, error) {
 	offered := w.offered
 	if version, found := w.offeredByUnit[unitID]; found {
 		offered = version
 	}
-	return offered, offered != "", nil
+	return offered, w.offeredDigest, offered != "", nil
 }
 
 func (w *world) SetUnitImage(_ context.Context, unitID, version, digest string) error {
@@ -446,7 +448,7 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 			change: func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Agent.ServiceRollbackVersion = 0 },
 		},
 		{
-			name: "digest pinned", unit: appUnitID, version: "29.0.5", want: deploy.ErrUnitPinnedDigest,
+			name: "digest pinned, none offered", unit: appUnitID, version: "29.0.5", want: deploy.ErrUnitPinnedDigest,
 			change: func(w *world, _ *fakeMachines, _ *fakeRuns) { w.offered = "29.0.5" },
 		},
 		{
@@ -692,6 +694,26 @@ func TestDeployImages_APinnedUnitMovesWithItsNewDigest(t *testing.T) {
 	}
 	if !strings.Contains(params.Compose, "nextcloud:29.0.5@"+newDigest) || strings.Contains(params.Compose, "0123456789abcdef") {
 		t.Fatalf("compose of the order:\n%s", params.Compose)
+	}
+}
+
+// Par la route de montée aussi : l'unité épinglée prend la version offerte
+// avec l'empreinte que l'agent a lue pour elle, sans qu'on retire l'épingle.
+func TestUpgrade_APinnedUnitTakesTheOfferedDigest(t *testing.T) {
+	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) {
+		w.offered, w.offeredDigest = "29.0.5", newDigest
+	})
+
+	run, err := service.Upgrade(context.Background(), appUnitID, "29.0.5")
+
+	if err != nil || run.Kind != agentwire.KindDockerUpdate {
+		t.Fatalf("run %+v, err %v", run, err)
+	}
+	if final := w.current(); final.Units[0].Version != "29.0.5" || final.Units[0].Digest != newDigest {
+		t.Fatalf("units %+v", final.Units)
+	}
+	if want := []string{"set " + appUnitID + " 29.0.5 " + newDigest, "send docker.update"}; !slices.Equal(w.calls, want) {
+		t.Fatalf("calls %v, want %v", w.calls, want)
 	}
 }
 

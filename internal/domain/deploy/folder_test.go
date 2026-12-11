@@ -25,8 +25,8 @@ type fakeDeclarations struct {
 	heldSubnets []string
 }
 
-func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, bool, error) {
-	return "", false, nil
+func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, string, bool, error) {
+	return "", "", false, nil
 }
 
 func (f *fakeDeclarations) SetUnitImage(context.Context, string, string, string) error { return nil }

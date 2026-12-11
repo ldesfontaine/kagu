@@ -10,35 +10,36 @@ import (
 )
 
 // OfferedVersion rend le tag plus récent que le dernier constat de l'agent
-// propose à cette unité, ou false s'il n'en propose pas. Le constat est celui
+// propose à cette unité, et l'empreinte que le registre lui donnait (vide si
+// l'agent ne l'a pas lue), ou false s'il n'en propose pas. Le constat est celui
 // du conteneur rattaché le plus récemment vérifié : un constat « à jour »
 // tout frais l'emporte sur un ancien qui offrait. Une unité qui n'est pas
 // suivie (hold, ignore) n'a pas d'offre : ses mises à jour ne se montrent pas.
 // Une empreinte changée sous le même tag n'est pas une version, elle n'offre
 // rien. Seuls comptent les conteneurs qui tournent l'image déclarée, et un tag
 // qui n'a pas la forme d'une version (CheckVersion) n'est jamais offert.
-func (d *Directory) OfferedVersion(ctx context.Context, unitID string) (string, bool, error) {
+func (d *Directory) OfferedVersion(ctx context.Context, unitID string) (version, digest string, offered bool, err error) {
 	unit, err := d.store.GetUnit(ctx, unitID)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	if unit.Kind != UnitContainer {
-		return "", false, ErrUnitNotContainer
+		return "", "", false, ErrUnitNotContainer
 	}
 	if unit.UpdatePolicy != container.PolicyWatch {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	owner, err := d.store.GetDeclaredService(ctx, unit.ServiceID)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	declared, err := registry.Parse(unit.Image)
 	if err != nil {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	containers, checks, err := d.observed(ctx, owner.MachineID)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	var latest update.Check
 	found := false
@@ -54,9 +55,9 @@ func (d *Directory) OfferedVersion(ctx context.Context, unitID string) (string, 
 	// Le tag vient du registre, par l'agent : il n'est offert que s'il a la
 	// forme d'une version que l'annuaire accepterait.
 	if !found || CheckVersion(latest.NewerTag) != nil {
-		return "", false, nil
+		return "", "", false, nil
 	}
-	return latest.NewerTag, true, nil
+	return latest.NewerTag, latest.NewerDigest, true, nil
 }
 
 // sameRepository : le conteneur tourne l'image que l'unité déclare (même
