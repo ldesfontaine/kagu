@@ -1,12 +1,12 @@
 import { useState } from "react";
 
-import { fetchProjectDeletePlan } from "../api/directory";
+import { fetchEnvironmentDeletePlan, fetchProjectDeletePlan } from "../api/directory";
 import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type Declaration, type DeclarationField, type DeclarationFile, type VerbRequest } from "../api/verbRequests";
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
 import { diffLines } from "../lib/lineDiff";
-import { declarationLine, declarationWording, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
+import { declarationLine, declarationWording, deleteEnvironment, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
@@ -69,7 +69,7 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
 }
 
 // La confirmation d'une demande : une déclaration ou un retour montre son
-// diff dans la fenêtre commune (mode « request ») ; un retrait de projet montre son plan
+// diff dans la fenêtre commune (mode « request ») ; un retrait de projet ou d'environnement montre son plan
 // (ce qui le retient, les services qui deviennent non rangés) ; une
 // suppression de machine garde la sienne, qui dit ce qui part ; tout autre
 // verbe se confirme par une question simple, jamais par la fenêtre d'une machine.
@@ -97,6 +97,19 @@ function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: (
         question={`${requestPhrase(t, request)} ?`}
         confirmLabel={t("project.delete")}
         loadPlan={() => fetchProjectDeletePlan(request.object.id)}
+        perform={() => confirmVerbRequest(request.id)}
+        topic="all"
+        onDone={onClose}
+        onClose={onClose}
+      />
+    );
+  }
+  if (request.verb === deleteEnvironment) {
+    return (
+      <DeletePlanDialog
+        question={`${requestPhrase(t, request)} ?`}
+        confirmLabel={t("environment.delete")}
+        loadPlan={() => fetchEnvironmentDeletePlan(request.object.id)}
         perform={() => confirmVerbRequest(request.id)}
         topic="all"
         onDone={onClose}

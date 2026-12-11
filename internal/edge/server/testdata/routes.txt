@@ -44,6 +44,7 @@ POST /api/machines/{id}/exposure/accept-all
 PUT /api/ssh-keys/known/{fingerprint}
 DELETE /api/ssh-keys/known/{fingerprint}
 GET /api/machines/{id}/systemd-units
+GET /api/machines/{id}/maintenance
 GET /api/machines/{id}/proxmox
 PUT /api/machines/{id}/proxmox
 POST /api/machines/{id}/actions/remove-proxmox
@@ -115,6 +116,9 @@ POST /api/directory/projects
 GET /api/directory/projects/{id}
 PUT /api/directory/projects/{id}
 DELETE /api/directory/projects/{id}
+POST /api/directory/projects/{id}/environments
+DELETE /api/environments/{id}
+GET /api/environments/{id}/delete-plan
 GET /api/directory/projects/{id}/delete-plan
 GET /api/directory/placement-choices
 GET /api/directory/proposed-port

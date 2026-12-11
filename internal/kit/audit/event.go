@@ -139,6 +139,11 @@ const (
 	ProjectUpdate Action = "project.update"
 	ProjectDelete Action = "project.delete"
 
+	// Un environnement ajouté à un projet, ou retiré avec ses déclarations
+	// (C2) : l'objet est l'environnement, le projet se lit dans les détails.
+	EnvironmentCreate Action = "environment.create"
+	EnvironmentDelete Action = "environment.delete"
+
 	ServiceCreate Action = "service.create"
 	// Un modèle du catalogue déclaré comme service (catalog.install) : le
 	// service est écrit par ServiceCreate, celle-ci dit d'où il vient.
@@ -354,7 +359,7 @@ func Actions() []Action {
 		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
-		ProjectCreate, ProjectUpdate, ProjectDelete,
+		ProjectCreate, ProjectUpdate, ProjectDelete, EnvironmentCreate, EnvironmentDelete,
 		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceAddressUpdate, ServiceAddressProtect, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,

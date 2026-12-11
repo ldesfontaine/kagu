@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
 	"github.com/ldesfontaine/kagu/internal/fact/sshkeys"
@@ -145,6 +146,12 @@ type RelayBroker interface {
 	Deliver(targetID, id string, head agentwire.ResticRelayHead, body io.Reader) error
 }
 
+// Ce que l'agent attend du composant osupdate : le signal écrit le relevé des
+// mises à jour du système de sa machine.
+type OSUpdatesService interface {
+	Record(ctx context.Context, machineID string, report osupdate.Report) error
+}
+
 type Options struct {
 	Logger     *slog.Logger
 	Machines   MachineService
@@ -160,10 +167,12 @@ type Options struct {
 	// Exposure relit la machine après un relevé de ports ou de clés ; nil est
 	// toléré.
 	Exposure ExposureReviewer
-	Roles    RolesService
-	Host     HostService
-	Restic   ResticService
-	Relay    RelayBroker
+	// OSUpdates garde les mises à jour du système en attente.
+	OSUpdates OSUpdatesService
+	Roles     RolesService
+	Host      HostService
+	Restic    ResticService
+	Relay     RelayBroker
 	// ClientAddress rend l'adresse du client telle que le serveur la résout,
 	// mandataires de confiance compris : la règle vit à la racine.
 	ClientAddress func(r *http.Request) string
@@ -183,6 +192,7 @@ type Handler struct {
 	systemd       SystemdUnitsService
 	hostConns     HostConnectionsService
 	exposure      ExposureReviewer
+	osUpdates     OSUpdatesService
 	roles         RolesService
 	host          HostService
 	restic        ResticService
@@ -208,6 +218,7 @@ func New(opts Options) *Handler {
 		systemd:       opts.Systemd,
 		hostConns:     opts.HostConnections,
 		exposure:      opts.Exposure,
+		osUpdates:     opts.OSUpdates,
 		roles:         opts.Roles,
 		host:          opts.Host,
 		restic:        opts.Restic,

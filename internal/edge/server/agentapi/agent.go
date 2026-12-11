@@ -20,6 +20,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
@@ -496,6 +497,9 @@ func (h *Handler) recordSignal(r *http.Request, machineID string, request agentw
 	if request.Restic != nil {
 		keep(agentwire.SectionRestic, h.recordRestic(ctx, machineID, *request.Restic), agentwire.ErrResticReportInvalid)
 	}
+	if request.OSUpdates != nil {
+		keep(agentwire.SectionOSUpdates, h.recordOSUpdates(ctx, machineID, *request.OSUpdates), osupdate.ErrReportInvalid)
+	}
 	return rejected, failed
 }
 
@@ -508,6 +512,15 @@ func (h *Handler) reviewExposure(ctx context.Context, machineID string) {
 	if err := h.exposure.Review(ctx, machineID); err != nil {
 		h.logger.Error("review exposure", "machine_id", machineID, "error", err)
 	}
+}
+
+// recordOSUpdates garde les mises à jour du système en attente ; sans
+// composant, la section est refusée.
+func (h *Handler) recordOSUpdates(ctx context.Context, machineID string, report osupdate.Report) error {
+	if h.osUpdates == nil {
+		return osupdate.ErrReportInvalid
+	}
+	return h.osUpdates.Record(ctx, machineID, report)
 }
 
 // recordHostConnections garde qui joint les ports de l'hôte ; sans composant,

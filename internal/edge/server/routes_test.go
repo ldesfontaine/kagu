@@ -39,6 +39,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/lifecycle"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
@@ -347,6 +348,8 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	systemd.SetClock(func() time.Time { return testNow })
 	systemd.SetWatcher(bus)
 	declared.SetUnits(systemd)
+	osUpdates := osupdate.New(db)
+	osUpdates.SetClock(func() time.Time { return testNow })
 	hostConns := hostconn.New()
 	hostConns.SetClock(func() time.Time { return testNow })
 	hostConns.SetWatcher(bus)
@@ -417,6 +420,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		Actions:         actions,
 		SSHKeys:         sshKeys,
 		Systemd:         systemd,
+		OSUpdates:       osUpdates,
 		HostConnections: hostConns,
 		Listening:       hostConns,
 		Exposure:        exposures,

@@ -136,8 +136,8 @@ func TestRegister_RefusesATargetWithoutItsObject(t *testing.T) {
 // Une demande nomme l'objet visé : une machine ou, depuis T05-11, un service,
 // et depuis T05-13 un projet (project.delete), toujours par {id}. Un autre
 // objet attend le premier verbe à confirmer qui le vise.
-func TestRegister_AVerbToConfirmTargetsAMachineAServiceOrAProject(t *testing.T) {
-	for _, target := range []Target{TargetService, TargetProject} {
+func TestRegister_AVerbToConfirmTargetsAMachineAServiceAnEnvironmentOrAProject(t *testing.T) {
+	for _, target := range []Target{TargetService, TargetEnvironment, TargetProject} {
 		named := confirmable()
 		named.Target = target
 		if err := (&Registry{}).Register(named); err != nil {
@@ -145,8 +145,7 @@ func TestRegister_AVerbToConfirmTargetsAMachineAServiceOrAProject(t *testing.T) 
 		}
 	}
 	cases := map[string]func(*Verb){
-		"an environment": func(v *Verb) { v.Target = TargetEnvironment },
-		"a suite":        func(v *Verb) { v.Target = TargetSuite },
+		"a suite": func(v *Verb) { v.Target = TargetSuite },
 		"a service named by the body": func(v *Verb) {
 			v.Route, v.Params, v.Body, v.Target, v.TargetField = "POST /api/things", []string{}, []string{"service_id"}, TargetService, "service_id"
 		},

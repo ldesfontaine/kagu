@@ -4299,8 +4299,7 @@ Le serveur ne lance jamais `apt` : la lecture est décidée par l'agent.
 | Un échec | `failed` et une raison fermée : `timeout`, `apt_failed`, `unreadable` ; jamais le texte d'apt. Les faits du noyau restent lus | `osupdate.Reason` |
 | L'envoi | Section `os_updates` du signal : quand elle change et à l'ouverture du flux. Un agent plus vieux ne l'envoie pas | `agentwire.SectionOSUpdates` |
 
-Rien n'est stocké : le serveur ignore encore la section (la table, la route et
-l'écran viennent avec la PR suivante d'E1). L'agent la lit sous son compte sans
+L'agent lit sous son compte sans
 droit : la simulation n'écrit rien. Essayé dans un conteneur podman
 `debian:12` et `ubuntu:24.04` à racine en lecture seule, sous `nobody`, `/tmp`
 privé, listes rafraîchies d'avance (10/12/2026) : code 0, 16 et 12 lignes
@@ -4312,6 +4311,29 @@ machine) ; rien de tel n'est codé, la décision reste à Lucas.
 Le coût : une lecture d'`apt` toutes les 6 heures, de quelques secondes sur un
 serveur et plus sur un petit matériel (bornée à 120 s). Une faille publiée le
 matin s'affiche au plus 6 heures plus tard.
+
+### Ce que le serveur en fait
+
+Le serveur garde le dernier relevé de chaque machine et le rend ; il n'en
+tire aucune action. Un agent compromis peut mentir sur un compte : le serveur
+borne, il ne croit pas.
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Le refus | Un relevé hors bornes est refusé **en entier**, sous la clé `bad_os_updates` ; les autres sections du signal passent, le relevé d'avant reste. Bornes : 200 paquets, nom de paquet et versions de la forme Debian, comptes cohérents (sécurité ≤ mises à jour, liste ≤ mises à jour), raison dans la liste fermée | `Report.Validate` |
+| Le texte de la machine | Un nom, une version ou un noyau avec un caractère de contrôle, un caractère bidi ou de l'UTF-8 cassé refuse le relevé entier : un seul juge, `untrusted.HasControl` | `osupdate/validate.go` |
+| Ce qui est gardé | Une ligne par machine, remplacée à chaque relevé : comptes, noyaux, `reboot_required`, âge des listes, paquets en JSON, date du relevé, raison d'un échec | `migrations/093_machine_os_updates.sql`, `store/osupdates.go` |
+| Depuis quand | `security_since` et `reboot_since` : la date où l'attente a commencé, gardée d'un relevé au suivant, effacée quand elle finit, **inchangée par un relevé sans compte** (sans apt, ou en échec) ; l'alerte de 7 jours les lira | `osupdate.Since` |
+| La lecture | `GET /api/machines/{id}/maintenance`, niveau 0, ouverte aux jetons en lecture ; aucune route d'écriture (R-E1-8). Rend l'état, les comptes, les noyaux, la liste et la fin de maintenance du système si l'opérateur l'a activée | `api_maintenance.go` |
+| L'état | `not_observed` : pas de relevé, pas d'`apt`, ou `apt` en échec (la raison fermée est rendue). `lists_stale` : listes jamais rafraîchies ou de plus de 7 jours **au moment de la lecture** : aucun compte, aucune liste. `observed` : les comptes valent. **Aucun état ne dit « à jour »** (R-E1-5, R-E1-6) | `Snapshot.StateAt` |
+| Le redémarrage | Rendu dans tous les états où `apt` existe : le noyau ne dépend pas des listes | `maintenanceOf` |
+| Le texte venu de dépôts tiers | Noms de paquets, versions, noyaux : champs de tiers, source `systemd_unit`. Un jeton ne les reçoit pas tant que la marque `untrusted` n'existe pas (T11-02) ; la personne les lit. Les comptes, la date des listes et le drapeau de sécurité sortent sans marque (R-E1-10) | `maintenanceThirdPartyFields` |
+
+Le coût : une machine dont l'agent se tait garde son dernier relevé, et la
+lecture le vieillit : après 7 jours sans rafraîchissement des listes, elle
+passe à `lists_stale`, même si l'agent ne dit plus rien. Un échec d'`apt` coûte
+une colonne de plus (`reason`), que la fiche d'E1 ne listait pas : sans elle,
+un échec se relirait comme zéro mise à jour.
 
 ## Comment les conteneurs sont suivis
 
@@ -4654,6 +4676,29 @@ le rapprochement des deux est dit dans la section suivante.
   `name_clashes`, avant qu'on confirme ; le retrait relit ce plan dans sa
   transaction (`directory.RefuseProjectDeletion`) et le refus le porte. Les
   composants implicites d'une page publiée sont les services du principal.
+- **Ajouter, retirer un environnement** (C2, `environment.create` et
+  `environment.delete`). « Ajouter un environnement » (menu du projet) prend un
+  nom : `POST /api/directory/projects/{id}/environments`, `CreateEnvironment`,
+  un environnement vide, jamais principal (le nom se juge comme celui d'un
+  principal, R-C1-13 ; un nom déjà pris dans le projet : `environment.name_taken`).
+  Le retrait, `DELETE /api/environments/{id}`, ne vise jamais le principal
+  (`environment.main_kept`, 409, R-C1-1, R-C2-10) et se juge **service par
+  service** avant d'écrire : un service qui a quitté `declared` (`life`, pas
+  `mode`) retient l'environnement (`environment.has_started_services`, 409),
+  et le refus nomme ces services (`started_services`) ; il faut d'abord les
+  retirer (`service.remove`). Un environnement que rien ne retient part avec
+  les déclarations de ses services gérés (leurs unités, fichiers et variables
+  avec elles) ; ses services observés restent, non rangés. Une sonde ou un
+  composant de statut qui vise un service qui partirait le retient
+  (`directory.service_linked`), un observé qui porterait alors le nom d'un
+  autre de sa machine aussi (`directory.name_taken`). Le plan
+  (`GET /api/environments/{id}/delete-plan`, `environmentDeletionPlan`) dit
+  tout cela avant qu'on confirme ; le retrait le relit dans sa transaction
+  (`directory.RefuseEnvironmentDeletion`). Le sélecteur sous le titre du
+  projet paraît dès le deuxième environnement (R-OBJ-10). Par jeton, les deux
+  verbes visent un projet ou un environnement, qu'aucune machine ne porte :
+  refusés à tout jeton limité, et le socle n'est à aucun jeton ; le retrait
+  se dépose en demande à confirmer.
 - **Ranger** (« Ranger » sur la fiche d'un service, ou `service.move`) :
   `POST /api/directory/services/{id}/actions/move` avec `{"environment_id"}`
   (vide : nulle part) ou `{"project_name"}`, un projet créé avec son principal
@@ -7787,6 +7832,8 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
 | `project.delete` | `DELETE /api/directory/projects/{id}` | 2 | aucun : **à confirmation** (ses services observés deviennent non rangés) | — | `project.delete` |
+| `environment.create` | `POST /api/directory/projects/{id}/environments` (corps `{"name"}`) | 1 ; cible le projet : refusé à tout jeton limité | `environment.delete` | — | `environment.create` |
+| `environment.delete` | `DELETE /api/environments/{id}` | 2 ; cible l'environnement | aucun : **à confirmation** (ses déclarations partent avec lui, le recréer ne les rend pas) | — | `environment.delete` |
 | `restic.backup.run` | `POST /api/machines/{id}/restic-backups/{backup}/actions/run` | 1 | lui-même (sans purge) | `restic.backup` | `restic_backup.run` |
 | `restic.backup.verify` | `POST /api/machines/{id}/restic-backups/{backup}/actions/verify` | 1 | lui-même | `restic.verify` | `restic_backup.verify` |
 | `restic.backup.browse` | `POST /api/machines/{id}/restic-backups/{backup}/actions/browse` | 1 | lui-même | `restic.browse` | `restic_backup.browse` |
@@ -8123,6 +8170,7 @@ autre comparaison à `BaseProjectName`, hors des exceptions déclarées.
 | `service.declare` | En plus, le service tel que le corps le déclarerait (création dans le socle, déplacement vers lui, fourniture ajoutée) |
 | `service.move` (`Verb.Into`) | En plus, l'arrivée : un environnement du socle (`environment_id`) ou un projet nommé « socle » (`project_name`) |
 | `project.update`, `project.delete` | Le projet visé : le socle lui-même ne se renomme ni ne se retire par jeton |
+| `environment.create`, `environment.delete` | Le projet visé (création) ou l'environnement visé (retrait) : ceux du socle ne s'ajoutent ni ne se retirent par jeton |
 | `project.create`, `project.update` | Le nom du corps : aucun jeton ne crée « socle », ni ne donne ce nom à un autre projet |
 | Le doute | Un service que la requête ne nomme pas (champ absent, pas une chaîne), un lien qu'aucun service déclaré ne porte (`directory.ErrLinkUnattached`) : refusés, jamais « inconnu, donc libre ». Un identifiant propre et inconnu en base passe la porte : la route répond `404` |
 
@@ -9732,6 +9780,7 @@ l'acteur de l'apply et avec son `apply_id`.
 | Retirer une machine (sans historique) | `machine.delete` | La machine | `hostname`, `address` |
 | Déclarer, retirer l'hôte Proxmox d'une machine | `machine.proxmox_set`, `machine.proxmox_unset` | La machine qui porte l'hôte | `token_id` (ses quatre premiers caractères), `host` (l'hôte et le port, sans le schéma ni le chemin), `pinned` (`yes` ou `no`) ; au retrait, rien. **Ni l'adresse complète ni le secret** |
 | Projet | `project.create`, `.update`, `.delete` | Le projet | `title` |
+| Environnement | `environment.create`, `.delete` | L'environnement | `project_id`, `project` |
 | Service déclaré | `service.create`, `.update`, `.delete`, `.review` | Le service | `machine_id`, `nature`, `origin`, `units` ; pour `.create` et `.update` d'une déclaration, `fields` (les champs changés, `directory.Classify`) |
 | Remise refusée | `service.restore_refused` | Le service | `key` (le refus de l'annuaire), `service_id`, `run_id` ; acteur `rule`/`deploy` |
 | Prise en main | `service.manage` | Le service | `machine_id`, `folder`, `compose_project`, `trigger` (`deploy` ; « Confirmer » de T06-14 à venir) |

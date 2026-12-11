@@ -66,3 +66,21 @@ describe("R-OBJ-10", () => {
     expect(text).toMatch(/environnement/i);
   });
 });
+
+// C2 critère 6 : avant un deuxième environnement le projet n'affiche aucun
+// sélecteur ; après, il l'affiche, le principal choisi d'abord.
+describe("C2", () => {
+  // Le sélecteur est ce qui nomme les environnements : les noms n'en
+  // paraissent nulle part ailleurs sur la page.
+  test("TestR_C2_10_OneEnvironmentShowsNoSelector : un seul environnement, aucun sélecteur", () => {
+    shown.project = docs;
+    expect(renderProject()).not.toMatch(/production/);
+  });
+
+  test("TestR_C2_10_TwoEnvironmentsShowTheSelector : le deuxième environnement fait paraître le sélecteur", () => {
+    shown.project = { ...docs, environments: [...docs.environments, { id: "env_staging", name: "staging", main: false, service_ids: [] }] };
+    const text = renderProject();
+    expect(text).toContain("production");
+    expect(text).toContain("staging");
+  });
+});

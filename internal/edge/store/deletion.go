@@ -27,8 +27,14 @@ type planQuery struct {
 // componentsShowing liste les composants de statut dont un membre vise
 // l'objet par la colonne donnée, une constante de ce fichier.
 func componentsShowing(column string) string {
+	return componentsShowingWhere(column + ` = ?`)
+}
+
+// componentsShowingWhere liste les composants dont un membre répond à la
+// condition, une constante de ce fichier.
+func componentsShowingWhere(condition string) string {
 	return `SELECT id, name FROM status_components
-		WHERE id IN (SELECT component_id FROM status_component_members WHERE ` + column + ` = ?)
+		WHERE id IN (SELECT component_id FROM status_component_members WHERE ` + condition + `)
 		ORDER BY position, name, id`
 }
 
@@ -139,12 +145,7 @@ func (db *DB) ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan
 func projectDeletionPlan(ctx context.Context, db planQuerier, id string) (deletion.Plan, error) {
 	plan, err := readPlan(ctx, db, id,
 		[]planQuery{
-			// Non rangé, un service ne porte le nom d'aucun autre de sa
-			// machine, rangé ou non.
-			{deletion.KindNameClashes, `SELECT DISTINCT s.id, s.name FROM declared_services s JOIN declared_services other
-				ON other.machine_id = s.machine_id AND other.name = s.name AND other.id != s.id
-				WHERE s.environment_id IN (SELECT id FROM environments WHERE project_id = ?)
-				ORDER BY s.name, s.id`},
+			{deletion.KindNameClashes, unplacedNameClashes(`s.environment_id IN (SELECT id FROM environments WHERE project_id = ?)`)},
 		},
 		[]planQuery{
 			{deletion.KindPublications, `SELECT COUNT(*) FROM projects WHERE id = ? AND slug IS NOT NULL`},
@@ -169,6 +170,55 @@ func projectDeletionPlan(ctx context.Context, db planQuerier, id string) (deleti
 	retained.Block(deletion.KindDeployedServices, deployed)
 	plan.Blockers = append(retained.Blockers, plan.Blockers...)
 	return plan, nil
+}
+
+// unplacedNameClashes liste les services du périmètre qui, non rangés,
+// porteraient le nom d'un autre service de leur machine, rangé ou non
+// (R-C1-3). Le périmètre est une condition fixe du code sur l'alias s, dont
+// l'unique paramètre est l'objet retiré.
+func unplacedNameClashes(scope string) string {
+	return `SELECT DISTINCT s.id, s.name FROM declared_services s JOIN declared_services other
+		ON other.machine_id = s.machine_id AND other.name = s.name AND other.id != s.id
+		WHERE ` + scope + `
+		ORDER BY s.name, s.id`
+}
+
+// leavingServices : les services d'un environnement qui partent avec lui, ses
+// déclarations gérées ou libres (managedCondition). Les observés restent,
+// non rangés.
+const leavingServices = `SELECT id FROM declared_services WHERE environment_id = ? AND ` + managedCondition
+
+// leftDeclaredCondition : le service a quitté « declared », un déploiement
+// l'a écrit sur sa machine (R-C2-10). Une condition fixe du code.
+const leftDeclaredCondition = `life != 'declared'`
+
+// EnvironmentDeletionPlan : un environnement est retenu par un service qui a
+// quitté « declared », jugé service par service (R-C2-10) ; par ce qui vise
+// un service qui partirait avec lui, sondes et composants de statut ; et par
+// un service observé qui, non rangé, porterait le nom d'un autre de sa
+// machine (R-C1-3). Sinon ses déclarations gérées partent avec lui, ses
+// services observés restent, non rangés.
+func (db *DB) EnvironmentDeletionPlan(ctx context.Context, id string) (deletion.Plan, error) {
+	return environmentDeletionPlan(ctx, db.sql, id)
+}
+
+func environmentDeletionPlan(ctx context.Context, db planQuerier, id string) (deletion.Plan, error) {
+	return readPlan(ctx, db, id,
+		[]planQuery{
+			{deletion.KindStartedServices, `SELECT id, name FROM declared_services
+				WHERE environment_id = ? AND ` + leftDeclaredCondition + ` ORDER BY name, id`},
+			{deletion.KindProbes, `SELECT id, name FROM probes WHERE service_id IN (` + leavingServices + `) ORDER BY name, id`},
+			{deletion.KindComponents, componentsShowingWhere(`service_id IN (` + leavingServices + `)`)},
+			{deletion.KindNameClashes, unplacedNameClashes(`s.environment_id = ? AND NOT (s.` + managedCondition + `)`)},
+		},
+		[]planQuery{
+			{deletion.KindDeclaredServices, `SELECT COUNT(*) FROM (` + leavingServices + `)`},
+			{deletion.KindUnits, `SELECT COUNT(*) FROM service_units WHERE service_id IN (` + leavingServices + `)`},
+			{deletion.KindSilences, `SELECT COUNT(*) FROM mutes WHERE service_id IN (` + leavingServices + `)`},
+		},
+		[]planQuery{
+			{deletion.KindProjectLinks, `SELECT COUNT(*) FROM declared_services WHERE environment_id = ? AND NOT (` + managedCondition + `)`},
+		})
 }
 
 // ProbeDeletionPlan : la sonde est retenue par une page publique qui

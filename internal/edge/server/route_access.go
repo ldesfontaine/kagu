@@ -16,7 +16,7 @@ var apiTokenRoutes = []string{
 	"GET /api/session", "GET /api/counts",
 	"GET /api/machines", "GET /api/machines/{id}", "GET /api/machines/{id}/network", "GET /api/machines/{id}/resources",
 	"GET /api/machines/{id}/proxmox", "GET /api/machines/tokens/{id}/progress",
-	"GET /api/machines/{id}/exposure",
+	"GET /api/machines/{id}/exposure", "GET /api/machines/{id}/maintenance",
 	"GET /api/firewalls", "GET /api/firewalls/{id}", "GET /api/firewalls/{id}/rules",
 	"GET /api/firewalls/{id}/interfaces", "GET /api/firewalls/{id}/leases", "GET /api/firewalls/{id}/flows",
 	"GET /api/containers", "GET /api/containers/{id}", "GET /api/containers/{id}/logs",
