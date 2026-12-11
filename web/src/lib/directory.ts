@@ -1,4 +1,4 @@
-import type { Capability, Category, DataMount, DeclaredService, Nature, Origin, Project, ProposalResponse, SecretVariable, ServiceBindings, ServiceRequest, ServiceUnit, UnitComposeFields, UpdatePolicy } from "../api/directory";
+import type { Capability, Category, DataMount, DeclaredService, FileRequest, Nature, Origin, Project, ProposalResponse, SecretVariable, ServiceBindings, ServiceRequest, ServiceUnit, UnitComposeFields, UpdatePolicy } from "../api/directory";
 import type { ApiError } from "../api/client";
 import type { Translate } from "../i18n/context";
 
@@ -31,6 +31,9 @@ export interface UnitFormValues {
   compose: UnitComposeFields;
   // Ce que l'opérateur veut des mises à jour de l'unité ; un binaire n'en a pas.
   updatePolicy: UpdatePolicy;
+  // Les fichiers de configuration que la création déclare (D4) ; absents, la
+  // requête n'en dit rien et une unité gardée garde les siens.
+  files?: FileRequest[];
 }
 
 export interface ServiceFormValues {
@@ -249,6 +252,7 @@ export function serviceRequestOf(values: ServiceFormValues): ServiceRequest {
       ...(isBinary ? emptyComposeFields() : composeFieldsOf(unit.compose)),
       // La politique ne vaut que pour un conteneur : un binaire se suit.
       update_policy: isBinary ? "watch" : unit.updatePolicy,
+      ...(unit.files === undefined ? {} : { files: unit.files }),
     })),
     environment_id: values.environmentID,
     secret_variables: values.variables,

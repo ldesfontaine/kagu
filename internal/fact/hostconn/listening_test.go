@@ -121,9 +121,10 @@ func TestR_D5_13_AMissingTcp6StillWritesTheKey(t *testing.T) {
 	}
 }
 
-// Sécurité : la clé ne porte ni compte, ni processus, ni adresse (une
-// machine qui écoute sur une adresse dit « address », pas laquelle).
-func TestR_D5_13_ListeningCarriesNoAccountNorAddress(t *testing.T) {
+// Sécurité : la clé ne porte ni processus ni adresse (une machine qui écoute
+// sur une adresse dit « address », pas laquelle) ; le compte est un nom de
+// compte, jamais un uid ni un chemin.
+func TestR_D5_13_ListeningCarriesNoProcessNorAddress(t *testing.T) {
 	raw, err := json.Marshal(Read(fake(writeProc(t, listeningTCP, listeningTCP6))))
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +140,7 @@ func TestR_D5_13_ListeningCarriesNoAccountNorAddress(t *testing.T) {
 	}
 	for _, line := range parsed.Listening {
 		for key := range line {
-			if !slices.Contains([]string{"port", "reach", "protocol"}, key) {
+			if !slices.Contains([]string{"port", "reach", "protocol", "account"}, key) {
 				t.Errorf("listening line %v carries %q", line, key)
 			}
 		}
@@ -253,5 +254,101 @@ func TestHoldersOf_NamesTheAccountsThatListenOnThePorts(t *testing.T) {
 	}
 	if _, err := HoldersOf(Source{ProcNet: t.TempDir() + "/absent"}, []int{80}); err == nil {
 		t.Fatal("an unreadable table says the ports are free")
+	}
+}
+
+// Les tables UDP du noyau : l'état 07 sans pair est une socket liée ; 01 est
+// une socket connectée à un pair, qui n'écoute pas.
+const listeningUDP = `   0: 00000000:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 51 2 0
+   1: 0100007F:1F90 00000000:0000 07 00000000:00000000 00:00000000 00000000   990        0 52 2 0
+   2: 0A01A8C0:0044 1401A8C0:0043 01 00000000:00000000 00:00000000 00000000     0        0 53 2 0
+   3: 0A01A8C0:1388 00000000:0000 07 00000000:00000000 00:00000000 00000000  4242        0 54 2 0
+`
+
+const listeningUDP6 = `   0: 00000000000000000000000000000000:01BB 00000000000000000000000000000000:0000 07 00000000:00000000 00:00000000 00000000  1001        0 61 2 0
+   1: 00000000000000000000000000000000:0035 00000000000000000000000000000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 62 2 0
+`
+
+func writeUDP(t *testing.T, dir, udp, udp6 string) {
+	t.Helper()
+	for name, body := range map[string]string{"udp": udp, "udp6": udp6} {
+		if err := os.WriteFile(dir+"/"+name, []byte(header+body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// R-E2-1 : un port UDP lié sans pair est relevé, avec son protocole et son
+// compte (uid 4242, sans nom connu : « uid-4242 »). Une socket connectée
+// (état 01) n'écoute pas ; le port 53 d'IPv4 et celui d'IPv6 n'en font qu'une
+// ligne ; le port TCP 80 et un port UDP égal restent deux lignes.
+func TestR_E2_1_AnUnconnectedUDPPortIsReported(t *testing.T) {
+	dir := writeProc(t, listeningTCP, listeningTCP6)
+	writeUDP(t, dir, listeningUDP, listeningUDP6)
+	report := Read(fake(dir))
+	if report.Listening == nil {
+		t.Fatal("a readable table writes the listening key")
+	}
+	want := []Listener{
+		{Port: 22, Reach: ReachAddress, Protocol: ProtocolTCP, Account: "root"},
+		{Port: 53, Reach: ReachAny, Protocol: ProtocolUDP, Account: "root"},
+		{Port: 80, Reach: ReachAny, Protocol: ProtocolTCP, Account: "root"},
+		{Port: 443, Reach: ReachAny, Protocol: ProtocolTCP, Account: "root"},
+		{Port: 443, Reach: ReachAny, Protocol: ProtocolUDP, Account: "forgejo"},
+		{Port: 5000, Reach: ReachAddress, Protocol: ProtocolUDP, Account: "uid-4242"},
+		{Port: 8080, Reach: ReachLoopback, Protocol: ProtocolTCP, Account: "uid-990"},
+		{Port: 8080, Reach: ReachLoopback, Protocol: ProtocolUDP, Account: "uid-990"},
+	}
+	if !slices.Equal(*report.Listening, want) {
+		t.Fatalf("listening = %+v, want %+v", *report.Listening, want)
+	}
+	if err := report.Validate(); err != nil {
+		t.Errorf("what the agent reads, the server accepts: %v", err)
+	}
+	if len(report.Connections) != 0 {
+		t.Errorf("a UDP socket is not a connection: %+v", report.Connections)
+	}
+}
+
+// udp et udp6 manquants (noyau sans UDP, IPv6 coupé) ne rendent pas la clé
+// inconnue : tcp suffit, comme pour tcp6.
+func TestR_E2_1_MissingUDPTablesStillWriteTheKey(t *testing.T) {
+	report := Read(fake(writeProc(t, listeningTCP, listeningTCP6)))
+	if report.Listening == nil || len(*report.Listening) != 4 {
+		t.Fatalf("listening = %+v", report.Listening)
+	}
+}
+
+// Les ports UDP ne tiennent pas un port du proxy et ne s'ajoutent pas aux
+// détenteurs de setup : HoldersOf ne nomme que l'écoute TCP.
+func TestR_E2_1_HoldersOfIgnoresUDP(t *testing.T) {
+	dir := writeProc(t, listeningTCP, listeningTCP6)
+	writeUDP(t, dir, listeningUDP, listeningUDP6)
+	holders, err := HoldersOf(fake(dir), []int{443})
+	if err != nil || !slices.Equal(holders, []string{"root"}) {
+		t.Fatalf("holders %v, %v", holders, err)
+	}
+}
+
+// Le serveur ne croit pas l'agent : un protocole inconnu, ou un compte qui
+// n'en est pas un, refuse le rapport en entier ; un agent d'avant (sans
+// protocole ni compte) reste accepté.
+func TestR_E2_1_TheServerRejudgesProtocolAndAccount(t *testing.T) {
+	for name, line := range map[string]string{
+		"an older agent": `{"port":80,"reach":"any"}`,
+		"udp":            `{"port":53,"reach":"any","protocol":"udp","account":"root"}`,
+	} {
+		if err := reportWith(t, `{"available":true,"connections":[],"listening":[`+line+`]}`).Validate(); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+	}
+	for name, line := range map[string]string{
+		"unknown protocol":  `{"port":53,"reach":"any","protocol":"sctp"}`,
+		"account is a path": `{"port":53,"reach":"any","protocol":"udp","account":"../etc"}`,
+		"account too long":  `{"port":53,"reach":"any","protocol":"udp","account":"` + strings.Repeat("a", 40) + `"}`,
+	} {
+		if reportWith(t, `{"available":true,"connections":[],"listening":[`+line+`]}`).Validate() == nil {
+			t.Errorf("%s: report accepted", name)
+		}
 	}
 }
