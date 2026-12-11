@@ -39,6 +39,7 @@ GET /api/machines/{id}/probes
 GET /api/machines/{id}/ssh-keys
 GET /api/machines/{id}/exposure
 GET /api/machines/{id}/systemd-units
+GET /api/machines/{id}/maintenance
 GET /api/machines/{id}/proxmox
 PUT /api/machines/{id}/proxmox
 POST /api/machines/{id}/actions/remove-proxmox
