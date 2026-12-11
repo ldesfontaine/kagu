@@ -210,3 +210,131 @@ func TestR_SECULISTE_3_AnUnreadableListFailsClosedWithoutAnswer(t *testing.T) {
 		}
 	}
 }
+
+// contentList is a made-up list with one content rule, like the migrations'.
+const contentList = `migrations/.*\.sql :: \b(agents|agents_[a-z]+)\b
+ghost/.*\.sql :: \bagents\b
+`
+
+func TestR_SECULISTE_5_AContentRuleCatchesOnlyTheFilesThatNameTheTable(t *testing.T) {
+	setup := func(dir string) {
+		writeSample(t, dir, "migrations/001_first.sql", "CREATE TABLE agents (id INTEGER);\n")
+		writeSample(t, dir, "migrations/002_second.sql", "CREATE TABLE service_units (id INTEGER);\n")
+		writeSample(t, dir, "migrations/003_third.sql", "ALTER TABLE agents_new ADD x;\n")
+		writeSample(t, dir, "list.txt", contentList)
+	}
+	cases := []struct {
+		name     string
+		change   func(dir string)
+		exit     int
+		contains []string
+		absent   []string
+	}{
+		{
+			name: "a migration that names the table is caught",
+			change: func(dir string) {
+				setup(dir)
+				writeSample(t, dir, "migrations/001_first.sql", "CREATE TABLE agents (id INTEGER, x TEXT);\n")
+			},
+			exit:     3,
+			contains: []string{"migrations/001_first.sql  <-  migrations/.*\\.sql :: ", "arbitre : oui"},
+		},
+		{
+			name: "a migration that names only another table is not caught",
+			change: func(dir string) {
+				setup(dir)
+				writeSample(t, dir, "migrations/002_second.sql", "CREATE TABLE service_units (id INTEGER, x TEXT);\n")
+			},
+			exit:     0,
+			contains: []string{"arbitre : non"},
+			absent:   []string{"002_second"},
+		},
+		{
+			name: "the same change touching both is caught for the first only",
+			change: func(dir string) {
+				setup(dir)
+				writeSample(t, dir, "migrations/002_second.sql", "service_units x\n")
+				writeSample(t, dir, "migrations/003_third.sql", "ALTER TABLE agents_new ADD y;\n")
+			},
+			exit:     3,
+			contains: []string{"migrations/003_third.sql  <-"},
+			absent:   []string{"002_second"},
+		},
+		{
+			name: "a deleted migration is read in the base version",
+			change: func(dir string) {
+				setup(dir)
+				if err := os.Remove(filepath.Join(dir, "migrations/001_first.sql")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			exit:     3,
+			contains: []string{"migrations/001_first.sql  <-"},
+		},
+		{
+			name: "a deleted migration that never named the table is not caught",
+			change: func(dir string) {
+				setup(dir)
+				if err := os.Remove(filepath.Join(dir, "migrations/002_second.sql")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			exit:     0,
+			contains: []string{"arbitre : non"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			// The base commit must hold the migrations and the list: build it by hand.
+			gitIn(t, dir, "init", "-q", "-b", "base")
+			setup(dir)
+			gitIn(t, dir, "add", "-A")
+			gitIn(t, dir, "commit", "-q", "-m", "base")
+			gitIn(t, dir, "checkout", "-q", "-b", "work")
+			c.change(dir)
+			gitIn(t, dir, "add", "-A")
+			gitIn(t, dir, "commit", "-q", "-m", "work", "--allow-empty")
+			output, exit := runArbiter(t, dir, "list.txt")
+			if exit != c.exit {
+				t.Fatalf("exit %d, want %d\n%s", exit, c.exit, output)
+			}
+			for _, want := range c.contains {
+				if !strings.Contains(output, want) {
+					t.Errorf("output lacks %q:\n%s", want, output)
+				}
+			}
+			for _, unwanted := range c.absent {
+				if strings.Contains(output, unwanted) {
+					t.Errorf("output has %q:\n%s", unwanted, output)
+				}
+			}
+		})
+	}
+}
+
+func TestR_SECULISTE_5_AContentLineWhosePathCatchesNothingIsDead(t *testing.T) {
+	dir := fakeRepo(t, func(dir string) {
+		writeSample(t, dir, "migrations/001_first.sql", "agents\n")
+		writeSample(t, dir, "list.txt", contentList)
+	})
+	output, exit := runArbiter(t, dir, "list.txt")
+	if exit != 3 {
+		t.Fatalf("exit %d, want 3\n%s", exit, output)
+	}
+	if !strings.Contains(output, "ligne morte : list.txt:2 ghost/.*\\.sql :: ") {
+		t.Errorf("dead content line not reported:\n%s", output)
+	}
+	if strings.Count(output, "ligne morte") != 1 {
+		t.Errorf("want exactly one dead line:\n%s", output)
+	}
+}
+
+func TestR_SECULISTE_5_AnInvalidContentPatternFailsClosedWithoutAnswer(t *testing.T) {
+	dir := fakeRepo(t, func(dir string) { writeSample(t, dir, "app/vault/seal.go", "package vault // x\n") })
+	writeSample(t, dir, "broken.txt", "app/vault/.*\\.go :: (unclosed\n")
+	output, exit := runArbiter(t, dir, "broken.txt")
+	if exit != 2 || strings.Contains(output, "arbitre :") {
+		t.Errorf("exit %d, want 2 without answer:\n%s", exit, output)
+	}
+}
