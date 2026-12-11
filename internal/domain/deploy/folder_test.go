@@ -31,7 +31,7 @@ func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, stri
 
 func (f *fakeDeclarations) SetUnitImage(context.Context, string, string, string) error { return nil }
 
-func (f *fakeDeclarations) AnnounceImages(context.Context, string, directory.Service) error {
+func (f *fakeDeclarations) AnnounceImages(context.Context, string, directory.Service, directory.ImageVia) error {
 	return nil
 }
 

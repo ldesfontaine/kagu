@@ -60,8 +60,8 @@ type Declarations interface {
 	OfferedVersion(ctx context.Context, unitID string) (version, digest string, offered bool, err error)
 	SetUnitImage(ctx context.Context, unitID, version, digest string) error
 	// AnnounceImages dit les images qu'un ordre a écrites avec son run : la
-	// déclaration d'avant est before.
-	AnnounceImages(ctx context.Context, serviceID string, before directory.Service) error
+	// déclaration d'avant est before, via le geste qui l'a demandé.
+	AnnounceImages(ctx context.Context, serviceID string, before directory.Service, via directory.ImageVia) error
 	ManageService(ctx context.Context, serviceID string, trigger directory.ManageTrigger) (directory.Service, error)
 	// Adoption lit la proposition de prise en main d'un service, AdoptService
 	// la confirme : rangé et pris en main d'un geste (T06-14).
@@ -433,7 +433,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 		}
 		image.Digest = offeredDigest
 	}
-	return s.DeployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, audit.ActorFrom(ctx))
+	return s.deployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, audit.ActorFrom(ctx), directory.ViaUpgrade)
 }
 
 // DeployImages fait prendre à des unités d'un service déployé une version et
@@ -447,8 +447,14 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // mêmes images pendant que la version est en cours ou active rend son run
 // (R-D8-5) : le nom de la version n'y compte pas. origin est qui demande
 // (l'opérateur, un jeton) : il devient l'acteur du geste, que la version
-// recopie comme auteur et que le journal nomme.
+// recopie comme auteur et que le journal nomme. L'audit dit « service.deploy »
+// (Upgrade, lui, dit « upgrade »).
 func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor) (action.Run, error) {
+	return s.deployImages(ctx, serviceID, images, origin, directory.ViaServiceDeploy)
+}
+
+// deployImages est le geste de DeployImages ; via est ce que l'audit en dit.
+func (s *Service) deployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor, via directory.ImageVia) (action.Run, error) {
 	ctx = audit.WithActor(ctx, origin)
 	plan, err := s.judgeImagesDeploy(ctx, serviceID)
 	if err != nil {
@@ -474,7 +480,7 @@ func (s *Service) DeployImages(ctx context.Context, serviceID string, images map
 		return action.Run{}, action.ErrMachineOffline
 	}
 	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
-		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, pins),
+		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, pins, via),
 	})
 }
 
@@ -564,10 +570,10 @@ func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Servic
 // déclaration changée se dit comme une édition ; un ordre jamais livré
 // (undelivered, la version est déjà en échec) remet les images d'avant, que
 // la transaction du run avait écrites.
-func (s *Service) settleImages(before directory.Service, pins []container.UnitImage) func(context.Context, action.Run) {
+func (s *Service) settleImages(before directory.Service, pins []container.UnitImage, via directory.ImageVia) func(context.Context, action.Run) {
 	return func(ctx context.Context, run action.Run) {
 		if run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
-			if err := s.declarations.AnnounceImages(ctx, before.ID, before); err != nil {
+			if err := s.declarations.AnnounceImages(ctx, before.ID, before, via); err != nil {
 				s.logger.Error("announce deployed images", "run_id", run.ID, "service_id", before.ID, "error", err)
 			}
 			return

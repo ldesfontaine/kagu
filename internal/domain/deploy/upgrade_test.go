@@ -46,6 +46,8 @@ type world struct {
 	sentJSON    []json.RawMessage
 	// Les versions du service ; upgradeBench pose une active.
 	releases []deploy.Release
+	// Le geste que chaque annonce d'images a nommé.
+	announcedVia []directory.ImageVia
 }
 
 func (w *world) ListServiceReleases(context.Context, string) ([]deploy.Release, error) {
@@ -156,7 +158,12 @@ func (w *world) SetUnitImage(_ context.Context, unitID, version, digest string) 
 	return nil
 }
 
-func (w *world) AnnounceImages(context.Context, string, directory.Service) error { return nil }
+func (w *world) AnnounceImages(_ context.Context, _ string, _ directory.Service, via directory.ImageVia) error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	w.announcedVia = append(w.announcedVia, via)
+	return nil
+}
 
 // writeImage écrit l'image d'une unité et note l'écriture ; l'appelant tient
 // le verrou du banc.
@@ -845,5 +852,25 @@ func TestDeployImages_AnUndeliveredOrderPutsThePinsBack(t *testing.T) {
 	}
 	if w.releases[0].State != deploy.ReleaseFailed {
 		t.Fatalf("release %+v", w.releases[0])
+	}
+}
+
+// FIX-T1110-AUDIT : le geste qui change les images dit son nom à l'audit :
+// DeployImages « service.deploy », Upgrade « upgrade ».
+func TestR_AUDIT_ImagesAnnouncementNamesTheCaller(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	if _, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, operatorOrigin); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.announcedVia; len(got) != 1 || got[0] != directory.ViaServiceDeploy {
+		t.Fatalf("DeployImages announced %v, want [service.deploy]", got)
+	}
+
+	service, w = upgradeBench(t, nil)
+	if _, err := service.Upgrade(context.Background(), dbUnitID, "16.5"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.announcedVia; len(got) != 1 || got[0] != directory.ViaUpgrade {
+		t.Fatalf("Upgrade announced %v, want [upgrade]", got)
 	}
 }
