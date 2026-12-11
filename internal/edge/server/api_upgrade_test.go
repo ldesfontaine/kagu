@@ -12,6 +12,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
@@ -38,7 +39,16 @@ func upgradeSetup(t *testing.T, server *testServer, rights string) (serviceID, d
 	if got := server.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &finished}); got.Code != http.StatusNoContent {
 		t.Fatalf("deploy result: %d %s", got.Code, got.Body.String())
 	}
-	// Le projet Compose et le dossier que le déploiement a figés (R-D1-7).
+	server.offer(t, session, "")
+	return serviceID, server.unitIDOf(t, serviceID, "db"), session
+}
+
+// offer fait voir à l'agent le conteneur de la base, et dire que 16.5 suit
+// postgres:16.4, avec l'empreinte qu'il a lue pour ce tag au registre (vide :
+// il ne l'a pas lue).
+func (ts *testServer) offer(t *testing.T, session *machine.Session, newerDigest string) {
+	t.Helper()
+	// Le projet Compose et le dossier que le déploiement fige (R-D1-7).
 	database := container.Observed{
 		ContainerID: strings.Repeat("b", 64), Name: "nextcloud-db-1", Group: "cloud_nextcloud-production", Image: "postgres:16.4",
 		ComposeService: "db", ComposeDir: "/srv/workspace/cloud/nextcloud-production", State: container.StateRunning, CreatedAt: testNow,
@@ -46,12 +56,11 @@ func upgradeSetup(t *testing.T, server *testServer, rights string) (serviceID, d
 	inventory := container.Report{Complete: true, Inventory: []container.Observed{database}}
 	checks := update.Report{Results: []update.Result{{
 		Image: "postgres:16.4", CheckedAt: testNow, Outcome: update.OutcomeOK,
-		LocalDigest: "sha256:" + strings.Repeat("1", 64), RemoteDigest: "sha256:" + strings.Repeat("1", 64), NewerTag: "16.5",
+		LocalDigest: "sha256:" + strings.Repeat("1", 64), RemoteDigest: "sha256:" + strings.Repeat("1", 64), NewerTag: "16.5", NewerDigest: newerDigest,
 	}}}
-	if got := server.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Services: &inventory, Images: &checks}); got.Code != http.StatusNoContent {
+	if got := ts.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Services: &inventory, Images: &checks}); got.Code != http.StatusNoContent {
 		t.Fatalf("signal: %d %s", got.Code, got.Body.String())
 	}
-	return serviceID, server.unitIDOf(t, serviceID, "db"), session
 }
 
 // makeServiceRollbackCapable : l'agent dit, à l'ouverture de son flux, qu'il
@@ -175,7 +184,8 @@ func TestUpgrade_RefusesWhatTheStateForbidsAndWritesNothing(t *testing.T) {
 		t.Fatalf("watch: %d", got.Code)
 	}
 
-	// Une empreinte épinglée appartient à l'ancien tag.
+	// Une empreinte épinglée appartient à l'ancien tag : sans celle que
+	// l'agent a lue pour le nouveau, refusée.
 	found, err := server.db.GetDeclaredService(context.Background(), serviceID)
 	if err != nil {
 		t.Fatal(err)
@@ -196,20 +206,91 @@ func TestUpgrade_RefusesWhatTheStateForbidsAndWritesNothing(t *testing.T) {
 	call(unitID, version, http.StatusConflict, "machine.offline")
 }
 
+// Une unité épinglée passe par la route de montée à la version offerte, avec
+// l'empreinte que l'agent a lue pour elle : on ne retire pas l'épingle à la
+// main, et le compose qui part l'épingle à la nouvelle.
+func TestUpgrade_APinnedUnitMovesWithTheOfferedDigest(t *testing.T) {
+	server := newTestServer(t)
+	serviceID, unitID, session := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
+	found, err := server.db.GetDeclaredService(context.Background(), serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := found.Definition()
+	pinned.Units[1].Digest = "sha256:" + strings.Repeat("a", 64)
+	if _, err := server.directory.UpdateService(context.Background(), serviceID, pinned); err != nil {
+		t.Fatal(err)
+	}
+	newer := "sha256:" + strings.Repeat("e", 64)
+	server.offer(t, session, newer)
+
+	sent := callAPI(server.Server, http.MethodPost, "/api/directory/units/"+unitID+"/actions/upgrade", map[string]any{"version": "16.5"})
+
+	if sent.Code != http.StatusCreated || !strings.Contains(sent.Body.String(), "postgres:16.5@"+newer) {
+		t.Fatalf("upgrade: %d %s", sent.Code, sent.Body.String())
+	}
+	unit, err := server.db.GetUnit(context.Background(), unitID)
+	if err != nil || unit.Version != "16.5" || unit.Digest != newer {
+		t.Fatalf("unit %+v %v", unit, err)
+	}
+}
+
+// R-D2-2 par la route : machine hors ligne, 409 et rien d'écrit, ni version
+// déclarée, ni version du service, ni run.
+func TestR_D2_2_TheUpgradeRouteOfAnOfflineMachineWritesNothing(t *testing.T) {
+	server := newTestServer(t)
+	serviceID, unitID, session := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
+	releases, err := server.db.ListServiceReleases(context.Background(), serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := server.db.ListActionRuns(context.Background(), action.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.machines.Disconnect(session)
+
+	got := callAPI(server.Server, http.MethodPost, "/api/directory/units/"+unitID+"/actions/upgrade", map[string]any{"version": "16.5"})
+
+	if got.Code != http.StatusConflict || errorCode(t, got) != "machine.offline" {
+		t.Fatalf("offline: %d %s", got.Code, got.Body.String())
+	}
+	after, err := server.db.ListServiceReleases(context.Background(), serviceID)
+	if err != nil || len(after) != len(releases) {
+		t.Fatalf("releases %d -> %d (%v): a release was written", len(releases), len(after), err)
+	}
+	afterRuns, err := server.db.ListActionRuns(context.Background(), action.Query{Limit: 100})
+	if err != nil || len(afterRuns) != len(runs) {
+		t.Fatalf("runs %d -> %d (%v): a run was written", len(runs), len(afterRuns), err)
+	}
+	if server.versionOf(t, unitID) != "16.4" {
+		t.Fatal("the declared version moved")
+	}
+}
+
 // Sans le droit docker.update, ou avant le premier déploiement, rien non plus.
 func TestUpgrade_RefusesWithoutTheRightOrBeforeTheFirstDeployment(t *testing.T) {
 	server := newTestServer(t)
 	_, unitID, _ := upgradeSetup(t, server, "observe,docker.deploy")
 	got := callAPI(server.Server, http.MethodPost, "/api/directory/units/"+unitID+"/actions/upgrade", map[string]any{"version": "16.5"})
-	if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.right_missing" || server.versionOf(t, unitID) != "16.4" {
-		t.Fatalf("without the right: %d %s", got.Code, got.Body.String())
+	// La raison donne la ligne grant (A3, B-6) : le droit, sa machine, et la
+	// ligne constante que root colle (R-DROIT-8), jamais « ré-enrôler ».
+	var refused apiError
+	decodeAPI(t, got, &refused)
+	wantFix := fixJSON{Right: "docker.update", Machine: remoteID, Command: agentpolicy.PendingLine()}
+	if got.Code != http.StatusConflict || refused.Error != "deploy.right_missing" || refused.Fix == nil || *refused.Fix != wantFix || server.versionOf(t, unitID) != "16.4" {
+		t.Fatalf("without the right: %d %s, want the fix %+v", got.Code, got.Body.String(), wantFix)
 	}
 
+	// Jamais déployé, le service n'a aucun conteneur rattaché, donc pas
+	// d'offre : refusé avant DeployImages, qui dirait deploy.not_deployed
+	// (TestUpgrade_EachRefusalWritesNothing, « never deployed »).
 	fresh := newTestServer(t)
-	serviceID := deploySetup(t, fresh, "observe,docker.deploy,docker.update")
+	serviceID, freshSession := deploySetupSession(t, fresh, "observe,docker.deploy,docker.update")
+	fresh.offer(t, freshSession, "")
 	freshUnit := fresh.unitIDOf(t, serviceID, "db")
 	got = callAPI(fresh.Server, http.MethodPost, "/api/directory/units/"+freshUnit+"/actions/upgrade", map[string]any{"version": "16.5"})
-	if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.not_deployed" || fresh.versionOf(t, freshUnit) != "16.4" {
+	if got.Code != http.StatusConflict || errorCode(t, got) != "deploy.version_not_offered" || fresh.versionOf(t, freshUnit) != "16.4" || fresh.updateOrders(t) != 0 {
 		t.Fatalf("before the first deployment: %d %s", got.Code, got.Body.String())
 	}
 }
@@ -231,7 +312,7 @@ func TestUpgrade_AHostileTagIsNeverOfferedNorWritten(t *testing.T) {
 		if got := server.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Images: &checks}); got.Code != http.StatusNoContent {
 			t.Fatalf("signal %q: %d %s", tag, got.Code, got.Body.String())
 		}
-		offered, ok, err := server.directory.OfferedVersion(context.Background(), unitID)
+		offered, _, ok, err := server.directory.OfferedVersion(context.Background(), unitID)
 		if err != nil || ok {
 			t.Fatalf("%q reported by the agent became an offer: %q %v", tag, offered, err)
 		}
@@ -245,23 +326,14 @@ func TestUpgrade_AHostileTagIsNeverOfferedNorWritten(t *testing.T) {
 	}
 }
 
-// failingSender : l'ordre ne part pas. afterLock : la machine tombe après
-// l'écriture du run, verrou pris (Locked appelé, livraison manquée) ; sinon
-// avant : rien n'est écrit.
-type failingSender struct {
-	afterLock bool
-}
+// failingSender : l'ordre ne part pas, rien n'est écrit.
+type failingSender struct{}
 
-func (f failingSender) SendAndAwait(context.Context, action.ServiceOrder, time.Duration) (action.Result, error) {
+func (failingSender) SendAndAwait(context.Context, action.ServiceOrder, time.Duration) (action.Result, error) {
 	return action.Result{}, action.ErrMachineOffline
 }
 
-func (f failingSender) SendForService(ctx context.Context, order action.ServiceOrder) (action.Run, error) {
-	if f.afterLock && order.Locked != nil {
-		order.Locked(ctx, action.Run{
-			ID: "run_failing", Kind: order.Kind, MachineID: order.MachineID, ServiceID: order.ServiceID, State: action.StateQueued,
-		})
-	}
+func (failingSender) SendForService(context.Context, action.ServiceOrder) (action.Run, error) {
 	return action.Run{}, action.ErrMachineOffline
 }
 
@@ -294,35 +366,31 @@ func unitGap(t *testing.T, server *testServer, unitID string) (state, reason str
 	return "", ""
 }
 
-// L'envoi échoue après l'écriture : la version déclarée reste la nouvelle,
-// l'écart de l'annuaire montre l'unité divergente (le conteneur tourne
-// toujours l'ancien tag), et le service se redéploie : le plan propose
-// « Redéployer » avec le compose du nouveau tag, et l'ordre part.
-func TestUpgrade_AFailedSendLeavesADivergedUnitToRedeploy(t *testing.T) {
+// L'ordre est écrit avec la nouvelle version, puis il n'arrive jamais (aucun
+// flux pour le porter) : le run finit en échec, la version aussi, et l'annuaire
+// retrouve l'image d'avant (R-D2-2). Rien ne reste divergent.
+func TestUpgrade_AnUndeliveredOrderPutsTheVersionBack(t *testing.T) {
 	server := newTestServer(t)
 	serviceID, unitID, _ := upgradeSetup(t, server, "observe,docker.deploy,docker.update")
-	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, failingSender{afterLock: true}, slog.New(slog.DiscardHandler))
+	logger := slog.New(slog.DiscardHandler)
+	mute := action.New(server.db, server.machines, logger)
+	mute.SetKey(testServerKey(t))
+	broken := deploy.New(server.db, server.directory, server.machines, server.db, server.db, mute, logger)
 
-	if _, err := broken.Upgrade(context.Background(), unitID, "16.5"); !errors.Is(err, action.ErrMachineOffline) {
-		t.Fatalf("upgrade: %v", err)
-	}
-	if got := server.versionOf(t, unitID); got != "16.5" {
-		t.Fatalf("declared version %q", got)
-	}
-	if state, reason := unitGap(t, server, unitID); state != string(directory.GapDiverged) || reason != string(directory.ReasonTagDiffers) {
-		t.Fatalf("the unit must read diverged (tag differs): %q %q", state, reason)
-	}
+	run, err := broken.Upgrade(context.Background(), unitID, "16.5")
 
-	var plan deployPlanJSON
-	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/directory/services/"+serviceID+"/deploy-plan", nil), &plan)
-	if !plan.Deployed || plan.Right != "ok" || !strings.Contains(plan.Compose, "image: postgres:16.5\n") {
-		t.Fatalf("plan: deployed %v right %q\n%s", plan.Deployed, plan.Right, plan.Compose)
+	if err != nil || run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
+		t.Fatalf("upgrade: %+v %v", run, err)
 	}
-	if got := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/redeploy", map[string]any{}); got.Code != http.StatusCreated {
-		t.Fatalf("redeploy: %d %s", got.Code, got.Body.String())
+	if got := server.versionOf(t, unitID); got != "16.4" {
+		t.Fatalf("declared version %q: the images must come back", got)
 	}
-	if server.updateOrders(t) != 1 {
-		t.Fatalf("the redeployment must leave")
+	releases, err := server.db.ListServiceReleases(context.Background(), serviceID)
+	if err != nil || len(releases) < 2 || releases[0].RunID != run.ID || releases[0].State != deploy.ReleaseFailed {
+		t.Fatalf("releases %+v %v", releases, err)
+	}
+	if state, _ := unitGap(t, server, unitID); state == string(directory.GapDiverged) {
+		t.Fatal("the unit reads diverged: the version stayed written")
 	}
 }
 

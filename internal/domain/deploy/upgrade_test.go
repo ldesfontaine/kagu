@@ -17,6 +17,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -31,14 +32,18 @@ type world struct {
 	mutex   sync.Mutex
 	service directory.Service
 	offered string
+	// L'empreinte que l'agent a lue pour la version offerte.
+	offeredDigest string
 	// La version offerte par unité, quand elle diffère d'une unité à l'autre.
 	offeredByUnit map[string]string
 	calls         []string
-	setErr        error
 	busy          bool
 	locking       bool
-	sendErr       error
-	sentJSON      []json.RawMessage
+	// sendErr refuse l'envoi avant que le run soit écrit ; undelivered le
+	// livre raté : le run est écrit, puis fini sans être arrivé.
+	sendErr     error
+	undelivered bool
+	sentJSON    []json.RawMessage
 	// Les versions du service ; upgradeBench pose une active.
 	releases []deploy.Release
 }
@@ -81,12 +86,17 @@ func (w *world) NoteLateReport(_ context.Context, runID, reason string) (bool, e
 // (deploy.ReleaseStateOf) : une réussite passe l'active d'avant en
 // superseded.
 func (w *world) settle(run action.Run) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	w.settleLocked(run)
+}
+
+// settleLocked est settle, le verrou du banc déjà tenu.
+func (w *world) settleLocked(run action.Run) {
 	state, settles := deploy.ReleaseStateOf(run)
 	if !settles {
 		return
 	}
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
 	for index, release := range w.releases {
 		switch {
 		case release.RunID == run.ID && release.State == deploy.ReleasePending:
@@ -131,27 +141,32 @@ func (w *world) GetUnit(_ context.Context, id string) (directory.Unit, error) {
 	return fakeServices{service: w.current()}.GetUnit(context.Background(), id)
 }
 
-func (w *world) OfferedVersion(_ context.Context, unitID string) (string, bool, error) {
+func (w *world) OfferedVersion(_ context.Context, unitID string) (string, string, bool, error) {
 	offered := w.offered
 	if version, found := w.offeredByUnit[unitID]; found {
 		offered = version
 	}
-	return offered, offered != "", nil
+	return offered, w.offeredDigest, offered != "", nil
 }
 
-func (w *world) SetUnitVersion(_ context.Context, unitID, version string) error {
+func (w *world) SetUnitImage(_ context.Context, unitID, version, digest string) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
-	if w.setErr != nil {
-		return w.setErr
-	}
-	w.calls = append(w.calls, "set "+unitID+" "+version)
+	w.writeImage(container.UnitImage{UnitID: unitID, Version: version, Digest: digest})
+	return nil
+}
+
+func (w *world) AnnounceImages(context.Context, string, directory.Service) error { return nil }
+
+// writeImage écrit l'image d'une unité et note l'écriture ; l'appelant tient
+// le verrou du banc.
+func (w *world) writeImage(image container.UnitImage) {
+	w.calls = append(w.calls, strings.TrimSpace("set "+image.UnitID+" "+image.Version+" "+image.Digest))
 	for index := range w.service.Units {
-		if w.service.Units[index].ID == unitID {
-			w.service.Units[index].Version = version
+		if w.service.Units[index].ID == image.UnitID {
+			w.service.Units[index].Version, w.service.Units[index].Digest = image.Version, image.Digest
 		}
 	}
-	return nil
 }
 
 func (w *world) SetServiceLife(context.Context, string, directory.Life) error { return nil }
@@ -192,19 +207,27 @@ func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (
 	if err := w.takeLock(); err != nil {
 		return action.Run{}, err
 	}
-	if order.Locked != nil {
-		order.Locked(ctx, run)
-	}
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
 	if w.sendErr != nil {
 		return action.Run{}, w.sendErr
 	}
+	// Le run, ses images et sa version s'écrivent ensemble, ou pas du tout.
+	if order.Release != nil {
+		for _, image := range order.Release.Images {
+			w.writeImage(image)
+		}
+	}
 	w.calls = append(w.calls, "send "+string(order.Kind))
 	w.sentJSON = append(w.sentJSON, order.Params)
 	if order.Release != nil {
 		// La version pending que la transaction du run écrit, au rang suivant.
-		next := deploy.Release{ServiceID: order.ServiceID, State: deploy.ReleasePending, Snapshot: order.Release.Snapshot, RunID: run.ID, Number: 1}
+		// L'auteur est l'acteur du contexte, comme action.insertRun le recopie.
+		author := audit.ActorFrom(ctx)
+		next := deploy.Release{
+			ServiceID: order.ServiceID, State: deploy.ReleasePending, Snapshot: order.Release.Snapshot, RunID: run.ID, Number: 1,
+			ActorKind: string(author.Kind), ActorName: author.WrittenName(),
+		}
 		if len(w.releases) > 0 {
 			next.Number = w.releases[0].Number + 1
 		}
@@ -212,6 +235,10 @@ func (w *world) SendForService(ctx context.Context, order action.ServiceOrder) (
 	}
 	if order.Secret != nil {
 		w.calls = append(w.calls, "secret")
+	}
+	if w.undelivered {
+		run.State, run.Reason = action.StateFailed, action.ReasonUndelivered
+		w.settleLocked(run)
 	}
 	return run, nil
 }
@@ -427,7 +454,7 @@ func TestUpgrade_EachRefusalWritesNothing(t *testing.T) {
 			change: func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Agent.ServiceRollbackVersion = 0 },
 		},
 		{
-			name: "digest pinned", unit: appUnitID, version: "29.0.5", want: deploy.ErrUnitPinnedDigest,
+			name: "digest pinned, none offered", unit: appUnitID, version: "29.0.5", want: deploy.ErrUnitPinnedDigest,
 			change: func(w *world, _ *fakeMachines, _ *fakeRuns) { w.offered = "29.0.5" },
 		},
 		{
@@ -498,9 +525,9 @@ func TestUpgrade_RefusalsCarryTheirKey(t *testing.T) {
 	}
 }
 
-// L'envoi échoue après l'écriture : la version reste, l'erreur revient à
-// l'opérateur, qui redéploie.
-func TestUpgrade_AFailedSendKeepsTheVersionAndSaysSo(t *testing.T) {
+// L'envoi refusé avant l'écriture du run n'écrit rien : ni version, ni
+// déclaration. L'erreur revient à l'opérateur.
+func TestUpgrade_ARefusedSendWritesNothing(t *testing.T) {
 	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.sendErr = action.ErrMachineOffline })
 
 	_, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
@@ -508,23 +535,8 @@ func TestUpgrade_AFailedSendKeepsTheVersionAndSaysSo(t *testing.T) {
 	if !errors.Is(err, action.ErrMachineOffline) {
 		t.Fatalf("got %v", err)
 	}
-	if w.service.Units[1].Version != "16.5" || !slices.Equal(w.calls, []string{"set " + dbUnitID + " 16.5"}) {
-		t.Fatalf("version %q, calls %v", w.service.Units[1].Version, w.calls)
-	}
-}
-
-// L'annuaire qui refuse l'écriture, le verrou pris : l'ordre est déjà écrit,
-// il part quand même ; l'échec se dit au journal.
-func TestUpgrade_AFailedWriteUnderTheLockStillSends(t *testing.T) {
-	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.setErr = directory.ErrUnitNotFound })
-
-	run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
-
-	if err != nil || run.ID == "" {
-		t.Fatalf("got %+v %v", run, err)
-	}
-	if !slices.Equal(w.calls, []string{"send docker.update"}) || w.service.Units[1].Version != "16.4" {
-		t.Fatalf("calls %v, version %q", w.calls, w.service.Units[1].Version)
+	if w.service.Units[1].Version != "16.4" || len(w.calls) != 0 || len(w.releases) != 1 {
+		t.Fatalf("version %q, calls %v, releases %+v", w.service.Units[1].Version, w.calls, w.releases)
 	}
 }
 
@@ -656,4 +668,182 @@ func activeReleaseOf(t *testing.T, service directory.Service) deploy.Release {
 		t.Fatal(err)
 	}
 	return deploy.Release{ServiceID: service.ID, Number: 1, State: deploy.ReleaseActive, Snapshot: snapshot}
+}
+
+const newDigest = "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+// Une unité épinglée par empreinte passe à la nouvelle version avec sa
+// nouvelle empreinte, sans qu'on retire l'ancienne à la main : l'image s'écrit
+// avec le run, version et empreinte ensemble, et le compose épingle la
+// nouvelle.
+func TestDeployImages_APinnedUnitMovesWithItsNewDigest(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{
+		appUnitID: {Version: "29.0.5", Digest: newDigest}, dbUnitID: {Version: "16.5"},
+	}, operatorOrigin)
+
+	if err != nil || run.Kind != agentwire.KindDockerUpdate {
+		t.Fatalf("run %+v, err %v", run, err)
+	}
+	final := w.current()
+	if final.Units[0].Version != "29.0.5" || final.Units[0].Digest != newDigest || final.Units[1].Version != "16.5" {
+		t.Fatalf("units %+v", final.Units)
+	}
+	want := []string{"set " + appUnitID + " 29.0.5 " + newDigest, "set " + dbUnitID + " 16.5", "send docker.update"}
+	if !slices.Equal(w.calls, want) {
+		t.Fatalf("calls %v, want %v: both units are written with the run, once", w.calls, want)
+	}
+	var params agentwire.DockerParams
+	if err := json.Unmarshal(w.sentJSON[0], &params); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(params.Compose, "nextcloud:29.0.5@"+newDigest) || strings.Contains(params.Compose, "0123456789abcdef") {
+		t.Fatalf("compose of the order:\n%s", params.Compose)
+	}
+}
+
+// Par la route de montée aussi : l'unité épinglée prend la version offerte
+// avec l'empreinte que l'agent a lue pour elle, sans qu'on retire l'épingle.
+func TestUpgrade_APinnedUnitTakesTheOfferedDigest(t *testing.T) {
+	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) {
+		w.offered, w.offeredDigest = "29.0.5", newDigest
+	})
+
+	run, err := service.Upgrade(context.Background(), appUnitID, "29.0.5")
+
+	if err != nil || run.Kind != agentwire.KindDockerUpdate {
+		t.Fatalf("run %+v, err %v", run, err)
+	}
+	if final := w.current(); final.Units[0].Version != "29.0.5" || final.Units[0].Digest != newDigest {
+		t.Fatalf("units %+v", final.Units)
+	}
+	if want := []string{"set " + appUnitID + " 29.0.5 " + newDigest, "send docker.update"}; !slices.Equal(w.calls, want) {
+		t.Fatalf("calls %v, want %v", w.calls, want)
+	}
+}
+
+// operatorOrigin est l'origine des gestes de ces tests : l'acteur d'operator.
+var operatorOrigin = audit.ActorFrom(operator())
+
+// L'origine passée à DeployImages est l'auteur de la version, quel que soit
+// l'acteur du contexte appelant : un jeton de CI se nommera ainsi (T11-11).
+func TestDeployImages_TheOriginIsTheAuthorOfTheRelease(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	ci := audit.API("tok_ci", "ci-wiki", "")
+
+	if _, err := service.DeployImages(operator(), serviceID,
+		map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, ci); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.releases[0]; got.ActorKind != string(audit.ActorAPI) || got.ActorName != ci.WrittenName() {
+		t.Fatalf("author %q %q, want the origin %+v", got.ActorKind, got.ActorName, ci)
+	}
+}
+
+// R-D8-5 : rejouer les mêmes versions et les mêmes empreintes pendant que la
+// version est en cours, ou une fois active, rend le même run, sans second
+// ordre ; une autre empreinte est un autre appel.
+func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
+	var runs *fakeRuns
+	service, w := upgradeBench(t, func(_ *world, _ *fakeMachines, found *fakeRuns) { runs = found })
+	images := map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}
+	first, err := service.DeployImages(context.Background(), serviceID, images, operatorOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs.last = &first
+
+	for name, settle := range map[string]func(){
+		"while the release is pending": func() {},
+		"once the release is active": func() {
+			first.State = action.StateSucceeded
+			w.settle(first)
+		},
+	} {
+		settle()
+		again, err := service.DeployImages(context.Background(), serviceID, images, operatorOrigin)
+		if err != nil || again.ID != first.ID {
+			t.Fatalf("%s: run %q, err %v, want %q", name, again.ID, err, first.ID)
+		}
+		if sent := slices.DeleteFunc(slices.Clone(w.calls), func(call string) bool { return call != "send docker.update" }); len(sent) != 1 || len(w.releases) != 2 {
+			t.Fatalf("%s: calls %v, releases %d: a replay sent a second order", name, w.calls, len(w.releases))
+		}
+	}
+
+	// Une autre empreinte n'est pas le même appel : le service est libre, un
+	// second ordre part.
+	other := map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: "sha256:" + strings.Repeat("1", 64)}}
+	if again, err := service.DeployImages(context.Background(), serviceID, other, operatorOrigin); err != nil || again.ID == "" || len(w.releases) != 3 {
+		t.Fatalf("another digest: %+v %v, releases %d", again, err, len(w.releases))
+	}
+}
+
+// R-D2-2 : une machine hors ligne ne reçoit rien, et rien n'est écrit : ni
+// l'image, ni la version, ni le run. Le refus est un 409 (machine.offline).
+func TestR_D2_2_AnOfflineMachineWritesNothing(t *testing.T) {
+	service, w := upgradeBench(t, func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Online = false })
+
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, operatorOrigin)
+
+	if !errors.Is(err, action.ErrMachineOffline) || !refusal.IsConflict(err) {
+		t.Fatalf("got %v", err)
+	}
+	if key, _ := refusal.KeyOf(err); key != "machine.offline" {
+		t.Fatalf("key %q", key)
+	}
+	if run.ID != "" || len(w.calls) != 0 || len(w.releases) != 1 || w.service.Units[1].Version != "16.4" {
+		t.Fatalf("a refusal wrote: %+v %v %+v %q", run, w.calls, w.releases, w.service.Units[1].Version)
+	}
+}
+
+// Une image mal formée, une unité qui n'est pas au service ou un binaire sont
+// refusés avant toute écriture.
+func TestDeployImages_RefusesAHostileOrUnknownImageWithoutWriting(t *testing.T) {
+	cases := map[string]struct {
+		images map[string]deploy.Image
+		want   error
+	}{
+		"no unit":           {map[string]deploy.Image{}, directory.ErrVersionInvalid},
+		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, directory.ErrUnitNotFound},
+		"empty version":     {map[string]deploy.Image{dbUnitID: {}}, directory.ErrVersionInvalid},
+		"latest":            {map[string]deploy.Image{dbUnitID: {Version: "latest"}}, directory.ErrVersionLatest},
+		"a digest as tag":   {map[string]deploy.Image{dbUnitID: {Version: "16.5@" + newDigest}}, directory.ErrVersionInvalid},
+		"short digest":      {map[string]deploy.Image{dbUnitID: {Version: "16.5", Digest: "sha256:abc"}}, directory.ErrDigestInvalid},
+		"digest injected":   {map[string]deploy.Image{dbUnitID: {Version: "16.5", Digest: newDigest + "\nprivileged: true"}}, directory.ErrDigestInvalid},
+		"one good, one bad": {map[string]deploy.Image{dbUnitID: {Version: "16.5"}, appUnitID: {Version: "29.0.5 --x"}}, directory.ErrVersionInvalid},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			service, w := upgradeBench(t, nil)
+
+			run, err := service.DeployImages(context.Background(), serviceID, c.images, operatorOrigin)
+
+			if !errors.Is(err, c.want) {
+				t.Fatalf("got %v, want %v", err, c.want)
+			}
+			if run.ID != "" || len(w.calls) != 0 || len(w.releases) != 1 || w.service.Units[1].Version != "16.4" {
+				t.Fatalf("a refusal wrote or sent: %+v %v", run, w.calls)
+			}
+		})
+	}
+}
+
+// Un ordre qui n'arrive jamais (livraison ratée) : la version est en échec, et
+// les images d'avant, version et empreinte, reviennent dans l'annuaire.
+func TestDeployImages_AnUndeliveredOrderPutsThePinsBack(t *testing.T) {
+	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.undelivered = true })
+	oldDigest := nextcloud().Units[0].Digest
+
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, operatorOrigin)
+
+	if err != nil || run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
+		t.Fatalf("run %+v, err %v", run, err)
+	}
+	if unit := w.current().Units[0]; unit.Version != "29.0.4" || unit.Digest != oldDigest {
+		t.Fatalf("unit %q %q: the pins did not come back", unit.Version, unit.Digest)
+	}
+	if w.releases[0].State != deploy.ReleaseFailed {
+		t.Fatalf("release %+v", w.releases[0])
+	}
 }

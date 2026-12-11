@@ -3672,15 +3672,30 @@ version déclarée de l'unité puis redéploie son service.
   lirait un « : » ou un « / » comme une partie du nom de l'image) ; et le
   `compose.yml` de la nouvelle version **se rend** (un tag que le rendu refuse,
   `directory.image_invalid`, n'est jamais écrit).
-- **Puis, dans cet ordre** : `Directory.SetUnitVersion` (le composant de
-  l'annuaire : une transaction pour la version et la date du service, puis le
-  rapprochement, les images à ne plus interroger et le direct, comme pour toute
-  écriture de l'annuaire) ; ensuite `Redeploy` (`docker.update`, `.env` de la
-  machine inchangé).
-- **Pas de transaction entre l'annuaire et l'ordre** : si l'envoi échoue après
-  l'écriture (la machine tombe entre les deux), la version reste changée et
-  l'erreur revient à l'opérateur, qui redéploie. C'est le découpage des deux
-  gestes d'avant, en plus court.
+- **Puis, en un seul geste** : `DeployImages` (`deploy.Service`, T11-10), que
+  `Upgrade` appelle une fois l'offre jugée, avec pour origine l'acteur de la
+  demande ; l'origine devient l'acteur du geste : auteur de la version
+  (`actor_kind`, `actor_name`) et nom au journal. Une unité épinglée par empreinte
+  prend celle que l'agent a lue au registre pour le tag offert
+  (`update.Check.NewerDigest`, rendue par `Directory.OfferedVersion`) ; sans
+  elle, refus `deploy.unit_pinned_digest`. Un droit manquant porte, dans
+  `fix`, le droit, la machine et la ligne `grant` constante (B-6,
+  `agentpolicy.PendingLine`). Le run `docker.update`, la version
+  `pending` **et l'image de l'unité** (version et empreinte) s'écrivent dans
+  **une** transaction (`store.InsertServiceRun`, `ReleaseDraft.Images`) ; le
+  rapprochement, les images à ne plus interroger et le direct suivent
+  (`Directory.AnnounceImages`). L'`.env` de la machine reste inchangé.
+- **Une transaction pour l'annuaire et l'ordre** : une machine hors ligne, un
+  service pris par un autre geste ou une unité disparue n'écrivent ni run, ni
+  version, ni image (R-D2-2). Un ordre écrit qui n'arrive jamais (livraison
+  ratée) finit sa version `failed`, et `DeployImages` remet la version et
+  l'empreinte d'avant (`settleImages`).
+- **`DeployImages` seul** (sans l'offre, T11-11 l'ouvrira à l'API) : plusieurs
+  unités, toute version de la forme d'un tag (`directory.CheckImage`, jamais
+  `latest`), une empreinte facultative écrite **avec** la version : une unité
+  épinglée change de version sans qu'on retire l'ancienne empreinte. Rejouer
+  les mêmes images pendant que la version est en cours ou active rend **le
+  même run**, sans second ordre (R-D8-5) ; le nom de la version n'y compte pas.
 - **Au journal** : `service.update` sur le service, avec `unit`,
   `version_before`, `version_after` et `via: upgrade`, puis le `action.order`
   habituel du redéploiement.
@@ -3765,7 +3780,7 @@ revenir ; il pose le filet, range le résultat et prévient.
 
 | # | Qui | Ce qui se passe | Si ça échoue |
 | --- | --- | --- | --- |
-| 1 | Serveur | `Upgrade` juge : agent capable (`deploy.rollback_unavailable`), rend le compose à la nouvelle version, écrit le run `docker.update` avec `rollback{health_window_seconds, stable_seconds}` (300 s et 120 s), ce qui prend le verrou du service, **puis** écrit la version dans l'annuaire (`ServiceOrder.Locked`), **puis** livre l'ordre ; la version `pending`, instantané de la déclaration à la nouvelle version, est écrite avec le run (elle porte la montée, `VersionChangeOf`). Une montée sur un autre service de la machine ne bloque pas. Deux montées simultanées d'un service : une seule a son run, elle seule écrit sa version | Refus 409, rien d'écrit, `deploy.service_busy` compris. Une livraison qui échoue après le verrou laisse la version écrite, l'erreur revient à l'opérateur, qui redéploie. Une écriture de la version qui échoue sous le verrou se dit au journal (`write upgraded version`) sans annuler l'ordre : l'annuaire garde l'ancienne version, la machine monte |
+| 1 | Serveur | `Upgrade` juge l'offre, puis `DeployImages` : agent capable (`deploy.rollback_unavailable`), rend le compose à la nouvelle version, écrit **dans une transaction** le run `docker.update` avec `rollback{health_window_seconds, stable_seconds}` (300 s et 120 s), ce qui prend le verrou du service, la version `pending` (instantané de la déclaration à la nouvelle version, elle porte la montée, `VersionChangeOf`) **et** l'image de l'unité (version, empreinte), **puis** livre l'ordre. Une montée sur un autre service de la machine ne bloque pas. Deux montées simultanées d'un service : une seule a son run, elle seule écrit sa version | Refus 409, rien d'écrit, `deploy.service_busy` et `machine.offline` compris. Une livraison qui échoue après l'écriture du run finit la version `failed` et remet l'image d'avant (version et empreinte) dans l'annuaire |
 | 2 | Agent | Rejuge les bornes (fenêtre 2 à 30 min, stabilité 1 à 10 min et plus courte que la fenêtre ; sinon `bad_order`). Copie `compose.yml` en `compose.previous.yml` (et `.env` en `.env.previous` si un `.env` part ; les fichiers que `conf/.<produit>-files` nomme, en `conf.previous/`, bornés à 64 Kio, jamais un lien, jamais le dossier des routes ; la liste d'avant, gardée dans le marqueur), note les redémarrages déjà comptés de chaque conteneur, écrit le **marqueur** `<état>/service-update-<projet>.json` (0600, atomique) **avant** d'écrire le nouveau compose | Refus avant écriture (`service_busy` au jugement, ou `busy` à l'armement, si une fenêtre est déjà ouverte pour ce projet, `no_previous`, `path_unwritable` si un fichier déclaré ne peut pas être gardé fidèlement ou si le fichier listé est un dossier, `path_outside_right` si le fichier listé est un lien, `state_unwritable`) ; une écriture qui échoue remet l'ancien fichier, sans Compose |
 | 3 | Agent | Écrit le nouveau compose, lance `compose up`, puis relit toutes les 5 s la santé des conteneurs du projet jusqu'à l'échéance | `compose_failed` → étape 4 sans attendre |
 | 4 | Agent | **Sain** : marqueur retiré, `compose.previous.yml` gardé jusqu'à la montée suivante, run `succeeded`. **Malsain** : lit les 20 dernières lignes de journal des conteneurs en défaut, remet `compose.previous.yml` (et l'`.env`, et les fichiers déclarés d'avant : ceux que la version ratée a ajoutés à la liste partent, le reste de `conf/` ne bouge pas), relance Compose, juge la version revenue sur la même fenêtre | — |

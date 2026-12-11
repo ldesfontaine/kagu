@@ -62,7 +62,8 @@ func (db *DB) ServicesWithOpenRun(ctx context.Context) (map[string]bool, error) 
 // l'ordre crée dans la même transaction, puis la purge à 50 (R-D2-2,
 // R-D2-7) : un refus du verrou n'écrit ni l'un ni l'autre. Un retour
 // (release.RevertsNumber) y réécrit aussi la déclaration (R-D2-3) : un refus
-// de l'annuaire n'écrit rien non plus.
+// de l'annuaire n'écrit rien non plus, ni le refus d'une unité qui n'existe
+// plus quand le run fait prendre des images (release.Images).
 func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release action.ReleaseDraft) (action.Run, error) {
 	err := db.inTx(ctx, "insert service run", func(tx *sql.Tx) error {
 		if err := insertActionRun(ctx, tx, &run); err != nil {
@@ -74,6 +75,9 @@ func (db *DB) InsertServiceRun(ctx context.Context, run action.Run, release acti
 				return err
 			}
 			release.Snapshot = snapshot
+		}
+		if err := writeUnitImages(ctx, tx, release.Images, run.RequestedAt); err != nil {
+			return err
 		}
 		return insertPendingRelease(ctx, tx, run, release)
 	})
@@ -418,6 +422,16 @@ func (db *DB) GetActionRun(ctx context.Context, id string) (action.Run, error) {
 	}
 	runs[0].Steps = steps
 	return runs[0], nil
+}
+
+// FindActionRun fait comme GetActionRun ; faux, sans erreur, pour un run que
+// la purge a emporté.
+func (db *DB) FindActionRun(ctx context.Context, id string) (action.Run, bool, error) {
+	run, err := db.GetActionRun(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return action.Run{}, false, nil
+	}
+	return run, err == nil, err
 }
 
 // runColumns : ce que scanActionRun lit d'un run, dans son ordre.

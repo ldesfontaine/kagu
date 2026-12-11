@@ -96,22 +96,31 @@ func (db *DB) SetUnitUpdatePolicy(ctx context.Context, unitID string, policy con
 	return notFoundIfNoRow(result, directory.ErrUnitNotFound)
 }
 
-// SetUnitVersion écrit la version déclarée d'une unité et date la
-// modification de son service, dans la même transaction ; rien d'autre ne
+// SetUnitImage écrit la version et l'empreinte déclarées d'une unité et date
+// la modification de son service, dans la même transaction ; rien d'autre ne
 // change. ErrUnitNotFound si l'unité n'existe plus.
-func (db *DB) SetUnitVersion(ctx context.Context, unitID, version string, at time.Time) error {
-	return db.inTx(ctx, "set unit version", func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE service_units SET version = ? WHERE id = ?`, version, unitID)
+func (db *DB) SetUnitImage(ctx context.Context, image container.UnitImage, at time.Time) error {
+	return db.inTx(ctx, "set unit image", func(tx *sql.Tx) error {
+		return writeUnitImages(ctx, tx, []container.UnitImage{image}, at)
+	})
+}
+
+// writeUnitImages écrit la version et l'empreinte de chaque unité et date son
+// service : la seule écriture d'une image d'unité, celle d'un ordre
+// (InsertServiceRun) comme celle d'une remise (SetUnitImage).
+func writeUnitImages(ctx context.Context, tx *sql.Tx, images []container.UnitImage, at time.Time) error {
+	for _, image := range images {
+		result, err := tx.ExecContext(ctx, `UPDATE service_units SET version = ?, digest = ? WHERE id = ?`, image.Version, image.Digest, image.UnitID)
 		if err != nil {
-			return fmt.Errorf("set version of unit %s: %w", unitID, err)
+			return fmt.Errorf("set image of unit %s: %w", image.UnitID, err)
 		}
 		if err := notFoundIfNoRow(result, directory.ErrUnitNotFound); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE declared_services SET updated_at = ? WHERE id = (SELECT service_id FROM service_units WHERE id = ?)`, at.Unix(), unitID)
+		_, err = tx.ExecContext(ctx, `UPDATE declared_services SET updated_at = ? WHERE id = (SELECT service_id FROM service_units WHERE id = ?)`, at.Unix(), image.UnitID)
 		if err != nil {
-			return fmt.Errorf("date the service of unit %s: %w", unitID, err)
+			return fmt.Errorf("date the service of unit %s: %w", image.UnitID, err)
 		}
-		return nil
-	})
+	}
+	return nil
 }
