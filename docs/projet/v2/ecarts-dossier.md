@@ -26,7 +26,7 @@ Recommandation : **dossier** = corriger le dossier ; **ticket** = corriger le co
 | C-9 | TU-17 : `backup.receive` borne la taille | Plafond par type d'archive + TU-17b (place libre) | Dossier : E3 critère 17 dit « plafond par type » ; voir N-1 |
 | C-10 | TU-18 : doc et code de mcp-maison | Ce dépôt : doc et page « Nouveau jeton » seulement | Accepter : la part mcp-maison se fait dans son dépôt |
 | C-11 | TU-02 : une clé de version et une clé de secours | Deux clés plus une liste de clés retirées (`internal/release/key.go:65`) ; plancher absent | Dossier : B2 décrit les deux clés ; le plancher reste à T04-15 |
-| C-12 | 13-reutiliser §5 : « Go 1.26 installé (`go.mod` le demande) » | `go 1.26.11` (GO-2026-6859, PR #534) | Dossier : citer 1.26.11 |
+| C-12 | 13-reutiliser §5 : « Go 1.26 installé (`go.mod` le demande) » | `go 1.26.12` (GO-2026-6859, PR #534) | Dossier : citer 1.26.12 |
 | C-13 | D3 R-D3-12 : le découpeur du navigateur suit « les règles du `.env` de Compose » d'`envSecrets` (`internal/agent/docker.go:552-570`), avec des cas dorés communs | `envSecrets` lit le `.env` par `compose-spec/compose-go/v2/dotenv` v2.17.0 (`internal/agent/docker.go:583-604`, TU-07b) | Dossier : D3 dit que le Go suit la bibliothèque de Compose et que les cas dorés tiennent le front contre elle |
 
 ### Écarts nouveaux
