@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -490,7 +491,7 @@ func TestR_SEC_3_AGeneratedValueNeverLeavesTheMachine(t *testing.T) {
 			t.Fatalf("the drawn value left the machine (%q):\n%s\n%s", form, reported, f.logs.String())
 		}
 	}
-	if !strings.Contains(string(reported), redactedText) {
+	if !strings.Contains(string(reported), redact.EnvMarker) {
 		t.Fatalf("the output was not masked: %s", reported)
 	}
 	if identity, _ := f.stateDir.ReadFile(identityFile); strings.Contains(string(identity), drawn) {

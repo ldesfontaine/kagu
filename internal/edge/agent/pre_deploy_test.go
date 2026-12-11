@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -115,7 +116,7 @@ func TestR_D2_6_AFailedPreDeployStopsBeforeUp(t *testing.T) {
 		t.Fatalf("the previous version is not described any more (marker %v)", b.markerExists())
 	}
 	text := lineTexts(output)
-	if !strings.Contains(text, "MIGRATION") || strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+	if !strings.Contains(text, "MIGRATION") || strings.Contains(text, preDeploySecret) || !strings.Contains(text, redact.EnvMarker) {
 		t.Fatalf("output not kept or not masked:\n%s", text)
 	}
 	// La commande a tourné : la version est en échec, pas refusée.
@@ -185,7 +186,7 @@ func TestR_D2_6_AFailedPreDeployOnAFirstDeploymentStopsBeforeUp(t *testing.T) {
 	if _, statErr := os.Stat(b.path("nextcloud")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("the service folder stayed: %v", statErr)
 	}
-	if text := lineTexts(output); strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+	if text := lineTexts(output); strings.Contains(text, preDeploySecret) || !strings.Contains(text, redact.EnvMarker) {
 		t.Fatalf("output not masked:\n%s", text)
 	}
 	result := dockerResultOf(job.runID, output, *job.trail, err)
@@ -614,7 +615,7 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 			t.Fatalf("commands %+v", commands.runs)
 		}
 		text := lineTexts(output)
-		if !strings.Contains(text, "successfully installed") || strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+		if !strings.Contains(text, "successfully installed") || strings.Contains(text, preDeploySecret) || !strings.Contains(text, redact.EnvMarker) {
 			t.Fatalf("output not kept or not masked:\n%s", text)
 		}
 	})
@@ -641,7 +642,7 @@ func TestR_D2_15_TheAgentRunsFirstStartAfterHealthOnly(t *testing.T) {
 		if got := updateReasonOf(t, err); got != agentwire.ReasonFirstStartFailed {
 			t.Fatalf("reason %q (%v)", got, err)
 		}
-		if text := lineTexts(output); strings.Contains(text, preDeploySecret) || !strings.Contains(text, redactedText) {
+		if text := lineTexts(output); strings.Contains(text, preDeploySecret) || !strings.Contains(text, redact.EnvMarker) {
 			t.Fatalf("output not masked:\n%s", text)
 		}
 		if _, statErr := os.Stat(b.path("nextcloud", composeFileName)); statErr != nil {

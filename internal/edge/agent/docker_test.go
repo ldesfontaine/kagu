@@ -21,8 +21,10 @@ import (
 	"time"
 
 	"github.com/compose-spec/compose-go/v2/dotenv"
+
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -872,12 +874,12 @@ func TestR_D3_9(t *testing.T) {
 	}
 	secrets := envSecrets("A="+secret+" # c\nB=\""+secret+" é/+\" # c\n", discardLogger)
 	for name, form := range forms {
-		got := redactText("journal "+form+" fin", secrets, redactedText)
+		got := redact.Text("journal "+form+" fin", secrets, redact.EnvMarker)
 		if strings.Contains(got, form) {
 			t.Errorf("%s form not masked: %q", name, got)
 		}
 	}
-	if got := redactText("c", secrets, redactedText); got != "c" {
+	if got := redact.Text("c", secrets, redact.EnvMarker); got != "c" {
 		t.Errorf("the comment must not be masked: %q", got)
 	}
 
@@ -951,7 +953,7 @@ func TestEnvSecrets_ReadsLikeCompose(t *testing.T) {
 		if !slices.Contains(secrets, want) {
 			t.Errorf("%s: %q missing from %q", line, want, secrets)
 		}
-		if got := redactText("sortie "+want+" fin", secrets, redactedText); strings.Contains(got, want) {
+		if got := redact.Text("sortie "+want+" fin", secrets, redact.EnvMarker); strings.Contains(got, want) {
 			t.Errorf("%s: value not masked: %q", line, got)
 		}
 	}
@@ -995,7 +997,7 @@ func TestEnvSecrets_MasksTheQuotedFormComposeWrites(t *testing.T) {
 		t.Fatal("dotenv doit refuser ce fichier, sinon le test ne prouve rien")
 	}
 	composeLine := "failed to read /srv/app/.env: " + err.Error()
-	got := redactText(composeLine, envSecrets(env, discardLogger), redactedText)
+	got := redact.Text(composeLine, envSecrets(env, discardLogger), redact.EnvMarker)
 	for _, fragment := range []string{"mZ9", "vT4", "wR8nLq"} {
 		if strings.Contains(got, fragment) {
 			t.Errorf("le fragment %q de la ligne secrète sort en clair : %s", fragment, got)
@@ -1052,7 +1054,7 @@ func TestR_SEC_6(t *testing.T) {
 
 	secrets := envSecrets("MDP=s3cret-long # prod\n", discardLogger)
 	lines := []agentwire.OutputLine{{Line: "pull s3cret-long failed"}, {Line: "auth " + base64.StdEncoding.EncodeToString([]byte("s3cret-long"))}}
-	for _, line := range redactLines(lines, secrets, redactedText) {
+	for _, line := range redactLines(lines, secrets, redact.EnvMarker) {
 		if strings.Contains(line.Line, "s3cret-long") || strings.Contains(line.Line, "czNjcmV0LWxvbmc=") {
 			t.Errorf("secret left in output: %q", line.Line)
 		}
@@ -1447,7 +1449,7 @@ func TestDotenvGoldens_EveryCaseHoldsItsShape(t *testing.T) {
 	}
 }
 
-// Ce qui tourne déjà : chaque valeur dorée d'au moins minSecretBytes est
+// Ce qui tourne déjà : chaque valeur dorée d'au moins redact.MinSecretBytes est
 // une valeur qu'envSecrets masque. C'est la
 // preuve que les cas ont été écrits d'après la bibliothèque et non à la main.
 func TestDotenvGoldens_EnvSecretsMasksEveryGoldenValue(t *testing.T) {
@@ -1457,7 +1459,7 @@ func TestDotenvGoldens_EnvSecretsMasksEveryGoldenValue(t *testing.T) {
 		}
 		secrets := envSecrets(golden.env, discardLogger)
 		for _, variable := range golden.want.Variables {
-			if len(variable.Value) >= minSecretBytes && !slices.Contains(secrets, variable.Value) {
+			if len(variable.Value) >= redact.MinSecretBytes && !slices.Contains(secrets, variable.Value) {
 				t.Errorf("%s: %s=%q is not what envSecrets reads (%q)", name, variable.Name, variable.Value, secrets)
 			}
 		}
