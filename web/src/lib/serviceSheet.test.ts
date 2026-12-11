@@ -7,11 +7,11 @@ const t = (key: string) => key;
 
 describe("serviceTabsOf", () => {
   it("TestR_G_19_AnEmptyTabIsNotShown : sans conteneur, Vue seule", () => {
-    expect(serviceTabsOf("svc_1", 0, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view"]);
+    expect(serviceTabsOf("svc_1", 0, 0, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view"]);
   });
 
   it("TestR_G_19_LogsAppearWithTheFirstContainer : Journaux dès qu'un conteneur existe", () => {
-    expect(serviceTabsOf("svc_1", 1, 0, 0, 0)).toEqual([
+    expect(serviceTabsOf("svc_1", 1, 0, 0, 0, 0)).toEqual([
       { to: "/services/annuaire/svc_1", key: "directory.tab_view" },
       { to: "/services/annuaire/svc_1/journaux", key: "tab.logs" },
     ]);
@@ -20,25 +20,33 @@ describe("serviceTabsOf", () => {
 
 describe("serviceTabsOf : Adresses", () => {
   it("TestR_G_19_AddressesAppearWithTheFirstAddress : pas d'onglet sans adresse, l'onglet après Journaux avec une", () => {
-    expect(serviceTabsOf("svc_1", 1, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "tab.logs"]);
-    expect(serviceTabsOf("svc_1", 1, 0, 1, 0)).toEqual([
+    expect(serviceTabsOf("svc_1", 1, 0, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "tab.logs"]);
+    expect(serviceTabsOf("svc_1", 1, 0, 1, 0, 0)).toEqual([
       { to: "/services/annuaire/svc_1", key: "directory.tab_view" },
       { to: "/services/annuaire/svc_1/journaux", key: "tab.logs" },
       { to: "/services/annuaire/svc_1/adresses", key: "address.tab" },
     ]);
-    expect(serviceTabsOf("svc_1", 0, 0, 2, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "address.tab"]);
+    expect(serviceTabsOf("svc_1", 0, 0, 2, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "address.tab"]);
   });
 });
 
 describe("serviceTabsOf : Variables", () => {
   it("TestR_G_19_VariablesAppearWithTheFirstVariable : pas d'onglet sans variable, l'onglet en dernier avec une", () => {
-    expect(serviceTabsOf("svc_1", 1, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "tab.logs"]);
-    expect(serviceTabsOf("svc_1", 1, 0, 1, 2).map((tab) => tab.to)).toEqual([
+    expect(serviceTabsOf("svc_1", 1, 0, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view", "tab.logs"]);
+    expect(serviceTabsOf("svc_1", 1, 0, 1, 2, 0).map((tab) => tab.to)).toEqual([
       "/services/annuaire/svc_1",
       "/services/annuaire/svc_1/journaux",
       "/services/annuaire/svc_1/adresses",
       "/services/annuaire/svc_1/variables",
     ]);
+  });
+});
+
+describe("serviceTabsOf : Fichiers", () => {
+  it("TestR_G_19_FilesAppearWithTheFirstFile : pas d'onglet sans fichier, l'onglet après Variables avec un", () => {
+    expect(serviceTabsOf("svc_1", 0, 0, 0, 0, 0).map((tab) => tab.key)).toEqual(["directory.tab_view"]);
+    expect(serviceTabsOf("svc_1", 0, 0, 0, 2, 1).map((tab) => tab.key)).toEqual(["directory.tab_view", "variables.tab", "files.tab"]);
+    expect(serviceTabsOf("svc_1", 0, 0, 0, 0, 1).map((tab) => tab.to)).toEqual(["/services/annuaire/svc_1", "/services/annuaire/svc_1/fichiers"]);
   });
 });
 

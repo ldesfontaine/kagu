@@ -290,6 +290,9 @@ type fileRequest struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Content string `json:"content"`
+	// ReadSHA256 : l'empreinte du contenu que l'éditeur a lu, vide pour un
+	// fichier qu'il n'a pas lu ; absente, rien n'est jugé (R-D4-7).
+	ReadSHA256 *string `json:"read_sha256,omitempty"`
 }
 
 // dataMountRequest : le dir est reçu pour qu'un corps lu de la fiche se
@@ -556,7 +559,7 @@ func declaredFilesOf(requests *[]fileRequest) []directory.FileDefinition {
 	}
 	files := make([]directory.FileDefinition, 0, len(*requests))
 	for _, request := range *requests {
-		files = append(files, directory.FileDefinition{Name: request.Name, Path: request.Path, Content: request.Content})
+		files = append(files, directory.FileDefinition{Name: request.Name, Path: request.Path, Content: request.Content, ReadSHA256: request.ReadSHA256})
 	}
 	return files
 }

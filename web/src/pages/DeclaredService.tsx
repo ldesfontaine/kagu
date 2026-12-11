@@ -12,6 +12,7 @@ import {
   useGaps,
   useProjects,
   useDeployPlan,
+  useServiceFiles,
   useServiceReleases,
   useServiceVariables,
   type DeclaredService,
@@ -62,9 +63,11 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, logsSlug, memoryOf, serviceTabsOf, variablesSlug, versionsSlug } from "../lib/serviceSheet";
+import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, filesSlug, logsSlug, memoryOf, serviceTabsOf, variablesSlug, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
 import { PublicURLSettle } from "./services/PublicURLSettle";
+import { AddFile } from "./services/AddFile";
+import { FilesTab } from "./services/FilesTab";
 import { VariablesTab } from "./services/VariablesTab";
 import { formatBytes } from "../lib/units";
 import "./DeclaredService.scss";
@@ -105,11 +108,15 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
   const variables = useServiceVariables(service.id).data?.variables ?? [];
   // Un service sans secret a des réglages à montrer, et un « Ajouter… » à offrir.
   const settingsCount = service.units.reduce((count, unit) => count + Object.keys(unit.env).length, 0);
-  const tabs = serviceTabsOf(service.id, containers.length, releaseCount, service.addresses.length, variables.length + settingsCount);
+  // Les fichiers ne sont lus que pour un service que Kagu déploie (D4).
+  const files = useServiceFiles(showsDeploy(service) ? service.id : null).data;
+  const fileCount = files?.files.length ?? 0;
+  const tabs = serviceTabsOf(service.id, containers.length, releaseCount, service.addresses.length, variables.length + settingsCount, fileCount);
   const onLogs = useMatch(`/services/annuaire/:id/${logsSlug}`) !== null && containers.length > 0;
   const onVersions = useMatch(`/services/annuaire/:id/${versionsSlug}`) !== null && releaseCount > 0;
   const onAddresses = useMatch(`/services/annuaire/:id/${addressesSlug}`) !== null && service.addresses.length > 0;
   const onVariables = useMatch(`/services/annuaire/:id/${variablesSlug}`) !== null && variables.length + settingsCount > 0;
+  const onFiles = useMatch(`/services/annuaire/:id/${filesSlug}`) !== null && files !== null && fileCount > 0;
   const machineLine = showMachine ? <Link to={`/machines/${service.machine_id}`}>{t("directory.on_machine", service.machine_name)}</Link> : null;
   return (
     <div className="service-page">
@@ -137,7 +144,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
         }
         actions={
           <>
-            <Actions service={service} projects={projects} />
+            <Actions service={service} projects={projects} canAddFile={showsDeploy(service) && files !== null && fileCount === 0} />
             {project !== undefined && !projectHasPage(project) && <ProjectMenu project={project} />}
           </>
         }
@@ -154,6 +161,8 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
         <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} protection={service.address_protection} />
       ) : onVariables ? (
         <VariablesTab service={service} variables={variables} />
+      ) : onFiles && files !== null && files !== undefined ? (
+        <FilesTab service={service} files={files.files} />
       ) : (
         <ServiceOverview service={service} projects={projects} gap={gap} />
       )}
@@ -584,11 +593,12 @@ function ProjectMenu({ project }: { project: Project }) {
 // Ses conteneurs qui tournent reviennent en proposition ; « Supprimer et
 // ignorer » les dit voulus du même geste (pas pour un binaire, qui n'a pas de
 // conteneur).
-function Actions({ service, projects }: { service: DeclaredServiceDetail; projects: Project[] }) {
+function Actions({ service, projects, canAddFile }: { service: DeclaredServiceDetail; projects: Project[]; canAddFile: boolean }) {
   const t = useT();
   const navigate = useNavigate();
   const [removing, setRemoving] = useState<"delete" | "ignore" | null>(null);
   const [moving, setMoving] = useState(false);
+  const [addingFile, setAddingFile] = useState(false);
   const ignoring = removing === "ignore";
   return (
     <>
@@ -609,6 +619,8 @@ function Actions({ service, projects }: { service: DeclaredServiceDetail; projec
       <Button variant="danger" icon="x" onClick={() => setRemoving("delete")}>
         {t("directory.delete")}
       </Button>
+      {canAddFile && <MoreMenu actions={[{ label: t("service.add_file"), onSelect: () => setAddingFile(true) }]} />}
+      {addingFile && <AddFile service={service} onClose={() => setAddingFile(false)} />}
       {removing !== null && (
         <DeletePlanDialog
           question={t(ignoring ? "directory.delete_ignore_confirm" : "directory.delete_confirm", service.name)}

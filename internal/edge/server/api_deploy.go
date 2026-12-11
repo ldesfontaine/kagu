@@ -194,6 +194,7 @@ type Deployer interface {
 	Releases(ctx context.Context, serviceID string) ([]deploy.Release, error)
 	RenameRelease(ctx context.Context, serviceID string, number int, label string) error
 	ReleasePendingChanges(ctx context.Context, serviceID string, releases []deploy.Release) ([]directory.Field, error)
+	ReleasePendingFiles(ctx context.Context, serviceID string, releases []deploy.Release) ([]directory.FileChange, error)
 	// ProposeAdoption ouvre la page « Prendre en main » (noms du .env lus par
 	// l'agent) ; Adopt la confirme et prépare le dossier (T06-14).
 	ProposeAdoption(ctx context.Context, serviceID string) (deploy.Adoption, error)

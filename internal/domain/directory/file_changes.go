@@ -64,3 +64,29 @@ func unitFileChanges(unit string, before, after []FileDefinition) []FileChange {
 	}
 	return changes
 }
+
+// CheckFilesRead juge R-D4-7 : chaque fichier que la déclaration dit avoir lu
+// (ReadSHA256) porte l'empreinte que before garde encore, une empreinte vide
+// pour un fichier que before n'a pas. Sinon, directory.file_changed ; rien
+// n'est écrit. Un fichier sans ReadSHA256 n'est pas jugé.
+func (d ServiceDefinition) CheckFilesRead(before Service) error {
+	for _, unit := range d.Units {
+		var kept []File
+		if index := slices.IndexFunc(before.Units, func(candidate Unit) bool { return unit.ID != "" && candidate.ID == unit.ID }); index >= 0 {
+			kept = before.Units[index].Files
+		}
+		for _, file := range unit.Files {
+			if file.ReadSHA256 == nil {
+				continue
+			}
+			current := ""
+			if index := slices.IndexFunc(kept, func(candidate File) bool { return candidate.Name == file.Name }); index >= 0 {
+				current = kept[index].SHA256
+			}
+			if current != *file.ReadSHA256 {
+				return ErrFileChanged
+			}
+		}
+	}
+	return nil
+}
