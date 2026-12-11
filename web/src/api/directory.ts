@@ -401,7 +401,9 @@ export interface ContainerDirectory {
 // Le corps de la création comme de l'édition d'un service ; lib/directory
 // le construit depuis le formulaire. Une unité y est celle que le serveur
 // rend, sans son genre, que le corps ne porte pas.
-type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed" | "data_mounts"> & { data_mounts: DataMount[] };
+// files : absente, l'unité garde ses fichiers ; présente, elle les remplace
+// tous (directory.KeepingFilesOf).
+type ServiceUnitRequest = Omit<ServiceUnit, "kind" | "observed" | "data_mounts"> & { data_mounts: DataMount[]; files?: FileRequest[] };
 
 export interface ServiceRequest {
   machine_id: string;
@@ -430,7 +432,7 @@ export interface ServiceRequest {
 }
 
 // Une unité que la proposition ajoute n'a pas encore de politique.
-type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | keyof UnitComposeFields> & { update_policy?: UpdatePolicy } & Partial<UnitComposeFields>;
+type ProposedUnit = Omit<ServiceUnitRequest, "update_policy" | "files" | keyof UnitComposeFields> & { update_policy?: UpdatePolicy } & Partial<UnitComposeFields>;
 
 // Ce que « Accepter » écrit et que « Modifier avant d'accepter » pré-remplit :
 // le corps de la création, à ses unités et à l'accord du registre local près.
@@ -896,6 +898,42 @@ export interface ServiceReleasesResponse {
 // id nul : rien à lire.
 export function useServiceReleases(id: string | null): Resource<ServiceReleasesResponse> {
   return useResource<ServiceReleasesResponse>(id === null ? null : () => `${servicePath(id)}/releases`);
+}
+
+// Un fichier de configuration déclaré (D4), tel que la déclaration le garde :
+// jamais le fichier rempli, qui n'existe que sur la machine. mount : où le
+// conteneur le voit ; sha256 : l'empreinte que l'enregistrement rend pour
+// prouver ce qu'il a lu ; pending : enregistré, pas encore déployé.
+export interface ServiceFile {
+  unit: string;
+  name: string;
+  path: string;
+  mount: string;
+  size: number;
+  sha256: string;
+  refs: string[];
+  content: string;
+  pending: boolean;
+}
+
+export interface ServiceFilesResponse {
+  files: ServiceFile[];
+}
+
+// Un fichier tel qu'une modification l'envoie ; read_sha256 : l'empreinte du
+// contenu que l'éditeur a lu, vide pour un fichier qu'il n'a pas lu. Une
+// modification partie d'une autre empreinte est refusée (directory.file_changed).
+export interface FileRequest {
+  name: string;
+  path: string;
+  content: string;
+  read_sha256?: string;
+}
+
+// Les fichiers déclarés d'un service : la déclaration les change, un ordre
+// dit lesquels sont déployés (topicsOf).
+export function useServiceFiles(id: string | null): Resource<ServiceFilesResponse> {
+  return useResource<ServiceFilesResponse>(id === null ? null : () => `${servicePath(id)}/files`);
 }
 
 // Les variables d'un service et leur état : le rapport d'un déploiement dit

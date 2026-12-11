@@ -26,6 +26,7 @@ import { FailureExits } from "../components/FailureExits";
 import { ExposureFindings } from "../components/ExposureFindings";
 import { readDotenv, type PasteLine } from "../lib/dotenv";
 import { PasteEnvModal } from "../components/PasteEnvModal";
+import { ServiceFileEditor } from "../components/ServiceFileEditor";
 import { VariableTable } from "../components/VariableTable";
 import { Icon } from "../components/Icon";
 import { LockedAction } from "../components/LockedAction";
@@ -672,6 +673,11 @@ export function VisualSystem() {
           </section>
 
           <section>
+            <h2 className="side-label section-label">{t("files.tab")}</h2>
+            <FilesSample />
+          </section>
+
+          <section>
             <h2 className="side-label section-label">{t("visual.empty.title")}</h2>
             <Card>
               <Empty icon="archive" title={t("visual.empty.heading")} text={t("visual.empty.text")} />
@@ -730,6 +736,19 @@ const sampleFailure: Step[] = [
 // Les versions d'un service : une montée revenue en échec, l'active, deux
 // anciennes ; la plus récente d'abord, comme l'API les rend. Sous elles, les
 // sorties de l'échec (FailureExits).
+// L'éditeur d'un fichier de configuration : la ligne « password » est marquée.
+function FilesSample() {
+  const { t } = useI18n();
+  const [content, setContent] = useState("listen = 80\npassword = abc123\n");
+  return (
+    <Card>
+      <CardBody>
+        <ServiceFileEditor label={t("files.editor_label", "nginx.conf")} value={content} onChange={setContent} onReplace={() => undefined} />
+      </CardBody>
+    </Card>
+  );
+}
+
 function ReleasesSample() {
   const { t } = useI18n();
   const [reverting, setReverting] = useState(false);

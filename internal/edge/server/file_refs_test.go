@@ -125,6 +125,7 @@ func TestR_D4_5_AReferenceIsFilledOnTheMachineOnly(t *testing.T) {
 		"runs":    callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String(),
 		"plan":    callAPI(server.Server, http.MethodGet, base+"/deploy-plan", nil).Body.String(),
 		"service": callAPI(server.Server, http.MethodGet, base, nil).Body.String(),
+		"files":   callAPI(server.Server, http.MethodGet, base+"/files", nil).Body.String(),
 		"audit":   callAPI(server.Server, http.MethodGet, "/api/audit", nil).Body.String(),
 		"logs":    server.logs.String(),
 	}

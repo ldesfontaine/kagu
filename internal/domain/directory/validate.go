@@ -65,7 +65,7 @@ func (u UnitDefinition) complete(kind UnitKind) UnitDefinition {
 	for _, file := range u.Files {
 		files = append(files, FileDefinition{
 			Name: strings.TrimSpace(file.Name), Path: strings.TrimSpace(file.Path),
-			Content: file.Content, SHA256: agentwire.FileDigest([]byte(file.Content)),
+			Content: file.Content, SHA256: agentwire.FileDigest([]byte(file.Content)), ReadSHA256: file.ReadSHA256,
 		})
 	}
 	u.Files = files
