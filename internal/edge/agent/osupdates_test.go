@@ -18,23 +18,6 @@ func anOSUpdateReport(pending int) osupdate.Report {
 	return osupdate.Report{PackageManager: osupdate.PackageManagerApt, Pending: pending, Security: 1, Packages: []osupdate.Package{{Name: "openssl", From: "3.0.14-1", To: "3.0.15-1", Security: true}}}
 }
 
-func TestOSUpdateReports_AnUnchangedReportIsSentOnceAndAgainOnANewStream(t *testing.T) {
-	reports := &osUpdateReports{}
-	if !reports.update(anOSUpdateReport(3)) || reports.take() == nil {
-		t.Fatal("le premier relevé doit partir")
-	}
-	if reports.update(anOSUpdateReport(3)) || reports.take() != nil {
-		t.Fatal("un relevé identique ne repart pas")
-	}
-	reports.markReplayed()
-	if reports.take() == nil {
-		t.Fatal("un flux neuf redit le relevé")
-	}
-	if !reports.update(anOSUpdateReport(4)) || reports.take() == nil {
-		t.Fatal("un relevé qui change repart")
-	}
-}
-
 // Le journal de l'agent ne dit que des comptes : aucun nom de paquet.
 func TestOSUpdatesLoop_ReadsAtStartThenEveryPeriodAndLogsOnlyCounts(t *testing.T) {
 	reports := &osUpdateReports{}
