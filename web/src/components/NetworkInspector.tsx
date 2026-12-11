@@ -8,10 +8,11 @@ import { useCertificateThresholds, useT } from "../i18n/context";
 import { read, soonest } from "../lib/certificates";
 import { proofTone } from "../lib/links";
 import { internetID, linksFrom, modeText, peersOf, probesOf, publicPorts } from "../lib/network";
-import { findingText, formatBindings, needsCaution, containerIcon } from "../lib/containers";
+import { formatBindings, needsCaution, containerIcon } from "../lib/containers";
 import { Button } from "./Button";
-import { Card, CardBody, CardHeader, KeyValue, Note } from "./Card";
+import { Card, CardBody, CardHeader, KeyValue } from "./Card";
 import { Remaining } from "./Certificate";
+import { ExposureFindings } from "./ExposureFindings";
 import { Icon } from "./Icon";
 import { Pill, ContainerPill } from "./Pill";
 import "./NetworkInspector.scss";
@@ -186,22 +187,7 @@ function ContainerInspector({
         ))}
 
         <span className="k">{t("network.field_exposure")}</span>
-        {container.exposure.length === 0 && (
-          <Pill tone="ok" dot={false}>
-            {t("network.exposure_none")}
-          </Pill>
-        )}
-        {container.exposure.map((finding) =>
-          finding.level === "warn" ? (
-            <Note tone="warn" key={finding.kind + String(finding.port)}>
-              {findingText(t, finding)}
-            </Note>
-          ) : (
-            <span className="secondary" key={finding.kind + String(finding.port)}>
-              {findingText(t, finding)}
-            </span>
-          ),
-        )}
+        <ExposureFindings findings={container.exposure} showNone />
         {caution && <span className="secondary">{t("network.exposure_hint")}</span>}
       </CardBody>
       <div className="card-h inspector-actions">

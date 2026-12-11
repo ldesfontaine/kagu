@@ -20,14 +20,10 @@ internal/edge/store/machines.go 1
 internal/edge/store/probes.go 1
 internal/edge/store/proxmox.go 1
 internal/edge/store/restic.go 1
-internal/edge/store/sshkeys.go 1
 internal/edge/store/status.go 4
-internal/edge/store/systemdunits.go 1
 internal/edge/store/updates.go 1
 internal/fact/firewall/firewall.go 1
 internal/fact/firewall/service.go 1
-internal/fact/sshkeys/service.go 1
-internal/fact/systemdunits/service.go 1
 internal/view/manifest/guard_test.go 2
 internal/view/manifest/manifest.go 2
 internal/view/status/components.go 1
