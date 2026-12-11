@@ -99,6 +99,8 @@ POST /api/directory/services/{id}/actions/purge
 POST /api/directory/services/{id}/addresses
 POST /api/directory/services/{id}/actions/settle-public-url
 DELETE /api/directory/services/{id}/addresses/{address}
+PUT /api/directory/services/{id}/addresses/{address}
+PUT /api/directory/services/{id}/addresses/{address}/protection
 POST /api/directory/services/{id}/addresses/actions/check
 PUT /api/directory/units/{id}/update-policy
 POST /api/directory/units/{id}/actions/upgrade

@@ -156,7 +156,7 @@ func (t dockerTools) withoutRoute(ctx context.Context, gesture serviceGesture, o
 	if err != nil {
 		return output, err
 	}
-	output = append(output, t.settleRoute(ctx, gesture.root, gesture.params.ServiceID, nil, "")...)
+	output = append(output, t.settleRoute(ctx, gesture.root, gesture.params.ServiceID, nil, "", nil)...)
 	removed, err := t.compose.RemoveServiceNetwork(ctx, gesture.params.ServiceID)
 	if err != nil {
 		return append(output, removed...), failWith(agentwire.ReasonComposeFailed, err)

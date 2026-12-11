@@ -11,11 +11,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ocsp"
 
+	"github.com/ldesfontaine/kagu/internal/fact/proxyroute"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/egress"
 )
@@ -122,11 +124,18 @@ func (c Checker) checkHTTP(ctx context.Context, task Task, now time.Time) Result
 
 	code := response.StatusCode
 	result.Code = &code
+	result.RobotsTag = robotsTagOf(response.Header)
 	if response.TLS != nil {
 		result.Certificate = c.certificateFrom(*response.TLS, answeringHost(response, address), now)
 	}
 	result.Outcome, result.Reason = judge(task, code, body)
 	return result
+}
+
+// robotsTagOf rend ce que la réponse demande aux moteurs de recherche
+// (X-Robots-Tag), ses valeurs jointes, bornées comme un texte attendu.
+func robotsTagOf(header http.Header) string {
+	return truncate(strings.Join(header.Values(proxyroute.RobotsHeader), ", "), MaxBodyLength)
 }
 
 // answeringHost est le nom que le certificat reçu doit couvrir : celui de

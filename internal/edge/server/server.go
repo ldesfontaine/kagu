@@ -216,6 +216,8 @@ type DirectoryService interface {
 	// autre service.
 	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
 	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	// SetAddressNoIndex coche ou décoche « Ne pas indexer » (R-D5-20).
+	SetAddressNoIndex(ctx context.Context, serviceID, addressID string, noIndex bool) (directory.Address, error)
 	// SettlePublicURL éteint la ligne « à traiter » d'une public_url héritée :
 	// elle devient une adresse ou s'efface (ARB-84) ; SettlementOfPublicURL dit
 	// d'avance lequel des deux.

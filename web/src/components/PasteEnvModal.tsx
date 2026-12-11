@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import type { ServiceVariable } from "../api/directory";
 import { useT } from "../i18n/context";
-import { pasteChanges, readDotenv, type DotenvEntry, type PasteChanges, type PasteLine, type SecretBirth } from "../lib/dotenv";
+import { pasteChanges, readDotenv, withoutSecretValues, type DotenvEntry, type PasteChanges, type PasteLine, type SecretBirth } from "../lib/dotenv";
 import { pasteClashes, type UnitSettings } from "../lib/variables";
 import { Button } from "./Button";
 import { Field, Textarea } from "./Field";
@@ -13,9 +13,10 @@ import { VariableTable } from "./VariableTable";
 // « Coller un .env » (D3 R-D3-12) : la fenêtre lit le texte dans le navigateur
 // et montre l'aperçu ; elle n'envoie rien. « Appliquer » rend à la page ce qui
 // s'applique (onApply) et la page envoie. Le texte collé ne vit que dans l'état
-// de la fenêtre : fermée, il disparaît. Sans onApplyAndDeploy, la page n'a nulle
-// part où poser une valeur de secret : la fenêtre ne la garde pas, même un
-// instant.
+// de la fenêtre : fermée, il disparaît. Les valeurs de secret ne sortent de la
+// fenêtre que par onApplyAndDeploy, le temps du geste : la page les envoie dans
+// le déploiement sans les garder. Sans lui, la fenêtre ne les garde pas, même
+// un instant ; onApply n'en reçoit jamais.
 // units : les réglages qui sont déjà là, pour choisir l'unité qui reçoit les
 // réglages et signaler un nom déjà dans l'autre groupe ; variables : les
 // secrets déjà déclarés. failure : l'erreur de la page, sous la zone.
@@ -33,7 +34,7 @@ export function PasteEnvModal({
   busy: boolean;
   failure?: ReactNode;
   onApply: (changes: PasteChanges, unitName: string) => void;
-  onApplyAndDeploy?: (changes: PasteChanges, unitName: string) => void;
+  onApplyAndDeploy?: ((changes: PasteChanges, unitName: string) => void) | undefined;
   onClose: () => void;
 }) {
   const t = useT();
@@ -62,7 +63,7 @@ export function PasteEnvModal({
       actions={
         <>
           <ModalCancel />
-          <Button variant={withValues ? "secondary" : "primary"} disabled={busy || !applicable} onClick={() => onApply(changes, chosenUnit)}>
+          <Button variant={withValues ? "secondary" : "primary"} disabled={busy || !applicable} onClick={() => onApply(withoutSecretValues(changes), chosenUnit)}>
             {t("variables.paste_apply")}
           </Button>
           {withValues && (

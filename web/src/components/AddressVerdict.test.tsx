@@ -27,14 +27,14 @@ vi.stubGlobal("fetch", fetched);
 
 const good = { tone: "ok", reason: "", todo: null } as const;
 const address: Address = {
-  id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", tone: "ok",
+  id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "ok",
   route: null,
   verdict: { checked_at: "2026-11-30T12:00:00Z", name: good, certificate: { ...good, not_after: "2027-03-01T00:00:00Z" }, answer: { ...good, code: 200, received: "" } },
 };
 
 test("AddressVerdict et AddressesTab n'appellent jamais l'inspecteur de certificat", () => {
   const verdict = renderToStaticMarkup(<AddressVerdict address={address} />);
-  const tab = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[address]} /></MemoryRouter>);
+  const tab = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="" addresses={[address]} protection={{ sso: false, password: true }} /></MemoryRouter>);
 
   expect(verdict).toContain("wiki.example.org");
   expect(tab).toContain("wiki.example.org");
