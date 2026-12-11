@@ -233,6 +233,11 @@ export interface Address {
   host: string;
   path: string;
   kind: "routed" | "checked";
+  // Ce que l'adresse demande devant son service (R-D5-20, R-D5-21) ;
+  // basic_user vide : pas de mot de passe. Le mot de passe ne revient jamais.
+  sso: boolean;
+  noindex: boolean;
+  basic_user: string;
   // L'état de l'adresse, rendu par le serveur : celui de sa pire ligne ; idle
   // tant qu'elle n'a pas été vérifiée.
   tone: AddressLine["tone"];
@@ -263,6 +268,9 @@ export interface AddressesResponse {
 export interface DeclaredServiceDetail extends DeclaredService {
   links: ServiceBindings;
   addresses: Address[];
+  // Ce que la fiche offre devant ses adresses, d'après la machine : le SSO
+  // quand elle en a un que le serveur sait écrire, le mot de passe sinon.
+  address_protection: ProtectionOffer;
   // L'adresse que le domaine de base de sa machine lui propose ; vide sans.
   proposed_address: string;
   // Ce que « Régler l'adresse héritée » fera de la public_url : la reprendre en
@@ -736,6 +744,30 @@ export async function settlePublicURL(serviceID: string): Promise<{ outcome: "ta
 
 export async function removeAddress(serviceID: string, addressID: string): Promise<void> {
   return api.send(route("DELETE /api/directory/services/{id}/addresses/{address}", { id: serviceID, address: addressID }));
+}
+
+export interface ProtectionOffer {
+  sso: boolean;
+  password: boolean;
+}
+
+// « Ne pas indexer » (service.address.update) : la base seule ; la route suit
+// au prochain déploiement.
+export async function setAddressNoIndex(serviceID: string, addressID: string, noindex: boolean): Promise<void> {
+  return api.send(route("PUT /api/directory/services/{id}/addresses/{address}", { id: serviceID, address: addressID }), { noindex });
+}
+
+// Le SSO ou le mot de passe devant une adresse (service.address.protect,
+// niveau 3). Le mot de passe part vers la machine dans le secret d'un
+// redéploiement : run est cet ordre, nul quand rien n'est parti.
+export interface AddressProtection {
+  sso: boolean;
+  basic_user: string;
+  password: string;
+}
+
+export async function protectAddress(serviceID: string, addressID: string, body: AddressProtection): Promise<{ run: ActionRun | null }> {
+  return api.send(route("PUT /api/directory/services/{id}/addresses/{address}/protection", { id: serviceID, address: addressID }), body);
 }
 
 // Un projet où ranger un service qui en avait plusieurs, et son principal ;

@@ -46,7 +46,7 @@ func TestR_ADR_6_RoutesAreOnlyForCheckedAddressesAndRoutersHaveDistinctNames(t *
 		{Host: "b.example.org", Path: "/", UnitName: "app", Port: 8080, Kind: AddressRouted},
 		{Host: "c.example.org", Path: "/", UnitName: "app", Port: 8080, Kind: AddressChecked},
 	}
-	routes := RoutesOf(service, addresses, shape.ProxyTraefik)
+	routes := RoutesOf(service, addresses, shape.ProxyTraefik, nil)
 	if routes[1] != nil {
 		t.Errorf("adresse routée : %+v, aucune route attendue", routes[1])
 	}
@@ -58,7 +58,7 @@ func TestR_ADR_6_RoutesAreOnlyForCheckedAddressesAndRoutersHaveDistinctNames(t *
 
 func TestR_ADR_6_AnUnitOfTheAddressThatIsGoneGivesNoRoute(t *testing.T) {
 	service := Service{Name: "wiki", Units: []Unit{{Name: "app"}}}
-	routes := RoutesOf(service, []Address{{Host: "a.example.org", Path: "/", UnitName: "ancienne", Port: 8080, Kind: AddressChecked}}, shape.ProxyTraefik)
+	routes := RoutesOf(service, []Address{{Host: "a.example.org", Path: "/", UnitName: "ancienne", Port: 8080, Kind: AddressChecked}}, shape.ProxyTraefik, nil)
 	if routes[0] == nil || routes[0].Reason != RouteReasonPortUnknown || len(routes[0].Forms) != 0 {
 		t.Errorf("route %+v : port_unknown attendu", routes[0])
 	}
