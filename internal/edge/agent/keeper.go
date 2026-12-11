@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
 	"github.com/ldesfontaine/kagu/internal/fact/systemdunits"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
@@ -28,6 +29,7 @@ type (
 	hostReports       = latestReport[hostinfo.Report]
 	unitReports       = latestReport[systemdunits.Report]
 	connectionReports = latestReport[hostconn.Report]
+	osUpdateReports   = latestReport[osupdate.Report]
 )
 
 // update garde le rapport et dit s'il diffère du précédent.
