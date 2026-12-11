@@ -137,7 +137,7 @@ func (s *Server) submitRequest(w http.ResponseWriter, r *http.Request, offered v
 }
 
 // objectName rend le nom de l'objet qu'une demande vise, selon sa cible :
-// une machine, un service ou un projet, ceux que le registre permet à un
+// une machine, un service, un environnement ou un projet, ceux que le registre permet à un
 // verbe à confirmer (verb.ErrConfirmTarget). found est faux pour un objet
 // inconnu.
 func (s *Server) objectName(ctx context.Context, target verb.Target, id string) (name string, found bool, err error) {
@@ -154,6 +154,16 @@ func (s *Server) objectName(ctx context.Context, target verb.Target, id string) 
 			return "", false, nil
 		}
 		return project.Name, err == nil, err
+	case verb.TargetEnvironment:
+		projects, err := s.reader.ListProjects(ctx)
+		if err != nil {
+			return "", false, err
+		}
+		_, environment, err := directory.EnvironmentOf(projects, id)
+		if errors.Is(err, directory.ErrEnvironmentNotFound) {
+			return "", false, nil
+		}
+		return environment.Name, err == nil, err
 	}
 	names, err := s.reader.MachineNames(ctx)
 	name, found = names[id]

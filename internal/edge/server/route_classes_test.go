@@ -52,7 +52,10 @@ const (
 	// (R-SAUV-4, T09-10 ; décision écrite ARB-90).
 	// +2 : le catalogue (liste et fiche), fermé aux jetons : R-A4-15, R-D6-13,
 	// textes de modèle sans la marque `model_text` jusqu'à T11-02 (ARB-103).
-	readsClosedToTokensCeiling = 54
+	// +1 : plan de retrait d'un environnement (T12-06), lecture de session comme
+	// les sept autres `delete-plan`, fermée aux jetons jusqu'à T11-01 ; décision
+	// à confirmer par Lucas (écrite dans le message du commit).
+	readsClosedToTokensCeiling = 55
 )
 
 var writesNotYetRegistered = routeClass{
@@ -157,6 +160,7 @@ var readsClosedToTokens = routeClass{
 		"POST /api/machines/{id}/actions/check-base-domain",
 		"GET /api/directory/address-proposal",
 		"GET /api/directory/projects/{id}/delete-plan",
+		"GET /api/environments/{id}/delete-plan",
 		"GET /api/directory/placement-choices",
 		"GET /api/directory/proposed-port",
 		"GET /api/directory/proposal",

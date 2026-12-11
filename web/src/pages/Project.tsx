@@ -14,6 +14,7 @@ import { useShowsMachine } from "../hooks/useShowsMachine";
 import { useT } from "../i18n/context";
 import { newServicePath, projectHasPage, projectTarget, projectsPath, servicePath, showsEnvironments } from "../lib/hierarchy";
 import { mainEnvironmentOf } from "../lib/projects";
+import { useEnvironmentGestures } from "./projects/environmentGestures";
 import { useProjectGestures } from "./projects/projectGestures";
 
 // La page d'un projet (06 §4.5) : elle n'existe que s'il a plusieurs
@@ -33,6 +34,7 @@ function ProjectView({ project }: { project: Project }) {
   const gestures = useProjectGestures(project);
   const [params, setParams] = useSearchParams();
   const environment = chosenEnvironment(project, params.get("environnement") ?? "");
+  const environmentGestures = useEnvironmentGestures(environment, () => setParams({}, { replace: true }));
   return (
     <>
       <Breadcrumb crumbs={[{ label: t("nav.projects"), to: projectsPath }, { label: project.name }]} />
@@ -44,7 +46,7 @@ function ProjectView({ project }: { project: Project }) {
             <ActionButton route="POST /api/directory/services" icon="plus" to={newServicePath}>
               {t("project.new_service")}
             </ActionButton>
-            <MoreMenu actions={gestures.actions} />
+            <MoreMenu actions={[...gestures.actions, ...environmentGestures.actions]} />
           </>
         }
       />
@@ -60,6 +62,7 @@ function ProjectView({ project }: { project: Project }) {
       )}
       {environment !== undefined && <EnvironmentServices environment={environment} named={showsEnvironments(project)} />}
       {gestures.dialog}
+      {environmentGestures.dialog}
     </>
   );
 }

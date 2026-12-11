@@ -225,6 +225,8 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID st
 		holds = slices.ContainsFunc(projects, func(project directory.Project) bool {
 			return project.ID == objectID && project.IsTheBase()
 		})
+	case verb.TargetEnvironment:
+		holds = directory.EnvironmentOfTheBase(projects, objectID)
 	}
 	if err != nil || holds {
 		return objectID, holds, err

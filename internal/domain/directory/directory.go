@@ -200,8 +200,13 @@ var (
 	ErrProjectNotFound        = errors.New("project not found")
 	ErrProjectNameInvalid     = refusal.Invalid("project.name_invalid", "project name must be a short name: lowercase letters, digits and dashes, starting and ending with a letter or a digit, 24 characters at most")
 	ErrEnvironmentNameInvalid = refusal.Invalid("project.environment_name_invalid", "environment name must be lowercase letters and digits, 16 at most, without dash")
-	ErrProjectTitleInvalid    = refusal.Invalid("project.title_invalid", "project title must be at most 80 characters")
-	ErrProjectNameTaken       = refusal.Invalid("project.name_taken", "project name already used")
+	// R-C2-10 : le principal d'un projet ne se retire pas (R-C1-1) ; un autre
+	// environnement non plus dès qu'un de ses services a quitté « declared ».
+	ErrMainEnvironment       = refusal.Conflict("environment.main_kept", "the main environment of a project is never removed")
+	ErrEnvironmentHasStarted = refusal.Conflict("environment.has_started_services", "environment has a service that left declared: remove its services first")
+	ErrEnvironmentNameTaken  = refusal.Invalid("environment.name_taken", "environment name already used in this project")
+	ErrProjectTitleInvalid   = refusal.Invalid("project.title_invalid", "project title must be at most 80 characters")
+	ErrProjectNameTaken      = refusal.Invalid("project.name_taken", "project name already used")
 
 	ErrIgnoreInvalid     = refusal.Invalid("directory.ignore_invalid", "ignored key needs an existing machine, a known kind and a value that fits it")
 	ErrIgnoredNotFound   = errors.New("ignored key not found")
@@ -536,6 +541,20 @@ func RefuseProjectDeletion(plan deletion.Plan) error {
 	return deletion.Refuse(plan, map[deletion.Kind]error{
 		deletion.KindDeployedServices: ErrProjectHasManaged,
 		deletion.KindNameClashes:      ErrNameTaken,
+	})
+}
+
+// RefuseEnvironmentDeletion rend le refus de retirer un environnement que le
+// plan retient, nil sinon (R-C2-10) : un service qui a quitté « declared »
+// d'abord ; puis une sonde ou un composant de statut qui vise un service qui
+// partirait (R-D1-8) ; un service observé qui, non rangé, porterait le nom
+// d'un autre de sa machine (R-C1-3). Le refus porte le plan, avec la liste.
+func RefuseEnvironmentDeletion(plan deletion.Plan) error {
+	return deletion.Refuse(plan, map[deletion.Kind]error{
+		deletion.KindStartedServices: ErrEnvironmentHasStarted,
+		deletion.KindProbes:          ErrServiceLinked,
+		deletion.KindComponents:      ErrServiceLinked,
+		deletion.KindNameClashes:     ErrNameTaken,
 	})
 }
 

@@ -7,19 +7,25 @@ import { useT, type Translate } from "../../i18n/context";
 import { projectsPath } from "../../lib/hierarchy";
 import { publicAddressOf } from "../../lib/projects";
 import { publicPagePath } from "../../lib/status";
+import { NewEnvironment } from "./NewEnvironment";
 
-// Les gestes d'un projet (06 §4.5) : le modifier, ouvrir sa page publique,
-// le retirer. Ils vont au menu de sa tuile et de sa page ; quand sa page
+// Les gestes d'un projet (06 §4.5) : le modifier, y ajouter un environnement,
+// ouvrir sa page publique, le retirer. Ils vont au menu de sa tuile et de sa page ; quand sa page
 // n'existe pas, au menu de la fiche de son seul service (R-C1-10).
 export function useProjectGestures(project: Project): { actions: MenuAction[]; dialog: ReactNode } {
   const t = useT();
   const [removing, setRemoving] = useState(false);
-  const actions: MenuAction[] = [{ label: t("project.edit_title"), to: `${projectsPath}/${encodeURIComponent(project.id)}/modifier` }];
+  const [adding, setAdding] = useState(false);
+  const actions: MenuAction[] = [
+    { label: t("project.edit_title"), to: `${projectsPath}/${encodeURIComponent(project.id)}/modifier` },
+    { label: t("project.environment_add"), onSelect: () => setAdding(true) },
+  ];
   if (project.publication !== null) {
     actions.push({ label: t("project.status_page"), to: publicPagePath(project.id) });
   }
   actions.push({ label: t("project.delete"), danger: true, onSelect: () => setRemoving(true) });
-  const dialog = removing && (
+  const adder = adding && <NewEnvironment projectID={project.id} onClose={() => setAdding(false)} />;
+  const remover = removing && (
     <DeletePlanDialog
       question={deleteConfirm(t, project)}
       confirmLabel={t("project.delete")}
@@ -30,7 +36,15 @@ export function useProjectGestures(project: Project): { actions: MenuAction[]; d
       onClose={() => setRemoving(false)}
     />
   );
-  return { actions, dialog };
+  return {
+    actions,
+    dialog: (
+      <>
+        {adder}
+        {remover}
+      </>
+    ),
+  };
 }
 
 // Ce que le retrait coûte, dit avant de le faire : les services quittent le
