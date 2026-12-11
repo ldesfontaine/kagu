@@ -11,6 +11,7 @@ import { NewServiceImage } from "./NewServiceImage";
 
 vi.mock("../../i18n/context", () => ({
   useT: () => (key: string, ...args: (string | number)[]) => (args.length === 0 ? key : `${key}(${args.join("|")})`),
+  useFileReference: () => "{{kagu:%s}}",
 }));
 
 vi.mock("../../hooks/useAction", () => ({
@@ -42,6 +43,20 @@ vi.mock("../../api/directory", async (importOriginal) => ({
     reload: () => {},
   }),
 }));
+
+// Les réglages du pli au premier rendu : un rendu statique ne tape rien, il
+// part de ce qu'on lui donne ici.
+let initialMore: typeof import("../../lib/newServiceImage").noMoreSettings | null = null;
+
+vi.mock("../../lib/newServiceImage", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../lib/newServiceImage")>();
+  return {
+    ...original,
+    get noMoreSettings() {
+      return initialMore ?? original.noMoreSettings;
+    },
+  };
+});
 
 function render(count: number, proxy = false, initialImage = ""): string {
   machineCount = count;
@@ -146,5 +161,27 @@ describe("Nouveau service › Une image", () => {
     proposalRead = "answered";
     expect(pending).not.toContain("service.port_only");
     expect(pending).not.toContain("service.port_none_free");
+  });
+
+  // L'entrée « Fichiers » (D4) : un chemin sous « Plus de réglages », jamais en vue ; l'éditeur
+  // n'y vient qu'avec un chemin tapé.
+  test("« Plus de réglages » porte l'entrée Fichiers, repliée, et son éditeur ne vient qu'avec un chemin", () => {
+    const markup = render(1);
+    expect(input(markup, "new-service-file-path")).not.toBe("");
+    expect(shown(markup)).not.toContain("new-service-file-path");
+    expect(markup).not.toContain("file-editor");
+  });
+
+  test("« Plus de réglages » ouvert, un chemin tapé : l'éditeur vient dans le pli, avec files.intro et files.mount", () => {
+    initialMore = { variables: "", pasted: null, health: "", memory: "", command: "", file: { path: "/etc/nginx/nginx.conf", content: "events {}", secrets: [] } };
+    const markup = render(1);
+    initialMore = null;
+    const fold = /<details[\s\S]*<\/details>/.exec(markup)?.[0] ?? "";
+    expect(fold).toContain("file-editor");
+    expect(fold).toContain("files.content_label");
+    expect(fold).toContain("files.intro");
+    expect(fold).toContain("files.mount");
+    expect(fold).toContain("events {}");
+    expect(shown(markup)).not.toContain("file-editor");
   });
 });

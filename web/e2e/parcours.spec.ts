@@ -92,6 +92,20 @@ test("écran /services/annuaire/:id/variables", async ({ page, findings }) => {
   await exerciseScreen(page, new URL(page.url()).pathname, findings);
 });
 
+// L'onglet Fichiers n'existe qu'à partir d'un fichier déclaré : lexique, des
+// données fictives, en porte un ; la visite passe par un clic sur l'onglet.
+test("écran /services/annuaire/:id/fichiers", async ({ page, findings }) => {
+  test.setTimeout(Number(process.env.E2E_TEST_TIMEOUT ?? 20 * 60_000));
+  trackVisits(page);
+  const answer = (await (await page.request.get("/api/directory/services")).json()) as { services: { id: string; name: string }[] };
+  const lexique = answer.services.find((candidate) => candidate.name === "lexique");
+  expect(lexique, "le service lexique des données fictives").toBeDefined();
+  await page.goto(`/services/annuaire/${lexique?.id}`);
+  await page.locator("nav.tabs").getByRole("link", { name: label("files.tab"), exact: true }).click();
+  await expect(page).toHaveURL(/\/services\/annuaire\/[^/]+\/fichiers$/);
+  await exerciseScreen(page, new URL(page.url()).pathname, findings);
+});
+
 test("chaque route du routeur a été visitée", () => {
   const missing = declaredRoutes().filter((route) => !(route in unreachedRoutes) && !recordedVisits().some((path) => matchesRoute(route, path)));
   expect(missing, "routes que ni un lien ni un bouton n'a menées").toEqual([]);
