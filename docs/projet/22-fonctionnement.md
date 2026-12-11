@@ -146,7 +146,8 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les conteneurs : une fiche par conteneur dans `containers` (nom, projet Compose, image, état Docker, code de sortie, tué faute de mémoire, tué sans arrêt demandé, arrêt demandé, santé, ports publiés, mode réseau, privilégié, dépendances déclarées, dates ; depuis la migration `078`, chaque montage (`mounts` : type, nom d'un volume, source sur la machine, chemin dans le conteneur, nature de la source d'un chemin de l'hôte, `dir` ou `file`, relevée par `Lstat` sans rien ouvrir), les capacités ajoutées `cap_add`, les périphériques `devices`, `image_built_here` : ce que la prise en main lit. **Jamais** un nom ni une valeur d'un `.env`), ses transitions dans `container_events`, ses mesures dans `container_samples`, ce que chaque machine dit de son Docker dans `machine_engines` | Purgés : transitions après 90 jours, fiche d'un conteneur détruit après 30 jours avec ses transitions et mesures, mesures après 48 h ; plafonnés par machine (fiches vivantes, archivées, transitions, cadence des mesures : « Comment les conteneurs sont suivis », point 6). **L'extrait de journal** d'un arrêt anormal (50 lignes, 10 Kio) est stocké en clair sur la transition : ce qu'une application écrit dans ses logs peut s'y trouver |
 | Machine Kagu, `state_dir` | `kagu.db` | Les clés SSH autorisées que chaque agent relève (migration `011_ssh_keys.sql`) : `ssh_reports` (une ligne par machine : relevé tronqué ou non, instant), `ssh_accounts` (machine, compte, uid, état `read`, `none`, `denied`, `unsafe` ou `too_large`, relevé tronqué, lignes ignorées) et `ssh_keys` (compte, fichier `authorized_keys` ou `authorized_keys2`, **empreinte SHA256**, type, taille en bits, commentaire borné à 64 octets, noms d'options reconnus). **Jamais le contenu d'un fichier ni la clé publique entière** : l'empreinte ne remonte pas à la clé | Remplacé en entier à chaque relevé retenu, dans une transaction : ce qu'une machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « clés SSH relevées » |
 | Machine Kagu, `state_dir` | `kagu.db` | Les unités systemd que chaque agent relève (migration `029_systemd_units.sql`) : `systemd_reports` (une ligne par machine : systemd lu ou non, raison, relevé tronqué ou non, instant) et `systemd_units` (machine, **nom** de l'unité de service, état de chargement, état d'activité, sous-état : trois mots de listes fermées). **Jamais** la description, le fichier de l'unité, ses `Environment=`, son processus ni son groupe de contrôle | Remplacé en entier à chaque relevé retenu, dans une transaction : une unité que la machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « unités systemd relevées » |
-| Machine Kagu, **mémoire du processus `serve`** | aucun fichier | Qui a joint quels ports de l'hôte de chaque machine (`hostconn.Service`) : **une vue = un port, une source (compte, adresse du réseau local ou Internet), première et dernière vue**. Aucune migration. Au plus 2 000 vues par machine (les plus anciennes partent) | Perdu à l'arrêt de `serve` : chaque agent redit son rapport à l'ouverture de son flux, les vues repartent de zéro. Jamais dans la base, ni dans une sauvegarde, ni dans le journal d'audit |
+| Machine Kagu, `state_dir` | `kagu.db` | Les ports à l'écoute de chaque machine (migration `092_machine_listening_ports.sql`) : `machine_listening_ports` (machine, port, protocole `tcp` ou `udp`, portée `loopback`, `any` ou `address`, compte propriétaire de la socket, première vue, **nombre de relevés de suite** `seen_count`, instant du relevé). **Jamais l'adresse d'écoute, jamais le processus**, jamais l'explication : elle se calcule à la lecture | Remplacé en entier à chaque relevé retenu, dans une transaction : un port déjà là avance son compte, un port qui n'y est plus part et repart de 1 s'il revient. Un relevé qui ne dit rien (agent d'avant, table illisible) efface tout. Survit au redémarrage de `serve`. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`) |
+| Machine Kagu, **mémoire du processus `serve`** | aucun fichier | Qui a joint quels ports de l'hôte de chaque machine (`hostconn.Service`) : **une vue = un port, une source (compte, adresse du réseau local ou Internet), première et dernière vue**. Aucune migration pour elles. Au plus 2 000 vues par machine (les plus anciennes partent) | Perdu à l'arrêt de `serve` : chaque agent redit son rapport à l'ouverture de son flux, les vues repartent de zéro. Jamais dans la base, ni dans une sauvegarde, ni dans le journal d'audit |
 | Machine Kagu, **mémoire du processus `serve`** | aucun fichier | Les fins de session que des flux de l'opérateur attendent (`internal/fact/auth/session_watch.go`) : par session, un canal, le nombre de flux qui l'attendent, un minuteur posé à son échéance. Rien de la session elle-même | Perdu à l'arrêt de `serve`, avec les flux. Une session effacée hors de `serve` (la base modifiée à la main) n'est vue qu'au ping du flux (15 s) ; le canal local de root passe par `serve` et ferme les flux tout de suite |
 | Machine Kagu, `state_dir` | `kagu.db` | Les liens entre instances (migration `030_links.sql`) : la table `links`, une ligne par lien : l'instance de départ et celle d'arrivée (**machine et clé stable**, `compose:projet/service`, `container:nom` ou `systemd:unité.service`, jamais un identifiant Docker), la nature (`order`, `config`), la **preuve** (`declared`), le **signal** (`depends_on`, `container_link`, `operator`), un port facultatif, la première et la dernière vue. Aucune valeur de configuration, aucun environnement | Jamais effacé parce qu'on ne le revoit plus : la dernière vue vieillit, l'écran dit « Ancien » après 7 jours. Un lien d'outil se rafraîchit au rapport suivant ; un lien de l'opérateur ne se retire que par lui (`DELETE /api/directory/links/{id}`). Au plus 2 000 liens par machine. La machine retirée emporte les siens (`ON DELETE CASCADE`) |
 | Machine Kagu, `state_dir` | `kagu.db` | L'hôte Proxmox qu'une machine porte et ce que son API en a dit (migration `013_proxmox.sql`) : `machine_proxmox` (une ligne par machine : adresse de l'API, identifiant du jeton, **secret du jeton chiffré**, empreinte épinglée, nœud, version, instant de la déclaration et du dernier relevé réussi, clé du refus du dernier relevé qui a échoué), `proxmox_guests` (VM et conteneurs : numéro, type `qemu` ou `lxc`, nom, état, modèle ou non, vCPU, mémoire et disque **alloués**, machine enrôlée rapprochée, dernière sauvegarde connue et sa taille ; depuis la migration `020`, le stockage de la plus récente, le nombre d'archives vzdump vues et leur taille totale) et `proxmox_storages` (nœud, nom, type, total, utilisé, libre, contenus acceptés, actif ; depuis la migration `035`, si le jeton lit les archives du stockage). **Jamais le contenu d'une VM** | Le secret du jeton est chiffré comme les autres (« Ce que le chiffrement couvre ») ; il ne sort jamais de l'API ni des journaux. Les VM et les stockages sont remplacés en entier à chaque relevé réussi, dans une transaction : ce que l'hôte ne montre plus disparaît, un relevé qui échoue garde le précédent. Pas d'historique, pas de purge d'âge. La machine retirée emporte l'hôte et ses relevés (`ON DELETE CASCADE`) ; une VM rapprochée d'une machine retirée reste, sans lien. Le plan de suppression compte « hôtes Proxmox déclarés » et « VM Proxmox rapprochées » |
@@ -7628,7 +7629,7 @@ liste blanche : une route ajoutée plus tard est fermée aux jetons par défaut.
 | Domaine | Routes |
 | --- | --- |
 | Session, compteurs | `/api/session`, `/api/counts` |
-| Machines | `/api/machines`, `/api/machines/{id}`, `…/network`, `…/resources`, `…/proxmox` |
+| Machines | `/api/machines`, `/api/machines/{id}`, `…/network`, `…/resources`, `…/proxmox`, `…/exposure` (nom de compte et commentaire de clé retirés : « Ce qui écoute sur une machine ») |
 | Conteneurs | `/api/containers`, `/api/containers/{id}`, `…/logs` |
 | Annuaire | `/api/directory/services`, `/api/directory/gaps`, `/api/manifest/export` |
 | Tâches, sondes | `/api/jobs`, `/api/jobs/{id}`, `/api/probes`, `/api/probes/{id}` |
@@ -8661,6 +8662,38 @@ pas encore relevée) est l'état normal d'un compte dédié : le verdict reste
 root » ; sur cette machine, l'absence d'une clé ne prouve rien. La fiche de la
 machine suit la même règle (compte illisible : pastille neutre, phrase grise). Filtres : faibles, accès root, sur une seule machine. La lecture
 « Par machine » liste les comptes qui ont une clé ou qu'on n'a pas pu lire.
+
+## Ce qui écoute sur une machine
+
+**Le relevé** : l'agent dit, dans la section `host_connections`, la clé
+`listening` (ports TCP à l'écoute, ports UDP liés sans pair, portée, compte).
+`hostconn.Service.Record` la valide, puis la garde en base
+(`ReplaceListening`, `machine_listening_ports`) et en mémoire (le jugement
+d'offre du proxy, R-D5-13, qui veut savoir si l'agent a parlé depuis le
+redémarrage).
+
+**L'explication ne se garde pas** : `exposure.Service.Machine` la calcule à
+chaque lecture, dans cet ordre, et s'arrête à la première qui répond.
+
+| Ordre | Explication (`explained_by.kind`) | Ce qui la porte |
+| --- | --- | --- |
+| 1 | `service` | Un service déclaré de la machine publie ce port (port déclaré avec son protocole, ou conteneur du service qui le publie) |
+| 2 | `docker` | Un conteneur vivant de la machine le publie, déclaré ou non |
+| 3 | `product` | Le port de l'interface (celui de `listen`, à sa portée d'écoute) sur la machine Kagu ; 80 et 443 TCP sur une machine qui porte le proxy |
+| — | `unexplained` | Rien ne l'explique : ce n'est pas un jugement, c'est l'absence de réponse |
+
+Le port UDP du réseau privé, les relais et « Marquer attendu » viendront avec
+leurs fonctionnalités (E5, E7, T10-10).
+
+**L'API** : `GET /api/machines/{id}/exposure` (404 si la machine n'existe pas),
+niveau 0, ouverte aux jetons en lecture. Elle rend les ports (`verdict`
+toujours `listening` : Kagu ne voit pas le pare-feu, il ne dit jamais
+« exposé » ; `reach` à trois mots, `loopback`, `any`, `address`) et le relevé
+des clés SSH de la machine. **Champs de tiers** : le nom d'un compte et le
+commentaire d'une clé viennent de fichiers de la machine (source
+`host_name`) ; la personne les lit, **un jeton ne les reçoit pas** tant que la
+marque non fiable n'existe pas (T11-02). Coût : un agent IA lit les ports et
+les empreintes, pas à qui appartient une clé.
 
 ## Comment les liens se stockent
 

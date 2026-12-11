@@ -117,27 +117,59 @@ func declaredHostPort(declared string, origin Origin) (int, bool) {
 }
 
 // publishedPort lit un port déclaré : le port de l'hôte, celui du conteneur
-// (0 pour un binaire, qui n'a que le sien).
+// (0 pour un binaire, qui n'a que le sien). Un port UDP n'est pas dans la
+// table lue.
 func publishedPort(declared string, origin Origin) (published, target int, found bool) {
-	text, protocol, _ := strings.Cut(strings.TrimPrefix(declared, shape.LoopbackPort), "/")
+	published, target, protocol, found := publication(declared, origin)
 	if protocol == "udp" {
 		return 0, 0, false
+	}
+	return published, target, found
+}
+
+// publication lit un port déclaré, quel que soit son protocole ; protocol est
+// « tcp » ou « udp ».
+func publication(declared string, origin Origin) (published, target int, protocol string, found bool) {
+	text, protocol, _ := strings.Cut(strings.TrimPrefix(declared, shape.LoopbackPort), "/")
+	if protocol == "" {
+		protocol = "tcp"
 	}
 	hostText, targetText, mapped := strings.Cut(text, ":")
 	if !mapped {
 		if origin != OriginBinary {
-			return 0, 0, false
+			return 0, 0, "", false
 		}
 		hostText = text
 	}
 	published, err := strconv.Atoi(hostText)
 	if err != nil || published < 1 || published > 65535 {
-		return 0, 0, false
+		return 0, 0, "", false
 	}
 	if mapped {
 		target, _ = strconv.Atoi(targetText)
 	}
-	return published, target, true
+	return published, target, protocol, true
+}
+
+// HostPort est un port de l'hôte que des unités déclarent publier.
+type HostPort struct {
+	Port     int
+	Protocol string
+}
+
+// DeclaredHostPortsOver rend les ports de l'hôte, TCP et UDP, que les unités
+// de la définition déclarent publier : ce que l'exposition d'une machine
+// explique par le service (R-E2-1).
+func (d ServiceDefinition) DeclaredHostPortsOver() []HostPort {
+	var ports []HostPort
+	for _, unit := range d.Units {
+		for _, declared := range unit.Ports {
+			if port, _, protocol, found := publication(declared, d.Origin); found {
+				ports = append(ports, HostPort{Port: port, Protocol: protocol})
+			}
+		}
+	}
+	return ports
 }
 
 // PublishedPort est un port qu'un service publie : celui de l'hôte, et celui

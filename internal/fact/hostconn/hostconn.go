@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Les bornes d'un rapport : l'agent les applique en lisant, le serveur les
@@ -86,10 +87,19 @@ type Listener struct {
 	Account string `json:"account,omitempty"`
 }
 
+// Over rend le protocole de la ligne : un agent d'avant, sans protocole, ne
+// relevait que TCP.
+func (l Listener) Over() Protocol {
+	if l.Protocol == "" {
+		return ProtocolTCP
+	}
+	return l.Protocol
+}
+
 // OverTCP dit si la ligne est un port TCP : un agent d'avant, sans protocole,
 // ne relevait que TCP.
 func (l Listener) OverTCP() bool {
-	return l.Protocol != ProtocolUDP
+	return l.Over() == ProtocolTCP
 }
 
 func (l Listener) valid() bool {
@@ -231,4 +241,13 @@ func Sort(connections []Connection) {
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
+}
+
+// Held : un port à l'écoute tel que la base le garde, avec le nombre de
+// relevés de suite qui l'ont porté (R-E2-3). L'adresse d'écoute n'y est pas.
+type Held struct {
+	Listener
+	FirstSeen   time.Time
+	SeenCount   int
+	CollectedAt time.Time
 }
