@@ -10,8 +10,9 @@ import { Field, Input, Textarea } from "../../components/Field";
 import { MachineSelect } from "../../components/MachineSelect";
 import { PasteEnvModal } from "../../components/PasteEnvModal";
 import { ModalForm } from "../../components/ModalForm";
+import { ServiceFileEditor } from "../../components/ServiceFileEditor";
 import { useAction } from "../../hooks/useAction";
-import { useT } from "../../i18n/context";
+import { useFileReference, useT } from "../../i18n/context";
 import { emptyServiceForm, emptyUnitForm, serviceRequestOf, withFirstDataPath } from "../../lib/directory";
 import { servicePath, showsMachine } from "../../lib/hierarchy";
 import {
@@ -20,6 +21,7 @@ import {
   composeFieldsOfSettings,
   declareThenDeploy,
   defaultServiceName,
+  filesOfSettings,
   imageFieldError,
   memoryFieldError,
   noMoreSettings,
@@ -30,6 +32,7 @@ import {
 } from "../../lib/newServiceImage";
 import type { PasteChanges } from "../../lib/dotenv";
 import { mainEnvironmentOf } from "../../lib/projects";
+import { replaceWithReference, variableNameFor } from "../../lib/serviceFiles";
 
 // « Nouveau service › Une image » : quatre champs (image, port, projet,
 // environnement) et « Déployer ». Le reste est sous « Plus de réglages ». La
@@ -39,6 +42,7 @@ import { mainEnvironmentOf } from "../../lib/projects";
 // initialImage : le champ part de cette saisie (les tests de rendu).
 export function NewServiceImage({ initialImage = "" }: { initialImage?: string }) {
   const t = useT();
+  const reference = useFileReference();
   const navigate = useNavigate();
   const action = useAction();
   const machines = useMachines().data?.machines ?? [];
@@ -87,6 +91,7 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
     const placement = placementOf(existingProject, projectName.trim(), environmentName.trim());
     const form = emptyServiceForm();
     const { image: imageName, version } = splitImage(image);
+    const filedFiles = filesOfSettings(more, reference);
     form.machineID = machineID;
     form.name = name;
     form.composeProject = name;
@@ -100,9 +105,10 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
         ports: publishedPort(hostPort, containerPort),
         dataMounts: withFirstDataPath([], dataPath),
         compose: { ...unit.compose, ...composeFieldsOfSettings(more) },
+        files: filedFiles.files,
       },
     ];
-    form.variables = secretsOfSettings(more);
+    form.variables = [...secretsOfSettings(more), ...filedFiles.secrets];
     return saveDeclaredService(undefined, { ...serviceRequestOf(form), ...placement });
   }
 
@@ -238,6 +244,31 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
             />
           </Field>
         </div>
+        <Field label={t("files.tab")} htmlFor="new-service-file-path" help={t("files.path_help")}>
+          <Input
+            id="new-service-file-path"
+            mono
+            type="text"
+            value={more.file.path}
+            onChange={(event) => setMore({ ...more, file: { ...more.file, path: event.target.value } })}
+            placeholder="/etc/nginx/nginx.conf"
+            maxLength={255}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+        </Field>
+        {more.file.path.trim() !== "" && (
+          <ServiceFileEditor
+            label={t("files.content_label")}
+            value={more.file.content}
+            onChange={(content) => setMore({ ...more, file: { ...more.file, content } })}
+            onReplace={(line, key) => {
+              const secret = variableNameFor(key, [...secretsOfSettings(more).map((variable) => variable.name), ...more.file.secrets]);
+              setMore({ ...more, file: { ...more.file, content: replaceWithReference(more.file.content, line, reference, secret), secrets: [...more.file.secrets, secret] } });
+            }}
+          />
+        )}
         <Button to="/services/annuaire/nouveau" icon="plus">
           {t("service.declare_present")}
         </Button>
