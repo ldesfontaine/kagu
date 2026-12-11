@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/server"
 	"github.com/ldesfontaine/kagu/internal/edge/server/ping"
 	"github.com/ldesfontaine/kagu/internal/fact/auth"
+	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 )
@@ -471,5 +472,28 @@ func TestR_B1_8_WithADomainListenIsTheBridgeAndNeverAPublicAddress(t *testing.T)
 	}
 	if DefaultListen != "127.0.0.1:8080" {
 		t.Fatalf("without a domain, listen is %q", DefaultListen)
+	}
+}
+
+func TestInterfaceListener(t *testing.T) {
+	type listener struct {
+		port  int
+		reach hostconn.Reach
+	}
+	for listen, want := range map[string]listener{
+		DefaultListen:    {8080, hostconn.ReachLoopback},
+		"192.0.2.1:9000": {9000, hostconn.ReachAddress},
+		"0.0.0.0:8080":   {8080, hostconn.ReachAny},
+	} {
+		port, reach, ok := (Config{Listen: listen}).InterfaceListener()
+		if !ok || port != want.port || reach != want.reach {
+			t.Errorf("%q : %d %q %v, %+v attendu", listen, port, reach, ok, want)
+		}
+	}
+	// Sans port numérique ou sans adresse littérale, la portée est inconnue.
+	for _, listen := range []string{"localhost:8080", "", "unix:/run/kagu.sock", "127.0.0.1:0"} {
+		if port, reach, ok := (Config{Listen: listen}).InterfaceListener(); ok {
+			t.Errorf("%q : %d %q, ok faux attendu", listen, port, reach)
+		}
 	}
 }

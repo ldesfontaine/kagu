@@ -1,6 +1,9 @@
 package directory
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDeclaredHostPort(t *testing.T) {
 	cases := []struct {
@@ -24,5 +27,17 @@ func TestDeclaredHostPort(t *testing.T) {
 		if got != tc.want || found != (tc.want != 0) {
 			t.Errorf("declaredHostPort(%q, %s) = %d, %v; want %d", tc.declared, tc.origin, got, found, tc.want)
 		}
+	}
+}
+
+func TestDeclaredHostPortsOver_KeepsUDPAndTheProtocol(t *testing.T) {
+	definition := ServiceDefinition{Origin: OriginContainer, Units: []UnitDefinition{{Ports: []string{"3001:3000", "5353:5353/udp", "80", "127.0.0.1:5432:5432/tcp"}}}}
+	want := []HostPort{{Port: 3001, Protocol: "tcp"}, {Port: 5353, Protocol: "udp"}, {Port: 5432, Protocol: "tcp"}}
+	if got := definition.DeclaredHostPortsOver(); !slices.Equal(got, want) {
+		t.Errorf("%+v, %+v attendu", got, want)
+	}
+	// Le côté TCP seul reste ce qu'il était.
+	if got := definition.DeclaredHostPorts(); !slices.Equal(got, []int{3001, 5432}) {
+		t.Errorf("DeclaredHostPorts : %v", got)
 	}
 }

@@ -2,13 +2,9 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
-	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -117,57 +113,6 @@ func (tap *orderTap) text() string {
 	return strings.Join(tap.events, "\n")
 }
 
-// dumpDatabase relit chaque table de la base, chaque valeur en texte : ce
-// qu'un « sqlite3 .dump » montrerait.
-func dumpDatabase(t *testing.T, ts *testServer) string {
-	t.Helper()
-	path := filepath.Join(ts.state.Name(), brand.DatabaseFile)
-	reader, err := sql.Open("sqlite", "file:"+path+"?"+url.Values{"mode": {"ro"}}.Encode())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	tables, err := reader.Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for tables.Next() {
-		var name string
-		if err := tables.Scan(&name); err != nil {
-			t.Fatal(err)
-		}
-		names = append(names, name)
-	}
-	_ = tables.Close()
-	var dump strings.Builder
-	for _, name := range names {
-		rows, err := reader.Query(`SELECT * FROM "` + name + `"`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		columns, _ := rows.Columns()
-		for rows.Next() {
-			values := make([]any, len(columns))
-			pointers := make([]any, len(columns))
-			for index := range values {
-				pointers[index] = &values[index]
-			}
-			if err := rows.Scan(pointers...); err != nil {
-				t.Fatal(err)
-			}
-			for _, value := range values {
-				if raw, isBytes := value.([]byte); isBytes {
-					value = string(raw)
-				}
-				fmt.Fprintf(&dump, "%s: %v\n", name, value)
-			}
-		}
-		_ = rows.Close()
-	}
-	return dump.String()
-}
-
 // Le banc de non-fuite du serveur, sur de vrais mots de passe tirés par le
 // service : ils ne partent que dans le secret de leurs ordres (les deux à la
 // source, le REST seul à la cible pour l'ouvrir, celui du dépôt à la cible
@@ -239,7 +184,7 @@ func TestRestic_TheLinkPasswordsLeaveOnlyInTheirOrders(t *testing.T) {
 	}
 	places := map[string]string{
 		"journal":         bench.logs.String(),
-		"database dump":   dumpDatabase(t, bench.testServer),
+		"database dump":   testkit.DumpDatabase(t, bench.state.Name()),
 		"stranger stream": third.text(),
 	}
 	for _, path := range []string{
@@ -324,7 +269,7 @@ func TestRestic_AHostilePartReportLeavesNoTrace(t *testing.T) {
 	if err != nil || stored.Last.State != "failed" || stored.Last.Reason != agentwire.ReasonDumpFailed || stored.Last.Report.Path != "" || len(stored.Last.Report.Parts) != 0 {
 		t.Fatalf("stored %+v %v", stored.Last, err)
 	}
-	places := map[string]string{"journal": bench.logs.String(), "database dump": dumpDatabase(t, bench.testServer)}
+	places := map[string]string{"journal": bench.logs.String(), "database dump": testkit.DumpDatabase(t, bench.state.Name())}
 	for _, path := range []string{"/api/backups/overview", "/api/backups/runs", "/api/actions", "/api/audit?limit=500", "/api/machines/" + resticSourceID} {
 		places[path] = callAPI(bench.Server, http.MethodGet, path, nil).Body.String()
 	}

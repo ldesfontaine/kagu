@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -257,4 +260,76 @@ func TestR_VIE_5_TwoServicesOfOneMachineMoveTogether(t *testing.T) {
 	if openRunsOf(t, db, web.ID) != 1 || openRunsOf(t, db, wiki.ID) != 1 {
 		t.Fatalf("open runs: web %d, wiki %d", openRunsOf(t, db, web.ID), openRunsOf(t, db, wiki.ID))
 	}
+}
+
+// R-D2-2 : les images d'un ordre s'écrivent avec son run et sa version, dans
+// la même transaction : un refus du verrou, ou une unité disparue, n'écrit ni
+// le run, ni la version, ni l'image.
+func TestR_D2_2_TheImagesAreWrittenWithTheRunOrNotAtAll(t *testing.T) {
+	ctx := context.Background()
+	at := time.Unix(1_800_000_000, 0)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	setup := func(t *testing.T) (*DB, machine.Machine, directory.Service) {
+		t.Helper()
+		db := openTestDB(t)
+		found, err := db.GetMachine(ctx, enrolledMachine(t, db, "vps"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db, found, declareOneUnit(t, db, found.ID, "web")
+	}
+	draft := func(unitID string) action.ReleaseDraft {
+		return action.ReleaseDraft{
+			Snapshot: []byte(`{}`), Actor: audit.Operator("lucas"),
+			Images: []container.UnitImage{{UnitID: unitID, Version: "29.0.5", Digest: digest}},
+		}
+	}
+	unitOf := func(t *testing.T, db *DB, serviceID string) directory.Unit {
+		t.Helper()
+		read, err := db.GetDeclaredService(ctx, serviceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return read.Units[0]
+	}
+
+	t.Run("run, version and image together", func(t *testing.T) {
+		db, found, service := setup(t)
+		if _, err := db.InsertServiceRun(ctx, serviceRun("run-a", found, service.ID, agentwire.KindDockerUpdate, at), draft(service.Units[0].ID)); err != nil {
+			t.Fatal(err)
+		}
+		unit := unitOf(t, db, service.ID)
+		if unit.Version != "29.0.5" || unit.Digest != digest {
+			t.Fatalf("image %q %q", unit.Version, unit.Digest)
+		}
+		if count(t, db, `SELECT COUNT(*) FROM service_releases WHERE service_id = ? AND state = 'pending'`, service.ID) != 1 {
+			t.Fatal("the pending release is missing")
+		}
+	})
+
+	t.Run("a service already busy keeps its images", func(t *testing.T) {
+		db, found, service := setup(t)
+		if _, err := db.InsertRun(ctx, serviceRun("run-open", found, service.ID, agentwire.KindDockerDeploy, at)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := db.InsertServiceRun(ctx, serviceRun("run-b", found, service.ID, agentwire.KindDockerUpdate, at), draft(service.Units[0].ID))
+		if !isServiceBusy(err) {
+			t.Fatalf("got %v", err)
+		}
+		if unit := unitOf(t, db, service.ID); unit.Version != "" || unit.Digest != "" {
+			t.Fatalf("the refused run wrote the image: %q %q", unit.Version, unit.Digest)
+		}
+	})
+
+	t.Run("a unit that is gone writes nothing", func(t *testing.T) {
+		db, found, service := setup(t)
+		_, err := db.InsertServiceRun(ctx, serviceRun("run-c", found, service.ID, agentwire.KindDockerUpdate, at), draft("unit_gone"))
+		if !errors.Is(err, directory.ErrUnitNotFound) {
+			t.Fatalf("got %v", err)
+		}
+		if count(t, db, `SELECT COUNT(*) FROM action_runs WHERE id = 'run-c'`) != 0 ||
+			count(t, db, `SELECT COUNT(*) FROM service_releases WHERE service_id = ?`, service.ID) != 0 {
+			t.Fatal("the run or its release was written")
+		}
+	})
 }

@@ -241,6 +241,13 @@ func (f fakeRuns) LastServiceRun(context.Context, string, []agentwire.Kind) (act
 	return *f.last, true, nil
 }
 
+func (f fakeRuns) FindActionRun(_ context.Context, runID string) (action.Run, bool, error) {
+	if f.last == nil || f.last.ID != runID {
+		return action.Run{}, false, nil
+	}
+	return *f.last, true, nil
+}
+
 func (fakeRuns) ChainStepsOfRun(context.Context, string) ([]action.LinkStep, error) { return nil, nil }
 
 type fakeSender struct {
