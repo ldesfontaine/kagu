@@ -11,6 +11,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -141,7 +142,7 @@ func TestR_D5_9_TheSSOSecretReachesNeitherTheRouteNorTheDatabase(t *testing.T) {
 	if !strings.Contains(params.Route, "forwardAuth:") || !strings.Contains(params.Route, "/api/authz/forward-auth") {
 		t.Fatalf("the route does not go through the SSO:\n%s", params.Route)
 	}
-	places := map[string]string{"route": params.Route, "params": string(order.Params), "secret": string(order.Secret), "base": dumpDatabase(t, server)}
+	places := map[string]string{"route": params.Route, "params": string(order.Params), "secret": string(order.Secret), "base": testkit.DumpDatabase(t, server.state.Name())}
 	for place, text := range places {
 		if strings.Contains(text, ssoSecret) {
 			t.Errorf("the SSO secret is in the %s", place)
@@ -184,7 +185,7 @@ func TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret(t *testing.T) {
 	if !protected {
 		t.Errorf("no %s in the audit: %s", audit.ServiceAddressProtect, journal)
 	}
-	dump := dumpDatabase(t, server)
+	dump := testkit.DumpDatabase(t, server.state.Name())
 	if !strings.Contains(dump, "service_addresses: client") {
 		t.Error("the user is not in the database")
 	}

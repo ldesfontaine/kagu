@@ -39,7 +39,7 @@ var (
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.
 	ErrAgentTooOld     = refusal.Conflict("deploy.agent_too_old", fmt.Sprintf("the agent of this machine does not announce docker.deploy@%d and docker.update@%d: update the agent before deploying", agentwire.DockerDeployRevision, agentwire.DockerDeployRevision))
-	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine may not deploy: re-enroll it with that right")
+	ErrRightMissing    = refusal.Conflict("deploy.right_missing", "the agent of this machine lacks the right to deploy: grant it on the machine")
 	ErrAlreadyDeployed = refusal.Conflict("deploy.already_deployed", "the service is already deployed: redeploy it")
 	// Un conteneur rattaché au service tourne sous un autre projet Compose
 	// (R-D1-1, ARB-18) : il tient les ports, ses données changeraient après
@@ -61,7 +61,7 @@ var (
 	// Passer à une version : la demande n'est pas celle que l'agent propose,
 	// ou l'unité garde une empreinte qui appartient à l'ancien tag.
 	ErrVersionNotOffered = refusal.Conflict("deploy.version_not_offered", "the version is not the newer tag the agent found for this unit")
-	ErrUnitPinnedDigest  = refusal.Conflict("deploy.unit_pinned_digest", "the unit pins an image digest of its current tag: remove it before changing version")
+	ErrUnitPinnedDigest  = refusal.Conflict("deploy.unit_pinned_digest", "the unit pins an image digest and the agent read none for the offered tag")
 
 	// Revenir à une version (R-D2-9, R-D2-3) : seule une ancienne se vise, et
 	// chacune de ses images part épinglée à l'empreinte qu'elle a tirée.

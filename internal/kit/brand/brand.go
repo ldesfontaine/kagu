@@ -32,6 +32,9 @@ const (
 	SetupReleaseDir = "/var/lib/" + ID + "-setup/release"
 	// Le verrou de setup : un second setup lancé pendant le premier s'arrête.
 	SetupLockPath = "/run/" + ID + "-setup.lock"
+	// Le fichier où cloud-init pose le jeton d'enrôlement (0600) ; join
+	// --token-file le lit puis l'efface.
+	JoinTokenPath = "/run/" + ID + "-join.token"
 	StateDir      = "/var/lib/" + ID
 	// La montée du serveur (upgrade), en root : son unité transitoire, qui
 	// survit au terminal ; son verrou ; son dossier (root, 0755), où vivent

@@ -10,10 +10,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/kit/schedule"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
@@ -405,4 +407,23 @@ func validateForwardUser(user string) error {
 		return errors.New("control or bidi character")
 	}
 	return nil
+}
+
+// InterfaceListener rend le port et la portée d'écoute de l'interface (ceux
+// de Listen). ok est faux sans port numérique ou sans adresse littérale (nom
+// d'hôte, unix:) : la portée est inconnue, l'interface n'explique rien.
+func (c Config) InterfaceListener() (port int, reach hostconn.Reach, ok bool) {
+	host, text, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return 0, "", false
+	}
+	port, err = strconv.Atoi(text)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, "", false
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return 0, "", false
+	}
+	return port, hostconn.ReachOf(address), true
 }
