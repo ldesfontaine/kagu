@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -254,4 +255,64 @@ func TestOfferedVersion_OnlyFromTheDeclaredImage(t *testing.T) {
 	if version, _, ok, err := b.directory.OfferedVersion(ctx, created.Units[0].ID); err != nil || !ok || version != "29.0.5" {
 		t.Fatalf("image déclarée: %q %v %v", version, ok, err)
 	}
+}
+
+// FIX-T1110-AUDIT : une même version qui change d'empreinte s'audite avec les
+// deux empreintes, et le geste nommé par l'appelant ; une version et une
+// empreinte inchangées ne disent rien.
+func TestR_AUDIT_SameVersionNewDigestIsAuditedWithBothDigests(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	b.directory.SetAuditor(audit.New(b.db, slog.New(slog.DiscardHandler)))
+	created := mustCreate(t, b, composeDefinition(remoteID))
+	app := created.Units[0].ID
+	oldDigest := "sha256:" + strings.Repeat("a", 64)
+	newDigest := "sha256:" + strings.Repeat("b", 64)
+	if err := b.directory.SetUnitImage(ctx, app, "29.0.4", oldDigest); err != nil {
+		t.Fatal(err)
+	}
+	before, err := b.db.GetDeclaredService(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.db.SetUnitImage(ctx, container.UnitImage{UnitID: app, Version: "29.0.4", Digest: newDigest}, testNow); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, via := range []directory.ImageVia{directory.ViaUpgrade, directory.ViaServiceDeploy} {
+		if err := b.directory.AnnounceImages(ctx, created.ID, before, via); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.directory.AnnounceImages(ctx, created.ID, mustRead(t, b, created.ID), directory.ViaUpgrade); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := b.db.ListAuditEvents(ctx, audit.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vias []any
+	for _, event := range events {
+		if event.Action != audit.ServiceUpdate || event.Details["digest_after"] != newDigest {
+			continue
+		}
+		vias = append(vias, event.Details["via"])
+		if event.Details["version_before"] != "29.0.4" || event.Details["version_after"] != "29.0.4" ||
+			event.Details["digest_before"] != oldDigest {
+			t.Fatalf("audit: %+v", event.Details)
+		}
+	}
+	if len(vias) != 2 || !slices.Contains(vias, any("upgrade")) || !slices.Contains(vias, any("service.deploy")) {
+		t.Fatalf("vias %v: want one event per caller and none for an unchanged image", vias)
+	}
+}
+
+func mustRead(t *testing.T, b *bench, id string) directory.Service {
+	t.Helper()
+	read, err := b.db.GetDeclaredService(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return read
 }

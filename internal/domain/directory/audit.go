@@ -101,15 +101,25 @@ func ignoredKeyEvent(action audit.Action, key IgnoredKey) audit.Event {
 	}
 }
 
-// unitVersionEvent : une version changée est une mise à jour du service ; le
-// geste « passer à » le dit dans via, l'unité et les deux versions dans les
-// détails.
-func unitVersionEvent(unit Unit, owner Service, version string) audit.Event {
+// ImageVia dit par quel geste l'image d'une unité a changé ; l'audit le porte
+// dans via.
+type ImageVia string
+
+const (
+	ViaUpgrade       ImageVia = "upgrade"
+	ViaServiceDeploy ImageVia = "service.deploy"
+)
+
+// unitVersionEvent : une version ou une empreinte changée est une mise à jour
+// du service ; via dit le geste, l'unité, les deux versions et les deux
+// empreintes sont dans les détails (une même version peut changer d'empreinte).
+func unitVersionEvent(before Unit, owner Service, after Unit, via ImageVia) audit.Event {
 	return audit.Event{
 		Action: audit.ServiceUpdate, ObjectID: owner.ID, ObjectName: owner.Name,
 		Details: audit.Details{
-			"machine_id": owner.MachineID, "unit": unit.Name,
-			"version_before": unit.Version, "version_after": version, "via": "upgrade",
+			"machine_id": owner.MachineID, "unit": before.Name,
+			"version_before": before.Version, "version_after": after.Version,
+			"digest_before": before.Digest, "digest_after": after.Digest, "via": string(via),
 		},
 	}
 }
