@@ -4298,8 +4298,7 @@ Le serveur ne lance jamais `apt` : la lecture est décidée par l'agent.
 | Un échec | `failed` et une raison fermée : `timeout`, `apt_failed`, `unreadable` ; jamais le texte d'apt. Les faits du noyau restent lus | `osupdate.Reason` |
 | L'envoi | Section `os_updates` du signal : quand elle change et à l'ouverture du flux. Un agent plus vieux ne l'envoie pas | `agentwire.SectionOSUpdates` |
 
-Rien n'est stocké : le serveur ignore encore la section (la table, la route et
-l'écran viennent avec la PR suivante d'E1). L'agent la lit sous son compte sans
+L'agent lit sous son compte sans
 droit : la simulation n'écrit rien. Essayé dans un conteneur podman
 `debian:12` et `ubuntu:24.04` à racine en lecture seule, sous `nobody`, `/tmp`
 privé, listes rafraîchies d'avance (10/12/2026) : code 0, 16 et 12 lignes
@@ -4311,6 +4310,29 @@ machine) ; rien de tel n'est codé, la décision reste à Lucas.
 Le coût : une lecture d'`apt` toutes les 6 heures, de quelques secondes sur un
 serveur et plus sur un petit matériel (bornée à 120 s). Une faille publiée le
 matin s'affiche au plus 6 heures plus tard.
+
+### Ce que le serveur en fait
+
+Le serveur garde le dernier relevé de chaque machine et le rend ; il n'en
+tire aucune action. Un agent compromis peut mentir sur un compte : le serveur
+borne, il ne croit pas.
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Le refus | Un relevé hors bornes est refusé **en entier**, sous la clé `bad_os_updates` ; les autres sections du signal passent, le relevé d'avant reste. Bornes : 200 paquets, nom de paquet et versions de la forme Debian, comptes cohérents (sécurité ≤ mises à jour, liste ≤ mises à jour), raison dans la liste fermée | `Report.Validate` |
+| Le texte de la machine | Un nom, une version ou un noyau avec un caractère de contrôle, un caractère bidi ou de l'UTF-8 cassé refuse le relevé entier : un seul juge, `untrusted.HasControl` | `osupdate/validate.go` |
+| Ce qui est gardé | Une ligne par machine, remplacée à chaque relevé : comptes, noyaux, `reboot_required`, âge des listes, paquets en JSON, date du relevé, raison d'un échec | `migrations/093_machine_os_updates.sql`, `store/osupdates.go` |
+| Depuis quand | `security_since` et `reboot_since` : la date où l'attente a commencé, gardée d'un relevé au suivant, effacée quand elle finit, **inchangée par un relevé sans compte** (sans apt, ou en échec) ; l'alerte de 7 jours les lira | `osupdate.Since` |
+| La lecture | `GET /api/machines/{id}/maintenance`, niveau 0, ouverte aux jetons en lecture ; aucune route d'écriture (R-E1-8). Rend l'état, les comptes, les noyaux, la liste et la fin de maintenance du système si l'opérateur l'a activée | `api_maintenance.go` |
+| L'état | `not_observed` : pas de relevé, pas d'`apt`, ou `apt` en échec (la raison fermée est rendue). `lists_stale` : listes jamais rafraîchies ou de plus de 7 jours **au moment de la lecture** : aucun compte, aucune liste. `observed` : les comptes valent. **Aucun état ne dit « à jour »** (R-E1-5, R-E1-6) | `Snapshot.StateAt` |
+| Le redémarrage | Rendu dans tous les états où `apt` existe : le noyau ne dépend pas des listes | `maintenanceOf` |
+| Le texte venu de dépôts tiers | Noms de paquets, versions, noyaux : champs de tiers, source `systemd_unit`. Un jeton ne les reçoit pas tant que la marque `untrusted` n'existe pas (T11-02) ; la personne les lit. Les comptes, la date des listes et le drapeau de sécurité sortent sans marque (R-E1-10) | `maintenanceThirdPartyFields` |
+
+Le coût : une machine dont l'agent se tait garde son dernier relevé, et la
+lecture le vieillit : après 7 jours sans rafraîchissement des listes, elle
+passe à `lists_stale`, même si l'agent ne dit plus rien. Un échec d'`apt` coûte
+une colonne de plus (`reason`), que la fiche d'E1 ne listait pas : sans elle,
+un échec se relirait comme zéro mise à jour.
 
 ## Comment les conteneurs sont suivis
 
