@@ -12,6 +12,7 @@ export function CloudInitPanel({ token }: { token: TokenResponse }) {
     <>
       <p>{t("machine.join_cloud_init_paste")}</p>
       <TokenBox value={token.cloud_init} lines />
+      <p className="secondary">{t("machine.join_line_check")}</p>
       <Note tone="warn">{t("machine.join_cloud_init_check")}</Note>
       <p className="secondary">{t("machine.join_cloud_init_lxc")}</p>
       <CommandLine command={token.command} token={token.token} />

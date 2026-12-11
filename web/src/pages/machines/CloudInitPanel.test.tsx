@@ -38,5 +38,6 @@ const token: TokenResponse = {
 test("TestR_E6_2 : le bloc, la phrase du LXC et la ligne join", () => {
   const markup = renderToStaticMarkup(<CloudInitPanel token={token} />);
   expect(markup).toContain("machine.join_cloud_init_lxc");
+  expect(markup).toContain("machine.join_line_check");
   expect(boxes).toEqual([{ value: token.cloud_init }, { value: token.command, token: "kg_secret" }]);
 });
