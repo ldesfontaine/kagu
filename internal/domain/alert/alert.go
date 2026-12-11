@@ -86,6 +86,11 @@ const (
 	// Un modèle officiel a pris le nom d'un modèle importé (R-D6-4, ARB-103) :
 	// les versions importées de ce nom sont écartées, jamais effacées.
 	KindCatalogImportSetAside Kind = "catalog_import_set_aside"
+	// Un port écoute sans qu'aucun fait l'explique, deux relevés de suite
+	// (R-E2-3) ; une clé SSH autorisée n'est pas dans la liste des clés
+	// reconnues (R-E2-4). Une alerte par machine chacune.
+	KindPortUnexplained Kind = "port_unexplained"
+	KindSSHKeyUnknown   Kind = "ssh_key_unknown"
 )
 
 // Kinds liste le catalogue, dans l'ordre des écrans.
@@ -96,6 +101,7 @@ func Kinds() []Kind {
 		KindCertExpiring, KindCertExpired, KindCertUntrusted, KindDiskFull, KindCPUHigh, KindMemoryHigh, KindAgentRolledBack, KindServiceRolledBack,
 		KindBackupStale, KindBackupFailed, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable,
 		KindTOTPLocked, KindClockUnsynced, KindReleaseKeyRetired, KindCatalogImportSetAside,
+		KindPortUnexplained, KindSSHKeyUnknown,
 	}
 }
 

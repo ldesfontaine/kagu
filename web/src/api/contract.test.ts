@@ -490,7 +490,7 @@ const sshReport = shape<SSHReport>("SSHReport", {
     state: value,
     truncated: value,
     ignored: value,
-    keys: shape("SSHKey", { file: value, fingerprint: value, type: value, bits: value, comment: value, options: value }),
+    keys: shape("SSHKey", { file: value, fingerprint: value, type: value, bits: value, comment: value, options: value, recognized: value }),
   }),
 });
 

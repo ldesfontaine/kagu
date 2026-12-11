@@ -25,12 +25,14 @@ type exposurePortJSON struct {
 	CollectedAt time.Time       `json:"collected_at"`
 }
 
-// explanationJSON : kind vaut service, docker, product ou unexplained ; le
-// service n'est nommé que pour kind = service.
+// explanationJSON : kind vaut service, docker, product, expected ou
+// unexplained ; le service n'est nommé que pour kind = service, la note que
+// pour kind = expected.
 type explanationJSON struct {
 	Kind        string `json:"kind"`
 	ServiceID   string `json:"service_id"`
 	ServiceName string `json:"service_name"`
+	Note        string `json:"note"`
 }
 
 type exposureResponse struct {
@@ -58,10 +60,14 @@ func (s *Server) getMachineExposure(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	recognized, err := s.exposure.Recognized(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	response := exposureResponse{
 		MachineID: machineID,
 		Ports:     httpx.ConvertAll(ports, exposurePortOf),
-		SSH:       sshReportOf(keys),
+		SSH:       sshReportOf(keys, recognized),
 	}
 	if _, byToken := apiTokenFrom(r.Context()); byToken {
 		response = withoutThirdPartyText(response)
@@ -77,7 +83,7 @@ func exposurePortOf(port exposure.Port) exposurePortJSON {
 		Account:  port.Account,
 		Verdict:  exposure.VerdictListening,
 		ExplainedBy: explanationJSON{
-			Kind: string(port.Explanation.Kind), ServiceID: port.Explanation.ServiceID, ServiceName: port.Explanation.ServiceName,
+			Kind: string(port.Explanation.Kind), ServiceID: port.Explanation.ServiceID, ServiceName: port.Explanation.ServiceName, Note: port.Explanation.Note,
 		},
 		FirstSeenAt: port.FirstSeen,
 		SeenCount:   port.SeenCount,

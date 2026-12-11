@@ -490,10 +490,24 @@ func (h *Handler) recordSignal(r *http.Request, machineID string, request agentw
 	if request.HostConnections != nil {
 		keep(agentwire.SectionHostConnections, h.recordHostConnections(ctx, machineID, *request.HostConnections), hostconn.ErrReportInvalid)
 	}
+	if request.SSHKeys != nil || request.HostConnections != nil {
+		h.reviewExposure(ctx, machineID)
+	}
 	if request.Restic != nil {
 		keep(agentwire.SectionRestic, h.recordRestic(ctx, machineID, *request.Restic), agentwire.ErrResticReportInvalid)
 	}
 	return rejected, failed
+}
+
+// reviewExposure relit ce que la machine montre, ports et clés, et ouvre ou
+// ferme ses alertes. Un échec se journalise : le relevé, lui, est écrit.
+func (h *Handler) reviewExposure(ctx context.Context, machineID string) {
+	if h.exposure == nil {
+		return
+	}
+	if err := h.exposure.Review(ctx, machineID); err != nil {
+		h.logger.Error("review exposure", "machine_id", machineID, "error", err)
+	}
 }
 
 // recordHostConnections garde qui joint les ports de l'hôte ; sans composant,

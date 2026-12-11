@@ -38,6 +38,11 @@ GET /api/machines/{id}/network
 GET /api/machines/{id}/probes
 GET /api/machines/{id}/ssh-keys
 GET /api/machines/{id}/exposure
+PUT /api/machines/{id}/expected-ports/{proto}/{port}
+DELETE /api/machines/{id}/expected-ports/{proto}/{port}
+POST /api/machines/{id}/exposure/accept-all
+PUT /api/ssh-keys/known/{fingerprint}
+DELETE /api/ssh-keys/known/{fingerprint}
 GET /api/machines/{id}/systemd-units
 GET /api/machines/{id}/proxmox
 PUT /api/machines/{id}/proxmox

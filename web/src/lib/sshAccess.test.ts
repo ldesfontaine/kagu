@@ -8,7 +8,7 @@ const fpB = "SHA256:Qa1b2c3d4e5f6g7h8i9j0KLMNOPQRSTUVWXYZabcdef";
 const fpC = "SHA256:Zp3sD8fVn1YcAbCdEfGhIjKlMnOpQrStUvWxYz01234";
 
 function key(fingerprint: string, comment = "", over: Partial<SSHKey> = {}): SSHKey {
-  return { file: "authorized_keys", fingerprint, type: "ssh-ed25519", bits: 256, comment, options: [], ...over };
+  return { file: "authorized_keys", fingerprint, type: "ssh-ed25519", bits: 256, comment, options: [], recognized: false, ...over };
 }
 
 function account(name: string, keys: SSHKey[], over: Partial<SSHAccount> = {}): SSHAccount {
@@ -104,4 +104,13 @@ test("le résumé compte les clés, root, faibles, uniques, les machines lues en
   ];
 
   expect(summarizeAccess(buildKeyAccess(reports), reports)).toEqual({ keys: 3, privileged: 1, weak: 1, single: 2, incomplete: 0, partial: 1 });
+});
+
+test("une clé dit si le serveur la reconnaît : le front ne le recalcule pas", () => {
+  const vps = report("vps", [account("deploy", [key(fpA, "", { recognized: true }), key(fpB)])]);
+
+  const rows = buildKeyAccess([vps]);
+
+  expect(rows.find((row) => row.fingerprint === fpA)?.recognized).toBe(true);
+  expect(rows.find((row) => row.fingerprint === fpB)?.recognized).toBe(false);
 });

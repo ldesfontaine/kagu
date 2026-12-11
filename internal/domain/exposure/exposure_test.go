@@ -52,3 +52,40 @@ func TestExplain_TheProductPortsAreTheInterfaceAndTheProxy(t *testing.T) {
 		t.Errorf("443 sur la machine du proxy : %+v", got)
 	}
 }
+
+func TestExplain_AnExpectedPortIsExplainedLastAndOverAnyReach(t *testing.T) {
+	facts := Facts{Expected: []Expected{{Port: 9100, Protocol: hostconn.ProtocolTCP, Note: "exporter"}}}
+	for _, reach := range hostconn.Reaches() {
+		got := Explain(hostconn.Listener{Port: 9100, Reach: reach}, facts)
+		if got.Kind != ByExpected || got.Note != "exporter" {
+			t.Errorf("9100 %s : %+v", reach, got)
+		}
+	}
+	// Le protocole compte : 9100/udp n'est pas celui qu'on attend.
+	if got := Explain(hostconn.Listener{Port: 9100, Protocol: hostconn.ProtocolUDP, Reach: hostconn.ReachAny}, facts); got.Kind != Unexplained {
+		t.Errorf("9100/udp : %+v", got)
+	}
+	// Un conteneur qui publie le port l'explique avant l'opérateur.
+	facts.Containers = []container.Container{{Ports: []container.Port{{HostPort: 9100, Protocol: "tcp"}}}}
+	if got := Explain(hostconn.Listener{Port: 9100, Reach: hostconn.ReachAny}, facts); got.Kind != ByDocker {
+		t.Errorf("9100 publié par Docker : %+v", got)
+	}
+}
+
+func TestUnexplainedPorts_NeedTheirSightingsAndCountEachPortOnce(t *testing.T) {
+	listener := func(port int, reach hostconn.Reach, seen int, kind Kind) Port {
+		return Port{Held: hostconn.Held{Listener: hostconn.Listener{Port: port, Reach: reach}, SeenCount: seen}, Explanation: Explanation{Kind: kind}}
+	}
+	ports := []Port{
+		listener(9100, hostconn.ReachAny, 2, Unexplained),
+		listener(9100, hostconn.ReachLoopback, 3, Unexplained),
+		listener(9200, hostconn.ReachAny, 1, Unexplained),
+		listener(22, hostconn.ReachAny, 5, ByExpected),
+	}
+	if got := unexplainedPorts(ports, MinSightings); len(got) != 1 || got[0].port != 9100 {
+		t.Errorf("deux relevés : %+v", got)
+	}
+	if got := unexplainedPorts(ports, 0); len(got) != 2 {
+		t.Errorf("sans seuil : %+v", got)
+	}
+}

@@ -19,17 +19,20 @@ import (
 
 // Les routes d'écriture que l'écran n'appelle pas, chacune avec sa raison.
 var writesWithoutScreen = map[string]string{
-	"POST /api/manifest/plan":            "la commande `apply`, par la socket de commande ; l'écran ne montre que les passages",
-	"POST /api/manifest/apply":           "la commande `apply`, par la socket de commande",
-	"POST /agent/enroll":                 "l'agent, à l'enrôlement",
-	"POST /agent/join/progress":          "join, à chaque étape cochée, le jeton en en-tête (R-B1-11)",
-	"POST /agent/signal":                 "l'agent, à chaque signal",
-	"POST /agent/logs/{request}":         "l'agent, la réponse à une lecture de journaux",
-	"PUT /agent/parcels/{parcel}/{name}": "l'agent, un colis qu'il produit",
-	"POST /agent/relay/response/{id}":    "l'agent d'une cible restic, la réponse de rest-server à une requête relayée",
-	"POST /ping/{token}":                 "le ping d'une tâche, appelé par la tâche",
-	"POST /ping/{token}/start":           "le ping d'une tâche, appelé par la tâche",
-	"POST /ping/{token}/{code}":          "le ping d'une tâche, appelé par la tâche",
+	"POST /api/manifest/plan":                                 "la commande `apply`, par la socket de commande ; l'écran ne montre que les passages",
+	"POST /api/manifest/apply":                                "la commande `apply`, par la socket de commande",
+	"POST /agent/enroll":                                      "l'agent, à l'enrôlement",
+	"POST /agent/join/progress":                               "join, à chaque étape cochée, le jeton en en-tête (R-B1-11)",
+	"POST /agent/signal":                                      "l'agent, à chaque signal",
+	"POST /agent/logs/{request}":                              "l'agent, la réponse à une lecture de journaux",
+	"PUT /agent/parcels/{parcel}/{name}":                      "l'agent, un colis qu'il produit",
+	"POST /agent/relay/response/{id}":                         "l'agent d'une cible restic, la réponse de rest-server à une requête relayée",
+	"PUT /api/machines/{id}/expected-ports/{proto}/{port}":    "« C'est attendu », sur l'onglet Exposition de la fiche machine (T10-09), pas encore sur dev",
+	"DELETE /api/machines/{id}/expected-ports/{proto}/{port}": "« Plus attendu », sur l'onglet Exposition de la fiche machine (T10-09), pas encore sur dev",
+	"POST /api/machines/{id}/exposure/accept-all":             "« Tout marquer attendu », sur l'onglet Exposition de la fiche machine (T10-09), pas encore sur dev",
+	"POST /ping/{token}":                                      "le ping d'une tâche, appelé par la tâche",
+	"POST /ping/{token}/start":                                "le ping d'une tâche, appelé par la tâche",
+	"POST /ping/{token}/{code}":                               "le ping d'une tâche, appelé par la tâche",
 }
 
 var frontWritePattern = regexp.MustCompile(`"((?:POST|PUT|DELETE) /[^"]+)"`)
