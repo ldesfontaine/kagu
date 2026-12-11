@@ -397,6 +397,11 @@ export function readDotenv(text: string): DotenvReading {
   return { ok: true, entries };
 }
 
+// « Appliquer » seul ne déploie pas : la page ne reçoit aucune valeur.
+export function withoutSecretValues(changes: PasteChanges): PasteChanges {
+  return { ...changes, secretValues: {} };
+}
+
 // Ce que « Appliquer » écrit. Une ligne au nom refusé ne part nulle part. Un
 // secret « tiré » n'envoie pas la valeur collée ; une valeur vide n'est pas
 // une valeur saisie.

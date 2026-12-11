@@ -36,6 +36,20 @@ describe.skipIf(!existsSync(modalFile))("PasteEnvModal, le source", () => {
     expect(source(modalFile)).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/);
   });
 
+  // R-D3-12, R-SEC-2 : les valeurs de secret ne sortent de la fenêtre que par
+  // onApplyAndDeploy ; onApply les reçoit toujours vidées, et aucune page ne les
+  // met dans son état ni dans un stockage.
+  test("TestR_D3_12 : seul « Appliquer et déployer » reçoit les valeurs collées", () => {
+    expect(source(modalFile)).toMatch(/onApply\(withoutSecretValues\(changes\), chosenUnit\)/);
+    for (const file of [sheetPage, ...newServicePages.filter((page) => existsSync(page))]) {
+      const text = source(file);
+      expect(text, file).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/);
+      expect(text, file).not.toMatch(/set\w*\([^)]*secretValues/);
+    }
+    expect(source(sheetPage)).toMatch(/onApplyAndDeploy=\{pasteAndDeploy\}/);
+    expect(source(join(components, "../pages/services/NewServiceImage.tsx"))).toMatch(/onApplyAndDeploy=\{canDeploy \? onPasteAndDeploy : undefined\}/);
+  });
+
   // La fenêtre compose Modal, Textarea et l'aperçu de VariableTable, et lit
   // par dotenv.ts : une seule lecture.
   test("Modal, Textarea, VariableTable preview, readDotenv", () => {
