@@ -69,9 +69,9 @@ type histOffering struct {
 	offered map[string]string
 }
 
-func (o *histOffering) OfferedVersion(_ context.Context, unitID string) (string, bool, error) {
+func (o *histOffering) OfferedVersion(_ context.Context, unitID string) (string, string, bool, error) {
 	version, found := o.offered[unitID]
-	return version, found, nil
+	return version, "", found, nil
 }
 
 type histBench struct {

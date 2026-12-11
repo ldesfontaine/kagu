@@ -413,7 +413,10 @@ type VersionChange struct {
 	UnitID      string
 	UnitName    string
 	FromVersion string
-	ToVersion   string
+	// L'empreinte d'avant, vide pour une unité qui n'était pas épinglée :
+	// remettre la version d'avant remet aussi son empreinte.
+	FromDigest string
+	ToVersion  string
 }
 
 // VersionChangeOf rend la montée qu'une version porte par rapport à celle
@@ -435,7 +438,8 @@ func VersionChangeOf(tried, before Release) (VersionChange, bool, error) {
 		index := slices.IndexFunc(beforeDefinition.Units, func(old directory.UnitDefinition) bool { return old.Name == unit.Name })
 		if index >= 0 && beforeDefinition.Units[index].Version != unit.Version {
 			changes = append(changes, VersionChange{
-				UnitID: unit.ID, UnitName: unit.Name, FromVersion: beforeDefinition.Units[index].Version, ToVersion: unit.Version,
+				UnitID: unit.ID, UnitName: unit.Name, FromVersion: beforeDefinition.Units[index].Version,
+				FromDigest: beforeDefinition.Units[index].Digest, ToVersion: unit.Version,
 			})
 		}
 	}
