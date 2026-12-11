@@ -34,7 +34,7 @@ func (ts *testServer) seedWikiService(t *testing.T) string {
 // joue, et elle est inscrite comme lecture (niveau 0), jamais comme verbe du
 // registre (A4).
 func TestR_D5_7_AReadTokenRelaunchesTheVerdict(t *testing.T) {
-	t.Skip("T11-01 : le registre des lectures n'existe pas encore ; la route est fermée aux jetons (readsClosedToTokens, ARB-28)")
+	t.Skip("T11-02 : la lecture service.address.check est au registre, fermée aux jetons tant que le texte reçu de la sonde n'est pas marqué (R-A4-15, ARB-28)")
 	server := newTestServer(t)
 	serviceID := server.seedWikiService(t)
 	addressID := server.seedAddress(t, serviceID, "wiki.example.org", goodStub)
@@ -257,7 +257,7 @@ func TestR_D5_7_WhatTheProbeReceivedReachesNoTokenRoute(t *testing.T) {
 		t.Fatalf("la fiche ne porte pas le texte reçu : %s", sheet.Body.String())
 	}
 
-	for _, route := range apiTokenRoutes {
+	for _, route := range openReadRouteKeys() {
 		method, pattern, _ := strings.Cut(route, " ")
 		if strings.Contains(pattern, "{") {
 			continue

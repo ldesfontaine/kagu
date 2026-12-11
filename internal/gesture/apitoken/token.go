@@ -53,8 +53,9 @@ type Token struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastUsedAt time.Time
-	// Les verbes que le jeton peut déclencher, triés ; vide pour un jeton
-	// read, et pour un jeton write que l'opérateur n'a rien coché.
+	// Les verbes que le jeton peut déclencher et les cases de lecture cochées
+	// (logs.read), triés ; vide pour un jeton read sans case, et pour un
+	// jeton write que l'opérateur n'a rien coché.
 	Verbs []string
 	// Jusqu'où ces verbes portent : toutes les machines (zéro valeur), ou une
 	// liste.
@@ -64,6 +65,12 @@ type Token struct {
 // CanDo dit si le jeton porte ce verbe. Seule une portée write en porte.
 func (t Token) CanDo(verbID string) bool {
 	return t.Scope == ScopeWrite && slices.Contains(t.Verbs, verbID)
+}
+
+// CanRead dit si le jeton porte la case d'une lecture (R-A4-2). Une case se
+// coche exprès, sur toute portée : « la lecture » ne la donne pas.
+func (t Token) CanRead(boxID string) bool {
+	return slices.Contains(t.Verbs, boxID)
 }
 
 // Reach dit sur quelles machines, et pour Proxmox sur quels invités, un jeton
@@ -139,18 +146,26 @@ var (
 // MaxGuestID est le plus grand numéro d'invité que Proxmox attribue.
 const MaxGuestID = 999999999
 
-// verbsOf juge les verbes cochés : connus et ouverts aux jetons (un geste de
-// niveau 3 ou 4 est refusé comme un inconnu), sans doublon, triés. Une portée
-// read n'en porte aucun, et le dit plutôt que de les ignorer en silence.
+// verbsOf juge les cases cochées : un verbe connu et ouvert aux jetons (un
+// geste de niveau 3 ou 4 est refusé comme un inconnu), ou la case d'une
+// lecture ; sans doublon, triées. Une portée read ne porte aucun verbe, et le
+// dit plutôt que de les ignorer en silence ; une case de lecture vaut sur
+// toute portée.
 func verbsOf(scope Scope, requested []string) ([]string, error) {
 	if len(requested) == 0 {
 		return nil, nil
 	}
-	if scope != ScopeWrite {
-		return nil, ErrVerbsNeedWrite
-	}
 	verbs := make([]string, 0, len(requested))
 	for _, id := range requested {
+		if reading, known := verb.Default.LookupRead(id); known && reading.Box {
+			if !slices.Contains(verbs, id) {
+				verbs = append(verbs, id)
+			}
+			continue
+		}
+		if scope != ScopeWrite {
+			return nil, ErrVerbsNeedWrite
+		}
 		if offered, known := verb.Default.Lookup(id); !known || !offered.Token {
 			return nil, ErrVerbUnknown
 		}

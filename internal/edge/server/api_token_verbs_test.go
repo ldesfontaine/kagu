@@ -565,7 +565,8 @@ func useRegistry(t *testing.T, registry *verb.Registry) {
 
 // raisedWitness rend le geste témoin « mettre à jour en dernier » et deux
 // registres : l'un où il est ouvert aux jetons au niveau 2, l'autre où il est
-// relevé au niveau donné, fermé aux jetons. Les deux partent de base.
+// relevé au niveau donné, fermé aux jetons. Les deux partent de base, où il
+// est inscrit fermé : le témoin prend sa place.
 func raisedWitness(t *testing.T, base *verb.Registry, level int) (gesture verb.Verb, lowered, raised *verb.Registry) {
 	t.Helper()
 	gesture = verb.Verb{
@@ -573,9 +574,9 @@ func raisedWitness(t *testing.T, base *verb.Registry, level int) (gesture verb.V
 		Target: verb.TargetMachine, Label: "api_token.verb_machine_delete", Summary: "api_token.verb_machine_delete_text",
 		Level: 2, Token: true, Audit: audit.MachineUpdateLast,
 	}
-	lowered = registryWith(t, base, gesture)
+	lowered = registryReplacing(t, base, gesture)
 	gesture.Level, gesture.Token, gesture.Reason = level, false, "api_token.verb_machine_delete_text"
-	raised = registryWith(t, base, gesture)
+	raised = registryReplacing(t, base, gesture)
 	return gesture, lowered, raised
 }
 

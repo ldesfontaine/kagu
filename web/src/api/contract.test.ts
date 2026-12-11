@@ -1011,6 +1011,7 @@ const apiTokens = shape<APITokensState>("APITokensState", {
   limit: value,
   lifetimes: shape("APITokensState.lifetimes", { days: value, default_days: value }),
   verbs: shape("VerbOffer", { id: value, label: value, summary: value, reverse: value, level: value, confirm: value }),
+  reads: shape("ReadOffer", { id: value, label: value, summary: value }),
   env: shape("APITokensState.env", { mcp_host: value, kagu_url: value }),
 });
 
