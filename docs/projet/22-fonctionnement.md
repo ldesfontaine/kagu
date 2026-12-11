@@ -3698,8 +3698,10 @@ version déclarée de l'unité puis redéploie son service.
   les mêmes images pendant que la version est en cours ou active rend **le
   même run**, sans second ordre (R-D8-5) ; le nom de la version n'y compte pas.
 - **Au journal** : `service.update` sur le service, avec `unit`,
-  `version_before`, `version_after` et `via: upgrade`, puis le `action.order`
-  habituel du redéploiement.
+  `version_before`, `version_after`, `digest_before`, `digest_after` et
+  `via` (`upgrade` pour la montée, `service.deploy` pour `DeployImages` direct :
+  une même version peut changer d'empreinte), puis le `action.order` habituel
+  du redéploiement.
 - **Le retour de version est automatique** (voir « Le retour de version d'un
   service » plus bas) : la montée part avec un filet, l'agent juge la santé et
   revient seul à la version d'avant. **Les données ne sont pas restaurées.**
