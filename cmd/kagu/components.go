@@ -135,7 +135,6 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	if port, reach, ok := cfg.InterfaceListener(); ok {
 		listener = exposure.Interface{Port: port, Reach: reach}
 	}
-	exposures := exposure.New(db, db, db, listener)
 	statusPage := status.New(db, db, machines, logger)
 	// Les alertes : chaque composant lui donne ses faits, le notifieur livre
 	// aux canaux dans la langue de l'interface.
@@ -207,6 +206,11 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	catalogImport := catalog.NewImporter(db, manifest.CatalogRules(), journal, proxymodel.Name)
 	// Les clés SSH autorisées que les agents relèvent, en lecture seule.
 	sshKeys := sshkeys.New(db, logger)
+	// Ce qui écoute et quelles clés ouvrent : l'explication, ce que
+	// l'opérateur attend, les deux alertes de l'exposition (E2).
+	exposures := exposure.New(db, db, db, sshKeys, listener)
+	exposures.SetAlerter(alerts)
+	exposures.SetAuditor(journal)
 	// Les unités systemd que les agents relèvent, en lecture seule.
 	systemd := systemdunits.New(db, logger)
 	declared.SetUnits(systemd)

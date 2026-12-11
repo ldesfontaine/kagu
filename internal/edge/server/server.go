@@ -416,9 +416,18 @@ type SSHKeysService interface {
 }
 
 // Ce que le serveur attend du composant exposure : les ports à l'écoute d'une
-// machine, chacun avec son explication du jour.
+// machine, chacun avec son explication du jour, et ce que l'opérateur en dit
+// (ports attendus, clés reconnues : le niveau 3 de E2).
 type ExposureService interface {
 	Machine(ctx context.Context, machineID string) ([]exposure.Port, error)
+	Recognized(ctx context.Context) (map[string]bool, error)
+	MarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol, note string) error
+	UnmarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol) error
+	RecogniseKey(ctx context.Context, fingerprint, label string) error
+	ForgetKey(ctx context.Context, fingerprint string) error
+	AcceptAll(ctx context.Context, machineID, note string) (exposure.Accepted, error)
+	// Review relit la machine après un relevé (agentapi).
+	Review(ctx context.Context, machineID string) error
 }
 
 // Ce que le serveur attend du composant osupdate : le relevé d'une machine,
@@ -816,6 +825,7 @@ func New(opts Options) (*Server, error) {
 		Systemd:         opts.Systemd,
 		OSUpdates:       opts.OSUpdates,
 		HostConnections: opts.HostConnections,
+		Exposure:        opts.Exposure,
 		Roles:           opts.Roles,
 		Host:            opts.Host,
 		Restic:          opts.ResticAgent,

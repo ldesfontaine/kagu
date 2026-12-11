@@ -94,6 +94,10 @@ func describe(catalog lang.Catalog, alert Alert, now time.Time, escape func(stri
 		return text(catalog, "release_key_retired", nil, []any{details.Target, alert.OpenedAt.Local().Format("2006-01-02")})
 	case KindCatalogImportSetAside:
 		return text(catalog, "catalog_import_set_aside", nil, []any{details.Target})
+	case KindPortUnexplained:
+		return text(catalog, "port_unexplained", nil, []any{machine, details.Target})
+	case KindSSHKeyUnknown:
+		return text(catalog, "ssh_key_unknown", nil, []any{machine, details.Count, details.Target})
 	case KindAgentRolledBack:
 		return text(catalog, "agent_rolled_back", nil, []any{machine, details.Target, catalog.Get("alert.rollback_cause_" + rollbackCauseOf(details))})
 	case KindServiceRolledBack:

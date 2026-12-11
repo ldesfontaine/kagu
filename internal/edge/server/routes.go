@@ -74,6 +74,13 @@ func (s *Server) routes() []route {
 		{"GET", "/api/machines/{id}/probes", s.listMachineProbes},
 		{"GET", "/api/machines/{id}/ssh-keys", s.getMachineSSHKeys},
 		{"GET", "/api/machines/{id}/exposure", s.getMachineExposure},
+		// Marquer attendu, reconnaître, tout marquer : le niveau 3 de E2, de
+		// l'interface seule. Aucun jeton, aucun verbe, rien dans apply.
+		{"PUT", "/api/machines/{id}/expected-ports/{proto}/{port}", s.markPortExpected},
+		{"DELETE", "/api/machines/{id}/expected-ports/{proto}/{port}", s.unmarkPortExpected},
+		{"POST", "/api/machines/{id}/exposure/accept-all", s.acceptAllExposure},
+		{"PUT", "/api/ssh-keys/known/{fingerprint}", s.recogniseKey},
+		{"DELETE", "/api/ssh-keys/known/{fingerprint}", s.forgetKey},
 		{"GET", "/api/machines/{id}/systemd-units", s.getMachineSystemdUnits},
 		{"GET", "/api/machines/{id}/maintenance", s.getMachineMaintenance},
 		{"GET", "/api/machines/{id}/proxmox", s.getMachineProxmox},
