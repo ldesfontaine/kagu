@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 )
 
 // pastedSecretWitness est la valeur témoin collée pour STRIPE_SECRET_KEY ;
@@ -95,7 +96,7 @@ func TestR_D3_12_ApplyCarriesNoPastedSecretValue(t *testing.T) {
 		"réponse de la déclaration": applied.Body.String(),
 		"route des variables":       callAPI(server.Server, http.MethodGet, base+"/variables", nil).Body.String(),
 		"audit":                     auditText(t, server),
-		"base":                      dumpDatabase(t, server),
+		"base":                      testkit.DumpDatabase(t, server.state.Name()),
 	} {
 		if strings.Contains(text, pastedSecretWitness) {
 			t.Errorf("%s holds the pasted value", place)

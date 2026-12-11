@@ -13,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 )
 
 // PREP T08-04 : R-D6-11 (le niveau d'un jeton), R-D6-2 et R-MODE-1 (rien ne
@@ -276,7 +277,7 @@ func TestR_D6_11_ATokenNeverCarriesASecretNorInstallsAModelThatNeedsOne(t *testi
 	if len(ts.pendingRaw(t)) != 0 {
 		t.Fatalf("a request was filed: %v", ts.pendingRaw(t))
 	}
-	if dump := dumpDatabase(t, ts); strings.Contains(dump, secret) {
+	if dump := testkit.DumpDatabase(t, ts.state.Name()); strings.Contains(dump, secret) {
 		t.Fatal("the secret of the token is in the database")
 	}
 }
@@ -621,7 +622,7 @@ func TestR_D6_14_ATypedSecretValueNeverLeavesTheInstall(t *testing.T) {
 	if strings.Contains(got.Body.String(), secret) {
 		t.Error("the reply carries the secret")
 	}
-	if dump := dumpDatabase(t, ts); strings.Contains(dump, secret) {
+	if dump := testkit.DumpDatabase(t, ts.state.Name()); strings.Contains(dump, secret) {
 		t.Error("the database holds the secret in clear")
 	}
 	if strings.Contains(ts.logs.String(), secret) {

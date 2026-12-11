@@ -209,7 +209,7 @@ func listenersOf(rows []row, source Source) []Listener {
 		}
 		found[Listener{
 			Port:     int(item.local.Port()),
-			Reach:    reachOf(item.local.Addr()),
+			Reach:    ReachOf(item.local.Addr()),
 			Protocol: item.protocol,
 			Account:  accountOf(item.uid, source),
 		}] = true
@@ -231,7 +231,8 @@ func isListening(item row) bool {
 	return item.state == stateListen
 }
 
-func reachOf(address netip.Addr) Reach {
+// ReachOf rend la portée d'une adresse d'écoute.
+func ReachOf(address netip.Addr) Reach {
 	switch {
 	case address.IsLoopback():
 		return ReachLoopback

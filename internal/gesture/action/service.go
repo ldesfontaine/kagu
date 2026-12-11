@@ -12,6 +12,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
@@ -306,6 +307,9 @@ type ReleaseDraft struct {
 	// Les adresses que l'ordre route : l'instantané d'un retour les garde
 	// (R-D5-12).
 	Addresses []agentwire.RouteAddress
+	// Les images que l'ordre fait prendre à des unités : le magasin les
+	// écrit, version et empreinte, dans la transaction du run (R-D2-2).
+	Images []container.UnitImage
 }
 
 // SendForService fait comme SendWithSecret pour un ordre qui vise un service

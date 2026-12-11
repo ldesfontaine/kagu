@@ -371,7 +371,7 @@ func TestR_D6_7_AnUnknownFieldInTheBodyIsRefused(t *testing.T) {
 }
 
 // execSQL écrit dans la base du banc par une seconde connexion, comme
-// dumpDatabase la lit : pour poser un déclencheur d'essai.
+// testkit.DumpDatabase la lit : pour poser un déclencheur d'essai.
 func (ts *testServer) execSQL(t *testing.T, statement string) {
 	t.Helper()
 	path := filepath.Join(ts.state.Name(), brand.DatabaseFile)

@@ -33,6 +33,7 @@ const token: TokenResponse = {
   token: "kg_secret",
   set: "manage",
   command,
+  cloud_init: "#cloud-config\n",
   reenroll_lines: [],
   expires_at: new Date(Date.now() + 3_480_000).toISOString(),
 };

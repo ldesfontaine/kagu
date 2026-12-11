@@ -15,6 +15,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -636,7 +637,7 @@ func (t dockerTools) runFirstStart(ctx context.Context, dir *os.Root, window *he
 		return output, err
 	}
 	window.trail.tick(step.DeployFirstStart, stepStateOf(err), t.now())
-	output = withLastLines(output, redactLines(lines, envSecrets(envOf(dir), t.logger), redactedText))
+	output = withLastLines(output, redactLines(lines, envSecrets(envOf(dir), t.logger), redact.EnvMarker))
 	if err != nil {
 		// Aucune route : santé, premier démarrage, puis adresse (QA-36).
 		if finishErr := t.finishMarker(marker.Project); finishErr != nil {
@@ -684,7 +685,7 @@ func (t dockerTools) restoreAndUp(ctx context.Context, dir *os.Root, root string
 	}
 	secrets := envSecrets(envOf(dir), t.logger)
 	lines, err := t.compose.Up(ctx, path.Join(root, marker.Folder), marker.Project)
-	tail := redactLines(lines[max(len(lines)-agentSummaryLines*2, 0):], secrets, redactedText)
+	tail := redactLines(lines[max(len(lines)-agentSummaryLines*2, 0):], secrets, redact.EnvMarker)
 	if err != nil {
 		return tail, err
 	}
@@ -733,7 +734,7 @@ func (t dockerTools) journalOf(ctx context.Context, project string, faulty []doc
 	secrets := envSecrets(envOf(dir), t.logger)
 	redacted := make([]string, 0, len(lines))
 	for _, line := range lines {
-		redacted = append(redacted, redactText(line, secrets, redactedText))
+		redacted = append(redacted, redact.Text(line, secrets, redact.EnvMarker))
 	}
 	return fitJournal(redacted)
 }
@@ -806,7 +807,7 @@ func (t dockerTools) safeUpdate(ctx context.Context, dir *os.Root, job dockerJob
 	env := envOf(dir)
 	lines, upErr := t.compose.Up(ctx, path.Join(job.root, job.params.Folder), job.params.Project)
 	t.noteUp(ctx, job.trail, job.params.Project, env, upErr)
-	lines = redactLines(lines, envSecrets(env, t.logger), redactedText)
+	lines = redactLines(lines, envSecrets(env, t.logger), redact.EnvMarker)
 	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
 	if upErr != nil {
 		output, err := t.settleUpdate(ctx, dir, &healthWindow{root: job.root, marker: marker, output: output, trail: job.trail}, true)
@@ -851,7 +852,7 @@ func (t dockerTools) runPreDeploy(ctx context.Context, dir *os.Root, job dockerJ
 	for _, command := range job.params.PreDeploy {
 		lines, err := t.compose.Run(ctx, path.Join(job.root, job.params.Folder), job.params.Project, command.Unit, !job.update, command.Command)
 		if err != nil {
-			return redactLines(lines, secrets, redactedText), failWith(agentwire.ReasonPreDeployFailed, err)
+			return redactLines(lines, secrets, redact.EnvMarker), failWith(agentwire.ReasonPreDeployFailed, err)
 		}
 	}
 	return nil, nil

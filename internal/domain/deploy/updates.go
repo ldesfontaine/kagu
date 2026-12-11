@@ -79,7 +79,7 @@ func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.Upda
 		return action.UpdateEnd{}, false, err
 	}
 	if restores {
-		if err := s.declarations.SetUnitVersion(ctx, change.UnitID, change.FromVersion); err != nil {
+		if err := s.declarations.SetUnitImage(ctx, change.UnitID, change.FromVersion, change.FromDigest); err != nil {
 			// L'unité a pu être retirée entre-temps : rien à remettre.
 			s.logger.Warn("put the unit version back", "unit_id", change.UnitID, "version", change.FromVersion, "error", err)
 		}
