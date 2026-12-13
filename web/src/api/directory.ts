@@ -637,6 +637,21 @@ export async function fetchProjectDeletePlan(id: string): Promise<DeletionPlan> 
   return api.get<DeletionPlan>(`${projectPath(id)}/delete-plan`);
 }
 
+// Un environnement vide ; le principal naît avec le projet.
+export async function createEnvironment(projectID: string, name: string): Promise<Environment> {
+  return api.send<Environment>(route("POST /api/directory/projects/{id}/environments", { id: projectID }), { name });
+}
+
+// Ses déclarations partent avec lui, tant qu'aucun de ses services n'a
+// quitté « declared » ; le serveur refuse le principal.
+export async function deleteEnvironment(id: string): Promise<void> {
+  return api.send(route("DELETE /api/environments/{id}", { id }));
+}
+
+export async function fetchEnvironmentDeletePlan(id: string): Promise<DeletionPlan> {
+  return api.get<DeletionPlan>(`/api/environments/${segment(id)}/delete-plan`);
+}
+
 // Où ranger un service : un environnement qui existe (vide : nulle part), ou
 // un projet à créer avec son principal.
 export type MoveDestination = { environment_id: string } | { project_name: string };

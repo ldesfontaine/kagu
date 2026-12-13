@@ -198,7 +198,7 @@ func TestR_E2_2_TheVerdictIsListeningAndTheReachOneOfThree(t *testing.T) {
 }
 
 // R-E2-3 : le nombre de relevés de suite qui portent un port ; un port qui
-// disparaît repart de zéro (l'alerte à deux relevés naît à T10-10).
+// disparaît repart de zéro (l'alerte à deux relevés : api_exposure_marks_test.go).
 func TestR_E2_3_SeenCountCountsConsecutiveReportsAndAVanishedPortStartsOver(t *testing.T) {
 	bench := newExposureBench(t, remoteID)
 	ssh := hostconn.Listener{Port: 22, Reach: hostconn.ReachAny}

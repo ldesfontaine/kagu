@@ -39,6 +39,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/lifecycle"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
@@ -348,6 +349,8 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	systemd.SetClock(func() time.Time { return testNow })
 	systemd.SetWatcher(bus)
 	declared.SetUnits(systemd)
+	osUpdates := osupdate.New(db)
+	osUpdates.SetClock(func() time.Time { return testNow })
 	hostConns := hostconn.New()
 	hostConns.SetClock(func() time.Time { return testNow })
 	hostConns.SetWatcher(bus)
@@ -392,6 +395,9 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	firewalls.SetConnector(firewall.KindOPNsense, opnsense.New)
 	firewalls.SetTranslator(firewall.KindOPNsense, opnsense.Policy)
 	backups.SetFirewalls(firewalls)
+	exposures := exposure.New(db, db, db, sshKeys, testInterface)
+	exposures.SetAlerter(alerts)
+	exposures.SetAuditor(journal)
 	opts := Options{
 		Logger:          logger,
 		Version:         "v0.0.1",
@@ -415,9 +421,10 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 		Actions:         actions,
 		SSHKeys:         sshKeys,
 		Systemd:         systemd,
+		OSUpdates:       osUpdates,
 		HostConnections: hostConns,
 		Listening:       hostConns,
-		Exposure:        exposure.New(db, db, db, testInterface),
+		Exposure:        exposures,
 		Links:           links,
 		Roles:           roles,
 		Host:            machines,

@@ -90,7 +90,7 @@ func (d *Directory) SetUnitImage(ctx context.Context, unitID, version, digest st
 	if err := d.store.SetUnitImage(ctx, container.UnitImage{UnitID: unitID, Version: version, Digest: digest}, d.now()); err != nil {
 		return err
 	}
-	d.noteImage(ctx, unit, owner, version)
+	d.noteImage(ctx, unit, owner, Unit{Version: version, Digest: digest}, ViaUpgrade)
 	d.settle(ctx, owner.MachineID)
 	d.changed()
 	return nil
@@ -99,7 +99,8 @@ func (d *Directory) SetUnitImage(ctx context.Context, unitID, version, digest st
 // AnnounceImages dit les images que l'ordre d'un déploiement a écrites avec
 // son run (InsertServiceRun) : une ligne d'audit par unité dont la version ou
 // l'empreinte a changé depuis before, la machine prévenue, le direct aussi.
-func (d *Directory) AnnounceImages(ctx context.Context, serviceID string, before Service) error {
+// via nomme le geste qui a demandé l'ordre.
+func (d *Directory) AnnounceImages(ctx context.Context, serviceID string, before Service, via ImageVia) error {
 	after, err := d.store.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return err
@@ -107,7 +108,7 @@ func (d *Directory) AnnounceImages(ctx context.Context, serviceID string, before
 	for _, unit := range after.Units {
 		index := slices.IndexFunc(before.Units, func(old Unit) bool { return old.ID == unit.ID })
 		if index >= 0 && (before.Units[index].Version != unit.Version || before.Units[index].Digest != unit.Digest) {
-			d.noteImage(ctx, before.Units[index], after, unit.Version)
+			d.noteImage(ctx, before.Units[index], after, unit, via)
 		}
 	}
 	d.settle(ctx, after.MachineID)
@@ -116,7 +117,7 @@ func (d *Directory) AnnounceImages(ctx context.Context, serviceID string, before
 }
 
 // noteImage dit l'image changée d'une unité au journal et à l'audit.
-func (d *Directory) noteImage(ctx context.Context, before Unit, owner Service, version string) {
-	d.logger.Info("unit image set", "service_id", owner.ID, "unit_id", before.ID, "from", before.Version, "to", version)
-	d.auditor.Record(ctx, unitVersionEvent(before, owner, version))
+func (d *Directory) noteImage(ctx context.Context, before Unit, owner Service, after Unit, via ImageVia) {
+	d.logger.Info("unit image set", "service_id", owner.ID, "unit_id", before.ID, "from", before.Version, "to", after.Version)
+	d.auditor.Record(ctx, unitVersionEvent(before, owner, after, via))
 }

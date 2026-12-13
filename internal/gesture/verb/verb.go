@@ -84,6 +84,10 @@ const (
 	CreateProject = "project.create"
 	UpdateProject = "project.update"
 	DeleteProject = "project.delete"
+	// Ajouter un environnement vide à un projet, ou le retirer (C2) : le
+	// principal ne se retire pas.
+	CreateEnvironment = "environment.create"
+	DeleteEnvironment = "environment.delete"
 	// Arrêter et relancer un service déployé, inverses l'un de l'autre.
 	StopService  = "service.stop"
 	StartService = "service.start"
@@ -176,7 +180,7 @@ var targetsWithAnObject = []Target{
 // targetsToConfirm sont les cibles dont le serveur sait nommer l'objet dans
 // une demande ; une autre s'ajoute avec le premier verbe à confirmer qui la
 // vise.
-var targetsToConfirm = []Target{TargetMachine, TargetService, TargetProject}
+var targetsToConfirm = []Target{TargetMachine, TargetService, TargetEnvironment, TargetProject}
 
 // TargetsGuest dit si le verbe vise un invité Proxmox, en plus de sa machine.
 func (v Verb) TargetsGuest() bool {
@@ -208,7 +212,7 @@ var (
 	ErrParamsMismatch = errors.New("verb: params do not match the route path")
 	ErrTargetInvalid  = errors.New("verb: target must be one of the ten of A4, its object named by {id} or by a body field, and none names no object; only a gesture closed to tokens may lack one")
 	ErrDuplicate      = errors.New("verb: already registered")
-	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine, a service or a project named by its own {id}")
+	ErrConfirmTarget  = errors.New("verb: a verb to confirm must target a machine, a service, an environment or a project named by its own {id}")
 	ErrUnknownReverse = errors.New("verb: reverse is not registered")
 )
 

@@ -294,3 +294,69 @@ func deployedServicesOf(ctx context.Context, q planQuerier, projectID string) ([
 	}
 	return collect(rows, scanDeletionObject)
 }
+
+// InsertEnvironment ajoute un environnement à son projet : ErrProjectNotFound
+// si le projet n'existe plus, ErrEnvironmentNameTaken si le nom y est déjà.
+func (db *DB) InsertEnvironment(ctx context.Context, environment directory.Environment) error {
+	return db.inTx(ctx, "insert environment", func(tx *sql.Tx) error {
+		var projects, same int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, environment.ProjectID).Scan(&projects); err != nil {
+			return fmt.Errorf("find project: %w", err)
+		}
+		if projects == 0 {
+			return directory.ErrProjectNotFound
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM environments WHERE project_id = ? AND name = ?`,
+			environment.ProjectID, environment.Name).Scan(&same); err != nil {
+			return fmt.Errorf("check environment name: %w", err)
+		}
+		if same > 0 {
+			return directory.ErrEnvironmentNameTaken
+		}
+		return insertEnvironment(ctx, tx, environment)
+	})
+}
+
+// DeleteEnvironment défait l'environnement : ses déclarations gérées ou
+// libres partent, ses services observés restent, non rangés. Le plan relu
+// dans la transaction le retient (RefuseEnvironmentDeletion) : rien n'est
+// écrit. Il rend les machines des déclarations parties, que l'annuaire
+// rattache de nouveau. Le principal ne se juge pas ici : c'est le domaine
+// (removableEnvironment), qui n'appelle pas ce retrait pour lui.
+func (db *DB) DeleteEnvironment(ctx context.Context, id string) ([]string, error) {
+	var machineIDs []string
+	err := db.inTx(ctx, "delete environment", func(tx *sql.Tx) error {
+		var found int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM environments WHERE id = ?`, id).Scan(&found); err != nil {
+			return fmt.Errorf("find environment: %w", err)
+		}
+		if found == 0 {
+			return directory.ErrEnvironmentNotFound
+		}
+		plan, err := environmentDeletionPlan(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := directory.RefuseEnvironmentDeletion(plan); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT machine_id FROM declared_services WHERE id IN (`+leavingServices+`)`, id)
+		if err != nil {
+			return fmt.Errorf("list machines of environment: %w", err)
+		}
+		if machineIDs, err = collect(rows, scanString); err != nil {
+			return err
+		}
+		for _, statement := range []string{
+			`DELETE FROM declared_services WHERE environment_id = ? AND ` + managedCondition,
+			`UPDATE declared_services SET environment_id = NULL WHERE environment_id = ?`,
+			`DELETE FROM environments WHERE id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement, id); err != nil {
+				return fmt.Errorf("delete environment: %w", err)
+			}
+		}
+		return purgeFileContents(ctx, tx)
+	})
+	return machineIDs, err
+}

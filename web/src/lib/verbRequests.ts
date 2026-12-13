@@ -14,6 +14,10 @@ export const revertService = "service.revert";
 // plan du retrait.
 export const deleteProject = "project.delete";
 
+// Le verbe qui retire un environnement : sa demande ouvre la confirmation
+// avec son plan, comme celle d'un projet.
+export const deleteEnvironment = "environment.delete";
+
 // Le verbe qui ajoute une adresse à un service : la demande dit l'hôte et le
 // chemin, la confirmation est simple.
 export const addServiceAddress = "service.address.add";
@@ -40,6 +44,9 @@ export function requestPhrase(t: Translate, request: VerbRequest): string {
   }
   if (request.verb === deleteProject) {
     return t("verb_request.project_delete", request.object.name);
+  }
+  if (request.verb === deleteEnvironment) {
+    return t("verb_request.environment_delete", request.object.name);
   }
   if (request.verb === declareService) {
     return t(request.object.id === "" ? "verb_request.service_create" : "verb_request.service_declare", request.object.name);
