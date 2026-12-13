@@ -20,6 +20,9 @@ const (
 
 const (
 	routeNoteTarget     = "target"
+	routeNoteUser       = "user"
+	routeNoteFile       = "file"
+	routeNoteVariable   = "variable"
 	routerNameFallback  = "service"
 	routerNameMaxLength = 40
 	routerNameSeparator = "-"
@@ -84,9 +87,10 @@ func proxyOfUnit(unit Unit) string {
 
 // RoutesOf compose la route de chaque adresse vérifiée seulement d'un service ;
 // une adresse que Kagu route (AddressRouted) n'en a pas, et son index porte nil.
-// product est celui de ProxyProductOf. Un routeur se nomme comme le service ;
-// avec plusieurs adresses, on y ajoute leur rang.
-func RoutesOf(service Service, addresses []Address, product string) []*AddressRoute {
+// product est celui de ProxyProductOf ; sso, celui de SSOOf (nil : aucun). Un
+// routeur se nomme comme le service ; avec plusieurs adresses, on y ajoute
+// leur rang.
+func RoutesOf(service Service, addresses []Address, product string, sso *SSOGuard) []*AddressRoute {
 	routes := make([]*AddressRoute, len(addresses))
 	for index, address := range addresses {
 		if address.Kind != AddressChecked {
@@ -96,25 +100,39 @@ func RoutesOf(service Service, addresses []Address, product string) []*AddressRo
 		if len(addresses) > 1 {
 			name += routerNameSeparator + strconv.Itoa(index+1)
 		}
-		route := routeOf(service, address, name, product)
+		route := routeOf(service, address, name, product, sso)
 		routes[index] = &route
 	}
 	return routes
 }
 
-func routeOf(service Service, address Address, name, product string) AddressRoute {
+func routeOf(service Service, address Address, name, product string, sso *SSOGuard) AddressRoute {
 	route := AddressRoute{Proxy: product, Host: address.Host, Path: address.Path}
 	container, found := containerOf(service, address.UnitName)
 	if address.Port == 0 || !found {
 		route.Reason = RouteReasonPortUnknown
 		return route
 	}
-	input := proxyroute.Route{Name: name, Host: address.Host, Path: address.Path, Container: container, Port: address.Port}
 	language := proxyroute.ProductOf(product)
+	input := proxyroute.Route{
+		Name: name, Host: address.Host, Path: address.Path, Container: container, Port: address.Port,
+		NoIndex: address.NoIndex, BasicUser: address.BasicUser,
+	}
 	route.Target = language.Target(container, address.Port)
 	route.Notes = []RouteNote{targetNote(language.TargetNote, route.Target)}
 	for _, key := range language.Notes {
 		route.Notes = append(route.Notes, RouteNote{Key: key})
+	}
+	if address.BasicUser != "" {
+		input.UsersFile = language.UsersFileOf(name)
+		route.Notes = append(route.Notes, passwordNote(language, input))
+	}
+	if address.SSO {
+		forwardAuth, written := forwardAuthOf(language, sso)
+		input.ForwardAuth = forwardAuth
+		if !written {
+			route.Notes = append(route.Notes, RouteNote{Key: proxyroute.NoteSSOByHand})
+		}
 	}
 	for _, shown := range language.Forms {
 		text, err := proxyroute.Render(input, shown.Form)
@@ -124,6 +142,33 @@ func routeOf(service Service, address Address, name, product string) AddressRout
 		route.Forms = append(route.Forms, RouteText{Form: shown.Name, Text: text})
 	}
 	return route
+}
+
+// passwordNote dit comment poser le mot de passe dans le proxy en place :
+// le fichier à créer avec htpasswd -B, ou la variable de l'empreinte de
+// Caddy. Kagu ne connaît pas le mot de passe d'une adresse qu'il ne route pas.
+func passwordNote(language proxyroute.Product, input proxyroute.Route) RouteNote {
+	args := map[string]string{routeNoteUser: input.BasicUser}
+	if input.UsersFile != "" {
+		args[routeNoteFile] = input.UsersFile
+	} else {
+		args[routeNoteVariable] = proxyroute.CaddyHashVariable(input.Name)
+	}
+	return RouteNote{Key: language.PasswordNote, Args: args}
+}
+
+// forwardAuthOf rend le forwardAuth que la forme écrit ; faux quand elle ne
+// l'écrit pas (le produit ne sait pas, ou la machine n'a pas de SSO connu) :
+// la note le dit, la route ne l'ouvre pas en silence.
+func forwardAuthOf(language proxyroute.Product, sso *SSOGuard) (*proxyroute.ForwardAuth, bool) {
+	if !language.WritesSSO || sso == nil {
+		return nil, false
+	}
+	forwardAuth, known := proxyroute.ForwardAuthOf(sso.Product, sso.Container)
+	if !known {
+		return nil, false
+	}
+	return &forwardAuth, true
 }
 
 func targetNote(key, target string) RouteNote {

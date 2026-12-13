@@ -158,7 +158,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       ) : onVersions && releases !== undefined && releases !== null ? (
         <ServiceReleases serviceID={service.id} serviceName={service.name} releases={releases} />
       ) : onAddresses ? (
-        <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} />
+        <AddressesTab serviceID={service.id} machineID={service.machine_id} proposedAddress={service.proposed_address} addresses={service.addresses} protection={service.address_protection} />
       ) : onVariables ? (
         <VariablesTab service={service} variables={variables} />
       ) : onFiles && files !== null && files !== undefined ? (

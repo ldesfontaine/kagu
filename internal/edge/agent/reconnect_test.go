@@ -152,7 +152,7 @@ func startAgentWith(t *testing.T, ctx context.Context, server *fakeServer, logs 
 	if configure != nil {
 		configure(client, orders)
 	}
-	waiting := &pending{readings: &buffer{}, reports: &reports{}, results: &results{}, images: &images{}, actions: actions, sshKeys: &sshReports{}, roles: &roleReports{}, host: &hostReports{}, units: &unitReports{}, connections: &connectionReports{}, restic: &resticReports{}, orders: orders}
+	waiting := &pending{readings: &buffer{}, reports: &reports{}, results: &results{}, images: &images{}, actions: actions, sshKeys: &sshReports{}, roles: &roleReports{}, host: &hostReports{}, units: &unitReports{}, connections: &connectionReports{}, restic: &resticReports{}, osUpdates: &osUpdateReports{}, orders: orders}
 	done := make(chan error, 1)
 	go func() { done <- keepConnected(ctx, client, identity, waiting, catalogs.For(lang.French), opts) }()
 	return done

@@ -27,6 +27,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/lifecycle"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
@@ -55,6 +56,7 @@ type components struct {
 	actions   *action.Service
 	sshKeys   *sshkeys.Service
 	systemd   *systemdunits.Service
+	osUpdates *osupdate.Service
 	links     *link.Service
 	hostConns *hostconn.Service
 	exposure  *exposure.Service
@@ -133,7 +135,6 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	if port, reach, ok := cfg.InterfaceListener(); ok {
 		listener = exposure.Interface{Port: port, Reach: reach}
 	}
-	exposures := exposure.New(db, db, db, listener)
 	statusPage := status.New(db, db, machines, logger)
 	// Les alertes : chaque composant lui donne ses faits, le notifieur livre
 	// aux canaux dans la langue de l'interface.
@@ -205,9 +206,16 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	catalogImport := catalog.NewImporter(db, manifest.CatalogRules(), journal, proxymodel.Name)
 	// Les clés SSH autorisées que les agents relèvent, en lecture seule.
 	sshKeys := sshkeys.New(db, logger)
+	// Ce qui écoute et quelles clés ouvrent : l'explication, ce que
+	// l'opérateur attend, les deux alertes de l'exposition (E2).
+	exposures := exposure.New(db, db, db, sshKeys, listener)
+	exposures.SetAlerter(alerts)
+	exposures.SetAuditor(journal)
 	// Les unités systemd que les agents relèvent, en lecture seule.
 	systemd := systemdunits.New(db, logger)
 	declared.SetUnits(systemd)
+	// Les mises à jour du système que les agents relèvent, en lecture seule.
+	osUpdates := osupdate.New(db)
 	roles := role.New(db, logger)
 	// Les hôtes Proxmox que des machines déclarent, lus en lecture seule ; la
 	// boucle de relevé est à serve seul.
@@ -288,7 +296,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 		machines: machines, heartbeats: heartbeats, resources: resources, containers: containers,
 		probes: probes, declared: declared, updates: updates, statusPage: statusPage,
 		alerts: alerts, clockWatch: clockWatch, releaseKeyWatch: releaseKeyWatch, notifier: notifier, apiTokens: apiTokens, verbRequests: verbRequests, operator: operator,
-		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, links: links, hostConns: hostConns, exposure: exposures, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
+		support: support, manifests: manifests, actions: actions, sshKeys: sshKeys, systemd: systemd, osUpdates: osUpdates, links: links, hostConns: hostConns, exposure: exposures, roles: roles, proxmox: hypervisors, firewalls: firewalls, backups: backups, restic: resticBackups, relay: relay, deployer: deployer,
 		releases: releases, catalog: catalogModels, catalogImport: catalogImport,
 	}, nil
 }
@@ -320,6 +328,7 @@ func (c *components) serverOptions(cfg config.Config) server.Options {
 		Actions:         c.actions,
 		SSHKeys:         c.sshKeys,
 		Systemd:         c.systemd,
+		OSUpdates:       c.osUpdates,
 		Links:           c.links,
 		HostConnections: c.hostConns,
 		Listening:       c.hostConns,

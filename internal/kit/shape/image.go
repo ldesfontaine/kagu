@@ -28,14 +28,20 @@ const (
 	ProxyUnknown = "unknown"
 )
 
+// Les SSO dont Kagu sait écrire la vérification devant une adresse
+// (proxyroute.ForwardAuthOf).
+const SSOAuthelia = "authelia"
+
 // ImageFacts est ce qu'une image connue dit d'elle : la catégorie de son
-// service, le moteur dont la sauvegarde exporte la base, et le proxy qu'elle
-// est. Engine vide : rien à exporter, même pour une base ; Proxy vide : pas
-// un proxy dont on écrit la route.
+// service, le moteur dont la sauvegarde exporte la base, le proxy qu'elle
+// est et le SSO qu'elle est. Engine vide : rien à exporter, même pour une
+// base ; Proxy vide : pas un proxy dont on écrit la route ; SSO vide : pas
+// un SSO dont on écrit la vérification.
 type ImageFacts struct {
 	Category string
 	Engine   string
 	Proxy    string
+	SSO      string
 }
 
 // knownImages est la seule réponse à « cette image est-elle une base, et
@@ -47,7 +53,7 @@ var knownImages = map[string]ImageFacts{
 	"haproxy": {Category: CategoryWeb}, "httpd": {Category: CategoryWeb}, "nginx-proxy-manager": {Category: CategoryWeb},
 	"envoy": {Category: CategoryWeb},
 
-	"authelia": {Category: CategorySSO}, "authentik": {Category: CategorySSO}, "keycloak": {Category: CategorySSO},
+	"authelia": {Category: CategorySSO, SSO: SSOAuthelia}, "authentik": {Category: CategorySSO}, "keycloak": {Category: CategorySSO},
 	"zitadel": {Category: CategorySSO}, "goauthentik/server": {Category: CategorySSO},
 
 	// postgis, timescaledb, pgvector : un PostgreSQL avec une extension ; le

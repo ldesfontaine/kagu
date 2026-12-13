@@ -128,6 +128,9 @@ type declaredServiceDetailJSON struct {
 	declaredServiceJSON
 	Links     linksJSON     `json:"links"`
 	Addresses []addressJSON `json:"addresses"`
+	// address_protection : ce que la fiche offre devant ses adresses, le SSO
+	// ou le mot de passe (R-D5-21).
+	AddressProtection protectionOfferJSON `json:"address_protection"`
 	// proposed_address : l'adresse que le domaine de base de sa machine lui
 	// propose (R-D5-6) ; vide sans domaine de base.
 	ProposedAddress string `json:"proposed_address"`
@@ -626,13 +629,13 @@ func (s *Server) getDeclaredService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	shownAddresses, err := s.addressesWithRoutes(r.Context(), found, addresses)
+	shownAddresses, offer, err := s.addressesWithRoutes(r.Context(), found, addresses)
 	if s.failed(w, r, err, nil) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, declaredServiceDetailJSON{
 		declaredServiceJSON: observed[0], Links: linksToJSON(links), Addresses: shownAddresses,
-		ProposedAddress: proposed, PublicURLSettlement: string(settlement),
+		AddressProtection: offer, ProposedAddress: proposed, PublicURLSettlement: string(settlement),
 	})
 }
 
@@ -849,4 +852,28 @@ func (s *Server) writeProject(w http.ResponseWriter, r *http.Request, code int, 
 // Supprimer un projet défait le groupe : ses services restent déclarés.
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	s.finishAPIAction(w, r, s.directory.DeleteProject(r.Context(), r.PathValue("id")), directory.ErrProjectNotFound)
+}
+
+type environmentRequest struct {
+	Name string `json:"name"`
+}
+
+// Ajouter un environnement vide : jamais le principal, que seule la création
+// du projet pose.
+func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
+	var request environmentRequest
+	if !s.readAPI(w, r, &request) {
+		return
+	}
+	created, err := s.directory.CreateEnvironment(r.Context(), r.PathValue("id"), request.Name)
+	if s.failed(w, r, err, directory.ErrProjectNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusCreated, environmentToJSON(created))
+}
+
+// Retirer un environnement emporte les déclarations de ses services, tant
+// qu'aucun n'a quitté « declared » ; le principal ne se retire pas.
+func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
+	s.finishAPIAction(w, r, s.directory.DeleteEnvironment(r.Context(), r.PathValue("id")), directory.ErrEnvironmentNotFound)
 }
