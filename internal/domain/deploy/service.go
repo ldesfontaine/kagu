@@ -529,7 +529,7 @@ func (s *Service) deployImages(ctx context.Context, serviceID string, images map
 		return action.Run{}, action.ErrMachineOffline
 	}
 	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
-		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, pins, via),
+		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, via),
 	})
 }
 
@@ -616,22 +616,16 @@ func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Servic
 }
 
 // settleImages est ce que DeployImages écrit une fois l'ordre parti : la
-// déclaration changée se dit comme une édition ; un ordre jamais livré
-// (undelivered, la version est déjà en échec) remet les images d'avant, que
-// la transaction du run avait écrites.
-func (s *Service) settleImages(before directory.Service, pins []container.UnitImage, via directory.ImageVia) func(context.Context, action.Run) {
+// déclaration changée se dit comme une édition. Un ordre jamais livré
+// (undelivered) ne la dit pas : le magasin a clos sa version et remis les
+// images d'avant dans la transaction du run (ImagesBefore).
+func (s *Service) settleImages(before directory.Service, via directory.ImageVia) func(context.Context, action.Run) {
 	return func(ctx context.Context, run action.Run) {
-		if run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
-			if err := s.declarations.AnnounceImages(ctx, before.ID, before, via); err != nil {
-				s.logger.Error("announce deployed images", "run_id", run.ID, "service_id", before.ID, "error", err)
-			}
+		if NeverArrived(run) {
 			return
 		}
-		for _, pin := range pins {
-			index := slices.IndexFunc(before.Units, func(unit directory.Unit) bool { return unit.ID == pin.UnitID })
-			if err := s.declarations.SetUnitImage(ctx, pin.UnitID, before.Units[index].Version, before.Units[index].Digest); err != nil {
-				s.logger.Error("put the unit image back", "run_id", run.ID, "service_id", before.ID, "unit_id", pin.UnitID, "error", err)
-			}
+		if err := s.declarations.AnnounceImages(ctx, before.ID, before, via); err != nil {
+			s.logger.Error("announce deployed images", "run_id", run.ID, "service_id", before.ID, "error", err)
 		}
 	}
 }

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -124,6 +126,9 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 		string(state), run.Reason, at.Unix(), judgedBy, digests, report.PreDeployRan, id); err != nil {
 		return "", fmt.Errorf("settle release: %w", err)
 	}
+	if deploy.NeverArrived(run) {
+		return "", putImagesBack(ctx, tx, serviceID, run.ID, at)
+	}
 	if !deploy.WentBack(run) {
 		return "", nil
 	}
@@ -132,6 +137,32 @@ func settleRelease(ctx context.Context, tx *sql.Tx, run action.Run, report *agen
 		return key, nil
 	}
 	return "", err
+}
+
+// putImagesBack remet à ses unités les images d'avant l'ordre qui n'est jamais
+// arrivé (D8 §5), dans la transaction qui clôt sa version : l'annuaire ne
+// garde pas une montée que l'opérateur croit ratée. Une unité retirée
+// entre-temps n'a rien à reprendre.
+func putImagesBack(ctx context.Context, tx *sql.Tx, serviceID, runID string, at time.Time) error {
+	releases, err := listReleases(ctx, tx, serviceID)
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(releases, func(release deploy.Release) bool { return release.RunID == runID })
+	if index < 0 {
+		return nil
+	}
+	images, err := deploy.ImagesBefore(releases, releases[index])
+	if err != nil {
+		return err
+	}
+	for _, image := range images {
+		err := writeUnitImages(ctx, tx, []container.UnitImage{image}, at)
+		if err != nil && !errors.Is(err, directory.ErrUnitNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 // restoreActiveDeclaration remet la déclaration du service à l'instantané de
