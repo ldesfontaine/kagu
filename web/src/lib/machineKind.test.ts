@@ -7,7 +7,8 @@ const noProxmox: Machine["proxmox"] = { declared: false, guests: 0, last_error: 
 
 function machine(over: Partial<Machine> = {}): Machine {
   const agent = { version: "v0.5.0", revoked_at: null, behind: false } as Agent;
-  return { id: "m", name: "m", presence: "online", agent, kind: "unknown", kind_override: "", role: "generic", roles: [], proxmox: noProxmox, ...over } as Machine;
+  return { id: "m", name: "m", presence: "online", agent, kind: "unknown", kind_override: "",
+    security_pending: null, role: "generic", roles: [], proxmox: noProxmox, ...over } as Machine;
 }
 
 test("un type connu ou corrigé à la main n'a rien à résoudre", () => {

@@ -4337,6 +4337,23 @@ passe à `lists_stale`, même si l'agent ne dit plus rien. Un échec d'`apt` co�
 une colonne de plus (`reason`), que la fiche d'E1 ne listait pas : sans elle,
 un échec se relirait comme zéro mise à jour.
 
+### Ce que l'écran en fait
+
+L'onglet **Entretien** de la fiche machine lit la route ci-dessus et n'écrit
+rien. Le bouton copie ; la personne lance la commande elle-même.
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| La bande | Les comptes, le redémarrage attendu (noyau installé, noyau qui tourne), la fin de maintenance du système. Sans compte fiable (`not_observed`, `lists_stale`), elle le dit et n'écrit jamais « à jour » (R-E1-5, R-E1-6) | `lib/maintenance.ts` |
+| La commande | Trois textes **fixes** du catalogue (`maintenance.command_*`) : `sudo apt-get update && sudo apt-get dist-upgrade` ; `sudo apt-get update` seul quand les listes sont trop vieilles ; `sudo systemctl reboot` en seconde ligne si un redémarrage est attendu. Aucun mot du relevé n'y entre (R-E1-7). Même commande sur Proxmox | `maintenanceCommands` |
+| La liste | Les paquets dans l'ordre du serveur (sécurité en tête), 200 au plus, en texte brut ; seulement quand l'état est `observed` | `MachineMaintenance` |
+| La fin de maintenance | La ligne du support du système ; sans `lifecycle` activé, elle propose de l'activer sous Réglages | `SupportLine` |
+| Le tri de Machines | La liste porte `security_pending` (nul tant que l'état n'est pas `observed`, jugé par `maintenanceOf`). Les racines de l'arbre se trient : hors ligne d'abord, puis la sécurité en attente, la plus chargée en tête (un hôte compte celle de ses machines et reste au-dessus d'elles), puis le nom | `buildMachineTree` |
+| L'accueil | Avec une seule machine (R-OBJ-10), la bande paraît sur l'accueil | `Overview.tsx` |
+
+Le coût : la liste Machines lit les relevés de toutes les machines à chaque
+lecture, une ligne chacune, pour un seul nombre.
+
 ## Comment les conteneurs sont suivis
 
 Un conteneur est ce que Docker montre d'une machine : Kagu en garde une

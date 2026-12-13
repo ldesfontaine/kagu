@@ -13,6 +13,7 @@ import { Card, CardBody, CardHeader, EmptyCard, EmptyLine, Stat } from "../compo
 import { Fold } from "../components/Disclosure";
 import { Failure } from "../components/Failure";
 import { FirstSteps } from "../components/FirstSteps";
+import { MachineMaintenanceBand } from "../components/MachineMaintenance";
 import { JoinNeedsDomain } from "../components/JoinNeedsDomain";
 import { PageHead } from "../components/PageHead";
 import { Pill } from "../components/Pill";
@@ -318,6 +319,8 @@ export function Overview() {
       {machines.error && <Failure error={machines.error} />}
       <JoinNeedsDomain join={machines.data?.join} />
       {machines.data && list.length > 0 && <OverviewStats />}
+      {/* Une seule machine (R-OBJ-10) : sa bande d'entretien paraît ici, sans fiche à ouvrir. */}
+      {live.length === 1 && live[0] !== undefined && <MachineMaintenanceBand machineID={live[0].id} />}
       <Failure error={firstSteps.error} />
       {firstSteps.data && <FirstSteps lines={firstSteps.data.steps} />}
       <AttentionCard />
