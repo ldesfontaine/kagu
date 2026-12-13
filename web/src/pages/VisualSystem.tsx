@@ -17,6 +17,8 @@ import { ConfirmInline } from "../components/ConfirmInline";
 import { ConfirmGesture } from "../components/ConfirmGesture";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Choice } from "../components/Choice";
+import { AddsList } from "../components/AddsList";
+import type { ModelAdds } from "../api/catalog";
 import { CommandLine } from "../components/Copy";
 import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { FirstSteps } from "../components/FirstSteps";
@@ -171,6 +173,16 @@ const demoSearch: SearchSources = {
     { id: "m2", name: "vps-lyon-2" },
   ],
   showMachine: true,
+};
+
+// Ce que la vitrine montre d'un modèle : un conteneur, sans machine.
+const sampleAdds: ModelAdds = {
+  units: [{ name: "app", image: "example/app", version: "1.0.0" }],
+  folders: [],
+  ports: [],
+  backup: { state: "none" },
+  variables: { drawn: [], asked: [] },
+  refusal: "",
 };
 
 export function VisualSystem() {
@@ -478,6 +490,7 @@ export function VisualSystem() {
                   <CommandLine command={t("visual.command.upgrade")} />
                   <CommandLine command={t("visual.command.join")} token={t("visual.command.token")} />
                 </div>
+                <AddsList adds={sampleAdds} />
               </CardBody>
             </Card>
           </section>

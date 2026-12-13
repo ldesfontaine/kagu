@@ -383,18 +383,13 @@ func placeSharedService(ctx context.Context, tx *sql.Tx, service sharedService, 
 	if err != nil {
 		return err
 	}
-	name := service.name
-	for number := 2; ; number++ {
-		taken, err := isServiceNameTaken(ctx, tx, directory.Service{
-			ID: service.id, MachineID: service.machineID, Name: name, EnvironmentID: environmentID,
+	name, err := directory.FirstFreeName(service.name, func(candidate string) (bool, error) {
+		return isServiceNameTaken(ctx, tx, directory.Service{
+			ID: service.id, MachineID: service.machineID, Name: candidate, EnvironmentID: environmentID,
 		})
-		if err != nil {
-			return err
-		}
-		if !taken {
-			break
-		}
-		name = service.name + "-" + strconv.Itoa(number)
+	})
+	if err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE declared_services SET environment_id = ?, name = ? WHERE id = ?`,
 		environmentID, name, service.id); err != nil {

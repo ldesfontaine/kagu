@@ -24,17 +24,19 @@ const (
 	ModelFile = "model.yml"
 )
 
-// Les images qu'un dossier de modèle importé peut porter (R-D6-15) : un PNG
-// seul. Le SVG d'un tiers est un document qui peut porter un script, et il
-// serait servi depuis l'adresse de l'interface : il n'est lu que pour être
+// Les images qu'un dossier de modèle peut porter (R-D6-15). Un modèle officiel
+// porte son icône en SVG ou en PNG, signée avec la version ; un modèle importé
+// un PNG seul : le SVG d'un tiers est un document qui peut porter un script, et
+// il serait servi depuis l'adresse de l'interface : il n'est lu que pour être
 // refusé.
 const (
 	IconFile    = "icon.png"
 	IconSVGFile = "icon.svg"
 	CoverFile   = "cover"
-	// ImagePNG est le type exact sous lequel une image importée est rangée,
-	// puis servie.
+	// ImagePNG et ImageSVG sont les types exacts sous lesquels une image est
+	// rangée, puis servie.
 	ImagePNG      = "image/png"
+	ImageSVG      = "image/svg+xml"
 	MaxIconBytes  = 64 << 10
 	MaxCoverBytes = 512 << 10
 )
@@ -54,6 +56,10 @@ const (
 	KeyIconTooLarge  = "catalog.icon_too_large"
 	KeyCoverTooLarge = "catalog.cover_too_large"
 	KeyImageNotPNG   = "catalog.image_not_png"
+	// Les refus d'une icône officielle : SVG et PNG ensemble, ou un fichier qui
+	// n'est pas un SVG.
+	KeyIconTwice   = "catalog.icon_twice"
+	KeyImageNotSVG = "catalog.image_not_svg"
 )
 
 // ErrArchiveRefused : l'archive est illisible ou hostile ; rien n'en est lu.
@@ -78,10 +84,16 @@ type Model struct {
 	// Fragment est model.yml tel qu'écrit : la déclaration d'un service en
 	// est relue par la lecture de modèle, jamais copiée ici.
 	Fragment string
-	// Icon et Cover sont des PNG (ImagePNG), nuls sans image ; seule la
-	// lecture d'un import (ReadImport) en pose.
-	Icon  []byte
-	Cover []byte
+	// Icon et Cover sont les images du dossier, nulles sans image, avec leur
+	// type exact (IconType, CoverType : ImagePNG, ou ImageSVG pour l'icône
+	// d'un modèle officiel).
+	Icon      []byte
+	IconType  string
+	Cover     []byte
+	CoverType string
+	// HasIcon dit, pour une ligne lue en base, qu'elle porte une icône : la
+	// grille la demande par son adresse, sans en lire les octets.
+	HasIcon bool
 }
 
 // Refusal est un modèle refusé : son dossier, la ligne de model.yml que le
@@ -117,6 +129,7 @@ type modelFolder struct {
 	name          string
 	file          []byte
 	icon          []byte
+	svg           []byte
 	cover         []byte
 	hasSVG        bool
 	iconTooLarge  bool
@@ -124,30 +137,30 @@ type modelFolder struct {
 }
 
 // ReadArchive lit catalog.tar.gz en mémoire, sans rien écrire : seuls un
-// dossier `<nom>/` et son `model.yml` sont admis. Une entrée qui n'est pas
+// dossier `<nom>/`, son `model.yml`, son icône et son aperçu sont admis. Une
+// entrée qui n'est pas
 // cela, un chemin hors forme, un doublon, une taille ou un nombre d'entrées
 // hors borne, ou un flux abîmé refusent l'archive entière. Un modèle que la
 // lecture refuse n'est refusé que lui : les autres entrent.
 func ReadArchive(archive []byte, rules Rules) (Archive, error) {
-	return readArchive(archive, rules, false)
-}
-
-// ReadImport lit l'archive qu'une personne apporte (R-D6-4) : celle de
-// ReadArchive, et les images d'un dossier, que le lecteur d'une version
-// n'admet pas encore. Une image qui n'est pas un PNG de la borne, un SVG
-// d'abord, refuse le modèle qui la porte (R-D6-15), pas l'archive.
-func ReadImport(archive []byte, rules Rules) (Archive, error) {
 	return readArchive(archive, rules, true)
 }
 
-func readArchive(archive []byte, rules Rules, withImages bool) (Archive, error) {
-	folders, err := readFolders(archive, rules.MaxModelBytes, withImages)
+// ReadImport lit l'archive qu'une personne apporte (R-D6-4) : celle de
+// ReadArchive, mais une image qui n'est pas un PNG de la borne, un SVG
+// d'abord, refuse le modèle qui la porte (R-D6-15), pas l'archive.
+func ReadImport(archive []byte, rules Rules) (Archive, error) {
+	return readArchive(archive, rules, false)
+}
+
+func readArchive(archive []byte, rules Rules, official bool) (Archive, error) {
+	folders, err := readFolders(archive, rules.MaxModelBytes, official)
 	if err != nil {
 		return Archive{}, fmt.Errorf("%w: %v", ErrArchiveRefused, err)
 	}
 	var read Archive
 	for _, one := range folders {
-		model, refusals := readFolder(one, rules)
+		model, refusals := readFolder(one, rules, official)
 		read.Refusals = append(read.Refusals, refusals...)
 		if len(refusals) == 0 {
 			read.Models = append(read.Models, model)
@@ -156,7 +169,7 @@ func readArchive(archive []byte, rules Rules, withImages bool) (Archive, error) 
 	return read, nil
 }
 
-func readFolder(one *modelFolder, rules Rules) (Model, []Refusal) {
+func readFolder(one *modelFolder, rules Rules, official bool) (Model, []Refusal) {
 	if one.file == nil {
 		return Model{}, []Refusal{{Model: one.name, Key: KeyModelMissing}}
 	}
@@ -164,7 +177,7 @@ func readFolder(one *modelFolder, rules Rules) (Model, []Refusal) {
 	for index := range refusals {
 		refusals[index].Model = one.name
 	}
-	refusals = append(refusals, judgeImages(one)...)
+	refusals = append(refusals, judgeImages(one, official)...)
 	if len(refusals) > 0 {
 		return Model{}, refusals
 	}
@@ -173,18 +186,40 @@ func readFolder(one *modelFolder, rules Rules) (Model, []Refusal) {
 	}
 	model.Digest = shape.DigestOf(one.file)
 	model.Fragment = string(one.file)
-	model.Icon, model.Cover = one.icon, one.cover
+	model.Icon, model.IconType = iconOf(one)
+	if one.cover != nil {
+		model.Cover, model.CoverType = one.cover, ImagePNG
+	}
 	return model, nil
 }
 
-// judgeImages refuse le modèle dont une image n'est pas un PNG de la borne.
-func judgeImages(one *modelFolder) []Refusal {
+// iconOf rend l'icône du dossier et son type exact ; nulle sans icône.
+func iconOf(one *modelFolder) ([]byte, string) {
+	switch {
+	case one.svg != nil:
+		return one.svg, ImageSVG
+	case one.icon != nil:
+		return one.icon, ImagePNG
+	}
+	return nil, ""
+}
+
+// judgeImages refuse le modèle dont une image n'est pas ce que le dossier peut
+// porter : un PNG de la borne ; pour un modèle officiel, l'icône peut aussi
+// être un SVG, une seule des deux.
+func judgeImages(one *modelFolder, official bool) []Refusal {
 	var refusals []Refusal
 	refuse := func(key string) {
 		refusals = append(refusals, Refusal{Model: one.name, Key: key})
 	}
 	if one.hasSVG {
 		refuse(KeyIconSVG)
+	}
+	if one.svg != nil && one.icon != nil {
+		refuse(KeyIconTwice)
+	}
+	if one.svg != nil && !bytes.Contains(one.svg, []byte("<svg")) {
+		refuse(KeyImageNotSVG)
 	}
 	if one.iconTooLarge {
 		refuse(KeyIconTooLarge)
@@ -202,7 +237,7 @@ func judgeImages(one *modelFolder) []Refusal {
 
 // readFolders parcourt l'archive et rend les dossiers de modèle dans l'ordre
 // où elle les nomme.
-func readFolders(archive []byte, maxModelBytes int64, withImages bool) ([]*modelFolder, error) {
+func readFolders(archive []byte, maxModelBytes int64, official bool) ([]*modelFolder, error) {
 	unzipped, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return nil, fmt.Errorf("gzip: %w", err)
@@ -224,7 +259,7 @@ func readFolders(archive []byte, maxModelBytes int64, withImages bool) ([]*model
 		if entries >= maxEntries {
 			return nil, fmt.Errorf("more than %d entries", maxEntries)
 		}
-		name, fileName, err := entryName(header, withImages)
+		name, fileName, err := entryName(header)
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +276,7 @@ func readFolders(archive []byte, maxModelBytes int64, withImages bool) ([]*model
 		if fileName == "" {
 			continue
 		}
-		if err := readEntry(one, fileName, header, unpacker, maxModelBytes); err != nil {
+		if err := readEntry(one, fileName, header, unpacker, maxModelBytes, official); err != nil {
 			return nil, err
 		}
 	}
@@ -258,12 +293,16 @@ func readFolders(archive []byte, maxModelBytes int64, withImages bool) ([]*model
 // readEntry range le contenu d'un fichier du dossier. Un SVG n'est pas lu et
 // une image trop grosse non plus : le modèle sera refusé, les lire n'y
 // changerait rien.
-func readEntry(one *modelFolder, fileName string, header *tar.Header, from io.Reader, maxModelBytes int64) (err error) {
+func readEntry(one *modelFolder, fileName string, header *tar.Header, from io.Reader, maxModelBytes int64, official bool) (err error) {
 	switch fileName {
 	case ModelFile:
 		one.file, err = readFile(header, from, maxModelBytes)
 	case IconSVGFile:
-		one.hasSVG = true
+		if !official {
+			one.hasSVG = true
+			return nil
+		}
+		one.svg, one.iconTooLarge, err = readImage(header, from, MaxIconBytes)
 	case IconFile:
 		one.icon, one.iconTooLarge, err = readImage(header, from, MaxIconBytes)
 	case CoverFile:
@@ -294,8 +333,8 @@ func readFile(header *tar.Header, from io.Reader, limit int64) ([]byte, error) {
 // entryName rend le dossier de modèle qu'une entrée nomme, et le fichier
 // qu'elle est (vide pour un dossier). Ce qui n'est ni l'un ni l'autre est
 // refusé : un fichier ordinaire ou un dossier, rien d'autre, jamais un lien
-// ni un chemin qui sort. Les images ne sont admises que pour un import.
-func entryName(header *tar.Header, withImages bool) (name, fileName string, err error) {
+// ni un chemin qui sort.
+func entryName(header *tar.Header) (name, fileName string, err error) {
 	switch header.Typeflag {
 	case tar.TypeDir:
 		name = strings.TrimSuffix(header.Name, "/")
@@ -305,7 +344,7 @@ func entryName(header *tar.Header, withImages bool) (name, fileName string, err 
 		return name, "", nil
 	case tar.TypeReg:
 		name, fileName, found := strings.Cut(header.Name, "/")
-		if !found || !shape.FolderName(name) || !admittedFile(fileName, withImages) {
+		if !found || !shape.FolderName(name) || !admittedFile(fileName) {
 			return "", "", fmt.Errorf("%q: not <model>/%s", header.Name, ModelFile)
 		}
 		return name, fileName, nil
@@ -313,9 +352,6 @@ func entryName(header *tar.Header, withImages bool) (name, fileName string, err 
 	return "", "", fmt.Errorf("%q: entry type %q is not a file or a folder", header.Name, header.Typeflag)
 }
 
-func admittedFile(fileName string, withImages bool) bool {
-	if fileName == ModelFile {
-		return true
-	}
-	return withImages && (fileName == IconFile || fileName == IconSVGFile || fileName == CoverFile)
+func admittedFile(fileName string) bool {
+	return fileName == ModelFile || fileName == IconFile || fileName == IconSVGFile || fileName == CoverFile
 }

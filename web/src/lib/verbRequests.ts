@@ -26,6 +26,10 @@ export const addServiceAddress = "service.address.add";
 // valeur que la personne confirme.
 export const setBaseDomain = "machine.base_domain.set";
 
+// Le verbe qui installe un modèle du catalogue : sa demande montre « Ce que ça
+// ajoute » à la confirmation.
+export const installCatalog = "catalog.install";
+
 // La phrase d'une demande, pour les verbes que l'écran sait présenter : la
 // clé de catalogue prend le nom de l'objet. Un verbe que l'écran ne connaît
 // pas encore se montre par son identifiant, suivi de chaque champ que le
@@ -53,6 +57,9 @@ export function requestPhrase(t: Translate, request: VerbRequest): string {
   }
   if (request.verb === revertService) {
     return t("verb_request.service_revert", request.object.name);
+  }
+  if (request.verb === installCatalog) {
+    return t("verb_request.catalog_install", request.object.name);
   }
   if (request.verb === addServiceAddress) {
     return t("verb_request.service_address_add", String(request.body["host"] ?? ""), String(request.body["path"] ?? "/"), request.object.name);

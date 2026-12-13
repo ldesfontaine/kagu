@@ -268,8 +268,11 @@ type verbRequestJSON struct {
 	// Declaration : pour service.declare et service.revert, ce que la
 	// confirmation changerait (declarationChanges) ; null sinon.
 	Declaration *declarationJSON `json:"declaration"`
-	CreatedAt   time.Time        `json:"created_at"`
-	ExpiresAt   time.Time        `json:"expires_at"`
+	// Adds : pour catalog.install, « Ce que ça ajoute » du modèle demandé sur
+	// sa machine, calculé à l'instant de la lecture ; null sinon.
+	Adds      *catalogAddsJSON `json:"adds"`
+	CreatedAt time.Time        `json:"created_at"`
+	ExpiresAt time.Time        `json:"expires_at"`
 }
 
 type verbRequestsResponse struct {
@@ -298,6 +301,10 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 	requests := httpx.ConvertAll(pending, verbRequestToJSON)
 	for index, request := range pending {
 		requests[index].Declaration, err = s.declarationChanges(r.Context(), request)
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		requests[index].Adds, err = s.installAdds(r.Context(), request)
 		if s.failed(w, r, err, nil) {
 			return
 		}

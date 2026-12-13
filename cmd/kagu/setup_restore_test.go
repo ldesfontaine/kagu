@@ -364,14 +364,22 @@ func declareRunningProxy(t *testing.T, b *setupBench) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition, err := manifest.ModelDefinition(proxymodel.Model(), machine.LocalID, directory.BaseEnvironmentID([]directory.Project{project}))
+	definition, err := manifest.ModelDefinition(proxymodel.Model(), machine.LocalID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, err := b.parts.declared.InstallService(ctx, definition, proxymodel.Name, func(context.Context) error { return nil })
+	place, err := directory.PlacementOfEnvironment([]directory.Project{project}, directory.BaseEnvironmentID([]directory.Project{project}))
 	if err != nil {
 		t.Fatal(err)
 	}
+	installed, err := b.parts.declared.InstallService(ctx, directory.Installation{
+		Definition: definition, Model: proxymodel.Ref(), Place: place,
+		Admit: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := installed.Service
 	if _, err := b.parts.declared.ManageService(ctx, proxy.ID, directory.ManagedByDeploy); err != nil {
 		t.Fatal(err)
 	}

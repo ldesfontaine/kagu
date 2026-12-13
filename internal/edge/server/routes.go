@@ -118,6 +118,8 @@ func (s *Server) routes() []route {
 		{"GET", "/api/directory/services", s.listDeclaredServices},
 		{"GET", "/api/catalog", s.listCatalog},
 		{"GET", "/api/catalog/{name}", s.getCatalogModel},
+		{"GET", "/api/catalog/{name}/assistant", s.getCatalogAssistant},
+		{"GET", "/api/catalog/{name}/icon", s.getCatalogIcon},
 		{"POST", "/api/catalog/install", s.installCatalogModel},
 		{"POST", "/api/catalog/import", s.importCatalogByPerson},
 		{"POST", "/api/directory/services", s.createDeclaredService},

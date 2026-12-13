@@ -4,8 +4,10 @@ import "github.com/ldesfontaine/kagu/internal/kit/audit"
 
 // Les verbes du catalogue (D5, D6).
 const (
-	// InstallCatalog déclare un modèle du catalogue dans un environnement ;
-	// borné au modèle du proxy tant que D6 ne l'ouvre pas aux autres.
+	// InstallCatalog déclare un modèle du catalogue dans un environnement :
+	// niveau 1 pour une personne, une demande pour tout jeton (R-D6-11). Le
+	// serveur calcule le niveau de chaque requête d'un jeton (Bounded) :
+	// jamais le niveau 1.
 	InstallCatalog = "catalog.install"
 	// ImportCatalog range les modèles d'une archive qu'une personne apporte
 	// (R-D6-4) : fermé à tout jeton, un modèle importé fait tourner les images
@@ -16,19 +18,19 @@ const (
 	DiscardService = "service.discard"
 )
 
-// « Installer le proxy sur cette machine » : catalog.install déclare le modèle
-// du proxy dans un environnement de « socle », sans le déployer. Aucun jeton
-// n'a « socle » dans sa portée (R-GESTE-6) : le geste est celui d'une
-// personne connectée, fermé à tout jeton, et se défait par service.discard.
-// service.discard est la route DELETE de la déclaration, que l'écran appelait
-// déjà ; D6 la complète et décide si un jeton la reçoit.
+// catalog.install déclare un modèle du catalogue, sans le déployer, et se défait
+// par service.discard (D6 « Verbes »). Pour une personne, le projet et
+// l'environnement se nomment dans le corps : le projet neuf n'a pas encore
+// d'identifiant ; environment_id ne sert qu'à « Installer le proxy sur cette
+// machine », dans « socle ». Un jeton dépose toujours une demande qui montre
+// « Ce que ça ajoute » ; il n'a jamais « socle » dans sa portée (R-GESTE-6).
 func init() {
 	Default.MustRegister(Verb{
 		ID: InstallCatalog, Route: "POST /api/catalog/install", Params: []string{},
-		Body:   []string{"model", "machine_id", "environment_id"},
+		Body:   []string{"model", "model_digest", "machine_id", "environment_id", "project", "environment", "address", "name", "secrets"},
 		Target: TargetEnvironment, TargetField: "environment_id",
 		Label: "api_token.verb_catalog_install", Summary: "api_token.verb_catalog_install_text", Reverse: DiscardService,
-		Level: 1, Audit: audit.ServiceInstall,
+		Level: 1, Token: true, Bounded: true, Audit: audit.ServiceInstall,
 	})
 	// Importer un catalogue est de niveau 3 (A4) : la personne confirme
 	// l'archive qu'elle a vue, par son empreinte. Sans objet que le catalogue.

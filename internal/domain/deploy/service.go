@@ -1205,3 +1205,24 @@ func jsonOf(value any) (json.RawMessage, error) {
 	}
 	return encoded, nil
 }
+
+// JudgeInstallOn dit si un service installé du catalogue pourra se déployer
+// sur cette machine : l'agent porte docker.deploy, Docker s'y trouve et
+// l'agent annonce le genre docker.deploy au numéro courant. Un droit absent
+// rend le refus avec de quoi le lever (refusal.Fix) ; une machine qui n'a pas
+// encore rapporté ses droits n'est pas refusée : l'agent le fera, avec sa
+// raison, au moment de l'ordre. L'assistant grise la machine par ce refus
+// (R-D6-6) et l'installation le rejuge.
+func JudgeInstallOn(target machine.Status, at time.Time) error {
+	fit := target.Agent.Fit(agentpolicy.CapabilityDockerDeploy, "", action.OrderEnd(at))
+	switch fit.State {
+	case agentpolicy.FitMissing:
+		return refusal.Missing(ErrRightMissing, agentpolicy.CapabilityDockerDeploy, target.ID)
+	case agentpolicy.FitUnavailable:
+		return ErrDockerUnavailable
+	}
+	if !agentwire.AnnouncesCurrentDockerOrders(target.Agent.OrderKinds) {
+		return ErrAgentTooOld
+	}
+	return nil
+}

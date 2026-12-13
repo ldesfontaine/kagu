@@ -62,7 +62,7 @@ const ghost: DeclaredServiceDetail = {
   project_id: "prj_blog",
   state: "running",
   mark: "",
-  adopting: false,
+  adopting: false, model: null, first_account: null,
   created_at: "2026-11-01T00:00:00Z",
   updated_at: "2026-11-01T00:00:00Z",
   variables: [],
