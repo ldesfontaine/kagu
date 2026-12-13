@@ -26,6 +26,7 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
     public_name: "",
     kind: "unknown",
     kind_override: "",
+    security_pending: null,
     host: null,
     ...over,
   };
@@ -86,6 +87,25 @@ test("une machine hors ligne passe en tête avec toute sa branche, l'archivée n
   const child = machine("web", { online: false, presence: "offline", host: hostOf("z-pve", "guest", "pve") });
   const rows = buildMachineTree([machine("ok"), archived, down, child]);
   expect(outline(rows)).toEqual(["0 machine z-pve", "1 machine web", "1 guest vm1", "0 machine a-archivee", "0 machine ok"]);
+});
+
+test("TestR_E1_7_MachinesSortBySecurityPending : la sécurité en attente passe en tête, la plus chargée d'abord, sans casser l'arbre", () => {
+  const rows = buildMachineTree([
+    machine("a-calme", { security_pending: 0 }),
+    machine("b-inconnue", { security_pending: null }),
+    machine("c-deux", { security_pending: 2 }),
+    machine("d-cinq", { security_pending: 5 }),
+  ]);
+  expect(outline(rows)).toEqual(["0 machine d-cinq", "0 machine c-deux", "0 machine a-calme", "0 machine b-inconnue"]);
+});
+
+test("TestR_E1_7_SecurityOfAGuestLiftsItsHost : l'hôte monte avec la sécurité de son invité, qui reste sous lui ; hors ligne reste devant", () => {
+  const host = hypervisor("z-pve", "pve", []);
+  const hosted = machine("web", { host: hostOf("z-pve", "guest", "pve"), security_pending: 3 });
+  const rows = buildMachineTree([machine("a-calme"), host, hosted]);
+  expect(outline(rows)).toEqual(["0 machine z-pve", "1 machine web", "0 machine a-calme"]);
+  const down = machine("m-hors-ligne", { online: false, presence: "offline" });
+  expect(outline(buildMachineTree([machine("a-calme"), host, hosted, down]))[0]).toBe("0 machine m-hors-ligne");
 });
 
 const homelab: ProxmoxCluster = { id: "c1", name: "homelab" };

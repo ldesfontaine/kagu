@@ -216,6 +216,7 @@ const machineFields: FieldsOf<Machine> = {
     fit: dictionaryOf(shape<RightFit>("RightFit", { state: value, reason: value })),
   }),
   lifecycle: optional(lifecycle),
+  security_pending: value,
   roles: shape<MachineRole>("MachineRole", { name: value, version: value }),
   role: value,
   modules: value,

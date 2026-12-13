@@ -153,6 +153,8 @@ const absentFromShowcase: string[] = [
   "components/MachineSSHKeys.tsx : MachineSSHKeys",
   "components/MachineSelect.tsx : MachineSelect",
   "components/MachineStorage.tsx : MachineStorage",
+  "components/MachineMaintenance.tsx : MachineMaintenance",
+  "components/MachineMaintenance.tsx : MachineMaintenanceBand",
   "components/MachineSystemdUnits.tsx : MachineSystemdUnits",
   "components/MachineThresholds.tsx : MachineThresholds",
   "components/MachineTodoCard.tsx : MachineTodoCard",
