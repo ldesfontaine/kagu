@@ -40,6 +40,9 @@ export interface Machine {
   // Le support du système, seulement quand la fin de support est activée
   // sous Paramètres.
   lifecycle?: Lifecycle;
+  // Les mises à jour de sécurité en attente, pour trier la liste ; nul tant
+  // que le relevé n'est pas observé.
+  security_pending: number | null;
   // L'hôte Proxmox que la machine porte, ou la VM qu'elle est sur un hôte.
   proxmox: ProxmoxSummary;
   // Ce que l'agent reconnaît sur la machine par ses signes locaux ; vide sans
