@@ -143,6 +143,9 @@ const (
 	// (C2) : l'objet est l'environnement, le projet se lit dans les détails.
 	EnvironmentCreate Action = "environment.create"
 	EnvironmentDelete Action = "environment.delete"
+	// Un environnement copié d'un autre (C2) : l'objet est la copie, la source
+	// et les services copiés se lisent dans les détails.
+	EnvironmentCopy Action = "environment.copy"
 
 	ServiceCreate Action = "service.create"
 	// Un modèle du catalogue déclaré comme service (catalog.install) : le
@@ -359,7 +362,7 @@ func Actions() []Action {
 		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
-		ProjectCreate, ProjectUpdate, ProjectDelete, EnvironmentCreate, EnvironmentDelete,
+		ProjectCreate, ProjectUpdate, ProjectDelete, EnvironmentCreate, EnvironmentDelete, EnvironmentCopy,
 		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceAddressUpdate, ServiceAddressProtect, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,

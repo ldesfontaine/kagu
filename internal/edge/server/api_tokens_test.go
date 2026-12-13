@@ -30,6 +30,16 @@ func (ts *testServer) issueAPIToken(t *testing.T, name string) string {
 	return cleartext
 }
 
+// issue tire un jeton en écriture pour ces verbes et cette portée.
+func (ts *testServer) issue(t *testing.T, name string, verbs []string, reach apitoken.Reach) string {
+	t.Helper()
+	bearer, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bearer
+}
+
 // issueEveryVerbToken tire un jeton en écriture à qui l'opérateur a coché
 // tous les verbes ouverts aux jetons : un refus 403 vient alors de la
 // fermeture du verbe, pas d'un jeton sans portée.

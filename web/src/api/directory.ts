@@ -1,5 +1,5 @@
 import { useResource, type Resource } from "../hooks/useResource";
-import { api, segment } from "./client";
+import { ApiError, api, segment } from "./client";
 import { route, type WriteRoute } from "./routes";
 import type { ContainerState } from "./containers";
 import type { ActionRun } from "./actions";
@@ -650,6 +650,83 @@ export async function deleteEnvironment(id: string): Promise<void> {
 
 export async function fetchEnvironmentDeletePlan(id: string): Promise<DeletionPlan> {
   return api.get<DeletionPlan>(`/api/environments/${segment(id)}/delete-plan`);
+}
+
+// Ce que copier un environnement ferait (C2), lu avant d'écrire. Chaque
+// service copié : son dossier, ses adresses, ce que la copie laisse (ports en
+// conflit, variables à saisir, sondes) ; jamais une valeur. conflicts : ce qui
+// est déjà pris, la copie ne s'écrit pas.
+export interface PlannedCopy {
+  source_id: string;
+  name: string;
+  machine_id: string;
+  machine_name: string;
+  folder: string;
+  compose_project: string;
+  addresses: string[];
+  dropped_ports: number[];
+  port_only: number[];
+  variables: string[];
+  paused_probes: string[];
+  skipped_probes: string[];
+  passwords_not_copied: string[];
+}
+
+export interface CopyMachineNote {
+  machine_id: string;
+  machine_name: string;
+  kind: "no_base_domain" | "no_proxy";
+}
+
+export interface CopyConflict {
+  kind: "name" | "folder" | "compose_project" | "address";
+  subject: string;
+}
+
+export interface CopyPlan {
+  environment_id: string;
+  source_name: string;
+  project_id: string;
+  project_name: string;
+  name: string;
+  // Vide : chaque service garde la machine de sa source.
+  machine_id: string;
+  services: PlannedCopy[];
+  recreate: string[];
+  copied_once: string[];
+  machines: CopyMachineNote[];
+  conflicts: CopyConflict[];
+  applicable: boolean;
+  // L'empreinte que la copie renvoie : elle refuse un plan que la source a
+  // périmé.
+  hash: string;
+}
+
+export interface CopyRequest {
+  name: string;
+  machine_id: string;
+  plan_hash: string;
+}
+
+export type CopiedEnvironment = Environment & { plan: CopyPlan };
+
+export async function fetchCopyPlan(environmentID: string, name: string, machineID: string): Promise<CopyPlan> {
+  const query = new URLSearchParams({ name, machine_id: machineID });
+  return api.get<CopyPlan>(`/api/environments/${segment(environmentID)}/copy-plan?${query}`);
+}
+
+// Déclare, ne déploie rien. Un plan périmé ou retenu est refusé (409) avec le
+// plan d'aujourd'hui : voir copyPlanOfRefusal.
+export async function copyEnvironment(environmentID: string, request: CopyRequest): Promise<CopiedEnvironment> {
+  return api.send<CopiedEnvironment>(route("POST /api/environments/{id}/actions/copy", { id: environmentID }), request);
+}
+
+// Le plan que porte le refus d'une copie (409), sinon null.
+export function copyPlanOfRefusal(error: unknown): CopyPlan | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || typeof error.payload !== "object" || error.payload === null || !("plan" in error.payload)) {
+    return null;
+  }
+  return error.payload.plan as CopyPlan;
 }
 
 // Où ranger un service : un environnement qui existe (vide : nulle part), ou

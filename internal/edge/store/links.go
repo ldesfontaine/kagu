@@ -19,27 +19,33 @@ const countLinksOf = `SELECT COUNT(*) FROM links WHERE from_machine_id = ?1 OR t
 // d'écrire donne le refus précis, là où un index violé ne dirait rien.
 func (db *DB) InsertLink(ctx context.Context, written link.Link) error {
 	return db.inTx(ctx, "insert link", func(tx *sql.Tx) error {
-		var pairs int
-		err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM links WHERE from_machine_id = ? AND from_key = ? AND to_machine_id = ? AND to_key = ? AND nature = ?`,
-			written.From.MachineID, written.From.Key, written.To.MachineID, written.To.Key, string(written.Nature)).Scan(&pairs)
-		if err != nil {
-			return fmt.Errorf("find link pair: %w", err)
-		}
-		if pairs > 0 {
-			return link.ErrDuplicate
-		}
-		for _, machineID := range []string{written.From.MachineID, written.To.MachineID} {
-			var count int
-			if err := tx.QueryRowContext(ctx, countLinksOf, machineID).Scan(&count); err != nil {
-				return fmt.Errorf("count links: %w", err)
-			}
-			if count >= link.MaxLinksPerMachine {
-				return link.ErrTooMany
-			}
-		}
-		return insertLink(ctx, tx, written)
+		return insertOperatorLink(ctx, tx, written)
 	})
+}
+
+// insertOperatorLink est l'écriture d'InsertLink, dans la transaction de
+// l'appelant : la copie d'un environnement y re-vise les liens de l'opérateur.
+func insertOperatorLink(ctx context.Context, tx *sql.Tx, written link.Link) error {
+	var pairs int
+	err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM links WHERE from_machine_id = ? AND from_key = ? AND to_machine_id = ? AND to_key = ? AND nature = ?`,
+		written.From.MachineID, written.From.Key, written.To.MachineID, written.To.Key, string(written.Nature)).Scan(&pairs)
+	if err != nil {
+		return fmt.Errorf("find link pair: %w", err)
+	}
+	if pairs > 0 {
+		return link.ErrDuplicate
+	}
+	for _, machineID := range []string{written.From.MachineID, written.To.MachineID} {
+		var count int
+		if err := tx.QueryRowContext(ctx, countLinksOf, machineID).Scan(&count); err != nil {
+			return fmt.Errorf("count links: %w", err)
+		}
+		if count >= link.MaxLinksPerMachine {
+			return link.ErrTooMany
+		}
+	}
+	return insertLink(ctx, tx, written)
 }
 
 func insertLink(ctx context.Context, to execer, written link.Link) error {

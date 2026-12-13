@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/fact/link"
+	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
@@ -139,6 +141,17 @@ type Store interface {
 	// (vide tant qu'elle n'en a pas donné), son domaine de base et son nom
 	// public ; machine.ErrNotFound pour une machine inconnue.
 	MachineReach(ctx context.Context, machineID string) (MachineReach, error)
+	// MachineNames rend le nom de chaque machine, par identifiant.
+	MachineNames(ctx context.Context) (map[string]string, error)
+	// ListProbes rend les sondes d'une machine, de toutes si machineID est
+	// vide ; ListLinks, les liens dont une extrémité est sur la machine, tous
+	// si machineID est vide.
+	ListProbes(ctx context.Context, machineID string) ([]probe.Probe, error)
+	ListLinks(ctx context.Context, machineID string) ([]link.Link, error)
+	// CopyEnvironment écrit la copie d'un environnement en une transaction :
+	// rien n'est écrit si un des services, une adresse, une sonde ou un lien
+	// est refusé (R-C2-7).
+	CopyEnvironment(ctx context.Context, copy EnvironmentCopy) error
 }
 
 // Containers est ce que l'annuaire lit des conteneurs observés : les
@@ -203,6 +216,10 @@ type Directory struct {
 	// (R-D4-7 compris) et l'écriture tiennent ensemble, sans quoi deux
 	// modifications parties de la même empreinte passeraient toutes deux.
 	editing sync.Mutex
+	// copying range les copies d'environnement : le plan refait et l'écriture
+	// tiennent ensemble, sans quoi deux copies du même nom passeraient le
+	// plan (l'index unique reste le filet, R-C2-7).
+	copying sync.Mutex
 }
 
 func New(store Store, logger *slog.Logger) *Directory {

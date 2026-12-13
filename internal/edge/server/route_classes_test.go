@@ -55,7 +55,10 @@ const (
 	// +1 : plan de retrait d'un environnement (T12-06), lecture de session comme
 	// les sept autres `delete-plan`, fermée aux jetons jusqu'à T11-01 ; décision
 	// à confirmer par Lucas (écrite dans le message du commit).
-	readsClosedToTokensCeiling = 55
+	// +1 : plan de copie d'un environnement (T12-07), lecture de session comme
+	// les plans de retrait ; un jeton copie sans le lire (R-C2-11, niveau 1) ;
+	// décision à confirmer par Lucas (écrite dans le message du commit).
+	readsClosedToTokensCeiling = 56
 )
 
 var writesNotYetRegistered = routeClass{
@@ -161,6 +164,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/directory/address-proposal",
 		"GET /api/directory/projects/{id}/delete-plan",
 		"GET /api/environments/{id}/delete-plan",
+		"GET /api/environments/{id}/copy-plan",
 		"GET /api/directory/placement-choices",
 		"GET /api/directory/proposed-port",
 		"GET /api/directory/proposal",

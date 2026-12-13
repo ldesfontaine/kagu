@@ -91,6 +91,7 @@ export const writes = [
   "DELETE /api/directory/projects/{id}",
   "POST /api/directory/projects/{id}/environments",
   "DELETE /api/environments/{id}",
+  "POST /api/environments/{id}/actions/copy",
   "POST /api/directory/ignored",
   "DELETE /api/directory/ignored",
   "POST /api/probes",

@@ -83,6 +83,16 @@ func init() {
 		Label: "api_token.verb_environment_create", Summary: "api_token.verb_environment_create_text", Reverse: DeleteEnvironment,
 		Level: 1, Token: true, Audit: audit.EnvironmentCreate,
 	})
+	// La copie ne fait entrer aucune image, commande, fichier ni dossier que la
+	// source ne déclare déjà et ne part vers aucune machine : niveau 1 (R-C2-11).
+	// Elle n'est jamais d'un environnement du socle, ni d'un jeton limité : même
+	// porte que les deux autres.
+	Default.MustRegister(Verb{
+		ID: CopyEnvironment, Route: "POST /api/environments/{id}/actions/copy", Params: []string{"id"},
+		Body: []string{"name", "machine_id", "plan_hash"}, Target: TargetEnvironment,
+		Label: "api_token.verb_environment_copy", Summary: "api_token.verb_environment_copy_text", Reverse: DeleteEnvironment,
+		Level: 1, Token: true, Audit: audit.EnvironmentCopy,
+	})
 	Default.MustRegister(Verb{
 		ID: DeleteEnvironment, Route: "DELETE /api/environments/{id}", Params: []string{"id"},
 		Body: []string{}, Target: TargetEnvironment,

@@ -243,31 +243,37 @@ func (db *DB) addressKeys(ctx context.Context) (map[string]bool, error) {
 // l'adresse (R-D5-2). Le seul SELECT vient après l'écriture et sert à nommer le
 // refus.
 func (db *DB) InsertAddress(ctx context.Context, address directory.Address) error {
+	return db.inTx(ctx, "insert address", func(tx *sql.Tx) error {
+		return writeAddress(ctx, tx, address)
+	})
+}
+
+// writeAddress est l'écriture d'InsertAddress, dans la transaction de
+// l'appelant : la copie d'un environnement y écrit les adresses de ses services.
+func writeAddress(ctx context.Context, tx *sql.Tx, address directory.Address) error {
 	path := address.Path
 	if path == "" {
 		path = directory.DefaultAddressPath
 	}
-	return db.inTx(ctx, "insert address", func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO address_hosts (host, service_id) VALUES (?, ?)`, address.Host, address.ServiceID); err != nil {
-			return err
-		}
-		var holder string
-		if err := tx.QueryRowContext(ctx, `SELECT service_id FROM address_hosts WHERE host = ?`, address.Host).Scan(&holder); err != nil {
-			return err
-		}
-		if holder != address.ServiceID {
-			return directory.ErrAddressHostTaken
-		}
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO service_addresses (id, service_id, host, path, unit_name, port, kind, sso, noindex, basic_user, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			address.ID, address.ServiceID, address.Host, path, address.UnitName, address.Port, address.Kind,
-			address.SSO, address.NoIndex, address.BasicUser, address.CreatedAt.Unix())
-		if isUniqueViolation(err) {
-			return directory.ErrAddressTaken
-		}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO address_hosts (host, service_id) VALUES (?, ?)`, address.Host, address.ServiceID); err != nil {
 		return err
-	})
+	}
+	var holder string
+	if err := tx.QueryRowContext(ctx, `SELECT service_id FROM address_hosts WHERE host = ?`, address.Host).Scan(&holder); err != nil {
+		return err
+	}
+	if holder != address.ServiceID {
+		return directory.ErrAddressHostTaken
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO service_addresses (id, service_id, host, path, unit_name, port, kind, sso, noindex, basic_user, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		address.ID, address.ServiceID, address.Host, path, address.UnitName, address.Port, address.Kind,
+		address.SSO, address.NoIndex, address.BasicUser, address.CreatedAt.Unix())
+	if isUniqueViolation(err) {
+		return directory.ErrAddressTaken
+	}
+	return err
 }
 
 // DeleteAddress retire une adresse ; l'hôte que son service tenait se libère
