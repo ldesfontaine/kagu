@@ -1,0 +1,15 @@
+// L'onglet Exposition : deux cartes empilées.
+
+.exposure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+// La pastille « rien ne l'explique », son bouton et la commande qui s'ouvre dessous.
+.exposure-unexplained {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}

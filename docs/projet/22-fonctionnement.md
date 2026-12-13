@@ -8923,6 +8923,19 @@ commentaire d'une clé viennent de fichiers de la machine (source
 marque non fiable n'existe pas (T11-02). Coût : un agent IA lit les ports et
 les empreintes, pas à qui appartient une clé.
 
+**L'écran** : l'onglet **Exposition** de la fiche machine (`/machines/{id}/exposition`,
+onglet fixe) lit cette route et montre deux tableaux.
+
+| Tableau | Colonnes | Cas dit à l'écran |
+| --- | --- | --- |
+| Ports | port, protocole, portée, expliqué par : service, Docker, {product}, attendu (avec sa note), ou rien en orange | Aucun port relevé : « non observé » (l'API ne distingue pas un agent muet d'une liste vide) |
+| Clés | compte, empreinte, type, commentaire, reconnue ou non | Compte `denied`, `unsafe` ou `too_large` : « non lisible » et sa raison, jamais « aucune clé » (R-E2-6) ; root sous un agent connu dont l'uid n'est pas 0 : « L'agent n'est pas root. » ; agent root ou inconnu : la phrase de l'onglet SSH |
+
+Sur un port non expliqué (pastille orange), « Voir ce qui écoute » montre
+`sudo ss -ltnup 'sport = :<port>'` à copier. Le texte est fixe ; le port n'entre
+dans la commande que s'il est un entier de 1 à 65535 (`listeningCommand`,
+R-E2-8). Le nom d'un compte et le commentaire d'une clé s'affichent en texte brut.
+
 ## Comment les liens se stockent
 
 Un **lien** dit qu'une instance en utilise une autre. Il se **stocke** (table
