@@ -328,3 +328,33 @@ func TestR_C2_11_ATokenCopyDeclaresNothingTheSourceDoesNot(t *testing.T) {
 		t.Errorf("la personne connectée peut copier le socle : %d", session.Code)
 	}
 }
+
+// R-A4-15, S-9 : le plan de copie est une lecture de session ; le refus 409
+// d'un jeton porte la clé seule, sans plan.
+func TestR_A4_15_ACopyRefusalToATokenCarriesNoPlan(t *testing.T) {
+	b := newCopyBench(t)
+	full := b.issue(t, "plein", []string{verb.CopyEnvironment}, apitoken.Reach{})
+	path := "/api/environments/" + b.environmentID + "/actions/copy"
+
+	got := callBearerBody(b.Server, http.MethodPost, path, full, `{"name":"staging","plan_hash":"faux"}`)
+	if got.Code != http.StatusConflict {
+		t.Fatalf("refus au jeton : %d %s", got.Code, got.Body.String())
+	}
+	var fields map[string]any
+	decodeAPI(t, got, &fields)
+	if len(fields) != 1 || fields["error"] != "environment.copy_plan_changed" {
+		t.Errorf("le refus du jeton porte plus que la clé : %s", got.Body.String())
+	}
+
+	session := callAPI(b.Server, http.MethodPost, path, map[string]string{"name": "staging", "plan_hash": "faux"})
+	var refused copyRefusalJSON
+	decodeAPI(t, session, &refused)
+	if session.Code != http.StatusConflict || refused.Plan.Hash == "" {
+		t.Errorf("la session perd le plan : %d %s", session.Code, session.Body.String())
+	}
+
+	read := callBearer(b.Server, "/api/environments/"+b.environmentID+"/copy-plan?name=staging", full)
+	if read.Code != http.StatusForbidden {
+		t.Errorf("lecture du plan par jeton : %d", read.Code)
+	}
+}

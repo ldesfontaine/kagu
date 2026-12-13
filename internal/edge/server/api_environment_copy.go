@@ -130,6 +130,11 @@ func (s *Server) copyEnvironment(w http.ResponseWriter, r *http.Request) {
 	// ou ce qui retient.
 	if errors.Is(err, directory.ErrCopyPlanChanged) || errors.Is(err, directory.ErrCopyNotApplicable) {
 		key, _ := refusal.KeyOf(err)
+		// Le plan est une lecture de session (R-A4-15) : un jeton reçoit la clé seule.
+		if _, byToken := apiTokenFrom(r.Context()); byToken {
+			s.apiRefuse(w, refusalStatus(err), key)
+			return
+		}
 		s.writeAPI(w, refusalStatus(err), copyRefusalJSON{Error: key, Plan: copyPlanToJSON(plan)})
 		return
 	}
