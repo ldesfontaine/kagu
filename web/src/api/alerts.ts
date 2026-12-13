@@ -34,7 +34,9 @@ export type AlertKind =
   | "release_key_retired"
   | "catalog_import_set_aside"
   | "port_unexplained"
-  | "ssh_key_unknown";
+  | "ssh_key_unknown"
+  | "os_security_pending"
+  | "os_reboot_pending";
 
 // Le catalogue fermé, dans l'ordre des écrans.
 export const alertKinds: readonly AlertKind[] = [
@@ -66,6 +68,8 @@ export const alertKinds: readonly AlertKind[] = [
   "catalog_import_set_aside",
   "port_unexplained",
   "ssh_key_unknown",
+  "os_security_pending",
+  "os_reboot_pending",
 ];
 
 export type AlertSeverity = "attention" | "danger";

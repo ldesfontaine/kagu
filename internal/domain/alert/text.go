@@ -98,6 +98,10 @@ func describe(catalog lang.Catalog, alert Alert, now time.Time, escape func(stri
 		return text(catalog, "port_unexplained", nil, []any{machine, details.Target})
 	case KindSSHKeyUnknown:
 		return text(catalog, "ssh_key_unknown", nil, []any{machine, details.Count, details.Target})
+	case KindOSSecurityPending:
+		return text(catalog, "os_security_pending", nil, []any{machine, details.Count, formatAge(catalog, now.Sub(details.Since))})
+	case KindOSRebootPending:
+		return text(catalog, "os_reboot_pending", nil, []any{machine, formatAge(catalog, now.Sub(details.Since))})
 	case KindAgentRolledBack:
 		return text(catalog, "agent_rolled_back", nil, []any{machine, details.Target, catalog.Get("alert.rollback_cause_" + rollbackCauseOf(details))})
 	case KindServiceRolledBack:

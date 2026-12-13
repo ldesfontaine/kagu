@@ -6,6 +6,10 @@ import "time"
 // compte (R-E1-5).
 const ListsStaleAfter = 7 * 24 * time.Hour
 
+// AlertAfter : une sécurité ou un redémarrage qui attend depuis ce temps
+// ouvre son alerte (R-E1-9).
+const AlertAfter = 7 * 24 * time.Hour
+
 // State dit ce que le relevé permet d'affirmer. Aucun état ne dit « à jour » :
 // un compte à zéro n'est qu'un compte (R-E1-5, R-E1-6).
 type State string
