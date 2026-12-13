@@ -333,15 +333,36 @@ func (c AddressChecker) judgeCertificate(ctx context.Context, host string, now t
 	return line
 }
 
-// judgeAnswer : probe.Checker.Check sur l'adresse, redirections suivies.
+// expectedStatusOf : la sonde part sans identifiants ; une adresse à mot de
+// passe qui répond autre chose que 401 n'est pas protégée (R-D5-21). Une
+// adresse derrière le SSO renvoie au portail (302) ou refuse (401) : un 2xx
+// veut dire que le forwardAuth manque.
+func expectedStatusOf(address Address) string {
+	switch {
+	case address.SSO:
+		return "302,401"
+	case address.BasicUser != "":
+		return "401"
+	}
+	return "2xx"
+}
+
+// followsRedirects : une adresse derrière le SSO se juge sur sa première
+// réponse ; suivie jusqu'au portail, elle finirait en 200 par accident.
+func followsRedirects(address Address) bool {
+	return !address.SSO
+}
+
+// judgeAnswer : probe.Checker.Check sur l'adresse, redirections suivies sauf
+// derrière le SSO.
 func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now time.Time) AnswerLine {
 	task := probe.Task{
 		Kind:            probe.KindHTTP,
 		Target:          webURL(address.Host, address.Path),
 		TimeoutSeconds:  answerTimeoutSeconds,
 		Method:          "GET",
-		ExpectedStatus:  "2xx",
-		FollowRedirects: true,
+		ExpectedStatus:  expectedStatusOf(address),
+		FollowRedirects: followsRedirects(address),
 	}
 	result := c.prober.Check(ctx, task, now)
 	line := AnswerLine{Code: result.Code}
@@ -360,7 +381,48 @@ func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now ti
 	if line.Todo != nil && result.Code != nil {
 		line.Todo.Args["code"] = strconv.Itoa(*result.Code)
 	}
+	if line.Tone == ToneOK {
+		line.VerdictLine = judgeNoIndex(address, result.RobotsTag)
+	}
 	return line
+}
+
+// Les raisons de la ligne « Réponse » qui viennent de « Ne pas indexer »
+// (R-D5-20) : la case est cochée et l'en-tête manque (un proxy pas encore
+// redéployé, ou déjà en place sans la ligne) ; l'environnement principal
+// répond noindex (posé par l'application elle-même). Toutes deux en orange.
+const (
+	ReasonNoIndexMissing = "noindex_missing"
+	ReasonNoIndexOnMain  = "noindex_on_main"
+)
+
+// NoIndexReasons liste ces raisons : de quoi vérifier que chacune a sa phrase
+// au catalogue.
+func NoIndexReasons() []string {
+	return []string{ReasonNoIndexMissing, ReasonNoIndexOnMain}
+}
+
+// judgeNoIndex lit l'en-tête X-Robots-Tag d'une réponse bonne.
+func judgeNoIndex(address Address, robotsTag string) VerdictLine {
+	asked := asksNoIndex(robotsTag)
+	switch {
+	case address.NoIndex && !asked:
+		return failure(ToneWarn, ReasonNoIndexMissing, todoAnswer, address.Host)
+	case !address.NoIndex && asked && address.InMain:
+		return failure(ToneWarn, ReasonNoIndexOnMain, todoAnswer, address.Host)
+	}
+	return VerdictLine{Tone: ToneOK}
+}
+
+// asksNoIndex : une des directives de l'en-tête est noindex, ou none qui
+// l'emporte, pour tous les moteurs ou un seul (« googlebot: noindex »).
+func asksNoIndex(robotsTag string) bool {
+	for _, directive := range strings.FieldsFunc(strings.ToLower(robotsTag), func(r rune) bool { return r == ',' || r == ':' || r == ' ' }) {
+		if directive == "noindex" || directive == "none" {
+			return true
+		}
+	}
+	return false
 }
 
 // webURL compose l'adresse https d'un hôte : une IPv6 littérale prend ses

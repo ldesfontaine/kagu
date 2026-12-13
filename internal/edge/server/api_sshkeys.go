@@ -20,6 +20,9 @@ type sshKeyJSON struct {
 	Bits        int      `json:"bits"`
 	Comment     string   `json:"comment"`
 	Options     []string `json:"options"`
+	// Recognized : l'empreinte est dans la liste des clés reconnues, sur toutes
+	// les machines (R-E2-4).
+	Recognized bool `json:"recognized"`
 }
 
 type sshAccountJSON struct {
@@ -52,7 +55,11 @@ func (s *Server) getMachineSSHKeys(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, sshReportOf(snapshot))
+	recognized, err := s.exposure.Recognized(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, sshReportOf(snapshot, recognized))
 }
 
 func (s *Server) getSSHKeyMatrix(w http.ResponseWriter, r *http.Request) {
@@ -60,33 +67,41 @@ func (s *Server) getSSHKeyMatrix(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, sshMatrixResponse{Machines: httpx.ConvertAll(snapshots, sshReportOf)})
+	recognized, err := s.exposure.Recognized(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	reports := make([]sshReportJSON, 0, len(snapshots))
+	for _, snapshot := range snapshots {
+		reports = append(reports, sshReportOf(snapshot, recognized))
+	}
+	s.writeAPI(w, http.StatusOK, sshMatrixResponse{Machines: reports})
 }
 
-func sshReportOf(snapshot sshkeys.Snapshot) sshReportJSON {
+func sshReportOf(snapshot sshkeys.Snapshot, recognized map[string]bool) sshReportJSON {
 	return sshReportJSON{
 		MachineID:   snapshot.MachineID,
 		MachineName: snapshot.MachineName,
 		ReportedAt:  httpx.TimeOrNil(snapshot.ReportedAt),
 		Truncated:   snapshot.Truncated,
-		Accounts:    httpx.ConvertAll(snapshot.Accounts, sshAccountOf),
+		Accounts:    httpx.ConvertAll(snapshot.Accounts, func(account sshkeys.Account) sshAccountJSON { return sshAccountOf(account, recognized) }),
 	}
 }
 
-func sshAccountOf(account sshkeys.Account) sshAccountJSON {
+func sshAccountOf(account sshkeys.Account, recognized map[string]bool) sshAccountJSON {
 	return sshAccountJSON{
 		Name:      account.Name,
 		UID:       account.UID,
 		State:     string(account.State),
 		Truncated: account.Truncated,
 		Ignored:   account.Ignored,
-		Keys:      httpx.ConvertAll(account.Keys, sshKeyOf),
+		Keys:      httpx.ConvertAll(account.Keys, func(key sshkeys.Key) sshKeyJSON { return sshKeyOf(key, recognized) }),
 	}
 }
 
-func sshKeyOf(key sshkeys.Key) sshKeyJSON {
+func sshKeyOf(key sshkeys.Key, recognized map[string]bool) sshKeyJSON {
 	return sshKeyJSON{
 		File: key.File, Fingerprint: key.Fingerprint, Type: key.Type, Bits: key.Bits,
-		Comment: key.Comment, Options: orEmpty(key.Options),
+		Comment: key.Comment, Options: orEmpty(key.Options), Recognized: recognized[key.Fingerprint],
 	}
 }

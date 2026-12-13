@@ -1,5 +1,6 @@
 import { useResource, type Resource } from "../hooks/useResource";
-import { segment } from "./client";
+import { api, segment } from "./client";
+import { route } from "./routes";
 
 // Les clés SSH autorisées que les agents relèvent, en lecture seule. Sujet du
 // direct : « machines », que topicsOf devine du chemin.
@@ -15,6 +16,9 @@ export interface SSHKey {
   bits: number;
   comment: string;
   options: string[];
+  // L'empreinte est dans la liste des clés reconnues, sur toutes les machines
+  // (R-E2-4) : le serveur le dit, l'écran ne le recalcule pas.
+  recognized: boolean;
 }
 
 export interface SSHAccount {
@@ -47,4 +51,14 @@ export function useMachineSSHKeys(machineID: string): Resource<SSHReport> {
 
 export function useSSHKeyMatrix(): Resource<SSHMatrixResponse> {
   return useResource<SSHMatrixResponse>("/api/ssh-keys");
+}
+
+// « Reconnaître » : l'empreinte est reconnue sur toutes les machines, sous ce nom.
+export async function recogniseKey(fingerprint: string, label: string): Promise<void> {
+  return api.send(route("PUT /api/ssh-keys/known/{fingerprint}", { fingerprint }), { label });
+}
+
+// « Ne plus reconnaître » : la clé est de nouveau signalée.
+export async function forgetKey(fingerprint: string): Promise<void> {
+  return api.send(route("DELETE /api/ssh-keys/known/{fingerprint}", { fingerprint }));
 }

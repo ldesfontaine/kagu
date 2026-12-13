@@ -29,6 +29,7 @@ import {
   secretsOfSettings,
   splitImage,
   type DeclaredAndDeployed,
+  type MoreSettings,
 } from "../../lib/newServiceImage";
 import type { PasteChanges } from "../../lib/dotenv";
 import { mainEnvironmentOf } from "../../lib/projects";
@@ -67,10 +68,13 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   const imageError = imageFieldError(image);
   const memoryError = memoryFieldError(more.memory);
   const closeLater = () => void navigate("/services", { replace: true });
+  const canDeploy = canDeployImage({ image, containerPort, proposalRead: proposed !== null, proposalFailed: proposedPort.error !== null }) && memoryError === null;
   const hostPort = proposed === null || proposed.via_proxy ? 0 : proposed.host_port;
 
-  const deploy = () => {
-    action.run(() => declareAndDeploy(), {
+  // pasted : un .env collé que « Appliquer et déployer » donne au geste ; ses
+  // valeurs de secret partent dans le déploiement et ne sont gardées nulle part.
+  const deploy = (pasted?: PasteChanges) => {
+    action.run(() => declareAndDeploy(pasted), {
       topic: "directory",
       onDone: (outcome) => {
         const next = afterDeploy(outcome);
@@ -83,15 +87,19 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   // absent sont créés par le serveur, dans la transaction de la déclaration.
   // Une déclaration réussie dont le déploiement échoue mène à la fiche, avec
   // l'erreur : le service existe, un second clic se heurterait à son nom.
-  function declareAndDeploy(): Promise<DeclaredAndDeployed<DeclaredService>> {
-    return declareThenDeploy(declare, (serviceID) => deployService(serviceID, false, null, ""));
+  function declareAndDeploy(pasted?: PasteChanges): Promise<DeclaredAndDeployed<DeclaredService>> {
+    const settings = pasted === undefined ? more : { ...more, pasted };
+    return declareThenDeploy(
+      () => declare(settings),
+      (serviceID) => deployService(serviceID, false, pasted?.secretValues ?? null, ""),
+    );
   }
 
-  async function declare(): Promise<DeclaredService> {
+  async function declare(settings: MoreSettings): Promise<DeclaredService> {
     const placement = placementOf(existingProject, projectName.trim(), environmentName.trim());
     const form = emptyServiceForm();
     const { image: imageName, version } = splitImage(image);
-    const filedFiles = filesOfSettings(more, reference);
+    const filedFiles = filesOfSettings(settings, reference);
     form.machineID = machineID;
     form.name = name;
     form.composeProject = name;
@@ -104,11 +112,11 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
         version,
         ports: publishedPort(hostPort, containerPort),
         dataMounts: withFirstDataPath([], dataPath),
-        compose: { ...unit.compose, ...composeFieldsOfSettings(more) },
+        compose: { ...unit.compose, ...composeFieldsOfSettings(settings) },
         files: filedFiles.files,
       },
     ];
-    form.variables = [...secretsOfSettings(more), ...filedFiles.secrets];
+    form.variables = [...secretsOfSettings(settings), ...filedFiles.secrets];
     return saveDeclaredService(undefined, { ...serviceRequestOf(form), ...placement });
   }
 
@@ -118,11 +126,11 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
       onClose={closeLater}
       dirty={image !== "" || containerPort !== ""}
       wide
-      onSubmit={deploy}
+      onSubmit={() => deploy()}
       submitLabel={t("service.deploy")}
       submitIcon="plus"
       busy={action.busy}
-      canSubmit={canDeployImage({ image, containerPort, proposalRead: proposed !== null, proposalFailed: proposedPort.error !== null }) && memoryError === null}
+      canSubmit={canDeploy}
       error={action.error}
     >
       <p className="secondary">{t("service.new_image_subtitle")}</p>
@@ -203,7 +211,14 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
             spellCheck={false}
           />
         </Field>
-        <PastedVariables unitName={name} pasted={more.pasted} onPaste={(pasted) => setMore({ ...more, pasted })} />
+        <PastedVariables
+          unitName={name}
+          pasted={more.pasted}
+          busy={action.busy}
+          canDeploy={canDeploy}
+          onPaste={(pasted) => setMore({ ...more, pasted })}
+          onPasteAndDeploy={deploy}
+        />
         <Field label={t("service.health_label")} htmlFor="new-service-health" help={t("service.health_help")}>
           <Input
             id="new-service-health"
@@ -277,10 +292,25 @@ export function NewServiceImage({ initialImage = "" }: { initialImage?: string }
   );
 }
 
-// « Coller un .env » sous Variables : l'aperçu de la fenêtre remplit le
-// formulaire (R-D3-12). Rien ne part avant « Déployer » : les valeurs de secret
-// collées ne sont pas gardées, la page n'a nulle part où les poser.
-function PastedVariables({ unitName, pasted, onPaste }: { unitName: string; pasted: PasteChanges | null; onPaste: (pasted: PasteChanges) => void }) {
+// « Coller un .env » sous Variables : « Appliquer » remplit le formulaire
+// (R-D3-12) ; rien ne part avant « Déployer ». « Appliquer et déployer » (quand
+// le formulaire se déploie) déclare et déploie d'un geste : les valeurs de
+// secret collées partent dans le déploiement, la page ne les garde pas.
+function PastedVariables({
+  unitName,
+  pasted,
+  busy,
+  canDeploy,
+  onPaste,
+  onPasteAndDeploy,
+}: {
+  unitName: string;
+  pasted: PasteChanges | null;
+  busy: boolean;
+  canDeploy: boolean;
+  onPaste: (pasted: PasteChanges) => void;
+  onPasteAndDeploy: (pasted: PasteChanges) => void;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
@@ -291,11 +321,12 @@ function PastedVariables({ unitName, pasted, onPaste }: { unitName: string; past
         <PasteEnvModal
           units={[{ name: unitName, env: {} }]}
           variables={[]}
-          busy={false}
+          busy={busy}
           onApply={(changes) => {
             onPaste(changes);
             setOpen(false);
           }}
+          onApplyAndDeploy={canDeploy ? onPasteAndDeploy : undefined}
           onClose={() => setOpen(false)}
         />
       )}

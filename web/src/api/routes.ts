@@ -1,4 +1,4 @@
-import { segment } from "./client";
+import { fingerprintPattern, segment } from "./client";
 
 // Les écritures que le front envoie, une ligne chacune, telles que le serveur
 // les enregistre (internal/edge/server/testdata/routes.txt). C'est ce qui lie un
@@ -61,6 +61,8 @@ export const writes = [
   "DELETE /api/directory/services/{id}",
   "POST /api/directory/services/{id}/addresses",
   "DELETE /api/directory/services/{id}/addresses/{address}",
+  "PUT /api/directory/services/{id}/addresses/{address}",
+  "PUT /api/directory/services/{id}/addresses/{address}/protection",
   "POST /api/directory/links",
   "DELETE /api/directory/links/{id}",
   "POST /api/directory/links/{id}/actions/confirm",
@@ -87,6 +89,8 @@ export const writes = [
   "POST /api/directory/projects",
   "PUT /api/directory/projects/{id}",
   "DELETE /api/directory/projects/{id}",
+  "POST /api/directory/projects/{id}/environments",
+  "DELETE /api/environments/{id}",
   "POST /api/directory/ignored",
   "DELETE /api/directory/ignored",
   "POST /api/probes",
@@ -140,6 +144,8 @@ export const writes = [
   "POST /api/machines/{id}/restic-backups/{backup}/actions/browse",
   "POST /api/machines/{id}/restic-backups/{backup}/actions/restore",
   "POST /api/machines/{id}/restic-backups/{backup}/actions/restore-in-place",
+  "PUT /api/ssh-keys/known/{fingerprint}",
+  "DELETE /api/ssh-keys/known/{fingerprint}",
   "POST /api/verb-requests/{id}/actions/confirm",
   "POST /api/verb-requests/{id}/actions/reject",
 ] as const;
@@ -172,6 +178,6 @@ export function route<Pattern extends Write>(pattern: Pattern, ...rest: Rest<Pat
   const [first, second] = rest as [Record<string, string> | URLSearchParams | undefined, URLSearchParams | undefined];
   const query = first instanceof URLSearchParams ? first : second;
   const params = first instanceof URLSearchParams ? {} : (first ?? {});
-  const path = template.replace(/\{([a-z]+)\}/g, (_, name: string) => segment(params[name] ?? ""));
+  const path = template.replace(/\{([a-z]+)\}/g, (_, name: string) => segment(params[name] ?? "", name === "fingerprint" ? fingerprintPattern : undefined));
   return { method, path: query === undefined ? path : `${path}?${query.toString()}`, pattern };
 }

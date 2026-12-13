@@ -14,9 +14,11 @@ import (
 // @5 : `pre_deploy`, `migrates_on_start`, `first_start`, et le filet sur
 // docker.deploy (T06-20, ARB-104) ; @6 : `addresses` et `route` (T07-07) ;
 // @7 : `proxy_subnet` (T07-08) ; @8 : `env_change` et le secret `{"set": …}`
-// à la place du .env entier (T06-25). docker.update n'a jamais eu @4. Un agent
-// qui annonce moins ne reçoit aucun déploiement, commande ou non.
-const DockerDeployRevision = 8
+// à la place du .env entier (T06-25) ; @9 : `noindex`, `sso`, `basic_user`
+// d'une adresse, `passwords_sent` et les mots de passe du secret (T07-09).
+// docker.update n'a jamais eu @4. Un agent qui annonce moins ne reçoit aucun
+// déploiement, commande ou non.
+const DockerDeployRevision = 9
 
 // MinFreeDiskBytes est la place libre sous la racine des services en dessous de
 // laquelle l'agent n'écrit rien (disk_full) : une image qui se tire et se
@@ -77,6 +79,11 @@ type DockerParams struct {
 	// Absentes : la route du service est retirée après la santé.
 	Addresses []RouteAddress `json:"addresses,omitempty"`
 	Route     string         `json:"route,omitempty"`
+	// Vrai quand des mots de passe d'adresse partent dans le secret de
+	// l'ordre (R-D5-21) : l'agent n'en écrit que l'empreinte, dans le
+	// fichier d'utilisateurs du service (UsersFileName). Absent : le
+	// fichier qui est là reste, pour les utilisateurs que l'ordre garde.
+	PasswordsSent bool `json:"passwords_sent,omitempty"`
 	// La /28 du réseau du service avec le proxy, tirée par le serveur
 	// (R-D5-15) : l'agent crée ProxyNetworkOf(ServiceID), interne, sur elle,
 	// avant up. Présente si et seulement si une unité rejoint ce réseau
@@ -183,9 +190,11 @@ func (g GeneratedVariable) Names() []string {
 }
 
 // DockerSecret est le secret de docker.deploy et de docker.update, signé avec
-// l'ordre et jamais gardé : la valeur de chaque nom de EnvChange.Set.
+// l'ordre et jamais gardé : la valeur de chaque nom de EnvChange.Set, et les
+// mots de passe des adresses par utilisateur (CheckPasswords).
 type DockerSecret struct {
-	Set map[string]string `json:"set"`
+	Set       map[string]string `json:"set,omitempty"`
+	Passwords []AddressPassword `json:"passwords,omitempty"`
 }
 
 // MaxSettableValueBytes borne une valeur saisie : D3 §5.

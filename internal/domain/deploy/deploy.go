@@ -34,7 +34,7 @@ var (
 	ErrVariableInvalid   = refusal.Invalid("deploy.variable_invalid", "a variable name must be an env key and its value at most 4 KiB of UTF-8 without line break, single quote, null character or an odd number of trailing backslashes")
 	ErrVariablesTooLarge = refusal.Invalid("deploy.variables_too_large", "the values to set do not fit in the secret of an order")
 
-	// L'agent n'annonce pas docker.deploy@8 et docker.update@8 (R-B2-13,
+	// L'agent n'annonce pas docker.deploy@9 et docker.update@9 (R-B2-13,
 	// R-D1-5, ARB-97, ARB-104) : il refuserait l'ordre en lecture stricte
 	// (bad_order) après que le dossier s'est figé. Rien n'est envoyé,
 	// commande ou non.

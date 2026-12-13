@@ -52,6 +52,7 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
     public_name: "",
     kind: "vps",
     kind_override: "",
+    security_pending: null,
     host: null,
     ...over,
   };

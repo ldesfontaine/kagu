@@ -29,6 +29,8 @@ export interface KeyAccess {
   // Le premier commentaire non vide rencontré : une même clé en porte souvent plusieurs.
   comment: string;
   weak: boolean;
+  // L'empreinte est dans la liste des clés reconnues (le serveur le dit).
+  recognized: boolean;
   // Vrai quand la clé ouvre au moins un compte root.
   privileged: boolean;
   grants: Grant[];
@@ -50,7 +52,7 @@ export function buildKeyAccess(reports: SSHReport[]): KeyAccess[] {
       for (const key of account.keys) {
         let row = rows.get(key.fingerprint);
         if (row === undefined) {
-          row = { fingerprint: key.fingerprint, type: key.type, bits: key.bits, comment: "", weak: isWeak(key), privileged: false, grants: [] };
+          row = { fingerprint: key.fingerprint, type: key.type, bits: key.bits, comment: "", weak: isWeak(key), recognized: key.recognized, privileged: false, grants: [] };
           rows.set(key.fingerprint, row);
         }
         if (row.comment === "" && key.comment !== "") {
