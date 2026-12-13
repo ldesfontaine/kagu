@@ -72,6 +72,10 @@ const (
 	ObjectManifest ObjectKind = "manifest"
 	// Des modèles importés au catalogue.
 	ObjectCatalog ObjectKind = "catalog"
+	// Un port que l'opérateur dit attendre sur une machine, une clé SSH qu'il
+	// reconnaît : deux gestes qui font taire une alerte de sécurité (E2).
+	ObjectExpectedPort ObjectKind = "expected_port"
+	ObjectKnownSSHKey  ObjectKind = "known_ssh_key"
 )
 
 func ObjectKinds() []ObjectKind {
@@ -82,6 +86,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
 		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog,
+		ObjectExpectedPort, ObjectKnownSSHKey,
 	}
 }
 
@@ -134,6 +139,11 @@ const (
 	ProjectUpdate Action = "project.update"
 	ProjectDelete Action = "project.delete"
 
+	// Un environnement ajouté à un projet, ou retiré avec ses déclarations
+	// (C2) : l'objet est l'environnement, le projet se lit dans les détails.
+	EnvironmentCreate Action = "environment.create"
+	EnvironmentDelete Action = "environment.delete"
+
 	ServiceCreate Action = "service.create"
 	// Un modèle du catalogue déclaré comme service (catalog.install) : le
 	// service est écrit par ServiceCreate, celle-ci dit d'où il vient.
@@ -156,6 +166,11 @@ const (
 	// Une adresse ajoutée à un service ou retirée (R-D5-16).
 	ServiceAddressAdd    Action = "service.address_add"
 	ServiceAddressRemove Action = "service.address_remove"
+	// ServiceAddressUpdate : la case « Ne pas indexer » (R-D5-20) ;
+	// ServiceAddressProtect : le SSO ou l'utilisateur d'une adresse
+	// (R-D5-21), jamais le mot de passe.
+	ServiceAddressUpdate  Action = "service.address_update"
+	ServiceAddressProtect Action = "service.address_protect"
 	// Une version renommée : son rang et l'ancien nom dans les détails.
 	ServiceReleaseLabel Action = "service.release_label"
 	// Une version qui attendait une décision, gardée par une personne : elle
@@ -328,6 +343,14 @@ const (
 	// Une archive de modèles importée (R-D6-4) : son empreinte et les noms des
 	// modèles rangés, jamais leurs textes.
 	CatalogImport Action = "catalog.import"
+
+	// Un port marqué attendu (la note, le port, la machine), ou remis parmi ce
+	// qui se signale ; une clé reconnue (son nom, son empreinte), ou oubliée.
+	// « Tout marquer attendu » écrit une ligne par port et par clé.
+	ExpectedPortCreate Action = "expected_port.create"
+	ExpectedPortDelete Action = "expected_port.delete"
+	KnownSSHKeyCreate  Action = "known_ssh_key.create"
+	KnownSSHKeyDelete  Action = "known_ssh_key.delete"
 )
 
 func Actions() []Action {
@@ -336,8 +359,8 @@ func Actions() []Action {
 		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
-		ProjectCreate, ProjectUpdate, ProjectDelete,
-		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
+		ProjectCreate, ProjectUpdate, ProjectDelete, EnvironmentCreate, EnvironmentDelete,
+		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceAddressUpdate, ServiceAddressProtect, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
 		LinkCreate, LinkDelete, LinkConfirm, LinkDismiss, LinkRestore,
@@ -361,6 +384,7 @@ func Actions() []Action {
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
 		EnvironmentBackupSet, ManifestApply, CatalogImport,
+		ExpectedPortCreate, ExpectedPortDelete, KnownSSHKeyCreate, KnownSSHKeyDelete,
 	}
 }
 

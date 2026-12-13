@@ -76,9 +76,9 @@ type Store interface {
 	// SetUnitUpdatePolicy écrit la politique de l'unité et rien d'autre ;
 	// ErrUnitNotFound si elle n'existe plus.
 	SetUnitUpdatePolicy(ctx context.Context, unitID string, policy container.UpdatePolicy) error
-	// SetUnitVersion écrit la version de l'unité, date son service, et rien
-	// d'autre ; ErrUnitNotFound si elle n'existe plus.
-	SetUnitVersion(ctx context.Context, unitID, version string, at time.Time) error
+	// SetUnitImage écrit la version et l'empreinte de l'unité, date son
+	// service, et rien d'autre ; ErrUnitNotFound si elle n'existe plus.
+	SetUnitImage(ctx context.Context, image container.UnitImage, at time.Time) error
 	InsertProject(ctx context.Context, project Project) error
 	UpdateProject(ctx context.Context, project Project) error
 	GetProject(ctx context.Context, id string) (Project, error)
@@ -87,6 +87,16 @@ type Store interface {
 	// transaction ; un plan retenu est un *deletion.RefusedError.
 	DeleteProject(ctx context.Context, id string) error
 	ProjectDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
+	// InsertEnvironment écrit un environnement neuf dans son projet :
+	// ErrProjectNotFound s'il n'existe plus, ErrEnvironmentNameTaken si le
+	// nom y est déjà.
+	InsertEnvironment(ctx context.Context, environment Environment) error
+	// DeleteEnvironment relit le plan de l'environnement et le retire, avec
+	// ses déclarations, dans la même transaction ; un plan retenu est un
+	// *deletion.RefusedError. ErrEnvironmentNotFound s'il n'existe plus. Il
+	// rend les machines des déclarations parties.
+	DeleteEnvironment(ctx context.Context, id string) (machineIDs []string, err error)
+	EnvironmentDeletionPlan(ctx context.Context, id string) (deletion.Plan, error)
 	// MoveDeclaredService écrit le déplacement : refus lus avant d'écrire,
 	// comme pour une déclaration (environnement, R-C1-2, R-C1-3).
 	MoveDeclaredService(ctx context.Context, move Move) error
@@ -111,6 +121,9 @@ type Store interface {
 	// DeleteAddress retire l'adresse ; son hôte se libère avec la dernière
 	// adresse de son service sur cet hôte.
 	DeleteAddress(ctx context.Context, address Address) error
+	// UpdateAddressProtection écrit le SSO, la case « Ne pas indexer » et
+	// l'utilisateur de l'adresse ; ErrAddressNotFound si elle n'existe plus.
+	UpdateAddressProtection(ctx context.Context, address Address) error
 	// AddressHostHolder rend le service qui tient l'hôte (forme canonique) ;
 	// vide si personne.
 	AddressHostHolder(ctx context.Context, host string) (string, error)

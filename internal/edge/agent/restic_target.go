@@ -22,8 +22,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/htpasswd"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -310,7 +310,7 @@ func (t *resticTarget) prerequisiteReason(dir string, checks hostChecks) string 
 		return agentwire.ResticErrorCertificate
 	}
 	defer resticRoot.Close()
-	if _, err := restic.ReadHtpasswd(resticRoot, htpasswdFile); err != nil {
+	if _, err := htpasswd.Read(resticRoot, htpasswdFile); err != nil {
 		return agentwire.ResticErrorHtpasswdInvalid
 	}
 	if err := os.MkdirAll(dir, resticDirMode); err != nil { // #nosec G301 G703 -- le chemin du droit restic.target, lu dans le fichier de l'agent.
@@ -374,13 +374,13 @@ func (t *resticTarget) setUser(user, password string) ([]agentwire.OutputLine, e
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	defer resticRoot.Close()
-	entries, err := restic.ReadHtpasswd(resticRoot, htpasswdFile)
+	entries, err := htpasswd.Read(resticRoot, htpasswdFile)
 	if err != nil {
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	line := "user added " + user
 	if password == "" {
-		entries = restic.RemoveHtpasswdUser(entries, user)
+		entries = htpasswd.RemoveUser(entries, user)
 		line = "user removed " + user
 		if err := removeRelayPassword(resticRoot, user); err != nil {
 			return nil, failWith(agentwire.ReasonPathUnwritable, err)
@@ -389,31 +389,16 @@ func (t *resticTarget) setUser(user, password string) ([]agentwire.OutputLine, e
 		if err := writeRelayPassword(resticRoot, user, password); err != nil {
 			return nil, failWith(agentwire.ReasonPathUnwritable, err)
 		}
-		if entries, err = withUserPassword(entries, user, password); err != nil {
+		if entries, err = htpasswd.WithPassword(entries, user, password); err != nil {
 			return nil, failWith(agentwire.ReasonPathUnwritable, err)
 		}
 	}
-	if err := restic.WriteHtpasswd(resticRoot, htpasswdFile, entries); err != nil {
+	if err := htpasswd.Write(resticRoot, htpasswdFile, entries); err != nil {
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	t.reload()
 	t.changed()
 	return []agentwire.OutputLine{resticOutput(line)}, nil
-}
-
-// withUserPassword pose la ligne de l'utilisateur ; une empreinte qui
-// vérifie déjà ce mot de passe est gardée telle quelle.
-func withUserPassword(entries []restic.HtpasswdEntry, user, password string) ([]restic.HtpasswdEntry, error) {
-	for _, entry := range entries {
-		if entry.User == user && restic.PasswordMatches(entry.Hash, []byte(password)) {
-			return entries, nil
-		}
-	}
-	hash, err := restic.HashPassword([]byte(password))
-	if err != nil {
-		return nil, err
-	}
-	return restic.SetHtpasswdUser(entries, restic.HtpasswdEntry{User: user, Hash: hash})
 }
 
 func writeRelayPassword(resticRoot *os.Root, user, password string) error {
@@ -531,7 +516,7 @@ func (t *resticTarget) users() []string {
 		return nil
 	}
 	defer resticRoot.Close()
-	entries, err := restic.ReadHtpasswd(resticRoot, htpasswdFile)
+	entries, err := htpasswd.Read(resticRoot, htpasswdFile)
 	if err != nil {
 		return nil
 	}

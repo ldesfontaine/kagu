@@ -274,3 +274,90 @@ func TestR_ADR_4_ABadCertificateDoesNotHideTheAnswer(t *testing.T) {
 		t.Errorf("la réponse n'a pas été lue : %+v", bench.Calls)
 	}
 }
+
+// R-D5-20 : le verdict lit l'en-tête de la réponse. Case cochée sans
+// en-tête (un proxy pas encore redéployé, ou déjà en place sans la ligne) :
+// orange ; principal qui répond noindex : orange ; sinon la ligne reste bonne.
+func TestR_D5_20_TheVerdictWarnsWhenTheRobotsHeaderDisagreesWithTheBox(t *testing.T) {
+	cases := []struct {
+		name       string
+		noIndex    bool
+		inMain     bool
+		robotsTag  string
+		wantReason string
+	}{
+		{"préproduction, en-tête là", true, false, "noindex, nofollow", ""},
+		{"préproduction, en-tête absent", true, false, "", ReasonNoIndexMissing},
+		{"préproduction, en-tête sans noindex", true, false, "nofollow", ReasonNoIndexMissing},
+		{"principal, rien", false, true, "", ""},
+		{"principal qui répond noindex", false, true, "noindex", ReasonNoIndexOnMain},
+		{"principal qui répond none pour un moteur", false, true, "googlebot: none", ReasonNoIndexOnMain},
+		{"hors principal, case décochée, en-tête de l'application", false, false, "noindex", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bench := workingBench()
+			answer := goodAnswer()
+			answer.RobotsTag = c.robotsTag
+			bench.Answer[wikiHost] = answer
+			lines := bench.runAddress(t, Address{Host: wikiHost, Path: DefaultAddressPath, NoIndex: c.noIndex, InMain: c.inMain}, verdictNow)
+			switch {
+			case c.wantReason == "" && (lines.Answer.Tone != "ok" || lines.Answer.Reason != ""):
+				t.Fatalf("ligne Réponse %+v, bonne attendue", lines.Answer)
+			case c.wantReason != "" && (lines.Answer.Tone != "warn" || lines.Answer.Reason != c.wantReason):
+				t.Fatalf("ligne Réponse %+v, orange %q attendue", lines.Answer, c.wantReason)
+			}
+		})
+	}
+}
+
+// R-D5-21 : la sonde part sans identifiants ; une adresse à mot de passe
+// doit répondre 401, et R-D5-20 se juge alors sur ce 401. AnswerFor rend ce
+// que la sonde dirait de la même réponse contre chaque motif.
+func TestR_D5_21_TheVerdictExpectsARefusalOnAPasswordProtectedAddress(t *testing.T) {
+	refused, served := 401, 200
+	protected := Address{Host: wikiHost, Path: DefaultAddressPath, NoIndex: true, BasicUser: "client"}
+	refusal := func(robotsTag string) map[string]probe.Result {
+		return map[string]probe.Result{
+			"401": {Outcome: probe.OutcomeUp, Code: &refused, RobotsTag: robotsTag},
+			"2xx": {Outcome: probe.OutcomeDown, Code: &refused, Reason: probe.ReasonStatus, RobotsTag: robotsTag},
+		}
+	}
+
+	t.Run("motif envoyé à la sonde", func(t *testing.T) {
+		for _, c := range []struct {
+			user, want string
+		}{{"client", "401"}, {"", "2xx"}} {
+			bench := workingBench()
+			bench.runAddress(t, Address{Host: wikiHost, Path: DefaultAddressPath, BasicUser: c.user}, verdictNow)
+			checks := bench.callsTo("check")
+			if len(checks) != 1 || checks[0].ExpectedStatus != c.want {
+				t.Errorf("utilisateur %q : %+v, motif %q attendu", c.user, checks, c.want)
+			}
+		}
+	})
+	t.Run("401 avec l'en-tête : bonne", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = refusal("noindex, nofollow")
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Tone != "ok" || lines.Answer.Reason != "" {
+			t.Fatalf("ligne Réponse %+v, bonne attendue", lines.Answer)
+		}
+	})
+	t.Run("401 sans l'en-tête : orange", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = refusal("")
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Tone != "warn" || lines.Answer.Reason != ReasonNoIndexMissing {
+			t.Fatalf("ligne Réponse %+v, orange %q attendue", lines.Answer, ReasonNoIndexMissing)
+		}
+	})
+	t.Run("200 sur une adresse à mot de passe : pas bonne", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = map[string]probe.Result{
+			"401": {Outcome: probe.OutcomeDown, Code: &served, Reason: probe.ReasonStatus, RobotsTag: "noindex, nofollow"},
+			"2xx": {Outcome: probe.OutcomeUp, Code: &served, RobotsTag: "noindex, nofollow"},
+		}
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Tone == "ok" {
+			t.Fatalf("ligne Réponse %+v : une adresse à mot de passe ouverte est jugée bonne", lines.Answer)
+		}
+	})
+}

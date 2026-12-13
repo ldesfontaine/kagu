@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,11 +54,14 @@ type Services interface {
 
 // Declarations est ce que le composant demande à l'annuaire, et qui passe par
 // son composant (rapprochement, audit, direct) : changer la version d'une
-// unité (la version que l'agent propose, puis l'écriture), et prendre un
+// unité (la version que l'agent propose, puis l'écriture de son image), et prendre un
 // service en main avant son premier déploiement (son dossier se fige).
 type Declarations interface {
-	OfferedVersion(ctx context.Context, unitID string) (string, bool, error)
-	SetUnitVersion(ctx context.Context, unitID, version string) error
+	OfferedVersion(ctx context.Context, unitID string) (version, digest string, offered bool, err error)
+	SetUnitImage(ctx context.Context, unitID, version, digest string) error
+	// AnnounceImages dit les images qu'un ordre a écrites avec son run : la
+	// déclaration d'avant est before, via le geste qui l'a demandé.
+	AnnounceImages(ctx context.Context, serviceID string, before directory.Service, via directory.ImageVia) error
 	ManageService(ctx context.Context, serviceID string, trigger directory.ManageTrigger) (directory.Service, error)
 	// Adoption lit la proposition de prise en main d'un service, AdoptService
 	// la confirme : rangé et pris en main d'un geste (T06-14).
@@ -75,6 +79,9 @@ type Declarations interface {
 	// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key) : la
 	// version et le run sont clos, la déclaration est restée telle quelle.
 	AnnounceRestoreRefused(ctx context.Context, serviceID, key, runID string) error
+	// ProtectAddress juge et écrit le SSO ou l'utilisateur d'une adresse ;
+	// le mot de passe n'y est que jugé.
+	ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (directory.Address, error)
 	// HoldProxySubnet garde la /28 tirée pour le réseau du service avec le
 	// proxy (R-D5-15), avant que l'ordre parte.
 	HoldProxySubnet(ctx context.Context, serviceID, subnet string) error
@@ -91,6 +98,9 @@ type Runs interface {
 	// LastServiceRun rend le dernier ordre de ces genres, quel que soit son
 	// état.
 	LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error)
+	// FindActionRun rend un ordre ; faux s'il n'existe plus (la purge des
+	// ordres l'a emporté).
+	FindActionRun(ctx context.Context, runID string) (action.Run, bool, error)
 	// ChainStepsOfRun rend les étapes de l'enchaînement d'ordres
 	// (action.Chain) dont ce run est un maillon ; vide s'il n'est d'aucun.
 	ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkStep, error)
@@ -349,18 +359,49 @@ func (s *Service) servicesSharingProject(ctx context.Context, service directory.
 
 // Deploy est le premier geste : le dossier du service n'existe pas encore sur
 // la machine. variables sont les valeurs saisies que l'ordre pose dans l'.env
-// de la machine (changeOf) ; aucune, l'.env de la machine reste tel quel.
+// de la machine (secretOf) ; aucune, l'.env de la machine reste tel quel.
 // label est le nom de la version ; vide, celui de l'outil (ReleaseLabelOf).
 // withoutBackup : « Déployer sans sauvegarde », la sauvegarde d'avant ne part
 // pas (R-SAUV-7).
 func (s *Service) Deploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error) {
-	return s.send(ctx, serviceID, variables, label, false, withoutBackup, nil)
+	return s.send(ctx, serviceID, orderSecret{variables: variables}, label, false, withoutBackup, nil)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. Sans variables, l'.env de la machine reste où il est.
 func (s *Service) Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error) {
-	return s.send(ctx, serviceID, variables, label, true, withoutBackup, nil)
+	return s.send(ctx, serviceID, orderSecret{variables: variables}, label, true, withoutBackup, nil)
+}
+
+// ProtectAddress pose le SSO ou l'utilisateur d'une adresse (R-D5-21,
+// niveau 3), jugé et écrit par l'annuaire. Un mot de passe n'est jamais
+// écrit au serveur : il part aussitôt dans le secret d'un redéploiement du
+// service, et l'agent n'en écrit que l'empreinte, avec la route, une fois la
+// santé bonne. Le service doit déjà tourner (deploy.not_deployed), jugé
+// avant toute écriture. Sans mot de passe, rien ne part : la route suit au
+// prochain déploiement. run est nil quand rien n'est envoyé.
+func (s *Service) ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (*action.Run, error) {
+	if password != "" {
+		plan, err := s.Plan(ctx, serviceID)
+		if err != nil {
+			return nil, err
+		}
+		if !plan.Deployed {
+			return nil, ErrNotDeployed
+		}
+	}
+	if _, err := s.declarations.ProtectAddress(ctx, serviceID, addressID, protection, password); err != nil {
+		return nil, err
+	}
+	if password == "" {
+		return nil, nil
+	}
+	sending := orderSecret{passwords: []agentwire.AddressPassword{{User: protection.BasicUser, Password: password}}}
+	run, err := s.send(ctx, serviceID, sending, "", true, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &run, nil
 }
 
 // neededRight est le droit du prochain geste : docker.update pour un service
@@ -391,14 +432,18 @@ func (s *Service) JudgeRedeployOn(ctx context.Context, serviceID string, target 
 	return nil
 }
 
+// Image est l'image qu'une unité prend : sa version et son empreinte, que
+// DeployImages écrit ensemble. Une empreinte vide dit une unité sans épingle.
+type Image struct {
+	Version string
+	Digest  string
+}
+
 // Upgrade passe une unité d'un service déployé à la version que l'agent
-// propose, en un geste : la version déclarée change dans l'annuaire, puis le
-// service est redéployé (l'.env de la machine reste). Tout se juge avant la
-// première écriture : un refus ne change rien. La version s'écrit une fois le
-// verrou du service pris (R-D1-6), avant la livraison : seule la montée dont
-// le run est écrit change l'annuaire, un geste refusé (deploy.service_busy)
-// n'écrit rien. L'envoi qui échoue ensuite laisse la version changée :
-// l'erreur revient à l'opérateur, qui redéploie.
+// propose (égalité stricte) : c'est le geste de DeployImages, appelé avec
+// l'offre. Une unité épinglée par empreinte prend l'empreinte que l'agent a
+// lue au registre pour ce tag ; sans elle, elle est refusée : l'épingle d'un
+// tag ne se pose pas sur un autre.
 func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.Run, error) {
 	unit, err := s.services.GetUnit(ctx, unitID)
 	if err != nil {
@@ -407,29 +452,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if unit.Kind != directory.UnitContainer {
 		return action.Run{}, directory.ErrUnitNotContainer
 	}
-	plan, err := s.Plan(ctx, unit.ServiceID)
-	if err != nil {
-		return action.Run{}, err
-	}
-	if len(plan.SharedWith) > 0 {
-		return action.Run{}, directory.ErrProjectShared
-	}
-	if !plan.Deployed {
-		return action.Run{}, ErrNotDeployed
-	}
-	if plan.Right == agentpolicy.FitMissing {
-		return action.Run{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
-	}
-	if !plan.KnowsDockerOrders {
-		return action.Run{}, ErrAgentTooOld
-	}
-	if !plan.MachineOnline {
-		return action.Run{}, action.ErrMachineOffline
-	}
-	if unit.Digest != "" {
-		return action.Run{}, ErrUnitPinnedDigest
-	}
-	offered, isOffered, err := s.declarations.OfferedVersion(ctx, unitID)
+	offered, offeredDigest, isOffered, err := s.declarations.OfferedVersion(ctx, unitID)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -437,22 +460,165 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 	if !isOffered || version != offered {
 		return action.Run{}, ErrVersionNotOffered
 	}
-	// La forme d'un tag, jugée ici avant le rendu : le motif du compose admet
-	// « : » et « / » dans le nom de l'image, pas l'annuaire dans une version.
-	if err := directory.CheckVersion(version); err != nil {
+	image := Image{Version: version}
+	if unit.Digest != "" {
+		if offeredDigest == "" {
+			return action.Run{}, ErrUnitPinnedDigest
+		}
+		image.Digest = offeredDigest
+	}
+	return s.deployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, audit.ActorFrom(ctx), directory.ViaUpgrade)
+}
+
+// DeployImages fait prendre à des unités d'un service déployé une version et
+// une empreinte, en un geste : le service est redéployé (l'.env de la machine
+// reste). Toute version de la forme d'un tag est admise (directory.CheckImage),
+// l'offre de l'agent n'y joue rien. Tout se juge avant la première écriture :
+// un refus ne change rien, une machine hors ligne non plus (R-D2-2). La
+// déclaration et la version pending s'écrivent avec le run, dans une seule
+// transaction, sous le verrou du service (R-D1-6) ; un ordre qui n'arrive
+// jamais finit sa version en échec et remet les images d'avant. Rejouer les
+// mêmes images pendant que la version est en cours ou active rend son run
+// (R-D8-5) : le nom de la version n'y compte pas. origin est qui demande
+// (l'opérateur, un jeton) : il devient l'acteur du geste, que la version
+// recopie comme auteur et que le journal nomme. L'audit dit « service.deploy »
+// (Upgrade, lui, dit « upgrade »).
+func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor) (action.Run, error) {
+	return s.deployImages(ctx, serviceID, images, origin, directory.ViaServiceDeploy)
+}
+
+// deployImages est le geste de DeployImages ; via est ce que l'audit en dit.
+func (s *Service) deployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor, via directory.ImageVia) (action.Run, error) {
+	ctx = audit.WithActor(ctx, origin)
+	plan, err := s.judgeImagesDeploy(ctx, serviceID)
+	if err != nil {
 		return action.Run{}, err
 	}
-	// Le compose de la nouvelle version se rend d'abord : un tag que le rendu
-	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore la
-	// version : c'est ce rendu qui part.
-	upgraded := withVersion(plan.Service, unitID, version)
+	pins, err := imagePinsOf(plan.Service, images)
+	if err != nil {
+		return action.Run{}, err
+	}
+	// Le compose des nouvelles images se rend d'abord : un tag que le rendu
+	// refuse ne doit pas avoir été écrit. L'annuaire n'a pas encore les
+	// images : c'est ce rendu qui part.
+	upgraded := withImages(plan.Service, pins)
 	compose, dataDirs, err := Render(upgraded, plan.Address)
 	if err != nil {
 		return action.Run{}, err
 	}
-	return s.send(ctx, plan.Service.ID, nil, "", true, false, &replacement{
-		compose: compose, dataDirs: dataDirs, sent: upgraded, upgrade: &unitUpgrade{unitID: unitID, version: version},
+	replayed, isReplay, err := s.runOfSameImages(ctx, upgraded)
+	if err != nil || isReplay {
+		return replayed, err
+	}
+	if !plan.MachineOnline {
+		return action.Run{}, action.ErrMachineOffline
+	}
+	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
+		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, pins, via),
 	})
+}
+
+// judgeImagesDeploy rend le plan d'un service dont on peut changer les
+// images : déployé, seul de son projet, que l'agent peut redéployer.
+func (s *Service) judgeImagesDeploy(ctx context.Context, serviceID string) (Plan, error) {
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return Plan{}, err
+	}
+	if len(plan.SharedWith) > 0 {
+		return Plan{}, directory.ErrProjectShared
+	}
+	if !plan.Deployed {
+		return Plan{}, ErrNotDeployed
+	}
+	if plan.Right == agentpolicy.FitMissing {
+		return Plan{}, refusal.Missing(ErrRightMissing, plan.NeededRight, plan.Service.MachineID)
+	}
+	if !plan.KnowsDockerOrders {
+		return Plan{}, ErrAgentTooOld
+	}
+	return plan, nil
+}
+
+// imagePinsOf juge les images demandées et les rend dans l'ordre des unités
+// du service : une unité du service, conteneur, et une image de la forme que
+// l'annuaire admet (directory.CheckImage). Rien à changer est une erreur de
+// forme : un geste sans unité ne déploie rien.
+func imagePinsOf(service directory.Service, images map[string]Image) ([]container.UnitImage, error) {
+	if len(images) == 0 {
+		return nil, directory.ErrVersionInvalid
+	}
+	var pins []container.UnitImage
+	for _, unit := range service.Units {
+		image, asked := images[unit.ID]
+		if !asked {
+			continue
+		}
+		if unit.Kind != directory.UnitContainer {
+			return nil, directory.ErrUnitNotContainer
+		}
+		if err := directory.CheckImage(image.Version, image.Digest); err != nil {
+			return nil, err
+		}
+		pins = append(pins, container.UnitImage{UnitID: unit.ID, Version: image.Version, Digest: image.Digest})
+	}
+	if len(pins) != len(images) {
+		return nil, directory.ErrUnitNotFound
+	}
+	return pins, nil
+}
+
+// runOfSameImages rend le run de la version en cours ou active quand elle
+// figeait déjà cette déclaration, adresses comprises : seul le contenu compte
+// (R-D8-5). Faux sans version de ce contenu, ou si son run a été purgé.
+func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Service) (action.Run, bool, error) {
+	if s.releases == nil {
+		return action.Run{}, false, nil
+	}
+	addresses, err := s.sentAddresses(ctx, upgraded, nil)
+	if err != nil {
+		return action.Run{}, false, err
+	}
+	snapshot, err := SnapshotOf(upgraded.Definition(), addresses)
+	if err != nil {
+		return action.Run{}, false, err
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, upgraded.ID)
+	if err != nil {
+		return action.Run{}, false, fmt.Errorf("read releases: %w", err)
+	}
+	for _, release := range releases {
+		if (release.State != ReleasePending && release.State != ReleaseActive) || !bytes.Equal(release.Snapshot, snapshot) {
+			continue
+		}
+		run, found, err := s.runs.FindActionRun(ctx, release.RunID)
+		if err != nil {
+			return action.Run{}, false, fmt.Errorf("read run of release: %w", err)
+		}
+		return run, found, nil
+	}
+	return action.Run{}, false, nil
+}
+
+// settleImages est ce que DeployImages écrit une fois l'ordre parti : la
+// déclaration changée se dit comme une édition ; un ordre jamais livré
+// (undelivered, la version est déjà en échec) remet les images d'avant, que
+// la transaction du run avait écrites.
+func (s *Service) settleImages(before directory.Service, pins []container.UnitImage, via directory.ImageVia) func(context.Context, action.Run) {
+	return func(ctx context.Context, run action.Run) {
+		if run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
+			if err := s.declarations.AnnounceImages(ctx, before.ID, before, via); err != nil {
+				s.logger.Error("announce deployed images", "run_id", run.ID, "service_id", before.ID, "error", err)
+			}
+			return
+		}
+		for _, pin := range pins {
+			index := slices.IndexFunc(before.Units, func(unit directory.Unit) bool { return unit.ID == pin.UnitID })
+			if err := s.declarations.SetUnitImage(ctx, pin.UnitID, before.Units[index].Version, before.Units[index].Digest); err != nil {
+				s.logger.Error("put the unit image back", "run_id", run.ID, "service_id", before.ID, "unit_id", pin.UnitID, "error", err)
+			}
+		}
+	}
 }
 
 // Revert revient à la version de ce rang (R-D2-3, R-VIE-2) : la déclaration
@@ -531,19 +697,19 @@ func (s *Service) prepareRevert(ctx context.Context, serviceID string, number in
 			s.logger.Error("announce reverted declaration", "run_id", run.ID, "service_id", serviceID, "error", err)
 		}
 	}
-	return s.prepareOrder(ctx, serviceID, nil, target.Label, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
+	return s.prepareOrder(ctx, serviceID, orderSecret{}, target.Label, true, &replacement{compose: compose, dataDirs: dataDirs, sent: reverted, revertsNumber: number, snapshot: target.Snapshot, afterSent: announce})
 }
 
 // replacement est un redéploiement qui n'envoie pas la déclaration
 // d'aujourd'hui : le compose déjà rendu, ses dossiers de données, le service
-// qu'il décrit, et ce que l'ordre écrit de plus : la version d'une montée
-// sous le verrou, ou le rang que reprend un retour. Il part toujours avec le
-// filet.
+// qu'il décrit, et ce que l'ordre écrit de plus : les images qu'une montée
+// fait prendre aux unités, ou le rang que reprend un retour. Il part toujours
+// avec le filet.
 type replacement struct {
 	compose       []byte
 	dataDirs      []string
 	sent          directory.Service
-	upgrade       *unitUpgrade
+	images        []container.UnitImage
 	revertsNumber int
 	// snapshot : l'instantané de la version que reprend un retour ; ses
 	// adresses partent avec lui (sentAddresses).
@@ -553,30 +719,15 @@ type replacement struct {
 	afterSent func(ctx context.Context, run action.Run)
 }
 
-// unitUpgrade est la version qu'une montée écrit une fois le verrou pris.
-type unitUpgrade struct {
-	unitID  string
-	version string
-}
-
-// writeVersion écrit la version de la montée, sous le verrou du service. Un
-// échec n'annule pas l'ordre, déjà écrit : il se dit au journal, l'opérateur
-// redéploie ou remonte.
-func (s *Service) writeVersion(ctx context.Context, serviceID string, upgrade *unitUpgrade, run action.Run) {
-	if err := s.declarations.SetUnitVersion(ctx, upgrade.unitID, upgrade.version); err != nil {
-		s.logger.Error("write upgraded version", "run_id", run.ID, "service_id", serviceID, "unit_id", upgrade.unitID, "error", err)
-		return
-	}
-	s.logger.Info("unit upgrade", "run_id", run.ID, "service_id", serviceID, "unit_id", upgrade.unitID, "to", upgrade.version)
-}
-
-// withVersion rend le service avec la version d'une de ses unités changée ;
-// l'original n'est pas touché.
-func withVersion(service directory.Service, unitID, version string) directory.Service {
+// withImages rend le service avec l'image de certaines de ses unités
+// changée ; l'original n'est pas touché.
+func withImages(service directory.Service, pins []container.UnitImage) directory.Service {
 	service.Units = slices.Clone(service.Units)
 	for index := range service.Units {
-		if service.Units[index].ID == unitID {
-			service.Units[index].Version = version
+		for _, pin := range pins {
+			if service.Units[index].ID == pin.UnitID {
+				service.Units[index].Version, service.Units[index].Digest = pin.Version, pin.Digest
+			}
 		}
 	}
 	return service
@@ -584,7 +735,7 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 
 // send juge, puis envoie. replaced porte ce qui part à la place de la
 // déclaration (une montée, un retour) ; nil : un (re)déploiement de la
-// déclaration. C'est le seul chemin de Deploy, Redeploy, Upgrade et Revert
+// déclaration. C'est le seul chemin de Deploy, Redeploy, DeployImages et Revert
 // vers l'ordre : la version (R-VIE-1) part d'ici, écrite avec le run, et son
 // filet (safetyNet). Ordre des contrôles : le plan, le rangement, le projet
 // partagé, le droit, l'agent, déjà déployé ou non, l'.env, le nom de la
@@ -592,8 +743,8 @@ func withVersion(service directory.Service, unitID, version string) directory.Se
 // de dossier. Tout est jugé avant la sauvegarde d'avant (R-SAUV-7) : quand
 // elle s'impose, le geste est une chaîne qui la mène avant l'ordre
 // (chainAfterBackup) ; withoutBackup la saute.
-func (s *Service) send(ctx context.Context, serviceID string, variables map[string]string, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
-	prepared, err := s.prepareOrder(ctx, serviceID, variables, label, redeploy, replaced)
+func (s *Service) send(ctx context.Context, serviceID string, sending orderSecret, label string, redeploy, withoutBackup bool, replaced *replacement) (action.Run, error) {
+	prepared, err := s.prepareOrder(ctx, serviceID, sending, label, redeploy, replaced)
 	if err != nil {
 		return action.Run{}, err
 	}
@@ -610,7 +761,7 @@ type preparedOrder struct {
 }
 
 // prepareOrder juge, sans rien envoyer ; dispatch envoie.
-func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables map[string]string, label string, redeploy bool, replaced *replacement) (preparedOrder, error) {
+func (s *Service) prepareOrder(ctx context.Context, serviceID string, sending orderSecret, label string, redeploy bool, replaced *replacement) (preparedOrder, error) {
 	plan, err := s.Plan(ctx, serviceID)
 	if err != nil {
 		return preparedOrder{}, err
@@ -647,12 +798,12 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 	if err := sent.Definition().CheckFileRefs(); err != nil {
 		return preparedOrder{}, err
 	}
-	change, secret, err := changeOf(variables, generateOf(sent.Definition().Variables))
+	change, secret, err := secretOf(sending, generateOf(sent.Definition().Variables))
 	if err != nil {
 		return preparedOrder{}, err
 	}
 	if replaced == nil {
-		missing := MissingVariablesOf(plan.Service.Definition(), plan.Service.Variables, slices.Sorted(maps.Keys(variables)))
+		missing := MissingVariablesOf(plan.Service.Definition(), plan.Service.Variables, slices.Sorted(maps.Keys(sending.variables)))
 		if len(missing) > 0 {
 			return preparedOrder{}, &MissingVariablesError{Names: missing}
 		}
@@ -663,7 +814,7 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 	}
 	reverts := replaced != nil && replaced.revertsNumber > 0
 	commands := commandsOf(sent, reverts)
-	addresses, err := s.sentAddresses(ctx, serviceID, replaced)
+	addresses, err := s.sentAddresses(ctx, plan.Service, replaced)
 	if err != nil {
 		return preparedOrder{}, err
 	}
@@ -702,7 +853,8 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 		ServiceID: serviceID, Project: plan.Service.ComposeProject, Folder: plan.Folder, Compose: compose,
 		DataDirs: dataDirs, Files: orderFilesOf(sent), EnvChange: change, Rollback: safety,
 		PreDeploy: commands.PreDeploy, MigratesOnStart: commands.MigratesOnStart, FirstStart: commands.FirstStart,
-		Addresses: addresses, Route: route, ProxySubnet: proxySubnetOf(sent),
+		Addresses: addresses, Route: route, PasswordsSent: len(sending.passwords) > 0,
+		ProxySubnet: proxySubnetOf(sent),
 	})
 	if err != nil {
 		return preparedOrder{}, fmt.Errorf("encode params: %w", err)
@@ -713,9 +865,9 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, variables 
 	if redeploy {
 		order.Kind = agentwire.KindDockerUpdate
 	}
-	order.Secret = secret
-	if replaced != nil && replaced.upgrade != nil {
-		order.Locked = func(ctx context.Context, run action.Run) { s.writeVersion(ctx, serviceID, replaced.upgrade, run) }
+	order.Secret, order.SecretLabel = secret, sending.label()
+	if replaced != nil {
+		release.Images = replaced.images
 	}
 	order.AuditDetails = audit.Details{}
 	if change != nil && len(change.Set) > 0 {
@@ -769,14 +921,22 @@ func (s *Service) sendOrder(ctx context.Context, order action.ServiceOrder, afte
 }
 
 // sentAddresses rend les adresses que l'ordre route : celles que le service
-// tient en base, lues au moment d'envoyer ; pour un retour, celles de la
-// version visée qu'il tient encore (VersionAddresses).
-func (s *Service) sentAddresses(ctx context.Context, serviceID string, replaced *replacement) ([]agentwire.RouteAddress, error) {
-	listed, err := s.services.ListAddresses(ctx, serviceID)
+// tient en base, lues au moment d'envoyer, avec le SSO de sa machine ; pour
+// un retour, celles de la version visée qu'il tient encore
+// (VersionAddresses).
+func (s *Service) sentAddresses(ctx context.Context, service directory.Service, replaced *replacement) ([]agentwire.RouteAddress, error) {
+	listed, err := s.services.ListAddresses(ctx, service.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list addresses: %w", err)
 	}
-	held := RouteAddressesOf(listed)
+	machineServices, err := s.services.ListDeclaredServices(ctx, directory.Filter{MachineID: service.MachineID})
+	if err != nil {
+		return nil, fmt.Errorf("list machine services: %w", err)
+	}
+	held, err := RouteAddressesOf(listed, directory.SSOOf(machineServices))
+	if err != nil {
+		return nil, err
+	}
 	if replaced == nil || replaced.revertsNumber == 0 {
 		return held, nil
 	}
@@ -910,36 +1070,53 @@ func commandsOf(service directory.Service, reverts bool) agentwire.DockerParams 
 	return commands
 }
 
-// changeOf prépare le changement d'.env de l'ordre : les noms posés (les
-// paramètres, journalisables) triés, le secret qui porte leurs valeurs, et les
-// secrets que l'agent tire (generate, sans valeur : R-D3-3). Rien quand il n'y
-// a rien à poser ni à tirer. Chaque nom et chaque valeur est jugé ici, à la
-// saisie, par la même règle que l'agent rejuge ; un refus ne répète jamais la
-// valeur. La limite est celle du secret signé avec l'ordre, une fois écrit en
-// JSON.
-func changeOf(variables map[string]string, generate []agentwire.GeneratedVariable) (*agentwire.EnvChange, json.RawMessage, error) {
-	if len(variables) == 0 && len(generate) == 0 {
-		return nil, nil, nil
+// orderSecret est ce que le secret d'un ordre de déploiement porte : les
+// variables saisies que l'ordre pose dans l'.env de la machine (aucune :
+// l'.env en place reste), les mots de passe des adresses par utilisateur
+// (R-D5-21).
+type orderSecret struct {
+	variables map[string]string
+	passwords []agentwire.AddressPassword
+}
+
+// label nomme dans l'audit les mots de passe envoyés, jamais leur valeur.
+func (o orderSecret) label() string {
+	if len(o.passwords) > 0 {
+		return "passwords"
 	}
-	change := agentwire.EnvChange{Set: slices.Sorted(maps.Keys(variables)), Generate: generate}
-	if len(variables) == 0 {
-		if !agentwire.CheckEnvChange(&change, nil) {
-			return nil, nil, ErrVariableInvalid
-		}
-		return &change, nil, nil
+	return ""
+}
+
+// secretOf prépare le changement d'.env de l'ordre et son secret : les noms
+// posés (les paramètres, journalisables) triés, les secrets que l'agent tire
+// (generate, sans valeur : R-D3-3), et le secret qui porte les valeurs posées
+// et les mots de passe des adresses. Rien quand il n'y a rien à poser, à
+// tirer ni à envoyer. Chaque nom et chaque valeur est jugé ici, à la saisie,
+// par la même règle que l'agent rejuge ; un refus ne répète jamais la valeur.
+// La limite est celle du secret signé avec l'ordre, une fois écrit en JSON.
+func secretOf(sending orderSecret, generate []agentwire.GeneratedVariable) (*agentwire.EnvChange, json.RawMessage, error) {
+	var change *agentwire.EnvChange
+	var values *agentwire.DockerSecret
+	if len(sending.variables) > 0 || len(generate) > 0 {
+		change = &agentwire.EnvChange{Set: slices.Sorted(maps.Keys(sending.variables)), Generate: generate}
 	}
-	secret := agentwire.DockerSecret{Set: variables}
-	if !agentwire.CheckEnvChange(&change, &secret) {
+	if len(sending.variables) > 0 {
+		values = &agentwire.DockerSecret{Set: sending.variables}
+	}
+	if !agentwire.CheckEnvChange(change, values) {
 		return nil, nil, ErrVariableInvalid
 	}
-	encoded, err := json.Marshal(secret)
+	if values == nil && len(sending.passwords) == 0 {
+		return change, nil, nil
+	}
+	encoded, err := json.Marshal(agentwire.DockerSecret{Set: sending.variables, Passwords: sending.passwords})
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode secret: %w", err)
 	}
 	if len(encoded) > agentwire.MaxSecretBytes {
 		return nil, nil, ErrVariablesTooLarge
 	}
-	return &change, encoded, nil
+	return change, encoded, nil
 }
 
 // generateOf rend les secrets que l'agent tire : chaque variable déclarée

@@ -312,3 +312,46 @@ func TestR_C1_3_TheNameTableHoldsAtInsertionAndAtProjectRemoval(t *testing.T) {
 		})
 	}
 }
+
+// managedIn écrit un service géré, jamais déployé, dans l'environnement.
+func managedIn(t *testing.T, db *DB, id, name, environmentID string) {
+	t.Helper()
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, environment_id, mode, folder, created_at, updated_at)
+		VALUES (?, 'm1', ?, 'application', 'compose', 'operator', ?, 'managed', ?, 1, 1)`, id, name, environmentID, "jiffy/"+name+"-preprod")
+}
+
+// R-C2-10 : ce qui retient un environnement se lit service par service. Une
+// sonde ou un composant de statut qui vise un service qui partirait le
+// retient, avec la clé du service lié ; un service observé qui, non rangé,
+// porterait le nom d'un autre de sa machine aussi (R-C1-3). Rien n'est écrit.
+func TestR_C2_10_WhatHoldsAnEnvironmentIsReadServiceByService(t *testing.T) {
+	ctx := context.Background()
+	db := environmentsBench(t)
+	managedIn(t, db, "svc_pp_app", "app", "env_jiffy_pp")
+	exec(t, db, `INSERT INTO probes (id, name, kind, target, machine_id, service_id, status, interval_seconds, timeout_seconds, failure_threshold, recovery_threshold, created_at)
+		VALUES ('probe_app', 'app', 'http', 'http://app', 'm1', 'svc_pp_app', 'new', 60, 5, 3, 2, 1)`)
+
+	_, err := db.DeleteEnvironment(ctx, "env_jiffy_pp")
+	if !errors.Is(err, directory.ErrServiceLinked) {
+		t.Fatalf("une sonde qui vise un service qui partirait : %v", err)
+	}
+	var refused *deletion.RefusedError
+	if !errors.As(err, &refused) || refused.Plan.Blockers[0].Kind != deletion.KindProbes {
+		t.Fatalf("le plan du refus : %+v", err)
+	}
+	var kept int
+	if err := db.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM declared_services WHERE id = 'svc_pp_app'`).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("le refus a écrit : %d, %v", kept, err)
+	}
+
+	// Un observé de preprod qui porte le nom d'un service de sa machine : une
+	// fois non rangé il le porterait deux fois.
+	exec(t, db, `DELETE FROM probes`)
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, environment_id, created_at, updated_at)
+		VALUES ('svc_pp_wiki', 'm1', 'wiki', 'application', 'container', 'operator', 'env_jiffy_pp', 1, 1),
+		       ('svc_prod_wiki', 'm1', 'wiki', 'application', 'container', 'operator', 'env_jiffy', 1, 1)`)
+	_, err = db.DeleteEnvironment(ctx, "env_jiffy_pp")
+	if !errors.Is(err, directory.ErrNameTaken) {
+		t.Fatalf("un observé qui porterait un nom pris : %v", err)
+	}
+}

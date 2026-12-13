@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { useSSHKeyMatrix } from "../../api/sshkeys";
+import { forgetKey, useSSHKeyMatrix } from "../../api/sshkeys";
+import { Button } from "../../components/Button";
 import { Card, CardBody, EmptyCard } from "../../components/Card";
 import { Choice } from "../../components/Choice";
 import { Failure } from "../../components/Failure";
 import { Pill } from "../../components/Pill";
 import { Table } from "../../components/Table";
 import { Verdict } from "../../components/Verdict";
+import { useAction } from "../../hooks/useAction";
 import { useNow } from "../../hooks/useNow";
 import { useT, type Translate } from "../../i18n/context";
 import { buildKeyAccess, buildMachineAccess, filterKeys, keyFilters, summarizeAccess, type AccessSummary, type KeyAccess, type KeyFilter, type MachineAccess } from "../../lib/sshAccess";
 import { shortFingerprint } from "../../lib/sshkeys";
 import { formatWhen } from "../../lib/time";
+import { ForgetDialog, RecogniseDialog } from "./RecogniseKey";
 import "./SSHAccess.scss";
 
 type Reading = "keys" | "machines";
@@ -21,19 +24,24 @@ const readings: Reading[] = ["keys", "machines"];
 
 // L'onglet « Accès SSH » de Machines : qui peut se connecter à quoi. Deux
 // lectures des mêmes relevés, par clé (où entre-t-elle ?) et par machine (qui
-// entre chez elle ?). Lecture seule : retirer une clé reste un geste sur la
-// machine, hors de Kagu.
+// entre chez elle ?). Retirer une clé reste un geste sur la machine, hors de
+// Kagu ; reconnaître une clé, ou ne plus la reconnaître, se fait ici (E2).
 export function SSHAccess() {
   const t = useT();
   const matrix = useSSHKeyMatrix();
   const [reading, setReading] = useState<Reading>("keys");
   const [filter, setFilter] = useState<KeyFilter>("all");
+  // La clé qu'une fenêtre est en train de reconnaître, ou de ne plus reconnaître.
+  const [recognising, setRecognising] = useState<KeyAccess | null>(null);
+  const [forgetting, setForgetting] = useState<KeyAccess | null>(null);
+  const forget = useAction();
   const reports = matrix.data?.machines ?? [];
   const keys = buildKeyAccess(reports);
   const shown = filterKeys(keys, filter);
   return (
     <>
       {matrix.error && <Failure error={matrix.error} />}
+      <Failure error={forget.error} />
       {matrix.data && keys.length === 0 && <EmptyCard icon="shield" text={t("ssh.access_empty")} />}
       {matrix.data && keys.length > 0 && (
         <>
@@ -42,8 +50,16 @@ export function SSHAccess() {
             <Choice label={t("ssh.access_view")} name="ssh-reading" choices={readings} value={reading} text={(choice) => t(`ssh.view_${choice}`)} onChange={setReading} />
             {reading === "keys" && <Choice label={t("ssh.access_filter")} name="ssh-filter" choices={keyFilters} value={filter} text={(choice) => t(`ssh.filter_${choice}`)} onChange={setFilter} />}
           </div>
-          {reading === "keys" ? <KeyTable rows={shown} /> : <MachineTable machines={buildMachineAccess(reports)} />}
+          {reading === "keys" ? <KeyTable rows={shown} onRecognise={setRecognising} onForget={setForgetting} /> : <MachineTable machines={buildMachineAccess(reports)} />}
         </>
+      )}
+      {recognising !== null && <RecogniseDialog fingerprint={recognising.fingerprint} comment={recognising.comment} onClose={() => setRecognising(null)} />}
+      {forgetting !== null && (
+        <ForgetDialog
+          fingerprint={forgetting.fingerprint}
+          onConfirm={() => forget.run(() => forgetKey(forgetting.fingerprint), { topic: "machines" })}
+          onClose={() => setForgetting(null)}
+        />
       )}
     </>
   );
@@ -88,7 +104,7 @@ function verdictFact(t: Translate, summary: AccessSummary): string {
   return t("ssh.access_fact_ok");
 }
 
-function KeyTable({ rows }: { rows: KeyAccess[] }) {
+function KeyTable({ rows, onRecognise, onForget }: { rows: KeyAccess[]; onRecognise: (row: KeyAccess) => void; onForget: (row: KeyAccess) => void }) {
   const t = useT();
   if (rows.length === 0) {
     return <EmptyCard icon="shield" text={t("ssh.filter_empty")} />;
@@ -116,6 +132,25 @@ function KeyTable({ rows }: { rows: KeyAccess[] }) {
                         <span title={t("ssh.weak_hint")}>
                           <Pill tone="warn">{t("ssh.weak")}</Pill>
                         </span>
+                      </>
+                    )}
+                  </span>
+                  <span className="ssh-access-recognition">
+                    {row.recognized ? (
+                      <>
+                        <Pill tone="ok">{t("ssh.recognized")}</Pill>
+                        <Button variant="link" small onClick={() => onForget(row)}>
+                          {t("ssh.forget")}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <span title={t("ssh.unrecognized_hint")}>
+                          <Pill tone="warn">{t("ssh.unrecognized")}</Pill>
+                        </span>
+                        <Button variant="link" small onClick={() => onRecognise(row)}>
+                          {t("ssh.recognise")}
+                        </Button>
                       </>
                     )}
                   </span>

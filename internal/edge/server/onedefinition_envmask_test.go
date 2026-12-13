@@ -11,13 +11,13 @@ import (
 // Masquer les valeurs d'un .env (R-D3-9) n'a qu'une définition : envSecrets,
 // que la sortie de Compose et la capture d'un échec (R-G1-3) appellent. Une
 // fonction de l'agent qui lit un .env (envOf) et remplace du texte
-// (redactText, redactLines) sans passer par envSecrets écrit un second masque,
+// (redact.Text, redactLines) sans passer par envSecrets écrit un second masque,
 // qui finirait par ne pas couvrir les mêmes formes.
 const (
 	envMaskHome  = "internal/edge/agent/"
 	envMaskRead  = "envOf"
 	envMaskDraw  = "envSecrets"
-	envMaskApply = "redactText redactLines"
+	envMaskApply = "redact.Text redactLines"
 )
 
 // envMaskers relève, dans un fichier, les fonctions qui lisent un .env et
@@ -32,8 +32,14 @@ func envMaskers(fileSet *token.FileSet, file *ast.File) []string {
 		called := map[string]bool{}
 		ast.Inspect(function.Body, func(node ast.Node) bool {
 			if call, ok := node.(*ast.CallExpr); ok {
-				if name, ok := call.Fun.(*ast.Ident); ok {
-					called[name.Name] = true
+				switch callee := call.Fun.(type) {
+				case *ast.Ident:
+					called[callee.Name] = true
+				case *ast.SelectorExpr:
+					// Appel qualifié : redact.Text.
+					if owner, ok := callee.X.(*ast.Ident); ok {
+						called[owner.Name+"."+callee.Sel.Name] = true
+					}
 				}
 			}
 			return true
@@ -68,9 +74,9 @@ func TestOneDefinition_TheEnvMaskIsEnvSecrets(t *testing.T) {
 func TestOneDefinition_TheEnvMaskGuardCatchesItsFault(t *testing.T) {
 	source := `package agent
 
-func ownMask(dir string) string { return redactText("x", []string{envOf(dir)}, "m") }
+func ownMask(dir string) string { return redact.Text("x", []string{envOf(dir)}, redact.EnvMarker) }
 
-func fine(dir string) string { return redactText("x", envSecrets(envOf(dir), nil), "m") }
+func fine(dir string) string { return redact.Text("x", envSecrets(envOf(dir), nil), redact.EnvMarker) }
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "agent.go", source, parser.SkipObjectResolution)

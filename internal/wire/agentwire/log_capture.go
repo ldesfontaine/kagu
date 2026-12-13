@@ -14,7 +14,7 @@ type LogCapture struct {
 	Truncated bool `json:"truncated,omitempty"`
 	// Ce que le masquage a couvert : CaptureMaskingEnv quand chaque valeur de
 	// l'.env l'était, CaptureMaskingPartial quand une valeur trop courte
-	// (minSecretBytes) ou un .env illisible laisse une part visible.
+	// (redact.MinSecretBytes) ou un .env illisible laisse une part visible.
 	Masking string `json:"masking"`
 }
 

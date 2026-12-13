@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -221,6 +222,12 @@ func TestMigrationAddressHosts_AKeptAddressIsRewrittenAndItsHostFreedWithIt(t *t
 	if got := count(t, db, `SELECT COUNT(*) FROM service_addresses WHERE service_id = 'svc_dup'`); got != 1 {
 		t.Errorf("%d adresse(s) pour svc_dup, une seule attendue (le doublon que la réécriture ferait naître est retiré)", got)
 	}
+	// Le code d'aujourd'hui lit les colonnes des migrations suivantes.
+	versions, err := db.AppliedVersions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyMigrationsAfter(t, db, slices.Max(versions))
 	addresses, err := db.ListAddresses(context.Background(), "svc_trail")
 	if err != nil || len(addresses) != 1 {
 		t.Fatalf("adresses de svc_trail : %v %v", addresses, err)

@@ -3,13 +3,11 @@ package agent
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -29,6 +27,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -178,8 +177,11 @@ type dockerJob struct {
 	params agentwire.DockerParams
 	// set : les variables que l'ordre pose dans l'.env (le secret), vide si
 	// l'ordre ne change pas l'.env de la machine.
-	set    map[string]string
-	update bool
+	set map[string]string
+	// passwords : les mots de passe des adresses, par utilisateur ; ils ne
+	// vivent que le temps de l'ordre, seule leur empreinte s'écrit.
+	passwords []agentwire.AddressPassword
+	update    bool
 	// claimsSeat : le compose réclame la place du proxy ; l'agent l'a jugée
 	// permise par la forme de l'ordre, la note de l'agent juge le reste.
 	claimsSeat bool
@@ -235,13 +237,35 @@ func readDockerOrder(order judgedOrder, root string, update bool) (dockerJob, *a
 		}
 		secret = &typed
 	}
-	if !agentwire.CheckEnvChange(params.EnvChange, secret) {
+	if !isDockerSecretOf(params, secret) {
 		return dockerJob{}, bad
 	}
 	if secret != nil {
-		job.set = secret.Set
+		job.set, job.passwords = secret.Set, secret.Passwords
 	}
 	return job, nil
+}
+
+// isDockerSecretOf : le secret porte ce que l'ordre annonce, rien de plus.
+// Les valeurs de env_change.set, s'il en pose (agentwire.CheckEnvChange) ;
+// des mots de passe, s'ils sont annoncés, pour les utilisateurs des adresses
+// d'un ordre qui porte une route (agentwire.CheckPasswords). Un secret qui
+// ne porte rien est refusé.
+func isDockerSecretOf(params agentwire.DockerParams, secret *agentwire.DockerSecret) bool {
+	if secret == nil {
+		return agentwire.CheckEnvChange(params.EnvChange, nil) && !params.PasswordsSent
+	}
+	var values *agentwire.DockerSecret
+	if secret.Set != nil {
+		values = &agentwire.DockerSecret{Set: secret.Set}
+	}
+	if !agentwire.CheckEnvChange(params.EnvChange, values) {
+		return false
+	}
+	if !params.PasswordsSent {
+		return len(secret.Passwords) == 0 && values != nil
+	}
+	return params.Route != "" && agentwire.CheckPasswords(secret.Passwords, params.Addresses) == nil
 }
 
 // isDeployable : le dossier et les noms d'unité servent de noms de dossier,
@@ -692,7 +716,7 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	t.noteUp(ctx, job.trail, job.params.Project, env, upErr)
 	// Compose cite parfois une ligne de l'.env (une erreur de syntaxe) : ses
 	// valeurs sont masquées avant de partir au serveur.
-	lines = redactLines(lines, envSecrets(env, t.logger), redactedText)
+	lines = redactLines(lines, envSecrets(env, t.logger), redact.EnvMarker)
 	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
 	if upErr != nil {
 		captures := t.captureOf(ctx, job.params.Project, nil, dir, agentwire.CaptureDeployFailed)
@@ -701,7 +725,7 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
 	// Sans filet, l'ordre n'a pas de route (readDockerOrder) : celle d'une
 	// version d'avant se retire, il n'y a pas de santé à attendre pour cela.
-	return withLastLines(output, t.settleRoute(ctx, job.root, job.params.ServiceID, nil, "")), nil
+	return withLastLines(output, t.settleRoute(ctx, job.root, job.params.ServiceID, nil, "", nil)), nil
 }
 
 // markPrepared pose le témoin d'un dossier préparé : rien n'est lancé, le
@@ -798,16 +822,9 @@ func ensureDir(dir *os.Root, name string, mode fs.FileMode) error {
 	return nil
 }
 
-// Le masquage de l'.env dans la sortie de Compose. Une valeur plus courte que
-// minSecretBytes ne se masque pas : « true » ou « 8080 » effaceraient la
-// moitié de la sortie, et ne sont pas des secrets.
-const (
-	minSecretBytes = 6
-	redactedText   = "[.env]"
-	// Un .env relu sur la machine pour le masquage : la taille d'un secret
-	// d'ordre, avec de la marge.
-	maxEnvReadBytes = 2 * agentwire.MaxSecretBytes
-)
+// Un .env relu sur la machine pour le masquage : la taille d'un secret
+// d'ordre, avec de la marge.
+const maxEnvReadBytes = 2 * agentwire.MaxSecretBytes
 
 // envOf rend l'.env que Compose lit : celui de la machine, fusionné par
 // l'ordre s'il en change. Vide s'il n'y en a pas, ou s'il ne se lit pas comme
@@ -824,34 +841,13 @@ func envOf(dir *os.Root) string {
 	return string(content)
 }
 
-// envSecrets rend les valeurs d'un .env, les plus longues d'abord. Compose les
-// lit avec la bibliothèque dotenv, l'agent aussi : la valeur est celle que
-// Compose voit (commentaire coupé, guillemets ôtés, ${A} interpolé). Une valeur
-// sur plusieurs lignes compte entière et ligne par ligne, car la sortie de
-// Compose les cite séparément. Chaque valeur d'au moins minSecretBytes se
-// masque aussi en URL, en base64 et citée comme Compose la cite (%q).
+// envSecrets rend les formes à masquer des valeurs d'un .env (redact.Secrets).
+// Compose les lit avec la bibliothèque dotenv, l'agent aussi : la valeur est
+// celle que Compose voit (commentaire coupé, guillemets ôtés, ${A} interpolé).
 //
 // Si dotenv refuse le fichier, Compose le refusera aussi en citant ses lignes :
 // la lecture prudente masque tout ce qui suit le « = » de chaque ligne.
 func envSecrets(env string, logger *slog.Logger) []string {
-	var secrets []string
-	add := func(value string) {
-		if len(value) < minSecretBytes {
-			return
-		}
-		for _, form := range []string{
-			value,
-			url.QueryEscape(value),
-			url.PathEscape(value),
-			base64.StdEncoding.EncodeToString([]byte(value)),
-			base64.URLEncoding.EncodeToString([]byte(value)),
-			quotedWithoutQuotes(value),
-		} {
-			if !slices.Contains(secrets, form) {
-				secrets = append(secrets, form)
-			}
-		}
-	}
 	var values []string
 	parsed, err := envEntries(env)
 	if err != nil {
@@ -861,21 +857,12 @@ func envSecrets(env string, logger *slog.Logger) []string {
 	for _, value := range parsed {
 		values = append(values, value)
 	}
-	for _, value := range values {
-		add(value)
-		if strings.Contains(value, "\n") {
-			for line := range strings.Lines(value) {
-				add(strings.TrimRight(line, "\r\n"))
-			}
-		}
-	}
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	return secrets
+	return redact.Secrets(values)
 }
 
 // envMasking dit ce que envSecrets couvre de ce .env : CaptureMaskingEnv quand
 // chaque valeur l'est, CaptureMaskingPartial quand une valeur non vide est
-// sous minSecretBytes ou que dotenv refuse le fichier (lecture prudente).
+// sous redact.MinSecretBytes ou que dotenv refuse le fichier (lecture prudente).
 func envMasking(env string) string {
 	parsed, err := envEntries(env)
 	if err != nil {
@@ -884,7 +871,7 @@ func envMasking(env string) string {
 	for _, value := range parsed {
 		// Une valeur sur plusieurs lignes se masque ligne par ligne aussi.
 		for line := range strings.Lines(value) {
-			if line = strings.TrimRight(line, "\r\n"); line != "" && len(line) < minSecretBytes {
+			if line = strings.TrimRight(line, "\r\n"); line != "" && len(line) < redact.MinSecretBytes {
 				return agentwire.CaptureMaskingPartial
 			}
 		}
@@ -906,13 +893,6 @@ func readDotenv(env string, lookup dotenv.LookupFn) (map[string]string, error) {
 	return dotenv.UnmarshalBytesWithLookup([]byte(env), lookup)
 }
 
-// quotedWithoutQuotes rend la valeur comme Compose la cite dans ses erreurs
-// (%q), sans les guillemets extérieurs.
-func quotedWithoutQuotes(value string) string {
-	quoted := strconv.Quote(value)
-	return quoted[1 : len(quoted)-1]
-}
-
 // cautiousEnvValues lit un .env que dotenv refuse : tout ce qui suit le
 // premier « = » de chaque ligne, brut (rien n'est coupé comme commentaire), avec
 // et sans guillemets. Une ligne sans « = » compte entière, Compose la cite
@@ -932,16 +912,6 @@ func cautiousEnvValues(env string) []string {
 	return values
 }
 
-// redactText remplace chaque secret par marker dans une ligne de texte : la
-// seule définition du masquage, pour la sortie de Compose comme pour la
-// capture d'un échec.
-func redactText(text string, secrets []string, marker string) string {
-	for _, secret := range secrets {
-		text = strings.ReplaceAll(text, secret, marker)
-	}
-	return text
-}
-
 // redactLines remplace chaque secret (une valeur de l'.env, un mot de passe
 // restic) par marker dans la sortie.
 func redactLines(lines []agentwire.OutputLine, secrets []string, marker string) []agentwire.OutputLine {
@@ -950,7 +920,7 @@ func redactLines(lines []agentwire.OutputLine, secrets []string, marker string) 
 	}
 	redacted := make([]agentwire.OutputLine, 0, len(lines))
 	for _, line := range lines {
-		line.Line = redactText(line.Line, secrets, marker)
+		line.Line = redact.Text(line.Line, secrets, marker)
 		redacted = append(redacted, line)
 	}
 	return redacted

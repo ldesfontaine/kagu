@@ -93,9 +93,25 @@ export function VariablesTab({
     declare(withSecret(serviceFormOf(service), declaredSecret(variable.name, variable.required)), () => setAdding(null));
   };
 
-  // « Appliquer » : la déclaration seule. Aucune valeur de secret ne passe
-  // ici : la fenêtre n'en garde pas, faute d'endroit où les poser.
+  // « Appliquer » : la déclaration seule. Aucune valeur de secret ne passe ici.
   const paste = (changes: PasteChanges, unitName: string) => declare(withPaste(serviceFormOf(service), unitName, changes), () => setPasting(false));
+
+  // « Appliquer et déployer » : la déclaration, puis le déploiement qui porte
+  // les valeurs collées dans `variables`. Elles ne vivent que le temps de ce
+  // geste : ni état de la page, ni stockage, ni corps de la déclaration.
+  const pasteAndDeploy =
+    plan === null
+      ? undefined
+      : (changes: PasteChanges, unitName: string) =>
+          action.run(
+            () =>
+              saveThenDeploy(
+                plan.deployed,
+                () => saveDeclaredService(service.id, serviceRequestOf(withPaste(serviceFormOf(service), unitName, changes))),
+                (id, redeploy) => deployService(id, redeploy, changes.secretValues, ""),
+              ),
+            { topic: "directory", onDone: () => setPasting(false) },
+          );
 
   return (
     <Card>
@@ -108,7 +124,7 @@ export function VariablesTab({
       {putting !== null && (
         <PutDialog serviceID={service.id} name={putting} onClose={() => setPutting(null)} />
       )}
-      {pasting && <PasteEnvModal units={draft} variables={variables} busy={action.busy} failure={<Failure error={action.error} />} onApply={paste} onClose={() => setPasting(false)} />}
+      {pasting && <PasteEnvModal units={draft} variables={variables} busy={action.busy} failure={<Failure error={action.error} />} onApply={paste} onApplyAndDeploy={pasteAndDeploy} onClose={() => setPasting(false)} />}
     </Card>
   );
 }

@@ -25,11 +25,15 @@ type fakeDeclarations struct {
 	heldSubnets []string
 }
 
-func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, bool, error) {
-	return "", false, nil
+func (f *fakeDeclarations) OfferedVersion(context.Context, string) (string, string, bool, error) {
+	return "", "", false, nil
 }
 
-func (f *fakeDeclarations) SetUnitVersion(context.Context, string, string) error { return nil }
+func (f *fakeDeclarations) SetUnitImage(context.Context, string, string, string) error { return nil }
+
+func (f *fakeDeclarations) AnnounceImages(context.Context, string, directory.Service, directory.ImageVia) error {
+	return nil
+}
 
 func (f *fakeDeclarations) PurgeService(_ context.Context, serviceID string) error {
 	f.purged = append(f.purged, serviceID)
@@ -42,6 +46,10 @@ func (f *fakeDeclarations) AnnounceRestored(context.Context, string, directory.S
 
 func (f *fakeDeclarations) AnnounceRestoreRefused(context.Context, string, string, string) error {
 	return nil
+}
+
+func (f *fakeDeclarations) ProtectAddress(context.Context, string, string, directory.AddressProtection, string) (directory.Address, error) {
+	return directory.Address{}, nil
 }
 
 func (f *fakeDeclarations) HoldProxySubnet(_ context.Context, serviceID, subnet string) error {

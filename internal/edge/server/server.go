@@ -19,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/backup"
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/domain/exposure"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
@@ -33,6 +34,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/lifecycle"
 	"github.com/ldesfontaine/kagu/internal/fact/link"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/policy"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
@@ -197,6 +199,9 @@ type DirectoryService interface {
 	UpdateProject(ctx context.Context, id string, definition directory.ProjectDefinition) (directory.Project, error)
 	DeleteProject(ctx context.Context, id string) error
 	DeleteProjectPlan(ctx context.Context, id string) (deletion.Plan, error)
+	CreateEnvironment(ctx context.Context, projectID, name string) (directory.Environment, error)
+	DeleteEnvironment(ctx context.Context, id string) error
+	DeleteEnvironmentPlan(ctx context.Context, id string) (deletion.Plan, error)
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
@@ -214,6 +219,8 @@ type DirectoryService interface {
 	// autre service.
 	AddAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.Address, error)
 	RemoveAddress(ctx context.Context, serviceID, addressID string) error
+	// SetAddressNoIndex coche ou décoche « Ne pas indexer » (R-D5-20).
+	SetAddressNoIndex(ctx context.Context, serviceID, addressID string, noIndex bool) (directory.Address, error)
 	// SettlePublicURL éteint la ligne « à traiter » d'une public_url héritée :
 	// elle devient une adresse ou s'efface (ARB-84) ; SettlementOfPublicURL dit
 	// d'avance lequel des deux.
@@ -409,6 +416,28 @@ type SSHKeysService interface {
 	Matrix(ctx context.Context) ([]sshkeys.Snapshot, error)
 }
 
+// Ce que le serveur attend du composant exposure : les ports à l'écoute d'une
+// machine, chacun avec son explication du jour, et ce que l'opérateur en dit
+// (ports attendus, clés reconnues : le niveau 3 de E2).
+type ExposureService interface {
+	Machine(ctx context.Context, machineID string) ([]exposure.Port, error)
+	Recognized(ctx context.Context) (map[string]bool, error)
+	MarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol, note string) error
+	UnmarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol) error
+	RecogniseKey(ctx context.Context, fingerprint, label string) error
+	ForgetKey(ctx context.Context, fingerprint string) error
+	AcceptAll(ctx context.Context, machineID, note string) (exposure.Accepted, error)
+	// Review relit la machine après un relevé (agentapi).
+	Review(ctx context.Context, machineID string) error
+}
+
+// Ce que le serveur attend du composant osupdate : le relevé d'une machine,
+// que le signal de l'agent écrit (agentapi).
+type OSUpdatesService interface {
+	Record(ctx context.Context, machineID string, report osupdate.Report) error
+	Machine(ctx context.Context, machineID string) (osupdate.Snapshot, error)
+}
+
 // Ce que le serveur attend du composant systemdunits : le relevé d'une machine
 // et celui de toutes, pour l'état des unités déclarées. Le signal de l'agent
 // l'écrit (agentapi).
@@ -529,7 +558,9 @@ type Server struct {
 	auth         AuthService
 	actions      ActionService
 	sshKeys      SSHKeysService
+	exposure     ExposureService
 	systemd      SystemdUnitsService
+	osUpdates    OSUpdatesService
 	links        LinkService
 	proxmox      ProxmoxService
 	firewalls    FirewallService
@@ -625,8 +656,13 @@ type Options struct {
 	Actions ActionService
 	// SSHKeys garde le relevé des clés SSH autorisées ; voir api_sshkeys.go.
 	SSHKeys SSHKeysService
+	// Exposure dit ce qui écoute sur une machine et pourquoi ; voir
+	// api_exposure.go.
+	Exposure ExposureService
 	// Systemd garde le relevé des unités systemd ; voir api_systemd.go.
 	Systemd SystemdUnitsService
+	// OSUpdates garde les mises à jour du système en attente ; voir api_maintenance.go.
+	OSUpdates OSUpdatesService
 	// HostConnections garde qui joint les ports de l'hôte ; le signal l'écrit.
 	HostConnections agentapi.HostConnectionsService
 	// Listening rend les ports en écoute que le dernier signal a dits ; le
@@ -743,7 +779,9 @@ func New(opts Options) (*Server, error) {
 		auth:          opts.Auth,
 		actions:       opts.Actions,
 		sshKeys:       opts.SSHKeys,
+		exposure:      opts.Exposure,
 		systemd:       opts.Systemd,
+		osUpdates:     opts.OSUpdates,
 		links:         opts.Links,
 		proxmox:       opts.Proxmox,
 		firewalls:     opts.Firewalls,
@@ -786,7 +824,9 @@ func New(opts Options) (*Server, error) {
 		Actions:         opts.Actions,
 		SSHKeys:         opts.SSHKeys,
 		Systemd:         opts.Systemd,
+		OSUpdates:       opts.OSUpdates,
 		HostConnections: opts.HostConnections,
+		Exposure:        opts.Exposure,
 		Roles:           opts.Roles,
 		Host:            opts.Host,
 		Restic:          opts.ResticAgent,

@@ -72,3 +72,40 @@ func TestService_RefusesOutOfRangeAndBoundsMemory(t *testing.T) {
 		t.Errorf("%d sightings, want the bound %d", got, MaxSightingsPerMachine)
 	}
 }
+
+type listeningStoreSpy struct {
+	calls   int
+	last    []Listener
+	cleared bool
+}
+
+func (s *listeningStoreSpy) ReplaceListening(_ context.Context, _ string, listeners []Listener, _ time.Time) error {
+	s.calls++
+	s.last, s.cleared = listeners, listeners == nil
+	return nil
+}
+
+// Les ports vont en base à chaque relevé ; un relevé qui n'en dit rien efface,
+// un relevé refusé n'écrit rien.
+func TestService_ListeningGoesToTheStore(t *testing.T) {
+	service := New()
+	spy := &listeningStoreSpy{}
+	service.SetStore(spy)
+	ports := []Listener{{Port: 22, Reach: ReachAny}}
+	if err := service.Record(context.Background(), "m1", Report{Available: true, Listening: &ports}); err != nil {
+		t.Fatal(err)
+	}
+	if spy.calls != 1 || len(spy.last) != 1 || spy.last[0].Port != 22 {
+		t.Fatalf("le relevé n'est pas gardé : %+v", spy)
+	}
+	if err := service.Record(context.Background(), "m1", Report{Available: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !spy.cleared {
+		t.Error("un relevé sans ports doit tout effacer")
+	}
+	bad := []Listener{{Port: 0, Reach: ReachAny}}
+	if err := service.Record(context.Background(), "m1", Report{Available: true, Listening: &bad}); err == nil || spy.calls != 2 {
+		t.Errorf("un relevé hors bornes est refusé avant la base : %v, %d appel(s)", err, spy.calls)
+	}
+}

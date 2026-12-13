@@ -224,3 +224,22 @@ func TestCheck_DatesTheResultWithTheClockItIsGiven(t *testing.T) {
 		t.Fatalf("attendu %s, obtenu %s", checkNow, got)
 	}
 }
+
+// R-D5-20 : la sonde rend l'en-tête X-Robots-Tag de la réponse, ses valeurs
+// jointes ; rien quand la réponse n'en porte pas.
+func TestR_D5_20_TheCheckReadsTheRobotsHeaderOfTheAnswer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/preprod" {
+			w.Header().Add("X-Robots-Tag", "noindex, nofollow")
+			w.Header().Add("X-Robots-Tag", "googlebot: none")
+		}
+	}))
+	defer server.Close()
+
+	if got := check(httpTask(server.URL+"/preprod"), checkNow).RobotsTag; got != "noindex, nofollow, googlebot: none" {
+		t.Fatalf("préproduction : %q", got)
+	}
+	if got := check(httpTask(server.URL+"/"), checkNow).RobotsTag; got != "" {
+		t.Fatalf("production : %q, rien attendu", got)
+	}
+}

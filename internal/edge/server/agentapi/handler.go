@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
 	"github.com/ldesfontaine/kagu/internal/fact/sshkeys"
@@ -114,6 +115,12 @@ type HostConnectionsService interface {
 	Record(ctx context.Context, machineID string, report hostconn.Report) error
 }
 
+// Ce que l'agent attend du composant exposure : après un relevé des ports ou
+// des clés, la machine est relue pour ouvrir ou fermer ses deux alertes (E2).
+type ExposureReviewer interface {
+	Review(ctx context.Context, machineID string) error
+}
+
 // Ce que l'agent attend du composant role : le signal écrit ce que l'agent
 // reconnaît sur sa machine.
 type RolesService interface {
@@ -141,6 +148,12 @@ type RelayBroker interface {
 	Deliver(targetID, id string, head agentwire.ResticRelayHead, body io.Reader) error
 }
 
+// Ce que l'agent attend du composant osupdate : le signal écrit le relevé des
+// mises à jour du système de sa machine.
+type OSUpdatesService interface {
+	Record(ctx context.Context, machineID string, report osupdate.Report) error
+}
+
 type Options struct {
 	Logger     *slog.Logger
 	Machines   MachineService
@@ -153,10 +166,15 @@ type Options struct {
 	Systemd    SystemdUnitsService
 	// HostConnections garde qui joint les ports de l'hôte.
 	HostConnections HostConnectionsService
-	Roles           RolesService
-	Host            HostService
-	Restic          ResticService
-	Relay           RelayBroker
+	// Exposure relit la machine après un relevé de ports ou de clés ; nil est
+	// toléré.
+	Exposure ExposureReviewer
+	// OSUpdates garde les mises à jour du système en attente.
+	OSUpdates OSUpdatesService
+	Roles     RolesService
+	Host      HostService
+	Restic    ResticService
+	Relay     RelayBroker
 	// ClientAddress rend l'adresse du client telle que le serveur la résout,
 	// mandataires de confiance compris : la règle vit à la racine.
 	ClientAddress func(r *http.Request) string
@@ -175,6 +193,8 @@ type Handler struct {
 	sshKeys       SSHKeysService
 	systemd       SystemdUnitsService
 	hostConns     HostConnectionsService
+	exposure      ExposureReviewer
+	osUpdates     OSUpdatesService
 	roles         RolesService
 	host          HostService
 	restic        ResticService
@@ -199,6 +219,8 @@ func New(opts Options) *Handler {
 		sshKeys:       opts.SSHKeys,
 		systemd:       opts.Systemd,
 		hostConns:     opts.HostConnections,
+		exposure:      opts.Exposure,
+		osUpdates:     opts.OSUpdates,
 		roles:         opts.Roles,
 		host:          opts.Host,
 		restic:        opts.Restic,

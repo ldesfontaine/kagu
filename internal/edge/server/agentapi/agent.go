@@ -20,6 +20,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/role"
@@ -490,13 +491,39 @@ func (h *Handler) recordSignal(r *http.Request, machineID string, request agentw
 	if request.HostConnections != nil {
 		keep(agentwire.SectionHostConnections, h.recordHostConnections(ctx, machineID, *request.HostConnections), hostconn.ErrReportInvalid)
 	}
+	if request.SSHKeys != nil || request.HostConnections != nil {
+		h.reviewExposure(ctx, machineID)
+	}
 	if request.Restic != nil {
 		keep(agentwire.SectionRestic, h.recordRestic(ctx, machineID, *request.Restic), agentwire.ErrResticReportInvalid)
+	}
+	if request.OSUpdates != nil {
+		keep(agentwire.SectionOSUpdates, h.recordOSUpdates(ctx, machineID, *request.OSUpdates), osupdate.ErrReportInvalid)
 	}
 	if len(request.LogCaptures) > 0 {
 		keep(agentwire.SectionLogCaptures, h.recordLogCaptures(ctx, machineID, request.LogCaptures), action.ErrReportInvalid)
 	}
 	return rejected, failed
+}
+
+// reviewExposure relit ce que la machine montre, ports et clés, et ouvre ou
+// ferme ses alertes. Un échec se journalise : le relevé, lui, est écrit.
+func (h *Handler) reviewExposure(ctx context.Context, machineID string) {
+	if h.exposure == nil {
+		return
+	}
+	if err := h.exposure.Review(ctx, machineID); err != nil {
+		h.logger.Error("review exposure", "machine_id", machineID, "error", err)
+	}
+}
+
+// recordOSUpdates garde les mises à jour du système en attente ; sans
+// composant, la section est refusée.
+func (h *Handler) recordOSUpdates(ctx context.Context, machineID string, report osupdate.Report) error {
+	if h.osUpdates == nil {
+		return osupdate.ErrReportInvalid
+	}
+	return h.osUpdates.Record(ctx, machineID, report)
 }
 
 // recordLogCaptures écrit les captures de journal du signal ; sans composant

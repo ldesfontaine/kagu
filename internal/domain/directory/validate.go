@@ -363,6 +363,19 @@ func CheckVersion(version string) error {
 	return validateVersion(version)
 }
 
+// CheckImage juge l'image qu'un geste fait prendre à une unité conteneur : sa
+// version (CheckVersion) et son empreinte, vide ou de la forme sha256 que la
+// déclaration admet.
+func CheckImage(version, digest string) error {
+	if err := CheckVersion(version); err != nil {
+		return err
+	}
+	if digest != "" && !shape.Digest(digest) {
+		return ErrDigestInvalid
+	}
+	return nil
+}
+
 // « latest » ne dit pas quelle version tourne : la déclaration ne
 // permettrait plus de savoir si elle est à jour.
 func validateVersion(version string) error {
