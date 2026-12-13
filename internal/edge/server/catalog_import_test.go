@@ -338,14 +338,19 @@ func TestR_D6_15_AnImportedSVGOrAnOversizedPNGRefusesTheModelTheOthersEnter(t *t
 	}
 }
 
-// R-D6-15 : l'archive d'une version (la lecture officielle) n'admet toujours
-// pas d'image : elle vient avec T08-04, dans la recette et le lecteur ensemble.
-func TestR_D6_15_AReleaseArchiveStillRefusesImages(t *testing.T) {
+// R-D6-15 : l'archive d'une version (la lecture officielle) porte l'icône de
+// ses modèles, signée avec elle ; une icône hors borne refuse le modèle seul.
+func TestR_D6_15_AReleaseArchiveCarriesItsIcons(t *testing.T) {
 	archive := releasetest.CatalogArchiveOf(t, map[string]map[string][]byte{
 		"good": {"model.yml": []byte(syncModel("good", "1", "1.0.0")), "icon.png": pngOf(100)},
+		"huge": {"model.yml": []byte(syncModel("huge", "1", "1.0.0")), "icon.png": append(pngOf(100), make([]byte, catalog.MaxIconBytes)...)},
 	})
-	if _, err := catalog.ReadArchive(archive, manifest.CatalogRules()); err == nil {
-		t.Fatal("a release archive with an image is read")
+	read, err := catalog.ReadArchive(archive, manifest.CatalogRules())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read.Models) != 1 || read.Models[0].Name != "good" || read.Models[0].IconType != catalog.ImagePNG {
+		t.Fatalf("models %+v refusals %+v: only the model with an icon in bounds enters", read.Models, read.Refusals)
 	}
 }
 

@@ -12,7 +12,7 @@ const addressRequest: VerbRequest = {
   token_name: "agent",
   on_behalf_of: "",
   body: { host: "x.autre-domaine.example.org", path: "/" },
-  declaration: null,
+  declaration: null, adds: null,
   created_at: "2026-10-31T12:00:00Z",
   expires_at: "2026-10-31T12:15:00Z",
 };

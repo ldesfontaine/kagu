@@ -50,9 +50,14 @@ type declaredServiceJSON struct {
 	Mark string `json:"mark"`
 	// adopting : pris en main, pas encore démarré (directory.IsAdopted) ; la
 	// fiche garde alors le chemin vers « Prendre en main ».
-	Adopting  bool      `json:"adopting"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Adopting bool `json:"adopting"`
+	// model : le modèle du catalogue d'où le service vient (R-D6-2), null
+	// pour un service écrit à la main. first_account : l'avertissement de
+	// R-D6-14 (b), null quand l'application naît installée.
+	Model        *serviceModelJSON `json:"model"`
+	FirstAccount *firstAccountJSON `json:"first_account"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
 }
 
 // variableJSON : une variable secrète déclarée, dans la lecture d'un service
@@ -322,6 +327,27 @@ type publicationRequest struct {
 	Language     string `json:"language"`
 }
 
+// serviceModelJSON dit d'où vient un service installé : « nextcloud@4 », et
+// l'empreinte du modèle vue à l'installation.
+type serviceModelJSON struct {
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+	Digest  string `json:"digest"`
+}
+
+// firstAccountJSON : l'application n'est pas née installée, le premier venu
+// peut y créer le compte (R-D6-14 b) ; l'écran de fin et la tuile le disent.
+type firstAccountJSON struct {
+	Warning bool `json:"warning"`
+}
+
+func modelOf(found directory.Service) *serviceModelJSON {
+	if !found.Model.IsSet() {
+		return nil
+	}
+	return &serviceModelJSON{Name: found.Model.Name, Version: found.Model.Version, Digest: found.Model.Digest}
+}
+
 func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 	provides := httpx.ConvertAll(found.Provides, func(capability directory.Capability) string { return string(capability) })
 	units := httpx.ConvertAll(found.Units, unitToJSON)
@@ -345,6 +371,7 @@ func declaredServiceToJSON(found directory.Service) declaredServiceJSON {
 		ProjectID:       found.ProjectID,
 		Variables:       httpx.ConvertAll(directory.DeclaredVariables(found.Variables), variableToJSON),
 		Adopting:        directory.IsAdopted(found),
+		Model:           modelOf(found),
 		CreatedAt:       found.CreatedAt.UTC(),
 		UpdatedAt:       found.UpdatedAt.UTC(),
 	}
@@ -367,15 +394,23 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 		return nil, err
 	}
 	written := httpx.ConvertAll(services, declaredServiceToJSON)
-	for index := range written {
-		state := shown[written[index].ID]
-		if state.Known {
-			written[index].State = string(state.State)
+	warned, err := s.openFirstAccounts(ctx, services)
+	if err != nil {
+		return nil, err
+	}
+	for index, service := range services {
+		row := &written[index]
+		if warned[service.Model.Name] {
+			row.FirstAccount = &firstAccountJSON{Warning: true}
 		}
-		written[index].Mark = string(state.Mark)
-		for position := range written[index].Units {
-			if observation, ok := observed[written[index].Units[position].ID]; ok {
-				written[index].Units[position].Observed = observedUnitOf(observation)
+		state := shown[row.ID]
+		if state.Known {
+			row.State = string(state.State)
+		}
+		row.Mark = string(state.Mark)
+		for position := range row.Units {
+			if observation, ok := observed[row.Units[position].ID]; ok {
+				row.Units[position].Observed = observedUnitOf(observation)
 			}
 		}
 	}

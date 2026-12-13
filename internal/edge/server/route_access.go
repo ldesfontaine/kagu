@@ -97,6 +97,8 @@ func (s *Server) verbHandler(offered verb.Verb, next http.HandlerFunc) http.Hand
 		return s.askConfirmation(offered, next)
 	case offered.Bounded && offered.ID == verb.AddServiceAddress:
 		return s.boundedAddress(offered, next)
+	case offered.Bounded && offered.ID == verb.InstallCatalog:
+		return s.boundedInstall(offered, next)
 	case offered.Bounded && offered.ID == verb.RevertService:
 		return s.boundedRevert(offered, next)
 	case offered.Bounded:

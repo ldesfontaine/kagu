@@ -1,9 +1,9 @@
-import type { ModelAdds } from "../../api/catalog";
-import { useI18n, type Translate } from "../../i18n/context";
-import { formatBytes } from "../../lib/units";
-import { levelTone } from "../../lib/catalog";
-import { KeyValue, Note } from "../../components/Card";
-import { Pill } from "../../components/Pill";
+import type { ModelAdds } from "../api/catalog";
+import { useI18n, type Translate } from "../i18n/context";
+import { formatBytes } from "../lib/units";
+import { levelTone } from "../lib/catalog";
+import { KeyValue, Note } from "./Card";
+import { Pill } from "./Pill";
 
 // Ce que le modèle ajoute (06 §4.8, AddsList) : ce que le plan d'apply écrirait pour un
 // modèle, et ce que la machine choisie en dit. Le serveur juge le niveau de la

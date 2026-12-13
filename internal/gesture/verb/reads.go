@@ -138,6 +138,9 @@ func init() {
 		// Les textes de modèle n'ont pas encore la marque model_text (R-D6-13).
 		{ID: "catalog.list", Route: "GET /api/catalog", Reason: unlisted},
 		{ID: "catalog.model.read", Route: "GET /api/catalog/{name}", Reason: unlisted},
+		// T08-04 : le formulaire d'installation d'un modèle et son icône, même raison.
+		{ID: "catalog.assistant.read", Route: "GET /api/catalog/{name}/assistant", Reason: unlisted},
+		{ID: "catalog.icon.read", Route: "GET /api/catalog/{name}/icon", Reason: unlisted},
 		{ID: "backup.external_destination.delete_plan.read", Route: "GET /api/backups/external-destinations/{id}/delete-plan", Reason: closedGesture},
 		// Les étapes d'une restauration en place, geste de niveau 3 (R-SAUV-4).
 		{ID: "restic.restoration.steps.read", Route: "GET /api/machines/{id}/restic-backups/{backup}/restorations/{subject}", Reason: closedGesture},

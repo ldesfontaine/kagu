@@ -6,13 +6,14 @@ import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
 import { diffLines } from "../lib/lineDiff";
-import { declarationLine, declarationWording, deleteEnvironment, deleteProject, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
+import { declarationLine, declarationWording, deleteEnvironment, deleteProject, installCatalog, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
 import { DeleteMachineDialog } from "./DeleteMachineDialog";
 import { DeletePlanDialog } from "./DeletePlanDialog";
 import { Failure } from "./Failure";
+import { AddsList } from "./AddsList";
 import "./VerbRequestsCard.scss";
 
 // La carte « gestes à confirmer » de la vue d'ensemble : ce qu'un agent a
@@ -88,6 +89,21 @@ function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: (
         onClose={onClose}
       >
         <DeclarationDiff declaration={request.declaration} />
+      </ConfirmGesture>
+    );
+  }
+  if (request.verb === installCatalog) {
+    return (
+      <ConfirmGesture
+        confirm={{ mode: "request" }}
+        title={t("verb_request.install_title")}
+        question={`${requestPhrase(t, request)}. ${t("verb_request.install_question")}`}
+        confirmLabel={t("verb_request.install_confirm")}
+        perform={() => confirmVerbRequest(request.id)}
+        onDone={onClose}
+        onClose={onClose}
+      >
+        {request.adds === null ? <Note tone="danger">{t("verb_request.install_unread")}</Note> : <AddsList adds={request.adds} />}
       </ConfirmGesture>
     );
   }
