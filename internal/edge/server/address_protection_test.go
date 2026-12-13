@@ -196,3 +196,55 @@ func TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret(t *testing.T) {
 		}
 	}
 }
+
+// H1 (T07-09) : un mot de passe refusé à l'envoi (ici le service est occupé
+// par un redéploiement) n'écrit pas l'utilisateur en base : sinon la route du
+// déploiement suivant demanderait un mot de passe que la machine n'a jamais
+// reçu, et fermerait l'adresse à tout le monde.
+func TestR_D5_21_ARefusedPasswordLeavesNoUserInTheDatabase(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+
+	redeployed := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+wiki+"/actions/redeploy", map[string]any{})
+	if redeployed.Code != http.StatusCreated {
+		t.Fatalf("redeploy: %d %s", redeployed.Code, redeployed.Body.String())
+	}
+	addresses, err := server.db.ListAddresses(context.Background(), wiki)
+	if err != nil || len(addresses) != 1 {
+		t.Fatalf("addresses %+v, %v", addresses, err)
+	}
+	path := "/api/directory/services/" + wiki + "/addresses/" + addresses[0].ID + "/protection"
+	refused := callAPI(server.Server, http.MethodPut, path, map[string]any{"basic_user": "client", "password": addressSecret})
+	if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "deploy.service_busy") {
+		t.Fatalf("protect while busy: %d %s", refused.Code, refused.Body.String())
+	}
+	if strings.Contains(refused.Body.String(), addressSecret) {
+		t.Fatalf("the refusal carries the password: %s", refused.Body.String())
+	}
+	stored, err := server.db.ListAddresses(context.Background(), wiki)
+	if err != nil || len(stored) != 1 || stored[0].BasicUser != "" {
+		t.Fatalf("the refused user was written: %+v, %v", stored, err)
+	}
+}
+
+// H1, côté positif : l'utilisateur est écrit en base une fois l'ordre parti, et
+// l'ordre porte déjà la route avec lui.
+func TestR_D5_21_TheUserIsWrittenOnceTheOrderHasLeft(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+
+	sent := protect(t, server, wiki, map[string]any{"basic_user": "client", "password": addressSecret})
+	if sent.Run == nil {
+		t.Fatal("the password left no order")
+	}
+	params := paramsOf(t, nextOrder(t, session))
+	if len(params.Addresses) != 1 || params.Addresses[0].BasicUser != "client" || !params.PasswordsSent {
+		t.Fatalf("the order does not carry the user: %+v", params)
+	}
+	stored, err := server.db.ListAddresses(context.Background(), wiki)
+	if err != nil || len(stored) != 1 || stored[0].BasicUser != "client" {
+		t.Fatalf("the user was not written: %+v, %v", stored, err)
+	}
+}

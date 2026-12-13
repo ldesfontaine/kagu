@@ -186,6 +186,10 @@ func (w *world) AnnounceRestored(context.Context, string, directory.ServiceDefin
 
 func (w *world) AnnounceRestoreRefused(context.Context, string, string, string) error { return nil }
 
+func (w *world) JudgeAddressProtection(context.Context, string, string, directory.AddressProtection, string) (directory.Service, directory.Address, error) {
+	return directory.Service{}, directory.Address{}, nil
+}
+
 func (w *world) ProtectAddress(context.Context, string, string, directory.AddressProtection, string) (directory.Address, error) {
 	return directory.Address{}, nil
 }

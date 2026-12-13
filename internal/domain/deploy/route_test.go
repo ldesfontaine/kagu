@@ -282,3 +282,18 @@ func TestR_D5_12_TheRouteIsPartOfTheVersion(t *testing.T) {
 		}
 	})
 }
+
+// M11 (T07-09) : une adresse qui demande le SSO quand la machine n'en a plus
+// (retiré, ou deux déclarés) est refusée sous la clé du SSO, pas sous le refus
+// générique d'une adresse qui ne s'écrit pas.
+func TestR_D5_21_AnAddressAskingForAMissingSSONamesTheSSOInTheRefusal(t *testing.T) {
+	asking := routed("wiki.example.fr", "/", "app", 80)
+	asking.SSO = true
+	_, err := deploy.RouteAddressesOf([]directory.Address{asking}, nil)
+	if !errors.Is(err, directory.ErrAddressSSOUnavailable) || errors.Is(err, deploy.ErrAddressUnroutable) {
+		t.Fatalf("err %v, want %v", err, directory.ErrAddressSSOUnavailable)
+	}
+	if _, err := deploy.RouteAddressesOf([]directory.Address{asking}, &directory.SSOGuard{Product: "authelia", Container: "auth-app-1"}); err != nil {
+		t.Fatalf("with a SSO: %v", err)
+	}
+}
