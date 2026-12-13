@@ -91,6 +91,10 @@ const (
 	// reconnues (R-E2-4). Une alerte par machine chacune.
 	KindPortUnexplained Kind = "port_unexplained"
 	KindSSHKeyUnknown   Kind = "ssh_key_unknown"
+	// Une mise à jour de sécurité, ou un redémarrage, attend depuis
+	// osupdate.AlertAfter (R-E1-9). Une alerte par machine chacune.
+	KindOSSecurityPending Kind = "os_security_pending"
+	KindOSRebootPending   Kind = "os_reboot_pending"
 )
 
 // Kinds liste le catalogue, dans l'ordre des écrans.
@@ -101,7 +105,7 @@ func Kinds() []Kind {
 		KindCertExpiring, KindCertExpired, KindCertUntrusted, KindDiskFull, KindCPUHigh, KindMemoryHigh, KindAgentRolledBack, KindServiceRolledBack,
 		KindBackupStale, KindBackupFailed, KindRestoreTestStale, KindSourceUnprotected, KindTargetFull, KindTargetUnreachable,
 		KindTOTPLocked, KindClockUnsynced, KindReleaseKeyRetired, KindCatalogImportSetAside,
-		KindPortUnexplained, KindSSHKeyUnknown,
+		KindPortUnexplained, KindSSHKeyUnknown, KindOSSecurityPending, KindOSRebootPending,
 	}
 }
 

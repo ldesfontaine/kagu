@@ -4358,6 +4358,16 @@ passe à `lists_stale`, même si l'agent ne dit plus rien. Un échec d'`apt` co�
 une colonne de plus (`reason`), que la fiche d'E1 ne listait pas : sans elle,
 un échec se relirait comme zéro mise à jour.
 
+**Deux alertes, une par machine** (catégorie `machines`, attention), jugées
+par `osupdate.Service` juste après chaque relevé gardé (R-E1-9) :
+`os_security_pending` quand `security_since` date de 7 jours ou plus,
+`os_reboot_pending` quand `reboot_since` en date ; chacune se ferme au relevé
+qui ne voit plus l'attente. **Seul un relevé `observed` juge** : un relevé
+absent, `not_observed` ou `lists_stale` ne ferme rien et n'ouvre rien (R-E1-6).
+Coût, dit franchement : une machine dont l'agent se tait garde son alerte
+ouverte, et une machine muette depuis son premier relevé n'en ouvre jamais ;
+`machine_lost` est là pour le silence.
+
 ### Ce que l'écran en fait
 
 L'onglet **Entretien** de la fiche machine lit la route ci-dessus et n'écrit
@@ -6751,7 +6761,7 @@ liste vit dans `internal/domain/alert`.
 
    | Catégorie | Types d'alerte |
    | --- | --- |
-   | `machines` | `machine_lost`, `disk_full`, `cpu_high`, `memory_high`, `clock_unsynced`, `port_unexplained`, `ssh_key_unknown` |
+   | `machines` | `machine_lost`, `disk_full`, `cpu_high`, `memory_high`, `clock_unsynced`, `port_unexplained`, `ssh_key_unknown`, `os_security_pending`, `os_reboot_pending` |
    | `services` | `service_down`, `service_unhealthy`, `service_restart` |
    | `jobs` | `job_late`, `job_failed` |
    | `probes` | `probe_down`, `probe_password_removed`, `cert_expiring`, `cert_expired`, `cert_untrusted` |
@@ -6779,6 +6789,8 @@ liste vit dans `internal/domain/alert`.
 | Modèle importé écarté par un officiel | `catalog.Service.Sync` (`alert.Engine.CatalogImportSetAside`), au démarrage de `serve` et après chaque import de version | un modèle officiel porte le nom d'un modèle importé (R-D6-4, ARB-103) : une alerte **par nom**, objet « serveur » (`server`) nommé par le modèle ; la cause dit le nom | **jamais** : l'officiel ne repart pas ; la lire (acquittement) la sort du compteur, elle reste ouverte et dans « À traiter » | attention |
 | Port non expliqué | `exposure` (`alert.Engine.PortsUnexplained`), après chaque relevé de ports ou de clés et chaque geste de « Ce qui écoute » | un port à l'écoute que ni service, ni Docker, ni Kagu, ni l'opérateur n'explique, vu par deux relevés de suite (R-E2-3) ; une alerte **par machine**, qui liste les ports | le relevé suivant ne voit plus rien d'inexpliqué, ou le marquage « attendu » | attention |
 | Clé SSH non reconnue | `exposure` (`alert.Engine.SSHKeysUnknown`), même passage | une empreinte autorisée sur la machine n'est pas dans la liste des clés reconnues (R-E2-4) ; une alerte **par machine** (décision de Lucas, Q-T10-10-1 : danger) | toutes les clés reconnues ; une clé reconnue retirée de la liste la rouvre | danger |
+| Sécurité en attente (`os_security_pending`) | `osupdate.Service`, à chaque relevé reçu (`alert.Engine.SecurityPending`) | `security_since` date de **7 jours ou plus** (`osupdate.AlertAfter`, R-E1-9) ; une alerte **par machine**, le compte et l'ancienneté dans le texte | le relevé suivant ne voit plus de sécurité en attente | attention |
+| Redémarrage en attente (`os_reboot_pending`) | `osupdate.Service`, même passage | `reboot_since` date de **7 jours ou plus** ; une alerte par machine | le relevé suivant voit le bon noyau en marche | attention |
 | Code à six chiffres suspendu | `auth`, au code faux qui atteint le seuil (5 d'affilée par défaut) | la suspension commence ; un nouvel échec pendant elle ne rouvre rien ; l'alerte nomme la source du dernier code faux et l'heure de la fin | `admin unlock`, un code juste ou le retrait du code (pas l'échéance seule) | danger |
 | Mémoire presque pleine | `resource`, à chaque lecture | la moyenne de la fenêtre (**15 min**) atteint **90 %** ; aggravée à **95 %**. Réglable, globalement et par machine | idem, sous 85 % par défaut | attention → danger |
 | Agent revenu à la version précédente | `action`, au rapport de l'agent | la mise à jour n'a pas été confirmée à temps (`timeout`) ou a planté (`crash`) : l'agent est revenu seul à la précédente ; la remise en état qui échoue à son tour (`failed`) | une mise à jour ou un retour arrière confirmé sur cette machine | attention, danger si la remise en état a échoué |
