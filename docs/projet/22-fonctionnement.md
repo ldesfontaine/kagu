@@ -8834,8 +8834,8 @@ chaque lecture, dans cet ordre, et s'arrête à la première qui répond.
 
 | Ordre | Explication (`explained_by.kind`) | Ce qui la porte |
 | --- | --- | --- |
-| 1 | `service` | Un service déclaré de la machine publie ce port (port déclaré avec son protocole, ou conteneur du service qui le publie) |
-| 2 | `docker` | Un conteneur vivant de la machine le publie, déclaré ou non |
+| 1 | `service` | Un service déclaré de la machine publie ce port (port déclaré avec son protocole, ou conteneur du service qui le publie) ; l'écoute a une portée que la publication couvre : un port publié sur la boucle locale seule n'explique qu'une écoute de la boucle locale |
+| 2 | `docker` | Un conteneur vivant de la machine le publie, déclaré ou non ; l'écoute a une portée que la publication couvre : un port publié sur la boucle locale seule n'explique qu'une écoute de la boucle locale |
 | 3 | `product` | Le port de l'interface (celui de `listen`, à sa portée d'écoute) sur la machine Kagu ; 80 et 443 TCP sur une machine qui porte le proxy |
 | 4 | `expected` | L'opérateur l'a marqué « attendu » sur cette machine (port et protocole, quelle que soit la portée) ; sa note est rendue dans `explained_by.note` |
 | — | `unexplained` | Rien ne l'explique : ce n'est pas un jugement, c'est l'absence de réponse |

@@ -155,6 +155,8 @@ func publication(declared string, origin Origin) (published, target int, protoco
 type HostPort struct {
 	Port     int
 	Protocol string
+	// Loopback : publié sur la boucle locale seule (« 127.0.0.1:… »).
+	Loopback bool
 }
 
 // DeclaredHostPortsOver rend les ports de l'hôte, TCP et UDP, que les unités
@@ -165,7 +167,7 @@ func (d ServiceDefinition) DeclaredHostPortsOver() []HostPort {
 	for _, unit := range d.Units {
 		for _, declared := range unit.Ports {
 			if port, _, protocol, found := publication(declared, d.Origin); found {
-				ports = append(ports, HostPort{Port: port, Protocol: protocol})
+				ports = append(ports, HostPort{Port: port, Protocol: protocol, Loopback: strings.HasPrefix(declared, shape.LoopbackPort)})
 			}
 		}
 	}
