@@ -22,6 +22,7 @@ import (
 
 var (
 	ErrAddressSSOUnavailable     = refusal.Conflict("address.sso_unavailable", "no SSO that can guard an address runs on the machine of the service")
+	ErrAddressSSOGuardsItself    = refusal.Conflict("address.sso_guards_itself", "an address of the service that provides the SSO cannot be guarded by it: its sign-in page would lock itself")
 	ErrAddressPasswordWithSSO    = refusal.Conflict("address.password_with_sso", "the machine of the service has a SSO: protect the address by the SSO, not by a password")
 	ErrAddressBasicUserInvalid   = refusal.Invalid("address.basic_user_invalid", "the user name holds lowercase letters, digits and dashes, and starts with a letter or a digit")
 	ErrAddressPasswordInvalid    = refusal.Invalid("address.password_invalid", "the password holds 12 characters or more, 72 bytes at most, on one line")
@@ -141,20 +142,31 @@ func (d *Directory) SetAddressNoIndex(ctx context.Context, serviceID, addressID 
 	return before, nil
 }
 
+// JudgeAddressProtection juge, sans rien écrire, ce que ProtectAddress
+// écrirait, et rend le service et l'adresse d'avant. Un envoi qui doit partir
+// avant l'écriture (deploy.ProtectAddress) juge ici, puis écrit après.
+func (d *Directory) JudgeAddressProtection(ctx context.Context, serviceID, addressID string, protection AddressProtection, password string) (Service, Address, error) {
+	service, before, err := d.serviceAddress(ctx, serviceID, addressID)
+	if err != nil {
+		return Service{}, Address{}, err
+	}
+	machineServices, err := d.store.ListDeclaredServices(ctx, Filter{MachineID: service.MachineID})
+	if err != nil {
+		return Service{}, Address{}, err
+	}
+	if err := JudgeProtection(service, before, protection, password, ProtectionOfferOf(machineServices)); err != nil {
+		return Service{}, Address{}, err
+	}
+	return service, before, nil
+}
+
 // ProtectAddress pose le SSO ou l'utilisateur d'une adresse (niveau 3 : la
 // personne connectée, aucun jeton). password n'est que jugé, jamais écrit ni
 // audité : pour une adresse que Kagu route, l'appelant l'envoie dans le
 // secret de l'ordre (R-D5-21). Il rend l'adresse écrite.
 func (d *Directory) ProtectAddress(ctx context.Context, serviceID, addressID string, protection AddressProtection, password string) (Address, error) {
-	service, before, err := d.serviceAddress(ctx, serviceID, addressID)
+	service, before, err := d.JudgeAddressProtection(ctx, serviceID, addressID, protection, password)
 	if err != nil {
-		return Address{}, err
-	}
-	machineServices, err := d.store.ListDeclaredServices(ctx, Filter{MachineID: service.MachineID})
-	if err != nil {
-		return Address{}, err
-	}
-	if err := JudgeProtection(before, protection, password, ProtectionOfferOf(machineServices)); err != nil {
 		return Address{}, err
 	}
 	after := before
@@ -171,17 +183,20 @@ func (d *Directory) ProtectAddress(ctx context.Context, serviceID, addressID str
 	return after, nil
 }
 
-// JudgeProtection est le juge unique de ce qu'on demande devant une adresse.
+// JudgeProtection est le juge unique de ce qu'on demande devant une adresse
+// du service donné.
 // Le SSO et le mot de passe ne vont pas ensemble ; chacun n'est admis que
 // si la fiche l'offre (un mot de passe déjà posé peut toujours se retirer).
 // Un mot de passe ne part que vers une adresse que Kagu route ; un nouvel
 // utilisateur d'une telle adresse l'exige.
-func JudgeProtection(address Address, protection AddressProtection, password string, offer ProtectionOffer) error {
+func JudgeProtection(service Service, address Address, protection AddressProtection, password string, offer ProtectionOffer) error {
 	switch {
 	case protection.SSO && protection.BasicUser != "":
 		return ErrAddressPasswordWithSSO
 	case protection.SSO && !offer.SSO:
 		return ErrAddressSSOUnavailable
+	case protection.SSO && slices.Contains(service.Provides, CapabilitySSO):
+		return ErrAddressSSOGuardsItself
 	case protection.BasicUser != "" && !offer.Password:
 		return ErrAddressPasswordWithSSO
 	case protection.BasicUser != "" && !htpasswd.IsUser(protection.BasicUser):
