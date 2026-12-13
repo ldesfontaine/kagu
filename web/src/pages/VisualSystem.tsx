@@ -40,6 +40,7 @@ import type { MenuAction } from "../components/MoreMenu";
 import { ObjectHead } from "../components/ObjectHead";
 import { PageHead } from "../components/PageHead";
 import { Dot, Pill } from "../components/Pill";
+import { RecognitionPill } from "../components/RecognitionPill";
 import { RightPill } from "../components/RightPill";
 import { RightsList } from "../components/RightsList";
 import { SearchBox } from "../components/SearchBox";
@@ -370,6 +371,8 @@ export function VisualSystem() {
               <RightPill state="missing" />
               <RightPill state="unavailable" />
               <RightPill state="unknown" />
+              <RecognitionPill recognized />
+              <RecognitionPill recognized={false} />
               <StatusPill word={t("state.online")} tone="ok" />
               <StatusPill word={t("visual.states.unknown_tone")} tone="degraded" />
               <ServiceMark mark="unmanaged" />

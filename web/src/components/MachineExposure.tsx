@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useMachineExposure, type ListeningPort } from "../api/exposure";
 import type { SSHAccount } from "../api/sshkeys";
-import type { Machine } from "../api/machines";
+import type { Account, Machine } from "../api/machines";
 import { useT } from "../i18n/context";
 import { explanationWords, isUnexplained, listeningCommand, reachWords, unreadableReason } from "../lib/exposure";
 import { describeAccount } from "../lib/machines";
@@ -12,6 +12,7 @@ import { Card, CardBody, CardHeader } from "./Card";
 import { CommandLine } from "./Copy";
 import { Failure } from "./Failure";
 import { Pill } from "./Pill";
+import { RecognitionPill } from "./RecognitionPill";
 import { Table } from "./Table";
 import "./MachineExposure.scss";
 
@@ -37,7 +38,7 @@ export function MachineExposure({ machine }: { machine: Machine }) {
       </Card>
       <Card className="scroll-x">
         <CardHeader title={t("exposure.keys_title")} />
-        <KeyTable accounts={report.ssh.accounts} agentAccount={describeAccount(machine.agent?.run_as ?? null)} />
+        <KeyTable accounts={report.ssh.accounts} agent={machine.agent?.run_as ?? null} />
       </Card>
     </div>
   );
@@ -92,12 +93,20 @@ function PortRow({ port }: { port: ListeningPort }) {
 function ExplainedBy({ port }: { port: ListeningPort }) {
   const t = useT();
   const [shown, setShown] = useState(false);
-  const { kind, service_name: serviceName } = port.explained_by;
+  const { kind, service_name: serviceName, note } = port.explained_by;
   if (kind === "service") {
     return <span>{t("exposure.by_service", serviceName)}</span>;
   }
   if (kind === "docker" || kind === "product") {
     return <span>{t(explanationWords[kind])}</span>;
+  }
+  if (kind === "expected") {
+    return (
+      <span>
+        {t(explanationWords[kind])}
+        {note !== "" && <span className="secondary"> · {note}</span>}
+      </span>
+    );
   }
   const command = isUnexplained(port) ? listeningCommand(port.port) : null;
   return (
@@ -113,7 +122,7 @@ function ExplainedBy({ port }: { port: ListeningPort }) {
   );
 }
 
-function KeyTable({ accounts, agentAccount }: { accounts: SSHAccount[]; agentAccount: string | null }) {
+function KeyTable({ accounts, agent }: { accounts: SSHAccount[]; agent: Account | null }) {
   const t = useT();
   if (accounts.length === 0) {
     return <NotReported />;
@@ -126,11 +135,12 @@ function KeyTable({ accounts, agentAccount }: { accounts: SSHAccount[]; agentAcc
           <th>{t("ssh.col_fingerprint")}</th>
           <th>{t("ssh.col_type")}</th>
           <th>{t("ssh.col_comment")}</th>
+          <th>{t("ssh.recognized")}</th>
         </tr>
       </thead>
       <tbody>
         {accounts.map((account) => (
-          <AccountRows key={account.name} account={account} agentAccount={agentAccount} />
+          <AccountRows key={account.name} account={account} agent={agent} />
         ))}
       </tbody>
     </Table>
@@ -148,14 +158,14 @@ function NotReported() {
 
 // Un compte : une ligne par clé ; sans clé à montrer, une ligne qui dit
 // pourquoi. « Non lisible » n'est jamais « aucune clé » (R-E2-6).
-function AccountRows({ account, agentAccount }: { account: SSHAccount; agentAccount: string | null }) {
+function AccountRows({ account, agent }: { account: SSHAccount; agent: Account | null }) {
   const t = useT();
   if (isUnreadable(account.state)) {
     return (
       <tr>
         <td>{account.name}</td>
-        <td colSpan={3}>
-          <Pill tone="neutral">{t("exposure.unreadable")}</Pill> <span className="secondary">{unreadableReason(t, account, agentAccount)}</span>
+        <td colSpan={4}>
+          <Pill tone="neutral">{t("exposure.unreadable")}</Pill> <span className="secondary">{unreadableReason(t, account, agent)}</span>
         </td>
       </tr>
     );
@@ -164,8 +174,8 @@ function AccountRows({ account, agentAccount }: { account: SSHAccount; agentAcco
     return (
       <tr>
         <td>{account.name}</td>
-        <td colSpan={3} className="secondary">
-          {stateSentence(t, account.state, agentAccount)}
+        <td colSpan={4} className="secondary">
+          {stateSentence(t, account.state, describeAccount(agent))}
         </td>
       </tr>
     );
@@ -180,6 +190,9 @@ function AccountRows({ account, agentAccount }: { account: SSHAccount; agentAcco
           </td>
           <td className="num">{key.type}</td>
           <td>{key.comment}</td>
+          <td>
+            <RecognitionPill recognized={key.recognized} />
+          </td>
         </tr>
       ))}
     </>

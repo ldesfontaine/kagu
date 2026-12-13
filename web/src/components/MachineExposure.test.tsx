@@ -20,14 +20,14 @@ function account(name: string, state: SSHAccount["state"], keys: SSHAccount["key
   return { name, uid: 0, state, truncated: false, ignored: 0, keys };
 }
 
-function port(number: number, kind: "service" | "docker" | "product" | "unexplained") {
+function port(number: number, kind: "service" | "docker" | "product" | "expected" | "unexplained", note = "") {
   return {
     port: number,
     protocol: "tcp" as const,
     reach: "any" as const,
     account: "",
     verdict: "listening" as const,
-    explained_by: { kind, service_id: "", service_name: kind === "service" ? "wiki" : "" },
+    explained_by: { kind, service_id: "", service_name: kind === "service" ? "wiki" : "", note },
     first_seen_at: "",
     seen_count: 1,
     collected_at: "",
@@ -59,7 +59,7 @@ test("un compte sans fichier dit « aucun fichier », ce qui n'est pas « non li
 
 test("un commentaire de clé et un nom de compte s'affichent en texte brut", () => {
   const hostile = "<img src=x onerror=alert(1)>";
-  const key = { file: "authorized_keys", fingerprint: "SHA256:abcdefghijklmnop", type: "ssh-ed25519", bits: 256, comment: hostile, options: [] };
+  const key = { file: "authorized_keys", fingerprint: "SHA256:abcdefghijklmnop", type: "ssh-ed25519", bits: 256, comment: hostile, options: [], recognized: false };
   setExposure([], [account(hostile, "read", [key])]);
   const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
   expect(markup).not.toContain("<img");
@@ -86,4 +86,30 @@ test("un port non entier reçu ne produit aucun bouton ni commande", () => {
   const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
   expect(markup).not.toContain("exposure.see_listener");
   expect(markup).not.toContain("reboot'");
+});
+
+test("un port attendu dit « attendu » et sa note, sans orange ni commande", () => {
+  setExposure([port(51820, "expected", "WireGuard")], []);
+  const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
+  expect(markup).toContain("exposure.by_expected");
+  expect(markup).toContain("WireGuard");
+  expect(markup).not.toContain("pill-warn");
+  expect(markup).not.toContain("exposure.see_listener");
+});
+
+function keyOf(recognized: boolean) {
+  return { file: "authorized_keys", fingerprint: "SHA256:abcdefghijklmnop", type: "ssh-ed25519", bits: 256, comment: "portable", options: [], recognized };
+}
+
+test("une clé reconnue porte la pastille « reconnue »", () => {
+  setExposure([], [account("alice", "read", [keyOf(true)])]);
+  const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
+  expect(markup).toContain('<span class="pill pill-ok"><span class="pill-label">ssh.recognized</span></span>');
+  expect(markup).not.toContain("ssh.unrecognized");
+});
+
+test("une clé non reconnue porte la pastille orange « non reconnue »", () => {
+  setExposure([], [account("alice", "read", [keyOf(false)])]);
+  const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
+  expect(markup).toContain('<span class="pill pill-warn" title="ssh.unrecognized_hint"><span class="pill-label">ssh.unrecognized</span></span>');
 });

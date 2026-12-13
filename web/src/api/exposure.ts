@@ -7,13 +7,16 @@ import type { SSHReport } from "./sshkeys";
 
 export type PortReach = "loopback" | "any" | "address";
 
-// Par quoi un port est expliqué ; « unexplained » : rien ne l'explique.
-export type ExplanationKind = "service" | "docker" | "product" | "unexplained";
+// Par quoi un port est expliqué ; « expected » : marqué attendu par
+// l'opérateur ; « unexplained » : rien ne l'explique.
+export type ExplanationKind = "service" | "docker" | "product" | "expected" | "unexplained";
 
-export interface PortExplanation {
+// La note n'est remplie que pour « expected » : texte brut.
+interface PortExplanation {
   kind: ExplanationKind;
   service_id: string;
   service_name: string;
+  note: string;
 }
 
 // Un port à l'écoute. Le verdict est toujours « écoute » : Kagu ne voit pas le

@@ -1,6 +1,8 @@
 import type { ExplanationKind, ListeningPort, PortReach } from "../api/exposure";
+import type { Account } from "../api/machines";
 import type { SSHAccount } from "../api/sshkeys";
 import type { Translate } from "../i18n/context";
+import { describeAccount } from "./machines";
 import { stateSentence } from "./sshkeys";
 
 const highestPort = 65535;
@@ -30,13 +32,15 @@ export const reachWords: Record<PortReach, string> = {
 export const explanationWords: Record<Exclude<ExplanationKind, "service" | "unexplained">, string> = {
   docker: "exposure.by_docker",
   product: "exposure.by_product",
+  expected: "exposure.by_expected",
 };
 
-// La raison d'un compte non lisible. root, sous un agent qui n'est pas root,
-// le dit en propres termes ; les autres reprennent la phrase de l'onglet SSH.
-export function unreadableReason(t: Translate, account: SSHAccount, agentAccount: string | null): string {
-  if (account.name === "root" && account.state === "denied") {
+// La raison d'un compte non lisible. root, sous un agent connu qui n'est pas
+// root, le dit en propres termes (R-E2-6) ; un agent root ou inconnu reprend
+// la phrase de l'onglet SSH.
+export function unreadableReason(t: Translate, account: SSHAccount, agent: Account | null): string {
+  if (account.name === "root" && account.state === "denied" && agent !== null && agent.uid !== 0) {
     return t("exposure.root_not_root");
   }
-  return stateSentence(t, account.state, agentAccount);
+  return stateSentence(t, account.state, describeAccount(agent));
 }

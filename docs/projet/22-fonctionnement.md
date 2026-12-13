@@ -8878,14 +8878,13 @@ onglet fixe) lit cette route et montre deux tableaux.
 
 | Tableau | Colonnes | Cas dit à l'écran |
 | --- | --- | --- |
-| Ports | port, protocole, portée, expliqué par | Aucun port relevé : « non observé » (l'API ne distingue pas un agent muet d'une liste vide) |
-| Clés | compte, empreinte, type, commentaire | Compte `denied`, `unsafe` ou `too_large` : « non lisible » et sa raison, jamais « aucune clé » (R-E2-6) ; root sous un agent qui n'est pas root : « L'agent n'est pas root. » |
+| Ports | port, protocole, portée, expliqué par : service, Docker, {product}, attendu (avec sa note), ou rien en orange | Aucun port relevé : « non observé » (l'API ne distingue pas un agent muet d'une liste vide) |
+| Clés | compte, empreinte, type, commentaire, reconnue ou non | Compte `denied`, `unsafe` ou `too_large` : « non lisible » et sa raison, jamais « aucune clé » (R-E2-6) ; root sous un agent connu dont l'uid n'est pas 0 : « L'agent n'est pas root. » ; agent root ou inconnu : la phrase de l'onglet SSH |
 
 Sur un port non expliqué (pastille orange), « Voir ce qui écoute » montre
 `sudo ss -ltnup 'sport = :<port>'` à copier. Le texte est fixe ; le port n'entre
 dans la commande que s'il est un entier de 1 à 65535 (`listeningCommand`,
-R-E2-8). Les colonnes « attendu » et « reconnue » viendront avec T10-10. Le nom
-d'un compte et le commentaire d'une clé s'affichent en texte brut.
+R-E2-8). Le nom d'un compte et le commentaire d'une clé s'affichent en texte brut.
 
 ## Comment les liens se stockent
 
