@@ -334,15 +334,27 @@ func (c AddressChecker) judgeCertificate(ctx context.Context, host string, now t
 }
 
 // expectedStatusOf : la sonde part sans identifiants ; une adresse à mot de
-// passe qui répond autre chose que 401 n'est pas protégée (R-D5-21).
+// passe qui répond autre chose que 401 n'est pas protégée (R-D5-21). Une
+// adresse derrière le SSO renvoie au portail (302) ou refuse (401) : un 2xx
+// veut dire que le forwardAuth manque.
 func expectedStatusOf(address Address) string {
-	if address.BasicUser != "" {
+	switch {
+	case address.SSO:
+		return "302,401"
+	case address.BasicUser != "":
 		return "401"
 	}
 	return "2xx"
 }
 
-// judgeAnswer : probe.Checker.Check sur l'adresse, redirections suivies.
+// followsRedirects : une adresse derrière le SSO se juge sur sa première
+// réponse ; suivie jusqu'au portail, elle finirait en 200 par accident.
+func followsRedirects(address Address) bool {
+	return !address.SSO
+}
+
+// judgeAnswer : probe.Checker.Check sur l'adresse, redirections suivies sauf
+// derrière le SSO.
 func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now time.Time) AnswerLine {
 	task := probe.Task{
 		Kind:            probe.KindHTTP,
@@ -350,7 +362,7 @@ func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now ti
 		TimeoutSeconds:  answerTimeoutSeconds,
 		Method:          "GET",
 		ExpectedStatus:  expectedStatusOf(address),
-		FollowRedirects: true,
+		FollowRedirects: followsRedirects(address),
 	}
 	result := c.prober.Check(ctx, task, now)
 	line := AnswerLine{Code: result.Code}
