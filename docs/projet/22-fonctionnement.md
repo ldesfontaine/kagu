@@ -4337,6 +4337,23 @@ passe à `lists_stale`, même si l'agent ne dit plus rien. Un échec d'`apt` co�
 une colonne de plus (`reason`), que la fiche d'E1 ne listait pas : sans elle,
 un échec se relirait comme zéro mise à jour.
 
+### Ce que l'écran en fait
+
+L'onglet **Entretien** de la fiche machine lit la route ci-dessus et n'écrit
+rien. Le bouton copie ; la personne lance la commande elle-même.
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| La bande | Les comptes, le redémarrage attendu (noyau installé, noyau qui tourne), la fin de maintenance du système. Sans compte fiable (`not_observed`, `lists_stale`), elle le dit et n'écrit jamais « à jour » (R-E1-5, R-E1-6) | `lib/maintenance.ts` |
+| La commande | Trois textes **fixes** du catalogue (`maintenance.command_*`) : `sudo apt-get update && sudo apt-get dist-upgrade` ; `sudo apt-get update` seul quand les listes sont trop vieilles ; `sudo systemctl reboot` en seconde ligne si un redémarrage est attendu. Aucun mot du relevé n'y entre (R-E1-7). Même commande sur Proxmox | `maintenanceCommands` |
+| La liste | Les paquets dans l'ordre du serveur (sécurité en tête), 200 au plus, en texte brut ; seulement quand l'état est `observed` | `MachineMaintenance` |
+| La fin de maintenance | La ligne du support du système ; sans `lifecycle` activé, elle propose de l'activer sous Réglages | `SupportLine` |
+| Le tri de Machines | La liste porte `security_pending` (nul tant que l'état n'est pas `observed`, jugé par `maintenanceOf`). Les racines de l'arbre se trient : hors ligne d'abord, puis la sécurité en attente, la plus chargée en tête (un hôte compte celle de ses machines et reste au-dessus d'elles), puis le nom | `buildMachineTree` |
+| L'accueil | Avec une seule machine (R-OBJ-10), la bande paraît sur l'accueil | `Overview.tsx` |
+
+Le coût : la liste Machines lit les relevés de toutes les machines à chaque
+lecture, une ligne chacune, pour un seul nombre.
+
 ## Comment les conteneurs sont suivis
 
 Un conteneur est ce que Docker montre d'une machine : Kagu en garde une
@@ -6242,7 +6259,7 @@ front écrit) :
 | --- | --- | --- | --- |
 | Nom | `directory.AddressChecker` (le DNS de la machine Kagu) | résout vers une adresse **publique** de la machine (`machines.address`, filtrée par `machine.IsPublicAddress`) | ne résout pas : `danger`, phrase de l'enregistrement à poser (« Le domaine de base d'une machine »), **aucune connexion** ; résout ailleurs, ou machine sans adresse publique connue : `warn`, jamais rouge ; résout vers `egress.Forbidden` ou `egress.Private` (boucle locale, pont Docker, réseau local, lien-local) : `danger`, aucune connexion |
 | Certificat | `tlsinspect.Inspect`, **sans** le droit au réseau privé | reconnu, à plus de 30 j (`probe.CertificateWarning`) | à moins de 30 j : `warn` ; expiré, non reconnu, injoignable (cause de `tlsinspect`) : `danger` |
-| Réponse | `probe.Checker.Check`, GET, redirections suivies, sans le droit `probe.lan` | `2xx` | une raison fermée de `probe` : `danger` ; une chaîne refusée alors que l'hôte répond : `warn` |
+| Réponse | `probe.Checker.Check`, GET, redirections suivies sauf derrière le SSO (première réponse), sans le droit `probe.lan` | `2xx` ; `401` pour une adresse à mot de passe ; `302` ou `401` pour une adresse protégée par le SSO (`directory.expectedStatusOf`, `followsRedirects`) | une raison fermée de `probe` : `danger` ; un `2xx` sur une adresse protégée : `danger`, la protection manque (mot de passe absent, forwardAuth manquant) ; une chaîne refusée alors que l'hôte répond : `warn` |
 
 - **La garde de sortie** (R-D5-11, seconde moitié) : le verdict ne joint jamais
   la boucle locale ni un pont Docker, quoi que la machine porte. La vraie garde
@@ -9295,7 +9312,7 @@ puis le SSO, puis le mot de passe. « Ne pas indexer » n'est pas protéger.
 | --- | --- | --- |
 | Les colonnes | `service_addresses.sso`, `noindex` (0/1, `CHECK`), `basic_user` (vide : pas de mot de passe), migration `087` | les adresses d'avant gardent ce qu'elles servaient : rien de posé. **Le mot de passe n'a pas de colonne** |
 | « Ne pas indexer » | `directory.NoIndexAtBirth`, `SetAddressNoIndex` ; verbe `service.address.update` (`PUT …/addresses/{address}`, corps `noindex`), **niveau 1**, ouvert aux jetons, inverse lui-même | cochée à la naissance hors de l'environnement principal, décochée pour lui ; seule la naissance lit l'environnement : ranger ailleurs (`service.move`) ne la change pas, copier (T12-07) et promouvoir (T16-05) devront tenir le même test. Rendu : `headers.customResponseHeaders` `X-Robots-Tag: "noindex, nofollow"`. Puce « non indexée » (`address.noindex_chip`). Rien n'est écrit sur une machine : la route suit au prochain déploiement |
-| Le verdict | `probe` relit `X-Robots-Tag` de la réponse (jamais stocké) ; `directory.judgeNoIndex` | ligne « Réponse » orange `noindex_missing` (case cochée, en-tête absent : proxy pas redéployé, ou déjà en place sans la ligne), orange `noindex_on_main` (principal qui répond `noindex` ou `none`, posé par l'application). La sonde part sans identifiants : le verdict attend 401 d'une adresse à mot de passe (`directory.expectedStatusOf`), 2xx sinon ; l'en-tête se juge sur ce 401 |
+| Le verdict | `probe` relit `X-Robots-Tag` de la réponse (jamais stocké) ; `directory.judgeNoIndex` | ligne « Réponse » orange `noindex_missing` (case cochée, en-tête absent : proxy pas redéployé, ou déjà en place sans la ligne), orange `noindex_on_main` (principal qui répond `noindex` ou `none`, posé par l'application). La sonde part sans identifiants : le verdict attend 401 d'une adresse à mot de passe, 302 ou 401 d'une adresse SSO sans suivre la redirection (suivie, elle finirait en 200 sur le portail, même sans forwardAuth), 2xx sinon (`directory.expectedStatusOf`, `followsRedirects`) ; l'en-tête se juge sur ce 401 ou ce 302 |
 | Le SSO | `directory.SSOOf`, `ProtectionOfferOf` ; `proxyroute.ForwardAuthOf` | offert quand **un seul** service de la machine fournit `sso` et qu'une de ses unités est un SSO que Kagu sait écrire (Authelia seul : `forwardAuth` vers `http://<conteneur>:9091/api/authz/forward-auth`, `authResponseHeaders` `Remote-User`, `Remote-Groups`, `Remote-Email`, `Remote-Name`). L'ordre porte le produit et le conteneur, **jamais un secret** : celui du SSO reste dans l'`.env` de son propre service (R-D5-9). Refus `address.sso_unavailable` |
 | Le mot de passe | verbe `service.address.protect` (`PUT …/addresses/{address}/protection`, corps `sso`, `basic_user`, `password`), **niveau 3**, la personne connectée seule (aucun jeton) | offert sans SSO sur la machine (`address.password_with_sso` sinon) ; 12 caractères au moins, 72 octets au plus (ce que bcrypt lit), une ligne (`address.password_invalid`) ; utilisateur au motif d'un nom court (`address.basic_user_invalid`). Le mot de passe est jugé par l'annuaire, **jamais écrit ni audité** ; il part aussitôt dans le **secret signé** d'un redéploiement (`DockerSecret.passwords`, étiquette du run `passwords`), le service doit déjà tourner (`deploy.not_deployed`). Ni la réponse, ni le run, ni l'audit, ni la base, ni la route ne le portent |
 | Le fichier d'utilisateurs | `conf/proxy/routes/svc-<id>.htpasswd` (`agentwire.UsersFileName`), écrit par `settleUsers` avant la route qui le nomme, après la santé bonne | l'agent calcule l'empreinte (`htpasswd.HashPassword`, bcrypt `$2y$`, coût 10 : ce que `basicAuth.usersFile` de Traefik v3.5.3 lit, éprouvé par le banc) et n'écrit qu'elle, en **`0600`** au compte de l'agent ; Traefik la lit (root du conteneur). Le marqueur de la montée garde l'empreinte, jamais le mot de passe. Un redéploiement sans mot de passe garde l'empreinte écrite ; un utilisateur que l'ordre ne nomme plus sort du fichier ; plus d'utilisateur, ou la route retirée : le fichier part. `removeHeader: true` : le service ne reçoit jamais les identifiants. L'ordre doit porter exactement les mots de passe des utilisateurs de ses adresses, annoncés (`passwords_sent`), avec une route : `bad_order` sinon |
