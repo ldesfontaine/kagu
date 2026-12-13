@@ -49,7 +49,8 @@ function machine(): Machine {
     id: "m1", name: "vps-1", hostname: "vps-1", address: "203.0.113.4", os: "Debian 12", arch: "amd64",
     online: true, presence: "online", report_rejected: [], update_last: false, last_seen_at: null, agent: null,
     proxmox: { declared: false, guests: 0, last_error: "", backup_blind: false, node: "", cluster: null, guest_list: [], hosted: null },
-    roles: [], role: "generic", modules: [], base_domain: "", public_name: "", kind: "vps", kind_override: "", host: null,
+    roles: [], role: "generic", modules: [], base_domain: "", public_name: "", kind: "vps", kind_override: "",
+    security_pending: null, host: null,
   };
 }
 

@@ -436,6 +436,7 @@ type ExposureService interface {
 type OSUpdatesService interface {
 	Record(ctx context.Context, machineID string, report osupdate.Report) error
 	Machine(ctx context.Context, machineID string) (osupdate.Snapshot, error)
+	All(ctx context.Context) ([]osupdate.Snapshot, error)
 }
 
 // Ce que le serveur attend du composant systemdunits : le relevé d'une machine
