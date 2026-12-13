@@ -361,3 +361,45 @@ func TestR_D5_21_TheVerdictExpectsARefusalOnAPasswordProtectedAddress(t *testing
 		}
 	})
 }
+
+// R-D5-21 : derrière le SSO, la sonde ne suit pas la redirection (elle
+// finirait sur le portail, en 200, même sans forwardAuth) ; elle attend 302
+// ou 401, et un 2xx met la ligne Réponse en alerte.
+func TestR_D5_21_TheVerdictOfAnSSOAddressDoesNotFollowTheRedirect(t *testing.T) {
+	guarded := Address{Host: wikiHost, Path: DefaultAddressPath, SSO: true}
+	redirected, served := 302, 200
+
+	t.Run("tâche envoyée à la sonde", func(t *testing.T) {
+		bench := workingBench()
+		bench.runAddress(t, guarded, verdictNow)
+		checks := bench.callsTo("check")
+		if len(checks) != 1 || checks[0].FollowRedirects || checks[0].ExpectedStatus != "302,401" {
+			t.Fatalf("%+v : ni redirection suivie ni motif autre que 302,401 attendus", checks)
+		}
+	})
+	t.Run("sans SSO, les redirections restent suivies", func(t *testing.T) {
+		bench := workingBench()
+		bench.runAddress(t, Address{Host: wikiHost, Path: DefaultAddressPath}, verdictNow)
+		if checks := bench.callsTo("check"); len(checks) != 1 || !checks[0].FollowRedirects || checks[0].ExpectedStatus != "2xx" {
+			t.Fatalf("%+v : redirections suivies et 2xx attendus", checks)
+		}
+	})
+	t.Run("302 vers le portail : bonne", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = map[string]probe.Result{"302,401": {Outcome: probe.OutcomeUp, Code: &redirected}}
+		if lines := bench.runAddress(t, guarded, verdictNow); lines.Answer.Tone != "ok" {
+			t.Fatalf("ligne Réponse %+v, bonne attendue", lines.Answer)
+		}
+	})
+	t.Run("2xx : en alerte", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = map[string]probe.Result{
+			"302,401": {Outcome: probe.OutcomeDown, Code: &served, Reason: probe.ReasonStatus},
+			"2xx":     {Outcome: probe.OutcomeUp, Code: &served},
+		}
+		lines := bench.runAddress(t, guarded, verdictNow)
+		if lines.Answer.Tone != "danger" || lines.Answer.Reason != string(probe.ReasonStatus) {
+			t.Fatalf("ligne Réponse %+v, rouge %q attendue : forwardAuth manquant", lines.Answer, probe.ReasonStatus)
+		}
+	})
+}
