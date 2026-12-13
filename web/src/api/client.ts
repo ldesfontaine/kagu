@@ -133,13 +133,19 @@ function errorCode(payload: unknown): string {
 // ni barre, ni « ? » ni « # » : rien qui change le chemin d'une requête.
 const idPattern = /^[A-Za-z0-9_:-]{1,128}$/;
 
+// L'empreinte d'une clé SSH : « SHA256: » et 43 caractères en base64, dont « + »
+// et « / ». encodeURIComponent les écrit « %2B » et « %2F » : le serveur lit
+// toujours un seul segment.
+export const fingerprintPattern = /^SHA256:[A-Za-z0-9+/]{43}$/;
+
 // segment prépare un paramètre de route (ou de requête) à entrer dans un
 // chemin d'API. react-router rend « %2F » en « / » et le navigateur résout
 // « ../ » avant d'envoyer : un lien forgé ferait partir la requête de la
 // page vers une autre ressource. Ce qui n'a pas la forme d'un identifiant
-// lève la même erreur qu'une ressource absente.
-export function segment(value: string): string {
-  if (!idPattern.test(value)) {
+// lève la même erreur qu'une ressource absente. shape remplace la forme d'un
+// identifiant pour un paramètre qui en a une autre (l'empreinte d'une clé).
+export function segment(value: string, shape: RegExp = idPattern): string {
+  if (!shape.test(value)) {
     throw new ApiError(404, "not_found");
   }
   return encodeURIComponent(value);

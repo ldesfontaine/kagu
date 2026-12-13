@@ -72,6 +72,10 @@ const (
 	ObjectManifest ObjectKind = "manifest"
 	// Des modèles importés au catalogue.
 	ObjectCatalog ObjectKind = "catalog"
+	// Un port que l'opérateur dit attendre sur une machine, une clé SSH qu'il
+	// reconnaît : deux gestes qui font taire une alerte de sécurité (E2).
+	ObjectExpectedPort ObjectKind = "expected_port"
+	ObjectKnownSSHKey  ObjectKind = "known_ssh_key"
 )
 
 func ObjectKinds() []ObjectKind {
@@ -82,6 +86,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
 		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog,
+		ObjectExpectedPort, ObjectKnownSSHKey,
 	}
 }
 
@@ -338,6 +343,14 @@ const (
 	// Une archive de modèles importée (R-D6-4) : son empreinte et les noms des
 	// modèles rangés, jamais leurs textes.
 	CatalogImport Action = "catalog.import"
+
+	// Un port marqué attendu (la note, le port, la machine), ou remis parmi ce
+	// qui se signale ; une clé reconnue (son nom, son empreinte), ou oubliée.
+	// « Tout marquer attendu » écrit une ligne par port et par clé.
+	ExpectedPortCreate Action = "expected_port.create"
+	ExpectedPortDelete Action = "expected_port.delete"
+	KnownSSHKeyCreate  Action = "known_ssh_key.create"
+	KnownSSHKeyDelete  Action = "known_ssh_key.delete"
 )
 
 func Actions() []Action {
@@ -371,6 +384,7 @@ func Actions() []Action {
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
 		EnvironmentBackupSet, ManifestApply, CatalogImport,
+		ExpectedPortCreate, ExpectedPortDelete, KnownSSHKeyCreate, KnownSSHKeyDelete,
 	}
 }
 

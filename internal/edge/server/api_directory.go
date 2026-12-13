@@ -398,18 +398,19 @@ func (s *Server) observedServices(ctx context.Context, services []directory.Serv
 	if err != nil {
 		return nil, err
 	}
-	for index := range written {
-		if warned[services[index].Model.Name] {
-			written[index].FirstAccount = &firstAccountJSON{Warning: true}
+	for index, service := range services {
+		row := &written[index]
+		if warned[service.Model.Name] {
+			row.FirstAccount = &firstAccountJSON{Warning: true}
 		}
-		state := shown[written[index].ID]
+		state := shown[row.ID]
 		if state.Known {
-			written[index].State = string(state.State)
+			row.State = string(state.State)
 		}
-		written[index].Mark = string(state.Mark)
-		for position := range written[index].Units {
-			if observation, ok := observed[written[index].Units[position].ID]; ok {
-				written[index].Units[position].Observed = observedUnitOf(observation)
+		row.Mark = string(state.Mark)
+		for position := range row.Units {
+			if observation, ok := observed[row.Units[position].ID]; ok {
+				row.Units[position].Observed = observedUnitOf(observation)
 			}
 		}
 	}
