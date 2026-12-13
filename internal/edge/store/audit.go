@@ -177,8 +177,8 @@ func (db *DB) VerifyAuditChain(ctx context.Context) (int, error) {
 // effacées en dernier.
 func (db *DB) purgeAnchors(ctx context.Context) ([]string, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT COALESCE(json_extract(details, '$.`+audit.PurgeLastHashDetail+`'), '')
-		FROM audit_events WHERE action = ?`, string(audit.AuditPurge))
+		SELECT COALESCE(json_extract(details, ?), '')
+		FROM audit_events WHERE action = ?`, "$."+audit.PurgeLastHashDetail, string(audit.AuditPurge))
 	if err != nil {
 		return nil, fmt.Errorf("read audit purge anchors: %w", err)
 	}
