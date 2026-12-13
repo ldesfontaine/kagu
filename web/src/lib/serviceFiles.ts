@@ -69,8 +69,9 @@ export function replaceWithReference(text: string, line: number, reference: stri
 // Le corps de l'enregistrement : la demande du service, où l'unité du fichier
 // porte tous ses fichiers. Chacun part avec l'empreinte lue (le serveur refuse
 // la modification d'un fichier qui a changé) ; le fichier modifié porte son
-// nouveau contenu, un fichier retiré n'y est plus. Un fichier nouveau n'a rien
-// lu : son empreinte est vide.
+// nouveau contenu et l'empreinte du texte sur lequel l'édition est partie, non
+// celle de la dernière liste lue (R-D4-7), un fichier retiré n'y est plus. Un
+// fichier nouveau n'a rien lu : son empreinte est vide.
 export function withFiles(request: ServiceRequest, unitName: string, files: readonly ServiceFile[], edit: FileEdit): ServiceRequest {
   const sent: FileRequest[] = files
     .filter((file) => file.unit === unitName && !(edit.kind === "remove" && file.name === edit.name))
@@ -78,7 +79,7 @@ export function withFiles(request: ServiceRequest, unitName: string, files: read
       name: file.name,
       path: file.path,
       content: edit.kind === "change" && file.name === edit.name ? edit.content : file.content,
-      read_sha256: file.sha256,
+      read_sha256: edit.kind === "change" && file.name === edit.name ? edit.readSha256 : file.sha256,
     }));
   if (edit.kind === "add") {
     sent.push({ name: edit.name, path: edit.path, content: edit.content, read_sha256: "" });
@@ -86,7 +87,13 @@ export function withFiles(request: ServiceRequest, unitName: string, files: read
   return { ...request, units: request.units.map((unit) => (unit.name === unitName ? { ...unit, files: sent } : unit)) };
 }
 
+// L'empreinte retenue pour un fichier : celle du premier caractère tapé ; une
+// liste relue ensuite ne la change pas (R-D4-7).
+export function rememberRead(reads: Readonly<Record<string, string>>, key: string, currentSha256: string): Record<string, string> {
+  return key in reads ? { ...reads } : { ...reads, [key]: currentSha256 };
+}
+
 export type FileEdit =
-  | { kind: "change"; name: string; content: string }
+  | { kind: "change"; name: string; content: string; readSha256: string }
   | { kind: "add"; name: string; path: string; content: string }
   | { kind: "remove"; name: string };
