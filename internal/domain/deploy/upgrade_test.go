@@ -107,6 +107,17 @@ func (w *world) settleLocked(run action.Run) {
 			w.releases[index].State = deploy.ReleaseSuperseded
 		}
 	}
+	// Ce que fait le magasin dans la transaction qui clôt un ordre jamais arrivé.
+	if deploy.NeverArrived(run) {
+		tried := slices.IndexFunc(w.releases, func(release deploy.Release) bool { return release.RunID == run.ID })
+		images, err := deploy.ImagesBefore(w.releases, w.releases[tried])
+		if err != nil {
+			panic(err)
+		}
+		for _, image := range images {
+			w.writeImage(image)
+		}
+	}
 }
 
 // current rend une copie de l'annuaire : une montée qui écrit ne change pas
@@ -876,5 +887,32 @@ func TestR_AUDIT_ImagesAnnouncementNamesTheCaller(t *testing.T) {
 	}
 	if got := w.announcedVia; len(got) != 1 || got[0] != directory.ViaUpgrade {
 		t.Fatalf("Upgrade announced %v, want [upgrade]", got)
+	}
+}
+
+// M12 : un ordre refusé avant d'écrire remet toutes les images qu'il avait
+// écrites, plusieurs unités à la fois, et une empreinte nouvelle sous le même
+// tag, pas seulement la montée d'une seule unité.
+func TestSettleUpdate_PutsEveryImageBackWhenRefused(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	before := w.current().Units
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{
+		appUnitID: {Version: before[0].Version, Digest: newDigest},
+		dbUnitID:  {Version: "16.5"},
+	}, operatorOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.State, run.Reason = action.StateRefused, agentwire.ReasonDiskFull
+	w.settle(run)
+
+	if _, _, err := service.SettleUpdate(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+
+	for index, unit := range w.current().Units {
+		if unit.Version != before[index].Version || unit.Digest != before[index].Digest {
+			t.Fatalf("unit %s is %q %q, want %q %q", unit.Name, unit.Version, unit.Digest, before[index].Version, before[index].Digest)
+		}
 	}
 }
