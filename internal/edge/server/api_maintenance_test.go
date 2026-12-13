@@ -241,3 +241,43 @@ func TestMaintenance_UnknownMachineIs404ForTheOperator(t *testing.T) {
 		t.Errorf("machine inconnue : %d", got.Code)
 	}
 }
+
+// E1 §5 « Écran » : la liste Machines se trie par sécurité en attente ; elle la
+// lit du même jugement que la route de l'entretien (maintenanceOf), donc nulle
+// tant que le relevé n'est pas observed.
+func TestE1_MachineListCarriesSecurityPendingOnlyWhenObserved(t *testing.T) {
+	bench := newMaintenanceBench(t)
+	securityPending := func() *int {
+		t.Helper()
+		got := callAPI(bench.Server, http.MethodGet, "/api/machines", nil)
+		if got.Code != http.StatusOK {
+			t.Fatalf("machines : %d %s", got.Code, got.Body.String())
+		}
+		var list struct {
+			Machines []struct {
+				ID              string `json:"id"`
+				SecurityPending *int   `json:"security_pending"`
+			} `json:"machines"`
+		}
+		decodeAPI(t, got, &list)
+		for _, listed := range list.Machines {
+			if listed.ID == bench.machineID {
+				return listed.SecurityPending
+			}
+		}
+		t.Fatalf("machine absente : %s", got.Body.String())
+		return nil
+	}
+
+	if got := securityPending(); got != nil {
+		t.Errorf("sans relevé : %d, attendu null", *got)
+	}
+	bench.send(t, freshReport(1))
+	if got := securityPending(); got == nil || *got != 1 {
+		t.Errorf("relevé frais : %v, attendu 1", got)
+	}
+	bench.send(t, freshReport(8))
+	if got := securityPending(); got != nil {
+		t.Errorf("listes de 8 jours : %d, attendu null (jamais zéro pour « on ne sait pas »)", *got)
+	}
+}

@@ -21,6 +21,8 @@ interface Branch {
   children: Branch[];
   // Une machine de la branche est hors ligne : la branche passe en tête.
   needsAttention: boolean;
+  // Les mises à jour de sécurité qui attendent sur les machines de la branche.
+  securityPending: number;
 }
 
 // Le nœud où l'hôte place l'invité, quand il le dit : vide pour un hôte désigné
@@ -65,8 +67,10 @@ class TreeBuilder {
         roots.push(this.machineBranch(machine));
       }
     }
-    // Ce qui demande l'opérateur d'abord, puis l'ordre des noms (le tri est stable).
-    roots.sort((left, right) => Number(right.needsAttention) - Number(left.needsAttention));
+    // Ce qui demande l'opérateur d'abord, puis la sécurité en attente (la plus
+    // chargée en tête), puis l'ordre des noms (le tri est stable). Seules les
+    // racines se trient : un hôte garde ses machines sous lui.
+    roots.sort((left, right) => Number(right.needsAttention) - Number(left.needsAttention) || right.securityPending - left.securityPending);
     return roots.flatMap((root) => flatten(root, 0));
   }
 
@@ -102,7 +106,7 @@ class TreeBuilder {
     this.placed.add(machine.id);
     const carried = (this.childrenOf.get(machine.id) ?? []).filter(scope.isCarried ?? (() => true));
     const children = [...carried.map((child) => this.machineBranch(child)), ...this.guestBranches(scope.guests ?? machine.proxmox.guest_list)];
-    return withChildren({ type: "machine", key: machine.id, depth: 0, machine }, children, isMissing(machine));
+    return withChildren({ type: "machine", key: machine.id, depth: 0, machine }, children, isMissing(machine), machine.security_pending ?? 0);
   }
 
   // Les invités de l'hôte qu'aucune machine ne porte, par numéro ; les modèles
@@ -155,7 +159,7 @@ class TreeBuilder {
     }
     // Les machines de l'hôte posées sur un autre nœud sont à leur nœud.
     const own = this.machineBranch(owner, { guests, isCarried: (child) => nodeOf(child) === "" || nodeOf(child) === name });
-    return withChildren(own.row, [...own.children, ...hosted], isMissing(owner));
+    return withChildren(own.row, [...own.children, ...hosted], isMissing(owner), owner.security_pending ?? 0);
   }
 
   // Les machines que les autres hôtes de la grappe portent sur ce nœud.
@@ -245,8 +249,13 @@ function clusterName(branch: Branch): string {
   return branch.row.type === "cluster" ? branch.row.cluster.name : "";
 }
 
-function withChildren(row: TreeRow, children: Branch[], isItselfMissing: boolean): Branch {
-  return { row, children, needsAttention: isItselfMissing || children.some((child) => child.needsAttention) };
+function withChildren(row: TreeRow, children: Branch[], isItselfMissing: boolean, ownSecurityPending = 0): Branch {
+  return {
+    row,
+    children,
+    needsAttention: isItselfMissing || children.some((child) => child.needsAttention),
+    securityPending: children.reduce((sum, child) => sum + child.securityPending, ownSecurityPending),
+  };
 }
 
 function flatten(branch: Branch, depth: number): TreeRow[] {

@@ -66,6 +66,7 @@ function machine(id: string): Machine {
     public_name: "",
     kind: "vps",
     kind_override: "",
+    security_pending: null,
     host: null,
   };
 }
