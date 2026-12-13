@@ -40,6 +40,8 @@ type engineCall struct {
 	AllowPrivate bool
 	// ExpectedStatus : le motif de la tâche envoyée à la sonde (check).
 	ExpectedStatus string
+	// FollowRedirects : ce que la tâche envoyée à la sonde demandait (check).
+	FollowRedirects bool
 }
 
 // verdictLine : une ligne du verdict vue par les tests.
@@ -84,7 +86,7 @@ func (p benchProber) Check(_ context.Context, task probe.Task, _ time.Time) prob
 	if err != nil {
 		return probe.Result{Outcome: probe.OutcomeDown, Reason: probe.ReasonAddress}
 	}
-	p.bench.Calls = append(p.bench.Calls, engineCall{Engine: "check", Host: address.Host, ExpectedStatus: task.ExpectedStatus})
+	p.bench.Calls = append(p.bench.Calls, engineCall{Engine: "check", Host: address.Host, ExpectedStatus: task.ExpectedStatus, FollowRedirects: task.FollowRedirects})
 	if judged, found := p.bench.AnswerFor[task.ExpectedStatus]; found {
 		return judged
 	}
