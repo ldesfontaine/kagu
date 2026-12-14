@@ -51,6 +51,7 @@ Les fichiers d'exemple sont dans [`docs/installation/`](installation/) :
 | [`config.toml`](installation/config.toml) | `/etc/kagu/config.toml`, toutes les clés commentées |
 | [`kagu.service`](installation/kagu.service) | `/etc/systemd/system/`, le serveur |
 | [`kagu-agent.service`](installation/kagu-agent.service) | `/etc/systemd/system/` de chaque machine, la machine Kagu comprise : le lanceur stable, qui lance l'agent sous le compte `kagu-agent` |
+| [`kagu-gate.socket`](installation/kagu-gate.socket) et [`kagu-gate@.service`](installation/kagu-gate@.service) | `/etc/systemd/system/`, la porte root : posées avec les droits qui passent par elle (`terminal.host`, `network.private`), jamais à la main |
 | [`traefik-kagu.yml`](installation/traefik-kagu.yml) | Le dossier de configuration dynamique de Traefik |
 | [`compose.traefik.yml`](installation/compose.traefik.yml) | Extrait Compose d'un Traefik en conteneur qui joint Kagu sur l'hôte |
 | [`compose.mcp-maison.yml`](installation/compose.mcp-maison.yml) | `/srv/workspace/mcp-maison/compose.yml`, mcp-maison pour [brancher un agent IA](#brancher-un-agent-ia) |

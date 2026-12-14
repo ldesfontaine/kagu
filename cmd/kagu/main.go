@@ -25,6 +25,8 @@ Commandes :
   agent     tourne sur une machine gérée (options -server -server-key -lang -state ; jeton d'enrôlement sur l'entrée standard) ;
             agent trust list | add | remove : les ancres de confiance locales de l'agent, en root (option -state)
             agent proxmox-token : pose le jeton Proxmox local de l'agent, en root sur l'hôte (option -state)
+            agent gate update : recopie la porte root depuis une version signée, en root
+            (options --to <version>, --from <dossier>, --yes sans terminal)
   guard     lanceur stable de l'agent : lance bin/current et revient à la version
             précédente si une mise à jour n'est pas confirmée (option -state)
   auth      status : état de l'authentification de l'interface (option -config)
@@ -77,6 +79,8 @@ func main() {
 		err = runGuard(os.Args[2:])
 	case machine.VzdumpGateCommand:
 		err = runVzdumpGate(os.Args[2:])
+	case machine.GateCommand:
+		err = runGate(os.Args[2:])
 	case "auth":
 		err = runAuth(os.Args[2:])
 	case "admin":

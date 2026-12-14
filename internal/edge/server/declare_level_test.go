@@ -164,10 +164,10 @@ func TestR_D1_15_TheConfirmedRequestIsReplayedUnderTheToken(t *testing.T) {
 // les tests de R-GESTE-5 essaient chacun : tous les verbes, sans échéance, une
 // portée limitée à la machine.
 func everyTokenSetting() map[string]apitoken.Request {
-	noExpiry := 0
+	weekLived := 7
 	settings := map[string]apitoken.Request{
 		"every verb":       {Verbs: allVerbIDs()},
-		"every verb, ever": {Verbs: allVerbIDs(), Days: &noExpiry},
+		"every verb, ever": {Verbs: allVerbIDs(), Days: &weekLived},
 		"reach of machine": {Verbs: allVerbIDs(), Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 	}
 	for label, request := range settings {

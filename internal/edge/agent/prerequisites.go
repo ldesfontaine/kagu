@@ -54,8 +54,11 @@ const (
 	// Un autre drop-in de l'unité, posé à la main : dit, jamais touché ;
 	// systemd additionne ses ReadWritePaths à ceux de grant.
 	PrerequisiteOtherDropIn PrerequisiteKind = "other_drop_in"
-	// Un droit qui passe par la porte root : la porte arrive à l'étape 14.
-	PrerequisiteRootGate PrerequisiteKind = "root_gate"
+	// La porte root (A5) : sa copie signée, ses deux unités, sa socket
+	// démarrée ; posée quand un droit qui passe par elle est accordé,
+	// retirée avec le dernier.
+	PrerequisiteRootGate        PrerequisiteKind = "root_gate"
+	PrerequisiteRootGateRemoved PrerequisiteKind = "root_gate_removed"
 	// La porte vzdump : posée (backup.produce=proxmox-vzdump accordé, vzdump
 	// présent), ou retirée.
 	PrerequisiteVzdumpGate        PrerequisiteKind = "vzdump_gate"
@@ -135,6 +138,10 @@ type System interface {
 	WriteUnit(name string, content []byte) error
 	// RemoveFile retire un fichier du système ; un absent n'est pas une erreur.
 	RemoveFile(path string) error
+	// InstallGate pose la copie de la porte root (brand.GatePath) depuis une
+	// version signée, vérifiée au moment de la copie, jamais depuis l'état de
+	// l'agent (R-A5-10) : c'est cmd/kagu/gate_install.go qui la fait.
+	InstallGate() error
 }
 
 // hostAccount est le compte de l'agent, celui qui possède son état.
@@ -171,6 +178,11 @@ func planPrerequisites(system System, account hostAccount, state agentState, bef
 		return nil, err
 	}
 	plan = append(plan, gate...)
+	rootGate, err := planRootGate(system, account, after)
+	if err != nil {
+		return nil, err
+	}
+	plan = append(plan, rootGate...)
 	token, err := planProxmoxToken(system, state.dir, state.path, after)
 	if err != nil {
 		return nil, err
@@ -178,9 +190,6 @@ func planPrerequisites(system System, account hostAccount, state agentState, bef
 	plan = append(plan, token...)
 	if slices.ContainsFunc(plan, Prerequisite.needsRestart) {
 		plan = append(plan, Prerequisite{Kind: PrerequisiteRestart, Detail: brand.AgentUnit, lay: restartAgent})
-	}
-	for _, name := range agentpolicy.RootGateRights(added) {
-		plan = append(plan, Prerequisite{Kind: PrerequisiteRootGate, Detail: name})
 	}
 	return plan, nil
 }
@@ -194,11 +203,11 @@ type agentState struct {
 }
 
 // needsRestart : un groupe ou un drop-in ne se lit qu'au démarrage de l'unité.
-// Un dossier, la porte vzdump, que l'agent joint par sa socket, ou le jeton
+// Un dossier, une porte, que l'agent joint par sa socket, ou le jeton
 // Proxmox, qu'il relit à chaque ordre, n'en demandent pas.
 func (p Prerequisite) needsRestart() bool {
 	switch p.Kind {
-	case PrerequisiteFolder, PrerequisiteVzdumpGate, PrerequisiteVzdumpGateRemoved, PrerequisiteProxmoxTokenRemoved:
+	case PrerequisiteFolder, PrerequisiteVzdumpGate, PrerequisiteVzdumpGateRemoved, PrerequisiteRootGate, PrerequisiteRootGateRemoved, PrerequisiteProxmoxTokenRemoved:
 		return false
 	}
 	return p.lay != nil
@@ -378,6 +387,74 @@ func planVzdumpGate(system System, account hostAccount, after []agentpolicy.Capa
 	return nil, nil
 }
 
+// planRootGate pose la porte root quand un droit qui passe par elle est
+// accordé (terminal.host, network.private), ou la retire quand plus aucun ne
+// l'est (R-A5-9). Une porte dont les unités sont déjà celles-ci et dont la
+// copie est là n'est pas reposée : la copie se met à jour par « agent gate
+// update », jamais ici. Un agent qui tourne en root n'en a pas besoin. Les
+// unités sont écrites après la copie : une socket ne s'ouvre jamais sur un
+// binaire absent.
+func planRootGate(system System, account hostAccount, after []agentpolicy.Capability) ([]Prerequisite, error) {
+	if account.isRoot() {
+		return nil, nil
+	}
+	group, err := accountGroup(account)
+	if err != nil {
+		return nil, err
+	}
+	units := []struct {
+		name    string
+		content []byte
+	}{
+		{machine.GateSocketUnit, machine.UnitContent(machine.GateSocketLines(group))},
+		{machine.GateServiceUnit, machine.UnitContent(machine.GateServiceLines())},
+	}
+	present, current := false, system.Exists(brand.GatePath)
+	for _, unit := range units {
+		existing, err := system.ReadUnit(unit.name)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		present = present || err == nil
+		current = current && err == nil && bytes.Equal(existing, unit.content)
+	}
+	wanted := len(agentpolicy.RootGateRights(after)) > 0
+	switch {
+	case wanted && !current:
+		return []Prerequisite{{Kind: PrerequisiteRootGate, Detail: brand.GateSocket, lay: func(system System) error {
+			// Une copie déjà là se met à jour par « agent gate update », jamais ici.
+			if !system.Exists(brand.GatePath) {
+				if err := system.InstallGate(); err != nil {
+					return err
+				}
+			}
+			for _, unit := range units {
+				if err := system.WriteUnit(unit.name, unit.content); err != nil {
+					return err
+				}
+			}
+			return runAll(system, [][]string{
+				{"systemctl", "daemon-reload"},
+				{"systemctl", "enable", machine.GateSocketUnit},
+				{"systemctl", "restart", machine.GateSocketUnit},
+			})
+		}}}, nil
+	case !wanted && (present || system.Exists(brand.GatePath)):
+		return []Prerequisite{{Kind: PrerequisiteRootGateRemoved, Detail: brand.GateSocket, lay: func(system System) error {
+			if err := system.Run("systemctl", "disable", "--now", machine.GateSocketUnit); err != nil {
+				return err
+			}
+			if err := removeFiles(system, []string{
+				machine.UnitDir + "/" + machine.GateSocketUnit, machine.UnitDir + "/" + machine.GateServiceUnit, brand.GatePath,
+			}); err != nil {
+				return err
+			}
+			return system.Run("systemctl", "daemon-reload")
+		}}}, nil
+	}
+	return nil, nil
+}
+
 // accountGroup rend le groupe principal du compte de l'agent : celui qui
 // ouvre la socket de la porte.
 func accountGroup(account hostAccount) (string, error) {
@@ -451,6 +528,20 @@ func agentAccountOf(stateDir *os.Root) (hostAccount, error) {
 // tourner hors root.
 type HostSystem struct {
 	judgeDir dirJudge
+	// GateCopy pose la copie signée de la porte root (cmd/kagu/gate_install.go) ;
+	// nil : la porte ne se pose pas, InstallGate refuse.
+	GateCopy func() error
+}
+
+// ErrNoGateCopy : ce système n'a pas de chemin pour copier la porte depuis une
+// version signée ; rien ne la pose d'ailleurs (R-A5-10).
+var ErrNoGateCopy = errors.New("no way to copy the root gate from a signed version")
+
+func (h HostSystem) InstallGate() error {
+	if h.GateCopy == nil {
+		return ErrNoGateCopy
+	}
+	return h.GateCopy()
 }
 
 // dirJudge juge un dossier ouvert, sur son descripteur : nil s'il est sûr.

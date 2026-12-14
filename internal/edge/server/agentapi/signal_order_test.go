@@ -84,19 +84,36 @@ func TestSignalSections_RecordSignalKeepsProtocolOrder(t *testing.T) {
 	}
 }
 
+// keepSource écrit un recordSignal dont les keep suivent les sections données.
+func keepSource(t *testing.T, sections []string) string {
+	t.Helper()
+	nameOf := map[string]string{}
+	for name, value := range sectionValues(t, nil) {
+		nameOf[value] = name
+	}
+	source := "package agentapi\nfunc (h *Handler) recordSignal() {\n"
+	for _, section := range sections {
+		name, ok := nameOf[section]
+		if !ok {
+			t.Fatalf("no Section constant for %q", section)
+		}
+		source += "\tkeep(agentwire." + name + ", nil)\n"
+	}
+	return source + "}"
+}
+
 // La garde est rouge quand deux keep sont permutés ou qu'une section manque.
+// Le témoin permuté porte les douze sections : seul l'ordre le distingue.
 func TestSignalSections_GuardSeesSwapsAndMissingKeeps(t *testing.T) {
-	const swapped = `package agentapi
-func (h *Handler) recordSignal() {
-	keep(agentwire.SectionServices, nil)
-	keep(agentwire.SectionReadings, nil)
-}`
-	const missing = `package agentapi
-func (h *Handler) recordSignal() {
-	keep(agentwire.SectionReadings, nil)
-}`
-	for name, source := range map[string]string{"swapped": swapped, "missing": missing} {
-		if slices.Equal(keptSections(t, source), agentwire.SignalSections()) {
+	protocol := agentwire.SignalSections()
+	if got := keptSections(t, keepSource(t, protocol)); !slices.Equal(got, protocol) {
+		t.Fatalf("the full witness is not accepted: %v", got)
+	}
+	swapped := slices.Clone(protocol)
+	swapped[0], swapped[1] = swapped[1], swapped[0]
+	missing := protocol[:len(protocol)-1]
+	for name, sections := range map[string][]string{"swapped": swapped, "missing": missing} {
+		if slices.Equal(keptSections(t, keepSource(t, sections)), protocol) {
 			t.Errorf("%s: the guard accepts it", name)
 		}
 	}
