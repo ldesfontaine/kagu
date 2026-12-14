@@ -244,6 +244,9 @@ export interface Address {
   sso: boolean;
   noindex: boolean;
   basic_user: string;
+  // Ce que l'adresse demande n'est pas encore sur la route en place : la
+  // protection se pose au prochain déploiement (R-D5-21).
+  protection_pending: boolean;
   // L'état de l'adresse, rendu par le serveur : celui de sa pire ligne ; idle
   // tant qu'elle n'a pas été vérifiée.
   tone: AddressLine["tone"];

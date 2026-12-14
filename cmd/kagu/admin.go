@@ -66,6 +66,9 @@ func adminCommand(args []string, out io.Writer, openTerminal terminalOpener, eui
 		return err
 	}
 	text := catalogs.For(lang.Default)
+	if isAuditVerify(args) {
+		return verifyAuditChain(args[2:], out, text, euid)
+	}
 	gesture, rest, known := splitAdminArguments(args)
 	if !known {
 		fmt.Fprintln(os.Stderr, text.Get("admin.usage"))

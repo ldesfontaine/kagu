@@ -79,13 +79,13 @@ type listeningStoreSpy struct {
 	cleared bool
 }
 
-func (s *listeningStoreSpy) ReplaceListening(_ context.Context, _ string, listeners []Listener, _ time.Time) error {
+func (s *listeningStoreSpy) RecordListening(_ context.Context, _ string, listeners []Listener, _, _ time.Time) error {
 	s.calls++
 	s.last, s.cleared = listeners, listeners == nil
 	return nil
 }
 
-// Les ports vont en base à chaque relevé ; un relevé qui n'en dit rien efface,
+// Les ports vont en base à chaque relevé ; un relevé qui n'en dit rien est transmis sans ports (la base les garde, non observés),
 // un relevé refusé n'écrit rien.
 func TestService_ListeningGoesToTheStore(t *testing.T) {
 	service := New()
@@ -102,7 +102,7 @@ func TestService_ListeningGoesToTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !spy.cleared {
-		t.Error("un relevé sans ports doit tout effacer")
+		t.Error("un relevé sans la clé est transmis nil, jamais vide")
 	}
 	bad := []Listener{{Port: 0, Reach: ReachAny}}
 	if err := service.Record(context.Background(), "m1", Report{Available: true, Listening: &bad}); err == nil || spy.calls != 2 {

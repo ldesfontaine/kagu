@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	containerfact "github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 	"github.com/ldesfontaine/kagu/internal/kit/redact"
@@ -36,9 +38,6 @@ const (
 	markerMode     = 0o600
 	// Le rythme auquel la santé se relit pendant la fenêtre.
 	healthPollInterval = 5 * time.Second
-	// Les lignes lues au journal de chaque conteneur en défaut, avant de
-	// garder les dernières de l'ensemble.
-	journalTailPerContainer = agentwire.MaxJournalLines
 )
 
 // dockerEngine est ce que le filet et le rapport d'un déploiement lisent de
@@ -106,6 +105,9 @@ type updateMarker struct {
 	Deadline time.Time                 `json:"deadline"`
 	Safety   agentwire.ServiceRollback `json:"safety"`
 	Env      string                    `json:"env,omitempty"`
+	// Drawn : les noms que la montée a fait tirer ; le retour garde leurs
+	// lignes (R-SEC-5), jamais leurs valeurs dans le marqueur.
+	Drawn []string `json:"drawn,omitempty"`
 	// Les clés des fichiers déclarés gardés sous conf.previous/ ; Conf dit que
 	// la montée les a gardés (un marqueur d'avant n'y touche pas).
 	Conf     bool     `json:"conf,omitempty"`
@@ -153,6 +155,8 @@ func (m updateMarker) validate() error {
 		return errors.New("safety")
 	case m.Env != envUntouched && m.Env != envRestore && m.Env != envRemove:
 		return fmt.Errorf("env %q", m.Env)
+	case !areEnvNames(m.Drawn):
+		return errors.New("drawn names")
 	case m.First && m.Phase == phaseRestoring:
 		return errors.New("a first deployment has nothing to go back to")
 	case m.FirstStart != nil && (!shape.UnitName(m.FirstStart.Unit) || !agentwire.IsUnitCommand(m.FirstStart.Command)):
@@ -168,6 +172,21 @@ func (m updateMarker) validate() error {
 		return errors.New("steps")
 	}
 	return nil
+}
+
+// areEnvNames : des noms d'.env valides, sans doublon, en nombre borné.
+func areEnvNames(names []string) bool {
+	if len(names) > agentwire.MaxEnvNames {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !agentwire.IsComposeEnvKey(name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }
 
 // loadMarker rend le marqueur d'un projet : found faux s'il n'y en a pas,
@@ -290,6 +309,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 		RunID: job.runID, Project: project, Folder: job.params.Folder, Phase: phaseWatching, Safety: *job.params.Rollback,
 		Deadline: t.now().Add(time.Duration(job.params.Rollback.HealthWindowSeconds) * time.Second),
 		Restarts: t.restartCounts(context.Background(), project),
+		Drawn:    job.drawn,
 		Keep:     job.params.KeepsOnFailure(), First: !job.update, FirstStart: job.params.FirstStart,
 		ServiceID: job.params.ServiceID, Addresses: job.params.Addresses, Route: job.params.Route,
 	}
@@ -351,8 +371,14 @@ func copyRegular(dir *os.Root, from, to string, mode os.FileMode, maxBytes int64
 }
 
 // restoreFiles remet le compose.yml, l'.env et les fichiers déclarés d'avant
-// la montée.
+// la montée. Les lignes que la montée a fait tirer restent dans l'.env : une
+// valeur tirée ne se ressaisit pas, et la base qui a démarré avec elle ne
+// s'ouvre plus sans (R-SEC-5).
 func restoreFiles(dir *os.Root, marker updateMarker) error {
+	drawn, err := drawnLinesOf(dir, marker.Drawn)
+	if err != nil {
+		return err
+	}
 	if err := copyRegular(dir, previousComposeName, composeFileName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return err
 	}
@@ -363,13 +389,38 @@ func restoreFiles(dir *os.Root, marker updateMarker) error {
 	}
 	switch marker.Env {
 	case envRestore:
-		return copyRegular(dir, previousEnvName, envFileName, envFileMode, agentwire.MaxComposeBytes)
+		if err := copyRegular(dir, previousEnvName, envFileName, envFileMode, agentwire.MaxComposeBytes); err != nil {
+			return err
+		}
 	case envRemove:
 		if err := dir.Remove(envFileName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	return nil
+	if len(drawn) == 0 {
+		return nil
+	}
+	return mergeEnvFile(dir, drawn)
+}
+
+// drawnLinesOf lit dans l'.env d'après la montée les valeurs des noms qu'elle
+// a fait tirer ; un nom que la montée n'a pas écrit (elle s'est arrêtée avant)
+// n'y est pas.
+func drawnLinesOf(dir *os.Root, names []string) (map[string]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	entries, err := readMachineEnv(dir)
+	if err != nil {
+		return nil, err
+	}
+	lines := map[string]string{}
+	for _, name := range names {
+		if value, found := entries[name]; found {
+			lines[name] = value
+		}
+	}
+	return lines, nil
 }
 
 // restartCounts lit les redémarrages de chaque conteneur du projet ; une
@@ -532,7 +583,7 @@ func (t dockerTools) judgeServiceHealth(ctx context.Context, dir *os.Root, proje
 	output := []agentwire.OutputLine{stdout("not healthy in time: leaving the service as it is")}
 	return output, &orderError{
 		reason: agentwire.ReasonServiceUnhealthy, cause: errors.New("the service did not become healthy"),
-		journal: t.journalOf(ctx, project, judged, dir),
+		captures: t.captureOf(ctx, project, judged, dir, agentwire.CaptureUnhealthy),
 	}
 }
 
@@ -544,7 +595,7 @@ func (t dockerTools) judgeServiceHealth(ctx context.Context, dir *os.Root, proje
 // été ouverte.
 func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *healthWindow, composeFailed bool) ([]agentwire.OutputLine, error) {
 	marker, output := window.marker, window.output
-	var journal []string
+	var captures []agentwire.LogCapture
 	if marker.Phase == phaseWatching {
 		outcome := watchUnhealthy
 		var judged []dockerapi.Container
@@ -571,16 +622,21 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 		if !composeFailed {
 			window.trail.tick(step.DeployHealth, step.StateFailed, t.now())
 		}
-		journal = t.journalOf(ctx, marker.Project, judged, dir)
 		if marker.Keep || marker.First {
-			return t.keepUnhealthy(window, output, journal, outcome, composeFailed)
+			reason := agentwire.CaptureUnhealthy
+			if composeFailed {
+				reason = agentwire.CaptureDeployFailed
+			}
+			captures = t.captureOf(ctx, marker.Project, judged, dir, reason)
+			return t.keepUnhealthy(window, output, captures, outcome, composeFailed)
 		}
+		captures = t.captureOf(ctx, marker.Project, judged, dir, agentwire.CaptureRolledBack)
 		output = append(output, stdout(unhealthyLine(outcome, composeFailed)))
 		marker.Phase = phaseRestoring
 		marker.Trail = *window.trail
 		marker.Deadline = t.now().Add(time.Duration(marker.Safety.HealthWindowSeconds) * time.Second)
 		if err := t.saveMarker(marker); err != nil {
-			return output, t.rollbackFailed(marker.Project, journal, err)
+			return output, t.rollbackFailed(marker.Project, captures, err)
 		}
 	} else {
 		// Reprise d'un retour déjà commencé : il n'y a plus de veto à porter.
@@ -589,23 +645,23 @@ func (t dockerTools) settleUpdate(ctx context.Context, dir *os.Root, window *hea
 	restored, err := t.restoreAndUp(ctx, dir, window.root, marker)
 	output = append(output, restored...)
 	if err != nil {
-		return output, t.rollbackFailed(marker.Project, journal, err)
+		return output, t.rollbackFailed(marker.Project, captures, err)
 	}
 	if err := t.finishMarker(marker.Project); err != nil {
 		return output, err
 	}
 	output = append(output, stdout("restored previous version"))
-	return output, &orderError{reason: agentwire.ReasonRolledBackVersion, cause: errors.New("the new version did not become healthy"), journal: journal}
+	return output, &orderError{reason: agentwire.ReasonRolledBackVersion, cause: errors.New("the new version did not become healthy"), captures: captures}
 }
 
 // keepUnhealthy clôt une montée qui ne tient pas sans revenir (R-D2-5,
 // R-VIE-4) : la base a pu migrer, une personne tranche entre garder et
 // revenir. Le veto d'une sonde ne fait pas revenir non plus. Rien n'est
-// remis, aucun second up ; le journal des conteneurs en défaut est rapporté.
+// remis, aucun second up ; la capture des conteneurs en défaut est rapportée.
 // Un premier déploiement dont Compose a échoué le dit comme avant. Un
 // premier déploiement sans « ne pas revenir » (first_start seul) n'a rien où
 // revenir ni rien à trancher : first_deploy_unhealthy.
-func (t dockerTools) keepUnhealthy(window *healthWindow, output []agentwire.OutputLine, journal []string, outcome watchOutcome, composeFailed bool) ([]agentwire.OutputLine, error) {
+func (t dockerTools) keepUnhealthy(window *healthWindow, output []agentwire.OutputLine, captures []agentwire.LogCapture, outcome watchOutcome, composeFailed bool) ([]agentwire.OutputLine, error) {
 	marker := window.marker
 	output = append(output, stdout(keptLine(marker, outcome, composeFailed)))
 	if err := t.finishMarker(marker.Project); err != nil {
@@ -618,7 +674,7 @@ func (t dockerTools) keepUnhealthy(window *healthWindow, output []agentwire.Outp
 	case !marker.Keep:
 		reason = agentwire.ReasonFirstDeployUnhealthy
 	}
-	return output, &orderError{reason: reason, cause: errors.New("the new version did not become healthy, not going back"), journal: journal}
+	return output, &orderError{reason: reason, cause: errors.New("the new version did not become healthy, not going back"), captures: captures}
 }
 
 func keptLine(marker updateMarker, outcome watchOutcome, composeFailed bool) string {
@@ -724,58 +780,76 @@ func (t dockerTools) finishMarker(project string) error {
 // rollbackFailed clôt la montée quand la version d'avant n'a pas pu être
 // remise, ou ne tient pas non plus : on s'arrête là, jamais de seconde
 // remise en état. Le marqueur est retiré, l'agent n'y reviendrait pas.
-func (t dockerTools) rollbackFailed(project string, journal []string, cause error) error {
+func (t dockerTools) rollbackFailed(project string, captures []agentwire.LogCapture, cause error) error {
 	if err := t.removeMarker(project); err != nil {
 		cause = errors.Join(cause, err)
 	}
-	return &orderError{reason: agentwire.ReasonRollbackFailed, cause: cause, journal: journal}
+	return &orderError{reason: agentwire.ReasonRollbackFailed, cause: cause, captures: captures}
 }
 
-// journalOf rend les dernières lignes de journal des conteneurs en défaut,
-// les valeurs de l'.env masquées. Sans conteneur désigné (Compose a échoué),
-// ceux du projet.
-func (t dockerTools) journalOf(ctx context.Context, project string, faulty []dockerapi.Container, dir *os.Root) []string {
+// captureOf prend le journal de chaque unité en défaut, valeurs de l'.env
+// masquées (R-G1-3, R-D3-9) : une capture par unité, la raison dite. Sans
+// conteneur désigné (Compose a échoué), ceux du projet. Elle lit le journal en
+// un coup (Tail) : elle ne prend aucune place de suivi (MaxAgentFollows).
+func (t dockerTools) captureOf(ctx context.Context, project string, faulty []dockerapi.Container, dir *os.Root, reason string) []agentwire.LogCapture {
 	if len(faulty) == 0 {
 		faulty, _ = t.projectContainers(ctx, project)
 	}
-	var lines []string
+	env := envOf(dir)
+	secrets := envSecrets(env, t.logger)
+	masking := envMasking(env)
+	var captures []agentwire.LogCapture
 	for _, container := range faulty {
-		lines = append(lines, t.containerJournal(ctx, container)...)
+		lines := t.containerLines(ctx, container, secrets)
+		if len(lines) == 0 {
+			continue
+		}
+		captures = append(captures, fitCapture(unitOf(container), reason, t.now(), lines, masking))
 	}
-	secrets := envSecrets(envOf(dir), t.logger)
-	redacted := make([]string, 0, len(lines))
-	for _, line := range lines {
-		redacted = append(redacted, redact.Text(line, secrets, redact.EnvMarker))
-	}
-	return fitJournal(redacted)
+	return captures
 }
 
-func (t dockerTools) containerJournal(ctx context.Context, container dockerapi.Container) []string {
-	tail, err := t.engine.Tail(ctx, container.ID, journalTailPerContainer)
+// containerLines rend les dernières lignes du journal d'un conteneur, nettoyées
+// et masquées.
+func (t dockerTools) containerLines(ctx context.Context, container dockerapi.Container, secrets []string) []string {
+	tail, err := t.engine.Tail(ctx, container.ID, agentwire.MaxCaptureLines)
 	if err != nil {
 		return nil
 	}
 	var lines []string
 	for _, raw := range tail {
 		if text := cleanLine(raw); text != "" {
-			lines = append(lines, container.ShortName()+" | "+text)
+			lines = append(lines, redact.Text(text, secrets, redact.EnvMarker))
 		}
 	}
 	return lines
 }
 
-// fitJournal garde les dernières lignes, vingt au plus et deux Kio : ce qui
-// part dans une notification est court.
-func fitJournal(lines []string) []string {
-	lines = lines[max(len(lines)-agentwire.MaxJournalLines, 0):]
+// unitOf rend l'unité que le label de la marque donne au conteneur, à défaut
+// son nom.
+func unitOf(container dockerapi.Container) string {
+	if unit := container.Config.Labels[brand.LabelPrefix+containerfact.LabelUnit]; unit != "" {
+		return unit
+	}
+	return container.ShortName()
+}
+
+// fitCapture garde les dernières lignes, cinquante au plus et huit Kio : ce
+// qui est écarté, la capture le dit (truncated).
+func fitCapture(unit, reason string, at time.Time, lines []string, masking string) agentwire.LogCapture {
+	kept := lines[max(len(lines)-agentwire.MaxCaptureLines, 0):]
 	total := 0
-	for index := len(lines) - 1; index >= 0; index-- {
-		total += len(lines[index]) + 1
-		if total > agentwire.MaxJournalBytes {
-			return lines[index+1:]
+	for index := len(kept) - 1; index >= 0; index-- {
+		total += len(kept[index]) + 1
+		if total > agentwire.MaxCaptureBytes {
+			kept = kept[index+1:]
+			break
 		}
 	}
-	return lines
+	return agentwire.LogCapture{
+		Unit: unit, Reason: reason, CapturedAt: at.Unix(), Lines: kept,
+		Truncated: len(kept) < len(lines) || len(lines) >= agentwire.MaxCaptureLines, Masking: masking,
+	}
 }
 
 // healthWindow est une montée dont Compose a tourné et dont la santé reste à

@@ -106,7 +106,7 @@ func backupDestinationToJSON(view backup.DestinationView) backupDestinationJSON 
 
 // backupPlanToJSON pose le dernier ordre du plan ; run est nil s'il n'y en a
 // pas.
-func backupPlanToJSON(plan backup.Plan, run *action.Run) backupPlanJSON {
+func backupPlanToJSON(ctx context.Context, plan backup.Plan, run *action.Run) backupPlanJSON {
 	out := backupPlanJSON{
 		Subject: plan.Subject, Name: plan.Name, SourceKind: plan.SourceKind, SourceMachineID: plan.SourceMachineID,
 		SourceMachineName: plan.SourceMachineName, Producer: plan.Producer, Selector: plan.Selector,
@@ -115,7 +115,7 @@ func backupPlanToJSON(plan backup.Plan, run *action.Run) backupPlanJSON {
 		LastTargetsOK: plan.LastTargetsOK, LastTargetsFailed: plan.LastTargetsFailed,
 	}
 	if run != nil {
-		converted := actionRunToJSON(*run)
+		converted := actionRunToJSON(ctx, *run)
 		out.LastRun = &converted
 	}
 	return out
@@ -153,7 +153,7 @@ func (s *Server) getBackups(w http.ResponseWriter, r *http.Request) {
 		if s.failed(w, r, err, nil) {
 			return
 		}
-		response.Plans = append(response.Plans, backupPlanToJSON(plan, run))
+		response.Plans = append(response.Plans, backupPlanToJSON(r.Context(), plan, run))
 	}
 	s.writeAPI(w, http.StatusOK, response)
 }
@@ -217,7 +217,7 @@ func (s *Server) saveBackupPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, backupPlanToJSON(plan, run))
+	s.writeAPI(w, http.StatusOK, backupPlanToJSON(r.Context(), plan, run))
 }
 
 func (s *Server) deleteBackupPlan(w http.ResponseWriter, r *http.Request) {
@@ -236,5 +236,5 @@ func (s *Server) runBackup(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }

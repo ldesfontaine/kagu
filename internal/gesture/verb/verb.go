@@ -60,10 +60,39 @@ type Verb struct {
 	Audit       audit.Action
 	Also        []Form
 	Bounded     bool
+	// VersionsOnly : un champ du corps que Body ne déclare pas n'est pas un
+	// corps illisible (400), c'est un corps qui demande plus que des versions :
+	// le handler du verbe le refuse 422 (R-D8-12), après la portée.
+	VersionsOnly bool
 	// Into : là où le verbe range son objet, nommé par le corps (service.move
 	// range un service dans un environnement) ; vide sinon. Une portée juge
 	// le départ, Target, et l'arrivée.
 	Into Target
+}
+
+// Field est un champ du corps d'un verbe avec son libellé, une clé de
+// catalogue : la demande d'un jeton le montre à la personne qui confirme
+// (R-A4-7). Les noms restent ceux de Body, que GET /api/token/verbs rend tels
+// quels.
+type Field struct {
+	Name  string
+	Label string
+}
+
+// FieldLabelKey est la clé de catalogue du libellé d'un champ, la même pour
+// tout verbe qui le porte.
+func FieldLabelKey(name string) string {
+	return "verb_field." + name
+}
+
+// BodyFields rend les champs du corps, chacun avec son libellé, dans l'ordre
+// de Body.
+func (v Verb) BodyFields() []Field {
+	fields := make([]Field, 0, len(v.Body))
+	for _, name := range v.Body {
+		fields = append(fields, Field{Name: name, Label: FieldLabelKey(name)})
+	}
+	return fields
 }
 
 // Form est une autre route d'un geste : son chemin, ses segments, ce qu'elle
@@ -117,6 +146,11 @@ const DeclareService = "service.declare"
 // juge par la même différence, de la version active à la visée
 // (internal/domain/deploy, RevertChangesOf).
 const RevertService = "service.revert"
+
+// DeployService déploie un service : sa déclaration telle quelle, ou après
+// avoir changé la version et l'empreinte d'unités déjà déclarées (D8).
+// Niveau 1 : le corps d'un jeton ne porte que des versions (R-D8-12).
+const DeployService = "service.deploy"
 
 // Routes rend le verbe tel que chacune de ses routes le voit : la première,
 // puis celles de Also, chacune avec ses segments et sa cible, nommée par {id}
@@ -238,7 +272,8 @@ func IsValueField(name string) bool {
 // Registry est la liste des verbes. L'ordre d'enregistrement est celui de
 // l'interface.
 type Registry struct {
-	verbs []Verb
+	verbs    []Verb
+	readings []Reading
 }
 
 // Register ajoute un geste. Il ne vérifie pas que l'inverse existe déjà :
@@ -267,6 +302,9 @@ func (r *Registry) Register(v Verb) error {
 	if _, found := r.Lookup(v.ID); found {
 		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
 	}
+	if _, found := r.LookupRead(v.ID); found {
+		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
+	}
 	routes := v.Routes()
 	for index, route := range routes {
 		if err := r.checkRoute(route); err != nil {
@@ -281,7 +319,7 @@ func (r *Registry) Register(v Verb) error {
 }
 
 // checkRoute juge une route d'un geste : sa méthode, ses segments, sa cible,
-// et qu'aucun autre geste ne l'ouvre déjà.
+// et qu'aucun autre geste ni aucune lecture ne l'ouvre déjà.
 func (r *Registry) checkRoute(v Verb) error {
 	if !routeAllowed(v) {
 		return fmt.Errorf("%w: %q", ErrRouteInvalid, v.Route)
@@ -296,6 +334,9 @@ func (r *Registry) checkRoute(v Verb) error {
 		return fmt.Errorf("%w: %s", ErrTargetInvalid, v.ID)
 	}
 	if _, found := r.ByRoute(v.Route); found {
+		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
+	}
+	if _, found := r.ReadByRoute(v.Route); found {
 		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
 	}
 	return nil

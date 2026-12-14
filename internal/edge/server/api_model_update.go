@@ -122,5 +122,5 @@ func (s *Server) updateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shown := modelUpdateToJSON(plan)
-	s.writeAPI(w, http.StatusCreated, modelUpdateAppliedJSON{Run: actionRunToJSON(run), Skipped: shown.Skipped, Rest: shown.Before != ""})
+	s.writeAPI(w, http.StatusCreated, modelUpdateAppliedJSON{Run: actionRunToJSON(r.Context(), run), Skipped: shown.Skipped, Rest: shown.Before != ""})
 }

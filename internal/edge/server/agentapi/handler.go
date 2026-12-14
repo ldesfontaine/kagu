@@ -83,6 +83,8 @@ type UpdateService interface {
 type ActionService interface {
 	ServerKey() (public []byte, fingerprint string, err error)
 	Record(ctx context.Context, machineID string, report agentwire.ActionReport) error
+	// RecordCaptures écrit les captures de journal d'un signal, hors ordre.
+	RecordCaptures(ctx context.Context, machineID string, captures []agentwire.LogCaptureOf) error
 	// OpenParcel ouvre un fichier d'un colis pour la machine qui le demande ;
 	// action.ErrParcelNotFound sinon.
 	OpenParcel(machineID, parcelID, name string) (*os.File, int64, error)

@@ -47,12 +47,16 @@ func (r *refusal) Error() string {
 // l'entrée standard et s'enrôle ; les suivants relisent l'identité et se
 // connectent. -enroll-only s'arrête à l'identité, écrite ou déjà là.
 func runAgent(args []string) error {
-	asRoot := policyCommand{out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), place: agent.SystemPolicyPlace, setupStateFile: brand.SetupStateFile}
+	asRoot := policyCommand{out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), place: agent.SystemPolicyPlace, setupStateFile: brand.SetupStateFile, retiredKeysDir: brand.AgentPolicyDir,
+		system: agent.HostSystem{GateCopy: func() error { return newCopyHost("").install(copySource{}) }}}
 	if len(args) > 0 && args[0] == machine.VzdumpStreamCommand {
 		return runVzdumpStream(args[1:])
 	}
 	if len(args) > 0 && args[0] == "trust" {
 		return runAgentTrust(args[1:], asRoot)
+	}
+	if len(args) > 0 && args[0] == machine.GateCommand {
+		return runAgentGate(args[1:], asRoot, newCopyHost(""))
 	}
 	if len(args) > 0 && args[0] == machine.ProxmoxTokenCommand {
 		return runAgentProxmoxToken(args[1:], asRoot)

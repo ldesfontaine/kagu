@@ -85,7 +85,9 @@ func TestCreate_RefusesWhatTheListDoesNotOffer(t *testing.T) {
 		"verbs on read":     {apitoken.Request{Name: "x", Verbs: []string{"probe.pause"}}, apitoken.ErrVerbsNeedWrite},
 		"unknown verb":      {apitoken.Request{Name: "x", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.rename"}}, apitoken.ErrVerbUnknown},
 		"unknown scope":     {apitoken.Request{Name: "x", Scope: "admin"}, apitoken.ErrScopeInvalid},
-		"unlisted lifetime": {apitoken.Request{Name: "x", Days: new(7)}, apitoken.ErrLifetimeInvalid},
+		"a year":            {apitoken.Request{Name: "x", Days: new(365)}, apitoken.ErrLifetimeInvalid},
+		"no expiry":         {apitoken.Request{Name: "x", Days: new(0)}, apitoken.ErrLifetimeInvalid},
+		"unlisted lifetime": {apitoken.Request{Name: "x", Days: new(14)}, apitoken.ErrLifetimeInvalid},
 		"negative":          {apitoken.Request{Name: "x", Days: new(-1)}, apitoken.ErrLifetimeInvalid},
 	}
 	for name, c := range cases {
@@ -108,10 +110,7 @@ func TestCreate_EveryOfferedLifetimeWorks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%d days: %v", days, err)
 		}
-		if days == 0 && !token.ExpiresAt.IsZero() {
-			t.Fatalf("no expiry asked, got %v", token.ExpiresAt)
-		}
-		if days != 0 && !token.ExpiresAt.Equal(testNow.Add(time.Duration(days)*24*time.Hour)) {
+		if !token.ExpiresAt.Equal(testNow.Add(time.Duration(days) * 24 * time.Hour)) {
 			t.Fatalf("%d days: expires %v", days, token.ExpiresAt)
 		}
 	}
@@ -197,13 +196,13 @@ func TestVerify_RefusesUnknownRevokedAndExpiredTheSameWay(t *testing.T) {
 		t.Fatalf("revoke twice: %v", err)
 	}
 	short, _, _ := service.Create(ctx, apitoken.Request{Name: "court", Days: new(30)})
-	forever, _, _ := service.Create(ctx, apitoken.Request{Name: "sans fin", Days: new(0)})
+	long, _, _ := service.Create(ctx, apitoken.Request{Name: "long", Days: new(90)})
 	tick.now = testNow.Add(30 * 24 * time.Hour)
 	if _, err := service.Verify(ctx, short); !errors.Is(err, apitoken.ErrInvalid) {
 		t.Fatalf("expired at its deadline: %v", err)
 	}
-	if _, err := service.Verify(ctx, forever); err != nil {
-		t.Fatalf("no expiry: %v", err)
+	if _, err := service.Verify(ctx, long); err != nil {
+		t.Fatalf("not expired yet: %v", err)
 	}
 	if tokens, _ := service.List(ctx); len(tokens) != 1 {
 		t.Fatalf("an expired token is still listed: %+v", tokens)
@@ -255,7 +254,7 @@ func TestRevokeAll_CountsTheLiveTokensAndLeavesNothing(t *testing.T) {
 	service, tick, _, _ := newService(t)
 	ctx := context.Background()
 	live, _, _ := service.Create(ctx, apitoken.Request{Name: "vivant"})
-	forever, _, _ := service.Create(ctx, apitoken.Request{Name: "éternel", Days: new(0)})
+	other, _, _ := service.Create(ctx, apitoken.Request{Name: "autre", Days: new(90)})
 	if _, _, err := service.Create(ctx, apitoken.Request{Name: "court", Days: new(30)}); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +264,7 @@ func TestRevokeAll_CountsTheLiveTokensAndLeavesNothing(t *testing.T) {
 	if err != nil || revoked != 2 {
 		t.Fatalf("revoked %d, %v", revoked, err)
 	}
-	for _, cleartext := range []string{live, forever} {
+	for _, cleartext := range []string{live, other} {
 		if _, err := service.Verify(ctx, cleartext); !errors.Is(err, apitoken.ErrInvalid) {
 			t.Fatalf("a token survived: %v", err)
 		}
@@ -281,7 +280,7 @@ func TestPurge_RemovesTheExpiredOnly(t *testing.T) {
 	if _, _, err := service.Create(ctx, apitoken.Request{Name: "court", Days: new(30)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "sans fin", Days: new(0)}); err != nil {
+	if _, _, err := service.Create(ctx, apitoken.Request{Name: "long", Days: new(90)}); err != nil {
 		t.Fatal(err)
 	}
 	tick.now = testNow.Add(40 * 24 * time.Hour)
@@ -289,7 +288,7 @@ func TestPurge_RemovesTheExpiredOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := db.ListAPITokens(ctx)
-	if err != nil || len(rows) != 1 || rows[0].Name != "sans fin" {
+	if err != nil || len(rows) != 1 || rows[0].Name != "long" {
 		t.Fatalf("rows %+v %v", rows, err)
 	}
 }
@@ -319,7 +318,7 @@ func TestAudit_NamesTheTokenNeverItsSecret(t *testing.T) {
 	service.SetAuditor(recorder)
 	ctx := audit.WithActor(context.Background(), audit.Operator("lucas"))
 
-	cleartext, token, err := service.Create(ctx, apitoken.Request{Name: "mcp-maison", Days: new(0)})
+	cleartext, token, err := service.Create(ctx, apitoken.Request{Name: "mcp-maison", Days: new(7)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +341,7 @@ func TestAudit_NamesTheTokenNeverItsSecret(t *testing.T) {
 	// Du plus récent au plus ancien.
 	all, second, revoke, first := events[0], events[1], events[2], events[3]
 	if first.Action != audit.APITokenCreate || first.ObjectID != token.ID || first.ObjectName != "mcp-maison" ||
-		first.Details["scope"] != "read" || first.Details["expires_at"] != "never" || first.ObjectKind != audit.ObjectAPIToken {
+		first.Details["scope"] != "read" || first.Details["expires_at"] != testNow.Add(7*24*time.Hour).Format(time.RFC3339) || first.ObjectKind != audit.ObjectAPIToken {
 		t.Fatalf("create event %+v", first)
 	}
 	if second.Details["expires_at"] == "never" || second.Details["expires_at"] == "" {

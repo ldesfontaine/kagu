@@ -831,7 +831,7 @@ func TestDeployImages_RefusesAHostileOrUnknownImageWithoutWriting(t *testing.T) 
 		want   error
 	}{
 		"no unit":           {map[string]deploy.Image{}, directory.ErrVersionInvalid},
-		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, directory.ErrUnitNotFound},
+		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, deploy.ErrUnitUnknown},
 		"empty version":     {map[string]deploy.Image{dbUnitID: {}}, directory.ErrVersionInvalid},
 		"latest":            {map[string]deploy.Image{dbUnitID: {Version: "latest"}}, directory.ErrVersionLatest},
 		"a digest as tag":   {map[string]deploy.Image{dbUnitID: {Version: "16.5@" + newDigest}}, directory.ErrVersionInvalid},
@@ -917,6 +917,40 @@ func TestSettleUpdate_PutsEveryImageBackWhenRefused(t *testing.T) {
 	for index, unit := range w.current().Units {
 		if unit.Version != before[index].Version || unit.Digest != before[index].Digest {
 			t.Fatalf("unit %s is %q %q, want %q %q", unit.Name, unit.Version, unit.Digest, before[index].Version, before[index].Digest)
+		}
+	}
+}
+
+// R-D3-8 : « Redéployer » refuse une variable obligatoire saisie jamais vue ;
+// une montée non (ARB-186, option b). Son rapport pose les noms vus, et un
+// refus ici bloquerait une mise à jour de sécurité pour une variable que le
+// .env a peut-être.
+func TestR_D3_8_AnUpgradeIsNotRefusedOnAVariableNeverSeen(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	w.service = withVariables(w.service, declaredVariable{name: "SMTP_PASSWORD", required: true})
+
+	run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
+
+	if err != nil || run.Kind != agentwire.KindDockerUpdate {
+		t.Fatalf("run %+v, err %v: an upgrade is not judged on variables", run, err)
+	}
+	if len(w.sentJSON) != 1 {
+		t.Fatalf("%d orders left, want 1", len(w.sentJSON))
+	}
+}
+
+// Les images d'un jeton se disent par nom d'unité ; un nom que le service ne
+// déclare pas est refusé, et aucun ne passe pour un identifiant.
+func TestImagesOfUnitNames_TranslatesNamesAndRefusesAnUnknownOne(t *testing.T) {
+	_, w := upgradeBench(t, nil)
+
+	got, err := deploy.ImagesOfUnitNames(w.service, map[string]deploy.Image{"db": {Version: "16.5"}})
+	if err != nil || len(got) != 1 || got[dbUnitID].Version != "16.5" {
+		t.Fatalf("by name: %v, %v", got, err)
+	}
+	for _, name := range []string{"cache", dbUnitID} {
+		if _, err := deploy.ImagesOfUnitNames(w.service, map[string]deploy.Image{name: {Version: "1.0"}}); !errors.Is(err, deploy.ErrUnitUnknown) {
+			t.Errorf("%q: got %v, want ErrUnitUnknown", name, err)
 		}
 	}
 }

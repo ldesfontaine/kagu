@@ -92,10 +92,10 @@ Trait double : chiffré. Trait simple : en clair, mais sans quitter la machine.
 | Sauvegarde externe | agent source → le stockage S3, sans passer par `serve` | TLS du fournisseur : `https://` exigé, `http://` seulement vers la boucle locale (l'essai MinIO) ; le dépôt est chiffré par restic avec le mot de passe dérivé | Les identifiants **de cette machine seule**, bornés à son préfixe chez le fournisseur : la clé d'accès et la clé secrète vont à restic par l'**environnement de son seul processus** (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), jamais par un argument (visible dans `ps`) |
 | Sauvegarde externe, SFTP | agent source → le serveur SFTP, sans passer par `serve` | SSH, vers **l'hôte épinglé seul** (`StrictHostKeyChecking=yes`, `known_hosts` d'une ligne, aucun hôte connu de la machine) ; le dépôt est chiffré par restic avec le mot de passe dérivé | La **clé SSH de cette machine**, tirée sur elle (ed25519) : la privée est un fichier `0600` de l'état de l'agent, que `ssh` (lancé par restic) lit par `-i` ; ni argument secret, ni variable, ni ordre. Seule la publique sort (« La destination externe (SFTP) ») |
 | Sauvegarde, au repos | la destination, sur la machine d'un agent | age : X25519 et ChaCha20-Poly1305 pour l'archive ; la clé privée, déposée à côté, est scellée par scrypt avec la phrase de passe de l'opérateur | Seule la phrase ouvre la clé, seule la clé ouvre l'archive. L'agent n'a ni l'une ni l'autre : il vérifie la somme et l'en-tête `age-encryption.org/v1`, il ne déchiffre jamais |
-| Journaux | navigateur → `/api/containers/{id}/logs/stream` | TLS de Traefik | L'opérateur, par sa session ou par le SSO. En mode `none`, refusé comme le reste de l'interface (`401 auth.setup_required`). Une seconde connexion par onglet ; seize lectures de journaux en tout, suivis des onglets et tirages uniques compris. Le suivi se ferme dans la seconde où meurt sa session (R-A2-12) |
+| Journaux | navigateur → `/api/containers/{id}/logs/stream` | TLS de Traefik | L'opérateur, par sa session ou par le SSO. En mode `none`, refusé comme le reste de l'interface (`401 auth.setup_required`). Une seconde connexion par onglet ; seize lectures de journaux en tout, suivis des onglets et tirages uniques compris, dont **douze au plus** pour les jetons : les quatre autres restent à l'opérateur (A-6). Le suivi se ferme dans la seconde où meurt sa session (R-A2-12) |
 | Sonde | machine qui sonde → la cible | Celui de la cible : TLS si la sonde est en `https://` ou si une sonde TCP demande la poignée de main, rien sinon | Personne : une sonde n'est pas authentifiée, elle regarde du dehors comme n'importe qui. Un certificat refusé rend l'essai **dégradé**, jamais hors ligne, et la requête n'est pas rejouée. La chaîne est jugée par la machine qui sonde, avec les autorités qu'elle connaît |
 | Docker | agent → `/var/run/docker.sock` | Aucun : une socket Unix de la machine | Les droits Unix : le compte de l'agent est dans le groupe `docker` (ou l'agent est root), ce qui **équivaut à root** (« Ce qui manque encore »). `kagu serve` ne lit plus la socket : il n'a besoin ni de root ni du groupe `docker`. Le client ne connaît aucun verbe qui écrit |
-| Porte vzdump | agent d'un hôte Proxmox → `/run/kagu-vzdump.sock` (`backup.produce`) | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'uid du pair lu par le noyau (`SO_PEERCRED`) : root ou `kagu-agent`, personne d'autre. La porte ne lance que `vzdump`, aux options fixées (« `backup.produce=proxmox-vzdump` : la porte vzdump ») |
+| Porte root | agent → `/run/kagu-gate.sock` (`terminal.host`, `network.private`, `backup.produce` : « La porte root ») | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'**uid** du pair lu par le noyau (`SO_PEERCRED`) : celui de `kagu-agent`, jamais son groupe. Le compte du serveur, membre du groupe pour la socket des agents locaux, ouvre la socket et est refusé. Un geste né d'un ordre porte l'ordre signé tel quel : la porte le juge elle-même |
 | Agent | Traefik → Kagu | En clair, boucle locale | `X-Forwarded-*` cru seulement depuis `trusted_proxies`. `X-Forwarded-For` se lit de la droite : la source est la dernière entrée qui n'est pas un mandataire de confiance, ce que le client écrit à gauche ne compte pas |
 | Agent en dev | machine → `http://127.0.0.1` | Aucun, et c'est accepté : rien ne sort de la machine | Idem |
 | Agent sur un LAN | machine → `http://192.168.…` | **Refusé** par l'agent, sans exception (`-allow-plain` retiré, R-B1-13) | Un serveur distant se joint en `https://` |
@@ -103,7 +103,7 @@ Trait double : chiffré. Trait simple : en clair, mais sans quitter la machine.
 | Statut | visiteur → Traefik → `/statut/<slug>`, `/statut/<slug>/api/…` | TLS de Traefik | Personne, par conception : la page est publique. Elle ne dit que le nom de ses composants et ce que l'opérateur a écrit ; jamais un identifiant d'objet, un nom de machine, de conteneur ou de sonde, une cible, un port, ni rien d'une autre page. Des tests le prouvent sur la réponse réelle |
 | Registre | agent → le registre de l'image | TLS, sauf vers la boucle locale (un registre sur `localhost:5000`, comme Docker le fait) | L'agent s'authentifie par un jeton anonyme, ou signé des identifiants en clair du `config.json` de Docker de la machine ; le registre ne prouve rien de plus que son certificat. Rien ne sort qu'un nom de dépôt et un tag ; l'agent ne tire jamais une image. Aucune redirection suivie |
 | Agent IA | client MCP → Traefik → mcp-maison | TLS de Traefik | OAuth de mcp-maison, délégué à l'IdP OIDC de l'opérateur (Authelia, Authentik, Keycloak, GitLab) : Kagu n'y voit rien et n'y prouve rien |
-| Agent IA | mcp-maison → Kagu, `/api/…` | En clair, sur l'adresse de `listen`, sans sortir de la machine ; servi seulement d'un pair de boucle locale ou de `trusted_proxies` (R-CNX-5, « Ports ») | Un Bearer, jeton d'API créé sous Paramètres, à échéance de 30, 90 (défaut) ou 365 jours, ou sans échéance si l'opérateur le choisit. Il est jugé **avant le mode** d'authentification de l'interface (ni la session ni l'en-tête du mandataire), sauf en mode `none` où il est ignoré, et n'ouvre que 32 lectures, plus, pour un jeton en écriture, les routes des seuls verbes cochés, à débit borné par jeton (« Comment un agent IA lit Kagu »). Le jeton est haché avant d'être cherché, et son dernier usage noté au plus une fois par minute. La première configuration de l'interface les révoque tous |
+| Agent IA | mcp-maison → Kagu, `/api/…` | En clair, sur l'adresse de `listen`, sans sortir de la machine ; servi seulement d'un pair de boucle locale ou de `trusted_proxies` (R-CNX-5, « Ports ») | Un Bearer, jeton d'API créé sous Paramètres, à échéance de 7, 30 ou 90 jours (90 par défaut), jamais sans échéance. Il est jugé **avant le mode** d'authentification de l'interface (ni la session ni l'en-tête du mandataire), sauf en mode `none` où il est ignoré, et n'ouvre que 32 lectures, plus, pour un jeton en écriture, les routes des seuls verbes cochés, à débit borné par jeton, lectures comprises (« Comment un agent IA lit Kagu »). Le jeton est haché avant d'être cherché, et son dernier usage noté au plus une fois par minute. La première configuration de l'interface les révoque tous |
 | Vérification de mcp-maison | Kagu → `mcp_url`, `GET /health` | Celui de l'adresse réglée : en clair vers la machine ou un réseau privé, le lien-local est refusé | Personne : on lit un état, rien ne s'écrit. Trois secondes, une redirection n'est pas suivie, 64 Kio au plus ; déclenchée par la carte de Paramètres, jamais en fond |
 | Agent de la machine Kagu | agent → `/run/kagu/agent.sock` | Aucun : une socket Unix de la machine, rien ne passe par le réseau | L'uid du pair, lu par le noyau : celui du compte `kagu-agent`, et lui seul ; puis la preuve signée de l'agent, comme par HTTPS (« La socket des agents locaux ») |
 | Commande locale | `kagu export`, `kagu apply` et `kagu admin` → `state_dir/control.sock` | Aucun : une socket Unix de la machine, rien ne passe par le réseau | Les droits Unix : la socket est en 0600 et `state_dir` doit être fermé au groupe et aux autres (sinon `serve` ne démarre pas), il faut tourner sous le compte du service ou en root. Aucune garde d'opérateur ni de même-origine, aucun navigateur n'y passe ; elle sert les quatre routes `/api/manifest/…` (export, plan, apply, journal) et les routes `/control/admin/…` (« Le canal local de root »), ces dernières au seul pair d'uid 0, lu par `SO_PEERCRED` (« Le canal local de root ») ; chacune a sa méthode, tout le reste y répond 404. Elle **écrit** l'annuaire : qui l'atteint peut déjà lire la base et la clé de chiffrement, c'est le même raisonnement que pour `kagu auth`. L'acteur du journal est `cli` ; son nom est `uid:<uid>` du pair, puis, pour un apply, le compte que la commande déclare : indicatif |
@@ -137,16 +137,17 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les ressources mesurées par machine : le brut toutes les 10 s dans `machine_samples` (dont la taille de l'ARC ZFS, `zfs_cache`, vide sans ZFS), ses volumes dans `machine_disks`, les moyennes par heure et par jour dans `machine_rollups` (une ligne par machine, granularité `hour` ou `day` et seau) | Purgés : brut et volumes après 48 h, horaire après 90 jours, journalier après un an. La machine retirée emporte tout |
 | Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `environments` (le principal de chaque projet, `main = 1`), `declared_services` (son environnement dans `environment_id`, nul : non rangé ; `mode`, `life` et `folder`, migration `062`, « Comment un service se déploie » ; `former_compose_project`, `former_compose_dir`, migration `078`, l'avant d'une prise en main jusqu'au premier « Démarrer » réussi, « Prendre en main un service lancé à la main » ; `first_start` et `first_start_done`, migration `084` ; `proxy_subnet`, migration `086`, « Le réseau d'un service exposé »), `service_units` (`env`, `expose`, `depends_on`, `health`, migration `067` ; `env_help`, migration `088`, objet JSON : l'aide d'un réglage de `env`, **jamais une valeur de secret** ; `data_mounts`, `command`, `entrypoint`, `memory_limit_mb`, migration `072`, « Comment un service se déploie » : les valeurs d'`env` et les arguments d'une commande sont en clair : un secret va dans le `.env` ; `join_proxy` 0/1, migration `073` ; `conf_dir`, migration `080` ; `pre_deploy`, `migrates_on_start`, migration `084`, « Commandes d'avant, migration au démarrage et premier démarrage »), `service_files` et `file_contents` (migration `080`, « Comment un service se déploie », les fichiers déclarés), `service_provides`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`) ; `placement_choices`, ce que la migration `061` a rangé ou laisse à choisir ; `service_addresses` (hôte, chemin, unité et port internes, `kind` `routed` ou `checked` ; `sso`, `noindex` 0/1 et `basic_user`, migration `087`, « L'adresse protégée » : l'utilisateur seul, **jamais le mot de passe ni son empreinte**) et `address_verdicts` (le dernier relevé de chaque adresse, trois lignes), migration `065` ; `address_hosts` (`host` clé primaire, `service_id` : l'hôte canonique d'un seul service), migration `070` ; `service_variables` (migration `085`, « Comment les variables d'un service se lisent ») : le **nom** d'une variable secrète et ce qu'on sait de lui, **jamais sa valeur ni sa longueur** ; `present`/`seen_at`, la seule donnée lue sur une machine, viennent du rapport de déploiement. Aucun secret | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités, ses fichiers déclarés, ses fournitures et ses variables (un contenu que plus rien ne cite part dans la même transaction), retirer un projet emporte ses environnements et laisse ses services observés non rangés ; refusé s'il a un service déployé (`project.has_managed_services`, 409) (`projects` → `environments` → `declared_services` en `restrict`, dans l'ordre du code) ; `placement_choices` vit une version ; `service_addresses` s'en va avec son service (`cascade`), son relevé avec elle, et `address_hosts` de même ; un hôte se libère avec la dernière adresse de son service qui le porte ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal des fichiers appliqués : la table `applies` (`id` en `apl_` et seize hexadécimaux, `at`, `finished_at`, `actor_kind` `cli` ou `operator`, `actor_name`, `file_hash`, `file_name`, `prune`, `plan_hash`, `state` `confirmed`, `applied` ou `failed`, les quatre compteurs, `done`, `error` et `error_object`, et `plan`, le JSON `{"changes": […], "warnings": […]}` : les changements dans l'ordre d'écriture et les signaux du plan confirmé ; une ligne d'avant les signaux garde la liste seule des changements, toujours lue). **Ni le fichier ni aucun secret** : le plan ne porte que des valeurs de l'annuaire, la cible d'une sonde y est masquée (`user:…@hôte`) et un jeton n'y est jamais ; une tâche créée y est notée `token_generated` sans le jeton. Pas de clé étrangère vers les objets touchés : le journal leur survit | Pas de purge : le journal est petit (une ligne par fichier appliqué) et c'est lui qui répond à « qui a changé ça ». Une ligne restée `confirmed` au démarrage est celle d'un arrêt brutal : `serve` la passe en `failed` (`manifest.interrupted`) |
-| Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit, et une ligne `manifest.apply` par passage d'`apply` confirmé, qui porte son propre `apply_id` (empreintes du fichier et du plan, comptes, nombre de signaux ; jamais le fichier ni le plan). **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour |
+| Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit, `prev_hash` et `hash` (migration `096_audit_chain.sql` : SHA-256 de l'empreinte de la ligne précédente et des champs de la ligne, hors `apply_id`, écrits dans la transaction de la ligne ; nuls pour les lignes d'avant, la chaîne part de la première qui en a), et une ligne `manifest.apply` par passage d'`apply` confirmé, qui porte son propre `apply_id` (empreintes du fichier et du plan, comptes, nombre de signaux ; jamais le fichier ni le plan). **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Les deux empreintes sont couvertes par le déclencheur. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour : d'un seul tenant depuis la plus ancienne, après l'écriture d'une ligne `audit.purge` qui porte l'empreinte de la dernière effacée (`last_deleted_hash`). `kagu admin audit verify` (root, sans le serveur) relit la chaîne et nomme la ligne où elle se rompt : ligne effacée au milieu, ligne modifiée, ligne sans empreinte après le début de la chaîne. Coût : sans clé, la chaîne détecte une copie ou une suppression maladroite, pas un attaquant qui réécrit toute la base ; effacer les dernières lignes ne se voit pas, la tête n'étant gardée nulle part (ni dans un ordre, ni dans journald : après la v2) |
 | Machine Kagu, `state_dir` | `kagu.db` | L'envoi du journal : la table `audit_deliveries`, une ligne par (événement, canal qui reçoit le journal) : `status` (`pending`, `delivered`, `failed`), `attempts`, `reason` et `code` du dernier essai, `next_attempt_at`. Réservée dans la transaction de l'événement. **Aucun contenu** : le message se refait de l'événement, relu à l'envoi (« Le journal d'audit › Envoi aux canaux ») | Part avec son événement (la purge à un an) et avec son canal (`ON DELETE CASCADE`) |
-| Machine Kagu, `state_dir` | `kagu.db` | Les ordres envoyés aux agents : `action_runs` (identifiant, genre `action`, paramètres sans secret `params`, machine et agent en `set null` avec `machine_name` recopié, état, `refusal_reason`, `not_after`, rang `seq` unique par agent, `requested_by` recopié de l'acteur, `requested_by_label` son nom lisible (migration `049`), `requested_at`, `finished_at` ; un seul run ouvert par service hors veto, l'index `action_runs_service_busy`, migration `066`, « Comment un service se déploie ») et leur sortie, `run_logs` (rang, instant, flux, ligne ; 64 lignes au plus par run), partie avec son run (`cascade`). Écrit **avant** que l'ordre ne parte (« Comment un ordre part et revient ») | Un run survit à sa machine et à son agent : c'est une trace. Purgé à 90 jours (`action.Retention`) avec sa sortie, par la boucle des ordres. La sortie est ce que l'agent a écrit : rien n'y est masqué |
+| Machine Kagu, `state_dir` | `kagu.db` | Les ordres envoyés aux agents : `action_runs` (identifiant, genre `action`, paramètres sans secret `params`, machine et agent en `set null` avec `machine_name` recopié, état, `refusal_reason`, `not_after`, rang `seq` unique par agent, `requested_by` recopié de l'acteur, `requested_by_label` son nom lisible (migration `049`), `requested_at`, `finished_at` ; un seul run ouvert par service hors veto, l'index `action_runs_service_busy`, migration `066`, « Comment un service se déploie ») et leur sortie, `run_logs` (rang, instant, flux, ligne ; `stripped`, le serveur y a remplacé un caractère, migration `091` ; 64 lignes au plus par run), partie avec son run (`cascade`). Écrit **avant** que l'ordre ne parte (« Comment un ordre part et revient ») | Un run survit à sa machine et à son agent : c'est une trace. Purgé à 90 jours (`action.Retention`) avec sa sortie, par la boucle des ordres. La sortie est ce que l'agent a écrit, filtrée par le serveur à la réception (`untrusted.Strip`, R-G1-4) : rien n'y est masqué |
 | Machine Kagu, `state_dir` | `kagu.db` | Les étapes cochées d'un geste suivi (migrations `057`, puis `063` pour `run_id`) : `gesture_steps` (`subject` préfixé, `run:<id>` pour un ordre, `enrollment:<id du jeton>` pour l'arrivée d'une machine (voir « L'arrivée d'une machine »), `chain:<sujet>` pour un enchaînement d'ordres (voir « Les ordres enchaînés ») ; `position`, l'ordre d'affichage ; `key`, la clé du catalogue ; `state` `running`, `done`, `failed` ou `skipped` ; `detail`, 200 caractères au plus, nettoyé par `untrusted.Strip` ; `at` ; `source_addr`, nul pour un run ; `run_id`, le run d'un maillon `chain:`, nul hors `chain:` ou tant que l'ordre du maillon n'est pas connu parti). **Aucune clé étrangère** : un run purgé ou un jeton expiré ne bloque rien | La purge des runs efface elle-même les lignes `run:<id>` des runs purgés, et les sujets `chain:` entiers dont la dernière étape a plus de 90 jours, dans sa transaction ; la purge des jetons du démarrage (`PurgeTokens`), les lignes `enrollment:<id>` de tout jeton qui n'est plus (purgé, annulé, remplacé). Le détail est ce que l'agent a écrit, nettoyé, rien n'y est masqué |
 | Machine Kagu, `state_dir` | `kagu.db` | Les versions des services : `service_releases` (migration `069`), une ligne par déploiement envoyé (`docker.deploy`, `docker.update`) : rang `number` par service (jamais réutilisé, jamais affiché), `label` (le nom, 64 caractères au plus, `CHECK`, migration `076` : celui que l'opérateur donne, sinon l'étiquette de l'unité principale ; vide pour une unité épinglée par empreinte seule ou un instantané illisible à la migration), `state` parmi les six de `deploy.ReleaseStates` (`CHECK`), `snapshot` (la déclaration à l'envoi, en JSON aux noms du corps de l'API), `compose_sha256` (le `compose.yml` envoyé), `image_digests` (migration `077`, JSON `{"<unité>":"sha256:…"}` du rapport de l'agent, nul s'il n'en a rapporté aucune), `reverts_number` (migration `081`, le rang que reprend un retour, nul sinon), `pre_deploy_ran` (migration `084`, 0/1 : l'agent rapporte avoir lancé les commandes d'avant, `deploy.pre_deploy_ran` de son résultat, la dernière ratée comprise ; jamais sur leur seule présence dans l'ordre), `judged_by` (`none` tant que rien ne juge la santé ; `healthcheck` ou `stable` quand l'agent l'a jugée, lu du rapport, « Comment un service se déploie » ; `probes` quand l'agent est revenu après le veto d'une sonde liée, « Le retour de version d'un service »), `reason`, `run_id`, l'auteur recopié (`actor_kind`, `actor_name` : le compte ou le nom du jeton, jamais la session), `requested_at`, `settled_at`. L'instantané cite chaque fichier déclaré par son empreinte (`units[].files[]` : `name`, `path`, `sha256`) et `conf_dir`, **jamais le contenu**, qui vit une fois dans `file_contents`. Une `active` et une `pending` au plus par service (deux index uniques). **Aucune valeur de secret** : l'`.env` part avec l'ordre, jamais dans une version (« Comment un service se déploie ») L'instantané porte les réglages de la déclaration (`units[].env`, valeurs visibles par R-D3-6, et `expose`, `depends_on`, `health`) : un jeton les lit au niveau 0 dans `…/releases`, comme il lit déjà le `compose` rendu dans `params` de `GET /api/actions` ; la fiche et la liste de l'annuaire les rendront au même format avec T06-36. Jamais le `.env`. | 50 par service : l'écriture d'une version efface les plus vieilles au-delà, jamais l'active, celle vers laquelle elle reviendrait, une `pending` ou une `awaiting_decision` (`deploy.ReleasesToDrop`) ; les contenus de fichiers que seules ces versions citaient partent avec elles (`store.purgeFileContents`). Part avec son service (`cascade`) ; survit à son run, que la purge des 90 jours emporte (`run_id` passe à nul) |
 | Machine Kagu, `state_dir` | `kagu.db` | Le rattachement des conteneurs à l'annuaire : `containers.unit_id` (l'unité déclarée, nulle tant que rien ne rattache) et `containers.match_level` (`label`, `compose` ou `name`), recalculés à chaque rapport et après chaque écriture de l'annuaire ; la table `ignored_keys` (machine, genre `compose_service` — valeur `projet/service` —, `compose_project` ou `container_name`, valeur) des conteneurs que l'opérateur dit voulus. Les deux labels du produit que le conteneur porte, `containers.label_service` et `containers.label_unit` (texte, vides par défaut) et `containers.label_invalid` (0 ou 1 : des labels de la marque étaient là, mal formés), pour que le rapprochement relise la valeur sans la demander à l'agent ; aucun autre label n'est gardé. Aucun secret, aucun identifiant Docker : une clé d'observation survit à la recréation du conteneur | `unit_id` passe à nul quand l'unité est supprimée (`ON DELETE SET NULL`), `ignored_keys` part avec sa machine. Pas de purge : l'opérateur retire une clé d'un geste |
+| Machine Kagu, `state_dir` | `kagu.db` | Les captures de journal à l'échec : `service_log_captures` (migration `090`), une ligne par unité d'un service qui a échoué : `service_id` (`ON DELETE CASCADE`), `machine_id`, `unit`, `reason` (`deploy_failed`, `rolled_back`, `unhealthy`, `exited`, `restarting`, `CHECK`), `captured_at`, `lines` (les lignes, une par ligne, 8 Kio au plus, `CHECK`), `truncated`, `masking` (`env` : chaque valeur de l'`.env` l'était ; `env_partial` : une valeur de moins de 6 octets ou un `.env` que dotenv refuse laisse une part visible). **Masquées par l'agent** (`envSecrets`, R-D3-9) : le serveur ne connaît pas les valeurs (R-SEC-1) et ne masque rien ; il nettoie le texte reçu (`untrusted.Strip`) et refuse une capture hors des bornes. Ce que l'application écrit dans ses logs et que le masque ne reconnaît pas (une valeur de 5 octets, un jeton qui n'est pas dans l'`.env`) **s'y trouve en clair** : c'est le coût de la capture | 30 jours (`agentwire.LogCaptureRetention`, purgées avec les runs), 5 par unité et 80 par service au plus (`MaxCapturesPerService` ; l'écriture efface les plus vieilles : l'agent choisit le nom d'unité, un signal sous 64 noms ne gonfle pas la base ; coût : un bruit de noms peut chasser les captures d'unités plus anciennes), et avec le service |
 | Machine Kagu, `state_dir` | `kagu.db` | Les conteneurs : une fiche par conteneur dans `containers` (nom, projet Compose, image, état Docker, code de sortie, tué faute de mémoire, tué sans arrêt demandé, arrêt demandé, santé, ports publiés, mode réseau, privilégié, dépendances déclarées, dates ; depuis la migration `078`, chaque montage (`mounts` : type, nom d'un volume, source sur la machine, chemin dans le conteneur, nature de la source d'un chemin de l'hôte, `dir` ou `file`, relevée par `Lstat` sans rien ouvrir), les capacités ajoutées `cap_add`, les périphériques `devices`, `image_built_here` : ce que la prise en main lit. **Jamais** un nom ni une valeur d'un `.env`), ses transitions dans `container_events`, ses mesures dans `container_samples`, ce que chaque machine dit de son Docker dans `machine_engines` | Purgés : transitions après 90 jours, fiche d'un conteneur détruit après 30 jours avec ses transitions et mesures, mesures après 48 h ; plafonnés par machine (fiches vivantes, archivées, transitions, cadence des mesures : « Comment les conteneurs sont suivis », point 6). **L'extrait de journal** d'un arrêt anormal (50 lignes, 10 Kio) est stocké en clair sur la transition : ce qu'une application écrit dans ses logs peut s'y trouver |
 | Machine Kagu, `state_dir` | `kagu.db` | Les clés SSH autorisées que chaque agent relève (migration `011_ssh_keys.sql`) : `ssh_reports` (une ligne par machine : relevé tronqué ou non, instant), `ssh_accounts` (machine, compte, uid, état `read`, `none`, `denied`, `unsafe` ou `too_large`, relevé tronqué, lignes ignorées) et `ssh_keys` (compte, fichier `authorized_keys` ou `authorized_keys2`, **empreinte SHA256**, type, taille en bits, commentaire borné à 64 octets, noms d'options reconnus). **Jamais le contenu d'un fichier ni la clé publique entière** : l'empreinte ne remonte pas à la clé | Remplacé en entier à chaque relevé retenu, dans une transaction : ce qu'une machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « clés SSH relevées » |
 | Machine Kagu, `state_dir` | `kagu.db` | Les unités systemd que chaque agent relève (migration `029_systemd_units.sql`) : `systemd_reports` (une ligne par machine : systemd lu ou non, raison, relevé tronqué ou non, instant) et `systemd_units` (machine, **nom** de l'unité de service, état de chargement, état d'activité, sous-état : trois mots de listes fermées). **Jamais** la description, le fichier de l'unité, ses `Environment=`, son processus ni son groupe de contrôle | Remplacé en entier à chaque relevé retenu, dans une transaction : une unité que la machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « unités systemd relevées » |
-| Machine Kagu, `state_dir` | `kagu.db` | Les ports à l'écoute de chaque machine (migration `092_machine_listening_ports.sql`) : `machine_listening_ports` (machine, port, protocole `tcp` ou `udp`, portée `loopback`, `any` ou `address`, compte propriétaire de la socket, première vue, **nombre de relevés de suite** `seen_count`, instant du relevé). **Jamais l'adresse d'écoute, jamais le processus**, jamais l'explication : elle se calcule à la lecture | Remplacé en entier à chaque relevé retenu, dans une transaction : un port déjà là avance son compte, un port qui n'y est plus part et repart de 1 s'il revient. Un relevé qui ne dit rien (agent d'avant, table illisible) efface tout. Survit au redémarrage de `serve`. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`) |
+| Machine Kagu, `state_dir` | `kagu.db` | Les ports à l'écoute de chaque machine (migration `092_machine_listening_ports.sql`) : `machine_listening_ports` (machine, port, protocole `tcp` ou `udp`, portée `loopback`, `any` ou `address`, compte propriétaire de la socket, première vue, **nombre de relevés de suite** `seen_count`, instant du relevé). **Jamais l'adresse d'écoute, jamais le processus**, jamais l'explication : elle se calcule à la lecture | Remplacé en entier à chaque relevé retenu, dans une transaction : un port déjà là avance son compte, un port qui n'y est plus part et repart de 1 s'il revient. Un rapport sans la clé (agent d'avant, table illisible) **n'efface rien** : ses ports restent, dits non observés (`machine_listening_reports.listed`, migration `095`, numéro provisoire). Un rapport redit (reconnexion) porte la date de lecture de l'agent (`read_at`) et ne compte pas deux fois. Survit au redémarrage de `serve`. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Ce que l'opérateur dit attendre (migration `094_exposure_marks.sql`) : `expected_ports` (machine, port, protocole, note facultative, qui, quand) et `known_ssh_keys` (empreinte, nom, qui, quand). Pas d'adresse, pas de commentaire de clé : seulement ce que l'opérateur a tapé | Écrit par les gestes de niveau 3 de l'interface seule (dont « Tout marquer attendu »), jamais par un jeton, jamais par `apply`. Une ligne par port et par machine ; une ligne par empreinte, valable sur toutes les machines. La machine retirée emporte ses ports (`ON DELETE CASCADE`) ; une clé reconnue reste jusqu'à ce que l'opérateur la retire. Pas de purge d'âge |
 | Machine Kagu, **mémoire du processus `serve`** | aucun fichier | Qui a joint quels ports de l'hôte de chaque machine (`hostconn.Service`) : **une vue = un port, une source (compte, adresse du réseau local ou Internet), première et dernière vue**. Aucune migration pour elles. Au plus 2 000 vues par machine (les plus anciennes partent) | Perdu à l'arrêt de `serve` : chaque agent redit son rapport à l'ouverture de son flux, les vues repartent de zéro. Jamais dans la base, ni dans une sauvegarde, ni dans le journal d'audit |
 | Machine Kagu, **mémoire du processus `serve`** | aucun fichier | Les fins de session que des flux de l'opérateur attendent (`internal/fact/auth/session_watch.go`) : par session, un canal, le nombre de flux qui l'attendent, un minuteur posé à son échéance. Rien de la session elle-même | Perdu à l'arrêt de `serve`, avec les flux. Une session effacée hors de `serve` (la base modifiée à la main) n'est vue qu'au ping du flux (15 s) ; le canal local de root passe par `serve` et ferme les flux tout de suite |
@@ -161,7 +162,7 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | La publication d'un projet dans `projects` (`slug` unique et non nul : le projet est publié ; annonce en texte brut, langue, `published_at` ; le titre de la page est celui du projet) ; les composants dans `status_components` (leur projet, en `cascade` ; nom public, ordre ; `frozen_at`, posé par la migration 061 sur ceux d'une page qui perdait un service), leurs objets dans `status_component_members` (quatre clés étrangères, exactement une remplie ; celle du service vise un **service déclaré**, en `restrict`), les incidents dans `incidents` (titre, impact, statut, fenêtre d'une maintenance, dates), les objets qu'ils visent dans `incident_targets` (quatre clés étrangères, exactement une remplie, en `cascade` : un lien seul, l'incident reste), leur fil dans `incident_updates`. Une maintenance ne tait aucune alerte : c'est un silence qui le fait | Les quatre clés d'un membre sont en `restrict` : une machine, un service, une sonde ou une tâche qu'un composant affiche refuse d'être supprimé tant qu'on ne l'a pas retiré du composant ; le composant supprimé emporte ses liens ; la page supprimée emporte ses composants de même. Un incident ne vise pas un composant : il vise des objets, et l'objet supprimé détache l'incident (compté dans le plan), qui garde son texte et son fil. Un projet qui a sa page refuse d'être supprimé (`project.has_status_page`). Incidents résolus purgés après un an. Tout est écrit par l'opérateur pour être lu par le public : rien de secret |
 | Machine Kagu, `state_dir` | `kagu.db` | Le dernier constat sur chaque image d'une machine dans `image_checks` (issue, empreinte tirée, empreinte publiée, tag plus récent et son empreinte, type déduit) ; sur la fiche `containers`, ce que Compose dit du service (`compose_service`, `compose_dir`, `compose_file`). La politique de l'opérateur ne vit plus sur la fiche : elle est sur l'unité (`service_units.update_policy`) | Écrasé à chaque vérification ; purgé après 30 jours sans vérification ; la machine retirée emporte tout. Le dossier du projet Compose est un chemin de la machine, en clair |
 | Machine Kagu, `state_dir` | `kagu.db` | Les alertes dans `alerts` (type, gravité, objet et son nom recopié, machine, service déclaré, détails en JSON, dates dont le début du calme, la lecture (`acknowledged_at`), la dernière annonce (`notified_at`) et le rappel parti (`reminded_at`) ; l'objet et le service en clés étrangères `set null`), les canaux dans `alert_channels` (**URL et secret chiffrés** — le jeton du bot pour Matrix —, format, destinataires d'un e-mail ou salon Matrix dans `destination`, gravité minimale, `categories` : les familles reçues, séparées par des virgules, **vide = toutes**), les livraisons dans `alert_deliveries` (événement, essais, motif, code, heure de l'essai suivant, ou retenue par la limite du canal, ou tue par un silence), les silences dans `mutes` (cible en clé étrangère, type, fenêtre, motif, auteur `created_by` et son nom lisible `created_by_label` (migration `049`), et `announce` avec `public_title` quand le silence s'annonce en maintenance) | Résolues purgées après 90 jours, livraisons avec leur alerte, canaux sans purge. Silences finis depuis plus de 90 jours purgés avec les alertes (au départ, puis une fois par jour) ; une machine (avec ses conteneurs), un service déclaré, une sonde ou une tâche retirée emporte ses silences par la clé étrangère (`cascade`), une pause ou un archivage les garde ; le plan de suppression les compte. **L'URL et le secret d'un canal sont chiffrés** (AES-256-GCM, clé du serveur, liés à leur ligne) : un webhook Discord, Slack ou ntfy porte son jeton dans le chemin de l'URL, c'est un secret autant que la clé de signature. Il faut pouvoir les rejouer au récepteur, un haché ne servirait à rien ; l'API ne renvoie jamais le secret. Pour Matrix, c'est le jeton d'accès du bot : le déconnecter du compte du bot le révoque |
-| Machine Kagu, `state_dir` | `kagu.db` | Les jetons d'API dans `api_tokens` (empreinte SHA-256, préfixe affiché, portée `read` ou `write`, nom, échéance de 30, 90 ou 365 jours ou aucune, dernier usage) et leurs verbes dans `api_token_verbs` (migration `016_api_token_verbs.sql` : un verbe du registre par ligne, aucune ligne : aucune action ; `ON DELETE CASCADE`), leur portée dans `api_tokens.machines_limited` et `guests_limited` et les tables `api_token_machines` et `api_token_guests` (migration `023_api_token_reach.sql` : « La portée d'un jeton »), et les demandes de verbe à confirmation que ces jetons déposent dans `verb_requests` (migration `025_verb_requests.sql` : « Les verbes à confirmation ») | Rien n'est en clair : une copie de la base n'ouvre rien. Révoquer **efface** la ligne, ses verbes, sa portée et ses demandes en attente ; purge des jetons échus toutes les 15 minutes ; 16 jetons au plus ; activer l'authentification de l'interface les efface tous |
+| Machine Kagu, `state_dir` | `kagu.db` | Les jetons d'API dans `api_tokens` (empreinte SHA-256, préfixe affiché, portée `read` ou `write`, nom, échéance obligatoire de 7, 30 ou 90 jours, dernier usage, `narrowed_at` : l'instant où la migration `097` l'a resserré, nul pour un jeton neuf) et leurs verbes dans `api_token_verbs` (migration `016_api_token_verbs.sql` : un verbe du registre par ligne, aucune ligne : aucune action ; `ON DELETE CASCADE`), leur portée dans `api_tokens.machines_limited` et `guests_limited` et les tables `api_token_machines` et `api_token_guests` (migration `023_api_token_reach.sql` : « La portée d'un jeton »), leur portée par environnement et par service dans `api_tokens.environments_limited` et `services_limited` et les tables `api_token_environments` et `api_token_services` (migration `097_api_token_environments.sql`, `ON DELETE CASCADE` des deux côtés, aucune autre colonne), et les demandes de verbe à confirmation que ces jetons déposent dans `verb_requests` (migration `025_verb_requests.sql` : « Les verbes à confirmation ») | Rien n'est en clair : une copie de la base n'ouvre rien. Révoquer **efface** la ligne, ses verbes, sa portée et ses demandes en attente ; purge des jetons échus toutes les 15 minutes ; 16 jetons au plus ; activer l'authentification de l'interface les efface tous |
 | Machine Kagu, `state_dir` | `kagu.db` | L'accès de l'opérateur à l'interface dans `auth_settings` (une ligne) : le mode (`none`, `native`, `forward` ; une base en `basic` devient `native` à la migration `044`, même nom, même empreinte), l'identifiant, l'empreinte **bcrypt** du mot de passe (coût 12), le nom de l'en-tête d'identité du mode `forward` (`forward_header`), la date d'activation ; le code à six chiffres (migration `045`) : `totp_secret`, **chiffré** comme les autres secrets (clé du serveur, lié à sa ligne ; vide = aucun code), et `totp_last_step`, le dernier pas de 30 s servi ; les échecs du compte (migration `046`) : `totp_failures` (codes faux d'affilée, 0 à 5), `totp_locked_until` (fin de la suspension du code, nul sinon), `password_failures_hour` (mots de passe faux de l'heure comptée) et `password_failures_window` (début de cette heure) ; et `password_last_attempt` (migration `055`), l'instant du dernier essai de mot de passe admis, arrondi à la seconde au-dessus | Le mot de passe n'est jamais stocké ni renvoyé ; une copie de la base donne l'identifiant, pas l'accès. Le secret du code ne sort jamais de `serve` (ni dans `GET /api/auth`, ni à l'audit, ni au journal) ; il disparaît quand le compte change (passage au SSO, autre compte), pas quand root refait le mot de passe. Qui a la base **et** `secret.key` fabrique des codes : c'est le coût du TOTP (A2 §7). L'identité transmise par le SSO arrive avec chaque requête ; elle n'est stockée que dans la session qu'elle ouvre (`operator_sessions.identity`). `none` ne veut plus dire « ouvert » : aucun compte, l'installation attend sa première configuration ; une fois le compte créé, rien n'y ramène (R-A2-10). Root change le mot de passe ou le mode par le canal local (« Le canal local de root ») |
 | Machine Kagu, `state_dir` | `kagu.db` | Les sessions de l'opérateur dans `operator_sessions` (migration `044`) : `id` (16 hexadécimaux, montré dans la liste et dans l'audit), `token_hash` (SHA-256 du jeton du cookie, `ident.HashToken`), `identity` (le compte, ou l'identité du SSO en `forward`), `created_at`, `seen_at` (écrit au plus une fois par minute), `expires_at` (fin absolue, 12 h), `reauth_at` (la dernière redemande réussie de cette session, nul sinon), `source` (adresse au /64), `user_agent` (200 octets au plus, nettoyé) ; `cookie_kind` (migration `048`) : `host` (`__Host-kagu_session`) ou `local` (`kagu_session_local`), vide pour une session née avant | Le jeton (256 bits) n'est jamais stocké : une copie de la base n'ouvre aucune session. Une session ne se reprend que sous son cookie de naissance ; vide, sous aucun : l'opérateur se reconnecte une fois après la migration. Une session meurt à 2 h sans requête, à 12 h, à la déconnexion, quand le mot de passe change (les autres), quand root refait le mot de passe, change le mode ou ferme tout par le canal local (toutes), et en `forward` quand son cookie arrive sans la garde du mandataire ou avec une autre identité. Les mortes sont effacées quand on les présente, à chaque ouverture et à l'échéance d'une session qu'un flux attend |
 | Machine Kagu, `state_dir` | `kagu.db` | Les réglages de l'opérateur dans `settings`, une seule ligne : la langue de l'interface ; le délai du rappel des alertes de danger (`danger_reminder_hours`, 12 par défaut, 0 le coupe) ; le relais d'e-mails (`mail_host`, `mail_port`, `mail_tls`, `mail_username`, `mail_from`, et **`mail_password` chiffré** : il faut le rejouer au relais, un haché ne servirait à rien ; l'API ne le renvoie jamais, `has_password` dit seulement qu'il y en a un) ; la fin de support (`lifecycle_disabled`, à 0 tant qu'elle est activée) | Chaque écrivain relit, modifie sa clé et réécrit dans une seule transaction : la langue et le relais changés en même temps survivent tous deux, même depuis deux processus. **Le mot de passe du relais est chiffré** comme les autres secrets saisis dans l'interface, lié à la ligne des réglages |
@@ -190,7 +191,10 @@ dit comment. Une migration de plus part de `002`.
 | Toute machine passée par `agent policy migrate`, `/etc/kagu-agent` (à root, `0755`) | `policy.toml`, `policy.toml.lock` | La politique de l'agent : `version`, `machine_id`, `services_root`, un bloc `[[right]]` par droit, la clé du serveur acceptée (`[[server_key]]`), les ancres (`[anchors]`) (« La politique de l'agent ») ; le verrou de `grant`, `revoke`, `trust` et `policy migrate`, vide | `policy.toml` en `0640`, `root:kagu-agent` : l'agent la lit, son compte ne peut ni l'écrire ni la remplacer ; le verrou en `0600` à root. Aucun secret |
 | Toute machine, la machine Kagu comprise, `/var/lib/kagu-agent` | `bin/` et `update.json` | `bin/kagu-<version>` (la courante et la précédente, rien d'autre), les liens `bin/current` (ce que le lanceur exécute) et `bin/previous` (la version d'avant la dernière bascule), et le **marqueur** `update.json` : une mise à jour (ou un retour arrière) en attente de confirmation, avec son échéance, ou ce que le lanceur en a fait (« Comment un agent se met à jour », décision 9). Aucun secret : états, numéros de version, identifiant d'ordre | `0600` au compte de l'agent. Le marqueur disparaît à la confirmation, ou une fois son rapport livré au serveur ; un marqueur illisible est écarté |
 | Toute machine, la machine Kagu comprise, `/usr/local/lib/kagu-agent` | `kagu-guard` | Le **lanceur stable** : une copie du binaire, posée une fois par root (`root:root`, `0755`), que l'unité systemd lance. L'agent, qui écrit son état et `bin/`, ne le remplace jamais | Se repose à la main si le lanceur change (`GuardVersion`) ; l'agent le sait par la variable `KAGU_AGENT_GUARD` |
-| Un hôte Proxmox dont l'agent a `backup.produce=proxmox-vzdump`, `/etc/systemd/system` | `kagu-vzdump.socket`, `kagu-vzdump@.service` | La **porte vzdump** : la socket `/run/kagu-vzdump.sock`, et l'unité de root qu'elle lance par connexion (`kagu-guard vzdump-gate`). Aucune donnée, aucun secret | root, `0644`. Posées par `kagu agent grant`, retirées par `revoke` (« `backup.produce=proxmox-vzdump` : la porte vzdump ») ; la socket, `0660`, à root et au groupe du compte de l'agent, disparaît avec l'unité |
+| Toute machine dont l'agent a un droit qui passe par la porte root (`terminal.host`, `network.private`, `backup.produce`), `/etc/systemd/system` | `kagu-gate.socket`, `kagu-gate@.service` | La **porte root** : la socket `/run/kagu-gate.sock` (`Accept=yes`, 8 connexions au plus) et l'unité de root par connexion (`kagu-gate gate`, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`). Aucune donnée, aucun secret | root, `0644`, posées par `kagu agent grant` après la copie, retirées par `revoke` du dernier droit ; la socket, `0660`, à root et au groupe du compte de l'agent (« La porte root ») |
+| Idem, `/usr/local/lib/kagu-agent` | `kagu-gate` | La **copie de la porte** : le binaire de la version signée, posé par root (`root:root`, `0755`) par `grant` ou `kagu agent gate update`, vérifié au moment de la copie. Jamais copiée depuis l'état de l'agent | Se met à jour par `gate update`, jamais par l'agent. Retirée avec la porte |
+| Idem, `/var/lib/kagu-gate` (à root, `0700`) | `served.json`, `served.lock`, `release-floor` | Les `run_id` que la porte a servis avec l'échéance de chacun, et l'**horizon** (l'heure de la dernière purge) ; le verrou que se disputent les processus de la porte ; le plancher de sécurité de la copie (`vX.Y.Z`) | `0600` ; un dossier qui n'est pas à root ou que d'autres ouvrent n'est pas cru. Aucun secret |
+| Toute machine passée par `agent policy migrate`, `/etc/kagu-agent` (à root, `0755`) | `release-keys-retired` | Les clés de version que **root** ne croit plus, une par ligne : la sienne, posée par `upgrade` (une version de secours retire la courante) ou par `kagu agent trust add retired-release-key <clé>`. Lue par `gate update` et `grant`, jamais celle de l'état de l'agent | `0600` à root, dans un dossier à root : l'agent ne l'écrit pas. Une clé retirée n'y revient jamais ; une liste qui ne se lit pas ne laisse rien croire |
 | Hôte Proxmox, `/var/lib/kagu-agent` | `proxmox.json` | Le jeton Proxmox **local** de l'agent : identifiant, **secret** et empreinte du certificat (`token_id`, `secret`, `fingerprint`), posé par `sudo kagu agent proxmox-token`, retiré par `revoke` du dernier droit `proxmox.*`, jamais envoyé ni stocké par le serveur | `0600`, au compte de l'agent ; sans lui les droits `proxmox.*` sont indisponibles (« Comment un hôte Proxmox agit »). Le secret est en clair dans ce fichier : le protège le compte, pas un chiffrement |
 | Un hôte Proxmox dont l'agent a `backup.produce`, `/var/lib/kagu-agent/produce/` | `<préfixe>-AAAAMMJJ-HHMMSS.tar.age.raw`, puis `….tar.age` | Les archives en cours de production : le flux brut de `vzdump` (compressé `zstd`, **en clair**), puis le même emballé dans un `tar` et chiffré pour la clé publique du trousseau ; les deux coexistent avant l'envoi, d'où **deux fois** la plus grosse VM compressée. L'agent refuse de commencer sous 1 Gio libre (`disk_full`) | `0700` et `0600`, au compte de l'agent. Vidé à la fin de **chaque** ordre, réussi ou non, et au démarrage de l'agent (un arrêt en pleine production ne laisse rien). Créé par l'agent s'il manque. Le clair de la VM ne quitte jamais cet hôte |
 
@@ -533,7 +537,7 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
 | `docker.deploy` | — | Déployer un service Compose déclaré, la première fois (`docker.deploy`) ; préparer le dossier d'un service pris en main (`docker.deploy` avec `prepare`, `@5`) et lire, à la demande, les noms du `.env` d'un Compose lancé à la main (`docker.env_names`) : « Prendre en main un service lancé à la main » |
 | `docker.update` | — | Redéployer un service Compose déjà déployé : versions changées, `.env` changé de ce que l'ordre pose (`docker.update`) |
 | `backup.receive` | un chemin | Recevoir des sauvegardes, dans ce dossier |
-| `backup.produce` | un à quatre **producteurs** (aujourd'hui `proxmox-vzdump`) | Produire une sauvegarde sur cette machine avec ce producteur : `proxmox-vzdump` fait lancer `vzdump` en root par la porte vzdump, que `grant` pose (voir plus bas). Ne vaut pas root : un agent compromis obtient l'archive de n'importe quel invité de l'hôte. Le droit se pose et se juge ici ; l'ordre qui s'en sert est décrit dans « Comment une sauvegarde se fait ». Sans ancre `backup.recipient` et `backup.guest` posées par l'administrateur, l'ordre est refusé (« Les ancres de confiance locales ») |
+| `backup.produce` | un à quatre **producteurs** (aujourd'hui `proxmox-vzdump`) | Produire une sauvegarde sur cette machine avec ce producteur : `proxmox-vzdump` fait lancer `vzdump` en root par la porte root, que `grant` pose (voir plus bas). Ne vaut pas root : la porte ne sauvegarde que les invités ancrés par `backup.guest`. Le droit se pose et se juge ici ; l'ordre qui s'en sert est décrit dans « Comment une sauvegarde se fait ». Sans ancre `backup.recipient` et `backup.guest` posées par l'administrateur, l'ordre est refusé (« Les ancres de confiance locales ») |
 | `files.write` | un à huit chemins | Écrire des fichiers, dans ces dossiers |
 | `proxmox.power` | — | Démarrer et arrêter proprement (ACPI) une VM ou un conteneur de l'hôte Proxmox, par le jeton local de l'agent (« Comment un hôte Proxmox agit »). Ne se propose que sur une machine où le rôle `proxmox_ve` est détecté |
 | `proxmox.snapshot` | — | Créer un instantané d'une VM de l'hôte et supprimer **ceux que l'agent a créés** (`kg-AAAAMMJJ-HHMMSS`), jamais ceux de l'opérateur. Même condition et même jeton |
@@ -610,8 +614,9 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
   | `path_unwritable` | `EROFS`, ou ce qui n'est pas un dossier : l'unité ne l'ouvre pas (`ReadWritePaths`) | idem |
   | `not_self_updatable` | l'agent ne tourne pas depuis `<état>/bin/` | `agent.update` |
   | `producer_missing` | `/usr/bin/vzdump` manque ou ne s'exécute pas (au refus d'un ordre `restic.backup` d'un invité : aussi le binaire de l'agent introuvable) | `backup.produce` |
-  | `gate_missing` | la socket de la porte vzdump (`/run/kagu-vzdump.sock`) n'est pas là | `backup.produce` |
-  | `gate_denied` | le compte ne peut pas l'ouvrir (`access(2)` en écriture rend `EACCES`, sans s'y connecter : une connexion lancerait une unité de root) ; en cours d'ordre, aussi la porte qui refuse le pair ou la demande (l'ordre finit refusé, vzdump n'a pas tourné) | `backup.produce` |
+  | `gate_missing` | la socket de la porte root (`/run/kagu-gate.sock`) n'est pas là | `backup.produce` |
+  | `gate_denied` | le compte ne peut pas l'ouvrir (`access(2)` en écriture rend `EACCES`, sans s'y connecter) ; en cours d'ordre, aussi la porte qui refuse le pair ou la demande (l'ordre finit refusé, vzdump n'a pas tourné) | `backup.produce` |
+  | `not_implemented` | la porte répond à « hello » mais ne sert pas `vzdump` : plus ancienne que l'agent (`sudo kagu agent gate update`). « hello » ne la réveille qu'une fois par minute | `backup.produce` |
   | `proxmox_token_missing` | le fichier du jeton local manque, est illisible, mal formé ou porte un champ inconnu | `proxmox.power`, `proxmox.snapshot` |
   | `proxmox_token_unsafe` | le fichier est lisible du groupe ou des autres, ou n'est pas au compte de l'agent | idem |
   | `proxmox_pin_missing` | pas d'empreinte SHA-256 valide dans le fichier | idem |
@@ -656,57 +661,57 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
   root ne lit pas ce que root lit. Coût : un `root.conf` posé avant n'a pas
   cette ligne ; l'unité nouvelle le laisse root sans capacité tant qu'on ne
   l'ajoute pas.
-- **`backup.produce=proxmox-vzdump` : la porte vzdump** (#266 ; décision de
-  Lucas du 26/11/2026, jusqu'à la porte root générale, T14-02). Sur un hôte
-  Proxmox, l'agent reste sous `kagu-agent`, dans son unité ; `vzdump` demande
-  root et voit les stockages, `/run/qemu-server`, ses journaux. Il passe par
-  une **socket de root** que `kagu agent grant` pose quand le droit est
-  accordé et que `/usr/bin/vzdump` existe, et retire sinon (`revoke`, un
-  `grant` qui ne l'a plus, `vzdump` absent : `systemctl disable --now
-  kagu-vzdump.socket`, les deux unités ôtées, `daemon-reload`). Textes dans
-  `internal/fact/machine/produce.go`, une seule fois :
-
-  | Unité | Ce qu'elle porte |
-  | --- | --- |
-  | `kagu-vzdump.socket` | `ListenStream=/run/kagu-vzdump.sock`, `SocketUser=root`, `SocketGroup=<groupe du compte de l'agent>`, `SocketMode=0660`, `Accept=yes`, `MaxConnections=2`, `WantedBy=sockets.target` |
-  | `kagu-vzdump@.service` | root, sans bac à sable ; `ExecStart=/usr/local/lib/kagu-agent/kagu-guard vzdump-gate` (le lanceur stable, que l'agent ne remplace jamais ; jamais `bin/` de l'état), `StandardInput=socket`, `StandardOutput=socket`, `StandardError=journal`, `RuntimeMaxSec=2h` |
-
-  `grant` les écrit, puis `systemctl daemon-reload`, `enable` et `restart` de
-  la socket ; une porte déjà posée telle quelle n'est pas reposée. Poser la
-  porte ne relance pas l'agent.
+- **`backup.produce=proxmox-vzdump` : vzdump par la porte root** (T14-02 ; elle
+  remplace la porte vzdump provisoire de la décision de Lucas du 26/11/2026).
+  Sur un hôte Proxmox, l'agent reste sous `kagu-agent`, dans son unité ;
+  `vzdump` demande root et voit les stockages, `/run/qemu-server`, ses
+  journaux. Il passe par le geste `vzdump` de la **porte root** (« La porte
+  root »), que `kagu agent grant` pose avec le droit (`backup.produce` est l'un
+  des droits qui l'exigent, `agentpolicy.RootGateRights`) et que `revoke` retire
+  avec le dernier. Les textes des unités sont ceux de la porte, une seule fois
+  (`internal/fact/machine/gate.go`) ; ceux de `vzdump` (chemins, options,
+  compressions) dans `internal/fact/machine/produce.go`.
 
   | Étape | Ce que fait la porte |
   | --- | --- |
-  | Le pair | Son uid, lu par le noyau (`SO_PEERCRED`) : root ou le compte `kagu-agent`. Tout autre est refusé, le compte du serveur compris (membre du groupe de l'agent sur la machine Kagu) |
-  | La demande | **Une ligne** de forme fermée, lue en 10 s : `<invité> <compression>`, l'invité en chiffres (1 à 9), la compression `zstd` ou `0`. Une option de plus (`--script`, `--hook`, `--dumpdir`, `--storage`), un nom, deux espaces, plus de 64 octets : refusé, rien ne se lance |
-  | Le lancement | `/usr/bin/vzdump <invité> --mode snapshot --compress <c> --stdout --quiet 1` (`machine.VzdumpArguments`), environnement remplacé (`PATH` fixe, `LC_ALL=C`) |
-  | La réponse | Par trames (une lettre, la longueur sur 4 octets, le contenu ; 64 Kio au plus) : un en-tête `ok` ou `refused`, les données de `vzdump`, puis une fin JSON : son code de sortie, le type de l'invité (`qemu` ou `lxc`, lu sur sa sortie d'erreur), ses 32 dernières lignes d'erreur |
-  | L'arrêt | L'agent ferme la connexion (ordre arrêté) : la porte envoie `SIGTERM` à `vzdump`, puis le tue 15 s après |
+  | Le pair et l'ordre | Ceux de la porte (« La porte root ») : l'uid de `kagu-agent`, puis l'ordre signé que l'agent transmet, jugé par `judge.Judge` : signature, machine, échéance, droit, ancres (`backup.guest` pour l'invité, `backup.recipient` pour `backup.produce`), rejeu. Elle ne croit rien de ce que l'agent lui dit |
+  | Le geste | `judge.VzdumpOf` : le genre est `backup.produce` (producteur `proxmox-vzdump`) ou `restic.backup` en portée `vm` ; la politique de root porte `backup.produce=proxmox-vzdump` (que `restic.produce` ne remplace pas) ; l'invité est des chiffres seuls (1 à 9). La compression vient du **genre** : `zstd` pour `backup.produce`, `0` pour restic, qui compresse lui-même |
+  | Le lancement | `systemd-run --pipe --wait --collect --quiet /usr/bin/vzdump <invité> --mode snapshot --compress <c> --stdout --quiet 1` (`machine.VzdumpLaunchArguments`) : `vzdump` naît dans une unité transitoire, hors du bac à sable de la porte ; environnement remplacé (`PATH` fixe, `LC_ALL=C`). Aucune option ne vient de l'agent : ni `--script` (un crochet lancé en root), ni `--dumpdir`, ni `--storage` |
+  | La réponse | Une ligne JSON `ok`, avec l'**extrémité de lecture d'un tube** (`SCM_RIGHTS`) où `vzdump` écrit son flux. Quand `vzdump` a fini, une dernière ligne : son code de sortie (`-1` s'il n'est pas sorti de lui-même), le type de l'invité (`qemu` ou `lxc`, lu sur sa sortie d'erreur) et les 16 derniers Kio de sa sortie d'erreur, que l'agent nettoie et borne à 32 lignes. Un code autre que 0 se lit au journal : `refused:producer_failed` |
+  | L'arrêt | L'agent ferme la connexion (ordre arrêté) : la porte envoie `SIGTERM` à `systemd-run`, puis le tue 15 s après ; l'agent a aussi fermé le tube, et `vzdump` s'arrête sur l'écriture qui échoue |
 
-  Côté agent, `backup.produce` demande `zstd`. `restic.backup` d'un invité
-  fait lancer par restic (`--stdin-from-command`) le binaire de l'agent
-  lui-même, `<binaire> agent vzdump-stream <invité>`, qui demande `0` (restic
-  compresse et ne déduplique que du clair) et sort en erreur si `vzdump` ne
-  sort pas en 0 : restic ne crée alors aucun instantané.
+  Côté agent (`internal/edge/agent/gate.go`), `backup.produce` présente
+  l'ordre qu'il a reçu, tel quel. `restic.backup` d'un invité fait lancer par
+  restic (`--stdin-from-command`) le binaire de l'agent lui-même,
+  `<binaire> agent vzdump-stream`, qui lit l'ordre signé dans l'environnement
+  (`KAGU_GATE_ORDER` : un ordre signé n'est pas un secret, mais il ne passe
+  jamais par un argument) et le présente à la porte, puis sort en erreur si
+  `vzdump` ne sort pas en 0 : restic ne crée alors aucun instantané. Le
+  `run_id` ne se sert qu'une fois : un second essai du même ordre est refusé
+  `replayed`, et une partie de restic qui échoue après le départ de `vzdump`
+  n'est pas rejouée dans la même passe.
 
-  L'agent juge le droit comme les autres, avant chaque ouverture du flux,
-  sans lancer `vzdump` ni se connecter à la porte : `producer_missing`
-  (`vzdump` manque) d'abord, puis `gate_missing`, `gate_denied` (tableau
-  ci-dessus). **Ce que ça vaut** : la porte ne lance que `vzdump`, aux options
-  fixées, ni `--script` (un crochet lancé en root) ni `--dumpdir` : un agent
-  compromis n'a plus root par ce droit, et l'unité garde
-  `NoNewPrivileges=true`. **Ce que ça coûte** : la porte ne lit ni la
-  politique ni les ancres ; c'est l'agent qui juge l'ordre (`backup.guest`).
-  Un agent compromis obtient donc l'archive de **n'importe quel invité** de
-  l'hôte, deux à la fois au plus. L'opérateur pose le droit par une commande
-  de root de plus (`grant`), la page du jeton n'a plus de préparation.
+  L'agent juge le droit comme les autres, avant chaque ouverture du flux :
+  `producer_missing` (`vzdump` manque) d'abord, puis `gate_missing`,
+  `gate_denied` et `not_implemented` (tableau ci-dessus). La socket se juge
+  par `access(2)` ; « hello » ne réveille la porte qu'une fois par minute.
+  **Ce que ça vaut** : la porte ne lance que `vzdump`, aux options fixées par
+  elle, pour les invités que l'administrateur a ancrés (`backup.guest`) ; un
+  agent compromis n'a plus root par ce droit, et sans ordre signé il n'obtient
+  rien de la porte ; l'unité garde `NoNewPrivileges=true`. **Ce que ça
+  coûte** : un serveur compromis, qui signe les ordres, obtient l'archive des
+  invités ancrés, pas des autres ; et l'agent qui a perdu une partie de
+  sauvegarde ne la rejoue pas avant l'ordre suivant. L'opérateur pose le droit
+  par une commande de root de plus (`grant`), la page du jeton n'a plus de
+  préparation.
 
   **Une machine préparée avant la porte** (la règle `/etc/sudoers.d/kagu-agent`,
   le script `/usr/local/sbin/kagu-vzdump`, le drop-in `produce.conf` qui
-  posait `NoNewPrivileges=false`) : au premier `grant` ou `revoke`, les trois
-  sont retirés, dans cet ordre (la règle d'abord, qui ouvrait root), puis
-  l'agent est relancé. D'ici là, son agent mis à jour dit le droit
-  `gate_missing`.
+  posait `NoNewPrivileges=false`, la porte vzdump provisoire
+  `kagu-vzdump.socket` et `kagu-vzdump@.service`) : au premier `grant` ou
+  `revoke`, tout est retiré (la règle d'abord, qui ouvrait root ; la porte
+  vzdump provisoire après que la porte root est posée), puis l'agent est
+  relancé. D'ici là, son agent mis à jour dit le droit `gate_missing`.
 - **Un état mal gardé n'applique que `observe`** (#235, décisions 3 et 4 du
   22 octobre 2026). Au démarrage, après l'avoir ouvert, la commande juge
   l'état (`agent.CheckStateDir`) : elle suit son chemin comme le noyau, depuis
@@ -904,7 +909,7 @@ d'écran, `rights.paste_only_pending`, le dit sous chaque commande de l'agent
 `-yes`. Les autres lignes passent sans cet avertissement : la ligne d'ajout
 par `CommandLine`, dont le seul « Copier » prend la commande puis le jeton ;
 le ré-enrôlement, `chmod`/`chown` d'une politique refusée et `setup --domain`
-par `TokenBox` ; la ligne d'ajout porte sa note (`machine.join_line_check`) et
+par `TokenBox` ; la ligne d'ajout porte sa note (`machine.join_line_check`), le bloc cloud-init la sienne (`machine.join_cloud_init_block_check`), et
 sa forme attendue est dans la doc d'installation (`TestR_B1_12_DocsCarryTheJoinLineForm`). Chaque commande imprime ce
 qu'elle change et demande `[o/N]` au clavier, N par défaut : Entrée seule ou
 un pipe ne changent rien.
@@ -957,13 +962,13 @@ redit s'il manque ; jamais un prérequis dit posé quand il ne l'est pas :
 | Groupe `docker` | Un droit d'après le demande (`docker.deploy`, `docker.update`, `restic.docker`, `terminal.container`, `service.free` : `knownRight.dockerGroup`) et le compte n'y est pas | `usermod -aG docker <compte>`. Sans groupe `docker` sur la machine : dit (« Docker manque »), le reste posé. Retiré (`gpasswd -d`) quand un droit d'avant le demandait et qu'aucun d'après ne le demande. Rien pour un agent en root |
 | Dossiers | Ceux des droits posés : la racine des services (`docker.*`, `0755`), `backup.receive` et `restic.target` (`0700`), `files.write` (`0755`) — `machine.RightFolders`, la même liste que la page du jeton | Au compte qui possède l'état de l'agent. Root crée par `MakeFolder` : les parents s'ouvrent depuis `/`, **composant par composant**, chacun relatif au descripteur du précédent, en `O_NOFOLLOW\|O_DIRECTORY` (un lien est refusé), ceux qui manquent créés à root en `0755` (`openTrustedDir`) ; chaque parent ouvert, `/` compris, est jugé sur son descripteur (`fstat`) : **à root et sans écriture pour le groupe ni pour les autres** (`mode & 0o022 == 0`), sinon refus avec le chemin et la raison (`/tmp`, un `0775` : le compte de l'agent y poserait un lien). Le dossier se crée et s'ouvre sous le dernier parent, sans suivre de lien, puis se donne par son descripteur (`Fchown`, `Fchmod`). **Un dossier qui existait déjà ne se donne que s'il est déjà au compte** : à root ou à un autre compte (`/etc`), il est refusé, mode et propriétaire inchangés (`ErrFolderOwnedByOther`, propriété lue par `fstat` sur le descripteur, aucune liste de chemins) ; root le change lui-même s'il le veut. Les dossiers de `setup` et `join` (`ensureFolder`) passent par la même règle. Le drop-in passe par le même parcours, son dossier compris. Un dossier sous l'état ou sous un autre dossier du compte se fait sous le compte (`runuser … install -d`). Un retrait ne les efface pas : ce sont des données |
 | Drop-in | Quand son contenu change | `droits.conf` (`machine.RightsDropInFile`), écrit en entier : `ReadWritePaths=-<dossier> …`, chaque dossier des droits d'après (le `-` : un dossier effacé n'empêche pas l'unité de démarrer, l'agent le dit `path_denied`). Retiré quand plus rien ne s'écrit ailleurs. Les autres drop-ins (`root.conf`, un autre posé à la main) sont dits, jamais touchés : systemd additionne leurs `ReadWritePaths`. L'ancien `produce.conf` n'en est pas : la ligne « ancienne règle sudo retirée » le retire |
-| Ancienne règle sudo retirée | `/etc/sudoers.d/kagu-agent`, `/usr/local/sbin/kagu-vzdump` ou le drop-in `produce.conf` (la préparation de `backup.produce` d'avant la porte vzdump) est là, quels que soient les droits | Retirés dans cet ordre (`machine.LegacyProducePreparation`), puis la relance : l'agent retrouve `NoNewPrivileges=true` |
-| Porte vzdump posée | `backup.produce=proxmox-vzdump` accordé, `/usr/bin/vzdump` présent, et les deux unités de la porte absentes ou différentes | `kagu-vzdump.socket` (groupe du compte de l'agent) et `kagu-vzdump@.service` écrites, puis `systemctl daemon-reload`, `enable` et `restart` de la socket (« `backup.produce=proxmox-vzdump` : la porte vzdump »). Sans relance de l'agent : il joint la porte par sa socket |
-| Porte vzdump retirée | Le droit n'y est plus, ou `vzdump` manque, et une des deux unités est là | `systemctl disable --now kagu-vzdump.socket`, les deux unités ôtées, `daemon-reload`. Sans relance de l'agent |
+| Ancienne règle sudo retirée | `/etc/sudoers.d/kagu-agent`, `/usr/local/sbin/kagu-vzdump` ou le drop-in `produce.conf` (la préparation de `backup.produce` d'avant la porte) est là, quels que soient les droits | Retirés dans cet ordre (`machine.LegacyProducePreparation`), puis la relance : l'agent retrouve `NoNewPrivileges=true` |
+| Porte vzdump provisoire retirée | Une des deux unités `kagu-vzdump.socket` et `kagu-vzdump@.service` (la porte d'avant la porte root) est là, quels que soient les droits | `systemctl disable --now kagu-vzdump.socket`, les deux unités ôtées, `daemon-reload`. Après la pose de la porte root : la sauvegarde d'une VM n'a jamais de trou. Sans relance de l'agent |
 | Jeton Proxmox à poser | Hôte Proxmox VE, un droit `proxmox.*` d'après (`knownRight.proxmoxToken`), et pas de `proxmox.json` dans l'état | Dit la commande `sudo kagu agent proxmox-token` (`machine.ProxmoxTokenLine`) ; rien n'est posé |
 | Jeton Proxmox retiré | Plus aucun droit `proxmox.*`, et le jeton, le compte `kagu-agent@pve`, le rôle `KaguAgent` (lus par `pveum … list`, sur un hôte Proxmox VE) ou `proxmox.json` sont là | `pveum user token remove`, `pveum user delete`, `pveum role delete`, pour ce qui existe, puis le fichier ôté de l'état. Sans relance de l'agent : il relit le fichier à chaque ordre |
 | Relance | Un groupe ou un drop-in a changé, ou l'ancienne règle sudo a été retirée | `systemctl daemon-reload`, puis `systemctl try-restart kagu-agent.service` (rien si l'agent ne tourne pas) ; une montée de service coupée reprend au démarrage (`resumeUpdates`) |
-| Porte root | Un droit posé passe par elle (`terminal.host`, `network.private`) | Dit « porte root : étape 14 » ; rien n'est posé. Jamais `NoNewPrivileges=false`, ni `sudoers` ni `produce.conf` (QA-14). `backup.produce` n'en est plus : il a la porte vzdump |
+| Porte root posée | Un droit d'après passe par elle (`terminal.host`, `network.private`, `backup.produce` : `agentpolicy.RootGateRights`), et ses deux unités sont absentes ou différentes, ou sa copie manque. Pas pour un agent en root | La copie signée d'abord, si elle manque (`System.InstallGate` : « La porte root »), puis `kagu-gate.socket` (groupe du compte de l'agent) et `kagu-gate@.service`, `daemon-reload`, `enable` et `restart` de la socket. Une copie déjà là n'est pas recopiée : `gate update` la met à jour. Sans relance de l'agent. Jamais `NoNewPrivileges=false`, ni `sudoers` ni `produce.conf` (QA-14) |
+| Porte root retirée | Plus aucun droit d'après n'y passe, et une unité ou la copie est là | `systemctl disable --now kagu-gate.socket`, les deux unités et la copie ôtées, `daemon-reload` |
 
 Un pas qui échoue arrête la suite (pas de relance sur un système à moitié
 prêt) : la politique reste écrite, ce qui est posé se dit avec `✓`, et la
@@ -998,6 +1003,66 @@ voit le droit tomber jusqu'à 15 s plus tard (la relecture), et il pré-juge
 avec ce que l'agent a rapporté. Après un redémarrage, l'horloge monotone ne
 se compare plus : une horloge avancée avant la pose puis remise à l'heure
 après un redémarrage fait tomber le droit trop tôt, jamais trop tard.
+
+### La porte root
+
+Une petite unité de root, réveillée par `/run/kagu-gate.sock`, qui juge une
+demande et la sert, une connexion pour un processus (`kagu gate`, lancé par
+`kagu-gate@.service` depuis la copie `/usr/local/lib/kagu-agent/kagu-gate`).
+Elle n'ouvre aucune connexion réseau : l'unité ne laisse que `AF_UNIX` et
+`AF_NETLINK`, et un test le garde (`TestR_A5_1_…`). Elle est posée par `grant`
+quand un droit passe par elle (`terminal.host`, `network.private`,
+`backup.produce`), retirée par `revoke` du dernier. Elle sert aujourd'hui le
+geste `vzdump` (« `backup.produce=proxmox-vzdump` : vzdump par la porte root ») ;
+les autres gestes (le shell, le réseau privé, la lecture des clés) viennent un
+par un : sans eux, `hello` ne les liste pas et tout geste de la liste qu'elle ne
+sert pas est refusé `not_implemented`.
+
+| Étape | Ce que la porte fait | Où c'est écrit |
+| --- | --- | --- |
+| 1. Le pair | `peercred.Peer` lit l'**uid** du pair ; seul celui de `kagu-agent` passe (`gate_denied` sinon). Un compte introuvable refuse | `internal/edge/gate` |
+| 2. La demande | Une ligne JSON `{"gesture": …, "order": …}`, lue par le lecteur strict de l'agent (`agentwire.StrictDecode`), 1 Mio au plus, 10 s pour arriver. `hello` rend la version et les gestes servis ; les cinq gestes sont une liste fermée (`shell`, `network.private.apply`, `network.private.status`, `ssh_keys.read`, `vzdump`), tout autre nom est refusé `unknown_gesture` | idem |
+| 3. L'ordre | Un geste né d'un ordre porte l'ordre signé tel quel. `judge.Judge` refait tout : signature avec les clés de la politique de root (`/etc/kagu-agent/policy.toml`, jamais `identity.json`), machine, échéance, lecture stricte, droit et son échéance, ancres. La porte n'a aucune fonction de jugement à elle (un test le garde) ; une politique illisible refuse tout geste né d'un ordre | idem, `agent.ReadPolicyForGate` |
+| 4. Le rejeu | La porte tient sa liste des `run_id` servis (`/var/lib/kagu-gate/served.json`) : un `run_id` revu est refusé `replayed`. La liste est purgée après l'échéance de chaque ordre ; l'**horizon** est l'heure de la dernière purge : un ordre dont l'échéance n'est pas après lui est refusé même si son `run_id` n'y est plus (une horloge reculée ne fait pas revivre un ordre gardé). La liste s'écrit **avant** que le geste ne s'exécute ; si elle ne s'écrit pas (disque plein), la porte refuse `state_unwritable` | `served.go` |
+| 5. La trace | Chaque demande laisse deux lignes au journal du système (`authpriv`) : « accepted » avant l'exécution, puis le résultat ; un refus n'en laisse qu'une. `gesture`, `actor` (celui de l'ordre, ou l'uid du pair), `run_id`, `level`, `result`, chacun entre guillemets | `auditToSystemJournal` |
+
+**D'où vient la copie.** `grant` (première pose) et `kagu agent gate update
+[--to <version>] [--from <dossier>] [--yes]` suivent le même chemin
+(`cmd/kagu/gate_install.go`) : `SHA256SUMS`, sa signature et le binaire de
+l'architecture, lus à l'adresse des versions (HTTPS, `KAGU_RELEASES` ou
+l'adresse par défaut) ou dans un dossier à root (`--from` : chaque dossier du
+chemin à root et fermé en écriture, sinon `source_unsafe`). La signature se
+vérifie avec les clés **embarquées dans `/usr/local/bin/kagu`** (le binaire de
+root), moins celles que root a retirées ; puis la somme du binaire. Sont
+refusés : une signature qui ne vaut pas ou un binaire qui n'est pas le signé
+(`signature_invalid`), une version plus basse que la copie en place
+(`downgrade`), sous le plancher noté par root (`below_floor`), autre que celle
+demandée (`version_mismatch`). Les octets écrits sont ceux qui ont été
+vérifiés, dans un fichier temporaire du même dossier renommé. **Jamais** le
+binaire de `/var/lib/kagu-agent/bin/` : le compte de l'agent le réécrit, et
+« le plus récent présent sur la machine » serait le binaire de l'attaquant
+(N-H1). `gate update` montre ce qu'il change (binaire visé, version en place,
+version signée, empreinte), demande `[o/N]` comme `grant` ; sans terminal ni
+`--yes`, il n'écrit rien ; avec un terminal, `--yes` est ignoré.
+
+**Les clés de version que root ne croit plus.** Chaque compte tient sa liste :
+l'agent dans son état, le serveur dans `state_dir`, root dans
+`/etc/kagu-agent/release-keys-retired`. Celle de root est écrite par
+`kagu upgrade` (une version signée par la clé de secours retire la courante du
+binaire) ou par `kagu agent trust add retired-release-key <clé>` (confirmé
+`[o/N]`, journalisé) ; `trust list` la dit. La copie de la porte ne lit que
+celle-là : l'état de l'agent est au compte que la porte doit tenir à distance.
+Une clé retirée ne revient pas (ni `remove` ni `set`). Ce que ça coûte : un
+fichier et un geste de plus à tenir, et une machine distante où personne ne
+lance `trust` croit encore une clé que le serveur et l'agent ne croient plus.
+
+**Le plancher de la copie.** `/var/lib/kagu-gate/release-floor` : le plancher
+signé de la version posée, qui ne descend jamais, comme celui de l'agent
+(`release.ReadFloor`, `release.RaiseFloor`).
+
+Ce qui n'est pas là : le rapport de la version de la porte au serveur
+(`agents.gate_version`, sa migration) et le lanceur stable posé par ce même
+chemin (ses lignes d'installation restent celles de B1, `GuardInstallLines`).
 
 ### Les ancres de confiance locales
 
@@ -1338,9 +1403,17 @@ du service et la machine.
 | Icône | `GET /api/catalog/{nom}/icon`, type exact, `nosniff` et `Content-Security-Policy: default-src 'none'; sandbox` ; l'écran l'affiche par `<img>` seul. Sources et licences : `catalog/NOTICE.md` |
 | Avertissement | Un modèle qui ne naît pas installé garde le premier compte au premier venu (R-D6-14 b) : la fiche et la tuile du projet le disent, tant que la marque est ouverte |
 
-Coût : le mot de passe d'un secret `typed` requis se tape dans l'écran et ne
-part qu'avec l'installation ; un jeton ne peut donc pas installer un modèle qui
-en demande un.
+Le secret `typed` requis (le mot de passe du premier compte) se tape une fois,
+dans l'écran d'installation. Le serveur le juge (requis, forme d'un `.env`) et
+ne l'écrit nulle part : ni base, ni journal, ni audit. Le navigateur le garde en
+mémoire seule (`web/src/lib/heldSecrets.ts`), et « Déployer » l'envoie dans
+`variables` de `service.deploy` : il part dans le secret scellé de l'ordre
+(R-D3-10), jamais dans ses paramètres, puis le navigateur l'oublie. Sans lui, le
+déploiement est refusé (`MissingVariablesOf`).
+
+Coût : un rechargement de la page, ou un autre navigateur, perd la valeur : le
+« Déployer » est refusé et il faut la poser depuis l'onglet Variables. Un jeton
+ne peut pas installer un modèle qui demande un secret.
 
 #### Mettre à jour un modèle installé
 
@@ -1387,6 +1460,46 @@ par l'API. Pas essayé avec Docker ni par Kagu de bout en bout. Coût : le
 `first_start` ne tourne qu'une fois (`first_start_done`) ; un compte supprimé
 ensuite ne se recrée pas tout seul. Test : `catalog_official_test.go`
 (`internal/view/manifest`).
+
+#### Le modèle Vaultwarden
+
+`catalog/vaultwarden/model.yml` (modèle 2 de D6, catégorie `security`) : une
+unité `app` (Vaultwarden 1.37.5), en version **et** empreinte (R-D6-5). Il ne
+laisse aucun compte au premier venu (R-D6-14).
+
+| Sujet | Ce que le modèle écrit |
+| --- | --- |
+| Adresse | `DOMAIN` tiré de `${address}` (`https://<adresse>`) ; sans adresse le rendu est refusé. L'adresse web est celle du proxy (`expose: 80`) |
+| Inscriptions | `SIGNUPS_ALLOWED=false` : Vaultwarden les laisse ouvertes par défaut |
+| Premier compte | Invité depuis le panneau d'administration (`/admin`), que le jeton ouvre ; le modèle ne déclare pas `first_account` |
+| Secret | `ADMIN_TOKEN` **saisi** dans l'assistant (R-SEC-3, R-D6-14) : le seul ; ni dans l'env du modèle ni dans le fichier rendu |
+| Santé | `curl -fs http://127.0.0.1/alive` |
+| Icône | `catalog/vaultwarden/icon.svg`, sa source et sa licence dans `catalog/NOTICE.md` |
+
+Coût : sans le jeton, personne n'invite le premier compte ; le jeton saisi est
+en clair dans l'environnement du conteneur (Vaultwarden préfère une empreinte
+argon2, qu'on peut taper à sa place). Pas essayé sur un conteneur. Test :
+`catalog_security_test.go` (`internal/view/manifest`).
+
+#### Le modèle officiel de WordPress
+
+`catalog/wordpress/model.yml` : deux unités (`db`, MariaDB ; `wordpress`),
+catégorie `web`. Les images sont épinglées par version et empreinte (R-D6-5) ;
+la base est reconnue par son image (`agentwire.DatabaseEngine`).
+
+| Sujet | Ce qui se passe |
+| --- | --- |
+| Mot de passe de la base | Une variable tirée, `WORDPRESS_DB_PASSWORD`, avec l'alias `MARIADB_PASSWORD` : l'agent écrit une même valeur sous les deux noms du `.env`, que les deux unités lisent (R-D3-3) |
+| Premier compte | WordPress naît installé (R-D6-14 a). La commande `first_start` (`php /etc/kagu/install.php`, dans l'unité `wordpress`) appelle `wp_install` une fois, après la santé, **avant** que la route de l'adresse soit écrite : l'écran d'installation n'est jamais offert au premier venu. Le mot de passe d'administration est la variable saisie `WORDPRESS_ADMIN_PASSWORD`, lue dans l'environnement du conteneur jetable : il n'est dans aucun argument de commande |
+| Pourquoi pas ailleurs | Pas un `pre_deploy` (il tourne avant `up`, la base n'est pas là) ; pas une unité qui s'arrête (toute unité est relancée, `restart: unless-stopped`) |
+| Adresse du site | Le modèle ne la connaît pas (`${address}` n'existe pas encore) : `proxy.php`, fichier déclaré chargé par `WORDPRESS_CONFIG_EXTRA`, prend l'hôte et le schéma de la requête (`X-Forwarded-Proto`). Le proxy ne route que les hôtes déclarés |
+| Icône | `icon.png`, le « W Mark » officiel ; source et charte dans `catalog/NOTICE.md`. Elle n'entre pas encore dans l'archive signée (liste admise : `model.yml` seul) |
+
+Coûts : le compte créé s'appelle `admin`, avec une adresse `admin@example.invalid`
+à changer dans WordPress ; la base et le site se lisent dans le même `.env`
+(chaque unité y voit aussi le mot de passe de l'autre) ; WordPress met sa base
+à niveau à la première visite de l'administration, pas au démarrage
+(`migrates_on_start` reste faux).
 
 #### L'installation par setup
 
@@ -1505,7 +1618,7 @@ fichier, et dit si la montée tourne encore (le verrou est tenu).
 | Serveur redémarré (`step.upgrade.restarted`) | `systemctl restart kagu.service` |
 | Serveur répond (`step.upgrade.answers`) | `GET /control/admin/health` rend la version visée, 60 s au plus. Puis la main passe au **nouveau binaire** (`exec`, même unité) : `upgrade --finish` relit `state.json` |
 | Unités à jour (`step.upgrade.units`) | Avec `setup.json` : `kagu.service` et `kagu-agent.service` comparées à celles du nouveau binaire (`machine.ServerUnitLines`, `machine.AgentUnitLines`), réécrites si elles diffèrent, `daemon-reload`. Drop-ins jamais touchés. Sans `setup.json` : sautée |
-| Politique de l'agent (`step.upgrade.policy`) | Un agent enrôlé dont le dossier de la politique n'existe pas : `agent.MigratePolicy`, si root a dit oui avant la relance : le oui est écrit dans `state.json` (`policy_consent`), jamais passé en option, et l'unité le consomme (remis à faux, migration faite ou refusée, ou montée arrêtée) ; ce qui est recopié est redit, la question ne se repose pas. Sans ce oui dans l'état : non migrée, la ligne dite. Le lanceur stable, s'il est posé : recopié depuis la version posée, **revérifiée au moment de la copie** avec les clés du nouveau binaire, jamais depuis `bin/` de l'agent (R-B2-12). Puis `restic.database` est posé sur la machine Kagu installée avant T09-09 (`layDatabaseRight`, `GrantRightsAlone` : sans plan système, le droit n'en demande aucun), seulement si `bin/current` de l'agent vise déjà la version posée ; sinon rien n'est écrit et la ligne `sudo kagu agent grant restic.database` est dite, à lancer après la mise à jour de l'agent (R-A3-6). Déjà posé : rien. Ensuite, sans ligne à elle, `kagu.previous` est effacé si la version d'avant (`running`) est sous `Release.FloorOnceInstalled(retired_key)` de la version posée, revérifiée comme pour le lanceur (`release.IsBelowFloor`) ; le détail le dit (« Ancien binaire effacé »). Jamais avant « Serveur répond » : le retour automatique le relit (R-B2-11). La version posée est ensuite effacée |
+| Politique de l'agent (`step.upgrade.policy`) | Un agent enrôlé dont le dossier de la politique n'existe pas : `agent.MigratePolicy`, si root a dit oui avant la relance : le oui est écrit dans `state.json` (`policy_consent`), jamais passé en option, et l'unité le consomme (remis à faux, migration faite ou refusée, ou montée arrêtée) ; ce qui est recopié est redit, la question ne se repose pas. Sans ce oui dans l'état : non migrée, la ligne dite. Le lanceur stable, s'il est posé : recopié depuis la version posée, **revérifiée au moment de la copie** avec les clés du nouveau binaire, jamais depuis `bin/` de l'agent (R-B2-12). La porte root, si elle est posée : recopiée par le chemin signé de `gate_install.go` (`refreshGate`, `copyHost.install` depuis la version posée), avec les clés de root ; l'empreinte posée est celle de la version signée (E14-08 pas 6). Absente : rien n'est créé. Puis `restic.database` est posé sur la machine Kagu installée avant T09-09 (`layDatabaseRight`, `GrantRightsAlone` : sans plan système, le droit n'en demande aucun), seulement si `bin/current` de l'agent vise déjà la version posée ; sinon rien n'est écrit et la ligne `sudo kagu agent grant restic.database` est dite, à lancer après la mise à jour de l'agent (R-A3-6). Déjà posé : rien. Ensuite, sans ligne à elle, `kagu.previous` est effacé si la version d'avant (`running`) est sous `Release.FloorOnceInstalled(retired_key)` de la version posée, revérifiée comme pour le lanceur (`release.IsBelowFloor`) ; le détail le dit (« Ancien binaire effacé »). Jamais avant « Serveur répond » : le retour automatique le relit (R-B2-11). La version posée est ensuite effacée |
 | Retour arrière (`step.upgrade.rolled_back`) | Seulement quand une ligne échoue entre « Binaire remplacé » et « Serveur répond » (R-B2-3). La version fautive est notée dans `failed.json` (une note illisible est remplacée par une neuve ; si elle ne s'écrit pas, le retour se fait et le texte final le dit, `upgrade.failure_not_noted`), puis `rollback_started` écrit dans `state.json` : un retour ne se rejoue jamais. Sur la ligne « Serveur répond », la dernière ligne fatale (`kagu : …`) du journal de la version fautive depuis son redémarrage est citée, nettoyée et bornée (`internal/kit/untrusted`). Puis, dans l'ordre : `systemctl stop kagu.service` ; `kagu.previous` remis à la place du binaire (root) ; un **enfant sous le compte du service** (ARB-5) : le binaire remis, `upgrade --in-unit --restore-database <state_dir> <version d'avant> <version visée>`, lancé comme l'enrôlement de `setup` (`runAsAccount` : uid et gid de `kagu` lus par son nom, sans groupe en plus, `PATH` fixe, `LC_ALL=C`, depuis `/` ; en root, il refuse). L'enfant déplace par `rename` la base et ses `-wal`, `-shm` en `upgrade/echec-<version visée>.db` (le premier nom libre, `store.FailedUpgradeName`, R-B2-4), puis copie en flux la copie `store.UpgradeCopyName(<version d'avant>)` (nom recalculé, jamais lu de la réponse de `serve` ; ouverte en `O_NOFOLLOW`, régulière exigée) vers un temporaire `O_EXCL` qui prend le nom de la base (`fsx.CreateExclusiveFrom`, `0600`, au compte de l'enfant), refusée si un `-wal` ou `-shm` reste à côté ; il écrit le nom de la base fautive, que root ne prend que s'il a la forme attendue. Enfin `systemctl start`, et `health` doit rendre la version d'avant, 60 s au plus. Root n'ouvre rien sous `state_dir` (R-B2-2). Le détail dit ce qui est perdu : les secondes entre « Base copiée » et l'arrêt. En échec : la ligne ✗, et `upgrade` s'arrête sur les trois commandes à jouer à la main (`stop`, `install` du binaire, `install -o kagu` de la copie), sans plus rien toucher |
 
 **Ce qui est refusé avant toute copie** : une signature fausse ou d'une autre
@@ -2373,7 +2486,11 @@ d'autre (test). Un ordre qui ne se décode pas n'atteint aucun exécuteur.
    un résultat réveille la boucle du flux. Un signal raté remet les résultats
    en tampon (32 au plus). Le serveur fait avancer le run : `accepted`, puis
    `succeeded` ou `failed`, ou `refused` avec la raison ; la sortie va dans
-   `run_logs`, 64 lignes de 4 Kio au plus par run. Un run inconnu, d'une
+   `run_logs`, 64 lignes de 4 Kio au plus par run. Chaque ligne passe par
+   `untrusted.Strip` avant d'être écrite (R-G1-4) : un caractère de contrôle
+   (C0, C1, échappement de terminal) ou bidi devient U+FFFD, la ligne est
+   rebornée à 4 Kio et marquée `stripped` (rendu par `GET /api/actions`) ;
+   le filtre de l'agent ne compte pas. Un run inconnu, d'une
    autre machine ou déjà fini est ignoré : un rapport rejoué ne double rien,
    une réponse arrivée après l'expiration ne la défait pas. Un rapport hors
    de ces bornes (plus de 32 résultats, un état que seul le serveur pose,
@@ -2508,9 +2625,9 @@ que le droit exige de la machine (`producer_missing`, `gate_missing`,
 `gate_denied`) et 1 Gio libre sous l'état (`disk_full`) : des refus avant la
 première écriture. Puis :
 
-1. le producteur `proxmox-vzdump` demande `<cible> zstd` à la porte vzdump
-   (« `backup.produce=proxmox-vzdump` : la porte vzdump »), qui lance
-   `vzdump <cible> --mode snapshot --compress zstd --stdout --quiet 1` en
+1. le producteur `proxmox-vzdump` présente l'ordre signé à la porte root
+   (« `backup.produce=proxmox-vzdump` : vzdump par la porte root »), qui
+   lance `vzdump <cible> --mode snapshot --compress zstd --stdout --quiet 1` en
    root ; l'agent écrit le flux rendu dans `produce/<nom>.raw` : un fichier,
    jamais la mémoire. La fin de la sortie d'erreur de `vzdump` (32 lignes),
    que la porte rend avec son code de sortie, est gardée pour le résultat ; un
@@ -2539,8 +2656,8 @@ pas après les essais), `disk_full` (le disque se remplit en route),
 (UTC), comme celui de la base. L'agent n'a que la clé publique : **il ne peut pas
 relire ce qu'il a produit**, la vérification est celle du fichier, jamais un
 déchiffrement. Le droit ne vaut pas root : un agent compromis obtient
-l'archive de n'importe quel invité de l'hôte (« `backup.produce=proxmox-vzdump` :
-la porte vzdump »).
+l'archive des invités ancrés de l'hôte (« `backup.produce=proxmox-vzdump` :
+vzdump par la porte root »).
 
 **Le champ write-only.** `OrderBody.Secret` est **signé avec l'ordre** (64 Kio
 au plus, `agentwire.MaxSecretBytes`) mais **jamais écrit** : ni dans
@@ -2986,6 +3103,28 @@ sauvegarde » est la plus récente entre la dernière exécution réussie d'un p
 la plus récente archive vue sur un stockage Proxmox, avec son origine. Un dernier
 essai échoué ou refusé après la dernière réussite s'y lit.
 
+**Les captures de journal à l'échec (G1, R-G1-3).** Quand un ordre échoue
+(Compose en échec, santé mauvaise, retour à la version d'avant), l'agent lit
+les 50 dernières lignes, 8 Kio au plus, de chaque unité en défaut **en un coup**
+(`engineClient.Tail`, aucune place de suivi : `MaxAgentFollows` n'y est pas
+touché), les nettoie, les masque par `envSecrets` (le seul masque d'un `.env` :
+`TestOneDefinition_TheEnvMaskIsEnvSecrets`), et les joint au résultat de
+l'ordre (`log_captures`). Le serveur les écrit dans `service_log_captures` avec
+le run, dans la même transaction, et en tire l'extrait de l'alerte
+`service_rolled_back`. Hors d'un ordre, l'agent relève les chutes dans les
+événements de son veilleur Docker, pour un conteneur qui porte le label
+`service` : `die` à code non propre (même juge que l'alerte d'arrêt,
+`IsCleanStop`) → `exited`, ou `restarting` quand Docker le relance ;
+`health_status: unhealthy` → `unhealthy`. Il prend la capture par le même
+chemin (`captureOf`), l'`.env` lu dans le dossier du service où Compose a
+tourné, jugé sous la racine des services ; **hors de cette racine, ou pendant
+la fenêtre d'une montée** (son ordre capture), **rien n'est pris** : sans
+`.env`, rien ne se masquerait. Une capture par conteneur et par raison toutes
+les 10 minutes au plus (une boucle de relances en donne une, pas une par tour),
+16 chutes en file au plus ; elles partent par la section `log_captures` du
+signal (64 au plus), avec le service. Raisons : `deploy_failed`,
+`rolled_back`, `unhealthy`, `exited`, `restarting`.
+
 **Les volumes dans l'agent.** Le rapport de l'agent (section `services` du signal)
 porte, à côté des réseaux, `volumes_complete` et `volumes` : chaque inventaire
 (au démarrage, à chaque volume créé ou détruit) liste les volumes et les noms des
@@ -3004,7 +3143,7 @@ Un autre chemin que les archives `age` : la source garde ses sauvegardes
 
 | Acteur | Rôle | Droit |
 | --- | --- | --- |
-| La source | Son agent lance `restic backup` (un service : son dossier sous la racine de l'agent ; une VM : `vzdump` en flux, par la porte vzdump). Il reçoit du serveur les deux mots de passe du lien (`restic.provision`) et les garde en `0600` | `restic.produce` (+ `backup.produce` pour une VM) |
+| La source | Son agent lance `restic backup` (un service : son dossier sous la racine de l'agent ; une VM : `vzdump` en flux, par la porte root). Il reçoit du serveur les deux mots de passe du lien (`restic.provision`) et les garde en `0600` | `restic.produce` (+ `backup.produce` pour une VM) |
 | La cible | Son agent lance et surveille **une seule instance** `rest-server --append-only --private-repos --tls` (certificat auto-signé, un an, épinglé par la source, refait si ses noms changent). Il reçoit le mot de passe REST (`restic.user.add`) et en calcule l'empreinte bcrypt ; il applique la rétention chez lui (`restic.retain`), jamais sous son plancher, et vérifie les dépôts (`restic.verify`) | `restic.target` (+ `restic.verify` pour vérifier) |
 | Le serveur | Tire, scelle et distribue les mots de passe de chaque lien ; garde les sauvegardes déclarées, leur historique, ce que les agents rapportent ; envoie `restic.target.setup`, `restic.provision`, `restic.user.add`, `restic.user.remove`, `restic.backup`, `restic.retain`, `restic.verify` ; juge la supervision et ouvre les alertes ; porte le relais | — |
 
@@ -3263,8 +3402,8 @@ que chaque conteneur soit sain (`healthy`) ou, sans `HEALTHCHECK`, tienne en
 marche 2 minutes sans redémarrer. Sain : étape cochée, chaîne finie. Pas sain à
 temps : `service_unhealthy`, étape rouge, **rien n'est relancé, remis ni
 retiré** (pas de retour en arrière : il n'y a pas de version d'avant à
-reprendre), le journal des conteneurs en défaut part avec l'échec (valeurs de
-l'`.env` masquées), et l'écran dit que le service est laissé tel quel et que
+reprendre), la capture des conteneurs en défaut part avec l'échec (« Les captures de
+journal à l'échec »), et l'écran dit que le service est laissé tel quel et que
 l'instantané de sûreté est gardé. L'ordre ne change pas la vie du service. Le
 retour aux données d'avant (« Revenir à une version choisie ») réemploie ce
 maillon.
@@ -3522,7 +3661,7 @@ son ancien projet Compose.
 | Un modèle, lu comme un fragment d'apply | T08-01, R-D6-1. Un dossier avec un `model.yml` : un en-tête (`model: 1`, `name`, `version`, `title`, `summary`, `category`, `nature`, `needs` facultatif) et un bloc `service` qui est celui d'un service d'`apply` **sans** `machine`, `name`, `id`, `title`, `nature`, `category`, `origin`, `compose_project`, `public_url` : l'en-tête ou la déclaration les posent. **Un seul lecteur** : `manifest.ReadModel` passe par `fileReader.readService` et `fields`, donc une clé inconnue (`privileged`, `network_mode`, `volumes`, `hooks`, `when`…), en double, une ancre ou une étiquette sont refusées avec leur ligne ; il n'y a pas de liste de clés interdites (R-D6-3, R-D6-10). **Ce que le modèle exige en plus** (R-D6-5) : chaque unité a une version qui n'est pas `latest` (`directory.CheckVersion`) et une empreinte de la forme `shape.Digest` (`manifest.model_digest_missing` si elle manque) ; un service écrit à la main garde l'empreinte facultative. La catégorie est `directory.Category` (R-D6-12, qui compte `files` et `tools` en plus des six d'un service ; la déduction depuis l'image ne les rend jamais) ; le reste se juge par `ServiceDefinition.Validate`. **`kagu apply --model <dossier> --machine <nom> --name <nom>`** lit le dossier **chez l'opérateur**, refuse sans rien envoyer (code 2), sinon écrit un fichier d'`apply` v2 (`Model.Declare` : `origin: compose`, `compose_project` = le nom du service, projet = le nom du modèle ou `socle` pour une infra, environnement `production`) et l'envoie au chemin ordinaire : le plan est celui du serveur, qui n'apprend rien d'un modèle. Le `title` de l'en-tête est celui de la tuile du catalogue, il ne devient pas le titre du service |
 | Les quatre réglages fixes | Toute unité les porte (R-D1-13), rendus par `RenderCompose` pour chaque unité et jamais déclarés (R-MODE-2) : `cap_drop: [NET_RAW]` (un socket brut est refusé), `security_opt: ["no-new-privileges:true"]`, `pids_limit: 1024`, `logging` en pilote `local` (`max-size: 10m`, `max-file: "3"`). Seul `NET_RAW` part : `ALL` empêcherait les images qui changent d'utilisateur au démarrage (`SETUID`, `SETGID`, `CHOWN`). Ils font partie de `docker.deploy@2` (révision 2) : l'agent refuse `bad_order` un fichier où l'un manque ou diffère. Un service déjà déployé ne les gagne qu'à son prochain déploiement. Une image qui a besoin de `NET_RAW` échoue |
 | `${address}` et `${proxy_subnet}` | Les deux seuls `$` admis dans une valeur d'`env` déclarée (`directory.HasEnvMarker`). Le serveur les remplace au rendu (`deploy.Render`), jamais l'agent. `${address}` devient l'hôte de la première adresse du service (par hôte et chemin) ; `${proxy_subnet}` devient la `/28` du service (`declared_services.proxy_subnet`, « Le réseau d'un service exposé »). Sans adresse, ou `${proxy_subnet}` sans unité qui rejoigne le réseau du proxy, le rendu refuse `deploy.env_marker_unknown` (409) et rien ne part. Le fichier rendu ne porte jamais de `$` ; la déclaration garde son marqueur, donc changer l'adresse demande un redéploiement |
-| Le `.env` | **Un changement, jamais le fichier entier** (T06-25). Les paramètres de l'ordre disent les noms, `env_change: {"set": ["SMTP_PASSWORD"]}` (journalisables, gardés 90 jours avec le run) ; le secret signé dans `OrderBody.Secret` porte les valeurs, `{"set": {"SMTP_PASSWORD": "…"}}`. Une valeur : 4 Kio au plus, UTF-8, sans retour à la ligne, sans `'`, sans octet nul, ni finir par un nombre impair d'antislashs (la dotenv de Compose lit le dernier comme échappant le guillemet fermant ; une paire se relit intacte) (`agentwire.IsSettableValue`, une définition : le serveur refuse à la saisie, `deploy.variable_invalid`, sans répéter la valeur ; l'agent rejuge). Un nom suit le motif d'une clé d'env (`agentwire.IsComposeEnvKey`). L'agent refuse `bad_order` si les clés du secret ne sont pas **exactement** `env_change.set` (`agentwire.CheckEnvChange`, R-SEC-2) : une clé de plus ou de moins, un secret sans changement ni mots de passe annoncés (`passwords_sent`, T07-09), un changement sans secret, l'ancien `{"env": …}`. Sans `env_change`, le `.env` de la machine n'est pas touché, octet pour octet (R-SEC-5). Une valeur posée par « Poser et déployer » n'est que dans ce `.env` : `TestR_D3_7_AWitnessValueIsNowhereButTheMachineEnv` la cherche, en clair, en URL et en base64, dans toutes les tables (`sqlite_master`), l'audit, le journal du serveur, l'export et la sortie du run (`secrets_witness_test.go`) ; `TestR_D3_7_TheAgentJournalHoldsNoFormOfTheValue`, dans le journal de l'agent. Avec, l'agent lit le `.env` de la machine comme Compose le lit (`envEntries`) et le découpe par la même dotenv, sans lecteur à côté (`envStatements` : la plus courte suite de lignes que dotenv lit seule), remplace en place l'instruction d'un nom posé (ses doublons partent ; une ligne qui affecte un nom posé avec un autre arrête la fusion, `env_unread`), ajoute les noms neufs à la fin, garde tout le reste (commentaires, lignes qu'il ne connaît pas, variables retirées de la déclaration), relit le résultat pour s'assurer des noms et des valeurs, et l'écrit d'un coup en `0600` (`mergeEnv`, `NOM='valeur'` : entre guillemets simples Compose ne change le sens d'aucun caractère, espace, `#`, `$`, `"` ; vérifié par `docker compose config` sur Compose 2.24.7 et 2.29.7, `TestEnvChange_ComposeConfigReadsTheMergedValues` ; `config` de 2.24 ne résout pas `env_file`, la lecture y est jugée par `--env-file`, même dotenv). Un `.env` que dotenv refuse, qui n'est pas un fichier ordinaire (un lien n'est pas suivi) ou qui dépasse 128 Kio : `env_unread`, rien n'est écrit. Le corps de `POST …/actions/deploy|redeploy` porte `variables: {"NOM": "valeur"}` ; la route reste de session : un jeton qui envoie `variables`, même vide, reçoit 403 `deploy.variables_from_token`, avant tout envoi et sans répéter la valeur (R-D3-4) ; la porte des jetons le refuse par son nom (`readVerbBody`), et un corps confirmé qui le garde rend le même refus au rejeu (le jeton se juge sur `apiTokenFrom`, jamais sur l'acteur : au rejeu, l'acteur est la personne). Aucun `Body` de verbe n'a de champ `variables`, `env` ou `value` (R-SEC-4, `TestR_SEC_4_NoVerbHasAFieldForAValue`, sans exception) : les noms des secrets d'une déclaration passent par `secret_variables`, le producteur d'un droit demandé par `producer`. Le corps tient `agentwire.MaxSecretBytes` plus 1 Kio (`maxDeployBody`). Le serveur ne garde la valeur que le temps de signer ; l'audit garde `env_set: "NOM,…"`, jamais une valeur, que le journal dit « Ordre envoyé · SMTP_PASSWORD posée » (`actionLabel`) ; il refuse avant l'envoi une variable obligatoire qui manque et ne se tire pas (R-D3-8, `deploy.variable_missing`, sauf montée et retour, qui ne portent aucune variable). Les secrets d'un ordre tiennent en 64 Kio (`deploy.variables_too_large`). Un retour automatique à la version d'avant remet le `.env` d'avant la fusion : la valeur posée s'en va avec lui. Coût : coller un `.env` entier n'existe plus (la boîte de déploiement n'a plus de champ `.env`) ; une valeur se pose par « Poser… » dans l'onglet Variables **Secrets tirés sur la machine** (T06-26, R-D3-3) : `env_change.generate` liste des `{name, aliases, generator, length}` (4 alias au plus, `password`, `hex` ou `base64url`, 16 à 128 caractères ; aucun nom ni alias deux fois, `agentwire.CheckEnvChange`) ; le serveur les prend des variables déclarées `birth = generated` (`deploy.generateOf`, triées par nom), sans valeur et sans secret, et l'onglet Variables les dit « tiré sur la machine ». L'agent lit le `.env` **avant toute écriture** (`judgeSecrets`) et tire par `crypto/rand` (`secretdraw.Draw`, le seul tireur, aussi celui des mots de passe d'un lien de sauvegarde) ce qui manque, sous le nom **et** ses alias (même valeur), dans la même fusion que les valeurs saisies ; il ne tire jamais un nom présent et ne retire rien (R-SEC-5). Une valeur posée pour l'un des noms d'un secret tiré va aussi sous ceux qui manquent ; une valeur présente sous l'un d'eux est recopiée sous ceux qui manquent. Si un dossier `data/<unité>` de l'ordre n'est pas vide et qu'un nom à tirer manque, ou qu'une valeur posée remplace un nom tiré présent : **refus** `secret_would_orphan_data`, avant tout écrit (le dossier reste octet pour octet, Compose ne tourne pas), la sortie dit le nom (`secret_would_orphan_data DB_PASSWORD`) ; la sortie de Compose est masquée par le `.env` écrit, la valeur ne quitte pas la machine (R-SEC-3). Un `.env` qui ne se lit pas n'est jamais pris pour un `.env` où le nom manque : `env_unread`. Remède d'un refus : restaurer le `.env` depuis une sauvegarde, ou saisir la valeur que la base attend (sous le nom et sous chaque alias). Coût : un `.env` perdu sur un service déjà initialisé ne se répare pas tout seul ; et un retour automatique d'une montée qui a tiré remet le `.env` d'avant : la valeur tirée s'en va, la base la garde, le déploiement suivant est refusé plutôt que de casser la base. |
+| Le `.env` | **Un changement, jamais le fichier entier** (T06-25). Les paramètres de l'ordre disent les noms, `env_change: {"set": ["SMTP_PASSWORD"]}` (journalisables, gardés 90 jours avec le run) ; le secret signé dans `OrderBody.Secret` porte les valeurs, `{"set": {"SMTP_PASSWORD": "…"}}`. Une valeur : 4 Kio au plus, UTF-8, sans retour à la ligne, sans `'`, sans octet nul, ni finir par un nombre impair d'antislashs (la dotenv de Compose lit le dernier comme échappant le guillemet fermant ; une paire se relit intacte) (`agentwire.IsSettableValue`, une définition : le serveur refuse à la saisie, `deploy.variable_invalid`, sans répéter la valeur ; l'agent rejuge). Un nom suit le motif d'une clé d'env (`agentwire.IsComposeEnvKey`). L'agent refuse `bad_order` si les clés du secret ne sont pas **exactement** `env_change.set` (`agentwire.CheckEnvChange`, R-SEC-2) : une clé de plus ou de moins, un secret sans changement ni mots de passe annoncés (`passwords_sent`, T07-09), un changement sans secret, l'ancien `{"env": …}`. Sans `env_change`, le `.env` de la machine n'est pas touché, octet pour octet (R-SEC-5). Une valeur posée par « Poser et déployer » n'est que dans ce `.env` : `TestR_D3_7_AWitnessValueIsNowhereButTheMachineEnv` la cherche, en clair, en URL et en base64, dans toutes les tables (`sqlite_master`), l'audit, le journal du serveur, l'export et la sortie du run (`secrets_witness_test.go`) ; `TestR_D3_7_TheAgentJournalHoldsNoFormOfTheValue`, dans le journal de l'agent. Avec, l'agent lit le `.env` de la machine comme Compose le lit (`envEntries`) et le découpe par la même dotenv, sans lecteur à côté (`envStatements` : la plus courte suite de lignes que dotenv lit seule), remplace en place l'instruction d'un nom posé (ses doublons partent ; une ligne qui affecte un nom posé avec un autre arrête la fusion, `env_unread`), ajoute les noms neufs à la fin, garde tout le reste (commentaires, lignes qu'il ne connaît pas, variables retirées de la déclaration), relit le résultat pour s'assurer des noms et des valeurs, et l'écrit d'un coup en `0600` (`mergeEnv`, `NOM='valeur'` : entre guillemets simples Compose ne change le sens d'aucun caractère, espace, `#`, `$`, `"` ; vérifié par `docker compose config` sur Compose 2.24.7 et 2.29.7, `TestEnvChange_ComposeConfigReadsTheMergedValues` ; `config` de 2.24 ne résout pas `env_file`, la lecture y est jugée par `--env-file`, même dotenv). Un `.env` que dotenv refuse, qui n'est pas un fichier ordinaire (un lien n'est pas suivi) ou qui dépasse 128 Kio : `env_unread`, rien n'est écrit. Le corps de `POST …/actions/deploy|redeploy` porte `variables: {"NOM": "valeur"}` ; la route reste de session : un jeton qui envoie `variables`, même vide, reçoit 403 `deploy.variables_from_token`, avant tout envoi et sans répéter la valeur (R-D3-4) ; la porte des jetons le refuse par son nom (`readVerbBody`), et un corps confirmé qui le garde rend le même refus au rejeu (le jeton se juge sur `apiTokenFrom`, jamais sur l'acteur : au rejeu, l'acteur est la personne). Aucun `Body` de verbe n'a de champ `variables`, `env` ou `value` (R-SEC-4, `TestR_SEC_4_NoVerbHasAFieldForAValue`, sans exception) : les noms des secrets d'une déclaration passent par `secret_variables`, le producteur d'un droit demandé par `producer`. Le corps tient `agentwire.MaxSecretBytes` plus 1 Kio (`maxDeployBody`). Le serveur ne garde la valeur que le temps de signer ; l'audit garde `env_set: "NOM,…"`, jamais une valeur, que le journal dit « Ordre envoyé · SMTP_PASSWORD posée » (`actionLabel`) ; il refuse avant l'envoi une variable obligatoire qui manque et ne se tire pas (R-D3-8, `deploy.variable_missing`, sauf montée et retour, qui ne portent aucune variable). Les secrets d'un ordre tiennent en 64 Kio (`deploy.variables_too_large`). Un retour automatique à la version d'avant remet le `.env` d'avant la fusion : la valeur saisie s'en va avec lui (sous son nom et ses alias), **la valeur tirée reste** (le marqueur garde les noms tirés, jamais leurs valeurs ; `restoreFiles`, R-SEC-5) ; un `.env` d'après la montée illisible arrête le retour, `rollback_failed` : une base démarrée avec elle ne s'ouvre pas sans. Coût : coller un `.env` entier n'existe plus (la boîte de déploiement n'a plus de champ `.env`) ; une valeur se pose par « Poser… » dans l'onglet Variables **Secrets tirés sur la machine** (T06-26, R-D3-3) : `env_change.generate` liste des `{name, aliases, generator, length}` (4 alias au plus, `password`, `hex` ou `base64url`, 16 à 128 caractères ; aucun nom ni alias deux fois, `agentwire.CheckEnvChange`) ; le serveur les prend des variables déclarées `birth = generated` (`deploy.generateOf`, triées par nom), sans valeur et sans secret, et l'onglet Variables les dit « tiré sur la machine ». L'agent lit le `.env` **avant toute écriture** (`judgeSecrets`) et tire par `crypto/rand` (`secretdraw.Draw`, le seul tireur, aussi celui des mots de passe d'un lien de sauvegarde) ce qui manque, sous le nom **et** ses alias (même valeur), dans la même fusion que les valeurs saisies ; il ne tire jamais un nom présent et ne retire rien (R-SEC-5). Une valeur posée pour l'un des noms d'un secret tiré va aussi sous ceux qui manquent ; une valeur présente sous l'un d'eux est recopiée sous ceux qui manquent. Si un dossier `data/<unité>` de l'ordre n'est pas vide et qu'un nom à tirer manque, ou qu'une valeur posée remplace un nom tiré présent : **refus** `secret_would_orphan_data`, avant tout écrit (le dossier reste octet pour octet, Compose ne tourne pas), la sortie dit le nom (`secret_would_orphan_data DB_PASSWORD`) ; la sortie de Compose est masquée par le `.env` écrit, la valeur ne quitte pas la machine (R-SEC-3). Un `.env` qui ne se lit pas n'est jamais pris pour un `.env` où le nom manque : `env_unread`. Remède d'un refus : restaurer le `.env` depuis une sauvegarde, ou saisir la valeur que la base attend (sous le nom et sous chaque alias). Coût : un `.env` perdu sur un service déjà initialisé ne se répare pas tout seul ; et un retour arrêté par un `.env` d'après la montée illisible (`rollback_failed`) laisse la nouvelle version en place, sans second essai. |
 | La racine | Celle de la politique (`services_root`, « La politique de l'agent ») ; sur une machine d'avant la politique, `-root-dir` au premier lancement (défaut `/srv/workspace`, `brand.WorkspaceRoot`), gardée dans `identity.json`. Redite à chaque ouverture du flux (`Kagu-Agent-Root`) et notée dans `agents.root_dir`. **L'ordre porte le dossier relatif à la racine** (`folder`, `agentwire.IsServiceFolder` : un étage, ou `<projet>/<service>-<environnement>` jugé par R-C1-13), jamais un chemin absolu. Racine absente : créée `0755` avec le fichier témoin `.kagu` ; existante, non vide et sans témoin : `root_not_ours` |
 | Ce que l'agent vérifie | Dans l'ordre : le nom du projet et ceux des unités (rejugés par les mêmes expressions que l'annuaire) ; le `compose.yml` lui-même (`agentwire.CheckCompose`) : l'agent le relit, en tire image, commande, entrypoint, ports, dossiers de données, variables, ports internes, noms des unités attendues, contrôle de santé (`CMD` en tête, durées en secondes entières), limite de mémoire et place sur un réseau du proxy (`[default, <un nom>]` seulement ; le nom n'est pas relu, le rendu l'écrit depuis le service de l'ordre), le **rend à nouveau** par le même code que le serveur (`agentwire.RenderCompose`, chaque valeur rejugée) et compare les octets ; un fichier qui diffère (une clé de plus comme `privileged`, `network_mode`, `cap_add`, `pid`, `extra_hosts` hors de la place du proxy, une carte `networks` autre que celle de `kagu-proxy`, une adresse fixe autre que celle du proxy, un réseau d'un autre service ou qui n'est plus `external`, un montage autre que `./data/<dir>:<chemin>` ou un montage `./conf/…` en lecture seule de la liste de l'ordre, un dossier dans un autre, une ancre, une balise, un commentaire, un `$` que Compose interpolerait, un autre projet ou service, des dossiers de données qui ne sont pas ceux de l'ordre, un montage `conf/` sans `:ro`, un fichier monté hors de la liste ou de la liste non monté, un label `<préfixe>.conf` qui ne dit pas les contenus de la liste) est refusé `bad_order` avant d'être accepté ; la liste des fichiers elle-même (`agentwire.CheckFiles` : bornes de R-D4-3, chaque empreinte **recalculée**, une unité et un nom, une fois) : un ordre signé ne fait pas monter l'hôte ; pour un `docker.deploy`, un projet qui se déduit du dossier (`bad_order` sinon) ; la racine, le dossier, **étage par étage** (`serviceDir` : un `Lstat` par étage, parce qu'`os.Root` suit un lien qui reste sous la racine ; un lien à n'importe quel étage : `path_outside_right` ; existe ou non selon l'ordre) ; les secrets à tirer (`judgeSecrets`, avant `docker` et le disque : `.env` illisible `env_unread`, `secret_would_orphan_data` si un `data/<unité>` n'est pas vide) ; les références des fichiers (`judgeFileRefs`, après la fusion jugée en mémoire : l'`.env` de la machine, puis les valeurs de l'ordre) : un `NOM` cité absent est refusé `variable_missing`, la sortie dit le nom (`variable_missing SMTP_PASSWORD`), rien n'est écrit ; un nom présent mais vide est rempli de vide, comme Compose le lit ; `refs` doit être exactement ce que le contenu cite (`bad_order` sinon) ; `/usr/bin/docker` exécutable (`docker_missing`), `docker compose version --short` au moins 2.24.0 (`compose_too_old`), au moins 2 Gio libres sous la racine (`disk_full`) |
 | Ce que l'agent écrit | Par un `os.Root` ouvert étage par étage, jamais en suivant un lien. Le dossier du projet et celui du service sont créés en `0700` au compte de l'agent, et remis en `0700` à chaque `docker.deploy` et `docker.update` (R-D1-14, `chmod` du seul dossier, jamais récursif) ; un échec avant Compose retire le dossier du service, jamais celui du projet. `compose.yml` en `0644`, `.env` en `0600`, chacun atomique (fichier temporaire exclusif, `fsync`, renommage, `fsync` du dossier). Les fichiers déclarés sous `conf/<unité>/<nom>` (couverts par `docker.deploy`/`docker.update`, aucun droit de plus) : `conf/`, `conf/<unité>/` et un dossier d'un nom à dossier en `0750`, chaque fichier en `0644`, atomique, avant `up` ; jugés **avant toute écriture** (un lien à la place d'un dossier ou d'un fichier : `path_outside_right` ; un dossier à la place d'un fichier : `path_unwritable` ; l'ancien `compose.yml` et l'ancien `conf/` restent). L'agent tient `conf/.<produit>-files` (`0600`, JSON des clés `<unité>/<nom>` qu'il a écrites) et ne retire que ce que cette liste nomme et que l'ordre ne porte plus : un fichier posé à la main, les routes d'un autre service et leur marqueur (`.<produit>-routes`) restent ; une clé forgée (`..`, chemin absolu) ne fait rien retirer. **Un fichier qui cite `{{<produit>:NOM}}` est écrit rempli, sur la machine seule** (`filledFiles`, après la fusion du `.env`, en un passage : une valeur n'est jamais relue, `$host` et `${VAR}` restent du texte ; un fichier rempli qui dépasse la borne de R-D4-3 est refusé avant toute écriture (`file_filled_too_large`)) : la valeur est celle que Compose lit (`readMachineEnv`) ; le contenu rempli ne passe ni par l'ordre, ni par le rapport, ni par la base. Le rapport porte l'empreinte du contenu **déclaré** de chaque fichier écrit (`deploy.files`, `{"<unité>/<nom>":"<sha256>"}`), jamais le contenu, jamais celle du fichier rempli (elle dirait quelque chose du secret). Coût : une valeur posée qui change seule ne change ni le `compose.yml` ni le label `<préfixe>.conf` (l'empreinte est celle du déclaré) : `up` ne recrée pas le conteneur, qui garde l'ancien inode d'un fichier monté seul ; seul un fichier déclaré changé le recrée. Un premier déploiement refusé ou échoué avant Compose retire le dossier qu'il vient de créer ; après `compose_failed`, il reste |
@@ -3600,7 +3739,7 @@ qui n'annonce pas `docker.deploy@9` et `docker.update@9` (409, `deploy.agent_too
 à défaut, l'enveloppe refuse `action.agent_outdated`), un service
 qui n'est pas d'origine Compose, sans projet, sans unité, avec une unité binaire ou sans
 version épinglée (422, `deploy.*`) ; une valeur ou un nom de variable que l'agent ne peut pas écrire, ou des valeurs qui ne tiennent pas dans un ordre (422,
-`deploy.variable_invalid`, `deploy.variables_too_large`) ; une variable obligatoire saisie que l'agent n'a pas vue posée et dont le nom n'est pas une clé de `variables` (409 `deploy.variable_missing`, la réponse porte `variables` : les noms, jamais une valeur ; R-D3-8, `deploy.MissingVariablesOf`, la même fonction que le retour) ; l'agent qui a rapporté ses
+`deploy.variable_invalid`, `deploy.variables_too_large`) ; une variable obligatoire saisie que l'agent n'a pas vue posée et dont le nom n'est pas une clé de `variables` (409 `deploy.variable_missing`, la réponse porte `variables` : les noms, jamais une valeur ; R-D3-8, `deploy.MissingVariablesOf`, la même fonction que le retour ; **la montée n'est pas jugée sur les variables** : son rapport pose les noms vus, ARB-186) ; l'agent qui a rapporté ses
 droits sans celui du geste (409 `deploy.right_missing`) ; « Déployer » sur un
 service déjà déployé (409 `deploy.already_deployed`) et « Redéployer » sur un
 service qui ne l'est pas (409 `deploy.not_deployed`) ; une machine sans agent
@@ -3758,12 +3897,34 @@ version déclarée de l'unité puis redéploie son service.
   version, ni image (R-D2-2). Un ordre écrit qui n'arrive jamais (livraison
   ratée) finit sa version `failed`, et `DeployImages` remet la version et
   l'empreinte d'avant (`settleImages`).
-- **`DeployImages` seul** (sans l'offre, T11-11 l'ouvrira à l'API) : plusieurs
+- **`DeployImages` seul** (sans l'offre, ouvert à l'API par `service.deploy`, T11-11) : plusieurs
   unités, toute version de la forme d'un tag (`directory.CheckImage`, jamais
   `latest`), une empreinte facultative écrite **avec** la version : une unité
   épinglée change de version sans qu'on retire l'ancienne empreinte. Rejouer
   les mêmes images pendant que la version est en cours ou active rend **le
   même run**, sans second ordre (R-D8-5) ; le nom de la version n'y compte pas.
+- **`service.deploy` par jeton** (T11-11, D8, niveau 1, inverse
+  `service.revert`) : `POST …/actions/deploy`, corps facultatif
+  `{"units": {"<nom d'unité>": {"version", "digest"}}}`. Sans corps,
+  `DeployDeclared` : `docker.deploy` pour un service jamais déployé,
+  `docker.update` ensuite. Avec `units`, `DeployImages`, l'auteur de la version
+  est le jeton (`actor_kind = api`, son nom). Jugé dans cet ordre : la porte
+  (verbe porté, `403 deploy.variables_from_token` pour `env`, `variables` ou
+  `value`), la portée (un jeton borné à un service n'en atteint pas un autre :
+  `403 api_token.out_of_scope`), puis le corps. Le corps est refusé
+  `422 deploy.body_versions_only` dès qu'il porte autre chose que `units` ou,
+  dans une unité, autre chose que `version` et `digest` (`image`, `command`…,
+  R-D8-12) ; `422 deploy.digest_required` sans empreinte (R-D8-3, le jeton
+  seul : l'interface la laisse facultative) ; `422 deploy.unit_unknown` pour un
+  nom que le service ne déclare pas (`deploy.ImagesOfUnitNames`) ; les refus de
+  forme sont ceux de `DeployImages`. Réponse `202`
+  `{run_id, release, state: "pending", reverse_with: "service.revert"}`, `200`
+  avec le même corps pour le run d'une version déjà écrite (rejeu) ; `release`
+  est null tant que la sauvegarde d'avant part d'abord ; `409
+  deploy.service_busy` si un autre geste tient le service. Rien n'est écrit
+  avant le dernier refus. La route de l'interface (`readVerbBody` côté jeton
+  seulement : le champ en trop n'est pas un `400 bad_json`, `Verb.VersionsOnly`)
+  garde son corps `variables`, `label`, `without_backup`.
 - **Au journal** : `service.update` sur le service, avec `unit`,
   `version_before`, `version_after`, `digest_before`, `digest_after` et
   `via` (`upgrade` pour la montée, `service.deploy` pour `DeployImages` direct :
@@ -3853,7 +4014,7 @@ revenir ; il pose le filet, range le résultat et prévient.
 | 1 | Serveur | `Upgrade` juge l'offre, puis `DeployImages` : agent capable (`deploy.rollback_unavailable`), rend le compose à la nouvelle version, écrit **dans une transaction** le run `docker.update` avec `rollback{health_window_seconds, stable_seconds}` (300 s et 120 s), ce qui prend le verrou du service, la version `pending` (instantané de la déclaration à la nouvelle version, elle porte la montée, `VersionChangeOf`) **et** l'image de l'unité (version, empreinte), **puis** livre l'ordre. Une montée sur un autre service de la machine ne bloque pas. Deux montées simultanées d'un service : une seule a son run, elle seule écrit sa version | Refus 409, rien d'écrit, `deploy.service_busy` et `machine.offline` compris. Une livraison qui échoue après l'écriture du run finit la version `failed` et remet l'image d'avant (version et empreinte) dans l'annuaire |
 | 2 | Agent | Rejuge les bornes (fenêtre 2 à 30 min, stabilité 1 à 10 min et plus courte que la fenêtre ; sinon `bad_order`). Copie `compose.yml` en `compose.previous.yml` (et `.env` en `.env.previous` si un `.env` part ; les fichiers que `conf/.<produit>-files` nomme, en `conf.previous/`, bornés à 64 Kio, jamais un lien, jamais le dossier des routes ; la liste d'avant, gardée dans le marqueur), note les redémarrages déjà comptés de chaque conteneur, écrit le **marqueur** `<état>/service-update-<projet>.json` (0600, atomique) **avant** d'écrire le nouveau compose | Refus avant écriture (`service_busy` au jugement, ou `busy` à l'armement, si une fenêtre est déjà ouverte pour ce projet, `no_previous`, `path_unwritable` si un fichier déclaré ne peut pas être gardé fidèlement ou si le fichier listé est un dossier, `path_outside_right` si le fichier listé est un lien, `state_unwritable`) ; une écriture qui échoue remet l'ancien fichier, sans Compose |
 | 3 | Agent | Écrit le nouveau compose, lance `compose up`, puis relit toutes les 5 s la santé des conteneurs du projet jusqu'à l'échéance | `compose_failed` → étape 4 sans attendre |
-| 4 | Agent | **Sain** : marqueur retiré, `compose.previous.yml` gardé jusqu'à la montée suivante, run `succeeded`. **Malsain** : lit les 20 dernières lignes de journal des conteneurs en défaut, remet `compose.previous.yml` (et l'`.env`, et les fichiers déclarés d'avant : ceux que la version ratée a ajoutés à la liste partent, le reste de `conf/` ne bouge pas), relance Compose, juge la version revenue sur la même fenêtre | — |
+| 4 | Agent | **Sain** : marqueur retiré, `compose.previous.yml` gardé jusqu'à la montée suivante, run `succeeded`. **Malsain** : prend la capture des conteneurs en défaut (50 lignes, 8 Kio, raison `rolled_back`), remet `compose.previous.yml` (et l'`.env`, et les fichiers déclarés d'avant : ceux que la version ratée a ajoutés à la liste partent, le reste de `conf/` ne bouge pas), relance Compose, juge la version revenue sur la même fenêtre | — |
 | 5 | Agent | Version d'avant saine : run `failed`, raison `rolled_back_version`. Malsaine aussi, ou impossible à remettre : `rollback_failed`, **jamais de seconde remise en état**, rien n'est arrêté de plus | — |
 | 6 | Serveur | **Une seule transaction**, celle du run, clôt la version `failed` (`judged_by = probes` si un veto de sa fenêtre a été pris par l'agent, `deploy.JudgedByOf`) **et réécrit la déclaration entière depuis l'instantané de la version active** (`store.settleRelease` → `directory.RestoredService`, rejugée comme l'édition ; une unité retirée depuis revient comme nouvelle) : le bandeau s'éteint. Puis `Record` pose la vie (`rolled_back`, ou `failed` sur `rollback_failed`, `deploy.LifeAfter`) et `deploy.SettleUpdate` dit la remise (`directory.AnnounceRestored` : audit `service.update`, acteur `rule`/`deploy`, la déclaration remplacée étant l'instantané de la version ratée). Si la version porte une montée (`VersionChangeOf`), `action.rolled_back` est écrit (acteur : l'agent) et l'alerte `service_rolled_back` s'ouvre, de et vers lus de la version ; une montée qui tient referme l'alerte | Un rapport arrivé après la coupure du run (une heure) ne réécrit pas la déclaration : la version, déjà `failed` (`timeout`, ou expirée), prend la raison rapportée, **une fois** (`store.NoteLateReport`) ; l'alerte part alors, dite tardive. Rejoué, ou sur une version que l'agent a close à temps, il ne fait rien. Une réécriture coupée (erreur de base) annule toute la transaction : rien ne bouge, le rapport est refusé, l'agent le renvoie. Une réécriture refusée (l'instantané rejugé ne passe plus : un nom ou une clé de rattachement pris depuis) clôt quand même la version `failed` et le run ; la déclaration reste, l'audit le dit (`service.restore_refused`, `rule`/`deploy`, avec `key`, `service_id`, `run_id`), et le bandeau des modifications en attente montre l'écart. Sans version active (le premier déploiement a raté), rien n'est réécrit : une montée revenue remet sa version d'unité d'avant, comme un refus de l'agent avant écriture |
 
@@ -3936,8 +4097,9 @@ protocole reste en version `2` : le champ `rollback` de `DockerParams`, le champ
 **L'alerte `service_rolled_back`.** Objet : le **service** (une alerte par
 service, `service_id` posé : taire le service la tait). Attention ; **danger** si
 le retour a échoué aussi. Elle porte la version qui n'a pas tenu (`target`),
-celle où le service est revenu (`version`) et `log` (20 lignes, 2 Kio au plus,
-valeurs de l'`.env` masquées par l'agent). Elle se referme à la prochaine
+celle où le service est revenu (`version`) et `log` : un **extrait** de la
+capture jointe au résultat (20 lignes, 2 Kio au plus, `unité | ligne`), dont
+l'agent a déjà masqué les valeurs de l'`.env`. Elle se referme à la prochaine
 montée confirmée du service.
 
 **Le journal dans les notifications.** Une case par canal, « Joindre les
@@ -3967,7 +4129,7 @@ un journal peut contenir un secret qu'il ne reconnaît pas.
 > la fenêtre (T09-15, « Revenir aussi aux données d'avant » plus bas).
 
 `POST /api/directory/services/{id}/actions/revert {"number": N}`, verbe
-`service.revert` (niveau 1, inverse lui-même : revenir à la version quittée ;
+`service.revert` (niveau 1, inverse `service.deploy` : redéployer ;
 **borné** par jeton, « Un retour par jeton »).
 
 **L'écran le sait d'avance** : la liste des versions rend `revertible` et
@@ -4020,7 +4182,7 @@ aussi le rapprochement et le direct de l'annuaire.
 | Ce qui | Comment |
 | --- | --- |
 | Le geste | `POST /api/directory/services/{id}/actions/revert-with-data`, corps `{number, name}` : verbe `service.revert_with_data`, **niveau 3**, fermé aux jetons (403, avant le handler). `name` est le nom du service, retapé (`422 deploy.revert_name_mismatch`). Réponse `202 {machine_id, backup_id, subject}` : la restauration en place que la chaîne mène |
-| Les étapes | Celles de la restauration en place qu'il mène : `GET /api/machines/{machine_id}/restic-backups/{backup_id}/restorations/{subject}`, `{steps, finished, note}`. **Aucune route de plus** : la lecture reste dans `readsClosedToTokens` sans relever son plafond (54). Lecture de session, fermée aux jetons. Un sujet d'une autre sauvegarde, ou qui n'est pas une restauration : 404 |
+| Les étapes | Celles de la restauration en place qu'il mène : `GET /api/machines/{machine_id}/restic-backups/{backup_id}/restorations/{subject}`, `{steps, finished, note}`. **Aucune route de plus** : lecture de niveau 0 du registre (`restic.restoration.steps.read`), fermée aux jetons : elle ne sert qu'un geste de niveau 3. Un sujet d'une autre sauvegarde, ou qui n'est pas une restauration : 404 |
 | Quand il s'ouvre | `deploy.Service.RevertDataRefusals`, rendu par la liste des versions (`revert_data_refusal`, vide si ouvert) ; l'historique des sauvegardes est lu **une fois par liste**, pas par version. Il s'ouvre quand une sauvegarde **réussie** du service a fini **avant la demande du déploiement qui a remplacé** la version visée. Ce déploiement est `deploy.ReplacedBy` : la première version plus récente qui n'est ni en échec ni refusée (elle n'a rien remplacé : la précédente tournait encore). La sauvegarde est `restic.RestorePointsBefore` (`RestorePointBefore` pour une seule), parmi les lignes du service : si ce déploiement a commencé par sa sauvegarde d'avant (T09-11), le passage dont le `run_id` est celui du **premier maillon** de sa chaîne `deploy:` (`deploy.backupBeforeRunOf`, lu par `store.ChainStepsOfRun` depuis le `run_id` de la version) ; sinon le dernier passage réussi dont `finished_at` ≤ `requested_at` de cette version. Le `run_id` ne dépend pas de l'horloge de l'agent qui date la fin du passage. **Aucune colonne** : `restic_runs`, `service_releases` et `gesture_steps` suffisent (ARB-78). Sans passage de cette époque : `restic.restore_no_point` ; passage sans l'instantané de chaque partie : `restic.restore_no_snapshot`, on ne saute pas à un plus ancien |
 | La chaîne | `deploy.Service.RevertWithData`, `action.Chain` sous le sujet que `restic.PrepareRestoreInPlace` tire, celui d'une restauration en place (`restore:<sauvegarde>:<id>`), dans cet ordre lu dans `gesture_steps` : arrêter le service s'il tourne (`step.restore.stop`), instantané de sûreté (`step.restore.safety`), `restic.restore` **en place** avec l'identifiant de chaque partie du passage choisi (`step.restore.data`), `docker.update` vers la version, épinglée par ses empreintes, sans la sauvegarde d'avant déploiement (`step.files`, audit `backup_before: skipped` : l'état présent est déjà gardé), santé (`step.restore.health`, le maillon de la restauration en place) |
 | Qui écrit quoi | La chaîne est écrite dans `deploy` ; ses maillons « sûreté » et « données » sont ceux de `restic` (`PrepareRestoreInPlace` : `InPlaceRestore{Subject, Safety, Data, Release}`, les mêmes que ceux de `RestoreInPlace`), qui juge aussi le droit, l'agent et réserve le dépôt. Le **déploiement de la version** est `deploy.prepareRevert` + `sendOrder`, ce que `Revert` envoie |
@@ -4096,7 +4258,7 @@ reviendrait jamais seul sur une base migrée sans le savoir.
 | 1 | Agent | Rejuge les commandes contre les unités du compose (`agentwire.CheckOrderCommands`) ; `first_start` sans fenêtre, ou une fenêtre sur `docker.deploy` sans `first_start` : `bad_order` | Rien n'est écrit |
 | 2 | Agent | Sur **tout** déploiement, premier compris, avec ou sans fenêtre : garde la version d'avant s'il y a une fenêtre (un premier déploiement n'a que le marqueur), écrit les fichiers, puis lance chaque commande d'avant (`runPreDeploy`, une seule définition, appelée par `safeUpdate` et `writeAndUp`) par `docker compose … -p <projet> run --rm -T [--no-deps] <unité> <arguments>` (`--no-deps` dès qu'une version d'avant est là : les dépendances qui tournent ne sont ni recréées ni redémarrées) : même programme constant, même environnement remplacé qu'`up`, dix minutes au plus, dans un conteneur jetable de la **nouvelle** image ; jamais un shell de l'hôte | La première qui échoue arrête tout : `up` ne part pas, la version d'avant est remise s'il y a une fenêtre ; un premier déploiement retire son dossier ; un redéploiement sans version active (pas de fenêtre) garde les fichiers écrits, comme après un échec de Compose. `pre_deploy_failed`, sa sortie masquée comme celle de Compose (`[.env]`) ; version `failed`, vie inchangée |
 | 3 | Agent | `up`, puis juge la santé ; le conteneur jetable d'un `compose run` n'est pas jugé (`IsOneOff`) | — |
-| 4 | Agent | Avec `pre_deploy` ou `migrates_on_start` dans l'ordre (`DockerParams.KeepsOnFailure`), le marqueur garde « ne pas revenir » (`Keep`) : santé mauvaise, veto d'une sonde ou Compose en échec → **aucun retour**, `unhealthy_kept`, le journal des conteneurs en défaut. Un redémarrage de l'agent dans la fenêtre relit le marqueur et ne revient pas non plus. `first_start` seul ne garde pas : le jugement est ordinaire ; un premier déploiement jamais sain n'a rien où revenir (`first_deploy_unhealthy`), une montée revient | Version `awaiting_decision`, vie `awaiting_decision` (`docker.update`) ; `failed` sur un premier déploiement (`unhealthy_kept` ou `first_deploy_unhealthy`), sans décision. La déclaration n'est pas réécrite : la nouvelle version tourne |
+| 4 | Agent | Avec `pre_deploy` ou `migrates_on_start` dans l'ordre (`DockerParams.KeepsOnFailure`), le marqueur garde « ne pas revenir » (`Keep`) : santé mauvaise, veto d'une sonde ou Compose en échec → **aucun retour**, `unhealthy_kept`, la capture des conteneurs en défaut (`unhealthy`, ou `deploy_failed` quand Compose a échoué). Un redémarrage de l'agent dans la fenêtre relit le marqueur et ne revient pas non plus. `first_start` seul ne garde pas : le jugement est ordinaire ; un premier déploiement jamais sain n'a rien où revenir (`first_deploy_unhealthy`), une montée revient | Version `awaiting_decision`, vie `awaiting_decision` (`docker.update`) ; `failed` sur un premier déploiement (`unhealthy_kept` ou `first_deploy_unhealthy`), sans décision. La déclaration n'est pas réécrite : la nouvelle version tourne |
 | 5 | Agent | Santé bonne et `first_start` dans l'ordre : la lance de même (`run --rm`), coche `step.first_start` après `step.health`, avant que l'adresse soit écrite (QA-36 ; la route, T07-07) | `first_start_failed`, sortie masquée ; les conteneurs restent ; vie `failed`, « Réessayer » la rejoue (`first_start_done` reste faux) |
 
 **Décider** (R-VIE-4). L'onglet Versions montre, quand la dernière version
@@ -4431,6 +4593,67 @@ rien. Le bouton copie ; la personne lance la commande elle-même.
 Le coût : la liste Machines lit les relevés de toutes les machines à chaque
 lecture, une ligne chacune, pour un seul nombre.
 
+## Comment le dossier de diagnostic d'une machine se lit
+
+Une lecture, `GET /api/machines/{id}/diagnosis`, rend en un document ce que la
+personne lit en six clics sur la fiche. Elle n'écrit rien et **n'appelle
+jamais l'agent** : tout vient de la base (G1 R-G1-1).
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| La route | Niveau 0, ouverte aux jetons en lecture ; machine inconnue : 404. Document `"schema": "diagnosis/1"`, clés stables | `api_diagnosis.go`, `apiTokenRoutes` |
+| Machine éteinte | Elle répond quand même, sans ordre écrit, sans événement poussé à l'agent, sans prendre une des 16 places de lecture de journaux : les journaux d'un conteneur, eux, se lisent en direct chez l'agent | `TestR_G1_1_*` |
+| L'âge | `online` : l'état de la machine (`machine.PresenceState`, le même que la liste), `last_signal_at`, `age_seconds`, et `fresh` (`machine.Observed` : des nouvelles de moins de `LostAfter`). Une machine hors ligne est `offline`, jamais « en marche » (R-G1-2). Chaque section lue date son relevé de même | `view/diagnosis/online.go` |
+| Ce qui manque | Une section sans relevé dit `not_observed`, ce qu'un jeton ne reçoit pas dit `withheld` ; jamais une liste vide à la place (R-G1-6). Entretien : l'état d'E1 tel quel (`not_observed`, `lists_stale`, `observed`) ; exposition : `not_observed` sans relevé de ports ni de clés ; disque : sans lecture, ou sans montage ; droits : sans agent actif ou avant son premier rapport ; écarts : sans Docker rapporté par l'agent | `view/diagnosis` |
+| Le disque | La dernière lecture, par montage (utilisé, libre, pourcentage). Un montage au-delà de 95 % est `full`, passe en tête et allume `disk.full` | `view/diagnosis/disk.go` |
+| Les droits | Les droits que l'agent a rapportés, leur échéance, le jeu, et ceux qui ne s'exercent pas avec la raison de l'agent. Le dossier nomme ce qui manque ; la ligne de commande qui le pose n'y est pas (R-G1-8) | `view/diagnosis/rights.go` |
+| Les ordres | Les dix derniers, du plus récent, avec leur sortie (déjà filtrée des caractères de contrôle à la réception, R-G1-4) ; `truncated` dit `orders` quand il y en a d'autres. Le geste en cours est le premier ordre non fini | `view/diagnosis/orders.go` |
+| Le texte de la machine | Nom d'hôte, système, version de l'agent (source `host_name`) et sortie d'un ordre (`command_output`) : champs de tiers. Un jeton ne les reçoit pas tant que la marque `untrusted` n'existe pas (T11-02) : `withheld` ; la personne les lit | `diagnosis.ThirdPartyFields` |
+| « À traiter » | Chaque ligne `machine_offline` porte `diagnosis`, l'adresse du dossier ; les autres genres n'en ont pas encore | `attention.Line.Diagnosis` |
+
+Le coût : le dossier relit tout à chaque appel (relevés, alertes, écarts,
+ordres), une lecture de plus par machine ; il montre ce que la base garde, donc
+une machine muette y garde ses derniers relevés, datés. Ce qui n'y est pas
+encore : la ligne d'audit par jeton (R-G1-10), qui vient avec A4.
+
+### Le dossier d'un service
+
+Une seconde lecture, `GET /api/services/{id}/diagnosis`, rend le dossier d'un
+service dans le même schéma (`diagnosis/1`). Même règles : niveau 0, ouverte
+aux jetons en lecture (`service.diagnosis.read`), rien d'écrit, jamais l'agent.
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Les sections | `subject`, `online` (celui de sa machine), `state`, `gesture`, `orders`, `version`, `health`, `logs`, `variables_missing`, `alerts`, `gaps`, `truncated`. `address`, `backup`, `links` et `disk` valent `not_observed` : leur fiche n'est pas livrée | `view/diagnosis/service.go` |
+| L'état | Lu dans `directory.ServiceState` (via `ShownStates`), recopié ; `busy` dit qu'un geste tient le verrou (alors la valeur est `in_progress`). Aucun calcul propre au dossier | `serviceStateOf` |
+| Le geste | Le dernier ordre du service avec ses étapes cochées (`gesture_steps`) et sa sortie ; `failure` est le dernier ordre en échec, même s'il est plus ancien. `orders` garde les neuf d'avant | `serviceGestureOf` |
+| Les extraits | `logs` : les captures prises à l'échec (`service_log_captures`), du plus récent au plus ancien ; `not_captured` quand aucun échec n'en a laissé ; `withheld` pour un jeton sans la case `logs.read` (R-G1-7) | `logsOf`, `getServiceDiagnosis` |
+| La coupe à 32 Kio | Au-delà de 32 Kio (`MaxServiceBytes`), partent dans l'ordre : les ordres anciens, les extraits plus anciens que le dernier, la santé des unités, les alertes ouvertes ; en dernier recours la tête de la sortie du dernier geste. Le dernier échec et son extrait restent. `truncated` nomme ce qui manque (`orders`, `logs`, `health`, `alerts`, `gesture`) (R-G1-5) | `service_fit.go` |
+| « À traiter » | Les lignes `deploy_failed`, `rolled_back`, `awaiting_decision` et `stopped_by_error` portent `diagnosis`, l'adresse de ce dossier | `attention.troubledServices` |
+
+Le coût : la coupe se mesure sur le document écrit en JSON, donc chaque
+lecture le sérialise une fois de plus (jusqu'à cinq fois quand tout part) ; un
+extrait masqué de 8 Kio compte pour sa taille échappée. Un jeton avec la case
+`logs.read` reçoit les extraits même sans la marque non fiable (T11-02) : la
+case est le consentement.
+
+### Ce que l'écran en montre
+
+Le bloc « Santé » de l'onglet Vue d'un service et le bloc « Diagnostic » de la
+fiche machine lisent ces deux documents et les rendent en sections ; l'écran ne
+recalcule rien (R-G1-6) : une information absente se dit « Pas de relevé »,
+une information retenue « Non communiqué ».
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Le texte de tiers | Sortie d'un ordre, détail d'étape, ligne de journal, nom d'hôte : posé comme texte, en chasse fixe, sans lien, sans balisage ni séquence d'échappement interprétés (R-G1-4). Un seul rendu : `PlainText`, qu'appellent aussi `LogViewer`, `StepTrail` et `DeployCard` | `web/src/components/PlainText.tsx`, `TestR_G1_4_*` |
+| La source | Dite au-dessus du texte (« journal du conteneur app », « sortie de la commande », « dit par la machine ») ; `why` reste pour l'agent IA | `diagnosis.source_*` |
+| « Voir pourquoi » | La raison, la sortie du run, et les dernières lignes capturées à l'échec (la plus récente de chaque unité), sur place | `FailureExits`, `TestR_D2_11_WhyShowsTheLastCapturedLines` |
+
+Le coût : l'onglet Vue et la fiche machine font une lecture de plus (le
+dossier), relue avec eux ; un service raté en fait une seule, partagée avec
+« Voir pourquoi ».
+
 ## Comment les conteneurs sont suivis
 
 Un conteneur est ce que Docker montre d'une machine : Kagu en garde une
@@ -4603,8 +4826,10 @@ machine suit toujours le flux, pas cette règle.
    de la machine à qui la requête a été poussée, et ne compte pas comme
    signe de vie : seul le signal en est un. L'onglet fermé, le
    serveur pousse `logs_stop`. Quatre suivis par machine ; seize lectures
-   en tout, suivis, tirages uniques et `get_container_logs` confondus ;
-   au-delà, refusé avec la clé du catalogue. Une file de commandes pleine
+   en tout, suivis, tirages uniques et `get_container_logs` confondus, dont
+   douze au plus pour les jetons (`maxTokenLogStreams`, A-6 : la réservation est
+   au serveur, l'agent ne sait pas qui lit) ; au-delà, refusé avec la clé du
+   catalogue. Une file de commandes pleine
    est refusée aussi (`container.machine_busy`, 503). Le navigateur garde 1 200 lignes et
    retombe sur un tirage unique si le direct échoue avant la première
    ligne. Une machine hors ligne le dit, sans attendre.
@@ -4782,7 +5007,8 @@ le rapprochement des deux est dit dans la section suivante.
   service** avant d'écrire : un service qui a quitté `declared` (`life`, pas
   `mode`) retient l'environnement (`environment.has_started_services`, 409),
   et le refus nomme ces services (`started_services`) ; il faut d'abord les
-  retirer (`service.remove`). Un environnement que rien ne retient part avec
+  retirer (`service.remove`) puis purger (`service.purge`) : un service
+  retiré mais non purgé retient encore l'environnement. Un environnement que rien ne retient part avec
   les déclarations de ses services gérés (leurs unités, fichiers et variables
   avec elles) ; ses services observés restent, non rangés. Une sonde ou un
   composant de statut qui vise un service qui partirait le retient
@@ -5041,10 +5267,10 @@ R-D3-1, R-SEC-1). Les réglages visibles restent dans `env` d'une unité.
 | Pièce | Ce qu'elle fait | Où |
 | --- | --- | --- |
 | La table | `service_variables` (migration `085`) : `service_id` (`CASCADE`), `name`, `declared`, `required`, `birth` (`typed` ou `generated`), `generator` (`password`, `hex`, `base64url`, vide pour une saisie), `length` (16-128 pour une tirée, 0 sinon), `aliases` (JSON, 4 au plus), `source` (`operator` ou `model`), `help` (une ligne, 200 caractères), `present` et `seen_at` (nuls tant que l'agent n'a rien dit). Aucune colonne qui puisse garder une valeur : `TestR_D3_1_NoColumnCanHoldAValue` relit le schéma. Le `CHECK` du nom redit en `GLOB` le motif des clés d'env, pour une écriture qui contournerait l'annuaire | `migrations/085_service_variables.sql` |
-| La déclaration | `ServiceDefinition.Variables` (corps `secret_variables` de `POST`/`PUT /api/directory/services`, fichier d'`apply`, instantané d'une version). Le nom suit le motif d'`env`, une seule définition (`agentwire.IsComposeEnvKey`) ; 64 par service ; un alias n'est pas le nom d'une autre variable (`directory.variables_invalid`). Un même nom dans `env` d'une unité et parmi les variables ou leurs alias est refusé (`directory.variable_name_clash`, R-D3-6). Un champ `value` refuse le corps entier (400, champ inconnu). Déclarer ou retirer une variable est sûr pour `Classify` (champ `variables`, niveau 1 par jeton, R-D3-11) | `directory.validateVariables`, `Classify` |
+| La déclaration | `ServiceDefinition.Variables` (corps `secret_variables` de `POST`/`PUT /api/directory/services`, fichier d'`apply`, instantané d'une version). Le nom suit le motif d'`env`, une seule définition (`agentwire.IsComposeEnvKey`) ; 64 par service ; un alias n'est pas le nom d'une autre variable (`directory.variables_invalid`). Un même nom dans `env` d'une unité et parmi les variables ou leurs alias est refusé (`directory.variable_name_clash`, R-D3-6). Un champ `value` refuse le corps entier (400, champ inconnu). Déclarer ou retirer un nom à saisir est sûr pour `Classify` (champ `variables`, niveau 1 par jeton, R-D3-11) ; une variable née tirée (`birth: generated`), ajoutée ou passée à tirée, est une redéfinition (`variables[NOM].birth`, niveau 2, une demande, R-GESTE-5, ARB-ETAPE-T06 (a)). Coût : un jeton ne déclare plus seul un secret que la machine tirera | `directory.validateVariables`, `Classify` |
 | Le relevé | Au rapport d'un `docker.deploy` ou `docker.update` qui porte sa section `deploy`, dans la transaction d'`ApplyRunResult` : chaque déclarée devient posée ou non (`present`, `seen_at`) ; un nom vu et non déclaré entre avec `declared = 0` ; un nom non déclaré qui n'est plus vu s'efface. Un alias vu n'entre pas. Les déclarées passent avant, puis les vues par nom, 64 lignes au plus. Sans section (agent d'avant), rien ne bouge. Une variable retirée de la déclaration mais encore vue reste, non déclarée : sa valeur est toujours dans le `.env` | `directory.RowsAfterReport`, `RowsAfterDeclaration` |
 | L'état | `set` (posée), `missing` (manquante), `generated_at_deploy` (tirée, naîtra au déploiement), `undeclared` (vue sur la machine, non déclarée). Une seule fonction le dit ; la route, la liste « à traiter » et l'écran la lisent | `directory.ServiceVariable.State` |
-| La route | `GET /api/directory/services/{id}/variables` → `{"variables": [{name, state, required, birth}]}`, les déclarées puis les vues. Niveau 0, ouverte aux jetons (`apiTokenRoutes`) : un agent IA lit les noms et leur état, ni valeur ni longueur. La lecture d'un service (`variables` déclarées) porte `length` d'une tirée, réglage que l'édition renvoie sous `secret_variables` | `api_variables.go` |
+| La route | `GET /api/directory/services/{id}/variables` → `{"variables": [{name, state, required, birth}]}`, les déclarées puis les vues. Niveau 0, ouverte aux jetons (lecture du registre) : un agent IA lit les noms et leur état, ni valeur ni longueur. La lecture d'un service (`variables` déclarées) porte `length` d'une tirée, réglage que l'édition renvoie sous `secret_variables` | `api_variables.go` |
 
 **Coût.** Une variable saisie n'est « posée » qu'après un déploiement : le
 serveur ne voit jamais le `.env`, il ne sait que ce que l'agent a lu au dernier
@@ -5061,7 +5287,7 @@ service déclare : ni explorateur du disque, ni fichier rempli (R-D4-5).
 | Pièce | Ce qu'elle fait | Où |
 | --- | --- | --- |
 | La lecture | `GET /api/directory/services/{id}/files` → `{"files": [{unit, name, path, mount, size, sha256, refs, content, pending}]}`, par unité puis position ; `GET …/files/{unit}/{name…}` rend un seul fichier (le nom garde ses `/`, un `%2F` est refusé `400 bad_path`). `content` est le texte **déclaré**, avec ses `{{kagu:NOM}}` ; `mount` est l'endroit où le conteneur le voit (`path`, ou `conf_dir` + nom) ; `sha256` est l'empreinte que la modification renverra | `edge/server/api_service_files.go` |
-| Qui lit | La session, et un jeton au niveau 0 (`apiTokenRoutes`). Un jeton lit tout **sauf `content`**, rendu vide (`withoutContent`) : le texte d'un fichier est un texte que Kagu n'a pas écrit, et sa forme marquée non fiable naît avec T11-02 (R-GESTE-7) | `route_access.go`, `api_service_files.go` |
+| Qui lit | La session, et un jeton au niveau 0 (`apiTokenRoutes`). Un jeton lit tout **sauf `content`**, rendu vide (`withoutContent`) : le texte d'un fichier est un texte que Kagu n'a pas écrit, et sa forme marquée non fiable naît avec T11-02 (R-GESTE-7). Même règle sur les ordres (`GET /api/actions`) : sous un jeton, `withoutOrderText` retire des `params` le `compose` et le `content` de chaque fichier ; les noms et `sha256` restent | `route_access.go`, `api_service_files.go` |
 | « Attend le prochain déploiement » | `pending` : le fichier est ajouté ou change contre l'instantané de la version active (`deploy.ReleasePendingFiles`, par `directory.FileChanges`, texte relu par empreinte) ; sans version active, tous les fichiers attendent | `domain/deploy/release.go` |
 | L'écriture | Un `PUT /api/directory/services/{id}` (`service.declare`) dont l'unité porte `files` : la liste **remplace** tous les fichiers de l'unité. Chaque fichier peut porter `read_sha256`, l'empreinte du texte lu. L'écran envoie les fichiers de l'unité avec chacun son empreinte ; un fichier neuf porte `""` | `fileRequest`, `lib/serviceFiles.ts` (`withFiles`) |
 | L'empreinte lue (R-D4-7) | `ServiceDefinition.CheckFilesRead(before)`, jugée dans `editedService` : une empreinte différente de celle que l'annuaire garde (vide pour un fichier absent) refuse `directory.file_changed` (409), rien n'est écrit. Sans `read_sha256`, rien n'est jugé (`apply`, jeton). L'empreinte lue n'est **jamais gardée** (`json:"-"`) : ni base, ni version, ni export. `UpdateService` tient un verrou (`editing`) de la lecture d'avant à l'écriture : deux modifications simultanées, une seule passe | `directory/file_changes.go`, `directory/service.go` |
@@ -5323,7 +5549,7 @@ propositions) sont régénérés, la lecture ne les lit pas.
   mais **sans le mot de passe qu'une cible de sonde d'avant leur refus porte
   encore** (`https://user:…@hôte`) : le fichier de l'opérateur le garde tel qu'il est
   stocké, parce que l'apply le compare, un fichier masqué le remplacerait par
-  « … ». Le texte rendu à un jeton se lit, il ne se réapplique pas tel quel. Les commentaires du fichier sont dans la langue de
+  « … », **ni le contenu des fichiers déclarés** (nom et chemin seuls, `ExportOptions.WithoutFileText` : R-GESTE-7, comme `withoutContent`). Le texte rendu à un jeton se lit, il ne se réapplique pas tel quel. Les commentaires du fichier sont dans la langue de
   l'interface.
 - **Avec propositions.** `kagu export -propose` (route `?propose=1`) ajoute à la fin du fichier
   ce que les conteneurs non déclarés laissent deviner, avec le calcul de
@@ -6364,8 +6590,8 @@ front écrit) :
   des services, que les jetons lisent, ne les porte pas.
   `POST /api/directory/services/{id}/addresses/actions/check` refait le verdict et
   le rend. **Session seule**, hors du registre des verbes : une lecture par POST
-  (`service.address.check`), fermée aux jetons dans `readsClosedToTokens` (49
-  lectures, ARB-28, ARB-49) jusqu'à T11-01, qui l'inscrit au niveau 0.
+  (`service.address.check`), inscrite au niveau 0 et fermée aux jetons tant que
+  le texte reçu de la sonde n'est pas marqué (R-A4-15, ARB-28).
 - **L'état d'une adresse** a une seule définition : `Verdict.Tone`, le ton de sa
   pire ligne (`idle` si rien n'a été essayé) ; `Verdict.IsBad` (rouge) en tire
   « en défaut ». L'API rend `tone` sur chaque adresse, la liste « à traiter »
@@ -6387,8 +6613,8 @@ dit l'enregistrement à poser et vérifie.
 | Forme | `machine.ParseBaseDomain`, `machine.ParsePublicName` : un nom de domaine ASCII, mis en forme par `shape.CanonicalHost` (majuscules et point final : le même domaine), au moins deux labels, ni adresse IP, ni joker, ni schéma, port ou chemin : sinon `machine.base_domain_invalid` / `machine.public_name_invalid` (422). Un nom accentué s'écrit en `xn--`. Deux écritures du même nom sont le même domaine : `machine.base_domain_taken` (ARB-49, point 6) |
 | DNS générique public | Un nom sous `sslip.io` ou `nip.io` (liste fermée de D9, jugée par label entier : `mysslip.io` passe) est l'adresse d'office, niveau 3 : refusé `base_domain.generic_needs_interface` (422), pour le domaine de base **et** le nom public (ARB-49, point 4) |
 | Un domaine, une machine | L'index `machines_base_domain` (unique sur la valeur non vide) est le seul juge : le store traduit sa violation en `machine.base_domain_taken` (409), rien n'est écrit (R-D5-23). Le nom public n'est pas unique |
-| Adresse proposée | `directory.ProposeAddress` : `<service>.<base>` dans l'environnement principal (`main = 1`) ou pour un service non rangé, `<service>-<env>.<base>` ailleurs, `<projet>-<service>` quand le projet porte un autre nom (R-D5-6) ; rien sans domaine de base. Elle ne compare rien : un hôte pris se refuse à l'écriture (`address.host_taken`, T07-05). Rendue par la fiche d'un service (`proposed_address`) et, pour un service en déclaration, par `GET /api/directory/address-proposal?machine_id=&project_id=&environment_id=&name=` (session seule, `readsClosedToTokens`) |
-| Vérifier | `POST /api/machines/{id}/actions/check-base-domain` (session seule, `readsClosedToTokens`) : **une** résolution d'un nom tiré au hasard, `kagu-<ident.New>.<base>`, auquel seul l'enregistrement générique répond ; aucune connexion, rien d'écrit. Valide quand il ne pointe que vers une adresse publique de la machine ; vers ailleurs : `warn` (derrière une box, c'est normal) ; vers `egress.Forbidden`/`egress.Private` : `danger` ; sans réponse : la phrase du générique à poser, CNAME `*.<base>` vers le nom public, sinon A vers l'adresse de la machine. Le domaine se pose d'abord, « Vérifier » lit : l'écran enchaîne les deux en un geste |
+| Adresse proposée | `directory.ProposeAddress` : `<service>.<base>` dans l'environnement principal (`main = 1`) ou pour un service non rangé, `<service>-<env>.<base>` ailleurs, `<projet>-<service>` quand le projet porte un autre nom (R-D5-6) ; rien sans domaine de base. Elle ne compare rien : un hôte pris se refuse à l'écriture (`address.host_taken`, T07-05). Rendue par la fiche d'un service (`proposed_address`) et, pour un service en déclaration, par `GET /api/directory/address-proposal?machine_id=&project_id=&environment_id=&name=` (session seule : lecture du registre `directory.address_proposal.read`, fermée aux jetons) |
+| Vérifier | `POST /api/machines/{id}/actions/check-base-domain` (session seule : lecture du registre `machine.base_domain.check`, fermée aux jetons) : **une** résolution d'un nom tiré au hasard, `kagu-<ident.New>.<base>`, auquel seul l'enregistrement générique répond ; aucune connexion, rien d'écrit. Valide quand il ne pointe que vers une adresse publique de la machine ; vers ailleurs : `warn` (derrière une box, c'est normal) ; vers `egress.Forbidden`/`egress.Private` : `danger` ; sans réponse : la phrase du générique à poser, CNAME `*.<base>` vers le nom public, sinon A vers l'adresse de la machine. Le domaine se pose d'abord, « Vérifier » lit : l'écran enchaîne les deux en un geste |
 | Phrase d'une adresse qui ne résout pas | Avec un nom public : un **CNAME** vers lui, sauf pour un domaine nu, qui n'en admet pas ; sinon un **A** vers l'adresse publique de la machine, ou la phrase de la box sans adresse publique (jamais une adresse privée). « Domaine nu » = le nom porte des NS (`LookupNS` de la bibliothèque standard : `client.example.org`, `client.shop.example.org`, un sous-domaine délégué) ; le DNS muet donne un A, qui vaut partout. Une requête NS de plus, sur le seul nom déjà résolu |
 | Écran | La fiche de la machine (bloc « Domaine de base », fenêtre `/machines/{id}/domaine`) ; « Premiers pas » (`base_domain`, faite dès qu'une machine en a un, mène à la fiche de la machine Kagu) ; « Nouveau service » (l'adresse qui sera donnée, ou « Donner un domaine de base ») |
 
@@ -7069,7 +7295,7 @@ jetons lisent la même fonction.
   les plus graves puis les plus récentes, services par nom).
 - **Route** : `GET /api/attention` → `{"groups": [{kind, lines: [{kind,
   object: {type, id, name}, since, screen, alert_kind}]}]}` ; `alert_kind`, le
-  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : hors de `apiTokenRoutes`, un
+  genre de l'alerte, n'existe que sur une ligne `alert_open`. Session seulement : lecture du registre fermée aux jetons, un
   jeton reçoit 403 (`api_token.route_forbidden`) jusqu'à l'étape 11, qui
   l'ouvrira filtrée par sa portée, avec la marque des noms venus d'ailleurs.
   `diagnosis` n'existe pas avant l'étape 10. Sujets du direct : `verb_requests`,
@@ -7127,7 +7353,7 @@ quelles, la faite cochée et grisée, les autres avec un lien vers leur geste.
 
 - **Route** : `GET /api/first-steps` → `{"steps": [{step, done, screen}]}`,
   dans l'ordre de `firststeps.Steps`. **Vide quand tout est fait** : la carte
-  disparaît. Session seulement : hors de `apiTokenRoutes`, un jeton reçoit 403.
+  disparaît. Session seulement : lecture du registre fermée aux jetons, un jeton reçoit 403.
   Sujets du direct : `machines`, `backups`, `actions`, `directory` ; le code
   n'a pas de sujet, la page le relit à son ouverture.
 - **« Donner un domaine de base »** n'existe pas encore : le domaine de base
@@ -7793,11 +8019,13 @@ l'acteur du journal, et un moyen de voir si mcp-maison répond.
 ### Le jeton
 
 1. L'opérateur en crée un sous Paramètres → Agent IA → **Jetons d'API** : un nom (80
-   caractères au plus), une **échéance** de 30, 90 (défaut) ou 365 jours, ou
-   sans échéance si l'opérateur le choisit explicitement, une **portée**
-   (lecture par défaut, ou écriture) et, pour l'écriture, les **verbes** cochés
-   (`POST /api/settings/api-tokens` `{name, expires_in_days, scope, verbs}`,
-   0 pour sans échéance ; une autre valeur : `api_token.lifetime_invalid`).
+   caractères au plus), une **échéance obligatoire** de 7, 30 ou 90 jours (défaut
+   90), une **portée** (lecture par défaut, ou écriture) et, pour l'écriture,
+   les **verbes** cochés (`POST /api/settings/api-tokens`
+   `{name, expires_in_days, scope, verbs}` ; « jamais » (0), 365 jours ou toute
+   autre valeur : `422 api_token.lifetime_invalid`). Aucun jeton n'est sans
+   échéance, aucun ne vit plus de 90 jours : **le coût** est un jeton à
+   renouveler tous les trois mois au plus.
    La création est sous
    `grantsAuthority`, comme tout geste qui accorde un accès durable.
 2. Le jeton s'écrit `kgk_` suivi de 52 caractères tirés au hasard (256 bits).
@@ -7825,8 +8053,19 @@ l'acteur du journal, et un moyen de voir si mcp-maison répond.
    l'écran de première configuration ne l'affiche pas. Changer le mot de
    passe, `admin reset-password` ou `admin auth-mode` ne révoque rien : le
    changement de l'écran **propose** de les révoquer (la réponse dit combien
-   vivent), il ne le fait pas d'office. `sudo kagu admin tokens
-   revoke-all` les révoque tous (« Le canal local de root »).
+   vivent), il ne le fait pas d'office. « Tout révoquer », en haut de la liste
+   des jetons (`DELETE /api/settings/api-tokens`, `{revoked: n}`, geste
+   `api_token.revoke_all` fermé aux jetons), et `sudo kagu admin tokens
+   revoke-all` (« Le canal local de root ») les révoquent tous : c'est la même
+   route de service, `revokeAllAPITokens`.
+6. **La mise à jour qui a posé l'échéance obligatoire** (migration `097`)
+   ne fait que resserrer : un jeton sans échéance ou à 365 jours passe à 90
+   jours du jour de la mise à jour (jamais plus loin qu'avant : une échéance
+   plus proche est gardée) ; un jeton en écriture sans limite de machines reçoit
+   la liste des machines **existantes ce jour-là**, il ne gagne rien plus tard.
+   La liste des jetons dit « resserré » (`narrowed_at`) pour chacun. Aucune
+   portée par environnement n'est posée : un jeton d'avant garde le jugement de
+   ses services par leur machine (ci-dessous).
 
 ### L'admission
 
@@ -7837,11 +8076,13 @@ configuration seule est servie.
 
 | Cas | Réponse |
 | --- | --- |
-| La route n'est ni dans la liste ci-dessous ni un verbe du registre | `403 api_token.route_forbidden`, sans même regarder le jeton |
+| La route n'est ni une lecture ni un verbe du registre | `403 api_token.route_forbidden`, sans même regarder le jeton |
 | Jeton inconnu, révoqué ou échu | `401 api_token.invalid`, `WWW-Authenticate: Bearer`. Les échecs comptent dans le limiteur des échecs de connexion (rafale de 10, puis un essai toutes les 6 s par adresse ; `429` au-delà) ; le journal du processus dit la source et le chemin, jamais le jeton |
-| Jeton valide, route de la liste | La requête passe, avec le jeton dans son contexte ; l'acteur d'audit est `api:<identifiant du jeton>` |
+| Jeton valide, lecture du registre | La requête passe, avec le jeton dans son contexte ; l'acteur d'audit est `api:<identifiant du jeton>` |
+| Jeton valide, lecture à case (`logs.read`) dont il n'a pas la case | `403 api_token.read_forbidden`, journalisé (`api_token.deny`) ; la case se coche à la création, sur toute portée (R-A4-2) |
 | Jeton `read`, route d'un verbe (un `POST`) | `403 api_token.route_forbidden` |
 | Jeton `write` qui ne porte pas le verbe de la route | `403 api_token.verb_forbidden`, journalisé (`api_token.deny`) |
+| Jeton valide, lecture, trop vite | `429` avec `Retry-After` (« Le débit d'un jeton ») |
 | Jeton `write` qui porte le verbe, trop vite | `429` avec `Retry-After` (« Le débit d'un jeton ») |
 | Jeton `write` qui porte le verbe | La route de l'opérateur s'exécute, telle quelle ; la réponse prend la forme du contrat des verbes |
 | Jeton `write` qui porte un verbe **à confirmation** (niveau 2) | Rien ne s'exécute : une demande est déposée, `202` (« Les verbes à confirmation ») |
@@ -7853,17 +8094,47 @@ toute requête `/api/…` : mcp-maison joint Kagu par l'IP de `listen`
 (`KAGU_URL`), un hôte reconnu ; un nom que `public_url` ignore est refusé
 en `403 bad_host`.
 
-**La liste fermée des lectures** (`apiTokenRoutes`, `internal/edge/server/route_access.go`) :
-32 lectures, toutes en `GET`, figées par un test qui vérifie que chaque entrée
-est une vraie route et que **toute autre route de l'API, y compris
-`POST /api/settings/api-tokens`, répond 403 à un jeton `read`**. C'est une
-liste blanche : une route ajoutée plus tard est fermée aux jetons par défaut.
+**Les lectures de niveau 0** (`verb.Default.Readings()`, `internal/gesture/verb/reads.go`) :
+chaque lecture de l'API est **nommée au registre** à côté des verbes (`Reading` : un
+nom, une route ; ce n'est pas un verbe, on ne la coche pas, R-A4-2). 42 sont ouvertes
+aux jetons (`Token`), toutes en `GET` ; les autres sont fermées et disent pourquoi
+(`Reason`) : champs venus d'ailleurs pas encore marqués (R-A4-15), accès, plan d'un
+geste qu'aucun jeton ne porte, ou plus large qu'une portée. Deux lectures se font
+par `POST` (`service.address.check`, `machine.base_domain.check`), fermées. Il n'y a
+plus de seconde liste : `tokenAccessOf` lit le registre. Un test (`TestR_GESTE_1_*`,
+`TestAPIToken_*`) vérifie que chaque entrée est une vraie route et que **toute
+autre route de l'API, y compris `POST /api/settings/api-tokens`, répond 403 à un
+jeton `read`**. C'est une liste blanche : une route ajoutée plus tard est fermée
+aux jetons par défaut. Le doré `verbs.golden.json` porte les lectures (clé `reads`).
+
+**Toute route `/api/` est classée** (R-A4-1, `TestR_A4_1_EveryAPIRouteIsClassed`,
+`internal/edge/server/route_classes_test.go`) : un verbe ou une lecture du
+registre, ou la courte liste « pas un geste » (session, catalogue de langue, flux
+d'événements, fourre-tout 404). Les écritures de la personne connectée qu'aucune
+fiche n'ouvre aux jetons sont au registre au **niveau 3**, fermées, avec leur
+raison (`internal/gesture/verb/operator.go`) ; le niveau 3 ne change rien à
+l'écran, seul le niveau 4 redemande le mot de passe. Une route ajoutée sans
+classement fait échouer le test ; il n'y a plus de liste d'attente. Tout verbe
+nomme l'action d'audit qu'il écrit : vérifier les images d'une machine
+(`images.updates.check`) écrit `machine.updates_check`, confirmer une demande
+(`verb_request.confirm`) écrit `verb.confirm` avant le rejeu. Coût : le doré du
+registre passe de quelques dizaines à plus de cent entrées, chaque geste fermé
+porte deux textes par langue que rien n'affiche encore, et le journal gagne
+deux lignes par ces gestes.
+
+**La case « lire les journaux »** (`logs.read`, R-A4-2) : `GET /api/containers/{id}/logs`
+livre ce que des tiers ont écrit ; c'est la seule lecture qui a sa case
+(`Reading.Box`). Un jeton la porte si l'opérateur l'a cochée à la création : elle
+se range avec les verbes (`api_token_verbs`, sans migration), vaut sur une portée
+`read` comme `write`, et « la lecture » ne la donne pas. Un jeton qui existait
+avant n'a pas la case : il reçoit `403 api_token.read_forbidden` jusqu'à ce qu'on
+en crée un autre. Coût : un agent doit être rebranché pour relire les journaux.
 
 | Domaine | Routes |
 | --- | --- |
 | Session, compteurs | `/api/session`, `/api/counts` |
 | Machines | `/api/machines`, `/api/machines/{id}`, `…/network`, `…/resources`, `…/proxmox`, `…/exposure` (nom de compte et commentaire de clé retirés : « Ce qui écoute sur une machine ») |
-| Conteneurs | `/api/containers`, `/api/containers/{id}`, `…/logs` |
+| Conteneurs | `/api/containers`, `/api/containers/{id}`, `…/logs` (sa case) |
 | Annuaire | `/api/directory/services`, `/api/directory/gaps`, `/api/manifest/export` |
 | Tâches, sondes | `/api/jobs`, `/api/jobs/{id}`, `/api/probes`, `/api/probes/{id}` |
 | Disponibilité publique | `/api/directory/projects`, `/api/directory/projects/{id}` (la publication y est lue), `/api/status/components`, `/api/status/incidents` |
@@ -7889,7 +8160,7 @@ d'audit (`Audit`) et s'il est ouvert aux jetons (`Token`).
 | --- | --- | --- |
 | 1 | Il agit, s'il porte le verbe et si la cible est dans sa portée | Un inverse (`ErrNoReverse`) ; `Check` vérifie qu'il existe, il peut être de niveau 2 (R-A4-4) ; `POST`, `PUT` ou `DELETE` |
 | 2 | Il dépose une demande (« Les verbes à confirmation ») | Aucun inverse (`ErrConfirmReverse`) ; `POST`, `PUT` ou `DELETE` ; une machine, un service ou un projet pour cible, nommé par `{id}` |
-| 3, 4 | `403 api_token.route_forbidden`, sans exception (R-A4-2) | `Token` faux (`ErrTokenLevel`), une raison, clé de catalogue (`Reason`, `ErrReasonMissing`), aucun inverse. Aucun geste n'y est encore inscrit : la redemande (T02-09) lira le niveau d'une route par `ByRoute` |
+| 3, 4 | `403 api_token.route_forbidden`, sans exception (R-A4-2) | `Token` faux (`ErrTokenLevel`), une raison, clé de catalogue (`Reason`, `ErrReasonMissing`), aucun inverse. Les gestes de la personne connectée y sont inscrits au niveau 3 (`verb/operator.go`, `auth.go`, …) ; la redemande (T02-09) lit le niveau d'une route par `ByRoute` |
 
 Un niveau 0, absent ou hors de 1 à 4 est refusé (`ErrLevelInvalid`) : une
 lecture n'est pas un geste du registre (T11-01). Un geste fermé aux jetons
@@ -7925,7 +8196,8 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `machine.base_domain.set` | `PUT /api/machines/{id}/base-domain` (corps `{"base_domain"}`, vide : retire) | 2 | — (l'audit garde l'ancienne valeur) | — | `machine.base_domain` |
 | `machine.public_name.set` | `PUT /api/machines/{id}/public-name` (corps `{"public_name"}`, vide : retire) | 1 | lui-même, avec l'ancienne valeur | — | `machine.public_name` |
 | `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
-| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | lui-même, avec la version quittée | `docker.update` | `action.order` |
+| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | `service.deploy` | `docker.update` | `action.order` |
+| `service.deploy` | `POST /api/directory/services/{id}/actions/deploy` (corps facultatif `{"units": {nom: {version, digest}}}`, jeton : l'empreinte est obligatoire, jamais une image ni une commande) | 1 | `service.revert` | `docker.update` (`docker.deploy` au premier déploiement) | `action.order` |
 | `service.move` | `POST /api/directory/services/{id}/actions/move` (corps `{"environment_id"}`, vide : nulle part, ou `{"project_name"}` : un projet créé avec son principal) | 1 ; cible le service, range dans un environnement (`Verb.Into`) : refusé à tout jeton limité (QA-26) | lui-même | — | `service.move` (et `project.create` pour un projet créé) |
 | `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
@@ -8056,13 +8328,17 @@ parsé ; l'enregistrement refuse des `params` qui ne sont pas ceux du chemin
 cachée, parce qu'un refus clair vaut mieux qu'un `404` qui laisse croire à une
 panne.
 
-**Le débit d'un jeton.** Un seau à jetons **par jeton**, distinct du limiteur
-des échecs d'authentification (par adresse) : `apiVerbBurst` = 10 gestes d'un
-coup, puis un toutes les deux secondes (`apiVerbRate` = 0,5/s) ; au-delà,
-`429` et `Retry-After`. Un geste admis compte, qu'il réussisse ou non. Les
-lectures ne le consomment pas. Coût : un agent légitime qui traite beaucoup de
-sondes à la suite attendra ; les valeurs sont deux constantes de
-`internal/edge/server/api_tokens.go`.
+**Le débit d'un jeton.** Deux seaux à jetons **par jeton**, distincts du
+limiteur des échecs d'authentification (par adresse). Les **gestes** :
+`apiVerbBurst` = 10 d'un coup, puis un toutes les deux secondes
+(`apiVerbRate` = 0,5/s) ; un geste admis compte, qu'il réussisse ou non, et
+les lectures ne le consomment pas. Les **lectures** (`readLimit`) : 10 par
+seconde, rafale de 20 (`DefaultAPIReadPerSecond`, `DefaultAPIReadBurst`),
+réglables par `api_read_per_second` et `api_read_burst` dans `config.toml` ;
+le débit se compte après le droit à la lecture, un refus ne coûte rien. Au-delà,
+`429` et `Retry-After`. Coût : un agent légitime qui traite beaucoup de
+sondes ou lit en boucle attendra ; les valeurs des gestes sont deux constantes
+de `internal/edge/server/api_tokens.go`.
 
 **Le refus est un signal.** Un jeton `write` qui tente un verbe qu'il ne porte
 pas reçoit `403 api_token.verb_forbidden`, et l'événement `api_token.deny` est
@@ -8084,16 +8360,18 @@ champ `TargetField` de ce corps (`objectOf`, la seule lecture). **Coût** : un
 client qui envoyait un champ de trop, ignoré jusque-là par un verbe sans
 corps, reçoit `400`.
 
-### La portée d'un jeton : quelles machines, quels invités
+### La portée d'un jeton : machines, invités, environnements, services
 
-Un jeton `write` porte ses verbes sur **toutes** les machines, sauf si
-l'opérateur le limite (issue #382). Deux listes, indépendantes, choisies à la
-création et modifiables ensuite :
+Un jeton `write` porte ses verbes **partout**, sauf si l'opérateur le limite
+(issue #382, T11-03). Quatre listes, indépendantes, choisies à la création et
+modifiables ensuite :
 
 | Liste | Sens | Valeurs |
 | --- | --- | --- |
 | Machines | Les machines dont l'agent peut recevoir un geste du jeton | Absente : toutes (le cas de tout jeton créé avant la migration `022`). Une liste : celles-là. **Une liste vide : aucune** |
 | Invités | Les numéros (VMID) des VM et conteneurs Proxmox visés, pour les quatre verbes `proxmox.vm.*` | Même règle. Sans verbe Proxmox, la liste ne sert à rien et l'interface ne la propose pas |
+| Environnements | Les environnements (`api_token_environments`) où le jeton agit : un verbe de service, d'environnement ou de projet est jugé sur eux (R-A4-5) | Même règle (`environments_limited`). Le socle n'y entre jamais (`422 api_token.socle_out_of_reach`) ; un environnement retiré sort de la liste sans l'élargir |
+| Services | Un resserrement de la liste des environnements à quelques services (`api_token_services`, `services_limited`), pour le jeton d'intégration continue | Même règle. Jugée **après** les environnements, jamais à leur place ; un service doit être dans un environnement de la liste quand elle limite (`422 api_token.service_outside_environments`) |
 
 **Ce que chaque verbe vise.**
 
@@ -8105,12 +8383,15 @@ création et modifiables ensuite :
 | `proxmox.vm.*` | L'hôte du chemin (`{id}`) jugé par la liste des **machines**, **et** l'invité (`{vmid}`) jugé par la liste des **invités**. Les deux doivent passer |
 | `restic.backup.verify`, `restic.backup.browse` | La **source** du chemin (`{id}`) **et** la **cible** du dépôt (`TargetMachineID` de la sauvegarde) : l'ordre part à la cible, les deux doivent passer. Une sauvegarde inconnue, ou d'une autre source, ne désigne aucune cible : la source seule est jugée et la route répond `404`, rien ne part |
 | `restic.backup.run`, `restic.backup.restore` | La machine du chemin (`{id}`), la source : l'ordre lui est destiné |
-| Un verbe qui vise un **service** | La machine **du service** (`services.machine_id`), jusqu'à la portée par environnement (T11-03). Un service inconnu n'est dans aucune liste : un jeton limité est refusé |
+| Un verbe qui vise un **service**, d'un jeton **limité par environnement ou par service** | L'**environnement** du service (`declared_services.environment_id`) dans la liste des environnements, **puis** le service dans la liste des services. Un service rangé nulle part, ou inconnu, n'est dans aucune liste : refusé. Les machines n'y comptent pas |
+| Un verbe qui vise un **service**, d'un jeton limité aux seules **machines** ou aux invités | La machine **du service** (`services.machine_id`), comme avant T11-03 : un jeton qui n'a pas de limite d'environnement ne gagne pas de service par la migration |
 | `link.declare`, `link.remove` | Le service **qui dépend** : `from_service_id` du corps pour la déclaration ; pour le retrait, le service déclaré qui porte l'extrémité `from` du lien (`directory.DependentOf`), jamais l'identifiant du lien lu comme une machine. L'autre bout n'est pas jugé : un jeton déclare un lien **vers** un service hors de sa portée (le proxy du socle), jamais **depuis** lui. Un lien inconnu est refusé à un jeton limité ; un lien dont aucun service déclaré ne porte la source est refusé à tout jeton, à la porte |
-| Un verbe qui vise un **environnement**, un **projet** ou une **suite** | Aucune machine ne le porte : **refusé à tout jeton limité**, même aux seuls invités (QA-26) ; un jeton sans limite passe |
-| Un verbe qui **range** son objet dans un environnement (`Verb.Into`, `service.move`) | Le départ et l'arrivée se jugent tous deux ; l'arrivée n'est portée par aucune machine : **refusé à tout jeton limité** (QA-26, `beyondMachineReach`). Un service non rangé n'est dans aucune portée : un jeton ne l'attire pas dans la sienne |
+| Un verbe qui vise un **environnement**, d'un jeton limité par environnement | L'environnement (`{id}` ou `environment_id` du corps) dans la liste des environnements ; **refusé** à un jeton resserré à des services : aucun environnement entier, aucune création |
+| Un verbe qui vise un **projet**, d'un jeton limité par environnement | **Tous** les environnements du projet dans la liste : on n'agit pas sur un projet dont on ne tient qu'une partie. Refusé à un jeton resserré à des services |
+| Un verbe qui vise un **environnement** ou un **projet**, ou une **suite**, d'un jeton limité aux seules machines ou invités | Aucune machine ne le porte : **refusé** (QA-26) ; une suite l'est à tout jeton limité ; un jeton sans limite passe |
+| Un verbe qui **range** son objet dans un environnement (`Verb.Into`, `service.move`) | Le départ et l'arrivée se jugent tous deux. Jeton limité par environnement : l'arrivée (`environment_id` du corps) doit être dans la liste ; un projet nommé (`project_name`) n'est dans aucune liste : refusé. Jeton limité aux seules machines : **refusé** (QA-26, `beyondReach`). Un service non rangé n'est dans aucune portée : un jeton ne l'attire pas dans la sienne |
 | Un verbe qui vise un **plan** | Un plan a une machine source ; aucun verbe ne le vise encore : refusé à tout jeton limité jusqu'à `backup.plan.run` (#926) |
-| Un verbe **sans objet** (`none`, la création d'un projet) | Refusé à tout jeton limité : l'objet n'existe pas encore, aucune portée limitée ne le contient ; un jeton sans limite passe |
+| Un verbe **sans objet** (`none`, la création d'un projet) | Refusé à tout jeton limité, par environnement comme par machine (ARB-12) : l'objet n'existe pas encore, aucune portée limitée ne le contient ; un jeton sans limite passe |
 
 Le registre porte cette règle : chaque verbe déclare ce qu'il vise
 (`verb.Target`, les dix cibles d'A4 §5 : `machine`, `probe`, `job`,
@@ -8125,7 +8406,7 @@ rend l'objet inconnu, donc refusé à un jeton limité. `link.declare` lit son
 service dans le corps (`from_service_id`) ; `link.remove` le retrouve par le
 lien de son chemin (`Verb.ThroughLink`, seule la cible `service` le porte, et
 jamais un verbe à confirmer). Le contrôle est **côté serveur**, dans
-l'admission des jetons (`admitReach`, `internal/edge/server/api_tokens.go`), juste
+l'admission des jetons (`admitReach`, `internal/edge/server/api_tokens.go` : `outOfEnvironments` pour les environnements et les services, `outOfMachines` pour les machines), juste
 après le contrôle du verbe et avant le débit : un refus ne consomme rien. Une
 route d'action ajoutée plus tard est jugée sans autre code, ou n'est pas
 enregistrable.
@@ -8134,7 +8415,7 @@ enregistrable.
 écrit, avec l'acteur `api:<id>`, `on_behalf_of`, et `details` : `verb`,
 `reason` = `out_of_scope`, `machine` (l'identifiant refusé : celui du chemin, la cible d'un dépôt restic, ou
 la machine que la base donne à la sonde, à la tâche ou au service, bornés à 64
-caractères ; vide pour un objet inconnu, sans machine jugée ou sans objet) et `guest` (le numéro, pour un geste Proxmox). La trace a la même
+caractères ; vide quand aucune machine n'est en cause), `object` (quand aucune machine n'est en cause : l'identifiant visé, un service, un environnement ou un projet, borné de même ; vide pour un verbe sans objet) et `guest` (le numéro, pour un geste Proxmox). La trace a la même
 limite par jeton que les refus de verbe (5 puis une par minute) ; le refus
 lui-même n'est jamais limité. Le contrôle passe **avant** que le serveur
 cherche l'objet visé pour le verbe : une sonde ou une tâche inconnue d'un jeton
@@ -8143,18 +8424,26 @@ qu'un objet existe sur une machine hors de sa portée. Un jeton sans limite gard
 le `404` d'avant, et ne coûte aucune lecture de plus.
 
 **La modifier.** `PUT /api/settings/api-tokens/{id}/reach`, corps
-`{"machines": […], "guests": […]}` : il **remplace** la portée, une clé absente
+`{"machines": […], "guests": […], "environments": […], "services": […]}` : il **remplace** la portée, une clé absente
 ou `null` redevient « toutes ». Route d'opérateur : un jeton, même `write` avec
 tous les verbes, la reçoit en `403 api_token.route_forbidden`, pour le sien
 comme pour un autre ; il ne peut donc ni élargir sa portée ni créer un jeton
 plus large. Elle vaut à la requête suivante du jeton, est journalisée
 (`api_token.update`, `details.reach`) et exige que le jeton soit `write`
 (`422 api_token.reach_needs_write`), que les machines existent
-(`422 machine.unknown`) et que les numéros soient des entiers de 1 à
-999999999 (`422 api_token.guest_invalid`). La création accepte les mêmes clés
-`machines` et `guests`.
+(`422 machine.unknown`), que les environnements existent hors socle
+(`422 api_token.environment_unknown`, `api_token.socle_out_of_reach`), que les
+services existent dans ces environnements (`422 api_token.service_unknown`,
+`api_token.service_outside_environments`) et que les numéros soient des entiers
+de 1 à 999999999 (`422 api_token.guest_invalid`). La création accepte les mêmes
+clés.
 
-**Stockage.** Migration `023_api_token_reach.sql` : les colonnes
+**Stockage.** Migration `097_api_token_environments.sql` : les colonnes
+`api_tokens.environments_limited` et `services_limited` et les tables
+`api_token_environments` (clé étrangère vers `environments`) et
+`api_token_services` (vers `declared_services`), vidées avec le jeton ou
+l'objet (`ON DELETE CASCADE`), sans autre colonne : aucune ne lève une borne du
+jeton (R-GESTE-5). Migration `023_api_token_reach.sql` : les colonnes
 `api_tokens.machines_limited` et `guests_limited` (0 par défaut : les jetons
 existants gardent « toutes »), et les tables `api_token_machines`
 (clé étrangère vers `machines`) et `api_token_guests`, vidées avec le jeton
@@ -8163,8 +8452,8 @@ pas, ce qui distingue « aucune » (drapeau, liste vide) de « toutes ».
 
 **`GET /api/token/verbs`** rend aussi la portée du jeton qui l'appelle, pour
 que l'outil MCP n'offre pas à l'agent ce qui sera refusé :
-`"reach": {"machines": null, "guests": null}` (`null` : toutes ; une liste,
-vide comprise : celles-là).
+`"reach": {"machines": null, "guests": null, "environments": null, "services": null}`
+(`null` : toutes ; une liste, vide comprise : celles-là).
 
 **Ce que la portée ne couvre pas, et ce qu'elle coûte.**
 
@@ -8279,8 +8568,9 @@ range comme il veut. Audit `api_token.deny`, `reason: protected_service`,
 `object` (l'objet visé, vide pour une création). **Coût** : l'opérateur qui
 renomme « socle » ôte la porte aux services du socle qui ne fournissent ni
 `proxy` ni `sso` (ARB-23 §5). Le refus d'un environnement de socle **à la
-création d'un jeton** (`api_token.socle_out_of_reach`) attend la portée par
-environnement (T11-03, QA-26).
+création d'un jeton** (`422 api_token.socle_out_of_reach`) et au remplacement de
+sa portée est jugé par `apitoken.Service` sur ce que `store.EnvironmentState`
+lit de l'annuaire.
 
 **La demande** garde le corps tel que le jeton l'a envoyé, et son objet :
 le service (modification) ou le nom déclaré, sans identifiant (création).
@@ -8377,18 +8667,18 @@ l'inverse comme garde-fou.
 | La même demande deux fois | Le même jeton qui redemande la même chose pendant qu'elle attend retrouve la même demande : pas de doublon, pas de second événement d'audit |
 | Le plafond | 10 demandes en attente par jeton (`409 verb_request.too_many`) : un agent qui boucle ne noie pas l'écran |
 | L'échéance | 15 minutes (`verbrequest.TTL`). Le passage de fond (`Watch`, toutes les minutes) échoit les demandes ; toute lecture ou décision échoit d'abord celles dont le délai est passé, la boucle n'est pas la seule garde. Une demande échue ne se confirme plus (`409 verb_request.expired`) ; terminée, la ligne est purgée après 30 jours |
-| La lecture | `GET /api/verb-requests` rend les demandes en attente, les plus anciennes d'abord : `{id, verb, object: {id, name}, token_name, on_behalf_of, body, declaration, created_at, expires_at}` (`declaration` : le diff d'un `service.declare`, `null` sinon). Le nom de l'objet est celui de l'instant de la demande ; `body` est le corps gardé, tel que la confirmation le rejouera (`{}` s'il est vide), pour que l'opérateur voie ce qu'il confirme |
+| La lecture | `GET /api/verb-requests` rend les demandes en attente, les plus anciennes d'abord : `{id, verb, object: {id, name}, token_name, on_behalf_of, body, fields, declaration, created_at, expires_at}` (`fields` : `[{name, label, value}]`, les champs du corps dans l'ordre du registre, le libellé dans la langue de l'opérateur ; vide pour un verbe que le registre ne connaît plus ; chaque champ de tout verbe qui dépose a sa clé `verb_field.<nom>`, gardé par `composed_keys_test`) (`declaration` : le diff d'un `service.declare`, `null` sinon). Le nom de l'objet est celui de l'instant de la demande ; `body` est le corps gardé, tel que la confirmation le rejouera (`{}` s'il est vide), pour que l'opérateur voie ce qu'il confirme |
 | La confirmation | `POST /api/verb-requests/{id}/actions/confirm`, **par l'opérateur seulement** : un jeton, même celui qui a déposé la demande, reçoit `403 api_token.route_forbidden`, comme pour la lecture et le refus. La demande passe à `confirmed` d'un seul geste (deux confirmations simultanées : une gagne, l'autre reçoit `409 verb_request.already_decided`), puis la route d'opérateur du verbe est **rejouée sous le jeton qui a déposé la demande** (voir « Un jeton qui ne tient plus ») avec les paramètres et le corps gardés : même handler, même code, même réponse que le bouton. Si le geste échoue (409 avec son plan, 404), l'opérateur reçoit cet échec ; la demande reste `confirmed` et ne se rejoue pas, un nouvel appel du jeton en dépose une neuve |
 | Un jeton qui ne tient plus | Avant de confirmer, le jeton est relu par `verb_requests.token_id` et la garde de l'aller est repassée (`admitVerbRights` : portée d'écriture, verbe porté, portée machine et invité par `admitReach` ; le débit n'est pas rejugé, c'est la personne qui confirme). Jeton échu, portée rétrécie ou verbe retiré du jeton : la demande est close `lapsed` (« caduque »), `409 verb_request.lapsed`, audit `verb.lapse` (acteur de l'opérateur), rien n'est rejoué. Un jeton révoqué emporte sa demande (cascade) : `404`. Le rejeu porte le jeton dans son contexte, l'acteur reste l'opérateur : les champs que seule la personne peut envoyer se jugent dans les handlers par `apiTokenFrom`. **Coût** : un refus de portée au rejeu s'écrit aussi comme un refus de verbe (`api_token.deny`) et compte dans la limite de trace du jeton |
 | Un verbe retiré depuis le dépôt | Le verbe n'est plus au registre (par exemple `restic.backup.create`, retiré par le ticket #374) : la confirmation **refuse** la demande (`409 verb_request.verb_removed`, « Ce geste n'existe plus »), la rejette (audit `verb.reject`) et ne rejoue rien. La demande n'attend pas l'échéance |
 | Le refus | `POST /api/verb-requests/{id}/actions/reject` : rien n'est exécuté, la demande passe à `rejected` |
-| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre, pour une suppression de machine, la même fenêtre que le geste d'écran (`DeleteMachineDialog`), avec le choix de l'historique **fixé** par le corps de la demande : l'opérateur le lit, ne le change pas, et sans historique tape le nom de la machine ; pour un `service.declare` ou un `service.revert`, `ConfirmGesture` en mode `request`, avec le diff (« Une déclaration par jeton », « Un retour par jeton » ; `showsDeclaration`, les mots par `declarationWording`). Tout autre verbe se confirme par `ConfirmGesture`, jamais par la fenêtre d'une machine, et sa phrase (`requestPhrase`) dit chaque champ du corps envoyé avec son libellé `verb_field.<nom>` (R-A4-7) : le nom de l'instantané ou de la sauvegarde se lit avant de confirmer. « Refuser » écrit le refus |
+| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre `ConfirmGesture` en mode `request` ; la fenêtre d'une machine (`DeleteMachineDialog`) ne sert plus qu'au bouton « Supprimer la machine » de la page machine. Un `service.declare` ou un `service.revert` y montre son diff (« Une déclaration par jeton », « Un retour par jeton » ; `showsDeclaration`, les mots par `declarationWording`). Tout autre verbe y montre `RequestDetails` : le verbe, la cible, chaque champ du corps avec son libellé (`Verb.BodyFields`, clé `verb_field.<nom>`, rendu par le serveur dans `fields` : R-A4-7), le jeton, pour qui il dit appeler (déclaré par le jeton, non vérifié) et le temps restant ; un verbe que le registre ne connaît plus montre son corps brut. **Coût** : une suppression de machine sans historique se confirme sans retaper le nom, le serveur refuse toujours ce que le plan bloque. « Refuser » écrit le refus |
 | Les états | `awaiting_confirmation`, `confirmed`, `rejected`, `expired` (`verbrequest.States()`, contrainte `CHECK` de la migration) |
 | Révoquer le jeton | Emporte ses demandes (`ON DELETE CASCADE`) : un jeton volé puis révoqué ne laisse rien à confirmer |
 
-**L'audit** garde les deux acteurs. `verb.request` (acteur `api`, le jeton, `on_behalf_of`) quand la demande est déposée ; `verb.reject` (acteur de l'opérateur) au refus ; `verb.expire` (acteur `rule:verb_requests`) à l'échéance ; `verb.lapse` (acteur de l'opérateur) quand le jeton ne tient plus à la confirmation. Le geste confirmé s'écrit sous l'**opérateur** par son composant (`machine.delete`), avec `details.request_id` (posé par le `Recorder` depuis le contexte, jamais par le geste) et `details.on_behalf_of` de la demande. La confirmation n'a pas de ligne à elle : `request_id` relie le geste à sa demande, et la demande au jeton. Les détails des lignes `verb.*` : `verb` et `object_id`, jamais le corps.
+**L'audit** garde les deux acteurs. `verb.request` (acteur `api`, le jeton, `on_behalf_of`) quand la demande est déposée ; `verb.reject` (acteur de l'opérateur) au refus ; `verb.expire` (acteur `rule:verb_requests`) à l'échéance ; `verb.lapse` (acteur de l'opérateur) quand le jeton ne tient plus à la confirmation. Le geste confirmé s'écrit sous l'**opérateur** par son composant (`machine.delete`), avec `details.request_id` (posé par le `Recorder` depuis le contexte, jamais par le geste) et `details.on_behalf_of` de la demande. La confirmation a sa ligne, `verb.confirm` (acteur de l'opérateur), écrite avant le rejeu : un rejeu qui échoue la laisse au journal ; `request_id` relie le geste à sa demande, et la demande au jeton. Les détails des lignes `verb.*` : `verb` et `object_id`, jamais le corps.
 
-Coût : un agent qui demande ne sait pas, par la réponse `202`, si l'opérateur a confirmé ; il ne peut pas non plus relire sa demande (`GET /api/verb-requests` est une route d'opérateur, absente de `apiTokenRoutes`). L'opérateur qui ne regarde pas la vue d'ensemble laisse la demande échoir. Les demandes survivent à un redémarrage (elles sont en base) mais pas à la révocation du jeton.
+Coût : un agent qui demande ne sait pas, par la réponse `202`, si l'opérateur a confirmé ; il ne peut pas non plus relire sa demande (`GET /api/verb-requests` est une lecture du registre fermée aux jetons). L'opérateur qui ne regarde pas la vue d'ensemble laisse la demande échoir. Les demandes survivent à un redémarrage (elles sont en base) mais pas à la révocation du jeton.
 
 ### Ce qu'un jeton ne voit pas
 
@@ -8498,8 +8788,8 @@ et `TokenPrefix` (`kg`), seules valeurs écrites
 
 | Ce qui en dérive | Valeur |
 | --- | --- |
-| Chemins | `/etc/kagu`, `/var/lib/kagu`, `/var/lib/kagu-agent`, `/etc/kagu-agent`, `/usr/local/lib/kagu-agent/kagu-guard`, `/run/kagu-vzdump.sock`, `/run/kagu/agent.sock`, `kagu.db` |
-| Unités, compte, binaire | `kagu.service`, `kagu-agent.service`, `kagu-vzdump.socket`, `kagu-vzdump@.service`, le compte `kagu-agent`, la commande `kagu`, les versions `kagu-linux-<arch>` |
+| Chemins | `/etc/kagu`, `/var/lib/kagu`, `/var/lib/kagu-agent`, `/etc/kagu-agent`, `/usr/local/lib/kagu-agent/kagu-guard`, `/run/kagu-gate.sock`, `/run/kagu/agent.sock`, `kagu.db` |
+| Unités, compte, binaire | `kagu.service`, `kagu-agent.service`, `kagu-gate.socket`, `kagu-gate@.service`, le compte `kagu-agent`, la commande `kagu`, les versions `kagu-linux-<arch>` |
 | Proxmox | le rôle `KaguAgent`, le compte `kagu-agent@pve`, les instantanés `kg-…` |
 | Jetons | enrôlement `kg_…`, API `kgk_…` |
 | Fil | les en-têtes `Kagu-…` (agent, webhooks), `X-Kagu-Proxy-Secret`, les étiquettes `kagu-order/v2`, `kagu-agent-proof/v2`, `kagu-key-id`, `kagu-host:` |
@@ -8904,7 +9194,7 @@ machine suit la même règle (compte illisible : pastille neutre, phrase grise).
 **Le relevé** : l'agent dit, dans la section `host_connections`, la clé
 `listening` (ports TCP à l'écoute, ports UDP liés sans pair, portée, compte).
 `hostconn.Service.Record` la valide, puis la garde en base
-(`ReplaceListening`, `machine_listening_ports`) et en mémoire (le jugement
+(`RecordListening`, `machine_listening_ports`, `machine_listening_reports`) et en mémoire (le jugement
 d'offre du proxy, R-D5-13, qui veut savoir si l'agent a parlé depuis le
 redémarrage).
 
@@ -8974,7 +9264,7 @@ onglet fixe) lit cette route et montre deux tableaux.
 
 | Tableau | Colonnes | Cas dit à l'écran |
 | --- | --- | --- |
-| Ports | port, protocole, portée, expliqué par : service, Docker, {product}, attendu (avec sa note), ou rien en orange | Aucun port relevé : « non observé » (l'API ne distingue pas un agent muet d'une liste vide) |
+| Ports | port, protocole, portée, expliqué par : service, Docker, {product}, attendu (avec sa note), ou rien en orange | Aucun rapport de ports : « non observé » ; un relevé vide reçu : « Rien n'écoute sur cette machine. » (`ports_observed` de l'API) ; des ports d'un relevé plus ancien restent sous « non observé », dits périmés |
 | Clés | compte, empreinte, type, commentaire, reconnue ou non | Compte `denied`, `unsafe` ou `too_large` : « non lisible » et sa raison, jamais « aucune clé » (R-E2-6) ; root sous un agent connu dont l'uid n'est pas 0 : « L'agent n'est pas root. » ; agent root ou inconnu : la phrase de l'onglet SSH |
 
 Sur un port non expliqué (pastille orange), « Voir ce qui écoute » montre
@@ -9055,7 +9345,7 @@ formes de l'API, rien n'a été relu côté mcp-maison).
 | `edges[].source` (`compose`, `link`) **disparaît** | `GET /api/machines/{id}/network` (jeton ouvert), `GET /api/network` | Lire `edges[].signal` (`depends_on`, `container_link`, `operator`) ; un client qui lisait `source` ne trouve plus rien |
 | `edges[]` d'une dépendance gagne `link_id`, `nature`, `proof`, `stale` | idem | Afficher la preuve et « ancien » ; champs absents d'une arête publique |
 | `GET /api/network` gagne `links[]` | route d'opérateur seul | *Remplacé par R1 : voir « La carte Réseau de la vue d'ensemble »* |
-| `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut une entrée dans `apiTokenRoutes` |
+| `GET /api/directory/services/{id}/links` | opérateur seul, **hors liste des jetons** | Un outil de lecture des liens d'un service si Lucas le veut : il faut ouvrir sa lecture du registre (`service.links.read`, `verb/reads.go`) |
 | `POST /api/directory/links`, `DELETE /api/directory/links/{id}` | verbes `link.declare`, `link.remove` (niveau 1, l'un inverse de l'autre, T05-17) | La réponse du verbe porte `object_id`, l'identifiant du lien, à passer au retrait ; la route de l'opérateur répond `201` `{"id": …}` au lieu de `204` |
 | `links` du détail d'un service (sondes, composants de statut) | inchangé | Rien : même nom, autre sens que la carte Liens ; l'écran l'appelle « Ce qui le lie » |
 | Audit : objet `link`, actions `link.create`, `link.delete` | `GET /api/audit` | Les connaître dans les filtres et les libellés |
@@ -9271,6 +9561,7 @@ lié sans pair (`udp`, `udp6`, état `07`, T10-07, R-E2-1). Seul
 | `listening[].reach` | `loopback`, `any`, `address` | la portée, jamais l'adresse ni le processus ; IPv4 et IPv6 d'un même port font une ligne |
 | `listening[].protocol` | `tcp`, `udp` | absent chez un agent d'avant : TCP. Seul le TCP ferme l'offre du proxy |
 | `listening[].account` | nom de compte, ou `uid-N` | le compte propriétaire de la socket, jamais le processus ; absent chez un agent d'avant |
+| `read_at` | instant (UTC) | l'instant où l'agent a lu la table : un rapport redit à l'ouverture d'un flux le garde, une lecture du battement a le sien ; absent chez un agent d'avant, dont chaque rapport compte (R-E2-3) |
 
 Clé **absente** : l'agent ne sait pas (agent d'avant, table illisible). Clé
 **vide** : rien n'écoute. Le serveur n'installe un proxy que sur le second cas :
@@ -9391,15 +9682,17 @@ puis le SSO, puis le mot de passe. « Ne pas indexer » n'est pas protéger.
 | --- | --- | --- |
 | Les colonnes | `service_addresses.sso`, `noindex` (0/1, `CHECK`), `basic_user` (vide : pas de mot de passe), migration `087` | les adresses d'avant gardent ce qu'elles servaient : rien de posé. **Le mot de passe n'a pas de colonne** |
 | « Ne pas indexer » | `directory.NoIndexAtBirth`, `SetAddressNoIndex` ; verbe `service.address.update` (`PUT …/addresses/{address}`, corps `noindex`), **niveau 1**, ouvert aux jetons, inverse lui-même | cochée à la naissance hors de l'environnement principal, décochée pour lui ; seule la naissance lit l'environnement : ranger ailleurs (`service.move`) ne la change pas, copier (T12-07) et promouvoir (T16-05) devront tenir le même test. Rendu : `headers.customResponseHeaders` `X-Robots-Tag: "noindex, nofollow"`. Puce « non indexée » (`address.noindex_chip`). Rien n'est écrit sur une machine : la route suit au prochain déploiement |
-| Le verdict | `probe` relit `X-Robots-Tag` de la réponse (jamais stocké) ; `directory.judgeNoIndex` | ligne « Réponse » orange `noindex_missing` (case cochée, en-tête absent : proxy pas redéployé, ou déjà en place sans la ligne), orange `noindex_on_main` (principal qui répond `noindex` ou `none`, posé par l'application). La sonde part sans identifiants : le verdict attend 401 d'une adresse à mot de passe, 302 ou 401 d'une adresse SSO sans suivre la redirection (suivie, elle finirait en 200 sur le portail, même sans forwardAuth), 2xx sinon (`directory.expectedStatusOf`, `followsRedirects`) ; l'en-tête se juge sur ce 401 ou ce 302 |
+| Le verdict | `probe` relit `X-Robots-Tag` de la réponse (jamais stocké) ; `directory.judgeNoIndex` | ligne « Réponse » orange `noindex_missing` (case cochée, en-tête absent : proxy pas redéployé, ou déjà en place sans la ligne), orange `noindex_on_main` (principal qui répond `noindex` ou `none`, posé par l'application). La sonde part sans identifiants : le verdict attend 401 d'une adresse à mot de passe, 302 ou 401 d'une adresse SSO sans suivre la redirection (suivie, elle finirait en 200 sur le portail, même sans forwardAuth), 2xx sinon (`directory.expectedStatusOf`, `followsRedirects`) ; l'en-tête se juge sur ce 401 ou ce 302. Un 302 n'est bon que vers l'hôte d'une adresse du service qui fournit `sso` (`probe.Result.LocationHost`, texte d'un tiers nettoyé et borné, jamais stocké ; `MachineReach.SSOHosts`) ; ailleurs, y compris vers la propre connexion de l'application, ligne rouge `sso_redirect_elsewhere`. Un 2xx d'une adresse à mot de passe : ligne rouge `protection_missing` (« répond sans demander de mot de passe… », au lieu de la phrase de statut) |
 | Le SSO | `directory.SSOOf`, `ProtectionOfferOf` ; `proxyroute.ForwardAuthOf` | offert quand **un seul** service de la machine fournit `sso` et qu'une de ses unités est un SSO que Kagu sait écrire (Authelia seul : `forwardAuth` vers `http://<conteneur>:9091/api/authz/forward-auth`, `authResponseHeaders` `Remote-User`, `Remote-Groups`, `Remote-Email`, `Remote-Name`). L'ordre porte le produit et le conteneur, **jamais un secret** : celui du SSO reste dans l'`.env` de son propre service (R-D5-9). Refus `address.sso_unavailable` ; le même refus quand le SSO disparaît ou se double alors qu'une adresse le demande : le déploiement, le redéploiement et le retour du service s'arrêtent sous sa clé (`deploy.RouteAddressesOf`). Le service qui **fournit** le SSO ne se protège pas par lui (`address.sso_guards_itself`, `directory.JudgeProtection`) : sa page de connexion se verrouillerait |
 | Le mot de passe | verbe `service.address.protect` (`PUT …/addresses/{address}/protection`, corps `sso`, `basic_user`, `password`), **niveau 3**, la personne connectée seule (aucun jeton) | offert sans SSO sur la machine (`address.password_with_sso` sinon) ; 12 caractères au moins, 72 octets au plus (ce que bcrypt lit), une ligne (`address.password_invalid`) ; utilisateur au motif d'un nom court (`address.basic_user_invalid`). Le mot de passe est jugé par l'annuaire, **jamais écrit ni audité** ; il part aussitôt dans le **secret signé** d'un redéploiement (`DockerSecret.passwords`, étiquette du run `passwords`), le service doit déjà tourner (`deploy.not_deployed`). **L'utilisateur n'est écrit en base qu'une fois l'ordre parti** (`deploy.ProtectAddress`) : l'ordre porte l'adresse avec son utilisateur, la base la reçoit ensuite ; un envoi refusé (service occupé, machine hors ligne) ou une chaîne arrêtée sur la sauvegarde d'avant ne laisse aucun utilisateur sans mot de passe. Ni la réponse, ni le run, ni l'audit, ni la base, ni la route ne le portent |
 | Le fichier d'utilisateurs | `conf/proxy/routes/svc-<id>.htpasswd` (`agentwire.UsersFileName`), écrit par `settleUsers` avant la route qui le nomme, après la santé bonne | l'agent calcule l'empreinte (`htpasswd.HashPassword`, bcrypt `$2y$`, coût 10 : ce que `basicAuth.usersFile` de Traefik v3.5.3 lit, éprouvé par le banc) et n'écrit qu'elle, en **`0600`** au compte de l'agent ; Traefik la lit (root du conteneur). Le marqueur de la montée garde l'empreinte, jamais le mot de passe. Un redéploiement sans mot de passe garde l'empreinte écrite ; un utilisateur que l'ordre ne nomme plus sort du fichier ; plus d'utilisateur, ou la route retirée : le fichier part. `removeHeader: true` : le service ne reçoit jamais les identifiants. Un même utilisateur sur deux adresses d'un service **partage une ligne du fichier** : poser le mot de passe de l'une change celui de l'autre (dit sur l'écran, `address.basic_user_tip`). Pendant le jugement de santé, l'empreinte vit aussi dans le marqueur de la montée de l'agent (`UserHashes`), en `0600` comme le fichier : un écart de lettre avec R-D5-21, sans fuite. L'ordre doit porter exactement les mots de passe des utilisateurs de ses adresses, annoncés (`passwords_sent`), avec une route : `bad_order` sinon |
+| « Protection à déployer » | `deploy.ProtectionPendingOf`, `protection_pending` sur chaque adresse de `GET /api/directory/services/{id}` | vrai quand `sso` ou `basic_user` d'une adresse que Kagu route diffèrent de l'instantané de la version active (R-D5-21) ; faux sans version active, et pour une adresse seulement vérifiée. L'onglet Adresses le dit sur la ligne de l'adresse (« protection à déployer ») : la case seule ne se lit jamais comme une protection posée. Le geste ne change pas : rien ne se redéploie au clic |
 | Proxy déjà en place | `directory.RoutesOf` | la route à coller porte la ligne dans sa langue (nginx `add_header X-Robots-Tag "noindex, nofollow" always;`, `auth_basic` ; Caddy `header`, `basic_auth`) ; **aucun mot de passe ne part** (`address.password_not_written`) : le fichier d'utilisateurs se crée à la main, le SSO se branche à la main |
 
 **Preuves** : `TestR_D5_20_TraefikAnswersTheRobotsHeaderOnPreprodAndNothingOnProd`
 et `TestR_D5_21_TraefikAnswers401WithoutCredentials` (banc Traefik v3.5.3 de
-`make test`) ; `TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret` et
+`make test`) ; `TestR_D5_21_AProtectionTheRouteDoesNotCarryIsPending`,
+`TestR_D5_21_ThePasswordReachesOnlyTheOrderSecret` et
 `TestR_D5_9_TheSSOSecretReachesNeitherTheRouteNorTheDatabase` (valeurs témoins,
 geste entier). **Coûts** : un mot de passe changé redéploie le service ; un SSO
 autre qu'Authelia, ou deux SSO sur une machine, ne s'offrent pas ; le
@@ -9909,7 +10202,7 @@ l'acteur de l'apply et avec son `apply_id`.
 | Réglage | `settings.update` | `language`, `mail_relay`, `disk` ou `lifecycle` | La valeur ; le relais sans son mot de passe, avec `password_changed` et `previous_host` ; le mot de passe gardé n'est gardé que si hôte, port et mode TLS sont inchangés, sinon `settings.mail_password_required` |
 | Accès à l'interface | `auth.enable`, `.change_password` ; `.reset_password`, `.change_mode` (root, par le canal local) ; `.disable` ne s'écrit plus depuis T02-08, les anciennes lignes se lisent | `interface` | `mode`, `username`, `header` ; jamais le mot de passe ni son empreinte |
 | Jeton d'API, tous les jetons | `api_token.create`, `.revoke`, `.deny` | Le jeton ; tous (à l'activation de l'authentification, ou par `admin tokens revoke-all`) sans objet | `scope`, `verbs`, `expires_at` ; pour `.deny`, `verb` (l'identifiant du registre que le jeton a tenté sans le porter, jamais ce que le client a écrit) ; pour tous `all`, `api_tokens` ; jamais le jeton ni son préfixe |
-| Demande d'un verbe à confirmation | `verb.request` (acteur `api`), `verb.reject` (opérateur), `verb.expire` (acteur `rule:verb_requests`), `verb.lapse` (opérateur) | La demande, nommée par l'objet visé | `verb`, `object_id` ; le geste confirmé porte `request_id` (« Les verbes à confirmation ») |
+| Demande d'un verbe à confirmation | `verb.request` (acteur `api`), `verb.confirm` et `verb.reject` (opérateur), `verb.expire` (acteur `rule:verb_requests`), `verb.lapse` (opérateur) | La demande, nommée par l'objet visé | `verb`, `object_id` ; le geste confirmé porte `request_id` (« Les verbes à confirmation ») |
 | Anciennes lignes du MCP, lues seulement | `mcp.*`, `mcp_token.*`, `mcp_session.*` | Le client OAuth, le jeton, la famille coupée | Ce qu'elles portaient ; plus aucune ne s'écrit |
 | Clé perdue, secrets oubliés | `secrets.forget` | — | `channels_disabled`, `ping_tokens_renewed` |
 | Envoyer un ordre à un agent | `action.order`, avant l'envoi | Le run, nommé par sa machine | `kind`, `machine_id`, `agent_id` ; pour `agent.update`, `from` (version de l'agent) et `to` (version visée), pour `agent.rollback`, `from` |
@@ -9919,6 +10212,7 @@ l'acteur de l'apply et avec son `apply_id`.
 | Un agent revenu à la version précédente, seul, rapporté par son signal | `action.rolled_back` (acteur : l'agent de la machine ; une fois : un rapport rejoué ne s'écrit pas) | Le run de la mise à jour, nommé par sa machine | `kind`, `machine_id`, `agent_id`, `reason` (`rolled_back_timeout`, `rolled_back_crash`, `rollback_failed`), `target` (la version refusée), `version` (celle qui tourne) |
 | Une montée de version de service revenue en arrière (`docker.update`, `rolled_back_version` ou `rollback_failed`) | `action.rolled_back` (acteur : l'agent ; une fois) | Le run de la montée, nommé par sa machine | `kind` (`docker.update`), `machine_id`, `service_id`, `service`, `reason`, `target` (la version qui n'a pas tenu), `version` (celle d'avant, remise dans l'annuaire) |
 | Le drapeau « à mettre à jour en dernier » | `machine.update_last` (une fois par changement) | La machine | `update_last` (`true` ou `false`) |
+| Vérifier les images d'une machine maintenant | `machine.updates_check` (la commande partie ; rien sur un refus) | La machine (identifiant seul) | — |
 | Un ordre refusé par l'agent, rapporté par son signal | `action.refused` (une fois : un rapport rejoué ne s'écrit pas) | Le run, nommé par sa machine | `kind`, `machine_id`, `agent_id`, `reason` (`right_missing:agent.update`, `bad_signature`…) |
 
 ### Ce qui ne l'est jamais
@@ -10166,7 +10460,7 @@ précédente, même si le nouveau binaire ne s'exécute pas. Le serveur refuse
 | 16 | **Le plan** : `GET /api/agent-updates` (ouverte aux jetons en lecture) liste les machines (version de l'agent, version visée, `up_to_date`, `behind`, `missing_kinds`, `rollback_capable`, `online`, `update_last`, raison de blocage, `order`), la mise à jour en vol (`in_progress`), et la plus récente des versions importées au-dessus du serveur avec sa ligne (`imported_ahead`, `upgrade_line` ; vides sinon). L'ordre recommandé met d'abord les machines ordinaires, puis celles marquées `update_last`, chaque groupe par nom ; une machine à jour ou bloquée n'a pas de rang. **Le serveur ne met jamais plusieurs agents à jour d'un coup** : l'enchaînement est fait par l'opérateur ou par un agent IA, une machine à la fois, en s'arrêtant au premier échec | L'ordre est un conseil, pas une file : rien ne part sans un geste |
 | 16 bis | **Où en est l'agent** (R-B2-9, `action.StandingOf`, rendu par le plan et par la fiche, `agent.behind`, `agent.missing_kinds`) : `up_to_date` (version du serveur ou plus récente) et `behind` (plus ancienne, ou illisible) se jugent sur la version seule, quelle que soit la raison qui retient l'offre : un agent plus ancien hors ligne reste en retard. Ce qui lui manque : les genres du registre qu'`envelopeFor` refuserait d'après ses genres annoncés (`agents.order_kinds`) et son dernier protocole ; un agent du protocole 2 manque tout sauf `agent.update`. Sans bibliothèque des versions, ni `up_to_date` ni `behind`. La colonne « Agent » de Machines dit la version, « À mettre à jour », « Ne sait pas : … » (deux genres nommés, les autres comptés, tous dans l'infobulle) ; en tête, le nombre d'agents en retard (R-B2-13). L'écran ne compare aucune version | La comparaison des versions vit au serveur seul : le front ne sait plus dire « en retard » sans lui |
 | 16 ter | **Le bandeau de version importée** : `Library.Versions` lit `<état>/releases/`, ne garde que les dossiers nommés par une version dont les sommes passent la signature, du plus ancien au plus récent ; `action.ImportedAhead` rend la plus récente si elle dépasse la version du serveur. Machines affiche « v1.1.0 est importée. Sur la machine Kagu, lancez en root : `sudo kagu upgrade` » (`release.UpgradeLine`). Rien quand la version importée est celle qui tourne | Chaque lecture du plan revérifie la signature de chaque version importée (quelques Kio par version). La commande `upgrade` arrive avec T04-13 : d'ici là, la ligne nomme une commande absente |
-| 17 | **`update_last`** : un drapeau par machine (colonne `machines.update_last`, migration `018`), réglé par l'opérateur seul (`PUT /api/machines/{id}/update-last`, jamais un verbe) depuis la fiche : « À mettre à jour en dernier : cette machine porte le chemin des ordres (proxy, VPN…) ». Journalisé (`machine.update_last`) | Le serveur ne devine pas quelle machine porte le chemin des ordres |
+| 17 | **`update_last`** : un drapeau par machine (colonne `machines.update_last`, migration `018`), réglé par l'opérateur seul (`PUT /api/machines/{id}/update-last`, geste de niveau 3 fermé aux jetons) depuis la fiche : « À mettre à jour en dernier : cette machine porte le chemin des ordres (proxy, VPN…) ». Journalisé (`machine.update_last`) | Le serveur ne devine pas quelle machine porte le chemin des ordres |
 | 18 | **L'audit nomme l'acteur et les versions** : `action.order` porte `from` (version de l'agent) et `to` (version visée) pour `agent.update`, `from` pour `agent.rollback` ; l'acteur est l'opérateur, ou le jeton avec « pour qui » (`on_behalf_of`). `action.rolled_back` porte `reason`, `target` et `version` (celle qui tourne) | `to` d'un retour arrière manuel n'est pas connu du serveur : il est dans la sortie du run |
 | 18 bis | **Le plancher** (R-B2-11) : lu par `release.VerifySums` dans le commentaire de confiance (`Release.Floor`, zéro sans champ ; au-dessus de sa version, refus `ErrMalformed`), jamais dans `SHA256SUMS` (QA-17 : `ParseSums` et `sha256sum --strict` refuseraient la ligne). L'agent le note dans `release-floor` dès l'installation, avant la bascule, et ne l'abaisse jamais ; illisible, tout retour et toute mise à jour sont refusés `below_floor`. `agent.rollback` vers `previous` sous lui : refusé avant toute écriture. À la confirmation d'une mise à jour, `previous` sous lui est effacé de `bin/` ; le lien reste, et le retour est refusé `below_floor`, pas `no_previous`. Une version signée sans plancher se lit comme avant | Jusqu'à la confirmation, le lanceur peut encore revenir à la version d'avant, même sous le plancher : sans quoi une version cassée laisserait la machine sans agent. Un serveur pris qui n'acquitte pas la nouvelle version la fait donc revenir ; il pouvait aussi ne jamais la proposer |
 

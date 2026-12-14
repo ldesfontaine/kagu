@@ -176,6 +176,7 @@ func isProductPort(listener hostconn.Listener, facts Facts) bool {
 type (
 	Store interface {
 		MachineListening(ctx context.Context, machineID string) ([]hostconn.Held, error)
+		ListeningObserved(ctx context.Context, machineID string) (bool, error)
 		Marks
 	}
 	Services interface {
@@ -203,6 +204,13 @@ type Service struct {
 // pas).
 func New(store Store, services Services, containers Containers, keys Keys, listener Interface) *Service {
 	return &Service{store: store, services: services, containers: containers, keys: keys, listener: listener, now: time.Now}
+}
+
+// PortsObserved dit si le dernier rapport de la machine portait ses ports. Faux,
+// la liste de Machine est celle d'un relevé plus ancien, ou vide : l'écran dit
+// « non observé » (E2 §6), pas « rien n'écoute ».
+func (s *Service) PortsObserved(ctx context.Context, machineID string) (bool, error) {
+	return s.store.ListeningObserved(ctx, machineID)
 }
 
 // Machine rend les ports à l'écoute de la machine, chacun avec son

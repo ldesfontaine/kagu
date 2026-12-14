@@ -10,6 +10,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 )
 
 const (
@@ -52,6 +53,7 @@ type Watcher interface {
 type Service struct {
 	store   Store
 	watcher Watcher
+	auditor *audit.Recorder
 	logger  *slog.Logger
 	now     func() time.Time
 
@@ -69,6 +71,10 @@ func (s *Service) SetClock(now func() time.Time) {
 
 func (s *Service) SetWatcher(watcher Watcher) {
 	s.watcher = watcher
+}
+
+func (s *Service) SetAuditor(auditor *audit.Recorder) {
+	s.auditor = auditor
 }
 
 func (s *Service) SetCommander(commander Commander) {
@@ -110,9 +116,13 @@ func (s *Service) Assign(ctx context.Context, machineID string) {
 }
 
 // CheckNow demande à une machine de vérifier toutes ses images sans
-// attendre la cadence.
+// attendre la cadence ; la demande s'écrit au journal.
 func (s *Service) CheckNow(ctx context.Context, machineID string) error {
-	return s.assign(ctx, machineID, true)
+	if err := s.assign(ctx, machineID, true); err != nil {
+		return err
+	}
+	s.auditor.Record(ctx, audit.Event{Action: audit.MachineUpdatesCheck, ObjectID: machineID})
+	return nil
 }
 
 func (s *Service) assign(ctx context.Context, machineID string, now bool) error {

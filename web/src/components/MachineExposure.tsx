@@ -34,7 +34,7 @@ export function MachineExposure({ machine }: { machine: Machine }) {
       {exposure.error && <Failure error={exposure.error} />}
       <Card className="scroll-x">
         <CardHeader title={t("exposure.ports_title")} />
-        {report.ports.length > 0 ? <PortTable ports={report.ports} /> : <NotObserved />}
+        <PortsBody observed={report.ports_observed} ports={report.ports} />
       </Card>
       <Card className="scroll-x">
         <CardHeader title={t("exposure.keys_title")} />
@@ -44,14 +44,29 @@ export function MachineExposure({ machine }: { machine: Machine }) {
   );
 }
 
-// Un agent qui n'envoie pas `listening` ne laisse rien en base : on ne dit pas
-// que rien n'écoute, on dit qu'on ne l'a pas vu.
-function NotObserved() {
+// Un agent qui n'envoie pas `listening` ne dit pas que rien n'écoute : on dit
+// qu'on ne l'a pas vu. Les ports d'un relevé plus ancien restent lisibles, dits
+// périmés ; l'absence d'observation n'efface rien sans le dire.
+function PortsBody({ observed, ports }: { observed: boolean; ports: ListeningPort[] }) {
   const t = useT();
+  if (observed && ports.length > 0) {
+    return <PortTable ports={ports} />;
+  }
+  if (observed) {
+    return (
+      <CardBody gap={8}>
+        <span className="secondary">{t("exposure.nothing_listening")}</span>
+      </CardBody>
+    );
+  }
   return (
-    <CardBody gap={8}>
-      <span className="secondary">{t("exposure.not_observed")}</span>
-    </CardBody>
+    <>
+      <CardBody gap={8}>
+        <span className="secondary">{t("exposure.not_observed")}</span>
+        {ports.length > 0 && <span className="secondary">{t("exposure.stale_ports")}</span>}
+      </CardBody>
+      {ports.length > 0 && <PortTable ports={ports} />}
+    </>
   );
 }
 

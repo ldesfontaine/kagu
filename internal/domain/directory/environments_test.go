@@ -345,3 +345,29 @@ func TestCreateEnvironmentJudgesTheNameAndTheProject(t *testing.T) {
 		t.Fatalf("un refus a écrit : %+v, %v", read.Environments, err)
 	}
 }
+
+// R-C2-10 : un service retiré mais non purgé retient l'environnement ; le
+// refus le nomme et dit de retirer puis purger.
+func TestR_C2_10_ARemovedButNotPurgedServiceHoldsTheEnvironmentAndIsNamed(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	project := mustCreateProject(t, b, "blog")
+	staging := stagingOf(t, b, project)
+	removed := declaredIn(t, b, staging.ID, "wiki")
+	if changed, err := b.db.SetDeclaredServiceLife(ctx, removed.ID, directory.LifeRemoved); err != nil || !changed {
+		t.Fatalf("vie : %v, %v", changed, err)
+	}
+
+	err := b.directory.DeleteEnvironment(ctx, staging.ID)
+	var refused *deletion.RefusedError
+	if !errors.As(err, &refused) || refusalKey(err) != "environment.has_started_services" {
+		t.Fatalf("retirer : %v", err)
+	}
+	blocker := refused.Plan.Blockers[0]
+	if blocker.Kind != deletion.KindStartedServices || len(blocker.Objects) != 1 || blocker.Objects[0].ID != removed.ID {
+		t.Fatalf("le service retiré doit être nommé : %+v", refused.Plan.Blockers)
+	}
+	if !strings.Contains(err.Error(), "remove then purge") {
+		t.Fatalf("le refus doit dire retirer puis purger : %v", err)
+	}
+}

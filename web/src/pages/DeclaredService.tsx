@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate, useParams } from "rea
 import { useAlerts } from "../api/alerts";
 import { useBackupOverview } from "../api/backups";
 import { useContainers, type Container } from "../api/containers";
+import { useServiceDiagnosis } from "../api/diagnosis";
 import {
   deleteDeclaredService,
   fetchDeclaredServiceDeletePlan,
@@ -28,6 +29,7 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { AgentGate } from "../components/AgentGate";
 import { Button } from "../components/Button";
 import { Failure } from "../components/Failure";
+import { ServiceHealth } from "../components/Diagnosis";
 import { FailureExits } from "../components/FailureExits";
 import { reasonText } from "../components/ActionsCard";
 import { ModalForm } from "../components/ModalForm";
@@ -227,6 +229,7 @@ function versionFoot(t: Translate, versions: readonly string[]): string {
 function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail; releases: ServiceReleasesResponse | null }) {
   const t = useT();
   const lastRun = useDeployPlan(service.origin === "compose" ? service.id : null).data?.last_run ?? null;
+  const captures = useServiceDiagnosis(service.id).data?.logs.captures ?? [];
   const band = releases === null ? null : failureBandOf(releases);
   if (band === null) {
     return null;
@@ -235,7 +238,7 @@ function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail;
   return (
     <>
       <Note tone={band.tone}>{band.key !== null ? t(band.key) : reasonText(t, band.release.reason)}</Note>
-      <FailureExits run={{ reason: band.release.reason, output }} />
+      <FailureExits run={{ reason: band.release.reason, output, captures }} />
     </>
   );
 }
@@ -308,6 +311,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <Failure error={deployFailure} />
         <PublicURLSettle serviceID={service.id} publicURL={service.public_url} settlement={service.public_url_settlement} />
         <AlertsCard serviceID={service.id} />
+        <ServiceHealthCard serviceID={service.id} />
         <Card className="scroll-x">
           <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />
           {service.units.length > 0 ? (
@@ -416,6 +420,14 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
       </aside>
     </div>
   );
+}
+
+// Le bloc « Santé » : le dossier de diagnostic du service, tel que le serveur
+// le rend.
+function ServiceHealthCard({ serviceID }: { serviceID: string }) {
+  const diagnosis = useServiceDiagnosis(serviceID).data;
+  const now = useNow(60_000);
+  return diagnosis === null ? null : <ServiceHealth document={diagnosis} now={now} />;
 }
 
 // « Déployer » : un service Compose que Kagu déploie. Lancé à la main, son

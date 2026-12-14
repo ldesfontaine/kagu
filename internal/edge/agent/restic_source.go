@@ -64,7 +64,7 @@ type resticSource struct {
 	inventory     dockerInventory
 	dockerProgram string
 	// agentBinary rend le binaire de l'agent, que restic relance pour lire
-	// la porte vzdump (« agent vzdump-stream ») ; un test donne le sien.
+	// la porte root (« agent vzdump-stream ») ; un test donne le sien.
 	agentBinary func() (string, error)
 	// busy tient les destinations dont le dépôt reçoit un passage restic :
 	// jamais deux à la fois sur le même dépôt (R-E3-8).

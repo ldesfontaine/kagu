@@ -20,14 +20,20 @@ import (
 // modèle (R-ADR-7) ; l'importer ferait monter la famille view vers edge.
 const servePort = 8080
 
-// forgejoText est le model.yml officiel, tel que le catalogue le range.
-func forgejoText(t *testing.T) string {
+// officialText est le model.yml officiel de ce nom, tel que le catalogue le range.
+func officialText(t *testing.T, name string) string {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join("..", "..", "..", "catalog", "forgejo", ModelFile))
+	content, err := os.ReadFile(filepath.Join("..", "..", "..", "catalog", name, ModelFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(content)
+}
+
+// forgejoText est le model.yml de Forgejo.
+func forgejoText(t *testing.T) string {
+	t.Helper()
+	return officialText(t, "forgejo")
 }
 
 // forgejoModel lit le modèle officiel, sans refus.

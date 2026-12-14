@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { setAPITokenReach, type APIToken, type ReachMachine } from "../../api/apiTokens";
+import { setAPITokenReach, type APIToken, type APITokensState } from "../../api/apiTokens";
 import { Button } from "../../components/Button";
 import { Failure } from "../../components/Failure";
 import { SettingBlock, SettingFoot } from "../../components/SettingRow";
@@ -11,8 +11,19 @@ import { ReachChoices } from "./ReachChoices";
 
 // Modifier la portée d'un jeton existant : le même choix qu'à la création,
 // rempli de la portée actuelle. Le remplacement vaut aussitôt côté serveur.
-// Route d'opérateur : un jeton ne la reçoit jamais.
-export function ReachEditor({ token, machines, onDone, onCancel }: { token: APIToken; machines: ReachMachine[]; onDone: () => void; onCancel: () => void }) {
+// Route d'opérateur : un jeton ne la reçoit jamais. choices : ce que les
+// listes à cocher offrent.
+export function ReachEditor({
+  token,
+  choices,
+  onDone,
+  onCancel,
+}: {
+  token: APIToken;
+  choices: Pick<APITokensState, "machines" | "environments" | "services">;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const t = useT();
   const [values, setValues] = useState<ReachFormValues>(reachFormOf(token));
   const saving = useAction();
@@ -26,7 +37,15 @@ export function ReachEditor({ token, machines, onDone, onCancel }: { token: APIT
   return (
     <SettingBlock>
       <span className="card-t">{token.name}</span>
-      <ReachChoices machines={machines} values={values} withGuests={withGuests} idPrefix={`reach-${token.id}`} onChange={(patch) => setValues({ ...values, ...patch })} />
+      <ReachChoices
+        machines={choices.machines}
+        environments={choices.environments}
+        services={choices.services}
+        values={values}
+        withGuests={withGuests}
+        idPrefix={`reach-${token.id}`}
+        onChange={(patch) => setValues({ ...values, ...patch })}
+      />
       {saving.error !== null && <Failure error={saving.error} />}
       <SettingFoot>
         <Button type="button" variant="ghost" onClick={onCancel}>
