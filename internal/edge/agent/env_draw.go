@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"slices"
 
 	"github.com/ldesfontaine/kagu/internal/kit/secretdraw"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -25,7 +26,7 @@ func judgeSecrets(dir *os.Root, job *dockerJob, dataFull bool) ([]agentwire.Outp
 	if err != nil {
 		return nil, refuseWith(agentwire.ReasonEnvUnread, err)
 	}
-	lines, orphan, err := drawMissing(env, job.set, job.params.EnvChange.Generate, dataFull)
+	lines, drawn, orphan, err := drawMissing(env, job.set, job.params.EnvChange.Generate, dataFull)
 	if err != nil {
 		return nil, refuseWith(agentwire.ReasonPathUnwritable, err)
 	}
@@ -40,6 +41,7 @@ func judgeSecrets(dir *os.Root, job *dockerJob, dataFull bool) ([]agentwire.Outp
 		}
 		maps.Copy(merged, lines)
 		job.set = merged
+		job.drawn = slices.Sorted(slices.Values(drawn))
 	}
 	return nil, nil
 }
@@ -71,7 +73,7 @@ func readMachineEnv(dir *os.Root) (map[string]string, error) {
 // un nom présent la laisserait sans son mot de passe. orphan est alors le nom
 // du secret. Seule la recopie d'une valeur déjà dans l'.env est permise : un
 // alias ajouté à un secret posé reçoit la valeur présente (R-D3-5).
-func drawMissing(env, set map[string]string, generate []agentwire.GeneratedVariable, dataFull bool) (lines map[string]string, orphan string, err error) {
+func drawMissing(env, set map[string]string, generate []agentwire.GeneratedVariable, dataFull bool) (lines map[string]string, drawn []string, orphan string, err error) {
 	lines = map[string]string{}
 	for _, variable := range generate {
 		names := variable.Names()
@@ -88,26 +90,30 @@ func drawMissing(env, set map[string]string, generate []agentwire.GeneratedVaria
 		if len(missing) == 0 && !(dataFull && replaced) {
 			continue
 		}
-		value, found := firstValue(set, names)
+		value, typed := firstValue(set, names)
+		found := typed
 		if dataFull && (replaced || found) {
-			return nil, variable.Name, nil
+			return nil, nil, variable.Name, nil
 		}
 		if !found {
 			value, found = firstValue(env, names)
 		}
 		if dataFull && !found {
-			return nil, variable.Name, nil
+			return nil, nil, variable.Name, nil
 		}
 		if !found {
 			if value, err = secretdraw.Draw(variable.Generator, variable.Length); err != nil {
-				return nil, "", err
+				return nil, nil, "", err
 			}
 		}
 		for _, name := range missing {
 			lines[name] = value
+			if !typed {
+				drawn = append(drawn, name)
+			}
 		}
 	}
-	return lines, "", nil
+	return lines, drawn, "", nil
 }
 
 // firstValue rend la valeur du premier de names que values porte.

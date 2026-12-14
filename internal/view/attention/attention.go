@@ -120,6 +120,9 @@ type Line struct {
 	Since     time.Time
 	Screen    string
 	AlertKind alert.Kind
+	// Diagnosis : l'adresse du dossier de diagnostic de l'objet (G1) ; vide
+	// pour un genre dont l'objet n'en a pas encore.
+	Diagnosis string
 }
 
 // Group : les lignes d'un genre (décision de Lucas, 29/11/2026 : l'accueil
@@ -134,6 +137,11 @@ type Group struct {
 const (
 	requestsScreen = "/"
 	machineScreen  = "/machines/"
+	// Le dossier d'une machine (G1) : GET /api/machines/{id}/diagnosis.
+	machineDiagnosisPrefix = "/api/machines/"
+	machineDiagnosisSuffix = "/diagnosis"
+	// Le dossier d'un service (G1) : GET /api/services/{id}/diagnosis.
+	serviceDiagnosisPrefix = "/api/services/"
 	// La fiche d'un service ; son onglet « Adresses » (…/adresses) n'existe que
 	// quand il a une adresse : une adresse en défaut y mène, un service dont la
 	// public_url n'a pas d'adresse reste sur la fiche.
@@ -261,10 +269,11 @@ func offlineMachines(ctx context.Context, source Machines) ([]Line, error) {
 			continue
 		}
 		lines = append(lines, Line{
-			Kind:   KindMachineOffline,
-			Object: Object{Type: ObjectMachine, ID: status.ID, Name: status.Name},
-			Since:  silentSince(status.Machine),
-			Screen: machineScreen + status.ID,
+			Kind:      KindMachineOffline,
+			Object:    Object{Type: ObjectMachine, ID: status.ID, Name: status.Name},
+			Since:     silentSince(status.Machine),
+			Screen:    machineScreen + status.ID,
+			Diagnosis: machineDiagnosisPrefix + status.ID + machineDiagnosisSuffix,
 		})
 	}
 	return lines, nil
@@ -329,6 +338,8 @@ func troubledServices(ctx context.Context, sources Sources, services []directory
 			Object: Object{Type: ObjectService, ID: service.ID, Name: service.Name},
 			Since:  service.UpdatedAt,
 			Screen: serviceScreen + service.ID,
+			// Le même suffixe : un seul nom pour le dossier.
+			Diagnosis: serviceDiagnosisPrefix + service.ID + machineDiagnosisSuffix,
 		})
 	}
 	return lines, nil

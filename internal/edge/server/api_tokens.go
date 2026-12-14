@@ -37,7 +37,7 @@ type APITokenService interface {
 	Verify(ctx context.Context, bearer string) (apitoken.Token, error)
 	SetReach(ctx context.Context, id string, reach apitoken.Reach) (apitoken.Token, error)
 	RecordDenied(ctx context.Context, token apitoken.Token, verbID string)
-	RecordOutOfScope(ctx context.Context, token apitoken.Token, verbID, machineID string, vmid int)
+	RecordOutOfScope(ctx context.Context, token apitoken.Token, verbID string, refused apitoken.OutOfScope)
 	RecordProtected(ctx context.Context, token apitoken.Token, verbID, objectID string)
 }
 
@@ -45,6 +45,7 @@ const (
 	codeAPITokenInvalid        = "api_token.invalid"           // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenRouteForbidden = "api_token.route_forbidden"   // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenVerbForbidden  = "api_token.verb_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenReadForbidden  = "api_token.read_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenOutOfScope     = "api_token.out_of_scope"      // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenProtected      = "api_token.protected_service" // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenOnly           = "api_token.token_only"        // #nosec G101 -- une clé de catalogue, pas un secret.
@@ -68,6 +69,11 @@ const (
 	// porte Retry-After.
 	apiVerbRate  = 0.5
 	apiVerbBurst = 10
+	// Le débit des lectures d'un jeton, par jeton, distinct de celui des
+	// verbes : un agent qui lit en boucle ne prend pas le serveur. Valeurs par
+	// défaut, réglables dans config.toml (api_read_per_second, api_read_burst).
+	DefaultAPIReadPerSecond = 10
+	DefaultAPIReadBurst     = 20
 	// Les refus de verbe qu'on journalise, par jeton : cinq d'un coup, puis
 	// un par minute. Le premier refus est le signal ; mille identiques
 	// noieraient l'audit. Les refus au-delà sont quand même renvoyés, seule
@@ -106,7 +112,7 @@ func apiTokenFrom(ctx context.Context) (apitoken.Token, bool) {
 // admise n'accorde d'autorité ni ne tient un flux, d'où pas d'état
 // d'authentification dans le contexte.
 func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer string, access tokenAccess, next http.HandlerFunc) {
-	if !access.read && !access.isVerb() {
+	if !access.isRead() && !access.isVerb() {
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenRouteForbidden)
 		return
 	}
@@ -128,6 +134,9 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 		s.apiInternalError(w, r, err)
 		return
 	}
+	if access.isRead() && !s.admitReading(w, r, token, access.reading) {
+		return
+	}
 	if access.isVerb() {
 		admitted, ok := s.admitVerb(w, r, token, access.verb)
 		if !ok {
@@ -138,6 +147,29 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 	ctx := context.WithValue(r.Context(), apiTokenKey{}, token)
 	ctx = audit.WithActor(ctx, audit.API(token.ID, token.Name, onBehalfOf(r)))
 	next(w, r.WithContext(ctx))
+}
+
+// admitReading juge la lecture d'un jeton : une lecture qui a sa case
+// (R-A4-2) exige qu'il l'ait cochée, sinon 403 read_forbidden, journalisé
+// comme un verbe refusé (même limite de trace). « La lecture » ne la donne pas.
+// Puis le débit de lecture du jeton : 429 avec Retry-After.
+func (s *Server) admitReading(w http.ResponseWriter, r *http.Request, token apitoken.Token, reading verb.Reading) bool {
+	if reading.Box && !token.CanRead(reading.ID) {
+		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		if s.verbDenyLimit.Allow(token.ID) {
+			s.apiTokens.RecordDenied(ctx, token, reading.ID)
+		}
+		s.apiRefuse(w, http.StatusForbidden, codeAPITokenReadForbidden)
+		return false
+	}
+	// Le débit se compte après le droit, comme celui des verbes : un refus ne
+	// coûte rien à l'agent.
+	if !s.readLimit.Allow(token.ID) {
+		s.logger.Warn("api token rate limited", "token_id", token.ID, "read", reading.ID)
+		httpx.WriteTooMany(w)
+		return false
+	}
+	return true
 }
 
 // admitVerb juge l'action d'un verbe pour ce jeton, déjà vérifié : ce que
@@ -182,63 +214,172 @@ func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token a
 	return r, read && s.admitDoor(w, r, token, offered) && s.admitReach(w, r, token, offered)
 }
 
-// admitReach juge chaque machine qui recevra un ordre, et l'invité que le
-// verbe vise, contre la portée du jeton : 403 out_of_scope, journalisé comme
-// un refus de verbe (même limite de trace). Un jeton sans limite ne coûte
-// aucune lecture. Ce qu'on ne sait pas rattacher à une machine (sonde, tâche
-// ou service inconnu, tâche sans machine) est hors portée : le doute ferme, et
-// un 404 ne dirait pas à un jeton limité que l'objet existe ailleurs. Une
-// portée faite de machines et d'invités ne sait pas juger un environnement,
-// un projet ou une suite : refusés à tout jeton limité jusqu'à la portée par
-// environnement (QA-26, T11-03), comme un verbe qui range son objet dans un
-// environnement (Into) : le départ et l'arrivée se jugent tous deux.
+// admitReach juge la portée du jeton : 403 out_of_scope, journalisé comme un
+// refus de verbe (même limite de trace). Un jeton sans limite ne coûte aucune
+// lecture. Un verbe de service, d'environnement ou de projet se juge sur les
+// environnements, puis sur les services (outOfEnvironments) ; un verbe de
+// machine, de sonde ou de tâche, sur les machines et l'invité visé
+// (outOfMachines) ; un dépôt restic, sur la source et la cible. Ce qu'on ne
+// sait pas rattacher (objet inconnu, tâche sans machine) est hors portée : le
+// doute ferme, et un 404 ne dirait pas à un jeton limité que l'objet existe
+// ailleurs. Une suite, un plan et un verbe sans objet ne sont dans aucune
+// portée limitée (beyondReach).
 func (s *Server) admitReach(w http.ResponseWriter, r *http.Request, token apitoken.Token, offered verb.Verb) bool {
-	if !token.Reach.IsLimited() {
+	reach := token.Reach
+	if !reach.IsLimited() {
 		return true
 	}
-	if beyondMachineReach(offered) {
-		s.refuseOutOfScope(w, r, token, offered.ID, "", 0)
+	judge := s.outOfMachines
+	switch {
+	case beyondReach(reach, offered):
+		s.refuseOutOfScope(w, r, token, offered.ID, apitoken.OutOfScope{})
 		return false
+	case judgedByEnvironment(reach, offered):
+		judge = s.outOfEnvironments
 	}
-	machineIDs, err := s.machinesTargeted(r, offered)
+	refused, isOut, err := judge(r, reach, offered)
 	if err != nil {
 		s.apiInternalError(w, r, err)
 		return false
+	}
+	if isOut {
+		s.refuseOutOfScope(w, r, token, offered.ID, refused)
+		return false
+	}
+	return true
+}
+
+// targetsOfNoReach sont les cibles qu'aucune portée limitée ne contient. Un
+// verbe sans objet (none) crée un objet qu'aucune liste ne nomme, et reste
+// refusé à tout jeton limité (R-A4-2, ARB-12) ; un plan a une machine source
+// (machine.LocalID pour la base) mais aucun verbe ne le vise encore : refusé
+// jusqu'au verbe qui le juge (#926) ; les cibles d'une suite sont figées dans
+// la suite.
+var targetsOfNoReach = []verb.Target{verb.TargetSuite, verb.TargetPlan, verb.TargetNone}
+
+// targetsOfEnvironments sont les cibles qu'on juge sur les environnements.
+// Pour un jeton sans limite d'environnement, elles ne sont dans aucune portée :
+// ni un environnement ni un projet ne sont portés par une machine.
+var targetsOfEnvironments = []verb.Target{verb.TargetEnvironment, verb.TargetProject}
+
+// beyondReach dit si le verbe vise, ou range son objet dans, ce que la portée
+// ne sait pas juger (Into : le départ et l'arrivée se jugent tous deux).
+func beyondReach(reach apitoken.Reach, offered verb.Verb) bool {
+	beyond := func(target verb.Target) bool {
+		return slices.Contains(targetsOfNoReach, target) ||
+			(!reach.IsLimitedByEnvironment() && slices.Contains(targetsOfEnvironments, target))
+	}
+	return beyond(offered.Target) || beyond(offered.Into)
+}
+
+// judgedByEnvironment dit si le verbe se juge sur les environnements : la
+// portée en limite, et le verbe vise un service, un environnement ou un
+// projet, ou range un service dans un environnement. Un jeton limité aux
+// seules machines garde le jugement d'un service par sa machine.
+func judgedByEnvironment(reach apitoken.Reach, offered verb.Verb) bool {
+	return reach.IsLimitedByEnvironment() &&
+		(offered.Target == verb.TargetService || slices.Contains(targetsOfEnvironments, offered.Target) || offered.Into != "")
+}
+
+// outOfMachines juge chaque machine qui recevra un ordre, et l'invité que le
+// verbe vise.
+func (s *Server) outOfMachines(r *http.Request, reach apitoken.Reach, offered verb.Verb) (apitoken.OutOfScope, bool, error) {
+	machineIDs, err := s.machinesTargeted(r, offered)
+	if err != nil {
+		return apitoken.OutOfScope{}, false, err
 	}
 	vmid := 0
 	if offered.TargetsGuest() {
 		// Un numéro illisible reste zéro : aucune liste ne le contient.
 		vmid, _ = strconv.Atoi(r.PathValue("vmid"))
 	}
-	refusedIndex := slices.IndexFunc(machineIDs, func(machineID string) bool { return !token.Reach.AllowsMachine(machineID) })
-	if refusedIndex < 0 && (!offered.TargetsGuest() || token.Reach.AllowsGuest(vmid)) {
-		return true
+	refusedIndex := slices.IndexFunc(machineIDs, func(machineID string) bool { return !reach.AllowsMachine(machineID) })
+	if refusedIndex < 0 && (!offered.TargetsGuest() || reach.AllowsGuest(vmid)) {
+		return apitoken.OutOfScope{}, false, nil
 	}
 	// Seul l'invité est refusé : la machine nommée à l'audit est la première.
-	s.refuseOutOfScope(w, r, token, offered.ID, machineIDs[max(refusedIndex, 0)], vmid)
-	return false
+	return apitoken.OutOfScope{MachineID: machineIDs[max(refusedIndex, 0)], VMID: vmid}, true, nil
 }
 
-// targetsBeyondMachineReach sont les cibles qu'une portée faite de machines
-// et d'invités ne sait pas dire qu'elle couvre. Un environnement, un projet,
-// une suite ne sont portés par aucune machine. Un verbe sans objet (none) ne
-// vise rien qu'une portée limitée puisse contenir : refusé à tout jeton
-// limité ; un plan a une machine source (machine.LocalID pour la base) mais
-// aucun verbe ne le vise encore : refusé jusqu'au verbe qui le juge (#926).
-var targetsBeyondMachineReach = []verb.Target{verb.TargetEnvironment, verb.TargetProject, verb.TargetSuite, verb.TargetPlan, verb.TargetNone}
+// outOfEnvironments juge l'objet visé sur les environnements de la portée,
+// puis sur ses services, jamais à la place des environnements. Un service
+// vaut par son environnement (rangé nulle part : hors portée) et par sa place
+// dans la liste des services. Un environnement et un projet valent par les
+// environnements seuls : un jeton resserré à des services n'agit sur aucun
+// environnement entier, ni n'en crée. Un projet n'est dans la portée que si
+// tous ses environnements y sont. Le service qu'on range (Into) doit arriver
+// dans un environnement de la portée.
+func (s *Server) outOfEnvironments(r *http.Request, reach apitoken.Reach, offered verb.Verb) (apitoken.OutOfScope, bool, error) {
+	id := objectOf(r, offered)
+	refused := apitoken.OutOfScope{ObjectID: id}
+	switch offered.Target {
+	case verb.TargetService:
+		found, err := s.serviceTargeted(r.Context(), offered, id)
+		if errors.Is(err, directory.ErrNotFound) {
+			return refused, true, nil
+		}
+		if err != nil {
+			return apitoken.OutOfScope{}, false, err
+		}
+		refused.ObjectID = found.ID
+		if !serviceInReach(reach, found) {
+			return refused, true, nil
+		}
+	case verb.TargetEnvironment:
+		if reach.OnlyServices || !reach.AllowsEnvironment(id) {
+			return refused, true, nil
+		}
+	case verb.TargetProject:
+		projects, err := s.reader.ListProjects(r.Context())
+		if err != nil {
+			return apitoken.OutOfScope{}, false, err
+		}
+		index := slices.IndexFunc(projects, func(project directory.Project) bool { return project.ID == id })
+		if reach.OnlyServices || index < 0 || !projectInReach(reach, projects[index]) {
+			return refused, true, nil
+		}
+	}
+	if offered.Into != "" && !s.arrivesInReach(r, reach) {
+		return refused, true, nil
+	}
+	return apitoken.OutOfScope{}, false, nil
+}
 
-// beyondMachineReach dit si le verbe vise, ou range son objet dans, ce
-// qu'une portée faite de machines ne sait pas juger.
-func beyondMachineReach(offered verb.Verb) bool {
-	return slices.Contains(targetsBeyondMachineReach, offered.Target) || slices.Contains(targetsBeyondMachineReach, offered.Into)
+// serviceInReach est le seul juge d'un service contre la portée par
+// environnement : son environnement, puis sa place dans la liste des services.
+// admitReach l'appelle ; toute lecture qui suit l'objet d'un service (un run)
+// l'appelle aussi, jamais un second juge.
+func serviceInReach(reach apitoken.Reach, service directory.Service) bool {
+	return reach.AllowsEnvironment(service.EnvironmentID) && reach.AllowsService(service.ID)
+}
+
+// projectInReach dit si tous les environnements du projet sont dans la
+// portée : on n'agit pas sur un projet dont on ne tient qu'une partie.
+func projectInReach(reach apitoken.Reach, project directory.Project) bool {
+	return !slices.ContainsFunc(project.Environments, func(environment directory.Environment) bool {
+		return !reach.AllowsEnvironment(environment.ID)
+	})
+}
+
+// arrivesInReach dit si le corps range le service dans un environnement de la
+// portée, lu comme service.move le lit. Un projet nommé plutôt qu'un
+// environnement n'est dans aucune liste : refusé.
+func (s *Server) arrivesInReach(r *http.Request, reach apitoken.Reach) bool {
+	var destination moveRequest
+	if !verbBodyOf(r).decode(&destination) {
+		return false
+	}
+	return destination.EnvironmentID != nil && reach.AllowsEnvironment(*destination.EnvironmentID)
 }
 
 // refuseOutOfScope répond 403 out_of_scope et le journalise, sous la limite
 // de trace des refus de verbe.
-func (s *Server) refuseOutOfScope(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID, machineID string, vmid int) {
+func (s *Server) refuseOutOfScope(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID string, refused apitoken.OutOfScope) {
 	if s.verbDenyLimit.Allow(token.ID) {
 		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
-		s.apiTokens.RecordOutOfScope(ctx, token, verbID, printable(machineID, maxAuditedMachineRunes), vmid)
+		refused.MachineID = printable(refused.MachineID, maxAuditedMachineRunes)
+		refused.ObjectID = printable(refused.ObjectID, maxAuditedMachineRunes)
+		s.apiTokens.RecordOutOfScope(ctx, token, verbID, refused)
 	}
 	s.apiRefuse(w, http.StatusForbidden, codeAPITokenOutOfScope)
 }
@@ -443,8 +584,10 @@ type tokenVerbsResponse struct {
 // tokenReachJSON dit la portée d'un jeton : null pour « toutes », une liste
 // sinon, vide pour « aucune ».
 type tokenReachJSON struct {
-	Machines []string `json:"machines"`
-	Guests   []int    `json:"guests"`
+	Machines     []string `json:"machines"`
+	Guests       []int    `json:"guests"`
+	Environments []string `json:"environments"`
+	Services     []string `json:"services"`
 }
 
 func tokenReachToJSON(reach apitoken.Reach) tokenReachJSON {
@@ -455,6 +598,12 @@ func tokenReachToJSON(reach apitoken.Reach) tokenReachJSON {
 	if reach.OnlyGuests {
 		converted.Guests = orEmpty(reach.Guests)
 	}
+	if reach.OnlyEnvironment {
+		converted.Environments = orEmpty(reach.Environments)
+	}
+	if reach.OnlyServices {
+		converted.Services = orEmpty(reach.Services)
+	}
 	return converted
 }
 
@@ -462,8 +611,10 @@ func tokenReachToJSON(reach apitoken.Reach) tokenReachJSON {
 // remplacement : une clé absente ou null vaut « toutes », une liste, même
 // vide, limite.
 type reachRequest struct {
-	Machines *[]string `json:"machines,omitempty"`
-	Guests   *[]int    `json:"guests,omitempty"`
+	Machines     *[]string `json:"machines,omitempty"`
+	Guests       *[]int    `json:"guests,omitempty"`
+	Environments *[]string `json:"environments,omitempty"`
+	Services     *[]string `json:"services,omitempty"`
 }
 
 func (request reachRequest) reach() apitoken.Reach {
@@ -473,6 +624,12 @@ func (request reachRequest) reach() apitoken.Reach {
 	}
 	if request.Guests != nil {
 		reach.OnlyGuests, reach.Guests = true, *request.Guests
+	}
+	if request.Environments != nil {
+		reach.OnlyEnvironment, reach.Environments = true, *request.Environments
+	}
+	if request.Services != nil {
+		reach.OnlyServices, reach.Services = true, *request.Services
 	}
 	return reach
 }
@@ -540,21 +697,42 @@ type apiTokenJSON struct {
 	Masked     string     `json:"masked"`
 	Scope      string     `json:"scope"`
 	CreatedAt  time.Time  `json:"created_at"`
-	ExpiresAt  *time.Time `json:"expires_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+	// NarrowedAt : l'instant où la mise à jour a resserré ce jeton (échéance
+	// ramenée à 90 jours, machines posées) ; nul pour un jeton neuf.
+	NarrowedAt *time.Time `json:"narrowed_at"`
 	// Les verbes que le jeton déclenche : [] pour une lecture, ou une
 	// écriture que l'opérateur n'a rien cochée.
 	Verbs []string `json:"verbs"`
-	// Où ils portent : null pour toutes les machines (les invités), une liste
-	// sinon.
-	Machines []string `json:"machines"`
-	Guests   []int    `json:"guests"`
+	// Où ils portent : null pour toutes les machines, les invités, les
+	// environnements, les services, une liste sinon.
+	Machines     []string `json:"machines"`
+	Guests       []int    `json:"guests"`
+	Environments []string `json:"environments"`
+	Services     []string `json:"services"`
 }
 
 // Une machine que la liste à cocher offre.
 type reachMachineJSON struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// Un environnement que la liste à cocher offre, avec son projet. Le socle n'y
+// est jamais (R-A4-14).
+type reachEnvironmentJSON struct {
+	ID      string `json:"id"`
+	Project string `json:"project"`
+	Name    string `json:"name"`
+}
+
+// Un service que la liste à cocher offre, avec l'environnement où il est
+// rangé : un service rangé nulle part, ou dans le socle, n'y est pas.
+type reachServiceJSON struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	EnvironmentID string `json:"environment_id"`
 }
 
 // Un verbe offert à la création, avec ses clés de catalogue, son inverse, son
@@ -569,7 +747,15 @@ type verbOfferJSON struct {
 	Confirm bool   `json:"confirm"`
 }
 
-// Les durées offertes, en jours, 0 pour sans échéance.
+// Une case de lecture offerte à la création (R-A4-2) : « lire les journaux ».
+// Elle se coche sur toute portée.
+type readOfferJSON struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Summary string `json:"summary"`
+}
+
+// Les durées offertes, en jours : aucune n'est sans échéance.
 type apiTokenLifetimesJSON struct {
 	Days        []int `json:"days"`
 	DefaultDays int   `json:"default_days"`
@@ -593,9 +779,12 @@ type apiTokensResponse struct {
 	Limit     int                   `json:"limit"`
 	Lifetimes apiTokenLifetimesJSON `json:"lifetimes"`
 	Verbs     []verbOfferJSON       `json:"verbs"`
+	Reads     []readOfferJSON       `json:"reads"`
 	// Les machines connues, par nom, pour limiter un jeton.
-	Machines []reachMachineJSON `json:"machines"`
-	Env      apiTokenEnvJSON    `json:"env"`
+	Machines     []reachMachineJSON     `json:"machines"`
+	Environments []reachEnvironmentJSON `json:"environments"`
+	Services     []reachServiceJSON     `json:"services"`
+	Env          apiTokenEnvJSON        `json:"env"`
 }
 
 // Le jeton en clair, une seule fois, avec sa ligne.
@@ -604,13 +793,13 @@ type apiTokenCreated struct {
 	Item  apiTokenJSON `json:"item"`
 }
 
-// Une portée absente vaut read ; une durée absente, 90 jours ; 0 veut dire
-// sans échéance.
+// Une portée absente vaut read ; une durée absente, 90 jours ; 7, 30 ou 90.
 type apiTokenRequest struct {
 	Name          string `json:"name"`
 	Scope         string `json:"scope,omitempty"`
 	ExpiresInDays *int   `json:"expires_in_days,omitempty"`
-	// Les verbes cochés, pour la portée write seule.
+	// Les verbes cochés, pour la portée write seule, et les cases de lecture,
+	// pour toute portée.
 	Verbs []string `json:"verbs,omitempty"`
 	// Où ils portent, pour la portée write seule.
 	reachRequest
@@ -620,8 +809,10 @@ func apiTokenToJSON(token apitoken.Token) apiTokenJSON {
 	reach := tokenReachToJSON(token.Reach)
 	return apiTokenJSON{
 		ID: token.ID, Name: token.Name, Masked: token.Masked(), Scope: string(token.Scope),
-		CreatedAt: token.CreatedAt.UTC(), ExpiresAt: httpx.TimeOrNil(token.ExpiresAt), LastUsedAt: httpx.TimeOrNil(token.LastUsedAt),
-		Verbs: orEmpty(token.Verbs), Machines: reach.Machines, Guests: reach.Guests,
+		CreatedAt: token.CreatedAt.UTC(), ExpiresAt: token.ExpiresAt.UTC(), LastUsedAt: httpx.TimeOrNil(token.LastUsedAt),
+		NarrowedAt: httpx.TimeOrNil(token.NarrowedAt),
+		Verbs:      orEmpty(token.Verbs), Machines: reach.Machines, Guests: reach.Guests,
+		Environments: reach.Environments, Services: reach.Services,
 	}
 }
 
@@ -630,6 +821,10 @@ func verbOfferToJSON(offered verb.Verb) verbOfferJSON {
 		ID: offered.ID, Label: offered.Label, Summary: offered.Summary, Reverse: offered.Reverse,
 		Level: offered.Level, Confirm: offered.AsksConfirmation(),
 	}
+}
+
+func readOfferToJSON(reading verb.Reading) readOfferJSON {
+	return readOfferJSON{ID: reading.ID, Label: reading.Label, Summary: reading.Summary}
 }
 
 func (s *Server) listAPITokens(w http.ResponseWriter, r *http.Request) {
@@ -641,14 +836,21 @@ func (s *Server) listAPITokens(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	environments, services, err := s.reachChoices(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	host, productURL := mcpEnvOf(s.listen)
 	s.writeAPI(w, http.StatusOK, apiTokensResponse{
-		Machines:  machineChoices(names),
-		Tokens:    httpx.ConvertAll(tokens, apiTokenToJSON),
-		Limit:     apitoken.MaxTokens,
-		Lifetimes: apiTokenLifetimesJSON{Days: apitoken.Lifetimes(), DefaultDays: apitoken.DefaultDays},
-		Verbs:     httpx.ConvertAll(verb.Default.OpenToTokens(), verbOfferToJSON),
-		Env:       apiTokenEnvJSON{MCPHost: host, ProductURL: productURL},
+		Machines:     machineChoices(names),
+		Environments: environments,
+		Services:     services,
+		Tokens:       httpx.ConvertAll(tokens, apiTokenToJSON),
+		Limit:        apitoken.MaxTokens,
+		Lifetimes:    apiTokenLifetimesJSON{Days: apitoken.Lifetimes(), DefaultDays: apitoken.DefaultDays},
+		Verbs:        httpx.ConvertAll(verb.Default.OpenToTokens(), verbOfferToJSON),
+		Reads:        httpx.ConvertAll(verb.Default.Boxes(), readOfferToJSON),
+		Env:          apiTokenEnvJSON{MCPHost: host, ProductURL: productURL},
 	})
 }
 
@@ -684,6 +886,35 @@ func (s *Server) setAPITokenReach(w http.ResponseWriter, r *http.Request) {
 	s.writeAPI(w, http.StatusOK, apiTokenToJSON(token))
 }
 
+// reachChoices rend les environnements et les services que la liste à cocher
+// offre : ceux de l'annuaire, hors socle, les services rangés seulement.
+func (s *Server) reachChoices(ctx context.Context) ([]reachEnvironmentJSON, []reachServiceJSON, error) {
+	projects, err := s.reader.ListProjects(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	declared, err := s.reader.ListDeclaredServices(ctx, directory.Filter{})
+	if err != nil {
+		return nil, nil, err
+	}
+	environments := []reachEnvironmentJSON{}
+	for _, project := range projects {
+		if project.IsTheBase() {
+			continue
+		}
+		for _, environment := range project.Environments {
+			environments = append(environments, reachEnvironmentJSON{ID: environment.ID, Project: project.Name, Name: environment.Name})
+		}
+	}
+	services := []reachServiceJSON{}
+	for _, service := range declared {
+		if slices.ContainsFunc(environments, func(offered reachEnvironmentJSON) bool { return offered.ID == service.EnvironmentID }) {
+			services = append(services, reachServiceJSON{ID: service.ID, Name: service.Name, EnvironmentID: service.EnvironmentID})
+		}
+	}
+	return environments, services, nil
+}
+
 // machineChoices met les machines connues par nom, puis par identifiant.
 func machineChoices(names map[string]string) []reachMachineJSON {
 	choices := make([]reachMachineJSON, 0, len(names))
@@ -704,8 +935,8 @@ type revokedAPITokensResponse struct {
 	Revoked int `json:"revoked"`
 }
 
-// revokeAllAPITokens révoque tous les jetons d'API : root, par la socket
-// seulement.
+// revokeAllAPITokens révoque tous les jetons d'API : « Tout révoquer » de la
+// page des jetons, ou root par la socket (admin tokens revoke-all).
 func (s *Server) revokeAllAPITokens(w http.ResponseWriter, r *http.Request) {
 	if !s.readEmptyBody(w, r) {
 		return

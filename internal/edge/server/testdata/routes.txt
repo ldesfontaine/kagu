@@ -45,6 +45,8 @@ PUT /api/ssh-keys/known/{fingerprint}
 DELETE /api/ssh-keys/known/{fingerprint}
 GET /api/machines/{id}/systemd-units
 GET /api/machines/{id}/maintenance
+GET /api/machines/{id}/diagnosis
+GET /api/services/{id}/diagnosis
 GET /api/machines/{id}/proxmox
 PUT /api/machines/{id}/proxmox
 POST /api/machines/{id}/actions/remove-proxmox
@@ -191,6 +193,7 @@ POST /api/verb-requests/{id}/actions/reject
 GET /api/settings/api-tokens
 POST /api/settings/api-tokens
 PUT /api/settings/api-tokens/{id}/reach
+DELETE /api/settings/api-tokens
 DELETE /api/settings/api-tokens/{id}
 GET /api/settings/mcp
 GET /api/settings/thresholds

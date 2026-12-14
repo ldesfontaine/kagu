@@ -53,10 +53,12 @@ func New() *Service {
 // ListeningStore garde les ports à l'écoute de chaque machine ; le paquet store
 // le fournit.
 type ListeningStore interface {
-	// ReplaceListening remplace, en une transaction, les ports de la machine
+	// RecordListening remplace, en une transaction, les ports de la machine
 	// par ceux du relevé : un port déjà là avance son compte de relevés, un
-	// port qui n'y est plus part. nil efface tout (« on ne sait pas »).
-	ReplaceListening(ctx context.Context, machineID string, listeners []Listener, at time.Time) error
+	// port qui n'y est plus part. nil (« on ne sait pas ») garde les ports
+	// d'avant et dit qu'ils ne sont plus observés. Un relevé qui porte la date
+	// de lecture déjà gardée (readAt) n'est pas recompté.
+	RecordListening(ctx context.Context, machineID string, listeners []Listener, readAt, at time.Time) error
 }
 
 // SetStore branche la base des ports à l'écoute ; sans elle, ils ne vivent
@@ -100,7 +102,7 @@ func (s *Service) storeListening(ctx context.Context, machineID string, report R
 			listeners = []Listener{}
 		}
 	}
-	return s.store.ReplaceListening(ctx, machineID, listeners, s.now().UTC())
+	return s.store.RecordListening(ctx, machineID, listeners, report.ReadAt, s.now().UTC())
 }
 
 // update avance les vues et dit si une source est apparue.

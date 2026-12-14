@@ -31,12 +31,17 @@ type Annotations struct {
 // les services rangés sous leur environnement, les non rangés à la racine.
 // Les mêmes entrées donnent les mêmes octets : ni date, ni ordre de table.
 func Encode(file File, annotations Annotations) ([]byte, error) {
+	return encode(file, annotations, ExportOptions{})
+}
+
+// encode est Encode avec les choix de l'export (options).
+func encode(file File, annotations Annotations, options ExportOptions) ([]byte, error) {
 	root := block()
 	root.HeadComment = annotations.Header
 	root.add("version", number(Version))
 	root.add("machines", sequence(machineNodes(file.Machines)))
-	root.add("projects", sequence(projectNodes(file.Projects, annotations)))
-	root.add("services", sequence(serviceNodes(file.Services, annotations)))
+	root.add("projects", sequence(projectNodes(file.Projects, annotations, options)))
+	root.add("services", sequence(serviceNodes(file.Services, annotations, options)))
 	root.add("probes", sequence(probeNodes(file.Probes)))
 	root.add("heartbeats", sequence(heartbeatNodes(file.Heartbeats)))
 	root.add("ignored", sequence(ignoredNodes(file.Ignored)))
@@ -157,26 +162,26 @@ func machineNodes(machines []Machine) []*yaml.Node {
 	return nodes
 }
 
-func projectNodes(projects []Project, annotations Annotations) []*yaml.Node {
+func projectNodes(projects []Project, annotations Annotations, options ExportOptions) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(projects))
 	for _, item := range projects {
 		entry := block()
 		entry.addText("id", item.ID)
 		entry.add("name", text(item.Name))
 		entry.addText("title", item.Title)
-		entry.add("environments", sequence(environmentNodes(item.Environments, annotations)))
+		entry.add("environments", sequence(environmentNodes(item.Environments, annotations, options)))
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes
 }
 
-func environmentNodes(environments []Environment, annotations Annotations) []*yaml.Node {
+func environmentNodes(environments []Environment, annotations Annotations, options ExportOptions) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(environments))
 	for _, item := range environments {
 		entry := block()
 		entry.addText("id", item.ID)
 		entry.add("name", text(item.Name))
-		entry.add("services", sequence(serviceNodes(item.Services, annotations)))
+		entry.add("services", sequence(serviceNodes(item.Services, annotations, options)))
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes
@@ -184,7 +189,7 @@ func environmentNodes(environments []Environment, annotations Annotations) []*ya
 
 // serviceNodes n'écrit jamais Projects : la version 2 range un service par
 // l'environnement qui le porte.
-func serviceNodes(services []Service, annotations Annotations) []*yaml.Node {
+func serviceNodes(services []Service, annotations Annotations, options ExportOptions) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(services))
 	for _, item := range services {
 		entry := block()
@@ -217,7 +222,7 @@ func serviceNodes(services []Service, annotations Annotations) []*yaml.Node {
 			entry.add("first_start", firstStartNode(*item.FirstStart))
 		}
 		if len(item.Units) > 0 {
-			entry.add("units", sequence(unitNodes(item.Units, annotations)))
+			entry.add("units", sequence(unitNodes(item.Units, annotations, options)))
 		}
 		nodes = append(nodes, entry.Node)
 	}
@@ -235,7 +240,7 @@ func addressNodes(addresses []Address) []*yaml.Node {
 	return nodes
 }
 
-func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
+func unitNodes(units []Unit, annotations Annotations, options ExportOptions) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(units))
 	for _, item := range units {
 		entry := block()
@@ -278,7 +283,7 @@ func unitNodes(units []Unit, annotations Annotations) []*yaml.Node {
 			entry.add("memory_limit_mb", number(item.MemoryLimitMB))
 		}
 		if len(item.Files) > 0 {
-			entry.add("files", sequence(fileNodes(item.Files)))
+			entry.add("files", sequence(fileNodes(item.Files, options)))
 		}
 		entry.addText("conf_dir", item.ConfDir)
 		if len(item.PreDeploy) > 0 {
@@ -348,14 +353,17 @@ func variableNodes(variables []directory.Variable) []*yaml.Node {
 }
 
 // fileNodes écrit chaque fichier par nom, chemin (absent sous conf_dir) et
-// contenu, jamais l'empreinte, que l'annuaire pose.
-func fileNodes(files []directory.FileDefinition) []*yaml.Node {
+// contenu, jamais l'empreinte, que l'annuaire pose. Sans le contenu quand
+// l'export le retire (options.WithoutFileText).
+func fileNodes(files []directory.FileDefinition, options ExportOptions) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(files))
 	for _, file := range files {
 		entry := block()
 		entry.add("name", text(file.Name))
 		entry.addText("path", file.Path)
-		entry.add("content", contentNode(file.Content))
+		if !options.WithoutFileText {
+			entry.add("content", contentNode(file.Content))
+		}
 		nodes = append(nodes, entry.Node)
 	}
 	return nodes

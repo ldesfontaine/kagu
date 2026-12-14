@@ -80,7 +80,7 @@ func (s *Service) settleServiceUpdate(ctx context.Context, run Run, result Resul
 	if !end.Reverted {
 		return
 	}
-	s.announceRollback(ctx, run, end, result.Journal)
+	s.announceRollback(ctx, run, end, excerptOf(result.LogCaptures))
 }
 
 // announceRollback écrit l'audit et l'alerte d'une montée revenue en arrière.
@@ -119,6 +119,6 @@ func (s *Service) settleLateServiceReport(ctx context.Context, machineID string,
 	}
 	if found {
 		run.Reason = result.Reason
-		s.announceRollback(ctx, run, end, result.Journal)
+		s.announceRollback(ctx, run, end, excerptOf(result.LogCaptures))
 	}
 }

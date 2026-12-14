@@ -108,6 +108,9 @@ type LogLine struct {
 	At     time.Time
 	Stream string
 	Line   string
+	// Stripped : le serveur a remplacé au moins un caractère de la ligne
+	// reçue (R-G1-4).
+	Stripped bool
 }
 
 // Order est ce que la clé du serveur signe pour un run.
@@ -190,6 +193,8 @@ func envelopeFor(protocol string, announced machine.OrderKinds, sealKey []byte, 
 // Query choisit les runs d'une liste, du plus récent au plus ancien.
 type Query struct {
 	MachineID string
+	// ServiceID : les ordres de ce service ; vide, tous.
+	ServiceID string
 	// Vide : tous les genres.
 	Kinds []agentwire.Kind
 	Limit int

@@ -34,8 +34,8 @@ function port(number: number, kind: "service" | "docker" | "product" | "expected
   };
 }
 
-function setExposure(ports: Exposure["ports"], accounts: SSHAccount[]) {
-  exposure = { machine_id: "vps-1", ports, ssh: { machine_id: "vps-1", machine_name: "vps-1", reported_at: "2026-12-11T00:00:00Z", truncated: false, accounts } };
+function setExposure(ports: Exposure["ports"], accounts: SSHAccount[], observed = true) {
+  exposure = { machine_id: "vps-1", ports_observed: observed, ports, ssh: { machine_id: "vps-1", machine_name: "vps-1", reported_at: "2026-12-11T00:00:00Z", truncated: false, accounts } };
 }
 
 beforeEach(() => setExposure([], []));
@@ -66,9 +66,25 @@ test("un commentaire de clé et un nom de compte s'affichent en texte brut", () 
   expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;");
 });
 
-test("aucun relevé de ports : « non observé », jamais un tableau vide", () => {
+test("aucun rapport de ports : « non observé », jamais « rien n'écoute »", () => {
+  setExposure([], [], false);
   const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
   expect(markup).toContain("exposure.not_observed");
+  expect(markup).not.toContain("exposure.nothing_listening");
+});
+
+test("un relevé vide reçu dit que rien n'écoute, ce qui n'est pas « non observé »", () => {
+  const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
+  expect(markup).toContain("exposure.nothing_listening");
+  expect(markup).not.toContain("exposure.not_observed");
+});
+
+test("des ports non observés gardent le relevé précédent, dit périmé", () => {
+  setExposure([port(22, "unexplained")], [], false);
+  const markup = renderToStaticMarkup(<MachineExposure machine={machine} />);
+  expect(markup).toContain("exposure.not_observed");
+  expect(markup).toContain("exposure.stale_ports");
+  expect(markup).toContain("<table");
 });
 
 test("un port expliqué dit par quoi ; un port non expliqué est orange et offre la commande", () => {

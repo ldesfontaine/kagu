@@ -83,6 +83,8 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/ssh-keys/known/{fingerprint}", s.forgetKey},
 		{"GET", "/api/machines/{id}/systemd-units", s.getMachineSystemdUnits},
 		{"GET", "/api/machines/{id}/maintenance", s.getMachineMaintenance},
+		{"GET", "/api/machines/{id}/diagnosis", s.getMachineDiagnosis},
+		{"GET", "/api/services/{id}/diagnosis", s.getServiceDiagnosis},
 		{"GET", "/api/machines/{id}/proxmox", s.getMachineProxmox},
 		{"PUT", "/api/machines/{id}/proxmox", s.setMachineProxmox},
 		// Un retrait en action et non en DELETE /api/machines/{id}/proxmox : ce
@@ -236,6 +238,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/settings/api-tokens", s.listAPITokens},
 		{"POST", "/api/settings/api-tokens", s.grantsAuthority(s.createAPIToken)},
 		{"PUT", "/api/settings/api-tokens/{id}/reach", s.grantsAuthority(s.setAPITokenReach)},
+		{"DELETE", "/api/settings/api-tokens", s.revokeAllAPITokens},
 		{"DELETE", "/api/settings/api-tokens/{id}", s.revokeAPIToken},
 		{"GET", "/api/settings/mcp", s.getMCPCheck},
 		{"GET", "/api/settings/thresholds", s.getThresholds},

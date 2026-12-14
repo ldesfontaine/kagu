@@ -121,7 +121,7 @@ func (s *Server) adoptService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, adoptedJSON{Service: observed[0], Run: actionRunToJSON(run)})
+	s.writeAPI(w, http.StatusCreated, adoptedJSON{Service: observed[0], Run: actionRunToJSON(r.Context(), run)})
 }
 
 // unadoptService fait « Rendre la main » : la déclaration seule change.

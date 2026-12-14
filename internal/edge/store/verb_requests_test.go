@@ -62,7 +62,7 @@ func TestMigration025_AddsVerbRequestsToAnExistingBase(t *testing.T) {
 
 func insertToken(t *testing.T, db *DB, id string) {
 	t.Helper()
-	exec(t, db, `INSERT INTO api_tokens (id, token_hash, token_prefix, scope, name, created_at) VALUES (?, ?, 'p', 'write', ?, 1)`, id, id, id)
+	exec(t, db, `INSERT INTO api_tokens (id, token_hash, token_prefix, scope, name, created_at, expires_at) VALUES (?, ?, 'p', 'write', ?, 1, 2000000000)`, id, id, id)
 }
 
 func awaiting(id, tokenID string, expiresAt int64) verbrequest.Request {

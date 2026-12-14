@@ -30,7 +30,7 @@ type actionRunJSON struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	// Les paramètres de l'ordre, sans secret ; {} pour un ordre qui n'en
-	// prend pas.
+	// prend pas. Sans compose ni contenu de fichier pour un jeton.
 	Params      json.RawMessage `json:"params"`
 	MachineID   *string         `json:"machine_id"`
 	MachineName string          `json:"machine_name"`
@@ -61,6 +61,9 @@ type runLineJSON struct {
 	At     time.Time `json:"at"`
 	Stream string    `json:"stream"`
 	Line   string    `json:"line"`
+	// Stripped : le serveur a remplacé au moins un caractère de la ligne
+	// reçue de l'agent (R-G1-4).
+	Stripped bool `json:"stripped"`
 }
 
 type actionsResponse struct {
@@ -80,10 +83,13 @@ type serverKeyJSON struct {
 	TrustLine string `json:"trust_line"`
 }
 
-func actionRunToJSON(run action.Run) actionRunJSON {
+func actionRunToJSON(ctx context.Context, run action.Run) actionRunJSON {
 	params := json.RawMessage(run.Params)
 	if len(params) == 0 {
 		params = json.RawMessage("{}")
+	}
+	if _, byToken := apiTokenFrom(ctx); byToken {
+		params = withoutOrderText(params)
 	}
 	return actionRunJSON{
 		Fix: runFixOf(run),
@@ -95,6 +101,35 @@ func actionRunToJSON(run action.Run) actionRunJSON {
 		FinishedAt: httpx.TimeOrNil(run.FinishedAt),
 		Output:     httpx.ConvertAll(run.Output, runLineToJSON),
 	}
+}
+
+// withoutOrderText retire des paramètres d'un ordre rendus à un jeton le
+// compose et le contenu des fichiers déclarés : un texte que Kagu n'a pas
+// écrit ne sort pas sans sa forme marquée (R-GESTE-7, comme withoutContent).
+// Les noms et les empreintes restent. Des paramètres qui ne se lisent pas ne
+// sortent pas du tout.
+func withoutOrderText(params json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(params, &fields) != nil {
+		return json.RawMessage("{}")
+	}
+	delete(fields, "compose")
+	if raw, found := fields["files"]; found {
+		var files []map[string]json.RawMessage
+		if json.Unmarshal(raw, &files) != nil {
+			delete(fields, "files")
+		} else {
+			for _, file := range files {
+				delete(file, "content")
+			}
+			fields["files"], _ = json.Marshal(files)
+		}
+	}
+	stripped, err := json.Marshal(fields)
+	if err != nil {
+		return json.RawMessage("{}")
+	}
+	return stripped
 }
 
 // runFixOf rend ce qui lèverait le refus dont l'ordre porte la raison : le
@@ -113,7 +148,7 @@ func runFixOf(run action.Run) *fixJSON {
 }
 
 func runLineToJSON(line action.LogLine) runLineJSON {
-	return runLineJSON{At: line.At.UTC(), Stream: line.Stream, Line: line.Line}
+	return runLineJSON{At: line.At.UTC(), Stream: line.Stream, Line: line.Line, Stripped: line.Stripped}
 }
 
 func stringOrNil(value string) *string {
@@ -130,7 +165,7 @@ func (s *Server) pingAgent(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // Le droit que « Demander ce droit à la machine » demande, et son
@@ -152,7 +187,7 @@ func (s *Server) requestRight(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // Ce que la fiche de la machine propose à son agent : la version du serveur,
@@ -187,7 +222,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // rollbackAgent envoie l'ordre agent.rollback : l'agent rebascule sur la
@@ -198,7 +233,7 @@ func (s *Server) rollbackAgent(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // Le plan des mises à jour d'agent : une ligne par machine, et la mise à jour
@@ -320,7 +355,7 @@ func (s *Server) actionsPage(ctx context.Context, query action.Query) (actionsRe
 	if err != nil {
 		return actionsResponse{}, err
 	}
-	return actionsResponse{Runs: httpx.ConvertAll(runs, actionRunToJSON)}, nil
+	return actionsResponse{Runs: httpx.ConvertAll(runs, func(run action.Run) actionRunJSON { return actionRunToJSON(ctx, run) })}, nil
 }
 
 // getServerKey rend la clé publique qui signe les ordres et son empreinte.

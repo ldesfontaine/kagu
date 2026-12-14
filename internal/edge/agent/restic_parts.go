@@ -35,6 +35,8 @@ type backupPart struct {
 	directory string
 	filename  string
 	producer  []string
+	// producerEnv s'ajoute à l'environnement de restic, que le producteur hérite.
+	producerEnv []string
 	// Ce que la dernière exécution a laissé.
 	snapshotID string
 	lines      []agentwire.OutputLine
@@ -54,7 +56,9 @@ func (p backupPart) command(binary string, repository restic.Repository) (restic
 	if p.directory != "" {
 		return restic.BackupDirectory(binary, repository, p.directory)
 	}
-	return restic.BackupStream(binary, repository, p.filename, p.producer)
+	command, err := restic.BackupStream(binary, repository, p.filename, p.producer)
+	command.Env = append(command.Env, p.producerEnv...)
+	return command, err
 }
 
 // label nomme la partie dans la sortie de l'ordre : son genre et son nom.

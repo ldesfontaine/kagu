@@ -142,6 +142,9 @@ func (r *orderRunner) receive(data []byte) {
 type judgedOrder struct {
 	RunID string
 	Seq   int64
+	// Signed est l'enveloppe telle que le flux l'a donnée : un geste de la
+	// porte root la lui présente, elle refait le jugement.
+	Signed agentwire.SignedOrder
 	agentwire.Order
 }
 
@@ -159,7 +162,7 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 	}
 	body := verdict.Body
 	r.journal.remember(body.RunID, factsOf(signed.Body, verdict.SigningKey))
-	order := judgedOrder{RunID: body.RunID, Seq: body.Seq, Order: verdict.Order}
+	order := judgedOrder{RunID: body.RunID, Seq: body.Seq, Signed: signed, Order: verdict.Order}
 	switch {
 	case verdict.Reason == agentwire.ReasonWrongMachine:
 		return order, verdict.Reason
@@ -183,12 +186,7 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 // « agent grant » ou un « agent trust » vaille dès l'ordre suivant, et
 // qu'une clé gardée échue tombe. Appelé sous le verrou de l'agent.
 func (r *orderRunner) policy() agentpolicy.Policy {
-	applied := r.reloadPolicy()
-	machineID := r.identity.MachineID
-	if applied.MachineID != "" {
-		machineID = applied.MachineID
-	}
-	return agentpolicy.Policy{MachineID: machineID, ServerKeys: applied.ServerKeys, Rights: applied.Rights, Anchors: applied.Anchors}
+	return r.reloadPolicy().Policy(r.identity.MachineID)
 }
 
 // clock lit l'horloge de la machine : l'heure et l'horloge monotone.

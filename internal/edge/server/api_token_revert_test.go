@@ -280,10 +280,10 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheRevertBound(t *testing.T) {
 	b := newTokenRevertBench(t)
 	b.first(t)
 	b.shipped(t, agentwire.ActionSucceeded, withAppImage("ghcr.io/x/cloud", "1"))
-	noExpiry := 0
+	weekLived := 7
 	requests := map[string]apitoken.Request{
 		"every verb":       {Verbs: allVerbIDs()},
-		"no expiry":        {Verbs: []string{tokenRevertVerb}, Days: &noExpiry},
+		"one week":         {Verbs: []string{tokenRevertVerb}, Days: &weekLived},
 		"reach of machine": {Verbs: []string{tokenRevertVerb}, Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 	}
 	before := b.updateRuns(t)

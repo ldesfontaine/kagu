@@ -127,7 +127,6 @@ func TestAPITokens_DeleteAllCountsOnlyTheLiveOnes(t *testing.T) {
 	now := time.Unix(10_000, 0)
 	for _, token := range []apitoken.Token{
 		newAPIToken("live", "h1", now.Add(time.Hour)),
-		newAPIToken("forever", "h2", time.Time{}),
 		newAPIToken("expired", "h3", now.Add(-time.Hour)),
 	} {
 		if err := db.InsertAPIToken(ctx, token); err != nil {
@@ -135,7 +134,7 @@ func TestAPITokens_DeleteAllCountsOnlyTheLiveOnes(t *testing.T) {
 		}
 	}
 	revoked, err := db.DeleteAllAPITokens(ctx, now)
-	if err != nil || revoked != 2 {
+	if err != nil || revoked != 1 {
 		t.Fatalf("revoked %d, %v", revoked, err)
 	}
 	if listed, _ := db.ListAPITokens(ctx); len(listed) != 0 {
@@ -149,7 +148,6 @@ func TestAPITokens_PurgeRemovesOnlyTheExpired(t *testing.T) {
 	now := time.Unix(10_000, 0)
 	for _, token := range []apitoken.Token{
 		newAPIToken("live", "h1", now.Add(time.Hour)),
-		newAPIToken("forever", "h2", time.Time{}),
 		newAPIToken("expired", "h3", now.Add(-time.Hour)),
 	} {
 		if err := db.InsertAPIToken(ctx, token); err != nil {
@@ -160,7 +158,7 @@ func TestAPITokens_PurgeRemovesOnlyTheExpired(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed, _ := db.ListAPITokens(ctx)
-	if len(listed) != 2 {
+	if len(listed) != 1 {
 		t.Fatalf("left: %+v", listed)
 	}
 	for _, token := range listed {
@@ -234,15 +232,12 @@ func TestMigration023_KeepsExistingTokensEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	token, err := db.GetAPIToken(ctx, "h")
-	if err != nil {
-		t.Fatal(err)
+	// La 097 n'a pas encore joué : on lit les colonnes de la 023 telles quelles.
+	if limited := count(t, db, `SELECT machines_limited + guests_limited FROM api_tokens WHERE id = 'avant'`); limited != 0 {
+		t.Fatalf("un jeton d'avant est limité")
 	}
-	if token.Reach.IsLimited() || len(token.Reach.Machines) != 0 || len(token.Reach.Guests) != 0 {
-		t.Fatalf("un jeton d'avant est limité : %+v", token.Reach)
-	}
-	if len(token.Verbs) != 1 || token.Verbs[0] != "probe.pause" {
-		t.Fatalf("verbes %v", token.Verbs)
+	if verbs := text(t, db, `SELECT group_concat(verb) FROM api_token_verbs WHERE token_id = 'avant'`); verbs != "probe.pause" {
+		t.Fatalf("verbes %v", verbs)
 	}
 	for _, table := range []string{"api_token_machines", "api_token_guests"} {
 		if rows := count(t, db, `SELECT COUNT(*) FROM `+table); rows != 0 {

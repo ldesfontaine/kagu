@@ -263,8 +263,8 @@ func TestDefault_EveryVerbHasARealReverse(t *testing.T) {
 }
 
 func TestDefault_AcknowledgeStaysWithTheOperator(t *testing.T) {
-	if _, found := Default.Lookup("alert.acknowledge"); found {
-		t.Fatal("alert.acknowledge has no reverse: it must not be offered")
+	if acknowledge, found := Default.Lookup("alert.acknowledge"); !found || acknowledge.Token || acknowledge.Level < 3 {
+		t.Fatalf("alert.acknowledge has no reverse: it must be registered closed to tokens, got %+v %v", acknowledge, found)
 	}
 }
 
@@ -273,8 +273,8 @@ func TestByRoute_FindsTheVerbOfARoute(t *testing.T) {
 	if !ok || found.ID != "probe.pause" {
 		t.Fatalf("got %+v %v", found, ok)
 	}
-	if _, ok := Default.ByRoute("DELETE /api/probes/{id}"); ok {
-		t.Fatal("a deletion without confirmation is a verb")
+	if deletion, ok := Default.ByRoute("DELETE /api/probes/{id}"); !ok || deletion.Token {
+		t.Fatalf("a deletion without confirmation is registered closed to tokens, got %+v %v", deletion, ok)
 	}
 }
 
@@ -305,9 +305,11 @@ func TestDefault_ResticVerbsAreTheFourOfTheTicketAndNoWrite(t *testing.T) {
 		if strings.HasPrefix(offered.ID, "restic.") && !offered.Token && offered.Level < 3 {
 			t.Errorf("%s : un verbe restic fermé aux jetons est de niveau 3 ou 4", offered.ID)
 		}
+		// Un geste fermé aux jetons s'inscrit aussi (R-A4-1) : seul un verbe
+		// ouvert ne touche à rien de cela.
 		route := strings.ToLower(offered.Route)
 		for _, forbidden := range []string{"retain", "forget", "prune", "restic-target", "retention"} {
-			if strings.Contains(route, forbidden) {
+			if offered.Token && strings.Contains(route, forbidden) {
 				t.Errorf("%s : la route %s ouvre %s à un jeton", offered.ID, offered.Route, forbidden)
 			}
 		}

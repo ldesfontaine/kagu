@@ -36,8 +36,8 @@ func init() {
 // environnement qui existe (environment_id), le principal d'un projet créé du
 // même geste (project_name), ou nulle part ; il n'écrit que dans la base
 // (R-C1-4) et se défait par lui-même. Il se juge au départ et à l'arrivée
-// (Into) : jusqu'à la portée par environnement, tout jeton limité est refusé
-// (QA-26). Un projet neuf n'est dans aucune portée : project.create est
+// (Into) : un jeton limité par environnement juge l'arrivée sur ses
+// environnements, un jeton limité aux machines est refusé (QA-26). Un projet neuf n'est dans aucune portée : project.create est
 // refusé à tout jeton limité, et son inverse est project.delete, à
 // confirmer : ses services observés deviennent non rangés, ce qu'aucun geste
 // ne rend à l'identique.
@@ -73,9 +73,9 @@ func init() {
 // inverse, environment.delete, est à confirmer : ses déclarations partent
 // avec lui et le recréer ne les rend pas (R-A4-4). Il ne se retire que tant
 // qu'aucun de ses services n'a quitté « declared » (R-C2-10), et jamais le
-// principal (R-C1-1). Ni l'un ni l'autre n'est dans une portée limitée : un
-// environnement n'est porté par aucune machine, tout jeton limité est
-// refusé jusqu'à la portée par environnement (QA-26).
+// principal (R-C1-1). Un jeton limité par environnement les juge sur ses
+// environnements (R-A4-5) ; un environnement n'est porté par aucune machine,
+// un jeton limité aux seules machines est refusé (QA-26).
 func init() {
 	Default.MustRegister(Verb{
 		ID: CreateEnvironment, Route: "POST /api/directory/projects/{id}/environments", Params: []string{"id"},
@@ -147,15 +147,26 @@ func init() {
 		Level: 1, Token: true, Order: agentwire.KindDockerStart, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	// Revenir à une version (D2, R-D2-3) : redéployer l'instantané d'une
-	// ancienne version, visée par son seul rang. Il se défait en revenant à
-	// la version quittée. Borné comme service.declare (R-D2-13, R-GESTE-5) :
+	// ancienne version, visée par son seul rang. Il se défait en redéployant
+	// (service.deploy, D2 : les deux se nomment l'un l'autre). Borné comme service.declare (R-D2-13, R-GESTE-5) :
 	// le serveur compare la version visée à l'active (deploy.RevertChangesOf)
 	// à chaque requête d'un jeton ; au-delà des versions et empreintes
 	// d'images, une demande. Niveau 1 à l'écran.
 	Default.MustRegister(Verb{
 		ID: RevertService, Route: "POST /api/directory/services/{id}/actions/revert", Params: []string{"id"}, Body: []string{"number"},
-		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: RevertService,
+		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: DeployService,
 		Level: 1, Token: true, Bounded: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
+	// Déployer (D8, R-D8-1) : la déclaration telle quelle, ou après avoir changé
+	// la version et l'empreinte d'unités déjà déclarées (units). Un jeton envoie
+	// toujours l'empreinte (R-D8-3) et jamais une image ni une commande
+	// (R-D8-12). Le premier déploiement envoie docker.deploy, les suivants
+	// docker.update ; le registre nomme le genre d'un redéploiement, le plus
+	// courant. Il se défait par service.revert.
+	Default.MustRegister(Verb{
+		ID: DeployService, Route: "POST /api/directory/services/{id}/actions/deploy", Params: []string{"id"}, Body: []string{"units"},
+		Target: TargetService, Label: "api_token.verb_service_deploy", Summary: "api_token.verb_service_deploy_text", Reverse: RevertService,
+		Level: 1, Token: true, VersionsOnly: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	// Revenir aussi aux données d'avant (R-VIE-10, R-D2-14) : le service
 	// s'arrête, l'état présent est gardé, la dernière sauvegarde d'avant le
