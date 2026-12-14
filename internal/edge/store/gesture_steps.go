@@ -117,7 +117,7 @@ func chainSubject(subject string) string {
 // partis, chacun avec son run ; vide s'il n'a pas commencé.
 func (db *DB) ChainSteps(ctx context.Context, subject string) ([]action.LinkStep, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT key, state, run_id, at FROM gesture_steps WHERE subject = ? ORDER BY position`, chainSubject(subject))
+		SELECT key, state, run_id, detail, at FROM gesture_steps WHERE subject = ? ORDER BY position`, chainSubject(subject))
 	if err != nil {
 		return nil, fmt.Errorf("list chain steps: %w", err)
 	}
@@ -128,7 +128,7 @@ func (db *DB) ChainSteps(ctx context.Context, subject string) ([]action.LinkStep
 // maillon, dans l'ordre où ils sont partis ; vide s'il n'est d'aucun.
 func (db *DB) ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkStep, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT key, state, run_id, at FROM gesture_steps
+		SELECT key, state, run_id, detail, at FROM gesture_steps
 		WHERE subject = (SELECT subject FROM gesture_steps WHERE run_id = ? AND substr(subject, 1, ?) = ? LIMIT 1)
 		ORDER BY position`, runID, len(chainSubjectPrefix), chainSubjectPrefix)
 	if err != nil {
@@ -140,30 +140,33 @@ func (db *DB) ChainStepsOfRun(ctx context.Context, runID string) ([]action.LinkS
 func scanLinkStep(row scanner) (action.LinkStep, error) {
 	var link action.LinkStep
 	var runID sql.NullString
+	var detail string
 	var at int64
-	if err := row.Scan(&link.Key, &link.State, &runID, &at); err != nil {
+	if err := row.Scan(&link.Key, &link.State, &runID, &detail, &at); err != nil {
 		return action.LinkStep{}, err
 	}
 	link.RunID = runID.String
+	link.Refusal, link.Names = action.ReadDetail(detail)
 	link.At = time.Unix(at, 0)
 	return link, nil
 }
 
 // SetChainStep écrit l'étape d'un maillon : elle remplace celle de même clé,
-// ou s'ajoute à la fin du parcours. Le détail reste vide : le run d'un maillon
-// est un fait du serveur, il va dans run_id (NULL quand il est vide).
+// ou s'ajoute à la fin du parcours. Le run d'un maillon est un fait du
+// serveur, il va dans run_id (NULL quand il est vide) ; le détail ne garde que
+// le refus d'un envoi (LinkStep.Detail), vide sinon.
 func (db *DB) SetChainStep(ctx context.Context, subject string, link action.LinkStep) error {
 	return db.inTx(ctx, "chain step", func(tx *sql.Tx) error {
 		updated, err := tx.ExecContext(ctx, `
-			UPDATE gesture_steps SET state = ?, run_id = ?, at = ? WHERE subject = ? AND key = ?`,
-			string(link.State), nullableString(link.RunID), link.At.Unix(), chainSubject(subject), string(link.Key))
+			UPDATE gesture_steps SET state = ?, run_id = ?, detail = ?, at = ? WHERE subject = ? AND key = ?`,
+			string(link.State), nullableString(link.RunID), link.Detail(), link.At.Unix(), chainSubject(subject), string(link.Key))
 		if err != nil {
 			return fmt.Errorf("update chain step: %w", err)
 		}
 		if count, err := updated.RowsAffected(); err != nil || count > 0 {
 			return err
 		}
-		written := step.Step{Key: link.Key, State: link.State, At: link.At}
+		written := step.Step{Key: link.Key, State: link.State, Detail: link.Detail(), At: link.At}
 		if err := appendStep(ctx, tx, chainSubject(subject), written, link.RunID); err != nil {
 			return fmt.Errorf("append chain step: %w", err)
 		}
