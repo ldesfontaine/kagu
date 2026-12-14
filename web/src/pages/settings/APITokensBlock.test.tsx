@@ -27,6 +27,7 @@ function token(over: Partial<APIToken>): APIToken {
     name: "agent",
     masked: "kgk_ab…",
     scope: "read",
+    usage: "agent",
     verbs: [],
     machines: null,
     guests: null,
