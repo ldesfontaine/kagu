@@ -101,6 +101,16 @@ func CheckStateDirOwnedBy(opened *os.Root, path string, owner uint32) error {
 	return checkStateDirFor(opened, path, owner)
 }
 
+// CheckDirOwnedBy juge qu'un dossier ouvert (opened, sur path) n'est
+// modifiable que par owner et root : chaque dossier du chemin, liens compris,
+// leur appartient et n'est inscriptible ni par le groupe ni par les autres. Un
+// dossier d'où root lit une version à poser (R-A5-10) se juge ainsi, avec
+// owner à 0.
+func CheckDirOwnedBy(opened *os.Root, path string, owner uint32) error {
+	_, err := checkOpenedDir(opened, path, owner)
+	return err
+}
+
 // checkStateFile juge le fichier qui porte les droits : à root ou à l'agent,
 // non inscriptible par d'autres. Un état déplacé à la main garde les fichiers
 // de qui l'avait remplacé ; un dossier à root ne suffit pas. Absent : rien à

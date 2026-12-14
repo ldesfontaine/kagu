@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/update"
+	"github.com/ldesfontaine/kagu/internal/kit/ratelimit"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
 )
@@ -25,6 +26,11 @@ const (
 	// et tirages uniques. Chaque suivi est une seconde connexion,
 	// hors du plafond du direct.
 	maxLogStreams = 16
+	// Parmi elles, ce que les jetons tiennent ensemble : les quatre autres
+	// restent à l'opérateur, qu'un jeton ne prive jamais de ses journaux
+	// (A-6). La réservation est ici : l'agent ne sait pas qui lit, il borne
+	// ses propres suivis (R-A4-22).
+	maxTokenLogStreams = 12
 	// Le code que l'agent rend aussi (dockerwatch.LogsBusy) : un agent déjà
 	// installé garde son nom, le catalogue le traduit sous cette clé.
 	codeLogsBusy    = "service.logs_busy"
@@ -304,11 +310,12 @@ func (s *Server) getContainerLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.takeLogSlot() {
+	release, taken := s.takeLogSlot(r)
+	if !taken {
 		s.apiRefuse(w, http.StatusServiceUnavailable, codeLogsBusy)
 		return
 	}
-	defer s.releaseLogSlot()
+	defer release()
 	lines, err := s.containers.FetchLogs(r.Context(), item.ID, tailOf(r))
 	if err != nil {
 		s.writeLogsError(w, r, err)
@@ -326,11 +333,12 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.takeLogSlot() {
+	release, taken := s.takeLogSlot(r)
+	if !taken {
 		s.apiRefuse(w, http.StatusServiceUnavailable, codeLogsBusy)
 		return
 	}
-	defer s.releaseLogSlot()
+	defer release()
 	r, stop, err := s.bindStreamToSession(r)
 	if err != nil {
 		s.apiInternalError(w, r, err)
@@ -379,23 +387,34 @@ func (s *Server) streamContainerLogs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// takeLogSlot réserve une des seize lectures de journaux ; faux quand
-// elles sont toutes prises. La comparaison et l'incrément se font d'un
-// seul geste, sans quoi deux demandes passeraient sur la dernière place.
-func (s *Server) takeLogSlot() bool {
-	for {
-		taken := s.logStreams.Load()
-		if taken >= maxLogStreams {
-			return false
-		}
-		if s.logStreams.CompareAndSwap(taken, taken+1) {
-			return true
-		}
+// takeLogSlot réserve une des seize lectures de journaux, et rend de quoi la
+// rendre ; faux quand elles sont toutes prises. Une lecture par jeton prend en
+// plus une des douze que les jetons se partagent : les autres places restent
+// à l'opérateur (A-6). Chaque réservation se fait d'un seul geste (Slots), sans
+// quoi deux demandes passeraient sur la dernière place.
+func (s *Server) takeLogSlot(r *http.Request) (release func(), taken bool) {
+	if _, byToken := apiTokenFrom(r.Context()); !byToken {
+		return s.takeLogSlots(s.logSlots)
 	}
+	return s.takeLogSlots(s.tokenLogSlots, s.logSlots)
 }
 
-func (s *Server) releaseLogSlot() {
-	s.logStreams.Add(-1)
+// takeLogSlots prend une place dans chaque jeu, dans l'ordre ; une qui manque
+// rend celles déjà prises.
+func (s *Server) takeLogSlots(sets ...*ratelimit.Slots) (release func(), taken bool) {
+	for i, slots := range sets {
+		if !slots.Take() {
+			for _, held := range sets[:i] {
+				held.Release()
+			}
+			return nil, false
+		}
+	}
+	return func() {
+		for _, slots := range sets {
+			slots.Release()
+		}
+	}, true
 }
 
 // writeJSONEvent pousse un événement SSE dont le contenu est du JSON sur

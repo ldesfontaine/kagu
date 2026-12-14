@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -211,7 +210,7 @@ func SaveIdentity(stateDir *os.Root, identity Identity) error {
 // migrate » les efface), et l'identité écrite les porte. Un fichier absent
 // (un test) s'écrit tel quel.
 func saveKeepingRootFields(stateDir *os.Root, identity Identity) (Identity, error) {
-	unlock, err := lockFile(stateDir, identityLockFile, nil)
+	unlock, err := fsx.Lock(stateDir, identityLockFile, nil)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -227,7 +226,7 @@ func saveKeepingRootFields(stateDir *os.Root, identity Identity) (Identity, erro
 // migrate » (ce qu'il efface) ne s'écrasent jamais l'un l'autre. Rend
 // l'identité écrite. Quand owner n'est pas nil, le fichier lui est donné.
 func UpdateIdentity(stateDir *os.Root, owner *fsx.Owner, change func(*Identity) error) (Identity, error) {
-	unlock, err := lockFile(stateDir, identityLockFile, owner)
+	unlock, err := fsx.Lock(stateDir, identityLockFile, owner)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -250,30 +249,6 @@ func UpdateIdentity(stateDir *os.Root, owner *fsx.Owner, change func(*Identity) 
 		return Identity{}, fmt.Errorf("write identity: %w", err)
 	}
 	return identity, nil
-}
-
-// lockFile prend le verrou exclusif d'un fichier que deux écrivains
-// pourraient réécrire ensemble (flock sur name, un fichier à côté, 0600) ;
-// unlock le rend. Le verrou tombe avec le processus. L'identité et la
-// politique se verrouillent ainsi.
-func lockFile(dir *os.Root, name string, owner *fsx.Owner) (unlock func(), err error) {
-	lock, err := dir.OpenFile(name, os.O_RDWR|os.O_CREATE, identityMode)
-	if err != nil {
-		return nil, fmt.Errorf("open lock %s: %w", name, err)
-	}
-	// Créé par root, le verrou de l'identité appartient pourtant au compte de
-	// l'agent : sans quoi l'agent ne pourrait plus l'ouvrir.
-	if owner != nil {
-		if err := lock.Chown(owner.UID, owner.GID); err != nil {
-			_ = lock.Close()
-			return nil, fmt.Errorf("chown lock %s: %w", name, err)
-		}
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil { // #nosec G115 -- un descripteur tient dans un int.
-		_ = lock.Close()
-		return nil, fmt.Errorf("lock %s: %w", name, err)
-	}
-	return func() { _ = lock.Close() }, nil
 }
 
 func (id Identity) sign(payload []byte) []byte {

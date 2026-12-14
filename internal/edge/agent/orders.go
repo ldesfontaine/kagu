@@ -183,12 +183,7 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 // « agent grant » ou un « agent trust » vaille dès l'ordre suivant, et
 // qu'une clé gardée échue tombe. Appelé sous le verrou de l'agent.
 func (r *orderRunner) policy() agentpolicy.Policy {
-	applied := r.reloadPolicy()
-	machineID := r.identity.MachineID
-	if applied.MachineID != "" {
-		machineID = applied.MachineID
-	}
-	return agentpolicy.Policy{MachineID: machineID, ServerKeys: applied.ServerKeys, Rights: applied.Rights, Anchors: applied.Anchors}
+	return r.reloadPolicy().Policy(r.identity.MachineID)
 }
 
 // clock lit l'horloge de la machine : l'heure et l'horloge monotone.

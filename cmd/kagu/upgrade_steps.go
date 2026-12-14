@@ -510,6 +510,9 @@ func (r *upgradeRun) placeVersion(ctx context.Context, needed uint64) error {
 		r.state.RetiredKey = r.state.RetiredKey || imported.RetiredKey
 	}
 	if err == nil {
+		err = r.noteRootRetirement()
+	}
+	if err == nil {
 		return nil
 	}
 	if removeErr := os.RemoveAll(filepath.Join(r.paths.stagingDir, r.state.Target)); removeErr != nil {
@@ -527,6 +530,23 @@ func (r *upgradeRun) placeVersion(ctx context.Context, needed uint64) error {
 	if errors.As(err, &refused) {
 		return &stepFailure{reason: refused.Error(), todo: r.text.Get("upgrade.verify_todo")}
 	}
+	return err
+}
+
+// noteRootRetirement : une version qui retire la clé courante de ce binaire
+// la retire aussi dans la liste de root, que la porte et les copies signées
+// lisent (R-DROIT-10, Q-T14-01-1) : la liste du serveur est celle de serve,
+// l'état de l'agent celle de l'agent, aucune ne vaut pour root. Elle est
+// posée avant que rien ne soit remplacé : un retour arrière ne la défait pas.
+func (r *upgradeRun) noteRootRetirement() error {
+	if !r.state.RetiredKey {
+		return nil
+	}
+	keys, err := r.keys()
+	if err != nil {
+		return err
+	}
+	_, err = retireKeyForRoot(r.paths.policyDir, r.paths.policyOwner, keys.Current)
 	return err
 }
 

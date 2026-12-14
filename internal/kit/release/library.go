@@ -48,7 +48,7 @@ const (
 	libraryDirMode  = 0o750
 	libraryFileMode = 0o640
 	// Un binaire tient en dizaines de Mio ; au-delà, ce n'est pas le nôtre.
-	maxBinarySize = 256 << 20
+	MaxBinarySize = 256 << 20
 	// Le catalogue est du texte et de petites images ; il se lit en mémoire
 	// comme un binaire, sous une borne plus basse.
 	maxCatalogSize = 32 << 20
@@ -171,18 +171,7 @@ type Verified struct {
 // ont été vérifiés : celui qui les pose ne relit rien. Rien n'est rendu d'une
 // version qui ne passe pas.
 func ReadVerified(open Opener, keys Keys) (Verified, error) {
-	sums, err := readSmallFrom(open, brand.ReleaseSumsFile)
-	if err != nil {
-		return Verified{}, err
-	}
-	signature, err := readSmallFrom(open, brand.ReleaseSignatureFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Verified{}, fmt.Errorf("%w: %s", ErrSignatureMissing, brand.ReleaseSignatureFile)
-	}
-	if err != nil {
-		return Verified{}, err
-	}
-	signed, err := VerifySums(sums, signature, keys)
+	sums, signature, signed, err := readSignedSums(open, keys)
 	if err != nil {
 		return Verified{}, err
 	}
@@ -230,7 +219,7 @@ func (release Release) HasCatalog() bool {
 func readBinaries(open Opener, signed Release) (map[string][]byte, error) {
 	binaries := make(map[string][]byte, len(signed.Sums))
 	for _, name := range signed.BinaryNames() {
-		content, err := readListed(open, signed, name, maxBinarySize)
+		content, err := readListed(open, signed, name, MaxBinarySize)
 		if err != nil {
 			return nil, err
 		}
@@ -255,6 +244,9 @@ func readCatalog(open Opener, signed Release) ([]byte, error) {
 // readListed lit un fichier que la version liste, sous la borne limit, et
 // vérifie sa somme.
 func readListed(open Opener, signed Release, name string, limit int64) ([]byte, error) {
+	if _, listed := signed.Sums[name]; !listed {
+		return nil, fmt.Errorf("%w: %s", ErrNotListed, name)
+	}
 	file, err := open(name)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", name, err)
