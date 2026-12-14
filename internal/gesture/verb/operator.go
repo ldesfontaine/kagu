@@ -20,7 +20,7 @@ func init() {
 		// Donner ou retirer un accès : un jeton ne s'en donne pas un autre.
 		access = "api_token.verb_reason_access"
 		// Saisir un secret (D3) : aucun jeton ne pose de secret.
-		secret = "api_token.verb_reason_secret"
+		secret = "api_token.verb_reason_secret" // #nosec G101 -- une clé de catalogue, pas un secret.
 		// Destination, plan et rétention des sauvegardes (E3).
 		backup = "api_token.verb_reason_backup"
 		// La page publique d'un projet.
