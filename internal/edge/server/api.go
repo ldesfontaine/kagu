@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
@@ -118,10 +117,7 @@ func (s *Server) failed(w http.ResponseWriter, r *http.Request, err, notFound er
 			return true
 		}
 		reply := apiError{Error: key, Fix: fixOf(err)}
-		var missing *deploy.MissingVariablesError
-		if errors.As(err, &missing) {
-			reply.Variables = missing.Names
-		}
+		reply.Variables = refusal.NamesOf(err)
 		s.writeAPI(w, refusalStatus(err), reply)
 		return true
 	}
