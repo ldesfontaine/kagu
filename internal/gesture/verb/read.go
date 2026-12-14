@@ -41,7 +41,7 @@ type Reading struct {
 	Rows       []Rows
 	// Subject est la sorte de l'objet que le {id} de la route nomme (machine,
 	// service, container, probe, heartbeat, environment, project) : un jeton
-	// limité qui le vise hors de sa portée reçoit 404, avant toute lecture.
+	// limité qui le vise hors de sa portée reçoit 403 out_of_scope, avant toute lecture.
 	Subject string
 	// ByHandler dit que le handler juge lui-même ses objets contre la portée
 	// du jeton : un compte, une liste dont le total suit la portée.

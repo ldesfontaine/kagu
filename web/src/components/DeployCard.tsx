@@ -21,6 +21,7 @@ import { MissingRight } from "./MissingRight";
 import { Input, Field } from "./Field";
 import { Modal, ModalCancel } from "./Modal";
 import { Pill } from "./Pill";
+import { PlainText } from "./PlainText";
 import { ServiceUpdateNote } from "./ServiceUpdateNote";
 import "./DeployCard.scss";
 
@@ -172,7 +173,7 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
                 </span>
               </span>
               {run.reason !== "" && <span className="secondary">{reasonText(t, run.reason, run.fix)}</span>}
-              {run.output.length > 0 && <pre className="deploy-output secondary">{run.output.map((line) => line.line).join("\n")}</pre>}
+              {run.output.length > 0 && <PlainText className="deploy-output secondary" text={run.output.map((line) => line.line).join("\n")} />}
             </span>
           )
         }

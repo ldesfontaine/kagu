@@ -140,6 +140,8 @@ const (
 	// Le dossier d'une machine (G1) : GET /api/machines/{id}/diagnosis.
 	machineDiagnosisPrefix = "/api/machines/"
 	machineDiagnosisSuffix = "/diagnosis"
+	// Le dossier d'un service (G1) : GET /api/services/{id}/diagnosis.
+	serviceDiagnosisPrefix = "/api/services/"
 	// La fiche d'un service ; son onglet « Adresses » (…/adresses) n'existe que
 	// quand il a une adresse : une adresse en défaut y mène, un service dont la
 	// public_url n'a pas d'adresse reste sur la fiche.
@@ -336,6 +338,8 @@ func troubledServices(ctx context.Context, sources Sources, services []directory
 			Object: Object{Type: ObjectService, ID: service.ID, Name: service.Name},
 			Since:  service.UpdatedAt,
 			Screen: serviceScreen + service.ID,
+			// Le même suffixe : un seul nom pour le dossier.
+			Diagnosis: serviceDiagnosisPrefix + service.ID + machineDiagnosisSuffix,
 		})
 	}
 	return lines, nil

@@ -78,7 +78,7 @@ func TestAuditEvents_PurgeRemovesOnlyTheOlder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	purged, err := db.PurgeAuditEvents(ctx, now.Add(-audit.Retention))
+	purged, err := db.PurgeAuditEvents(ctx, now.Add(-audit.Retention), purgeEvent(now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,8 @@ func TestAuditEvents_PurgeRemovesOnlyTheOlder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if purged != 1 || len(left) != 1 || left[0].ObjectID != "kept" {
+	// Reste la ligne audit.purge, écrite avant l'effacement (R-A4-9).
+	if purged != 1 || len(left) != 2 || left[0].Action != audit.AuditPurge || left[1].ObjectID != "kept" {
 		t.Fatalf("purged %d, left %+v", purged, left)
 	}
 }

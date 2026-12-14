@@ -25,6 +25,7 @@ var responseTypes = map[string]reflect.Type{
 	"machine.exposure.read":    reflect.TypeFor[exposureResponse](),
 	"machine.maintenance.read": reflect.TypeFor[maintenanceJSON](),
 	"machine.diagnosis.read":   reflect.TypeFor[diagnosis.Document](),
+	"service.diagnosis.read":   reflect.TypeFor[diagnosis.ServiceDocument](),
 	"enrollment.progress.read": reflect.TypeFor[arrivalJSON](),
 	"firewall.list":            reflect.TypeFor[firewallsResponse](),
 	"firewall.read":            reflect.TypeFor[firewallDetailJSON](),

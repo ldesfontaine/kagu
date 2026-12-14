@@ -707,6 +707,13 @@ func (r *upgradeRun) updateAgentPolicy(context.Context) (step.State, string, err
 	if refreshed {
 		done = append(done, r.text.Get("upgrade.guard_copied"))
 	}
+	gateCopied, err := r.refreshGate()
+	if err != nil {
+		return "", "", err
+	}
+	if gateCopied {
+		done = append(done, r.text.Get("upgrade.gate_copied"))
+	}
 	laid, waiting, err := r.layDatabaseRight()
 	if err != nil {
 		return "", "", err
@@ -895,6 +902,23 @@ func (r *upgradeRun) refreshGuard() (bool, error) {
 		return false, nil
 	}
 	return true, writeSystemFile(r.paths.guardPath, binary, binaryMode)
+}
+
+// refreshGate recopie la porte root, si elle est posée, par le chemin de
+// « agent grant » (gate_install.go) : la version posée par upgrade est relue
+// et revérifiée au moment de la copie, avec les clés de root, jamais depuis
+// bin/ de l'agent (R-A5-10, R-B2-12).
+func (r *upgradeRun) refreshGate() (bool, error) {
+	if _, err := os.Lstat(r.paths.gate.target); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	err := r.paths.gate.install(copySource{from: r.state.Staged, to: r.state.Target})
+	if err != nil {
+		return false, r.explainVerification(err)
+	}
+	return true, nil
 }
 
 // readStaged relit la version posée par upgrade et la revérifie, au moment

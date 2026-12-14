@@ -157,6 +157,8 @@ func TestR_A4_17_AStagingTokenSeesNoObjectOfProductionInAnyList(t *testing.T) {
 			"/api/containers/" + bench.stagingContainer:                 http.StatusOK,
 			"/api/directory/services/" + bench.web + "/releases":        http.StatusForbidden,
 			"/api/directory/services/" + bench.stagingWeb + "/releases": http.StatusOK,
+			"/api/services/" + bench.web + "/diagnosis":                 http.StatusForbidden,
+			"/api/services/" + bench.stagingWeb + "/diagnosis":          http.StatusOK,
 			"/api/environments/" + bench.production:                     http.StatusForbidden,
 			"/api/environments/" + bench.staging:                        http.StatusOK,
 			"/api/directory/projects/" + bench.projectID:                http.StatusForbidden,
