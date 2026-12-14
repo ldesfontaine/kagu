@@ -1,0 +1,19 @@
+# /etc/systemd/system/kagu-gate.socket — la porte root : la socket que seul le
+# compte de l'agent peut ouvrir et dont seul son uid se fait servir (R-A5-1,
+# R-A5-5). « kagu agent grant » la pose avec l'unité qui suit, quand un droit
+# passe par la porte (terminal.host, network.private). Le groupe du compte de
+# l'agent ouvre la socket ; la porte juge l'uid du pair, jamais son groupe.
+[Unit]
+Description=Kagu (porte root)
+Documentation=https://github.com/ldesfontaine/kagu/blob/dev/docs/installation.md
+
+[Socket]
+ListenStream=/run/kagu-gate.sock
+SocketUser=root
+SocketGroup=kagu-agent
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

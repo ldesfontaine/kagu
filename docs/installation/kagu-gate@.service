@@ -1,0 +1,16 @@
+# /etc/systemd/system/kagu-gate@.service — une demande à la porte root, un
+# processus. Le binaire est la copie que root a posée depuis une version
+# signée (« kagu agent gate update »), jamais celle de l'état de l'agent.
+# Aucune connexion réseau : AF_INET et AF_INET6 n'y sont jamais ajoutés, même
+# pour qu'un shell « marche » (R-A5-11).
+[Unit]
+Description=Kagu (porte root, une demande)
+Documentation=https://github.com/ldesfontaine/kagu/blob/dev/docs/installation.md
+
+[Service]
+ExecStart=/usr/local/lib/kagu-agent/kagu-gate gate
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RuntimeMaxSec=2h

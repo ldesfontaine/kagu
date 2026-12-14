@@ -160,10 +160,12 @@ type setupRun struct {
 
 func runSetup(args []string) error {
 	run := setupRun{
-		out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), system: hostSetupSystem{},
+		out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(),
 		paths: systemSetupPaths(), place: agent.SystemPolicyPlace, audit: auditToSystemJournal, wait: setupWait, poll: setupPoll,
 		openSecret: openSilentTerminal, proxyWait: proxyWait, certificateWait: certificateWait,
 	}
+	// La copie de la porte suit l'adresse des versions que setup a reçue.
+	run.system = hostSetupSystem{agent.HostSystem{GateCopy: func() error { return newCopyHost(run.releasesURL).install(copySource{}) }}}
 	run.fetcher = resticFetcher{binary: run.paths.resticBinary}
 	return run.command(context.Background(), args)
 }

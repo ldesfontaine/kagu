@@ -96,6 +96,7 @@ Trait double : chiffré. Trait simple : en clair, mais sans quitter la machine.
 | Sonde | machine qui sonde → la cible | Celui de la cible : TLS si la sonde est en `https://` ou si une sonde TCP demande la poignée de main, rien sinon | Personne : une sonde n'est pas authentifiée, elle regarde du dehors comme n'importe qui. Un certificat refusé rend l'essai **dégradé**, jamais hors ligne, et la requête n'est pas rejouée. La chaîne est jugée par la machine qui sonde, avec les autorités qu'elle connaît |
 | Docker | agent → `/var/run/docker.sock` | Aucun : une socket Unix de la machine | Les droits Unix : le compte de l'agent est dans le groupe `docker` (ou l'agent est root), ce qui **équivaut à root** (« Ce qui manque encore »). `kagu serve` ne lit plus la socket : il n'a besoin ni de root ni du groupe `docker`. Le client ne connaît aucun verbe qui écrit |
 | Porte vzdump | agent d'un hôte Proxmox → `/run/kagu-vzdump.sock` (`backup.produce`) | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'uid du pair lu par le noyau (`SO_PEERCRED`) : root ou `kagu-agent`, personne d'autre. La porte ne lance que `vzdump`, aux options fixées (« `backup.produce=proxmox-vzdump` : la porte vzdump ») |
+| Porte root | agent → `/run/kagu-gate.sock` (`terminal.host`, `network.private` : « La porte root ») | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'**uid** du pair lu par le noyau (`SO_PEERCRED`) : celui de `kagu-agent`, jamais son groupe. Le compte du serveur, membre du groupe pour la socket des agents locaux, ouvre la socket et est refusé. Un geste né d'un ordre porte l'ordre signé tel quel : la porte le juge elle-même |
 | Agent | Traefik → Kagu | En clair, boucle locale | `X-Forwarded-*` cru seulement depuis `trusted_proxies`. `X-Forwarded-For` se lit de la droite : la source est la dernière entrée qui n'est pas un mandataire de confiance, ce que le client écrit à gauche ne compte pas |
 | Agent en dev | machine → `http://127.0.0.1` | Aucun, et c'est accepté : rien ne sort de la machine | Idem |
 | Agent sur un LAN | machine → `http://192.168.…` | **Refusé** par l'agent, sans exception (`-allow-plain` retiré, R-B1-13) | Un serveur distant se joint en `https://` |
@@ -192,6 +193,10 @@ dit comment. Une migration de plus part de `002`.
 | Toute machine, la machine Kagu comprise, `/var/lib/kagu-agent` | `bin/` et `update.json` | `bin/kagu-<version>` (la courante et la précédente, rien d'autre), les liens `bin/current` (ce que le lanceur exécute) et `bin/previous` (la version d'avant la dernière bascule), et le **marqueur** `update.json` : une mise à jour (ou un retour arrière) en attente de confirmation, avec son échéance, ou ce que le lanceur en a fait (« Comment un agent se met à jour », décision 9). Aucun secret : états, numéros de version, identifiant d'ordre | `0600` au compte de l'agent. Le marqueur disparaît à la confirmation, ou une fois son rapport livré au serveur ; un marqueur illisible est écarté |
 | Toute machine, la machine Kagu comprise, `/usr/local/lib/kagu-agent` | `kagu-guard` | Le **lanceur stable** : une copie du binaire, posée une fois par root (`root:root`, `0755`), que l'unité systemd lance. L'agent, qui écrit son état et `bin/`, ne le remplace jamais | Se repose à la main si le lanceur change (`GuardVersion`) ; l'agent le sait par la variable `KAGU_AGENT_GUARD` |
 | Un hôte Proxmox dont l'agent a `backup.produce=proxmox-vzdump`, `/etc/systemd/system` | `kagu-vzdump.socket`, `kagu-vzdump@.service` | La **porte vzdump** : la socket `/run/kagu-vzdump.sock`, et l'unité de root qu'elle lance par connexion (`kagu-guard vzdump-gate`). Aucune donnée, aucun secret | root, `0644`. Posées par `kagu agent grant`, retirées par `revoke` (« `backup.produce=proxmox-vzdump` : la porte vzdump ») ; la socket, `0660`, à root et au groupe du compte de l'agent, disparaît avec l'unité |
+| Toute machine dont l'agent a un droit qui passe par la porte root, `/etc/systemd/system` | `kagu-gate.socket`, `kagu-gate@.service` | La **porte root** : la socket `/run/kagu-gate.sock` (`Accept=yes`, 8 connexions au plus) et l'unité de root par connexion (`kagu-gate gate`, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`). Aucune donnée, aucun secret | root, `0644`, posées par `kagu agent grant` après la copie, retirées par `revoke` du dernier droit ; la socket, `0660`, à root et au groupe du compte de l'agent (« La porte root ») |
+| Idem, `/usr/local/lib/kagu-agent` | `kagu-gate` | La **copie de la porte** : le binaire de la version signée, posé par root (`root:root`, `0755`) par `grant` ou `kagu agent gate update`, vérifié au moment de la copie. Jamais copiée depuis l'état de l'agent | Se met à jour par `gate update`, jamais par l'agent. Retirée avec la porte |
+| Idem, `/var/lib/kagu-gate` (à root, `0700`) | `served.json`, `served.lock`, `release-floor` | Les `run_id` que la porte a servis avec l'échéance de chacun, et l'**horizon** (l'heure de la dernière purge) ; le verrou que se disputent les processus de la porte ; le plancher de sécurité de la copie (`vX.Y.Z`) | `0600` ; un dossier qui n'est pas à root ou que d'autres ouvrent n'est pas cru. Aucun secret |
+| Toute machine passée par `agent policy migrate`, `/etc/kagu-agent` (à root, `0755`) | `release-keys-retired` | Les clés de version que **root** ne croit plus, une par ligne : la sienne, posée par `upgrade` (une version de secours retire la courante) ou par `kagu agent trust add retired-release-key <clé>`. Lue par `gate update` et `grant`, jamais celle de l'état de l'agent | `0600` à root, dans un dossier à root : l'agent ne l'écrit pas. Une clé retirée n'y revient jamais ; une liste qui ne se lit pas ne laisse rien croire |
 | Hôte Proxmox, `/var/lib/kagu-agent` | `proxmox.json` | Le jeton Proxmox **local** de l'agent : identifiant, **secret** et empreinte du certificat (`token_id`, `secret`, `fingerprint`), posé par `sudo kagu agent proxmox-token`, retiré par `revoke` du dernier droit `proxmox.*`, jamais envoyé ni stocké par le serveur | `0600`, au compte de l'agent ; sans lui les droits `proxmox.*` sont indisponibles (« Comment un hôte Proxmox agit »). Le secret est en clair dans ce fichier : le protège le compte, pas un chiffrement |
 | Un hôte Proxmox dont l'agent a `backup.produce`, `/var/lib/kagu-agent/produce/` | `<préfixe>-AAAAMMJJ-HHMMSS.tar.age.raw`, puis `….tar.age` | Les archives en cours de production : le flux brut de `vzdump` (compressé `zstd`, **en clair**), puis le même emballé dans un `tar` et chiffré pour la clé publique du trousseau ; les deux coexistent avant l'envoi, d'où **deux fois** la plus grosse VM compressée. L'agent refuse de commencer sous 1 Gio libre (`disk_full`) | `0700` et `0600`, au compte de l'agent. Vidé à la fin de **chaque** ordre, réussi ou non, et au démarrage de l'agent (un arrêt en pleine production ne laisse rien). Créé par l'agent s'il manque. Le clair de la VM ne quitte jamais cet hôte |
 
@@ -964,7 +969,8 @@ redit s'il manque ; jamais un prérequis dit posé quand il ne l'est pas :
 | Jeton Proxmox à poser | Hôte Proxmox VE, un droit `proxmox.*` d'après (`knownRight.proxmoxToken`), et pas de `proxmox.json` dans l'état | Dit la commande `sudo kagu agent proxmox-token` (`machine.ProxmoxTokenLine`) ; rien n'est posé |
 | Jeton Proxmox retiré | Plus aucun droit `proxmox.*`, et le jeton, le compte `kagu-agent@pve`, le rôle `KaguAgent` (lus par `pveum … list`, sur un hôte Proxmox VE) ou `proxmox.json` sont là | `pveum user token remove`, `pveum user delete`, `pveum role delete`, pour ce qui existe, puis le fichier ôté de l'état. Sans relance de l'agent : il relit le fichier à chaque ordre |
 | Relance | Un groupe ou un drop-in a changé, ou l'ancienne règle sudo a été retirée | `systemctl daemon-reload`, puis `systemctl try-restart kagu-agent.service` (rien si l'agent ne tourne pas) ; une montée de service coupée reprend au démarrage (`resumeUpdates`) |
-| Porte root | Un droit posé passe par elle (`terminal.host`, `network.private`) | Dit « porte root : étape 14 » ; rien n'est posé. Jamais `NoNewPrivileges=false`, ni `sudoers` ni `produce.conf` (QA-14). `backup.produce` n'en est plus : il a la porte vzdump |
+| Porte root posée | Un droit d'après passe par elle (`terminal.host`, `network.private` : `agentpolicy.RootGateRights`), et ses deux unités sont absentes ou différentes, ou sa copie manque. Pas pour un agent en root | La copie signée d'abord, si elle manque (`System.InstallGate` : « La porte root »), puis `kagu-gate.socket` (groupe du compte de l'agent) et `kagu-gate@.service`, `daemon-reload`, `enable` et `restart` de la socket. Une copie déjà là n'est pas recopiée : `gate update` la met à jour. Sans relance de l'agent. Jamais `NoNewPrivileges=false`, ni `sudoers` ni `produce.conf` (QA-14) |
+| Porte root retirée | Plus aucun droit d'après n'y passe, et une unité ou la copie est là | `systemctl disable --now kagu-gate.socket`, les deux unités et la copie ôtées, `daemon-reload`. `backup.produce` n'en est pas : il a la porte vzdump jusqu'à T14-02 |
 
 Un pas qui échoue arrête la suite (pas de relance sur un système à moitié
 prêt) : la politique reste écrite, ce qui est posé se dit avec `✓`, et la
@@ -999,6 +1005,65 @@ voit le droit tomber jusqu'à 15 s plus tard (la relecture), et il pré-juge
 avec ce que l'agent a rapporté. Après un redémarrage, l'horloge monotone ne
 se compare plus : une horloge avancée avant la pose puis remise à l'heure
 après un redémarrage fait tomber le droit trop tôt, jamais trop tard.
+
+### La porte root
+
+Une petite unité de root, réveillée par `/run/kagu-gate.sock`, qui juge une
+demande et la sert, une connexion pour un processus (`kagu gate`, lancé par
+`kagu-gate@.service` depuis la copie `/usr/local/lib/kagu-agent/kagu-gate`).
+Elle n'ouvre aucune connexion réseau : l'unité ne laisse que `AF_UNIX` et
+`AF_NETLINK`, et un test le garde (`TestR_A5_1_…`). Elle est posée par `grant`
+quand un droit passe par elle (`terminal.host`, `network.private`), retirée par
+`revoke` du dernier. Cette étape pose la porte, son dialogue et son jugement ;
+les gestes eux-mêmes (le shell, le réseau privé, la lecture des clés, `vzdump`)
+viennent un par un (T14-02 et suivants) : sans eux, `hello` rend la liste vide
+et tout geste de la liste est refusé `not_implemented`.
+
+| Étape | Ce que la porte fait | Où c'est écrit |
+| --- | --- | --- |
+| 1. Le pair | `peercred.Peer` lit l'**uid** du pair ; seul celui de `kagu-agent` passe (`gate_denied` sinon). Un compte introuvable refuse | `internal/edge/gate` |
+| 2. La demande | Une ligne JSON `{"gesture": …, "order": …}`, lue par le lecteur strict de l'agent (`agentwire.StrictDecode`), 1 Mio au plus, 10 s pour arriver. `hello` rend la version et les gestes servis ; les cinq gestes sont une liste fermée (`shell`, `network.private.apply`, `network.private.status`, `ssh_keys.read`, `vzdump`), tout autre nom est refusé `unknown_gesture` | idem |
+| 3. L'ordre | Un geste né d'un ordre porte l'ordre signé tel quel. `judge.Judge` refait tout : signature avec les clés de la politique de root (`/etc/kagu-agent/policy.toml`, jamais `identity.json`), machine, échéance, lecture stricte, droit et son échéance, ancres. La porte n'a aucune fonction de jugement à elle (un test le garde) ; une politique illisible refuse tout geste né d'un ordre | idem, `agent.ReadPolicyForGate` |
+| 4. Le rejeu | La porte tient sa liste des `run_id` servis (`/var/lib/kagu-gate/served.json`) : un `run_id` revu est refusé `replayed`. La liste est purgée après l'échéance de chaque ordre ; l'**horizon** est l'heure de la dernière purge : un ordre dont l'échéance n'est pas après lui est refusé même si son `run_id` n'y est plus (une horloge reculée ne fait pas revivre un ordre gardé). La liste s'écrit **avant** que le geste ne s'exécute ; si elle ne s'écrit pas (disque plein), la porte refuse `state_unwritable` | `served.go` |
+| 5. La trace | Chaque demande laisse deux lignes au journal du système (`authpriv`) : « accepted » avant l'exécution, puis le résultat ; un refus n'en laisse qu'une. `gesture`, `actor` (celui de l'ordre, ou l'uid du pair), `run_id`, `level`, `result`, chacun entre guillemets | `auditToSystemJournal` |
+
+**D'où vient la copie.** `grant` (première pose) et `kagu agent gate update
+[--to <version>] [--from <dossier>] [--yes]` suivent le même chemin
+(`cmd/kagu/gate_install.go`) : `SHA256SUMS`, sa signature et le binaire de
+l'architecture, lus à l'adresse des versions (HTTPS, `KAGU_RELEASES` ou
+l'adresse par défaut) ou dans un dossier à root (`--from` : chaque dossier du
+chemin à root et fermé en écriture, sinon `source_unsafe`). La signature se
+vérifie avec les clés **embarquées dans `/usr/local/bin/kagu`** (le binaire de
+root), moins celles que root a retirées ; puis la somme du binaire. Sont
+refusés : une signature qui ne vaut pas ou un binaire qui n'est pas le signé
+(`signature_invalid`), une version plus basse que la copie en place
+(`downgrade`), sous le plancher noté par root (`below_floor`), autre que celle
+demandée (`version_mismatch`). Les octets écrits sont ceux qui ont été
+vérifiés, dans un fichier temporaire du même dossier renommé. **Jamais** le
+binaire de `/var/lib/kagu-agent/bin/` : le compte de l'agent le réécrit, et
+« le plus récent présent sur la machine » serait le binaire de l'attaquant
+(N-H1). `gate update` montre ce qu'il change (binaire visé, version en place,
+version signée, empreinte), demande `[o/N]` comme `grant` ; sans terminal ni
+`--yes`, il n'écrit rien ; avec un terminal, `--yes` est ignoré.
+
+**Les clés de version que root ne croit plus.** Chaque compte tient sa liste :
+l'agent dans son état, le serveur dans `state_dir`, root dans
+`/etc/kagu-agent/release-keys-retired`. Celle de root est écrite par
+`kagu upgrade` (une version signée par la clé de secours retire la courante du
+binaire) ou par `kagu agent trust add retired-release-key <clé>` (confirmé
+`[o/N]`, journalisé) ; `trust list` la dit. La copie de la porte ne lit que
+celle-là : l'état de l'agent est au compte que la porte doit tenir à distance.
+Une clé retirée ne revient pas (ni `remove` ni `set`). Ce que ça coûte : un
+fichier et un geste de plus à tenir, et une machine distante où personne ne
+lance `trust` croit encore une clé que le serveur et l'agent ne croient plus.
+
+**Le plancher de la copie.** `/var/lib/kagu-gate/release-floor` : le plancher
+signé de la version posée, qui ne descend jamais, comme celui de l'agent
+(`release.ReadFloor`, `release.RaiseFloor`).
+
+Ce qui n'est pas là : le rapport de la version de la porte au serveur
+(`agents.gate_version`, sa migration) et le lanceur stable posé par ce même
+chemin (ses lignes d'installation restent celles de B1, `GuardInstallLines`).
 
 ### Les ancres de confiance locales
 
