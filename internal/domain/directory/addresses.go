@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
@@ -55,6 +56,10 @@ func (d *Directory) judgeAddresses(ctx context.Context, service Service, address
 	if err != nil {
 		return nil, err
 	}
+	machine.SSOHosts, err = d.ssoHostsOf(ctx, service.MachineID)
+	if err != nil {
+		return nil, err
+	}
 	inMain, err := d.InMainEnvironment(ctx, service)
 	if err != nil {
 		return nil, err
@@ -69,6 +74,29 @@ func (d *Directory) judgeAddresses(ctx context.Context, service Service, address
 	}
 	d.changed()
 	return addresses, nil
+}
+
+// ssoHostsOf rend les hôtes des adresses des services de la machine qui
+// fournissent sso : les seuls où une adresse SSO peut renvoyer ses visiteurs.
+func (d *Directory) ssoHostsOf(ctx context.Context, machineID string) ([]string, error) {
+	services, err := d.store.ListDeclaredServices(ctx, Filter{MachineID: machineID})
+	if err != nil {
+		return nil, err
+	}
+	var hosts []string
+	for _, service := range services {
+		if !slices.Contains(service.Provides, CapabilitySSO) {
+			continue
+		}
+		addresses, err := d.store.ListAddresses(ctx, service.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, address := range addresses {
+			hosts = append(hosts, address.Host)
+		}
+	}
+	return hosts, nil
 }
 
 // JudgeInterface relève l'adresse de l'interface (l'hôte de public_url) sur

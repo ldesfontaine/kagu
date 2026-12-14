@@ -652,3 +652,27 @@ func TestTokenDeclareRefusesTheScreenPlacementFields(t *testing.T) {
 		}
 	}
 }
+
+// R-GESTE-5 (ARB-ETAPE-T06 (a)) : un jeton qui ajoute une variable tirée
+// dépose une demande et rien ne s'applique ; un nom à saisir reste de niveau 1.
+func TestR_GESTE_5_AGeneratedVariableFromATokenIsARequest(t *testing.T) {
+	b := newDeclareBench(t)
+	withVariable := func(variable directory.Variable) string {
+		definition := b.blogDeclare
+		definition.Variables = []directory.Variable{variable}
+		return bodyOf(t, definition)
+	}
+	generated := directory.Variable{Name: "DB_PASSWORD", Birth: directory.BirthGenerated, Generator: directory.GeneratorPassword, Length: 32}
+	requireRequest(t, "generated variable", b.update(b.bearer, b.blog, withVariable(generated)))
+	if now := b.declaration(t, b.blog); len(now.Variables) != 0 {
+		t.Fatalf("a generated variable was applied: %+v", now.Variables)
+	}
+
+	typed := directory.Variable{Name: "API_KEY", Birth: directory.BirthTyped}
+	if got := b.update(b.bearer, b.blog, withVariable(typed)); got.Code != http.StatusOK {
+		t.Fatalf("typed variable: %d %s, want 200", got.Code, got.Body.String())
+	}
+	if now := b.declaration(t, b.blog); len(now.Variables) != 1 || now.Variables[0].Name != "API_KEY" {
+		t.Fatalf("a typed variable was not applied: %+v", now.Variables)
+	}
+}

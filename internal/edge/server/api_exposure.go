@@ -36,9 +36,12 @@ type explanationJSON struct {
 }
 
 type exposureResponse struct {
-	MachineID string             `json:"machine_id"`
-	Ports     []exposurePortJSON `json:"ports"`
-	SSH       sshReportJSON      `json:"ssh"`
+	MachineID string `json:"machine_id"`
+	// PortsObserved : le dernier rapport portait les ports. Faux, `ports` est
+	// vide ou celui d'un relevé plus ancien (collected_at) : « non observé ».
+	PortsObserved bool               `json:"ports_observed"`
+	Ports         []exposurePortJSON `json:"ports"`
+	SSH           sshReportJSON      `json:"ssh"`
 }
 
 // Les champs de tiers de cette lecture (R-E2-10) : le nom d'un compte et le
@@ -60,14 +63,19 @@ func (s *Server) getMachineExposure(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	observed, err := s.exposure.PortsObserved(r.Context(), machineID)
+	if s.failed(w, r, err, nil) {
+		return
+	}
 	recognized, err := s.exposure.Recognized(r.Context())
 	if s.failed(w, r, err, nil) {
 		return
 	}
 	response := exposureResponse{
-		MachineID: machineID,
-		Ports:     httpx.ConvertAll(ports, exposurePortOf),
-		SSH:       sshReportOf(keys, recognized),
+		MachineID:     machineID,
+		PortsObserved: observed,
+		Ports:         httpx.ConvertAll(ports, exposurePortOf),
+		SSH:           sshReportOf(keys, recognized),
 	}
 	if _, byToken := apiTokenFrom(r.Context()); byToken {
 		response = withoutThirdPartyText(response)

@@ -248,3 +248,68 @@ func TestR_D5_21_TheUserIsWrittenOnceTheOrderHasLeft(t *testing.T) {
 		t.Fatalf("the user was not written: %+v, %v", stored, err)
 	}
 }
+
+// R-D5-21 (FIX-ARB140-ADRESSE) : chaque refus de l'envoi atteignable avant le
+// run laisse l'adresse comme elle était : basic_user inchangé en base, aucun
+// run écrit, ni le mot de passe dans la réponse.
+func TestR_D5_21_ARefusedOrderLeavesTheAddressAsItWas(t *testing.T) {
+	ctx := context.Background()
+	refusals := []struct {
+		name   string
+		key    string
+		refuse func(t *testing.T, server *testServer, session *machine.Session, serviceID string)
+	}{
+		{"service busy", "deploy.service_busy", func(t *testing.T, server *testServer, _ *machine.Session, serviceID string) {
+			redeployed := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/redeploy", map[string]any{})
+			if redeployed.Code != http.StatusCreated {
+				t.Fatalf("redeploy: %d %s", redeployed.Code, redeployed.Body.String())
+			}
+		}},
+		{"agent without docker.update@current", "deploy.agent_too_old", func(t *testing.T, server *testServer, session *machine.Session, _ string) {
+			if err := server.machines.NoteOrderKinds(ctx, session.AgentID, "agent.ping@1,docker.deploy@2,docker.update@1,sealed_secret@1"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"right missing", "deploy.right_missing", func(t *testing.T, server *testServer, session *machine.Session, _ string) {
+			status, err := server.machines.Get(ctx, remoteID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := server.machines.Connect(ctx, status.Machine, "192.0.2.21", "v0.0.1", "observe,docker.deploy", "", "", ""); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, refusal := range refusals {
+		t.Run(refusal.name, func(t *testing.T) {
+			server := newTestServer(t)
+			session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+			wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+			addressesBefore, err := server.db.ListAddresses(ctx, wiki)
+			if err != nil || len(addressesBefore) != 1 {
+				t.Fatalf("addresses %+v, %v", addressesBefore, err)
+			}
+			refusal.refuse(t, server, session, wiki)
+			runsBefore := callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String()
+
+			path := "/api/directory/services/" + wiki + "/addresses/" + addressesBefore[0].ID + "/protection"
+			got := callAPI(server.Server, http.MethodPut, path, map[string]any{"basic_user": "client", "password": addressSecret})
+			if got.Code != http.StatusConflict || errorCode(t, got) != refusal.key {
+				t.Fatalf("protect: %d %s, want 409 %s", got.Code, got.Body.String(), refusal.key)
+			}
+			if strings.Contains(got.Body.String(), addressSecret) {
+				t.Fatalf("the refusal carries the password: %s", got.Body.String())
+			}
+			addressesAfter, err := server.db.ListAddresses(ctx, wiki)
+			if err != nil || len(addressesAfter) != 1 || addressesAfter[0].BasicUser != addressesBefore[0].BasicUser || addressesAfter[0].BasicUser != "" {
+				t.Fatalf("the address changed: %+v, %v", addressesAfter, err)
+			}
+			if runsAfter := callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String(); runsAfter != runsBefore {
+				t.Fatalf("a run was written:\nbefore %s\nafter  %s", runsBefore, runsAfter)
+			}
+			if strings.Contains(testkit.DumpDatabase(t, server.state.Name()), addressSecret) {
+				t.Fatal("the password is in the database")
+			}
+		})
+	}
+}
