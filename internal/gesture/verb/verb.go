@@ -120,6 +120,9 @@ const (
 	// principal ne se retire pas.
 	CreateEnvironment = "environment.create"
 	DeleteEnvironment = "environment.delete"
+	// Copier un environnement : déclare les mêmes services sous un autre nom
+	// d'environnement, sans rien déployer (C2, R-C2-11).
+	CopyEnvironment = "environment.copy"
 	// Arrêter et relancer un service déployé, inverses l'un de l'autre.
 	StopService  = "service.stop"
 	StartService = "service.start"

@@ -24,7 +24,7 @@ export function useProjectGestures(project: Project): { actions: MenuAction[]; d
     actions.push({ label: t("project.status_page"), to: publicPagePath(project.id) });
   }
   actions.push({ label: t("project.delete"), danger: true, onSelect: () => setRemoving(true) });
-  const adder = adding && <NewEnvironment projectID={project.id} onClose={() => setAdding(false)} />;
+  const adder = adding && <NewEnvironment project={project} onClose={() => setAdding(false)} />;
   const remover = removing && (
     <DeletePlanDialog
       question={deleteConfirm(t, project)}
