@@ -866,6 +866,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     sso: value,
     noindex: value,
     basic_user: value,
+    protection_pending: value,
     tone: value,
     route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
       proxy: value,

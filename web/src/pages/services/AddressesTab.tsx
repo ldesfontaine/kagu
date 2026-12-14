@@ -96,6 +96,11 @@ function AddressGuards({ serviceID, address, offer }: { serviceID: string; addre
           {t("address.noindex_chip")}
         </Pill>
       )}
+      {address.protection_pending && (
+        <Pill tone="warn" dot={false} small>
+          {t("address.protection_pending_chip")}
+        </Pill>
+      )}
       <Field label={t("address.noindex_label")} help={`${t("address.noindex_help")} ${onDeploy}`}>
         <Checkbox
           readLabel={t("address.noindex_label")}

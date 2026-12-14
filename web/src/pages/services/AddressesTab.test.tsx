@@ -19,7 +19,7 @@ const idle: AddressLine = { tone: "idle", reason: "", todo: null };
 
 // Le ton de l'adresse vient du serveur : le banc le donne, l'écran ne le déduit pas.
 function address(verdict: Address["verdict"], tone: Address["tone"] = "ok"): Address {
-  return { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone, verdict, route: null };
+  return { id: "adr_1", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone, verdict, route: null };
 }
 
 function render(addresses: Address[]): string {
@@ -97,4 +97,10 @@ test("avec un domaine de base, « Ajouter » montre l'adresse que le serveur pro
   const markup = renderToStaticMarkup(<MemoryRouter><AddressesTab serviceID="svc_1" machineID="m_1" proposedAddress="wiki.apps.example.org" addresses={[]} protection={{ sso: false, password: true }} /></MemoryRouter>);
   expect(markup).toContain("wiki.apps.example.org");
   expect(markup).not.toContain("Donner un domaine de base");
+});
+
+test("R-D5-21 : une protection que la route n'a pas encore se dit « à déployer », la case n'est pas seule", () => {
+  const pending = { ...address(null, "idle"), sso: true, protection_pending: true };
+  expect(render([pending])).toContain("protection à déployer");
+  expect(render([address(null, "idle")])).not.toContain("protection à déployer");
 });

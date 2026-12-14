@@ -195,6 +195,7 @@ password_not_written = "This address goes through a proxy already in place: {pro
 noindex_label = "Do not index"
 noindex_help = "The proxy asks search engines not to index this address. It stays open to whoever knows it: this is not a protection."
 noindex_chip = "not indexed"
+protection_pending_chip = "protection to deploy"
 sso_label = "Protected by the SSO"
 sso_help = "Every visitor goes through the SSO of the machine before the service."
 password_label = "Protect with a password"
