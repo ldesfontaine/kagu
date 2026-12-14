@@ -304,6 +304,7 @@ func newFirstSetupServer(t *testing.T, tune ...func(*Options)) *testServer {
 	probes.SetAuditor(journal)
 	declared.SetAuditor(journal)
 	links.SetAuditor(journal)
+	updates.SetAuditor(journal)
 	statusPage.SetAuditor(journal)
 	alerts.SetAuditor(journal)
 	apiTokens.SetAuditor(journal)

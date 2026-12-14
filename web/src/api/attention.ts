@@ -34,6 +34,9 @@ export interface AttentionLine {
   // Le genre de l'alerte d'une ligne alert_open (« probe_password_removed ») :
   // son titre est alert.kind_<genre>. Absent des autres genres.
   alert_kind?: string;
+  // L'adresse du dossier de diagnostic de l'objet (G1) ; absente des genres
+  // dont l'objet n'en a pas encore (aujourd'hui, seule machine_offline).
+  diagnosis?: string;
 }
 
 // Les lignes d'un genre ; un genre sans ligne n'a pas de groupe.

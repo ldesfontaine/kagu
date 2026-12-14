@@ -316,3 +316,32 @@ func TestR_D3_11_AnAliasAddedOrChangedRedefines(t *testing.T) {
 		t.Fatalf("alias added: safe %+v, redefines %+v", safe, redefines)
 	}
 }
+
+// R-GESTE-5 (ARB-ETAPE-T06 (a)) : une variable tirée ajoutée, ou passée à
+// « tirée », redéfinit ; un nom à saisir reste sûr.
+func TestR_GESTE_5_AGeneratedVariableIsRedefined(t *testing.T) {
+	withVariables := func(variables ...directory.Variable) directory.ServiceDefinition {
+		definition := declared()
+		definition.Variables = variables
+		return definition
+	}
+	typed := directory.Variable{Name: "DB_PASSWORD", Birth: directory.BirthTyped, Required: true}
+	generated := directory.Variable{Name: "DB_PASSWORD", Birth: directory.BirthGenerated, Generator: "random", Length: 32}
+	cases := map[string]struct {
+		before, after directory.ServiceDefinition
+		redefines     []string
+	}{
+		"generated added":      {withVariables(), withVariables(generated), []string{"variables[DB_PASSWORD].birth"}},
+		"typed made generated": {withVariables(typed), withVariables(generated), []string{"variables[DB_PASSWORD].birth"}},
+		"typed added":          {withVariables(), withVariables(typed), []string{}},
+		"generated kept":       {withVariables(generated), withVariables(generated), []string{}},
+		"generated removed":    {withVariables(generated), withVariables(), []string{}},
+		"generated made typed": {withVariables(generated), withVariables(typed), []string{}},
+	}
+	for label, c := range cases {
+		_, redefines := directory.Classify(c.before, c.after)
+		if !slices.Equal(fieldNames(redefines), c.redefines) {
+			t.Errorf("%s: redefines %v, want %v", label, fieldNames(redefines), c.redefines)
+		}
+	}
+}

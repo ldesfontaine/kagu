@@ -27,7 +27,7 @@ func TestR_D3_3_TheWordpressSecretIsDrawnOnceUnderBothNames(t *testing.T) {
 		}
 	}
 
-	lines, orphan, err := drawMissing(nil, nil, generate, false)
+	lines, _, orphan, err := drawMissing(nil, nil, generate, false)
 	if err != nil || orphan != "" {
 		t.Fatalf("lines %v, orphan %q, %v", lines, orphan, err)
 	}
@@ -38,11 +38,11 @@ func TestR_D3_3_TheWordpressSecretIsDrawnOnceUnderBothNames(t *testing.T) {
 
 	// Négatif : un redéploiement ne tire pas deux fois ; sur des données déjà
 	// là, un nom qui manque n'est pas tiré (la base garderait l'ancienne valeur).
-	again, orphan, err := drawMissing(lines, nil, generate, true)
+	again, _, orphan, err := drawMissing(lines, nil, generate, true)
 	if err != nil || orphan != "" || len(again) != 0 {
 		t.Errorf("a present secret is drawn again: %v, orphan %q, %v", again, orphan, err)
 	}
-	if _, orphan, _ := drawMissing(map[string]string{"WORDPRESS_DB_PASSWORD": drawn}, nil, generate, true); orphan != "WORDPRESS_DB_PASSWORD" {
+	if _, _, orphan, _ := drawMissing(map[string]string{"WORDPRESS_DB_PASSWORD": drawn}, nil, generate, true); orphan != "WORDPRESS_DB_PASSWORD" {
 		t.Errorf("a name missing over existing data is drawn: orphan %q", orphan)
 	}
 }

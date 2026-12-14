@@ -198,6 +198,11 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 				return err
 			}
 		}
+		if run.ServiceID != "" {
+			if err := insertLogCaptures(ctx, tx, run.ServiceID, machineID, result.LogCaptures); err != nil {
+				return err
+			}
+		}
 		run.RestoreRefused, err = settleRelease(ctx, tx, run, result.Deploy, finishedAt)
 		return err
 	})
@@ -216,8 +221,8 @@ func appendRunLogs(ctx context.Context, tx *sql.Tx, runID string, lines []action
 	}
 	room := max(agentwire.MaxOutputLines-last, 0)
 	for index, line := range lines[:min(len(lines), room)] {
-		_, err := tx.ExecContext(ctx, `INSERT INTO run_logs (run_id, seq, at, stream, line) VALUES (?, ?, ?, ?, ?)`,
-			runID, last+index+1, at.Unix(), line.Stream, line.Line)
+		_, err := tx.ExecContext(ctx, `INSERT INTO run_logs (run_id, seq, at, stream, line, stripped) VALUES (?, ?, ?, ?, ?, ?)`,
+			runID, last+index+1, at.Unix(), line.Stream, line.Line, line.Stripped)
 		if err != nil {
 			return fmt.Errorf("insert run log: %w", err)
 		}
@@ -441,21 +446,30 @@ const runColumns = `id, action, params, COALESCE(machine_id, ''), machine_name, 
 // LastServiceRun rend le dernier ordre d'un de ces genres qui vise ce
 // service, quel que soit son état ; faux s'il n'y en a aucun.
 func (db *DB) LastServiceRun(ctx context.Context, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
-	return lastServiceRun(ctx, db.sql, serviceID, kinds, "")
+	run, found, err := lastServiceRun(ctx, db.sql, serviceID, kinds, "")
+	if err != nil || !found {
+		return run, found, err
+	}
+	runs := []action.Run{run}
+	if err := attachRunLogs(ctx, db.sql, runs); err != nil {
+		return action.Run{}, false, err
+	}
+	return runs[0], true, nil
 }
 
 // lastFolderRun rend le dernier ordre de ces genres qui a dit quelque chose
 // du dossier du service sur la machine : réussi, Compose en échec, coupé
 // (timeout), ou refusé faute de dossier ; deploy.Deployed juge ce qu'il dit.
 // Seules les migrations 061 et 062 le lisent : en marche, c'est la vie du
-// service qui le dit (R-D1-1). q est la transaction de la migration.
+// service qui le dit (R-D1-1). q est la transaction de la migration. Sans
+// sa sortie : run_logs n'a pas encore les colonnes que lit attachRunLogs.
 func lastFolderRun(ctx context.Context, q planQuerier, serviceID string, kinds []agentwire.Kind) (action.Run, bool, error) {
 	return lastServiceRun(ctx, q, serviceID, kinds, ` AND (state = 'succeeded' OR (state = 'failed' AND refusal_reason IN ('compose_failed', 'timeout')) OR (state = 'refused' AND refusal_reason = 'service_dir_missing'))`)
 }
 
-// lastServiceRun : narrowing est une condition fixe du code (jamais une valeur
-// reçue), les valeurs sont liées. q est la base, ou la transaction d'une
-// migration.
+// lastServiceRun rend le run sans sa sortie. narrowing est une condition
+// fixe du code (jamais une valeur reçue), les valeurs sont liées. q est la
+// base, ou la transaction d'une migration.
 func lastServiceRun(ctx context.Context, q planQuerier, serviceID string, kinds []agentwire.Kind, narrowing string) (action.Run, bool, error) {
 	if len(kinds) == 0 {
 		return action.Run{}, false, nil
@@ -474,11 +488,7 @@ func lastServiceRun(ctx context.Context, q planQuerier, serviceID string, kinds 
 	if err != nil {
 		return action.Run{}, false, fmt.Errorf("last service run: %w", err)
 	}
-	runs := []action.Run{run}
-	if err := attachRunLogs(ctx, q, runs); err != nil {
-		return action.Run{}, false, err
-	}
-	return runs[0], true, nil
+	return run, true, nil
 }
 
 func scanActionRun(row scanner) (action.Run, error) {
@@ -509,7 +519,7 @@ func attachRunLogs(ctx context.Context, q querier, runs []action.Run) error {
 		runs[index].Output = []action.LogLine{}
 	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT run_id, at, stream, line FROM run_logs
+		SELECT run_id, at, stream, line, stripped FROM run_logs
 		WHERE run_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)
 		ORDER BY run_id, seq`, ids...)
 	if err != nil {
@@ -520,7 +530,7 @@ func attachRunLogs(ctx context.Context, q querier, runs []action.Run) error {
 		var runID string
 		var at int64
 		var line action.LogLine
-		if err := rows.Scan(&runID, &at, &line.Stream, &line.Line); err != nil {
+		if err := rows.Scan(&runID, &at, &line.Stream, &line.Line, &line.Stripped); err != nil {
 			return err
 		}
 		line.At = time.Unix(at, 0)

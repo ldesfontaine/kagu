@@ -35,6 +35,9 @@ export interface ListeningPort {
 
 export interface MachineExposure {
   machine_id: string;
+  // Faux : le dernier rapport ne portait pas les ports ; `ports` est vide ou
+  // celui d'un relevé plus ancien (collected_at).
+  ports_observed: boolean;
   ports: ListeningPort[];
   ssh: SSHReport;
 }

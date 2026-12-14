@@ -66,6 +66,31 @@ type Verb struct {
 	Into Target
 }
 
+// Field est un champ du corps d'un verbe avec son libellé, une clé de
+// catalogue : la demande d'un jeton le montre à la personne qui confirme
+// (R-A4-7). Les noms restent ceux de Body, que GET /api/token/verbs rend tels
+// quels.
+type Field struct {
+	Name  string
+	Label string
+}
+
+// FieldLabelKey est la clé de catalogue du libellé d'un champ, la même pour
+// tout verbe qui le porte.
+func FieldLabelKey(name string) string {
+	return "verb_field." + name
+}
+
+// BodyFields rend les champs du corps, chacun avec son libellé, dans l'ordre
+// de Body.
+func (v Verb) BodyFields() []Field {
+	fields := make([]Field, 0, len(v.Body))
+	for _, name := range v.Body {
+		fields = append(fields, Field{Name: name, Label: FieldLabelKey(name)})
+	}
+	return fields
+}
+
 // Form est une autre route d'un geste : son chemin, ses segments, ce qu'elle
 // vise, par son segment {id}, et l'action d'audit qu'elle écrit. Niveau,
 // corps et inverse sont ceux du verbe ; deux
@@ -238,7 +263,8 @@ func IsValueField(name string) bool {
 // Registry est la liste des verbes. L'ordre d'enregistrement est celui de
 // l'interface.
 type Registry struct {
-	verbs []Verb
+	verbs    []Verb
+	readings []Reading
 }
 
 // Register ajoute un geste. Il ne vérifie pas que l'inverse existe déjà :
@@ -267,6 +293,9 @@ func (r *Registry) Register(v Verb) error {
 	if _, found := r.Lookup(v.ID); found {
 		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
 	}
+	if _, found := r.LookupRead(v.ID); found {
+		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
+	}
 	routes := v.Routes()
 	for index, route := range routes {
 		if err := r.checkRoute(route); err != nil {
@@ -281,7 +310,7 @@ func (r *Registry) Register(v Verb) error {
 }
 
 // checkRoute juge une route d'un geste : sa méthode, ses segments, sa cible,
-// et qu'aucun autre geste ne l'ouvre déjà.
+// et qu'aucun autre geste ni aucune lecture ne l'ouvre déjà.
 func (r *Registry) checkRoute(v Verb) error {
 	if !routeAllowed(v) {
 		return fmt.Errorf("%w: %q", ErrRouteInvalid, v.Route)
@@ -296,6 +325,9 @@ func (r *Registry) checkRoute(v Verb) error {
 		return fmt.Errorf("%w: %s", ErrTargetInvalid, v.ID)
 	}
 	if _, found := r.ByRoute(v.Route); found {
+		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
+	}
+	if _, found := r.ReadByRoute(v.Route); found {
 		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
 	}
 	return nil

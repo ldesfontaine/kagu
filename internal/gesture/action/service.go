@@ -51,6 +51,10 @@ type Store interface {
 	// acceptedBefore sans le finir ; il rend ces runs, fermés.
 	TimeoutRuns(ctx context.Context, acceptedBefore, now time.Time) ([]Run, error)
 	PurgeRuns(ctx context.Context, before time.Time) error
+	// InsertLogCaptures écrit les captures d'un signal pour les services de
+	// la machine ; PurgeLogCaptures retire celles d'avant before.
+	InsertLogCaptures(ctx context.Context, machineID string, captures []agentwire.LogCaptureOf) error
+	PurgeLogCaptures(ctx context.Context, before time.Time) error
 	// CompleteAgentUpdates pose succeeded sur les mises à jour en attente de
 	// cet agent qui visaient cette version ; il rend les runs touchés.
 	CompleteAgentUpdates(ctx context.Context, agentID, version string, at time.Time) ([]Run, error)
@@ -97,9 +101,10 @@ type Result struct {
 	Output []LogLine
 	// Le parcours entier que l'agent rapporte ; il remplace le précédent.
 	Steps []step.Step
-	// Les dernières lignes de journal d'une montée de version revenue en
-	// arrière ; elles partent dans l'alerte et ne sont pas gardées avec le run.
-	Journal []string
+	// Les captures de journal des unités en défaut, filtrées par readCaptures ;
+	// elles sont gardées avec le service (service_log_captures), l'alerte d'un
+	// retour arrière en prend un extrait.
+	LogCaptures []agentwire.LogCapture
 	// Ce que la version d'un déploiement garde de son rapport, borné par
 	// readDeploy : les empreintes et ce qui a jugé la santé, jamais les noms
 	// de l'.env. Nil sans section.
@@ -523,6 +528,9 @@ func (s *Service) tidy(ctx context.Context) {
 	s.outbox.Sweep()
 	if err := s.store.PurgeRuns(ctx, s.now().Add(-Retention)); err != nil && ctx.Err() == nil {
 		s.logger.Error("purge runs", "error", err)
+	}
+	if err := s.store.PurgeLogCaptures(ctx, s.now().Add(-agentwire.LogCaptureRetention)); err != nil && ctx.Err() == nil {
+		s.logger.Error("purge log captures", "error", err)
 	}
 }
 

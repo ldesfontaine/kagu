@@ -1,0 +1,36 @@
+model: 1
+name: vaultwarden
+version: 1
+title: Vaultwarden
+summary: Gestionnaire de mots de passe compatible Bitwarden.
+category: security
+nature: application
+needs: { memory: 128M, disk: 1G }
+service:
+  variables:
+    # Le seul secret saisi (R-D6-14) : il ouvre le panneau d'administration
+    # (/admin), d'où l'on invite le premier compte. Un secret tiré sur la
+    # machine ne se montrerait à personne et ne pourrait pas servir à s'y
+    # connecter.
+    - name: ADMIN_TOKEN
+      birth: typed
+      required: true
+      help: Jeton du panneau d'administration, d'où l'on invite le premier compte.
+  units:
+    - name: app
+      image: docker.io/vaultwarden/server
+      version: "1.37.5"
+      digest: sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+      expose: ["80"]
+      data: [{ name: data, path: /data }]
+      env:
+        DOMAIN: "https://${address}"
+        # Vaultwarden laisse les inscriptions ouvertes : le premier venu aurait
+        # un compte. Elles sont fermées ; on invite depuis /admin.
+        SIGNUPS_ALLOWED: "false"
+      health:
+        test: [curl, -fs, "http://127.0.0.1/alive"]
+        interval: 30
+        timeout: 5
+        retries: 3
+        start_period: 20

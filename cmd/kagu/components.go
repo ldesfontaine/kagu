@@ -176,6 +176,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	probes.SetAuditor(journal)
 	declared.SetAuditor(journal)
 	links.SetAuditor(journal)
+	updates.SetAuditor(journal)
 	statusPage.SetAuditor(journal)
 	alerts.SetAuditor(journal)
 	// Le journal part aussi vers les canaux qui le reçoivent ; sans notifieur

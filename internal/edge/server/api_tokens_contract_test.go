@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/view/status"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -153,6 +155,33 @@ func requireNonEmpty(t *testing.T, where string, body map[string]any, keys ...st
 	}
 }
 
+// readLogsByToken joue un tirage de journaux sous un jeton, que l'agent sert :
+// la réponse que le jeton reçoit.
+func (ts *testServer) readLogsByToken(t *testing.T, machineID string, private ed25519.PrivateKey, containerID, bearer string) *httptest.ResponseRecorder {
+	t.Helper()
+	resp, session, agentStream, cancel := openStream(t, ts, machineID, private)
+	defer resp.Body.Close()
+	defer cancel()
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		answered <- mcpMaisonCall(ts.Server, bearer, "/api/containers/"+url.PathEscape(containerID)+"/logs", url.Values{"tail": {"100"}})
+	}()
+	var command container.LogRequest
+	if err := json.Unmarshal([]byte(readCommand(t, agentStream, string(agentwire.KindLogs))), &command); err != nil {
+		t.Fatal(err)
+	}
+	if command.Tail != 100 || command.Follow {
+		t.Fatalf("command %+v", command)
+	}
+	batch := container.LogBatch{Lines: []container.LogLine{{At: testNow, Stream: "stdout", Text: "ready"}, {Stream: "stderr", Text: "oops"}}}
+	for _, payload := range []container.LogBatch{batch, {Done: true}} {
+		if got := ts.agentPost(session, "/agent/logs/"+command.ID, payload); got.Code != http.StatusNoContent {
+			t.Fatalf("deliver: %d %s", got.Code, got.Body.String())
+		}
+	}
+	return <-answered
+}
+
 func TestAPIToken_ReplaysMCPMaisonCalls(t *testing.T) {
 	server := newTestServer(t)
 	enrolled, private := server.enroll(t, "vps-paris-1", remoteID)
@@ -165,6 +194,7 @@ func TestAPIToken_ReplaysMCPMaisonCalls(t *testing.T) {
 	_, alertID := server.seedAlerts(t)
 	server.seedActions(t)
 	bearer := server.issueAPIToken(t, "mcp-maison")
+	logsBearer := server.issueReadToken(t, "mcp-maison-logs", verb.LogsRead)
 
 	read := func(path string, query url.Values) map[string]any {
 		t.Helper()
@@ -235,27 +265,7 @@ func TestAPIToken_ReplaysMCPMaisonCalls(t *testing.T) {
 
 	// kagu_container_logs : un tirage unique, que l'agent sert.
 	t.Run("logs", func(t *testing.T) {
-		resp, session, agentStream, cancel := openStream(t, server, enrolled.ID, private)
-		defer resp.Body.Close()
-		defer cancel()
-		answered := make(chan *httptest.ResponseRecorder, 1)
-		go func() {
-			answered <- mcpMaisonCall(server.Server, bearer, "/api/containers/"+url.PathEscape(containerID)+"/logs", url.Values{"tail": {"100"}})
-		}()
-		var command container.LogRequest
-		if err := json.Unmarshal([]byte(readCommand(t, agentStream, string(agentwire.KindLogs))), &command); err != nil {
-			t.Fatal(err)
-		}
-		if command.Tail != 100 || command.Follow {
-			t.Fatalf("command %+v", command)
-		}
-		batch := container.LogBatch{Lines: []container.LogLine{{At: testNow, Stream: "stdout", Text: "ready"}, {Stream: "stderr", Text: "oops"}}}
-		for _, payload := range []container.LogBatch{batch, {Done: true}} {
-			if got := server.agentPost(session, "/agent/logs/"+command.ID, payload); got.Code != http.StatusNoContent {
-				t.Fatalf("deliver: %d %s", got.Code, got.Body.String())
-			}
-		}
-		got := <-answered
+		got := server.readLogsByToken(t, enrolled.ID, private, containerID, logsBearer)
 		if got.Code != http.StatusOK {
 			t.Fatalf("logs: %d %s", got.Code, got.Body.String())
 		}
@@ -554,7 +564,7 @@ func TestAPIToken_OnBehalfOfReadsTheHeaderMCPMaisonSends(t *testing.T) {
 	handler := server.requireOperator(server.withOperatorActor(func(w http.ResponseWriter, r *http.Request) {
 		seen = audit.ActorFrom(r.Context())
 		w.WriteHeader(http.StatusNoContent)
-	}), false, tokenAccess{read: true})
+	}), false, tokenAccessOf(http.MethodGet, "/api/counts"))
 	sub := strings.Repeat("a1? -", 40) // 200 caractères, ce que toHeaderValue peut rendre
 	request := httptest.NewRequest(http.MethodGet, "/api/counts", nil)
 	request.Header.Set("X-MCP-Maison-User", sub)
