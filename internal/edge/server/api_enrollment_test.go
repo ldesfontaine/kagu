@@ -139,6 +139,10 @@ func TestAPI_Reenroll_IssuesATokenForTheSameMachine(t *testing.T) {
 	if response.Name != "vps-paris-1" || !tokenValue.MatchString(response.Token) || !strings.HasSuffix(response.Command, " --rights observe") || !slices.Equal(response.ReenrollLines, machine.ReenrollLines()) {
 		t.Fatalf("token response %+v", response)
 	}
+	// Une machine qui revient n'est pas une VM neuve : pas de cloud-init.
+	if response.CloudInit != "" {
+		t.Fatalf("a re-enrollment offered a cloud-init block: %q", response.CloudInit)
+	}
 	pending, _ := server.machines.PendingTokens(context.Background())
 	if len(pending) != 1 || pending[0].MachineID != remoteID {
 		t.Fatalf("pending %+v", pending)
