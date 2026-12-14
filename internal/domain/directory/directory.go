@@ -205,8 +205,13 @@ var (
 	ErrMainEnvironment       = refusal.Conflict("environment.main_kept", "the main environment of a project is never removed")
 	ErrEnvironmentHasStarted = refusal.Conflict("environment.has_started_services", "environment has a service that left declared: remove then purge its services first")
 	ErrEnvironmentNameTaken  = refusal.Invalid("environment.name_taken", "environment name already used in this project")
-	ErrProjectTitleInvalid   = refusal.Invalid("project.title_invalid", "project title must be at most 80 characters")
-	ErrProjectNameTaken      = refusal.Invalid("project.name_taken", "project name already used")
+	// R-C2-7 : une copie se refait quand son plan a changé ; un conflit (nom,
+	// dossier, projet Compose, adresse) l'arrête avant d'écrire.
+	ErrCopyPlanChanged     = refusal.Conflict("environment.copy_plan_changed", "the environment changed since the copy plan was read: read the plan again")
+	ErrCopyNotApplicable   = refusal.Conflict("environment.copy_conflict", "a name, a folder, a Compose project or an address of the copy is already taken")
+	ErrNothingToCopy       = refusal.Invalid("environment.nothing_to_copy", "the environment has no managed service to copy")
+	ErrProjectTitleInvalid = refusal.Invalid("project.title_invalid", "project title must be at most 80 characters")
+	ErrProjectNameTaken    = refusal.Invalid("project.name_taken", "project name already used")
 
 	ErrIgnoreInvalid     = refusal.Invalid("directory.ignore_invalid", "ignored key needs an existing machine, a known kind and a value that fits it")
 	ErrIgnoredNotFound   = errors.New("ignored key not found")
@@ -423,6 +428,9 @@ type Environment struct {
 	ProjectID string
 	Name      string
 	Main      bool
+	// CopiedFrom : l'environnement dont celui-ci est la copie (C2) ; vide
+	// pour un environnement ajouté vide.
+	CopiedFrom string
 	// ServiceIDs : par nom de service, de machine, puis identifiant.
 	ServiceIDs []string
 	CreatedAt  time.Time
