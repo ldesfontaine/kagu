@@ -62,14 +62,18 @@ func TestR_D6_15_ReadImportRefusesAnSVGAnOversizedPNGAndAnImageThatIsNotOne(t *t
 	}
 }
 
-// La lecture d'une version, elle, n'admet aucune image : l'archive entière est
-// refusée, comme avant T08-05.
-func TestR_D6_15_ReadArchiveStillRefusesEveryImage(t *testing.T) {
-	for _, name := range []string{"alpha/icon.png", "alpha/icon.svg", "alpha/cover"} {
-		_, err := ReadArchive(archiveOf(t, goodModel("alpha"), []tarEntry{imageEntry(name, pngOf(100))}), importRules())
-		if !errors.Is(err, ErrArchiveRefused) {
-			t.Errorf("%s: %v", name, err)
+// La lecture d'une version admet l'icône et l'aperçu d'un modèle officiel
+// (signés avec elle) ; un « SVG » qui n'en est pas un refuse le modèle seul.
+func TestR_D6_15_ReadArchiveAdmitsTheImagesOfAnOfficialModel(t *testing.T) {
+	for _, name := range []string{"alpha/icon.png", "alpha/cover"} {
+		read, err := ReadArchive(archiveOf(t, goodModel("alpha"), []tarEntry{imageEntry(name, pngOf(100))}), importRules())
+		if err != nil || len(read.Models) != 1 {
+			t.Errorf("%s: %v, models %d", name, err, len(read.Models))
 		}
+	}
+	read, err := ReadArchive(archiveOf(t, goodModel("alpha"), []tarEntry{imageEntry("alpha/icon.svg", pngOf(100))}), importRules())
+	if err != nil || len(read.Models) != 0 || refusalKeys(read.Refusals)["alpha"] != KeyImageNotSVG {
+		t.Errorf("a PNG named icon.svg: %v, refusals %v", err, read.Refusals)
 	}
 }
 

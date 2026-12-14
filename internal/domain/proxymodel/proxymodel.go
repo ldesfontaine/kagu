@@ -7,11 +7,22 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Name est le nom du modèle, celui que catalog.install reçoit, et celui du
 // service qu'il déclare.
 const Name = "proxy"
+
+// Version est la version du modèle livré avec le binaire : « proxy@1 » est
+// ce que le service déclaré dit de son origine (R-D6-2).
+const Version = 1
+
+// Ref dit d'où vient le service du proxy : son nom, sa version, l'empreinte du
+// fichier livré.
+func Ref() directory.ModelRef {
+	return directory.ModelRef{Name: Name, Version: Version, Digest: shape.DigestOf(Model())}
+}
 
 // Les ports qu'un proxy tient : 80 (défi du certificat, redirection) et 443.
 var Ports = []int{80, 443}

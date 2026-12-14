@@ -37,7 +37,7 @@ function adds(over: Partial<ModelAdds>): ModelAdds {
 }
 
 function render(over: Partial<ModelAdds>): string {
-  sheet = { name: "nextcloud", version: 5, title: "Nextcloud", summary: "Vos fichiers.", category: "files", nature: "application", source: "release", adds: adds(over) };
+  sheet = { name: "nextcloud", version: 5, title: "Nextcloud", summary: "Vos fichiers.", category: "files", nature: "application", source: "release", icon: "", adds: adds(over) };
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={["/catalogue/nextcloud"]}>
       <Routes>

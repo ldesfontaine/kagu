@@ -14,11 +14,12 @@ const (
 	serviceDiscardID    = "service.discard"
 )
 
-// R-GESTE-6, R-GESTE-1 : « Installer le proxy » est un geste de niveau 1 qui
-// vise un environnement nommé par le corps, se défait par service.discard, et
-// n'est ouvert à aucun jeton : le socle est hors de portée de tout jeton, le
-// geste est celui d'une personne.
-func TestR_GESTE_6_CatalogInstallIsLevelOneClosedToEveryToken(t *testing.T) {
+// R-GESTE-1, R-D6-11 : catalog.install est un geste de niveau 1 qui vise un
+// environnement nommé par le corps et se défait par service.discard. Il est
+// ouvert aux jetons, bornés : le serveur en fait toujours une demande, et le
+// socle reste hors de portée de tout jeton (R-GESTE-6), par la porte, pas par
+// le registre.
+func TestR_GESTE_6_CatalogInstallIsLevelOneAndBoundedForTokens(t *testing.T) {
 	install, found := Default.Lookup(catalogInstallID)
 	if !found {
 		t.Fatalf("%s is not in the registry", catalogInstallID)
@@ -26,8 +27,8 @@ func TestR_GESTE_6_CatalogInstallIsLevelOneClosedToEveryToken(t *testing.T) {
 	if install.Route != catalogInstallRoute {
 		t.Errorf("route %q, want %q", install.Route, catalogInstallRoute)
 	}
-	if install.Level != 1 || install.Token || install.AsksConfirmation() || install.Bounded {
-		t.Errorf("level %d, token %v, bounded %v: want level 1, closed to tokens", install.Level, install.Token, install.Bounded)
+	if install.Level != 1 || !install.Token || install.AsksConfirmation() || !install.Bounded {
+		t.Errorf("level %d, token %v, bounded %v: want level 1, open to tokens, bounded", install.Level, install.Token, install.Bounded)
 	}
 	if install.Target != TargetEnvironment || install.TargetField != "environment_id" || !slices.Contains(install.Body, "environment_id") {
 		t.Errorf("target %q by %q in %v: want an environment named by the body", install.Target, install.TargetField, install.Body)
@@ -41,10 +42,8 @@ func TestR_GESTE_6_CatalogInstallIsLevelOneClosedToEveryToken(t *testing.T) {
 	if install.Audit == "" {
 		t.Error("a gesture that ends is written to the audit")
 	}
-	for _, open := range Default.OpenToTokens() {
-		if open.ID == catalogInstallID {
-			t.Fatal("catalog.install is offered to tokens")
-		}
+	if !slices.ContainsFunc(Default.OpenToTokens(), func(open Verb) bool { return open.ID == catalogInstallID }) {
+		t.Fatal("catalog.install is not offered to tokens")
 	}
 }
 

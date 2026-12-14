@@ -41,14 +41,13 @@ func (db *DB) AddReleaseModel(ctx context.Context, model catalog.Model, release 
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
-		// icon, icon_type, cover et cover_type restent nuls : l'icône et
-		// l'aperçu d'un modèle viennent avec R-D6-15.
 		_, err = tx.ExecContext(ctx, `INSERT INTO catalog_models
 			(name, version, source, source_ref, digest, title, summary, category, nature, needs_memory, needs_disk, fragment,
 			 icon, icon_type, cover, cover_type, imported_at)
-			VALUES (?, ?, 'release', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)`,
+			VALUES (?, ?, 'release', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			model.Name, model.Version, release, model.Digest, model.Title, model.Summary, model.Category, model.Nature,
-			nullableString(model.NeedsMemory), nullableString(model.NeedsDisk), model.Fragment, at.Unix())
+			nullableString(model.NeedsMemory), nullableString(model.NeedsDisk), model.Fragment,
+			nullableImage(model.Icon), nullableImageType(model.Icon, model.IconType), nullableImage(model.Cover), nullableImageType(model.Cover, model.CoverType), at.Unix())
 		return err
 	})
 	return outcome, err
@@ -86,18 +85,21 @@ func (db *DB) ImportsSetAside(ctx context.Context) ([]catalog.ModelRef, error) {
 }
 
 const catalogModelColumns = `name, version, source, digest, title, summary, category, nature,
-	COALESCE(needs_memory, ''), COALESCE(needs_disk, ''), fragment`
+	COALESCE(needs_memory, ''), COALESCE(needs_disk, ''), fragment, icon IS NOT NULL`
 
 // La dernière version montrée de chaque nom, les imports écartés mis de côté
 // avant de prendre la plus haute (R-D6-4) : une version ne se réécrit pas.
-const newestCatalogModels = `SELECT ` + catalogModelColumns + ` FROM catalog_models AS model
+// Toute lecture qui propose un modèle part de ces lignes.
+const newestCatalogRows = ` FROM catalog_models AS model
 	WHERE NOT (` + importSetAside + `)
 	AND version = (SELECT MAX(version) FROM catalog_models WHERE name = model.name AND NOT (` + importSetAside + `))`
+
+const newestCatalogModels = `SELECT ` + catalogModelColumns + newestCatalogRows
 
 func scanCatalogModel(row scanner) (catalog.Model, error) {
 	var model catalog.Model
 	err := row.Scan(&model.Name, &model.Version, &model.Source, &model.Digest, &model.Title, &model.Summary,
-		&model.Category, &model.Nature, &model.NeedsMemory, &model.NeedsDisk, &model.Fragment)
+		&model.Category, &model.Nature, &model.NeedsMemory, &model.NeedsDisk, &model.Fragment, &model.HasIcon)
 	return model, err
 }
 
@@ -118,6 +120,17 @@ func (db *DB) GetCatalogModel(ctx context.Context, name string) (catalog.Model, 
 		return catalog.Model{}, catalog.ErrNotFound
 	}
 	return model, err
+}
+
+// GetCatalogIcon rend l'icône de la dernière version montrée d'un modèle, avec
+// son type exact ; catalog.ErrNotFound sans modèle de ce nom ou sans icône.
+func (db *DB) GetCatalogIcon(ctx context.Context, name string) (image []byte, imageType string, err error) {
+	row := db.sql.QueryRowContext(ctx, `SELECT icon, icon_type`+newestCatalogRows+` AND name = ? AND icon IS NOT NULL`, name)
+	err = row.Scan(&image, &imageType)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", catalog.ErrNotFound
+	}
+	return image, imageType, err
 }
 
 var _ catalog.ImportStore = (*DB)(nil)
@@ -174,7 +187,7 @@ func (db *DB) AddImportedModel(ctx context.Context, model catalog.Model, at time
 			VALUES (?, ?, 'import', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			model.Name, model.Version, model.Digest, model.Title, model.Summary, model.Category, model.Nature,
 			nullableString(model.NeedsMemory), nullableString(model.NeedsDisk), model.Fragment,
-			nullableImage(model.Icon), nullableImageType(model.Icon), nullableImage(model.Cover), nullableImageType(model.Cover), at.Unix())
+			nullableImage(model.Icon), nullableImageType(model.Icon, model.IconType), nullableImage(model.Cover), nullableImageType(model.Cover, model.CoverType), at.Unix())
 		return err
 	})
 	return outcome, err
@@ -188,9 +201,10 @@ func nullableImage(image []byte) any {
 	return image
 }
 
-func nullableImageType(image []byte) any {
+// nullableImageType : le type exact de l'image, nul sans image.
+func nullableImageType(image []byte, imageType string) any {
 	if image == nil {
 		return nil
 	}
-	return catalog.ImagePNG
+	return imageType
 }

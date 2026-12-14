@@ -50,6 +50,7 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
     public_name: "",
     kind: "vps",
     kind_override: "",
+    security_pending: null,
     host: null,
     ...over,
   };
@@ -146,8 +147,10 @@ describe("Machine", () => {
       "module.containers → /machines/vps-1/services",
       "module.probes → /machines/vps-1/disponibilite",
       "tab.network → /machines/vps-1/reseau",
+      "tab.maintenance → /machines/vps-1/entretien",
       "module.ssh_keys → /machines/vps-1/ssh",
       "module.systemd_units → /machines/vps-1/systemd",
+      "tab.exposure → /machines/vps-1/exposition",
       "module.hypervisor → /machines/vps-1/hyperviseur",
       "tab.logs → /machines/vps-1/journaux",
       "tab.rights → /machines/vps-1/droits",

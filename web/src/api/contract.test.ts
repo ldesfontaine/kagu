@@ -5,6 +5,7 @@ import type { APITokensState } from "./apiTokens";
 import type { AlertResponse, AlertsResponse, ChannelsResponse, MutesResponse } from "./alerts";
 import type { AuditForwarding, AuditResponse } from "./audit";
 import type { AttentionGroup, AttentionLine, AttentionResponse } from "./attention";
+import type { ModelAdds } from "./catalog";
 import type { FirstStepLine, FirstStepsResponse } from "./firstSteps";
 import type {
   BackupDestination,
@@ -156,6 +157,17 @@ const declarationFile = shape<DeclarationFile>("DeclarationFile", {
   after: value,
   refs: value,
 });
+const modelAdds = shape<ModelAdds>("ModelAdds", {
+  units: shape("AddedUnit", { name: value, image: value, version: value }),
+  memory: optional(shape("AddedMemory", { needed: value, lowest_free: value, level: value })),
+  disk: optional(shape("AddedDisk", { needed: value, free: value, blocked: value, reason: value })),
+  folders: value,
+  ports: shape("AddedPort", { published: value, target: value }),
+  address: optional(shape("AddedAddress", { kind: value, url: value, port: value })),
+  backup: shape("AddedBackup", { state: value }),
+  variables: shape("AddedVariables", { drawn: value, asked: value }),
+  refusal: value,
+});
 const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value });
 const reportedCapability = shape<ReportedCapability>("ReportedCapability", { name: value, paths: value, unavailable: value, until: value });
 const refusalFix = shape<RefusalFix>("RefusalFix", { right: optional(value), machine: optional(value), command: optional(value), exact: optional(value) });
@@ -216,6 +228,7 @@ const machineFields: FieldsOf<Machine> = {
     fit: dictionaryOf(shape<RightFit>("RightFit", { state: value, reason: value })),
   }),
   lifecycle: optional(lifecycle),
+  security_pending: value,
   roles: shape<MachineRole>("MachineRole", { name: value, version: value }),
   role: value,
   modules: value,
@@ -828,6 +841,8 @@ const declaredServiceFields = {
   state: value,
   mark: value,
   adopting: value,
+  model: shape<{ name: string; version: number; digest: string }>("ServiceModel", { name: value, version: value, digest: value }),
+  first_account: shape<{ warning: boolean }>("FirstAccount", { warning: value }),
   created_at: value,
   updated_at: value,
 } as const;
@@ -1632,6 +1647,7 @@ const contract: Record<string, Shape<unknown>> = {
       token_name: value,
       on_behalf_of: value,
       body: dictionaryOf(value),
+      adds: modelAdds,
       declaration: shape<Declaration>("Declaration", {
         redefines: declarationField,
         safe: declarationField,

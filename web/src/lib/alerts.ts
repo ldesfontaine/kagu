@@ -134,6 +134,10 @@ export function describeAlert(t: Translate, alert: Alert, now: number, threshold
       return lines(t, alert.kind, [], [machine, details.target ?? ""]);
     case "ssh_key_unknown":
       return lines(t, alert.kind, [], [machine, details.count ?? 0, details.target ?? ""]);
+    case "os_security_pending":
+      return lines(t, alert.kind, [], [machine, details.count ?? 0, formatDuration(t, details.since ? since(details.since, now) : 0)]);
+    case "os_reboot_pending":
+      return lines(t, alert.kind, [], [machine, formatDuration(t, details.since ? since(details.since, now) : 0)]);
     case "totp_locked":
       return lines(t, alert.kind, [], [details.until ? formatWhen(details.until, now) : "", details.target ?? ""]);
     case "target_unreachable":

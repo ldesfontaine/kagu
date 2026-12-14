@@ -152,6 +152,8 @@ interface MachineTab {
 const fixedTabs: MachineTab[] = [
   { slug: "", label: "tab.summary", rank: 0 },
   { slug: "reseau", label: "tab.network", rank: 30 },
+  { slug: "entretien", label: "tab.maintenance", rank: 35 },
+  { slug: "exposition", label: "tab.exposure", rank: 47 },
   { slug: "journaux", label: "tab.logs", rank: 60 },
   { slug: "droits", label: "tab.rights", rank: 65 },
   { slug: "agent", label: "tab.agent", rank: 70 },

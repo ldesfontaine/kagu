@@ -62,6 +62,10 @@ type machineJSON struct {
 	// Le support du système, seulement quand l'opérateur a activé la fin
 	// de support.
 	Lifecycle *lifecycleJSON `json:"lifecycle,omitempty"`
+	// Les mises à jour de sécurité qui attendent, pour trier la liste ; null
+	// tant que le relevé n'est pas observed (E1 R-E1-5, R-E1-6) : jamais zéro
+	// pour « on ne sait pas ».
+	SecurityPending *int `json:"security_pending"`
 }
 
 // L'hôte d'une machine : celui que l'opérateur a désigné (override), sinon
@@ -442,6 +446,7 @@ type machineFacts struct {
 	roles         map[string][]role.Role
 	modules       map[string][]module.ID
 	names         map[string]string
+	security      map[string]*int
 	withLifecycle bool
 }
 
@@ -466,7 +471,15 @@ func (s *Server) readMachineFacts(ctx context.Context) (machineFacts, error) {
 	if err != nil {
 		return machineFacts{}, err
 	}
-	return machineFacts{summaries: summaries, roles: roles, modules: modules, names: names, withLifecycle: withLifecycle}, nil
+	snapshots, err := s.osUpdates.All(ctx)
+	if err != nil {
+		return machineFacts{}, err
+	}
+	security := make(map[string]*int, len(snapshots))
+	for _, snapshot := range snapshots {
+		security[snapshot.MachineID] = maintenanceOf(snapshot, s.now()).Security
+	}
+	return machineFacts{summaries: summaries, roles: roles, modules: modules, names: names, security: security, withLifecycle: withLifecycle}, nil
 }
 
 // machineJSONOf ajoute aux faits de la machine ce qu'elle est pour Proxmox, ses
@@ -482,6 +495,7 @@ func (s *Server) machineJSONOf(machineStatus machine.Status, facts machineFacts)
 	converted.Roles = httpx.ConvertAll(facts.roles[machineStatus.ID], roleToJSON)
 	converted.Modules = httpx.ConvertAll(facts.modules[machineStatus.ID], func(id module.ID) string { return string(id) })
 	converted.Host = hostingOf(machineStatus, facts)
+	converted.SecurityPending = facts.security[machineStatus.ID]
 	converted.KindOverride = string(machineStatus.KindOverride)
 	converted.Kind = string(effectiveKind(machineStatus, facts.summaries[machineStatus.ID], converted.Host != nil))
 	if facts.withLifecycle {
