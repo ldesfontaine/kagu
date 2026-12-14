@@ -71,7 +71,7 @@ func TestMigration008_KeepsLiveAPITokensReadOnlyAndDropsTheRest(t *testing.T) {
 }
 
 func newAPIToken(id, hash string, expires time.Time) apitoken.Token {
-	return apitoken.Token{ID: id, Hash: hash, Prefix: "kgk_" + id, Scope: apitoken.ScopeRead, Name: "jeton " + id, CreatedAt: time.Unix(1000, 0), ExpiresAt: expires}
+	return apitoken.Token{ID: id, Hash: hash, Prefix: "kgk_" + id, Scope: apitoken.ScopeRead, Usage: apitoken.UsageAgent, Name: "jeton " + id, CreatedAt: time.Unix(1000, 0), ExpiresAt: expires}
 }
 
 func TestAPITokens_InsertGetListTouchDelete(t *testing.T) {
@@ -174,7 +174,7 @@ func TestAPITokenVerbs_RoundTripAndCascade(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	token := apitoken.Token{
-		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Name: "agent",
+		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Usage: apitoken.UsageAgent, Name: "agent",
 		CreatedAt: time.Unix(1000, 0), Verbs: []string{"probe.pause", "agent.ping"},
 	}
 	if err := db.InsertAPIToken(ctx, token); err != nil {
@@ -192,12 +192,35 @@ func TestAPITokenVerbs_RoundTripAndCascade(t *testing.T) {
 	}
 }
 
+// L'usage d'un jeton (T11-12) fait l'aller-retour de la base ; la 100 laisse
+// agent aux jetons d'avant, et refuse un usage inconnu.
+func TestAPITokens_UsageRoundTripsAndOldRowsAreAgents(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	ci := newAPIToken("ci", "h-ci", time.Time{})
+	ci.Scope, ci.Usage = apitoken.ScopeWrite, apitoken.UsageCI
+	if err := db.InsertAPIToken(ctx, ci); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetAPIToken(ctx, "h-ci")
+	if err != nil || got.Usage != apitoken.UsageCI {
+		t.Fatalf("usage %q, %v", got.Usage, err)
+	}
+	exec(t, db, `INSERT INTO api_tokens (id, token_hash, token_prefix, name, created_at, expires_at) VALUES ('ancien', 'h', 'p', 'n', 1, 2)`)
+	if usage := text(t, db, `SELECT usage FROM api_tokens WHERE id = 'ancien'`); usage != "agent" {
+		t.Fatalf("a row without usage is %q", usage)
+	}
+	if _, err := db.sql.Exec(`UPDATE api_tokens SET usage = 'robot' WHERE id = 'ancien'`); err == nil {
+		t.Fatal("an unknown usage is accepted")
+	}
+}
+
 // Un jeton refusé à l'insertion n'en laisse pas la moitié.
 func TestAPITokenVerbs_InsertIsAllOrNothing(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	token := apitoken.Token{
-		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Name: "agent",
+		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Usage: apitoken.UsageAgent, Name: "agent",
 		CreatedAt: time.Unix(1000, 0), Verbs: []string{"agent.ping", "agent.ping"},
 	}
 	if err := db.InsertAPIToken(ctx, token); err == nil {

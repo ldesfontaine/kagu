@@ -8422,12 +8422,28 @@ clés.
 `api_token_environments` (clé étrangère vers `environments`) et
 `api_token_services` (vers `declared_services`), vidées avec le jeton ou
 l'objet (`ON DELETE CASCADE`), sans autre colonne : aucune ne lève une borne du
-jeton (R-GESTE-5). Migration `023_api_token_reach.sql` : les colonnes
+jeton (R-GESTE-5). Migration `100_api_token_usage.sql` : `api_tokens.usage`. Migration `023_api_token_reach.sql` : les colonnes
 `api_tokens.machines_limited` et `guests_limited` (0 par défaut : les jetons
 existants gardent « toutes »), et les tables `api_token_machines`
 (clé étrangère vers `machines`) et `api_token_guests`, vidées avec le jeton
 (`ON DELETE CASCADE`). Le drapeau dit « limité » ; sans lui, la liste ne compte
 pas, ce qui distingue « aucune » (drapeau, liste vide) de « toutes ».
+
+**Le jeton de CI** (T11-12, D8, R-D8-4). `api_tokens.usage` vaut `agent` (par
+défaut : tout jeton d'avant) ou `ci` (migration `100_api_token_usage.sql`, un
+`CHECK` sur les deux valeurs). La création, par la même route
+`POST /api/settings/api-tokens` (corps `usage`), juge la forme d'un jeton `ci` :
+en écriture, le verbe `service.deploy` et lui seul, **un** service et lui seul
+(`apitoken.judgeCIShape`, `422 api_token.ci_shape` sinon), 7, 30 ou 90 jours
+comme tout jeton ; un usage inconnu est `422 api_token.usage_invalid`. La fiche
+d'un service géré dont l'image n'est pas celle d'un modèle (`model` nul) le crée
+sous « Automatiser » › « Déployer depuis la CI » (pli fermé) : nom `ci-<service>`,
+90 jours. Le clair ne se montre qu'à la création ; relu, la fiche n'a que le
+préfixe. La ligne `curl`, le script `deploy-kagu.sh` et les trois exemples de
+job (GitHub Actions, Forgejo Actions, GitLab CI) portent l'ID du service et
+l'adresse par laquelle la fiche est ouverte ; le corps JSON se fabrique par `jq`.
+Le script attend par `GET /api/actions/{id}?wait=60` (T11-08) ; le nom de la
+version (`label`, T11-13) n'existe pas encore : la ligne ne le passe pas.
 
 **`GET /api/token/verbs`** rend aussi la portée du jeton qui l'appelle, pour
 que l'outil MCP n'offre pas à l'agent ce qui sera refusé :
