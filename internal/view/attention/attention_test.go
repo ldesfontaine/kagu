@@ -153,6 +153,9 @@ func TestList_AnOfflineMachineWithItsLostAlertIsOneLine(t *testing.T) {
 	if lines[0].Since != offline.LastSeenAt || lines[0].Screen != "/machines/m1" {
 		t.Fatalf("machine line %+v", lines[0])
 	}
+	if lines[0].Diagnosis != "/api/machines/m1/diagnosis" || lines[1].Diagnosis != "" {
+		t.Fatalf("only the machine line has its diagnosis address: %+v", lines)
+	}
 }
 
 // Ni une machine en ligne, ni une sans agent, ni une à l'agent révoqué : seule
