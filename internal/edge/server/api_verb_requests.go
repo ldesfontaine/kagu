@@ -75,9 +75,11 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 // boundedAddress calcule à chaque requête d'un jeton le niveau de
 // service.address.add (R-D5-16) : une adresse sous le domaine de base de la
 // machine du service s'écrit et répond comme tout verbe de niveau 1 ; une
-// autre dépose la demande, comme au niveau 2. Le niveau se juge avant toute
-// demande, sur l'hôte tel que le juge de l'écriture le met en forme ; un refus
-// de ce juge a sa réponse, jamais une demande.
+// autre dépose la demande, comme au niveau 2. Sur un hôte dont une adresse est
+// protégée (HostIsProtected), c'est toujours une demande, même sous le domaine
+// de base. Le niveau se juge avant toute demande, sur l'hôte tel que le juge de
+// l'écriture le met en forme ; un refus de ce juge a sa réponse, jamais une
+// demande.
 func (s *Server) boundedAddress(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
 	acts := s.shapeVerbReply(offered.ID, next)
 	asks := s.askConfirmation(offered, next)
@@ -99,11 +101,48 @@ func (s *Server) boundedAddress(offered verb.Verb, next http.HandlerFunc) http.H
 		if s.failed(w, r, err, directory.ErrNotFound) {
 			return
 		}
-		if under {
+		protected, _, err := s.directory.HostIsProtected(r.Context(), r.PathValue("id"), judged.Host)
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		if under && !protected {
 			acts(w, r)
 			return
 		}
 		asks(w, r)
+	}
+}
+
+// boundedAddressRemoval calcule le niveau de service.address.remove pour un
+// jeton (R-D5-16, ARB-ETAPE-T07) : le retrait d'une adresse de l'hôte d'une
+// adresse protégée, ou de l'adresse protégée elle-même, est une demande ;
+// un autre retrait s'écrit au niveau 1. Une adresse inconnue du service passe
+// au handler, qui répond 404 : aucune demande pour ce qui n'existe pas.
+func (s *Server) boundedAddressRemoval(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
+	acts := s.shapeVerbReply(offered.ID, next)
+	asks := s.askConfirmation(offered, next)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, byToken := apiTokenFrom(r.Context()); !byToken {
+			next(w, r)
+			return
+		}
+		address, err := s.directory.AddressOf(r.Context(), r.PathValue("id"), r.PathValue("address"))
+		if errors.Is(err, directory.ErrNotFound) {
+			acts(w, r)
+			return
+		}
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		protected, _, err := s.directory.HostIsProtected(r.Context(), r.PathValue("id"), address.Host)
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		if protected {
+			asks(w, r)
+			return
+		}
+		acts(w, r)
 	}
 }
 
@@ -329,6 +368,54 @@ func requestFields(catalog lang.Catalog, request verbrequest.Request) []verbRequ
 	return fields
 }
 
+// withAddressFacts complète la carte d'une demande d'adresse avec ce que le
+// corps ne dit pas : l'hôte et le chemin d'une adresse à retirer, et ce qui
+// protège l'hôte touché (R-D5-21), pour que la personne voie ce qu'elle
+// confirme (ARB-ETAPE-T07). Une adresse ou un service qui n'existent plus ne
+// complètent rien.
+func (s *Server) withAddressFacts(ctx context.Context, catalog lang.Catalog, request verbrequest.Request, fields []verbRequestFieldJSON) ([]verbRequestFieldJSON, error) {
+	if request.Verb != verb.AddServiceAddress && request.Verb != verb.RemoveServiceAddress {
+		return fields, nil
+	}
+	serviceID := request.Params["id"]
+	host := ""
+	if request.Verb == verb.RemoveServiceAddress {
+		address, err := s.directory.AddressOf(ctx, serviceID, request.Params["address"])
+		if errors.Is(err, directory.ErrNotFound) {
+			return fields, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		host = address.Host
+		fields = append(fields,
+			verbRequestFieldJSON{Name: "host", Label: catalog.Get(verb.FieldLabelKey("host")), Value: address.Host},
+			verbRequestFieldJSON{Name: "path", Label: catalog.Get(verb.FieldLabelKey("path")), Value: address.Path})
+	} else {
+		var sent addressRequest
+		if json.Unmarshal([]byte(request.Body), &sent) != nil {
+			return fields, nil
+		}
+		judged, err := s.directory.CheckAddress(ctx, serviceID, directory.AddressRequest{Host: sent.Host, Path: sent.Path})
+		if err != nil {
+			return fields, nil
+		}
+		host = judged.Host
+	}
+	protected, protection, err := s.directory.HostIsProtected(ctx, serviceID, host)
+	if errors.Is(err, directory.ErrNotFound) || !protected {
+		return fields, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	by := catalog.Get("verb_request.protected_by_sso")
+	if !protection.SSO {
+		by = catalog.Format("verb_request.protected_by_password", protection.BasicUser)
+	}
+	return append(fields, verbRequestFieldJSON{Name: "protected_by", Label: catalog.Get("verb_field.protected_by"), Value: by}), nil
+}
+
 // listVerbRequests rend ce qui attend l'opérateur. Route d'opérateur : un
 // jeton la reçoit en 403, il n'a pas à lire les demandes des autres.
 func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
@@ -344,6 +431,10 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 	requests := httpx.ConvertAll(pending, verbRequestToJSON)
 	for index, request := range pending {
 		requests[index].Fields = requestFields(catalog, request)
+		requests[index].Fields, err = s.withAddressFacts(r.Context(), catalog, request, requests[index].Fields)
+		if s.failed(w, r, err, nil) {
+			return
+		}
 		requests[index].Declaration, err = s.declarationChanges(r.Context(), request)
 		if s.failed(w, r, err, nil) {
 			return

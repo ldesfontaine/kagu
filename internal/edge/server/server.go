@@ -231,6 +231,8 @@ type DirectoryService interface {
 	SettlementOfPublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
 	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
+	HostIsProtected(ctx context.Context, serviceID, host string) (bool, directory.AddressProtection, error)
+	AddressOf(ctx context.Context, serviceID, addressID string) (directory.Address, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
 	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
 	SetInterfaceURL(publicURL string)

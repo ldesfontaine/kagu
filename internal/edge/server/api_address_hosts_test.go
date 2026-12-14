@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -548,5 +549,178 @@ func TestR_D5_16_AnAddressIsRemovedOnlyThroughItsOwnService(t *testing.T) {
 	}
 	if lines := b.addressesOf(t, b.wiki); len(lines) != 1 {
 		t.Errorf("l'adresse a été retirée par un autre service : %v", lines)
+	}
+}
+
+// --- Un hôte protégé ne se touche pas au niveau 1 (R-D5-16, R-D5-21, ARB-ETAPE-T07) ---
+
+const protectedWikiHost = "wiki.apps.example.org"
+
+// protectedWiki pose, comme la personne l'a fait, un « / » sous le SSO sur
+// wiki.apps.example.org, sous le domaine de base ; rend l'identifiant de cette
+// adresse. Le SSO est semé en base : la protection n'est pas ce qu'on éprouve.
+func (b *addressBench) protectedWiki(t *testing.T) string {
+	t.Helper()
+	b.setBaseDomain(t, "apps.example.org")
+	got := b.add(b.wiki, "", protectedWikiHost, "/")
+	if got.Code != http.StatusCreated {
+		t.Fatalf("adresse de départ : %d %s", got.Code, got.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	decodeAPI(t, got, &created)
+	addresses, err := b.db.ListAddresses(context.Background(), b.wiki)
+	if err != nil || len(addresses) != 1 {
+		t.Fatalf("adresses %+v, %v", addresses, err)
+	}
+	protected := addresses[0]
+	protected.SSO = true
+	if err := b.db.UpdateAddressProtection(context.Background(), protected); err != nil {
+		t.Fatal(err)
+	}
+	return protected.ID
+}
+
+func (b *addressBench) removeToken(t *testing.T) string {
+	t.Helper()
+	bearer, _ := b.issueWriteToken(t, "agent-remove", addAddressVerb, removeAddressVerb)
+	return bearer
+}
+
+func (b *addressBench) remove(serviceID, addressID, bearer string) *httptest.ResponseRecorder {
+	path := strings.NewReplacer("{id}", serviceID, "{address}", addressID).Replace(removeAddressRoute)
+	return b.call(http.MethodDelete, path, bearer, "")
+}
+
+func (b *addressBench) requireRequestFor(t *testing.T, label string, got *httptest.ResponseRecorder, wantVerb string) {
+	t.Helper()
+	if got.Code != http.StatusAccepted {
+		t.Fatalf("%s: %d %s, want 202", label, got.Code, got.Body.String())
+	}
+	var reply verbRequestReplyJSON
+	decodeAPI(t, got, &reply)
+	if reply.Verb != wantVerb || reply.State != "awaiting_confirmation" {
+		t.Fatalf("%s: reply %+v", label, reply)
+	}
+}
+
+func (b *addressBench) requireAddressesOf(t *testing.T, label, serviceID string, want ...string) {
+	t.Helper()
+	if lines := b.addressesOf(t, serviceID); !slices.Equal(lines, want) {
+		t.Errorf("%s : adresses %v, %v attendu", label, lines, want)
+	}
+}
+
+// R-D5-21 : un chemin nu sur un hôte dont une adresse est au SSO passerait
+// devant elle (le plus long gagne) : par jeton, même sous le domaine de base,
+// c'est une demande, et rien n'est écrit. La carte dit l'hôte, le chemin et ce
+// qui protège.
+func TestR_D5_21_ATokenAddingAPathOnAProtectedHostDepositsARequest(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	b.protectedWiki(t)
+	bearer := b.tokenFor(t)
+
+	b.requireRequestFor(t, "chemin sur l'hôte protégé", b.add(b.wiki, bearer, "Wiki.Apps.Example.org.", "/admin"), addAddressVerb)
+	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/")
+
+	pending := b.pendingRequests(t)
+	if len(pending) != 1 {
+		t.Fatalf("%d demande(s), une attendue", len(pending))
+	}
+	want := []verbRequestFieldJSON{
+		{Name: "host", Label: "Hôte", Value: "Wiki.Apps.Example.org."}, {Name: "path", Label: "Chemin", Value: "/admin"},
+		{Name: "protected_by", Label: "Protégé par", Value: "le SSO de la machine"},
+	}
+	if !slices.Equal(pending[0].Fields, want) {
+		t.Errorf("carte %+v, %+v attendu", pending[0].Fields, want)
+	}
+}
+
+// Négatifs : un autre hôte sous le domaine de base reste au niveau 1, et la
+// personne connectée n'est pas touchée.
+func TestR_D5_21_AProtectedHostDoesNotCloseTheOthersNorThePerson(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	b.protectedWiki(t)
+	bearer := b.tokenFor(t)
+
+	if got := b.add(b.site, bearer, "site.apps.example.org", "/"); got.Code != http.StatusOK && got.Code != http.StatusCreated {
+		t.Errorf("hôte voisin non protégé : %d %s, une écriture attendue", got.Code, got.Body.String())
+	}
+	if got := b.add(b.wiki, "", protectedWikiHost, "/admin"); got.Code != http.StatusCreated {
+		t.Errorf("la personne : %d %s, 201 attendu", got.Code, got.Body.String())
+	}
+	if pending := b.pendingRequests(t); len(pending) != 0 {
+		t.Errorf("%d demande(s) déposée(s), aucune attendue", len(pending))
+	}
+}
+
+// R-D5-21 : retirer l'adresse protégée la rendrait nue au déploiement
+// suivant ; retirer une autre adresse du même hôte aussi, pour le même
+// effet de chemin. Dans les deux cas : une demande, la ligne reste.
+func TestR_D5_21_ATokenRemovingAProtectedAddressDepositsARequest(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	protectedID := b.protectedWiki(t)
+	if got := b.add(b.wiki, "", protectedWikiHost, "/admin"); got.Code != http.StatusCreated {
+		t.Fatalf("le chemin de la personne : %d %s", got.Code, got.Body.String())
+	}
+	bearer := b.removeToken(t)
+
+	b.requireRequestFor(t, "adresse protégée", b.remove(b.wiki, protectedID, bearer), removeAddressVerb)
+	var neighbour string
+	addresses, err := b.db.ListAddresses(context.Background(), b.wiki)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range addresses {
+		if address.Path == "/admin" {
+			neighbour = address.ID
+		}
+	}
+	b.requireRequestFor(t, "autre adresse de l'hôte protégé", b.remove(b.wiki, neighbour, bearer), removeAddressVerb)
+	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/", protectedWikiHost+"/admin")
+
+	pending := b.pendingRequests(t)
+	if len(pending) != 2 {
+		t.Fatalf("%d demande(s), deux attendues", len(pending))
+	}
+	for _, request := range pending {
+		names := map[string]string{}
+		for _, field := range request.Fields {
+			names[field.Name] = field.Value
+		}
+		if names["host"] != protectedWikiHost || names["path"] == "" || names["protected_by"] != "le SSO de la machine" {
+			t.Errorf("carte %+v : hôte, chemin et protection attendus", request.Fields)
+		}
+	}
+}
+
+// Négatifs : le retrait d'une adresse d'un hôte non protégé reste au niveau 1,
+// celui d'une adresse inconnue est un 404 sans demande, la personne retire
+// l'adresse protégée sans demande.
+func TestR_D5_21_RemovingWhatIsNotProtectedStaysLevelOne(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	protectedID := b.protectedWiki(t)
+	bearer := b.removeToken(t)
+
+	open := b.add(b.site, "", "site.apps.example.org", "/")
+	var created struct {
+		ID string `json:"id"`
+	}
+	decodeAPI(t, open, &created)
+	if got := b.remove(b.site, created.ID, bearer); got.Code != http.StatusOK && got.Code != http.StatusNoContent {
+		t.Errorf("hôte non protégé : %d %s, une écriture attendue", got.Code, got.Body.String())
+	}
+	if got := b.remove(b.wiki, "adr_none", bearer); got.Code != http.StatusNotFound {
+		t.Errorf("adresse inconnue : %d %s, 404 attendu", got.Code, got.Body.String())
+	}
+	if got := b.remove(b.site, protectedID, bearer); got.Code != http.StatusNotFound {
+		t.Errorf("adresse d'un autre service : %d %s, 404 attendu", got.Code, got.Body.String())
+	}
+	if pending := b.pendingRequests(t); len(pending) != 0 {
+		t.Errorf("%d demande(s) déposée(s), aucune attendue", len(pending))
+	}
+	if got := b.remove(b.wiki, protectedID, ""); got.Code != http.StatusNoContent && got.Code != http.StatusOK {
+		t.Errorf("la personne : %d %s", got.Code, got.Body.String())
 	}
 }
