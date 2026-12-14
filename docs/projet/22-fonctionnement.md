@@ -5383,7 +5383,7 @@ propositions) sont régénérés, la lecture ne les lit pas.
   mais **sans le mot de passe qu'une cible de sonde d'avant leur refus porte
   encore** (`https://user:…@hôte`) : le fichier de l'opérateur le garde tel qu'il est
   stocké, parce que l'apply le compare, un fichier masqué le remplacerait par
-  « … ». Le texte rendu à un jeton se lit, il ne se réapplique pas tel quel. Les commentaires du fichier sont dans la langue de
+  « … », **ni le contenu des fichiers déclarés** (nom et chemin seuls, `ExportOptions.WithoutFileText` : R-GESTE-7, comme `withoutContent`). Le texte rendu à un jeton se lit, il ne se réapplique pas tel quel. Les commentaires du fichier sont dans la langue de
   l'interface.
 - **Avec propositions.** `kagu export -propose` (route `?propose=1`) ajoute à la fin du fichier
   ce que les conteneurs non déclarés laissent deviner, avec le calcul de
