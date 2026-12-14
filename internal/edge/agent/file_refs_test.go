@@ -484,7 +484,7 @@ func TestR_D4_3_AFilledFileOutOfBoundsIsRefusedBeforeAnyWrite(t *testing.T) {
 // SSO reçoit la route fixe que le serveur rend ; l'agent y remplit le secret
 // de l'.env que setup a écrit, et la route écrite le porte, sans marqueur
 // (Traefik ne charge pas un fichier qui garde un « {{ »).
-func TestR_B1_1_SSOWithTheManagedProxyFillsTheSecretInTheWrittenRoute(t *testing.T) {
+func TestR_D5_9_TheFixedRouteIsWrittenWithTheSecretOfTheProxyEnv(t *testing.T) {
 	const forwardSecret = "temoin-sso-9d41c7e0b2-fixt0711" // gitleaks:allow
 	route, err := agentwire.RenderFixedRoute([]string{"kagu.example.org"}, 8080, &agentwire.FixedRouteSSO{
 		ForwardAuth: "http://authelia:9091/api/authz/forward-auth", OpenPaths: []string{"/agent/", "/ping/"},

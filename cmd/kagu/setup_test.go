@@ -1027,28 +1027,33 @@ func domainThen(domain, answers string) terminalOpener {
 	}
 }
 
-// R-B1-1 : --sso avec le proxy de Kagu n'est plus refusé : setup le retient,
-// avec ou sans --proxy managed. Que la route écrite porte le secret rempli, le
-// test de l'agent le prouve (internal/edge/agent,
-// TestR_B1_1_SSOWithTheManagedProxyFillsTheSecretInTheWrittenRoute).
-func TestR_B1_1_SSOWithTheManagedProxyIsAccepted(t *testing.T) {
+// R-B1-1 : --sso sans --proxy existing est refusé avant tout geste, avec le
+// refus qui nomme --proxy existing ; setup.json reste ce qu'il était.
+func TestR_B1_1_SSOWithTheManagedProxyIsRefusedBeforeAnyGesture(t *testing.T) {
 	const sso = "https://sso.example.org/api/authz/forward-auth"
-	for _, proxy := range []string{"", "managed"} {
+	for _, args := range [][]string{
+		{"--domain", "kagu.example.org", "--sso", sso},
+		{"--domain", "kagu.example.org", "--proxy", "managed", "--sso", sso},
+	} {
 		b := newSetupBench(t)
-		run := setupRun{text: b.text(t), paths: b.paths, system: b.system, domain: "kagu.example.org"}
-		if err := run.chooseAccess(proxy, sso); err != nil {
-			t.Fatalf("--proxy %q --sso refused: %v", proxy, err)
+		out, err := b.run(noTerminal, "", args...)
+		var refused *refusal
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "--proxy existing") || strings.Contains(refused.message, "T06-33") {
+			t.Fatalf("%v: got %v", args, err)
 		}
-		if run.sso != sso || run.proxy != proxy {
-			t.Fatalf("--proxy %q: kept sso %q, proxy %q", proxy, run.sso, run.proxy)
+		if len(b.system.calls) != 0 {
+			t.Fatalf("%v: setup did something: %q %v", args, out, b.system.calls)
+		}
+		if _, statErr := os.Stat(b.paths.stateFile); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Fatalf("%v: setup.json written: %v", args, statErr)
 		}
 	}
 
-	// Négatif : sans domaine, --sso reste refusé.
+	// Avec --proxy existing, le refus ne joue pas.
 	b := newSetupBench(t)
-	run := setupRun{text: b.text(t), paths: b.paths, system: b.system}
+	_, err := b.run(noTerminal, "", "--domain", "kagu.example.org", "--proxy", "existing", "--sso", sso)
 	var refused *refusal
-	if err := run.chooseAccess("managed", sso); !errors.As(err, &refused) {
-		t.Fatalf("--sso without a domain: %v", err)
+	if errors.As(err, &refused) && strings.Contains(refused.message, "--sso demande") {
+		t.Fatalf("--proxy existing refused: %v", err)
 	}
 }
