@@ -206,9 +206,9 @@ func TestR_B1_16_TheAgentUnitIsHardened(t *testing.T) {
 	}
 	// La porte ne desserre rien de l'unité de l'agent : elle vit dans les
 	// siennes, et ce que grant retire comprend l'ancien produce.conf.
-	gate := strings.Join(append(VzdumpGateSocketLines(brand.AgentAccount), VzdumpGateServiceLines()...), "\n")
+	gate := strings.Join(append(GateSocketLines(brand.AgentAccount), GateServiceLines()...), "\n")
 	if strings.Contains(gate, brand.AgentUnit) || strings.Contains(gate, "NoNewPrivileges") {
-		t.Fatalf("the vzdump gate touches the agent unit:\n%s", gate)
+		t.Fatalf("the gate touches the agent unit:\n%s", gate)
 	}
 	if !slices.Contains(LegacyProducePreparation(), UnitDropInDir+"/produce.conf") {
 		t.Fatal("grant does not remove the old produce.conf")
