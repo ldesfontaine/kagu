@@ -1342,6 +1342,31 @@ Coût : le mot de passe d'un secret `typed` requis se tape dans l'écran et ne
 part qu'avec l'installation ; un jeton ne peut donc pas installer un modèle qui
 en demande un.
 
+#### Le modèle Forgejo
+
+`catalog/forgejo/model.yml` (modèle 3 de D6, catégorie `tools`) : deux unités,
+`app` (Forgejo 17.0.2, rootful) et `db` (PostgreSQL 17.7), chacune en version
+**et** empreinte (R-D6-5). Il naît installé (R-D6-14 a) : aucun écran de
+premier compte n'est offert au premier venu.
+
+| Sujet | Ce que le modèle écrit |
+| --- | --- |
+| Port publié | `2222:22` : le SSH de Git ; jamais le 22 de la machine (son SSH) ni 8080 (`serve`, R-ADR-7). L'adresse web est celle du proxy (`expose: 3000`) |
+| Adresse | `ROOT_URL`, `DOMAIN` et `SSH_DOMAIN` tirés de `${address}` (D1) ; sans adresse le rendu est refusé (`env_marker_unknown`) |
+| Ordre de démarrage | `app` dépend de `db` ; `db` a un contrôle de santé, donc `condition: service_healthy` |
+| Assistant fermé | `FORGEJO__security__INSTALL_LOCK=true`, inscriptions fermées (`DISABLE_REGISTRATION`) |
+| Compte d'administration | `first_start` sur `app` (R-D2-15) : `su-exec git forgejo admin user create --admin`, après la santé et avant l'adresse. Jamais `pre_deploy`, qui tourne avant que la base existe |
+| Secrets | `DB_PASSWORD` tiré (alias `POSTGRES_PASSWORD`, `FORGEJO__database__PASSWD`) ; `FORGEJO__security__SECRET_KEY` tiré ; `FORGEJO_ADMIN_PASSWORD` **saisi** dans l'assistant, lu par la commande dans l'environnement du conteneur, jamais dans sa ligne |
+| Icône | `catalog/forgejo/icon.svg`, sa source et sa licence dans `catalog/NOTICE.md` |
+
+Essayé sur podman 5.4 avec les images épinglées et `cap_drop: NET_RAW`,
+`no-new-privileges` : base prête, assistant fermé (`/install` : 404),
+inscription refusée, SSH à l'écoute, compte créé par la commande et connecté
+par l'API. Pas essayé avec Docker ni par Kagu de bout en bout. Coût : le
+`first_start` ne tourne qu'une fois (`first_start_done`) ; un compte supprimé
+ensuite ne se recrée pas tout seul. Test : `catalog_official_test.go`
+(`internal/view/manifest`).
+
 #### L'installation par setup
 
 `sudo kagu setup [--domain nom] [--proxy managed|existing] [--sso https://…] [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu
