@@ -388,6 +388,9 @@ func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, ssoHos
 	if line.Todo != nil && result.Code != nil {
 		line.Todo.Args["code"] = strconv.Itoa(*result.Code)
 	}
+	if answersWithoutAskingPassword(address, result) {
+		line.VerdictLine = failure(ToneDanger, ReasonProtectionMissing, todoAnswer, address.Host)
+	}
 	if line.Tone == ToneOK {
 		line.VerdictLine = judgeNoIndex(address, result.RobotsTag)
 	}
@@ -398,6 +401,20 @@ func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, ssoHos
 // chez le SSO : c'est l'application qui renvoie vers sa propre page de
 // connexion, le forwardAuth manque (R-D5-21).
 const ReasonSSORedirectElsewhere = "sso_redirect_elsewhere"
+
+// ReasonProtectionMissing : l'adresse porte un mot de passe et répond 2xx à
+// une sonde sans identifiants : la protection manque (route pas redéployée,
+// ou proxy en place sans son fichier d'utilisateurs) (R-D5-21).
+const ReasonProtectionMissing = "protection_missing"
+
+// answersWithoutAskingPassword : la sonde attendait 401 et reçoit un 2xx.
+// Toute autre réponse refusée garde sa phrase de statut.
+func answersWithoutAskingPassword(address Address, result probe.Result) bool {
+	if address.BasicUser == "" || result.Outcome == probe.OutcomeUp || result.Code == nil {
+		return false
+	}
+	return *result.Code >= http.StatusOK && *result.Code < http.StatusMultipleChoices
+}
 
 // redirectsElsewhere dit si la réponse est une redirection qui ne va pas à
 // une adresse du SSO. Un 401 refuse déjà : il n'a pas de Location à juger.
@@ -420,7 +437,7 @@ const (
 // AnswerReasons liste les raisons de la ligne « Réponse » que le verdict écrit
 // lui-même : de quoi vérifier que chacune a sa phrase au catalogue.
 func AnswerReasons() []string {
-	return []string{ReasonNoIndexMissing, ReasonNoIndexOnMain, ReasonSSORedirectElsewhere}
+	return []string{ReasonNoIndexMissing, ReasonNoIndexOnMain, ReasonSSORedirectElsewhere, ReasonProtectionMissing}
 }
 
 // judgeNoIndex lit l'en-tête X-Robots-Tag d'une réponse bonne.

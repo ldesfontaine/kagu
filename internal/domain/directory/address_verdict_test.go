@@ -356,8 +356,27 @@ func TestR_D5_21_TheVerdictExpectsARefusalOnAPasswordProtectedAddress(t *testing
 			"401": {Outcome: probe.OutcomeDown, Code: &served, Reason: probe.ReasonStatus, RobotsTag: "noindex, nofollow"},
 			"2xx": {Outcome: probe.OutcomeUp, Code: &served, RobotsTag: "noindex, nofollow"},
 		}
-		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Tone == "ok" {
-			t.Fatalf("ligne Réponse %+v : une adresse à mot de passe ouverte est jugée bonne", lines.Answer)
+		lines := bench.runAddress(t, protected, verdictNow)
+		if lines.Answer.Tone != "danger" || lines.Answer.Reason != ReasonProtectionMissing {
+			t.Fatalf("ligne Réponse %+v, rouge %q attendue", lines.Answer, ReasonProtectionMissing)
+		}
+		if lines.Answer.Todo.Key != "address.todo_answer_"+ReasonProtectionMissing || len(lines.Answer.Todo.Args) != 1 {
+			t.Fatalf("phrase %+v : clé protection_missing et le seul hôte attendus", lines.Answer.Todo)
+		}
+	})
+	t.Run("401 : jamais la raison de protection absente", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = refusal("noindex, nofollow")
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Reason == ReasonProtectionMissing {
+			t.Fatalf("ligne Réponse %+v", lines.Answer)
+		}
+	})
+	t.Run("500 sur une adresse à mot de passe : phrase de statut", func(t *testing.T) {
+		broken := 500
+		bench := workingBench()
+		bench.AnswerFor = map[string]probe.Result{"401": {Outcome: probe.OutcomeDown, Code: &broken, Reason: probe.ReasonStatus}}
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Reason != string(probe.ReasonStatus) {
+			t.Fatalf("ligne Réponse %+v, raison %q attendue", lines.Answer, probe.ReasonStatus)
 		}
 	})
 }

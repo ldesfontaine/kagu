@@ -276,6 +276,7 @@ todo_answer_target_changed = "La version déployée a changé l'adresse de %s : 
 todo_answer_noindex_missing = "%s ne porte pas l'en-tête X-Robots-Tag alors que « Ne pas indexer » est cochée : redéployez le service, ou ajoutez la ligne dans le proxy en place."
 todo_answer_noindex_on_main = "%s demande aux moteurs de recherche de ne pas l'indexer, alors qu'elle est une adresse de l'environnement principal : l'application pose elle-même cet en-tête."
 todo_answer_sso_redirect_elsewhere = "%s redirige vers autre chose que le SSO : c'est l'application qui renvoie vers sa propre connexion, le forwardAuth manque. Vérifiez le proxy."
+todo_answer_protection_missing = "%s répond sans demander de mot de passe alors que l'adresse en porte un : redéployez le service, ou créez le fichier d'utilisateurs dans le proxy en place."
 
 [home]
 first_steps = "Premiers pas"
