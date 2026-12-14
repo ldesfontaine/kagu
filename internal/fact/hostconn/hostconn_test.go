@@ -229,3 +229,19 @@ func mustMarshal(t *testing.T, report Report) []byte {
 	}
 	return encoded
 }
+
+func TestReach_Covers(t *testing.T) {
+	want := map[[2]Reach]bool{
+		{ReachAny, ReachAny}: true, {ReachAny, ReachAddress}: true, {ReachAny, ReachLoopback}: true,
+		{ReachAddress, ReachAny}: false, {ReachAddress, ReachAddress}: true, {ReachAddress, ReachLoopback}: true,
+		{ReachLoopback, ReachAny}: false, {ReachLoopback, ReachAddress}: false, {ReachLoopback, ReachLoopback}: true,
+	}
+	for pair, covers := range want {
+		if got := pair[0].Covers(pair[1]); got != covers {
+			t.Errorf("%s couvre %s : %v, %v attendu", pair[0], pair[1], got, covers)
+		}
+	}
+	if Reach("").Covers(ReachLoopback) || ReachAny.Covers("") {
+		t.Error("une portée inconnue ne couvre rien")
+	}
+}

@@ -410,7 +410,7 @@ func validateForwardUser(user string) error {
 }
 
 // InterfaceListener rend le port et la portée d'écoute de l'interface (ceux
-// de Listen). ok est faux sans port numérique ou sans adresse littérale (nom
+// de Listen ; sans hôte, toutes les adresses). ok est faux sans port numérique ou sans adresse littérale (nom
 // d'hôte, unix:) : la portée est inconnue, l'interface n'explique rien.
 func (c Config) InterfaceListener() (port int, reach hostconn.Reach, ok bool) {
 	host, text, err := net.SplitHostPort(c.Listen)
@@ -420,6 +420,10 @@ func (c Config) InterfaceListener() (port int, reach hostconn.Reach, ok bool) {
 	port, err = strconv.Atoi(text)
 	if err != nil || port < 1 || port > 65535 {
 		return 0, "", false
+	}
+	if host == "" {
+		// « :8080 » : Go écoute sur toutes les adresses.
+		return port, hostconn.ReachAny, true
 	}
 	address, err := netip.ParseAddr(host)
 	if err != nil {
