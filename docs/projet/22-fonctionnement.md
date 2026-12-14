@@ -1393,7 +1393,7 @@ laisse aucun compte au premier venu (R-D6-14).
 Coût : sans le jeton, personne n'invite le premier compte ; le jeton saisi est
 en clair dans l'environnement du conteneur (Vaultwarden préfère une empreinte
 argon2, qu'on peut taper à sa place). Pas essayé sur un conteneur. Test :
-`catalog_vaultwarden_test.go` (`internal/view/manifest`).
+`catalog_security_test.go` (`internal/view/manifest`).
 
 #### L'installation par setup
 
