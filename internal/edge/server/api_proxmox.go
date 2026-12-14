@@ -300,7 +300,7 @@ func (s *Server) actOnProxmoxGuest(verb proxmox.Verb) http.HandlerFunc {
 		if s.proxmoxFailed(w, r, err) {
 			return
 		}
-		s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+		s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 	}
 }
 

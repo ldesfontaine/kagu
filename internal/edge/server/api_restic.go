@@ -134,7 +134,7 @@ func (s *Server) runResticBackup(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, restic.ErrBackupNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // verifyResticBackup fait vérifier le dépôt de la sauvegarde par sa cible
@@ -149,7 +149,7 @@ func (s *Server) verifyResticBackup(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, restic.ErrBackupNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // browseResticBackup fait lire le dépôt de la sauvegarde par sa cible : les
@@ -212,13 +212,13 @@ func (s *Server) restoreResticBackup(w http.ResponseWriter, r *http.Request) {
 		if s.failed(w, r, err, restic.ErrBackupNotFound) {
 			return
 		}
-		s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+		s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 	default:
 		run, err := s.restic.Restore(r.Context(), sourceID, backupID, restic.RestoreRequest{Snapshot: request.Snapshot, Path: request.Path, Stamp: request.Stamp})
 		if s.failed(w, r, err, restic.ErrBackupNotFound) {
 			return
 		}
-		s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+		s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 	}
 }
 

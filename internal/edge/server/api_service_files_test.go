@@ -1,15 +1,20 @@
 package server
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // T06-34 : l'onglet Fichiers lit les fichiers déclarés et les écrit par
@@ -188,6 +193,63 @@ func TestServiceFiles_ATokenReadsTheFilesNeverTheText(t *testing.T) {
 			strings.Contains(got.Body.String(), "events") {
 			t.Errorf("%s: %d %s, want 200 with the name, without the text", path, got.Code, got.Body.String())
 		}
+	}
+	b.checkOrdersKeepTheTextFromAToken(t)
+}
+
+// Les ordres de déploiement portent le compose et le contenu des fichiers :
+// la liste des ordres les rend à la personne, à un jeton sans eux, avec les
+// noms et les empreintes.
+func (b *declareBench) checkOrdersKeepTheTextFromAToken(t *testing.T) {
+	t.Helper()
+	const composeWitness, fileWitness = "witness-compose-text", "witness-file-text"
+	params, err := json.Marshal(agentwire.DockerParams{
+		ServiceID: b.blog, Project: "blog", Folder: "blog", Compose: "services:\n  app: # " + composeWitness + "\n",
+		Files: []agentwire.OrderFile{{Unit: "app", Name: "nginx.conf", SHA256: "abc123", Content: []byte(fileWitness), Refs: []string{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := b.machines.Get(context.Background(), remoteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	run := action.Run{
+		ID: "run_witness", Kind: agentwire.KindDockerDeploy, Params: params, MachineID: remoteID, MachineName: found.Name, AgentID: found.Agent.ID,
+		State: action.StateSent, NotAfter: at.Add(action.OrderLifetime), RequestedAt: at,
+		RequestedBy: "operator:" + testSessionID, RequestedByLabel: testUsername,
+	}
+	if _, err := b.db.InsertRun(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+	witnesses := []string{composeWitness, fileWitness, base64.StdEncoding.EncodeToString([]byte(fileWitness))}
+	// Témoin : la session lit les ordres tels qu'ils sont ; sans lui, le test ne prouve rien.
+	operator := callAPI(b.Server, http.MethodGet, "/api/actions", nil).Body.String()
+	if !strings.Contains(operator, composeWitness) || !strings.Contains(operator, base64.StdEncoding.EncodeToString([]byte(fileWitness))) {
+		t.Fatalf("the operator does not read the order: %s", operator)
+	}
+	got := callBearerWith(b.Server, http.MethodGet, "/api/actions", b.bearer, "")
+	body := got.Body.String()
+	if got.Code != http.StatusOK || !strings.Contains(body, "run_witness") || !strings.Contains(body, "nginx.conf") || !strings.Contains(body, "abc123") {
+		t.Fatalf("/api/actions: %d %s, want 200 with the order, the file name and its sha256", got.Code, body)
+	}
+	for _, witness := range witnesses {
+		if strings.Contains(body, witness) {
+			t.Errorf("/api/actions gives a token %q: %s", witness, body)
+		}
+	}
+}
+
+// Des paramètres qui ne se lisent pas ne sortent pas à un jeton.
+func TestWithoutOrderText_UnreadableParamsAreDropped(t *testing.T) {
+	for _, params := range []string{"", "[1]", "not json"} {
+		if got := string(withoutOrderText(json.RawMessage(params))); got != "{}" {
+			t.Errorf("%q gives %s, want {}", params, got)
+		}
+	}
+	if got := string(withoutOrderText(json.RawMessage(`{"files":"x","project":"p"}`))); got != `{"project":"p"}` {
+		t.Errorf("files that are not a list stay: %s", got)
 	}
 }
 
