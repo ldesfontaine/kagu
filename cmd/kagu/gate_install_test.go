@@ -47,7 +47,12 @@ func newGateBench(t *testing.T) *gateBench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 0700 explicite : t.TempDir suit le umask (002 en CI), et la copie
+	// refuse, à raison, un dossier ouvert au groupe (source_unsafe).
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	uid := uint32(os.Getuid()) // #nosec G115 -- un uid.
 	b := &gateBench{t: t, dir: dir, public: public, private: private, served: map[string][]byte{}, agentDir: filepath.Join(dir, "agent")}
 	b.target = filepath.Join(dir, "lib", "kagu-gate")
@@ -113,7 +118,7 @@ func (b *gateBench) download(url string, limit int64) ([]byte, error) {
 // versions ; rend le dossier d'où --from la lirait aussi.
 func (b *gateBench) publish(version string, private release.PrivateKey) string {
 	b.t.Helper()
-	folder := releasetest.Write(b.t, private, version, releasetest.Binaries(version, "amd64", "arm64"))
+	folder := closedToOthers(b.t, releasetest.Write(b.t, private, version, releasetest.Binaries(version, "amd64", "arm64")))
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		b.t.Fatal(err)
@@ -124,6 +129,17 @@ func (b *gateBench) publish(version string, private release.PrivateKey) string {
 			b.t.Fatal(err)
 		}
 		b.served[releasesAddress+"/"+version+"/"+entry.Name()] = content
+	}
+	return folder
+}
+
+// closedToOthers ferme un dossier de version en 0700 : releasetest l'écrit
+// sous t.TempDir, qui suit le umask (002 en CI), et la copie refuse, à
+// raison, un dossier ouvert au groupe (source_unsafe).
+func closedToOthers(t *testing.T, folder string) string {
+	t.Helper()
+	if err := os.Chmod(folder, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	return folder
 }
@@ -450,7 +466,7 @@ func TestR_A5_10_TheVersionAskedIsReadAsAVersionAndNeverGuessed(t *testing.T) {
 // descend jamais, et une version qui passe sous lui est refusée ensuite.
 func TestR_A5_10_TheFloorOfTheLaidVersionIsNotedAtRoot(t *testing.T) {
 	b := newGateBench(t)
-	folder := releasetest.WriteWithFloor(t, b.private, "v0.0.6", "v0.0.5", releasetest.Binaries("v0.0.6", "amd64"))
+	folder := closedToOthers(t, releasetest.WriteWithFloor(t, b.private, "v0.0.6", "v0.0.5", releasetest.Binaries("v0.0.6", "amd64")))
 	if err := b.host.install(copySource{from: folder}); err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,13 @@ func newRetiredKeyBench(t *testing.T) *retiredKeyBench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &retiredKeyBench{t: t, dir: filepath.Join(t.TempDir(), "kagu-agent"), key: key}
+	// 0700 explicite : t.TempDir suit le umask (002 en CI), et la liste de
+	// root refuse, à raison, un dossier ouvert au groupe.
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return &retiredKeyBench{t: t, dir: filepath.Join(parent, "kagu-agent"), key: key}
 }
 
 func (b *retiredKeyBench) run(terminal terminalOpener, euid int, yes bool, verb, value string) error {
