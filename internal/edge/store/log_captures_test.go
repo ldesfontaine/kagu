@@ -136,3 +136,31 @@ func TestApplyRunResult_WritesTheCapturesUnderTheRunsService(t *testing.T) {
 		t.Fatalf("row %q", got)
 	}
 }
+
+// Les captures d'un service se lisent de la plus récente à la plus ancienne,
+// avec leurs lignes, et jamais celles d'un autre service.
+func TestLogCaptures_ListNewestFirstForTheServiceOnly(t *testing.T) {
+	db := logCaptureBench(t)
+	ctx := context.Background()
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, created_at, updated_at)
+		VALUES ('svc_2', 'm1', 'autre', 'application', 'container', 'operator', 1, 1)`)
+	other := capturedAt(5, "app")
+	other.ServiceID = "svc_2"
+	if err := db.InsertLogCaptures(ctx, "m1", []agentwire.LogCaptureOf{capturedAt(1, "app"), capturedAt(3, "db"), capturedAt(2, "app"), other}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := db.ListLogCaptures(ctx, "svc_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].CapturedAt != 3 || got[1].CapturedAt != 2 || got[2].CapturedAt != 1 {
+		t.Fatalf("captures %+v", got)
+	}
+	if len(got[0].Lines) != 2 || got[0].Lines[0] != "boom" || got[0].Masking != agentwire.CaptureMaskingEnv {
+		t.Errorf("capture %+v", got[0])
+	}
+	if none, err := db.ListLogCaptures(ctx, "svc_absent"); err != nil || len(none) != 0 {
+		t.Errorf("service sans capture : %v %v", none, err)
+	}
+}

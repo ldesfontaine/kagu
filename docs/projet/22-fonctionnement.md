@@ -4552,8 +4552,28 @@ jamais l'agent** : tout vient de la base (G1 R-G1-1).
 Le coût : le dossier relit tout à chaque appel (relevés, alertes, écarts,
 ordres), une lecture de plus par machine ; il montre ce que la base garde, donc
 une machine muette y garde ses derniers relevés, datés. Ce qui n'y est pas
-encore : la coupe à 32 Kio (R-G1-5) et la ligne d'audit par jeton (R-G1-10)
-viennent avec le dossier d'un service et A4.
+encore : la ligne d'audit par jeton (R-G1-10), qui vient avec A4.
+
+### Le dossier d'un service
+
+Une seconde lecture, `GET /api/services/{id}/diagnosis`, rend le dossier d'un
+service dans le même schéma (`diagnosis/1`). Même règles : niveau 0, ouverte
+aux jetons en lecture (`service.diagnosis.read`), rien d'écrit, jamais l'agent.
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Les sections | `subject`, `online` (celui de sa machine), `state`, `gesture`, `orders`, `version`, `health`, `logs`, `variables_missing`, `alerts`, `gaps`, `truncated`. `address`, `backup`, `links` et `disk` valent `not_observed` : leur fiche n'est pas livrée | `view/diagnosis/service.go` |
+| L'état | Lu dans `directory.ServiceState` (via `ShownStates`), recopié ; `busy` dit qu'un geste tient le verrou (alors la valeur est `in_progress`). Aucun calcul propre au dossier | `serviceStateOf` |
+| Le geste | Le dernier ordre du service avec ses étapes cochées (`gesture_steps`) et sa sortie ; `failure` est le dernier ordre en échec, même s'il est plus ancien. `orders` garde les neuf d'avant | `serviceGestureOf` |
+| Les extraits | `logs` : les captures prises à l'échec (`service_log_captures`), du plus récent au plus ancien ; `not_captured` quand aucun échec n'en a laissé ; `withheld` pour un jeton sans la case `logs.read` (R-G1-7) | `logsOf`, `getServiceDiagnosis` |
+| La coupe à 32 Kio | Au-delà de 32 Kio (`MaxServiceBytes`), partent dans l'ordre : les ordres anciens, les extraits plus anciens que le dernier, la santé des unités, les alertes ouvertes ; en dernier recours la tête de la sortie du dernier geste. Le dernier échec et son extrait restent. `truncated` nomme ce qui manque (`orders`, `logs`, `health`, `alerts`, `gesture`) (R-G1-5) | `service_fit.go` |
+| « À traiter » | Les lignes `deploy_failed`, `rolled_back`, `awaiting_decision` et `stopped_by_error` portent `diagnosis`, l'adresse de ce dossier | `attention.troubledServices` |
+
+Le coût : la coupe se mesure sur le document écrit en JSON, donc chaque
+lecture le sérialise une fois de plus (jusqu'à cinq fois quand tout part) ; un
+extrait masqué de 8 Kio compte pour sa taille échappée. Un jeton avec la case
+`logs.read` reçoit les extraits même sans la marque non fiable (T11-02) : la
+case est le consentement.
 
 ## Comment les conteneurs sont suivis
 
