@@ -3,6 +3,7 @@ import { stepIcons, stepTones, type Step } from "../lib/steps";
 import { formatClock } from "../lib/time";
 import { Icon } from "./Icon";
 import { Pill } from "./Pill";
+import { PlainText } from "./PlainText";
 import "./StepTrail.scss";
 
 // Les étapes cochées d'un geste long (R-GESTE-4), dans l'ordre où l'agent
@@ -23,7 +24,7 @@ export function StepTrail({ steps }: { steps: readonly Step[] }) {
             {t(`step_trail.state_${step.state}`)}
           </Pill>
           <span className="step-trail-at mono muted">{formatClock(step.at)}</span>
-          {step.detail ? <span className="step-trail-detail mono">{step.detail}</span> : null}
+          {step.detail ? <PlainText className="step-trail-detail" text={step.detail} /> : null}
         </li>
       ))}
     </ol>

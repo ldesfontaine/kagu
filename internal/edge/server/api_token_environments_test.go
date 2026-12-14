@@ -204,11 +204,17 @@ func TestR_A4_5_TheReachIsJudgedAtCreation(t *testing.T) {
 		_, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "essai " + strconv.Itoa(attempts), Scope: scope, Reach: reach})
 		return err
 	}
+	baseService := bench.createService(t, directory.ServiceDefinition{
+		MachineID: machine.LocalID, Name: "caddy", Nature: directory.NatureApplication, Origin: directory.OriginContainer,
+		Units:         []directory.UnitDefinition{{Name: "caddy", Image: "caddy", Version: "2", ContainerName: "caddy"}},
+		EnvironmentID: bench.base,
+	}).ID
 	for name, c := range map[string]struct {
 		scope apitoken.Scope
 		reach apitoken.Reach
 		want  error
 	}{
+		"a base service":      {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{baseService}}, apitoken.ErrBaseOutOfReach},
 		"unknown environment": {apitoken.ScopeWrite, environmentReach("env_inconnu"), apitoken.ErrEnvironmentUnknown},
 		"the base":            {apitoken.ScopeWrite, environmentReach(bench.production, bench.base), apitoken.ErrBaseOutOfReach},
 		"unknown service":     {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{"svc_inconnu"}}, apitoken.ErrServiceUnknown},

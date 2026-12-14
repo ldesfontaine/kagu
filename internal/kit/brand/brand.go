@@ -150,9 +150,6 @@ const (
 	// Les instantanés que l'agent crée portent ce préfixe : il ne supprime que
 	// ceux-là, jamais ceux de l'opérateur.
 	SnapshotPrefix = TokenPrefix + "-"
-	// La socket de la porte vzdump (backup.produce), à root et au groupe de
-	// l'agent.
-	VzdumpGateSocket = "/run/" + ID + "-vzdump.sock"
 	// Le nom d'une sauvegarde est le préfixe de son plan (celui de la base est
 	// ID), un instant UTC et « .tar.age » ; la clé scellée qui
 	// l'accompagne porte le préfixe ci-dessous et l'empreinte.
@@ -171,6 +168,10 @@ var EnvPrefix = strings.ToUpper(ID) + "_"
 // AgentGuardEnv est la variable par laquelle le lanceur stable dit à l'agent
 // qu'il est là.
 var AgentGuardEnv = EnvPrefix + "AGENT_GUARD"
+
+// GateOrderEnv porte l'ordre signé d'une sauvegarde d'invité au client que
+// restic lance (« agent vzdump-stream »), qui le présente à la porte root.
+var GateOrderEnv = EnvPrefix + "GATE_ORDER"
 
 // TestPlainS3Env est l'indicateur de banc par lequel l'agent admet un stockage
 // S3 en http vers la boucle locale (le MinIO des essais). Jamais posé en

@@ -99,6 +99,8 @@ func (s *Server) verbHandler(offered verb.Verb, next http.HandlerFunc) http.Hand
 		return s.boundedAddress(offered, next)
 	case offered.Bounded && offered.ID == verb.InstallCatalog:
 		return s.boundedInstall(offered, next)
+	case offered.ID == verb.DeployService:
+		return s.deployedByToken(offered, next)
 	case offered.Bounded && offered.ID == verb.RevertService:
 		return s.boundedRevert(offered, next)
 	case offered.Bounded:

@@ -142,6 +142,9 @@ func (r *orderRunner) receive(data []byte) {
 type judgedOrder struct {
 	RunID string
 	Seq   int64
+	// Signed est l'enveloppe telle que le flux l'a donnée : un geste de la
+	// porte root la lui présente, elle refait le jugement.
+	Signed agentwire.SignedOrder
 	agentwire.Order
 }
 
@@ -159,7 +162,7 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 	}
 	body := verdict.Body
 	r.journal.remember(body.RunID, factsOf(signed.Body, verdict.SigningKey))
-	order := judgedOrder{RunID: body.RunID, Seq: body.Seq, Order: verdict.Order}
+	order := judgedOrder{RunID: body.RunID, Seq: body.Seq, Signed: signed, Order: verdict.Order}
 	switch {
 	case verdict.Reason == agentwire.ReasonWrongMachine:
 		return order, verdict.Reason

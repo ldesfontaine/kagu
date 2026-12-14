@@ -95,12 +95,26 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 		guardPath: filepath.Join(dir, "guard", brand.AgentGuardBinary), agentStateDir: filepath.Join(dir, "agent"),
 		policyDir: filepath.Join(dir, "etc", "policy"), policyOwner: uint32(os.Getuid()), // #nosec G115 -- un uid.
 	}
+	uid := uint32(os.Getuid()) // #nosec G115 -- un uid.
+	b.paths.gate = copyHost{
+		embedded:     func() (release.Keys, error) { return b.keys, nil },
+		retiredDir:   b.paths.policyDir,
+		retiredOwner: uid,
+		checkFolder:  func(opened *os.Root, path string) error { return agent.CheckDirOwnedBy(opened, path, uid) },
+		versionOf:    func(string) (release.Version, bool) { return release.Version{}, false },
+		write:        writeSystemFile,
+		arch:         runtime.GOARCH,
+		stateDir:     filepath.Join(dir, "gate-state"),
+		target:       filepath.Join(dir, "guard", brand.GateBinary),
+		owner:        uid,
+	}
 	for _, folder := range []string{"etc", "bin", "units", "guard", "agent/bin"} {
 		mkdir(t, filepath.Join(dir, folder), 0o755)
 	}
 	b.installed = b.paths.binary
 	b.place = agent.PolicyPlace{Dir: filepath.Join(dir, "policy"), Owner: fsx.Owner{UID: os.Getuid(), GID: os.Getgid()}}
 	mkdir(t, b.stateDir, 0o700)
+	mkdir(t, b.paths.gate.stateDir, 0o700)
 	writeBenchFile(t, b.paths.setupStateFile, "{\"rights\":\"manage\",\"steps\":[]}\n")
 	writeBenchFile(t, b.paths.binary, "the binary in place")
 	writeBenchFile(t, b.paths.guardPath, "the binary in place")
@@ -665,6 +679,58 @@ func TestR_B2_12_UpgradeCopiesTheGuardFromTheVerifiedRelease(t *testing.T) {
 	}
 	if !strings.Contains(b.terminal.String(), "lanceur stable recopié") {
 		t.Fatalf("printed %q", b.terminal)
+	}
+}
+
+// R-B2-12 : la porte root est recopiée par le chemin signé de gate_install.go
+// (E14-08 pas 6) : l'empreinte posée est celle de la version signée, même si
+// bin/current de l'agent a été réécrit.
+func TestR_B2_12_UpgradeRecopiesTheRootGateFromTheVerifiedVersion(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.publish(b.private)
+	writeBenchFile(t, filepath.Join(b.paths.agentStateDir, brand.AgentBinDir, brand.AgentCurrentLink), "a binary the agent's account rewrote")
+	writeBenchFile(t, b.paths.gate.target, "a gate nobody signed")
+	if err := b.upgrade("--" + inUnitFlag); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+	}
+	gate := sha256.Sum256([]byte(b.read(b.paths.gate.target)))
+	signed := sha256.Sum256(b.binaries[release.BinaryName(runtime.GOARCH)])
+	if gate != signed {
+		t.Fatalf("gate %x, signed %x", gate, signed)
+	}
+	if !strings.Contains(b.terminal.String(), "porte root recopiée") {
+		t.Fatalf("printed %q", b.terminal)
+	}
+}
+
+// Sans porte posée, upgrade n'en crée pas : la porte ne naît que d'un droit.
+func TestUpgrade_DoesNotLayAGateThatWasNeverInstalled(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.publish(b.private)
+	if err := b.upgrade("--" + inUnitFlag); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, b.terminal)
+	}
+	if _, err := os.Stat(b.paths.gate.target); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a gate was laid: %v", err)
+	}
+}
+
+// Une version signée par une autre clé que celles de root ne pose pas la
+// porte : la copie en place reste celle qui y était.
+func TestUpgrade_KeepsTheGateWhenTheVersionIsNotSignedForRoot(t *testing.T) {
+	b := newUpgradeBench(t)
+	b.publish(b.private)
+	writeBenchFile(t, b.paths.gate.target, "the gate in place")
+	other, _, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.paths.gate.embedded = func() (release.Keys, error) { return release.Keys{Current: other}, nil }
+	if err := b.upgrade("--" + inUnitFlag); err == nil {
+		t.Fatalf("upgrade accepted a gate copy signed by an unknown key\n%s", b.terminal)
+	}
+	if got := b.read(b.paths.gate.target); got != "the gate in place" {
+		t.Fatalf("gate replaced: %q", got)
 	}
 }
 

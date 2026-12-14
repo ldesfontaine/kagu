@@ -77,8 +77,6 @@ func main() {
 		err = runAgent(os.Args[2:])
 	case "guard":
 		err = runGuard(os.Args[2:])
-	case machine.VzdumpGateCommand:
-		err = runVzdumpGate(os.Args[2:])
 	case machine.GateCommand:
 		err = runGate(os.Args[2:])
 	case "auth":
