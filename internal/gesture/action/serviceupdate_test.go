@@ -3,6 +3,8 @@ package action_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -59,9 +61,10 @@ func TestRecord_AServiceUpdateThatWentBackRaisesTheAlertWithItsJournal(t *testin
 	updates := &fakeUpdates{end: rolledBackEnd(), found: true}
 	b, alerts, run := updateOrderBench(t, updates)
 	agentCtx := audit.WithActor(context.Background(), audit.Agent(machineID))
-	journal := []string{"app | connection refused", "app | exiting"}
+	journal := []string{"connection refused", "exiting"}
+	captures := []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: journal, Masking: agentwire.CaptureMaskingEnv}}
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{
-		RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion, Journal: journal,
+		RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion, LogCaptures: captures,
 	}}}
 	if err := b.service.Record(agentCtx, machineID, report); err != nil {
 		t.Fatal(err)
@@ -74,7 +77,7 @@ func TestRecord_AServiceUpdateThatWentBackRaisesTheAlertWithItsJournal(t *testin
 		t.Fatalf("alerts %+v", alerts.serviceRolledBack)
 	}
 	call := alerts.serviceRolledBack[0]
-	if call.serviceID != "svc_1" || call.from != "29.0.4" || call.to != "29.0.5" || call.failed || strings.Join(call.journal, "|") != strings.Join(journal, "|") {
+	if call.serviceID != "svc_1" || call.from != "29.0.4" || call.to != "29.0.5" || call.failed || strings.Join(call.journal, "|") != "app | connection refused|app | exiting" {
 		t.Fatalf("alert %+v", call)
 	}
 	events, _ := b.db.ListAuditEvents(context.Background(), audit.Query{Limit: 10, ObjectKind: audit.ObjectAction})
@@ -132,15 +135,71 @@ func TestRecord_AConfirmedServiceUpdateClosesTheAlertAndAPlainRedeploymentSaysNo
 	}
 }
 
-func TestRecord_RejectsAJournalBeyondTheProtocolLimits(t *testing.T) {
+// R-D3-9, Q-T10-12-1 : l'alerte service_rolled_back lit la capture que l'agent
+// a masquée, il n'y a plus de journal à part ; le serveur ne la recopie pas
+// plus large que l'extrait (vingt lignes), la capture entière est gardée en
+// base.
+func TestR_D3_9_TheRollbackAlertReadsTheCapture(t *testing.T) {
+	updates := &fakeUpdates{end: rolledBackEnd(), found: true}
+	b, alerts, run := updateOrderBench(t, updates)
+	var lines []string
+	for index := range 40 {
+		lines = append(lines, fmt.Sprintf("line %02d [.env]", index))
+	}
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{
+		RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion,
+		LogCaptures: []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: lines, Masking: agentwire.CaptureMaskingEnv}},
+	}}}
+	if err := b.service.Record(context.Background(), machineID, report); err != nil {
+		t.Fatal(err)
+	}
+	if len(alerts.serviceRolledBack) != 1 {
+		t.Fatalf("alerts %+v", alerts.serviceRolledBack)
+	}
+	excerpt := alerts.serviceRolledBack[0].journal
+	if len(excerpt) != agentwire.MaxAlertExcerptLines || excerpt[len(excerpt)-1] != "app | line 39 [.env]" {
+		t.Fatalf("excerpt %q", excerpt)
+	}
+}
+
+func TestRecord_RejectsACaptureBeyondTheProtocolLimits(t *testing.T) {
 	b, _, run := updateOrderBench(t, &fakeUpdates{})
-	tooMany := make([]string, agentwire.MaxJournalLines+1)
-	tooLong := []string{strings.Repeat("x", agentwire.MaxJournalBytes+1)}
-	for name, journal := range map[string][]string{"too many lines": tooMany, "too many bytes": tooLong, "control character": {"a\x00b"}, "not UTF-8": {"\xff\xfe"}} {
-		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion, Journal: journal}}}
+	good := agentwire.LogCapture{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: []string{"x"}, Masking: agentwire.CaptureMaskingEnv}
+	with := func(change func(*agentwire.LogCapture)) agentwire.LogCapture {
+		capture := good
+		change(&capture)
+		return capture
+	}
+	cases := map[string]agentwire.LogCapture{
+		"too many lines": with(func(c *agentwire.LogCapture) { c.Lines = make([]string, agentwire.MaxCaptureLines+1) }),
+		"too many bytes": with(func(c *agentwire.LogCapture) { c.Lines = []string{strings.Repeat("x", agentwire.MaxCaptureBytes+1)} }),
+		"no lines":       with(func(c *agentwire.LogCapture) { c.Lines = nil }),
+		"unknown reason": with(func(c *agentwire.LogCapture) { c.Reason = "boom" }),
+		"unknown mask":   with(func(c *agentwire.LogCapture) { c.Masking = "none" }),
+		"no unit":        with(func(c *agentwire.LogCapture) { c.Unit = "" }),
+	}
+	for name, capture := range cases {
+		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion, LogCaptures: []agentwire.LogCapture{capture}}}}
 		if err := b.service.Record(context.Background(), machineID, report); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// La section log_captures du signal juge ce que l'agent envoie comme celle
+// d'un résultat : une capture hors des bornes refuse le rapport entier.
+func TestRecordCaptures_RefusesAReportBeyondTheLimits(t *testing.T) {
+	b, _, _ := updateOrderBench(t, &fakeUpdates{})
+	good := agentwire.LogCaptureOf{ServiceID: "svc_1", LogCapture: agentwire.LogCapture{
+		Unit: "app", Reason: agentwire.CaptureExited, CapturedAt: 1, Lines: []string{"x"}, Masking: agentwire.CaptureMaskingEnv,
+	}}
+	if err := b.service.RecordCaptures(context.Background(), machineID, []agentwire.LogCaptureOf{good}); err != nil {
+		t.Fatalf("a good capture: %v", err)
+	}
+	bad := good
+	bad.Reason = "boom"
+	if err := b.service.RecordCaptures(context.Background(), machineID, []agentwire.LogCaptureOf{good, bad}); !errors.Is(err, action.ErrReportInvalid) {
+		t.Fatalf("a bad capture: %v", err)
 	}
 }
 
@@ -190,7 +249,7 @@ func TestRecord_ALateServiceReportRaisesTheAlertWithoutTouchingTheDirectory(t *t
 			t.Fatal(err)
 		}
 		agentCtx := audit.WithActor(context.Background(), audit.Agent(machineID))
-		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionFailed, Reason: reason, Journal: []string{"app | boom"}}}}
+		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionFailed, Reason: reason, LogCaptures: []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: []string{"boom"}, Masking: agentwire.CaptureMaskingEnv}}}}}
 		if err := b.service.Record(agentCtx, machineID, report); err != nil {
 			t.Fatal(err)
 		}
