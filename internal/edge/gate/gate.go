@@ -12,10 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/user"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -76,18 +78,23 @@ func RefusedResult(reason string) string {
 	return "refused:" + reason
 }
 
-// Call est ce qu'un geste reçoit une fois jugé : la connexion, et le verdict
-// du juge quand le geste naît d'un ordre.
+// Call est ce qu'un geste reçoit une fois jugé : la connexion, et quand le
+// geste naît d'un ordre, le verdict du juge et la politique qui l'a rendu.
+// Answer écrit la réponse « ok » avec les descripteurs que le geste rend à
+// l'agent (SCM_RIGHTS) ; un geste qui a répondu ne se voit plus écrire de
+// réponse, et le résultat qu'il rend n'est que pour le journal.
 type Call struct {
 	Conn    net.Conn
 	Verdict judge.Verdict
+	Policy  agentpolicy.Policy
+	Answer  func(files ...*os.File) error
 }
 
-// Handler sert un geste. Kind est le genre d'ordre dont il naît ; vide, le
-// geste ne naît d'aucun ordre (le pair seul est jugé). Serve rend la raison
+// Handler sert un geste. Kinds sont les genres d'ordre dont il naît ; aucun,
+// le geste ne naît d'aucun ordre (le pair seul est jugé). Serve rend la raison
 // de son échec, vide quand il a réussi.
 type Handler struct {
-	Kind  agentwire.Kind
+	Kinds []agentwire.Kind
 	Serve func(ctx context.Context, call Call) string
 }
 
@@ -138,8 +145,9 @@ func AgentAccountUID() (uint32, error) {
 
 // serving est une connexion en cours de service.
 type serving struct {
-	conn    net.Conn
-	options Options
+	conn     net.Conn
+	options  Options
+	answered bool
 }
 
 // Serve sert la connexion que systemd passe à kagu-gate@.service : une
@@ -165,8 +173,12 @@ func Serve(ctx context.Context, conn net.Conn, options Options) error {
 		response = refused(decision.refusal)
 	}
 	response.Version = options.Version
-	if err := writeResponse(conn, response); err != nil {
-		return err
+	// Un geste qui a répondu l'a fait avec ses descripteurs : seul le journal
+	// dit alors ce qu'il est devenu.
+	if !served.answered {
+		if err := writeResponse(conn, response); err != nil {
+			return err
+		}
 	}
 	return served.audit(decision.record, response.Result)
 }
@@ -248,15 +260,15 @@ func (s *serving) decide() decision {
 		return refuse(agentwire.ReasonNotImplemented)
 	}
 	current.handler = &handler
-	current.call = Call{Conn: s.conn}
-	if handler.Kind == "" {
+	current.call = Call{Conn: s.conn, Answer: s.answer}
+	if len(handler.Kinds) == 0 {
 		if request.Order != nil {
 			return refuse(ReasonBadRequest)
 		}
 		return current
 	}
-	verdict, reason := s.judgeOrder(request, handler.Kind)
-	current.call.Verdict = verdict
+	verdict, policy, reason := s.judgeOrder(request, handler.Kinds)
+	current.call.Verdict, current.call.Policy = verdict, policy
 	current.record.runID, current.record.actor, current.record.level = verdict.Body.RunID, verdict.Body.Actor, verdict.Body.Level
 	if reason != "" {
 		return refuse(reason)
@@ -294,31 +306,31 @@ func (s *serving) servedGestures() []string {
 // machine, échéance, lecture stricte, droit et échéance du droit, ancres), puis
 // le genre que le geste attend, puis le rejeu (R-A5-4). L'agent visé et le rang
 // vivent avec l'agent : la porte ne lit jamais son identité.
-func (s *serving) judgeOrder(request Request, kind agentwire.Kind) (judge.Verdict, string) {
+func (s *serving) judgeOrder(request Request, kinds []agentwire.Kind) (judge.Verdict, agentpolicy.Policy, string) {
 	if request.Order == nil {
-		return judge.Verdict{}, ReasonBadRequest
+		return judge.Verdict{}, agentpolicy.Policy{}, ReasonBadRequest
 	}
 	clock := s.options.Clock()
 	policy, err := s.options.Policy(clock)
 	if err != nil {
-		return judge.Verdict{}, ReasonPolicyUnreadable
+		return judge.Verdict{}, agentpolicy.Policy{}, ReasonPolicyUnreadable
 	}
 	// Les ordres que la porte juge ne portent pas de secret scellé pour
 	// l'agent : elle n'a pas sa clé, et ne la lit pas.
 	verdict := judge.Judge(*request.Order, policy, nil, clock.Now)
 	if verdict.Reason != "" {
-		return verdict, verdict.Reason
+		return verdict, policy, verdict.Reason
 	}
-	if verdict.Body.Kind != kind {
-		return verdict, agentwire.ReasonUnknownKind
+	if !slices.Contains(kinds, verdict.Body.Kind) {
+		return verdict, policy, agentwire.ReasonUnknownKind
 	}
 	switch err := s.options.Served.Admit(verdict.Body.RunID, verdict.Body.NotAfter, clock.Now); {
 	case errors.Is(err, ErrReplayed), errors.Is(err, ErrBeforeHorizon):
-		return verdict, agentwire.ReasonReplayed
+		return verdict, policy, agentwire.ReasonReplayed
 	case err != nil:
-		return verdict, agentwire.ReasonStateUnwritable
+		return verdict, policy, agentwire.ReasonStateUnwritable
 	}
-	return verdict, ""
+	return verdict, policy, ""
 }
 
 // readRequest lit la ligne de la demande, bornée, par le lecteur strict
@@ -338,6 +350,33 @@ func readRequest(conn net.Conn) (Request, string) {
 		return Request{}, ReasonBadRequest
 	}
 	return request, ""
+}
+
+// answer écrit la réponse « ok » d'un geste, avec les descripteurs que
+// l'agent reçoit en même temps (SCM_RIGHTS) : un tube pour vzdump. La réponse
+// et ses descripteurs partent d'un seul envoi.
+func (s *serving) answer(files ...*os.File) error {
+	unix, ok := s.conn.(*net.UnixConn)
+	if !ok {
+		return errors.New("gate: the connection cannot carry descriptors")
+	}
+	line, err := json.Marshal(Response{Result: ResultOK, Version: s.options.Version})
+	if err != nil {
+		return err
+	}
+	var rights []byte
+	if len(files) > 0 {
+		descriptors := make([]int, 0, len(files))
+		for _, file := range files {
+			descriptors = append(descriptors, int(file.Fd())) // #nosec G115 -- un descripteur.
+		}
+		rights = syscall.UnixRights(descriptors...)
+	}
+	if _, _, err := unix.WriteMsgUnix(append(line, '\n'), rights, nil); err != nil {
+		return err
+	}
+	s.answered = true
+	return nil
 }
 
 // writeResponse écrit la réponse, une ligne JSON.

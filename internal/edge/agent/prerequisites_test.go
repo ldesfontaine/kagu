@@ -208,8 +208,7 @@ func (b *policyBench) grantSet(t *testing.T, set agentpolicy.Set) PolicyChange {
 // des services au compte de l'agent, le drop-in ReadWritePaths, puis
 // daemon-reload et la relance de l'agent ; le plan est dit avant la question.
 // Jamais NoNewPrivileges=false, ni sudoers ni produce.conf, même en root sur
-// un hôte Proxmox : la porte root arrive à l'étape 14, et grant le dit ; la
-// porte vzdump ne se pose que là où vzdump existe (TestT0409_VzdumpGate_*).
+// un hôte Proxmox : ce qui demande root passe par la porte root (R-A5-9).
 func TestR_A3_8_GrantLaysTheSystemPrerequisites(t *testing.T) {
 	account, owner := testAccount(t)
 	b := newPolicyBench(t)

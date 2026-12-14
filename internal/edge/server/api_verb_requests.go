@@ -222,6 +222,10 @@ func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered ve
 					s.refuseVariablesFromToken(w)
 					return r, false
 				}
+				// Un verbe de versions seules juge ce champ lui-même : 422.
+				if offered.VersionsOnly {
+					continue
+				}
 				s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 				return r, false
 			}
