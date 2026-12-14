@@ -56,7 +56,7 @@ var systems = []struct {
 	security int
 }{
 	{"debian12.txt", 16, 16},
-	{"ubuntu2404.txt", 12, 12},
+	{"ubuntu2404.txt", 16, 15},
 	{"proxmox8.txt", 18, 16},
 }
 
@@ -382,5 +382,35 @@ func TestCompareVersions(t *testing.T) {
 		if reverse := CompareVersions(c.b, c.a); (reverse > 0) != (c.want < 0) {
 			t.Errorf("CompareVersions(%q, %q) = %d : pas antisymétrique", c.b, c.a, reverse)
 		}
+	}
+}
+
+// Sortie réelle d'Ubuntu 24.04 (podman) : gpgv ne vient que de noble-updates,
+// il compte mais n'est pas de sécurité.
+func TestR_E1_3_UbuntuUpdatesOnlyPackageIsNotSecurity(t *testing.T) {
+	report := Parse(recorded(t, "ubuntu2404.txt"))
+	for _, update := range report.Packages {
+		if update.Name == "gpgv" && update.Security {
+			t.Errorf("gpgv (noble-updates seul) compté de sécurité : %+v", update)
+		}
+		if update.Name == "libc6" && !update.Security {
+			t.Errorf("libc6 (noble-security) non compté de sécurité : %+v", update)
+		}
+	}
+}
+
+func TestR_E1_5_ALineTooLongIsAFailureNotZeroUpdates(t *testing.T) {
+	long := "Inst " + strings.Repeat("a", 1<<20+1) + "\n"
+	output := []byte(long + "Inst libc6 [1.0-1] (1.0-2 Debian-Security:12/oldstable-security [amd64])\n")
+	report := Parse(output)
+	if !report.Failed || report.Reason != ReasonUnreadable || report.Pending != 0 || report.Security != 0 {
+		t.Errorf("ligne de plus de 1 Mio : %+v", report)
+	}
+}
+
+func TestParse_AForeignArchitecturePackageIsListed(t *testing.T) {
+	report := Parse([]byte("Inst libc6:i386 [1.0-1] (1.0-2 Debian-Security:12/oldstable-security [i386])\n"))
+	if report.Pending != 1 || len(report.Packages) != 1 || report.Packages[0].Name != "libc6:i386" {
+		t.Errorf("libc6:i386 : %+v", report)
 	}
 }
