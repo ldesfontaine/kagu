@@ -37,3 +37,27 @@ func TestExcerptOf_KeepsTheLastLinesWithinTheAlertLimits(t *testing.T) {
 		t.Fatalf("excerpt %q", excerpt[0])
 	}
 }
+
+// R-G1-4 (part « marqué ») : une capture dont le filtre a remplacé un
+// caractère le dit ; le marqueur est posé par le serveur seul.
+func TestR_G1_4_CaptureStrippedMarkerComesFromTheFilterOnly(t *testing.T) {
+	capture := func(stripped bool, lines ...string) agentwire.LogCapture {
+		return agentwire.LogCapture{
+			Unit: "app", Reason: agentwire.CaptureExited, CapturedAt: 1, Lines: lines,
+			Masking: agentwire.CaptureMaskingEnv, Stripped: stripped,
+		}
+	}
+	captures, err := readCaptures([]agentwire.LogCapture{
+		capture(false, "ok", "a\x1b[31mb"),
+		capture(false, "ok", "clean"),
+		capture(true, "clean"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, want := range []bool{true, false, false} {
+		if captures[index].Stripped != want {
+			t.Fatalf("capture %d: stripped = %v, want %v", index, captures[index].Stripped, want)
+		}
+	}
+}

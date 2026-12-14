@@ -205,12 +205,14 @@ func readCaptures(reported []agentwire.LogCapture) ([]agentwire.LogCapture, erro
 		}
 		lines := make([]string, 0, len(capture.Lines))
 		total := 0
+		capture.Stripped = false
 		for _, line := range capture.Lines {
 			total += len(line) + 1
 			if total > agentwire.MaxCaptureBytes || len(line) > agentwire.MaxOutputLineBytes {
 				return nil, fmt.Errorf("%w: capture line", ErrReportInvalid)
 			}
-			clean, _ := untrusted.Strip(line)
+			clean, stripped := untrusted.Strip(line)
+			capture.Stripped = capture.Stripped || stripped
 			lines = append(lines, clean)
 		}
 		capture.Lines = lines

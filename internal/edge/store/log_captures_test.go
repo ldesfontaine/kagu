@@ -136,3 +136,31 @@ func TestApplyRunResult_WritesTheCapturesUnderTheRunsService(t *testing.T) {
 		t.Fatalf("row %q", got)
 	}
 }
+
+// R-G1-4 (part « marqué ») : la ligne écrite d'une capture filtrée porte
+// stripped = 1 ; une capture propre, 0.
+func TestR_G1_4_StoredCaptureKeepsTheStrippedMarker(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	found, err := db.GetMachine(ctx, enrolledMachine(t, db, "vps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, created_at, updated_at)
+		VALUES ('svc_1', ?, 'nextcloud', 'application', 'container', 'operator', 1, 1)`, found.ID)
+	capture := func(unit string, stripped bool) agentwire.LogCaptureOf {
+		return agentwire.LogCaptureOf{ServiceID: "svc_1", LogCapture: agentwire.LogCapture{
+			Unit: unit, Reason: agentwire.CaptureExited, CapturedAt: 1, Lines: []string{"ab"},
+			Masking: agentwire.CaptureMaskingEnv, Stripped: stripped,
+		}}
+	}
+	if err := db.InsertLogCaptures(ctx, found.ID, []agentwire.LogCaptureOf{capture("dirty", true), capture("clean", false)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(t, db, `SELECT stripped FROM service_log_captures WHERE unit = 'dirty'`); got != 1 {
+		t.Fatalf("dirty: stripped = %d, want 1", got)
+	}
+	if got := count(t, db, `SELECT stripped FROM service_log_captures WHERE unit = 'clean'`); got != 0 {
+		t.Fatalf("clean: stripped = %d, want 0", got)
+	}
+}
