@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"slices"
 
 	"github.com/ldesfontaine/kagu/internal/kit/secretdraw"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -40,6 +41,7 @@ func judgeSecrets(dir *os.Root, job *dockerJob, dataFull bool) ([]agentwire.Outp
 		}
 		maps.Copy(merged, lines)
 		job.set = merged
+		job.drawn = slices.Sorted(maps.Keys(lines))
 	}
 	return nil, nil
 }

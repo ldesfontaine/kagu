@@ -106,6 +106,9 @@ type updateMarker struct {
 	Deadline time.Time                 `json:"deadline"`
 	Safety   agentwire.ServiceRollback `json:"safety"`
 	Env      string                    `json:"env,omitempty"`
+	// Drawn : les noms que la montée a fait tirer ; le retour garde leurs
+	// lignes (R-SEC-5), jamais leurs valeurs dans le marqueur.
+	Drawn []string `json:"drawn,omitempty"`
 	// Les clés des fichiers déclarés gardés sous conf.previous/ ; Conf dit que
 	// la montée les a gardés (un marqueur d'avant n'y touche pas).
 	Conf     bool     `json:"conf,omitempty"`
@@ -290,6 +293,7 @@ func (t dockerTools) armRollback(dir *os.Root, job dockerJob) (updateMarker, err
 		RunID: job.runID, Project: project, Folder: job.params.Folder, Phase: phaseWatching, Safety: *job.params.Rollback,
 		Deadline: t.now().Add(time.Duration(job.params.Rollback.HealthWindowSeconds) * time.Second),
 		Restarts: t.restartCounts(context.Background(), project),
+		Drawn:    job.drawn,
 		Keep:     job.params.KeepsOnFailure(), First: !job.update, FirstStart: job.params.FirstStart,
 		ServiceID: job.params.ServiceID, Addresses: job.params.Addresses, Route: job.params.Route,
 	}
@@ -351,8 +355,14 @@ func copyRegular(dir *os.Root, from, to string, mode os.FileMode, maxBytes int64
 }
 
 // restoreFiles remet le compose.yml, l'.env et les fichiers déclarés d'avant
-// la montée.
+// la montée. Les lignes que la montée a fait tirer restent dans l'.env : une
+// valeur tirée ne se ressaisit pas, et la base qui a démarré avec elle ne
+// s'ouvre plus sans (R-SEC-5).
 func restoreFiles(dir *os.Root, marker updateMarker) error {
+	drawn, err := drawnLinesOf(dir, marker.Drawn)
+	if err != nil {
+		return err
+	}
 	if err := copyRegular(dir, previousComposeName, composeFileName, composeFileMode, agentwire.MaxComposeBytes); err != nil {
 		return err
 	}
@@ -363,13 +373,38 @@ func restoreFiles(dir *os.Root, marker updateMarker) error {
 	}
 	switch marker.Env {
 	case envRestore:
-		return copyRegular(dir, previousEnvName, envFileName, envFileMode, agentwire.MaxComposeBytes)
+		if err := copyRegular(dir, previousEnvName, envFileName, envFileMode, agentwire.MaxComposeBytes); err != nil {
+			return err
+		}
 	case envRemove:
 		if err := dir.Remove(envFileName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	return nil
+	if len(drawn) == 0 {
+		return nil
+	}
+	return mergeEnvFile(dir, drawn)
+}
+
+// drawnLinesOf lit dans l'.env d'après la montée les valeurs des noms qu'elle
+// a fait tirer ; un nom que la montée n'a pas écrit (elle s'est arrêtée avant)
+// n'y est pas.
+func drawnLinesOf(dir *os.Root, names []string) (map[string]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	entries, err := readMachineEnv(dir)
+	if err != nil {
+		return nil, err
+	}
+	lines := map[string]string{}
+	for _, name := range names {
+		if value, found := entries[name]; found {
+			lines[name] = value
+		}
+	}
+	return lines, nil
 }
 
 // restartCounts lit les redémarrages de chaque conteneur du projet ; une
