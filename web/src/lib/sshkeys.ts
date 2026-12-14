@@ -1,4 +1,5 @@
-import type { SSHKey, SSHReport } from "../api/sshkeys";
+import type { SSHKey, SSHReport, SSHState } from "../api/sshkeys";
+import type { Translate } from "../i18n/context";
 
 // Le seuil sous lequel une clé RSA est tenue pour faible.
 const minRSABits = 3072;
@@ -19,4 +20,27 @@ export function shortFingerprint(fingerprint: string): string {
 // l'agent n'en avait pas le droit : la phrase sur les comptes dédiés se justifie.
 export function hasDenied(report: SSHReport): boolean {
   return report.accounts.some((account) => account.state === "denied");
+}
+
+// La phrase de ce que l'état veut dire pour le compte, quand il n'a pas de clé à montrer.
+export function stateSentence(t: Translate, state: SSHState, agentAccount: string | null): string {
+  switch (state) {
+    case "denied":
+      return agentAccount === null ? t("ssh.denied_unknown") : t("ssh.denied_account", agentAccount);
+    case "unsafe":
+      return t("ssh.unsafe_note");
+    case "too_large":
+      return t("ssh.too_large_note");
+    case "none":
+      return t("ssh.none_note");
+    default:
+      return t("ssh.no_keys");
+  }
+}
+
+// Vrai quand l'agent n'a pas pu lire les clés du compte : l'écran dit « non
+// lisible », jamais « aucune clé » (R-E2-6). « none » (pas de fichier) et
+// « read » sans clé sont des réponses ; les trois autres états n'en sont pas.
+export function isUnreadable(state: SSHState): boolean {
+  return state === "denied" || state === "unsafe" || state === "too_large";
 }

@@ -89,3 +89,32 @@ func TestUnexplainedPorts_NeedTheirSightingsAndCountEachPortOnce(t *testing.T) {
 		t.Errorf("sans seuil : %+v", got)
 	}
 }
+
+func TestR_E2_1_ALoopbackPublicationDoesNotExplainAPublicListener(t *testing.T) {
+	service := directory.Service{
+		ID: "svc_db", Name: "db", Origin: directory.OriginContainer,
+		Units: []directory.Unit{{Ports: []string{"127.0.0.1:5432:5432", "9000:9000"}}},
+	}
+	facts := Facts{Services: []directory.Service{service}, Containers: []container.Container{
+		{DeclaredServiceID: "svc_db", Ports: []container.Port{{IP: "127.0.0.1", HostPort: 5432, Protocol: "tcp"}}},
+		{Ports: []container.Port{{IP: "127.0.0.1", HostPort: 6379, Protocol: "tcp"}}},
+		{Ports: []container.Port{{IP: "192.0.2.1", HostPort: 7000, Protocol: "tcp"}}},
+	}}
+	for _, tc := range []struct {
+		port  int
+		reach hostconn.Reach
+		want  Kind
+	}{
+		{5432, hostconn.ReachAny, Unexplained}, {5432, hostconn.ReachAddress, Unexplained}, {5432, hostconn.ReachLoopback, ByService},
+		{6379, hostconn.ReachAny, Unexplained}, {6379, hostconn.ReachLoopback, ByDocker},
+		{7000, hostconn.ReachAny, Unexplained}, {7000, hostconn.ReachAddress, ByDocker}, {7000, hostconn.ReachLoopback, ByDocker},
+	} {
+		got := Explain(hostconn.Listener{Port: tc.port, Reach: tc.reach}, facts)
+		if got.Kind != tc.want || (tc.want == ByService && got.ServiceID != "svc_db") {
+			t.Errorf("%d sur %s : %+v, %s attendu", tc.port, tc.reach, got, tc.want)
+		}
+	}
+	if got := Explain(hostconn.Listener{Port: 9000, Reach: hostconn.ReachAny}, facts); got.Kind != ByService {
+		t.Errorf("9000 publié sans adresse : %+v", got)
+	}
+}

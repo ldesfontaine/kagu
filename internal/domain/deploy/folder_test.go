@@ -48,6 +48,10 @@ func (f *fakeDeclarations) AnnounceRestoreRefused(context.Context, string, strin
 	return nil
 }
 
+func (f *fakeDeclarations) JudgeAddressProtection(context.Context, string, string, directory.AddressProtection, string) (directory.Service, directory.Address, error) {
+	return directory.Service{}, directory.Address{}, nil
+}
+
 func (f *fakeDeclarations) ProtectAddress(context.Context, string, string, directory.AddressProtection, string) (directory.Address, error) {
 	return directory.Address{}, nil
 }

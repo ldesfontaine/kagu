@@ -7,6 +7,7 @@ import { Card, CardBody, EmptyCard } from "../../components/Card";
 import { Choice } from "../../components/Choice";
 import { Failure } from "../../components/Failure";
 import { Pill } from "../../components/Pill";
+import { RecognitionPill } from "../../components/RecognitionPill";
 import { Table } from "../../components/Table";
 import { Verdict } from "../../components/Verdict";
 import { useAction } from "../../hooks/useAction";
@@ -136,22 +137,15 @@ function KeyTable({ rows, onRecognise, onForget }: { rows: KeyAccess[]; onRecogn
                     )}
                   </span>
                   <span className="ssh-access-recognition">
+                    <RecognitionPill recognized={row.recognized} />
                     {row.recognized ? (
-                      <>
-                        <Pill tone="ok">{t("ssh.recognized")}</Pill>
-                        <Button variant="link" small onClick={() => onForget(row)}>
-                          {t("ssh.forget")}
-                        </Button>
-                      </>
+                      <Button variant="link" small onClick={() => onForget(row)}>
+                        {t("ssh.forget")}
+                      </Button>
                     ) : (
-                      <>
-                        <span title={t("ssh.unrecognized_hint")}>
-                          <Pill tone="warn">{t("ssh.unrecognized")}</Pill>
-                        </span>
-                        <Button variant="link" small onClick={() => onRecognise(row)}>
-                          {t("ssh.recognise")}
-                        </Button>
-                      </>
+                      <Button variant="link" small onClick={() => onRecognise(row)}>
+                        {t("ssh.recognise")}
+                      </Button>
                     )}
                   </span>
                 </div>

@@ -7,4 +7,5 @@ Chaque modèle officiel qui porte une icône (`<nom>/icon.svg` ou
 
 | Modèle | Source | Charte ou licence |
 |--------|--------|-------------------|
+| forgejo | https://codeberg.org/forgejo/forgejo/src/branch/forgejo/assets/logo.svg | Le logo est un fichier du dépôt de Forgejo (GPL-3.0-or-later, `LICENSE` du dépôt) ; la licence propre du logo reste à confirmer auprès de Forgejo |
 | WordPress | https://s.w.org/style/images/about/WordPress-logotype-wmark.png (page https://wordpress.org/about/logos/) | Logo officiel (« W Mark », gris sur fond transparent), non modifié ; usage selon la charte de marque de la fondation, https://wordpressfoundation.org/trademark-policy/ |
