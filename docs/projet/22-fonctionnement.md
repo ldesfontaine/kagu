@@ -1413,11 +1413,12 @@ les chemins ouverts sans SSO ni secret (`/agent/`, `/ping/`, `/statut`,
 `/favicon.svg` que charge la page de statut, déjà servis sans session),
 l'interface sur `Host(…) && !PathPrefix(…)…`. Coût : la règle de l'interface
 n'est pas `Host(…)` seule, ce que la lettre d'ARB-117 décrit ; `reservedHosts`
-y lit le même hôte. **Écart** : l'agent ne remplace pas encore la référence
-(T06-33). Traefik lit ses fichiers dynamiques comme des gabarits Go et ne
-charge pas un fichier de routes qui porte un `{{` (D5:112) ; `setup --sso` sans
-`--proxy existing` est donc refusé avant tout geste (`setup.sso_needs_file_refs`),
-jusqu'à T06-33 qui enlève le refus. À constater à l'essai E07 sur la version
+y lit le même hôte. À chaque déploiement du proxy, l'agent remplace la référence par la valeur
+de l'`.env` du proxy (R-D4-5) : la route écrite ne garde aucun `{{`, que
+Traefik ne charge pas (D5:112) ; un secret absent de l'`.env` refuse le
+déploiement (`variable_missing`). **Écart (FIX-T0711-SSO-LEVER)** : `setup` écrit
+l'`.env` après le premier déploiement, que l'agent refuse alors
+(`variable_missing`) : à trancher par Lucas. À constater à l'essai E07 sur la version
 épinglée de Traefik. L'`.env` n'est écrit qu'après le premier déploiement.
 Un nom sous `sslip.io` ou
 `nip.io` est refusé (R-B1-17). Chaque ligne se coche par `step.Print`, avec les clés et les

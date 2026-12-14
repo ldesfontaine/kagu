@@ -268,13 +268,12 @@ kagu setup --domain kagu.example.org [--proxy managed|existing] [--sso <adresse>
 | Ports pris (ou `--proxy existing`) | rien n'est installé ; `setup` dit le compte qui tient le port, affiche la route à coller dans votre proxy et note `proxy = existing` dans `setup.json` |
 | `--sso` | tire `/etc/kagu/forward.secret`, l'écrit aussi dans l'`.env` du proxy ; la route fixe porte le `forwardAuth` et l'en-tête du secret, et laisse passer `/agent/`, `/ping/`, `/statut`, `/releases/` (le binaire qu'`install.sh` télécharge, R-B1-12), et ce que charge la page de statut : `/assets/`, `/theme.js`, `/favicon.svg` |
 
-**Limite du jour, mode `--sso` avec le proxy de Kagu** : la route fixe cite
-le secret par `{{kagu:KAGU_FORWARD_SECRET}}`, que l'agent ne remplace pas
-encore (T06-33). Traefik lit ses fichiers dynamiques comme des gabarits Go et
-**ne charge pas** un fichier de routes qui porte un `{{` (D5:112) : l'interface
-ne s'ouvre pas. `setup --sso` sans `--proxy existing` est donc refusé avant tout
-geste (`setup.sso_needs_file_refs`) ; le refus s'enlève avec T06-33. Jusque-là,
-`--proxy existing` avec la route affichée et le secret collé à la main.
+**`--sso` avec le proxy de Kagu** : la route fixe cite le secret par
+`{{kagu:KAGU_FORWARD_SECRET}}` ; à chaque déploiement du proxy, l'agent le
+remplace par la valeur de l'`.env` du proxy (écrit par `setup`). La route
+écrite ne garde aucun `{{`, que Traefik ne charge pas (D5:112). Écart connu :
+le premier déploiement du proxy précède l'écriture de l'`.env` (voir
+`22-fonctionnement.md`).
 
 Le nom est vérifié **avant** toute demande de certificat (Let's Encrypt limite
 les échecs de validation) ; puis les lignes « certificat » et « réponse »

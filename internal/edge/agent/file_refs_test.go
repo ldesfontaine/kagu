@@ -479,3 +479,59 @@ func TestR_D4_3_AFilledFileOutOfBoundsIsRefusedBeforeAnyWrite(t *testing.T) {
 		}
 	})
 }
+
+// R-B1-1 (test qui ferme FIX-T0711-SSO-LEVER) : le proxy de Kagu déployé en
+// SSO reçoit la route fixe que le serveur rend ; l'agent y remplit le secret
+// de l'.env que setup a écrit, et la route écrite le porte, sans marqueur
+// (Traefik ne charge pas un fichier qui garde un « {{ »).
+func TestR_B1_1_SSOWithTheManagedProxyFillsTheSecretInTheWrittenRoute(t *testing.T) {
+	const forwardSecret = "temoin-sso-9d41c7e0b2-fixt0711" // gitleaks:allow
+	route, err := agentwire.RenderFixedRoute([]string{"kagu.example.org"}, 8080, &agentwire.FixedRouteSSO{
+		ForwardAuth: "http://authelia:9091/api/authz/forward-auth", OpenPaths: []string{"/agent/", "/ping/"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed := refFile{Unit: agentwire.ProxySeatUnit, Name: agentwire.FixedRouteFile, Path: "/etc/traefik/dynamic/kagu.yml", Content: route}
+	fixed.Refs = agentwire.FileRefs(route)
+	if !slices.Equal(fixed.Refs, []string{agentwire.ForwardSecretKey}) {
+		t.Fatalf("the route cites %v", fixed.Refs)
+	}
+	deployProxy := func(t *testing.T, env string) (*dockerBench, agentwire.ActionResult) {
+		b := newDockerBench(t)
+		deployedRefService(t, b, env)
+		params := refParams(t, nil, nil)
+		params.Files = []agentwire.OrderFile{fixed.orderFile()}
+		job := dockerJob{params: params, update: true, root: b.root, trail: &deployTrail{}}
+		return b, deployRefs(t, b, job)
+	}
+	written := func(b *dockerBench) string {
+		return readRefFile(t, b.path("nextcloud", "conf", agentwire.ProxySeatUnit, agentwire.FixedRouteFile))
+	}
+
+	t.Run("the secret of the .env is in the written route", func(t *testing.T) {
+		b, result := deployProxy(t, agentwire.ForwardSecretKey+"="+forwardSecret+"\n")
+		if result.State != agentwire.ActionSucceeded {
+			t.Fatalf("result %+v", result)
+		}
+		got := written(b)
+		if !strings.Contains(got, forwardSecret) || strings.Contains(got, "{{") {
+			t.Fatalf("the written route:\n%s", got)
+		}
+		for _, form := range witnessForms(forwardSecret) {
+			if resultSays(result, form) {
+				t.Fatalf("the result carries the secret (%q): %+v", form, result)
+			}
+		}
+	})
+
+	t.Run("without the secret in the .env nothing is written", func(t *testing.T) {
+		b, result := deployProxy(t, "")
+		if result.State == agentwire.ActionSucceeded || !resultSays(result, reasonVariableMissing) {
+			t.Fatalf("result %+v", result)
+		}
+		if _, err := os.Stat(b.path("nextcloud", "conf", agentwire.ProxySeatUnit, agentwire.FixedRouteFile)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("a route was written: %v", err)
+		}
+	})
+}
