@@ -26,8 +26,20 @@ type Store interface {
 	PurgeExpiredAPITokens(ctx context.Context, before time.Time) error
 	// MachineExists juge les machines d'une portée.
 	MachineExists(ctx context.Context, id string) (bool, error)
+	// EnvironmentState juge les environnements d'une portée.
+	EnvironmentState(ctx context.Context, id string) (EnvironmentState, error)
+	// ServiceEnvironment rend l'environnement d'un service déclaré, vide s'il
+	// n'est rangé nulle part ; exists dit si le service existe.
+	ServiceEnvironment(ctx context.Context, id string) (environmentID string, exists bool, err error)
 	// UpdateAPITokenReach remplace la portée du jeton.
 	UpdateAPITokenReach(ctx context.Context, id string, reach Reach) error
+}
+
+// EnvironmentState dit si un environnement existe et s'il est rangé dans le
+// socle, que nul jeton ne reçoit (R-A4-14).
+type EnvironmentState struct {
+	Exists    bool
+	InTheBase bool
 }
 
 type Service struct {
@@ -221,10 +233,7 @@ func (s *Service) Watch(ctx context.Context) {
 // createEvent dit le nom, la portée et l'échéance ; ni le jeton ni son
 // préfixe.
 func createEvent(created Token) audit.Event {
-	expires := "never"
-	if !created.ExpiresAt.IsZero() {
-		expires = created.ExpiresAt.UTC().Format(time.RFC3339)
-	}
+	expires := created.ExpiresAt.UTC().Format(time.RFC3339)
 	return audit.Event{
 		Action: audit.APITokenCreate, ObjectID: created.ID, ObjectName: created.Name,
 		Details: audit.Details{"scope": string(created.Scope), "verbs": strings.Join(created.Verbs, ","), "reach": reachSummary(created.Reach), "expires_at": expires},
@@ -244,37 +253,49 @@ func (s *Service) RecordDenied(ctx context.Context, token Token, verbID string) 
 }
 
 // reachSummary dit la portée en une ligne pour le journal : « machines=a,b
-// guests=200 », « machines=all guests=all » pour un jeton sans limite.
+// guests=200 environments=all services=all », « all » pour ce qui n'est pas
+// limité, « none » pour une liste vide.
 func reachSummary(reach Reach) string {
-	machines, guests := "all", "all"
-	if reach.OnlyMachines {
-		machines = strings.Join(reach.Machines, ",")
-		if machines == "" {
-			machines = "none"
-		}
+	guests := make([]string, len(reach.Guests))
+	for i, vmid := range reach.Guests {
+		guests[i] = strconv.Itoa(vmid)
 	}
-	if reach.OnlyGuests {
-		numbers := make([]string, len(reach.Guests))
-		for i, vmid := range reach.Guests {
-			numbers[i] = strconv.Itoa(vmid)
-		}
-		guests = strings.Join(numbers, ",")
-		if guests == "" {
-			guests = "none"
-		}
-	}
-	return "machines=" + machines + " guests=" + guests
+	return "machines=" + listSummary(reach.OnlyMachines, reach.Machines) +
+		" guests=" + listSummary(reach.OnlyGuests, guests) +
+		" environments=" + listSummary(reach.OnlyEnvironment, reach.Environments) +
+		" services=" + listSummary(reach.OnlyServices, reach.Services)
 }
 
-// RecordOutOfScope journalise un jeton qui a visé une machine ou un invité
-// hors de sa portée. machineID est celui que la base a rendu pour une sonde
-// ou une tâche, ou le segment du chemin, borné par l'appelant ; vmid est zéro
-// quand le geste ne vise aucun invité.
-func (s *Service) RecordOutOfScope(ctx context.Context, token Token, verbID, machineID string, vmid int) {
-	s.logger.Warn("api token out of scope", "token_id", token.ID, "verb", verbID, "machine_id", machineID, "guest", vmid)
-	details := audit.Details{"verb": verbID, "reason": "out_of_scope", "machine": machineID}
-	if vmid != 0 {
-		details["guest"] = strconv.Itoa(vmid)
+func listSummary(limited bool, items []string) string {
+	if !limited {
+		return "all"
+	}
+	if len(items) == 0 {
+		return "none"
+	}
+	return strings.Join(items, ",")
+}
+
+// OutOfScope est ce qu'un refus de portée dit à l'audit : la machine et
+// l'invité en cause, ou, quand aucune machine ne l'est, l'objet visé (un
+// environnement, un projet, un service). Chaque champ est borné par
+// l'appelant ; vmid est zéro quand le geste ne vise aucun invité.
+type OutOfScope struct {
+	MachineID string
+	VMID      int
+	ObjectID  string
+}
+
+// RecordOutOfScope journalise un jeton qui a visé hors de sa portée : une
+// machine ou un invité, ou un environnement ou un service (ARB-12).
+func (s *Service) RecordOutOfScope(ctx context.Context, token Token, verbID string, refused OutOfScope) {
+	s.logger.Warn("api token out of scope", "token_id", token.ID, "verb", verbID, "machine_id", refused.MachineID, "guest", refused.VMID, "object_id", refused.ObjectID)
+	details := audit.Details{"verb": verbID, "reason": "out_of_scope", "machine": refused.MachineID}
+	if refused.VMID != 0 {
+		details["guest"] = strconv.Itoa(refused.VMID)
+	}
+	if refused.MachineID == "" {
+		details["object"] = refused.ObjectID
 	}
 	s.auditor.Record(ctx, audit.Event{
 		Action: audit.APITokenDeny, ObjectID: token.ID, ObjectName: token.Name, Details: details,
