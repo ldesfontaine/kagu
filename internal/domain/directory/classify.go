@@ -140,7 +140,9 @@ func (c *classification) unit(before, after UnitDefinition) {
 // variables classe les variables secrètes : leurs noms et ce qu'on sait
 // d'elles sont sûrs, un alias ajouté ou changé redéfinit, puisqu'il fait
 // écrire la valeur sous un autre nom. Une variable retirée emporte ses alias
-// sans rien redéfinir : retirer un nom est sûr (R-D3-11).
+// sans rien redéfinir : retirer un nom est sûr (R-D3-11). Une variable qui
+// devient tirée, ou qui naît tirée, redéfinit : le serveur écrira une valeur
+// que personne n'a saisie ; un nom à saisir reste sûr (R-GESTE-5).
 func (c *classification) variables(before, after []Variable) {
 	c.keep("variables", VariablesSummary(before), VariablesSummary(after))
 	beforeByName := make(map[string]Variable, len(before))
@@ -148,7 +150,11 @@ func (c *classification) variables(before, after []Variable) {
 		beforeByName[variable.Name] = variable
 	}
 	for _, variable := range after {
-		c.redefine("variables["+variable.Name+"].aliases", aliasesOf(beforeByName[variable.Name]), aliasesOf(variable))
+		previous, existed := beforeByName[variable.Name]
+		c.redefine("variables["+variable.Name+"].aliases", aliasesOf(previous), aliasesOf(variable))
+		if variable.Birth == BirthGenerated && (!existed || previous.Birth != BirthGenerated) {
+			c.redefine("variables["+variable.Name+"].birth", string(previous.Birth), string(variable.Birth))
+		}
 	}
 }
 
