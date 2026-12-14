@@ -360,7 +360,7 @@ func TestR_E2_5_ATokenWithEveryVerbIsRefusedOnTheFiveRoutesAndWritesNothing(t *t
 		if got := callBearerBody(bench.Server, route.method, route.path, bearer, route.body); got.Code != http.StatusForbidden {
 			t.Errorf("%s %s : %d, 403 attendu", route.method, route.path, got.Code)
 		}
-		if access := tokenAccessOf(route.method, route.pattern); access.read || access.isVerb() {
+		if access := tokenAccessOf(route.method, route.pattern); access.isRead() || access.isVerb() {
 			t.Errorf("%s %s : un jeton y a accès (%+v)", route.method, route.pattern, access)
 		}
 		for _, offered := range verb.Default.OpenToTokens() {
