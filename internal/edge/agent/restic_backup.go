@@ -37,6 +37,9 @@ const (
 // resticBackupJob est un ordre restic.backup jugé : tout ce que l'exécution
 // lira de lui.
 type resticBackupJob struct {
+	// signed est l'ordre tel que l'agent l'a reçu : pour un invité, le client
+	// que restic lance le présente à la porte root.
+	signed agentwire.SignedOrder
 	params agentwire.ResticBackupParams
 	binary string
 	// directory : le dossier du service, sous la racine de l'agent (portée
@@ -66,7 +69,7 @@ func readResticBackup(order judgedOrder, capabilities []agentpolicy.Capability, 
 	if err != nil {
 		return resticBackupJob{}, refused(agentwire.ReasonResticMissing)
 	}
-	job := resticBackupJob{params: params, binary: binary}
+	job := resticBackupJob{signed: order.Signed, params: params, binary: binary}
 	// Un service sans dossier (ses seuls volumes et bases) n'a pas cette partie.
 	if params.Scope == agentwire.ResticScopeService && params.Service != "" {
 		directory, reason := serviceDirectory(root, params.Service)
@@ -211,11 +214,11 @@ func (s *resticSource) partsFor(ctx context.Context, job resticBackupJob, checks
 	case agentwire.ResticScopeDatabase:
 		return []backupPart{{report: agentwire.ResticPartReport{Kind: agentwire.ResticPartFolder}, directory: job.directory}}, nil
 	}
-	producer, err := s.producerFor(job, checks)
+	producer, environment, err := s.producerFor(job, checks)
 	if err != nil {
 		return nil, err
 	}
-	return []backupPart{{filename: guestFileName(job.params), producer: producer}}, nil
+	return []backupPart{{filename: guestFileName(job.params), producer: producer, producerEnv: environment}}, nil
 }
 
 // runParts lance les parties l'une après l'autre ; une passe rejoue celles
@@ -263,18 +266,23 @@ func (s *resticSource) runPart(ctx context.Context, job resticBackupJob, choice 
 }
 
 // producerFor rend, pour un invité, la commande que restic lance et lit
-// (--stdin-from-command) : le binaire de l'agent, qui demande vzdump sans
-// compression à la porte et sort en erreur si vzdump échoue (StreamVzdump).
-// Le droit se rejuge sur la machine avant de lancer.
-func (s *resticSource) producerFor(job resticBackupJob, checks hostChecks) ([]string, error) {
+// (--stdin-from-command) et l'environnement qu'elle reçoit en plus : le
+// binaire de l'agent, qui présente l'ordre signé à la porte, demande vzdump
+// sans compression et sort en erreur si vzdump échoue (StreamVzdump). Le
+// droit se rejuge sur la machine avant de lancer.
+func (s *resticSource) producerFor(job resticBackupJob, checks hostChecks) ([]string, []string, error) {
 	if reason := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); reason != "" {
-		return nil, refuseWith(reason, errors.New("the producer cannot run on this machine"))
+		return nil, nil, refuseWith(reason, errors.New("the producer cannot run on this machine"))
 	}
 	binary, err := s.agentBinary()
 	if err != nil || !filepath.IsAbs(binary) {
-		return nil, refuseWith(agentwire.ReasonProducerMissing, fmt.Errorf("the agent binary has no absolute path: %v", err))
+		return nil, nil, refuseWith(agentwire.ReasonProducerMissing, fmt.Errorf("the agent binary has no absolute path: %v", err))
 	}
-	return []string{binary, "agent", machine.VzdumpStreamCommand, strconv.Itoa(job.params.VMID)}, nil
+	order, err := gateOrderEnvironment(job.signed)
+	if err != nil {
+		return nil, nil, refuseWith(agentwire.ReasonBadOrder, err)
+	}
+	return []string{binary, "agent", machine.VzdumpStreamCommand}, []string{order}, nil
 }
 
 // guestFileName est le nom stable du flux d'un invité : restic déduplique
