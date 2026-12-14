@@ -108,6 +108,9 @@ type LogLine struct {
 	At     time.Time
 	Stream string
 	Line   string
+	// Stripped : le serveur a remplacé au moins un caractère de la ligne
+	// reçue (R-G1-4).
+	Stripped bool
 }
 
 // Order est ce que la clé du serveur signe pour un run.

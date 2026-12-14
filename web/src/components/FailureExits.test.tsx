@@ -21,8 +21,8 @@ const at = "2026-12-01T10:00:00Z";
 const rolledBack: FailedRun = {
   reason: "rolled_back_version",
   output: [
-    { at, stream: "stdout", line: "app: unhealthy after 300 s" },
-    { at, stream: "stderr", line: "db: password authentication failed" },
+    { at, stream: "stdout", line: "app: unhealthy after 300 s", stripped: false },
+    { at, stream: "stderr", line: "db: password authentication failed", stripped: false },
   ],
 };
 
@@ -51,7 +51,7 @@ describe("FailureExits", () => {
   test("la sortie d'un run s'affiche en texte brut", () => {
     const markup = render({
       reason: "compose_failed",
-      output: [{ at, stream: "stderr", line: '<img src=x onerror="alert(1)"><script>alert(2)</script>' }],
+      output: [{ at, stream: "stderr", line: '<img src=x onerror="alert(1)"><script>alert(2)</script>', stripped: false }],
     });
     expect(markup).not.toContain("<script>");
     expect(markup).not.toContain("<img");

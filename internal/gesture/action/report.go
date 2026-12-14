@@ -8,6 +8,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -103,7 +104,12 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 		if (line.Stream != "stdout" && line.Stream != "stderr") || len(line.Line) > agentwire.MaxOutputLineBytes {
 			return Result{}, fmt.Errorf("%w: output line", ErrReportInvalid)
 		}
-		output = append(output, LogLine{Stream: line.Stream, Line: line.Line})
+		// L'agent peut être pris : le serveur nettoie lui-même, chaque
+		// caractère retiré devient U+FFFD et la perte se voit. U+FFFD pèse
+		// jusqu'à trois fois l'octet remplacé : la ligne écrite se reborne.
+		clean, stripped := untrusted.Strip(line.Line)
+		clean = untrusted.Bound(clean, agentwire.MaxOutputLineBytes)
+		output = append(output, LogLine{Stream: line.Stream, Line: clean, Stripped: stripped})
 	}
 	steps, err := readSteps(reported.Steps)
 	if err != nil {
