@@ -115,6 +115,14 @@ const (
 	// AgentGuardEnv.
 	AgentGuardDir  = "/usr/local/lib/" + ID + "-agent"
 	AgentGuardPath = AgentGuardDir + "/" + AgentGuardBinary
+	// La porte root (A5) : une copie du binaire posée par root à côté du
+	// lanceur stable, la socket que l'unité ouvre au groupe de l'agent, et le
+	// dossier de ce que la porte retient (root, 0700), hors de l'état de
+	// l'agent.
+	GateBinary   = ID + "-gate"
+	GatePath     = AgentGuardDir + "/" + GateBinary
+	GateSocket   = "/run/" + ID + "-gate.sock"
+	GateStateDir = "/var/lib/" + ID + "-gate"
 	// Le dossier où l'agent de la machine Kagu reçoit les sauvegardes de la
 	// base (backup.receive), dans son état : setup y pose le droit, quel que
 	// soit le jeu (R-SAUV-2).
@@ -131,6 +139,10 @@ const (
 	// effacer ; le fichier à root, lisible du groupe de l'agent (0640).
 	AgentPolicyDir  = "/etc/" + ID + "-agent"
 	AgentPolicyFile = "policy.toml"
+	// Les clés de version que root ne croit plus : sa propre liste, dans le
+	// dossier de la politique, que l'agent ne peut pas écrire. La copie de
+	// root (la porte) la lit ; jamais celle de l'état de l'agent (R-DROIT-10).
+	RootRetiredKeysPath = AgentPolicyDir + "/" + RetiredKeysFile
 	// Le jeton Proxmox local de l'agent (proxmox.power, proxmox.snapshot), dans
 	// son état : posé par l'opérateur sur l'hôte, à l'agent seul, 0600. Il ne
 	// voyage jamais, le serveur ne le garde pas.

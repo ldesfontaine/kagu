@@ -21,10 +21,10 @@ const (
 	PurgeEvery = 15 * time.Minute
 )
 
-// Lifetimes sont les durées de vie offertes à un jeton, en jours ; 0 veut
-// dire sans échéance, un choix explicite.
+// Lifetimes sont les durées de vie offertes à un jeton, en jours (R-A4-5) :
+// aucun jeton n'est sans échéance, aucun ne vit plus de 90 jours.
 func Lifetimes() []int {
-	return []int{30, 90, 365, 0}
+	return []int{7, 30, 90}
 }
 
 // Scope est ce qu'un jeton peut faire.
@@ -42,8 +42,7 @@ func CreatableScopes() []Scope {
 	return []Scope{ScopeRead, ScopeWrite}
 }
 
-// Token est un jeton stocké haché. ExpiresAt est zéro pour un jeton créé
-// sans échéance.
+// Token est un jeton stocké haché.
 type Token struct {
 	ID         string
 	Hash       string
@@ -53,12 +52,15 @@ type Token struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastUsedAt time.Time
+	// NarrowedAt : l'instant où la migration T11-03 a resserré ce jeton
+	// (échéance ramenée à 90 jours, machines posées) ; zéro sinon. La page le
+	// dit.
+	NarrowedAt time.Time
 	// Les verbes que le jeton peut déclencher et les cases de lecture cochées
 	// (logs.read), triés ; vide pour un jeton read sans case, et pour un
 	// jeton write que l'opérateur n'a rien coché.
 	Verbs []string
-	// Jusqu'où ces verbes portent : toutes les machines (zéro valeur), ou une
-	// liste.
+	// Jusqu'où ces verbes portent : partout (zéro valeur), ou des listes.
 	Reach Reach
 }
 
@@ -73,10 +75,13 @@ func (t Token) CanRead(boxID string) bool {
 	return slices.Contains(t.Verbs, boxID)
 }
 
-// Reach dit sur quelles machines, et pour Proxmox sur quels invités, un jeton
-// en écriture agit. La zéro valeur est « partout » : un jeton d'avant cette
-// limite, ou créé sans elle, garde son comportement. Une liste limitée peut
-// être vide, et ne laisse alors rien passer.
+// Reach dit où un jeton en écriture agit : sur quelles machines, et pour
+// Proxmox sur quels invités (verbes de machine) ; dans quels environnements,
+// puis dans quels services de ces environnements (verbes de service,
+// d'environnement, de projet). La zéro valeur est « partout » : un jeton créé
+// sans limite. Une liste limitée peut être vide, et ne laisse alors rien
+// passer. Retirer une machine, un environnement ou un service d'une liste ne
+// l'élargit jamais.
 type Reach struct {
 	OnlyMachines bool
 	// Les identifiants des machines admises, triés ; sans effet si
@@ -85,12 +90,28 @@ type Reach struct {
 	OnlyGuests bool
 	// Les numéros d'invités Proxmox admis, triés ; sans effet si OnlyGuests
 	// est faux. Un numéro vaut sur tout hôte que la liste des machines admet.
-	Guests []int
+	Guests          []int
+	OnlyEnvironment bool
+	// Les identifiants des environnements admis, triés ; sans effet si
+	// OnlyEnvironment est faux.
+	Environments []string
+	OnlyServices bool
+	// Les identifiants des services admis, triés ; sans effet si OnlyServices
+	// est faux. Jugés après les environnements, jamais à leur place.
+	Services []string
 }
 
 // IsLimited dit si le jeton est limité d'une façon ou d'une autre.
 func (r Reach) IsLimited() bool {
-	return r.OnlyMachines || r.OnlyGuests
+	return r.OnlyMachines || r.OnlyGuests || r.IsLimitedByEnvironment()
+}
+
+// IsLimitedByEnvironment dit si les verbes de service, d'environnement et de
+// projet se jugent sur les environnements et les services (R-A4-5). Sinon, un
+// jeton limité aux seules machines garde le jugement d'un service par sa
+// machine, et reste refusé sur un environnement ou un projet.
+func (r Reach) IsLimitedByEnvironment() bool {
+	return r.OnlyEnvironment || r.OnlyServices
 }
 
 // AllowsMachine juge la machine visée : celle de l'agent qui reçoit l'ordre,
@@ -105,8 +126,19 @@ func (r Reach) AllowsGuest(vmid int) bool {
 	return !r.OnlyGuests || slices.Contains(r.Guests, vmid)
 }
 
+// AllowsEnvironment juge l'environnement visé, ou celui d'un service. Un
+// identifiant vide (un service rangé nulle part) n'est dans aucune liste.
+func (r Reach) AllowsEnvironment(environmentID string) bool {
+	return !r.OnlyEnvironment || (environmentID != "" && slices.Contains(r.Environments, environmentID))
+}
+
+// AllowsService juge le service visé, une fois son environnement admis.
+func (r Reach) AllowsService(serviceID string) bool {
+	return !r.OnlyServices || (serviceID != "" && slices.Contains(r.Services, serviceID))
+}
+
 func (t Token) IsExpired(now time.Time) bool {
-	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)
+	return !now.Before(t.ExpiresAt)
 }
 
 // Masked est tout ce qu'une page peut montrer d'un jeton.
@@ -131,16 +163,23 @@ var (
 	ErrNotFound = errors.New("api token: not found")
 	// Inconnu, révoqué (donc effacé) ou échu : le même refus, rien ne dit à
 	// qui présente un jeton ce qu'il a deviné.
-	ErrInvalid         = errors.New("api token: invalid")
-	ErrNameInvalid     = refusal.Invalid("api_token.name_invalid", "api token: name invalid")
-	ErrTooMany         = refusal.Invalid("api_token.too_many", "api token: too many tokens")
-	ErrNameTaken       = refusal.Conflict("api_token.name_taken", "api token: name already used by a live token")
-	ErrScopeInvalid    = refusal.Invalid("api_token.scope_invalid", "api token: scope invalid")
-	ErrLifetimeInvalid = refusal.Invalid("api_token.lifetime_invalid", "api token: lifetime invalid")
-	ErrVerbUnknown     = refusal.Invalid("api_token.verb_unknown", "api token: verb unknown")
-	ErrVerbsNeedWrite  = refusal.Invalid("api_token.verbs_need_write", "api token: verbs need the write scope")
-	ErrReachNeedsWrite = refusal.Invalid("api_token.reach_needs_write", "api token: a reach needs the write scope")
-	ErrGuestInvalid    = refusal.Invalid("api_token.guest_invalid", "api token: guest number invalid")
+	ErrInvalid            = errors.New("api token: invalid")
+	ErrNameInvalid        = refusal.Invalid("api_token.name_invalid", "api token: name invalid")
+	ErrTooMany            = refusal.Invalid("api_token.too_many", "api token: too many tokens")
+	ErrNameTaken          = refusal.Conflict("api_token.name_taken", "api token: name already used by a live token")
+	ErrScopeInvalid       = refusal.Invalid("api_token.scope_invalid", "api token: scope invalid")
+	ErrLifetimeInvalid    = refusal.Invalid("api_token.lifetime_invalid", "api token: lifetime invalid")
+	ErrVerbUnknown        = refusal.Invalid("api_token.verb_unknown", "api token: verb unknown")
+	ErrVerbsNeedWrite     = refusal.Invalid("api_token.verbs_need_write", "api token: verbs need the write scope")
+	ErrReachNeedsWrite    = refusal.Invalid("api_token.reach_needs_write", "api token: a reach needs the write scope")
+	ErrGuestInvalid       = refusal.Invalid("api_token.guest_invalid", "api token: guest number invalid")
+	ErrEnvironmentUnknown = refusal.Invalid("api_token.environment_unknown", "api token: environment unknown")
+	ErrServiceUnknown     = refusal.Invalid("api_token.service_unknown", "api token: service unknown")
+	// Le socle tient la porte (R-A4-14) : aucun jeton ne le reçoit en portée.
+	ErrBaseOutOfReach = refusal.Invalid("api_token.socle_out_of_reach", "api token: the base environment is out of reach of any token")
+	// Un service d'une portée doit se trouver dans ses environnements : sans
+	// quoi la liste des services ne dit rien.
+	ErrServiceOutsideEnvironments = refusal.Invalid("api_token.service_outside_environments", "api token: a service of the reach is not in its environments")
 )
 
 // MaxGuestID est le plus grand numéro d'invité que Proxmox attribue.
@@ -177,8 +216,8 @@ func verbsOf(scope Scope, requested []string) ([]string, error) {
 	return verbs, nil
 }
 
-// reachOf juge la portée demandée : des machines connues, des numéros
-// d'invité valides, sans doublon, triés. Une portée read n'agit sur rien, et
+// reachOf juge la portée demandée : des machines, des environnements et des
+// services connus, des numéros d'invité valides, sans doublon, triés. Une portée read n'agit sur rien, et
 // le dit plutôt que de garder une limite qui ne sert à rien.
 func (s *Service) reachOf(ctx context.Context, scope Scope, requested Reach) (Reach, error) {
 	if !requested.IsLimited() {
@@ -187,7 +226,10 @@ func (s *Service) reachOf(ctx context.Context, scope Scope, requested Reach) (Re
 	if scope != ScopeWrite {
 		return Reach{}, ErrReachNeedsWrite
 	}
-	reach := Reach{OnlyMachines: requested.OnlyMachines, OnlyGuests: requested.OnlyGuests}
+	reach := Reach{
+		OnlyMachines: requested.OnlyMachines, OnlyGuests: requested.OnlyGuests,
+		OnlyEnvironment: requested.OnlyEnvironment, OnlyServices: requested.OnlyServices,
+	}
 	if reach.OnlyMachines {
 		for _, id := range requested.Machines {
 			exists, err := s.store.MachineExists(ctx, id)
@@ -214,7 +256,53 @@ func (s *Service) reachOf(ctx context.Context, scope Scope, requested Reach) (Re
 		}
 		slices.Sort(reach.Guests)
 	}
+	if err := s.environmentsOf(ctx, requested, &reach); err != nil {
+		return Reach{}, err
+	}
 	return reach, nil
+}
+
+// environmentsOf juge les environnements puis les services demandés : tous
+// connus, aucun environnement du socle, chaque service dans un environnement
+// de la liste quand elle limite.
+func (s *Service) environmentsOf(ctx context.Context, requested Reach, reach *Reach) error {
+	if reach.OnlyEnvironment {
+		for _, id := range requested.Environments {
+			state, err := s.store.EnvironmentState(ctx, id)
+			if err != nil {
+				return err
+			}
+			if !state.Exists {
+				return ErrEnvironmentUnknown
+			}
+			if state.InTheBase {
+				return ErrBaseOutOfReach
+			}
+			if !slices.Contains(reach.Environments, id) {
+				reach.Environments = append(reach.Environments, id)
+			}
+		}
+		slices.Sort(reach.Environments)
+	}
+	if reach.OnlyServices {
+		for _, id := range requested.Services {
+			environmentID, exists, err := s.store.ServiceEnvironment(ctx, id)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return ErrServiceUnknown
+			}
+			if !reach.AllowsEnvironment(environmentID) {
+				return ErrServiceOutsideEnvironments
+			}
+			if !slices.Contains(reach.Services, id) {
+				reach.Services = append(reach.Services, id)
+			}
+		}
+		slices.Sort(reach.Services)
+	}
+	return nil
 }
 
 // scopeOf lit la portée demandée : vide vaut lecture seule.
@@ -228,8 +316,8 @@ func scopeOf(requested Scope) (Scope, error) {
 	return "", ErrScopeInvalid
 }
 
-// expiryOf rend l'échéance d'un jeton créé maintenant : zéro pour 0 jour,
-// sans échéance ; une durée hors de la liste est refusée.
+// expiryOf rend l'échéance d'un jeton créé maintenant ; une durée hors de la
+// liste est refusée, « jamais » comme 365 jours (R-A4-5).
 func expiryOf(requested *int, now time.Time) (time.Time, error) {
 	days := DefaultDays
 	if requested != nil {
@@ -237,9 +325,6 @@ func expiryOf(requested *int, now time.Time) (time.Time, error) {
 	}
 	if !slices.Contains(Lifetimes(), days) {
 		return time.Time{}, ErrLifetimeInvalid
-	}
-	if days == 0 {
-		return time.Time{}, nil
 	}
 	// Des jours de 24 h, pas des jours du calendrier local : un passage à
 	// l'heure d'hiver ne décale pas l'échéance.

@@ -183,7 +183,8 @@ func (ts *testServer) readLogsByToken(t *testing.T, machineID string, private ed
 }
 
 func TestAPIToken_ReplaysMCPMaisonCalls(t *testing.T) {
-	server := newTestServer(t)
+	// Le rejeu lit tout d'un même jeton : plus que la rafale par défaut.
+	server := newTestServer(t, func(opts *Options) { opts.APIReadBurst = 200 })
 	enrolled, private := server.enroll(t, "vps-paris-1", remoteID)
 	jobID := server.seedJobs(t)
 	containerID := server.seedContainers(t)

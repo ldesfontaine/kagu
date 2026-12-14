@@ -193,6 +193,7 @@ POST /api/verb-requests/{id}/actions/reject
 GET /api/settings/api-tokens
 POST /api/settings/api-tokens
 PUT /api/settings/api-tokens/{id}/reach
+DELETE /api/settings/api-tokens
 DELETE /api/settings/api-tokens/{id}
 GET /api/settings/mcp
 GET /api/settings/thresholds
