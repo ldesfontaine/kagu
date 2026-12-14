@@ -29,8 +29,8 @@ import (
 // porte : un refus ne la répète pas.
 const tokenVariableWitness = "TEMOIN-t0627-un-jeton-ne-pose-aucune-valeur" // gitleaks:allow
 
-// serviceDeployStandIn tient la place de service.deploy, absent du registre
-// (P4) : le bouton « Déployer » ouvert aux jetons au niveau 1, sans champ de
+// serviceDeployStandIn tient la place de service.deploy, inscrit fermé aux
+// jetons (P4) : le bouton « Déployer » ouvert aux jetons au niveau 1, sans champ de
 // valeur (R-SEC-4). Le redéploiement n'a pas de forme à lui : ses segments
 // sont ceux du déploiement (verb.ErrFormsAmbiguous).
 func serviceDeployStandIn() verb.Verb {
@@ -99,7 +99,7 @@ func tokenVariablesBody(field string) string {
 // TestR_D3_4_TheHandlerJudgesTheTokenNotTheActor.
 func TestR_D3_4_ATokenThatSendsVariablesIsRefused(t *testing.T) {
 	t.Run("a token with service.deploy", func(t *testing.T) {
-		useRegistry(t, registryWith(t, verb.Default, serviceDeployStandIn()))
+		useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 		server := newTestServer(t)
 		id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")
@@ -109,7 +109,7 @@ func TestR_D3_4_ATokenThatSendsVariablesIsRefused(t *testing.T) {
 		requireNoDeployment(t, server)
 	})
 	t.Run("the same body replayed from a confirmed request", func(t *testing.T) {
-		useRegistry(t, registryWith(t, verb.Default, serviceDeployStandIn()))
+		useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 		server := newTestServer(t)
 		id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		_, token := server.issueWriteToken(t, "agent-ia", "service.deploy")
@@ -127,7 +127,7 @@ func TestR_D3_4_ATokenThatSendsVariablesIsRefused(t *testing.T) {
 		requireNoDeployment(t, server)
 	})
 	t.Run("a token without variables still deploys", func(t *testing.T) {
-		useRegistry(t, registryWith(t, verb.Default, serviceDeployStandIn()))
+		useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 		server := newTestServer(t)
 		id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")
@@ -262,7 +262,7 @@ func TestR_D3_4_TheWholeEnvRefusalsAreGone(t *testing.T) {
 // premier niveau (verb.IsValueField), pas seulement variables : 403, rien ne
 // part, la valeur n'est pas répétée.
 func TestR_D3_4_ATokenThatSendsAnyValueFieldIsRefused(t *testing.T) {
-	useRegistry(t, registryWith(t, verb.Default, serviceDeployStandIn()))
+	useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 	server := newTestServer(t)
 	id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 	bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")

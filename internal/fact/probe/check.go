@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"syscall"
 	"time"
@@ -20,6 +21,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/proxyroute"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/egress"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
 // Ce que la cible lit de nous dans ses journaux.
@@ -125,6 +128,7 @@ func (c Checker) checkHTTP(ctx context.Context, task Task, now time.Time) Result
 	code := response.StatusCode
 	result.Code = &code
 	result.RobotsTag = robotsTagOf(response.Header)
+	result.LocationHost = locationHostOf(response)
 	if response.TLS != nil {
 		result.Certificate = c.certificateFrom(*response.TLS, answeringHost(response, address), now)
 	}
@@ -136,6 +140,19 @@ func (c Checker) checkHTTP(ctx context.Context, task Task, now time.Time) Result
 // (X-Robots-Tag), ses valeurs jointes, bornées comme un texte attendu.
 func robotsTagOf(header http.Header) string {
 	return truncate(strings.Join(header.Values(proxyroute.RobotsHeader), ", "), MaxBodyLength)
+}
+
+// locationHostOf rend l'hôte où la réponse renvoie : celui de Location, sous
+// sa forme canonique, nettoyé et borné (texte d'un tiers). Une Location
+// relative n'a pas d'hôte : elle renvoie vers le service lui-même.
+func locationHostOf(response *http.Response) string {
+	target, err := url.Parse(response.Header.Get("Location"))
+	if err != nil {
+		return ""
+	}
+	host := shape.CanonicalHost(target.Hostname())
+	cleaned, _ := untrusted.Strip(host)
+	return untrusted.Bound(cleaned, shape.MaxHostLength)
 }
 
 // answeringHost est le nom que le certificat reçu doit couvrir : celui de

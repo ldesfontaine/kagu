@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
-import type { APIToken, APITokensState, VerbOffer } from "../../api/apiTokens";
+import type { APIToken, APITokensState, ReadOffer, VerbOffer } from "../../api/apiTokens";
 import { APITokensBlock } from "./APITokensBlock";
-import { emptyReachForm } from "../../lib/apiTokens";
+import { emptyReachForm, emptyTokenForm, tokenRequestOf } from "../../lib/apiTokens";
 import { ReachChoices } from "./ReachChoices";
+import { ReadChoices } from "./ReadChoices";
 import { VerbChoices } from "./VerbChoices";
 
 // Sans serveur, la traduction rend la clé et ses arguments : le test lit ce que la page demande.
@@ -17,6 +18,8 @@ const offers: VerbOffer[] = [
   { id: "probe.pause", label: "api_token.verb_probe_pause", summary: "api_token.verb_probe_pause_text", reverse: "probe.resume", level: 1, confirm: false },
   { id: "probe.resume", label: "api_token.verb_probe_resume", summary: "api_token.verb_probe_resume_text", reverse: "probe.pause", level: 1, confirm: false },
 ];
+
+const reads: ReadOffer[] = [{ id: "third.read", label: "api_token.read_logs_read", summary: "api_token.read_logs_read_text" }];
 
 function token(over: Partial<APIToken>): APIToken {
   return { id: "t1", name: "agent", masked: "kgk_ab…", scope: "read", verbs: [], machines: null, guests: null, created_at: "2026-10-28T10:00:00Z", expires_at: null, last_used_at: null, ...over };
@@ -32,6 +35,7 @@ function state(tokens: APIToken[]): APITokensState {
     limit: 16,
     lifetimes: { days: [30, 90, 365, 0], default_days: 90 },
     verbs: offers,
+    reads,
     env: { mcp_host: "127.0.0.1", kagu_url: "http://127.0.0.1:8080" },
   };
 }
@@ -115,4 +119,25 @@ test("des invités limités montrent le champ des numéros, et un numéro invali
 test("le formulaire dit où vit le jeton, pour un client local et pour mcp-maison (R-G2-8)", () => {
   const markup = renderToStaticMarkup(<APITokensBlock state={state([])} reload={() => {}} />);
   expect(markup).toContain("api_token.home");
+});
+
+test("la case « lire les journaux » se coche exprès, sur toute portée, et rien n'est coché d'avance", () => {
+  const unchecked = renderToStaticMarkup(<ReadChoices offers={reads} chosen={[]} onToggle={() => {}} />);
+  expect(unchecked).toContain("api_token.read_logs_read_text");
+  expect(unchecked).not.toContain("checked");
+  expect(renderToStaticMarkup(<ReadChoices offers={reads} chosen={["third.read"]} onToggle={() => {}} />).match(/checked/g)).toHaveLength(1);
+  // Le formulaire la propose avant tout choix de portée : elle ne dépend pas de l'écriture.
+  expect(renderToStaticMarkup(<APITokensBlock state={state([])} reload={() => {}} />)).toContain("api_token.read_logs_read");
+});
+
+test("la case part dans verbs, en lecture comme en écriture ; sans case, une lecture n'envoie aucun verbe", () => {
+  const form = { ...emptyTokenForm(90), name: "agent" };
+  expect(tokenRequestOf(form)).toEqual({ name: "agent", expires_in_days: 90, scope: "read" });
+  expect(tokenRequestOf({ ...form, reads: ["third.read"], verbs: ["probe.pause"] })).toEqual({ name: "agent", expires_in_days: 90, scope: "read", verbs: ["third.read"] });
+  expect(tokenRequestOf({ ...form, scope: "write", reads: ["third.read"], verbs: ["probe.pause"] })).toMatchObject({ scope: "write", verbs: ["probe.pause", "third.read"] });
+});
+
+test("la liste dit la case d'un jeton en lecture", () => {
+  const markup = renderToStaticMarkup(<APITokensBlock state={state([token({ id: "r", name: "lecteur", verbs: ["third.read"] })])} reload={() => {}} />);
+  expect(markup).toContain("api_token.scope_read : api_token.read_logs_read");
 });

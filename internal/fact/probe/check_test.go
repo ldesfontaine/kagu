@@ -7,9 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 var checkNow = time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
@@ -241,5 +244,41 @@ func TestR_D5_20_TheCheckReadsTheRobotsHeaderOfTheAnswer(t *testing.T) {
 	}
 	if got := check(httpTask(server.URL+"/"), checkNow).RobotsTag; got != "" {
 		t.Fatalf("production : %q, rien attendu", got)
+	}
+}
+
+// R-D5-21 : la sonde rend l'hôte de Location, canonique, nettoyé et borné ;
+// rien pour un chemin relatif ou une Location illisible.
+func TestR_D5_21_TheCheckReadsTheHostOfTheLocation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sso":
+			w.Header().Set("Location", "https://Auth.Example.org:9091/login?rd=x")
+		case "/relative":
+			w.Header().Set("Location", "/login")
+		case "/hostile":
+			w.Header().Set("Location", "https://evil\x1b[31m.example.net/")
+		case "/long":
+			w.Header().Set("Location", "https://"+strings.Repeat("a", 400)+".example.net/")
+		}
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	task := func(path string) Task {
+		redirected := httpTask(server.URL + path)
+		redirected.ExpectedStatus = "302"
+		return redirected
+	}
+
+	if got := check(task("/sso"), checkNow).LocationHost; got != "auth.example.org" {
+		t.Fatalf("hôte %q", got)
+	}
+	for _, path := range []string{"/relative", "/", "/hostile"} {
+		if got := check(task(path), checkNow).LocationHost; got != "" {
+			t.Fatalf("%s : hôte %q, rien attendu", path, got)
+		}
+	}
+	if got := check(task("/long"), checkNow).LocationHost; len(got) > shape.MaxHostLength {
+		t.Fatalf("hôte de %d octets, borne %d", len(got), shape.MaxHostLength)
 	}
 }

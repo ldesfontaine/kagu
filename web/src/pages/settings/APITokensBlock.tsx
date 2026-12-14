@@ -19,6 +19,7 @@ import { ago, formatClock } from "../../lib/time";
 import { settingsBlockAnchors } from "../../lib/settingsSections";
 import { ReachChoices } from "./ReachChoices";
 import { ReachEditor } from "./ReachEditor";
+import { ReadChoices } from "./ReadChoices";
 import { VerbChoices } from "./VerbChoices";
 
 // Les jetons d'API, sous le réglage de l'agent IA : la liste, où chaque
@@ -63,7 +64,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
   };
   const lines = created === null ? "" : envBlock(state.env, created.token);
   const labelOfVerb = (id: string) => {
-    const offer = state.verbs.find((candidate) => candidate.id === id);
+    const offer = [...state.verbs, ...state.reads].find((candidate) => candidate.id === id);
     return offer === undefined ? id : t(offer.label);
   };
   return (
@@ -172,6 +173,9 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
               onChange={(chosen) => change("scope", chosen === "write" ? "write" : "read")}
             />
           </SettingRow>
+          <SettingBlock>
+            <ReadChoices offers={state.reads} chosen={values.reads} onToggle={(id) => change("reads", toggleVerb(values.reads, id))} />
+          </SettingBlock>
           {values.scope === "write" && (
             <SettingBlock>
               <Note tone="warn">{t("api_token.write_warn")}</Note>
