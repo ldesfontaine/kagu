@@ -67,7 +67,7 @@ func TestPurgeAuditEvents_TakesTheirDeliveriesAlong(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.PurgeAuditEvents(ctx, now.Add(-audit.Retention)); err != nil {
+	if _, err := db.PurgeAuditEvents(ctx, now.Add(-audit.Retention), purgeEvent(now)); err != nil {
 		t.Fatal(err)
 	}
 	if gone, _ := db.ListAuditDeliveries(ctx, old); len(gone) != 0 {

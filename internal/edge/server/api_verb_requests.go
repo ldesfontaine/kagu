@@ -19,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
 )
 
 // Ce que le serveur attend du composant des demandes de verbe à confirmation.
@@ -256,6 +257,12 @@ type verbRequestObjectJSON struct {
 	Name string `json:"name"`
 }
 
+type verbRequestFieldJSON struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type verbRequestJSON struct {
 	ID         string                `json:"id"`
 	Verb       string                `json:"verb"`
@@ -265,6 +272,11 @@ type verbRequestJSON struct {
 	// Les champs que le jeton a envoyés, tels que la confirmation les
 	// rejouera : l'opérateur voit ce qu'il confirme (keep_history).
 	Body json.RawMessage `json:"body"`
+	// Fields : les champs du corps que le registre déclare pour ce verbe,
+	// chacun avec son libellé dans la langue de l'opérateur et sa valeur (R-A4-7).
+	// Vide pour un verbe que le registre ne connaît plus : l'écran montre alors
+	// le corps brut.
+	Fields []verbRequestFieldJSON `json:"fields"`
 	// Declaration : pour service.declare et service.revert, ce que la
 	// confirmation changerait (declarationChanges) ; null sinon.
 	Declaration *declarationJSON `json:"declaration"`
@@ -291,6 +303,32 @@ func verbRequestToJSON(request verbrequest.Request) verbRequestJSON {
 	}
 }
 
+// requestFields rend les champs du corps d'une demande, dans l'ordre du
+// registre, chacun avec son libellé ; une valeur qui n'est pas une chaîne
+// reste en JSON. Rien pour un verbe que le registre ne connaît plus, ou un
+// corps qui ne se lit pas.
+func requestFields(catalog lang.Catalog, request verbrequest.Request) []verbRequestFieldJSON {
+	fields := []verbRequestFieldJSON{}
+	offered, known := verb.Default.Lookup(request.Verb)
+	var sent map[string]json.RawMessage
+	if !known || request.Body == "" || json.Unmarshal([]byte(request.Body), &sent) != nil {
+		return fields
+	}
+	for _, field := range offered.BodyFields() {
+		raw, present := sent[field.Name]
+		if !present {
+			continue
+		}
+		value := string(raw)
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			value = text
+		}
+		fields = append(fields, verbRequestFieldJSON{Name: field.Name, Label: catalog.Get(field.Label), Value: value})
+	}
+	return fields
+}
+
 // listVerbRequests rend ce qui attend l'opérateur. Route d'opérateur : un
 // jeton la reçoit en 403, il n'a pas à lire les demandes des autres.
 func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
@@ -298,8 +336,14 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	code, err := s.language(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	catalog := s.catalogs.For(code)
 	requests := httpx.ConvertAll(pending, verbRequestToJSON)
 	for index, request := range pending {
+		requests[index].Fields = requestFields(catalog, request)
 		requests[index].Declaration, err = s.declarationChanges(r.Context(), request)
 		if s.failed(w, r, err, nil) {
 			return

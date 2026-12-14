@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useMachineContainers } from "../api/containers";
+import { useMachineDiagnosis } from "../api/diagnosis";
 import type { Lifecycle } from "../api/lifecycle";
 import { deleteMachine, installProxy, useMachineSheet, useMachines, type Agent, type Machine } from "../api/machines";
 import { useMachineProbes } from "../api/probes";
@@ -16,6 +17,7 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { Card, CardBody, CardHeader, Empty, EmptyCard, KeyValue, Note, type StatFact } from "../components/Card";
 import { CertificateList } from "../components/Certificate";
 import { TokenBox } from "../components/Copy";
+import { MachineDiagnostic } from "../components/Diagnosis";
 import { DeleteMachineDialog } from "../components/DeleteMachineDialog";
 import { ReplaceMachineDialog } from "../components/ReplaceMachineDialog";
 import { FactStrip } from "../components/FactStrip";
@@ -116,6 +118,7 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
               <MachineThresholds machineID={current.id} current={resources.data} />
               {current.lifecycle !== undefined && (lifecycleHasDetails(current.lifecycle) || current.lifecycle.status === "pending") && <SystemSupport lifecycle={current.lifecycle} />}
               <RoleCard machine={current} />
+              <MachineDiagnosticCard machineID={current.id} now={now} />
             </>
           ) : tab === "agent" ? (
             <>
@@ -204,6 +207,12 @@ function SystemSupport({ lifecycle }: { lifecycle: Lifecycle }) {
 // L'agent de la machine : sa version, depuis quand, s'il est révoqué, son
 // compte. Ses droits sont dans l'onglet Droits ; un lien qui nomme un droit
 // (?droit=) mène encore ici, où sa ligne se montre tant qu'il manque.
+// Le bloc « Diagnostic » : le dossier de la machine, tel que le serveur le rend.
+function MachineDiagnosticCard({ machineID, now }: { machineID: string; now: number }) {
+  const diagnosis = useMachineDiagnosis(machineID).data;
+  return diagnosis === null ? null : <MachineDiagnostic document={diagnosis} now={now} />;
+}
+
 function AgentCard({ machineID, agent, presence, reportRejected, updateLast, withoutSudo, now }: { machineID: string; agent: Agent | null; presence: Machine["presence"]; reportRejected: string[]; updateLast: boolean; withoutSudo: boolean; now: number }) {
   const t = useT();
   const [search] = useSearchParams();

@@ -1,0 +1,16 @@
+// Chasse fixe, retours à la ligne gardés, rien d'autre : le texte reste ce
+// qu'il est.
+.plain-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.plain-source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.plain-source-label {
+  font-size: var(--fs-secondary);
+}

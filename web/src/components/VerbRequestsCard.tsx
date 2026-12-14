@@ -6,11 +6,10 @@ import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
 import { diffLines } from "../lib/lineDiff";
-import { declarationLine, declarationWording, deleteEnvironment, deleteProject, installCatalog, requestedBy, requestExpiry, requestKeepsHistory, requestPhrase, showsDeclaration } from "../lib/verbRequests";
+import { declarationLine, declarationWording, deleteEnvironment, deleteProject, installCatalog, requestedBy, requestExpiry, requestPhrase, showsDeclaration } from "../lib/verbRequests";
 import { Button } from "./Button";
-import { Card, CardBody, CardHeader, Note } from "./Card";
+import { Card, CardBody, CardHeader, KeyValue, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
-import { DeleteMachineDialog } from "./DeleteMachineDialog";
 import { DeletePlanDialog } from "./DeletePlanDialog";
 import { Failure } from "./Failure";
 import { AddsList } from "./AddsList";
@@ -71,9 +70,8 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
 
 // La confirmation d'une demande : une déclaration ou un retour montre son
 // diff dans la fenêtre commune (mode « request ») ; un retrait de projet ou d'environnement montre son plan
-// (ce qui le retient, les services qui deviennent non rangés) ; une
-// suppression de machine garde la sienne, qui dit ce qui part ; tout autre
-// verbe se confirme par une question simple, jamais par la fenêtre d'une machine.
+// (ce qui le retient, les services qui deviennent non rangés) ; tout autre verbe, une machine à supprimer comprise, se confirme par la
+// fenêtre commune avec le détail de la demande (RequestDetails).
 function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: () => void }) {
   const t = useT();
   if (showsDeclaration(request)) {
@@ -133,17 +131,6 @@ function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: (
       />
     );
   }
-  if (request.verb === "machine.delete") {
-    return (
-      <DeleteMachineDialog
-        machine={request.object}
-        fixedKeepHistory={requestKeepsHistory(request)}
-        perform={() => confirmVerbRequest(request.id)}
-        onDone={onClose}
-        onClose={onClose}
-      />
-    );
-  }
   return (
     <ConfirmGesture
       confirm={{ mode: "request" }}
@@ -153,7 +140,33 @@ function ConfirmRequest({ request, onClose }: { request: VerbRequest; onClose: (
       perform={() => confirmVerbRequest(request.id)}
       onDone={onClose}
       onClose={onClose}
-    />
+    >
+      <RequestDetails request={request} />
+    </ConfirmGesture>
+  );
+}
+
+// Ce que la personne confirme, sans rien déduire : le verbe, la cible, chaque
+// champ du corps avec son libellé (R-A4-7, R-G2-2), le jeton, pour qui il dit
+// appeler (déclaré par le jeton, non vérifié) et le temps qui reste. Un verbe
+// que le registre ne connaît plus montre son corps brut. Les valeurs viennent
+// du jeton : texte brut.
+function RequestDetails({ request }: { request: VerbRequest }) {
+  const t = useT();
+  const now = useNow();
+  const unknownBody = request.fields.length === 0 && Object.keys(request.body).length > 0;
+  return (
+    <>
+      <KeyValue label={t("verb_request.detail_verb")} value={request.verb} mono />
+      <KeyValue label={t("verb_request.detail_target")} value={request.object.name} />
+      {request.fields.map((field) => (
+        <KeyValue key={field.name} label={field.label} value={field.value} mono />
+      ))}
+      {unknownBody && <KeyValue label={t("verb_request.detail_body")} value={<pre className="verb-request-file-lines">{JSON.stringify(request.body)}</pre>} />}
+      <KeyValue label={t("verb_request.detail_token")} value={request.token_name} />
+      {request.on_behalf_of !== "" && <KeyValue label={t("verb_request.detail_for")} value={request.on_behalf_of} />}
+      <KeyValue label={t("verb_request.detail_expiry")} value={requestExpiry(t, request, now)} />
+    </>
   );
 }
 
