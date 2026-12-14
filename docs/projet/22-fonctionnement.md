@@ -1461,6 +1461,26 @@ en clair dans l'environnement du conteneur (Vaultwarden préfère une empreinte
 argon2, qu'on peut taper à sa place). Pas essayé sur un conteneur. Test :
 `catalog_security_test.go` (`internal/view/manifest`).
 
+#### Le modèle officiel de WordPress
+
+`catalog/wordpress/model.yml` : deux unités (`db`, MariaDB ; `wordpress`),
+catégorie `web`. Les images sont épinglées par version et empreinte (R-D6-5) ;
+la base est reconnue par son image (`agentwire.DatabaseEngine`).
+
+| Sujet | Ce qui se passe |
+| --- | --- |
+| Mot de passe de la base | Une variable tirée, `WORDPRESS_DB_PASSWORD`, avec l'alias `MARIADB_PASSWORD` : l'agent écrit une même valeur sous les deux noms du `.env`, que les deux unités lisent (R-D3-3) |
+| Premier compte | WordPress naît installé (R-D6-14 a). La commande `first_start` (`php /etc/kagu/install.php`, dans l'unité `wordpress`) appelle `wp_install` une fois, après la santé, **avant** que la route de l'adresse soit écrite : l'écran d'installation n'est jamais offert au premier venu. Le mot de passe d'administration est la variable saisie `WORDPRESS_ADMIN_PASSWORD`, lue dans l'environnement du conteneur jetable : il n'est dans aucun argument de commande |
+| Pourquoi pas ailleurs | Pas un `pre_deploy` (il tourne avant `up`, la base n'est pas là) ; pas une unité qui s'arrête (toute unité est relancée, `restart: unless-stopped`) |
+| Adresse du site | Le modèle ne la connaît pas (`${address}` n'existe pas encore) : `proxy.php`, fichier déclaré chargé par `WORDPRESS_CONFIG_EXTRA`, prend l'hôte et le schéma de la requête (`X-Forwarded-Proto`). Le proxy ne route que les hôtes déclarés |
+| Icône | `icon.png`, le « W Mark » officiel ; source et charte dans `catalog/NOTICE.md`. Elle n'entre pas encore dans l'archive signée (liste admise : `model.yml` seul) |
+
+Coûts : le compte créé s'appelle `admin`, avec une adresse `admin@example.invalid`
+à changer dans WordPress ; la base et le site se lisent dans le même `.env`
+(chaque unité y voit aussi le mot de passe de l'autre) ; WordPress met sa base
+à niveau à la première visite de l'administration, pas au démarrage
+(`migrates_on_start` reste faux).
+
 #### L'installation par setup
 
 `sudo kagu setup [--domain nom] [--proxy managed|existing] [--sso https://…] [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu
@@ -1578,7 +1598,7 @@ fichier, et dit si la montée tourne encore (le verrou est tenu).
 | Serveur redémarré (`step.upgrade.restarted`) | `systemctl restart kagu.service` |
 | Serveur répond (`step.upgrade.answers`) | `GET /control/admin/health` rend la version visée, 60 s au plus. Puis la main passe au **nouveau binaire** (`exec`, même unité) : `upgrade --finish` relit `state.json` |
 | Unités à jour (`step.upgrade.units`) | Avec `setup.json` : `kagu.service` et `kagu-agent.service` comparées à celles du nouveau binaire (`machine.ServerUnitLines`, `machine.AgentUnitLines`), réécrites si elles diffèrent, `daemon-reload`. Drop-ins jamais touchés. Sans `setup.json` : sautée |
-| Politique de l'agent (`step.upgrade.policy`) | Un agent enrôlé dont le dossier de la politique n'existe pas : `agent.MigratePolicy`, si root a dit oui avant la relance : le oui est écrit dans `state.json` (`policy_consent`), jamais passé en option, et l'unité le consomme (remis à faux, migration faite ou refusée, ou montée arrêtée) ; ce qui est recopié est redit, la question ne se repose pas. Sans ce oui dans l'état : non migrée, la ligne dite. Le lanceur stable, s'il est posé : recopié depuis la version posée, **revérifiée au moment de la copie** avec les clés du nouveau binaire, jamais depuis `bin/` de l'agent (R-B2-12). Puis `restic.database` est posé sur la machine Kagu installée avant T09-09 (`layDatabaseRight`, `GrantRightsAlone` : sans plan système, le droit n'en demande aucun), seulement si `bin/current` de l'agent vise déjà la version posée ; sinon rien n'est écrit et la ligne `sudo kagu agent grant restic.database` est dite, à lancer après la mise à jour de l'agent (R-A3-6). Déjà posé : rien. Ensuite, sans ligne à elle, `kagu.previous` est effacé si la version d'avant (`running`) est sous `Release.FloorOnceInstalled(retired_key)` de la version posée, revérifiée comme pour le lanceur (`release.IsBelowFloor`) ; le détail le dit (« Ancien binaire effacé »). Jamais avant « Serveur répond » : le retour automatique le relit (R-B2-11). La version posée est ensuite effacée |
+| Politique de l'agent (`step.upgrade.policy`) | Un agent enrôlé dont le dossier de la politique n'existe pas : `agent.MigratePolicy`, si root a dit oui avant la relance : le oui est écrit dans `state.json` (`policy_consent`), jamais passé en option, et l'unité le consomme (remis à faux, migration faite ou refusée, ou montée arrêtée) ; ce qui est recopié est redit, la question ne se repose pas. Sans ce oui dans l'état : non migrée, la ligne dite. Le lanceur stable, s'il est posé : recopié depuis la version posée, **revérifiée au moment de la copie** avec les clés du nouveau binaire, jamais depuis `bin/` de l'agent (R-B2-12). La porte root, si elle est posée : recopiée par le chemin signé de `gate_install.go` (`refreshGate`, `copyHost.install` depuis la version posée), avec les clés de root ; l'empreinte posée est celle de la version signée (E14-08 pas 6). Absente : rien n'est créé. Puis `restic.database` est posé sur la machine Kagu installée avant T09-09 (`layDatabaseRight`, `GrantRightsAlone` : sans plan système, le droit n'en demande aucun), seulement si `bin/current` de l'agent vise déjà la version posée ; sinon rien n'est écrit et la ligne `sudo kagu agent grant restic.database` est dite, à lancer après la mise à jour de l'agent (R-A3-6). Déjà posé : rien. Ensuite, sans ligne à elle, `kagu.previous` est effacé si la version d'avant (`running`) est sous `Release.FloorOnceInstalled(retired_key)` de la version posée, revérifiée comme pour le lanceur (`release.IsBelowFloor`) ; le détail le dit (« Ancien binaire effacé »). Jamais avant « Serveur répond » : le retour automatique le relit (R-B2-11). La version posée est ensuite effacée |
 | Retour arrière (`step.upgrade.rolled_back`) | Seulement quand une ligne échoue entre « Binaire remplacé » et « Serveur répond » (R-B2-3). La version fautive est notée dans `failed.json` (une note illisible est remplacée par une neuve ; si elle ne s'écrit pas, le retour se fait et le texte final le dit, `upgrade.failure_not_noted`), puis `rollback_started` écrit dans `state.json` : un retour ne se rejoue jamais. Sur la ligne « Serveur répond », la dernière ligne fatale (`kagu : …`) du journal de la version fautive depuis son redémarrage est citée, nettoyée et bornée (`internal/kit/untrusted`). Puis, dans l'ordre : `systemctl stop kagu.service` ; `kagu.previous` remis à la place du binaire (root) ; un **enfant sous le compte du service** (ARB-5) : le binaire remis, `upgrade --in-unit --restore-database <state_dir> <version d'avant> <version visée>`, lancé comme l'enrôlement de `setup` (`runAsAccount` : uid et gid de `kagu` lus par son nom, sans groupe en plus, `PATH` fixe, `LC_ALL=C`, depuis `/` ; en root, il refuse). L'enfant déplace par `rename` la base et ses `-wal`, `-shm` en `upgrade/echec-<version visée>.db` (le premier nom libre, `store.FailedUpgradeName`, R-B2-4), puis copie en flux la copie `store.UpgradeCopyName(<version d'avant>)` (nom recalculé, jamais lu de la réponse de `serve` ; ouverte en `O_NOFOLLOW`, régulière exigée) vers un temporaire `O_EXCL` qui prend le nom de la base (`fsx.CreateExclusiveFrom`, `0600`, au compte de l'enfant), refusée si un `-wal` ou `-shm` reste à côté ; il écrit le nom de la base fautive, que root ne prend que s'il a la forme attendue. Enfin `systemctl start`, et `health` doit rendre la version d'avant, 60 s au plus. Root n'ouvre rien sous `state_dir` (R-B2-2). Le détail dit ce qui est perdu : les secondes entre « Base copiée » et l'arrêt. En échec : la ligne ✗, et `upgrade` s'arrête sur les trois commandes à jouer à la main (`stop`, `install` du binaire, `install -o kagu` de la copie), sans plus rien toucher |
 
 **Ce qui est refusé avant toute copie** : une signature fausse ou d'une autre
@@ -4574,6 +4594,23 @@ lecture le sérialise une fois de plus (jusqu'à cinq fois quand tout part) ; un
 extrait masqué de 8 Kio compte pour sa taille échappée. Un jeton avec la case
 `logs.read` reçoit les extraits même sans la marque non fiable (T11-02) : la
 case est le consentement.
+
+### Ce que l'écran en montre
+
+Le bloc « Santé » de l'onglet Vue d'un service et le bloc « Diagnostic » de la
+fiche machine lisent ces deux documents et les rendent en sections ; l'écran ne
+recalcule rien (R-G1-6) : une information absente se dit « Pas de relevé »,
+une information retenue « Non communiqué ».
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Le texte de tiers | Sortie d'un ordre, détail d'étape, ligne de journal, nom d'hôte : posé comme texte, en chasse fixe, sans lien, sans balisage ni séquence d'échappement interprétés (R-G1-4). Un seul rendu : `PlainText`, qu'appellent aussi `LogViewer`, `StepTrail` et `DeployCard` | `web/src/components/PlainText.tsx`, `TestR_G1_4_*` |
+| La source | Dite au-dessus du texte (« journal du conteneur app », « sortie de la commande », « dit par la machine ») ; `why` reste pour l'agent IA | `diagnosis.source_*` |
+| « Voir pourquoi » | La raison, la sortie du run, et les dernières lignes capturées à l'échec (la plus récente de chaque unité), sur place | `FailureExits`, `TestR_D2_11_WhyShowsTheLastCapturedLines` |
+
+Le coût : l'onglet Vue et la fiche machine font une lecture de plus (le
+dossier), relue avec eux ; un service raté en fait une seule, partagée avec
+« Voir pourquoi ».
 
 ## Comment les conteneurs sont suivis
 

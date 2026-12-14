@@ -8,6 +8,7 @@ import { formatClock } from "../lib/time";
 import { Button } from "./Button";
 import { Failure } from "./Failure";
 import { Pill } from "./Pill";
+import { PlainText } from "./PlainText";
 import "./LogViewer.scss";
 
 // Le navigateur garde ce nombre de lignes ; au-delà il coupe en tête.
@@ -143,7 +144,7 @@ export function LogViewer({ containerID }: { containerID: string }) {
         {lines.map((line) => (
           <div className={line.stream === "stderr" ? "log-line stderr" : "log-line"} key={line.key}>
             {line.at !== null && <span className="log-at">{formatClock(line.at)}</span>}
-            <span className="log-text">{line.text}</span>
+            <PlainText className="log-text" text={line.text} />
           </div>
         ))}
       </div>
