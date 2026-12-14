@@ -8755,7 +8755,7 @@ Coût : une écriture neuve se déclare à un endroit de plus (`routes.ts`) ; en
 échange, une route sans appelant, un geste vers une route disparue ou un verbe
 sans geste cassent un test au lieu de s'installer.
 
-Les numéros de migration sont uniques (`TestMigrations_NumbersAreWellFormedAndUnique`),
+Deux migrations au même numéro sont refusées à l'ouverture (`TestMigrations_OneFilePerVersion`),
 et le nom du produit n'est écrit ni dans une chaîne ni dans le texte d'un
 composant `.tsx` (`TestProductNameIsNotALiteral`) : le mot-symbole se lit dans la page
 (`Wordmark`, la balise `application-name` que le serveur remplit).
