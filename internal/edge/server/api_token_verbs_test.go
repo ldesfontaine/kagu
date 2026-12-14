@@ -255,7 +255,7 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 		{http.MethodPut, "/api/machines/x/update-last"},
 		{http.MethodPut, "/api/machines/x/role"},
 		{http.MethodGet, "/api/agent-migration"},
-		{http.MethodPost, "/api/directory/services/x/actions/deploy"},
+		{http.MethodPost, "/api/directory/services/x/actions/redeploy"},
 		{http.MethodPut, "/api/firewalls/x"},
 		{http.MethodDelete, "/api/firewalls/x"},
 		{http.MethodPut, "/api/machines/x/proxmox"},
