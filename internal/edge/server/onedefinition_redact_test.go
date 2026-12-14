@@ -15,6 +15,7 @@ import (
 // une forme (URL, base64, citée) : le secret sortirait dans un journal.
 const (
 	redactHome       = "internal/kit/redact/"
+	testSupportHome  = "internal/kit/testkit/"
 	envSecretsHome   = "internal/edge/agent/docker.go"
 	envSecretsName   = "envSecrets"
 	envMarkerLiteral = "[.env]"
@@ -101,7 +102,9 @@ func TestOneDefinition_EnvRedaction(t *testing.T) {
 		for _, position := range markerReplacements(fileSet, file) {
 			t.Errorf("%s : le marqueur du .env se pose par redact.Text, jamais par un remplacement à la main", position)
 		}
-		if strings.HasSuffix(path, "_test.go") {
+		// Le code d'essai ne tire pas les secrets d'un .env : testkit.WitnessForms
+		// cherche les formes que le masque rend (FIX-T0628-BASE64).
+		if strings.HasSuffix(path, "_test.go") || isUnder(path, testSupportHome) {
 			return
 		}
 		for _, found := range secretDerivations(fileSet, file) {
