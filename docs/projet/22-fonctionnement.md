@@ -904,7 +904,7 @@ d'écran, `rights.paste_only_pending`, le dit sous chaque commande de l'agent
 `-yes`. Les autres lignes passent sans cet avertissement : la ligne d'ajout
 par `CommandLine`, dont le seul « Copier » prend la commande puis le jeton ;
 le ré-enrôlement, `chmod`/`chown` d'une politique refusée et `setup --domain`
-par `TokenBox` ; la ligne d'ajout porte sa note (`machine.join_line_check`) et
+par `TokenBox` ; la ligne d'ajout porte sa note (`machine.join_line_check`), le bloc cloud-init la sienne (`machine.join_cloud_init_block_check`), et
 sa forme attendue est dans la doc d'installation (`TestR_B1_12_DocsCarryTheJoinLineForm`). Chaque commande imprime ce
 qu'elle change et demande `[o/N]` au clavier, N par défaut : Entrée seule ou
 un pipe ne changent rien.
