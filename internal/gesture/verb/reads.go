@@ -136,7 +136,12 @@ func init() {
 			ID: "service.release.read", Route: "GET /api/directory/services/{id}/releases/{number}", Token: true, Filter: FilterEnvironment, Subject: "service",
 			ThirdParty: releaseText(""),
 		},
-		{ID: "service.variables.read", Route: "GET /api/directory/services/{id}/variables", Token: true, OwnText: true, Filter: FilterEnvironment, Subject: "service"},
+		{
+			// Un nom non déclaré est lu par l'agent dans le .env de la machine :
+			// texte de tiers. Un nom déclaré par la personne reste en clair.
+			ID: "service.variables.read", Route: "GET /api/directory/services/{id}/variables", Token: true, Filter: FilterEnvironment, Subject: "service",
+			ThirdParty: textsWhere(untrusted.HostName, "state=undeclared", "variables[].name"),
+		},
 		{ID: "service.files.list", Route: "GET /api/directory/services/{id}/files", Token: true, OwnText: true, Filter: FilterEnvironment, Subject: "service"},
 		{ID: "service.file.read", Route: "GET /api/directory/services/{id}/files/{unit}/{name...}", Token: true, OwnText: true, Filter: FilterEnvironment, Subject: "service"},
 		{
