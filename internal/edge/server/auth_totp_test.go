@@ -59,7 +59,7 @@ func loginBody(server *Server, body string) *httptest.ResponseRecorder {
 // levelFourWitness inscrit au registre, le temps du test, un geste témoin de
 // niveau 4 : aucune route réelle ne l'est encore (E4, D7, E5 viendront). La
 // route est celle de « mettre à jour en dernier », qui répond 200 et ne coûte
-// rien.
+// rien ; le témoin prend la place du geste inscrit, fermé au niveau 3.
 func levelFourWitness(t *testing.T) {
 	t.Helper()
 	witness := verb.Verb{
@@ -67,7 +67,7 @@ func levelFourWitness(t *testing.T) {
 		Target: verb.TargetMachine, Label: "api_token.verb_machine_delete", Summary: "api_token.verb_machine_delete_text",
 		Level: 4, Reason: "api_token.verb_machine_delete_text", Audit: audit.MachineUpdateLast,
 	}
-	useRegistry(t, registryWith(t, verb.Default, witness))
+	useRegistry(t, registryReplacing(t, verb.Default, witness))
 }
 
 const witnessPath = "/api/machines/" + remoteID + "/update-last"

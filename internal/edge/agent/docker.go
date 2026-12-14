@@ -178,6 +178,9 @@ type dockerJob struct {
 	// set : les variables que l'ordre pose dans l'.env (le secret), vide si
 	// l'ordre ne change pas l'.env de la machine.
 	set map[string]string
+	// drawn : les noms que judgeSecrets a fait tirer et ajoutés à set ; un
+	// retour automatique les garde (R-SEC-5).
+	drawn []string
 	// passwords : les mots de passe des adresses, par utilisateur ; ils ne
 	// vivent que le temps de l'ordre, seule leur empreinte s'écrit.
 	passwords []agentwire.AddressPassword

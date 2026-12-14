@@ -63,6 +63,15 @@ func Reaches() []Reach {
 	return []Reach{ReachLoopback, ReachAny, ReachAddress}
 }
 
+// Covers dit si une publication de portée r offre aussi ce qu'une écoute de
+// portée other offre. L'ordre est fermé : loopback < address < any. Une portée
+// inconnue ne couvre rien et n'est couverte par rien.
+func (r Reach) Covers(other Reach) bool {
+	order := []Reach{ReachLoopback, ReachAddress, ReachAny}
+	mine, theirs := slices.Index(order, r), slices.Index(order, other)
+	return mine >= 0 && theirs >= 0 && mine >= theirs
+}
+
 // Protocol dit de quelle table vient un port. Deux mots, une liste fermée.
 type Protocol string
 
@@ -130,6 +139,10 @@ type Report struct {
 	// pas (agent d'avant, table illisible) ; vide, rien n'écoute : seul le
 	// second cas autorise d'installer un proxy (R-D5-13), d'où le pointeur.
 	Listening *[]Listener `json:"listening,omitempty"`
+	// ReadAt : l'instant où l'agent a lu la table. Un rapport redit (reconnexion)
+	// le porte encore ; le serveur ne le compte pas deux fois (R-E2-3). Absent
+	// chez un agent d'avant : chaque rapport compte.
+	ReadAt time.Time `json:"read_at,omitzero"`
 }
 
 // accountPattern est celui d'un nom de compte Unix portable (useradd), sans

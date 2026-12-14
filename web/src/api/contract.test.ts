@@ -866,6 +866,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     sso: value,
     noindex: value,
     basic_user: value,
+    protection_pending: value,
     tone: value,
     route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
       proxy: value,
@@ -1030,6 +1031,7 @@ const apiTokens = shape<APITokensState>("APITokensState", {
   limit: value,
   lifetimes: shape("APITokensState.lifetimes", { days: value, default_days: value }),
   verbs: shape("VerbOffer", { id: value, label: value, summary: value, reverse: value, level: value, confirm: value }),
+  reads: shape("ReadOffer", { id: value, label: value, summary: value }),
   env: shape("APITokensState.env", { mcp_host: value, kagu_url: value }),
 });
 
@@ -1169,7 +1171,7 @@ const actionRun = shape<ActionRun>("ActionRun", {
   requested_at: value,
   not_after: value,
   finished_at: value,
-  output: shape<RunLine>("RunLine", { at: value, stream: value, line: value }),
+  output: shape<RunLine>("RunLine", { at: value, stream: value, line: value, stripped: value }),
   fix: optional(refusalFix),
 });
 
@@ -1566,6 +1568,7 @@ const contract: Record<string, Shape<unknown>> = {
         since: value,
         screen: value,
         alert_kind: optional(value),
+        diagnosis: optional(value),
       }),
     }),
   }),

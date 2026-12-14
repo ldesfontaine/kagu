@@ -2,6 +2,7 @@ package exposure
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -93,8 +94,7 @@ func Explain(listener hostconn.Listener, facts Facts) Explanation {
 // ports qu'il déclare, ou par ceux que ses conteneurs publient aujourd'hui.
 func publishingService(listener hostconn.Listener, facts Facts) (directory.Service, bool) {
 	for _, service := range facts.Services {
-		declared := directory.HostPort{Port: listener.Port, Protocol: string(listener.Over())}
-		if slices.Contains(service.Definition().DeclaredHostPortsOver(), declared) {
+		if declaresListener(service.Definition().DeclaredHostPortsOver(), listener) {
 			return service, true
 		}
 		for _, item := range facts.Containers {
@@ -104,6 +104,18 @@ func publishingService(listener hostconn.Listener, facts Facts) (directory.Servi
 		}
 	}
 	return directory.Service{}, false
+}
+
+// declaresListener : un port publié sur la boucle locale seule n'explique pas
+// le même port écouté plus loin (portée publiée couvre portée écoutée) (ARB-218 : l'explication porte sur le fait entier).
+func declaresListener(declared []directory.HostPort, listener hostconn.Listener) bool {
+	return slices.ContainsFunc(declared, func(port directory.HostPort) bool {
+		published := hostconn.ReachAny
+		if port.Loopback {
+			published = hostconn.ReachLoopback
+		}
+		return port.Port == listener.Port && port.Protocol == string(listener.Over()) && published.Covers(listener.Reach)
+	})
 }
 
 func markedExpected(listener hostconn.Listener, marks []Expected) (Expected, bool) {
@@ -127,8 +139,22 @@ func publishes(item container.Container, listener hostconn.Listener) bool {
 		return false
 	}
 	return slices.ContainsFunc(item.Ports, func(port container.Port) bool {
-		return port.HostPort == listener.Port && port.Protocol == string(listener.Over())
+		published, readable := publishedReach(port)
+		return readable && port.HostPort == listener.Port && port.Protocol == string(listener.Over()) && published.Covers(listener.Reach)
 	})
+}
+
+// publishedReach rend la portée où le conteneur publie le port ; une adresse
+// illisible n'explique rien.
+func publishedReach(port container.Port) (hostconn.Reach, bool) {
+	if port.IsPublic() {
+		return hostconn.ReachAny, true
+	}
+	address, err := netip.ParseAddr(port.IP)
+	if err != nil {
+		return "", false
+	}
+	return hostconn.ReachOf(address), true
 }
 
 // isProductPort : l'interface sur la machine du serveur (port et portée),
@@ -150,6 +176,7 @@ func isProductPort(listener hostconn.Listener, facts Facts) bool {
 type (
 	Store interface {
 		MachineListening(ctx context.Context, machineID string) ([]hostconn.Held, error)
+		ListeningObserved(ctx context.Context, machineID string) (bool, error)
 		Marks
 	}
 	Services interface {
@@ -177,6 +204,13 @@ type Service struct {
 // pas).
 func New(store Store, services Services, containers Containers, keys Keys, listener Interface) *Service {
 	return &Service{store: store, services: services, containers: containers, keys: keys, listener: listener, now: time.Now}
+}
+
+// PortsObserved dit si le dernier rapport de la machine portait ses ports. Faux,
+// la liste de Machine est celle d'un relevé plus ancien, ou vide : l'écran dit
+// « non observé » (E2 §6), pas « rien n'écoute ».
+func (s *Service) PortsObserved(ctx context.Context, machineID string) (bool, error) {
+	return s.store.ListeningObserved(ctx, machineID)
 }
 
 // Machine rend les ports à l'écoute de la machine, chacun avec son

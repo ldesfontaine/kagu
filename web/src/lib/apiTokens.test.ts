@@ -51,8 +51,8 @@ test("expiryLabel dit la date, ou jamais pour un jeton sans échéance", () => {
   expect(expiryLabel(t, "2026-12-22T10:00:00Z", (iso) => `le ${iso}`)).toBe("le 2026-12-22T10:00:00Z");
 });
 
-test("un nouveau jeton part à l'échéance proposée, en lecture, sans verbe coché", () => {
-  expect(emptyTokenForm(90)).toEqual({ name: "", days: 90, scope: "read", verbs: [], machinesMode: "all", machines: [], guestsMode: "all", guests: "" });
+test("un nouveau jeton part à l'échéance proposée, en lecture, sans verbe ni case cochés", () => {
+  expect(emptyTokenForm(90)).toEqual({ name: "", days: 90, scope: "read", verbs: [], reads: [], machinesMode: "all", machines: [], guestsMode: "all", guests: "" });
 });
 
 test("tokenRequestOf nomme l'échéance et la portée comme l'API", () => {

@@ -164,6 +164,9 @@ func TestDebianForms(t *testing.T) {
 	}{
 		{"paquet usuel", DebianPackage, "libc6", true},
 		{"paquet avec plus et point", DebianPackage, "g++-12.dev", true},
+		{"paquet d'une architecture étrangère", DebianPackage, "libc6:i386", true},
+		{"paquet avec architecture vide", DebianPackage, "libc6:", false},
+		{"paquet avec deux architectures", DebianPackage, "libc6:i386:amd64", false},
 		{"paquet d'un signe", DebianPackage, "a", false},
 		{"paquet en majuscules", DebianPackage, "Openssl", false},
 		{"paquet avec espace", DebianPackage, "open ssl", false},

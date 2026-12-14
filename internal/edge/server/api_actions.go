@@ -61,6 +61,9 @@ type runLineJSON struct {
 	At     time.Time `json:"at"`
 	Stream string    `json:"stream"`
 	Line   string    `json:"line"`
+	// Stripped : le serveur a remplacé au moins un caractère de la ligne
+	// reçue de l'agent (R-G1-4).
+	Stripped bool `json:"stripped"`
 }
 
 type actionsResponse struct {
@@ -113,7 +116,7 @@ func runFixOf(run action.Run) *fixJSON {
 }
 
 func runLineToJSON(line action.LogLine) runLineJSON {
-	return runLineJSON{At: line.At.UTC(), Stream: line.Stream, Line: line.Line}
+	return runLineJSON{At: line.At.UTC(), Stream: line.Stream, Line: line.Line, Stripped: line.Stripped}
 }
 
 func stringOrNil(value string) *string {

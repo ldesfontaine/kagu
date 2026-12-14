@@ -203,7 +203,7 @@ var (
 	// R-C2-10 : le principal d'un projet ne se retire pas (R-C1-1) ; un autre
 	// environnement non plus dès qu'un de ses services a quitté « declared ».
 	ErrMainEnvironment       = refusal.Conflict("environment.main_kept", "the main environment of a project is never removed")
-	ErrEnvironmentHasStarted = refusal.Conflict("environment.has_started_services", "environment has a service that left declared: remove its services first")
+	ErrEnvironmentHasStarted = refusal.Conflict("environment.has_started_services", "environment has a service that left declared: remove then purge its services first")
 	ErrEnvironmentNameTaken  = refusal.Invalid("environment.name_taken", "environment name already used in this project")
 	// R-C2-7 : une copie se refait quand son plan a changé ; un conflit (nom,
 	// dossier, projet Compose, adresse) l'arrête avant d'écrire.

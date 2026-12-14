@@ -13,7 +13,8 @@ import { Modal } from "../components/Modal";
 import { Wizard, type WizardStep } from "../components/Wizard";
 import { useAction } from "../hooks/useAction";
 import { useT, type Translate } from "../i18n/context";
-import { installRequestOf, machineFit, missingSecrets, queryOf, shown, untouchedInstall, type InstallValues } from "../lib/install";
+import { holdSecrets } from "../lib/heldSecrets";
+import { filledSecrets, installRequestOf, machineFit, missingSecrets, queryOf, shown, untouchedInstall, type InstallValues } from "../lib/install";
 import { modelPagePath, projectPagePath, servicePath } from "../lib/hierarchy";
 import { AddsList } from "../components/AddsList";
 
@@ -24,7 +25,8 @@ import { AddsList } from "../components/AddsList";
 // nom du service et la machine. Rien n'est calculé ici : le nom pris en -2,
 // l'adresse en -preprod, « Ne pas indexer », les machines grisées viennent de
 // l'API, relue quand le projet, l'environnement ou la machine changent. Un
-// secret saisi ne part qu'avec l'installation, et n'est gardé nulle part.
+// secret saisi part avec l'installation (le serveur le juge, ne l'écrit pas) ;
+// le navigateur le garde en mémoire seule pour le premier « Déployer ».
 export function InstallModel() {
   const { name = "" } = useParams();
   const t = useT();
@@ -43,7 +45,10 @@ export function InstallModel() {
     }
     action.run(() => installModel(installRequestOf(name, form, values)), {
       topic: "all",
-      onDone: (installed) => void navigate(installed.project.created ? servicePath(installed.service.id) : projectPagePath(installed.project.id), { replace: true }),
+      onDone: (installed) => {
+        holdSecrets(installed.service.id, filledSecrets(values));
+        void navigate(installed.project.created ? servicePath(installed.service.id) : projectPagePath(installed.project.id), { replace: true });
+      },
     });
   };
   return (

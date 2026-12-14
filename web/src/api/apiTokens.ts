@@ -12,7 +12,8 @@ export interface APIToken {
   name: string;
   masked: string;
   scope: "read" | "write";
-  // Les verbes déclenchés, vide pour une lecture ou une écriture sans case cochée.
+  // Les verbes déclenchés et les cases de lecture cochées, vide pour une
+  // lecture ou une écriture sans case cochée.
   verbs: string[];
   // Où les verbes portent : null pour toutes les machines (les invités
   // Proxmox), une liste sinon, vide pour aucune.
@@ -37,6 +38,14 @@ export interface VerbOffer {
   confirm: boolean;
 }
 
+// Une case de lecture offerte à la création (R-A4-2) : « lire les journaux ».
+// Elle se coche exprès, sur toute portée, et part dans verbs avec les verbes.
+export interface ReadOffer {
+  id: string;
+  label: string;
+  summary: string;
+}
+
 // Ce que mcp-maison lit dans son .env, tiré de l'adresse d'écoute.
 export interface APITokenEnv {
   mcp_host: string;
@@ -57,6 +66,7 @@ export interface APITokensState {
   // Les échéances offertes, en jours ; 0 pour sans échéance.
   lifetimes: { days: number[]; default_days: number };
   verbs: VerbOffer[];
+  reads: ReadOffer[];
   env: APITokenEnv;
 }
 
@@ -67,7 +77,8 @@ export interface APITokenResponse {
 
 export type APITokenScope = APIToken["scope"];
 
-// 0 jour : un jeton sans échéance. Les verbes ne vont qu'avec l'écriture.
+// 0 jour : un jeton sans échéance. Les verbes ne vont qu'avec l'écriture ;
+// une case de lecture part aussi dans verbs, sur toute portée.
 export interface APITokenRequest extends ReachRequest {
   name: string;
   expires_in_days: number;

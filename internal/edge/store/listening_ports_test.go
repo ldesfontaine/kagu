@@ -21,10 +21,10 @@ func TestListeningPorts_CountConsecutiveReportsAndRestartAtZero(t *testing.T) {
 	ssh := hostconn.Listener{Port: 22, Reach: hostconn.ReachAny, Account: "root"}
 	dns := hostconn.Listener{Port: 53, Protocol: hostconn.ProtocolUDP, Reach: hostconn.ReachLoopback}
 
-	if err := db.ReplaceListening(ctx, "m1", []hostconn.Listener{ssh, dns}, time.Unix(100, 0)); err != nil {
+	if err := db.RecordListening(ctx, "m1", []hostconn.Listener{ssh, dns}, time.Time{}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ReplaceListening(ctx, "m1", []hostconn.Listener{ssh}, time.Unix(200, 0)); err != nil {
+	if err := db.RecordListening(ctx, "m1", []hostconn.Listener{ssh}, time.Time{}, time.Unix(200, 0)); err != nil {
 		t.Fatal(err)
 	}
 	held, err := db.MachineListening(ctx, "m1")
@@ -36,7 +36,7 @@ func TestListeningPorts_CountConsecutiveReportsAndRestartAtZero(t *testing.T) {
 	}
 
 	// Le port disparu repart de zéro quand il revient.
-	if err := db.ReplaceListening(ctx, "m1", []hostconn.Listener{ssh, dns}, time.Unix(300, 0)); err != nil {
+	if err := db.RecordListening(ctx, "m1", []hostconn.Listener{ssh, dns}, time.Time{}, time.Unix(300, 0)); err != nil {
 		t.Fatal(err)
 	}
 	held, _ = db.MachineListening(ctx, "m1")
@@ -45,20 +45,77 @@ func TestListeningPorts_CountConsecutiveReportsAndRestartAtZero(t *testing.T) {
 	}
 }
 
-// Un relevé qui ne dit rien (agent d'avant, table illisible) n'est pas un
-// relevé vide, mais dans les deux cas rien ne reste : « on ne sait pas » n'est
-// pas gardé.
-func TestListeningPorts_AReportWithoutPortsLeavesNothing(t *testing.T) {
+// R-E2-3, E2 §6 : un rapport sans la clé « listening » (agent d'avant, table
+// illisible) n'efface pas le relevé précédent : ses ports restent, et la lecture
+// dit qu'ils ne sont plus observés. Un relevé vide, lui, est observé.
+func TestR_E2_6_AReportWithoutPortsKeepsTheOldOnesAndSaysNotObserved(t *testing.T) {
 	ctx := context.Background()
 	db := listeningBench(t)
-	if err := db.ReplaceListening(ctx, "m1", []hostconn.Listener{{Port: 22, Reach: hostconn.ReachAny}}, time.Unix(100, 0)); err != nil {
+	if observed, err := db.ListeningObserved(ctx, "m1"); err != nil || observed {
+		t.Fatalf("aucun rapport reçu : observed = %v, %v", observed, err)
+	}
+	if err := db.RecordListening(ctx, "m1", []hostconn.Listener{{Port: 22, Reach: hostconn.ReachAny}}, time.Time{}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ReplaceListening(ctx, "m1", nil, time.Unix(200, 0)); err != nil {
+	if observed, _ := db.ListeningObserved(ctx, "m1"); !observed {
+		t.Fatal("un relevé reçu est observé")
+	}
+	if err := db.RecordListening(ctx, "m1", nil, time.Time{}, time.Unix(200, 0)); err != nil {
 		t.Fatal(err)
+	}
+	if observed, _ := db.ListeningObserved(ctx, "m1"); observed {
+		t.Error("un rapport sans la clé : les ports ne sont plus observés")
+	}
+	if held, _ := db.MachineListening(ctx, "m1"); len(held) != 1 || held[0].Port != 22 || held[0].CollectedAt.Unix() != 100 {
+		t.Fatalf("le relevé précédent doit rester, daté de son relevé : %+v", held)
+	}
+	if err := db.RecordListening(ctx, "m1", []hostconn.Listener{}, time.Time{}, time.Unix(300, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if observed, _ := db.ListeningObserved(ctx, "m1"); !observed {
+		t.Error("un relevé vide est observé : rien n'écoute")
 	}
 	if held, _ := db.MachineListening(ctx, "m1"); len(held) != 0 {
-		t.Fatalf("restent : %+v", held)
+		t.Fatalf("un relevé vide remplace : %+v", held)
+	}
+}
+
+// R-E2-3 : un rapport rejoué ou redit à la reconnexion porte la date de lecture
+// que l'agent lui a donnée ; il ne compte pas deux fois. Une lecture neuve
+// compte ; un agent qui ne date pas (zéro) compte chaque rapport.
+func TestR_E2_3_AReplayedReportIsNotCountedTwice(t *testing.T) {
+	ctx := context.Background()
+	db := listeningBench(t)
+	ssh := []hostconn.Listener{{Port: 22, Reach: hostconn.ReachAny}}
+	seenCount := func() int {
+		held, err := db.MachineListening(ctx, "m1")
+		if err != nil || len(held) != 1 {
+			t.Fatalf("relevé : %+v, %v", held, err)
+		}
+		return held[0].SeenCount
+	}
+	read := time.Unix(1000, 5)
+	for _, at := range []int64{100, 200, 300} {
+		if err := db.RecordListening(ctx, "m1", ssh, read, time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := seenCount(); got != 1 {
+		t.Fatalf("le même relevé redit deux fois : compte %d, attendu 1", got)
+	}
+	if err := db.RecordListening(ctx, "m1", ssh, time.Unix(1060, 0), time.Unix(400, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := seenCount(); got != 2 {
+		t.Fatalf("une lecture neuve compte : %d, attendu 2", got)
+	}
+	for _, at := range []int64{500, 600} {
+		if err := db.RecordListening(ctx, "m1", ssh, time.Time{}, time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := seenCount(); got != 4 {
+		t.Fatalf("un agent qui ne date pas compte chaque rapport : %d, attendu 4", got)
 	}
 }
 
@@ -71,7 +128,7 @@ func TestListeningPorts_TwoAccountsOnOnePortKeepTheFirst(t *testing.T) {
 		{Port: 80, Reach: hostconn.ReachAny, Account: "www"},
 		{Port: 80, Reach: hostconn.ReachAny, Account: "root"},
 	}
-	if err := db.ReplaceListening(ctx, "m1", both, time.Unix(100, 0)); err != nil {
+	if err := db.RecordListening(ctx, "m1", both, time.Time{}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	held, _ := db.MachineListening(ctx, "m1")
@@ -100,7 +157,7 @@ func TestListeningPorts_NoAddressColumnAndGoWithTheMachine(t *testing.T) {
 			t.Errorf("colonne %q : l'adresse d'écoute n'est jamais gardée", name)
 		}
 	}
-	if err := db.ReplaceListening(ctx, "m1", []hostconn.Listener{{Port: 22, Reach: hostconn.ReachAny}}, time.Unix(100, 0)); err != nil {
+	if err := db.RecordListening(ctx, "m1", []hostconn.Listener{{Port: 22, Reach: hostconn.ReachAny}}, time.Time{}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteMachine(ctx, "m1"); err != nil {

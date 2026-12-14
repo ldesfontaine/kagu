@@ -11,13 +11,13 @@ const (
 )
 
 var (
-	debianPackageText = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+	debianPackageText = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+(:[a-z0-9-]+)?$`)
 	debianVersionText = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+~:-]*$`)
 )
 
 // DebianPackage : le nom d'un paquet selon la politique Debian (deux signes
 // au moins, minuscules, chiffres, « + », « - » et « . », un chiffre ou une
-// lettre en tête).
+// lettre en tête, et au besoin « :arch » pour une architecture étrangère).
 func DebianPackage(name string) bool {
 	return len(name) <= MaxDebianPackageName && debianPackageText.MatchString(name)
 }

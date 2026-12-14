@@ -484,6 +484,7 @@ func TestInterfaceListener(t *testing.T) {
 		DefaultListen:    {8080, hostconn.ReachLoopback},
 		"192.0.2.1:9000": {9000, hostconn.ReachAddress},
 		"0.0.0.0:8080":   {8080, hostconn.ReachAny},
+		":8080":          {8080, hostconn.ReachAny},
 	} {
 		port, reach, ok := (Config{Listen: listen}).InterfaceListener()
 		if !ok || port != want.port || reach != want.reach {

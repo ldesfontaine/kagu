@@ -40,6 +40,17 @@ func (ts *testServer) issue(t *testing.T, name string, verbs []string, reach api
 	return bearer
 }
 
+// issueReadToken tire un jeton en lecture à qui l'opérateur a coché des cases
+// de lecture (R-A4-2) : « la lecture » seule ne les donne pas.
+func (ts *testServer) issueReadToken(t *testing.T, name string, boxes ...string) string {
+	t.Helper()
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Verbs: boxes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cleartext
+}
+
 // issueEveryVerbToken tire un jeton en écriture à qui l'opérateur a coché
 // tous les verbes ouverts aux jetons : un refus 403 vient alors de la
 // fermeture du verbe, pas d'un jeton sans portée.
@@ -81,12 +92,33 @@ func callBearerWith(server *Server, method, path, bearer, peer string, headers .
 	return recorder
 }
 
+// openReadRouteKeys rend la route de chaque lecture du registre ouverte aux
+// jetons, « GET /api/... ».
+func openReadRouteKeys() []string {
+	var keys []string
+	for _, reading := range verb.Default.Readings() {
+		if reading.Token {
+			keys = append(keys, reading.Route)
+		}
+	}
+	return keys
+}
+
+func isOpenRead(method, pattern string) bool {
+	found, registered := verb.Default.ReadByRoute(method + " " + pattern)
+	return registered && found.Token
+}
+
 // Chaque lecture de la liste fermée répond à un jeton : 200, ou 404 pour un
 // identifiant que personne n'a posé, jamais un refus d'accès.
 func TestAPIToken_ReadsEveryAllowlistedRoute(t *testing.T) {
 	server := newTestServer(t)
-	bearer := server.issueAPIToken(t, "mcp-maison")
-	for _, entry := range apiTokenRoutes {
+	var boxes []string
+	for _, reading := range verb.Default.Boxes() {
+		boxes = append(boxes, reading.ID)
+	}
+	bearer := server.issueReadToken(t, "mcp-maison", boxes...)
+	for _, entry := range openReadRouteKeys() {
 		method, pattern, _ := strings.Cut(entry, " ")
 		path := concretePath(pattern)
 		got := callBearerWith(server.Server, method, path, bearer, "")
@@ -103,7 +135,7 @@ func TestAPIToken_RefusesEveryOtherRoute(t *testing.T) {
 	bearer := server.issueAPIToken(t, "mcp-maison")
 	checked := 0
 	for _, route := range server.routes() {
-		if route.method == anyMethod || !strings.HasPrefix(route.pattern, "/api/") || isAPITokenRoute(route.method, route.pattern) {
+		if route.method == anyMethod || !strings.HasPrefix(route.pattern, "/api/") || isOpenRead(route.method, route.pattern) {
 			continue
 		}
 		checked++
@@ -128,7 +160,7 @@ func TestAPIToken_AllowlistNamesRealRoutes(t *testing.T) {
 	for _, route := range server.routes() {
 		real[route.method+" "+route.pattern] = true
 	}
-	for _, entry := range apiTokenRoutes {
+	for _, entry := range openReadRouteKeys() {
 		if !real[entry] {
 			t.Errorf("%q is not a route of the server", entry)
 		}
@@ -335,7 +367,7 @@ func TestAPIToken_ActorIsAPI(t *testing.T) {
 			request.Header.Add(headers[i], headers[i+1])
 		}
 		recorder := httptest.NewRecorder()
-		server.admitAPIToken(recorder, request, cleartext, tokenAccess{read: true}, probe)
+		server.admitAPIToken(recorder, request, cleartext, tokenAccessOf(http.MethodGet, "/api/counts"), probe)
 		if recorder.Code != http.StatusOK || !tokenSeen {
 			t.Fatalf("not admitted: %d", recorder.Code)
 		}

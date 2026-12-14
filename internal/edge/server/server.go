@@ -428,6 +428,7 @@ type SSHKeysService interface {
 // (ports attendus, clés reconnues : le niveau 3 de E2).
 type ExposureService interface {
 	Machine(ctx context.Context, machineID string) ([]exposure.Port, error)
+	PortsObserved(ctx context.Context, machineID string) (bool, error)
 	Recognized(ctx context.Context) (map[string]bool, error)
 	MarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol, note string) error
 	UnmarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol) error
