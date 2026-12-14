@@ -1461,6 +1461,26 @@ en clair dans l'environnement du conteneur (Vaultwarden préfère une empreinte
 argon2, qu'on peut taper à sa place). Pas essayé sur un conteneur. Test :
 `catalog_security_test.go` (`internal/view/manifest`).
 
+#### Le modèle officiel de WordPress
+
+`catalog/wordpress/model.yml` : deux unités (`db`, MariaDB ; `wordpress`),
+catégorie `web`. Les images sont épinglées par version et empreinte (R-D6-5) ;
+la base est reconnue par son image (`agentwire.DatabaseEngine`).
+
+| Sujet | Ce qui se passe |
+| --- | --- |
+| Mot de passe de la base | Une variable tirée, `WORDPRESS_DB_PASSWORD`, avec l'alias `MARIADB_PASSWORD` : l'agent écrit une même valeur sous les deux noms du `.env`, que les deux unités lisent (R-D3-3) |
+| Premier compte | WordPress naît installé (R-D6-14 a). La commande `first_start` (`php /etc/kagu/install.php`, dans l'unité `wordpress`) appelle `wp_install` une fois, après la santé, **avant** que la route de l'adresse soit écrite : l'écran d'installation n'est jamais offert au premier venu. Le mot de passe d'administration est la variable saisie `WORDPRESS_ADMIN_PASSWORD`, lue dans l'environnement du conteneur jetable : il n'est dans aucun argument de commande |
+| Pourquoi pas ailleurs | Pas un `pre_deploy` (il tourne avant `up`, la base n'est pas là) ; pas une unité qui s'arrête (toute unité est relancée, `restart: unless-stopped`) |
+| Adresse du site | Le modèle ne la connaît pas (`${address}` n'existe pas encore) : `proxy.php`, fichier déclaré chargé par `WORDPRESS_CONFIG_EXTRA`, prend l'hôte et le schéma de la requête (`X-Forwarded-Proto`). Le proxy ne route que les hôtes déclarés |
+| Icône | `icon.png`, le « W Mark » officiel ; source et charte dans `catalog/NOTICE.md`. Elle n'entre pas encore dans l'archive signée (liste admise : `model.yml` seul) |
+
+Coûts : le compte créé s'appelle `admin`, avec une adresse `admin@example.invalid`
+à changer dans WordPress ; la base et le site se lisent dans le même `.env`
+(chaque unité y voit aussi le mot de passe de l'autre) ; WordPress met sa base
+à niveau à la première visite de l'administration, pas au démarrage
+(`migrates_on_start` reste faux).
+
 #### L'installation par setup
 
 `sudo kagu setup [--domain nom] [--proxy managed|existing] [--sso https://…] [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu
