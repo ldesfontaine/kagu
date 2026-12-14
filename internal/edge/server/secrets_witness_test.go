@@ -185,8 +185,8 @@ func (a *witnessAgent) applySecret(t *testing.T, secret json.RawMessage) {
 	}
 }
 
-// reportCompose : le faux Compose cite la valeur de quatre façons (en clair,
-// dans une URL, en base64, citée par %q), l'agent masque, le serveur reçoit.
+// reportCompose : le faux Compose cite la valeur de cinq façons (en clair,
+// dans une URL, en base64, en base64 après « app: », citée par %q), l'agent masque, le serveur reçoit.
 func (a *witnessAgent) reportCompose(t *testing.T, order agentwire.OrderBody) {
 	t.Helper()
 	a.mu.Lock()
@@ -203,6 +203,7 @@ func (a *witnessAgent) reportCompose(t *testing.T, order agentwire.OrderBody) {
 			"error: password authentication failed for " + value,
 			"postgres://app:" + url.QueryEscape(value) + "@db:5432/app",
 			"Authorization: " + base64.StdEncoding.EncodeToString([]byte(value)),
+			"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("app:"+value)),
 			"invalid line: " + strconv.Quote(value),
 		}
 	}

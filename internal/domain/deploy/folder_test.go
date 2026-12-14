@@ -21,6 +21,8 @@ type fakeDeclarations struct {
 	lives   []string
 	purged  []string
 	err     error
+	// protected : les protections d'adresse écrites en base.
+	protected []directory.AddressProtection
 	// heldSubnets : les /28 gardées, « service plage ».
 	heldSubnets []string
 }
@@ -52,7 +54,8 @@ func (f *fakeDeclarations) JudgeAddressProtection(context.Context, string, strin
 	return directory.Service{}, directory.Address{}, nil
 }
 
-func (f *fakeDeclarations) ProtectAddress(context.Context, string, string, directory.AddressProtection, string) (directory.Address, error) {
+func (f *fakeDeclarations) ProtectAddress(_ context.Context, _, _ string, protection directory.AddressProtection, _ string) (directory.Address, error) {
+	f.protected = append(f.protected, protection)
 	return directory.Address{}, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -36,21 +37,41 @@ func newExposureBench(t *testing.T, machineID string) exposureBench {
 	return exposureBench{testServer: server, machineID: machineID, session: session.Token}
 }
 
-// report envoie un relevé des ports à l'écoute, comme l'agent le fait.
+// report envoie un relevé des ports à l'écoute, comme l'agent le fait, sans
+// date de lecture (un agent d'avant : chaque rapport compte).
 func (b exposureBench) report(t *testing.T, listening ...hostconn.Listener) {
+	t.Helper()
+	b.reportRead(t, time.Time{}, listening...)
+}
+
+// reportRead : le même relevé, daté de sa lecture comme l'agent le date.
+func (b exposureBench) reportRead(t *testing.T, readAt time.Time, listening ...hostconn.Listener) {
 	t.Helper()
 	if listening == nil {
 		listening = []hostconn.Listener{}
 	}
-	signal := agentwire.SignalRequest{HostConnections: &hostconn.Report{Available: true, Connections: []hostconn.Connection{}, Listening: &listening}}
+	signal := agentwire.SignalRequest{HostConnections: &hostconn.Report{Available: true, Connections: []hostconn.Connection{}, Listening: &listening, ReadAt: readAt}}
+	b.send(t, signal)
+}
+
+// reportWithoutPorts : un rapport sans la clé « listening » (agent d'avant,
+// table illisible).
+func (b exposureBench) reportWithoutPorts(t *testing.T) {
+	t.Helper()
+	b.send(t, agentwire.SignalRequest{HostConnections: &hostconn.Report{Available: true, Connections: []hostconn.Connection{}}})
+}
+
+func (b exposureBench) send(t *testing.T, signal agentwire.SignalRequest) {
+	t.Helper()
 	if got := b.agentPost(b.session, "/agent/signal", signal); got.Code != http.StatusNoContent {
 		t.Fatalf("signal : %d %s", got.Code, got.Body.String())
 	}
 }
 
 type exposureView struct {
-	MachineID string `json:"machine_id"`
-	Ports     []struct {
+	MachineID     string `json:"machine_id"`
+	PortsObserved bool   `json:"ports_observed"`
+	Ports         []struct {
 		Port        int    `json:"port"`
 		Protocol    string `json:"protocol"`
 		Reach       string `json:"reach"`
@@ -228,6 +249,57 @@ func TestR_E2_3_SeenCountCountsConsecutiveReportsAndAVanishedPortStartsOver(t *t
 	bench.report(t, ssh)
 	if got := seen(); got != 1 {
 		t.Fatalf("revenu : %d, 1 attendu (il repart de zéro)", got)
+	}
+}
+
+// R-E2-6 (E2 §6) : l'API dit si un relevé de ports a été reçu. Sans rapport, ou
+// avec un rapport sans la clé, les ports sont « non observés » ; un relevé vide
+// est observé (rien n'écoute) ; un rapport sans la clé n'efface pas le relevé
+// d'avant sans le dire.
+func TestR_E2_6_PortsObservedSaysWhetherAPortReportWasReceived(t *testing.T) {
+	bench := newExposureBench(t, remoteID)
+	if view, _ := bench.read(t, ""); view.PortsObserved || len(view.Ports) != 0 {
+		t.Fatalf("aucun rapport : %+v", view)
+	}
+	bench.reportWithoutPorts(t)
+	if view, _ := bench.read(t, ""); view.PortsObserved {
+		t.Fatal("un rapport sans la clé n'observe aucun port")
+	}
+	bench.report(t)
+	if view, _ := bench.read(t, ""); !view.PortsObserved || len(view.Ports) != 0 {
+		t.Fatalf("un relevé vide est observé, rien n'écoute : %+v", view)
+	}
+	bench.report(t, hostconn.Listener{Port: 22, Reach: hostconn.ReachAny})
+	bench.reportWithoutPorts(t)
+	view, _ := bench.read(t, "")
+	if view.PortsObserved {
+		t.Error("le dernier rapport ne portait pas les ports : non observés")
+	}
+	if len(view.Ports) != 1 || view.Ports[0].Port != 22 {
+		t.Errorf("le relevé précédent ne s'efface pas : %+v", view.Ports)
+	}
+}
+
+// R-E2-3 : un relevé que l'agent redit à la reconnexion (même date de lecture)
+// ne compte pas deux fois ; une lecture neuve compte.
+func TestR_E2_3_AReportRepeatedOnReconnectionIsNotCountedTwice(t *testing.T) {
+	bench := newExposureBench(t, remoteID)
+	ssh := hostconn.Listener{Port: 22, Reach: hostconn.ReachAny}
+	seen := func() int {
+		t.Helper()
+		view, _ := bench.read(t, "")
+		return view.Ports[0].SeenCount
+	}
+	first := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	bench.reportRead(t, first, ssh)
+	bench.reportRead(t, first, ssh)
+	bench.reportRead(t, first, ssh)
+	if got := seen(); got != 1 {
+		t.Fatalf("le même relevé trois fois : %d, 1 attendu", got)
+	}
+	bench.reportRead(t, first.Add(time.Minute), ssh)
+	if got := seen(); got != 2 {
+		t.Fatalf("une lecture neuve : %d, 2 attendu", got)
 	}
 }
 

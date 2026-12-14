@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"reflect"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
@@ -22,24 +23,36 @@ const connectionsHeartbeat = time.Minute
 
 // connectionsLoop relit la table au démarrage puis à chaque période, jusqu'à
 // l'arrêt de l'agent. La lecture vit à part du flux : une coupure ne l'arrête
-// pas. Le journal ne dit que des comptes, jamais un port, un compte ou une
-// adresse.
+// pas. Chaque lecture livrée porte son instant (ReadAt) : un rapport redit à
+// l'ouverture d'un flux garde le sien, et le serveur ne le compte pas deux
+// fois ; la lecture du battement, elle, est une lecture neuve. Le journal ne
+// dit que des comptes, jamais un port, un compte ou une adresse.
 func connectionsLoop(ctx context.Context, read func() hostconn.Report, reports *connectionReports, period, heartbeat time.Duration, logger *slog.Logger) {
 	lastDelivery := time.Now()
+	var previous *hostconn.Report
 	for {
 		report := read()
-		switch {
-		case reports.update(report):
+		changed := previous == nil || !sameReading(*previous, report)
+		previous = &report
+		if changed || time.Since(lastDelivery) >= heartbeat {
+			delivered := report
+			delivered.ReadAt = time.Now().UTC()
+			reports.update(delivered)
 			lastDelivery = time.Now()
-			logger.Info("host connections read", "available", report.Available, "connections", len(report.Connections))
-		case time.Since(lastDelivery) >= heartbeat:
-			reports.markReplayed()
-			lastDelivery = time.Now()
+			if changed {
+				logger.Info("host connections read", "available", report.Available, "connections", len(report.Connections))
+			}
 		}
 		if !wait.For(ctx, period) {
 			return
 		}
 	}
+}
+
+// sameReading dit si deux lectures disent la même chose, leur date mise à part.
+func sameReading(before, after hostconn.Report) bool {
+	before.ReadAt, after.ReadAt = time.Time{}, time.Time{}
+	return reflect.DeepEqual(before, after)
 }
 
 // readConnections lit la vraie machine.

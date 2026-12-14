@@ -313,9 +313,12 @@ func TestSafeUpdate_CarriesTheJournalWithoutTheEnvValues(t *testing.T) {
 	if !errors.As(err, &failed) || failed.reason != agentwire.ReasonRolledBackVersion {
 		t.Fatalf("err %v", err)
 	}
-	joined := strings.Join(failed.journal, "\n")
-	if len(failed.journal) > agentwire.MaxJournalLines || len(joined) > agentwire.MaxJournalBytes {
-		t.Fatalf("journal too long: %d lines, %d bytes", len(failed.journal), len(joined))
+	joined := captureText(failed.captures)
+	if len(failed.captures) != 1 || failed.captures[0].Unit != "nextcloud-app-1" || failed.captures[0].Reason != agentwire.CaptureRolledBack {
+		t.Fatalf("captures %+v", failed.captures)
+	}
+	if len(failed.captures[0].Lines) > agentwire.MaxCaptureLines || len(joined) > agentwire.MaxCaptureBytes {
+		t.Fatalf("capture too long: %d lines, %d bytes", len(failed.captures[0].Lines), len(joined))
 	}
 	if strings.Contains(joined, "s3cr3t-value-123") || !strings.Contains(joined, "[.env]") {
 		t.Fatalf("the .env value was not masked:\n%s", joined)
@@ -324,7 +327,7 @@ func TestSafeUpdate_CarriesTheJournalWithoutTheEnvValues(t *testing.T) {
 		t.Fatal("the journal of a healthy container was taken")
 	}
 	result := dockerResultOf("run_up", nil, deployTrail{}, err)
-	if result.State != agentwire.ActionFailed || result.Reason != agentwire.ReasonRolledBackVersion || len(result.Journal) == 0 {
+	if result.State != agentwire.ActionFailed || result.Reason != agentwire.ReasonRolledBackVersion || len(result.LogCaptures) == 0 {
 		t.Fatalf("result %+v", result)
 	}
 }
@@ -570,18 +573,29 @@ func TestJudgeContainers_IgnoresRestartsThatAreOlderThanTheUpdate(t *testing.T) 
 	}
 }
 
-func TestFitJournal_KeepsTheLastLinesWithinTheLimits(t *testing.T) {
+func TestFitCapture_KeepsTheLastLinesWithinTheLimits(t *testing.T) {
 	var many []string
-	for range 50 {
+	for range 80 {
 		many = append(many, strings.Repeat("x", 300))
 	}
-	fitted := fitJournal(many)
-	if len(fitted) > agentwire.MaxJournalLines || len(strings.Join(fitted, "\n")) > agentwire.MaxJournalBytes {
-		t.Fatalf("%d lines, %d bytes", len(fitted), len(strings.Join(fitted, "\n")))
+	fitted := fitCapture("app", agentwire.CaptureExited, time.Unix(1, 0), many, agentwire.CaptureMaskingEnv)
+	if len(fitted.Lines) > agentwire.MaxCaptureLines || len(strings.Join(fitted.Lines, "\n")) > agentwire.MaxCaptureBytes || !fitted.Truncated {
+		t.Fatalf("%d lines, %d bytes, truncated %v", len(fitted.Lines), len(strings.Join(fitted.Lines, "\n")), fitted.Truncated)
 	}
-	if got := fitJournal([]string{"a", "b"}); len(got) != 2 {
-		t.Fatalf("short journal %v", got)
+	short := fitCapture("app", agentwire.CaptureExited, time.Unix(1, 0), []string{"a", "b"}, agentwire.CaptureMaskingEnv)
+	if len(short.Lines) != 2 || short.Truncated {
+		t.Fatalf("short capture %+v", short)
 	}
+}
+
+// captureText joint les lignes de toutes les captures : ce que le serveur
+// lirait.
+func captureText(captures []agentwire.LogCapture) string {
+	var lines []string
+	for _, capture := range captures {
+		lines = append(lines, capture.Lines...)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func mustOpen(t *testing.T, dir string) *os.Root {
