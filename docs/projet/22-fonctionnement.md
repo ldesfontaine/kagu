@@ -3857,12 +3857,34 @@ version déclarée de l'unité puis redéploie son service.
   version, ni image (R-D2-2). Un ordre écrit qui n'arrive jamais (livraison
   ratée) finit sa version `failed`, et `DeployImages` remet la version et
   l'empreinte d'avant (`settleImages`).
-- **`DeployImages` seul** (sans l'offre, T11-11 l'ouvrira à l'API) : plusieurs
+- **`DeployImages` seul** (sans l'offre, ouvert à l'API par `service.deploy`, T11-11) : plusieurs
   unités, toute version de la forme d'un tag (`directory.CheckImage`, jamais
   `latest`), une empreinte facultative écrite **avec** la version : une unité
   épinglée change de version sans qu'on retire l'ancienne empreinte. Rejouer
   les mêmes images pendant que la version est en cours ou active rend **le
   même run**, sans second ordre (R-D8-5) ; le nom de la version n'y compte pas.
+- **`service.deploy` par jeton** (T11-11, D8, niveau 1, inverse
+  `service.revert`) : `POST …/actions/deploy`, corps facultatif
+  `{"units": {"<nom d'unité>": {"version", "digest"}}}`. Sans corps,
+  `DeployDeclared` : `docker.deploy` pour un service jamais déployé,
+  `docker.update` ensuite. Avec `units`, `DeployImages`, l'auteur de la version
+  est le jeton (`actor_kind = api`, son nom). Jugé dans cet ordre : la porte
+  (verbe porté, `403 deploy.variables_from_token` pour `env`, `variables` ou
+  `value`), la portée (un jeton borné à un service n'en atteint pas un autre :
+  `403 api_token.out_of_scope`), puis le corps. Le corps est refusé
+  `422 deploy.body_versions_only` dès qu'il porte autre chose que `units` ou,
+  dans une unité, autre chose que `version` et `digest` (`image`, `command`…,
+  R-D8-12) ; `422 deploy.digest_required` sans empreinte (R-D8-3, le jeton
+  seul : l'interface la laisse facultative) ; `422 deploy.unit_unknown` pour un
+  nom que le service ne déclare pas (`deploy.ImagesOfUnitNames`) ; les refus de
+  forme sont ceux de `DeployImages`. Réponse `202`
+  `{run_id, release, state: "pending", reverse_with: "service.revert"}`, `200`
+  avec le même corps pour le run d'une version déjà écrite (rejeu) ; `release`
+  est null tant que la sauvegarde d'avant part d'abord ; `409
+  deploy.service_busy` si un autre geste tient le service. Rien n'est écrit
+  avant le dernier refus. La route de l'interface (`readVerbBody` côté jeton
+  seulement : le champ en trop n'est pas un `400 bad_json`, `Verb.VersionsOnly`)
+  garde son corps `variables`, `label`, `without_backup`.
 - **Au journal** : `service.update` sur le service, avec `unit`,
   `version_before`, `version_after`, `digest_before`, `digest_after` et
   `via` (`upgrade` pour la montée, `service.deploy` pour `DeployImages` direct :
@@ -4067,7 +4089,7 @@ un journal peut contenir un secret qu'il ne reconnaît pas.
 > la fenêtre (T09-15, « Revenir aussi aux données d'avant » plus bas).
 
 `POST /api/directory/services/{id}/actions/revert {"number": N}`, verbe
-`service.revert` (niveau 1, inverse lui-même : revenir à la version quittée ;
+`service.revert` (niveau 1, inverse `service.deploy` : redéployer ;
 **borné** par jeton, « Un retour par jeton »).
 
 **L'écran le sait d'avance** : la liste des versions rend `revertible` et
@@ -8097,7 +8119,8 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `machine.base_domain.set` | `PUT /api/machines/{id}/base-domain` (corps `{"base_domain"}`, vide : retire) | 2 | — (l'audit garde l'ancienne valeur) | — | `machine.base_domain` |
 | `machine.public_name.set` | `PUT /api/machines/{id}/public-name` (corps `{"public_name"}`, vide : retire) | 1 | lui-même, avec l'ancienne valeur | — | `machine.public_name` |
 | `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
-| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | lui-même, avec la version quittée | `docker.update` | `action.order` |
+| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | `service.deploy` | `docker.update` | `action.order` |
+| `service.deploy` | `POST /api/directory/services/{id}/actions/deploy` (corps facultatif `{"units": {nom: {version, digest}}}`, jeton : l'empreinte est obligatoire, jamais une image ni une commande) | 1 | `service.revert` | `docker.update` (`docker.deploy` au premier déploiement) | `action.order` |
 | `service.move` | `POST /api/directory/services/{id}/actions/move` (corps `{"environment_id"}`, vide : nulle part, ou `{"project_name"}` : un projet créé avec son principal) | 1 ; cible le service, range dans un environnement (`Verb.Into`) : refusé à tout jeton limité (QA-26) | lui-même | — | `service.move` (et `project.create` pour un projet créé) |
 | `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |

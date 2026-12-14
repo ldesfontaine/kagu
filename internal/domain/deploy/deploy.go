@@ -63,6 +63,13 @@ var (
 
 	// Passer à une version : la demande n'est pas celle que l'agent propose,
 	// ou l'unité garde une empreinte qui appartient à l'ancien tag.
+	// Le corps d'un déploiement par jeton (D8) : l'empreinte de chaque unité
+	// (R-D8-3), des unités déjà déclarées, et rien d'autre que des versions
+	// (R-D8-12).
+	ErrDigestRequired  = refusal.Invalid("deploy.digest_required", "a token gives the digest of each unit it changes")
+	ErrUnitUnknown     = refusal.Invalid("deploy.unit_unknown", "a unit of the body is not declared in the service")
+	ErrBodyNotVersions = refusal.Invalid("deploy.body_versions_only", "the body carries versions and digests by unit, never an image or a command")
+
 	ErrVersionNotOffered = refusal.Conflict("deploy.version_not_offered", "the version is not the newer tag the agent found for this unit")
 	ErrUnitPinnedDigest  = refusal.Conflict("deploy.unit_pinned_digest", "the unit pins an image digest and the agent read none for the offered tag")
 
