@@ -388,6 +388,8 @@ type Notifier interface {
 type ActionService interface {
 	Ping(ctx context.Context, machineID string) (action.Run, error)
 	RequestRight(ctx context.Context, machineID, right, value string) (action.Run, error)
+	// Wait attend la fin d'un run, au plus tant que ctx le permet.
+	Wait(ctx context.Context, runID string) (action.Run, error)
 	ServerKey() (public []byte, fingerprint string, err error)
 	PreviousServerKey() string
 	Record(ctx context.Context, machineID string, report agentwire.ActionReport) error

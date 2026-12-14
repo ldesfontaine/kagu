@@ -2,20 +2,27 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/release"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -68,6 +75,29 @@ type runLineJSON struct {
 
 type actionsResponse struct {
 	Runs []actionRunJSON `json:"runs"`
+}
+
+// Un run suivi : l'ordre, ses étapes cochées (gesture_steps, dans l'ordre) et
+// la version du service qu'il a produite ; release est null pour un ordre qui
+// ne déploie pas, ou dont la version est partie avec le service. waited : le
+// serveur a retenu la réponse (?wait=), la fin du run ou le délai l'a levée ;
+// state dit où en est le run.
+type runStateJSON struct {
+	Run     actionRunJSON   `json:"run"`
+	Steps   []step.Step     `json:"steps"`
+	Release *runReleaseJSON `json:"release"`
+	Waited  bool            `json:"waited"`
+}
+
+// La version d'un run : son rang, son nom, où elle en est et pourquoi, et le
+// rang de la version vers laquelle l'agent est revenu (null hors retour).
+type runReleaseJSON struct {
+	Number        int    `json:"number"`
+	Label         string `json:"label"`
+	ShownLabel    string `json:"shown_label"`
+	State         string `json:"state"`
+	Reason        string `json:"reason"`
+	RevertsNumber *int   `json:"reverts_number"`
 }
 
 // La clé publique qui signe les ordres, et son empreinte : ce que chaque
@@ -299,6 +329,118 @@ func (s *Server) listActions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, response)
+}
+
+// getActionRun rend un run et l'état de sa version. ?wait=N retient la
+// réponse jusqu'à la fin du run, N secondes au plus (runWaitMax), puis rend
+// l'état du moment. Un run hors de la portée du jeton est un 404 : un 403
+// dirait qu'il existe.
+func (s *Server) getActionRun(w http.ResponseWriter, r *http.Request) {
+	wait, ok := runWaitOf(r.URL.Query())
+	if !ok {
+		s.writeAPIError(w, http.StatusBadRequest, codeBadQuery)
+		return
+	}
+	run, err := s.reader.GetActionRun(r.Context(), r.PathValue("id"))
+	if s.failed(w, r, err, sql.ErrNoRows) {
+		return
+	}
+	if token, isToken := apiTokenFrom(r.Context()); isToken && !runInReach(token.Reach, run) {
+		s.apiNotFound(w)
+		return
+	}
+	waited := wait > 0 && !run.State.IsFinished()
+	if waited {
+		run = s.waitForRun(r.Context(), run, wait)
+	}
+	release, err := s.releaseOfRun(r.Context(), run)
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, runStateJSON{Run: actionRunToJSON(run), Steps: orEmpty(run.Steps), Release: release, Waited: waited})
+}
+
+// runWaitOf lit ?wait= : des secondes entières, ramenées à runWaitMax ; absent
+// vaut zéro, une valeur qui n'est pas un nombre positif ou nul est refusée.
+func runWaitOf(values url.Values) (time.Duration, bool) {
+	text := values.Get("wait")
+	if text == "" {
+		return 0, true
+	}
+	seconds, err := strconv.Atoi(text)
+	if err != nil || seconds < 0 {
+		return 0, false
+	}
+	// Borné en secondes d'abord : un grand nombre ferait déborder la durée.
+	return time.Duration(min(seconds, int(runWaitMax/time.Second))) * time.Second, true
+}
+
+// waitForRun attend la fin du run au plus wait ; au délai, ou si l'attente
+// échoue, le run est celui du moment, relu.
+func (s *Server) waitForRun(ctx context.Context, run action.Run, wait time.Duration) action.Run {
+	waitCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	finished, err := s.actions.Wait(waitCtx, run.ID)
+	if err != nil {
+		return s.latestRun(ctx, run)
+	}
+	return finished
+}
+
+// latestRun relit le run ; en cas d'échec de la lecture, celui qu'on avait.
+func (s *Server) latestRun(ctx context.Context, run action.Run) action.Run {
+	latest, err := s.reader.GetActionRun(ctx, run.ID)
+	if err != nil {
+		return run
+	}
+	return latest
+}
+
+// runInReach juge un run comme admitReach juge son verbe : la machine de
+// l'ordre (Reach.AllowsMachine), et l'invité seulement quand l'ordre en nomme
+// un (vmid > 0 dans les paramètres, écrits par le serveur) ; un ordre sans
+// invité se juge sur sa machine seule. Une machine disparue n'est dans aucune
+// liste : le doute ferme.
+func runInReach(reach apitoken.Reach, run action.Run) bool {
+	if !reach.IsLimited() {
+		return true
+	}
+	if !reach.AllowsMachine(run.MachineID) {
+		return false
+	}
+	var guest struct {
+		VMID int `json:"vmid"`
+	}
+	_ = json.Unmarshal(run.Params, &guest)
+	return guest.VMID == 0 || reach.AllowsGuest(guest.VMID)
+}
+
+// releaseOfRun rend la version que ce run a produite, nil s'il n'en a pas.
+func (s *Server) releaseOfRun(ctx context.Context, run action.Run) (*runReleaseJSON, error) {
+	if run.ServiceID == "" {
+		return nil, nil
+	}
+	releases, err := s.deploy.Releases(ctx, run.ServiceID)
+	if errors.Is(err, directory.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	index := slices.IndexFunc(releases, func(release deploy.Release) bool { return release.RunID == run.ID })
+	if index < 0 {
+		return nil, nil
+	}
+	shown, err := s.shownReleaseLabels(ctx, releases)
+	if err != nil {
+		return nil, err
+	}
+	release := releases[index]
+	out := &runReleaseJSON{Number: release.Number, Label: release.Label, ShownLabel: shown[release.Number], State: string(release.State), Reason: release.Reason}
+	if release.RevertsNumber > 0 {
+		out.RevertsNumber = &release.RevertsNumber
+	}
+	return out, nil
 }
 
 func actionQueryOf(values url.Values) (action.Query, bool) {

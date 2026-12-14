@@ -2629,6 +2629,21 @@ plus récent au plus ancien, avec la sortie ; `400 bad_query` sur un nombre
 illisible, un jeton d'API la lit aussi), la carte « Ordres » de la fiche
 d'une machine, relue sur le sujet du direct `actions`.
 
+**Suivre un run.** `GET /api/actions/{id}?wait=N` (lecture `run.read`, niveau 0,
+ouverte aux jetons) rend `run` (comme la liste), `steps` (les étapes cochées,
+lues dans `gesture_steps` dans l'ordre), `release` (la version du service que
+ce run a produite : rang, nom, état, raison, `reverts_number` ; null sans
+version) et `waited`. `wait` retient la réponse jusqu'à la fin du run, **60 s
+au plus** (une valeur plus grande est ramenée à 60 ; `400 bad_query` sur une
+valeur illisible ou négative) ; au délai, l'état du moment, `waited: true`. La
+route a sa propre durée d'écriture (75 s, `ownBoundRoutes`), la durée générale
+de 30 s la couperait. **Hors portée : `404`**, comme un run inconnu : un jeton
+limité à des machines ne suit que les runs de ses machines, un jeton limité à
+des invités suit un run qui nomme un invité seulement si cet invité est admis ;
+un run sans invité se juge sur sa machine, comme son verbe ; un run dont
+la machine a disparu est hors de toute portée limitée. Coût : une attente tient
+une requête ouverte jusqu'à 60 s ; le plafond d'attentes par jeton reste à poser.
+
 ## Comment une sauvegarde se fait
 
 Une installation porte **plusieurs plans** de sauvegarde. Chacun a un
