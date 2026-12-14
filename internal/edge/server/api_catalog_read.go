@@ -27,13 +27,20 @@ type catalogCardJSON struct {
 	Nature   string `json:"nature"`
 	// Source : « release » (officiel) ou « import ».
 	Source string `json:"source"`
+	// Icon : l'adresse de l'icône sur l'interface, vide sans icône : la tuile
+	// garde l'initiale (R-D6-15).
+	Icon string `json:"icon"`
 }
 
 func catalogCardOf(model catalog.Model) catalogCardJSON {
-	return catalogCardJSON{
+	card := catalogCardJSON{
 		Name: model.Name, Version: model.Version, Title: model.Title, Summary: model.Summary,
 		Category: model.Category, Nature: model.Nature, Source: model.Source,
 	}
+	if model.HasIcon {
+		card.Icon = "/api/catalog/" + model.Name + "/icon"
+	}
+	return card
 }
 
 type catalogListJSON struct {
@@ -114,7 +121,7 @@ type catalogDetailJSON struct {
 	Adds catalogAddsJSON `json:"adds"`
 }
 
-func catalogAddsOf(adds manifest.Adds) catalogAddsJSON {
+func catalogAddsFrom(adds manifest.Adds) catalogAddsJSON {
 	shown := catalogAddsJSON{
 		Units:   httpx.ConvertAll(adds.Units, func(unit manifest.AddedUnit) catalogUnitJSON { return catalogUnitJSON(unit) }),
 		Folders: append([]string{}, adds.Folders...),
@@ -153,28 +160,38 @@ func (s *Server) getCatalogModel(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	machineID := r.URL.Query().Get("machine")
+	adds, err := s.catalogAddsOf(ctx, row, r.URL.Query().Get("machine"))
+	if s.failed(w, r, err, machine.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, catalogDetailJSON{catalogCardJSON: catalogCardOf(row), Adds: adds})
+}
+
+// catalogAddsOf rend « Ce que ça ajoute » d'un modèle sur la machine (la
+// machine Kagu quand elle est vide) : la fiche et la demande d'un jeton le
+// lisent ici, calculé à l'instant de la lecture. Rien n'est écrit.
+func (s *Server) catalogAddsOf(ctx context.Context, row catalog.Model, machineID string) (catalogAddsJSON, error) {
 	var facts *manifest.MachineFacts
 	if machineID != "" {
 		found, err := s.machines.Get(ctx, machineID)
-		if s.failed(w, r, err, machine.ErrNotFound) {
-			return
+		if err != nil {
+			return catalogAddsJSON{}, err
 		}
 		read, err := s.machineFactsFor(ctx, machineID, found.BaseDomain)
-		if s.failed(w, r, err, nil) {
-			return
+		if err != nil {
+			return catalogAddsJSON{}, err
 		}
 		facts = &read
 	}
 	destinations, err := s.reader.CountExternalDestinations(ctx)
-	if s.failed(w, r, err, nil) {
-		return
+	if err != nil {
+		return catalogAddsJSON{}, err
 	}
 	adds, err := s.manifest.WhatItAdds(ctx, row, machineID, facts, destinations)
-	if s.failed(w, r, err, machine.ErrNotFound) {
-		return
+	if err != nil {
+		return catalogAddsJSON{}, err
 	}
-	s.writeAPI(w, http.StatusOK, catalogDetailJSON{catalogCardJSON: catalogCardOf(row), Adds: catalogAddsOf(adds)})
+	return catalogAddsFrom(adds), nil
 }
 
 // machineFactsFor lit ce que la machine dit d'elle : sa dernière mesure si
@@ -207,4 +224,30 @@ func (s *Server) machineFactsFor(ctx context.Context, machineID, baseDomain stri
 	}
 	facts.BaseDomain = baseDomain
 	return facts, nil
+}
+
+// openFirstAccounts dit, par nom de modèle, ceux dont l'application n'est pas
+// née installée (R-D6-14 b) : le catalogue en dit l'en-tête. Seuls les
+// services installés d'un modèle sont lus ; un modèle que le catalogue ne
+// connaît plus n'avertit pas.
+func (s *Server) openFirstAccounts(ctx context.Context, services []directory.Service) (map[string]bool, error) {
+	warned := map[string]bool{}
+	asked := map[string]bool{}
+	for _, service := range services {
+		name := service.Model.Name
+		if name == "" || asked[name] {
+			continue
+		}
+		asked[name] = true
+		row, err := s.reader.GetCatalogModel(ctx, name)
+		if errors.Is(err, catalog.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		model, problems := manifest.ParseModel([]byte(row.Fragment))
+		warned[name] = len(problems) == 0 && model.FirstAccountOpen
+	}
+	return warned, nil
 }

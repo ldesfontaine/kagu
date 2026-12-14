@@ -9,7 +9,7 @@ import { Pill } from "../../components/Pill";
 import { ServiceFileEditor } from "../../components/ServiceFileEditor";
 import { Table } from "../../components/Table";
 import { useI18n } from "../../i18n/context";
-import { fileKeyOf, replaceWithReference, variableNameFor } from "../../lib/serviceFiles";
+import { fileKeyOf, rememberRead, replaceWithReference, variableNameFor } from "../../lib/serviceFiles";
 import { formatBytes } from "../../lib/units";
 import { AddFile } from "./AddFile";
 import { useFileSaver } from "./useSaveFiles";
@@ -23,12 +23,16 @@ export function FilesTab({ service, files }: { service: DeclaredService; files: 
   const saver = useFileSaver(service);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // L'empreinte du fichier au premier caractère tapé : la liste se relit au
+  // direct, le brouillon, lui, reste celui de ce texte-là (R-D4-7).
+  const [reads, setReads] = useState<Record<string, string>>({});
   const [secrets, setSecrets] = useState<Record<string, string[]>>({});
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(false);
   const open = files.find((file) => fileKeyOf(file) === openKey);
   const forget = (key: string) => {
     setDrafts(({ [key]: _gone, ...kept }) => kept);
+    setReads(({ [key]: _gone, ...kept }) => kept);
     setSecrets(({ [key]: _gone, ...kept }) => kept);
   };
 
@@ -84,7 +88,11 @@ export function FilesTab({ service, files }: { service: DeclaredService; files: 
           draft={drafts[fileKeyOf(open)] ?? open.content}
           pendingSecrets={secrets[fileKeyOf(open)] ?? []}
           saver={saver}
-          onDraft={(text) => setDrafts({ ...drafts, [fileKeyOf(open)]: text })}
+          readSha256={reads[fileKeyOf(open)] ?? open.sha256}
+          onDraft={(text) => {
+            setDrafts({ ...drafts, [fileKeyOf(open)]: text });
+            setReads(rememberRead(reads, fileKeyOf(open), open.sha256));
+          }}
           onSecret={(name) => setSecrets({ ...secrets, [fileKeyOf(open)]: [...(secrets[fileKeyOf(open)] ?? []), name] })}
           onReopen={() => forget(fileKeyOf(open))}
           onSaved={() => forget(fileKeyOf(open))}
@@ -124,6 +132,7 @@ function OpenFile({
   service,
   draft,
   pendingSecrets,
+  readSha256,
   saver,
   onDraft,
   onSecret,
@@ -136,6 +145,7 @@ function OpenFile({
   service: DeclaredService;
   draft: string;
   pendingSecrets: readonly string[];
+  readSha256: string;
   saver: ReturnType<typeof useFileSaver>;
   onDraft: (text: string) => void;
   onSecret: (name: string) => void;
@@ -149,7 +159,7 @@ function OpenFile({
   const dirty = draft !== file.content;
   // Seules les variables que le texte cite encore se déclarent.
   const cited = pendingSecrets.filter((secret) => draft.includes(reference.replace("%s", secret)));
-  const save = (deploy: boolean) => saver.save(file.unit, { kind: "change", name: file.name, content: draft }, cited, deploy, onSaved);
+  const save = (deploy: boolean) => saver.save(file.unit, { kind: "change", name: file.name, content: draft, readSha256 }, cited, deploy, onSaved);
   const replace = (line: number, key: string) => {
     const secret = variableNameFor(key, [...service.variables.map((variable) => variable.name), ...pendingSecrets]);
     onDraft(replaceWithReference(draft, line, reference, secret));

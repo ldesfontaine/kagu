@@ -15,6 +15,7 @@ const request: VerbRequest = {
   on_behalf_of: "alice",
   body: {},
   declaration: null,
+  adds: null,
   created_at: "2026-10-31T12:00:00Z",
   expires_at: "2026-10-31T12:15:00Z",
 };

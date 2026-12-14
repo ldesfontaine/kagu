@@ -58,6 +58,8 @@ var categoryOfKind = map[Kind]Category{
 	KindCatalogImportSetAside: CategoryUpdates,
 	KindPortUnexplained:       CategoryMachines,
 	KindSSHKeyUnknown:         CategoryMachines,
+	KindOSSecurityPending:     CategoryMachines,
+	KindOSRebootPending:       CategoryMachines,
 }
 
 // CategoryOf rend la catégorie d'un type d'alerte ; un type inconnu n'en a

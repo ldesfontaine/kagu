@@ -151,6 +151,7 @@ function DeclaredServiceView({ service, projects, gap }: { service: DeclaredServ
       />
       <ServiceFacts service={service} containers={containers} />
       <TabNav tabs={tabs} />
+      {service.first_account?.warning === true && <Note tone="warn">{t("catalog.first_account_warning")}</Note>}
       <ServiceFailure service={service} releases={releases ?? null} />
       <PendingChanges count={releases?.pending_changes.length ?? 0} />
       {onLogs ? (

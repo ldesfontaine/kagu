@@ -74,15 +74,12 @@ func (s *Service) SettleUpdate(ctx context.Context, run action.Run) (action.Upda
 		}
 		restores = err == nil && !restored
 	}
+	if restores {
+		s.putImagesBack(ctx, run)
+	}
 	change, found, err := s.versionChangeOfRun(ctx, run)
 	if err != nil || !found {
 		return action.UpdateEnd{}, false, err
-	}
-	if restores {
-		if err := s.declarations.SetUnitImage(ctx, change.UnitID, change.FromVersion, change.FromDigest); err != nil {
-			// L'unité a pu être retirée entre-temps : rien à remettre.
-			s.logger.Warn("put the unit version back", "unit_id", change.UnitID, "version", change.FromVersion, "error", err)
-		}
 	}
 	end := s.updateEnd(ctx, run.ServiceID, change)
 	end.Confirmed, end.Failed = state == UpdateConfirmed, state == UpdateFailed
@@ -111,6 +108,34 @@ func (s *Service) SettleLateUpdate(ctx context.Context, run action.Run, reason s
 	end := s.updateEnd(ctx, run.ServiceID, change)
 	end.Failed, end.Reverted, end.Late = reason == agentwire.ReasonRollbackFailed, true, true
 	return end, true, nil
+}
+
+// putImagesBack remet toutes les images que la version de ce run a changées
+// (ImagesBefore), pas seulement celle d'une montée à une seule unité. Une unité
+// retirée entre-temps n'a rien à reprendre ; une lecture ratée se dit au journal.
+func (s *Service) putImagesBack(ctx context.Context, run action.Run) {
+	if s.releases == nil {
+		return
+	}
+	releases, err := s.releases.ListServiceReleases(ctx, run.ServiceID)
+	if err != nil {
+		s.logger.Error("read releases to put the images back", "run_id", run.ID, "service_id", run.ServiceID, "error", err)
+		return
+	}
+	index := slices.IndexFunc(releases, func(release Release) bool { return release.RunID == run.ID })
+	if index < 0 {
+		return
+	}
+	images, err := ImagesBefore(releases, releases[index])
+	if err != nil {
+		s.logger.Error("read the images to put back", "run_id", run.ID, "service_id", run.ServiceID, "error", err)
+		return
+	}
+	for _, image := range images {
+		if err := s.declarations.SetUnitImage(ctx, image.UnitID, image.Version, image.Digest); err != nil {
+			s.logger.Warn("put the unit image back", "unit_id", image.UnitID, "version", image.Version, "error", err)
+		}
+	}
 }
 
 // versionChangeOfRun lit la version de ce run et celle qui tournait avant

@@ -157,7 +157,7 @@ function PasswordGuard({ serviceID, address }: { serviceID: string; address: Add
       </Field>
       {open && (
         <FormBody onSubmit={submit} error={action.error} actions={<FormActions submitLabel={t("address.password_save")} submitIcon="lock" busy={action.busy} canSubmit={user.trim() !== "" && (!routed || password !== "")} />}>
-          <Field label={t("address.basic_user_label")} htmlFor={`basic-user-${address.id}`}>
+          <Field label={t("address.basic_user_label")} tip={t("address.basic_user_tip")} htmlFor={`basic-user-${address.id}`}>
             <Input id={`basic-user-${address.id}`} type="text" value={user} onChange={(event) => setUser(event.target.value)} maxLength={63} autoComplete="off" required />
           </Field>
           {routed && (

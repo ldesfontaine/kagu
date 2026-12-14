@@ -110,3 +110,29 @@ func TestR_D5_20_MovingAServiceChangesTheBoxOfNoAddress(t *testing.T) {
 		t.Fatalf("the main address: %+v, %v", kept, err)
 	}
 }
+
+// B1 (T07-09) : l'adresse du service qui fournit le SSO ne se protège pas par
+// lui, sa page de connexion se verrouillerait ; ses autres protections, et le
+// SSO d'un autre service de la machine, restent admis.
+func TestR_D5_21_TheSSOServiceCannotBeGuardedByItself(t *testing.T) {
+	b, main, _, mainAddress, _ := protectionBench(t)
+	ctx := context.Background()
+	definition := composeDefinition(remoteID)
+	definition.Name, definition.ComposeProject, definition.Nature = "auth", "auth", directory.NatureInfra
+	definition.Provides = []directory.Capability{directory.CapabilitySSO}
+	definition.Units = []directory.UnitDefinition{{Name: "app", Image: "authelia/authelia", Version: "4.38.17"}}
+	auth := mustCreate(t, b, definition)
+	authAddress, err := b.directory.AddAddress(ctx, auth.ID, directory.AddressRequest{Host: "auth.example.org", Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.directory.ProtectAddress(ctx, auth.ID, authAddress.ID, directory.AddressProtection{SSO: true}, ""); !errors.Is(err, directory.ErrAddressSSOGuardsItself) {
+		t.Fatalf("the SSO guarding its own address: %v", err)
+	}
+	if stored, _ := b.db.ListAddresses(ctx, auth.ID); len(stored) != 1 || stored[0].SSO {
+		t.Fatalf("the refused protection was written: %+v", stored)
+	}
+	if _, err := b.directory.ProtectAddress(ctx, main.ID, mainAddress.ID, directory.AddressProtection{SSO: true}, ""); err != nil {
+		t.Fatalf("the SSO in front of another service: %v", err)
+	}
+}

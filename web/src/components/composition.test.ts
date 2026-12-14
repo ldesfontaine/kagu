@@ -147,6 +147,7 @@ const absentFromShowcase: string[] = [
   "components/LogViewer.tsx : LogViewer",
   "components/MachineHead.tsx : MachineHead",
   "components/MachineHead.tsx : Tabs",
+  "components/MachineExposure.tsx : MachineExposure",
   "components/MachineHypervisor.tsx : MachineHypervisor",
   "components/MachineIdentity.tsx : MachineIdentity",
   "components/MachineKind.tsx : MachineKind",

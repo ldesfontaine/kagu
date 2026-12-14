@@ -25,7 +25,8 @@ var ErrAddressUnroutable = refusal.Invalid("deploy.address_unroutable", "a route
 // triées par hôte puis chemin : la même liste rend le même fichier, quel que
 // soit l'ordre de lecture. Une adresse vérifiée seulement n'y est jamais.
 // Une adresse qui demande le SSO prend celui de la machine (sso, SSOOf) ;
-// sans lui, rien ne part : la route ne s'ouvre pas en silence.
+// sans lui (retiré, ou deux déclarés), rien ne part et le refus nomme le SSO
+// (address.sso_unavailable) : la route ne s'ouvre pas en silence.
 func RouteAddressesOf(addresses []directory.Address, sso *directory.SSOGuard) ([]agentwire.RouteAddress, error) {
 	var routed []agentwire.RouteAddress
 	for _, address := range addresses {
@@ -38,7 +39,7 @@ func RouteAddressesOf(addresses []directory.Address, sso *directory.SSOGuard) ([
 		}
 		if address.SSO {
 			if sso == nil {
-				return nil, ErrAddressUnroutable
+				return nil, directory.ErrAddressSSOUnavailable
 			}
 			typed.SSO = sso.RouteSSOOf()
 		}

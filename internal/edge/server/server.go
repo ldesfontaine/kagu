@@ -177,10 +177,13 @@ type ListeningService interface {
 // lisent par le Reader.
 type DirectoryService interface {
 	CreateService(ctx context.Context, definition directory.ServiceDefinition) (directory.Service, error)
-	// InstallService déclare le service d'un modèle du catalogue, sans rien
-	// déployer, si admit l'accepte sous le verrou des installations ; l'audit
-	// garde le nom du modèle.
-	InstallService(ctx context.Context, definition directory.ServiceDefinition, model string, admit func(ctx context.Context) error) (directory.Service, error)
+	// InstallService déclare le service d'un modèle du catalogue, avec le
+	// projet et l'environnement qu'il crée, sans rien déployer, en une seule
+	// transaction ; l'audit garde le modèle d'où il vient.
+	InstallService(ctx context.Context, installation directory.Installation) (directory.Installed, error)
+	// PreviewInstall dit le nom, l'adresse et le dossier qu'une installation
+	// écrirait : rien n'est écrit.
+	PreviewInstall(ctx context.Context, machineID, name string, place directory.Placement) (directory.Preview, error)
 	CreateServiceInNewEnvironment(ctx context.Context, definition directory.ServiceDefinition, target directory.NewEnvironment) (directory.Service, error)
 	CreateServiceInNewProject(ctx context.Context, definition directory.ServiceDefinition, target directory.ProjectDefinition) (directory.Service, error)
 	UpdateService(ctx context.Context, id string, definition directory.ServiceDefinition) (directory.Service, error)

@@ -17,6 +17,8 @@ import { ConfirmInline } from "../components/ConfirmInline";
 import { ConfirmGesture } from "../components/ConfirmGesture";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Choice } from "../components/Choice";
+import { AddsList } from "../components/AddsList";
+import type { ModelAdds } from "../api/catalog";
 import { CommandLine } from "../components/Copy";
 import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { FirstSteps } from "../components/FirstSteps";
@@ -40,6 +42,7 @@ import type { MenuAction } from "../components/MoreMenu";
 import { ObjectHead } from "../components/ObjectHead";
 import { PageHead } from "../components/PageHead";
 import { Dot, Pill } from "../components/Pill";
+import { RecognitionPill } from "../components/RecognitionPill";
 import { RightPill } from "../components/RightPill";
 import { RightsList } from "../components/RightsList";
 import { SearchBox } from "../components/SearchBox";
@@ -171,6 +174,16 @@ const demoSearch: SearchSources = {
     { id: "m2", name: "vps-lyon-2" },
   ],
   showMachine: true,
+};
+
+// Ce que la vitrine montre d'un modèle : un conteneur, sans machine.
+const sampleAdds: ModelAdds = {
+  units: [{ name: "app", image: "example/app", version: "1.0.0" }],
+  folders: [],
+  ports: [],
+  backup: { state: "none" },
+  variables: { drawn: [], asked: [] },
+  refusal: "",
 };
 
 export function VisualSystem() {
@@ -370,6 +383,8 @@ export function VisualSystem() {
               <RightPill state="missing" />
               <RightPill state="unavailable" />
               <RightPill state="unknown" />
+              <RecognitionPill recognized />
+              <RecognitionPill recognized={false} />
               <StatusPill word={t("state.online")} tone="ok" />
               <StatusPill word={t("visual.states.unknown_tone")} tone="degraded" />
               <ServiceMark mark="unmanaged" />
@@ -478,6 +493,7 @@ export function VisualSystem() {
                   <CommandLine command={t("visual.command.upgrade")} />
                   <CommandLine command={t("visual.command.join")} token={t("visual.command.token")} />
                 </div>
+                <AddsList adds={sampleAdds} />
               </CardBody>
             </Card>
           </section>

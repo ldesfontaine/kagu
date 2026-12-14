@@ -1,9 +1,9 @@
 import { useMachineSSHKeys, type SSHAccount, type SSHKey, type SSHState } from "../api/sshkeys";
 import type { Machine } from "../api/machines";
 import { useNow } from "../hooks/useNow";
-import { useT, type Translate } from "../i18n/context";
+import { useT } from "../i18n/context";
 import { describeAccount } from "../lib/machines";
-import { hasDenied, isWeak, shortFingerprint } from "../lib/sshkeys";
+import { hasDenied, isWeak, shortFingerprint, stateSentence } from "../lib/sshkeys";
 import { formatWhen } from "../lib/time";
 import type { Tone } from "../lib/tone";
 import { Card, CardBody, CardHeader } from "./Card";
@@ -75,22 +75,6 @@ function AccountCard({ account, agentAccount }: { account: SSHAccount; agentAcco
       )}
     </Card>
   );
-}
-
-// La phrase de ce que l'état veut dire pour le compte, quand il n'a pas de clé à montrer.
-function stateSentence(t: Translate, state: SSHState, agentAccount: string | null): string {
-  switch (state) {
-    case "denied":
-      return agentAccount === null ? t("ssh.denied_unknown") : t("ssh.denied_account", agentAccount);
-    case "unsafe":
-      return t("ssh.unsafe_note");
-    case "too_large":
-      return t("ssh.too_large_note");
-    case "none":
-      return t("ssh.none_note");
-    default:
-      return t("ssh.no_keys");
-  }
 }
 
 function AccountState({ state, uid }: { state: SSHState; uid: number }) {
