@@ -7,5 +7,4 @@ Chaque modèle officiel qui porte une icône (`<nom>/icon.svg` ou
 
 | Modèle | Source | Charte ou licence |
 |--------|--------|-------------------|
-
-Aucun modèle officiel n'est encore rangé : les lignes arrivent avec lui.
+| WordPress | https://s.w.org/style/images/about/WordPress-logotype-wmark.png (page https://wordpress.org/about/logos/) | Logo officiel (« W Mark », gris sur fond transparent), non modifié ; usage selon la charte de marque de la fondation, https://wordpressfoundation.org/trademark-policy/ |
