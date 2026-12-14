@@ -275,6 +275,7 @@ todo_answer_agent_refused = "The answer of %s could not be read."
 todo_answer_target_changed = "The deployed version changed the address of %s: its probe is paused, set its target."
 todo_answer_noindex_missing = "%s does not carry the X-Robots-Tag header though « Do not index » is ticked: redeploy the service, or add the line in the proxy already in place."
 todo_answer_noindex_on_main = "%s asks search engines not to index it, though it is an address of the main environment: the application sets this header itself."
+todo_answer_sso_redirect_elsewhere = "%s redirects somewhere other than the SSO: the application itself sends visitors to its own sign-in, the forwardAuth is missing. Check the proxy."
 
 [home]
 first_steps = "First steps"

@@ -27,6 +27,8 @@ type verdictBench struct {
 	// AnswerFor, s'il porte le motif attendu de la tâche, remplace Answer :
 	// ce que la sonde rendrait de la même réponse jugée contre ce motif.
 	AnswerFor map[string]probe.Result
+	// SSOHosts : les adresses du service qui fournit sso sur la machine.
+	SSOHosts []string
 
 	// Calls est rempli par run : chaque appel d'un moteur, dans l'ordre.
 	Calls []engineCall
@@ -116,7 +118,7 @@ func (b *verdictBench) runAddress(t *testing.T, address Address, now time.Time) 
 		prober: benchProber{b},
 		now:    func() time.Time { return now },
 	}
-	verdict := checker.Judge(context.Background(), address, MachineReach{Addresses: b.MachineCarries})
+	verdict := checker.Judge(context.Background(), address, MachineReach{Addresses: b.MachineCarries, SSOHosts: b.SSOHosts})
 	return verdictLines{
 		Name:        linesOf(verdict.Name),
 		Certificate: linesOf(verdict.Certificate.VerdictLine),

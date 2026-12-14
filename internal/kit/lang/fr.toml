@@ -275,6 +275,7 @@ todo_answer_agent_refused = "La réponse de %s n'a pas pu être relevée."
 todo_answer_target_changed = "La version déployée a changé l'adresse de %s : sa sonde est en pause, règle sa cible."
 todo_answer_noindex_missing = "%s ne porte pas l'en-tête X-Robots-Tag alors que « Ne pas indexer » est cochée : redéployez le service, ou ajoutez la ligne dans le proxy en place."
 todo_answer_noindex_on_main = "%s demande aux moteurs de recherche de ne pas l'indexer, alors qu'elle est une adresse de l'environnement principal : l'application pose elle-même cet en-tête."
+todo_answer_sso_redirect_elsewhere = "%s redirige vers autre chose que le SSO : c'est l'application qui renvoie vers sa propre connexion, le forwardAuth manque. Vérifiez le proxy."
 
 [home]
 first_steps = "Premiers pas"
