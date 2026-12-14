@@ -159,6 +159,9 @@ type Service struct {
 	now          func() time.Time
 	// vetoing tient lire-puis-envoyer le veto d'un seul tenant (ProbeFailed).
 	vetoing sync.Mutex
+	// chaining tient les chaînes de déploiement en vie (chainNote), par service.
+	chaining sync.Mutex
+	chains   map[string]chainNote
 }
 
 func New(services Services, declarations Declarations, machines Machines, runs Runs, releases Releases, sender Sender, logger *slog.Logger) *Service {
@@ -585,7 +588,7 @@ func imagePinsOf(service directory.Service, images map[string]Image) ([]containe
 
 // runOfSameImages rend le run de la version en cours ou active quand elle
 // figeait déjà cette déclaration, adresses comprises : seul le contenu compte
-// (R-D8-5). Faux sans version de ce contenu, ou si son run a été purgé.
+// (R-D8-5). Pendant la sauvegarde d'avant, c'est le run de la sauvegarde. Faux sans version de ce contenu, ou si son run a été purgé.
 func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Service) (action.Run, bool, error) {
 	if s.releases == nil {
 		return action.Run{}, false, nil
@@ -597,6 +600,11 @@ func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Servic
 	snapshot, err := SnapshotOf(upgraded.Definition(), addresses)
 	if err != nil {
 		return action.Run{}, false, err
+	}
+	// Pendant la sauvegarde d'avant, aucune version n'est écrite : la chaîne
+	// en vie est consultée avant elles.
+	if run, found := s.chainRunOfSnapshot(upgraded.ID, snapshot); found {
+		return run, true, nil
 	}
 	releases, err := s.releases.ListServiceReleases(ctx, upgraded.ID)
 	if err != nil {
@@ -981,6 +989,48 @@ type linkStart struct {
 	err error
 }
 
+// chainNote est ce que le service retient d'une chaîne de déploiement, de
+// l'envoi de sa sauvegarde à celui de son ordre :
+// son sujet, l'instantané que son ordre écrira, et le run que la requête a
+// reçu (celui de la sauvegarde). Rejouer les mêmes images pendant la chaîne
+// rend ce run (R-D8-5), tant que la version pending n'est pas écrite.
+type chainNote struct {
+	subject  string
+	snapshot json.RawMessage
+	run      action.Run
+}
+
+// noteChain retient la chaîne d'un service ; forgetChain l'oublie, à l'envoi
+// de l'ordre ou à l'arrêt de la chaîne.
+func (s *Service) noteChain(serviceID string, note chainNote) {
+	s.chaining.Lock()
+	defer s.chaining.Unlock()
+	if s.chains == nil {
+		s.chains = map[string]chainNote{}
+	}
+	s.chains[serviceID] = note
+}
+
+func (s *Service) forgetChain(serviceID, subject string) {
+	s.chaining.Lock()
+	defer s.chaining.Unlock()
+	if s.chains[serviceID].subject == subject {
+		delete(s.chains, serviceID)
+	}
+}
+
+// chainRunOfSnapshot rend le run de la chaîne de ce service quand son
+// ordre écrira cet instantané.
+func (s *Service) chainRunOfSnapshot(serviceID string, snapshot json.RawMessage) (action.Run, bool) {
+	s.chaining.Lock()
+	defer s.chaining.Unlock()
+	note, found := s.chains[serviceID]
+	if !found || !bytes.Equal(note.snapshot, snapshot) {
+		return action.Run{}, false
+	}
+	return note.run, true
+}
+
 // chainAfterBackup mène le geste de déploiement qui commence par la sauvegarde
 // d'avant (R-SAUV-7, R-E3-13, brique B-2), écrit ici une fois : le premier
 // maillon lance restic.backup du service et attend son issue, le second
@@ -995,12 +1045,17 @@ func (s *Service) chainAfterBackup(ctx context.Context, backupID string, order a
 	}
 	subject := deploymentChainPrefix + order.ServiceID + ":" + id
 	started := make(chan linkStart, 1)
-	links := s.deploymentLinks(backupID, order, afterSent, started)
+	noted := func(run action.Run) {
+		s.noteChain(order.ServiceID, chainNote{subject: subject, snapshot: order.Release.Snapshot, run: run})
+	}
+	ordered := func() { s.forgetChain(order.ServiceID, subject) }
+	links := s.deploymentLinks(backupID, order, afterSent, started, noted, ordered)
 	// La requête finie, son contexte l'est aussi : la chaîne garde l'acteur.
 	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
 	s.background.Add(1)
 	go func() {
 		defer s.background.Done()
+		defer s.forgetChain(order.ServiceID, subject)
 		err := s.chain.Chain(followCtx, subject, links)
 		if err != nil {
 			s.logger.Warn("deployment chain stopped", "service_id", order.ServiceID, "subject", subject, "error", err)
@@ -1018,12 +1073,17 @@ func (s *Service) chainAfterBackup(ctx context.Context, backupID string, order a
 
 // deploymentLinks : la sauvegarde d'avant, puis l'ordre. Le maillon de l'ordre
 // porte la première étape de l'ordre (« Fichiers écrits ») : la frise du geste
-// se lit sans clé de plus. started reçoit l'envoi de la sauvegarde, une fois.
-func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, afterSent func(context.Context, action.Run), started chan<- linkStart) []action.Link {
+// se lit sans clé de plus. started reçoit l'envoi de la sauvegarde, une fois ;
+// noted retient son run jusqu'à l'envoi de l'ordre (ordered), qui écrit la
+// version pending : elle rend ensuite son propre run.
+func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, afterSent func(context.Context, action.Run), started chan<- linkStart, noted func(action.Run), ordered func()) []action.Link {
 	return []action.Link{{
 		Key: step.DeployBackupBefore,
 		Send: func(ctx context.Context) (action.Run, error) {
 			run, err := s.backups.RunBeforeDeploy(ctx, backupID)
+			if err == nil {
+				noted(run)
+			}
 			started <- linkStart{run: run, err: err}
 			return run, err
 		},
@@ -1031,7 +1091,9 @@ func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, af
 	}, {
 		Key: step.DeployFiles,
 		Send: func(ctx context.Context) (action.Run, error) {
-			return s.sendOrder(ctx, order, afterSent)
+			run, err := s.sendOrder(ctx, order, afterSent)
+			ordered()
+			return run, err
 		},
 		Judge: succeededLink,
 	}}

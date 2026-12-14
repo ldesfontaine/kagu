@@ -338,6 +338,11 @@ type Result struct {
 	// RobotsTag : l'en-tête X-Robots-Tag de la réponse, que le verdict d'une
 	// adresse lit (R-D5-20) ; il ne voyage ni ne s'écrit.
 	RobotsTag string `json:"-"`
+	// LocationHost : l'hôte de l'en-tête Location d'une redirection non
+	// suivie, texte d'un tiers nettoyé et borné ; vide sans Location ou pour
+	// un chemin relatif. Le verdict d'une adresse SSO le lit ; il ne voyage
+	// ni ne s'écrit.
+	LocationHost string `json:"-"`
 	// Replayed marque ce qui a attendu une reconnexion : écrit dans
 	// l'histoire, mais pas de quoi bouger l'état ni les compteurs.
 	Replayed bool `json:"replayed,omitempty"`
