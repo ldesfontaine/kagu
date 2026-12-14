@@ -25,3 +25,16 @@ func TestRegisterRead_ClosedSaysWhyAndCarriesNoBox(t *testing.T) {
 		}
 	}
 }
+
+// Une route servie n'a qu'un seul registre : un verbe ne reprend pas celle
+// d'une lecture, comme RegisterRead refuse celle d'un verbe.
+func TestRegister_RefusesTheRouteOfAReading(t *testing.T) {
+	v := valid()
+	registry := &Registry{}
+	if err := registry.RegisterRead(Reading{ID: "thing.read", Route: v.Route, Token: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Register(v); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("got %v, want ErrDuplicate", err)
+	}
+}

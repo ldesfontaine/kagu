@@ -438,10 +438,10 @@ type ActionResult struct {
 	// restic.external.provision chez un serveur SFTP, réussi ou non ; absentes
 	// pour les autres ordres.
 	SFTP *ExternalSFTPReport `json:"sftp,omitempty"`
-	// Les dernières lignes de journal des conteneurs en défaut d'une montée
-	// de version revenue en arrière, valeurs de l'.env masquées ; absent pour
-	// les autres ordres.
-	Journal []string `json:"journal,omitempty"`
+	// Les captures de journal des unités en défaut d'un ordre qui a échoué
+	// (déploiement, montée revenue en arrière, santé), valeurs de l'.env
+	// masquées par l'agent ; absentes pour les autres ordres.
+	LogCaptures []LogCapture `json:"log_captures,omitempty"`
 	// Ce que la version d'un docker.deploy ou d'un docker.update garde de ce
 	// qui a tourné ; absent pour les autres ordres, et pour un ordre refusé
 	// avant toute écriture.
@@ -489,12 +489,6 @@ const (
 
 // MaxEnvNames : les noms de l'.env qu'un rapport porte au plus.
 const MaxEnvNames = 128
-
-// Ce qu'un journal de montée ratée porte au plus : vingt lignes, deux Kio.
-const (
-	MaxJournalLines = 20
-	MaxJournalBytes = 2 << 10
-)
 
 // OutputLine est une ligne de la sortie d'un ordre ; stream vaut « stdout »
 // ou « stderr ».

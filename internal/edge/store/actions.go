@@ -198,6 +198,11 @@ func (db *DB) ApplyRunResult(ctx context.Context, machineID string, result actio
 				return err
 			}
 		}
+		if run.ServiceID != "" {
+			if err := insertLogCaptures(ctx, tx, run.ServiceID, machineID, result.LogCaptures); err != nil {
+				return err
+			}
+		}
 		run.RestoreRefused, err = settleRelease(ctx, tx, run, result.Deploy, finishedAt)
 		return err
 	})

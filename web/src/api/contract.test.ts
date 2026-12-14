@@ -1650,6 +1650,7 @@ const contract: Record<string, Shape<unknown>> = {
       token_name: value,
       on_behalf_of: value,
       body: dictionaryOf(value),
+      fields: shape("VerbRequestField", { name: value, label: value, value: value }),
       adds: modelAdds,
       declaration: shape<Declaration>("Declaration", {
         redefines: declarationField,
