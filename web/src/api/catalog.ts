@@ -1,5 +1,5 @@
 import { useResource, type Resource } from "../hooks/useResource";
-import { api, segment } from "./client";
+import { api, segment, type RefusalFix } from "./client";
 import type { Category } from "./directory";
 import { bytesToBase64 } from "../lib/base64";
 import { route } from "./routes";
@@ -20,6 +20,9 @@ export interface CatalogModel {
   category: Category;
   nature: string;
   source: ModelSource;
+  // L'adresse de l'icône sur l'interface (R-D6-15), vide sans icône : la tuile
+  // garde l'initiale.
+  icon: string;
 }
 
 export interface CatalogList {
@@ -143,4 +146,96 @@ export function previewCatalogImport(archive: File): Promise<CatalogImport> {
 
 export function importCatalog(archive: File, confirmHash: string): Promise<CatalogImport> {
   return send(archive, confirmHash);
+}
+
+// L'assistant d'un modèle (D6 §5, R-D6-6) : quatre champs préremplis par le
+// serveur, et sous « Plus de réglages » le nom du service et la machine. Le
+// serveur dit tout (le projet, « production », l'adresse, « Ne pas indexer »,
+// le nom pris en -2, les machines grisées) ; l'écran l'affiche.
+
+// Un champ à choix : sa valeur préremplie, si elle existe déjà, ce qu'on peut
+// choisir ; fixed : le modèle est rangé d'office, le champ n'est pas offert.
+export interface AssistantField {
+  value: string;
+  exists: boolean;
+  choices: string[];
+  fixed: boolean;
+}
+
+export interface AssistantTyped {
+  name: string;
+  required: boolean;
+  open: boolean;
+}
+
+// Une machine où le modèle peut se déclarer ; usable faux : grisée, avec la
+// clé de sa raison et, pour un droit absent, de quoi le lever.
+export interface AssistantMachine {
+  id: string;
+  name: string;
+  usable: boolean;
+  reason: string;
+  fix: RefusalFix | null;
+}
+
+export interface Assistant {
+  model_digest: string;
+  project: AssistantField;
+  environment: AssistantField;
+  address: { value: string; no_index: boolean };
+  secrets: { drawn: string[]; typed: AssistantTyped[] };
+  more: { service_name: string; choose_machine: boolean; machine: string; machines: AssistantMachine[] };
+  folder: string;
+}
+
+// Ce que la personne a changé des champs préremplis : null, elle n'y a pas
+// touché, le serveur garde la main.
+export interface AssistantQuery {
+  machine: string;
+  project: string | null;
+  environment: string | null;
+}
+
+export function useAssistant(name: string, query: AssistantQuery): Resource<Assistant> {
+  return useResource<Assistant>(() => {
+    const params = new URLSearchParams();
+    if (query.machine !== "") {
+      params.set("machine", query.machine);
+    }
+    if (query.project !== null) {
+      params.set("project", query.project);
+    }
+    if (query.environment !== null) {
+      params.set("environment", query.environment);
+    }
+    const text = params.toString();
+    return `${catalogPath}/${segment(name)}/assistant${text === "" ? "" : `?${text}`}`;
+  });
+}
+
+// Ce que l'installation envoie : les noms que la personne a tapés ou laissés
+// (un champ vide : « sans y toucher »), et les secrets qu'elle saisit.
+export interface InstallRequest {
+  model: string;
+  model_digest: string;
+  machine_id: string;
+  project: string;
+  environment: string;
+  address: string;
+  name: string;
+  secrets: Record<string, string>;
+}
+
+// Ce que l'installation a écrit : l'écran de fin ne recalcule rien.
+export interface Installed {
+  service: { id: string; name: string };
+  project: { id: string; name: string; created: boolean };
+  environment: { id: string; name: string; main: boolean; created: boolean };
+  folder: string;
+  address: string;
+  no_index: boolean;
+}
+
+export function installModel(request: InstallRequest): Promise<Installed> {
+  return api.send<Installed>(route("POST /api/catalog/install"), request);
 }

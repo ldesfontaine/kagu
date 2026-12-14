@@ -16,6 +16,12 @@ const contentSecurityPolicy = "default-src 'none'; " +
 	"frame-ancestors 'none'; " +
 	"base-uri 'none'"
 
+// iconPolicy est la politique d'une icône ouverte seule dans un onglet
+// (R-D6-15) : rien ne s'y exécute, même un SVG qui porte un script. Elle
+// remplace celle de l'interface, que securityHeaders a posée avant le handler.
+// L'icône ne s'affiche que par une balise <img>, qui n'exécute rien non plus.
+const iconPolicy = "default-src 'none'; sandbox"
+
 // La même politique, sauf frame-ancestors : la page de statut publique
 // se met dans le cadre d'un portail ou d'une documentation. Elle seule :
 // elle ne porte aucun bouton, il n'y a rien à y détourner par un clic ;

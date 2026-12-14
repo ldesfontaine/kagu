@@ -1,4 +1,5 @@
 import { useResource, type Resource } from "../hooks/useResource";
+import type { ModelAdds } from "./catalog";
 import { api } from "./client";
 import { route } from "./routes";
 
@@ -21,6 +22,9 @@ export interface VerbRequest {
   // Pour service.declare, ce que la confirmation changerait, classé par le
   // serveur ; null pour un autre verbe, ou un corps qui ne se lit pas.
   declaration: Declaration | null;
+  // Pour catalog.install, « Ce que ça ajoute » du modèle demandé, calculé à
+  // la lecture ; null sinon, ou si le modèle n'existe plus.
+  adds: ModelAdds | null;
   created_at: string;
   expires_at: string;
 }

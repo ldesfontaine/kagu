@@ -231,6 +231,10 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID st
 	if err != nil || holds {
 		return objectID, holds, err
 	}
+	if offered.ID == verb.InstallCatalog {
+		holds, err = s.installEntersTheBase(r, projects)
+		return objectID, holds, err
+	}
 	return objectID, entersTheBase(r, offered, projects), nil
 }
 

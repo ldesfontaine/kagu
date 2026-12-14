@@ -17,7 +17,7 @@ vi.mock("../api/catalog", async (importOriginal) => ({
 }));
 
 function model(over: Partial<CatalogModel>): CatalogModel {
-  return { name: "nextcloud", version: 5, title: "Nextcloud", summary: "Vos fichiers.", category: "files", nature: "application", source: "release", ...over };
+  return { name: "nextcloud", version: 5, title: "Nextcloud", summary: "Vos fichiers.", category: "files", nature: "application", source: "release", icon: "", ...over };
 }
 
 function render(): string {

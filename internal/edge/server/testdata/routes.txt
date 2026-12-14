@@ -73,6 +73,8 @@ GET /api/containers/{id}/logs/stream
 GET /api/directory/services
 GET /api/catalog
 GET /api/catalog/{name}
+GET /api/catalog/{name}/assistant
+GET /api/catalog/{name}/icon
 POST /api/catalog/install
 POST /api/catalog/import
 POST /api/directory/services

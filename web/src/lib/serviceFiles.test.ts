@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { ServiceFile, ServiceRequest } from "../api/directory";
-import { fileKeyOf, fileNameOf, replaceWithReference, secretLinesOf, variableNameFor, withFiles } from "./serviceFiles";
+import { fileKeyOf, fileNameOf, rememberRead, replaceWithReference, secretLinesOf, variableNameFor, withFiles } from "./serviceFiles";
 
 const reference = "{{kagu:%s}}";
 
@@ -77,7 +77,7 @@ const files = [file("app", "a.conf", "A"), file("app", "b.conf", "B"), file("db"
 
 describe("withFiles", () => {
   test("modifier : l'unité porte tous ses fichiers, chacun avec l'empreinte lue, le modifié avec son nouveau texte", () => {
-    const sent = withFiles(request, "app", files, { kind: "change", name: "a.conf", content: "A2" });
+    const sent = withFiles(request, "app", files, { kind: "change", name: "a.conf", content: "A2", readSha256: "sha-a.conf" });
     expect(sent.units[0]).toMatchObject({
       files: [
         { name: "a.conf", path: "/etc/a.conf", content: "A2", read_sha256: "sha-a.conf" },
@@ -85,6 +85,16 @@ describe("withFiles", () => {
       ],
     });
     expect(sent.units[1]).not.toHaveProperty("files");
+  });
+
+  test("R-D4-7 : le fichier modifié part avec l'empreinte du texte sur lequel l'édition est partie, pas celle de la liste relue", () => {
+    const sent = withFiles(request, "app", files, { kind: "change", name: "a.conf", content: "A2", readSha256: "sha-opened" });
+    expect(sent.units[0]).toMatchObject({
+      files: [
+        { name: "a.conf", content: "A2", read_sha256: "sha-opened" },
+        { name: "b.conf", read_sha256: "sha-b.conf" },
+      ],
+    });
   });
 
   test("ajouter : le fichier neuf part d'une empreinte vide", () => {
@@ -110,4 +120,11 @@ describe("withFiles", () => {
 
 test("fileKeyOf : l'unité puis le nom", () => {
   expect(fileKeyOf({ unit: "app", name: "a.conf" })).toBe("app/a.conf");
+});
+
+test("R-D4-7 : l'empreinte retenue est celle du premier caractère tapé, une liste relue ensuite ne la change pas", () => {
+  const first = rememberRead({}, "app/a.conf", "sha-opened");
+  const afterReload = rememberRead(first, "app/a.conf", "sha-by-b");
+  expect(afterReload["app/a.conf"]).toBe("sha-opened");
+  expect(rememberRead(first, "app/b.conf", "sha-b")).toEqual({ "app/a.conf": "sha-opened", "app/b.conf": "sha-b" });
 });

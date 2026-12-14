@@ -23,6 +23,11 @@ export function modelPagePath(name: string): string {
   return `${catalogPagePath}/${encodeURIComponent(name)}`;
 }
 
+// L'assistant d'un modèle : la fenêtre de sa fiche.
+export function modelInstallPath(name: string): string {
+  return `${modelPagePath(name)}/installer`;
+}
+
 // « Nouveau service › Une image » : la porte de tout nouveau service.
 export const newServicePath = "/services/nouveau";
 
