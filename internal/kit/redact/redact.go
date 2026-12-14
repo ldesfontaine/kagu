@@ -6,6 +6,7 @@ package redact
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strconv"
@@ -22,7 +23,10 @@ const (
 
 // Secrets rend les formes à masquer de ces valeurs, les plus longues
 // d'abord. Une valeur d'au moins MinSecretBytes se masque en clair, en URL,
-// en base64 et citée comme Compose la cite (%q). Une valeur sur plusieurs
+// en base64 entier, en cœur base64 (aux trois alignements, standard et URL :
+// la valeur citée au milieu d'un texte ne tombe pas toujours sur une frontière
+// de trois octets, « Basic base64("app:"+v) » par exemple), citée comme Compose
+// la cite (%q) et telle qu'un corps JSON l'écrit. Une valeur sur plusieurs
 // lignes compte entière et ligne par ligne, car Compose les cite séparément.
 func Secrets(values []string) []string {
 	var secrets []string
@@ -30,14 +34,21 @@ func Secrets(values []string) []string {
 		if len(value) < MinSecretBytes {
 			return
 		}
-		for _, form := range []string{
+		forms := []string{
 			value,
 			url.QueryEscape(value),
 			url.PathEscape(value),
 			base64.StdEncoding.EncodeToString([]byte(value)),
 			base64.URLEncoding.EncodeToString([]byte(value)),
 			quotedWithoutQuotes(value),
-		} {
+			jsonText(value),
+		}
+		for offset := range 3 {
+			for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+				forms = append(forms, base64Core(encoding, offset, value))
+			}
+		}
+		for _, form := range forms {
 			if !slices.Contains(secrets, form) {
 				secrets = append(secrets, form)
 			}
@@ -70,4 +81,19 @@ func Text(text string, secrets []string, marker string) string {
 func quotedWithoutQuotes(value string) string {
 	quoted := strconv.Quote(value)
 	return quoted[1 : len(quoted)-1]
+}
+
+// jsonText est la valeur telle qu'un corps JSON l'écrit : « & » y devient
+// &, et la forme en clair d'une réponse n'y serait pas vue.
+func jsonText(value string) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded[1 : len(encoded)-1])
+}
+
+// base64Core rend les caractères base64 de la valeur que le texte autour ne
+// change pas : sans ceux qui mêlent ses bits à ceux d'un octet voisin.
+func base64Core(encoding *base64.Encoding, offset int, value string) string {
+	encoded := strings.TrimRight(encoding.EncodeToString([]byte(strings.Repeat("x", offset)+value)), "=")
+	skipped := (offset*8 + 5) / 6
+	return encoded[skipped : len(encoded)-1]
 }

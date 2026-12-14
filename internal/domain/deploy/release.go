@@ -234,6 +234,37 @@ func SnapshotOf(definition directory.ServiceDefinition, addresses []agentwire.Ro
 	return snapshot, nil
 }
 
+// ProtectionPendingOf dit, pour chaque adresse, si ce qu'elle demande devant
+// son service (le SSO, l'utilisateur du mot de passe) diffère de ce que la
+// route de la version active porte (R-D5-21) : la protection n'est posée
+// qu'au déploiement. Une adresse que Kagu ne route pas n'a rien à porter ;
+// sans version active, rien n'a été posé sur la machine et rien n'attend.
+// Le résultat suit l'ordre de addresses.
+func ProtectionPendingOf(releases []Release, addresses []directory.Address) ([]bool, error) {
+	pending := make([]bool, len(addresses))
+	active, found := activeOf(releases)
+	if !found {
+		return pending, nil
+	}
+	var held releaseSnapshot
+	if err := json.Unmarshal(active.Snapshot, &held); err != nil {
+		return nil, fmt.Errorf("decode release snapshot: %w", err)
+	}
+	for index, address := range addresses {
+		if address.Kind != directory.AddressRouted {
+			continue
+		}
+		routed := agentwire.RouteAddress{}
+		if at := slices.IndexFunc(held.Addresses, func(candidate agentwire.RouteAddress) bool {
+			return candidate.Host == address.Host && candidate.Path == address.Path
+		}); at >= 0 {
+			routed = held.Addresses[at]
+		}
+		pending[index] = (routed.SSO != nil) != address.SSO || routed.BasicUser != address.BasicUser
+	}
+	return pending, nil
+}
+
 // releaseSnapshot est la forme de l'instantané : la déclaration à plat, puis
 // les adresses.
 type releaseSnapshot struct {

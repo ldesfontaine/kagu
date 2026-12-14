@@ -110,12 +110,12 @@ const okLine = { tone: "ok", reason: "", todo: null } as const;
 const idleLine = { tone: "idle", reason: "", todo: null } as const;
 const addressSamples: Address[] = [
   {
-    id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "ok",
+    id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone: "ok",
     route: null,
     verdict: { checked_at: checkedAt, name: okLine, certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" }, answer: { ...okLine, code: 200, received: "" } },
   },
   {
-    id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "warn",
+    id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone: "warn",
     route: null,
     verdict: {
       checked_at: checkedAt,
@@ -125,7 +125,7 @@ const addressSamples: Address[] = [
     },
   },
   {
-    id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "danger",
+    id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone: "danger",
     route: null,
     verdict: {
       checked_at: checkedAt,

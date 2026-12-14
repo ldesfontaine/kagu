@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 )
@@ -22,6 +23,9 @@ type addressJSON struct {
 	SSO       bool   `json:"sso"`
 	NoIndex   bool   `json:"noindex"`
 	BasicUser string `json:"basic_user"`
+	// protection_pending : ce que l'adresse demande n'est pas encore sur la
+	// route en place ; la protection se pose au prochain déploiement (R-D5-21).
+	ProtectionPending bool `json:"protection_pending"`
 	// tone : l'état de l'adresse, celui de sa pire ligne (Verdict.Tone) ; idle
 	// tant qu'elle n'a pas été vérifiée. L'écran l'affiche sans le recalculer.
 	Tone string `json:"tone"`
@@ -70,7 +74,10 @@ func (s *Server) addressesWithRoutes(ctx context.Context, service directory.Serv
 		return nil, protectionOfferJSON{}, err
 	}
 	routes := directory.RoutesOf(service, addresses, directory.ProxyProductOf(machineServices), directory.SSOOf(machineServices))
-	written := httpx.ConvertAll(addresses, addressToJSON)
+	written, err := s.addressesShown(ctx, service.ID, addresses)
+	if err != nil {
+		return nil, protectionOfferJSON{}, err
+	}
 	for index, route := range routes {
 		if route != nil {
 			written[index].Route = routeToJSON(*route)
@@ -78,6 +85,24 @@ func (s *Server) addressesWithRoutes(ctx context.Context, service directory.Serv
 	}
 	offer := directory.ProtectionOfferOf(machineServices)
 	return written, protectionOfferJSON{SSO: offer.SSO, Password: offer.Password}, nil
+}
+
+// addressesShown écrit les adresses d'un service, chacune avec ce qui attend
+// le prochain déploiement de sa protection (deploy.ProtectionPendingOf).
+func (s *Server) addressesShown(ctx context.Context, serviceID string, addresses []directory.Address) ([]addressJSON, error) {
+	releases, err := s.deploy.Releases(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := deploy.ProtectionPendingOf(releases, addresses)
+	if err != nil {
+		return nil, err
+	}
+	written := httpx.ConvertAll(addresses, addressToJSON)
+	for index := range written {
+		written[index].ProtectionPending = pending[index]
+	}
+	return written, nil
 }
 
 func routeToJSON(route directory.AddressRoute) *routeJSON {
@@ -157,7 +182,11 @@ func (s *Server) checkServiceAddresses(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, addressesResponse{Addresses: httpx.ConvertAll(addresses, addressToJSON)})
+	shown, err := s.addressesShown(r.Context(), r.PathValue("id"), addresses)
+	if s.failed(w, r, err, directory.ErrNotFound) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, addressesResponse{Addresses: shown})
 }
 
 type addressRequest struct {

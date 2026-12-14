@@ -27,19 +27,21 @@ export function emptyReachForm(): ReachFormValues {
 }
 
 // Le formulaire d'un jeton : son nom, son échéance en jours, sa portée,
-// pour l'écriture les verbes cochés, et jusqu'où ils portent.
+// pour l'écriture les verbes cochés, et jusqu'où ils portent. Les cases de
+// lecture (reads) se cochent sur toute portée.
 interface TokenFormValues extends ReachFormValues {
   name: string;
   days: number;
   scope: APITokenScope;
   verbs: string[];
+  reads: string[];
 }
 
 // L'échéance part à celle que le serveur propose, la portée à la lecture, et
-// aucun verbe n'est coché : l'opérateur choisit ce qu'il ouvre. Les verbes
+// aucun verbe ni aucune case n'est coché : l'opérateur choisit ce qu'il ouvre. Les verbes
 // portent partout tant que l'opérateur ne limite rien.
 export function emptyTokenForm(defaultDays: number): TokenFormValues {
-  return { name: "", days: defaultDays, scope: "read", verbs: [], ...emptyReachForm() };
+  return { name: "", days: defaultDays, scope: "read", verbs: [], reads: [], ...emptyReachForm() };
 }
 
 // La portée d'un jeton existant, pour la modifier.
@@ -94,18 +96,19 @@ export function reachRequestOf(values: ReachFormValues, withGuests: boolean): Re
 }
 
 // Les verbes cochés et la portée ne partent qu'avec l'écriture : repasser en
-// lecture les oublie, le serveur refuserait la demande sinon. Null si les
-// numéros d'invités tapés sont invalides.
+// lecture les oublie, le serveur refuserait la demande sinon. Les cases de
+// lecture partent sur toute portée. Null si les numéros d'invités tapés sont
+// invalides.
 export function tokenRequestOf(values: TokenFormValues): APITokenRequest | null {
   const request: APITokenRequest = { name: values.name, expires_in_days: values.days, scope: values.scope };
   if (values.scope !== "write") {
-    return request;
+    return values.reads.length === 0 ? request : { ...request, verbs: values.reads };
   }
   const reach = reachRequestOf(values, hasProxmoxVerb(values.verbs));
   if (reach === null) {
     return null;
   }
-  return { ...request, verbs: values.verbs, ...reach };
+  return { ...request, verbs: [...values.verbs, ...values.reads], ...reach };
 }
 
 export function toggleVerb(verbs: string[], id: string): string[] {
@@ -113,10 +116,11 @@ export function toggleVerb(verbs: string[], id: string): string[] {
 }
 
 // La portée et les verbes d'un jeton dans la liste : « Lecture », ou
-// « Écriture : Mettre une sonde en pause, … », ou « Écriture : aucun verbe ».
+// « Lecture : Lire les journaux », ou « Écriture : Mettre une sonde en pause,
+// … », ou « Écriture : aucun verbe ».
 export function scopeLabel(t: Translate, token: APIToken, labelOf: (id: string) => string): string {
   if (token.scope === "read") {
-    return t("api_token.scope_read");
+    return token.verbs.length === 0 ? t("api_token.scope_read") : `${t("api_token.scope_read")} : ${token.verbs.map(labelOf).join(", ")}`;
   }
   const verbs = token.verbs.length === 0 ? t("api_token.verbs_none_list") : token.verbs.map(labelOf).join(", ");
   return `${t("api_token.scope_write")} : ${verbs}`;

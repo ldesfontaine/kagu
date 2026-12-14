@@ -356,8 +356,27 @@ func TestR_D5_21_TheVerdictExpectsARefusalOnAPasswordProtectedAddress(t *testing
 			"401": {Outcome: probe.OutcomeDown, Code: &served, Reason: probe.ReasonStatus, RobotsTag: "noindex, nofollow"},
 			"2xx": {Outcome: probe.OutcomeUp, Code: &served, RobotsTag: "noindex, nofollow"},
 		}
-		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Tone == "ok" {
-			t.Fatalf("ligne Réponse %+v : une adresse à mot de passe ouverte est jugée bonne", lines.Answer)
+		lines := bench.runAddress(t, protected, verdictNow)
+		if lines.Answer.Tone != "danger" || lines.Answer.Reason != ReasonProtectionMissing {
+			t.Fatalf("ligne Réponse %+v, rouge %q attendue", lines.Answer, ReasonProtectionMissing)
+		}
+		if lines.Answer.Todo.Key != "address.todo_answer_"+ReasonProtectionMissing || len(lines.Answer.Todo.Args) != 1 {
+			t.Fatalf("phrase %+v : clé protection_missing et le seul hôte attendus", lines.Answer.Todo)
+		}
+	})
+	t.Run("401 : jamais la raison de protection absente", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = refusal("noindex, nofollow")
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Reason == ReasonProtectionMissing {
+			t.Fatalf("ligne Réponse %+v", lines.Answer)
+		}
+	})
+	t.Run("500 sur une adresse à mot de passe : phrase de statut", func(t *testing.T) {
+		broken := 500
+		bench := workingBench()
+		bench.AnswerFor = map[string]probe.Result{"401": {Outcome: probe.OutcomeDown, Code: &broken, Reason: probe.ReasonStatus}}
+		if lines := bench.runAddress(t, protected, verdictNow); lines.Answer.Reason != string(probe.ReasonStatus) {
+			t.Fatalf("ligne Réponse %+v, raison %q attendue", lines.Answer, probe.ReasonStatus)
 		}
 	})
 }
@@ -386,7 +405,8 @@ func TestR_D5_21_TheVerdictOfAnSSOAddressDoesNotFollowTheRedirect(t *testing.T) 
 	})
 	t.Run("302 vers le portail : bonne", func(t *testing.T) {
 		bench := workingBench()
-		bench.AnswerFor = map[string]probe.Result{"302,401": {Outcome: probe.OutcomeUp, Code: &redirected}}
+		bench.SSOHosts = []string{"auth.example.org"}
+		bench.AnswerFor = map[string]probe.Result{"302,401": {Outcome: probe.OutcomeUp, Code: &redirected, LocationHost: "auth.example.org"}}
 		if lines := bench.runAddress(t, guarded, verdictNow); lines.Answer.Tone != "ok" {
 			t.Fatalf("ligne Réponse %+v, bonne attendue", lines.Answer)
 		}
@@ -400,6 +420,50 @@ func TestR_D5_21_TheVerdictOfAnSSOAddressDoesNotFollowTheRedirect(t *testing.T) 
 		lines := bench.runAddress(t, guarded, verdictNow)
 		if lines.Answer.Tone != "danger" || lines.Answer.Reason != string(probe.ReasonStatus) {
 			t.Fatalf("ligne Réponse %+v, rouge %q attendue : forwardAuth manquant", lines.Answer, probe.ReasonStatus)
+		}
+	})
+}
+
+// R-D5-21 : un 302 que l'application pose elle-même (vers sa propre page de
+// connexion) ne passe pas pour celui du SSO : seul un 302 vers l'hôte d'une
+// adresse du service qui fournit sso est bon ; ailleurs, la ligne est rouge.
+func TestR_D5_21_AnSSOAddressRedirectingElsewhereThanTheSSOIsDanger(t *testing.T) {
+	guarded := Address{Host: wikiHost, Path: DefaultAddressPath, SSO: true}
+	redirected, refused := 302, 401
+	cases := []struct {
+		name         string
+		ssoHosts     []string
+		answer       probe.Result
+		wantTone     string
+		wantReason   string
+		wantTodoCode bool
+	}{
+		{"vers le SSO", []string{"auth.example.org"}, probe.Result{Outcome: probe.OutcomeUp, Code: &redirected, LocationHost: "auth.example.org"}, "ok", "", false},
+		{"vers sa propre connexion (Location relative)", []string{"auth.example.org"}, probe.Result{Outcome: probe.OutcomeUp, Code: &redirected}, "danger", ReasonSSORedirectElsewhere, true},
+		{"vers l'hôte même de l'adresse", []string{"auth.example.org"}, probe.Result{Outcome: probe.OutcomeUp, Code: &redirected, LocationHost: wikiHost}, "danger", ReasonSSORedirectElsewhere, true},
+		{"vers un tiers", []string{"auth.example.org"}, probe.Result{Outcome: probe.OutcomeUp, Code: &redirected, LocationHost: "evil.example.net"}, "danger", ReasonSSORedirectElsewhere, true},
+		{"aucun SSO connu de la machine", nil, probe.Result{Outcome: probe.OutcomeUp, Code: &redirected, LocationHost: "auth.example.org"}, "danger", ReasonSSORedirectElsewhere, true},
+		{"401 : refus sans Location", []string{"auth.example.org"}, probe.Result{Outcome: probe.OutcomeUp, Code: &refused}, "ok", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bench := workingBench()
+			bench.SSOHosts = c.ssoHosts
+			bench.AnswerFor = map[string]probe.Result{"302,401": c.answer}
+			lines := bench.runAddress(t, guarded, verdictNow)
+			if lines.Answer.Tone != c.wantTone || lines.Answer.Reason != c.wantReason {
+				t.Fatalf("ligne Réponse %+v, %s %q attendus", lines.Answer, c.wantTone, c.wantReason)
+			}
+			if c.wantTodoCode && lines.Answer.Todo.Key != "address.todo_answer_"+ReasonSSORedirectElsewhere {
+				t.Fatalf("phrase %q", lines.Answer.Todo.Key)
+			}
+		})
+	}
+	t.Run("sans SSO, la Location ne compte pas", func(t *testing.T) {
+		bench := workingBench()
+		bench.AnswerFor = map[string]probe.Result{"2xx": {Outcome: probe.OutcomeUp, Code: new(int), LocationHost: "evil.example.net"}}
+		if lines := bench.runAddress(t, Address{Host: wikiHost, Path: DefaultAddressPath}, verdictNow); lines.Answer.Tone != "ok" {
+			t.Fatalf("ligne Réponse %+v", lines.Answer)
 		}
 	})
 }
