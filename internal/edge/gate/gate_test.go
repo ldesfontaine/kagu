@@ -70,7 +70,7 @@ func newBench(t *testing.T, rights string) *bench {
 			return nil
 		},
 		// Le geste de l'essai naît d'un ordre agent.ping et note ce qu'il a servi.
-		Handlers: map[string]Handler{GestureShell: {Kind: agentwire.KindAgentPing, Serve: func(_ context.Context, call Call) string {
+		Handlers: map[string]Handler{GestureShell: {Kinds: []agentwire.Kind{agentwire.KindAgentPing}, Serve: func(_ context.Context, call Call) string {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			b.served = append(b.served, call.Verdict.Body.RunID)
@@ -298,12 +298,12 @@ func TestR_A5_3_TheGateJudgesTheSignedOrderItself(t *testing.T) {
 	rightless := b.ping("run-right")
 	rightless.Kind = agentwire.KindAgentUpdate
 	rightless.Params = json.RawMessage(`{"version":"v0.0.2","parcel":"p","binary":"b","files":[]}`)
-	b.options.Handlers[GestureShell] = Handler{Kind: agentwire.KindAgentUpdate, Serve: b.options.Handlers[GestureShell].Serve}
+	b.options.Handlers[GestureShell] = Handler{Kinds: []agentwire.Kind{agentwire.KindAgentUpdate}, Serve: b.options.Handlers[GestureShell].Serve}
 	got := b.ask(shell(b.sign(rightless, b.private)))
 	if !strings.HasPrefix(got.Result, RefusedResult(agentwire.ReasonRightMissing)) {
 		t.Fatalf("an order without its right: %q", got.Result)
 	}
-	b.options.Handlers[GestureShell] = Handler{Kind: agentwire.KindAgentPing, Serve: b.options.Handlers[GestureShell].Serve}
+	b.options.Handlers[GestureShell] = Handler{Kinds: []agentwire.Kind{agentwire.KindAgentPing}, Serve: b.options.Handlers[GestureShell].Serve}
 
 	// Un ordre d'un autre genre que celui du geste, dont la politique porte le droit.
 	holder := newBench(t, "agent.update")

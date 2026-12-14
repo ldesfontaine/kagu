@@ -1,0 +1,114 @@
+# WordPress et sa base MariaDB (D6, modèle 6). Il naît installé : le compte
+# d'administration est créé par la commande de premier démarrage, avec le mot
+# de passe saisi dans l'assistant (R-D6-14 a). Les inscriptions restent
+# fermées (réglage par défaut de wp_install).
+model: 1
+name: wordpress
+version: 1
+title: WordPress
+summary: Site web et blog, avec sa base MariaDB.
+category: web
+nature: application
+needs: { memory: 512M, disk: 2G }
+service:
+  variables:
+    # Un seul secret tiré, écrit sous les deux noms que les deux images lisent.
+    - name: WORDPRESS_DB_PASSWORD
+      birth: generated
+      generator: password
+      length: 32
+      aliases: [MARIADB_PASSWORD]
+      required: true
+      help: Mot de passe de la base, tiré sur la machine.
+    # Le seul mot de passe qu'on tape : celui du compte d'administration.
+    - name: WORDPRESS_ADMIN_PASSWORD
+      birth: typed
+      required: true
+      help: Mot de passe du compte d'administration de WordPress.
+  first_start:
+    unit: wordpress
+    command: [php, /etc/kagu/install.php]
+  units:
+    - name: db
+      image: docker.io/library/mariadb
+      version: "11.8.10"
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      env:
+        MARIADB_DATABASE: wordpress
+        MARIADB_USER: wordpress
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      data:
+        - name: db
+          path: /var/lib/mysql
+      health:
+        test: [healthcheck.sh, --connect, --innodb_initialized]
+        interval: 10
+        timeout: 5
+        retries: 10
+        start_period: 30
+    - name: wordpress
+      image: docker.io/library/wordpress
+      version: "6.9.4-apache"
+      digest: sha256:5d2c212561c4b5442ebc4d98933a9cbadcf3dee8888ed3fd9ed44667c27cc905
+      expose: ["80"]
+      depends_on: [db]
+      env:
+        WORDPRESS_DB_HOST: db
+        WORDPRESS_DB_NAME: wordpress
+        WORDPRESS_DB_USER: wordpress
+        WORDPRESS_ADMIN_USER: admin
+        WORDPRESS_ADMIN_EMAIL: admin@example.invalid
+        WORDPRESS_CONFIG_EXTRA: "require_once('/etc/kagu/proxy.php');"
+      env_help:
+        WORDPRESS_ADMIN_USER: Nom du compte d'administration créé au premier démarrage.
+        WORDPRESS_ADMIN_EMAIL: Adresse du compte d'administration ; à changer dans WordPress.
+      data:
+        - name: site
+          path: /var/www/html
+      health:
+        test: [curl, -fs, -o, /dev/null, "http://127.0.0.1/wp-login.php"]
+        interval: 15
+        timeout: 5
+        retries: 10
+        start_period: 30
+      conf_dir: /etc/kagu
+      files:
+        - name: proxy.php
+          content: |
+            <?php
+            // Derrière le proxy, l'adresse du site est celle de la requête : le
+            // modèle ne la connaît pas.
+            if (isset($_SERVER['HTTP_HOST'])) {
+                $scheme = ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' ? 'https' : 'http';
+                if ($scheme === 'https') {
+                    $_SERVER['HTTPS'] = 'on';
+                }
+                define('WP_HOME', $scheme . '://' . $_SERVER['HTTP_HOST']);
+                define('WP_SITEURL', WP_HOME);
+            }
+        - name: install.php
+          content: |
+            <?php
+            // Premier démarrage : crée le compte d'administration, une fois. Le mot
+            // de passe vient de l'environnement (le .env), jamais d'une ligne de
+            // commande.
+            $_SERVER['HTTP_HOST'] = 'localhost';
+            define('WP_INSTALLING', true);
+            require '/var/www/html/wp-load.php';
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+            if (is_blog_installed()) {
+                exit(0);
+            }
+            $result = wp_install(
+                'WordPress',
+                getenv('WORDPRESS_ADMIN_USER'),
+                getenv('WORDPRESS_ADMIN_EMAIL'),
+                false,
+                '',
+                getenv('WORDPRESS_ADMIN_PASSWORD')
+            );
+            if (is_wp_error($result)) {
+                fwrite(STDERR, $result->get_error_message() . "\n");
+                exit(1);
+            }

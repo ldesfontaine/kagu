@@ -136,26 +136,19 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 	}
 }
 
-// Deux branches qui réservent le même numéro ne se heurtent pas dans git
-// (les noms diffèrent) : sur une base neuve la seconde échoue, sur une base
-// existante elle est sautée sans erreur. Le test le voit avant la fusion.
-func TestMigrations_NumbersAreWellFormedAndUnique(t *testing.T) {
+// Le nom fait le numéro : trois chiffres, un sujet en minuscules. Deux
+// fichiers au même numéro sont refusés par migrationFiles à l'ouverture
+// (TestMigrations_OneFilePerVersion).
+func TestMigrations_NamesAreWellFormed(t *testing.T) {
 	names, err := migrationFiles()
 	if err != nil {
 		t.Fatal(err)
 	}
 	pattern := regexp.MustCompile(`^(\d{3})_[a-z0-9_]+\.sql$`)
-	seen := map[int]string{}
 	for _, name := range names {
 		if !pattern.MatchString(name) {
 			t.Errorf("%s : le nom doit être NNN_sujet.sql", name)
-			continue
 		}
-		version := migrationVersion(name)
-		if other, taken := seen[version]; taken {
-			t.Errorf("le numéro %03d est pris deux fois : %s et %s", version, other, name)
-		}
-		seen[version] = name
 	}
 }
 

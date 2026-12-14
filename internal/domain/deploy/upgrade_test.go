@@ -831,7 +831,7 @@ func TestDeployImages_RefusesAHostileOrUnknownImageWithoutWriting(t *testing.T) 
 		want   error
 	}{
 		"no unit":           {map[string]deploy.Image{}, directory.ErrVersionInvalid},
-		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, directory.ErrUnitNotFound},
+		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, deploy.ErrUnitUnknown},
 		"empty version":     {map[string]deploy.Image{dbUnitID: {}}, directory.ErrVersionInvalid},
 		"latest":            {map[string]deploy.Image{dbUnitID: {Version: "latest"}}, directory.ErrVersionLatest},
 		"a digest as tag":   {map[string]deploy.Image{dbUnitID: {Version: "16.5@" + newDigest}}, directory.ErrVersionInvalid},
@@ -936,5 +936,21 @@ func TestR_D3_8_AnUpgradeIsNotRefusedOnAVariableNeverSeen(t *testing.T) {
 	}
 	if len(w.sentJSON) != 1 {
 		t.Fatalf("%d orders left, want 1", len(w.sentJSON))
+	}
+}
+
+// Les images d'un jeton se disent par nom d'unité ; un nom que le service ne
+// déclare pas est refusé, et aucun ne passe pour un identifiant.
+func TestImagesOfUnitNames_TranslatesNamesAndRefusesAnUnknownOne(t *testing.T) {
+	_, w := upgradeBench(t, nil)
+
+	got, err := deploy.ImagesOfUnitNames(w.service, map[string]deploy.Image{"db": {Version: "16.5"}})
+	if err != nil || len(got) != 1 || got[dbUnitID].Version != "16.5" {
+		t.Fatalf("by name: %v, %v", got, err)
+	}
+	for _, name := range []string{"cache", dbUnitID} {
+		if _, err := deploy.ImagesOfUnitNames(w.service, map[string]deploy.Image{name: {Version: "1.0"}}); !errors.Is(err, deploy.ErrUnitUnknown) {
+			t.Errorf("%q: got %v, want ErrUnitUnknown", name, err)
+		}
 	}
 }
