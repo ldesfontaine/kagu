@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ldesfontaine/kagu/internal/view/manifest"
 )
 
 // PREP T08-04 : les gardes « une logique, une définition » du ticket. Elles
@@ -133,23 +135,20 @@ func TestR_D6_15_EveryOfficialIconHasItsSourceInTheNoticeAndKeepsItsBounds(t *te
 }
 
 // R-D6-14 : aucun modèle officiel ne laisse le premier compte au premier
-// venu : chacun dit comment (« installed » : il naît installé, avec un secret
-// saisi requis ; « warns » : l'écran de fin et la tuile avertissent). Le nom
-// de la clé est proposé (P8). Saute tant qu'aucun modèle officiel n'existe
-// (T08-06 et suivants).
+// venu. Le lecteur (manifest.ReadModel) ne connaît qu'une clé, `first_account:
+// open` (b : l'écran de fin et la tuile avertissent) ; sans elle, le modèle
+// naît installé (a), et c'est le test de ce modèle qui le prouve (Forgejo :
+// TestR_D6_14_ForgejoCreatesItsAdministratorByFirstStartNotPreDeploy). Ici : chaque
+// modèle officiel se lit sans refus, donc ne dit rien d'autre que ces deux cas.
+// Saute tant qu'aucun modèle officiel n'existe.
 func TestR_D6_14_EveryOfficialModelSaysHowItsFirstAccountIsClosed(t *testing.T) {
 	models := officialModels(t)
 	if len(models) == 0 {
 		t.Skip("PREP T08-04 : en attente du code (aucun modèle officiel avant T08-06)")
 	}
-	pattern := regexp.MustCompile(`(?m)^first_account:\s*(installed|warns)\b`)
 	for _, name := range models {
-		content, err := os.ReadFile(filepath.Join(catalogRoot(), name, "model.yml"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !pattern.Match(content) {
-			t.Errorf("catalog/%s/model.yml does not say how its first account is closed (first_account: installed|warns)", name)
+		if _, problems, err := manifest.ReadModel(filepath.Join(catalogRoot(), name)); err != nil || len(problems) > 0 {
+			t.Errorf("catalog/%s/model.yml is not read (first_account: open, or no key): %v %+v", name, err, problems)
 		}
 	}
 }

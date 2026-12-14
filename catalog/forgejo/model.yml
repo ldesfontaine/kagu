@@ -1,0 +1,81 @@
+model: 1
+name: forgejo
+version: 1
+title: Forgejo
+summary: "Forge Git auto-hébergée : dépôts, tickets, demandes de fusion."
+category: tools
+nature: application
+needs: { memory: 512M, disk: 2G }
+service:
+  variables:
+    # Une valeur tirée sur la machine, sous les trois noms que lisent la base
+    # et Forgejo : ni l'une ni l'autre ne la montre à personne.
+    - name: DB_PASSWORD
+      birth: generated
+      generator: password
+      length: 32
+      aliases: [POSTGRES_PASSWORD, FORGEJO__database__PASSWD]
+    - name: FORGEJO__security__SECRET_KEY
+      birth: generated
+      generator: hex
+      length: 64
+    # Le seul secret saisi : celui du compte d'administration (R-D6-14).
+    - name: FORGEJO_ADMIN_PASSWORD
+      birth: typed
+      required: true
+      help: Mot de passe du compte d'administration, créé au premier démarrage.
+  first_start:
+    unit: app
+    # Forgejo refuse de tourner en root : su-exec passe au compte git. Le mot
+    # de passe est lu dans l'environnement du conteneur, jamais dans la ligne.
+    command:
+      - su-exec
+      - git
+      - sh
+      - -c
+      - exec forgejo admin user create --admin --username "$FORGEJO_ADMIN_USER" --email "$FORGEJO_ADMIN_EMAIL" --password "$FORGEJO_ADMIN_PASSWORD" --must-change-password=false
+  units:
+    - name: db
+      image: docker.io/library/postgres
+      version: "17.7-alpine"
+      digest: sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2
+      env:
+        POSTGRES_USER: forgejo
+        POSTGRES_DB: forgejo
+      data: [{ name: data, path: /var/lib/postgresql/data }]
+      health:
+        test: [pg_isready, -U, forgejo, -d, forgejo]
+        interval: 10
+        timeout: 5
+        retries: 5
+        start_period: 20
+    - name: app
+      image: codeberg.org/forgejo/forgejo
+      version: "17.0.2"
+      digest: sha256:879f4f10a98e3e167b32cde5f7ae3af0163d50bfacf567559a27a0e95a95670c
+      # SSH de Git : 2222 sur la machine, 22 dans le conteneur. Le 22 de la
+      # machine est celui de son propre SSH.
+      ports: ["2222:22"]
+      expose: ["3000"]
+      depends_on: [db]
+      data: [{ name: data, path: /data }]
+      env:
+        FORGEJO_ADMIN_USER: administrator
+        FORGEJO_ADMIN_EMAIL: "administrator@${address}"
+        FORGEJO__database__DB_TYPE: postgres
+        FORGEJO__database__HOST: "db:5432"
+        FORGEJO__database__NAME: forgejo
+        FORGEJO__database__USER: forgejo
+        FORGEJO__server__DOMAIN: "${address}"
+        FORGEJO__server__SSH_DOMAIN: "${address}"
+        FORGEJO__server__SSH_PORT: "2222"
+        FORGEJO__server__ROOT_URL: "https://${address}/"
+        # L'assistant d'installation est fermé, et personne ne s'inscrit seul.
+        FORGEJO__security__INSTALL_LOCK: "true"
+        FORGEJO__service__DISABLE_REGISTRATION: "true"
+      health:
+        test: [curl, -fsS, "http://127.0.0.1:3000/api/healthz"]
+        interval: 30
+        timeout: 5
+        retries: 5
+        start_period: 60
