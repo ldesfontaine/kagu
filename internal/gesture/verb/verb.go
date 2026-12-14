@@ -60,6 +60,10 @@ type Verb struct {
 	Audit       audit.Action
 	Also        []Form
 	Bounded     bool
+	// VersionsOnly : un champ du corps que Body ne déclare pas n'est pas un
+	// corps illisible (400), c'est un corps qui demande plus que des versions :
+	// le handler du verbe le refuse 422 (R-D8-12), après la portée.
+	VersionsOnly bool
 	// Into : là où le verbe range son objet, nommé par le corps (service.move
 	// range un service dans un environnement) ; vide sinon. Une portée juge
 	// le départ, Target, et l'arrivée.
@@ -145,6 +149,11 @@ const DeclareService = "service.declare"
 // juge par la même différence, de la version active à la visée
 // (internal/domain/deploy, RevertChangesOf).
 const RevertService = "service.revert"
+
+// DeployService déploie un service : sa déclaration telle quelle, ou après
+// avoir changé la version et l'empreinte d'unités déjà déclarées (D8).
+// Niveau 1 : le corps d'un jeton ne porte que des versions (R-D8-12).
+const DeployService = "service.deploy"
 
 // Routes rend le verbe tel que chacune de ses routes le voit : la première,
 // puis celles de Also, chacune avec ses segments et sa cible, nommée par {id}

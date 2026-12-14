@@ -373,6 +373,20 @@ func (s *Service) Deploy(ctx context.Context, serviceID string, variables map[st
 	return s.send(ctx, serviceID, orderSecret{variables: variables}, label, false, withoutBackup, nil)
 }
 
+// DeployDeclared déploie la déclaration telle quelle (R-D8-1) : le premier
+// geste pour un service jamais déployé, le redéploiement sinon. Le geste est
+// rejugé par send ; l'.env de la machine reste.
+func (s *Service) DeployDeclared(ctx context.Context, serviceID string) (action.Run, error) {
+	declared, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, err
+	}
+	if isDeployed(declared) {
+		return s.Redeploy(ctx, serviceID, nil, "", false)
+	}
+	return s.Deploy(ctx, serviceID, nil, "", false)
+}
+
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. Sans variables, l'.env de la machine reste où il est.
 func (s *Service) Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error) {
@@ -558,6 +572,21 @@ func (s *Service) judgeImagesDeploy(ctx context.Context, serviceID string) (Plan
 	return plan, nil
 }
 
+// ImagesOfUnitNames traduit des images données par nom d'unité (le corps d'un
+// jeton, D8) en images par identifiant d'unité, celles que DeployImages
+// prend. Un nom que le service ne déclare pas est ErrUnitUnknown.
+func ImagesOfUnitNames(service directory.Service, byName map[string]Image) (map[string]Image, error) {
+	byID := make(map[string]Image, len(byName))
+	for name, image := range byName {
+		index := slices.IndexFunc(service.Units, func(unit directory.Unit) bool { return unit.Name == name })
+		if index < 0 {
+			return nil, ErrUnitUnknown
+		}
+		byID[service.Units[index].ID] = image
+	}
+	return byID, nil
+}
+
 // imagePinsOf juge les images demandées et les rend dans l'ordre des unités
 // du service : une unité du service, conteneur, et une image de la forme que
 // l'annuaire admet (directory.CheckImage). Rien à changer est une erreur de
@@ -581,7 +610,7 @@ func imagePinsOf(service directory.Service, images map[string]Image) ([]containe
 		pins = append(pins, container.UnitImage{UnitID: unit.ID, Version: image.Version, Digest: image.Digest})
 	}
 	if len(pins) != len(images) {
-		return nil, directory.ErrUnitNotFound
+		return nil, ErrUnitUnknown
 	}
 	return pins, nil
 }

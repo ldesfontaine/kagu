@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/ldesfontaine/kagu/internal/edge/gate"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -41,7 +43,7 @@ var producedName = agentwire.BackupFileName(producedPrefix, orderNow)
 // un producteur sans lancer vzdump. exit, s'il y en a un, est son échec.
 func echoProducer(content []byte, stderr []string, exit error) producer {
 	return producer{
-		validTarget: vzdumpGuest.MatchString,
+		validTarget: machine.IsVzdumpGuest,
 		run: func(_ context.Context, request producerRequest) (producerResult, error) {
 			result := producerResult{entry: producedEntry}
 			for _, line := range stderr {
@@ -621,7 +623,10 @@ func TestBackupProduce_OnlyTheFinalArchiveIsThereWhileUploading(t *testing.T) {
 	tools.producers[agentpolicy.ProducerProxmoxVzdump] = echoProducer([]byte("une archive"), nil, nil)
 	tools.freeBytes = b.runner.produce.freeBytes
 	sink := &recordingSink{dir: filepath.Join(state.Name(), "produce")}
-	job, refused := readBackupProduce(judgedOf(t, longOrder(1, agentwire.KindBackupProduce, produceParams(b.identity))), b.runner.identity.Capabilities(), tools.producers)
+	body := longOrder(1, agentwire.KindBackupProduce, produceParams(b.identity))
+	judged := judgedOf(t, body)
+	judged.Signed = b.signedOrder(t, body)
+	job, refused := readBackupProduce(judged, b.runner.identity.Capabilities(), tools.producers)
 	if refused != nil {
 		t.Fatalf("refused: %+v", refused)
 	}
@@ -702,29 +707,69 @@ func TestBackupProduce_AHugeStreamIsNeverHeldInMemory(t *testing.T) {
 	}
 }
 
-// Le producteur proxmox-vzdump demande vzdump à la porte : un vrai serveur
-// de la porte sur une socket du banc, qui lance un faux vzdump (un script qui
-// note ses arguments et son environnement). Le vrai vzdump ne se lance jamais.
+// Le producteur proxmox-vzdump demande vzdump à la porte : la vraie porte
+// (gate.Serve, son juge, ses ancres) sur une socket du banc, qui lance un faux
+// systemd-run, lequel lance un faux vzdump (un script qui note ses arguments et
+// son environnement). Le vrai vzdump ne se lance jamais.
 type fakeVzdump struct {
 	socket, record, environment string
 }
 
-func newFakeVzdump(t *testing.T, body string) fakeVzdump {
+func newFakeVzdump(t *testing.T, rig *produceRig, body string) fakeVzdump {
 	t.Helper()
 	dir := t.TempDir()
 	fake := fakeVzdump{record: filepath.Join(dir, "arguments"), environment: filepath.Join(dir, "environment")}
-	script := filepath.Join(dir, "vzdump")
-	program := "#!/bin/sh\nfor argument in \"$@\"; do printf '%s\\n' \"$argument\" >> " + fake.record + "; done\n/usr/bin/env > " + fake.environment + "\n" + body + "\n"
-	if err := writeProgram(script, []byte(program), 0o700); err != nil { // #nosec G306 -- un faux programme exécutable dans un dossier de test.
-		t.Fatal(err)
-	}
-	fake.socket = serveFakeGate(t, runVzdumpAt(script))
+	notes := "for argument in \"$@\"; do printf '%s\\n' \"$argument\" >> " + fake.record + "; done\n/usr/bin/env > " + fake.environment + "\n" + body
+	fake.socket = serveRealGate(t, rig.orderBench, gate.SystemdRunLauncher(fakeSystemdRun(t, notes)))
 	return fake
 }
 
-// serveFakeGate sert la porte sur une socket courte (moins de 108 octets) ;
-// chaque connexion passe par le vrai serveur, le pair admis.
-func serveFakeGate(t *testing.T, launch vzdumpLaunch) string {
+// fakeSystemdRun écrit un faux systemd-run : il saute ses options et le chemin
+// de vzdump, comme le vrai les passe à l'unité qu'il crée, puis joue body.
+func fakeSystemdRun(t *testing.T, body string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "systemd-run")
+	if err := writeProgram(script, []byte("#!/bin/sh\nshift 5\n"+body+"\n"), 0o700); err != nil { // #nosec G306 -- un faux programme exécutable dans un dossier de test.
+		t.Fatal(err)
+	}
+	return script
+}
+
+// serveRealGate sert la porte avec la politique de l'agent du banc : sa clé du
+// serveur, ses droits, ses ancres.
+func serveRealGate(t *testing.T, rig *orderBench, launch gate.VzdumpLauncher) string {
+	t.Helper()
+	dir := t.TempDir()
+	options := testGateOptions()
+	options.Policy = func(agentpolicy.Clock) (agentpolicy.Policy, error) {
+		identity, err := LoadIdentity(rig.stateDir)
+		if err != nil {
+			return agentpolicy.Policy{}, err
+		}
+		capabilities, err := agentpolicy.ParseCapabilities(strings.Join(identity.Rights, ","))
+		return agentpolicy.Policy{
+			MachineID: identity.MachineID, ServerKeys: [][]byte{rig.private.Public().(ed25519.PublicKey)}, Rights: capabilities, Anchors: identity.Anchors,
+		}, err
+	}
+	options.Served = gate.Served{Dir: filepath.Join(dir, "state"), Owner: options.Served.Owner}
+	options.Handlers = map[string]gate.Handler{gate.GestureVzdump: gate.VzdumpHandler(launch)}
+	return serveGate(t, options)
+}
+
+// testGateOptions est une porte qui admet le compte du test, à l'heure du banc.
+func testGateOptions() gate.Options {
+	uid := uint32(os.Getuid()) // #nosec G115 -- un uid.
+	return gate.Options{
+		Version:  "v9.9.9",
+		AgentUID: func() (uint32, error) { return uid, nil },
+		Clock:    func() agentpolicy.Clock { return agentpolicy.Clock{Now: orderNow} },
+		Served:   gate.Served{Owner: uid},
+	}
+}
+
+// serveGate sert ces options sur une socket courte (moins de 108 octets) ;
+// chaque connexion passe par gate.Serve.
+func serveGate(t *testing.T, options gate.Options) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "gt")
 	if err != nil {
@@ -746,7 +791,7 @@ func serveFakeGate(t *testing.T, launch vzdumpLaunch) string {
 			}
 			go func() {
 				defer conn.Close()
-				_ = serveVzdumpGate(ctx, conn, true, launch)
+				_ = gate.Serve(ctx, conn, options)
 			}()
 		}
 	}()
@@ -754,8 +799,8 @@ func serveFakeGate(t *testing.T, launch vzdumpLaunch) string {
 }
 
 func (f fakeVzdump) producer() producer {
-	runner := vzdumpProducer{gate: vzdumpGateClient{socket: f.socket}}
-	return producer{validTarget: vzdumpGuest.MatchString, run: runner.run}
+	runner := vzdumpProducer{gate: gateClient{socket: f.socket}}
+	return producer{validTarget: machine.IsVzdumpGuest, run: runner.run}
 }
 
 func (f fakeVzdump) arguments(t *testing.T) []string {
@@ -769,8 +814,8 @@ func (f fakeVzdump) arguments(t *testing.T) []string {
 
 func TestVzdumpProducer_AsksTheGateAndStreamsItsOutput(t *testing.T) {
 	t.Setenv("KAGU_TEST_LEAK", "ne-doit-pas-passer")
-	fake := newFakeVzdump(t, `printf 'VMA\000\377octets de vzdump' ; printf 'INFO: Starting Backup of VM 312 (qemu)\nINFO: transferred 1 GiB\n' >&2`)
 	b := newProduceRig(t)
+	fake := newFakeVzdump(t, b, `printf 'VMA\000\377octets de vzdump' ; printf 'INFO: Starting Backup of VM 312 (qemu)\nINFO: transferred 1 GiB\n' >&2`)
 	b.useProducer(fake.producer())
 	results := b.run(t, 1, produceParams(b.identity))
 	if len(results) != 2 || results[1].State != agentwire.ActionSucceeded {
@@ -812,13 +857,15 @@ func TestVzdumpProducer_NamesTheEntryAfterTheGuestType(t *testing.T) {
 		"no end of line":       {`printf 'INFO: Starting Backup of VM 312 (lxc)' >&2`, "vzdump-lxc-312-2026_10_21-12_00_00.tar.zst"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := newFakeVzdump(t, "printf 'octets'\n"+c.stderr)
+			b := newProduceRig(t)
+			fake := newFakeVzdump(t, b, "printf 'octets'\n"+c.stderr)
 			raw, err := os.CreateTemp(t.TempDir(), "raw")
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer raw.Close()
-			result, err := fake.producer().run(context.Background(), producerRequest{target: "312", raw: raw, now: orderNow})
+			order := b.signedOrder(t, longOrder(1, agentwire.KindBackupProduce, produceParams(b.identity)))
+			result, err := fake.producer().run(context.Background(), producerRequest{target: "312", order: order, raw: raw, now: orderNow})
 			if err != nil || result.entry != c.entry {
 				t.Fatalf("entry %q (%v), want %q", result.entry, err, c.entry)
 			}
@@ -829,8 +876,8 @@ func TestVzdumpProducer_NamesTheEntryAfterTheGuestType(t *testing.T) {
 // vzdump qui sort en erreur : l'ordre échoue en producer_failed, sa sortie
 // d'erreur est dans le résultat, rien n'est envoyé.
 func TestVzdumpProducer_AFailingVzdumpFailsTheOrder(t *testing.T) {
-	fake := newFakeVzdump(t, "printf 'début' ; printf 'INFO: starting\\nERROR: Backup of VM 312 failed - no such VM\\n' >&2 ; exit 3")
 	b := newProduceRig(t)
+	fake := newFakeVzdump(t, b, "printf 'début' ; printf 'INFO: starting\\nERROR: Backup of VM 312 failed - no such VM\\n' >&2 ; exit 3")
 	b.useProducer(fake.producer())
 	results := b.run(t, 1, produceParams(b.identity))
 	final := results[len(results)-1]
@@ -849,11 +896,14 @@ func TestVzdumpProducer_AFailingVzdumpFailsTheOrder(t *testing.T) {
 // Un producteur qui n'en finit pas s'arrête avec le contexte : la connexion
 // se ferme, la porte arrête vzdump, l'ordre échoue, produce/ est vide.
 func TestVzdumpProducer_ACancelledOrderStopsTheProducer(t *testing.T) {
-	fake := newFakeVzdump(t, "exec sleep 30")
 	b := newProduceRig(t)
+	fake := newFakeVzdump(t, b, "exec sleep 30")
 	tools := b.runner.produce
 	tools.producers = map[string]producer{agentpolicy.ProducerProxmoxVzdump: fake.producer()}
-	job, refused := readBackupProduce(judgedOf(t, longOrder(1, agentwire.KindBackupProduce, produceParams(b.identity))), b.runner.identity.Capabilities(), tools.producers)
+	body := longOrder(1, agentwire.KindBackupProduce, produceParams(b.identity))
+	judged := judgedOf(t, body)
+	judged.Signed = b.signedOrder(t, body)
+	job, refused := readBackupProduce(judged, b.runner.identity.Capabilities(), tools.producers)
 	if refused != nil {
 		t.Fatalf("refused: %+v", refused)
 	}
@@ -877,7 +927,7 @@ func TestVzdumpProducer_WithoutTheGateNothingRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	producer := vzdumpProducer{gate: vzdumpGateClient{socket: "/nulle/part.sock"}}
+	producer := vzdumpProducer{gate: gateClient{socket: "/nulle/part.sock"}}
 	_, err = producer.run(context.Background(), producerRequest{target: "312", raw: raw, now: orderNow})
 	if result := resultOf("run", nil, err); result.Reason != agentwire.ReasonGateMissing {
 		t.Fatalf("a producer without the gate: %+v (%v)", result, err)

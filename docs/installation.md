@@ -51,7 +51,7 @@ Les fichiers d'exemple sont dans [`docs/installation/`](installation/) :
 | [`config.toml`](installation/config.toml) | `/etc/kagu/config.toml`, toutes les clés commentées |
 | [`kagu.service`](installation/kagu.service) | `/etc/systemd/system/`, le serveur |
 | [`kagu-agent.service`](installation/kagu-agent.service) | `/etc/systemd/system/` de chaque machine, la machine Kagu comprise : le lanceur stable, qui lance l'agent sous le compte `kagu-agent` |
-| [`kagu-gate.socket`](installation/kagu-gate.socket) et [`kagu-gate@.service`](installation/kagu-gate@.service) | `/etc/systemd/system/`, la porte root : posées avec les droits qui passent par elle (`terminal.host`, `network.private`), jamais à la main |
+| [`kagu-gate.socket`](installation/kagu-gate.socket) et [`kagu-gate@.service`](installation/kagu-gate@.service) | `/etc/systemd/system/`, la porte root : posées avec les droits qui passent par elle (`terminal.host`, `network.private`, `backup.produce`), jamais à la main |
 | [`traefik-kagu.yml`](installation/traefik-kagu.yml) | Le dossier de configuration dynamique de Traefik |
 | [`compose.traefik.yml`](installation/compose.traefik.yml) | Extrait Compose d'un Traefik en conteneur qui joint Kagu sur l'hôte |
 | [`compose.mcp-maison.yml`](installation/compose.mcp-maison.yml) | `/srv/workspace/mcp-maison/compose.yml`, mcp-maison pour [brancher un agent IA](#brancher-un-agent-ia) |
@@ -1337,14 +1337,14 @@ Hors de l'adresse par défaut : `| KAGU_RELEASES='<releases_url de config.toml>'
 adresse, une commande de plus dans `runcmd` : ne le collez pas. `--yes` n'est
 admis que dans ce bloc, jamais dans la ligne d'ajout collée dans un terminal.
 
-#### `backup.produce` : la porte vzdump
+#### `backup.produce` : vzdump par la porte root
 
 Le droit `backup.produce=proxmox-vzdump` laisse l'agent d'un hôte Proxmox
 produire la sauvegarde d'une VM ou d'un conteneur avec `vzdump`. L'agent reste
 sous `kagu-agent`, dans son unité (`NoNewPrivileges=true`, jamais desserré) ;
-`vzdump` demande root. L'agent le demande donc à la **porte vzdump**, une
-socket de root que `grant` pose. Sur l'hôte, en root (sans `sudo` sur
-Proxmox : la ligne sans le préfixe) :
+`vzdump` demande root. L'agent le demande donc à la **porte root**, une socket
+de root que `grant` pose. Sur l'hôte, en root (sans `sudo` sur Proxmox : la
+ligne sans le préfixe) :
 
 ```sh
 sudo kagu agent grant backup.produce=proxmox-vzdump
@@ -1352,36 +1352,40 @@ sudo kagu agent grant backup.produce=proxmox-vzdump
 
 | Ce que `grant` pose | Pourquoi |
 | --- | --- |
-| `/etc/systemd/system/kagu-vzdump.socket` : `/run/kagu-vzdump.sock`, à root et au groupe du compte de l'agent, `0660`, deux connexions au plus | Seuls root et le compte de l'agent l'ouvrent |
-| `/etc/systemd/system/kagu-vzdump@.service` : une unité de root par connexion, qui lance le lanceur stable (`kagu-guard vzdump-gate`) | `vzdump` tourne hors du bac à sable de l'agent (il voit les stockages, `/run/qemu-server`, ses journaux). Jamais `bin/` de l'état de l'agent, que l'agent peut remplacer |
+| `/etc/systemd/system/kagu-gate.socket` : `/run/kagu-gate.sock`, à root et au groupe du compte de l'agent, `0660`, huit connexions au plus | Seuls root et le compte de l'agent ouvrent la socket ; la porte n'admet ensuite que l'uid du compte de l'agent |
+| `/etc/systemd/system/kagu-gate@.service` : une unité de root par connexion, qui lance la copie de la porte (`/usr/local/lib/kagu-agent/kagu-gate gate`), sans réseau (`AF_UNIX` et `AF_NETLINK` seuls) | Une copie signée, vérifiée au moment de la copie, jamais `bin/` de l'état de l'agent, que l'agent peut remplacer |
 
-Sans `/usr/bin/vzdump`, `grant` ne pose pas la porte. La poser ne relance pas
-l'agent. Ce que la porte accepte et rend : [Fonctionnement](projet/22-fonctionnement.md),
-« `backup.produce=proxmox-vzdump` : la porte vzdump ».
+La porte juge elle-même l'ordre signé que l'agent lui transmet : signature,
+machine, échéance, droit `backup.produce=proxmox-vzdump` et ancre
+`backup.guest`. Elle fixe les options de `vzdump`, lance `vzdump` hors de son
+propre bac à sable et rend le flux à l'agent par un tube. Ce qu'elle accepte et
+rend : [Fonctionnement](projet/22-fonctionnement.md), « `backup.produce=proxmox-vzdump` :
+vzdump par la porte root ».
 
-**Une machine préparée avant la porte** (le script `/usr/local/sbin/kagu-vzdump`,
-la règle `/etc/sudoers.d/kagu-agent`, le drop-in `produce.conf`) : son agent mis
-à jour dit le droit indisponible (`gate_missing`) jusqu'au `grant` ci-dessus.
-Le premier `grant` ou `revoke` retire ces trois fichiers (« ancienne règle sudo
-retirée »), puis relance l'agent, qui retrouve `NoNewPrivileges`. Rien à
+**Une machine préparée avant la porte root** (le script `/usr/local/sbin/kagu-vzdump`,
+la règle `/etc/sudoers.d/kagu-agent`, le drop-in `produce.conf`, ou la porte
+vzdump provisoire `kagu-vzdump.socket`) : son agent mis à jour dit le droit
+indisponible (`gate_missing`) jusqu'au `grant` ci-dessus. Le premier `grant` ou
+`revoke` retire ces restes (« ancienne règle sudo retirée », « ancienne porte
+vzdump retirée »), puis relance l'agent, qui retrouve `NoNewPrivileges`. Rien à
 faire à la main.
 
-L'agent juge le droit à chaque ouverture du flux, sans lancer `vzdump` ni se
-connecter à la porte : il répond « indisponible » (fiche de la machine, journal
-`rights not exercisable`) avec `producer_missing` (`/usr/bin/vzdump` manque :
-ce n'est pas un hôte Proxmox VE), `gate_missing` (la socket n'est pas là) ou
-`gate_denied` (le compte ne peut pas l'ouvrir) ; pour les deux derniers,
-rejouez le `grant`. Pour **retirer** le droit :
-`sudo kagu agent revoke backup.produce`, qui retire aussi la porte.
+L'agent juge le droit à chaque ouverture du flux : il répond « indisponible »
+(fiche de la machine, journal `rights not exercisable`) avec `producer_missing`
+(`/usr/bin/vzdump` manque : ce n'est pas un hôte Proxmox VE), `gate_missing` (la
+socket n'est pas là), `gate_denied` (le compte ne peut pas l'ouvrir) ou
+`not_implemented` (la porte est plus ancienne que l'agent : `sudo kagu agent
+gate update`) ; pour les deux premiers de la porte, rejouez le `grant`. Pour
+**retirer** le droit : `sudo kagu agent revoke backup.produce`, qui retire aussi
+la porte quand plus aucun droit ne l'exige.
 
 **Ce que ça vaut en sécurité.**
 
 | Ce que la porte ferme | Ce qu'elle laisse |
 | --- | --- |
-| Root : elle ne lance que `vzdump`, aux options fixées. Elle ne lit qu'un numéro d'invité et la compression ; ni `--script` (un crochet que `vzdump` lance en root), ni `--dumpdir`, ni aucune autre option. Un agent compromis n'a plus root par ce droit | L'archive de **n'importe quel invité de l'hôte**, deux à la fois au plus : la porte ne lit ni la politique ni les ancres, c'est l'agent qui juge l'ordre (`backup.guest`). Un agent compromis copie donc toute VM de l'hôte |
+| Root : elle ne lance que `vzdump`, aux options fixées par elle. De l'ordre, elle ne tire que le numéro d'invité ; la compression vient de son genre (`zstd` pour `backup.produce`, aucune pour restic). Ni `--script` (un crochet que `vzdump` lance en root), ni `--dumpdir`, ni aucune autre option. Un invité hors de l'ancre `backup.guest`, un ordre mal signé, échu ou déjà servi : refusé par la porte elle-même | L'archive des **invités que vous avez ancrés** (`backup.guest`), pour qui détient une clé du serveur ou le compte de l'agent avec un ordre signé. Un agent compromis sans ordre signé n'obtient rien de la porte |
 
-Ne posez le droit que sur l'hôte Proxmox. La porte vzdump tient jusqu'à la
-porte root générale, qui la remplacera.
+Ne posez le droit que sur l'hôte Proxmox.
 
 #### Les ancres de confiance
 
@@ -1565,7 +1569,7 @@ l'agent, ou manque, c'est `path_denied`.
 tout cela lui-même : il met le compte dans le groupe `docker` quand un droit le
 demande (et dit qu'il vaut root ; sans Docker, il le dit et pose le reste),
 crée les dossiers au compte de l'agent, réécrit `droits.conf` en entier, pose
-ou retire la [porte vzdump](#backupproduce--la-porte-vzdump), puis
+ou retire la [porte root](#backupproduce--vzdump-par-la-porte-root), puis
 `systemctl daemon-reload` et relance l'agent, qui reprend une montée de service
 coupée. Il le dit avant la question `[o/N]`. Il refait ce plan même quand les
 droits ne changent pas : Docker installé après « Gérer », relancez
@@ -2930,8 +2934,8 @@ En root sur l'hôte (Proxmox n'a pas `sudo` : la ligne sans le préfixe) :
 sudo kagu agent grant backup.produce=proxmox-vzdump
 ```
 
-`grant` écrit le droit dans la politique de l'agent et pose la porte vzdump
-([`backup.produce` : la porte vzdump](#backupproduce--la-porte-vzdump)) ; le
+`grant` écrit le droit dans la politique de l'agent et pose la porte root
+([`backup.produce` : vzdump par la porte root](#backupproduce--vzdump-par-la-porte-root)) ; le
 producteur est `proxmox-vzdump`, le seul. Sur un agent d'avant la politique,
 il refuse et donne la ligne `agent policy migrate` à lancer d'abord.
 
@@ -2941,8 +2945,8 @@ pas exerçables par ce compte ». Si elle y est, sa raison (`producer_missing`,
 [Dépannage](#dépannage).
 
 **Ce que ça vaut en sécurité.** Un agent compromis n'a plus root par ce droit,
-mais il obtient l'archive de n'importe quel invité de l'hôte : lisez
-[`backup.produce` : la porte vzdump](#backupproduce--la-porte-vzdump) avant de
+et la porte ne sauvegarde que les invités ancrés par `backup.guest` : lisez
+[`backup.produce` : vzdump par la porte root](#backupproduce--vzdump-par-la-porte-root) avant de
 le poser. Ne le posez que sur l'hôte Proxmox.
 
 ### 2. La destination
@@ -3089,7 +3093,7 @@ Les messages sont ceux que le binaire écrit, tels quels.
 | `secrets finish-server-key` : « ces machines ont encore la clé précédente » | Root n'y a pas collé la ligne `trust set server-key` depuis la rotation | Coller sur chaque machine la ligne que le refus donne, ou `-force` puis la coller |
 | Agent : `tls: failed to verify certificate` | Certificat auto-signé | Un certificat reconnu (un domaine) |
 | « L'agent n'a pas le droit de lire la socket Docker de cette machine. » (`docker_denied`) | Le compte de l'agent n'est pas dans le groupe `docker`, ou y a été mis après le démarrage de l'agent : un groupe se lit au démarrage du processus | `usermod -aG docker kagu-agent` puis `systemctl restart kagu-agent`. Le groupe `docker` équivaut à root ([ce que cela donne](#le-groupe-docker-équivaut-à-root)) ; sinon, [garder l'agent en root](#garder-lagent-en-root) |
-| Agent : `WARN rights not exercisable` au journal, un droit « indisponible » sur la fiche de la machine, un ordre « Refusé » avec la même raison | Un droit coché que le compte de l'agent ne peut pas exercer : `docker_denied` (socket fermée au compte, ligne ci-dessus), `docker_missing` (pas de Docker, ou pas de `/usr/bin/docker`), `path_denied` (le dossier du droit, ou celui qui le contient, n'appartient pas au compte : la préparation ne l'a pas créé, ou une machine passée sous le compte n'a pas eu son `chown`), `path_unwritable` (l'unité ne l'ouvre pas : `ReadWritePaths=`), `not_self_updatable` (`bin/` n'appartient pas au compte) ; pour `backup.produce`, `producer_missing` (`/usr/bin/vzdump` manque), `gate_missing` (la porte vzdump n'est pas posée) et `gate_denied` (sa socket est fermée au compte) ; pour `restic.docker`, `docker_denied`, `docker_missing` (socket Docker et binaire `docker`) et `restic_missing` ; pour `restic.target`, `restic.produce`, `restic.verify`, `restic.browse` et `restic.restore`, `rest_server_missing` (la cible seule) et `restic_missing` (le binaire n'est ni dans le PATH de l'agent ni au chemin déclaré par `-rest-server` ou `-restic` : l'agent ne télécharge rien) | `path_denied` : `chown -h kagu-agent:kagu-agent <dossier>` ([Passer un agent installé en root sous son compte](#passer-un-agent-installé-en-root-sous-son-compte) dit lesquels), puis `systemctl restart kagu-agent` ; `path_unwritable` : le drop-in `droits.conf` ; `not_self_updatable` : `chown -hR kagu-agent:kagu-agent /var/lib/kagu-agent` ; `producer_missing` (`backup.produce`) : le droit ne vaut que sur un hôte Proxmox VE ; `gate_missing` et `gate_denied` : rejouer en root `kagu agent grant backup.produce=proxmox-vzdump`, qui repose la porte ([`backup.produce` : la porte vzdump](#backupproduce--la-porte-vzdump)) ; `rest_server_missing`, `restic_missing` : installer le binaire (paquet de la distribution ou version publiée, somme vérifiée par l'opérateur), puis `systemctl restart kagu-agent` |
+| Agent : `WARN rights not exercisable` au journal, un droit « indisponible » sur la fiche de la machine, un ordre « Refusé » avec la même raison | Un droit coché que le compte de l'agent ne peut pas exercer : `docker_denied` (socket fermée au compte, ligne ci-dessus), `docker_missing` (pas de Docker, ou pas de `/usr/bin/docker`), `path_denied` (le dossier du droit, ou celui qui le contient, n'appartient pas au compte : la préparation ne l'a pas créé, ou une machine passée sous le compte n'a pas eu son `chown`), `path_unwritable` (l'unité ne l'ouvre pas : `ReadWritePaths=`), `not_self_updatable` (`bin/` n'appartient pas au compte) ; pour `backup.produce`, `producer_missing` (`/usr/bin/vzdump` manque), `gate_missing` (la porte root n'est pas posée), `gate_denied` (sa socket est fermée au compte) et `not_implemented` (la porte est plus ancienne que l'agent) ; pour `restic.docker`, `docker_denied`, `docker_missing` (socket Docker et binaire `docker`) et `restic_missing` ; pour `restic.target`, `restic.produce`, `restic.verify`, `restic.browse` et `restic.restore`, `rest_server_missing` (la cible seule) et `restic_missing` (le binaire n'est ni dans le PATH de l'agent ni au chemin déclaré par `-rest-server` ou `-restic` : l'agent ne télécharge rien) | `path_denied` : `chown -h kagu-agent:kagu-agent <dossier>` ([Passer un agent installé en root sous son compte](#passer-un-agent-installé-en-root-sous-son-compte) dit lesquels), puis `systemctl restart kagu-agent` ; `path_unwritable` : le drop-in `droits.conf` ; `not_self_updatable` : `chown -hR kagu-agent:kagu-agent /var/lib/kagu-agent` ; `producer_missing` (`backup.produce`) : le droit ne vaut que sur un hôte Proxmox VE ; `gate_missing` et `gate_denied` : rejouer en root `kagu agent grant backup.produce=proxmox-vzdump`, qui repose la porte ([`backup.produce` : vzdump par la porte root](#backupproduce--vzdump-par-la-porte-root)) ; `rest_server_missing`, `restic_missing` : installer le binaire (paquet de la distribution ou version publiée, somme vérifiée par l'opérateur), puis `systemctl restart kagu-agent` |
 | Un plan de VM : « La VM 312 n'a pas été sauvegardée : Le producteur de sauvegarde a échoué… » (`backup.target_failed:312:producer_failed`) | `vzdump` a échoué sur la VM, ou n'a rien écrit. La carte du plan ne montre **pas** sa sortie d'erreur : seule une raison fermée y figure | Fiche de la **machine source** (l'hôte) › Ordres › l'ordre « Produire une sauvegarde » en échec : les dernières lignes de la sortie d'erreur de `vzdump` y sont (VM verrouillée, stockage, numéro inconnu…). Rien n'a été envoyé |
 | Même plan : `upload_failed` | L'archive n'est pas arrivée sur la machine Kagu. Le plus courant : Traefik coupe un envoi plus long que son `readTimeout` (60 s par défaut en v3). Sinon la ligne `upload:` de l'ordre donne le code du serveur (`parcel_too_large`, `disk_full`) | [Régler le `readTimeout` de l'entrée](#les-envois-darchives), puis relancer ; pour `disk_full` côté serveur, libérer le disque de `state_dir` (1 Gio libre de plus que l'archive) |
 | Même plan : `disk_full` | L'**hôte** a moins de 1 Gio libre sous `/var/lib/kagu-agent`, ou n'a pas la place pour l'archive : `produce/` en garde deux copies (le flux de `vzdump` et l'archive chiffrée) | Libérer le disque de l'état de l'agent ([l'espace disque](#lespace-disque-le-temps)), puis relancer |

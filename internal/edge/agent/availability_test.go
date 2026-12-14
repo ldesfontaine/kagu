@@ -11,9 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/ldesfontaine/kagu/internal/edge/gate"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
@@ -510,13 +513,13 @@ func TestProducerReason_AnUnknownProducerIsMissingWithoutAsking(t *testing.T) {
 
 // La socket de la porte se juge par access(2), sans s'y connecter : absente,
 // gate_missing ; fermée au compte, gate_denied ; ouverte, rien.
-func TestVzdumpGateReason_JudgesTheSocketWithoutConnecting(t *testing.T) {
+func TestSocketReason_JudgesTheSocketWithoutConnecting(t *testing.T) {
 	socket, listener := listenOn(t)
 	defer listener.Close()
-	if got := vzdumpGateReason(socket + ".absent"); got != agentwire.ReasonGateMissing {
+	if got := socketReason(socket + ".absent"); got != agentwire.ReasonGateMissing {
 		t.Errorf("no socket: %q", got)
 	}
-	if got := vzdumpGateReason(socket); got != "" {
+	if got := socketReason(socket); got != "" {
 		t.Errorf("open socket: %q", got)
 	}
 	if os.Geteuid() == 0 {
@@ -525,8 +528,54 @@ func TestVzdumpGateReason_JudgesTheSocketWithoutConnecting(t *testing.T) {
 	if err := os.Chmod(socket, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if got := vzdumpGateReason(socket); got != agentwire.ReasonGateDenied {
+	if got := socketReason(socket); got != agentwire.ReasonGateDenied {
 		t.Errorf("closed socket: %q", got)
+	}
+}
+
+// Une porte qui ne sert pas vzdump (plus ancienne que l'agent) est dite
+// not_implemented ; « hello » ne la réveille qu'une fois par minute.
+func TestGateStatus_AnOldGateIsSaidAndHelloIsAskedOncePerMinute(t *testing.T) {
+	var mu sync.Mutex
+	auditLines := 0
+	options := testGateOptions()
+	options.Served = gate.Served{Dir: filepath.Join(t.TempDir(), "state"), Owner: options.Served.Owner}
+	options.Audit = func(string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		auditLines++
+		return nil
+	}
+	old := newGateStatus(serveGate(t, options))
+	now := orderNow
+	old.now = func() time.Time { return now }
+	for range 3 {
+		if got := old.vzdumpReason(); got != agentwire.ReasonNotImplemented {
+			t.Fatalf("a gate without vzdump: %q", got)
+		}
+	}
+	mu.Lock()
+	asked := auditLines
+	mu.Unlock()
+	if asked != 2 {
+		t.Fatalf("%d audit lines, want 2: one hello, accepted then answered", asked)
+	}
+	now = now.Add(2 * time.Minute)
+	old.vzdumpReason()
+	mu.Lock()
+	asked = auditLines
+	mu.Unlock()
+	if asked != 4 {
+		t.Fatalf("after a minute the gate was not asked again: %d", asked)
+	}
+
+	options.Handlers = map[string]gate.Handler{gate.GestureVzdump: gate.VzdumpHandler(nil)}
+	current := newGateStatus(serveGate(t, options))
+	if got := current.vzdumpReason(); got != "" {
+		t.Fatalf("a gate that serves vzdump: %q", got)
+	}
+	if got := newGateStatus("/nulle/part.sock").vzdumpReason(); got != agentwire.ReasonGateMissing {
+		t.Fatalf("no gate: %q", got)
 	}
 }
 

@@ -159,15 +159,26 @@ func init() {
 		Level: 1, Token: true, Order: agentwire.KindDockerStart, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	// Revenir à une version (D2, R-D2-3) : redéployer l'instantané d'une
-	// ancienne version, visée par son seul rang. Il se défait en revenant à
-	// la version quittée. Borné comme service.declare (R-D2-13, R-GESTE-5) :
+	// ancienne version, visée par son seul rang. Il se défait en redéployant
+	// (service.deploy, D2 : les deux se nomment l'un l'autre). Borné comme service.declare (R-D2-13, R-GESTE-5) :
 	// le serveur compare la version visée à l'active (deploy.RevertChangesOf)
 	// à chaque requête d'un jeton ; au-delà des versions et empreintes
 	// d'images, une demande. Niveau 1 à l'écran.
 	Default.MustRegister(Verb{
 		ID: RevertService, Route: "POST /api/directory/services/{id}/actions/revert", Params: []string{"id"}, Body: []string{"number"},
-		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: RevertService,
+		Target: TargetService, Label: "api_token.verb_service_revert", Summary: "api_token.verb_service_revert_text", Reverse: DeployService,
 		Level: 1, Token: true, Bounded: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+	})
+	// Déployer (D8, R-D8-1) : la déclaration telle quelle, ou après avoir changé
+	// la version et l'empreinte d'unités déjà déclarées (units). Un jeton envoie
+	// toujours l'empreinte (R-D8-3) et jamais une image ni une commande
+	// (R-D8-12). Le premier déploiement envoie docker.deploy, les suivants
+	// docker.update ; le registre nomme le genre d'un redéploiement, le plus
+	// courant. Il se défait par service.revert.
+	Default.MustRegister(Verb{
+		ID: DeployService, Route: "POST /api/directory/services/{id}/actions/deploy", Params: []string{"id"}, Body: []string{"units"},
+		Target: TargetService, Label: "api_token.verb_service_deploy", Summary: "api_token.verb_service_deploy_text", Reverse: RevertService,
+		Level: 1, Token: true, VersionsOnly: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	// Revenir aussi aux données d'avant (R-VIE-10, R-D2-14) : le service
 	// s'arrête, l'état présent est gardé, la dernière sauvegarde d'avant le
