@@ -139,6 +139,10 @@ type Report struct {
 	// pas (agent d'avant, table illisible) ; vide, rien n'écoute : seul le
 	// second cas autorise d'installer un proxy (R-D5-13), d'où le pointeur.
 	Listening *[]Listener `json:"listening,omitempty"`
+	// ReadAt : l'instant où l'agent a lu la table. Un rapport redit (reconnexion)
+	// le porte encore ; le serveur ne le compte pas deux fois (R-E2-3). Absent
+	// chez un agent d'avant : chaque rapport compte.
+	ReadAt time.Time `json:"read_at,omitzero"`
 }
 
 // accountPattern est celui d'un nom de compte Unix portable (useradd), sans
