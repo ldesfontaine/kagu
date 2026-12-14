@@ -144,7 +144,7 @@ const (
 	// avant d'écrire quoi que ce soit.
 	ReasonPathDenied   = "path_denied"
 	ReasonDockerDenied = "docker_denied"
-	// Les raisons du droit backup.produce : la porte vzdump n'est pas posée,
+	// Les raisons du droit backup.produce : la porte root n'est pas posée,
 	// elle refuse le compte de l'agent, ou vzdump lui-même manque.
 	ReasonGateMissing     = "gate_missing"
 	ReasonGateDenied      = "gate_denied"

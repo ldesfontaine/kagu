@@ -53,9 +53,10 @@ type hostChecks struct {
 	// lookPath : un programme du PATH, ou un chemin absolu, que le compte peut
 	// lancer (exec.LookPath).
 	lookPath func(name string) (string, error)
-	// vzdumpGate : la socket de la porte vzdump est là et le compte peut
-	// l'ouvrir (gate_missing, gate_denied), sans s'y connecter : une
-	// connexion lancerait une unité de root.
+	// vzdumpGate : la porte root est là, le compte peut ouvrir sa socket
+	// (gate_missing, gate_denied) et elle sert vzdump (not_implemented : une
+	// porte plus ancienne que l'agent). La socket se juge sans s'y connecter ;
+	// « hello » ne réveille la porte qu'une fois par minute.
 	vzdumpGate func() string
 	// proxmoxToken : le jeton local de Proxmox est posé, lisible du seul compte
 	// de l'agent, avec l'empreinte du certificat.
@@ -80,7 +81,7 @@ func newHostChecks(socket string, updater *selfUpdater) hostChecks {
 		freeBytes:   fsx.FreeBytesUnder,
 		agentUpdate: func() string { return updater.unavailableReason(writableOrCreatable) },
 		lookPath:    exec.LookPath,
-		vzdumpGate:  func() string { return vzdumpGateReason(brand.VzdumpGateSocket) },
+		vzdumpGate:  newGateStatus(brand.GateSocket).vzdumpReason,
 		// Branché par newOrderRunner : il lit l'état de l'agent.
 		proxmoxToken:   func() string { return "" },
 		findRestic:     func() (string, error) { return findBinary("", resticProgram, exec.LookPath) },
@@ -130,19 +131,6 @@ func inDockerGroup() bool {
 // La porte root (A5, étape 14) s'y ajoutera.
 func rootEquivalent(euid int, rights []agentpolicy.Capability, checks hostChecks) bool {
 	return euid == 0 || checks.dockerMember() || agentpolicy.HasCapability(rights, agentpolicy.CapabilityTerminalHost)
-}
-
-// vzdumpGateReason juge la socket de la porte par access(2) : se connecter
-// à une socket Unix demande d'y écrire.
-func vzdumpGateReason(socket string) string {
-	err := syscall.Access(socket, accessWrite)
-	switch {
-	case err == nil:
-		return ""
-	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
-		return agentwire.ReasonGateDenied
-	}
-	return agentwire.ReasonGateMissing
 }
 
 // dockerReason dit si le compte de l'agent peut parler à Docker : docker_missing
@@ -328,8 +316,8 @@ func firstProducerReason(checks hostChecks, producers []string) string {
 }
 
 // producerReason dit pourquoi le compte ne peut pas lancer ce producteur :
-// vzdump manque, ou la porte vzdump n'est pas posée ou lui est fermée. vzdump
-// avant la porte : sans lui, grant ne pose pas la porte. Un producteur que
+// vzdump manque, ou la porte root n'est pas posée, lui est fermée ou ne sert
+// pas vzdump. vzdump avant la porte : sans lui, rien n'est à demander. Un producteur que
 // l'agent ne sait pas lancer manque : le fichier de l'agent n'en porte pas
 // (ParseCapabilities), mais un oubli ici ne doit pas le dire disponible.
 func producerReason(checks hostChecks, producer string) string {

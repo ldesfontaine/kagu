@@ -95,8 +95,7 @@ Trait double : chiffré. Trait simple : en clair, mais sans quitter la machine.
 | Journaux | navigateur → `/api/containers/{id}/logs/stream` | TLS de Traefik | L'opérateur, par sa session ou par le SSO. En mode `none`, refusé comme le reste de l'interface (`401 auth.setup_required`). Une seconde connexion par onglet ; seize lectures de journaux en tout, suivis des onglets et tirages uniques compris, dont **douze au plus** pour les jetons : les quatre autres restent à l'opérateur (A-6). Le suivi se ferme dans la seconde où meurt sa session (R-A2-12) |
 | Sonde | machine qui sonde → la cible | Celui de la cible : TLS si la sonde est en `https://` ou si une sonde TCP demande la poignée de main, rien sinon | Personne : une sonde n'est pas authentifiée, elle regarde du dehors comme n'importe qui. Un certificat refusé rend l'essai **dégradé**, jamais hors ligne, et la requête n'est pas rejouée. La chaîne est jugée par la machine qui sonde, avec les autorités qu'elle connaît |
 | Docker | agent → `/var/run/docker.sock` | Aucun : une socket Unix de la machine | Les droits Unix : le compte de l'agent est dans le groupe `docker` (ou l'agent est root), ce qui **équivaut à root** (« Ce qui manque encore »). `kagu serve` ne lit plus la socket : il n'a besoin ni de root ni du groupe `docker`. Le client ne connaît aucun verbe qui écrit |
-| Porte vzdump | agent d'un hôte Proxmox → `/run/kagu-vzdump.sock` (`backup.produce`) | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'uid du pair lu par le noyau (`SO_PEERCRED`) : root ou `kagu-agent`, personne d'autre. La porte ne lance que `vzdump`, aux options fixées (« `backup.produce=proxmox-vzdump` : la porte vzdump ») |
-| Porte root | agent → `/run/kagu-gate.sock` (`terminal.host`, `network.private` : « La porte root ») | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'**uid** du pair lu par le noyau (`SO_PEERCRED`) : celui de `kagu-agent`, jamais son groupe. Le compte du serveur, membre du groupe pour la socket des agents locaux, ouvre la socket et est refusé. Un geste né d'un ordre porte l'ordre signé tel quel : la porte le juge elle-même |
+| Porte root | agent → `/run/kagu-gate.sock` (`terminal.host`, `network.private`, `backup.produce` : « La porte root ») | Aucun : une socket Unix de la machine | Les droits Unix (`root:<groupe du compte de l'agent>`, `0660`), puis l'**uid** du pair lu par le noyau (`SO_PEERCRED`) : celui de `kagu-agent`, jamais son groupe. Le compte du serveur, membre du groupe pour la socket des agents locaux, ouvre la socket et est refusé. Un geste né d'un ordre porte l'ordre signé tel quel : la porte le juge elle-même |
 | Agent | Traefik → Kagu | En clair, boucle locale | `X-Forwarded-*` cru seulement depuis `trusted_proxies`. `X-Forwarded-For` se lit de la droite : la source est la dernière entrée qui n'est pas un mandataire de confiance, ce que le client écrit à gauche ne compte pas |
 | Agent en dev | machine → `http://127.0.0.1` | Aucun, et c'est accepté : rien ne sort de la machine | Idem |
 | Agent sur un LAN | machine → `http://192.168.…` | **Refusé** par l'agent, sans exception (`-allow-plain` retiré, R-B1-13) | Un serveur distant se joint en `https://` |
@@ -192,8 +191,7 @@ dit comment. Une migration de plus part de `002`.
 | Toute machine passée par `agent policy migrate`, `/etc/kagu-agent` (à root, `0755`) | `policy.toml`, `policy.toml.lock` | La politique de l'agent : `version`, `machine_id`, `services_root`, un bloc `[[right]]` par droit, la clé du serveur acceptée (`[[server_key]]`), les ancres (`[anchors]`) (« La politique de l'agent ») ; le verrou de `grant`, `revoke`, `trust` et `policy migrate`, vide | `policy.toml` en `0640`, `root:kagu-agent` : l'agent la lit, son compte ne peut ni l'écrire ni la remplacer ; le verrou en `0600` à root. Aucun secret |
 | Toute machine, la machine Kagu comprise, `/var/lib/kagu-agent` | `bin/` et `update.json` | `bin/kagu-<version>` (la courante et la précédente, rien d'autre), les liens `bin/current` (ce que le lanceur exécute) et `bin/previous` (la version d'avant la dernière bascule), et le **marqueur** `update.json` : une mise à jour (ou un retour arrière) en attente de confirmation, avec son échéance, ou ce que le lanceur en a fait (« Comment un agent se met à jour », décision 9). Aucun secret : états, numéros de version, identifiant d'ordre | `0600` au compte de l'agent. Le marqueur disparaît à la confirmation, ou une fois son rapport livré au serveur ; un marqueur illisible est écarté |
 | Toute machine, la machine Kagu comprise, `/usr/local/lib/kagu-agent` | `kagu-guard` | Le **lanceur stable** : une copie du binaire, posée une fois par root (`root:root`, `0755`), que l'unité systemd lance. L'agent, qui écrit son état et `bin/`, ne le remplace jamais | Se repose à la main si le lanceur change (`GuardVersion`) ; l'agent le sait par la variable `KAGU_AGENT_GUARD` |
-| Un hôte Proxmox dont l'agent a `backup.produce=proxmox-vzdump`, `/etc/systemd/system` | `kagu-vzdump.socket`, `kagu-vzdump@.service` | La **porte vzdump** : la socket `/run/kagu-vzdump.sock`, et l'unité de root qu'elle lance par connexion (`kagu-guard vzdump-gate`). Aucune donnée, aucun secret | root, `0644`. Posées par `kagu agent grant`, retirées par `revoke` (« `backup.produce=proxmox-vzdump` : la porte vzdump ») ; la socket, `0660`, à root et au groupe du compte de l'agent, disparaît avec l'unité |
-| Toute machine dont l'agent a un droit qui passe par la porte root, `/etc/systemd/system` | `kagu-gate.socket`, `kagu-gate@.service` | La **porte root** : la socket `/run/kagu-gate.sock` (`Accept=yes`, 8 connexions au plus) et l'unité de root par connexion (`kagu-gate gate`, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`). Aucune donnée, aucun secret | root, `0644`, posées par `kagu agent grant` après la copie, retirées par `revoke` du dernier droit ; la socket, `0660`, à root et au groupe du compte de l'agent (« La porte root ») |
+| Toute machine dont l'agent a un droit qui passe par la porte root (`terminal.host`, `network.private`, `backup.produce`), `/etc/systemd/system` | `kagu-gate.socket`, `kagu-gate@.service` | La **porte root** : la socket `/run/kagu-gate.sock` (`Accept=yes`, 8 connexions au plus) et l'unité de root par connexion (`kagu-gate gate`, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`). Aucune donnée, aucun secret | root, `0644`, posées par `kagu agent grant` après la copie, retirées par `revoke` du dernier droit ; la socket, `0660`, à root et au groupe du compte de l'agent (« La porte root ») |
 | Idem, `/usr/local/lib/kagu-agent` | `kagu-gate` | La **copie de la porte** : le binaire de la version signée, posé par root (`root:root`, `0755`) par `grant` ou `kagu agent gate update`, vérifié au moment de la copie. Jamais copiée depuis l'état de l'agent | Se met à jour par `gate update`, jamais par l'agent. Retirée avec la porte |
 | Idem, `/var/lib/kagu-gate` (à root, `0700`) | `served.json`, `served.lock`, `release-floor` | Les `run_id` que la porte a servis avec l'échéance de chacun, et l'**horizon** (l'heure de la dernière purge) ; le verrou que se disputent les processus de la porte ; le plancher de sécurité de la copie (`vX.Y.Z`) | `0600` ; un dossier qui n'est pas à root ou que d'autres ouvrent n'est pas cru. Aucun secret |
 | Toute machine passée par `agent policy migrate`, `/etc/kagu-agent` (à root, `0755`) | `release-keys-retired` | Les clés de version que **root** ne croit plus, une par ligne : la sienne, posée par `upgrade` (une version de secours retire la courante) ou par `kagu agent trust add retired-release-key <clé>`. Lue par `gate update` et `grant`, jamais celle de l'état de l'agent | `0600` à root, dans un dossier à root : l'agent ne l'écrit pas. Une clé retirée n'y revient jamais ; une liste qui ne se lit pas ne laisse rien croire |
@@ -539,7 +537,7 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
 | `docker.deploy` | — | Déployer un service Compose déclaré, la première fois (`docker.deploy`) ; préparer le dossier d'un service pris en main (`docker.deploy` avec `prepare`, `@5`) et lire, à la demande, les noms du `.env` d'un Compose lancé à la main (`docker.env_names`) : « Prendre en main un service lancé à la main » |
 | `docker.update` | — | Redéployer un service Compose déjà déployé : versions changées, `.env` changé de ce que l'ordre pose (`docker.update`) |
 | `backup.receive` | un chemin | Recevoir des sauvegardes, dans ce dossier |
-| `backup.produce` | un à quatre **producteurs** (aujourd'hui `proxmox-vzdump`) | Produire une sauvegarde sur cette machine avec ce producteur : `proxmox-vzdump` fait lancer `vzdump` en root par la porte vzdump, que `grant` pose (voir plus bas). Ne vaut pas root : un agent compromis obtient l'archive de n'importe quel invité de l'hôte. Le droit se pose et se juge ici ; l'ordre qui s'en sert est décrit dans « Comment une sauvegarde se fait ». Sans ancre `backup.recipient` et `backup.guest` posées par l'administrateur, l'ordre est refusé (« Les ancres de confiance locales ») |
+| `backup.produce` | un à quatre **producteurs** (aujourd'hui `proxmox-vzdump`) | Produire une sauvegarde sur cette machine avec ce producteur : `proxmox-vzdump` fait lancer `vzdump` en root par la porte root, que `grant` pose (voir plus bas). Ne vaut pas root : la porte ne sauvegarde que les invités ancrés par `backup.guest`. Le droit se pose et se juge ici ; l'ordre qui s'en sert est décrit dans « Comment une sauvegarde se fait ». Sans ancre `backup.recipient` et `backup.guest` posées par l'administrateur, l'ordre est refusé (« Les ancres de confiance locales ») |
 | `files.write` | un à huit chemins | Écrire des fichiers, dans ces dossiers |
 | `proxmox.power` | — | Démarrer et arrêter proprement (ACPI) une VM ou un conteneur de l'hôte Proxmox, par le jeton local de l'agent (« Comment un hôte Proxmox agit »). Ne se propose que sur une machine où le rôle `proxmox_ve` est détecté |
 | `proxmox.snapshot` | — | Créer un instantané d'une VM de l'hôte et supprimer **ceux que l'agent a créés** (`kg-AAAAMMJJ-HHMMSS`), jamais ceux de l'opérateur. Même condition et même jeton |
@@ -616,8 +614,9 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
   | `path_unwritable` | `EROFS`, ou ce qui n'est pas un dossier : l'unité ne l'ouvre pas (`ReadWritePaths`) | idem |
   | `not_self_updatable` | l'agent ne tourne pas depuis `<état>/bin/` | `agent.update` |
   | `producer_missing` | `/usr/bin/vzdump` manque ou ne s'exécute pas (au refus d'un ordre `restic.backup` d'un invité : aussi le binaire de l'agent introuvable) | `backup.produce` |
-  | `gate_missing` | la socket de la porte vzdump (`/run/kagu-vzdump.sock`) n'est pas là | `backup.produce` |
-  | `gate_denied` | le compte ne peut pas l'ouvrir (`access(2)` en écriture rend `EACCES`, sans s'y connecter : une connexion lancerait une unité de root) ; en cours d'ordre, aussi la porte qui refuse le pair ou la demande (l'ordre finit refusé, vzdump n'a pas tourné) | `backup.produce` |
+  | `gate_missing` | la socket de la porte root (`/run/kagu-gate.sock`) n'est pas là | `backup.produce` |
+  | `gate_denied` | le compte ne peut pas l'ouvrir (`access(2)` en écriture rend `EACCES`, sans s'y connecter) ; en cours d'ordre, aussi la porte qui refuse le pair ou la demande (l'ordre finit refusé, vzdump n'a pas tourné) | `backup.produce` |
+  | `not_implemented` | la porte répond à « hello » mais ne sert pas `vzdump` : plus ancienne que l'agent (`sudo kagu agent gate update`). « hello » ne la réveille qu'une fois par minute | `backup.produce` |
   | `proxmox_token_missing` | le fichier du jeton local manque, est illisible, mal formé ou porte un champ inconnu | `proxmox.power`, `proxmox.snapshot` |
   | `proxmox_token_unsafe` | le fichier est lisible du groupe ou des autres, ou n'est pas au compte de l'agent | idem |
   | `proxmox_pin_missing` | pas d'empreinte SHA-256 valide dans le fichier | idem |
@@ -662,57 +661,57 @@ L'onglet Agent ne montre plus de droits : il y renvoie.
   root ne lit pas ce que root lit. Coût : un `root.conf` posé avant n'a pas
   cette ligne ; l'unité nouvelle le laisse root sans capacité tant qu'on ne
   l'ajoute pas.
-- **`backup.produce=proxmox-vzdump` : la porte vzdump** (#266 ; décision de
-  Lucas du 26/11/2026, jusqu'à la porte root générale, T14-02). Sur un hôte
-  Proxmox, l'agent reste sous `kagu-agent`, dans son unité ; `vzdump` demande
-  root et voit les stockages, `/run/qemu-server`, ses journaux. Il passe par
-  une **socket de root** que `kagu agent grant` pose quand le droit est
-  accordé et que `/usr/bin/vzdump` existe, et retire sinon (`revoke`, un
-  `grant` qui ne l'a plus, `vzdump` absent : `systemctl disable --now
-  kagu-vzdump.socket`, les deux unités ôtées, `daemon-reload`). Textes dans
-  `internal/fact/machine/produce.go`, une seule fois :
-
-  | Unité | Ce qu'elle porte |
-  | --- | --- |
-  | `kagu-vzdump.socket` | `ListenStream=/run/kagu-vzdump.sock`, `SocketUser=root`, `SocketGroup=<groupe du compte de l'agent>`, `SocketMode=0660`, `Accept=yes`, `MaxConnections=2`, `WantedBy=sockets.target` |
-  | `kagu-vzdump@.service` | root, sans bac à sable ; `ExecStart=/usr/local/lib/kagu-agent/kagu-guard vzdump-gate` (le lanceur stable, que l'agent ne remplace jamais ; jamais `bin/` de l'état), `StandardInput=socket`, `StandardOutput=socket`, `StandardError=journal`, `RuntimeMaxSec=2h` |
-
-  `grant` les écrit, puis `systemctl daemon-reload`, `enable` et `restart` de
-  la socket ; une porte déjà posée telle quelle n'est pas reposée. Poser la
-  porte ne relance pas l'agent.
+- **`backup.produce=proxmox-vzdump` : vzdump par la porte root** (T14-02 ; elle
+  remplace la porte vzdump provisoire de la décision de Lucas du 26/11/2026).
+  Sur un hôte Proxmox, l'agent reste sous `kagu-agent`, dans son unité ;
+  `vzdump` demande root et voit les stockages, `/run/qemu-server`, ses
+  journaux. Il passe par le geste `vzdump` de la **porte root** (« La porte
+  root »), que `kagu agent grant` pose avec le droit (`backup.produce` est l'un
+  des droits qui l'exigent, `agentpolicy.RootGateRights`) et que `revoke` retire
+  avec le dernier. Les textes des unités sont ceux de la porte, une seule fois
+  (`internal/fact/machine/gate.go`) ; ceux de `vzdump` (chemins, options,
+  compressions) dans `internal/fact/machine/produce.go`.
 
   | Étape | Ce que fait la porte |
   | --- | --- |
-  | Le pair | Son uid, lu par le noyau (`SO_PEERCRED`) : root ou le compte `kagu-agent`. Tout autre est refusé, le compte du serveur compris (membre du groupe de l'agent sur la machine Kagu) |
-  | La demande | **Une ligne** de forme fermée, lue en 10 s : `<invité> <compression>`, l'invité en chiffres (1 à 9), la compression `zstd` ou `0`. Une option de plus (`--script`, `--hook`, `--dumpdir`, `--storage`), un nom, deux espaces, plus de 64 octets : refusé, rien ne se lance |
-  | Le lancement | `/usr/bin/vzdump <invité> --mode snapshot --compress <c> --stdout --quiet 1` (`machine.VzdumpArguments`), environnement remplacé (`PATH` fixe, `LC_ALL=C`) |
-  | La réponse | Par trames (une lettre, la longueur sur 4 octets, le contenu ; 64 Kio au plus) : un en-tête `ok` ou `refused`, les données de `vzdump`, puis une fin JSON : son code de sortie, le type de l'invité (`qemu` ou `lxc`, lu sur sa sortie d'erreur), ses 32 dernières lignes d'erreur |
-  | L'arrêt | L'agent ferme la connexion (ordre arrêté) : la porte envoie `SIGTERM` à `vzdump`, puis le tue 15 s après |
+  | Le pair et l'ordre | Ceux de la porte (« La porte root ») : l'uid de `kagu-agent`, puis l'ordre signé que l'agent transmet, jugé par `judge.Judge` : signature, machine, échéance, droit, ancres (`backup.guest` pour l'invité, `backup.recipient` pour `backup.produce`), rejeu. Elle ne croit rien de ce que l'agent lui dit |
+  | Le geste | `judge.VzdumpOf` : le genre est `backup.produce` (producteur `proxmox-vzdump`) ou `restic.backup` en portée `vm` ; la politique de root porte `backup.produce=proxmox-vzdump` (que `restic.produce` ne remplace pas) ; l'invité est des chiffres seuls (1 à 9). La compression vient du **genre** : `zstd` pour `backup.produce`, `0` pour restic, qui compresse lui-même |
+  | Le lancement | `systemd-run --pipe --wait --collect --quiet /usr/bin/vzdump <invité> --mode snapshot --compress <c> --stdout --quiet 1` (`machine.VzdumpLaunchArguments`) : `vzdump` naît dans une unité transitoire, hors du bac à sable de la porte ; environnement remplacé (`PATH` fixe, `LC_ALL=C`). Aucune option ne vient de l'agent : ni `--script` (un crochet lancé en root), ni `--dumpdir`, ni `--storage` |
+  | La réponse | Une ligne JSON `ok`, avec l'**extrémité de lecture d'un tube** (`SCM_RIGHTS`) où `vzdump` écrit son flux. Quand `vzdump` a fini, une dernière ligne : son code de sortie (`-1` s'il n'est pas sorti de lui-même), le type de l'invité (`qemu` ou `lxc`, lu sur sa sortie d'erreur) et les 16 derniers Kio de sa sortie d'erreur, que l'agent nettoie et borne à 32 lignes. Un code autre que 0 se lit au journal : `refused:producer_failed` |
+  | L'arrêt | L'agent ferme la connexion (ordre arrêté) : la porte envoie `SIGTERM` à `systemd-run`, puis le tue 15 s après ; l'agent a aussi fermé le tube, et `vzdump` s'arrête sur l'écriture qui échoue |
 
-  Côté agent, `backup.produce` demande `zstd`. `restic.backup` d'un invité
-  fait lancer par restic (`--stdin-from-command`) le binaire de l'agent
-  lui-même, `<binaire> agent vzdump-stream <invité>`, qui demande `0` (restic
-  compresse et ne déduplique que du clair) et sort en erreur si `vzdump` ne
-  sort pas en 0 : restic ne crée alors aucun instantané.
+  Côté agent (`internal/edge/agent/gate.go`), `backup.produce` présente
+  l'ordre qu'il a reçu, tel quel. `restic.backup` d'un invité fait lancer par
+  restic (`--stdin-from-command`) le binaire de l'agent lui-même,
+  `<binaire> agent vzdump-stream`, qui lit l'ordre signé dans l'environnement
+  (`KAGU_GATE_ORDER` : un ordre signé n'est pas un secret, mais il ne passe
+  jamais par un argument) et le présente à la porte, puis sort en erreur si
+  `vzdump` ne sort pas en 0 : restic ne crée alors aucun instantané. Le
+  `run_id` ne se sert qu'une fois : un second essai du même ordre est refusé
+  `replayed`, et une partie de restic qui échoue après le départ de `vzdump`
+  n'est pas rejouée dans la même passe.
 
-  L'agent juge le droit comme les autres, avant chaque ouverture du flux,
-  sans lancer `vzdump` ni se connecter à la porte : `producer_missing`
-  (`vzdump` manque) d'abord, puis `gate_missing`, `gate_denied` (tableau
-  ci-dessus). **Ce que ça vaut** : la porte ne lance que `vzdump`, aux options
-  fixées, ni `--script` (un crochet lancé en root) ni `--dumpdir` : un agent
-  compromis n'a plus root par ce droit, et l'unité garde
-  `NoNewPrivileges=true`. **Ce que ça coûte** : la porte ne lit ni la
-  politique ni les ancres ; c'est l'agent qui juge l'ordre (`backup.guest`).
-  Un agent compromis obtient donc l'archive de **n'importe quel invité** de
-  l'hôte, deux à la fois au plus. L'opérateur pose le droit par une commande
-  de root de plus (`grant`), la page du jeton n'a plus de préparation.
+  L'agent juge le droit comme les autres, avant chaque ouverture du flux :
+  `producer_missing` (`vzdump` manque) d'abord, puis `gate_missing`,
+  `gate_denied` et `not_implemented` (tableau ci-dessus). La socket se juge
+  par `access(2)` ; « hello » ne réveille la porte qu'une fois par minute.
+  **Ce que ça vaut** : la porte ne lance que `vzdump`, aux options fixées par
+  elle, pour les invités que l'administrateur a ancrés (`backup.guest`) ; un
+  agent compromis n'a plus root par ce droit, et sans ordre signé il n'obtient
+  rien de la porte ; l'unité garde `NoNewPrivileges=true`. **Ce que ça
+  coûte** : un serveur compromis, qui signe les ordres, obtient l'archive des
+  invités ancrés, pas des autres ; et l'agent qui a perdu une partie de
+  sauvegarde ne la rejoue pas avant l'ordre suivant. L'opérateur pose le droit
+  par une commande de root de plus (`grant`), la page du jeton n'a plus de
+  préparation.
 
   **Une machine préparée avant la porte** (la règle `/etc/sudoers.d/kagu-agent`,
   le script `/usr/local/sbin/kagu-vzdump`, le drop-in `produce.conf` qui
-  posait `NoNewPrivileges=false`) : au premier `grant` ou `revoke`, les trois
-  sont retirés, dans cet ordre (la règle d'abord, qui ouvrait root), puis
-  l'agent est relancé. D'ici là, son agent mis à jour dit le droit
-  `gate_missing`.
+  posait `NoNewPrivileges=false`, la porte vzdump provisoire
+  `kagu-vzdump.socket` et `kagu-vzdump@.service`) : au premier `grant` ou
+  `revoke`, tout est retiré (la règle d'abord, qui ouvrait root ; la porte
+  vzdump provisoire après que la porte root est posée), puis l'agent est
+  relancé. D'ici là, son agent mis à jour dit le droit `gate_missing`.
 - **Un état mal gardé n'applique que `observe`** (#235, décisions 3 et 4 du
   22 octobre 2026). Au démarrage, après l'avoir ouvert, la commande juge
   l'état (`agent.CheckStateDir`) : elle suit son chemin comme le noyau, depuis
@@ -963,14 +962,13 @@ redit s'il manque ; jamais un prérequis dit posé quand il ne l'est pas :
 | Groupe `docker` | Un droit d'après le demande (`docker.deploy`, `docker.update`, `restic.docker`, `terminal.container`, `service.free` : `knownRight.dockerGroup`) et le compte n'y est pas | `usermod -aG docker <compte>`. Sans groupe `docker` sur la machine : dit (« Docker manque »), le reste posé. Retiré (`gpasswd -d`) quand un droit d'avant le demandait et qu'aucun d'après ne le demande. Rien pour un agent en root |
 | Dossiers | Ceux des droits posés : la racine des services (`docker.*`, `0755`), `backup.receive` et `restic.target` (`0700`), `files.write` (`0755`) — `machine.RightFolders`, la même liste que la page du jeton | Au compte qui possède l'état de l'agent. Root crée par `MakeFolder` : les parents s'ouvrent depuis `/`, **composant par composant**, chacun relatif au descripteur du précédent, en `O_NOFOLLOW\|O_DIRECTORY` (un lien est refusé), ceux qui manquent créés à root en `0755` (`openTrustedDir`) ; chaque parent ouvert, `/` compris, est jugé sur son descripteur (`fstat`) : **à root et sans écriture pour le groupe ni pour les autres** (`mode & 0o022 == 0`), sinon refus avec le chemin et la raison (`/tmp`, un `0775` : le compte de l'agent y poserait un lien). Le dossier se crée et s'ouvre sous le dernier parent, sans suivre de lien, puis se donne par son descripteur (`Fchown`, `Fchmod`). **Un dossier qui existait déjà ne se donne que s'il est déjà au compte** : à root ou à un autre compte (`/etc`), il est refusé, mode et propriétaire inchangés (`ErrFolderOwnedByOther`, propriété lue par `fstat` sur le descripteur, aucune liste de chemins) ; root le change lui-même s'il le veut. Les dossiers de `setup` et `join` (`ensureFolder`) passent par la même règle. Le drop-in passe par le même parcours, son dossier compris. Un dossier sous l'état ou sous un autre dossier du compte se fait sous le compte (`runuser … install -d`). Un retrait ne les efface pas : ce sont des données |
 | Drop-in | Quand son contenu change | `droits.conf` (`machine.RightsDropInFile`), écrit en entier : `ReadWritePaths=-<dossier> …`, chaque dossier des droits d'après (le `-` : un dossier effacé n'empêche pas l'unité de démarrer, l'agent le dit `path_denied`). Retiré quand plus rien ne s'écrit ailleurs. Les autres drop-ins (`root.conf`, un autre posé à la main) sont dits, jamais touchés : systemd additionne leurs `ReadWritePaths`. L'ancien `produce.conf` n'en est pas : la ligne « ancienne règle sudo retirée » le retire |
-| Ancienne règle sudo retirée | `/etc/sudoers.d/kagu-agent`, `/usr/local/sbin/kagu-vzdump` ou le drop-in `produce.conf` (la préparation de `backup.produce` d'avant la porte vzdump) est là, quels que soient les droits | Retirés dans cet ordre (`machine.LegacyProducePreparation`), puis la relance : l'agent retrouve `NoNewPrivileges=true` |
-| Porte vzdump posée | `backup.produce=proxmox-vzdump` accordé, `/usr/bin/vzdump` présent, et les deux unités de la porte absentes ou différentes | `kagu-vzdump.socket` (groupe du compte de l'agent) et `kagu-vzdump@.service` écrites, puis `systemctl daemon-reload`, `enable` et `restart` de la socket (« `backup.produce=proxmox-vzdump` : la porte vzdump »). Sans relance de l'agent : il joint la porte par sa socket |
-| Porte vzdump retirée | Le droit n'y est plus, ou `vzdump` manque, et une des deux unités est là | `systemctl disable --now kagu-vzdump.socket`, les deux unités ôtées, `daemon-reload`. Sans relance de l'agent |
+| Ancienne règle sudo retirée | `/etc/sudoers.d/kagu-agent`, `/usr/local/sbin/kagu-vzdump` ou le drop-in `produce.conf` (la préparation de `backup.produce` d'avant la porte) est là, quels que soient les droits | Retirés dans cet ordre (`machine.LegacyProducePreparation`), puis la relance : l'agent retrouve `NoNewPrivileges=true` |
+| Porte vzdump provisoire retirée | Une des deux unités `kagu-vzdump.socket` et `kagu-vzdump@.service` (la porte d'avant la porte root) est là, quels que soient les droits | `systemctl disable --now kagu-vzdump.socket`, les deux unités ôtées, `daemon-reload`. Après la pose de la porte root : la sauvegarde d'une VM n'a jamais de trou. Sans relance de l'agent |
 | Jeton Proxmox à poser | Hôte Proxmox VE, un droit `proxmox.*` d'après (`knownRight.proxmoxToken`), et pas de `proxmox.json` dans l'état | Dit la commande `sudo kagu agent proxmox-token` (`machine.ProxmoxTokenLine`) ; rien n'est posé |
 | Jeton Proxmox retiré | Plus aucun droit `proxmox.*`, et le jeton, le compte `kagu-agent@pve`, le rôle `KaguAgent` (lus par `pveum … list`, sur un hôte Proxmox VE) ou `proxmox.json` sont là | `pveum user token remove`, `pveum user delete`, `pveum role delete`, pour ce qui existe, puis le fichier ôté de l'état. Sans relance de l'agent : il relit le fichier à chaque ordre |
 | Relance | Un groupe ou un drop-in a changé, ou l'ancienne règle sudo a été retirée | `systemctl daemon-reload`, puis `systemctl try-restart kagu-agent.service` (rien si l'agent ne tourne pas) ; une montée de service coupée reprend au démarrage (`resumeUpdates`) |
-| Porte root posée | Un droit d'après passe par elle (`terminal.host`, `network.private` : `agentpolicy.RootGateRights`), et ses deux unités sont absentes ou différentes, ou sa copie manque. Pas pour un agent en root | La copie signée d'abord, si elle manque (`System.InstallGate` : « La porte root »), puis `kagu-gate.socket` (groupe du compte de l'agent) et `kagu-gate@.service`, `daemon-reload`, `enable` et `restart` de la socket. Une copie déjà là n'est pas recopiée : `gate update` la met à jour. Sans relance de l'agent. Jamais `NoNewPrivileges=false`, ni `sudoers` ni `produce.conf` (QA-14) |
-| Porte root retirée | Plus aucun droit d'après n'y passe, et une unité ou la copie est là | `systemctl disable --now kagu-gate.socket`, les deux unités et la copie ôtées, `daemon-reload`. `backup.produce` n'en est pas : il a la porte vzdump jusqu'à T14-02 |
+| Porte root posée | Un droit d'après passe par elle (`terminal.host`, `network.private`, `backup.produce` : `agentpolicy.RootGateRights`), et ses deux unités sont absentes ou différentes, ou sa copie manque. Pas pour un agent en root | La copie signée d'abord, si elle manque (`System.InstallGate` : « La porte root »), puis `kagu-gate.socket` (groupe du compte de l'agent) et `kagu-gate@.service`, `daemon-reload`, `enable` et `restart` de la socket. Une copie déjà là n'est pas recopiée : `gate update` la met à jour. Sans relance de l'agent. Jamais `NoNewPrivileges=false`, ni `sudoers` ni `produce.conf` (QA-14) |
+| Porte root retirée | Plus aucun droit d'après n'y passe, et une unité ou la copie est là | `systemctl disable --now kagu-gate.socket`, les deux unités et la copie ôtées, `daemon-reload` |
 
 Un pas qui échoue arrête la suite (pas de relance sur un système à moitié
 prêt) : la politique reste écrite, ce qui est posé se dit avec `✓`, et la
@@ -1013,11 +1011,12 @@ demande et la sert, une connexion pour un processus (`kagu gate`, lancé par
 `kagu-gate@.service` depuis la copie `/usr/local/lib/kagu-agent/kagu-gate`).
 Elle n'ouvre aucune connexion réseau : l'unité ne laisse que `AF_UNIX` et
 `AF_NETLINK`, et un test le garde (`TestR_A5_1_…`). Elle est posée par `grant`
-quand un droit passe par elle (`terminal.host`, `network.private`), retirée par
-`revoke` du dernier. Cette étape pose la porte, son dialogue et son jugement ;
-les gestes eux-mêmes (le shell, le réseau privé, la lecture des clés, `vzdump`)
-viennent un par un (T14-02 et suivants) : sans eux, `hello` rend la liste vide
-et tout geste de la liste est refusé `not_implemented`.
+quand un droit passe par elle (`terminal.host`, `network.private`,
+`backup.produce`), retirée par `revoke` du dernier. Elle sert aujourd'hui le
+geste `vzdump` (« `backup.produce=proxmox-vzdump` : vzdump par la porte root ») ;
+les autres gestes (le shell, le réseau privé, la lecture des clés) viennent un
+par un : sans eux, `hello` ne les liste pas et tout geste de la liste qu'elle ne
+sert pas est refusé `not_implemented`.
 
 | Étape | Ce que la porte fait | Où c'est écrit |
 | --- | --- | --- |
@@ -2603,9 +2602,9 @@ que le droit exige de la machine (`producer_missing`, `gate_missing`,
 `gate_denied`) et 1 Gio libre sous l'état (`disk_full`) : des refus avant la
 première écriture. Puis :
 
-1. le producteur `proxmox-vzdump` demande `<cible> zstd` à la porte vzdump
-   (« `backup.produce=proxmox-vzdump` : la porte vzdump »), qui lance
-   `vzdump <cible> --mode snapshot --compress zstd --stdout --quiet 1` en
+1. le producteur `proxmox-vzdump` présente l'ordre signé à la porte root
+   (« `backup.produce=proxmox-vzdump` : vzdump par la porte root »), qui
+   lance `vzdump <cible> --mode snapshot --compress zstd --stdout --quiet 1` en
    root ; l'agent écrit le flux rendu dans `produce/<nom>.raw` : un fichier,
    jamais la mémoire. La fin de la sortie d'erreur de `vzdump` (32 lignes),
    que la porte rend avec son code de sortie, est gardée pour le résultat ; un
@@ -2634,8 +2633,8 @@ pas après les essais), `disk_full` (le disque se remplit en route),
 (UTC), comme celui de la base. L'agent n'a que la clé publique : **il ne peut pas
 relire ce qu'il a produit**, la vérification est celle du fichier, jamais un
 déchiffrement. Le droit ne vaut pas root : un agent compromis obtient
-l'archive de n'importe quel invité de l'hôte (« `backup.produce=proxmox-vzdump` :
-la porte vzdump »).
+l'archive des invités ancrés de l'hôte (« `backup.produce=proxmox-vzdump` :
+vzdump par la porte root »).
 
 **Le champ write-only.** `OrderBody.Secret` est **signé avec l'ordre** (64 Kio
 au plus, `agentwire.MaxSecretBytes`) mais **jamais écrit** : ni dans
@@ -3121,7 +3120,7 @@ Un autre chemin que les archives `age` : la source garde ses sauvegardes
 
 | Acteur | Rôle | Droit |
 | --- | --- | --- |
-| La source | Son agent lance `restic backup` (un service : son dossier sous la racine de l'agent ; une VM : `vzdump` en flux, par la porte vzdump). Il reçoit du serveur les deux mots de passe du lien (`restic.provision`) et les garde en `0600` | `restic.produce` (+ `backup.produce` pour une VM) |
+| La source | Son agent lance `restic backup` (un service : son dossier sous la racine de l'agent ; une VM : `vzdump` en flux, par la porte root). Il reçoit du serveur les deux mots de passe du lien (`restic.provision`) et les garde en `0600` | `restic.produce` (+ `backup.produce` pour une VM) |
 | La cible | Son agent lance et surveille **une seule instance** `rest-server --append-only --private-repos --tls` (certificat auto-signé, un an, épinglé par la source, refait si ses noms changent). Il reçoit le mot de passe REST (`restic.user.add`) et en calcule l'empreinte bcrypt ; il applique la rétention chez lui (`restic.retain`), jamais sous son plancher, et vérifie les dépôts (`restic.verify`) | `restic.target` (+ `restic.verify` pour vérifier) |
 | Le serveur | Tire, scelle et distribue les mots de passe de chaque lien ; garde les sauvegardes déclarées, leur historique, ce que les agents rapportent ; envoie `restic.target.setup`, `restic.provision`, `restic.user.add`, `restic.user.remove`, `restic.backup`, `restic.retain`, `restic.verify` ; juge la supervision et ouvre les alertes ; porte le relais | — |
 
@@ -3875,12 +3874,34 @@ version déclarée de l'unité puis redéploie son service.
   version, ni image (R-D2-2). Un ordre écrit qui n'arrive jamais (livraison
   ratée) finit sa version `failed`, et `DeployImages` remet la version et
   l'empreinte d'avant (`settleImages`).
-- **`DeployImages` seul** (sans l'offre, T11-11 l'ouvrira à l'API) : plusieurs
+- **`DeployImages` seul** (sans l'offre, ouvert à l'API par `service.deploy`, T11-11) : plusieurs
   unités, toute version de la forme d'un tag (`directory.CheckImage`, jamais
   `latest`), une empreinte facultative écrite **avec** la version : une unité
   épinglée change de version sans qu'on retire l'ancienne empreinte. Rejouer
   les mêmes images pendant que la version est en cours ou active rend **le
   même run**, sans second ordre (R-D8-5) ; le nom de la version n'y compte pas.
+- **`service.deploy` par jeton** (T11-11, D8, niveau 1, inverse
+  `service.revert`) : `POST …/actions/deploy`, corps facultatif
+  `{"units": {"<nom d'unité>": {"version", "digest"}}}`. Sans corps,
+  `DeployDeclared` : `docker.deploy` pour un service jamais déployé,
+  `docker.update` ensuite. Avec `units`, `DeployImages`, l'auteur de la version
+  est le jeton (`actor_kind = api`, son nom). Jugé dans cet ordre : la porte
+  (verbe porté, `403 deploy.variables_from_token` pour `env`, `variables` ou
+  `value`), la portée (un jeton borné à un service n'en atteint pas un autre :
+  `403 api_token.out_of_scope`), puis le corps. Le corps est refusé
+  `422 deploy.body_versions_only` dès qu'il porte autre chose que `units` ou,
+  dans une unité, autre chose que `version` et `digest` (`image`, `command`…,
+  R-D8-12) ; `422 deploy.digest_required` sans empreinte (R-D8-3, le jeton
+  seul : l'interface la laisse facultative) ; `422 deploy.unit_unknown` pour un
+  nom que le service ne déclare pas (`deploy.ImagesOfUnitNames`) ; les refus de
+  forme sont ceux de `DeployImages`. Réponse `202`
+  `{run_id, release, state: "pending", reverse_with: "service.revert"}`, `200`
+  avec le même corps pour le run d'une version déjà écrite (rejeu) ; `release`
+  est null tant que la sauvegarde d'avant part d'abord ; `409
+  deploy.service_busy` si un autre geste tient le service. Rien n'est écrit
+  avant le dernier refus. La route de l'interface (`readVerbBody` côté jeton
+  seulement : le champ en trop n'est pas un `400 bad_json`, `Verb.VersionsOnly`)
+  garde son corps `variables`, `label`, `without_backup`.
 - **Au journal** : `service.update` sur le service, avec `unit`,
   `version_before`, `version_after`, `digest_before`, `digest_after` et
   `via` (`upgrade` pour la montée, `service.deploy` pour `DeployImages` direct :
@@ -4085,7 +4106,7 @@ un journal peut contenir un secret qu'il ne reconnaît pas.
 > la fenêtre (T09-15, « Revenir aussi aux données d'avant » plus bas).
 
 `POST /api/directory/services/{id}/actions/revert {"number": N}`, verbe
-`service.revert` (niveau 1, inverse lui-même : revenir à la version quittée ;
+`service.revert` (niveau 1, inverse `service.deploy` : redéployer ;
 **borné** par jeton, « Un retour par jeton »).
 
 **L'écran le sait d'avance** : la liste des versions rend `revertible` et
@@ -8195,7 +8216,8 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `machine.base_domain.set` | `PUT /api/machines/{id}/base-domain` (corps `{"base_domain"}`, vide : retire) | 2 | — (l'audit garde l'ancienne valeur) | — | `machine.base_domain` |
 | `machine.public_name.set` | `PUT /api/machines/{id}/public-name` (corps `{"public_name"}`, vide : retire) | 1 | lui-même, avec l'ancienne valeur | — | `machine.public_name` |
 | `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
-| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | lui-même, avec la version quittée | `docker.update` | `action.order` |
+| `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | `service.deploy` | `docker.update` | `action.order` |
+| `service.deploy` | `POST /api/directory/services/{id}/actions/deploy` (corps facultatif `{"units": {nom: {version, digest}}}`, jeton : l'empreinte est obligatoire, jamais une image ni une commande) | 1 | `service.revert` | `docker.update` (`docker.deploy` au premier déploiement) | `action.order` |
 | `service.move` | `POST /api/directory/services/{id}/actions/move` (corps `{"environment_id"}`, vide : nulle part, ou `{"project_name"}` : un projet créé avec son principal) | 1 ; cible le service, range dans un environnement (`Verb.Into`) : refusé à tout jeton limité (QA-26) | lui-même | — | `service.move` (et `project.create` pour un projet créé) |
 | `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
@@ -8774,7 +8796,7 @@ Coût : une écriture neuve se déclare à un endroit de plus (`routes.ts`) ; en
 échange, une route sans appelant, un geste vers une route disparue ou un verbe
 sans geste cassent un test au lieu de s'installer.
 
-Les numéros de migration sont uniques (`TestMigrations_NumbersAreWellFormedAndUnique`),
+Deux migrations au même numéro sont refusées à l'ouverture (`TestMigrations_OneFilePerVersion`),
 et le nom du produit n'est écrit ni dans une chaîne ni dans le texte d'un
 composant `.tsx` (`TestProductNameIsNotALiteral`) : le mot-symbole se lit dans la page
 (`Wordmark`, la balise `application-name` que le serveur remplit).
@@ -8786,8 +8808,8 @@ et `TokenPrefix` (`kg`), seules valeurs écrites
 
 | Ce qui en dérive | Valeur |
 | --- | --- |
-| Chemins | `/etc/kagu`, `/var/lib/kagu`, `/var/lib/kagu-agent`, `/etc/kagu-agent`, `/usr/local/lib/kagu-agent/kagu-guard`, `/run/kagu-vzdump.sock`, `/run/kagu/agent.sock`, `kagu.db` |
-| Unités, compte, binaire | `kagu.service`, `kagu-agent.service`, `kagu-vzdump.socket`, `kagu-vzdump@.service`, le compte `kagu-agent`, la commande `kagu`, les versions `kagu-linux-<arch>` |
+| Chemins | `/etc/kagu`, `/var/lib/kagu`, `/var/lib/kagu-agent`, `/etc/kagu-agent`, `/usr/local/lib/kagu-agent/kagu-guard`, `/run/kagu-gate.sock`, `/run/kagu/agent.sock`, `kagu.db` |
+| Unités, compte, binaire | `kagu.service`, `kagu-agent.service`, `kagu-gate.socket`, `kagu-gate@.service`, le compte `kagu-agent`, la commande `kagu`, les versions `kagu-linux-<arch>` |
 | Proxmox | le rôle `KaguAgent`, le compte `kagu-agent@pve`, les instantanés `kg-…` |
 | Jetons | enrôlement `kg_…`, API `kgk_…` |
 | Fil | les en-têtes `Kagu-…` (agent, webhooks), `X-Kagu-Proxy-Secret`, les étiquettes `kagu-order/v2`, `kagu-agent-proof/v2`, `kagu-key-id`, `kagu-host:` |
