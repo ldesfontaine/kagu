@@ -557,18 +557,23 @@ func TestGateStatus_AnOldGateIsSaidAndHelloIsAskedOncePerMinute(t *testing.T) {
 			t.Fatalf("a gate without vzdump: %q", got)
 		}
 	}
-	mu.Lock()
-	asked := auditLines
-	mu.Unlock()
-	if asked != 2 {
+	// La ligne du résultat s'écrit après la réponse : on l'attend.
+	linesAtLeast := func(want int) int {
+		var asked int
+		waittest.Until(t, fmt.Sprintf("%d audit lines", want), func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			asked = auditLines
+			return asked >= want
+		})
+		return asked
+	}
+	if asked := linesAtLeast(2); asked != 2 {
 		t.Fatalf("%d audit lines, want 2: one hello, accepted then answered", asked)
 	}
 	now = now.Add(2 * time.Minute)
 	old.vzdumpReason()
-	mu.Lock()
-	asked = auditLines
-	mu.Unlock()
-	if asked != 4 {
+	if asked := linesAtLeast(4); asked != 4 {
 		t.Fatalf("after a minute the gate was not asked again: %d", asked)
 	}
 
