@@ -265,6 +265,10 @@ func normalize(body string) string {
 	return tokenValue.ReplaceAllString(body, "kg_TOKEN")
 }
 
+// Ces lectures grandissent à chaque verbe : leur référence est indentée, une
+// entrée par ligne, pour que deux branches ne se heurtent pas au rebase.
+var indentedGoldens = map[string]bool{"session": true, "api_tokens": true}
+
 // Chaque lecture de l'API est figée dans testdata/*.golden.json ;
 // `go test ./internal/edge/server -update` les réécrit après un changement voulu.
 func TestAPI_ReadsMatchGoldenFiles(t *testing.T) {
@@ -321,7 +325,11 @@ func TestAPI_ReadsMatchGoldenFiles(t *testing.T) {
 			if got := recorder.Header().Get("Content-Type"); got != "application/json" {
 				t.Fatalf("Content-Type %q", got)
 			}
-			goldentest.Compare(t, filepath.Join("testdata", name+".golden.json"), normalize(recorder.Body.String()))
+			got := normalize(recorder.Body.String())
+			if indentedGoldens[name] {
+				got = goldentest.Indent(t, got)
+			}
+			goldentest.Compare(t, filepath.Join("testdata", name+".golden.json"), got)
 		})
 	}
 }

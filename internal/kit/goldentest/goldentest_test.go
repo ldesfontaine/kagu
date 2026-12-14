@@ -42,3 +42,19 @@ func TestCompare_MissingReference_Fails(t *testing.T) {
 		t.Fatal("a missing reference must fail")
 	}
 }
+
+func TestIndent_KeepsKeyOrderOneEntryPerLine(t *testing.T) {
+	got := Indent(t, `{"b":[1,2],"a":{"c":true}}`)
+	want := "{\n  \"b\": [\n    1,\n    2\n  ],\n  \"a\": {\n    \"c\": true\n  }\n}\n"
+	if got != want {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestIndent_InvalidJSON_Fails(t *testing.T) {
+	r := &recorder{TB: t}
+	Indent(r, "{")
+	if !r.failed {
+		t.Fatal("invalid JSON must fail")
+	}
+}
