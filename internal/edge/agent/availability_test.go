@@ -217,7 +217,10 @@ func TestDockerReason_SaysWhyTheAccountCannotUseDocker(t *testing.T) {
 	if got := dockerReason(context.Background(), filepath.Join(t.TempDir(), "absent"), socket); got != agentwire.ReasonDockerMissing {
 		t.Errorf("no program: %q", got)
 	}
-	if got := dockerReason(context.Background(), binary, filepath.Join(t.TempDir(), "absent.sock")); got != agentwire.ReasonDockerMissing {
+	// À côté de la socket qui écoute : sous t.TempDir() le chemin dépasse les
+	// 108 octets d'une socket quand TMPDIR est long, et l'ouverture rend EINVAL.
+	absent := filepath.Join(filepath.Dir(socket), "absent.sock")
+	if got := dockerReason(context.Background(), binary, absent); got != agentwire.ReasonDockerMissing {
 		t.Errorf("no socket: %q", got)
 	}
 	// Docker arrêté : la socket est là, plus personne n'écoute. Ce n'est pas un
