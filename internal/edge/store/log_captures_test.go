@@ -46,6 +46,30 @@ func TestLogCaptures_KeepFivePerUnit(t *testing.T) {
 	}
 }
 
+// Un signal de 64 captures sous 64 noms d'unité, répété : la borne par unité
+// ne tient pas, celle du service oui, et elle garde les plus récentes.
+func TestLogCaptures_KeepAtMostNPerService(t *testing.T) {
+	db := logCaptureBench(t)
+	ctx := context.Background()
+	at := int64(0)
+	for round := 0; round < 3; round++ {
+		var signal []agentwire.LogCaptureOf
+		for i := 0; i < agentwire.MaxCapturesPerReport; i++ {
+			at++
+			signal = append(signal, capturedAt(at, fmt.Sprintf("unit-%d-%d", round, i)))
+		}
+		if err := db.InsertLogCaptures(ctx, "m1", signal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM service_log_captures WHERE service_id = 'svc_1'`); got != agentwire.MaxCapturesPerService {
+		t.Fatalf("%d captures kept, want %d", got, agentwire.MaxCapturesPerService)
+	}
+	if oldest := count(t, db, `SELECT MIN(captured_at) FROM service_log_captures`); int64(oldest) != at-agentwire.MaxCapturesPerService+1 {
+		t.Errorf("the oldest kept is %d, want the %d most recent", oldest, agentwire.MaxCapturesPerService)
+	}
+}
+
 // Le service d'une autre machine, ou un service qui n'existe plus : rien
 // n'est écrit, rien n'échoue.
 func TestLogCaptures_NeverForAnotherMachinesOrAMissingService(t *testing.T) {
