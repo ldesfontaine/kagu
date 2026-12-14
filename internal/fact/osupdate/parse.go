@@ -38,6 +38,10 @@ func Parse(output []byte) Report {
 			report.Packages = append(report.Packages, update)
 		}
 	}
+	if scanner.Err() != nil {
+		// Une ligne trop longue ou une lecture coupée n'est pas « à jour » (E1 §5).
+		return Report{PackageManager: PackageManagerApt, Packages: []Package{}, Failed: true, Reason: ReasonUnreadable}
+	}
 	slices.SortStableFunc(report.Packages, comparePackages)
 	if len(report.Packages) > MaxPackages {
 		report.Packages = report.Packages[:MaxPackages]

@@ -3,15 +3,21 @@ Building dependency tree...
 Reading state information...
 Calculating upgrade...
 The following packages will be upgraded:
-  bsdutils libblkid1 libc-bin libc6 libmount1 libsmartcols1 libssl3t64
-  libuuid1 libzstd1 mount tar util-linux
-12 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+  bsdutils gcc-14-base gpgv libblkid1 libc-bin libc6 libgcc-s1 libmount1
+  libsmartcols1 libssl3t64 libstdc++6 libuuid1 libzstd1 mount tar util-linux
+16 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
 Inst bsdutils [1:2.39.3-9ubuntu6.6] (1:2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Conf bsdutils (1:2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Inst tar [1.35+dfsg-3ubuntu0.4] (1.35+dfsg-3ubuntu0.5 Ubuntu:24.04/noble-security [amd64])
 Conf tar (1.35+dfsg-3ubuntu0.5 Ubuntu:24.04/noble-security [amd64])
 Inst util-linux [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Conf util-linux (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst gcc-14-base [14.2.0-4ubuntu2~24.04.1] (14.2.0-4ubuntu2~24.04.2 Ubuntu:24.04/noble-security [amd64]) [libstdc++6:amd64 libgcc-s1:amd64 ]
+Conf gcc-14-base (14.2.0-4ubuntu2~24.04.2 Ubuntu:24.04/noble-security [amd64]) [libstdc++6:amd64 libgcc-s1:amd64 ]
+Inst libgcc-s1 [14.2.0-4ubuntu2~24.04.1] (14.2.0-4ubuntu2~24.04.2 Ubuntu:24.04/noble-security [amd64]) [libstdc++6:amd64 ]
+Conf libgcc-s1 (14.2.0-4ubuntu2~24.04.2 Ubuntu:24.04/noble-security [amd64]) [libstdc++6:amd64 ]
+Inst libstdc++6 [14.2.0-4ubuntu2~24.04.1] (14.2.0-4ubuntu2~24.04.2 Ubuntu:24.04/noble-security [amd64])
+Conf libstdc++6 (14.2.0-4ubuntu2~24.04.2 Ubuntu:24.04/noble-security [amd64])
 Inst libc6 [2.39-0ubuntu8.12] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Conf libc6 (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Inst libc-bin [2.39-0ubuntu8.12] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
@@ -29,4 +35,6 @@ Inst libuuid1 [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates,
 Conf libuuid1 (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Inst libzstd1 [1.5.5+dfsg2-2build1.1] (1.5.5+dfsg2-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
 Conf libzstd1 (1.5.5+dfsg2-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst gpgv [2.4.4-2ubuntu17.6] (2.4.4-2ubuntu17.7 Ubuntu:24.04/noble-updates [amd64])
+Conf gpgv (2.4.4-2ubuntu17.7 Ubuntu:24.04/noble-updates [amd64])
 Conf mount (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])

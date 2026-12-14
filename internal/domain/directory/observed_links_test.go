@@ -32,7 +32,7 @@ func TestDeclaredHostPort(t *testing.T) {
 
 func TestDeclaredHostPortsOver_KeepsUDPAndTheProtocol(t *testing.T) {
 	definition := ServiceDefinition{Origin: OriginContainer, Units: []UnitDefinition{{Ports: []string{"3001:3000", "5353:5353/udp", "80", "127.0.0.1:5432:5432/tcp"}}}}
-	want := []HostPort{{Port: 3001, Protocol: "tcp"}, {Port: 5353, Protocol: "udp"}, {Port: 5432, Protocol: "tcp"}}
+	want := []HostPort{{Port: 3001, Protocol: "tcp"}, {Port: 5353, Protocol: "udp"}, {Port: 5432, Protocol: "tcp", Loopback: true}}
 	if got := definition.DeclaredHostPortsOver(); !slices.Equal(got, want) {
 		t.Errorf("%+v, %+v attendu", got, want)
 	}

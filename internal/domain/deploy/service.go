@@ -79,6 +79,9 @@ type Declarations interface {
 	// AnnounceRestoreRefused dit la remise que l'annuaire a refusée (key) : la
 	// version et le run sont clos, la déclaration est restée telle quelle.
 	AnnounceRestoreRefused(ctx context.Context, serviceID, key, runID string) error
+	// JudgeAddressProtection juge sans écrire ce que ProtectAddress écrirait,
+	// et rend l'adresse d'avant.
+	JudgeAddressProtection(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (directory.Service, directory.Address, error)
 	// ProtectAddress juge et écrit le SSO ou l'utilisateur d'une adresse ;
 	// le mot de passe n'y est que jugé.
 	ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (directory.Address, error)
@@ -378,25 +381,37 @@ func (s *Service) Redeploy(ctx context.Context, serviceID string, variables map[
 // écrit au serveur : il part aussitôt dans le secret d'un redéploiement du
 // service, et l'agent n'en écrit que l'empreinte, avec la route, une fois la
 // santé bonne. Le service doit déjà tourner (deploy.not_deployed), jugé
-// avant toute écriture. Sans mot de passe, rien ne part : la route suit au
-// prochain déploiement. run est nil quand rien n'est envoyé.
+// avant toute écriture. Avec un mot de passe, l'utilisateur n'est écrit en
+// base qu'une fois l'ordre parti : un ordre refusé ou une chaîne arrêtée sur
+// la sauvegarde d'avant ne laisse pas une route qui demande un mot de passe
+// que la machine n'a jamais reçu. Sans mot de passe, rien ne part : la route
+// suit au prochain déploiement. run est nil quand rien n'est envoyé.
 func (s *Service) ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (*action.Run, error) {
-	if password != "" {
-		plan, err := s.Plan(ctx, serviceID)
-		if err != nil {
+	if password == "" {
+		if _, err := s.declarations.ProtectAddress(ctx, serviceID, addressID, protection, ""); err != nil {
 			return nil, err
 		}
-		if !plan.Deployed {
-			return nil, ErrNotDeployed
-		}
-	}
-	if _, err := s.declarations.ProtectAddress(ctx, serviceID, addressID, protection, password); err != nil {
-		return nil, err
-	}
-	if password == "" {
 		return nil, nil
 	}
-	sending := orderSecret{passwords: []agentwire.AddressPassword{{User: protection.BasicUser, Password: password}}}
+	plan, err := s.Plan(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	if !plan.Deployed {
+		return nil, ErrNotDeployed
+	}
+	_, address, err := s.declarations.JudgeAddressProtection(ctx, serviceID, addressID, protection, password)
+	if err != nil {
+		return nil, err
+	}
+	address.SSO, address.BasicUser = protection.SSO, protection.BasicUser
+	sending := orderSecret{
+		passwords: []agentwire.AddressPassword{{User: protection.BasicUser, Password: password}},
+		protecting: &addressProtecting{address: address, write: func(ctx context.Context) error {
+			_, err := s.declarations.ProtectAddress(ctx, serviceID, addressID, protection, password)
+			return err
+		}},
+	}
 	run, err := s.send(ctx, serviceID, sending, "", true, false, nil)
 	if err != nil {
 		return nil, err
@@ -514,7 +529,7 @@ func (s *Service) deployImages(ctx context.Context, serviceID string, images map
 		return action.Run{}, action.ErrMachineOffline
 	}
 	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
-		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, pins, via),
+		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, via),
 	})
 }
 
@@ -575,7 +590,7 @@ func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Servic
 	if s.releases == nil {
 		return action.Run{}, false, nil
 	}
-	addresses, err := s.sentAddresses(ctx, upgraded, nil)
+	addresses, err := s.sentAddresses(ctx, upgraded, nil, nil)
 	if err != nil {
 		return action.Run{}, false, err
 	}
@@ -601,22 +616,16 @@ func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Servic
 }
 
 // settleImages est ce que DeployImages écrit une fois l'ordre parti : la
-// déclaration changée se dit comme une édition ; un ordre jamais livré
-// (undelivered, la version est déjà en échec) remet les images d'avant, que
-// la transaction du run avait écrites.
-func (s *Service) settleImages(before directory.Service, pins []container.UnitImage, via directory.ImageVia) func(context.Context, action.Run) {
+// déclaration changée se dit comme une édition. Un ordre jamais livré
+// (undelivered) ne la dit pas : le magasin a clos sa version et remis les
+// images d'avant dans la transaction du run (ImagesBefore).
+func (s *Service) settleImages(before directory.Service, via directory.ImageVia) func(context.Context, action.Run) {
 	return func(ctx context.Context, run action.Run) {
-		if run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
-			if err := s.declarations.AnnounceImages(ctx, before.ID, before, via); err != nil {
-				s.logger.Error("announce deployed images", "run_id", run.ID, "service_id", before.ID, "error", err)
-			}
+		if NeverArrived(run) {
 			return
 		}
-		for _, pin := range pins {
-			index := slices.IndexFunc(before.Units, func(unit directory.Unit) bool { return unit.ID == pin.UnitID })
-			if err := s.declarations.SetUnitImage(ctx, pin.UnitID, before.Units[index].Version, before.Units[index].Digest); err != nil {
-				s.logger.Error("put the unit image back", "run_id", run.ID, "service_id", before.ID, "unit_id", pin.UnitID, "error", err)
-			}
+		if err := s.declarations.AnnounceImages(ctx, before.ID, before, via); err != nil {
+			s.logger.Error("announce deployed images", "run_id", run.ID, "service_id", before.ID, "error", err)
 		}
 	}
 }
@@ -814,7 +823,7 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, sending or
 	}
 	reverts := replaced != nil && replaced.revertsNumber > 0
 	commands := commandsOf(sent, reverts)
-	addresses, err := s.sentAddresses(ctx, plan.Service, replaced)
+	addresses, err := s.sentAddresses(ctx, plan.Service, replaced, sending.protecting)
 	if err != nil {
 		return preparedOrder{}, err
 	}
@@ -882,6 +891,15 @@ func (s *Service) prepareOrder(ctx context.Context, serviceID string, sending or
 	if replaced != nil {
 		afterSent = replaced.afterSent
 	}
+	if sending.protecting != nil {
+		// L'ordre porte déjà l'utilisateur : un échec d'écriture est dit au
+		// journal, il ne défait rien.
+		afterSent = func(ctx context.Context, run action.Run) {
+			if err := sending.protecting.write(ctx); err != nil {
+				s.logger.Error("address protection not written after its order was sent", "service_id", serviceID, "run_id", run.ID, "error", err)
+			}
+		}
+	}
 	return preparedOrder{order: order, afterSent: afterSent, backupBefore: plan.BackupBefore}, nil
 }
 
@@ -924,10 +942,18 @@ func (s *Service) sendOrder(ctx context.Context, order action.ServiceOrder, afte
 // tient en base, lues au moment d'envoyer, avec le SSO de sa machine ; pour
 // un retour, celles de la version visée qu'il tient encore
 // (VersionAddresses).
-func (s *Service) sentAddresses(ctx context.Context, service directory.Service, replaced *replacement) ([]agentwire.RouteAddress, error) {
+func (s *Service) sentAddresses(ctx context.Context, service directory.Service, replaced *replacement, protecting *addressProtecting) ([]agentwire.RouteAddress, error) {
 	listed, err := s.services.ListAddresses(ctx, service.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list addresses: %w", err)
+	}
+	if protecting != nil {
+		// La protection demandée part avec l'ordre ; la base ne la garde
+		// qu'après (addressProtecting).
+		index := slices.IndexFunc(listed, func(own directory.Address) bool { return own.ID == protecting.address.ID })
+		if index >= 0 {
+			listed[index] = protecting.address
+		}
 	}
 	machineServices, err := s.services.ListDeclaredServices(ctx, directory.Filter{MachineID: service.MachineID})
 	if err != nil {
@@ -1077,6 +1103,17 @@ func commandsOf(service directory.Service, reverts bool) agentwire.DockerParams 
 type orderSecret struct {
 	variables map[string]string
 	passwords []agentwire.AddressPassword
+	// protecting : l'adresse que l'ordre route avec sa protection demandée,
+	// écrite en base une fois l'ordre parti (nil : aucune).
+	protecting *addressProtecting
+}
+
+// addressProtecting est une protection d'adresse qui part avant d'être
+// écrite : address est l'adresse telle que la route la portera, write
+// l'écrit en base (par son composant, qui la rejuge).
+type addressProtecting struct {
+	address directory.Address
+	write   func(context.Context) error
 }
 
 // label nomme dans l'audit les mots de passe envoyés, jamais leur valeur.
