@@ -46,6 +46,30 @@ func TestLogCaptures_KeepFivePerUnit(t *testing.T) {
 	}
 }
 
+// Un signal de 64 captures sous 64 noms d'unité, répété : la borne par unité
+// ne tient pas, celle du service oui, et elle garde les plus récentes.
+func TestLogCaptures_KeepAtMostNPerService(t *testing.T) {
+	db := logCaptureBench(t)
+	ctx := context.Background()
+	at := int64(0)
+	for round := 0; round < 3; round++ {
+		var signal []agentwire.LogCaptureOf
+		for i := 0; i < agentwire.MaxCapturesPerReport; i++ {
+			at++
+			signal = append(signal, capturedAt(at, fmt.Sprintf("unit-%d-%d", round, i)))
+		}
+		if err := db.InsertLogCaptures(ctx, "m1", signal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := count(t, db, `SELECT COUNT(*) FROM service_log_captures WHERE service_id = 'svc_1'`); got != agentwire.MaxCapturesPerService {
+		t.Fatalf("%d captures kept, want %d", got, agentwire.MaxCapturesPerService)
+	}
+	if oldest := count(t, db, `SELECT MIN(captured_at) FROM service_log_captures`); int64(oldest) != at-agentwire.MaxCapturesPerService+1 {
+		t.Errorf("the oldest kept is %d, want the %d most recent", oldest, agentwire.MaxCapturesPerService)
+	}
+}
+
 // Le service d'une autre machine, ou un service qui n'existe plus : rien
 // n'est écrit, rien n'échoue.
 func TestLogCaptures_NeverForAnotherMachinesOrAMissingService(t *testing.T) {
@@ -162,5 +186,33 @@ func TestR_G1_4_StoredCaptureKeepsTheStrippedMarker(t *testing.T) {
 	}
 	if got := count(t, db, `SELECT stripped FROM service_log_captures WHERE unit = 'clean'`); got != 0 {
 		t.Fatalf("clean: stripped = %d, want 0", got)
+	}
+}
+
+// Les captures d'un service se lisent de la plus récente à la plus ancienne,
+// avec leurs lignes, et jamais celles d'un autre service.
+func TestLogCaptures_ListNewestFirstForTheServiceOnly(t *testing.T) {
+	db := logCaptureBench(t)
+	ctx := context.Background()
+	exec(t, db, `INSERT INTO declared_services (id, machine_id, name, nature, origin, declared_by, created_at, updated_at)
+		VALUES ('svc_2', 'm1', 'autre', 'application', 'container', 'operator', 1, 1)`)
+	other := capturedAt(5, "app")
+	other.ServiceID = "svc_2"
+	if err := db.InsertLogCaptures(ctx, "m1", []agentwire.LogCaptureOf{capturedAt(1, "app"), capturedAt(3, "db"), capturedAt(2, "app"), other}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := db.ListLogCaptures(ctx, "svc_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].CapturedAt != 3 || got[1].CapturedAt != 2 || got[2].CapturedAt != 1 {
+		t.Fatalf("captures %+v", got)
+	}
+	if len(got[0].Lines) != 2 || got[0].Lines[0] != "boom" || got[0].Masking != agentwire.CaptureMaskingEnv {
+		t.Errorf("capture %+v", got[0])
+	}
+	if none, err := db.ListLogCaptures(ctx, "svc_absent"); err != nil || len(none) != 0 {
+		t.Errorf("service sans capture : %v %v", none, err)
 	}
 }
