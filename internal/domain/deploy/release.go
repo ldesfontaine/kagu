@@ -371,6 +371,9 @@ func (e *MissingVariablesError) Error() string {
 
 func (e *MissingVariablesError) Unwrap() error { return ErrVariableMissing }
 
+// Named rend les noms qui manquent (refusal.Named).
+func (e *MissingVariablesError) Named() []string { return e.Names }
+
 // MissingVariablesOf rend les noms des variables que la version attend et
 // que l'.env de la machine n'a plus (D2 §5, D3 §5) : obligatoires, saisies,
 // dont le nom n'est pas parmi ceux que l'agent a vus posés
