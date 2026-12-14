@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 
@@ -35,6 +36,32 @@ type deployReplyJSON struct {
 	ReverseWith string `json:"reverse_with"`
 }
 
+// hasExactVersionKeys tient la casse que encoding/json ignore : les clés sont
+// exactement units, version et digest (« Units » est une autre clé, R-D8-12).
+func hasExactVersionKeys(fields map[string]json.RawMessage) bool {
+	for name, raw := range fields {
+		if name != "units" {
+			return false
+		}
+		var units map[string]json.RawMessage
+		if json.Unmarshal(raw, &units) != nil {
+			continue // la forme est jugée par le décodeur
+		}
+		for _, unit := range units {
+			var unitFields map[string]json.RawMessage
+			if json.Unmarshal(unit, &unitFields) != nil {
+				continue
+			}
+			for key := range unitFields {
+				if key != "version" && key != "digest" {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // deployedByToken fait répondre service.deploy à un jeton : 202 pour un ordre
 // parti, 200 pour le run d'une version déjà écrite (R-D8-5). L'opérateur passe
 // par le handler tel quel. Le corps se juge ici et non à la porte : la portée
@@ -46,7 +73,7 @@ func (s *Server) deployedByToken(offered verb.Verb, next http.HandlerFunc) http.
 			return
 		}
 		var request deployUnitsRequest
-		if body := verbBodyOf(r); body.canonical != "" && !body.decode(&request) {
+		if body := verbBodyOf(r); body.canonical != "" && (!hasExactVersionKeys(body.fields) || !body.decode(&request)) {
 			s.failed(w, r, deploy.ErrBodyNotVersions, nil)
 			return
 		}
