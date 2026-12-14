@@ -253,14 +253,18 @@ func (b *declareBench) checkOrdersKeepTheTextFromAToken(t *testing.T) {
 	if !strings.Contains(operator, composeWitness) || !strings.Contains(operator, base64.StdEncoding.EncodeToString([]byte(fileWitness))) {
 		t.Fatalf("the operator does not read the order: %s", operator)
 	}
-	got := callBearerWith(b.Server, http.MethodGet, "/api/actions", b.bearer, "")
-	body := got.Body.String()
-	if got.Code != http.StatusOK || !strings.Contains(body, "run_witness") || !strings.Contains(body, "nginx.conf") || !strings.Contains(body, "abc123") {
-		t.Fatalf("/api/actions: %d %s, want 200 with the order, the file name and its sha256", got.Code, body)
-	}
-	for _, witness := range witnesses {
-		if strings.Contains(body, witness) {
-			t.Errorf("/api/actions gives a token %q: %s", witness, body)
+	// La liste et le run lu seul (GET /api/actions/{id}) rendent l'ordre par
+	// le même chemin ; les deux le prouvent.
+	for _, path := range []string{"/api/actions", "/api/actions/run_witness"} {
+		got := callBearerWith(b.Server, http.MethodGet, path, b.bearer, "")
+		body := got.Body.String()
+		if got.Code != http.StatusOK || !strings.Contains(body, "run_witness") || !strings.Contains(body, "nginx.conf") || !strings.Contains(body, "abc123") {
+			t.Fatalf("%s: %d %s, want 200 with the order, the file name and its sha256", path, got.Code, body)
+		}
+		for _, witness := range witnesses {
+			if strings.Contains(body, witness) {
+				t.Errorf("%s gives a token %q: %s", path, witness, body)
+			}
 		}
 	}
 }
