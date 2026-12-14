@@ -108,7 +108,8 @@ func init() {
 		{ID: "settings.mail.test", Route: "POST /api/settings/mail/actions/test", Reason: closedGesture},
 		{ID: "directory.address_proposal.read", Route: "GET /api/directory/address-proposal", Reason: unscoped},
 		{ID: "environment.delete_plan.read", Route: "GET /api/environments/{id}/delete-plan", Reason: closedGesture},
-		{ID: "environment.copy_plan.read", Route: "GET /api/environments/{id}/copy-plan", Reason: closedGesture},
+		// Le plan de copie : champs venus d'ailleurs sans liste ; le geste, lui, est ouvert (niveau 1).
+		{ID: "environment.copy_plan.read", Route: "GET /api/environments/{id}/copy-plan", Reason: unlisted},
 		{ID: "directory.project.delete_plan.read", Route: "GET /api/directory/projects/{id}/delete-plan", Reason: closedGesture},
 		{ID: "directory.placement_choices.read", Route: "GET /api/directory/placement-choices", Reason: unlisted},
 		{ID: "directory.proposed_port.read", Route: "GET /api/directory/proposed-port", Reason: unscoped},
