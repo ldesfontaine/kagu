@@ -158,6 +158,12 @@ func (s *Service) SetReach(ctx context.Context, id string, requested Reach) (Tok
 	if err != nil {
 		return Token{}, err
 	}
+	// Un jeton de CI garde sa forme à tout changement de portée (R-D8-4).
+	if token.Usage == UsageCI {
+		if err := judgeCIShape(token.Scope, token.Verbs, reach); err != nil {
+			return Token{}, err
+		}
+	}
 	if err := s.store.UpdateAPITokenReach(ctx, id, reach); err != nil {
 		return Token{}, err
 	}

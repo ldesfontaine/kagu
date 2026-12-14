@@ -8434,7 +8434,7 @@ défaut : tout jeton d'avant) ou `ci` (migration `100_api_token_usage.sql`, un
 `CHECK` sur les deux valeurs). La création, par la même route
 `POST /api/settings/api-tokens` (corps `usage`), juge la forme d'un jeton `ci` :
 en écriture, le verbe `service.deploy` et lui seul, **un** service et lui seul
-(`apitoken.judgeCIShape`, `422 api_token.ci_shape` sinon), 7, 30 ou 90 jours
+(`apitoken.judgeCIShape`, `422 api_token.ci_shape` sinon), à la création comme à tout changement de portée (`SetReach`), 7, 30 ou 90 jours
 comme tout jeton ; un usage inconnu est `422 api_token.usage_invalid`. La fiche
 d'un service géré dont l'image n'est pas celle d'un modèle (`model` nul) le crée
 sous « Automatiser » › « Déployer depuis la CI » (pli fermé) : nom `ci-<service>`,

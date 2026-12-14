@@ -86,3 +86,29 @@ func TestR_D8_4_ACITokenOfAnyOtherShapeIsRefused(t *testing.T) {
 		t.Errorf("a token without usage is %q, agent expected", created.Item.Usage)
 	}
 }
+
+// R-D8-4 : la forme d'un jeton de CI tient aussi quand sa portée change : un
+// second service, un environnement, aucune limite ou aucun service sont
+// refusés, la portée ne bouge pas ; la même forme reste acceptée.
+func TestR_D8_4_ACITokenKeepsItsShapeWhenItsReachChanges(t *testing.T) {
+	bench := newEnvironmentBench(t)
+	var created apiTokenCreated
+	decodeAPI(t, callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", ciRequest(bench.web)), &created)
+	path := "/api/settings/api-tokens/" + created.Item.ID + "/reach"
+	for name, body := range map[string]reachRequest{
+		"two services":   {Services: &[]string{bench.web, bench.wiki}},
+		"an environment": {Environments: &[]string{bench.production}},
+		"no limit":       {},
+		"no service":     {Services: &[]string{}},
+	} {
+		got := callAPI(bench.Server, http.MethodPut, path, body)
+		if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "api_token.ci_shape" {
+			t.Errorf("%s: %d %s", name, got.Code, got.Body.String())
+		}
+	}
+	requireJudged(t, "other service after the refusals", bench.call(t, verb.DeployService, bench.wiki, "{}", created.Token), false)
+	requireJudged(t, "own service after the refusals", bench.call(t, verb.DeployService, bench.web, "{}", created.Token), true)
+	if got := callAPI(bench.Server, http.MethodPut, path, reachRequest{Services: &[]string{bench.web}}); got.Code != http.StatusOK {
+		t.Errorf("same shape: %d %s", got.Code, got.Body.String())
+	}
+}
