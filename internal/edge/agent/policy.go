@@ -112,6 +112,37 @@ func (p AppliedPolicy) serverKeyFingerprints() string {
 	return strings.Join(fingerprints, ",")
 }
 
+// Policy rend ce que le juge d'un ordre reçoit de cette lecture : la machine
+// du fichier, ou identityMachine, celle de l'identité, quand la politique
+// n'en dit pas (une machine d'avant elle), puis les clés, les droits et les
+// ancres.
+func (p AppliedPolicy) Policy(identityMachine string) agentpolicy.Policy {
+	machineID := identityMachine
+	if p.MachineID != "" {
+		machineID = p.MachineID
+	}
+	return agentpolicy.Policy{MachineID: machineID, ServerKeys: p.ServerKeys, Rights: p.Rights, Anchors: p.Anchors}
+}
+
+// ReadPolicyForGate lit la politique que root a écrite, pour la porte root
+// (fiche A5) : celle du fichier et d'aucune autre source. La porte ne lit
+// jamais identity.json, que le compte de l'agent écrit : une machine sans
+// politique, ou dont la politique est refusée, n'a rien à lui faire juger.
+func ReadPolicyForGate(clock agentpolicy.Clock) (agentpolicy.Policy, error) {
+	return readPolicyForGate(agentPolicyPlace, clock)
+}
+
+func readPolicyForGate(place PolicyPlace, clock agentpolicy.Clock) (agentpolicy.Policy, error) {
+	applied, err := readPolicy(place, Identity{}, clock)
+	if err != nil {
+		return agentpolicy.Policy{}, err
+	}
+	if applied.Source != agentpolicy.SourcePolicy {
+		return agentpolicy.Policy{}, errNoPolicy
+	}
+	return applied.Policy(""), nil
+}
+
 // AcceptedServerKey rend la clé du serveur acceptée, celle que l'agent redit
 // au serveur ; nil sans clé.
 func (p AppliedPolicy) AcceptedServerKey() []byte {

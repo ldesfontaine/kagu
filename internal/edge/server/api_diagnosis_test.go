@@ -116,7 +116,7 @@ func TestR_G1_1_AnOfflineMachineAnswersFastAndTouchesNothing(t *testing.T) {
 	if pushed := len(session.Events()); pushed != 0 {
 		t.Errorf("%d événements poussés à l'agent", pushed)
 	}
-	if taken := server.logStreams.Load(); taken != 0 {
+	if taken := server.logSlots.Taken(); taken != 0 {
 		t.Errorf("%d places de lecture de journaux prises", taken)
 	}
 }

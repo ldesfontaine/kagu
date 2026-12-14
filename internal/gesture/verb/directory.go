@@ -36,8 +36,8 @@ func init() {
 // environnement qui existe (environment_id), le principal d'un projet créé du
 // même geste (project_name), ou nulle part ; il n'écrit que dans la base
 // (R-C1-4) et se défait par lui-même. Il se juge au départ et à l'arrivée
-// (Into) : jusqu'à la portée par environnement, tout jeton limité est refusé
-// (QA-26). Un projet neuf n'est dans aucune portée : project.create est
+// (Into) : un jeton limité par environnement juge l'arrivée sur ses
+// environnements, un jeton limité aux machines est refusé (QA-26). Un projet neuf n'est dans aucune portée : project.create est
 // refusé à tout jeton limité, et son inverse est project.delete, à
 // confirmer : ses services observés deviennent non rangés, ce qu'aucun geste
 // ne rend à l'identique.
@@ -73,9 +73,9 @@ func init() {
 // inverse, environment.delete, est à confirmer : ses déclarations partent
 // avec lui et le recréer ne les rend pas (R-A4-4). Il ne se retire que tant
 // qu'aucun de ses services n'a quitté « declared » (R-C2-10), et jamais le
-// principal (R-C1-1). Ni l'un ni l'autre n'est dans une portée limitée : un
-// environnement n'est porté par aucune machine, tout jeton limité est
-// refusé jusqu'à la portée par environnement (QA-26).
+// principal (R-C1-1). Un jeton limité par environnement les juge sur ses
+// environnements (R-A4-5) ; un environnement n'est porté par aucune machine,
+// un jeton limité aux seules machines est refusé (QA-26).
 func init() {
 	Default.MustRegister(Verb{
 		ID: CreateEnvironment, Route: "POST /api/directory/projects/{id}/environments", Params: []string{"id"},

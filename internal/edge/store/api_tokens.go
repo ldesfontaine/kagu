@@ -12,17 +12,17 @@ import (
 
 var _ apitoken.Store = (*DB)(nil)
 
-const apiTokenColumns = `id, token_hash, token_prefix, scope, name, created_at, expires_at, last_used_at, machines_limited, guests_limited, requests_suspended_at` // #nosec G101 -- des noms de colonnes.
+const apiTokenColumns = `id, token_hash, token_prefix, scope, name, created_at, expires_at, last_used_at, machines_limited, guests_limited, environments_limited, services_limited, narrowed_at, requests_suspended_at` // #nosec G101 -- des noms de colonnes.
 
 // InsertAPIToken écrit le jeton et ses verbes d'un seul tenant : un jeton
 // write ne doit jamais exister à moitié.
 func (db *DB) InsertAPIToken(ctx context.Context, token apitoken.Token) error {
 	return db.inTx(ctx, "insert api token", func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO api_tokens (id, token_hash, token_prefix, scope, name, created_at, expires_at, machines_limited, guests_limited)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			token.ID, token.Hash, token.Prefix, string(token.Scope), token.Name, token.CreatedAt.Unix(), nullableTime(token.ExpiresAt),
-			token.Reach.OnlyMachines, token.Reach.OnlyGuests)
+			INSERT INTO api_tokens (id, token_hash, token_prefix, scope, name, created_at, expires_at, machines_limited, guests_limited, environments_limited, services_limited)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			token.ID, token.Hash, token.Prefix, string(token.Scope), token.Name, token.CreatedAt.Unix(), token.ExpiresAt.Unix(),
+			token.Reach.OnlyMachines, token.Reach.OnlyGuests, token.Reach.OnlyEnvironment, token.Reach.OnlyServices)
 		if err != nil {
 			return fmt.Errorf("insert api token: %w", err)
 		}
@@ -52,6 +52,20 @@ func insertAPITokenReach(ctx context.Context, tx *sql.Tx, tokenID string, reach 
 			}
 		}
 	}
+	if reach.OnlyEnvironment {
+		for _, environmentID := range reach.Environments {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO api_token_environments (token_id, environment_id) VALUES (?, ?)`, tokenID, environmentID); err != nil {
+				return fmt.Errorf("insert api token environment: %w", err)
+			}
+		}
+	}
+	if reach.OnlyServices {
+		for _, serviceID := range reach.Services {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO api_token_services (token_id, service_id) VALUES (?, ?)`, tokenID, serviceID); err != nil {
+				return fmt.Errorf("insert api token service: %w", err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -59,8 +73,8 @@ func insertAPITokenReach(ctx context.Context, tx *sql.Tx, tokenID string, reach 
 // une liste neuve avec l'ancien drapeau.
 func (db *DB) UpdateAPITokenReach(ctx context.Context, id string, reach apitoken.Reach) error {
 	return db.inTx(ctx, "update api token reach", func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE api_tokens SET machines_limited = ?, guests_limited = ? WHERE id = ?`,
-			reach.OnlyMachines, reach.OnlyGuests, id)
+		result, err := tx.ExecContext(ctx, `UPDATE api_tokens SET machines_limited = ?, guests_limited = ?, environments_limited = ?, services_limited = ? WHERE id = ?`,
+			reach.OnlyMachines, reach.OnlyGuests, reach.OnlyEnvironment, reach.OnlyServices, id)
 		if err != nil {
 			return fmt.Errorf("update api token reach: %w", err)
 		}
@@ -72,6 +86,12 @@ func (db *DB) UpdateAPITokenReach(ctx context.Context, id string, reach apitoken
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM api_token_guests WHERE token_id = ?`, id); err != nil {
 			return fmt.Errorf("clear api token guests: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM api_token_environments WHERE token_id = ?`, id); err != nil {
+			return fmt.Errorf("clear api token environments: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM api_token_services WHERE token_id = ?`, id); err != nil {
+			return fmt.Errorf("clear api token services: %w", err)
 		}
 		return insertAPITokenReach(ctx, tx, id, reach)
 	})
@@ -123,50 +143,92 @@ func (db *DB) ListAPITokens(ctx context.Context) ([]apitoken.Token, error) {
 // loadAPITokenReach remplit les listes des portées limitées, triées ; tokenID
 // vide : pour tous les jetons. Le drapeau est déjà lu avec la ligne.
 func (db *DB) loadAPITokenReach(ctx context.Context, tokens []apitoken.Token, tokenID string) error {
-	machines := map[string][]string{}
-	rows, err := db.sql.QueryContext(ctx,
-		`SELECT token_id, machine_id FROM api_token_machines WHERE ? = '' OR token_id = ? ORDER BY token_id, machine_id`, tokenID, tokenID)
+	machines, err := listReachValues[string](ctx, db, "machines", `SELECT token_id, machine_id FROM api_token_machines WHERE ? = '' OR token_id = ? ORDER BY token_id, machine_id`, tokenID)
 	if err != nil {
-		return fmt.Errorf("list api token machines: %w", err)
+		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, machineID string
-		if err := rows.Scan(&id, &machineID); err != nil {
-			return fmt.Errorf("scan api token machine: %w", err)
-		}
-		machines[id] = append(machines[id], machineID)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("list api token machines: %w", err)
-	}
-	guests := map[string][]int{}
-	guestRows, err := db.sql.QueryContext(ctx,
-		`SELECT token_id, vmid FROM api_token_guests WHERE ? = '' OR token_id = ? ORDER BY token_id, vmid`, tokenID, tokenID)
+	guests, err := listReachValues[int](ctx, db, "guests", `SELECT token_id, vmid FROM api_token_guests WHERE ? = '' OR token_id = ? ORDER BY token_id, vmid`, tokenID)
 	if err != nil {
-		return fmt.Errorf("list api token guests: %w", err)
+		return err
 	}
-	defer guestRows.Close()
-	for guestRows.Next() {
-		var id string
-		var vmid int
-		if err := guestRows.Scan(&id, &vmid); err != nil {
-			return fmt.Errorf("scan api token guest: %w", err)
-		}
-		guests[id] = append(guests[id], vmid)
+	environments, err := listReachValues[string](ctx, db, "environments", `SELECT token_id, environment_id FROM api_token_environments WHERE ? = '' OR token_id = ? ORDER BY token_id, environment_id`, tokenID)
+	if err != nil {
+		return err
 	}
-	if err := guestRows.Err(); err != nil {
-		return fmt.Errorf("list api token guests: %w", err)
+	services, err := listReachValues[string](ctx, db, "services", `SELECT token_id, service_id FROM api_token_services WHERE ? = '' OR token_id = ? ORDER BY token_id, service_id`, tokenID)
+	if err != nil {
+		return err
 	}
 	for i := range tokens {
-		if tokens[i].Reach.OnlyMachines {
-			tokens[i].Reach.Machines = machines[tokens[i].ID]
+		reach := &tokens[i].Reach
+		if reach.OnlyMachines {
+			reach.Machines = machines[tokens[i].ID]
 		}
-		if tokens[i].Reach.OnlyGuests {
-			tokens[i].Reach.Guests = guests[tokens[i].ID]
+		if reach.OnlyGuests {
+			reach.Guests = guests[tokens[i].ID]
+		}
+		if reach.OnlyEnvironment {
+			reach.Environments = environments[tokens[i].ID]
+		}
+		if reach.OnlyServices {
+			reach.Services = services[tokens[i].ID]
 		}
 	}
 	return nil
+}
+
+// listReachValues lit les valeurs d'une liste de portée par jeton : la requête
+// rend (token_id, valeur) et prend tokenID deux fois.
+func listReachValues[T any](ctx context.Context, db *DB, what, query, tokenID string) (map[string][]T, error) {
+	rows, err := db.sql.QueryContext(ctx, query, tokenID, tokenID)
+	if err != nil {
+		return nil, fmt.Errorf("list api token %s: %w", what, err)
+	}
+	defer rows.Close()
+	values := map[string][]T{}
+	for rows.Next() {
+		var id string
+		var value T
+		if err := rows.Scan(&id, &value); err != nil {
+			return nil, fmt.Errorf("scan api token %s: %w", what, err)
+		}
+		values[id] = append(values[id], value)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list api token %s: %w", what, err)
+	}
+	return values, nil
+}
+
+// EnvironmentState dit si l'environnement existe et s'il est rangé dans le
+// socle, que l'annuaire seul sait reconnaître (directory.EnvironmentOfTheBase).
+func (db *DB) EnvironmentState(ctx context.Context, id string) (apitoken.EnvironmentState, error) {
+	projects, err := db.ListProjects(ctx)
+	if err != nil {
+		return apitoken.EnvironmentState{}, err
+	}
+	for _, project := range projects {
+		for _, environment := range project.Environments {
+			if environment.ID == id {
+				return apitoken.EnvironmentState{Exists: true, InTheBase: project.IsTheBase()}, nil
+			}
+		}
+	}
+	return apitoken.EnvironmentState{}, nil
+}
+
+// ServiceEnvironment rend l'environnement du service déclaré, vide s'il n'est
+// rangé nulle part.
+func (db *DB) ServiceEnvironment(ctx context.Context, id string) (string, bool, error) {
+	var environmentID sql.NullString
+	err := db.sql.QueryRowContext(ctx, `SELECT environment_id FROM declared_services WHERE id = ?`, id).Scan(&environmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("get service environment: %w", err)
+	}
+	return environmentID.String, true, nil
 }
 
 // listAPITokenVerbs rend les verbes par jeton, triés ; tokenID vide : de
@@ -213,7 +275,7 @@ func (db *DB) DeleteAllAPITokens(ctx context.Context, now time.Time) (int, error
 	var revoked int
 	err := db.inTx(ctx, "delete api tokens", func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM api_tokens WHERE expires_at IS NULL OR expires_at > ?`, now.Unix()).Scan(&revoked)
+			`SELECT COUNT(*) FROM api_tokens WHERE expires_at > ?`, now.Unix()).Scan(&revoked)
 		if err != nil {
 			return fmt.Errorf("count api tokens: %w", err)
 		}
@@ -230,7 +292,7 @@ func (db *DB) DeleteAllAPITokens(ctx context.Context, now time.Time) (int, error
 
 // PurgeExpiredAPITokens efface les jetons échus.
 func (db *DB) PurgeExpiredAPITokens(ctx context.Context, before time.Time) error {
-	if _, err := db.sql.ExecContext(ctx, `DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= ?`, before.Unix()); err != nil {
+	if _, err := db.sql.ExecContext(ctx, `DELETE FROM api_tokens WHERE expires_at <= ?`, before.Unix()); err != nil {
 		return fmt.Errorf("purge api tokens: %w", err)
 	}
 	return nil
@@ -240,16 +302,18 @@ func scanAPIToken(row scanner) (apitoken.Token, error) {
 	var token apitoken.Token
 	var scope string
 	var createdAt int64
-	var expiresAt, lastUsedAt, suspendedAt sql.NullInt64
+	var expiresAt int64
+	var lastUsedAt, narrowedAt, suspendedAt sql.NullInt64
 	err := row.Scan(&token.ID, &token.Hash, &token.Prefix, &scope, &token.Name, &createdAt, &expiresAt, &lastUsedAt,
-		&token.Reach.OnlyMachines, &token.Reach.OnlyGuests, &suspendedAt)
+		&token.Reach.OnlyMachines, &token.Reach.OnlyGuests, &token.Reach.OnlyEnvironment, &token.Reach.OnlyServices, &narrowedAt, &suspendedAt)
 	if err != nil {
 		return apitoken.Token{}, err
 	}
 	token.Scope = apitoken.Scope(scope)
 	token.CreatedAt = time.Unix(createdAt, 0)
-	token.ExpiresAt = timeOf(expiresAt)
+	token.ExpiresAt = time.Unix(expiresAt, 0)
 	token.LastUsedAt = timeOf(lastUsedAt)
+	token.NarrowedAt = timeOf(narrowedAt)
 	token.RequestsSuspendedAt = timeOf(suspendedAt)
 	return token, nil
 }

@@ -16,15 +16,21 @@ export interface APIToken {
   // lecture ou une écriture sans case cochée.
   verbs: string[];
   // Où les verbes portent : null pour toutes les machines (les invités
-  // Proxmox), une liste sinon, vide pour aucune.
+  // Proxmox, les environnements, les services), une liste sinon, vide pour
+  // aucune.
   machines: string[] | null;
   guests: number[] | null;
+  environments: string[] | null;
+  services: string[] | null;
   created_at: string;
-  // Nul pour un jeton créé sans échéance.
-  expires_at: string | null;
+  // Toujours une date : aucun jeton n'est sans échéance.
+  expires_at: string;
   last_used_at: string | null;
   // Quand ses demandes ont été suspendues (trois refus en une heure) ; nul sinon.
   requests_suspended_at: string | null;
+  // L'instant où la mise à jour a resserré ce jeton (échéance, machines) ;
+  // nul pour un jeton qu'elle n'a pas touché.
+  narrowed_at: string | null;
 }
 
 // Un verbe offert à la création : label et summary sont des clés de
@@ -60,12 +66,29 @@ export interface ReachMachine {
   name: string;
 }
 
+// Un environnement que la liste à cocher offre, avec le nom de son projet.
+// Le serveur n'y met jamais le socle.
+export interface ReachEnvironment {
+  id: string;
+  project: string;
+  name: string;
+}
+
+// Un service que la liste à cocher offre, avec l'environnement où il est rangé.
+export interface ReachService {
+  id: string;
+  name: string;
+  environment_id: string;
+}
+
 export interface APITokensState {
   tokens: APIToken[];
   // Les machines connues, par nom, pour limiter un jeton.
   machines: ReachMachine[];
+  environments: ReachEnvironment[];
+  services: ReachService[];
   limit: number;
-  // Les échéances offertes, en jours ; 0 pour sans échéance.
+  // Les échéances offertes, en jours : aucune n'est sans échéance.
   lifetimes: { days: number[]; default_days: number };
   verbs: VerbOffer[];
   reads: ReadOffer[];
@@ -79,8 +102,8 @@ export interface APITokenResponse {
 
 export type APITokenScope = APIToken["scope"];
 
-// 0 jour : un jeton sans échéance. Les verbes ne vont qu'avec l'écriture ;
-// une case de lecture part aussi dans verbs, sur toute portée.
+// Les verbes ne vont qu'avec l'écriture ; une case de lecture part aussi dans
+// verbs, sur toute portée.
 export interface APITokenRequest extends ReachRequest {
   name: string;
   expires_in_days: number;
@@ -92,6 +115,8 @@ export interface APITokenRequest extends ReachRequest {
 export interface ReachRequest {
   machines?: string[];
   guests?: number[];
+  environments?: string[];
+  services?: string[];
 }
 
 const apiTokensPath = "/api/settings/api-tokens";
@@ -112,6 +137,11 @@ export async function deleteAPIToken(id: string): Promise<void> {
 // « Relancer » : le jeton peut de nouveau déposer des demandes.
 export async function resumeAPITokenRequests(id: string): Promise<void> {
   return api.send(route("POST /api/settings/api-tokens/{id}/actions/resume-requests", { id }));
+}
+
+// Révoque tous les jetons d'un coup ; rend leur nombre.
+export async function revokeAllAPITokens(): Promise<{ revoked: number }> {
+  return api.send<{ revoked: number }>(route("DELETE /api/settings/api-tokens"));
 }
 
 // Remplace la portée du jeton : ce que la requête ne dit pas redevient « toutes ».

@@ -410,7 +410,7 @@ func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 	}
 	var body apiTokenCreated
 	decodeAPI(t, created, &body)
-	if !strings.HasPrefix(body.Token, "kgk_") || body.Item.Scope != "read" || body.Item.ExpiresAt == nil {
+	if !strings.HasPrefix(body.Token, "kgk_") || body.Item.Scope != "read" || body.Item.ExpiresAt.IsZero() {
 		t.Fatalf("created %+v", body)
 	}
 	listed := callAPI(server.Server, http.MethodGet, "/api/settings/api-tokens", nil)
@@ -422,13 +422,28 @@ func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 	if len(list.Tokens) != 1 || list.Limit != apitoken.MaxTokens || !strings.Contains(listed.Body.String(), `"`+brand.ID+`_url":"http://example.com:80"`) {
 		t.Fatalf("list %+v", list)
 	}
-	for _, request := range []apiTokenRequest{{Name: ""}, {Name: "ok", Scope: "admin"}, {Name: "ok", ExpiresInDays: new(7)}} {
+	for _, request := range []apiTokenRequest{{Name: ""}, {Name: "ok", Scope: "admin"}, {Name: "ok", ExpiresInDays: new(365)}, {Name: "ok", ExpiresInDays: new(0)}} {
 		if got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", request); got.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%+v: %d %s", request, got.Code, got.Body.String())
 		}
 	}
 	if got := callAPI(server.Server, http.MethodDelete, "/api/settings/api-tokens/"+body.Item.ID, nil); got.Code != http.StatusNoContent {
 		t.Fatalf("revoke: %d %s", got.Code, got.Body.String())
+	}
+	// « Tout révoquer » : tous les jetons vivants d'un coup, et le nombre.
+	for _, name := range []string{"un", "deux"} {
+		server.issueAPIToken(t, name)
+	}
+	var revoked revokedAPITokensResponse
+	all := callAPI(server.Server, http.MethodDelete, "/api/settings/api-tokens", nil)
+	decodeAPI(t, all, &revoked)
+	if all.Code != http.StatusOK || revoked.Revoked != 2 {
+		t.Fatalf("revoke all: %d %s", all.Code, all.Body.String())
+	}
+	var after apiTokensResponse
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/settings/api-tokens", nil), &after)
+	if len(after.Tokens) != 0 {
+		t.Fatalf("tokens left after revoke all: %+v", after.Tokens)
 	}
 	if got := callBearer(server.Server, "/api/counts", body.Token); got.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked token: %d", got.Code)

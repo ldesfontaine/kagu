@@ -213,7 +213,7 @@ func TestReach_EveryRegisteredVerbHasACase(t *testing.T) {
 func TestReach_EveryActionRouteIsJudgedOnItsMachine(t *testing.T) {
 	bench := newReachBench(t)
 	for _, offered := range verb.Default.OpenToTokens() {
-		if beyondMachineReach(offered) {
+		if beyondReach(apitoken.Reach{OnlyMachines: true}, offered) {
 			continue
 		}
 		t.Run(offered.ID, func(t *testing.T) {

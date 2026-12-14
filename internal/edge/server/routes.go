@@ -237,6 +237,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/settings/api-tokens", s.listAPITokens},
 		{"POST", "/api/settings/api-tokens", s.grantsAuthority(s.createAPIToken)},
 		{"PUT", "/api/settings/api-tokens/{id}/reach", s.grantsAuthority(s.setAPITokenReach)},
+		{"DELETE", "/api/settings/api-tokens", s.revokeAllAPITokens},
 		{"DELETE", "/api/settings/api-tokens/{id}", s.revokeAPIToken},
 		{"POST", "/api/settings/api-tokens/{id}/actions/resume-requests", s.resumeVerbRequests},
 		{"GET", "/api/settings/mcp", s.getMCPCheck},
