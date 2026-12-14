@@ -58,3 +58,38 @@ func TestConnectionsLoop_HeartbeatRepeatsAnUnchangedReport(t *testing.T) {
 		}
 	}
 }
+
+// R-E2-3 : chaque lecture livrée porte son instant ; le battement d'un rapport
+// inchangé est une lecture neuve (autre instant), le rapport redit à
+// l'ouverture d'un flux garde le sien : le serveur ne le compte pas deux fois.
+func TestR_E2_3_EachDeliveredReadingCarriesItsOwnInstant(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reports := &connectionReports{}
+	go connectionsLoop(ctx, func() hostconn.Report { return connectionReport(80) }, reports, 5*time.Millisecond, 20*time.Millisecond, slog.New(slog.DiscardHandler))
+
+	var instants []time.Time
+	deadline := time.After(2 * time.Second)
+	for len(instants) < 2 {
+		select {
+		case <-deadline:
+			t.Fatalf("%d livraison(s) seulement", len(instants))
+		case <-time.After(2 * time.Millisecond):
+			if report := reports.take(); report != nil {
+				instants = append(instants, report.ReadAt)
+			}
+		}
+	}
+	if instants[0].IsZero() || !instants[1].After(instants[0]) {
+		t.Fatalf("instants de lecture : %v", instants)
+	}
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	reports.markReplayed()
+	first := reports.take()
+	reports.markReplayed()
+	again := reports.take()
+	if first == nil || again == nil || !again.ReadAt.Equal(first.ReadAt) {
+		t.Fatalf("un rapport redit garde son instant : %+v puis %+v", first, again)
+	}
+}

@@ -20,7 +20,7 @@ func TestListeningPorts_SurviveARestart(t *testing.T) {
 	machines := machine.New(db, machine.NewSessions(), slog.New(slog.DiscardHandler))
 	enrolled, _ := storetest.EnrollMachineWithKey(t, machines, "11111111-2222-4333-8444-555555555555", "vps")
 	ssh := []hostconn.Listener{{Port: 22, Reach: hostconn.ReachAny}}
-	if err := db.ReplaceListening(ctx, enrolled.ID, ssh, time.Unix(100, 0)); err != nil {
+	if err := db.RecordListening(ctx, enrolled.ID, ssh, time.Time{}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -32,7 +32,7 @@ func TestListeningPorts_SurviveARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if err := reopened.ReplaceListening(ctx, enrolled.ID, ssh, time.Unix(200, 0)); err != nil {
+	if err := reopened.RecordListening(ctx, enrolled.ID, ssh, time.Time{}, time.Unix(200, 0)); err != nil {
 		t.Fatal(err)
 	}
 	held, err := reopened.MachineListening(ctx, enrolled.ID)
