@@ -4422,6 +4422,30 @@ rien. Le bouton copie ; la personne lance la commande elle-même.
 Le coût : la liste Machines lit les relevés de toutes les machines à chaque
 lecture, une ligne chacune, pour un seul nombre.
 
+## Comment le dossier de diagnostic d'une machine se lit
+
+Une lecture, `GET /api/machines/{id}/diagnosis`, rend en un document ce que la
+personne lit en six clics sur la fiche. Elle n'écrit rien et **n'appelle
+jamais l'agent** : tout vient de la base (G1 R-G1-1).
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| La route | Niveau 0, ouverte aux jetons en lecture ; machine inconnue : 404. Document `"schema": "diagnosis/1"`, clés stables | `api_diagnosis.go`, `apiTokenRoutes` |
+| Machine éteinte | Elle répond quand même, sans ordre écrit, sans événement poussé à l'agent, sans prendre une des 16 places de lecture de journaux : les journaux d'un conteneur, eux, se lisent en direct chez l'agent | `TestR_G1_1_*` |
+| L'âge | `online` : l'état de la machine (`machine.PresenceState`, le même que la liste), `last_signal_at`, `age_seconds`, et `fresh` (`machine.Observed` : des nouvelles de moins de `LostAfter`). Une machine hors ligne est `offline`, jamais « en marche » (R-G1-2). Chaque section lue date son relevé de même | `view/diagnosis/online.go` |
+| Ce qui manque | Une section sans relevé dit `not_observed`, ce qu'un jeton ne reçoit pas dit `withheld` ; jamais une liste vide à la place (R-G1-6). Entretien : l'état d'E1 tel quel (`not_observed`, `lists_stale`, `observed`) ; exposition : `not_observed` sans relevé de ports ni de clés ; disque : sans lecture, ou sans montage ; droits : sans agent actif ou avant son premier rapport ; écarts : sans Docker rapporté par l'agent | `view/diagnosis` |
+| Le disque | La dernière lecture, par montage (utilisé, libre, pourcentage). Un montage au-delà de 95 % est `full`, passe en tête et allume `disk.full` | `view/diagnosis/disk.go` |
+| Les droits | Les droits que l'agent a rapportés, leur échéance, le jeu, et ceux qui ne s'exercent pas avec la raison de l'agent. Le dossier nomme ce qui manque ; la ligne de commande qui le pose n'y est pas (R-G1-8) | `view/diagnosis/rights.go` |
+| Les ordres | Les dix derniers, du plus récent, avec leur sortie (déjà filtrée des caractères de contrôle à la réception, R-G1-4) ; `truncated` dit `orders` quand il y en a d'autres. Le geste en cours est le premier ordre non fini | `view/diagnosis/orders.go` |
+| Le texte de la machine | Nom d'hôte, système, version de l'agent (source `host_name`) et sortie d'un ordre (`command_output`) : champs de tiers. Un jeton ne les reçoit pas tant que la marque `untrusted` n'existe pas (T11-02) : `withheld` ; la personne les lit | `diagnosis.ThirdPartyFields` |
+| « À traiter » | Chaque ligne `machine_offline` porte `diagnosis`, l'adresse du dossier ; les autres genres n'en ont pas encore | `attention.Line.Diagnosis` |
+
+Le coût : le dossier relit tout à chaque appel (relevés, alertes, écarts,
+ordres), une lecture de plus par machine ; il montre ce que la base garde, donc
+une machine muette y garde ses derniers relevés, datés. Ce qui n'y est pas
+encore : la coupe à 32 Kio (R-G1-5) et la ligne d'audit par jeton (R-G1-10)
+viennent avec le dossier d'un service et A4.
+
 ## Comment les conteneurs sont suivis
 
 Un conteneur est ce que Docker montre d'une machine : Kagu en garde une

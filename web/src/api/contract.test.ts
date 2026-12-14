@@ -1566,6 +1566,7 @@ const contract: Record<string, Shape<unknown>> = {
         since: value,
         screen: value,
         alert_kind: optional(value),
+        diagnosis: optional(value),
       }),
     }),
   }),
