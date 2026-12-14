@@ -236,6 +236,8 @@ func runServe(args []string) error {
 	options.ConnectionsPerSource = cfg.MaxConnectionsPerSource
 	options.AuthGlobalPerMinute = cfg.AuthGlobalPerMinute
 	options.PingGlobalPerMinute = cfg.PingGlobalPerMinute
+	options.APIReadPerSecond = cfg.APIReadPerSecond
+	options.APIReadBurst = cfg.APIReadBurst
 	server, err := server.New(options)
 	if err != nil {
 		return err
