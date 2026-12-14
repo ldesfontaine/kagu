@@ -139,44 +139,56 @@ func (db *DB) PurgeAuditEvents(ctx context.Context, before time.Time, purge audi
 }
 
 // VerifyAuditChain relit la chaîne et rend le nombre de lignes vérifiées, ou
-// *audit.ChainBreak à l'endroit où elle ne tient plus.
+// *audit.ChainBreak à l'endroit où elle ne tient plus. Les ancres et les
+// lignes se lisent dans une même transaction : une purge entre les deux ne
+// doit pas faire croire à une rupture.
 func (db *DB) VerifyAuditChain(ctx context.Context) (int, error) {
-	anchors, err := db.purgeAnchors(ctx)
-	if err != nil {
-		return 0, err
-	}
-	rows, err := db.sql.QueryContext(ctx, `
-		SELECT id, at, actor_kind, actor_name, COALESCE(actor_label, ''), action, object_kind, object_id, object_name, details,
-		       COALESCE(prev_hash, ''), COALESCE(hash, '')
-		FROM audit_events ORDER BY id`)
-	if err != nil {
-		return 0, fmt.Errorf("read audit chain: %w", err)
-	}
-	defer rows.Close()
-	walker := audit.NewChainWalker(anchors)
+	return db.verifyAuditChain(ctx, func() {})
+}
+
+// verifyAuditChain appelle betweenReads entre la lecture des ancres et celle
+// des lignes : les tests y glissent une purge.
+func (db *DB) verifyAuditChain(ctx context.Context, betweenReads func()) (int, error) {
 	checked := 0
-	for rows.Next() {
-		var row audit.ChainRow
-		f := &row.Fields
-		err := rows.Scan(&row.ID, &f.At, &f.ActorKind, &f.ActorName, &f.ActorLabel, &f.Action, &f.ObjectKind, &f.ObjectID,
-			&f.ObjectName, &f.Details, &row.PrevHash, &row.Hash)
+	err := db.inReadTx(ctx, "verify audit chain", func(tx *sql.Tx) error {
+		anchors, err := purgeAnchors(ctx, tx)
 		if err != nil {
-			return checked, fmt.Errorf("scan audit chain: %w", err)
+			return err
 		}
-		if broken := walker.Check(row); broken != nil {
-			return checked, broken
+		betweenReads()
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, at, actor_kind, actor_name, COALESCE(actor_label, ''), action, object_kind, object_id, object_name, details,
+			       COALESCE(prev_hash, ''), COALESCE(hash, '')
+			FROM audit_events ORDER BY id`)
+		if err != nil {
+			return fmt.Errorf("read audit chain: %w", err)
 		}
-		if row.Hash != "" {
-			checked++
+		defer rows.Close()
+		walker := audit.NewChainWalker(anchors)
+		for rows.Next() {
+			var row audit.ChainRow
+			f := &row.Fields
+			err := rows.Scan(&row.ID, &f.At, &f.ActorKind, &f.ActorName, &f.ActorLabel, &f.Action, &f.ObjectKind, &f.ObjectID,
+				&f.ObjectName, &f.Details, &row.PrevHash, &row.Hash)
+			if err != nil {
+				return fmt.Errorf("scan audit chain: %w", err)
+			}
+			if broken := walker.Check(row); broken != nil {
+				return broken
+			}
+			if row.Hash != "" {
+				checked++
+			}
 		}
-	}
-	return checked, rows.Err()
+		return rows.Err()
+	})
+	return checked, err
 }
 
 // purgeAnchors rend les empreintes que les lignes audit.purge disent avoir
 // effacées en dernier.
-func (db *DB) purgeAnchors(ctx context.Context) ([]string, error) {
-	rows, err := db.sql.QueryContext(ctx, `
+func purgeAnchors(ctx context.Context, q querier) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT COALESCE(json_extract(details, ?), '')
 		FROM audit_events WHERE action = ?`, "$."+audit.PurgeLastHashDetail, string(audit.AuditPurge))
 	if err != nil {
