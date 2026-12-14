@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/edge/store"
@@ -237,5 +238,25 @@ func expectStoppedUnsent(t *testing.T, b *bench, sends, orders int) {
 	written, err := b.db.ChainSteps(context.Background(), chainSubject)
 	if err != nil || len(written) != 1 || written[0].State != step.StateFailed || written[0].RunID != "" {
 		t.Fatalf("steps: %+v %v", written, err)
+	}
+}
+
+// Le détail d'une étape refusée garde la clé et les noms qui tiennent dans la
+// borne ; il se relit à l'identique.
+func TestLinkStepDetailKeepsTheRefusalAndTheNamesThatFit(t *testing.T) {
+	link := action.LinkStep{Refusal: "deploy.variable_missing", Names: []string{"A_KEY", "B_KEY"}}
+	key, names := action.ReadDetail(link.Detail())
+	if key != "deploy.variable_missing" || !slices.Equal(names, link.Names) {
+		t.Fatalf("read back %q %v", key, names)
+	}
+	if got := (action.LinkStep{}).Detail(); got != "" {
+		t.Fatalf("a step without refusal has detail %q", got)
+	}
+	long := action.LinkStep{Refusal: "deploy.variable_missing"}
+	for range 50 {
+		long.Names = append(long.Names, "A_VERY_LONG_VARIABLE_NAME")
+	}
+	if got := len([]rune(long.Detail())); got > step.MaxDetailRunes {
+		t.Fatalf("detail of %d runes, over the %d bound", got, step.MaxDetailRunes)
 	}
 }

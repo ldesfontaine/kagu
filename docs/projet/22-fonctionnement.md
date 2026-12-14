@@ -2516,8 +2516,8 @@ Chaque maillon a une étape sous `chain:<sujet>` dans `gesture_steps` :
 | Moment | Étape du maillon |
 | --- | --- |
 | Avant l'envoi | `running`, `run_id` nul : l'ordre n'est pas connu parti |
-| L'ordre est parti (`Send`) | `running`, le run de l'ordre en `run_id`, **avant** d'attendre ; `detail` reste vide |
-| L'ordre n'a pas pu partir | `failed`, `run_id` nul ; la chaîne s'arrête |
+| L'ordre est parti (`Send`) | `running`, le run de l'ordre en `run_id`, **avant** d'attendre ; `detail` vide |
+| L'ordre n'a pas pu partir | `failed`, `run_id` nul ; la chaîne s'arrête. Si l'envoi est un refus (`refusal`), `detail` garde sa clé puis les noms qu'il nomme, `deploy.variable_missing SMTP_PASSWORD` : « Remplacer par cette machine » ne refuse pas d'avance une variable obligatoire jamais posée, la restauration se fait, l'étape `step.replace.deploy` dit la cause (jamais une valeur ; noms entiers, dans les 200 caractères) |
 | Le run est fini (`Wait`), `Judge` passe | `done` ; le maillon suivant part |
 | `Judge` refuse | `failed` ; la chaîne s'arrête, le maillon suivant ne part pas |
 
