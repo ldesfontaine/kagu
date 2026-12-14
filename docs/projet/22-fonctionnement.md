@@ -1376,6 +1376,26 @@ par l'API. Pas essayé avec Docker ni par Kagu de bout en bout. Coût : le
 ensuite ne se recrée pas tout seul. Test : `catalog_official_test.go`
 (`internal/view/manifest`).
 
+#### Le modèle Vaultwarden
+
+`catalog/vaultwarden/model.yml` (modèle 2 de D6, catégorie `security`) : une
+unité `app` (Vaultwarden 1.37.5), en version **et** empreinte (R-D6-5). Il ne
+laisse aucun compte au premier venu (R-D6-14).
+
+| Sujet | Ce que le modèle écrit |
+| --- | --- |
+| Adresse | `DOMAIN` tiré de `${address}` (`https://<adresse>`) ; sans adresse le rendu est refusé. L'adresse web est celle du proxy (`expose: 80`) |
+| Inscriptions | `SIGNUPS_ALLOWED=false` : Vaultwarden les laisse ouvertes par défaut |
+| Premier compte | Invité depuis le panneau d'administration (`/admin`), que le jeton ouvre ; le modèle ne déclare pas `first_account` |
+| Secret | `ADMIN_TOKEN` **saisi** dans l'assistant (R-SEC-3, R-D6-14) : le seul ; ni dans l'env du modèle ni dans le fichier rendu |
+| Santé | `curl -fs http://127.0.0.1/alive` |
+| Icône | `catalog/vaultwarden/icon.svg`, sa source et sa licence dans `catalog/NOTICE.md` |
+
+Coût : sans le jeton, personne n'invite le premier compte ; le jeton saisi est
+en clair dans l'environnement du conteneur (Vaultwarden préfère une empreinte
+argon2, qu'on peut taper à sa place). Pas essayé sur un conteneur. Test :
+`catalog_security_test.go` (`internal/view/manifest`).
+
 #### L'installation par setup
 
 `sudo kagu setup [--domain nom] [--proxy managed|existing] [--sso https://…] [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu
