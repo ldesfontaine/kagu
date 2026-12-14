@@ -3579,7 +3579,7 @@ qui n'annonce pas `docker.deploy@9` et `docker.update@9` (409, `deploy.agent_too
 à défaut, l'enveloppe refuse `action.agent_outdated`), un service
 qui n'est pas d'origine Compose, sans projet, sans unité, avec une unité binaire ou sans
 version épinglée (422, `deploy.*`) ; une valeur ou un nom de variable que l'agent ne peut pas écrire, ou des valeurs qui ne tiennent pas dans un ordre (422,
-`deploy.variable_invalid`, `deploy.variables_too_large`) ; une variable obligatoire saisie que l'agent n'a pas vue posée et dont le nom n'est pas une clé de `variables` (409 `deploy.variable_missing`, la réponse porte `variables` : les noms, jamais une valeur ; R-D3-8, `deploy.MissingVariablesOf`, la même fonction que le retour) ; l'agent qui a rapporté ses
+`deploy.variable_invalid`, `deploy.variables_too_large`) ; une variable obligatoire saisie que l'agent n'a pas vue posée et dont le nom n'est pas une clé de `variables` (409 `deploy.variable_missing`, la réponse porte `variables` : les noms, jamais une valeur ; R-D3-8, `deploy.MissingVariablesOf`, la même fonction que le retour ; **la montée n'est pas jugée sur les variables** : son rapport pose les noms vus, ARB-186) ; l'agent qui a rapporté ses
 droits sans celui du geste (409 `deploy.right_missing`) ; « Déployer » sur un
 service déjà déployé (409 `deploy.already_deployed`) et « Redéployer » sur un
 service qui ne l'est pas (409 `deploy.not_deployed`) ; une machine sans agent

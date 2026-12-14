@@ -920,3 +920,21 @@ func TestSettleUpdate_PutsEveryImageBackWhenRefused(t *testing.T) {
 		}
 	}
 }
+
+// R-D3-8 : « Redéployer » refuse une variable obligatoire saisie jamais vue ;
+// une montée non (ARB-186, option b). Son rapport pose les noms vus, et un
+// refus ici bloquerait une mise à jour de sécurité pour une variable que le
+// .env a peut-être.
+func TestR_D3_8_AnUpgradeIsNotRefusedOnAVariableNeverSeen(t *testing.T) {
+	service, w := upgradeBench(t, nil)
+	w.service = withVariables(w.service, declaredVariable{name: "SMTP_PASSWORD", required: true})
+
+	run, err := service.Upgrade(context.Background(), dbUnitID, "16.5")
+
+	if err != nil || run.Kind != agentwire.KindDockerUpdate {
+		t.Fatalf("run %+v, err %v: an upgrade is not judged on variables", run, err)
+	}
+	if len(w.sentJSON) != 1 {
+		t.Fatalf("%d orders left, want 1", len(w.sentJSON))
+	}
+}
