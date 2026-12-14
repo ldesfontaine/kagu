@@ -85,8 +85,10 @@ func init() {
 	})
 	// La copie ne fait entrer aucune image, commande, fichier ni dossier que la
 	// source ne déclare déjà et ne part vers aucune machine : niveau 1 (R-C2-11).
-	// Elle n'est jamais d'un environnement du socle, ni d'un jeton limité : même
-	// porte que les deux autres.
+	// Elle n'est jamais d'un environnement du socle. Un jeton limité par
+	// environnement est jugé sur la source (R-A4-5) et ne gagne rien sur la
+	// copie ; un jeton limité aux seules machines est refusé (QA-26) : même
+	// porte qu'environment.delete.
 	Default.MustRegister(Verb{
 		ID: CopyEnvironment, Route: "POST /api/environments/{id}/actions/copy", Params: []string{"id"},
 		Body: []string{"name", "machine_id", "plan_hash"}, Target: TargetEnvironment,

@@ -358,3 +358,34 @@ func TestR_A4_15_ACopyRefusalToATokenCarriesNoPlan(t *testing.T) {
 		t.Errorf("lecture du plan par jeton : %d", read.Code)
 	}
 }
+
+// R-A4-5 : un jeton limité par environnement est jugé sur la source ; la copie
+// n'entre pas dans sa portée, ni son service, ni elle-même.
+func TestR_A4_5_ACopyByAnEnvironmentLimitedTokenGainsNoReach(t *testing.T) {
+	b := newCopyBench(t)
+	verbs := []string{verb.CopyEnvironment, verb.StopService, verb.DeleteEnvironment}
+	limited := b.issue(t, "un environnement", verbs, apitoken.Reach{OnlyEnvironment: true, Environments: []string{b.environmentID}})
+
+	got := callBearerBody(b.Server, http.MethodPost, "/api/environments/"+b.environmentID+"/actions/copy", limited, `{"name":"preprod"}`)
+	if got.Code != http.StatusOK {
+		t.Fatalf("copie par jeton limité à la source : %d %s", got.Code, got.Body.String())
+	}
+	var projects projectsResponse
+	decodeAPI(t, callAPI(b.Server, http.MethodGet, "/api/directory/projects", nil), &projects)
+	var copiedID string
+	for _, project := range projects.Projects {
+		for _, environment := range project.Environments {
+			if environment.Name == "preprod" {
+				copiedID = environment.ID
+			}
+		}
+	}
+	if copiedID == "" {
+		t.Fatal("la copie est introuvable")
+	}
+	copiedService := b.servicesOf(t, copiedID)[0].ID
+	requireOutOfScope(t, "arrêter le service de la copie",
+		callBearerBody(b.Server, http.MethodPost, "/api/directory/services/"+copiedService+"/actions/stop", limited, `{}`))
+	requireOutOfScope(t, "retirer la copie",
+		callBearerBody(b.Server, http.MethodDelete, "/api/environments/"+copiedID, limited, ``))
+}
