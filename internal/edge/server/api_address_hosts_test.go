@@ -630,6 +630,7 @@ func TestR_D5_21_ATokenAddingAPathOnAProtectedHostDepositsARequest(t *testing.T)
 	}
 	want := []verbRequestFieldJSON{
 		{Name: "host", Label: "Hôte", Value: "Wiki.Apps.Example.org."}, {Name: "path", Label: "Chemin", Value: "/admin"},
+		{Name: "protected_address", Label: "Adresse protégée", Value: protectedWikiHost + "/"},
 		{Name: "protected_by", Label: "Protégé par", Value: "le SSO de la machine"},
 	}
 	if !slices.Equal(pending[0].Fields, want) {
@@ -637,9 +638,34 @@ func TestR_D5_21_ATokenAddingAPathOnAProtectedHostDepositsARequest(t *testing.T)
 	}
 }
 
-// Négatifs : un autre hôte sous le domaine de base reste au niveau 1, et la
+// R-D5-21 : toute adresse d'un service mène à la même unité ; un autre hôte
+// nu sous le domaine de base est la même porte qu'un chemin nu. Par jeton :
+// une demande, et la carte dit quelle adresse protège.
+func TestR_D5_21_ATokenAddingAnotherHostOfAProtectedServiceDepositsARequest(t *testing.T) {
+	b := newAddressBench(t, "https://"+reservedInterfaceHost)
+	b.protectedWiki(t)
+	bearer := b.tokenFor(t)
+
+	b.requireRequestFor(t, "autre hôte du service protégé", b.add(b.wiki, bearer, "files.apps.example.org", "/"), addAddressVerb)
+	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/")
+
+	pending := b.pendingRequests(t)
+	if len(pending) != 1 {
+		t.Fatalf("%d demande(s), une attendue", len(pending))
+	}
+	want := []verbRequestFieldJSON{
+		{Name: "host", Label: "Hôte", Value: "files.apps.example.org"}, {Name: "path", Label: "Chemin", Value: "/"},
+		{Name: "protected_address", Label: "Adresse protégée", Value: protectedWikiHost + "/"},
+		{Name: "protected_by", Label: "Protégé par", Value: "le SSO de la machine"},
+	}
+	if !slices.Equal(pending[0].Fields, want) {
+		t.Errorf("carte %+v, %+v attendu", pending[0].Fields, want)
+	}
+}
+
+// Négatifs : un autre service sous le domaine de base reste au niveau 1, et la
 // personne connectée n'est pas touchée.
-func TestR_D5_21_AProtectedHostDoesNotCloseTheOthersNorThePerson(t *testing.T) {
+func TestR_D5_21_AProtectedServiceDoesNotCloseTheOthersNorThePerson(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	b.protectedWiki(t)
 	bearer := b.tokenFor(t)
@@ -656,18 +682,21 @@ func TestR_D5_21_AProtectedHostDoesNotCloseTheOthersNorThePerson(t *testing.T) {
 }
 
 // R-D5-21 : retirer l'adresse protégée la rendrait nue au déploiement
-// suivant ; retirer une autre adresse du même hôte aussi, pour le même
-// effet de chemin. Dans les deux cas : une demande, la ligne reste.
+// suivant ; retirer une autre adresse du service aussi (même hôte ou non),
+// pour le même effet de porte. Dans les deux cas : une demande, la ligne reste.
 func TestR_D5_21_ATokenRemovingAProtectedAddressDepositsARequest(t *testing.T) {
 	b := newAddressBench(t, "https://"+reservedInterfaceHost)
 	protectedID := b.protectedWiki(t)
 	if got := b.add(b.wiki, "", protectedWikiHost, "/admin"); got.Code != http.StatusCreated {
 		t.Fatalf("le chemin de la personne : %d %s", got.Code, got.Body.String())
 	}
+	if got := b.add(b.wiki, "", "files.apps.example.org", "/"); got.Code != http.StatusCreated {
+		t.Fatalf("l'autre hôte de la personne : %d %s", got.Code, got.Body.String())
+	}
 	bearer := b.removeToken(t)
 
 	b.requireRequestFor(t, "adresse protégée", b.remove(b.wiki, protectedID, bearer), removeAddressVerb)
-	var neighbour string
+	var neighbour, otherHost string
 	addresses, err := b.db.ListAddresses(context.Background(), b.wiki)
 	if err != nil {
 		t.Fatal(err)
@@ -676,26 +705,30 @@ func TestR_D5_21_ATokenRemovingAProtectedAddressDepositsARequest(t *testing.T) {
 		if address.Path == "/admin" {
 			neighbour = address.ID
 		}
+		if address.Host == "files.apps.example.org" {
+			otherHost = address.ID
+		}
 	}
+	b.requireRequestFor(t, "adresse d'un autre hôte du service", b.remove(b.wiki, otherHost, bearer), removeAddressVerb)
 	b.requireRequestFor(t, "autre adresse de l'hôte protégé", b.remove(b.wiki, neighbour, bearer), removeAddressVerb)
-	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/", protectedWikiHost+"/admin")
+	b.requireAddressesOf(t, "avant confirmation", b.wiki, "files.apps.example.org/", protectedWikiHost+"/", protectedWikiHost+"/admin")
 
 	pending := b.pendingRequests(t)
-	if len(pending) != 2 {
-		t.Fatalf("%d demande(s), deux attendues", len(pending))
+	if len(pending) != 3 {
+		t.Fatalf("%d demande(s), trois attendues", len(pending))
 	}
 	for _, request := range pending {
 		names := map[string]string{}
 		for _, field := range request.Fields {
 			names[field.Name] = field.Value
 		}
-		if names["host"] != protectedWikiHost || names["path"] == "" || names["protected_by"] != "le SSO de la machine" {
+		if names["host"] == "" || names["path"] == "" || names["protected_address"] != protectedWikiHost+"/" || names["protected_by"] != "le SSO de la machine" {
 			t.Errorf("carte %+v : hôte, chemin et protection attendus", request.Fields)
 		}
 	}
 }
 
-// Négatifs : le retrait d'une adresse d'un hôte non protégé reste au niveau 1,
+// Négatifs : le retrait d'une adresse d'un service non protégé reste au niveau 1,
 // celui d'une adresse inconnue est un 404 sans demande, la personne retire
 // l'adresse protégée sans demande.
 func TestR_D5_21_RemovingWhatIsNotProtectedStaysLevelOne(t *testing.T) {

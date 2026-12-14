@@ -6,7 +6,7 @@ import "github.com/ldesfontaine/kagu/internal/kit/audit"
 // base seule ; la route du proxy part avec le déploiement (T07-07). L'ajout est de niveau 2
 // pour un jeton tant que la machine n'a pas de domaine de base (T07-06 l'ouvre
 // au niveau 1 sous ce domaine) ; le retrait, de niveau 1, se défait par
-// l'ajout. Tous deux sont bornés : sur un hôte dont une adresse est protégée
+// l'ajout. Tous deux sont bornés : sur un service dont une adresse est protégée
 // (R-D5-21), un jeton ne fait que déposer une demande (ARB-ETAPE-T07). L'hôte de l'interface et celui d'un autre service sont refusés à
 // tous, avant le niveau : aucune demande n'est déposée pour un refus.
 func init() {

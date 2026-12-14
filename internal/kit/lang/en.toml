@@ -4107,6 +4107,7 @@ detail_expiry = "Expiry"
 
 # The label of each field of a confirmable action's body, shown with its value.
 [verb_field]
+protected_address = "Protected address"
 protected_by = "Protected by"
 host = "Host"
 number = "Release number"

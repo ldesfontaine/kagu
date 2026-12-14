@@ -4107,6 +4107,7 @@ detail_expiry = "Expiration"
 
 # Le libellé de chaque champ du corps d'un verbe à confirmer, montré avec sa valeur.
 [verb_field]
+protected_address = "Adresse protégée"
 protected_by = "Protégé par"
 host = "Hôte"
 number = "Numéro de version"
