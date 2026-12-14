@@ -86,6 +86,7 @@ const token = (patch: Partial<APIToken>): APIToken => ({
   created_at: "2026-10-28T10:00:00Z",
   expires_at: null,
   last_used_at: null,
+  requests_suspended_at: null,
   ...patch,
 });
 

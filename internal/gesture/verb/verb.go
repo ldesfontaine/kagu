@@ -64,6 +64,9 @@ type Verb struct {
 	// range un service dans un environnement) ; vide sinon. Une portée juge
 	// le départ, Target, et l'arrivée.
 	Into Target
+	// Erases : le geste retire ou supprime ce qu'il vise ; la demande d'un
+	// jeton qui l'appelle a sa couleur à l'écran de l'opérateur.
+	Erases bool
 }
 
 // Field est un champ du corps d'un verbe avec son libellé, une clé de

@@ -72,3 +72,13 @@
   display: block;
   color: var(--ink-2);
 }
+
+// Une demande qui efface se lit d'un coup d'œil : filet et titre en danger.
+.verb-request-erases {
+  border-left: 3px solid var(--danger);
+  padding-left: var(--space-2);
+
+  .verb-request-text b {
+    color: var(--danger);
+  }
+}

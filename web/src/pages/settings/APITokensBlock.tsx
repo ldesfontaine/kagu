@@ -1,8 +1,9 @@
 import { useState } from "react";
 
-import { createAPIToken, deleteAPIToken, type APIToken, type APITokenResponse, type APITokensState } from "../../api/apiTokens";
+import { createAPIToken, deleteAPIToken, resumeAPITokenRequests, type APIToken, type APITokenResponse, type APITokensState } from "../../api/apiTokens";
 import { Button } from "../../components/Button";
 import { Note } from "../../components/Card";
+import { Pill } from "../../components/Pill";
 import { ConfirmInline } from "../../components/ConfirmInline";
 import { CopyButton } from "../../components/Copy";
 import { Failure } from "../../components/Failure";
@@ -34,6 +35,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
   const [created, setCreated] = useState<APITokenResponse | null>(null);
   const creating = useAction();
   const revoking = useAction();
+  const resuming = useAction();
   // Le jeton dont on modifie la portée, s'il y en a un.
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = state.tokens.find((token) => token.id === editingId);
@@ -62,6 +64,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
     };
     revoking.run(perform, { onDone: reload });
   };
+  const resume = (token: APIToken) => resuming.run(() => resumeAPITokenRequests(token.id), { onDone: reload });
   const lines = created === null ? "" : envBlock(state.env, created.token);
   const labelOfVerb = (id: string) => {
     const offer = [...state.verbs, ...state.reads].find((candidate) => candidate.id === id);
@@ -76,6 +79,11 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
       {revoking.error !== null && (
         <SettingBlock>
           <Failure error={revoking.error} />
+        </SettingBlock>
+      )}
+      {resuming.error !== null && (
+        <SettingBlock>
+          <Failure error={resuming.error} />
         </SettingBlock>
       )}
       {created !== null && (
@@ -117,6 +125,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
                   {reachLines(t, token, state.machines).map((line) => (
                     <div key={line}>{line}</div>
                   ))}
+                  {token.requests_suspended_at !== null && <div><Pill tone="danger" small>{t("api_token.requests_suspended")}</Pill></div>}
                 </td>
                 <td className="secondary nowrap">{formatClock(token.created_at)}</td>
                 <td className="secondary nowrap">{expiryLabel(t, token.expires_at, formatClock)}</td>
@@ -125,6 +134,11 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
                   {token.scope === "write" && (
                     <Button variant="ghost" small onClick={() => setEditingId(token.id)}>
                       {t("api_token.reach_edit")}
+                    </Button>
+                  )}
+                  {token.requests_suspended_at !== null && (
+                    <Button variant="ghost" small disabled={resuming.busy} onClick={() => resume(token)}>
+                      {t("api_token.requests_resume")}
                     </Button>
                   )}
                   <ConfirmInline variant="ghost" small disabled={revoking.busy} question={t("api_token.revoke_confirm", token.name)} onConfirm={() => revoke(token)}>

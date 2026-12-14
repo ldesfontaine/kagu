@@ -22,7 +22,7 @@ const offers: VerbOffer[] = [
 const reads: ReadOffer[] = [{ id: "third.read", label: "api_token.read_logs_read", summary: "api_token.read_logs_read_text" }];
 
 function token(over: Partial<APIToken>): APIToken {
-  return { id: "t1", name: "agent", masked: "kgk_ab…", scope: "read", verbs: [], machines: null, guests: null, created_at: "2026-10-28T10:00:00Z", expires_at: null, last_used_at: null, ...over };
+  return { id: "t1", name: "agent", masked: "kgk_ab…", scope: "read", verbs: [], machines: null, guests: null, created_at: "2026-10-28T10:00:00Z", expires_at: null, last_used_at: null, requests_suspended_at: null, ...over };
 }
 
 function state(tokens: APIToken[]): APITokensState {
@@ -140,4 +140,12 @@ test("la case part dans verbs, en lecture comme en écriture ; sans case, une le
 test("la liste dit la case d'un jeton en lecture", () => {
   const markup = renderToStaticMarkup(<APITokensBlock state={state([token({ id: "r", name: "lecteur", verbs: ["third.read"] })])} reload={() => {}} />);
   expect(markup).toContain("api_token.scope_read : api_token.read_logs_read");
+});
+
+test("un jeton aux demandes suspendues le dit et offre « Relancer » ; un autre non", () => {
+  const markup = renderToStaticMarkup(
+    <APITokensBlock state={state([token({ id: "s", name: "bavard", requests_suspended_at: "2026-10-28T10:30:00Z" }), token({ id: "o", name: "calme" })])} reload={() => {}} />,
+  );
+  expect(markup.match(/api_token\.requests_suspended/g)).toHaveLength(1);
+  expect(markup.match(/api_token\.requests_resume/g)).toHaveLength(1);
 });

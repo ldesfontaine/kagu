@@ -64,7 +64,7 @@ func init() {
 		ID: DeleteProject, Route: "DELETE /api/directory/projects/{id}", Params: []string{"id"},
 		Body: []string{}, Target: TargetProject,
 		Label: "api_token.verb_project_delete", Summary: "api_token.verb_project_delete_text",
-		Level: 2, Token: true, Audit: audit.ProjectDelete,
+		Level: 2, Token: true, Erases: true, Audit: audit.ProjectDelete,
 	})
 }
 
@@ -87,7 +87,7 @@ func init() {
 		ID: DeleteEnvironment, Route: "DELETE /api/environments/{id}", Params: []string{"id"},
 		Body: []string{}, Target: TargetEnvironment,
 		Label: "api_token.verb_environment_delete", Summary: "api_token.verb_environment_delete_text",
-		Level: 2, Token: true, Audit: audit.EnvironmentDelete,
+		Level: 2, Token: true, Erases: true, Audit: audit.EnvironmentDelete,
 	})
 }
 
@@ -181,7 +181,7 @@ func init() {
 	Default.MustRegister(Verb{
 		ID: "service.remove", Route: "POST /api/directory/services/{id}/actions/remove", Params: []string{"id"}, Body: []string{},
 		Target: TargetService, Label: "api_token.verb_service_remove", Summary: "api_token.verb_service_remove_text",
-		Level: 2, Token: true, Order: agentwire.KindDockerRemove, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
+		Level: 2, Token: true, Erases: true, Order: agentwire.KindDockerRemove, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	Default.MustRegister(Verb{
 		ID: "service.purge", Route: "POST /api/directory/services/{id}/actions/purge", Params: []string{"id"}, Body: []string{},

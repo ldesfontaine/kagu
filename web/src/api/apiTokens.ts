@@ -23,6 +23,8 @@ export interface APIToken {
   // Nul pour un jeton créé sans échéance.
   expires_at: string | null;
   last_used_at: string | null;
+  // Quand ses demandes ont été suspendues (trois refus en une heure) ; nul sinon.
+  requests_suspended_at: string | null;
 }
 
 // Un verbe offert à la création : label et summary sont des clés de
@@ -105,6 +107,11 @@ export async function createAPIToken(body: APITokenRequest): Promise<APITokenRes
 
 export async function deleteAPIToken(id: string): Promise<void> {
   return api.send(route("DELETE /api/settings/api-tokens/{id}", { id }));
+}
+
+// « Relancer » : le jeton peut de nouveau déposer des demandes.
+export async function resumeAPITokenRequests(id: string): Promise<void> {
+  return api.send(route("POST /api/settings/api-tokens/{id}/actions/resume-requests", { id }));
 }
 
 // Remplace la portée du jeton : ce que la requête ne dit pas redevient « toutes ».

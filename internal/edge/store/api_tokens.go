@@ -12,7 +12,7 @@ import (
 
 var _ apitoken.Store = (*DB)(nil)
 
-const apiTokenColumns = `id, token_hash, token_prefix, scope, name, created_at, expires_at, last_used_at, machines_limited, guests_limited` // #nosec G101 -- des noms de colonnes.
+const apiTokenColumns = `id, token_hash, token_prefix, scope, name, created_at, expires_at, last_used_at, machines_limited, guests_limited, requests_suspended_at` // #nosec G101 -- des noms de colonnes.
 
 // InsertAPIToken écrit le jeton et ses verbes d'un seul tenant : un jeton
 // write ne doit jamais exister à moitié.
@@ -240,9 +240,9 @@ func scanAPIToken(row scanner) (apitoken.Token, error) {
 	var token apitoken.Token
 	var scope string
 	var createdAt int64
-	var expiresAt, lastUsedAt sql.NullInt64
+	var expiresAt, lastUsedAt, suspendedAt sql.NullInt64
 	err := row.Scan(&token.ID, &token.Hash, &token.Prefix, &scope, &token.Name, &createdAt, &expiresAt, &lastUsedAt,
-		&token.Reach.OnlyMachines, &token.Reach.OnlyGuests)
+		&token.Reach.OnlyMachines, &token.Reach.OnlyGuests, &suspendedAt)
 	if err != nil {
 		return apitoken.Token{}, err
 	}
@@ -250,5 +250,6 @@ func scanAPIToken(row scanner) (apitoken.Token, error) {
 	token.CreatedAt = time.Unix(createdAt, 0)
 	token.ExpiresAt = timeOf(expiresAt)
 	token.LastUsedAt = timeOf(lastUsedAt)
+	token.RequestsSuspendedAt = timeOf(suspendedAt)
 	return token, nil
 }

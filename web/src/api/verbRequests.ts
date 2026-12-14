@@ -16,6 +16,9 @@ export interface VerbRequest {
   token_name: string;
   // Pour qui le jeton dit appeler ; vide si mcp-maison ne l'a pas dit.
   on_behalf_of: string;
+  // Le verbe efface quelque chose (retirer, supprimer) : le serveur le dit, la
+  // demande a sa couleur.
+  erases: boolean;
   // Les champs que le jeton a envoyés, tels que la confirmation les rejouera
   // (machine.delete : keep_history).
   body: Record<string, unknown>;

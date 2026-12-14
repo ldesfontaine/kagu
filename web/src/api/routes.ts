@@ -25,6 +25,7 @@ export const writes = [
   "POST /api/settings/api-tokens",
   "PUT /api/settings/api-tokens/{id}/reach",
   "DELETE /api/settings/api-tokens/{id}",
+  "POST /api/settings/api-tokens/{id}/actions/resume-requests",
   "POST /api/machines/tokens",
   "DELETE /api/machines/tokens/{id}",
   "DELETE /api/machines/{id}",

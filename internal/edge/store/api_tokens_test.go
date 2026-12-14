@@ -234,6 +234,8 @@ func TestMigration023_KeepsExistingTokensEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// La lecture du jeton porte les colonnes des migrations d'après.
+	applyMigrationsAfter(t, db, 23)
 	token, err := db.GetAPIToken(ctx, "h")
 	if err != nil {
 		t.Fatal(err)

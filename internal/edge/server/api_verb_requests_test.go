@@ -719,3 +719,47 @@ func TestR_A4_7(t *testing.T) {
 		t.Errorf("a verb the registry does not know: fields %+v, body %s", retired.Fields, retired.Body)
 	}
 }
+
+// R-G2-9 : trois demandes refusées par la personne suspendent le jeton ; la
+// quatrième reçoit 429 verb_request.suspended ; « Relancer » la laisse passer.
+// Un jeton ne se relance pas lui-même, et la ligne du jeton dit la suspension.
+func TestR_G2_9_ThreeRefusalsSuspendTheTokenUntilTheOperatorResumesIt(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	bearer, token := server.issueWriteToken(t, "agent", "machine.delete")
+	for range verbrequest.SuspendAfterRefusals {
+		reply := server.askDeletion(t, bearer, remoteID)
+		if got := callAPI(server.Server, http.MethodPost, "/api/verb-requests/"+reply.RequestID+"/actions/reject", nil); got.Code != http.StatusNoContent {
+			t.Fatalf("reject: %d %s", got.Code, got.Body.String())
+		}
+	}
+
+	got := callBearerBody(server.Server, http.MethodDelete, "/api/machines/"+remoteID, bearer, "")
+	if got.Code != http.StatusTooManyRequests || !strings.Contains(got.Body.String(), "verb_request.suspended") {
+		t.Fatalf("fourth request: %d %s", got.Code, got.Body.String())
+	}
+	if len(server.pendingRequests(t)) != 0 {
+		t.Fatal("a suspended token filed a request")
+	}
+	listed := callAPI(server.Server, http.MethodGet, "/api/settings/api-tokens", nil)
+	if !strings.Contains(listed.Body.String(), `"requests_suspended_at":"`) {
+		t.Fatalf("the token line does not say the suspension: %s", listed.Body.String())
+	}
+
+	resumePath := "/api/settings/api-tokens/" + token.ID + "/actions/resume-requests"
+	if byToken := callBearerBody(server.Server, http.MethodPost, resumePath, bearer, ""); byToken.Code != http.StatusForbidden {
+		t.Fatalf("a token resumed itself: %d", byToken.Code)
+	}
+	before := server.latestAuditID(t)
+	if resumed := callAPI(server.Server, http.MethodPost, resumePath, nil); resumed.Code != http.StatusNoContent {
+		t.Fatalf("resume: %d %s", resumed.Code, resumed.Body.String())
+	}
+	if events := server.auditSince(t, before); len(events) != 1 || events[0].Action != audit.VerbResume || events[0].ObjectID != token.ID {
+		t.Fatalf("audit %+v, want a single resume", events)
+	}
+	server.askDeletion(t, bearer, remoteID)
+
+	if unknown := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens/inconnu/actions/resume-requests", nil); unknown.Code != http.StatusNotFound {
+		t.Fatalf("unknown token: %d", unknown.Code)
+	}
+}

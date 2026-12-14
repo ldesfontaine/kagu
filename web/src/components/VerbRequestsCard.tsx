@@ -47,7 +47,7 @@ function VerbRequestRow({ request }: { request: VerbRequest }) {
   const rejection = useAction();
   const [confirming, setConfirming] = useState(false);
   return (
-    <li className="verb-request-item">
+    <li className={request.erases ? "verb-request-item verb-request-erases" : "verb-request-item"}>
       <span className="verb-request-text">
         <b>{requestPhrase(t, request)}</b>
         <span className="secondary">

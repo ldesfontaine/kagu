@@ -338,6 +338,10 @@ const (
 	VerbReject  Action = "verb.reject"
 	VerbExpire  Action = "verb.expire"
 	VerbLapse   Action = "verb.lapse"
+	// Les demandes d'un jeton sont suspendues après trois refus d'une personne
+	// en une heure (acteur : la personne du troisième refus), puis relancées.
+	VerbSuspend Action = "verb.requests_suspend"
+	VerbResume  Action = "verb.requests_resume"
 
 	// Un passage d'apply confirmé, écrit avant ses objets, qui le citent par
 	// apply_id : les empreintes du fichier et du plan, les comptes et le
@@ -385,7 +389,7 @@ func Actions() []Action {
 		BackupKeyringCreate, BackupKeyringReplace, BackupDestinationCreate, BackupDestinationDelete,
 		BackupPlanUpdate, BackupPlanDelete, BackupPlanRun,
 		FirewallCreate, FirewallUpdate, FirewallDelete,
-		VerbRequest, VerbConfirm, VerbReject, VerbExpire, VerbLapse,
+		VerbRequest, VerbConfirm, VerbReject, VerbExpire, VerbLapse, VerbSuspend, VerbResume,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
 		EnvironmentBackupSet, ManifestApply, CatalogImport,

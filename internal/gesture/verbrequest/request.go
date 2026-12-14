@@ -31,6 +31,11 @@ const (
 	// MaxPendingPerToken borne les demandes en attente d'un même jeton : un
 	// agent qui boucle ne noie pas l'écran de l'opérateur.
 	MaxPendingPerToken = 10
+	// SuspendAfterRefusals refus d'une personne, dans RefusalWindow, suspendent
+	// les demandes du jeton (R-G2-9) : un agent qui insiste sur ce qu'on lui
+	// refuse n'occupe plus l'opérateur.
+	SuspendAfterRefusals = 3
+	RefusalWindow        = time.Hour
 	// SweepEvery est la cadence du passage qui échoit et purge.
 	SweepEvery = time.Minute
 )
@@ -62,7 +67,10 @@ var (
 	ErrNotFound = errors.New("verb request not found")
 
 	ErrTooMany = refusal.Conflict("verb_request.too_many", "too many requests awaiting a confirmation for this token")
-	ErrExpired = refusal.Conflict("verb_request.expired", "the request expired before it was confirmed")
+	// Le jeton a vu trois de ses demandes refusées en une heure : tant que
+	// l'opérateur ne le relance pas, rien ne se dépose.
+	ErrSuspended = refusal.Throttled("verb_request.suspended", "the requests of this token are suspended after repeated refusals")
+	ErrExpired   = refusal.Conflict("verb_request.expired", "the request expired before it was confirmed")
 	// Le verbe a quitté le registre depuis le dépôt de la demande : elle est
 	// refusée, rien n'est rejoué.
 	ErrVerbRemoved = refusal.Conflict("verb_request.verb_removed", "the verb of the request is no longer offered: the request is refused")

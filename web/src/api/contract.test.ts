@@ -1026,7 +1026,7 @@ const apply = shape<Apply>("Apply", {
 });
 
 const apiTokens = shape<APITokensState>("APITokensState", {
-  tokens: shape("APIToken", { id: value, name: value, masked: value, scope: value, verbs: value, machines: value, guests: value, created_at: value, expires_at: value, last_used_at: value }),
+  tokens: shape("APIToken", { id: value, name: value, masked: value, scope: value, verbs: value, machines: value, guests: value, created_at: value, expires_at: value, last_used_at: value, requests_suspended_at: value }),
   machines: shape("ReachMachine", { id: value, name: value }),
   limit: value,
   lifetimes: shape("APITokensState.lifetimes", { days: value, default_days: value }),
@@ -1649,6 +1649,7 @@ const contract: Record<string, Shape<unknown>> = {
       object: shape("VerbRequestObject", { id: value, name: value }),
       token_name: value,
       on_behalf_of: value,
+      erases: value,
       body: dictionaryOf(value),
       fields: shape("VerbRequestField", { name: value, label: value, value: value }),
       adds: modelAdds,

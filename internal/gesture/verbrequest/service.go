@@ -29,6 +29,15 @@ type Store interface {
 	// passée et les rend.
 	ExpireDueVerbRequests(ctx context.Context, now time.Time) ([]Request, error)
 	PurgeVerbRequests(ctx context.Context, before time.Time) error
+	// VerbRequestsSuspended dit si les demandes du jeton sont suspendues.
+	VerbRequestsSuspended(ctx context.Context, tokenID string) (bool, error)
+	// NoteVerbRequestRefusal écrit un refus de personne, oublie ceux d'avant
+	// since, et suspend le jeton d'un seul geste quand il en reste limit ou
+	// plus ; suspended dit si ce refus vient de le suspendre.
+	NoteVerbRequestRefusal(ctx context.Context, tokenID string, at, since time.Time, limit int) (suspended bool, err error)
+	// ResumeVerbRequests lève la suspension et oublie les refus du jeton ;
+	// ErrNotFound si le jeton n'existe pas.
+	ResumeVerbRequests(ctx context.Context, tokenID string) error
 }
 
 // Watcher apprend qu'une demande est apparue, décidée ou échue.
@@ -103,11 +112,19 @@ func (s *Service) Submit(ctx context.Context, submission Submission) (Request, e
 	return request, nil
 }
 
-// insertUnderCeiling écrit la demande, sauf si la même attend déjà (rendue à
-// sa place, created faux) ou si le jeton a atteint son plafond.
+// insertUnderCeiling écrit la demande, sauf si les demandes du jeton sont
+// suspendues, si la même attend déjà (rendue à sa place, created faux) ou si
+// le jeton a atteint son plafond.
 func (s *Service) insertUnderCeiling(ctx context.Context, request Request, now time.Time) (stored Request, created bool, err error) {
 	s.submitting.Lock()
 	defer s.submitting.Unlock()
+	suspended, err := s.store.VerbRequestsSuspended(ctx, request.TokenID)
+	if err != nil {
+		return Request{}, false, err
+	}
+	if suspended {
+		return Request{}, false, ErrSuspended
+	}
 	waiting, err := s.store.FindPendingVerbRequest(ctx, request, now)
 	if err == nil {
 		return waiting, false, nil
@@ -149,7 +166,7 @@ func (s *Service) Confirm(ctx context.Context, id string, offered func(verb stri
 	request, err := s.store.GetVerbRequest(ctx, id)
 	if err == nil && request.State == StateAwaiting {
 		if !offered(request.Verb) {
-			if _, err := s.Reject(ctx, id); err != nil {
+			if _, err := s.reject(ctx, id); err != nil {
 				return Request{}, err
 			}
 			return Request{}, ErrVerbRemoved
@@ -182,8 +199,41 @@ func (s *Service) lapse(ctx context.Context, id string) error {
 	return ErrLapsed
 }
 
-// Reject refuse la demande : rien n'est exécuté, l'audit garde le refus.
+// Reject est le refus d'une personne : rien n'est exécuté, l'audit garde le
+// refus, et il compte pour la suspension du jeton (R-G2-9).
 func (s *Service) Reject(ctx context.Context, id string) (Request, error) {
+	request, err := s.reject(ctx, id)
+	if err != nil {
+		return Request{}, err
+	}
+	now := s.now()
+	suspended, err := s.store.NoteVerbRequestRefusal(ctx, request.TokenID, now, now.Add(-RefusalWindow), SuspendAfterRefusals)
+	if err != nil {
+		return Request{}, err
+	}
+	if suspended {
+		s.logger.Warn("verb requests suspended", "token_id", request.TokenID)
+		s.auditor.Record(ctx, audit.Event{Action: audit.VerbSuspend, ObjectID: request.TokenID, ObjectName: request.TokenName})
+		s.announce()
+	}
+	return request, nil
+}
+
+// Resume lève la suspension d'un jeton (« Relancer ») : il redépose, et ses
+// refus d'avant ne comptent plus.
+func (s *Service) Resume(ctx context.Context, tokenID string) error {
+	if err := s.store.ResumeVerbRequests(ctx, tokenID); err != nil {
+		return err
+	}
+	s.logger.Info("verb requests resumed", "token_id", tokenID)
+	s.auditor.Record(ctx, audit.Event{Action: audit.VerbResume, ObjectID: tokenID})
+	s.announce()
+	return nil
+}
+
+// reject écrit le refus sans le compter : c'est aussi la voie du refus
+// automatique d'un verbe retiré, où personne n'a rien refusé.
+func (s *Service) reject(ctx context.Context, id string) (Request, error) {
 	request, err := s.decide(ctx, id, StateRejected)
 	if err != nil {
 		return Request{}, err
