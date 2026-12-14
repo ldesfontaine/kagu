@@ -24,14 +24,22 @@ import (
 
 var (
 	// Les identifiants tirés à chaque création : l'annuaire préfixe les siens,
-	// les sondes et les tâches écrivent seize hexadécimaux.
+	// les sondes et les tâches écrivent seize hexadécimaux, entre guillemets
+	// quand le tirage n'a que des chiffres (train 242).
 	yamlDirectoryID = regexp.MustCompile(`\b(svc|prj|env)_[0-9a-f]{16}\b`)
-	yamlShortID     = regexp.MustCompile(`(?m)^(\s+- id|\s+id): [0-9a-f]{16}$`)
+	yamlShortID     = regexp.MustCompile(`(?m)^(\s+- id|\s+id): "?[0-9a-f]{16}"?$`)
 )
 
 func normalizeYAML(body string) string {
 	body = yamlDirectoryID.ReplaceAllString(body, "${1}_ID")
 	return yamlShortID.ReplaceAllString(body, "${1}: ID")
+}
+
+func TestNormalizeYAML_ReadsAnIDDrawnWithDigitsOnly(t *testing.T) {
+	drawn := "probes:\n  - id: \"1692343267397642\"\n  - id: e1d23f3cbdd16f7b\n"
+	if got, want := normalizeYAML(drawn), "probes:\n  - id: ID\n  - id: ID\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
 }
 
 // seedManifest pose de quoi remplir chaque section du fichier : des
