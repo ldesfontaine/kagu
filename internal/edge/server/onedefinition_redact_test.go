@@ -15,7 +15,6 @@ import (
 // une forme (URL, base64, citée) : le secret sortirait dans un journal.
 const (
 	redactHome       = "internal/kit/redact/"
-	testSupportHome  = "internal/kit/testkit/"
 	envSecretsHome   = "internal/edge/agent/docker.go"
 	envSecretsName   = "envSecrets"
 	envMarkerLiteral = "[.env]"
@@ -104,7 +103,7 @@ func TestOneDefinition_EnvRedaction(t *testing.T) {
 		}
 		// Le code d'essai ne tire pas les secrets d'un .env : testkit.WitnessForms
 		// cherche les formes que le masque rend (FIX-T0628-BASE64).
-		if strings.HasSuffix(path, "_test.go") || isUnder(path, testSupportHome) {
+		if strings.HasSuffix(path, "_test.go") || isUnder(path, testkitDir) {
 			return
 		}
 		for _, found := range secretDerivations(fileSet, file) {
