@@ -1001,6 +1001,38 @@ export function useDeployPlan(id: string | null): Resource<DeployPlan> {
   return useResource<DeployPlan>(id === null ? null : () => `${servicePath(id)}/deploy-plan`);
 }
 
+// Ce que la dernière version du modèle d'un service changerait : les images
+// qu'on déploie, les unités sautées (hors « watch »), et le reste en YAML, à
+// reporter à la main. available faux : rien à montrer.
+export interface ModelUpdate {
+  available: boolean;
+  model?: string;
+  from?: number;
+  to?: number;
+  images: { unit: string; from_version: string; to_version: string }[];
+  skipped: string[];
+  before: string;
+  after: string;
+}
+
+// La réponse de l'application : l'ordre des images, les unités sautées, et
+// si un reste attend.
+export interface ModelUpdateApplied {
+  run: ActionRun;
+  skipped: string[];
+  rest: boolean;
+}
+
+// id nul : rien à lire.
+export function useModelUpdate(id: string | null): Resource<ModelUpdate> {
+  return useResource<ModelUpdate>(id === null ? null : () => `${servicePath(id)}/model-update`);
+}
+
+// Déploie les images de la version du modèle que la personne a vue, rien d'autre.
+export async function updateModel(id: string, version: number): Promise<ModelUpdateApplied> {
+  return api.send<ModelUpdateApplied>(route("POST /api/directory/services/{id}/actions/update-model", { id }), { version });
+}
+
 // Un geste sur un service déployé : la réponse est l'ordre, la vie suit le
 // rapport de l'agent par le direct. Purger efface la déclaration au rapport.
 export async function sendServiceGesture(id: string, gesture: ServiceGesture): Promise<ActionRun> {

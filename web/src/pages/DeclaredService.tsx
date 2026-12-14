@@ -35,6 +35,7 @@ import { Card, CardBody, CardHeader, Empty, KeyValue, Note, type StatFact } from
 import { Choice } from "../components/Choice";
 import { FactStrip } from "../components/FactStrip";
 import { DeployCard } from "../components/DeployCard";
+import { ModelUpdateCard } from "../components/ModelUpdateCard";
 import { ImageName } from "../components/ImageName";
 import { CategoryPill } from "../components/CategoryPill";
 import { DeletePlanDialog } from "../components/DeletePlanDialog";
@@ -345,6 +346,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <AttachedContainers gap={gap} />
         <ServiceLinks serviceID={service.id} />
         <BindingsCard links={service.links} />
+        {showsDeploy(service) && <ModelUpdateCard serviceID={service.id} machineID={service.machine_id} />}
         {showsDeploy(service) && <DeployCard serviceID={service.id} serviceName={service.name} />}
       </div>
       <aside className="service-aside">

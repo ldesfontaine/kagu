@@ -1342,6 +1342,27 @@ Coût : le mot de passe d'un secret `typed` requis se tape dans l'écran et ne
 part qu'avec l'installation ; un jeton ne peut donc pas installer un modèle qui
 en demande un.
 
+#### Mettre à jour un modèle installé
+
+La mise à jour d'un modèle se **calcule** : la dernière ligne de `catalog_models`
+du nom du service a une version plus haute que `model_version` (R-D6-8). Pas de
+table de propositions. Une carte sur la fiche du service la montre
+(`GET /api/directory/services/{id}/model-update`) ; « Appliquer les images »
+l'envoie (`POST /api/directory/services/{id}/actions/update-model`, verbe
+`service.model.update`, niveau 3, fermé aux jetons, corps `{"version": n}`).
+
+| Étape | Ce qui se passe |
+| --- | --- |
+| Comparer | `manifest.PlanModelUpdate` compare la déclaration du service au modèle le plus récent, sans rien écrire. Le nom, la machine, le titre, le rangement et la politique de mise à jour de chaque unité sont ceux de la personne : ils ne comptent pas dans la différence |
+| Images | Une unité qui garde son dépôt et change de version ou d'empreinte est une image à déployer. L'envoi passe par `deploy.DeployImages` : le même chemin, le même verrou et le même filet de retour que toute montée d'image |
+| Unité sautée | Une unité hors `watch` (`hold`, `ignore`) n'est pas touchée : la règle est `directory.Unit.IsWatched`, celle d'`OfferedVersion`. La carte et la réponse la nomment ; son image reste dans le reste |
+| Le reste | Une variable, une unité de plus, un réglage changé, l'image d'une unité sautée : affiché en différence YAML, **jamais appliqué** : à reporter à la main (R-VIE-2) |
+| Refus | `catalog.model_changed` (409) si la version envoyée n'est plus la plus récente ; `catalog.model_update_nothing` (409) s'il n'y a aucune image à déployer |
+
+Coût : `model_version` ne bouge pas. La carte reste tant que le reste diffère du
+modèle ; elle s'efface seule quand la personne l'a reporté à la main. La
+déclaration ne se met à jour que d'images, jamais d'une variable.
+
 #### L'installation par setup
 
 `sudo kagu setup [--domain nom] [--proxy managed|existing] [--sso https://…] [--rights observe|manage|root] [--no-docker] [--releases-url https://…]` installe la machine Kagu

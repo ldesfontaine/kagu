@@ -57,7 +57,9 @@ const (
 	// +1 : plan de retrait d'un environnement (T12-06), lecture de session comme
 	// les sept autres `delete-plan`, fermée aux jetons jusqu'à T11-01 ; décision
 	// à confirmer par Lucas (écrite dans le message du commit).
-	readsClosedToTokensCeiling = 57
+	// +1 : ce que la mise à jour d'un modèle changerait (T11-14), lecture de session
+	// comme deploy-plan, fermée aux jetons jusqu'à T11-01 (même décision).
+	readsClosedToTokensCeiling = 58
 )
 
 var writesNotYetRegistered = routeClass{
@@ -158,6 +160,7 @@ var readsClosedToTokens = routeClass{
 		"GET /api/directory/services/{id}/delete-plan",
 		"GET /api/directory/services/{id}/links",
 		"GET /api/directory/services/{id}/deploy-plan",
+		"GET /api/directory/services/{id}/model-update",
 		"POST /api/directory/services/{id}/addresses/actions/check",
 		"POST /api/machines/{id}/actions/check-base-domain",
 		"GET /api/directory/address-proposal",

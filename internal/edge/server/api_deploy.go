@@ -12,6 +12,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -180,6 +181,7 @@ type Deployer interface {
 	// passe part dans le secret d'un redéploiement (run non nul).
 	ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (*action.Run, error)
 	Upgrade(ctx context.Context, unitID, version string) (action.Run, error)
+	DeployImages(ctx context.Context, serviceID string, images map[string]deploy.Image, origin audit.Actor) (action.Run, error)
 	Revert(ctx context.Context, serviceID string, number int) (action.Run, error)
 	Keep(ctx context.Context, serviceID string) error
 	RevertWithData(ctx context.Context, serviceID string, number int, typedName string) (deploy.RevertStarted, error)
