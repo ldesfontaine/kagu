@@ -172,7 +172,7 @@ func TestAPI_TokenProgress_TheTileThenTheSheetReadTheSameSteps(t *testing.T) {
 	}
 	var tile arrivalJSON
 	read := callBearer(server.Server, "/api/machines/tokens/"+token.ID+"/progress", server.issueAPIToken(t, "mcp-maison"))
-	decodeAPI(t, read, &tile)
+	decodePlainAPI(t, read, &tile)
 	if tile.State != machine.ArrivalPending || len(tile.Steps) != 1 || tile.Steps[0].Detail != "Debian 12, amd64" || strings.Contains(read.Body.String(), cleartext) {
 		t.Fatalf("progress %s", read.Body.String())
 	}

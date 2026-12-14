@@ -229,6 +229,13 @@ func (s *Service) Count(ctx context.Context) (total, online int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	total, online = CountPresence(statuses)
+	return total, online, nil
+}
+
+// CountPresence compte les machines attendues et celles en ligne parmi les
+// états donnés : Count sur toutes, un jeton limité sur les siennes.
+func CountPresence(statuses []Status) (total, online int) {
 	for _, status := range statuses {
 		switch status.PresenceState() {
 		case PresenceOnline:
@@ -238,7 +245,7 @@ func (s *Service) Count(ctx context.Context) (total, online int, err error) {
 			total++
 		}
 	}
-	return total, online, nil
+	return total, online
 }
 
 // CreateToken émet le jeton d'une nouvelle machine, nommée par l'opérateur,

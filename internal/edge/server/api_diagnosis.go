@@ -10,16 +10,12 @@ import (
 // getMachineDiagnosis rend le dossier de diagnostic de la machine (G1) : des
 // données déjà stockées, jamais un appel à l'agent. Il répond machine éteinte
 // et ne prend aucune place de lecture de journaux (R-G1-1). Lecture de niveau
-// 0, ouverte aux jetons ; un jeton ne reçoit pas les textes de tiers tant que
-// la marque non fiable n'existe pas (T11-02), comme pour l'entretien et
-// l'exposition.
+// 0, ouverte aux jetons : les textes de tiers sortent marqués (R-A4-15, registre
+// des lectures).
 func (s *Server) getMachineDiagnosis(w http.ResponseWriter, r *http.Request) {
 	document, err := diagnosis.Machine(r.Context(), s.diagnosisSources(), r.PathValue("id"))
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
-	}
-	if _, byToken := apiTokenFrom(r.Context()); byToken {
-		document = document.WithoutThirdPartyText()
 	}
 	s.writeAPI(w, http.StatusOK, document)
 }

@@ -39,14 +39,10 @@ type maintenancePackJSON struct {
 }
 
 // Les champs de tiers de cette lecture (R-E1-10) : les noms de paquets, leurs
-// versions et les noms de noyau viennent de dépôts tiers (source
-// « systemd_unit », A4 §5). Les comptes et la date des listes, calculés par
-// l'agent et bornés par le serveur, restent sans marque. Tant que la marque
-// n'existe pas (T11-02), un jeton ne les reçoit pas ; la personne les lit.
-const maintenanceThirdPartySource = "systemd_unit"
-
-var maintenanceThirdPartyFields = []string{"packages[].name", "packages[].from", "packages[].to", "kernel_running", "kernel_installed"}
-
+// versions et les noms de noyau viennent de dépôts tiers. Le registre des
+// lectures les liste (systemd_unit) et la réponse à un jeton les marque. Les
+// comptes et la date des listes, calculés par l'agent et bornés par le
+// serveur, restent sans marque.
 func (s *Server) getMachineMaintenance(w http.ResponseWriter, r *http.Request) {
 	machineID := r.PathValue("id")
 	found, err := s.machines.Get(r.Context(), machineID)
@@ -64,9 +60,6 @@ func (s *Server) getMachineMaintenance(w http.ResponseWriter, r *http.Request) {
 	}
 	if enabled {
 		response.Lifecycle = lifecycleToJSON(s.lifecycle.OfSystem(found.OS))
-	}
-	if _, byToken := apiTokenFrom(r.Context()); byToken {
-		response = withoutMaintenanceThirdPartyText(response)
 	}
 	s.writeAPI(w, http.StatusOK, response)
 }
@@ -98,17 +91,5 @@ func maintenanceOf(snapshot osupdate.Snapshot, now time.Time) maintenanceJSON {
 	response.Packages = httpx.ConvertAll(snapshot.Packages, func(update osupdate.Package) maintenancePackJSON {
 		return maintenancePackJSON{Name: update.Name, From: update.From, To: update.To, Security: update.Security}
 	})
-	return response
-}
-
-// withoutMaintenanceThirdPartyText retire de la réponse les champs de
-// maintenanceThirdPartyFields.
-func withoutMaintenanceThirdPartyText(response maintenanceJSON) maintenanceJSON {
-	response.KernelRunning, response.KernelInstalled = "", ""
-	packages := make([]maintenancePackJSON, 0, len(response.Packages))
-	for _, update := range response.Packages {
-		packages = append(packages, maintenancePackJSON{Security: update.Security})
-	}
-	response.Packages = packages
 	return response
 }

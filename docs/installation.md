@@ -1104,9 +1104,11 @@ puis `/mcp` pour se connecter.
 **Ce que l'agent lit.** Machines, services, tâches, sondes, alertes, pages de
 statut, journal d'audit, et les **journaux bruts des conteneurs**, qui partent
 chez le fournisseur du modèle et peuvent contenir des secrets. Un jeton d'API
-**en lecture** ne fait que lire : 32 lectures de l'API, rien d'autre (`403
+**en lecture** ne fait que lire : 50 lectures de l'API, rien d'autre (`403
 api_token.route_forbidden`), les secrets de Kagu masqués (URL de ping,
-jetons d'enrôlement, chemin d'un webhook, mot de passe d'une cible de sonde).
+jetons d'enrôlement, chemin d'un webhook, mot de passe d'une cible de sonde) et
+les textes que Kagu n'a pas écrits (journaux, noms de bail, de conteneur ou
+d'hôte) marqués comme données à ne pas suivre comme des consignes.
 Un jeton **en écriture** lit de même et ne déclenche que les **verbes** que
 vous cochez à sa création (pause ou reprise d'une sonde ou d'une tâche, ping
 d'un agent, démarrage, arrêt propre et instantané d'une VM Proxmox) ; sans verbe coché, il n'agit sur rien (`403

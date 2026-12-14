@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"net/http"
 	"strings"
 	"testing"
@@ -106,7 +106,7 @@ func (b exposureBench) read(t *testing.T, bearer string) (exposureView, string) 
 		t.Fatalf("exposition : %d %s", got.Code, got.Body.String())
 	}
 	var view exposureView
-	decodeAPI(t, got, &view)
+	decodePlainAPI(t, got, &view)
 	return view, got.Body.String()
 }
 
@@ -329,8 +329,8 @@ func TestR_E2_9_ATokenReadsTheExposureRoute(t *testing.T) {
 }
 
 // R-E2-10 : le nom d'un compte et le commentaire d'une clé viennent de la
-// machine : déclarés champs de tiers (source host_name), la personne les lit,
-// un jeton ne les reçoit pas tant que la marque n'existe pas (T11-02) ; ports,
+// machine : déclarés champs de tiers au registre (source host_name), la
+// personne les lit tels quels, un jeton les reçoit marqués ; ports,
 // protocoles, portées et empreintes restent.
 func TestR_E2_10_ThirdPartyFieldsAreDeclaredAndNeverReachATokenUnmarked(t *testing.T) {
 	bench := newExposureBench(t, remoteID)
@@ -342,29 +342,33 @@ func TestR_E2_10_ThirdPartyFieldsAreDeclaredAndNeverReachATokenUnmarked(t *testi
 		t.Fatalf("signal : %d %s", got.Code, got.Body.String())
 	}
 
-	if exposureThirdPartySource != "host_name" {
-		t.Errorf("source %q, host_name attendue", exposureThirdPartySource)
-	}
-	declared, _ := json.Marshal(exposureThirdPartyFields)
-	if string(declared) != `["ports[].account","ssh.accounts[].name","ssh.accounts[].keys[].comment"]` {
-		t.Errorf("champs de tiers déclarés : %s", declared)
-	}
-
-	// Témoin : la personne lit les trois.
+	// Témoin : la personne lit les deux, sans marque.
 	_, operatorBody := bench.read(t, "")
 	for _, witness := range []string{witnessAccount, witnessComment} {
 		if !strings.Contains(operatorBody, witness) {
 			t.Fatalf("la personne ne lit pas %q : %s", witness, operatorBody)
 		}
 	}
-
-	view, tokenBody := bench.read(t, bench.issueAPIToken(t, "lecteur"))
-	for _, witness := range []string{witnessAccount, witnessComment} {
-		if strings.Contains(tokenBody, witness) {
-			t.Errorf("le jeton reçoit %q sans marque : %s", witness, tokenBody)
-		}
+	if strings.Contains(operatorBody, "untrusted") {
+		t.Errorf("la personne ne reçoit aucune marque : %s", operatorBody)
 	}
-	if len(view.SSH.Accounts) != 1 || len(view.SSH.Accounts[0].Keys) != 1 || view.SSH.Accounts[0].Keys[0].Fingerprint != sshKeyOne {
-		t.Errorf("l'empreinte, valeur bornée, doit rester : %+v", view.SSH)
+
+	path := "/api/machines/" + bench.machineID + "/exposure"
+	got := callBearerWith(bench.Server, http.MethodGet, path, bench.issueAPIToken(t, "lecteur"), "")
+	for _, witness := range []string{witnessAccount, witnessComment} {
+		requireMarked(t, got, witness, untrusted.HostName)
+	}
+	var kept struct {
+		SSH struct {
+			Accounts []struct {
+				Keys []struct {
+					Fingerprint string `json:"fingerprint"`
+				} `json:"keys"`
+			} `json:"accounts"`
+		} `json:"ssh"`
+	}
+	decodeAPI(t, got, &kept)
+	if len(kept.SSH.Accounts) != 1 || len(kept.SSH.Accounts[0].Keys) != 1 || kept.SSH.Accounts[0].Keys[0].Fingerprint != sshKeyOne {
+		t.Errorf("l'empreinte, valeur bornée, doit rester : %s", got.Body.String())
 	}
 }

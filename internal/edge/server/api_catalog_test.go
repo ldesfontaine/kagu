@@ -137,22 +137,23 @@ func TestR_D6_9_AHostileModelNameReadsNothing(t *testing.T) {
 	}
 }
 
-// R-A4-15, R-D6-13 : la liste et la fiche livrent des textes de modèle sans la
-// marque `model_text` (T11-02) : un jeton reçoit 403, et la base ne change pas.
-func TestR_D6_9_ATokenIsRefusedTheCatalogAndNothingIsWritten(t *testing.T) {
+// R-A4-15, R-D6-13 : un jeton lit la liste et la fiche, les textes d'un modèle
+// importé y sortent marqués model_text ; lire n'écrit rien, un modèle inconnu
+// est un 404.
+func TestR_D6_9_ATokenReadsTheCatalogAndNothingIsWritten(t *testing.T) {
 	server := newTestServer(t)
 	bearer := server.issueAPIToken(t, "mcp-maison")
 	server.seedCatalogModel(t, modelNeeding("nextcloud", gibibyte, gibibyte))
 	callBearer(server.Server, "/api/counts", bearer)
 
 	before := testkit.DumpDatabase(t, server.state.Name())
-	for _, path := range []string{"/api/catalog", "/api/catalog/nextcloud", "/api/catalog/nope"} {
-		if got := callBearer(server.Server, path, bearer); got.Code != http.StatusForbidden {
-			t.Fatalf("jeton, GET %s : %d %s, want 403", path, got.Code, got.Body.String())
+	for path, want := range map[string]int{"/api/catalog": http.StatusOK, "/api/catalog/nextcloud": http.StatusOK, "/api/catalog/nope": http.StatusNotFound} {
+		if got := callBearer(server.Server, path, bearer); got.Code != want {
+			t.Fatalf("jeton, GET %s : %d %s, want %d", path, got.Code, got.Body.String(), want)
 		}
 	}
 	if after := testkit.DumpDatabase(t, server.state.Name()); after != before {
-		t.Fatal("un refus de jeton sur le catalogue a changé la base")
+		t.Fatal("une lecture du catalogue par jeton a changé la base")
 	}
 }
 

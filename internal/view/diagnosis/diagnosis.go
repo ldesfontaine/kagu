@@ -22,7 +22,6 @@ const Schema = "diagnosis/1"
 const (
 	StateObserved    = "observed"
 	StateNotObserved = "not_observed"
-	StateWithheld    = "withheld"
 )
 
 // OrdersShown est le nombre d'ordres du document.

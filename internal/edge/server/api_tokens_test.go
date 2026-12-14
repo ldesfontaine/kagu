@@ -154,7 +154,7 @@ func TestAPIToken_AllowlistNamesRealRoutes(t *testing.T) {
 		if !real[entry] {
 			t.Errorf("%q is not a route of the server", entry)
 		}
-		if !strings.HasPrefix(entry, "GET /api/") {
+		if !strings.HasPrefix(entry, "GET /api/") && !strings.HasPrefix(entry, "POST /api/") {
 			t.Errorf("%q: a token opens reads of the API only", entry)
 		}
 	}
@@ -271,6 +271,10 @@ func TestAPIToken_ReadsAreRedacted(t *testing.T) {
 		}
 		if got.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", path, got.Code, got.Body.String())
+		}
+		if asToken && strings.Contains(got.Header().Get("Content-Type"), "json") {
+			// Les marques ont leurs tests : ici, la rédaction se lit sur le texte.
+			return string(plainJSON(t, got.Body.String()))
 		}
 		return got.Body.String()
 	}

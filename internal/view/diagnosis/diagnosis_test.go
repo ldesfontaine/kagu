@@ -43,19 +43,3 @@ func TestRights_NameWhatCannotBeExercised(t *testing.T) {
 		t.Errorf("agent révoqué : %+v", rights)
 	}
 }
-
-// Un document rendu à un jeton ne garde aucun texte de tiers, et celui de la
-// personne n'est pas modifié.
-func TestWithoutThirdPartyText_DoesNotTouchTheOriginal(t *testing.T) {
-	document := Document{
-		Subject: Subject{Hostname: fieldOf("vps"), OS: fieldOf("Debian"), AgentVersion: fieldOf("v0.0.1")},
-		Orders:  Orders{Runs: []Run{{Output: Output{State: StateObserved, Lines: []OutputLine{{Text: "x"}}}}}},
-	}
-	held := document.WithoutThirdPartyText()
-	if held.Subject.Hostname.State != StateWithheld || held.Orders.Runs[0].Output.State != StateWithheld || len(held.Orders.Runs[0].Output.Lines) != 0 {
-		t.Errorf("rendu à un jeton : %+v", held)
-	}
-	if document.Subject.Hostname.Text != "vps" || document.Orders.Runs[0].Output.Lines[0].Text != "x" {
-		t.Errorf("l'original est modifié : %+v", document)
-	}
-}

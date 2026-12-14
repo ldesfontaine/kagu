@@ -103,8 +103,9 @@ func TestR_GESTE_1_AnUnclassedRouteFailsTheParity(t *testing.T) {
 }
 
 // R-GESTE-1 : toute lecture de niveau 0 du registre est une route servie. Une
-// lecture ouverte aux jetons est un GET que le mux leur ouvre, jamais aussi un
-// verbe : un jeton n'écrit pas par elle. Une lecture fermée ne leur ouvre
+// lecture ouverte aux jetons est un GET (ou un POST à corps qui n'écrit rien,
+// R-A4-2) que le mux leur ouvre, jamais aussi un verbe : un jeton n'écrit pas
+// par elle. Une lecture fermée ne leur ouvre
 // rien. Un jeton ne lit que les lectures ouvertes.
 func TestR_GESTE_1_EveryReadingIsAServedRoute(t *testing.T) {
 	served := map[string]bool{}
@@ -121,8 +122,8 @@ func TestR_GESTE_1_EveryReadingIsAServedRoute(t *testing.T) {
 		}
 		access := tokenAccessOf(method, pattern)
 		switch {
-		case reading.Token && (method != http.MethodGet || !access.isRead() || access.isVerb()):
-			t.Errorf("%s : ouverte, mais le jeton ne la lit pas par un GET, ou elle est aussi un verbe", reading.ID)
+		case reading.Token && ((method != http.MethodGet && method != http.MethodPost) || !access.isRead() || access.isVerb()):
+			t.Errorf("%s : ouverte, mais le jeton ne la lit pas par un GET ou un POST de lecture, ou elle est aussi un verbe", reading.ID)
 		case !reading.Token && (access.isRead() || access.isVerb()):
 			t.Errorf("%s : fermée, mais le jeton l'atteint", reading.ID)
 		}

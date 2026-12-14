@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
 // Reading est une lecture de niveau 0 (R-A4-2) : une route nommée au
@@ -18,14 +20,81 @@ import (
 // conteneur) a sa case à part : Box est vrai, ID est la case que l'opérateur
 // coche à la création du jeton, jamais donnée par « la lecture », et Label
 // et Summary sont ses clés de catalogue. Sans case, les deux restent vides.
+//
+// Une lecture ouverte aux jetons dit aussi (R-A4-15, R-A4-17) :
+//   - ses champs de tiers (ThirdParty), chacun avec sa source ; OwnText dit que
+//     tout son texte est écrit par Kagu : l'un ou l'autre, jamais les deux ni
+//     aucun ;
+//   - son filtre de portée (Filter) et, pour environment et machine, les
+//     lignes qu'il juge (Rows).
 type Reading struct {
-	ID      string
-	Route   string
-	Token   bool
-	Reason  string
-	Box     bool
-	Label   string
-	Summary string
+	ID         string
+	Route      string
+	Token      bool
+	Reason     string
+	Box        bool
+	Label      string
+	Summary    string
+	ThirdParty []ThirdPartyField
+	OwnText    bool
+	Filter     Filter
+	Rows       []Rows
+	// Subject est la sorte de l'objet que le {id} de la route nomme (machine,
+	// service, container, probe, heartbeat, environment, project) : un jeton
+	// limité qui le vise hors de sa portée reçoit 404, avant toute lecture.
+	Subject string
+	// ByHandler dit que le handler juge lui-même ses objets contre la portée
+	// du jeton : un compte, une liste dont le total suit la portée.
+	ByHandler bool
+	// Unscoped dit que le serveur ne sait pas encore juger les objets de la
+	// réponse contre une portée limitée : la lecture n'est ouverte qu'aux
+	// jetons sans limite (R-A4-17).
+	Unscoped bool
+}
+
+// ThirdPartyField est un champ de la réponse que Kagu n'a pas écrit. Path est la suite
+// des clés JSON séparées par des points : « [] » pour chaque tableau
+// traversé, « * » pour toute clé d'une table ; « [].name » quand la réponse
+// est un tableau. Ex. : « runs[].output[].line ».
+type ThirdPartyField struct {
+	Path   string
+	Source untrusted.Source
+	// Where limite la marque aux objets dont un champ voisin (celui du dernier
+	// objet du chemin) vaut une valeur : « source=import » (le modèle importé,
+	// pas l'officiel), « kind=container » pour « object.name » ; une clé qui commence par « / »
+	// se lit à la racine de la réponse. Vide, tout
+	// texte du chemin est marqué.
+	Where string
+}
+
+// Filter dit comment une lecture se tient dans la portée d'un jeton limité
+// (R-A4-17).
+type Filter string
+
+const (
+	// Le serveur ne rend que les objets des environnements (et des services)
+	// de la portée ; un jeton limité aux seules machines juge par la machine.
+	FilterEnvironment Filter = "environment"
+	// Le serveur ne rend que les objets des machines de la portée.
+	FilterMachine Filter = "machine"
+	// La lecture ne rend aucun objet de portée.
+	FilterNone Filter = "none"
+)
+
+// Rows dit où une lecture porte les objets que son filtre juge : Path est la
+// liste (« containers[] »), vide pour la réponse d'un objet seul ; Machine,
+// Service et Environment sont des champs de la ligne qui la rattachent à une
+// machine, à un service ou à un environnement. Une ligne qui vise son objet
+// par sorte et identifiant (l'audit) les nomme dans Kind et
+// Object. Une ligne hors portée disparaît ; un objet seul hors portée est refusé
+// (out_of_scope).
+type Rows struct {
+	Path        string
+	Machine     string
+	Service     string
+	Environment string
+	Kind        string
+	Object      string
 }
 
 // LogsRead est la case « lire les journaux » : les journaux d'un conteneur.
@@ -36,6 +105,9 @@ var (
 	ErrReadBoxCatalog   = errors.New("verb: a reading with its own box has label and summary keys, and one without has none")
 	ErrReadReason       = errors.New("verb: a reading closed to tokens says why, an open one does not")
 	ErrReadBoxClosed    = errors.New("verb: a reading with its own box is open to tokens")
+	ErrReadFields       = errors.New("verb: a reading open to tokens lists its third-party fields, or says all its text is its own")
+	ErrReadFilter       = errors.New("verb: a reading open to tokens names its scope filter, and rows go with a filter that judges them")
+	ErrReadField        = errors.New("verb: a third-party field has a path and a source of the closed list")
 )
 
 // RegisterRead ajoute une lecture. Son nom et sa route ne sont ceux d'aucun
@@ -53,6 +125,9 @@ func (r *Registry) RegisterRead(reading Reading) error {
 	}
 	if reading.Box && !reading.Token {
 		return fmt.Errorf("%w: %s", ErrReadBoxClosed, reading.ID)
+	}
+	if err := validateTokenRead(reading); err != nil {
+		return err
 	}
 	hasCatalog := reading.Label != "" && reading.Summary != ""
 	hasNone := reading.Label == "" && reading.Summary == ""
@@ -102,4 +177,43 @@ func (r *Registry) Readings() []Reading {
 // Boxes rend les lectures qui ont leur case, dans l'ordre d'enregistrement.
 func (r *Registry) Boxes() []Reading {
 	return slices.DeleteFunc(r.Readings(), func(reading Reading) bool { return !reading.Box })
+}
+
+// validateTokenRead tient R-A4-15 et R-A4-17 : une lecture ouverte aux jetons
+// porte la liste de ses champs de tiers (ou dit qu'elle n'en a aucun) et son
+// filtre de portée. Une lecture fermée ne porte ni l'un ni l'autre.
+func validateTokenRead(reading Reading) error {
+	if !reading.Token {
+		if len(reading.ThirdParty) > 0 || reading.OwnText || reading.Filter != "" || len(reading.Rows) > 0 || reading.Subject != "" || reading.ByHandler || reading.Unscoped {
+			return fmt.Errorf("%w: %s is closed to tokens", ErrReadFields, reading.ID)
+		}
+		return nil
+	}
+	if (len(reading.ThirdParty) > 0) == reading.OwnText {
+		return fmt.Errorf("%w: %s", ErrReadFields, reading.ID)
+	}
+	for _, field := range reading.ThirdParty {
+		if field.Path == "" || !field.Source.IsKnown() {
+			return fmt.Errorf("%w: %s %q %q", ErrReadField, reading.ID, field.Path, field.Source)
+		}
+	}
+	switch reading.Filter {
+	case FilterNone:
+		if len(reading.Rows) > 0 || reading.Subject != "" || reading.ByHandler || reading.Unscoped {
+			return fmt.Errorf("%w: %s judges nothing", ErrReadFilter, reading.ID)
+		}
+	case FilterEnvironment, FilterMachine:
+		judged := 0
+		for _, named := range []bool{len(reading.Rows) > 0 || reading.Subject != "", reading.ByHandler, reading.Unscoped} {
+			if named {
+				judged++
+			}
+		}
+		if judged != 1 {
+			return fmt.Errorf("%w: %s judges its objects by rows or subject, by its handler, or says it does not yet", ErrReadFilter, reading.ID)
+		}
+	default:
+		return fmt.Errorf("%w: %s", ErrReadFilter, reading.ID)
+	}
+	return nil
 }
