@@ -866,6 +866,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     sso: value,
     noindex: value,
     basic_user: value,
+    protection_pending: value,
     tone: value,
     route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
       proxy: value,
@@ -1567,6 +1568,7 @@ const contract: Record<string, Shape<unknown>> = {
         since: value,
         screen: value,
         alert_kind: optional(value),
+        diagnosis: optional(value),
       }),
     }),
   }),
@@ -1648,6 +1650,7 @@ const contract: Record<string, Shape<unknown>> = {
       token_name: value,
       on_behalf_of: value,
       body: dictionaryOf(value),
+      fields: shape("VerbRequestField", { name: value, label: value, value: value }),
       adds: modelAdds,
       declaration: shape<Declaration>("Declaration", {
         redefines: declarationField,

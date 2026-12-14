@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -148,6 +149,9 @@ type MachineReach struct {
 	Addresses  []string
 	BaseDomain string
 	PublicName string
+	// SSOHosts : les hôtes des adresses du service qui fournit sso sur la
+	// machine (canoniques) ; là seulement une adresse SSO renvoie ses visiteurs.
+	SSOHosts []string
 }
 
 // Inspector lit le certificat d'une adresse ; le dernier paramètre est le
@@ -196,7 +200,7 @@ func (c AddressChecker) Judge(ctx context.Context, address Address, machine Mach
 		return verdict
 	}
 	verdict.Certificate = c.judgeCertificate(ctx, address.Host, now)
-	verdict.Answer = c.judgeAnswer(ctx, address, now)
+	verdict.Answer = c.judgeAnswer(ctx, address, machine.SSOHosts, now)
 	return verdict
 }
 
@@ -354,8 +358,8 @@ func followsRedirects(address Address) bool {
 }
 
 // judgeAnswer : probe.Checker.Check sur l'adresse, redirections suivies sauf
-// derrière le SSO.
-func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now time.Time) AnswerLine {
+// derrière le SSO, où un 302 ne vaut que vers une adresse du SSO (ssoHosts).
+func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, ssoHosts []string, now time.Time) AnswerLine {
 	task := probe.Task{
 		Kind:            probe.KindHTTP,
 		Target:          webURL(address.Host, address.Path),
@@ -378,13 +382,47 @@ func (c AddressChecker) judgeAnswer(ctx context.Context, address Address, now ti
 	default:
 		line.VerdictLine = failure(ToneDanger, string(result.Reason), todoAnswer, address.Host)
 	}
+	if line.Tone == ToneOK && address.SSO && redirectsElsewhere(result, ssoHosts) {
+		line.VerdictLine = failure(ToneDanger, ReasonSSORedirectElsewhere, todoAnswer, address.Host)
+	}
 	if line.Todo != nil && result.Code != nil {
 		line.Todo.Args["code"] = strconv.Itoa(*result.Code)
+	}
+	if answersWithoutAskingPassword(address, result) {
+		line.VerdictLine = failure(ToneDanger, ReasonProtectionMissing, todoAnswer, address.Host)
 	}
 	if line.Tone == ToneOK {
 		line.VerdictLine = judgeNoIndex(address, result.RobotsTag)
 	}
 	return line
+}
+
+// ReasonSSORedirectElsewhere : l'adresse SSO répond 302 mais ailleurs que
+// chez le SSO : c'est l'application qui renvoie vers sa propre page de
+// connexion, le forwardAuth manque (R-D5-21).
+const ReasonSSORedirectElsewhere = "sso_redirect_elsewhere"
+
+// ReasonProtectionMissing : l'adresse porte un mot de passe et répond 2xx à
+// une sonde sans identifiants : la protection manque (route pas redéployée,
+// ou proxy en place sans son fichier d'utilisateurs) (R-D5-21).
+const ReasonProtectionMissing = "protection_missing"
+
+// answersWithoutAskingPassword : la sonde attendait 401 et reçoit un 2xx.
+// Toute autre réponse refusée garde sa phrase de statut.
+func answersWithoutAskingPassword(address Address, result probe.Result) bool {
+	if address.BasicUser == "" || result.Outcome == probe.OutcomeUp || result.Code == nil {
+		return false
+	}
+	return *result.Code >= http.StatusOK && *result.Code < http.StatusMultipleChoices
+}
+
+// redirectsElsewhere dit si la réponse est une redirection qui ne va pas à
+// une adresse du SSO. Un 401 refuse déjà : il n'a pas de Location à juger.
+func redirectsElsewhere(result probe.Result, ssoHosts []string) bool {
+	if result.Code == nil || *result.Code == http.StatusUnauthorized {
+		return false
+	}
+	return result.LocationHost == "" || !slices.Contains(ssoHosts, result.LocationHost)
 }
 
 // Les raisons de la ligne « Réponse » qui viennent de « Ne pas indexer »
@@ -396,10 +434,10 @@ const (
 	ReasonNoIndexOnMain  = "noindex_on_main"
 )
 
-// NoIndexReasons liste ces raisons : de quoi vérifier que chacune a sa phrase
-// au catalogue.
-func NoIndexReasons() []string {
-	return []string{ReasonNoIndexMissing, ReasonNoIndexOnMain}
+// AnswerReasons liste les raisons de la ligne « Réponse » que le verdict écrit
+// lui-même : de quoi vérifier que chacune a sa phrase au catalogue.
+func AnswerReasons() []string {
+	return []string{ReasonNoIndexMissing, ReasonNoIndexOnMain, ReasonSSORedirectElsewhere, ReasonProtectionMissing}
 }
 
 // judgeNoIndex lit l'en-tête X-Robots-Tag d'une réponse bonne.

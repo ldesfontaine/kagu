@@ -28,9 +28,9 @@ func TestR_D2_8_OnlyReleasesAreWrittenServiceUpdatesStaysReadable(t *testing.T) 
 	b.deployed(t)
 
 	run := b.upgrading(t, "app", "29.0.5")
-	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "app | connection refused")
+	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "connection refused")
 	// Rejoué, le rapport ne lève rien de plus : il n'est pas tardif.
-	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "app | connection refused")
+	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "connection refused")
 
 	rows := b.updateRows(t)
 	if len(rows) != 1 || rows[0] != old {
@@ -161,8 +161,8 @@ func TestR_D2_8_ALateReportIsReadFromTheReleaseOnce(t *testing.T) {
 		t.Fatalf("the run should be cut: %+v %v", cut, err)
 	}
 
-	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "app | boom")
-	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "app | boom")
+	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "boom")
+	b.report(t, run.ID, agentwire.ActionFailed, agentwire.ReasonRolledBackVersion, "boom")
 
 	if rows := b.updateRows(t); len(rows) != 1 || rows[0] != old {
 		t.Fatalf("service_updates was written: %+v", rows)

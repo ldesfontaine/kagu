@@ -25,6 +25,9 @@ type attentionLineJSON struct {
 	Screen string              `json:"screen"`
 	// Le genre de l'alerte d'une ligne alert_open : l'écran en tire le titre.
 	AlertKind string `json:"alert_kind,omitempty"`
+	// L'adresse du dossier de diagnostic de l'objet (G1) ; absente tant que
+	// son genre n'en a pas.
+	Diagnosis string `json:"diagnosis,omitempty"`
 }
 
 type attentionGroupJSON struct {
@@ -47,6 +50,7 @@ func attentionLineToJSON(line attention.Line) attentionLineJSON {
 		Since:     line.Since.UTC(),
 		Screen:    line.Screen,
 		AlertKind: string(line.AlertKind),
+		Diagnosis: line.Diagnosis,
 	}
 }
 
