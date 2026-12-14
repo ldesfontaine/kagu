@@ -102,6 +102,10 @@ func (s *quietSystem) InGroup(string, string) (bool, error) { return s.member, n
 func (*quietSystem) DropIns() ([]string, error)             { return nil, nil }
 func (*quietSystem) Proxmox() bool                          { return false }
 func (s *quietSystem) ServerMachine() bool                  { return s.server }
+func (s *quietSystem) InstallGate() error {
+	s.laid = append(s.laid, "install gate")
+	return nil
+}
 func (s *quietSystem) Run(name string, args ...string) error {
 	s.laid = append(s.laid, name+" "+strings.Join(args, " "))
 	if name == "usermod" {

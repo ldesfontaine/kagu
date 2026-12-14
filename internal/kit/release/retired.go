@@ -41,15 +41,22 @@ func NoteRetirement(stateDir *os.Root, signed Release, keys Keys) (bool, error) 
 	if !signed.ByBackup {
 		return false, nil
 	}
+	return RetireKey(stateDir, keys.Current)
+}
+
+// RetireKey ajoute key à la note de stateDir, à jamais ; vrai si elle n'y
+// était pas. La note de l'agent, celle du serveur et celle de root (R-DROIT-10)
+// s'écrivent ainsi : la note qui compte est celle du compte qui vérifie.
+func RetireKey(stateDir *os.Root, key PublicKey) (bool, error) {
 	retired, err := RetiredKeys(stateDir)
 	if err != nil {
 		return false, err
 	}
-	if slices.ContainsFunc(retired, keys.Current.Equal) {
+	if slices.ContainsFunc(retired, key.Equal) {
 		return false, nil
 	}
 	var text strings.Builder
-	for _, kept := range append(retired, keys.Current) {
+	for _, kept := range append(retired, key) {
 		text.WriteString(kept.String() + "\n")
 	}
 	if err := fsx.WriteAtomic(stateDir, brand.RetiredKeysFile, []byte(text.String()), retiredKeysMode); err != nil {
