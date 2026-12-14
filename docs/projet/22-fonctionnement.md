@@ -4773,7 +4773,8 @@ le rapprochement des deux est dit dans la section suivante.
   service** avant d'écrire : un service qui a quitté `declared` (`life`, pas
   `mode`) retient l'environnement (`environment.has_started_services`, 409),
   et le refus nomme ces services (`started_services`) ; il faut d'abord les
-  retirer (`service.remove`). Un environnement que rien ne retient part avec
+  retirer (`service.remove`) puis purger (`service.purge`) : un service
+  retiré mais non purgé retient encore l'environnement. Un environnement que rien ne retient part avec
   les déclarations de ses services gérés (leurs unités, fichiers et variables
   avec elles) ; ses services observés restent, non rangés. Une sonde ou un
   composant de statut qui vise un service qui partirait le retient
