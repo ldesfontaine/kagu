@@ -63,7 +63,7 @@ func init() {
 		{
 			ID: "service.diagnosis.read", Route: "GET /api/services/{id}/diagnosis", Token: true, Filter: FilterEnvironment, Subject: "service",
 			ThirdParty: slices.Concat(
-				texts(untrusted.CommandOutput, "gesture.run.output.lines[].text", "gesture.failure.output.lines[].text", "gesture.steps[].detail", "orders.runs[].output.lines[].text", "orders.runs[].reason", "version.reason"),
+				texts(untrusted.CommandOutput, "gesture.run.output.lines[].text", "gesture.run.reason", "gesture.failure.output.lines[].text", "gesture.failure.reason", "gesture.steps[].detail", "orders.runs[].output.lines[].text", "orders.runs[].reason", "version.reason"),
 				texts(untrusted.ContainerLog, "logs.captures[].lines[]"),
 				texts(untrusted.ContainerName, "logs.captures[].unit"),
 				texts(untrusted.ReleaseLabel, "version.label"),
