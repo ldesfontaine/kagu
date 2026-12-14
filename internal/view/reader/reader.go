@@ -6,6 +6,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/catalog"
+	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/domain/heartbeat"
 	"github.com/ldesfontaine/kagu/internal/domain/proxmox"
@@ -18,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/module"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // Reader est ce que le serveur, la page de statut et le fichier de
@@ -125,6 +127,13 @@ type Reader interface {
 	// GetActionRun rend un ordre et sa sortie ; sql.ErrNoRows, enveloppé,
 	// s'il n'existe plus.
 	GetActionRun(ctx context.Context, id string) (action.Run, error)
+
+	// ListLogCaptures rend les extraits de journal pris quand un service a
+	// échoué, du plus récent au plus ancien.
+	ListLogCaptures(ctx context.Context, serviceID string) ([]agentwire.LogCapture, error)
+	// ListServiceReleases rend les versions d'un service, du rang le plus
+	// haut au plus bas.
+	ListServiceReleases(ctx context.Context, serviceID string) ([]deploy.Release, error)
 
 	// GetProxmoxView rend l'hôte Proxmox d'une machine avec ses VM et ses
 	// stockages, jamais son secret ; proxmox.ErrNotFound sans hôte.

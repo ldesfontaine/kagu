@@ -57,10 +57,13 @@ const (
 	MaxAlertExcerptBytes = 2 << 10
 )
 
-// Combien de captures le serveur garde par unité, et combien de temps.
+// Combien de captures le serveur garde par unité et par service, et combien de
+// temps. Le nom d'unité vient de l'agent : seule la borne par service est sûre
+// (16 unités à 5 captures).
 const (
-	MaxCapturesPerUnit  = 5
-	LogCaptureRetention = 30 * 24 * time.Hour
+	MaxCapturesPerUnit    = 5
+	MaxCapturesPerService = 16 * MaxCapturesPerUnit
+	LogCaptureRetention   = 30 * 24 * time.Hour
 )
 
 // IsCaptureReason dit si reason est l'une des raisons ci-dessus.

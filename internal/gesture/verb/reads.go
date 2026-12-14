@@ -17,6 +17,7 @@ func init() {
 		{ID: "machine.exposure.read", Route: "GET /api/machines/{id}/exposure", Token: true},
 		{ID: "machine.maintenance.read", Route: "GET /api/machines/{id}/maintenance", Token: true},
 		{ID: "machine.diagnosis.read", Route: "GET /api/machines/{id}/diagnosis", Token: true},
+		{ID: "service.diagnosis.read", Route: "GET /api/services/{id}/diagnosis", Token: true},
 		{ID: "enrollment.progress.read", Route: "GET /api/machines/tokens/{id}/progress", Token: true},
 		{ID: "firewall.list", Route: "GET /api/firewalls", Token: true},
 		{ID: "firewall.read", Route: "GET /api/firewalls/{id}", Token: true},

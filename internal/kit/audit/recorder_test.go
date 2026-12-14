@@ -185,7 +185,8 @@ func TestPurge_RemovesOnlyWhatIsOlderThanTheRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := listAll(t, db)
-	if len(events) != 1 || events[0].ObjectID != "kept" {
+	// Reste la ligne audit.purge, écrite avant l'effacement (R-A4-9).
+	if len(events) != 2 || events[0].Action != audit.AuditPurge || events[1].ObjectID != "kept" {
 		t.Fatalf("events: %+v", events)
 	}
 }
