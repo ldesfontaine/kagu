@@ -78,11 +78,14 @@ func TestRoutes_EveryWriteHasAScreenCallerOrAReason(t *testing.T) {
 	}
 }
 
-// Le registre des verbes est figé dans testdata/verbs.golden.json, avec le
-// niveau de chacun, s'il est ouvert aux jetons et les champs de son corps,
-// indenté (deux branches qui ajoutent un verbe ne se heurtent pas) : le front y lit les verbes (dans l'ordre du registre) pour
-// prouver que chaque verbe ouvert aux jetons a son geste d'écran et que chaque
-// champ d'un verbe à confirmer a son libellé.
+// Le registre est figé dans testdata/verbs.golden.json, indenté (une entrée
+// par ligne : deux branches qui ajoutent un verbe ne se heurtent pas) : les
+// verbes, avec le niveau de chacun, s'il est ouvert aux jetons et les champs de
+// son corps, puis les lectures de niveau 0, avec leur route, si elles sont
+// ouvertes aux jetons, et leur case (R-A4-2). Le front y lit les verbes (dans
+// l'ordre du registre) pour prouver que chaque verbe ouvert aux jetons a son
+// geste d'écran et que chaque champ d'un verbe à confirmer a son libellé, et
+// les lectures pour prouver qu'elles sont des routes du serveur.
 func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 	type entry struct {
 		ID      string   `json:"id"`
@@ -92,13 +95,24 @@ func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 		Token   bool     `json:"token"`
 		Body    []string `json:"body"`
 	}
+	type readEntry struct {
+		ID    string `json:"id"`
+		Route string `json:"route"`
+		Level int    `json:"level"`
+		Token bool   `json:"token"`
+		Box   bool   `json:"box"`
+	}
 	entries := []entry{}
 	for _, offered := range verb.Default.All() {
 		for _, route := range offered.Routes() {
 			entries = append(entries, entry{route.ID, route.Route, route.Reverse, route.Level, route.Token, route.Body})
 		}
 	}
-	body, err := json.MarshalIndent(map[string][]entry{"verbs": entries}, "", "  ")
+	reads := []readEntry{}
+	for _, reading := range verb.Default.Readings() {
+		reads = append(reads, readEntry{reading.ID, reading.Route, 0, reading.Token, reading.Box})
+	}
+	body, err := json.MarshalIndent(map[string]any{"verbs": entries, "reads": reads}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

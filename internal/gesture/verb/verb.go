@@ -238,7 +238,8 @@ func IsValueField(name string) bool {
 // Registry est la liste des verbes. L'ordre d'enregistrement est celui de
 // l'interface.
 type Registry struct {
-	verbs []Verb
+	verbs    []Verb
+	readings []Reading
 }
 
 // Register ajoute un geste. Il ne vérifie pas que l'inverse existe déjà :
@@ -265,6 +266,9 @@ func (r *Registry) Register(v Verb) error {
 		return fmt.Errorf("%w: %s", ErrCatalogMissing, v.ID)
 	}
 	if _, found := r.Lookup(v.ID); found {
+		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
+	}
+	if _, found := r.LookupRead(v.ID); found {
 		return fmt.Errorf("%w: %s", ErrDuplicate, v.ID)
 	}
 	routes := v.Routes()

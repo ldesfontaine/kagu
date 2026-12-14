@@ -29,7 +29,7 @@ import (
 // la création exige le code que `admin setup-code` tire par la socket locale.
 // Un en-tête Authorization: Basic n'est lu par aucun mode (R-CNX-1).
 // Un jeton d'API (Authorization: Bearer) remplace l'un et l'autre, sur une
-// liste fermée de lectures (apiTokenRoutes) : voir admitAPIToken.
+// liste fermée de lectures, celles du registre (verb.Default) : voir admitAPIToken.
 // Restent ouverts ceux qui ont leur propre preuve ou n'en ont pas
 // besoin : l'agent (sa clé), les pings (le jeton dans l'URL) et la page de
 // statut (publique).

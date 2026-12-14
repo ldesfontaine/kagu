@@ -117,6 +117,9 @@ const (
 	MachineProxmoxGuest Action = "machine.proxmox_guest"
 	// Le drapeau « à mettre à jour en dernier », posé ou retiré par l'opérateur.
 	MachineUpdateLast Action = "machine.update_last"
+	// Une machine priée de vérifier tout de suite les images de ses
+	// conteneurs : la commande part à l'agent, rien d'autre n'est écrit.
+	MachineUpdatesCheck Action = "machine.updates_check"
 	// Le rôle de la machine, changé par l'opérateur.
 	MachineRole Action = "machine.role"
 	// Le type et l'hôte que l'opérateur a corrigés pour la machine.
@@ -326,10 +329,12 @@ const (
 	FirewallUpdate Action = "firewall.update"
 	FirewallDelete Action = "firewall.delete"
 
-	// La demande d'un verbe à confirmation : déposée par un jeton, refusée par
-	// l'opérateur, ou échue sans réponse. La confirmation n'a pas de ligne à
-	// elle : le geste confirmé s'écrit sous l'opérateur, avec request_id.
+	// La demande d'un verbe à confirmation : déposée par un jeton, confirmée
+	// ou refusée par l'opérateur, ou échue sans réponse. La confirmation
+	// s'écrit avant le rejeu ; le geste rejoué s'écrit ensuite sous
+	// l'opérateur, avec request_id.
 	VerbRequest Action = "verb.request"
+	VerbConfirm Action = "verb.confirm"
 	VerbReject  Action = "verb.reject"
 	VerbExpire  Action = "verb.expire"
 	VerbLapse   Action = "verb.lapse"
@@ -355,7 +360,7 @@ const (
 
 func Actions() []Action {
 	return []Action{
-		MachineReenroll, MachineDelete, MachineReplace, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineRole, MachinePlacement,
+		MachineReenroll, MachineDelete, MachineReplace, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineUpdatesCheck, MachineRole, MachinePlacement,
 		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
@@ -380,7 +385,7 @@ func Actions() []Action {
 		BackupKeyringCreate, BackupKeyringReplace, BackupDestinationCreate, BackupDestinationDelete,
 		BackupPlanUpdate, BackupPlanDelete, BackupPlanRun,
 		FirewallCreate, FirewallUpdate, FirewallDelete,
-		VerbRequest, VerbReject, VerbExpire, VerbLapse,
+		VerbRequest, VerbConfirm, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
 		EnvironmentBackupSet, ManifestApply, CatalogImport,

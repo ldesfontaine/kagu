@@ -337,6 +337,13 @@
       "confirm": false
     }
   ],
+  "reads": [
+    {
+      "id": "logs.read",
+      "label": "api_token.read_logs_read",
+      "summary": "api_token.read_logs_read_text"
+    }
+  ],
   "machines": [
     {
       "id": "local",
