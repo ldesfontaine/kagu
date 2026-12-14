@@ -59,6 +59,30 @@ func Open(ctx context.Context, stateDir *os.Root) (*DB, error) {
 	return db, nil
 }
 
+// OpenReadOnly ouvre la base existante sans rien y écrire : ni migration, ni
+// création du fichier. Une vérification (audit verify) s'en sert, pour qu'un
+// binaire neuf lancé pendant une montée ne migre pas la base sous le serveur
+// ancien. Un schéma en retard sur le binaire se lit tel quel.
+func OpenReadOnly(stateDir *os.Root) (*DB, error) {
+	path := filepath.Join(stateDir.Name(), fileName)
+	dsn := "file:" + path + "?" + url.Values{
+		"mode": {"ro"},
+		"_pragma": {
+			"busy_timeout(" + strconv.Itoa(busyTimeoutMs) + ")",
+			"query_only(ON)",
+		},
+	}.Encode()
+	handle, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open database read-only: %w", err)
+	}
+	if err := handle.Ping(); err != nil {
+		_ = handle.Close()
+		return nil, fmt.Errorf("open database read-only: %w", err)
+	}
+	return &DB{sql: handle, stateDir: stateDir}, nil
+}
+
 // openHandle ouvre la base sans y toucher : les tests s'en servent pour
 // rejouer les anciennes migrations, ou poser un schéma de leur choix.
 func openHandle(stateDir *os.Root) (*sql.DB, error) {
