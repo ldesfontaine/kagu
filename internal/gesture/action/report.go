@@ -3,6 +3,7 @@ package action
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
@@ -17,11 +18,11 @@ import (
 // machine ou déjà fini est ignoré : l'agent rejoue ce qu'une coupure a
 // retenu, et une réponse arrivée après l'expiration ne la défait pas.
 func (s *Service) Record(ctx context.Context, machineID string, report agentwire.ActionReport) error {
-	results, err := readReport(report)
+	now := s.now()
+	results, err := readReport(report, now)
 	if err != nil {
 		return err
 	}
-	now := s.now()
 	isChanged := false
 	for _, result := range results {
 		run, changed, err := s.store.ApplyRunResult(ctx, machineID, result, now)
@@ -69,13 +70,13 @@ func (s *Service) Record(ctx context.Context, machineID string, report agentwire
 
 // readReport juge un rapport contre les bornes du protocole et le rend dans
 // les types du composant.
-func readReport(report agentwire.ActionReport) ([]Result, error) {
+func readReport(report agentwire.ActionReport, now time.Time) ([]Result, error) {
 	if len(report.Results) > agentwire.MaxActionResults {
 		return nil, fmt.Errorf("%w: %d results", ErrReportInvalid, len(report.Results))
 	}
 	results := make([]Result, 0, len(report.Results))
 	for _, reported := range report.Results {
-		result, err := readResult(reported)
+		result, err := readResult(reported, now)
 		if err != nil {
 			return nil, err
 		}
@@ -84,7 +85,7 @@ func readReport(report agentwire.ActionReport) ([]Result, error) {
 	return results, nil
 }
 
-func readResult(reported agentwire.ActionResult) (Result, error) {
+func readResult(reported agentwire.ActionResult, now time.Time) (Result, error) {
 	if reported.RunID == "" || len(reported.RunID) > maxRunIDBytes {
 		return Result{}, fmt.Errorf("%w: run id", ErrReportInvalid)
 	}
@@ -114,7 +115,7 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	captures, err := readCaptures(reported.LogCaptures)
+	captures, err := readCaptures(reported.LogCaptures, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -191,14 +192,18 @@ func readSteps(reported []step.Step) ([]step.Step, error) {
 // readCaptures juge les captures qu'un agent rapporte : au plus ce que le
 // protocole porte, et le texte venu d'ailleurs nettoyé (untrusted.Strip). Les
 // valeurs de l'.env ont été masquées par l'agent ; le serveur n'en sait rien.
-func readCaptures(reported []agentwire.LogCapture) ([]agentwire.LogCapture, error) {
+// L'heure d'une capture est celle que l'agent choisit : hors de la fenêtre
+// de rétention et de l'avance d'horloge admise, la capture est refusée, comme
+// toute capture hors des bornes (la purge et les « plus récentes » en
+// dépendent).
+func readCaptures(reported []agentwire.LogCapture, now time.Time) ([]agentwire.LogCapture, error) {
 	if len(reported) > agentwire.MaxCapturesPerReport {
 		return nil, fmt.Errorf("%w: %d captures", ErrReportInvalid, len(reported))
 	}
 	captures := make([]agentwire.LogCapture, 0, len(reported))
 	for _, capture := range reported {
 		if capture.Unit == "" || len(capture.Unit) > agentwire.MaxCaptureUnitBytes || untrusted.HasControl(capture.Unit) ||
-			!agentwire.IsCaptureReason(capture.Reason) || capture.CapturedAt <= 0 ||
+			!agentwire.IsCaptureReason(capture.Reason) || !captureTimeInWindow(capture.CapturedAt, now) ||
 			(capture.Masking != agentwire.CaptureMaskingEnv && capture.Masking != agentwire.CaptureMaskingPartial) ||
 			len(capture.Lines) == 0 || len(capture.Lines) > agentwire.MaxCaptureLines {
 			return nil, fmt.Errorf("%w: capture", ErrReportInvalid)
@@ -217,6 +222,11 @@ func readCaptures(reported []agentwire.LogCapture) ([]agentwire.LogCapture, erro
 		captures = append(captures, capture)
 	}
 	return captures, nil
+}
+
+func captureTimeInWindow(capturedAt int64, now time.Time) bool {
+	at := time.Unix(capturedAt, 0)
+	return !at.After(now.Add(agentwire.MaxCaptureClockAhead)) && !at.Before(now.Add(-agentwire.LogCaptureRetention))
 }
 
 // excerptOf rend ce que l'alerte d'un retour arrière garde des captures : les
@@ -246,7 +256,7 @@ func (s *Service) RecordCaptures(ctx context.Context, machineID string, reported
 	for index, capture := range reported {
 		captures[index] = capture.LogCapture
 	}
-	checked, err := readCaptures(captures)
+	checked, err := readCaptures(captures, s.now())
 	if err != nil {
 		return err
 	}
