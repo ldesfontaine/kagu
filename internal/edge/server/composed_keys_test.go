@@ -75,8 +75,8 @@ func TestCatalog_HasAKeyForEveryValueOfEveryClosedList(t *testing.T) {
 func closedKeyLists() []composedKeys {
 	return []composedKeys{
 		// R-A4-7 : le repli d'une demande à confirmer libelle chaque champ du
-		// corps d'un verbe de niveau 2 ouvert aux jetons.
-		{prefix: "verb_field.", values: confirmedBodyFields()},
+		// corps de tout verbe qui peut déposer une demande (niveau 2 ou borné), ouvert aux jetons.
+		{prefix: verb.FieldLabelKey(""), values: confirmedBodyFields()},
 		{prefix: "probe.status_", values: names(probe.Statuses())},
 		{prefix: "probe.kind_", values: names(probe.Kinds())},
 		{prefix: "probe.outcome_", values: names(probe.Outcomes())},
@@ -295,7 +295,7 @@ func confirmedBodyFields() []string {
 	var fields []string
 	for _, offered := range verb.Default.All() {
 		for _, route := range offered.Routes() {
-			if !route.AsksConfirmation() || !route.Token {
+			if !route.Token || !(route.AsksConfirmation() || route.Bounded) {
 				continue
 			}
 			for _, field := range route.Body {

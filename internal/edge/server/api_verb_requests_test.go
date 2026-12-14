@@ -698,6 +698,7 @@ func TestR_A4_7(t *testing.T) {
 	}
 	file(verb.RestoreResticBackup, `{"path":"/srv/copie","snapshot":"abc123"}`)
 	file("verb.retired", `{"secret":"x"}`)
+	file(verb.AddServiceAddress, `{"path":"/","host":"x.example.org"}`)
 
 	byVerb := map[string]verbRequestJSON{}
 	for _, request := range server.pendingRequests(t) {
@@ -707,6 +708,11 @@ func TestR_A4_7(t *testing.T) {
 	want := []verbRequestFieldJSON{{Name: "snapshot", Label: "Instantané", Value: "abc123"}, {Name: "path", Label: "Chemin", Value: "/srv/copie"}}
 	if !slices.Equal(restore, want) {
 		t.Errorf("restore fields %+v, want %+v", restore, want)
+	}
+	address := byVerb[verb.AddServiceAddress].Fields
+	wantAddress := []verbRequestFieldJSON{{Name: "host", Label: "Hôte", Value: "x.example.org"}, {Name: "path", Label: "Chemin", Value: "/"}}
+	if !slices.Equal(address, wantAddress) {
+		t.Errorf("address fields %+v, want %+v", address, wantAddress)
 	}
 	retired := byVerb["verb.retired"]
 	if len(retired.Fields) != 0 || string(retired.Body) != `{"secret":"x"}` {
