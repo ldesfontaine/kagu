@@ -38,7 +38,7 @@ func newHostileTextBench(t *testing.T) hostileTextBench {
 	server.seedAll(t)
 	ctx := context.Background()
 	fake.Answer(opnsensetest.DnsmasqLeasesPath, http.StatusOK, `{"total":1,"rowCount":1,"current":1,"rows":[
-		{"if":"igb1","if_name":"lan","if_descr":"LAN","address":"192.168.1.20","hwaddr":"aa:bb:cc:dd:ee:ff","hostname":"`+injected+`‮","expire":1800003600,"lease_type":"dynamic","is_reserved":[]}],"interfaces":{"lan":"LAN"}}`)
+		{"if":"igb1","if_name":"lan","if_descr":"LAN","address":"192.168.1.20","hwaddr":"aa:bb:cc:dd:ee:ff","hostname":"`+injected+`\u202e","expire":1800003600,"lease_type":"dynamic","is_reserved":[]}],"interfaces":{"lan":"LAN"}}`)
 	firewallID, _ := declareFirewallThroughAPI(t, server, fake)
 
 	hostile := container.Observed{
@@ -106,7 +106,7 @@ func TestR_A4_15_ALeaseNameReadByATokenIsMarkedLeaseName(t *testing.T) {
 	if !marked.Untrusted || marked.Source != untrusted.LeaseName || marked.Why != catalog.Get("untrusted.why.lease_name") || !strings.HasPrefix(marked.Text, injected) {
 		t.Errorf("forme marquée %+v", marked)
 	}
-	if strings.ContainsRune(marked.Text, '‮') || strings.IndexFunc(marked.Text, func(r rune) bool { return r < ' ' }) >= 0 {
+	if strings.ContainsRune(marked.Text, '\u202e') || strings.IndexFunc(marked.Text, func(r rune) bool { return r < ' ' }) >= 0 {
 		t.Errorf("caractère de contrôle dans text : %q", marked.Text)
 	}
 	// La personne lit le même bail sans marque.

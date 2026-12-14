@@ -125,7 +125,9 @@ func (s *Server) mux() *http.ServeMux {
 		if access.isVerb() {
 			handler = s.verbHandler(access.verb, handler)
 		}
-		// MUTATION : encodeur retiré
+		if access.isRead() {
+			handler = s.tokenRead(access.reading, handler)
+		}
 		if gesture, found := verb.Default.ByRoute(route.method + " " + route.pattern); found && gesture.AsksReauth() {
 			handler = s.requireFreshReauth(handler)
 		}
