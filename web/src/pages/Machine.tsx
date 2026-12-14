@@ -28,6 +28,7 @@ import { MachineIdentity } from "../components/MachineIdentity";
 import { MissingRight } from "../components/MissingRight";
 import { MachineStorage } from "../components/MachineStorage";
 import { MachineTodoCard } from "../components/MachineTodoCard";
+import { MachineExposure } from "../components/MachineExposure";
 import { MachineSSHKeys } from "../components/MachineSSHKeys";
 import { MachineThresholds } from "../components/MachineThresholds";
 import { MachineSystemdUnits } from "../components/MachineSystemdUnits";
@@ -128,6 +129,8 @@ function MachineView({ current, all, tab }: { current: Machine; all: Machine[]; 
             <MachineContainers machineID={current.id} />
           ) : tab === "reseau" ? (
             <NetworkView machineID={current.id} />
+          ) : tab === "exposition" ? (
+            <MachineExposure machine={current} />
           ) : tab === "entretien" ? (
             <MachineMaintenance machineID={current.id} />
           ) : tab === "ssh" ? (

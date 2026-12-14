@@ -12,6 +12,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
@@ -447,6 +448,45 @@ func VersionChangeOf(tried, before Release) (VersionChange, bool, error) {
 		return VersionChange{}, false, nil
 	}
 	return changes[0], true, nil
+}
+
+// NeverArrived dit qu'un ordre n'est jamais arrivé à l'agent : expiré avant
+// qu'il le prenne, ou parti sans être livré (D8 §5). Ses images écrites avec
+// le run n'ont tourné nulle part.
+func NeverArrived(run action.Run) bool {
+	return run.State == action.StateExpired || (run.State == action.StateFailed && run.Reason == action.ReasonUndelivered)
+}
+
+// ImagesBefore rend les images que la version tentée a changées, telles
+// qu'elles étaient dans la version qui tournait avant elle : chaque unité des
+// deux instantanés dont la version ou l'empreinte diffère, toutes (D8 §5).
+// Rien sans version d'avant (le premier déploiement a raté). C'est la seule
+// remise des images d'un ordre qui n'a pas pris.
+func ImagesBefore(releases []Release, tried Release) ([]container.UnitImage, error) {
+	before, found := ranBefore(releases, tried)
+	if !found {
+		return nil, nil
+	}
+	triedDefinition, err := DefinitionOf(tried.Snapshot)
+	if err != nil {
+		return nil, err
+	}
+	beforeDefinition, err := DefinitionOf(before.Snapshot)
+	if err != nil {
+		return nil, err
+	}
+	var images []container.UnitImage
+	for _, unit := range triedDefinition.Units {
+		index := slices.IndexFunc(beforeDefinition.Units, func(old directory.UnitDefinition) bool { return old.Name == unit.Name })
+		if index < 0 {
+			continue
+		}
+		old := beforeDefinition.Units[index]
+		if old.Version != unit.Version || old.Digest != unit.Digest {
+			images = append(images, container.UnitImage{UnitID: unit.ID, Version: old.Version, Digest: old.Digest})
+		}
+	}
+	return images, nil
 }
 
 // ranBefore rend la version qui tournait quand celle-ci est partie : la plus

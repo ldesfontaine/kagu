@@ -180,6 +180,43 @@ func TestR_D3_12_APastedSecretValueReachesOnlyTheMachineEnv(t *testing.T) {
 	}
 }
 
+// R-D3-12 (FIX-REVUE-T06-37), l'onglet Variables d'un service déjà déployé :
+// « Appliquer et déployer » déclare, puis redéploie par /actions/redeploy avec
+// la valeur dans `variables`. Même exigence que pour le premier déploiement :
+// la valeur n'est que dans le .env de la machine.
+func TestR_D3_12_APastedSecretValueReachesOnlyTheMachineEnvOnRedeploy(t *testing.T) {
+	bench := newValueWitnessBench(t)
+	first := callAPI(bench.Server, http.MethodPost, bench.path("/actions/deploy"), map[string]any{})
+	if first.Code != http.StatusCreated {
+		t.Fatalf("premier déploiement: %d %s", first.Code, first.Body.String())
+	}
+	bench.agent.wait(t)
+
+	declaration := pasteDeclaration(t, bench.testServer, bench.serviceID)
+	sentDeclaration, err := json.Marshal(declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied := callAPI(bench.Server, http.MethodPut, bench.path(""), declaration)
+	if applied.Code != http.StatusOK {
+		t.Fatalf("Appliquer: %d %s", applied.Code, applied.Body.String())
+	}
+	redeployed := callAPI(bench.Server, http.MethodPost, bench.path("/actions/redeploy"), map[string]any{"variables": map[string]string{"STRIPE_SECRET_KEY": pastedSecretWitness}})
+	if redeployed.Code != http.StatusCreated {
+		t.Fatalf("Appliquer et redéployer: %d %s", redeployed.Code, redeployed.Body.String())
+	}
+	bench.agent.wait(t)
+
+	if got := bench.agent.machineEnv()["STRIPE_SECRET_KEY"]; got != pastedSecretWitness {
+		t.Fatalf("the .env of the machine holds %q, want the pasted value: the redeploy did not carry it", got)
+	}
+	places := bench.places(t, applied.Body.String(), redeployed.Body.String())
+	places["declaration body"] = string(sentDeclaration)
+	for _, found := range testkit.FindWitness(places, pastedSecretWitness) {
+		t.Errorf("the pasted value is outside the .env of the machine: %s", found)
+	}
+}
+
 // Négatif (R-D3-12, R-SEC-2) : une valeur collée que le serveur refuse (un
 // « ' » ne s'écrit pas dans un .env de Compose) n'envoie aucun ordre, n'arrive
 // pas à la machine et n'est répétée nulle part.

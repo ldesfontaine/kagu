@@ -216,6 +216,7 @@ func buildComponents(cfg config.Config, stateDir *os.Root, db *store.DB, logger 
 	declared.SetUnits(systemd)
 	// Les mises à jour du système que les agents relèvent, en lecture seule.
 	osUpdates := osupdate.New(db)
+	osUpdates.SetAlerter(alerts)
 	roles := role.New(db, logger)
 	// Les hôtes Proxmox que des machines déclarent, lus en lecture seule ; la
 	// boucle de relevé est à serve seul.

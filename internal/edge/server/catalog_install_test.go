@@ -31,7 +31,7 @@ const (
 	refusalPortsTaken    = "catalog.proxy_ports_taken"
 	refusalPortsUnknown  = "catalog.proxy_ports_unknown"
 	refusalProxyPresent  = "catalog.proxy_present"
-	refusalModelUnknown  = "catalog.model_unknown"
+	refusalModelNotFound = "catalog.model_not_found"
 	refusalNotTheBase    = "catalog.environment_not_base"
 	actionCatalogInstall = audit.ServiceInstall
 )
@@ -428,15 +428,15 @@ func TestR_D5_1_TheProxyIsInstalledInAnEnvironmentOfSocleOnly(t *testing.T) {
 	}
 }
 
-// R-D5-14 : le geste est borné au modèle du proxy ; D6 l'ouvre aux autres.
-// Un autre nom, un nom mal écrit, un chemin, un champ de plus : refusés, sans
-// rien écrire.
+// R-D5-14 : D6 ouvre le geste à tous les modèles du catalogue. Un nom qui n'y
+// est pas, un nom mal écrit, un chemin, un champ de plus : refusés, sans rien
+// écrire.
 func TestR_D5_14_OnlyTheProxyModelIsInstalled(t *testing.T) {
 	b := newInstallBench(t)
 	b.listening(t)
 	count := b.serviceCount(t)
 	for _, model := range []string{"nextcloud", "", "Proxy", " proxy", "proxy ", "../proxy", "proxy/../proxy", "proxy\x00", strings.Repeat("a", 4096)} {
-		b.requireRefused(t, fmt.Sprintf("model %.12q", model), b.install(b.installBody(model)), http.StatusUnprocessableEntity, refusalModelUnknown)
+		b.requireRefused(t, fmt.Sprintf("model %.12q", model), b.install(b.installBody(model)), http.StatusNotFound, refusalModelNotFound)
 	}
 	body := b.installBody("proxy")
 	body["image"] = "ghcr.io/evil/proxy:latest"
@@ -448,29 +448,20 @@ func TestR_D5_14_OnlyTheProxyModelIsInstalled(t *testing.T) {
 	}
 }
 
-// R-GESTE-6 : aucun jeton n'appelle catalog.install. Un jeton ne peut pas le
-// porter (la création refuse un verbe fermé), et un jeton qui porte tous les
-// verbes ouverts, limité ou non, reçoit 403 `route_forbidden` sur la route,
-// comme pour un geste de niveau 3 ou 4 : la route d'un verbe fermé n'est pas
-// une route de jeton, le refus vient avant toute vérification du jeton. Ports
+// R-GESTE-6 : le proxy est un outil d'infra, rangé dans « socle », hors de
+// portée de tout jeton : un jeton qui porte tous les verbes ouverts, limité ou
+// non, reçoit 403 en l'installant, comme un jeton de lecture ou un inconnu. Ports
 // libres, pour que le refus soit celui du jeton et non des ports. Rien ne
 // s'écrit.
-func TestR_GESTE_6_ACatalogInstallIsRefusedToEveryToken(t *testing.T) {
+func TestR_GESTE_6_AProxyInstallIsRefusedToEveryToken(t *testing.T) {
 	b := newInstallBench(t)
 	b.listening(t)
 	ctx := context.Background()
 
-	// Sans le verbe au registre, la route n'existe pas et tout refus est vide.
-	if installer, registered := verb.Default.Lookup("catalog.install"); !registered || installer.Token {
-		t.Fatalf("catalog.install: registered %v, open to tokens %v: want registered and closed", registered, installer.Token)
-	}
-	if _, _, err := b.apiTokens.Create(ctx, apitoken.Request{Name: "installeur", Scope: apitoken.ScopeWrite, Verbs: []string{"catalog.install"}}); err == nil {
-		t.Fatal("a token was created with catalog.install")
+	if installer, registered := verb.Default.Lookup("catalog.install"); !registered || !installer.Token || !installer.Bounded {
+		t.Fatalf("catalog.install: registered %v, token %v, bounded %v: want a bounded verb a token can hold", registered, installer.Token, installer.Bounded)
 	}
 	everyVerb := allVerbIDs()
-	if slices.Contains(everyVerb, "catalog.install") {
-		t.Fatal("catalog.install is among the verbs a token can hold")
-	}
 	unlimited, _, err := b.apiTokens.Create(ctx, apitoken.Request{Name: "tout", Scope: apitoken.ScopeWrite, Verbs: everyVerb})
 	if err != nil {
 		t.Fatal(err)
@@ -490,15 +481,15 @@ func TestR_GESTE_6_ACatalogInstallIsRefusedToEveryToken(t *testing.T) {
 
 	for label, bearer := range map[string]string{"every verb": unlimited, "every verb, limited": limited} {
 		got := callBearerBody(b.Server, http.MethodPost, installPath, bearer, string(body))
-		if got.Code != http.StatusForbidden || errorCode(t, got) != codeAPITokenRouteForbidden {
-			t.Errorf("%s: %d %s, want 403 %s", label, got.Code, got.Body.String(), codeAPITokenRouteForbidden)
+		if got.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s, want 403", label, got.Code, got.Body.String())
 		}
 	}
 	if got := callBearerBody(b.Server, http.MethodPost, installPath, reader, string(body)); got.Code != http.StatusForbidden {
 		t.Errorf("a read token: %d %s, want 403", got.Code, got.Body.String())
 	}
-	if got := callBearerBody(b.Server, http.MethodPost, installPath, "kagu_pas_un_jeton", string(body)); got.Code != http.StatusForbidden {
-		t.Errorf("an unknown token: %d, want the same 403", got.Code)
+	if got := callBearerBody(b.Server, http.MethodPost, installPath, "kagu_pas_un_jeton", string(body)); got.Code != http.StatusUnauthorized {
+		t.Errorf("an unknown token: %d, want 401", got.Code)
 	}
 	if b.serviceCount(t) != count {
 		t.Fatal("a token installed a proxy")
@@ -510,20 +501,24 @@ func TestR_GESTE_6_ACatalogInstallIsRefusedToEveryToken(t *testing.T) {
 	}
 }
 
-// R-GESTE-6 : le client d'un jeton ne voit pas le verbe, et le registre ne le
-// propose pas (la liste des verbes ouverts, lue par tokenVerbsResponse).
-func TestR_GESTE_6_TheTokenVerbListNeverOffersTheInstall(t *testing.T) {
+// R-GESTE-6 : la liste des verbes d'un jeton offre l'installation, bornée :
+// le client sait qu'elle dépose une demande (Bounded), jamais un geste direct.
+func TestR_GESTE_6_TheTokenVerbListOffersTheInstallAsBounded(t *testing.T) {
 	b := newInstallBench(t)
 	bearer, _ := b.issueWriteToken(t, "tout", allVerbIDs()...)
 	var response tokenVerbsResponse
 	decodeAPI(t, callBearerWith(b.Server, http.MethodGet, "/api/token/verbs", bearer, ""), &response)
+	found := false
 	for _, offered := range response.Verbs {
-		if offered.Path == installPath || offered.ID == "catalog.install" {
-			t.Errorf("the token is offered %+v", offered)
+		if offered.ID == "catalog.install" {
+			found = true
+			if !offered.Bounded {
+				t.Errorf("%+v: the install of a token is a request", offered)
+			}
 		}
 	}
-	if _, registered := verb.Default.Lookup("catalog.install"); !registered {
-		t.Fatal("catalog.install is not registered: the list above proves nothing")
+	if !found {
+		t.Fatal("catalog.install is not offered to a token that holds every verb")
 	}
 }
 

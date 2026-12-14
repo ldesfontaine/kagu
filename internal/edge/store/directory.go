@@ -16,7 +16,8 @@ import (
 const declaredServiceColumns = `s.id, s.machine_id, m.name, s.name, s.title, s.nature, s.category, s.origin,
 	s.compose_project, s.public_url, s.declared_by, COALESCE(s.environment_id, ''), COALESCE(e.project_id, ''),
 	COALESCE(p.name, ''), COALESCE(e.name, ''), s.mode, s.life, s.folder, s.first_start, s.first_start_done,
-	COALESCE(s.former_compose_project, ''), COALESCE(s.former_compose_dir, ''), s.proxy_subnet, s.created_at, s.updated_at`
+	COALESCE(s.former_compose_project, ''), COALESCE(s.former_compose_dir, ''), s.proxy_subnet,
+	s.model_name, s.model_version, s.model_digest, s.created_at, s.updated_at`
 
 const declaredServiceFrom = ` FROM declared_services s JOIN machines m ON m.id = s.machine_id
 	LEFT JOIN environments e ON e.id = s.environment_id LEFT JOIN projects p ON p.id = e.project_id`
@@ -30,26 +31,39 @@ func (db *DB) InsertDeclaredService(ctx context.Context, service directory.Servi
 	})
 }
 
-// InsertDeclaredServiceInNewEnvironment écrit l'environnement du projet, puis
-// le service, dans la même transaction.
-func (db *DB) InsertDeclaredServiceInNewEnvironment(ctx context.Context, service directory.Service, environment directory.Environment) error {
-	return db.inTx(ctx, "insert declared service in new environment", func(tx *sql.Tx) error {
-		if err := insertEnvironment(ctx, tx, environment); err != nil {
+// InsertDeclaredServiceWith écrit ce que la déclaration crée (le projet et son
+// principal, ou l'environnement), puis le service, puis son adresse, dans la
+// même transaction.
+func (db *DB) InsertDeclaredServiceWith(ctx context.Context, service directory.Service, created directory.Creation) error {
+	return db.inTx(ctx, "insert declared service with what it creates", func(tx *sql.Tx) error {
+		switch {
+		case created.Project != nil:
+			if err := insertProject(ctx, tx, *created.Project); err != nil {
+				return err
+			}
+		case created.Environment != nil:
+			if err := insertEnvironment(ctx, tx, *created.Environment); err != nil {
+				return err
+			}
+		}
+		if err := insertDeclaredService(ctx, tx, service); err != nil {
 			return err
 		}
-		return insertDeclaredService(ctx, tx, service)
+		if created.Address == nil {
+			return nil
+		}
+		return writeAddress(ctx, tx, *created.Address)
 	})
 }
 
-// InsertDeclaredServiceInNewProject écrit le projet et son principal, puis le
-// service, dans la même transaction.
-func (db *DB) InsertDeclaredServiceInNewProject(ctx context.Context, service directory.Service, project directory.Project) error {
-	return db.inTx(ctx, "insert declared service in new project", func(tx *sql.Tx) error {
-		if err := insertProject(ctx, tx, project); err != nil {
-			return err
-		}
-		return insertDeclaredService(ctx, tx, service)
-	})
+// IsServiceNameTaken : le nom est pris dans l'environnement, sur la machine.
+func (db *DB) IsServiceNameTaken(ctx context.Context, machineID, environmentID, name string) (bool, error) {
+	tx, err := db.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("check declared service name: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return isServiceNameTaken(ctx, tx, directory.Service{MachineID: machineID, Name: name, EnvironmentID: environmentID})
 }
 
 func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Service) error {
@@ -62,11 +76,11 @@ func insertDeclaredService(ctx context.Context, tx *sql.Tx, service directory.Se
 	}
 	_, err = tx.ExecContext(ctx, `
 	INSERT INTO declared_services (id, machine_id, name, title, nature, category, origin, compose_project,
-		public_url, declared_by, environment_id, first_start, created_at, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		public_url, declared_by, environment_id, first_start, model_name, model_version, model_digest, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		service.ID, service.MachineID, service.Name, service.Title, string(service.Nature), string(service.Category), string(service.Origin),
 		service.ComposeProject, service.PublicURL, string(service.DeclaredBy), nullableString(service.EnvironmentID), firstStart,
-		service.CreatedAt.Unix(), service.UpdatedAt.Unix())
+		service.Model.Name, service.Model.Version, service.Model.Digest, service.CreatedAt.Unix(), service.UpdatedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert declared service: %w", err)
 	}
@@ -229,7 +243,8 @@ func scanDeclaredService(row scanner) (directory.Service, error) {
 		&nature, &category, &origin, &service.ComposeProject, &service.PublicURL, &declaredBy,
 		&service.EnvironmentID, &service.ProjectID, &service.ProjectName, &service.EnvironmentName,
 		&mode, &life, &service.Folder, &firstStart, &service.FirstStartDone,
-		&service.FormerComposeProject, &service.FormerComposeDir, &service.ProxySubnet, &createdAt, &updatedAt)
+		&service.FormerComposeProject, &service.FormerComposeDir, &service.ProxySubnet,
+		&service.Model.Name, &service.Model.Version, &service.Model.Digest, &createdAt, &updatedAt)
 	if err != nil {
 		return directory.Service{}, err
 	}

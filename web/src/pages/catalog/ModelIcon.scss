@@ -1,0 +1,15 @@
+.model-icon {
+  display: block;
+  inline-size: 48px;
+  block-size: 48px;
+  object-fit: contain;
+}
+
+.model-initial {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-weight: 600;
+}

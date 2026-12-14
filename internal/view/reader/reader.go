@@ -67,6 +67,9 @@ type Reader interface {
 	// par nom ; GetCatalogModel celle d'un nom (catalog.ErrNotFound).
 	ListCatalogModels(ctx context.Context) ([]catalog.Model, error)
 	GetCatalogModel(ctx context.Context, name string) (catalog.Model, error)
+	// GetCatalogIcon rend l'icône de la dernière version d'un modèle et son
+	// type exact ; catalog.ErrNotFound sans modèle ou sans icône.
+	GetCatalogIcon(ctx context.Context, name string) (image []byte, imageType string, err error)
 	// CountExternalDestinations compte les destinations de sauvegarde.
 	CountExternalDestinations(ctx context.Context) (int, error)
 
