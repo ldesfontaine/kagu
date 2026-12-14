@@ -357,7 +357,25 @@ func (s *Server) getActionRun(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	s.writeAPI(w, http.StatusOK, runStateJSON{Run: actionRunToJSON(run), Steps: orEmpty(run.Steps), Release: release, Waited: waited})
+	state := runStateJSON{Run: actionRunToJSON(run), Steps: orEmpty(run.Steps), Release: release, Waited: waited}
+	if _, byToken := apiTokenFrom(r.Context()); byToken {
+		state = withoutRunThirdPartyText(state)
+	}
+	s.writeAPI(w, http.StatusOK, state)
+}
+
+// withoutRunThirdPartyText retire ce que l'agent a écrit : la sortie du run et
+// le détail de chaque étape. Règle d'attente, disparaît à T11-02 (R-A4-15) ;
+// l'écran les lit, un jeton non.
+func withoutRunThirdPartyText(state runStateJSON) runStateJSON {
+	state.Run.Output = []runLineJSON{}
+	steps := make([]step.Step, 0, len(state.Steps))
+	for _, reported := range state.Steps {
+		reported.Detail = ""
+		steps = append(steps, reported)
+	}
+	state.Steps = steps
+	return state
 }
 
 // runWaitOf lit ?wait= : des secondes entières, ramenées à runWaitMax ; absent
