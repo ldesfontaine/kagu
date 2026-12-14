@@ -310,7 +310,7 @@ func (r *Registry) Register(v Verb) error {
 }
 
 // checkRoute juge une route d'un geste : sa méthode, ses segments, sa cible,
-// et qu'aucun autre geste ne l'ouvre déjà.
+// et qu'aucun autre geste ni aucune lecture ne l'ouvre déjà.
 func (r *Registry) checkRoute(v Verb) error {
 	if !routeAllowed(v) {
 		return fmt.Errorf("%w: %q", ErrRouteInvalid, v.Route)
@@ -325,6 +325,9 @@ func (r *Registry) checkRoute(v Verb) error {
 		return fmt.Errorf("%w: %s", ErrTargetInvalid, v.ID)
 	}
 	if _, found := r.ByRoute(v.Route); found {
+		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
+	}
+	if _, found := r.ReadByRoute(v.Route); found {
 		return fmt.Errorf("%w: route %s", ErrDuplicate, v.Route)
 	}
 	return nil
