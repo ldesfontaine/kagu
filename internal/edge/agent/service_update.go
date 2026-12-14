@@ -156,6 +156,8 @@ func (m updateMarker) validate() error {
 		return errors.New("safety")
 	case m.Env != envUntouched && m.Env != envRestore && m.Env != envRemove:
 		return fmt.Errorf("env %q", m.Env)
+	case !areEnvNames(m.Drawn):
+		return errors.New("drawn names")
 	case m.First && m.Phase == phaseRestoring:
 		return errors.New("a first deployment has nothing to go back to")
 	case m.FirstStart != nil && (!shape.UnitName(m.FirstStart.Unit) || !agentwire.IsUnitCommand(m.FirstStart.Command)):
@@ -171,6 +173,21 @@ func (m updateMarker) validate() error {
 		return errors.New("steps")
 	}
 	return nil
+}
+
+// areEnvNames : des noms d'.env valides, sans doublon, en nombre borné.
+func areEnvNames(names []string) bool {
+	if len(names) > agentwire.MaxEnvNames {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !agentwire.IsComposeEnvKey(name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }
 
 // loadMarker rend le marqueur d'un projet : found faux s'il n'y en a pas,
