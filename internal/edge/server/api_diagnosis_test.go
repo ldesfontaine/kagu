@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"net/http"
 	"reflect"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/kit/sampler"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/view/diagnosis"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )

@@ -2,13 +2,13 @@ package server
 
 import (
 	"context"
-	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
