@@ -143,6 +143,7 @@ func (h copyHost) trustedKeys() (release.Keys, error) {
 // ont été vérifiés sont ceux qui s'écrivent.
 type preparedCopy struct {
 	signed     release.SignedFile
+	keys       release.Keys
 	name       string
 	target     string
 	inPlace    release.Version
@@ -183,7 +184,7 @@ func (h copyHost) prepare(source copySource) (preparedCopy, error) {
 	if err != nil {
 		return preparedCopy{}, err
 	}
-	return preparedCopy{signed: signed, name: name, target: h.target, inPlace: rule.InPlace, hasInPlace: rule.HasInPlace}, nil
+	return preparedCopy{signed: signed, keys: keys, name: name, target: h.target, inPlace: rule.InPlace, hasInPlace: rule.HasInPlace}, nil
 }
 
 // open rend où lire la version, et celle qu'on exige (vide : celle que le
@@ -242,7 +243,10 @@ func (h copyHost) downloader(number string) (release.Opener, error) {
 const maxSmallDownload = 1 << 20
 
 // lay écrit la copie, d'un fichier temporaire du même dossier renommé, puis
-// note le plancher de la version posée (R-B2-11).
+// note le plancher de la version posée (R-B2-11). Une version signée par la
+// clé de secours retire la clé courante dans la liste de root (R-B2-10), comme
+// l'agent le fait dans la sienne : seul écrivain, aucune lecture de l'état de
+// l'agent.
 func (h copyHost) lay(prepared preparedCopy) error {
 	if err := h.write(prepared.target, prepared.signed.Content, binaryMode); err != nil {
 		return fmt.Errorf("write %s: %w", prepared.target, err)
@@ -252,7 +256,14 @@ func (h copyHost) lay(prepared preparedCopy) error {
 		return fmt.Errorf("the state of the root copy: %w", err)
 	}
 	defer state.Close()
-	return release.RaiseFloor(state, prepared.signed.FloorOnceInstalled(false))
+	retired := false
+	if prepared.signed.ByBackup {
+		retired, err = retireKeyForRoot(h.retiredDir, h.retiredOwner, prepared.keys.Current)
+		if err != nil {
+			return fmt.Errorf("retire the release key for root: %w", err)
+		}
+	}
+	return release.RaiseFloor(state, prepared.signed.FloorOnceInstalled(retired))
 }
 
 // install est le chemin de « agent grant » : la copie, vérifiée puis posée,

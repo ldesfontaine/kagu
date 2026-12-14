@@ -587,3 +587,69 @@ func releasetestDigest(t *testing.T, folder string) string {
 	}
 	return parsed["kagu-linux-amd64"]
 }
+
+// R-B2-10, R-B2-11 : une copie signée par la clé de secours retire la clé
+// courante dans la liste de root et vaut plancher à sa version.
+func TestR_B2_10_ACopySignedByTheBackupKeyRetiresTheCurrentKeyForRoot(t *testing.T) {
+	backupPublic, backupPrivate, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newBench := func(t *testing.T) *gateBench {
+		b := newGateBench(t)
+		b.host.embedded = func() (release.Keys, error) { return release.Keys{Current: b.public, Backup: backupPublic}, nil }
+		b.placeCopy("the gate in place")
+		return b
+	}
+
+	b := newBench(t)
+	b.publish("v0.0.2", backupPrivate)
+	if err := b.host.install(copySource{}); err != nil {
+		t.Fatalf("the backup remedy: %v", err)
+	}
+	b.copyIs(signedBinary("v0.0.2"))
+
+	list, err := os.OpenRoot(b.host.retiredDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer list.Close()
+	retired, err := release.RetiredKeys(list)
+	if err != nil || len(retired) != 1 || !retired[0].Equal(b.public) {
+		t.Fatalf("the root list is %v, %v: want the current key", retired, err)
+	}
+	state, err := os.OpenRoot(b.host.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	if floor, err := release.ReadFloor(state); err != nil || floor.String() != "v0.0.2" {
+		t.Fatalf("floor %v %v: want v0.0.2", floor, err)
+	}
+
+	// La clé courante ne signe plus rien : la copie ne change pas.
+	b.publish("v0.0.3", b.private)
+	err = b.host.install(copySource{to: "v0.0.3"})
+	if got := copyRefusalReason(err); got != agentSignatureInvalid {
+		t.Fatalf("the retired current key signed: %q %v", got, err)
+	}
+	b.copyIs(signedBinary("v0.0.2"))
+
+	// La clé de secours, elle, passe.
+	b.publish("v0.0.3", backupPrivate)
+	if err := b.host.install(copySource{to: "v0.0.3"}); err != nil {
+		t.Fatalf("the backup key is refused: %v", err)
+	}
+	b.copyIs(signedBinary("v0.0.3"))
+
+	// « gate update » dit la clé retirée avant la question.
+	other := newBench(t)
+	folder := other.publish("v0.0.2", backupPrivate)
+	var out bytes.Buffer
+	command := policyCommand{out: &out, openTerminal: terminalAnswering("n\n"), euid: 0}
+	_ = runAgentGate([]string{gateUpdateVerb, "--from", folder}, command, other.host)
+	want := testCatalog(t).Format("agent.gate_update_retires", other.public)
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("the retired key is not said: %q", out.String())
+	}
+}

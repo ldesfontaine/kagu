@@ -72,6 +72,9 @@ func printGateUpdate(out io.Writer, text lang.Catalog, prepared preparedCopy) {
 	fmt.Fprintln(out, text.Format("agent.gate_update_in_place", inPlace))
 	fmt.Fprintln(out, text.Format("agent.gate_update_signed", prepared.signed.Version))
 	fmt.Fprintln(out, text.Format("agent.gate_update_digest", prepared.digest()))
+	if prepared.signed.ByBackup {
+		fmt.Fprintln(out, text.Format("agent.gate_update_retires", prepared.keys.Current))
+	}
 	fmt.Fprintln(out, text.Get("agent.gate_update_source"))
 }
 
