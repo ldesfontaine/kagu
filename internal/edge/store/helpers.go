@@ -45,6 +45,17 @@ func (db *DB) inTx(ctx context.Context, what string, write func(tx *sql.Tx) erro
 	return nil
 }
 
+// inReadTx ouvre une transaction en lecture seule : toutes les lectures de read
+// voient le même état de la base, même si un écrivain passe entre deux.
+func (db *DB) inReadTx(ctx context.Context, what string, read func(tx *sql.Tx) error) error {
+	tx, err := db.sql.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin %s: %w", what, err)
+	}
+	defer tx.Rollback()
+	return read(tx)
+}
+
 // collect lit toutes les lignes de rows avec scan et ferme rows. Sans ligne,
 // la liste est vide, jamais nil : une seule forme pour tout le store.
 func collect[T any](rows *sql.Rows, scan func(scanner) (T, error)) ([]T, error) {
