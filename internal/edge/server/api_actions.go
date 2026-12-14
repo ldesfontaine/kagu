@@ -345,9 +345,15 @@ func (s *Server) getActionRun(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, sql.ErrNoRows) {
 		return
 	}
-	if token, isToken := apiTokenFrom(r.Context()); isToken && !runInReach(token.Reach, run) {
-		s.apiNotFound(w)
-		return
+	if token, isToken := apiTokenFrom(r.Context()); isToken {
+		inReach, err := s.runInReach(r.Context(), token.Reach, run)
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		if !inReach {
+			s.apiNotFound(w)
+			return
+		}
 	}
 	waited := wait > 0 && !run.State.IsFinished()
 	if waited {
@@ -414,23 +420,33 @@ func (s *Server) latestRun(ctx context.Context, run action.Run) action.Run {
 	return latest
 }
 
-// runInReach juge un run comme admitReach juge son verbe : la machine de
-// l'ordre (Reach.AllowsMachine), et l'invité seulement quand l'ordre en nomme
-// un (vmid > 0 dans les paramètres, écrits par le serveur) ; un ordre sans
-// invité se juge sur sa machine seule. Une machine disparue n'est dans aucune
-// liste : le doute ferme.
-func runInReach(reach apitoken.Reach, run action.Run) bool {
+// runInReach juge un run comme admitReach juge son verbe : par serviceInReach
+// quand la portée limite les environnements ou les services et que l'ordre vise
+// un service ; par la machine de l'ordre et l'invité qu'il nomme sinon (vmid > 0
+// dans les paramètres, écrits par le serveur). Un service ou une machine
+// disparus ne sont dans aucune liste : le doute ferme.
+func (s *Server) runInReach(ctx context.Context, reach apitoken.Reach, run action.Run) (bool, error) {
 	if !reach.IsLimited() {
-		return true
+		return true, nil
+	}
+	if run.ServiceID != "" && reach.IsLimitedByEnvironment() {
+		service, err := s.reader.GetDeclaredService(ctx, run.ServiceID)
+		if errors.Is(err, directory.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return serviceInReach(reach, service), nil
 	}
 	if !reach.AllowsMachine(run.MachineID) {
-		return false
+		return false, nil
 	}
 	var guest struct {
 		VMID int `json:"vmid"`
 	}
 	_ = json.Unmarshal(run.Params, &guest)
-	return guest.VMID == 0 || reach.AllowsGuest(guest.VMID)
+	return guest.VMID == 0 || reach.AllowsGuest(guest.VMID), nil
 }
 
 // releaseOfRun rend la version que ce run a produite, nil s'il n'en a pas.
