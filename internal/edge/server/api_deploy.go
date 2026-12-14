@@ -136,7 +136,7 @@ type unitUpgradeRequest struct {
 	Version string `json:"version"`
 }
 
-func deployPlanToJSON(plan deploy.Plan, shown map[int]string, dataRefusals map[int]string) deployPlanJSON {
+func deployPlanToJSON(ctx context.Context, plan deploy.Plan, shown map[int]string, dataRefusals map[int]string) deployPlanJSON {
 	out := deployPlanJSON{
 		ServiceID: plan.Service.ID, MachineID: plan.Service.MachineID, MachineName: plan.MachineName,
 		RootDir: plan.RootDir, Path: plan.Path, Deployed: plan.Deployed, Right: string(plan.Right),
@@ -146,12 +146,12 @@ func deployPlanToJSON(plan deploy.Plan, shown map[int]string, dataRefusals map[i
 	out.RollbackCapable = plan.CanRollBack
 	out.Gestures = orEmpty(plan.Gestures)
 	if plan.LastRun != nil {
-		converted := actionRunToJSON(*plan.LastRun)
+		converted := actionRunToJSON(ctx, *plan.LastRun)
 		out.LastRun = &converted
 	}
 	out.BackupBefore = plan.BackupBefore.Plan
 	if plan.BackupBeforeFailed != nil {
-		converted := actionRunToJSON(*plan.BackupBeforeFailed)
+		converted := actionRunToJSON(ctx, *plan.BackupBeforeFailed)
 		out.BackupBeforeFailed = &converted
 	}
 	if plan.ActiveRelease != nil {
@@ -431,7 +431,7 @@ func (s *Server) getDeployPlan(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	written := deployPlanToJSON(plan, shownLabels, dataRefusals)
+	written := deployPlanToJSON(r.Context(), plan, shownLabels, dataRefusals)
 	written.ServiceBusy = busy[plan.Service.ID]
 	if state := shown[plan.Service.ID]; state.Known {
 		written.State = string(state.State)
@@ -465,7 +465,7 @@ func (s *Server) upgradeUnit(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // revertService revient à la version de ce rang (R-D2-3). Un rang qu'aucune
@@ -484,7 +484,7 @@ func (s *Server) revertService(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // revertServiceWithData revient à la version de ce rang et aux données d'avant
@@ -547,7 +547,7 @@ func (s *Server) sendDeployment(w http.ResponseWriter, r *http.Request, send fun
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }
 
 // stopService, startService, removeService et purgeService envoient le geste
@@ -574,5 +574,5 @@ func (s *Server) sendServiceGesture(w http.ResponseWriter, r *http.Request, send
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
-	s.writeAPI(w, http.StatusCreated, actionRunToJSON(run))
+	s.writeAPI(w, http.StatusCreated, actionRunToJSON(r.Context(), run))
 }

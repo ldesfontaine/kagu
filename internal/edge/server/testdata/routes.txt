@@ -46,6 +46,7 @@ DELETE /api/ssh-keys/known/{fingerprint}
 GET /api/machines/{id}/systemd-units
 GET /api/machines/{id}/maintenance
 GET /api/machines/{id}/diagnosis
+GET /api/services/{id}/diagnosis
 GET /api/machines/{id}/proxmox
 PUT /api/machines/{id}/proxmox
 POST /api/machines/{id}/actions/remove-proxmox

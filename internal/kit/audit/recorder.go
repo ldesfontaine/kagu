@@ -22,7 +22,10 @@ const (
 type Store interface {
 	// InsertAuditEvent écrit la ligne et rend son identifiant.
 	InsertAuditEvent(ctx context.Context, event Event) (int64, error)
-	PurgeAuditEvents(ctx context.Context, before time.Time) (int64, error)
+	// PurgeAuditEvents efface les lignes d'avant before, d'un seul tenant depuis
+	// la plus ancienne, après avoir écrit purge, qui porte l'empreinte de la
+	// dernière effacée. Rien à effacer : rien n'est écrit.
+	PurgeAuditEvents(ctx context.Context, before time.Time, purge Event) (int64, error)
 }
 
 // Forwarder reçoit l'événement écrit, avec son identifiant : les alertes le
@@ -122,6 +125,9 @@ func (r *Recorder) Purge(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
-	_, err := r.store.PurgeAuditEvents(ctx, r.now().Add(-Retention))
+	now := r.now()
+	purge := Event{At: now, Actor: ActorFrom(ctx), Action: AuditPurge, ObjectKind: ObjectAudit}
+	purge.Actor.Label = purge.Actor.WrittenLabel()
+	_, err := r.store.PurgeAuditEvents(ctx, now.Add(-Retention), purge)
 	return err
 }

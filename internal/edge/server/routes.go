@@ -84,6 +84,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/machines/{id}/systemd-units", s.getMachineSystemdUnits},
 		{"GET", "/api/machines/{id}/maintenance", s.getMachineMaintenance},
 		{"GET", "/api/machines/{id}/diagnosis", s.getMachineDiagnosis},
+		{"GET", "/api/services/{id}/diagnosis", s.getServiceDiagnosis},
 		{"GET", "/api/machines/{id}/proxmox", s.getMachineProxmox},
 		{"PUT", "/api/machines/{id}/proxmox", s.setMachineProxmox},
 		// Un retrait en action et non en DELETE /api/machines/{id}/proxmox : ce
