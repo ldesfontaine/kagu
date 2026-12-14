@@ -13,8 +13,9 @@ export interface InstallValues {
   name: string | null;
   // Vide : la machine que le serveur propose.
   machine: string;
-  // Les secrets saisis, par nom ; jamais gardés ailleurs que dans ce
-  // formulaire, jamais lus d'avance.
+  // Les secrets saisis, par nom ; jamais lus d'avance. Après l'installation,
+  // le navigateur les garde en mémoire seule (lib/heldSecrets) jusqu'au
+  // « Déployer ».
   secrets: Record<string, string>;
 }
 
@@ -31,15 +32,21 @@ export function shown(typed: string | null, served: string): string {
   return typed ?? served;
 }
 
-// Le corps de catalog.install : un champ qu'on n'a pas touché part vide,
-// « sans y toucher » ; seuls les secrets remplis partent.
-export function installRequestOf(model: string, assistant: Assistant, values: InstallValues): InstallRequest {
+// Les secrets que la personne a remplis ; un champ vide n'est pas un secret.
+export function filledSecrets(values: InstallValues): Record<string, string> {
   const secrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(values.secrets)) {
     if (value !== "") {
       secrets[name] = value;
     }
   }
+  return secrets;
+}
+
+// Le corps de catalog.install : un champ qu'on n'a pas touché part vide,
+// « sans y toucher » ; seuls les secrets remplis partent.
+export function installRequestOf(model: string, assistant: Assistant, values: InstallValues): InstallRequest {
+  const secrets = filledSecrets(values);
   return {
     model,
     model_digest: assistant.model_digest,

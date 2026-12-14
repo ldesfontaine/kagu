@@ -4621,6 +4621,7 @@ backup_before = "Le service a une base : {product} le sauvegarde d'abord, puis l
 backup_before_failed = "La sauvegarde d'avant a échoué : %s. Rien n'a été déployé."
 without_backup = "Déployer sans sauvegarde"
 without_backup_hint = "Le déploiement part sans sauvegarde d'avant : un retour de version ne rendra pas les données d'aujourd'hui."
+held_secrets = "Part avec ce déploiement : %s, saisi à l'installation. La valeur n'est pas écrite dans {product}."
 not_running = "Le service ne tourne pas : rien à arrêter."
 revert_name_mismatch = "Revenir aux données d'avant demande le nom exact du service."
 not_stopped = "Le service n'est pas arrêté : rien à relancer."

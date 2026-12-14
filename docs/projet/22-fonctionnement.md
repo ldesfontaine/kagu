@@ -1338,9 +1338,17 @@ du service et la machine.
 | Icône | `GET /api/catalog/{nom}/icon`, type exact, `nosniff` et `Content-Security-Policy: default-src 'none'; sandbox` ; l'écran l'affiche par `<img>` seul. Sources et licences : `catalog/NOTICE.md` |
 | Avertissement | Un modèle qui ne naît pas installé garde le premier compte au premier venu (R-D6-14 b) : la fiche et la tuile du projet le disent, tant que la marque est ouverte |
 
-Coût : le mot de passe d'un secret `typed` requis se tape dans l'écran et ne
-part qu'avec l'installation ; un jeton ne peut donc pas installer un modèle qui
-en demande un.
+Le secret `typed` requis (le mot de passe du premier compte) se tape une fois,
+dans l'écran d'installation. Le serveur le juge (requis, forme d'un `.env`) et
+ne l'écrit nulle part : ni base, ni journal, ni audit. Le navigateur le garde en
+mémoire seule (`web/src/lib/heldSecrets.ts`), et « Déployer » l'envoie dans
+`variables` de `service.deploy` : il part dans le secret scellé de l'ordre
+(R-D3-10), jamais dans ses paramètres, puis le navigateur l'oublie. Sans lui, le
+déploiement est refusé (`MissingVariablesOf`).
+
+Coût : un rechargement de la page, ou un autre navigateur, perd la valeur : le
+« Déployer » est refusé et il faut la poser depuis l'onglet Variables. Un jeton
+ne peut pas installer un modèle qui demande un secret.
 
 #### Le modèle Forgejo
 

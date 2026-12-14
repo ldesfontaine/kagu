@@ -4621,6 +4621,7 @@ backup_before = "The service has a database: {product} backs it up first, then d
 backup_before_failed = "The backup before failed: %s. Nothing was deployed."
 without_backup = "Deploy without backup"
 without_backup_hint = "The deployment goes without a backup before: going back to a version will not bring today's data back."
+held_secrets = "Goes with this deployment: %s, typed at the install. The value is not written in {product}."
 not_running = "The service is not running: there is nothing to stop."
 revert_name_mismatch = "Going back to the data from before asks for the exact name of the service."
 not_stopped = "The service is not stopped: there is nothing to restart."
