@@ -291,8 +291,11 @@ func TestT0409_VzdumpGate_TheAgentUnitStaysHardenedWithTheRight(t *testing.T) {
 			t.Fatalf("laid %q", gesture)
 		}
 	}
-	if len(b.system.units) != 2 {
-		t.Fatalf("the gate is not laid: %v", b.system.units)
+	// Les deux portes : vzdump, et la porte root que « root » demande.
+	for _, unit := range []string{machine.VzdumpGateSocketUnit, machine.VzdumpGateServiceUnit, machine.GateSocketUnit, machine.GateServiceUnit} {
+		if _, laid := b.system.units[unit]; !laid || len(b.system.units) != 4 {
+			t.Fatalf("the gates are not laid (%s): %v", unit, b.system.units)
+		}
 	}
 	lines := machine.AgentUnitLines()
 	if !slices.Contains(lines, "NoNewPrivileges=true") || !slices.Contains(lines, "CapabilityBoundingSet"+"=") {

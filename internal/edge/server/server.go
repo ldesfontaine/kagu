@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
@@ -582,7 +581,10 @@ type Server struct {
 	restic        ResticService
 	deploy        Deployer
 	live          Live
-	logStreams    atomic.Int32
+	// Les lectures de journaux en cours : en tout, et celles des jetons
+	// (api_containers.go).
+	logSlots      *ratelimit.Slots
+	tokenLogSlots *ratelimit.Slots
 	// Le limiteur de la racine, par source : les connexions, les changements
 	// de mot de passe et les jetons d'API.
 	authLimit *ratelimit.BySource
@@ -590,6 +592,8 @@ type Server struct {
 	// refus, par jeton (api_tokens.go).
 	verbLimit     *ratelimit.Limiter
 	verbDenyLimit *ratelimit.Limiter
+	// readLimit : le débit des lectures d'un jeton (api_tokens.go).
+	readLimit *ratelimit.Limiter
 	// Les routes de l'agent, des pings et de la page publique, chacune dans
 	// son paquet avec ses seules dépendances et ses limiteurs ; montées par
 	// routes.go.
@@ -737,6 +741,10 @@ type Options struct {
 	AuthGlobalPerMinute int
 	// PingGlobalPerMinute : la même borne pour /ping ; 0 vaut ping.DefaultGlobalPerMinute.
 	PingGlobalPerMinute int
+	// APIReadPerSecond et APIReadBurst règlent le débit des lectures d'un
+	// jeton ; 0 vaut DefaultAPIReadPerSecond et DefaultAPIReadBurst.
+	APIReadPerSecond int
+	APIReadBurst     int
 	// Clock remplace l'horloge, pour les tests ; nil = time.Now.
 	Clock func() time.Time
 }
@@ -804,7 +812,10 @@ func New(opts Options) (*Server, error) {
 		}),
 		verbLimit:      ratelimit.New(apiVerbRate, apiVerbBurst, apiVerbIdle),
 		verbDenyLimit:  ratelimit.New(apiVerbDenyRate, apiVerbDenyBurst, apiVerbIdle),
+		readLimit:      ratelimit.New(float64(cmp.Or(opts.APIReadPerSecond, DefaultAPIReadPerSecond)), cmp.Or(opts.APIReadBurst, DefaultAPIReadBurst), apiVerbIdle),
 		eventTabs:      ratelimit.NewSlots(maxEventSubscribers),
+		logSlots:       ratelimit.NewSlots(maxLogStreams),
+		tokenLogSlots:  ratelimit.NewSlots(maxTokenLogStreams),
 		publicURL:      opts.PublicURL,
 		releasesURL:    cmp.Or(opts.ReleasesURL, brand.ReleaseBaseURL),
 		trustedProxies: opts.TrustedProxies,
@@ -818,6 +829,7 @@ func New(opts Options) (*Server, error) {
 		server.authLimit.SetClock(opts.Clock)
 		server.verbLimit.SetClock(opts.Clock)
 		server.verbDenyLimit.SetClock(opts.Clock)
+		server.readLimit.SetClock(opts.Clock)
 	}
 	server.agent = agentapi.New(agentapi.Options{
 		Logger:          opts.Logger,

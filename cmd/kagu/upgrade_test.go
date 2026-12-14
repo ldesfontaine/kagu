@@ -93,6 +93,7 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 		configFile: filepath.Join(dir, "etc", "config.toml"), binary: filepath.Join(dir, "bin", brand.Command),
 		previous: filepath.Join(dir, "lib", brand.Command+".previous"), unitDir: filepath.Join(dir, "units"),
 		guardPath: filepath.Join(dir, "guard", brand.AgentGuardBinary), agentStateDir: filepath.Join(dir, "agent"),
+		policyDir: filepath.Join(dir, "etc", "policy"), policyOwner: uint32(os.Getuid()), // #nosec G115 -- un uid.
 	}
 	for _, folder := range []string{"etc", "bin", "units", "guard", "agent/bin"} {
 		mkdir(t, filepath.Join(dir, folder), 0o755)
@@ -1272,6 +1273,22 @@ func TestR_B2_10_UpgradeErasesThePreviousBinaryOfARetiredKey(t *testing.T) {
 			}
 			if printed := b.terminal.String(); strings.Contains(printed, "Ancien binaire effacé") != test.erased {
 				t.Fatalf("printed %q", printed)
+			}
+			// Une remède retire la clé courante aussi chez root, dans sa liste à lui
+			// (Q-T14-01-1) : la porte et les copies signées la lisent.
+			policy, err := os.OpenRoot(b.paths.policyDir)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			var rootRetired []release.PublicKey
+			if policy != nil {
+				defer policy.Close()
+				if rootRetired, err = release.RetiredKeys(policy); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if noted := slices.ContainsFunc(rootRetired, b.keys.Current.Equal); noted != strings.HasPrefix(test.name, "remedy") {
+				t.Fatalf("root list %v holds the current key: %v", rootRetired, noted)
 			}
 			if err := b.upgrade("--" + resumeFlag); err != nil {
 				t.Fatalf("resume: %v\n%s", err, b.terminal)

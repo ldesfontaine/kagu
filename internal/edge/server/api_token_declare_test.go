@@ -296,10 +296,10 @@ func TestR_C1_12_OnlyAVersionOfTheSameRepositoryActsAtLevelOne(t *testing.T) {
 // même redéfinition est toujours une demande.
 func TestR_GESTE_5_NoTokenSettingLiftsTheBound(t *testing.T) {
 	b := newDeclareBench(t)
-	noExpiry := 0
+	weekLived := 7
 	requests := map[string]apitoken.Request{
 		"every verb":       {Verbs: allVerbIDs()},
-		"no expiry":        {Verbs: []string{verb.DeclareService}, Days: &noExpiry},
+		"one week":         {Verbs: []string{verb.DeclareService}, Days: &weekLived},
 		"reach of machine": {Verbs: []string{verb.DeclareService}, Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 		"reach of guests":  {Verbs: []string{verb.DeclareService}, Reach: apitoken.Reach{OnlyGuests: true, Guests: []int{200}}},
 	}
