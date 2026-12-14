@@ -8,6 +8,7 @@ import { useI18n, useT } from "../i18n/context";
 import { stateTones } from "../lib/actions";
 import { orderKindLabel } from "../lib/agentUpdate";
 import { newExternalDestinationPath } from "../lib/backups";
+import { forgetSecrets, heldSecrets } from "../lib/heldSecrets";
 import { formatWhen } from "../lib/time";
 import { AgentGate } from "./AgentGate";
 import { Button } from "./Button";
@@ -183,7 +184,9 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
 
 // La confirmation : le nom de la version, replié, puis l'ordre. Aucune valeur
 // ne se pose ici : « Poser… » de l'onglet Variables en porte une avec son
-// déploiement. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
+// déploiement. Seules partent celles que l'assistant d'installation a
+// laissées en mémoire du navigateur (lib/heldSecrets) ; elles s'oublient
+// quand l'ordre est parti. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
 // Un nom laissé vide prend l'étiquette de l'image, que le serveur choisit.
 // La sauvegarde d'avant (R-SAUV-7) se dit avant l'ordre ; ratée, « Déployer
 // sans sauvegarde » est un second bouton, qui dit ce qu'il coûte.
@@ -191,10 +194,14 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
   const t = useT();
   const action = useAction();
   const [label, setLabel] = useState("");
+  const held = heldSecrets(plan.service_id);
   const send = (withoutBackup: boolean) => {
-    action.run(() => deployService(plan.service_id, plan.deployed, null, label, withoutBackup), {
+    action.run(() => deployService(plan.service_id, plan.deployed, held, label, withoutBackup), {
       topic: "actions",
-      onDone: onClose,
+      onDone: () => {
+        forgetSecrets(plan.service_id);
+        onClose();
+      },
     });
   };
   const offersWithoutBackup = plan.backup_before === "backup" && (plan.backup_before_failed !== null || action.error !== null);
@@ -229,6 +236,7 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
       </p>
       <Failure error={action.error} gesture={{ machineID: plan.machine_id }} />
       {offersWithoutBackup && <Note tone="warn">{t("deploy.without_backup_hint")}</Note>}
+      {held !== null && <Note tone="neutral">{t("deploy.held_secrets", Object.keys(held).join(", "))}</Note>}
       <Fold label={t("release.label")} initiallyOpen={false}>
         <Field label={t("release.label")} htmlFor="deploy-label" help={t("release.label_hint", plan.default_label)}>
           <Input id="deploy-label" mono type="text" maxLength={64} value={label} placeholder={plan.default_label} onChange={(event) => setLabel(event.target.value)} />
