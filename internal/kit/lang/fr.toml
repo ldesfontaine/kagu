@@ -477,8 +477,6 @@ delete_erase_text = "Sans historique, la machine et tout ce qu'elle a mesuré so
 delete_name_label = "Pour confirmer, tapez le nom de la machine : %s"
 delete_archive = "Archiver la machine"
 delete_erase = "Supprimer définitivement"
-delete_requested_keep = "Le jeton demande de garder l'historique."
-delete_requested_erase = "Le jeton demande d'effacer la machine et son historique."
 has_declared_services = "Cette machine porte des services déclarés : supprimez-les d'abord."
 has_probes = "Cette machine lance des sondes : supprimez-les ou changez leur machine d'abord."
 has_heartbeats = "Des tâches sont rattachées à cette machine : supprimez-les ou détachez-les d'abord."
@@ -4095,6 +4093,12 @@ expired_now = "échue"
 confirm = "Confirmer…"
 reject = "Refuser"
 files_cites_secret = "Ce fichier cite un secret : %s"
+detail_verb = "Geste"
+detail_target = "Cible"
+detail_body = "Corps reçu"
+detail_token = "Jeton"
+detail_for = "Pour qui (déclaré par le jeton, non vérifié)"
+detail_expiry = "Expiration"
 
 # Le libellé de chaque champ du corps d'un verbe à confirmer, montré avec sa valeur.
 [verb_field]
