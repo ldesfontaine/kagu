@@ -486,12 +486,14 @@ func TestMarker_JudgesWhatItReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, bad := range map[string]updateMarker{
-		"no run":         {Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
-		"project climbs": {RunID: "r", Project: "../x", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
-		"folder climbs":  {RunID: "r", Project: "nextcloud", Folder: "jiffy/../../x", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
-		"unknown phase":  {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: "x", Safety: agentwire.DefaultServiceRollback()},
-		"window too big": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.ServiceRollback{HealthWindowSeconds: 7200, StableSeconds: 120}},
-		"unknown env":    {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Env: "rm -rf"},
+		"no run":                       {Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
+		"project climbs":               {RunID: "r", Project: "../x", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
+		"folder climbs":                {RunID: "r", Project: "nextcloud", Folder: "jiffy/../../x", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback()},
+		"unknown phase":                {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: "x", Safety: agentwire.DefaultServiceRollback()},
+		"window too big":               {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.ServiceRollback{HealthWindowSeconds: 7200, StableSeconds: 120}},
+		"unknown env":                  {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Env: "rm -rf"},
+		"drawn name is not an env key": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Drawn: []string{"rm -rf"}},
+		"drawn name twice":             {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Drawn: []string{"DB_PASSWORD", "DB_PASSWORD"}},
 		// Un premier déploiement n'a rien où revenir : jamais en retour.
 		"first, going back": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseRestoring, Safety: agentwire.DefaultServiceRollback(), First: true},
 		"first start unit is an option": {RunID: "r", Project: "nextcloud", Folder: "nextcloud", Phase: phaseWatching, Safety: agentwire.DefaultServiceRollback(), Keep: true,
@@ -752,6 +754,125 @@ func TestSafeUpdate_PutsTheDeclaredFilesBack(t *testing.T) {
 			}
 			if got := b.read(t, filepath.FromSlash(confFileList)); got != listBefore {
 				t.Errorf("the list holds %q, want %q", got, listBefore)
+			}
+		})
+	}
+}
+
+// R-SEC-5 : un retour automatique ne retire pas une valeur tirée. La base a pu
+// démarrer avec elle : sans elle, le déploiement suivant serait refusé
+// (secret_would_orphan_data). Le reste de l'.env redevient celui d'avant.
+func TestR_SEC_5_ARollbackKeepsADrawnValue(t *testing.T) {
+	unhealthyOnce := func(b *safetyBench) {
+		b.engine.states = func(ups int, since time.Duration) []dockerapi.Container {
+			if ups == 1 {
+				return []dockerapi.Container{dockerState("app", "running", "unhealthy", since, 0, b.now)}
+			}
+			return []dockerapi.Container{dockerState("app", "running", "healthy", since, 0, b.now)}
+		}
+	}
+	generate := []agentwire.GeneratedVariable{databasePassword}
+	for name, previous := range map[string]string{"an .env existed": "OLD=old-value-1\n", "no .env existed": ""} {
+		t.Run(name, func(t *testing.T) {
+			b := newSafetyBench(t)
+			unhealthyOnce(b)
+			if previous != "" {
+				if err := os.WriteFile(b.path("nextcloud", ".env"), []byte(previous), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			job := b.upgradeJob()
+			job.params.EnvChange = &agentwire.EnvChange{Generate: generate}
+			if refused, err := judgeSecrets(mustOpen(t, b.path("nextcloud")), &job, false); err != nil {
+				t.Fatalf("the draw is refused: %v %+v", err, refused)
+			}
+			if len(job.drawn) != 2 {
+				t.Fatalf("drawn %v", job.drawn)
+			}
+
+			_, err := b.tools.deployAndJudge(context.Background(), job)
+			if got := updateReasonOf(t, err); got != agentwire.ReasonRolledBackVersion {
+				t.Fatalf("reason %q (%v)", got, err)
+			}
+			values := readEnvAsCompose(t, b.path("nextcloud", ".env"))
+			drawn := values["DB_PASSWORD"]
+			if len(drawn) != 32 || values["POSTGRES_PASSWORD"] != drawn {
+				t.Fatalf("the rollback dropped the drawn value: %q", values)
+			}
+			if previous != "" && values["OLD"] != "old-value-1" {
+				t.Fatalf("the previous .env is not back: %q", values)
+			}
+
+			// Le déploiement qui suit, sur une base déjà remplie, n'est pas refusé.
+			next := b.upgradeJob()
+			next.params.EnvChange = &agentwire.EnvChange{Generate: generate}
+			if refused, err := judgeSecrets(mustOpen(t, b.path("nextcloud")), &next, true); err != nil || refused != nil {
+				t.Fatalf("the next deployment is refused: %v %+v", err, refused)
+			}
+			if again := readEnvAsCompose(t, b.path("nextcloud", ".env"))["DB_PASSWORD"]; again != drawn {
+				t.Fatal("the drawn value changed")
+			}
+		})
+	}
+}
+
+// Un retour ne garde que les noms que la montée a fait tirer : une valeur
+// saisie par l'ordre repart avec elle.
+func TestR_SEC_5_ARollbackStillDropsWhatTheOrderSet(t *testing.T) {
+	b := newSafetyBench(t)
+	b.engine.states = func(ups int, since time.Duration) []dockerapi.Container {
+		status := "healthy"
+		if ups == 1 {
+			status = "unhealthy"
+		}
+		return []dockerapi.Container{dockerState("app", "running", status, since, 0, b.now)}
+	}
+	job := b.upgradeJob()
+	setEnv(&job, map[string]string{"TYPED": "typed-value-1"})
+	_, _ = b.tools.deployAndJudge(context.Background(), job)
+	if _, err := os.Lstat(b.path("nextcloud", ".env")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the typed value stayed: %v", err)
+	}
+}
+
+// Une valeur saisie repart avec le retour sous son nom et sous chaque alias,
+// même quand generate la recopie vers l'alias.
+func TestR_SEC_5_ARollbackDropsATypedValueUnderEveryName(t *testing.T) {
+	for name, previous := range map[string]string{"an .env existed": "OLD=old-value-1\n", "no .env existed": ""} {
+		t.Run(name, func(t *testing.T) {
+			b := newSafetyBench(t)
+			b.engine.states = func(ups int, since time.Duration) []dockerapi.Container {
+				status := "healthy"
+				if ups == 1 {
+					status = "unhealthy"
+				}
+				return []dockerapi.Container{dockerState("app", "running", status, since, 0, b.now)}
+			}
+			if previous != "" {
+				if err := os.WriteFile(b.path("nextcloud", ".env"), []byte(previous), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			job := b.upgradeJob()
+			job.set = map[string]string{"DB_PASSWORD": "typed-value-1"}
+			job.params.EnvChange = &agentwire.EnvChange{Set: []string{"DB_PASSWORD"}, Generate: []agentwire.GeneratedVariable{databasePassword}}
+			if refused, err := judgeSecrets(mustOpen(t, b.path("nextcloud")), &job, false); err != nil {
+				t.Fatalf("refused: %v %+v", err, refused)
+			}
+			if job.set["POSTGRES_PASSWORD"] != "typed-value-1" || len(job.drawn) != 0 {
+				t.Fatalf("set %q, drawn %v", job.set, job.drawn)
+			}
+			_, err := b.tools.deployAndJudge(context.Background(), job)
+			if got := updateReasonOf(t, err); got != agentwire.ReasonRolledBackVersion {
+				t.Fatalf("reason %q (%v)", got, err)
+			}
+			content, readErr := os.ReadFile(b.path("nextcloud", ".env"))
+			if previous == "" {
+				if !errors.Is(readErr, os.ErrNotExist) {
+					t.Fatalf("the typed value stayed: %q %v", content, readErr)
+				}
+			} else if string(content) != previous {
+				t.Fatalf(".env %q", content)
 			}
 		})
 	}

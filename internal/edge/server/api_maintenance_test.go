@@ -168,7 +168,7 @@ func TestR_E1_8_ATokenReadsTheMaintenanceRouteAndNothingWritesIt(t *testing.T) {
 	if view.State != "observed" || view.Pending == nil || *view.Pending != 2 {
 		t.Fatalf("le jeton lit : %+v", view)
 	}
-	if !isAPITokenRoute(http.MethodGet, "/api/machines/{id}/maintenance") {
+	if !tokenAccessOf(http.MethodGet, "/api/machines/{id}/maintenance").isRead() {
 		t.Error("la route n'est pas ouverte aux jetons")
 	}
 	if got := callBearerWith(bench.Server, http.MethodGet, "/api/machines/"+bastionID+"/maintenance", bearer, ""); got.Code != http.StatusNotFound {

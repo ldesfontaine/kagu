@@ -76,8 +76,8 @@ func TestHostileToken_EveryWriteRouteExceptTheVerbsIsRefusedAndNothingChanges(t 
 		"DELETE /api/machines/{id}/restic-backups/{backup}",
 		"POST /api/machines/{id}/actions/restic-target-setup", "POST /api/machines/{id}/actions/restic-target-remove",
 	} {
-		if _, isVerb := verb.Default.ByRoute(pattern); isVerb {
-			t.Errorf("%s est un verbe", pattern)
+		if gesture, isVerb := verb.Default.ByRoute(pattern); isVerb && gesture.Token {
+			t.Errorf("%s est un verbe ouvert aux jetons", pattern)
 		}
 	}
 

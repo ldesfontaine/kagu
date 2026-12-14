@@ -142,7 +142,8 @@ func (s *Service) ListPending(ctx context.Context) ([]Request, error) {
 // de la demande), la demande est refusée et ErrVerbRemoved rendu, sans rien
 // rejouer. holds dit si le jeton qui a déposé la demande la permet encore
 // (R-A4-16) : sinon la demande est close « caduque » et ErrLapsed rendu, sans
-// rien rejouer.
+// rien rejouer. La confirmation s'écrit avant le rejeu (verb.confirm) : un
+// rejeu qui échoue la laisse au journal.
 func (s *Service) Confirm(ctx context.Context, id string, offered func(verb string) bool, holds func(Request) (bool, error)) (Request, error) {
 	s.Sweep(ctx)
 	request, err := s.store.GetVerbRequest(ctx, id)
@@ -161,7 +162,12 @@ func (s *Service) Confirm(ctx context.Context, id string, offered func(verb stri
 			return Request{}, s.lapse(ctx, id)
 		}
 	}
-	return s.decide(ctx, id, StateConfirmed)
+	confirmed, err := s.decide(ctx, id, StateConfirmed)
+	if err != nil {
+		return Request{}, err
+	}
+	s.auditor.Record(ctx, requestEvent(audit.VerbConfirm, confirmed))
+	return confirmed, nil
 }
 
 // lapse clôt la demande dont le jeton ne tient plus et rend ErrLapsed ; si

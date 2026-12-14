@@ -241,7 +241,7 @@ func TestR_E2_9_ATokenReadsTheExposureRoute(t *testing.T) {
 	if len(view.Ports) != 1 || view.Ports[0].Port != 22 {
 		t.Fatalf("le jeton lit : %+v", view.Ports)
 	}
-	if !isAPITokenRoute(http.MethodGet, "/api/machines/{id}/exposure") {
+	if !tokenAccessOf(http.MethodGet, "/api/machines/{id}/exposure").isRead() {
 		t.Error("la route n'est pas ouverte aux jetons")
 	}
 	// Une machine inconnue répond 404 au jeton comme à la personne.

@@ -45,6 +45,7 @@ const (
 	codeAPITokenInvalid        = "api_token.invalid"           // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenRouteForbidden = "api_token.route_forbidden"   // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenVerbForbidden  = "api_token.verb_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
+	codeAPITokenReadForbidden  = "api_token.read_forbidden"    // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenOutOfScope     = "api_token.out_of_scope"      // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenProtected      = "api_token.protected_service" // #nosec G101 -- une clé de catalogue, pas un secret.
 	codeAPITokenOnly           = "api_token.token_only"        // #nosec G101 -- une clé de catalogue, pas un secret.
@@ -106,7 +107,7 @@ func apiTokenFrom(ctx context.Context) (apitoken.Token, bool) {
 // admise n'accorde d'autorité ni ne tient un flux, d'où pas d'état
 // d'authentification dans le contexte.
 func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer string, access tokenAccess, next http.HandlerFunc) {
-	if !access.read && !access.isVerb() {
+	if !access.isRead() && !access.isVerb() {
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenRouteForbidden)
 		return
 	}
@@ -128,6 +129,9 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 		s.apiInternalError(w, r, err)
 		return
 	}
+	if access.isRead() && !s.admitReading(w, r, token, access.reading) {
+		return
+	}
 	if access.isVerb() {
 		admitted, ok := s.admitVerb(w, r, token, access.verb)
 		if !ok {
@@ -138,6 +142,21 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 	ctx := context.WithValue(r.Context(), apiTokenKey{}, token)
 	ctx = audit.WithActor(ctx, audit.API(token.ID, token.Name, onBehalfOf(r)))
 	next(w, r.WithContext(ctx))
+}
+
+// admitReading juge la lecture d'un jeton : une lecture qui a sa case
+// (R-A4-2) exige qu'il l'ait cochée, sinon 403 read_forbidden, journalisé
+// comme un verbe refusé (même limite de trace). « La lecture » ne la donne pas.
+func (s *Server) admitReading(w http.ResponseWriter, r *http.Request, token apitoken.Token, reading verb.Reading) bool {
+	if !reading.Box || token.CanRead(reading.ID) {
+		return true
+	}
+	ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+	if s.verbDenyLimit.Allow(token.ID) {
+		s.apiTokens.RecordDenied(ctx, token, reading.ID)
+	}
+	s.apiRefuse(w, http.StatusForbidden, codeAPITokenReadForbidden)
+	return false
 }
 
 // admitVerb juge l'action d'un verbe pour ce jeton, déjà vérifié : ce que
@@ -569,6 +588,14 @@ type verbOfferJSON struct {
 	Confirm bool   `json:"confirm"`
 }
 
+// Une case de lecture offerte à la création (R-A4-2) : « lire les journaux ».
+// Elle se coche sur toute portée.
+type readOfferJSON struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Summary string `json:"summary"`
+}
+
 // Les durées offertes, en jours, 0 pour sans échéance.
 type apiTokenLifetimesJSON struct {
 	Days        []int `json:"days"`
@@ -593,6 +620,7 @@ type apiTokensResponse struct {
 	Limit     int                   `json:"limit"`
 	Lifetimes apiTokenLifetimesJSON `json:"lifetimes"`
 	Verbs     []verbOfferJSON       `json:"verbs"`
+	Reads     []readOfferJSON       `json:"reads"`
 	// Les machines connues, par nom, pour limiter un jeton.
 	Machines []reachMachineJSON `json:"machines"`
 	Env      apiTokenEnvJSON    `json:"env"`
@@ -610,7 +638,8 @@ type apiTokenRequest struct {
 	Name          string `json:"name"`
 	Scope         string `json:"scope,omitempty"`
 	ExpiresInDays *int   `json:"expires_in_days,omitempty"`
-	// Les verbes cochés, pour la portée write seule.
+	// Les verbes cochés, pour la portée write seule, et les cases de lecture,
+	// pour toute portée.
 	Verbs []string `json:"verbs,omitempty"`
 	// Où ils portent, pour la portée write seule.
 	reachRequest
@@ -632,6 +661,10 @@ func verbOfferToJSON(offered verb.Verb) verbOfferJSON {
 	}
 }
 
+func readOfferToJSON(reading verb.Reading) readOfferJSON {
+	return readOfferJSON{ID: reading.ID, Label: reading.Label, Summary: reading.Summary}
+}
+
 func (s *Server) listAPITokens(w http.ResponseWriter, r *http.Request) {
 	tokens, err := s.apiTokens.List(r.Context())
 	if s.failed(w, r, err, nil) {
@@ -648,6 +681,7 @@ func (s *Server) listAPITokens(w http.ResponseWriter, r *http.Request) {
 		Limit:     apitoken.MaxTokens,
 		Lifetimes: apiTokenLifetimesJSON{Days: apitoken.Lifetimes(), DefaultDays: apitoken.DefaultDays},
 		Verbs:     httpx.ConvertAll(verb.Default.OpenToTokens(), verbOfferToJSON),
+		Reads:     httpx.ConvertAll(verb.Default.Boxes(), readOfferToJSON),
 		Env:       apiTokenEnvJSON{MCPHost: host, ProductURL: productURL},
 	})
 }
