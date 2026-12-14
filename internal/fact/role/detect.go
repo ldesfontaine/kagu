@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Les signes d'un hôte Proxmox VE. Les deux se lisent sans droit et ne se
@@ -48,7 +49,7 @@ func findProxmoxVersion(root fs.FS) (string, bool) {
 	if !installed || !hasProxmoxMount(root) {
 		return "", false
 	}
-	if !IsVersion(version) {
+	if !shape.DebianVersion(version) {
 		version = ""
 	}
 	return version, true
