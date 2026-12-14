@@ -13,6 +13,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/redact"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -134,7 +135,7 @@ func firstDeployWithPreDeploy(t *testing.T, b *safetyBench) dockerJob {
 	job.runID = "run_first"
 	job.params.DataDirs = []string{"app"}
 	job.params.PreDeploy = []agentwire.UnitCommand{unitCommand("app", "php", "occ", "upgrade")}
-	if _, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: job.runID, Kind: agentwire.KindDockerDeploy, Params: mustMarshal(t, job.params)}), "/srv/workspace", false); refused != nil {
+	if _, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: job.runID, Kind: agentwire.KindDockerDeploy, Params: testkit.MustJSON(t, job.params)}), "/srv/workspace", false); refused != nil {
 		t.Fatalf("the order was refused: %+v", refused)
 	}
 	return job
@@ -326,7 +327,7 @@ func TestR_D2_6_AnUpdateRunsPreDeployWithoutTouchingTheDependencies(t *testing.T
 			commands := withCommands(b.dockerBench)
 			b.engine.states = alwaysHealthy(b)
 			params.PreDeploy = []agentwire.UnitCommand{unitCommand("app", "php", "occ", "upgrade")}
-			job, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_order", Kind: order.kind, Params: mustMarshal(t, params)}), b.root, update)
+			job, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_order", Kind: order.kind, Params: testkit.MustJSON(t, params)}), b.root, update)
 			if refused != nil {
 				t.Fatalf("the order was refused: %+v", refused)
 			}
@@ -489,15 +490,15 @@ func TestPreDeploy_AnOrderOutOfBoundsIsRefused(t *testing.T) {
 		safety := agentwire.DefaultServiceRollback()
 		params := agentwire.DockerParams{ServiceID: "svc_1", Project: "nextcloud", Folder: "nextcloud", Compose: testCompose, DataDirs: []string{"app"}, Rollback: &safety}
 		merged := map[string]any{}
-		if err := json.Unmarshal(mustMarshal(t, params), &merged); err != nil {
+		if err := json.Unmarshal(testkit.MustJSON(t, params), &merged); err != nil {
 			t.Fatal(err)
 		}
 		maps.Copy(merged, fields)
 		var extended agentwire.DockerParams
-		if err := json.Unmarshal(mustMarshal(t, merged), &extended); err != nil {
+		if err := json.Unmarshal(testkit.MustJSON(t, merged), &extended); err != nil {
 			t.Fatal(err)
 		}
-		_, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: agentwire.KindDockerUpdate, Params: mustMarshal(t, extended)}), "/srv/workspace", true)
+		_, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: agentwire.KindDockerUpdate, Params: testkit.MustJSON(t, extended)}), "/srv/workspace", true)
 		return refused
 	}
 	if refused := read(t, map[string]any{"pre_deploy": atBounds, "migrates_on_start": []string{"app", "db"}, "first_start": unitCommand("app", sixteen...)}); refused != nil {
@@ -551,21 +552,12 @@ func TestFirstStart_TravelsWithItsHealthWindowOnly(t *testing.T) {
 			if c.update {
 				kind = agentwire.KindDockerUpdate
 			}
-			_, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: kind, Params: mustMarshal(t, params)}), "/srv/workspace", c.update)
+			_, refused := readDockerOrder(judgedOf(t, agentwire.OrderBody{RunID: "run_1", Kind: kind, Params: testkit.MustJSON(t, params)}), "/srv/workspace", c.update)
 			if bad := refused != nil && refused.Reason == agentwire.ReasonBadOrder; bad != c.bad {
 				t.Fatalf("refused %+v, want bad_order %v", refused, c.bad)
 			}
 		})
 	}
-}
-
-func mustMarshal(t *testing.T, value any) []byte {
-	t.Helper()
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return encoded
 }
 
 // R-D2-15, vu de l'agent : la commande de premier démarrage tourne une fois,

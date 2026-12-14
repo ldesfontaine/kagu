@@ -3,7 +3,6 @@ package agent
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -150,11 +149,6 @@ func resultSays(result agentwire.ActionResult, text string) bool {
 	return bytes.Contains(encoded, []byte(text))
 }
 
-// witnessForms : la valeur témoin et ses formes que le masque connaît.
-func witnessForms(value string) []string {
-	return []string{value, base64.StdEncoding.EncodeToString([]byte(value)), base64.URLEncoding.EncodeToString([]byte(value))}
-}
-
 // R-D4-5 : l'agent met la valeur du .env à la place de {{kagu:NOM}}, à
 // l'écriture ; le reste du fichier ne bouge pas. La valeur est celle que
 // Compose lit, après la fusion de l'ordre. Le test qui ferme le ticket côté
@@ -190,7 +184,7 @@ func TestR_D4_5_TheAgentFillsTheFileFromTheMergedEnv(t *testing.T) {
 			}
 			// Le fichier rempli ne quitte pas la machine : ni le résultat, ni
 			// le journal de l'agent ne portent la valeur.
-			for _, form := range witnessForms(c.want) {
+			for _, form := range testkit.WitnessForms(c.want) {
 				if resultSays(result, form) || strings.Contains(logs.String(), form) {
 					t.Fatalf("the value leaves the machine (%q): %+v\n%s", form, result, logs.String())
 				}

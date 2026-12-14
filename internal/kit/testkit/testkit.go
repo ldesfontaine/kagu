@@ -152,11 +152,13 @@ func DumpDatabase(t testing.TB, stateDir string) string {
 // forme en clair, pour une URL (requête et chemin), citée comme Compose la
 // cite (%q), dans un corps JSON, et en base64 (standard et URL, trois
 // alignements : la valeur citée au milieu d'un texte ne tombe pas toujours
-// sur une frontière de trois octets). Le masque (internal/kit/redact) n'en
+// sur une frontière de trois octets), dans un JSON lui-même mis dans une
+// chaîne JSON (échappé deux fois), et en hexadécimal (minuscules et
+// majuscules). Le masque (internal/kit/redact) n'en
 // connaît que certaines (R-D3-9) ; la recherche en sait plus.
 func WitnessForms(value string) []string {
 	quoted := strconv.Quote(value)
-	forms := []string{value, url.QueryEscape(value), url.PathEscape(value), quoted[1 : len(quoted)-1], jsonText(value)}
+	forms := []string{value, url.QueryEscape(value), url.PathEscape(value), quoted[1 : len(quoted)-1], jsonText(value), jsonText(jsonText(value)), hex.EncodeToString([]byte(value)), strings.ToUpper(hex.EncodeToString([]byte(value)))}
 	for offset := range 3 {
 		for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
 			forms = append(forms, base64Core(encoding, offset, value))
