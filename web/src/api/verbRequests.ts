@@ -57,6 +57,10 @@ export interface DeclarationField {
   field: string;
   before: string;
   after: string;
+  // Les octets que la borne du serveur a cachés de chaque valeur ; absents
+  // quand rien n'est coupé.
+  before_cut?: number;
+  after_cut?: number;
 }
 
 export interface VerbRequestsResponse {

@@ -115,6 +115,9 @@ export function requestExpiry(t: Translate, request: VerbRequest, now: number): 
 // Une ligne du diff d'une déclaration : le champ, sa valeur d'avant et celle
 // d'après ; un côté vide se dit.
 export function declarationLine(t: Translate, change: DeclarationField): string {
-  const shown = (value: string) => (value === "" ? t("verb_request.declaration_empty") : value);
-  return t("verb_request.declaration_change", change.field, shown(change.before), shown(change.after));
+  const shown = (value: string, cut = 0) => {
+    const text = value === "" ? t("verb_request.declaration_empty") : value;
+    return cut > 0 ? `${text} ${t("verb_request.value_cut", cut)}` : text;
+  };
+  return t("verb_request.declaration_change", change.field, shown(change.before, change.before_cut), shown(change.after, change.after_cut));
 }

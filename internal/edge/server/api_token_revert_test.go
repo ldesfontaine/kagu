@@ -246,7 +246,7 @@ func TestR_D2_13_EveryChangeOfWhatRunsIsARequest(t *testing.T) {
 	}{
 		{"a unit that comes back", func(declared *directory.ServiceDefinition) {
 			declared.Units = slices.DeleteFunc(declared.Units, func(unit directory.UnitDefinition) bool { return unit.Name == "db" })
-		}, "units[db]"},
+		}, "units[db].image"},
 		{"a published port", func(declared *directory.ServiceDefinition) { declared.Units[0].Ports = []string{"8081:80"} }, "units[app].ports"},
 		{"a data folder", func(declared *directory.ServiceDefinition) {
 			declared.Units[0].DataMounts = append(declared.Units[0].DataMounts, directory.DataMount{Name: "other", Path: "/srv/other"})
