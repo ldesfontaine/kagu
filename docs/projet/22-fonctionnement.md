@@ -4575,6 +4575,23 @@ extrait masqué de 8 Kio compte pour sa taille échappée. Un jeton avec la case
 `logs.read` reçoit les extraits même sans la marque non fiable (T11-02) : la
 case est le consentement.
 
+### Ce que l'écran en montre
+
+Le bloc « Santé » de l'onglet Vue d'un service et le bloc « Diagnostic » de la
+fiche machine lisent ces deux documents et les rendent en sections ; l'écran ne
+recalcule rien (R-G1-6) : une information absente se dit « Pas de relevé »,
+une information retenue « Non communiqué ».
+
+| Fait | Décidé par | Où |
+| --- | --- | --- |
+| Le texte de tiers | Sortie d'un ordre, détail d'étape, ligne de journal, nom d'hôte : posé comme texte, en chasse fixe, sans lien, sans balisage ni séquence d'échappement interprétés (R-G1-4). Un seul rendu : `PlainText`, qu'appellent aussi `LogViewer`, `StepTrail` et `DeployCard` | `web/src/components/PlainText.tsx`, `TestR_G1_4_*` |
+| La source | Dite au-dessus du texte (« journal du conteneur app », « sortie de la commande », « dit par la machine ») ; `why` reste pour l'agent IA | `diagnosis.source_*` |
+| « Voir pourquoi » | La raison, la sortie du run, et les dernières lignes capturées à l'échec (la plus récente de chaque unité), sur place | `FailureExits`, `TestR_D2_11_WhyShowsTheLastCapturedLines` |
+
+Le coût : l'onglet Vue et la fiche machine font une lecture de plus (le
+dossier), relue avec eux ; un service raté en fait une seule, partagée avec
+« Voir pourquoi ».
+
 ## Comment les conteneurs sont suivis
 
 Un conteneur est ce que Docker montre d'une machine : Kagu en garde une
