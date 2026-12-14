@@ -243,7 +243,9 @@ func TestR_E2_4_AcceptAllWritesOneAuditLinePerElement(t *testing.T) {
 	}
 
 	before := len(bench.auditLines(t, audit.ExpectedPortCreate))
-	got := callAPI(bench.Server, http.MethodPost, "/api/machines/"+remoteID+"/exposure/accept-all", map[string]string{"note": "premier passage"})
+	got := callAPI(bench.Server, http.MethodPost, "/api/machines/"+remoteID+"/exposure/accept-all", map[string]any{
+		"note": "premier passage", "ports": []string{"9100/tcp", "9200/udp"}, "fingerprints": []string{sshKeyOne, sshKeyTwo},
+	})
 	if got.Code != http.StatusOK {
 		t.Fatalf("tout marquer : %d %s", got.Code, got.Body.String())
 	}
@@ -274,6 +276,56 @@ func TestR_E2_4_AcceptAllWritesOneAuditLinePerElement(t *testing.T) {
 	decodeAPI(t, again, &response)
 	if again.Code != http.StatusOK || response.Ports != 0 || response.Keys != 0 || len(bench.auditLines(t, audit.KnownSSHKeyCreate)) != 2 {
 		t.Errorf("second passage : %d %+v", again.Code, response)
+	}
+}
+
+// L'écran a montré une liste ; ce qui est apparu depuis reste signalé, et ce
+// qu'il nomme sans que le relevé le porte est refusé sans rien écrire.
+func TestR_E2_4_AcceptAllMarksOnlyWhatTheScreenShowed(t *testing.T) {
+	bench := newExposureBench(t, remoteID)
+	accept := func(body map[string]any) *httptest.ResponseRecorder {
+		return callAPI(bench.Server, http.MethodPost, "/api/machines/"+remoteID+"/exposure/accept-all", body)
+	}
+	written := func() int {
+		return len(bench.auditLines(t, audit.ExpectedPortCreate)) + len(bench.auditLines(t, audit.KnownSSHKeyCreate))
+	}
+	bench.report(t, hostconn.Listener{Port: 9100, Reach: hostconn.ReachAny}, hostconn.Listener{Port: 9200, Reach: hostconn.ReachAny})
+	bench.reportKeys(t, sshKeyOne, sshKeyTwo)
+
+	refused := map[string]struct {
+		body map[string]any
+		key  string
+	}{
+		"port absent du relevé": {map[string]any{"ports": []string{"9100/tcp", "9999/tcp"}}, "exposure.not_reported"},
+		"clé absente du relevé": {map[string]any{"fingerprints": []string{sshKeyOne, "SHA256:" + strings.Repeat("Z", 43)}}, "exposure.not_reported"},
+		"port mal écrit":        {map[string]any{"ports": []string{"9100"}}, "exposure.port_invalid"},
+		"empreinte mal écrite":  {map[string]any{"fingerprints": []string{"nope"}}, "exposure.fingerprint_invalid"},
+		"note trop longue":      {map[string]any{"note": strings.Repeat("n", 201), "ports": []string{"9100/tcp"}}, "exposure.note_invalid"},
+		"nom de clé trop long":  {map[string]any{"note": strings.Repeat("n", 81), "ports": []string{"9100/tcp"}, "fingerprints": []string{sshKeyOne}}, "exposure.label_invalid"},
+	}
+	for name, test := range refused {
+		got := accept(test.body)
+		if got.Code != http.StatusUnprocessableEntity || !strings.Contains(got.Body.String(), test.key) || written() != 0 {
+			t.Errorf("%s : %d %s, %d écritures", name, got.Code, got.Body.String(), written())
+		}
+	}
+
+	// Un port et une clé apparaissent après l'affichage ; le clic ne les couvre pas.
+	bench.report(t, hostconn.Listener{Port: 9100, Reach: hostconn.ReachAny}, hostconn.Listener{Port: 9200, Reach: hostconn.ReachAny}, hostconn.Listener{Port: 9300, Reach: hostconn.ReachAny})
+	bench.reportKeys(t, sshKeyOne, sshKeyTwo)
+	got := accept(map[string]any{"ports": []string{"9100/tcp"}, "fingerprints": []string{sshKeyOne}})
+	var response struct{ Ports, Keys int }
+	decodeAPI(t, got, &response)
+	if got.Code != http.StatusOK || response.Ports != 1 || response.Keys != 1 {
+		t.Fatalf("tout marquer : %d %s", got.Code, got.Body.String())
+	}
+	ports := bench.auditLines(t, audit.ExpectedPortCreate)
+	keys := bench.auditLines(t, audit.KnownSSHKeyCreate)
+	if len(ports) != 1 || ports[0].ObjectName != "9100/tcp" || len(keys) != 1 || keys[0].ObjectID != sshKeyOne {
+		t.Errorf("marqué : %+v %+v", ports, keys)
+	}
+	if open := bench.openAlerts(t, alert.KindSSHKeyUnknown); len(open) != 1 {
+		t.Errorf("la clé non listée doit rester signalée : %+v", open)
 	}
 }
 

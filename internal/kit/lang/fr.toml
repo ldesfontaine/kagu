@@ -4799,6 +4799,7 @@ port_invalid = "Un port est un nombre de 1 à 65535, en tcp ou en udp."
 note_invalid = "La note fait 200 caractères au plus, sans caractère de contrôle."
 fingerprint_invalid = "Une empreinte de clé s'écrit SHA256: suivie de 43 caractères."
 label_invalid = "Le nom d'une clé fait entre 1 et 80 caractères, sans caractère de contrôle."
+not_reported = "Cet élément n'est pas dans le relevé du jour : rien n'est marqué."
 
 [ssh]
 recognized = "Reconnue"

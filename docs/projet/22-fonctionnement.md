@@ -8983,7 +8983,7 @@ inconnues du fichier, donc refusées avec leur ligne.
 | --- | --- | --- |
 | `PUT` / `DELETE /api/machines/{id}/expected-ports/{proto}/{port}` | « C'est attendu » (note facultative, 200 caractères) ; le retirer remet le port parmi ce qu'on signale. 404 si le port n'était pas attendu | `expected_port.create` / `.delete` |
 | `PUT` / `DELETE /api/ssh-keys/known/{fingerprint}` | « Reconnaître » (un nom de 80 caractères) ; l'empreinte vaut sur **toutes** les machines. 404 si elle n'était pas reconnue | `known_ssh_key.create` / `.delete` |
-| `POST /api/machines/{id}/exposure/accept-all` | « Tout marquer attendu » : chaque port non expliqué et chaque clé non reconnue de la machine, en un geste, la note nommant les clés (sans note, le nom de la machine). Rend `{ports, keys}`. Verbe `exposure.accept_all`, même niveau 3 (la garde R-A4-1 veut chaque écriture classée) | une ligne **par élément** |
+| `POST /api/machines/{id}/exposure/accept-all` | « Tout marquer attendu » : le corps porte `ports` (`"9100/tcp"`) et `fingerprints`, la liste que l'écran a montrée ; le serveur ne marque que ce qui est listé et encore non expliqué au relevé du jour, un élément absent du relevé est refusé (422 `exposure.not_reported`), la note (200 caractères pour les ports, 80 pour le nom d'une clé) est jugée avant la première écriture. La note nomme les clés (sans note, le nom de la machine). Rend `{ports, keys}`. Verbe `exposure.accept_all`, même niveau 3 (la garde R-A4-1 veut chaque écriture classée) | une ligne **par élément** |
 
 L'écran propose « Tout marquer attendu » une fois, liste sous les yeux. La
 lecture (`GET …/exposure`, `GET /api/ssh-keys`) dit pour chaque clé

@@ -429,7 +429,7 @@ type ExposureService interface {
 	UnmarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol) error
 	RecogniseKey(ctx context.Context, fingerprint, label string) error
 	ForgetKey(ctx context.Context, fingerprint string) error
-	AcceptAll(ctx context.Context, machineID, note string) (exposure.Accepted, error)
+	AcceptAll(ctx context.Context, machineID, note string, ports, fingerprints []string) (exposure.Accepted, error)
 	// Review relit la machine après un relevé (agentapi).
 	Review(ctx context.Context, machineID string) error
 }
