@@ -119,13 +119,13 @@ func Machine(ctx context.Context, sources Sources, machineID string) (Document, 
 	if document.Exposure, err = exposureOf(ctx, sources, found); err != nil {
 		return Document{}, err
 	}
-	if document.Alerts, err = alertsOf(ctx, sources, found); err != nil {
+	if document.Alerts, err = alertsOf(ctx, sources.Alerts, alert.Filter{MachineID: found.ID}); err != nil {
 		return Document{}, err
 	}
-	if document.Gaps, err = gapsOf(ctx, sources, found); err != nil {
+	if document.Gaps, err = gapsOf(ctx, sources, found.ID); err != nil {
 		return Document{}, err
 	}
-	if document.Orders, document.Gesture, err = ordersOf(ctx, sources, found); err != nil {
+	if document.Orders, document.Gesture, err = ordersOf(ctx, sources.Orders, action.Query{MachineID: found.ID}); err != nil {
 		return Document{}, err
 	}
 	if document.Orders.More {

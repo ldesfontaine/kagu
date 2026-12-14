@@ -8,7 +8,6 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
-	"github.com/ldesfontaine/kagu/internal/fact/machine"
 )
 
 // Alerts : les alertes ouvertes de la machine. Sans nom d'objet : celui d'un
@@ -29,8 +28,11 @@ type AlertLine struct {
 	Acknowledged bool      `json:"acknowledged"`
 }
 
-func alertsOf(ctx context.Context, sources Sources, found machine.Status) (Alerts, error) {
-	open, err := sources.Alerts.ListAlerts(ctx, alert.Filter{Status: alert.StatusOpen, MachineID: found.ID})
+// alertsOf lit les alertes ouvertes que le filtre retient (Status y est posé
+// ici) : celles d'une machine, ou celles d'un service.
+func alertsOf(ctx context.Context, source AlertsSource, filter alert.Filter) (Alerts, error) {
+	filter.Status = alert.StatusOpen
+	open, err := source.ListAlerts(ctx, filter)
 	if err != nil {
 		return Alerts{}, err
 	}
@@ -64,15 +66,15 @@ type ServiceGap struct {
 	State     string `json:"state"`
 }
 
-func gapsOf(ctx context.Context, sources Sources, found machine.Status) (Gaps, error) {
+func gapsOf(ctx context.Context, sources Sources, machineID string) (Gaps, error) {
 	engines, err := sources.Engines.ListEngines(ctx)
 	if err != nil {
 		return Gaps{}, err
 	}
-	if !slices.ContainsFunc(engines, func(engine container.Engine) bool { return engine.MachineID == found.ID && engine.Present }) {
+	if !slices.ContainsFunc(engines, func(engine container.Engine) bool { return engine.MachineID == machineID && engine.Present }) {
 		return Gaps{State: StateNotObserved, Services: []ServiceGap{}}, nil
 	}
-	report, err := sources.Gaps.Gaps(ctx, directory.Filter{MachineID: found.ID})
+	report, err := sources.Gaps.Gaps(ctx, directory.Filter{MachineID: machineID})
 	if err != nil {
 		return Gaps{}, err
 	}

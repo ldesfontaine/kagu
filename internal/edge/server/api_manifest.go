@@ -37,9 +37,11 @@ func (s *Server) exportedDirectory(ctx context.Context, options manifest.ExportO
 // exportManifest sert le fichier tel quel, en téléchargement : le même
 // chemin pour le bouton de l'interface et pour la commande locale. Seul
 // « ?propose=1 » ajoute des propositions ; toute autre valeur, ou son absence,
-// sert l'annuaire seul.
+// sert l'annuaire seul. Un jeton reçoit les fichiers déclarés sans leur
+// contenu (R-GESTE-7, comme withoutContent).
 func (s *Server) exportManifest(w http.ResponseWriter, r *http.Request) {
-	options := manifest.ExportOptions{Propose: r.URL.Query().Get("propose") == "1"}
+	_, byToken := apiTokenFrom(r.Context())
+	options := manifest.ExportOptions{Propose: r.URL.Query().Get("propose") == "1", WithoutFileText: byToken}
 	data, err := s.exportedDirectory(r.Context(), options)
 	if s.failed(w, r, err, nil) {
 		return
