@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -28,15 +27,6 @@ func newMoveBench(t *testing.T) moveBench {
 	var project projectJSON
 	decodeAPI(t, callAPI(server.Server, http.MethodPost, "/api/directory/projects", projectRequest{Name: "blog"}), &project)
 	return moveBench{testServer: server, serviceID: service.ID, environmentID: project.Environments[0].ID}
-}
-
-func (b moveBench) issue(t *testing.T, name string, verbs []string, reach apitoken.Reach) string {
-	t.Helper()
-	bearer, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return bearer
 }
 
 func (b moveBench) move(bearer, body string) *httptest.ResponseRecorder {

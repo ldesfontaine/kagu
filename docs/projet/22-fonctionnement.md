@@ -5000,6 +5000,39 @@ le rapprochement des deux est dit dans la section suivante.
   verbes visent un projet ou un environnement, qu'aucune machine ne porte :
   refusés à tout jeton limité, et le socle n'est à aucun jeton ; le retrait
   se dépose en demande à confirmer.
+- **Copier un environnement** (C2, `environment.copy`, « Ajouter un
+  environnement › Copier production »). Le plan se lit d'abord
+  (`GET /api/environments/{id}/copy-plan?name=&machine_id=`, `PlanCopy`), puis
+  `POST /api/environments/{id}/actions/copy` (`CopyEnvironment`) le **refait**, le
+  compare à l'empreinte lue (`plan_hash`, `environment.copy_plan_changed`,
+  409, avec le plan d'aujourd'hui) et l'écrit en **une transaction**
+  (`store.CopyEnvironment`) : un refus ou un processus tué n'en laisse aucune
+  ligne (R-C2-7). La copie **déclare** et ne déploie rien (R-C2-1). Pour
+  chaque service **géré** de la source (Compose) : même nom, `managed`,
+  `declared`, `first_start_done = 0`, dossier
+  `<projet>/<service>-<environnement>` et projet Compose qui s'en déduit
+  (R-C2-3) ; ses unités, fichiers (par empreinte, `file_contents` est
+  partagé), noms de variables déclarées, adresses et liens que l'opérateur a
+  écrits. **Jamais** : valeur de variable, `service_releases`, sauvegardes,
+  page de statut, jetons (R-C2-2). Les services observés ou libres sont
+  nommés « à recréer ». Un port publié déjà pris sur la machine d'arrivée
+  n'est pas copié (R-C2-5, `takenHostPorts`, le sens de « pris » de
+  `ProposedHostPortOn`). Une adresse prend `-<environnement>` sur son premier
+  label sous le domaine de base de **la machine choisie** (`CopiedHost`), née
+  « Ne pas indexer », sans mot de passe ; sans domaine de base ou sans proxy
+  sur cette machine, aucune adresse : « joignable sur le port … » (R-C2-4).
+  Une sonde est copiée en `paused`, sa cible réécrite vers l'adresse copiée ;
+  si elle ne se réécrit pas, elle n'est pas copiée et le plan la nomme
+  (R-C2-6). Un nom, un dossier, un projet Compose ou une adresse déjà pris
+  arrête le plan (`conflicts`, `environment.copy_conflict`, 409). Machine
+  vide : chaque service garde la sienne ; une machine choisie ne reçoit qu'un
+  exemplaire d'un nom porté par plusieurs machines (`copied_once`). Par jeton
+  (R-C2-11) : niveau 1, sans lire le plan (`plan_hash` vide : rien n'est
+  comparé), refusé à tout jeton limité, et un environnement du socle n'est à
+  aucun jeton (`api_token.protected_service`, 403). Le plan de copie est une
+  lecture de session, fermée aux jetons. Non faits : la case « Sauvegarder cet
+  environnement » (E3), l'espace libre et la taille des images, le grisé d'un
+  agent trop ancien, « Installer le proxy sur cette machine ».
 - **Ranger** (« Ranger » sur la fiche d'un service, ou `service.move`) :
   `POST /api/directory/services/{id}/actions/move` avec `{"environment_id"}`
   (vide : nulle part) ou `{"project_name"}`, un projet créé avec son principal
@@ -8182,6 +8215,7 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
 | `project.delete` | `DELETE /api/directory/projects/{id}` | 2 | aucun : **à confirmation** (ses services observés deviennent non rangés) | — | `project.delete` |
 | `environment.create` | `POST /api/directory/projects/{id}/environments` (corps `{"name"}`) | 1 ; cible le projet : refusé à tout jeton limité | `environment.delete` | — | `environment.create` |
+| `environment.copy` | `POST /api/environments/{id}/actions/copy` (corps `{"name","machine_id","plan_hash"}`) | 1 ; cible l'environnement **source** : jugé sur la liste des environnements d'un jeton limité par environnement (« La portée d'un jeton »), refusé à un jeton limité aux seules machines ou resserré à des services ; la copie n'entre pas dans la portée du jeton ; aucune image, commande ni fichier que la source ne déclare déjà (R-C2-11) | `environment.delete` | — | `environment.copy` |
 | `environment.delete` | `DELETE /api/environments/{id}` | 2 ; cible l'environnement | aucun : **à confirmation** (ses déclarations partent avec lui, le recréer ne les rend pas) | — | `environment.delete` |
 | `restic.backup.run` | `POST /api/machines/{id}/restic-backups/{backup}/actions/run` | 1 | lui-même (sans purge) | `restic.backup` | `restic_backup.run` |
 | `restic.backup.verify` | `POST /api/machines/{id}/restic-backups/{backup}/actions/verify` | 1 | lui-même | `restic.verify` | `restic_backup.verify` |
@@ -8536,7 +8570,7 @@ autre comparaison à `BaseProjectName`, hors des exceptions déclarées.
 | `service.declare` | En plus, le service tel que le corps le déclarerait (création dans le socle, déplacement vers lui, fourniture ajoutée) |
 | `service.move` (`Verb.Into`) | En plus, l'arrivée : un environnement du socle (`environment_id`) ou un projet nommé « socle » (`project_name`) |
 | `project.update`, `project.delete` | Le projet visé : le socle lui-même ne se renomme ni ne se retire par jeton |
-| `environment.create`, `environment.delete` | Le projet visé (création) ou l'environnement visé (retrait) : ceux du socle ne s'ajoutent ni ne se retirent par jeton |
+| `environment.create`, `environment.copy`, `environment.delete` | Le projet visé (création) ou l'environnement visé (copie, retrait) : ceux du socle ne s'ajoutent, ne se copient ni ne se retirent par jeton |
 | `project.create`, `project.update` | Le nom du corps : aucun jeton ne crée « socle », ni ne donne ce nom à un autre projet |
 | Le doute | Un service que la requête ne nomme pas (champ absent, pas une chaîne), un lien qu'aucun service déclaré ne porte (`directory.ErrLinkUnattached`) : refusés, jamais « inconnu, donc libre ». Un identifiant propre et inconnu en base passe la porte : la route répond `404` |
 
@@ -10164,6 +10198,7 @@ l'acteur de l'apply et avec son `apply_id`.
 | Déclarer, retirer l'hôte Proxmox d'une machine | `machine.proxmox_set`, `machine.proxmox_unset` | La machine qui porte l'hôte | `token_id` (ses quatre premiers caractères), `host` (l'hôte et le port, sans le schéma ni le chemin), `pinned` (`yes` ou `no`) ; au retrait, rien. **Ni l'adresse complète ni le secret** |
 | Projet | `project.create`, `.update`, `.delete` | Le projet | `title` |
 | Environnement | `environment.create`, `.delete` | L'environnement | `project_id`, `project` |
+| Environnement copié | `environment.copy` | La copie | `project_id`, `project`, `copied_from` (la source), `source` (son nom), `services` (leurs noms) ; jamais une valeur de variable |
 | Service déclaré | `service.create`, `.update`, `.delete`, `.review` | Le service | `machine_id`, `nature`, `origin`, `units` ; pour `.create` et `.update` d'une déclaration, `fields` (les champs changés, `directory.Classify`) |
 | Remise refusée | `service.restore_refused` | Le service | `key` (le refus de l'annuaire), `service_id`, `run_id` ; acteur `rule`/`deploy` |
 | Prise en main | `service.manage` | Le service | `machine_id`, `folder`, `compose_project`, `trigger` (`deploy` ; « Confirmer » de T06-14 à venir) |
