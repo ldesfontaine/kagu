@@ -13,8 +13,8 @@ chemin entier (re.fullmatch) ; « # » commente. Un test (*_test.go,
 
 Une ligne peut s'écrire `<motif de chemin> :: <motif de contenu>` : le fichier
 n'est attrapé que si son chemin passe re.fullmatch ET si re.search du second
-motif trouve dans son contenu (`git show HEAD:<chemin>` ; pour un fichier
-supprimé, la version de --base). Un test est lu avec le fichier qu'il teste.
+motif trouve dans son contenu (`git show HEAD:<chemin>` ou, si le terme
+a été retiré, `git show <base>:<chemin>`). Un test est lu avec le fichier qu'il teste.
 Contenu illisible : le doute ferme, le fichier est attrapé.
 
 Une ligne dont le motif de chemin n'attrape aucun fichier de `git ls-tree -r HEAD` est signalée :
@@ -83,19 +83,17 @@ def tested_file(path):
     return path
 
 
-def version_of(path, base):
-    # Fichier supprimé : HEAD ne l'a plus, la version de la base fait foi.
-    text = read_text("show", "HEAD:" + path)
-    if text is None:
-        text = read_text("show", base + ":" + path)
-    return text
+def versions_of(path, base):
+    # HEAD et base : retirer le terme surveillé d'un fichier doit l'attraper
+    # aussi. Fichier ajouté ou supprimé : une seule des deux existe.
+    texts = [read_text("show", "HEAD:" + path), read_text("show", base + ":" + path)]
+    return [text for text in texts if text is not None]
 
 
 def content_matches(path, content_pattern, base):
     # Un test est lu avec le fichier qu'il teste.
     candidates = {path, tested_file(path)}
-    texts = [version_of(candidate, base) for candidate in sorted(candidates)]
-    readable = [text for text in texts if text is not None]
+    readable = [text for candidate in sorted(candidates) for text in versions_of(candidate, base)]
     if not readable:
         return True  # le doute ferme
     return any(content_pattern.search(text) for text in readable)
