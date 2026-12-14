@@ -69,8 +69,10 @@ func readMachineEnv(dir *os.Root) (map[string]string, error) {
 // remplacé ni retiré (R-SEC-5).
 //
 // Quand un dossier de data/ n'est pas vide (dataFull), la base garde la valeur
-// qu'elle a reçue : tirer un nom qui manque, ou remplacer un nom présent, la
-// laisserait sans son mot de passe. orphan est alors le nom du secret.
+// qu'elle a reçue : tirer un nom qui manque, poser une autre valeur ou remplacer
+// un nom présent la laisserait sans son mot de passe. orphan est alors le nom
+// du secret. Seule la recopie d'une valeur déjà dans l'.env est permise : un
+// alias ajouté à un secret posé reçoit la valeur présente (R-D3-5).
 func drawMissing(env, set map[string]string, generate []agentwire.GeneratedVariable, dataFull bool) (lines map[string]string, drawn []string, orphan string, err error) {
 	lines = map[string]string{}
 	for _, variable := range generate {
@@ -85,16 +87,19 @@ func drawMissing(env, set map[string]string, generate []agentwire.GeneratedVaria
 				missing = append(missing, name)
 			}
 		}
-		if dataFull && (replaced || len(missing) > 0) {
-			return nil, nil, variable.Name, nil
-		}
-		if len(missing) == 0 {
+		if len(missing) == 0 && !(dataFull && replaced) {
 			continue
 		}
 		value, typed := firstValue(set, names)
 		found := typed
+		if dataFull && (replaced || found) {
+			return nil, nil, variable.Name, nil
+		}
 		if !found {
 			value, found = firstValue(env, names)
+		}
+		if dataFull && !found {
+			return nil, nil, variable.Name, nil
 		}
 		if !found {
 			if value, err = secretdraw.Draw(variable.Generator, variable.Length); err != nil {

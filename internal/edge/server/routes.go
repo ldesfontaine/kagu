@@ -168,6 +168,8 @@ func (s *Server) routes() []route {
 		{"POST", "/api/directory/projects/{id}/environments", s.createEnvironment},
 		{"DELETE", "/api/environments/{id}", s.deleteEnvironment},
 		{"GET", "/api/environments/{id}/delete-plan", s.getEnvironmentDeletePlan},
+		{"GET", "/api/environments/{id}/copy-plan", s.getEnvironmentCopyPlan},
+		{"POST", "/api/environments/{id}/actions/copy", s.copyEnvironment},
 		{"GET", "/api/directory/projects/{id}/delete-plan", s.getProjectDeletePlan},
 		{"GET", "/api/directory/placement-choices", s.listPlacementChoices},
 		{"GET", "/api/directory/proposed-port", s.getProposedPort},

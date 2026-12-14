@@ -289,6 +289,27 @@ func TestR_D8_12_AnImageOrACommandInTheBodyIsRefusedToAnyToken(t *testing.T) {
 	}
 }
 
+// R-D8-12 : une autre casse n'est pas un champ de versions, au sommet ou dans
+// une unité : 422 et l'annuaire ne change pas.
+func TestR_D8_12_AnotherCaseIsNotAVersionField(t *testing.T) {
+	bench := newUnitsBench(t)
+	bearer, _ := bench.issueWriteToken(t, "ci-nextcloud", verb.DeployService)
+	bodies := map[string]string{
+		"Units":   `{"Units":{"db":{"version":"16.5","digest":"` + unitsDigest + `"}}}`,
+		"Version": `{"units":{"db":{"Version":"16.5","digest":"` + unitsDigest + `"}}}`,
+		"Digest":  `{"units":{"db":{"version":"16.5","Digest":"` + unitsDigest + `"}}}`,
+		"both":    `{"units":{"db":{"Version":"16.5","Digest":"` + unitsDigest + `"}}}`,
+	}
+	for name, body := range bodies {
+		before := snapshotOf(t, bench.testServer, bench.serviceID)
+		got := callBearerBody(bench.Server, http.MethodPost, deployPath(bench.serviceID), bearer, body)
+		if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "deploy.body_versions_only" {
+			t.Errorf("%s: %d %s, want 422 deploy.body_versions_only", name, got.Code, got.Body.String())
+		}
+		before.requireSame(name)
+	}
+}
+
 // declareSecondService déclare un autre service sur la machine, dans un autre
 // projet Compose.
 func (b unitsBench) declareSecondService(t *testing.T) string {
