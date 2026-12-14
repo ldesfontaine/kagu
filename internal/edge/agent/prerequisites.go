@@ -30,11 +30,10 @@ import (
 // (resumeUpdates). Le plan se refait à chaque grant et revoke, même quand
 // les droits ne changent pas ; il se lit avant la question, se dit avec ce
 // qui change, et se pose après l'écriture de la politique. Jamais
-// NoNewPrivileges=false : backup.produce passe par la porte vzdump, une
-// socket de root que le plan pose et retire (décision de Lucas du
-// 26/11/2026) ; la règle sudo, le script et le produce.conf d'avant elle
-// sont retirés là où ils sont. Le reste de ce qui demande root passera par
-// la porte root (A5, étape 14).
+// NoNewPrivileges=false : backup.produce passe par la porte root (A5, geste
+// vzdump), que le plan pose et retire avec les autres droits qui l'exigent ;
+// la règle sudo, le script, le produce.conf et la porte vzdump provisoire
+// d'avant elle sont retirés là où ils sont.
 
 // PrerequisiteKind dit ce qu'un pas de la pose fait, ou ce qu'elle laisse.
 type PrerequisiteKind string
@@ -59,9 +58,8 @@ const (
 	// retirée avec le dernier.
 	PrerequisiteRootGate        PrerequisiteKind = "root_gate"
 	PrerequisiteRootGateRemoved PrerequisiteKind = "root_gate_removed"
-	// La porte vzdump : posée (backup.produce=proxmox-vzdump accordé, vzdump
-	// présent), ou retirée.
-	PrerequisiteVzdumpGate        PrerequisiteKind = "vzdump_gate"
+	// La porte vzdump provisoire (socket, unité par connexion) que la porte root
+	// remplace, retirée.
 	PrerequisiteVzdumpGateRemoved PrerequisiteKind = "vzdump_gate_removed"
 	// La règle sudo, le script de root et le produce.conf d'avant la porte,
 	// retirés.
@@ -173,16 +171,17 @@ func planPrerequisites(system System, account hostAccount, state agentState, bef
 	}
 	plan = append(plan, dropIns...)
 	plan = append(plan, planLegacyProduce(system)...)
-	gate, err := planVzdumpGate(system, account, after)
-	if err != nil {
-		return nil, err
-	}
-	plan = append(plan, gate...)
 	rootGate, err := planRootGate(system, account, after)
 	if err != nil {
 		return nil, err
 	}
 	plan = append(plan, rootGate...)
+	// La porte vzdump provisoire ne part qu'après la porte root qui la remplace.
+	legacyGate, err := planLegacyVzdumpGate(system)
+	if err != nil {
+		return nil, err
+	}
+	plan = append(plan, legacyGate...)
 	token, err := planProxmoxToken(system, state.dir, state.path, after)
 	if err != nil {
 		return nil, err
@@ -207,7 +206,7 @@ type agentState struct {
 // Proxmox, qu'il relit à chaque ordre, n'en demandent pas.
 func (p Prerequisite) needsRestart() bool {
 	switch p.Kind {
-	case PrerequisiteFolder, PrerequisiteVzdumpGate, PrerequisiteVzdumpGateRemoved, PrerequisiteRootGate, PrerequisiteRootGateRemoved, PrerequisiteProxmoxTokenRemoved:
+	case PrerequisiteFolder, PrerequisiteVzdumpGateRemoved, PrerequisiteRootGate, PrerequisiteRootGateRemoved, PrerequisiteProxmoxTokenRemoved:
 		return false
 	}
 	return p.lay != nil
@@ -284,7 +283,7 @@ func planFolders(account hostAccount, folders, accountFolders []machine.RightFol
 // planDropIns écrit le drop-in des droits quand son contenu change, le retire
 // quand plus rien ne s'écrit ailleurs, et dit les autres drop-ins de l'unité,
 // qui s'ajoutent à lui (root.conf, un droits posé à la main sous un autre
-// nom). L'ancien produce.conf n'en est pas : planVzdumpGate le retire.
+// nom). L'ancien produce.conf n'en est pas : planLegacyProduce le retire.
 func planDropIns(system System, folders []machine.RightFolder) ([]Prerequisite, error) {
 	name := filepath.Base(machine.RightsDropInFile)
 	var wanted []byte
@@ -332,59 +331,31 @@ func planLegacyProduce(system System) []Prerequisite {
 	}}}
 }
 
-// planVzdumpGate pose la porte vzdump quand backup.produce=proxmox-vzdump est
-// accordé et que vzdump existe, ou la retire quand l'un des deux manque. Une
-// porte déjà posée telle quelle n'est pas reposée.
-func planVzdumpGate(system System, account hostAccount, after []agentpolicy.Capability) ([]Prerequisite, error) {
-	group, err := accountGroup(account)
-	if err != nil {
-		return nil, err
-	}
-	units := []struct {
-		name    string
-		content []byte
-	}{
-		{machine.VzdumpGateSocketUnit, machine.UnitContent(machine.VzdumpGateSocketLines(group))},
-		{machine.VzdumpGateServiceUnit, machine.UnitContent(machine.VzdumpGateServiceLines())},
-	}
-	present, current := false, true
-	for _, unit := range units {
-		existing, err := system.ReadUnit(unit.name)
+// planLegacyVzdumpGate retire la porte vzdump provisoire (socket et unité par
+// connexion), là où elle reste : la porte root la remplace. La socket s'arrête
+// d'abord, les unités s'effacent ensuite.
+func planLegacyVzdumpGate(system System) ([]Prerequisite, error) {
+	names := []string{machine.LegacyVzdumpSocketUnit, machine.LegacyVzdumpServiceUnit}
+	present := false
+	for _, name := range names {
+		_, err := system.ReadUnit(name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 		present = present || err == nil
-		current = current && err == nil && bytes.Equal(existing, unit.content)
 	}
-	wanted := agentpolicy.CoversProducer(after, agentpolicy.ProducerProxmoxVzdump) && system.Exists(machine.VzdumpBinary)
-	switch {
-	case wanted && !current:
-		return []Prerequisite{{Kind: PrerequisiteVzdumpGate, Detail: brand.VzdumpGateSocket, lay: func(system System) error {
-			for _, unit := range units {
-				if err := system.WriteUnit(unit.name, unit.content); err != nil {
-					return err
-				}
-			}
-			return runAll(system, [][]string{
-				{"systemctl", "daemon-reload"},
-				{"systemctl", "enable", machine.VzdumpGateSocketUnit},
-				{"systemctl", "restart", machine.VzdumpGateSocketUnit},
-			})
-		}}}, nil
-	case !wanted && present:
-		return []Prerequisite{{Kind: PrerequisiteVzdumpGateRemoved, Detail: brand.VzdumpGateSocket, lay: func(system System) error {
-			if err := system.Run("systemctl", "disable", "--now", machine.VzdumpGateSocketUnit); err != nil {
-				return err
-			}
-			if err := removeFiles(system, []string{
-				machine.UnitDir + "/" + machine.VzdumpGateSocketUnit, machine.UnitDir + "/" + machine.VzdumpGateServiceUnit,
-			}); err != nil {
-				return err
-			}
-			return system.Run("systemctl", "daemon-reload")
-		}}}, nil
+	if !present {
+		return nil, nil
 	}
-	return nil, nil
+	return []Prerequisite{{Kind: PrerequisiteVzdumpGateRemoved, Detail: machine.LegacyVzdumpSocketUnit, lay: func(system System) error {
+		if err := system.Run("systemctl", "disable", "--now", machine.LegacyVzdumpSocketUnit); err != nil {
+			return err
+		}
+		if err := removeFiles(system, []string{machine.UnitDir + "/" + names[0], machine.UnitDir + "/" + names[1]}); err != nil {
+			return err
+		}
+		return system.Run("systemctl", "daemon-reload")
+	}}}, nil
 }
 
 // planRootGate pose la porte root quand un droit qui passe par elle est

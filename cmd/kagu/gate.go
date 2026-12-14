@@ -10,6 +10,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/edge/agent"
 	"github.com/ldesfontaine/kagu/internal/edge/gate"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/version"
 )
@@ -40,5 +41,6 @@ func runGate(args []string) error {
 		Clock:    agent.SystemClock,
 		Served:   gate.Served{Dir: brand.GateStateDir},
 		Audit:    auditToSystemJournal,
+		Handlers: map[string]gate.Handler{gate.GestureVzdump: gate.VzdumpHandler(gate.SystemdRunLauncher(machine.SystemdRunBinary))},
 	})
 }

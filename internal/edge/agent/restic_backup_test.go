@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -24,9 +25,11 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
+	"github.com/ldesfontaine/kagu/internal/edge/gate"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -602,7 +605,8 @@ func TestResticProvision_KeepsTheReceivedPasswordsPrivate(t *testing.T) {
 }
 
 // Un invité passe par vzdump en flux, lancé par restic : le binaire de
-// l'agent, qui demande vzdump sans compression à la porte, sous un nom stable.
+// l'agent, qui présente à la porte l'ordre signé reçu (par l'environnement,
+// jamais par un argument) et demande vzdump sans compression, sous un nom stable.
 func TestResticBackup_GuestStreamsVzdumpThroughRestic(t *testing.T) {
 	b := newResticBench(t, "restic.produce", "backup.produce=proxmox-vzdump")
 	b.runner.restic.source.dialer = &refusingDialer{}
@@ -612,8 +616,56 @@ func TestResticBackup_GuestStreamsVzdumpThroughRestic(t *testing.T) {
 	guest := agentwire.ResticBackupParams{Target: resticTargetID, Scope: agentwire.ResticScopeVM, VMID: 105, GuestType: agentwire.GuestQEMU}
 	expectResult(t, b.run(t, agentwire.KindResticBackup, guest), agentwire.ActionSucceeded, "")
 	args := strings.Join(b.restic.callsMade()[0].args, " ")
-	if !strings.HasSuffix(args, "--stdin-from-command --stdin-filename vzdump-qemu-105.vma -- /var/lib/kagu-agent/bin/current agent vzdump-stream 105") {
+	if !strings.HasSuffix(args, "--stdin-from-command --stdin-filename vzdump-qemu-105.vma -- /var/lib/kagu-agent/bin/current agent vzdump-stream") {
 		t.Fatalf("args %s", args)
+	}
+	call := b.restic.callsMade()[0]
+	order, err := agentwire.DecodeSignedOrder([]byte(call.env[brand.GateOrderEnv]))
+	if err != nil {
+		t.Fatalf("the producer got no signed order: %v", err)
+	}
+	public := b.private.Public().(ed25519.PublicKey)
+	if !ed25519.Verify(public, agentwire.OrderSigningBytes(agentwire.OrderVersion, order.Body), order.Signature) || !strings.Contains(string(order.Body), `"restic.backup"`) {
+		t.Fatalf("the order the producer got is not the one the server signed: %s", order.Body)
+	}
+	if strings.Contains(args, brand.GateOrderEnv) || strings.Contains(args, string(order.Signature)) {
+		t.Fatalf("the order is in the arguments: %s", args)
+	}
+}
+
+// Q-T14-02-1 : le client que restic lance (--stdin-from-command) sort en
+// erreur quand vzdump échoue, et rend la fin de sa sortie d'erreur : restic ne
+// crée alors aucun instantané. Le flux n'a que les octets de vzdump.
+func TestResticBackup_AFailingVzdumpFailsTheStreamSoNoSnapshotIsMade(t *testing.T) {
+	b := newResticBench(t, "restic.produce", "backup.produce=proxmox-vzdump")
+	b.trust(t, map[string][]string{anchor.BackupGuest: {"105"}})
+	guest := agentwire.ResticBackupParams{Target: resticTargetID, Scope: agentwire.ResticScopeVM, VMID: 105, GuestType: agentwire.GuestQEMU}
+	for name, c := range map[string]struct {
+		body    string
+		wantErr bool
+		stream  string
+	}{
+		"vzdump fails": {"printf 'debut' ; printf 'ERROR: no space left\\n' >&2 ; exit 3", true, "debut"},
+		"vzdump works": {"printf 'flux complet'", false, "flux complet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			socket := serveRealGate(t, b.orderBench, gate.SystemdRunLauncher(fakeSystemdRun(t, c.body)))
+			b.seq++
+			body := longOrder(b.seq+100, agentwire.KindResticBackup, guest)
+			var out, errOut bytes.Buffer
+			err := streamVzdump(context.Background(), gateClient{socket: socket}, b.signedOrder(t, body), &out, &errOut)
+			if (err != nil) != c.wantErr || out.String() != c.stream {
+				t.Fatalf("error %v, stream %q", err, out.String())
+			}
+			if c.wantErr && !strings.Contains(errOut.String(), "ERROR: no space left") {
+				t.Errorf("the failure is not said: %q", errOut.String())
+			}
+		})
+	}
+	// Sans porte, le client échoue aussi : aucun instantané.
+	var out bytes.Buffer
+	if err := streamVzdump(context.Background(), gateClient{socket: "/nulle/part.sock"}, agentwire.SignedOrder{}, &out, io.Discard); err == nil {
+		t.Fatal("a stream without the gate succeeded")
 	}
 }
 
