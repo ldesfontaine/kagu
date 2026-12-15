@@ -389,3 +389,75 @@ func TestR_A4_5_ACopyByAnEnvironmentLimitedTokenGainsNoReach(t *testing.T) {
 	requireOutOfScope(t, "retirer la copie",
 		callBearerBody(b.Server, http.MethodDelete, "/api/environments/"+copiedID, limited, ``))
 }
+
+// holdingTheDoorBench range dans l'environnement source, hors socle, un
+// service d'infrastructure qui fournit la capacité donnée.
+func holdingTheDoorBench(t *testing.T, provided directory.Capability) copyBench {
+	t.Helper()
+	b := newCopyBench(t)
+	definition := b.servicesOf(t, b.environmentID)[0].Definition()
+	definition.Nature, definition.Provides = directory.NatureInfra, []directory.Capability{provided}
+	if _, err := b.directory.UpdateService(context.Background(), b.serviceID, definition); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func environmentNamed(t *testing.T, b copyBench, name string) bool {
+	t.Helper()
+	var projects projectsResponse
+	decodeAPI(t, callAPI(b.Server, http.MethodGet, "/api/directory/projects", nil), &projects)
+	for _, project := range projects.Projects {
+		for _, environment := range project.Environments {
+			if environment.Name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// R-A4-14, R-C2-11 : un environnement hors socle qui contient un service qui
+// fournit le proxy ou le SSO tient la porte : un jeton ne le copie pas, rien
+// ne s'écrit, aucune demande n'est déposée ; la personne connectée copie.
+func TestR_A4_14_ACopyOfAnEnvironmentThatHoldsTheDoorIsRefused(t *testing.T) {
+	for _, provided := range []directory.Capability{directory.CapabilityProxy, directory.CapabilitySSO} {
+		t.Run(string(provided), func(t *testing.T) {
+			b := holdingTheDoorBench(t, provided)
+			full := b.issue(t, "plein", []string{verb.CopyEnvironment}, apitoken.Reach{})
+			copyPath := "/api/environments/" + b.environmentID + "/actions/copy"
+			requireProtected(t, "copier un environnement qui tient la porte", callBearerBody(b.Server, http.MethodPost, copyPath, full, `{"name":"preprod"}`))
+			if environmentNamed(t, b, "preprod") {
+				t.Error("un refus a écrit une copie")
+			}
+			if pending := b.pendingRequests(t); len(pending) != 0 {
+				t.Errorf("une demande a été déposée : %+v", pending)
+			}
+			if session := callAPI(b.Server, http.MethodPost, copyPath, b.copyBody("preprod", "")); session.Code != http.StatusCreated {
+				t.Errorf("la personne connectée ne copie plus : %d %s", session.Code, session.Body.String())
+			}
+		})
+	}
+}
+
+// R-A4-14, R-C2-11 : même porte pour le retrait.
+func TestR_A4_14_ADeletionOfAnEnvironmentThatHoldsTheDoorIsRefused(t *testing.T) {
+	for _, provided := range []directory.Capability{directory.CapabilityProxy, directory.CapabilitySSO} {
+		t.Run(string(provided), func(t *testing.T) {
+			b := holdingTheDoorBench(t, provided)
+			full := b.issue(t, "plein", []string{verb.DeleteEnvironment}, apitoken.Reach{})
+			// L'environnement principal ne se retire pas : on retire la copie.
+			path := "/api/environments/" + b.copy(t, "preprod").ID
+			requireProtected(t, "retirer un environnement qui tient la porte", callBearerBody(b.Server, http.MethodDelete, path, full, ``))
+			if len(b.servicesOf(t, strings.TrimPrefix(path, "/api/environments/"))) == 0 {
+				t.Error("un refus a retiré le service")
+			}
+			if pending := b.pendingRequests(t); len(pending) != 0 {
+				t.Errorf("une demande a été déposée : %+v", pending)
+			}
+			if session := callAPI(b.Server, http.MethodDelete, path, nil); session.Code != http.StatusNoContent {
+				t.Errorf("la personne connectée ne retire plus : %d %s", session.Code, session.Body.String())
+			}
+		})
+	}
+}

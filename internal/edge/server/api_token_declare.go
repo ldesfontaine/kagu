@@ -225,7 +225,7 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID st
 			return project.ID == objectID && project.IsTheBase()
 		})
 	case verb.TargetEnvironment:
-		holds = directory.EnvironmentOfTheBase(projects, objectID)
+		holds, err = s.environmentAtTheDoor(r.Context(), offered, objectID, projects)
 	}
 	if err != nil || holds {
 		return objectID, holds, err
@@ -235,6 +235,22 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID st
 		return objectID, holds, err
 	}
 	return objectID, entersTheBase(r, offered, projects), nil
+}
+
+// environmentAtTheDoor juge l'environnement visé : du socle, ou qui contient
+// un service qui tient la porte (copie, retrait : R-A4-14, R-C2-11). Un verbe
+// qui nomme l'environnement par un champ du corps (TargetField) y range un
+// service, il n'agit pas sur lui : le service déclaré est jugé par ailleurs.
+// Une lecture en erreur ferme (refus 500, rien d'écrit).
+func (s *Server) environmentAtTheDoor(ctx context.Context, offered verb.Verb, environmentID string, projects []directory.Project) (bool, error) {
+	if offered.TargetField != "" {
+		return directory.EnvironmentOfTheBase(projects, environmentID), nil
+	}
+	inside, err := s.reader.ListDeclaredServices(ctx, directory.Filter{EnvironmentID: environmentID})
+	if err != nil {
+		return false, err
+	}
+	return directory.EnvironmentHoldsTheDoor(projects, inside, environmentID), nil
 }
 
 // serviceAtTheDoor juge le service visé, le même que la portée juge
