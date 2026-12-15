@@ -272,6 +272,15 @@ func TestR_SECULISTE_5_AContentRuleCatchesOnlyTheFilesThatNameTheTable(t *testin
 			contains: []string{"migrations/001_first.sql  <-"},
 		},
 		{
+			name: "a migration that drops the watched term is caught through the base version",
+			change: func(dir string) {
+				setup(dir)
+				writeSample(t, dir, "migrations/001_first.sql", "CREATE TABLE x;\n")
+			},
+			exit:     3,
+			contains: []string{"migrations/001_first.sql  <-", "arbitre : oui"},
+		},
+		{
 			name: "a deleted migration that never named the table is not caught",
 			change: func(dir string) {
 				setup(dir)

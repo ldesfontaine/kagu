@@ -45,14 +45,10 @@ type exposureResponse struct {
 }
 
 // Les champs de tiers de cette lecture (R-E2-10) : le nom d'un compte et le
-// commentaire d'une clé viennent de fichiers de la machine (source
-// « host_name »). Ports, protocoles, portées et empreintes sont bornés par
-// l'agent et le serveur : sans marque. Tant que la marque n'existe pas
-// (T11-02), un jeton ne les reçoit pas ; la personne les lit.
-const exposureThirdPartySource = "host_name"
-
-var exposureThirdPartyFields = []string{"ports[].account", "ssh.accounts[].name", "ssh.accounts[].keys[].comment"}
-
+// commentaire d'une clé viennent de fichiers de la machine. Le registre des
+// lectures les liste (host_name) et la réponse à un jeton les marque. Ports,
+// protocoles, portées et empreintes sont bornés par l'agent et le serveur :
+// sans marque.
 func (s *Server) getMachineExposure(w http.ResponseWriter, r *http.Request) {
 	machineID := r.PathValue("id")
 	keys, err := s.sshKeys.Machine(r.Context(), machineID)
@@ -77,9 +73,6 @@ func (s *Server) getMachineExposure(w http.ResponseWriter, r *http.Request) {
 		Ports:         httpx.ConvertAll(ports, exposurePortOf),
 		SSH:           sshReportOf(keys, recognized),
 	}
-	if _, byToken := apiTokenFrom(r.Context()); byToken {
-		response = withoutThirdPartyText(response)
-	}
 	s.writeAPI(w, http.StatusOK, response)
 }
 
@@ -97,25 +90,4 @@ func exposurePortOf(port exposure.Port) exposurePortJSON {
 		SeenCount:   port.SeenCount,
 		CollectedAt: port.CollectedAt,
 	}
-}
-
-// withoutThirdPartyText retire de la réponse les champs de
-// exposureThirdPartyFields.
-func withoutThirdPartyText(response exposureResponse) exposureResponse {
-	for index := range response.Ports {
-		response.Ports[index].Account = ""
-	}
-	accounts := make([]sshAccountJSON, 0, len(response.SSH.Accounts))
-	for _, account := range response.SSH.Accounts {
-		account.Name = ""
-		keys := make([]sshKeyJSON, 0, len(account.Keys))
-		for _, key := range account.Keys {
-			key.Comment = ""
-			keys = append(keys, key)
-		}
-		account.Keys = keys
-		accounts = append(accounts, account)
-	}
-	response.SSH.Accounts = accounts
-	return response
 }

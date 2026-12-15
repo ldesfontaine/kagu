@@ -2,13 +2,13 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/osupdate"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -85,7 +85,7 @@ func (b maintenanceBench) read(t *testing.T, bearer string) (maintenanceView, st
 		t.Fatalf("entretien : %d %s", got.Code, got.Body.String())
 	}
 	var view maintenanceView
-	decodeAPI(t, got, &view)
+	decodePlainAPI(t, got, &view)
 	return view, got.Body.String()
 }
 
@@ -200,37 +200,38 @@ func TestR_E1_8_ATokenReadsTheMaintenanceRouteAndNothingWritesIt(t *testing.T) {
 }
 
 // R-E1-10 : noms de paquets, versions et noyaux viennent de dépôts tiers :
-// déclarés champs de tiers (source systemd_unit), la personne les lit, un jeton
-// ne les reçoit pas tant que la marque n'existe pas (T11-02) ; les comptes
-// restent.
+// déclarés champs de tiers au registre (source systemd_unit), la personne les
+// lit tels quels, un jeton les reçoit marqués ; les comptes restent.
 func TestR_E1_10_ThirdPartyFieldsAreDeclaredAndNeverReachATokenUnmarked(t *testing.T) {
 	bench := newMaintenanceBench(t)
 	bench.send(t, freshReport(1))
 
-	if maintenanceThirdPartySource != "systemd_unit" {
-		t.Errorf("source %q, systemd_unit attendue", maintenanceThirdPartySource)
-	}
-	declared, _ := json.Marshal(maintenanceThirdPartyFields)
-	if string(declared) != `["packages[].name","packages[].from","packages[].to","kernel_running","kernel_installed"]` {
-		t.Errorf("champs de tiers déclarés : %s", declared)
-	}
-
-	// Témoin : la personne lit les trois.
+	// Témoin : la personne lit les trois, sans marque.
 	_, operatorBody := bench.read(t, "")
 	for _, witness := range []string{witnessPackage, witnessVersion, witnessKernel} {
 		if !strings.Contains(operatorBody, witness) {
 			t.Fatalf("la personne ne lit pas %q : %s", witness, operatorBody)
 		}
 	}
-
-	view, tokenBody := bench.read(t, bench.issueAPIToken(t, "lecteur"))
-	for _, witness := range []string{witnessPackage, witnessVersion, witnessKernel, "libc6", "2.36-9"} {
-		if strings.Contains(tokenBody, witness) {
-			t.Errorf("le jeton reçoit %q sans marque : %s", witness, tokenBody)
-		}
+	if strings.Contains(operatorBody, "untrusted") {
+		t.Errorf("la personne ne reçoit aucune marque : %s", operatorBody)
 	}
-	if view.Pending == nil || *view.Pending != 2 || view.Security == nil || *view.Security != 1 || len(view.Packages) != 2 || !view.Packages[0].Security {
-		t.Errorf("les comptes et le drapeau de sécurité, bornés, doivent rester : %+v", view)
+
+	path := "/api/machines/" + bench.machineID + "/maintenance"
+	got := callBearerWith(bench.Server, http.MethodGet, path, bench.issueAPIToken(t, "lecteur"), "")
+	for _, witness := range []string{witnessPackage, witnessVersion, witnessKernel} {
+		requireMarked(t, got, witness, untrusted.SystemdUnit)
+	}
+	var counts struct {
+		Pending  *int `json:"pending"`
+		Security *int `json:"security"`
+		Packages []struct {
+			Security bool `json:"security"`
+		} `json:"packages"`
+	}
+	decodeAPI(t, got, &counts)
+	if counts.Pending == nil || *counts.Pending != 2 || counts.Security == nil || *counts.Security != 1 || len(counts.Packages) != 2 || !counts.Packages[0].Security {
+		t.Errorf("les comptes et le drapeau de sécurité, bornés, doivent rester sans marque : %s", got.Body.String())
 	}
 }
 
