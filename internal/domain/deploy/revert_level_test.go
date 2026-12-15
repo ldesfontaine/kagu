@@ -199,10 +199,10 @@ func TestR_D2_13_OnlyImageVersionsAndDigestsStayAtLevel1(t *testing.T) {
 		}},
 		{"a published port", "units[app].ports", func(d *directory.ServiceDefinition) { d.Units[0].Ports = []string{"0.0.0.0:22:22"} }},
 		{"a container name", "units[app].container_name", func(d *directory.ServiceDefinition) { d.Units[0].ContainerName = "other" }},
-		{"a unit that comes back", "units[cache]", func(d *directory.ServiceDefinition) {
+		{"a unit that comes back", "units[cache].image", func(d *directory.ServiceDefinition) {
 			d.Units = append(d.Units, directory.UnitDefinition{ID: "u-cache", Name: "cache", Image: "redis", Version: "7"})
 		}},
-		{"a unit that goes away", "units[db]", func(d *directory.ServiceDefinition) { d.Units = d.Units[:1] }},
+		{"a unit that goes away", "units[db].image", func(d *directory.ServiceDefinition) { d.Units = d.Units[:1] }},
 		{"units in another order", "units", func(d *directory.ServiceDefinition) { d.Units[0], d.Units[1] = d.Units[1], d.Units[0] }},
 		{"a version with another repository", "units[app].image", func(d *directory.ServiceDefinition) {
 			d.Units[0].Image, d.Units[0].Version = "ghcr.io/x/cloud", "29.0.4"
