@@ -27,6 +27,7 @@ type declareBench struct {
 	blog        string
 	sso         string
 	proxy       string
+	proxyAside  string
 	blogEnv     string
 	socleEnv    string
 	blogDeclare directory.ServiceDefinition
@@ -66,6 +67,11 @@ func newDeclareBench(t *testing.T) *declareBench {
 		MachineID: remoteID, Name: "caddy", Nature: directory.NatureApplication, Origin: directory.OriginCompose, ComposeProject: "caddy",
 		EnvironmentID: bench.socleEnv,
 		Units:         []directory.UnitDefinition{{Name: "caddy", Image: "caddy", Version: "2.8"}},
+	})
+	bench.proxyAside = declare(directory.ServiceDefinition{
+		MachineID: remoteID, Name: "relay", Nature: directory.NatureInfra, Origin: directory.OriginCompose, ComposeProject: "relay",
+		EnvironmentID: bench.blogEnv, Provides: []directory.Capability{directory.CapabilityProxy},
+		Units: []directory.UnitDefinition{{Name: "relay", Image: "caddy", Version: "2.7"}},
 	})
 	bench.bearer, _ = server.issueWriteToken(t, "agent", verb.DeclareService)
 	bench.blogDeclare = bench.declaration(t, bench.blog)
@@ -343,6 +349,7 @@ func TestR_A4_14_NoTokenVerbReachesAServiceOfSocleOrThatProvidesProxyOrSSO(t *te
 	for _, bearer := range []string{b.bearer, limited} {
 		requireProtected(t, "the proxy of socle", b.update(bearer, b.proxy, versionOf(b.proxy)))
 		requireProtected(t, "a service that provides sso", b.update(bearer, b.sso, versionOf(b.sso)))
+		requireProtected(t, "a proxy outside the base", b.update(bearer, b.proxyAside, versionOf(b.proxyAside)))
 	}
 	// Seul le service en base tient ici la porte : le corps l'en sortirait.
 	outOfSocle := b.declaration(t, b.proxy)
