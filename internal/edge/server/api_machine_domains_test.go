@@ -331,14 +331,14 @@ func TestR_D5_23_ATokenWithoutTheVerbCannotSetADomain(t *testing.T) {
 // vps-1, l'autre sur vps-2, ont chacune leur route sur le seul proxy de leur
 // machine. Il éprouve R-D5-3/R-D5-12 (ARB-49, ARB-117) : l'ordre de chaque
 // service porte la route de ses seules adresses, vers sa seule machine. Les
-// adresses routed sont posées par le magasin : aucun geste ne les crée encore.
+// adresses naissent routed du geste, sur une machine qui porte le proxy.
 func TestR_D5_12_TwoAddressesOfOneDomainHaveTheirRouteOnTheirOwnMachineProxy(t *testing.T) {
 	server := newTestServer(t)
 	first := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
 	second := connectDeployMachine(t, server, "vps-2", secondRemoteID, "192.0.2.22")
 	third := connectDeployMachine(t, server, "vps-3", thirdRemoteID, "192.0.2.23")
-	wiki := routedService(t, server, remoteID, "wiki", "wiki.example.org")
-	docs := routedService(t, server, secondRemoteID, "docs", "docs.example.org")
+	wiki := routedService(t, server, first, remoteID, "wiki", "wiki.example.org")
+	docs := routedService(t, server, second, secondRemoteID, "docs", "docs.example.org")
 
 	for _, serviceID := range []string{wiki, docs} {
 		sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/deploy", map[string]any{})
@@ -349,6 +349,73 @@ func TestR_D5_12_TwoAddressesOfOneDomainHaveTheirRouteOnTheirOwnMachineProxy(t *
 	checkRouteOf(t, nextOrder(t, first), wiki, "wiki.example.org", docs, "docs.example.org")
 	checkRouteOf(t, nextOrder(t, second), docs, "docs.example.org", wiki, "wiki.example.org")
 	noOrderTo(t, third)
+}
+
+// R-D5-12 : une adresse ajoutée sur une machine qui porte le proxy de Kagu
+// déployé naît routed, vers l'unité qui écoute un port et ce port ; le
+// déploiement suivant porte l'adresse typée et la route (D5 §3).
+func TestR_D5_12_AnAddressOnAMachineWithTheProxyIsRouted(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	proxyDeployedOn(t, server, session, remoteID)
+	wiki := plainService(t, server, remoteID, "wiki")
+
+	address := addAddressTo(t, server, wiki, "wiki.example.org")
+	if address.Kind != directory.AddressRouted || address.UnitName != "app" || address.Port != 80 {
+		t.Fatalf("adresse %s vers %q:%d, routed vers app:80 attendu", address.Kind, address.UnitName, address.Port)
+	}
+	sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+wiki+"/actions/deploy", map[string]any{})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("deploy : %d %s", sent.Code, sent.Body.String())
+	}
+	params := paramsOf(t, nextOrder(t, session))
+	if len(params.Addresses) != 1 || params.Addresses[0].Host != "wiki.example.org" || params.Addresses[0].Unit != "app" || params.Addresses[0].Port != 80 {
+		t.Fatalf("adresses de l'ordre %+v, wiki.example.org vers app:80 attendu", params.Addresses)
+	}
+	if !strings.Contains(params.Route, "Host(`wiki.example.org`)") {
+		t.Fatalf("la route ne porte pas l'hôte :\n%s", params.Route)
+	}
+}
+
+// R-D5-13 : sans proxy déployé sur la machine, l'adresse naît checked, sans
+// unité ni port, et le déploiement ne porte ni adresse ni route : proxy absent,
+// proxy déclaré mais pas déployé, ou proxy sur une autre machine.
+func TestR_D5_13_AnAddressOnAMachineWithoutTheProxyIsChecked(t *testing.T) {
+	t.Run("no proxy", func(t *testing.T) {
+		server := newTestServer(t)
+		session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+		wiki := plainService(t, server, remoteID, "wiki")
+		requireCheckedAndUnrouted(t, server, session, wiki, addAddressTo(t, server, wiki, "wiki.example.org"))
+	})
+	t.Run("proxy not deployed", func(t *testing.T) {
+		server := newTestServer(t)
+		session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+		proxyDeclaredOn(t, server, remoteID)
+		wiki := plainService(t, server, remoteID, "wiki")
+		requireCheckedAndUnrouted(t, server, session, wiki, addAddressTo(t, server, wiki, "wiki.example.org"))
+	})
+	t.Run("proxy on another machine", func(t *testing.T) {
+		server := newTestServer(t)
+		session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+		second := connectDeployMachine(t, server, "vps-2", secondRemoteID, "192.0.2.22")
+		proxyDeployedOn(t, server, second, secondRemoteID)
+		wiki := plainService(t, server, remoteID, "wiki")
+		requireCheckedAndUnrouted(t, server, session, wiki, addAddressTo(t, server, wiki, "wiki.example.org"))
+	})
+}
+
+func requireCheckedAndUnrouted(t *testing.T, server *testServer, session *machine.Session, serviceID string, address directory.Address) {
+	t.Helper()
+	if address.Kind != directory.AddressChecked || address.UnitName != "" || address.Port != 0 {
+		t.Fatalf("adresse %s vers %q:%d, checked sans unité ni port attendu", address.Kind, address.UnitName, address.Port)
+	}
+	sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/deploy", map[string]any{})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("deploy : %d %s", sent.Code, sent.Body.String())
+	}
+	if params := paramsOf(t, nextOrder(t, session)); len(params.Addresses) != 0 || params.Route != "" {
+		t.Fatalf("l'ordre porte %+v et la route %q pour une adresse vérifiée seulement", params.Addresses, params.Route)
+	}
 }
 
 const thirdRemoteID = "33333333-4444-4555-8666-777777777777"
@@ -373,12 +440,54 @@ func connectDeployMachine(t *testing.T, server *testServer, name, id, address st
 	return session
 }
 
-// routedService déclare un service Compose rangé sur la machine, avec une
-// adresse routed vers son unité app.
-func routedService(t *testing.T, server *testServer, machineID, name, host string) string {
+// proxyDeclaredOn déclare le proxy de Kagu dans « socle » sur la machine, sans
+// le déployer.
+func proxyDeclaredOn(t *testing.T, server *testServer, machineID string) string {
 	t.Helper()
 	ctx := context.Background()
-	project, err := server.directory.CreateProject(ctx, directory.ProjectDefinition{Name: name})
+	projects, err := server.db.ListProjects(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseEnvironment := directory.BaseEnvironmentID(projects)
+	if baseEnvironment == "" {
+		base, err := server.directory.CreateProject(ctx, directory.ProjectDefinition{Name: directory.BaseProjectName})
+		if err != nil {
+			t.Fatal(err)
+		}
+		baseEnvironment = base.Environments[0].ID
+	}
+	proxy, err := server.directory.CreateService(ctx, directory.ServiceDefinition{
+		MachineID: machineID, Name: "proxy", Nature: directory.NatureInfra, Origin: directory.OriginCompose, ComposeProject: "proxy",
+		Provides: []directory.Capability{directory.CapabilityProxy}, EnvironmentID: baseEnvironment,
+		Units: []directory.UnitDefinition{{Name: "proxy", Image: "traefik", Version: "v3.5.3", Ports: []string{"80:80", "443:443"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proxy.ID
+}
+
+// proxyDeployedOn déclare le proxy sur la machine de la session et le déploie
+// par un ordre que la machine dit réussi, une fois : sans lui, une adresse n'y
+// naît pas routed (R-D5-13).
+func proxyDeployedOn(t *testing.T, server *testServer, session *machine.Session, machineID string) {
+	t.Helper()
+	services, err := server.db.ListDeclaredServices(context.Background(), directory.Filter{MachineID: machineID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directory.ProxyIsDeployed(services) {
+		return
+	}
+	deployWithVariables(t, server, session, proxyDeclaredOn(t, server, machineID), nil)
+}
+
+// plainService déclare un service Compose rangé sur la machine, sans adresse :
+// l'unité app écoute le port 80.
+func plainService(t *testing.T, server *testServer, machineID, name string) string {
+	t.Helper()
+	project, err := server.directory.CreateProject(context.Background(), directory.ProjectDefinition{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,14 +499,41 @@ func routedService(t *testing.T, server *testServer, machineID, name, host strin
 	}
 	var service declaredServiceJSON
 	decodeAPI(t, created, &service)
-	address := directory.Address{
-		ID: directory.AddressPrefix + name, ServiceID: service.ID, Host: host, Path: "/", UnitName: "app", Port: 80,
-		Kind: directory.AddressRouted, CreatedAt: time.Unix(1, 0),
+	return service.ID
+}
+
+// addAddressTo ajoute une adresse par le geste de la personne et rend
+// l'adresse écrite, relue en base.
+func addAddressTo(t *testing.T, server *testServer, serviceID, host string) directory.Address {
+	t.Helper()
+	added := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/addresses", map[string]any{"host": host})
+	if added.Code != http.StatusCreated {
+		t.Fatalf("address %s : %d %s", host, added.Code, added.Body.String())
 	}
-	if err := server.db.InsertAddress(ctx, address); err != nil {
+	addresses, err := server.db.ListAddresses(context.Background(), serviceID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return service.ID
+	for _, address := range addresses {
+		if address.Host == host {
+			return address
+		}
+	}
+	t.Fatalf("%s absent de %+v", host, addresses)
+	return directory.Address{}
+}
+
+// routedService déclare un service Compose rangé sur une machine qui porte le
+// proxy déployé, et lui ajoute une adresse par le geste : elle naît routed vers
+// son unité app (R-D5-12), sans ligne semée.
+func routedService(t *testing.T, server *testServer, session *machine.Session, machineID, name, host string) string {
+	t.Helper()
+	proxyDeployedOn(t, server, session, machineID)
+	id := plainService(t, server, machineID, name)
+	if address := addAddressTo(t, server, id, host); address.Kind != directory.AddressRouted {
+		t.Fatalf("l'adresse de %s est %s, routed attendu", name, address.Kind)
+	}
+	return id
 }
 
 // checkRouteOf : l'ordre déploie le service, sa route porte son hôte et aucun

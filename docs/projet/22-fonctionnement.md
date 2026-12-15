@@ -6528,7 +6528,12 @@ Une adresse est un **hôte et un chemin**, uniques sur toute l'installation
 (R-D5-2 : `UNIQUE(host, path)` en base en est le seul juge). À l'écran l'objet
 s'appelle **Adresse** (R-D5-10), onglet « Adresses » de la fiche du service.
 `kind` : `routed` (Kagu écrit la route : « La route d'un service ») ou `checked`
-(la route est tenue ailleurs, Kagu la vérifie seulement). Le verdict est une
+(la route est tenue ailleurs, Kagu la vérifie seulement). Le choix est fait à
+l'ajout, par `directory.AddAddress` : `routed` si le service est Compose, que sa
+machine porte le proxy de Kagu déployé et qu'**une seule unité** écoute un
+seul port TCP (`Service.RouteTarget` ; s'il y en a plusieurs, la seule qui
+rejoint le réseau du proxy, `join_proxy` ; au doute, `checked` : aucun port
+deviné). Le service qui tient la place du proxy n'est jamais `routed`. Le verdict est une
 lecture : il n'écrit rien sur une machine.
 
 **La migration `065`** donne une adresse `checked` à chaque `public_url` non vide
@@ -6554,7 +6559,7 @@ le champ `public_url` (le formulaire envoie `""`).
 | **Forme d'un hôte** | `shape.CanonicalHost` (`internal/kit/shape/host.go`), la seule | port et crochets retirés, minuscules, un point final retiré, labels RFC 1123, 253 octets, **ASCII seul** ; `""` pour ce qui n'est pas un hôte. `host.go` du serveur (`knownHost`), `machine.IsHostname`, `directory.AddressOfURL` et la configuration s'y fondent ; `TestOneDefinition_HostForm` refuse une autre écriture |
 | **Juge d'une adresse** | `directory.JudgeAddress`, le seul | forme (`address.host_invalid`, `address.path_invalid`), puis **hôte de `public_url`, quel que soit le chemin** (`address.host_reserved`, 409). Une personne, un jeton et, plus tard, `apply` passent par lui |
 | **Hôte tenu par un autre service** | `address_hosts.host`, clé primaire | `address.host_taken`, 409. La base juge, jamais un `SELECT` avant l'écriture : deux ajouts du même nom n'ont qu'un gagnant. `CheckAddress` le lit d'avance, pour qu'un jeton ne dépose pas une demande qui échouera |
-| **Verbes** | `service.address.add` (`POST …/services/{id}/addresses`, corps `host`, `path`), `service.address.remove` (`DELETE …/addresses/{address}`) | écriture en base seule : l'adresse est `checked` ; aucun geste ne crée encore une adresse `routed` (son unité et son port), seule à partir avec l'ordre (« La route d'un service »). `add` est **borné** (R-D5-16) : par jeton, de **niveau 1** pour un hôte strictement sous le domaine de base de la machine du service (labels entiers : `evilapps.example.org` n'est pas sous `apps.example.org`, le domaine lui-même non plus), de **niveau 2** sinon ou sans domaine de base ; le niveau se juge avant la demande (`shape.IsBelow`) ; le refus de nom vient **avant** la demande |
+| **Verbes** | `service.address.add` (`POST …/services/{id}/addresses`, corps `host`, `path`), `service.address.remove` (`DELETE …/addresses/{address}`) | écriture en base seule : l'adresse naît `routed` (unité et port, `RouteTarget`) quand la machine du service porte le proxy de Kagu **déployé** (`directory.ProxyIsDeployed`), `checked` sans unité ni port sinon (R-D5-12, R-D5-13) ; seule la `routed` part avec l'ordre (« La route d'un service »). `add` est **borné** (R-D5-16) : par jeton, de **niveau 1** pour un hôte strictement sous le domaine de base de la machine du service (labels entiers : `evilapps.example.org` n'est pas sous `apps.example.org`, le domaine lui-même non plus), de **niveau 2** sinon ou sans domaine de base ; le niveau se juge avant la demande (`shape.IsBelow`) ; le refus de nom vient **avant** la demande |
 | **Nom accentué** | — | refusé : il s'écrit en `xn--` (le proxy reçoit le `Host` du navigateur en punycode). Une `public_url` non ASCII ou avec `user@` est refusée au chargement de la configuration |
 
 Le coût : un nom accentué se saisit en `xn--`. Brancher `idna` plus tard
@@ -9779,8 +9784,11 @@ santé bonne. Aucun droit nouveau : `docker.deploy` et `docker.update` le couvre
 
 Une route qui ne s'écrit pas (pas de proxy géré, dossier non marqué, route fixe
 illisible, disque) ne fait pas échouer l'ordre : le service tourne, la sortie dit
-`route not written` et le verdict de l'adresse la montre. **Coûts** : aucun geste
-ne crée encore une adresse `routed` (son unité et son port) ; un retour ne réécrit
+`route not written` et le verdict de l'adresse la montre. **Coûts** : une adresse née `checked` (proxy pas encore
+déployé) le reste, y compris après le déploiement du proxy ; l'ajout d'une adresse
+ne pose pas `join_proxy` sur l'unité (D1 le dit « posé par D5 » : écart noté,
+à décider par Lucas) : sans lui, la route est écrite mais le proxy ne joint pas
+l'unité ; un retour ne réécrit
 pas les adresses en base, le redéploiement suivant renvoie celles d'aujourd'hui ;
 une machine dont le proxy a été déployé avant T07-07 n'a pas de dossier marqué
 jusqu'à son redéploiement ; tout agent d'avant @6 ne déploie plus rien jusqu'à
@@ -9851,8 +9859,8 @@ est pris (`ports_taken`), rien n'est installé et la fiche de la machine dit
 « Proxy déjà en place » à la place du bouton. **Rien de plus n'est stocké** : la
 note est la raison du jugement de `proxymodel.Judge`, relue à chaque lecture
 (donc perdue au redémarrage de `serve` tant que l'agent n'a pas redit ses ports).
-Toute adresse ajoutée à un service est `checked` (`directory.AddAddress`) : Kagu
-la vérifie, il n'écrit aucune route. La fiche du service rend, pour chaque
+Une adresse ajoutée à un service d'une machine sans proxy de Kagu déployé est `checked`
+(`directory.AddAddress`) : Kagu la vérifie, il n'écrit aucune route. La fiche du service rend, pour chaque
 adresse `checked`, la route à coller (`addresses[].route`, fiche seulement :
 fermée aux jetons avec elle, absente de la liste) :
 
