@@ -56,6 +56,7 @@ func init() {
 		{ID: "alert.channels.list", Route: "GET /api/alerts/channels", Token: true},
 		{ID: "audit.read", Route: "GET /api/audit", Token: true},
 		{ID: "actions.list", Route: "GET /api/actions", Token: true},
+		{ID: "run.read", Route: "GET /api/actions/{id}", Token: true},
 		{ID: "agent.updates.read", Route: "GET /api/agent-updates", Token: true},
 		{ID: "backup.overview.read", Route: "GET /api/backups/overview", Token: true},
 		{ID: "backup.runs.list", Route: "GET /api/backups/runs", Token: true},

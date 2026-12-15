@@ -42,12 +42,22 @@ func CreatableScopes() []Scope {
 	return []Scope{ScopeRead, ScopeWrite}
 }
 
+// Usage dit à quoi sert un jeton : un agent IA, ou une intégration continue
+// qui ne déploie qu'un service (D8).
+type Usage string
+
+const (
+	UsageAgent Usage = "agent"
+	UsageCI    Usage = "ci"
+)
+
 // Token est un jeton stocké haché.
 type Token struct {
 	ID         string
 	Hash       string
 	Prefix     string
 	Scope      Scope
+	Usage      Usage
 	Name       string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
@@ -154,6 +164,8 @@ func (t Token) Masked() string {
 type Request struct {
 	Name  string
 	Scope Scope
+	// Usage vide vaut agent.
+	Usage Usage
 	Days  *int
 	// Les verbes cochés : réservés à la portée write, tous connus du
 	// registre.
@@ -166,11 +178,14 @@ var (
 	ErrNotFound = errors.New("api token: not found")
 	// Inconnu, révoqué (donc effacé) ou échu : le même refus, rien ne dit à
 	// qui présente un jeton ce qu'il a deviné.
-	ErrInvalid            = errors.New("api token: invalid")
-	ErrNameInvalid        = refusal.Invalid("api_token.name_invalid", "api token: name invalid")
-	ErrTooMany            = refusal.Invalid("api_token.too_many", "api token: too many tokens")
-	ErrNameTaken          = refusal.Conflict("api_token.name_taken", "api token: name already used by a live token")
-	ErrScopeInvalid       = refusal.Invalid("api_token.scope_invalid", "api token: scope invalid")
+	ErrInvalid      = errors.New("api token: invalid")
+	ErrNameInvalid  = refusal.Invalid("api_token.name_invalid", "api token: name invalid")
+	ErrTooMany      = refusal.Invalid("api_token.too_many", "api token: too many tokens")
+	ErrNameTaken    = refusal.Conflict("api_token.name_taken", "api token: name already used by a live token")
+	ErrScopeInvalid = refusal.Invalid("api_token.scope_invalid", "api token: scope invalid")
+	ErrUsageInvalid = refusal.Invalid("api_token.usage_invalid", "api token: usage invalid")
+	// Un jeton de CI n'a qu'une forme (R-D8-4).
+	ErrCIShape            = refusal.Invalid("api_token.ci_shape", "api token: a CI token is write, carries service.deploy alone and is limited to one service")
 	ErrLifetimeInvalid    = refusal.Invalid("api_token.lifetime_invalid", "api token: lifetime invalid")
 	ErrVerbUnknown        = refusal.Invalid("api_token.verb_unknown", "api token: verb unknown")
 	ErrVerbsNeedWrite     = refusal.Invalid("api_token.verbs_need_write", "api token: verbs need the write scope")
@@ -311,6 +326,27 @@ func (s *Service) environmentsOf(ctx context.Context, requested Reach, reach *Re
 			}
 		}
 		slices.Sort(reach.Services)
+	}
+	return nil
+}
+
+// usageOf lit l'usage demandé : vide vaut agent.
+func usageOf(requested Usage) (Usage, error) {
+	switch requested {
+	case "", UsageAgent:
+		return UsageAgent, nil
+	case UsageCI:
+		return UsageCI, nil
+	}
+	return "", ErrUsageInvalid
+}
+
+// judgeCIShape dit si le jeton est de la seule forme d'un jeton de CI
+// (R-D8-4) : en écriture, le verbe service.deploy et lui seul, un service et
+// lui seul. L'échéance est déjà bornée à 90 jours par expiryOf.
+func judgeCIShape(scope Scope, verbs []string, reach Reach) error {
+	if scope != ScopeWrite || !slices.Equal(verbs, []string{verb.DeployService}) || !reach.OnlyServices || len(reach.Services) != 1 {
+		return ErrCIShape
 	}
 	return nil
 }

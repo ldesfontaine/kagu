@@ -7,11 +7,15 @@ import { route } from "./routes";
 // quand tout se relit. Le jeton n'y figure que masqué ; le clair ne sort
 // qu'à sa création.
 
+export type APITokenUsage = "agent" | "ci";
+
 export interface APIToken {
   id: string;
   name: string;
   masked: string;
   scope: "read" | "write";
+  // À quoi il sert : un agent IA, ou une intégration continue (D8).
+  usage: APITokenUsage;
   // Les verbes déclenchés et les cases de lecture cochées, vide pour une
   // lecture ou une écriture sans case cochée.
   verbs: string[];
@@ -108,6 +112,8 @@ export interface APITokenRequest extends ReachRequest {
   name: string;
   expires_in_days: number;
   scope: APITokenScope;
+  // Absent : un agent IA.
+  usage?: APITokenUsage;
   verbs?: string[];
 }
 

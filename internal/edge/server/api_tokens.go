@@ -696,6 +696,7 @@ type apiTokenJSON struct {
 	Name       string     `json:"name"`
 	Masked     string     `json:"masked"`
 	Scope      string     `json:"scope"`
+	Usage      string     `json:"usage"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
@@ -799,6 +800,7 @@ type apiTokenCreated struct {
 type apiTokenRequest struct {
 	Name          string `json:"name"`
 	Scope         string `json:"scope,omitempty"`
+	Usage         string `json:"usage,omitempty"`
 	ExpiresInDays *int   `json:"expires_in_days,omitempty"`
 	// Les verbes cochés, pour la portée write seule, et les cases de lecture,
 	// pour toute portée.
@@ -810,7 +812,7 @@ type apiTokenRequest struct {
 func apiTokenToJSON(token apitoken.Token) apiTokenJSON {
 	reach := tokenReachToJSON(token.Reach)
 	return apiTokenJSON{
-		ID: token.ID, Name: token.Name, Masked: token.Masked(), Scope: string(token.Scope),
+		ID: token.ID, Name: token.Name, Masked: token.Masked(), Scope: string(token.Scope), Usage: string(token.Usage),
 		CreatedAt: token.CreatedAt.UTC(), ExpiresAt: token.ExpiresAt.UTC(), LastUsedAt: httpx.TimeOrNil(token.LastUsedAt),
 		NarrowedAt: httpx.TimeOrNil(token.NarrowedAt),
 		Verbs:      orEmpty(token.Verbs), Machines: reach.Machines, Guests: reach.Guests,
@@ -864,7 +866,7 @@ func (s *Server) createAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cleartext, token, err := s.apiTokens.Create(r.Context(), apitoken.Request{
-		Name: request.Name, Scope: apitoken.Scope(request.Scope), Days: request.ExpiresInDays, Verbs: request.Verbs,
+		Name: request.Name, Scope: apitoken.Scope(request.Scope), Usage: apitoken.Usage(request.Usage), Days: request.ExpiresInDays, Verbs: request.Verbs,
 		Reach: request.reach(),
 	})
 	if s.failed(w, r, err, nil) {

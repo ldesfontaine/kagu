@@ -3,6 +3,7 @@ package directory_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -432,6 +433,37 @@ func TestR_C2_11_ACopyDeclaresNothingTheSourceDoesNot(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// R-D5-20 : copier ne change la case « Ne pas indexer » d'aucune adresse
+// de la source ; seules les adresses de la copie naissent cochées.
+func TestR_D5_20_CopyingAnEnvironmentChangesTheBoxOfNoAddress(t *testing.T) {
+	b := newCopyBench(t)
+	ctx := context.Background()
+	docs, err := b.directory.AddAddress(ctx, b.wiki.ID, directory.AddressRequest{Host: "docs." + baseOne, Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.directory.SetAddressNoIndex(ctx, b.wiki.ID, docs.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	before, err := b.db.ListAddresses(ctx, b.wiki.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 2 || before[0].NoIndex == before[1].NoIndex {
+		t.Fatalf("source addresses must hold one ticked and one unticked box: %+v", before)
+	}
+
+	b.copyTo(t, "staging", "")
+
+	after, err := b.db.ListAddresses(ctx, b.wiki.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("source addresses changed by the copy:\nbefore %+v\nafter  %+v", before, after)
 	}
 }
 
