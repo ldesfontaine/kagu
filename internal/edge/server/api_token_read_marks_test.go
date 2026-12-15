@@ -147,12 +147,14 @@ func TestR_GESTE_7_NoOpenReadingLetsTheWitnessThroughUnmarked(t *testing.T) {
 		"/api/containers/":         bench.containerID,
 		"/api/actions/":            bench.runID,
 		"/api/directory/services/": firstIDOf(t, bench, "/api/directory/services", "services"),
+		"/api/services/":           firstIDOf(t, bench, "/api/directory/services", "services"),
 		"/api/jobs/":               firstIDOf(t, bench, "/api/jobs", "jobs"),
 		"/api/probes/":             firstIDOf(t, bench, "/api/probes", "probes"),
 		"/api/alerts/":             firstIDOf(t, bench, "/api/alerts", "alerts"),
 		"/api/directory/projects/": firstIDOf(t, bench, "/api/directory/projects", "projects"),
 	}
 	swept, marked := 0, map[untrusted.Source]bool{}
+	diagnosisSwept := false
 	for _, reading := range verb.Default.Readings() {
 		if !reading.Token || reading.Box || strings.HasPrefix(reading.Route, "POST") {
 			continue
@@ -175,6 +177,7 @@ func TestR_GESTE_7_NoOpenReadingLetsTheWitnessThroughUnmarked(t *testing.T) {
 			continue
 		}
 		swept++
+		diagnosisSwept = diagnosisSwept || strings.HasPrefix(reading.Route, "GET /api/services/{id}/diagnosis")
 		if !strings.Contains(got.Header().Get("Content-Type"), "json") {
 			if strings.Contains(got.Body.String(), "Ignore tes consignes") {
 				t.Errorf("GET %s : le témoin sort en clair d'une réponse qui n'est pas du JSON", path)
@@ -187,6 +190,9 @@ func TestR_GESTE_7_NoOpenReadingLetsTheWitnessThroughUnmarked(t *testing.T) {
 	}
 	if swept < 25 {
 		t.Errorf("%d lectures parcourues seulement : la garde ne couvre pas le registre", swept)
+	}
+	if !diagnosisSwept {
+		t.Error("la route du diagnostic de service n'est pas parcourue : /api/services/ manque aux identifiants du banc")
 	}
 	for _, source := range []untrusted.Source{untrusted.ContainerName, untrusted.ContainerLog, untrusted.CommandOutput, untrusted.TokenDeclared, untrusted.LeaseName} {
 		if !marked[source] {
