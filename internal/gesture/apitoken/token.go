@@ -289,7 +289,7 @@ func (s *Service) reachOf(ctx context.Context, scope Scope, requested Reach) (Re
 }
 
 // environmentsOf juge les environnements puis les services demandés : tous
-// connus, ni environnement ni service du socle, chaque service dans un
+// connus, ni environnement du socle ni service qui tient la porte, chaque service dans un
 // environnement de la liste quand elle limite.
 func (s *Service) environmentsOf(ctx context.Context, requested Reach, reach *Reach) error {
 	if reach.OnlyEnvironment {
@@ -312,21 +312,17 @@ func (s *Service) environmentsOf(ctx context.Context, requested Reach, reach *Re
 	}
 	if reach.OnlyServices {
 		for _, id := range requested.Services {
-			environmentID, exists, err := s.store.ServiceEnvironment(ctx, id)
+			state, err := s.store.ServiceState(ctx, id)
 			if err != nil {
 				return err
 			}
-			if !exists {
+			if !state.Exists {
 				return ErrServiceUnknown
 			}
-			state, err := s.store.EnvironmentState(ctx, environmentID)
-			if err != nil {
-				return err
-			}
-			if state.InTheBase {
+			if state.HoldsTheDoor {
 				return ErrBaseOutOfReach
 			}
-			if !reach.AllowsEnvironment(environmentID) {
+			if !reach.AllowsEnvironment(state.EnvironmentID) {
 				return ErrServiceOutsideEnvironments
 			}
 			if !slices.Contains(reach.Services, id) {

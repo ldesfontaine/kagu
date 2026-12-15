@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,15 +210,21 @@ func TestR_A4_5_TheReachIsJudgedAtCreation(t *testing.T) {
 		Units:         []directory.UnitDefinition{{Name: "caddy", Image: "caddy", Version: "2", ContainerName: "caddy"}},
 		EnvironmentID: bench.base,
 	}).ID
+	proxyOutside := bench.createService(t, directory.ServiceDefinition{
+		MachineID: machine.LocalID, Name: "caddy", Nature: directory.NatureInfra, Origin: directory.OriginContainer,
+		Units:         []directory.UnitDefinition{{Name: "edge", Image: "caddy", Version: "2", ContainerName: "edge"}},
+		EnvironmentID: bench.production, Provides: []directory.Capability{directory.CapabilityProxy},
+	}).ID
 	for name, c := range map[string]struct {
 		scope apitoken.Scope
 		reach apitoken.Reach
 		want  error
 	}{
-		"a base service":      {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{baseService}}, apitoken.ErrBaseOutOfReach},
-		"unknown environment": {apitoken.ScopeWrite, environmentReach("env_inconnu"), apitoken.ErrEnvironmentUnknown},
-		"the base":            {apitoken.ScopeWrite, environmentReach(bench.production, bench.base), apitoken.ErrBaseOutOfReach},
-		"unknown service":     {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{"svc_inconnu"}}, apitoken.ErrServiceUnknown},
+		"a proxy outside the base": {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{proxyOutside}}, apitoken.ErrBaseOutOfReach},
+		"a base service":           {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{baseService}}, apitoken.ErrBaseOutOfReach},
+		"unknown environment":      {apitoken.ScopeWrite, environmentReach("env_inconnu"), apitoken.ErrEnvironmentUnknown},
+		"the base":                 {apitoken.ScopeWrite, environmentReach(bench.production, bench.base), apitoken.ErrBaseOutOfReach},
+		"unknown service":          {apitoken.ScopeWrite, apitoken.Reach{OnlyServices: true, Services: []string{"svc_inconnu"}}, apitoken.ErrServiceUnknown},
 		"service outside": {apitoken.ScopeWrite, apitoken.Reach{OnlyEnvironment: true, Environments: []string{bench.production},
 			OnlyServices: true, Services: []string{bench.stagingWeb}}, apitoken.ErrServiceOutsideEnvironments},
 		"a reach on a read token": {apitoken.ScopeRead, environmentReach(bench.production), apitoken.ErrReachNeedsWrite},
@@ -228,6 +235,17 @@ func TestR_A4_5_TheReachIsJudgedAtCreation(t *testing.T) {
 	}
 	if tokens, _ := bench.apiTokens.List(context.Background()); len(tokens) != 0 {
 		t.Errorf("a refused request left %d token(s)", len(tokens))
+	}
+	// La liste à cocher n'offre ni le service du socle ni le proxy rangé ailleurs.
+	var offered apiTokensResponse
+	decodeAPI(t, callAPI(bench.Server, http.MethodGet, "/api/settings/api-tokens", nil), &offered)
+	for _, service := range offered.Services {
+		if service.ID == proxyOutside || service.ID == baseService {
+			t.Errorf("the reach offers %s, which holds the door", service.ID)
+		}
+	}
+	if !slices.ContainsFunc(offered.Services, func(service reachServiceJSON) bool { return service.ID == bench.web }) {
+		t.Errorf("the reach does not offer an ordinary service: %+v", offered.Services)
 	}
 	// Par l'API : la clé du refus est celle du catalogue.
 	got := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{

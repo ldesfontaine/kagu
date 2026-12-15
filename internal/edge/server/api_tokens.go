@@ -922,7 +922,8 @@ func (s *Server) setAPITokenReach(w http.ResponseWriter, r *http.Request) {
 }
 
 // reachChoices rend les environnements et les services que la liste à cocher
-// offre : ceux de l'annuaire, hors socle, les services rangés seulement.
+// offre : ceux de l'annuaire, hors socle, les services rangés seulement, sans
+// ceux qui tiennent la porte où qu'ils soient rangés (R-A4-14).
 func (s *Server) reachChoices(ctx context.Context) ([]reachEnvironmentJSON, []reachServiceJSON, error) {
 	projects, err := s.reader.ListProjects(ctx)
 	if err != nil {
@@ -943,6 +944,9 @@ func (s *Server) reachChoices(ctx context.Context) ([]reachEnvironmentJSON, []re
 	}
 	services := []reachServiceJSON{}
 	for _, service := range declared {
+		if service.Definition().HoldsTheDoor(projects) {
+			continue
+		}
 		if slices.ContainsFunc(environments, func(offered reachEnvironmentJSON) bool { return offered.ID == service.EnvironmentID }) {
 			services = append(services, reachServiceJSON{ID: service.ID, Name: service.Name, EnvironmentID: service.EnvironmentID})
 		}

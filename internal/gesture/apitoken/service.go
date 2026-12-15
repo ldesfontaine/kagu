@@ -28,9 +28,8 @@ type Store interface {
 	MachineExists(ctx context.Context, id string) (bool, error)
 	// EnvironmentState juge les environnements d'une portée.
 	EnvironmentState(ctx context.Context, id string) (EnvironmentState, error)
-	// ServiceEnvironment rend l'environnement d'un service déclaré, vide s'il
-	// n'est rangé nulle part ; exists dit si le service existe.
-	ServiceEnvironment(ctx context.Context, id string) (environmentID string, exists bool, err error)
+	// ServiceState juge les services d'une portée.
+	ServiceState(ctx context.Context, id string) (ServiceState, error)
 	// UpdateAPITokenReach remplace la portée du jeton.
 	UpdateAPITokenReach(ctx context.Context, id string, reach Reach) error
 }
@@ -40,6 +39,15 @@ type Store interface {
 type EnvironmentState struct {
 	Exists    bool
 	InTheBase bool
+}
+
+// ServiceState dit si un service déclaré existe, où il est rangé (vide s'il
+// n'est rangé nulle part) et s'il tient la porte, que nul jeton ne reçoit
+// (R-A4-14) : le store le juge par directory.ServiceDefinition.HoldsTheDoor.
+type ServiceState struct {
+	Exists        bool
+	EnvironmentID string
+	HoldsTheDoor  bool
 }
 
 type Service struct {
