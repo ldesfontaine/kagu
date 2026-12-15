@@ -714,6 +714,13 @@ func (r *upgradeRun) updateAgentPolicy(context.Context) (step.State, string, err
 	if gateCopied {
 		done = append(done, r.text.Get("upgrade.gate_copied"))
 	}
+	legacyRemoved, err := agent.RemoveLegacyVzdumpGate(r.paths.system)
+	if err != nil {
+		return "", "", err
+	}
+	if len(legacyRemoved) > 0 {
+		done = append(done, r.text.Get("upgrade.legacy_gate_removed"))
+	}
 	laid, waiting, err := r.layDatabaseRight()
 	if err != nil {
 		return "", "", err

@@ -144,10 +144,11 @@ func (r *setupRun) chooseAccess(proxy, sso string) error {
 	if r.proxy == "" {
 		r.proxy = r.state.Proxy
 	}
-	// Le proxy géré en SSO écrit une route qui cite le secret, que seul T06-33
-	// remplit : refusé avant tout geste, le refus s'enlève avec T06-33.
+	// Le premier déploiement du proxy précède l'écriture de l'.env que sa route
+	// cite : l'agent refuserait le secret absent. Refusé avant tout geste, le
+	// refus s'enlève avec FIX-T0711-SSO-ORDRE.
 	if sso != "" && r.proxy != proxyExisting {
-		return &refusal{message: r.text.Get("setup.sso_needs_file_refs")}
+		return &refusal{message: r.text.Get("setup.sso_needs_proxy_env")}
 	}
 	return nil
 }

@@ -9,7 +9,7 @@ export function CapturedLines({ capture }: { capture: DiagnosisCapture }) {
   const t = useT();
   return (
     <span className="stack">
-      <PlainText source={t("diagnosis.source_container_log", capture.unit)} text={capture.lines.join("\n")} />
+      <PlainText source={t("diagnosis.source_container_log", capture.unit.text)} text={capture.lines.map((line) => line.text).join("\n")} />
       <span className="secondary muted">
         {formatClock(capture.captured_at)}
         {capture.truncated && ` · ${t("diagnosis.capture_truncated")}`}
@@ -23,7 +23,7 @@ export function CapturedLines({ capture }: { capture: DiagnosisCapture }) {
 export function latestCapturePerUnit(captures: readonly DiagnosisCapture[]): DiagnosisCapture[] {
   const latest: DiagnosisCapture[] = [];
   for (const capture of captures) {
-    if (!latest.some((kept) => kept.unit === capture.unit)) {
+    if (!latest.some((kept) => kept.unit.text === capture.unit.text)) {
       latest.push(capture);
     }
   }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
 // FullPercent : un montage qui dépasse ce pourcentage est dit plein ; il
@@ -26,12 +27,12 @@ type Disk struct {
 
 // Mount : un montage, en octets.
 type Mount struct {
-	MountPoint  string `json:"mount_point"`
-	Used        int64  `json:"used"`
-	Free        int64  `json:"free"`
-	Total       int64  `json:"total"`
-	UsedPercent int    `json:"used_percent"`
-	Full        bool   `json:"full"`
+	MountPoint  untrusted.Text `json:"mount_point"`
+	Used        int64          `json:"used"`
+	Free        int64          `json:"free"`
+	Total       int64          `json:"total"`
+	UsedPercent int            `json:"used_percent"`
+	Full        bool           `json:"full"`
 }
 
 func diskOf(ctx context.Context, sources Sources, found machine.Status) (Disk, error) {
@@ -51,7 +52,7 @@ func diskOf(ctx context.Context, sources Sources, found machine.Status) (Disk, e
 	disk := notObserved
 	disk.State, disk.Fresh = StateObserved, current.Available
 	for _, volume := range reading.Disks {
-		mount := Mount{MountPoint: volume.MountPoint, Used: volume.Used, Free: max(volume.Total-volume.Used, 0), Total: volume.Total}
+		mount := Mount{MountPoint: marked(untrusted.HostName, volume.MountPoint, sources.Catalog), Used: volume.Used, Free: max(volume.Total-volume.Used, 0), Total: volume.Total}
 		if volume.Total > 0 {
 			mount.UsedPercent = int(volume.Used * 100 / volume.Total)
 			mount.Full = volume.Used*100 > volume.Total*FullPercent

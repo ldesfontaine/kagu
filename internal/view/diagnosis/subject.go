@@ -1,6 +1,10 @@
 package diagnosis
 
-import "github.com/ldesfontaine/kagu/internal/fact/machine"
+import (
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
+)
 
 // Subject : la machine. Son nom est celui que la personne a posé ; le nom
 // d'hôte, le système et la version de l'agent viennent de la machine
@@ -19,27 +23,29 @@ type Labels struct {
 	Role string `json:"role"`
 }
 
-// Field est un texte qui peut manquer : observed et son texte, not_observed
-// quand la machine ne l'a pas dit.
+// Field est un texte de tiers qui peut manquer : observed et son texte
+// marqué, not_observed quand la machine ne l'a pas dit.
 type Field struct {
-	State string `json:"state"`
-	Text  string `json:"text,omitempty"`
+	State string          `json:"state"`
+	Text  *untrusted.Text `json:"text,omitempty"`
 }
 
-func subjectOf(found machine.Status) Subject {
+func subjectOf(found machine.Status, catalog lang.Catalog) Subject {
 	return Subject{
 		ID:           found.ID,
 		Name:         found.Name,
 		Labels:       Labels{Role: string(found.Role)},
-		Hostname:     fieldOf(found.Hostname),
-		OS:           fieldOf(found.OS),
-		AgentVersion: fieldOf(found.Agent.Version),
+		Hostname:     fieldOf(found.Hostname, catalog),
+		OS:           fieldOf(found.OS, catalog),
+		AgentVersion: fieldOf(found.Agent.Version, catalog),
 	}
 }
 
-func fieldOf(text string) Field {
+// fieldOf : ce que la machine dit d'elle-même sort sous la source host_name
+// (R-G1-4).
+func fieldOf(text string, catalog lang.Catalog) Field {
 	if text == "" {
 		return Field{State: StateNotObserved}
 	}
-	return Field{State: StateObserved, Text: text}
+	return Field{State: StateObserved, Text: markedIfAny(untrusted.HostName, text, catalog)}
 }

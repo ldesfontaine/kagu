@@ -13,6 +13,7 @@ const request: VerbRequest = {
   object: { id: "m1", name: "nas" },
   token_name: "agent",
   on_behalf_of: "alice",
+  erases: false,
   body: {},
   fields: [],
   declaration: null,

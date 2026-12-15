@@ -13,7 +13,7 @@ func init() {
 	Default.MustRegister(Verb{
 		ID: "machine.delete", Route: "DELETE /api/machines/{id}", Params: []string{"id"}, Body: []string{"keep_history"}, Target: TargetMachine,
 		Label: "api_token.verb_machine_delete", Summary: "api_token.verb_machine_delete_text",
-		Level: 2, Token: true, Audit: audit.MachineDelete,
+		Level: 2, Token: true, Erases: true, Audit: audit.MachineDelete,
 	})
 }
 

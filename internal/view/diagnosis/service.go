@@ -10,7 +10,9 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -64,6 +66,7 @@ type ServiceSources struct {
 	Engines    EnginesSource
 	Gaps       GapsSource
 	Now        time.Time
+	Catalog    lang.Catalog
 }
 
 // Audience : ce que le lecteur ne reçoit pas. Une session reçoit tout.
@@ -131,21 +134,21 @@ type ServiceGesture struct {
 
 // StepLine : une étape cochée ; Detail est le texte de l'agent.
 type StepLine struct {
-	Key    string    `json:"key"`
-	State  string    `json:"state"`
-	Detail string    `json:"detail,omitempty"`
-	At     time.Time `json:"at"`
+	Key    string          `json:"key"`
+	State  string          `json:"state"`
+	Detail *untrusted.Text `json:"detail,omitempty"`
+	At     time.Time       `json:"at"`
 }
 
 // Version : la dernière version du service (D2).
 type Version struct {
-	State        string     `json:"state"`
-	Number       int        `json:"number,omitempty"`
-	Label        string     `json:"label,omitempty"`
-	ReleaseState string     `json:"release_state,omitempty"`
-	Reason       string     `json:"reason,omitempty"`
-	RequestedAt  time.Time  `json:"requested_at,omitzero"`
-	SettledAt    *time.Time `json:"settled_at"`
+	State        string          `json:"state"`
+	Number       int             `json:"number,omitempty"`
+	Label        *untrusted.Text `json:"label,omitempty"`
+	ReleaseState string          `json:"release_state,omitempty"`
+	Reason       *untrusted.Text `json:"reason,omitempty"`
+	RequestedAt  time.Time       `json:"requested_at,omitzero"`
+	SettledAt    *time.Time      `json:"settled_at"`
 }
 
 // Health : la santé de chaque unité, ce que Docker en dit.
@@ -170,14 +173,15 @@ type Logs struct {
 }
 
 // Capture : les dernières lignes d'une unité, déjà masquées par l'agent
-// (R-G1-3). Les lignes sont du texte de tiers.
+// (R-G1-3). Chaque ligne est du texte de tiers, sous la source container_log
+// (R-G1-4).
 type Capture struct {
-	Unit       string    `json:"unit"`
-	Reason     string    `json:"reason"`
-	CapturedAt time.Time `json:"captured_at"`
-	Lines      []string  `json:"lines"`
-	Truncated  bool      `json:"truncated"`
-	Masking    string    `json:"masking"`
+	Unit       untrusted.Text   `json:"unit"`
+	Reason     string           `json:"reason"`
+	CapturedAt time.Time        `json:"captured_at"`
+	Lines      []untrusted.Text `json:"lines"`
+	Truncated  bool             `json:"truncated"`
+	Masking    string           `json:"masking"`
 }
 
 // VariablesMissing : les variables obligatoires que le dossier du service n'a
@@ -229,10 +233,10 @@ func Service(ctx context.Context, sources ServiceSources, audience Audience, ser
 	if document.Gesture, document.Orders, err = serviceGestureOf(ctx, sources, serviceID); err != nil {
 		return ServiceDocument{}, err
 	}
-	if document.Version, err = versionOf(ctx, sources.Releases, serviceID); err != nil {
+	if document.Version, err = versionOf(ctx, sources.Releases, serviceID, sources.Catalog); err != nil {
 		return ServiceDocument{}, err
 	}
-	if document.Logs, err = logsOf(ctx, sources.Captures, serviceID, audience); err != nil {
+	if document.Logs, err = logsOf(ctx, sources.Captures, serviceID, audience, sources.Catalog); err != nil {
 		return ServiceDocument{}, err
 	}
 	if document.Alerts, err = alertsOf(ctx, sources.Alerts, alert.Filter{ObjectKind: alert.ObjectService, ObjectID: serviceID}); err != nil {
@@ -301,7 +305,7 @@ func variablesMissingOf(service directory.Service) VariablesMissing {
 // serviceGestureOf : le dernier ordre du service avec ses étapes, le dernier
 // qui ait échoué, et les ordres plus anciens (l'historique).
 func serviceGestureOf(ctx context.Context, sources ServiceSources, serviceID string) (ServiceGesture, Orders, error) {
-	orders, inProgress, err := ordersOf(ctx, sources.Orders, action.Query{ServiceID: serviceID})
+	orders, inProgress, err := ordersOf(ctx, sources.Orders, action.Query{ServiceID: serviceID}, sources.Catalog)
 	if err != nil {
 		return ServiceGesture{}, Orders{}, err
 	}
@@ -313,10 +317,10 @@ func serviceGestureOf(ctx context.Context, sources ServiceSources, serviceID str
 	if err != nil {
 		return ServiceGesture{}, Orders{}, err
 	}
-	shown := runOf(last)
+	shown := runOf(last, sources.Catalog)
 	gesture.Run = &shown
 	for _, ticked := range last.Steps {
-		gesture.Steps = append(gesture.Steps, stepLineOf(ticked))
+		gesture.Steps = append(gesture.Steps, stepLineOf(ticked, sources.Catalog))
 	}
 	// L'historique n'a pas le dernier ordre : il est dans gesture.
 	orders.Runs = orders.Runs[1:]
@@ -340,11 +344,11 @@ func lastFailure(last Run, older []Run) (Run, bool) {
 	return Run{}, false
 }
 
-func stepLineOf(ticked step.Step) StepLine {
-	return StepLine{Key: string(ticked.Key), State: string(ticked.State), Detail: ticked.Detail, At: ticked.At.UTC()}
+func stepLineOf(ticked step.Step, catalog lang.Catalog) StepLine {
+	return StepLine{Key: string(ticked.Key), State: string(ticked.State), Detail: markedIfAny(untrusted.CommandOutput, ticked.Detail, catalog), At: ticked.At.UTC()}
 }
 
-func versionOf(ctx context.Context, source ReleasesSource, serviceID string) (Version, error) {
+func versionOf(ctx context.Context, source ReleasesSource, serviceID string, catalog lang.Catalog) (Version, error) {
 	releases, err := source.ListServiceReleases(ctx, serviceID)
 	if err != nil {
 		return Version{}, err
@@ -354,8 +358,8 @@ func versionOf(ctx context.Context, source ReleasesSource, serviceID string) (Ve
 	}
 	latest := releases[0]
 	version := Version{
-		State: StateObserved, Number: latest.Number, Label: latest.Label, ReleaseState: string(latest.State),
-		Reason: latest.Reason, RequestedAt: latest.RequestedAt.UTC(),
+		State: StateObserved, Number: latest.Number, Label: markedIfAny(untrusted.ReleaseLabel, latest.Label, catalog), ReleaseState: string(latest.State),
+		Reason: markedIfAny(untrusted.CommandOutput, latest.Reason, catalog), RequestedAt: latest.RequestedAt.UTC(),
 	}
 	if !latest.SettledAt.IsZero() {
 		settled := latest.SettledAt.UTC()
@@ -364,7 +368,7 @@ func versionOf(ctx context.Context, source ReleasesSource, serviceID string) (Ve
 	return version, nil
 }
 
-func logsOf(ctx context.Context, source CapturesSource, serviceID string, audience Audience) (Logs, error) {
+func logsOf(ctx context.Context, source CapturesSource, serviceID string, audience Audience, catalog lang.Catalog) (Logs, error) {
 	if audience.WithoutLogs {
 		return Logs{State: StateWithheld, Captures: []Capture{}}, nil
 	}
@@ -376,11 +380,19 @@ func logsOf(ctx context.Context, source CapturesSource, serviceID string, audien
 	for _, each := range captured {
 		logs.State = StateObserved
 		logs.Captures = append(logs.Captures, Capture{
-			Unit: each.Unit, Reason: each.Reason, CapturedAt: time.Unix(each.CapturedAt, 0).UTC(),
-			Lines: each.Lines, Truncated: each.Truncated, Masking: each.Masking,
+			Unit: marked(untrusted.ContainerName, each.Unit, catalog), Reason: each.Reason, CapturedAt: time.Unix(each.CapturedAt, 0).UTC(),
+			Lines: markedLines(each.Lines, catalog), Truncated: each.Truncated, Masking: each.Masking,
 		})
 	}
 	return logs, nil
+}
+
+func markedLines(lines []string, catalog lang.Catalog) []untrusted.Text {
+	shown := make([]untrusted.Text, 0, len(lines))
+	for _, line := range lines {
+		shown = append(shown, marked(untrusted.ContainerLog, line, catalog))
+	}
+	return shown
 }
 
 func serviceGapsOf(ctx context.Context, sources ServiceSources, service directory.Service) (ServiceGaps, error) {

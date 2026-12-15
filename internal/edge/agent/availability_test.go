@@ -625,3 +625,42 @@ func TestR_A3_12_TheAgentReportsWhetherItIsWorthRoot(t *testing.T) {
 		t.Fatalf("agent stopped with %v", err)
 	}
 }
+
+// R-A5-9 : tant que la porte vzdump provisoire tient (sa socket est là), la
+// porte root ne ferme rien : backup.produce est dit indisponible, avant
+// gate_missing, même si la porte root répond ; la socket partie, la raison
+// redevient celle de la porte root.
+func TestProducerReason_SaysTheLegacyGateStillStands(t *testing.T) {
+	legacy, listener := listenOn(t)
+	defer listener.Close()
+	rootGate, rootListener := listenOn(t)
+	defer rootListener.Close()
+
+	status := newGateStatus(socketOfNoGate(t))
+	status.legacySocket = legacy
+	checks := allowAll()
+	checks.lookPath = func(name string) (string, error) { return name, nil }
+	checks.vzdumpGate = status.vzdumpReason
+
+	if got := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); got != agentwire.ReasonLegacyGatePresent {
+		t.Errorf("the legacy gate stands, no root gate: %q", got)
+	}
+	status.socket = rootGate
+	if got := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); got != agentwire.ReasonLegacyGatePresent {
+		t.Errorf("the legacy gate stands beside the root gate: %q", got)
+	}
+	status.legacySocket = legacy + ".absent"
+	status.socket = socketOfNoGate(t)
+	if got := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); got != agentwire.ReasonGateMissing {
+		t.Errorf("the legacy gate is gone: %q", got)
+	}
+	if !agentwire.IsReportedReason(agentwire.ReasonLegacyGatePresent) {
+		t.Error("legacy_gate_present is not in the closed list of reasons")
+	}
+}
+
+// socketOfNoGate est le chemin d'une socket que personne n'ouvre.
+func socketOfNoGate(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "none.sock")
+}

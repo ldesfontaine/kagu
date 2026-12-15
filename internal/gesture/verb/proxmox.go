@@ -35,6 +35,6 @@ func init() {
 		ID: "proxmox.vm.snapshot_delete", Route: "POST /api/machines/{id}/proxmox/guests/{vmid}/actions/snapshot-delete",
 		Params: []string{"id", "vmid"}, Body: []string{"snapshot"}, Target: TargetMachine,
 		Label: "api_token.verb_proxmox_vm_snapshot_delete", Summary: "api_token.verb_proxmox_vm_snapshot_delete_text",
-		Level: 2, Token: true, Order: agentwire.KindProxmoxSnapshotDelete, Right: agentpolicy.CapabilityProxmoxSnapshot, Audit: audit.MachineProxmoxGuest,
+		Level: 2, Token: true, Erases: true, Order: agentwire.KindProxmoxSnapshotDelete, Right: agentpolicy.CapabilityProxmoxSnapshot, Audit: audit.MachineProxmoxGuest,
 	})
 }

@@ -48,9 +48,9 @@ function RunLine({ run, now }: { run: DiagnosisRun; now: number }) {
           {orderKindLabel(t, run.kind)} · {formatWhen(run.requested_at, now)}
         </span>
       </span>
-      {run.reason !== undefined && run.reason !== "" && <span className="secondary">{reasonText(t, run.reason)}</span>}
+      {run.reason !== undefined && <span className="secondary">{reasonText(t, run.reason.text)}</span>}
       {run.output.state === "withheld" && <span className="secondary muted">{absentWord(t, "withheld")}</span>}
-      {run.output.lines.length > 0 && <PlainText source={t("diagnosis.source_command_output")} text={run.output.lines.map((line) => line.text).join("\n")} />}
+      {run.output.lines.length > 0 && <PlainText source={t("diagnosis.source_command_output")} text={run.output.lines.map((line) => line.text.text).join("\n")} />}
     </span>
   );
 }
@@ -107,7 +107,7 @@ export function ServiceHealth({ document, now }: { document: ServiceDiagnosis; n
         </Section>
         <Section title={t("diagnosis.section_gesture")}>
           {gesture.run === null ? <span className="muted">{t("diagnosis.no_orders")}</span> : <RunLine run={gesture.run} now={now} />}
-          {gesture.steps.length > 0 && <StepTrail steps={gesture.steps} />}
+          {gesture.steps.length > 0 && <StepTrail steps={gesture.steps.map(({ detail, ...step }) => (detail === undefined ? step : { ...step, detail: detail.text }))} />}
         </Section>
         <Section title={t("diagnosis.section_health")}>
           {document.health.state === "observed" ? (
@@ -124,7 +124,7 @@ export function ServiceHealth({ document, now }: { document: ServiceDiagnosis; n
           )}
         </Section>
         <Section title={t("diagnosis.section_logs")}>
-          {document.logs.captures.length > 0 ? document.logs.captures.map((capture) => <CapturedLines key={`${capture.unit}${capture.captured_at}`} capture={capture} />) : <span className="muted">{absentWord(t, document.logs.state)}</span>}
+          {document.logs.captures.length > 0 ? document.logs.captures.map((capture) => <CapturedLines key={`${capture.unit.text}${capture.captured_at}`} capture={capture} />) : <span className="muted">{absentWord(t, document.logs.state)}</span>}
         </Section>
         <Section title={t("diagnosis.section_missing")}>
           {document.variables_missing.state !== "observed" ? (
@@ -160,7 +160,7 @@ export function MachineDiagnostic({ document, now }: { document: MachineDiagnosi
         </Section>
         <Section title={t("diagnosis.section_identity")}>
           {[subject.hostname, subject.os, subject.agent_version].map((field, position) =>
-            field.state === "observed" ? <PlainText key={position} source={t("diagnosis.source_host_name")} text={field.text ?? ""} /> : <span key={position} className="muted">{absentWord(t, field.state)}</span>,
+            field.state === "observed" ? <PlainText key={position} source={t("diagnosis.source_host_name")} text={field.text?.text ?? ""} /> : <span key={position} className="muted">{absentWord(t, field.state)}</span>,
           )}
         </Section>
         <Section title={t("diagnosis.section_gesture")}>
@@ -169,8 +169,8 @@ export function MachineDiagnostic({ document, now }: { document: MachineDiagnosi
         <Section title={t("diagnosis.section_disk")}>
           {document.disk.state === "observed" ? (
             document.disk.mounts.map((mount) => (
-              <span key={mount.mount_point} className="cluster">
-                <PlainText text={mount.mount_point} />
+              <span key={mount.mount_point.text} className="cluster">
+                <PlainText text={mount.mount_point.text} />
                 <Pill tone={mount.full ? "danger" : "neutral"} dot={false}>
                   {t("diagnosis.used_percent", mount.used_percent)}
                 </Pill>
