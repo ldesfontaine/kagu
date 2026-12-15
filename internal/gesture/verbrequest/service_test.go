@@ -319,3 +319,17 @@ func TestR_G2_9_SuspensionBelongsToOneTokenAndResumeNeedsAToken(t *testing.T) {
 		t.Fatalf("jeton inconnu : %v", err)
 	}
 }
+
+// Relancer un jeton qui n'est pas suspendu ne change rien : refus, ni audit
+// ni annonce.
+func TestR_G2_9_ResumingATokenThatIsNotSuspendedChangesNothing(t *testing.T) {
+	b := newBench(t)
+	before := b.changes.changes.Load()
+	err := b.Resume(context.Background(), b.tokenID)
+	if !errors.Is(err, verbrequest.ErrNotSuspended) {
+		t.Fatalf("jeton non suspendu : %v", err)
+	}
+	if got := b.changes.changes.Load(); got != before {
+		t.Fatalf("annonce pour une relance sans effet : %d -> %d", before, got)
+	}
+}
