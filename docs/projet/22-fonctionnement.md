@@ -8591,6 +8591,23 @@ nom marqué `release_label` (`GET …/releases`, `…/releases/{number}`, `run.r
 qu'un agent IA peut faire, c'est la décision de Lucas. Le script et les trois
 jobs portent `LABEL` ; la page est [`docs/deployer-depuis-la-ci.md`](../deployer-depuis-la-ci.md).
 
+**Lire le registre des gestes.** `GET /api/gestures` (niveau 0, ouverte à la
+personne et à tout jeton valide, `gestures.read`) rend **chaque geste du
+registre une fois**, verbes puis lectures, textes dans la langue du serveur
+(R-G2-5). Aucun client n'en tient la liste : `TestR_G2_5_*` lit le registre,
+et le test de `web/src` refuse toute liste codée de gestes.
+
+| Champ | Sens |
+| --- | --- |
+| `id`, `label` | L'identifiant du registre ; le libellé (clé de `internal/kit/lang`, `reading_label.*` pour une lecture sans case) |
+| `object` | Ce que le geste vise (sa cible, ou la sorte de l'objet du `{id}` d'une lecture) |
+| `level` | 0 (lecture) à 4 |
+| `token`, `verb`, `route` | Un jeton peut le porter ; le verbe (niveaux 1 et 2) ; la route lisible par jeton (`null` si fermé) |
+| `right` | Le droit de la machine qu'il demande ; vide sinon |
+| `reason`, `reason_text` | Pourquoi un geste fermé l'est (niveaux 3 et 4, lectures fermées) : la clé et sa phrase |
+| `third_party` | Pour une lecture : ses champs de tiers, chacun `path`, `source`, `why`, `where` |
+| `own_text` | Tout le texte de la lecture est écrit par {product} |
+
 **`GET /api/token/verbs`** rend aussi la portée du jeton qui l'appelle, pour
 que l'outil MCP n'offre pas à l'agent ce qui sera refusé :
 `"reach": {"machines": null, "guests": null, "environments": null, "services": null}`
