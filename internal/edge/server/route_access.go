@@ -14,7 +14,9 @@ import (
 // route qui n'est ni l'un ni l'autre lui est fermée, quelle que soit sa
 // portée : c'est la liste blanche, une route ajoutée plus tard l'est par
 // défaut, et un geste de niveau 3 ou 4 l'est toujours (R-A4-2). Les secrets
-// des réponses sont masqués pour un jeton (apiTokenFrom).
+// des réponses sont masqués pour un jeton (apiTokenFrom). /mcp, le transport
+// des outils, est la seule route hors registre qu'un jeton ouvre (mcpAccess) :
+// il n'y lit rien, chaque outil portera sa lecture ou son verbe (T11-20).
 type tokenAccess struct {
 	reading verb.Reading
 	verb    verb.Verb
@@ -126,10 +128,15 @@ func (s *Server) mux() *http.ServeMux {
 		handler := route.handler
 		isAPI := strings.HasPrefix(route.pattern, "/api/")
 		access := tokenAccessOf(route.method, route.pattern)
+		isMCP := isMCPRoute(route.pattern)
+		if isMCP {
+			// Un Bearer s'y juge comme une lecture, par requireOperator.
+			access = mcpAccess
+		}
 		if access.isVerb() {
 			handler = s.verbHandler(access.verb, handler)
 		}
-		if access.isRead() {
+		if access.isRead() && !isMCP {
 			handler = s.tokenRead(access.reading, handler)
 		}
 		if gesture, found := verb.Default.ByRoute(route.method + " " + route.pattern); found && gesture.AsksReauth() {
@@ -145,10 +152,17 @@ func (s *Server) mux() *http.ServeMux {
 				handler = s.openCompiledAssets(acting, handler)
 			}
 		}
-		if isOperatorStreamRoute(route.method, route.pattern) {
+		// /mcp n'ouvre qu'à un jeton (serveMCP), mais un navigateur peut
+		// l'atteindre : même garde d'origine que les flux (aussi pour ses
+		// écritures), même Host reconnu que l'API. L'identifiant de requête est
+		// tiré avant l'admission, qui l'écrit dans l'acteur d'audit.
+		if isMCP {
+			handler = s.stampMCPRequest(handler)
+		}
+		if guardedByOrigin(route.method, route.pattern) {
 			handler = s.requireStreamOrigin(handler)
 		}
-		if isAPI {
+		if isAPI || isMCP {
 			handler = s.requireKnownHost(handler)
 		}
 		handler = boundByKind(route.method, route.pattern, handler)
@@ -171,4 +185,11 @@ func (s *Server) mux() *http.ServeMux {
 // n'ont pas de navigateur de l'opérateur derrière eux.
 func isOperatorStreamRoute(method, pattern string) bool {
 	return isStreamRoute(method, pattern) && isOperatorRoute(pattern)
+}
+
+// guardedByOrigin dit si la route reçoit la garde d'origine : un flux de
+// l'opérateur, ou le point MCP, qu'un navigateur peut atteindre (R-A2). Une
+// seule définition : mux la lit, le test de gel la fige.
+func guardedByOrigin(method, pattern string) bool {
+	return isOperatorStreamRoute(method, pattern) || isMCPRoute(pattern)
 }

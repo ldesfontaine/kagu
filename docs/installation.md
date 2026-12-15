@@ -929,7 +929,10 @@ sous `state_dir`, en `0700` ; l'interface et l'API ne le réaffichent jamais.
 
 ## Brancher un agent IA
 
-Kagu ne parle pas MCP lui-même. **mcp-maison**, un serveur MCP à part,
+Kagu sert aussi le MCP sur `/mcp`, avec un jeton de cette page seulement
+(`Authorization: Bearer`, ni OAuth ni inscription de client) ; il n'y offre
+aucun outil tant qu'ils ne sont pas générés. Pour l'instant, **mcp-maison**, un
+serveur MCP à part,
 tourne sur la machine Kagu dans Docker (réseau `bridge`, pas
 celui de l'hôte), lit l'API avec un **jeton d'API
 en lecture**, et sert ses outils à Claude (claude.ai, Claude Code) ou à tout

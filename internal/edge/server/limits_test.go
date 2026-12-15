@@ -398,6 +398,7 @@ func TestR_A2_18_StreamAndTransferRoutesAreFrozen(t *testing.T) {
 		"GET /agent/stream",
 		"GET /api/containers/{id}/logs/stream",
 		"GET /api/events",
+		"GET /mcp",
 		"GET /statut/{slug}/api/events",
 	}
 	wantTransfers := []string{

@@ -3636,6 +3636,13 @@ section_notifications = "Notifications"
 notifications_intro = "Comment {product} prévient : les canaux où partent les alertes, les silences qui les taisent, les seuils qui les ouvrent et le rappel des alertes de danger restées sans lecture."
 
 # Les jetons d'API : la section Agent IA de Paramètres et les refus de l'API.
+# Le point MCP du serveur : les messages JSON-RPC rendus aux clients MCP.
+[mcp]
+parse_error = "Message illisible : un message JSON-RPC 2.0 est attendu."
+invalid_request = "Requête refusée : ce n'est pas un message JSON-RPC 2.0."
+method_unknown = "Méthode inconnue de ce serveur MCP."
+tool_unknown = "Cet outil n'existe pas : aucun outil n'est encore servi."
+
 [api_token]
 invalid = "Jeton d'API refusé : inconnu, révoqué ou expiré."
 route_forbidden = "Requête refusée : un jeton d'API ne lit que les lectures qu'il ouvre (installation.md, « Brancher un agent IA »)."
