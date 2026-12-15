@@ -2740,7 +2740,8 @@ lues dans `gesture_steps` dans l'ordre), `release` (la version du service que
 ce run a produite : rang, nom, état, raison, `reverts_number` ; null sans
 version) et `waited`. `wait` retient la réponse jusqu'à la fin du run, **60 s
 au plus** (une valeur plus grande est ramenée à 60 ; `400 bad_query` sur une
-valeur illisible ou négative) ; au délai, l'état du moment, `waited: true`. La
+valeur illisible ou négative) ; au délai, l'état du moment, `waited: true` ; au-delà de 4 attentes à la fois
+pour un jeton, l'état du moment tout de suite, `waited: false`. La
 route a sa propre durée d'écriture (75 s, `ownBoundRoutes`), la durée générale
 de 30 s la couperait. **Hors portée : `404`**, comme un run inconnu : un jeton
 limité à des machines ne suit que les runs de ses machines, un jeton limité à
@@ -8032,8 +8033,14 @@ Le serveur HTTP borne ce qu'un client garde ouvert (R-A2-18).
   `X-Forwarded-For` venu d'un pair absent de `trusted_proxies` une fois par
   minute et par pair (`WARN X-Forwarded-For ignored`) : l'en-tête est ignoré
   et tous les clients de ce mandataire se partagent une source.
-- **Pas encore posé** : le plafond de 4 attentes longues `?wait=` par jeton
-  vient avec D8 (`GET /api/actions/{id}`).
+- **Les attentes `?wait=`** d'un jeton (`GET /api/actions/{id}`) : 4 à la
+  fois (`run_waits_per_token`, `DefaultRunWaitsPerToken`). La cinquième reçoit
+  tout de suite l'état du moment, `200`, `waited: false` : pas de `429`, un
+  `curl -f` ne doit pas échouer alors que rien n'a raté. La place est rendue à
+  la fin de l'attente, ou sur une erreur. Il n'y a pas de plafond d'attentes
+  pour tous les jetons ensemble : le plafond de connexions en tout
+  (`max_connections`) les borne. *Coût :* un agent qui suit cinq runs à la fois
+  par `?wait=` doit relire le cinquième en boucle.
 
 ## Comment un agent IA lit Kagu
 
