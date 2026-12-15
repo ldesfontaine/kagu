@@ -194,7 +194,7 @@ func TestList_KeepsTheKindOrderAndEachSourceOrder(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	if lines[0].Object.Type != ObjectVerbRequest || lines[0].Screen != "/" || lines[3].Object.Type != string(alert.ObjectProbe) {
+	if lines[0].Object.Type != ObjectVerbRequest || lines[0].Screen != "/agents-ia" || lines[3].Object.Type != string(alert.ObjectProbe) {
 		t.Fatalf("lines %+v", lines)
 	}
 	if lines[3].AlertKind != alert.KindProbePasswordRemoved || lines[2].AlertKind != "" {

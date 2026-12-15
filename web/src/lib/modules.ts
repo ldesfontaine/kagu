@@ -1,6 +1,7 @@
 import type { Counts } from "../api/counts";
 import type { Machine } from "../api/machines";
 import type { IconName } from "../components/Icon";
+import { agentsPagePath } from "./agentsPage";
 import { catalogPagePath, projectsPath } from "./hierarchy";
 
 // Le registre des modules : seul lieu qui sait qu'un module a une entrée de
@@ -100,6 +101,16 @@ const fixedEntries: { key: string; label: string; href: string; icon: IconName; 
     counter: (counts) => (counts.machines.total > 0 ? { value: counts.machines.total, hot: counts.machines.online < counts.machines.total } : null),
   },
   { key: "catalog", label: "nav.catalog", href: catalogPagePath, icon: "grid", rank: 35 },
+  // Agents IA (R-G2-1) : la pastille compte les demandes qui attendent une
+  // personne ; elle est rouge, une demande attend un clic.
+  {
+    key: "agents",
+    label: "nav.agents",
+    href: agentsPagePath,
+    icon: "cpu",
+    rank: 38,
+    counter: (counts) => (counts.verb_requests.pending > 0 ? { value: counts.verb_requests.pending, hot: true } : null),
+  },
 ];
 
 // Paramètres n'est pas un module : il est en bas du menu, au-dessus de la langue

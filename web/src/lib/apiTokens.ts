@@ -1,4 +1,4 @@
-import type { APITokenEnv, APIToken, APITokenRequest, APITokenScope, ReachEnvironment, ReachMachine, ReachRequest, ReachService } from "../api/apiTokens";
+import type { APITokenEnv, APIToken, APITokenRequest, APITokenScope, APITokensState, ReachEnvironment, ReachMachine, ReachRequest, ReachService } from "../api/apiTokens";
 import type { Translate } from "../i18n/context";
 
 export type ReachMode = "all" | "some";
@@ -72,6 +72,19 @@ interface TokenFormValues extends ReachFormValues {
 // portent partout tant que l'opérateur ne limite rien.
 export function emptyTokenForm(defaultDays: number): TokenFormValues {
   return { name: "", client: "", days: defaultDays, scope: "read", verbs: [], reads: [], ...emptyReachForm() };
+}
+
+// « Brancher un agent IA » (R-G2-10) : les verbes et les cases que le serveur
+// coche d'avance, l'écriture, sa durée, et aucune portée limitée. Le nom et le
+// client restent à dire.
+export function connectedTokenForm(state: Pick<APITokensState, "connect" | "reads">): TokenFormValues {
+  const readIDs = state.reads.map((offer) => offer.id);
+  return {
+    ...emptyTokenForm(state.connect.days),
+    scope: state.connect.scope,
+    verbs: state.connect.verbs.filter((id) => !readIDs.includes(id)),
+    reads: state.connect.verbs.filter((id) => readIDs.includes(id)),
+  };
 }
 
 // La portée d'un jeton existant, pour la modifier.

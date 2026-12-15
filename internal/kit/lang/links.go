@@ -22,7 +22,7 @@ type Link struct {
 
 var links = []Link{
 	{"channels", "/parametres#canaux", []string{"nav.settings", "settings.section_notifications", "channel.title"}},
-	{"api_tokens", "/parametres#jetons-api", []string{"nav.settings", "settings.section_ai", "api_token.title"}},
+	{"api_tokens", "/agents-ia#jetons", []string{"nav.agents", "agents.tokens_title"}},
 	{"mail", "/parametres#e-mails", []string{"nav.settings", "settings.section_mail"}},
 	{"projects", "/projets", []string{"nav.projects"}},
 }

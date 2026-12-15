@@ -6,8 +6,8 @@
   },
   {
     "id": "api_tokens",
-    "path": "/parametres#jetons-api",
-    "label": "Paramètres → Agent IA → Jetons d'API"
+    "path": "/agents-ia#jetons",
+    "label": "Agents IA → Jetons"
   },
   {
     "id": "mail",

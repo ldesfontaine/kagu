@@ -39,7 +39,8 @@ vi.mock("../api/directory", async (importOriginal) => ({
 }));
 vi.mock("../api/verbRequests", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/verbRequests")>()),
-  useVerbRequests: () => loaded({ requests: [] }),
+  // Une demande attend : l'accueil ne la montre plus, la page « Agents IA » est son seul écran (R-G2-2).
+  useVerbRequests: () => loaded({ requests: [{ id: "r1", verb: "machine.delete", object: { id: "m1", name: "nas" }, token_name: "agent" }] }),
 }));
 vi.mock("../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
 vi.mock("../hooks/useAgentHint", () => ({ useAgentHint: () => () => undefined }));
@@ -251,6 +252,13 @@ describe("Overview", () => {
     expect(markup).not.toContain('class="tile tile-add"');
   });
 
+  it("R-G2-2 : une demande en attente n'est plus sur l'accueil", () => {
+    counts = null;
+    const markup = render();
+    expect(markup).not.toContain("verb_request.title");
+    expect(markup).not.toContain("verb_request.confirm");
+  });
+
   // La tuile Alertes dit ce qui reste à lire ; laquelle presse, « À traiter »
   // le dit (R-G1-11) : aucune alerte n'est rangée ici.
   it("la tuile Alertes compte, sans choisir de plus urgente", () => {
@@ -264,6 +272,7 @@ describe("Overview", () => {
       status: { open_incidents: 0 },
       alerts: { open: 3, unacknowledged: 2 },
       modules: [],
+      verb_requests: { pending: 0 },
     };
     const markup = render();
     expect(markup).toContain("overview.alerts_unacknowledged(2)");

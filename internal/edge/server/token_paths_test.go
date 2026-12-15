@@ -55,6 +55,7 @@ var responseTypes = map[string]reflect.Type{
 	"status.components.list":   reflect.TypeFor[componentsResponse](),
 	"status.incidents.list":    reflect.TypeFor[incidentsResponse](),
 	"alert.list":               reflect.TypeFor[alertsResponse](),
+	"attention.list":           reflect.TypeFor[attentionResponse](),
 	"alert.read":               reflect.TypeFor[alertResponse](),
 	"alert.channels.list":      reflect.TypeFor[channelsResponse](),
 	"audit.read":               reflect.TypeFor[auditResponse](),

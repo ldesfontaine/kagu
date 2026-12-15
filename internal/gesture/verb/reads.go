@@ -192,6 +192,10 @@ func init() {
 			Rows:       []Rows{{Machine: "alert.machine_id", Service: "alert.service_id"}},
 		},
 		{ID: "alert.channels.list", Route: "GET /api/alerts/channels", Token: true, OwnText: true, Filter: FilterNone},
+		// La liste « à traiter » (R-G1-11) : un jeton la lit sans la porte, sans
+		// les demandes ni les adresses, et dans sa portée (attentionInReach).
+		// Le nom d'un objet d'alerte (un conteneur) est écrit par un tiers : il sort marqué.
+		{ID: "attention.list", Route: "GET /api/attention", Token: true, ThirdParty: objectNameText("groups[].lines[].", "type"), Filter: FilterEnvironment, ByHandler: true},
 		{
 			ID: "audit.read", Route: "GET /api/audit", Token: true, Filter: FilterEnvironment,
 			ThirdParty: slices.Concat(
@@ -325,7 +329,6 @@ func init() {
 		{ID: "status.component.read", Route: "GET /api/status/components/{id}", Reason: unlisted},
 		{ID: "status.component.delete_plan.read", Route: "GET /api/status/components/{id}/delete-plan", Reason: closedGesture},
 		{ID: "status.incident.read", Route: "GET /api/status/incidents/{id}", Reason: unlisted},
-		{ID: "attention.list", Route: "GET /api/attention", Reason: unlisted},
 		{ID: "first_steps.read", Route: "GET /api/first-steps", Reason: unlisted},
 		{ID: "alert.channel.read", Route: "GET /api/alerts/channels/{id}", Reason: unlisted},
 		{ID: "alert.mutes.list", Route: "GET /api/alerts/mutes", Reason: unlisted},
@@ -413,11 +416,21 @@ func releaseText(prefix string) []ThirdPartyField {
 // détails portent des lignes de journal.
 func alertText(prefix string) []ThirdPartyField {
 	return slices.Concat(
-		under(prefix, textsWhere(untrusted.ContainerName, "kind=container", "object.name")),
-		under(prefix, textsWhere(untrusted.HostName, "kind=volume", "object.name")),
-		under(prefix, textsWhere(untrusted.ContainerName, "kind=backup", "object.name")),
+		objectNameText(prefix, "kind"),
 		under(prefix, texts(untrusted.HostName, "details.mount_point")),
 		under(prefix, texts(untrusted.ContainerLog, "details.log[]")),
+	)
+}
+
+// objectNameText : le nom d'un objet d'alerte que des tiers ont écrit (un
+// conteneur, un volume, une sauvegarde), sous prefix ; kindKey est la clé de
+// l'objet qui dit sa sorte (« kind » dans une alerte, « type » dans une ligne
+// « à traiter »).
+func objectNameText(prefix, kindKey string) []ThirdPartyField {
+	return slices.Concat(
+		under(prefix, textsWhere(untrusted.ContainerName, kindKey+"=container", "object.name")),
+		under(prefix, textsWhere(untrusted.HostName, kindKey+"=volume", "object.name")),
+		under(prefix, textsWhere(untrusted.ContainerName, kindKey+"=backup", "object.name")),
 	)
 }
 

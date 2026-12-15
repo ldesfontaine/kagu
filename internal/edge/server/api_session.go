@@ -105,6 +105,13 @@ type countsResponse struct {
 	// la session : la session se lit une fois, et le menu doit suivre le
 	// premier objet créé.
 	Modules []moduleStateJSON `json:"modules"`
+	// Les demandes de verbe qui attendent une personne : la pastille de
+	// l'entrée « Agents IA ».
+	VerbRequests verbRequestCounts `json:"verb_requests"`
+}
+
+type verbRequestCounts struct {
+	Pending int `json:"pending"`
 }
 
 type moduleStateJSON struct {
@@ -273,6 +280,10 @@ func (s *Server) countsOf(ctx context.Context) (countsResponse, error) {
 	if err != nil {
 		return countsResponse{}, err
 	}
+	requests, err := s.verbRequests.ListPending(ctx)
+	if err != nil {
+		return countsResponse{}, err
+	}
 	return countsResponse{
 		Machines:     machineCounts{Total: total, Online: online},
 		Projects:     len(projects.Projects),
@@ -285,6 +296,7 @@ func (s *Server) countsOf(ctx context.Context) (countsResponse, error) {
 		Modules: httpx.ConvertAll(modules, func(state module.State) moduleStateJSON {
 			return moduleStateJSON{ID: string(state.ID), Configured: state.Configured}
 		}),
+		VerbRequests: verbRequestCounts{Pending: len(requests)},
 	}, nil
 }
 

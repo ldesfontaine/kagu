@@ -767,6 +767,7 @@ const counts = shape<Counts>("Counts", {
   status: shape("Counts.status", { open_incidents: value }),
   alerts: alertCounts,
   modules: shape("ModuleState", { id: value, configured: value }),
+  verb_requests: shape("Counts.verb_requests", { pending: value }),
 });
 
 type DeclaredServiceJSON = DeclaredServicesResponse["services"][number];
@@ -1052,6 +1053,7 @@ const apiTokens = shape<APITokensState>("APITokensState", {
   verbs: shape("VerbOffer", { id: value, label: value, summary: value, reverse: value, level: value, confirm: value }),
   reads: shape("ReadOffer", { id: value, label: value, summary: value }),
   env: shape("APITokensState.env", { mcp_host: value, kagu_url: value }),
+  connect: shape("APITokenConnect", { usage: value, scope: value, verbs: value, days: value }),
 });
 
 const mcpCheck = shape<MCPCheck>("MCPCheck", {
@@ -1255,6 +1257,7 @@ const serviceReleases = shape<ServiceReleasesResponse>("ServiceReleasesResponse"
   releases: serviceRelease,
   pending_changes: value,
   failure_band: value,
+  agents: shape("ServiceAgents", { tokens: value, at_the_door: value, reference: value }),
 });
 
 const backups = shape<Backups>("Backups", {

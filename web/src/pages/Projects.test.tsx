@@ -17,7 +17,7 @@ vi.mock("../hooks/useAction", () => ({
 
 vi.mock("../hooks/useAgentHint", () => ({ useAgentHint: () => () => undefined }));
 
-vi.mock("../api/counts", () => ({ useCounts: () => ({ data: { machines: { total: 1, online: 1 } }, error: null, reload: () => {} }) }));
+vi.mock("../api/counts", () => ({ useCounts: () => ({ data: { machines: { total: 1, online: 1 }, verb_requests: { pending: 0 } }, error: null, reload: () => {} }) }));
 
 // La liste du serveur : « Tout valider » la vide en rangeant chaque service.
 let choices: PlacementChoice[] = [];
@@ -104,7 +104,7 @@ function shownProject(id: string, name: string, serviceIDs: string[], base = fal
 // Machines est tenue de même par Machines.test.tsx.
 test("TestR_OBJ_10_ProjectsAndMachinesStayWithOneItem : Projets et Machines restent, avec leur « Ajouter »", () => {
   choices = [];
-  const counts = { machines: { total: 1, online: 1 } } as Parameters<typeof menuEntries>[0];
+  const counts = { machines: { total: 1, online: 1 }, verb_requests: { pending: 0 } } as Parameters<typeof menuEntries>[0];
   const keys = menuEntries(counts).map((entry) => entry.key);
   expect(keys.slice(0, 3)).toEqual(["home", "projects", "machines"]);
 

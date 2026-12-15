@@ -40,6 +40,9 @@ export interface Counts {
   // Les modules de l'installation : ici et non dans la session, qui se lit une
   // fois, pour que le menu suive le premier objet créé.
   modules: ModuleState[];
+  // Les demandes de verbe qui attendent une personne : la pastille de
+  // l'entrée « Agents IA ».
+  verb_requests: { pending: number };
 }
 
 export const countsPath = "/api/counts";

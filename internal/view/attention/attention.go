@@ -132,10 +132,10 @@ type Group struct {
 	Lines []Line
 }
 
-// Les écrans des lignes. Les demandes se confirment sur l'accueil, dans leur
-// carte, jusqu'à T11-17.
+// Les écrans des lignes. Les demandes se confirment sur la page « Agents IA »
+// (R-G2-2).
 const (
-	requestsScreen = "/"
+	requestsScreen = "/agents-ia"
 	machineScreen  = "/machines/"
 	// Le dossier d'une machine (G1) : GET /api/machines/{id}/diagnosis.
 	machineDiagnosisPrefix = "/api/machines/"

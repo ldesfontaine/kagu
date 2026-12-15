@@ -3,9 +3,8 @@ import type { ReactNode } from "react";
 import { Card } from "../../components/Card";
 import { SectionHead } from "../../components/SectionHead";
 import { useT } from "../../i18n/context";
-import type { SettingsSectionId } from "../../lib/settingsSections";
 
-// Une section de Paramètres : son ancre, son titre et sa phrase, puis sa
+// Une section de page de réglages (Paramètres, Agents IA) : son ancre, son titre et sa phrase, puis sa
 // carte de lignes de réglage. Le titre vient du catalogue par la clé que la
 // page partage avec la navigation.
 export function SettingsSection({
@@ -15,7 +14,7 @@ export function SettingsSection({
   aside,
   children,
 }: {
-  id: SettingsSectionId;
+  id: string;
   titleKey: string;
   text: string;
   aside?: ReactNode;

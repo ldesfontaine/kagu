@@ -31,7 +31,7 @@ const docs: Project = {
 
 const shown = { project: docs };
 
-vi.mock("../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [] }) }));
+vi.mock("../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [], verb_requests: { pending: 0 } }) }));
 vi.mock("../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
 vi.mock("../api/directory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/directory")>()),

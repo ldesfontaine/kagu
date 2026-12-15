@@ -11,28 +11,36 @@ import { Input } from "../../components/Field";
 import { Select } from "../../components/Select";
 import { SettingBlock, SettingFoot, SettingRow } from "../../components/SettingRow";
 import { Table } from "../../components/Table";
+import { Fold } from "../../components/Disclosure";
 import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
 import { useNow } from "../../hooks/useNow";
 import { useT } from "../../i18n/context";
-import { emptyTokenForm, envBlock, hasProxmoxVerb, reachLines, scopeLabel, toggleVerb, tokenRequestOf } from "../../lib/apiTokens";
+import { connectedTokenForm, emptyTokenForm, envBlock, hasProxmoxVerb, reachLines, scopeLabel, toggleVerb, tokenRequestOf } from "../../lib/apiTokens";
+import { hasAgentToken, tokensOfUsage, type UsageFilter } from "../../lib/agentsPage";
 import { ago, formatClock } from "../../lib/time";
-import { settingsBlockAnchors } from "../../lib/settingsSections";
-import { ReachChoices } from "./ReachChoices";
-import { ReachEditor } from "./ReachEditor";
-import { ReadChoices } from "./ReadChoices";
-import { VerbChoices } from "./VerbChoices";
+import { ReachChoices } from "../settings/ReachChoices";
+import { ReachEditor } from "../settings/ReachEditor";
+import { ReadChoices } from "../settings/ReadChoices";
+import { VerbChoices } from "../settings/VerbChoices";
 
-// Les jetons d'API, sous le réglage de l'agent IA : « Tout révoquer », la
-// liste, où chaque jeton se révoque sur sa ligne après une confirmation en
-// ligne, puis le
-// formulaire qui en crée un. Le jeton neuf ne se montre qu'une fois, avec
-// les lignes du .env de mcp-maison, dans l'état de la section ; relue, elle
-// ne montre que le masque.
+const usageFilters: UsageFilter[] = ["all", "agent", "ci"];
+
+// Les jetons d'API (bloc Jetons de la page « Agents IA », R-G2-6) : « Tout
+// révoquer », la liste filtrée par usage (agent IA, intégration continue), où
+// chaque jeton se révoque sur sa ligne après une confirmation en ligne, puis le
+// formulaire qui en crée un. Sans jeton d'agent IA, le formulaire s'ouvre sur
+// « Brancher un agent IA », valeurs préremplies par le serveur (R-G2-10) ;
+// « Nouveau jeton » le vide. Le jeton neuf ne se montre qu'une fois, avec les
+// lignes du .env de mcp-maison, dans l'état du bloc ; relu, il ne montre que le
+// masque.
 export function APITokensBlock({ state, reload }: { state: APITokensState; reload: () => void }) {
   const t = useT();
   const now = useNow();
-  const { values, change, update } = useForm(emptyTokenForm(state.lifetimes.default_days));
+  const [connecting, setConnecting] = useState(!hasAgentToken(state.tokens));
+  const [filter, setFilter] = useState<UsageFilter>("all");
+  const { values, change, update } = useForm(connecting ? connectedTokenForm(state) : emptyTokenForm(state.lifetimes.default_days));
+  const shown = tokensOfUsage(state.tokens, filter);
   const [created, setCreated] = useState<APITokenResponse | null>(null);
   const creating = useAction();
   const revoking = useAction();
@@ -50,6 +58,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
     creating.run(() => createAPIToken(request), {
       onDone: (response) => {
         setCreated(response);
+        setConnecting(false);
         update(emptyTokenForm(state.lifetimes.default_days));
         reload();
       },
@@ -73,27 +82,85 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
     };
     revoking.run(perform, { onDone: reload });
   };
+  const connect = () => {
+    setConnecting(true);
+    update(connectedTokenForm(state));
+  };
+  const openNew = () => {
+    setConnecting(false);
+    update(emptyTokenForm(state.lifetimes.default_days));
+  };
   const resume = (token: APIToken) => resuming.run(() => resumeAPITokenRequests(token.id), { onDone: reload });
   const lines = created === null ? "" : envBlock(state.env, created.token);
   const labelOfVerb = (id: string) => {
     const offer = [...state.verbs, ...state.reads].find((candidate) => candidate.id === id);
     return offer === undefined ? id : t(offer.label);
   };
+  // Ce que « Brancher un agent IA » replie sous « Plus de réglages » et que
+  // « Nouveau jeton » montre : la portée, les verbes, la durée.
+  const advanced = (
+    <>
+      <SettingRow label={t("api_token.scope_label")} description={t("api_token.scope_help")} htmlFor="api-token-scope">
+        <Select
+          id="api-token-scope"
+          value={values.scope}
+          options={[
+            { value: "read", label: t("api_token.scope_read") },
+            { value: "write", label: t("api_token.scope_write") },
+          ]}
+          onChange={(chosen) => change("scope", chosen === "write" ? "write" : "read")}
+        />
+      </SettingRow>
+      <SettingBlock>
+        <ReadChoices offers={state.reads} chosen={values.reads} onToggle={(id) => change("reads", toggleVerb(values.reads, id))} />
+      </SettingBlock>
+      {values.scope === "write" && (
+        <SettingBlock>
+          <Note tone="warn">{t("api_token.write_warn")}</Note>
+          <VerbChoices offers={state.verbs} chosen={values.verbs} onToggle={(id) => change("verbs", toggleVerb(values.verbs, id))} />
+          <ReachChoices
+            machines={state.machines}
+            environments={state.environments}
+            services={state.services}
+            values={values}
+            withGuests={hasProxmoxVerb(values.verbs)}
+            idPrefix="api-token-reach"
+            onChange={update}
+          />
+        </SettingBlock>
+      )}
+      <SettingRow label={t("api_token.lifetime_label")} description={t("api_token.lifetime_help")} htmlFor="api-token-lifetime">
+        <Select
+          id="api-token-lifetime"
+          value={String(values.days)}
+          options={state.lifetimes.days.map((value) => ({ value: String(value), label: t("api_token.lifetime_days", value) }))}
+          onChange={(chosen) => change("days", Number(chosen))}
+        />
+      </SettingRow>
+    </>
+  );
   return (
     <>
-      <div className="setting-subhead" id={settingsBlockAnchors.apiTokens}>
-        <span className="card-t">{t("api_token.title")}</span>
-        <span className="secondary">{t("api_token.text")}</span>
-      </div>
-      {state.tokens.length > 0 && (
-        <SettingBlock>
-          <div className="cluster">
+      <SettingBlock>
+        <div className="cluster">
+          <Button variant="primary" icon="plus" onClick={connect}>
+            {t("api_token.connect")}
+          </Button>
+          <Button onClick={openNew}>{t("api_token.new")}</Button>
+          <Select
+            id="api-token-usage-filter"
+            aria-label={t("api_token.filter_label")}
+            value={filter}
+            options={usageFilters.map((choice) => ({ value: choice, label: t(`api_token.filter_${choice}`) }))}
+            onChange={(chosen) => setFilter(chosen === "agent" || chosen === "ci" ? chosen : "all")}
+          />
+          {state.tokens.length > 0 && (
             <ConfirmInline variant="danger" disabled={revoking.busy} question={t("api_token.revoke_all_confirm", state.tokens.length)} onConfirm={revokeAll}>
               {t("api_token.revoke_all")}
             </ConfirmInline>
-          </div>
-        </SettingBlock>
-      )}
+          )}
+        </div>
+      </SettingBlock>
       {revoking.error !== null && (
         <SettingBlock>
           <Failure error={revoking.error} />
@@ -116,9 +183,9 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
           <pre className="snippet mono">{lines}</pre>
         </SettingBlock>
       )}
-      {state.tokens.length === 0 ? (
+      {shown.length === 0 ? (
         <SettingBlock>
-          <p className="secondary">{t("api_token.empty")}</p>
+          <p className="secondary">{state.tokens.length === 0 ? t("api_token.empty") : t("api_token.empty_filtered")}</p>
         </SettingBlock>
       ) : (
         <Table>
@@ -133,11 +200,14 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
             </tr>
           </thead>
           <tbody>
-            {state.tokens.map((token) => (
+            {shown.map((token) => (
               <tr key={token.id}>
                 <td>
                   {token.name} <span className="mono secondary">{token.masked}</span>
                   <div className="secondary">{token.client}</div>
+                  <Pill tone={token.usage === "agent" ? "accent" : "neutral"} small>
+                    {t(`api_token.usage_${token.usage}`)}
+                  </Pill>
                 </td>
                 <td className="secondary">
                   {scopeLabel(t, token, labelOfVerb)}
@@ -146,7 +216,13 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
                   ))}
                   {token.narrowed_at !== null && <Note tone="warn">{t("api_token.narrowed", formatClock(token.narrowed_at))}</Note>}
 
-                  {token.requests_suspended_at !== null && <div><Pill tone="danger" small>{t("api_token.requests_suspended")}</Pill></div>}
+                  {token.requests_suspended_at !== null && (
+                    <div>
+                      <Pill tone="danger" small>
+                        {t("api_token.requests_suspended")}
+                      </Pill>
+                    </div>
+                  )}
                 </td>
                 <td className="secondary nowrap">{formatClock(token.created_at)}</td>
                 <td className="secondary nowrap">{formatClock(token.expires_at)}</td>
@@ -192,6 +268,8 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
           }}
         >
           <SettingBlock>
+            <span className="card-t">{connecting ? t("api_token.connect_title") : t("api_token.new_title")}</span>
+            <p className="secondary">{connecting ? t("api_token.connect_text") : t("api_token.new_text")}</p>
             <p className="secondary">{t("api_token.home")}</p>
           </SettingBlock>
           <SettingRow label={t("api_token.name_label")} description={t("api_token.name_help")} htmlFor="api-token-name" width="medium">
@@ -200,43 +278,13 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
           <SettingRow label={t("api_token.client_label")} description={t("api_token.client_help")} htmlFor="api-token-client" width="medium">
             <Input id="api-token-client" type="text" value={values.client} onChange={(event) => change("client", event.target.value)} maxLength={64} autoComplete="off" required />
           </SettingRow>
-          <SettingRow label={t("api_token.scope_label")} description={t("api_token.scope_help")} htmlFor="api-token-scope">
-            <Select
-              id="api-token-scope"
-              value={values.scope}
-              options={[
-                { value: "read", label: t("api_token.scope_read") },
-                { value: "write", label: t("api_token.scope_write") },
-              ]}
-              onChange={(chosen) => change("scope", chosen === "write" ? "write" : "read")}
-            />
-          </SettingRow>
-          <SettingBlock>
-            <ReadChoices offers={state.reads} chosen={values.reads} onToggle={(id) => change("reads", toggleVerb(values.reads, id))} />
-          </SettingBlock>
-          {values.scope === "write" && (
-            <SettingBlock>
-              <Note tone="warn">{t("api_token.write_warn")}</Note>
-              <VerbChoices offers={state.verbs} chosen={values.verbs} onToggle={(id) => change("verbs", toggleVerb(values.verbs, id))} />
-              <ReachChoices
-                machines={state.machines}
-                environments={state.environments}
-                services={state.services}
-                values={values}
-                withGuests={hasProxmoxVerb(values.verbs)}
-                idPrefix="api-token-reach"
-                onChange={update}
-              />
-            </SettingBlock>
+          {connecting ? (
+            <Fold label={t("api_token.more_settings")} initiallyOpen={false}>
+              {advanced}
+            </Fold>
+          ) : (
+            advanced
           )}
-          <SettingRow label={t("api_token.lifetime_label")} description={t("api_token.lifetime_help")} htmlFor="api-token-lifetime">
-            <Select
-              id="api-token-lifetime"
-              value={String(values.days)}
-              options={state.lifetimes.days.map((value) => ({ value: String(value), label: t("api_token.lifetime_days", value) }))}
-              onChange={(chosen) => change("days", Number(chosen))}
-            />
-          </SettingRow>
           {creating.error !== null && (
             <SettingBlock>
               <Failure error={creating.error} />

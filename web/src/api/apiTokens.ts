@@ -87,6 +87,17 @@ export interface ReachService {
   environment_id: string;
 }
 
+// Ce que « Brancher un agent IA » préremplit (R-G2-10) : le serveur le dit,
+// l'écran ne tient aucune liste de verbes. Aucune portée limitée : tous les
+// environnements, ceux créés plus tard aussi ; le socle reste fermé par la porte.
+export interface APITokenConnect {
+  usage: APITokenUsage;
+  scope: APITokenScope;
+  // Les verbes et les cases de lecture cochés d'avance.
+  verbs: string[];
+  days: number;
+}
+
 export interface APITokensState {
   tokens: APIToken[];
   // Les machines connues, par nom, pour limiter un jeton.
@@ -99,6 +110,7 @@ export interface APITokensState {
   verbs: VerbOffer[];
   reads: ReadOffer[];
   env: APITokenEnv;
+  connect: APITokenConnect;
 }
 
 export interface APITokenResponse {

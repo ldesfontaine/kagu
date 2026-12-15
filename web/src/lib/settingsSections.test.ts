@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { currentSection, sectionOfHash, settingsSections } from "./settingsSections";
 
-const order = ["acces", "modules", "notifications", "e-mails", "catalogue", "fin-de-support", "agent-ia", "a-propos"];
+const order = ["acces", "modules", "notifications", "e-mails", "catalogue", "fin-de-support", "a-propos"];
 
 test("les ancres sont sans accent ni espace, et propres à chaque section", () => {
   const ids = settingsSections.map((section) => section.id);
@@ -33,7 +33,7 @@ test("en bas de page, la dernière section, même si une autre traverse la bande
 });
 
 test("une section absente de la page (lecture en échec) n'est jamais choisie", () => {
-  const present = ["acces", "agent-ia"];
+  const present = ["acces", "a-propos"];
   expect(currentSection(present, new Set(["notifications"]), "acces", false)).toBe("acces");
 });
 

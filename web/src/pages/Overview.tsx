@@ -19,7 +19,6 @@ import { PageHead } from "../components/PageHead";
 import { Pill } from "../components/Pill";
 import { List, RowText, RowWhen } from "../components/Table";
 import { TileGrid } from "../components/Tile";
-import { VerbRequestsCard } from "../components/VerbRequestsCard";
 import { useNow } from "../hooks/useNow";
 import { useCertificateThresholds, useT } from "../i18n/context";
 import { certificateTone, daysUntil } from "../lib/certificates";
@@ -324,7 +323,6 @@ export function Overview() {
       <Failure error={firstSteps.error} />
       {firstSteps.data && <FirstSteps lines={firstSteps.data.steps} />}
       <AttentionCard />
-      <VerbRequestsCard />
       {machines.data && list.length === 0 && <EmptyCard icon="server" title={t("overview.empty_title")} text={t("overview.empty_text")} />}
       {machines.data && list.length > 0 && <Running machines={live} />}
     </div>

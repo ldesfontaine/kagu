@@ -252,6 +252,10 @@ type releasesJSON struct {
 	Releases       []releaseJSON `json:"releases"`
 	PendingChanges []string      `json:"pending_changes"`
 	FailureBand    *string       `json:"failure_band"`
+	// Les jetons d'agent IA qui couvrent le service (agentCoverOf), si le
+	// service tient la porte, et sa référence. Nul pour un jeton : il ne voit
+	// pas les autres jetons.
+	Agents *agentCover `json:"agents"`
 }
 
 // releaseToJSON rend une version ; decisionAwaits dit que la dernière du
@@ -315,6 +319,13 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 	refusals, err := s.revertDataRefusals(r.Context(), serviceID, releases, releases)
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
+	}
+	if _, byToken := apiTokenFrom(r.Context()); !byToken {
+		cover, err := s.agentCoverOf(r.Context(), serviceID)
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		out.Agents = &cover
 	}
 	for _, release := range releases {
 		out.Releases = append(out.Releases, releaseToJSON(release, shown[release.Number], deploy.DecisionAwaits(releases), refusals[release.Number]))

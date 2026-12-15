@@ -2,6 +2,12 @@ package verb
 
 import "github.com/ldesfontaine/kagu/internal/kit/audit"
 
+// DeclareLink et RemoveLink : le lien se déclare, et se retire (inverses).
+const (
+	DeclareLink = "link.declare"
+	RemoveLink  = "link.remove"
+)
+
 // Les liens « dépend de » (C1, R-OBJ-8) : un service partagé vit dans son
 // projet, les autres le montrent par un lien, jamais par un second
 // rangement. Un lien ne fait rien sur une machine : niveau 1, l'un défait
@@ -11,16 +17,16 @@ import "github.com/ldesfontaine/kagu/internal/kit/audit"
 // un service hors de sa portée, jamais depuis un service hors de sa portée.
 func init() {
 	Default.MustRegister(Verb{
-		ID: "link.declare", Route: "POST /api/directory/links", Params: []string{},
+		ID: DeclareLink, Route: "POST /api/directory/links", Params: []string{},
 		Body:   []string{"from_service_id", "from_unit_id", "to_service_id", "to_unit_id", "port"},
 		Target: TargetService, TargetField: "from_service_id",
-		Label: "api_token.verb_link_declare", Summary: "api_token.verb_link_declare_text", Reverse: "link.remove",
+		Label: "api_token.verb_link_declare", Summary: "api_token.verb_link_declare_text", Reverse: RemoveLink,
 		Level: 1, Token: true, Audit: audit.LinkCreate,
 	})
 	Default.MustRegister(Verb{
-		ID: "link.remove", Route: "DELETE /api/directory/links/{id}", Params: []string{"id"}, Body: []string{},
+		ID: RemoveLink, Route: "DELETE /api/directory/links/{id}", Params: []string{"id"}, Body: []string{},
 		Target: TargetService, ThroughLink: true,
-		Label: "api_token.verb_link_remove", Summary: "api_token.verb_link_remove_text", Reverse: "link.declare",
+		Label: "api_token.verb_link_remove", Summary: "api_token.verb_link_remove_text", Reverse: DeclareLink,
 		Level: 1, Token: true, Audit: audit.LinkDelete,
 	})
 }

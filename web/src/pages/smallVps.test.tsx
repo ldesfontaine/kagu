@@ -75,7 +75,7 @@ const ghost: DeclaredServiceDetail = {
 
 shown.service = ghost;
 
-vi.mock("../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [] }) }));
+vi.mock("../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [], verb_requests: { pending: 0 } }) }));
 vi.mock("../api/alerts", () => ({ useAlerts: () => loaded({ alerts: [] }), acknowledgeAlert: () => Promise.resolve() }));
 vi.mock("../components/ServiceLinks", () => ({ ServiceLinks: () => null }));
 vi.mock("../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
