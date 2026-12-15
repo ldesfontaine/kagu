@@ -8687,7 +8687,7 @@ porte. Qui est du socle, seul `internal/domain/directory/door.go` le dit :
 `ServiceDefinition.HoldsTheDoor` (rangé dans un environnement du socle, ou
 qui fournit `proxy` ou `sso`, où qu'il soit rangé), `Project.IsTheBase`,
 `NamesTheBase` (le nom tel que l'annuaire l'écrit, espaces ôtés),
-`EnvironmentOfTheBase`. `TestOneDefinition_TheDoorIsJudgedOnce` refuse toute
+`EnvironmentOfTheBase`, `EnvironmentHoldsTheDoor` (l'environnement du socle, ou qui contient un service qui tient la porte). `TestOneDefinition_TheDoorIsJudgedOnce` refuse toute
 autre comparaison à `BaseProjectName`, hors des exceptions déclarées.
 
 | La requête du jeton | Ce que la porte juge (`touchesTheDoor`) |
@@ -8696,7 +8696,7 @@ autre comparaison à `BaseProjectName`, hors des exceptions déclarées.
 | `service.declare` | En plus, le service tel que le corps le déclarerait (création dans le socle, déplacement vers lui, fourniture ajoutée) |
 | `service.move` (`Verb.Into`) | En plus, l'arrivée : un environnement du socle (`environment_id`) ou un projet nommé « socle » (`project_name`) |
 | `project.update`, `project.delete` | Le projet visé : le socle lui-même ne se renomme ni ne se retire par jeton |
-| `environment.create`, `environment.copy`, `environment.delete` | Le projet visé (création) ou l'environnement visé (copie, retrait) : ceux du socle ne s'ajoutent, ne se copient ni ne se retirent par jeton |
+| `environment.create`, `environment.copy`, `environment.delete` | Le projet visé (création) ou l'environnement visé (copie, retrait) : ceux du socle, ou qui contiennent un service qui fournit `proxy` ou `sso`, ne s'ajoutent, ne se copient ni ne se retirent par jeton (R-C2-11) |
 | `project.create`, `project.update` | Le nom du corps : aucun jeton ne crée « socle », ni ne donne ce nom à un autre projet |
 | Le doute | Un service que la requête ne nomme pas (champ absent, pas une chaîne), un lien qu'aucun service déclaré ne porte (`directory.ErrLinkUnattached`) : refusés, jamais « inconnu, donc libre ». Un identifiant propre et inconnu en base passe la porte : la route répond `404` |
 

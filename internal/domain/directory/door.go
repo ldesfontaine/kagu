@@ -57,6 +57,19 @@ func EnvironmentOfTheBase(projects []Project, environmentID string) bool {
 	})
 }
 
+// EnvironmentHoldsTheDoor dit si l'environnement tient la porte (R-A4-14,
+// R-C2-11) : rangé dans le socle, ou un de ses services déclarés la tient
+// (proxy ou SSO rangé hors du socle). projects est la liste de tous les
+// projets, services les services déclarés de cet environnement.
+func EnvironmentHoldsTheDoor(projects []Project, services []Service, environmentID string) bool {
+	if EnvironmentOfTheBase(projects, environmentID) {
+		return true
+	}
+	return slices.ContainsFunc(services, func(service Service) bool {
+		return service.Definition().HoldsTheDoor(projects)
+	})
+}
+
 // BaseEnvironmentID rend le premier environnement du socle, vide quand le
 // socle n'existe pas ou n'en a aucun : c'est là que « Installer le proxy »
 // range le modèle, l'écran ne le cherche pas. projects est la liste de tous

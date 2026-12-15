@@ -85,7 +85,8 @@ func init() {
 	})
 	// La copie ne fait entrer aucune image, commande, fichier ni dossier que la
 	// source ne déclare déjà et ne part vers aucune machine : niveau 1 (R-C2-11).
-	// Elle n'est jamais d'un environnement du socle. Un jeton limité par
+	// Elle ne vise jamais un environnement du socle, ni un qui contient un
+	// service qui fournit le proxy ou le SSO (R-A4-14). Un jeton limité par
 	// environnement est jugé sur la source (R-A4-5) et ne gagne rien sur la
 	// copie ; un jeton limité aux seules machines est refusé (QA-26) : même
 	// porte qu'environment.delete.
