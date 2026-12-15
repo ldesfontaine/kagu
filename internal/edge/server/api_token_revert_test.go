@@ -246,7 +246,7 @@ func TestR_D2_13_EveryChangeOfWhatRunsIsARequest(t *testing.T) {
 	}{
 		{"a unit that comes back", func(declared *directory.ServiceDefinition) {
 			declared.Units = slices.DeleteFunc(declared.Units, func(unit directory.UnitDefinition) bool { return unit.Name == "db" })
-		}, "units[db]"},
+		}, "units[db].image"},
 		{"a published port", func(declared *directory.ServiceDefinition) { declared.Units[0].Ports = []string{"8081:80"} }, "units[app].ports"},
 		{"a data folder", func(declared *directory.ServiceDefinition) {
 			declared.Units[0].DataMounts = append(declared.Units[0].DataMounts, directory.DataMount{Name: "other", Path: "/srv/other"})
@@ -280,10 +280,10 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheRevertBound(t *testing.T) {
 	b := newTokenRevertBench(t)
 	b.first(t)
 	b.shipped(t, agentwire.ActionSucceeded, withAppImage("ghcr.io/x/cloud", "1"))
-	noExpiry := 0
+	weekLived := 7
 	requests := map[string]apitoken.Request{
 		"every verb":       {Verbs: allVerbIDs()},
-		"no expiry":        {Verbs: []string{tokenRevertVerb}, Days: &noExpiry},
+		"one week":         {Verbs: []string{tokenRevertVerb}, Days: &weekLived},
 		"reach of machine": {Verbs: []string{tokenRevertVerb}, Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 	}
 	before := b.updateRuns(t)

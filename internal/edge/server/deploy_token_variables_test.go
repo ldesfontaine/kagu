@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
-	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -28,18 +27,6 @@ import (
 // tokenVariableWitness est une valeur témoin qu'aucune autre donnée du test ne
 // porte : un refus ne la répète pas.
 const tokenVariableWitness = "TEMOIN-t0627-un-jeton-ne-pose-aucune-valeur" // gitleaks:allow
-
-// serviceDeployStandIn tient la place de service.deploy, inscrit fermé aux
-// jetons (P4) : le bouton « Déployer » ouvert aux jetons au niveau 1, sans champ de
-// valeur (R-SEC-4). Le redéploiement n'a pas de forme à lui : ses segments
-// sont ceux du déploiement (verb.ErrFormsAmbiguous).
-func serviceDeployStandIn() verb.Verb {
-	return verb.Verb{
-		ID: "service.deploy", Route: "POST /api/directory/services/{id}/actions/deploy", Params: []string{"id"}, Body: []string{},
-		Target: verb.TargetService, Label: "api_token.verb_service_declare", Summary: "api_token.verb_service_declare_text",
-		Reverse: "service.deploy", Level: 1, Token: true, Order: agentwire.KindDockerDeploy, Audit: audit.ActionOrder,
-	}
-}
 
 // requireVariablesFromToken : 403 deploy.variables_from_token, et la réponse
 // ne répète pas la valeur.
@@ -99,7 +86,6 @@ func tokenVariablesBody(field string) string {
 // TestR_D3_4_TheHandlerJudgesTheTokenNotTheActor.
 func TestR_D3_4_ATokenThatSendsVariablesIsRefused(t *testing.T) {
 	t.Run("a token with service.deploy", func(t *testing.T) {
-		useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 		server := newTestServer(t)
 		id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")
@@ -109,7 +95,6 @@ func TestR_D3_4_ATokenThatSendsVariablesIsRefused(t *testing.T) {
 		requireNoDeployment(t, server)
 	})
 	t.Run("the same body replayed from a confirmed request", func(t *testing.T) {
-		useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 		server := newTestServer(t)
 		id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		_, token := server.issueWriteToken(t, "agent-ia", "service.deploy")
@@ -127,15 +112,14 @@ func TestR_D3_4_ATokenThatSendsVariablesIsRefused(t *testing.T) {
 		requireNoDeployment(t, server)
 	})
 	t.Run("a token without variables still deploys", func(t *testing.T) {
-		useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 		server := newTestServer(t)
 		id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 		bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")
 
 		got := callBearerBody(server.Server, http.MethodPost, "/api/directory/services/"+id+"/actions/deploy", bearer, `{}`)
-		// Un verbe de niveau 1 répond par l'enveloppe des jetons : 200 et le run.
-		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"run_id":"`) {
-			t.Fatalf("deploy without variables: %d %s, want 200 and a run (the refusal is the field, not the token)", got.Code, got.Body.String())
+		// Un jeton reçoit 202 et le run (service.deploy, D8).
+		if got.Code != http.StatusAccepted || !strings.Contains(got.Body.String(), `"run_id":"`) {
+			t.Fatalf("deploy without variables: %d %s, want 202 and a run (the refusal is the field, not the token)", got.Code, got.Body.String())
 		}
 	})
 }
@@ -262,7 +246,6 @@ func TestR_D3_4_TheWholeEnvRefusalsAreGone(t *testing.T) {
 // premier niveau (verb.IsValueField), pas seulement variables : 403, rien ne
 // part, la valeur n'est pas répétée.
 func TestR_D3_4_ATokenThatSendsAnyValueFieldIsRefused(t *testing.T) {
-	useRegistry(t, registryReplacing(t, verb.Default, serviceDeployStandIn()))
 	server := newTestServer(t)
 	id := deploySetup(t, server, "observe,docker.deploy,docker.update")
 	bearer, _ := server.issueWriteToken(t, "agent-ia", "service.deploy")

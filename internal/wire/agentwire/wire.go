@@ -118,9 +118,28 @@ const LegacyProtocolVersion = "2"
 // que ce serveur ; un protocole inconnu (vide, illisible) l'est aussi : on ne
 // sait pas, donc on le compte en retard.
 func ProtocolBehind(protocol string) bool {
-	announced, err := strconv.Atoi(protocol)
-	current, _ := strconv.Atoi(ProtocolVersion)
-	return err != nil || announced < current
+	announced, err := protocolNumber(protocol)
+	return err != nil || announced < currentProtocolNumber()
+}
+
+// protocolNumber lit le numéro d'un en-tête de protocole : la seule lecture,
+// pour l'agent et pour le serveur.
+func protocolNumber(protocol string) (int, error) {
+	return strconv.Atoi(protocol)
+}
+
+func currentProtocolNumber() int {
+	current, _ := protocolNumber(ProtocolVersion)
+	return current
+}
+
+// ServerProtocolBehind dit si le serveur qui a répondu parle un protocole plus
+// ancien que cet agent, et lequel. Seul l'en-tête de protocole de sa réponse
+// le dit, jamais un corps non vérifié ; un en-tête absent ou illisible ne dit
+// rien : on n'en tire pas de numéro.
+func ServerProtocolBehind(header string) (announced int, behind bool) {
+	announced, err := protocolNumber(header)
+	return announced, err == nil && announced < currentProtocolNumber()
 }
 
 const (
@@ -246,6 +265,10 @@ type SignalRequest struct {
 	// il change et à chaque ouverture du flux. Un agent plus vieux ne l'envoie
 	// pas : l'entretien de la machine n'est pas observé.
 	OSUpdates *osupdate.Report `json:"os_updates,omitempty"`
+	// Les captures de journal prises hors d'un ordre (une unité sortie,
+	// relancée en boucle ou passée malsaine), masquées par l'agent : celles qui
+	// n'ont pas encore été envoyées.
+	LogCaptures []LogCaptureOf `json:"log_captures,omitempty"`
 }
 
 // Les sections du signal, dans l'ordre où le serveur les écrit, et la clé
@@ -264,11 +287,12 @@ const (
 	SectionHostConnections = "host_connections"
 	SectionRestic          = "restic"
 	SectionOSUpdates       = "os_updates"
+	SectionLogCaptures     = "log_captures"
 )
 
 // SignalSections rend les sections dans l'ordre où le serveur les écrit.
 func SignalSections() []string {
-	return []string{SectionReadings, SectionServices, SectionProbes, SectionImages, SectionActions, SectionSSHKeys, SectionRoles, SectionHost, SectionSystemd, SectionHostConnections, SectionRestic, SectionOSUpdates}
+	return []string{SectionReadings, SectionServices, SectionProbes, SectionImages, SectionActions, SectionSSHKeys, SectionRoles, SectionHost, SectionSystemd, SectionHostConnections, SectionRestic, SectionOSUpdates, SectionLogCaptures}
 }
 
 // SectionRefusal rend la clé d'erreur d'une section refusée.

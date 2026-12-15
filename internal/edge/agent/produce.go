@@ -43,7 +43,7 @@ const (
 
 // L'environnement d'un producteur, remplacé et non hérité (conventions, « L'exécution
 // de commandes »).
-var producerEnvironment = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+var producerEnvironment = machine.CommandEnvironment()
 
 // producer sait lancer un producteur de sauvegarde : il écrit le flux brut de
 // la cible dans le fichier qu'on lui donne, et dit comment nommer l'entrée du
@@ -58,6 +58,9 @@ type producer struct {
 
 type producerRequest struct {
 	target string
+	// order est l'ordre signé tel que l'agent l'a reçu : un producteur qui
+	// passe par la porte root le lui présente, elle le juge elle-même.
+	order agentwire.SignedOrder
 	// raw reçoit le flux du producteur : c'est un fichier, jamais la mémoire.
 	raw *os.File
 	now time.Time
@@ -92,6 +95,7 @@ func newProduceTools(stateDir *os.Root) produceTools {
 
 // produceJob est un ordre jugé : tout ce que l'exécution lira de lui.
 type produceJob struct {
+	signed    agentwire.SignedOrder
 	params    agentwire.BackupProduceParams
 	recipient backup.Recipient
 	producer  producer
@@ -120,7 +124,7 @@ func readBackupProduce(order judgedOrder, capabilities []agentpolicy.Capability,
 		params.Parcel == "" || len(params.Parcel) > maxParcelIDBytes {
 		return produceJob{}, bad
 	}
-	return produceJob{params: params, recipient: recipient, producer: chosen}, nil
+	return produceJob{signed: order.Signed, params: params, recipient: recipient, producer: chosen}, nil
 }
 
 // isProducePrefix : un préfixe de sauvegarde qui n'est pas celui de la base.
@@ -177,7 +181,7 @@ func (t produceTools) runProducer(ctx context.Context, dir *os.Root, name string
 	if err != nil {
 		return packEntry{}, nil, err
 	}
-	result, runErr := job.producer.run(ctx, producerRequest{target: job.params.Target, raw: raw, now: now})
+	result, runErr := job.producer.run(ctx, producerRequest{target: job.params.Target, order: job.signed, raw: raw, now: now})
 	if runErr != nil {
 		_ = raw.Close()
 		// Une porte absente ou qui refuse garde sa raison : rien n'a tourné.
@@ -353,37 +357,32 @@ func clearProduceDir(stateDir *os.Root) error {
 	return nil
 }
 
-// Le producteur proxmox-vzdump : la porte vzdump (vzdump_gate.go) lance
-// vzdump en root, hors du bac à sable de l'unité de l'agent ; il écrit
-// l'archive sur sa sortie standard (--stdout), que la porte rend par trames.
-const (
-	guestQEMU = "qemu"
-	guestLXC  = "lxc"
-	// La date du nom que vzdump donne à son archive.
-	vzdumpTimeLayout = "2006_01_02-15_04_05"
-	maxGuestLine     = 4 << 10
-)
+// Le producteur proxmox-vzdump : la porte root (gate.go) lance vzdump hors du
+// bac à sable de l'unité de l'agent ; il écrit l'archive sur sa sortie
+// standard (--stdout), que la porte rend par un tube.
+// La date est celle du nom que vzdump donne à son archive.
+const vzdumpTimeLayout = "2006_01_02-15_04_05"
 
 // vzdumpProducer demande vzdump à la porte ; un test donne sa socket.
 type vzdumpProducer struct {
-	gate vzdumpGateClient
+	gate gateClient
 }
 
 func newVzdumpProducer() producer {
-	runner := vzdumpProducer{gate: vzdumpGateClient{socket: brand.VzdumpGateSocket}}
-	return producer{validTarget: vzdumpGuest.MatchString, run: runner.run}
+	runner := vzdumpProducer{gate: gateClient{socket: brand.GateSocket}}
+	return producer{validTarget: machine.IsVzdumpGuest, run: runner.run}
 }
 
 func (v vzdumpProducer) run(ctx context.Context, request producerRequest) (producerResult, error) {
-	end, err := v.gate.dump(ctx, request.target, machine.VzdumpCompressZstd, request.raw)
-	result := producerResult{log: end.Stderr}
+	end, err := v.gate.vzdump(ctx, request.order, request.raw)
+	result := producerResult{log: end.stderr}
 	if err != nil {
 		return result, err
 	}
-	if end.Code != 0 {
-		return result, fmt.Errorf("vzdump exited with code %d", end.Code)
+	if end.code != 0 {
+		return result, fmt.Errorf("vzdump exited with code %d", end.code)
 	}
-	result.entry = vzdumpEntryName(end.Guest, request.target, request.now)
+	result.entry = vzdumpEntryName(end.guest, request.target, request.now)
 	return result, nil
 }
 
@@ -391,7 +390,7 @@ func (v vzdumpProducer) run(ctx context.Context, request producerRequest) (produ
 // que qmrestore ou pct restore la reconnaisse une fois extraite.
 func vzdumpEntryName(guest, target string, at time.Time) string {
 	extension := "vma.zst"
-	if guest == guestLXC {
+	if guest == machine.GuestLXC {
 		extension = "tar.zst"
 	}
 	return "vzdump-" + guest + "-" + target + "-" + at.UTC().Format(vzdumpTimeLayout) + "." + extension

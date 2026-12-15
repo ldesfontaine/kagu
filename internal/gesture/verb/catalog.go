@@ -1,6 +1,10 @@
 package verb
 
-import "github.com/ldesfontaine/kagu/internal/kit/audit"
+import (
+	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
+)
 
 // Les verbes du catalogue (D5, D6).
 const (
@@ -13,6 +17,11 @@ const (
 	// (R-D6-4) : fermé à tout jeton, un modèle importé fait tourner les images
 	// qu'il nomme.
 	ImportCatalog = "catalog.import"
+	// UpdateServiceModel déploie les images d'une version plus récente du modèle
+	// d'un service (R-D6-8) : geste de la personne connectée, fermé aux jetons
+	// tant qu'aucune fiche ne l'ouvre ; le chemin d'un jeton pour ces images est
+	// service.deploy avec units (D8, T11-11).
+	UpdateServiceModel = "service.model.update"
 	// DiscardService retire la déclaration d'un service qui n'a jamais été
 	// déployé : l'inverse d'une installation.
 	DiscardService = "service.discard"
@@ -38,6 +47,12 @@ func init() {
 		ID: ImportCatalog, Route: "POST /api/catalog/import", Params: []string{}, Body: []string{"archive", "confirm_hash"},
 		Label: "api_token.verb_catalog_import", Summary: "api_token.verb_catalog_import_text",
 		Level: 3, Reason: "api_token.verb_catalog_import_reason", Audit: audit.CatalogImport,
+	})
+	Default.MustRegister(Verb{
+		ID: UpdateServiceModel, Route: "POST /api/directory/services/{id}/actions/update-model", Params: []string{"id"}, Body: []string{"version"},
+		Target: TargetService, Label: "api_token.verb_service_model_update", Summary: "api_token.verb_service_model_update_text",
+		Level: 3, Reason: "api_token.verb_service_model_update_reason",
+		Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})
 	Default.MustRegister(Verb{
 		ID: DiscardService, Route: "DELETE /api/directory/services/{id}", Params: []string{"id"},

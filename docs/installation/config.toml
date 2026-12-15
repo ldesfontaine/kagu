@@ -107,6 +107,17 @@ trusted_proxies = ["127.0.0.1/32", "::1/128"]
 # Un serveur éteint à cette heure rattrape à son retour. Par défaut :
 # night_hour = 3
 
+# Le débit des lectures d'un jeton d'API : requêtes par seconde en régime
+# continu, et rafale d'un coup. Au-delà, 429 avec Retry-After. Les verbes ont
+# leur propre débit. Valeurs par défaut :
+# api_read_per_second = 10
+# api_read_burst = 20
+
+# Les attentes ?wait= qu'un jeton tient à la fois sur la lecture d'un run.
+# Une de plus reçoit tout de suite l'état du moment (200, waited: false).
+# Valeur par défaut :
+# run_waits_per_token = 4
+
 # Niveau du journal (JSON sur stderr) : debug, info, warn, error.
 # Vide (défaut) : info. En debug, chaque requête HTTP fait une ligne.
 log_level = "info"

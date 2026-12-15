@@ -69,10 +69,10 @@ RestartPreventExitStatus=2
 # dans son état (StateDirectory ci-dessus, aussi son dossier personnel, où
 # docker et compose rangent leur configuration).
 # NoNewPrivileges=true interdit tout sudo, partout, et rien ne le desserre :
-# vzdump (backup.produce, hôte Proxmox) passe par la porte vzdump, une socket
-# de root que « kagu agent grant » pose (kagu-vzdump.socket, voir
-# « backup.produce : la porte vzdump » dans installation.md). Un ancien drop-in
-# produce.conf (NoNewPrivileges=false) est retiré par grant.
+# vzdump (backup.produce, hôte Proxmox) passe par la porte root, une socket de
+# root que « kagu agent grant » pose (kagu-gate.socket, voir
+# « backup.produce : vzdump par la porte root » dans installation.md). Un
+# ancien drop-in produce.conf (NoNewPrivileges=false) est retiré par grant.
 NoNewPrivileges=true
 ProtectSystem=strict
 # Un droit qui écrit ailleurs (backup.receive=/srv/backups, restic.target,

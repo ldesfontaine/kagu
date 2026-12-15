@@ -1,6 +1,6 @@
 import type { Container } from "../api/containers";
 import type { BackupSource } from "../api/backups";
-import type { DeclaredServiceDetail, ServiceRelease, ServiceReleasesResponse, ServiceUnit } from "../api/directory";
+import type { DeclaredService, DeclaredServiceDetail, ServiceRelease, ServiceReleasesResponse, ServiceUnit } from "../api/directory";
 import type { Translate } from "../i18n/context";
 import { sourceStatus } from "./backupOverview";
 import { servicePath } from "./hierarchy";
@@ -22,6 +22,18 @@ export const adoptSlug = "prendre-en-main";
 
 export function adoptPath(serviceID: string): string {
   return `${servicePath(serviceID)}/${adoptSlug}`;
+}
+
+// « Déployer » : un service Compose que Kagu déploie. Lancé à la main, son
+// bouton est « Prendre en main » ; « Compose à vous » n'a pas cette carte.
+export function showsDeploy(service: DeclaredService): boolean {
+  return service.mark === "" && service.origin === "compose";
+}
+
+// « Déployer depuis la CI » (R-D8-8) : un service que Kagu déploie, fait d'une
+// image à soi. Un modèle du catalogue se met à jour par « Mettre à jour ».
+export function showsCIDeploy(service: DeclaredService): boolean {
+  return showsDeploy(service) && service.model === null;
 }
 
 interface ServiceTab {

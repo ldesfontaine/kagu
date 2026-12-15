@@ -239,6 +239,9 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 		if offered, isVerb := verb.Default.ByRoute(route.method + " " + route.pattern); isVerb && offered.Token {
 			continue
 		}
+		if isOpenRead(route.method, route.pattern) {
+			continue // une lecture par POST (R-A4-2) n'écrit rien
+		}
 		checked++
 		got := callBearerWith(server.Server, route.method, concretePath(route.pattern), bearer, "")
 		if got.Code != http.StatusForbidden || errorCode(t, got) != codeAPITokenRouteForbidden {
@@ -255,7 +258,7 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 		{http.MethodPut, "/api/machines/x/update-last"},
 		{http.MethodPut, "/api/machines/x/role"},
 		{http.MethodGet, "/api/agent-migration"},
-		{http.MethodPost, "/api/directory/services/x/actions/deploy"},
+		{http.MethodPost, "/api/directory/services/x/actions/redeploy"},
 		{http.MethodPut, "/api/firewalls/x"},
 		{http.MethodDelete, "/api/firewalls/x"},
 		{http.MethodPut, "/api/machines/x/proxmox"},

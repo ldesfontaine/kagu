@@ -193,6 +193,8 @@ func envelopeFor(protocol string, announced machine.OrderKinds, sealKey []byte, 
 // Query choisit les runs d'une liste, du plus récent au plus ancien.
 type Query struct {
 	MachineID string
+	// ServiceID : les ordres de ce service ; vide, tous.
+	ServiceID string
 	// Vide : tous les genres.
 	Kinds []agentwire.Kind
 	Limit int

@@ -71,7 +71,7 @@ func TestMigration008_KeepsLiveAPITokensReadOnlyAndDropsTheRest(t *testing.T) {
 }
 
 func newAPIToken(id, hash string, expires time.Time) apitoken.Token {
-	return apitoken.Token{ID: id, Hash: hash, Prefix: "kgk_" + id, Scope: apitoken.ScopeRead, Name: "jeton " + id, CreatedAt: time.Unix(1000, 0), ExpiresAt: expires}
+	return apitoken.Token{ID: id, Hash: hash, Prefix: "kgk_" + id, Scope: apitoken.ScopeRead, Usage: apitoken.UsageAgent, Name: "jeton " + id, CreatedAt: time.Unix(1000, 0), ExpiresAt: expires}
 }
 
 func TestAPITokens_InsertGetListTouchDelete(t *testing.T) {
@@ -127,7 +127,6 @@ func TestAPITokens_DeleteAllCountsOnlyTheLiveOnes(t *testing.T) {
 	now := time.Unix(10_000, 0)
 	for _, token := range []apitoken.Token{
 		newAPIToken("live", "h1", now.Add(time.Hour)),
-		newAPIToken("forever", "h2", time.Time{}),
 		newAPIToken("expired", "h3", now.Add(-time.Hour)),
 	} {
 		if err := db.InsertAPIToken(ctx, token); err != nil {
@@ -135,7 +134,7 @@ func TestAPITokens_DeleteAllCountsOnlyTheLiveOnes(t *testing.T) {
 		}
 	}
 	revoked, err := db.DeleteAllAPITokens(ctx, now)
-	if err != nil || revoked != 2 {
+	if err != nil || revoked != 1 {
 		t.Fatalf("revoked %d, %v", revoked, err)
 	}
 	if listed, _ := db.ListAPITokens(ctx); len(listed) != 0 {
@@ -149,7 +148,6 @@ func TestAPITokens_PurgeRemovesOnlyTheExpired(t *testing.T) {
 	now := time.Unix(10_000, 0)
 	for _, token := range []apitoken.Token{
 		newAPIToken("live", "h1", now.Add(time.Hour)),
-		newAPIToken("forever", "h2", time.Time{}),
 		newAPIToken("expired", "h3", now.Add(-time.Hour)),
 	} {
 		if err := db.InsertAPIToken(ctx, token); err != nil {
@@ -160,7 +158,7 @@ func TestAPITokens_PurgeRemovesOnlyTheExpired(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed, _ := db.ListAPITokens(ctx)
-	if len(listed) != 2 {
+	if len(listed) != 1 {
 		t.Fatalf("left: %+v", listed)
 	}
 	for _, token := range listed {
@@ -176,7 +174,7 @@ func TestAPITokenVerbs_RoundTripAndCascade(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	token := apitoken.Token{
-		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Name: "agent",
+		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Usage: apitoken.UsageAgent, Name: "agent",
 		CreatedAt: time.Unix(1000, 0), Verbs: []string{"probe.pause", "agent.ping"},
 	}
 	if err := db.InsertAPIToken(ctx, token); err != nil {
@@ -194,12 +192,35 @@ func TestAPITokenVerbs_RoundTripAndCascade(t *testing.T) {
 	}
 }
 
+// L'usage d'un jeton (T11-12) fait l'aller-retour de la base ; la 100 laisse
+// agent aux jetons d'avant, et refuse un usage inconnu.
+func TestAPITokens_UsageRoundTripsAndOldRowsAreAgents(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	ci := newAPIToken("ci", "h-ci", time.Time{})
+	ci.Scope, ci.Usage = apitoken.ScopeWrite, apitoken.UsageCI
+	if err := db.InsertAPIToken(ctx, ci); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetAPIToken(ctx, "h-ci")
+	if err != nil || got.Usage != apitoken.UsageCI {
+		t.Fatalf("usage %q, %v", got.Usage, err)
+	}
+	exec(t, db, `INSERT INTO api_tokens (id, token_hash, token_prefix, name, created_at, expires_at) VALUES ('ancien', 'h', 'p', 'n', 1, 2)`)
+	if usage := text(t, db, `SELECT usage FROM api_tokens WHERE id = 'ancien'`); usage != "agent" {
+		t.Fatalf("a row without usage is %q", usage)
+	}
+	if _, err := db.sql.Exec(`UPDATE api_tokens SET usage = 'robot' WHERE id = 'ancien'`); err == nil {
+		t.Fatal("an unknown usage is accepted")
+	}
+}
+
 // Un jeton refusé à l'insertion n'en laisse pas la moitié.
 func TestAPITokenVerbs_InsertIsAllOrNothing(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	token := apitoken.Token{
-		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Name: "agent",
+		ID: "tok_w", Hash: "hash_w", Prefix: "kgk_w", Scope: apitoken.ScopeWrite, Usage: apitoken.UsageAgent, Name: "agent",
 		CreatedAt: time.Unix(1000, 0), Verbs: []string{"agent.ping", "agent.ping"},
 	}
 	if err := db.InsertAPIToken(ctx, token); err == nil {
@@ -234,15 +255,12 @@ func TestMigration023_KeepsExistingTokensEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	token, err := db.GetAPIToken(ctx, "h")
-	if err != nil {
-		t.Fatal(err)
+	// La 097 n'a pas encore joué : on lit les colonnes de la 023 telles quelles.
+	if limited := count(t, db, `SELECT machines_limited + guests_limited FROM api_tokens WHERE id = 'avant'`); limited != 0 {
+		t.Fatalf("un jeton d'avant est limité")
 	}
-	if token.Reach.IsLimited() || len(token.Reach.Machines) != 0 || len(token.Reach.Guests) != 0 {
-		t.Fatalf("un jeton d'avant est limité : %+v", token.Reach)
-	}
-	if len(token.Verbs) != 1 || token.Verbs[0] != "probe.pause" {
-		t.Fatalf("verbes %v", token.Verbs)
+	if verbs := text(t, db, `SELECT group_concat(verb) FROM api_token_verbs WHERE token_id = 'avant'`); verbs != "probe.pause" {
+		t.Fatalf("verbes %v", verbs)
 	}
 	for _, table := range []string{"api_token_machines", "api_token_guests"} {
 		if rows := count(t, db, `SELECT COUNT(*) FROM `+table); rows != 0 {

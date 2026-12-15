@@ -296,6 +296,10 @@ type declarationFieldJSON struct {
 	Field  string `json:"field"`
 	Before string `json:"before"`
 	After  string `json:"after"`
+	// BeforeCut et AfterCut sont les octets que la borne a cachés : l'écran
+	// le dit au lieu de couper en silence.
+	BeforeCut int `json:"before_cut,omitempty"`
+	AfterCut  int `json:"after_cut,omitempty"`
 }
 
 // declarationJSON est ce qu'une demande service.declare ou service.revert
@@ -371,7 +375,7 @@ func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON 
 		before, _ := untrusted.StripLines(untrusted.Bound(change.Before, agentwire.MaxConfFileBytes))
 		after, _ := untrusted.StripLines(untrusted.Bound(change.After, agentwire.MaxConfFileBytes))
 		shown = append(shown, declarationFileJSON{
-			Unit: shownValue(change.Unit), Name: shownValue(change.Name), Path: shownValue(change.Path), Change: string(change.Kind),
+			Unit: shownName(change.Unit), Name: shownName(change.Name), Path: shownName(change.Path), Change: string(change.Kind),
 			Before: before, After: after, Refs: agentwire.FileRefs(kept),
 		})
 	}
@@ -381,14 +385,25 @@ func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON 
 func declarationFieldsJSON(fields []directory.Field) []declarationFieldJSON {
 	shown := make([]declarationFieldJSON, 0, len(fields))
 	for _, field := range fields {
-		shown = append(shown, declarationFieldJSON{Field: shownValue(field.Name), Before: shownValue(field.Before), After: shownValue(field.After)})
+		before, beforeCut := shownValue(field.Before)
+		after, afterCut := shownValue(field.After)
+		shown = append(shown, declarationFieldJSON{Field: shownName(field.Name), Before: before, After: after, BeforeCut: beforeCut, AfterCut: afterCut})
 	}
 	return shown
 }
 
 // shownValue est une valeur venue du jeton telle que l'écran la montre : sans
-// caractère de contrôle ni de sens d'écriture, bornée.
-func shownValue(text string) string {
+// caractère de contrôle ni de sens d'écriture, bornée ; le second résultat
+// compte les octets que la borne cache.
+func shownValue(text string) (string, int) {
 	stripped, _ := untrusted.Strip(text)
-	return untrusted.Bound(stripped, maxDeclarationValueBytes)
+	bounded := untrusted.Bound(stripped, maxDeclarationValueBytes)
+	return bounded, len(stripped) - len(bounded)
+}
+
+// shownName est un nom (champ, unité, fichier, chemin) : sa forme est déjà
+// bornée bien en deçà de la borne d'affichage.
+func shownName(text string) string {
+	shown, _ := shownValue(text)
+	return shown
 }

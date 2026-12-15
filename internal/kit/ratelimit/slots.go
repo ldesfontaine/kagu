@@ -80,6 +80,15 @@ func (s *SourceSlots) Release(address string) {
 	s.taken[source]--
 }
 
+// Held dit combien de places cette adresse tient, sans en prendre ni en
+// rendre : un observateur de test ne doit pas disputer les places qu'il mesure.
+func (s *SourceSlots) Held(address string) int {
+	source := SourceKey(address)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.taken[source]
+}
+
 // Sources dit combien de sources tiennent une place, pour les tests.
 func (s *SourceSlots) Sources() int {
 	s.mu.Lock()

@@ -3,9 +3,10 @@ package action
 import (
 	"context"
 	"fmt"
-	"unicode/utf8"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
@@ -18,11 +19,11 @@ import (
 // machine ou déjà fini est ignoré : l'agent rejoue ce qu'une coupure a
 // retenu, et une réponse arrivée après l'expiration ne la défait pas.
 func (s *Service) Record(ctx context.Context, machineID string, report agentwire.ActionReport) error {
-	results, err := readReport(report)
+	now := s.now()
+	results, err := readReport(report, now)
 	if err != nil {
 		return err
 	}
-	now := s.now()
 	isChanged := false
 	for _, result := range results {
 		run, changed, err := s.store.ApplyRunResult(ctx, machineID, result, now)
@@ -70,13 +71,13 @@ func (s *Service) Record(ctx context.Context, machineID string, report agentwire
 
 // readReport juge un rapport contre les bornes du protocole et le rend dans
 // les types du composant.
-func readReport(report agentwire.ActionReport) ([]Result, error) {
+func readReport(report agentwire.ActionReport, now time.Time) ([]Result, error) {
 	if len(report.Results) > agentwire.MaxActionResults {
 		return nil, fmt.Errorf("%w: %d results", ErrReportInvalid, len(report.Results))
 	}
 	results := make([]Result, 0, len(report.Results))
 	for _, reported := range report.Results {
-		result, err := readResult(reported)
+		result, err := readResult(reported, now)
 		if err != nil {
 			return nil, err
 		}
@@ -85,7 +86,7 @@ func readReport(report agentwire.ActionReport) ([]Result, error) {
 	return results, nil
 }
 
-func readResult(reported agentwire.ActionResult) (Result, error) {
+func readResult(reported agentwire.ActionResult, now time.Time) (Result, error) {
 	if reported.RunID == "" || len(reported.RunID) > maxRunIDBytes {
 		return Result{}, fmt.Errorf("%w: run id", ErrReportInvalid)
 	}
@@ -115,7 +116,7 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	journal, err := readJournal(reported.Journal)
+	captures, err := readCaptures(reported.LogCaptures, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -127,7 +128,7 @@ func readResult(reported agentwire.ActionResult) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, Journal: journal, Deploy: deploy, EnvNames: envNames}, nil
+	return Result{RunID: reported.RunID, State: state, Reason: reported.Reason, Output: output, Steps: steps, LogCaptures: captures, Deploy: deploy, EnvNames: envNames}, nil
 }
 
 // readEnvNames juge les noms qu'a lus docker.env_names : MaxEnvNames au plus,
@@ -189,32 +190,86 @@ func readSteps(reported []step.Step) ([]step.Step, error) {
 	return steps, nil
 }
 
-// readJournal juge les lignes de journal d'une montée revenue en arrière : au
-// plus ce que le protocole porte, de l'UTF-8 sans caractère de contrôle.
-func readJournal(reported []string) ([]string, error) {
-	if len(reported) > agentwire.MaxJournalLines {
-		return nil, fmt.Errorf("%w: %d journal lines", ErrReportInvalid, len(reported))
+// readCaptures juge les captures qu'un agent rapporte : au plus ce que le
+// protocole porte, et le texte venu d'ailleurs nettoyé (untrusted.Strip) puis
+// reborné à la taille reçue : U+FFFD pèse jusqu'à trois fois l'octet remplacé.
+// L'heure est celle du serveur : une capture d'une horloge en avance ou d'avant
+// la rétention est refusée. Les valeurs de l'.env ont été masquées par
+// l'agent ; le serveur n'en sait rien.
+func readCaptures(reported []agentwire.LogCapture, now time.Time) ([]agentwire.LogCapture, error) {
+	if len(reported) > agentwire.MaxCapturesPerReport {
+		return nil, fmt.Errorf("%w: %d captures", ErrReportInvalid, len(reported))
 	}
-	total := 0
-	for _, line := range reported {
-		total += len(line)
-		if total > agentwire.MaxJournalBytes || len(line) > agentwire.MaxOutputLineBytes || !isPrintable(line) {
-			return nil, fmt.Errorf("%w: journal line", ErrReportInvalid)
+	captures := make([]agentwire.LogCapture, 0, len(reported))
+	for _, capture := range reported {
+		if capture.Unit == "" || len(capture.Unit) > agentwire.MaxCaptureUnitBytes || untrusted.HasControl(capture.Unit) ||
+			!agentwire.IsCaptureReason(capture.Reason) || capture.CapturedAt <= 0 || !isCaptureTimeSane(capture.CapturedAt, now) ||
+			(capture.Masking != agentwire.CaptureMaskingEnv && capture.Masking != agentwire.CaptureMaskingPartial) ||
+			len(capture.Lines) == 0 || len(capture.Lines) > agentwire.MaxCaptureLines {
+			return nil, fmt.Errorf("%w: capture", ErrReportInvalid)
 		}
+		lines := make([]string, 0, len(capture.Lines))
+		total := 0
+		capture.Stripped = false
+		for _, line := range capture.Lines {
+			total += len(line) + 1
+			if total > agentwire.MaxCaptureBytes || len(line) > agentwire.MaxOutputLineBytes {
+				return nil, fmt.Errorf("%w: capture line", ErrReportInvalid)
+			}
+			clean, stripped := untrusted.Strip(line)
+			capture.Stripped = capture.Stripped || stripped
+			lines = append(lines, untrusted.Bound(clean, len(line)))
+		}
+		capture.Lines = lines
+		captures = append(captures, capture)
 	}
-	return reported, nil
+	return captures, nil
 }
 
-func isPrintable(text string) bool {
-	if !utf8.ValidString(text) {
-		return false
-	}
-	for _, character := range text {
-		if character < ' ' && character != '\t' || character == 0x7f {
-			return false
+// isCaptureTimeSane : l'heure d'une capture est celle que l'agent choisit ;
+// elle ne passe ni devant le serveur (de plus de la tolérance d'horloge) ni
+// derrière la rétention, où la purge l'effacerait aussitôt.
+func isCaptureTimeSane(capturedAt int64, now time.Time) bool {
+	at := time.Unix(capturedAt, 0)
+	return !at.After(now.Add(clocksync.AgentClockTolerance)) && !at.Before(now.Add(-agentwire.LogCaptureRetention))
+}
+
+// excerptOf rend ce que l'alerte d'un retour arrière garde des captures : les
+// dernières lignes, « unité | ligne », vingt au plus et deux Kio.
+func excerptOf(captures []agentwire.LogCapture) []string {
+	var lines []string
+	for _, capture := range captures {
+		for _, line := range capture.Lines {
+			lines = append(lines, capture.Unit+" | "+line)
 		}
 	}
-	return true
+	lines = lines[max(len(lines)-agentwire.MaxAlertExcerptLines, 0):]
+	total := 0
+	for index := len(lines) - 1; index >= 0; index-- {
+		total += len(lines[index]) + 1
+		if total > agentwire.MaxAlertExcerptBytes {
+			return lines[index+1:]
+		}
+	}
+	return lines
+}
+
+// RecordCaptures écrit les captures que le signal d'une machine apporte hors
+// de tout ordre. Un rapport hors des bornes est refusé en entier.
+func (s *Service) RecordCaptures(ctx context.Context, machineID string, reported []agentwire.LogCaptureOf) error {
+	captures := make([]agentwire.LogCapture, len(reported))
+	for index, capture := range reported {
+		captures[index] = capture.LogCapture
+	}
+	checked, err := readCaptures(captures, s.now())
+	if err != nil {
+		return err
+	}
+	kept := make([]agentwire.LogCaptureOf, len(reported))
+	for index, capture := range reported {
+		kept[index] = agentwire.LogCaptureOf{ServiceID: capture.ServiceID, LogCapture: checked[index]}
+	}
+	return s.store.InsertLogCaptures(ctx, machineID, kept)
 }
 
 // agentState : seuls ces quatre états viennent d'un agent.

@@ -37,7 +37,6 @@ const (
 	maxUpdateBinaryBytes = 256 << 20
 	incomingPrefix       = ".incoming-"
 	binaryMode           = 0o755
-	releaseFloorMode     = 0o600
 	incomingDirMode      = 0o700
 	binDirMode           = 0o755
 )
@@ -221,7 +220,7 @@ func (u *selfUpdater) update(ctx context.Context, source parcelSource, params ag
 		_ = bin.Remove(target)
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
-	if err := raiseReleaseFloor(u.stateDir, signed.FloorOnceInstalled(retiredKey)); err != nil {
+	if err := release.RaiseFloor(u.stateDir, signed.FloorOnceInstalled(retiredKey)); err != nil {
 		_ = bin.Remove(target)
 		return failWith(agentwire.ReasonPathUnwritable, err)
 	}
@@ -233,46 +232,10 @@ func (u *selfUpdater) update(ctx context.Context, source parcelSource, params ag
 	return nil
 }
 
-// readReleaseFloor lit le plancher que l'agent a noté (release-floor, dans
-// son état) ; zéro s'il n'en a pas. Comme les clés retirées, la note survit au
-// retour arrière : un binaire d'avant revenu ne redescend pas plus bas.
-func readReleaseFloor(stateDir *os.Root) (release.Version, error) {
-	text, err := stateDir.ReadFile(brand.AgentReleaseFloorFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return release.Version{}, nil
-	}
-	if err != nil {
-		return release.Version{}, fmt.Errorf("read release floor: %w", err)
-	}
-	floor, err := release.ParseVersion(strings.TrimSpace(string(text)))
-	if err != nil {
-		return release.Version{}, fmt.Errorf("release floor: %w", err)
-	}
-	return floor, nil
-}
-
-// raiseReleaseFloor note floor, le plancher d'une version installée
-// (Release.FloorOnceInstalled), s'il dépasse celui déjà noté : le plancher ne
-// descend jamais. Il se note dès l'installation ; la version d'avant reste un
-// retour possible pour le lanceur jusqu'à la confirmation (eraseBelowFloor).
-func raiseReleaseFloor(stateDir *os.Root, floor release.Version) error {
-	noted, err := readReleaseFloor(stateDir)
-	if err != nil {
-		return err
-	}
-	if !release.IsBelowFloor(noted, floor) {
-		return nil
-	}
-	if err := fsx.WriteAtomic(stateDir, brand.AgentReleaseFloorFile, []byte(floor.String()+"\n"), releaseFloorMode); err != nil {
-		return fmt.Errorf("note release floor: %w", err)
-	}
-	return nil
-}
-
 // refuseBelowFloor rend une erreur si version est sous le plancher noté
 // (R-B2-11). Un plancher illisible ne se devine pas : rien ne passe.
 func (u *selfUpdater) refuseBelowFloor(version release.Version) error {
-	floor, err := readReleaseFloor(u.stateDir)
+	floor, err := release.ReadFloor(u.stateDir)
 	if err != nil {
 		return err
 	}
@@ -288,7 +251,7 @@ func (u *selfUpdater) refuseBelowFloor(version release.Version) error {
 // refuse alors below_floor, pas no_previous. Jamais le binaire que current
 // lance.
 func eraseBelowFloor(stateDir *os.Root) error {
-	floor, err := readReleaseFloor(stateDir)
+	floor, err := release.ReadFloor(stateDir)
 	if err != nil {
 		return err
 	}
@@ -424,19 +387,19 @@ func (u *selfUpdater) verifyDownload(incoming *os.Root, params agentwire.AgentUp
 	if err != nil {
 		return release.Release{}, failWith(agentwire.ReasonSignatureInvalid, err)
 	}
-	if signed.Version.String() != params.Version {
-		return release.Release{}, failWith(agentwire.ReasonVersionMismatch, fmt.Errorf("signed %s, asked %s", signed.Version, params.Version))
-	}
-	// Sous le plancher, le refus le dit avant celui de descendre : c'est la
-	// raison qui compte.
-	if err := u.refuseBelowFloor(signed.Version); err != nil {
+	// Un plancher illisible ne se devine pas : rien ne passe.
+	floor, err := release.ReadFloor(u.stateDir)
+	if err != nil {
 		return release.Release{}, failWith(agentwire.ReasonBelowFloor, err)
 	}
+	rule := release.Rule{Asked: params.Version, Floor: floor}
 	// Une version propre illisible (un binaire de développement) compte comme
 	// plus ancienne : la mise à jour la corrige. La même version n'a rien à
 	// faire : la réinstaller écraserait le binaire qui tourne.
-	if own, err := release.ParseVersion(u.version); err == nil && signed.Version.Compare(own) <= 0 {
-		return release.Release{}, failWith(agentwire.ReasonDowngrade, fmt.Errorf("%s is not newer than %s", signed.Version, own))
+	rule.InPlace, err = release.ParseVersion(u.version)
+	rule.HasInPlace = err == nil
+	if err := signed.Admit(rule); err != nil {
+		return release.Release{}, failWith(admitReason(err), err)
 	}
 	binary, err := incoming.Open(params.Binary)
 	if err != nil {
@@ -447,6 +410,17 @@ func (u *selfUpdater) verifyDownload(incoming *os.Root, params agentwire.AgentUp
 		return release.Release{}, failWith(agentwire.ReasonDigestMismatch, err)
 	}
 	return signed, nil
+}
+
+// admitReason dit, dans les mots de l'ordre, pourquoi release.Admit a refusé.
+func admitReason(err error) string {
+	switch {
+	case errors.Is(err, release.ErrVersionMismatch):
+		return agentwire.ReasonVersionMismatch
+	case errors.Is(err, release.ErrBelowFloor):
+		return agentwire.ReasonBelowFloor
+	}
+	return agentwire.ReasonDowngrade
 }
 
 // install pose le binaire vérifié sous son nom définitif dans bin/, puis

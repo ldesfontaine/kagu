@@ -47,6 +47,9 @@ func TestHostileToken_EveryWriteRouteExceptTheVerbsIsRefusedAndNothingChanges(t 
 		if route.method == http.MethodGet || route.method == anyMethod || !strings.HasPrefix(route.pattern, "/api/") {
 			continue
 		}
+		if isOpenRead(route.method, route.pattern) {
+			continue // une lecture par POST (R-A4-2) n'écrit rien
+		}
 		if offered, isVerb := verb.Default.ByRoute(route.method + " " + route.pattern); isVerb && offered.Token {
 			if strings.HasPrefix(offered.ID, "restic.") && !slices.Contains(hostileAllowedResticVerbs, offered.ID) {
 				t.Errorf("%s : un verbe restic hors de la liste du ticket", offered.ID)

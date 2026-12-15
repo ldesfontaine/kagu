@@ -19,6 +19,9 @@ export interface VerbRequest {
   // Les champs que le jeton a envoyés, tels que la confirmation les rejouera
   // (machine.delete : keep_history).
   body: Record<string, unknown>;
+  // Les champs du corps que le registre déclare, dans sa langue et son ordre ;
+  // vide pour un verbe que le registre ne connaît plus (le corps brut se montre).
+  fields: { name: string; label: string; value: string }[];
   // Pour service.declare, ce que la confirmation changerait, classé par le
   // serveur ; null pour un autre verbe, ou un corps qui ne se lit pas.
   declaration: Declaration | null;
@@ -57,6 +60,10 @@ export interface DeclarationField {
   field: string;
   before: string;
   after: string;
+  // Les octets que la borne du serveur a cachés de chaque valeur ; absents
+  // quand rien n'est coupé.
+  before_cut?: number;
+  after_cut?: number;
 }
 
 export interface VerbRequestsResponse {

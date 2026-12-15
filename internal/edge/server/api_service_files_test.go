@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -195,6 +197,28 @@ func TestServiceFiles_ATokenReadsTheFilesNeverTheText(t *testing.T) {
 		}
 	}
 	b.checkOrdersKeepTheTextFromAToken(t)
+	b.checkExportKeepsTheTextFromAToken(t)
+}
+
+// L'export de l'annuaire écrit le contenu des fichiers déclarés : à la
+// personne tel quel, à un jeton avec le nom et le chemin, sans le texte.
+func (b *declareBench) checkExportKeepsTheTextFromAToken(t *testing.T) {
+	t.Helper()
+	const fileWitness = "witness-file-text"
+	b.seedFiles(t, directory.FileDefinition{Name: "nginx.conf", Path: nginxPath, Content: fileWitness + "\n"})
+	// Témoin : la session lit le texte dans l'export ; sans lui, le test ne prouve rien.
+	operator := callAPI(b.Server, http.MethodGet, "/api/manifest/export", nil)
+	if operator.Code != http.StatusOK || !strings.Contains(operator.Body.String(), fileWitness) {
+		t.Fatalf("the operator does not read the text in the export: %d %s", operator.Code, operator.Body.String())
+	}
+	got := callBearerWith(b.Server, http.MethodGet, "/api/manifest/export", b.bearer, "")
+	body := got.Body.String()
+	if got.Code != http.StatusOK || !strings.Contains(body, "nginx.conf") || !strings.Contains(body, nginxPath) {
+		t.Fatalf("/api/manifest/export: %d %s, want 200 with the file name and path", got.Code, body)
+	}
+	if strings.Contains(body, fileWitness) || strings.Contains(body, "content:") {
+		t.Errorf("/api/manifest/export gives a token the text: %s", body)
+	}
 }
 
 // Les ordres de déploiement portent le compose et le contenu des fichiers :
@@ -229,14 +253,18 @@ func (b *declareBench) checkOrdersKeepTheTextFromAToken(t *testing.T) {
 	if !strings.Contains(operator, composeWitness) || !strings.Contains(operator, base64.StdEncoding.EncodeToString([]byte(fileWitness))) {
 		t.Fatalf("the operator does not read the order: %s", operator)
 	}
-	got := callBearerWith(b.Server, http.MethodGet, "/api/actions", b.bearer, "")
-	body := got.Body.String()
-	if got.Code != http.StatusOK || !strings.Contains(body, "run_witness") || !strings.Contains(body, "nginx.conf") || !strings.Contains(body, "abc123") {
-		t.Fatalf("/api/actions: %d %s, want 200 with the order, the file name and its sha256", got.Code, body)
-	}
-	for _, witness := range witnesses {
-		if strings.Contains(body, witness) {
-			t.Errorf("/api/actions gives a token %q: %s", witness, body)
+	// La liste et le run lu seul (GET /api/actions/{id}) rendent l'ordre par
+	// le même chemin ; les deux le prouvent.
+	for _, path := range []string{"/api/actions", "/api/actions/run_witness"} {
+		got := callBearerWith(b.Server, http.MethodGet, path, b.bearer, "")
+		body := got.Body.String()
+		if got.Code != http.StatusOK || !strings.Contains(body, "run_witness") || !strings.Contains(body, "nginx.conf") || !strings.Contains(body, "abc123") {
+			t.Fatalf("%s: %d %s, want 200 with the order, the file name and its sha256", path, got.Code, body)
+		}
+		for _, witness := range witnesses {
+			if strings.Contains(body, witness) {
+				t.Errorf("%s gives a token %q: %s", path, witness, body)
+			}
 		}
 	}
 }
@@ -295,5 +323,44 @@ func TestR_D4_4_TheEditorChangesTheDeclarationNeverTheMachine(t *testing.T) {
 	}
 	if after := runs(); after != before+1 {
 		t.Fatalf("deploying sent %d orders, want 1", after-before)
+	}
+}
+
+// Liste fermée : chaque clé d'un ordre de déploiement est jugée, gardée ou
+// retirée à un jeton. Une clé ajoutée à DockerParams sans être nommée ici
+// fait rougir ce test : on décide alors si elle porte un texte venu d'ailleurs.
+func TestWithoutOrderText_EveryDockerParamsFieldIsJudged(t *testing.T) {
+	removed := []string{"compose"}
+	kept := map[string]string{
+		"service_id": `"x"`, "project": `"x"`, "folder": `"x"`, "data_dirs": `[]`,
+		// Le contenu de chaque fichier part, le fichier reste (nom, empreinte).
+		"files":      `[]`,
+		"env_change": `{}`, "prepare": `true`, "rollback": `{}`, "pre_deploy": `[]`,
+		"migrates_on_start": `[]`, "first_start": `{}`, "addresses": `[]`, "route": `"x"`,
+		"passwords_sent": `true`, "proxy_subnet": `"x"`,
+	}
+	judged := func(key string) bool { _, kept := kept[key]; return kept || slices.Contains(removed, key) }
+	paramsType := reflect.TypeFor[agentwire.DockerParams]()
+	for index := range paramsType.NumField() {
+		key, _, _ := strings.Cut(paramsType.Field(index).Tag.Get("json"), ",")
+		if !judged(key) {
+			t.Errorf("DockerParams.%s: neither kept nor removed for a token", key)
+			continue
+		}
+		stripped := string(withoutOrderText(json.RawMessage(`{"` + key + `":` + kept[key] + `}`)))
+		if slices.Contains(removed, key) && strings.Contains(stripped, `"`+key+`"`) {
+			t.Errorf("DockerParams.%s must be removed for a token: %s", key, stripped)
+		}
+		if _, isKept := kept[key]; isKept && !strings.Contains(stripped, `"`+key+`"`) {
+			t.Errorf("DockerParams.%s must be kept for a token: %s", key, stripped)
+		}
+	}
+	for key := range kept {
+		if !slices.ContainsFunc(reflect.VisibleFields(paramsType), func(field reflect.StructField) bool {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			return name == key
+		}) {
+			t.Errorf("%q is judged but is not a DockerParams field", key)
+		}
 	}
 }

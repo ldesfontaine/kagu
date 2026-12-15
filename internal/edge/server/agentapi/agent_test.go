@@ -362,6 +362,13 @@ func TestAgentRoutes_RefuseAnAgentOfProtocolOne(t *testing.T) {
 			t.Errorf("%s %s: %d %s", request.Method, request.URL.Path, recorder.Code, recorder.Body.String())
 		}
 	}
+	for _, request := range []*http.Request{stream, httptest.NewRequest(http.MethodPost, "/agent/enroll", strings.NewReader(`{}`))} {
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		if recorder.Header().Get(agentwire.HeaderProtocol) != agentwire.ProtocolVersion {
+			t.Errorf("%s: the refusal does not announce the server protocol: %q", request.URL.Path, recorder.Header())
+		}
+	}
 	if got := server.postJSON("/agent/challenge", map[string]string{"machine_id": remoteID}); got.Code != http.StatusNotFound {
 		t.Errorf("an unknown path in the current protocol: %d %s", got.Code, got.Body.String())
 	}

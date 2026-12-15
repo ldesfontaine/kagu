@@ -14,6 +14,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 )
 
@@ -32,6 +33,8 @@ type recordingSystem struct {
 	done  []string
 	// pve : le Proxmox de l'hôte, que pveum lit et change ; nil, pas de pveum.
 	pve *fakePveum
+	// gateCopyErr : la copie de la porte échoue.
+	gateCopyErr error
 }
 
 func newRecordingSystem() *recordingSystem {
@@ -141,6 +144,18 @@ func (s *recordingSystem) RemoveFile(path string) error {
 	return nil
 }
 
+// InstallGate pose la copie de la porte : le fichier existe ensuite.
+func (s *recordingSystem) InstallGate() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gateCopyErr != nil {
+		return s.gateCopyErr
+	}
+	s.files[brand.GatePath] = true
+	s.done = append(s.done, "install gate")
+	return nil
+}
+
 func (s *recordingSystem) Output(name string, args ...string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,8 +208,7 @@ func (b *policyBench) grantSet(t *testing.T, set agentpolicy.Set) PolicyChange {
 // des services au compte de l'agent, le drop-in ReadWritePaths, puis
 // daemon-reload et la relance de l'agent ; le plan est dit avant la question.
 // Jamais NoNewPrivileges=false, ni sudoers ni produce.conf, même en root sur
-// un hôte Proxmox : la porte root arrive à l'étape 14, et grant le dit ; la
-// porte vzdump ne se pose que là où vzdump existe (TestT0409_VzdumpGate_*).
+// un hôte Proxmox : ce qui demande root passe par la porte root (R-A5-9).
 func TestR_A3_8_GrantLaysTheSystemPrerequisites(t *testing.T) {
 	account, owner := testAccount(t)
 	b := newPolicyBench(t)
@@ -227,12 +241,17 @@ func TestR_A3_8_GrantLaysTheSystemPrerequisites(t *testing.T) {
 		t.Fatalf("stored %s", agentpolicy.FormatCapabilities(b.stored(t).Rights))
 	}
 
-	// Gérer en root sur un hôte Proxmox : rien de plus sur le système que la
-	// relance n'exige ; les droits de la porte sont dits, pas posés.
+	// Gérer en root sur un hôte Proxmox : la relance n'a rien de plus à faire ;
+	// terminal.host et network.private passent par la porte root, que grant
+	// pose (R-A5-9) : sa copie signée, ses deux unités, sa socket.
 	b.system.proxmox = true
 	change = b.grantSet(t, agentpolicy.SetRoot)
-	if done := b.system.take(); len(done) != 0 {
-		t.Fatalf("root laid %q", done)
+	wantGate := []string{
+		"install gate", "unit " + machine.GateSocketUnit, "unit " + machine.GateServiceUnit,
+		"systemctl daemon-reload", "systemctl enable " + machine.GateSocketUnit, "systemctl restart " + machine.GateSocketUnit,
+	}
+	if done := b.system.take(); !slices.Equal(done, wantGate) {
+		t.Fatalf("root laid %q\nwant %q", done, wantGate)
 	}
 	var gate []string
 	for _, step := range change.Prerequisites {
@@ -240,7 +259,7 @@ func TestR_A3_8_GrantLaysTheSystemPrerequisites(t *testing.T) {
 			gate = append(gate, step.Detail)
 		}
 	}
-	if !slices.Equal(gate, []string{"terminal.host", "network.private"}) {
+	if !slices.Equal(gate, []string{brand.GateSocket}) {
 		t.Fatalf("root gate %v", gate)
 	}
 	for name, content := range b.system.dropIns {

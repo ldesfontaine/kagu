@@ -31,11 +31,11 @@ func TestOverview_ShowsWhatProxmoxBacksUpWithoutAnyPlan(t *testing.T) {
 	bearer := server.issueAPIToken(t, "mcp-maison")
 	byOperator := callAPI(server.Server, http.MethodGet, "/api/backups/overview", nil)
 	byToken := callBearer(server.Server, "/api/backups/overview", bearer)
-	if byOperator.Code != http.StatusOK || byToken.Code != http.StatusOK || byOperator.Body.String() != byToken.Body.String() {
+	if byOperator.Code != http.StatusOK || byToken.Code != http.StatusOK || string(plainJSON(t, byOperator.Body.String())) != string(plainJSON(t, byToken.Body.String())) {
 		t.Fatalf("operator %d, token %d:\n%s\n%s", byOperator.Code, byToken.Code, byOperator.Body.String(), byToken.Body.String())
 	}
 	var overview backupOverviewJSON
-	decodeAPI(t, byToken, &overview)
+	decodePlainAPI(t, byToken, &overview)
 	sources := map[string]overviewSourceJSON{}
 	for _, source := range overview.Sources {
 		sources[source.Key] = source

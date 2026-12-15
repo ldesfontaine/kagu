@@ -500,6 +500,9 @@ func (h *Handler) recordSignal(r *http.Request, machineID string, request agentw
 	if request.OSUpdates != nil {
 		keep(agentwire.SectionOSUpdates, h.recordOSUpdates(ctx, machineID, *request.OSUpdates), osupdate.ErrReportInvalid)
 	}
+	if len(request.LogCaptures) > 0 {
+		keep(agentwire.SectionLogCaptures, h.recordLogCaptures(ctx, machineID, request.LogCaptures), action.ErrReportInvalid)
+	}
 	return rejected, failed
 }
 
@@ -521,6 +524,15 @@ func (h *Handler) recordOSUpdates(ctx context.Context, machineID string, report 
 		return osupdate.ErrReportInvalid
 	}
 	return h.osUpdates.Record(ctx, machineID, report)
+}
+
+// recordLogCaptures écrit les captures de journal du signal ; sans composant
+// action, la section est refusée.
+func (h *Handler) recordLogCaptures(ctx context.Context, machineID string, captures []agentwire.LogCaptureOf) error {
+	if h.actions == nil {
+		return action.ErrReportInvalid
+	}
+	return h.actions.RecordCaptures(ctx, machineID, captures)
 }
 
 // recordHostConnections garde qui joint les ports de l'hôte ; sans composant,
