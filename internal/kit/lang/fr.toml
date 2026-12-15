@@ -5008,6 +5008,16 @@ note_invalid = "La note fait 200 caractères au plus, sans caractère de contrô
 fingerprint_invalid = "Une empreinte de clé s'écrit SHA256: suivie de 43 caractères."
 label_invalid = "Le nom d'une clé fait entre 1 et 80 caractères, sans caractère de contrôle."
 not_reported = "Cet élément n'est pas dans le relevé du jour : rien n'est marqué."
+expect = "C'est attendu"
+expect_title = "Port %s attendu"
+expect_help = "Le port n'est plus signalé. Dites pourquoi il écoute, par exemple « métriques Prometheus »."
+note_label = "Note (facultatif)"
+unexpect = "Plus attendu"
+unexpect_title = "Port %s : plus attendu"
+unexpect_question = "Le port %s sera de nouveau signalé s'il ne s'explique pas autrement."
+accept_all = "Tout marquer attendu"
+accept_all_title = "Tout marquer attendu"
+accept_all_help = "Les ports ci-dessus deviennent attendus et les clés reconnues, sous ce nom. Ce que l'agent relève après cet écran reste signalé."
 
 [ssh]
 recognized = "Reconnue"
