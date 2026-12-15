@@ -12,6 +12,8 @@ export type APITokenUsage = "agent" | "ci";
 export interface APIToken {
   id: string;
   name: string;
+  // Le client qui porte ce jeton, et lui seul (R-A4-19).
+  client: string;
   masked: string;
   scope: "read" | "write";
   // À quoi il sert : un agent IA, ou une intégration continue (D8).
@@ -108,6 +110,7 @@ export type APITokenScope = APIToken["scope"];
 // verbs, sur toute portée.
 export interface APITokenRequest extends ReachRequest {
   name: string;
+  client: string;
   expires_in_days: number;
   scope: APITokenScope;
   // Absent : un agent IA.

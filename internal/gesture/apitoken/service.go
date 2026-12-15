@@ -50,10 +50,13 @@ type Service struct {
 	// creating tient compter-puis-insérer d'un seul tenant : deux créations
 	// simultanées ne passent pas toutes deux sur la dernière place.
 	creating sync.Mutex
+	// reads compte les lectures tracées de l'heure (R-A4-18) ; readsMu le tient.
+	readsMu sync.Mutex
+	reads   map[readKey]*readCount
 }
 
 func New(store Store, logger *slog.Logger) *Service {
-	return &Service{store: store, logger: logger, now: time.Now}
+	return &Service{store: store, logger: logger, now: time.Now, reads: map[readKey]*readCount{}}
 }
 
 func (s *Service) SetClock(now func() time.Time) {
@@ -69,6 +72,9 @@ func (s *Service) SetAuditor(auditor *audit.Recorder) {
 // clair une fois.
 func (s *Service) Create(ctx context.Context, request Request) (string, Token, error) {
 	if err := ValidateName(request.Name); err != nil {
+		return "", Token{}, err
+	}
+	if err := ValidateClient(request.Client); err != nil {
 		return "", Token{}, err
 	}
 	scope, err := scopeOf(request.Scope)
@@ -103,7 +109,7 @@ func (s *Service) Create(ctx context.Context, request Request) (string, Token, e
 	}
 	token := Token{
 		ID: secret.id, Hash: secret.hash, Prefix: secret.prefix, Scope: scope, Usage: usage,
-		Name: strings.TrimSpace(request.Name), CreatedAt: now, ExpiresAt: expiresAt,
+		Name: strings.TrimSpace(request.Name), Client: strings.TrimSpace(request.Client), CreatedAt: now, ExpiresAt: expiresAt,
 		Verbs: verbs, Reach: reach,
 	}
 	if err := s.insertUnderCeiling(ctx, token); err != nil {
@@ -229,18 +235,26 @@ func (s *Service) Purge(ctx context.Context) error {
 	return s.store.PurgeExpiredAPITokens(ctx, s.now())
 }
 
-// Watch purge à cadence fixe jusqu'à l'arrêt.
+// Watch purge à cadence fixe, écrit les lectures comptées à chaque heure
+// pleine, puis une dernière fois à l'arrêt : un arrêt propre ne perd aucun
+// compte.
 func (s *Service) Watch(ctx context.Context) {
-	ticker := time.NewTicker(PurgeEvery)
-	defer ticker.Stop()
+	purge := time.NewTicker(PurgeEvery)
+	defer purge.Stop()
+	flush := time.NewTimer(untilNextHour(s.now()))
+	defer flush.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			s.FlushReads(ctx)
 			return
-		case <-ticker.C:
+		case <-purge.C:
 			if err := s.Purge(ctx); err != nil && ctx.Err() == nil {
 				s.logger.Error("purge api tokens", "error", err)
 			}
+		case <-flush.C:
+			s.FlushReads(ctx)
+			flush.Reset(untilNextHour(s.now()))
 		}
 	}
 }
@@ -251,7 +265,7 @@ func createEvent(created Token) audit.Event {
 	expires := created.ExpiresAt.UTC().Format(time.RFC3339)
 	return audit.Event{
 		Action: audit.APITokenCreate, ObjectID: created.ID, ObjectName: created.Name,
-		Details: audit.Details{"scope": string(created.Scope), "usage": string(created.Usage), "verbs": strings.Join(created.Verbs, ","), "reach": reachSummary(created.Reach), "expires_at": expires},
+		Details: audit.Details{"client": created.Client, "scope": string(created.Scope), "usage": string(created.Usage), "verbs": strings.Join(created.Verbs, ","), "reach": reachSummary(created.Reach), "expires_at": expires},
 	}
 }
 

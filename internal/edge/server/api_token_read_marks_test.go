@@ -75,7 +75,7 @@ func newHostileTextBench(t *testing.T) hostileTextBench {
 
 	// Un jeton en écriture sans le verbe appelle une route de verbe : refusé, et
 	// la ligne d'audit du refus garde le « pour qui » qu'il a déclaré.
-	bearer, _, err := server.apiTokens.Create(ctx, apitoken.Request{Name: "lecteur", Scope: apitoken.ScopeWrite})
+	bearer, _, err := server.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "lecteur", Scope: apitoken.ScopeWrite})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
-	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -193,7 +192,7 @@ func (s *Server) admitDoor(w http.ResponseWriter, r *http.Request, token apitoke
 		return true
 	}
 	if s.verbDenyLimit.Allow(token.ID) {
-		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		ctx := tokenAuditContext(r.Context(), r, token)
 		s.apiTokens.RecordProtected(ctx, token, offered.ID, printable(objectID, maxAuditedMachineRunes))
 	}
 	s.apiRefuse(w, http.StatusForbidden, codeAPITokenProtected)
