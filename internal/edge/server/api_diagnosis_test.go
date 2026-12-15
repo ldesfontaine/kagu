@@ -63,6 +63,13 @@ func (b diagnosisBench) runCount(t *testing.T) int {
 // insertRun écrit un ordre fini de la machine, avec la sortie donnée.
 func (b diagnosisBench) insertRun(t *testing.T, id string, at time.Time, output ...string) {
 	t.Helper()
+	b.insertRunEnding(t, id, at, action.StateSucceeded, "", output...)
+}
+
+// insertRunEnding écrit un ordre de la machine fini dans l'état donné, avec la
+// raison que l'agent y met.
+func (b diagnosisBench) insertRunEnding(t *testing.T, id string, at time.Time, state action.State, reason string, output ...string) {
+	t.Helper()
 	found, err := b.machines.Get(context.Background(), remoteID)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +82,7 @@ func (b diagnosisBench) insertRun(t *testing.T, id string, at time.Time, output 
 	if _, err := b.db.InsertRun(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
-	result := action.Result{RunID: id, State: action.StateSucceeded}
+	result := action.Result{RunID: id, State: state, Reason: reason}
 	for _, line := range output {
 		result.Output = append(result.Output, action.LogLine{Stream: "stdout", Line: line})
 	}

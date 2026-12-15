@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -17,7 +16,7 @@ import (
 // 0, ouverte aux jetons : les textes de tiers sortent marqués (R-A4-15, registre
 // des lectures).
 func (s *Server) getMachineDiagnosis(w http.ResponseWriter, r *http.Request) {
-	catalog, err := s.diagnosisCatalog(r.Context())
+	catalog, err := s.catalogFor(r.Context())
 	if err != nil {
 		s.apiInternalError(w, r, err)
 		return
@@ -27,17 +26,6 @@ func (s *Server) getMachineDiagnosis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAPI(w, http.StatusOK, document)
-}
-
-// diagnosisCatalog : le catalogue de la langue du serveur, d'où viennent les
-// phrases (why) des textes de tiers du dossier ; la même à la session et au
-// jeton (R-G1-4).
-func (s *Server) diagnosisCatalog(ctx context.Context) (lang.Catalog, error) {
-	code, err := s.language(ctx)
-	if err != nil {
-		return lang.Catalog{}, err
-	}
-	return s.catalogs.For(code), nil
 }
 
 // diagnosisSources : ce que le dossier lit, chacun chez son composant.
@@ -58,7 +46,7 @@ func (s *Server) getServiceDiagnosis(w http.ResponseWriter, r *http.Request) {
 	if token, byToken := apiTokenFrom(r.Context()); byToken {
 		audience = diagnosis.Audience{WithoutLogs: !token.CanRead(verb.LogsRead)}
 	}
-	catalog, err := s.diagnosisCatalog(r.Context())
+	catalog, err := s.catalogFor(r.Context())
 	if err != nil {
 		s.apiInternalError(w, r, err)
 		return

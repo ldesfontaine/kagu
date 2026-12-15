@@ -152,11 +152,10 @@ func (s *Server) encodeFor(r *http.Request, token apitoken.Token, reading verb.R
 		}
 	}
 	if len(reading.ThirdParty) > 0 {
-		code, err := s.language(r.Context())
+		catalog, err := s.catalogFor(r.Context())
 		if err != nil {
 			return nil, false, err
 		}
-		catalog := s.catalogs.For(code)
 		for _, field := range reading.ThirdParty {
 			markField(tree, nil, tree, pathSegments(field.Path), field, catalog)
 		}

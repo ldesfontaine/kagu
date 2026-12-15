@@ -21,6 +21,7 @@ func markedTexts(t *testing.T, body, witness string) map[untrusted.Source][]stri
 		t.Fatalf("réponse illisible : %v\n%s", err, body)
 	}
 	found := map[untrusted.Source][]string{}
+	catalog := frenchCatalog(t)
 	walkJSONForTiers(tree, false, func(path, value string, insideMarked bool) {
 		if strings.Contains(value, witness) && !insideMarked {
 			t.Errorf("le texte du tiers %q sort sans marque, à %s", witness, path)
@@ -34,7 +35,7 @@ func markedTexts(t *testing.T, body, witness string) map[untrusted.Source][]stri
 			t.Errorf("source %q hors de la liste fermée : %v", source, object)
 		}
 		why, text := stringOf(object["why"]), stringOf(object["text"])
-		if why == "" || strings.HasPrefix(why, "[") || strings.Contains(why, witness) {
+		if why == "" || strings.HasPrefix(why, "[") || strings.Contains(why, witness) || why != catalog.Get(source.WhyKey()) {
 			t.Errorf("why %q : une phrase du catalogue, jamais composée à partir du texte", why)
 		}
 		if untrusted.HasControl(text) {
