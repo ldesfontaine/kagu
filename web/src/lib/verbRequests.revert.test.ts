@@ -17,6 +17,7 @@ const revert: VerbRequest = {
   object: { id: "svc_1", name: "nextcloud" },
   token_name: "agent",
   on_behalf_of: "",
+  erases: false,
   body: { number: 1 },
   fields: [],
   adds: null, declaration: { redefines: [{ field: "units[app].image", before: "ghcr.io/x/cloud", after: "nextcloud" }], safe: [], files: [] },

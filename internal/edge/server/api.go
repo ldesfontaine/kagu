@@ -167,9 +167,12 @@ func anchorFixJSON(machineID, command string, exact bool) *fixJSON {
 	return &fixJSON{Machine: machineID, Command: command, Exact: exact}
 }
 
-// refusalStatus rend le statut HTTP d'un refus : 409 s'il vient de l'état
-// présent, 422 sinon.
+// refusalStatus rend le statut HTTP d'un refus : 429 s'il coupe l'appelant,
+// 409 s'il vient de l'état présent, 422 sinon.
 func refusalStatus(err error) int {
+	if refusal.IsThrottled(err) {
+		return http.StatusTooManyRequests
+	}
 	if refusal.IsConflict(err) {
 		return http.StatusConflict
 	}
