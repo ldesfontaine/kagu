@@ -56,6 +56,7 @@ func init() {
 		{ID: "alert.channels.list", Route: "GET /api/alerts/channels", Token: true},
 		{ID: "audit.read", Route: "GET /api/audit", Token: true},
 		{ID: "actions.list", Route: "GET /api/actions", Token: true},
+		{ID: "run.read", Route: "GET /api/actions/{id}", Token: true},
 		{ID: "agent.updates.read", Route: "GET /api/agent-updates", Token: true},
 		{ID: "backup.overview.read", Route: "GET /api/backups/overview", Token: true},
 		{ID: "backup.runs.list", Route: "GET /api/backups/runs", Token: true},
@@ -109,6 +110,8 @@ func init() {
 		{ID: "settings.mail.test", Route: "POST /api/settings/mail/actions/test", Reason: closedGesture},
 		{ID: "directory.address_proposal.read", Route: "GET /api/directory/address-proposal", Reason: unscoped},
 		{ID: "environment.delete_plan.read", Route: "GET /api/environments/{id}/delete-plan", Reason: closedGesture},
+		// Le plan de copie : champs venus d'ailleurs sans liste ; le geste, lui, est ouvert (niveau 1).
+		{ID: "environment.copy_plan.read", Route: "GET /api/environments/{id}/copy-plan", Reason: unlisted},
 		{ID: "directory.project.delete_plan.read", Route: "GET /api/directory/projects/{id}/delete-plan", Reason: closedGesture},
 		{ID: "directory.placement_choices.read", Route: "GET /api/directory/placement-choices", Reason: unlisted},
 		{ID: "directory.proposed_port.read", Route: "GET /api/directory/proposed-port", Reason: unscoped},

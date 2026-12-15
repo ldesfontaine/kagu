@@ -62,7 +62,7 @@ func TestRecord_AServiceUpdateThatWentBackRaisesTheAlertWithItsJournal(t *testin
 	b, alerts, run := updateOrderBench(t, updates)
 	agentCtx := audit.WithActor(context.Background(), audit.Agent(machineID))
 	journal := []string{"connection refused", "exiting"}
-	captures := []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: journal, Masking: agentwire.CaptureMaskingEnv}}
+	captures := []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: time.Now().Unix(), Lines: journal, Masking: agentwire.CaptureMaskingEnv}}
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{
 		RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion, LogCaptures: captures,
 	}}}
@@ -148,7 +148,7 @@ func TestR_D3_9_TheRollbackAlertReadsTheCapture(t *testing.T) {
 	}
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{
 		RunID: run.ID, State: agentwire.ActionFailed, Reason: agentwire.ReasonRolledBackVersion,
-		LogCaptures: []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: lines, Masking: agentwire.CaptureMaskingEnv}},
+		LogCaptures: []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: time.Now().Unix(), Lines: lines, Masking: agentwire.CaptureMaskingEnv}},
 	}}}
 	if err := b.service.Record(context.Background(), machineID, report); err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestR_D3_9_TheRollbackAlertReadsTheCapture(t *testing.T) {
 
 func TestRecord_RejectsACaptureBeyondTheProtocolLimits(t *testing.T) {
 	b, _, run := updateOrderBench(t, &fakeUpdates{})
-	good := agentwire.LogCapture{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: []string{"x"}, Masking: agentwire.CaptureMaskingEnv}
+	good := agentwire.LogCapture{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: time.Now().Unix(), Lines: []string{"x"}, Masking: agentwire.CaptureMaskingEnv}
 	with := func(change func(*agentwire.LogCapture)) agentwire.LogCapture {
 		capture := good
 		change(&capture)
@@ -191,7 +191,7 @@ func TestRecord_RejectsACaptureBeyondTheProtocolLimits(t *testing.T) {
 func TestRecordCaptures_RefusesAReportBeyondTheLimits(t *testing.T) {
 	b, _, _ := updateOrderBench(t, &fakeUpdates{})
 	good := agentwire.LogCaptureOf{ServiceID: "svc_1", LogCapture: agentwire.LogCapture{
-		Unit: "app", Reason: agentwire.CaptureExited, CapturedAt: 1, Lines: []string{"x"}, Masking: agentwire.CaptureMaskingEnv,
+		Unit: "app", Reason: agentwire.CaptureExited, CapturedAt: time.Now().Unix(), Lines: []string{"x"}, Masking: agentwire.CaptureMaskingEnv,
 	}}
 	if err := b.service.RecordCaptures(context.Background(), machineID, []agentwire.LogCaptureOf{good}); err != nil {
 		t.Fatalf("a good capture: %v", err)
@@ -249,7 +249,7 @@ func TestRecord_ALateServiceReportRaisesTheAlertWithoutTouchingTheDirectory(t *t
 			t.Fatal(err)
 		}
 		agentCtx := audit.WithActor(context.Background(), audit.Agent(machineID))
-		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionFailed, Reason: reason, LogCaptures: []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: []string{"boom"}, Masking: agentwire.CaptureMaskingEnv}}}}}
+		report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: run.ID, State: agentwire.ActionFailed, Reason: reason, LogCaptures: []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: time.Now().Unix(), Lines: []string{"boom"}, Masking: agentwire.CaptureMaskingEnv}}}}}
 		if err := b.service.Record(agentCtx, machineID, report); err != nil {
 			t.Fatal(err)
 		}

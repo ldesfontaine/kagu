@@ -239,3 +239,29 @@ func TestR_A4_9_ReadOnlyOpenDoesNotCreateTheDatabase(t *testing.T) {
 		t.Errorf("fichiers créés : %v", entries)
 	}
 }
+
+func TestR_A4_9_APurgeBetweenTheTwoReadsDoesNotBreakTheChain(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC)
+	insertChainLines(t, db, 3, now.Add(-2*audit.Retention))
+	insertChainLines(t, db, 3, now)
+	purged := false
+	checked, err := db.verifyAuditChain(ctx, func() {
+		n, perr := db.PurgeAuditEvents(ctx, now.Add(-audit.Retention), purgeEvent(now))
+		if perr != nil || n != 3 {
+			t.Errorf("purge entre les lectures : %d, %v", n, perr)
+		}
+		purged = true
+	})
+	if !purged {
+		t.Fatal("le crochet n'a pas été joué")
+	}
+	if err != nil || checked != 6 {
+		t.Fatalf("chaîne lue pendant une purge : %d lignes, %v", checked, err)
+	}
+	// Après la purge, la chaîne reste intacte pour la lecture suivante.
+	if _, err := db.VerifyAuditChain(ctx); err != nil {
+		t.Fatalf("chaîne après la purge : %v", err)
+	}
+}

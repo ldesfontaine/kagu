@@ -30,6 +30,16 @@ func (ts *testServer) issueAPIToken(t *testing.T, name string) string {
 	return cleartext
 }
 
+// issue tire un jeton en écriture pour ces verbes et cette portée.
+func (ts *testServer) issue(t *testing.T, name string, verbs []string, reach apitoken.Reach) string {
+	t.Helper()
+	bearer, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bearer
+}
+
 // issueReadToken tire un jeton en lecture à qui l'opérateur a coché des cases
 // de lecture (R-A4-2) : « la lecture » seule ne les donne pas.
 func (ts *testServer) issueReadToken(t *testing.T, name string, boxes ...string) string {

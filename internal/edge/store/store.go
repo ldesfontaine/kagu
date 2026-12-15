@@ -132,16 +132,16 @@ func (db *DB) Close() error {
 // version que le binaire n'embarque pas est refusée : elle vient d'un binaire
 // plus récent, ou d'avant le schéma unique, et la monter la corromprait.
 func (db *DB) migrate(ctx context.Context) error {
+	names, err := migrationFiles()
+	if err != nil {
+		return err
+	}
 	if _, err := db.sql.ExecContext(ctx,
 		`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`,
 	); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	applied, err := db.appliedVersions(ctx)
-	if err != nil {
-		return err
-	}
-	names, err := migrationFiles()
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func (db *DB) appliedVersions(ctx context.Context) (map[int]bool, error) {
 }
 
 func (db *DB) apply(ctx context.Context, name string, version int) error {
-	content, err := migrations.Files.ReadFile(name)
+	content, err := fs.ReadFile(migrationSource, name)
 	if err != nil {
 		return fmt.Errorf("read migration %s: %w", name, err)
 	}
@@ -292,9 +292,13 @@ func giveBack(conn *sql.Conn) error {
 	return conn.Close()
 }
 
-// Les fichiers s'appellent NNN_sujet.sql ; le numéro fait l'ordre.
+// migrationSource est le schéma embarqué ; seul un test le remplace.
+var migrationSource fs.FS = migrations.Files
+
+// Les fichiers s'appellent NNN_sujet.sql ; le numéro fait l'ordre. Deux
+// fichiers au même numéro sont refusés : la base n'en noterait qu'un.
 func migrationFiles() ([]string, error) {
-	entries, err := fs.ReadDir(migrations.Files, ".")
+	entries, err := fs.ReadDir(migrationSource, ".")
 	if err != nil {
 		return nil, fmt.Errorf("list migrations: %w", err)
 	}
@@ -305,6 +309,11 @@ func migrationFiles() ([]string, error) {
 		}
 	}
 	sort.Strings(names)
+	for i := 1; i < len(names); i++ {
+		if migrationVersion(names[i]) == migrationVersion(names[i-1]) {
+			return nil, fmt.Errorf("migrations %s and %s share the number %03d", names[i-1], names[i], migrationVersion(names[i]))
+		}
+	}
 	return names, nil
 }
 

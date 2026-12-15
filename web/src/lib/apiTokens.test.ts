@@ -76,6 +76,7 @@ const token = (patch: Partial<APIToken>): APIToken => ({
   name: "n",
   masked: "kgk_…",
   scope: "read",
+  usage: "agent",
   verbs: [],
   machines: null,
   guests: null,

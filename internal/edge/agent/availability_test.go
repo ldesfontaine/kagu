@@ -220,7 +220,10 @@ func TestDockerReason_SaysWhyTheAccountCannotUseDocker(t *testing.T) {
 	if got := dockerReason(context.Background(), filepath.Join(t.TempDir(), "absent"), socket); got != agentwire.ReasonDockerMissing {
 		t.Errorf("no program: %q", got)
 	}
-	if got := dockerReason(context.Background(), binary, filepath.Join(t.TempDir(), "absent.sock")); got != agentwire.ReasonDockerMissing {
+	// À côté de la socket qui écoute : sous t.TempDir() le chemin dépasse les
+	// 108 octets d'une socket quand TMPDIR est long, et l'ouverture rend EINVAL.
+	absent := filepath.Join(filepath.Dir(socket), "absent.sock")
+	if got := dockerReason(context.Background(), binary, absent); got != agentwire.ReasonDockerMissing {
 		t.Errorf("no socket: %q", got)
 	}
 	// Docker arrêté : la socket est là, plus personne n'écoute. Ce n'est pas un
@@ -554,20 +557,19 @@ func TestGateStatus_AnOldGateIsSaidAndHelloIsAskedOncePerMinute(t *testing.T) {
 			t.Fatalf("a gate without vzdump: %q", got)
 		}
 	}
-	mu.Lock()
-	asked := auditLines
-	mu.Unlock()
-	if asked != 2 {
-		t.Fatalf("%d audit lines, want 2: one hello, accepted then answered", asked)
+	// La porte écrit la ligne « answered » après sa réponse : l'agent peut
+	// revenir avant qu'elle soit au journal.
+	auditLinesAre := func(want int) func() bool {
+		return func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return auditLines == want
+		}
 	}
+	waittest.Until(t, "2 audit lines: one hello, accepted then answered", auditLinesAre(2))
 	now = now.Add(2 * time.Minute)
 	old.vzdumpReason()
-	mu.Lock()
-	asked = auditLines
-	mu.Unlock()
-	if asked != 4 {
-		t.Fatalf("after a minute the gate was not asked again: %d", asked)
-	}
+	waittest.Until(t, "4 audit lines: after a minute the gate is asked again", auditLinesAre(4))
 
 	options.Handlers = map[string]gate.Handler{gate.GestureVzdump: gate.VzdumpHandler(nil)}
 	current := newGateStatus(serveGate(t, options))

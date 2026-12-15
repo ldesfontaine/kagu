@@ -28,23 +28,36 @@ func (d *Directory) ProposedHostPortOn(ctx context.Context, machineID string) (i
 	if err != nil {
 		return 0, err
 	}
+	taken, err := d.takenHostPorts(ctx, machineID, declared)
+	if err != nil {
+		return 0, err
+	}
+	return ProposedHostPort(taken), nil
+}
+
+// takenHostPorts rend les ports de l'hôte pris sur la machine : ceux que les
+// services déclarés publient (declared, ceux de la machine) et ceux que ses
+// conteneurs relevés publient. La copie d'un environnement le lit aussi
+// (R-C2-5) : un seul sens de « pris ».
+func (d *Directory) takenHostPorts(ctx context.Context, machineID string, declared []Service) ([]int, error) {
 	var taken []int
 	for _, service := range declared {
 		taken = append(taken, service.Definition().DeclaredHostPorts()...)
 	}
-	if d.containers != nil {
-		living, err := d.containers.List(ctx, machineID)
-		if err != nil {
-			return 0, err
-		}
-		for _, item := range living {
-			if item.IsArchived() {
-				continue
-			}
-			taken = append(taken, publishedTCPHostPorts(item)...)
-		}
+	if d.containers == nil {
+		return taken, nil
 	}
-	return ProposedHostPort(taken), nil
+	living, err := d.containers.List(ctx, machineID)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range living {
+		if item.IsArchived() {
+			continue
+		}
+		taken = append(taken, publishedTCPHostPorts(item)...)
+	}
+	return taken, nil
 }
 
 // ProxyServes dit si un service de la machine fournit le proxy : sans lui, un
