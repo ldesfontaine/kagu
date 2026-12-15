@@ -39,7 +39,8 @@ func init() {
 	// Restaurer écrit sur la machine source, à côté de l'original, sans rien
 	// effacer : il n'y a pourtant pas de verbe qui défasse cette copie. Un geste
 	// sans retour par verbe est de niveau 2 : le jeton dépose une demande que
-	// l'opérateur confirme dans l'interface, avec le chemin exact de la copie.
+	// l'opérateur confirme dans l'interface, avec l'instantané et le chemin que
+	// le jeton a posés (la carte de la demande les montre, chacun avec son libellé).
 	// L'essai d'un service (trial) passe par la même route : la copie est
 	// contrôlée puis effacée.
 	Default.MustRegister(Verb{

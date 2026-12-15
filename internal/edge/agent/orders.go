@@ -66,6 +66,10 @@ type orderRunner struct {
 	// indisponibles ; un ordre est refusé, avant d'écrire, sur la même raison.
 	checks hostChecks
 
+	// Le protocole que le serveur a annoncé en ouvrant le flux en cours :
+	// c'est lui, jamais le corps d'un ordre, qui dit « serveur plus ancien ».
+	serverProtocol atomic.Value
+
 	mu       sync.Mutex
 	identity Identity
 
@@ -142,6 +146,9 @@ func (r *orderRunner) receive(data []byte) {
 type judgedOrder struct {
 	RunID string
 	Seq   int64
+	// Signed est l'enveloppe telle que le flux l'a donnée : un geste de la
+	// porte root la lui présente, elle refait le jugement.
+	Signed agentwire.SignedOrder
 	agentwire.Order
 }
 
@@ -159,7 +166,7 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 	}
 	body := verdict.Body
 	r.journal.remember(body.RunID, factsOf(signed.Body, verdict.SigningKey))
-	order := judgedOrder{RunID: body.RunID, Seq: body.Seq, Order: verdict.Order}
+	order := judgedOrder{RunID: body.RunID, Seq: body.Seq, Signed: signed, Order: verdict.Order}
 	switch {
 	case verdict.Reason == agentwire.ReasonWrongMachine:
 		return order, verdict.Reason
@@ -178,17 +185,24 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 	return order, ""
 }
 
+// olderServerProtocol dit si un refus de signature vient d'un serveur plus
+// ancien, et de quel protocole : son enveloppe n'est pas celle que cet agent
+// vérifie. La version vient de l'en-tête du flux, jamais du corps, que rien
+// n'a encore vérifié.
+func (r *orderRunner) olderServerProtocol(reason string) (int, bool) {
+	if reason != agentwire.ReasonBadSignature {
+		return 0, false
+	}
+	announced, _ := r.serverProtocol.Load().(string)
+	return agentwire.ServerProtocolBehind(announced)
+}
+
 // policy rend ce que l'agent applique : la politique relue (la machine
 // qu'elle nomme, les clés du serveur, les droits, les ancres), pour qu'un
 // « agent grant » ou un « agent trust » vaille dès l'ordre suivant, et
 // qu'une clé gardée échue tombe. Appelé sous le verrou de l'agent.
 func (r *orderRunner) policy() agentpolicy.Policy {
-	applied := r.reloadPolicy()
-	machineID := r.identity.MachineID
-	if applied.MachineID != "" {
-		machineID = applied.MachineID
-	}
-	return agentpolicy.Policy{MachineID: machineID, ServerKeys: applied.ServerKeys, Rights: applied.Rights, Anchors: applied.Anchors}
+	return r.reloadPolicy().Policy(r.identity.MachineID)
 }
 
 // clock lit l'horloge de la machine : l'heure et l'horloge monotone.
@@ -596,16 +610,26 @@ func (r *orderRunner) finishProduce(order judgedOrder, output []agentwire.Output
 // serveur s'il y a un run à qui répondre.
 func (r *orderRunner) refuse(signed agentwire.SignedOrder, order judgedOrder, reason string) {
 	runID := order.RunID
+	// Le journal garde le verdict du juge ; le serveur reçoit la cause.
+	reported := reason
+	serverProtocol, older := r.olderServerProtocol(reason)
+	if older {
+		reported = agentwire.ReasonServerOlder
+	}
 	if runID != "" {
 		r.journal.received(order, reason)
 	} else {
 		runID = runIDOf(signed.Body)
-		r.logger.Warn("order refused", "run_id", runID, "reason", reason, "body_sha256", factsOf(signed.Body, nil).bodySHA256)
+		line := []any{"run_id", runID, "reason", reason, "body_sha256", factsOf(signed.Body, nil).bodySHA256}
+		if older {
+			line = append(line, "reported", reported, "server_protocol", serverProtocol, "agent_protocol", agentwire.ProtocolVersion)
+		}
+		r.logger.Warn("order refused", line...)
 	}
 	if runID == "" {
 		return
 	}
-	r.results.push(agentwire.ActionResult{RunID: runID, State: agentwire.ActionRefused, Reason: reason})
+	r.results.push(agentwire.ActionResult{RunID: runID, State: agentwire.ActionRefused, Reason: reported})
 }
 
 // runIDOf lit l'identifiant d'un corps qui n'a pas passé le jugement : le

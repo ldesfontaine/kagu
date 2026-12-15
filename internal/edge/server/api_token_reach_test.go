@@ -74,13 +74,41 @@ func (b reachBench) seedReachServices(t *testing.T, machineID string) reachServi
 		t.Fatal(err)
 	}
 	services.link = written.ID
+	b.protectAnAddress(t, machineID, services.app)
 	return services
+}
+
+// protectAnAddress donne à app un « / » au SSO sur un hôte sous le domaine de
+// base de la machine : un jeton qui y ajoute un chemin dépose une demande
+// (R-D5-16, R-D5-21), la machine ne l'y autorise pas au niveau 1.
+func (b reachBench) protectAnAddress(t *testing.T, machineID, serviceID string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := b.machines.SetBaseDomain(ctx, machineID, reachBaseDomain(machineID)); err != nil {
+		t.Fatal(err)
+	}
+	address, err := b.directory.AddAddress(ctx, serviceID, directory.AddressRequest{Host: reachProtectedHost(machineID), Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address.SSO = true
+	if err := b.db.UpdateAddressProtection(ctx, address); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reachProtectedHost(machineID string) string {
+	return "wiki." + reachBaseDomain(machineID)
+}
+
+func reachBaseDomain(machineID string) string {
+	return "m" + machineID + ".example.org"
 }
 
 // issueReachToken tire un jeton en écriture avec ces verbes et cette portée.
 func (b reachBench) issueReachToken(t *testing.T, name string, verbs []string, reach apitoken.Reach) (string, apitoken.Token) {
 	t.Helper()
-	cleartext, token, err := b.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	cleartext, token, err := b.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +162,7 @@ func (b reachBench) request(t *testing.T, verbID, machineID string) (method, pat
 	case "proxmox.vm.snapshot_delete":
 		body = `{"snapshot":"kg-20261021-120000"}`
 	case verb.AddServiceAddress:
-		body = `{"host":"x.autre-domaine.example.org","path":"/"}`
+		body = `{"host":"` + reachProtectedHost(machineID) + `","path":"/admin"}`
 	case "link.declare":
 		services := b.services[machineID]
 		body = `{"from_service_id":"` + services.db + `","to_service_id":"` + services.app + `","port":80}`
@@ -213,7 +241,7 @@ func TestReach_EveryRegisteredVerbHasACase(t *testing.T) {
 func TestReach_EveryActionRouteIsJudgedOnItsMachine(t *testing.T) {
 	bench := newReachBench(t)
 	for _, offered := range verb.Default.OpenToTokens() {
-		if beyondMachineReach(offered) {
+		if beyondReach(apitoken.Reach{OnlyMachines: true}, offered) {
 			continue
 		}
 		t.Run(offered.ID, func(t *testing.T) {
@@ -401,7 +429,7 @@ func TestReach_ATokenCannotChangeAReach(t *testing.T) {
 		}
 	}
 	// Ni créer un jeton plus large : la route de création leur est fermée.
-	created := bench.callPath(http.MethodPost, "/api/settings/api-tokens", `{"name":"large","scope":"write"}`, bearer)
+	created := bench.callPath(http.MethodPost, "/api/settings/api-tokens", `{"client":"test","name":"large","scope":"write"}`, bearer)
 	if created.Code != http.StatusForbidden || errorCode(t, created) != codeAPITokenRouteForbidden {
 		t.Errorf("create by token: %d %s", created.Code, created.Body.String())
 	}
@@ -482,7 +510,7 @@ func TestReach_TheOperatorIsRefusedWhatIsInvalid(t *testing.T) {
 func TestReach_CreationAndListCarryTheReach(t *testing.T) {
 	bench := newReachBench(t)
 	got := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{
-		"name": "limité", "scope": "write", "verbs": []string{"proxmox.vm.start"}, "machines": []string{reachA}, "guests": []int{312, 200},
+		"client": "test", "name": "limité", "scope": "write", "verbs": []string{"proxmox.vm.start"}, "machines": []string{reachA}, "guests": []int{312, 200},
 	})
 	if got.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", got.Code, got.Body.String())
@@ -507,7 +535,7 @@ func TestReach_CreationAndListCarryTheReach(t *testing.T) {
 		t.Fatalf("list lost the reach: %+v", listed.Tokens)
 	}
 	// Une portée sur un jeton en lecture est dite, pas ignorée.
-	refused := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{"name": "lecteur", "machines": []string{reachA}})
+	refused := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{"client": "test", "name": "lecteur", "machines": []string{reachA}})
 	if refused.Code != http.StatusUnprocessableEntity || errorCode(t, refused) != "api_token.reach_needs_write" {
 		t.Fatalf("read token with a reach: %d %s", refused.Code, refused.Body.String())
 	}

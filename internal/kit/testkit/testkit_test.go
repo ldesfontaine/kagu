@@ -1,11 +1,8 @@
 package testkit
 
 import (
-	"encoding/hex"
-	"encoding/json"
 	"net"
 	"strconv"
-	"strings"
 	"testing"
 )
 
@@ -41,29 +38,5 @@ func TestEmptyRoot_StartsEmpty(t *testing.T) {
 func TestMustJSON_EncodesTheValue(t *testing.T) {
 	if got := string(MustJSON(t, map[string]int{"a": 1})); got != `{"a":1}` {
 		t.Fatalf("got %s", got)
-	}
-}
-
-// R-D3-9 : la recherche d'une valeur témoin voit aussi le JSON échappé deux
-// fois et l'hexadécimal.
-func TestR_D3_9_WitnessSearchSeesDoubleEscapedJSONAndHex(t *testing.T) {
-	const value = `pa&ss"w<rd`
-	once, _ := json.Marshal(value)
-	twice, _ := json.Marshal(string(once))
-	places := map[string]string{
-		"double json":     "body=" + string(twice),
-		"hex":             "dump " + hex.EncodeToString([]byte(value)),
-		"hex upper":       "dump " + strings.ToUpper(hex.EncodeToString([]byte(value))),
-		"innocent":        "nothing here " + hex.EncodeToString([]byte("autre chose")),
-		"innocent quoted": `{"x":"autre"}`,
-	}
-	found := strings.Join(FindWitness(places, value), "\n")
-	for _, place := range []string{"double json", "hex", "hex upper"} {
-		if !strings.Contains(found, place+" (") {
-			t.Errorf("%s is not found:\n%s", place, found)
-		}
-	}
-	if strings.Contains(found, "innocent") {
-		t.Errorf("an innocent place is reported:\n%s", found)
 	}
 }

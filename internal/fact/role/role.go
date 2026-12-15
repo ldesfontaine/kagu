@@ -2,8 +2,9 @@ package role
 
 import (
 	"errors"
-	"regexp"
 	"slices"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
 
 // Name est un rôle de la liste fermée : un rôle que le serveur ne connaît
@@ -32,18 +33,9 @@ type Report struct {
 // MaxRoles borne un rapport : un pair peut mentir, la liste est fermée.
 const MaxRoles = 8
 
-// versionPattern : les caractères d'une version de paquet Debian. Le texte
-// vient d'un pair et finit dans l'interface.
-var versionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.+~:-]{0,63}$`)
-
 // ErrReportInvalid : le rapport sort de ce qu'un agent peut avoir relevé. Il
 // est refusé en entier.
 var ErrReportInvalid = errors.New("roles report out of range")
-
-// IsVersion dit si un texte peut passer pour une version.
-func IsVersion(text string) bool {
-	return versionPattern.MatchString(text)
-}
 
 func (r Report) Validate() error {
 	if len(r.Roles) > MaxRoles {
@@ -55,7 +47,7 @@ func (r Report) Validate() error {
 			return ErrReportInvalid
 		}
 		seen[role.Name] = true
-		if role.Version != "" && !IsVersion(role.Version) {
+		if role.Version != "" && !shape.DebianVersion(role.Version) {
 			return ErrReportInvalid
 		}
 	}

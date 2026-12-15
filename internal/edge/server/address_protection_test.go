@@ -30,7 +30,7 @@ const (
 // par un ordre que la machine dit réussi.
 func deployedRoutedService(t *testing.T, server *testServer, session *machine.Session, name, host string) (string, agentwire.OrderBody) {
 	t.Helper()
-	id := routedService(t, server, remoteID, name, host)
+	id := routedService(t, server, session, remoteID, name, host)
 	return id, deployWithVariables(t, server, session, id, nil)
 }
 
@@ -246,5 +246,133 @@ func TestR_D5_21_TheUserIsWrittenOnceTheOrderHasLeft(t *testing.T) {
 	stored, err := server.db.ListAddresses(context.Background(), wiki)
 	if err != nil || len(stored) != 1 || stored[0].BasicUser != "client" {
 		t.Fatalf("the user was not written: %+v, %v", stored, err)
+	}
+}
+
+// protectionPendingOf lit, sur la fiche du service, si la protection de sa
+// seule adresse attend un déploiement.
+func protectionPendingOf(t *testing.T, server *testServer, serviceID string) bool {
+	t.Helper()
+	got := callAPI(server.Server, http.MethodGet, "/api/directory/services/"+serviceID, nil)
+	if got.Code != http.StatusOK {
+		t.Fatalf("get %s: %d %s", serviceID, got.Code, got.Body.String())
+	}
+	var detail declaredServiceDetailJSON
+	decodeAPI(t, got, &detail)
+	if len(detail.Addresses) != 1 {
+		t.Fatalf("addresses %+v", detail.Addresses)
+	}
+	return detail.Addresses[0].ProtectionPending
+}
+
+// redeployAndSucceed redéploie le service et fait dire la réussite par la
+// machine : la route en place est alors celle de la déclaration.
+func redeployAndSucceed(t *testing.T, server *testServer, session *machine.Session, serviceID string) {
+	t.Helper()
+	sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/redeploy", map[string]any{})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("redeploy %s: %d %s", serviceID, sent.Code, sent.Body.String())
+	}
+	succeed(t, server, session, nextOrder(t, session).RunID)
+}
+
+// R-D5-21 : une protection que la route en place ne porte pas ne s'affiche
+// jamais comme posée. Cocher le SSO ne change que la déclaration : la fiche
+// dit « à déployer » jusqu'au déploiement, puis plus. Sans version, rien n'a
+// été posé sur la machine : rien n'attend.
+func TestR_D5_21_AProtectionTheRouteDoesNotCarryIsPending(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	ssoService(t, server, session)
+	never := routedService(t, server, session, remoteID, "draft", "draft.example.org")
+	if protectionPendingOf(t, server, never) {
+		t.Fatal("a service that never ran has nothing pending")
+	}
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+	if protectionPendingOf(t, server, wiki) {
+		t.Fatal("the route in place carries what the address asks: nothing is pending")
+	}
+
+	protect(t, server, wiki, map[string]any{"sso": true})
+	if !protectionPendingOf(t, server, wiki) {
+		t.Fatal("the SSO is ticked but the route in place does not carry it: pending")
+	}
+	redeployAndSucceed(t, server, session, wiki)
+	if protectionPendingOf(t, server, wiki) {
+		t.Fatal("the route carries the SSO since the deployment: nothing is pending")
+	}
+
+	protect(t, server, wiki, map[string]any{"sso": false})
+	if !protectionPendingOf(t, server, wiki) {
+		t.Fatal("removing the SSO is pending too: the route in place still carries it")
+	}
+	redeployAndSucceed(t, server, session, wiki)
+	if protectionPendingOf(t, server, wiki) {
+		t.Fatal("the route no longer carries the SSO: nothing is pending")
+	}
+}
+
+// R-D5-21 (FIX-ARB140-ADRESSE) : chaque refus de l'envoi atteignable avant le
+// run laisse l'adresse comme elle était : basic_user inchangé en base, aucun
+// run écrit, ni le mot de passe dans la réponse.
+func TestR_D5_21_ARefusedOrderLeavesTheAddressAsItWas(t *testing.T) {
+	ctx := context.Background()
+	refusals := []struct {
+		name   string
+		key    string
+		refuse func(t *testing.T, server *testServer, session *machine.Session, serviceID string)
+	}{
+		{"service busy", "deploy.service_busy", func(t *testing.T, server *testServer, _ *machine.Session, serviceID string) {
+			redeployed := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/redeploy", map[string]any{})
+			if redeployed.Code != http.StatusCreated {
+				t.Fatalf("redeploy: %d %s", redeployed.Code, redeployed.Body.String())
+			}
+		}},
+		{"agent without docker.update@current", "deploy.agent_too_old", func(t *testing.T, server *testServer, session *machine.Session, _ string) {
+			if err := server.machines.NoteOrderKinds(ctx, session.AgentID, "agent.ping@1,docker.deploy@2,docker.update@1,sealed_secret@1"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"right missing", "deploy.right_missing", func(t *testing.T, server *testServer, session *machine.Session, _ string) {
+			status, err := server.machines.Get(ctx, remoteID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := server.machines.Connect(ctx, status.Machine, "192.0.2.21", "v0.0.1", "observe,docker.deploy", "", "", ""); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, refusal := range refusals {
+		t.Run(refusal.name, func(t *testing.T) {
+			server := newTestServer(t)
+			session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+			wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+			addressesBefore, err := server.db.ListAddresses(ctx, wiki)
+			if err != nil || len(addressesBefore) != 1 {
+				t.Fatalf("addresses %+v, %v", addressesBefore, err)
+			}
+			refusal.refuse(t, server, session, wiki)
+			runsBefore := callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String()
+
+			path := "/api/directory/services/" + wiki + "/addresses/" + addressesBefore[0].ID + "/protection"
+			got := callAPI(server.Server, http.MethodPut, path, map[string]any{"basic_user": "client", "password": addressSecret})
+			if got.Code != http.StatusConflict || errorCode(t, got) != refusal.key {
+				t.Fatalf("protect: %d %s, want 409 %s", got.Code, got.Body.String(), refusal.key)
+			}
+			if strings.Contains(got.Body.String(), addressSecret) {
+				t.Fatalf("the refusal carries the password: %s", got.Body.String())
+			}
+			addressesAfter, err := server.db.ListAddresses(ctx, wiki)
+			if err != nil || len(addressesAfter) != 1 || addressesAfter[0].BasicUser != addressesBefore[0].BasicUser || addressesAfter[0].BasicUser != "" {
+				t.Fatalf("the address changed: %+v, %v", addressesAfter, err)
+			}
+			if runsAfter := callAPI(server.Server, http.MethodGet, "/api/actions", nil).Body.String(); runsAfter != runsBefore {
+				t.Fatalf("a run was written:\nbefore %s\nafter  %s", runsBefore, runsAfter)
+			}
+			if strings.Contains(testkit.DumpDatabase(t, server.state.Name()), addressSecret) {
+				t.Fatal("the password is in the database")
+			}
+		})
 	}
 }

@@ -18,6 +18,10 @@ type ExportOptions struct {
 	// laissent deviner, pour que l'opérateur le relise avant d'appliquer.
 	// Sans lui, l'export est l'annuaire et rien d'autre.
 	Propose bool
+	// WithoutFileText n'écrit pas le contenu des fichiers déclarés, seulement
+	// leur nom et leur chemin : un texte que Kagu n'a pas écrit ne sort pas à
+	// un jeton sans sa forme marquée (R-GESTE-7).
+	WithoutFileText bool
 }
 
 // Export écrit tout l'annuaire dans le format que la lecture comprend :
@@ -36,7 +40,7 @@ func (m *Manifest) Export(ctx context.Context, annotations Annotations, options 
 			return nil, err
 		}
 	}
-	data, err := Encode(file, annotations)
+	data, err := encode(file, annotations, options)
 	if err != nil {
 		return nil, err
 	}

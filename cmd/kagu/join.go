@@ -57,11 +57,12 @@ func runJoin(args []string) error {
 	paths.stateFile = ""
 	run := joinRun{
 		setupRun: setupRun{
-			out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(), system: hostSetupSystem{},
+			out: os.Stdout, openTerminal: openControllingTerminal, euid: os.Geteuid(),
 			paths: paths, place: agent.SystemPolicyPlace, audit: auditToSystemJournal, wait: setupWait, poll: setupPoll,
 		},
 		openSilent: openSilentTerminal,
 	}
+	run.system = hostSetupSystem{agent.HostSystem{GateCopy: func() error { return newCopyHost(run.releasesURL).install(copySource{}) }}}
 	return run.command(context.Background(), args)
 }
 

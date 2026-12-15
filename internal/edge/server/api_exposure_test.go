@@ -2,14 +2,15 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/hostconn"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/fact/sshkeys"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -36,21 +37,41 @@ func newExposureBench(t *testing.T, machineID string) exposureBench {
 	return exposureBench{testServer: server, machineID: machineID, session: session.Token}
 }
 
-// report envoie un relevé des ports à l'écoute, comme l'agent le fait.
+// report envoie un relevé des ports à l'écoute, comme l'agent le fait, sans
+// date de lecture (un agent d'avant : chaque rapport compte).
 func (b exposureBench) report(t *testing.T, listening ...hostconn.Listener) {
+	t.Helper()
+	b.reportRead(t, time.Time{}, listening...)
+}
+
+// reportRead : le même relevé, daté de sa lecture comme l'agent le date.
+func (b exposureBench) reportRead(t *testing.T, readAt time.Time, listening ...hostconn.Listener) {
 	t.Helper()
 	if listening == nil {
 		listening = []hostconn.Listener{}
 	}
-	signal := agentwire.SignalRequest{HostConnections: &hostconn.Report{Available: true, Connections: []hostconn.Connection{}, Listening: &listening}}
+	signal := agentwire.SignalRequest{HostConnections: &hostconn.Report{Available: true, Connections: []hostconn.Connection{}, Listening: &listening, ReadAt: readAt}}
+	b.send(t, signal)
+}
+
+// reportWithoutPorts : un rapport sans la clé « listening » (agent d'avant,
+// table illisible).
+func (b exposureBench) reportWithoutPorts(t *testing.T) {
+	t.Helper()
+	b.send(t, agentwire.SignalRequest{HostConnections: &hostconn.Report{Available: true, Connections: []hostconn.Connection{}}})
+}
+
+func (b exposureBench) send(t *testing.T, signal agentwire.SignalRequest) {
+	t.Helper()
 	if got := b.agentPost(b.session, "/agent/signal", signal); got.Code != http.StatusNoContent {
 		t.Fatalf("signal : %d %s", got.Code, got.Body.String())
 	}
 }
 
 type exposureView struct {
-	MachineID string `json:"machine_id"`
-	Ports     []struct {
+	MachineID     string `json:"machine_id"`
+	PortsObserved bool   `json:"ports_observed"`
+	Ports         []struct {
 		Port        int    `json:"port"`
 		Protocol    string `json:"protocol"`
 		Reach       string `json:"reach"`
@@ -85,7 +106,7 @@ func (b exposureBench) read(t *testing.T, bearer string) (exposureView, string) 
 		t.Fatalf("exposition : %d %s", got.Code, got.Body.String())
 	}
 	var view exposureView
-	decodeAPI(t, got, &view)
+	decodePlainAPI(t, got, &view)
 	return view, got.Body.String()
 }
 
@@ -231,6 +252,57 @@ func TestR_E2_3_SeenCountCountsConsecutiveReportsAndAVanishedPortStartsOver(t *t
 	}
 }
 
+// R-E2-6 (E2 §6) : l'API dit si un relevé de ports a été reçu. Sans rapport, ou
+// avec un rapport sans la clé, les ports sont « non observés » ; un relevé vide
+// est observé (rien n'écoute) ; un rapport sans la clé n'efface pas le relevé
+// d'avant sans le dire.
+func TestR_E2_6_PortsObservedSaysWhetherAPortReportWasReceived(t *testing.T) {
+	bench := newExposureBench(t, remoteID)
+	if view, _ := bench.read(t, ""); view.PortsObserved || len(view.Ports) != 0 {
+		t.Fatalf("aucun rapport : %+v", view)
+	}
+	bench.reportWithoutPorts(t)
+	if view, _ := bench.read(t, ""); view.PortsObserved {
+		t.Fatal("un rapport sans la clé n'observe aucun port")
+	}
+	bench.report(t)
+	if view, _ := bench.read(t, ""); !view.PortsObserved || len(view.Ports) != 0 {
+		t.Fatalf("un relevé vide est observé, rien n'écoute : %+v", view)
+	}
+	bench.report(t, hostconn.Listener{Port: 22, Reach: hostconn.ReachAny})
+	bench.reportWithoutPorts(t)
+	view, _ := bench.read(t, "")
+	if view.PortsObserved {
+		t.Error("le dernier rapport ne portait pas les ports : non observés")
+	}
+	if len(view.Ports) != 1 || view.Ports[0].Port != 22 {
+		t.Errorf("le relevé précédent ne s'efface pas : %+v", view.Ports)
+	}
+}
+
+// R-E2-3 : un relevé que l'agent redit à la reconnexion (même date de lecture)
+// ne compte pas deux fois ; une lecture neuve compte.
+func TestR_E2_3_AReportRepeatedOnReconnectionIsNotCountedTwice(t *testing.T) {
+	bench := newExposureBench(t, remoteID)
+	ssh := hostconn.Listener{Port: 22, Reach: hostconn.ReachAny}
+	seen := func() int {
+		t.Helper()
+		view, _ := bench.read(t, "")
+		return view.Ports[0].SeenCount
+	}
+	first := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	bench.reportRead(t, first, ssh)
+	bench.reportRead(t, first, ssh)
+	bench.reportRead(t, first, ssh)
+	if got := seen(); got != 1 {
+		t.Fatalf("le même relevé trois fois : %d, 1 attendu", got)
+	}
+	bench.reportRead(t, first.Add(time.Minute), ssh)
+	if got := seen(); got != 2 {
+		t.Fatalf("une lecture neuve : %d, 2 attendu", got)
+	}
+}
+
 // R-E2-9 : un jeton en lecture lit la route ; une écriture lui reste fermée.
 func TestR_E2_9_ATokenReadsTheExposureRoute(t *testing.T) {
 	bench := newExposureBench(t, remoteID)
@@ -241,7 +313,7 @@ func TestR_E2_9_ATokenReadsTheExposureRoute(t *testing.T) {
 	if len(view.Ports) != 1 || view.Ports[0].Port != 22 {
 		t.Fatalf("le jeton lit : %+v", view.Ports)
 	}
-	if !isAPITokenRoute(http.MethodGet, "/api/machines/{id}/exposure") {
+	if !tokenAccessOf(http.MethodGet, "/api/machines/{id}/exposure").isRead() {
 		t.Error("la route n'est pas ouverte aux jetons")
 	}
 	// Une machine inconnue répond 404 au jeton comme à la personne.
@@ -257,8 +329,8 @@ func TestR_E2_9_ATokenReadsTheExposureRoute(t *testing.T) {
 }
 
 // R-E2-10 : le nom d'un compte et le commentaire d'une clé viennent de la
-// machine : déclarés champs de tiers (source host_name), la personne les lit,
-// un jeton ne les reçoit pas tant que la marque n'existe pas (T11-02) ; ports,
+// machine : déclarés champs de tiers au registre (source host_name), la
+// personne les lit tels quels, un jeton les reçoit marqués ; ports,
 // protocoles, portées et empreintes restent.
 func TestR_E2_10_ThirdPartyFieldsAreDeclaredAndNeverReachATokenUnmarked(t *testing.T) {
 	bench := newExposureBench(t, remoteID)
@@ -270,29 +342,33 @@ func TestR_E2_10_ThirdPartyFieldsAreDeclaredAndNeverReachATokenUnmarked(t *testi
 		t.Fatalf("signal : %d %s", got.Code, got.Body.String())
 	}
 
-	if exposureThirdPartySource != "host_name" {
-		t.Errorf("source %q, host_name attendue", exposureThirdPartySource)
-	}
-	declared, _ := json.Marshal(exposureThirdPartyFields)
-	if string(declared) != `["ports[].account","ssh.accounts[].name","ssh.accounts[].keys[].comment"]` {
-		t.Errorf("champs de tiers déclarés : %s", declared)
-	}
-
-	// Témoin : la personne lit les trois.
+	// Témoin : la personne lit les deux, sans marque.
 	_, operatorBody := bench.read(t, "")
 	for _, witness := range []string{witnessAccount, witnessComment} {
 		if !strings.Contains(operatorBody, witness) {
 			t.Fatalf("la personne ne lit pas %q : %s", witness, operatorBody)
 		}
 	}
-
-	view, tokenBody := bench.read(t, bench.issueAPIToken(t, "lecteur"))
-	for _, witness := range []string{witnessAccount, witnessComment} {
-		if strings.Contains(tokenBody, witness) {
-			t.Errorf("le jeton reçoit %q sans marque : %s", witness, tokenBody)
-		}
+	if strings.Contains(operatorBody, "untrusted") {
+		t.Errorf("la personne ne reçoit aucune marque : %s", operatorBody)
 	}
-	if len(view.SSH.Accounts) != 1 || len(view.SSH.Accounts[0].Keys) != 1 || view.SSH.Accounts[0].Keys[0].Fingerprint != sshKeyOne {
-		t.Errorf("l'empreinte, valeur bornée, doit rester : %+v", view.SSH)
+
+	path := "/api/machines/" + bench.machineID + "/exposure"
+	got := callBearerWith(bench.Server, http.MethodGet, path, bench.issueAPIToken(t, "lecteur"), "")
+	for _, witness := range []string{witnessAccount, witnessComment} {
+		requireMarked(t, got, witness, untrusted.HostName)
+	}
+	var kept struct {
+		SSH struct {
+			Accounts []struct {
+				Keys []struct {
+					Fingerprint string `json:"fingerprint"`
+				} `json:"keys"`
+			} `json:"accounts"`
+		} `json:"ssh"`
+	}
+	decodeAPI(t, got, &kept)
+	if len(kept.SSH.Accounts) != 1 || len(kept.SSH.Accounts[0].Keys) != 1 || kept.SSH.Accounts[0].Keys[0].Fingerprint != sshKeyOne {
+		t.Errorf("l'empreinte, valeur bornée, doit rester : %s", got.Body.String())
 	}
 }

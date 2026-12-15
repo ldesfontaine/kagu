@@ -72,6 +72,8 @@ const (
 	ObjectManifest ObjectKind = "manifest"
 	// Des modèles importés au catalogue.
 	ObjectCatalog ObjectKind = "catalog"
+	// Le journal lui-même : sa purge.
+	ObjectAudit ObjectKind = "audit"
 	// Un port que l'opérateur dit attendre sur une machine, une clé SSH qu'il
 	// reconnaît : deux gestes qui font taire une alerte de sécurité (E2).
 	ObjectExpectedPort ObjectKind = "expected_port"
@@ -85,7 +87,7 @@ func ObjectKinds() []ObjectKind {
 		ObjectChannel, ObjectMute, ObjectAlert, ObjectSettings, ObjectAuth,
 		ObjectAPIToken, ObjectSecrets, ObjectAction,
 		ObjectBackupKeyring, ObjectBackupDestination, ObjectBackupPlan,
-		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog,
+		ObjectFirewall, ObjectVerb, ObjectResticTarget, ObjectResticBackup, ObjectResticDestination, ObjectEnvironment, ObjectManifest, ObjectCatalog, ObjectAudit,
 		ObjectExpectedPort, ObjectKnownSSHKey,
 	}
 }
@@ -117,6 +119,9 @@ const (
 	MachineProxmoxGuest Action = "machine.proxmox_guest"
 	// Le drapeau « à mettre à jour en dernier », posé ou retiré par l'opérateur.
 	MachineUpdateLast Action = "machine.update_last"
+	// Une machine priée de vérifier tout de suite les images de ses
+	// conteneurs : la commande part à l'agent, rien d'autre n'est écrit.
+	MachineUpdatesCheck Action = "machine.updates_check"
 	// Le rôle de la machine, changé par l'opérateur.
 	MachineRole Action = "machine.role"
 	// Le type et l'hôte que l'opérateur a corrigés pour la machine.
@@ -143,6 +148,9 @@ const (
 	// (C2) : l'objet est l'environnement, le projet se lit dans les détails.
 	EnvironmentCreate Action = "environment.create"
 	EnvironmentDelete Action = "environment.delete"
+	// Un environnement copié d'un autre (C2) : l'objet est la copie, la source
+	// et les services copiés se lisent dans les détails.
+	EnvironmentCopy Action = "environment.copy"
 
 	ServiceCreate Action = "service.create"
 	// Un modèle du catalogue déclaré comme service (catalog.install) : le
@@ -254,6 +262,9 @@ const (
 	APITokenUpdate Action = "api_token.update" // #nosec G101 -- un nom, pas un secret.
 	// Un jeton qui a tenté un verbe qu'il ne porte pas.
 	APITokenDeny Action = "api_token.deny" // #nosec G101 -- un nom, pas un secret.
+	// Les lectures d'un jeton, comptées par heure : une ligne par (jeton,
+	// route, objet), jamais une par lecture (R-A4-18).
+	APITokenRead Action = "api_token.read" // #nosec G101 -- un nom, pas un secret.
 
 	SecretsForget Action = "secrets.forget" // #nosec G101 -- un nom, pas un secret.
 	// La clé de chiffrement changée, chaque secret rescellé ; la clé qui
@@ -326,10 +337,12 @@ const (
 	FirewallUpdate Action = "firewall.update"
 	FirewallDelete Action = "firewall.delete"
 
-	// La demande d'un verbe à confirmation : déposée par un jeton, refusée par
-	// l'opérateur, ou échue sans réponse. La confirmation n'a pas de ligne à
-	// elle : le geste confirmé s'écrit sous l'opérateur, avec request_id.
+	// La demande d'un verbe à confirmation : déposée par un jeton, confirmée
+	// ou refusée par l'opérateur, ou échue sans réponse. La confirmation
+	// s'écrit avant le rejeu ; le geste rejoué s'écrit ensuite sous
+	// l'opérateur, avec request_id.
 	VerbRequest Action = "verb.request"
+	VerbConfirm Action = "verb.confirm"
 	VerbReject  Action = "verb.reject"
 	VerbExpire  Action = "verb.expire"
 	VerbLapse   Action = "verb.lapse"
@@ -344,6 +357,11 @@ const (
 	// modèles rangés, jamais leurs textes.
 	CatalogImport Action = "catalog.import"
 
+	// Des lignes du journal purgées, écrite avant l'effacement : l'empreinte
+	// de la dernière ligne effacée (last_deleted_hash) et leur nombre, pour
+	// que la chaîne reste vérifiable.
+	AuditPurge Action = "audit.purge"
+
 	// Un port marqué attendu (la note, le port, la machine), ou remis parmi ce
 	// qui se signale ; une clé reconnue (son nom, son empreinte), ou oubliée.
 	// « Tout marquer attendu » écrit une ligne par port et par clé.
@@ -355,11 +373,11 @@ const (
 
 func Actions() []Action {
 	return []Action{
-		MachineReenroll, MachineDelete, MachineReplace, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineRole, MachinePlacement,
+		MachineReenroll, MachineDelete, MachineReplace, MachineProxmoxSet, MachineProxmoxUnset, MachineProxmoxGuest, MachineUpdateLast, MachineUpdatesCheck, MachineRole, MachinePlacement,
 		MachineBaseDomain, MachinePublicName,
 		AgentEnroll, AgentRevoke,
 		EnrollmentTokenCreate, EnrollmentTokenCancel,
-		ProjectCreate, ProjectUpdate, ProjectDelete, EnvironmentCreate, EnvironmentDelete,
+		ProjectCreate, ProjectUpdate, ProjectDelete, EnvironmentCreate, EnvironmentDelete, EnvironmentCopy,
 		ServiceCreate, ServiceInstall, ServiceUpdate, ServiceDelete, ServiceMove, ServiceManage, ServiceUnadopt, ServicePurge, ServiceRestoreRefused, ServiceAddressAdd, ServiceAddressRemove, ServiceAddressUpdate, ServiceAddressProtect, ServiceReleaseLabel, ServiceKeep, ServicePublicURLSettle,
 		UnitUpdatePolicy,
 		IgnoredKeyCreate, IgnoredKeyDelete,
@@ -374,16 +392,16 @@ func Actions() []Action {
 		SettingsUpdate,
 		AuthEnable, AuthDisable, AuthChangePassword, AuthResetPassword, AuthChangeMode, AuthSetupCodeIssue,
 		AuthTOTPEnable, AuthTOTPDisable, AuthTOTPReset, AuthUnlock, AuthCloseSession,
-		APITokenCreate, APITokenUpdate, APITokenRevoke, APITokenDeny,
+		APITokenCreate, APITokenUpdate, APITokenRevoke, APITokenDeny, APITokenRead,
 		SecretsForget, SecretsRotate, SecretsRotateServerKey, SecretsFinishServerKey,
 		ActionOrder, ActionRefused, ActionRolledBack,
 		BackupKeyringCreate, BackupKeyringReplace, BackupDestinationCreate, BackupDestinationDelete,
 		BackupPlanUpdate, BackupPlanDelete, BackupPlanRun,
 		FirewallCreate, FirewallUpdate, FirewallDelete,
-		VerbRequest, VerbReject, VerbExpire, VerbLapse,
+		VerbRequest, VerbConfirm, VerbReject, VerbExpire, VerbLapse,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
-		EnvironmentBackupSet, ManifestApply, CatalogImport,
+		EnvironmentBackupSet, ManifestApply, CatalogImport, AuditPurge,
 		ExpectedPortCreate, ExpectedPortDelete, KnownSSHKeyCreate, KnownSSHKeyDelete,
 	}
 }

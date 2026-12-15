@@ -177,8 +177,6 @@ const (
 	MaxReadBytes = 64 << 10
 	// Une durée d'essai au-delà est absurde : l'agent a une horloge folle.
 	maxDurationMs = 10 * 60 * 1000
-	// Un essai daté d'après cette avance est refusé : horloge fausse.
-	maxFutureSkew = 5 * time.Minute
 
 	// Ce qu'il reste à un certificat avant que Kagu le signale. Deux
 	// seuils, pas cinq : sans destinataire, un seuil de plus ne fait
@@ -338,6 +336,11 @@ type Result struct {
 	// RobotsTag : l'en-tête X-Robots-Tag de la réponse, que le verdict d'une
 	// adresse lit (R-D5-20) ; il ne voyage ni ne s'écrit.
 	RobotsTag string `json:"-"`
+	// LocationHost : l'hôte de l'en-tête Location d'une redirection non
+	// suivie, texte d'un tiers nettoyé et borné ; vide sans Location ou pour
+	// un chemin relatif. Le verdict d'une adresse SSO le lit ; il ne voyage
+	// ni ne s'écrit.
+	LocationHost string `json:"-"`
 	// Replayed marque ce qui a attendu une reconnexion : écrit dans
 	// l'histoire, mais pas de quoi bouger l'état ni les compteurs.
 	Replayed bool `json:"replayed,omitempty"`

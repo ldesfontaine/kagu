@@ -381,7 +381,7 @@ func TestAuthAPI_EnableRevokesEveryAPITokenAndPasswordChangeDoesNot(t *testing.T
 
 	// Un jeton créé après l'activation survit au changement de mot de
 	// passe et à celui de root.
-	created := callSignedInJSON(server.Server, http.MethodPost, "/api/settings/api-tokens", `{"name":"après"}`, testPassword)
+	created := callSignedInJSON(server.Server, http.MethodPost, "/api/settings/api-tokens", `{"client":"test","name":"après"}`, testPassword)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create after: %d %s", created.Code, created.Body.String())
 	}

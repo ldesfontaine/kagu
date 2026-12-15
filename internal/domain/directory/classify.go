@@ -79,7 +79,7 @@ func (c *classification) units(before, after []UnitDefinition) {
 	for _, unit := range after {
 		previous, kept := beforeByID[unit.ID]
 		if unit.ID == "" || !kept {
-			c.redefine("units["+unit.Name+"]", "", unitSummary(unit))
+			c.wholeUnit(UnitDefinition{Name: unit.Name}, unit)
 			continue
 		}
 		keptAfter = append(keptAfter, unit.ID)
@@ -87,7 +87,7 @@ func (c *classification) units(before, after []UnitDefinition) {
 	}
 	for _, unit := range before {
 		if !slices.ContainsFunc(after, func(candidate UnitDefinition) bool { return candidate.ID == unit.ID }) {
-			c.redefine("units["+unit.Name+"]", unitSummary(unit), "")
+			c.wholeUnit(unit, UnitDefinition{Name: unit.Name})
 			continue
 		}
 		keptBefore = append(keptBefore, unit.ID)
@@ -137,10 +137,33 @@ func (c *classification) unit(before, after UnitDefinition) {
 	c.redefine(prefix+"migrates_on_start", strconv.FormatBool(before.MigratesOnStart), strconv.FormatBool(after.MigratesOnStart))
 }
 
+// wholeUnit classe une unité ajoutée ou retirée contre une unité vide : une
+// ligne rouge par champ, comme pour une unité gardée, et une ligne par clé
+// d'environnement. Un résumé en une valeur cacherait ce que l'unité exécute
+// (S-6).
+func (c *classification) wholeUnit(before, after UnitDefinition) {
+	beforeEnv, afterEnv := before.Env, after.Env
+	before.Env, after.Env = nil, nil
+	c.unit(before, after)
+	prefix := "units[" + after.Name + "].env["
+	for _, key := range slices.Sorted(maps.Keys(mergeKeys(beforeEnv, afterEnv))) {
+		c.redefine(prefix+key+"]", beforeEnv[key], afterEnv[key])
+	}
+}
+
+func mergeKeys(first, second map[string]string) map[string]string {
+	keys := make(map[string]string, len(first)+len(second))
+	maps.Copy(keys, first)
+	maps.Copy(keys, second)
+	return keys
+}
+
 // variables classe les variables secrètes : leurs noms et ce qu'on sait
 // d'elles sont sûrs, un alias ajouté ou changé redéfinit, puisqu'il fait
 // écrire la valeur sous un autre nom. Une variable retirée emporte ses alias
-// sans rien redéfinir : retirer un nom est sûr (R-D3-11).
+// sans rien redéfinir : retirer un nom est sûr (R-D3-11). Une variable qui
+// devient tirée, ou qui naît tirée, redéfinit : le serveur écrira une valeur
+// que personne n'a saisie ; un nom à saisir reste sûr (R-GESTE-5).
 func (c *classification) variables(before, after []Variable) {
 	c.keep("variables", VariablesSummary(before), VariablesSummary(after))
 	beforeByName := make(map[string]Variable, len(before))
@@ -148,20 +171,12 @@ func (c *classification) variables(before, after []Variable) {
 		beforeByName[variable.Name] = variable
 	}
 	for _, variable := range after {
-		c.redefine("variables["+variable.Name+"].aliases", aliasesOf(beforeByName[variable.Name]), aliasesOf(variable))
+		previous, existed := beforeByName[variable.Name]
+		c.redefine("variables["+variable.Name+"].aliases", aliasesOf(previous), aliasesOf(variable))
+		if variable.Birth == BirthGenerated && (!existed || previous.Birth != BirthGenerated) {
+			c.redefine("variables["+variable.Name+"].birth", string(previous.Birth), string(variable.Birth))
+		}
 	}
-}
-
-// unitSummary dit une unité ajoutée ou retirée en une valeur : son image et
-// sa version, ou son unité systemd.
-func unitSummary(unit UnitDefinition) string {
-	if unit.Kind == UnitBinary {
-		return unit.SystemdUnit
-	}
-	if unit.Version == "" {
-		return unit.Image
-	}
-	return unit.Image + ":" + unit.Version
 }
 
 // EnvSummary dit les variables triées, « NOM=valeur ».

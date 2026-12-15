@@ -162,7 +162,7 @@ var knownRights = []knownRight{
 	{name: CapabilityDockerDeploy, group: GroupDeploy, opens: true, risk: manageRisk, dockerGroup: true},
 	{name: CapabilityDockerUpdate, group: GroupDeploy, risk: manageRisk, dockerGroup: true},
 	{name: CapabilityBackupReceive, group: GroupBackup, value: valueOnePath},
-	{name: CapabilityBackupProduce, group: GroupBackup, value: valueProducers},
+	{name: CapabilityBackupProduce, group: GroupBackup, value: valueProducers, rootGate: true},
 	{name: CapabilityFilesWrite, group: GroupDeploy, value: valuePaths},
 	{name: CapabilityProxmoxPower, group: GroupDeploy, proxmoxToken: true},
 	{name: CapabilityProxmoxSnapshot, group: GroupDeploy, proxmoxToken: true},
@@ -238,7 +238,7 @@ func NeedsProxmoxToken(rights []Capability) bool {
 
 // AsksSystem dit si un de ces droits demande quelque chose au système : le
 // groupe docker, la porte root, le jeton Proxmox, ou un chemin ou un
-// producteur (dossier, porte vzdump) que « grant » pose (R-A3-8).
+// producteur (dossier) que « grant » pose (R-A3-8).
 func AsksSystem(rights []Capability) bool {
 	return slices.ContainsFunc(rights, func(right Capability) bool {
 		known, _ := knownRightOf(right.Name)
@@ -248,8 +248,7 @@ func AsksSystem(rights []Capability) bool {
 }
 
 // RootGateRights rend ceux de ces droits qui passent par la porte root (A5) :
-// terminal.host, network.private. backup.produce a sa porte vzdump d'ici
-// T14-02 (décision de Lucas du 26/11/2026), que grant pose.
+// terminal.host, network.private, backup.produce (le geste « vzdump »).
 func RootGateRights(rights []Capability) []string {
 	var names []string
 	for _, right := range rights {

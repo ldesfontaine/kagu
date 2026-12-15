@@ -239,6 +239,22 @@ func TestParse_ConnectionLimits_DefaultAndCustom(t *testing.T) {
 	}
 }
 
+func TestParse_RunWaitsPerToken_DefaultCustomAndBad(t *testing.T) {
+	cfg, _, err := Parse(nil)
+	if err != nil || cfg.RunWaitsPerToken != 4 {
+		t.Fatalf("got %d, %v, want 4", cfg.RunWaitsPerToken, err)
+	}
+	cfg, _, err = Parse([]byte("run_waits_per_token = 2\n"))
+	if err != nil || cfg.RunWaitsPerToken != 2 {
+		t.Fatalf("got %d, %v, want 2", cfg.RunWaitsPerToken, err)
+	}
+	for _, line := range []string{"run_waits_per_token = 0", "run_waits_per_token = -1", "run_waits_per_token = 1001"} {
+		if _, _, err := Parse([]byte(line + "\n")); err == nil {
+			t.Errorf("%q was accepted", line)
+		}
+	}
+}
+
 func TestParse_ConnectionLimits_ABadValueStopsTheStart(t *testing.T) {
 	for _, line := range []string{
 		"max_connections = 0", "max_connections = -1",

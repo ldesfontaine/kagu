@@ -153,6 +153,9 @@ func TestList_AnOfflineMachineWithItsLostAlertIsOneLine(t *testing.T) {
 	if lines[0].Since != offline.LastSeenAt || lines[0].Screen != "/machines/m1" {
 		t.Fatalf("machine line %+v", lines[0])
 	}
+	if lines[0].Diagnosis != "/api/machines/m1/diagnosis" || lines[1].Diagnosis != "" {
+		t.Fatalf("only the machine line has its diagnosis address: %+v", lines)
+	}
 }
 
 // Ni une machine en ligne, ni une sans agent, ni une à l'agent révoqué : seule
@@ -218,5 +221,42 @@ func TestList_GroupsTheLinesByKindWithoutEmptyGroups(t *testing.T) {
 	}
 	if empty := groupsOf(t, fakeSources{}); len(empty) != 0 {
 		t.Fatalf("groups %+v, want none", empty)
+	}
+}
+
+// Les lignes de service qui demandent une personne portent l'adresse du
+// dossier du service (G1) ; chaque genre y a la sienne.
+func TestList_ATroubledServiceLineHasItsDiagnosisAddress(t *testing.T) {
+	online := machine.Status{Machine: machine.Machine{ID: "m1", Name: "vps-paris-1", LastSeenAt: testNow, Agent: activeAgent()}}
+	managed := func(id string, life directory.Life) directory.Service {
+		return directory.Service{ID: id, Name: id, MachineID: "m1", Mode: directory.ModeManaged, Life: life}
+	}
+	lines := listOf(t, fakeSources{
+		machines: []machine.Status{online},
+		services: []directory.Service{
+			managed("svc_failed", directory.LifeFailed),
+			managed("svc_back", directory.LifeRolledBack),
+			managed("svc_waiting", directory.LifeAwaitingDecision),
+			managed("svc_fine", directory.LifeRunning),
+		},
+	})
+	got := map[string]string{}
+	for _, line := range lines {
+		if line.Object.Type == ObjectService {
+			got[line.Object.ID] = line.Diagnosis
+		}
+	}
+	want := map[string]string{
+		"svc_failed":  "/api/services/svc_failed/diagnosis",
+		"svc_back":    "/api/services/svc_back/diagnosis",
+		"svc_waiting": "/api/services/svc_waiting/diagnosis",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("lignes %+v", lines)
+	}
+	for id, address := range want {
+		if got[id] != address {
+			t.Errorf("%s : %q, attendu %q", id, got[id], address)
+		}
 	}
 }

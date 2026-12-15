@@ -83,6 +83,8 @@ type UpdateService interface {
 type ActionService interface {
 	ServerKey() (public []byte, fingerprint string, err error)
 	Record(ctx context.Context, machineID string, report agentwire.ActionReport) error
+	// RecordCaptures écrit les captures de journal d'un signal, hors ordre.
+	RecordCaptures(ctx context.Context, machineID string, captures []agentwire.LogCaptureOf) error
 	// OpenParcel ouvre un fichier d'un colis pour la machine qui le demande ;
 	// action.ErrParcelNotFound sinon.
 	OpenParcel(machineID, parcelID, name string) (*os.File, int64, error)
@@ -252,7 +254,10 @@ func (h *Handler) SocketRoutes(add func(method, pattern string, handler http.Han
 	h.routes(true, add)
 }
 
-func (h *Handler) routes(viaLocalSocket bool, add func(method, pattern string, handler http.HandlerFunc)) {
+func (h *Handler) routes(viaLocalSocket bool, mount func(method, pattern string, handler http.HandlerFunc)) {
+	add := func(method, pattern string, handler http.HandlerFunc) {
+		mount(method, pattern, announcingProtocol(handler))
+	}
 	add("POST", "/agent/enroll", func(w http.ResponseWriter, r *http.Request) {
 		h.enroll(w, r, viaLocalSocket)
 	})
@@ -271,4 +276,14 @@ func (h *Handler) routes(viaLocalSocket bool, add func(method, pattern string, h
 	// Tout le reste, dont /agent/challenge du protocole 1 : un agent d'une
 	// autre version lit pourquoi il n'est pas servi.
 	add("*", "/agent/", h.unknown)
+}
+
+// announcingProtocol pose le protocole de ce serveur sur chaque réponse, refus
+// compris : l'agent y lit que le serveur est plus ancien que lui, au lieu de
+// deviner d'un 426 nu (T18-06).
+func announcingProtocol(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(agentwire.HeaderProtocol, agentwire.ProtocolVersion)
+		next(w, r)
+	}
 }

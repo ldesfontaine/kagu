@@ -85,7 +85,7 @@ func TestARB1_ATokenGetsTheLevelThreeRefusal(t *testing.T) {
 	if len(list.Runs) != 0 {
 		t.Fatalf("runs %+v, want none", list.Runs)
 	}
-	if _, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "neuf", Scope: apitoken.ScopeWrite, Verbs: []string{"right.request"}}); !errors.Is(err, apitoken.ErrVerbUnknown) {
+	if _, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "neuf", Scope: apitoken.ScopeWrite, Verbs: []string{"right.request"}}); !errors.Is(err, apitoken.ErrVerbUnknown) {
 		t.Fatalf("a token was issued with right.request: %v", err)
 	}
 }

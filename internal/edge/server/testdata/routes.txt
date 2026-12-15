@@ -45,6 +45,8 @@ PUT /api/ssh-keys/known/{fingerprint}
 DELETE /api/ssh-keys/known/{fingerprint}
 GET /api/machines/{id}/systemd-units
 GET /api/machines/{id}/maintenance
+GET /api/machines/{id}/diagnosis
+GET /api/services/{id}/diagnosis
 GET /api/machines/{id}/proxmox
 PUT /api/machines/{id}/proxmox
 POST /api/machines/{id}/actions/remove-proxmox
@@ -84,6 +86,7 @@ DELETE /api/directory/services/{id}
 GET /api/directory/services/{id}/delete-plan
 GET /api/directory/services/{id}/links
 GET /api/directory/services/{id}/deploy-plan
+GET /api/directory/services/{id}/model-update
 GET /api/directory/services/{id}/variables
 GET /api/directory/services/{id}/files
 GET /api/directory/services/{id}/files/{unit}/{name...}
@@ -92,6 +95,7 @@ GET /api/directory/services/{id}/releases/{number}
 PUT /api/directory/services/{id}/releases/{number}/label
 POST /api/directory/services/{id}/actions/deploy
 POST /api/directory/services/{id}/actions/redeploy
+POST /api/directory/services/{id}/actions/update-model
 POST /api/directory/services/{id}/actions/revert
 POST /api/directory/services/{id}/actions/revert-with-data
 POST /api/directory/services/{id}/actions/keep
@@ -121,6 +125,8 @@ DELETE /api/directory/projects/{id}
 POST /api/directory/projects/{id}/environments
 DELETE /api/environments/{id}
 GET /api/environments/{id}/delete-plan
+GET /api/environments/{id}/copy-plan
+POST /api/environments/{id}/actions/copy
 GET /api/directory/projects/{id}/delete-plan
 GET /api/directory/placement-choices
 GET /api/directory/proposed-port
@@ -185,12 +191,14 @@ POST /api/alerts/actions/acknowledge
 GET /api/alerts/{id}
 POST /api/alerts/{id}/actions/acknowledge
 GET /api/token/verbs
+GET /api/gestures
 GET /api/verb-requests
 POST /api/verb-requests/{id}/actions/confirm
 POST /api/verb-requests/{id}/actions/reject
 GET /api/settings/api-tokens
 POST /api/settings/api-tokens
 PUT /api/settings/api-tokens/{id}/reach
+DELETE /api/settings/api-tokens
 DELETE /api/settings/api-tokens/{id}
 GET /api/settings/mcp
 GET /api/settings/thresholds
@@ -217,6 +225,7 @@ DELETE /api/auth/totp
 GET /api/audit
 GET /api/audit/forwarding
 GET /api/actions
+GET /api/actions/{id}
 GET /api/agents/server-key
 GET /api/backups
 GET /api/backups/overview

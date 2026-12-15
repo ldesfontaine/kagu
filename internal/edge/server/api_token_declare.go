@@ -10,7 +10,6 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
-	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -193,7 +192,7 @@ func (s *Server) admitDoor(w http.ResponseWriter, r *http.Request, token apitoke
 		return true
 	}
 	if s.verbDenyLimit.Allow(token.ID) {
-		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		ctx := tokenAuditContext(r.Context(), r, token)
 		s.apiTokens.RecordProtected(ctx, token, offered.ID, printable(objectID, maxAuditedMachineRunes))
 	}
 	s.apiRefuse(w, http.StatusForbidden, codeAPITokenProtected)
@@ -226,7 +225,7 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID st
 			return project.ID == objectID && project.IsTheBase()
 		})
 	case verb.TargetEnvironment:
-		holds = directory.EnvironmentOfTheBase(projects, objectID)
+		holds, err = s.environmentAtTheDoor(r.Context(), offered, objectID, projects)
 	}
 	if err != nil || holds {
 		return objectID, holds, err
@@ -236,6 +235,22 @@ func (s *Server) touchesTheDoor(r *http.Request, offered verb.Verb) (objectID st
 		return objectID, holds, err
 	}
 	return objectID, entersTheBase(r, offered, projects), nil
+}
+
+// environmentAtTheDoor juge l'environnement visé : du socle, ou qui contient
+// un service qui tient la porte (copie, retrait : R-A4-14, R-C2-11). Un verbe
+// qui nomme l'environnement par un champ du corps (TargetField) y range un
+// service, il n'agit pas sur lui : le service déclaré est jugé par ailleurs.
+// Une lecture en erreur ferme (refus 500, rien d'écrit).
+func (s *Server) environmentAtTheDoor(ctx context.Context, offered verb.Verb, environmentID string, projects []directory.Project) (bool, error) {
+	if offered.TargetField != "" {
+		return directory.EnvironmentOfTheBase(projects, environmentID), nil
+	}
+	inside, err := s.reader.ListDeclaredServices(ctx, directory.Filter{EnvironmentID: environmentID})
+	if err != nil {
+		return false, err
+	}
+	return directory.EnvironmentHoldsTheDoor(projects, inside, environmentID), nil
 }
 
 // serviceAtTheDoor juge le service visé, le même que la portée juge
@@ -296,6 +311,10 @@ type declarationFieldJSON struct {
 	Field  string `json:"field"`
 	Before string `json:"before"`
 	After  string `json:"after"`
+	// BeforeCut et AfterCut sont les octets que la borne a cachés : l'écran
+	// le dit au lieu de couper en silence.
+	BeforeCut int `json:"before_cut,omitempty"`
+	AfterCut  int `json:"after_cut,omitempty"`
 }
 
 // declarationJSON est ce qu'une demande service.declare ou service.revert
@@ -371,7 +390,7 @@ func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON 
 		before, _ := untrusted.StripLines(untrusted.Bound(change.Before, agentwire.MaxConfFileBytes))
 		after, _ := untrusted.StripLines(untrusted.Bound(change.After, agentwire.MaxConfFileBytes))
 		shown = append(shown, declarationFileJSON{
-			Unit: shownValue(change.Unit), Name: shownValue(change.Name), Path: shownValue(change.Path), Change: string(change.Kind),
+			Unit: shownName(change.Unit), Name: shownName(change.Name), Path: shownName(change.Path), Change: string(change.Kind),
 			Before: before, After: after, Refs: agentwire.FileRefs(kept),
 		})
 	}
@@ -381,14 +400,25 @@ func declarationFilesJSON(changes []directory.FileChange) []declarationFileJSON 
 func declarationFieldsJSON(fields []directory.Field) []declarationFieldJSON {
 	shown := make([]declarationFieldJSON, 0, len(fields))
 	for _, field := range fields {
-		shown = append(shown, declarationFieldJSON{Field: shownValue(field.Name), Before: shownValue(field.Before), After: shownValue(field.After)})
+		before, beforeCut := shownValue(field.Before)
+		after, afterCut := shownValue(field.After)
+		shown = append(shown, declarationFieldJSON{Field: shownName(field.Name), Before: before, After: after, BeforeCut: beforeCut, AfterCut: afterCut})
 	}
 	return shown
 }
 
 // shownValue est une valeur venue du jeton telle que l'écran la montre : sans
-// caractère de contrôle ni de sens d'écriture, bornée.
-func shownValue(text string) string {
+// caractère de contrôle ni de sens d'écriture, bornée ; le second résultat
+// compte les octets que la borne cache.
+func shownValue(text string) (string, int) {
 	stripped, _ := untrusted.Strip(text)
-	return untrusted.Bound(stripped, maxDeclarationValueBytes)
+	bounded := untrusted.Bound(stripped, maxDeclarationValueBytes)
+	return bounded, len(stripped) - len(bounded)
+}
+
+// shownName est un nom (champ, unité, fichier, chemin) : sa forme est déjà
+// bornée bien en deçà de la borne d'affichage.
+func shownName(text string) string {
+	shown, _ := shownValue(text)
+	return shown
 }

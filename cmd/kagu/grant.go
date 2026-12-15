@@ -52,6 +52,11 @@ type policyCommand struct {
 	// setupStateFile : setup.json ; présent, la machine a été posée par setup,
 	// sinon par join (ce que dit le renvoi quand Docker manque).
 	setupStateFile string
+	// Le dossier où root tient la liste des clés de version qu'il ne croit
+	// plus (brand.AgentPolicyDir), et l'uid à qui il doit appartenir (root) ;
+	// un test donne les siens.
+	retiredKeysDir   string
+	retiredKeysOwner uint32
 }
 
 // laidBySetup dit si setup a posé cette machine, pour dire quoi faire quand
@@ -328,8 +333,8 @@ func prerequisiteText(text lang.Catalog, step agent.Prerequisite) string {
 		return text.Format("agent.prerequisite_other_drop_in", step.Detail)
 	case agent.PrerequisiteRootGate:
 		return text.Format("agent.prerequisite_root_gate", step.Detail)
-	case agent.PrerequisiteVzdumpGate:
-		return text.Format("agent.prerequisite_vzdump_gate", step.Detail)
+	case agent.PrerequisiteRootGateRemoved:
+		return text.Format("agent.prerequisite_root_gate_removed", step.Detail)
 	case agent.PrerequisiteVzdumpGateRemoved:
 		return text.Format("agent.prerequisite_vzdump_gate_removed", step.Detail)
 	case agent.PrerequisiteLegacySudoRemoved:

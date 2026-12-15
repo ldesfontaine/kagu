@@ -19,7 +19,7 @@ import (
 // issueWriteToken tire un jeton en écriture avec les verbes donnés.
 func (ts *testServer) issueWriteToken(t *testing.T, name string, verbs ...string) (string, apitoken.Token) {
 	t.Helper()
-	cleartext, token, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs})
+	cleartext, token, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +239,9 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 		if offered, isVerb := verb.Default.ByRoute(route.method + " " + route.pattern); isVerb && offered.Token {
 			continue
 		}
+		if isOpenRead(route.method, route.pattern) {
+			continue // une lecture par POST (R-A4-2) n'écrit rien
+		}
 		checked++
 		got := callBearerWith(server.Server, route.method, concretePath(route.pattern), bearer, "")
 		if got.Code != http.StatusForbidden || errorCode(t, got) != codeAPITokenRouteForbidden {
@@ -255,7 +258,7 @@ func TestVerbs_EveryOtherWriteRouteIsRefusedToAFullWriteToken(t *testing.T) {
 		{http.MethodPut, "/api/machines/x/update-last"},
 		{http.MethodPut, "/api/machines/x/role"},
 		{http.MethodGet, "/api/agent-migration"},
-		{http.MethodPost, "/api/directory/services/x/actions/deploy"},
+		{http.MethodPost, "/api/directory/services/x/actions/redeploy"},
 		{http.MethodPut, "/api/firewalls/x"},
 		{http.MethodDelete, "/api/firewalls/x"},
 		{http.MethodPut, "/api/machines/x/proxmox"},
@@ -274,7 +277,6 @@ var levelOneWrites = map[string]string{
 	"link.declare":            "un lien « dépend de » ne fait rien sur une machine ; link.remove le défait (A4 §5, R-OBJ-8)",
 	"link.remove":             "le retrait d'un lien écrit ; link.declare le refait (A4 §5, R-OBJ-8)",
 	"service.address.update":  "« Ne pas indexer » n'écrit que dans la base (D5 R-D5-20) ; le même geste la remet",
-	"service.address.remove":  "retirer une adresse n'écrit que dans la base ; service.address.add la refait (D5, R-D5-16)",
 	"catalog.install":         "déclare un modèle comme un objet, sans rien déployer ; service.discard le retire (D5, R-D5-14)",
 	"project.create":          "un projet se crée comme un objet ; project.delete le retire",
 	"environment.create":      "un environnement vide se crée comme un objet ; environment.delete le retire (C2)",
@@ -437,7 +439,7 @@ func TestVerbs_NoSecretInRepliesNorAudit(t *testing.T) {
 func TestVerbs_CreateWriteTokenThroughTheAPI(t *testing.T) {
 	server := newTestServer(t)
 	created := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens",
-		apiTokenRequest{Name: "agent", Scope: "write", Verbs: []string{"probe.pause", "probe.resume"}})
+		apiTokenRequest{Client: "test", Name: "agent", Scope: "write", Verbs: []string{"probe.pause", "probe.resume"}})
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
@@ -472,10 +474,10 @@ func TestVerbs_CreateWriteTokenThroughTheAPI(t *testing.T) {
 		request apiTokenRequest
 		key     string
 	}{
-		"unknown verb":  {apiTokenRequest{Name: "x", Scope: "write", Verbs: []string{"machine.rename"}}, "api_token.verb_unknown"},
-		"alert ack":     {apiTokenRequest{Name: "x", Scope: "write", Verbs: []string{"alert.acknowledge"}}, "api_token.verb_unknown"},
-		"verbs on read": {apiTokenRequest{Name: "x", Verbs: []string{"probe.pause"}}, "api_token.verbs_need_write"},
-		"unknown scope": {apiTokenRequest{Name: "x", Scope: "admin"}, "api_token.scope_invalid"},
+		"unknown verb":  {apiTokenRequest{Client: "test", Name: "x", Scope: "write", Verbs: []string{"machine.rename"}}, "api_token.verb_unknown"},
+		"alert ack":     {apiTokenRequest{Client: "test", Name: "x", Scope: "write", Verbs: []string{"alert.acknowledge"}}, "api_token.verb_unknown"},
+		"verbs on read": {apiTokenRequest{Client: "test", Name: "x", Verbs: []string{"probe.pause"}}, "api_token.verbs_need_write"},
+		"unknown scope": {apiTokenRequest{Client: "test", Name: "x", Scope: "admin"}, "api_token.scope_invalid"},
 	}
 	for name, c := range cases {
 		got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", c.request)
@@ -567,7 +569,8 @@ func useRegistry(t *testing.T, registry *verb.Registry) {
 
 // raisedWitness rend le geste témoin « mettre à jour en dernier » et deux
 // registres : l'un où il est ouvert aux jetons au niveau 2, l'autre où il est
-// relevé au niveau donné, fermé aux jetons. Les deux partent de base.
+// relevé au niveau donné, fermé aux jetons. Les deux partent de base, où il
+// est inscrit fermé : le témoin prend sa place.
 func raisedWitness(t *testing.T, base *verb.Registry, level int) (gesture verb.Verb, lowered, raised *verb.Registry) {
 	t.Helper()
 	gesture = verb.Verb{
@@ -575,9 +578,9 @@ func raisedWitness(t *testing.T, base *verb.Registry, level int) (gesture verb.V
 		Target: verb.TargetMachine, Label: "api_token.verb_machine_delete", Summary: "api_token.verb_machine_delete_text",
 		Level: 2, Token: true, Audit: audit.MachineUpdateLast,
 	}
-	lowered = registryWith(t, base, gesture)
+	lowered = registryReplacing(t, base, gesture)
 	gesture.Level, gesture.Token, gesture.Reason = level, false, "api_token.verb_machine_delete_text"
-	raised = registryWith(t, base, gesture)
+	raised = registryReplacing(t, base, gesture)
 	return gesture, lowered, raised
 }
 
@@ -606,7 +609,7 @@ func TestR_A4_2_ATokenGetsForbiddenOnALevelThreeOrFour(t *testing.T) {
 		if events := server.auditSince(t, before); len(events) != 0 {
 			t.Errorf("level %d: the route ran: %+v", level, events)
 		}
-		if _, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "neuf", Scope: apitoken.ScopeWrite, Verbs: []string{gesture.ID}}); !errors.Is(err, apitoken.ErrVerbUnknown) {
+		if _, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "neuf", Scope: apitoken.ScopeWrite, Verbs: []string{gesture.ID}}); !errors.Is(err, apitoken.ErrVerbUnknown) {
 			t.Errorf("level %d: a token was issued with it: %v", level, err)
 		}
 		var offers apiTokensResponse

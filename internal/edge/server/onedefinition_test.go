@@ -862,6 +862,53 @@ func TestOneDefinition_DailyHourLivesInSchedule(t *testing.T) {
 		"une heure du jour réglée passe par schedule.Daily ; une autre forme se déclare dans oneDefinitionExceptions")
 }
 
+// clockToleranceDir : la seule maison de l'écart d'horloge qu'on tolère à un
+// agent.
+const clockToleranceDir = "internal/kit/clocksync/"
+
+// minuteTolerances relève chaque const ou var dont le nom dit un écart
+// (« skew », « tolerance ») et dont la valeur compte en time.Minute : une
+// seconde copie de l'écart d'horloge de l'agent.
+func minuteTolerances(fileSet *token.FileSet, file *ast.File) []string {
+	var found []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		spec, ok := node.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		for index, name := range spec.Names {
+			lower := strings.ToLower(name.Name)
+			if !strings.Contains(lower, "skew") && !strings.Contains(lower, "tolerance") {
+				continue
+			}
+			if index < len(spec.Values) && countsInMinutes(spec.Values[index]) {
+				found = append(found, fileSet.Position(name.Pos()).String())
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func countsInMinutes(expr ast.Expr) bool {
+	minutes := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok && selector.Sel.Name == "Minute" && isIdent(selector.X, "time") {
+			minutes = true
+		}
+		return !minutes
+	})
+	return minutes
+}
+
+// L'écart d'horloge toléré à un agent (preuve, état, mesure, capture) se lit
+// dans clocksync.AgentClockTolerance : six paquets en avaient chacun leur
+// « 5 minutes » (ARB-359).
+func TestOneDefinition_AgentClockToleranceLivesOnce(t *testing.T) {
+	requireNoneOutside(t, clockToleranceDir, minuteTolerances,
+		"l'écart d'horloge d'un agent se lit dans clocksync.AgentClockTolerance ; une autre forme se déclare dans oneDefinitionExceptions")
+}
+
 // digestsWrittenByHand relève chaque `"sha256:" + hex.EncodeToString(…)` et
 // chaque `"sha256:" + agentpolicy.Digest(…)` : l'empreinte d'un contenu
 // recomposée à la main.
@@ -1070,6 +1117,8 @@ func hashTokenStream(s string) string {
 	return hex.EncodeToString(hasher.Sum(nil))
 }
 
+const maxFutureSkew = 5 * time.Minute
+
 func guardedByHand() *http.Client {
 	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 }
@@ -1171,6 +1220,9 @@ func digestOfTheHexForm(content []byte) string {
 	// dernières fonctions ne sont pas des empreintes de jeton.
 	if got := tokenHashHandWritten(fileSet, file); len(got) != 6 {
 		t.Errorf("copied token hash (hex, %%x, %%X, base64, New+Write, two params) not caught: %v", got)
+	}
+	if got := minuteTolerances(fileSet, file); len(got) != 1 {
+		t.Errorf("minute tolerance not caught: %v", got)
 	}
 	if got := hourOfDayDates(fileSet, file); len(got) != 1 {
 		t.Errorf("hand-written daily hour not caught: %v", got)

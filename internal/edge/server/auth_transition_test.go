@@ -136,7 +136,7 @@ func TestAuthTransition_AHeldPasswordChangeDoesNotOutliveAReset(t *testing.T) {
 
 func TestAuthTransition_AHeldTokenRequestMintsNothingAfterAReset(t *testing.T) {
 	server := newTestServer(t)
-	held := holdWrite(t, server, http.MethodPost, "/api/settings/api-tokens", `{"name":"held","expires_in_days":0}`)
+	held := holdWrite(t, server, http.MethodPost, "/api/settings/api-tokens", `{"client":"test","name":"held","expires_in_days":0}`)
 	server.resetAccount(t)
 	if status := held.release(); status != http.StatusConflict {
 		t.Fatalf("held token request: status %d, want 409", status)
@@ -261,7 +261,7 @@ func TestAuthTransition_WritesThatGrantLastingAuthorityAreRefusedUnderAChangedSt
 
 	t.Run("api token", func(t *testing.T) {
 		server := newTestServer(t)
-		requireStateChanged(t, staleWrite(t, server, server.grantsAuthority(server.createAPIToken), http.MethodPost, "/api/settings/api-tokens", `{"name":"x"}`, "", func() { server.resetAccount(t) }))
+		requireStateChanged(t, staleWrite(t, server, server.grantsAuthority(server.createAPIToken), http.MethodPost, "/api/settings/api-tokens", `{"client":"test","name":"x"}`, "", func() { server.resetAccount(t) }))
 		if tokens, _ := server.apiTokens.List(ctx); len(tokens) != 0 {
 			t.Fatalf("a token was minted: %+v", tokens)
 		}
@@ -372,7 +372,7 @@ func TestAuthTransition_TheActivationWaitsForAnAuthorityBeingGranted(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/api/settings/api-tokens", strings.NewReader(`{"name":"late"}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/settings/api-tokens", strings.NewReader(`{"client":"test","name":"late"}`))
 	request = request.WithContext(context.WithValue(request.Context(), authorizingStateKey{}, authorizing))
 	minted := make(chan *httptest.ResponseRecorder)
 	go func() {

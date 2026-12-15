@@ -360,7 +360,7 @@ func TestR_E2_5_ATokenWithEveryVerbIsRefusedOnTheFiveRoutesAndWritesNothing(t *t
 		if got := callBearerBody(bench.Server, route.method, route.path, bearer, route.body); got.Code != http.StatusForbidden {
 			t.Errorf("%s %s : %d, 403 attendu", route.method, route.path, got.Code)
 		}
-		if access := tokenAccessOf(route.method, route.pattern); access.read || access.isVerb() {
+		if access := tokenAccessOf(route.method, route.pattern); access.isRead() || access.isVerb() {
 			t.Errorf("%s %s : un jeton y a accès (%+v)", route.method, route.pattern, access)
 		}
 		for _, offered := range verb.Default.OpenToTokens() {
@@ -407,7 +407,7 @@ func TestR_E2_5_TheGesturesAreLevelThreeInTheRegistryAndNoTokenVerbHasThem(t *te
 			t.Errorf("%s est ouvert aux jetons", offered.ID)
 		}
 	}
-	if _, _, err := newTestServer(t).apiTokens.Create(context.Background(), apitoken.Request{Name: "essai", Scope: apitoken.ScopeWrite, Verbs: []string{"exposure.port.expect"}}); err == nil {
+	if _, _, err := newTestServer(t).apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "essai", Scope: apitoken.ScopeWrite, Verbs: []string{"exposure.port.expect"}}); err == nil {
 		t.Error("un jeton a reçu exposure.port.expect")
 	}
 }

@@ -14,6 +14,7 @@ const request: VerbRequest = {
   token_name: "agent",
   on_behalf_of: "alice",
   body: {},
+  fields: [],
   declaration: null,
   adds: null,
   created_at: "2026-10-31T12:00:00Z",
@@ -66,6 +67,12 @@ test("a line of the diff says both sides, an empty one by its word", () => {
   );
 });
 
+test("a cut value says how many bytes are hidden", () => {
+  expect(declarationLine(t, { field: "units[db].env", before: "", after: "abc", after_cut: 7 })).toBe(
+    "verb_request.declaration_change:units[db].env:verb_request.declaration_empty:abc verb_request.value_cut:7",
+  );
+});
+
 test("an address added to a service says the host and the path, the path defaulting to /", () => {
   const adding: VerbRequest = {
     ...request,
@@ -78,6 +85,14 @@ test("an address added to a service says the host and the path, the path default
 });
 
 test("an unknown verb is said with each field of its body, labelled", () => {
-  const restoring: VerbRequest = { ...request, verb: "restic.backup.restore", body: { snapshot: "abc", path: "/data" } };
-  expect(requestPhrase(t, restoring)).toBe("restic.backup.restore : nas (verb_field.snapshot : abc, verb_field.path : /data)");
+  const restoring: VerbRequest = {
+    ...request,
+    verb: "restic.backup.restore",
+    body: { snapshot: "abc", path: "/data" },
+    fields: [
+      { name: "snapshot", label: "Instantané", value: "abc" },
+      { name: "path", label: "Chemin", value: "/data" },
+    ],
+  };
+  expect(requestPhrase(t, restoring)).toBe("restic.backup.restore : nas (Instantané : abc, Chemin : /data)");
 });

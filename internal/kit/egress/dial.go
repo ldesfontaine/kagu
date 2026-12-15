@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -143,6 +144,11 @@ func embeddedIPv4(ip net.IP) net.IP {
 	return nil
 }
 
+// Observer est posé par un test qui compte les sorties du serveur : il est
+// appelé à chaque composition, avant de résoudre l'adresse (R-A4-20). Nul en
+// production.
+var Observer atomic.Pointer[func(address string)]
+
 // Dial compose en gardant le réseau local ouvert : c'est ce que fait le
 // serveur (alertes, e-mail, registres). Voir DialWith.
 func Dial(ctx context.Context, network, address string, timeout time.Duration) (net.Conn, error) {
@@ -156,6 +162,9 @@ func Dial(ctx context.Context, network, address string, timeout time.Duration) (
 // chaque redirection. Sans allowPrivate, une adresse du réseau local est
 // sautée comme le lien-local, mais l'échec le dit (ErrPrivateAddress).
 func DialWith(ctx context.Context, network, address string, timeout time.Duration, allowPrivate bool) (net.Conn, error) {
+	if observe := Observer.Load(); observe != nil {
+		(*observe)(address)
+	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err

@@ -27,9 +27,9 @@ var writesWithoutScreen = map[string]string{
 	"POST /agent/logs/{request}":                              "l'agent, la réponse à une lecture de journaux",
 	"PUT /agent/parcels/{parcel}/{name}":                      "l'agent, un colis qu'il produit",
 	"POST /agent/relay/response/{id}":                         "l'agent d'une cible restic, la réponse de rest-server à une requête relayée",
-	"PUT /api/machines/{id}/expected-ports/{proto}/{port}":    "« C'est attendu », sur l'onglet Exposition de la fiche machine (T10-09), pas encore sur dev",
-	"DELETE /api/machines/{id}/expected-ports/{proto}/{port}": "« Plus attendu », sur l'onglet Exposition de la fiche machine (T10-09), pas encore sur dev",
-	"POST /api/machines/{id}/exposure/accept-all":             "« Tout marquer attendu », sur l'onglet Exposition de la fiche machine (T10-09), pas encore sur dev",
+	"PUT /api/machines/{id}/expected-ports/{proto}/{port}":    "« C'est attendu », sur l'onglet Exposition de la fiche machine : le bouton vient avec FIX-T1010-BOUTONS",
+	"DELETE /api/machines/{id}/expected-ports/{proto}/{port}": "« Plus attendu », sur l'onglet Exposition de la fiche machine : le bouton vient avec FIX-T1010-BOUTONS",
+	"POST /api/machines/{id}/exposure/accept-all":             "« Tout marquer attendu », sur l'onglet Exposition de la fiche machine : le bouton vient avec FIX-T1010-ACCEPTALL",
 	"POST /ping/{token}":                                      "le ping d'une tâche, appelé par la tâche",
 	"POST /ping/{token}/start":                                "le ping d'une tâche, appelé par la tâche",
 	"POST /ping/{token}/{code}":                               "le ping d'une tâche, appelé par la tâche",
@@ -77,11 +77,13 @@ func TestRoutes_EveryWriteHasAScreenCallerOrAReason(t *testing.T) {
 	}
 }
 
-// Le registre des verbes est figé dans testdata/verbs.golden.json, avec le
+// Le registre est figé dans testdata/verbs.golden.json : les verbes, avec le
 // niveau de chacun, s'il est ouvert aux jetons et les champs de son corps, une
-// ligne par route : le front y lit les verbes (dans l'ordre du registre) pour
-// prouver que chaque verbe ouvert aux jetons a son geste d'écran et que chaque
-// champ d'un verbe à confirmer a son libellé.
+// ligne par route, puis les lectures de niveau 0, avec leur route, si elles
+// sont ouvertes aux jetons, et leur case (R-A4-2). Le front y lit les verbes (dans l'ordre du registre) pour prouver
+// que chaque verbe ouvert aux jetons a son geste d'écran et que chaque champ
+// d'un verbe à confirmer a son libellé, et les lectures pour prouver qu'elles
+// sont des routes du serveur.
 func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 	type entry struct {
 		ID      string   `json:"id"`
@@ -91,13 +93,24 @@ func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 		Token   bool     `json:"token"`
 		Body    []string `json:"body"`
 	}
+	type readEntry struct {
+		ID    string `json:"id"`
+		Route string `json:"route"`
+		Level int    `json:"level"`
+		Token bool   `json:"token"`
+		Box   bool   `json:"box"`
+	}
 	entries := []entry{}
 	for _, offered := range verb.Default.All() {
 		for _, route := range offered.Routes() {
 			entries = append(entries, entry{route.ID, route.Route, route.Reverse, route.Level, route.Token, route.Body})
 		}
 	}
-	body, err := json.Marshal(map[string][]entry{"verbs": entries})
+	reads := []readEntry{}
+	for _, reading := range verb.Default.Readings() {
+		reads = append(reads, readEntry{reading.ID, reading.Route, 0, reading.Token, reading.Box})
+	}
+	body, err := json.Marshal(map[string]any{"verbs": entries, "reads": reads})
 	if err != nil {
 		t.Fatal(err)
 	}

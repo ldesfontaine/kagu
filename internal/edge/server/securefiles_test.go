@@ -272,6 +272,15 @@ func TestR_SECULISTE_5_AContentRuleCatchesOnlyTheFilesThatNameTheTable(t *testin
 			contains: []string{"migrations/001_first.sql  <-"},
 		},
 		{
+			name: "a migration that drops the watched term is caught through the base version",
+			change: func(dir string) {
+				setup(dir)
+				writeSample(t, dir, "migrations/001_first.sql", "CREATE TABLE x;\n")
+			},
+			exit:     3,
+			contains: []string{"migrations/001_first.sql  <-", "arbitre : oui"},
+		},
+		{
 			name: "a deleted migration that never named the table is not caught",
 			change: func(dir string) {
 				setup(dir)
@@ -337,4 +346,67 @@ func TestR_SECULISTE_5_AnInvalidContentPatternFailsClosedWithoutAnswer(t *testin
 	if exit != 2 || strings.Contains(output, "arbitre :") {
 		t.Errorf("exit %d, want 2 without answer:\n%s", exit, output)
 	}
+}
+
+// realList is the arbiter's list, kept outside the repository (docs/projet/12-methode.md).
+const realList = "/home/orca/etudes/securite-fichiers.txt"
+
+// Les fichiers de jetons nommés avec un suffixe (api_token_reach_test.go…)
+// sont tous attrapés : le motif du serveur couvre la famille, pas une liste.
+func TestR_SECULISTE_3_TheRealListCatchesEveryTokenFileOfTheServer(t *testing.T) {
+	if _, err := os.Stat(realList); err != nil {
+		t.Skipf("list not on this machine: %v", err)
+	}
+	const serverDir = "internal/edge/server/"
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokenFiles []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, "api_token") || strings.HasPrefix(name, "api_actions") || strings.HasPrefix(name, "api_verb_requests") {
+			tokenFiles = append(tokenFiles, serverDir+name)
+		}
+	}
+	for _, named := range []string{
+		"api_token_environments_test.go", "api_token_reach_test.go",
+		"api_token_revert_test.go", "api_tokens_contract_test.go",
+	} {
+		if !contains(tokenFiles, serverDir+named) {
+			t.Fatalf("%s is not in the directory", named)
+		}
+	}
+	for _, file := range tokenFiles {
+		dir := fakeRepo(t, func(dir string) { writeSample(t, dir, file, "package server // x\n") })
+		output, exit := runArbiter(t, dir, realList)
+		if exit != 3 || !strings.Contains(output, file+"  <-") {
+			t.Errorf("%s not caught (exit %d):\n%s", file, exit, output)
+		}
+	}
+}
+
+func TestR_SECULISTE_3_TheRealListDoesNotCatchANeighbourOfTheTokenFiles(t *testing.T) {
+	if _, err := os.Stat(realList); err != nil {
+		t.Skipf("list not on this machine: %v", err)
+	}
+	dir := fakeRepo(t, func(dir string) {
+		writeSample(t, dir, "internal/edge/server/api_audit.go", "package server // x\n")
+		writeSample(t, dir, "internal/edge/server/api_catalog_test.go", "package server // x\n")
+	})
+	output, _ := runArbiter(t, dir, realList)
+	for _, neighbour := range []string{"api_audit.go  <-", "api_catalog_test.go  <-"} {
+		if strings.Contains(output, neighbour) {
+			t.Errorf("%s caught:\n%s", neighbour, output)
+		}
+	}
+}
+
+func contains(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }

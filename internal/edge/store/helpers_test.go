@@ -24,7 +24,7 @@ func openEmpty(t *testing.T) *DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := &DB{sql: handle}
+	db := &DB{sql: handle, stateDir: root}
 	t.Cleanup(func() { db.Close() })
 	db.SetSealer(seal.Generate())
 	if _, err := db.sql.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
@@ -148,4 +148,23 @@ func TestCollect_StopsOnAScanError(t *testing.T) {
 	if !errors.Is(err, broken) || ids != nil {
 		t.Fatalf("got %#v, %v, want nil and the scan error", ids, err)
 	}
+}
+
+// openWithout joue toutes les migrations présentes sauf celle de ce numéro :
+// le test la joue lui-même, après avoir posé ses lignes d'avant.
+func openWithout(t *testing.T, skipped int) *DB {
+	t.Helper()
+	db := openEmpty(t)
+	names, err := migrationFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if version := migrationVersion(name); version != skipped {
+			if err := db.apply(context.Background(), name, version); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return db
 }

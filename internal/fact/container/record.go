@@ -3,6 +3,8 @@ package container
 import (
 	"context"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 )
 
 // Record écrit ce qu'un agent rapporte de sa machine. Un élément hors de ce
@@ -275,7 +277,7 @@ func (p *planner) applyEvent(event Event) {
 // l'écarter ferait perdre les plantages en boucle. L'âge se lit sur
 // l'horloge du serveur, l'instant sur celle de l'agent : un agent en retard
 // de l'écart toléré, plus un signal (30 s), doit encore paraître frais.
-const staleEventAge = maxFutureSkew + time.Minute
+const staleEventAge = clocksync.AgentClockTolerance + time.Minute
 
 // isSuperseded dit si l'événement est plus ancien que le dernier changement
 // d'état (démarrage ou arrêt) que la réinspection a lu, et assez vieux ou

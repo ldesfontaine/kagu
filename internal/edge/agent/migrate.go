@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/fsx"
 )
 
 // « agent policy migrate » : sur une machine installée avant la politique,
@@ -48,7 +49,7 @@ func writeFirstPolicy(opts PolicyOptions, identity Identity, copied *agentpolicy
 		return PolicyChange{}, err
 	}
 	defer dir.Close()
-	unlock, err := lockFile(dir, policyLockFile, nil)
+	unlock, err := fsx.Lock(dir, policyLockFile, nil)
 	if err != nil {
 		return PolicyChange{}, err
 	}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,9 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -150,6 +153,63 @@ func TestR_E3_13_ADeploymentWithADestinationBacksUpTheServiceFirst(t *testing.T)
 	bench.reportRun(t, agentwire.ActionResult{RunID: update.RunID, State: agentwire.ActionSucceeded})
 	bench.waitSteps(t, "step.backup_before=done step.files=done")
 	bench.source.none(t, "le geste fini : rien d'autre ne part")
+}
+
+// R-D8-5 : rejouer les mêmes images pendant que la sauvegarde d'avant tourne
+// rend le run de la sauvegarde, sans seconde chaîne ni refus ; d'autres
+// images restent refusées (deploy.service_busy). Aucune version n'est écrite
+// avant l'envoi de l'ordre (R-D2-2).
+func TestR_D8_5_AReplayDuringTheBackupBeforeReturnsTheSameRun(t *testing.T) {
+	bench := newBackupBeforeBench(t)
+	bench.readyDestination(t)
+	ctx := context.Background()
+	service, err := bench.db.GetDeclaredService(ctx, bench.serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := service.Units[0]
+	images := map[string]deploy.Image{unit.ID: {Version: "99.1"}}
+	deployer := bench.deploy.(*deploy.Service)
+	operator := audit.Operator("lucas")
+
+	first, err := deployer.DeployImages(ctx, bench.serviceID, images, "", operator)
+	if err != nil || first.Kind != agentwire.KindResticBackup {
+		t.Fatalf("premier appel : %+v, %v : il faut la sauvegarde d'avant", first, err)
+	}
+	backup := bench.source.next(t, agentwire.KindResticBackup)
+	bench.waitSteps(t, "step.backup_before=running")
+
+	again, err := deployer.DeployImages(ctx, bench.serviceID, images, "", operator)
+	if err != nil || again.ID != first.ID {
+		t.Fatalf("rejeu : run %q, %v ; il faut le run de la sauvegarde %q", again.ID, err, first.ID)
+	}
+	bench.source.none(t, "un rejeu ne lance ni seconde sauvegarde ni ordre")
+	bench.waitSteps(t, "step.backup_before=running")
+
+	other := map[string]deploy.Image{unit.ID: {Version: "99.2"}}
+	// Le premier maillon se heurte au dépôt tenu par la sauvegarde en cours
+	// avant que le verrou du service ne parle : un 409 dans les deux cas.
+	if _, err := deployer.DeployImages(ctx, bench.serviceID, other, "", operator); !refusal.IsConflict(err) {
+		t.Fatalf("d'autres images pendant la chaîne : %v, il faut un 409", err)
+	}
+
+	bench.succeed(t, backup)
+	update := bench.source.next(t, agentwire.KindDockerUpdate)
+	// Le refus d'autres images a laissé sa propre chaîne, échouée au premier
+	// maillon : on attend l'ordre de la chaîne menée à bien.
+	waittest.Until(t, "the order link of the first chain", func() bool {
+		return slices.Contains(bench.deploymentSteps(t), "step.files=running")
+	})
+	// La version pending est écrite avec l'ordre : le rejeu rend son run, celui
+	// de l'ordre, dès que la chaîne a oublié la sauvegarde.
+	waittest.Until(t, "the replay returns the run of the order", func() bool {
+		again, err := deployer.DeployImages(ctx, bench.serviceID, images, "", operator)
+		if err != nil {
+			t.Fatalf("rejeu après l'envoi de l'ordre : %v", err)
+		}
+		return again.ID == update.RunID
+	})
+	bench.source.none(t, "le rejeu n'envoie rien de plus")
 }
 
 // R-D2-10 : une sauvegarde d'avant ratée arrête le déploiement avant tout

@@ -159,6 +159,9 @@ type Service struct {
 	now          func() time.Time
 	// vetoing tient lire-puis-envoyer le veto d'un seul tenant (ProbeFailed).
 	vetoing sync.Mutex
+	// chaining tient les chaînes de déploiement en vie (chainNote), par service.
+	chaining sync.Mutex
+	chains   map[string]chainNote
 }
 
 func New(services Services, declarations Declarations, machines Machines, runs Runs, releases Releases, sender Sender, logger *slog.Logger) *Service {
@@ -370,6 +373,21 @@ func (s *Service) Deploy(ctx context.Context, serviceID string, variables map[st
 	return s.send(ctx, serviceID, orderSecret{variables: variables}, label, false, withoutBackup, nil)
 }
 
+// DeployDeclared déploie la déclaration telle quelle (R-D8-1) : le premier
+// geste pour un service jamais déployé, le redéploiement sinon. Le geste est
+// rejugé par send ; l'.env de la machine reste. label est le nom de la version
+// (R-D8-10) ; vide, celui de l'outil.
+func (s *Service) DeployDeclared(ctx context.Context, serviceID, label string) (action.Run, error) {
+	declared, err := s.services.GetDeclaredService(ctx, serviceID)
+	if err != nil {
+		return action.Run{}, err
+	}
+	if isDeployed(declared) {
+		return s.Redeploy(ctx, serviceID, nil, label, false)
+	}
+	return s.Deploy(ctx, serviceID, nil, label, false)
+}
+
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
 // changé. Sans variables, l'.env de la machine reste où il est.
 func (s *Service) Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error) {
@@ -482,7 +500,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 		}
 		image.Digest = offeredDigest
 	}
-	return s.deployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, audit.ActorFrom(ctx), directory.ViaUpgrade)
+	return s.deployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, "", audit.ActorFrom(ctx), directory.ViaUpgrade)
 }
 
 // DeployImages fait prendre à des unités d'un service déployé une version et
@@ -494,16 +512,18 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // transaction, sous le verrou du service (R-D1-6) ; un ordre qui n'arrive
 // jamais finit sa version en échec et remet les images d'avant. Rejouer les
 // mêmes images pendant que la version est en cours ou active rend son run
-// (R-D8-5) : le nom de la version n'y compte pas. origin est qui demande
+// (R-D8-5) : le nom de la version n'y compte pas, mais un nom refusé l'est
+// d'abord (R-D8-10). label est le nom de la version ; vide, celui de l'outil.
+// origin est qui demande
 // (l'opérateur, un jeton) : il devient l'acteur du geste, que la version
 // recopie comme auteur et que le journal nomme. L'audit dit « service.deploy »
 // (Upgrade, lui, dit « upgrade »).
-func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor) (action.Run, error) {
-	return s.deployImages(ctx, serviceID, images, origin, directory.ViaServiceDeploy)
+func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, label string, origin audit.Actor) (action.Run, error) {
+	return s.deployImages(ctx, serviceID, images, label, origin, directory.ViaServiceDeploy)
 }
 
 // deployImages est le geste de DeployImages ; via est ce que l'audit en dit.
-func (s *Service) deployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor, via directory.ImageVia) (action.Run, error) {
+func (s *Service) deployImages(ctx context.Context, serviceID string, images map[string]Image, label string, origin audit.Actor, via directory.ImageVia) (action.Run, error) {
 	ctx = audit.WithActor(ctx, origin)
 	plan, err := s.judgeImagesDeploy(ctx, serviceID)
 	if err != nil {
@@ -521,6 +541,11 @@ func (s *Service) deployImages(ctx context.Context, serviceID string, images map
 	if err != nil {
 		return action.Run{}, err
 	}
+	// Un nom refusé l'est avant le rejeu : le rejeu ne le lit pas, mais un
+	// appel au nom invalide ne rend aucun run.
+	if _, err := ReleaseLabelOf(label, upgraded.Definition(), plan.AddressUnit); err != nil {
+		return action.Run{}, err
+	}
 	replayed, isReplay, err := s.runOfSameImages(ctx, upgraded)
 	if err != nil || isReplay {
 		return replayed, err
@@ -528,7 +553,7 @@ func (s *Service) deployImages(ctx context.Context, serviceID string, images map
 	if !plan.MachineOnline {
 		return action.Run{}, action.ErrMachineOffline
 	}
-	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
+	return s.send(ctx, plan.Service.ID, orderSecret{}, label, true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, via),
 	})
 }
@@ -555,6 +580,21 @@ func (s *Service) judgeImagesDeploy(ctx context.Context, serviceID string) (Plan
 	return plan, nil
 }
 
+// ImagesOfUnitNames traduit des images données par nom d'unité (le corps d'un
+// jeton, D8) en images par identifiant d'unité, celles que DeployImages
+// prend. Un nom que le service ne déclare pas est ErrUnitUnknown.
+func ImagesOfUnitNames(service directory.Service, byName map[string]Image) (map[string]Image, error) {
+	byID := make(map[string]Image, len(byName))
+	for name, image := range byName {
+		index := slices.IndexFunc(service.Units, func(unit directory.Unit) bool { return unit.Name == name })
+		if index < 0 {
+			return nil, ErrUnitUnknown
+		}
+		byID[service.Units[index].ID] = image
+	}
+	return byID, nil
+}
+
 // imagePinsOf juge les images demandées et les rend dans l'ordre des unités
 // du service : une unité du service, conteneur, et une image de la forme que
 // l'annuaire admet (directory.CheckImage). Rien à changer est une erreur de
@@ -578,14 +618,14 @@ func imagePinsOf(service directory.Service, images map[string]Image) ([]containe
 		pins = append(pins, container.UnitImage{UnitID: unit.ID, Version: image.Version, Digest: image.Digest})
 	}
 	if len(pins) != len(images) {
-		return nil, directory.ErrUnitNotFound
+		return nil, ErrUnitUnknown
 	}
 	return pins, nil
 }
 
 // runOfSameImages rend le run de la version en cours ou active quand elle
 // figeait déjà cette déclaration, adresses comprises : seul le contenu compte
-// (R-D8-5). Faux sans version de ce contenu, ou si son run a été purgé.
+// (R-D8-5). Pendant la sauvegarde d'avant, c'est le run de la sauvegarde. Faux sans version de ce contenu, ou si son run a été purgé.
 func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Service) (action.Run, bool, error) {
 	if s.releases == nil {
 		return action.Run{}, false, nil
@@ -597,6 +637,11 @@ func (s *Service) runOfSameImages(ctx context.Context, upgraded directory.Servic
 	snapshot, err := SnapshotOf(upgraded.Definition(), addresses)
 	if err != nil {
 		return action.Run{}, false, err
+	}
+	// Pendant la sauvegarde d'avant, aucune version n'est écrite : la chaîne
+	// en vie est consultée avant elles.
+	if run, found := s.chainRunOfSnapshot(upgraded.ID, snapshot); found {
+		return run, true, nil
 	}
 	releases, err := s.releases.ListServiceReleases(ctx, upgraded.ID)
 	if err != nil {
@@ -981,6 +1026,48 @@ type linkStart struct {
 	err error
 }
 
+// chainNote est ce que le service retient d'une chaîne de déploiement, de
+// l'envoi de sa sauvegarde à celui de son ordre :
+// son sujet, l'instantané que son ordre écrira, et le run que la requête a
+// reçu (celui de la sauvegarde). Rejouer les mêmes images pendant la chaîne
+// rend ce run (R-D8-5), tant que la version pending n'est pas écrite.
+type chainNote struct {
+	subject  string
+	snapshot json.RawMessage
+	run      action.Run
+}
+
+// noteChain retient la chaîne d'un service ; forgetChain l'oublie, à l'envoi
+// de l'ordre ou à l'arrêt de la chaîne.
+func (s *Service) noteChain(serviceID string, note chainNote) {
+	s.chaining.Lock()
+	defer s.chaining.Unlock()
+	if s.chains == nil {
+		s.chains = map[string]chainNote{}
+	}
+	s.chains[serviceID] = note
+}
+
+func (s *Service) forgetChain(serviceID, subject string) {
+	s.chaining.Lock()
+	defer s.chaining.Unlock()
+	if s.chains[serviceID].subject == subject {
+		delete(s.chains, serviceID)
+	}
+}
+
+// chainRunOfSnapshot rend le run de la chaîne de ce service quand son
+// ordre écrira cet instantané.
+func (s *Service) chainRunOfSnapshot(serviceID string, snapshot json.RawMessage) (action.Run, bool) {
+	s.chaining.Lock()
+	defer s.chaining.Unlock()
+	note, found := s.chains[serviceID]
+	if !found || !bytes.Equal(note.snapshot, snapshot) {
+		return action.Run{}, false
+	}
+	return note.run, true
+}
+
 // chainAfterBackup mène le geste de déploiement qui commence par la sauvegarde
 // d'avant (R-SAUV-7, R-E3-13, brique B-2), écrit ici une fois : le premier
 // maillon lance restic.backup du service et attend son issue, le second
@@ -995,12 +1082,17 @@ func (s *Service) chainAfterBackup(ctx context.Context, backupID string, order a
 	}
 	subject := deploymentChainPrefix + order.ServiceID + ":" + id
 	started := make(chan linkStart, 1)
-	links := s.deploymentLinks(backupID, order, afterSent, started)
+	noted := func(run action.Run) {
+		s.noteChain(order.ServiceID, chainNote{subject: subject, snapshot: order.Release.Snapshot, run: run})
+	}
+	ordered := func() { s.forgetChain(order.ServiceID, subject) }
+	links := s.deploymentLinks(backupID, order, afterSent, started, noted, ordered)
 	// La requête finie, son contexte l'est aussi : la chaîne garde l'acteur.
 	followCtx := audit.WithActor(s.lifetime, audit.ActorFrom(ctx))
 	s.background.Add(1)
 	go func() {
 		defer s.background.Done()
+		defer s.forgetChain(order.ServiceID, subject)
 		err := s.chain.Chain(followCtx, subject, links)
 		if err != nil {
 			s.logger.Warn("deployment chain stopped", "service_id", order.ServiceID, "subject", subject, "error", err)
@@ -1018,12 +1110,17 @@ func (s *Service) chainAfterBackup(ctx context.Context, backupID string, order a
 
 // deploymentLinks : la sauvegarde d'avant, puis l'ordre. Le maillon de l'ordre
 // porte la première étape de l'ordre (« Fichiers écrits ») : la frise du geste
-// se lit sans clé de plus. started reçoit l'envoi de la sauvegarde, une fois.
-func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, afterSent func(context.Context, action.Run), started chan<- linkStart) []action.Link {
+// se lit sans clé de plus. started reçoit l'envoi de la sauvegarde, une fois ;
+// noted retient son run jusqu'à l'envoi de l'ordre (ordered), qui écrit la
+// version pending : elle rend ensuite son propre run.
+func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, afterSent func(context.Context, action.Run), started chan<- linkStart, noted func(action.Run), ordered func()) []action.Link {
 	return []action.Link{{
 		Key: step.DeployBackupBefore,
 		Send: func(ctx context.Context) (action.Run, error) {
 			run, err := s.backups.RunBeforeDeploy(ctx, backupID)
+			if err == nil {
+				noted(run)
+			}
 			started <- linkStart{run: run, err: err}
 			return run, err
 		},
@@ -1031,7 +1128,9 @@ func (s *Service) deploymentLinks(backupID string, order action.ServiceOrder, af
 	}, {
 		Key: step.DeployFiles,
 		Send: func(ctx context.Context) (action.Run, error) {
-			return s.sendOrder(ctx, order, afterSent)
+			run, err := s.sendOrder(ctx, order, afterSent)
+			ordered()
+			return run, err
 		},
 		Judge: succeededLink,
 	}}

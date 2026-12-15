@@ -25,7 +25,7 @@ func TestDrawMissing_FillsOnlyWhatIsMissingUnderOneValue(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			lines, orphan, err := drawMissing(c.env, c.set, generate, false)
+			lines, _, orphan, err := drawMissing(c.env, c.set, generate, false)
 			if err != nil || orphan != "" || len(lines) != len(c.lines) {
 				t.Fatalf("lines %v, orphan %q, %v", lines, orphan, err)
 			}
@@ -49,8 +49,19 @@ func TestDrawMissing_FillsOnlyWhatIsMissingUnderOneValue(t *testing.T) {
 	}
 }
 
-// Sur data/ plein, rien ne se tire, ne se recopie ni ne se remplace : le nom
-// du secret est rendu, aucune ligne.
+// Un alias ajouté à un secret posé se recopie, data/ plein ou non.
+func TestR_D3_5_AnAddedAliasIsCopiedFromThePresentNameOverData(t *testing.T) {
+	generate := []agentwire.GeneratedVariable{databasePassword}
+	for _, full := range []bool{false, true} {
+		lines, _, orphan, err := drawMissing(map[string]string{"DB_PASSWORD": "a"}, nil, generate, full)
+		if err != nil || orphan != "" || len(lines) != 1 || lines["POSTGRES_PASSWORD"] != "a" {
+			t.Fatalf("dataFull %v: lines %v, orphan %q, %v", full, lines, orphan, err)
+		}
+	}
+}
+
+// Sur data/ plein, rien ne se tire ni ne se remplace : le nom du secret est
+// rendu, aucune ligne.
 func TestDrawMissing_RefusesOverFilledData(t *testing.T) {
 	generate := []agentwire.GeneratedVariable{{Name: "A_ONE", Generator: "hex", Length: 16}, databasePassword}
 	both := map[string]string{"DB_PASSWORD": "a", "POSTGRES_PASSWORD": "a", "A_ONE": "b"}
@@ -59,28 +70,27 @@ func TestDrawMissing_RefusesOverFilledData(t *testing.T) {
 		orphan   string
 	}{
 		"un nom manque":                                   {env: map[string]string{"A_ONE": "b"}, orphan: "DB_PASSWORD"},
-		"l'alias manque":                                  {env: map[string]string{"A_ONE": "b", "DB_PASSWORD": "a"}, orphan: "DB_PASSWORD"},
 		"un nom présent est remplacé":                     {env: both, set: map[string]string{"A_ONE": "c"}, orphan: "A_ONE"},
 		"l'alias présent est remplacé":                    {env: both, set: map[string]string{"POSTGRES_PASSWORD": "c"}, orphan: "DB_PASSWORD"},
 		"un nom manquant que l'ordre pose, son alias non": {env: map[string]string{"A_ONE": "b"}, set: map[string]string{"DB_PASSWORD": "c"}, orphan: "DB_PASSWORD"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			lines, orphan, err := drawMissing(c.env, c.set, generate, true)
+			lines, _, orphan, err := drawMissing(c.env, c.set, generate, true)
 			if err != nil || orphan != c.orphan || lines != nil {
 				t.Fatalf("lines %v, orphan %q, %v", lines, orphan, err)
 			}
 		})
 	}
 	t.Run("tout est là, rien ne change", func(t *testing.T) {
-		lines, orphan, err := drawMissing(both, nil, generate, true)
+		lines, _, orphan, err := drawMissing(both, nil, generate, true)
 		if err != nil || orphan != "" || len(lines) != 0 {
 			t.Fatalf("lines %v, orphan %q, %v", lines, orphan, err)
 		}
 	})
 	t.Run("saisir la valeur que la base attend, nom et alias", func(t *testing.T) {
 		set := map[string]string{"DB_PASSWORD": "c", "POSTGRES_PASSWORD": "c"}
-		lines, orphan, err := drawMissing(map[string]string{"A_ONE": "b"}, set, generate, true)
+		lines, _, orphan, err := drawMissing(map[string]string{"A_ONE": "b"}, set, generate, true)
 		if err != nil || orphan != "" || len(lines) != 0 {
 			t.Fatalf("lines %v, orphan %q, %v", lines, orphan, err)
 		}

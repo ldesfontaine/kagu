@@ -8,46 +8,20 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 )
 
-// Les lectures qu'un jeton d'API ouvre : ce que mcp-maison sert à un agent
-// IA. Toute autre route lui répond 403, sauf l'action d'un verbe du
-// registre (internal/gesture/verb) que le jeton porte ; les secrets des réponses
-// sont masqués pour lui (apiTokenFrom).
-var apiTokenRoutes = []string{
-	"GET /api/session", "GET /api/counts",
-	"GET /api/machines", "GET /api/machines/{id}", "GET /api/machines/{id}/network", "GET /api/machines/{id}/resources",
-	"GET /api/machines/{id}/proxmox", "GET /api/machines/tokens/{id}/progress",
-	"GET /api/machines/{id}/exposure", "GET /api/machines/{id}/maintenance",
-	"GET /api/firewalls", "GET /api/firewalls/{id}", "GET /api/firewalls/{id}/rules",
-	"GET /api/firewalls/{id}/interfaces", "GET /api/firewalls/{id}/leases", "GET /api/firewalls/{id}/flows",
-	"GET /api/containers", "GET /api/containers/{id}", "GET /api/containers/{id}/logs",
-	"GET /api/directory/services", "GET /api/directory/gaps", "GET /api/manifest/export",
-	"GET /api/directory/services/{id}/releases", "GET /api/directory/services/{id}/releases/{number}",
-	"GET /api/directory/services/{id}/variables",
-	"GET /api/directory/services/{id}/files", "GET /api/directory/services/{id}/files/{unit}/{name...}",
-	"GET /api/jobs", "GET /api/jobs/{id}",
-	"GET /api/probes", "GET /api/probes/{id}",
-	"GET /api/projects", "GET /api/environments/{id}",
-	"GET /api/directory/projects", "GET /api/directory/projects/{id}", "GET /api/status/components", "GET /api/status/incidents",
-	"GET /api/alerts", "GET /api/alerts/{id}", "GET /api/alerts/channels",
-	"GET /api/audit", "GET /api/actions", "GET /api/agent-updates",
-	"GET /api/backups/overview", "GET /api/backups/runs",
-	"GET /api/token/verbs",
-}
-
-// isAPITokenRoute dit si un jeton d'API ouvre la route.
-func isAPITokenRoute(method, pattern string) bool {
-	return slices.Contains(apiTokenRoutes, method+" "+pattern)
-}
-
-// tokenAccess dit ce qu'un jeton d'API peut faire d'une route : la lire
-// (liste fermée apiTokenRoutes), ou la déclencher par un verbe du registre
-// ouvert aux jetons, tel que cette route le voit. Une route qui n'est ni l'un
-// ni l'autre lui est fermée, quelle que soit sa portée : c'est la liste
-// blanche, une route ajoutée plus tard l'est par défaut, et un geste de
-// niveau 3 ou 4 l'est toujours (R-A4-2).
+// tokenAccess dit ce qu'un jeton d'API peut faire d'une route : la lire (une
+// lecture de niveau 0 du registre ouverte aux jetons, internal/gesture/verb), ou la déclencher
+// par un verbe du registre ouvert aux jetons, tel que cette route le voit. Une
+// route qui n'est ni l'un ni l'autre lui est fermée, quelle que soit sa
+// portée : c'est la liste blanche, une route ajoutée plus tard l'est par
+// défaut, et un geste de niveau 3 ou 4 l'est toujours (R-A4-2). Les secrets
+// des réponses sont masqués pour un jeton (apiTokenFrom).
 type tokenAccess struct {
-	read bool
-	verb verb.Verb
+	reading verb.Reading
+	verb    verb.Verb
+}
+
+func (access tokenAccess) isRead() bool {
+	return access.reading.ID != ""
 }
 
 func (access tokenAccess) isVerb() bool {
@@ -55,7 +29,10 @@ func (access tokenAccess) isVerb() bool {
 }
 
 func tokenAccessOf(method, pattern string) tokenAccess {
-	access := tokenAccess{read: isAPITokenRoute(method, pattern)}
+	var access tokenAccess
+	if found, ok := verb.Default.ReadByRoute(method + " " + pattern); ok && found.Token {
+		access.reading = found
+	}
 	if found, ok := verb.Default.ByRoute(method + " " + pattern); ok && found.Token {
 		access.verb = found
 	}
@@ -120,8 +97,12 @@ func (s *Server) verbHandler(offered verb.Verb, next http.HandlerFunc) http.Hand
 		return s.askConfirmation(offered, next)
 	case offered.Bounded && offered.ID == verb.AddServiceAddress:
 		return s.boundedAddress(offered, next)
+	case offered.Bounded && offered.ID == verb.RemoveServiceAddress:
+		return s.boundedAddressRemoval(offered, next)
 	case offered.Bounded && offered.ID == verb.InstallCatalog:
 		return s.boundedInstall(offered, next)
+	case offered.ID == verb.DeployService:
+		return s.deployedByToken(offered, next)
 	case offered.Bounded && offered.ID == verb.RevertService:
 		return s.boundedRevert(offered, next)
 	case offered.Bounded:
@@ -147,6 +128,9 @@ func (s *Server) mux() *http.ServeMux {
 		access := tokenAccessOf(route.method, route.pattern)
 		if access.isVerb() {
 			handler = s.verbHandler(access.verb, handler)
+		}
+		if access.isRead() {
+			handler = s.tokenRead(access.reading, handler)
 		}
 		if gesture, found := verb.Default.ByRoute(route.method + " " + route.pattern); found && gesture.AsksReauth() {
 			handler = s.requireFreshReauth(handler)

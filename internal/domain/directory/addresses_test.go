@@ -17,6 +17,7 @@ type recordingJudge struct {
 	mu       sync.Mutex
 	hosts    []string
 	machines [][]string
+	ssoHosts [][]string
 }
 
 func (j *recordingJudge) Judge(_ context.Context, address directory.Address, machine directory.MachineReach) directory.Verdict {
@@ -24,6 +25,7 @@ func (j *recordingJudge) Judge(_ context.Context, address directory.Address, mac
 	defer j.mu.Unlock()
 	j.hosts = append(j.hosts, address.Host)
 	j.machines = append(j.machines, machine.Addresses)
+	j.ssoHosts = append(j.ssoHosts, machine.SSOHosts)
 	return directory.Verdict{CheckedAt: testNow, Name: directory.VerdictLine{Tone: directory.ToneOK}}
 }
 
@@ -142,6 +144,27 @@ func TestCheckAddresses_GivesTheJudgeTheAddressOfTheMachine(t *testing.T) {
 
 	if len(judge.machines) != 1 || len(judge.machines[0]) != 1 || judge.machines[0][0] != machineAddress {
 		t.Errorf("adresses de la machine %v", judge.machines)
+	}
+}
+
+// R-D5-21 : le verdict reçoit les hôtes des adresses du service qui fournit
+// sso sur la machine, et d'eux seuls.
+func TestR_D5_21_TheJudgeIsGivenTheAddressesOfTheSSOService(t *testing.T) {
+	b, judge, service, _ := benchWithAddress(t)
+	ctx := context.Background()
+	definition := composeDefinition(remoteID)
+	definition.Name, definition.ComposeProject, definition.Nature = "auth", "auth", directory.NatureInfra
+	definition.Provides = []directory.Capability{directory.CapabilitySSO}
+	definition.Units = []directory.UnitDefinition{{Name: "app", Image: "authelia/authelia", Version: "4.38.17"}}
+	auth := mustCreate(t, b, definition)
+	storetest.InsertAddress(t, b.db, auth.ID, "auth.example.org")
+
+	if _, err := b.directory.CheckAddresses(ctx, service.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(judge.ssoHosts) != 1 || len(judge.ssoHosts[0]) != 1 || judge.ssoHosts[0][0] != "auth.example.org" {
+		t.Errorf("hôtes du SSO %v, seul auth.example.org attendu (pas cloud.example.org)", judge.ssoHosts)
 	}
 }
 

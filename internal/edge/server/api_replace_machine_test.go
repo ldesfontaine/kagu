@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -324,5 +326,44 @@ func TestR_OBJ_12_AFailedLinkLeavesTheServiceNotRunning(t *testing.T) {
 	}
 	if service.Life == directory.LifeRunning || service.Life != directory.LifeFailed {
 		t.Fatalf("après un maillon en échec, la vie du service est %q, attendu %q", service.Life, directory.LifeFailed)
+	}
+}
+
+// R-D3-8 (FIX-T0912-VARIABLE-MISSING, décision de Lucas, option b) : la
+// machine perdue portait un service dont une variable obligatoire n'a jamais
+// été posée. La chaîne garde son ordre : la restauration se fait, puis le
+// redéploiement est refusé avant tout envoi, et son étape dit pourquoi : la
+// clé du refus et le nom de la variable, jamais une valeur.
+func TestR_D3_8_ReplaceStepSaysTheMissingVariableOfTheRedeploy(t *testing.T) {
+	bench := newReplaceBench(t)
+	ctx := context.Background()
+	service, err := bench.db.GetDeclaredService(ctx, bench.serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := service.Definition()
+	definition.Variables = []directory.Variable{typedSecret("SMTP_PASSWORD", true)}
+	if _, err := bench.directory.UpdateService(ctx, bench.serviceID, definition); err != nil {
+		t.Fatal(err)
+	}
+
+	replaced := bench.replace(t, "vps")
+	bench.provisioned(t)
+	restore := bench.target.next(t, agentwire.KindResticRestore)
+	bench.reportTargetRun(t, agentwire.ActionResult{RunID: restore.RunID, State: agentwire.ActionSucceeded})
+	bench.restic.WaitBackground()
+	bench.target.none(t, "docker.update malgré la variable manquante")
+
+	steps, err := bench.db.ChainSteps(ctx, replaced.Subjects[bench.serviceID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := steps[len(steps)-1]
+	if failed.Key != step.ReplaceDeploy || failed.State != step.StateFailed ||
+		failed.Refusal != "deploy.variable_missing" || !slices.Equal(failed.Names, []string{"SMTP_PASSWORD"}) {
+		t.Fatalf("dernière étape %+v, attendu %s en échec, refus deploy.variable_missing, variable SMTP_PASSWORD", failed, step.ReplaceDeploy)
+	}
+	if steps[len(steps)-2].State != step.StateDone {
+		t.Fatalf("la restauration doit rester faite : %+v", steps)
 	}
 }

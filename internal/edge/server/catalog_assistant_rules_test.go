@@ -10,10 +10,13 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/edge/store/storetest"
+	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/testkit"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 // PREP T08-04 : R-D6-11 (le niveau d'un jeton), R-D6-2 et R-MODE-1 (rien ne
@@ -198,7 +201,7 @@ func TestR_D6_11_ALimitedTokenCreatesNoProjectAndAsksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limited", Scope: apitoken.ScopeWrite, Verbs: []string{catalogInstallVerb},
+		Client: "test", Name: "limited", Scope: apitoken.ScopeWrite, Verbs: []string{catalogInstallVerb},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {
@@ -606,11 +609,13 @@ func TestR_D6_14_ARequiredTypedSecretMissingRefusesTheInstall(t *testing.T) {
 }
 
 // R-D6-14, R-SEC-2 : la valeur saisie n'est ni dans la réponse, ni dans le
-// journal d'audit, ni dans les journaux du serveur, ni dans la base en clair
-// (Où elle attend le « Déployer » : PREP-T08-04.md P6 ; scellée ou gardée par
-// le navigateur, jamais en clair).
+// journal d'audit, ni dans les journaux du serveur, ni dans la base en clair.
+// Elle attend le « Déployer » dans le navigateur (FIX-ARB204-SECRET) : elle
+// part alors dans le secret scellé de l'ordre, jamais dans ses paramètres, et
+// un déploiement sans elle est refusé.
 func TestR_D6_14_ATypedSecretValueNeverLeavesTheInstall(t *testing.T) {
-	ts := newAssistantBench(t)
+	ts := newTestServer(t)
+	_, session := deploySetupSession(t, ts, "observe,docker.deploy,docker.update")
 	ts.seedAssistantModel(t, vaultwardenModel())
 	const secret = "Mot-de-passe-admin-4172-xyz"
 
@@ -638,6 +643,63 @@ func TestR_D6_14_ATypedSecretValueNeverLeavesTheInstall(t *testing.T) {
 	if after := ts.assistantForm(t, "vaultwarden", url.Values{}); len(after.Secrets.Typed) == 0 {
 		t.Error("the form no longer names the typed secrets")
 	}
+
+	var installed installedJSON
+	decodeAPI(t, got, &installed)
+	deploy := "/api/directory/services/" + installed.Service.ID + "/actions/deploy"
+	drainOrders(session)
+	without := callAPI(ts.Server, http.MethodPost, deploy, map[string]any{})
+	if without.Code < 400 || without.Code >= 500 {
+		t.Fatalf("deploy without the value: %d %s, want a 4xx refusal", without.Code, without.Body.String())
+	}
+	if orders := drainOrders(session); len(orders) != 0 {
+		t.Fatalf("a refused deploy left %d order(s)", len(orders))
+	}
+	sent := callAPI(ts.Server, http.MethodPost, deploy, map[string]any{"variables": map[string]string{"ADMIN_PASSWORD": secret}})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("deploy: %d %s", sent.Code, sent.Body.String())
+	}
+	orders := drainOrders(session)
+	if len(orders) != 1 {
+		t.Fatalf("%d order(s) sent, want one", len(orders))
+	}
+	if strings.Contains(string(orders[0].Params), secret) {
+		t.Error("the value is in the parameters of the order")
+	}
+	if !strings.Contains(string(orders[0].Secret), secret) {
+		t.Errorf("the value is not in the secret of the order: %s", orders[0].Secret)
+	}
+	if strings.Contains(sent.Body.String(), secret) {
+		t.Error("the deploy reply carries the secret")
+	}
+	if dump := testkit.DumpDatabase(t, ts.state.Name()); strings.Contains(dump, secret) {
+		t.Error("the database holds the secret in clear after the deploy")
+	}
+	for _, event := range ts.auditSince(t, 0) {
+		encoded, _ := json.Marshal(event)
+		if strings.Contains(string(encoded), secret) {
+			t.Errorf("audit event %s carries the secret after the deploy", event.Action)
+		}
+	}
+}
+
+// drainOrders rend les ordres signés envoyés à la machine, secret ouvert comme
+// l'agent le lit.
+func drainOrders(session *machine.Session) []agentwire.OrderBody {
+	var orders []agentwire.OrderBody
+	for len(session.Events()) > 0 {
+		event := <-session.Events()
+		signed, err := agentwire.DecodeSignedOrder(event.Data)
+		if event.Name != agentwire.EventOrder || err != nil {
+			continue
+		}
+		var body agentwire.OrderBody
+		if json.Unmarshal(signed.Body, &body) == nil {
+			opened, _ := storetest.OpenedOrder(body)
+			orders = append(orders, opened)
+		}
+	}
+	return orders
 }
 
 // R-D6-14 (b) : une application qui ne sait pas naître installée porte

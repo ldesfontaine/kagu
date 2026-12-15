@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { createAPIToken, deleteAPIToken, type APIToken, type APITokenResponse, type APITokensState } from "../../api/apiTokens";
+import { createAPIToken, deleteAPIToken, revokeAllAPITokens, type APIToken, type APITokenResponse, type APITokensState } from "../../api/apiTokens";
 import { Button } from "../../components/Button";
 import { Note } from "../../components/Card";
 import { ConfirmInline } from "../../components/ConfirmInline";
@@ -14,15 +14,17 @@ import { useAction } from "../../hooks/useAction";
 import { useForm } from "../../hooks/useForm";
 import { useNow } from "../../hooks/useNow";
 import { useT } from "../../i18n/context";
-import { emptyTokenForm, envBlock, expiryLabel, hasProxmoxVerb, lifetimeLabel, reachLines, scopeLabel, toggleVerb, tokenRequestOf } from "../../lib/apiTokens";
+import { emptyTokenForm, envBlock, hasProxmoxVerb, reachLines, scopeLabel, toggleVerb, tokenRequestOf } from "../../lib/apiTokens";
 import { ago, formatClock } from "../../lib/time";
 import { settingsBlockAnchors } from "../../lib/settingsSections";
 import { ReachChoices } from "./ReachChoices";
 import { ReachEditor } from "./ReachEditor";
+import { ReadChoices } from "./ReadChoices";
 import { VerbChoices } from "./VerbChoices";
 
-// Les jetons d'API, sous le réglage de l'agent IA : la liste, où chaque
-// jeton se révoque sur sa ligne après une confirmation en ligne, puis le
+// Les jetons d'API, sous le réglage de l'agent IA : « Tout révoquer », la
+// liste, où chaque jeton se révoque sur sa ligne après une confirmation en
+// ligne, puis le
 // formulaire qui en crée un. Le jeton neuf ne se montre qu'une fois, avec
 // les lignes du .env de mcp-maison, dans l'état de la section ; relue, elle
 // ne montre que le masque.
@@ -61,9 +63,17 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
     };
     revoking.run(perform, { onDone: reload });
   };
+  const revokeAll = () => {
+    const perform = () => {
+      // Plus aucun jeton ne vit : celui montré une seule fois non plus.
+      setCreated(null);
+      return revokeAllAPITokens();
+    };
+    revoking.run(perform, { onDone: reload });
+  };
   const lines = created === null ? "" : envBlock(state.env, created.token);
   const labelOfVerb = (id: string) => {
-    const offer = state.verbs.find((candidate) => candidate.id === id);
+    const offer = [...state.verbs, ...state.reads].find((candidate) => candidate.id === id);
     return offer === undefined ? id : t(offer.label);
   };
   return (
@@ -72,6 +82,15 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
         <span className="card-t">{t("api_token.title")}</span>
         <span className="secondary">{t("api_token.text")}</span>
       </div>
+      {state.tokens.length > 0 && (
+        <SettingBlock>
+          <div className="cluster">
+            <ConfirmInline variant="danger" disabled={revoking.busy} question={t("api_token.revoke_all_confirm", state.tokens.length)} onConfirm={revokeAll}>
+              {t("api_token.revoke_all")}
+            </ConfirmInline>
+          </div>
+        </SettingBlock>
+      )}
       {revoking.error !== null && (
         <SettingBlock>
           <Failure error={revoking.error} />
@@ -110,15 +129,17 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
               <tr key={token.id}>
                 <td>
                   {token.name} <span className="mono secondary">{token.masked}</span>
+                  <div className="secondary">{token.client}</div>
                 </td>
                 <td className="secondary">
                   {scopeLabel(t, token, labelOfVerb)}
-                  {reachLines(t, token, state.machines).map((line) => (
+                  {reachLines(t, token, state).map((line) => (
                     <div key={line}>{line}</div>
                   ))}
+                  {token.narrowed_at !== null && <Note tone="warn">{t("api_token.narrowed", formatClock(token.narrowed_at))}</Note>}
                 </td>
                 <td className="secondary nowrap">{formatClock(token.created_at)}</td>
-                <td className="secondary nowrap">{expiryLabel(t, token.expires_at, formatClock)}</td>
+                <td className="secondary nowrap">{formatClock(token.expires_at)}</td>
                 <td className="secondary nowrap">{token.last_used_at === null ? t("api_token.never_used") : ago(t, token.last_used_at, now)}</td>
                 <td className="td-end">
                   {token.scope === "write" && (
@@ -139,7 +160,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
         <ReachEditor
           key={editing.id}
           token={editing}
-          machines={state.machines}
+          choices={state}
           onCancel={() => setEditingId(null)}
           onDone={() => {
             setEditingId(null);
@@ -161,6 +182,9 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
           <SettingRow label={t("api_token.name_label")} description={t("api_token.name_help")} htmlFor="api-token-name" width="medium">
             <Input id="api-token-name" type="text" value={values.name} onChange={(event) => change("name", event.target.value)} maxLength={80} autoComplete="off" required />
           </SettingRow>
+          <SettingRow label={t("api_token.client_label")} description={t("api_token.client_help")} htmlFor="api-token-client" width="medium">
+            <Input id="api-token-client" type="text" value={values.client} onChange={(event) => change("client", event.target.value)} maxLength={64} autoComplete="off" required />
+          </SettingRow>
           <SettingRow label={t("api_token.scope_label")} description={t("api_token.scope_help")} htmlFor="api-token-scope">
             <Select
               id="api-token-scope"
@@ -172,18 +196,29 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
               onChange={(chosen) => change("scope", chosen === "write" ? "write" : "read")}
             />
           </SettingRow>
+          <SettingBlock>
+            <ReadChoices offers={state.reads} chosen={values.reads} onToggle={(id) => change("reads", toggleVerb(values.reads, id))} />
+          </SettingBlock>
           {values.scope === "write" && (
             <SettingBlock>
               <Note tone="warn">{t("api_token.write_warn")}</Note>
               <VerbChoices offers={state.verbs} chosen={values.verbs} onToggle={(id) => change("verbs", toggleVerb(values.verbs, id))} />
-              <ReachChoices machines={state.machines} values={values} withGuests={hasProxmoxVerb(values.verbs)} idPrefix="api-token-reach" onChange={update} />
+              <ReachChoices
+                machines={state.machines}
+                environments={state.environments}
+                services={state.services}
+                values={values}
+                withGuests={hasProxmoxVerb(values.verbs)}
+                idPrefix="api-token-reach"
+                onChange={update}
+              />
             </SettingBlock>
           )}
           <SettingRow label={t("api_token.lifetime_label")} description={t("api_token.lifetime_help")} htmlFor="api-token-lifetime">
             <Select
               id="api-token-lifetime"
               value={String(values.days)}
-              options={state.lifetimes.days.map((value) => ({ value: String(value), label: lifetimeLabel(t, value) }))}
+              options={state.lifetimes.days.map((value) => ({ value: String(value), label: t("api_token.lifetime_days", value) }))}
               onChange={(chosen) => change("days", Number(chosen))}
             />
           </SettingRow>

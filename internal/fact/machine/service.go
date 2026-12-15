@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
@@ -22,7 +23,6 @@ import (
 
 const (
 	TokenLifetime = time.Hour
-	maxClockSkew  = 5 * time.Minute
 	// Une machine est perdue passé ce délai depuis son dernier signal :
 	// quatre signaux manqués, pas un hoquet de réseau. Observed en tire
 	// aussi l'état « inconnu » de ses services.
@@ -229,6 +229,13 @@ func (s *Service) Count(ctx context.Context) (total, online int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	total, online = CountPresence(statuses)
+	return total, online, nil
+}
+
+// CountPresence compte les machines attendues et celles en ligne parmi les
+// états donnés : Count sur toutes, un jeton limité sur les siennes.
+func CountPresence(statuses []Status) (total, online int) {
 	for _, status := range statuses {
 		switch status.PresenceState() {
 		case PresenceOnline:
@@ -238,7 +245,7 @@ func (s *Service) Count(ctx context.Context) (total, online int, err error) {
 			total++
 		}
 	}
-	return total, online, nil
+	return total, online
 }
 
 // CreateToken émet le jeton d'une nouvelle machine, nommée par l'opérateur,
@@ -493,7 +500,7 @@ type Proof struct {
 func (s *Service) Authenticate(ctx context.Context, proof Proof) (Machine, error) {
 	now := s.now()
 	skew := now.Sub(time.Unix(proof.Timestamp, 0))
-	if skew > maxClockSkew || skew < -maxClockSkew {
+	if skew > clocksync.AgentClockTolerance || skew < -clocksync.AgentClockTolerance {
 		return Machine{}, ErrClockSkew
 	}
 	payload, err := SignedPayload(proof.Nonce, proof.MachineID, proof.Timestamp)

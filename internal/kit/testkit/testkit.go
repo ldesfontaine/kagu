@@ -3,7 +3,6 @@ package testkit
 import (
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,11 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/redact"
 	_ "modernc.org/sqlite"
 )
 
@@ -148,39 +147,11 @@ func DumpDatabase(t testing.TB, stateDir string) string {
 	return dump.String()
 }
 
-// WitnessForms rend ce que cherche la recherche d'une valeur témoin : la
-// forme en clair, pour une URL (requête et chemin), citée comme Compose la
-// cite (%q), dans un corps JSON, et en base64 (standard et URL, trois
-// alignements : la valeur citée au milieu d'un texte ne tombe pas toujours
-// sur une frontière de trois octets), dans un JSON lui-même mis dans une
-// chaîne JSON (échappé deux fois), et en hexadécimal (minuscules et
-// majuscules). Le masque (internal/kit/redact) n'en
-// connaît que certaines (R-D3-9) ; la recherche en sait plus.
+// WitnessForms rend ce que cherche la recherche d'une valeur témoin : les
+// formes que le masque connaît, ni plus ni moins (R-D3-9). Une seule
+// définition : internal/kit/redact.
 func WitnessForms(value string) []string {
-	quoted := strconv.Quote(value)
-	forms := []string{value, url.QueryEscape(value), url.PathEscape(value), quoted[1 : len(quoted)-1], jsonText(value), jsonText(jsonText(value)), hex.EncodeToString([]byte(value)), strings.ToUpper(hex.EncodeToString([]byte(value)))}
-	for offset := range 3 {
-		for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
-			forms = append(forms, base64Core(encoding, offset, value))
-		}
-	}
-	slices.Sort(forms)
-	return slices.Compact(forms)
-}
-
-// jsonText est la valeur telle qu'un corps JSON l'écrit : « & » y devient
-// &, et la forme en clair d'une réponse n'y serait pas vue.
-func jsonText(value string) string {
-	encoded, _ := json.Marshal(value)
-	return string(encoded[1 : len(encoded)-1])
-}
-
-// base64Core rend les caractères base64 de la valeur que le texte autour ne
-// change pas : sans ceux qui mêlent ses bits à ceux d'un octet voisin.
-func base64Core(encoding *base64.Encoding, offset int, value string) string {
-	encoded := strings.TrimRight(encoding.EncodeToString([]byte(strings.Repeat("x", offset)+value)), "=")
-	skipped := (offset*8 + 5) / 6
-	return encoded[skipped : len(encoded)-1]
+	return redact.Secrets([]string{value})
 }
 
 // FindWitness dit où la valeur sort, sous quelle forme : « lieu (forme) ».
