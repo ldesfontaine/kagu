@@ -8,9 +8,25 @@ import type { Step } from "../lib/steps";
 
 export type InfoState = "observed" | "not_observed" | "withheld";
 
+// Un texte que Kagu n'a pas écrit, tel que le serveur le rend (R-G1-4) : la
+// source dit d'où il vient, `why` est pour l'agent IA ; l'écran affiche la
+// source et pose `text` en texte brut.
+interface MarkedText {
+  untrusted: true;
+  source: string;
+  why: string;
+  text: string;
+}
+
+// Un texte tel que le serveur le marque : pour la vitrine et les tests, qui
+// n'ont pas de serveur ; la phrase `why` est celle de l'agent, l'écran ne la lit pas.
+export function markedText(source: string, text: string): MarkedText {
+  return { untrusted: true, source, why: "", text };
+}
+
 export interface DiagnosisField {
   state: InfoState;
-  text?: string;
+  text?: MarkedText;
 }
 
 export interface DiagnosisOnline {
@@ -24,7 +40,7 @@ export interface DiagnosisOnline {
 export interface DiagnosisOutputLine {
   at: string;
   stream: string;
-  text: string;
+  text: MarkedText;
   stripped: boolean;
 }
 
@@ -32,7 +48,7 @@ export interface DiagnosisRun {
   id: string;
   kind: string;
   state: string;
-  reason?: string;
+  reason?: MarkedText;
   requested_by_label: string;
   requested_at: string;
   finished_at: string | null;
@@ -50,13 +66,18 @@ export interface DiagnosisAlerts {
 }
 
 export interface DiagnosisCapture {
-  unit: string;
+  unit: MarkedText;
   reason: string;
   captured_at: string;
-  lines: string[];
+  lines: MarkedText[];
   truncated: boolean;
   masking: string;
   stripped: boolean;
+}
+
+// Une étape cochée du dossier : le détail est le texte de l'agent, marqué.
+interface DiagnosisStep extends Omit<Step, "detail"> {
+  detail?: MarkedText;
 }
 
 export interface ServiceDiagnosis {
@@ -64,9 +85,9 @@ export interface ServiceDiagnosis {
   subject: { id: string; name: string; machine_id: string; machine_name: string; mode: string };
   online: DiagnosisOnline;
   state: { state: InfoState; value?: string; busy: boolean };
-  gesture: { state: string; run: DiagnosisRun | null; steps: Step[]; failure: DiagnosisRun | null };
+  gesture: { state: string; run: DiagnosisRun | null; steps: DiagnosisStep[]; failure: DiagnosisRun | null };
   orders: DiagnosisOrders;
-  version: { state: InfoState; number?: number; label?: string; release_state?: string; reason?: string; requested_at?: string; settled_at: string | null };
+  version: { state: InfoState; number?: number; label?: MarkedText; release_state?: string; reason?: MarkedText; requested_at?: string; settled_at: string | null };
   health: { state: InfoState; units: { unit: string; state: string; health?: string; restart_count: number }[] };
   logs: { state: InfoState | "not_captured"; captures: DiagnosisCapture[] };
   variables_missing: { state: InfoState; names: string[] };
@@ -92,7 +113,7 @@ export interface MachineDiagnosis {
   online: DiagnosisOnline;
   gesture: { state: string; run_id?: string; kind?: string; run_state?: string; since?: string; requested_by_label?: string };
   rights: { state: InfoState; set?: string; held: { name: string; until?: string }[]; unexercisable: { right: string; reason: string }[] };
-  disk: { state: InfoState; fresh: boolean; full: boolean; mounts: { mount_point: string; used: number; free: number; total: number; used_percent: number; full: boolean }[] };
+  disk: { state: InfoState; fresh: boolean; full: boolean; mounts: { mount_point: MarkedText; used: number; free: number; total: number; used_percent: number; full: boolean }[] };
   maintenance: { state: string; pending: number | null; security: number | null; reboot_required: boolean | null };
   exposure: { state: InfoState; listening: number | null; unexplained: number | null };
   alerts: DiagnosisAlerts;

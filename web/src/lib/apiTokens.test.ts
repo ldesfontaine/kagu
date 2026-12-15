@@ -47,23 +47,24 @@ const t: Translate = (key, ...args) => {
 };
 
 test("un nouveau jeton part à l'échéance proposée, en lecture, sans verbe ni case cochés", () => {
-  expect(emptyTokenForm(90)).toEqual({ name: "", days: 90, scope: "read", verbs: [], reads: [], ...emptyReachForm() });
+  expect(emptyTokenForm(90)).toEqual({ name: "", client: "", days: 90, scope: "read", verbs: [], reads: [], ...emptyReachForm() });
   expect(emptyReachForm()).toEqual({ machinesMode: "all", machines: [], guestsMode: "all", guests: "", environmentsMode: "all", environments: [], servicesMode: "all", services: [] });
 });
 
 test("tokenRequestOf nomme l'échéance et la portée comme l'API", () => {
-  expect(tokenRequestOf({ ...emptyTokenForm(90), name: "ci", days: 7 })).toEqual({ name: "ci", expires_in_days: 7, scope: "read" });
+  expect(tokenRequestOf({ ...emptyTokenForm(90), name: "ci", days: 7 })).toEqual({ name: "ci", client: "", expires_in_days: 7, scope: "read" });
 });
 
 test("tokenRequestOf n'envoie les verbes qu'avec l'écriture", () => {
   expect(tokenRequestOf({ ...emptyTokenForm(30), name: "ci", scope: "write", verbs: ["probe.pause"] })).toEqual({
     name: "ci",
+    client: "",
     expires_in_days: 30,
     scope: "write",
     verbs: ["probe.pause"],
   });
   // Cochés puis repassés en lecture : le serveur refuserait la demande.
-  expect(tokenRequestOf({ ...emptyTokenForm(30), name: "ci", scope: "read", verbs: ["probe.pause"], machinesMode: "some", machines: ["m1"] })).toEqual({ name: "ci", expires_in_days: 30, scope: "read" });
+  expect(tokenRequestOf({ ...emptyTokenForm(30), name: "ci", scope: "read", verbs: ["probe.pause"], machinesMode: "some", machines: ["m1"] })).toEqual({ name: "ci", client: "", expires_in_days: 30, scope: "read" });
 });
 
 test("toggleVerb coche puis décoche", () => {
@@ -74,6 +75,7 @@ test("toggleVerb coche puis décoche", () => {
 const token = (patch: Partial<APIToken>): APIToken => ({
   id: "t",
   name: "n",
+  client: "c",
   masked: "kgk_…",
   scope: "read",
   usage: "agent",
@@ -85,6 +87,7 @@ const token = (patch: Partial<APIToken>): APIToken => ({
   created_at: "2026-10-28T10:00:00Z",
   expires_at: "2027-01-26T10:00:00Z",
   last_used_at: null,
+  requests_suspended_at: null,
   narrowed_at: null,
   ...patch,
 });
@@ -105,7 +108,7 @@ test("envBlock écrit les trois lignes du .env de mcp-maison", () => {
 
 test("sans limite, la demande ne dit rien des machines ni des invités", () => {
   const request = tokenRequestOf({ ...emptyTokenForm(30), name: "ci", scope: "write", verbs: ["proxmox.vm.start"] });
-  expect(request).toEqual({ name: "ci", expires_in_days: 30, scope: "write", verbs: ["proxmox.vm.start"] });
+  expect(request).toEqual({ name: "ci", client: "", expires_in_days: 30, scope: "write", verbs: ["proxmox.vm.start"] });
   expect(request).not.toHaveProperty("machines");
   expect(request).not.toHaveProperty("guests");
   expect(request).not.toHaveProperty("environments");

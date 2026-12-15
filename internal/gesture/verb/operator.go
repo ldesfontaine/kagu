@@ -62,6 +62,11 @@ func init() {
 			Reason: access, Audit: audit.APITokenRevoke,
 		},
 		{
+			ID: "api_token.requests.resume", Route: "POST /api/settings/api-tokens/{id}/actions/resume-requests", Body: []string{},
+			Label: "api_token.verb_api_token_requests_resume", Summary: "api_token.verb_api_token_requests_resume_text",
+			Reason: access, Audit: audit.VerbResume,
+		},
+		{
 			ID: "api_token.revoke_all", Route: "DELETE /api/settings/api-tokens", Body: []string{},
 			Label: "api_token.verb_api_token_revoke_all", Summary: "api_token.verb_api_token_revoke_all_text",
 			Reason: access, Audit: audit.APITokenRevoke,
@@ -108,7 +113,7 @@ func init() {
 			// La fiche A4 le met au niveau 1 : fermé jusqu'au ticket qui l'ouvre.
 			ID: "images.updates.check", Route: "POST /api/machines/{id}/actions/check-updates", Body: []string{},
 			Label: "api_token.verb_images_updates_check", Summary: "api_token.verb_images_updates_check_text",
-			Reason: unopened, Audit: audit.MachineUpdatesCheck,
+			Reason: unopened, Audit: audit.MachineUpdatesCheck, Egress: true,
 		},
 		{
 			ID: "machine.proxmox.set", Route: "PUT /api/machines/{id}/proxmox", Body: []string{"api_url", "token_id", "token_secret", "pin"},

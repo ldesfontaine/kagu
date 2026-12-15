@@ -171,7 +171,7 @@ func everyTokenSetting() map[string]apitoken.Request {
 		"reach of machine": {Verbs: allVerbIDs(), Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 	}
 	for label, request := range settings {
-		request.Name, request.Scope = label, apitoken.ScopeWrite
+		request.Name, request.Client, request.Scope = label, "test", apitoken.ScopeWrite
 		settings[label] = request
 	}
 	return settings

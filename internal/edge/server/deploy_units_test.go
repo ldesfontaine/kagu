@@ -232,7 +232,7 @@ func TestR_D8_4_ATokenLimitedToAServiceReachesOnlyIt(t *testing.T) {
 	bench := newUnitsBench(t)
 	other := bench.declareSecondService(t)
 	cleartext, token, err := bench.apiTokens.Create(t.Context(), apitoken.Request{
-		Name: "ci-wiki", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeployService},
+		Client: "test", Name: "ci-wiki", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeployService},
 		Reach: apitoken.Reach{OnlyServices: true, Services: []string{other}},
 	})
 	if err != nil {
@@ -265,7 +265,7 @@ func TestR_D8_12_AnImageOrACommandInTheBodyIsRefusedToAnyToken(t *testing.T) {
 	bench := newUnitsBench(t)
 	unlimited, _ := bench.issueWriteToken(t, "ci-libre", verb.DeployService)
 	limited, _, err := bench.apiTokens.Create(t.Context(), apitoken.Request{
-		Name: "ci-nextcloud", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeployService},
+		Client: "test", Name: "ci-nextcloud", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeployService},
 		Reach: apitoken.Reach{OnlyServices: true, Services: []string{bench.serviceID}},
 	})
 	if err != nil {

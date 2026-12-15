@@ -262,6 +262,9 @@ const (
 	APITokenUpdate Action = "api_token.update" // #nosec G101 -- un nom, pas un secret.
 	// Un jeton qui a tenté un verbe qu'il ne porte pas.
 	APITokenDeny Action = "api_token.deny" // #nosec G101 -- un nom, pas un secret.
+	// Les lectures d'un jeton, comptées par heure : une ligne par (jeton,
+	// route, objet), jamais une par lecture (R-A4-18).
+	APITokenRead Action = "api_token.read" // #nosec G101 -- un nom, pas un secret.
 
 	SecretsForget Action = "secrets.forget" // #nosec G101 -- un nom, pas un secret.
 	// La clé de chiffrement changée, chaque secret rescellé ; la clé qui
@@ -343,6 +346,10 @@ const (
 	VerbReject  Action = "verb.reject"
 	VerbExpire  Action = "verb.expire"
 	VerbLapse   Action = "verb.lapse"
+	// Les demandes d'un jeton sont suspendues après trois refus d'une personne
+	// en une heure (acteur : la personne du troisième refus), puis relancées.
+	VerbSuspend Action = "verb.requests_suspend"
+	VerbResume  Action = "verb.requests_resume"
 
 	// Un passage d'apply confirmé, écrit avant ses objets, qui le citent par
 	// apply_id : les empreintes du fichier et du plan, les comptes et le
@@ -389,13 +396,13 @@ func Actions() []Action {
 		SettingsUpdate,
 		AuthEnable, AuthDisable, AuthChangePassword, AuthResetPassword, AuthChangeMode, AuthSetupCodeIssue,
 		AuthTOTPEnable, AuthTOTPDisable, AuthTOTPReset, AuthUnlock, AuthCloseSession,
-		APITokenCreate, APITokenUpdate, APITokenRevoke, APITokenDeny,
+		APITokenCreate, APITokenUpdate, APITokenRevoke, APITokenDeny, APITokenRead,
 		SecretsForget, SecretsRotate, SecretsRotateServerKey, SecretsFinishServerKey,
 		ActionOrder, ActionRefused, ActionRolledBack,
 		BackupKeyringCreate, BackupKeyringReplace, BackupDestinationCreate, BackupDestinationDelete,
 		BackupPlanUpdate, BackupPlanDelete, BackupPlanRun,
 		FirewallCreate, FirewallUpdate, FirewallDelete,
-		VerbRequest, VerbConfirm, VerbReject, VerbExpire, VerbLapse,
+		VerbRequest, VerbConfirm, VerbReject, VerbExpire, VerbLapse, VerbSuspend, VerbResume,
 		ResticTargetSetup, ResticTargetRemove, ResticBackupCreate, ResticBackupUpdate, ResticBackupDelete, ResticBackupRetentionLower, ResticBackupRun, ResticBackupVerify, ResticBackupBrowse, ResticBackupRestore,
 		ResticDestinationCreate, ResticDestinationTest, ResticDestinationDelete, ResticDestinationExclude, ResticDestinationInclude, ResticDestinationSourceAdd, ResticDestinationDatabase,
 		EnvironmentBackupSet, ManifestApply, CatalogImport, AuditPurge,

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test, vi } from "vitest";
 
-import type { MachineDiagnosis, ServiceDiagnosis } from "../api/diagnosis";
+import { markedText as marked, type MachineDiagnosis, type ServiceDiagnosis } from "../api/diagnosis";
 import { MachineDiagnostic, ServiceHealth } from "./Diagnosis";
 
 vi.mock("../i18n/context", () => ({
@@ -19,11 +19,11 @@ const service: ServiceDiagnosis = {
   subject: { id: "s", name: "app", machine_id: "m", machine_name: "m", mode: "managed" },
   online,
   state: { state: "observed", value: "failed", busy: false },
-  gesture: { state: "idle", run: null, steps: [{ key: "step.health", state: "failed", detail: "<b>app</b> unhealthy", at }], failure: null },
+  gesture: { state: "idle", run: null, steps: [{ key: "step.health", state: "failed", detail: marked("command_output", "<b>app</b> unhealthy"), at }], failure: null },
   orders: { state: "observed", runs: [] },
   version: { state: "not_observed", settled_at: null },
   health: { state: "not_observed", units: [] },
-  logs: { state: "observed", captures: [{ unit: "app", reason: "x", captured_at: at, lines: ["\u001b[31mboom\u001b[0m", "<a href=x>y</a>"], truncated: false, masking: "agent", stripped: false }] },
+  logs: { state: "observed", captures: [{ unit: marked("container_name", "app"), reason: "x", captured_at: at, lines: [marked("container_log", "\u001b[31mboom\u001b[0m"), marked("container_log", "<a href=x>y</a>")], truncated: false, masking: "agent", stripped: false }] },
   variables_missing: { state: "observed", names: ["DATABASE_URL"] },
   address: { state: "not_observed" },
   backup: { state: "not_observed" },
@@ -56,7 +56,7 @@ describe("Diagnosis", () => {
   test("le dossier d'une machine retenu ne montre pas ce qu'il retient", () => {
     const machine: MachineDiagnosis = {
       schema: "diagnosis/1",
-      subject: { id: "m", name: "m", labels: { role: "" }, hostname: { state: "withheld" }, os: { state: "observed", text: "<i>Debian</i>" }, agent_version: { state: "not_observed" } },
+      subject: { id: "m", name: "m", labels: { role: "" }, hostname: { state: "withheld" }, os: { state: "observed", text: marked("host_name", "<i>Debian</i>") }, agent_version: { state: "not_observed" } },
       online,
       gesture: { state: "idle" },
       rights: { state: "not_observed", held: [], unexercisable: [] },

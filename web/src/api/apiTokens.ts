@@ -12,6 +12,8 @@ export type APITokenUsage = "agent" | "ci";
 export interface APIToken {
   id: string;
   name: string;
+  // Le client qui porte ce jeton, et lui seul (R-A4-19).
+  client: string;
   masked: string;
   scope: "read" | "write";
   // À quoi il sert : un agent IA, ou une intégration continue (D8).
@@ -30,6 +32,8 @@ export interface APIToken {
   // Toujours une date : aucun jeton n'est sans échéance.
   expires_at: string;
   last_used_at: string | null;
+  // Quand ses demandes ont été suspendues (trois refus en une heure) ; nul sinon.
+  requests_suspended_at: string | null;
   // L'instant où la mise à jour a resserré ce jeton (échéance, machines) ;
   // nul pour un jeton qu'elle n'a pas touché.
   narrowed_at: string | null;
@@ -108,6 +112,7 @@ export type APITokenScope = APIToken["scope"];
 // verbs, sur toute portée.
 export interface APITokenRequest extends ReachRequest {
   name: string;
+  client: string;
   expires_in_days: number;
   scope: APITokenScope;
   // Absent : un agent IA.
@@ -136,6 +141,11 @@ export async function createAPIToken(body: APITokenRequest): Promise<APITokenRes
 
 export async function deleteAPIToken(id: string): Promise<void> {
   return api.send(route("DELETE /api/settings/api-tokens/{id}", { id }));
+}
+
+// « Relancer » : le jeton peut de nouveau déposer des demandes.
+export async function resumeAPITokenRequests(id: string): Promise<void> {
+  return api.send(route("POST /api/settings/api-tokens/{id}/actions/resume-requests", { id }));
 }
 
 // Révoque tous les jetons d'un coup ; rend leur nombre.

@@ -6,7 +6,8 @@ import "github.com/ldesfontaine/kagu/internal/kit/audit"
 // base seule ; la route du proxy part avec le déploiement (T07-07). L'ajout est de niveau 2
 // pour un jeton tant que la machine n'a pas de domaine de base (T07-06 l'ouvre
 // au niveau 1 sous ce domaine) ; le retrait, de niveau 1, se défait par
-// l'ajout. L'hôte de l'interface et celui d'un autre service sont refusés à
+// l'ajout. Tous deux sont bornés : sur un service dont une adresse est protégée
+// (R-D5-21), un jeton ne fait que déposer une demande (ARB-ETAPE-T07). L'hôte de l'interface et celui d'un autre service sont refusés à
 // tous, avant le niveau : aucune demande n'est déposée pour un refus.
 func init() {
 	Default.MustRegister(Verb{
@@ -20,7 +21,7 @@ func init() {
 		ID: "service.address.remove", Route: "DELETE /api/directory/services/{id}/addresses/{address}", Params: []string{"id", "address"},
 		Body: []string{}, Target: TargetService,
 		Label: "api_token.verb_service_address_remove", Summary: "api_token.verb_service_address_remove_text", Reverse: AddServiceAddress,
-		Level: 1, Token: true, Audit: audit.ServiceAddressRemove,
+		Level: 1, Token: true, Bounded: true, Audit: audit.ServiceAddressRemove,
 	})
 	// « Ne pas indexer » d'une adresse (R-D5-20) : niveau 1, il s'inverse
 	// lui-même avec l'ancienne valeur, que l'audit garde ; rien d'autre ne

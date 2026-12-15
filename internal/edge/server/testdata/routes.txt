@@ -191,6 +191,7 @@ POST /api/alerts/actions/acknowledge
 GET /api/alerts/{id}
 POST /api/alerts/{id}/actions/acknowledge
 GET /api/token/verbs
+GET /api/gestures
 GET /api/verb-requests
 POST /api/verb-requests/{id}/actions/confirm
 POST /api/verb-requests/{id}/actions/reject
@@ -199,6 +200,7 @@ POST /api/settings/api-tokens
 PUT /api/settings/api-tokens/{id}/reach
 DELETE /api/settings/api-tokens
 DELETE /api/settings/api-tokens/{id}
+POST /api/settings/api-tokens/{id}/actions/resume-requests
 GET /api/settings/mcp
 GET /api/settings/thresholds
 PUT /api/settings/thresholds/{resource}

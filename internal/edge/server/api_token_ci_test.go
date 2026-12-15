@@ -13,7 +13,7 @@ import (
 func ciRequest(serviceIDs ...string) apiTokenRequest {
 	days := 90
 	return apiTokenRequest{
-		Name: "ci-web", Scope: "write", Usage: "ci", Verbs: []string{verb.DeployService}, ExpiresInDays: &days,
+		Name: "ci-web", Client: "ci-web", Scope: "write", Usage: "ci", Verbs: []string{verb.DeployService}, ExpiresInDays: &days,
 		reachRequest: reachRequest{Services: &serviceIDs},
 	}
 }
@@ -79,7 +79,7 @@ func TestR_D8_4_ACITokenOfAnyOtherShapeIsRefused(t *testing.T) {
 	if err != nil || len(tokens) != 0 {
 		t.Fatalf("a refused CI token was created: %v %+v", err, tokens)
 	}
-	plain := apiTokenRequest{Name: "agent"}
+	plain := apiTokenRequest{Client: "test", Name: "agent"}
 	var created apiTokenCreated
 	decodeAPI(t, callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", plain), &created)
 	if created.Item.Usage != string(apitoken.UsageAgent) {

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test, vi } from "vitest";
 
+import { markedText as marked } from "../api/diagnosis";
 import { FailureExits, type FailedRun } from "./FailureExits";
 
 vi.mock("../i18n/context", () => ({
@@ -19,10 +20,10 @@ function render(run: FailedRun): string {
 const at = "2026-12-01T10:00:00Z";
 
 const captured = {
-  unit: "app",
+  unit: marked("container_name", "app"),
   reason: "deploy_failed",
   captured_at: at,
-  lines: ["listen tcp 0.0.0.0:8080: bind: address already in use", "exit status 1"],
+  lines: [marked("container_log", "listen tcp 0.0.0.0:8080: bind: address already in use"), marked("container_log", "exit status 1")],
   truncated: false,
   masking: "agent",
   stripped: false,
@@ -68,7 +69,7 @@ describe("FailureExits", () => {
     // Sans capture, la source ne s'affiche pas.
     expect(render({ ...rolledBack, captures: [] })).not.toContain("diagnosis.source_container_log");
     // Une capture par unité : la plus récente.
-    const older = { ...captured, lines: ["ancienne ligne"] };
+    const older = { ...captured, lines: [marked("container_log", "ancienne ligne")] };
     const twice = render({ ...rolledBack, captures: [captured, older] });
     expect(twice).not.toContain("ancienne ligne");
   });

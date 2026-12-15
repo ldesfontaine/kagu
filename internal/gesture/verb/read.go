@@ -50,6 +50,14 @@ type Reading struct {
 	// réponse contre une portée limitée : la lecture n'est ouverte qu'aux
 	// jetons sans limite (R-A4-17).
 	Unscoped bool
+	// Counted dit que la lecture livre du texte de tiers ou l'export : le
+	// serveur compte ses lectures par jeton, route et objet, et en écrit une
+	// ligne d'audit par heure (R-A4-18).
+	Counted bool
+	// Egress dit que la lecture fait partir du serveur une requête vers une
+	// destination que le jeton ne choisit pas : seul le verdict d'une adresse
+	// (D5) le fait (R-A4-20).
+	Egress bool
 }
 
 // ThirdPartyField est un champ de la réponse que Kagu n'a pas écrit. Path est la suite
@@ -95,6 +103,22 @@ type Rows struct {
 	Environment string
 	Kind        string
 	Object      string
+}
+
+// ReadingLabelKey est la clé de catalogue du libellé d'une lecture sans case :
+// l'identifiant, points changés en tirets bas (une clé de catalogue n'a pas
+// de point dans son nom).
+func ReadingLabelKey(id string) string {
+	return "reading_label." + strings.ReplaceAll(id, ".", "_")
+}
+
+// LabelKey est la clé du libellé de la lecture : celui de sa case, ou celui
+// que tient ReadingLabelKey.
+func (reading Reading) LabelKey() string {
+	if reading.Label != "" {
+		return reading.Label
+	}
+	return ReadingLabelKey(reading.ID)
 }
 
 // LogsRead est la case « lire les journaux » : les journaux d'un conteneur.

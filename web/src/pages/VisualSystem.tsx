@@ -24,7 +24,7 @@ import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
-import type { DiagnosisCapture, DiagnosisRun, MachineDiagnosis, ServiceDiagnosis } from "../api/diagnosis";
+import { markedText as marked, type DiagnosisCapture, type DiagnosisRun, type MachineDiagnosis, type ServiceDiagnosis } from "../api/diagnosis";
 import { CapturedLines } from "../components/CapturedLines";
 import { MachineDiagnostic, ServiceHealth } from "../components/Diagnosis";
 import { FailureExits } from "../components/FailureExits";
@@ -775,10 +775,10 @@ function FilesSample() {
 }
 
 const sampleCapture: DiagnosisCapture = {
-  unit: "app",
+  unit: marked("container_name", "app"),
   reason: "deploy_failed",
   captured_at: "2026-12-01T10:00:00Z",
-  lines: ["listen tcp 0.0.0.0:8080: bind: address already in use", "\u001b[31mexit 1\u001b[0m <a href=\"x\">**not bold**</a>"],
+  lines: [marked("container_log", "listen tcp 0.0.0.0:8080: bind: address already in use"), marked("container_log", "\u001b[31mexit 1\u001b[0m <a href=\"x\">**not bold**</a>")],
   truncated: false,
   masking: "agent",
   stripped: false,
@@ -791,8 +791,8 @@ function DiagnosisSample() {
   const now = Date.now();
   const at = new Date(now - 90_000).toISOString();
   const run: DiagnosisRun = {
-    id: "run_1", kind: "docker.deploy", state: "failed", reason: "compose_failed", requested_by_label: "lucas", requested_at: at, finished_at: at,
-    output: { state: "observed", lines: [{ at, stream: "stderr", text: "app: port 8080 is already allocated", stripped: false }] },
+    id: "run_1", kind: "docker.deploy", state: "failed", reason: marked("command_output", "compose_failed"), requested_by_label: "lucas", requested_at: at, finished_at: at,
+    output: { state: "observed", lines: [{ at, stream: "stderr", text: marked("command_output", "app: port 8080 is already allocated"), stripped: false }] },
   };
   const online = { state: "online", signal: "observed" as const, last_signal_at: at, age_seconds: 90, fresh: true };
   const alerts = { state: "observed" as const, open: [] };
@@ -801,9 +801,9 @@ function DiagnosisSample() {
     subject: { id: "svc_vitrine", name: "vitrine", machine_id: "m1", machine_name: "m1", mode: "managed" },
     online,
     state: { state: "observed", value: "failed", busy: false },
-    gesture: { state: "idle", run, steps: [{ key: "step.health", state: "failed", detail: "app: unhealthy", at }], failure: run },
+    gesture: { state: "idle", run, steps: [{ key: "step.health", state: "failed", detail: marked("command_output", "app: unhealthy"), at }], failure: run },
     orders: { state: "observed", runs: [] },
-    version: { state: "observed", number: 4, label: "5.97", release_state: "failed", reason: "compose_failed", settled_at: at },
+    version: { state: "observed", number: 4, label: marked("release_label", "5.97"), release_state: "failed", reason: marked("command_output", "compose_failed"), settled_at: at },
     health: { state: "observed", units: [{ unit: "app", state: "restarting", health: "unhealthy", restart_count: 3 }] },
     logs: { state: "observed", captures: [sampleCapture] },
     variables_missing: { state: "observed", names: ["DATABASE_URL"] },
@@ -819,12 +819,12 @@ function DiagnosisSample() {
     schema: "diagnosis/1",
     subject: {
       id: "m1", name: "m1", labels: { role: "" },
-      hostname: { state: "observed", text: "m1\u202e<b>x</b>" }, os: { state: "not_observed" }, agent_version: { state: "withheld" },
+      hostname: { state: "observed", text: marked("host_name", "m1\u202e<b>x</b>") }, os: { state: "not_observed" }, agent_version: { state: "withheld" },
     },
     online,
     gesture: { state: "idle" },
     rights: { state: "not_observed", held: [], unexercisable: [] },
-    disk: { state: "observed", fresh: true, full: true, mounts: [{ mount_point: "/", used: 96, free: 4, total: 100, used_percent: 96, full: true }] },
+    disk: { state: "observed", fresh: true, full: true, mounts: [{ mount_point: marked("host_name", "/"), used: 96, free: 4, total: 100, used_percent: 96, full: true }] },
     maintenance: { state: "observed", pending: 3, security: 1, reboot_required: true },
     exposure: { state: "observed", listening: 4, unexplained: 1 },
     alerts,

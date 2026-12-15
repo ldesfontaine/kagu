@@ -53,7 +53,7 @@ func init() {
 			ThirdParty: texts(untrusted.SystemdUnit, "packages[].name", "packages[].from", "packages[].to", "kernel_running", "kernel_installed"),
 		},
 		{
-			ID: "machine.diagnosis.read", Route: "GET /api/machines/{id}/diagnosis", Token: true, Filter: FilterMachine, Subject: "machine",
+			ID: "machine.diagnosis.read", Route: "GET /api/machines/{id}/diagnosis", Token: true, Filter: FilterMachine, Subject: "machine", Counted: true,
 			ThirdParty: slices.Concat(
 				texts(untrusted.HostName, "subject.hostname.text", "subject.os.text", "subject.agent_version.text"),
 				texts(untrusted.CommandOutput, "orders.runs[].output.lines[].text", "orders.runs[].reason"),
@@ -61,7 +61,7 @@ func init() {
 			),
 		},
 		{
-			ID: "service.diagnosis.read", Route: "GET /api/services/{id}/diagnosis", Token: true, Filter: FilterEnvironment, Subject: "service",
+			ID: "service.diagnosis.read", Route: "GET /api/services/{id}/diagnosis", Token: true, Filter: FilterEnvironment, Subject: "service", Counted: true,
 			ThirdParty: slices.Concat(
 				texts(untrusted.CommandOutput, "gesture.run.output.lines[].text", "gesture.run.reason", "gesture.failure.output.lines[].text", "gesture.failure.reason", "gesture.steps[].detail", "orders.runs[].output.lines[].text", "orders.runs[].reason", "version.reason"),
 				texts(untrusted.ContainerLog, "logs.captures[].lines[]"),
@@ -119,7 +119,7 @@ func init() {
 		// Les journaux d'un conteneur : du texte que des tiers ont écrit. La
 		// case se coche exprès, « la lecture » ne la donne pas (R-A4-2).
 		{
-			ID: LogsRead, Route: "GET /api/containers/{id}/logs", Token: true, Box: true,
+			ID: LogsRead, Route: "GET /api/containers/{id}/logs", Token: true, Box: true, Counted: true,
 			Label: "api_token.read_logs_read", Summary: "api_token.read_logs_read_text",
 			Filter: FilterEnvironment, Subject: "container",
 			ThirdParty: texts(untrusted.ContainerLog, "lines[].text"),
@@ -136,7 +136,7 @@ func init() {
 		},
 		// Un document YAML, pas du JSON : l'encodeur ne l'ouvre pas, et une
 		// portée limitée ne le reçoit pas.
-		{ID: "manifest.export", Route: "GET /api/manifest/export", Token: true, OwnText: true, Filter: FilterEnvironment, Unscoped: true},
+		{ID: "manifest.export", Route: "GET /api/manifest/export", Token: true, OwnText: true, Filter: FilterEnvironment, Unscoped: true, Counted: true},
 		{
 			ID: "service.releases.list", Route: "GET /api/directory/services/{id}/releases", Token: true, Filter: FilterEnvironment, Subject: "service",
 			ThirdParty: releaseText("releases[]."),
@@ -237,10 +237,15 @@ func init() {
 			ThirdParty: texts(untrusted.ContainerName, "runs[].source"),
 		},
 		{ID: "token.verbs.read", Route: "GET /api/token/verbs", Token: true, OwnText: true, Filter: FilterNone},
+		// Le registre des gestes : ce que le serveur sait des gestes, que le
+		// client d'un jeton lit au lieu de le recopier (R-G2-5). Les champs de
+		// tiers qu'il décrit ne sont pas des textes de tiers : le texte est celui
+		// du registre et du catalogue.
+		{ID: "gestures.read", Route: "GET /api/gestures", Token: true, OwnText: true, Filter: FilterNone},
 		// « Vérifier » une adresse : la lecture par POST rend ce que la sonde a
 		// reçu du service, un texte de tiers (D5, R-D5-7).
 		{
-			ID: "service.address.check", Route: "POST /api/directory/services/{id}/addresses/actions/check", Token: true, Filter: FilterEnvironment, Subject: "service",
+			ID: "service.address.check", Route: "POST /api/directory/services/{id}/addresses/actions/check", Token: true, Filter: FilterEnvironment, Subject: "service", Egress: true,
 			ThirdParty: texts(untrusted.ProbeResponse, "addresses[].verdict.answer.received"),
 		},
 		// Le catalogue : les textes d'un modèle importé sont ceux d'un tiers

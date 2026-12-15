@@ -462,17 +462,17 @@ func TestR_GESTE_6_AProxyInstallIsRefusedToEveryToken(t *testing.T) {
 		t.Fatalf("catalog.install: registered %v, token %v, bounded %v: want a bounded verb a token can hold", registered, installer.Token, installer.Bounded)
 	}
 	everyVerb := allVerbIDs()
-	unlimited, _, err := b.apiTokens.Create(ctx, apitoken.Request{Name: "tout", Scope: apitoken.ScopeWrite, Verbs: everyVerb})
+	unlimited, _, err := b.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "tout", Scope: apitoken.ScopeWrite, Verbs: everyVerb})
 	if err != nil {
 		t.Fatal(err)
 	}
 	limited, _, err := b.apiTokens.Create(ctx, apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: everyVerb, Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
+		Client: "test", Name: "limité", Scope: apitoken.ScopeWrite, Verbs: everyVerb, Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, _, err := b.apiTokens.Create(ctx, apitoken.Request{Name: "lecture", Scope: apitoken.ScopeRead})
+	reader, _, err := b.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "lecture", Scope: apitoken.ScopeRead})
 	if err != nil {
 		t.Fatal(err)
 	}

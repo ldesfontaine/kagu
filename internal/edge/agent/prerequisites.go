@@ -333,29 +333,47 @@ func planLegacyProduce(system System) []Prerequisite {
 
 // planLegacyVzdumpGate retire la porte vzdump provisoire (socket et unité par
 // connexion), là où elle reste : la porte root la remplace. La socket s'arrête
-// d'abord, les unités s'effacent ensuite.
+// d'abord, puis son nœud et les unités s'effacent. Un nœud resté seul se retire
+// aussi : systemd ne retire pas la socket à l'arrêt.
 func planLegacyVzdumpGate(system System) ([]Prerequisite, error) {
-	names := []string{machine.LegacyVzdumpSocketUnit, machine.LegacyVzdumpServiceUnit}
-	present := false
-	for _, name := range names {
+	units := []string{machine.LegacyVzdumpSocketUnit, machine.LegacyVzdumpServiceUnit}
+	present := map[string]bool{}
+	for _, name := range units {
 		_, err := system.ReadUnit(name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
-		present = present || err == nil
+		present[name] = err == nil
 	}
-	if !present {
+	socketLeft := system.Exists(machine.LegacyVzdumpSocket)
+	if !present[units[0]] && !present[units[1]] && !socketLeft {
 		return nil, nil
 	}
 	return []Prerequisite{{Kind: PrerequisiteVzdumpGateRemoved, Detail: machine.LegacyVzdumpSocketUnit, lay: func(system System) error {
-		if err := system.Run("systemctl", "disable", "--now", machine.LegacyVzdumpSocketUnit); err != nil {
-			return err
+		if present[units[0]] {
+			if err := system.Run("systemctl", "disable", "--now", machine.LegacyVzdumpSocketUnit); err != nil {
+				return err
+			}
 		}
-		if err := removeFiles(system, []string{machine.UnitDir + "/" + names[0], machine.UnitDir + "/" + names[1]}); err != nil {
+		paths := []string{machine.LegacyVzdumpSocket, machine.UnitDir + "/" + units[0], machine.UnitDir + "/" + units[1]}
+		if err := removeFiles(system, paths); err != nil {
 			return err
 		}
 		return system.Run("systemctl", "daemon-reload")
 	}}}, nil
+}
+
+// RemoveLegacyVzdumpGate est le geste de tout root de Kagu sur la machine
+// (grant et revoke par leur plan, « agent gate update », upgrade) : la porte
+// provisoire ne tourne pas sous le compte de l'agent, rien ne la met à jour, et
+// elle ne juge ni ordre ni droit (R-A5-9). Rend ce qui a été retiré, rien si
+// elle n'est plus là.
+func RemoveLegacyVzdumpGate(system System) ([]Prerequisite, error) {
+	plan, err := planLegacyVzdumpGate(system)
+	if err != nil {
+		return nil, err
+	}
+	return layPrerequisites(system, plan)
 }
 
 // planRootGate pose la porte root quand un droit qui passe par elle est

@@ -15,6 +15,8 @@ import (
 const (
 	MaxTokens     = 16
 	MaxNameLength = 80
+	// Le nom du client qui porte le jeton (R-A4-19).
+	MaxClientLength = 64
 	// L'échéance d'un jeton quand la demande n'en dit rien.
 	DefaultDays = 90
 	// La purge efface les jetons échus.
@@ -53,12 +55,14 @@ const (
 
 // Token est un jeton stocké haché.
 type Token struct {
-	ID         string
-	Hash       string
-	Prefix     string
-	Scope      Scope
-	Usage      Usage
-	Name       string
+	ID     string
+	Hash   string
+	Prefix string
+	Scope  Scope
+	Usage  Usage
+	Name   string
+	// Le client qui porte ce jeton, et lui seul (R-A4-19) : le jeton le désigne.
+	Client     string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastUsedAt time.Time
@@ -72,6 +76,9 @@ type Token struct {
 	Verbs []string
 	// Jusqu'où ces verbes portent : partout (zéro valeur), ou des listes.
 	Reach Reach
+	// L'instant où les demandes du jeton ont été suspendues (trois refus en
+	// une heure, R-G2-9) ; zéro tant qu'il peut en déposer.
+	RequestsSuspendedAt time.Time
 }
 
 // CanDo dit si le jeton porte ce verbe. Seule une portée write en porte.
@@ -159,8 +166,10 @@ func (t Token) Masked() string {
 // Request est ce que l'opérateur choisit en créant un jeton. Une portée
 // vide vaut read ; Days nil vaut DefaultDays.
 type Request struct {
-	Name  string
-	Scope Scope
+	Name string
+	// Le client qui portera le jeton : obligatoire (R-A4-19).
+	Client string
+	Scope  Scope
 	// Usage vide vaut agent.
 	Usage Usage
 	Days  *int
@@ -175,12 +184,14 @@ var (
 	ErrNotFound = errors.New("api token: not found")
 	// Inconnu, révoqué (donc effacé) ou échu : le même refus, rien ne dit à
 	// qui présente un jeton ce qu'il a deviné.
-	ErrInvalid      = errors.New("api token: invalid")
-	ErrNameInvalid  = refusal.Invalid("api_token.name_invalid", "api token: name invalid")
-	ErrTooMany      = refusal.Invalid("api_token.too_many", "api token: too many tokens")
-	ErrNameTaken    = refusal.Conflict("api_token.name_taken", "api token: name already used by a live token")
-	ErrScopeInvalid = refusal.Invalid("api_token.scope_invalid", "api token: scope invalid")
-	ErrUsageInvalid = refusal.Invalid("api_token.usage_invalid", "api token: usage invalid")
+	ErrInvalid     = errors.New("api token: invalid")
+	ErrNameInvalid = refusal.Invalid("api_token.name_invalid", "api token: name invalid")
+	// Un jeton sert un seul client, nommé à sa création (R-A4-19, W-M3).
+	ErrClientInvalid = refusal.Invalid("api_token.client_invalid", "api token: client missing or invalid")
+	ErrTooMany       = refusal.Invalid("api_token.too_many", "api token: too many tokens")
+	ErrNameTaken     = refusal.Conflict("api_token.name_taken", "api token: name already used by a live token")
+	ErrScopeInvalid  = refusal.Invalid("api_token.scope_invalid", "api token: scope invalid")
+	ErrUsageInvalid  = refusal.Invalid("api_token.usage_invalid", "api token: usage invalid")
 	// Un jeton de CI n'a qu'une forme (R-D8-4).
 	ErrCIShape            = refusal.Invalid("api_token.ci_shape", "api token: a CI token is write, carries service.deploy alone and is limited to one service")
 	ErrLifetimeInvalid    = refusal.Invalid("api_token.lifetime_invalid", "api token: lifetime invalid")
@@ -378,6 +389,15 @@ func expiryOf(requested *int, now time.Time) (time.Time, error) {
 func ValidateName(name string) error {
 	if shape.Label(name, MaxNameLength) != nil {
 		return ErrNameInvalid
+	}
+	return nil
+}
+
+// ValidateClient juge le client qui porte un jeton : un libellé de 64
+// caractères au plus (R-A4-19).
+func ValidateClient(client string) error {
+	if shape.Label(client, MaxClientLength) != nil {
+		return ErrClientInvalid
 	}
 	return nil
 }

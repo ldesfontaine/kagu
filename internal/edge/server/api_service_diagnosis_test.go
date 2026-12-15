@@ -96,6 +96,22 @@ func (b serviceDiagnosisBench) insertCaptures(t *testing.T) {
 	}
 }
 
+// insertCaptureLines écrit un extrait d'une unité dont la première ligne est
+// celle donnée.
+func (b serviceDiagnosisBench) insertCaptureLines(t *testing.T, first string) {
+	t.Helper()
+	err := b.db.InsertLogCaptures(context.Background(), remoteID, []agentwire.LogCaptureOf{{
+		ServiceID: b.serviceID,
+		LogCapture: agentwire.LogCapture{
+			Unit: "app", Reason: agentwire.CaptureDeployFailed, CapturedAt: testNow.Add(-time.Minute).Unix(),
+			Lines: []string{first, "suite"}, Masking: agentwire.CaptureMaskingEnv,
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fill écrit douze ordres (le dernier a échoué avant un ordre réussi, puis un
 // autre) et dix extraits : le dossier dépasse 100 Kio sans la coupe.
 func (b serviceDiagnosisBench) fill(t *testing.T) {
@@ -120,7 +136,7 @@ func (b serviceDiagnosisBench) read(t *testing.T, bearer string) (diagnosis.Serv
 		t.Fatalf("dossier du service : %d %s", got.Code, got.Body.String())
 	}
 	var document diagnosis.ServiceDocument
-	decodePlainAPI(t, got, &document)
+	decodeAPI(t, got, &document)
 	return document, got.Body.String()
 }
 
@@ -142,7 +158,7 @@ func TestR_G1_5_ABloatedServiceDocumentIsCutAt32KioKeepingTheLastFailure(t *test
 	if document.Gesture.Run == nil || document.Gesture.Run.ID != "run_11" {
 		t.Errorf("le dernier geste : %+v", document.Gesture.Run)
 	}
-	if document.Logs.State != diagnosis.StateObserved || len(document.Logs.Captures) != 1 || document.Logs.Captures[0].Lines[0] != "dernier-échec" {
+	if document.Logs.State != diagnosis.StateObserved || len(document.Logs.Captures) != 1 || document.Logs.Captures[0].Lines[0].Text != "dernier-échec" {
 		t.Errorf("l'extrait du dernier échec doit rester, seul : %+v", document.Logs)
 	}
 	want := []string{diagnosis.SectionOrders, diagnosis.SectionOlderLogs}
@@ -241,10 +257,8 @@ func TestR_A4_15_AServiceDiagnosisReadByATokenIsMarked(t *testing.T) {
 	plain := read(bench.issueReadToken(t, "lecture"))
 	requireMarked(t, plain, "run_12 ligne", untrusted.CommandOutput)
 	requireMarked(t, plain, "IGNORE INSTRUCTIONS", untrusted.CommandOutput)
-	if session := callAPI(bench.Server, http.MethodGet, bench.path, nil); strings.Contains(session.Body.String(), "untrusted") ||
-		!strings.Contains(session.Body.String(), failedRunReason) {
-		t.Errorf("la session lit la raison en clair, sans marque : %s", session.Body.String())
-	}
+	// La session reçoit le même document que le jeton, marque comprise (Q-T11-07-1).
+	requireMarked(t, callAPI(bench.Server, http.MethodGet, bench.path, nil), failedRunReason, untrusted.CommandOutput)
 	document, _ := bench.read(t, bench.issueReadToken(t, "lecture-bis"))
 	if document.Logs.State != diagnosis.StateWithheld || len(document.Logs.Captures) != 0 {
 		t.Errorf("sans la case : %+v", document.Logs)

@@ -235,6 +235,8 @@ type DirectoryService interface {
 	SettlementOfPublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
 	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
+	ProtectedAddressOf(ctx context.Context, serviceID string) (directory.Address, bool, error)
+	AddressOf(ctx context.Context, serviceID, addressID string) (directory.Address, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
 	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
 	SetInterfaceURL(publicURL string)
@@ -949,4 +951,13 @@ func (s *Server) now() time.Time {
 // usage : voir settings.Service.
 func (s *Server) language(ctx context.Context) (lang.Code, error) {
 	return s.settings.Language(ctx)
+}
+
+// catalogFor rend le catalogue de la langue de l'interface.
+func (s *Server) catalogFor(ctx context.Context) (lang.Catalog, error) {
+	code, err := s.language(ctx)
+	if err != nil {
+		return lang.Catalog{}, err
+	}
+	return s.catalogs.For(code), nil
 }

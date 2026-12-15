@@ -95,6 +95,7 @@ func newUpgradeBench(t *testing.T) *upgradeBench {
 		guardPath: filepath.Join(dir, "guard", brand.AgentGuardBinary), agentStateDir: filepath.Join(dir, "agent"),
 		policyDir: filepath.Join(dir, "etc", "policy"), policyOwner: uint32(os.Getuid()), // #nosec G115 -- un uid.
 	}
+	b.paths.system = &quietSystem{}
 	uid := uint32(os.Getuid()) // #nosec G115 -- un uid.
 	b.paths.gate = copyHost{
 		embedded:     func() (release.Keys, error) { return b.keys, nil },

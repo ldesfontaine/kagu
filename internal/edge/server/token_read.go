@@ -107,6 +107,10 @@ func (s *Server) sendEncoded(w http.ResponseWriter, r *http.Request, token apito
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenOutOfScope)
 	default:
 		s.flushHeld(w, status, held, encoded)
+		// Le compte se fait quand la lecture est servie (R-A4-18), pas à l'admission.
+		if reading.Counted {
+			s.apiTokens.NoteRead(token, reading.ID, printable(r.PathValue("id"), maxAuditedObjectRunes))
+		}
 	}
 }
 
@@ -148,11 +152,10 @@ func (s *Server) encodeFor(r *http.Request, token apitoken.Token, reading verb.R
 		}
 	}
 	if len(reading.ThirdParty) > 0 {
-		code, err := s.language(r.Context())
+		catalog, err := s.catalogFor(r.Context())
 		if err != nil {
 			return nil, false, err
 		}
-		catalog := s.catalogs.For(code)
 		for _, field := range reading.ThirdParty {
 			markField(tree, nil, tree, pathSegments(field.Path), field, catalog)
 		}

@@ -39,6 +39,7 @@ type APITokenService interface {
 	RecordDenied(ctx context.Context, token apitoken.Token, verbID string)
 	RecordOutOfScope(ctx context.Context, token apitoken.Token, verbID string, refused apitoken.OutOfScope)
 	RecordProtected(ctx context.Context, token apitoken.Token, verbID, objectID string)
+	NoteRead(token apitoken.Token, route, object string)
 }
 
 const (
@@ -52,11 +53,18 @@ const (
 	// L'en-tête où mcp-maison dit pour qui il appelle (le sub OIDC). Posé
 	// par lui, indicatif : il n'ouvre aucun droit.
 	onBehalfOfHeader = "X-MCP-Maison-User"
+	// L'identifiant que le point MCP du serveur donne à l'appel d'un jeton ;
+	// l'audit d'un geste le recopie (R-A4-18).
+	mcpRequestIDHeader   = "X-MCP-Request-Id"
+	maxMCPRequestIDRunes = 64
 	// La borne de l'émetteur (MAX_HEADER_VALUE chez mcp-maison).
 	maxOnBehalfOfRunes = 200
 	// La borne d'un identifiant de machine journalisé quand il vient du
 	// chemin de la requête : un identifiant de Kagu est plus court.
 	maxAuditedMachineRunes = 64
+	// La borne de l'objet d'une lecture comptée : un identifiant de conteneur
+	// (machine, deux-points, 64 caractères) fait 101 caractères.
+	maxAuditedObjectRunes = 128
 	// Le port d'écoute de mcp-maison, que Kagu suggère de lire.
 	mcpDefaultPort = "3000"
 	// Le port de Kagu quand l'adresse d'écoute n'en dit pas (config.go).
@@ -148,7 +156,7 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 		r = admitted
 	}
 	ctx := context.WithValue(r.Context(), apiTokenKey{}, token)
-	ctx = audit.WithActor(ctx, audit.API(token.ID, token.Name, onBehalfOf(r)))
+	ctx = tokenAuditContext(ctx, r, token)
 	next(w, r.WithContext(ctx))
 }
 
@@ -158,7 +166,7 @@ func (s *Server) admitAPIToken(w http.ResponseWriter, r *http.Request, bearer st
 // Puis le débit de lecture du jeton : 429 avec Retry-After.
 func (s *Server) admitReading(w http.ResponseWriter, r *http.Request, token apitoken.Token, reading verb.Reading) bool {
 	if reading.Box && !token.CanRead(reading.ID) {
-		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		ctx := tokenAuditContext(r.Context(), r, token)
 		if s.verbDenyLimit.Allow(token.ID) {
 			s.apiTokens.RecordDenied(ctx, token, reading.ID)
 		}
@@ -206,7 +214,7 @@ func (s *Server) admitVerbRights(w http.ResponseWriter, r *http.Request, token a
 	}
 	if !token.CanDo(offered.ID) {
 		// Le contexte de l'audit n'a pas encore son acteur : on le pose ici.
-		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		ctx := tokenAuditContext(r.Context(), r, token)
 		if s.verbDenyLimit.Allow(token.ID) {
 			s.apiTokens.RecordDenied(ctx, token, offered.ID)
 		}
@@ -379,7 +387,7 @@ func (s *Server) arrivesInReach(r *http.Request, reach apitoken.Reach) bool {
 // de trace des refus de verbe.
 func (s *Server) refuseOutOfScope(w http.ResponseWriter, r *http.Request, token apitoken.Token, verbID string, refused apitoken.OutOfScope) {
 	if s.verbDenyLimit.Allow(token.ID) {
-		ctx := audit.WithActor(r.Context(), audit.API(token.ID, token.Name, onBehalfOf(r)))
+		ctx := tokenAuditContext(r.Context(), r, token)
 		refused.MachineID = printable(refused.MachineID, maxAuditedMachineRunes)
 		refused.ObjectID = printable(refused.ObjectID, maxAuditedMachineRunes)
 		s.apiTokens.RecordOutOfScope(ctx, token, verbID, refused)
@@ -452,15 +460,32 @@ func objectOf(r *http.Request, offered verb.Verb) string {
 	return id
 }
 
-// onBehalfOf est la valeur de X-MCP-Maison-User : exactement une, sans
-// caractère de contrôle, bornée. Lue seulement sur une requête admise par
-// jeton ; sur une session ou en forward, ignorée.
+// onBehalfOf est la valeur de X-MCP-Maison-User. Lue seulement sur une
+// requête admise par jeton ; sur une session ou en forward, ignorée.
 func onBehalfOf(r *http.Request) string {
-	values := r.Header.Values(onBehalfOfHeader)
+	return singleHeader(r, onBehalfOfHeader, maxOnBehalfOfRunes)
+}
+
+// mcpRequestID est la valeur de X-MCP-Request-Id, lue comme onBehalfOf.
+func mcpRequestID(r *http.Request) string {
+	return singleHeader(r, mcpRequestIDHeader, maxMCPRequestIDRunes)
+}
+
+// singleHeader lit un en-tête que le point MCP pose : exactement une valeur,
+// sans caractère de contrôle, bornée.
+func singleHeader(r *http.Request, name string, limit int) string {
+	values := r.Header.Values(name)
 	if len(values) != 1 {
 		return ""
 	}
-	return printable(values[0], maxOnBehalfOfRunes)
+	return printable(values[0], limit)
+}
+
+// tokenAuditContext pose ce que l'audit écrit d'un geste fait par un jeton :
+// l'acteur, et l'identifiant de requête du point MCP quand il y en a un.
+func tokenAuditContext(ctx context.Context, r *http.Request, token apitoken.Token) context.Context {
+	ctx = audit.WithActor(ctx, audit.API(token.ID, token.Name, onBehalfOf(r)))
+	return audit.WithMCPRequest(ctx, mcpRequestID(r))
 }
 
 // --- Réponse d'un verbe ---
@@ -697,6 +722,7 @@ func originOf(raw string) string {
 type apiTokenJSON struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
+	Client     string     `json:"client"`
 	Masked     string     `json:"masked"`
 	Scope      string     `json:"scope"`
 	Usage      string     `json:"usage"`
@@ -715,6 +741,8 @@ type apiTokenJSON struct {
 	Guests       []int    `json:"guests"`
 	Environments []string `json:"environments"`
 	Services     []string `json:"services"`
+	// Quand les demandes du jeton ont été suspendues (R-G2-9) ; null sinon.
+	RequestsSuspendedAt *time.Time `json:"requests_suspended_at"`
 }
 
 // Une machine que la liste à cocher offre.
@@ -800,6 +828,7 @@ type apiTokenCreated struct {
 // Une portée absente vaut read ; une durée absente, 90 jours ; 7, 30 ou 90.
 type apiTokenRequest struct {
 	Name          string `json:"name"`
+	Client        string `json:"client"`
 	Scope         string `json:"scope,omitempty"`
 	Usage         string `json:"usage,omitempty"`
 	ExpiresInDays *int   `json:"expires_in_days,omitempty"`
@@ -813,11 +842,12 @@ type apiTokenRequest struct {
 func apiTokenToJSON(token apitoken.Token) apiTokenJSON {
 	reach := tokenReachToJSON(token.Reach)
 	return apiTokenJSON{
-		ID: token.ID, Name: token.Name, Masked: token.Masked(), Scope: string(token.Scope), Usage: string(token.Usage),
+		ID: token.ID, Name: token.Name, Client: token.Client, Masked: token.Masked(), Scope: string(token.Scope), Usage: string(token.Usage),
 		CreatedAt: token.CreatedAt.UTC(), ExpiresAt: token.ExpiresAt.UTC(), LastUsedAt: httpx.TimeOrNil(token.LastUsedAt),
 		NarrowedAt: httpx.TimeOrNil(token.NarrowedAt),
 		Verbs:      orEmpty(token.Verbs), Machines: reach.Machines, Guests: reach.Guests,
 		Environments: reach.Environments, Services: reach.Services,
+		RequestsSuspendedAt: httpx.TimeOrNil(token.RequestsSuspendedAt),
 	}
 }
 
@@ -866,7 +896,7 @@ func (s *Server) createAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cleartext, token, err := s.apiTokens.Create(r.Context(), apitoken.Request{
-		Name: request.Name, Scope: apitoken.Scope(request.Scope), Usage: apitoken.Usage(request.Usage), Days: request.ExpiresInDays, Verbs: request.Verbs,
+		Name: request.Name, Client: request.Client, Scope: apitoken.Scope(request.Scope), Usage: apitoken.Usage(request.Usage), Days: request.ExpiresInDays, Verbs: request.Verbs,
 		Reach: request.reach(),
 	})
 	if s.failed(w, r, err, nil) {

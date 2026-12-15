@@ -421,7 +421,7 @@ func TestAPI_Writes_WithoutJSONContentType_AreRefusedEvenWithoutBody(t *testing.
 	if tokens, _ := server.apiTokens.List(context.Background()); len(tokens) != 0 {
 		t.Fatal("a refused write must not create an API token")
 	}
-	none := httptest.NewRequest(http.MethodPost, "/api/settings/api-tokens", strings.NewReader(`{"name":"inspecteur"}`))
+	none := httptest.NewRequest(http.MethodPost, "/api/settings/api-tokens", strings.NewReader(`{"client":"test","name":"inspecteur"}`))
 	none.Header.Set("Content-Type", "application/json; charset=utf-8")
 	none.Header.Set("Sec-Fetch-Site", "none")
 	recorder = httptest.NewRecorder()

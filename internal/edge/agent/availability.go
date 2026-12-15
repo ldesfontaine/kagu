@@ -34,6 +34,7 @@ const (
 	// access(2) : écrire dans un dossier et le traverser. Créer dessous exige
 	// les deux ; syscall n'en nomme pas les constantes.
 	accessWrite  = 0x2
+	accessExists = 0x0
 	accessSearch = 0x1
 )
 

@@ -12,16 +12,16 @@ import (
 
 var _ apitoken.Store = (*DB)(nil)
 
-const apiTokenColumns = `id, token_hash, token_prefix, scope, name, created_at, expires_at, last_used_at, machines_limited, guests_limited, environments_limited, services_limited, narrowed_at, usage` // #nosec G101 -- des noms de colonnes.
+const apiTokenColumns = `id, token_hash, token_prefix, scope, name, client, created_at, expires_at, last_used_at, machines_limited, guests_limited, environments_limited, services_limited, narrowed_at, usage, requests_suspended_at` // #nosec G101 -- des noms de colonnes.
 
 // InsertAPIToken écrit le jeton et ses verbes d'un seul tenant : un jeton
 // write ne doit jamais exister à moitié.
 func (db *DB) InsertAPIToken(ctx context.Context, token apitoken.Token) error {
 	return db.inTx(ctx, "insert api token", func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO api_tokens (id, token_hash, token_prefix, scope, name, created_at, expires_at, machines_limited, guests_limited, environments_limited, services_limited, usage)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			token.ID, token.Hash, token.Prefix, string(token.Scope), token.Name, token.CreatedAt.Unix(), token.ExpiresAt.Unix(),
+			INSERT INTO api_tokens (id, token_hash, token_prefix, scope, name, client, created_at, expires_at, machines_limited, guests_limited, environments_limited, services_limited, usage)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			token.ID, token.Hash, token.Prefix, string(token.Scope), token.Name, token.Client, token.CreatedAt.Unix(), token.ExpiresAt.Unix(),
 			token.Reach.OnlyMachines, token.Reach.OnlyGuests, token.Reach.OnlyEnvironment, token.Reach.OnlyServices, string(token.Usage))
 		if err != nil {
 			return fmt.Errorf("insert api token: %w", err)
@@ -303,9 +303,9 @@ func scanAPIToken(row scanner) (apitoken.Token, error) {
 	var scope, usage string
 	var createdAt int64
 	var expiresAt int64
-	var lastUsedAt, narrowedAt sql.NullInt64
-	err := row.Scan(&token.ID, &token.Hash, &token.Prefix, &scope, &token.Name, &createdAt, &expiresAt, &lastUsedAt,
-		&token.Reach.OnlyMachines, &token.Reach.OnlyGuests, &token.Reach.OnlyEnvironment, &token.Reach.OnlyServices, &narrowedAt, &usage)
+	var lastUsedAt, narrowedAt, suspendedAt sql.NullInt64
+	err := row.Scan(&token.ID, &token.Hash, &token.Prefix, &scope, &token.Name, &token.Client, &createdAt, &expiresAt, &lastUsedAt,
+		&token.Reach.OnlyMachines, &token.Reach.OnlyGuests, &token.Reach.OnlyEnvironment, &token.Reach.OnlyServices, &narrowedAt, &usage, &suspendedAt)
 	if err != nil {
 		return apitoken.Token{}, err
 	}
@@ -315,5 +315,6 @@ func scanAPIToken(row scanner) (apitoken.Token, error) {
 	token.ExpiresAt = time.Unix(expiresAt, 0)
 	token.LastUsedAt = timeOf(lastUsedAt)
 	token.NarrowedAt = timeOf(narrowedAt)
+	token.RequestsSuspendedAt = timeOf(suspendedAt)
 	return token, nil
 }
