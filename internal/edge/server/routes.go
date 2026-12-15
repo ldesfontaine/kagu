@@ -236,6 +236,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/alerts/{id}", s.getAlert},
 		{"POST", "/api/alerts/{id}/actions/acknowledge", s.acknowledgeAlert},
 		{"GET", "/api/token/verbs", s.listTokenVerbs},
+		{"GET", "/api/gestures", s.listGestures},
 		{"GET", "/api/verb-requests", s.listVerbRequests},
 		{"POST", "/api/verb-requests/{id}/actions/confirm", s.confirmVerbRequest},
 		{"POST", "/api/verb-requests/{id}/actions/reject", s.rejectVerbRequest},

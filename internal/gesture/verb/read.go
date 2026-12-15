@@ -105,6 +105,22 @@ type Rows struct {
 	Object      string
 }
 
+// ReadingLabelKey est la clé de catalogue du libellé d'une lecture sans case :
+// l'identifiant, points changés en tirets bas (une clé de catalogue n'a pas
+// de point dans son nom).
+func ReadingLabelKey(id string) string {
+	return "reading_label." + strings.ReplaceAll(id, ".", "_")
+}
+
+// LabelKey est la clé du libellé de la lecture : celui de sa case, ou celui
+// que tient ReadingLabelKey.
+func (reading Reading) LabelKey() string {
+	if reading.Label != "" {
+		return reading.Label
+	}
+	return ReadingLabelKey(reading.ID)
+}
+
 // LogsRead est la case « lire les journaux » : les journaux d'un conteneur.
 const LogsRead = "logs.read"
 
