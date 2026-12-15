@@ -178,6 +178,8 @@ type Capture struct {
 	Lines      []string  `json:"lines"`
 	Truncated  bool      `json:"truncated"`
 	Masking    string    `json:"masking"`
+	// Stripped dit que le serveur a remplacé des caractères de contrôle (R-G1-4).
+	Stripped bool `json:"stripped"`
 }
 
 // VariablesMissing : les variables obligatoires que le dossier du service n'a
@@ -377,7 +379,7 @@ func logsOf(ctx context.Context, source CapturesSource, serviceID string, audien
 		logs.State = StateObserved
 		logs.Captures = append(logs.Captures, Capture{
 			Unit: each.Unit, Reason: each.Reason, CapturedAt: time.Unix(each.CapturedAt, 0).UTC(),
-			Lines: each.Lines, Truncated: each.Truncated, Masking: each.Masking,
+			Lines: each.Lines, Truncated: each.Truncated, Masking: each.Masking, Stripped: each.Stripped,
 		})
 	}
 	return logs, nil

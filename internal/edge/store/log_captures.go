@@ -69,7 +69,7 @@ func (db *DB) PurgeLogCaptures(ctx context.Context, before time.Time) error {
 // ancienne.
 func (db *DB) ListLogCaptures(ctx context.Context, serviceID string) ([]agentwire.LogCapture, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT unit, reason, captured_at, lines, truncated, masking FROM service_log_captures
+		SELECT unit, reason, captured_at, lines, truncated, masking, stripped FROM service_log_captures
 		WHERE service_id = ? ORDER BY captured_at DESC, id DESC`, serviceID)
 	if err != nil {
 		return nil, fmt.Errorf("list log captures: %w", err)
@@ -80,7 +80,7 @@ func (db *DB) ListLogCaptures(ctx context.Context, serviceID string) ([]agentwir
 func scanLogCapture(row scanner) (agentwire.LogCapture, error) {
 	var capture agentwire.LogCapture
 	var lines string
-	if err := row.Scan(&capture.Unit, &capture.Reason, &capture.CapturedAt, &lines, &capture.Truncated, &capture.Masking); err != nil {
+	if err := row.Scan(&capture.Unit, &capture.Reason, &capture.CapturedAt, &lines, &capture.Truncated, &capture.Masking, &capture.Stripped); err != nil {
 		return agentwire.LogCapture{}, err
 	}
 	capture.Lines = strings.Split(lines, "\n")

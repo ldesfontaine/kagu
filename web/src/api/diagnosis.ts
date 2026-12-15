@@ -56,6 +56,7 @@ export interface DiagnosisCapture {
   lines: string[];
   truncated: boolean;
   masking: string;
+  stripped: boolean;
 }
 
 export interface ServiceDiagnosis {

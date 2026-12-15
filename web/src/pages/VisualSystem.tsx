@@ -781,6 +781,7 @@ const sampleCapture: DiagnosisCapture = {
   lines: ["listen tcp 0.0.0.0:8080: bind: address already in use", "\u001b[31mexit 1\u001b[0m <a href=\"x\">**not bold**</a>"],
   truncated: false,
   masking: "agent",
+  stripped: false,
 };
 
 // Le dossier de diagnostic d'un service et d'une machine, avec du texte de
