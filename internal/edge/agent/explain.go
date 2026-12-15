@@ -25,6 +25,9 @@ func Explain(err error, text lang.Catalog) (string, bool) {
 	case errors.As(err, &refused) && refused.Code == agentwire.CodeRevoked:
 		return text.Get("agent.revoked"), true
 	case errors.As(err, &refused) && refused.Code == agentwire.CodeProtocolUnsupported:
+		if announced, older := serverOlderThanAgent(refused); older {
+			return text.Format("agent.server_older", announced, agentwire.ProtocolVersion), true
+		}
 		return text.Get("agent.protocol_unsupported"), true
 	case errors.Is(err, ErrIdentityRefused):
 		return text.Get("agent.identity_refused"), true
@@ -45,6 +48,16 @@ func Explain(err error, text lang.Catalog) (string, bool) {
 	default:
 		return text.Format("agent.failed", err.Error()), false
 	}
+}
+
+// serverOlderThanAgent dit si un 426 vient d'un serveur plus ancien que
+// l'agent, d'après le protocole qu'il a annoncé sur sa réponse. Sans cette
+// annonce, rien ne dit de quel côté est l'écart : le texte reste le général.
+func serverOlderThanAgent(refused *ServerError) (int, bool) {
+	if refused.Code != agentwire.CodeProtocolUnsupported {
+		return 0, false
+	}
+	return agentwire.ServerProtocolBehind(refused.Protocol)
 }
 
 // Les codes que le serveur renvoie et qui se disent à l'opérateur.

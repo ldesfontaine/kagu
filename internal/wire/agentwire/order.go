@@ -117,12 +117,16 @@ const (
 const (
 	ReasonServerKeyMissing = "server_key_missing"
 	ReasonBadSignature     = "bad_signature"
-	ReasonBadOrder         = "bad_order"
-	ReasonWrongMachine     = "wrong_machine"
-	ReasonWrongAgent       = "wrong_agent"
-	ReasonExpired          = "expired"
-	ReasonReplayed         = "replayed"
-	ReasonUnknownKind      = "unknown_kind"
+	// ReasonServerOlder : l'ordre n'a pas la forme que cet agent lit parce que
+	// le serveur parle un protocole plus ancien (lu dans son en-tête, jamais
+	// dans le corps) ; remède : mettre le serveur à jour.
+	ReasonServerOlder  = "server_older"
+	ReasonBadOrder     = "bad_order"
+	ReasonWrongMachine = "wrong_machine"
+	ReasonWrongAgent   = "wrong_agent"
+	ReasonExpired      = "expired"
+	ReasonReplayed     = "replayed"
+	ReasonUnknownKind  = "unknown_kind"
 	// Suivi de « : » et du droit qui manque : right_missing:agent.update.
 	ReasonRightMissing    = "right_missing"
 	ReasonStateUnwritable = "state_unwritable"
@@ -366,7 +370,7 @@ func IsReportedReason(reason string) bool {
 // RefusalReasons rend la liste, dans l'ordre où l'agent juge.
 func RefusalReasons() []string {
 	return []string{
-		ReasonServerKeyMissing, ReasonBadSignature, ReasonBadOrder, ReasonWrongMachine,
+		ReasonServerKeyMissing, ReasonBadSignature, ReasonServerOlder, ReasonBadOrder, ReasonWrongMachine,
 		ReasonWrongAgent, ReasonExpired, ReasonReplayed, ReasonUnknownKind, ReasonRightMissing,
 		ReasonAnchorMissing, ReasonAnchorUnreadable, ReasonAnchorOutside,
 		ReasonStateUnwritable, ReasonNotImplemented, ReasonPathOutsideRight, ReasonPathUnwritable,

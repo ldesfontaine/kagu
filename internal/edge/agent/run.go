@@ -476,6 +476,10 @@ func keepConnected(ctx context.Context, client *Client, identity Identity, pendi
 		var refused *ServerError
 		isRefused := errors.As(err, &refused)
 		if isRefused && refused.Permanent() {
+			if _, older := serverOlderThanAgent(refused); older {
+				message, _ := Explain(err, text)
+				opts.Logger.Error(message)
+			}
 			return fmt.Errorf("%w: %w", ErrIdentityRefused, err)
 		}
 		// Le serveur a oublié la session, en redémarrant le plus souvent : un
@@ -534,6 +538,7 @@ func connectOnce(ctx context.Context, client *Client, identity Identity, pending
 		return err
 	}
 	defer stream.Close()
+	pending.orders.serverProtocol.Store(stream.ServerProtocol)
 	// Les colis se téléchargent sous le jeton de ce flux, et tant qu'il vit.
 	pending.orders.fetch.setSession(stream.Session)
 	defer pending.orders.fetch.setSession("")

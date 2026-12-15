@@ -398,6 +398,16 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
    (« Comment un ordre part et revient »). Un agent d'une autre version reçoit
    `426 protocol_unsupported`, sur chaque chemin `/agent/…`,
    `/agent/challenge` du protocole 1 compris.
+   **Le serveur pose son protocole (`Kagu-Agent-Protocol`) sur chaque réponse
+   `/agent/…`**, refus compris. Un agent qui lit un protocole plus ancien que
+   le sien le dit : « le serveur est plus ancien que l'agent (protocole N,
+   l'agent attend M) : mettez le serveur à jour », à l'écran de l'opérateur et
+   dans son journal. Un ordre dont la signature ne se vérifie pas, reçu sur un
+   flux ouvert par un tel serveur, est refusé `server_older` et non
+   `bad_signature`. **La version se lit dans l'en-tête, jamais dans un corps
+   non vérifié.** Un serveur d'avant cette annonce ne pose pas l'en-tête :
+   l'agent garde alors le texte général. Le cas inverse (agent plus ancien)
+   garde `action.agent_outdated`.
    À l'ouverture du flux, un agent du protocole 3 **annonce les genres
    d'ordres qu'il sait exécuter**, en un seul en-tête :
    `Kagu-Agent-Order-Kinds: agent.ping@1,agent.update@1,…`, chaque genre
@@ -429,7 +439,7 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
    | `401 bad_proof` | la signature n'est pas celle de la clé de l'agent | s'arrête (code 2) et le dit |
    | `401 revoked` | la signature est la bonne, mais l'opérateur a révoqué l'agent | s'arrête (code 2) et dit de ré-enrôler |
    | `404 machine_not_found` | machine retirée, ou sans agent | s'arrête (code 2) et le dit |
-   | `426 protocol_unsupported` | l'agent et le serveur ne parlent pas la même version du protocole | s'arrête (code 2) et dit d'installer le même binaire que sur la machine Kagu |
+   | `426 protocol_unsupported` | l'agent et le serveur ne parlent pas la même version du protocole | s'arrête (code 2) ; dit d'installer le même binaire que sur la machine Kagu, ou de mettre le serveur à jour si l'en-tête de protocole de la réponse est plus ancien |
 
    Ré-enrôler garde l'identifiant de la machine et son historique : un
    **nouvel agent** est inscrit, l'ancien révoqué dans la même transaction.
