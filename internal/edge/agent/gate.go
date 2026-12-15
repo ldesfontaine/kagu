@@ -280,7 +280,9 @@ func adoptDescriptor(descriptor int) *os.File {
 // par access(2) ; « hello » ne réveille la porte qu'une fois par minute.
 type gateStatus struct {
 	socket string
-	now    func() time.Time
+	// legacySocket : la socket de la porte vzdump provisoire (R-A5-9).
+	legacySocket string
+	now          func() time.Time
 
 	mu      sync.Mutex
 	checked time.Time
@@ -288,11 +290,16 @@ type gateStatus struct {
 }
 
 func newGateStatus(socket string) *gateStatus {
-	return &gateStatus{socket: socket, now: time.Now}
+	return &gateStatus{socket: socket, legacySocket: machine.LegacyVzdumpSocket, now: time.Now}
 }
 
-// vzdumpReason rend la raison, vide quand la porte sert vzdump.
+// vzdumpReason rend la raison, vide quand la porte sert vzdump. La porte
+// provisoire qui tient encore passe avant tout : tant qu'elle est là, la
+// porte root ne ferme rien.
 func (s *gateStatus) vzdumpReason() string {
+	if err := syscall.Access(s.legacySocket, accessExists); err == nil {
+		return agentwire.ReasonLegacyGatePresent
+	}
 	if reason := socketReason(s.socket); reason != "" {
 		return reason
 	}

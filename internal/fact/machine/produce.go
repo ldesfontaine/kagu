@@ -66,6 +66,9 @@ const (
 
 	LegacyVzdumpSocketUnit  = brand.ID + "-vzdump.socket"
 	LegacyVzdumpServiceUnit = brand.ID + "-vzdump@.service"
+	// La socket que cette porte ouvre : tant qu'elle est là, le compte de
+	// l'agent obtient vzdump de n'importe quelle VM.
+	LegacyVzdumpSocket = "/run/" + brand.ID + "-vzdump.sock"
 )
 
 // LegacyProducePreparation rend les fichiers de la règle sudo, dans l'ordre où

@@ -24,6 +24,7 @@ func TestR_A5_9_GrantRemovesTheSudoRuleAndTheDropIn(t *testing.T) {
 	b.system.units[machine.LegacyVzdumpSocketUnit] = "[Socket]\n"
 	b.system.units[machine.LegacyVzdumpServiceUnit] = "[Service]\n"
 	b.system.files[machine.UnitDir+"/"+machine.LegacyVzdumpSocketUnit] = true
+	b.system.files[machine.LegacyVzdumpSocket] = true
 
 	change := b.grant(t, "backup.produce=proxmox-vzdump")
 	done := b.system.take()
@@ -48,6 +49,9 @@ func TestR_A5_9_GrantRemovesTheSudoRuleAndTheDropIn(t *testing.T) {
 		index("remove "+machine.LegacySudoersFile) < index("unit "+machine.GateSocketUnit) &&
 		index("unit "+machine.GateSocketUnit) < index("systemctl disable --now "+machine.LegacyVzdumpSocketUnit)) {
 		t.Errorf("laid in the wrong order: %q", done)
+	}
+	if disable, socket := index("systemctl disable --now "+machine.LegacyVzdumpSocketUnit), index("remove "+machine.LegacyVzdumpSocket); disable < 0 || socket < disable {
+		t.Errorf("the socket node is not removed after the disable: %q", done)
 	}
 	if !slices.Contains(kindsOf(change.Laid), PrerequisiteLegacySudoRemoved) || done[len(done)-1] != "systemctl try-restart "+brand.AgentUnit {
 		t.Errorf("laid %v: %q", kindsOf(change.Laid), done)
@@ -111,4 +115,26 @@ func currentGroup(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return group.Name
+}
+
+// R-A5-9 : systemd laisse le nœud de la socket à l'arrêt ; un nœud resté seul,
+// sans unité, se retire sans systemctl disable (l'unité n'existe plus).
+func TestR_A5_9_AStaleLegacySocketAloneIsRemovedWithoutDisabling(t *testing.T) {
+	b := newPolicyBench(t)
+	b.system.files[machine.LegacyVzdumpSocket] = true
+
+	change := b.grant(t, "backup.produce=proxmox-vzdump")
+	done := b.system.take()
+
+	if !slices.Contains(kindsOf(change.Laid), PrerequisiteVzdumpGateRemoved) {
+		t.Errorf("laid %v: the stale socket is not removed", kindsOf(change.Laid))
+	}
+	if !slices.Contains(done, "remove "+machine.LegacyVzdumpSocket) {
+		t.Errorf("the socket node stays: %q", done)
+	}
+	for _, gesture := range done {
+		if strings.HasPrefix(gesture, "systemctl disable") {
+			t.Errorf("disabled a unit that is not there: %q", done)
+		}
+	}
 }
